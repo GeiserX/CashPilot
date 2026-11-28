@@ -2297,6 +2297,14 @@ class TestAStuckTunnelChangeIsReported:
         assert "cashpilot-m2-p3" in proxy_tunnel.held()
         assert docker.named("cashpilot-m2-p3").status != "running"
 
+    def test_a_working_tunnel_that_cannot_be_read_moves_its_running_copies_across_held(self, docker):
+        """Only APIError counted as unread: a restarted socket proxy let the trip go unseen."""
+        current, staged = self._half_done(docker)
+        current.reload = MagicMock(side_effect=requests.exceptions.ConnectionError("socket proxy restarted"))
+        assert proxy_tunnel._finish_staged(docker, staged, current, "cashpilot-tunnel-p3") is staged
+        assert "cashpilot-m2-p3" in proxy_tunnel.held()
+        assert docker.named("cashpilot-m2-p3").status != "running"
+
     def test_control_with_no_trip_the_running_copies_move_across_running(self, docker):
         current, staged = self._half_done(docker)
         assert proxy_tunnel._finish_staged(docker, staged, current, "cashpilot-tunnel-p3") is staged
@@ -6760,6 +6768,33 @@ class TestIsolatedTunnel:
         assert docker.named("cashpilot-honeygain-p3").status != "running"
         assert "cashpilot-earnfm-p3" not in proxy_tunnel.held()
 
+    def test_an_old_tunnel_that_cannot_be_read_after_the_move_holds_the_copies_that_moved(self, docker):
+        """Only APIError counted as unread: a socket proxy restarted during the move let the copies run."""
+        _deploy("earnfm")
+        _deploy("honeygain")
+        old = docker.named("cashpilot-tunnel-p3")
+        real_clone, real_reload = proxy_tunnel._clone_into, old.reload
+        moved = []
+
+        def clone_into(*args, **kwargs):
+            moved.append(real_clone(*args, **kwargs))
+            return moved[-1]
+
+        def reload():
+            if moved:
+                raise requests.exceptions.ConnectionError("socket proxy restarted")
+            return real_reload()
+
+        _made_by_an_older_worker(old)
+        old.reload = reload
+        with patch.object(proxy_tunnel, "_clone_into", clone_into):
+            _deploy("earnfm")
+        (new,) = docker.tunnels()
+        assert moved and new.id != old.id, "replaced"
+        assert "cashpilot-honeygain-p3" in proxy_tunnel.held()
+        assert docker.named("cashpilot-honeygain-p3").status != "running"
+        assert "cashpilot-earnfm-p3" not in proxy_tunnel.held()
+
     def test_control_a_replacement_with_no_trip_holds_no_copy(self, docker):
         _deploy("earnfm")
         _deploy("honeygain")
@@ -7096,3 +7131,47 @@ def test_a_routed_redeploy_takes_the_mounts_the_operator_moved_from_the_spec(doc
     assert earner["moved_mounts"] == ["/app/identity"]
     proxy_tunnel.deploy("storj", 3, earner, _socks(), None)
     assert orchestrator.deploy_raw.call_args.kwargs["moved_mounts"] == ["/app/identity"]
+
+
+class TestTheCapNeverStartsATrippedCopy:
+    """The cap's restart cleared the hold of a copy whose tunnel watchdog had stopped its tunnel."""
+
+    @staticmethod
+    def _capped_and_tripped(docker):
+        _deploy("honeygain")
+        proxy_tunnel.stop("honeygain", 3)  # the cap's stop
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        _tripped(tunnel)
+        return tunnel
+
+    @staticmethod
+    def _start_checked(body):
+        with (
+            patch.object(worker_api, "_verify_api_key"),
+            patch.object(worker_api, "_validate_proxy"),
+            patch.object(worker_api, "_own_egress_ip", AsyncMock(return_value=None)),
+        ):
+            return TestClient(worker_api.app).post("/api/proxied/honeygain/3/start-checked", json=body)
+
+    def test_the_caps_start_of_a_tripped_copy_is_refused_and_the_hold_stays(self, docker):
+        tunnel = self._capped_and_tripped(docker)
+        reply = self._start_checked({"proxy": _socks(), "unless_tripped": True})
+        assert reply.status_code == 409, reply.text
+        assert reply.json()["detail"]["error"] == "tunnel_tripped"
+        assert "cashpilot-honeygain-p3" in proxy_tunnel.held()
+        assert docker.named("cashpilot-honeygain-p3").status != "running"
+        assert tunnel.status == "exited" and tunnel.attrs["State"]["ExitCode"] == proxy_tunnel.TRIP_EXIT
+
+    def test_control_the_owners_start_still_runs_it(self, docker):
+        self._capped_and_tripped(docker)
+        reply = self._start_checked({"proxy": _socks()})
+        assert reply.status_code == 200, reply.text
+        assert "cashpilot-honeygain-p3" not in proxy_tunnel.held()
+        assert docker.named("cashpilot-honeygain-p3").status == "running"
+
+    def test_control_the_caps_start_of_a_copy_that_did_not_trip_runs_it(self, docker):
+        _deploy("honeygain")
+        proxy_tunnel.stop("honeygain", 3)
+        reply = self._start_checked({"proxy": _socks(), "unless_tripped": True})
+        assert reply.status_code == 200, reply.text
+        assert docker.named("cashpilot-honeygain-p3").status == "running"

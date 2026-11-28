@@ -216,3 +216,12 @@ def test_a_provider_with_an_account_keeps_sign_up_and_its_referral_link(catalog_
     for view in ("setup", "detail"):
         assert any("sign up" in label.lower() for label in _link_labels(out[view], url)), view
     assert ACCOUNT_PROMPT in out["setup"]
+
+
+def test_the_wizard_gets_the_udp_hint_flag_the_detail_page_gets(catalog_client):
+    """The setup list never set route_udp, so the wizard's Route box hid Mysterium's UDP hint."""
+    client, _ = catalog_client
+    listed = {svc["slug"]: svc for svc in _get(client, "/api/services/available")}
+    assert listed["mysterium"]["route_udp"] is True
+    assert listed["honeygain"]["route_udp"] is False
+    assert _get(client, "/api/services/mysterium")["route_udp"] is True

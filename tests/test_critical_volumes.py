@@ -354,6 +354,8 @@ class TestSafeWorkerDetail:
             "needs": ["net_admin"],
             "message": "user ***: tick net_***",
         }
+        whole = {"error": "acknowledge_reduced_isolation", "needs": ["net_admin", "s3cret_key"], "message": "m"}
+        assert _mask(whole, ["s3cret_key"])["needs"] == ["net_admin", "***"]
 
     def test_non_json_body_is_not_forwarded(self):
         from app.main import _safe_worker_detail

@@ -2296,6 +2296,8 @@ class ProxiedStartSpec(BaseModel):
     expected_container: str | None = None
     expected_containers: dict[str, str] | None = None
     group_approval: str | None = None
+    # The traffic cap's start: refused while the copy's tunnel watchdog holds it.
+    unless_tripped: bool = False
 
 
 class ProxiedRestartSpec(BaseModel):
@@ -2471,6 +2473,8 @@ def _proxy_http_error(exc: Exception) -> HTTPException:
         return _deploy_target_error(exc)
     if isinstance(exc, proxy_tunnel.RecoveryConflict):
         return HTTPException(status_code=409, detail={"error": "proxy_recovery_conflict", "message": str(exc)})
+    if isinstance(exc, proxy_tunnel.TunnelTripped):
+        return HTTPException(status_code=409, detail={"error": "tunnel_tripped", "message": str(exc)})
     if isinstance(exc, proxy_tunnel.ProxyTunnelError):
         return HTTPException(status_code=exc.status_code, detail=str(exc))
     if isinstance(exc, orchestrator.ContainerNetworkError):
@@ -2750,6 +2754,8 @@ async def api_proxied_start(
         expectation = {"expected_container": spec.expected_container} if spec and spec.expected_container else {}
         if spec and spec.expected_containers is not None:
             expectation["expected_containers"] = spec.expected_containers
+        if spec and spec.unless_tripped:
+            expectation["unless_tripped"] = True
         result = await asyncio.to_thread(proxy_tunnel.start, slug, proxy_id, proxy, own_ip, **expectation)
     except proxy_tunnel.StartTargetsChanged as exc:
         refusal = HTTPException(

@@ -595,6 +595,9 @@ Every tunnel and every gate runs `cp-watch` for as long as it runs:
 - Every 10 minutes, it sends a probe through the tunnel and checks that the
   probe does not leave from the box's own IP.
 
+An isolated copy may change the firewall of its own tunnel (`cp-inner`), so
+`cp-watch` there runs only the exit check. The firewall check runs in its gate.
+
 When either check fails, it stops the tunnel with exit status 86. The worker
 reads that status on the next heartbeat. It stops every copy in that tunnel
 and records each one as stopped, so nothing starts them again. A redeploy of
