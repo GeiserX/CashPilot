@@ -414,7 +414,8 @@ not get it, so the page gives you one command to run on the host:
    `/etc/docker/daemon.json` and registers the two runtimes below. Then it
    reloads Docker, so running containers keep running. If a reload is not
    enough, it asks again before it restarts Docker, because a restart stops
-   every container.
+   every container. If an install stops halfway, for example because the
+   connection dropped, run the remove command, then install again.
 2. **Check.** Press **Check gVisor**. The worker starts a short probe under each
    gVisor runtime, on the earners' network, as an unprivileged user with every
    capability dropped. Green needs gVisor's own kernel inside and a name lookup
@@ -428,7 +429,8 @@ not get it, so the page gives you one command to run on the host:
    and recreate the worker with that file named:
    `docker compose -f docker-compose.worker.yml up -d`, or
    `docker compose -f docker-compose.fleet.yml up -d` on the main server.
-   Compose reads those files only when you name them. Then switch every
+   Compose reads those files only when you name them. A Quick Start install
+   that has only `docker-compose.yml` uses `docker compose up -d`. Then switch every
    earner back to Standard, and set the runtime for earners you deploy from now
    on to Standard if it says gVisor. Then run the remove command from the same
    row. It refuses while any container, running or stopped, still uses a gVisor
@@ -441,7 +443,10 @@ not get it, so the page gives you one command to run on the host:
 The helper refuses Unraid, Docker Desktop, rootless Docker and the snap
 package, and says why. It also refuses when `daemon.json` already holds a
 runtime with one of its names that it did not register. A gVisor you
-registered by hand under these names works with the Fleet page as it is.
+registered by hand under these names works with the Fleet page as it is, if
+it uses the same arguments as below: `--network=host` on both, and
+`--net-raw` too on `runsc-hostnet-raw`. The worker reads those arguments, and
+a runtime without them is not offered.
 
 The runtimes it registers, next to any you already have:
 
