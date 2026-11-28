@@ -110,10 +110,17 @@ can act on a credential reminder.
   inside the 60-day dispute window most providers give.
 - **Snooze** hides it for a day or a week and holds its pushes. A snooze never
   runs past the last warning before a deadline.
-- **Not for me**, in the **More** menu, mutes one reminder, or every reminder
-  of a service. One example: Honeygain in JumpTask mode, where a flat balance
-  is normal. Muted reminders are listed at the foot of the panel, with
-  **Unmute**.
+- **Mute**, then **This reminder**, mutes one reminder. **Mute**, then
+  **All** and the service name, mutes every reminder of that service. One
+  example: Honeygain in JumpTask mode, where a flat balance is normal. Muted
+  reminders are listed at the foot of the panel and in **Settings** >
+  **Notifications**, each with **Unmute**.
+
+On a computer, every action is on one line under the reminder. On a phone,
+**Snooze** and **Mute** move into **More**. Under the reminder, a link names
+the provider's rule and its site, for example "Claim rules on
+help.mystnodes.com, checked 24 Nov 2026". It opens the provider's own page
+with the rule, and the date says when we last checked it.
 
 The household shares these choices. When one person marks a reminder done, it
 is done for everyone. Each choice is recorded in the audit log with the name of
@@ -129,9 +136,11 @@ place they show.
   30, 7 and 1 day before 21 Jan 2027, its last safe day, then on 21 Jan, then
   on 22 Jan, the date itself, to say that the claim may already be closed. A
   reminder first seen 5 days before its due day pushes once, with 5 days left.
-- Pushes go out only between 09:00 and 21:00. CashPilot uses the first owner's
-  timezone from Settings, then the container's `TZ`, then UTC. A warning
-  reached overnight goes out at the first check after 09:00.
+- Pushes wait for the end of quiet hours, which run from 21:00 to 09:00 unless
+  you change them in **Settings** > **Notifications**
+  ([what each choice does](configuration.md#notifications)). CashPilot uses the
+  first owner's timezone from Settings, then the container's `TZ`, then UTC. A
+  warning reached in quiet hours goes out at the first check after they end.
 - When more than 3 pushes are due at once, you get one summary instead. This
   happens on the day you upgrade, when every balance over its minimum shows up
   together.

@@ -3643,21 +3643,41 @@
     "text": "Higit pa",
     "source": "d47d7cb0e4f8"
   },
+  "app.obl.more_for": {
+    "text": "More actions for {name}",
+    "source": "000000000000"
+  },
+  "app.obl.mute": {
+    "text": "Mute",
+    "source": "000000000000"
+  },
   "app.obl.mute_all": {
     "text": "I-mute ang lahat ng paalala ng {name}",
     "source": "c5ffae5513f5"
+  },
+  "app.obl.mute_all_short": {
+    "text": "All {name}",
+    "source": "000000000000"
+  },
+  "app.obl.mute_this": {
+    "text": "This reminder",
+    "source": "000000000000"
+  },
+  "app.obl.mute_this_long": {
+    "text": "Mute this reminder",
+    "source": "000000000000"
   },
   "app.obl.muted": {
     "text": "Na-mute. I-unmute ito sa ibaba ng Perang naghihintay.",
     "source": "327a9c487144"
   },
-  "app.obl.muted_list": {
-    "text": "Hindi para sa akin: {list}",
-    "source": "41f3d02c352d"
+  "app.obl.muted_foot": {
+    "text": "Muted reminders: {list}",
+    "source": "000000000000"
   },
-  "app.obl.not_for_me": {
-    "text": "Hindi para sa akin",
-    "source": "d81123b5e9a4"
+  "app.obl.new_tab": {
+    "text": "(opens in a new tab)",
+    "source": "000000000000"
   },
   "app.obl.open": {
     "text": "Buksan ang {name}",
@@ -3675,6 +3695,50 @@
     "text": "Hiniling na",
     "source": "2d9e28289fac"
   },
+  "app.obl.rules.act": {
+    "text": "Rules on {host}",
+    "source": "000000000000"
+  },
+  "app.obl.rules.claim": {
+    "text": "Claim rules on {host}",
+    "source": "000000000000"
+  },
+  "app.obl.rules.keep_active": {
+    "text": "Inactivity rules on {host}",
+    "source": "000000000000"
+  },
+  "app.obl.rules.withdraw": {
+    "text": "Payout rules on {host}",
+    "source": "000000000000"
+  },
+  "app.obl.rules_checked": {
+    "text": "{rules}, checked {date}",
+    "source": "000000000000"
+  },
+  "app.obl.scope_short": {
+    "text": "These apply to everyone who uses this CashPilot.",
+    "source": "000000000000"
+  },
+  "app.obl.snooze": {
+    "text": "Snooze",
+    "source": "000000000000"
+  },
+  "app.obl.snooze_1d": {
+    "text": "1 day",
+    "source": "000000000000"
+  },
+  "app.obl.snooze_1d_long": {
+    "text": "Snooze 1 day",
+    "source": "000000000000"
+  },
+  "app.obl.snooze_7d": {
+    "text": "1 week",
+    "source": "000000000000"
+  },
+  "app.obl.snooze_7d_long": {
+    "text": "Snooze 1 week",
+    "source": "000000000000"
+  },
   "app.obl.snooze_day": {
     "text": "I-snooze nang isang araw",
     "source": "233ea31768c6"
@@ -3690,14 +3754,6 @@
   "app.obl.snoozed_week": {
     "text": "Na-snooze nang isang linggo.",
     "source": "6d1eb97e7cb1"
-  },
-  "app.obl.source": {
-    "text": "Pinagmulan",
-    "source": "0e570ca6fabe"
-  },
-  "app.obl.source_checked": {
-    "text": "Pinagmulan, nasuri noong {date}",
-    "source": "c5d46019a0e0"
   },
   "app.obl.tag.act": {
     "text": "Kumilos",
@@ -3734,6 +3790,14 @@
   "app.obl.today": {
     "text": "{by}, ngayong araw",
     "source": "5b5e265f46a1"
+  },
+  "app.obl.too_close": {
+    "text": "Too close to snooze",
+    "source": "000000000000"
+  },
+  "app.obl.too_late": {
+    "text": "Too late to snooze",
+    "source": "000000000000"
   },
   "app.obl.unknown_tag": {
     "text": "Hindi alam",
@@ -5546,6 +5610,14 @@
   "dashboard.usage.up": {
     "text": "upload",
     "source": "75a288c0d689"
+  },
+  "dashboard.waiting.scope": {
+    "text": "Done, Snooze and Mute apply to everyone who uses this CashPilot.",
+    "source": "000000000000"
+  },
+  "dashboard.waiting.settings": {
+    "text": "Notification settings",
+    "source": "000000000000"
   },
   "dashboard.waiting.title": {
     "text": "Perang naghihintay",
@@ -10910,6 +10982,238 @@
   "settings.loading": {
     "text": "Nilo-load...",
     "source": "47d2a515ef2f"
+  },
+  "settings.notify.badge_for": {
+    "text": "{kind} on the bell number",
+    "source": "000000000000"
+  },
+  "settings.notify.channels": {
+    "text": "Pushes go to: {list}.",
+    "source": "000000000000"
+  },
+  "settings.notify.channels_how": {
+    "text": "How to set up a channel",
+    "source": "000000000000"
+  },
+  "settings.notify.col_badge": {
+    "text": "Bell number",
+    "source": "000000000000"
+  },
+  "settings.notify.col_kind": {
+    "text": "Kind, with an example",
+    "source": "000000000000"
+  },
+  "settings.notify.col_push": {
+    "text": "Push",
+    "source": "000000000000"
+  },
+  "settings.notify.custom": {
+    "text": "Custom",
+    "source": "000000000000"
+  },
+  "settings.notify.dashboard": {
+    "text": "Dashboard",
+    "source": "000000000000"
+  },
+  "settings.notify.desc": {
+    "text": "Choose what interrupts you: the number on the bell and the pushes to your phone. The bell list and the Dashboard always show every problem. These choices apply to everyone who uses this CashPilot.",
+    "source": "000000000000"
+  },
+  "settings.notify.ex.activity": {
+    "text": "An earner sent mail or probed your network",
+    "source": "000000000000"
+  },
+  "settings.notify.ex.collection": {
+    "text": "A login expired, so a balance stopped updating",
+    "source": "000000000000"
+  },
+  "settings.notify.ex.fleet": {
+    "text": "An earner stopped, or a box lost Docker",
+    "source": "000000000000"
+  },
+  "settings.notify.ex.payouts": {
+    "text": "A balance dropped: was this a payout?",
+    "source": "000000000000"
+  },
+  "settings.notify.ex.reminders": {
+    "text": "Claim within 3 days, or the balance is lost",
+    "source": "000000000000"
+  },
+  "settings.notify.ex.slowed": {
+    "text": "A balance has not moved for 2 days",
+    "source": "000000000000"
+  },
+  "settings.notify.kind.activity": {
+    "text": "Activity alerts (owner only)",
+    "source": "000000000000"
+  },
+  "settings.notify.kind.collection": {
+    "text": "Collection problems",
+    "source": "000000000000"
+  },
+  "settings.notify.kind.fleet": {
+    "text": "Earners and boxes",
+    "source": "000000000000"
+  },
+  "settings.notify.kind.payouts": {
+    "text": "Payout questions",
+    "source": "000000000000"
+  },
+  "settings.notify.kind.reminders": {
+    "text": "Money waiting reminders",
+    "source": "000000000000"
+  },
+  "settings.notify.kind.slowed": {
+    "text": "Earning slowed",
+    "source": "000000000000"
+  },
+  "settings.notify.let": {
+    "text": "During quiet hours, still push:",
+    "source": "000000000000"
+  },
+  "settings.notify.let.alerts": {
+    "text": "Every alert. Only reminders wait.",
+    "source": "000000000000"
+  },
+  "settings.notify.let.none": {
+    "text": "Nothing",
+    "source": "000000000000"
+  },
+  "settings.notify.let.urgent": {
+    "text": "Urgent problems only",
+    "source": "000000000000"
+  },
+  "settings.notify.load_failed": {
+    "text": "Could not load the notification settings: {error}",
+    "source": "000000000000"
+  },
+  "settings.notify.muted": {
+    "text": "Muted reminders",
+    "source": "000000000000"
+  },
+  "settings.notify.muted_desc": {
+    "text": "A muted reminder leaves Money waiting and sends no push. Unmute works at once, without Save.",
+    "source": "000000000000"
+  },
+  "settings.notify.muted_none": {
+    "text": "No reminder is muted.",
+    "source": "000000000000"
+  },
+  "settings.notify.no_channel": {
+    "text": "No channel is set up, so no push leaves CashPilot. The bell is the only place alerts show.",
+    "source": "000000000000"
+  },
+  "settings.notify.preset.everything": {
+    "text": "Everything",
+    "source": "000000000000"
+  },
+  "settings.notify.preset.everything_desc": {
+    "text": "Every alert and every reminder. CashPilot starts like this.",
+    "source": "000000000000"
+  },
+  "settings.notify.preset.money": {
+    "text": "Only money",
+    "source": "000000000000"
+  },
+  "settings.notify.preset.money_desc": {
+    "text": "Money waiting reminders and payout questions.",
+    "source": "000000000000"
+  },
+  "settings.notify.preset.nothing": {
+    "text": "Nothing",
+    "source": "000000000000"
+  },
+  "settings.notify.preset.nothing_desc": {
+    "text": "No number on the bell and no pushes. You check the Dashboard.",
+    "source": "000000000000"
+  },
+  "settings.notify.preset.problems": {
+    "text": "Only problems",
+    "source": "000000000000"
+  },
+  "settings.notify.preset.problems_desc": {
+    "text": "Things that stop working: logins, earners, boxes.",
+    "source": "000000000000"
+  },
+  "settings.notify.preset_hint": {
+    "text": "A preset ticks the boxes below. Nothing changes until you save.",
+    "source": "000000000000"
+  },
+  "settings.notify.push_for": {
+    "text": "Push {kind}",
+    "source": "000000000000"
+  },
+  "settings.notify.quiet": {
+    "text": "Quiet hours",
+    "source": "000000000000"
+  },
+  "settings.notify.quiet_days": {
+    "text": "Quiet days",
+    "source": "000000000000"
+  },
+  "settings.notify.quiet_end": {
+    "text": "Quiet hours end",
+    "source": "000000000000"
+  },
+  "settings.notify.quiet_from": {
+    "text": "from",
+    "source": "000000000000"
+  },
+  "settings.notify.quiet_hint": {
+    "text": "A day means the quiet time that starts on it. Times are in {tz}.",
+    "source": "000000000000"
+  },
+  "settings.notify.quiet_not_now": {
+    "text": "It is not quiet now.",
+    "source": "000000000000"
+  },
+  "settings.notify.quiet_now": {
+    "text": "It is quiet now.",
+    "source": "000000000000"
+  },
+  "settings.notify.quiet_on": {
+    "text": "Quiet hours on",
+    "source": "000000000000"
+  },
+  "settings.notify.quiet_start": {
+    "text": "Quiet hours start",
+    "source": "000000000000"
+  },
+  "settings.notify.quiet_to": {
+    "text": "to",
+    "source": "000000000000"
+  },
+  "settings.notify.save": {
+    "text": "Save notifications",
+    "source": "000000000000"
+  },
+  "settings.notify.save_failed": {
+    "text": "Could not save: {error}",
+    "source": "000000000000"
+  },
+  "settings.notify.saved": {
+    "text": "Saved at {time}. In effect now.",
+    "source": "000000000000"
+  },
+  "settings.notify.start_from": {
+    "text": "Start from",
+    "source": "000000000000"
+  },
+  "settings.notify.title": {
+    "text": "Notifications",
+    "source": "000000000000"
+  },
+  "settings.notify.unsaved": {
+    "text": "Not saved yet.",
+    "source": "000000000000"
+  },
+  "settings.notify.urgent_means": {
+    "text": "Urgent means a login the provider refused, a disabled account, a stopped or missing earner, a box that is offline or lost Docker, or a copy that lost its proxy. Reminders go out when quiet hours end. Any other alert held back in quiet hours is not sent later, but the bell still lists it.",
+    "source": "000000000000"
+  },
+  "settings.notify.what": {
+    "text": "What to tell me about",
+    "source": "000000000000"
   },
   "settings.restore.check": {
     "text": "Suriin ang file",

@@ -297,6 +297,38 @@ environment:
 The banner is dismissible per version. Dismiss `v1.20.1` and it stays gone until
 there is a `v1.20.2`, so it cannot become wallpaper.
 
+## Notifications
+
+Alerts reach you in two ways: the bell in the top bar, and pushes to the
+channels you set with `CASHPILOT_NTFY_URL`, `CASHPILOT_WEBHOOK_URL` or the two
+`CASHPILOT_TELEGRAM_*` variables. With no channel set, the bell is the only
+place alerts show. The owner chooses what interrupts the household in
+**Settings** > **Notifications**. These choices change only the bell number and
+the pushes. The bell list and the Dashboard always show every problem.
+
+- **Start from** has four presets: Everything (how CashPilot starts), Only
+  money, Only problems and Nothing. A preset ticks the boxes below it. Nothing
+  changes until you save.
+- **What to tell me about** has one row per kind of alert: Money waiting
+  reminders, payout questions, collection problems, earning slowed, earners
+  and boxes, and activity alerts. **Bell number** says whether the kind counts
+  on the bell. **Push** says whether it goes to your channels. Money waiting
+  reminders show on the Dashboard, not in the bell, so they have no bell
+  choice.
+- **Quiet hours** run from 21:00 to 09:00 every day unless you change them. A
+  day means the quiet time that starts on it. Times use the first owner's
+  timezone from Settings, then the container's `TZ`, then UTC. Money waiting
+  reminders always wait for quiet hours to end. You choose what else still
+  pushes in quiet hours: every alert (how CashPilot starts), urgent problems
+  only, or nothing. Urgent means a login the provider refused, a disabled
+  account, a stopped or missing earner, a box that is offline or lost Docker,
+  or a copy that lost its proxy. An alert held back in quiet hours is not sent
+  later. The bell still lists it.
+- **Muted reminders** lists every muted reminder, with **Unmute**.
+
+The choices apply to everyone who uses this CashPilot. They are stored in the
+UI's database, so they survive an upgrade and a restart.
+
 ## Themes
 
 Every signed-in user picks a theme in the avatar menu (top right). It applies straight away and is saved to that account, so it follows you to any browser. A user who never picked one gets Classic night.

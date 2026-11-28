@@ -53,9 +53,11 @@
      earnings, and balances that can be cashed out. Hidden while the list is
      empty; a failed check says so and is never shown as an all-clear. -->
 <section class="attention money-waiting" id="money-waiting" aria-labelledby="money-waiting-title" hidden>
-  <div class="block-head">
+  <div class="block-head mw-head">
     <h2 class="block-title" id="money-waiting-title">{{ t('dashboard.waiting.title') }} <span class="count" id="money-waiting-count"></span></h2>
+    {% if user and user.r == 'owner' %}<a class="mw-head-link" href="/settings#set-notifications">{{ t('dashboard.waiting.settings') }}</a>{% endif %}
   </div>
+  {% if user and user.r in ('owner', 'writer') %}<p class="mw-scope" id="money-waiting-scope">{{ t('dashboard.waiting.scope') }}</p>{% endif %}
   <div class="attn-list" id="money-waiting-list"></div>
   <div class="attn-foot" id="money-waiting-muted" hidden></div>
 </section>

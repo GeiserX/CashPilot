@@ -2,7 +2,7 @@
 
 ``GET /api/obligations`` (reader and up) returns what is due now, for the
 dashboard panel; credential reminders go to owners only. ``POST /api/obligations/{slug}/{rule}`` (writer and up) marks
-one done, snoozes it, or mutes it ("Not for me"), the same rights as answering
+one done, snoozes it, or mutes it (Mute), the same rights as answering
 a payout question; a credential reminder takes the owner. Every write leaves an audit row, so the household can see
 who closed what. The engine is app/obligations.py and docs/reminders.md says
 what each reminder means.
