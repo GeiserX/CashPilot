@@ -67,7 +67,8 @@ gives you one command to run on the host.
    and recreate the worker with that file named:
    `docker compose -f docker-compose.worker.yml up -d`, or
    `docker compose -f docker-compose.fleet.yml up -d` on the main server.
-   Compose reads those files only when you name them. Then switch every
+   Compose reads those files only when you name them. A Quick Start install
+   that has only `docker-compose.yml` uses `docker compose up -d`. Then switch every
    earner back to Standard. If **Runtime for earners you deploy here from now
    on** says gVisor, set it to Standard too. Then run the remove command. It
    restores `daemon.json`, deletes gVisor and its backup, reloads Docker and
