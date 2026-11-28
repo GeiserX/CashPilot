@@ -222,7 +222,7 @@ Runs once a day (03:17 UTC), not on each merge, and releases everything merged s
 
 ### `build.yml` — Docker Build & Push
 
-Triggers on version tags (`v*`). Lints with ruff, builds multi-arch (amd64 + arm64) via QEMU + Buildx, pushes to Docker Hub.
+Runs only when `release.yml` calls it (`workflow_call`) or by hand (`workflow_dispatch`), never on a tag push: no workflow triggers on tags. Lints with ruff, builds multi-arch (amd64 + arm64) via QEMU + Buildx, pushes to Docker Hub.
 
 **Required GitHub Secrets:** `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`
 
