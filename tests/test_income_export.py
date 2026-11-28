@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import csv
+import json
+import os
+import shutil
+import subprocess
 from contextlib import aclosing
 from datetime import UTC, date, datetime, timedelta
 from io import StringIO
@@ -460,6 +464,12 @@ async def test_payout_confirmed_before_the_stream_opens_is_exported(client, db, 
 
 KOINLY = Path(__file__).resolve().parent / "fixtures" / "koinly"
 KOINLY_RATES = {"2025-10-30": 0.9, "2025-11-14": 0.92, "2025-12-01": 0.95}
+# After the fixture's last month and well inside the retention window.
+FROZEN_TODAY = date(2026, 1, 15)
+
+
+def freeze_today(monkeypatch, today: date = FROZEN_TODAY) -> None:
+    monkeypatch.setattr(income_export, "utc_today", lambda: today)
 
 
 async def _invented_history(db):
@@ -486,6 +496,7 @@ def _golden(name: str) -> bytes:
     ("export_format", "golden"), [("koinly-accrual", "universal-accrual.csv"), ("koinly-cash", "universal-cash.csv")]
 )
 async def test_koinly_universal_matches_golden(client, db, monkeypatch, export_format, golden):
+    freeze_today(monkeypatch)
     monkeypatch.setattr(exchange_rates, "fetch_daily_fiat_rates", AsyncMock(return_value=KOINLY_RATES))
     await _invented_history(db)
     params = {"start": "2025-11-01", "end": "2025-12-31", "currency": "EUR", "format": export_format}
@@ -496,10 +507,11 @@ async def test_koinly_universal_matches_golden(client, db, monkeypatch, export_f
         f'attachment; filename="cashpilot-{export_format}-2025-11-01_2025-12-31-EUR.csv"'
     )
     (event,) = await db.get_audit_events()
-    assert event["detail"] == f"EUR {export_format}"
+    assert (event["target"], event["detail"]) == ("2025-11-01..2025-12-31", f"EUR {export_format}")
 
 
-async def test_koinly_header_is_the_universal_template(client):
+async def test_koinly_header_is_the_universal_template(client, monkeypatch):
+    freeze_today(monkeypatch)
     for export_format in ("koinly-cash", "koinly-accrual"):
         response = await client.get(EXPORT, params={"format": export_format})
         assert response.status_code == 200
@@ -510,31 +522,148 @@ async def test_koinly_header_is_the_universal_template(client):
 
 
 async def test_koinly_months_sum_values_of_each_day(client, db, monkeypatch):
-    # The accrual file sums one month into a row, but each reading keeps the
-    # fiat rate of its own day, so the total value agrees with the CashPilot CSV.
+    # A month row sums the readings, each valued at its own day's rate, so a
+    # fully priced month agrees with the CashPilot CSV.
+    freeze_today(monkeypatch)
     monkeypatch.setattr(exchange_rates, "fetch_daily_fiat_rates", AsyncMock(return_value=KOINLY_RATES))
     await _invented_history(db)
     params = {"start": "2025-11-01", "end": "2025-12-31", "currency": "EUR"}
-    plain = csv_rows(await client.get(EXPORT, params=params))
+    plain = [r for r in csv_rows(await client.get(EXPORT, params=params)) if r["kind"] != "payout"]
     koinly = csv_rows(await client.get(EXPORT, params={**params, "format": "koinly-accrual"}))
-    earned = [r for r in plain if r["kind"] != "payout"]
-    assert len(koinly) < len(earned)
-    assert sum(float(r["Net Worth Amount"] or 0) for r in koinly) == pytest.approx(
-        sum(float(r["local_value"] or 0) for r in earned)
-    )
-    assert sum(float(r["Received Amount"]) for r in koinly) == pytest.approx(sum(float(r["amount"]) for r in earned))
+    groups: dict[tuple[str, str, str], list[dict[str, str]]] = {}
+    for r in plain:
+        groups.setdefault((r["date"][:7], r["service"], r["coin"]), []).append(r)
+    assert len(koinly) == len(groups) < len(plain)
+    for row in koinly:
+        group = groups[(row["Date"][:7], row["Description"].split()[1], row["Received Currency"])]
+        assert float(row["Received Amount"]) == pytest.approx(sum(float(r["amount"]) for r in group))
+        values = [r["local_value"] for r in group]
+        if all(values):
+            assert float(row["Net Worth Amount"]) == pytest.approx(sum(map(float, values)))
+        else:
+            assert row["Net Worth Amount"] == row["Net Worth Currency"] == ""
 
 
-async def test_koinly_falls_back_to_usd_worth_before_the_first_fiat_rate(client, db, monkeypatch):
+async def test_koinly_month_with_mixed_worth_currencies_has_no_value(client, db, monkeypatch):
+    # Before the first fiat rate a reading is valued in USD. A month that mixes
+    # USD and EUR values gets no total, rather than a sum of two currencies.
+    freeze_today(monkeypatch)
     monkeypatch.setattr(exchange_rates, "fetch_daily_fiat_rates", AsyncMock(return_value={"2025-11-20": 0.9}))
     await db.upsert_earnings("honeygain", 10, date="2025-11-01")
     await db.upsert_earnings("honeygain", 12, date="2025-11-10")
     await db.upsert_earnings("honeygain", 15, date="2025-11-20")
-    rows = csv_rows(await client.get(EXPORT, params={"currency": "EUR", "format": "koinly-accrual"}))
-    assert [(r["Date"], r["Received Amount"], r["Net Worth Amount"], r["Net Worth Currency"]) for r in rows] == [
-        ("2025-11-10 00:00:00", "2", "2", "USD"),
-        ("2025-11-20 00:00:00", "3", "2.7", "EUR"),
+    (row,) = csv_rows(await client.get(EXPORT, params={"currency": "EUR", "format": "koinly-accrual"}))
+    assert (row["Date"], row["Received Amount"], row["Net Worth Amount"], row["Net Worth Currency"]) == (
+        "2025-11-30 00:00:00",
+        "5",
+        "",
+        "",
+    )
+
+
+async def test_koinly_falls_back_to_usd_worth_before_the_first_fiat_rate(client, db, monkeypatch):
+    freeze_today(monkeypatch)
+    monkeypatch.setattr(exchange_rates, "fetch_daily_fiat_rates", AsyncMock(return_value={"2025-12-01": 0.9}))
+    await db.upsert_earnings("honeygain", 10, date="2025-11-01")
+    await db.upsert_earnings("honeygain", 12, date="2025-11-10")
+    await db.upsert_earnings("honeygain", 15, date="2025-11-20")
+    (row,) = csv_rows(await client.get(EXPORT, params={"currency": "EUR", "format": "koinly-accrual"}))
+    assert (row["Received Amount"], row["Net Worth Amount"], row["Net Worth Currency"]) == ("5", "5", "USD")
+
+
+WINDOW_CASES = [
+    # Mid-month: the range snaps out to the 1st, the open month drops.
+    ("2026-03-10", "2026-11-15", date(2026, 11, 15), ("2026-03-01", "2026-10-31")),
+    # A month that ends today is not finished: today's reading still changes.
+    ("2026-09-01", "2026-10-31", date(2026, 10, 31), ("2026-09-01", "2026-09-30")),
+    # All history: the oldest month that the purge cannot shrink.
+    ("", "2026-11-29", date(2026, 11, 29), ("2025-11-01", "2026-10-31")),
+    # A UK tax year snaps out to whole months on both ends.
+    ("2025-04-06", "2026-04-05", date(2026, 5, 1), ("2025-04-01", "2026-04-30")),
+    # A finished month in the past keeps its own end.
+    ("2025-11-15", "2025-11-20", date(2026, 1, 15), ("2025-11-01", "2025-11-30")),
+    # The purge bound moves the start forward.
+    ("2025-01-01", "2025-12-31", date(2026, 11, 29), ("2025-11-01", "2025-12-31")),
+    # No month has ended yet.
+    ("2026-11-01", "2026-11-15", date(2026, 11, 15), None),
+]
+
+
+@pytest.mark.parametrize(("start", "end", "today", "window"), WINDOW_CASES)
+async def test_koinly_months_window(start, end, today, window):
+    assert income_export.koinly_months_window(start, end, today) == window
+
+
+_WINDOW_HARNESS = """
+const [path, cases] = process.argv.slice(1);
+const src = require("fs").readFileSync(path, "utf8");
+const body = src.slice(src.indexOf("function utcDay"), src.indexOf("function updateKoinlyNote"));
+const f = new Function(body + "; return {utcDay, koinlyWindow, isoDay};")();
+console.log(JSON.stringify(JSON.parse(cases).map(([s, e, t]) => {
+  const w = f.koinlyWindow(f.utcDay(s), f.utcDay(e), f.utcDay(t), Number(process.env.DAYS));
+  return w.empty ? null : [f.isoDay(w.first), f.isoDay(w.last)];
+})));
+"""
+
+
+async def test_payouts_page_computes_the_same_window():
+    # The page's note must name the months the server will write.
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    cases = [[start, end, today.isoformat()] for start, end, today, _ in WINDOW_CASES]
+    template = Path(__file__).resolve().parents[1] / "app" / "templates" / "payouts.html"
+    out = subprocess.run(
+        [node, "-e", _WINDOW_HARNESS, str(template), json.dumps(cases)],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "DAYS": str(database.RETENTION_DAYS)},
+    )
+    assert json.loads(out.stdout) == [list(window) if window else None for *_, window in WINDOW_CASES]
+
+
+async def test_koinly_open_month_waits_until_it_ends(client, db, monkeypatch):
+    for day, balance in [("2025-10-01", 1), ("2025-10-20", 2), ("2025-11-05", 4), ("2025-11-30", 7)]:
+        await db.upsert_earnings("honeygain", balance, date=day)
+    freeze_today(monkeypatch, date(2025, 11, 30))
+    rows = csv_rows(await client.get(EXPORT, params={"start": "2025-10-01", "format": "koinly-accrual"}))
+    assert [(r["Date"], r["Received Amount"]) for r in rows] == [("2025-10-31 00:00:00", "1")]
+
+    freeze_today(monkeypatch, date(2025, 12, 1))
+    rows = csv_rows(await client.get(EXPORT, params={"start": "2025-10-01", "format": "koinly-accrual"}))
+    assert [(r["Date"], r["Received Amount"]) for r in rows] == [
+        ("2025-10-31 00:00:00", "1"),
+        ("2025-11-30 00:00:00", "5"),
     ]
+
+
+async def test_koinly_reexport_of_a_finished_month_repeats_it_exactly(client, db, monkeypatch):
+    # Koinly skips a row that matches one it already has. A part-month export
+    # followed by a whole-month export must therefore give the same bytes.
+    freeze_today(monkeypatch, date(2025, 12, 15))
+    days = ["2025-10-31", "2025-11-05", "2025-11-12", "2025-11-18", "2025-11-25", "2025-11-30", "2025-12-02"]
+    for balance, day in enumerate(days):
+        await db.upsert_earnings("honeygain", balance * 1.5, date=day)
+        await db.upsert_earnings("mysterium", balance * 2, "MYST", day, 0.25 if balance % 2 else None)
+    part = await client.get(EXPORT, params={"start": "2025-11-15", "end": "2025-11-20", "format": "koinly-accrual"})
+    whole = await client.get(EXPORT, params={"start": "2025-11-01", "end": "2025-11-30", "format": "koinly-accrual"})
+    assert part.status_code == whole.status_code == 200
+    assert part.content == whole.content
+    assert len(csv_rows(whole)) == 2
+
+
+async def test_koinly_accrual_without_a_finished_month_is_refused(client, db, monkeypatch):
+    freeze_today(monkeypatch, date(2025, 11, 20))
+    fetch = AsyncMock()
+    monkeypatch.setattr(exchange_rates, "fetch_daily_fiat_rates", fetch)
+    response = await client.get(EXPORT, params={"start": "2025-11-01", "end": "2025-11-20", "format": "koinly-accrual"})
+    assert response.status_code == 400
+    assert response.json()["detail"] == (
+        "No month in this range has ended yet. The Koinly accrual file holds whole, finished UTC months only."
+    )
+    assert await db.get_audit_events() == []
+    fetch.assert_not_called()
 
 
 async def test_koinly_payout_keeps_its_recorded_time(client, db):
@@ -553,7 +682,7 @@ async def test_koinly_payout_keeps_its_recorded_time(client, db):
     )
 
 
-async def test_koinly_tags_follow_the_catalog_category(monkeypatch):
+async def test_koinly_tags_follow_the_catalog_category():
     assert income_export.koinly_tag("ocean") == "mining"
     assert income_export.koinly_tag("presearch") == "reward"
     assert income_export.koinly_tag("honeygain") == "other income"
@@ -585,6 +714,10 @@ async def test_payouts_page_offers_koinly_and_says_not_tax_advice(client):
     assert '<option value="koinly-cash">' in response.text
     assert '<option value="koinly-accrual">' in response.text
     assert "This export is not tax advice." in response.text
+    assert (
+        f'<p class="income-export-note" id="koinly-window-note" data-retention-days="{database.RETENTION_DAYS}"'
+        ' aria-live="polite" hidden></p>'
+    ) in response.text
 
     guide = (Path(__file__).resolve().parents[1] / "docs" / "income-export.md").read_text()
     assert "## Koinly file" in guide

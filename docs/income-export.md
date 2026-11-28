@@ -6,7 +6,7 @@ Open **Payouts**, find **Income for taxes**, and select a date range, a currency
 
 - **CashPilot CSV (all rows).** Every earned, accrued and payout row, with the columns below.
 - **Koinly universal: payouts (cash basis).** A file that Koinly imports as it is. It has one row per confirmed payout. See [Koinly file](#koinly-file).
-- **Koinly universal: earnings (accrual basis).** The same Koinly format, with earned and accrued income summed per month.
+- **Koinly universal: earnings (accrual basis).** The same Koinly format, with earned and accrued income summed per finished UTC month.
 
 This export is not tax advice. It records what CashPilot saw. The tax rules where you file decide what you must report and when.
 
@@ -83,18 +83,29 @@ The example uses invented amounts.
 
 | Column | What CashPilot writes |
 |---|---|
-| Date | UTC time as YYYY-MM-DD HH:mm:ss. A payout keeps its recorded time. A payout that you entered by hand reads 12:00:00. A monthly earnings row uses the day of its last reading at 00:00:00. |
+| Date | UTC time as YYYY-MM-DD HH:mm:ss. A payout keeps its recorded time. A payout that you entered by hand reads 12:00:00. A monthly earnings row uses the last day of its month at 00:00:00. |
 | Sent Amount, Sent Currency | Blank. Income is a deposit, so only the Received side is filled. |
 | Received Amount, Received Currency | The amount, and the coin as CashPilot recorded it. |
 | Fee Amount, Fee Currency | Blank. CashPilot does not record fees. |
-| Net Worth Amount, Net Worth Currency | The value in the currency you selected. If that rate is missing, the value is in USD. Both are blank when the coin had no price, and Koinly then uses its own price. |
+| Net Worth Amount, Net Worth Currency | The value in the currency you selected. If that rate is missing, the value is in USD. Both are blank when the coin had no price, and Koinly then uses its own price. A monthly row has a value only when every reading in it has a value in the same currency. |
 | Tag | mining for mining services, reward for DePIN services, and other income for bandwidth, storage and compute services. Koinly counts all three as income. |
-| Description | CashPilot, the service ID, and the payout method or the dates that the row covers. |
+| Description | CashPilot, the service ID, and the payout method or the month that the row covers, from its first to its last day. |
 | TxHash | Blank. CashPilot does not record transaction hashes. |
 
-Koinly prices a tax report by the number of transactions in a tax year: up to 100, 1,000, 3,000 or 10,000. [Koinly tax plans](https://support.koinly.io/en/articles/9856841-tax-plans) Earnings readings arrive about once a day for each service, so one row per reading puts 10 services at about 3,650 rows a year. For this reason, the accrual file has one row for each month, service, coin and kind: about 120 rows a year for 10 services. Each reading gets the value of its own day before CashPilot adds it to the month. The month's total value is therefore the same as in the CashPilot CSV. Readings with no price go into a separate row for the month. The cost is the date: Koinly sees the coins arrive on the last reading day of the month. Use the CashPilot CSV if you must report each receipt on its own day.
+Koinly prices a tax report by the number of transactions in a tax year: up to 100, 1,000, 3,000 or 10,000. [Koinly tax plans](https://support.koinly.io/en/articles/9856841-tax-plans) Earnings readings arrive about once a day for each service, so one row per reading puts 10 services at about 3,650 rows a year. For this reason, the accrual file has one row for each month, service, coin and kind: about 120 rows a year for 10 services. Each reading gets the value of its own day before CashPilot adds it to the month. When every reading has a value, the month's total value is therefore the same as in the CashPilot CSV. The cost is the date: Koinly sees the coins arrive on the last day of the month. Use the CashPilot CSV if you must report each receipt on its own day.
+
+The accrual file holds whole, finished UTC months only, so a month row never changes after you import it:
+
+- The range snaps to month edges. The start moves back to the 1st of its month, and the end moves forward to the last day of its month.
+- The current month is left out until it ends, because today's reading still changes. Export again after the month ends to add it.
+- A month is also left out if the 400-day deletion can remove one of its readings. **Income for taxes** shows which months the file holds before you download it.
+- A later export of a finished month repeats the same rows exactly. Koinly skips a row whose date, currency and amount match a transaction that it already has. [Koinly duplicate detection](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly)
+
+If the range holds no finished month, CashPilot refuses the export and says why.
 
 The cash file has one row for each confirmed payout. Payouts are usually far fewer than readings, so the cash basis keeps the transaction count lowest. Use it if your filing allows it.
+
+If you delete a payout that you already imported and then add it again, delete the old row in Koinly. The new row can have another time, so Koinly sees a different transaction.
 
 Each Koinly file holds one basis only, so one import cannot count the same money twice. Do not import both files into the same Koinly account. If Koinly already syncs the wallet that receives a payout, skip the cash file for that service: Koinly already has the deposit. Tag that deposit in Koinly instead.
 

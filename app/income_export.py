@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import calendar
 import csv
 import math
 import re
 from bisect import bisect_right
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import aclosing
-from dataclasses import dataclass
-from datetime import date
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
 from io import StringIO
 
 from app import catalog, database
@@ -216,6 +217,41 @@ async def iter_rows(
             yield _row(record)
 
 
+def utc_today() -> date:
+    """Today in UTC. Tests replace it to freeze the clock."""
+    return datetime.now(UTC).date()
+
+
+def _month_end(day: date) -> date:
+    return day.replace(day=calendar.monthrange(day.year, day.month)[1])
+
+
+def koinly_months_window(start: str, end: str, today: date) -> tuple[str, str] | None:
+    """The whole, finished UTC months that a koinly-accrual file holds, or None.
+
+    A month row must come out the same in every later export, or Koinly
+    imports both copies and counts the income twice. So the range snaps
+    outward to month edges, and two kinds of month are left out:
+
+    * a month that has not ended: today's reading is still being updated;
+    * a month that the retention purge can shrink. Earnings readings are
+      deleted RETENTION_DAYS after they are recorded, and a month's first
+      step needs the reading before the 1st.
+
+    A blank start means all history that is still whole.
+    """
+    cutoff = today - timedelta(days=database.RETENTION_DAYS - 1)
+    oldest = _month_end(cutoff) + timedelta(days=1)
+    first = max(date.fromisoformat(start).replace(day=1), oldest) if start else oldest
+    end_day = date.fromisoformat(end)
+    last = _month_end(end_day)
+    if last >= today:
+        last = end_day.replace(day=1) - timedelta(days=1)
+    if first > last:
+        return None
+    return first.isoformat(), last.isoformat()
+
+
 def koinly_tag(slug: str) -> str:
     category = (catalog.get_service(slug) or {}).get("category")
     return _KOINLY_TAGS.get(category, _KOINLY_DEFAULT_TAG)
@@ -265,22 +301,25 @@ def _koinly_payout(record: Record) -> tuple[str, ...]:
 
 @dataclass
 class _Month:
-    since: str
-    day: str
     amount: float = 0.0
     worth: float = 0.0
+    currencies: set[str] = field(default_factory=set)
+    unpriced: bool = False
 
 
-def _koinly_months(groups: dict[tuple[str, str, str, str], _Month]) -> Iterator[tuple[str, ...]]:
-    def order(item):
-        (service, coin, kind, worth_currency), month = item
-        return month.day, service, coin, kind, worth_currency
-
-    for (service, coin, kind, worth_currency), month in sorted(groups.items(), key=order):
+def _koinly_months(month: str, groups: dict[tuple[str, str, str], _Month]) -> Iterator[tuple[str, ...]]:
+    # Every row of a month carries the same date and span, whatever readings
+    # the export saw, so a re-export of a finished month repeats it exactly.
+    first = date.fromisoformat(f"{month}-01")
+    last = _month_end(first).isoformat()
+    for (service, coin, kind), group in sorted(groups.items()):
         what = "accrued pool credit" if kind == "accrued" else "earnings"
-        text = f"CashPilot: {service} {what}, {month.since} to {month.day}"
-        worth = (worth_currency, month.worth) if worth_currency else None
-        yield _koinly_row(f"{month.day} 00:00:00", service, coin, month.amount, worth, text)
+        text = f"CashPilot: {service} {what}, {first.isoformat()} to {last}"
+        # A value only when every reading had one in the same currency. A
+        # partial sum would understate the month.
+        whole = not group.unpriced and len(group.currencies) == 1
+        worth = (next(iter(group.currencies)), group.worth) if whole else None
+        yield _koinly_row(f"{last} 00:00:00", service, coin, group.amount, worth, text)
 
 
 async def iter_koinly_rows(
@@ -294,11 +333,11 @@ async def iter_koinly_rows(
 
     Payouts stay one row each. Earnings readings arrive about once a day per
     service, and Koinly prices its reports by transactions per tax year, so
-    they are summed per UTC month, service, coin and kind. Each reading is
-    valued on its own day before the sum, so the month keeps its fair market
-    value. Readings with no value go into a row of their own.
+    they are summed into one row per UTC month, service, coin and kind. Each
+    reading is valued on its own day before the sum. The caller passes whole
+    months only (koinly_months_window).
     """
-    groups: dict[tuple[str, str, str, str], _Month] = {}
+    groups: dict[tuple[str, str, str], _Month] = {}
     current = ""
     async with aclosing(iter_records(start, end, currency, rates_from)) as records:
         async for record in records:
@@ -309,19 +348,22 @@ async def iter_koinly_rows(
             if record.kind == "payout":
                 continue
             if record.day[:7] != current:
-                for row in _koinly_months(groups):
-                    yield row
+                if groups:
+                    for row in _koinly_months(current, groups):
+                        yield row
                 groups.clear()
                 current = record.day[:7]
+            group = groups.setdefault((record.service, record.coin, record.kind), _Month())
+            group.amount += record.amount
             worth = _worth(record)
-            key = (record.service, record.coin, record.kind, worth[0] if worth else "")
-            month = groups.setdefault(key, _Month(record.period_start, record.day))
-            month.day = record.day
-            month.amount += record.amount
-            if worth:
-                month.worth += worth[1]
-    for row in _koinly_months(groups):
-        yield row
+            if worth is None:
+                group.unpriced = True
+            else:
+                group.currencies.add(worth[0])
+                group.worth += worth[1]
+    if groups:
+        for row in _koinly_months(current, groups):
+            yield row
 
 
 async def stream_csv(

@@ -1,7 +1,6 @@
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
-2025-11-10 00:00:00,,,5,MYST,,,1.125,EUR,other income,"CashPilot: mysterium earnings, 2025-11-01 to 2025-11-10",
-2025-11-15 00:00:00,,,0.0005,BTC,,,46,EUR,mining,"CashPilot: ocean accrued pool credit, 2025-11-01 to 2025-11-15",
-2025-11-20 00:00:00,,,3,USD,,,2.73,EUR,other income,"CashPilot: honeygain earnings, 2025-10-30 to 2025-11-20",
-2025-11-25 00:00:00,,,3,MYST,,,,,other income,"CashPilot: mysterium earnings, 2025-11-10 to 2025-11-25",
-2025-12-02 00:00:00,,,1,USD,,,0.95,EUR,other income,"CashPilot: honeygain earnings, 2025-11-20 to 2025-12-02",
-2025-12-03 00:00:00,,,40,PRE,,,0.456,EUR,reward,"CashPilot: presearch earnings, 2025-11-28 to 2025-12-03",
+2025-11-30 00:00:00,,,3,USD,,,2.73,EUR,other income,"CashPilot: honeygain earnings, 2025-11-01 to 2025-11-30",
+2025-11-30 00:00:00,,,8,MYST,,,,,other income,"CashPilot: mysterium earnings, 2025-11-01 to 2025-11-30",
+2025-11-30 00:00:00,,,0.0005,BTC,,,46,EUR,mining,"CashPilot: ocean accrued pool credit, 2025-11-01 to 2025-11-30",
+2025-12-31 00:00:00,,,1,USD,,,0.95,EUR,other income,"CashPilot: honeygain earnings, 2025-12-01 to 2025-12-31",
+2025-12-31 00:00:00,,,40,PRE,,,0.456,EUR,reward,"CashPilot: presearch earnings, 2025-12-01 to 2025-12-31",
