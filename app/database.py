@@ -2399,6 +2399,16 @@ async def set_config_bulk(data: dict[str, str]) -> None:
         await db.close()
 
 
+async def get_config_keys() -> set[str]:
+    """The config keys that hold a value. Values are never read or decrypted."""
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT key FROM config WHERE value IS NOT NULL AND value != ''")
+        return {row["key"] for row in await cursor.fetchall()}
+    finally:
+        await db.close()
+
+
 async def get_config_updated_at() -> dict[str, str]:
     """Return {config_key: ISO timestamp of last write}.
 
@@ -5342,6 +5352,27 @@ async def iter_confirmed_payouts(start: str, end: str) -> AsyncIterator[aiosqlit
         ) as cursor:
             async for row in cursor:
                 yield row
+
+
+async def has_income_in_year(year: int) -> bool:
+    """Whether the income export has anything for this calendar year (UTC days).
+
+    A reading above zero or a confirmed payout is enough: the export itself
+    decides what each one is worth.
+    """
+    start, stop = f"{year:04d}-01-01", f"{year + 1:04d}-01-01"
+    db = await _get_db()
+    try:
+        for query in (
+            "SELECT 1 FROM earnings WHERE balance > 0 AND date >= ? AND date < ? LIMIT 1",
+            "SELECT 1 FROM payouts WHERE confirmed = 1 AND detected_at >= ? AND detected_at < ? LIMIT 1",
+        ):
+            cursor = await db.execute(query, (start, stop))
+            if await cursor.fetchone() is not None:
+                return True
+        return False
+    finally:
+        await db.close()
 
 
 async def get_confirmed_payout_totals() -> dict[str, float]:

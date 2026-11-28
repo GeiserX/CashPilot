@@ -2055,6 +2055,14 @@
     "text": "認証情報",
     "source": "e265b6f56460"
   },
+  "app.bell.dismiss": {
+    "text": "Dismiss",
+    "source": "000000000000"
+  },
+  "app.bell.dismissed": {
+    "text": "Dismissed.",
+    "source": "000000000000"
+  },
   "app.bell.fix_credential": {
     "text": "認証情報を修正",
     "source": "97882baf2c25"
@@ -2070,6 +2078,10 @@
   "app.bell.s.auth": {
     "text": " — 認証情報の期限切れ",
     "source": "ac68930ce052"
+  },
+  "app.bell.s.deadline": {
+    "text": " — deadline",
+    "source": "000000000000"
   },
   "app.bell.s.disabled": {
     "text": " — アカウント無効",
@@ -2131,6 +2143,10 @@
     "text": " — トラフィックがほぼなし",
     "source": "bc33f9103cae"
   },
+  "app.bell.s.taxes": {
+    "text": " — taxes",
+    "source": "000000000000"
+  },
   "app.bell.s.traffic_cap": {
     "text": " — 通信量の上限",
     "source": "71d0ea7ecb2b"
@@ -2146,6 +2162,14 @@
   "app.bell.stale": {
     "text": "{mins} 分間収集がありません。状態は不明です。サーバーを確認してください。",
     "source": "023ccf1527f7"
+  },
+  "app.bell.tax_guide": {
+    "text": "Guide",
+    "source": "000000000000"
+  },
+  "app.bell.tax_open": {
+    "text": "Open the export",
+    "source": "000000000000"
   },
   "app.bell.unavailable": {
     "text": "アラートを利用できません",
@@ -3567,6 +3591,14 @@
     "text": "確認できませんでした。ページを再読み込みして、もう一度お試しください。",
     "source": "0fc1d21419d4"
   },
+  "app.obl.closes": {
+    "text": "Closes {date}, at an hour the provider does not state, so act a day early.",
+    "source": "000000000000"
+  },
+  "app.obl.closing": {
+    "text": "It closes today, at an hour the provider does not state. It may already be closed.",
+    "source": "000000000000"
+  },
   "app.obl.days_ago": {
     "text": "{by}、{n, plural, other {# 日}}前",
     "source": "4a4bd7c5617c"
@@ -3666,6 +3698,10 @@
   "app.obl.tag.claim": {
     "text": "受け取り",
     "source": "4ca41db02825"
+  },
+  "app.obl.tag.closing": {
+    "text": "Last day",
+    "source": "000000000000"
   },
   "app.obl.tag.keep_active": {
     "text": "アクティブを維持",
@@ -9127,9 +9163,21 @@
     "text": "CashPilot: {name} を出金できます",
     "source": "a87a10746d7b"
   },
+  "obligations.push.closes": {
+    "text": "It closes on {day} {month} {year} at an hour the provider does not state, so the day before is the last safe day.",
+    "source": "000000000000"
+  },
+  "obligations.push.closing": {
+    "text": "CashPilot: {name}, {action, select, claim {claim} withdraw {withdraw} keep-active {keep it active} renew {renew the credential} other {{action}}} now if you still can, it closes today",
+    "source": "000000000000"
+  },
   "obligations.push.due_by": {
     "text": "期限: {due}。",
     "source": "1acfc6a7be5e"
+  },
+  "obligations.push.may_be_closed": {
+    "text": "The provider does not say at what hour, so it may already be closed.",
+    "source": "000000000000"
   },
   "obligations.push.overdue": {
     "text": "CashPilot: {name}、期限が過ぎました。今すぐ{action, select, claim {受け取ってください} withdraw {引き出してください} keep-active {アクティブを維持してください} renew {認証情報を更新してください} other {{action}}}",
@@ -9874,6 +9922,18 @@
   "reason.tunnel.name_taken": {
     "text": "CashPilot が作成していない {name} という名前のコンテナが、新しいトンネルに必要な名前を使っています。",
     "source": "713d0d61b762"
+  },
+  "reminders.tax.closed": {
+    "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
+    "source": "000000000000"
+  },
+  "reminders.tax.closing": {
+    "text": "{year} ends on 31 December. In January, download its income export for your taxes. CashPilot starts deleting the first readings of {year} in February.",
+    "source": "000000000000"
+  },
+  "reminders.tax.push_title": {
+    "text": "CashPilot: download your {year} income export",
+    "source": "000000000000"
   },
   "secure_vm.add_intro": {
     "text": "このホスト上の、フェンスで囲まれた VM の中で収益アプリを実行します。このコマンドはホスト上で root として実行してください。フリートキーの入力を求め、何を行うかを先に表示します。",

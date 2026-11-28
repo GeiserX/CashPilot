@@ -4,6 +4,25 @@ Open **Payouts**, find **Income for taxes**, and select a date range and currenc
 
 CashPilot deletes earnings readings 400 days after recording them. The CSV uses the history that remains, so a past year can contain only part of its earned or accrued income.
 
+## The yearly reminder
+
+From 1 December to 31 January, CashPilot reminds owners to download the
+export. It shows in the dashboard bell, with a link to the export and to this
+page. Your notification channels get it once in December and once in January,
+between 09:00 and 21:00 as other reminders. It shows only when the
+install has income that year: a reading above zero or a confirmed payout.
+
+- **In December** it says the year is about to close. Most countries tax the
+  calendar year, Spain among them.
+- **In January** the year is complete. It is also the last month the whole
+  year is still here: readings are deleted after 400 days, so the first days of
+  the year start to go in early February. Filing often comes later, for
+  example April to June in Spain, so download the year in January and keep the
+  file.
+
+**Dismiss** in December hides it until 1 January, when it shows once more for
+the complete year. **Dismiss** in January hides it until next December.
+
 ## Choose an accounting basis
 
 - **Cash basis.** Use payout rows. They record money that the service paid out. CashPilot includes only confirmed payouts.

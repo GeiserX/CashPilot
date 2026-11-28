@@ -49,6 +49,9 @@ RECHECK_DAYS = 14
 DEFAULT_WARN_DAYS = (30, 7, 1)
 
 CASH_OUT = "cash-out"
+#: The stage of a fixed date on the date itself: past its safe day, and open
+#: or closed at an hour the provider does not state.
+CLOSING = "closing"
 CREDENTIAL_PREFIX = "credential:"
 WHOLE_SERVICE = "*"
 
@@ -91,6 +94,8 @@ class Item:
     due: date | None = None
     days_left: int | None = None
     censored: bool = False
+    #: A fixed-date rule's own date. ``due`` is the day before it (``safe_day``).
+    closes: date | None = None
     how: str = ""
     url: str = ""
     source: str = ""
@@ -104,6 +109,7 @@ class Item:
     def as_dict(self) -> dict[str, Any]:
         out = {k: v for k, v in self.__dict__.items() if k not in ("balance", "currency", "balance_usd")}
         out["due"] = self.due.isoformat() if self.due else None
+        out["closes"] = self.closes.isoformat() if self.closes else None
         if self.kind == CASH_OUT:
             # The balance shows only on cash-out rows, and never in a push.
             out.update(balance=self.balance, currency=self.currency, balance_usd=self.balance_usd)
@@ -204,12 +210,27 @@ def _merge_anchor(live: date, censored: bool, stored: dict[str, Any] | None) -> 
     return live, False
 
 
+def safe_day(closes: date) -> date:
+    """The last safe day to act on a fixed date: the day before it.
+
+    Providers give a date and rarely the hour or the timezone, so a claim
+    window "closing on 22 Jan" can shut at midnight UTC, before the evening of
+    21 Jan for someone in America. Warning a day early costs nothing; a day
+    late costs the money.
+    """
+    return closes - timedelta(days=1)
+
+
 def open_occurrences(rule: dict[str, Any], today: date) -> list[tuple[date, date]]:
-    """``(occurrence, due)`` pairs of a date or monthly rule that are not yet past."""
+    """``(occurrence, due)`` pairs of a date or monthly rule that are not yet past.
+
+    A fixed date is its own occurrence and is due on its ``safe_day``; it
+    stays open through the date itself and drops the day after.
+    """
     when = rule["when"]
     if "date" in when:
-        due = as_date(when["date"])
-        return [(due, due)] if due and due >= today else []
+        closes = as_date(when["date"])
+        return [(closes, safe_day(closes))] if closes and closes >= today else []
     on, due_days = int(when["on"]), int(when["due_days"])
     out = []
     year, month = today.year, today.month
@@ -319,6 +340,9 @@ def _rule_items(svc: dict[str, Any], facts: ServiceFacts, state: dict, today: da
             stage = stage_for(days_left, warn)
             if stage is None:
                 continue
+            if "date" in when and occurrence == today:
+                # Past the safe day but not past the date: it may still be open.
+                stage = CLOSING
             item = Item(
                 **base,
                 occurrence=occurrence.isoformat(),
@@ -326,6 +350,7 @@ def _rule_items(svc: dict[str, Any], facts: ServiceFacts, state: dict, today: da
                 due=due,
                 days_left=days_left,
                 censored=censored,
+                closes=occurrence if "date" in when else None,
             )
             settled = _settle(item, state.get((slug, rid)), today, warn, recheck="since" in when)
             if settled is not None:
@@ -410,7 +435,7 @@ def _credential_items(svc: dict[str, Any], facts: ServiceFacts, state: dict, tod
 
 
 def _sort_key(item: Item) -> tuple:
-    if item.stage == "overdue" or item.stage == "expired":
+    if item.stage in ("overdue", "expired", CLOSING):
         group = 0
     elif item.days_left is not None and item.days_left <= 7:
         group = 1
@@ -470,6 +495,23 @@ def evaluate(
     return out
 
 
+def deadlines(
+    services: list[dict[str, Any]],
+    in_use: set[str],
+    state: dict[tuple[str, str], dict[str, Any]],
+    today: date,
+) -> list[Item]:
+    """The fixed-date reminders due today, for the bell.
+
+    A fixed date needs no facts beyond "this service is in use", so this runs
+    the same ``evaluate`` as the panel on empty facts and keeps the dated
+    items. The bell and Money waiting therefore agree on what shows, and on
+    Done, Snooze and Mute. The clock starts it would compute are not stored.
+    """
+    facts = {slug: ServiceFacts() for slug in in_use}
+    return [item for item in evaluate(services, facts, state, today).items if item.closes is not None]
+
+
 def pushable(item: Item) -> bool:
     return item.stage not in _SILENT_STAGES
 
@@ -518,6 +560,8 @@ def push_text(item: Item) -> tuple[str, str]:
         title = t("obligations.push.cash_out", name=name)
     elif item.stage == "overdue":
         title = t("obligations.push.overdue", name=name, action=action)
+    elif item.stage == CLOSING:
+        title = t("obligations.push.closing", name=name, action=action)
     elif item.days_left == 0:
         title = t("obligations.push.today", name=name, action=action)
     elif item.days_left is not None and item.days_left <= 1:
@@ -529,8 +573,14 @@ def push_text(item: Item) -> tuple[str, str]:
     lines = [item.title + ".", item.loss]
     if item.stage == "overdue":
         lines.append(t("obligations.push.written_off"))
+    elif item.stage == CLOSING:
+        lines.append(t("obligations.push.may_be_closed"))
     if due := _due_text(item):
         lines.append(t("obligations.push.due_by", due=due))
+    if item.closes is not None:
+        lines.append(
+            t("obligations.push.closes", day=item.closes.day, month=_month(item.closes), year=item.closes.year)
+        )
     if item.url:
         lines.append(item.url)
     return title, "\n".join(lines)

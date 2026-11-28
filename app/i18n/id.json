@@ -2055,6 +2055,14 @@
     "text": "kredensial",
     "source": "e265b6f56460"
   },
+  "app.bell.dismiss": {
+    "text": "Dismiss",
+    "source": "000000000000"
+  },
+  "app.bell.dismissed": {
+    "text": "Dismissed.",
+    "source": "000000000000"
+  },
   "app.bell.fix_credential": {
     "text": "Perbaiki kredensial",
     "source": "97882baf2c25"
@@ -2070,6 +2078,10 @@
   "app.bell.s.auth": {
     "text": " — kredensial kedaluwarsa",
     "source": "ac68930ce052"
+  },
+  "app.bell.s.deadline": {
+    "text": " — deadline",
+    "source": "000000000000"
   },
   "app.bell.s.disabled": {
     "text": " — akun dinonaktifkan",
@@ -2131,6 +2143,10 @@
     "text": " — hampir tanpa lalu lintas",
     "source": "bc33f9103cae"
   },
+  "app.bell.s.taxes": {
+    "text": " — taxes",
+    "source": "000000000000"
+  },
   "app.bell.s.traffic_cap": {
     "text": " — batas lalu lintas",
     "source": "71d0ea7ecb2b"
@@ -2146,6 +2162,14 @@
   "app.bell.stale": {
     "text": "Tidak ada pengumpulan dalam {mins} menit — status tidak diketahui. Periksa server.",
     "source": "023ccf1527f7"
+  },
+  "app.bell.tax_guide": {
+    "text": "Guide",
+    "source": "000000000000"
+  },
+  "app.bell.tax_open": {
+    "text": "Open the export",
+    "source": "000000000000"
   },
   "app.bell.unavailable": {
     "text": "Peringatan tidak tersedia",
@@ -3567,6 +3591,14 @@
     "text": "Tidak dapat memeriksa. Muat ulang halaman untuk mencoba lagi.",
     "source": "0fc1d21419d4"
   },
+  "app.obl.closes": {
+    "text": "Closes {date}, at an hour the provider does not state, so act a day early.",
+    "source": "000000000000"
+  },
+  "app.obl.closing": {
+    "text": "It closes today, at an hour the provider does not state. It may already be closed.",
+    "source": "000000000000"
+  },
   "app.obl.days_ago": {
     "text": "{by}, {n, plural, other {# hari}} yang lalu",
     "source": "4a4bd7c5617c"
@@ -3666,6 +3698,10 @@
   "app.obl.tag.claim": {
     "text": "Klaim",
     "source": "4ca41db02825"
+  },
+  "app.obl.tag.closing": {
+    "text": "Last day",
+    "source": "000000000000"
   },
   "app.obl.tag.keep_active": {
     "text": "Tetap aktif",
@@ -9127,9 +9163,21 @@
     "text": "CashPilot: saldo {name} dapat ditarik",
     "source": "a87a10746d7b"
   },
+  "obligations.push.closes": {
+    "text": "It closes on {day} {month} {year} at an hour the provider does not state, so the day before is the last safe day.",
+    "source": "000000000000"
+  },
+  "obligations.push.closing": {
+    "text": "CashPilot: {name}, {action, select, claim {claim} withdraw {withdraw} keep-active {keep it active} renew {renew the credential} other {{action}}} now if you still can, it closes today",
+    "source": "000000000000"
+  },
   "obligations.push.due_by": {
     "text": "Tenggat {due}.",
     "source": "1acfc6a7be5e"
+  },
+  "obligations.push.may_be_closed": {
+    "text": "The provider does not say at what hour, so it may already be closed.",
+    "source": "000000000000"
   },
   "obligations.push.overdue": {
     "text": "CashPilot: {name}, {action, select, claim {klaim} withdraw {tarik} keep-active {jaga agar tetap aktif} renew {perbarui kredensialnya} other {{action}}} sekarang, tenggatnya sudah lewat",
@@ -9874,6 +9922,18 @@
   "reason.tunnel.name_taken": {
     "text": "Kontainer bernama {name} yang tidak dibuat oleh CashPilot memegang nama yang diperlukan terowongan baru.",
     "source": "713d0d61b762"
+  },
+  "reminders.tax.closed": {
+    "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
+    "source": "000000000000"
+  },
+  "reminders.tax.closing": {
+    "text": "{year} ends on 31 December. In January, download its income export for your taxes. CashPilot starts deleting the first readings of {year} in February.",
+    "source": "000000000000"
+  },
+  "reminders.tax.push_title": {
+    "text": "CashPilot: download your {year} income export",
+    "source": "000000000000"
   },
   "secure_vm.add_intro": {
     "text": "Menjalankan aplikasi penghasil di dalam VM berpagar di host ini. Jalankan perintah ini di host sebagai root. Perintah ini meminta kunci armada Anda dan terlebih dahulu menampilkan apa yang akan dilakukannya.",

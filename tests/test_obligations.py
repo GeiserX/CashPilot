@@ -80,19 +80,38 @@ class TestFixedDate:
 
     def test_shows_inside_its_first_warning_with_days_left(self):
         item = _one(_run([_svc(rules=[self.RULE])], {"acme": _facts()}))
-        assert (item.due, item.days_left, item.stage) == (date(2027, 1, 22), 59, "d60")
+        # Due the day before the date: the provider states no hour.
+        assert (item.due, item.closes, item.days_left, item.stage) == (date(2027, 1, 21), date(2027, 1, 22), 58, "d60")
+        assert item.occurrence == "2027-01-22"
 
     def test_hidden_before_the_first_warning(self):
         ev = _run([_svc(rules=[self.RULE])], {"acme": _facts()}, today=date(2026, 11, 1))
         assert ev.items == []
 
-    def test_due_today_is_still_shown(self):
-        item = _one(_run([_svc(rules=[self.RULE])], {"acme": _facts()}, today=date(2027, 1, 22)))
+    def test_the_warnings_count_to_the_day_before(self):
+        # 60 days before the safe day (21 Jan) is 22 Nov, a day earlier than
+        # 60 days before the date itself.
+        assert _one(_run([_svc(rules=[self.RULE])], {"acme": _facts()}, today=date(2026, 11, 22))).stage == "d60"
+        assert _run([_svc(rules=[self.RULE])], {"acme": _facts()}, today=date(2026, 11, 21)).items == []
+
+    def test_the_safe_day_is_due_today(self):
+        item = _one(_run([_svc(rules=[self.RULE])], {"acme": _facts()}, today=date(2027, 1, 21)))
         assert (item.days_left, item.stage) == (0, "d1")
+
+    def test_the_date_itself_is_the_last_day_not_overdue(self):
+        # It may still be open at an hour the provider does not state.
+        item = _one(_run([_svc(rules=[self.RULE])], {"acme": _facts()}, today=date(2027, 1, 22)))
+        assert (item.days_left, item.stage) == (-1, obligations.CLOSING)
+        assert item.as_dict()["closes"] == "2027-01-22"
 
     def test_dropped_the_day_after_because_the_money_is_gone(self):
         ev = _run([_svc(rules=[self.RULE])], {"acme": _facts()}, today=date(2027, 1, 23))
         assert ev.items == []
+
+    def test_only_a_fixed_date_has_a_closing_date(self):
+        monthly = _rule("pool", when={"every": "month", "on": 1, "due_days": 30}, action="claim", warn=[30])
+        item = _one(_run([_svc(rules=[monthly])], {"acme": _facts()}, today=date(2026, 12, 10)))
+        assert item.closes is None and item.as_dict()["closes"] is None
 
 
 class TestMonthlyWindow:
@@ -302,10 +321,11 @@ class TestUserState:
         assert _one(_run([_svc(rules=[self.CLAIM])], {"acme": _facts()}, state, today=later))
 
     def test_snooze_never_runs_past_the_last_warning(self):
-        # A year-long snooze set early is cut at 21 Jan, the 1-day warning.
+        # A year-long snooze set early is cut at 20 Jan, the 1-day warning
+        # before the safe day (21 Jan, the day before the date).
         state = {("acme", "claim"): {"snoozed_until": "2027-12-31"}}
-        assert _run([_svc(rules=[self.CLAIM])], {"acme": _facts()}, state, today=date(2027, 1, 20)).items == []
-        item = _one(_run([_svc(rules=[self.CLAIM])], {"acme": _facts()}, state, today=date(2027, 1, 21)))
+        assert _run([_svc(rules=[self.CLAIM])], {"acme": _facts()}, state, today=date(2027, 1, 19)).items == []
+        item = _one(_run([_svc(rules=[self.CLAIM])], {"acme": _facts()}, state, today=date(2027, 1, 20)))
         assert item.stage == "d1" and item.can_snooze is False
 
     def test_not_for_me_mutes_one_rule(self):
@@ -470,6 +490,7 @@ class TestWhatCountsAsInUse:
             patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=containers)),
             patch.object(main, "_credential_report", AsyncMock(return_value=[])),
             patch.object(main.database, "get_config_updated_at", AsyncMock(return_value={})),
+            patch.object(main.database, "get_config_keys", AsyncMock(return_value=set())),
             patch.object(main.database, "get_balance_history", AsyncMock(return_value=[])),
             patch.object(main.database, "get_payouts", AsyncMock(return_value=[])),
         ):
