@@ -6115,7 +6115,12 @@ async def _say_route_left(exc: HTTPException, svc: dict[str, Any], slug: str, pr
         return
     names = []
     for proxy_id in proxy_ids:
-        proxy = await database.get_proxy(proxy_id)
+        # Best effort: a failed read must not replace the failure being explained.
+        try:
+            proxy = await database.get_proxy(proxy_id)
+        except Exception:  # noqa: BLE001
+            logger.warning("Could not read the name of proxy %s", proxy_id, exc_info=True)
+            proxy = None
         names.append(((proxy or {}).get("definition") or {}).get("name") or t("app.route.proxy_n", id=proxy_id))
     detail = exc.detail.get("message") if isinstance(exc.detail, dict) else exc.detail
     key = "api.route_left_no_answer" if _outcome_unknown(exc) else "api.route_left_then_refused"
