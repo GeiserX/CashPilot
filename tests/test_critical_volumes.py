@@ -287,6 +287,59 @@ class TestSafeWorkerDetail:
         assert _safe_worker_detail(self._resp({"detail": "plain string"})) is None
         assert _safe_worker_detail(self._resp({})) is None
 
+    def test_a_workers_tick_refusal_reaches_the_caller_with_its_needs_only(self):
+        """It was dropped for the generic text, so the form could not show which tick the worker wants."""
+        import asyncio
+
+        import httpx
+        from fastapi import HTTPException
+
+        from app import main
+
+        body = {
+            "detail": {
+                "error": "acknowledge_reduced_isolation",
+                "needs": ["net_admin", "account_risk", "Bad Key", "x" * 40, 7, {"k": "v"}],
+                "message": "Tick what it lowers.",
+                "extra": "not forwarded",
+            }
+        }
+        resp = MagicMock()
+        resp.status_code = 409
+        resp.text = "raw"
+        resp.json.return_value = body
+
+        class _Client:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *a):
+                return False
+
+            async def post(self, *a, **k):
+                return resp
+
+        async def run():
+            with (
+                patch.object(main, "_get_verified_worker_url", AsyncMock(return_value=("http://w", {}))),
+                patch.object(main.database, "get_worker", AsyncMock(return_value={"id": 1, "url": "http://w"})),
+                patch.object(httpx, "AsyncClient", lambda **kw: _Client()),
+                pytest.raises(HTTPException) as err,
+            ):
+                await main._proxy_to_worker(1, "POST", "/api/proxied/deploy", json={})
+            return err.value
+
+        err = asyncio.run(run())
+        assert err.status_code == 409
+        assert err.detail == {
+            "error": "acknowledge_reduced_isolation",
+            "needs": ["net_admin", "account_risk"],
+            "message": "Tick what it lowers.",
+        }
+        for needs in ([], ["Bad Key", 7], "net_admin", None):
+            junk = {"detail": {"error": "acknowledge_reduced_isolation", "needs": needs, "message": "m"}}
+            assert main._safe_worker_detail(self._resp(junk)) is None, needs
+
     def test_non_json_body_is_not_forwarded(self):
         from app.main import _safe_worker_detail
 

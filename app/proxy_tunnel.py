@@ -781,13 +781,15 @@ def _ready_with_gate(client: Any, container: Any) -> dict[str, Any]:
 
     An inner's /run/ready outlives its gate: one that went down during the
     wait leaves a ready file and no way out."""
-    exit_info = _wait_ready(container)
     try:
+        # The wait reads the tunnel too, so a failed read there is a tunnel that
+        # did not come up, and the callers' rollback must run for it as well.
+        exit_info = _wait_ready(container)
         gate_up = not is_isolated(container) or _gate_running(client, container)
     except (DockerException, requests.exceptions.RequestException) as exc:
         # Unread is down: the callers undo a change on ProxyTunnelError only. A
         # stalled daemon or a restarted socket proxy fails as requests, not APIError.
-        logger.warning("Could not read the gate of %s: %s", container.name, redact(str(exc)))
+        logger.warning("Could not read the tunnel or gate of %s: %s", container.name, redact(str(exc)))
         gate_up = False
     if not gate_up:
         raise ProxyTunnelError(t("err.proxy_tunnel.tunnel_did_not_reach_internet", timeout=int(READY_TIMEOUT)))
@@ -1018,8 +1020,12 @@ def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False) -> None:
     except Exception as exc:
         with contextlib.suppress(Exception):
             gate.stop(timeout=SIDECAR_STOP_SECONDS)
-        with contextlib.suppress(NotFound, APIError):
+        try:
             gate.remove(force=True, v=True)
+        except NotFound:
+            pass
+        except Exception as cleanup:  # noqa: BLE001 - the error to report is exc; a later _gate_up removes it
+            logger.warning("Could not remove the gate %s: %s", gate_name(tag), redact(str(cleanup), secrets))
         if isinstance(exc, ProxyTunnelError):
             raise ProxyTunnelError(redact(str(exc), secrets), exc.status_code) from None
         detail = orchestrator.proxy_refusal(exc) or str(exc)
@@ -2324,16 +2330,18 @@ def deploy(
 
 
 def _routed_by_volumes(earner: Any, proxy_id: int) -> bool | None:
-    """Whether ``earner`` ran as the routed service (True) or as a copy (False), by its named
-    volumes: a copy's are each ``<name>-p<proxy id>`` (proxies.copy_volumes), the
-    service's own are not. None when it has none, or both kinds."""
-    names = [
-        str(m.get("Name"))
-        for m in (getattr(earner, "attrs", None) or {}).get("Mounts") or []
-        if m.get("Type") == "volume" and m.get("Name")
-    ]
+    """Whether ``earner`` ran as the routed service (True) or as a copy (False), by its mounts.
+
+    A copy's named volumes are each ``<name>-p<proxy id>`` (proxies.copy_volumes),
+    the service's own are not, and a copy never gets a host folder: a bind with
+    no named volume is the routed service. None when it has no mounts at all,
+    or named volumes of both kinds."""
+    mounts = (getattr(earner, "attrs", None) or {}).get("Mounts") or []
+    names = [str(m.get("Name")) for m in mounts if m.get("Type") == "volume" and m.get("Name")]
+    if not names:
+        return True if any(m.get("Type") == "bind" and m.get("Source") for m in mounts) else None
     copy = [name.endswith(f"-p{proxy_id}") for name in names]
-    if not names or (any(copy) and not all(copy)):
+    if any(copy) and not all(copy):
         return None
     return not copy[0]
 
@@ -2395,7 +2403,7 @@ def _deploy(
     # earner's live mounts are the other one's identity (the copy's <vol>-p<id>,
     # the service's own <vol>), so none is kept, and the spec's volumes are
     # mounted (deploy_raw keep_targets). With its tunnel gone, the old earner's
-    # named volumes tell (_routed_by_volumes); when they cannot, none is kept.
+    # mounts tell (_routed_by_volumes); when they cannot, none is kept.
     switched = old_tunnel is not None and (_own_key(old_tunnel) == slug) != own_tunnel
     if old_tunnel is None and _is_ours(old, slug, proxy_id):
         was_routed = _routed_by_volumes(old, proxy_id)

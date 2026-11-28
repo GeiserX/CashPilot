@@ -25,7 +25,7 @@ import threading
 import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
 
@@ -556,6 +556,35 @@ class TestOneTunnelPerProxy:
         assert NEW_PASSWORD not in str(err.value)
         assert docker.tunnels() == [tunnel] and tunnel.status == "running"
         assert tunnel.files["proxy_auth"] == proxy_tunnel.proxy_auth("u1", PASSWORD)
+        assert docker.named("cashpilot-honeygain-p3").status == "running"
+
+    @pytest.mark.parametrize(
+        "error",
+        [requests.exceptions.ConnectionError("socket proxy restarted"), APIError("daemon busy")],
+        ids=["connection", "docker"],
+    )
+    def test_a_tunnel_that_cannot_be_read_while_it_starts_on_new_settings_gets_the_old_ones_back(self, docker, error):
+        """The readiness wait ran outside the error translation: its failed read skipped the rollback."""
+        _deploy("honeygain")
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        real = tunnel.reload
+        raised = []
+
+        def reload():
+            real()
+            if tunnel.status == "running" and tunnel.files.get("proxy_auth") == f"u1:{NEW_PASSWORD}@":
+                raised.append(error)
+                raise error
+
+        tunnel.reload = reload
+        with (
+            patch.object(proxy_tunnel, "_prove"),
+            pytest.raises(proxy_tunnel.ProxyTunnelError) as err,
+        ):
+            _deploy("earnfm", _socks(password=NEW_PASSWORD))
+        tunnel.reload = real
+        assert raised and NEW_PASSWORD not in str(err.value)
+        assert tunnel.status == "running" and tunnel.files["proxy_auth"] == proxy_tunnel.proxy_auth("u1", PASSWORD)
         assert docker.named("cashpilot-honeygain-p3").status == "running"
 
     def test_a_new_tunnel_image_never_recreates_another_copy(self, docker):
@@ -3512,8 +3541,10 @@ class TestARouteNeverTakesACopysIdentity:
         assert self._keep_targets(docker, routed, routed) in (None, "unset")
 
     @staticmethod
-    def _keep_targets_with_the_tunnel_gone(docker, before, after):
-        """As above, with the old earner's tunnel removed between the deploys (a prune, a docker rm)."""
+    def _keep_targets_with_the_tunnel_gone(docker, before, after, mounts=None):
+        """As above, with the old earner's tunnel removed between the deploys (a prune, a docker rm).
+
+        ``mounts`` replaces the old earner's live mounts (one made or edited by hand)."""
 
         def deploy(routed):
             volume = "mysterium-data" if routed else "mysterium-data-p3"
@@ -3527,6 +3558,8 @@ class TestARouteNeverTakesACopysIdentity:
 
         deploy(before)
         old = docker.named("cashpilot-mysterium-p3")
+        if mounts is not None:
+            old.attrs["Mounts"] = mounts
         tunnel_id = old.attrs["HostConfig"]["NetworkMode"].removeprefix("container:")
         del docker.by_id[tunnel_id]
         calls = []
@@ -3547,6 +3580,20 @@ class TestARouteNeverTakesACopysIdentity:
     @pytest.mark.parametrize("routed", [False, True])
     def test_control_a_same_kind_redeploy_whose_tunnel_is_gone_keeps_its_live_mounts(self, docker, routed):
         assert self._keep_targets_with_the_tunnel_gone(docker, routed, routed) in (None, "unset")
+
+    BIND_ONLY = [{"Type": "bind", "Source": "/mnt/myst", "Destination": "/data", "RW": True}]
+
+    def test_a_routed_earner_with_only_a_host_folder_keeps_it_when_its_tunnel_is_gone(self, docker):
+        """No named volume read as unknown, so the redeploy dropped the folder that holds its identity."""
+        assert self._keep_targets_with_the_tunnel_gone(docker, True, True, self.BIND_ONLY) in (None, "unset")
+
+    def test_control_a_routed_earner_with_only_a_host_folder_that_becomes_a_copy_keeps_none(self, docker):
+        assert self._keep_targets_with_the_tunnel_gone(docker, True, False, self.BIND_ONLY) == set()
+
+    def test_control_an_earner_with_no_mount_at_all_is_still_unknown(self):
+        assert proxy_tunnel._routed_by_volumes(MagicMock(attrs={"Mounts": []}), 3) is None
+        bind = MagicMock(attrs={"Mounts": self.BIND_ONLY})
+        assert proxy_tunnel._routed_by_volumes(bind, 3) is True
 
 
 class TestARetiredTunnelIsOnlyEverItsOwn:
@@ -6375,6 +6422,42 @@ class TestIsolatedTunnel:
             _deploy_isolated(proxy=_socks(password="changed"))
         # The new settings failed in the gate; the old ones went back, with a gate, and the copy runs again.
         assert calls[0] != old_auth and calls[1] == old_auth
+        assert tunnel.files["proxy_auth"] == old_auth
+        assert tunnel.status == "running" and _gate(docker, tunnel).status == "running"
+        assert earner.status == "running"
+
+    def test_a_failed_gate_that_cannot_be_removed_still_puts_the_old_settings_back(self, docker):
+        """A removal error other than NotFound or APIError came out of _gate_up in place of its
+        ProxyTunnelError, so the settings change was not rolled back."""
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        earner = docker.named("cashpilot-bitping-p3")
+        old_auth = tunnel.files["proxy_auth"]
+        real_wait, real_remove = proxy_tunnel._wait_ready, FakeContainer.remove
+        failed = []
+
+        def is_gate(container):
+            return proxy_tunnel.LABEL_GATE_OF in (getattr(container, "labels", None) or {})
+
+        def wait_ready(container):
+            if is_gate(container) and tunnel.files.get("proxy_auth") != old_auth and not failed:
+                failed.append("wait")
+                raise proxy_tunnel.ProxyTunnelError("The gate could not start: no exit")
+            return real_wait(container)
+
+        def remove(self, force=False, v=False):
+            if is_gate(self) and failed == ["wait"]:
+                failed.append("remove")
+                raise requests.exceptions.ReadTimeout("socket proxy timed out")
+            return real_remove(self, force=force, v=v)
+
+        with (
+            patch.object(proxy_tunnel, "_wait_ready", wait_ready),
+            patch.object(FakeContainer, "remove", remove),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="The gate could not start"),
+        ):
+            _deploy_isolated(proxy=_socks(password="changed"))
+        assert failed == ["wait", "remove"]
         assert tunnel.files["proxy_auth"] == old_auth
         assert tunnel.status == "running" and _gate(docker, tunnel).status == "running"
         assert earner.status == "running"
