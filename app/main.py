@@ -7770,6 +7770,17 @@ def _safe_worker_detail(resp: Any) -> dict[str, Any] | None:
         return None
     if error == "proxied_copy_stopped":
         return {"error": error, "message": t("api.proxied_copy_stopped")}
+    if error == "acknowledge_reduced_isolation":
+        # A worker that asks for a tick this dashboard did not send: the form lists
+        # ``needs``, so only tick keys pass, and a key this version does not know
+        # still does (the worker is newer). Without needs it is no such refusal.
+        needs = detail.get("needs")
+        if not isinstance(needs, list):
+            return None
+        needs = [n for n in needs if isinstance(n, str) and re.fullmatch(r"[a-z_]{1,32}", n)]
+        if not needs:
+            return None
+        return {"error": error, "needs": needs, "message": str(detail.get("message") or "")[:_WORKER_TEXT_MAX]}
     if error == "deploy_target_changed":
         actual = detail.get("current_container")
         if isinstance(actual, str) and _DEPLOY_TARGET_ID.fullmatch(actual):

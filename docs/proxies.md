@@ -858,7 +858,9 @@ What changes:
   published ports, the host's network, a host folder or a GPU stays where it
   runs ([What runs through a proxy](#what-runs-through-a-proxy)). That rules
   out the storage nodes, for example. Mysterium moves only after you tick what
-  it lowers. Earners whose terms forbid proxies or VPNs are refused too.
+  it lowers. Earners whose terms forbid proxies or VPNs outright
+  (`proxy_prohibited`) are refused too; Honeygain, whose terms can suspend the
+  account, moves only after you tick that risk.
 - **The per-IP limits move with the IP.** A copy through the exit node counts
   against that site's public IP. If the box there still runs a service with a
   limit of one device per IP, a copy of the same service through its exit
