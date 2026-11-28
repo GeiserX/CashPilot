@@ -946,6 +946,81 @@ kryptex-pearl.rating.pros.0.text:
 kryptex-pearl.rating.pros.1.text:
   text: "KRig wysyła udziały Pearl do Kryptex Pool przez opublikowany punkt końcowy TLS."
   source: "fd21819f191a"
+kryptex-quantus.description:
+  text: "Kop Quantus za pomocą KRig na jednej karcie NVIDIA. Kryptex przelicza nagrody na Bitcoin i przechowuje saldo na Twoim koncie, dopóki nie zlecisz wypłaty."
+  source: "0fd0734ccf95"
+kryptex-quantus.short_description:
+  text: "Kop Quantus na karcie NVIDIA i otrzymuj środki na koncie w Bitcoinie"
+  source: "b81016071a4c"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.label:
+  text: "E-mail konta Kryptex"
+  source: "5859b93a0ff5"
+kryptex-quantus.docker.env.WORKER_NAME.label:
+  text: "Nazwa workera"
+  source: "73f1a739a9a5"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.description:
+  text: "Zweryfikowany e-mail Twojego konta Kryptex."
+  source: "3809c99ec5ff"
+kryptex-quantus.docker.env.WORKER_NAME.description:
+  text: "Nadaj każdej maszynie inną nazwę na swoim koncie Kryptex."
+  source: "277ed1b0adb3"
+kryptex-quantus.docker.runtime_reason:
+  text: "gVisor nie może przekazać mu karty GPU."
+  source: "302a2b5c988f"
+kryptex-quantus.payment.minimum_payout:
+  text: "0.00001 BTC przez Lightning (inne metody się różnią)"
+  source: "134616d8ae98"
+kryptex-quantus.payment.frequency:
+  text: "Na żądanie"
+  source: "be820103712e"
+kryptex-quantus.cashout.notes:
+  text: "Kryptex przelicza nagrody Quantus na BTC i przechowuje saldo na Twoim koncie. Zleć wypłatę w Kryptex. Każda metoda ma własne minimum i opłatę. Minimum dla Bitcoin Lightning to 0.00001 BTC."
+  source: "6d3ed7bc8bcf"
+kryptex-quantus.payout.notes:
+  text: "Kryptex przechowuje przeliczony Bitcoin na Twoim koncie, dopóki go nie wypłacisz."
+  source: "662740464ed7"
+kryptex-quantus.referral.bonus.referrer:
+  text: "20% przychodu puli Kryptex od poleconych użytkowników"
+  source: "de0f80ea1cd2"
+kryptex-quantus.requirements.note:
+  text: "Linux amd64, an NVIDIA GPU from Pascal (GTX 1000), Turing or newer, and NVIDIA Container Toolkit. Volta (V100, TITAN V) does not work."
+  source: "000000000000"
+kryptex-quantus.requirements.hosting_note:
+  text: "Ta maszyna zgłasza łącze hostingowe. Przed kopaniem sprawdź regulamin swojego dostawcy. Niektórzy dostawcy, w tym Hetzner Cloud, tego zabraniają. Zanim zaufasz szacunkowi zysku, sprawdź swoje rzeczywiste koszty prądu."
+  source: "8896f33e3cc8"
+kryptex-quantus.mining.pool_fee_note:
+  text: "KRig charges a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Quantus PROP pool fee. Withdrawal fees vary by method."
+  source: "000000000000"
+kryptex-quantus.disclosure.sells:
+  text: "moc obliczeniowa"
+  source: "b04a12f6483e"
+kryptex-quantus.disclosure.third_party_traffic:
+  text: "Nie. KRig wysyła wyniki kopania do Kryptex Pool."
+  source: "c5718af09746"
+kryptex-quantus.disclosure.data_collected:
+  text: "Kryptex widzi e-mail Twojego konta, nazwę workera, hashrate i adres IP."
+  source: "0a932e1163a6"
+kryptex-quantus.disclosure.isp_risk:
+  text: "Niektóre sieci i serwery DNS blokują połączenia z pulami kopania."
+  source: "6e2ea365730d"
+kryptex-quantus.disclosure.account_rules:
+  text: "Zweryfikuj e-mail swojego konta Kryptex, zanim zaczniesz na nie kopać."
+  source: "1990183a5b00"
+kryptex-quantus.rating.cons.0.text:
+  text: "Kryptex może zawiesić nieaktywne konta po sześciu miesiącach i usunąć je po roku."
+  source: "1a40d04b07ad"
+kryptex-quantus.rating.cons.1.text:
+  text: "Minimalne kwoty wypłat i opłaty zależą od metody."
+  source: "05d8f85527c7"
+kryptex-quantus.rating.cons.2.text:
+  text: "Kryptex keeps 3% of Quantus rewards as its pool fee."
+  source: "000000000000"
+kryptex-quantus.rating.pros.0.text:
+  text: "Licencja KRig pozwala pobrać wydanie i uruchamiać je z oprogramowania do kopania."
+  source: "c710f405be6f"
+kryptex-quantus.rating.pros.1.text:
+  text: "KRig wysyła udziały Quantus do Kryptex Pool przez opublikowany punkt końcowy TLS."
+  source: "f82e4aa65cc8"
 mysterium.description:
   text: "MystNodes (Mysterium Network) to zdecentralizowana sieć VPN i proxy oparta na technologii blockchain. Zarabiasz tokeny MYST, uruchamiając węzeł, który świadczy użytkownikom usługi VPN, proxy i scrapingu danych. Wymaga uprawnień NET_ADMIN, SETUID i SETGID oraz urządzenia TUN, którego używa we własnej przestrzeni nazw sieci na odgrodzonym barierą moście aplikacji zarobkowych. Ma wbudowany interfejs WWW do zarządzania węzłem. Działa zarówno na łączach domowych, jak i na VPS, ale bonus za polecenie jest wypłacany tylko za węzły na IP domowym.\n"
   source: "7d3687f6edbd"

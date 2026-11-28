@@ -131,6 +131,7 @@ nav = [
           { "2Miners ETC" = "guides/2miners-etc.md" },
           { "HeroMiners Kaspa" = "guides/herominers-kas.md" },
           { "Kryptex Pool (Pearl)" = "guides/kryptex-pearl.md" },
+          { "Kryptex Pool (Quantus)" = "guides/kryptex-quantus.md" },
           { OCEAN = "guides/ocean.md" },
           { "SRBMiner-Multi (GPU mining)" = "guides/srbminer-multi.md" },
           { SupportXMR = "guides/supportxmr.md" },

@@ -946,6 +946,81 @@ kryptex-pearl.rating.pros.0.text:
 kryptex-pearl.rating.pros.1.text:
   text: "يستخدم KRig نقطة اتصال TLS منشورة لإرسال حصص Pearl إلى Kryptex Pool."
   source: "fd21819f191a"
+kryptex-quantus.description:
+  text: "عدّن Quantus باستخدام KRig على NVIDIA GPU واحدة. تحوّل Kryptex المكافآت إلى Bitcoin وتحتفظ بالرصيد في حسابك حتى تطلب السحب."
+  source: "0fd0734ccf95"
+kryptex-quantus.short_description:
+  text: "عدّن Quantus على NVIDIA GPU واحصل على رصيد في حسابك بعملة Bitcoin"
+  source: "b81016071a4c"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.label:
+  text: "البريد الإلكتروني لحساب Kryptex"
+  source: "5859b93a0ff5"
+kryptex-quantus.docker.env.WORKER_NAME.label:
+  text: "اسم العامل"
+  source: "73f1a739a9a5"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.description:
+  text: "البريد الإلكتروني الموثَّق في حسابك على Kryptex."
+  source: "3809c99ec5ff"
+kryptex-quantus.docker.env.WORKER_NAME.description:
+  text: "امنح كل جهاز اسمًا مميزًا في حسابك على Kryptex."
+  source: "277ed1b0adb3"
+kryptex-quantus.docker.runtime_reason:
+  text: "لا يستطيع gVisor تمرير وحدة معالجة الرسومات (GPU) إليه."
+  source: "302a2b5c988f"
+kryptex-quantus.payment.minimum_payout:
+  text: "0.00001 BTC عبر Lightning (تختلف الطرق الأخرى)"
+  source: "134616d8ae98"
+kryptex-quantus.payment.frequency:
+  text: "عند الطلب"
+  source: "be820103712e"
+kryptex-quantus.cashout.notes:
+  text: "تحوّل Kryptex مكافآت Quantus إلى BTC وتحتفظ بالرصيد في حسابك. اطلب السحب على Kryptex. لكل طريقة حدها الأدنى ورسومها. الحد الأدنى لـ Bitcoin Lightning هو 0.00001 BTC."
+  source: "6d3ed7bc8bcf"
+kryptex-quantus.payout.notes:
+  text: "تحتفظ Kryptex بعملة Bitcoin المحوَّلة في حسابك حتى تسحبها."
+  source: "662740464ed7"
+kryptex-quantus.referral.bonus.referrer:
+  text: "20% من دخل مجمّع Kryptex من المستخدمين المحالين"
+  source: "de0f80ea1cd2"
+kryptex-quantus.requirements.note:
+  text: "Linux amd64, an NVIDIA GPU from Pascal (GTX 1000), Turing or newer, and NVIDIA Container Toolkit. Volta (V100, TITAN V) does not work."
+  source: "000000000000"
+kryptex-quantus.requirements.hosting_note:
+  text: "يُبلغ هذا الجهاز عن اتصال استضافة. راجع شروط مزوّد الاستضافة قبل التعدين. بعض المزوّدين، ومنهم Hetzner Cloud، يحظرونه. تحقّق من تكاليف الكهرباء الفعلية قبل الاعتماد على أي تقدير للربح."
+  source: "8896f33e3cc8"
+kryptex-quantus.mining.pool_fee_note:
+  text: "KRig charges a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Quantus PROP pool fee. Withdrawal fees vary by method."
+  source: "000000000000"
+kryptex-quantus.disclosure.sells:
+  text: "الحوسبة"
+  source: "b04a12f6483e"
+kryptex-quantus.disclosure.third_party_traffic:
+  text: "لا. يرسل KRig أعمال التعدين إلى Kryptex Pool."
+  source: "c5718af09746"
+kryptex-quantus.disclosure.data_collected:
+  text: "ترى Kryptex البريد الإلكتروني لحسابك واسم العامل ومعدل التجزئة (hashrate) وعنوان IP."
+  source: "0a932e1163a6"
+kryptex-quantus.disclosure.isp_risk:
+  text: "بعض الشبكات وخوادم DNS تحظر الاتصالات بمجمّعات التعدين."
+  source: "6e2ea365730d"
+kryptex-quantus.disclosure.account_rules:
+  text: "وثّق البريد الإلكتروني لحسابك على Kryptex قبل التعدين إليه."
+  source: "1990183a5b00"
+kryptex-quantus.rating.cons.0.text:
+  text: "يمكن لـ Kryptex تعليق الحسابات غير النشطة بعد ستة أشهر وحذفها بعد سنة."
+  source: "1a40d04b07ad"
+kryptex-quantus.rating.cons.1.text:
+  text: "تختلف الحدود الدنيا للسحب ورسومه حسب الطريقة."
+  source: "05d8f85527c7"
+kryptex-quantus.rating.cons.2.text:
+  text: "Kryptex keeps 3% of Quantus rewards as its pool fee."
+  source: "000000000000"
+kryptex-quantus.rating.pros.0.text:
+  text: "يسمح ترخيص KRig بتنزيل الإصدار وتشغيله من برامج التعدين."
+  source: "c710f405be6f"
+kryptex-quantus.rating.pros.1.text:
+  text: "يستخدم KRig نقطة اتصال TLS منشورة لإرسال حصص Quantus إلى Kryptex Pool."
+  source: "f82e4aa65cc8"
 mysterium.description:
   text: "MystNodes (Mysterium Network) شبكة VPN وبروكسي لامركزية مبنية على تقنية البلوك تشين. تكسب رموز MYST بتشغيل عقدة تقدّم خدمات VPN والبروكسي وجمع البيانات للمستخدمين. تتطلب صلاحيات NET_ADMIN وSETUID وSETGID وجهاز TUN، تستخدمه داخل نطاق الشبكة الخاص بها على جسر تطبيقات الربح المحمي بالحاجز. تتضمن واجهة ويب مدمجة لإدارة العقدة. تعمل على الاتصالات المنزلية واتصالات VPS على حد سواء، لكن مكافأة الإحالة لا تُدفع إلا للعقد التي تعمل على عنوان IP منزلي.\n"
   source: "7d3687f6edbd"

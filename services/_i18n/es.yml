@@ -946,6 +946,81 @@ kryptex-pearl.rating.pros.0.text:
 kryptex-pearl.rating.pros.1.text:
   text: "KRig usa un endpoint TLS publicado para enviar los shares de Pearl a Kryptex Pool."
   source: "fd21819f191a"
+kryptex-quantus.description:
+  text: "Mina Quantus con KRig en una GPU NVIDIA. Kryptex convierte las recompensas a Bitcoin y guarda el saldo en tu cuenta hasta que solicitas un retiro."
+  source: "0fd0734ccf95"
+kryptex-quantus.short_description:
+  text: "Mina Quantus en una GPU NVIDIA y recibe saldo en Bitcoin en tu cuenta"
+  source: "b81016071a4c"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.label:
+  text: "Correo de la cuenta de Kryptex"
+  source: "5859b93a0ff5"
+kryptex-quantus.docker.env.WORKER_NAME.label:
+  text: "Nombre del worker"
+  source: "73f1a739a9a5"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.description:
+  text: "El correo verificado de tu cuenta de Kryptex."
+  source: "3809c99ec5ff"
+kryptex-quantus.docker.env.WORKER_NAME.description:
+  text: "Dale a cada máquina un nombre distinto en tu cuenta de Kryptex."
+  source: "277ed1b0adb3"
+kryptex-quantus.docker.runtime_reason:
+  text: "gVisor no puede darle acceso a la GPU."
+  source: "302a2b5c988f"
+kryptex-quantus.payment.minimum_payout:
+  text: "0.00001 BTC por Lightning (otros métodos varían)"
+  source: "134616d8ae98"
+kryptex-quantus.payment.frequency:
+  text: "Bajo petición"
+  source: "be820103712e"
+kryptex-quantus.cashout.notes:
+  text: "Kryptex convierte las recompensas de Quantus a BTC y guarda el saldo en tu cuenta. Solicita un retiro en Kryptex. Cada método tiene su propio mínimo y su comisión. El mínimo para Bitcoin Lightning es 0.00001 BTC."
+  source: "6d3ed7bc8bcf"
+kryptex-quantus.payout.notes:
+  text: "Kryptex guarda el Bitcoin convertido en tu cuenta hasta que lo retiras."
+  source: "662740464ed7"
+kryptex-quantus.referral.bonus.referrer:
+  text: "20% de los ingresos del pool de Kryptex procedentes de los usuarios referidos"
+  source: "de0f80ea1cd2"
+kryptex-quantus.requirements.note:
+  text: "Linux amd64, an NVIDIA GPU from Pascal (GTX 1000), Turing or newer, and NVIDIA Container Toolkit. Volta (V100, TITAN V) does not work."
+  source: "000000000000"
+kryptex-quantus.requirements.hosting_note:
+  text: "Esta máquina indica una conexión de hosting. Revisa las condiciones de tu proveedor antes de minar. Algunos proveedores, como Hetzner Cloud, lo prohíben. Comprueba tu coste real de electricidad antes de fiarte de una estimación de beneficios."
+  source: "8896f33e3cc8"
+kryptex-quantus.mining.pool_fee_note:
+  text: "KRig charges a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Quantus PROP pool fee. Withdrawal fees vary by method."
+  source: "000000000000"
+kryptex-quantus.disclosure.sells:
+  text: "cómputo"
+  source: "b04a12f6483e"
+kryptex-quantus.disclosure.third_party_traffic:
+  text: "No. KRig envía trabajo de minería a Kryptex Pool."
+  source: "c5718af09746"
+kryptex-quantus.disclosure.data_collected:
+  text: "Kryptex ve el correo de tu cuenta, el nombre del worker, el hashrate y la dirección IP."
+  source: "0a932e1163a6"
+kryptex-quantus.disclosure.isp_risk:
+  text: "Algunas redes y resolutores DNS bloquean las conexiones a pools de minería."
+  source: "6e2ea365730d"
+kryptex-quantus.disclosure.account_rules:
+  text: "Verifica el correo de tu cuenta de Kryptex antes de minar hacia ella."
+  source: "1990183a5b00"
+kryptex-quantus.rating.cons.0.text:
+  text: "Kryptex puede suspender las cuentas inactivas a los seis meses y eliminarlas al año."
+  source: "1a40d04b07ad"
+kryptex-quantus.rating.cons.1.text:
+  text: "Los mínimos y las comisiones de retiro varían según el método."
+  source: "05d8f85527c7"
+kryptex-quantus.rating.cons.2.text:
+  text: "Kryptex keeps 3% of Quantus rewards as its pool fee."
+  source: "000000000000"
+kryptex-quantus.rating.pros.0.text:
+  text: "La licencia de KRig permite descargar la versión publicada y ejecutarla desde software de minería."
+  source: "c710f405be6f"
+kryptex-quantus.rating.pros.1.text:
+  text: "KRig usa un endpoint TLS publicado para enviar los shares de Quantus a Kryptex Pool."
+  source: "f82e4aa65cc8"
 mysterium.description:
   text: "MystNodes (Mysterium Network) es una red descentralizada de VPN y proxy basada en tecnología blockchain. Ganas tokens MYST ejecutando un nodo que ofrece servicios de VPN, proxy y extracción de datos a los usuarios. Requiere las capacidades NET_ADMIN, SETUID y SETGID y un dispositivo TUN, que usa dentro de su propio espacio de nombres de red en el puente de apps de ingresos protegido por la barrera. Incluye una interfaz web integrada para gestionar el nodo. Funciona tanto con conexiones residenciales como de VPS, pero el bono de referido solo se paga por nodos con una IP residencial.\n"
   source: "7d3687f6edbd"

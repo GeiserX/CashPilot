@@ -946,6 +946,81 @@ kryptex-pearl.rating.pros.0.text:
 kryptex-pearl.rating.pros.1.text:
   text: "KRig menggunakan endpoint TLS yang dipublikasikan untuk mengirim share Pearl ke Kryptex Pool."
   source: "fd21819f191a"
+kryptex-quantus.description:
+  text: "Tambang Quantus dengan KRig di satu GPU NVIDIA. Kryptex mengonversi reward ke Bitcoin dan menyimpan saldo di akun Anda sampai Anda mengajukan penarikan."
+  source: "0fd0734ccf95"
+kryptex-quantus.short_description:
+  text: "Tambang Quantus di GPU NVIDIA dan dapatkan kredit akun dalam Bitcoin"
+  source: "b81016071a4c"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.label:
+  text: "Email akun Kryptex"
+  source: "5859b93a0ff5"
+kryptex-quantus.docker.env.WORKER_NAME.label:
+  text: "Nama worker"
+  source: "73f1a739a9a5"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.description:
+  text: "Email terverifikasi di akun Kryptex Anda."
+  source: "3809c99ec5ff"
+kryptex-quantus.docker.env.WORKER_NAME.description:
+  text: "Beri setiap mesin nama yang berbeda di akun Kryptex Anda."
+  source: "277ed1b0adb3"
+kryptex-quantus.docker.runtime_reason:
+  text: "gVisor tidak dapat meneruskan GPU ke layanan ini."
+  source: "302a2b5c988f"
+kryptex-quantus.payment.minimum_payout:
+  text: "0.00001 BTC melalui Lightning (metode lain bervariasi)"
+  source: "134616d8ae98"
+kryptex-quantus.payment.frequency:
+  text: "Sesuai permintaan"
+  source: "be820103712e"
+kryptex-quantus.cashout.notes:
+  text: "Kryptex mengonversi reward Quantus ke BTC dan menyimpan saldo di akun Anda. Ajukan penarikan di Kryptex. Setiap metode memiliki minimum dan biayanya sendiri. Minimum untuk Bitcoin Lightning adalah 0.00001 BTC."
+  source: "6d3ed7bc8bcf"
+kryptex-quantus.payout.notes:
+  text: "Kryptex menyimpan Bitcoin hasil konversi di akun Anda sampai Anda menariknya."
+  source: "662740464ed7"
+kryptex-quantus.referral.bonus.referrer:
+  text: "20% dari pendapatan pool Kryptex dari pengguna yang diajak"
+  source: "de0f80ea1cd2"
+kryptex-quantus.requirements.note:
+  text: "Linux amd64, an NVIDIA GPU from Pascal (GTX 1000), Turing or newer, and NVIDIA Container Toolkit. Volta (V100, TITAN V) does not work."
+  source: "000000000000"
+kryptex-quantus.requirements.hosting_note:
+  text: "Mesin ini melaporkan koneksi hosting. Periksa ketentuan penyedia Anda sebelum menambang. Beberapa penyedia, termasuk Hetzner Cloud, melarangnya. Periksa biaya listrik Anda yang sebenarnya sebelum mengandalkan perkiraan keuntungan."
+  source: "8896f33e3cc8"
+kryptex-quantus.mining.pool_fee_note:
+  text: "KRig charges a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Quantus PROP pool fee. Withdrawal fees vary by method."
+  source: "000000000000"
+kryptex-quantus.disclosure.sells:
+  text: "komputasi"
+  source: "b04a12f6483e"
+kryptex-quantus.disclosure.third_party_traffic:
+  text: "Tidak. KRig mengirim hasil kerja penambangan ke Kryptex Pool."
+  source: "c5718af09746"
+kryptex-quantus.disclosure.data_collected:
+  text: "Kryptex melihat email akun, nama worker, hashrate, dan alamat IP Anda."
+  source: "0a932e1163a6"
+kryptex-quantus.disclosure.isp_risk:
+  text: "Beberapa jaringan dan resolver DNS memblokir koneksi ke pool penambangan."
+  source: "6e2ea365730d"
+kryptex-quantus.disclosure.account_rules:
+  text: "Verifikasi email akun Kryptex Anda sebelum menambang ke akun tersebut."
+  source: "1990183a5b00"
+kryptex-quantus.rating.cons.0.text:
+  text: "Kryptex dapat menangguhkan akun yang tidak aktif setelah enam bulan dan menghapusnya setelah satu tahun."
+  source: "1a40d04b07ad"
+kryptex-quantus.rating.cons.1.text:
+  text: "Minimum dan biaya penarikan bervariasi menurut metode."
+  source: "05d8f85527c7"
+kryptex-quantus.rating.cons.2.text:
+  text: "Kryptex keeps 3% of Quantus rewards as its pool fee."
+  source: "000000000000"
+kryptex-quantus.rating.pros.0.text:
+  text: "Lisensi KRig mengizinkan mengunduh rilisnya dan menjalankannya dari perangkat lunak penambangan."
+  source: "c710f405be6f"
+kryptex-quantus.rating.pros.1.text:
+  text: "KRig menggunakan endpoint TLS yang dipublikasikan untuk mengirim share Quantus ke Kryptex Pool."
+  source: "f82e4aa65cc8"
 mysterium.description:
   text: "MystNodes (Mysterium Network) adalah jaringan VPN dan proxy terdesentralisasi yang dibangun dengan teknologi blockchain. Anda mendapatkan token MYST dengan menjalankan node yang menyediakan layanan VPN, proxy, dan pengambilan data (scraping) kepada pengguna. Memerlukan capability NET_ADMIN, SETUID, dan SETGID serta perangkat TUN, yang digunakannya di dalam namespace jaringannya sendiri di bridge aplikasi penghasil yang dipagari. Dilengkapi UI web bawaan untuk mengelola node. Berfungsi di koneksi residensial maupun VPS, tetapi bonus referal hanya dibayar untuk node di IP residensial.\n"
   source: "7d3687f6edbd"

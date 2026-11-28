@@ -51,6 +51,8 @@ CRYPTO_IDS: dict[str, str] = {
     "ETC": "ethereum-classic",
     # Pearl mined by KRig. Kryptex account balances are credited in BTC.
     "PRL": "pearl-2",
+    # Quantus mined by KRig, also credited in BTC on the Kryptex account.
+    "QTC": "quantus",
     # Coins unMineable pays out that are not already listed above. Any other
     # coin is still tracked, in its own units, without a price.
     "BNB": "binancecoin",
