@@ -75,6 +75,7 @@ nav = [
           { EarnApp = "guides/earnapp.md" },
           { Ebesucher = "guides/ebesucher.md" },
           { Honeygain = "guides/honeygain.md" },
+          { IdlePay = "guides/idlepay.md" },
           { "IPRoyal Pawns" = "guides/iproyal.md" },
           { MystNodes = "guides/mysterium.md" },
           { PacketShare = "guides/packetshare.md" },
