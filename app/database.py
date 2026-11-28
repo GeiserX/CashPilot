@@ -2399,16 +2399,6 @@ async def set_config_bulk(data: dict[str, str]) -> None:
         await db.close()
 
 
-async def get_config_keys() -> set[str]:
-    """The config keys that hold a value. Values are never read or decrypted."""
-    db = await _get_db()
-    try:
-        cursor = await db.execute("SELECT key FROM config WHERE value IS NOT NULL AND value != ''")
-        return {row["key"] for row in await cursor.fetchall()}
-    finally:
-        await db.close()
-
-
 async def get_config_updated_at() -> dict[str, str]:
     """Return {config_key: ISO timestamp of last write}.
 

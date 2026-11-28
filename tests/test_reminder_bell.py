@@ -125,35 +125,9 @@ class TestDeadlines:
 
 
 # ---------------------------------------------------------------------------
-# What counts as in use: a saved credential now counts too
+# What counts as in use: saving credentials tracks the service; removing it
+# stops, even though the credentials stay
 # ---------------------------------------------------------------------------
-
-
-class TestInUse:
-    def _in_use(self, keys, deployments=()):
-        from app import main
-
-        with (
-            patch.object(main.database, "get_deployments", AsyncMock(return_value=list(deployments))),
-            patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[])),
-            patch.object(main.database, "get_config_keys", AsyncMock(return_value=set(keys))),
-        ):
-            return asyncio.run(main._services_in_use({}))
-
-    def test_a_saved_credential_counts(self):
-        from app.collectors import _COLLECTOR_ARGS
-
-        field = _COLLECTOR_ARGS["grass"][0].lstrip("?")
-        assert "grass" in self._in_use({f"grass_{field}"})
-
-    def test_an_unrelated_config_key_does_not(self):
-        assert self._in_use({"grass_nothing_like_a_field", "timezone"}) == set()
-
-    def test_deployed_and_external_still_count(self):
-        assert self._in_use(set(), [{"slug": "honeygain"}, {"slug": "grass", "status": "external"}]) == {
-            "honeygain",
-            "grass",
-        }
 
 
 @pytest.fixture
@@ -164,12 +138,53 @@ def tmp_db(tmp_path):
 
 
 @pytest.mark.usefixtures("tmp_db")
-class TestConfigKeys:
-    def test_keys_with_a_value_only(self):
-        asyncio.run(database.set_config("grass_access_token", "abc"))
-        asyncio.run(database.set_config("honeygain_email", ""))
-        assert "grass_access_token" in asyncio.run(database.get_config_keys())
-        assert "honeygain_email" not in asyncio.run(database.get_config_keys())
+class TestInUse:
+    """A real database: what Settings saves and what a removal leaves behind."""
+
+    def _save(self, data):
+        from app import main
+
+        with _as("owner"):
+            res = TestClient(main.app, raise_server_exceptions=False).post("/api/config", json={"data": data})
+        assert res.status_code == 200, res.text
+
+    def _in_use(self, summary=None):
+        from app import main
+
+        with patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[])):
+            return asyncio.run(main._services_in_use(summary or {}))
+
+    def test_saving_a_complete_credential_set_tracks_the_service(self):
+        """The external row the save creates is what makes it in use."""
+        self._save({"grass_access_token": "tok"})
+        assert asyncio.run(database.get_deployment("grass"))["status"] == "external"
+        assert "grass" in self._in_use()
+
+    def test_a_removed_service_with_its_credentials_left_is_not(self):
+        self._save({"grass_access_token": "tok"})
+        asyncio.run(database.remove_deployment("grass"))
+        assert asyncio.run(database.get_config("grass_access_token")) == "tok", "the credential stays"
+        assert "grass" not in self._in_use({"grass": {"platform": "grass", "balance": 0.0}})
+
+    def test_its_balance_left_still_is(self):
+        self._save({"grass_access_token": "tok"})
+        asyncio.run(database.remove_deployment("grass"))
+        assert "grass" in self._in_use({"grass": {"platform": "grass", "balance": 2.5}})
+
+    @pytest.mark.parametrize("blank", ["", "   ", '""', "''"])
+    def test_a_blank_or_quote_only_secret_is_not(self, blank):
+        self._save({"grass_access_token": blank})
+        assert "grass" not in self._in_use()
+
+    def test_deployed_and_external_rows_count(self):
+        from app import main
+
+        rows = [{"slug": "honeygain"}, {"slug": "grass", "status": "external"}]
+        with (
+            patch.object(main.database, "get_deployments", AsyncMock(return_value=rows)),
+            patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[{"slug": "salad"}])),
+        ):
+            assert asyncio.run(main._services_in_use({})) == {"honeygain", "grass", "salad"}
 
 
 # ---------------------------------------------------------------------------
@@ -404,9 +419,18 @@ const el = () => ({ innerHTML: '', textContent: '', title: '', style: { display:
 const nodes = { 'topbar-notifications': el(), 'notify-badge': el(), 'notify-list': el() };
 const document = { getElementById: id => nodes[id] || null };
 const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const api = async path => (path === '/api/collector-alerts' ? { alerts: input.alerts, collected: true } : []);
-const run = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite',
+// input.answers: one bell answer per read, each after its own delay, so two
+// reads can answer out of order.
+let reads = 0;
+const api = async path => {
+  if (path !== '/api/collector-alerts') return [];
+  const answer = input.answers ? input.answers[reads++] : { alerts: input.alerts, delay: 0 };
+  await new Promise(resolve => setTimeout(resolve, answer.delay));
+  return { alerts: answer.alerts, collected: true };
+};
+const fns = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite',
   `let _attentionReads = 0;
+   let _bellReads = 0;
    const DOCKER_LOST_DOC = 'https://example.invalid/doc';
    function refreshAttentionOnAlertChange() { return null; }
    function notifyDevicesHtml() { return ''; }
@@ -414,11 +438,13 @@ const run = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite
    ${grab('function obligationCloses')}
    ${grab('function obligationWhen')}
    ${grab('async function loadCollectorAlerts')}
-   return loadCollectorAlerts;`)(document, escapeHtml, api, input.owner, input.write);
-run().then(() => console.log(JSON.stringify({
+   return { loadCollectorAlerts, obligationWhen };`)(document, escapeHtml, api, input.owner, input.write);
+const loads = (input.answers || [null]).map(() => fns.loadCollectorAlerts());
+Promise.all(loads).then(() => console.log(JSON.stringify({
   html: nodes['notify-list'].innerHTML,
   badge: nodes['notify-badge'].textContent,
   grey: nodes['notify-badge'].style.background,
+  when: input.item ? fns.obligationWhen(input.item) : null,
 })));
 """
 
@@ -449,11 +475,11 @@ TAX = {
 }
 
 
-def _render(alerts, owner=True, write=True):
+def _render(alerts, owner=True, write=True, answers=None, item=None):
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    payload = json.dumps({"alerts": alerts, "owner": owner, "write": write})
+    payload = json.dumps({"alerts": alerts, "owner": owner, "write": write, "answers": answers, "item": item})
     out = subprocess.run(
         [node, *NODE_T, "-e", _HARNESS, str(ROOT / "app/static/js/app.js"), payload],
         capture_output=True,
@@ -487,6 +513,26 @@ class TestBellRenderer:
         out = _render([last])
         assert "It closes today, at an hour the provider does not state. It may already be closed." in out["html"]
         assert out["grey"] == ""  # the last day counts in red
+
+    def test_the_last_day_has_no_countdown(self):
+        """The safe day is behind it, and "1 day ago" would read as missed."""
+        last = dict(DEADLINE, stage="closing", days_left=-1)
+        out = _render([last], item=last)
+        assert "Claim your Acme tokens · It closes today" in out["html"]
+        assert "ago" not in out["html"]
+        # Money waiting draws its "when" with the same function.
+        assert out["when"] == ""
+        assert _render([], item=DEADLINE)["when"], "control: a day before, the countdown shows"
+
+    def test_an_older_read_answering_last_does_not_redraw_the_bell(self):
+        """Done reloads the bell while the poll may be in flight with the item still in it."""
+        out = _render(None, answers=[{"alerts": [DEADLINE], "delay": 80}, {"alerts": [TAX], "delay": 0}])
+        assert "Income for taxes" in out["html"]
+        assert "Claim your Acme tokens" not in out["html"]
+
+    def test_control_reads_in_order_draw_the_newest(self):
+        out = _render(None, answers=[{"alerts": [DEADLINE], "delay": 0}, {"alerts": [TAX], "delay": 80}])
+        assert "Income for taxes" in out["html"] and "Claim your Acme tokens" not in out["html"]
 
     def test_advice_only_greys_the_badge(self):
         out = _render([DEADLINE, TAX])

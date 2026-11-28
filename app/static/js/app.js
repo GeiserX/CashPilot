@@ -830,7 +830,9 @@ const CP = (() => {
   }
 
   function obligationWhen(item) {
-    if (!item.due) return '';
+    // On its last day the safe day is behind it: "1 day ago" would read as
+    // missed, so the closing line (obligationCloses) says it all.
+    if (!item.due || item.stage === 'closing') return '';
     const by = item.censored ? t('app.obl.by_or_earlier', { date: obligationDate(item.due) }) : t('app.obl.by', { date: obligationDate(item.due) });
     const n = item.days_left;
     if (n < 0) return t('app.obl.days_ago', { by, n: -n });
@@ -6939,12 +6941,16 @@ const CP = (() => {
     return `<div class="notify-item-devices">${steps}<ul>${rows}</ul></div>`;
   }
 
+  // Bell reads have their own number: Done reloads the bell while the 60 s poll
+  // may still be in flight, and the older answer must not redraw the item back.
+  let _bellReads = 0;
   async function loadCollectorAlerts() {
     const container = document.getElementById('topbar-notifications');
     const badge = document.getElementById('notify-badge');
     const list = document.getElementById('notify-list');
     if (!container || !badge || !list) return;
 
+    const bellRead = ++_bellReads;
     try {
       // Warn BEFORE the gap, not after it (CashPilot-5bdm): a credential the
       // lifetime table says is about to lapse (or already past it, which is
@@ -6960,6 +6966,7 @@ const CP = (() => {
         api('/api/collector-alerts'),
         api('/api/credentials/health').catch(() => []),
       ]);
+      if (bellRead !== _bellReads) return;
       const alerts = payload.alerts || [];
       refreshAttentionOnAlertChange(alerts, read);
       for (const row of (Array.isArray(health) ? health : [])) {
@@ -7109,6 +7116,7 @@ const CP = (() => {
       `;
       }).join('');
     } catch {
+      if (bellRead !== _bellReads) return;
       // The bell's own fetch failed — this is unknown, not healthy. Show a
       // neutral/muted indicator rather than hiding the badge (which would
       // read as "all collectors healthy").

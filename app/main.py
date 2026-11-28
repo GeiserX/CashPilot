@@ -10544,21 +10544,18 @@ def _readings_by_day(history: list[dict[str, Any]], currency: str | None) -> lis
 async def _services_in_use(summary: dict[str, dict[str, Any]]) -> set[str]:
     """Every slug this install uses, for the reminders (docs/reminders.md).
 
-    In use: a deployment row (``external`` ones included), an online worker
-    reporting it (containers and phone apps), a saved credential (a service
-    collected without being deployed here), or a balance above 0, even after
-    the service was removed: the inactivity clocks start when it stops.
+    In use: a deployment row (``external`` ones included: saving a complete
+    credential set creates one, and a removal deletes it while the credentials
+    stay), an online worker reporting it (containers and phone apps), or a
+    balance above 0, even after the service was removed: the inactivity
+    clocks start when it stops.
     """
-    from app.collectors import _COLLECTOR_ARGS
-
     in_use = {d["slug"] for d in await database.get_deployments()}
     try:
         in_use |= {c["slug"] for c in await _get_all_worker_containers() if c.get("slug")}
     except Exception as exc:  # noqa: BLE001 - a worker read must not hide the rest
         logger.warning("Reminders: could not read worker containers: %s", type(exc).__name__)
     in_use |= {slug for slug, r in summary.items() if (r.get("balance") or 0) > 0}
-    stored = await database.get_config_keys()
-    in_use |= {slug for slug, args in _COLLECTOR_ARGS.items() if any(f"{slug}_{a.lstrip('?')}" in stored for a in args)}
     return in_use
 
 

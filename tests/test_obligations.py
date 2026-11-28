@@ -490,7 +490,6 @@ class TestWhatCountsAsInUse:
             patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=containers)),
             patch.object(main, "_credential_report", AsyncMock(return_value=[])),
             patch.object(main.database, "get_config_updated_at", AsyncMock(return_value={})),
-            patch.object(main.database, "get_config_keys", AsyncMock(return_value=set())),
             patch.object(main.database, "get_balance_history", AsyncMock(return_value=[])),
             patch.object(main.database, "get_payouts", AsyncMock(return_value=[])),
         ):
