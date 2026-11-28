@@ -47,6 +47,10 @@ class ProxyInputError(ValueError):
     """A proxy definition the owner has to fix; the message names the field."""
 
 
+class CopyRefused(ValueError):
+    """A copy that cannot be made as recorded. The message is ours (t()), so it may be shown."""
+
+
 def _text(value: Any) -> str:
     return str(value if value is not None else "").strip()
 
@@ -337,16 +341,16 @@ def copy_volumes(recorded: dict[str, Any], proxy_id: int) -> dict[str, dict[str,
     A volume holds the device's identity (a key, a wallet), so a copy that
     shared the original's would be the same device on two addresses. A fresh
     one makes the copy a new device, as its renamed device id does. Raises
-    ValueError for a host folder, which refusal() turns away before, and for
+    CopyRefused for a host folder, which refusal() turns away before, and for
     a name the original already mounts: the two would share that volume."""
     recorded_volumes = recorded.get("volumes") or {}
     out: dict[str, dict[str, str]] = {}
     for source, mount in recorded_volumes.items():
         if _host_folder(str(source)):
-            raise ValueError(t("err.proxies.copy_host_folder"))
+            raise CopyRefused(t("err.proxies.copy_host_folder"))
         name = f"{source}-p{proxy_id}"
         if name in recorded_volumes:
-            raise ValueError(t("err.proxies.copy_volume_taken", volume=name))
+            raise CopyRefused(t("err.proxies.copy_volume_taken", volume=name))
         out[name] = dict(mount)
     return out
 
@@ -359,7 +363,7 @@ def copy_device_id(device_id: str, proxy_id: int, pattern: str | None = None) ->
     nothing of its own. Derived, not random, so a redeploy of the copy keeps
     its device. The derived id keeps the original's length and case, and must
     still match the catalog's ``pattern`` when there is one. Any other format
-    raises ValueError: a copy is refused rather than given a cloned identity.
+    raises CopyRefused: a copy is refused rather than given a cloned identity.
     """
     return derive_device_id(device_id, f"p{proxy_id}", pattern)
 
@@ -372,12 +376,12 @@ def derive_device_id(device_id: str, seed: str, pattern: str | None = None) -> s
     copy deployed from either app is the same device.
     """
     if not re.fullmatch(r"[0-9a-f]+|[0-9A-F]+", device_id):
-        raise ValueError(t("err.proxies.device_id_not_format_copy"))
+        raise CopyRefused(t("err.proxies.device_id_not_format_copy"))
     digest = hashlib.shake_256(f"{device_id}-{seed}".encode()).hexdigest((len(device_id) + 1) // 2)
     digest = digest[: len(device_id)]
     new_id = digest.upper() if device_id.isupper() else digest
     if pattern and not re.fullmatch(pattern, new_id):
-        raise ValueError(t("err.proxies.device_id_derived_copy_does"))
+        raise CopyRefused(t("err.proxies.device_id_derived_copy_does"))
     return new_id
 
 
@@ -394,7 +398,7 @@ def device_id_renamer(env: dict[str, Any], docker_conf: dict[str, Any], seed: st
         old_id = str(env.get(var.get("key")) or "") if var.get("per_device") else ""
         if var.get("per_device") and var.get("required") and not old_id:
             # Empty is only safe where the service makes its own id when given none.
-            raise ValueError(t("err.proxies.deployment_has_no_copy_cannot", key=var.get("key")))
+            raise CopyRefused(t("err.proxies.deployment_has_no_copy_cannot", key=var.get("key")))
         if old_id:
             renamed[old_id] = derive_device_id(old_id, seed, var.get("pattern"))
 

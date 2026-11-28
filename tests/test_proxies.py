@@ -2608,6 +2608,51 @@ class TestReducedIsolation:
         assert clash["refusal"] and f"d-p{pid}" in clash["refusal"] and clash["volumes"] == []
         assert unrecorded["volumes"] == [f"bitping-data-p{pid}"], "no record: the catalog's names"
 
+    def test_a_malformed_record_shows_no_exception_text(self, db):
+        """A plain ValueError from a damaged record (here a mount that is no mapping) reached the response as it was."""
+        svc = {
+            "slug": "honeygain",
+            "name": "Honeygain",
+            "status": "active",
+            "docker": {"image": "honeygain/honeygain:1"},
+        }
+        broken = {"image": "honeygain/honeygain:1", "env": {"EMAIL": "a@b"}, "volumes": {"hg-data": "x"}}
+        call = AsyncMock(return_value={"status": "deployed"})
+
+        async def go():
+            created = await main.api_create_proxy(_Req(_socks(username=USERNAME, password=PASSWORD)), {})
+            await database.save_deployment("honeygain", "c1", spec=broken, worker_id=7)
+            with (
+                patch.object(main.catalog, "get_service", return_value=svc),
+                patch.object(main, "_resolve_worker_id", new_callable=AsyncMock, return_value=7),
+                patch.object(
+                    main, "_worker_features", new_callable=AsyncMock, return_value={"proxy_tunnel", "proxied_isolation"}
+                ),
+                patch.object(main.database, "list_workers", new_callable=AsyncMock, return_value=[]),
+                patch.object(main, "_proxy_to_worker", call),
+            ):
+                needs = await main.api_proxied_copy_needs(created["id"], "honeygain", {}, worker_id=7)
+                with pytest.raises(HTTPException) as refused:
+                    await main.api_add_proxied_copy(
+                        None, created["id"], main.ProxyCopyRequest(worker_id=7, slug="honeygain"), {}
+                    )
+            return needs, refused.value
+
+        needs, refused = _run(go)
+        assert needs["refusal"] == "Deploy Honeygain on this worker first; the proxied copy runs with its settings."
+        assert refused.status_code == 400 and refused.detail == needs["refusal"]
+        assert "dictionary" not in needs["refusal"] and "sequence" not in str(refused.detail)
+        assert not call.called
+
+    def test_a_copys_own_refusals_are_copy_refused(self):
+        """Only these reach the owner as they are; any other error from a record is shown as the fallback."""
+        with pytest.raises(proxies.CopyRefused):
+            proxies.copy_volumes({"volumes": {"/mnt/x": {"bind": "/a", "mode": "rw"}}}, 3)
+        with pytest.raises(proxies.CopyRefused):
+            proxies.copy_volumes({"volumes": {"d": {"bind": "/a"}, "d-p3": {"bind": "/b"}}}, 3)
+        with pytest.raises(proxies.CopyRefused):
+            proxies.derive_device_id("not-hex", "p3")
+
     @pytest.mark.real_honeygain_terms
     def test_the_needs_endpoint_names_the_service_and_its_terms_for_the_account_risk(self, db):
         async def go():
