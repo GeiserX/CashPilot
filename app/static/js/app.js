@@ -831,6 +831,30 @@ const CP = (() => {
     return t('app.obl.days_left', { by, n });
   }
 
+  // The rules link names what kind of rule and on which site, so nobody has to
+  // click to learn what it opens: "Claim rules on help.example.com, checked 24 Nov 2026".
+  const OBLIGATION_RULES = {
+    claim: host => t('app.obl.rules.claim', { host }),
+    withdraw: host => t('app.obl.rules.withdraw', { host }),
+    'keep-active': host => t('app.obl.rules.keep_active', { host }),
+  };
+
+  function obligationRulesLink(item) {
+    if (!item.source) return '';
+    let host = '';
+    try { host = new URL(item.source).hostname; } catch (_) { return ''; }
+    const label = (OBLIGATION_RULES[item.action] || (h => t('app.obl.rules.act', { host: h })))(`<span class="mw-host">${escapeHtml(host)}</span>`);
+    const text = item.checked
+      ? t('app.obl.rules_checked', { rules: label, date: `<span class="mw-date">${escapeHtml(obligationDate(item.checked))}</span>` })
+      : label;
+    return `<a class="mw-rules" href="${escapeHtml(item.source)}" target="_blank" rel="noopener noreferrer">${text}<span aria-hidden="true"> ↗</span><span class="sr-only"> ${t('app.obl.new_tab')}</span></a>`;
+  }
+
+  // Every action sits on one line under the row text on a desktop: Open, the
+  // answer, "Snooze [1 day] [1 week]" and "Mute [This reminder] [All name]".
+  // Only a narrow panel (a phone) moves Snooze and Mute into More, which opens
+  // in the flow under the line and covers nothing. The same buttons are drawn
+  // twice, once per width; CSS shows one set (.mw-wide / .mw-overflow).
   function obligationRow(item) {
     const cash = item.kind === 'cash-out';
     let tag = OBLIGATION_TAGS[item.action] || t('app.obl.tag.act');
@@ -841,11 +865,12 @@ const CP = (() => {
       : (item.days_left != null && item.days_left <= 7) || item.stage === 'recheck' ? 'warn' : 'ask';
     const slug = escapeHtml(item.slug);
     const rule = escapeHtml(item.rule);
+    const name = escapeHtml(item.name);
     let what = escapeHtml(item.title);
     if (cash && item.balance != null) {
       const cur = item.currency || 'USD';
       const approx = effectiveDisplayCurrency(cur) !== cur
-        ? ` (≈ ${escapeHtml(formatCurrency(item.balance, cur))})` : '';
+        ? ` <span class="mw-nb">(≈ ${escapeHtml(formatCurrency(item.balance, cur))})</span>` : '';
       what += `: ${escapeHtml(`${formatAmount(item.balance, cur)} ${cur}`)}${approx}`;
     }
     const when = obligationWhen(item);
@@ -854,37 +879,63 @@ const CP = (() => {
     if (item.stage === 'recheck') parts.push(`<span class="mw-loss">${t('app.obl.recheck')}</span>`);
     else if (item.stage === 'overdue') parts.push(`<span class="mw-loss">${t('app.obl.overdue')}</span>`);
     parts.push(`<span class="mw-loss">${escapeHtml(item.loss)}</span>`);
-    if (item.how) parts.push(`<details class="mw-how"><summary>${t('app.obl.how')}</summary>${escapeHtml(item.how)}</details>`);
+    const meta = [];
+    if (item.how) meta.push(`<details class="mw-how"><summary>${t('app.obl.how')}</summary><span class="mw-how-body">${escapeHtml(item.how)}</span></details>`);
+    const rules = obligationRulesLink(item);
+    if (rules) meta.push(rules);
+    if (meta.length) parts.push(`<div class="mw-meta">${meta.join('')}</div>`);
 
-    const actions = [];
+    const bar = [];
     if (item.url) {
-      actions.push(`<a class="btn btn-primary btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(item.name) })}</a>`);
+      bar.push(`<span class="mw-c-open"><a class="btn btn-primary btn-sm" href="${escapeHtml(item.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name })}</a></span>`);
     }
     if (_canWrite) {
       if (item.can_done) {
         const label = item.stage === 'recheck' ? t('app.obl.arrived') : (cash || item.action === 'withdraw') ? t('app.obl.requested') : t('app.obl.done');
-        actions.push(`<button class="btn btn-ghost btn-sm" data-action="obligationDone" data-a1="${slug}" data-a2="${rule}" data-a3="${escapeHtml(item.occurrence)}">${label}</button>`);
+        bar.push(`<span class="mw-c-answer"><button class="btn btn-ghost btn-sm" data-action="obligationDone" data-a1="${slug}" data-a2="${rule}" data-a3="${escapeHtml(item.occurrence)}">${label}</button></span>`);
       }
+      const snooze = (days, text, aria) => `<button class="btn btn-ghost btn-sm" data-action="obligationSnooze" data-a1="${slug}" data-a2="${rule}" data-a3="${days}"${aria ? ` aria-label="${aria}"` : ''}>${text}</button>`;
+      const mute = (r, text, aria) => `<button class="btn btn-ghost btn-sm" data-action="obligationMute" data-a1="${slug}" data-a2="${r}"${aria ? ` aria-label="${aria}"` : ''}>${text}</button>`;
+      const noSnooze = item.stage === 'overdue' ? t('app.obl.too_late') : t('app.obl.too_close');
       if (item.can_snooze) {
-        actions.push(`<button class="btn btn-ghost btn-sm" data-action="obligationSnooze" data-a1="${slug}" data-a2="${rule}" data-a3="1">${t('app.obl.snooze_day')}</button>`);
+        bar.push(`<span class="mw-seg mw-wide" role="group" aria-label="${t('app.obl.snooze')}"><span class="mw-seg-label" aria-hidden="true">${t('app.obl.snooze')}</span>${snooze(1, t('app.obl.snooze_1d'), t('app.obl.snooze_1d_long'))}${snooze(7, t('app.obl.snooze_7d'), t('app.obl.snooze_7d_long'))}</span>`);
+      } else {
+        bar.push(`<span class="mw-note mw-wide">${noSnooze}</span>`);
       }
-      const more = [];
-      if (item.can_snooze) more.push(`<button class="btn btn-ghost btn-sm" data-action="obligationSnooze" data-a1="${slug}" data-a2="${rule}" data-a3="7">${t('app.obl.snooze_week')}</button>`);
-      more.push(`<button class="btn btn-ghost btn-sm" data-action="obligationMute" data-a1="${slug}" data-a2="${rule}">${t('app.obl.not_for_me')}</button>`);
-      more.push(`<button class="btn btn-ghost btn-sm" data-action="obligationMute" data-a1="${slug}" data-a2="*">${t('app.obl.mute_all', { name: escapeHtml(item.name) })}</button>`);
-      if (item.source) more.push(`<a class="btn btn-ghost btn-sm" href="${escapeHtml(item.source)}" target="_blank" rel="noopener noreferrer">${t('app.obl.source_checked', { date: escapeHtml(item.checked) })}</a>`);
-      actions.push(`<details class="mw-more"><summary class="btn btn-ghost btn-sm">${t('app.obl.more')}</summary><div class="mw-menu">${more.join('')}</div></details>`);
-    } else if (item.source) {
-      actions.push(`<a class="btn btn-ghost btn-sm" href="${escapeHtml(item.source)}" target="_blank" rel="noopener noreferrer">${t('app.obl.source')}</a>`);
+      bar.push(`<span class="mw-seg mw-mute mw-wide" role="group" aria-label="${t('app.obl.mute')}" aria-describedby="money-waiting-scope"><span class="mw-seg-label" aria-hidden="true">${t('app.obl.mute')}</span>${mute(rule, t('app.obl.mute_this'), t('app.obl.mute_this_long'))}${mute('*', t('app.obl.mute_all_short', { name }), t('app.obl.mute_all', { name }))}</span>`);
+      const menu = item.can_snooze
+        ? `${snooze(1, t('app.obl.snooze_day'))}${snooze(7, t('app.obl.snooze_week'))}<hr>`
+        : `<span class="mw-menu-hint">${noSnooze}</span>`;
+      bar.push(`<details class="mw-overflow"><summary class="btn btn-ghost btn-sm" aria-label="${t('app.obl.more_for', { name })}">${t('app.obl.more')}</summary><div class="mw-menu">${menu}${mute(rule, t('app.obl.mute_this_long'))}${mute('*', t('app.obl.mute_all', { name }))}<span class="mw-menu-hint">${t('app.obl.scope_short')}</span></div></details>`);
     }
+    if (bar.length) parts.push(`<div class="mw-bar">${bar.join('')}</div>`);
     return `
       <div class="attn-row attn-${level} mw-row" data-obligation="${slug}:${rule}">
         <span class="attn-tag">${escapeHtml(tag)}</span>
-        <span class="attn-what">${escapeHtml(item.name)}</span>
-        <span class="attn-why mw-why">${parts.join('')}</span>
-        <span class="attn-actions">${actions.join('')}</span>
+        <span class="attn-what">${name}</span>
+        <div class="mw-main">${parts.join('')}</div>
       </div>`;
   }
+
+  // Open and the answer start at the same x on every row, so Done, Snooze and
+  // Mute line up: the cells take the width of the widest button in the list.
+  function alignObligationCells(list) {
+    for (const [cell, prop] of [['.mw-c-open', '--mw-open-w'], ['.mw-c-answer', '--mw-answer-w']]) {
+      let widest = 0;
+      list.querySelectorAll(`${cell} > .btn`).forEach(b => { widest = Math.max(widest, b.offsetWidth); });
+      if (widest) list.style.setProperty(prop, `${widest}px`);
+    }
+  }
+
+  // Escape closes an open phone menu and gives the focus back to its More.
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    document.querySelectorAll('.mw-overflow[open]').forEach(d => {
+      d.open = false;
+      const summary = d.querySelector('summary');
+      if (summary && d.contains(document.activeElement)) summary.focus();
+    });
+  });
 
   async function loadMoneyWaiting() {
     const section = document.getElementById('money-waiting');
@@ -909,12 +960,13 @@ const CP = (() => {
     if (count) count.textContent = items.length ? String(items.length) : '';
     if (foot) {
       foot.hidden = !muted.length;
-      foot.innerHTML = muted.length ? t('app.obl.muted_list', { list: muted.map(m => `${escapeHtml(m.name)}, ${escapeHtml(m.title)}${_canWrite
+      foot.innerHTML = muted.length ? t('app.obl.muted_foot', { list: muted.map(m => `${escapeHtml(m.name)}, ${escapeHtml(m.title)}${_canWrite
         ? ` <button class="btn btn-link btn-sm" data-action="obligationUnmute" data-a1="${escapeHtml(m.slug)}" data-a2="${escapeHtml(m.rule)}">${t('app.obl.unmute')}</button>` : ''}`).join(' · ') }) : '';
     }
     // Hidden while there is nothing to do, like the payout card: an empty
     // panel every day teaches people to skip the one day it matters.
     section.hidden = !items.length && !muted.length;
+    if (!section.hidden) alignObligationCells(list);
   }
 
   async function obligationPost(slug, rule, body, done) {
@@ -5635,6 +5687,7 @@ const CP = (() => {
     loadIdentities();
     loadEncryptionKey();
     loadEarnerSecrets();
+    loadNotifications();
     try {
       const [config, envInfo, collectorsMeta] = await Promise.all([
         api('/api/config'),
@@ -5656,6 +5709,208 @@ const CP = (() => {
       // Every other loader here writes a reason into its own container; this
       // one was the outlier.
       settingsPanelsFailed(err);
+    }
+  }
+
+  // --- Notifications (app/notify_prefs.py) ------------------------------------
+  //
+  // What interrupts the household: the bell number and the pushes, and quiet
+  // hours. The kinds come from the server (GET /api/notifications), so a new
+  // kind there shows here with no change in this file. A preset only ticks the
+  // boxes; nothing changes until Save.
+
+  let _notifyGroups = [];
+  let _notifyDays = [];
+
+  const NOTIFY_PRESETS = {
+    everything: () => true,
+    money: g => g.family === 'money',
+    problems: g => g.family === 'problems',
+    nothing: () => false,
+  };
+
+  function notifyPresetOf(kinds) {
+    return Object.keys(NOTIFY_PRESETS).find(name => _notifyGroups.every(g => {
+      const on = NOTIFY_PRESETS[name](g);
+      const k = kinds[g.id] || {};
+      return k.push === on && (!g.bell || k.badge === on);
+    })) || '';
+  }
+
+  function notifyKindsFromForm() {
+    const kinds = {};
+    for (const g of _notifyGroups) {
+      const push = document.getElementById(`notify-push-${g.id}`);
+      const badge = document.getElementById(`notify-badge-${g.id}`);
+      kinds[g.id] = { push: !!(push && push.checked) };
+      if (g.bell) kinds[g.id].badge = !!(badge && badge.checked);
+    }
+    return kinds;
+  }
+
+  function notifyShowPreset() {
+    const name = notifyPresetOf(notifyKindsFromForm());
+    document.querySelectorAll('input[name="notify-preset"]').forEach(r => { r.checked = r.value === name; });
+    const custom = document.getElementById('notify-custom');
+    if (custom) custom.hidden = !!name;
+  }
+
+  function notifyMarkUnsaved() {
+    const status = document.getElementById('notify-save-status');
+    if (status) status.textContent = t('settings.notify.unsaved');
+  }
+
+  function notifyChanged() {
+    notifyShowPreset();
+    notifyMarkUnsaved();
+  }
+
+  function notifyPreset(name) {
+    const on = NOTIFY_PRESETS[name];
+    if (!on) return;
+    for (const g of _notifyGroups) {
+      const push = document.getElementById(`notify-push-${g.id}`);
+      const badge = document.getElementById(`notify-badge-${g.id}`);
+      if (push) push.checked = on(g);
+      if (badge) badge.checked = on(g);
+    }
+    notifyChanged();
+  }
+
+  function notifyDay(day) {
+    const n = Number(day);
+    _notifyDays = _notifyDays.includes(n) ? _notifyDays.filter(d => d !== n) : [..._notifyDays, n].sort();
+    const chip = document.querySelector(`.nt-day[data-a1="${n}"]`);
+    if (chip) chip.setAttribute('aria-pressed', String(_notifyDays.includes(n)));
+    notifyMarkUnsaved();
+  }
+
+  function notifyMutedHtml(muted) {
+    if (!muted.length) return `<p class="nt-hint">${t('settings.notify.muted_none')}</p>`;
+    return `<ul class="nt-mutes">${muted.map(m => `<li><b>${escapeHtml(m.name)}</b><span>${escapeHtml(m.title)}</span><button type="button" class="btn btn-ghost btn-sm" data-action="notifyUnmute" data-a1="${escapeHtml(m.slug)}" data-a2="${escapeHtml(m.rule)}">${t('app.obl.unmute')}</button></li>`).join('')}</ul>`;
+  }
+
+  async function loadNotifyMuted() {
+    const box = document.getElementById('notify-muted');
+    if (!box) return;
+    try {
+      const data = await api('/api/obligations');
+      box.innerHTML = notifyMutedHtml(data.muted || []);
+    } catch (err) {
+      box.innerHTML = `<p class="nt-hint">${t('app.obl.check_failed')}</p>`;
+    }
+  }
+
+  async function notifyUnmute(slug, rule) {
+    try {
+      await api(`/api/obligations/${encodeURIComponent(slug)}/${encodeURIComponent(rule)}`, { method: 'POST', body: { action: 'unmute' } });
+      toast(t('app.obl.unmuted'), 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await loadNotifyMuted();
+  }
+
+  function renderNotifications(view) {
+    const box = document.getElementById('notify-container');
+    if (!box) return;
+    const { settings, groups, channels } = view;
+    _notifyGroups = groups || [];
+    const q = settings.quiet;
+    _notifyDays = [...q.days];
+    const presets = [
+      ['everything', t('settings.notify.preset.everything'), t('settings.notify.preset.everything_desc')],
+      ['money', t('settings.notify.preset.money'), t('settings.notify.preset.money_desc')],
+      ['problems', t('settings.notify.preset.problems'), t('settings.notify.preset.problems_desc')],
+      ['nothing', t('settings.notify.preset.nothing'), t('settings.notify.preset.nothing_desc')],
+    ].map(([id, name, desc]) => `<label class="nt-preset"><input type="radio" name="notify-preset" value="${id}" data-action="notifyPreset" data-a1="${id}"><span class="nt-preset-name">${name}</span><span class="nt-preset-desc">${desc}</span></label>`).join('');
+    const kinds = _notifyGroups.map(g => {
+      const k = settings.kinds[g.id] || {};
+      const label = escapeHtml(g.label);
+      const badge = g.bell
+        ? `<input type="checkbox" id="notify-badge-${escapeHtml(g.id)}" data-action="notifyChanged" aria-label="${t('settings.notify.badge_for', { kind: label })}"${k.badge ? ' checked' : ''}>`
+        : `<span class="nt-na">${t('settings.notify.dashboard')}</span>`;
+      return `<div class="nt-kind" role="row"><span role="cell"><span class="nt-kind-title">${label}</span><span class="nt-kind-ex">${escapeHtml(g.example)}</span></span><span class="nt-cell" role="cell">${badge}</span><span class="nt-cell" role="cell"><input type="checkbox" id="notify-push-${escapeHtml(g.id)}" data-action="notifyChanged" aria-label="${t('settings.notify.push_for', { kind: label })}"${k.push ? ' checked' : ''}></span></div>`;
+    }).join('');
+    // Monday first, as Python's weekday() counts. The names come from the browser.
+    const dayNames = [...Array(7)].map((_, i) => new Date(Date.UTC(2024, 0, 1 + i)).toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' }));
+    const days = dayNames.map((name, i) => `<button type="button" class="nt-day" data-action="notifyDay" data-a1="${i}" aria-pressed="${q.days.includes(i)}">${escapeHtml(name)}</button>`).join('');
+    const let_ = [
+      ['alerts', t('settings.notify.let.alerts')],
+      ['urgent', t('settings.notify.let.urgent')],
+      ['none', t('settings.notify.let.none')],
+    ].map(([id, text]) => `<label class="nt-radio"><input type="radio" name="notify-let" value="${id}" data-action="notifyMarkUnsaved"${q.let_through === id ? ' checked' : ''}><span>${text}</span></label>`).join('');
+    const where = (channels || []).length
+      ? t('settings.notify.channels', { list: channels.map(escapeHtml).join(', ') })
+      : t('settings.notify.no_channel');
+    box.innerHTML = `
+      <fieldset class="nt-group">
+        <legend class="nt-legend">${t('settings.notify.start_from')}</legend>
+        <div class="nt-presets">${presets}</div>
+        <p class="nt-hint"><span class="nt-pill" id="notify-custom" hidden>${t('settings.notify.custom')}</span> ${t('settings.notify.preset_hint')}</p>
+      </fieldset>
+      <fieldset class="nt-group">
+        <legend class="nt-legend">${t('settings.notify.what')}</legend>
+        <div class="nt-kinds" role="table" aria-label="${t('settings.notify.what')}">
+          <div class="nt-kinds-head" role="row"><span role="columnheader">${t('settings.notify.col_kind')}</span><span role="columnheader">${t('settings.notify.col_badge')}</span><span role="columnheader">${t('settings.notify.col_push')}</span></div>
+          ${kinds}
+        </div>
+        <p class="nt-hint">${where} <a href="https://geiserx.github.io/CashPilot/configuration/#notifications" target="_blank" rel="noopener noreferrer">${t('settings.notify.channels_how')}</a></p>
+      </fieldset>
+      <fieldset class="nt-group">
+        <legend class="nt-legend">${t('settings.notify.quiet')}</legend>
+        <div class="nt-row">
+          <input type="checkbox" role="switch" class="nt-switch" id="notify-quiet-on" data-action="notifyMarkUnsaved"${q.on ? ' checked' : ''}>
+          <label for="notify-quiet-on">${t('settings.notify.quiet_on')}</label>
+          <span class="nt-nowrap">${t('settings.notify.quiet_from')} <input type="time" class="form-input nt-time" id="notify-quiet-from" value="${escapeHtml(q.from)}" aria-label="${t('settings.notify.quiet_start')}"> ${t('settings.notify.quiet_to')} <input type="time" class="form-input nt-time" id="notify-quiet-to" value="${escapeHtml(q.to)}" aria-label="${t('settings.notify.quiet_end')}"></span>
+        </div>
+        <div class="nt-row"><span class="nt-days" role="group" aria-label="${t('settings.notify.quiet_days')}">${days}</span></div>
+        <p class="nt-hint">${t('settings.notify.quiet_hint', { tz: escapeHtml(view.timezone || 'UTC') })} ${view.quiet_now ? t('settings.notify.quiet_now') : t('settings.notify.quiet_not_now')}</p>
+        <p class="nt-sub">${t('settings.notify.let')}</p>
+        ${let_}
+        <p class="nt-hint">${t('settings.notify.urgent_means')}</p>
+      </fieldset>
+      <fieldset class="nt-group">
+        <legend class="nt-legend">${t('settings.notify.muted')}</legend>
+        <p class="nt-hint">${t('settings.notify.muted_desc')}</p>
+        <div id="notify-muted"><p class="loading-line">${t('settings.loading')}</p></div>
+      </fieldset>`;
+    box.querySelectorAll('input[type="time"]').forEach(el => el.addEventListener('change', notifyMarkUnsaved));
+    notifyShowPreset();
+    loadNotifyMuted();
+  }
+
+  async function loadNotifications() {
+    const box = document.getElementById('notify-container');
+    if (!box) return;
+    try {
+      renderNotifications(await api('/api/notifications'));
+    } catch (err) {
+      box.innerHTML = `<p class="nt-hint">${t('settings.notify.load_failed', { error: escapeHtml(err.message) })}</p>`;
+    }
+  }
+
+  async function saveNotifications() {
+    const status = document.getElementById('notify-save-status');
+    if (!_notifyGroups.length) return;
+    const let_ = document.querySelector('input[name="notify-let"]:checked');
+    const body = {
+      version: 1,
+      kinds: notifyKindsFromForm(),
+      quiet: {
+        on: document.getElementById('notify-quiet-on').checked,
+        from: document.getElementById('notify-quiet-from').value,
+        to: document.getElementById('notify-quiet-to').value,
+        days: _notifyDays,
+        let_through: let_ ? let_.value : 'alerts',
+      },
+    };
+    try {
+      const view = await api('/api/notifications', { method: 'PUT', body });
+      renderNotifications(view);
+      if (status) status.textContent = t('settings.notify.saved', { time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) });
+    } catch (err) {
+      if (status) status.textContent = t('settings.notify.save_failed', { error: err.message });
     }
   }
 
@@ -6980,12 +7235,17 @@ const CP = (() => {
         return;
       }
 
-      badge.style.display = '';
-      badge.textContent = alerts.length;
+      // Settings > Notifications can leave kinds out of the number. The list
+      // below still shows them: the choice changes what interrupts, not what
+      // the bell holds.
+      const badgeOff = new Set(payload.badge_off || []);
+      const counted = alerts.filter(a => !badgeOff.has(a.kind || 'collector'));
+      badge.style.display = counted.length ? '' : 'none';
+      badge.textContent = counted.length;
       // A bell full of nothing but forecasts is advice, not an incident: mute
       // the badge so a healthy install with an ageing cookie is not shown the
       // same red count as a broken one.
-      if (alerts.every(a => a.category === 'expiring')) {
+      if (counted.length && counted.every(a => a.category === 'expiring')) {
         badge.style.background = 'var(--text-muted)';
       }
       // A payout is a question, not a fault. Rendering it with the warning
@@ -7404,6 +7664,12 @@ const CP = (() => {
     obligationSnooze,
     obligationMute,
     obligationUnmute,
+    saveNotifications,
+    notifyPreset,
+    notifyChanged,
+    notifyMarkUnsaved,
+    notifyDay,
+    notifyUnmute,
     runSelfUpdate,
     // Exposed for import.js, so a deploy from an import asks the same
     // preflight question as every other deploy.

@@ -9,6 +9,7 @@
 <nav class="settings-index" aria-label="{{ t('settings.index.aria') }}">
   <a href="#set-collection">{{ t('settings.collection.title') }}</a>
   <a href="#credential-health-card" id="credential-health-link" hidden>{{ t('settings.health.title') }}</a>
+  <a href="#set-notifications">{{ t('settings.notify.title') }}</a>
   <a href="#set-identities">{{ t('settings.identities.title') }}</a>
   <a href="#set-restore">{{ t('settings.index.restore') }}</a>
   <a href="#set-key">{{ t('settings.key.title') }}</a>
@@ -48,6 +49,20 @@
     {{ t('settings.health.desc') }}
   </p>
   <div id="credential-health-body"></div>
+</div>
+
+<!-- Notifications (app/notify_prefs.py): what interrupts the household, and when.
+     The bell list and the Dashboard always show every problem. -->
+<div class="card settings-section nt" id="set-notifications">
+  <h3 class="settings-section-title">{{ t('settings.notify.title') }}</h3>
+  <p class="settings-section-desc">{{ t('settings.notify.desc') }}</p>
+  <div id="notify-container">
+    <p class="loading-line">{{ t('settings.loading') }}</p>
+  </div>
+  <div class="settings-actions">
+    <button type="button" class="btn btn-primary" data-action="saveNotifications">{{ t('settings.notify.save') }}</button>
+    <span id="notify-save-status" class="muted" role="status"></span>
+  </div>
 </div>
 
 <!-- Device ids (issue #740). Owner only, like the whole page and its API. -->

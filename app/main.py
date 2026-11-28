@@ -76,6 +76,7 @@ from app import (
     net_activity,
     network_stats,
     notify,
+    notify_prefs,
     obligations,
     onchain,
     payout_registry,
@@ -1471,11 +1472,28 @@ def _docker_alert_text(name: str, worker: dict[str, Any], since: datetime) -> tu
     )
 
 
-async def _push_alert(kind: str, subject: str, title: str, message: str, alert_id: int) -> bool:
+async def _push_alert(
+    kind: str,
+    subject: str,
+    title: str,
+    message: str,
+    alert_id: int,
+    *,
+    urgent: bool | None = None,
+    local: datetime | None = None,
+) -> bool:
     """Push an alert out-of-band, and make a total delivery failure retryable.
 
     Returns whether the alert's row still stands: False when nothing took the
     push and the row was deleted, so the next cycle pushes it again.
+
+    Settings > Notifications decides first (app/notify_prefs.py). A push the
+    household turned off, or one quiet hours hold back, is dropped and its row
+    stands: deleting it would push it again on the next cycle, which is the
+    retry path for a delivery that failed, not for one nobody wanted. The bell
+    still lists it. ``urgent`` is for quiet hours set to "Urgent problems
+    only"; None means the kind decides (notify_prefs.URGENT_KINDS). ``local``
+    is the owner's local time when the caller already has it.
 
     The dedupe row is committed BEFORE this runs, so a failed delivery used to
     disarm the alert for the whole cooldown window: ntfy unreachable in the
@@ -1489,6 +1507,13 @@ async def _push_alert(kind: str, subject: str, title: str, message: str, alert_i
     outcome feeds a metric either way so dead delivery is visible to
     Prometheus instead of indistinguishable from health.
     """
+    if urgent is None:
+        urgent = kind in notify_prefs.URGENT_KINDS
+    if local is None and notify_prefs.needs_clock(kind):
+        local = await _obligations_now()
+    if not notify_prefs.should_push(kind, local, urgent=urgent):
+        logger.info("Not pushing the %s alert for %s: Settings > Notifications holds it back", kind, subject)
+        return True
     try:
         delivered = await notify.send(title, message, kind=kind, subject=subject)
     except Exception as exc:  # noqa: BLE001 - a notifier crash must never kill collection
@@ -2324,6 +2349,8 @@ async def _run_collection() -> None:
                                 _collector_failed_title(result.platform, error_kind),
                                 safe_error,
                                 alert_id,
+                                # A refused login stops collection until someone acts.
+                                urgent=error_kind == "auth",
                             )
                         )
                 else:
@@ -3230,6 +3257,16 @@ async def _warm_session_epochs() -> None:
         auth.set_user_pwd_epoch(uid, ts)
 
 
+async def _load_notification_prefs() -> None:
+    """Settings > Notifications, read once at start; a save updates it in place."""
+    try:
+        stored = await database.get_config(notify_prefs.CONFIG_KEY)
+    except Exception as exc:  # noqa: BLE001 - the defaults are today's behaviour
+        logger.warning("Could not read the notification settings, using the defaults: %s", exc)
+        stored = None
+    notify_prefs.load(stored if isinstance(stored, str) else None)
+
+
 async def _restore_background_locale() -> None:
     """Write alerts in the owner's language from the first collection on, not English until they visit."""
     try:
@@ -3257,6 +3294,7 @@ async def lifespan(app: FastAPI):
     await database.init_db()
     await database.connect_shared()
     await _restore_background_locale()
+    await _load_notification_prefs()
     # Warm the per-user session-epoch cache (password changes + delete/demote
     # revocations) so invalidated sessions are rejected without a DB hit in the
     # request path — and, crucially, so those invalidations survive a restart.
@@ -10494,9 +10532,6 @@ def _rejected_credentials() -> set[str]:
 
 # --- Money waiting (app/obligations.py, docs/reminders.md) ---
 
-#: Pushes go out only between these local hours; a stage reached overnight
-#: goes out at the first run after the start.
-OBLIGATION_PUSH_HOURS = (9, 21)
 #: Above this many pushes in one run, one summary push goes out instead.
 OBLIGATION_SUMMARY_OVER = 3
 
@@ -10643,8 +10678,10 @@ async def _run_obligations() -> None:
     except Exception as exc:  # noqa: BLE001 - a scheduler job must not die
         logger.warning("Reminders: could not evaluate: %s", exc)
         return
-    start, end = OBLIGATION_PUSH_HOURS
-    if not start <= now.hour < end:
+    # Quiet hours (Settings > Notifications, 21:00 to 09:00 by default): a
+    # stage reached overnight goes out at the first run after they end. The
+    # same check stops every reminder push when the household turned them off.
+    if not notify_prefs.should_push("obligation", now):
         return
     due: list[tuple[obligations.Item, str, str, int]] = []
     for item in evaluation.items:
@@ -10660,7 +10697,7 @@ async def _run_obligations() -> None:
         await _push_obligation_summary([d[0] for d in due], [d[3] for d in due])
         return
     for item, title, body, alert_id in due:
-        await _push_alert("obligation", obligations.push_subject(item), title, body, alert_id)
+        await _push_alert("obligation", obligations.push_subject(item), title, body, alert_id, local=now)
 
 
 async def _push_obligation_summary(items: list[obligations.Item], alert_ids: list[int]) -> None:
@@ -12556,6 +12593,9 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
     age = int(time.monotonic() - _last_collection_finished)
     return {
         "alerts": sanitized,
+        # Settings > Notifications: kinds the bell number leaves out. The list
+        # above keeps them, so the bell still shows every problem.
+        "badge_off": notify_prefs.badge_off_kinds(),
         "collected": _collection_has_run,
         "last_run_age_seconds": age,
         "collection_stale": age > _COLLECTION_STALE_FACTOR * COLLECT_INTERVAL_MIN * 60,
@@ -16042,6 +16082,7 @@ from app.routers import auth as auth_router  # noqa: E402
 from app.routers import credential_storage as credential_storage_router  # noqa: E402
 from app.routers import importers as importers_router  # noqa: E402
 from app.routers import layers as layers_router  # noqa: E402
+from app.routers import notifications as notifications_router  # noqa: E402
 from app.routers import obligations as obligations_router  # noqa: E402
 from app.routers import pages as pages_router  # noqa: E402
 from app.routers import secure_vm as secure_vm_router  # noqa: E402
@@ -16055,11 +16096,13 @@ app.include_router(pages_router.router)
 app.include_router(users_router.router)
 app.include_router(importers_router.router)
 app.include_router(obligations_router.router)
+app.include_router(notifications_router.router)
 app.include_router(credential_storage_router.router)
 # The router may not import main (tests/test_login_rate_limit.py), so main
 # hands in the evaluation, which reads main's worker and alert state. Looked
 # up at call time, so a test that patches app.main._evaluate_obligations lands.
 obligations_router.evaluate = lambda: _evaluate_obligations()
+notifications_router.now = lambda: _obligations_now()
 
 
 # The two import routes that need api_set_config and api_deploy. Their logic
