@@ -147,6 +147,11 @@ LABEL_TUNNEL_FOR = "cashpilot.tunnel-for"
 #: and start it again.
 HELD_MARKER = os.path.join(os.getenv("CASHPILOT_DATA_DIR", "/data"), ".proxied_held")
 _held_lock = threading.Lock()
+#: Of those, the earners a tunnel watchdog trip held. The hold above does not say
+#: who stopped a copy, and another copy's Start restarts a shared tunnel, which
+#: clears its trip exit code; this record stays until the copy's own Start or
+#: deploy clears its hold (_set_held), so the cap never starts it (_start).
+TRIPPED_MARKER = os.path.join(os.getenv("CASHPILOT_DATA_DIR", "/data"), ".proxied_tripped")
 #: Replacements a failed redeploy left that Docker would not remove, one
 #: container id per line. While one holds the copy's name, the old earner
 #: deploy_raw kept aside (``<name>-replaced``) is the copy, whatever state the
@@ -275,6 +280,35 @@ def held() -> set[str]:
     return _read_names(HELD_MARKER)
 
 
+def tripped_copies() -> set[str]:
+    """The earners a tunnel watchdog trip held (TRIPPED_MARKER). Raises OSError as held() does."""
+    return _read_names(TRIPPED_MARKER)
+
+
+def _clear_trip_record(name: str) -> None:
+    """Drop ``name`` from TRIPPED_MARKER once its hold is cleared: the copy's own Start,
+    deploy or removal. One left behind only keeps the cap from starting it (fail closed)."""
+    try:
+        if name in (trips := tripped_copies()):
+            _write_names(TRIPPED_MARKER, trips - {name})
+    except OSError as exc:
+        logger.warning("Could not clear the watchdog hold of %s: %s", name, exc)
+
+
+def _hold_for_trip(name: str) -> None:
+    """Hold ``name`` for a trip of its tunnel: stopped, and recorded as the watchdog's, both strict."""
+    _set_held(name, True, strict=True)
+    with _held_lock:
+        try:
+            names = tripped_copies()
+            if name not in names:
+                _write_names(TRIPPED_MARKER, names | {name})
+        except OSError as exc:
+            raise ProxyTunnelError(
+                t("err.proxy_tunnel.could_not_record_left", name=name, stopped="yes", exc=exc)
+            ) from None
+
+
 def _created_key(name: str, previous: str, container_id: str) -> str:
     return f"{name}@{previous}@{container_id}"
 
@@ -398,8 +432,10 @@ def _set_held(name: str, on: bool, *, strict: bool = False, rewrite: bool = Fals
             names = held()
             if (name in names) == on and not rewrite:
                 _flush_unchanged(HELD_MARKER)
-                return
-            _write_names(HELD_MARKER, names | {name} if on else names - {name})
+            else:
+                _write_names(HELD_MARKER, names | {name} if on else names - {name})
+            if not on:
+                _clear_trip_record(name)
         except OSError as exc:
             if strict:
                 stopped = "yes" if on else "no"
@@ -921,7 +957,7 @@ def _hold_others(client: Any, tunnel: Any, chosen: str | None) -> None:
     """Hold and stop every copy in ``tunnel`` but ``chosen`` (every one when None)."""
     for member in _members(client, tunnel):
         if str(member.name) != chosen:
-            _set_held(str(member.name), True, strict=True)
+            _hold_for_trip(str(member.name))
             if getattr(member, "status", "") in _LIVE:
                 member.stop(timeout=orchestrator._get_stop_timeout(_labels(member).get(LABEL_SERVICE) or ""))
 
@@ -2179,7 +2215,7 @@ def _finish_staged(
         # that. Its copies are held, as the heartbeat holds a tripped tunnel's,
         # and go back into the current tunnel stopped, for their owner's Start.
         for member in _members(client, staged):
-            _set_held(str(member.name), True, strict=True)
+            _hold_for_trip(str(member.name))
             if getattr(member, "status", "") in _LIVE:
                 member.stop(timeout=orchestrator._get_stop_timeout(_labels(member).get(LABEL_SERVICE) or ""))
                 member.reload()
@@ -3064,9 +3100,19 @@ def _start(
     if unfinished:
         raise ProxyTunnelError(t("err.proxy_tunnel.not_started_deploy_did_not", name=name))
     tunnel = _tunnel_of(client, earner, slug, proxy_id)
-    # The tunnel keeps its trip exit code until a start, so this holds for the whole hold.
-    if unless_tripped and tripped(client, tunnel):
-        raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
+    # The cap's start: refused while the tunnel holds its trip exit code, or the
+    # copy its own watchdog hold (another copy's Start clears the exit code).
+    if unless_tripped:
+        try:
+            # The tunnel's exit code is gone once another copy's Start ran it again; the record is not.
+            trip = tripped(client, tunnel) or name in tripped_copies()
+        except OSError:
+            trip = True  # not known: the cap waits, the owner's Start still runs it
+        if trip:
+            raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
+    # The copy a trip seen from here on leaves free to start. A cap's start is
+    # nobody's Start, so such a trip holds its copy too, and it is refused below.
+    chosen: str | None = None if unless_tripped else name
     if tunnel is not None and not _is_shared(tunnel) and proxy is None:
         return _start_legacy(slug, earner, tunnel, name)
     if proxy is not None:
@@ -3103,7 +3149,7 @@ def _start(
             files, secrets = _tunnel_settings(proxy, own_ip, shared_label(proxy_id, key))
             try:
                 shared, exit_info = _in_place(
-                    client, retired, proxy, own_ip, files, secrets, deadline=_pull_deadline(), chosen=name
+                    client, retired, proxy, own_ip, files, secrets, deadline=_pull_deadline(), chosen=chosen
                 )
             except _Broken as exc:
                 raise ProxyTunnelError(
@@ -3121,7 +3167,7 @@ def _start(
                 deadline=_pull_deadline(),
                 move_target=target,
                 isolated=isolated,
-                starting=name,
+                starting=chosen,
             )
     else:
         if tunnel is None:
@@ -3148,7 +3194,7 @@ def _start(
                 if tunnel.status == "running":
                     raise ProxyTunnelError(t("err.proxy_tunnel.docker_did_not_stop_gate_down", name=tunnel.name))
             if tunnel.status != "running":
-                _hold_others_if_tripped(client, tunnel, name)
+                _hold_others_if_tripped(client, tunnel, chosen)
                 refresh_proxy_ip(tunnel)
                 _gate_up(client, tunnel)
                 try:
@@ -3187,6 +3233,13 @@ def _start(
                 earner = _get(client, name)
             if earner is None:
                 raise ProxyTunnelError(t("err.proxy_tunnel.disappeared_while_tunnel_replaced", name=name))
+        if unless_tripped:
+            try:
+                trip = name in tripped_copies()
+            except OSError:
+                trip = True
+            if trip:  # the tunnel tripped while it came up for the cap's start
+                raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
         not_durable = _clear_held_for_start(name)
     except Exception:
         # The tunnel was started for this copy, which stays stopped: down
@@ -4103,6 +4156,9 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
     # them again until their owner does. An isolated tunnel whose gate went
     # down otherwise is stopped, so the heartbeat starts both again together.
     trips: set[str] = set()
+    watchdog_held: set[str] = set()
+    with contextlib.suppress(OSError):
+        watchdog_held = tripped_copies()
     for key, (earner, sidecar) in pairs.items():
         if sidecar is None or key in unproven:
             continue
@@ -4196,7 +4252,8 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
                 # Its own namespace behind a gate (it holds NET_ADMIN or NET_RAW).
                 "isolated": is_isolated(sidecar),
                 # cp-watch stopped its tunnel; it stays stopped until its owner starts it.
-                "tripped": sidecar is not None and sidecar.id in trips,
+                # Its watchdog's hold outlives the trip exit code another copy's Start clears.
+                "tripped": (sidecar is not None and sidecar.id in trips) or name in watchdog_held,
                 "net_rx_bytes": rx,
                 "net_tx_bytes": tx,
                 "exit_ip": (exit_info or {}).get("ip"),
@@ -4247,8 +4304,11 @@ def _hold_tripped(tunnel: Any, earner: Any | None, proxy_id: str) -> bool:
                     earner = None
         if earner is not None:
             name = str(earner.name)
-            if name not in held():
-                _set_held(name, True, strict=True)
+            # Recorded as the watchdog's even when already held: the cap's or the
+            # owner's stop may have written that hold, and only this one keeps the cap off.
+            was_held = name in held()
+            _hold_for_trip(name)
+            if not was_held:
                 logger.warning(
                     "%s was stopped: the watchdog of its tunnel %s tripped (its firewall changed, or traffic left "
                     "from this box's own address). It starts again only when its owner starts it.",

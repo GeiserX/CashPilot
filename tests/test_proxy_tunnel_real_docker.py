@@ -345,7 +345,7 @@ def test_an_older_workers_tunnel_is_replaced_and_its_copy_runs_only_in_the_new_p
     """A shared tunnel a v2.5.0 worker made (unless-stopped), with a copy running in it. The socket proxy refuses
     the container update that would take the policy away, so the worker replaces the tunnel: the copy is recreated
     with its settings in a tunnel Docker never restarts, and starts only once that run proved its exit."""
-    for marker in ("HELD_MARKER", "FAILED_MARKER", "KEPT_MARKER", "NEW_MARKER"):
+    for marker in ("HELD_MARKER", "TRIPPED_MARKER", "FAILED_MARKER", "KEPT_MARKER", "NEW_MARKER"):
         monkeypatch.setattr(proxy_tunnel, marker, str(tmp_path / marker.lower()))
     monkeypatch.setenv("CASHPILOT_TUNNEL_IMAGE", TUNNEL_IMAGE)
     monkeypatch.setattr(orchestrator, "container_network", lambda _mode: lab.network.name)
