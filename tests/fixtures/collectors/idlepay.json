@@ -1,0 +1,21 @@
+{
+  "currency": "USD",
+  "fields": [
+    "balance",
+    "available",
+    "estimated",
+    "ipaycsrf",
+    "X-CSRF-Token"
+  ],
+  "note": "balance = (balance.available + balance.estimated) / 1,000,000 (the overview reports millionths of a dollar)",
+  "parsed": 4.75,
+  "sample": {
+    "balance": {
+      "available": 4250000,
+      "estimated": 500000,
+      "paid": 0
+    },
+    "min_payout": 10000000
+  },
+  "slug": "idlepay"
+}

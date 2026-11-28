@@ -769,6 +769,93 @@ honeygain.rating.pros.1.text:
 honeygain.rating.pros.2.text:
   text: "La página de prensa de Honeygain dice que se fundó en 2019."
   source: "a3bfbdb33f54"
+idlepay.description:
+  text: "IdlePay paga una tarifa fija por GB por el ancho de banda que transporta tu conexión: $0.10/GB en una conexión doméstica y $0.05/GB en una dirección de centro de datos o VPS. La imagen oficial de Docker se vincula a tu cuenta con una clave de alta y guarda su sesión en un volumen. Solo gana una conexión por IP pública en toda la cuenta. Los pagos son en USDT desde $10, y cada uno se revisa y se envía a mano. IdlePay también vende proxies y un SDK para apps. CashPilot solo ejecuta el cliente de ancho de banda.\n"
+  source: "0dbc13a41add"
+idlepay.short_description:
+  text: "Ancho de banda compartido: tarifa fija por GB, pagos en USDT"
+  source: "e7d9db08ad79"
+idlepay.docker.env.IDLEPAY_KEY.label:
+  text: "Clave de alta"
+  source: "bcc21e9832c3"
+idlepay.docker.env.IDLEPAY_KEY.description:
+  text: "Inicia sesión en <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (confirma antes tu correo), rellena <b>Enrollment keys</b> y haz clic en Create. La clave empieza por <code>ipk_</code> y solo se muestra una vez. Una clave puede vincular varios equipos; cada contenedor gasta uno de sus usos. La clave solo se lee en el primer arranque, y después la sesión se queda en el volumen. ¿No tienes cuenta? Regístrate con <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "a6c0d28b15f2"
+idlepay.docker.setup:
+  text: "Crea una clave de alta en Devices, en el panel de IdlePay. Cada equipo necesita su propio volumen: si copias un volumen a otro equipo, el mismo token de dispositivo aparece desde dos IP, e IdlePay lo marca como token clonado."
+  source: "e6d2717a9588"
+idlepay.docker.health_signals.0.means:
+  text: "El contenedor no tiene clave de alta ni sesión guardada, así que espera y no comparte nada. Vuelve a desplegarlo con una clave de alta."
+  source: "110f13771946"
+idlepay.earnings.notes:
+  text: "Una tarifa fija de $0.10/GB en casa y $0.05/GB en una dirección de centro de datos, pero el tráfico que recibe una conexión depende de la demanda en su ubicación. Una conexión nueva recibe una parte pequeña del tráfico durante su primera hora. Aún no lo hemos medido en nuestra propia flota."
+  source: "c20fd2c5d597"
+idlepay.payment.frequency:
+  text: "Bajo petición"
+  source: "be820103712e"
+idlepay.cashout.notes:
+  text: "USDT en TRC-20, BEP-20 o Solana, desde $10. Primero añade la dirección de pago: IdlePay te envía por correo un enlace de confirmación válido durante una hora, y tras una dirección nueva o cambiada cada retirada se pausa durante 48 horas. Cada solicitud se revisa y se envía a mano, con una sola solicitud abierta a la vez. La comisión de red sale del importe; IdlePay no cobra ninguna comisión propia. Pueden pedirte una verificación de identidad en cualquier momento, por ejemplo cuando el total histórico de pagos supera un umbral que se muestra en el panel."
+  source: "ccb66c34b004"
+idlepay.payout.notes:
+  text: "Saldo en poder de IdlePay; se retira bajo petición en USDT. La cadena se elige en cada retirada."
+  source: "b4e42ff31e3a"
+idlepay.collector.credential_hint:
+  text: "Usa el correo y la contraseña de tu cuenta de IdlePay (los mismos que en <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). El recolector no admite el inicio de sesión en dos pasos. ¿No tienes cuenta? Regístrate con <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
+  source: "7a7e5ea1777b"
+idlepay.referral.bonus.referrer:
+  text: "10% de lo que gana el referido, pagado aparte por IdlePay, sin fecha de fin"
+  source: "b69cb0d2ef69"
+idlepay.referral.bonus.referee:
+  text: "Nada extra; la bonificación nunca reduce lo que gana el referido"
+  source: "b6b6374e2363"
+idlepay.requirements.hosting_note:
+  text: "IdlePay acepta direcciones de centros de datos y VPS a $0.05/GB, la mitad de la tarifa doméstica, y con menos tráfico. Sus normas prohíben hacer pasar una dirección de centro de datos por una doméstica."
+  source: "9eca7f46cada"
+idlepay.disclosure.sells:
+  text: "Ancho de banda, enrutado para los clientes empresariales de IdlePay. IdlePay también vende proxies estáticos y rotativos y un SDK para desarrolladores de apps; CashPilot solo ejecuta el cliente de ancho de banda."
+  source: "d4508c4f98e1"
+idlepay.disclosure.third_party_traffic:
+  text: "Sí. Los clientes empresariales de IdlePay envían tráfico a través de tu conexión, y los sitios web lo ven como si viniera de tu IP."
+  source: "ff5e150aa16b"
+idlepay.disclosure.data_collected:
+  text: "Nombre del dispositivo, sistema operativo, versión de la app y la IP pública de cada conexión con su ubicación aproximada y su operador de red. Del tráfico: bytes, horas y el host y el puerto de destino de cada conexión. IdlePay dice que no registra el contenido."
+  source: "188c3dfcfdbd"
+idlepay.disclosure.isp_risk:
+  text: "Real. El tráfico de los clientes sale con tu IP, así que los sitios web pueden mostrarte CAPTCHAs o bloquear tu dirección, y tu ISP puede enviarte quejas por abuso. IdlePay bloquea tu red local, los rangos privados y los puertos de correo saliente."
+  source: "40c7c4904cbe"
+idlepay.disclosure.account_rules:
+  text: "Una cuenta por persona, sin autorreferidos. No hay límite de dispositivos por cuenta, pero solo gana una conexión por IP pública. Los proxies, las VPN y las IP alquiladas pueden necesitar una carta de autorización del titular de la IP."
+  source: "c4c37f3f9029"
+idlepay.rating.cons.0.text:
+  text: "Los pagos son solo en USDT, desde $10, y cada solicitud se revisa y se envía a mano. Tras confirmar una dirección de pago nueva, cada retirada se pausa durante 48 horas."
+  source: "d455a60013f2"
+idlepay.rating.cons.1.text:
+  text: "Las condiciones permiten a IdlePay cerrar la cuenta y quedarse con sus ganancias si los documentos de identidad o una carta de autorización son falsos, y anular las ganancias que considere obtenidas incumpliendo las normas."
+  source: "fd36efe82cfc"
+idlepay.rating.cons.2.text:
+  text: "Las condiciones permiten a IdlePay pedir en cualquier momento un documento de identidad oficial, un selfi o una prueba de vida y un justificante de domicilio, por ejemplo antes de una retirada cuando el total histórico de pagos supera un umbral, y pausar las retiradas hasta que lo completes."
+  source: "7a69cfcfb91b"
+idlepay.rating.cons.3.text:
+  text: "El acuerdo de compartición de ancho de banda nombra los tipos de clientes (recopilación de datos web, verificación de precios y anuncios, pruebas) y dice que se verifican, pero no los enumera ni dice cómo se comprueban."
+  source: "1a47e4b01ff9"
+idlepay.rating.cons.4.text:
+  text: "El cliente solo se publica como binarios, y la política de privacidad dice que IdlePay registra el host y el puerto de destino, los bytes y las horas de cada conexión."
+  source: "dd3614085e07"
+idlepay.rating.cons.5.text:
+  text: "Las condiciones nombran al operador, Proxiware LLC, una empresa de Delaware, pero no dan ninguna dirección ni historial de la empresa."
+  source: "9598271fb43c"
+idlepay.rating.cons.6.text:
+  text: "El dominio idlepay.io se registró el 30 de mayo de 2025, así que el servicio tiene menos de dos años."
+  source: "b8ec11b5c0cf"
+idlepay.rating.pros.0.text:
+  text: "IdlePay publica su propia imagen de Docker multiarquitectura con etiquetas de versión fijas, y sus normas dicen que las direcciones de centros de datos son bienvenidas con su propia tarifa."
+  source: "a72623dde137"
+idlepay.rating.pros.1.text:
+  text: "IdlePay no cobra ninguna comisión propia por retirar; solo la comisión de red sale del importe."
+  source: "65e06a311fed"
+idlepay.rating.pros.2.text:
+  text: "El acuerdo de compartición dice que tu red local, los rangos de direcciones privadas, el propio host y los puertos de correo saliente siempre están bloqueados, en los servidores de IdlePay y otra vez en la app."
+  source: "9e59b413c0ad"
 ionet.description:
   text: "io.net es una red de GPU descentralizada para cargas de trabajo de IA/ML. Reúne GPU inactivas de particulares y centros de datos. Requiere una GPU NVIDIA con 8GB+ de VRAM para obtener ganancias significativas. Se admiten despliegues basados en contenedores.\n"
   source: "5d017f77f0ac"

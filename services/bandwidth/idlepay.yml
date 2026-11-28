@@ -1,0 +1,207 @@
+name: IdlePay
+slug: idlepay
+category: bandwidth
+status: beta
+website: https://idlepay.io
+description: >
+  IdlePay pays a fixed rate per GB for the bandwidth your connection carries:
+  $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address.
+  The official Docker image links itself to your account with an enrollment
+  key and keeps its sign-in on a volume. Only one connection per public IP
+  earns across the whole account. Payouts are in USDT from $10, and each one
+  is reviewed and sent by hand. IdlePay also sells proxies and an app SDK.
+  CashPilot runs only the bandwidth client.
+short_description: Bandwidth sharing - fixed per-GB rate, USDT payouts
+
+referral:
+  signup_url: "https://idlepay.io/?ref=5896D60E"
+  code: "5896D60E"
+  program: true
+  bonus:
+    referrer: "10% of what the referee earns, paid by IdlePay on top, with no end date"
+    referee: "Nothing extra; the bonus never reduces what the referee earns"
+
+docker:
+  image: ghcr.io/idlepay/idlepay:0.1.20
+  platforms: [linux/amd64, linux/arm64, linux/arm/v7]
+  resources:
+    mem_limit: "256m"
+  env:
+    - key: IDLEPAY_KEY
+      label: "Enrollment key"
+      required: true
+      secret: true
+      pattern: 'ipk_[A-Za-z0-9_\-]+'
+      description: "Sign in at <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (confirm your email first), fill in <b>Enrollment keys</b> and click Create. The key starts with <code>ipk_</code> and is shown only once. One key can link several machines; each container uses one of its uses. The key is read only on the first start, and the sign-in stays on the volume after that. Need an account? Sign up with <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  ports: []
+  volumes: ["idlepay-data:/etc/idlepay"]
+  command: ""
+  network_mode: ""
+  health_signals:
+    - pattern: "IDLEPAY_KEY is not set"
+      means: "The container has no enrollment key and no saved sign-in, so it waits and shares nothing. Redeploy it with an enrollment key."
+      state: failing
+  setup: >-
+    Create an enrollment key under Devices in the IdlePay dashboard. Each box
+    needs its own volume: copying a volume to another machine makes the same
+    device token appear from two IPs, which IdlePay flags as a cloned token.
+
+requirements:
+  residential_ip: true
+  vps_ip: true
+  devices_per_account: 0
+  devices_per_ip: 1
+  hosting_note: "IdlePay accepts datacenter and VPS addresses at $0.05/GB, half the home rate, and with less traffic. Its rules forbid passing a datacenter address off as a home one."
+  min_bandwidth: ""
+  gpu: false
+  min_storage: ""
+
+payment:
+  methods: [crypto]
+  crypto_token: "USDT"
+  minimum_payout: "$10"
+  currency: USD
+  frequency: "On request"
+
+earnings:
+  monthly_low: 0
+  monthly_high: 3
+  currency: USD
+  per: "device"
+  notes: "A fixed $0.10/GB at home and $0.05/GB on a datacenter address, but how much traffic a connection gets depends on demand for its location. A new connection gets a small share of traffic for its first hour. Not yet measured on our own fleet."
+
+cashout:
+  method: redirect
+  dashboard_url: "https://app.idlepay.io/payouts"
+  min_amount: 10.0
+  currency: USD
+  notes: >-
+    USDT on TRC-20, BEP-20 or Solana, from $10. Add the payout address first:
+    IdlePay emails a confirmation link valid for one hour, and after a new or
+    changed address every withdrawal pauses for 48 hours. Each request is
+    reviewed and sent by hand, one open request at a time. The network fee
+    comes out of the amount; IdlePay charges no fee of its own. Identity
+    verification may be asked at any time, for example once lifetime payouts
+    pass a threshold shown in the dashboard.
+
+platforms: [docker, windows, macos, linux]
+
+disclosure:
+  sells: >-
+    Bandwidth, routed for IdlePay's business customers. IdlePay also sells
+    static and rotating proxies and an SDK for app developers; CashPilot runs
+    only the bandwidth client.
+  third_party_traffic: >-
+    Yes. IdlePay's business customers route traffic through your connection,
+    and websites see it as coming from your IP.
+  data_collected: >-
+    Device name, operating system, app version, and each connection's public
+    IP with approximate location and network operator. For traffic: bytes,
+    times, and each connection's destination host and port. IdlePay says it
+    does not record the contents.
+  isp_risk: >-
+    Real. Customer traffic exits under your IP, so websites may show you
+    CAPTCHAs or block your address, and your ISP may send abuse complaints.
+    IdlePay blocks your local network, private ranges and outgoing mail ports.
+  account_rules: >-
+    One account per person, no self-referrals. No limit on devices per
+    account, but only one connection per public IP earns. Proxies, VPNs and
+    rented IPs may need a Letter of Authorization from the IP owner.
+
+payout:
+  model: internal
+  notes: "Balance held by IdlePay; withdrawn on request in USDT. The chain is chosen per withdrawal."
+
+collector:
+  type: api
+  notes: "Signs in like the dashboard: GET /auth/login sets the ipaycsrf cookie, POST /api/auth/login with {email, password} and the X-CSRF-Token header, then GET /api/overview (amounts in millionths of a dollar). No captcha on the login."
+  credential_hint: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector. Need an account? Sign up with <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
+
+# Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
+# published at docs/ratings.md). The grade itself is computed, never written here.
+rating:
+  reviewed_on: "2026-11-28"
+  verdicts:
+    payout_record: unknown
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: good
+    traffic_transparency: fair
+    privacy: fair
+    identity_checks: fair
+    support: unknown
+    earnings_realism: unknown
+    longevity: fair
+  notes:
+    payout_record: "No payout of our own yet, and we found no independent report of a payout arriving or failing."
+    payout_terms: Crypto only, $10 minimum, each payout reviewed by hand
+    account_safety: The terms let IdlePay keep the balance in some breaches
+    terms_fit: Official Docker image, datacenter addresses accepted
+    traffic_transparency: Names the uses, not how customers are vetted
+    privacy: Closed-source client, destination metadata collected
+    identity_checks: ID and selfie may be asked at any time
+    support: "No ticket experience of our own and no repeated reports either way."
+    earnings_realism: "The per-GB rate is published, but we have not yet measured what one home IP earns."
+    longevity: Proxiware LLC named, domain registered in May 2025
+  cons:
+  - text: Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new
+      payout address is confirmed, every withdrawal pauses for 48 hours.
+    criterion: payout_terms
+    kind: terms
+    source: https://idlepay.io/docs/payouts
+    checked_on: "2026-11-28"
+  - text: The terms let IdlePay close the account and forfeit its earnings when identity documents or a
+      Letter of Authorization are false, and reverse earnings it judges were produced in breach.
+    criterion: account_safety
+    kind: terms
+    source: https://idlepay.io/terms
+    checked_on: "2026-11-28"
+  - text: The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address at
+      any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause
+      withdrawals until it is done.
+    criterion: identity_checks
+    kind: terms
+    source: https://idlepay.io/terms
+    checked_on: "2026-11-28"
+  - text: The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and ad
+      verification, testing) and says they are vetted, but does not list them or say how they are
+      checked.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://idlepay.io/sharing-agreement
+    checked_on: "2026-11-28"
+  - text: The client is published as binaries only, and the privacy policy says IdlePay records each
+      connection's destination host and port, bytes and times.
+    criterion: privacy
+    kind: terms
+    source: https://idlepay.io/privacy
+    checked_on: "2026-11-28"
+  - text: The terms name the operator, Proxiware LLC, a Delaware company, but give no address or
+      company history.
+    criterion: longevity
+    kind: terms
+    source: https://idlepay.io/terms
+    checked_on: "2026-11-28"
+  - text: The idlepay.io domain was registered on 30 May 2025, so the service is under two years old.
+    criterion: longevity
+    kind: press
+    source: https://rdap.identitydigital.services/rdap/domain/idlepay.io
+    checked_on: "2026-11-28"
+  pros:
+  - text: IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say
+      datacenter addresses are welcome at their own rate.
+    criterion: terms_fit
+    kind: terms
+    source: https://idlepay.io/docs/docker
+    checked_on: "2026-11-28"
+  - text: IdlePay charges no withdrawal fee of its own; only the network fee comes out of the amount.
+    criterion: payout_terms
+    kind: terms
+    source: https://idlepay.io/docs/payouts
+    checked_on: "2026-11-28"
+  - text: The sharing agreement says your local network, private address ranges, the host itself and
+      outgoing mail ports are always blocked, on IdlePay's servers and again in the app.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://idlepay.io/sharing-agreement
+    checked_on: "2026-11-28"

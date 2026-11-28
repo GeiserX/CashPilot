@@ -105,14 +105,15 @@ class TestTheCatalogAgreesWithItself:
         nothing about the two being mutually exclusive.
 
         What is worth catching is the combination appearing by accident, so the
-        set is pinned. earnfm is the one service that says both today.
+        set is pinned. earnfm says both, and so does idlepay, which pays a
+        datacenter address half the home rate.
         """
         both = {
             slug
             for slug, r in self._requirements().items()
             if r.get("residential_ip") is True and r.get("vps_ip") is True
         }
-        assert both == {"earnfm"}, (
+        assert both == {"earnfm", "idlepay"}, (
             f"services declaring residential_ip AND vps_ip changed: {sorted(both)}. "
             "If that is deliberate, add it here; if not, the catalog entry is wrong."
         )

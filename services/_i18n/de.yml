@@ -769,6 +769,93 @@ honeygain.rating.pros.1.text:
 honeygain.rating.pros.2.text:
   text: "Laut der Presseseite von Honeygain wurde es 2019 gegründet."
   source: "a3bfbdb33f54"
+idlepay.description:
+  text: "IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand. IdlePay also sells proxies and an app SDK. CashPilot runs only the bandwidth client.\n"
+  source: "000000000000"
+idlepay.short_description:
+  text: "Bandwidth sharing - fixed per-GB rate, USDT payouts"
+  source: "000000000000"
+idlepay.docker.env.IDLEPAY_KEY.label:
+  text: "Enrollment key"
+  source: "000000000000"
+idlepay.docker.env.IDLEPAY_KEY.description:
+  text: "Sign in at <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (confirm your email first), fill in <b>Enrollment keys</b> and click Create. The key starts with <code>ipk_</code> and is shown only once. One key can link several machines; each container uses one of its uses. The key is read only on the first start, and the sign-in stays on the volume after that. Need an account? Sign up with <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "000000000000"
+idlepay.docker.setup:
+  text: "Create an enrollment key under Devices in the IdlePay dashboard. Each box needs its own volume: copying a volume to another machine makes the same device token appear from two IPs, which IdlePay flags as a cloned token."
+  source: "000000000000"
+idlepay.docker.health_signals.0.means:
+  text: "The container has no enrollment key and no saved sign-in, so it waits and shares nothing. Redeploy it with an enrollment key."
+  source: "000000000000"
+idlepay.earnings.notes:
+  text: "A fixed $0.10/GB at home and $0.05/GB on a datacenter address, but how much traffic a connection gets depends on demand for its location. A new connection gets a small share of traffic for its first hour. Not yet measured on our own fleet."
+  source: "000000000000"
+idlepay.payment.frequency:
+  text: "On request"
+  source: "000000000000"
+idlepay.cashout.notes:
+  text: "USDT on TRC-20, BEP-20 or Solana, from $10. Add the payout address first: IdlePay emails a confirmation link valid for one hour, and after a new or changed address every withdrawal pauses for 48 hours. Each request is reviewed and sent by hand, one open request at a time. The network fee comes out of the amount; IdlePay charges no fee of its own. Identity verification may be asked at any time, for example once lifetime payouts pass a threshold shown in the dashboard."
+  source: "000000000000"
+idlepay.payout.notes:
+  text: "Balance held by IdlePay; withdrawn on request in USDT. The chain is chosen per withdrawal."
+  source: "000000000000"
+idlepay.collector.credential_hint:
+  text: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector. Need an account? Sign up with <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
+  source: "000000000000"
+idlepay.referral.bonus.referrer:
+  text: "10% of what the referee earns, paid by IdlePay on top, with no end date"
+  source: "000000000000"
+idlepay.referral.bonus.referee:
+  text: "Nothing extra; the bonus never reduces what the referee earns"
+  source: "000000000000"
+idlepay.requirements.hosting_note:
+  text: "IdlePay accepts datacenter and VPS addresses at $0.05/GB, half the home rate, and with less traffic. Its rules forbid passing a datacenter address off as a home one."
+  source: "000000000000"
+idlepay.disclosure.sells:
+  text: "Bandwidth, routed for IdlePay's business customers. IdlePay also sells static and rotating proxies and an SDK for app developers; CashPilot runs only the bandwidth client."
+  source: "000000000000"
+idlepay.disclosure.third_party_traffic:
+  text: "Yes. IdlePay's business customers route traffic through your connection, and websites see it as coming from your IP."
+  source: "000000000000"
+idlepay.disclosure.data_collected:
+  text: "Device name, operating system, app version, and each connection's public IP with approximate location and network operator. For traffic: bytes, times, and each connection's destination host and port. IdlePay says it does not record the contents."
+  source: "000000000000"
+idlepay.disclosure.isp_risk:
+  text: "Real. Customer traffic exits under your IP, so websites may show you CAPTCHAs or block your address, and your ISP may send abuse complaints. IdlePay blocks your local network, private ranges and outgoing mail ports."
+  source: "000000000000"
+idlepay.disclosure.account_rules:
+  text: "One account per person, no self-referrals. No limit on devices per account, but only one connection per public IP earns. Proxies, VPNs and rented IPs may need a Letter of Authorization from the IP owner."
+  source: "000000000000"
+idlepay.rating.cons.0.text:
+  text: "Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new payout address is confirmed, every withdrawal pauses for 48 hours."
+  source: "000000000000"
+idlepay.rating.cons.1.text:
+  text: "The terms let IdlePay close the account and forfeit its earnings when identity documents or a Letter of Authorization are false, and reverse earnings it judges were produced in breach."
+  source: "000000000000"
+idlepay.rating.cons.2.text:
+  text: "The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address at any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause withdrawals until it is done."
+  source: "000000000000"
+idlepay.rating.cons.3.text:
+  text: "The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and ad verification, testing) and says they are vetted, but does not list them or say how they are checked."
+  source: "000000000000"
+idlepay.rating.cons.4.text:
+  text: "The client is published as binaries only, and the privacy policy says IdlePay records each connection's destination host and port, bytes and times."
+  source: "000000000000"
+idlepay.rating.cons.5.text:
+  text: "The terms name the operator, Proxiware LLC, a Delaware company, but give no address or company history."
+  source: "000000000000"
+idlepay.rating.cons.6.text:
+  text: "The idlepay.io domain was registered on 30 May 2025, so the service is under two years old."
+  source: "000000000000"
+idlepay.rating.pros.0.text:
+  text: "IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say datacenter addresses are welcome at their own rate."
+  source: "000000000000"
+idlepay.rating.pros.1.text:
+  text: "IdlePay charges no withdrawal fee of its own; only the network fee comes out of the amount."
+  source: "000000000000"
+idlepay.rating.pros.2.text:
+  text: "The sharing agreement says your local network, private address ranges, the host itself and outgoing mail ports are always blocked, on IdlePay's servers and again in the app."
+  source: "000000000000"
 ionet.description:
   text: "io.net ist ein dezentrales GPU-Netzwerk für KI-/ML-Workloads. Es bündelt ungenutzte GPUs von Privatnutzern und Rechenzentren. Für nennenswerte Einnahmen ist eine NVIDIA-GPU mit 8GB+ VRAM nötig. Containerbasierte Bereitstellungen werden unterstützt.\n"
   source: "5d017f77f0ac"
