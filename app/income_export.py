@@ -7,6 +7,7 @@ import math
 from bisect import bisect_right
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
+from datetime import date
 from io import StringIO
 
 from app import catalog, database
@@ -26,6 +27,33 @@ HEADER = (
     "method",
 )
 _CHUNK_ROWS = 500
+
+#: The yearly reminder to download the export (docs/income-export.md) runs
+#: from 1 December to 31 January. Most countries, Spain among them, tax the
+#: calendar year. December says the year is about to close. January is when
+#: the year is complete, and the last month it is whole here: CashPilot deletes
+#: readings after database.RETENTION_DAYS days, so the first days of a year
+#: start to go in early February. Filing comes later (April to June in Spain),
+#: too late to export the whole year.
+TAX_REMINDER_KEY = "tax_export_reminder_done"
+
+
+def tax_reminder(today: date, done_on: date | None) -> tuple[int, str] | None:
+    """``(tax year, phase)`` when the reminder shows today, else None.
+
+    The phase is ``closing`` in December and ``closed`` in January. Dismissing
+    it in December hides it until 1 January, when the year is complete and it
+    shows once more; dismissing it in January hides it until next December.
+    """
+    if today.month == 12:
+        year, phase, opened = today.year, "closing", date(today.year, 12, 1)
+    elif today.month == 1:
+        year, phase, opened = today.year - 1, "closed", date(today.year, 1, 1)
+    else:
+        return None
+    if done_on is not None and done_on >= opened:
+        return None
+    return year, phase
 
 
 def csv_safe(text: str) -> str:

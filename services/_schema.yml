@@ -441,7 +441,10 @@
 
 # obligations: (optional) reminders before the provider writes off money: a claim
 #   window, a balance that expires, a dormancy clock. Shown in the dashboard's "Money
-#   waiting" panel and pushed (app/obligations.py, docs/reminders.md). Encode only a
+#   waiting" panel and pushed (app/obligations.py, docs/reminders.md). A rule with a
+#   fixed date also shows in the dashboard bell, to every user of the service (deployed,
+#   external, a saved credential, or a balance), from its first warning until the
+#   date passes. Encode only a
 #   rule the provider's own terms or docs state, with a signal CashPilot already has.
 #   A bad entry is dropped with a warning and the service still loads; CI fails on it.
 #   - id: claim-stage2-usdc        # kebab-case, unique in the file. NEVER rename it:
@@ -463,7 +466,12 @@
 #
 #   title, loss and how are plain text pushed to phones: no { and no <, no templating.
 #   The three `when` forms:
-#     {date: "YYYY-MM-DD"}                       a fixed date; dropped the day after.
+#     {date: "YYYY-MM-DD"}                       a fixed date: the provider's last day.
+#                                                Providers rarely state the hour or the
+#                                                timezone, so the reminder is due the day
+#                                                before (warn_days count to that day). On
+#                                                the date itself it says "last day, may
+#                                                already be closed"; dropped the day after.
 #                                                CI fails on one more than 30 days past.
 #     {every: month, "on": 1, due_days: 30}      a window that opens on day `on` (1-28)
 #                                                of each month and closes due_days later.

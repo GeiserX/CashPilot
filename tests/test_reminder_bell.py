@@ -1,0 +1,506 @@
+"""Reminders in the bell: catalog deadlines and the yearly income-export reminder.
+
+The bell (``GET /api/collector-alerts``) gains entries of kind ``reminder``,
+worked out on each read by ``main._reminder_bell``:
+
+- ``deadline``: a catalog obligation with a fixed date, for a service in use,
+  from its first warning until the date passes (app/obligations.py deadlines);
+- ``tax_export``: the yearly reminder to download the income export, for an
+  owner of an install with income that year (app/income_export.py).
+
+The renderer is run in node against real entries, the way the other bell and
+attention checks are, so what a person sees is what is asserted.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import shutil
+import subprocess
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import database, income_export, obligations
+from app.obligations import Evaluation
+from tests.i18n_source import NODE_T
+
+ROOT = Path(__file__).resolve().parent.parent
+
+CLAIM = {
+    "id": "claim-it",
+    "action": "claim",
+    "title": "Claim your Acme tokens",
+    "loss": "Acme keeps what is not claimed.",
+    "when": {"date": "2027-01-22"},
+    "warn_days": [60, 30, 7, 1],
+    "url": "https://app.acme.example/claim",
+    "source": "https://acme.example/terms",
+    "checked": "2026-11-24",
+}
+KEEP = {
+    "id": "keep",
+    "action": "keep-active",
+    "title": "Keep Acme active",
+    "loss": "The balance expires.",
+    "when": {"since": "last_activity", "days": 30},
+    "source": "https://acme.example/terms",
+    "checked": "2026-11-24",
+}
+POOL = {
+    "id": "pool",
+    "action": "claim",
+    "title": "Claim the pool",
+    "loss": "Lost after 30 days.",
+    "when": {"every": "month", "on": 1, "due_days": 30},
+    "warn_days": [30],
+    "source": "https://acme.example/terms",
+    "checked": "2026-11-24",
+}
+
+
+def _svc(slug="acme", rules=None):
+    return {
+        "slug": slug,
+        "name": slug.title(),
+        "status": "active",
+        "website": f"https://{slug}.example",
+        "obligations": rules if rules is not None else [CLAIM],
+    }
+
+
+# ---------------------------------------------------------------------------
+# The engine: which items are deadlines
+# ---------------------------------------------------------------------------
+
+
+class TestDeadlines:
+    TODAY = date(2026, 11, 28)
+
+    def test_only_fixed_dates_reach_the_bell(self):
+        # A monthly window and an activity clock stay in Money waiting only.
+        items = obligations.deadlines([_svc(rules=[CLAIM, POOL, KEEP])], {"acme"}, {}, date(2026, 12, 10))
+        assert [i.rule for i in items] == ["claim-it"]
+
+    def test_from_the_first_warning_until_the_date_passes(self):
+        def shown(day):
+            return [i.stage for i in obligations.deadlines([_svc()], {"acme"}, {}, day)]
+
+        assert shown(date(2026, 11, 21)) == []  # before 60 days ahead of the safe day
+        assert shown(date(2026, 11, 22)) == ["d60"]
+        assert shown(date(2027, 1, 21)) == ["d1"]  # the safe day
+        assert shown(date(2027, 1, 22)) == [obligations.CLOSING]  # the date itself
+        assert shown(date(2027, 1, 23)) == []
+
+    def test_only_for_a_service_in_use(self):
+        assert obligations.deadlines([_svc()], set(), {}, self.TODAY) == []
+
+    def test_done_snooze_and_mute_hide_it_as_on_money_waiting(self):
+        for row in (
+            {"done_for": "2027-01-22", "done_at": "2026-11-28"},
+            {"snoozed_until": "2026-12-05"},
+            {"muted": 1},
+        ):
+            assert obligations.deadlines([_svc()], {"acme"}, {("acme", "claim-it"): row}, self.TODAY) == []
+        assert obligations.deadlines([_svc()], {"acme"}, {("acme", "*"): {"muted": 1}}, self.TODAY) == []
+
+    def test_the_closing_day_pushes_once_and_says_it_may_be_closed(self):
+        (item,) = obligations.deadlines([_svc()], {"acme"}, {}, date(2027, 1, 22))
+        title, body = obligations.push_text(item)
+        assert title == "CashPilot: Acme, claim now if you still can, it closes today"
+        assert "may already be closed" in body
+        assert "deadline passed" not in title
+        assert obligations.push_subject(item) == "acme:claim-it:2027-01-22:closing"
+
+    def test_every_dated_push_says_why_a_day_early(self):
+        (item,) = obligations.deadlines([_svc()], {"acme"}, {}, self.TODAY)
+        _, body = obligations.push_text(item)
+        assert "Due by 21 Jan 2027." in body
+        assert "It closes on 22 Jan 2027 at an hour the provider does not state" in body
+
+
+# ---------------------------------------------------------------------------
+# What counts as in use: a saved credential now counts too
+# ---------------------------------------------------------------------------
+
+
+class TestInUse:
+    def _in_use(self, keys, deployments=()):
+        from app import main
+
+        with (
+            patch.object(main.database, "get_deployments", AsyncMock(return_value=list(deployments))),
+            patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=[])),
+            patch.object(main.database, "get_config_keys", AsyncMock(return_value=set(keys))),
+        ):
+            return asyncio.run(main._services_in_use({}))
+
+    def test_a_saved_credential_counts(self):
+        from app.collectors import _COLLECTOR_ARGS
+
+        field = _COLLECTOR_ARGS["grass"][0].lstrip("?")
+        assert "grass" in self._in_use({f"grass_{field}"})
+
+    def test_an_unrelated_config_key_does_not(self):
+        assert self._in_use({"grass_nothing_like_a_field", "timezone"}) == set()
+
+    def test_deployed_and_external_still_count(self):
+        assert self._in_use(set(), [{"slug": "honeygain"}, {"slug": "grass", "status": "external"}]) == {
+            "honeygain",
+            "grass",
+        }
+
+
+@pytest.fixture
+def tmp_db(tmp_path):
+    with patch.object(database, "DB_DIR", tmp_path), patch.object(database, "DB_PATH", tmp_path / "cashpilot.db"):
+        asyncio.run(database.init_db())
+        yield
+
+
+@pytest.mark.usefixtures("tmp_db")
+class TestConfigKeys:
+    def test_keys_with_a_value_only(self):
+        asyncio.run(database.set_config("grass_access_token", "abc"))
+        asyncio.run(database.set_config("honeygain_email", ""))
+        assert "grass_access_token" in asyncio.run(database.get_config_keys())
+        assert "honeygain_email" not in asyncio.run(database.get_config_keys())
+
+
+# ---------------------------------------------------------------------------
+# The yearly income-export reminder
+# ---------------------------------------------------------------------------
+
+
+class TestTaxWindow:
+    @pytest.mark.parametrize(
+        ("today", "expected"),
+        [
+            (date(2026, 11, 30), None),
+            (date(2026, 12, 1), (2026, "closing")),
+            (date(2026, 12, 31), (2026, "closing")),
+            (date(2027, 1, 1), (2026, "closed")),
+            (date(2027, 1, 31), (2026, "closed")),
+            (date(2027, 2, 1), None),
+            (date(2027, 6, 15), None),
+        ],
+    )
+    def test_december_and_january(self, today, expected):
+        assert income_export.tax_reminder(today, None) == expected
+
+    def test_dismissed_in_december_it_comes_back_once_in_january(self):
+        done = date(2026, 12, 3)
+        assert income_export.tax_reminder(date(2026, 12, 20), done) is None
+        assert income_export.tax_reminder(date(2027, 1, 1), done) == (2026, "closed")
+
+    def test_dismissed_in_january_it_waits_for_next_december(self):
+        done = date(2027, 1, 5)
+        assert income_export.tax_reminder(date(2027, 1, 20), done) is None
+        assert income_export.tax_reminder(date(2027, 12, 1), done) == (2027, "closing")
+
+    def test_january_ends_before_the_year_starts_to_be_deleted(self):
+        # The window closes on 31 Jan because readings older than
+        # RETENTION_DAYS go: a shorter retention must move the window.
+        assert date(2027, 1, 31) < date(2026, 1, 1) + timedelta(days=database.RETENTION_DAYS)
+
+
+@pytest.mark.usefixtures("tmp_db")
+class TestIncomeInYear:
+    def test_a_reading_above_zero(self):
+        asyncio.run(database.upsert_earnings("acme", 0.0, "USD", date="2025-06-01"))
+        assert asyncio.run(database.has_income_in_year(2025)) is False
+        asyncio.run(database.upsert_earnings("acme", 1.5, "USD", date="2025-12-31"))
+        assert asyncio.run(database.has_income_in_year(2025)) is True
+        assert asyncio.run(database.has_income_in_year(2026)) is False
+
+    def test_a_confirmed_payout(self):
+        asyncio.run(database.add_manual_payout("acme", 5.0, "USD", paid_on="2026-03-02"))
+        assert asyncio.run(database.has_income_in_year(2026)) is True
+        assert asyncio.run(database.has_income_in_year(2025)) is False
+
+
+# ---------------------------------------------------------------------------
+# The bell route
+# ---------------------------------------------------------------------------
+
+
+def _as(role):
+    users = {
+        "owner": {"uid": 1, "u": "admin", "r": "owner"},
+        "writer": {"uid": 2, "u": "writer", "r": "writer"},
+        "viewer": {"uid": 3, "u": "viewer", "r": "viewer"},
+    }
+    return patch("app.main.auth.get_current_user", return_value=users[role])
+
+
+@pytest.fixture
+def bell():
+    """The bell with Acme in use, on a chosen day, with or without income."""
+    from app import main
+
+    def read(role, today=date(2026, 12, 10), income=True, done=None, in_use=("acme",), fail=False):
+        now = datetime(today.year, today.month, today.day, 12, tzinfo=UTC)
+        services = AsyncMock(side_effect=RuntimeError("db down")) if fail else AsyncMock(return_value=set(in_use))
+        with (
+            patch.object(main, "_collector_alerts", [{"kind": "collector", "platform": "other", "error": "boom"}]),
+            patch.object(main, "_obligations_now", AsyncMock(return_value=now)),
+            patch.object(main, "_services_in_use", services),
+            patch.object(main.database, "get_earnings_summary", AsyncMock(return_value=[])),
+            patch.object(main.database, "get_obligation_state", AsyncMock(return_value={})),
+            patch.object(main.database, "has_income_in_year", AsyncMock(return_value=income)),
+            patch.object(main.database, "get_config", AsyncMock(return_value=done)),
+            patch.object(main.catalog, "get_services", return_value=[_svc(), _svc("other", rules=[KEEP])]),
+            _as(role),
+        ):
+            res = TestClient(main.app, raise_server_exceptions=False).get("/api/collector-alerts")
+        assert res.status_code == 200
+        return [a for a in res.json()["alerts"] if a["kind"] == "reminder"]
+
+    return read
+
+
+class TestBellRoute:
+    @pytest.mark.parametrize("role", ["owner", "writer", "viewer"])
+    def test_every_role_sees_a_deadline(self, bell, role):
+        deadlines = [a for a in bell(role) if a["category"] == "deadline"]
+        assert deadlines == [
+            {
+                "kind": "reminder",
+                "category": "deadline",
+                "platform": "Acme",
+                "error": "Claim your Acme tokens",
+                "slug": "acme",
+                "rule": "claim-it",
+                "occurrence": "2027-01-22",
+                "stage": "d60",
+                "due": "2027-01-21",
+                "closes": "2027-01-22",
+                "days_left": 42,
+                "url": "https://app.acme.example/claim",
+                "can_done": True,
+            }
+        ]
+
+    def test_not_for_a_service_not_in_use(self, bell):
+        assert bell("owner", in_use=(), income=False) == []
+
+    @pytest.mark.parametrize(("role", "shown"), [("owner", True), ("writer", False), ("viewer", False)])
+    def test_the_tax_reminder_is_the_owners(self, bell, role, shown):
+        tax = [a for a in bell(role) if a["category"] == "tax_export"]
+        assert bool(tax) is shown
+        if shown:
+            assert tax[0]["year"] == 2026 and tax[0]["phase"] == "closing"
+            assert tax[0]["url"] == "/payouts#income-export-title"
+            assert tax[0]["doc"].endswith("/income-export/")
+            assert "2026" in tax[0]["error"]
+
+    def test_no_tax_reminder_without_income_or_outside_the_window(self, bell):
+        assert not [a for a in bell("owner", income=False) if a["category"] == "tax_export"]
+        assert not [a for a in bell("owner", today=date(2027, 3, 1)) if a["category"] == "tax_export"]
+
+    def test_no_tax_reminder_once_dismissed(self, bell):
+        assert not [a for a in bell("owner", done="2026-12-02") if a["category"] == "tax_export"]
+
+    def test_a_failed_check_drops_only_the_reminders(self):
+        from app import main
+
+        with (
+            patch.object(main, "_collector_alerts", [{"kind": "collector", "platform": "other", "error": "boom"}]),
+            patch.object(main, "_reminder_bell", AsyncMock(side_effect=RuntimeError("db down"))),
+            _as("owner"),
+        ):
+            res = TestClient(main.app, raise_server_exceptions=False).get("/api/collector-alerts")
+        assert res.status_code == 200
+        assert [a["kind"] for a in res.json()["alerts"]] == ["collector"]
+
+
+class TestTaxDismissRoute:
+    @pytest.mark.parametrize(("role", "code"), [("owner", 200), ("writer", 403), ("viewer", 403)])
+    def test_only_the_owner_dismisses(self, role, code):
+        from app import main
+
+        stored, audit = AsyncMock(), AsyncMock()
+        now = datetime(2026, 12, 10, 12, tzinfo=UTC)
+        with (
+            patch.object(main, "_obligations_now", AsyncMock(return_value=now)),
+            patch.object(main.database, "set_config", stored),
+            patch.object(main.database, "add_audit_event", audit),
+            _as(role),
+        ):
+            res = TestClient(main.app, raise_server_exceptions=False).post("/api/reminders/tax-export/done")
+        assert res.status_code == code
+        if code == 200:
+            stored.assert_awaited_once_with(income_export.TAX_REMINDER_KEY, "2026-12-10")
+            assert audit.await_args.args[0] == "tax_reminder_done"
+        else:
+            stored.assert_not_awaited()
+
+
+# ---------------------------------------------------------------------------
+# The push
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("tmp_db")
+class TestTaxPush:
+    def _job(self, hour=10, today=date(2026, 12, 10), income=True, delivered=1):
+        from app import main
+
+        send = AsyncMock(return_value=delivered)
+        now = datetime(today.year, today.month, today.day, hour, tzinfo=UTC)
+        with (
+            patch.object(main, "_evaluate_obligations", AsyncMock(return_value=(Evaluation(items=[]), now))),
+            patch.object(main.database, "has_income_in_year", AsyncMock(return_value=income)),
+            patch.object(main.notify, "send", send),
+            patch.object(main.notify, "is_enabled", return_value=True),
+        ):
+            asyncio.run(main._run_obligations())
+        return send
+
+    def test_once_in_december_and_once_in_january(self):
+        send = self._job()
+        assert send.await_count == 1
+        assert send.await_args.kwargs == {"kind": "reminder", "subject": "tax-export:2026:closing"}
+        assert send.await_args.args[0] == "CashPilot: download your 2026 income export"
+        assert self._job(today=date(2026, 12, 20)).await_count == 0
+        assert self._job(today=date(2027, 1, 2)).await_args.kwargs["subject"] == "tax-export:2026:closed"
+
+    def test_not_overnight_and_not_without_income(self):
+        assert self._job(hour=3).await_count == 0
+        assert self._job(income=False).await_count == 0
+
+    def test_a_push_no_channel_took_is_retried(self):
+        assert self._job(delivered=0).await_count == 1
+        assert self._job().await_count == 1
+
+    def test_never_in_the_restored_bell(self):
+        from app import main
+
+        self._job()
+        with patch.object(main, "_collector_alerts", []):
+            asyncio.run(main._warm_collector_alerts())
+            assert not [a for a in main._collector_alerts if a.get("kind") == "reminder"]
+
+
+# ---------------------------------------------------------------------------
+# The bell renderer, run in node
+# ---------------------------------------------------------------------------
+
+_HARNESS = r"""
+const src = require('fs').readFileSync(process.argv[process.argv.length - 2], 'utf8');
+function grab(sig) {
+  const i = src.indexOf(`  ${sig}(`);
+  if (i < 0) throw new Error(`${sig} not found in app.js`);
+  const rest = src.slice(i);
+  return rest.slice(0, rest.indexOf('\n  }\n') + 4);
+}
+const input = JSON.parse(process.argv[process.argv.length - 1]);
+const el = () => ({ innerHTML: '', textContent: '', title: '', style: { display: '', background: '' } });
+const nodes = { 'topbar-notifications': el(), 'notify-badge': el(), 'notify-list': el() };
+const document = { getElementById: id => nodes[id] || null };
+const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const api = async path => (path === '/api/collector-alerts' ? { alerts: input.alerts, collected: true } : []);
+const run = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite',
+  `let _attentionReads = 0;
+   const DOCKER_LOST_DOC = 'https://example.invalid/doc';
+   function refreshAttentionOnAlertChange() { return null; }
+   function notifyDevicesHtml() { return ''; }
+   ${grab('function obligationDate')}
+   ${grab('function obligationCloses')}
+   ${grab('function obligationWhen')}
+   ${grab('async function loadCollectorAlerts')}
+   return loadCollectorAlerts;`)(document, escapeHtml, api, input.owner, input.write);
+run().then(() => console.log(JSON.stringify({
+  html: nodes['notify-list'].innerHTML,
+  badge: nodes['notify-badge'].textContent,
+  grey: nodes['notify-badge'].style.background,
+})));
+"""
+
+DEADLINE = {
+    "kind": "reminder",
+    "category": "deadline",
+    "platform": "Acme",
+    "error": "Claim your Acme tokens",
+    "slug": "acme",
+    "rule": "claim-it",
+    "occurrence": "2027-01-22",
+    "stage": "d60",
+    "due": "2027-01-21",
+    "closes": "2027-01-22",
+    "days_left": 42,
+    "url": "https://app.acme.example/claim",
+    "can_done": True,
+}
+TAX = {
+    "kind": "reminder",
+    "category": "tax_export",
+    "platform": "Income for taxes",
+    "error": "Download your 2026 income export for your taxes before 1 February.",
+    "year": 2026,
+    "phase": "closed",
+    "url": "/payouts#income-export-title",
+    "doc": "https://geiserx.github.io/CashPilot/income-export/",
+}
+
+
+def _render(alerts, owner=True, write=True):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    payload = json.dumps({"alerts": alerts, "owner": owner, "write": write})
+    out = subprocess.run(
+        [node, *NODE_T, "-e", _HARNESS, str(ROOT / "app/static/js/app.js"), payload],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    return json.loads(out.stdout)
+
+
+class TestBellRenderer:
+    def test_a_deadline_says_what_by_when_and_why_a_day_early(self):
+        html = _render([DEADLINE])["html"]
+        assert "Acme — deadline" in html
+        # The date is drawn in the viewer's locale, so only its parts are fixed.
+        assert re.search(
+            r"Claim your Acme tokens · by [^·]*21[^·]*2027, 42 days left · Closes [^·]*22[^·]*2027, ", html
+        )
+        assert "at an hour the provider does not state, so act a day early." in html
+        assert 'href="https://app.acme.example/claim"' in html
+        assert 'data-action="obligationDone"' in html and 'data-a3="2027-01-22"' in html
+        # No credential fix for a reminder.
+        assert "openCredentialModal" not in html
+
+    def test_a_viewer_sees_it_without_done(self):
+        html = _render([DEADLINE], owner=False, write=False)["html"]
+        assert "Claim your Acme tokens" in html and "obligationDone" not in html
+
+    def test_the_last_day_says_it_may_be_closed(self):
+        last = dict(DEADLINE, stage="closing", days_left=-1)
+        out = _render([last])
+        assert "It closes today, at an hour the provider does not state. It may already be closed." in out["html"]
+        assert out["grey"] == ""  # the last day counts in red
+
+    def test_advice_only_greys_the_badge(self):
+        out = _render([DEADLINE, TAX])
+        assert out["badge"] == 2 or out["badge"] == "2"
+        assert out["grey"] == "var(--text-muted)"
+        out = _render([DEADLINE, {"kind": "collector", "platform": "x", "error": "boom", "category": "auth"}])
+        assert out["grey"] == ""
+
+    def test_the_tax_reminder_links_the_export_and_the_guide(self):
+        html = _render([TAX])["html"]
+        assert "Income for taxes — taxes" in html
+        assert 'href="/payouts#income-export-title"' in html
+        assert 'href="https://geiserx.github.io/CashPilot/income-export/"' in html
+        assert 'data-action="taxReminderDone"' in html
+
+    def test_only_the_owner_dismisses_the_tax_reminder(self):
+        assert "taxReminderDone" not in _render([TAX], owner=False, write=True)["html"]

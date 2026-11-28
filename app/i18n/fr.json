@@ -2063,6 +2063,14 @@
     "text": "identifiant de connexion",
     "source": "e265b6f56460"
   },
+  "app.bell.dismiss": {
+    "text": "Dismiss",
+    "source": "000000000000"
+  },
+  "app.bell.dismissed": {
+    "text": "Dismissed.",
+    "source": "000000000000"
+  },
   "app.bell.fix_credential": {
     "text": "Corriger l'identifiant",
     "source": "97882baf2c25"
@@ -2078,6 +2086,10 @@
   "app.bell.s.auth": {
     "text": " — identifiant expiré",
     "source": "ac68930ce052"
+  },
+  "app.bell.s.deadline": {
+    "text": " — deadline",
+    "source": "000000000000"
   },
   "app.bell.s.disabled": {
     "text": " — compte désactivé",
@@ -2139,6 +2151,10 @@
     "text": " — presque aucun trafic",
     "source": "bc33f9103cae"
   },
+  "app.bell.s.taxes": {
+    "text": " — taxes",
+    "source": "000000000000"
+  },
   "app.bell.s.traffic_cap": {
     "text": " — limite de trafic",
     "source": "71d0ea7ecb2b"
@@ -2154,6 +2170,14 @@
   "app.bell.stale": {
     "text": "Aucune collecte depuis {mins} minutes — état inconnu. Vérifiez le serveur.",
     "source": "023ccf1527f7"
+  },
+  "app.bell.tax_guide": {
+    "text": "Guide",
+    "source": "000000000000"
+  },
+  "app.bell.tax_open": {
+    "text": "Open the export",
+    "source": "000000000000"
   },
   "app.bell.unavailable": {
     "text": "Alertes indisponibles",
@@ -3579,6 +3603,14 @@
     "text": "Vérification impossible. Rechargez la page pour réessayer.",
     "source": "0fc1d21419d4"
   },
+  "app.obl.closes": {
+    "text": "Closes {date}, at an hour the provider does not state, so act a day early.",
+    "source": "000000000000"
+  },
+  "app.obl.closing": {
+    "text": "It closes today, at an hour the provider does not state. It may already be closed.",
+    "source": "000000000000"
+  },
   "app.obl.days_ago": {
     "text": "{by}, il y a {n, plural, one {# jour} other {# jours}}",
     "source": "4a4bd7c5617c"
@@ -3678,6 +3710,10 @@
   "app.obl.tag.claim": {
     "text": "Réclamer",
     "source": "4ca41db02825"
+  },
+  "app.obl.tag.closing": {
+    "text": "Last day",
+    "source": "000000000000"
   },
   "app.obl.tag.keep_active": {
     "text": "Garder actif",
@@ -9683,9 +9719,21 @@
     "text": "CashPilot : le solde {name} peut être retiré",
     "source": "a87a10746d7b"
   },
+  "obligations.push.closes": {
+    "text": "It closes on {day} {month} {year} at an hour the provider does not state, so the day before is the last safe day.",
+    "source": "000000000000"
+  },
+  "obligations.push.closing": {
+    "text": "CashPilot: {name}, {action, select, claim {claim} withdraw {withdraw} keep-active {keep it active} renew {renew the credential} other {{action}}} now if you still can, it closes today",
+    "source": "000000000000"
+  },
   "obligations.push.due_by": {
     "text": "Échéance : {due}.",
     "source": "1acfc6a7be5e"
+  },
+  "obligations.push.may_be_closed": {
+    "text": "The provider does not say at what hour, so it may already be closed.",
+    "source": "000000000000"
   },
   "obligations.push.overdue": {
     "text": "CashPilot : {name}, {action, select, claim {réclamer} withdraw {retirer} keep-active {le garder actif} renew {renouveler l'identifiant} other {{action}}} maintenant, l'échéance est passée",
@@ -10430,6 +10478,18 @@
   "reason.tunnel.name_taken": {
     "text": "Un conteneur nommé {name}, que CashPilot n'a pas créé, détient le nom dont le nouveau tunnel a besoin.",
     "source": "713d0d61b762"
+  },
+  "reminders.tax.closed": {
+    "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
+    "source": "000000000000"
+  },
+  "reminders.tax.closing": {
+    "text": "{year} ends on 31 December. In January, download its income export for your taxes. CashPilot starts deleting the first readings of {year} in February.",
+    "source": "000000000000"
+  },
+  "reminders.tax.push_title": {
+    "text": "CashPilot: download your {year} income export",
+    "source": "000000000000"
   },
   "secure_vm.add_intro": {
     "text": "Exécute les apps de gains dans une VM protégée par une barrière sur cet hôte. Lancez cette commande sur l'hôte en tant que root. Elle demande votre clé du parc et affiche d'abord ce qu'elle va faire.",

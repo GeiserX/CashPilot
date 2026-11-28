@@ -5,7 +5,8 @@ months with no activity. A claim window can close. A provider can ban an
 account, stop paying or shut down while your balance is still there.
 CashPilot already reads most of what it needs to see these coming. The
 **Money waiting** panel on the dashboard shows what to do and by when, and
-your notification channels get a push before each deadline.
+your notification channels get a push before each deadline. A reminder with a
+fixed date, such as a claim window, also shows in the dashboard bell.
 
 CashPilot never claims or withdraws anything for you. Each reminder links to
 the provider's own page, and you act there.
@@ -18,7 +19,7 @@ row's **More** menu opens it.
 
 | Service | Reminder | When |
 |---|---|---|
-| Grass | Claim your Stage 2 USDC | By 22 Jan 2027. Grass keeps what is not claimed. |
+| Grass | Claim your Stage 2 USDC | By 21 Jan 2027: Grass closes the claim on 22 Jan 2027 and keeps what is not claimed. |
 | MystNodes | Claim last month's rewards | Within 30 days of each monthly distribution |
 | Honeygain | Withdraw your balance | 24 months after it first reached $20 |
 | Honeygain | Keep a device sharing, or make a payout | 6 months after the last activity or payout |
@@ -43,12 +44,34 @@ credential reminders from the API, the same as the credential health check.
 A credential the provider rejected is already in the bell and already pushed,
 so it does not push again.
 
+**Your yearly income export.** From 1 December to 31 January, owners of an
+install with income that year get a reminder to download the income export for
+their taxes. [Income export for taxes](income-export.md#the-yearly-reminder)
+says why it runs then.
+
 ## Which services it covers
 
 A reminder applies to a service you use: one that is deployed, one you set up
-as external in Settings, or an app a phone reports. A service you removed
-still counts while it holds a balance, because the inactivity clocks start
-when it stops. Custom services and discontinued services get no reminders.
+as external in Settings, one with a saved credential, or an app a phone
+reports. A service you removed still counts while it holds a balance, because
+the inactivity clocks start when it stops. Custom services and discontinued
+services get no reminders.
+
+## In the bell
+
+The bell shows two kinds of reminder:
+
+- **Deadlines.** A catalog rule with a fixed date, such as the Grass claim,
+  shows from its first warning until the date passes. Everyone who can see the
+  dashboard sees it. **Done** there is the same as **Done** in Money waiting:
+  it hides the reminder for the household. Snooze and **Not for me** in Money
+  waiting hide it in the bell too.
+- **Your income export.** Owners only, because only owners can download the
+  export. **Dismiss** hides it until the next window.
+
+Activity clocks, monthly windows and cash-out stay in Money waiting only. They
+are different for each install and come back often, so they would fill the
+bell.
 
 ## Dates and "or earlier"
 
@@ -68,7 +91,10 @@ sees one, and keeps it after the history behind it is gone. A payout resets
 the clock, except where the provider counts earning only. Salad is one: a
 payout that leaves a balance does not reset its 12 months.
 
-A fixed date drops off the day after it passes, because the money is gone.
+A provider rarely says at what hour or in which timezone a date ends. So a
+fixed date is due the day before it, and the warnings count to that day. On
+the date itself the reminder says it is the last day and the window may
+already be closed. It drops off the day after, because the money is gone.
 An overdue clock stays and says the provider may already have written the
 money off. It stays until you mark it done or mute it, or until a payout
 resets it.
@@ -112,7 +138,8 @@ place they show.
   provider's link. It never carries a balance, an address, a device id or a
   worker name. ntfy topics can be public.
 - Webhook payloads carry `kind: "obligation"`, so Home Assistant and similar
-  tools can route them.
+  tools can route them. The yearly income-export reminder carries
+  `kind: "reminder"`.
 
 ## For catalog contributors
 

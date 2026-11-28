@@ -822,6 +822,13 @@ const CP = (() => {
     return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
   }
 
+  // A fixed date is due the day before it (app/obligations.py safe_day): the
+  // provider states no hour. On the date itself it may already be closed.
+  function obligationCloses(item) {
+    if (!item.closes) return '';
+    return item.stage === 'closing' ? t('app.obl.closing') : t('app.obl.closes', { date: obligationDate(item.closes) });
+  }
+
   function obligationWhen(item) {
     if (!item.due) return '';
     const by = item.censored ? t('app.obl.by_or_earlier', { date: obligationDate(item.due) }) : t('app.obl.by', { date: obligationDate(item.due) });
@@ -836,8 +843,9 @@ const CP = (() => {
     let tag = OBLIGATION_TAGS[item.action] || t('app.obl.tag.act');
     if (cash) tag = t('app.obl.tag.cash_out');
     if (item.stage === 'overdue') tag = t('app.obl.tag.overdue');
+    if (item.stage === 'closing') tag = t('app.obl.tag.closing');
     if (item.stage === 'recheck') tag = t('app.obl.tag.arrived');
-    const level = item.stage === 'overdue' ? 'fail'
+    const level = item.stage === 'overdue' || item.stage === 'closing' ? 'fail'
       : (item.days_left != null && item.days_left <= 7) || item.stage === 'recheck' ? 'warn' : 'ask';
     const slug = escapeHtml(item.slug);
     const rule = escapeHtml(item.rule);
@@ -853,6 +861,8 @@ const CP = (() => {
     if (when) parts.push(`<span class="mw-when">${escapeHtml(when)}</span>`);
     if (item.stage === 'recheck') parts.push(`<span class="mw-loss">${t('app.obl.recheck')}</span>`);
     else if (item.stage === 'overdue') parts.push(`<span class="mw-loss">${t('app.obl.overdue')}</span>`);
+    const closes = obligationCloses(item);
+    if (closes) parts.push(`<span class="mw-loss">${escapeHtml(closes)}</span>`);
     parts.push(`<span class="mw-loss">${escapeHtml(item.loss)}</span>`);
     if (item.how) parts.push(`<details class="mw-how"><summary>${t('app.obl.how')}</summary>${escapeHtml(item.how)}</details>`);
 
@@ -924,7 +934,18 @@ const CP = (() => {
     } catch (err) {
       toast(err.message, 'error');
     }
-    await loadMoneyWaiting();
+    // A dated reminder shows in the bell too, and Done here clears it there.
+    await Promise.all([loadMoneyWaiting(), loadCollectorAlerts()]);
+  }
+
+  async function taxReminderDone() {
+    try {
+      await api('/api/reminders/tax-export/done', { method: 'POST' });
+      toast(t('app.bell.dismissed'), 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    await loadCollectorAlerts();
   }
 
   function obligationDone(slug, rule, occurrence) {
@@ -6988,7 +7009,8 @@ const CP = (() => {
       // A bell full of nothing but forecasts is advice, not an incident: mute
       // the badge so a healthy install with an ageing cookie is not shown the
       // same red count as a broken one.
-      if (alerts.every(a => a.category === 'expiring')) {
+      // Reminders are advice too, until a date is on its last day.
+      if (alerts.every(a => a.category === 'expiring' || (a.kind === 'reminder' && a.stage !== 'closing' && a.stage !== 'overdue'))) {
         badge.style.background = 'var(--text-muted)';
       }
       // A payout is a question, not a fault. Rendering it with the warning
@@ -7002,6 +7024,8 @@ const CP = (() => {
       // button would tell the user something is wrong and point them at the one
       // action that cannot help.
       const NOTICE_ICON = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
+      // A dated reminder (docs/reminders.md): a calendar, never a fault.
+      const REMINDER_ICON = '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>';
       list.innerHTML = alerts.map(a => {
         const isPayout = a.kind === 'payout';
         // A quiet balance is a heads-up, not a fault, and no credential fixes it.
@@ -7025,6 +7049,11 @@ const CP = (() => {
         const isStall = a.kind === 'stall';
         // An app image update that was undone, failed or waits (app/image_updates.py): see the Fleet page.
         const isImageUpdate = a.kind === 'image_update';
+        // A catalog deadline or the yearly tax export (main._reminder_bell): act on the provider's page.
+        const isReminder = a.kind === 'reminder';
+        const isDeadline = isReminder && a.category === 'deadline';
+        const isTaxExport = isReminder && a.category === 'tax_export';
+        const lastDay = isDeadline && (a.stage === 'closing' || a.stage === 'overdue');
         // The failure TAXONOMY (CashPilot-5bdm). Only 'auth' means "your
         // credential needs replacing"; a transient provider outage self-heals
         // and a shape change is our bug, so pointing the user at their
@@ -7038,8 +7067,10 @@ const CP = (() => {
         const isExpiring = category === 'expiring';
         // A build waiting for the owner is news, not a fault.
         const isWaiting = isImageUpdate && category === 'notice';
-        const icon = isPayout ? PAYOUT_ICON : isWaiting ? NOTICE_ICON : (isNotice || isTransient) ? NOTICE_ICON : WARNING_ICON;
-        const suffix = isPayout ? t('app.bell.s.payout')
+        const icon = isReminder ? REMINDER_ICON : isPayout ? PAYOUT_ICON : isWaiting ? NOTICE_ICON : (isNotice || isTransient) ? NOTICE_ICON : WARNING_ICON;
+        const suffix = isDeadline ? t('app.bell.s.deadline')
+          : isTaxExport ? t('app.bell.s.taxes')
+          : isPayout ? t('app.bell.s.payout')
           : isActivity ? (a.kind === 'activity_spike' ? t('app.bell.s.unusual_hour') : t('app.bell.s.network'))
           : isContainer ? t('app.bell.s.not_running')
           : isProxyCap ? t('app.bell.s.traffic_cap')
@@ -7056,8 +7087,10 @@ const CP = (() => {
           : isTransient ? t('app.bell.s.transient')
           : isShape ? t('app.bell.s.shape')
           : '';
-        const muted = isNotice || isTransient || isWaiting;
-        const showFix = !isPayout && !isNotice && !isTransient && !isShape && _isOwner && !isContainer && !isMissing && !isDisabled && !isActivity && !isProxyCap && !isStall && !isImageUpdate && !isProxied && !isDocker;
+        const muted = isNotice || isTransient || isWaiting || (isReminder && !lastDay);
+        const showFix = !isPayout && !isNotice && !isTransient && !isShape && _isOwner && !isContainer && !isMissing && !isDisabled && !isActivity && !isProxyCap && !isStall && !isImageUpdate && !isReminder && !isProxied && !isDocker;
+        // The deadline line reads as on Money waiting: what, by when, and why a day early.
+        const msg = isDeadline ? [a.error, obligationWhen(a), obligationCloses(a)].filter(Boolean).join(' · ') : a.error;
         return `
         <div class="notify-item" data-platform="${escapeHtml(a.platform)}" data-kind="${escapeHtml(a.kind || 'collector')}"${category ? ` data-category="${escapeHtml(category)}"` : ''}>
           <div class="notify-item-icon${muted ? ' muted' : ''}">
@@ -7065,9 +7098,13 @@ const CP = (() => {
           </div>
           <div class="notify-item-body">
             <div class="notify-item-platform">${escapeHtml(a.platform)}${suffix}</div>
-            <div class="notify-item-msg" title="${escapeHtml(a.error)}">${escapeHtml(a.error)}</div>
+            <div class="notify-item-msg" title="${escapeHtml(msg)}">${escapeHtml(msg)}</div>
             ${notifyDevicesHtml(a)}
           </div>
+          ${isDeadline && a.url ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}" target="_blank" rel="noopener noreferrer">${t('app.obl.open', { name: escapeHtml(a.platform) })}</a>` : ''}
+          ${isDeadline && a.can_done && _canWrite ? `<button class="btn btn-ghost btn-sm" data-action="obligationDone" data-stop="1" data-a1="${escapeHtml(a.slug)}" data-a2="${escapeHtml(a.rule)}" data-a3="${escapeHtml(a.occurrence)}">${t('app.obl.done')}</button>` : ''}
+          ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}">${t('app.bell.tax_open')}</a><a class="btn btn-ghost btn-sm" href="${escapeHtml(a.doc)}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}
+          ${isTaxExport && _isOwner ? `<button class="btn btn-ghost btn-sm" data-action="taxReminderDone" data-stop="1">${t('app.bell.dismiss')}</button>` : ''}
           ${showFix ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(a.platform)}">${isAuth ? t('app.bell.fix_credential') : t('app.credh.update')}</button>` : ''}
           ${isDocker ? `<a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` : ''}
           ${isImageUpdate ? `<a class="btn btn-ghost btn-sm" href="/fleet#fleet-updates">${t('app.open')}</a>` : ''}
@@ -7407,6 +7444,7 @@ const CP = (() => {
     obligationSnooze,
     obligationMute,
     obligationUnmute,
+    taxReminderDone,
     runSelfUpdate,
     // Exposed for import.js, so a deploy from an import asks the same
     // preflight question as every other deploy.

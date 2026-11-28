@@ -2063,6 +2063,14 @@
     "text": "credential",
     "source": "e265b6f56460"
   },
+  "app.bell.dismiss": {
+    "text": "Dismiss",
+    "source": "000000000000"
+  },
+  "app.bell.dismissed": {
+    "text": "Dismissed.",
+    "source": "000000000000"
+  },
   "app.bell.fix_credential": {
     "text": "Ayusin ang credential",
     "source": "97882baf2c25"
@@ -2078,6 +2086,10 @@
   "app.bell.s.auth": {
     "text": " — expired ang credential",
     "source": "ac68930ce052"
+  },
+  "app.bell.s.deadline": {
+    "text": " — deadline",
+    "source": "000000000000"
   },
   "app.bell.s.disabled": {
     "text": " — naka-disable ang account",
@@ -2139,6 +2151,10 @@
     "text": " — halos walang traffic",
     "source": "bc33f9103cae"
   },
+  "app.bell.s.taxes": {
+    "text": " — taxes",
+    "source": "000000000000"
+  },
   "app.bell.s.traffic_cap": {
     "text": " — traffic cap",
     "source": "71d0ea7ecb2b"
@@ -2154,6 +2170,14 @@
   "app.bell.stale": {
     "text": "Walang pangongolekta sa loob ng {mins} minuto — hindi alam ang status. Suriin ang server.",
     "source": "023ccf1527f7"
+  },
+  "app.bell.tax_guide": {
+    "text": "Guide",
+    "source": "000000000000"
+  },
+  "app.bell.tax_open": {
+    "text": "Open the export",
+    "source": "000000000000"
   },
   "app.bell.unavailable": {
     "text": "Hindi available ang mga alerto",
@@ -3579,6 +3603,14 @@
     "text": "Hindi masuri. I-reload ang page para subukang muli.",
     "source": "0fc1d21419d4"
   },
+  "app.obl.closes": {
+    "text": "Closes {date}, at an hour the provider does not state, so act a day early.",
+    "source": "000000000000"
+  },
+  "app.obl.closing": {
+    "text": "It closes today, at an hour the provider does not state. It may already be closed.",
+    "source": "000000000000"
+  },
   "app.obl.days_ago": {
     "text": "{by}, {n, plural, one {# araw} other {# araw}} na ang nakalipas",
     "source": "4a4bd7c5617c"
@@ -3678,6 +3710,10 @@
   "app.obl.tag.claim": {
     "text": "I-claim",
     "source": "4ca41db02825"
+  },
+  "app.obl.tag.closing": {
+    "text": "Last day",
+    "source": "000000000000"
   },
   "app.obl.tag.keep_active": {
     "text": "Panatilihing aktibo",
@@ -9683,9 +9719,21 @@
     "text": "CashPilot: puwede nang i-cash out ang {name}",
     "source": "a87a10746d7b"
   },
+  "obligations.push.closes": {
+    "text": "It closes on {day} {month} {year} at an hour the provider does not state, so the day before is the last safe day.",
+    "source": "000000000000"
+  },
+  "obligations.push.closing": {
+    "text": "CashPilot: {name}, {action, select, claim {claim} withdraw {withdraw} keep-active {keep it active} renew {renew the credential} other {{action}}} now if you still can, it closes today",
+    "source": "000000000000"
+  },
   "obligations.push.due_by": {
     "text": "Takdang petsa: {due}.",
     "source": "1acfc6a7be5e"
+  },
+  "obligations.push.may_be_closed": {
+    "text": "The provider does not say at what hour, so it may already be closed.",
+    "source": "000000000000"
   },
   "obligations.push.overdue": {
     "text": "CashPilot: {name}, {action, select, claim {i-claim} withdraw {i-withdraw} keep-active {panatilihin itong aktibo} renew {i-renew ang credential} other {{action}}} ngayon, lumampas na ang deadline",
@@ -10430,6 +10478,18 @@
   "reason.tunnel.name_taken": {
     "text": "Hawak ng isang container na nagngangalang {name}, na hindi ginawa ng CashPilot, ang pangalang kailangan ng bagong tunnel.",
     "source": "713d0d61b762"
+  },
+  "reminders.tax.closed": {
+    "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
+    "source": "000000000000"
+  },
+  "reminders.tax.closing": {
+    "text": "{year} ends on 31 December. In January, download its income export for your taxes. CashPilot starts deleting the first readings of {year} in February.",
+    "source": "000000000000"
+  },
+  "reminders.tax.push_title": {
+    "text": "CashPilot: download your {year} income export",
+    "source": "000000000000"
   },
   "secure_vm.add_intro": {
     "text": "Pinapatakbo nito ang mga earner app sa loob ng isang VM na may bakod sa host na ito. Patakbuhin ito sa host bilang root. Hihingin nito ang fleet key mo at ipapakita muna kung ano ang gagawin nito.",

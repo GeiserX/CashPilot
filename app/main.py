@@ -10608,22 +10608,33 @@ def _readings_by_day(history: list[dict[str, Any]], currency: str | None) -> lis
     return sorted(by_day.items())
 
 
-async def _obligation_facts(now: datetime) -> dict[str, obligations.ServiceFacts]:
-    """What the engine needs, for every catalog service this install uses.
+async def _services_in_use(summary: dict[str, dict[str, Any]]) -> set[str]:
+    """Every slug this install uses, for the reminders (docs/reminders.md).
 
     In use: a deployment row (``external`` ones included), an online worker
-    reporting it (containers and phone apps), or a balance above 0, even after
+    reporting it (containers and phone apps), a saved credential (a service
+    collected without being deployed here), or a balance above 0, even after
     the service was removed: the inactivity clocks start when it stops.
     """
-    from app.collectors import COLLECTOR_MAP
+    from app.collectors import _COLLECTOR_ARGS
 
-    summary = {r["platform"]: r for r in await database.get_earnings_summary()}
     in_use = {d["slug"] for d in await database.get_deployments()}
     try:
         in_use |= {c["slug"] for c in await _get_all_worker_containers() if c.get("slug")}
     except Exception as exc:  # noqa: BLE001 - a worker read must not hide the rest
         logger.warning("Reminders: could not read worker containers: %s", type(exc).__name__)
     in_use |= {slug for slug, r in summary.items() if (r.get("balance") or 0) > 0}
+    stored = await database.get_config_keys()
+    in_use |= {slug for slug, args in _COLLECTOR_ARGS.items() if any(f"{slug}_{a.lstrip('?')}" in stored for a in args)}
+    return in_use
+
+
+async def _obligation_facts(now: datetime) -> dict[str, obligations.ServiceFacts]:
+    """What the engine needs, for every catalog service this install uses (_services_in_use)."""
+    from app.collectors import COLLECTOR_MAP
+
+    summary = {r["platform"]: r for r in await database.get_earnings_summary()}
+    in_use = await _services_in_use(summary)
 
     credentials: dict[str, list[dict[str, Any]]] = {}
     updated = await database.get_config_updated_at()
@@ -10723,6 +10734,10 @@ async def _run_obligations() -> None:
         )
         if alert_id:
             due.append((item, title, body, alert_id))
+    try:
+        await _push_tax_reminder(now)
+    except Exception as exc:  # noqa: BLE001 - the catalog reminders still go out
+        logger.warning("Reminders: could not check the tax export reminder: %s", type(exc).__name__)
     if len(due) > OBLIGATION_SUMMARY_OVER:
         await _push_obligation_summary([d[0] for d in due], [d[3] for d in due])
         return
@@ -10748,6 +10763,109 @@ async def _push_obligation_summary(items: list[obligations.Item], alert_ids: lis
         with contextlib.suppress(Exception):
             await database.delete_alert(alert_id)
     logger.warning("No notification target accepted the reminder summary; will retry on the next run")
+
+
+# --- Reminders in the bell (docs/reminders.md, docs/income-export.md) ---
+
+#: Where the yearly tax reminder points. The export form sits under this
+#: heading whatever formats it offers.
+TAX_EXPORT_PAGE = "/payouts#income-export-title"
+TAX_EXPORT_DOC = "https://geiserx.github.io/CashPilot/income-export/"
+
+
+async def _tax_reminder(today: date) -> tuple[int, str] | None:
+    """``(year, phase)`` of the yearly income-export reminder, for an install with income that year."""
+    done_on = obligations.as_date(await database.get_config(income_export.TAX_REMINDER_KEY))
+    found = income_export.tax_reminder(today, done_on)
+    if found is None or not await database.has_income_in_year(found[0]):
+        return None
+    return found
+
+
+def _tax_reminder_text(year: int, phase: str) -> str:
+    if phase == "closing":
+        return t("reminders.tax.closing", year=year)
+    return t("reminders.tax.closed", year=year)
+
+
+async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
+    """The bell entries of kind ``reminder``, worked out on each read.
+
+    ``deadline``: a catalog rule with a fixed date (``obligations:`` in the
+    service YAML), for a service in use, from its first warning until the date
+    passes. Every role sees it, as on Money waiting, and Done there or here
+    hides it for the household. ``tax_export``: the yearly income-export
+    reminder, to the owner only, because only the owner can download it.
+    """
+    now = await _obligations_now()
+    today = now.date()
+    in_use = await _services_in_use({r["platform"]: r for r in await database.get_earnings_summary()})
+    locale = i18n.current()
+    dated = [
+        catalog.localized_service(svc, locale)
+        for svc in catalog.get_services()
+        if svc.get("slug") in in_use and any("date" in r["when"] for r in svc.get("obligations") or [])
+    ]
+    entries: list[dict[str, Any]] = []
+    if dated:
+        state = await database.get_obligation_state()
+        for item in obligations.deadlines(dated, in_use, state, today):
+            entries.append(
+                {
+                    "kind": "reminder",
+                    "category": "deadline",
+                    "platform": item.name,
+                    "error": item.title,
+                    "slug": item.slug,
+                    "rule": item.rule,
+                    "occurrence": item.occurrence,
+                    "stage": item.stage,
+                    "due": item.due.isoformat() if item.due else None,
+                    "closes": item.closes.isoformat() if item.closes else None,
+                    "days_left": item.days_left,
+                    "url": item.url,
+                    "can_done": item.can_done,
+                }
+            )
+    if owner and (tax := await _tax_reminder(today)) is not None:
+        year, phase = tax
+        entries.append(
+            {
+                "kind": "reminder",
+                "category": "tax_export",
+                "platform": t("payouts.income.title"),
+                "error": _tax_reminder_text(year, phase),
+                "year": year,
+                "phase": phase,
+                "url": TAX_EXPORT_PAGE,
+                "doc": TAX_EXPORT_DOC,
+            }
+        )
+    return entries
+
+
+@i18n.owner_text
+async def _push_tax_reminder(now: datetime) -> None:
+    """One push per phase of the yearly income-export reminder, through the alert pipeline."""
+    tax = await _tax_reminder(now.date())
+    if tax is None:
+        return
+    year, phase = tax
+    subject = f"tax-export:{year}:{phase}"
+    body = f"{_tax_reminder_text(year, phase)}\n{TAX_EXPORT_DOC}"
+    alert_id = await database.record_alert("reminder", subject, body, cooldown_hours=_FLATLINE_COOLDOWN_HOURS)
+    if alert_id:
+        await _push_alert("reminder", subject, t("reminders.tax.push_title", year=year), body, alert_id)
+
+
+@app.post("/api/reminders/tax-export/done")
+async def api_tax_reminder_done(request: Request) -> dict[str, Any]:
+    """Hide the yearly income-export reminder (income_export.tax_reminder says until when)."""
+    user = _require_owner(request)
+    today = (await _obligations_now()).date().isoformat()
+    await database.set_config(income_export.TAX_REMINDER_KEY, today)
+    await database.add_audit_event("tax_reminder_done", income_export.TAX_REMINDER_KEY, "ok", actor=user, detail=today)
+    return {"done_on": today}
 
 
 @app.get("/api/credentials/health")
@@ -12618,6 +12736,13 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
             entry["name"] = alert.get("name") or alert["platform"]
             entry["boxes"] = [{"worker_id": b["worker_id"], "name": b["name"]} for b in alert.get("boxes") or []]
         sanitized.append(entry)
+    # Reminders (_reminder_bell) are worked out on each read, so Done clears
+    # them at once. A failed check drops only them: Money waiting says
+    # "Could not check" for the same failure.
+    try:
+        sanitized.extend(await _reminder_bell(owner))
+    except Exception as exc:  # noqa: BLE001 - the rest of the bell must still answer
+        logger.warning("Bell: could not check the reminders: %s", type(exc).__name__)
     # The staleness flag is what keeps "All collectors healthy" honest: the
     # collected latch below is permanent once set, so after a scheduler death
     # the bell would affirm health forever on the strength of a collection

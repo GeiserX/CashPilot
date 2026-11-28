@@ -2063,6 +2063,14 @@
     "text": "자격 증명",
     "source": "e265b6f56460"
   },
+  "app.bell.dismiss": {
+    "text": "Dismiss",
+    "source": "000000000000"
+  },
+  "app.bell.dismissed": {
+    "text": "Dismissed.",
+    "source": "000000000000"
+  },
   "app.bell.fix_credential": {
     "text": "자격 증명 수정",
     "source": "97882baf2c25"
@@ -2078,6 +2086,10 @@
   "app.bell.s.auth": {
     "text": " — 자격 증명 만료됨",
     "source": "ac68930ce052"
+  },
+  "app.bell.s.deadline": {
+    "text": " — deadline",
+    "source": "000000000000"
   },
   "app.bell.s.disabled": {
     "text": " — 계정 비활성화됨",
@@ -2139,6 +2151,10 @@
     "text": " — 트래픽이 거의 없음",
     "source": "bc33f9103cae"
   },
+  "app.bell.s.taxes": {
+    "text": " — taxes",
+    "source": "000000000000"
+  },
   "app.bell.s.traffic_cap": {
     "text": " — 트래픽 한도",
     "source": "71d0ea7ecb2b"
@@ -2154,6 +2170,14 @@
   "app.bell.stale": {
     "text": "{mins}분 동안 수집이 없었습니다 — 상태를 알 수 없습니다. 서버를 확인하십시오.",
     "source": "023ccf1527f7"
+  },
+  "app.bell.tax_guide": {
+    "text": "Guide",
+    "source": "000000000000"
+  },
+  "app.bell.tax_open": {
+    "text": "Open the export",
+    "source": "000000000000"
   },
   "app.bell.unavailable": {
     "text": "알림을 사용할 수 없음",
@@ -3579,6 +3603,14 @@
     "text": "확인할 수 없습니다. 다시 시도하려면 페이지를 새로 고치십시오.",
     "source": "0fc1d21419d4"
   },
+  "app.obl.closes": {
+    "text": "Closes {date}, at an hour the provider does not state, so act a day early.",
+    "source": "000000000000"
+  },
+  "app.obl.closing": {
+    "text": "It closes today, at an hour the provider does not state. It may already be closed.",
+    "source": "000000000000"
+  },
   "app.obl.days_ago": {
     "text": "{by}, {n, plural, other {#일}} 전",
     "source": "4a4bd7c5617c"
@@ -3678,6 +3710,10 @@
   "app.obl.tag.claim": {
     "text": "수령",
     "source": "4ca41db02825"
+  },
+  "app.obl.tag.closing": {
+    "text": "Last day",
+    "source": "000000000000"
   },
   "app.obl.tag.keep_active": {
     "text": "활성 유지",
@@ -9683,9 +9719,21 @@
     "text": "CashPilot: {name} 출금 가능",
     "source": "a87a10746d7b"
   },
+  "obligations.push.closes": {
+    "text": "It closes on {day} {month} {year} at an hour the provider does not state, so the day before is the last safe day.",
+    "source": "000000000000"
+  },
+  "obligations.push.closing": {
+    "text": "CashPilot: {name}, {action, select, claim {claim} withdraw {withdraw} keep-active {keep it active} renew {renew the credential} other {{action}}} now if you still can, it closes today",
+    "source": "000000000000"
+  },
   "obligations.push.due_by": {
     "text": "기한: {due}.",
     "source": "1acfc6a7be5e"
+  },
+  "obligations.push.may_be_closed": {
+    "text": "The provider does not say at what hour, so it may already be closed.",
+    "source": "000000000000"
   },
   "obligations.push.overdue": {
     "text": "CashPilot: {name}, 기한이 지났으니 지금 {action, select, claim {수령하십시오} withdraw {인출하십시오} keep-active {활성 상태를 유지하십시오} renew {자격 증명을 갱신하십시오} other {{action}}}",
@@ -10430,6 +10478,18 @@
   "reason.tunnel.name_taken": {
     "text": "CashPilot이 만들지 않은 {name}(이)라는 이름의 컨테이너가 새 터널에 필요한 이름을 차지하고 있습니다.",
     "source": "713d0d61b762"
+  },
+  "reminders.tax.closed": {
+    "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
+    "source": "000000000000"
+  },
+  "reminders.tax.closing": {
+    "text": "{year} ends on 31 December. In January, download its income export for your taxes. CashPilot starts deleting the first readings of {year} in February.",
+    "source": "000000000000"
+  },
+  "reminders.tax.push_title": {
+    "text": "CashPilot: download your {year} income export",
+    "source": "000000000000"
   },
   "secure_vm.add_intro": {
     "text": "이 호스트의 차단벽이 있는 VM 안에서 수익 앱을 실행합니다. 이 명령은 호스트에서 root로 실행하십시오. 플릿 키를 묻고, 무엇을 할지 먼저 보여 줍니다.",
