@@ -11576,7 +11576,8 @@ async def api_income_csv(
             except ValueError:
                 raise HTTPException(status_code=400, detail=t("api.must_real_calendar_date", name=name))
 
-    today = datetime.now(UTC).date().isoformat()
+    today_date = income_export.utc_today()
+    today = today_date.isoformat()
     end = end or today
     if end > today:
         raise HTTPException(status_code=400, detail=t("api.end_date_cannot_future_utc"))
@@ -11584,6 +11585,12 @@ async def api_income_csv(
         raise HTTPException(status_code=400, detail=t("api.currency_must_have_three_uppercase"))
     if start and start > end:
         raise HTTPException(status_code=400, detail=t("api.start_date_must_before_end"))
+    if format == "koinly-accrual":
+        # Whole, finished months only, so a later export repeats each row exactly.
+        window = income_export.koinly_months_window(start or "", end, today_date)
+        if window is None:
+            raise HTTPException(status_code=400, detail=t("api.koinly_no_finished_month"))
+        start, end = window
 
     first_day = None
 

@@ -117,6 +117,7 @@
     <button type="button" class="btn btn-ghost" data-income-range="last">{{ t('payouts.income.last_year') }}</button>
     <button type="submit" class="btn btn-primary">{{ t('payouts.income.download') }}</button>
   </form>
+  <p class="income-export-note" id="koinly-window-note" data-retention-days="{{ earnings_retention_days }}" aria-live="polite" hidden></p>
 </section>
 {% endblock %}
 
@@ -566,8 +567,69 @@
       var year = Number(today.slice(0, 4)) - (thisYear ? 0 : 1);
       start.value = year + '-01-01';
       end.value = thisYear ? today : year + '-12-31';
+      updateKoinlyNote(form);
     });
+    form.addEventListener('input', function () { updateKoinlyNote(form); });
+    form.addEventListener('change', function () { updateKoinlyNote(form); });
+    updateKoinlyNote(form);
     loadIncomeCurrencies(form.elements.namedItem('currency'));
+  }
+
+  // The same window as income_export.koinly_months_window, in UTC. The server
+  // decides what the file holds; this only tells the owner before the download.
+  function utcDay(text) {
+    return /^\d{4}-\d{2}-\d{2}$/.test(text || '') ? new Date(text + 'T00:00:00Z') : null;
+  }
+
+  function monthStart(day, shift) {
+    return new Date(Date.UTC(day.getUTCFullYear(), day.getUTCMonth() + (shift || 0), 1));
+  }
+
+  function isoDay(day) { return day.toISOString().slice(0, 10); }
+
+  function months(from, to) {
+    var a = isoDay(from).slice(0, 7), b = isoDay(to).slice(0, 7);
+    return a === b ? a : a + '/' + b;
+  }
+
+  function koinlyWindow(start, end, today, retentionDays) {
+    var cutoff = new Date(today.getTime() - (retentionDays - 1) * 86400000);
+    var oldest = monthStart(cutoff, 1);
+    var asked = start ? monthStart(start) : null;
+    var first = asked && asked > oldest ? asked : oldest;
+    var last = new Date(monthStart(end, 1).getTime() - 86400000);
+    var open = null;
+    if (last >= today) {
+      open = monthStart(end);
+      last = new Date(open.getTime() - 86400000);
+    }
+    return {
+      first: first,
+      last: last,
+      empty: first > last,
+      open: open,
+      purged: asked && asked < oldest
+        ? [asked, new Date(Math.min(oldest.getTime(), monthStart(end, 1).getTime()) - 86400000)] : null,
+    };
+  }
+
+  function updateKoinlyNote(form) {
+    var note = document.getElementById('koinly-window-note');
+    var today = utcDay(new Date().toISOString().slice(0, 10));
+    var start = utcDay(form.elements.namedItem('start').value);
+    var end = utcDay(form.elements.namedItem('end').value) || today;
+    var blankStart = !form.elements.namedItem('start').value;
+    if (form.elements.namedItem('format').value !== 'koinly-accrual' || (!start && !blankStart) || (start && start > end)) {
+      note.hidden = true;
+      return;
+    }
+    var w = koinlyWindow(start, end, today, Number(note.dataset.retentionDays));
+    var lines = [w.empty ? t('payouts.income.koinly_window_empty')
+      : t('payouts.income.koinly_window', {first: isoDay(w.first), last: isoDay(w.last)})];
+    if (w.purged) lines.push(t('payouts.income.koinly_left_out_purged', {months: months(w.purged[0], w.purged[1])}));
+    if (w.open) lines.push(t('payouts.income.koinly_left_out_open', {months: months(w.open, w.open)}));
+    note.textContent = lines.join(' ');
+    note.hidden = false;
   }
 
   document.addEventListener('DOMContentLoaded', function () {

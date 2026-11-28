@@ -1235,6 +1235,10 @@
     "text": "{name}은(는) 각 기기를 {label}(으)로 식별하므로 두 사본이 이를 공유하게 됩니다.",
     "source": "fe807e9dfb4a"
   },
+  "api.koinly_no_finished_month": {
+    "text": "No month in this range has ended yet. The Koinly accrual file holds whole, finished UTC months only.",
+    "source": "000000000000"
+  },
   "api.language_must_auto_one": {
     "text": "language는 auto 또는 다음 중 하나여야 합니다: {i18n}",
     "source": "2dc01d947af8"
@@ -9537,6 +9541,22 @@
   },
   "payouts.income.format_koinly_cash": {
     "text": "Koinly universal: payouts (cash basis)",
+    "source": "000000000000"
+  },
+  "payouts.income.koinly_left_out_open": {
+    "text": "Left out: {months} (not ended yet).",
+    "source": "000000000000"
+  },
+  "payouts.income.koinly_left_out_purged": {
+    "text": "Left out: {months} (older readings deleted).",
+    "source": "000000000000"
+  },
+  "payouts.income.koinly_window": {
+    "text": "This file holds whole UTC months, {first} to {last}.",
+    "source": "000000000000"
+  },
+  "payouts.income.koinly_window_empty": {
+    "text": "No month in this range has ended yet, so this file would be empty.",
     "source": "000000000000"
   },
   "payouts.income.last_year": {
