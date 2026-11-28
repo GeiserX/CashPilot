@@ -52,6 +52,12 @@ def fast(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def quick_restart_looks(monkeypatch):
+    """The looks at an old container started again by an undo take no real time here."""
+    monkeypatch.setattr(orchestrator, "_RESTART_LOOK_STEP_SECONDS", 0)
+
+
+@pytest.fixture(autouse=True)
 def no_unsaved_rows(monkeypatch):
     """Each test starts with no row waiting to be written (image_updates._unsaved_rows),
     and no judged definition or unanswered outcome left in the dashboard by another.
@@ -100,19 +106,38 @@ class TestCheckPeriod:
             _deploy(docker, old, settle_seconds=0.01)
         assert docker.get("cashpilot-honeygain") is old and not old.removed
 
-    def test_a_health_check_that_turns_healthy_in_the_grace_passes(self, markers, fast, monkeypatch):
-        monkeypatch.setattr(orchestrator, "_SETTLE_GRACE_SECONDS", 5)
+    def test_a_health_check_that_turns_healthy_in_the_grace_passes(self, markers, monkeypatch):
+        # A 120 s check and a 30 s grace on a simulated clock. The build is still
+        # starting at the end of the period and turns healthy at 125 s, in the grace.
+        clock = [0.0]
+        monkeypatch.setattr(orchestrator.time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(orchestrator.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + max(s, 0)))
+        monkeypatch.setattr(orchestrator, "_SETTLE_POLL_SECONDS", 5.0)
         old, docker = _docker(State={"Status": "running", "Health": {"Status": "starting"}})
-        looks = []
+        began: list[float] = []
+        real_settle = orchestrator._settle
+
+        def settle(*args, **kwargs):
+            began.append(clock[0])
+            return real_settle(*args, **kwargs)
+
+        monkeypatch.setattr(orchestrator, "_settle", settle)
+        seen: list[tuple[float, str]] = []
 
         def reload():
-            looks.append(1)
-            if len(looks) > 3:
-                docker.created.attrs["State"]["Health"]["Status"] = "healthy"
+            clock[0] += 0.1
+            healthy = bool(began) and clock[0] - began[0] >= 125
+            status = "healthy" if healthy else "starting"
+            docker.created.attrs["State"]["Health"]["Status"] = status
+            if began:
+                seen.append((clock[0] - began[0], status))
 
         docker.created.reload.side_effect = reload
-        _deploy(docker, old, settle_seconds=0.01)
-        assert old.removed
+        _deploy(docker, old, settle_seconds=120)
+        assert old.removed and docker.get("cashpilot-honeygain") is docker.created
+        # A look after the period still saw it starting, and a later one in the grace passed it.
+        assert any(at >= 120 and status == "starting" for at, status in seen)
+        assert seen[-1][1] == "healthy" and seen[-1][0] < 150
 
     def test_a_stop_while_the_final_log_is_read_fails_the_check(self, markers, fast, monkeypatch):
         signal = {"pattern": "cannot be reached", "means": "It cannot start."}
@@ -719,6 +744,38 @@ class TestCheckPeriod:
         with pytest.raises(orchestrator.ImageUpdateFailed) as failed:
             _deploy(docker, old, settle_seconds=0.01)
         assert failed.value.verified is False and docker.get("cashpilot-honeygain") is old
+
+    @pytest.mark.parametrize(
+        ("after_start", "restored"),
+        [
+            ({"status": "exited", "attrs": {"State": {"Status": "exited"}}}, False),
+            ({"status": "running", "attrs": {"State": {"Status": "restarting", "Restarting": True}}}, False),
+            ({"status": "running", "attrs": {"State": {"Status": "running"}}, "restarts": True}, False),
+            ({"status": "running", "attrs": {"State": {"Status": "running"}}}, True),
+        ],
+    )
+    def test_an_undo_reports_the_old_container_back_only_once_it_stays_up(
+        self, markers, fast, monkeypatch, after_start, restored
+    ):
+        signal = {"pattern": "fatal", "state": "failing"}
+        monkeypatch.setattr(orchestrator, "get_service", lambda slug: {"docker": {"health_signals": [signal]}})
+        old, docker = _docker()
+        docker.created.logs.return_value = b"fatal\n"
+        looks = []
+
+        def reload():
+            # Each look after the start reads what Docker says now.
+            if not old.start.called:
+                return
+            looks.append(1)
+            old.status = after_start["status"]
+            old.attrs = {**after_start["attrs"], "RestartCount": len(looks) if after_start.get("restarts") else 0}
+
+        old.reload.side_effect = reload
+        with pytest.raises(orchestrator.ImageUpdateFailed) as failed:
+            _deploy(docker, old, settle_seconds=0.01)
+        assert old.start.called and looks
+        assert failed.value.restored is restored, after_start
 
     def test_an_undone_replacement_gets_a_clean_stop_before_it_is_removed(self, markers, fast, monkeypatch):
         signal = {"pattern": "fatal", "state": "failing"}
@@ -1331,6 +1388,62 @@ class TestDecisions:
         state = _Hooks(answer)
         assert await _run(state, mode) == ("available" if mode == image_updates.NOTIFY else "skipped")
         assert not state.deploys
+
+    @pytest.mark.parametrize(
+        ("mode", "blocker", "deploy", "result"),
+        [
+            (image_updates.NOTIFY, "", None, image_updates.AVAILABLE),
+            (image_updates.AUTO, "it has a custom image", None, image_updates.SKIPPED),
+            (image_updates.AUTO, "", image_updates.DeployRefused("refused", rolled_back=False), image_updates.FAILED),
+        ],
+    )
+    async def test_a_row_of_a_check_never_lands_ahead_of_an_older_unsaved_one(self, mode, blocker, deploy, result):
+        # An update's row could not be saved; the database answers again during the next check.
+        state = _Hooks(_answer(), blocker=blocker, deploy=deploy)
+        hooks = state.hooks()
+        save, fails = hooks.record, [1]
+
+        async def record(wid, slug, row, **facts):
+            if fails:
+                fails.pop()
+                raise RuntimeError("database is locked")
+            await save(wid, slug, row, **facts)
+
+        hooks.record = record
+        image_updates._unsaved_rows[(1, "honeygain", "sha256:x", image_updates.UPDATED, 0)] = {"new_image": "sha256:x"}
+        await image_updates.update_service(hooks, 1, "honeygain", mode)
+        assert [(r, f["new_image"]) for r, f in state.rows] == [
+            (image_updates.UPDATED, "sha256:x"),
+            (result, "sha256:new"),
+        ]
+
+    @pytest.mark.parametrize(
+        ("mode", "blocker", "deploy", "queued"),
+        [
+            (image_updates.NOTIFY, "", None, False),
+            (image_updates.AUTO, "it has a custom image", None, False),
+            (image_updates.AUTO, "", image_updates.DeployRefused("refused", rolled_back=False), True),
+        ],
+    )
+    async def test_a_row_behind_one_that_still_cannot_be_saved_waits(self, mode, blocker, deploy, queued):
+        state = _Hooks(_answer(), blocker=blocker, deploy=deploy)
+        hooks = state.hooks()
+        save, down = hooks.record, [True]
+
+        async def record(wid, slug, row, **facts):
+            if down[0]:
+                raise RuntimeError("database is locked")
+            await save(wid, slug, row, **facts)
+
+        hooks.record = record
+        image_updates._unsaved_rows[(1, "honeygain", "sha256:x", image_updates.UPDATED, 0)] = {"new_image": "sha256:x"}
+        await image_updates.update_service(hooks, 1, "honeygain", mode)
+        assert not state.rows
+        down[0] = False
+        await image_updates.flush_all(hooks)
+        # A notice is announced again by the next check; a failure waits behind the older row.
+        expected = [(image_updates.UPDATED, "sha256:x")] + ([(image_updates.FAILED, "sha256:new")] if queued else [])
+        assert [(r, f["new_image"]) for r, f in state.rows] == expected
 
     async def test_an_app_turned_off_during_the_run_is_not_checked(self):
         state = _Hooks(_answer(running="sha256:new"))
@@ -2133,6 +2246,36 @@ class TestTheDashboardSide:
         # Tried again on the next rebuild, then marked pushed once a push stood.
         assert push.await_count == 2 and alert.await_count == 2
 
+    async def test_a_push_nothing_took_is_tried_again_on_the_next_tick(self, db, monkeypatch):
+        from app import main
+
+        await database.init_db()
+        await database.record_image_update(1, "honeygain", "restore_failed", new_image="sha256:b", detail="x")
+        monkeypatch.setattr(main, "_image_update_bell_loaded", False)
+        push = AsyncMock(side_effect=[False, True, True])
+        spawned = []
+
+        async def tick():
+            # Not the daily hour: a tick only rebuilds the bell when it is not loaded.
+            await main._image_update_tick()
+            while spawned:
+                await spawned.pop()
+
+        with (
+            patch.object(main.database, "list_workers", AsyncMock(return_value=[{"id": 1, "name": "alpha"}])),
+            patch.object(main.database, "record_alert", AsyncMock(return_value=7)),
+            patch.object(main, "_collector_alerts", []),
+            patch.object(main, "_spawn", spawned.append),
+            patch.object(main, "_push_alert", push),
+            patch.object(main, "_run_image_updates", AsyncMock(return_value={})),
+        ):
+            await tick()
+            await tick()
+            assert push.await_count == 2
+            # Once a push stood, later ticks leave it alone.
+            await tick()
+            assert push.await_count == 2
+
     def test_the_bell_texts_name_the_dashboard_and_what_happened(self):
         from app import main
 
@@ -2476,6 +2619,12 @@ class TestImageCheckEndpoint:
         out = log_redaction.redact_urls("pull from Http://ME:hunter2@registry.example/x?X=1 failed")
         assert "hunter2" not in out and "X=1" not in out and "registry.example/x" in out
 
+    def test_a_password_with_an_apostrophe_is_redacted(self):
+        from app import log_redaction
+
+        out = log_redaction.redact_urls("pull from http://me:pa'ss@registry.example/x failed")
+        assert "pa'ss" not in out and "registry.example/x" in out
+
     def test_an_older_workers_pull_error_reaches_the_history_without_its_login(self):
         from fastapi import HTTPException
 
@@ -2566,6 +2715,7 @@ class TestCustomServiceBlocker:
         image_volumes=(),
         reported_id="abc123def456",
         live_id="abc123def456" + "0" * 52,
+        hostname=None,
     ):
         from app import custom_services, main
 
@@ -2576,6 +2726,7 @@ class TestCustomServiceBlocker:
             "env": deployed_env or {},
             "command": made_with["command"],
             "instances": instances,
+            "hostname": hostname,
         }
         shape = {
             "image": made_with["image"],
@@ -2659,6 +2810,14 @@ class TestCustomServiceBlocker:
         # Control: an edited template is still a saved value not deployed yet.
         edited = {**saved, "env": [{"key": "NAME", "value": "node-{hostname}"}]}
         assert "not deployed yet" in await self._blocker(monkeypatch, edited, made, deployed_env={"NAME": legacy})
+
+    async def test_a_custom_app_deployed_with_its_own_hostname_is_left_to_the_owner(self, monkeypatch):
+        # The blank redeploy sends no hostname: the new container would lose "node-a".
+        made = {"image": "example/mine:latest", "command": "", "data_path": ""}
+        saved = {"name": "Mine", "image": "example/mine:latest", "command": "", "data_path": ""}
+        assert "own hostname" in await self._blocker(monkeypatch, saved, made, hostname="node-a")
+        # Control: one deployed without a hostname is updated.
+        assert await self._blocker(monkeypatch, saved, made, hostname=None) == ""
 
     async def test_data_in_an_image_volume_outside_the_data_path_is_left_to_the_owner(self, monkeypatch):
         # The new container would get an empty anonymous volume, and the old one
