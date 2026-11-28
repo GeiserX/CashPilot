@@ -777,6 +777,40 @@ class TestCheckPeriod:
         assert old.start.called and looks
         assert failed.value.restored is restored, after_start
 
+    @pytest.mark.parametrize(
+        ("counts", "gone_at", "restored"),
+        [
+            # Docker restarted it before the first look, and then it stayed up.
+            ([0, 1, 1, 1, 1], None, False),
+            # It ran at the first look, then Docker no longer knew it.
+            ([0, 0, 0, 0, 0], 2, False),
+            # Control: it stays up with no restart.
+            ([0, 0, 0, 0, 0], None, True),
+        ],
+    )
+    def test_an_old_container_restarted_early_or_gone_later_is_not_back(
+        self, markers, fast, monkeypatch, counts, gone_at, restored
+    ):
+        signal = {"pattern": "fatal", "state": "failing"}
+        monkeypatch.setattr(orchestrator, "get_service", lambda slug: {"docker": {"health_signals": [signal]}})
+        old, docker = _docker()
+        docker.created.logs.return_value = b"fatal\n"
+        looks = []
+
+        def reload():
+            if not old.start.called:
+                return
+            looks.append(1)
+            if gone_at is not None and len(looks) > gone_at:
+                raise orchestrator.NotFound("no such container")
+            old.status = "running"
+            old.attrs = {"State": {"Status": "running"}, "RestartCount": counts[min(len(looks), len(counts)) - 1]}
+
+        old.reload.side_effect = reload
+        with pytest.raises(orchestrator.ImageUpdateFailed) as failed:
+            _deploy(docker, old, settle_seconds=0.01)
+        assert failed.value.restored is restored, (counts, gone_at)
+
     def test_an_undone_replacement_gets_a_clean_stop_before_it_is_removed(self, markers, fast, monkeypatch):
         signal = {"pattern": "fatal", "state": "failing"}
         monkeypatch.setattr(orchestrator, "get_service", lambda slug: {"docker": {"health_signals": [signal]}})
@@ -1437,8 +1471,10 @@ class TestDecisions:
 
         hooks.record = record
         image_updates._unsaved_rows[(1, "honeygain", "sha256:x", image_updates.UPDATED, 0)] = {"new_image": "sha256:x"}
-        await image_updates.update_service(hooks, 1, "honeygain", mode)
+        outcome = await image_updates.update_service(hooks, 1, "honeygain", mode)
         assert not state.rows
+        # A notice not written answers nothing in the bell.
+        assert outcome == ("failed" if queued else "deferred")
         down[0] = False
         await image_updates.flush_all(hooks)
         # A notice is announced again by the next check; a failure waits behind the older row.
@@ -2275,6 +2311,19 @@ class TestTheDashboardSide:
             # Once a push stood, later ticks leave it alone.
             await tick()
             assert push.await_count == 2
+
+    async def test_a_deferred_notice_does_not_reopen_an_answered_one(self, db):
+        from app import main
+
+        await database.init_db()
+        await database.record_image_update(1, "honeygain", "available", new_image="sha256:a")
+        row = await database.newest_image_update(1, "honeygain")
+        workers = AsyncMock(return_value=[{"id": 1, "name": "alpha"}])
+        with patch.object(main.database, "list_workers", workers), patch.object(main, "_collector_alerts", []):
+            for outcome, shown in (("deferred", False), ("available", True)):
+                await database.set_config(main._IMAGE_UPDATE_CLEARED_KEY, json.dumps({"1|honeygain": row["id"]}))
+                await main._refresh_image_update_bell({1: {"honeygain": outcome}})
+                assert ("1|honeygain" in main._image_update_bell) is shown, outcome
 
     def test_the_bell_texts_name_the_dashboard_and_what_happened(self):
         from app import main

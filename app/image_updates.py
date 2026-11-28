@@ -217,19 +217,21 @@ async def flush_all(hooks: Hooks) -> int:
     return written
 
 
-async def _record_now(hooks: Hooks, worker_id: int, slug: str, result: str, facts: dict[str, str]) -> None:
+async def _record_now(hooks: Hooks, worker_id: int, slug: str, result: str, facts: dict[str, str]) -> bool:
     """Write a row of a check that changed no container, never ahead of an older unsaved row of this service.
 
     Behind one that still cannot be saved, a notice (AVAILABLE, SKIPPED) is
     not written: the next check announces it again. A FAILED row is not, so it
-    waits in memory behind the older rows (_record_change).
+    waits in memory behind the older rows (_record_change). False when the
+    row was left for later: a notice not written must not answer the bell.
     """
     await _flush_rows(hooks, worker_id, slug)
     if any(k[:2] == (worker_id, slug) for k in _unsaved_rows):
         if result == FAILED:
             await _record_change(hooks, worker_id, slug, result, facts)
-        return
+        return False
     await hooks.record(worker_id, slug, result, **facts)
+    return True
 
 
 async def _announced(hooks: Hooks, worker_id: int, slug: str, new_id: str, result: str) -> bool:
@@ -291,8 +293,11 @@ async def update_service(hooks: Hooks, worker_id: int, slug: str, mode: str) -> 
     if await hooks.seen(worker_id, slug, new_id, HOLDS):
         return "held"
     if mode == NOTIFY:
-        if not await _announced(hooks, worker_id, slug, new_id, AVAILABLE):
-            await _record_now(hooks, worker_id, slug, AVAILABLE, facts)
+        if not await _announced(hooks, worker_id, slug, new_id, AVAILABLE) and not await _record_now(
+            hooks, worker_id, slug, AVAILABLE, facts
+        ):
+            # Not written: the bell keeps what it shows, and the next check announces it.
+            return "deferred"
         return "available"
     why = await hooks.blocker(worker_id, slug, answer)
     if not why and any(c.get("status") != "running" for c in copies):
@@ -304,8 +309,10 @@ async def update_service(hooks: Hooks, worker_id: int, slug: str, mode: str) -> 
         # the box running two builds of it under one undone result.
         why = f"it runs {len(copies)} copies here, and only a single copy is updated by itself"
     if why:
-        if not await _announced(hooks, worker_id, slug, new_id, SKIPPED):
-            await _record_now(hooks, worker_id, slug, SKIPPED, {**facts, "detail": why})
+        if not await _announced(hooks, worker_id, slug, new_id, SKIPPED) and not await _record_now(
+            hooks, worker_id, slug, SKIPPED, {**facts, "detail": why}
+        ):
+            return "deferred"
         return "skipped"
     expected = {str(c.get("instance") or 1): str(c.get("container_id") or "") for c in copies}
     try:
@@ -316,8 +323,10 @@ async def update_service(hooks: Hooks, worker_id: int, slug: str, mode: str) -> 
         if exc.mode != NOTIFY:
             return "off"
         # Notify only now: the build is announced as Notify only announces it.
-        if not await _announced(hooks, worker_id, slug, new_id, AVAILABLE):
-            await _record_now(hooks, worker_id, slug, AVAILABLE, facts)
+        if not await _announced(hooks, worker_id, slug, new_id, AVAILABLE) and not await _record_now(
+            hooks, worker_id, slug, AVAILABLE, facts
+        ):
+            return "deferred"
         return "available"
     except DeployRefused as exc:
         result = RESTORE_FAILED if exc.restore_failed else ROLLED_BACK

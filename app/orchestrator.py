@@ -2059,12 +2059,29 @@ def _stays_running(container: Any) -> str | None:
     two looks. A look Docker does not answer is not counted; none answered is
     not confirmed.
     """
-    base: int | None = None
+
+    def restarts() -> int:
+        attrs = container.attrs if isinstance(getattr(container, "attrs", None), dict) else {}
+        try:
+            return int(attrs.get("RestartCount") or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    # The count right after the start: a restart before the first look counts too.
+    try:
+        container.reload()
+    except NotFound:
+        return "is gone"
+    except Exception:  # noqa: BLE001 - the count from before the start is the best known
+        pass
+    base = restarts()
     answered = False
     for _ in range(_RESTART_LOOKS):
         time.sleep(_RESTART_LOOK_STEP_SECONDS)
         try:
             container.reload()
+        except NotFound:
+            return "is gone"
         except Exception:  # noqa: BLE001 - the next look tries again
             continue
         answered = True
@@ -2073,13 +2090,7 @@ def _stays_running(container: Any) -> str | None:
         status = str(getattr(container, "status", "") or state.get("Status") or "")
         if status != "running" or state.get("Restarting") is True:
             return f"stopped again ({status or 'state unknown'})"
-        try:
-            count = int(attrs.get("RestartCount") or 0)
-        except (TypeError, ValueError):
-            count = 0
-        if base is None:
-            base = count
-        elif count > base:
+        if restarts() > base:
             return "Docker restarted it, so it does not stay up"
     return None if answered else "Docker did not show it running"
 
