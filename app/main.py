@@ -8683,7 +8683,8 @@ def _mask(text: Any, secrets_: list[str]) -> Any:
     if isinstance(text, dict):
         # A refusal's "error" is the worker's own fixed code, never a secret: a
         # short login inside it would turn it into a code the UI does not know.
-        return {key: value if key == "error" else _mask(value, secrets_) for key, value in text.items()}
+        # Its "needs" are tick keys, checked as such (_safe_worker_detail), for the same reason.
+        return {key: value if key in ("error", "needs") else _mask(value, secrets_) for key, value in text.items()}
     if isinstance(text, list):
         return [_mask(value, secrets_) for value in text]
     if not isinstance(text, str):
