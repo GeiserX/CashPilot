@@ -8985,7 +8985,7 @@ async def _proxied_earner(
 ) -> dict[str, Any]:
     """The earner spec of a proxied copy on ``worker_id``, in the image for its arch.
 
-    Raises ValueError when the copy cannot get device ids of its own.
+    Raises proxies.CopyRefused (a ValueError) when the copy cannot get device ids of its own.
     """
     earner = proxies.earner_spec(recorded, docker_conf, proxy_id)
     if not recorded.get("custom_image") and isinstance(docker_conf.get("image_by_arch"), dict):
@@ -9187,8 +9187,16 @@ async def api_proxied_copy_needs(
         if recorded:
             try:
                 volumes = list(proxies.copy_volumes(recorded, proxy_id))
-            except ValueError as exc:
+            except proxies.CopyRefused as exc:
                 refusal = f"{svc.get('name') or slug}: {exc}"
+            except Exception as exc:  # noqa: BLE001 - a malformed record: its text is not ours to show
+                logger.warning(
+                    "Could not read the volumes of %s's record on worker %s: %s",
+                    slug,
+                    worker_id,
+                    log_redaction.redact(str(exc)),
+                )
+                refusal = t("api.deploy_worker_first_proxied_copy", name=svc.get("name") or slug)
         else:
             volumes = proxies.copy_volume_names(svc, proxy_id)
     risk = (svc.get("requirements") or {}).get("proxy_risk")
@@ -9245,8 +9253,19 @@ async def api_add_proxied_copy(
     docker_conf = svc.get("docker") or {}
     try:
         earner = await _proxied_earner(recorded, docker_conf, worker_id, proxy_id)
-    except ValueError as exc:
+    except proxies.CopyRefused as exc:
         raise HTTPException(status_code=400, detail=f"{svc.get('name') or slug}: {exc}") from exc
+    except ValueError as exc:
+        # A malformed record: its text is not ours to show.
+        logger.warning(
+            "Could not build the copy of %s from its record on worker %s: %s",
+            slug,
+            worker_id,
+            log_redaction.redact(str(exc)),
+        )
+        raise HTTPException(
+            status_code=400, detail=t("api.deploy_worker_first_proxied_copy", name=svc.get("name") or slug)
+        ) from None
     # A copy keeps its own wallet or node identity once it has run, so the worker
     # checks it as a direct deploy (_validate_critical_spec): on another image it
     # runs only with the owner's password, asked here before anything is recorded.
