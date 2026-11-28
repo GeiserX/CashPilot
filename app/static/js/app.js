@@ -5717,14 +5717,24 @@ const CP = (() => {
       if (expired.length) say('credential-health-card', t('app.set.idx.health_expired', { n: expired.length }), 'fail');
       else if (soon.length) say('credential-health-card', t('app.set.idx.health_soon', { n: soon.length }), 'warn');
       else say('credential-health-card', t('app.set.idx.health', { n: health.length }), 'ok');
+      // One row per login, not per field: an email and a password the provider
+      // turned down are one thing to fix.
+      const logins = new Map();
       for (const row of [...expired, ...soon]) {
+        const key = `${row.status}|${row.service}`;
+        if (!logins.has(key)) logins.set(key, { ...row, fields: [] });
+        const login = logins.get(key);
+        if (row.field) login.fields.push(String(row.field).replace(/_/g, ' '));
+        if (row.expires_at && (!login.expires_at || row.expires_at < login.expires_at)) login.expires_at = row.expires_at;
+      }
+      for (const row of logins.values()) {
         const name = _collectorNames[row.service] || row.service;
         const gone = row.status === 'likely_expired';
         const date = row.expires_at
           ? new Date(row.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
         rows.push({ tone: gone ? 'fail' : 'warn', tag: gone ? t('app.set.tag.fix') : t('app.set.tag.soon'),
           what: gone ? t('app.set.attn.login_expired', { name }) : t('app.set.attn.login_soon', { name }),
-          where: String(row.field || '').replace(/_/g, ' '),
+          where: joinAnd(row.fields),
           why: gone ? t('app.set.attn.login_expired_why')
             : (date ? t('app.set.attn.login_soon_date', { date }) : t('app.set.attn.login_soon_why')),
           label: t('app.set.attn.login_do'), href: `#collector-${row.service}`, open: row.service });
