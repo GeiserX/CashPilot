@@ -300,8 +300,8 @@ there is a `v1.20.2`, so it cannot become wallpaper.
 ## Notifications
 
 Alerts reach you in two ways: the bell in the top bar, and pushes to the
-channels you set with `CASHPILOT_NTFY_URL`, `CASHPILOT_WEBHOOK_URL` or the two
-`CASHPILOT_TELEGRAM_*` variables. With no channel set, the bell is the only
+channels you set with `CASHPILOT_NTFY_URL`, `CASHPILOT_WEBHOOK_URL`, or
+`CASHPILOT_TELEGRAM_BOT_TOKEN` with `CASHPILOT_TELEGRAM_CHAT_ID`. With no channel set, the bell is the only
 place alerts show. The owner chooses what interrupts the household in
 **Settings** > **Notifications**. These choices change only the bell number and
 the pushes. The bell list and the Dashboard always show every problem.
