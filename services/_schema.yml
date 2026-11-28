@@ -443,8 +443,7 @@
 #   window, a balance that expires, a dormancy clock. Shown in the dashboard's "Money
 #   waiting" panel and pushed (app/obligations.py, docs/reminders.md). A rule with a
 #   fixed date also shows in the dashboard bell, to every user of the service (deployed,
-#   external, a saved credential, or a balance), from its first warning until the
-#   date passes. Encode only a
+#   external, or a balance), from its first warning until the date passes. Encode only a
 #   rule the provider's own terms or docs state, with a signal CashPilot already has.
 #   A bad entry is dropped with a warning and the service still loads; CI fails on it.
 #   - id: claim-stage2-usdc        # kebab-case, unique in the file. NEVER rename it:

@@ -52,7 +52,7 @@ says why it runs then.
 ## Which services it covers
 
 A reminder applies to a service you use: one that is deployed, one you set up
-as external in Settings, one with a saved credential, or an app a phone
+as external in Settings (saving its credentials does that), or an app a phone
 reports. A service you removed still counts while it holds a balance, because
 the inactivity clocks start when it stops. Custom services and discontinued
 services get no reminders.
