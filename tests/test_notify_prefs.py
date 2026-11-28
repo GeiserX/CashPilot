@@ -210,6 +210,41 @@ class TestPushGate:
             assert self._push("flatline")[0].await_count == 0
             assert self._push("collector", urgent=True)[0].await_count == 1
 
+    def test_a_held_worker_push_leaves_no_floor_and_the_next_outage_pushes(self, monkeypatch):
+        """The floor is armed before the push. A push the settings hold back
+        must release it, or the next outage stays silent for six hours after
+        the owner turns Fleet pushes back on."""
+        from app import main
+
+        monkeypatch.setattr(main, "_worker_last_offline_push", {})
+        monkeypatch.setattr(main, "_collector_alerts", [])
+        send = AsyncMock(return_value=1)
+        box = {"client_id": "box-a", "name": "box-a"}
+
+        async def outage():
+            spawned = []
+            with patch.object(main, "_spawn", side_effect=spawned.append):
+                await main._raise_worker_offline_alert(box)
+            for coro in spawned:
+                await coro
+
+        s = notify_prefs.defaults()
+        s["kinds"]["fleet"]["push"] = False
+        notify_prefs.set_current(s)
+        with (
+            patch.object(main.notify, "send", send),
+            patch.object(main.notify, "is_enabled", return_value=True),
+        ):
+            asyncio.run(outage())
+            assert send.await_count == 0
+            assert "box-a" not in main._worker_last_offline_push
+
+            # The box comes back, then goes down again with Fleet pushes on.
+            asyncio.run(database.clear_alerts("worker", "box-a"))
+            notify_prefs.set_current(notify_prefs.defaults())
+            asyncio.run(outage())
+        assert send.await_count == 1
+
     def test_reminders_turned_off_push_nothing(self):
         from app import main
         from app.obligations import Evaluation

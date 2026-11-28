@@ -5687,7 +5687,6 @@ const CP = (() => {
     loadIdentities();
     loadEncryptionKey();
     loadEarnerSecrets();
-    loadNotifications();
     try {
       const [config, envInfo, collectorsMeta] = await Promise.all([
         api('/api/config'),
@@ -5905,12 +5904,20 @@ const CP = (() => {
         let_through: let_ ? let_.value : 'alerts',
       },
     };
+    // The reply redraws the form, so no edit may start while the save runs.
+    const box = document.getElementById('notify-container');
+    const saveBtn = document.querySelector('[data-action="saveNotifications"]');
+    if (box) box.inert = true;
+    if (saveBtn) saveBtn.disabled = true;
     try {
       const view = await api('/api/notifications', { method: 'PUT', body });
       renderNotifications(view);
       if (status) status.textContent = t('settings.notify.saved', { time: new Date().toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) });
     } catch (err) {
       if (status) status.textContent = t('settings.notify.save_failed', { error: err.message });
+    } finally {
+      if (box) box.inert = false;
+      if (saveBtn) saveBtn.disabled = false;
     }
   }
 
@@ -7539,6 +7546,9 @@ const CP = (() => {
         break;
       case 'settings': {
         loadSettings();
+        // Once, here, not in loadSettings: a credential save or clear calls
+        // loadSettings again, and that must not redraw unsaved Notifications edits.
+        loadNotifications();
         const restoreFile = document.getElementById('restore-file');
         if (restoreFile) restoreFile.addEventListener('change', restoreFileChanged);
         // Auto-open collector section if ?highlight= param present
