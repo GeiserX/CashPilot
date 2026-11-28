@@ -983,14 +983,14 @@ kryptex-quantus.referral.bonus.referrer:
   text: "20% thu nhập pool của Kryptex từ người dùng được giới thiệu"
   source: "de0f80ea1cd2"
 kryptex-quantus.requirements.note:
-  text: "Linux amd64, an NVIDIA GPU from Pascal (GTX 1000), Turing or newer, and NVIDIA Container Toolkit. Volta (V100, TITAN V) does not work."
-  source: "000000000000"
+  text: "Linux amd64, một GPU NVIDIA Pascal (GTX 1000), Turing trở lên, và NVIDIA Container Toolkit. Volta (V100, TITAN V) không hoạt động."
+  source: "799f0e752e4f"
 kryptex-quantus.requirements.hosting_note:
   text: "Máy này báo cáo là kết nối máy chủ thuê. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, bao gồm Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi dựa vào ước tính lợi nhuận."
   source: "8896f33e3cc8"
 kryptex-quantus.mining.pool_fee_note:
-  text: "KRig charges a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Quantus PROP pool fee. Withdrawal fees vary by method."
-  source: "000000000000"
+  text: "KRig thu phí thợ đào 0% trên Kryptex Pool. Kryptex liệt kê riêng phí pool Quantus PROP là 3%. Phí rút tiền thay đổi theo phương thức."
+  source: "ea88d461ceae"
 kryptex-quantus.disclosure.sells:
   text: "điện toán"
   source: "b04a12f6483e"
@@ -1013,8 +1013,8 @@ kryptex-quantus.rating.cons.1.text:
   text: "Mức rút tối thiểu và phí thay đổi theo phương thức."
   source: "05d8f85527c7"
 kryptex-quantus.rating.cons.2.text:
-  text: "Kryptex keeps 3% of Quantus rewards as its pool fee."
-  source: "000000000000"
+  text: "Kryptex giữ 3% phần thưởng Quantus làm phí pool."
+  source: "05e578e10064"
 kryptex-quantus.rating.pros.0.text:
   text: "Giấy phép của KRig cho phép tải bản phát hành và chạy nó từ phần mềm đào."
   source: "c710f405be6f"

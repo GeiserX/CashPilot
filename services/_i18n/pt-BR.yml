@@ -983,14 +983,14 @@ kryptex-quantus.referral.bonus.referrer:
   text: "20% da receita do pool da Kryptex vinda dos usuários indicados"
   source: "de0f80ea1cd2"
 kryptex-quantus.requirements.note:
-  text: "Linux amd64, an NVIDIA GPU from Pascal (GTX 1000), Turing or newer, and NVIDIA Container Toolkit. Volta (V100, TITAN V) does not work."
-  source: "000000000000"
+  text: "Linux amd64, uma GPU NVIDIA Pascal (GTX 1000), Turing ou mais recente e o NVIDIA Container Toolkit. Volta (V100, TITAN V) não funciona."
+  source: "799f0e752e4f"
 kryptex-quantus.requirements.hosting_note:
   text: "Esta máquina informa uma conexão de hospedagem. Confira os termos do seu provedor antes de minerar. Alguns provedores, incluindo a Hetzner Cloud, proíbem isso. Confira o seu custo real de energia antes de confiar em uma estimativa de lucro."
   source: "8896f33e3cc8"
 kryptex-quantus.mining.pool_fee_note:
-  text: "KRig charges a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Quantus PROP pool fee. Withdrawal fees vary by method."
-  source: "000000000000"
+  text: "O KRig cobra 0% de taxa de minerador no Kryptex Pool. A Kryptex informa uma taxa separada de 3% para o pool Quantus PROP. As taxas de saque variam conforme o método."
+  source: "ea88d461ceae"
 kryptex-quantus.disclosure.sells:
   text: "computação"
   source: "b04a12f6483e"
@@ -1013,8 +1013,8 @@ kryptex-quantus.rating.cons.1.text:
   text: "Os mínimos e as taxas de saque variam conforme o método."
   source: "05d8f85527c7"
 kryptex-quantus.rating.cons.2.text:
-  text: "Kryptex keeps 3% of Quantus rewards as its pool fee."
-  source: "000000000000"
+  text: "A Kryptex fica com 3% das recompensas de Quantus como taxa do pool."
+  source: "05e578e10064"
 kryptex-quantus.rating.pros.0.text:
   text: "A licença do KRig permite baixar a versão publicada e executá-la a partir de um software de mineração."
   source: "c710f405be6f"
