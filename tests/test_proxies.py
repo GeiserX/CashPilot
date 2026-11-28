@@ -2608,7 +2608,7 @@ class TestReducedIsolation:
         assert clash["refusal"] and f"d-p{pid}" in clash["refusal"] and clash["volumes"] == []
         assert unrecorded["volumes"] == [f"bitping-data-p{pid}"], "no record: the catalog's names"
 
-    def test_a_malformed_record_shows_no_exception_text(self, db):
+    def test_a_malformed_record_shows_no_exception_text(self, db, caplog):
         """A plain ValueError from a damaged record (here a mount that is no mapping) reached the response as it was."""
         svc = {
             "slug": "honeygain",
@@ -2638,7 +2638,12 @@ class TestReducedIsolation:
                     )
             return needs, refused.value
 
-        needs, refused = _run(go)
+        with caplog.at_level(logging.WARNING, logger="app.main"):
+            needs, refused = _run(go)
+        logged = [
+            r.getMessage() for r in caplog.records if "Honeygain" in r.getMessage() or "honeygain" in r.getMessage()
+        ]
+        assert len(logged) == 2 and all("(ValueError)" in m and "dictionary" not in m for m in logged), logged
         assert needs["refusal"] == "Deploy Honeygain on this worker first; the proxied copy runs with its settings."
         assert refused.status_code == 400 and refused.detail == needs["refusal"]
         assert "dictionary" not in needs["refusal"] and "sequence" not in str(refused.detail)

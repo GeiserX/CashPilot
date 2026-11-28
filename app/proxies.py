@@ -343,16 +343,22 @@ def copy_volumes(recorded: dict[str, Any], proxy_id: int) -> dict[str, dict[str,
     one makes the copy a new device, as its renamed device id does. Raises
     CopyRefused for a host folder, which refusal() turns away before, and for
     a name the original already mounts: the two would share that volume."""
+    if why := copy_volumes_refusal(recorded, proxy_id):
+        raise CopyRefused(why)
+    return {f"{source}-p{proxy_id}": dict(mount) for source, mount in (recorded.get("volumes") or {}).items()}
+
+
+def copy_volumes_refusal(recorded: dict[str, Any], proxy_id: int) -> str | None:
+    """Why copy_volumes refuses ``recorded``, in our words, or None: a host folder, or a
+    copy volume name the original already mounts. A malformed record still raises."""
     recorded_volumes = recorded.get("volumes") or {}
-    out: dict[str, dict[str, str]] = {}
-    for source, mount in recorded_volumes.items():
+    for source in recorded_volumes:
         if _host_folder(str(source)):
-            raise CopyRefused(t("err.proxies.copy_host_folder"))
+            return t("err.proxies.copy_host_folder")
         name = f"{source}-p{proxy_id}"
         if name in recorded_volumes:
-            raise CopyRefused(t("err.proxies.copy_volume_taken", volume=name))
-        out[name] = dict(mount)
-    return out
+            return t("err.proxies.copy_volume_taken", volume=name)
+    return None
 
 
 def copy_device_id(device_id: str, proxy_id: int, pattern: str | None = None) -> str:

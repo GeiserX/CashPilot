@@ -9113,16 +9113,17 @@ async def api_proxied_copy_needs(
     if not refusal:
         recorded = await database.get_deployment_spec(slug, worker_id=worker_id) if worker_id is not None else None
         if recorded:
+            # The refusal is read, not caught: an exception's text is not ours to
+            # show, and a malformed record's may carry its values, so only its
+            # type is logged.
             try:
-                volumes = list(proxies.copy_volumes(recorded, proxy_id))
-            except proxies.CopyRefused as exc:
-                refusal = f"{svc.get('name') or slug}: {exc}"
-            except Exception as exc:  # noqa: BLE001 - a malformed record: its text is not ours to show
+                if why := proxies.copy_volumes_refusal(recorded, proxy_id):
+                    refusal = f"{svc.get('name') or slug}: {why}"
+                else:
+                    volumes = list(proxies.copy_volumes(recorded, proxy_id))
+            except Exception as exc:  # noqa: BLE001 - a malformed record
                 logger.warning(
-                    "Could not read the volumes of %s's record on worker %s: %s",
-                    slug,
-                    worker_id,
-                    log_redaction.redact(str(exc)),
+                    "Could not read the volumes of %s's record on worker %s (%s)", slug, worker_id, type(exc).__name__
                 )
                 refusal = t("api.deploy_worker_first_proxied_copy", name=svc.get("name") or slug)
         else:
@@ -9184,12 +9185,10 @@ async def api_add_proxied_copy(
     except proxies.CopyRefused as exc:
         raise HTTPException(status_code=400, detail=f"{svc.get('name') or slug}: {exc}") from exc
     except ValueError as exc:
-        # A malformed record: its text is not ours to show.
+        # A malformed record: its text is not ours to show, and may carry its
+        # values, so only its type is logged.
         logger.warning(
-            "Could not build the copy of %s from its record on worker %s: %s",
-            slug,
-            worker_id,
-            log_redaction.redact(str(exc)),
+            "Could not build the copy of %s from its record on worker %s (%s)", slug, worker_id, type(exc).__name__
         )
         raise HTTPException(
             status_code=400, detail=t("api.deploy_worker_first_proxied_copy", name=svc.get("name") or slug)
