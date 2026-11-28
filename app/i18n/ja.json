@@ -1167,6 +1167,10 @@
     "text": "収益のインポートには、このワーカー自身のキーが必要です。先にハートビートを送って参加を完了してから、再試行してください。",
     "source": "b19fecc0cc7d"
   },
+  "api.income_format_unknown": {
+    "text": "format must be one of {formats}.",
+    "source": "000000000000"
+  },
   "api.instance_must_between_1": {
     "text": "instance は 1 から {max_instances} の間である必要があります",
     "source": "c126e4d14c89"
@@ -10283,9 +10287,29 @@
     "text": "終了日",
     "source": "14303aa0c4a0"
   },
+  "payouts.income.format": {
+    "text": "Format",
+    "source": "000000000000"
+  },
+  "payouts.income.format_cashpilot": {
+    "text": "CashPilot CSV (all rows)",
+    "source": "000000000000"
+  },
+  "payouts.income.format_koinly_accrual": {
+    "text": "Koinly universal: earnings (accrual basis)",
+    "source": "000000000000"
+  },
+  "payouts.income.format_koinly_cash": {
+    "text": "Koinly universal: payouts (cash basis)",
+    "source": "000000000000"
+  },
   "payouts.income.last_year": {
     "text": "昨年",
     "source": "5822754796c6"
+  },
+  "payouts.income.not_tax_advice_html": {
+    "text": "This export is not tax advice. Check the rules where you file. <a href=\"https://geiserx.github.io/CashPilot/income-export/#koinly-file\" target=\"_blank\" rel=\"noopener\">How the Koinly file works</a>.",
+    "source": "000000000000"
   },
   "payouts.income.retention": {
     "text": "古い収益の読み取り値は削除されている可能性があります。過去の年は不完全な場合があります。",

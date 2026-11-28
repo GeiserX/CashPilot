@@ -81,7 +81,7 @@
   </details>
 </section>
 
-<section class="income-export" aria-labelledby="income-export-title">
+<section class="income-export" id="income-export" aria-labelledby="income-export-title">
   <div class="block-head">
     <h2 class="block-title" id="income-export-title">{{ t('payouts.income.title') }}</h2>
   </div>
@@ -89,6 +89,7 @@
     {{ t('payouts.income.basis_html') }}
   </p>
   <p class="income-export-note">{{ t('payouts.income.retention') }}</p>
+  <p class="income-export-note">{{ t('payouts.income.not_tax_advice_html') }}</p>
   <form class="income-export-form" method="get" action="/api/earnings/income.csv">
     <label>
       <span class="form-label">{{ t('payouts.income.start') }}</span>
@@ -102,6 +103,14 @@
       <span class="form-label">{{ t('payouts.income.currency') }}</span>
       <select class="form-input" name="currency" id="income-currency">
         <option value="USD">USD</option>
+      </select>
+    </label>
+    <label>
+      <span class="form-label">{{ t('payouts.income.format') }}</span>
+      <select class="form-input" name="format">
+        <option value="cashpilot">{{ t('payouts.income.format_cashpilot') }}</option>
+        <option value="koinly-cash">{{ t('payouts.income.format_koinly_cash') }}</option>
+        <option value="koinly-accrual">{{ t('payouts.income.format_koinly_accrual') }}</option>
       </select>
     </label>
     <button type="button" class="btn btn-ghost" data-income-range="this">{{ t('payouts.income.this_year') }}</button>

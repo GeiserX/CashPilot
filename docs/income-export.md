@@ -1,6 +1,14 @@
 # Income export for taxes
 
-Open **Payouts**, find **Income for taxes**, and select a date range and currency. **This year** runs through today, and **Last year** covers the previous calendar year. Leave the dates blank to export the available history through today. CashPilot uses UTC dates and includes both ends of the range.
+Open **Payouts**, find **Income for taxes**, and select a date range, a currency and a format. **This year** runs through today, and **Last year** covers the previous calendar year. Leave the dates blank to export the available history through today. CashPilot uses UTC dates and includes both ends of the range.
+
+**Format** has three choices:
+
+- **CashPilot CSV (all rows).** Every earned, accrued and payout row, with the columns below.
+- **Koinly universal: payouts (cash basis).** A file that Koinly imports as it is. It has one row per confirmed payout. See [Koinly file](#koinly-file).
+- **Koinly universal: earnings (accrual basis).** The same Koinly format, with earned and accrued income summed per month.
+
+This export is not tax advice. It records what CashPilot saw. The tax rules where you file decide what you must report and when.
 
 CashPilot deletes earnings readings 400 days after recording them. The CSV uses the history that remains, so a past year can contain only part of its earned or accrued income.
 
@@ -60,6 +68,40 @@ Frankfurter lists these currencies for the export. [Supported currencies](https:
 
 Choose USD if your currency is outside that list or Frankfurter is unavailable.
 
+## Koinly file
+
+The two Koinly formats use Koinly's Universal template. Koinly reads the columns by name. [Koinly Universal template](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
+
+```csv
+Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
+```
+
+The example uses invented amounts.
+
+| Column | What CashPilot writes |
+|---|---|
+| Date | UTC time as YYYY-MM-DD HH:mm:ss. A payout keeps its recorded time. A payout that you entered by hand reads 12:00:00. A monthly earnings row uses the day of its last reading at 00:00:00. |
+| Sent Amount, Sent Currency | Blank. Income is a deposit, so only the Received side is filled. |
+| Received Amount, Received Currency | The amount, and the coin as CashPilot recorded it. |
+| Fee Amount, Fee Currency | Blank. CashPilot does not record fees. |
+| Net Worth Amount, Net Worth Currency | The value in the currency you selected. If that rate is missing, the value is in USD. Both are blank when the coin had no price, and Koinly then uses its own price. |
+| Tag | mining for mining services, reward for DePIN services, and other income for bandwidth, storage and compute services. Koinly counts all three as income. |
+| Description | CashPilot, the service ID, and the payout method or the dates that the row covers. |
+| TxHash | Blank. CashPilot does not record transaction hashes. |
+
+Koinly prices a tax report by the number of transactions in a tax year: up to 100, 1,000, 3,000 or 10,000. [Koinly tax plans](https://support.koinly.io/en/articles/9856841-tax-plans) Earnings readings arrive about once a day for each service, so one row per reading puts 10 services at about 3,650 rows a year. For this reason, the accrual file has one row for each month, service, coin and kind: about 120 rows a year for 10 services. Each reading gets the value of its own day before CashPilot adds it to the month. The month's total value is therefore the same as in the CashPilot CSV. Readings with no price go into a separate row for the month. The cost is the date: Koinly sees the coins arrive on the last reading day of the month. Use the CashPilot CSV if you must report each receipt on its own day.
+
+The cash file has one row for each confirmed payout. Payouts are usually far fewer than readings, so the cash basis keeps the transaction count lowest. Use it if your filing allows it.
+
+Each Koinly file holds one basis only, so one import cannot count the same money twice. Do not import both files into the same Koinly account. If Koinly already syncs the wallet that receives a payout, skip the cash file for that service: Koinly already has the deposit. Tag that deposit in Koinly instead.
+
+Koinly may refuse a tag on a fiat deposit, such as a USD payout to PayPal. It then does not count that row as income. Check Koinly's income report, and take fiat income from the CashPilot CSV if Koinly leaves it out.
+
+Import the file into a Koinly wallet as a custom CSV file. No Koinly account yet? You can sign up here: https://koinly.io/?via=FFF185D5. It is a referral link, and it costs you nothing.
+
 ## Import into another tool
 
 Convert the CSV to the tool's format before importing. Choose the rows for your accounting basis first. Skip payout rows for a wallet the tool already syncs.
@@ -76,7 +118,7 @@ Set Type to Income and Location to external. rotki also accepts Deposit, Withdra
 
 ### Koinly
 
-Use the Universal template's required columns.
+Choose a Koinly format in **Format**. See [Koinly file](#koinly-file). To map the CashPilot CSV by hand instead, use the Universal template's required columns.
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
