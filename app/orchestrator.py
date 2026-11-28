@@ -1621,7 +1621,7 @@ def deploy_raw(
             _restore_identity(name, identity_before, held_before)
             again: dict[str, bool] = {"restored": True}
             restored = "The previous container was not replaced and " + _start_again(
-                client, old, replaced_running, gated, name, joined=joined, outcome=again
+                client, old, replaced_running, gated, name, joined=joined, outcome=again, watch=settle_seconds > 0
             )
             # Put back means under its own name too: one left as <name>-replaced is
             # one the dashboard cannot find, so the owner has to step in.
@@ -1866,6 +1866,8 @@ def deploy_raw(
             gated=gated,
             joined=joined,
             outcome=undo,
+            # An image update reports the old container back only once it stays up.
+            watch=settle_seconds > 0,
         )
         if isinstance(exc, ImageUpdateFailed) and not undo["restored"]:
             exc.restored = False
@@ -2005,12 +2007,15 @@ def _start_again(
     *,
     joined: bool = False,
     outcome: dict[str, bool] | None = None,
+    watch: bool = False,
 ) -> str:
     """Start the previous container again if it ran, a gated one only behind a complete fence. Says how it is.
 
     One inside a proxy tunnel's namespace (``joined``) is never started here:
     the tunnel may have restarted meanwhile and not loaded its firewall yet.
     app/proxy_tunnel.py starts it once the tunnel says it is ready.
+    ``watch`` (an image update's undo) looks at it for a few seconds after the
+    start: one that stops or restarts at once is not back (_stays_running).
     """
     if not was_running:
         return "is stopped as it was."
@@ -2033,7 +2038,50 @@ def _start_again(
         if outcome is not None:
             outcome["restored"] = False
         return f"could not be started again ({exc})."
+    if watch and (problem := _stays_running(old)):
+        logger.warning("%s was started again but %s", name, problem)
+        if outcome is not None:
+            outcome["restored"] = False
+        return f"was started again but {problem}."
     return "is running again."
+
+
+#: Looks at a previous container started again by an image update's undo, and
+#: the seconds before each one (_stays_running).
+_RESTART_LOOKS = 4
+_RESTART_LOOK_STEP_SECONDS = 2.5
+
+
+def _stays_running(container: Any) -> str | None:
+    """Why ``container``, just started, is not running a few seconds later, or None when it is.
+
+    It must run at each look, and Docker must not have restarted it between
+    two looks. A look Docker does not answer is not counted; none answered is
+    not confirmed.
+    """
+    base: int | None = None
+    answered = False
+    for _ in range(_RESTART_LOOKS):
+        time.sleep(_RESTART_LOOK_STEP_SECONDS)
+        try:
+            container.reload()
+        except Exception:  # noqa: BLE001 - the next look tries again
+            continue
+        answered = True
+        attrs = container.attrs if isinstance(getattr(container, "attrs", None), dict) else {}
+        state = attrs.get("State") if isinstance(attrs.get("State"), dict) else {}
+        status = str(getattr(container, "status", "") or state.get("Status") or "")
+        if status != "running" or state.get("Restarting") is True:
+            return f"stopped again ({status or 'state unknown'})"
+        try:
+            count = int(attrs.get("RestartCount") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        if base is None:
+            base = count
+        elif count > base:
+            return "Docker restarted it, so it does not stay up"
+    return None if answered else "Docker did not show it running"
 
 
 def _roll_back(
@@ -2051,6 +2099,7 @@ def _roll_back(
     gated: bool,
     joined: bool = False,
     outcome: dict[str, bool] | None = None,
+    watch: bool = False,
 ) -> str:
     """Undo a deploy whose new container could not be created or started. Says what was put back.
 
@@ -2123,7 +2172,7 @@ def _roll_back(
         return f"The previous container could not be put back ({exc}); it is kept as {name}{REPLACED_SUFFIX}."
     logger.info("Put the previous %s back after a failed deploy", name)
     return "The previous container was put back and " + _start_again(
-        client, replaced, was_running, gated, name, joined=joined, outcome=outcome
+        client, replaced, was_running, gated, name, joined=joined, outcome=outcome, watch=watch
     )
 
 

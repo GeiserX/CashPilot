@@ -14030,6 +14030,10 @@ async def _image_update_blocker(worker_id: int, slug: str, answer: dict[str, Any
         )
     if is_custom and await _custom_values_unsaved(slug, recorded, worker_id):
         return _CUSTOM_UNSAVED
+    if is_custom and recorded.get("hostname"):
+        # The blank redeploy sends no hostname, and a custom service's record is
+        # not merged back into it, so the new container would lose this one.
+        return "it was deployed with its own hostname, and a redeploy would not keep it"
     docker_conf = svc.get("docker") or {}
     custom_image = None if is_custom else (_custom_image(None, recorded) or None)
     asked = {"image": custom_image or docker_conf.get("image") or ""}
@@ -14198,9 +14202,15 @@ async def _push_image_update(key: str, row_id: int, title: str, text: str, alert
     """Push one image update alert, then mark its row pushed if the push stands.
 
     A push nothing took has its alert row deleted (_push_alert), and the row
-    stays unmarked, so the next bell rebuild records and pushes it again.
+    stays unmarked, so the next bell rebuild records and pushes it again. The
+    bell is marked not loaded for that, so the next tick rebuilds it
+    (_image_update_tick), as after a rebuild that failed.
     """
+    global _image_update_bell_loaded
     if not await _push_alert("image_update", key, title, text, alert_id):
+        # Under the lock: the rebuild that spawned this push sets the flag when it ends.
+        async with _image_update_bell_lock:
+            _image_update_bell_loaded = False
         return
     try:
         async with _image_update_bell_lock:

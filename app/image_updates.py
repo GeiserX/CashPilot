@@ -217,6 +217,21 @@ async def flush_all(hooks: Hooks) -> int:
     return written
 
 
+async def _record_now(hooks: Hooks, worker_id: int, slug: str, result: str, facts: dict[str, str]) -> None:
+    """Write a row of a check that changed no container, never ahead of an older unsaved row of this service.
+
+    Behind one that still cannot be saved, a notice (AVAILABLE, SKIPPED) is
+    not written: the next check announces it again. A FAILED row is not, so it
+    waits in memory behind the older rows (_record_change).
+    """
+    await _flush_rows(hooks, worker_id, slug)
+    if any(k[:2] == (worker_id, slug) for k in _unsaved_rows):
+        if result == FAILED:
+            await _record_change(hooks, worker_id, slug, result, facts)
+        return
+    await hooks.record(worker_id, slug, result, **facts)
+
+
 async def _announced(hooks: Hooks, worker_id: int, slug: str, new_id: str, result: str) -> bool:
     """Whether the bell already names this build with this result: the service's newest row does.
 
@@ -277,7 +292,7 @@ async def update_service(hooks: Hooks, worker_id: int, slug: str, mode: str) -> 
         return "held"
     if mode == NOTIFY:
         if not await _announced(hooks, worker_id, slug, new_id, AVAILABLE):
-            await hooks.record(worker_id, slug, AVAILABLE, **facts)
+            await _record_now(hooks, worker_id, slug, AVAILABLE, facts)
         return "available"
     why = await hooks.blocker(worker_id, slug, answer)
     if not why and any(c.get("status") != "running" for c in copies):
@@ -290,7 +305,7 @@ async def update_service(hooks: Hooks, worker_id: int, slug: str, mode: str) -> 
         why = f"it runs {len(copies)} copies here, and only a single copy is updated by itself"
     if why:
         if not await _announced(hooks, worker_id, slug, new_id, SKIPPED):
-            await hooks.record(worker_id, slug, SKIPPED, detail=why, **facts)
+            await _record_now(hooks, worker_id, slug, SKIPPED, {**facts, "detail": why})
         return "skipped"
     expected = {str(c.get("instance") or 1): str(c.get("container_id") or "") for c in copies}
     try:
@@ -302,7 +317,7 @@ async def update_service(hooks: Hooks, worker_id: int, slug: str, mode: str) -> 
             return "off"
         # Notify only now: the build is announced as Notify only announces it.
         if not await _announced(hooks, worker_id, slug, new_id, AVAILABLE):
-            await hooks.record(worker_id, slug, AVAILABLE, **facts)
+            await _record_now(hooks, worker_id, slug, AVAILABLE, facts)
         return "available"
     except DeployRefused as exc:
         result = RESTORE_FAILED if exc.restore_failed else ROLLED_BACK
@@ -317,7 +332,7 @@ async def update_service(hooks: Hooks, worker_id: int, slug: str, mode: str) -> 
             # Replaced and put back, build not judged: tried again the next day, after a pause.
             await _record_change(hooks, worker_id, slug, FAILED, {**facts, "detail": str(exc)})
             return "unverified"
-        await hooks.record(worker_id, slug, FAILED, detail=str(exc), **facts)
+        await _record_now(hooks, worker_id, slug, FAILED, {**facts, "detail": str(exc)})
         return "failed"
     done = result.get("image_update") if isinstance(result.get("image_update"), dict) else {}
     kept = str(done.get("old_kept") or "")
