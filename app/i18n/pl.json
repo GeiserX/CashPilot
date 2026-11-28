@@ -1449,7 +1449,7 @@
   },
   "api.route_kept_needs_tick": {
     "text": "Usługa {name} działa przez proxy, które teraz najpierw wymaga twojego zaznaczenia. Na jej stronie pozostaw w polu Trasa opcję Zachowaj, zaznacz każdy wiersz pod nim oraz maszynę, na której działa, a potem wdróż ponownie.",
-    "source": "92e43cab88f7"
+    "source": "ff5ce1e626ba"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route to identyfikator proxy albo 0 dla własnego IP workera",

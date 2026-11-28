@@ -1449,7 +1449,7 @@
   },
   "api.route_kept_needs_tick": {
     "text": "{name} berjalan melalui proxy yang kini memerlukan centang Anda terlebih dahulu. Di halamannya, biarkan kotak Rute pada Pertahankan, centang setiap baris di bawahnya dan mesin tempatnya berjalan, lalu terapkan lagi.",
-    "source": "92e43cab88f7"
+    "source": "ff5ce1e626ba"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route adalah ID proxy, atau 0 untuk IP worker sendiri",

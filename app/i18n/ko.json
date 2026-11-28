@@ -1449,7 +1449,7 @@
   },
   "api.route_kept_needs_tick": {
     "text": "{name}은(는) 이제 먼저 체크가 필요한 프록시를 통해 실행됩니다. 해당 페이지에서 경로 상자를 '각 머신의 경로 유지'로 둔 채 그 아래의 각 항목과 이 서비스가 실행되는 머신을 체크한 다음 다시 배포하십시오.",
-    "source": "92e43cab88f7"
+    "source": "ff5ce1e626ba"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route는 프록시 ID이거나, 워커의 자체 IP를 뜻하는 0입니다",
