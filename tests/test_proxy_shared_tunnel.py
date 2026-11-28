@@ -417,6 +417,7 @@ def docker(tmp_path):
         patch.object(orchestrator, "container_network", return_value=None),
         patch.object(orchestrator, "_get_stop_timeout", return_value=1),
         patch.object(proxy_tunnel, "HELD_MARKER", str(tmp_path / ".proxied_held")),
+        patch.object(proxy_tunnel, "TRIPPED_MARKER", str(tmp_path / ".proxied_tripped")),
         patch.object(proxy_tunnel, "FAILED_MARKER", str(tmp_path / ".proxied_failed")),
         patch.object(proxy_tunnel, "KEPT_MARKER", str(tmp_path / ".proxied_kept")),
         patch.object(proxy_tunnel, "NEW_MARKER", str(tmp_path / ".proxied_new")),
@@ -7145,13 +7146,44 @@ class TestTheCapNeverStartsATrippedCopy:
         return tunnel
 
     @staticmethod
-    def _start_checked(body):
+    def _start_checked(body, slug="honeygain"):
         with (
             patch.object(worker_api, "_verify_api_key"),
             patch.object(worker_api, "_validate_proxy"),
             patch.object(worker_api, "_own_egress_ip", AsyncMock(return_value=None)),
         ):
-            return TestClient(worker_api.app).post("/api/proxied/honeygain/3/start-checked", json=body)
+            return TestClient(worker_api.app).post(f"/api/proxied/{slug}/3/start-checked", json=body)
+
+    def _held_by_the_watchdog_then_another_copy_started(self, docker, beat):
+        _deploy("honeygain")
+        _deploy("earnfm")
+        proxy_tunnel.stop("honeygain", 3)  # the cap's stop
+        _tripped(docker.named("cashpilot-tunnel-p3"))
+        if beat:
+            _heartbeat()  # the beat holds the tripped tunnel's copies; without it, earnfm's Start does
+        assert self._start_checked({"proxy": _socks()}, "earnfm").status_code == 200
+
+    @pytest.mark.parametrize("beat", [True, False], ids=["held-by-the-beat", "held-by-the-start"])
+    def test_another_copys_start_keeps_the_watchdog_hold_from_the_cap(self, docker, beat):
+        """The owner's Start of earnfm restarted the shared tunnel, so its trip exit code was gone."""
+        self._held_by_the_watchdog_then_another_copy_started(docker, beat)
+        reply = self._start_checked({"proxy": _socks(), "unless_tripped": True})
+        assert reply.status_code == 409, reply.text
+        assert reply.json()["detail"]["error"] == "tunnel_tripped"
+        assert "cashpilot-honeygain-p3" in proxy_tunnel.held()
+        assert docker.named("cashpilot-honeygain-p3").status != "running"
+        row = next(e for e in _heartbeat() if e["slug"] == "honeygain")
+        assert row["tripped"], "the Fleet page still says why it stopped"
+        assert docker.named("cashpilot-honeygain-p3").status != "running"
+
+    def test_control_the_owners_start_afterwards_runs_it_and_clears_both_records(self, docker):
+        self._held_by_the_watchdog_then_another_copy_started(docker, True)
+        assert self._start_checked({"proxy": _socks()}).status_code == 200
+        assert "cashpilot-honeygain-p3" not in proxy_tunnel.held()
+        assert "cashpilot-honeygain-p3" not in proxy_tunnel.tripped_copies()
+        assert docker.named("cashpilot-honeygain-p3").status == "running"
+        reply = self._start_checked({"proxy": _socks(), "unless_tripped": True})
+        assert reply.status_code == 200, "a later cap start of a copy that runs is no trip"
 
     def test_the_caps_start_of_a_tripped_copy_is_refused_and_the_hold_stays(self, docker):
         tunnel = self._capped_and_tripped(docker)
@@ -7175,3 +7207,32 @@ class TestTheCapNeverStartsATrippedCopy:
         reply = self._start_checked({"proxy": _socks(), "unless_tripped": True})
         assert reply.status_code == 200, reply.text
         assert docker.named("cashpilot-honeygain-p3").status == "running"
+
+    @pytest.mark.parametrize("by_cap", [True, False], ids=["cap", "control-owner"])
+    def test_a_trip_while_the_start_proves_new_settings_refuses_only_the_caps_start(self, docker, by_cap):
+        """The trip was checked once, before the proof: the cap's start then ran its copy in the restarted tunnel."""
+        _deploy("honeygain")
+        _deploy("earnfm")
+        proxy_tunnel.stop("honeygain", 3)  # the cap's stop; earnfm keeps the tunnel running
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        real = proxy_tunnel._prove
+
+        def prove(*args, **kwargs):
+            out = real(*args, **kwargs)
+            _tripped(tunnel)
+            return out
+
+        body = {"proxy": _socks(password="changed")}
+        if by_cap:
+            body["unless_tripped"] = True
+        with patch.object(proxy_tunnel, "_prove", prove):
+            reply = self._start_checked(body)
+        assert "cashpilot-earnfm-p3" in proxy_tunnel.held(), "a trip holds the other copies either way"
+        if by_cap:
+            assert reply.status_code == 409, reply.text
+            assert reply.json()["detail"]["error"] == "tunnel_tripped"
+            assert "cashpilot-honeygain-p3" in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+            assert docker.named("cashpilot-honeygain-p3").status != "running"
+        else:
+            assert reply.status_code == 200, reply.text
+            assert docker.named("cashpilot-honeygain-p3").status == "running"
