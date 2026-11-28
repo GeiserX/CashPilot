@@ -2067,6 +2067,14 @@ def _stays_running(container: Any) -> str | None:
         except (TypeError, ValueError):
             return 0
 
+    def stopped() -> str | None:
+        attrs = container.attrs if isinstance(getattr(container, "attrs", None), dict) else {}
+        state = attrs.get("State") if isinstance(attrs.get("State"), dict) else {}
+        status = str(getattr(container, "status", "") or state.get("Status") or "")
+        if status != "running" or state.get("Restarting") is True:
+            return f"stopped again ({status or 'state unknown'})"
+        return None
+
     # The count right after the start: a restart before the first look counts too.
     try:
         container.reload()
@@ -2074,6 +2082,10 @@ def _stays_running(container: Any) -> str | None:
         return "is gone"
     except Exception:  # noqa: BLE001 - the count from before the start is the best known
         pass
+    else:
+        # Already down or being restarted by Docker: the count it shows is not a baseline.
+        if why := stopped():
+            return why
     base = restarts()
     answered = False
     for _ in range(_RESTART_LOOKS):
@@ -2085,11 +2097,8 @@ def _stays_running(container: Any) -> str | None:
         except Exception:  # noqa: BLE001 - the next look tries again
             continue
         answered = True
-        attrs = container.attrs if isinstance(getattr(container, "attrs", None), dict) else {}
-        state = attrs.get("State") if isinstance(attrs.get("State"), dict) else {}
-        status = str(getattr(container, "status", "") or state.get("Status") or "")
-        if status != "running" or state.get("Restarting") is True:
-            return f"stopped again ({status or 'state unknown'})"
+        if why := stopped():
+            return why
         if restarts() > base:
             return "Docker restarted it, so it does not stay up"
     return None if answered else "Docker did not show it running"

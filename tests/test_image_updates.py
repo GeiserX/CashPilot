@@ -778,18 +778,20 @@ class TestCheckPeriod:
         assert failed.value.restored is restored, after_start
 
     @pytest.mark.parametrize(
-        ("counts", "gone_at", "restored"),
+        ("counts", "gone_at", "restored", "restarting_first"),
         [
             # Docker restarted it before the first look, and then it stayed up.
-            ([0, 1, 1, 1, 1], None, False),
+            ([0, 1, 1, 1, 1], None, False, False),
             # It ran at the first look, then Docker no longer knew it.
-            ([0, 0, 0, 0, 0], 2, False),
+            ([0, 0, 0, 0, 0], 2, False, False),
+            # Docker was already restarting it right after the start, then it stayed up.
+            ([1, 1, 1, 1, 1], None, False, True),
             # Control: it stays up with no restart.
-            ([0, 0, 0, 0, 0], None, True),
+            ([0, 0, 0, 0, 0], None, True, False),
         ],
     )
     def test_an_old_container_restarted_early_or_gone_later_is_not_back(
-        self, markers, fast, monkeypatch, counts, gone_at, restored
+        self, markers, fast, monkeypatch, counts, gone_at, restored, restarting_first
     ):
         signal = {"pattern": "fatal", "state": "failing"}
         monkeypatch.setattr(orchestrator, "get_service", lambda slug: {"docker": {"health_signals": [signal]}})
@@ -804,12 +806,16 @@ class TestCheckPeriod:
             if gone_at is not None and len(looks) > gone_at:
                 raise orchestrator.NotFound("no such container")
             old.status = "running"
-            old.attrs = {"State": {"Status": "running"}, "RestartCount": counts[min(len(looks), len(counts)) - 1]}
+            state = {"Status": "restarting", "Restarting": True} if restarting_first and len(looks) == 1 else {}
+            old.attrs = {
+                "State": {"Status": "running", **state},
+                "RestartCount": counts[min(len(looks), len(counts)) - 1],
+            }
 
         old.reload.side_effect = reload
         with pytest.raises(orchestrator.ImageUpdateFailed) as failed:
             _deploy(docker, old, settle_seconds=0.01)
-        assert failed.value.restored is restored, (counts, gone_at)
+        assert failed.value.restored is restored, (counts, gone_at, restarting_first)
 
     def test_an_undone_replacement_gets_a_clean_stop_before_it_is_removed(self, markers, fast, monkeypatch):
         signal = {"pattern": "fatal", "state": "failing"}
