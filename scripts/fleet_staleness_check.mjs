@@ -323,8 +323,8 @@ function heatFixture({owner = true, row = {}, net = {services: []}} = {}) {
 
 const heat = heatFixture();
 await heat.refresh();
-check('the heat credit is its own term in the figures',
-  /<span class="muted">\+<\/span>\s*<span class="econ-heat-credit"[^>]*>\$1\.5</.test(heat.markup()), heat.markup());
+check('the heat credit is its own line under the net',
+  /<span class="net-sub econ-heat-credit"[^>]*>incl\. heat \+\$1\.5</.test(heat.markup()), heat.markup());
 check('the heat credit has its own line',
   heat.markup().includes('Heat credit $1.5 a month: its heat replaces a heat pump in Nov, Dec'), heat.markup());
 check('the heating-months break-even is shown',

@@ -71,7 +71,7 @@
     </span>
   </div>
 
-  <div id="fleet-economics-body"></div>
+  <div id="fleet-economics-body" class="costs-grid"></div>
 </section>
 
 {% if user.r == 'owner' %}
@@ -81,47 +81,95 @@
 <section class="fleet-proxies" id="fleet-proxies" aria-labelledby="proxies-title">
   <div class="block-head">
     <h2 class="block-title" id="proxies-title">{{ t('fleet.proxies.title') }}</h2>
-    <span class="block-meta">{{ t('fleet.proxies.meta_html') }}</span>
+    <span class="head-actions">
+      <span class="block-meta">{{ t('fleet.proxies.meta_html') }}</span>
+      <button class="btn btn-link explain-show" type="button" id="copy-explain-show" aria-controls="copy-explain" aria-expanded="false" hidden>{{ t('fleet.copy.explain.show') }}</button>
+      <button class="btn btn-ghost btn-sm" type="button" id="proxy-add-open">{{ t('fleet.proxy.add_button') }}</button>
+    </span>
   </div>
-  <div id="proxy-list" class="table-scroll"><div class="loading-line"><div class="spinner"></div> {{ t('fleet.proxies.loading') }}</div></div>
-  <div id="proxy-exits"></div>
+
+  {# What a copy is, open until the owner hides it once (localStorage). Built
+     from the owner's first copy when there is one. #}
+  <div class="explain" id="copy-explain" hidden>
+    <div class="explain-head"><h3>{{ t('fleet.copy.explain.title') }}</h3><button class="btn btn-link" type="button" id="copy-explain-hide" aria-controls="copy-explain" aria-expanded="true">{{ t('fleet.copy.explain.hide') }}</button></div>
+    <div class="explain-body" id="copy-explain-body"></div>
+  </div>
+
+  <div id="proxy-list"><div class="loading-line"><div class="spinner"></div> {{ t('fleet.proxies.loading') }}</div></div>
+  <div id="proxy-exits" class="exits"></div>
 
   <details class="add-worker" id="proxy-form-box">
     <summary id="proxy-form-title">{{ t('fleet.proxy.add') }}</summary>
-    <form id="proxy-form" class="add-worker-body power-settings" autocomplete="off">
-      <input type="hidden" id="proxy-id">
-      <div><label class="form-label" for="proxy-name">{{ t('fleet.proxy.name') }}</label><input class="form-input" id="proxy-name" required maxlength="80"></div>
-      <div><label class="form-label" for="proxy-kind">{{ t('fleet.proxy.kind') }}</label>
-        <select class="form-input" id="proxy-kind">
-          <option value="socks5">SOCKS5</option><option value="http">HTTP CONNECT</option><option value="tailscale">{{ t('fleet.proxy.kind_tailscale') }}</option>
-        </select></div>
-      <div class="proxy-net"><label class="form-label" for="proxy-host">{{ t('fleet.proxy.host') }}</label><input class="form-input" id="proxy-host"></div>
-      <div class="proxy-net"><label class="form-label" for="proxy-port">{{ t('fleet.proxy.port') }}</label><input class="form-input form-input-code" id="proxy-port" type="number" min="1" max="65535"></div>
-      <div class="proxy-net"><label class="form-label" for="proxy-username">{{ t('fleet.proxy.user') }}</label><input class="form-input" id="proxy-username" placeholder="{{ t('fleet.proxy.kept_host') }}">
-        <label class="muted proxy-clear"><input type="checkbox" id="proxy-clear-username"> {{ t('fleet.proxy.clear_user') }}</label></div>
-      <div class="proxy-net"><label class="form-label" for="proxy-password">{{ t('fleet.proxy.password') }}</label><input class="form-input" id="proxy-password" type="password" placeholder="{{ t('fleet.proxy.kept_host') }}">
-        <label class="muted proxy-clear"><input type="checkbox" id="proxy-clear-password"> {{ t('fleet.proxy.clear_password') }}</label></div>
-      <div class="proxy-ts" style="display:none;"><label class="form-label" for="proxy-authkey">{{ t('fleet.proxy.authkey') }}</label><input class="form-input" id="proxy-authkey" type="password" placeholder="{{ t('fleet.proxy.kept_login') }}"></div>
-      <div class="proxy-ts" style="display:none;"><label class="form-label" for="proxy-exitnode">{{ t('fleet.proxy.exitnode') }}</label><input class="form-input" id="proxy-exitnode" placeholder="{{ t('fleet.proxy.exitnode_hint') }}"></div>
-      <div class="proxy-ts" style="display:none;"><label class="form-label" for="proxy-login">{{ t('fleet.proxy.login') }}</label><input class="form-input" id="proxy-login" placeholder="{{ t('fleet.proxy.login_hint') }}"></div>
-      <div><label class="form-label" for="proxy-cap">{{ t('fleet.proxy.cap') }}</label><input class="form-input form-input-code" id="proxy-cap" type="number" min="0" step="0.1" placeholder="{{ t('fleet.proxy.cap_none') }}"></div>
-      <div><label class="form-label" for="proxy-pct">{{ t('fleet.proxy.pct') }}</label><input class="form-input form-input-code" id="proxy-pct" type="number" min="10" max="100" value="90"></div>
-      <div><label class="form-label" for="proxy-reset">{{ t('fleet.proxy.reset') }}</label><input class="form-input form-input-code" id="proxy-reset" type="number" min="1" max="28" placeholder="{{ t('fleet.proxy.reset_hand') }}"></div>
-      <div><label class="form-label" for="proxy-rotating"><input type="checkbox" id="proxy-rotating"> {{ t('fleet.proxy.rotating') }}</label></div>
-      <button class="btn btn-primary btn-sm" type="submit">{{ t('fleet.save') }}</button>
-    </form>
+    <div class="add-worker-body wide">
+      <div class="pf-layout">
+        <form id="proxy-form" autocomplete="off">
+          <input type="hidden" id="proxy-id">
+          <fieldset class="fs"><legend>{{ t('fleet.proxy.fs.proxy') }}</legend>
+            <div class="form-grid">
+              <div><label class="form-label" for="proxy-name">{{ t('fleet.proxy.name') }}</label><input class="form-input" id="proxy-name" required maxlength="80"></div>
+              <div><label class="form-label" for="proxy-kind">{{ t('fleet.proxy.kind') }}</label>
+                <select class="form-input" id="proxy-kind" aria-describedby="proxy-kind-help">
+                  <option value="socks5">SOCKS5</option><option value="http">HTTP CONNECT</option><option value="tailscale">{{ t('fleet.proxy.kind_tailscale') }}</option>
+                </select>
+                <p class="form-hint proxy-net" id="proxy-kind-help">{{ t('fleet.proxy.kind_help.net') }}</p>
+                <p class="form-hint proxy-ts" id="proxy-kind-help-ts" style="display:none;">{{ t('fleet.proxy.kind_help.tailscale') }}</p></div>
+            </div>
+          </fieldset>
+          <fieldset class="fs"><legend>{{ t('fleet.proxy.fs.connection') }}</legend>
+            <div class="form-grid">
+              <div class="proxy-net"><label class="form-label" for="proxy-host">{{ t('fleet.proxy.host') }}</label><input class="form-input" id="proxy-host"></div>
+              <div class="proxy-net"><label class="form-label" for="proxy-port">{{ t('fleet.proxy.port') }}</label><input class="form-input" id="proxy-port" type="number" min="1" max="65535"></div>
+              <div class="proxy-net"><label class="form-label" for="proxy-username">{{ t('fleet.proxy.user') }} <span class="stored" id="proxy-username-stored" hidden>{{ t('fleet.proxy.user_stored') }}</span></label><input class="form-input" id="proxy-username">
+                <label class="check proxy-clear" for="proxy-clear-username"><input type="checkbox" id="proxy-clear-username"> {{ t('fleet.proxy.clear_user') }}</label></div>
+              <div class="proxy-net"><label class="form-label" for="proxy-password">{{ t('fleet.proxy.password') }} <span class="stored" id="proxy-password-stored" hidden>{{ t('fleet.proxy.password_stored') }}</span></label><input class="form-input" id="proxy-password" type="password">
+                <label class="check proxy-clear" for="proxy-clear-password"><input type="checkbox" id="proxy-clear-password"> {{ t('fleet.proxy.clear_password') }}</label></div>
+              <div class="proxy-ts span-2" style="display:none;"><label class="form-label" for="proxy-authkey">{{ t('fleet.proxy.authkey') }} <span class="stored" id="proxy-authkey-stored" hidden>{{ t('fleet.proxy.authkey_stored') }}</span></label><input class="form-input" id="proxy-authkey" type="password"></div>
+              <div class="proxy-ts" style="display:none;"><label class="form-label" for="proxy-exitnode">{{ t('fleet.proxy.exitnode') }}</label><input class="form-input" id="proxy-exitnode" placeholder="{{ t('fleet.proxy.exitnode_hint') }}"></div>
+              <div class="proxy-ts" style="display:none;"><label class="form-label" for="proxy-login">{{ t('fleet.proxy.login') }}</label><input class="form-input" id="proxy-login" placeholder="{{ t('fleet.proxy.login_hint') }}"></div>
+            </div>
+          </fieldset>
+          <fieldset class="fs"><legend>{{ t('fleet.proxy.fs.traffic') }}</legend>
+            <div class="form-grid">
+              <div><label class="form-label" for="proxy-cap">{{ t('fleet.proxy.cap') }}</label><input class="form-input" id="proxy-cap" type="number" min="0" step="0.1" placeholder="{{ t('fleet.proxy.cap_none') }}"></div>
+              <div><label class="form-label" for="proxy-pct">{{ t('fleet.proxy.pct') }}</label><input class="form-input" id="proxy-pct" type="number" min="10" max="100" value="90"></div>
+              <div><label class="form-label" for="proxy-reset">{{ t('fleet.proxy.reset') }}</label><input class="form-input" id="proxy-reset" type="number" min="1" max="28" placeholder="{{ t('fleet.proxy.reset_hand') }}"></div>
+              <div class="field-check"><label class="check" for="proxy-rotating"><input type="checkbox" id="proxy-rotating"> {{ t('fleet.proxy.rotating') }}</label></div>
+            </div>
+          </fieldset>
+          <div class="form-actions"><button class="btn btn-primary" type="submit">{{ t('fleet.save') }}</button><button class="btn btn-ghost" type="button" id="proxy-form-cancel" hidden>{{ t('app.cancel') }}</button></div>
+        </form>
+        <dl class="aside">
+          <dt class="proxy-net">{{ t('fleet.proxy.help.net_title') }}</dt><dd class="proxy-net">{{ t('fleet.proxy.help.net') }}</dd>
+          <dt class="proxy-net">{{ t('fleet.proxy.help.stored_title') }}</dt><dd class="proxy-net">{{ t('fleet.proxy.help.stored') }}</dd>
+          <dt class="proxy-ts" style="display:none;">{{ t('fleet.proxy.help.tailscale_title') }}</dt><dd class="proxy-ts" style="display:none;">{{ t('fleet.proxy.help.tailscale') }}</dd>
+          <dt class="proxy-ts" style="display:none;">{{ t('fleet.proxy.help.own_box_title') }}</dt><dd class="proxy-ts" style="display:none;">{{ t('fleet.proxy.help.own_box') }}</dd>
+          <dt>{{ t('fleet.proxy.help.rotating_title') }}</dt><dd>{{ t('fleet.proxy.help.rotating') }}</dd>
+          <dt>{{ t('fleet.proxy.help.cap_title') }}</dt><dd>{{ t('fleet.proxy.help.cap') }}</dd>
+        </dl>
+      </div>
+    </div>
   </details>
 
   <details class="add-worker" id="proxy-copy-box">
     <summary>{{ t('fleet.copy.title') }}</summary>
-    <form id="proxy-copy-form" class="add-worker-body power-settings">
-      <div><label class="form-label" for="copy-worker">{{ t('fleet.copy.box') }}</label><select class="form-input" id="copy-worker"></select></div>
-      <div><label class="form-label" for="copy-slug">{{ t('fleet.copy.service') }}</label><select class="form-input" id="copy-slug"></select></div>
-      <div><label class="form-label" for="copy-proxy">{{ t('fleet.copy.proxy') }}</label><select class="form-input" id="copy-proxy"></select></div>
-      <div id="copy-needs" style="grid-column:1/-1;"></div>
-      <button class="btn btn-primary btn-sm" type="submit" id="copy-run">{{ t('fleet.copy.run') }}</button>
-      <span class="muted">{{ t('fleet.copy.limits') }}</span>
-    </form>
+    <div class="add-worker-body wide">
+      <p class="copy-lead">{{ t('fleet.copy.lead') }} <button class="btn btn-link explain-show" type="button" id="copy-explain-show-lead" aria-controls="copy-explain" aria-expanded="false" hidden>{{ t('fleet.copy.explain.show') }}</button></p>
+      <form id="proxy-copy-form">
+        <div class="copy-form-grid">
+          <div><label class="form-label" for="copy-worker">{{ t('fleet.copy.box') }}</label><select class="form-input" id="copy-worker"></select></div>
+          <div><label class="form-label" for="copy-slug">{{ t('fleet.copy.service') }}</label><select class="form-input" id="copy-slug"></select></div>
+          <div><label class="form-label" for="copy-proxy">{{ t('fleet.copy.proxy') }}</label><select class="form-input" id="copy-proxy"></select></div>
+          <p class="form-hint" id="copy-hint"></p>
+        </div>
+        <div class="copy-check" id="copy-check">
+          <div id="copy-needs" aria-live="polite"></div>
+          <div class="copy-foot">
+            <button class="btn btn-primary" type="submit" id="copy-run" aria-describedby="copy-count">{{ t('fleet.copy.run') }}</button>
+            <p class="count" id="copy-count"></p>
+          </div>
+        </div>
+      </form>
+    </div>
   </details>
 </section>
 {% endif %}
@@ -143,40 +191,50 @@
 
 <details class="add-worker" id="add-worker">
   <summary>{{ t('fleet.add.title') }}</summary>
-  <div class="add-worker-body">
-    <p class="add-worker-text">
-      {% if worker_image() %}{{ t('fleet.add.deploy_image_html', image=worker_image()) }}{% else %}{{ t('fleet.add.deploy_unversioned_html') }}{% endif %}
-    </p>
-    <p class="add-worker-text">
-      {{ t('fleet.add.desktop_html') }}
-    </p>
-    <p class="add-worker-text">
-      {{ t('fleet.add.docker_env') }}
-    </p>
-    <div class="env-block">
-      <code id="worker-env">CASHPILOT_UI_URL=<span id="env-ui-url"></span>
+  <div class="add-worker-body wide">
+    <div class="addbox-layout">
+      <ul class="ways">
+        <li><span class="way">{{ t('fleet.add.way.server') }}</span>
+          <p class="add-worker-text">
+            {% if worker_image() %}{{ t('fleet.add.deploy_image_html', image=worker_image()) }}{% else %}{{ t('fleet.add.deploy_unversioned_html') }}{% endif %}
+          </p></li>
+        <li><span class="way">{{ t('fleet.add.way.desktop') }}</span>
+          <p class="add-worker-text">
+            {{ t('fleet.add.desktop_html') }}
+          </p></li>
+      </ul>
+      <div>
+        <span class="way">{{ t('fleet.add.way.docker') }}</span>
+        <p class="add-worker-text">
+          {{ t('fleet.add.docker_env') }}
+        </p>
+        <div class="env-block">
+          <code id="worker-env">CASHPILOT_UI_URL=<span id="env-ui-url"></span>
 CASHPILOT_API_KEY=<span id="env-api-key">••••••••</span>
 CASHPILOT_WORKER_NAME=server-name</code>
-      <div class="env-actions">
-        <span id="api-key-status" class="badge badge-category">{{ t('fleet.add.key_checking') }}</span>
-        {% if user.r == 'owner' %}
-        <button class="btn btn-ghost btn-sm" data-action="toggleApiKey" id="reveal-btn">{{ t('fleet.add.reveal') }}</button>
-        <button class="btn btn-ghost btn-sm" data-action="copyWorkerEnv">{{ t('fleet.add.copy') }}</button>
-        {% endif %}
-      </div>
-      {# Shown only when the clipboard API is unreachable — which is the normal
-         case on the plain-http LAN origin docs/fleet.md documents, because
-         navigator.clipboard is gated on a secure context. #}
-      <div id="worker-env-fallback" class="env-fallback" style="display:none;">
-        <textarea readonly rows="3" class="form-input form-input-wide mono"></textarea>
+          <div class="env-actions">
+            <span id="api-key-status" class="badge badge-category">{{ t('fleet.add.key_checking') }}</span>
+            {% if user.r == 'owner' %}
+            <button class="btn btn-ghost btn-sm" data-action="toggleApiKey" id="reveal-btn">{{ t('fleet.add.reveal') }}</button>
+            <button class="btn btn-ghost btn-sm" data-action="copyWorkerEnv">{{ t('fleet.add.copy') }}</button>
+            {% endif %}
+          </div>
+          {# Shown only when the clipboard API is unreachable — which is the normal
+             case on the plain-http LAN origin docs/fleet.md documents, because
+             navigator.clipboard is gated on a secure context. #}
+          <div id="worker-env-fallback" class="env-fallback" style="display:none;">
+            <label class="sr-only" for="worker-env-fallback-text">{{ t('fleet.add.docker_env') }}</label>
+            <textarea readonly rows="3" class="form-input form-input-wide mono" id="worker-env-fallback-text"></textarea>
+          </div>
+        </div>
+        <p class="muted add-worker-text" id="env-ui-url-loopback" style="display:none;">
+          {{ t('fleet.add.loopback_html') }}
+        </p>
+        <p class="muted add-worker-text">
+          {{ t('fleet.add.key_note_html') }}
+        </p>
       </div>
     </div>
-    <p class="muted add-worker-text" id="env-ui-url-loopback" style="display:none;">
-      {{ t('fleet.add.loopback_html') }}
-    </p>
-    <p class="muted add-worker-text">
-      {{ t('fleet.add.key_note_html') }}
-    </p>
   </div>
 </details>
 
@@ -297,6 +355,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
   // exist because the answer is often "this machine is not worth leaving on",
   // and softening that would defeat the point of computing it.
   let fleetEconomicsRequest = 0;
+  // The heat forms the owner opened, by their config prefix: a refresh keeps them open.
+  const _heatOpen = new Set();
   // A heat form's current choices, compared with what it rendered with, so
   // an edit that is undone no longer holds the refresh.
   function heatState(form) {
@@ -360,7 +420,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       const heating = m.heat_covers_all_in_season
         ? 'all'
         : bh && bh.price_per_kwh != null ? Number(bh.price_per_kwh).toFixed(3) : 'none';
-      return `<div class="economics-summary econ-break-even">${t('fleet.econ.break_even_html', { price: Number(be.price_per_kwh).toFixed(3), currency: esc(be.currency), paid: yours, heating, heat_currency: esc(bh ? bh.currency : '') })}</div>`;
+      return `<span class="verdict econ-break-even">${t('fleet.econ.break_even_html', { price: Number(be.price_per_kwh).toFixed(3), currency: esc(be.currency), paid: yours, heating, heat_currency: esc(bh ? bh.currency : '') })}</span>`;
     };
 
     // Heat credit. Months are never prefilled: users are worldwide, and the
@@ -381,37 +441,51 @@ CASHPILOT_WORKER_NAME=server-name</code>
       heat_pump: t('fleet.heat.inline.heat_pump'),
       fuel: t('fleet.heat.inline.fuel'),
     };
-    const heatLine = m => {
+    const heatLine = (m, cls = 'muted') => {
       if (!m.heat || m.heat_credit == null || m.monthly_cost == null) return '';
       const months = m.heat.months.map(n => HEAT_MONTHS[n - 1]).join(', ');
-      return `<div class="economics-summary econ-heat-line">${t('fleet.heat.credit_line', { money: money(m.heat_credit), source: esc(HEAT_SOURCES_INLINE[m.heat.source]), months: esc(months) })}</div>`;
+      return `<span class="${cls} econ-heat-line">${t('fleet.heat.credit_line', { money: money(m.heat_credit), source: esc(HEAT_SOURCES_INLINE[m.heat.source]), months: esc(months) })}</span>`;
     };
-    const heatForm = m => {
-      // A fixed-price box has no per-kWh cost, so its heat credit is always 0.
-      if (!_isOwner || !m.heat_prefix || m.verdict === 'not_metered') return '';
+    // The row under a machine that holds its heat form, hidden until its Heat
+    // button opens it. Always in the page, so an open form survives a refresh.
+    const heatable = m => _isOwner && m.heat_prefix && m.verdict !== 'not_metered';
+    const heatSource = m => {
       const hs = m.heat_settings || {};
-      const source = Object.hasOwn(HEAT_SOURCES, hs.heat) ? hs.heat : 'none';
+      return Object.hasOwn(HEAT_SOURCES, hs.heat) ? hs.heat : 'none';
+    };
+    const heatId = m => `heat-${String(m.heat_prefix).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+    const heatForm = (m, cols) => {
+      // A fixed-price box has no per-kWh cost, so its heat credit is always 0.
+      if (!heatable(m)) return '';
+      const hs = m.heat_settings || {};
+      const source = heatSource(m);
       const ticked = new Set(String(hs.heat_months || '').split(',').map(m => m.trim()));
-      return `<details class="econ-heat"><summary>${t('fleet.heat.title')}</summary>
+      const id = heatId(m);
+      return `<tr class="heat-row" id="${id}"${_heatOpen.has(m.heat_prefix) ? '' : ' hidden'}><td colspan="${cols}">
         <form class="heat-form" data-prefix="${esc(m.heat_prefix)}">
-          <label>${t('fleet.heat.replaces')}
-            <select class="form-input heat-source">${Object.entries(HEAT_SOURCES).map(([value, label]) =>
-              `<option value="${value}"${value === source ? ' selected' : ''}>${label}</option>`).join('')}</select>
-          </label>
-          <label class="heat-cop-field"${source === 'heat_pump' ? '' : ' hidden'}>${t('fleet.heat.cop')}
-            <input type="number" min="1" max="10" step="any" class="form-input heat-cop" value="${esc(hs.heat_cop)}">
-          </label>
-          <label class="heat-price-field"${source === 'fuel' ? '' : ' hidden'}>${t('fleet.heat.fuel_price', { currency: esc(economics.tariff_currency || '') })}
-            <input type="number" min="0" step="any" class="form-input heat-price" value="${esc(hs.heat_price)}">
-          </label>
-          <fieldset class="heat-months"><legend>${t('fleet.heat.months')}</legend>${HEAT_MONTHS.map((label, i) =>
+          <div><label class="form-label" for="${id}-source">${t('fleet.heat.replaces')}</label>
+            <select class="form-input heat-source" id="${id}-source">${Object.entries(HEAT_SOURCES).map(([value, label]) =>
+              `<option value="${value}"${value === source ? ' selected' : ''}>${label}</option>`).join('')}</select></div>
+          <div class="heat-cop-field"${source === 'heat_pump' ? '' : ' hidden'}><label class="form-label" for="${id}-cop">${t('fleet.heat.cop')}</label>
+            <input type="number" min="1" max="10" step="any" class="form-input heat-cop" value="${esc(hs.heat_cop)}" id="${id}-cop"></div>
+          <div class="heat-price-field"${source === 'fuel' ? '' : ' hidden'}><label class="form-label" for="${id}-price">${t('fleet.heat.fuel_price', { currency: esc(economics.tariff_currency || '') })}</label>
+            <input type="number" min="0" step="any" class="form-input heat-price" value="${esc(hs.heat_price)}" id="${id}-price"></div>
+          <fieldset class="heat-months heat-months-grid"><legend>${t('fleet.heat.months')}</legend>${HEAT_MONTHS.map((label, i) =>
             `<label><input type="checkbox" class="heat-month" value="${i + 1}"${ticked.has(String(i + 1)) ? ' checked' : ''}> ${label}</label>`).join('')}</fieldset>
-          <button class="btn btn-link" type="submit">${t('fleet.save')}</button>
+          <div class="heat-actions"><button class="btn btn-primary btn-sm" type="submit">${t('fleet.save')}</button>${heatLine(m)}</div>
         </form>
-      </details>`;
+      </td></tr>`;
+    };
+    const heatToggle = m => {
+      if (!heatable(m)) return '';
+      const source = heatSource(m);
+      const label = source === 'none' ? t('fleet.heat.short_none') : HEAT_SOURCES[source];
+      const open = _heatOpen.has(m.heat_prefix);
+      return `<button class="btn btn-link heat-toggle" type="button" data-heat="${esc(m.heat_prefix)}" aria-expanded="${open}" aria-controls="${heatId(m)}"
+        aria-label="${esc(t('fleet.heat.toggle_label', { machine: m.machine, source: label }))}">${esc(label)}</button>`;
     };
 
-    // What the pool's reported hashrate should earn, next to what the pool
+    // What a pool's reported hashrate should earn, next to what the pool
     // credited. An estimate from the network's difficulty and recent block
     // rewards, before the pool's fee and luck: never shown as money owed.
     const HASH_UNITS = ['H/s', 'kH/s', 'MH/s', 'GH/s', 'TH/s', 'PH/s', 'EH/s'];
@@ -424,7 +498,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       const ex = m.expected;
       if (!ex) return '';
       if (ex.state !== 'known') {
-        return `<div class="economics-summary econ-expected">${t('fleet.expected.none', { rate: hashrate(ex.hashrate_hs), detail: esc(ex.detail || t('fleet.expected.no_stats')) })}</div>`;
+        return `<span class="verdict econ-expected">${t('fleet.expected.none', { rate: hashrate(ex.hashrate_hs), detail: esc(ex.detail || t('fleet.expected.no_stats')) })}</span>`;
       }
       const usd = ex.monthly_usd == null ? '' : t('fleet.expected.about', { money: money(ex.monthly_usd) });
       // The credit covers only the days with readings, so it is compared with
@@ -438,42 +512,76 @@ CASHPILOT_WORKER_NAME=server-name</code>
         : days >= 30
           ? t('fleet.expected.credited_30', { money: money(m.monthly_gross), expected: sameDays })
           : t('fleet.expected.credited_days', { days, money: money(m.monthly_gross), expected: sameDays });
-      return `<div class="economics-summary econ-expected" title="${esc(t('fleet.expected.tip', { source: ex.source }))}">${t('fleet.expected.line_html', { rate: hashrate(ex.hashrate_hs), amount: Number(ex.monthly_coin).toFixed(8), currency: esc(ex.currency), usd, credited })}</div>`;
+      return `<span class="verdict econ-expected" title="${esc(t('fleet.expected.tip', { source: ex.source }))}">${t('fleet.expected.line_html', { rate: hashrate(ex.hashrate_hs), amount: Number(ex.monthly_coin).toFixed(8), currency: esc(ex.currency), usd, credited })}</span>`;
     };
 
+    // The machine's own sentence, only where it says what the columns cannot:
+    // not reporting, not billed per kWh, earned nothing, losing money, little
+    // margin. "X earned N last month, without a power draw..." repeats the row.
+    const saysMore = m => m.monthly_gross == null || m.monthly_gross === 0
+      || ['not_metered', 'losing_money', 'marginal'].includes(m.verdict);
     const hasMinerWatts = (economics.lan_miners || []).some(miner => miner.watts >= 1);
+    const showHeat = machines.some(heatable);
+    const cols = showHeat ? 6 : 5;
+    let missingWatts = false;
     const rows = machines.map(m => {
       const losing = m.verdict === 'losing_money';
       const device = m.kind === 'device';
       const grossLabel = m.gross_basis === 'accrued' ? t('fleet.econ.accrued') : t('fleet.econ.gross');
-      return `
-        <div class="economics-row">
-          <div>
-            <div class="economics-machine">${brk(m.machine)}${device ? ` <small class="muted">${t('fleet.econ.device')}</small>` : ''}</div>
-            <div class="economics-summary">${esc(m.summary)}</div>${breakEven(m)}${expectedLine(m)}${heatLine(m)}${heatForm(m)}
-          </div>
-          <div>
-            <div class="economics-figures">
-              <span title="${grossLabel}">${money(m.monthly_gross)}</span>${m.monthly_cost == null ? '' : `
-              <span class="muted">−</span>
-              <span title="${t('fleet.econ.cost_tip')}">${money(m.monthly_cost)}</span>${m.heat_credit == null ? '' : `
-              <span class="muted">+</span>
-              <span class="econ-heat-credit" title="${t('fleet.econ.heat_tip')}">${money(m.heat_credit)}</span>`}
-              <span class="muted">=</span>
-              <span class="${losing ? 'text-fail' : ''} econ-net"
-                    title="${t('fleet.econ.net_tip')}">${money(m.monthly_net)}</span>`}
-            </div>
-            ${device && _isOwner ? `<form class="device-power-form">
-              <label>${t('fleet.econ.wall_draw')}
-                <input type="number" min="1" step="1" class="power-device-watts"
-                       data-slug="${esc(m.slug)}" value="${esc(m.watts)}">
-              </label>
+      const watts = m.watts == null || m.watts === '' ? null : Number(m.watts);
+      let power;
+      if (device && _isOwner) {
+        const id = `dev-watts-${String(m.slug).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+        power = `<form class="device-power-form dev-watts">
+              <label for="${id}">${t('fleet.econ.wall_draw')}</label>
+              <input type="number" min="1" step="1" class="form-input power-device-watts" id="${id}"
+                     data-slug="${esc(m.slug)}" value="${esc(m.watts)}">
               <button class="btn btn-link" type="submit">${t('fleet.save')}</button>
             </form>${hasMinerWatts && m.gross_basis === 'accrued' ? `
-              <div class="economics-note">${t('fleet.econ.miner_hint')}</div>` : ''}` : ''}
-          </div>
-        </div>`;
+            <span class="verdict economics-note">${t('fleet.econ.miner_hint')}</span>` : ''}`;
+      } else if (watts != null && watts > 0) {
+        power = `<span class="mono">${esc(watts)} W</span>`;
+      } else if (!device && _isOwner && m.verdict !== 'not_metered' && m.client_id) {
+        missingWatts = true;
+        power = `<span class="power-missing"><span class="c-dim" aria-hidden="true">—</span><button class="btn btn-link econ-set-watts" type="button" data-client-id="${esc(m.client_id)}"
+          aria-label="${esc(t('fleet.econ.set_in_boxes_label', { machine: m.machine }))}">${t('fleet.econ.set_in_boxes')}</button></span>`;
+      } else {
+        power = '<span class="c-dim">—</span>';
+      }
+      let electricity;
+      if (m.verdict === 'not_metered') electricity = `<span class="c-dim">${t('fleet.econ.not_billed')}</span>`;
+      else if (m.monthly_cost != null) electricity = `<span title="${t('fleet.econ.cost_tip')}">${money(m.monthly_cost)}</span>`;
+      else if (m.monthly_gross != null && economics.tariff_price_per_kwh == null) electricity = `<span class="c-dim">${t('fleet.econ.needs_price')}</span>`;
+      else electricity = `<span class="c-dim"${economics.cost_unavailable_reason ? ` title="${esc(economics.cost_unavailable_reason)}"` : ''}>—</span>`;
+      const credit = m.heat_credit == null || m.monthly_cost == null ? ''
+        : `<span class="net-sub econ-heat-credit" title="${t('fleet.econ.heat_tip')}">${t('fleet.econ.incl_heat', { money: money(m.heat_credit) })}</span>`;
+      const net = m.monthly_cost == null ? '<span class="c-dim">—</span>'
+        : `<span class="${losing ? 'text-fail' : ''} econ-net" title="${t('fleet.econ.net_tip')}">${money(m.monthly_net)}</span>${credit}`;
+      // A viewer has no heat form, so the heat line goes under the machine.
+      const lines = (saysMore(m) ? `<span class="verdict${losing || m.monthly_gross === 0 ? ' text-fail' : ''}">${esc(m.summary)}</span>` : '')
+        + breakEven(m) + expectedLine(m) + (heatable(m) ? '' : heatLine(m, 'verdict'));
+      return `
+        <tr class="econ-machine">
+          <td class="c-name" data-label="${t('fleet.econ.col.machine')}"><span class="econ-machine-name">${brk(m.machine)}</span>${device ? ` <small class="muted">${t('fleet.econ.device')}</small>` : ''}${lines}</td>
+          <td class="c-num" data-label="${t('fleet.econ.col.earned')}" title="${grossLabel}">${money(m.monthly_gross)}</td>
+          <td class="c-power" data-label="${t('fleet.econ.col.power')}">${power}</td>
+          <td class="c-num" data-label="${t('fleet.econ.col.electricity')}">${electricity}</td>
+          <td class="c-num" data-label="${t('fleet.econ.col.net')}">${net}</td>${showHeat ? `
+          <td class="c-act" data-label="${t('fleet.econ.col.heat')}">${heatToggle(m)}</td>` : ''}
+        </tr>${heatForm(m, cols)}`;
     }).join('');
+    const machineTable = `
+      <div class="econ-block">
+        <div class="sub-title"><span>${t('fleet.econ.by_machine')}</span></div>
+        <div class="table-scroll">
+        <table class="fleet-table tidy mach-table">
+          <thead><tr><th>${t('fleet.econ.col.machine')}</th><th class="c-num">${t('fleet.econ.col.earned')}</th><th>${t('fleet.econ.col.power')}</th>
+            <th class="c-num">${t('fleet.econ.col.electricity')}</th><th class="c-num">${t('fleet.econ.col.net')}</th>${showHeat ? `<th class="c-act">${t('fleet.econ.col.heat')}</th>` : ''}</tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        </div>${missingWatts ? `
+        <p class="tidy-note">${t('fleet.econ.power_note')}</p>` : ''}
+      </div>`;
 
     // Per-service net, but ONLY the rows whose cost can honestly be attributed.
     // A container adding 1-3 W to a host that is already on is below what a
@@ -484,34 +592,36 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const deviceSlugs = new Set(machines.filter(m => m.kind === 'device').map(m => m.slug));
     if (net && Array.isArray(net.services)) {
       const serviceRows = net.services.filter(s => !deviceSlugs.has(s.platform));
-      const attributable = serviceRows.filter(s => s.cost_attributable && s.cost != null);
+      // Highest net first: the rows that lose money sit together at the bottom.
+      const attributable = serviceRows.filter(s => s.cost_attributable && s.cost != null)
+        .sort((a, b) => (b.net ?? -Infinity) - (a.net ?? -Infinity));
       const unmetered = serviceRows.filter(s => s.unmetered).length;
       const withheld = serviceRows.filter(s => !s.unmetered && !s.cost_attributable && s.cost != null).length;
       const unknown = serviceRows.filter(s => !s.unmetered && s.cost == null).length;
-      if (attributable.length) {
+      const notes = [];
+      if (attributable.length) notes.push(t('fleet.econ.sorted_by_net'));
+      if (attributable.length && machines.some(m => m.heat_credit > 0)) notes.push(t('fleet.econ.no_heat_per_service'));
+      if (withheld > 0) notes.push(t('fleet.econ.withheld', { n: withheld }));
+      if (unmetered > 0) notes.push(t('fleet.econ.unmetered', { n: unmetered }));
+      if (unknown > 0 && net.price_per_kwh != null) notes.push(t('fleet.econ.unknown', { n: unknown }));
+      if (attributable.length || notes.length) {
+        const earning = attributable.filter(s => s.net > 0).length;
         services = `
-          <div class="economics-services">
-            <div class="detail-label">${t('fleet.econ.per_service')}</div>
-            ${attributable.map(s => `
-              <div class="economics-service-row">
-                <span>${esc(s.platform)}</span>
-                <span class="num${s.negative ? ' text-fail' : ''}"${s.gross_basis === 'accrued' ? ` title="${t('fleet.econ.accrued')}"` : ''}>
-                  ${money(s.gross)} − ${money(s.cost)} = ${money(s.net)}
-                </span>
-              </div>`).join('')}
+          <div class="econ-block svc-block">
+            <div class="sub-title"><span>${t('fleet.econ.per_service')}</span>${attributable.length ? `<span class="muted">${t('fleet.econ.earn_more', { n: earning, total: attributable.length })}</span>` : ''}</div>${attributable.length ? `
+            <div class="table-scroll">
+            <table class="fleet-table tidy svc-table">
+              <thead><tr><th>${t('fleet.econ.col.service')}</th><th class="c-num">${t('fleet.econ.col.earned')}</th><th class="c-num">${t('fleet.econ.col.electricity')}</th><th class="c-num">${t('fleet.econ.col.net')}</th></tr></thead>
+              <tbody>${attributable.map(s => `
+                <tr><td class="c-name" data-label="${t('fleet.econ.col.service')}">${esc(s.platform)}</td>
+                  <td class="c-num" data-label="${t('fleet.econ.col.earned')}"${s.gross_basis === 'accrued' ? ` title="${t('fleet.econ.accrued')}"` : ''}>${money(s.gross)}</td>
+                  <td class="c-num" data-label="${t('fleet.econ.col.electricity')}">${money(s.cost)}</td>
+                  <td class="c-num${s.negative ? ' text-fail' : ''}" data-label="${t('fleet.econ.col.net')}">${money(s.net)}</td></tr>`).join('')}
+              </tbody>
+            </table>
+            </div>` : ''}${notes.map(n => `
+            <p class="tidy-note economics-note">${n}</p>`).join('')}
           </div>`;
-      }
-      if (attributable.length && machines.some(m => m.heat_credit > 0)) {
-        services += `<div class="economics-note">${t('fleet.econ.no_heat_per_service')}</div>`;
-      }
-      if (withheld > 0) {
-        services += `<div class="economics-note">${t('fleet.econ.withheld', { n: withheld })}</div>`;
-      }
-      if (unmetered > 0) {
-        services += `<div class="economics-note">${t('fleet.econ.unmetered', { n: unmetered })}</div>`;
-      }
-      if (unknown > 0 && net.price_per_kwh != null) {
-        services += `<div class="economics-note">${t('fleet.econ.unknown', { n: unknown })}</div>`;
       }
     }
 
@@ -519,7 +629,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       quality.textContent = economics.summary || '';
     }
     card.style.display = '';
-    body.innerHTML = rows + services;
+    body.innerHTML = machineTable + services;
     body.querySelectorAll('.heat-form').forEach(form => { form.dataset.initial = heatState(form); });
   }
 
@@ -1374,6 +1484,29 @@ CASHPILOT_WORKER_NAME=server-name</code>
     form.querySelector('.heat-price-field').hidden = e.target.value !== 'fuel';
   });
 
+  // A machine's Heat button opens and closes the form row under it, and keeps
+  // aria-expanded in step with what shows. "Set in Boxes" goes to the watts
+  // field of that machine's Boxes row and puts the cursor in it.
+  document.getElementById('fleet-economics-body').addEventListener('click', function(e) {
+    const toggle = e.target.closest('.heat-toggle');
+    if (toggle) {
+      const row = document.getElementById(toggle.getAttribute('aria-controls'));
+      if (!row) return;
+      const open = row.hidden;
+      row.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      if (open) _heatOpen.add(toggle.dataset.heat); else _heatOpen.delete(toggle.dataset.heat);
+      return;
+    }
+    const setWatts = e.target.closest('.econ-set-watts');
+    if (setWatts) {
+      const input = document.getElementById(`watts-${setWatts.dataset.clientId}`);
+      if (!input) return;
+      input.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      input.focus({ preventScroll: true });
+    }
+  });
+
   document.getElementById('fleet-workers').addEventListener('click', async function(e) {
     // Per-machine power. machine_economics needs BOTH a tariff and a wattage;
     // with either missing every machine reports UNKNOWN, which is what the card
@@ -1557,10 +1690,20 @@ CASHPILOT_WORKER_NAME=server-name</code>
   const gb = (b) => (b / 1e9).toFixed(b < 1e10 ? 2 : 1);
   let _proxies = [];
   let _workers = [];
+  // Each box's own public IP from GET /api/proxies, or null when it does not know it.
+  let _boxIps = {};
+  // The box each card's "Test on" select shows, kept over the 60 s refresh.
+  const _testOn = {};
+  const EXPLAIN_KEY = 'cp.fleet.copyExplainHidden';
 
   function workerName(id) {
     const w = _workers.find((x) => x.id === id);
     return w ? w.name : t('fleet.proxy.box_n', { id });
+  }
+
+  // The boxes that can run copies: a worker with the tunnel feature (not a phone).
+  function copyBoxes() {
+    return _workers.filter((w) => (w.system_info && (w.system_info.features || []).includes('proxy_tunnel')));
   }
 
   function capLine(p) {
@@ -1572,68 +1715,238 @@ CASHPILOT_WORKER_NAME=server-name</code>
     return t('fleet.proxy.cap_line', { used: gb(c.used_bytes), cap: gb(c.cap_bytes), pct: c.threshold_pct, reset });
   }
 
+  // The used share of the cap as a bar, with the stop line on it: amber within
+  // 5 points of the stop, red while the cap holds.
+  function capMeter(p) {
+    const c = p.cap;
+    if (!c.enabled || !c.cap_bytes) return '';
+    const pct = Math.max(0, Math.min(100, Math.round((c.used_bytes / c.cap_bytes) * 100)));
+    const tone = c.capped_at ? ' fail' : pct >= c.threshold_pct - 5 ? ' warn' : '';
+    return `<span class="meter${tone}" role="meter" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"
+      aria-label="${esc(t('fleet.proxy.meter_label', { pct }))}"><i style="width:${pct}%"></i><b style="left:${Math.min(100, c.threshold_pct)}%"></b></span>`;
+  }
+
+  function exitText(ip, country) {
+    return `${esc(ip)}${country ? ' · ' + esc(country) : ''}`;
+  }
+
+  // "Same IP as box-c's own line": the server's list, every box behind that IP.
+  function sameAsLines(p) {
+    const boxes = (p.same_as_lines || []).map((l) => l.worker_name);
+    return boxes.length ? t('fleet.proxy.same_as_line', { box: boxes.join(', ') }) : '';
+  }
+
   function copyStatus(workerId, slug, proxyId) {
     const w = _workers.find((x) => x.id === workerId);
     const entries = (w && w.system_info && w.system_info.proxied) || [];
     const e = entries.find((x) => x.slug === slug && x.proxy_id === proxyId);
     if (!e) return {status: 'unknown', via: ''};
-    const via = e.exit_ip ? `${e.exit_ip}${e.exit_country ? ' · ' + e.exit_country : ''}` : t('fleet.proxy.exit_unseen');
-    return {status: e.status, via, recoverySkipped: e.recovery_skipped, tripped: !!e.tripped};
+    const via = e.exit_ip ? `${e.exit_ip}${e.exit_country ? ' · ' + e.exit_country : ''}` : '';
+    return {status: e.status, via, exitIp: e.exit_ip || '', tunnel: e.tunnel_status, recoverySkipped: e.recovery_skipped, tripped: !!e.tripped};
+  }
+
+  // Docker's words for a copy's container, in the owner's: one word and a dot colour.
+  const STATE = {
+    running: ['running', 'running'], restarting: ['restarting', 'fail'], dead: ['failed', 'fail'],
+    exited: ['stopped', 'idle'], created: ['stopped', 'idle'], paused: ['stopped', 'idle'], stopped: ['stopped', 'idle'],
+    missing: ['missing', 'fail'], unknown: ['no_report', 'unknown'],
+  };
+  function stateWord(key) {
+    return {
+      running: t('fleet.copy.state.running'), stopped: t('fleet.copy.state.stopped'), restarting: t('fleet.copy.state.restarting'),
+      failed: t('fleet.copy.state.failed'), missing: t('fleet.copy.state.missing'), no_report: t('fleet.copy.state.no_report'),
+    }[key];
+  }
+
+  // The line under a copy's state: why it does not earn, or what to watch.
+  function copyWhy(p, c, st, word) {
+    const box = workerName(c.worker_id);
+    if (st.tripped) return {text: t('fleet.copy.tripped'), warn: true};
+    if (st.recoverySkipped) return {text: st.recoverySkipped, warn: true};
+    if (c.stopped_by_cap) return {text: p.cap.capped_at ? t('fleet.copy.why.cap_holds') : t('fleet.copy.why.cap_lifted')};
+    if (word === 'stopped') return {text: t('fleet.copy.why.stopped')};
+    if (word === 'missing') return {text: t('fleet.copy.why.missing', { box })};
+    if (word === 'no_report') return {text: t('fleet.copy.why.no_report', { box })};
+    if ((word === 'restarting' || word === 'failed') && st.tunnel && st.tunnel !== 'running') return {text: t('fleet.copy.why.tunnel_down', { box })};
+    if (word === 'restarting') return {text: t('fleet.copy.why.restarting')};
+    if (word === 'failed') return {text: t('fleet.copy.why.failed')};
+    if (word === 'running' && !st.exitIp) return {text: t('fleet.copy.why.exit_unseen')};
+    // The exit shows once, in the card head; a copy says its own only when it differs.
+    if (word === 'running' && !p.rotating && p.last_exit_ip && st.exitIp !== p.last_exit_ip) return {text: t('fleet.copy.why.other_exit', { exit: st.via })};
+    return null;
+  }
+
+  function copyRow(p, c) {
+    const id = `${p.id}:${c.worker_id}:${esc(c.slug)}`;
+    const box = esc(workerName(c.worker_id));
+    // Asked to remove, worker not confirmed yet: no buttons, it goes once the worker confirms.
+    if (c.removing) {
+      return `<tr><td><span class="status-dot idle"></span><span class="slug">${esc(c.slug)}</span></td><td>${box}</td>
+        <td><span class="st-word idle">${t('fleet.proxy.removing')}</span></td><td class="c-act"></td></tr>`;
+    }
+    const st = copyStatus(c.worker_id, c.slug, p.id);
+    const [word, dot] = STATE[st.status] || ['no_report', 'unknown'];
+    // What its owner acknowledged that lowers its isolation, and how to take
+    // it back: removing the copy (its volume stays). The account risk is no
+    // isolation: it gets neither the flag nor the Withdraw label.
+    const acks = (c.acknowledged || []).filter((k) => ['net_admin', 'net_raw', 'tun_device'].includes(k));
+    const reduced = acks.length ? ` <span class="flag flag-warn" title="${esc(acks.map((k) => ackText(k)).join(' ') + ' ' + t('fleet.copy.withdraw_hint'))}">${t('fleet.copy.reduced')}</span>` : '';
+    const why = copyWhy(p, c, st, word);
+    const running = st.status === 'running';
+    // A held cap refuses every start until a reset (api_proxied_copy_command).
+    const capped = !running && p.cap.capped_at;
+    const label = (action) => esc(t('fleet.copy.action_label', { action, slug: c.slug, box: workerName(c.worker_id) }));
+    const toggle = running ? t('fleet.proxy.stop') : t('fleet.proxy.start');
+    const remove = acks.length ? t('fleet.copy.withdraw') : t('fleet.row.remove');
+    return `<tr><td><span class="status-dot ${dot}"></span><span class="slug">${esc(c.slug)}</span>${reduced}</td><td>${box}</td>
+      <td><span class="st-word ${dot}">${esc(stateWord(word))}</span>${why ? `<span class="why${why.warn ? ' warn' : ''}">${esc(why.text)}</span>` : ''}</td>
+      <td class="c-act"><span class="cp-acts"><button class="btn btn-ghost btn-sm" type="button" data-copy="${id}" data-cmd="${running ? 'stop' : 'start'}" aria-label="${label(toggle)}"${capped ? ` disabled title="${esc(p.cap.cap_reason || '')}"` : ''}>${toggle}</button><button class="btn btn-danger btn-sm" type="button" data-copy="${id}" data-cmd="remove" aria-label="${label(remove)}"${acks.length ? ` title="${esc(t('fleet.copy.withdraw_hint'))}"` : ''}>${remove}</button></span></td></tr>`;
+  }
+
+  function proxyCard(p) {
+    const target = p.kind === 'tailscale' ? esc(t('fleet.proxy.tailscale_exit', { node: p.exit_node })) : `${esc(p.kind)} ${esc(p.host)}:${esc(p.port)}`;
+    const exit = p.last_exit_ip ? `<span class="px-v">${exitText(p.last_exit_ip, p.last_country)}${p.rotating ? esc(t('fleet.proxy.rotating_suffix')) : ''}</span>`
+      : `<span class="px-v c-dim">${t('fleet.proxy.not_tested')}</span>`;
+    const lastTest = p.last_test;
+    let exitSub = '';
+    if (lastTest && !lastTest.ok) exitSub = `<span class="px-sub warn">${esc(t('fleet.proxy.test_failed', { worker: lastTest.worker, at: (lastTest.at || '').replace('T', ' ').slice(0, 16), error: lastTest.error }))}</span>`;
+    else if (!p.last_exit_ip) exitSub = `<span class="px-sub">${t('fleet.proxy.press_test')}</span>`;
+    const same = p.rotating ? '' : sameAsLines(p);
+    if (same) exitSub += `<span class="px-sub">${esc(same)}</span>`;
+    const meter = capMeter(p);
+    const reset = p.cap.enabled || p.cap.capped_at
+      ? `<button class="btn btn-ghost btn-sm" type="button" data-proxy="${p.id}" data-act="reset" aria-label="${esc(t('fleet.proxy.action_label', { action: t('fleet.proxy.reset_usage'), proxy: p.name }))}">${t('fleet.proxy.reset_usage')}</button>` : '';
+    const boxes = copyBoxes();
+    const testOn = _testOn[p.id];
+    const options = boxes.map((w) => `<option value="${w.id}"${String(w.id) === testOn ? ' selected' : ''}>${esc(w.name)}</option>`).join('')
+      || `<option value="">${t('fleet.proxy.default_box')}</option>`;
+    const act = (label) => esc(t('fleet.proxy.action_label', { action: label, proxy: p.name }));
+    const rows = p.copies.map((c) => copyRow(p, c)).join('');
+    const capHolds = !!p.cap.capped_at;
+    const addCopy = `<button class="btn btn-ghost btn-sm" type="button" data-proxy="${p.id}" data-act="add-copy"${capHolds ? ` disabled title="${esc(t('fleet.proxy.add_copy_capped'))}"` : ''}>${t('fleet.proxy.add_copy_here')}</button>`;
+    return `<article class="px-card" data-proxy-card="${p.id}">
+      <div class="px-head">
+        <div class="a-name"><span class="px-name">${esc(p.name)}</span><span class="px-sub">${target}</span></div>
+        <div class="a-exit"><span class="px-k">${t('fleet.proxy.exit_seen_label')}</span>${exit}${exitSub}</div>
+        <div class="a-traffic"><span class="px-k">${t('fleet.proxy.traffic_label')}</span><span class="traffic-line">${capHolds ? `<span class="text-fail">${esc(capLine(p))}</span>` : esc(capLine(p))}</span>${meter || reset ? `
+          <span class="meter-line">${meter}${reset}</span>` : ''}</div>
+        <div class="a-acts px-acts">
+          <label class="lbl" for="test-on-${p.id}">${t('fleet.proxy.test_on')}</label>
+          <select class="form-input" id="test-on-${p.id}" data-test-on="${p.id}">${options}</select>
+          <button class="btn btn-ghost btn-sm" type="button" data-proxy="${p.id}" data-act="test" aria-label="${act(t('fleet.proxy.test'))}">${t('fleet.proxy.test')}</button><span class="sep" aria-hidden="true"></span>
+          <button class="btn btn-ghost btn-sm" type="button" data-proxy="${p.id}" data-act="edit" aria-label="${act(t('fleet.proxy.edit'))}">${t('fleet.proxy.edit')}</button>
+          <button class="btn btn-danger btn-sm" type="button" data-proxy="${p.id}" data-act="delete" aria-label="${act(t('fleet.proxy.delete'))}">${t('fleet.proxy.delete')}</button>
+        </div>
+      </div>
+      <table class="fleet-table tidy cp-table">${rows ? `
+        <colgroup><col class="k1"><col class="k2"><col class="k3"><col class="k4"></colgroup>
+        <thead><tr><th>${t('fleet.proxy.col.copy', { n: p.copies.length })}</th><th>${t('fleet.proxy.col.box')}</th><th>${t('fleet.proxy.col.state')}</th><th class="c-act"><span class="sr-only">${t('fleet.proxy.col.actions')}</span></th></tr></thead>` : ''}
+        <tbody>${rows}
+          <tr class="cp-foot"><td colspan="4">${rows ? '' : `<span class="cp-none">${t('fleet.proxy.no_copies')}</span>`}${addCopy}</td></tr>
+        </tbody>
+      </table>
+    </article>`;
   }
 
   function render() {
     const box = document.getElementById('proxy-list');
     if (!_proxies.length) {
-      box.innerHTML = `<p class="muted">${t('fleet.proxy.empty')}</p>`;
+      box.innerHTML = `<div class="empty-state"><div class="empty-state-title">${t('fleet.proxy.empty_title')}</div>
+        <p class="empty-state-text">${t('fleet.proxy.empty_text')}</p>
+        <button class="btn btn-primary btn-sm" type="button" data-act="add-proxy">${t('fleet.proxy.add')}</button></div>`;
       return;
     }
-    box.innerHTML = `<table class="fleet-table"><thead><tr><th>${t('fleet.proxy.col.proxy')}</th><th>${t('fleet.proxy.col.exit')}</th><th>${t('fleet.proxy.col.traffic')}</th><th>${t('fleet.proxy.col.copies')}</th><th></th></tr></thead><tbody>` +
-      _proxies.map((p) => {
-        const target = p.kind === 'tailscale' ? esc(t('fleet.proxy.tailscale_exit', { node: p.exit_node })) : `${esc(p.kind)} ${esc(p.host)}:${esc(p.port)}`;
-        let exit = p.last_exit_ip ? `${esc(p.last_exit_ip)}${p.last_country ? ' · ' + esc(p.last_country) : ''}${p.rotating ? t('fleet.proxy.rotating_suffix') : ''}` : `<span class="muted">${t('fleet.proxy.not_tested')}</span>`;
-        const lastTest = p.last_test;
-        if (lastTest && !lastTest.ok) exit += `<br><span class="muted">${esc(t('fleet.proxy.test_failed', { worker: lastTest.worker, at: (lastTest.at || '').replace('T', ' ').slice(0, 16), error: lastTest.error }))}</span>`;
-        const copies = p.copies.map((c) => {
-          const st = copyStatus(c.worker_id, c.slug, p.id);
-          // Asked to remove, worker not confirmed yet: no buttons, it goes once the worker confirms.
-          if (c.removing) return `<div>${esc(t('fleet.proxy.copy_on', { slug: c.slug, box: workerName(c.worker_id) }))} <span class="muted">${t('fleet.proxy.removing')}</span></div>`;
-          const capped = c.stopped_by_cap ? ` <span class="muted">${t('fleet.proxy.stopped_by_cap')}</span>` : '';
-          // What its owner acknowledged that lowers its isolation, and how to take
-          // it back: removing the copy (its volume stays). The account risk is no
-          // isolation: it gets neither the badge nor the Withdraw label.
-          const acks = (c.acknowledged || []).filter((k) => ['net_admin', 'net_raw', 'tun_device'].includes(k));
-          const reduced = acks.length ? ` <span class="badge badge-warning" title="${esc(acks.map((k) => ackText(k)).join(' ') + ' ' + t('fleet.copy.withdraw_hint'))}">${t('fleet.copy.reduced')}</span>` : '';
-          const trip = st.tripped ? `<div class="text-warn">${t('fleet.copy.tripped')}</div>` : '';
-          return `<div>${esc(t('fleet.proxy.copy_on', { slug: c.slug, box: workerName(c.worker_id) }))} ${esc(t('fleet.proxy.copy_via', { status: st.status, via: st.via }))}${capped}${reduced}
-            <button class="btn btn-ghost btn-sm" data-copy="${p.id}:${c.worker_id}:${esc(c.slug)}" data-cmd="${st.status === 'running' ? 'stop' : 'start'}">${st.status === 'running' ? t('fleet.proxy.stop') : t('fleet.proxy.start')}</button>
-            <button class="btn btn-danger btn-sm" data-copy="${p.id}:${c.worker_id}:${esc(c.slug)}" data-cmd="remove">${acks.length ? t('fleet.copy.withdraw') : t('fleet.row.remove')}</button>
-            ${trip}${st.recoverySkipped ? `<div class="text-warn">${esc(st.recoverySkipped)}</div>` : ''}</div>`;
-        }).join('') || `<span class="muted">${t('fleet.row.none')}</span>`;
-        return `<tr><td><strong>${esc(p.name)}</strong><br><span class="muted">${target}</span></td><td>${exit}</td>
-          <td>${esc(capLine(p))}${p.cap.enabled || p.cap.capped_at ? ` <button class="btn btn-ghost btn-sm" data-proxy="${p.id}" data-act="reset">${t('fleet.proxy.reset_usage')}</button>` : ''}</td>
-          <td>${copies}</td>
-          <td><button class="btn btn-ghost btn-sm" data-proxy="${p.id}" data-act="test">${t('fleet.proxy.test')}</button>
-              <button class="btn btn-ghost btn-sm" data-proxy="${p.id}" data-act="edit">${t('fleet.proxy.edit')}</button>
-              <button class="btn btn-danger btn-sm" data-proxy="${p.id}" data-act="delete">${t('fleet.proxy.delete')}</button></td></tr>`;
-      }).join('') + '</tbody></table>';
+    box.innerHTML = _proxies.map(proxyCard).join('');
   }
 
+  // Exit IPs that providers see. The groups, the box lines behind each IP and
+  // the services that leave from one IP twice all come from the server
+  // (proxies.proxy_exits), so the rule lives in one place.
   function renderExits(exits) {
     const box = document.getElementById('proxy-exits');
-    const known = exits.filter((g) => g.known);
-    const lines = known.map((g) => `<li>${esc(g.exit_ip)}: ${g.members.map((m) => esc(t('fleet.proxy.member_on', { slug: m.slug, box: m.worker_name || m.worker_id }))).join(', ')}${g.shared ? ` <strong>${t('fleet.proxy.shared')}</strong>` : ''}</li>`);
-    exits.filter((g) => g.rotating).forEach((g) => lines.push(`<li>${t('fleet.proxy.rotating_group', { list: g.members.map((m) => esc(m.slug)).join(', ') })}</li>`));
-    exits.filter((g) => !g.known && !g.rotating).forEach((g) => lines.push(`<li>${t('fleet.proxy.unseen_group', { list: g.members.map((m) => esc(m.slug)).join(', ') })}</li>`));
-    box.innerHTML = lines.length ? `<p class="block-meta">${t('fleet.proxy.exits_title')}</p><ul>${lines.join('')}</ul>` : '';
+    const countryOf = (ip) => (_proxies.find((p) => p.last_exit_ip === ip) || {}).last_country;
+    const byBox = (members) => {
+      const out = new Map();
+      members.forEach((m) => { const name = m.worker_name || String(m.worker_id); out.set(name, [...(out.get(name) || []), m.slug]); });
+      return [...out].map(([name, slugs]) => esc(t('fleet.proxy.exits.copies_on', { n: slugs.length, box: name, list: slugs.join(', ') }))).join('; ');
+    };
+    const rows = [];
+    exits.filter((g) => g.known).forEach((g) => {
+      const lines = (g.lines || []).map((l) => `<span class="own">${esc(t('fleet.proxy.exits.and_line', { box: l.worker_name }))}</span>`).join('');
+      let meaning;
+      if ((g.clashes || []).length) {
+        meaning = `<td class="meaning warn">${g.clashes.map((c) => esc(t('fleet.proxy.exits.twice', {
+          slug: c.slug, n: c.sources.length,
+          list: c.sources.map((src) => (src.proxy_id == null ? t('fleet.proxy.exits.src_line', { box: src.worker_name }) : t('fleet.proxy.exits.src_copy', { box: src.worker_name }))).join(', '),
+        }))).join(' ')}</td>`;
+      } else {
+        meaning = `<td class="meaning">${esc(t('fleet.proxy.exits.ok', { n: new Set(g.members.map((m) => m.slug)).size }))}</td>`;
+      }
+      rows.push(`<tr><td class="ip">${exitText(g.exit_ip, countryOf(g.exit_ip))}</td><td>${byBox(g.members)}${lines}</td>${meaning}</tr>`);
+    });
+    exits.filter((g) => g.rotating).forEach((g) => rows.push(`<tr><td class="ip c-dim">${t('fleet.proxy.exits.rotating_ip')}</td><td>${byBox(g.members)}</td><td class="meaning c-dim">${t('fleet.proxy.exits.rotating')}</td></tr>`));
+    exits.filter((g) => !g.known && !g.rotating).forEach((g) => rows.push(`<tr><td class="ip c-dim">${t('fleet.proxy.exits.unseen_ip')}</td><td>${byBox(g.members)}</td><td class="meaning c-dim">${t('fleet.proxy.exits.unseen')}</td></tr>`));
+    box.innerHTML = rows.length ? `<div class="sub-title"><span>${t('fleet.proxy.exits_title')}</span><span class="muted">${t('fleet.proxy.exits_meta')}</span></div>
+      <div class="table-scroll"><table class="fleet-table tidy exits-table">
+        <colgroup><col class="e1"><col class="e2"><col></colgroup>
+        <thead><tr><th>${t('fleet.proxy.exits.ip')}</th><th>${t('fleet.proxy.exits.who')}</th><th>${t('fleet.proxy.exits.means')}</th></tr></thead>
+        <tbody>${rows.join('')}</tbody></table></div>` : '';
+  }
+
+  // What a copy is, in the owner's names when a copy exists. "Another IP" only
+  // where the box knows its own IP: without it the worker cannot check that the
+  // proxy's exit differs, and a copy could leave from the box's own address.
+  function renderExplain() {
+    const panel = document.getElementById('copy-explain');
+    let hidden = false;
+    try { hidden = localStorage.getItem(EXPLAIN_KEY) === '1'; } catch { /* shown */ }
+    panel.hidden = hidden;
+    ['copy-explain-show', 'copy-explain-show-lead'].forEach((id) => { document.getElementById(id).hidden = !hidden; });
+    if (hidden) return;
+    const p = _proxies.find((x) => x.copies.length && !x.copies[0].removing);
+    const c = p && p.copies[0];
+    const arr = '<span class="arr" aria-hidden="true">→</span>';
+    const head = `<span></span><span class="hd">${t('fleet.copy.explain.service')}</span><span></span><span class="hd">${t('fleet.copy.explain.through')}</span><span></span><span class="hd">${t('fleet.copy.explain.exit')}</span><span></span><span class="hd">${t('fleet.copy.explain.sees')}</span>`;
+    let lanes, known;
+    if (c) {
+      const box = workerName(c.worker_id);
+      const own = _boxIps[String(c.worker_id)] || null;
+      const exitIp = p.last_exit_ip && !p.rotating ? p.last_exit_ip : '';
+      known = !!(own && exitIp && own !== exitIp);
+      const ownChip = own ? `<span class="chip">${esc(own)}</span>` : `<span class="chip ui">${esc(t('fleet.copy.explain.own_ip', { box }))}</span>`;
+      const exitChip = exitIp ? `<span class="chip copy">${exitText(exitIp, p.last_country)}</span>` : `<span class="chip ui copy">${esc(t('fleet.copy.explain.proxy_ip'))}</span>`;
+      lanes = `<div class="lanes" role="img" aria-label="${esc(t('fleet.copy.explain.aria', { slug: c.slug, box, proxy: p.name }))}">${head}
+        <span class="lab">${t('fleet.copy.explain.original')}</span><span class="chip">${esc(c.slug)}</span>${arr}<span class="chip ui">${esc(t('fleet.copy.explain.own_line', { box }))}</span>${arr}${ownChip}${arr}<span class="end">${t('fleet.copy.explain.device_1')}</span>
+        <span class="lab">${t('fleet.copy.explain.copy')}</span><span class="chip copy">${esc(c.slug)}</span>${arr}<span class="chip ui copy">${esc(p.name)}</span>${arr}${exitChip}${arr}<span class="end">${t('fleet.copy.explain.device_2')}</span>
+      </div>`;
+    } else {
+      known = false;
+      lanes = `<div class="lanes" role="img" aria-label="${esc(t('fleet.copy.explain.aria_generic'))}">${head}
+        <span class="lab">${t('fleet.copy.explain.original')}</span><span class="chip ui">${t('fleet.copy.explain.a_service')}</span>${arr}<span class="chip ui">${t('fleet.copy.explain.your_line')}</span>${arr}<span class="chip ui">${t('fleet.copy.explain.your_ip')}</span>${arr}<span class="end">${t('fleet.copy.explain.device_1')}</span>
+        <span class="lab">${t('fleet.copy.explain.copy')}</span><span class="chip ui copy">${t('fleet.copy.explain.same_service')}</span>${arr}<span class="chip ui copy">${t('fleet.copy.explain.a_proxy')}</span>${arr}<span class="chip ui copy">${t('fleet.copy.explain.proxy_ip')}</span>${arr}<span class="end">${t('fleet.copy.explain.device_2')}</span>
+      </div>`;
+    }
+    document.getElementById('copy-explain-body').innerHTML = `${lanes}
+      <ul class="facts">
+        <li>${t('fleet.copy.explain.f1_html')}</li>
+        <li>${known ? t('fleet.copy.explain.f2_known_html') : t('fleet.copy.explain.f2_unknown_html')}</li>
+        <li>${t('fleet.copy.explain.f3_html')}</li>
+        <li>${t('fleet.copy.explain.f4_html')}</li>
+        <li>${t('fleet.copy.explain.f5')}</li>
+      </ul>`;
+  }
+
+  function setExplainHidden(hidden) {
+    try { if (hidden) localStorage.setItem(EXPLAIN_KEY, '1'); else localStorage.removeItem(EXPLAIN_KEY); } catch { /* this page only */ }
+    renderExplain();
   }
 
   function fillCopyForm() {
     const ws = document.getElementById('copy-worker');
     const ps = document.getElementById('copy-proxy');
     const keep = ws.value;
-    ws.innerHTML = _workers.filter((w) => (w.system_info && (w.system_info.features || []).includes('proxy_tunnel')))
-      .map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('') || `<option value="">${t('fleet.copy.no_box')}</option>`;
-    if (keep) ws.value = keep;
+    ws.innerHTML = copyBoxes().map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join('') || `<option value="">${t('fleet.copy.no_box')}</option>`;
+    if (keep && [...ws.options].some((o) => o.value === keep)) ws.value = keep;
     // The 60 s refresh keeps what the owner chose (and fillNeeds their ticks).
     const keepProxy = ps.value;
     ps.innerHTML = _proxies.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
@@ -1641,14 +1954,25 @@ CASHPILOT_WORKER_NAME=server-name</code>
     fillSlugs();
   }
 
+  // The services deployed on the chosen box, in two groups: without and with a
+  // copy through the chosen proxy already. GET /api/proxies says which.
   function fillSlugs() {
     const id = Number(document.getElementById('copy-worker').value);
     const w = _workers.find((x) => x.id === id);
     const slugs = [...new Set(((w && w.containers) || []).map((c) => c.slug).filter(Boolean))].sort();
+    const proxy = _proxies.find((p) => String(p.id) === document.getElementById('copy-proxy').value);
+    const has = new Set(proxy ? proxy.copies.filter((c) => c.worker_id === id).map((c) => c.slug) : []);
     const select = document.getElementById('copy-slug');
     const keep = select.value;
-    select.innerHTML = slugs.map((s) => `<option>${esc(s)}</option>`).join('');
+    const opts = (list) => list.map((s) => `<option>${esc(s)}</option>`).join('');
+    const fresh = slugs.filter((s) => !has.has(s));
+    const again = slugs.filter((s) => has.has(s));
+    if (!slugs.length) select.innerHTML = w ? `<option value="">${t('fleet.copy.no_service')}</option>` : '';
+    else if (!again.length) select.innerHTML = opts(fresh);
+    else select.innerHTML = (fresh.length ? `<optgroup label="${esc(t('fleet.copy.group.new'))}">${opts(fresh)}</optgroup>` : '')
+      + `<optgroup label="${esc(t('fleet.copy.group.has_copy'))}">${opts(again)}</optgroup>`;
     if (keep && slugs.includes(keep)) select.value = keep;
+    document.getElementById('copy-hint').textContent = w ? t('fleet.copy.only_deployed', { box: w.name }) : '';
     fillNeeds();
   }
 
@@ -1665,9 +1989,49 @@ CASHPILOT_WORKER_NAME=server-name</code>
     }[key] || key;
   }
 
+  // Run turns on only when every risk is ticked: the server refuses the copy
+  // without them. The counter under it says how many are left.
+  function syncTicks() {
+    const box = document.getElementById('copy-needs');
+    const run = document.getElementById('copy-run');
+    const count = document.getElementById('copy-count');
+    const all = box.querySelectorAll('input[data-ack]').length;
+    if (!all) { count.textContent = ''; return; }
+    const left = all - box.querySelectorAll('input[data-ack]:checked').length;
+    run.disabled = left > 0;
+    count.textContent = left ? t('fleet.copy.ticks_left', { n: left }) : t('fleet.copy.all_accepted');
+    count.className = left ? 'count' : 'count muted';
+  }
+
+  // The facts of a copy before it runs: where it leaves from, what the provider
+  // sees, what happens to the original. From data already on the page.
+  function copyFacts(proxy, workerId, out) {
+    const box = workerName(workerId);
+    const exitIp = proxy && !proxy.rotating ? proxy.last_exit_ip : '';
+    const own = _boxIps[String(workerId)] || null;
+    const lines = proxy && !proxy.rotating ? (proxy.same_as_lines || []).map((l) => l.worker_name) : [];
+    const leaves = exitIp
+      ? `<span class="mono">${exitText(exitIp, proxy.last_country)}</span>${lines.length ? ` <span class="muted">${esc(t('fleet.copy.fact.their_line', { box: lines.join(', ') }))}</span>` : ''}`
+      : esc(proxy && proxy.rotating ? t('fleet.copy.fact.rotating') : t('fleet.copy.fact.unseen'));
+    const sees = own && exitIp && own !== exitIp ? t('fleet.copy.fact.device_other_ip') : own ? t('fleet.copy.fact.device') : t('fleet.copy.fact.device_unknown_ip');
+    return `<dl><dt>${t('fleet.copy.fact.leaves')}</dt><dd>${leaves}</dd>
+      <dt>${t('fleet.copy.fact.sees')}</dt><dd>${esc(sees)}</dd>
+      <dt>${t('fleet.copy.fact.original')}</dt><dd>${esc(t('fleet.copy.fact.original_stays', { box }))}</dd></dl>`;
+  }
+
+  // The same service already leaving from this proxy's exit, from the server's
+  // same_exit_sources: a warning before Run, which never blocks it.
+  function sameExitLine(out, proxy, slug) {
+    const sources = out.same_exit || [];
+    if (!sources.length || !proxy) return '';
+    const list = sources.map((src) => (src.proxy_id == null ? t('fleet.proxy.exits.src_line', { box: src.worker_name }) : t('fleet.proxy.exits.src_copy', { box: src.worker_name }))).join(', ');
+    const tail = out.devices_per_ip === 1 ? t('fleet.copy.ip_in_use_one') : t('fleet.copy.ip_in_use_share');
+    return `<p class="ipwarn">${esc(t('fleet.copy.ip_in_use', { name: out.name || slug, exit: proxy.last_exit_ip, list }))} ${esc(tail)}</p>`;
+  }
+
   // What the chosen service needs behind the chosen proxy: why it cannot run,
-  // or one checkbox per thing that lowers its isolation. The server refuses
-  // the copy without every one of them (api_add_proxied_copy).
+  // or one checkbox per risk to accept. The server refuses the copy without
+  // every one of them (api_add_proxied_copy).
   let _needsAsked = 0;
   let _needsFor = '';
   // The ticks of the service and proxy shown, kept here too: a failed refresh
@@ -1675,11 +2039,14 @@ CASHPILOT_WORKER_NAME=server-name</code>
   let _needsTicked = new Set();
   async function fillNeeds() {
     const box = document.getElementById('copy-needs');
+    const check = document.getElementById('copy-check');
     const run = document.getElementById('copy-run');
+    const count = document.getElementById('copy-count');
     const slug = document.getElementById('copy-slug').value;
     const proxyId = document.getElementById('copy-proxy').value;
     // The box too: the copy's volumes come from that box's record.
     const workerId = document.getElementById('copy-worker').value;
+    const proxy = _proxies.find((p) => String(p.id) === proxyId);
     // A refresh of the same service, proxy and box keeps the ticks; another one
     // clears them, since they answer that one's needs.
     const key = `${slug}|${proxyId}|${workerId}`;
@@ -1694,14 +2061,31 @@ CASHPILOT_WORKER_NAME=server-name</code>
     _needsFor = key;
     // Counted before any return: an empty selection also outdates a request still out.
     const asked = ++_needsAsked;
+    run.textContent = t('fleet.copy.run');
+    count.textContent = '';
     if (!same) box.innerHTML = '';
-    if (!slug || !proxyId) {
-      box.innerHTML = '';
-      run.disabled = false;
+    // Nothing to check yet: say what is missing, and keep Run off.
+    const hold = (text) => {
+      check.className = 'copy-check';
+      box.innerHTML = `<p class="say">${esc(text)}</p>`;
+      run.disabled = true;
+    };
+    if (!proxyId) return hold(t('fleet.copy.need_proxy'));
+    if (!workerId) return hold(t('fleet.copy.no_box_hint'));
+    if (!slug) return hold(t('fleet.copy.no_service_hint'));
+    // A held cap refuses new copies until a reset.
+    if (proxy && proxy.cap && proxy.cap.capped_at) {
+      check.className = 'copy-check fail';
+      box.innerHTML = `<p class="head"><span class="mark-fail" aria-hidden="true">✕</span>${esc(proxy.cap.cap_reason || '')}</p>`;
+      run.disabled = true;
       return;
     }
     // Off until the needs are known: without them the copy would go out unticked.
     run.disabled = true;
+    if (!same || !box.querySelectorAll('input[data-ack]').length) {
+      check.className = 'copy-check busy';
+      box.innerHTML = `<p><span class="spin" aria-hidden="true"></span><span class="muted">${esc(t('fleet.copy.checking', { slug }))}</span></p>`;
+    }
     let out;
     try {
       const box_ = workerId ? `&worker_id=${encodeURIComponent(workerId)}` : '';
@@ -1713,7 +2097,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
         ticked.clear();
         box.querySelectorAll('input[data-ack]:checked').forEach((el) => ticked.add(el.dataset.ack));
       }
-      box.innerHTML = `<p class="text-warn">${esc(t('fleet.copy.needs_failed', { error: err.message }))} <button type="button" class="btn btn-sm" id="copy-needs-retry">${t('app.retry')}</button></p>`;
+      check.className = 'copy-check fail';
+      box.innerHTML = `<p class="head">${esc(t('fleet.copy.needs_failed', { error: err.message }))}</p><p><button type="button" class="btn btn-ghost btn-sm" id="copy-needs-retry">${t('app.retry')}</button></p>`;
       document.getElementById('copy-needs-retry').addEventListener('click', fillNeeds);
       return;
     }
@@ -1723,19 +2108,42 @@ CASHPILOT_WORKER_NAME=server-name</code>
       ticked.clear();
       box.querySelectorAll('input[data-ack]:checked').forEach((el) => ticked.add(el.dataset.ack));
     }
-    run.disabled = false;
     if (out.refusal) {
-      box.innerHTML = `<p class="text-warn">${esc(out.refusal)}</p>`;
+      check.className = 'copy-check fail';
+      box.innerHTML = `<p class="head"><span class="mark-fail" aria-hidden="true">✕</span>${esc(t('fleet.copy.cannot', { name: out.name || slug }))}</p><p class="say">${esc(out.refusal)}</p>`;
       run.disabled = true;
       return;
     }
+    const name = out.name || slug;
+    const needs = out.needs || [];
+    const box_name = workerName(Number(workerId));
+    const ipwarn = sameExitLine(out, proxy, slug);
+    // Run on a copy that exists deploys it again (api_add_proxied_copy keeps
+    // its record and device ids); it never adds a second one.
+    const existing = proxy && proxy.copies.some((c) => String(c.worker_id) === workerId && c.slug === slug);
     const parts = [];
-    if ((out.volumes || []).length) parts.push(`<p class="muted">${esc(t('fleet.copy.own_volume', { names: out.volumes.join(', ') }))}</p>`);
-    if ((out.needs || []).length) {
-      parts.push(`<p class="form-label">${t('app.route.ack_title')}</p>`);
-      out.needs.forEach((need) => parts.push(`<label class="form-label" style="display:block;font-weight:normal;"><input type="checkbox" data-ack="${esc(need)}"${ticked.has(need) ? ' checked' : ''}> ${esc(ackText(need, out))}</label>`));
+    if (existing) {
+      parts.push(`<p class="head"><span class="mark-ok" aria-hidden="true">✓</span>${esc(t('fleet.copy.has_copy', { name, box: box_name }))}</p>`);
+      parts.push(`<p class="say">${esc(t('fleet.copy.has_copy_says', { name, box: box_name }))}</p>`);
+      run.textContent = t('fleet.copy.deploy_again');
+    } else if (needs.length) {
+      parts.push(`<p class="head">${esc(t('fleet.copy.risks', { name, n: needs.length }))}</p>`);
+    } else {
+      parts.push(`<p class="head"><span class="mark-ok" aria-hidden="true">✓</span>${esc(t('fleet.copy.ok', { name }))} <span class="muted">${t('fleet.copy.no_tick')}</span></p>`);
     }
+    parts.push(ipwarn);
+    if (!existing) parts.push(copyFacts(proxy, Number(workerId), out));
+    if (needs.length) {
+      parts.push(`<p class="ack-title" id="copy-ack-title">${t('fleet.copy.ack_title')}</p><ul class="ack-list" aria-labelledby="copy-ack-title">`);
+      needs.forEach((need) => parts.push(`<li><label class="check"><input type="checkbox" data-ack="${esc(need)}"${ticked.has(need) ? ' checked' : ''}> <span>${esc(ackText(need, out))}</span></label></li>`));
+      parts.push('</ul>');
+    }
+    if ((out.volumes || []).length) parts.push(`<p class="side">${esc(t('fleet.copy.own_volume', { names: out.volumes.join(', ') }))}</p>`);
+    check.className = `copy-check ${needs.length || ipwarn ? 'warn' : 'ok'}`;
     box.innerHTML = parts.join('');
+    run.disabled = false;
+    syncTicks();
+    if (!needs.length && ipwarn) count.textContent = t('fleet.copy.warning_no_block');
   }
 
   async function load() {
@@ -1743,18 +2151,28 @@ CASHPILOT_WORKER_NAME=server-name</code>
       const [data, workers] = await Promise.all([CP.api('/api/proxies'), CP.api('/api/workers').catch(() => [])]);
       _proxies = data.proxies || [];
       _workers = workers || [];
+      _boxIps = data.box_ips || {};
       render();
       renderExits(data.exits || []);
+      renderExplain();
       fillCopyForm();
     } catch (err) {
-      document.getElementById('proxy-list').innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+      document.getElementById('proxy-list').innerHTML = `<p class="muted">${esc(t('fleet.proxies.load_failed', { error: err.message }))}</p>`;
     }
   }
 
   function showKind() {
     const ts = document.getElementById('proxy-kind').value === 'tailscale';
-    document.querySelectorAll('#proxy-form .proxy-ts').forEach((el) => { el.style.display = ts ? '' : 'none'; });
-    document.querySelectorAll('#proxy-form .proxy-net').forEach((el) => { el.style.display = ts ? 'none' : ''; });
+    document.querySelectorAll('#proxy-form-box .proxy-ts').forEach((el) => { el.style.display = ts ? '' : 'none'; });
+    document.querySelectorAll('#proxy-form-box .proxy-net').forEach((el) => { el.style.display = ts ? 'none' : ''; });
+    document.getElementById('proxy-kind').setAttribute('aria-describedby', ts ? 'proxy-kind-help-ts' : 'proxy-kind-help');
+  }
+
+  // Opens a form block and brings it into view.
+  function reveal(id) {
+    const el = document.getElementById(id);
+    el.open = true;
+    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
   function editForm(p) {
@@ -1766,7 +2184,14 @@ CASHPILOT_WORKER_NAME=server-name</code>
     f('proxy-port', p && p.port ? p.port : '');
     ['proxy-username', 'proxy-password', 'proxy-authkey'].forEach((id) => f(id, ''));
     ['proxy-clear-username', 'proxy-clear-password'].forEach((id) => { document.getElementById(id).checked = false; });
-    document.querySelectorAll('#proxy-form .proxy-clear').forEach((el) => { el.style.display = p ? '' : 'none'; });
+    // "Kept if empty" holds only for a secret that is stored: a new proxy has none.
+    const stored = (p && p.secrets) || {};
+    const kept = {username: t('fleet.proxy.kept_host'), password: t('fleet.proxy.kept_host'), auth_key: t('fleet.proxy.kept_login')};
+    [['proxy-username', 'username'], ['proxy-password', 'password'], ['proxy-authkey', 'auth_key']].forEach(([id, field]) => {
+      document.getElementById(id).placeholder = stored[field] ? kept[field] : '';
+      document.getElementById(`${id}-stored`).hidden = !stored[field];
+    });
+    document.querySelectorAll('#proxy-form .proxy-clear').forEach((el) => { el.hidden = !p; });
     f('proxy-exitnode', p ? p.exit_node : '');
     f('proxy-login', p ? p.login_server : '');
     f('proxy-cap', p && p.cap.cap_bytes ? p.cap.cap_bytes / 1e9 : '');
@@ -1774,14 +2199,23 @@ CASHPILOT_WORKER_NAME=server-name</code>
     f('proxy-reset', p && p.cap.reset_day ? p.cap.reset_day : '');
     document.getElementById('proxy-rotating').checked = !!(p && p.rotating);
     document.getElementById('proxy-form-title').textContent = p ? t('fleet.proxy.edit_name', { name: p.name }) : t('fleet.proxy.add');
-    document.getElementById('proxy-form-box').open = true;
+    document.getElementById('proxy-form-cancel').hidden = !p;
     showKind();
   }
 
   document.getElementById('proxy-kind').addEventListener('change', showKind);
   document.getElementById('copy-worker').addEventListener('change', fillSlugs);
   document.getElementById('copy-slug').addEventListener('change', fillNeeds);
-  document.getElementById('copy-proxy').addEventListener('change', fillNeeds);
+  // Another proxy changes which services already have a copy through it.
+  document.getElementById('copy-proxy').addEventListener('change', fillSlugs);
+  document.getElementById('copy-needs').addEventListener('change', (ev) => { if (ev.target.matches('input[data-ack]')) syncTicks(); });
+  document.getElementById('copy-explain-hide').addEventListener('click', () => setExplainHidden(true));
+  ['copy-explain-show', 'copy-explain-show-lead'].forEach((id) => document.getElementById(id).addEventListener('click', () => setExplainHidden(false)));
+  document.getElementById('proxy-add-open').addEventListener('click', () => { editForm(null); reveal('proxy-form-box'); });
+  document.getElementById('proxy-form-cancel').addEventListener('click', () => { editForm(null); document.getElementById('proxy-form-box').open = false; });
+  document.getElementById('proxy-list').addEventListener('change', (ev) => {
+    if (ev.target.dataset.testOn) _testOn[ev.target.dataset.testOn] = ev.target.value;
+  });
 
   document.getElementById('proxy-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
@@ -1807,6 +2241,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
 
   document.getElementById('proxy-copy-form').addEventListener('submit', async (ev) => {
     ev.preventDefault();
+    if (document.getElementById('copy-run').disabled) return;
     const proxyId = document.getElementById('copy-proxy').value;
     const body = {worker_id: Number(document.getElementById('copy-worker').value), slug: document.getElementById('copy-slug').value};
     body.acknowledged = [...document.querySelectorAll('#copy-needs input[data-ack]:checked')].map((el) => el.dataset.ack);
@@ -1824,8 +2259,15 @@ CASHPILOT_WORKER_NAME=server-name</code>
   });
 
   document.getElementById('fleet-proxies').addEventListener('click', async (ev) => {
-    const btn = ev.target.closest('button[data-proxy], button[data-copy]');
+    const btn = ev.target.closest('button[data-proxy], button[data-copy], button[data-act="add-proxy"]');
     if (!btn) return;
+    if (btn.dataset.act === 'add-proxy') { editForm(null); reveal('proxy-form-box'); return; }
+    if (btn.dataset.act === 'add-copy') {
+      document.getElementById('copy-proxy').value = btn.dataset.proxy;
+      fillSlugs();
+      reveal('proxy-copy-box');
+      return;
+    }
     try {
       if (btn.dataset.copy) {
         const [pid, wid, slug] = btn.dataset.copy.split(':');
@@ -1869,14 +2311,16 @@ CASHPILOT_WORKER_NAME=server-name</code>
       } else {
         const id = btn.dataset.proxy;
         const p = _proxies.find((x) => String(x.id) === id);
-        if (btn.dataset.act === 'edit') return editForm(p);
+        if (btn.dataset.act === 'edit') { editForm(p); reveal('proxy-form-box'); return; }
         if (btn.dataset.act === 'delete') {
           if (!confirm(t('fleet.proxy.delete_confirm', { name: p.name }))) return;
           await CP.api(`/api/proxies/${id}`, {method: 'DELETE'});
         } else if (btn.dataset.act === 'reset') {
           await CP.api(`/api/proxies/${id}/reset-usage`, {method: 'POST'});
         } else if (btn.dataset.act === 'test') {
-          const wid = document.getElementById('copy-worker').value;
+          // The box picked next to this proxy's Test button.
+          const select = document.getElementById(`test-on-${id}`);
+          const wid = select ? select.value : '';
           CP.toast(t('fleet.proxy.testing', { box: wid ? workerName(Number(wid)) : t('fleet.proxy.default_box') }), 'info');
           const out = await CP.api(`/api/proxies/${id}/test${wid ? `?worker_id=${wid}` : ''}`, {method: 'POST'});
           CP.toast(t('fleet.proxy.tested', { exit: `${out.exit_ip}${out.country ? ' · ' + out.country : ''}`, ms: out.ms }), 'success');
@@ -1885,12 +2329,13 @@ CASHPILOT_WORKER_NAME=server-name</code>
       load();
     } catch (err) {
       CP.toast(err.message, 'error');
-      // A failed test is stored on the proxy; show it in its row.
+      // A failed test is stored on the proxy; show it in its card.
       load();
     }
   });
 
   load();
+  editForm(null);
   setInterval(load, 60000);
 })();
 </script>

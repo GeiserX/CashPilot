@@ -111,8 +111,8 @@ without it); the save is refused otherwise. So an edit can never send a stored
 credential to a server it was not entered for. A new name, cap or exit node
 keeps the stored secret.
 
-The **Test** button starts a throwaway tunnel on the box picked in **Run a copy
-through a proxy**, reports the exit IP and country it gets, and removes it. It
+The **Test** button starts a throwaway tunnel on the box picked next to it in
+**Test on**, reports the exit IP and country it gets, and removes it. It
 passes only when the exit IP is public and, when the worker knows its own
 public IP, is not the box's own. A failed test
 stays on the proxy's row, with the box and the reason, until the next test.
@@ -576,7 +576,7 @@ bug reachable with `NET_ADMIN` or `NET_RAW` is still reachable. The ticks are
 stored with the copy (or with the routed service's route) and sent again on
 every rebuild. If the catalog later asks for one more, the rebuild is refused
 until you add the copy again and tick it. The copy row on the Fleet page shows
-a **reduced isolation** badge with the reasons. **Withdraw** removes the copy,
+a **reduced isolation** flag with the reasons. **Withdraw** removes the copy,
 and its volumes stay. For a routed service, deploy it again with the box's own
 IP as its route.
 
@@ -716,8 +716,12 @@ uses for boxes:
 - a proxy you mark as **rotating** changes its exit per connection, so its
   copies are listed as rotating and not grouped;
 - when a new copy would leave from an IP where the same service already runs,
-  on a box or through another proxy, the page warns. If the provider allows
-  one device per IP, the warning says the copy earns nothing there.
+  on a box or through another proxy, the copy form warns before you press
+  **Run**. If the provider allows one device per IP, the warning says the copy
+  earns nothing there. The warning never blocks the copy. The table under
+  the proxies, **Proxied copies by the exit IP providers see**, lists each IP
+  with the copies and the boxes' own lines behind it, and names every service
+  that leaves from one IP twice.
 
 Some providers treat a changing IP as abuse. Use sticky sessions where your
 proxy provider offers them (see [Filling in a provider's details](#filling-in-a-providers-details)).

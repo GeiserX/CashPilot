@@ -8880,9 +8880,19 @@ async def api_list_proxies(request: Request, _auth: dict[str, Any] = Depends(_re
     for w in workers:
         _parse_worker_json(w)
     rotating = {p["id"] for p in items if (p.get("definition") or {}).get("rotating")}
+    views = []
+    for p in items:
+        view = proxies.public_view(p, [c for c in copies if c["proxy_id"] == p["id"]])
+        # The boxes whose own line is this proxy's exit: a copy of a service that
+        # already runs there gains nothing. A rotating exit has no one IP.
+        view["same_as_lines"] = [] if p["id"] in rotating else proxies.lines_on(workers, view["last_exit_ip"])
+        views.append(view)
     return {
-        "proxies": [proxies.public_view(p, [c for c in copies if c["proxy_id"] == p["id"]]) for p in items],
+        "proxies": views,
         "exits": proxies.proxy_exits(workers, rotating),
+        # Each box's own public IP, or None when it does not know it: the page
+        # says "another IP" only where the worker can check that it is one.
+        "box_ips": {str(w["id"]): egress.egress_of(w) for w in workers},
     }
 
 
@@ -9270,6 +9280,15 @@ async def api_proxied_copy_needs(
         else:
             volumes = proxies.copy_volume_names(svc, proxy_id)
     risk = (svc.get("requirements") or {}).get("proxy_risk")
+    # Where this service already leaves from the proxy's last seen exit, before
+    # Run: the deploy warns about the same thing only after the copy is up.
+    same_exit: list[dict[str, Any]] = []
+    if not refusal and not (proxy.get("definition") or {}).get("rotating"):
+        workers = await database.list_workers()
+        for w in workers:
+            _parse_worker_json(w)
+        itself = (worker_id, proxy_id) if worker_id is not None else None
+        same_exit = proxies.same_exit_sources(workers, slug, (proxy.get("state") or {}).get("last_exit_ip"), itself)
     return {
         "refusal": refusal,
         "needs": [] if refusal else proxies.acknowledgements(svc),
@@ -9277,6 +9296,8 @@ async def api_proxied_copy_needs(
         # For the account risk's line: whose terms, and where they are.
         "name": svc.get("name") or slug,
         "risk_source": str(risk.get("source") or "") if isinstance(risk, dict) else "",
+        "same_exit": same_exit,
+        "devices_per_ip": egress.devices_per_ip_limit(svc),
     }
 
 
@@ -11885,6 +11906,9 @@ async def api_fleet_economics(request: Request) -> dict[str, Any]:
             )
         )
         assessed[-1]["kind"] = "machine"
+        # The Boxes row this machine's watts are typed in, and what was typed there.
+        assessed[-1]["client_id"] = str(worker.get("client_id") or worker.get("id"))
+        assessed[-1].setdefault("watts", watts)
         assessed[-1]["break_even_tariff"] = _break_even_local(
             assessed[-1].get("break_even_price_per_kwh"), tariff_currency
         )
