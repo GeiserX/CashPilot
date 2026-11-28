@@ -340,6 +340,21 @@ class TestSafeWorkerDetail:
             junk = {"detail": {"error": "acknowledge_reduced_isolation", "needs": needs, "message": "m"}}
             assert main._safe_worker_detail(self._resp(junk)) is None, needs
 
+    def test_a_short_proxy_login_does_not_mask_the_tick_keys(self):
+        """A login "admin" turned the needs "net_admin" into "net_***", a key the form does not know."""
+        from app.main import _mask
+
+        detail = {
+            "error": "acknowledge_reduced_isolation",
+            "needs": ["net_admin"],
+            "message": "user admin: tick net_admin",
+        }
+        assert _mask(detail, ["admin"]) == {
+            "error": "acknowledge_reduced_isolation",
+            "needs": ["net_admin"],
+            "message": "user ***: tick net_***",
+        }
+
     def test_non_json_body_is_not_forwarded(self):
         from app.main import _safe_worker_detail
 
