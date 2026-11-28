@@ -18,6 +18,7 @@ from app.collectors.earnfm import EarnFMCollector
 from app.collectors.grass import GrassCollector
 from app.collectors.herominers import HeroMinersKaspaCollector
 from app.collectors.honeygain import HoneygainCollector
+from app.collectors.idlepay import IdlePayCollector
 from app.collectors.iproyal import IPRoyalCollector
 from app.collectors.mystnodes import MystNodesCollector
 from app.collectors.ocean import OceanCollector
@@ -55,6 +56,7 @@ COLLECTOR_MAP: dict[str, type[BaseCollector]] = {
     "herominers-kas": HeroMinersKaspaCollector,
     "2miners-etc": TwoMinersETCCollector,
     "unmineable": UnMineableCollector,
+    "idlepay": IdlePayCollector,
 }
 
 # Map of slug -> list of config keys needed to instantiate the collector
@@ -70,6 +72,7 @@ _COLLECTOR_ARGS: dict[str, list[str]] = {
     "proxyrack": ["api_key"],
     "bitping": ["email", "password"],
     "earnfm": ["email", "password"],
+    "idlepay": ["email", "password"],
     "packetstream": ["auth_token"],
     "grass": ["access_token"],
     # bytelixir_session expires ~2h after issue, so on its own this collector

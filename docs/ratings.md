@@ -78,6 +78,7 @@ What a cited con or pro may rest on:
 | <a href="#storj">Storj</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="CoinDesk reported on 27 July 2026 that Storj Labs had filed for Chapter 11 bankruptcy protection.">CoinDesk reported on 27 July 2026 that Storj Labs had filed for Chapter 11 bankruptcy protection.</span> | 2026-11-04 |
 | <a href="#xmrig">XMRig (Monero CPU mining)</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="A payout requires enough XMR to meet your pool threshold.">A payout requires enough XMR to meet your pool threshold.</span> | 2026-11-25 |
 | <a href="#honeygain">Honeygain</a> | D | 8 of 20 | 3 | <span class="ratings-con" title="The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use.">The terms let Honeygain write off earnings that reached the $20 threshold and were not paid out within 24 months, and treat earnings as expired after six months without use.</span> | 2026-11-04 |
+| <a href="#idlepay">IdlePay</a> | D | 8 of 20 | 3 | <span class="ratings-con" title="Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new payout address is confirmed, every withdrawal pauses for 48 hours.">Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new payout address is confirmed, every withdrawal pauses for 48 hours.</span> | 2026-11-28 |
 | <a href="#srbminer-multi">SRBMiner-Multi (GPU mining)</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="The miner keeps 2% of hashing time on Pearl and 0.85% on Zano and Ravencoin.">The miner keeps 2% of hashing time on Pearl and 0.85% on Zano and Ravencoin.</span> | 2026-11-26 |
 | <a href="#unmineable">unMineable (CPU mining, paid in your coin)</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="unMineable keeps a 0.75% platform fee with the referral code and pays only from each coin&#x27;s threshold.">unMineable keeps a 0.75% platform fee with the referral code and pays only from each coin's threshold.</span> | 2026-11-26 |
 | <a href="#earnapp">EarnApp</a> | D | 7 of 20 | 5 | <span class="ratings-con" title="EarnApp&#x27;s help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilot runs it.">EarnApp's help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilot runs it.</span> | 2026-11-04 |
@@ -354,6 +355,41 @@ What a cited con or pro may rest on:
 - Honeygain publishes its own Docker image, honeygain/honeygain. [Source](https://hub.docker.com/r/honeygain/honeygain), checked 2026-11-04.
 - The terms name the operator, Honeygain UAB, registered in Vilnius, Lithuania. [Source](https://www.honeygain.com/terms-of-use/), checked 2026-11-04.
 - Honeygain's press page says it was founded in 2019. [Source](https://www.honeygain.com/press-area/), checked 2026-11-04.
+
+<a id="idlepay"></a>
+
+### IdlePay
+
+**Grade D**, 8 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-11-28. Setup guide: [IdlePay](guides/idlepay.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | No payout of our own yet, and we found no independent report of a payout arriving or failing. |
+| Payout terms | Fair | Crypto only, $10 minimum, each payout reviewed by hand |
+| Account safety | Fair | The terms let IdlePay keep the balance in some breaches |
+| Fit with how CashPilot runs it | Good | Official Docker image, datacenter addresses accepted |
+| Traffic transparency | Fair | Names the uses, not how customers are vetted |
+| Privacy | Fair | Closed-source client, destination metadata collected |
+| Identity checks | Fair | ID and selfie may be asked at any time |
+| Support | Unknown | No ticket experience of our own and no repeated reports either way. |
+| Earnings realism | Unknown | The per-GB rate is published, but we have not yet measured what one home IP earns. |
+| Longevity | Fair | Proxiware LLC named, domain registered in May 2025 |
+
+**Cons**
+
+- Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new payout address is confirmed, every withdrawal pauses for 48 hours. [Source](https://idlepay.io/docs/payouts), checked 2026-11-28.
+- The terms let IdlePay close the account and forfeit its earnings when identity documents or a Letter of Authorization are false, and reverse earnings it judges were produced in breach. [Source](https://idlepay.io/terms), checked 2026-11-28.
+- The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address at any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause withdrawals until it is done. [Source](https://idlepay.io/terms), checked 2026-11-28.
+- The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and ad verification, testing) and says they are vetted, but does not list them or say how they are checked. [Source](https://idlepay.io/sharing-agreement), checked 2026-11-28.
+- The client is published as binaries only, and the privacy policy says IdlePay records each connection's destination host and port, bytes and times. [Source](https://idlepay.io/privacy), checked 2026-11-28.
+- The terms name the operator, Proxiware LLC, a Delaware company, but give no address or company history. [Source](https://idlepay.io/terms), checked 2026-11-28.
+- The idlepay.io domain was registered on 30 May 2025, so the service is under two years old. [Source](https://rdap.identitydigital.services/rdap/domain/idlepay.io), checked 2026-11-28.
+
+**Pros**
+
+- IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say datacenter addresses are welcome at their own rate. [Source](https://idlepay.io/docs/docker), checked 2026-11-28.
+- IdlePay charges no withdrawal fee of its own; only the network fee comes out of the amount. [Source](https://idlepay.io/docs/payouts), checked 2026-11-28.
+- The sharing agreement says your local network, private address ranges, the host itself and outgoing mail ports are always blocked, on IdlePay's servers and again in the app. [Source](https://idlepay.io/sharing-agreement), checked 2026-11-28.
 
 <a id="srbminer-multi"></a>
 
