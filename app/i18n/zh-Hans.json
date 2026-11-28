@@ -1451,6 +1451,14 @@
     "text": "{name} 通过一个代理运行，该代理现在需要你先勾选确认。请在它的页面上将“路由”框保持为“保留”，勾选其下的每一行以及它运行所在的机器，然后重新部署。",
     "source": "ff5ce1e626ba"
   },
+  "api.route_left_no_answer": {
+    "text": "The worker did not answer the deploy of {service} from its own IP: {detail} Its copy through {proxy} had already been removed. The worker may still start {service} from its own IP, so check this worker on the Fleet page before you deploy it again.",
+    "source": "000000000000"
+  },
+  "api.route_left_then_refused": {
+    "text": "{service} was not deployed from this worker's own IP: {detail} Its copy through {proxy} had already been removed, so {service} does not run through that proxy now. Its settings are kept without the route. To run it through the proxy again, deploy {service} on this worker with {proxy} chosen in the Route box.",
+    "source": "000000000000"
+  },
   "api.route_proxy_id_0_worker": {
     "text": "route 是代理 ID，或用 0 表示工作节点自己的 IP",
     "source": "e9987cd2e37c"

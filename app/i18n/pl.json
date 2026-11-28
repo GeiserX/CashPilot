@@ -1451,6 +1451,14 @@
     "text": "Usługa {name} działa przez proxy, które teraz najpierw wymaga twojego zaznaczenia. Na jej stronie pozostaw w polu Trasa opcję Zachowaj, zaznacz każdy wiersz pod nim oraz maszynę, na której działa, a potem wdróż ponownie.",
     "source": "ff5ce1e626ba"
   },
+  "api.route_left_no_answer": {
+    "text": "The worker did not answer the deploy of {service} from its own IP: {detail} Its copy through {proxy} had already been removed. The worker may still start {service} from its own IP, so check this worker on the Fleet page before you deploy it again.",
+    "source": "000000000000"
+  },
+  "api.route_left_then_refused": {
+    "text": "{service} was not deployed from this worker's own IP: {detail} Its copy through {proxy} had already been removed, so {service} does not run through that proxy now. Its settings are kept without the route. To run it through the proxy again, deploy {service} on this worker with {proxy} chosen in the Route box.",
+    "source": "000000000000"
+  },
   "api.route_proxy_id_0_worker": {
     "text": "route to identyfikator proxy albo 0 dla własnego IP workera",
     "source": "e9987cd2e37c"
