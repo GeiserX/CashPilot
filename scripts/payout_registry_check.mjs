@@ -303,7 +303,9 @@ const fields = {
   start: {},
   end: {},
   currency: {value: 'USD', add(option) { currencyOptions.push(option.value); }},
+  format: {value: 'cashpilot'},
 };
+const byId = {};
 let onReady, onPreset;
 let now = '2026-12-31T23:59:00Z';
 const incomeForm = {
@@ -315,7 +317,7 @@ runInNewContext(payoutScript, {
   document: {
     body: {dataset: {page: 'payouts'}},
     addEventListener(event, callback) { if (event === 'DOMContentLoaded') onReady = callback; },
-    getElementById() { return {addEventListener() {}}; },
+    getElementById(id) { return byId[id] ||= {addEventListener() {}, dataset: {retentionDays: '400'}}; },
     querySelector(selector) { return selector === '.income-export-form' ? incomeForm : null; },
   },
   CP: {
@@ -336,6 +338,7 @@ await new Promise(resolve => setImmediate(resolve));
 
 check('income export loads EUR and selects the saved currency', currencyOptions.join(',') === 'USD,EUR' && fields.currency.value === 'EUR');
 check('income export caps both dates at today in UTC on load', fields.start.max === '2026-12-31' && fields.end.max === '2026-12-31');
+check('the Koinly months note stays hidden for the CashPilot CSV', byId['koinly-window-note']?.hidden === true, byId['koinly-window-note']);
 now = '2027-01-01T00:01:00Z';
 onPreset?.({target: {closest: () => ({dataset: {incomeRange: 'this'}})}});
 check('this year fills the new year after UTC midnight', fields.start.value === '2027-01-01' && fields.end.value === '2027-01-01');
