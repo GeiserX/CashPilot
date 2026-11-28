@@ -2611,6 +2611,34 @@
     "text": "Las credenciales funcionan.",
     "source": "34f1adf3b89b"
   },
+  "app.credh.about_days": {
+    "text": "about {n, plural, one {# day} other {# days}}",
+    "source": "000000000000"
+  },
+  "app.credh.about_hours": {
+    "text": "about {n, plural, one {# hour} other {# hours}}",
+    "source": "000000000000"
+  },
+  "app.credh.col.action": {
+    "text": "Action",
+    "source": "000000000000"
+  },
+  "app.credh.col.age": {
+    "text": "Age",
+    "source": "000000000000"
+  },
+  "app.credh.col.lasts": {
+    "text": "Expected to last",
+    "source": "000000000000"
+  },
+  "app.credh.col.login": {
+    "text": "Login",
+    "source": "000000000000"
+  },
+  "app.credh.col.status": {
+    "text": "Status",
+    "source": "000000000000"
+  },
   "app.credh.days_old": {
     "text": "{n, plural, one {# día} other {# días}} de antigüedad",
     "source": "135c671c0f45"
@@ -2619,9 +2647,9 @@
     "text": "Este servicio tiene una credencial de mayor duración ({fields}): si la defines, no tendrás que volver a hacer esto.",
     "source": "942118e2bcb3"
   },
-  "app.credh.expires": {
-    "text": " · caduca el {date}",
-    "source": "0d2adfe805e6"
+  "app.credh.expires_on": {
+    "text": "expires {date}",
+    "source": "000000000000"
   },
   "app.credh.expiring_soon": {
     "text": "Caduca pronto",
@@ -2635,14 +2663,6 @@
     "text": "{n} horas de antigüedad",
     "source": "eb6ff634bdba"
   },
-  "app.credh.lasts_days": {
-    "text": " · debería durar alrededor de {n, plural, one {# día} other {# días}}",
-    "source": "a12032d09638"
-  },
-  "app.credh.lasts_hours": {
-    "text": " · debería durar alrededor de {n, plural, one {# hora} other {# horas}}",
-    "source": "38e22848da83"
-  },
   "app.credh.likely_expired": {
     "text": "Probablemente caducada",
     "source": "4d939a0e4528"
@@ -2650,6 +2670,10 @@
   "app.credh.no_known_expiry": {
     "text": "Sin caducidad conocida",
     "source": "d0729c229ac7"
+  },
+  "app.credh.not_known": {
+    "text": "not known",
+    "source": "000000000000"
   },
   "app.credh.update": {
     "text": "Actualizar",
@@ -3051,13 +3075,17 @@
     "text": "Aún no hay workers.",
     "source": "3c1fcb4ce9fc"
   },
-  "app.earner_secrets.row": {
-    "text": "{worker}: {mode, select, file {las credenciales van en un archivo} env {las credenciales van en los ajustes del contenedor} unavailable {la imagen de este worker no puede guardar credenciales en un archivo} other {este worker es demasiado antiguo para indicarlo}}. {in_file, plural, =0 {Ninguna app de ingresos tiene sus credenciales en un archivo.} one {# app de ingresos tiene sus credenciales en un archivo.} other {# apps de ingresos tienen sus credenciales en un archivo.}} {in_config, plural, =0 {Ninguna app de ingresos las tiene todavía en los ajustes de su contenedor.} one {# app de ingresos todavía las tiene en los ajustes de su contenedor: vuelve a desplegarla.} other {# apps de ingresos todavía las tienen en los ajustes de sus contenedores: vuelve a desplegarlas.}}",
-    "source": "d85f5e275a27"
+  "app.env.col.setting": {
+    "text": "Setting",
+    "source": "000000000000"
   },
-  "app.earner_secrets.row_mode": {
-    "text": "{worker}: {mode, select, file {las credenciales van en un archivo} env {las credenciales van en los ajustes del contenedor} unavailable {la imagen de este worker no puede guardar credenciales en un archivo} other {este worker es demasiado antiguo para indicarlo}}. No informa de sus apps de ingresos una por una.",
-    "source": "d75087f6294a"
+  "app.env.col.source": {
+    "text": "Source",
+    "source": "000000000000"
+  },
+  "app.env.col.value": {
+    "text": "Value",
+    "source": "000000000000"
   },
   "app.env.default": {
     "text": "Predeterminado",
@@ -3091,6 +3119,10 @@
     "text": "Estos valores se leen del entorno cuando CashPilot arranca, así que cambiar uno aquí no tiene efecto. Defínelo en tu <code>docker-compose.yml</code> (o en la plantilla de Unraid) y reinicia el contenedor. Guardar almacena el valor, pero nada lo vuelve a leer: el campo se mantiene para que un valor ya guardado siga visible en lugar de desaparecer.",
     "source": "f158004af1b0"
   },
+  "app.env.only_unlocked": {
+    "text": "Only settings that are not locked appear here.",
+    "source": "000000000000"
+  },
   "app.env.read_only": {
     "text": "Solo lectura",
     "source": "72bb90897ab1"
@@ -3115,9 +3147,181 @@
     "text": "Guardado en la base de datos pero NO en uso: estos valores se leen del entorno al arrancar",
     "source": "4f1d4676b438"
   },
+  "app.env.stores_only": {
+    "text": "Stores the value only. It does not take effect.",
+    "source": "000000000000"
+  },
   "app.error": {
     "text": "Error: {error}",
     "source": "51ac2e272de0"
+  },
+  "app.es.chip": {
+    "text": "{n} of {total} protected",
+    "source": "000000000000"
+  },
+  "app.es.chip_none": {
+    "text": "No earners to protect",
+    "source": "000000000000"
+  },
+  "app.es.col.box": {
+    "text": "Box",
+    "source": "000000000000"
+  },
+  "app.es.col.in_config": {
+    "text": "In container settings",
+    "source": "000000000000"
+  },
+  "app.es.col.in_file": {
+    "text": "In a file",
+    "source": "000000000000"
+  },
+  "app.es.col.mode": {
+    "text": "Passwords go in",
+    "source": "000000000000"
+  },
+  "app.es.col.what": {
+    "text": "What to do",
+    "source": "000000000000"
+  },
+  "app.es.do.desktop": {
+    "text": "Update CashPilot Desktop",
+    "source": "000000000000"
+  },
+  "app.es.do.file_on": {
+    "text": "File mode is on",
+    "source": "000000000000"
+  },
+  "app.es.do.image": {
+    "text": "Use the standard worker image",
+    "source": "000000000000"
+  },
+  "app.es.do.nothing": {
+    "text": "Nothing to do",
+    "source": "000000000000"
+  },
+  "app.es.do.phone": {
+    "text": "Nothing to do: a phone runs no containers",
+    "source": "000000000000"
+  },
+  "app.es.do.redeploy": {
+    "text": "{n, plural, one {Redeploy # earner} other {Redeploy # earners}}",
+    "source": "000000000000"
+  },
+  "app.es.do.turn_on": {
+    "text": "Turn on file mode",
+    "source": "000000000000"
+  },
+  "app.es.do.update_worker": {
+    "text": "Update the worker first",
+    "source": "000000000000"
+  },
+  "app.es.done": {
+    "text": "Done",
+    "source": "000000000000"
+  },
+  "app.es.go_updates": {
+    "text": "Go to updates",
+    "source": "000000000000"
+  },
+  "app.es.hide_steps": {
+    "text": "Hide steps",
+    "source": "000000000000"
+  },
+  "app.es.kind.android": {
+    "text": "Android phone",
+    "source": "000000000000"
+  },
+  "app.es.kind.desktop": {
+    "text": "Desktop",
+    "source": "000000000000"
+  },
+  "app.es.kind.docker": {
+    "text": "Docker server",
+    "source": "000000000000"
+  },
+  "app.es.left": {
+    "text": "{n, plural, one {# earner left} other {# earners left}}",
+    "source": "000000000000"
+  },
+  "app.es.legend_config": {
+    "text": "In container settings: {n}",
+    "source": "000000000000"
+  },
+  "app.es.legend_file": {
+    "text": "In a file: {n}",
+    "source": "000000000000"
+  },
+  "app.es.legend_none": {
+    "text": "Not reported: {n, plural, one {# box} other {# boxes}}",
+    "source": "000000000000"
+  },
+  "app.es.load_failed": {
+    "text": "Could not load where each box keeps earner credentials: {error}",
+    "source": "000000000000"
+  },
+  "app.es.meter_aria": {
+    "text": "{file} earners in a file, {config} in container settings",
+    "source": "000000000000"
+  },
+  "app.es.meter_of": {
+    "text": "of {total, plural, one {# earner} other {# earners}} protected",
+    "source": "000000000000"
+  },
+  "app.es.mode.env": {
+    "text": "Container settings",
+    "source": "000000000000"
+  },
+  "app.es.mode.file": {
+    "text": "A file",
+    "source": "000000000000"
+  },
+  "app.es.mode.old": {
+    "text": "Too old to say",
+    "source": "000000000000"
+  },
+  "app.es.mode.phone": {
+    "text": "No containers",
+    "source": "000000000000"
+  },
+  "app.es.mode.unavailable": {
+    "text": "Cannot use a file",
+    "source": "000000000000"
+  },
+  "app.es.not_reported": {
+    "text": "not reported",
+    "source": "000000000000"
+  },
+  "app.es.open_dashboard": {
+    "text": "Open the dashboard",
+    "source": "000000000000"
+  },
+  "app.es.show_steps": {
+    "text": "Show steps",
+    "source": "000000000000"
+  },
+  "app.es.step1": {
+    "text": "Add this line to the worker's environment on {box}",
+    "source": "000000000000"
+  },
+  "app.es.step3": {
+    "text": "Redeploy each earner on {box}",
+    "source": "000000000000"
+  },
+  "app.es.step3_left": {
+    "text": "Redeploy each earner on {box}: {n} left",
+    "source": "000000000000"
+  },
+  "app.es.step3_text": {
+    "text": "Press Redeploy on each one on the dashboard. This row counts down as you go.",
+    "source": "000000000000"
+  },
+  "app.es.steps_title": {
+    "text": "Protect the earners on {box}",
+    "source": "000000000000"
+  },
+  "app.es.to_redeploy": {
+    "text": "{n, plural, one {# earner to redeploy after step 2} other {# earners to redeploy after step 2}}",
+    "source": "000000000000"
   },
   "app.gpu.android": {
     "text": "El cliente de Android no informa sobre la GPU",
@@ -3230,6 +3434,26 @@
   "app.ids.changed": {
     "text": "{service} en {box} ya se ejecuta con el nuevo valor de {label}",
     "source": "8a5c2effaf4d"
+  },
+  "app.ids.col.actions": {
+    "text": "Actions",
+    "source": "000000000000"
+  },
+  "app.ids.col.box": {
+    "text": "Box",
+    "source": "000000000000"
+  },
+  "app.ids.col.id": {
+    "text": "Id",
+    "source": "000000000000"
+  },
+  "app.ids.col.service": {
+    "text": "Service and field",
+    "source": "000000000000"
+  },
+  "app.ids.col.state": {
+    "text": "State",
+    "source": "000000000000"
   },
   "app.ids.copy": {
     "text": "Copia",
@@ -3467,10 +3691,6 @@
     "text": "Hecho: la carpeta de datos no contiene ninguna copia de la clave. Guarda bien la clave donde está ahora, porque sin ella no se puede descifrar nada.",
     "source": "149b1a08530f"
   },
-  "app.key.remove_confirm": {
-    "text": "¿Borrar el archivo de clave de la carpeta de datos? Después, CashPilot solo podrá leer tus credenciales con la clave que guardas fuera de ella. Asegúrate antes de que esa copia está a salvo.",
-    "source": "cc89022632dc"
-  },
   "app.key.remove_copy": {
     "text": "Borrar la copia de la carpeta de datos",
     "source": "002072f29935"
@@ -3478,6 +3698,14 @@
   "app.key.remove_failed": {
     "text": "No se pudo borrar la copia: {error}",
     "source": "86eecaab68b8"
+  },
+  "app.key.remove_text": {
+    "text": "After this, CashPilot can read your credentials only with the key you keep outside the data folder. Make sure that copy is safe first.",
+    "source": "000000000000"
+  },
+  "app.key.remove_title": {
+    "text": "Delete {path}?",
+    "source": "000000000000"
   },
   "app.key.removed": {
     "text": "Se ha borrado la copia de la carpeta de datos.",
@@ -4378,6 +4606,234 @@
   "app.services.unreachable_text_all": {
     "text": "Los servicios que se ejecutan en ellos no se muestran aquí, lo que no significa que se hayan detenido. Los contenedores siguen ejecutándose y generando ingresos mientras un worker está sin conexión.",
     "source": "e0681c992922"
+  },
+  "app.set.about.behind": {
+    "text": "Newer series out",
+    "source": "000000000000"
+  },
+  "app.set.about.ok": {
+    "text": "{box} up to date",
+    "source": "000000000000"
+  },
+  "app.set.about.patch": {
+    "text": "Update ready",
+    "source": "000000000000"
+  },
+  "app.set.about.unknown": {
+    "text": "Latest release not known",
+    "source": "000000000000"
+  },
+  "app.set.attn.clear": {
+    "text": "Nothing needs your attention.",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_partial": {
+    "text": "{n, plural, one {# collector misses a value} other {# collectors miss a value}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_partial_do": {
+    "text": "Fill it in",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_partial_why": {
+    "text": "CashPilot skips {names} until every required value is set.",
+    "source": "000000000000"
+  },
+  "app.set.attn.earners": {
+    "text": "Earner passwords are in Docker",
+    "source": "000000000000"
+  },
+  "app.set.attn.earners_do": {
+    "text": "Protect them",
+    "source": "000000000000"
+  },
+  "app.set.attn.earners_why": {
+    "text": "{n, plural, one {# earner} other {# earners}} on {boxes} keep their passwords in container settings.",
+    "source": "000000000000"
+  },
+  "app.set.attn.key_copy": {
+    "text": "A copy of the key is in the data folder",
+    "source": "000000000000"
+  },
+  "app.set.attn.key_data": {
+    "text": "Encryption key in the data folder",
+    "source": "000000000000"
+  },
+  "app.set.attn.key_do": {
+    "text": "Move the key",
+    "source": "000000000000"
+  },
+  "app.set.attn.key_why": {
+    "text": "A copy of the data folder can decrypt every stored credential.",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_do": {
+    "text": "Update it",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_expired": {
+    "text": "{name} login has likely expired",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_expired_why": {
+    "text": "CashPilot may not be reading that balance now. Save a new login.",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_soon": {
+    "text": "{name} login expires soon",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_soon_date": {
+    "text": "It stops working on {date}. After that, CashPilot cannot read that balance.",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_soon_why": {
+    "text": "It is close to its usual lifetime. Renew it before collection stops.",
+    "source": "000000000000"
+  },
+  "app.set.attn.old": {
+    "text": "{n, plural, one {# box is too old to report} other {# boxes are too old to report}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.old_why": {
+    "text": "Update the CashPilot worker on {boxes}.",
+    "source": "000000000000"
+  },
+  "app.set.attn.partial": {
+    "text": "Some checks could not load. Reload the page to try again.",
+    "source": "000000000000"
+  },
+  "app.set.attn.update": {
+    "text": "An update is ready for {box}",
+    "source": "000000000000"
+  },
+  "app.set.attn.update_why": {
+    "text": "{box} runs {current}. {latest} is out.",
+    "source": "000000000000"
+  },
+  "app.set.coll.hint": {
+    "text": "Where to find these values",
+    "source": "000000000000"
+  },
+  "app.set.coll.last_hours": {
+    "text": "Last collection {n, plural, one {# hour} other {# hours}} ago",
+    "source": "000000000000"
+  },
+  "app.set.coll.last_min": {
+    "text": "Last collection {n, plural, one {# min} other {# min}} ago",
+    "source": "000000000000"
+  },
+  "app.set.coll.last_now": {
+    "text": "Last collection less than a minute ago",
+    "source": "000000000000"
+  },
+  "app.set.coll.never": {
+    "text": "Not collected yet",
+    "source": "000000000000"
+  },
+  "app.set.coll.not_set_up": {
+    "text": "Not set up",
+    "source": "000000000000"
+  },
+  "app.set.coll.save": {
+    "text": "Save {name}",
+    "source": "000000000000"
+  },
+  "app.set.coll.set_up": {
+    "text": "Set up",
+    "source": "000000000000"
+  },
+  "app.set.fine.coll": {
+    "text": "{n} of {total} services collecting",
+    "source": "000000000000"
+  },
+  "app.set.fine.ids": {
+    "text": "{n, plural, one {# device id kept} other {# device ids kept}}",
+    "source": "000000000000"
+  },
+  "app.set.fine.title": {
+    "text": "In order:",
+    "source": "000000000000"
+  },
+  "app.set.fine.update": {
+    "text": "{box} runs {version}, the newest release",
+    "source": "000000000000"
+  },
+  "app.set.idx.coll": {
+    "text": "{n} of {total} collecting",
+    "source": "000000000000"
+  },
+  "app.set.idx.coll_partial": {
+    "text": "{n} incomplete",
+    "source": "000000000000"
+  },
+  "app.set.idx.drafts": {
+    "text": "{n, plural, one {# saved import} other {# saved imports}}",
+    "source": "000000000000"
+  },
+  "app.set.idx.drafts_none": {
+    "text": "Nothing imported yet",
+    "source": "000000000000"
+  },
+  "app.set.idx.env": {
+    "text": "{n, plural, one {# variable} other {# variables}}",
+    "source": "000000000000"
+  },
+  "app.set.idx.health": {
+    "text": "{n, plural, one {# login} other {# logins}} in date",
+    "source": "000000000000"
+  },
+  "app.set.idx.health_expired": {
+    "text": "{n} likely expired",
+    "source": "000000000000"
+  },
+  "app.set.idx.health_soon": {
+    "text": "{n} expiring soon",
+    "source": "000000000000"
+  },
+  "app.set.idx.ids": {
+    "text": "{n} kept, {used} in use",
+    "source": "000000000000"
+  },
+  "app.set.idx.ids_none": {
+    "text": "None kept yet",
+    "source": "000000000000"
+  },
+  "app.set.idx.nothing": {
+    "text": "Nothing to fix",
+    "source": "000000000000"
+  },
+  "app.set.idx.to_fix": {
+    "text": "{n} to fix",
+    "source": "000000000000"
+  },
+  "app.set.key.copy_left": {
+    "text": "A copy is in the data folder",
+    "source": "000000000000"
+  },
+  "app.set.key.data": {
+    "text": "In the data folder",
+    "source": "000000000000"
+  },
+  "app.set.key.old_left": {
+    "text": "An older key file is left",
+    "source": "000000000000"
+  },
+  "app.set.key.outside": {
+    "text": "Key outside the data folder",
+    "source": "000000000000"
+  },
+  "app.set.tag.fix": {
+    "text": "Fix",
+    "source": "000000000000"
+  },
+  "app.set.tag.old": {
+    "text": "Old",
+    "source": "000000000000"
+  },
+  "app.set.tag.soon": {
+    "text": "Soon",
+    "source": "000000000000"
   },
   "app.settings.load_failed": {
     "text": "No se pudieron cargar los ajustes. Puede que tu sesión haya caducado: recarga la página y vuelve a iniciar sesión si se te pide.",
@@ -8839,10 +9295,6 @@
     "text": "{first}, {next}",
     "source": "33baca5516e4"
   },
-  "import.apply": {
-    "text": "Guardar los servicios marcados",
-    "source": "5dacc7bced0d"
-  },
   "import.apply.check_first": {
     "text": "Comprueba los archivos antes de guardar.",
     "source": "eb59b4d409e8"
@@ -8851,6 +9303,14 @@
     "text": "{n, plural, one {Importado # servicio} other {Importados # servicios}}",
     "source": "25e21d65cb31"
   },
+  "import.apply.n": {
+    "text": "Save the {n, plural, one {# ticked service} other {# ticked services}}",
+    "source": "000000000000"
+  },
+  "import.apply.reason": {
+    "text": "{n, plural, one {# service is not ticked: it needs a value first.} other {# services are not ticked: each needs a value first.}}",
+    "source": "000000000000"
+  },
   "import.apply.saved": {
     "text": "{n, plural, one {Guardado # servicio} other {Guardados # servicios}}.",
     "source": "c29c0d35dbc1"
@@ -8858,6 +9318,10 @@
   "import.apply.tick": {
     "text": "Marca al menos un servicio.",
     "source": "dd99b8d9426e"
+  },
+  "import.col.pick": {
+    "text": "Bring over",
+    "source": "000000000000"
   },
   "import.col.service": {
     "text": "Servicio",
@@ -8891,6 +9355,10 @@
     "text": "Desplegar todos",
     "source": "095b7787da40"
   },
+  "import.drafts.deploy_all_n": {
+    "text": "Deploy all {n} to {boxes, plural, one {# box} other {# boxes}}",
+    "source": "000000000000"
+  },
   "import.drafts.deploy_to": {
     "text": "Desplegar en",
     "source": "90f5b6aa4773"
@@ -8910,6 +9378,10 @@
   "import.drafts.none": {
     "text": "Todavía no se ha importado nada.",
     "source": "afa3143bb28b"
+  },
+  "import.drafts.stop_html": {
+    "text": "<b>Stop the old tool on a box before you deploy there.</b> Two copies behind one connection earn as one, and a device id must not run twice.",
+    "source": "000000000000"
   },
   "import.err.none": {
     "text": "Añade un archivo o pega uno.",
@@ -8979,10 +9451,6 @@
     "text": "¿Olvidar los ajustes importados de {slug}? No se tocan los contenedores en ejecución.",
     "source": "0f1dd6a34618"
   },
-  "import.lede": {
-    "text": "¿Vienes de money4band, CashFactory o InternetIncome? Añade los archivos de configuración de esa herramienta y CashPilot te mostrará lo que puede traer antes de guardar nada. Nada de lo que hay en los archivos se ejecuta ni se descarga, y los archivos en sí no se guardan.",
-    "source": "7267a8722d99"
-  },
   "import.none": {
     "text": "Estos archivos no configuran ningún servicio que CashPilot pueda traer.",
     "source": "bf141741cb60"
@@ -8994,6 +9462,10 @@
   "import.paste": {
     "text": "O pega un archivo aquí",
     "source": "6831616f63b9"
+  },
+  "import.pick": {
+    "text": "Bring over {name}",
+    "source": "000000000000"
   },
   "import.preview": {
     "text": "Comprobar qué se trae",
@@ -9022,30 +9494,6 @@
   "import.row.unusable": {
     "text": "No se puede traer",
     "source": "5e24676c7e62"
-  },
-  "import.step1.desc_html": {
-    "text": "money4band: <code>config/user-config.json</code> (o su <code>.env</code>). CashFactory: <code>.env</code>. InternetIncome: <code>properties.conf</code>, más <code>earnapp.txt</code> y <code>proxyrack.txt</code> si los tienes, para que se traigan tus dispositivos vinculados. Hasta 4 archivos, 64 KiB en total. Las guías de «Moving from another tool» en la documentación explican cada herramienta.",
-    "source": "289b69bacab8"
-  },
-  "import.step1.title": {
-    "text": "1. Tu configuración anterior",
-    "source": "38ae5d513afb"
-  },
-  "import.step2.title": {
-    "text": "2. Lo que encontró CashPilot",
-    "source": "ede00b30769d"
-  },
-  "import.step3.desc": {
-    "text": "Las importaciones guardadas se quedan aquí, cifradas, para que puedas desplegarlas en más workers más adelante. Detén la herramienta anterior en una máquina antes de desplegar en ella: dos copias detrás de una misma conexión ganan como una sola, y un id de dispositivo no debe ejecutarse dos veces.",
-    "source": "adb093ae7203"
-  },
-  "import.step3.title": {
-    "text": "3. Despliega lo que importaste",
-    "source": "900e1f8d61b3"
-  },
-  "import.title": {
-    "text": "Importar - CashPilot",
-    "source": "6bfc10115ec7"
   },
   "import.tool": {
     "text": "Herramienta",
@@ -10519,45 +10967,117 @@
     "text": "Autoprueba en el host",
     "source": "ee157fbe84f4"
   },
-  "settings.about.desc_html": {
-    "text": "CashPilot consulta GitHub para ver la última versión. El botón de actualización de abajo (<strong>{update_to}</strong>, <strong>{pull}</strong> o <strong>{repull}</strong>) ejecuta por ti el comando documentado <code>docker compose pull &amp;&amp; docker compose up -d</code>, desde un contenedor auxiliar de un solo uso: instala el parche más reciente de la serie de imágenes que fija tu archivo compose. Pasar a una serie más nueva sigue requiriendo editar las etiquetas de imagen: lee primero <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, luego actualiza primero el host de la UI y después cada worker. A las instalaciones que no gestiona Compose se les muestran los comandos manuales.",
-    "source": "353851ce9241"
+  "settings.about.learn": {
+    "text": "Learn more: what the update button does",
+    "source": "000000000000"
+  },
+  "settings.about.learn_body_html": {
+    "text": "<p>CashPilot checks GitHub for the latest release. The button runs <code>docker compose pull &amp;&amp; docker compose up -d</code> for you, from a one-shot helper container.</p><p>It installs the newest patch of the image series your compose file pins. Moving to a newer series means editing the image tags: read <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> first, then update the UI host first and every worker after it.</p><p>An install not managed by Compose gets the manual commands instead.</p>",
+    "source": "000000000000"
+  },
+  "settings.about.sum": {
+    "text": "The version each server runs, and a button that updates it for you.",
+    "source": "000000000000"
   },
   "settings.about.title": {
     "text": "Acerca de y actualizaciones",
     "source": "a8b2209e311f"
   },
+  "settings.attn.title": {
+    "text": "Needs your attention",
+    "source": "000000000000"
+  },
   "settings.collection.collect_now": {
     "text": "Recolectar ahora",
     "source": "5092e5afeeb2"
   },
-  "settings.collection.desc": {
-    "text": "Credenciales para el seguimiento automático de ganancias. Solo se muestran los servicios con un recolector integrado. No necesitas desplegar contenedores con CashPilot: basta con añadir tus credenciales.",
-    "source": "2296e754976b"
+  "settings.collection.learn": {
+    "text": "Learn more: what gets collected, and when",
+    "source": "000000000000"
   },
-  "settings.collection.save": {
-    "text": "Guardar credenciales",
-    "source": "f412ebc3df40"
+  "settings.collection.learn_body_html": {
+    "text": "<p>Only services with a built-in collector are listed. Each one reads your balance at the provider with the login you give here.</p><p>Save sends only the fields of that service. A secret you leave blank keeps its stored value.</p><p>CashPilot collects on its own, every 60 minutes unless <code>CASHPILOT_COLLECT_INTERVAL</code> says otherwise. Collect now reads every service at once, and the dashboard shows the result a moment later.</p>",
+    "source": "000000000000"
+  },
+  "settings.collection.sum": {
+    "text": "The logins CashPilot uses to read your balance at each service. You do not have to deploy a service to track it: just add your credentials.",
+    "source": "000000000000"
   },
   "settings.collection.title": {
     "text": "Recolección de ganancias",
     "source": "c5a34ca9ef29"
   },
-  "settings.earner_secrets.desc_html": {
-    "text": "Docker guarda el entorno y la línea de comandos de un contenedor en sus ajustes, así que <code>docker inspect</code>, una copia de seguridad de la carpeta de Docker y cualquier herramienta con acceso al socket de Docker muestran en texto plano todas las contraseñas de las apps de ingresos. Con <code>CASHPILOT_EARNER_SECRETS=file</code> en un worker, las apps de ingresos que despliega reciben sus contraseñas desde un archivo que solo lee la app de ingresos. El usuario root de esa máquina todavía puede leerlas, así que esto no te protege de root. La <a href=\"https://geiserx.github.io/CashPilot/earner-secrets/\" target=\"_blank\" rel=\"noopener noreferrer\">guía</a> indica qué apps de ingresos cubre.",
-    "source": "8869f7bfb5da"
+  "settings.copied": {
+    "text": "Copied",
+    "source": "000000000000"
   },
-  "settings.earner_secrets.how": {
-    "text": "Defínelo en el worker, vuelve a crear el contenedor del worker y luego vuelve a desplegar cada app de ingresos desde el panel. Quita la línea para deshacerlo: el siguiente nuevo despliegue vuelve a poner los valores en el entorno.",
-    "source": "dc3c5a7b0991"
+  "settings.copy": {
+    "text": "Copy",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.compose": {
+    "text": "Show it in a compose file",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.howto": {
+    "text": "How to turn on file mode, and how to undo it",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.howto_lede": {
+    "text": "Do it on each box. \"Show steps\" on a row gives the same steps for that box, and ticks each one as the box reports it.",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.step1": {
+    "text": "Add this line to the worker's environment",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.step2": {
+    "text": "Recreate the worker container",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.step3": {
+    "text": "Redeploy each earner on that box",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.step3_text": {
+    "text": "Press Redeploy on each one on the dashboard.",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.sum_html": {
+    "text": "<b>File mode:</b> each earner reads its passwords from a file.<br><b>Container settings:</b> the passwords sit in Docker, where anyone with Docker access can read them.",
+    "source": "000000000000"
   },
   "settings.earner_secrets.title": {
     "text": "Credenciales de las apps de ingresos en cada equipo",
     "source": "19ab1e31b117"
   },
-  "settings.env.desc_html": {
-    "text": "Se leen del entorno cuando CashPilot arranca. Las variables definidas con las opciones <code>-e</code> de Docker aparecen bloqueadas; el resto se puede guardar aquí, pero <strong>un valor guardado no tiene efecto</strong>: defínelo en tu archivo compose o en tu plantilla de Unraid y reinicia. Varias de ellas no pueden cambiar en tiempo de ejecución de ninguna manera: la clave de sesión firma los inicios de sesión que ya están en uso, el directorio de datos es donde está la base de datos abierta y la clave de la flota es la que ya tienen los workers dados de alta.",
-    "source": "00a4a1fe316e"
+  "settings.earner_secrets.undo_html": {
+    "text": "<b>To undo:</b> remove the line, then do steps 2 and 3 again. The passwords go back into the container settings.",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.what": {
+    "text": "What file mode protects against, and what it does not",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.what_body_html": {
+    "text": "<p><code>docker inspect</code>, a backup of Docker's folder and any tool with the Docker socket show the container settings in plain text. File mode takes the passwords out of them.</p><p>Root on that box can still read the file. File mode is not a wall against root.</p><p>It does not cover custom services. The <a href=\"https://geiserx.github.io/CashPilot/earner-secrets/\" target=\"_blank\" rel=\"noopener noreferrer\">guide</a> lists which earners it covers.</p>",
+    "source": "000000000000"
+  },
+  "settings.env.learn": {
+    "text": "Learn more: which settings can never change while CashPilot runs",
+    "source": "000000000000"
+  },
+  "settings.env.learn_body_html": {
+    "text": "<p>A setting passed with Docker <code>-e</code> shows locked. Three settings cannot change at runtime at all:</p><ul><li>The session key signs the logins already in use.</li><li>The data directory is where the open database lives.</li><li>The fleet key is what enrolled workers already hold.</li></ul>",
+    "source": "000000000000"
+  },
+  "settings.env.store": {
+    "text": "Store a value that does not take effect",
+    "source": "000000000000"
+  },
+  "settings.env.sum": {
+    "text": "Settings CashPilot reads once, when it starts. To change one, set it in your compose file or Unraid template, then restart.",
+    "source": "000000000000"
   },
   "settings.env.title": {
     "text": "Entorno",
@@ -10567,9 +11087,9 @@
     "text": "Ajustes",
     "source": "74a883a037bc"
   },
-  "settings.health.desc": {
-    "text": "La antigüedad de cada credencial guardada y cuándo se espera que deje de funcionar. Aquí nunca se muestran los valores de las credenciales: solo cuál es y cómo está.",
-    "source": "2ad9108c9dec"
+  "settings.health.sum": {
+    "text": "How long each saved login should keep working. The values are never shown here.",
+    "source": "000000000000"
   },
   "settings.health.title": {
     "text": "Salud de las credenciales",
@@ -10579,45 +11099,125 @@
     "text": "Añadir un id",
     "source": "3fc13129dfbb"
   },
-  "settings.identities.desc": {
-    "text": "Los nombres e id de dispositivo con los que CashPilot desplegó cada servicio, por equipo. Se quedan aquí después de quitar un servicio, para que puedas encontrar el dispositivo en el proveedor o dar el mismo id a un equipo nuevo. Cada valor está oculto hasta que lo muestras o lo copias, y cada vez que se muestra se anota en el registro de auditoría. Aquí nunca se guardan contraseñas, claves ni semillas de billetera. Puedes cambiar el id que ejecuta un equipo y añadir un id con el que CashPilot no desplegó. Para descargar la lista completa, primero se te pide la contraseña.",
-    "source": "32563bf48a6f"
-  },
   "settings.identities.download": {
     "text": "Descargar todo",
     "source": "f7917eced9c2"
+  },
+  "settings.identities.learn": {
+    "text": "Learn more: why ids are kept, and who can see them",
+    "source": "000000000000"
+  },
+  "settings.identities.learn_body_html": {
+    "text": "<p>An id stays here after you remove its service. Use it to find the device at the provider, or to give a new box the same id.</p><ul><li>Every Show and Copy is written to the audit log.</li><li>Passwords, keys and wallet seeds are never kept here.</li><li>Change gives a box a new id. Add an id keeps an id that CashPilot did not deploy with.</li><li>Download all asks for your password, because the file holds every id in full.</li></ul>",
+    "source": "000000000000"
+  },
+  "settings.identities.sum": {
+    "text": "The device id each service was deployed with, per box. A value stays hidden until you show or copy it.",
+    "source": "000000000000"
   },
   "settings.identities.title": {
     "text": "Id de dispositivo",
     "source": "50f9180d8fbd"
   },
+  "settings.import.files_cf_html": {
+    "text": "<code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/cashfactory/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
+    "source": "000000000000"
+  },
+  "settings.import.files_help": {
+    "text": "Which files to add, and the guide for each tool",
+    "source": "000000000000"
+  },
+  "settings.import.files_ii_html": {
+    "text": "<code>properties.conf</code>, plus <code>earnapp.txt</code> and <code>proxyrack.txt</code> if you have them, so your linked devices come over. <a href=\"https://geiserx.github.io/CashPilot/migrate/internetincome/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
+    "source": "000000000000"
+  },
+  "settings.import.files_limit": {
+    "text": "(up to 4, 64 KiB in total)",
+    "source": "000000000000"
+  },
+  "settings.import.files_m4b_html": {
+    "text": "<code>config/user-config.json</code>, or its <code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/money4band/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
+    "source": "000000000000"
+  },
+  "settings.import.learn": {
+    "text": "Learn more: what happens to your files",
+    "source": "000000000000"
+  },
+  "settings.import.learn_body_html": {
+    "text": "<p>Nothing in the files is run or fetched. CashPilot does not keep the files.</p><p>Saved imports stay here, encrypted, so you can deploy them to more boxes later.</p>",
+    "source": "000000000000"
+  },
+  "settings.import.paste": {
+    "text": "Or paste one file instead",
+    "source": "000000000000"
+  },
+  "settings.import.step1": {
+    "text": "Add your old config",
+    "source": "000000000000"
+  },
+  "settings.import.step2": {
+    "text": "Pick what comes over",
+    "source": "000000000000"
+  },
+  "settings.import.step2_wait": {
+    "text": "Check your files first. Then this step lists each service CashPilot can bring over.",
+    "source": "000000000000"
+  },
+  "settings.import.step3": {
+    "text": "Deploy it",
+    "source": "000000000000"
+  },
+  "settings.import.steps_aria": {
+    "text": "Import steps",
+    "source": "000000000000"
+  },
+  "settings.import.sum": {
+    "text": "Bring your services over from money4band, CashFactory or InternetIncome. CashPilot shows what it found before it saves anything.",
+    "source": "000000000000"
+  },
   "settings.index.aria": {
     "text": "Secciones de ajustes",
     "source": "e26d51d36781"
+  },
+  "settings.index.earner_secrets": {
+    "text": "Earner credentials",
+    "source": "000000000000"
+  },
+  "settings.index.group.devices": {
+    "text": "Devices and backups",
+    "source": "000000000000"
+  },
+  "settings.index.group.earnings": {
+    "text": "Earnings",
+    "source": "000000000000"
+  },
+  "settings.index.group.security": {
+    "text": "Security",
+    "source": "000000000000"
+  },
+  "settings.index.group.system": {
+    "text": "System",
+    "source": "000000000000"
   },
   "settings.index.import": {
     "text": "Importar desde otra herramienta",
     "source": "7b9fc512fc73"
   },
-  "settings.index.restore": {
-    "text": "Restaurar",
-    "source": "a76e13b98392"
-  },
   "settings.key.copy": {
     "text": "Copiar",
     "source": "e21f935f11d7"
-  },
-  "settings.key.desc": {
-    "text": "Una sola clave descifra todas las credenciales que guarda CashPilot. En una instalación predeterminada está en la carpeta de datos, junto a la base de datos que descifra, así que cualquiera con una copia de esa carpeta puede leer tus credenciales. Guarda la clave fuera de la carpeta y una copia de la carpeta por sí sola ya no bastará.",
-    "source": "933bcf894a46"
   },
   "settings.key.hide": {
     "text": "Ocultar",
     "source": "ac20a57bfde0"
   },
-  "settings.key.loading": {
-    "text": "Cargando...",
-    "source": "47d2a515ef2f"
+  "settings.key.learn": {
+    "text": "Learn more: why the key's place matters",
+    "source": "000000000000"
+  },
+  "settings.key.learn_body_html": {
+    "text": "<p>On a default install the key sits in the data folder, next to the database it decrypts. Anyone with a copy of that folder can read your credentials.</p><p>Keep the key outside the folder, and a copy of the folder alone is no longer enough. <a href=\"https://geiserx.github.io/CashPilot/encryption-key/\" target=\"_blank\" rel=\"noopener noreferrer\">Read the guide</a>.</p>",
+    "source": "000000000000"
   },
   "settings.key.reveal": {
     "text": "Mostrar la clave",
@@ -10647,6 +11247,10 @@
     "text": "Muestra la clave y cópiala. CashPilot te pide primero la contraseña y anota que la mostraste en el registro de auditoría.",
     "source": "2fff7668adc1"
   },
+  "settings.key.sum": {
+    "text": "One key decrypts every credential CashPilot stores.",
+    "source": "000000000000"
+  },
   "settings.key.title": {
     "text": "Clave de cifrado de credenciales",
     "source": "157cba820a0e"
@@ -10663,17 +11267,33 @@
     "text": "Comprobar archivo",
     "source": "6fd54828d81f"
   },
-  "settings.restore.desc_html": {
-    "text": "Recupera una identidad de nodo o una billetera desde un archivo <code>.cpbackup</code> creado con frase de contraseña: Mysterium, ProxyBase o Anyone. La restauración solo crea un contenedor nuevo en un equipo que no ejecuta el servicio, y nunca sobrescribe uno en ejecución. Para sustituir una identidad en ejecución, descarga primero su copia de seguridad, quita el servicio de ese equipo en el panel y responde que sí cuando pregunte si quieres borrar sus datos. Después, restaura aquí. Los archivos sellados con una clave, Storj y Sia usan los <a href=\"https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line\" target=\"_blank\" rel=\"noopener noreferrer\">pasos de línea de comandos</a>.",
-    "source": "a06c1a512ce1"
-  },
   "settings.restore.file": {
     "text": "Archivo de copia de seguridad",
     "source": "af754deecdae"
   },
+  "settings.restore.idx": {
+    "text": "From a .cpbackup file",
+    "source": "000000000000"
+  },
+  "settings.restore.learn": {
+    "text": "Learn more: how to replace a running identity",
+    "source": "000000000000"
+  },
+  "settings.restore.learn_body_html": {
+    "text": "<p>The file must be made with a passphrase. The box you pick must not run the service already.</p><p><b>To replace a running identity:</b> download its backup first. Then remove the service from that box on the dashboard, and say yes when it asks to delete its data. Then restore here.</p><p>Files sealed to a key, Storj and Sia use the <a href=\"https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line\" target=\"_blank\" rel=\"noopener noreferrer\">command line steps</a>.</p>",
+    "source": "000000000000"
+  },
+  "settings.restore.sum_html": {
+    "text": "Put a Mysterium, ProxyBase or Anyone identity back from a <code>.cpbackup</code> file. It only makes a new container. It never writes over a running one.",
+    "source": "000000000000"
+  },
   "settings.restore.title": {
     "text": "Restaurar desde una copia de seguridad",
     "source": "3e44e67b6a4e"
+  },
+  "settings.sections": {
+    "text": "Sections",
+    "source": "000000000000"
   },
   "settings.title": {
     "text": "Ajustes - CashPilot",

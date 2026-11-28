@@ -778,8 +778,10 @@ const api = (path) => path === '/api/identities'
 const window = { confirm: () => true };
 const toasts = [];
 const toast = (msg, kind) => toasts.push(kind);
+// loadIdentities also tells the Settings overview what it read; nothing to show here.
 const fns = new Function('escapeHtml', 'document', 'api', 'window', 'toast',
-  `${cut('  function identityRowsHtml(rows) {', '  // The form for an id CashPilot did not deploy with.')}
+  `const settingsNote = () => {};
+   ${cut('  function identityRowsHtml(rows) {', '  // The form for an id CashPilot did not deploy with.')}
    ${cut('  // The rows last listed, by id, for the Change form', '  // Every id in full, as a file.')}
    return { loadIdentities, openIdentityChange, closeIdentityChange, changeIdentity };`
 )(escapeHtml, document, api, window, toast);
