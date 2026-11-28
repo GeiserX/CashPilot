@@ -425,7 +425,10 @@ not get it, so the page gives you one command to run on the host:
    runtime it really got.
 4. **Undo.** If a worker variable below pins gVisor, the page shows the choice
    locked, so start there: remove the variable from the worker's compose file
-   and recreate the worker with `docker compose up -d`. Then switch every
+   and recreate the worker with that file named:
+   `docker compose -f docker-compose.worker.yml up -d`, or
+   `docker compose -f docker-compose.fleet.yml up -d` on the main server.
+   Compose reads those files only when you name them. Then switch every
    earner back to Standard, and set the runtime for earners you deploy from now
    on to Standard if it says gVisor. Then run the remove command from the same
    row. It refuses while any container, running or stopped, still uses a gVisor

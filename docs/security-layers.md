@@ -64,7 +64,10 @@ gives you one command to run on the host.
 4. **Undo.** If a worker variable (`CASHPILOT_CONTAINER_RUNTIME` or
    `CASHPILOT_CONTAINER_RUNTIME_OVERRIDES`) pins gVisor, the page locks the
    choice, so start there: remove the variable from the worker's compose file
-   and recreate the worker with `docker compose up -d`. Then switch every
+   and recreate the worker with that file named:
+   `docker compose -f docker-compose.worker.yml up -d`, or
+   `docker compose -f docker-compose.fleet.yml up -d` on the main server.
+   Compose reads those files only when you name them. Then switch every
    earner back to Standard. If **Runtime for earners you deploy here from now
    on** says gVisor, set it to Standard too. Then run the remove command. It
    restores `daemon.json`, deletes gVisor and its backup, reloads Docker and
