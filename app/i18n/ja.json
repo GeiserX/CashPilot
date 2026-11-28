@@ -1449,7 +1449,7 @@
   },
   "api.route_kept_needs_tick": {
     "text": "{name} が経由するプロキシでは、まずあなたのチェックが必要になりました。そのページで「ルート」欄を「そのまま使う」のままにし、その下の各行と実行先のマシンにチェックを入れてから、もう一度デプロイしてください。",
-    "source": "92e43cab88f7"
+    "source": "ff5ce1e626ba"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route はプロキシの ID、またはワーカー自身の IP を表す 0 です",

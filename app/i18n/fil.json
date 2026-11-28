@@ -1449,7 +1449,7 @@
   },
   "api.route_kept_needs_tick": {
     "text": "Tumatakbo ang {name} sa pamamagitan ng proxy na ngayon ay nangangailangan muna ng tsek mo. Sa page nito, iwan ang kahon na Ruta sa Panatilihin, lagyan ng tsek ang bawat linya sa ilalim nito at ang makinang pinagtatakbuhan nito, saka i-deploy muli.",
-    "source": "92e43cab88f7"
+    "source": "ff5ce1e626ba"
   },
   "api.route_proxy_id_0_worker": {
     "text": "ang route ay isang proxy id, o 0 para sa sariling IP ng worker",

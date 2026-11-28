@@ -1449,7 +1449,7 @@
   },
   "api.route_kept_needs_tick": {
     "text": "{name} chạy qua một proxy mà giờ cần bạn đánh dấu trước. Trên trang của nó, hãy để ô Tuyến ở Giữ, đánh dấu từng dòng bên dưới ô đó và máy mà nó chạy trên đó, rồi triển khai một lần nữa.",
-    "source": "92e43cab88f7"
+    "source": "ff5ce1e626ba"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route là ID của proxy, hoặc 0 cho IP riêng của worker",

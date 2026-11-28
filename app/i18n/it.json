@@ -1449,7 +1449,7 @@
   },
   "api.route_kept_needs_tick": {
     "text": "{name} passa per un proxy che ora richiede prima la tua spunta. Nella sua pagina lascia il campo Percorso su Mantieni, spunta ogni riga sotto di esso e la macchina su cui gira, poi distribuiscilo di nuovo.",
-    "source": "92e43cab88f7"
+    "source": "ff5ce1e626ba"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route è un id di proxy, oppure 0 per l'IP del worker",

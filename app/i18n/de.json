@@ -1449,7 +1449,7 @@
   },
   "api.route_kept_needs_tick": {
     "text": "{name} läuft über einen Proxy, der jetzt zuerst dein Häkchen braucht. Lass auf der Seite des Dienstes das Feld „Route“ auf „Beibehalten“, hake jede Zeile darunter und den Rechner ab, auf dem er läuft, und stelle ihn dann erneut bereit.",
-    "source": "92e43cab88f7"
+    "source": "ff5ce1e626ba"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route ist eine Proxy-ID oder 0 für die eigene IP des Workers",

@@ -1449,7 +1449,7 @@
   },
   "api.route_kept_needs_tick": {
     "text": "{name}, artık önce sizin onay işaretinizi gerektiren bir proxy üzerinden çalışıyor. Hizmetin sayfasında Rota alanını “Koru” seçeneğinde bırakın, altındaki her satırı ve çalıştığı makineyi işaretleyin, ardından yeniden dağıtın.",
-    "source": "92e43cab88f7"
+    "source": "ff5ce1e626ba"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route bir proxy ID'sidir ya da worker'ın kendi IP'si için 0'dır",

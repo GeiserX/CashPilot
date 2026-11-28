@@ -1449,7 +1449,7 @@
   },
   "api.route_kept_needs_tick": {
     "text": "{name} roda por um proxy que agora precisa que você marque primeiro. Na página dele, deixe o campo Rota em Manter, marque cada linha abaixo dele e a máquina em que ele roda e depois implante de novo.",
-    "source": "92e43cab88f7"
+    "source": "ff5ce1e626ba"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route é um ID de proxy, ou 0 para o IP do próprio worker",
