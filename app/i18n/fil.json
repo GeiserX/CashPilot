@@ -783,9 +783,9 @@
     "text": "Walang preference na mase-save ang mga session na gumagamit ng API key",
     "source": "892f3ec33d1c"
   },
-  "api.asks_which_would_let_change": {
-    "text": "Humihingi ang {name} ng {risky}, na magpapahintulot ditong baguhin o lampasan ang firewall ng tunnel, kaya hindi ito puwedeng tumakbo sa likod ng proxy.",
-    "source": "ae03dfcaf035"
+  "api.asks_reaches_past_namespace": {
+    "text": "Humihingi ang {name} ng {risky}, na lumalampas sa anumang network namespace, kaya hindi ito puwedeng tumakbo sa likod ng proxy.",
+    "source": "810ee9249761"
   },
   "api.backup_file_no_longer_here": {
     "text": "Wala na rito ang backup file na iyon. Piliin itong muli.",
@@ -1207,13 +1207,13 @@
     "text": "Invalid na URL scheme ng worker: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.keeps_data_host_folder": {
+    "text": "Itinatago ng {name} ang data nito sa isang folder sa host, na pagsasaluhan ng kopya at ng orihinal.",
+    "source": "d64e73dcffe3"
+  },
   "api.keeps_data_volume_host_directory": {
     "text": "Nagtatago ang {name} ng data sa isang volume o host directory, na pagsasaluhan ng dalawang kopya.",
     "source": "93a2f3d9dd17"
-  },
-  "api.keeps_data_volume_host_directory_2": {
-    "text": "Nagtatago ang {name} ng data sa isang volume o host directory, na pagsasaluhan ng isang proxied copy.",
-    "source": "7e7c2ae4bfc8"
   },
   "api.keeps_no_wallet_seed": {
     "text": "Walang itinatagong wallet seed ang {slug}",
@@ -1234,6 +1234,10 @@
   "api.language_must_auto_one": {
     "text": "dapat auto ang language o isa sa: {i18n}",
     "source": "2dc01d947af8"
+  },
+  "api.lowers_isolation_tick_each": {
+    "text": "May dagdag na panganib ang {name} kapag nasa likod ng proxy. Lagyan ng tsek ang bawat linya ng babala para patakbuhin pa rin ito.",
+    "source": "0d62d85fa4e9"
   },
   "api.missing_required_fields": {
     "text": "Kulang ang mga kinakailangang field: {missing}",
@@ -1396,8 +1400,8 @@
     "source": "a94642d7dad4"
   },
   "api.publishes_port_host_which_proxied": {
-    "text": "Nagpa-publish ang {name} ng port sa host, na hindi kayang gawin ng isang proxied copy.",
-    "source": "34f0c3ede0a6"
+    "text": "Kailangan ng {name} ng mga papasok na koneksyon sa isang published port. Umaabot ang mga iyon sa makinang ito, hindi kailanman sa address ng proxy, kaya hindi ito gagana sa likod ng proxy. Patakbuhin na lang ito nang direkta sa makina.",
+    "source": "b026598d0205"
   },
   "api.publishes_port_host_which_two": {
     "text": "Nagpa-publish ang {name} ng port sa host, na hindi puwedeng pagsaluhan ng dalawang kopya.",
@@ -1442,6 +1446,10 @@
   "api.role_must_viewer_writer_owner": {
     "text": "Dapat viewer, writer, o owner ang role",
     "source": "ad8bea04738b"
+  },
+  "api.route_kept_needs_tick": {
+    "text": "Tumatakbo ang {name} sa pamamagitan ng proxy na ngayon ay nangangailangan muna ng tsek mo. Sa page nito, iwan ang kahon na Ruta sa Panatilihin, lagyan ng tsek ang bawat linya sa ilalim nito at ang makinang pinagtatakbuhan nito, saka i-deploy muli.",
+    "source": "92e43cab88f7"
   },
   "api.route_proxy_id_0_worker": {
     "text": "ang route ay isang proxy id, o 0 para sa sariling IP ng worker",
@@ -1567,6 +1575,14 @@
     "text": "Tumatakbo pa ang {slug} sa {names}. Doon na lang ito alisin.",
     "source": "21326830b051"
   },
+  "api.terms_forbid_container": {
+    "text": "Ipinagbabawal ng mga tuntunin ng {name} na patakbuhin ito sa Docker, sa isang virtual machine o sa isang hosting service, kaya hindi ito pinapatakbo ng CashPilot sa pamamagitan ng proxy.",
+    "source": "bb4eaad9630d"
+  },
+  "api.terms_forbid_container_source": {
+    "text": "Ipinagbabawal ng mga tuntunin ng {name} na patakbuhin ito sa Docker, sa isang virtual machine o sa isang hosting service, kaya hindi ito pinapatakbo ng CashPilot sa pamamagitan ng proxy ({source}).",
+    "source": "09cc57cfda37"
+  },
   "api.terms_forbid_proxy": {
     "text": "Ipinagbabawal ng mga tuntunin ng {name} na patakbuhin ito sa pamamagitan ng proxy o VPN.",
     "source": "79691d0e4867"
@@ -1598,6 +1614,10 @@
   "api.two_passphrases_differ_type_again": {
     "text": "Magkaiba ang dalawang passphrase. I-type itong muli.",
     "source": "2a63c97e5840"
+  },
+  "api.udp_needs_tailscale": {
+    "text": "Dumadaan sa UDP ang trapiko ng {name}, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node.",
+    "source": "a29d1e7f242c"
   },
   "api.unknown_architecture_use_one": {
     "text": "Hindi kilalang architecture na ''{value}'': gumamit ng isa sa {families}",
@@ -1644,8 +1664,8 @@
     "source": "c61ffb6c4bee"
   },
   "api.uses_host_s_network_cannot": {
-    "text": "Ginagamit ng {name} ang network ng host, kaya hindi ito mailipat sa likod ng proxy.",
-    "source": "67d5a430a476"
+    "text": "Ginagamit ng {name} ang sariling network ng host, at may sariling network ang isang proxied copy, kaya hindi ito puwedeng tumakbo sa likod ng proxy. Patakbuhin na lang ito nang direkta sa makina.",
+    "source": "d2a68923ddf1"
   },
   "api.uses_machine_s_gpu_which": {
     "text": "Ginagamit ng {name} ang GPU ng makinang ito, na pagsasaluhan ng dalawang kopya.",
@@ -1730,6 +1750,10 @@
   "api.worker_too_old_deploy_service": {
     "text": "Masyadong luma ang worker na ito para mag-deploy ng serbisyo sa pamamagitan ng proxy, o wala itong Docker socket. I-update muna ito.",
     "source": "3b867dab7607"
+  },
+  "api.worker_too_old_isolation": {
+    "text": "Masyadong luma ang worker na ito para patakbuhin ang {name} sa likod ng proxy (sariling data volume nito, o sariling namespace). I-update muna ito.",
+    "source": "4a45af15e4ec"
   },
   "api.worker_too_old_keep_seed": {
     "text": "Masyadong luma ang worker na ito para itago ang seed sa sariling file ng node, kaya walang mababasa roon. I-update ang worker, pagkatapos ay i-redeploy ang serbisyo.",
@@ -4039,6 +4063,30 @@
     "text": "Pinagmulan: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.route.ack.account_risk": {
+    "text": "Maaaring ma-suspend ang {name} account mo: ipinagbabawal ng mga tuntunin nito ang proxy o VPN. Ang mga tuntunin: {source}",
+    "source": "318defbc35c7"
+  },
+  "app.route.ack.net_admin": {
+    "text": "May hawak itong NET_ADMIN, kaya nababago nito ang network ng sarili nitong namespace. Binibigyan ito ng CashPilot ng sariling namespace na ang tanging labasan ay isang gate na may hawak ng firewall ng proxy. Mas maluwag pa rin ang pagkakakulong nito kaysa sa serbisyong wala nito.",
+    "source": "236da6f8dfea"
+  },
+  "app.route.ack.net_raw": {
+    "text": "May hawak itong NET_RAW, kaya nakakapagpadala ito ng raw packets. Ang gate lang nito ang naaabot ng mga ito, pero mas maluwag ang pagkakakulong nito kaysa sa serbisyong wala nito.",
+    "source": "4e07a4595035"
+  },
+  "app.route.ack.no_inbound": {
+    "text": "Naghihintay ito ng mga koneksyon mula sa internet. Sa likod ng proxy, walang makakaabot dito, kaya puwedeng mas kaunti o wala itong kitain.",
+    "source": "6f78bc653f31"
+  },
+  "app.route.ack.tun_device": {
+    "text": "Nakukuha nito ang /dev/net/tun ng makinang ito, para gumawa ng sarili nitong mga tunnel sa loob ng namespace nito.",
+    "source": "36aa4a6a1470"
+  },
+  "app.route.ack_title": {
+    "text": "Kapag nasa likod ng proxy, may dagdag na panganib ang serbisyong ito. Lagyan ng tsek ang bawat linya para patakbuhin pa rin ito:",
+    "source": "f5c30c0fac68"
+  },
   "app.route.badge_title": {
     "text": "Tumatakbo sa isa sa mga proxy mo, hindi kailanman mula sa sariling IP ng makinang ito",
     "source": "61008d90e716"
@@ -4078,6 +4126,10 @@
   "app.route.through_exit": {
     "text": "Sa pamamagitan ng {name}, exit {exit}",
     "source": "b2a281eb8b91"
+  },
+  "app.route.udp_hint": {
+    "text": "Kailangan nito ng UDP, kaya Tailscale exit node lang ang makapagdadala nito. Hindi kaya ng SOCKS5 o HTTP proxy.",
+    "source": "104b6eac7d93"
   },
   "app.route.via_proxy": {
     "text": "sa pamamagitan ng proxy",
@@ -6259,6 +6311,14 @@
     "text": "Tatakbo ang {slug} sa runtime na {runtime}, at {allowed_runtimes} lang ang pinapayagan ng Docker socket proxy. Hindi ginalaw ang tumatakbong container. Pumili ng isa sa mga iyon sa CASHPILOT_CONTAINER_RUNTIME o sa mga override nito, o mag-deploy nang walang runtime.",
     "source": "eb650210983e"
   },
+  "err.proxies.copy_host_folder": {
+    "text": "Itinatago nito ang data sa isang folder sa host, na pagsasaluhan ng isang kopya.",
+    "source": "a5db02732ffb"
+  },
+  "err.proxies.copy_volume_taken": {
+    "text": "Nagma-mount na ang serbisyo ng volume na may pangalang {volume}, ang pangalang makukuha ng kopya nito, kaya pagsasaluhan ito ng dalawa.",
+    "source": "97d4e7d767b8"
+  },
   "err.proxies.deployment_has_no_copy_cannot": {
     "text": "walang {key} ang deployment nito, kaya hindi mabibigyan ang kopya ng sarili nitong {key}",
     "source": "ea0e55311d69"
@@ -6363,6 +6423,14 @@
     "text": "hindi pa mailipat ang kopya nito sa shared tunnel ng proxy",
     "source": "ab1c809d7ac6"
   },
+  "err.proxy_tunnel.could_not_hand_gate_address": {
+    "text": "Hindi maibigay ang address ng gate sa tunnel container",
+    "source": "3970732bd838"
+  },
+  "err.proxy_tunnel.could_not_hand_gate_settings": {
+    "text": "Hindi maibigay ang mga setting ng proxy sa gate container",
+    "source": "62126865ac9c"
+  },
   "err.proxy_tunnel.could_not_hand_proxy_settings": {
     "text": "Hindi maibigay ang mga setting ng proxy sa tunnel container",
     "source": "4127657dd011"
@@ -6439,6 +6507,10 @@
     "text": "Hindi inalis ng Docker ang {left}",
     "source": "1c63491b18fd"
   },
+  "err.proxy_tunnel.docker_did_not_stop_gate_down": {
+    "text": "Down ang gate ng {name} at hindi itinigil ng Docker ang {name}, kaya hindi ito pinatakbo ulit. Subukan ulit pagkalipas ng isang minuto.",
+    "source": "b0087655bccc"
+  },
   "err.proxy_tunnel.docker_did_not_stop_settings": {
     "text": "Hindi inihinto ng Docker ang {name}, kaya hindi binago ang mga setting nito",
     "source": "c5fe8671b46a"
@@ -6450,6 +6522,14 @@
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "Inaasahan ang buong Docker ID ng lahat ng kopya sa Start approval.",
     "source": "c4f6013376bb"
+  },
+  "err.proxy_tunnel.gate_could_not_start": {
+    "text": "Hindi makapagsimula ang gate: {detail}",
+    "source": "31c857dcdb02"
+  },
+  "err.proxy_tunnel.gate_got_no_address": {
+    "text": "Walang nakuhang address ang gate sa network ng kopya nito",
+    "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
     "text": "Hawak ng {name} ang {held, select, devices {mga host device} requests {mga device request} gpu {isang GPU grant ng katalogo} other {{caps}}}, na hindi kailanman nakukuha ng isang proxied copy, kaya hindi ito inilipat, at hindi rin ang alinmang ibang kopya sa tunnel nito. Alisin ang {name}, saka i-deploy itong muli mula sa CashPilot kung gusto mo ito.",
@@ -6470,6 +6550,10 @@
   "err.proxy_tunnel.may_not_have_been_replaced": {
     "text": "Maaaring hindi napalitan ang {name}: hindi maitala ng worker sa disk na natuloy ang deploy, at hindi rin nito matanong sa Docker kung naririto pa ang dating kopya ({exc}). Pananatilihin ng susunod na heartbeat kung alinman ang kopya.",
     "source": "dff145ffbeeb"
+  },
+  "err.proxy_tunnel.network_named_cashpilot_did_not": {
+    "text": "May humaharang na network na may pangalang {name} na hindi ginawa ng CashPilot",
+    "source": "0fa999060a6a"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "Walang proxied copy ng {slug} sa pamamagitan ng proxy {proxy_id} sa worker na ito",
@@ -6852,16 +6936,28 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.limits": {
-    "text": "Mga serbisyong walang host networking, port, volume o device lang ang puwedeng tumakbo sa pamamagitan ng proxy.",
-    "source": "08205fa09df9"
+    "text": "Hindi puwedeng tumakbo sa pamamagitan ng proxy ang serbisyong gumagamit ng network ng host, nagpa-publish ng mga port, nagtatago ng data sa isang folder ng host o nangangailangan ng GPU. May sariling mga data volume ang bawat kopya.",
+    "source": "5daa49077888"
+  },
+  "fleet.copy.needs_failed": {
+    "text": "Hindi mabasa ng CashPilot kung ano ang kailangan ng serbisyong ito sa likod ng proxy na ito ({error}). Hindi tatakbo ang kopya hangga't hindi ito nababasa.",
+    "source": "ff273e29f44f"
   },
   "fleet.copy.no_box": {
     "text": "Wala pang makinang kayang magpatakbo ng mga proxied copy",
     "source": "58c9c9007908"
   },
+  "fleet.copy.own_volume": {
+    "text": "May sariling mga data volume ang kopyang ito ({names}). Bagong device ang nakikita ng provider, hindi ang orihinal.",
+    "source": "23027881b096"
+  },
   "fleet.copy.proxy": {
     "text": "Proxy",
     "source": "a68ee4167406"
+  },
+  "fleet.copy.reduced": {
+    "text": "mas mababang isolation",
+    "source": "87d81440fbd5"
   },
   "fleet.copy.remove_confirm": {
     "text": "Alisin ang proxied copy ng {slug}?",
@@ -6902,6 +6998,18 @@
   "fleet.copy.title": {
     "text": "Magpatakbo ng kopya sa pamamagitan ng proxy",
     "source": "46858b903db2"
+  },
+  "fleet.copy.tripped": {
+    "text": "Itinigil ito ng watchdog ng tunnel nito: nagbago ang firewall ng tunnel, o may trapikong lumabas mula sa sariling IP ng makinang ito. Mananatili itong nakatigil hanggang simulan mo ito.",
+    "source": "42fd16164cb9"
+  },
+  "fleet.copy.withdraw": {
+    "text": "Bawiin",
+    "source": "164546a9c548"
+  },
+  "fleet.copy.withdraw_hint": {
+    "text": "Inaalis ng Bawiin ang kopyang ito. Nananatili ang mga data volume nito, kaya mapapanatili ng kopya ang identity nito kung idaragdag mo itong muli.",
+    "source": "36f9d8d2c7c0"
   },
   "fleet.costs.bad_price": {
     "text": "Hindi iyan presyo bawat kWh",
@@ -10407,29 +10515,57 @@
     "text": "Hindi pinapayagan ang mga privileged container",
     "source": "a02ea20417c4"
   },
+  "worker.proxied_copy_ack_account_risk": {
+    "text": "Ipinagbabawal ng mga tuntunin ng {slug} ang proxy o VPN, at maaaring ma-suspend ang account nito dahil dito; kailangan muna itong tanggapin ng may-ari nito. Hindi kayang hingin ang tsek na iyon ng dashboard na mas luma kaysa sa worker na ito: i-update ang dashboard, saka lagyan ito ng tsek doon.",
+    "source": "3866ed50b9a0"
+  },
+  "worker.proxied_copy_ack_caps": {
+    "text": "Hahawak lang ang isang proxied copy ng {caps} kapag kinilala ito ng may-ari nito",
+    "source": "14251bad2901"
+  },
+  "worker.proxied_copy_ack_no_inbound": {
+    "text": "Sa likod ng proxy, walang nakakaabot sa mga papasok na port ng serbisyong ito; dapat munang kilalanin iyon ng may-ari nito",
+    "source": "9f9f189bf3a0"
+  },
+  "worker.proxied_copy_ack_tun": {
+    "text": "Makakakuha lang ang isang proxied copy ng /dev/net/tun kapag kinilala ito ng may-ari nito",
+    "source": "3ed478c881df"
+  },
   "worker.proxied_copy_cannot_hold_could": {
-    "text": "Hindi puwedeng maghawak ang proxied copy ng {risky}: maaari nitong baguhin o lampasan ang firewall ng tunnel nito",
-    "source": "c9c6482e8742"
+    "text": "Hindi puwedeng humawak ang isang proxied copy ng {risky}: lumalampas ito sa anumang network namespace",
+    "source": "994ccfc48e5b"
   },
   "worker.proxied_copy_cannot_publish_ports": {
-    "text": "Hindi puwedeng mag-publish ng port, mag-mount ng volume o pumili ng network ang proxied copy: nasa loob ito ng tunnel nito",
-    "source": "88887b64b307"
+    "text": "Hindi puwedeng mag-publish ng mga port o pumili ng network nito ang isang proxied copy: nakatira ito sa loob ng tunnel nito",
+    "source": "28fdaabd4fca"
   },
   "worker.proxied_copy_gets_no_gpu": {
     "text": "Walang GPU na nakukuha ang proxied copy",
     "source": "bb3a5654876c"
   },
   "worker.proxied_copy_gets_no_host": {
-    "text": "Walang host device na nakukuha ang proxied copy",
-    "source": "e7dfc9991c58"
+    "text": "Walang nakukuhang host device ang isang proxied copy maliban sa /dev/net/tun",
+    "source": "e529682ccb36"
   },
   "worker.proxied_copy_has_no_instance": {
     "text": "Walang instance number ang proxied copy",
     "source": "9adabd8a0686"
   },
+  "worker.proxied_copy_named_volumes_only": {
+    "text": "Sa mga named volume lang nagtatago ng data ang isang proxied copy, hindi kailanman sa isang folder ng host",
+    "source": "efb74c0e9568"
+  },
   "worker.proxied_copy_operation_failed": {
     "text": "Nabigo ang operasyon sa proxied copy",
     "source": "0689b44cc356"
+  },
+  "worker.proxied_copy_udp_needs_tailscale": {
+    "text": "Dumadaan sa UDP ang trapiko ng serbisyong ito, na hindi pinapadaan ng SOCKS5 o HTTP proxy. Gumamit na lang ng Tailscale exit node.",
+    "source": "b6571eb4920c"
+  },
+  "worker.proxied_copy_volume_own": {
+    "text": "Dapat sarili ng isang proxied copy ang volume nito (may pangalang …-p{proxy_id}), hindi kailanman ang sa direktang serbisyo",
+    "source": "efdd0b37e8b3"
   },
   "worker.proxy_needs_host_name_ipv4": {
     "text": "Kailangan ng proxy ang host name o IPv4 address at port",

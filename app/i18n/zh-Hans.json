@@ -783,9 +783,9 @@
     "text": "API 密钥会话没有可保存的偏好设置",
     "source": "892f3ec33d1c"
   },
-  "api.asks_which_would_let_change": {
-    "text": "{name} 请求 {risky}，这会让它能够更改或绕过隧道的防火墙，因此它无法在代理后运行。",
-    "source": "ae03dfcaf035"
+  "api.asks_reaches_past_namespace": {
+    "text": "{name} 请求 {risky}，这会越过任何网络命名空间，因此它无法通过代理运行。",
+    "source": "810ee9249761"
   },
   "api.backup_file_no_longer_here": {
     "text": "该备份文件已不在这里。请重新选择。",
@@ -1207,13 +1207,13 @@
     "text": "工作节点 URL 协议无效：{scheme}",
     "source": "5f2a43782014"
   },
+  "api.keeps_data_host_folder": {
+    "text": "{name} 将数据保存在主机上的文件夹中，副本会与原服务共用该文件夹。",
+    "source": "d64e73dcffe3"
+  },
   "api.keeps_data_volume_host_directory": {
     "text": "{name} 将数据保存在卷或主机目录中，两个副本会共享这些数据。",
     "source": "93a2f3d9dd17"
-  },
-  "api.keeps_data_volume_host_directory_2": {
-    "text": "{name} 将数据保存在卷或主机目录中，代理副本会与其共享这些数据。",
-    "source": "7e7c2ae4bfc8"
   },
   "api.keeps_no_wallet_seed": {
     "text": "{slug} 不保存钱包助记词",
@@ -1234,6 +1234,10 @@
   "api.language_must_auto_one": {
     "text": "language 必须是 auto 或以下之一：{i18n}",
     "source": "2dc01d947af8"
+  },
+  "api.lowers_isolation_tick_each": {
+    "text": "{name} 在代理后运行会带来额外风险。如仍要运行，请勾选警告中的每一行。",
+    "source": "0d62d85fa4e9"
   },
   "api.missing_required_fields": {
     "text": "缺少必填字段：{missing}",
@@ -1396,8 +1400,8 @@
     "source": "a94642d7dad4"
   },
   "api.publishes_port_host_which_proxied": {
-    "text": "{name} 在主机上发布端口，而代理副本无法做到这一点。",
-    "source": "34f0c3ede0a6"
+    "text": "{name} 需要在已发布的端口上接收入站连接。这些连接只会到达这台机器，永远不会到达代理的地址，因此它无法通过代理工作。请改为直接在这台机器上运行它。",
+    "source": "b026598d0205"
   },
   "api.publishes_port_host_which_two": {
     "text": "{name} 在主机上发布端口，而两个副本无法共用该端口。",
@@ -1442,6 +1446,10 @@
   "api.role_must_viewer_writer_owner": {
     "text": "角色必须是 viewer、writer 或 owner",
     "source": "ad8bea04738b"
+  },
+  "api.route_kept_needs_tick": {
+    "text": "{name} 通过一个代理运行，该代理现在需要你先勾选确认。请在它的页面上将“路由”框保持为“保留”，勾选其下的每一行以及它运行所在的机器，然后重新部署。",
+    "source": "92e43cab88f7"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route 是代理 ID，或用 0 表示工作节点自己的 IP",
@@ -1567,6 +1575,14 @@
     "text": "{slug} 仍在 {names} 上运行。请改为在那里移除它。",
     "source": "21326830b051"
   },
+  "api.terms_forbid_container": {
+    "text": "{name} 的条款禁止在 Docker、虚拟机或托管服务中运行它，因此 CashPilot 不会通过代理运行它。",
+    "source": "bb4eaad9630d"
+  },
+  "api.terms_forbid_container_source": {
+    "text": "{name} 的条款禁止在 Docker、虚拟机或托管服务中运行它，因此 CashPilot 不会通过代理运行它（{source}）。",
+    "source": "09cc57cfda37"
+  },
   "api.terms_forbid_proxy": {
     "text": "{name} 的条款禁止通过代理或 VPN 运行它。",
     "source": "79691d0e4867"
@@ -1598,6 +1614,10 @@
   "api.two_passphrases_differ_type_again": {
     "text": "两次输入的密码短语不一致。请重新输入。",
     "source": "2a63c97e5840"
+  },
+  "api.udp_needs_tailscale": {
+    "text": "{name} 通过 UDP 传输流量，而 SOCKS5 或 HTTP 代理不会转发 UDP。请改用 Tailscale 出口节点。",
+    "source": "a29d1e7f242c"
   },
   "api.unknown_architecture_use_one": {
     "text": "未知架构“{value}”：请使用以下之一：{families}",
@@ -1644,8 +1664,8 @@
     "source": "c61ffb6c4bee"
   },
   "api.uses_host_s_network_cannot": {
-    "text": "{name} 使用主机的网络，因此无法移到代理之后。",
-    "source": "67d5a430a476"
+    "text": "{name} 使用主机自身的网络，而代理副本有自己的网络，因此它无法通过代理运行。请改为直接在这台机器上运行它。",
+    "source": "d2a68923ddf1"
   },
   "api.uses_machine_s_gpu_which": {
     "text": "{name} 使用这台机器的 GPU，而两个副本会共用它。",
@@ -1730,6 +1750,10 @@
   "api.worker_too_old_deploy_service": {
     "text": "此工作节点版本太旧，无法通过代理部署服务，或者它没有 Docker 套接字。请先更新它。",
     "source": "3b867dab7607"
+  },
+  "api.worker_too_old_isolation": {
+    "text": "此工作节点版本过旧，无法通过代理运行 {name}（独立的数据卷，或独立的命名空间）。请先更新它。",
+    "source": "4a45af15e4ec"
   },
   "api.worker_too_old_keep_seed": {
     "text": "此工作节点版本太旧，无法将助记词保存在节点自己的文件中，因此那里没有可读取的内容。请更新工作节点，然后重新部署该服务。",
@@ -4039,6 +4063,30 @@
     "text": "来源：{source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.route.ack.account_risk": {
+    "text": "你的 {name} 账户可能会被暂停：其条款禁止使用代理或 VPN。条款：{source}",
+    "source": "318defbc35c7"
+  },
+  "app.route.ack.net_admin": {
+    "text": "它拥有 NET_ADMIN，因此可以更改其自身命名空间的网络。CashPilot 为它提供一个独立的命名空间，其唯一出口是一个持有代理防火墙的网关。它的受限程度仍低于没有此权限的服务。",
+    "source": "236da6f8dfea"
+  },
+  "app.route.ack.net_raw": {
+    "text": "它拥有 NET_RAW，因此可以发送原始数据包。这些数据包只能到达它的网关，但它的受限程度低于没有此权限的服务。",
+    "source": "4e07a4595035"
+  },
+  "app.route.ack.no_inbound": {
+    "text": "它会等待来自互联网的连接。在代理后面没有人能连接到它，因此它的收益可能更少，甚至没有收益。",
+    "source": "6f78bc653f31"
+  },
+  "app.route.ack.tun_device": {
+    "text": "它会获得这台机器的 /dev/net/tun，用于在其命名空间内创建自己的隧道。",
+    "source": "36aa4a6a1470"
+  },
+  "app.route.ack_title": {
+    "text": "此服务在代理后运行会带来额外风险。如仍要运行，请勾选每一行：",
+    "source": "f5c30c0fac68"
+  },
   "app.route.badge_title": {
     "text": "通过你的某个代理运行，绝不从这台机器自己的 IP 运行",
     "source": "61008d90e716"
@@ -4078,6 +4126,10 @@
   "app.route.through_exit": {
     "text": "通过 {name}，出口 {exit}",
     "source": "b2a281eb8b91"
+  },
+  "app.route.udp_hint": {
+    "text": "它需要 UDP，因此只有 Tailscale 出口节点能承载它。SOCKS5 或 HTTP 代理不能。",
+    "source": "104b6eac7d93"
   },
   "app.route.via_proxy": {
     "text": "经由代理",
@@ -6259,6 +6311,14 @@
     "text": "{slug} 将在 {runtime} 运行时下运行，而 Docker 套接字代理只允许 {allowed_runtimes}。正在运行的容器未受影响。请在 CASHPILOT_CONTAINER_RUNTIME 或其覆盖设置中选择其中之一，或者不指定运行时进行部署。",
     "source": "eb650210983e"
   },
+  "err.proxies.copy_host_folder": {
+    "text": "它将数据保存在主机上的文件夹中，副本会共用该文件夹。",
+    "source": "a5db02732ffb"
+  },
+  "err.proxies.copy_volume_taken": {
+    "text": "该服务已挂载一个名为 {volume} 的卷，而这正是其副本将使用的名称，因此两者会共用该卷。",
+    "source": "97d4e7d767b8"
+  },
   "err.proxies.deployment_has_no_copy_cannot": {
     "text": "其部署没有 {key}，因此无法为该副本单独提供一个",
     "source": "ea0e55311d69"
@@ -6363,6 +6423,14 @@
     "text": "其副本暂时无法迁入该代理的共享隧道",
     "source": "ab1c809d7ac6"
   },
+  "err.proxy_tunnel.could_not_hand_gate_address": {
+    "text": "无法将网关的地址传递给隧道容器",
+    "source": "3970732bd838"
+  },
+  "err.proxy_tunnel.could_not_hand_gate_settings": {
+    "text": "无法将代理设置传递给网关容器",
+    "source": "62126865ac9c"
+  },
   "err.proxy_tunnel.could_not_hand_proxy_settings": {
     "text": "无法将代理设置交给隧道容器",
     "source": "4127657dd011"
@@ -6439,6 +6507,10 @@
     "text": "Docker 未移除 {left}",
     "source": "1c63491b18fd"
   },
+  "err.proxy_tunnel.docker_did_not_stop_gate_down": {
+    "text": "{name} 的网关已停止工作，且 Docker 未能停止 {name}，因此没有重新启动它。请一分钟后重试。",
+    "source": "b0087655bccc"
+  },
   "err.proxy_tunnel.docker_did_not_stop_settings": {
     "text": "Docker 未停止 {name}，因此其设置未更改",
     "source": "c5fe8671b46a"
@@ -6450,6 +6522,14 @@
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "启动批准中应包含所有副本的完整 Docker ID。",
     "source": "c4f6013376bb"
+  },
+  "err.proxy_tunnel.gate_could_not_start": {
+    "text": "网关无法启动：{detail}",
+    "source": "31c857dcdb02"
+  },
+  "err.proxy_tunnel.gate_got_no_address": {
+    "text": "网关未在其副本的网络上获得地址",
+    "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
     "text": "{name} 持有{held, select, devices {主机设备} requests {设备请求} gpu {目录授予的 GPU} other {{caps}}}，而代理副本永远不会获得这些，因此它未被迁移，其隧道中的其他副本也都未被迁移。请移除 {name}，如果你需要它，再从 CashPilot 重新部署。",
@@ -6470,6 +6550,10 @@
   "err.proxy_tunnel.may_not_have_been_replaced": {
     "text": "{name} 可能未被替换：工作节点无法在磁盘上记录部署已完成，也无法询问 Docker 之前的副本是否仍在（{exc}）。下一次心跳会保留真正的那个副本。",
     "source": "dff145ffbeeb"
+  },
+  "err.proxy_tunnel.network_named_cashpilot_did_not": {
+    "text": "一个并非由 CashPilot 创建、名为 {name} 的网络造成了阻碍",
+    "source": "0fa999060a6a"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "此工作节点上没有 {slug} 通过代理 {proxy_id} 运行的代理副本",
@@ -6852,16 +6936,28 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.limits": {
-    "text": "只有不使用主机网络、端口、卷或设备的服务才能通过代理运行。",
-    "source": "08205fa09df9"
+    "text": "使用主机网络、发布端口、将数据保存在主机文件夹中或需要 GPU 的服务无法通过代理运行。每个副本都会获得自己的数据卷。",
+    "source": "5daa49077888"
+  },
+  "fleet.copy.needs_failed": {
+    "text": "CashPilot 无法读取此服务在此代理后面运行所需的条件（{error}）。在能够读取之前，该副本无法运行。",
+    "source": "ff273e29f44f"
   },
   "fleet.copy.no_box": {
     "text": "还没有机器可以运行代理副本",
     "source": "58c9c9007908"
   },
+  "fleet.copy.own_volume": {
+    "text": "此副本会获得自己的数据卷（{names}）。提供商会看到一台新设备，而不是原来的那台。",
+    "source": "23027881b096"
+  },
   "fleet.copy.proxy": {
     "text": "代理",
     "source": "a68ee4167406"
+  },
+  "fleet.copy.reduced": {
+    "text": "隔离已降低",
+    "source": "87d81440fbd5"
   },
   "fleet.copy.remove_confirm": {
     "text": "移除 {slug} 的代理副本？",
@@ -6902,6 +6998,18 @@
   "fleet.copy.title": {
     "text": "通过代理运行副本",
     "source": "46858b903db2"
+  },
+  "fleet.copy.tripped": {
+    "text": "其隧道的看门狗已将它停止：隧道的防火墙发生了变化，或者有流量从这台机器自身的 IP 发出。在你启动它之前，它会一直保持停止。",
+    "source": "42fd16164cb9"
+  },
+  "fleet.copy.withdraw": {
+    "text": "撤回",
+    "source": "164546a9c548"
+  },
+  "fleet.copy.withdraw_hint": {
+    "text": "“撤回”会移除此副本。其数据卷会保留，因此如果你再次添加该副本，它会保留原来的身份。",
+    "source": "36f9d8d2c7c0"
   },
   "fleet.costs.bad_price": {
     "text": "这不是每 kWh 的价格",
@@ -10407,29 +10515,57 @@
     "text": "不允许使用特权容器",
     "source": "a02ea20417c4"
   },
+  "worker.proxied_copy_ack_account_risk": {
+    "text": "{slug} 的条款禁止使用代理或 VPN，并可能暂停其账户；其所有者必须先确认这一点。比此工作节点旧的仪表板无法请求这项勾选确认：请更新仪表板，然后在那里勾选。",
+    "source": "3866ed50b9a0"
+  },
+  "worker.proxied_copy_ack_caps": {
+    "text": "只有在其所有者确认后，代理副本才会拥有 {caps}",
+    "source": "14251bad2901"
+  },
+  "worker.proxied_copy_ack_no_inbound": {
+    "text": "在代理后面，没有人能连接到此服务的入站端口；其所有者必须先确认这一点",
+    "source": "9f9f189bf3a0"
+  },
+  "worker.proxied_copy_ack_tun": {
+    "text": "只有在其所有者确认后，代理副本才会获得 /dev/net/tun",
+    "source": "3ed478c881df"
+  },
   "worker.proxied_copy_cannot_hold_could": {
-    "text": "代理副本不能持有 {risky}：它可能会更改或绕过其隧道的防火墙",
-    "source": "c9c6482e8742"
+    "text": "代理副本不能拥有 {risky}：它会越过任何网络命名空间",
+    "source": "994ccfc48e5b"
   },
   "worker.proxied_copy_cannot_publish_ports": {
-    "text": "代理副本不能发布端口、挂载卷或选择网络：它位于其隧道内部",
-    "source": "88887b64b307"
+    "text": "代理副本不能发布端口，也不能选择其网络：它位于其隧道内部",
+    "source": "28fdaabd4fca"
   },
   "worker.proxied_copy_gets_no_gpu": {
     "text": "代理副本无法获得 GPU",
     "source": "bb3a5654876c"
   },
   "worker.proxied_copy_gets_no_host": {
-    "text": "代理副本无法获得主机设备",
-    "source": "e7dfc9991c58"
+    "text": "代理副本除 /dev/net/tun 外不会获得任何主机设备",
+    "source": "e529682ccb36"
   },
   "worker.proxied_copy_has_no_instance": {
     "text": "代理副本没有实例编号",
     "source": "9adabd8a0686"
   },
+  "worker.proxied_copy_named_volumes_only": {
+    "text": "代理副本只将数据保存在命名卷中，绝不使用主机文件夹",
+    "source": "efb74c0e9568"
+  },
   "worker.proxied_copy_operation_failed": {
     "text": "代理副本操作失败",
     "source": "0689b44cc356"
+  },
+  "worker.proxied_copy_udp_needs_tailscale": {
+    "text": "此服务通过 UDP 传输流量，而 SOCKS5 或 HTTP 代理不会转发 UDP。请改用 Tailscale 出口节点。",
+    "source": "b6571eb4920c"
+  },
+  "worker.proxied_copy_volume_own": {
+    "text": "代理副本的卷必须是它自己的（名为 …-p{proxy_id}），绝不能是直连服务的卷",
+    "source": "efdd0b37e8b3"
   },
   "worker.proxy_needs_host_name_ipv4": {
     "text": "代理需要一个主机名或 IPv4 地址，以及一个端口",

@@ -783,9 +783,9 @@
     "text": "Sesi kunci API tidak memiliki preferensi untuk disimpan",
     "source": "892f3ec33d1c"
   },
-  "api.asks_which_would_let_change": {
-    "text": "{name} meminta {risky}, yang akan memungkinkannya mengubah atau melewati firewall terowongan, sehingga tidak dapat berjalan di belakang proxy.",
-    "source": "ae03dfcaf035"
+  "api.asks_reaches_past_namespace": {
+    "text": "{name} meminta {risky}, yang menembus batas namespace jaringan apa pun, sehingga tidak dapat berjalan di belakang proxy.",
+    "source": "810ee9249761"
   },
   "api.backup_file_no_longer_here": {
     "text": "File cadangan itu sudah tidak ada di sini. Pilih lagi.",
@@ -1207,13 +1207,13 @@
     "text": "Skema URL worker tidak valid: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.keeps_data_host_folder": {
+    "text": "{name} menyimpan datanya di folder pada host, yang akan dipakai bersama oleh salinan dan aslinya.",
+    "source": "d64e73dcffe3"
+  },
   "api.keeps_data_volume_host_directory": {
     "text": "{name} menyimpan data di volume atau direktori host, yang akan dipakai bersama oleh dua salinan.",
     "source": "93a2f3d9dd17"
-  },
-  "api.keeps_data_volume_host_directory_2": {
-    "text": "{name} menyimpan data di volume atau direktori host, yang akan dipakai bersama oleh salinan via proxy.",
-    "source": "7e7c2ae4bfc8"
   },
   "api.keeps_no_wallet_seed": {
     "text": "{slug} tidak menyimpan frasa pemulihan dompet",
@@ -1234,6 +1234,10 @@
   "api.language_must_auto_one": {
     "text": "language harus auto atau salah satu dari: {i18n}",
     "source": "2dc01d947af8"
+  },
+  "api.lowers_isolation_tick_each": {
+    "text": "{name} membawa risiko tambahan di balik proxy. Centang setiap baris peringatan untuk tetap menjalankannya.",
+    "source": "0d62d85fa4e9"
   },
   "api.missing_required_fields": {
     "text": "Kolom wajib yang belum diisi: {missing}",
@@ -1396,8 +1400,8 @@
     "source": "a94642d7dad4"
   },
   "api.publishes_port_host_which_proxied": {
-    "text": "{name} membuka port di host, yang tidak dapat dilakukan oleh salinan via proxy.",
-    "source": "34f0c3ede0a6"
+    "text": "{name} memerlukan koneksi masuk pada port yang dipublikasikan. Koneksi itu sampai ke mesin ini, tidak pernah ke alamat proxy, sehingga layanan ini tidak dapat bekerja di belakang proxy. Sebagai gantinya, jalankan langsung di mesin.",
+    "source": "b026598d0205"
   },
   "api.publishes_port_host_which_two": {
     "text": "{name} membuka port di host, yang tidak dapat dipakai bersama oleh dua salinan.",
@@ -1442,6 +1446,10 @@
   "api.role_must_viewer_writer_owner": {
     "text": "Peran harus viewer, writer, atau owner",
     "source": "ad8bea04738b"
+  },
+  "api.route_kept_needs_tick": {
+    "text": "{name} berjalan melalui proxy yang kini memerlukan centang Anda terlebih dahulu. Di halamannya, biarkan kotak Rute pada Pertahankan, centang setiap baris di bawahnya dan mesin tempatnya berjalan, lalu terapkan lagi.",
+    "source": "92e43cab88f7"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route adalah ID proxy, atau 0 untuk IP worker sendiri",
@@ -1567,6 +1575,14 @@
     "text": "{slug} masih berjalan di {names}. Hapus di sana saja.",
     "source": "21326830b051"
   },
+  "api.terms_forbid_container": {
+    "text": "Ketentuan {name} melarang menjalankannya di Docker, mesin virtual, atau layanan hosting, sehingga CashPilot tidak menjalankannya melalui proxy.",
+    "source": "bb4eaad9630d"
+  },
+  "api.terms_forbid_container_source": {
+    "text": "Ketentuan {name} melarang menjalankannya di Docker, mesin virtual, atau layanan hosting, sehingga CashPilot tidak menjalankannya melalui proxy ({source}).",
+    "source": "09cc57cfda37"
+  },
   "api.terms_forbid_proxy": {
     "text": "Ketentuan {name} melarang menjalankannya melalui proxy atau VPN.",
     "source": "79691d0e4867"
@@ -1598,6 +1614,10 @@
   "api.two_passphrases_differ_type_again": {
     "text": "Kedua frasa sandi berbeda. Ketik lagi.",
     "source": "2a63c97e5840"
+  },
+  "api.udp_needs_tailscale": {
+    "text": "{name} mengirim lalu lintasnya melalui UDP, yang tidak diteruskan oleh proxy SOCKS5 atau HTTP. Sebagai gantinya, gunakan exit node Tailscale.",
+    "source": "a29d1e7f242c"
   },
   "api.unknown_architecture_use_one": {
     "text": "Arsitektur ''{value}'' tidak dikenal: gunakan salah satu dari {families}",
@@ -1644,8 +1664,8 @@
     "source": "c61ffb6c4bee"
   },
   "api.uses_host_s_network_cannot": {
-    "text": "{name} memakai jaringan host, sehingga tidak dapat dipindahkan ke belakang proxy.",
-    "source": "67d5a430a476"
+    "text": "{name} menggunakan jaringan milik host sendiri, sedangkan salinan via proxy memiliki jaringannya sendiri, sehingga layanan ini tidak dapat berjalan di belakang proxy. Sebagai gantinya, jalankan langsung di mesin.",
+    "source": "d2a68923ddf1"
   },
   "api.uses_machine_s_gpu_which": {
     "text": "{name} memakai GPU mesin ini, yang akan dipakai bersama oleh dua salinan.",
@@ -1730,6 +1750,10 @@
   "api.worker_too_old_deploy_service": {
     "text": "Worker ini terlalu lama untuk menerapkan layanan melalui proxy, atau tidak memiliki soket Docker. Perbarui dulu.",
     "source": "3b867dab7607"
+  },
+  "api.worker_too_old_isolation": {
+    "text": "Versi worker ini terlalu lama untuk menjalankan {name} di belakang proxy (volume datanya sendiri, atau namespace-nya sendiri). Perbarui dulu.",
+    "source": "4a45af15e4ec"
   },
   "api.worker_too_old_keep_seed": {
     "text": "Worker ini terlalu lama untuk menyimpan frasa pemulihan di file node sendiri, sehingga tidak ada yang bisa dibaca di sana. Perbarui worker, lalu terapkan ulang layanan.",
@@ -4039,6 +4063,30 @@
     "text": "Sumber: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.route.ack.account_risk": {
+    "text": "Akun {name} Anda dapat ditangguhkan: ketentuannya melarang proxy atau VPN. Ketentuannya: {source}",
+    "source": "318defbc35c7"
+  },
+  "app.route.ack.net_admin": {
+    "text": "Layanan ini memiliki NET_ADMIN, sehingga dapat mengubah jaringan namespace-nya sendiri. CashPilot memberinya namespace sendiri yang satu-satunya jalan keluarnya adalah gerbang yang memuat firewall proxy. Layanan ini tetap kurang terbatasi dibanding layanan tanpa hak itu.",
+    "source": "236da6f8dfea"
+  },
+  "app.route.ack.net_raw": {
+    "text": "Layanan ini memiliki NET_RAW, sehingga dapat mengirim paket mentah. Paket itu hanya sampai ke gerbangnya, tetapi layanan ini kurang terbatasi dibanding layanan tanpa hak itu.",
+    "source": "4e07a4595035"
+  },
+  "app.route.ack.no_inbound": {
+    "text": "Layanan ini menunggu koneksi dari internet. Di belakang proxy tidak ada yang dapat menjangkaunya, sehingga penghasilannya bisa lebih sedikit atau tidak ada sama sekali.",
+    "source": "6f78bc653f31"
+  },
+  "app.route.ack.tun_device": {
+    "text": "Layanan ini mendapat /dev/net/tun milik mesin ini, untuk membuat terowongan sendiri di dalam namespace-nya.",
+    "source": "36aa4a6a1470"
+  },
+  "app.route.ack_title": {
+    "text": "Di balik proxy, layanan ini membawa risiko tambahan. Centang setiap baris untuk tetap menjalankannya:",
+    "source": "f5c30c0fac68"
+  },
   "app.route.badge_title": {
     "text": "Berjalan melalui salah satu proxy Anda, tidak pernah dari IP mesin ini sendiri",
     "source": "61008d90e716"
@@ -4078,6 +4126,10 @@
   "app.route.through_exit": {
     "text": "Melalui {name}, keluar di {exit}",
     "source": "b2a281eb8b91"
+  },
+  "app.route.udp_hint": {
+    "text": "Layanan ini memerlukan UDP, jadi hanya exit node Tailscale yang dapat membawanya. Proxy SOCKS5 atau HTTP tidak bisa.",
+    "source": "104b6eac7d93"
   },
   "app.route.via_proxy": {
     "text": "via proxy",
@@ -6259,6 +6311,14 @@
     "text": "{slug} akan berjalan dengan runtime {runtime}, dan proxy soket Docker hanya mengizinkan {allowed_runtimes}. Kontainer yang berjalan tidak disentuh. Pilih salah satunya di CASHPILOT_CONTAINER_RUNTIME atau override-nya, atau terapkan tanpa runtime.",
     "source": "eb650210983e"
   },
+  "err.proxies.copy_host_folder": {
+    "text": "Layanan ini menyimpan data di folder pada host, yang akan dipakai bersama oleh salinannya.",
+    "source": "a5db02732ffb"
+  },
+  "err.proxies.copy_volume_taken": {
+    "text": "Layanan ini sudah memasang volume bernama {volume}, nama yang akan didapat salinannya, sehingga keduanya akan memakainya bersama.",
+    "source": "97d4e7d767b8"
+  },
   "err.proxies.deployment_has_no_copy_cannot": {
     "text": "penerapannya tidak punya {key}, jadi salinan tidak dapat diberi {key} sendiri",
     "source": "ea0e55311d69"
@@ -6363,6 +6423,14 @@
     "text": "salinannya belum dapat dipindahkan ke terowongan bersama milik proxy",
     "source": "ab1c809d7ac6"
   },
+  "err.proxy_tunnel.could_not_hand_gate_address": {
+    "text": "Tidak dapat menyerahkan alamat gerbang ke kontainer terowongan",
+    "source": "3970732bd838"
+  },
+  "err.proxy_tunnel.could_not_hand_gate_settings": {
+    "text": "Tidak dapat menyerahkan pengaturan proxy ke kontainer gerbang",
+    "source": "62126865ac9c"
+  },
   "err.proxy_tunnel.could_not_hand_proxy_settings": {
     "text": "Tidak dapat menyerahkan pengaturan proxy ke kontainer terowongan",
     "source": "4127657dd011"
@@ -6439,6 +6507,10 @@
     "text": "Docker tidak menghapus {left}",
     "source": "1c63491b18fd"
   },
+  "err.proxy_tunnel.docker_did_not_stop_gate_down": {
+    "text": "Gerbang {name} tidak aktif dan Docker tidak menghentikan {name}, sehingga {name} tidak dijalankan lagi. Coba lagi dalam satu menit.",
+    "source": "b0087655bccc"
+  },
   "err.proxy_tunnel.docker_did_not_stop_settings": {
     "text": "Docker tidak menghentikan {name}, jadi pengaturannya tidak diubah",
     "source": "c5fe8671b46a"
@@ -6450,6 +6522,14 @@
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "Diharapkan ID Docker lengkap untuk semua salinan dalam persetujuan Mulai.",
     "source": "c4f6013376bb"
+  },
+  "err.proxy_tunnel.gate_could_not_start": {
+    "text": "Gerbang tidak dapat dimulai: {detail}",
+    "source": "31c857dcdb02"
+  },
+  "err.proxy_tunnel.gate_got_no_address": {
+    "text": "Gerbang tidak mendapat alamat di jaringan salinannya",
+    "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
     "text": "{name} memegang {held, select, devices {perangkat host} requests {permintaan perangkat} gpu {izin GPU dari katalog} other {{caps}}}, yang tidak pernah didapat salinan via proxy, jadi {name} tidak dipindahkan, begitu pula salinan lain di terowongannya. Hapus {name}, lalu terapkan lagi dari CashPilot jika Anda menginginkannya.",
@@ -6470,6 +6550,10 @@
   "err.proxy_tunnel.may_not_have_been_replaced": {
     "text": "{name} mungkin belum diganti: worker tidak dapat mencatat di disk bahwa penerapan berhasil, dan tidak dapat menanyakan Docker apakah salinan sebelumnya masih ada ({exc}). Sinyal aktif berikutnya mempertahankan mana pun yang merupakan salinannya.",
     "source": "dff145ffbeeb"
+  },
+  "err.proxy_tunnel.network_named_cashpilot_did_not": {
+    "text": "Ada jaringan bernama {name} yang tidak dibuat oleh CashPilot dan menghalangi",
+    "source": "0fa999060a6a"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "Tidak ada salinan via proxy dari {slug} melalui proxy {proxy_id} di worker ini",
@@ -6852,16 +6936,28 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.limits": {
-    "text": "Hanya layanan tanpa jaringan host, port, volume, atau perangkat yang dapat berjalan melalui proxy.",
-    "source": "08205fa09df9"
+    "text": "Layanan yang menggunakan jaringan host, memublikasikan port, menyimpan data di folder host, atau memerlukan GPU tidak dapat berjalan melalui proxy. Setiap salinan mendapat volume data sendiri.",
+    "source": "5daa49077888"
+  },
+  "fleet.copy.needs_failed": {
+    "text": "CashPilot tidak dapat membaca apa yang diperlukan layanan ini di belakang proxy ini ({error}). Salinan tidak dapat berjalan sampai CashPilot dapat membacanya.",
+    "source": "ff273e29f44f"
   },
   "fleet.copy.no_box": {
     "text": "Belum ada mesin yang dapat menjalankan salinan via proxy",
     "source": "58c9c9007908"
   },
+  "fleet.copy.own_volume": {
+    "text": "Salinan ini mendapat volume data sendiri ({names}). Penyedia melihatnya sebagai perangkat baru, bukan yang asli.",
+    "source": "23027881b096"
+  },
   "fleet.copy.proxy": {
     "text": "Proxy",
     "source": "a68ee4167406"
+  },
+  "fleet.copy.reduced": {
+    "text": "isolasi berkurang",
+    "source": "87d81440fbd5"
   },
   "fleet.copy.remove_confirm": {
     "text": "Hapus salinan via proxy dari {slug}?",
@@ -6902,6 +6998,18 @@
   "fleet.copy.title": {
     "text": "Jalankan salinan melalui proxy",
     "source": "46858b903db2"
+  },
+  "fleet.copy.tripped": {
+    "text": "Watchdog terowongannya menghentikan salinan ini: firewall terowongan berubah, atau lalu lintas keluar dari IP mesin ini sendiri. Salinan ini tetap berhenti sampai Anda memulainya.",
+    "source": "42fd16164cb9"
+  },
+  "fleet.copy.withdraw": {
+    "text": "Cabut",
+    "source": "164546a9c548"
+  },
+  "fleet.copy.withdraw_hint": {
+    "text": "“Cabut” menghapus salinan ini. Volume datanya tetap ada, sehingga salinan ini mempertahankan identitasnya jika Anda menambahkannya lagi.",
+    "source": "36f9d8d2c7c0"
   },
   "fleet.costs.bad_price": {
     "text": "Itu bukan harga per kWh",
@@ -10407,29 +10515,57 @@
     "text": "Kontainer privileged tidak diizinkan",
     "source": "a02ea20417c4"
   },
+  "worker.proxied_copy_ack_account_risk": {
+    "text": "Ketentuan {slug} melarang proxy atau VPN dan dapat membuat akunnya ditangguhkan; pemiliknya harus menyatakan memahami hal itu terlebih dahulu. Dasbor yang lebih lama dari worker ini tidak dapat meminta centang tersebut: perbarui dasbor, lalu centang di sana.",
+    "source": "3866ed50b9a0"
+  },
+  "worker.proxied_copy_ack_caps": {
+    "text": "Salinan via proxy memiliki {caps} hanya jika pemiliknya mengakuinya",
+    "source": "14251bad2901"
+  },
+  "worker.proxied_copy_ack_no_inbound": {
+    "text": "Di belakang proxy tidak ada yang dapat menjangkau port masuk layanan ini; pemiliknya harus mengakuinya terlebih dahulu",
+    "source": "9f9f189bf3a0"
+  },
+  "worker.proxied_copy_ack_tun": {
+    "text": "Salinan via proxy mendapat /dev/net/tun hanya jika pemiliknya mengakuinya",
+    "source": "3ed478c881df"
+  },
   "worker.proxied_copy_cannot_hold_could": {
-    "text": "Salinan via proxy tidak boleh memegang {risky}: itu dapat mengubah atau melewati firewall terowongannya",
-    "source": "c9c6482e8742"
+    "text": "Salinan via proxy tidak dapat memiliki {risky}: hak itu menembus batas namespace jaringan apa pun",
+    "source": "994ccfc48e5b"
   },
   "worker.proxied_copy_cannot_publish_ports": {
-    "text": "Salinan via proxy tidak dapat memublikasikan port, me-mount volume, atau memilih jaringannya: salinan itu berada di dalam terowongannya",
-    "source": "88887b64b307"
+    "text": "Salinan via proxy tidak dapat memublikasikan port atau memilih jaringannya: salinan itu berada di dalam terowongannya",
+    "source": "28fdaabd4fca"
   },
   "worker.proxied_copy_gets_no_gpu": {
     "text": "Salinan via proxy tidak mendapat GPU",
     "source": "bb3a5654876c"
   },
   "worker.proxied_copy_gets_no_host": {
-    "text": "Salinan via proxy tidak mendapat perangkat host",
-    "source": "e7dfc9991c58"
+    "text": "Salinan via proxy tidak mendapat perangkat host apa pun selain /dev/net/tun",
+    "source": "e529682ccb36"
   },
   "worker.proxied_copy_has_no_instance": {
     "text": "Salinan via proxy tidak punya nomor instans",
     "source": "9adabd8a0686"
   },
+  "worker.proxied_copy_named_volumes_only": {
+    "text": "Salinan via proxy menyimpan data hanya di volume bernama, tidak pernah di folder host",
+    "source": "efb74c0e9568"
+  },
   "worker.proxied_copy_operation_failed": {
     "text": "Operasi salinan via proxy gagal",
     "source": "0689b44cc356"
+  },
+  "worker.proxied_copy_udp_needs_tailscale": {
+    "text": "Layanan ini mengirim lalu lintasnya melalui UDP, yang tidak diteruskan oleh proxy SOCKS5 atau HTTP. Sebagai gantinya, gunakan exit node Tailscale.",
+    "source": "b6571eb4920c"
+  },
+  "worker.proxied_copy_volume_own": {
+    "text": "Volume salinan via proxy harus miliknya sendiri (bernama …-p{proxy_id}), tidak pernah milik layanan langsung",
+    "source": "efdd0b37e8b3"
   },
   "worker.proxy_needs_host_name_ipv4": {
     "text": "Proxy memerlukan nama host atau alamat IPv4 dan sebuah port",

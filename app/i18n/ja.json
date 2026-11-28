@@ -783,9 +783,9 @@
     "text": "API キーのセッションには保存する設定がありません",
     "source": "892f3ec33d1c"
   },
-  "api.asks_which_would_let_change": {
-    "text": "{name} は {risky} を要求しており、これによりトンネルのファイアウォールを変更または回避できてしまうため、プロキシの背後では動作できません。",
-    "source": "ae03dfcaf035"
+  "api.asks_reaches_past_namespace": {
+    "text": "{name} は {risky} を要求しており、これはどのネットワーク名前空間の外にも及ぶため、プロキシの背後では動作できません。",
+    "source": "810ee9249761"
   },
   "api.backup_file_no_longer_here": {
     "text": "そのバックアップ ファイルはもうここにありません。もう一度選んでください。",
@@ -1207,13 +1207,13 @@
     "text": "ワーカー URL のスキームが無効です: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.keeps_data_host_folder": {
+    "text": "{name} はデータをホスト上のフォルダーに保存しているため、コピーはそのフォルダーを元のサービスと共有することになります。",
+    "source": "d64e73dcffe3"
+  },
   "api.keeps_data_volume_host_directory": {
     "text": "{name} はボリュームまたはホストのディレクトリにデータを保存するため、2 つのコピーがそれを共有してしまいます。",
     "source": "93a2f3d9dd17"
-  },
-  "api.keeps_data_volume_host_directory_2": {
-    "text": "{name} はボリュームまたはホストのディレクトリにデータを保存するため、プロキシ経由のコピーとそれを共有してしまいます。",
-    "source": "7e7c2ae4bfc8"
   },
   "api.keeps_no_wallet_seed": {
     "text": "{slug} はウォレットのシードを保持していません",
@@ -1234,6 +1234,10 @@
   "api.language_must_auto_one": {
     "text": "language は auto または次のいずれかである必要があります: {i18n}",
     "source": "2dc01d947af8"
+  },
+  "api.lowers_isolation_tick_each": {
+    "text": "{name} はプロキシ経由では追加のリスクがあります。それでも実行するには、警告の各行にチェックを入れてください。",
+    "source": "0d62d85fa4e9"
   },
   "api.missing_required_fields": {
     "text": "必須フィールドがありません: {missing}",
@@ -1396,8 +1400,8 @@
     "source": "a94642d7dad4"
   },
   "api.publishes_port_host_which_proxied": {
-    "text": "{name} はホストでポートを公開しますが、プロキシ経由のコピーではそれができません。",
-    "source": "34f0c3ede0a6"
+    "text": "{name} は公開ポートでの受信接続を必要とします。その接続はプロキシのアドレスではなく必ずこのマシンに届くため、プロキシの背後では動作できません。代わりにマシン上で直接実行してください。",
+    "source": "b026598d0205"
   },
   "api.publishes_port_host_which_two": {
     "text": "{name} はホストでポートを公開しますが、2 つのコピーでそれを共有することはできません。",
@@ -1442,6 +1446,10 @@
   "api.role_must_viewer_writer_owner": {
     "text": "ロールは viewer、writer、owner のいずれかである必要があります",
     "source": "ad8bea04738b"
+  },
+  "api.route_kept_needs_tick": {
+    "text": "{name} が経由するプロキシでは、まずあなたのチェックが必要になりました。そのページで「ルート」欄を「そのまま使う」のままにし、その下の各行と実行先のマシンにチェックを入れてから、もう一度デプロイしてください。",
+    "source": "92e43cab88f7"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route はプロキシの ID、またはワーカー自身の IP を表す 0 です",
@@ -1567,6 +1575,14 @@
     "text": "{slug} はまだ {names} で動作しています。代わりにそちらで削除してください。",
     "source": "21326830b051"
   },
+  "api.terms_forbid_container": {
+    "text": "{name} の利用規約では、Docker、仮想マシン、ホスティング サービスでの実行が禁止されているため、CashPilot はこのサービスをプロキシ経由では実行しません。",
+    "source": "bb4eaad9630d"
+  },
+  "api.terms_forbid_container_source": {
+    "text": "{name} の利用規約では、Docker、仮想マシン、ホスティング サービスでの実行が禁止されているため、CashPilot はこのサービスをプロキシ経由では実行しません ({source})。",
+    "source": "09cc57cfda37"
+  },
   "api.terms_forbid_proxy": {
     "text": "{name} の規約では、プロキシや VPN 経由での実行が禁止されています。",
     "source": "79691d0e4867"
@@ -1598,6 +1614,10 @@
   "api.two_passphrases_differ_type_again": {
     "text": "2 つのパスフレーズが一致しません。もう一度入力してください。",
     "source": "2a63c97e5840"
+  },
+  "api.udp_needs_tailscale": {
+    "text": "{name} は通信を UDP で行いますが、SOCKS5 や HTTP のプロキシは UDP を通しません。代わりに Tailscale の出口ノードを使ってください。",
+    "source": "a29d1e7f242c"
   },
   "api.unknown_architecture_use_one": {
     "text": "不明なアーキテクチャ「{value}」です。次のいずれかを使ってください: {families}",
@@ -1644,8 +1664,8 @@
     "source": "c61ffb6c4bee"
   },
   "api.uses_host_s_network_cannot": {
-    "text": "{name} はホストのネットワークを使うため、プロキシの背後に移動できません。",
-    "source": "67d5a430a476"
+    "text": "{name} はホスト自身のネットワークを使いますが、プロキシ経由のコピーは独自のネットワークを持つため、プロキシの背後では動作できません。代わりにマシン上で直接実行してください。",
+    "source": "d2a68923ddf1"
   },
   "api.uses_machine_s_gpu_which": {
     "text": "{name} はこのマシンの GPU を使うため、2 つのコピーがそれを共有してしまいます。",
@@ -1730,6 +1750,10 @@
   "api.worker_too_old_deploy_service": {
     "text": "このワーカーは古すぎてプロキシ経由でサービスをデプロイできないか、Docker ソケットがありません。先に更新してください。",
     "source": "3b867dab7607"
+  },
+  "api.worker_too_old_isolation": {
+    "text": "このワーカーは古すぎるため、{name} をプロキシの背後で実行できません (独自のデータボリューム、または独自の名前空間)。先にワーカーを更新してください。",
+    "source": "4a45af15e4ec"
   },
   "api.worker_too_old_keep_seed": {
     "text": "このワーカーは古すぎてシードをノード自身のファイルに保存できないため、そこから読み取れるものはありません。ワーカーを更新してから、サービスを再デプロイしてください。",
@@ -4039,6 +4063,30 @@
     "text": "出典: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.route.ack.account_risk": {
+    "text": "{name} のアカウントが停止される可能性があります。利用規約でプロキシや VPN が禁止されています。規約：{source}",
+    "source": "318defbc35c7"
+  },
+  "app.route.ack.net_admin": {
+    "text": "NET_ADMIN を持つため、自身の名前空間のネットワークを変更できます。CashPilot はこのサービスに専用の名前空間を与え、そこから外に出る唯一の道は、プロキシのファイアウォールを保持するゲートです。それでも、この権限を持たないサービスほどには分離されていません。",
+    "source": "236da6f8dfea"
+  },
+  "app.route.ack.net_raw": {
+    "text": "NET_RAW を持つため、raw パケットを送信できます。パケットが届くのは自身のゲートだけですが、この権限を持たないサービスほどには分離されていません。",
+    "source": "4e07a4595035"
+  },
+  "app.route.ack.no_inbound": {
+    "text": "インターネットからの接続を待ち受けます。プロキシの背後では誰も到達できないため、収益が減るか、まったく得られないことがあります。",
+    "source": "6f78bc653f31"
+  },
+  "app.route.ack.tun_device": {
+    "text": "自身の名前空間の中に独自のトンネルを作るため、このマシンの /dev/net/tun を受け取ります。",
+    "source": "36aa4a6a1470"
+  },
+  "app.route.ack_title": {
+    "text": "プロキシ経由では、このサービスには追加のリスクがあります。それでも実行するには、各行にチェックを入れてください：",
+    "source": "f5c30c0fac68"
+  },
   "app.route.badge_title": {
     "text": "あなたのプロキシのいずれかを経由して動作し、このマシン自身の IP からは決して動作しません",
     "source": "61008d90e716"
@@ -4078,6 +4126,10 @@
   "app.route.through_exit": {
     "text": "{name} 経由、出口 {exit}",
     "source": "b2a281eb8b91"
+  },
+  "app.route.udp_hint": {
+    "text": "UDP が必要なため、この通信を運べるのは Tailscale の出口ノードだけです。SOCKS5 や HTTP のプロキシでは運べません。",
+    "source": "104b6eac7d93"
   },
   "app.route.via_proxy": {
     "text": "プロキシ経由",
@@ -6259,6 +6311,14 @@
     "text": "{slug} は {runtime} ランタイムで実行されることになりますが、Docker ソケットプロキシが許可するのは {allowed_runtimes} だけです。実行中のコンテナには触れていません。CASHPILOT_CONTAINER_RUNTIME またはそのオーバーライドでそのいずれかを選ぶか、ランタイムを指定せずにデプロイしてください。",
     "source": "eb650210983e"
   },
+  "err.proxies.copy_host_folder": {
+    "text": "データをホスト上のフォルダーに保存しているため、コピーがそのフォルダーを共有することになります。",
+    "source": "a5db02732ffb"
+  },
+  "err.proxies.copy_volume_taken": {
+    "text": "このサービスはすでに {volume} という名前のボリュームをマウントしています。これはコピーに付けられる名前なので、両者がそのボリュームを共有することになります。",
+    "source": "97d4e7d767b8"
+  },
   "err.proxies.deployment_has_no_copy_cannot": {
     "text": "デプロイに {key} がないため、コピーに独自の値を与えることができません",
     "source": "ea0e55311d69"
@@ -6363,6 +6423,14 @@
     "text": "そのコピーはまだプロキシの共有トンネルに移動できませんでした",
     "source": "ab1c809d7ac6"
   },
+  "err.proxy_tunnel.could_not_hand_gate_address": {
+    "text": "ゲートのアドレスをトンネルのコンテナに渡せませんでした",
+    "source": "3970732bd838"
+  },
+  "err.proxy_tunnel.could_not_hand_gate_settings": {
+    "text": "プロキシの設定をゲートのコンテナに渡せませんでした",
+    "source": "62126865ac9c"
+  },
   "err.proxy_tunnel.could_not_hand_proxy_settings": {
     "text": "プロキシの設定をトンネルのコンテナに渡せませんでした",
     "source": "4127657dd011"
@@ -6439,6 +6507,10 @@
     "text": "Docker が {left} を削除しませんでした",
     "source": "1c63491b18fd"
   },
+  "err.proxy_tunnel.docker_did_not_stop_gate_down": {
+    "text": "{name} のゲートがダウンしており、Docker が {name} を停止しなかったため、{name} は再び起動されていません。1 分後にもう一度お試しください。",
+    "source": "b0087655bccc"
+  },
   "err.proxy_tunnel.docker_did_not_stop_settings": {
     "text": "Docker が {name} を停止しなかったため、その設定は変更されていません",
     "source": "c5fe8671b46a"
@@ -6450,6 +6522,14 @@
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "起動の承認には、すべてのコピーの完全な Docker ID が必要です。",
     "source": "c4f6013376bb"
+  },
+  "err.proxy_tunnel.gate_could_not_start": {
+    "text": "ゲートを起動できませんでした: {detail}",
+    "source": "31c857dcdb02"
+  },
+  "err.proxy_tunnel.gate_got_no_address": {
+    "text": "ゲートは、そのコピーのネットワーク上でアドレスを取得できませんでした",
+    "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
     "text": "{name} は{held, select, devices {ホストのデバイス} requests {デバイス リクエスト} gpu {カタログの GPU 許可} other {{caps}}}を保持していますが、これはプロキシ経由のコピーには決して与えられないものです。そのため {name} は移動されず、そのトンネル内の他のコピーも移動されていません。{name} を削除してから、必要であれば CashPilot からもう一度デプロイしてください。",
@@ -6470,6 +6550,10 @@
   "err.proxy_tunnel.may_not_have_been_replaced": {
     "text": "{name} は置き換えられていない可能性があります: ワーカーがデプロイの完了をディスクに記録できず、以前のコピーがまだここにあるかどうかを Docker に問い合わせることもできませんでした ({exc})。次のハートビートで、どちらであれコピーである方が残されます。",
     "source": "dff145ffbeeb"
+  },
+  "err.proxy_tunnel.network_named_cashpilot_did_not": {
+    "text": "CashPilot が作成していない {name} という名前のネットワークが妨げになっています",
+    "source": "0fa999060a6a"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "このワーカーには、プロキシ {proxy_id} 経由の {slug} のコピーはありません",
@@ -6852,16 +6936,28 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.limits": {
-    "text": "プロキシ経由で実行できるのは、ホストネットワーク、ポート、ボリューム、デバイスを使わないサービスだけです。",
-    "source": "08205fa09df9"
+    "text": "ホストのネットワークを使う、ポートを公開する、ホストのフォルダーにデータを保存する、または GPU を必要とするサービスは、プロキシ経由で実行できません。各コピーには独自のデータボリュームが与えられます。",
+    "source": "5daa49077888"
+  },
+  "fleet.copy.needs_failed": {
+    "text": "CashPilot は、このプロキシの背後でこのサービスが何を必要とするかを読み取れませんでした ({error})。読み取れるまで、コピーは実行できません。",
+    "source": "ff273e29f44f"
   },
   "fleet.copy.no_box": {
     "text": "プロキシ経由のコピーを実行できるマシンはまだありません",
     "source": "58c9c9007908"
   },
+  "fleet.copy.own_volume": {
+    "text": "このコピーには独自のデータボリューム ({names}) が与えられます。プロバイダーからは、元のデバイスではなく新しいデバイスに見えます。",
+    "source": "23027881b096"
+  },
   "fleet.copy.proxy": {
     "text": "プロキシ",
     "source": "a68ee4167406"
+  },
+  "fleet.copy.reduced": {
+    "text": "分離が低下",
+    "source": "87d81440fbd5"
   },
   "fleet.copy.remove_confirm": {
     "text": "{slug} のプロキシ経由のコピーを削除しますか?",
@@ -6902,6 +6998,18 @@
   "fleet.copy.title": {
     "text": "プロキシ経由でコピーを実行",
     "source": "46858b903db2"
+  },
+  "fleet.copy.tripped": {
+    "text": "トンネルのウォッチドッグがこのコピーを停止しました: トンネルのファイアウォールが変更されたか、このマシン自身の IP から通信が出ました。開始するまで停止したままです。",
+    "source": "42fd16164cb9"
+  },
+  "fleet.copy.withdraw": {
+    "text": "取り下げ",
+    "source": "164546a9c548"
+  },
+  "fleet.copy.withdraw_hint": {
+    "text": "「取り下げ」はこのコピーを削除します。データボリュームは残るため、もう一度追加すれば、コピーは同じ識別情報を保ちます。",
+    "source": "36f9d8d2c7c0"
   },
   "fleet.costs.bad_price": {
     "text": "kWh あたりの料金ではありません",
@@ -10407,29 +10515,57 @@
     "text": "特権コンテナは許可されていません",
     "source": "a02ea20417c4"
   },
+  "worker.proxied_copy_ack_account_risk": {
+    "text": "{slug} の利用規約はプロキシや VPN を禁止しており、アカウントが停止される可能性があります。まずオーナーがそれを承認する必要があります。このワーカーより古いダッシュボードでは、そのチェックを求めることができません。ダッシュボードを更新してから、そこでチェックを入れてください。",
+    "source": "3866ed50b9a0"
+  },
+  "worker.proxied_copy_ack_caps": {
+    "text": "プロキシ経由のコピーが {caps} を持てるのは、オーナーが了承した場合だけです",
+    "source": "14251bad2901"
+  },
+  "worker.proxied_copy_ack_no_inbound": {
+    "text": "プロキシの背後では、このサービスの受信ポートには誰も到達できません。先にオーナーがそれを了承する必要があります",
+    "source": "9f9f189bf3a0"
+  },
+  "worker.proxied_copy_ack_tun": {
+    "text": "プロキシ経由のコピーが /dev/net/tun を受け取れるのは、オーナーが了承した場合だけです",
+    "source": "3ed478c881df"
+  },
   "worker.proxied_copy_cannot_hold_could": {
-    "text": "プロキシ経由のコピーは {risky} を持てません: トンネルのファイアウォールを変更したり迂回したりできてしまうためです",
-    "source": "c9c6482e8742"
+    "text": "プロキシ経由のコピーは {risky} を持てません: どのネットワーク名前空間の外にも及ぶためです",
+    "source": "994ccfc48e5b"
   },
   "worker.proxied_copy_cannot_publish_ports": {
-    "text": "プロキシ経由のコピーは、ポートの公開、ボリュームのマウント、ネットワークの選択ができません: トンネルの中で動作するためです",
-    "source": "88887b64b307"
+    "text": "プロキシ経由のコピーは、ポートの公開もネットワークの選択もできません: トンネルの中で動作するためです",
+    "source": "28fdaabd4fca"
   },
   "worker.proxied_copy_gets_no_gpu": {
     "text": "プロキシ経由のコピーには GPU は渡されません",
     "source": "bb3a5654876c"
   },
   "worker.proxied_copy_gets_no_host": {
-    "text": "プロキシ経由のコピーにはホストのデバイスは渡されません",
-    "source": "e7dfc9991c58"
+    "text": "プロキシ経由のコピーには、/dev/net/tun 以外のホストのデバイスは渡されません",
+    "source": "e529682ccb36"
   },
   "worker.proxied_copy_has_no_instance": {
     "text": "プロキシ経由のコピーにはインスタンス番号がありません",
     "source": "9adabd8a0686"
   },
+  "worker.proxied_copy_named_volumes_only": {
+    "text": "プロキシ経由のコピーは、データを名前付きボリュームにのみ保存し、ホストのフォルダーには決して保存しません",
+    "source": "efb74c0e9568"
+  },
   "worker.proxied_copy_operation_failed": {
     "text": "プロキシ経由のコピーの操作に失敗しました",
     "source": "0689b44cc356"
+  },
+  "worker.proxied_copy_udp_needs_tailscale": {
+    "text": "このサービスは通信を UDP で行いますが、SOCKS5 や HTTP のプロキシは UDP を通しません。代わりに Tailscale の出口ノードを使ってください。",
+    "source": "b6571eb4920c"
+  },
+  "worker.proxied_copy_volume_own": {
+    "text": "プロキシ経由のコピーのボリュームは、直接実行されるサービスのものではなく、コピー専用のもの (…-p{proxy_id} という名前) でなければなりません",
+    "source": "efdd0b37e8b3"
   },
   "worker.proxy_needs_host_name_ipv4": {
     "text": "プロキシには、ホスト名または IPv4 アドレスとポートが必要です",
