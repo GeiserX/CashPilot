@@ -101,15 +101,19 @@ async def page_settings(request: Request):
     return await _page(request, "settings.html", user)
 
 
-@router.get("/import", response_class=HTMLResponse)
+@router.get("/import")
 async def page_import(request: Request):
-    """Bring settings over from money4band, CashFactory or InternetIncome. Owner only, like its API."""
+    """Import lives on the Settings page now: old links land on its card.
+
+    308, not 307: /import stays retired, so a browser may cache the move. The
+    guards stay the same as Settings, so the redirect tells a viewer nothing.
+    """
     user = auth_module.get_current_user(request)
     if not user:
         return deps._login_redirect()
     if not auth_module.require_role(user, "owner"):
         raise HTTPException(status_code=403, detail=t("api.owner_access_required"))
-    return await _page(request, "import.html", user)
+    return RedirectResponse("/settings#set-import", status_code=308)
 
 
 @router.get("/payouts", response_class=HTMLResponse)

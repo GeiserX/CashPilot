@@ -126,9 +126,11 @@ check('with no box the form says what to do first', owner.identityFormHtml([{slu
 const forgetFn = slice('async function forgetIdentity(', "// The deploy form's");
 async function forget(kind) {
   const texts = [];
-  const window = {confirm: (text) => { texts.push(text); return false; }};
-  const run = new Function('window', 'api', 'loadIdentities', 'toast', `${forgetFn}; return forgetIdentity;`)(
-    window, async () => {}, () => {}, () => {});
+  // Forget asks in place, under its row (inlineConfirm); the stub records the question.
+  const inlineConfirm = async (anchor, {title}) => { texts.push(title); return false; };
+  const CSS = {escape: String};
+  const run = new Function('inlineConfirm', 'CSS', 'api', 'loadIdentities', 'toast', `${forgetFn}; return forgetIdentity;`)(
+    inlineConfirm, CSS, async () => {}, () => {}, () => {});
   await run(5, kind);
   return texts[0] || '';
 }
@@ -254,10 +256,12 @@ const stub = name => () => { settingsCalls.push(name); };
 const loadSettings = new Function(
   'populateCurrencyDropdown', 'loadUpdateCard', 'loadIdentities', 'loadCredentialHealth',
   'renderEnvVars', 'renderCollectors', 'settingsPanelsFailed', 'loadEncryptionKey', 'loadEarnerSecrets', 'api',
+  'loadCollectionAge', 'settingsNote',
   `${loadSettingsFn}; return loadSettings;`,
 )(stub('currency'), stub('update'), stub('identities'), stub('credentials'),
   stub('env'), stub('collectors'), stub('failed'), stub('key'), stub('earner-secrets'),
-  async path => { if (path === '/api/config') throw new Error('401'); return []; });
+  async path => { if (path === '/api/config') throw new Error('401'); return []; },
+  stub('collection-age'), () => {});
 await loadSettings();
 check('a failed /api/config still loads the device ids', settingsCalls.includes('identities')
   && settingsCalls.includes('failed'), JSON.stringify(settingsCalls));

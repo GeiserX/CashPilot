@@ -370,7 +370,8 @@ class TestCredentialHealthWarnsBeforeCollectionStops:
     """
 
     def _source(self) -> str:
-        return js_function("loadCredentialHealth")
+        # The loader, then the table it draws (credentialHealthHtml).
+        return js_function("loadCredentialHealth") + js_function("credentialHealthHtml")
 
     def test_settings_has_somewhere_to_show_it(self):
         settings = (ROOT / "app" / "templates" / "settings.html").read_text(encoding="utf-8")

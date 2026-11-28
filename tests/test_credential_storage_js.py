@@ -1,8 +1,9 @@
 """The Settings cards for the encryption key and the earner credentials say the right thing.
 
-encryptionKeyStatusHtml and earnerSecretsHtml run in node against the real
-app.js, with the real i18n.js and en.json, so a message that lost an argument
-or a select that lost a branch shows here.
+encryptionKeyStatusHtml, earnerSecretsHtml and the overview that fills the
+"Needs your attention" block run in node against the real app.js, with the
+real i18n.js and en.json, so a message that lost an argument or a select that
+lost a branch shows here.
 """
 
 from __future__ import annotations
@@ -108,30 +109,165 @@ class TestTheKeyCard:
         assert "/run/&lt;b&gt;" in lines[0]
 
 
+# The earner card and the overview, cut out of app.js by their comment markers.
+_BLOCK_HARNESS = r"""
+const fs = require('fs');
+const [appPath, i18nPath, enPath, call, input] = process.argv.slice(-5);
+global.window = { CP_I18N: { lang: 'en', dir: 'ltr', messages: JSON.parse(fs.readFileSync(enPath, 'utf8')) } };
+global.navigator = { languages: ['en'], language: 'en' };
+global.document = { readyState: 'complete', querySelectorAll: () => [], cookie: '' };
+new Function(fs.readFileSync(i18nPath, 'utf8'))();
+const src = fs.readFileSync(appPath, 'utf8');
+const cut = (a, b) => {
+  const from = src.indexOf(a); const to = src.indexOf(b, from);
+  if (from < 0 || to <= from) { console.log(JSON.stringify({ error: `block moved: ${a}` })); process.exit(0); }
+  return src.slice(from, to);
+};
+const earner = cut("  // The fleet's totals: earners whose passwords", '  let _earnerRows = [];');
+const overview = cut('  // "a", "a and b", "a, b and c"', '  // The attention rows as HTML.');
+const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const fns = new Function('t', 'escapeHtml',
+  `let _collectorNames = {}; ${earner}\n${overview}\nreturn { earnerSecretsHtml, settingsOverview };`)(window.t, escapeHtml);
+console.log(JSON.stringify({ out: fns[call](JSON.parse(input)) }));
+"""
+
+
+def _run(call: str, value):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    out = subprocess.run(
+        [
+            node,
+            "-e",
+            _BLOCK_HARNESS,
+            str(ROOT / "app/static/js/app.js"),
+            str(ROOT / "app/static/js/i18n.js"),
+            str(ROOT / "app/i18n/en.json"),
+            call,
+            json.dumps(value),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    result = json.loads(out.stdout)
+    assert "error" not in result, result
+    return result["out"]
+
+
+def _text(html: str) -> str:
+    """The words of the HTML, one space between tags."""
+    import re
+
+    return " ".join(re.sub(r"<[^>]+>", " ", html).split())
+
+
+def _box(**row):
+    return {"worker_id": 1, "worker": "box-a", "kind": "docker", "mode": "env", "in_file": 0, "in_config": 0, **row}
+
+
 class TestTheEarnerCredentialsCard:
     def test_no_worker(self):
-        assert _lines("earnerSecretsHtml", []) == ["No workers yet."]
+        assert _text(_run("earnerSecretsHtml", [])) == "No workers yet."
 
     @pytest.mark.parametrize(
-        ("mode", "said"),
+        ("row", "mode", "todo"),
         [
-            ("file", "credentials go in a file"),
-            ("env", "credentials go in the container settings"),
-            ("unavailable", "this worker image cannot keep credentials in a file"),
-            (None, "this worker is too old to report it"),
+            (_box(mode="file", in_file=3, in_config=0), "A file", "Nothing to do"),
+            (_box(mode="file", in_file=2, in_config=1), "A file", "Redeploy 1 earner"),
+            (_box(mode="env", in_config=4), "Container settings", "Turn on file mode"),
+            (_box(mode="unavailable", in_config=4), "Cannot use a file", "Use the standard worker image"),
+            (_box(mode=None), "Too old to say", "Update the worker first"),
+            (_box(kind="android", mode=None, in_file=None, in_config=None), "No containers", "Nothing to do: a phone"),
+            (
+                _box(kind="desktop", mode=None, in_file=None, in_config=None),
+                "Too old to say",
+                "Update CashPilot Desktop",
+            ),
+            (_box(kind="desktop", mode="file", in_file=None, in_config=None), "A file", "File mode is on"),
         ],
     )
-    def test_each_mode_reads_as_words(self, mode, said):
-        [line] = _lines("earnerSecretsHtml", [{"worker": "box", "mode": mode, "in_file": 0, "in_config": 0}])
-        assert line.startswith(f"box: {said}.")
+    def test_each_box_says_its_mode_and_what_to_do(self, row, mode, todo):
+        text = _text(_run("earnerSecretsHtml", [row]))
+        assert mode in text and todo in text
 
-    def test_counts_use_plurals(self):
-        [one] = _lines("earnerSecretsHtml", [{"worker": "a", "mode": "file", "in_file": 1, "in_config": 0}])
-        [many] = _lines("earnerSecretsHtml", [{"worker": "a", "mode": "file", "in_file": 3, "in_config": 2}])
-        assert "{" not in one and "{" not in many
-        assert one != many
-        assert "3" in many and "2" in many
+    def test_the_meter_counts_earners_not_boxes(self):
+        rows = [
+            _box(worker_id=1, mode="file", in_file=5, in_config=3),
+            _box(worker_id=2, worker="box-b", in_config=4),
+            _box(worker_id=3, worker="phone", kind="android", mode=None, in_file=None, in_config=None),
+        ]
+        text = _text(_run("earnerSecretsHtml", rows))
+        assert "5 of 12 earners protected" in text
+        assert "In a file: 5" in text and "In container settings: 7" in text
+        assert "Not reported: 1 box" in text
+        assert "{" not in text
 
-    def test_a_worker_without_counts_says_only_its_setting(self):
-        [line] = _lines("earnerSecretsHtml", [{"worker": "mac", "mode": "file", "in_file": None, "in_config": None}])
-        assert line == "mac: credentials go in a file. It does not report its earners one by one."
+    def test_a_box_without_counts_says_not_reported(self):
+        text = _text(_run("earnerSecretsHtml", [_box(mode="file", in_file=None, in_config=None)]))
+        assert text.count("not reported") == 2
+
+    def test_a_name_is_escaped(self):
+        html = _run("earnerSecretsHtml", [_box(worker="<b>x</b>")])
+        assert "<b>x</b>" not in html and "&lt;b&gt;x&lt;/b&gt;" in html
+
+
+_LOADED = {
+    "collectors": {
+        "meta": [
+            {"slug": "alpha", "name": "Alpha", "fields": [{"key": "alpha_token", "required": True, "secret": True}]},
+            {"slug": "beta", "name": "Beta", "fields": [{"key": "beta_email", "required": True}]},
+        ],
+        "config": {"_secrets": {"alpha_token": True}},
+    },
+    "health": [],
+    "identities": [{"kind": "env", "status": "active"}],
+    "key": {"source": "file", "outside": True, "removable": False},
+    "earners": [_box(mode="file", in_file=2, in_config=0)],
+    "update": {"box": "box-a", "info": {"known": True, "latest": "3.1.0", "current_display": "v3.1.0"}},
+    "alerts": {"collected": True, "last_run_age_seconds": 720},
+}
+
+
+class TestTheAttentionBlock:
+    def test_a_tidy_install_needs_nothing_and_says_what_is_in_order(self):
+        out = _run("settingsOverview", _LOADED)
+        assert out["rows"] == [] and out["done"] and not out["failed"]
+        assert "1 of 2 services collecting" in out["fine"]
+        assert "Last collection 12 min ago" in out["fine"]
+        assert "Key outside the data folder" in out["fine"]
+        assert "2 of 2 protected" in out["fine"]
+        assert "box-a runs v3.1.0, the newest release" in out["fine"]
+        assert out["status"]["set-earner-secrets"] == {"text": "2 of 2 protected", "tone": "ok"}
+
+    def test_every_problem_gets_a_row_with_a_way_to_fix_it(self):
+        state = {
+            **_LOADED,
+            "collectors": {**_LOADED["collectors"], "config": {"_secrets": {}, "beta_email": ""}},
+            "health": [{"service": "alpha", "field": "token", "status": "expiring_soon", "age_hours": 5}],
+            "key": {"source": "data", "outside": False, "removable": False},
+            "earners": [
+                _box(worker_id=1, in_config=3),
+                _box(worker_id=2, worker="box-b", mode=None),
+                _box(worker_id=3, worker="phone", kind="android", mode=None, in_file=None, in_config=None),
+            ],
+        }
+        out = _run("settingsOverview", state)
+        whats = [r["what"] for r in out["rows"]]
+        assert "alpha login expires soon" in whats
+        assert "Encryption key in the data folder" in whats
+        assert "Earner passwords are in Docker" in whats
+        assert "1 box is too old to report" in whats, "the phone is not a box that an update fixes"
+        assert all(r["href"].startswith("#") and r["label"] for r in out["rows"])
+        assert out["status"]["set-key"]["tone"] == "warn"
+        assert out["status"]["set-earner-secrets"] == {"text": "0 of 3 protected", "tone": "warn"}
+
+    def test_it_never_says_all_clear_before_every_check_answered(self):
+        out = _run("settingsOverview", {k: v for k, v in _LOADED.items() if k != "earners"})
+        assert out["rows"] == [] and not out["done"]
+
+    def test_a_failed_check_is_said(self):
+        out = _run("settingsOverview", {**_LOADED, "key": None})
+        assert out["done"] and out["failed"]

@@ -135,6 +135,21 @@ def _workers():
             "containers": json.dumps([{"slug": "honeygain"}]),
         },
         {"id": 3, "name": "old", "status": "online", "system_info": "{}", "containers": "[]"},
+        # The Android client 0.3.0 sends only os, never device_type.
+        {
+            "id": 4,
+            "name": "phone",
+            "status": "online",
+            "system_info": json.dumps({"os": "Android"}),
+            "containers": "[]",
+        },
+        {
+            "id": 5,
+            "name": "desk",
+            "status": "online",
+            "system_info": json.dumps({"device_type": "desktop"}),
+            "containers": "[]",
+        },
     ]
 
 
@@ -149,3 +164,11 @@ def test_the_earner_credentials_count_per_worker():
     # A worker that sends no shapes (CashPilot-Desktop) has unknown counts, never zero.
     assert (by["mac"]["mode"], by["mac"]["in_file"], by["mac"]["in_config"]) == ("env", None, None)
     assert (by["old"]["mode"], by["old"]["in_file"], by["old"]["in_config"]) == (None, 0, 0)
+    # What each box is, so the page offers Docker steps only to a Docker box.
+    assert {name: by[name]["kind"] for name in by} == {
+        "box": "docker",
+        "mac": "docker",
+        "old": "docker",
+        "phone": "android",
+        "desk": "desktop",
+    }

@@ -5,107 +5,234 @@
 {% block topbar_title %}{{ t('settings.heading') }}{% endblock %}
 
 {% block content %}
-<div class="settings-layout">
-<nav class="settings-index" aria-label="{{ t('settings.index.aria') }}">
-  <a href="#set-collection">{{ t('settings.collection.title') }}</a>
-  <a href="#credential-health-card" id="credential-health-link" hidden>{{ t('settings.health.title') }}</a>
-  <a href="#set-identities">{{ t('settings.identities.title') }}</a>
-  <a href="#set-restore">{{ t('settings.index.restore') }}</a>
-  <a href="#set-key">{{ t('settings.key.title') }}</a>
-  <a href="#set-earner-secrets">{{ t('settings.earner_secrets.title') }}</a>
-  <a href="#set-env">{{ t('settings.env.title') }}</a>
-  <a href="#set-about">{{ t('settings.about.title') }}</a>
-  <a href="/import">{{ t('settings.index.import') }}</a>
+{#- One card per section, each with the same parts: a title, a status chip, one
+    summary line, the controls, then disclosures. The ids and titles are the ones
+    the docs and deep links use (#collector-<slug>, #set-restore, /import). The
+    attention block, the index status lines and the chips are all written by one
+    helper in app.js (renderSettingsOverview), so their words always match. -#}
+<div class="settings-layout" id="settings-layout">
+<div class="idx-bar">
+  <button class="btn btn-secondary btn-sm" type="button" aria-expanded="false" aria-controls="settings-index" data-action="toggleSettingsIndex">{{ t('settings.sections') }}</button>
+  <span class="now" id="idx-bar-now">{{ t('settings.attn.title') }}</span>
+  <span class="cnt" id="idx-bar-count"></span>
+</div>
+
+<nav class="settings-index" id="settings-index" aria-label="{{ t('settings.index.aria') }}">
+  <a href="#set-attention" class="idx-attn" data-idx="set-attention"><span class="idx-l">{{ t('settings.attn.title') }}</span><span class="idx-s" data-idx-status="set-attention"></span></a>
+  <div class="idx-cols">
+  <div>
+  <p class="idx-group">{{ t('settings.index.group.earnings') }}</p>
+  <a href="#set-collection" data-idx="set-collection"><span class="idx-l">{{ t('settings.collection.title') }}</span><span class="idx-s" data-idx-status="set-collection"></span></a>
+  <a href="#credential-health-card" id="credential-health-link" data-idx="credential-health-card" hidden><span class="idx-l">{{ t('settings.health.title') }}</span><span class="idx-s" data-idx-status="credential-health-card"></span></a>
+  {#- The Notifications section (its own PR) adds its group and link here. -#}
+  <p class="idx-group">{{ t('settings.index.group.devices') }}</p>
+  <a href="#set-identities" data-idx="set-identities"><span class="idx-l">{{ t('settings.identities.title') }}</span><span class="idx-s" data-idx-status="set-identities"></span></a>
+  <a href="#set-restore" data-idx="set-restore"><span class="idx-l">{{ t('settings.restore.title') }}</span><span class="idx-s">{{ t('settings.restore.idx') }}</span></a>
+  <a href="#set-import" data-idx="set-import"><span class="idx-l">{{ t('settings.index.import') }}</span><span class="idx-s" data-idx-status="set-import"></span></a>
+  </div><div>
+  <p class="idx-group">{{ t('settings.index.group.security') }}</p>
+  <a href="#set-key" data-idx="set-key"><span class="idx-l">{{ t('settings.key.title') }}</span><span class="idx-s" data-idx-status="set-key"></span></a>
+  <a href="#set-earner-secrets" data-idx="set-earner-secrets"><span class="idx-l">{{ t('settings.index.earner_secrets') }}</span><span class="idx-s" data-idx-status="set-earner-secrets"></span></a>
+  <p class="idx-group">{{ t('settings.index.group.system') }}</p>
+  <a href="#set-env" data-idx="set-env"><span class="idx-l">{{ t('settings.env.title') }}</span><span class="idx-s" data-idx-status="set-env"></span></a>
+  <a href="#set-about" data-idx="set-about"><span class="idx-l">{{ t('settings.about.title') }}</span><span class="idx-s" data-idx-status="set-about"></span></a>
+  </div>
+  </div>
 </nav>
+
 <div class="settings-body">
 
+<!-- Needs your attention: built only from the responses this page already loads. -->
+<section class="attention s-attn" id="set-attention" aria-labelledby="h-attn">
+  <div class="block-head"><h2 class="block-title" id="h-attn">{{ t('settings.attn.title') }} <span class="count" id="attn-count"></span></h2></div>
+  <div class="attn-list" id="settings-attn-list"></div>
+  <p class="attn-clear" id="settings-attn-clear" hidden></p>
+  <p class="attn-fine" id="settings-attn-fine"><span class="loading-line">{{ t('settings.loading') }}</span></p>
+</section>
+
 <!-- Earnings Collection -->
-<div class="card settings-section" id="set-collection">
-  <h3 class="settings-section-title">{{ t('settings.collection.title') }}</h3>
-  <p class="settings-section-desc">
-    {{ t('settings.collection.desc') }}
-  </p>
-
-  <div id="collectors-container">
-    <p class="loading-line">{{ t('settings.loading') }}</p>
+<section class="s-card" id="set-collection" aria-labelledby="h-coll">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-coll">{{ t('settings.collection.title') }}</h2>
+      <p class="s-sum">{{ t('settings.collection.sum') }}</p>
+    </div>
+    <div class="s-meta" data-chip="set-collection"></div>
+  </header>
+  <div class="s-body">
+    <div class="s-toolbar">
+      <span class="sub-h" id="collectors-setup-head"></span>
+      <div class="grp">
+        <span class="status-line" id="collector-last"></span>
+        <span class="status-line" id="collector-save-status"></span>
+        <button class="btn btn-secondary btn-sm" data-action="testCollectors">{{ t('settings.collection.collect_now') }}</button>
+      </div>
+    </div>
+    <div id="collectors-container">
+      <p class="loading-line">{{ t('settings.loading') }}</p>
+    </div>
   </div>
-
-  <div class="settings-actions">
-    <button class="btn btn-primary" data-action="saveCollectorCredentials">{{ t('settings.collection.save') }}</button>
-    <button class="btn btn-secondary" data-action="testCollectors">{{ t('settings.collection.collect_now') }}</button>
-    <span id="collector-save-status" class="muted"></span>
-  </div>
-</div>
+  <details class="learn"><summary>{{ t('settings.collection.learn') }}</summary>
+    <div class="learn-body">{{ t('settings.collection.learn_body_html') }}</div>
+  </details>
+</section>
 
 <!-- Credential health.
      Several providers issue short-lived session cookies — a few hours in the
      worst case. When one dies, collection stops and NOTHING says so: the
      dashboard keeps showing the last balance it managed to read. This is the
      warning that arrives before that happens rather than after. -->
-<div class="card settings-section" id="credential-health-card" style="display:none;">
-  <h3 class="settings-section-title">{{ t('settings.health.title') }}</h3>
-  <p class="settings-section-desc">
-    {{ t('settings.health.desc') }}
-  </p>
-  <div id="credential-health-body"></div>
-</div>
+<section class="s-card" id="credential-health-card" aria-labelledby="h-health" style="display:none;">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-health">{{ t('settings.health.title') }}</h2>
+      <p class="s-sum">{{ t('settings.health.sum') }}</p>
+    </div>
+    <div class="s-meta" data-chip="credential-health-card"></div>
+  </header>
+  <div class="s-body" id="credential-health-body"></div>
+</section>
 
 <!-- Device ids (issue #740). Owner only, like the whole page and its API. -->
-<div class="card settings-section" id="set-identities">
-  <h3 class="settings-section-title">{{ t('settings.identities.title') }}</h3>
-  <p class="settings-section-desc">
-    {{ t('settings.identities.desc') }}
-  </p>
-  <div id="identities-container">
-    <p class="loading-line">{{ t('settings.loading') }}</p>
+<section class="s-card" id="set-identities" aria-labelledby="h-ids">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-ids">{{ t('settings.identities.title') }}</h2>
+      <p class="s-sum">{{ t('settings.identities.sum') }}</p>
+    </div>
+    <div class="s-meta">
+      <button type="button" class="btn btn-secondary btn-sm" data-action="openIdentityForm">{{ t('settings.identities.add') }}</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-action="exportIdentities">{{ t('settings.identities.download') }}</button>
+    </div>
+  </header>
+  <div class="s-body">
+    <div id="identity-add"></div>
+    <div id="identities-container">
+      <p class="loading-line">{{ t('settings.loading') }}</p>
+    </div>
   </div>
-  <div class="settings-actions">
-    <button type="button" class="btn btn-secondary btn-sm" data-action="openIdentityForm">{{ t('settings.identities.add') }}</button>
-    <button type="button" class="btn btn-ghost btn-sm" data-action="exportIdentities">{{ t('settings.identities.download') }}</button>
-  </div>
-  <div id="identity-add"></div>
-</div>
+  <details class="learn"><summary>{{ t('settings.identities.learn') }}</summary>
+    <div class="learn-body">{{ t('settings.identities.learn_body_html') }}</div>
+  </details>
+</section>
 
 <!-- Restore from a backup (issue #741, docs/backup.md). Owner only, like the whole page. -->
-<div class="card settings-section" id="set-restore">
-  <h3 class="settings-section-title">{{ t('settings.restore.title') }}</h3>
-  <p class="settings-section-desc">
-    {{ t('settings.restore.desc_html') }}
-  </p>
-  <label class="form-label" for="restore-file">{{ t('settings.restore.file') }}</label>
-  <input type="file" id="restore-file" accept=".cpbackup,application/octet-stream">
-  <button type="button" class="btn btn-ghost btn-sm" data-action="checkRestoreFile">{{ t('settings.restore.check') }}</button>
-  <div id="restore-preview"></div>
-</div>
+<section class="s-card" id="set-restore" aria-labelledby="h-restore">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-restore">{{ t('settings.restore.title') }}</h2>
+      <p class="s-sum">{{ t('settings.restore.sum_html') }}</p>
+    </div>
+  </header>
+  <div class="s-body">
+    <div class="form-row">
+      <div class="form-group"><label class="form-label" for="restore-file">{{ t('settings.restore.file') }}</label>
+        <input type="file" id="restore-file" accept=".cpbackup,application/octet-stream"></div>
+      <button type="button" class="btn btn-secondary" data-action="checkRestoreFile">{{ t('settings.restore.check') }}</button>
+    </div>
+    <div id="restore-preview"></div>
+  </div>
+  <details class="learn"><summary>{{ t('settings.restore.learn') }}</summary>
+    <div class="learn-body">{{ t('settings.restore.learn_body_html') }}</div>
+  </details>
+</section>
+
+<!-- Import from another tool (was /import, which now redirects here). Owner only, like its API. -->
+<section class="s-card" id="set-import" aria-labelledby="h-import">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-import">{{ t('settings.index.import') }}</h2>
+      <p class="s-sum">{{ t('settings.import.sum') }}</p>
+    </div>
+    <div class="s-meta" data-chip="set-import"></div>
+  </header>
+  <div class="s-body">
+    <ol class="track" id="import-track" aria-label="{{ t('settings.import.steps_aria') }}">
+      <li class="now" aria-current="step"><span class="n">1</span> {{ t('settings.import.step1') }}</li>
+      <li><span class="n">2</span> {{ t('settings.import.step2') }}</li>
+      <li><span class="n">3</span> {{ t('settings.import.step3') }}</li>
+    </ol>
+    <div class="imp-step" id="import-input">
+      <h3><span class="n">1</span> {{ t('settings.import.step1') }}</h3>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label" for="import-source">{{ t('import.tool') }}</label>
+          <select class="form-input form-input-select" id="import-source">
+            <option value="auto">{{ t('import.tool.auto') }}</option>
+            <option value="money4band">money4band</option>
+            <option value="cashfactory">CashFactory</option>
+            <option value="internetincome">InternetIncome</option>
+          </select></div>
+        <div class="form-group"><label class="form-label" for="import-files">{{ t('import.files') }} <span class="optional">{{ t('settings.import.files_limit') }}</span></label>
+          <input type="file" id="import-files" multiple></div>
+        <button class="btn btn-primary" data-action="importPreview">{{ t('import.preview') }}</button>
+      </div>
+      <p class="text-fail" id="import-status"></p>
+      <details class="mini-disc"><summary>{{ t('settings.import.paste') }}</summary>
+        <textarea class="form-input" id="import-paste" rows="5" spellcheck="false" autocomplete="off" aria-label="{{ t('import.paste') }}"></textarea>
+      </details>
+      <details class="mini-disc"><summary>{{ t('settings.import.files_help') }}</summary>
+        <dl class="imp-files">
+          <dt>money4band</dt><dd>{{ t('settings.import.files_m4b_html') }}</dd>
+          <dt>CashFactory</dt><dd>{{ t('settings.import.files_cf_html') }}</dd>
+          <dt>InternetIncome</dt><dd>{{ t('settings.import.files_ii_html') }}</dd>
+        </dl>
+      </details>
+    </div>
+    <div class="imp-step wait" id="import-step2">
+      <h3><span class="n">2</span> {{ t('settings.import.step2') }}</h3>
+      <p class="status-line" id="import-step2-wait">{{ t('settings.import.step2_wait') }}</p>
+      <div id="import-preview" hidden>
+        <div id="import-notices"></div>
+        <div id="import-rows"></div>
+        <div id="import-skipped"></div>
+        <div class="s-foot">
+          <button class="btn btn-primary" data-action="importApply" id="import-apply">{{ t('import.apply.n', n=0) }}</button>
+          <span class="status-line" id="import-apply-status"></span>
+        </div>
+      </div>
+    </div>
+    <div class="imp-step" id="import-drafts">
+      <h3><span class="n">3</span> {{ t('settings.import.step3') }}</h3>
+      <div id="import-drafts-body"><p class="loading-line">{{ t('settings.loading') }}</p></div>
+    </div>
+  </div>
+  <details class="learn"><summary>{{ t('settings.import.learn') }}</summary>
+    <div class="learn-body">{{ t('settings.import.learn_body_html') }}</div>
+  </details>
+</section>
 
 <!-- Credential encryption key (docs/encryption-key.md). Owner only, like the whole page. -->
-<div class="card settings-section" id="set-key">
-  <h3 class="settings-section-title">{{ t('settings.key.title') }}</h3>
-  <p class="settings-section-desc">{{ t('settings.key.desc') }}</p>
-  <div id="key-status">
-    <p class="loading-line">{{ t('settings.key.loading') }}</p>
-  </div>
-  <div class="settings-actions" id="key-actions"></div>
-  <div id="key-move" hidden>
-    <ol>
-      <li>{{ t('settings.key.step_reveal') }}
-        <div class="settings-actions">
-          <button type="button" class="btn btn-secondary btn-sm" data-action="revealEncryptionKey">{{ t('settings.key.reveal') }}</button>
-        </div>
-        <div id="key-revealed" hidden>
-          <input type="text" id="key-value" class="form-input" readonly autocomplete="off" spellcheck="false" aria-label="{{ t('settings.key.value_label') }}">
-          <div class="settings-actions">
+<section class="s-card" id="set-key" aria-labelledby="h-key">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-key">{{ t('settings.key.title') }}</h2>
+      <p class="s-sum">{{ t('settings.key.sum') }}</p>
+    </div>
+    <div class="s-meta" data-chip="set-key"></div>
+  </header>
+  <div class="s-body">
+    <div class="callout" id="key-status">
+      <p class="loading-line">{{ t('settings.loading') }}</p>
+    </div>
+    <div class="s-foot" id="key-actions"></div>
+    <div id="key-move" hidden>
+      <ol class="steps">
+        <li><span class="st-t">{{ t('settings.key.step_reveal') }}</span>
+          <div class="s-foot">
+            <button type="button" class="btn btn-secondary btn-sm" data-action="revealEncryptionKey">{{ t('settings.key.reveal') }}</button>
+          </div>
+          <div id="key-revealed" class="key-reveal" hidden>
+            <input type="text" id="key-value" class="form-input" readonly autocomplete="off" spellcheck="false" aria-label="{{ t('settings.key.value_label') }}">
             <button type="button" class="btn btn-ghost btn-sm" data-action="copyEncryptionKey">{{ t('settings.key.copy') }}</button>
             <button type="button" class="btn btn-ghost btn-sm" data-action="hideEncryptionKey">{{ t('settings.key.hide') }}</button>
           </div>
-        </div>
-      </li>
-      <li>{{ t('settings.key.step_file') }}
-<pre><code>mkdir -p secrets
+        </li>
+        <li><span class="st-t">{{ t('settings.key.step_file') }}</span>
+          <div class="codebox"><pre>mkdir -p secrets
 sudo chown 1000:1000 secrets/cashpilot_encryption_key
-sudo chmod 400 secrets/cashpilot_encryption_key</code></pre>
-        {{ t('settings.key.step_compose') }}
-<pre><code>secrets:
+sudo chmod 400 secrets/cashpilot_encryption_key</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>{{ t('settings.copy') }}</button></div>
+          {{ t('settings.key.step_compose') }}
+          <div class="codebox"><pre>secrets:
   cashpilot_encryption_key:
     file: ./secrets/cashpilot_encryption_key
 
@@ -114,52 +241,96 @@ services:
     secrets:
       - cashpilot_encryption_key
     environment:
-      - CASHPILOT_ENCRYPTION_KEY_FILE=/run/secrets/cashpilot_encryption_key</code></pre>
-        {{ t('settings.key.step_file_other_html') }}
-      </li>
-      <li>{{ t('settings.key.step_restart') }}
-<pre><code>docker compose up -d cashpilot-ui</code></pre>
-      </li>
-      <li>{{ t('settings.key.step_check') }}</li>
-    </ol>
+      - CASHPILOT_ENCRYPTION_KEY_FILE=/run/secrets/cashpilot_encryption_key</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>{{ t('settings.copy') }}</button></div>
+          {{ t('settings.key.step_file_other_html') }}
+        </li>
+        <li><span class="st-t">{{ t('settings.key.step_restart') }}</span>
+          <div class="codebox"><pre>docker compose up -d cashpilot-ui</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>{{ t('settings.copy') }}</button></div>
+        </li>
+        <li><span class="st-t">{{ t('settings.key.step_check') }}</span></li>
+      </ol>
+    </div>
   </div>
-</div>
+  <details class="learn"><summary>{{ t('settings.key.learn') }}</summary>
+    <div class="learn-body">{{ t('settings.key.learn_body_html') }}</div>
+  </details>
+</section>
 
 <!-- Earner credentials on each box (CASHPILOT_EARNER_SECRETS, docs/earner-secrets.md). Owner only. -->
-<div class="card settings-section" id="set-earner-secrets">
-  <h3 class="settings-section-title">{{ t('settings.earner_secrets.title') }}</h3>
-  <p class="settings-section-desc">{{ t('settings.earner_secrets.desc_html') }}</p>
-  <div id="earner-secrets-container">
-    <p class="loading-line">{{ t('settings.key.loading') }}</p>
+<section class="s-card" id="set-earner-secrets" aria-labelledby="h-es">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-es">{{ t('settings.earner_secrets.title') }}</h2>
+      <p class="s-sum">{{ t('settings.earner_secrets.sum_html') }}</p>
+    </div>
+    <div class="s-meta" data-chip="set-earner-secrets"></div>
+  </header>
+  <div class="s-body" id="earner-secrets-container">
+    <p class="loading-line">{{ t('settings.loading') }}</p>
   </div>
-<pre><code>services:
+  <details class="learn" id="es-howto"><summary>{{ t('settings.earner_secrets.howto') }}</summary>
+    <div class="learn-body">
+      <p>{{ t('settings.earner_secrets.howto_lede') }}</p>
+      <ol class="steps">
+        <li><span class="st-t">{{ t('settings.earner_secrets.step1') }}</span>
+          <div class="codebox"><pre>CASHPILOT_EARNER_SECRETS=file</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>{{ t('settings.copy') }}</button></div>
+          <details class="mini-disc"><summary>{{ t('settings.earner_secrets.compose') }}</summary>
+            <div class="codebox"><pre>services:
   cashpilot-worker:
     environment:
-      - CASHPILOT_EARNER_SECRETS=file</code></pre>
-  <p class="settings-section-desc">{{ t('settings.earner_secrets.how') }}</p>
-</div>
+      - CASHPILOT_EARNER_SECRETS=file</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>{{ t('settings.copy') }}</button></div></details></li>
+        <li><span class="st-t">{{ t('settings.earner_secrets.step2') }}</span>
+          <div class="codebox"><pre>docker compose up -d cashpilot-worker</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>{{ t('settings.copy') }}</button></div></li>
+        <li><span class="st-t">{{ t('settings.earner_secrets.step3') }}</span>{{ t('settings.earner_secrets.step3_text') }}</li>
+      </ol>
+      <p class="undo">{{ t('settings.earner_secrets.undo_html') }}</p>
+    </div>
+  </details>
+  <details class="learn"><summary>{{ t('settings.earner_secrets.what') }}</summary>
+    <div class="learn-body">{{ t('settings.earner_secrets.what_body_html') }}</div>
+  </details>
+</section>
 
 <!-- Environment Variables -->
-<div class="card settings-section" id="set-env">
-  <h3 class="settings-section-title">{{ t('settings.env.title') }}</h3>
-  <p class="settings-section-desc">
-    {{ t('settings.env.desc_html') }}
-  </p>
-  <div id="env-vars-container">
+<section class="s-card" id="set-env" aria-labelledby="h-env">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-env">{{ t('settings.env.title') }}</h2>
+      <p class="s-sum">{{ t('settings.env.sum') }}</p>
+    </div>
+    <div class="s-meta" data-chip="set-env"></div>
+  </header>
+  <div class="s-body" id="env-vars-container">
     <p class="loading-line">{{ t('settings.loading') }}</p>
   </div>
-</div>
+  <details class="learn" id="env-store"><summary>{{ t('settings.env.store') }}</summary>
+    <div class="learn-body" id="env-store-body"></div>
+  </details>
+  <details class="learn"><summary>{{ t('settings.env.learn') }}</summary>
+    <div class="learn-body">{{ t('settings.env.learn_body_html') }}</div>
+  </details>
+</section>
 
 <!-- About & Updates (issue #342) -->
-<div class="card settings-section" id="set-about">
-  <h3 class="settings-section-title">{{ t('settings.about.title') }}</h3>
-  <p class="settings-section-desc">
-    {{ t('settings.about.desc_html', update_to=t('app.update.update_to', version='x.y.z'), pull=t('app.update.pull_patches'), repull=t('app.update.repull')) }}
-  </p>
-  <div id="update-card-container">
+<section class="s-card" id="set-about" aria-labelledby="h-about">
+  <header class="s-head">
+    <div class="s-titles">
+      <h2 class="s-title" id="h-about">{{ t('settings.about.title') }}</h2>
+      <p class="s-sum">{{ t('settings.about.sum') }}</p>
+    </div>
+    <div class="s-meta" data-chip="set-about"></div>
+  </header>
+  <div class="s-body" id="update-card-container">
     <p class="loading-line">{{ t('settings.loading') }}</p>
   </div>
+  <details class="learn"><summary>{{ t('settings.about.learn') }}</summary>
+    <div class="learn-body">{{ t('settings.about.learn_body_html') }}</div>
+  </details>
+</section>
 </div>
 </div>
-</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/import.js?v={{ app_version() }}"></script>
 {% endblock %}

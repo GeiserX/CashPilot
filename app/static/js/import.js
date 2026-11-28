@@ -1,5 +1,6 @@
-// The import page (app/templates/import.html): read another tool's config
-// files, show the server's dry run, save the ticked rows, deploy the drafts.
+// The Import card on the Settings page (#set-import in settings.html; /import
+// redirects there): read another tool's config files, show the server's dry
+// run, save the ticked rows, deploy the drafts.
 //
 // The files are read in the browser and sent as text; the server parses them
 // again on save, so a masked value never has to come back from here. Handlers
@@ -36,6 +37,29 @@
     if (el) el.textContent = text;
   }
 
+  // The three steps keep their numbers; the strip says which one is next.
+  function setTrack(step) {
+    document.querySelectorAll('#import-track li').forEach((li, i) => {
+      li.classList.toggle('done', i + 1 < step);
+      li.classList.toggle('now', i + 1 === step);
+      if (i + 1 === step) li.setAttribute('aria-current', 'step');
+      else li.removeAttribute('aria-current');
+    });
+    const two = document.getElementById('import-step2');
+    if (two) two.classList.toggle('wait', step < 2);
+  }
+
+  // The save button carries the count, and a line says why a row is not ticked.
+  function updateApplyButton() {
+    const button = document.getElementById('import-apply');
+    if (!button) return;
+    const ticked = document.querySelectorAll('.import-pick:checked').length;
+    button.textContent = t('import.apply.n', { n: ticked });
+    const waiting = Array.from(document.querySelectorAll('.import-pick:not(:checked)'))
+      .filter((el) => el.dataset.needs === '1').length;
+    setStatus('import-apply-status', waiting ? t('import.apply.reason', { n: waiting }) : '');
+  }
+
   async function readFiles() {
     const files = [];
     const picked = Array.from(document.getElementById('import-files').files || []);
@@ -60,7 +84,7 @@
     const state = FIELD_STATE[field.state] || field.state;
     let shown = '';
     if (field.state === 'imported') {
-      shown = field.secret ? t('import.field.set') : `<code>${esc(field.value)}</code>`;
+      shown = field.secret ? `<span>${t('import.field.set')}</span>` : `<code>${esc(field.value)}</code>`;
     } else if (field.state === 'invalid' && !field.secret && field.value !== undefined) {
       shown = `<code>${esc(field.value)}</code>`;
     }
@@ -69,22 +93,25 @@
       const type = field.secret ? 'password' : 'text';
       const pattern = field.pattern ? ` pattern="${esc(field.pattern)}"` : '';
       input = `<input class="form-input import-extra" type="${type}" autocomplete="off"${pattern}
-        data-import-slug="${esc(slug)}" data-import-key="${esc(field.key)}"
+        data-import-slug="${esc(slug)}" data-import-key="${esc(field.key)}" aria-label="${esc(field.label)}"
         placeholder="${esc(field.label)}${field.required ? '' : ` ${t('import.field.optional')}`}">`;
     }
-    return `<div class="import-field"><strong>${esc(field.label)}</strong>: ${shown} <span class="muted">${esc(state)}</span>${input}</div>`;
+    const tone = field.state === 'imported' ? 'st' : 'st-bad';
+    return `<div class="imp-field"><span class="k">${esc(field.label)}</span>${shown}${input}<span class="${tone}">${esc(state)}</span></div>`;
   }
 
   function renderPreview(preview) {
-    const notices = (preview.notices || []).map((n) => `<p class="setup-line">${esc(n)}</p>`).join('');
+    const notices = (preview.notices || []).map((n) => `<p class="callout">${esc(n)}</p>`).join('');
     document.getElementById('import-notices').innerHTML =
-      `<p class="setup-line">${t('import.read_as_html', { tool: esc(preview.source_name) })}</p>${notices}`;
+      `<p class="callout">${t('import.read_as_html', { tool: esc(preview.source_name) })}</p>${notices}`;
 
     const rows = preview.rows || [];
     const body = rows.map((row) => {
       const selectable = row.state !== 'unusable' && row.state !== 'not_deployable';
+      // A row that waits on a value counts in the reason line under Save.
+      const needs = row.state === 'missing_fields' || row.state === 'invalid';
       const tick = selectable
-        ? `<input type="checkbox" class="import-pick" data-import-slug="${esc(row.slug)}"${row.selected ? ' checked' : ''}>`
+        ? `<input type="checkbox" class="import-pick" data-import-slug="${esc(row.slug)}"${needs ? ' data-needs="1"' : ''}${row.selected ? ' checked' : ''} aria-label="${esc(t('import.pick', { name: row.name }))}">`
         : '';
       const extras = [];
       if (row.existing && row.existing.deployed) extras.push(t('import.extra.deployed'));
@@ -93,22 +120,25 @@
       if (row.collector === 'already_set') extras.push(t('import.extra.already_set'));
       if (row.collector === 'partly_set') extras.push(t('import.extra.partly_set'));
       return `<tr>
-        <td>${tick}</td>
-        <td><strong>${esc(row.name)}</strong><div class="muted">${esc(ROW_STATE[row.state] || row.state)}</div></td>
+        <td class="inl">${tick}</td>
+        <td class="inl"><span class="name">${esc(row.name)}</span><span class="sub${needs ? ' sub-warn' : ''}">${esc(ROW_STATE[row.state] || row.state)}</span></td>
         <td>${(row.fields || []).map((f) => fieldCell(row.slug, f)).join('')}
-          ${row.reason ? `<div class="muted">${esc(row.reason)}</div>` : ''}
-          ${extras.length ? `<div class="muted">${esc(extras.join('; '))}</div>` : ''}</td>
+          ${row.reason ? `<span class="status-line">${esc(row.reason)}</span>` : ''}
+          ${extras.length ? `<div class="imp-extra">${esc(extras.join('; '))}</div>` : ''}</td>
       </tr>`;
     }).join('');
     document.getElementById('import-rows').innerHTML = rows.length
-      ? `<table class="breakdown-table"><thead><tr><th></th><th>${t('import.col.service')}</th><th>${t('import.col.settings')}</th></tr></thead><tbody>${body}</tbody></table>`
-      : `<p class="setup-line">${t('import.none')}</p>`;
+      ? `<table class="s-table stack"><thead><tr><th style="width:36px"><span class="sr-only">${t('import.col.pick')}</span></th><th>${t('import.col.service')}</th><th>${t('import.col.settings')}</th></tr></thead><tbody>${body}</tbody></table>`
+      : `<p class="status-line">${t('import.none')}</p>`;
 
     const skipped = preview.not_imported || [];
     document.getElementById('import-skipped').innerHTML = skipped.length
-      ? `<h4>${t('import.not_imported')}</h4><ul>${skipped.map((s) => `<li><code>${esc(s.key)}</code>: ${esc(s.reason)}</li>`).join('')}</ul>`
+      ? `<details class="mini-disc"><summary>${t('import.not_imported')} <span class="count">${skipped.length}</span></summary><ul class="skipped">${skipped.map((s) => `<li><code>${esc(s.key)}</code>: ${esc(s.reason)}</li>`).join('')}</ul></details>`
       : '';
     document.getElementById('import-preview').hidden = false;
+    document.getElementById('import-step2-wait').hidden = true;
+    updateApplyButton();
+    setTrack(2);
   }
 
   window.importPreview = async function importPreview() {
@@ -116,6 +146,8 @@
     // A failed preview must not leave the earlier files ready to save.
     lastRequest = null;
     document.getElementById('import-preview').hidden = true;
+    document.getElementById('import-step2-wait').hidden = false;
+    setTrack(1);
     let files;
     try {
       files = await readFiles();
@@ -123,6 +155,7 @@
       setStatus('import-status', err.message);
       return;
     }
+    setStatus('import-status', '');
     const source = document.getElementById('import-source').value;
     try {
       const preview = await CP.api('/api/import/preview', { method: 'POST', body: { source, files } });
@@ -158,6 +191,7 @@
       setStatus('import-apply-status', t('import.apply.saved', { n: res.saved.length }));
       CP.toast(t('import.apply.imported', { n: res.saved.length }), 'success');
       await loadDrafts();
+      if (res.saved.length) setTrack(3);
     } catch (err) {
       setStatus('import-apply-status', err.message);
     }
@@ -165,6 +199,21 @@
 
   function chosenWorkers() {
     return Array.from(document.querySelectorAll('.import-worker:checked')).map((el) => el.dataset.wid);
+  }
+
+  // A failed deploy names the box, not its id.
+  const workerName = (wid) => {
+    const w = (workers || []).find((x) => String(x.id) === String(wid));
+    return (w && w.name) || wid;
+  };
+
+  function updateDeployAll() {
+    const button = document.getElementById('import-deploy-all');
+    if (!button) return;
+    const n = document.querySelectorAll('[data-import-draft]').length;
+    const boxes = chosenWorkers().length;
+    // Before a box is ticked there is no count to give.
+    button.textContent = boxes ? t('import.drafts.deploy_all_n', { n, boxes }) : t('import.drafts.deploy_all');
   }
 
   async function deploySlug(slug) {
@@ -187,7 +236,7 @@
           CP.toast(`${slug}: ${link.steps}${id} ${link.url}`, 'warning');
         }
       } catch (err) {
-        CP.toast(t('import.deploy.failed', { slug, worker: wid, error: err.message }), 'error');
+        CP.toast(t('import.deploy.failed', { slug, worker: workerName(wid), error: err.message }), 'error');
       }
     }
     if (ok) CP.toast(t('import.deploy.done', { slug, n: ok }), 'success');
@@ -203,7 +252,9 @@
   };
 
   window.importForget = async function importForget(slug) {
-    if (!window.confirm(t('import.forget.confirm', { slug }))) return;
+    const row = document.querySelector(`[data-import-draft="${CSS.escape(slug)}"]`);
+    const asked = await CP.inlineConfirm(row, { title: t('import.forget.confirm', { slug }), ok: t('import.drafts.forget') });
+    if (!asked) return;
     try {
       await CP.api(`/api/import/drafts/${encodeURIComponent(slug)}`, { method: 'DELETE' });
       await loadDrafts();
@@ -218,26 +269,33 @@
     try {
       [drafts, workers] = await Promise.all([CP.api('/api/import/drafts'), CP.api('/api/workers').catch(() => [])]);
     } catch (err) {
-      box.innerHTML = `<p class="setup-line">${esc(err.message)}</p>`;
+      box.innerHTML = `<p class="text-fail">${esc(err.message)}</p>`;
       return;
     }
+    CP.settingsNote('drafts', drafts.length);
     if (!drafts.length) {
-      box.innerHTML = `<p class="setup-line muted">${t('import.drafts.none')}</p>`;
+      box.innerHTML = `<p class="block-empty">${t('import.drafts.none')}</p>`;
       return;
     }
     const online = (workers || []).filter((w) => w.status === 'online');
     const picker = online.length
-      ? online.map((w) => `<label class="checkbox-label"><input type="checkbox" class="import-worker" data-wid="${esc(w.id)}"> ${esc(w.name)}</label>`).join(' ')
-      : `<span class="muted">${t('import.drafts.no_workers')}</span>`;
+      ? online.map((w) => `<label class="check"><input type="checkbox" class="import-worker" data-wid="${esc(w.id)}"> ${esc(w.name)}</label>`).join('')
+      : `<span class="status-line">${t('import.drafts.no_workers')}</span>`;
     const list = drafts.map((d) => `<li data-import-draft="${esc(d.slug)}">
-        <strong>${esc(d.name)}</strong> <span class="muted">${t('import.drafts.meta', { source: esc(d.source), at: esc(d.imported_at), keys: esc(d.keys.join(', ')) })}</span>
-        <button class="btn btn-secondary btn-sm" data-action="importDeploy" data-a1="${esc(d.slug)}">${t('import.drafts.deploy')}</button>
-        <button class="btn btn-secondary btn-sm" data-action="importForget" data-a1="${esc(d.slug)}">${t('import.drafts.forget')}</button>
+        <div><span class="nm">${esc(d.name)}</span><span class="meta">${t('import.drafts.meta', { source: esc(d.source), at: esc(d.imported_at), keys: esc(d.keys.join(', ')) })}</span></div>
+        <div class="grp"><button class="btn btn-secondary btn-sm" data-action="importDeploy" data-a1="${esc(d.slug)}">${t('import.drafts.deploy')}</button>
+        <button class="btn btn-ghost btn-sm" data-action="importForget" data-a1="${esc(d.slug)}">${t('import.drafts.forget')}</button></div>
       </li>`).join('');
-    box.innerHTML = `<div class="form-group"><div class="form-label">${t('import.drafts.deploy_to')}</div>${picker}</div>
-      <ul class="import-drafts">${list}</ul>
-      <div class="settings-actions"><button class="btn btn-primary" data-action="importDeployAll">${t('import.drafts.deploy_all')}</button></div>`;
+    box.innerHTML = `<p class="callout callout-warn">${t('import.drafts.stop_html')}</p>
+      <div class="worker-ticks"><span class="form-label">${t('import.drafts.deploy_to')}</span>${picker}</div>
+      <ul class="drafts">${list}</ul>
+      <div class="s-foot"><button class="btn btn-primary" id="import-deploy-all" data-action="importDeployAll"></button></div>`;
+    updateDeployAll();
   }
 
+  document.addEventListener('change', (e) => {
+    if (e.target.closest('.import-pick')) updateApplyButton();
+    if (e.target.closest('.import-worker')) updateDeployAll();
+  });
   document.addEventListener('DOMContentLoaded', loadDrafts);
 })();
