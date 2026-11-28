@@ -1915,7 +1915,8 @@ class TestTheInnersProbesFitTheWorkersWait:
 
     def test_a_probe_started_inside_the_wait_ends_by_40_seconds_and_later_ones_get_their_full_time(self, tmp_path):
         probes = _inner_probe_deadlines(tmp_path, _CP_INNER)
-        assert [d for t, d in probes if t <= 45] == [40] * len([t for t, _ in probes if t <= 45])
+        early = [d for t, d in probes if t <= 45]
+        assert probes[0][0] == 0 and early and early == [40] * len(early), "an empty early group proves nothing"
         assert {d for t, d in probes if t > 45} == {120}
         assert probes[-1][0] < 120
 

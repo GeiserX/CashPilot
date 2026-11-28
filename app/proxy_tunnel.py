@@ -443,6 +443,11 @@ class CopyNotRunning(ProxyTunnelError):
     """In-place Restart refused a stopped copy before taking any action."""
 
 
+class TunnelTripped(ProxyTunnelError):
+    """A start that is nobody's Start (the traffic cap's) refused: the copy's tunnel
+    watchdog stopped it, and only the owner's Start may run it again."""
+
+
 def tunnel_image() -> str:
     """The pinned tunnel image this worker uses.
 
@@ -1763,7 +1768,7 @@ def _ensure_tunnel(
                     try:
                         current.reload()
                         trip = not tripped_before and tripped(client, current)
-                    except APIError as exc:
+                    except (DockerException, requests.exceptions.RequestException) as exc:
                         logger.warning("Could not read %s after the move: %s", current.name, redact(str(exc)))
                         trip = True
                     if trip:
@@ -2222,7 +2227,8 @@ def _finish_staged(
             current.stop(timeout=SIDECAR_STOP_SECONDS)
             current.reload()
             trip = tripped(client, current)
-        except APIError as exc:
+        except (DockerException, requests.exceptions.RequestException) as exc:
+            # A stalled daemon or a restarted socket proxy fails as requests, not APIError.
             logger.warning("Could not stop or read %s; its copies move held: %s", current.name, redact(str(exc)))
             trip = True
         if trip:
@@ -2965,6 +2971,7 @@ def start(
     *,
     expected_container: str | None = None,
     expected_containers: dict[str, str] | None = None,
+    unless_tripped: bool = False,
 ) -> dict[str, Any]:
     """Start one copy: its tunnel ready first, then the earner.
 
@@ -2978,10 +2985,18 @@ def start(
     The earner is restarted rather than started when it is still running in a
     namespace the tunnel left behind. It holds the service's lock as a
     deploy does: a copy whose tunnel is gone is rebuilt by the route it reads.
+
+    ``unless_tripped``: the traffic cap's start, which is nobody's Start. It is
+    refused (TunnelTripped) when the copy's tunnel watchdog stopped the tunnel,
+    before the copy's hold is touched: the hold stays until the owner's Start.
     """
     with route_gate.deploying(slug), _deploy_lock(proxy_id):
         try:
-            approval = {"expected_containers": expected_containers} if expected_containers is not None else {}
+            approval: dict[str, Any] = {}
+            if expected_containers is not None:
+                approval["expected_containers"] = expected_containers
+            if unless_tripped:
+                approval["unless_tripped"] = True
             return _start(slug, proxy_id, proxy, own_ip, expected_container, **approval)
         except orchestrator.PastDeadline:
             # Only a start's tunnel image pull has a deadline here (_pull_deadline):
@@ -3004,6 +3019,7 @@ def _start(
     expected_container: str | None,
     *,
     expected_containers: dict[str, str] | None = None,
+    unless_tripped: bool = False,
 ) -> dict[str, Any]:
     client = orchestrator._get_client()
     name = earner_name(slug, proxy_id)
@@ -3048,6 +3064,9 @@ def _start(
     if unfinished:
         raise ProxyTunnelError(t("err.proxy_tunnel.not_started_deploy_did_not", name=name))
     tunnel = _tunnel_of(client, earner, slug, proxy_id)
+    # The tunnel keeps its trip exit code until a start, so this holds for the whole hold.
+    if unless_tripped and tripped(client, tunnel):
+        raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
     if tunnel is not None and not _is_shared(tunnel) and proxy is None:
         return _start_legacy(slug, earner, tunnel, name)
     if proxy is not None:

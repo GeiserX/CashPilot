@@ -766,6 +766,50 @@ class TestCapEnforcement:
         assert call.call_count == 1 and mark.call_count == 0
         assert not main._proxy_cap_starting
 
+    @pytest.mark.parametrize("path", ["release", "restart", "stop_then_lifted"])
+    def test_the_cap_lets_go_of_a_copy_its_tunnel_watchdog_holds(self, path):
+        """The cap's start ran a copy whose tunnel had tripped: now the worker refuses it, and the
+        cap clears its mark, so only the owner's Start brings it back."""
+        uncapped = {"id": 1, "definition": dict(CAPPED), "state": {}}
+        copies = [{"proxy_id": 1, "worker_id": 7, "slug": "a", "stopped_by_cap": 1}]
+        bodies = []
+        tripped = HTTPException(
+            status_code=409, detail={"error": "tunnel_tripped", "message": "a was not started again by the traffic cap"}
+        )
+
+        async def worker_call(worker_id, method, path_, definition, **kw):
+            if path_.endswith("/stop"):
+                return {"was_running": True}
+            bodies.append(kw.get("json"))
+            raise tripped
+
+        mark = AsyncMock()
+        with (
+            patch.object(main.database, "clear_alerts", new_callable=AsyncMock),
+            patch.object(main.database, "record_alert", new_callable=AsyncMock, return_value=None),
+            patch.object(main.database, "get_proxy", new_callable=AsyncMock, return_value=uncapped),
+            patch.object(main.database, "list_proxied_copies", new_callable=AsyncMock, return_value=copies),
+            patch.object(main.database, "set_proxied_copy_capped", mark),
+            patch.object(main, "_proxy_worker_call", AsyncMock(side_effect=worker_call)),
+        ):
+            if path == "release":
+                assert asyncio.run(main._release_capped_copies(uncapped)) == []
+            elif path == "restart":
+                asyncio.run(main._restart_capped_copies(1, 7, {"a"}))
+            else:
+                asyncio.run(main._stop_capped_proxy(uncapped, {(7, "a")}))
+                main._drop_proxy_cap_bell(1)
+        assert bodies and all(b.get("unless_tripped") is True for b in bodies)
+        assert [c.args for c in mark.call_args_list] == [(1, 7, "a", False)]
+        assert not main._proxy_cap_starting
+
+    def test_control_an_owners_start_never_asks_the_worker_to_refuse_a_trip(self):
+        call = AsyncMock(return_value={})
+        proxy = {"id": 1, "definition": dict(CAPPED), "state": {}}
+        with patch.object(main, "_proxy_worker_call", call):
+            asyncio.run(main._start_proxied_copy(proxy, 7, "a"))
+        assert "unless_tripped" not in call.call_args.kwargs["json"]
+
     def test_an_owner_start_rechecks_the_cap_once_it_holds_the_copy(self):
         uncapped = {"id": 1, "definition": dict(CAPPED), "state": {}}
         capped = {**uncapped, "state": {"capped_at": "x", "cap_reason": "P reached its cap"}}

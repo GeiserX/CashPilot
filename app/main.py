@@ -4380,6 +4380,7 @@ async def api_services_available(request: Request) -> list[dict[str, Any]]:
         # The wizard's Route box, as on the detail page (api_get_service).
         svc["route_refusal"] = proxies.refusal(svc, routed=True)
         svc["route_needs"] = proxies.acknowledgements(svc)
+        svc["route_udp"] = proxies._udp(docker_conf or {})
         svc["routes"] = recorded_routes.get(slug, {})
         svc["route_acks_missing"] = _route_acks_missing(svc, slug, worker_specs)
         available.append(svc)
@@ -4429,7 +4430,7 @@ async def api_get_service(request: Request, slug: str) -> dict[str, Any]:
     # What the Route box asks the owner to acknowledge (proxies.ACK_KEYS), and
     # whether a SOCKS5 or HTTP proxy cannot carry it (UDP).
     svc["route_needs"] = proxies.acknowledgements(svc)
-    svc["route_udp"] = bool((svc.get("docker") or {}).get("udp_port_range"))
+    svc["route_udp"] = proxies._udp(svc.get("docker") or {})
     svc["routes"] = (await _recorded_routes(slug)).get(slug, {})
     svc["route_acks_missing"] = _route_acks_missing(svc, slug, await database.list_worker_specs(slug))
     return svc
@@ -7822,6 +7823,8 @@ def _safe_worker_detail(resp: Any) -> dict[str, Any] | None:
         "routed_copy_may_exist",
         "proxy_recovery_conflict",
         "invalid_proxy_start_approval",
+        # The traffic cap's start refused: the copy's tunnel watchdog holds it.
+        "tunnel_tripped",
         # The scale-down found no such copy on the box (app/worker_api.py).
         "copy_not_found",
         # An app image update the worker undid after its check period (app/image_updates.py).
@@ -8767,8 +8770,16 @@ def _mask(text: Any, secrets_: list[str]) -> Any:
     if isinstance(text, dict):
         # A refusal's "error" is the worker's own fixed code, never a secret: a
         # short login inside it would turn it into a code the UI does not know.
-        # Its "needs" are tick keys, checked as such (_safe_worker_detail), for the same reason.
-        return {key: value if key in ("error", "needs") else _mask(value, secrets_) for key, value in text.items()}
+        # Its "needs" are tick keys, checked as such (_safe_worker_detail), for the same
+        # reason: only a key that is a whole secret is masked, never one that holds a part.
+        return {
+            key: value
+            if key == "error"
+            else [("***" if n in secrets_ else n) for n in value]
+            if key == "needs" and isinstance(value, list)
+            else _mask(value, secrets_)
+            for key, value in text.items()
+        }
     if isinstance(text, list):
         return [_mask(value, secrets_) for value in text]
     if not isinstance(text, str):
@@ -9689,7 +9700,12 @@ async def _release_capped_copies(proxy: dict[str, Any]) -> list[str]:
                     return started
                 if not marked:
                     continue
-                await _start_proxied_copy(fresh, copy["worker_id"], copy["slug"])
+                try:
+                    await _start_proxied_copy(fresh, copy["worker_id"], copy["slug"], by_cap=True)
+                except HTTPException as exc:
+                    if await _cap_start_tripped(proxy["id"], copy["worker_id"], copy["slug"], exc):
+                        continue
+                    raise
                 # The cap may have come back while the start ran: then the mark
                 # stays, so the next heartbeat stops it and the next reset starts it.
                 async with _proxy_state_lock(proxy["id"]):
@@ -9728,12 +9744,17 @@ async def _start_proxied_copy(
     expected: str | None = None,
     expected_containers: dict[str, str] | None = None,
     group_approval: str | None = None,
+    by_cap: bool = False,
 ) -> dict[str, Any]:
     """Start one copy with the current settings and its saved or approved container ID.
 
     Without ``expected`` the worker compares against its own saved ID, which is
     fresher than the last heartbeat. A worker older than this UI has no checked
-    Start and never compared IDs, so it gets the plain Start it always had."""
+    Start and never compared IDs, so it gets the plain Start it always had.
+
+    ``by_cap``: the traffic cap's start, which the worker refuses with
+    ``tunnel_tripped`` while the copy's tunnel watchdog holds it (_cap_start_tripped).
+    A worker older than that ignores the field and starts it, as before."""
     pid = proxy["id"]
     if expected is not None and expected != "none" and not re.fullmatch(r"[0-9a-f]{64}", expected):
         raise HTTPException(status_code=422, detail=t("api.expected_full_docker_container_id"))
@@ -9741,6 +9762,8 @@ async def _start_proxied_copy(
     if expected_containers is not None:
         body["expected_containers"] = expected_containers
         body["group_approval"] = group_approval
+    if by_cap:
+        body["unless_tripped"] = True
     try:
         result = await _proxy_worker_call(
             worker_id,
@@ -9768,6 +9791,22 @@ async def _start_proxied_copy(
     if isinstance(result, dict) and result.get("durable") is False:
         logger.warning("Started %s through proxy %s: %s", slug, pid, result.get("warning"))
     return result
+
+
+async def _cap_start_tripped(proxy_id: int, worker_id: int, slug: str, exc: HTTPException) -> bool:
+    """Whether the worker refused the cap's start of a copy its tunnel watchdog holds.
+
+    Then the cap lets go of it: the mark is cleared, so neither the next
+    heartbeat nor the next reset starts it, and only the owner's Start does."""
+    if not (exc.status_code == 409 and _worker_error(exc) == "tunnel_tripped"):
+        return False
+    await database.set_proxied_copy_capped(proxy_id, worker_id, slug, False)
+    logger.warning(
+        "Left %s through proxy %s stopped after the cap: its tunnel watchdog stopped it, so it waits for Start",
+        slug,
+        proxy_id,
+    )
+    return True
 
 
 async def _run_proxy_cap_resets() -> None:
@@ -9869,11 +9908,12 @@ async def _restart_capped_copies(proxy_id: int, worker_id: int, slugs: set[str])
                 if not marked:
                     continue
                 try:
-                    await _start_proxied_copy(fresh, worker_id, slug)
+                    await _start_proxied_copy(fresh, worker_id, slug, by_cap=True)
                 except HTTPException as exc:
-                    logger.warning(
-                        "Could not restart %s through proxy %s after a reset: %s", slug, proxy_id, exc.detail
-                    )
+                    if not await _cap_start_tripped(proxy_id, worker_id, slug, exc):
+                        logger.warning(
+                            "Could not restart %s through proxy %s after a reset: %s", slug, proxy_id, exc.detail
+                        )
                     continue
                 # The cap may have come back while the start ran. Then the mark stays, so
                 # the next heartbeat stops the copy again and the next reset starts it.
@@ -9913,8 +9953,10 @@ async def _stop_capped_proxy(proxy: dict[str, Any], targets: set[tuple[int, str]
                             await database.set_proxied_copy_capped(pid, worker_id, slug, True)
                     if not still_capped and fresh:
                         try:
-                            await _start_proxied_copy(fresh, worker_id, slug)
+                            await _start_proxied_copy(fresh, worker_id, slug, by_cap=True)
                         except HTTPException as exc:
+                            if await _cap_start_tripped(pid, worker_id, slug, exc):
+                                continue
                             # Marked, so the box's next heartbeat starts it.
                             await database.set_proxied_copy_capped(pid, worker_id, slug, True)
                             logger.warning("Could not start %s again through proxy %s: %s", slug, pid, exc.detail)
