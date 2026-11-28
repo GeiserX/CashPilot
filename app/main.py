@@ -11550,10 +11550,22 @@ async def _income_fiat_rates(currency: str, start: str, end: str) -> dict[str, f
 
 @app.get("/api/earnings/income.csv")
 async def api_income_csv(
-    request: Request, start: str | None = None, end: str | None = None, currency: str = "USD"
+    request: Request,
+    start: str | None = None,
+    end: str | None = None,
+    currency: str = "USD",
+    format: str = "cashpilot",
 ) -> StreamingResponse:
-    """Download earnings and confirmed payouts with their historical rates."""
+    """Download earnings and confirmed payouts with their historical rates.
+
+    ``format`` picks the CashPilot CSV or a Koinly Universal file for one
+    accounting basis: ``koinly-cash`` (payouts) or ``koinly-accrual`` (earnings).
+    """
     user = _require_owner(request)
+    if format not in income_export.FORMATS:
+        raise HTTPException(
+            status_code=400, detail=t("api.income_format_unknown", formats=", ".join(income_export.FORMATS))
+        )
     # Date inputs in the Payouts form send empty strings when left blank.
     for name, value in (("start", start), ("end", end)):
         if value:
@@ -11582,19 +11594,21 @@ async def api_income_csv(
 
     # Blank start means all history. The first chunk fetches the rates, so a
     # rate failure still answers with an error status rather than a cut file.
-    chunks = income_export.stream_csv(start or "", end, currency, rates_from)
+    chunks = income_export.stream_csv(start or "", end, currency, rates_from, format)
     try:
         first = await anext(chunks)
         start = start or first_day or end
-        await database.add_audit_event("income_export", f"{start}..{end}", "exported", actor=user, detail=currency)
+        detail = currency if format == "cashpilot" else f"{currency} {format}"
+        await database.add_audit_event("income_export", f"{start}..{end}", "exported", actor=user, detail=detail)
     except BaseException:
         await chunks.aclose()
         raise
+    name = "income" if format == "cashpilot" else format
     return StreamingResponse(
         income_export.resume(first, chunks),
         media_type="text/csv; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="cashpilot-income-{start}_{end}-{currency}.csv"',
+            "Content-Disposition": f'attachment; filename="cashpilot-{name}-{start}_{end}-{currency}.csv"',
             "Cache-Control": "no-store",
         },
     )

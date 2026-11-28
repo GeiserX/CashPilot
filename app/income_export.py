@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import csv
 import math
+import re
 from bisect import bisect_right
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import aclosing
+from dataclasses import dataclass
 from io import StringIO
 
 from app import catalog, database
@@ -25,7 +27,62 @@ HEADER = (
     "local_value",
     "method",
 )
+# Koinly's Universal template: the five required columns, then the optional
+# ones in the order of the classic 12-column file. Koinly matches columns by
+# name. Koinly renamed "Label" to "Tag" in 2026.
+# https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data
+KOINLY_HEADER = (
+    "Date",
+    "Sent Amount",
+    "Sent Currency",
+    "Received Amount",
+    "Received Currency",
+    "Fee Amount",
+    "Fee Currency",
+    "Net Worth Amount",
+    "Net Worth Currency",
+    "Tag",
+    "Description",
+    "TxHash",
+)
+# The CashPilot CSV, then Koinly files for one accounting basis each. A Koinly
+# file never mixes payouts with earnings, so one import cannot count the same
+# money twice.
+FORMATS = ("cashpilot", "koinly-cash", "koinly-accrual")
+# Koinly income tags per catalog category. Mining pays for hashes, DePIN
+# networks pay token rewards, and the rest pays for bandwidth, storage or
+# compute that the user sells.
+_KOINLY_TAGS = {"mining": "mining", "depin": "reward"}
+_KOINLY_DEFAULT_TAG = "other income"
+_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}")
 _CHUNK_ROWS = 500
+
+
+@dataclass(frozen=True)
+class Record:
+    """One earned, accrued or payout amount, before it is written as a row."""
+
+    day: str
+    period_start: str
+    kind: str
+    service: str
+    coin: str
+    amount: float
+    usd_rate: float | None
+    local_currency: str
+    local_rate: float | None
+    method: str = ""
+    # The payout's recorded UTC time. Earnings readings only have a day.
+    at: str = ""
+
+    @property
+    def usd_value(self) -> float | None:
+        return self.amount * self.usd_rate if self.usd_rate is not None else None
+
+    @property
+    def local_value(self) -> float | None:
+        usd = self.usd_value
+        return usd * self.local_rate if usd is not None and self.local_rate is not None else None
 
 
 def csv_safe(text: str) -> str:
@@ -51,39 +108,26 @@ def kind_for(slug: str) -> str:
     return "accrued" if collector.get("accrual") == "pool" else "earned"
 
 
-def _row(
-    day: str,
-    period_start: str,
-    kind: str,
-    service: str,
-    coin: str,
-    amount: float,
-    usd_rate: float | None,
-    local_currency: str,
-    local_rate: float | None,
-    method: str = "",
-) -> tuple[str, ...]:
-    usd_value = amount * usd_rate if usd_rate is not None else None
-    local_value = usd_value * local_rate if usd_value is not None and local_rate is not None else None
+def _row(record: Record) -> tuple[str, ...]:
     return (
-        day,
-        period_start,
-        kind,
-        csv_safe(service),
-        csv_safe(coin),
-        fmt(amount, 12),
-        fmt(usd_rate, 12),
-        fmt(usd_value, 8),
-        csv_safe(local_currency),
-        fmt(local_rate, 12),
-        fmt(local_value, 8),
-        csv_safe(method),
+        record.day,
+        record.period_start,
+        record.kind,
+        csv_safe(record.service),
+        csv_safe(record.coin),
+        fmt(record.amount, 12),
+        fmt(record.usd_rate, 12),
+        fmt(record.usd_value, 8),
+        csv_safe(record.local_currency),
+        fmt(record.local_rate, 12),
+        fmt(record.local_value, 8),
+        csv_safe(record.method),
     )
 
 
-async def iter_rows(
+async def iter_records(
     start: str, end: str, currency: str, rates_from: Callable[[str], Awaitable[dict[str, float]]]
-) -> AsyncIterator[tuple[str, ...]]:
+) -> AsyncIterator[Record]:
     # Rows come out in date order, so rates fetched from the first row's day
     # cover every row. A separate oldest-date read could miss a payout saved
     # between that read and the query below.
@@ -106,7 +150,7 @@ async def iter_rows(
         while step is not None or payout is not None:
             if payout is not None and (step is None or payout["detected_at"][:10] < step.date):
                 day = payout["detected_at"][:10]
-                yield _row(
+                yield Record(
                     day,
                     "",
                     "payout",
@@ -117,11 +161,12 @@ async def iter_rows(
                     currency,
                     await local_rate(day),
                     payout["method"],
+                    payout["detected_at"],
                 )
                 payout = await anext(payouts, None)
             elif step is not None:
                 if step.date >= start:
-                    yield _row(
+                    yield Record(
                         step.date,
                         step.since,
                         kind_for(step.platform),
@@ -135,14 +180,139 @@ async def iter_rows(
                 step = await anext(steps, None)
 
 
-async def stream_csv(
+async def iter_rows(
     start: str, end: str, currency: str, rates_from: Callable[[str], Awaitable[dict[str, float]]]
+) -> AsyncIterator[tuple[str, ...]]:
+    async with aclosing(iter_records(start, end, currency, rates_from)) as records:
+        async for record in records:
+            yield _row(record)
+
+
+def koinly_tag(slug: str) -> str:
+    category = (catalog.get_service(slug) or {}).get("category")
+    return _KOINLY_TAGS.get(category, _KOINLY_DEFAULT_TAG)
+
+
+def _worth(record: Record) -> tuple[str, float] | None:
+    """Fair market value in the chosen fiat, else in USD, else unknown."""
+    if record.local_value is not None:
+        return record.local_currency, record.local_value
+    if record.usd_value is not None:
+        return "USD", record.usd_value
+    return None
+
+
+def _koinly_row(
+    date: str, service: str, coin: str, amount: float, worth: tuple[str, float] | None, text: str
+) -> tuple[str, ...]:
+    return (
+        date,
+        "",
+        "",
+        fmt(amount, 12),
+        csv_safe(coin),
+        "",
+        "",
+        fmt(worth[1], 8) if worth else "",
+        csv_safe(worth[0]) if worth else "",
+        koinly_tag(service),
+        csv_safe(text),
+        "",
+    )
+
+
+def _koinly_time(record: Record) -> str:
+    # Koinly reads YYYY-MM-DD HH:mm:ss in UTC. CashPilot stores payout times
+    # in UTC; a reading has only its UTC day.
+    if _TIMESTAMP.match(record.at):
+        return record.at[:19].replace("T", " ")
+    return f"{record.day} 00:00:00"
+
+
+def _koinly_payout(record: Record) -> tuple[str, ...]:
+    via = f" via {record.method}" if record.method else ""
+    text = f"CashPilot: {record.service} payout{via}"
+    return _koinly_row(_koinly_time(record), record.service, record.coin, record.amount, _worth(record), text)
+
+
+@dataclass
+class _Month:
+    since: str
+    day: str
+    amount: float = 0.0
+    worth: float = 0.0
+
+
+def _koinly_months(groups: dict[tuple[str, str, str, str], _Month]) -> Iterator[tuple[str, ...]]:
+    def order(item):
+        (service, coin, kind, worth_currency), month = item
+        return month.day, service, coin, kind, worth_currency
+
+    for (service, coin, kind, worth_currency), month in sorted(groups.items(), key=order):
+        what = "accrued pool credit" if kind == "accrued" else "earnings"
+        text = f"CashPilot: {service} {what}, {month.since} to {month.day}"
+        worth = (worth_currency, month.worth) if worth_currency else None
+        yield _koinly_row(f"{month.day} 00:00:00", service, coin, month.amount, worth, text)
+
+
+async def iter_koinly_rows(
+    start: str,
+    end: str,
+    currency: str,
+    rates_from: Callable[[str], Awaitable[dict[str, float]]],
+    basis: str,
+) -> AsyncIterator[tuple[str, ...]]:
+    """Koinly Universal rows for the cash basis (payouts) or the accrual basis (earnings).
+
+    Payouts stay one row each. Earnings readings arrive about once a day per
+    service, and Koinly prices its reports by transactions per tax year, so
+    they are summed per UTC month, service, coin and kind. Each reading is
+    valued on its own day before the sum, so the month keeps its fair market
+    value. Readings with no value go into a row of their own.
+    """
+    groups: dict[tuple[str, str, str, str], _Month] = {}
+    current = ""
+    async with aclosing(iter_records(start, end, currency, rates_from)) as records:
+        async for record in records:
+            if basis == "cash":
+                if record.kind == "payout":
+                    yield _koinly_payout(record)
+                continue
+            if record.kind == "payout":
+                continue
+            if record.day[:7] != current:
+                for row in _koinly_months(groups):
+                    yield row
+                groups.clear()
+                current = record.day[:7]
+            worth = _worth(record)
+            key = (record.service, record.coin, record.kind, worth[0] if worth else "")
+            month = groups.setdefault(key, _Month(record.period_start, record.day))
+            month.day = record.day
+            month.amount += record.amount
+            if worth:
+                month.worth += worth[1]
+    for row in _koinly_months(groups):
+        yield row
+
+
+async def stream_csv(
+    start: str,
+    end: str,
+    currency: str,
+    rates_from: Callable[[str], Awaitable[dict[str, float]]],
+    export_format: str = "cashpilot",
 ) -> AsyncGenerator[str]:
+    if export_format == "cashpilot":
+        header, rows = HEADER, iter_rows(start, end, currency, rates_from)
+    else:
+        basis = export_format.removeprefix("koinly-")
+        header, rows = KOINLY_HEADER, iter_koinly_rows(start, end, currency, rates_from, basis)
     with StringIO() as buffer:
         writer = csv.writer(buffer)
-        writer.writerow(HEADER)
+        writer.writerow(header)
         count = 0
-        async with aclosing(iter_rows(start, end, currency, rates_from)) as rows:
+        async with aclosing(rows) as rows:
             async for row in rows:
                 writer.writerow(row)
                 count += 1
