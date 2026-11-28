@@ -388,7 +388,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
     };
     const heatForm = m => {
       // A fixed-price box has no per-kWh cost, so its heat credit is always 0.
-      if (!_isOwner || !m.heat_prefix || m.verdict === 'not_metered') return '';
+      if (!_isOwner || !m.heat_prefix || m.verdict === 'not_metered' || m.billed_per_kwh === false) return '';
       const hs = m.heat_settings || {};
       const source = Object.hasOwn(HEAT_SOURCES, hs.heat) ? hs.heat : 'none';
       const ticked = new Set(String(hs.heat_months || '').split(',').map(m => m.trim()));
@@ -456,7 +456,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
             <div class="economics-figures">
               <span title="${grossLabel}">${money(m.monthly_gross)}</span>${m.monthly_cost == null ? '' : `
               <span class="muted">−</span>
-              <span title="${t('fleet.econ.cost_tip')}">${money(m.monthly_cost)}</span>${m.heat_credit == null ? '' : `
+              <span title="${m.monthly_rent == null ? t('fleet.econ.cost_tip') : t('fleet.econ.cost_rent_tip')}">${money(m.monthly_cost)}</span>${m.heat_credit == null ? '' : `
               <span class="muted">+</span>
               <span class="econ-heat-credit" title="${t('fleet.econ.heat_tip')}">${money(m.heat_credit)}</span>`}
               <span class="muted">=</span>
@@ -633,6 +633,12 @@ CASHPILOT_WORKER_NAME=server-name</code>
                    ${_isOwner ? '' : 'disabled'}
                    placeholder="65"
                    title="${t('fleet.row.watts_tip')}"><span class="unit">W</span></span>
+            <label for="rent-${cid}" class="sr-only">${t('fleet.row.rent_label')}</label>
+            <span class="w-watts"><input id="rent-${cid}" class="power-rent form-input form-input-sm" type="number" min="0" step="any"
+                   data-client-id="${cid}" value="${esc(w.rent ?? '')}"
+                   ${_isOwner ? '' : 'disabled'}
+                   placeholder="0"
+                   title="${t('fleet.row.rent_tip')}"><span class="unit">${t('fleet.row.rent_unit')}</span></span>
             <label class="w-dedicated">
               <input type="checkbox" class="power-dedicated" data-client-id="${cid}" ${w.dedicated ? 'checked' : ''} ${_isOwner ? '' : 'disabled'}>
               ${t('fleet.row.dedicated')}
@@ -1385,10 +1391,17 @@ CASHPILOT_WORKER_NAME=server-name</code>
       const watts = document.querySelector(`.power-watts[data-client-id="${CSS.escape(id)}"]`);
       const dedicated = document.querySelector(`.power-dedicated[data-client-id="${CSS.escape(id)}"]`);
       const unmetered = document.querySelector(`.power-unmetered[data-client-id="${CSS.escape(id)}"]`);
+      const rent = document.querySelector(`.power-rent[data-client-id="${CSS.escape(id)}"]`);
       const raw = (watts?.value || '').trim();
       const value = Number(raw);
       if (raw !== '' && (!Number.isFinite(value) || value < 0)) {
         CP.toast(t('fleet.row.bad_watts'), 'error');
+        return;
+      }
+      const rawRent = (rent?.value || '').trim();
+      const rentValue = Number(rawRent);
+      if (rawRent !== '' && (!Number.isFinite(rentValue) || rentValue < 0)) {
+        CP.toast(t('fleet.row.bad_rent'), 'error');
         return;
       }
       // Keep an unchanged billing choice out of a watts-only save. Another
@@ -1397,6 +1410,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
         [`worker_${id}_watts`]: raw,
         [`worker_${id}_dedicated`]: dedicated?.checked ? 'true' : 'false',
       };
+      // Only a row that has the field sends it, so a page from before this
+      // field cannot clear a stored rent.
+      if (rent) data[`worker_${id}_rent`] = rawRent;
       const billingChanged = unmetered && unmetered.checked !== unmetered.defaultChecked;
       const billedAtFixedPrice = unmetered?.checked ?? false;
       if (billingChanged) data[`worker_${id}_unmetered`] = billedAtFixedPrice ? 'true' : 'false';

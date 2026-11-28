@@ -7059,6 +7059,10 @@
     "text": "Gana más que lo que cuesta su electricidad por debajo de <strong>{price} {currency}/kWh</strong>{paid, select, none {} other { (tú pagas {paid})}}{heating, select, none {} all {; en tus meses de calefacción, su calor cubre todo su coste de electricidad} other {; en tus meses de calefacción, por debajo de <strong>{heating} {heat_currency}/kWh</strong>}}",
     "source": "e3babf7e15ab"
   },
+  "fleet.econ.cost_rent_tip": {
+    "text": "rent plus estimated electricity per month",
+    "source": "000000000000"
+  },
   "fleet.econ.cost_tip": {
     "text": "electricidad estimada al mes",
     "source": "28ef3ae4434f"
@@ -7931,6 +7935,10 @@
     "text": "Lo que hace en la red cada app de ingresos de este equipo: conexiones, puertos, redes, intentos de acceso a la LAN. Desactivado hasta que lo actives allí.",
     "source": "78ab2bf32d34"
   },
+  "fleet.row.bad_rent": {
+    "text": "That is not a monthly rent",
+    "source": "000000000000"
+  },
   "fleet.row.bad_watts": {
     "text": "Eso no es una potencia en vatios",
     "source": "d17295103d50"
@@ -7974,6 +7982,18 @@
   "fleet.row.remove_tip": {
     "text": "Eliminar worker",
     "source": "c08431714df2"
+  },
+  "fleet.row.rent_label": {
+    "text": "Rent per month",
+    "source": "000000000000"
+  },
+  "fleet.row.rent_tip": {
+    "text": "What you pay each month to rent this machine, such as a VPS, in the currency of your electricity tariff. CashPilot takes it off what the machine earns.",
+    "source": "000000000000"
+  },
+  "fleet.row.rent_unit": {
+    "text": "a month",
+    "source": "000000000000"
   },
   "fleet.row.save": {
     "text": "guardar",
@@ -9007,6 +9027,10 @@
     "text": "En {n, plural, one {# máquina} other {# máquinas}}: unos {gross} ganados frente a {cost} de electricidad{heat, select, none {} other {, con {heat} a favor por el calor}}.",
     "source": "4b14e20712f4"
   },
+  "machine_economics.fleet_total_rent": {
+    "text": "Across {n, plural, one {# machine} other {# machines}}: about {gross} earned against {cost} of running costs, {rent} of it rent{heat, select, none {} other {, with {heat} of heat credited}}.",
+    "source": "000000000000"
+  },
   "machine_economics.heat_assumption": {
     "text": "Supone que todo su calor sustituye a la calefacción que, de otro modo, pagarías durante esos meses.",
     "source": "7d38901afc09"
@@ -9026,6 +9050,22 @@
   "machine_economics.not_reporting_cashpilot_cannot_see": {
     "text": "{name} no está informando, así que CashPilot no puede ver lo que gana. Nada de aquí dice si vale la pena ejecutarlo. Las últimas cifras que envió no son prueba de lo que pasa ahora.",
     "source": "94de10b3e3b4"
+  },
+  "machine_economics.rent_earns_against": {
+    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}.",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_losing_money": {
+    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}, roughly {net} a month out of pocket. {dedicated, select, yes {Since this machine runs only these services, ending the rental would save that.} other {If it does other work for you, count that before you decide.}}",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_marginal": {
+    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}. That is close enough to break-even that the figures cannot really tell them apart.",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_no_rate": {
+    "text": "{name} has a rent set, but no exchange rate to USD is available right now, so CashPilot cannot weigh the rent against what the machine earns.",
+    "source": "000000000000"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "En espera antes de reintentar, tras un fallo reciente de este endpoint.",

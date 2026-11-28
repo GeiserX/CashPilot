@@ -100,6 +100,8 @@ def assess_machine(
     gross_measured: bool = True,
     heat: Mapping[str, Any] | None = None,
     heating_share: float = 0.0,
+    rent: float | None = None,
+    rent_unpriced: bool = False,
 ) -> dict[str, Any]:
     """Should this machine stay powered on for what it earns?
 
@@ -116,6 +118,14 @@ def assess_machine(
     ``heat`` is a parsed heat setting (``parse_heat``) and ``heating_share``
     the fraction of the window that falls in its heating months. The credit
     is its own figure next to the cost, never folded into it.
+
+    ``rent`` is what the owner pays each month to rent the machine (a VPS or a
+    rented server), in the same currency as ``monthly_gross``. It is a cost
+    the owner typed, not an estimate, and it is the whole cost of a machine
+    with no per-kWh bill. With rent set, no break-even tariff is given: that
+    figure assumes electricity is the only cost. ``rent_unpriced`` means a
+    rent was typed but cannot be expressed in that currency right now, so the
+    cost is unknown rather than zero.
     """
     # None means CashPilot could not READ this machine's earnings — an offline
     # worker, not a machine that earned nothing. The two were indistinguishable,
@@ -136,6 +146,43 @@ def assess_machine(
         }
 
     gross = float(monthly_gross or 0.0)
+    rent = float(rent) if rent is not None and math.isfinite(float(rent)) and float(rent) > 0 else None
+
+    if rent_unpriced:
+        # A typed rent with no exchange rate. Leaving it out would show the
+        # machine as free to run, which is the dishonesty this module refuses.
+        return {
+            "machine": name,
+            "verdict": UNKNOWN,
+            "monthly_gross": round(gross, 4),
+            "monthly_cost": None,
+            "monthly_net": None,
+            "break_even_watts": None,
+            "summary": t("machine_economics.rent_no_rate", name=name),
+        }
+
+    if not metered and rent is not None:
+        # A rented box with a fixed bill: the rent is its whole running cost.
+        net = gross - rent
+        verdict = _verdict(net, rent)
+        out = {
+            "machine": name,
+            "verdict": verdict,
+            "monthly_gross": round(gross, 4),
+            "monthly_cost": round(rent, 4),
+            "monthly_rent": round(rent, 4),
+            "monthly_net": round(net, 4),
+            # Not NOT_METERED any more, since the cost is known, but still no
+            # per-kWh bill: the page hides the heat form on this flag.
+            "billed_per_kwh": False,
+            "dedicated": dedicated,
+            "break_even_watts": None,
+            "break_even_price_per_kwh": None,
+            "summary": _summary(name, gross, rent, net, verdict, dedicated, rent=rent),
+        }
+        if heat is not None:
+            out.update(heat=dict(heat), heat_credit=0.0)
+        return out
 
     if not metered:
         # A VPS bill does not move with CPU, so estimated watts would invent a
@@ -177,7 +224,7 @@ def assess_machine(
         # it is the price this machine could stand. Withholding it until a
         # tariff is typed hid the one number a user can check against a bill
         # without telling CashPilot what that bill is.
-        if gross_measured and watts is not None and watts > 0:
+        if gross_measured and watts is not None and watts > 0 and rent is None:
             out["break_even_price_per_kwh"] = round(break_even_price(gross, watts) or 0.0, 4)
             out["quality"] = "estimated"
             if gross <= 0:
@@ -190,10 +237,11 @@ def assess_machine(
             out["heat_credit"] = None
         return out
 
-    cost = monthly_cost(watts, price_per_kwh)
+    electricity = monthly_cost(watts, price_per_kwh)
+    cost = electricity + (rent or 0.0)
     credit = heat_credit(watts, price_per_kwh, heat, heating_share)
     net = gross - cost + credit
-    verdict = LOSING_MONEY if net < 0 else (MARGINAL if cost > 0 and net < cost * 0.25 else PROFITABLE)
+    verdict = _verdict(net, cost)
 
     result = {
         "machine": name,
@@ -206,17 +254,25 @@ def assess_machine(
         "dedicated": dedicated,
         # Everything here rests on an entered wattage and tariff.
         "quality": "estimated",
-        "break_even_watts": round(break_even_watts(gross, price_per_kwh) or 0.0, 1),
-        "break_even_price_per_kwh": (round(break_even_price(gross, watts) or 0.0, 4) if gross_measured else None),
-        "summary": _summary(name, gross, cost, net, verdict, dedicated, credit),
+        "break_even_watts": round(break_even_watts(gross, price_per_kwh) or 0.0, 1) if rent is None else None,
+        "break_even_price_per_kwh": (
+            round(break_even_price(gross, watts) or 0.0, 4) if gross_measured and rent is None else None
+        ),
+        "summary": _summary(name, gross, cost, net, verdict, dedicated, credit, rent=rent, electricity=electricity),
     }
+    if rent is not None:
+        result["monthly_rent"] = round(rent, 4)
     if heat is not None:
         result["heat"] = dict(heat)
         result["heat_credit"] = round(credit, 4)
-        if gross_measured:
+        if gross_measured and rent is None:
             result.update(_heat_break_even(gross, watts, heat))
         result["summary"] += " " + t("machine_economics.heat_assumption")
     return result
+
+
+def _verdict(net: float, cost: float) -> str:
+    return LOSING_MONEY if net < 0 else (MARGINAL if cost > 0 and net < cost * 0.25 else PROFITABLE)
 
 
 def _heat_break_even(gross: float, watts: float, heat: Mapping[str, Any]) -> dict[str, Any]:
@@ -229,7 +285,16 @@ def _heat_break_even(gross: float, watts: float, heat: Mapping[str, Any]) -> dic
 
 
 def _summary(
-    name: str, gross: float, cost: float, net: float, verdict: str, dedicated: bool, credit: float = 0.0
+    name: str,
+    gross: float,
+    cost: float,
+    net: float,
+    verdict: str,
+    dedicated: bool,
+    credit: float = 0.0,
+    *,
+    rent: float | None = None,
+    electricity: float = 0.0,
 ) -> str:
     # With a heat credit, gross minus cost is no longer the net, so the
     # sentence names the credit rather than leave its figures not adding up.
@@ -240,6 +305,20 @@ def _summary(
         "cost": decimal(cost, 2),
         "heat": decimal(credit, 2) if credit > 0 else "none",
     }
+    if rent is not None:
+        # The rent is named on its own, so the figures in the sentence add up.
+        amounts.update(rent=decimal(rent, 2), power=decimal(electricity, 2) if electricity > 0 else "none")
+        del amounts["cost"]
+        if verdict == LOSING_MONEY:
+            return t(
+                "machine_economics.rent_losing_money",
+                net=decimal(abs(net), 2),
+                dedicated="yes" if dedicated else "no",
+                **amounts,
+            )
+        if verdict == MARGINAL:
+            return t("machine_economics.rent_marginal", **amounts)
+        return t("machine_economics.rent_earns_against", **amounts)
     if verdict == LOSING_MONEY:
         return t(
             "machine_economics.losing_money",
@@ -292,13 +371,16 @@ def fleet_summary(machines: list[dict[str, Any]]) -> dict[str, Any]:
     # A heat credit exists only where a cost does, so it is summed over the
     # same machines and added to the same like-with-like net.
     credit = sum(float(m.get("heat_credit") or 0.0) for m in known)
+    rent = sum(float(m.get("monthly_rent") or 0.0) for m in known)
 
     if not (unknown or gross_unknown or unmetered):
-        summary = t(
-            "machine_economics.fleet_total",
+        key = "machine_economics.fleet_total_rent" if rent > 0 else "machine_economics.fleet_total"
+        summary = t(  # i18n-keys: machine_economics.fleet_total, machine_economics.fleet_total_rent
+            key,
             n=len(machines),
             gross=decimal(gross, 2),
             cost=decimal(cost, 2),
+            rent=decimal(rent, 2),
             heat=decimal(credit, 2) if credit > 0 else "none",
         )
     else:
@@ -316,6 +398,7 @@ def fleet_summary(machines: list[dict[str, Any]]) -> dict[str, Any]:
         "monthly_gross": round(gross, 4),
         "monthly_cost": round(cost, 4) if known else None,
         "monthly_heat_credit": round(credit, 4) if known else None,
+        "monthly_rent": round(rent, 4) if rent > 0 else None,
         "monthly_net": round(known_gross - cost + credit, 4) if known else None,
         "cost_known_for": len(known),
         "cost_unknown_for": len(unknown),

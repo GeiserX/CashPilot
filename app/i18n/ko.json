@@ -7059,6 +7059,10 @@
     "text": "전기 요금이 <strong>{price} {currency}/kWh</strong>{paid, select, none {} other {(현재 지불 요금 {paid})}} 미만이면 전기 비용보다 더 많이 법니다{heating, select, none {} all {; 난방하는 달에는 발생하는 열이 전기 비용 전체를 상쇄합니다} other {; 난방하는 달에는 <strong>{heating} {heat_currency}/kWh</strong> 미만이면 그렇습니다}}",
     "source": "e3babf7e15ab"
   },
+  "fleet.econ.cost_rent_tip": {
+    "text": "rent plus estimated electricity per month",
+    "source": "000000000000"
+  },
   "fleet.econ.cost_tip": {
     "text": "월 예상 전기 비용",
     "source": "28ef3ae4434f"
@@ -7931,6 +7935,10 @@
     "text": "이 머신의 각 수익 앱이 네트워크에서 하는 일: 연결, 포트, 네트워크, LAN 접근 시도. 활동 페이지에서 켜기 전까지는 꺼져 있습니다.",
     "source": "78ab2bf32d34"
   },
+  "fleet.row.bad_rent": {
+    "text": "That is not a monthly rent",
+    "source": "000000000000"
+  },
   "fleet.row.bad_watts": {
     "text": "와트 값이 아닙니다",
     "source": "d17295103d50"
@@ -7974,6 +7982,18 @@
   "fleet.row.remove_tip": {
     "text": "워커 제거",
     "source": "c08431714df2"
+  },
+  "fleet.row.rent_label": {
+    "text": "Rent per month",
+    "source": "000000000000"
+  },
+  "fleet.row.rent_tip": {
+    "text": "What you pay each month to rent this machine, such as a VPS, in the currency of your electricity tariff. CashPilot takes it off what the machine earns.",
+    "source": "000000000000"
+  },
+  "fleet.row.rent_unit": {
+    "text": "a month",
+    "source": "000000000000"
   },
   "fleet.row.save": {
     "text": "저장",
@@ -9007,6 +9027,10 @@
     "text": "{n, plural, other {머신 #대}} 전체: 전기 비용 {cost}에 대해 약 {gross}을(를) 벌었습니다{heat, select, none {} other {(난방 공제액 {heat} 반영)}}.",
     "source": "4b14e20712f4"
   },
+  "machine_economics.fleet_total_rent": {
+    "text": "Across {n, plural, one {# machine} other {# machines}}: about {gross} earned against {cost} of running costs, {rent} of it rent{heat, select, none {} other {, with {heat} of heat credited}}.",
+    "source": "000000000000"
+  },
   "machine_economics.heat_assumption": {
     "text": "그 기간 동안 이 머신의 열이 모두, 원래라면 돈을 내야 했을 난방을 대체한다고 가정합니다.",
     "source": "7d38901afc09"
@@ -9026,6 +9050,22 @@
   "machine_economics.not_reporting_cashpilot_cannot_see": {
     "text": "{name}이(가) 보고하지 않으므로 CashPilot은 이 머신의 수익을 볼 수 없습니다. 여기에는 실행할 가치가 있는지 판단할 근거가 없습니다. 마지막으로 보낸 수치는 현재에 대한 근거가 아닙니다.",
     "source": "94de10b3e3b4"
+  },
+  "machine_economics.rent_earns_against": {
+    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}.",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_losing_money": {
+    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}, roughly {net} a month out of pocket. {dedicated, select, yes {Since this machine runs only these services, ending the rental would save that.} other {If it does other work for you, count that before you decide.}}",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_marginal": {
+    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}. That is close enough to break-even that the figures cannot really tell them apart.",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_no_rate": {
+    "text": "{name} has a rent set, but no exchange rate to USD is available right now, so CashPilot cannot weigh the rent against what the machine earns.",
+    "source": "000000000000"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "이 엔드포인트에서 최근 실패가 발생하여 잠시 재시도를 미루고 있습니다.",
