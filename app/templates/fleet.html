@@ -2092,6 +2092,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
       out = await CP.api(`/api/proxies/${proxyId}/copies/needs?slug=${encodeURIComponent(slug)}${box_}`);
     } catch (err) {
       if (asked !== _needsAsked) return;
+      // A tick during the request may have turned Run on; the retry replaces the ticks.
+      run.disabled = true;
+      count.textContent = '';
       // Ticks changed while the request ran count, as on success: the retry shows them.
       if (same && box.querySelectorAll('input[data-ack]').length) {
         ticked.clear();

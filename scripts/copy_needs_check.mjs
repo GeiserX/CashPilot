@@ -196,6 +196,23 @@ assert.equal(run.disabled, true, 'a held cap keeps Run off');
 assert.match(box.innerHTML, /Cap of 5 GB reached/);
 page.set([sample(3), sample(4), sample(5)], workers, {});
 
+// The owner ticks the last risk while a refresh of the same selection is out,
+// and that refresh fails: the retry replaces the ticks, so Run must be off.
+answer = {needs: ['net_admin', 'tun_device'], volumes: []};
+await fillNeeds();
+const failing = opened();
+hold = failing;
+const refresh = fillNeeds();
+tick('net_admin');
+tick('tun_device');
+syncTicks();
+assert.equal(run.disabled, false, 'the ticks alone turn Run on while the refresh is out');
+failing.reject(new Error('worker offline'));
+await refresh;
+assert.match(box.innerHTML, /copy-needs-retry/, 'the failed refresh shows the retry');
+assert.equal(run.disabled, true, 'a failed refresh leaves Run off, even with every risk ticked during it');
+assert.equal(count.textContent, '', 'and the counter no longer says every risk is accepted');
+
 // A refusal keeps Run off.
 answer = {refusal: 'Storj needs inbound connections on a published port.'};
 await fillNeeds();
