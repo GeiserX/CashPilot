@@ -30,8 +30,9 @@ and its release asset host. Keep the cache volume to reuse the download.
 Antivirus tools can flag mining executables. Check the version and source in
 the [pinned KRig release](https://github.com/kryptex/krig-miner/releases/tag/v1.8.2).
 
-One GPU runs one miner. To mine Pearl and Quantus, use two GPUs or pick one coin
-per GPU. Quantus is a new coin, and its price and difficulty change fast.
+CashPilot grants each GPU miner the worker's first NVIDIA GPU, so two GPU
+miners on one worker share that GPU. To mine Pearl and Quantus, run each on its
+own worker, or pick one coin. Quantus is a new coin, and its price and difficulty change fast.
 Compare the two coins for your GPU in the
 [Kryptex hashrate database](https://pool.kryptex.com/device/gpu?coin=QTC)
 before you choose.
