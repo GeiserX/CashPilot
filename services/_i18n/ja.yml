@@ -946,6 +946,81 @@ kryptex-pearl.rating.pros.0.text:
 kryptex-pearl.rating.pros.1.text:
   text: "KRig は、公開されている TLS エンドポイントを使って Pearl のシェアを Kryptex Pool に送信します。"
   source: "fd21819f191a"
+kryptex-quantus.description:
+  text: "NVIDIA GPU 1 枚で、KRig を使って Quantus をマイニングします。Kryptex は報酬を Bitcoin に換え、出金を申請するまで残高をあなたのアカウントで保有します。"
+  source: "0fd0734ccf95"
+kryptex-quantus.short_description:
+  text: "NVIDIA GPU で Quantus をマイニングし、Bitcoin でアカウント残高を受け取る"
+  source: "b81016071a4c"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex アカウントのメールアドレス"
+  source: "5859b93a0ff5"
+kryptex-quantus.docker.env.WORKER_NAME.label:
+  text: "ワーカー名"
+  source: "73f1a739a9a5"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.description:
+  text: "Kryptex アカウントの確認済みメールアドレスです。"
+  source: "3809c99ec5ff"
+kryptex-quantus.docker.env.WORKER_NAME.description:
+  text: "Kryptex アカウント内で、マシンごとに別の名前を付けてください。"
+  source: "277ed1b0adb3"
+kryptex-quantus.docker.runtime_reason:
+  text: "gVisor では GPU をこのサービスに渡せません。"
+  source: "302a2b5c988f"
+kryptex-quantus.payment.minimum_payout:
+  text: "Lightning で 0.00001 BTC(他の方法は異なります)"
+  source: "134616d8ae98"
+kryptex-quantus.payment.frequency:
+  text: "申請時"
+  source: "be820103712e"
+kryptex-quantus.cashout.notes:
+  text: "Kryptex は Quantus の報酬を BTC に換え、残高をあなたのアカウントで保有します。出金は Kryptex で申請してください。方法ごとに最低額と手数料が異なります。Bitcoin Lightning の最低額は 0.00001 BTC です。"
+  source: "6d3ed7bc8bcf"
+kryptex-quantus.payout.notes:
+  text: "出金するまで、Kryptex が換算後の Bitcoin をあなたのアカウントで保有します。"
+  source: "662740464ed7"
+kryptex-quantus.referral.bonus.referrer:
+  text: "紹介したユーザーから Kryptex が得るプール収入の 20%"
+  source: "de0f80ea1cd2"
+kryptex-quantus.requirements.note:
+  text: "Linux amd64, an NVIDIA GPU from Pascal (GTX 1000), Turing or newer, and NVIDIA Container Toolkit. Volta (V100, TITAN V) does not work."
+  source: "000000000000"
+kryptex-quantus.requirements.hosting_note:
+  text: "このマシンはホスティング回線と報告されています。マイニングを始める前に、プロバイダーの利用規約を確認してください。Hetzner Cloud など、マイニングを禁止しているプロバイダーもあります。利益の見積もりを当てにする前に、実際の電気代を確認してください。"
+  source: "8896f33e3cc8"
+kryptex-quantus.mining.pool_fee_note:
+  text: "KRig charges a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Quantus PROP pool fee. Withdrawal fees vary by method."
+  source: "000000000000"
+kryptex-quantus.disclosure.sells:
+  text: "コンピュート"
+  source: "b04a12f6483e"
+kryptex-quantus.disclosure.third_party_traffic:
+  text: "いいえ。KRig はマイニング作業を Kryptex Pool に送信します。"
+  source: "c5718af09746"
+kryptex-quantus.disclosure.data_collected:
+  text: "Kryptex には、アカウントのメールアドレス、ワーカー名、ハッシュレート、IP アドレスが見えます。"
+  source: "0a932e1163a6"
+kryptex-quantus.disclosure.isp_risk:
+  text: "一部のネットワークや DNS リゾルバーは、マイニングプールへの接続をブロックします。"
+  source: "6e2ea365730d"
+kryptex-quantus.disclosure.account_rules:
+  text: "マイニングを始める前に、Kryptex アカウントのメールアドレスを確認してください。"
+  source: "1990183a5b00"
+kryptex-quantus.rating.cons.0.text:
+  text: "Kryptex は、非アクティブなアカウントを 6 か月で停止し、1 年で削除することがあります。"
+  source: "1a40d04b07ad"
+kryptex-quantus.rating.cons.1.text:
+  text: "出金の最低額と手数料は方法によって異なります。"
+  source: "05d8f85527c7"
+kryptex-quantus.rating.cons.2.text:
+  text: "Kryptex keeps 3% of Quantus rewards as its pool fee."
+  source: "000000000000"
+kryptex-quantus.rating.pros.0.text:
+  text: "KRig のライセンスでは、リリースをダウンロードしてマイニングソフトウェアから実行することが認められています。"
+  source: "c710f405be6f"
+kryptex-quantus.rating.pros.1.text:
+  text: "KRig は、公開されている TLS エンドポイントを使って Quantus のシェアを Kryptex Pool に送信します。"
+  source: "f82e4aa65cc8"
 mysterium.description:
   text: "MystNodes(Mysterium Network)は、ブロックチェーン技術で構築された分散型の VPN およびプロキシネットワークです。ユーザーに VPN、プロキシ、データスクレイピングのサービスを提供するノードを動かして、MYST トークンを獲得します。NET_ADMIN、SETUID、SETGID のケーパビリティと TUN デバイスが必要で、TUN デバイスは、フェンスで囲まれた収益アプリ用ブリッジ上の、ノード自身のネットワーク名前空間の中で使われます。ノード管理用のウェブ UI が組み込まれています。家庭用回線でも VPS でも動作しますが、紹介ボーナスは住宅用 IP のノードにのみ支払われます。\n"
   source: "7d3687f6edbd"

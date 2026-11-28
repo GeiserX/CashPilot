@@ -946,6 +946,81 @@ kryptex-pearl.rating.pros.0.text:
 kryptex-pearl.rating.pros.1.text:
   text: "KRig dùng một endpoint TLS công khai để gửi share Pearl tới Kryptex Pool."
   source: "fd21819f191a"
+kryptex-quantus.description:
+  text: "Đào Quantus bằng KRig trên một GPU NVIDIA. Kryptex quy đổi phần thưởng sang Bitcoin và giữ số dư trong tài khoản của bạn cho đến khi bạn yêu cầu rút."
+  source: "0fd0734ccf95"
+kryptex-quantus.short_description:
+  text: "Đào Quantus trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
+  source: "b81016071a4c"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.label:
+  text: "Email tài khoản Kryptex"
+  source: "5859b93a0ff5"
+kryptex-quantus.docker.env.WORKER_NAME.label:
+  text: "Tên worker"
+  source: "73f1a739a9a5"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.description:
+  text: "Email đã xác minh trên tài khoản Kryptex của bạn."
+  source: "3809c99ec5ff"
+kryptex-quantus.docker.env.WORKER_NAME.description:
+  text: "Đặt cho mỗi máy một tên riêng trong tài khoản Kryptex của bạn."
+  source: "277ed1b0adb3"
+kryptex-quantus.docker.runtime_reason:
+  text: "gVisor không thể chuyển GPU cho dịch vụ này."
+  source: "302a2b5c988f"
+kryptex-quantus.payment.minimum_payout:
+  text: "0.00001 BTC qua Lightning (các phương thức khác thay đổi)"
+  source: "134616d8ae98"
+kryptex-quantus.payment.frequency:
+  text: "Theo yêu cầu"
+  source: "be820103712e"
+kryptex-quantus.cashout.notes:
+  text: "Kryptex quy đổi phần thưởng Quantus sang BTC và giữ số dư trong tài khoản của bạn. Hãy gửi yêu cầu rút trên Kryptex. Mỗi phương thức có mức tối thiểu và phí riêng. Mức tối thiểu cho Bitcoin Lightning là 0.00001 BTC."
+  source: "6d3ed7bc8bcf"
+kryptex-quantus.payout.notes:
+  text: "Kryptex giữ số Bitcoin đã quy đổi trong tài khoản của bạn cho đến khi bạn rút."
+  source: "662740464ed7"
+kryptex-quantus.referral.bonus.referrer:
+  text: "20% thu nhập pool của Kryptex từ người dùng được giới thiệu"
+  source: "de0f80ea1cd2"
+kryptex-quantus.requirements.note:
+  text: "Linux amd64, an NVIDIA GPU from Pascal (GTX 1000), Turing or newer, and NVIDIA Container Toolkit. Volta (V100, TITAN V) does not work."
+  source: "000000000000"
+kryptex-quantus.requirements.hosting_note:
+  text: "Máy này báo cáo là kết nối máy chủ thuê. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, bao gồm Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi dựa vào ước tính lợi nhuận."
+  source: "8896f33e3cc8"
+kryptex-quantus.mining.pool_fee_note:
+  text: "KRig charges a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Quantus PROP pool fee. Withdrawal fees vary by method."
+  source: "000000000000"
+kryptex-quantus.disclosure.sells:
+  text: "điện toán"
+  source: "b04a12f6483e"
+kryptex-quantus.disclosure.third_party_traffic:
+  text: "Không. KRig gửi công việc đào tới Kryptex Pool."
+  source: "c5718af09746"
+kryptex-quantus.disclosure.data_collected:
+  text: "Kryptex thấy email tài khoản, tên worker, hashrate và địa chỉ IP của bạn."
+  source: "0a932e1163a6"
+kryptex-quantus.disclosure.isp_risk:
+  text: "Một số mạng và trình phân giải DNS chặn kết nối tới pool đào."
+  source: "6e2ea365730d"
+kryptex-quantus.disclosure.account_rules:
+  text: "Hãy xác minh email tài khoản Kryptex trước khi đào vào tài khoản đó."
+  source: "1990183a5b00"
+kryptex-quantus.rating.cons.0.text:
+  text: "Kryptex có thể tạm ngưng tài khoản không hoạt động sau sáu tháng và xóa chúng sau một năm."
+  source: "1a40d04b07ad"
+kryptex-quantus.rating.cons.1.text:
+  text: "Mức rút tối thiểu và phí thay đổi theo phương thức."
+  source: "05d8f85527c7"
+kryptex-quantus.rating.cons.2.text:
+  text: "Kryptex keeps 3% of Quantus rewards as its pool fee."
+  source: "000000000000"
+kryptex-quantus.rating.pros.0.text:
+  text: "Giấy phép của KRig cho phép tải bản phát hành và chạy nó từ phần mềm đào."
+  source: "c710f405be6f"
+kryptex-quantus.rating.pros.1.text:
+  text: "KRig dùng một endpoint TLS công khai để gửi share Quantus tới Kryptex Pool."
+  source: "f82e4aa65cc8"
 mysterium.description:
   text: "MystNodes (Mysterium Network) là một mạng VPN và proxy phi tập trung xây dựng trên công nghệ blockchain. Bạn kiếm token MYST bằng cách chạy một nút cung cấp dịch vụ VPN, proxy và thu thập dữ liệu cho người dùng. Cần các quyền NET_ADMIN, SETUID và SETGID cùng một thiết bị TUN, mà nó dùng bên trong network namespace riêng trên bridge có hàng rào dành cho ứng dụng kiếm tiền. Có sẵn giao diện web để quản lý nút. Chạy được trên cả kết nối dân cư lẫn VPS, nhưng thưởng giới thiệu chỉ được trả cho nút dùng IP dân cư.\n"
   source: "7d3687f6edbd"

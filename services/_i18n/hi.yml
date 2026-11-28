@@ -946,6 +946,81 @@ kryptex-pearl.rating.pros.0.text:
 kryptex-pearl.rating.pros.1.text:
   text: "KRig, Kryptex Pool को Pearl शेयर भेजने के लिए एक प्रकाशित TLS एंडपॉइंट इस्तेमाल करता है।"
   source: "fd21819f191a"
+kryptex-quantus.description:
+  text: "एक NVIDIA GPU पर KRig से Quantus माइन करें। Kryptex इनाम को Bitcoin में बदलता है और आपके निकासी का अनुरोध करने तक बैलेंस आपके खाते में रखता है।"
+  source: "0fd0734ccf95"
+kryptex-quantus.short_description:
+  text: "NVIDIA GPU पर Quantus माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
+  source: "b81016071a4c"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex खाते का ईमेल"
+  source: "5859b93a0ff5"
+kryptex-quantus.docker.env.WORKER_NAME.label:
+  text: "वर्कर का नाम"
+  source: "73f1a739a9a5"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.description:
+  text: "आपके Kryptex खाते का सत्यापित ईमेल।"
+  source: "3809c99ec5ff"
+kryptex-quantus.docker.env.WORKER_NAME.description:
+  text: "अपने Kryptex खाते में हर मशीन को एक अलग नाम दें।"
+  source: "277ed1b0adb3"
+kryptex-quantus.docker.runtime_reason:
+  text: "gVisor इसे GPU तक पहुँच नहीं दे सकता।"
+  source: "302a2b5c988f"
+kryptex-quantus.payment.minimum_payout:
+  text: "Lightning से 0.00001 BTC (दूसरे तरीकों में अलग-अलग)"
+  source: "134616d8ae98"
+kryptex-quantus.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+kryptex-quantus.cashout.notes:
+  text: "Kryptex Quantus इनाम को BTC में बदलता है और बैलेंस आपके खाते में रखता है। Kryptex पर निकासी का अनुरोध करें। हर तरीके की अपनी न्यूनतम राशि और शुल्क है। Bitcoin Lightning के लिए न्यूनतम 0.00001 BTC है।"
+  source: "6d3ed7bc8bcf"
+kryptex-quantus.payout.notes:
+  text: "आपके निकालने तक Kryptex बदला हुआ Bitcoin आपके खाते में रखता है।"
+  source: "662740464ed7"
+kryptex-quantus.referral.bonus.referrer:
+  text: "रेफ़र किए गए उपयोगकर्ताओं से Kryptex की पूल आय का 20%"
+  source: "de0f80ea1cd2"
+kryptex-quantus.requirements.note:
+  text: "Linux amd64, an NVIDIA GPU from Pascal (GTX 1000), Turing or newer, and NVIDIA Container Toolkit. Volta (V100, TITAN V) does not work."
+  source: "000000000000"
+kryptex-quantus.requirements.hosting_note:
+  text: "यह मशीन होस्टिंग कनेक्शन बताती है। माइनिंग से पहले अपने प्रदाता की शर्तें जाँचें। कुछ प्रदाता, जिनमें Hetzner Cloud भी है, इसे मना करते हैं। मुनाफ़े के अनुमान पर भरोसा करने से पहले अपनी असली बिजली लागत जाँचें।"
+  source: "8896f33e3cc8"
+kryptex-quantus.mining.pool_fee_note:
+  text: "KRig charges a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Quantus PROP pool fee. Withdrawal fees vary by method."
+  source: "000000000000"
+kryptex-quantus.disclosure.sells:
+  text: "कंप्यूट"
+  source: "b04a12f6483e"
+kryptex-quantus.disclosure.third_party_traffic:
+  text: "नहीं। KRig माइनिंग का काम Kryptex Pool को भेजता है।"
+  source: "c5718af09746"
+kryptex-quantus.disclosure.data_collected:
+  text: "Kryptex आपके खाते का ईमेल, वर्कर का नाम, हैशरेट और IP पता देखता है।"
+  source: "0a932e1163a6"
+kryptex-quantus.disclosure.isp_risk:
+  text: "कुछ नेटवर्क और DNS रिज़ॉल्वर माइनिंग पूल कनेक्शन ब्लॉक करते हैं।"
+  source: "6e2ea365730d"
+kryptex-quantus.disclosure.account_rules:
+  text: "अपने Kryptex खाते में माइन करने से पहले उसका ईमेल सत्यापित करें।"
+  source: "1990183a5b00"
+kryptex-quantus.rating.cons.0.text:
+  text: "Kryptex निष्क्रिय खातों को छह महीने पर निलंबित और एक साल पर हटा सकता है।"
+  source: "1a40d04b07ad"
+kryptex-quantus.rating.cons.1.text:
+  text: "निकासी की न्यूनतम राशि और शुल्क तरीके के अनुसार बदलते हैं।"
+  source: "05d8f85527c7"
+kryptex-quantus.rating.cons.2.text:
+  text: "Kryptex keeps 3% of Quantus rewards as its pool fee."
+  source: "000000000000"
+kryptex-quantus.rating.pros.0.text:
+  text: "KRig का लाइसेंस रिलीज़ डाउनलोड करने और उसे माइनिंग सॉफ़्टवेयर से चलाने की अनुमति देता है।"
+  source: "c710f405be6f"
+kryptex-quantus.rating.pros.1.text:
+  text: "KRig, Kryptex Pool को Quantus शेयर भेजने के लिए एक प्रकाशित TLS एंडपॉइंट इस्तेमाल करता है।"
+  source: "f82e4aa65cc8"
 mysterium.description:
   text: "MystNodes (Mysterium Network) ब्लॉकचेन तकनीक पर बना एक विकेंद्रीकृत VPN और प्रॉक्सी नेटवर्क है। आप एक नोड चलाकर MYST टोकन कमाते हैं जो उपयोगकर्ताओं को VPN, प्रॉक्सी और डेटा स्क्रैपिंग सेवाएँ देता है। इसके लिए NET_ADMIN, SETUID और SETGID क्षमताएँ और एक TUN डिवाइस ज़रूरी है, जिसे यह सुरक्षा घेरे वाले कमाई ऐप ब्रिज पर अपने खुद के नेटवर्क नेमस्पेस के अंदर इस्तेमाल करता है। नोड प्रबंधन के लिए इसमें एक बिल्ट-इन वेब UI है। आवासीय और VPS दोनों कनेक्शन पर काम करता है, लेकिन रेफ़रल बोनस सिर्फ़ आवासीय IP वाले नोड के लिए मिलता है।\n"
   source: "7d3687f6edbd"

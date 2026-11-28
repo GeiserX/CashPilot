@@ -496,7 +496,7 @@ What this means for each Docker earner the catalog had refused before:
 | Bitping | Runs after you tick `NET_RAW`. |
 | Mysterium | Runs through a Tailscale exit node only, after you tick `NET_ADMIN`, `/dev/net/tun` and no inbound connections. |
 | Storj, Sia, Anyone Protocol | Refused: each needs a published port for inbound connections. |
-| SRBMiner-Multi, Kryptex Pool (Pearl) | Refused: they need the GPU. |
+| SRBMiner-Multi, Kryptex Pool (Pearl), Kryptex Pool (Quantus) | Refused: they need the GPU. |
 | EarnApp | Refused: its terms forbid running it in Docker, a VM or hosting. |
 
 Honeygain was never refused, but its copies and routes now need a tick.

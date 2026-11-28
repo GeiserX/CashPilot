@@ -946,6 +946,81 @@ kryptex-pearl.rating.pros.0.text:
 kryptex-pearl.rating.pros.1.text:
   text: "KRig 使用公开的 TLS 端点向 Kryptex Pool 提交 Pearl 份额。"
   source: "fd21819f191a"
+kryptex-quantus.description:
+  text: "用一张 NVIDIA GPU 通过 KRig 挖 Quantus。Kryptex 会把奖励换成比特币，并把余额保存在你的账户中，直到你申请提现。"
+  source: "0fd0734ccf95"
+kryptex-quantus.short_description:
+  text: "用 NVIDIA GPU 挖 Quantus，以比特币计入账户余额"
+  source: "b81016071a4c"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex 账户邮箱"
+  source: "5859b93a0ff5"
+kryptex-quantus.docker.env.WORKER_NAME.label:
+  text: "矿工名"
+  source: "73f1a739a9a5"
+kryptex-quantus.docker.env.KRYPTEX_EMAIL.description:
+  text: "你的 Kryptex 账户中已验证的邮箱。"
+  source: "3809c99ec5ff"
+kryptex-quantus.docker.env.WORKER_NAME.description:
+  text: "在你的 Kryptex 账户中为每台机器取一个不同的名称。"
+  source: "277ed1b0adb3"
+kryptex-quantus.docker.runtime_reason:
+  text: "gVisor 无法将 GPU 直通给它。"
+  source: "302a2b5c988f"
+kryptex-quantus.payment.minimum_payout:
+  text: "通过 Lightning 为 0.00001 BTC（其他方式各不相同）"
+  source: "134616d8ae98"
+kryptex-quantus.payment.frequency:
+  text: "按需申请"
+  source: "be820103712e"
+kryptex-quantus.cashout.notes:
+  text: "Kryptex 把 Quantus 奖励换成 BTC，并把余额保存在你的账户中。请在 Kryptex 上申请提现。每种方式都有各自的最低额和手续费。比特币 Lightning 的最低额为 0.00001 BTC。"
+  source: "6d3ed7bc8bcf"
+kryptex-quantus.payout.notes:
+  text: "Kryptex 把换得的比特币保存在你的账户中，直到你提现。"
+  source: "662740464ed7"
+kryptex-quantus.referral.bonus.referrer:
+  text: "Kryptex 从被推荐用户获得的矿池收入的 20%"
+  source: "de0f80ea1cd2"
+kryptex-quantus.requirements.note:
+  text: "Linux amd64, an NVIDIA GPU from Pascal (GTX 1000), Turing or newer, and NVIDIA Container Toolkit. Volta (V100, TITAN V) does not work."
+  source: "000000000000"
+kryptex-quantus.requirements.hosting_note:
+  text: "这台机器报告的是机房网络连接。挖矿前请查看你的服务商条款。一些服务商（包括 Hetzner Cloud）禁止挖矿。在相信收益估算之前，请先核算你的实际电费。"
+  source: "8896f33e3cc8"
+kryptex-quantus.mining.pool_fee_note:
+  text: "KRig charges a 0% miner fee on Kryptex Pool. Kryptex lists a separate 3% Quantus PROP pool fee. Withdrawal fees vary by method."
+  source: "000000000000"
+kryptex-quantus.disclosure.sells:
+  text: "算力"
+  source: "b04a12f6483e"
+kryptex-quantus.disclosure.third_party_traffic:
+  text: "否。KRig 向 Kryptex Pool 提交挖矿工作。"
+  source: "c5718af09746"
+kryptex-quantus.disclosure.data_collected:
+  text: "Kryptex 能看到你的账户邮箱、矿工名、算力和 IP 地址。"
+  source: "0a932e1163a6"
+kryptex-quantus.disclosure.isp_risk:
+  text: "一些网络和 DNS 解析器会屏蔽与矿池的连接。"
+  source: "6e2ea365730d"
+kryptex-quantus.disclosure.account_rules:
+  text: "向 Kryptex 账户挖矿之前，请先验证该账户的邮箱。"
+  source: "1990183a5b00"
+kryptex-quantus.rating.cons.0.text:
+  text: "Kryptex 可以在账户闲置六个月时暂停该账户，在一年时删除该账户。"
+  source: "1a40d04b07ad"
+kryptex-quantus.rating.cons.1.text:
+  text: "提现最低额和手续费因方式而异。"
+  source: "05d8f85527c7"
+kryptex-quantus.rating.cons.2.text:
+  text: "Kryptex keeps 3% of Quantus rewards as its pool fee."
+  source: "000000000000"
+kryptex-quantus.rating.pros.0.text:
+  text: "KRig 的许可证允许下载其发布版本，并通过挖矿软件运行。"
+  source: "c710f405be6f"
+kryptex-quantus.rating.pros.1.text:
+  text: "KRig 使用公开的 TLS 端点向 Kryptex Pool 提交 Quantus 份额。"
+  source: "f82e4aa65cc8"
 mysterium.description:
   text: "MystNodes（Mysterium Network）是一个基于区块链技术的去中心化 VPN 和代理网络。你运行一个为用户提供 VPN、代理和数据抓取服务的节点，从而赚取 MYST 代币。需要 NET_ADMIN、SETUID 和 SETGID 能力（capabilities）以及一个 TUN 设备，它在隔离墙内的收益应用网桥上，于自己的网络命名空间中使用这些。内置用于管理节点的网页界面。住宅网络和 VPS 均可使用，但推荐奖励只发放给使用住宅 IP 的节点。\n"
   source: "7d3687f6edbd"
