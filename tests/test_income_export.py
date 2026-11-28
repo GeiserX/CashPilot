@@ -456,3 +456,145 @@ async def test_payout_confirmed_before_the_stream_opens_is_exported(client, db, 
     ]
     fetch.assert_awaited_once_with("EUR", SATURDAY, MONDAY)
     assert response.headers["content-disposition"].endswith(f'{EARLIER}_{MONDAY}-EUR.csv"')
+
+
+KOINLY = Path(__file__).resolve().parent / "fixtures" / "koinly"
+KOINLY_RATES = {"2025-10-30": 0.9, "2025-11-14": 0.92, "2025-12-01": 0.95}
+
+
+async def _invented_history(db):
+    """Made-up earnings across four categories, three coins and an unpriced stretch."""
+    for day, balance in [("2025-10-30", 10), ("2025-11-03", 11.5), ("2025-11-20", 13), ("2025-12-02", 14)]:
+        await db.upsert_earnings("honeygain", balance, date=day)
+    for day, balance, rate in [("2025-11-01", 20, 0.2), ("2025-11-10", 25, 0.25), ("2025-11-25", 28, None)]:
+        await db.upsert_earnings("mysterium", balance, "MYST", day, rate)
+    await db.upsert_earnings("ocean", 0.001, "BTC", "2025-11-01", 100_000)
+    await db.upsert_earnings("ocean", 0.0015, "BTC", "2025-11-15", 100_000)
+    await db.upsert_earnings("presearch", 100, "PRE", "2025-11-28", 0.01)
+    await db.upsert_earnings("presearch", 140, "PRE", "2025-12-03", 0.012)
+    await db.add_manual_payout("mysterium", 8, "MYST", 0.25, "crypto", "2025-11-17")
+    await db.add_manual_payout("honeygain", 12.5, "USD", None, "paypal", "2025-11-18")
+    await db.add_manual_payout("ocean", 0.0001, "BTC", None, "wallet", "2025-12-01")
+
+
+def _golden(name: str) -> bytes:
+    # csv.writer ends rows with CRLF; the golden files are stored with LF.
+    return (KOINLY / name).read_bytes().replace(b"\n", b"\r\n")
+
+
+@pytest.mark.parametrize(
+    ("export_format", "golden"), [("koinly-accrual", "universal-accrual.csv"), ("koinly-cash", "universal-cash.csv")]
+)
+async def test_koinly_universal_matches_golden(client, db, monkeypatch, export_format, golden):
+    monkeypatch.setattr(exchange_rates, "fetch_daily_fiat_rates", AsyncMock(return_value=KOINLY_RATES))
+    await _invented_history(db)
+    params = {"start": "2025-11-01", "end": "2025-12-31", "currency": "EUR", "format": export_format}
+    response = await client.get(EXPORT, params=params)
+    assert response.status_code == 200, response.text
+    assert response.content == _golden(golden)
+    assert response.headers["content-disposition"] == (
+        f'attachment; filename="cashpilot-{export_format}-2025-11-01_2025-12-31-EUR.csv"'
+    )
+    (event,) = await db.get_audit_events()
+    assert event["detail"] == f"EUR {export_format}"
+
+
+async def test_koinly_header_is_the_universal_template(client):
+    for export_format in ("koinly-cash", "koinly-accrual"):
+        response = await client.get(EXPORT, params={"format": export_format})
+        assert response.status_code == 200
+        assert response.text == (
+            "Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,"
+            "Net Worth Amount,Net Worth Currency,Tag,Description,TxHash\r\n"
+        )
+
+
+async def test_koinly_months_sum_values_of_each_day(client, db, monkeypatch):
+    # The accrual file sums one month into a row, but each reading keeps the
+    # fiat rate of its own day, so the total value agrees with the CashPilot CSV.
+    monkeypatch.setattr(exchange_rates, "fetch_daily_fiat_rates", AsyncMock(return_value=KOINLY_RATES))
+    await _invented_history(db)
+    params = {"start": "2025-11-01", "end": "2025-12-31", "currency": "EUR"}
+    plain = csv_rows(await client.get(EXPORT, params=params))
+    koinly = csv_rows(await client.get(EXPORT, params={**params, "format": "koinly-accrual"}))
+    earned = [r for r in plain if r["kind"] != "payout"]
+    assert len(koinly) < len(earned)
+    assert sum(float(r["Net Worth Amount"] or 0) for r in koinly) == pytest.approx(
+        sum(float(r["local_value"] or 0) for r in earned)
+    )
+    assert sum(float(r["Received Amount"]) for r in koinly) == pytest.approx(sum(float(r["amount"]) for r in earned))
+
+
+async def test_koinly_falls_back_to_usd_worth_before_the_first_fiat_rate(client, db, monkeypatch):
+    monkeypatch.setattr(exchange_rates, "fetch_daily_fiat_rates", AsyncMock(return_value={"2025-11-20": 0.9}))
+    await db.upsert_earnings("honeygain", 10, date="2025-11-01")
+    await db.upsert_earnings("honeygain", 12, date="2025-11-10")
+    await db.upsert_earnings("honeygain", 15, date="2025-11-20")
+    rows = csv_rows(await client.get(EXPORT, params={"currency": "EUR", "format": "koinly-accrual"}))
+    assert [(r["Date"], r["Received Amount"], r["Net Worth Amount"], r["Net Worth Currency"]) for r in rows] == [
+        ("2025-11-10 00:00:00", "2", "2", "USD"),
+        ("2025-11-20 00:00:00", "3", "2.7", "EUR"),
+    ]
+
+
+async def test_koinly_payout_keeps_its_recorded_time(client, db):
+    async with await db._get_db() as conn:
+        await conn.execute(
+            "INSERT INTO payouts (platform, amount, currency, fx_rate_usd, confirmed, method, detected_at) "
+            "VALUES ('kryptex-pearl', 2, 'PRL', 0.5, 1, '', '2025-11-17 21:04:33')"
+        )
+        await conn.commit()
+    (row,) = csv_rows(await client.get(EXPORT, params={"format": "koinly-cash"}))
+    assert (row["Date"], row["Tag"], row["Description"], row["Net Worth Amount"]) == (
+        "2025-11-17 21:04:33",
+        "mining",
+        "CashPilot: kryptex-pearl payout",
+        "1",
+    )
+
+
+async def test_koinly_tags_follow_the_catalog_category(monkeypatch):
+    assert income_export.koinly_tag("ocean") == "mining"
+    assert income_export.koinly_tag("presearch") == "reward"
+    assert income_export.koinly_tag("honeygain") == "other income"
+    assert income_export.koinly_tag("storj") == "other income"
+    assert income_export.koinly_tag("not-in-the-catalog") == "other income"
+
+
+async def test_koinly_fields_stay_text(client, db):
+    await db.add_manual_payout("mysterium", 1, "=MYST", None, "@cmd", SATURDAY)
+    (row,) = csv_rows(await client.get(EXPORT, params={"format": "koinly-cash"}))
+    assert row["Received Currency"] == "'=MYST"
+    assert row["Description"] == "CashPilot: mysterium payout via @cmd"
+
+
+async def test_unknown_format_is_refused(client, db, monkeypatch):
+    fetch = AsyncMock()
+    monkeypatch.setattr(exchange_rates, "fetch_daily_fiat_rates", fetch)
+    response = await client.get(EXPORT, params={"format": "koinly"})
+    assert response.status_code == 400
+    assert "koinly-cash" in response.json()["detail"]
+    assert await db.get_audit_events() == []
+    fetch.assert_not_called()
+
+
+async def test_payouts_page_offers_koinly_and_says_not_tax_advice(client):
+    response = await client.get("/payouts")
+    assert response.status_code == 200
+    assert 'id="income-export"' in response.text
+    assert '<option value="koinly-cash">' in response.text
+    assert '<option value="koinly-accrual">' in response.text
+    assert "This export is not tax advice." in response.text
+
+    guide = (Path(__file__).resolve().parents[1] / "docs" / "income-export.md").read_text()
+    assert "## Koinly file" in guide
+    assert "This export is not tax advice." in guide
+    assert "https://koinly.io/?via=FFF185D5" in guide
+    assert "https://cointracking.info?ref=G962413" in guide
+
+
+async def test_koinly_docs_example_is_the_golden_file():
+    guide = (Path(__file__).resolve().parents[1] / "docs" / "income-export.md").read_text()
+    koinly = guide.split("## Koinly file", 1)[1]
+    example = koinly.split("```csv\n", 1)[1].split("\n```", 1)[0]
+    assert example + "\n" == (KOINLY / "universal-cash.csv").read_text()
