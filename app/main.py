@@ -5259,6 +5259,9 @@ async def _deploy(
                 await _refuse_shared_device_ids(slug, svc, env, worker_id)
 
         options: dict[str, Any] = {}
+        # The proxies whose routed copy this deploy removed before it went out
+        # from the worker's own IP: a refusal after that must say so.
+        left_routes: list[int] = []
         password = getattr(body, "step_up_password", None)
         if restore is not None:
             # A restore (api_restore) builds the spec exactly as a deploy does, and
@@ -5316,8 +5319,13 @@ async def _deploy(
                     worker_id, slug, network_mode=_spec_network_mode(spec)
                 )
                 await _remove_routed_copies(worker_id, slug, [recorded_route])
+                left_routes = [recorded_route]
                 options["leave_route"] = True
-        held = await _reserve_pending_identities(slug, worker_id, 1, spec.get("env"))
+        try:
+            held = await _reserve_pending_identities(slug, worker_id, 1, spec.get("env"))
+        except HTTPException as exc:
+            await _say_route_left(exc, svc, slug, left_routes)
+            raise
         try:
             result: dict[str, Any] | None = None
             try:
@@ -5351,6 +5359,7 @@ async def _deploy(
                         worker_id, slug, network_mode=_spec_network_mode(spec)
                     )
                     await _remove_routed_copies(worker_id, slug, leaving)
+                    left_routes = list(leaving)
                 options["leave_route"] = True
                 try:
                     result = await _proxy_worker_deploy(
@@ -5372,6 +5381,7 @@ async def _deploy(
                 # may still finish it, so the hold stays and a deploy waiting on
                 # it is asked first.
                 await _release_pending_identities(slug, worker_id, held)
+            await _say_route_left(exc, svc, slug, left_routes)
             raise
         container_id = result.get("container_id", "remote")
         # Reported, deliberately NOT recorded. The worker reads the running container
@@ -6088,6 +6098,37 @@ async def _remove_routed_copies(worker_id: int, slug: str, proxy_ids: list[int])
                     detail=t("api.copy_through_proxy_could_not", slug=slug, proxy_id=proxy_id, detail=exc.detail),
                 ) from None
             await _finish_copy_removal(proxy_id, worker_id, slug, leaving_route=True)
+
+
+async def _say_route_left(exc: HTTPException, svc: dict[str, Any], slug: str, proxy_ids: list[int]) -> None:
+    """Make a failure after a route was left say that its routed copy is gone, and how to bring it back.
+
+    The worker's own refusal ("nothing was deployed", "the running container
+    was not touched") covers only the deploy from its own IP: the copy through
+    the proxy was removed before it. The record stays without the route
+    (_finish_copy_removal), and nothing of the service runs there now, so a
+    deploy with the route set again is allowed. The exception keeps its type
+    and status: a worker that did not answer may still start the deploy, and
+    callers tell that apart (_outcome_unknown).
+    """
+    if not proxy_ids:
+        return
+    names = []
+    for proxy_id in proxy_ids:
+        proxy = await database.get_proxy(proxy_id)
+        names.append(((proxy or {}).get("definition") or {}).get("name") or t("app.route.proxy_n", id=proxy_id))
+    detail = exc.detail.get("message") if isinstance(exc.detail, dict) else exc.detail
+    key = "api.route_left_no_answer" if _outcome_unknown(exc) else "api.route_left_then_refused"
+    message = t(  # i18n-keys: api.route_left_no_answer, api.route_left_then_refused
+        key,
+        service=svc.get("name") or slug,
+        detail=str(detail or "").strip(),
+        proxy=", ".join(names),
+    )
+    if isinstance(exc.detail, dict):
+        exc.detail = {**exc.detail, "message": message, "route_left": proxy_ids}
+    else:
+        exc.detail = message
 
 
 # Deploys in flight per (slug, key, sha256 of the value): see _device_id_claim.

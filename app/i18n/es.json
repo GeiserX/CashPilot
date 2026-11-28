@@ -1451,6 +1451,14 @@
     "text": "{name} pasa por un proxy que ahora necesita primero tu marca de confirmación. En su página, deja el campo Ruta en Mantener, marca cada línea que aparece debajo y el equipo en el que se ejecuta, y luego vuelve a desplegarlo.",
     "source": "ff5ce1e626ba"
   },
+  "api.route_left_no_answer": {
+    "text": "The worker did not answer the deploy of {service} from its own IP: {detail} Its copy through {proxy} had already been removed. The worker may still start {service} from its own IP, so check this worker on the Fleet page before you deploy it again.",
+    "source": "000000000000"
+  },
+  "api.route_left_then_refused": {
+    "text": "{service} was not deployed from this worker's own IP: {detail} Its copy through {proxy} had already been removed, so {service} does not run through that proxy now. Its settings are kept without the route. To run it through the proxy again, deploy {service} on this worker with {proxy} chosen in the Route box.",
+    "source": "000000000000"
+  },
   "api.route_proxy_id_0_worker": {
     "text": "route es el ID de un proxy, o 0 para la IP propia del worker",
     "source": "e9987cd2e37c"

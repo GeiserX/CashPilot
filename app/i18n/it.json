@@ -1451,6 +1451,14 @@
     "text": "{name} passa per un proxy che ora richiede prima la tua spunta. Nella sua pagina lascia il campo Percorso su Mantieni, spunta ogni riga sotto di esso e la macchina su cui gira, poi distribuiscilo di nuovo.",
     "source": "ff5ce1e626ba"
   },
+  "api.route_left_no_answer": {
+    "text": "The worker did not answer the deploy of {service} from its own IP: {detail} Its copy through {proxy} had already been removed. The worker may still start {service} from its own IP, so check this worker on the Fleet page before you deploy it again.",
+    "source": "000000000000"
+  },
+  "api.route_left_then_refused": {
+    "text": "{service} was not deployed from this worker's own IP: {detail} Its copy through {proxy} had already been removed, so {service} does not run through that proxy now. Its settings are kept without the route. To run it through the proxy again, deploy {service} on this worker with {proxy} chosen in the Route box.",
+    "source": "000000000000"
+  },
   "api.route_proxy_id_0_worker": {
     "text": "route è un id di proxy, oppure 0 per l'IP del worker",
     "source": "e9987cd2e37c"

@@ -1451,6 +1451,14 @@
     "text": "{name} एक ऐसी प्रॉक्सी के ज़रिए चलता है जिसके लिए अब पहले आपका टिक ज़रूरी है। इसके पेज पर रूट फ़ील्ड को “हर मशीन का मौजूदा रूट रखें” पर ही रहने दें, उसके नीचे की हर पंक्ति पर और उस मशीन पर टिक करें जिस पर यह चलता है, फिर दोबारा डिप्लॉय करें।",
     "source": "ff5ce1e626ba"
   },
+  "api.route_left_no_answer": {
+    "text": "The worker did not answer the deploy of {service} from its own IP: {detail} Its copy through {proxy} had already been removed. The worker may still start {service} from its own IP, so check this worker on the Fleet page before you deploy it again.",
+    "source": "000000000000"
+  },
+  "api.route_left_then_refused": {
+    "text": "{service} was not deployed from this worker's own IP: {detail} Its copy through {proxy} had already been removed, so {service} does not run through that proxy now. Its settings are kept without the route. To run it through the proxy again, deploy {service} on this worker with {proxy} chosen in the Route box.",
+    "source": "000000000000"
+  },
   "api.route_proxy_id_0_worker": {
     "text": "route एक प्रॉक्सी ID है, या वर्कर के अपने IP के लिए 0",
     "source": "e9987cd2e37c"
