@@ -264,6 +264,15 @@ class TestTheAttentionBlock:
         assert out["status"]["set-key"]["tone"] == "warn"
         assert out["status"]["set-earner-secrets"] == {"text": "0 of 3 protected", "tone": "warn"}
 
+    def test_a_login_turned_down_field_by_field_is_one_row(self):
+        rejected = {"service": "alpha", "status": "likely_expired", "age_hours": 1}
+        state = {**_LOADED, "health": [{**rejected, "field": "email"}, {**rejected, "field": "password"}]}
+        out = _run("settingsOverview", state)
+        logins = [r for r in out["rows"] if r["what"] == "alpha login has likely expired"]
+        assert len(logins) == 1
+        assert logins[0]["where"] == "email and password"
+        assert out["status"]["credential-health-card"]["tone"] == "fail"
+
     def test_it_never_says_all_clear_before_every_check_answered(self):
         out = _run("settingsOverview", {k: v for k, v in _LOADED.items() if k != "earners"})
         assert out["rows"] == [] and not out["done"]
