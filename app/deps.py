@@ -68,6 +68,8 @@ templates.env.globals["worker_image"] = lambda: (
 templates.env.globals["themes"] = themes.THEME_LIST
 templates.env.globals["theme_default"] = themes.DEFAULT_THEME
 templates.env.globals["theme_config"] = themes.CONFIG
+# The Payouts page recomputes the Koinly accrual window, which needs the purge age.
+templates.env.globals["earnings_retention_days"] = database.RETENTION_DAYS
 # The page's language (app/i18n): t() looks a key up in it, lang() and
 # lang_dir() go on <html>, languages() fills the picker. All of them read the
 # request's current locale, which app.i18n.LocaleMiddleware sets from the
