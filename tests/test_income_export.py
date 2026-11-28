@@ -578,7 +578,7 @@ WINDOW_CASES = [
     ("2026-09-01", "2026-10-31", date(2026, 10, 31), ("2026-09-01", "2026-09-30")),
     # All history: the oldest month that the purge cannot shrink.
     ("", "2026-11-29", date(2026, 11, 29), ("2025-11-01", "2026-10-31")),
-    # A UK tax year snaps out to whole months on both ends.
+    # An arbitrary range that crosses a year snaps out to whole months on both ends.
     ("2025-04-06", "2026-04-05", date(2026, 5, 1), ("2025-04-01", "2026-04-30")),
     # A finished month in the past keeps its own end.
     ("2025-11-15", "2025-11-20", date(2026, 1, 15), ("2025-11-01", "2025-11-30")),
