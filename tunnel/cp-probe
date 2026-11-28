@@ -18,10 +18,87 @@ cap() {
     elif [ "$left" -lt 1 ]; then echo 1; else echo "$left"; fi
 }
 
+# Four decimal octets of 0 to 255. A leading zero ("007") is refused, as the
+# worker's parser (Python's ipaddress) refuses it; a single "0" is an octet.
+is_ipv4() {
+    case "$1" in *[!0-9.]* | *..* | .* | *.) return 1 ;; esac
+    old_ifs=$IFS
+    IFS=.
+    # shellcheck disable=SC2086 # split on the dots
+    set -- $1
+    IFS=$old_ifs
+    [ "$#" -eq 4 ] || return 1
+    for octet in "$@"; do
+        case "$octet" in 0?*) return 1 ;; esac
+        [ "${#octet}" -le 3 ] && [ "$octet" -le 255 ] || return 1
+    done
+}
+
+# An address, or nothing: an error page ("e", or a line more) is no exit,
+# and the next endpoint gets its turn.
+is_ip() {
+    case "$1" in
+    *:*:*)
+        addr=$1
+        # The last 32 bits may be written as IPv4 (::ffff:203.0.113.7, RFC 4291
+        # 2.2): checked as IPv4, then counted as the two groups it stands for.
+        case "$addr" in *.*)
+            is_ipv4 "${addr##*:}" || return 1
+            addr="${addr%:*}:0:0"
+            ;;
+        esac
+        # Hex groups of up to 4 between colons: 8 groups (7 colons), or at most
+        # 7 around one "::", which stands for one or more zero groups (RFC 4291
+        # 2.2), so "1:2:3:4:5:6:7::" is one. ":::" and a lone edge colon are not.
+        case "$addr" in *[!0-9a-fA-F:]* | *:::* | *::*::* | :[!:]* | *[!:]:) return 1 ;; esac
+        compressed=no
+        case "$addr" in *::*) compressed=yes ;; esac
+        colons=$(printf '%s' "$addr" | tr -cd ':' | wc -c)
+        if [ "$compressed" = no ] && [ "$colons" -ne 7 ]; then return 1; fi
+        old_ifs=$IFS
+        IFS=:
+        # shellcheck disable=SC2086 # split on the colons
+        set -- $addr
+        IFS=$old_ifs
+        groups=0
+        for group in "$@"; do
+            [ "${#group}" -le 4 ] || return 1
+            if [ -n "$group" ]; then groups=$((groups + 1)); fi
+        done
+        if [ "$compressed" = yes ] && [ "$groups" -gt 7 ]; then return 1; fi
+        ;;
+    *.*.*.*) is_ipv4 "$1" ;;
+    *) return 1 ;;
+    esac
+}
+
+# Blanks and line breaks are trimmed from both ends of an answer only. One
+# inside it stays, so is_ip refuses the answer: deleting it would join
+# "203.0.113.7" and a stray " 8" into another address.
+blanks=" $(printf '\t\r')
+"
+trim() {
+    s=$1
+    while :; do case "$s" in [$blanks]*) s=${s#?} ;; *) break ;; esac; done
+    while :; do case "$s" in *[$blanks]) s=${s%?} ;; *) break ;; esac; done
+    printf '%s' "$s"
+}
+
 ip=""
 for url in https://api.ipify.org https://ifconfig.me/ip https://icanhazip.com; do
-    ip=$(curl -fsS --max-time "$(cap 8)" "$url" 2>/dev/null | tr -cd '0-9a-fA-F.:' | cut -c1-45)
-    [ -n "$ip" ] && break
+    # An answer over 64 bytes is no address, even if its first 64 hold one.
+    # The "x" keeps trailing line breaks in the count: $(...) drops them. A
+    # transfer that failed part way (a cut connection, the time limit) adds a
+    # "!", so a partial answer such as 203.0.113.7 of 203.0.113.75 is refused.
+    raw=$(
+        { curl -fsS --max-time "$(cap 8)" "$url" 2>/dev/null || echo '!'; } | head -c 65
+        echo x
+    )
+    raw=${raw%x}
+    ip=""
+    [ "${#raw}" -le 64 ] && ip=$(trim "$raw")
+    is_ip "$ip" && break
+    ip=""
 done
 [ -n "$ip" ] || exit 1
 

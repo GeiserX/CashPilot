@@ -783,9 +783,9 @@
     "text": "ليس لجلسات مفتاح API تفضيلات لحفظها",
     "source": "892f3ec33d1c"
   },
-  "api.asks_which_would_let_change": {
-    "text": "تطلب {name} الصلاحيات {risky}، وهي تتيح لها تغيير جدار الحماية الخاص بالنفق أو تجاوزه، لذا لا يمكنها العمل خلف بروكسي.",
-    "source": "ae03dfcaf035"
+  "api.asks_reaches_past_namespace": {
+    "text": "تطلب {name} {risky}، وهو ما يتجاوز أي نطاق أسماء للشبكة، لذا لا يمكنها العمل خلف بروكسي.",
+    "source": "810ee9249761"
   },
   "api.backup_file_no_longer_here": {
     "text": "ملف النسخة الاحتياطية هذا لم يعد موجودًا هنا. اختره مرة أخرى.",
@@ -1207,13 +1207,13 @@
     "text": "مخطط عنوان URL للعامل غير صالح: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.keeps_data_host_folder": {
+    "text": "تحتفظ {name} ببياناتها في مجلد على المضيف، وستتشارك أي نسخة هذا المجلد مع الأصل.",
+    "source": "d64e73dcffe3"
+  },
   "api.keeps_data_volume_host_directory": {
     "text": "تحتفظ {name} ببياناتها في وحدة تخزين أو مجلد على المضيف، ستتشاركه نسختان.",
     "source": "93a2f3d9dd17"
-  },
-  "api.keeps_data_volume_host_directory_2": {
-    "text": "تحتفظ {name} ببياناتها في وحدة تخزين أو مجلد على المضيف، ستتشاركه النسخة عبر بروكسي.",
-    "source": "7e7c2ae4bfc8"
   },
   "api.keeps_no_wallet_seed": {
     "text": "لا تحتفظ {slug} بأي عبارة سرية لمحفظة",
@@ -1234,6 +1234,10 @@
   "api.language_must_auto_one": {
     "text": "يجب أن تكون اللغة auto أو واحدة من: {i18n}",
     "source": "2dc01d947af8"
+  },
+  "api.lowers_isolation_tick_each": {
+    "text": "ينطوي تشغيل {name} خلف بروكسي على مخاطر إضافية. ضع علامة على كل سطر من التحذير لتشغيله رغم ذلك.",
+    "source": "0d62d85fa4e9"
   },
   "api.missing_required_fields": {
     "text": "حقول مطلوبة مفقودة: {missing}",
@@ -1396,8 +1400,8 @@
     "source": "a94642d7dad4"
   },
   "api.publishes_port_host_which_proxied": {
-    "text": "تنشر {name} منفذًا على المضيف، وهو ما لا تستطيع النسخة عبر بروكسي فعله.",
-    "source": "34f0c3ede0a6"
+    "text": "تحتاج {name} إلى اتصالات واردة على منفذ منشور. تصل هذه الاتصالات إلى هذه الآلة، ولا تصل أبدًا إلى عنوان البروكسي، لذا لا يمكنها العمل خلف بروكسي. شغّلها مباشرة على الآلة بدلًا من ذلك.",
+    "source": "b026598d0205"
   },
   "api.publishes_port_host_which_two": {
     "text": "تنشر {name} منفذًا على المضيف، ولا تستطيع نسختان مشاركته.",
@@ -1442,6 +1446,10 @@
   "api.role_must_viewer_writer_owner": {
     "text": "يجب أن يكون الدور viewer أو writer أو owner",
     "source": "ad8bea04738b"
+  },
+  "api.route_kept_needs_tick": {
+    "text": "يعمل {name} عبر بروكسي يتطلب الآن أن تضع علامة الموافقة أولًا. في صفحته، اترك حقل «المسار» على «الإبقاء»، وضع علامة على كل سطر أسفله وعلى الآلة التي يعمل عليها، ثم انشره مرة أخرى.",
+    "source": "92e43cab88f7"
   },
   "api.route_proxy_id_0_worker": {
     "text": "المسار هو معرّف بروكسي، أو 0 لعنوان IP الخاص بالعامل",
@@ -1567,6 +1575,14 @@
     "text": "لا تزال {slug} تعمل على {names}. أزلها من هناك بدلًا من ذلك.",
     "source": "21326830b051"
   },
+  "api.terms_forbid_container": {
+    "text": "تحظر شروط {name} تشغيلها في Docker أو في آلة افتراضية أو في خدمة استضافة، لذا لا يشغّلها CashPilot عبر بروكسي.",
+    "source": "bb4eaad9630d"
+  },
+  "api.terms_forbid_container_source": {
+    "text": "تحظر شروط {name} تشغيلها في Docker أو في آلة افتراضية أو في خدمة استضافة، لذا لا يشغّلها CashPilot عبر بروكسي ({source}).",
+    "source": "09cc57cfda37"
+  },
   "api.terms_forbid_proxy": {
     "text": "تحظر شروط {name} تشغيلها عبر بروكسي أو VPN.",
     "source": "79691d0e4867"
@@ -1598,6 +1614,10 @@
   "api.two_passphrases_differ_type_again": {
     "text": "عبارتا المرور مختلفتان. اكتبها مرة أخرى.",
     "source": "2a63c97e5840"
+  },
+  "api.udp_needs_tailscale": {
+    "text": "تنقل {name} حركة مرورها عبر UDP، وهو ما لا يمرّره بروكسي SOCKS5 أو HTTP. استخدم عقدة خروج Tailscale بدلًا من ذلك.",
+    "source": "a29d1e7f242c"
   },
   "api.unknown_architecture_use_one": {
     "text": "بنية غير معروفة «{value}»: استخدم واحدة من {families}",
@@ -1644,8 +1664,8 @@
     "source": "c61ffb6c4bee"
   },
   "api.uses_host_s_network_cannot": {
-    "text": "تستخدم {name} شبكة المضيف، لذا لا يمكن نقلها خلف بروكسي.",
-    "source": "67d5a430a476"
+    "text": "تستخدم {name} شبكة المضيف نفسها، والنسخة عبر بروكسي لها شبكتها الخاصة، لذا لا يمكنها العمل خلف بروكسي. شغّلها مباشرة على الآلة بدلًا من ذلك.",
+    "source": "d2a68923ddf1"
   },
   "api.uses_machine_s_gpu_which": {
     "text": "تستخدم {name} وحدة GPU الخاصة بهذه الآلة، وستتشاركها نسختان.",
@@ -1730,6 +1750,10 @@
   "api.worker_too_old_deploy_service": {
     "text": "هذا العامل أقدم من أن ينشر خدمة عبر بروكسي، أو ليس لديه مقبس Docker. حدّثه أولًا.",
     "source": "3b867dab7607"
+  },
+  "api.worker_too_old_isolation": {
+    "text": "هذا العامل أقدم من أن يشغّل {name} خلف بروكسي (وحدة تخزين بيانات خاصة بها، أو نطاق أسماء خاص بها). حدّثه أولًا.",
+    "source": "4a45af15e4ec"
   },
   "api.worker_too_old_keep_seed": {
     "text": "هذا العامل أقدم من أن يحتفظ بالعبارة السرية في ملف العقدة نفسها، لذا لا يوجد ما يُقرأ هناك. حدّث العامل، ثم أعد نشر الخدمة.",
@@ -4035,6 +4059,30 @@
     "text": "المصدر: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.route.ack.account_risk": {
+    "text": "قد يُعلَّق حسابك في {name}: فشروطه تحظر استخدام بروكسي أو VPN. الشروط: {source}",
+    "source": "318defbc35c7"
+  },
+  "app.route.ack.net_admin": {
+    "text": "تملك صلاحية NET_ADMIN، لذا يمكنها تغيير الشبكة في نطاق الأسماء الخاص بها. يمنحها CashPilot نطاق أسماء خاصًا بها، منفذه الوحيد إلى الخارج بوابة تحمل جدار حماية البروكسي. ومع ذلك تظل أقل احتواءً من خدمة لا تملك هذه الصلاحية.",
+    "source": "236da6f8dfea"
+  },
+  "app.route.ack.net_raw": {
+    "text": "تملك صلاحية NET_RAW، لذا يمكنها إرسال حزم خام. لا تصل هذه الحزم إلا إلى بوابتها، لكنها أقل احتواءً من خدمة لا تملك هذه الصلاحية.",
+    "source": "4e07a4595035"
+  },
+  "app.route.ack.no_inbound": {
+    "text": "تنتظر اتصالات من الإنترنت. خلف بروكسي لا يستطيع أحد الوصول إليها، لذا قد تحقق أرباحًا أقل أو لا تحقق شيئًا.",
+    "source": "6f78bc653f31"
+  },
+  "app.route.ack.tun_device": {
+    "text": "تحصل على /dev/net/tun الخاص بهذه الآلة، لإنشاء أنفاق خاصة بها داخل نطاق الأسماء الخاص بها.",
+    "source": "36aa4a6a1470"
+  },
+  "app.route.ack_title": {
+    "text": "تنطوي هذه الخدمة على مخاطر إضافية خلف بروكسي. ضع علامة على كل سطر لتشغيلها رغم ذلك:",
+    "source": "f5c30c0fac68"
+  },
   "app.route.badge_title": {
     "text": "تعمل عبر أحد البروكسيات الخاصة بك، ولا تعمل أبدًا من عنوان IP الخاص بهذه الآلة",
     "source": "61008d90e716"
@@ -4074,6 +4122,10 @@
   "app.route.through_exit": {
     "text": "عبر {name}، المخرج {exit}",
     "source": "b2a281eb8b91"
+  },
+  "app.route.udp_hint": {
+    "text": "تحتاج إلى UDP، لذا لا يمكن أن تنقلها إلا عقدة خروج Tailscale. لا يستطيع بروكسي SOCKS5 أو HTTP ذلك.",
+    "source": "104b6eac7d93"
   },
   "app.route.via_proxy": {
     "text": "عبر بروكسي",
@@ -6243,6 +6295,14 @@
     "text": "ستعمل {slug} ضمن بيئة التشغيل {runtime}، ولا يسمح وكيل مقبس Docker إلا بـ {allowed_runtimes}. لم تُمسّ الحاوية العاملة. اختر واحدة منها في CASHPILOT_CONTAINER_RUNTIME أو في تجاوزاته، أو انشر دون بيئة تشغيل.",
     "source": "eb650210983e"
   },
+  "err.proxies.copy_host_folder": {
+    "text": "تحتفظ ببياناتها في مجلد على المضيف، وستتشارك النسخة هذا المجلد.",
+    "source": "a5db02732ffb"
+  },
+  "err.proxies.copy_volume_taken": {
+    "text": "تركّب الخدمة بالفعل وحدة تخزين باسم {volume}، وهو الاسم الذي ستحصل عليه نسختها، لذا ستتشاركانها.",
+    "source": "97d4e7d767b8"
+  },
   "err.proxies.deployment_has_no_copy_cannot": {
     "text": "لا يحتوي نشرها على {key}، لذا لا يمكن منح النسخة واحدًا خاصًا بها",
     "source": "ea0e55311d69"
@@ -6347,6 +6407,14 @@
     "text": "تعذّر نقل نسختها إلى النفق المشترك للبروكسي بعد",
     "source": "ab1c809d7ac6"
   },
+  "err.proxy_tunnel.could_not_hand_gate_address": {
+    "text": "تعذّر تسليم عنوان البوابة إلى حاوية النفق",
+    "source": "3970732bd838"
+  },
+  "err.proxy_tunnel.could_not_hand_gate_settings": {
+    "text": "تعذّر تسليم إعدادات البروكسي إلى حاوية البوابة",
+    "source": "62126865ac9c"
+  },
   "err.proxy_tunnel.could_not_hand_proxy_settings": {
     "text": "تعذّر تسليم إعدادات البروكسي إلى حاوية النفق",
     "source": "4127657dd011"
@@ -6423,6 +6491,10 @@
     "text": "لم يُزِل Docker {left}",
     "source": "1c63491b18fd"
   },
+  "err.proxy_tunnel.docker_did_not_stop_gate_down": {
+    "text": "بوابة {name} متوقفة، ولم يوقف Docker {name}، لذا لم يُعَد تشغيله. حاول مرة أخرى بعد دقيقة.",
+    "source": "b0087655bccc"
+  },
   "err.proxy_tunnel.docker_did_not_stop_settings": {
     "text": "لم يوقف Docker {name}، لذا لم تتغير إعداداتها",
     "source": "c5fe8671b46a"
@@ -6434,6 +6506,14 @@
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "المتوقع معرّفات Docker كاملة لكل النسخ في موافقة التشغيل.",
     "source": "c4f6013376bb"
+  },
+  "err.proxy_tunnel.gate_could_not_start": {
+    "text": "تعذّر بدء تشغيل البوابة: {detail}",
+    "source": "31c857dcdb02"
+  },
+  "err.proxy_tunnel.gate_got_no_address": {
+    "text": "لم تحصل البوابة على عنوان على شبكة نسختها",
+    "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
     "text": "تحتوي {name} على {held, select, devices {أجهزة من المضيف} requests {طلبات أجهزة (device requests)} gpu {إذن GPU من الكتالوج} other {{caps}}}، وهو ما لا تحصل عليه أي نسخة عبر بروكسي، لذا لم تُنقل، ولم تُنقل أي نسخة أخرى في نفقها. أزل {name}، ثم انشرها مرة أخرى من CashPilot إن أردتها.",
@@ -6454,6 +6534,10 @@
   "err.proxy_tunnel.may_not_have_been_replaced": {
     "text": "ربما لم تُستبدل {name}: تعذّر على العامل تسجيل اكتمال النشر على القرص، أو سؤال Docker عمّا إذا كانت النسخة السابقة ما زالت موجودة ({exc}). تحتفظ نبضة الاتصال التالية بأيّهما هي النسخة.",
     "source": "dff145ffbeeb"
+  },
+  "err.proxy_tunnel.network_named_cashpilot_did_not": {
+    "text": "توجد شبكة باسم {name} لم ينشئها CashPilot وتعترض الطريق",
+    "source": "0fa999060a6a"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "لا توجد نسخة عبر بروكسي من {slug} عبر البروكسي {proxy_id} على هذا العامل",
@@ -6836,16 +6920,28 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.limits": {
-    "text": "لا يمكن أن تعمل عبر بروكسي إلا الخدمات التي لا تستخدم شبكة المضيف ولا منافذ ولا وحدات تخزين ولا أجهزة.",
-    "source": "08205fa09df9"
+    "text": "لا يمكن تشغيل خدمة عبر بروكسي إذا كانت تستخدم شبكة المضيف، أو تنشر منافذ، أو تحتفظ ببياناتها في مجلد على المضيف، أو تحتاج إلى GPU. تحصل كل نسخة على وحدات تخزين بيانات خاصة بها.",
+    "source": "5daa49077888"
+  },
+  "fleet.copy.needs_failed": {
+    "text": "تعذّر على CashPilot قراءة ما تحتاج إليه هذه الخدمة خلف هذا البروكسي ({error}). لا يمكن تشغيل النسخة حتى يتمكن من ذلك.",
+    "source": "ff273e29f44f"
   },
   "fleet.copy.no_box": {
     "text": "لا توجد آلة يمكنها تشغيل نسخ عبر بروكسي بعد",
     "source": "58c9c9007908"
   },
+  "fleet.copy.own_volume": {
+    "text": "تحصل هذه النسخة على وحدات تخزين بيانات خاصة بها ({names}). يرى المزوّد جهازًا جديدًا، لا الأصل.",
+    "source": "23027881b096"
+  },
   "fleet.copy.proxy": {
     "text": "البروكسي",
     "source": "a68ee4167406"
+  },
+  "fleet.copy.reduced": {
+    "text": "عزل مخفَّض",
+    "source": "87d81440fbd5"
   },
   "fleet.copy.remove_confirm": {
     "text": "إزالة النسخة عبر بروكسي من {slug}؟",
@@ -6886,6 +6982,18 @@
   "fleet.copy.title": {
     "text": "تشغيل نسخة عبر بروكسي",
     "source": "46858b903db2"
+  },
+  "fleet.copy.tripped": {
+    "text": "أوقفها مراقِب نفقها: تغيّر جدار حماية النفق، أو خرجت حركة مرور من عنوان IP الخاص بهذه الآلة. تظل متوقفة حتى تشغّلها.",
+    "source": "42fd16164cb9"
+  },
+  "fleet.copy.withdraw": {
+    "text": "سحب",
+    "source": "164546a9c548"
+  },
+  "fleet.copy.withdraw_hint": {
+    "text": "«سحب» يزيل هذه النسخة. تبقى وحدات تخزين بياناتها، لذا تحتفظ النسخة بهويتها إذا أضفتها مرة أخرى.",
+    "source": "36f9d8d2c7c0"
   },
   "fleet.costs.bad_price": {
     "text": "هذا ليس سعرًا لكل kWh",
@@ -10207,29 +10315,57 @@
     "text": "الحاويات ذات الامتيازات الكاملة (privileged) غير مسموح بها",
     "source": "a02ea20417c4"
   },
+  "worker.proxied_copy_ack_account_risk": {
+    "text": "تحظر شروط {slug} استخدام بروكسي أو VPN ويمكن أن تؤدي إلى تعليق حسابه؛ ويجب على صاحب الحساب الإقرار بذلك أولًا. لا تستطيع لوحة تحكم أقدم من هذا العامل طلب علامة الموافقة هذه: حدِّث لوحة التحكم، ثم ضع العلامة هناك.",
+    "source": "3866ed50b9a0"
+  },
+  "worker.proxied_copy_ack_caps": {
+    "text": "لا تملك النسخة عبر بروكسي {caps} إلا عندما يقرّ مالكها بذلك",
+    "source": "14251bad2901"
+  },
+  "worker.proxied_copy_ack_no_inbound": {
+    "text": "خلف بروكسي لا يصل أحد إلى المنافذ الواردة لهذه الخدمة؛ يجب أن يقرّ مالكها بذلك أولًا",
+    "source": "9f9f189bf3a0"
+  },
+  "worker.proxied_copy_ack_tun": {
+    "text": "لا تحصل النسخة عبر بروكسي على /dev/net/tun إلا عندما يقرّ مالكها بذلك",
+    "source": "3ed478c881df"
+  },
   "worker.proxied_copy_cannot_hold_could": {
-    "text": "لا يمكن للنسخة عبر بروكسي أن تحمل {risky}: فقد تغيّر جدار حماية نفقها أو تتجاوزه",
-    "source": "c9c6482e8742"
+    "text": "لا يمكن للنسخة عبر بروكسي أن تملك {risky}: فذلك يتجاوز أي نطاق أسماء للشبكة",
+    "source": "994ccfc48e5b"
   },
   "worker.proxied_copy_cannot_publish_ports": {
-    "text": "لا يمكن للنسخة عبر بروكسي نشر منافذ أو ربط وحدات تخزين أو اختيار شبكتها: فهي تعيش داخل نفقها",
-    "source": "88887b64b307"
+    "text": "لا يمكن للنسخة عبر بروكسي نشر منافذ أو اختيار شبكتها: فهي توجد داخل نفقها",
+    "source": "28fdaabd4fca"
   },
   "worker.proxied_copy_gets_no_gpu": {
     "text": "لا تحصل النسخة عبر بروكسي على أي GPU",
     "source": "bb3a5654876c"
   },
   "worker.proxied_copy_gets_no_host": {
-    "text": "لا تحصل النسخة عبر بروكسي على أي أجهزة من المضيف",
-    "source": "e7dfc9991c58"
+    "text": "لا تحصل النسخة عبر بروكسي على أي أجهزة من المضيف سوى /dev/net/tun",
+    "source": "e529682ccb36"
   },
   "worker.proxied_copy_has_no_instance": {
     "text": "ليس للنسخة عبر بروكسي رقم نسخة",
     "source": "9adabd8a0686"
   },
+  "worker.proxied_copy_named_volumes_only": {
+    "text": "لا تحتفظ النسخة عبر بروكسي ببياناتها إلا في وحدات تخزين مسمّاة، ولا تستخدم أبدًا مجلدًا على المضيف",
+    "source": "efb74c0e9568"
+  },
   "worker.proxied_copy_operation_failed": {
     "text": "فشلت عملية النسخة عبر بروكسي",
     "source": "0689b44cc356"
+  },
+  "worker.proxied_copy_udp_needs_tailscale": {
+    "text": "تنقل هذه الخدمة حركة مرورها عبر UDP، وهو ما لا يمرّره بروكسي SOCKS5 أو HTTP. استخدم عقدة خروج Tailscale بدلًا من ذلك.",
+    "source": "b6571eb4920c"
+  },
+  "worker.proxied_copy_volume_own": {
+    "text": "يجب أن تكون وحدة تخزين النسخة عبر بروكسي خاصة بها (باسم …-p{proxy_id})، ولا تكون أبدًا وحدة تخزين الخدمة المباشرة",
+    "source": "efdd0b37e8b3"
   },
   "worker.proxy_needs_host_name_ipv4": {
     "text": "يحتاج البروكسي إلى اسم مضيف أو عنوان IPv4 وإلى منفذ",

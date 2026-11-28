@@ -783,9 +783,9 @@
     "text": "Le sessioni con chiave API non hanno preferenze da salvare",
     "source": "892f3ec33d1c"
   },
-  "api.asks_which_would_let_change": {
-    "text": "{name} richiede {risky}, che gli permetterebbe di modificare o aggirare il firewall del tunnel, quindi non può funzionare dietro un proxy.",
-    "source": "ae03dfcaf035"
+  "api.asks_reaches_past_namespace": {
+    "text": "{name} richiede {risky}, che va oltre qualsiasi namespace di rete, quindi non può funzionare dietro un proxy.",
+    "source": "810ee9249761"
   },
   "api.backup_file_no_longer_here": {
     "text": "Quel file di backup non è più qui. Sceglilo di nuovo.",
@@ -1207,13 +1207,13 @@
     "text": "Schema URL del worker non valido: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.keeps_data_host_folder": {
+    "text": "{name} conserva i suoi dati in una cartella dell'host, che una copia condividerebbe con l'originale.",
+    "source": "d64e73dcffe3"
+  },
   "api.keeps_data_volume_host_directory": {
     "text": "{name} conserva i dati in un volume o in una directory dell'host, che due copie condividerebbero.",
     "source": "93a2f3d9dd17"
-  },
-  "api.keeps_data_volume_host_directory_2": {
-    "text": "{name} conserva i dati in un volume o in una directory dell'host, che una copia via proxy condividerebbe.",
-    "source": "7e7c2ae4bfc8"
   },
   "api.keeps_no_wallet_seed": {
     "text": "{slug} non conserva alcuna frase seed del wallet",
@@ -1234,6 +1234,10 @@
   "api.language_must_auto_one": {
     "text": "language deve essere auto o uno tra: {i18n}",
     "source": "2dc01d947af8"
+  },
+  "api.lowers_isolation_tick_each": {
+    "text": "{name} comporta rischi aggiuntivi dietro un proxy. Spunta ogni riga dell'avvertenza per eseguirlo comunque.",
+    "source": "0d62d85fa4e9"
   },
   "api.missing_required_fields": {
     "text": "Campi obbligatori mancanti: {missing}",
@@ -1396,8 +1400,8 @@
     "source": "a94642d7dad4"
   },
   "api.publishes_port_host_which_proxied": {
-    "text": "{name} pubblica una porta sull'host, cosa che una copia via proxy non può fare.",
-    "source": "34f0c3ede0a6"
+    "text": "{name} ha bisogno di connessioni in entrata su una porta pubblicata. Queste arrivano a questa macchina, mai all'indirizzo del proxy, quindi non può funzionare dietro un proxy. Eseguilo invece direttamente sulla macchina.",
+    "source": "b026598d0205"
   },
   "api.publishes_port_host_which_two": {
     "text": "{name} pubblica una porta sull'host, che due copie non possono condividere.",
@@ -1442,6 +1446,10 @@
   "api.role_must_viewer_writer_owner": {
     "text": "Il ruolo deve essere viewer, writer o owner",
     "source": "ad8bea04738b"
+  },
+  "api.route_kept_needs_tick": {
+    "text": "{name} passa per un proxy che ora richiede prima la tua spunta. Nella sua pagina lascia il campo Percorso su Mantieni, spunta ogni riga sotto di esso e la macchina su cui gira, poi distribuiscilo di nuovo.",
+    "source": "92e43cab88f7"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route è un id di proxy, oppure 0 per l'IP del worker",
@@ -1567,6 +1575,14 @@
     "text": "{slug} funziona ancora su {names}. Rimuovilo da lì.",
     "source": "21326830b051"
   },
+  "api.terms_forbid_container": {
+    "text": "I termini di {name} vietano di eseguirlo in Docker, in una macchina virtuale o in un servizio di hosting, quindi CashPilot non lo esegue tramite un proxy.",
+    "source": "bb4eaad9630d"
+  },
+  "api.terms_forbid_container_source": {
+    "text": "I termini di {name} vietano di eseguirlo in Docker, in una macchina virtuale o in un servizio di hosting, quindi CashPilot non lo esegue tramite un proxy ({source}).",
+    "source": "09cc57cfda37"
+  },
   "api.terms_forbid_proxy": {
     "text": "I termini di {name} vietano di eseguirlo tramite un proxy o una VPN.",
     "source": "79691d0e4867"
@@ -1598,6 +1614,10 @@
   "api.two_passphrases_differ_type_again": {
     "text": "Le due passphrase sono diverse. Digitala di nuovo.",
     "source": "2a63c97e5840"
+  },
+  "api.udp_needs_tailscale": {
+    "text": "{name} trasmette il suo traffico via UDP, che un proxy SOCKS5 o HTTP non lascia passare. Usa invece un nodo di uscita Tailscale.",
+    "source": "a29d1e7f242c"
   },
   "api.unknown_architecture_use_one": {
     "text": "Architettura sconosciuta ''{value}'': usa una tra {families}",
@@ -1644,8 +1664,8 @@
     "source": "c61ffb6c4bee"
   },
   "api.uses_host_s_network_cannot": {
-    "text": "{name} usa la rete dell'host, quindi non si può spostare dietro un proxy.",
-    "source": "67d5a430a476"
+    "text": "{name} usa la rete dell'host stesso, mentre una copia via proxy ha una rete propria, quindi non può funzionare dietro un proxy. Eseguilo invece direttamente sulla macchina.",
+    "source": "d2a68923ddf1"
   },
   "api.uses_machine_s_gpu_which": {
     "text": "{name} usa la GPU di questa macchina, che due copie condividerebbero.",
@@ -1730,6 +1750,10 @@
   "api.worker_too_old_deploy_service": {
     "text": "Questo worker è troppo vecchio per distribuire un servizio tramite un proxy, oppure non ha un socket Docker. Aggiornalo prima.",
     "source": "3b867dab7607"
+  },
+  "api.worker_too_old_isolation": {
+    "text": "Questo worker è troppo vecchio per eseguire {name} dietro un proxy (un volume di dati proprio o un namespace proprio). Aggiornalo prima.",
+    "source": "4a45af15e4ec"
   },
   "api.worker_too_old_keep_seed": {
     "text": "Questo worker è troppo vecchio per conservare la seed nel file del nodo, quindi lì non c'è nulla da leggere. Aggiorna il worker, poi ridistribuisci il servizio.",
@@ -4035,6 +4059,30 @@
     "text": "Fonte: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.route.ack.account_risk": {
+    "text": "Il tuo account {name} potrebbe essere sospeso: i suoi termini vietano l'uso di proxy o VPN. I termini: {source}",
+    "source": "318defbc35c7"
+  },
+  "app.route.ack.net_admin": {
+    "text": "Ha NET_ADMIN, quindi può modificare la rete del proprio namespace. CashPilot gli assegna un namespace proprio, la cui unica via d'uscita è un gate che contiene il firewall del proxy. Resta comunque meno confinato di un servizio che non ce l'ha.",
+    "source": "236da6f8dfea"
+  },
+  "app.route.ack.net_raw": {
+    "text": "Ha NET_RAW, quindi può inviare pacchetti raw. Arrivano solo al suo gate, ma è meno confinato di un servizio che non ce l'ha.",
+    "source": "4e07a4595035"
+  },
+  "app.route.ack.no_inbound": {
+    "text": "Attende connessioni da internet. Dietro un proxy nessuno può raggiungerlo, quindi può guadagnare meno o niente.",
+    "source": "6f78bc653f31"
+  },
+  "app.route.ack.tun_device": {
+    "text": "Riceve il /dev/net/tun di questa macchina, per creare tunnel propri all'interno del suo namespace.",
+    "source": "36aa4a6a1470"
+  },
+  "app.route.ack_title": {
+    "text": "Dietro un proxy questo servizio comporta rischi aggiuntivi. Spunta ogni riga per eseguirlo comunque:",
+    "source": "f5c30c0fac68"
+  },
   "app.route.badge_title": {
     "text": "Funziona tramite uno dei tuoi proxy, mai dall'IP di questa macchina",
     "source": "61008d90e716"
@@ -4074,6 +4122,10 @@
   "app.route.through_exit": {
     "text": "Tramite {name}, uscita {exit}",
     "source": "b2a281eb8b91"
+  },
+  "app.route.udp_hint": {
+    "text": "Ha bisogno di UDP, quindi solo un nodo di uscita Tailscale può trasportarlo. Un proxy SOCKS5 o HTTP non può.",
+    "source": "104b6eac7d93"
   },
   "app.route.via_proxy": {
     "text": "via proxy",
@@ -6243,6 +6295,14 @@
     "text": "{slug} girerebbe con il runtime {runtime}, e il proxy del socket Docker consente solo {allowed_runtimes}. Il container in esecuzione non è stato toccato. Scegline uno in CASHPILOT_CONTAINER_RUNTIME o nelle sue eccezioni, oppure distribuisci senza un runtime.",
     "source": "eb650210983e"
   },
+  "err.proxies.copy_host_folder": {
+    "text": "Conserva i dati in una cartella dell'host, che una copia condividerebbe.",
+    "source": "a5db02732ffb"
+  },
+  "err.proxies.copy_volume_taken": {
+    "text": "Il servizio monta già un volume chiamato {volume}, il nome che riceverebbe la sua copia, quindi i due lo condividerebbero.",
+    "source": "97d4e7d767b8"
+  },
   "err.proxies.deployment_has_no_copy_cannot": {
     "text": "la sua distribuzione non ha {key}, quindi alla copia non se ne può assegnare uno proprio",
     "source": "ea0e55311d69"
@@ -6347,6 +6407,14 @@
     "text": "la sua copia non è ancora potuta passare nel tunnel condiviso del proxy",
     "source": "ab1c809d7ac6"
   },
+  "err.proxy_tunnel.could_not_hand_gate_address": {
+    "text": "Impossibile passare l'indirizzo del gate al container del tunnel",
+    "source": "3970732bd838"
+  },
+  "err.proxy_tunnel.could_not_hand_gate_settings": {
+    "text": "Impossibile passare le impostazioni del proxy al container del gate",
+    "source": "62126865ac9c"
+  },
   "err.proxy_tunnel.could_not_hand_proxy_settings": {
     "text": "Impossibile passare le impostazioni del proxy al container del tunnel",
     "source": "4127657dd011"
@@ -6423,6 +6491,10 @@
     "text": "Docker non ha rimosso {left}",
     "source": "1c63491b18fd"
   },
+  "err.proxy_tunnel.docker_did_not_stop_gate_down": {
+    "text": "Il gate di {name} è inattivo e Docker non ha fermato {name}, quindi non è stato riavviato. Riprova tra un minuto.",
+    "source": "b0087655bccc"
+  },
   "err.proxy_tunnel.docker_did_not_stop_settings": {
     "text": "Docker non ha arrestato {name}, quindi le sue impostazioni non sono state cambiate",
     "source": "c5fe8671b46a"
@@ -6434,6 +6506,14 @@
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "Nell'approvazione dell'avvio erano attesi gli ID Docker completi di tutte le copie.",
     "source": "c4f6013376bb"
+  },
+  "err.proxy_tunnel.gate_could_not_start": {
+    "text": "Il gate non è riuscito ad avviarsi: {detail}",
+    "source": "31c857dcdb02"
+  },
+  "err.proxy_tunnel.gate_got_no_address": {
+    "text": "Il gate non ha ricevuto alcun indirizzo sulla rete della sua copia",
+    "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
     "text": "{name} ha {held, select, devices {dispositivi dell'host} requests {richieste di dispositivi} gpu {una concessione GPU del catalogo} other {{caps}}}, che una copia via proxy non riceve mai, quindi non è stato spostato, e nemmeno nessun'altra copia del suo tunnel. Rimuovi {name}, poi distribuiscilo di nuovo da CashPilot se lo vuoi.",
@@ -6454,6 +6534,10 @@
   "err.proxy_tunnel.may_not_have_been_replaced": {
     "text": "{name} potrebbe non essere stato sostituito: il worker non è riuscito a registrare su disco che la distribuzione è andata a buon fine, né a chiedere a Docker se la copia precedente è ancora qui ({exc}). Il prossimo segnale di vita mantiene quella che è la copia.",
     "source": "dff145ffbeeb"
+  },
+  "err.proxy_tunnel.network_named_cashpilot_did_not": {
+    "text": "Una rete chiamata {name}, non creata da CashPilot, è d'intralcio",
+    "source": "0fa999060a6a"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "Nessuna copia via proxy di {slug} tramite il proxy {proxy_id} su questo worker",
@@ -6836,16 +6920,28 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.limits": {
-    "text": "Possono passare attraverso un proxy solo i servizi senza rete dell'host, porte, volumi o dispositivi.",
-    "source": "08205fa09df9"
+    "text": "Un servizio che usa la rete dell'host, pubblica porte, conserva dati in una cartella dell'host o richiede una GPU non può funzionare tramite un proxy. Ogni copia riceve volumi di dati propri.",
+    "source": "5daa49077888"
+  },
+  "fleet.copy.needs_failed": {
+    "text": "CashPilot non è riuscito a leggere ciò di cui questo servizio ha bisogno dietro questo proxy ({error}). La copia non può funzionare finché CashPilot non ci riesce.",
+    "source": "ff273e29f44f"
   },
   "fleet.copy.no_box": {
     "text": "Ancora nessuna macchina può eseguire copie via proxy",
     "source": "58c9c9007908"
   },
+  "fleet.copy.own_volume": {
+    "text": "Questa copia riceve volumi di dati propri ({names}). Il fornitore vede un nuovo dispositivo, non l'originale.",
+    "source": "23027881b096"
+  },
   "fleet.copy.proxy": {
     "text": "Proxy",
     "source": "a68ee4167406"
+  },
+  "fleet.copy.reduced": {
+    "text": "isolamento ridotto",
+    "source": "87d81440fbd5"
   },
   "fleet.copy.remove_confirm": {
     "text": "Rimuovere la copia via proxy di {slug}?",
@@ -6886,6 +6982,18 @@
   "fleet.copy.title": {
     "text": "Esegui una copia tramite un proxy",
     "source": "46858b903db2"
+  },
+  "fleet.copy.tripped": {
+    "text": "Il watchdog del suo tunnel l'ha fermata: il firewall del tunnel è cambiato, oppure del traffico è uscito dall'IP di questa stessa macchina. Resta ferma finché non la avvii.",
+    "source": "42fd16164cb9"
+  },
+  "fleet.copy.withdraw": {
+    "text": "Ritira",
+    "source": "164546a9c548"
+  },
+  "fleet.copy.withdraw_hint": {
+    "text": "«Ritira» rimuove questa copia. I suoi volumi di dati restano, quindi la copia mantiene la sua identità se la aggiungi di nuovo.",
+    "source": "36f9d8d2c7c0"
   },
   "fleet.costs.bad_price": {
     "text": "Questo non è un prezzo per kWh",
@@ -10207,29 +10315,57 @@
     "text": "I container privilegiati non sono consentiti",
     "source": "a02ea20417c4"
   },
+  "worker.proxied_copy_ack_account_risk": {
+    "text": "I termini di {slug} vietano l'uso di proxy o VPN e l'account può essere sospeso per questo; il suo proprietario deve prima prenderne atto. Una dashboard più vecchia di questo worker non può chiedere questa spunta: aggiorna la dashboard, poi spunta lì.",
+    "source": "3866ed50b9a0"
+  },
+  "worker.proxied_copy_ack_caps": {
+    "text": "Una copia via proxy ha {caps} solo se il suo proprietario ne prende atto",
+    "source": "14251bad2901"
+  },
+  "worker.proxied_copy_ack_no_inbound": {
+    "text": "Dietro un proxy nessuno raggiunge le porte in entrata di questo servizio; il suo proprietario deve prima prenderne atto",
+    "source": "9f9f189bf3a0"
+  },
+  "worker.proxied_copy_ack_tun": {
+    "text": "Una copia via proxy riceve /dev/net/tun solo se il suo proprietario ne prende atto",
+    "source": "3ed478c881df"
+  },
   "worker.proxied_copy_cannot_hold_could": {
-    "text": "Una copia via proxy non può avere {risky}: potrebbe modificare o aggirare il firewall del suo tunnel",
-    "source": "c9c6482e8742"
+    "text": "Una copia via proxy non può avere {risky}: va oltre qualsiasi namespace di rete",
+    "source": "994ccfc48e5b"
   },
   "worker.proxied_copy_cannot_publish_ports": {
-    "text": "Una copia via proxy non può pubblicare porte, montare volumi o scegliere la propria rete: vive dentro il suo tunnel",
-    "source": "88887b64b307"
+    "text": "Una copia via proxy non può pubblicare porte né scegliere la propria rete: vive all'interno del suo tunnel",
+    "source": "28fdaabd4fca"
   },
   "worker.proxied_copy_gets_no_gpu": {
     "text": "Una copia via proxy non riceve alcuna GPU",
     "source": "bb3a5654876c"
   },
   "worker.proxied_copy_gets_no_host": {
-    "text": "Una copia via proxy non riceve dispositivi dell'host",
-    "source": "e7dfc9991c58"
+    "text": "Una copia via proxy non riceve dispositivi dell'host, tranne /dev/net/tun",
+    "source": "e529682ccb36"
   },
   "worker.proxied_copy_has_no_instance": {
     "text": "Una copia via proxy non ha un numero di istanza",
     "source": "9adabd8a0686"
   },
+  "worker.proxied_copy_named_volumes_only": {
+    "text": "Una copia via proxy conserva i dati solo in volumi con nome, mai in una cartella dell'host",
+    "source": "efb74c0e9568"
+  },
   "worker.proxied_copy_operation_failed": {
     "text": "L'operazione sulla copia via proxy non è riuscita",
     "source": "0689b44cc356"
+  },
+  "worker.proxied_copy_udp_needs_tailscale": {
+    "text": "Questo servizio trasmette il suo traffico via UDP, che un proxy SOCKS5 o HTTP non lascia passare. Usa invece un nodo di uscita Tailscale.",
+    "source": "b6571eb4920c"
+  },
+  "worker.proxied_copy_volume_own": {
+    "text": "Il volume di una copia via proxy deve essere solo suo (chiamato …-p{proxy_id}), mai quello del servizio diretto",
+    "source": "efdd0b37e8b3"
   },
   "worker.proxy_needs_host_name_ipv4": {
     "text": "Un proxy richiede un nome host o un indirizzo IPv4 e una porta",

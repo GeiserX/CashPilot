@@ -783,9 +783,9 @@
     "text": "Sessies met een API-sleutel hebben geen voorkeuren om op te slaan",
     "source": "892f3ec33d1c"
   },
-  "api.asks_which_would_let_change": {
-    "text": "{name} vraagt om {risky}, waarmee het de firewall van de tunnel zou kunnen wijzigen of omzeilen, dus het kan niet achter een proxy draaien.",
-    "source": "ae03dfcaf035"
+  "api.asks_reaches_past_namespace": {
+    "text": "{name} vraagt om {risky}, wat buiten elke netwerknamespace reikt, dus het kan niet achter een proxy draaien.",
+    "source": "810ee9249761"
   },
   "api.backup_file_no_longer_here": {
     "text": "Dat back-upbestand is er niet meer. Kies het opnieuw.",
@@ -1207,13 +1207,13 @@
     "text": "Ongeldig URL-schema voor de worker: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.keeps_data_host_folder": {
+    "text": "{name} bewaart zijn gegevens in een map op de host, die een kopie met het origineel zou delen.",
+    "source": "d64e73dcffe3"
+  },
   "api.keeps_data_volume_host_directory": {
     "text": "{name} bewaart gegevens in een volume of hostmap, die twee kopieën zouden delen.",
     "source": "93a2f3d9dd17"
-  },
-  "api.keeps_data_volume_host_directory_2": {
-    "text": "{name} bewaart gegevens in een volume of hostmap, die een proxy-kopie zou delen.",
-    "source": "7e7c2ae4bfc8"
   },
   "api.keeps_no_wallet_seed": {
     "text": "{slug} bewaart geen wallet-herstelzin",
@@ -1234,6 +1234,10 @@
   "api.language_must_auto_one": {
     "text": "language moet auto zijn of een van: {i18n}",
     "source": "2dc01d947af8"
+  },
+  "api.lowers_isolation_tick_each": {
+    "text": "{name} brengt achter een proxy extra risico met zich mee. Vink elke regel van de waarschuwing aan om het toch te laten draaien.",
+    "source": "0d62d85fa4e9"
   },
   "api.missing_required_fields": {
     "text": "Verplichte velden ontbreken: {missing}",
@@ -1396,8 +1400,8 @@
     "source": "a94642d7dad4"
   },
   "api.publishes_port_host_which_proxied": {
-    "text": "{name} publiceert een poort op de host, wat een proxy-kopie niet kan.",
-    "source": "34f0c3ede0a6"
+    "text": "{name} heeft inkomende verbindingen nodig op een gepubliceerde poort. Die komen bij deze machine aan, nooit bij het adres van de proxy, dus het kan niet achter een proxy werken. Draai het in plaats daarvan rechtstreeks op de machine.",
+    "source": "b026598d0205"
   },
   "api.publishes_port_host_which_two": {
     "text": "{name} publiceert een poort op de host, die twee kopieën niet kunnen delen.",
@@ -1442,6 +1446,10 @@
   "api.role_must_viewer_writer_owner": {
     "text": "De rol moet viewer, writer of owner zijn",
     "source": "ad8bea04738b"
+  },
+  "api.route_kept_needs_tick": {
+    "text": "{name} draait via een proxy die nu eerst je vinkje nodig heeft. Laat op de bijbehorende pagina het veld Route op Behouden staan, vink elke regel eronder aan en ook de machine waarop het draait, en rol daarna opnieuw uit.",
+    "source": "92e43cab88f7"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route is een proxy-id, of 0 voor het eigen IP-adres van de worker",
@@ -1567,6 +1575,14 @@
     "text": "{slug} draait nog op {names}. Verwijder het daar.",
     "source": "21326830b051"
   },
+  "api.terms_forbid_container": {
+    "text": "De voorwaarden van {name} verbieden het in Docker, een virtuele machine of een hostingdienst te draaien, dus CashPilot draait het niet via een proxy.",
+    "source": "bb4eaad9630d"
+  },
+  "api.terms_forbid_container_source": {
+    "text": "De voorwaarden van {name} verbieden het in Docker, een virtuele machine of een hostingdienst te draaien, dus CashPilot draait het niet via een proxy ({source}).",
+    "source": "09cc57cfda37"
+  },
   "api.terms_forbid_proxy": {
     "text": "De voorwaarden van {name} verbieden het via een proxy of VPN te draaien.",
     "source": "79691d0e4867"
@@ -1598,6 +1614,10 @@
   "api.two_passphrases_differ_type_again": {
     "text": "De twee wachtwoordzinnen verschillen. Typ hem opnieuw.",
     "source": "2a63c97e5840"
+  },
+  "api.udp_needs_tailscale": {
+    "text": "{name} stuurt zijn verkeer over UDP, dat een SOCKS5- of HTTP-proxy niet doorlaat. Gebruik in plaats daarvan een Tailscale-exitnode.",
+    "source": "a29d1e7f242c"
   },
   "api.unknown_architecture_use_one": {
     "text": "Onbekende architectuur ''{value}'': gebruik een van {families}",
@@ -1644,8 +1664,8 @@
     "source": "c61ffb6c4bee"
   },
   "api.uses_host_s_network_cannot": {
-    "text": "{name} gebruikt het netwerk van de host, dus het kan niet achter een proxy worden gezet.",
-    "source": "67d5a430a476"
+    "text": "{name} gebruikt het eigen netwerk van de host, en een proxy-kopie heeft een eigen netwerk, dus het kan niet achter een proxy draaien. Draai het in plaats daarvan rechtstreeks op de machine.",
+    "source": "d2a68923ddf1"
   },
   "api.uses_machine_s_gpu_which": {
     "text": "{name} gebruikt de GPU van deze machine, die twee kopieën zouden delen.",
@@ -1730,6 +1750,10 @@
   "api.worker_too_old_deploy_service": {
     "text": "Deze worker is te oud om een dienst via een proxy uit te rollen, of heeft geen Docker-socket. Werk hem eerst bij.",
     "source": "3b867dab7607"
+  },
+  "api.worker_too_old_isolation": {
+    "text": "Deze worker is te oud om {name} achter een proxy te draaien (een eigen datavolume of een eigen namespace). Werk hem eerst bij.",
+    "source": "4a45af15e4ec"
   },
   "api.worker_too_old_keep_seed": {
     "text": "Deze worker is te oud om de herstelzin in het eigen bestand van de node te bewaren, dus daar valt niets te lezen. Werk de worker bij en rol de dienst daarna opnieuw uit.",
@@ -4035,6 +4059,30 @@
     "text": "Bron: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.route.ack.account_risk": {
+    "text": "Je {name}-account kan worden geschorst: de voorwaarden verbieden een proxy of VPN. De voorwaarden: {source}",
+    "source": "318defbc35c7"
+  },
+  "app.route.ack.net_admin": {
+    "text": "Het heeft NET_ADMIN, dus het kan het netwerk van zijn eigen namespace wijzigen. CashPilot geeft het een eigen namespace waarvan de enige uitweg een gate is die de firewall van de proxy bevat. Het is nog steeds minder afgeschermd dan een dienst zonder die bevoegdheid.",
+    "source": "236da6f8dfea"
+  },
+  "app.route.ack.net_raw": {
+    "text": "Het heeft NET_RAW, dus het kan ruwe pakketten versturen. Die bereiken alleen zijn gate, maar het is minder afgeschermd dan een dienst zonder die bevoegdheid.",
+    "source": "4e07a4595035"
+  },
+  "app.route.ack.no_inbound": {
+    "text": "Het wacht op verbindingen vanaf het internet. Achter een proxy kan niemand het bereiken, dus het kan minder of niets verdienen.",
+    "source": "6f78bc653f31"
+  },
+  "app.route.ack.tun_device": {
+    "text": "Het krijgt /dev/net/tun van deze machine, om binnen zijn namespace eigen tunnels te maken.",
+    "source": "36aa4a6a1470"
+  },
+  "app.route.ack_title": {
+    "text": "Achter een proxy brengt deze dienst extra risico met zich mee. Vink elke regel aan om de dienst toch te laten draaien:",
+    "source": "f5c30c0fac68"
+  },
   "app.route.badge_title": {
     "text": "Draait via een van je proxy's, nooit vanaf het eigen IP-adres van deze machine",
     "source": "61008d90e716"
@@ -4074,6 +4122,10 @@
   "app.route.through_exit": {
     "text": "Via {name}, uitgang {exit}",
     "source": "b2a281eb8b91"
+  },
+  "app.route.udp_hint": {
+    "text": "Het heeft UDP nodig, dus alleen een Tailscale-exitnode kan het verkeer dragen. Een SOCKS5- of HTTP-proxy kan dat niet.",
+    "source": "104b6eac7d93"
   },
   "app.route.via_proxy": {
     "text": "via proxy",
@@ -6243,6 +6295,14 @@
     "text": "{slug} zou draaien onder de runtime {runtime}, en de Docker-socketproxy staat alleen {allowed_runtimes} toe. De draaiende container is niet aangeraakt. Kies een daarvan in CASHPILOT_CONTAINER_RUNTIME of de overrides ervan, of rol uit zonder runtime.",
     "source": "eb650210983e"
   },
+  "err.proxies.copy_host_folder": {
+    "text": "Het bewaart gegevens in een map op de host, die een kopie zou delen.",
+    "source": "a5db02732ffb"
+  },
+  "err.proxies.copy_volume_taken": {
+    "text": "De dienst koppelt al een volume met de naam {volume}, de naam die zijn kopie zou krijgen, dus de twee zouden het delen.",
+    "source": "97d4e7d767b8"
+  },
   "err.proxies.deployment_has_no_copy_cannot": {
     "text": "de uitrol heeft geen {key}, dus de kopie kan er geen eigen krijgen",
     "source": "ea0e55311d69"
@@ -6347,6 +6407,14 @@
     "text": "de kopie kon nog niet naar de gedeelde tunnel van de proxy worden verplaatst",
     "source": "ab1c809d7ac6"
   },
+  "err.proxy_tunnel.could_not_hand_gate_address": {
+    "text": "Kon het adres van de gate niet aan de tunnelcontainer doorgeven",
+    "source": "3970732bd838"
+  },
+  "err.proxy_tunnel.could_not_hand_gate_settings": {
+    "text": "Kon de proxyinstellingen niet aan de gatecontainer doorgeven",
+    "source": "62126865ac9c"
+  },
   "err.proxy_tunnel.could_not_hand_proxy_settings": {
     "text": "Kon de proxy-instellingen niet aan de tunnelcontainer doorgeven",
     "source": "4127657dd011"
@@ -6423,6 +6491,10 @@
     "text": "Docker heeft {left} niet verwijderd",
     "source": "1c63491b18fd"
   },
+  "err.proxy_tunnel.docker_did_not_stop_gate_down": {
+    "text": "De gate van {name} is uitgevallen en Docker heeft {name} niet gestopt, dus het is niet opnieuw gestart. Probeer het over een minuut opnieuw.",
+    "source": "b0087655bccc"
+  },
   "err.proxy_tunnel.docker_did_not_stop_settings": {
     "text": "Docker heeft {name} niet gestopt, dus de instellingen zijn niet gewijzigd",
     "source": "c5fe8671b46a"
@@ -6434,6 +6506,14 @@
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "Volledige Docker-id's verwacht voor alle kopieën in de goedkeuring voor Starten.",
     "source": "c4f6013376bb"
+  },
+  "err.proxy_tunnel.gate_could_not_start": {
+    "text": "De gate kon niet starten: {detail}",
+    "source": "31c857dcdb02"
+  },
+  "err.proxy_tunnel.gate_got_no_address": {
+    "text": "De gate kreeg geen adres op het netwerk van zijn kopie",
+    "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
     "text": "{name} heeft {held, select, devices {hostapparaten} requests {apparaatverzoeken} gpu {een GPU-toekenning uit de catalogus} other {{caps}}}, wat een proxy-kopie nooit krijgt, dus hij is niet verplaatst, en ook geen andere kopie in zijn tunnel. Verwijder {name} en rol hem daarna opnieuw uit vanuit CashPilot als je hem wilt.",
@@ -6454,6 +6534,10 @@
   "err.proxy_tunnel.may_not_have_been_replaced": {
     "text": "{name} is misschien niet vervangen: de worker kon niet op schijf vastleggen dat de uitrol is gelukt, en Docker ook niet vragen of de vorige kopie er nog is ({exc}). Het volgende levenssignaal houdt de kopie die de echte is.",
     "source": "dff145ffbeeb"
+  },
+  "err.proxy_tunnel.network_named_cashpilot_did_not": {
+    "text": "Een netwerk met de naam {name} dat CashPilot niet heeft gemaakt, zit in de weg",
+    "source": "0fa999060a6a"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "Geen proxy-kopie van {slug} via proxy {proxy_id} op deze worker",
@@ -6836,16 +6920,28 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.limits": {
-    "text": "Alleen diensten zonder hostnetwerk, poorten, volumes of apparaten kunnen via een proxy draaien.",
-    "source": "08205fa09df9"
+    "text": "Een dienst die het netwerk van de host gebruikt, poorten publiceert, gegevens in een map op de host bewaart of een GPU nodig heeft, kan niet via een proxy draaien. Elke kopie krijgt eigen datavolumes.",
+    "source": "5daa49077888"
+  },
+  "fleet.copy.needs_failed": {
+    "text": "CashPilot kon niet lezen wat deze dienst achter deze proxy nodig heeft ({error}). De kopie kan pas draaien als dat lukt.",
+    "source": "ff273e29f44f"
   },
   "fleet.copy.no_box": {
     "text": "Nog geen enkele machine kan proxy-kopieën draaien",
     "source": "58c9c9007908"
   },
+  "fleet.copy.own_volume": {
+    "text": "Deze kopie krijgt eigen datavolumes ({names}). De aanbieder ziet een nieuw apparaat, niet het origineel.",
+    "source": "23027881b096"
+  },
   "fleet.copy.proxy": {
     "text": "Proxy",
     "source": "a68ee4167406"
+  },
+  "fleet.copy.reduced": {
+    "text": "verminderde isolatie",
+    "source": "87d81440fbd5"
   },
   "fleet.copy.remove_confirm": {
     "text": "De proxy-kopie van {slug} verwijderen?",
@@ -6886,6 +6982,18 @@
   "fleet.copy.title": {
     "text": "Een kopie via een proxy draaien",
     "source": "46858b903db2"
+  },
+  "fleet.copy.tripped": {
+    "text": "De watchdog van zijn tunnel heeft hem gestopt: de firewall van de tunnel is gewijzigd, of er ging verkeer weg via het eigen IP-adres van deze machine. Hij blijft gestopt tot je hem start.",
+    "source": "42fd16164cb9"
+  },
+  "fleet.copy.withdraw": {
+    "text": "Intrekken",
+    "source": "164546a9c548"
+  },
+  "fleet.copy.withdraw_hint": {
+    "text": "Intrekken verwijdert deze kopie. Zijn datavolumes blijven bestaan, dus de kopie behoudt zijn identiteit als je hem opnieuw toevoegt.",
+    "source": "36f9d8d2c7c0"
   },
   "fleet.costs.bad_price": {
     "text": "Dat is geen prijs per kWh",
@@ -10207,29 +10315,57 @@
     "text": "Geprivilegieerde containers zijn niet toegestaan",
     "source": "a02ea20417c4"
   },
+  "worker.proxied_copy_ack_account_risk": {
+    "text": "De voorwaarden van {slug} verbieden een proxy of VPN, en het account kan daardoor worden geschorst; de eigenaar moet dat eerst bevestigen. Een dashboard dat ouder is dan deze worker kan niet om dat vinkje vragen: werk het dashboard bij en vink het daar aan.",
+    "source": "3866ed50b9a0"
+  },
+  "worker.proxied_copy_ack_caps": {
+    "text": "Een proxy-kopie krijgt {caps} alleen als de eigenaar dat bevestigt",
+    "source": "14251bad2901"
+  },
+  "worker.proxied_copy_ack_no_inbound": {
+    "text": "Achter een proxy bereikt niemand de inkomende poorten van deze dienst; de eigenaar moet dat eerst bevestigen",
+    "source": "9f9f189bf3a0"
+  },
+  "worker.proxied_copy_ack_tun": {
+    "text": "Een proxy-kopie krijgt /dev/net/tun alleen als de eigenaar dat bevestigt",
+    "source": "3ed478c881df"
+  },
   "worker.proxied_copy_cannot_hold_could": {
-    "text": "Een proxy-kopie mag {risky} niet hebben: daarmee zou hij de firewall van zijn tunnel kunnen wijzigen of omzeilen",
-    "source": "c9c6482e8742"
+    "text": "Een proxy-kopie kan {risky} niet hebben: dat reikt buiten elke netwerknamespace",
+    "source": "994ccfc48e5b"
   },
   "worker.proxied_copy_cannot_publish_ports": {
-    "text": "Een proxy-kopie kan geen poorten publiceren, geen volumes koppelen en geen netwerk kiezen: hij leeft in zijn tunnel",
-    "source": "88887b64b307"
+    "text": "Een proxy-kopie kan geen poorten publiceren of zijn netwerk kiezen: hij draait binnen zijn tunnel",
+    "source": "28fdaabd4fca"
   },
   "worker.proxied_copy_gets_no_gpu": {
     "text": "Een proxy-kopie krijgt geen GPU",
     "source": "bb3a5654876c"
   },
   "worker.proxied_copy_gets_no_host": {
-    "text": "Een proxy-kopie krijgt geen apparaten van de host",
-    "source": "e7dfc9991c58"
+    "text": "Een proxy-kopie krijgt geen apparaten van de host behalve /dev/net/tun",
+    "source": "e529682ccb36"
   },
   "worker.proxied_copy_has_no_instance": {
     "text": "Een proxy-kopie heeft geen instantienummer",
     "source": "9adabd8a0686"
   },
+  "worker.proxied_copy_named_volumes_only": {
+    "text": "Een proxy-kopie bewaart gegevens alleen in benoemde volumes, nooit in een map op de host",
+    "source": "efb74c0e9568"
+  },
   "worker.proxied_copy_operation_failed": {
     "text": "De bewerking op de proxy-kopie is mislukt",
     "source": "0689b44cc356"
+  },
+  "worker.proxied_copy_udp_needs_tailscale": {
+    "text": "Deze dienst stuurt zijn verkeer over UDP, dat een SOCKS5- of HTTP-proxy niet doorlaat. Gebruik in plaats daarvan een Tailscale-exitnode.",
+    "source": "b6571eb4920c"
+  },
+  "worker.proxied_copy_volume_own": {
+    "text": "Het volume van een proxy-kopie moet een eigen volume zijn (met de naam …-p{proxy_id}), nooit dat van de directe dienst",
+    "source": "efdd0b37e8b3"
   },
   "worker.proxy_needs_host_name_ipv4": {
     "text": "Een proxy heeft een hostnaam of IPv4-adres en een poort nodig",

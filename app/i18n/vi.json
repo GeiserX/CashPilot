@@ -783,9 +783,9 @@
     "text": "Phiên dùng khóa API không có tùy chọn nào để lưu",
     "source": "892f3ec33d1c"
   },
-  "api.asks_which_would_let_change": {
-    "text": "{name} yêu cầu {risky}, thứ sẽ cho phép nó thay đổi hoặc vượt qua tường lửa của đường hầm, nên nó không thể chạy sau proxy.",
-    "source": "ae03dfcaf035"
+  "api.asks_reaches_past_namespace": {
+    "text": "{name} yêu cầu {risky}, quyền này vượt ra ngoài mọi namespace mạng, nên dịch vụ không thể chạy sau proxy.",
+    "source": "810ee9249761"
   },
   "api.backup_file_no_longer_here": {
     "text": "Tệp sao lưu đó không còn ở đây nữa. Hãy chọn lại.",
@@ -1207,13 +1207,13 @@
     "text": "Lược đồ URL worker không hợp lệ: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.keeps_data_host_folder": {
+    "text": "{name} lưu dữ liệu trong một thư mục trên máy chủ, và bản sao sẽ dùng chung thư mục đó với bản gốc.",
+    "source": "d64e73dcffe3"
+  },
   "api.keeps_data_volume_host_directory": {
     "text": "{name} lưu dữ liệu trong một volume hoặc thư mục máy chủ, mà hai bản sao sẽ dùng chung.",
     "source": "93a2f3d9dd17"
-  },
-  "api.keeps_data_volume_host_directory_2": {
-    "text": "{name} lưu dữ liệu trong một volume hoặc thư mục máy chủ, mà một bản sao qua proxy sẽ dùng chung.",
-    "source": "7e7c2ae4bfc8"
   },
   "api.keeps_no_wallet_seed": {
     "text": "{slug} không lưu seed ví nào",
@@ -1234,6 +1234,10 @@
   "api.language_must_auto_one": {
     "text": "language phải là auto hoặc một trong: {i18n}",
     "source": "2dc01d947af8"
+  },
+  "api.lowers_isolation_tick_each": {
+    "text": "{name} có thêm rủi ro khi chạy sau proxy. Hãy đánh dấu từng dòng của cảnh báo để vẫn chạy nó.",
+    "source": "0d62d85fa4e9"
   },
   "api.missing_required_fields": {
     "text": "Thiếu các trường bắt buộc: {missing}",
@@ -1396,8 +1400,8 @@
     "source": "a94642d7dad4"
   },
   "api.publishes_port_host_which_proxied": {
-    "text": "{name} công bố một cổng trên máy chủ, điều mà bản sao qua proxy không làm được.",
-    "source": "34f0c3ede0a6"
+    "text": "{name} cần nhận kết nối đến trên một cổng đã công bố. Các kết nối đó đến máy này, không bao giờ đến địa chỉ của proxy, nên dịch vụ không thể hoạt động sau proxy. Thay vào đó, hãy chạy trực tiếp trên máy.",
+    "source": "b026598d0205"
   },
   "api.publishes_port_host_which_two": {
     "text": "{name} công bố một cổng trên máy chủ, mà hai bản sao không thể dùng chung.",
@@ -1442,6 +1446,10 @@
   "api.role_must_viewer_writer_owner": {
     "text": "Vai trò phải là viewer, writer hoặc owner",
     "source": "ad8bea04738b"
+  },
+  "api.route_kept_needs_tick": {
+    "text": "{name} chạy qua một proxy mà giờ cần bạn đánh dấu trước. Trên trang của nó, hãy để ô Tuyến ở Giữ, đánh dấu từng dòng bên dưới ô đó và máy mà nó chạy trên đó, rồi triển khai một lần nữa.",
+    "source": "92e43cab88f7"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route là ID của proxy, hoặc 0 cho IP riêng của worker",
@@ -1567,6 +1575,14 @@
     "text": "{slug} vẫn chạy trên {names}. Hãy gỡ nó ở đó.",
     "source": "21326830b051"
   },
+  "api.terms_forbid_container": {
+    "text": "Điều khoản của {name} cấm chạy dịch vụ trong Docker, máy ảo hoặc dịch vụ hosting, nên CashPilot không chạy dịch vụ này qua proxy.",
+    "source": "bb4eaad9630d"
+  },
+  "api.terms_forbid_container_source": {
+    "text": "Điều khoản của {name} cấm chạy dịch vụ trong Docker, máy ảo hoặc dịch vụ hosting, nên CashPilot không chạy dịch vụ này qua proxy ({source}).",
+    "source": "09cc57cfda37"
+  },
   "api.terms_forbid_proxy": {
     "text": "Điều khoản của {name} cấm chạy nó qua proxy hoặc VPN.",
     "source": "79691d0e4867"
@@ -1598,6 +1614,10 @@
   "api.two_passphrases_differ_type_again": {
     "text": "Hai cụm mật khẩu không khớp. Hãy nhập lại.",
     "source": "2a63c97e5840"
+  },
+  "api.udp_needs_tailscale": {
+    "text": "{name} truyền lưu lượng qua UDP, loại mà proxy SOCKS5 hoặc HTTP không cho đi qua. Thay vào đó, hãy dùng một exit node Tailscale.",
+    "source": "a29d1e7f242c"
   },
   "api.unknown_architecture_use_one": {
     "text": "Kiến trúc không xác định “{value}”: hãy dùng một trong {families}",
@@ -1644,8 +1664,8 @@
     "source": "c61ffb6c4bee"
   },
   "api.uses_host_s_network_cannot": {
-    "text": "{name} dùng mạng của máy chủ, nên không thể chuyển nó ra sau proxy.",
-    "source": "67d5a430a476"
+    "text": "{name} dùng chính mạng của máy chủ, còn bản sao qua proxy có mạng riêng, nên dịch vụ không thể chạy sau proxy. Thay vào đó, hãy chạy trực tiếp trên máy.",
+    "source": "d2a68923ddf1"
   },
   "api.uses_machine_s_gpu_which": {
     "text": "{name} dùng GPU của máy này, mà hai bản sao sẽ dùng chung.",
@@ -1730,6 +1750,10 @@
   "api.worker_too_old_deploy_service": {
     "text": "Worker này quá cũ để triển khai dịch vụ qua proxy, hoặc không có Docker socket. Hãy cập nhật nó trước.",
     "source": "3b867dab7607"
+  },
+  "api.worker_too_old_isolation": {
+    "text": "Worker này quá cũ để chạy {name} sau proxy (volume dữ liệu riêng, hoặc namespace riêng). Hãy cập nhật worker trước.",
+    "source": "4a45af15e4ec"
   },
   "api.worker_too_old_keep_seed": {
     "text": "Worker này quá cũ để lưu seed trong tệp riêng của nút, nên không có gì để đọc ở đó. Hãy cập nhật worker, rồi triển khai lại dịch vụ.",
@@ -4035,6 +4059,30 @@
     "text": "Nguồn: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.route.ack.account_risk": {
+    "text": "Tài khoản {name} của bạn có thể bị đình chỉ: điều khoản của dịch vụ này cấm dùng proxy hoặc VPN. Điều khoản: {source}",
+    "source": "318defbc35c7"
+  },
+  "app.route.ack.net_admin": {
+    "text": "Dịch vụ có NET_ADMIN, nên có thể thay đổi mạng trong namespace của chính nó. CashPilot cấp cho dịch vụ một namespace riêng, có lối ra duy nhất là một cổng kiểm soát giữ tường lửa của proxy. Dù vậy, dịch vụ vẫn ít bị kiềm chế hơn một dịch vụ không có quyền này.",
+    "source": "236da6f8dfea"
+  },
+  "app.route.ack.net_raw": {
+    "text": "Dịch vụ có NET_RAW, nên có thể gửi gói tin thô. Các gói tin chỉ đến được cổng kiểm soát của nó, nhưng dịch vụ vẫn ít bị kiềm chế hơn một dịch vụ không có quyền này.",
+    "source": "4e07a4595035"
+  },
+  "app.route.ack.no_inbound": {
+    "text": "Dịch vụ chờ kết nối từ internet. Sau proxy không ai kết nối được đến nó, nên dịch vụ có thể kiếm được ít hơn hoặc không kiếm được gì.",
+    "source": "6f78bc653f31"
+  },
+  "app.route.ack.tun_device": {
+    "text": "Dịch vụ được cấp /dev/net/tun của máy này, để tạo đường hầm riêng bên trong namespace của nó.",
+    "source": "36aa4a6a1470"
+  },
+  "app.route.ack_title": {
+    "text": "Khi chạy sau proxy, dịch vụ này có thêm rủi ro. Hãy đánh dấu từng dòng để vẫn chạy nó:",
+    "source": "f5c30c0fac68"
+  },
   "app.route.badge_title": {
     "text": "Chạy qua một trong các proxy của bạn, không bao giờ từ IP riêng của máy này",
     "source": "61008d90e716"
@@ -4074,6 +4122,10 @@
   "app.route.through_exit": {
     "text": "Qua {name}, lối ra {exit}",
     "source": "b2a281eb8b91"
+  },
+  "app.route.udp_hint": {
+    "text": "Dịch vụ cần UDP, nên chỉ exit node Tailscale mới truyền được. Proxy SOCKS5 hoặc HTTP thì không.",
+    "source": "104b6eac7d93"
   },
   "app.route.via_proxy": {
     "text": "qua proxy",
@@ -6243,6 +6295,14 @@
     "text": "{slug} sẽ chạy dưới runtime {runtime}, và Docker socket proxy chỉ cho phép {allowed_runtimes}. Container đang chạy không bị động đến. Hãy chọn một trong số đó trong CASHPILOT_CONTAINER_RUNTIME hoặc các ghi đè của nó, hoặc triển khai không dùng runtime.",
     "source": "eb650210983e"
   },
+  "err.proxies.copy_host_folder": {
+    "text": "Dịch vụ lưu dữ liệu trong một thư mục trên máy chủ, và bản sao sẽ dùng chung thư mục đó.",
+    "source": "a5db02732ffb"
+  },
+  "err.proxies.copy_volume_taken": {
+    "text": "Dịch vụ đã gắn một volume tên {volume}, đúng tên mà bản sao sẽ nhận, nên cả hai sẽ dùng chung volume đó.",
+    "source": "97d4e7d767b8"
+  },
   "err.proxies.deployment_has_no_copy_cannot": {
     "text": "lần triển khai của nó không có {key}, nên không thể cấp cho bản sao một giá trị riêng",
     "source": "ea0e55311d69"
@@ -6347,6 +6407,14 @@
     "text": "bản sao của nó chưa thể chuyển vào đường hầm dùng chung của proxy",
     "source": "ab1c809d7ac6"
   },
+  "err.proxy_tunnel.could_not_hand_gate_address": {
+    "text": "Không thể chuyển địa chỉ của cổng kiểm soát cho container đường hầm",
+    "source": "3970732bd838"
+  },
+  "err.proxy_tunnel.could_not_hand_gate_settings": {
+    "text": "Không thể chuyển cài đặt proxy cho container cổng kiểm soát",
+    "source": "62126865ac9c"
+  },
   "err.proxy_tunnel.could_not_hand_proxy_settings": {
     "text": "Không thể chuyển thiết lập proxy cho container đường hầm",
     "source": "4127657dd011"
@@ -6423,6 +6491,10 @@
     "text": "Docker không xóa {left}",
     "source": "1c63491b18fd"
   },
+  "err.proxy_tunnel.docker_did_not_stop_gate_down": {
+    "text": "Cổng kiểm soát của {name} đã ngừng hoạt động và Docker không dừng {name}, nên {name} không được khởi động lại. Hãy thử lại sau một phút.",
+    "source": "b0087655bccc"
+  },
   "err.proxy_tunnel.docker_did_not_stop_settings": {
     "text": "Docker không dừng {name}, nên thiết lập của nó không thay đổi",
     "source": "c5fe8671b46a"
@@ -6434,6 +6506,14 @@
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "Cần ID Docker đầy đủ của tất cả bản sao trong phê duyệt Khởi động.",
     "source": "c4f6013376bb"
+  },
+  "err.proxy_tunnel.gate_could_not_start": {
+    "text": "Không thể khởi động cổng kiểm soát: {detail}",
+    "source": "31c857dcdb02"
+  },
+  "err.proxy_tunnel.gate_got_no_address": {
+    "text": "Cổng kiểm soát không nhận được địa chỉ trên mạng của bản sao",
+    "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
     "text": "{name} chứa {held, select, devices {thiết bị của máy chủ} requests {yêu cầu thiết bị} gpu {một quyền GPU của danh mục} other {{caps}}}, thứ mà một bản sao qua proxy không bao giờ được cấp, nên nó không được di chuyển, và mọi bản sao khác trong đường hầm của nó cũng vậy. Hãy gỡ {name}, rồi triển khai lại từ CashPilot nếu bạn muốn dùng nó.",
@@ -6454,6 +6534,10 @@
   "err.proxy_tunnel.may_not_have_been_replaced": {
     "text": "{name} có thể chưa được thay thế: worker không ghi lại được lên đĩa rằng lần triển khai đã thành công, cũng không hỏi được Docker liệu bản sao trước đó còn ở đây không ({exc}). Tín hiệu hoạt động tiếp theo sẽ giữ lại container nào đúng là bản sao.",
     "source": "dff145ffbeeb"
+  },
+  "err.proxy_tunnel.network_named_cashpilot_did_not": {
+    "text": "Một mạng tên {name} không do CashPilot tạo đang gây cản trở",
+    "source": "0fa999060a6a"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "Không có bản sao qua proxy nào của {slug} qua proxy {proxy_id} trên worker này",
@@ -6836,16 +6920,28 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.limits": {
-    "text": "Chỉ những dịch vụ không dùng mạng host, cổng, volume hoặc thiết bị mới có thể chạy qua proxy.",
-    "source": "08205fa09df9"
+    "text": "Dịch vụ dùng mạng của máy chủ, công bố cổng, lưu dữ liệu trong thư mục trên máy chủ hoặc cần GPU thì không thể chạy qua proxy. Mỗi bản sao có volume dữ liệu riêng.",
+    "source": "5daa49077888"
+  },
+  "fleet.copy.needs_failed": {
+    "text": "CashPilot không đọc được những gì dịch vụ này cần khi chạy sau proxy này ({error}). Bản sao không thể chạy cho đến khi đọc được.",
+    "source": "ff273e29f44f"
   },
   "fleet.copy.no_box": {
     "text": "Chưa có máy nào chạy được bản sao qua proxy",
     "source": "58c9c9007908"
   },
+  "fleet.copy.own_volume": {
+    "text": "Bản sao này có volume dữ liệu riêng ({names}). Nhà cung cấp thấy một thiết bị mới, không phải bản gốc.",
+    "source": "23027881b096"
+  },
   "fleet.copy.proxy": {
     "text": "Proxy",
     "source": "a68ee4167406"
+  },
+  "fleet.copy.reduced": {
+    "text": "cách ly bị giảm",
+    "source": "87d81440fbd5"
   },
   "fleet.copy.remove_confirm": {
     "text": "Gỡ bản sao qua proxy của {slug}?",
@@ -6886,6 +6982,18 @@
   "fleet.copy.title": {
     "text": "Chạy một bản sao qua proxy",
     "source": "46858b903db2"
+  },
+  "fleet.copy.tripped": {
+    "text": "Bộ giám sát của đường hầm đã dừng bản sao: tường lửa của đường hầm đã thay đổi, hoặc lưu lượng đi ra từ chính IP của máy này. Bản sao sẽ ở trạng thái dừng cho đến khi bạn khởi động nó.",
+    "source": "42fd16164cb9"
+  },
+  "fleet.copy.withdraw": {
+    "text": "Thu hồi",
+    "source": "164546a9c548"
+  },
+  "fleet.copy.withdraw_hint": {
+    "text": "Thu hồi sẽ xóa bản sao này. Các volume dữ liệu của nó được giữ lại, nên bản sao giữ nguyên danh tính nếu bạn thêm lại.",
+    "source": "36f9d8d2c7c0"
   },
   "fleet.costs.bad_price": {
     "text": "Đó không phải là giá mỗi kWh",
@@ -10207,29 +10315,57 @@
     "text": "Không cho phép container đặc quyền",
     "source": "a02ea20417c4"
   },
+  "worker.proxied_copy_ack_account_risk": {
+    "text": "Điều khoản của {slug} cấm dùng proxy hoặc VPN và có thể đình chỉ tài khoản của dịch vụ này; chủ sở hữu tài khoản phải xác nhận điều đó trước. Một bảng điều khiển cũ hơn worker này không thể yêu cầu đánh dấu đó: hãy cập nhật bảng điều khiển, rồi đánh dấu ở đó.",
+    "source": "3866ed50b9a0"
+  },
+  "worker.proxied_copy_ack_caps": {
+    "text": "Bản sao qua proxy chỉ có {caps} khi chủ sở hữu xác nhận điều đó",
+    "source": "14251bad2901"
+  },
+  "worker.proxied_copy_ack_no_inbound": {
+    "text": "Sau proxy, không ai kết nối được đến các cổng nhận kết nối của dịch vụ này; chủ sở hữu phải xác nhận điều đó trước",
+    "source": "9f9f189bf3a0"
+  },
+  "worker.proxied_copy_ack_tun": {
+    "text": "Bản sao qua proxy chỉ được cấp /dev/net/tun khi chủ sở hữu xác nhận điều đó",
+    "source": "3ed478c881df"
+  },
   "worker.proxied_copy_cannot_hold_could": {
-    "text": "Bản sao qua proxy không thể giữ {risky}: nó có thể thay đổi hoặc vượt qua tường lửa của đường hầm",
-    "source": "c9c6482e8742"
+    "text": "Bản sao qua proxy không thể có {risky}: quyền này vượt ra ngoài mọi namespace mạng",
+    "source": "994ccfc48e5b"
   },
   "worker.proxied_copy_cannot_publish_ports": {
-    "text": "Bản sao qua proxy không thể ánh xạ cổng, gắn volume hoặc chọn mạng của nó: nó nằm bên trong đường hầm của nó",
-    "source": "88887b64b307"
+    "text": "Bản sao qua proxy không thể công bố cổng hoặc chọn mạng: nó nằm bên trong đường hầm của mình",
+    "source": "28fdaabd4fca"
   },
   "worker.proxied_copy_gets_no_gpu": {
     "text": "Bản sao qua proxy không được cấp GPU",
     "source": "bb3a5654876c"
   },
   "worker.proxied_copy_gets_no_host": {
-    "text": "Bản sao qua proxy không được cấp thiết bị của máy chủ",
-    "source": "e7dfc9991c58"
+    "text": "Bản sao qua proxy không được cấp thiết bị nào của máy chủ ngoài /dev/net/tun",
+    "source": "e529682ccb36"
   },
   "worker.proxied_copy_has_no_instance": {
     "text": "Bản sao qua proxy không có số thứ tự bản",
     "source": "9adabd8a0686"
   },
+  "worker.proxied_copy_named_volumes_only": {
+    "text": "Bản sao qua proxy chỉ lưu dữ liệu trong volume có tên, không bao giờ trong thư mục trên máy chủ",
+    "source": "efb74c0e9568"
+  },
   "worker.proxied_copy_operation_failed": {
     "text": "Thao tác trên bản sao qua proxy thất bại",
     "source": "0689b44cc356"
+  },
+  "worker.proxied_copy_udp_needs_tailscale": {
+    "text": "Dịch vụ này truyền lưu lượng qua UDP, loại mà proxy SOCKS5 hoặc HTTP không cho đi qua. Thay vào đó, hãy dùng một exit node Tailscale.",
+    "source": "b6571eb4920c"
+  },
+  "worker.proxied_copy_volume_own": {
+    "text": "Volume của bản sao qua proxy phải là của riêng nó (tên …-p{proxy_id}), không bao giờ là của dịch vụ chạy trực tiếp",
+    "source": "efdd0b37e8b3"
   },
   "worker.proxy_needs_host_name_ipv4": {
     "text": "Một proxy cần tên máy chủ hoặc địa chỉ IPv4 và một cổng",

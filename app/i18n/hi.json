@@ -783,9 +783,9 @@
     "text": "API कुंजी वाले सेशन में सहेजने के लिए कोई प्राथमिकताएँ नहीं होतीं",
     "source": "892f3ec33d1c"
   },
-  "api.asks_which_would_let_change": {
-    "text": "{name} {risky} माँगता है, जिससे वह टनल के फ़ायरवॉल को बदल या बायपास कर सकता है, इसलिए यह प्रॉक्सी के पीछे नहीं चल सकता।",
-    "source": "ae03dfcaf035"
+  "api.asks_reaches_past_namespace": {
+    "text": "{name} को {risky} चाहिए, जो किसी भी नेटवर्क नेमस्पेस की सीमा से बाहर पहुँचता है, इसलिए यह प्रॉक्सी के पीछे नहीं चल सकता।",
+    "source": "810ee9249761"
   },
   "api.backup_file_no_longer_here": {
     "text": "वह बैकअप फ़ाइल अब यहाँ नहीं है। उसे फिर से चुनें।",
@@ -1207,13 +1207,13 @@
     "text": "अमान्य वर्कर URL स्कीम: {scheme}",
     "source": "5f2a43782014"
   },
+  "api.keeps_data_host_folder": {
+    "text": "{name} अपना डेटा होस्ट के एक फ़ोल्डर में रखता है, जिसे कॉपी मूल के साथ साझा करेगी।",
+    "source": "d64e73dcffe3"
+  },
   "api.keeps_data_volume_host_directory": {
     "text": "{name} डेटा को वॉल्यूम या होस्ट डायरेक्टरी में रखता है, जिसे दो कॉपियाँ साझा करेंगी।",
     "source": "93a2f3d9dd17"
-  },
-  "api.keeps_data_volume_host_directory_2": {
-    "text": "{name} डेटा को वॉल्यूम या होस्ट डायरेक्टरी में रखता है, जिसे प्रॉक्सी कॉपी साझा करेगी।",
-    "source": "7e7c2ae4bfc8"
   },
   "api.keeps_no_wallet_seed": {
     "text": "{slug} कोई वॉलेट सीड नहीं रखता",
@@ -1234,6 +1234,10 @@
   "api.language_must_auto_one": {
     "text": "language auto या इनमें से एक होनी चाहिए: {i18n}",
     "source": "2dc01d947af8"
+  },
+  "api.lowers_isolation_tick_each": {
+    "text": "प्रॉक्सी के पीछे {name} में अतिरिक्त जोखिम है। फिर भी इसे चलाने के लिए चेतावनी की हर पंक्ति पर टिक करें।",
+    "source": "0d62d85fa4e9"
   },
   "api.missing_required_fields": {
     "text": "ज़रूरी फ़ील्ड नहीं हैं: {missing}",
@@ -1396,8 +1400,8 @@
     "source": "a94642d7dad4"
   },
   "api.publishes_port_host_which_proxied": {
-    "text": "{name} होस्ट पर एक पोर्ट प्रकाशित करता है, जो प्रॉक्सी कॉपी नहीं कर सकती।",
-    "source": "34f0c3ede0a6"
+    "text": "{name} को एक प्रकाशित पोर्ट पर आने वाले कनेक्शन चाहिए। वे इस मशीन तक पहुँचते हैं, प्रॉक्सी के पते तक कभी नहीं, इसलिए यह प्रॉक्सी के पीछे काम नहीं कर सकता। इसके बजाय इसे सीधे मशीन पर चलाएँ।",
+    "source": "b026598d0205"
   },
   "api.publishes_port_host_which_two": {
     "text": "{name} होस्ट पर एक पोर्ट प्रकाशित करता है, जिसे दो कॉपियाँ साझा नहीं कर सकतीं।",
@@ -1442,6 +1446,10 @@
   "api.role_must_viewer_writer_owner": {
     "text": "भूमिका viewer, writer या owner होनी चाहिए",
     "source": "ad8bea04738b"
+  },
+  "api.route_kept_needs_tick": {
+    "text": "{name} एक ऐसी प्रॉक्सी के ज़रिए चलता है जिसके लिए अब पहले आपका टिक ज़रूरी है। इसके पेज पर रूट फ़ील्ड को “हर मशीन का मौजूदा रूट रखें” पर ही रहने दें, उसके नीचे की हर पंक्ति पर और उस मशीन पर टिक करें जिस पर यह चलता है, फिर दोबारा डिप्लॉय करें।",
+    "source": "92e43cab88f7"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route एक प्रॉक्सी ID है, या वर्कर के अपने IP के लिए 0",
@@ -1567,6 +1575,14 @@
     "text": "{slug} अब भी {names} पर चल रहा है। इसके बजाय इसे वहीं से हटाएँ।",
     "source": "21326830b051"
   },
+  "api.terms_forbid_container": {
+    "text": "{name} की शर्तें इसे Docker, वर्चुअल मशीन या होस्टिंग सेवा में चलाने से मना करती हैं, इसलिए CashPilot इसे प्रॉक्सी के ज़रिए नहीं चलाता।",
+    "source": "bb4eaad9630d"
+  },
+  "api.terms_forbid_container_source": {
+    "text": "{name} की शर्तें इसे Docker, वर्चुअल मशीन या होस्टिंग सेवा में चलाने से मना करती हैं, इसलिए CashPilot इसे प्रॉक्सी के ज़रिए नहीं चलाता ({source})।",
+    "source": "09cc57cfda37"
+  },
   "api.terms_forbid_proxy": {
     "text": "{name} की शर्तें इसे प्रॉक्सी या VPN के ज़रिए चलाने से मना करती हैं।",
     "source": "79691d0e4867"
@@ -1598,6 +1614,10 @@
   "api.two_passphrases_differ_type_again": {
     "text": "दोनों पासफ़्रेज़ अलग हैं। इसे फिर से टाइप करें।",
     "source": "2a63c97e5840"
+  },
+  "api.udp_needs_tailscale": {
+    "text": "{name} अपना ट्रैफ़िक UDP पर भेजता है, जिसे SOCKS5 या HTTP प्रॉक्सी आगे नहीं भेजता। इसके बजाय Tailscale एग्ज़िट नोड का उपयोग करें।",
+    "source": "a29d1e7f242c"
   },
   "api.unknown_architecture_use_one": {
     "text": "अज्ञात आर्किटेक्चर \"{value}\": इनमें से एक इस्तेमाल करें: {families}",
@@ -1644,8 +1664,8 @@
     "source": "c61ffb6c4bee"
   },
   "api.uses_host_s_network_cannot": {
-    "text": "{name} होस्ट का नेटवर्क इस्तेमाल करता है, इसलिए इसे प्रॉक्सी के पीछे नहीं ले जाया जा सकता।",
-    "source": "67d5a430a476"
+    "text": "{name} होस्ट के अपने नेटवर्क का उपयोग करता है, और प्रॉक्सी कॉपी का अपना अलग नेटवर्क होता है, इसलिए यह प्रॉक्सी के पीछे नहीं चल सकता। इसके बजाय इसे सीधे मशीन पर चलाएँ।",
+    "source": "d2a68923ddf1"
   },
   "api.uses_machine_s_gpu_which": {
     "text": "{name} इस मशीन का GPU इस्तेमाल करता है, जिसे दो कॉपियाँ साझा करेंगी।",
@@ -1730,6 +1750,10 @@
   "api.worker_too_old_deploy_service": {
     "text": "यह वर्कर प्रॉक्सी के ज़रिए सेवा डिप्लॉय करने के लिए बहुत पुराना है, या इसके पास Docker सॉकेट नहीं है। पहले इसे अपडेट करें।",
     "source": "3b867dab7607"
+  },
+  "api.worker_too_old_isolation": {
+    "text": "यह वर्कर {name} को प्रॉक्सी के पीछे चलाने के लिए बहुत पुराना है (इसका अपना डेटा वॉल्यूम, या अपना अलग नेमस्पेस)। पहले इसे अपडेट करें।",
+    "source": "4a45af15e4ec"
   },
   "api.worker_too_old_keep_seed": {
     "text": "यह वर्कर सीड को नोड की अपनी फ़ाइल में रखने के लिए बहुत पुराना है, इसलिए वहाँ पढ़ने को कुछ नहीं है। वर्कर को अपडेट करें, फिर सेवा को फिर से डिप्लॉय करें।",
@@ -4035,6 +4059,30 @@
     "text": "स्रोत: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.route.ack.account_risk": {
+    "text": "आपका {name} खाता निलंबित हो सकता है: उसकी शर्तें प्रॉक्सी या VPN की मनाही करती हैं। शर्तें: {source}",
+    "source": "318defbc35c7"
+  },
+  "app.route.ack.net_admin": {
+    "text": "इसके पास NET_ADMIN है, इसलिए यह अपने नेमस्पेस का नेटवर्क बदल सकता है। CashPilot इसे इसका अपना अलग नेमस्पेस देता है, जिससे बाहर जाने का एकमात्र रास्ता एक गेट है जिसमें प्रॉक्सी का फ़ायरवॉल होता है। फिर भी यह उस सेवा से कम सीमित है जिसके पास यह नहीं है।",
+    "source": "236da6f8dfea"
+  },
+  "app.route.ack.net_raw": {
+    "text": "इसके पास NET_RAW है, इसलिए यह रॉ पैकेट भेज सकता है। वे केवल इसके गेट तक पहुँचते हैं, लेकिन यह उस सेवा से कम सीमित है जिसके पास यह नहीं है।",
+    "source": "4e07a4595035"
+  },
+  "app.route.ack.no_inbound": {
+    "text": "यह इंटरनेट से आने वाले कनेक्शन का इंतज़ार करता है। प्रॉक्सी के पीछे कोई इस तक नहीं पहुँच सकता, इसलिए इसकी कमाई कम हो सकती है या बिल्कुल नहीं हो सकती।",
+    "source": "6f78bc653f31"
+  },
+  "app.route.ack.tun_device": {
+    "text": "इसे इस मशीन का /dev/net/tun मिलता है, ताकि यह अपने नेमस्पेस के अंदर अपनी खुद की टनल बना सके।",
+    "source": "36aa4a6a1470"
+  },
+  "app.route.ack_title": {
+    "text": "प्रॉक्सी के पीछे इस सेवा में अतिरिक्त जोखिम है। फिर भी इसे चलाने के लिए हर पंक्ति पर टिक करें:",
+    "source": "f5c30c0fac68"
+  },
   "app.route.badge_title": {
     "text": "आपकी किसी प्रॉक्सी के ज़रिए चलता है, कभी इस मशीन के अपने IP से नहीं",
     "source": "61008d90e716"
@@ -4074,6 +4122,10 @@
   "app.route.through_exit": {
     "text": "{name} के ज़रिए, निकास {exit}",
     "source": "b2a281eb8b91"
+  },
+  "app.route.udp_hint": {
+    "text": "इसे UDP चाहिए, इसलिए केवल Tailscale एग्ज़िट नोड ही इसका ट्रैफ़िक ले जा सकता है। SOCKS5 या HTTP प्रॉक्सी नहीं ले जा सकता।",
+    "source": "104b6eac7d93"
   },
   "app.route.via_proxy": {
     "text": "प्रॉक्सी के ज़रिए",
@@ -6243,6 +6295,14 @@
     "text": "{slug} {runtime} रनटाइम में चलेगा, और Docker सॉकेट प्रॉक्सी सिर्फ़ {allowed_runtimes} की अनुमति देता है। चल रहे कंटेनर को छुआ नहीं गया। CASHPILOT_CONTAINER_RUNTIME या उसके ओवरराइड में इनमें से कोई एक चुनें, या बिना रनटाइम के डिप्लॉय करें।",
     "source": "eb650210983e"
   },
+  "err.proxies.copy_host_folder": {
+    "text": "यह डेटा होस्ट के एक फ़ोल्डर में रखता है, जिसे कॉपी साझा करेगी।",
+    "source": "a5db02732ffb"
+  },
+  "err.proxies.copy_volume_taken": {
+    "text": "यह सेवा पहले से {volume} नाम का वॉल्यूम माउंट करती है, जो नाम इसकी कॉपी को मिलेगा, इसलिए दोनों उसे साझा करेंगी।",
+    "source": "97d4e7d767b8"
+  },
   "err.proxies.deployment_has_no_copy_cannot": {
     "text": "इसके डिप्लॉयमेंट में कोई {key} नहीं है, इसलिए कॉपी को अपना अलग मान नहीं दिया जा सकता",
     "source": "ea0e55311d69"
@@ -6347,6 +6407,14 @@
     "text": "इसकी कॉपी अभी प्रॉक्सी के साझा टनल में नहीं जा सकी",
     "source": "ab1c809d7ac6"
   },
+  "err.proxy_tunnel.could_not_hand_gate_address": {
+    "text": "गेट का पता टनल कंटेनर को नहीं दिया जा सका",
+    "source": "3970732bd838"
+  },
+  "err.proxy_tunnel.could_not_hand_gate_settings": {
+    "text": "प्रॉक्सी सेटिंग्स गेट कंटेनर को नहीं दी जा सकीं",
+    "source": "62126865ac9c"
+  },
   "err.proxy_tunnel.could_not_hand_proxy_settings": {
     "text": "प्रॉक्सी सेटिंग्स टनल कंटेनर को नहीं दी जा सकीं",
     "source": "4127657dd011"
@@ -6423,6 +6491,10 @@
     "text": "Docker ने {left} को नहीं हटाया",
     "source": "1c63491b18fd"
   },
+  "err.proxy_tunnel.docker_did_not_stop_gate_down": {
+    "text": "{name} का गेट बंद है और Docker ने {name} को नहीं रोका, इसलिए इसे फिर से शुरू नहीं किया गया। एक मिनट में फिर से कोशिश करें।",
+    "source": "b0087655bccc"
+  },
   "err.proxy_tunnel.docker_did_not_stop_settings": {
     "text": "Docker ने {name} को बंद नहीं किया, इसलिए उसकी सेटिंग्स नहीं बदली गईं",
     "source": "c5fe8671b46a"
@@ -6434,6 +6506,14 @@
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "Start स्वीकृति में सभी कॉपियों की पूरी Docker ID अपेक्षित थीं।",
     "source": "c4f6013376bb"
+  },
+  "err.proxy_tunnel.gate_could_not_start": {
+    "text": "गेट शुरू नहीं हो सका: {detail}",
+    "source": "31c857dcdb02"
+  },
+  "err.proxy_tunnel.gate_got_no_address": {
+    "text": "गेट को उसकी कॉपी के नेटवर्क पर कोई पता नहीं मिला",
+    "source": "423923318c41"
   },
   "err.proxy_tunnel.holds_which_proxied_copy_never": {
     "text": "{name} के पास {held, select, devices {होस्ट डिवाइस} requests {डिवाइस अनुरोध} gpu {कैटलॉग की GPU अनुमति} other {{caps}}} है, जो किसी प्रॉक्सी कॉपी को कभी नहीं मिलती, इसलिए इसे नहीं ले जाया गया, और न ही इसके टनल की किसी दूसरी कॉपी को। {name} को हटाएँ, फिर अगर आप चाहें तो इसे CashPilot से फिर से डिप्लॉय करें।",
@@ -6454,6 +6534,10 @@
   "err.proxy_tunnel.may_not_have_been_replaced": {
     "text": "{name} शायद बदला नहीं गया: वर्कर न तो डिस्क पर दर्ज कर सका कि डिप्लॉय पूरा हुआ, न ही Docker से पूछ सका कि पिछली कॉपी अभी भी यहाँ है या नहीं ({exc})। अगली हार्टबीट उसे रखती है जो भी असली कॉपी है।",
     "source": "dff145ffbeeb"
+  },
+  "err.proxy_tunnel.network_named_cashpilot_did_not": {
+    "text": "{name} नाम का एक नेटवर्क, जिसे CashPilot ने नहीं बनाया, रास्ते में बाधा है",
+    "source": "0fa999060a6a"
   },
   "err.proxy_tunnel.no_proxied_copy_through_proxy": {
     "text": "इस वर्कर पर प्रॉक्सी {proxy_id} के ज़रिए {slug} की कोई प्रॉक्सी कॉपी नहीं है",
@@ -6836,16 +6920,28 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.limits": {
-    "text": "सिर्फ़ वही सेवाएँ प्रॉक्सी के ज़रिए चल सकती हैं जिनमें host networking, पोर्ट, वॉल्यूम या डिवाइस न हों।",
-    "source": "08205fa09df9"
+    "text": "जो सेवा होस्ट के नेटवर्क का उपयोग करती है, पोर्ट प्रकाशित करती है, डेटा होस्ट फ़ोल्डर में रखती है या जिसे GPU चाहिए, वह प्रॉक्सी के ज़रिए नहीं चल सकती। हर कॉपी को अपने खुद के डेटा वॉल्यूम मिलते हैं।",
+    "source": "5daa49077888"
+  },
+  "fleet.copy.needs_failed": {
+    "text": "CashPilot यह नहीं पढ़ सका कि इस प्रॉक्सी के पीछे इस सेवा को क्या चाहिए ({error})। जब तक यह पढ़ा नहीं जा सकता, कॉपी नहीं चल सकती।",
+    "source": "ff273e29f44f"
   },
   "fleet.copy.no_box": {
     "text": "अभी कोई भी मशीन प्रॉक्सी कॉपी नहीं चला सकती",
     "source": "58c9c9007908"
   },
+  "fleet.copy.own_volume": {
+    "text": "इस कॉपी को अपने खुद के डेटा वॉल्यूम मिलते हैं ({names})। प्रदाता को एक नया डिवाइस दिखता है, मूल वाला नहीं।",
+    "source": "23027881b096"
+  },
   "fleet.copy.proxy": {
     "text": "प्रॉक्सी",
     "source": "a68ee4167406"
+  },
+  "fleet.copy.reduced": {
+    "text": "कम पृथक्करण",
+    "source": "87d81440fbd5"
   },
   "fleet.copy.remove_confirm": {
     "text": "{slug} की प्रॉक्सी कॉपी हटाएँ?",
@@ -6886,6 +6982,18 @@
   "fleet.copy.title": {
     "text": "प्रॉक्सी के ज़रिए कॉपी चलाएँ",
     "source": "46858b903db2"
+  },
+  "fleet.copy.tripped": {
+    "text": "इसकी टनल के वॉचडॉग ने इसे रोक दिया: टनल का फ़ायरवॉल बदल गया, या ट्रैफ़िक इस मशीन के अपने IP से बाहर गया। जब तक आप इसे शुरू नहीं करते, यह रुका रहेगा।",
+    "source": "42fd16164cb9"
+  },
+  "fleet.copy.withdraw": {
+    "text": "वापस लें",
+    "source": "164546a9c548"
+  },
+  "fleet.copy.withdraw_hint": {
+    "text": "वापस लें इस कॉपी को हटा देता है। इसके डेटा वॉल्यूम बने रहते हैं, इसलिए अगर आप इसे फिर से जोड़ते हैं तो कॉपी की पहचान बनी रहती है।",
+    "source": "36f9d8d2c7c0"
   },
   "fleet.costs.bad_price": {
     "text": "यह प्रति kWh की कीमत नहीं है",
@@ -10207,29 +10315,57 @@
     "text": "Privileged कंटेनरों की अनुमति नहीं है",
     "source": "a02ea20417c4"
   },
+  "worker.proxied_copy_ack_account_risk": {
+    "text": "{slug} की शर्तें प्रॉक्सी या VPN की मनाही करती हैं और उसका खाता निलंबित कर सकती हैं; उसके स्वामी को पहले इसे स्वीकार करना होगा। इस वर्कर से पुराना डैशबोर्ड वह टिक नहीं माँग सकता: डैशबोर्ड अपडेट करें, फिर वहाँ टिक करें।",
+    "source": "3866ed50b9a0"
+  },
+  "worker.proxied_copy_ack_caps": {
+    "text": "प्रॉक्सी कॉपी के पास {caps} केवल तभी होता है जब उसका स्वामी इसे स्वीकार करता है",
+    "source": "14251bad2901"
+  },
+  "worker.proxied_copy_ack_no_inbound": {
+    "text": "प्रॉक्सी के पीछे इस सेवा के इनबाउंड पोर्ट तक कोई नहीं पहुँचता; इसके स्वामी को पहले इसे स्वीकार करना होगा",
+    "source": "9f9f189bf3a0"
+  },
+  "worker.proxied_copy_ack_tun": {
+    "text": "प्रॉक्सी कॉपी को /dev/net/tun केवल तभी मिलता है जब उसका स्वामी इसे स्वीकार करता है",
+    "source": "3ed478c881df"
+  },
   "worker.proxied_copy_cannot_hold_could": {
-    "text": "प्रॉक्सी कॉपी {risky} नहीं रख सकती: इससे वह अपने टनल का फ़ायरवॉल बदल या बायपास कर सकती है",
-    "source": "c9c6482e8742"
+    "text": "प्रॉक्सी कॉपी के पास {risky} नहीं हो सकता: यह किसी भी नेटवर्क नेमस्पेस की सीमा से बाहर पहुँचता है",
+    "source": "994ccfc48e5b"
   },
   "worker.proxied_copy_cannot_publish_ports": {
-    "text": "प्रॉक्सी कॉपी पोर्ट पब्लिश नहीं कर सकती, वॉल्यूम माउंट नहीं कर सकती या अपना नेटवर्क नहीं चुन सकती: वह अपने टनल के अंदर रहती है",
-    "source": "88887b64b307"
+    "text": "प्रॉक्सी कॉपी पोर्ट प्रकाशित नहीं कर सकती या अपना नेटवर्क नहीं चुन सकती: यह अपनी टनल के अंदर रहती है",
+    "source": "28fdaabd4fca"
   },
   "worker.proxied_copy_gets_no_gpu": {
     "text": "प्रॉक्सी कॉपी को कोई GPU नहीं मिलता",
     "source": "bb3a5654876c"
   },
   "worker.proxied_copy_gets_no_host": {
-    "text": "प्रॉक्सी कॉपी को होस्ट का कोई डिवाइस नहीं मिलता",
-    "source": "e7dfc9991c58"
+    "text": "प्रॉक्सी कॉपी को /dev/net/tun के अलावा कोई होस्ट डिवाइस नहीं मिलता",
+    "source": "e529682ccb36"
   },
   "worker.proxied_copy_has_no_instance": {
     "text": "प्रॉक्सी कॉपी का कोई इंस्टेंस नंबर नहीं होता",
     "source": "9adabd8a0686"
   },
+  "worker.proxied_copy_named_volumes_only": {
+    "text": "प्रॉक्सी कॉपी डेटा केवल नामित वॉल्यूम में रखती है, कभी होस्ट फ़ोल्डर में नहीं",
+    "source": "efb74c0e9568"
+  },
   "worker.proxied_copy_operation_failed": {
     "text": "प्रॉक्सी कॉपी की कार्रवाई विफल रही",
     "source": "0689b44cc356"
+  },
+  "worker.proxied_copy_udp_needs_tailscale": {
+    "text": "यह सेवा अपना ट्रैफ़िक UDP पर भेजती है, जिसे SOCKS5 या HTTP प्रॉक्सी आगे नहीं भेजता। इसके बजाय Tailscale एग्ज़िट नोड का उपयोग करें।",
+    "source": "b6571eb4920c"
+  },
+  "worker.proxied_copy_volume_own": {
+    "text": "प्रॉक्सी कॉपी का वॉल्यूम उसका अपना होना चाहिए (नाम …-p{proxy_id}), सीधी सेवा का कभी नहीं",
+    "source": "efdd0b37e8b3"
   },
   "worker.proxy_needs_host_name_ipv4": {
     "text": "प्रॉक्सी को एक होस्ट नाम या IPv4 पता और एक पोर्ट चाहिए",
