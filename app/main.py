@@ -1518,6 +1518,10 @@ async def _push_alert(
         local = await _obligations_now()
     if not notify_prefs.should_push(kind, local, urgent=urgent):
         logger.info("Not pushing the %s alert for %s: Settings > Notifications holds it back", kind, subject)
+        if kind == "worker":
+            # Nothing was pushed, so the floor armed at spawn must not hold back
+            # the next outage of this box, which the settings may let through.
+            _worker_last_offline_push.pop(subject, None)
         return True
     try:
         delivered = await notify.send(title, message, kind=kind, subject=subject)
