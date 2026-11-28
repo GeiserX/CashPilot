@@ -89,6 +89,17 @@ def _alerts_in_english():
 
 
 @pytest.fixture(autouse=True)
+def _default_notification_settings():
+    """A test that saves Settings > Notifications changes what later pushes do; put the defaults back."""
+    yield
+    import sys
+
+    prefs = sys.modules.get("app.notify_prefs")
+    if prefs is not None:
+        prefs.set_current(prefs.defaults())
+
+
+@pytest.fixture(autouse=True)
 def _worker_deploy_inventory(request, monkeypatch):
     """Most controller tests mock the deploy transport and have no live worker inventory."""
     if request.node.get_closest_marker("real_worker_deploy_inventory"):

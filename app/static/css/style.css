@@ -1672,22 +1672,134 @@ section { margin-bottom: 28px; }
 .attn-clear::before { content: ''; width: 10px; height: 10px; background: var(--success); }
 .attention-quiet .block-head { border-bottom: none; }
 
-/* ----- Money waiting (reuses the attention rows) ----- */
+/* ----- Money waiting (reuses the attention rows) -----
+   The panel is a size container, so a row lays out by the room it has.
+   Wide (> 1000 px of panel): tag | service | text, with the action line under
+   the text. Narrower: tag and service on one line, the text and the action
+   line under both, so the line gets the full width. A phone (<= 600 px) moves
+   Snooze and Mute into More, which opens in the flow and covers nothing. */
 .money-waiting[hidden] { display: none; }
-.mw-why { display: flex; flex-direction: column; gap: 2px; }
+.money-waiting { container: mw / inline-size; }
+.mw-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; }
+.mw-head-link { font-size: var(--fs-2); color: var(--text-secondary); text-underline-offset: 3px; }
+.mw-head-link:hover { color: var(--text-primary); }
+.mw-scope { font-size: var(--fs-2); color: var(--text-muted); margin: 6px 0 2px; }
+.money-waiting .attn-list { --mw-open-w: 0px; --mw-answer-w: 0px; }
+.attn-row.mw-row {
+  grid-template-columns: minmax(92px, max-content) minmax(120px, 150px) minmax(0, 1fr);
+  grid-template-areas: "tag svc main"; align-items: start; padding: 10px 0 10px 10px;
+}
+.mw-row > .attn-tag { grid-area: tag; padding-top: 2px; }
+.mw-row > .attn-what { grid-area: svc; }
+.mw-main { grid-area: main; display: flex; flex-direction: column; gap: 2px; min-width: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
 .mw-title { color: var(--text-primary); }
 .mw-when { font-family: var(--font-mono); font-size: var(--fs-2); }
-.mw-loss { font-size: var(--fs-2); color: var(--text-muted); }
-.mw-how summary { cursor: pointer; font-size: var(--fs-2); color: var(--text-secondary); }
-.mw-how { font-size: var(--fs-2); color: var(--text-secondary); }
-.mw-more { position: relative; }
-.mw-more summary { list-style: none; }
-.mw-more summary::-webkit-details-marker { display: none; }
-.mw-menu {
-  position: absolute; right: 0; z-index: 20; display: flex; flex-direction: column; align-items: stretch; gap: 4px;
-  min-width: 200px; padding: 6px; background: var(--bg-card); border: 1px solid var(--border-color);
+.mw-loss { font-size: var(--fs-2); color: var(--text-muted); max-width: 90ch; }
+.mw-nb { white-space: nowrap; }
+/* How, then the rules link, on one line in that order. An open How puts its
+   text on the next line, so the link never moves (display: contents on the
+   details; an older browser shows the text beside the link instead). */
+.mw-meta { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 16px; align-items: baseline; font-size: var(--fs-2); }
+.mw-meta > .mw-how { display: contents; }
+.mw-meta > .mw-how > summary { grid-column: 1; grid-row: 1; width: max-content; cursor: pointer; color: var(--text-secondary); }
+.mw-meta > .mw-how[open]::details-content { display: contents; }
+.mw-meta > .mw-how > .mw-how-body { grid-column: 1 / -1; grid-row: 2; max-width: 90ch; padding: 2px 0 2px 10px; border-left: 1px solid var(--border-light); margin-top: 3px; }
+.mw-meta > .mw-rules { grid-column: 2; grid-row: 1; }
+.mw-meta > .mw-rules:first-child { grid-column: 1 / -1; }
+.mw-rules { color: var(--text-secondary); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.mw-rules:hover { color: var(--text-primary); text-decoration-color: currentColor; }
+.mw-rules .mw-host { color: var(--text-primary); }
+.mw-rules .mw-date { white-space: nowrap; }
+/* The action line. Open and the answer sit in cells as wide as the widest of
+   their kind (set by the script), so Done, Snooze and Mute line up. A group
+   never breaks apart. */
+.mw-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 6px; margin-top: 8px; min-width: 0; }
+.mw-bar > * { flex: none; }
+.mw-bar .btn { white-space: nowrap; }
+.mw-c-open { min-width: var(--mw-open-w); }
+.mw-c-answer { min-width: var(--mw-answer-w); }
+.mw-seg { display: inline-flex; align-items: center; }
+.mw-seg-label { font-size: var(--fs-2); color: var(--text-secondary); margin-right: 6px; }
+.mw-seg .btn + .btn { margin-left: -1px; }
+.mw-mute { margin-left: auto; }
+.mw-mute .btn { color: var(--text-secondary); }
+.mw-mute .btn:hover:not(:disabled) { color: var(--text-primary); }
+.mw-note { font-size: var(--fs-2); color: var(--text-muted); white-space: nowrap; }
+.mw-overflow { display: none; }
+.mw-menu { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; background: var(--bg-card); border: 1px solid var(--border-color); }
+.mw-menu .btn { justify-content: flex-start; white-space: normal; }
+.mw-menu hr { border: 0; border-top: 1px solid var(--border-color); margin: 2px 0; }
+.mw-menu-hint { font-size: var(--fs-2); color: var(--text-muted); padding: 0 2px; }
+@container mw (max-width: 1000px) {
+  .attn-row.mw-row { grid-template-columns: max-content minmax(0, 1fr); grid-template-areas: "tag svc" "main main"; row-gap: 4px; }
+}
+@container mw (max-width: 600px) {
+  .attn-row.mw-row { padding-right: 0; }
+  .mw-wide { display: none !important; }
+  .mw-c-open, .mw-c-answer { min-width: 0; }
+  .mw-overflow { display: contents; }
+  .mw-overflow > summary { margin-left: auto; list-style: none; }
+  .mw-overflow > summary::-webkit-details-marker { display: none; }
+  .mw-overflow[open]::details-content { display: contents; }
+  .mw-overflow:not([open]) > .mw-menu { display: none; }
+  .mw-overflow > .mw-menu { order: 99; flex: 1 0 100%; min-width: 0; }
+  .mw-overflow[open] > summary { background: var(--bg-hover); border-color: var(--border-strong); }
 }
 .money-waiting .attn-foot .btn-link { padding: 0 2px; }
+
+/* ----- Settings > Notifications (one self-contained block, laid out by its own width) ----- */
+.nt { container: nt / inline-size; }
+.nt-group { border: 0; padding: 0; margin: 0 0 24px; min-width: 0; max-width: 900px; }
+.nt-legend { font-size: var(--fs-3); font-weight: 600; color: var(--text-primary); padding: 0; margin: 0 0 6px; }
+.nt-hint { font-size: var(--fs-2); color: var(--text-muted); margin: 8px 0 0; max-width: 80ch; }
+.nt-hint a { color: var(--text-secondary); text-underline-offset: 3px; }
+.nt-pill { font-size: var(--fs-1); font-weight: 600; color: var(--text-primary); border: 1px dashed var(--accent); padding: 0 7px; margin-right: 4px; }
+.nt-pill[hidden] { display: none; }
+.nt-presets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.nt-preset { position: relative; display: flex; flex-direction: column; gap: 3px; padding: 10px 10px 10px 34px; border: 1px solid var(--border-light); background: var(--bg-secondary); cursor: pointer; min-width: 0; }
+.nt-preset input { position: absolute; left: 11px; top: 13px; accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+.nt-preset-name { font-weight: 600; color: var(--text-primary); }
+.nt-preset-desc { font-size: var(--fs-2); color: var(--text-secondary); }
+.nt-preset:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.nt-preset:has(input:focus-visible) { outline: 2px solid var(--accent-secondary); outline-offset: 2px; }
+@container nt (max-width: 760px) { .nt-presets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container nt (max-width: 380px) { .nt-presets { grid-template-columns: minmax(0, 1fr); } }
+.nt-kinds { border-top: 1px solid var(--border-color); }
+.nt-kind, .nt-kinds-head { display: grid; grid-template-columns: minmax(0, 1fr) 92px 64px; gap: 2px 8px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--border-color); }
+.nt-kinds-head { font-size: var(--fs-1); color: var(--text-muted); padding: 4px 0; }
+.nt-kinds-head span:not(:first-child), .nt-kind > .nt-cell { text-align: center; }
+.nt-kind-title { font-weight: 500; color: var(--text-primary); }
+.nt-kind-ex { display: block; font-family: var(--font-mono); font-size: var(--fs-1); color: var(--text-muted); overflow-wrap: anywhere; }
+.nt-cell input { accent-color: var(--accent); width: 17px; height: 17px; margin: 0; vertical-align: middle; }
+.nt-na { font-size: var(--fs-1); color: var(--text-muted); }
+@container nt (max-width: 560px) { .nt-kind, .nt-kinds-head { grid-template-columns: minmax(0, 1fr) 70px 48px; } }
+.nt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.nt-row + .nt-row { margin-top: 10px; }
+.nt-switch {
+  appearance: none; -webkit-appearance: none; flex: none; position: relative; cursor: pointer; margin: 0;
+  width: 34px; height: 20px; border: 1px solid var(--border-strong); border-radius: 2px; background: var(--bg-input);
+}
+.nt-switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 1px; background: var(--text-muted); transition: left var(--transition); }
+.nt-switch:checked { background: var(--accent); border-color: var(--accent); }
+.nt-switch:checked::after { left: 17px; background: var(--bg-primary); }
+.nt-switch:focus-visible { outline: 2px solid var(--accent-secondary); outline-offset: 2px; }
+.nt-time { width: 6.6rem; font-family: var(--font-mono); }
+.nt-nowrap { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.nt-days { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+/* A ticked day is filled with a tick; an unticked one is a dashed outline. */
+.nt-day { min-width: 50px; height: 28px; padding: 0 8px; font: inherit; font-size: var(--fs-2); cursor: pointer; background: none; color: var(--text-muted); border: 1px dashed var(--border-strong); border-radius: 2px; }
+.nt-day[aria-pressed="true"] { background: var(--accent); color: var(--bg-primary); border: 1px solid var(--accent); font-weight: 600; }
+.nt-day[aria-pressed="true"]::before { content: '\2713\00a0'; }
+.nt-sub { font-size: var(--fs-2); color: var(--text-secondary); margin: 12px 0 4px; }
+.nt-radio { display: flex; align-items: baseline; gap: 8px; color: var(--text-primary); cursor: pointer; padding: 2px 0; }
+.nt-radio input { accent-color: var(--accent); width: 15px; height: 15px; flex: none; transform: translateY(2px); margin: 0; }
+.nt-mutes { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--border-color); }
+.nt-mutes li { display: grid; grid-template-columns: minmax(110px, 170px) minmax(0, 1fr) max-content; gap: 2px 14px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--border-color); font-size: var(--fs-2); color: var(--text-secondary); }
+.nt-mutes b { color: var(--text-primary); font-weight: 600; overflow-wrap: anywhere; }
+@container nt (max-width: 560px) {
+  .nt-mutes li { grid-template-columns: minmax(0, 1fr) auto; }
+  .nt-mutes li > span { grid-column: 1 / -1; grid-row: 2; }
+}
 
 /* ----- State cells (placement grid, fleet, detail) ----- */
 .cell {

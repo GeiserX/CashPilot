@@ -153,7 +153,7 @@ obligations:
     loss: If the app is not used for more than 6 months, Honeygain treats the unpaid balance as
       expired, even under $20.
     how: Keep a device sharing, or request a payout. In JumpTask mode a flat balance is normal, so
-      choose Not for me.
+      mute this reminder.
     when: {since: last_activity, days: 180}
     warn_days: [90, 30, 7]
     source: https://www.honeygain.com/terms-of-use/
