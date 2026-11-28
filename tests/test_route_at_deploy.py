@@ -2413,6 +2413,22 @@ class TestARefusalAfterTheRoutedCopyWent:
         assert error.detail.startswith("Honeygain was not deployed from this worker's own IP: another deploy holds")
         assert "had already been removed" in error.detail
 
+    def test_a_proxy_name_that_cannot_be_read_never_replaces_the_failure(self, db, monkeypatch):
+        """The database is down when the refusal is explained: the worker's answer still reaches the owner."""
+        ui = _Ui(worker_reply=self._refuses(self.NOT_TOUCHED, status=503))
+        real = main.database.get_proxy
+
+        async def down(proxy_id):
+            if any(m == "DELETE" for m, _ in ui.paths()):
+                raise RuntimeError("database is locked")
+            return await real(proxy_id)
+
+        monkeypatch.setattr(main.database, "get_proxy", down)
+        pid, error, _record = self._leave(ui)
+        assert type(error) is HTTPException and error.status_code == 503
+        assert self.NOT_TOUCHED in error.detail
+        assert f"Its copy through proxy {pid} had already been removed" in error.detail
+
     def test_a_refusal_before_anything_was_removed_keeps_its_own_text(self, db):
         ui = _Ui()
         ui.worker_reply = lambda method, path, body: (
