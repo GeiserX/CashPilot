@@ -49,9 +49,11 @@ jobs:
         run: |
           VERSION="${{ inputs.version }}"
           if [ -z "$VERSION" ]; then
-            echo "ui_tags=drumsergio/cashpilot:latest" >> "$GITHUB_OUTPUT"
-            echo "worker_tags=drumsergio/cashpilot-worker:latest" >> "$GITHUB_OUTPUT"
-            echo "version=latest" >> "$GITHUB_OUTPUT"
+            {
+              echo "ui_tags=drumsergio/cashpilot:latest"
+              echo "worker_tags=drumsergio/cashpilot-worker:latest"
+              echo "version=latest"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           VER="${VERSION#v}"
@@ -83,8 +85,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-python@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
       # The lockfile's ruff, not whatever released today. This job gates
@@ -105,67 +107,62 @@ jobs:
     if: inputs.build_ui
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
-      # Keyless signing: a short-lived Sigstore certificate for this workflow.
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Restore this run's pushed digest
+        id: receipt
+        uses: ./.github/actions/image-digest
+        with:
+          name: pushed-ui
+          mode: restore
       - id: build
+        if: steps.receipt.outputs.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile
           platforms: linux/amd64,linux/arm64
-          push: true
+          outputs: type=image,name=drumsergio/cashpilot,push-by-digest=true,name-canonical=true,push=true
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
-          tags: ${{ needs.resolve-tags.outputs.ui_tags }}
           cache-from: type=gha,scope=ui
           cache-to: type=gha,mode=max,scope=ui
           # BuildKit's own SBOM and full SLSA provenance, stored in the image
           # index next to each platform. The only build arg is the version.
           sbom: true
           provenance: mode=max
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Sign the pushed index by digest, keyless
-        env:
-          IMAGE: drumsergio/cashpilot
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
-      - name: Attest its build provenance on GitHub and on Docker Hub
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      - name: Record the pushed digest before publishing tags
+        id: save-digest
+        if: steps.build.outcome == 'success'
+        uses: ./.github/actions/image-digest
         with:
-          subject-name: index.docker.io/drumsergio/cashpilot
-          subject-digest: ${{ steps.build.outputs.digest }}
-          push-to-registry: true
-          create-storage-record: false
-      # The checks a user runs (SECURITY.md, "Verify an image"), run here
-      # first: a signature the registry does not serve back, or one that
-      # names another workflow, fails the release before anything is
-      # announced. The second identity must fail, or this check proves nothing.
-      - name: Verify the signature and the attestation as a user would
+          name: pushed-ui
+          mode: save
+          digest: ${{ steps.build.outputs.digest }}
+      - name: Sign and verify the original push
+        if: steps.receipt.outputs.digest != '' || steps.save-digest.outputs.digest != ''
+        uses: ./.github/actions/sign-image
+        with:
+          image: drumsergio/cashpilot
+          digest: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          workflow: .github/workflows/build.yml
+      - name: Publish tags for the signed digest
+        id: publish-tags
         env:
           IMAGE: drumsergio/cashpilot
-          DIGEST: ${{ steps.build.outputs.digest }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          signer="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/build.yml@$GITHUB_REF"
-          issuer=https://token.actions.githubusercontent.com
-          cosign verify --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" "$IMAGE@$DIGEST" > /dev/null
-          echo "cosign: $IMAGE@$DIGEST is signed by $signer"
-          if cosign verify --certificate-identity "$signer-not" --certificate-oidc-issuer "$issuer" "$IMAGE@$DIGEST" > /dev/null 2>&1; then
-            echo "::error::cosign accepted a signer identity that did not sign $IMAGE@$DIGEST, so the check above proves nothing"
-            exit 1
-          fi
-          gh attestation verify "oci://index.docker.io/$IMAGE@$DIGEST" -R "$GITHUB_REPOSITORY" --bundle-from-oci > /dev/null
-          echo "gh: the provenance attestation on Docker Hub verifies for $GITHUB_REPOSITORY"
+          DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          TAGS: ${{ needs.resolve-tags.outputs.ui_tags }}
+        run: .github/scripts/publish-image-tags.sh
 
   # A release must publish BOTH images even when only one changed. The compose
   # files pin them to the same tag, so a version that exists for one and not the
@@ -180,67 +177,62 @@ jobs:
     if: inputs.build_worker
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
-      # Keyless signing: a short-lived Sigstore certificate for this workflow.
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Restore this run's pushed digest
+        id: receipt
+        uses: ./.github/actions/image-digest
+        with:
+          name: pushed-worker
+          mode: restore
       - id: build
+        if: steps.receipt.outputs.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile.worker
           platforms: linux/amd64,linux/arm64
-          push: true
+          outputs: type=image,name=drumsergio/cashpilot-worker,push-by-digest=true,name-canonical=true,push=true
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
-          tags: ${{ needs.resolve-tags.outputs.worker_tags }}
           cache-from: type=gha,scope=worker
           cache-to: type=gha,mode=max,scope=worker
           # BuildKit's own SBOM and full SLSA provenance, stored in the image
           # index next to each platform. The only build arg is the version.
           sbom: true
           provenance: mode=max
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Sign the pushed index by digest, keyless
-        env:
-          IMAGE: drumsergio/cashpilot-worker
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
-      - name: Attest its build provenance on GitHub and on Docker Hub
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      - name: Record the pushed digest before publishing tags
+        id: save-digest
+        if: steps.build.outcome == 'success'
+        uses: ./.github/actions/image-digest
         with:
-          subject-name: index.docker.io/drumsergio/cashpilot-worker
-          subject-digest: ${{ steps.build.outputs.digest }}
-          push-to-registry: true
-          create-storage-record: false
-      # The checks a user runs (SECURITY.md, "Verify an image"), run here
-      # first: a signature the registry does not serve back, or one that
-      # names another workflow, fails the release before anything is
-      # announced. The second identity must fail, or this check proves nothing.
-      - name: Verify the signature and the attestation as a user would
+          name: pushed-worker
+          mode: save
+          digest: ${{ steps.build.outputs.digest }}
+      - name: Sign and verify the original push
+        if: steps.receipt.outputs.digest != '' || steps.save-digest.outputs.digest != ''
+        uses: ./.github/actions/sign-image
+        with:
+          image: drumsergio/cashpilot-worker
+          digest: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          workflow: .github/workflows/build.yml
+      - name: Publish tags for the signed digest
+        id: publish-tags
         env:
           IMAGE: drumsergio/cashpilot-worker
-          DIGEST: ${{ steps.build.outputs.digest }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          signer="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/build.yml@$GITHUB_REF"
-          issuer=https://token.actions.githubusercontent.com
-          cosign verify --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" "$IMAGE@$DIGEST" > /dev/null
-          echo "cosign: $IMAGE@$DIGEST is signed by $signer"
-          if cosign verify --certificate-identity "$signer-not" --certificate-oidc-issuer "$issuer" "$IMAGE@$DIGEST" > /dev/null 2>&1; then
-            echo "::error::cosign accepted a signer identity that did not sign $IMAGE@$DIGEST, so the check above proves nothing"
-            exit 1
-          fi
-          gh attestation verify "oci://index.docker.io/$IMAGE@$DIGEST" -R "$GITHUB_REPOSITORY" --bundle-from-oci > /dev/null
-          echo "gh: the provenance attestation on Docker Hub verifies for $GITHUB_REPOSITORY"
+          DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          TAGS: ${{ needs.resolve-tags.outputs.worker_tags }}
+        run: .github/scripts/publish-image-tags.sh
 
   # Built with the worker on every release, because each worker refers to the
   # tunnel image of its own version. Skipped for an unversioned dispatch: the
@@ -250,67 +242,62 @@ jobs:
     if: inputs.build_worker && inputs.version != ''
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
-      # Keyless signing: a short-lived Sigstore certificate for this workflow.
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Restore this run's pushed digest
+        id: receipt
+        uses: ./.github/actions/image-digest
+        with:
+          name: pushed-tunnel
+          mode: restore
       - id: build
+        if: steps.receipt.outputs.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile.tunnel
           platforms: linux/amd64,linux/arm64
-          push: true
+          outputs: type=image,name=drumsergio/cashpilot-tunnel,push-by-digest=true,name-canonical=true,push=true
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
-          tags: ${{ needs.resolve-tags.outputs.tunnel_tags }}
           cache-from: type=gha,scope=tunnel
           cache-to: type=gha,mode=max,scope=tunnel
           # BuildKit's own SBOM and full SLSA provenance, stored in the image
           # index next to each platform. The only build arg is the version.
           sbom: true
           provenance: mode=max
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: Sign the pushed index by digest, keyless
-        env:
-          IMAGE: drumsergio/cashpilot-tunnel
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
-      - name: Attest its build provenance on GitHub and on Docker Hub
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      - name: Record the pushed digest before publishing tags
+        id: save-digest
+        if: steps.build.outcome == 'success'
+        uses: ./.github/actions/image-digest
         with:
-          subject-name: index.docker.io/drumsergio/cashpilot-tunnel
-          subject-digest: ${{ steps.build.outputs.digest }}
-          push-to-registry: true
-          create-storage-record: false
-      # The checks a user runs (SECURITY.md, "Verify an image"), run here
-      # first: a signature the registry does not serve back, or one that
-      # names another workflow, fails the release before anything is
-      # announced. The second identity must fail, or this check proves nothing.
-      - name: Verify the signature and the attestation as a user would
+          name: pushed-tunnel
+          mode: save
+          digest: ${{ steps.build.outputs.digest }}
+      - name: Sign and verify the original push
+        if: steps.receipt.outputs.digest != '' || steps.save-digest.outputs.digest != ''
+        uses: ./.github/actions/sign-image
+        with:
+          image: drumsergio/cashpilot-tunnel
+          digest: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          workflow: .github/workflows/build.yml
+      - name: Publish tags for the signed digest
+        id: publish-tags
         env:
           IMAGE: drumsergio/cashpilot-tunnel
-          DIGEST: ${{ steps.build.outputs.digest }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          signer="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/build.yml@$GITHUB_REF"
-          issuer=https://token.actions.githubusercontent.com
-          cosign verify --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" "$IMAGE@$DIGEST" > /dev/null
-          echo "cosign: $IMAGE@$DIGEST is signed by $signer"
-          if cosign verify --certificate-identity "$signer-not" --certificate-oidc-issuer "$issuer" "$IMAGE@$DIGEST" > /dev/null 2>&1; then
-            echo "::error::cosign accepted a signer identity that did not sign $IMAGE@$DIGEST, so the check above proves nothing"
-            exit 1
-          fi
-          gh attestation verify "oci://index.docker.io/$IMAGE@$DIGEST" -R "$GITHUB_REPOSITORY" --bundle-from-oci > /dev/null
-          echo "gh: the provenance attestation on Docker Hub verifies for $GITHUB_REPOSITORY"
+          DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          TAGS: ${{ needs.resolve-tags.outputs.tunnel_tags }}
+        run: .github/scripts/publish-image-tags.sh
 
   # CI passed happily while cashpilot:1.7.0 existed and cashpilot-worker:1.7.0
   # did not — the gap was only found by deploying. This closes that: if a tag

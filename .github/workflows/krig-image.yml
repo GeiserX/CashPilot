@@ -6,12 +6,20 @@ on:
       - "images/krig/**"
       - "images/xmrig/registry-manifest.sh"
       - ".github/workflows/krig-image.yml"
+      - ".github/actions/image-digest/**"
+      - ".github/actions/sign-image/**"
+      - ".github/scripts/image-signing.sh"
+      - ".github/scripts/publish-image-tags.sh"
   push:
     branches: [main]
     paths:
       - "images/krig/**"
       - "images/xmrig/registry-manifest.sh"
       - ".github/workflows/krig-image.yml"
+      - ".github/actions/image-digest/**"
+      - ".github/actions/sign-image/**"
+      - ".github/scripts/image-signing.sh"
+      - ".github/scripts/publish-image-tags.sh"
 
 permissions:
   contents: read
@@ -27,17 +35,19 @@ env:
 jobs:
   image:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      # Keyless signing: a short-lived Sigstore certificate for this workflow.
-      id-token: write
-      attestations: write
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      revision: ${{ steps.tag.outputs.revision }}
+      tag: ${{ steps.tag.outputs.tag }}
+      published: ${{ steps.tag.outputs.published }}
+      inputs: ${{ steps.tag.outputs.inputs }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check image inputs and revision tag
+        id: tag
         run: |
           shellcheck images/krig/*.sh
           dir=images/krig
@@ -68,90 +78,96 @@ jobs:
             echo "PUBLISHED=$published"
             echo "INPUTS=$inputs"
           } >> "$GITHUB_ENV"
+          {
+            echo "version=$version"
+            echo "revision=$revision"
+            echo "tag=$tag"
+            echo "published=$published"
+            echo "inputs=$inputs"
+          } >> "$GITHUB_OUTPUT"
       - name: Build amd64 and test startup with --version
         run: |
           docker build --platform linux/amd64 -t "$LOCAL_IMAGE" \
             --label "io.cashpilot.krig.inputs=$INPUTS" \
             --label "io.cashpilot.krig.revision=$REVISION" images/krig
           bash images/krig/test.sh "$LOCAL_IMAGE"
-      - if: github.event_name == 'push'
-        uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
+
+  publish:
+    needs: image
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ needs.image.outputs.tag }}
+      VERSION: ${{ needs.image.outputs.version }}
+      REVISION: ${{ needs.image.outputs.revision }}
+      INPUTS: ${{ needs.image.outputs.inputs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Publish the tested image under its revision tag
-        if: github.event_name == 'push' && env.PUBLISHED == 'false'
-        run: |
-          docker tag "$LOCAL_IMAGE" "$REPO:$TAG"
-          docker push "$REPO:$TAG"
-      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-        if: github.event_name == 'push'
-      # Sign what this run pushed, by digest, keyless. A re-run after a failed
-      # signing finds the tag published and would skip it, so a re-run signs
-      # the tag when this workflow has not signed it yet. A first attempt never
-      # signs a tag an earlier run pushed: its provenance would name this run.
-      # The alias tag points at the same image, so it carries the signature.
-      - name: Decide whether to sign the revision
-        id: plan
-        if: github.event_name == 'push'
-        env:
-          PUBLISHED: ${{ env.PUBLISHED }}
-          TAG: ${{ env.TAG }}
-          ATTEMPT: ${{ github.run_attempt }}
-        run: |
-          digest=$(docker buildx imagetools inspect "$REPO:$TAG" --format '{{.Manifest.Digest}}')
-          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-          signer="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/krig-image.yml@$GITHUB_REF"
-          sign=false
-          if [ "$PUBLISHED" = false ]; then
-            sign=true
-          elif [ "$ATTEMPT" -gt 1 ] && ! cosign verify --certificate-identity "$signer" \
-              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$REPO@$digest" > /dev/null 2>&1; then
-            echo "::notice::$REPO:$TAG is published but this workflow has not signed it; signing it on this re-run"
-            sign=true
-          fi
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-          echo "sign=$sign" >> "$GITHUB_OUTPUT"
-      - name: Sign the revision by digest
-        if: github.event_name == 'push' && steps.plan.outputs.sign == 'true'
-        env:
-          DIGEST: ${{ steps.plan.outputs.digest }}
-        run: cosign sign --yes "$REPO@$DIGEST"
-      - name: Attest its build provenance on GitHub and on Docker Hub
-        if: github.event_name == 'push' && steps.plan.outputs.sign == 'true'
-        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      - name: Restore this run's pushed digest
+        id: receipt
+        uses: ./.github/actions/image-digest
         with:
-          subject-name: index.docker.io/${{ env.REPO }}
-          subject-digest: ${{ steps.plan.outputs.digest }}
-          push-to-registry: true
-          create-storage-record: false
-      # What SECURITY.md tells a user to run. The wrong identity must fail, or
-      # the check proves nothing.
-      - name: Verify the signature and the attestation as a user would
-        if: github.event_name == 'push' && steps.plan.outputs.sign == 'true'
+          name: pushed-index
+          mode: restore
+      - name: Build and push the amd64 image by digest
+        id: build
+        if: steps.receipt.outputs.digest == '' && needs.image.outputs.published == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: images/krig
+          platforms: linux/amd64
+          outputs: type=image,name=${{ env.REPO }},push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            io.cashpilot.krig.inputs=${{ env.INPUTS }}
+            io.cashpilot.krig.revision=${{ env.REVISION }}
+          sbom: true
+          provenance: mode=max
+      - name: Record the pushed digest before publishing tags
+        id: save-digest
+        if: steps.build.outcome == 'success'
+        uses: ./.github/actions/image-digest
+        with:
+          name: pushed-index
+          mode: save
+          digest: ${{ steps.build.outputs.digest }}
+      - name: Sign and verify the original push
+        if: steps.receipt.outputs.digest != '' || steps.save-digest.outputs.digest != ''
+        uses: ./.github/actions/sign-image
+        with:
+          image: ${{ env.REPO }}
+          digest: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          workflow: .github/workflows/krig-image.yml
+      - name: Publish tags for the signed digest
+        id: publish-tags
+        if: needs.image.outputs.published == 'false'
         env:
-          DIGEST: ${{ steps.plan.outputs.digest }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          signer="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/krig-image.yml@$GITHUB_REF"
-          issuer=https://token.actions.githubusercontent.com
-          cosign verify --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" "$REPO@$DIGEST" > /dev/null
-          echo "cosign: $REPO@$DIGEST is signed by $signer"
-          if cosign verify --certificate-identity "$signer-not" --certificate-oidc-issuer "$issuer" "$REPO@$DIGEST" > /dev/null 2>&1; then
-            echo "::error::cosign accepted a signer that did not sign $REPO@$DIGEST, so the check above proves nothing"
-            exit 1
-          fi
-          gh attestation verify "oci://index.docker.io/$REPO@$DIGEST" -R "$GITHUB_REPOSITORY" --bundle-from-oci > /dev/null
-          echo "gh: the provenance attestation on Docker Hub verifies for $GITHUB_REPOSITORY"
+          IMAGE: ${{ env.REPO }}
+          DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          TAGS: |
+            ${{ env.REPO }}:${{ env.TAG }}
+        run: .github/scripts/publish-image-tags.sh
       - name: Verify the published revision with --version
-        if: github.event_name == 'push'
         run: |
           out=$(docker run --rm --pull always --init --cap-drop ALL \
             --security-opt no-new-privileges:true --pids-limit 512 "$REPO:$TAG" --version)
           echo "$out"
           grep -F "krig-miner v$VERSION (" <<<"$out"
       - name: Publish the version alias
-        if: github.event_name == 'push'
+        env:
+          DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
         run: |
           if images/xmrig/registry-manifest.sh "$REPO" "$VERSION" >/dev/null; then
             docker pull --platform linux/amd64 "$REPO:$VERSION"
@@ -170,17 +186,17 @@ jobs:
             status=$?
             if [ "$status" != 44 ]; then exit "$status"; fi
           fi
-          docker tag "$REPO:$TAG" "$REPO:$VERSION"
-          docker push "$REPO:$VERSION"
+          ref="$REPO:$TAG"
+          if [[ -n "$DIGEST" ]]; then ref="$REPO@$DIGEST"; fi
+          docker buildx imagetools create --tag "$REPO:$VERSION" "$ref"
       - name: Check whether the README still matches main
-        if: github.event_name == 'push'
         id: description
         run: |
           git fetch --no-tags --depth=1 origin main
           if git diff --quiet HEAD FETCH_HEAD -- images/krig/README.md; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: github.event_name == 'push' && steps.description.outputs.current == 'true'
+      - if: steps.description.outputs.current == 'true'
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
