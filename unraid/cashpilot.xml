@@ -21,15 +21,15 @@
 [br][br]&#xD;
 This is the UI container. It provides the web dashboard, earnings collection, service catalog, and fleet management. It does NOT require Docker socket access.&#xD;
 [br][br]&#xD;
-[b]You also need the CashPilot Worker container[/b] on each server where you want to deploy passive income services. The worker manages Docker containers and reports back to this UI.&#xD;
+[b]You also need the CashPilot Worker container[/b] on each server where you want to deploy passive income services, with the CashPilot Socket Proxy container beside it. The worker manages Docker containers through the proxy and reports back to this UI.&#xD;
 [br][br]&#xD;
 Set the same CASHPILOT_API_KEY on both the UI and all workers to authenticate them.&#xD;
 [br][br]&#xD;
 More info: https://github.com/GeiserX/CashPilot</Overview>
   <Category>Crypto: Tools: Productivity:</Category>
   <WebUI>http://[IP]:[PORT:8080]/</WebUI>
-  <TemplateURL>https://raw.githubusercontent.com/selfhosters/unRAID-CA-templates/master/templates/cashpilot.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/icon.svg</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/cashpilot.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/images/cashpilot.png</Icon>
   <ExtraSearchTerms>passive income bandwidth sharing earnings money</ExtraSearchTerms>
   <Requires>CashPilot Worker container (cashpilot-worker) for container management</Requires>
   <Config Name="WebUI Port" Target="8080" Default="8080" Mode="tcp" Description="Port for the CashPilot web dashboard" Type="Port" Display="always" Required="true" Mask="false"/>

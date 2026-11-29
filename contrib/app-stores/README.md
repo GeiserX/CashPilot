@@ -10,7 +10,8 @@ nothing here triggers a release.
 | `runtipi/cashpilot/` | Runtipi app store | `apps/cashpilot/` in https://github.com/runtipi/runtipi-appstore |
 
 Unraid Community Applications and the TrueNAS community train are not here:
-the Unraid templates live in `unraid/` and in GeiserX/docker-templates, and the
+the Unraid templates live in `unraid/` and, byte for byte, in
+GeiserX/docker-templates under `drumsergio/`, and the
 TrueNAS app is maintained in https://github.com/truenas/apps under
 `ix-dev/community/cashpilot`.
 

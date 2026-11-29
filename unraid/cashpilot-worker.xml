@@ -17,7 +17,11 @@
   <Privileged>false</Privileged>
   <Support>https://github.com/GeiserX/CashPilot/issues</Support>
   <Project>https://github.com/GeiserX/CashPilot</Project>
-  <Overview>(CashPilot UI required separately) CashPilot Worker is the Docker agent that deploys and monitors passive income containers on this server. It requires Docker socket access and reports container health back to the CashPilot UI via heartbeats every 60 seconds.&#xD;
+  <Overview>(CashPilot UI and CashPilot Socket Proxy required separately) CashPilot Worker is the Docker agent that deploys and monitors passive income containers on this server. It reports container health back to the CashPilot UI via heartbeats every 60 seconds.&#xD;
+[br][br]&#xD;
+The worker has no Docker socket. It reaches Docker only through the cashpilot-socket-proxy container, which refuses every Docker call the worker does not make. Install and start that template first, and give both the same Filtered socket folder.&#xD;
+[br][br]&#xD;
+The earners are fenced off your LAN, this server and your tailnet by default (LAN isolation, under advanced settings).&#xD;
 [br][br]&#xD;
 Deploy one worker per server. Each worker manages local containers and reports status to the central CashPilot UI dashboard.&#xD;
 [br][br]&#xD;
@@ -27,12 +31,16 @@ The worker exposes a minimal status page on port 8081 showing connection status 
 [br][br]&#xD;
 More info: https://github.com/GeiserX/CashPilot</Overview>
   <Category>Crypto: Tools: Productivity:</Category>
-  <TemplateURL>https://raw.githubusercontent.com/selfhosters/unRAID-CA-templates/master/templates/cashpilot-worker.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/icon.svg</Icon>
+  <ExtraParams>--label cashpilot.deployed-by=worker --init --security-opt no-new-privileges:true --tmpfs /tmp:size=64M</ExtraParams>
+  <TemplateURL>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/cashpilot-worker.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/images/cashpilot.png</Icon>
   <ExtraSearchTerms>passive income bandwidth sharing earnings money</ExtraSearchTerms>
-  <Requires>CashPilot UI container (cashpilot) must be running and accessible</Requires>
+  <Requires>CashPilot UI container (cashpilot) must be running and accessible, and the cashpilot-socket-proxy container must run on this server</Requires>
   <Config Name="Worker Port" Target="8081" Default="8081" Mode="tcp" Description="Port for the worker mini-UI and API" Type="Port" Display="always" Required="true" Mask="false"/>
-  <Config Name="Docker Socket" Target="/var/run/docker.sock" Default="/var/run/docker.sock" Mode="rw" Description="Docker socket for container management. Required." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Filtered socket" Target="/run/cashpilot-docker" Default="/var/run/cashpilot-docker" Mode="rw" Description="The folder where cashpilot-socket-proxy serves the filtered Docker socket. Use the same host folder as the proxy. Never mount /var/run/docker.sock here." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Docker host" Target="DOCKER_HOST" Default="unix:///run/cashpilot-docker/docker.sock" Mode="" Description="How the worker reaches Docker: the proxy's filtered socket. Leave as is." Type="Variable" Display="advanced" Required="true" Mask="false"/>
+  <Config Name="Proxy policy fingerprint" Target="CASHPILOT_PROXY_POLICY" Default="cfffb1b41a4c3891" Mode="" Description="The fingerprint that the policy command in the cashpilot-socket-proxy Overview prints. The worker compares it with its own image and says when the proxy needs a newer policy." Type="Variable" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="Proxy bind mounts" Target="CASHPILOT_PROXY_BIND_MOUNTS" Default="" Mode="" Description="The same comma-separated list as the proxy's Allowed bind mounts, so the worker can say what to set before the proxy refuses a host-folder bind. Leave empty for none." Type="Variable" Display="advanced" Required="false" Mask="false"/>
   <Config Name="Data" Target="/data" Default="/mnt/user/appdata/cashpilot-worker" Mode="rw" Description="Worker configuration and state persistence" Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="TZ" Target="TZ" Default="America/New_York" Mode="" Description="Timezone (e.g. America/New_York, Europe/London)" Type="Variable" Display="always" Required="false" Mask="false"/>
   <Config Name="UI URL" Target="CASHPILOT_UI_URL" Default="http://192.168.1.100:8080" Mode="" Description="URL of the CashPilot UI instance (e.g. http://192.168.1.100:8080). Worker sends heartbeats here." Type="Variable" Display="always" Required="true" Mask="false"/>

@@ -165,7 +165,7 @@ These are known limits of this release:
 
 After an update, the worker deletes the image that the old container ran, if
 no other container uses it. The worker can do this only when it has the raw
-Docker socket, as the Unraid and TrueNAS listings give it.
+Docker socket, as the TrueNAS listing and an Unraid worker installed before the proxy template give it.
 
 With the shipped compose files, the worker reaches Docker through the socket
 proxy. The proxy refuses every image delete, because it cannot tell which
