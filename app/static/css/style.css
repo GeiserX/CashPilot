@@ -384,6 +384,10 @@ img { max-width: 100%; }
   text-overflow: ellipsis;
   font-size: var(--fs-2);
 }
+.notify-item[data-category="expiring"] .notify-item-msg {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 /* An unlinked device's full id (owner only): wrapped, so it can be read and copied whole. */
 .notify-item-devices {
   margin-top: 4px;
