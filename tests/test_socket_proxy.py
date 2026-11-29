@@ -1294,10 +1294,11 @@ def test_a_worker_without_a_compose_project_gets_the_unraid_steps(monkeypatch):
     assert fix["kind"] == "unraid"
     assert fix["command"] == orchestrator.unraid_policy_command("3.2.1")
     assert "--pull always" in fix["command"] and "drumsergio/cashpilot-worker:3.2.1 " in fix["command"]
-    # It writes beside the live policy; the operator reads the diff, then moves it.
-    assert fix["command"].endswith("/sockguard.yaml.new")
+    live = f"{orchestrator.UNRAID_POLICY_DIR}/sockguard.yaml"
+    assert f' > "$tmp" && [ -s "$tmp" ] && mv "$tmp" {live}.new' in fix["command"]
     diff, move = fix["recreate"].split("\n")
-    assert diff.startswith("diff ") and move.startswith("mv ") and "docker restart cashpilot-socket-proxy" in move
+    assert diff == f"diff {live} {live}.new"
+    assert move == f"[ -s {live}.new ] && mv {live}.new {live} && docker restart cashpilot-socket-proxy"
     assert fix["url"].endswith("/docs/app-stores.md#unraid-community-applications")
     text = orchestrator.proxy_policy_fix_text(fix)
     assert "compose" not in text and fix["command"] in text and move in text
