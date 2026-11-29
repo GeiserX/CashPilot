@@ -32,6 +32,7 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CSS = path.join(ROOT, "app", "static", "css", "style.css");
+const APP_JS = path.join(ROOT, "app", "static", "js", "app.js");
 const PORT = process.env.CHROME_DEBUG_PORT || 9222;
 
 // WCAG 2.1 minimum for normal text. Buttons carry the action, so if the label
@@ -41,6 +42,20 @@ const MIN_CONTRAST = 4.5;
 const css = fs.readFileSync(CSS, "utf8");
 // Every built-in theme, from the one list the app reads.
 const THEMES = JSON.parse(fs.readFileSync(path.join(ROOT, "app", "themes.json"), "utf8")).themes.map((t) => t.id);
+
+// The credential-health functions also run in Chrome below. A stub DOM cannot
+// prove what innerHTML serialization does to escaped apostrophes.
+const appSource = fs.readFileSync(APP_JS, "utf8");
+const appFunction = (name) => {
+  const start = appSource.indexOf(`  function ${name}(`);
+  const end = start < 0 ? -1 : appSource.indexOf("\n  }\n", start);
+  if (start < 0 || end < 0) throw new Error(`app.js no longer defines ${name}()`);
+  return appSource.slice(start, end + 4);
+};
+const statusStart = appSource.indexOf("  const CREDENTIAL_STATUS = {");
+const statusEnd = appSource.indexOf("\n\n  // The status chip", statusStart);
+if (statusStart < 0 || statusEnd < 0) throw new Error("CREDENTIAL_STATUS is missing");
+const credentialStatus = appSource.slice(statusStart, statusEnd);
 
 // Colour variants only. btn-sm / btn-lg are sizes and change no colour, so
 // asserting on them would just duplicate the base .btn result.
@@ -314,6 +329,69 @@ for (const theme of THEMES) {
   console.log(`${theme.padEnd(7)}: ${data.buttons.length} controls measured, link ok=${!!data.link && data.link.underlined}`);
 }
 
+// Credential health in the same REAL browser. The apostrophe is the control:
+// HTML-generating code writes &#39;, while browser serialization returns '.
+// Comparing those two unlike strings redraws an unchanged table and drops focus.
+const healthAudit = `(() => {
+  document.body.innerHTML = '<div id="credential-health-card"></div>' +
+    '<div id="credential-health-body"></div><a id="credential-health-link"></a>';
+  const t = (key, values = {}) => values.n ?? key;
+  const _settings = {};
+  const _collectorNames = {};
+  const _isOwner = true;
+  let _credentialHealthMarkup = '';
+  const markCollectorExpiry = () => {};
+  ${credentialStatus}
+  ${appFunction("escapeHtml")}
+  ${appFunction("credentialChip")}
+  ${appFunction("credentialHealthHtml")}
+  ${appFunction("renderCredentialHealth")}
+
+  const body = document.getElementById('credential-health-body');
+  const rows = [
+    {service: 'alpha', field: 'session_cookie', status: 'expiring_soon', age_hours: 1, why: "Bytelixir's session is ageing"},
+    {service: 'alpha', field: 'api_token', status: 'expiring_soon', age_hours: 2},
+  ];
+  _settings.health = rows;
+  renderCredentialHealth();
+  const originalTable = body.querySelector('table');
+  const originalButton = body.querySelectorAll('[data-health-key]')[1];
+  const key = originalButton.dataset.healthKey;
+  const action = originalButton.dataset.action;
+  originalButton.focus();
+  const serializedApostrophe = body.innerHTML.includes("Bytelixir's") && !body.innerHTML.includes('Bytelixir&#39;s');
+
+  _settings.health = rows.map(row => ({...row}));
+  renderCredentialHealth();
+  const unchangedKeptTable = body.querySelector('table') === originalTable;
+  const unchangedKeptFocus = document.activeElement === originalButton;
+
+  _settings.health = rows.map((row, index) => index === 0 ? {...row, age_hours: 3} : {...row});
+  renderCredentialHealth();
+  const changedTableReplaced = body.querySelector('table') !== originalTable;
+  const changedRestoredFocus = document.activeElement !== originalButton &&
+    document.activeElement?.dataset.healthKey === key && document.activeElement?.dataset.action === action;
+  return JSON.stringify({serializedApostrophe, unchangedKeptTable, unchangedKeptFocus, changedTableReplaced, changedRestoredFocus});
+})()`;
+const healthResult = await send("Runtime.evaluate", { expression: healthAudit, returnByValue: true });
+if (!healthResult.result?.value) {
+  fail(`credential-health browser audit did not return a result: ${JSON.stringify(healthResult)}`);
+} else {
+  const health = JSON.parse(healthResult.result.value);
+  const healthChecks = {
+    serializedApostrophe: "Chrome did not serialize the escaped apostrophe as expected, so the control proves nothing",
+    unchangedKeptTable: "an unchanged health poll replaced the table in Chrome",
+    unchangedKeptFocus: "an unchanged health poll dropped keyboard focus in Chrome",
+    changedTableReplaced: "a changed health poll did not draw the new data in Chrome",
+    changedRestoredFocus: "a changed health poll did not restore the same row and control in Chrome",
+  };
+  for (const [name, message] of Object.entries(healthChecks)) {
+    checks++;
+    if (!health[name]) fail(message);
+  }
+  console.log("credential health: serialization, unchanged focus and changed focus measured in Chrome");
+}
+
 ws.close();
-console.log(`${checks - failures}/${checks} legibility checks passed`);
+console.log(`${checks - failures}/${checks} browser checks passed`);
 if (failures) process.exit(1);
