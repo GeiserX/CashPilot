@@ -261,10 +261,11 @@ check('a worker with no configuration has no miner panel', renderMiners(onlineBo
 // Heat credit. The form must never prefill months, must refuse a source with
 // none, must post the four keys under the row's own prefix, and a touched form
 // must survive the Fleet refresh.
-function heatFixture({owner = true, row = {}, net = {services: []}} = {}) {
+function heatFixture({owner = true, row = {}, net = {services: []}, econ = {}} = {}) {
   const posts = [], toasts = [], handlers = {};
   let markup = '', renders = 0, form = null;
   const card = {style: {}};
+  const quality = {textContent: ''};
   const build = value => {
     const block = value.match(/<form class="heat-form"[\s\S]*?<\/form>/)?.[0];
     if (!block) return null;
@@ -296,11 +297,12 @@ function heatFixture({owner = true, row = {}, net = {services: []}} = {}) {
     addEventListener: (type, handler) => { handlers[type] = handler; },
     set innerHTML(value) { markup = value; renders++; form = build(value); },
   };
-  const document = {getElementById: id => ({'fleet-economics-card': card, 'fleet-economics-body': body}[id])};
+  const document = {getElementById: id => ({'fleet-economics-card': card, 'fleet-economics-body': body,
+    'fleet-economics-quality': quality}[id])};
   const api = async (path, options) => {
     if (path === '/api/config') { posts.push(options.body.data); return {}; }
     if (path === '/api/fleet/economics') {
-      return {tariff_currency: 'EUR', tariff_price_per_kwh: 0.25, machines: [{
+      return {...econ, tariff_currency: 'EUR', tariff_price_per_kwh: 0.25, machines: [{
         kind: 'machine', machine: 'Rig', summary: 'Rig earns.', monthly_gross: 1, monthly_cost: 2,
         monthly_net: 0.5, heat_credit: 1.5, heat: {source: 'heat_pump', months: [11, 12], cop: 3},
         heat_prefix: 'worker_rig', heat_settings: {heat: 'heat_pump', heat_cop: '3', heat_price: '', heat_months: '11,12'},
@@ -315,7 +317,7 @@ function heatFixture({owner = true, row = {}, net = {services: []}} = {}) {
   const toast = (message, kind) => toasts.push([message, kind]);
   const refresh = buildEconomics(document, {api, formatCurrency: v => `$${v}`, toast}, String, owner);
   return {
-    refresh, posts, toasts, markup: () => markup, renders: () => renders, form: () => form,
+    refresh, posts, toasts, markup: () => markup, renders: () => renders, form: () => form, quality: () => quality.textContent,
     submit: () => handlers.submit({target: form, preventDefault() {}}),
     change: target => handlers.change({target}),
   };
@@ -457,6 +459,16 @@ const unpricedRent = heatFixture({row: {...rentRow, billed_per_kwh: true, electr
 await unpricedRent.refresh();
 check('a rent row with unknown electricity says so in the cost tooltip',
   unpricedRent.markup().includes('without the electricity, which CashPilot cannot price yet'), unpricedRent.markup());
+check('a rent row with unknown electricity says its net is before electricity',
+  unpricedRent.markup().includes('econ-before-power">' + t('fleet.econ.net_before_power'))
+  && !rented.markup().includes('econ-before-power'), unpricedRent.markup());
+// The fleet sentence says its amounts in the viewer's currency, as a rent row does.
+const fleetLine = heatFixture({row: rentRow, econ: {summary: 'Across 1 machine: about 4.00 earned (raw USD).',
+  summary_i18n: {key: 'machine_economics.fleet_total_rent', money: ['cost', 'gross', 'rent'],
+    params: {n: 1, gross: 4, cost: 6, rent: 6, heat: 'none'}}}});
+await fleetLine.refresh();
+check('the fleet sentence uses the page currency', fleetLine.quality().includes('about $4 earned against $6 of running costs, $6 of it rent')
+  && !fleetLine.quality().includes('raw USD'), fleetLine.quality());
 const heatedRent = heatFixture({row: {...rentRow, summary_i18n: {...rentRow.summary_i18n, heat_assumption: true}}});
 await heatedRent.refresh();
 check('a heated rent row keeps the heat assumption', heatedRent.markup().includes(t('machine_economics.heat_assumption')),
@@ -495,11 +507,11 @@ function workerPowerFixture(owner = true, {rentCurrency = null, displayCurrency 
       const billing = markup.match(/class="power-unmetered"[^>]*>/)?.[0] ?? '';
       const checked = /\bchecked\b/.test(billing);
       const rent = markup.match(/class="power-rent[^>]*value="([^"]*)"/)?.[1] ?? '';
-      const writeCurrency = markup.match(/class="power-rent[^>]*data-write-currency="([^"]*)"/)?.[1] ?? '';
+      const rentCurrency = markup.match(/class="power-rent[^>]*data-rent-currency="([^"]*)"/)?.[1] ?? '';
       fields = {
         watts: {value: String(stored.watts), defaultValue: String(stored.watts), dataset: {clientId: stored.client_id}},
         rent: {value: rent, defaultValue: rent, validity: {badInput: false},
-          dataset: {clientId: stored.client_id, writeCurrency}},
+          dataset: {clientId: stored.client_id, rentCurrency}},
         dedicated: {checked: false},
         unmetered: {checked, defaultChecked: checked, dataset: {clientId: stored.client_id}},
       };
@@ -529,10 +541,12 @@ function workerPowerFixture(owner = true, {rentCurrency = null, displayCurrency 
     return {};
   };
   const toast = (message, kind) => toasts.push([message, kind]);
-  const refresh = buildWorkerPower(document, {...CP, api, toast, displayCurrency: () => displayCurrency}, esc, esc,
+  const display = {code: displayCurrency};
+  const refresh = buildWorkerPower(document, {...CP, api, toast, displayCurrency: () => display.code}, esc, esc,
     {escape: String}, owner, {}, () => {}, () => {});
   return {
     refresh, posts, toasts, stored, fields: () => fields, button: () => button, markup: () => rendered,
+    setDisplayCurrency: code => { display.code = code; },
     save: () => click({target: {closest: selector => selector === '.power-save-worker' ? button : null}}),
     holdNextRefresh() {
       let release;
@@ -600,17 +614,28 @@ check('with no tariff currency the rent shows the display currency', vpsOwner.ma
   vpsOwner.markup());
 vpsOwner.fields().rent.value = '7';
 await vpsOwner.save();
-check('the first rent saves the currency it was shown in', vpsOwner.posts.at(-1).worker_rig_rent === '7'
-  && vpsOwner.posts.at(-1).power_currency_default === 'GBP' && !('power_currency' in vpsOwner.posts.at(-1)),
+check('a rent saves with the currency it was shown in', vpsOwner.posts.at(-1).worker_rig_rent === '7'
+  && vpsOwner.posts.at(-1).worker_rig_rent_currency === 'GBP' && !('power_currency' in vpsOwner.posts.at(-1)),
   JSON.stringify(vpsOwner.posts.at(-1)));
+// A draft keeps the currency it was typed under when a rebuild would show another.
+const drafting = workerPowerFixture(true, {displayCurrency: 'GBP'});
+await drafting.refresh();
+drafting.fields().rent.value = '9';
+drafting.setDisplayCurrency('USD');
+await drafting.refresh();
+check('a rent draft keeps its currency across a rebuild', drafting.fields().rent.value === '9'
+  && drafting.fields().rent.dataset.rentCurrency === 'GBP', JSON.stringify(drafting.fields().rent));
+await drafting.save();
+check('a rent draft saves in the currency it was typed in', drafting.posts.at(-1).worker_rig_rent_currency === 'GBP',
+  JSON.stringify(drafting.posts.at(-1)));
 const tariffOwner = workerPowerFixture(true, {rentCurrency: 'EUR', displayCurrency: 'GBP'});
 await tariffOwner.refresh();
 check('a set tariff currency labels the rent', tariffOwner.markup().includes('EUR a month')
   && !tariffOwner.markup().includes('GBP a month'), tariffOwner.markup());
 tariffOwner.fields().rent.value = '7';
 await tariffOwner.save();
-check('a rent save never overwrites a set tariff currency', !('power_currency' in tariffOwner.posts.at(-1))
-  && !('power_currency_default' in tariffOwner.posts.at(-1)),
+check('a rent save sends the currency its label showed and never the tariff currency',
+  !('power_currency' in tariffOwner.posts.at(-1)) && tariffOwner.posts.at(-1).worker_rig_rent_currency === 'EUR',
   JSON.stringify(tariffOwner.posts.at(-1)));
 // A number field reads "12,5" as "", which would post an empty rent and wipe the stored one.
 await tariffOwner.refresh();
@@ -632,10 +657,10 @@ check('a save after that refresh leaves the stored rent', !('worker_rig_rent' in
   && tariffOwner.stored.rent === '50', JSON.stringify(tariffOwner.posts.at(-1)));
 
 // Running costs: a currency alone saves, so a VPS owner can set it with no kWh price.
-function powerSettingsFixture(price, currency) {
+function powerSettingsFixture(price, currency, stored = '') {
   const posts = [], toasts = [];
   let reloads = 0;
-  const fields = {'power-price': {value: price}, 'power-currency': {value: currency}};
+  const fields = {'power-price': {value: price, dataset: {stored}}, 'power-currency': {value: currency}};
   const CPstub = {
     api: async (path, options) => { posts.push(options.body.data); return {}; },
     toast: (message, kind) => toasts.push([message, kind]),
@@ -657,6 +682,15 @@ const priceOnly = powerSettingsFixture('0.2', '');
 await priceOnly.save();
 check('a price with no currency is still read as EUR', priceOnly.posts[0]?.power_currency === 'EUR'
   && priceOnly.posts[0]?.power_price_per_kwh === '0.2', JSON.stringify(priceOnly.posts));
+check('a price save reloads the Boxes rows too, so new rents get the new label', priceOnly.reloads() === 2,
+  String(priceOnly.reloads()));
+const emptied = powerSettingsFixture('', 'gbp', '0.25');
+await emptied.save();
+check('emptying a stored price removes it, so the old number is never read in the new currency',
+  JSON.stringify(emptied.posts) === '[{"power_currency":"GBP","power_price_per_kwh":"","electricity_price_per_kwh":""}]'
+  && emptied.toasts[0]?.[0] === t('fleet.costs.price_cleared'), JSON.stringify({posts: emptied.posts, toasts: emptied.toasts}));
+check('a currency-only save with no stored price says to enter one',
+  currencyOnly.toasts[0]?.[0] === t('fleet.costs.currency_saved'), JSON.stringify(currencyOnly.toasts));
 
 const viewerPower = workerPowerFixture(false);
 await viewerPower.refresh();

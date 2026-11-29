@@ -1431,6 +1431,10 @@
     "text": "ele foi removido nesse meio-tempo",
     "source": "2e61b25ef805"
   },
+  "api.rent_currency_invalid": {
+    "text": "A rent currency must be a three-letter code, such as EUR.",
+    "source": "000000000000"
+  },
   "api.restore_in_flight": {
     "text": "Já há um backup sendo restaurado. Aguarde essa restauração terminar e tente de novo.",
     "source": "037a73677565"
@@ -7359,6 +7363,10 @@
     "text": "Preço da eletricidade por kWh",
     "source": "d329e6fcb482"
   },
+  "fleet.costs.price_cleared": {
+    "text": "Price removed, so electricity is no longer counted. Currency saved.",
+    "source": "000000000000"
+  },
   "fleet.costs.saved": {
     "text": "Preço da eletricidade salvo",
     "source": "0e25998ce544"
@@ -7469,6 +7477,14 @@
   },
   "fleet.econ.needs_price": {
     "text": "needs a price",
+    "source": "000000000000"
+  },
+  "fleet.econ.net_before_power": {
+    "text": "before electricity",
+    "source": "000000000000"
+  },
+  "fleet.econ.net_before_power_tip": {
+    "text": "net per month before electricity, which CashPilot cannot price yet",
     "source": "000000000000"
   },
   "fleet.econ.net_tip": {
@@ -8552,7 +8568,7 @@
     "source": "000000000000"
   },
   "fleet.row.rent_tip": {
-    "text": "What you pay each month to rent this machine, such as a VPS, in the currency shown beside the field. That is your tariff's currency, or your display currency until you set one. CashPilot takes the rent off what the machine earns.",
+    "text": "What you pay each month to rent this machine, such as a VPS, in the currency shown beside the field. The rent is saved with that currency. CashPilot takes the rent off what the machine earns.",
     "source": "000000000000"
   },
   "fleet.row.rent_unit": {
