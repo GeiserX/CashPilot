@@ -1,0 +1,34 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>cashpilot-socket-proxy</Name>
+  <!-- Pinned by digest, the same image as docker-compose.yml, and bumped on purpose.
+       tests/test_unraid_templates.py fails when the two differ. -->
+  <Repository>codeswhat/sockguard:2.4.7@sha256:8d985328da6b62a0909656e8c584791d356b5e869f0988deeaef4c08e4cc23da</Repository>
+  <Registry>https://hub.docker.com/r/codeswhat/sockguard</Registry>
+  <Network>none</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/GeiserX/CashPilot/issues</Support>
+  <Project>https://geiserx.github.io/CashPilot/security-defaults/</Project>
+  <Overview>(Install before CashPilot Worker) The Docker socket proxy for CashPilot. It is the only container that holds the Docker socket, read-only. It gives the CashPilot Worker a filtered copy of the socket and refuses every Docker call the worker does not make: a privileged container, a bind of / or of the socket, a capability or device outside the catalog's, swarm, plugins and builds.&#xD;
+[br][br]&#xD;
+[b]Before the first start[/b], write its policy from the Unraid terminal. The policy comes from the worker image, so it matches the worker you run:&#xD;
+[br]&#xD;
+[code]mkdir -p /mnt/user/appdata/cashpilot-socket-proxy &amp;&amp; docker run --rm --network none --entrypoint python drumsergio/cashpilot-worker:latest -c "import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)" &gt; /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml[/code]&#xD;
+[br]&#xD;
+The command prints the policy's fingerprint. Put it in the worker's Proxy policy fingerprint field. Without the file the proxy serves no socket, and the worker cannot reach Docker.&#xD;
+[br][br]&#xD;
+Run the same command again when the worker's status page says that the proxy policy is out of date. Then put the new fingerprint in the worker, and restart this container and the worker.&#xD;
+[br][br]&#xD;
+More info: https://geiserx.github.io/CashPilot/security-defaults/</Overview>
+  <Category>Crypto: Tools: Productivity:</Category>
+  <PostArgs>serve --config /config/sockguard.yaml</PostArgs>
+  <ExtraParams>--user 0:0 --group-add 1000 --cap-drop ALL --cap-add WAKE_ALARM --security-opt no-new-privileges:true --memory 256m --log-opt max-size=5m --log-opt max-file=2 --restart unless-stopped</ExtraParams>
+  <TemplateURL>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/cashpilot-socket-proxy.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/images/cashpilot.png</Icon>
+  <ExtraSearchTerms>cashpilot docker socket proxy sockguard</ExtraSearchTerms>
+  <Requires>Its policy file, sockguard.yaml, in /mnt/user/appdata/cashpilot-socket-proxy. The Overview has the command that writes it.</Requires>
+  <Config Name="Docker Socket" Target="/var/run/docker.sock" Default="/var/run/docker.sock" Mode="ro" Description="The host's Docker socket, read-only. Only this container mounts it." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Filtered socket" Target="/run/cashpilot-docker" Default="/var/run/cashpilot-docker" Mode="rw" Description="The folder where the proxy serves the filtered socket. Give the CashPilot Worker the same host folder." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Policy" Target="/config" Default="/mnt/user/appdata/cashpilot-socket-proxy" Mode="ro" Description="The folder that holds sockguard.yaml, the proxy's policy. The Overview has the command that writes it." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Allowed bind mounts" Target="SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS" Default="/dev/null/cashpilot-bind-mounts-unset" Mode="" Description="Host paths that service containers may bind, comma-separated, such as Storj's identity and data folders. Each one binds only as itself, never a folder under it. Put the same list in the worker's Proxy bind mounts. The default sits under /dev/null, where no folder can exist, so it allows nothing." Type="Variable" Display="advanced" Required="true" Mask="false"/>
+</Container>

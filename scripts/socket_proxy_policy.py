@@ -19,6 +19,7 @@ tests/test_socket_proxy.py: the proxy would refuse that reader.
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -50,6 +51,11 @@ COMPOSE_FILES = (
 #: resolves that file again, so each `$` must be written `$$$$` to reach the
 #: proxy as `$`. tests/test_app_store_templates.py checks the rest of the file.
 TWICE_INTERPOLATED = ("contrib/app-stores/casaos/CashPilot/docker-compose.yml",)
+#: The Unraid worker template carries no policy (the proxy reads a file that
+#: the worker image writes, see unraid/cashpilot-socket-proxy.xml), only the
+#: fingerprint a new install starts with.
+UNRAID_WORKER = "unraid/cashpilot-worker.xml"
+UNRAID_FINGERPRINT = re.compile(r'(Target="CASHPILOT_PROXY_POLICY" Default=")[0-9a-f]*(")')
 
 
 def main(argv: list[str]) -> int:
@@ -65,6 +71,15 @@ def main(argv: list[str]) -> int:
             stale.append(name)
             if not check:
                 path.write_text(new)
+    path = ROOT / UNRAID_WORKER
+    text = path.read_text()
+    if len(UNRAID_FINGERPRINT.findall(text)) != 1:
+        raise SystemExit(f"{UNRAID_WORKER} must set CASHPILOT_PROXY_POLICY exactly once")
+    new = UNRAID_FINGERPRINT.sub(rf"\g<1>{fingerprint}\g<2>", text)
+    if new != text:
+        stale.append(UNRAID_WORKER)
+        if not check:
+            path.write_text(new)
     if check and stale:
         print(f"Stale socket proxy policy in {', '.join(stale)}; run python scripts/socket_proxy_policy.py")
         return 1

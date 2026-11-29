@@ -3,11 +3,11 @@
 You can install CashPilot from the app store of several home-server systems.
 Each listing installs the dashboard (`drumsergio/cashpilot`) and the worker
 (`drumsergio/cashpilot-worker`), which starts and stops the service
-containers. Only the CasaOS and Runtipi packages in this repository also
+containers. The Unraid templates and the CasaOS and Runtipi packages also
 install the Docker socket proxy from `docker-compose.yml`, so their worker
-never holds the raw Docker socket. The Unraid templates, the TrueNAS app and
-the package in the open CasaOS app store pull request still mount the Docker
-socket in the worker directly.
+never holds the raw Docker socket. The TrueNAS app and the package in the open
+CasaOS app store pull request still mount the Docker socket in the worker
+directly.
 
 Whichever store you use, keep the dashboard on your LAN or VPN. It can command
 the worker, and the worker drives Docker on the host. Where the worker holds
@@ -17,13 +17,54 @@ the socket itself, that is root on the host.
 
 ### Unraid Community Applications
 
-Search for **CashPilot** in the Apps tab and install both templates:
-`cashpilot` (the dashboard) and `cashpilot-worker`. Set the same
-`CASHPILOT_API_KEY` on both.
+Search for **CashPilot** in the Apps tab and install three templates:
+`cashpilot` (the dashboard), `cashpilot-socket-proxy` and `cashpilot-worker`.
+
+1. Write the proxy's policy from the Unraid terminal. The command is in the
+   `cashpilot-socket-proxy` template's overview. It writes
+   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml` from the worker
+   image and prints the policy's fingerprint.
+2. Install `cashpilot-socket-proxy`. It is the only container that mounts
+   `/var/run/docker.sock`, read-only, and it has no network.
+3. Install `cashpilot`, then `cashpilot-worker`. Set the same
+   `CASHPILOT_API_KEY` on both, and put the fingerprint in the worker's
+   **Proxy policy fingerprint**. The worker and the proxy share the host
+   folder `/var/run/cashpilot-docker`, where the proxy serves the filtered
+   socket.
+
+The worker fences its earners off your LAN by default (**LAN isolation** is
+`auto`). Set **Settings**, **Docker**, **Preserve user defined networks** to
+**Yes**, or the earners stay down after each reboot until the worker moves
+them back.
+
+An install from before the proxy keeps its worker on the raw socket, because
+Community Applications never changes an installed container. To move it:
+
+1. Stop `cashpilot-worker`.
+2. Label what the old worker made, so the worker can still manage it behind
+   the proxy. This runs once with the raw socket and exits:
+
+   ```sh
+   docker run --rm --network none --user 0:0 --cap-drop ALL \
+     --security-opt no-new-privileges:true \
+     -v /var/run/docker.sock:/var/run/docker.sock \
+     -v /mnt/user/appdata/cashpilot-migrate:/state \
+     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+   ```
+
+   It keeps a copy of each volume it moves as `<volume>-pre-isolation`.
+3. Install `cashpilot-socket-proxy` as above.
+4. Edit `cashpilot-worker`: remove the **Docker Socket** path, and add the
+   **Filtered socket** path, `DOCKER_HOST`, the fingerprint and the
+   `--label cashpilot.deployed-by=worker` extra parameter from the current
+   template. Or remove the container and install the template again with the
+   same **Data** folder.
 
 The templates come from https://github.com/GeiserX/docker-templates and follow
 the `latest` image tag, so Community Applications users get each release
-without a template change.
+without a template change. The proxy's policy does not follow the tag. When
+the worker's status page says that the policy is out of date, run the policy
+command again. Then update the fingerprint and restart both containers.
 
 ### TrueNAS SCALE
 
@@ -62,9 +103,12 @@ out of date, import the file again.
 
 The package is ready in
 https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpilot
-but not yet in the Runtipi app store. To use it now, add it to a custom app
-store you control, following the Runtipi docs:
-https://runtipi.io/docs/guides/create-your-own-app-store
+but not yet in the Runtipi app store. To use it now, add the GeiserX app
+store in Runtipi, under **Settings**, **App stores**:
+https://github.com/GeiserX/runtipi-appstore
+
+Its CashPilot app installs the same socket proxy. It keeps the service names
+and data folders of its older versions, so an update replaces them in place.
 
 ## Not offered
 
