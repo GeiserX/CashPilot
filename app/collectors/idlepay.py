@@ -88,9 +88,17 @@ class IdlePayCollector(BaseCollector):
             resp.raise_for_status()
 
             balance = resp.json().get("balance")
-            if not isinstance(balance, dict) or "available" not in balance:
+            if not isinstance(balance, dict):
                 raise ValueError("balance.available missing from /api/overview — the API shape may have changed")
-            micro = float(balance["available"]) + float(balance.get("estimated") or 0)
+            # Both parts are required numbers. A missing or null part would read
+            # as 0 and store an understated balance as a success; 0 itself is valid.
+            parts = []
+            for key in ("available", "estimated"):
+                value = balance.get(key)
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise ValueError(f"balance.{key} missing from /api/overview — the API shape may have changed")
+                parts.append(float(value))
+            micro = sum(parts)
             return EarningsResult(platform=self.platform, balance=round(micro / MICRO_USD, 4), currency="USD")
         except Exception as exc:
             base.log_failure(logger, "IdlePay", exc)
