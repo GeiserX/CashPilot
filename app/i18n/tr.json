@@ -7383,6 +7383,10 @@
     "text": "“Geri çek” bu kopyayı kaldırır. Veri birimleri kalır, böylece kopyayı yeniden eklerseniz kopya kimliğini korur.",
     "source": "36f9d8d2c7c0"
   },
+  "fleet.costs.already_saved": {
+    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "source": "000000000000"
+  },
   "fleet.costs.bad_price": {
     "text": "Bu, kWh başına bir fiyat değil",
     "source": "538e696907c5"

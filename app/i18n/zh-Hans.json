@@ -7383,6 +7383,10 @@
     "text": "“撤回”会移除此副本。其数据卷会保留，因此如果你再次添加该副本，它会保留原来的身份。",
     "source": "36f9d8d2c7c0"
   },
+  "fleet.costs.already_saved": {
+    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "source": "000000000000"
+  },
   "fleet.costs.bad_price": {
     "text": "这不是每 kWh 的价格",
     "source": "538e696907c5"

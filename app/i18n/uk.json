@@ -7383,6 +7383,10 @@
     "text": "«Відкликати» видаляє цю копію. Її томи даних залишаються, тож копія збереже свій ідентифікатор, якщо ви додасте її знову.",
     "source": "36f9d8d2c7c0"
   },
+  "fleet.costs.already_saved": {
+    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "source": "000000000000"
+  },
   "fleet.costs.bad_price": {
     "text": "Це не ціна за kWh",
     "source": "538e696907c5"

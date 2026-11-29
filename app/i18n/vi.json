@@ -7383,6 +7383,10 @@
     "text": "Thu hồi sẽ xóa bản sao này. Các volume dữ liệu của nó được giữ lại, nên bản sao giữ nguyên danh tính nếu bạn thêm lại.",
     "source": "36f9d8d2c7c0"
   },
+  "fleet.costs.already_saved": {
+    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "source": "000000000000"
+  },
   "fleet.costs.bad_price": {
     "text": "Đó không phải là giá mỗi kWh",
     "source": "538e696907c5"

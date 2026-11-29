@@ -7383,6 +7383,10 @@
     "text": "वापस लें इस कॉपी को हटा देता है। इसके डेटा वॉल्यूम बने रहते हैं, इसलिए अगर आप इसे फिर से जोड़ते हैं तो कॉपी की पहचान बनी रहती है।",
     "source": "36f9d8d2c7c0"
   },
+  "fleet.costs.already_saved": {
+    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "source": "000000000000"
+  },
   "fleet.costs.bad_price": {
     "text": "यह प्रति kWh की कीमत नहीं है",
     "source": "538e696907c5"

@@ -7383,6 +7383,10 @@
     "text": "„Zurückziehen“ entfernt diese Kopie. Ihre Daten-Volumes bleiben erhalten, daher behält die Kopie ihre Identität, wenn du sie erneut hinzufügst.",
     "source": "36f9d8d2c7c0"
   },
+  "fleet.costs.already_saved": {
+    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "source": "000000000000"
+  },
   "fleet.costs.bad_price": {
     "text": "Das ist kein Preis pro kWh",
     "source": "538e696907c5"
