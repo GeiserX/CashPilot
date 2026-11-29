@@ -24,7 +24,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      actions: read
       # Uploads the findings to the Security tab (code scanning).
       security-events: write
       # Signs the published result, keyless.
