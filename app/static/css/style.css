@@ -2513,9 +2513,9 @@ body.gate { display: flex; flex-direction: column; }
 .sub-h { font-size: var(--fs-2); font-weight: 600; color: var(--text-secondary); margin: 0; }
 
 /* Status chip: a square plus words, so colour is never the only signal. */
-.chip { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-2); line-height: 22px; padding: 0 8px;
+.s-chip { display: inline-flex; align-items: center; gap: 7px; font-size: var(--fs-2); line-height: 22px; padding: 0 8px;
   border: 1px solid var(--border-light); color: var(--text-secondary); white-space: nowrap; }
-.chip::before { content: ''; width: 7px; height: 7px; background: currentColor; flex: none; }
+.s-chip::before { content: ''; width: 7px; height: 7px; background: currentColor; flex: none; }
 .chip-ok { color: var(--success); border-color: rgba(70, 179, 127, 0.45); }
 .chip-warn { color: var(--warning); border-color: rgba(224, 165, 60, 0.45); }
 .chip-fail { color: var(--error); border-color: rgba(240, 106, 95, 0.45); }
@@ -2605,7 +2605,7 @@ body.gate { display: flex; flex-direction: column; }
 .collector-section .form-input { width: 100%; }
 .collector-header .hdr-r { display: inline-flex; gap: 6px 10px; align-items: center; flex-wrap: wrap; justify-content: flex-end; min-width: 0; margin-left: auto; }
 .collector-header { flex-wrap: wrap; }
-.collector-header .chip { line-height: 18px; font-size: var(--fs-1); }
+.collector-header .s-chip { line-height: 18px; font-size: var(--fs-1); }
 .collector-expiry:empty { display: none; }
 .hint-disc { margin: 0 0 10px; }
 .hint-disc .collector-hint { margin-top: 6px; }
