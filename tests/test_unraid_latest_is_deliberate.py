@@ -23,7 +23,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-TEMPLATES = sorted((ROOT / "unraid").glob("*.xml"))
+# The CashPilot images only. The socket proxy's template pins sockguard by digest
+# like every compose file (tests/test_unraid_templates.py), so it is not here.
+TEMPLATES = sorted(
+    p
+    for p in (ROOT / "unraid").glob("*.xml")
+    if (ET.parse(p).getroot().findtext("Repository") or "").startswith("drumsergio/")
+)
 
 
 def test_there_are_templates_to_check():

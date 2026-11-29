@@ -2,7 +2,7 @@ name: cashpilot
 
 services:
   cashpilot-ui:
-    image: drumsergio/cashpilot:3.0.0
+    image: drumsergio/cashpilot:3.1.0
     container_name: cashpilot-ui
     deploy:
       resources:
@@ -69,7 +69,7 @@ services:
   # labelled one, data checked, and keeps the original as <volume>-pre-isolation.
   # It holds the raw socket only while it runs.
   cashpilot-migrate:
-    image: drumsergio/cashpilot-worker:3.0.0
+    image: drumsergio/cashpilot-worker:3.1.0
     container_name: cashpilot-migrate
     user: "0:0"
     entrypoint: ["python", "-m", "app.owner_migrate"]
@@ -165,7 +165,7 @@ services:
             en_US: Host paths service containers may bind, comma-separated. Each one binds only as itself, never a folder under it. Put the same list in the worker's CASHPILOT_PROXY_BIND_MOUNTS.
 
   cashpilot-worker:
-    image: drumsergio/cashpilot-worker:3.0.0
+    image: drumsergio/cashpilot-worker:3.1.0
     # The proxy's owner label, so the worker may read its own container.
     labels:
       cashpilot.deployed-by: worker
@@ -432,14 +432,16 @@ x-casaos:
   index: /
   port_map: "8080"
   scheme: http
-  version: "3.0.0"
-  update_at: "2026-11-26"
+  version: "3.1.0"
+  update_at: "2026-11-29"
   release_notes:
     en_US: |-
-      - CashPilot 3.0.0. A redeploy replaces only the container you approved, by its ID.
+      - CashPilot 3.1.0. Each user picks the web UI's language, and the catalog is translated into 19 languages.
+      - The owner chooses runc or gVisor for each earner, and each host reports which of the two it can run.
+      - Since 3.0.0, a redeploy replaces only the container you approved, by its ID.
       - Mining in beta: XMRig, unMineable, SRBMiner-Multi and KRig, and pool balances read from your public payout address.
       - GPU grants in beta: a catalog service that declares a GPU gets that one device, and every other container that CashPilot runs is kept off the GPU.
-      - Since the first listing in the store, on CashPilot 2.0.0:
+      - Since 2.0.0:
       - The worker reaches Docker through a socket proxy that refuses every call it does not make; only the proxy holds the Docker socket.
       - The proxy keeps the worker away from the dashboard's data and environment: it reaches only containers, volumes and networks labelled cashpilot.deployed-by=worker.
       - New installs fence the earners off your LAN, the host, a tailnet and cloud metadata; host-networked Mysterium is not covered.

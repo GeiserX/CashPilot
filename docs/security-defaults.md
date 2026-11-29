@@ -386,8 +386,9 @@ Two upstream gaps are not exploitable on current Docker: sockguard does not
 decode `HostConfig.Capabilities` (Docker 29 drops that field), and a lowercase
 HTTP method skips body inspection (Docker's router answers 404 to it).
 
-**Without the proxy.** An install whose compose file predates it, the Unraid
-templates, and a worker started with `docker run` still mount
+**Without the proxy.** An install whose compose file predates it, an Unraid
+worker installed before the proxy template, the TrueNAS app and a worker
+started with `docker run` still mount
 `/var/run/docker.sock` into the worker, so the worker is root on the host.
 [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
 says how to move an existing install. The worker's status page says which one

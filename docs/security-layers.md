@@ -25,8 +25,8 @@ The worker never holds the raw Docker socket in the shipped compose files. It
 talks to a proxy that refuses privileged containers, binds of `/` and of the
 socket, and anything without CashPilot's owner label
 ([security defaults](security-defaults.md)). The Fleet page shows **Socket
-proxy: off** for a worker that holds the raw socket, as the Unraid and TrueNAS
-listings still do.
+proxy: off** for a worker that holds the raw socket, as the TrueNAS listing and
+an Unraid worker installed before the proxy template still do.
 
 ## The LAN fence
 
