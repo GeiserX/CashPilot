@@ -44,7 +44,7 @@ const PASS = process.env.UI_PASS || "demo-password-1";
 const SHOTS = process.env.SHOTS || "";
 const THEME = process.env.THEME || "dark";
 // 1100 and 1101 sit either side of the fleet table's stacked layout.
-const FLEET_WIDTHS = [320, 375, 768, 1024, 1100, 1101, 1440, 2560];
+const FLEET_WIDTHS = [320, 340, 360, 375, 768, 769, 1024, 1100, 1101, 1440, 2560];
 // The whole dashboard at every width, services table included: it used to be
 // wider than a 1024 px window (1220 px in a 968 px wrapper) and scrolled in
 // its own box, and its image names were cut with an ellipsis.
@@ -183,6 +183,7 @@ const BELL_ALERTS = [
   { kind: "account_disabled", platform: "long-provider-fixture", error: "The provider disabled the account" },
 ];
 let withoutDisabledDeployment = false;
+let delayEnvInfo = false;
 function withDisabledAccounts(services) {
   const base = services.find((s) => s.slug === "iproyal") || services[0];
   if (!base) return services;
@@ -246,6 +247,11 @@ async function main() {
   listeners.push(async (msg) => {
     if (msg.method !== "Fetch.requestPaused") return;
     const { requestId, request, responseStatusCode } = msg.params;
+    if (request.url.endsWith("/api/env-info")) {
+      if (delayEnvInfo) await sleep(3500);
+      await send("Fetch.continueRequest", { requestId }).catch(() => {});
+      return;
+    }
     if (request.url.includes("/isolation-check")) {
       injected++;
       await send("Fetch.fulfillRequest", {
@@ -425,6 +431,24 @@ async function main() {
         for (const t of r.text) console.log(`        text out of box:  ${t}`);
         for (const p of r.past) console.log(`        past the edge:    ${p}`);
       }
+      if (page === "/" && [340, 360, 375].includes(w)) {
+        const unpaired = await evaluate(`(() => {
+          const swatches = [...document.querySelectorAll('.placement .legend .cell')];
+          if (swatches.length !== 4) return ['expected four placement swatches'];
+          return swatches.flatMap(swatch => {
+            const label = swatch.nextSibling;
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            const rects = [...range.getClientRects()].filter(rect => rect.width > 0);
+            const box = swatch.getBoundingClientRect();
+            const center = (box.top + box.bottom) / 2;
+            return rects.length && rects.every(rect => rect.top <= center && center <= rect.bottom)
+              ? [] : [label.textContent.trim()];
+          });
+        })()`);
+        if (unpaired.length) controlFailures++;
+        console.log(`${unpaired.length ? "FAIL" : "ok  "}  dashboard legend at ${w} px${unpaired.length ? `: separated labels ${unpaired.join(", ")}` : ""}`);
+      }
       if (SHOTS) {
         await evaluate("window.scrollTo(0, 0)");
         fs.mkdirSync(SHOTS, { recursive: true });
@@ -483,8 +507,8 @@ async function checkAlertActions() {
   await send("Fetch.enable", { patterns: [
     { urlPattern: "*/api/collector-alerts", requestStage: "Response" },
     { urlPattern: "*/api/services/deployed", requestStage: "Response" },
+    { urlPattern: "*/api/env-info", requestStage: "Response" },
   ] });
-  await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 420, deviceScaleFactor: 1, mobile: false });
 
   const bellCredential = '#notify-list [data-platform="honeygain"] :is(a, button)';
   const bellCollection = '#notify-list [data-platform="collection"] button';
@@ -493,12 +517,16 @@ async function checkAlertActions() {
   const bellDisabledWithoutDeployment = '#notify-list [data-kind="account_disabled"][data-platform="iproyal"] a';
   const overviewDisabled = '#settings-attn-list .attn-row';
   const disabledRow = '#account-disabled-long-provider-fixture';
-  const collectionSettings = "location.pathname === '/settings' && location.hash === '#set-collection' && !!document.querySelector('#set-collection')";
   const staysOn = page => `new Promise(resolve => setTimeout(() => resolve(location.pathname === ${JSON.stringify(page)} && !location.hash), 500))`;
   const startsInViewport = `el => {
     const rect = el.getBoundingClientRect();
     return rect.top >= document.querySelector('.topbar').getBoundingClientRect().bottom && rect.top < innerHeight;
   }`;
+  const collectionLoaded = `location.pathname === '/settings' && location.hash === '#set-collection' &&
+    !!document.querySelector('#collector-honeygain') && !document.querySelector('#settings-attn-fine .loading-line')`;
+  const collectionInView = `(${startsInViewport})(document.querySelector('#set-collection'))`;
+  const openCredential = `document.querySelector('#collector-honeygain')?.open &&
+    !document.querySelector('#notify-dropdown.open')`;
   const disabledContext = `(() => {
     const row = document.querySelector('${disabledRow}');
     return location.pathname === '/' && location.hash === '${disabledRow}' && row &&
@@ -512,21 +540,27 @@ async function checkAlertActions() {
       !row.querySelector('[data-action="stopEverywhere"]') && (${startsInViewport})(row);
   })()`;
   let failures = 0;
-  for (const [page, selector, result, label, { noDeployment = false, hideCollectors = false } = {}] of [
+  for (const [page, selector, result, label, options] of [
     ["/", bellCredential, "!!document.querySelector('#cred-modal.open .cred-modal-input')", "dashboard bell opens the credential modal"],
-    ["/", bellCollection, collectionSettings, "dashboard collection failure opens collection Settings"],
+    ...["/", "/fleet"].flatMap(page => [320, 900].map(width =>
+      [page, bellCollection, `${collectionLoaded} && ${collectionInView}`, `${page === "/" ? "dashboard" : "Fleet"} collection card is visible at ${width}×420`, { width }])),
+    ["/", bellCollection, `${collectionLoaded} && new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(scrollY === 0))))`,
+      "collection link respects a scroll to the top while Settings loads", { scrollAway: true }],
     ["/settings", bellCredential, "document.querySelector('#collector-honeygain')?.open", "Settings bell opens the collector form"],
+    ["/settings", bellCredential, openCredential, "Settings bell opens the collector form after slow loading and closes the bell", { slowForms: true }],
     ["/settings", bellCredential, staysOn("/settings"), "Settings bell avoids a missing collector form", { hideCollectors: true }],
     ["/fleet", bellCredential, "location.pathname === '/settings' && location.hash === '#collector-honeygain' && document.querySelector('#collector-honeygain')?.open", "Fleet bell opens the collector form"],
-    ["/fleet", bellCollection, collectionSettings, "Fleet collection failure opens collection Settings"],
     ["/fleet", bellUnknown, staysOn("/fleet"), "Fleet bell stays on Fleet for a collector without a Settings form"],
     ["/", bellDisabled, disabledContext, "dashboard bell scrolls to the disabled provider's Contact and Stop row"],
     ["/fleet", bellDisabled, disabledContext, "Fleet bell lands on the disabled provider's Contact and Stop row"],
     ["/settings", overviewDisabled, disabledContext, "Settings lands on the disabled provider's Contact and Stop row"],
     ["/fleet", bellDisabledWithoutDeployment, disabledWithoutDeploymentContext, "disabled alert without a deployment keeps the catalog Contact link", { noDeployment: true }],
   ]) {
+    const { noDeployment = false, hideCollectors = false, slowForms = false, scrollAway = false, width = 900 } = options || {};
     try {
       withoutDisabledDeployment = noDeployment;
+      delayEnvInfo = slowForms || scrollAway;
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 420, deviceScaleFactor: 1, mobile: false });
       await send("Page.navigate", { url: `${BASE}${page}` });
       await waitFor(`location.pathname === ${JSON.stringify(page)} && document.readyState === 'complete'`);
       if (hideCollectors) {
@@ -540,10 +574,20 @@ async function checkAlertActions() {
         await evaluate(`(${find}).click()`);
       } else {
         await waitFor(`!!document.querySelector(${JSON.stringify(selector)})`);
-        await evaluate(`document.getElementById('notify-toggle').click();
-          document.querySelector(${JSON.stringify(selector)}).click()`);
+        const stillLoading = await evaluate(`(() => {
+          const loading = !!document.querySelector('#collectors-container .loading-line');
+          document.getElementById('notify-toggle').click();
+          document.querySelector(${JSON.stringify(selector)}).click();
+          return loading;
+        })()`);
+        if (slowForms && !stillLoading) throw new Error("collector forms had already loaded before the click");
       }
-      await waitFor(result, 4000);
+      if (scrollAway) {
+        await waitFor("location.hash === '#set-collection' && scrollY > 0 && !!document.querySelector('#collectors-container .loading-line')");
+        await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 300, y: 300, deltaX: 0, deltaY: -2000 });
+        await waitFor("scrollY === 0 && !!document.querySelector('#collectors-container .loading-line')");
+      }
+      await waitFor(result, delayEnvInfo ? 6000 : 4000);
       console.log(`ok    ${label}`);
     } catch (error) {
       failures++;
@@ -551,6 +595,9 @@ async function checkAlertActions() {
         const row = document.querySelector('${disabledRow}');
         return {
           url: location.pathname + location.hash,
+          collectionTop: document.querySelector('#set-collection')?.getBoundingClientRect().top,
+          credentialOpen: document.querySelector('#collector-honeygain')?.open,
+          bellOpen: !!document.querySelector('#notify-dropdown.open'),
           row: row?.getBoundingClientRect().toJSON(),
           actions: [...(row?.querySelectorAll('.attn-actions :is(a, button)') || [])].map(action => action.textContent),
         };

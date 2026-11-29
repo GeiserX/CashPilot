@@ -2924,9 +2924,12 @@ const CP = (() => {
     }
     if (!document.getElementById('cred-modal')) {
       if (document.getElementById('collector-' + slug)) {
+        _finishCollectionAnchor?.(false);
         document.getElementById('notify-dropdown')?.classList.remove('open');
         openCollectorSection(slug);
-      } else if (!document.getElementById('collectors-container')) {
+      } else if (document.getElementById('collectors-container')) {
+        if (_settings.collectors === undefined) _pendingCollector = slug;
+      } else {
         // Fleet has no collector cards. Only a slug in the collector catalog
         // has a Settings form; an unknown one must not get a dead anchor.
         try {
@@ -5756,12 +5759,16 @@ const CP = (() => {
   // a failed load. settingsOverview() turns that into the words of all three
   // places at once, so the index, the chip and the attention row never disagree.
   const _settings = {};
+  let _finishCollectionAnchor = null;
   // Collector names by slug, for rows that carry only the slug.
   let _collectorNames = {};
 
   function settingsNote(part, value) {
     _settings[part] = value;
-    renderSettingsOverview();
+    const done = renderSettingsOverview();
+    if (done && _finishCollectionAnchor) {
+      requestAnimationFrame(() => _finishCollectionAnchor?.(true));
+    }
   }
 
   // "a", "a and b", "a, b and c", in the page's language.
@@ -6099,6 +6106,7 @@ const CP = (() => {
       const anySetUp = !!(c && c.meta.some(col => collectorInSetUp(col, c.config)));
       last.textContent = a && anySetUp ? (a.collected ? settingsAgo(a.last_run_age_seconds) : t('app.set.coll.never')) : '';
     }
+    return o.done;
   }
 
   // The index: which section is on screen, and the Sections bar under 1100 px.
@@ -6114,6 +6122,28 @@ const CP = (() => {
   function initSettingsIndex() {
     const index = document.getElementById('settings-index');
     if (!index) return;
+    if (location.hash === '#set-collection') {
+      const scrollInput = new AbortController();
+      const finish = align => {
+        _finishCollectionAnchor = null;
+        scrollInput.abort();
+        if (align && location.hash === '#set-collection') {
+          document.getElementById('set-collection')?.scrollIntoView({ block: 'start' });
+        }
+      };
+      _finishCollectionAnchor = finish;
+      // The initial fragment jump and scroll anchoring also fire scroll events.
+      // Give up on the correction when the user starts scrolling.
+      const options = { passive: true, signal: scrollInput.signal };
+      window.addEventListener('wheel', () => finish(false), options);
+      window.addEventListener('touchmove', () => finish(false), options);
+      window.addEventListener('keydown', e => {
+        if (!e.defaultPrevented && ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key)) finish(false);
+      }, options);
+      window.addEventListener('pointerdown', e => {
+        if (e.button === 1 || e.clientX >= document.documentElement.clientWidth) finish(false);
+      }, options);
+    }
     // A link chosen from the opened bar closes it again.
     index.addEventListener('click', e => { if (e.target.closest('a')) toggleSettingsIndex(false); });
     document.addEventListener('click', e => {
@@ -6237,6 +6267,7 @@ const CP = (() => {
       // A newer collectors refresh has drawn since this load started: its
       // cards and notes stand, and only the environment panel gets the error.
       if (collectorsRead === _collectorReads) {
+        _pendingCollector = null;
         settingsPanelsFailed(err);
         settingsNote('collectors', null);
       } else {
@@ -7341,6 +7372,7 @@ const CP = (() => {
   // The first render opens the collector a link such as /settings#collector-ocean
   // names. A refresh after a save must not open it again.
   let _collectorsRendered = false;
+  let _pendingCollector = null;
   // The list shown now, for a refresh whose list did not load.
   let _collectorMeta = null;
 
@@ -7363,6 +7395,8 @@ const CP = (() => {
   function renderCollectors(meta, config) {
     const container = document.getElementById('collectors-container');
     if (!container) return;
+    const pending = _pendingCollector;
+    _pendingCollector = null;
     _collectorNames = Object.fromEntries((meta || []).map(col => [col.slug, col.name]));
     const head = document.getElementById('collectors-setup-head');
     if (!Array.isArray(meta)) {
@@ -7413,8 +7447,10 @@ const CP = (() => {
     });
     settingsNote('collectors', { meta, config });
     renderCredentialHealth();
-    // A link such as /settings#collector-ocean (the setup wizard's) opens that collector.
-    if (!_collectorsRendered && /^#collector-[a-z0-9-]+$/.test(location.hash)) {
+    if (pending && document.getElementById('collector-' + pending)) {
+      openCredentialModal(pending);
+    } else if (!_collectorsRendered && /^#collector-[a-z0-9-]+$/.test(location.hash)) {
+      // A link such as /settings#collector-ocean (the setup wizard's) opens that collector.
       openCollectorSection(location.hash.slice('#collector-'.length), { instant: true });
     }
     _collectorsRendered = true;

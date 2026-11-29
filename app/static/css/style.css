@@ -2807,10 +2807,10 @@ body.gate { display: flex; flex-direction: column; }
 .earner-meter { display: flex; height: 8px; background: var(--bg-input); border: 1px solid var(--border-light); overflow: hidden; max-width: 680px; }
 .earner-meter span { display: block; height: 100%; }
 .m-file { background: var(--success); } .m-env { background: var(--warning); }
-.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0 14px; font-size: var(--fs-2); color: var(--text-secondary); }
-.legend span { display: inline-flex; align-items: center; gap: 7px; }
-.legend i { width: 8px; height: 8px; display: inline-block; }
-.legend .l-none { border: 1px solid var(--border-strong); }
+.settings-layout .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0 14px; font-size: var(--fs-2); color: var(--text-secondary); }
+.settings-layout .legend span { display: inline-flex; align-items: center; gap: 7px; }
+.settings-layout .legend i { width: 8px; height: 8px; display: inline-block; }
+.settings-layout .legend .l-none { border: 1px solid var(--border-strong); }
 .es-table th.c-act, .es-table td.what { text-align: left; }
 .es-table td.what { font-size: var(--fs-2); color: var(--text-secondary); white-space: normal; }
 .es-table td.what .grp { flex-wrap: nowrap; justify-content: space-between; }
