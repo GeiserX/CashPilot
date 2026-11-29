@@ -51,16 +51,22 @@ jobs:
             exit 0
           fi
           VER="${VERSION#v}"
-          MAJOR_MINOR="$(echo "$VER" | cut -d. -f1).$(echo "$VER" | cut -d. -f2)"
+          MAJOR="$(echo "$VER" | cut -d. -f1)"
+          MAJOR_MINOR="${MAJOR}.$(echo "$VER" | cut -d. -f2)"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
+          # :MAJOR (for example :3) follows every release of that major, so an
+          # app store or a compose file can take fixes and features without
+          # crossing a breaking change. A major bump never moves it.
           UI="drumsergio/cashpilot:latest
           drumsergio/cashpilot:${VER}
-          drumsergio/cashpilot:${MAJOR_MINOR}"
+          drumsergio/cashpilot:${MAJOR_MINOR}
+          drumsergio/cashpilot:${MAJOR}"
 
           WORKER="drumsergio/cashpilot-worker:latest
           drumsergio/cashpilot-worker:${VER}
-          drumsergio/cashpilot-worker:${MAJOR_MINOR}"
+          drumsergio/cashpilot-worker:${MAJOR_MINOR}
+          drumsergio/cashpilot-worker:${MAJOR}"
 
           # The tunnel sidecar for proxied copies (docs/proxies.md). The worker
           # pins it by its own exact version, so only that tag is published:
