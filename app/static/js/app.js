@@ -5795,7 +5795,9 @@ const CP = (() => {
   function collectorState(col, config) {
     const isSet = f => collectorFieldSet(f, config);
     if (!col.fields.some(isSet)) return 'none';
-    return col.fields.every(f => !f.required || isSet(f)) ? 'configured' : 'partial';
+    const required = col.fields.filter(f => f.required);
+    const setCount = required.filter(isSet).length;
+    return setCount === required.length ? 'configured' : 'partial';
   }
 
   function isCollectorFailure(alert) {
@@ -6018,7 +6020,7 @@ const CP = (() => {
       }
     }
 
-    const parts = ['collectors', 'alerts', 'health', 'identities', 'key', 'earners', 'update', 'env'];
+    const parts = ['collectors', 'alerts', 'health', 'identities', 'key', 'earners', 'update', 'env', 'drafts'];
     return {
       rows,
       fine,

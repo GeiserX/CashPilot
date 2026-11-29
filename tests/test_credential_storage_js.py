@@ -247,6 +247,7 @@ _LOADED = {
     "key": {"source": "file", "outside": True, "removable": False},
     "earners": [_box(mode="file", in_file=2, in_config=0)],
     "env": [],
+    "drafts": 0,
     "update": {"box": "box-a", "info": {"known": True, "latest": "3.1.0", "current_display": "v3.1.0"}},
     "alerts": {"collected": True, "last_run_age_seconds": 720},
 }
@@ -364,6 +365,11 @@ class TestTheAttentionBlock:
         assert failed["done"] and failed["failed"]
         pending = _run("settingsOverview", {k: v for k, v in _LOADED.items() if k != "alerts"})
         assert not pending["done"]
+
+    def test_a_failed_draft_read_clears_the_count_and_fails_the_check(self):
+        failed = _run("settingsOverview", {**_LOADED, "drafts": None})
+        assert failed["done"] and failed["failed"]
+        assert "set-import" not in failed["status"]
 
     def test_a_whole_run_failure_is_its_own_row(self):
         # The server adds kind "collector" to an alert that has none, as /api/collector-alerts does.

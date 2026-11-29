@@ -218,7 +218,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r =>
 const field = key => container.inputs.find(i => i.dataset.config === key);
 const card = id => container.details.find(d => d.id === id);
 const loadOtherChecks = () => Object.assign(cp.settings, {
-  collectors: { meta: [], config: {} }, identities: [], key: { outside: true }, earners: [], update: false, env: [],
+  collectors: { meta: [], config: {} }, identities: [], key: { outside: true }, earners: [], update: false, env: [], drafts: 0,
 });
 const attention = () => ({
   clear: el('settings-attn-clear').hidden ? '' : el('settings-attn-clear').textContent,
@@ -592,7 +592,7 @@ const scenarios = {
     for (const [name, rows] of [['no_rows', []], ['rows', ['x']]]) {
       Object.keys(cp.settings).forEach(k => delete cp.settings[k]);
       Object.assign(cp.settings, { collectors: { meta: [], config: {} }, health: [], identities: [], key: null,
-        earners: [], update: false, env: [], alerts: { collected: true, last_run_age_seconds: 5, alerts: [] } });
+        earners: [], update: false, env: [], drafts: 0, alerts: { collected: true, last_run_age_seconds: 5, alerts: [] } });
       if (rows.length) {
         cp.settings.identities = null;
         cp.settings.key = { source: 'data', outside: false, removable: false };
@@ -761,7 +761,11 @@ new Function(fs.readFileSync(importPath, 'utf8'))();
     const afterFailure = stub('import-drafts-body').innerHTML;
     draftWaits[0].resolve([sampleDraft('old-draft'), sampleDraft('another-old-draft')]);
     await older;
-    console.log(JSON.stringify({ out: { draftNotes, afterFailure, html: stub('import-drafts-body').innerHTML } }));
+    const html = stub('import-drafts-body').innerHTML;
+    const currentFailure = listeners.DOMContentLoaded();
+    draftWaits[3].reject(new Error('current failure'));
+    await currentFailure;
+    console.log(JSON.stringify({ out: { draftNotes, afterFailure, html, failed: stub('import-drafts-body').innerHTML } }));
     return;
   }
   if (mode === 'deploy_all' || mode === 'deploy_conflict') {
@@ -1035,9 +1039,10 @@ class TestAnImportThatStoresLogins:
 
     def test_only_the_newest_draft_read_updates_the_page(self):
         out = _run_import("draft_race")
-        assert out["draftNotes"] == [1]
+        assert out["draftNotes"] == [1, None]
         assert "latest-draft" in out["afterFailure"]
         assert out["html"] == out["afterFailure"]
+        assert "current failure" in out["failed"]
 
     def test_deploy_keeps_target_names_when_refresh_cannot_read_workers(self):
         out = _run_import("deploy_names")

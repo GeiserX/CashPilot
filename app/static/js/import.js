@@ -311,7 +311,10 @@
     try {
       [drafts, loadedWorkers] = await Promise.all([CP.api('/api/import/drafts'), CP.api('/api/workers').catch(() => [])]);
     } catch (err) {
-      if (seq === draftsSeq) box.innerHTML = `<p class="text-fail">${esc(err.message)}</p>`;
+      if (seq === draftsSeq) {
+        CP.settingsNote('drafts', null);
+        box.innerHTML = `<p class="text-fail">${esc(err.message)}</p>`;
+      }
       return;
     }
     if (seq !== draftsSeq) return;
