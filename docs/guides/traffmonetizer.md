@@ -22,7 +22,7 @@ Traffmonetizer lets you monetize your internet traffic by sharing bandwidth with
 
 > US/EU locations earn more. Each home connection you run it on adds its own residential IP. The terms forbid VPNs and proxies, so a proxy is not a way to add IPs.
 
-> **Same IP = shared traffic.** Multiple devices on the same public IP are allowed (no ban risk), but traffic is split between them, so you don't earn more total. Running on both a phone and server on the same WiFi is pointless. The phone only adds value on cellular data (different IP). Also available on iOS.
+> **One public IP shares the traffic.** When multiple devices use the same residential IP, Traffmonetizer splits traffic between them. Adding devices on that connection does not increase total earnings.
 
 ## Cashing out
 
@@ -34,8 +34,9 @@ On 2 November 2026 traffmonetizer.com stopped resolving: the registrar put the d
 
 If you ran Traffmonetizer before the move:
 
-1. **Redeploy the container on every worker.** Open the Traffmonetizer row in CashPilot and deploy again without changing anything. The deploy pulls the new image and keeps your token and device name. `docker logs cashpilot-traffmonetizer` should then show `connected`. Your current token keeps working for the container.
-2. **Replace the earnings-collector token if it is rejected.** The token we had copied from app.traffmonetizer.com got `401 Unauthorized` from the new API, and a fresh one from the new dashboard worked at once. If CashPilot reports your Traffmonetizer token as rejected, log in at [app.traffmonetizer.io](https://app.traffmonetizer.io), copy `authToken` as in step 2 of the setup, and paste it under **Settings → Earnings collection**.
+1. **Remove the container from VPSs and servers.** Do not run Traffmonetizer on a VPS or a server. If it already runs there, remove the container in CashPilot.
+2. **Redeploy only on residential workers.** On each worker with a residential IP, open the Traffmonetizer row in CashPilot and deploy again without changing anything. The deploy pulls the new image and keeps your token and device name. `docker logs cashpilot-traffmonetizer` should then show `connected`. Your current token keeps working for the container.
+3. **Replace the earnings-collector token if it is rejected.** The token we had copied from app.traffmonetizer.com got `401 Unauthorized` from the new API, and a fresh one from the new dashboard worked at once. If CashPilot reports your Traffmonetizer token as rejected, log in at [app.traffmonetizer.io](https://app.traffmonetizer.io), copy `authToken` as in step 2 of the setup, and paste it under **Settings → Earnings collection**.
 
 The account, balance and devices carried over unchanged. Your old referral links stop working with the old domain; `https://traffmonetizer.io/?aff=<your code>` works the same way.
 
@@ -64,7 +65,7 @@ Log in at [app.traffmonetizer.io](https://app.traffmonetizer.io), press F12, ope
 
 ### 3. Deploy with CashPilot
 
-In the CashPilot web UI, open **Catalog** and click **Add** on the **Traffmonetizer** row, or click **+ Add service** in the top bar and pick it there. Paste your token, then click **Deploy Traffmonetizer**.
+Choose a worker with a residential IP. In the CashPilot web UI, open **Catalog** and click **Add** on the **Traffmonetizer** row, or click **+ Add service** in the top bar and pick it there. Paste your token, then click **Deploy Traffmonetizer**.
 
 ## Docker Configuration
 

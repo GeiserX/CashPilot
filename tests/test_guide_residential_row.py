@@ -46,3 +46,19 @@ def test_guide_says_what_the_catalog_says(slug: str, residential: bool, said: st
     assert (said == "Yes") == residential, (
         f"docs/guides/{slug}.md says 'Residential IP | {said}', but the catalog has residential_ip: {residential}"
     )
+
+
+def test_traffmonetizer_migration_redeploys_only_on_residential_workers() -> None:
+    guide = (GUIDES / "traffmonetizer.md").read_text(encoding="utf-8")
+    migration = guide.split("## Domain move", 1)[1].split("## Requirements", 1)[0]
+    assert "Do not run Traffmonetizer on a VPS or a server." in migration
+    assert "remove the container" in migration.lower()
+    assert "Redeploy only on residential workers." in migration
+
+
+def test_traffmonetizer_earnings_does_not_suggest_cellular() -> None:
+    guide = (GUIDES / "traffmonetizer.md").read_text(encoding="utf-8")
+    earnings = guide.split("## Earning Estimates", 1)[1].split("## Cashing out", 1)[0]
+    assert "cellular" not in earnings.lower()
+    assert "mobile data" not in earnings.lower()
+    assert "residential IP" in earnings
