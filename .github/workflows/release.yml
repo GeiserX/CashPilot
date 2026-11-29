@@ -62,20 +62,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A full re-run checks out the original commit. Look for its tag
-          # before diffing against the newest tag, which may have moved on.
+          # A full re-run can finish publishing the original checkout's tag.
           HEAD_TAG=$(git tag -l 'v*.*.*' --points-at HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
           if [ -n "$HEAD_TAG" ]; then
-            # List releases to include drafts, which the tag endpoint omits.
-            DRAFT_TAGS=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft) | .tag_name')
-            if grep -Fxq -- "$HEAD_TAG" <<< "$DRAFT_TAGS"; then
-              echo "Resuming draft $HEAD_TAG."
-              echo "any=true" >> "$GITHUB_OUTPUT"
-              echo "resume_tag=$HEAD_TAG" >> "$GITHUB_OUTPUT"
-            else
-              echo "Commit already tagged as $HEAD_TAG with no draft to resume."
-              echo "any=false" >> "$GITHUB_OUTPUT"
+            if (( GITHUB_RUN_ATTEMPT > 1 )); then
+              release=$(.github/scripts/release-assets.sh find "$HEAD_TAG")
+              if jq -e '. == null or .draft' <<< "$release" >/dev/null; then
+                echo "Resuming publication of $HEAD_TAG."
+                echo "any=true" >> "$GITHUB_OUTPUT"
+                echo "resume_tag=$HEAD_TAG" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
             fi
+            echo "Commit already tagged as $HEAD_TAG."
+            echo "any=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -85,6 +85,11 @@ jobs:
           if [ -z "$LAST_TAG" ]; then
             echo "No release yet: everything is pending."
             echo "any=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor "$LAST_TAG" HEAD; then
+            echo "Checkout predates $LAST_TAG."
+            echo "any=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Each entry as a git glob, which reads it as GitHub's filter did:
@@ -102,7 +107,8 @@ jobs:
 
   ci:
     needs: pending
-    # A draft was created after the suite and image build passed.
+    # The tag was pushed after the suite and image build passed. A full
+    # re-run checks the exact image tags in publish before resuming.
     if: needs.pending.outputs.any == 'true' && !needs.pending.outputs.resume_tag
     name: Verify CI passes
     runs-on: ubuntu-latest
@@ -294,6 +300,9 @@ jobs:
           LATEST=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
           if [ -z "$LATEST" ]; then
             LATEST="v0.0.0"
+          elif ! git merge-base --is-ancestor "$LATEST" HEAD; then
+            echo "Checkout predates $LATEST. Skipping version allocation."
+            exit 0
           fi
           echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
 
@@ -393,11 +402,12 @@ jobs:
     needs: [pending, release, build]
     if: >-
       ${{ !cancelled() && needs.pending.result == 'success' &&
-          (needs.pending.outputs.resume_tag || (needs.build.result == 'success' && needs.release.outputs.new_tag)) }}
+          ((needs.build.result == 'success' && needs.release.outputs.new_tag) ||
+           (needs.build.result == 'skipped' && needs.pending.outputs.resume_tag)) }}
     name: Tag and announce
     runs-on: ubuntu-latest
     env:
-      TAG: ${{ needs.pending.outputs.resume_tag || needs.release.outputs.new_tag }}
+      TAG: ${{ needs.release.outputs.new_tag || needs.pending.outputs.resume_tag }}
     # RELEASE_DEPLOY_KEY lives in this environment, not in the repository's
     # secrets, and the environment admits only main. A workflow pushed on any
     # other branch, by anyone with write access, cannot read the key.
@@ -415,6 +425,21 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      # A failed-job re-run retains the successful build result. A full
+      # re-run checks the same immutable version tags that promotion reads back.
+      - name: Verify the recovered version's images
+        id: recovery-images
+        if: needs.build.result == 'skipped'
+        run: |
+          for image in cashpilot cashpilot-worker cashpilot-tunnel; do
+            ref="drumsergio/$image:${TAG#v}"
+            if ! digest=$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}') ||
+                [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not verify the promoted image $ref"
+              exit 1
+            fi
+          done
+
       # The tag goes out with the deploy key, not GITHUB_TOKEN. GitHub refuses
       # a ref that GITHUB_TOKEN creates on a commit whose .github/workflows/
       # differs from main ("without `workflows` permission"), and GITHUB_TOKEN
@@ -429,17 +454,31 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          checkout=$(git rev-parse HEAD)
+          # An annotated tag has both a tag object and a peeled commit.
+          if remote_tags=$(git ls-remote --exit-code --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}"); then
+            remote_commit=$(awk '{ commit = $1 } $2 ~ /\^\{\}$/ { exit } END { print commit }' <<< "$remote_tags")
+            if [ "$remote_commit" != "$checkout" ]; then
+              echo "::error::Remote tag $TAG points to $remote_commit, expected $checkout"
+              exit 1
+            fi
+            echo "Tag $TAG is already on the remote at $checkout."
+            exit 0
+          else
+            status=$?
+            # ls-remote exits 2 when the ref is absent.
+            if [ "$status" != 2 ]; then exit "$status"; fi
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           # An asset upload retry can reuse the tag from the first attempt.
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            echo "Tag $TAG already exists locally; not recreating it."
+          if local_commit=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}"); then
+            if [ "$local_commit" != "$checkout" ]; then
+              echo "::error::Local tag $TAG points to $local_commit, expected $checkout"
+              exit 1
+            fi
           else
-            git tag -a "$TAG" -m "Release $TAG"
-          fi
-          if git ls-remote --exit-code --tags origin "$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG is already on the remote."
-            exit 0
+            git tag -a "$TAG" -m "Release $TAG" "$checkout"
           fi
           if [ -z "$DEPLOY_KEY" ]; then
             echo "::warning::secret RELEASE_DEPLOY_KEY is not set; pushing $TAG with GITHUB_TOKEN, which GitHub refuses when main's workflows changed during the build"
@@ -456,7 +495,7 @@ jobs:
       # The tag and images are available before the release is announced.
       # The draft becomes public after its downloaded assets verify.
       # If an asset upload fails, use "Re-run all jobs" or "Re-run failed jobs"
-      # to finish the interrupted release. Both resume the draft at this tag.
+      # to finish the interrupted release. A re-run can create a missing draft.
       #
       # The generated notes list PR titles only, so a release that needs a
       # manual step would not say so. The action puts `body` first and the
@@ -481,13 +520,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
-          if grep -Fxq -- "$TAG" <<< "$tags"; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          fi
+          release=$(.github/scripts/release-assets.sh find "$TAG")
+          id=$(jq -r '.id // empty' <<< "$release")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release draft
-        if: steps.release-state.outputs.exists != 'true'
+        id: draft
+        if: "!steps.release-state.outputs.id"
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:
           tag_name: ${{ env.TAG }}
@@ -520,7 +559,8 @@ jobs:
         env:
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: .github/scripts/release-assets.sh ship "$TAG" "$RUNNER_TEMP/assets" "$BUNDLE"
+          RELEASE_ID: ${{ steps.release-state.outputs.id || steps.draft.outputs.id }}
+        run: .github/scripts/release-assets.sh ship "$TAG" "$RELEASE_ID" "$RUNNER_TEMP/assets" "$BUNDLE"
 
       # CHANGELOG.md is the aggregate: "what changed between the version I run
       # and the one I want" in one file, where GitHub's release pages hold one

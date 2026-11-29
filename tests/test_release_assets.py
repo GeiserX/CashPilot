@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -15,11 +16,13 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
 SUBJECTS = ("docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml", "SHA256SUMS")
 BUNDLE = "attestation.sigstore.json"
+SOURCE_SHA = "a" * 40
 
 FAKE_GH = """#!/usr/bin/env python3
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,32 +31,80 @@ from pathlib import Path
 args = sys.argv[1:]
 remote = Path(os.environ["REMOTE"])
 assets = remote / "assets"
+api = "repos/example/project/releases"
 with (remote / "calls").open("a") as log:
     log.write(json.dumps(args) + "\\n")
-if args[:3] == ["api", "--paginate", "repos/example/project/releases?per_page=100"] and args[3] == "--jq":
-    releases = [
-        {"tag_name": "v99.1.0", "draft": (remote / "draft").exists()},
-        {"tag_name": "v98.0.0", "draft": True},
-    ]
+release = {
+    "id": 10,
+    "tag_name": "v99.1.0",
+    "draft": (remote / "draft").exists(),
+    "prerelease": False,
+    "upload_url": f"https://uploads.github.com/{api}/10/assets{{?name,label}}",
+}
+releases = [{"id": 9, "tag_name": "v98.0.0", "draft": True, "prerelease": False}]
+starter_path = remote / "starter"
+starter = starter_path.read_text() if starter_path.exists() else None
+if not (remote / "no-release").exists():
+    releases.append(release)
+if (remote / "duplicate").exists():
+    releases.append({**release, "id": 11})
+if (remote / "newer").exists():
+    releases.append({"id": 12, "tag_name": "v99.2.0", "draft": False, "prerelease": False})
+
+def asset_id(f):
+    return int(hashlib.sha256(f.name.encode()).hexdigest()[:10], 16)
+
+def upload(target):
+    f = Path(target)
+    existing = assets / f.name
+    if existing.exists() or f.name == os.environ.get("FAIL_UPLOAD"):
+        sys.exit(1)
+    shutil.copyfile(f, existing)
+
+def publish(latest):
+    (remote / "draft").unlink()
+    (remote / "latest").write_text("v99.1.0" if latest else "v99.2.0")
+
+if args[:4] == ["api", "--paginate", f"{api}?per_page=100", "--jq"]:
     subprocess.run(["jq", "-r", args[4]], input=json.dumps(releases), text=True, check=True)
+elif args == ["api", f"{api}/10"]:
+    print(json.dumps(release))
+elif args == ["api", "--paginate", "--slurp", f"{api}/10/assets?per_page=100"]:
+    print(json.dumps([[
+        {"id": asset_id(f), "name": f.name, "state": "starter" if f.name == starter else "uploaded"}
+        for f in assets.iterdir()
+    ]]))
+elif args[:3] == ["api", "-X", "DELETE"]:
+    assert starter and args[3:] == [f"{api}/assets/{asset_id(Path(starter))}", "--silent"]
+    (assets / starter).unlink()
+    starter_path.unlink()
+elif args[:3] == ["api", "-X", "POST"] and args[3].startswith(f"https://uploads.github.com/{api}/10/assets?name="):
+    target = args[args.index("--input") + 1]
+    assert args[3].endswith(f"?name={Path(target).name}")
+    upload(target)
+elif args[0] == "api" and re.fullmatch(f"{api}/assets/[0-9]+", args[1]):
+    assert args[2:] == ["-H", "Accept: application/octet-stream"]
+    f = next(f for f in assets.iterdir() if asset_id(f) == int(args[1].rsplit("/", 1)[1]))
+    sys.stdout.buffer.write(f.read_bytes())
+elif args[:4] == ["api", "-X", "PATCH", f"{api}/10"]:
+    assert "-F" in args and "draft=false" in args
+    publish("make_latest=false" not in args)
 elif args[:2] == ["release", "view"]:
     print(json.dumps({
         "isDraft": (remote / "draft").exists(),
-        "assets": [{"name": f.name, "state": "uploaded"} for f in assets.iterdir()],
+        "assets": [
+            {"name": f.name, "state": "starter" if f.name == starter else "uploaded"} for f in assets.iterdir()
+        ],
     }))
+elif args[:2] == ["release", "delete-asset"]:
+    assert starter and args[3] == starter
+    (assets / starter).unlink()
+    starter_path.unlink()
 elif args[:2] == ["release", "upload"]:
     for target in args[3:args.index("-R")]:
         if target.startswith("--"):
             continue
-        f = Path(target)
-        existing = assets / f.name
-        if existing.exists():
-            if "--clobber" not in args:
-                sys.exit(1)
-            existing.unlink()
-        if f.name == os.environ.get("FAIL_UPLOAD"):
-            sys.exit(1)
-        shutil.copyfile(f, existing)
+        upload(target)
 elif args[:2] == ["release", "download"]:
     out = Path(args[args.index("-D") + 1])
     for f in assets.iterdir():
@@ -61,21 +112,56 @@ elif args[:2] == ["release", "download"]:
 elif args[:2] == ["attestation", "verify"]:
     f = Path(args[2])
     bundle = json.loads(Path(args[args.index("--bundle") + 1]).read_text())
+    if "--source-digest" in args and bundle["source-sha"] != args[args.index("--source-digest") + 1]:
+        sys.exit(1)
     sys.exit(hashlib.sha256(f.read_bytes()).hexdigest() != bundle.get(f.name))
 elif args[:2] == ["release", "edit"] and "--draft=false" in args:
-    (remote / "draft").unlink()
+    publish("--latest=false" not in args)
 else:
     sys.exit(f"unexpected gh invocation: {args}")
 """
 
 
-def _steps():
-    return yaml.safe_load(WORKFLOW.read_text())["jobs"]["publish"]["steps"]
+def _jobs():
+    return yaml.safe_load(WORKFLOW.read_text())["jobs"]
+
+
+def _step(job, **selector):
+    step = next((step for step in _jobs()[job]["steps"] if all(step.get(k) == v for k, v in selector.items())), None)
+    assert step is not None, f"No step in {job} matches {selector}"
+    return step
+
+
+def _run(release, script, **extra_env):
+    tmp_path, remote = release
+    return subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "REMOTE": str(remote),
+            "GITHUB_OUTPUT": str(tmp_path / "output"),
+            "GITHUB_REPOSITORY": "example/project",
+            **extra_env,
+        },
+        capture_output=True,
+        text=True,
+    )
+
+
+def _git(cwd, *args):
+    return subprocess.run(
+        ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
 
 
 def test_release_is_created_as_a_draft():
-    create = next(s for s in _steps() if "softprops/action-gh-release" in s.get("uses", ""))
-    assert create["with"]["draft"] is True
+    assert _step("publish", name="Create GitHub Release draft")["with"]["draft"] is True
 
 
 @pytest.fixture
@@ -87,75 +173,161 @@ def release(tmp_path):
     cli = tmp_path / "gh"
     cli.write_text(FAKE_GH)
     cli.chmod(0o755)
+    (tmp_path / ".github").symlink_to(ROOT / ".github", target_is_directory=True)
     return tmp_path, remote
 
 
 @pytest.mark.parametrize(
-    ("state", "expected"),
+    ("event", "attempt", "state", "expected"),
     [
-        ("draft", {"any": "true", "resume_tag": "v99.1.0"}),
-        ("published", {"any": "false"}),
-        ("untagged", {"any": "true"}),
+        pytest.param("schedule", "1", "draft", {"any": "false"}, id="fresh-schedule"),
+        pytest.param("workflow_dispatch", "1", "draft", {"any": "false"}, id="fresh-dispatch"),
+        pytest.param("schedule", "2", "draft", {"any": "true", "resume_tag": "v99.1.0"}, id="draft-rerun"),
+        pytest.param("schedule", "2", "published", {"any": "false"}, id="public-rerun"),
+        pytest.param("schedule", "2", "no-release", {"any": "true", "resume_tag": "v99.1.0"}, id="tag-only-rerun"),
+        pytest.param("schedule", "1", "no-release", {"any": "false"}, id="fresh-tag-only"),
+        pytest.param("schedule", "2", "duplicate", None, id="two-drafts"),
+        pytest.param("schedule", "1", "untagged", {"any": "true"}, id="new-commit"),
+        pytest.param("schedule", "2", "older", {"any": "false"}, id="superseded-commit"),
     ],
 )
-def test_pending_release(release, state, expected):
+def test_pending_release(release, event, attempt, state, expected):
     tmp_path, remote = release
-    pending = yaml.safe_load(WORKFLOW.read_text())["jobs"]["pending"]
-    script = next(step["run"] for step in pending["steps"] if step.get("id") == "diff")
-
-    def git(*args):
-        subprocess.run(
-            ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
-            cwd=tmp_path,
-            check=True,
-            capture_output=True,
-        )
-
-    git("init", "-q")
-    git("commit", "-qm", "previous release", "--allow-empty")
-    git("tag", "v99.0.0")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "commit", "-qm", "previous release", "--allow-empty")
+    _git(tmp_path, "tag", "v99.0.0")
     (tmp_path / "Dockerfile").touch()
-    git("add", "Dockerfile")
-    git("commit", "-qm", "release change")
-    if state != "untagged":
-        git("tag", "-am", "Release v99.1.0", "v99.1.0")
+    _git(tmp_path, "add", "Dockerfile")
+    _git(tmp_path, "commit", "-qm", "release change")
+    if state == "older":
+        previous = _git(tmp_path, "rev-parse", "HEAD")
+        (tmp_path / "Dockerfile").write_text("newer")
+        _git(tmp_path, "commit", "-qam", "newer release")
+        _git(tmp_path, "tag", "v99.2.0")
+        _git(tmp_path, "checkout", "-q", previous)
+    elif state != "untagged":
+        _git(tmp_path, "tag", "-am", "Release v99.1.0", "v99.1.0")
     if state == "published":
         (remote / "draft").unlink()
+    if state in {"no-release", "duplicate"}:
+        (remote / state).touch()
 
-    out = tmp_path / "output"
-    subprocess.run(
-        ["bash", "-eo", "pipefail", "-c", script],
-        cwd=tmp_path,
-        env={
-            **os.environ,
-            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
-            "REMOTE": str(remote),
-            "GITHUB_OUTPUT": str(out),
-            "GITHUB_REPOSITORY": "example/project",
-            "RELEASE_PATHS": pending["env"]["RELEASE_PATHS"],
-        },
-        check=True,
-        capture_output=True,
-        text=True,
+    proc = _run(
+        release,
+        _step("pending", id="diff")["run"],
+        GITHUB_EVENT_NAME=event,
+        GITHUB_RUN_ATTEMPT=attempt,
+        RELEASE_PATHS=_jobs()["pending"]["env"]["RELEASE_PATHS"],
     )
+    out = tmp_path / "output"
+    if expected is None:
+        assert proc.returncode != 0
+        assert "Multiple releases for v99.1.0" in proc.stderr
+        assert not out.exists()
+        return
+    assert proc.returncode == 0, proc.stdout + proc.stderr
     assert dict(line.split("=", 1) for line in out.read_text().splitlines()) == expected
-    if state == "untagged":
+    if state == "untagged" or attempt == "1":
         assert not (remote / "calls").exists()
+    if state == "older":
+        curl = tmp_path / "curl"
+        curl.write_text("#!/bin/bash\nexit 1\n")
+        curl.chmod(0o755)
+        version = _run(release, _step("release", id="version")["run"])
+        assert version.returncode == 0, version.stdout + version.stderr
+        assert "new_tag=" not in out.read_text()
 
 
-def test_publish_uses_the_draft_tag_when_the_build_is_skipped():
-    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
-    assert jobs["pending"]["outputs"]["resume_tag"] == "${{ steps.diff.outputs.resume_tag }}"
-    assert "!needs.pending.outputs.resume_tag" in jobs["ci"]["if"]
+def _condition(expression, values):
+    # The workflow expressions here use only context paths and boolean operators.
+    expression = expression.removeprefix("$" + "{{").removesuffix("}}")
+    expression = re.sub(r"(?:needs\.[\w.]+|cancelled\(\))", lambda m: repr(values[m[0]]), expression)
+    expression = re.sub(r"!(?!=)", " not ", expression.replace("&&", " and ").replace("||", " or "))
+    return bool(eval(f"({expression})", {"__builtins__": {}}))
+
+
+@pytest.mark.parametrize(
+    ("build", "new_tag", "resume_tag", "cancelled", "allowed", "inspect"),
+    [
+        pytest.param("success", "v99.1.0", "", False, True, False, id="retained-success"),
+        pytest.param("skipped", "", "v99.1.0", False, True, True, id="full-rerun"),
+        pytest.param("failure", "v99.1.0", "", False, False, False, id="failed-build"),
+        pytest.param("failure", "", "v99.1.0", False, False, False, id="failed-build-with-draft"),
+        pytest.param("skipped", "", "", False, False, False, id="no-version"),
+        pytest.param("skipped", "", "v99.1.0", True, False, False, id="cancelled"),
+    ],
+)
+def test_publish_requires_a_successful_build_or_registry_evidence(
+    build, new_tag, resume_tag, cancelled, allowed, inspect
+):
+    jobs = _jobs()
     publish = jobs["publish"]
-    assert "pending" in publish["needs"]
-    assert "needs.pending.outputs.resume_tag || (needs.build.result == 'success'" in publish["if"]
-    assert "!cancelled()" in publish["if"]
-    assert publish["env"]["TAG"] == "${{ needs.pending.outputs.resume_tag || needs.release.outputs.new_tag }}"
+    assert {"pending", "release", "build"} <= set(publish["needs"])
+    assert "!needs.pending.outputs.resume_tag" in jobs["ci"]["if"]
+    values = {
+        "cancelled()": cancelled,
+        "needs.pending.result": "success",
+        "needs.pending.outputs.resume_tag": resume_tag,
+        "needs.build.result": build,
+        "needs.release.outputs.new_tag": new_tag,
+    }
+    assert _condition(publish["if"], values) is allowed
+    if allowed:
+        assert publish["env"]["TAG"] == "${{ needs.release.outputs.new_tag || needs.pending.outputs.resume_tag }}"
+        steps = publish["steps"]
+        verify = _step("publish", id="recovery-images")
+        assert _condition(verify["if"], values) is inspect
+        assert steps.index(verify) < steps.index(_step("publish", name="Create and push tag"))
 
 
-def _ship(release, *, fail_upload="", bundle_extra="first"):
+@pytest.mark.parametrize("missing", ["", "cashpilot", "cashpilot-worker", "cashpilot-tunnel"])
+def test_full_rerun_checks_every_exact_image_tag(release, missing):
     tmp_path, remote = release
+    docker = tmp_path / "docker"
+    docker.write_text(
+        "#!/bin/bash\n"
+        '[[ "$*" == "buildx imagetools inspect $4 --format {{.Manifest.Digest}}" ]] || exit 2\n'
+        'echo "$4" >> "$REMOTE/images"\n'
+        '[[ "$4" != "drumsergio/$MISSING:99.1.0" ]] || exit 1\n'
+        f"echo sha256:{'a' * 64}\n"
+    )
+    docker.chmod(0o755)
+    proc = _run(release, _step("publish", id="recovery-images")["run"], TAG="v99.1.0", MISSING=missing)
+    assert (proc.returncode == 0) is (not missing), proc.stdout + proc.stderr
+    probed = (remote / "images").read_text().splitlines()
+    images = ["cashpilot", "cashpilot-worker", "cashpilot-tunnel"]
+    if missing:
+        images = images[: images.index(missing) + 1]
+    assert probed == [f"drumsergio/{image}:99.1.0" for image in images]
+
+
+@pytest.mark.parametrize("remote_tag", ["absent", "lightweight", "annotated", "moved"])
+def test_tag_step_leaves_the_remote_tag_pointing_at_the_checkout(release, remote_tag):
+    tmp_path, _ = release
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "init", "--bare", "-q", str(origin))
+    _git(tmp_path, "remote", "add", "origin", str(origin))
+    _git(tmp_path, "commit", "-qm", "initial", "--allow-empty")
+    initial = _git(tmp_path, "rev-parse", "HEAD")
+    _git(tmp_path, "commit", "-qm", "checkout", "--allow-empty")
+    checkout = _git(tmp_path, "rev-parse", "HEAD")
+    if remote_tag == "lightweight":
+        _git(tmp_path, "tag", "v99.1.0")
+    elif remote_tag in {"annotated", "moved"}:
+        _git(tmp_path, "tag", "-am", "Release v99.1.0", "v99.1.0", initial if remote_tag == "moved" else checkout)
+    if remote_tag != "absent":
+        _git(tmp_path, "push", "origin", "refs/tags/v99.1.0")
+    if remote_tag == "moved":
+        _git(tmp_path, "tag", "-fam", "Local release v99.1.0", "v99.1.0", checkout)
+
+    proc = _run(release, _step("publish", name="Create and push tag")["run"], TAG="v99.1.0", DEPLOY_KEY="")
+    assert (proc.returncode == 0) is (remote_tag != "moved"), proc.stdout + proc.stderr
+    assert _git(origin, "rev-parse", "refs/tags/v99.1.0^{commit}") == (initial if remote_tag == "moved" else checkout)
+
+
+def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=SOURCE_SHA):
+    tmp_path, _ = release
     runner = tmp_path / "runner"
     assets = runner / "assets"
     assets.mkdir(parents=True, exist_ok=True)
@@ -167,20 +339,16 @@ def _ship(release, *, fail_upload="", bundle_extra="first"):
     )
     files = {name: hashlib.sha256((assets / name).read_bytes()).hexdigest() for name in SUBJECTS}
     bundle = runner / "bundle.json"
-    bundle.write_text(json.dumps({**files, "test-instance": bundle_extra}))
-    step = next(s for s in _steps() if s.get("name", "").startswith("Upload the assets"))
-    env = {
-        **os.environ,
-        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
-        "REMOTE": str(remote),
-        "RUNNER_TEMP": str(runner),
-        "GITHUB_REPOSITORY": "example/project",
-        "TAG": "v99.1.0",
-        "BUNDLE": str(bundle),
-        "FAIL_UPLOAD": fail_upload,
-    }
-    return subprocess.run(
-        ["bash", "-eo", "pipefail", "-c", step["run"]], cwd=ROOT, env=env, capture_output=True, text=True
+    bundle.write_text(json.dumps({**files, "test-instance": bundle_extra, "source-sha": bundle_sha}))
+    return _run(
+        release,
+        _step("publish", name="Upload the assets, then check them as a user would")["run"],
+        RUNNER_TEMP=str(runner),
+        TAG="v99.1.0",
+        RELEASE_ID="10",
+        GITHUB_SHA=SOURCE_SHA,
+        BUNDLE=str(bundle),
+        FAIL_UPLOAD=fail_upload,
     )
 
 
@@ -188,12 +356,16 @@ def _calls(remote):
     return [json.loads(line) for line in (remote / "calls").read_text().splitlines()]
 
 
+def _publishes(call):
+    return call[:3] == ["api", "-X", "PATCH"] or call[:2] == ["release", "edit"]
+
+
 def test_failed_upload_leaves_draft_and_retry_reuses_assets(release):
     _, remote = release
     first = _ship(release, fail_upload="docker-compose.worker.yml")
     assert first.returncode != 0
     assert (remote / "draft").exists()
-    assert not any(call[:2] == ["release", "edit"] for call in _calls(remote))
+    assert not any(_publishes(call) for call in _calls(remote))
     existing = {f.name: f.read_bytes() for f in (remote / "assets").iterdir()}
 
     bad_retry = _ship(release, fail_upload="docker-compose.worker.yml", bundle_extra="retry")
@@ -206,7 +378,19 @@ def test_failed_upload_leaves_draft_and_retry_reuses_assets(release):
     calls = _calls(remote)
     assert not any("--clobber" in call for call in calls)
     assert not (remote / "draft").exists()
-    assert calls[-1][:2] == ["release", "edit"]
+    assert [call for call in calls if _publishes(call)] == [
+        [
+            "api",
+            "-X",
+            "PATCH",
+            "repos/example/project/releases/10",
+            "-F",
+            "draft=false",
+            "-f",
+            "make_latest=true",
+            "--silent",
+        ]
+    ]
     assert {f.name for f in (remote / "assets").iterdir()} == {*SUBJECTS, BUNDLE}
 
 
@@ -220,6 +404,22 @@ def test_bad_existing_asset_blocks_publish_and_is_preserved(release):
     assert (remote / "draft").exists()
 
 
+def test_only_an_incomplete_asset_is_replaced(release):
+    _, remote = release
+    starter = "docker-compose.worker.yml"
+    assert _ship(release, fail_upload=starter).returncode != 0
+    existing = remote / "assets" / "docker-compose.yml"
+    previous = existing.read_bytes()
+    (remote / "assets" / starter).touch()
+    (remote / "starter").write_text(starter)
+
+    proc = _ship(release)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert not (remote / "starter").exists()
+    assert not (remote / "draft").exists()
+    assert existing.read_bytes() == previous
+
+
 def test_verified_public_release_can_be_retried_without_writes(release):
     _, remote = release
     first = _ship(release)
@@ -228,5 +428,52 @@ def test_verified_public_release_can_be_retried_without_writes(release):
     prior = len(_calls(remote))
     retry = _ship(release, bundle_extra="retry")
     assert retry.returncode == 0, retry.stdout + retry.stderr
-    assert not any(call[1] in {"upload", "delete-asset", "edit"} for call in _calls(remote)[prior:])
+    assert not any(call[1] in {"upload", "delete-asset", "edit", "-X"} for call in _calls(remote)[prior:])
     assert json.loads((remote / "assets" / BUNDLE).read_text())["test-instance"] == "first"
+
+
+def test_older_draft_is_published_without_changing_latest(release):
+    _, remote = release
+    (remote / "newer").touch()
+    (remote / "latest").write_text("v99.2.0")
+    proc = _ship(release)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert not (remote / "draft").exists()
+    assert (remote / "latest").read_text() == "v99.2.0"
+
+
+@pytest.mark.parametrize(("state", "expected_id"), [("draft", "10"), ("no-release", ""), ("duplicate", None)])
+def test_publish_job_resolves_one_release_id(release, state, expected_id):
+    tmp_path, remote = release
+    (remote / state).touch()
+    proc = _run(release, _step("publish", id="release-state")["run"], TAG="v99.1.0")
+    if expected_id is None:
+        assert proc.returncode != 0
+        assert "Multiple releases for v99.1.0" in proc.stderr
+    else:
+        assert proc.returncode == 0, proc.stdout + proc.stderr
+        assert (tmp_path / "output").read_text() == f"id={expected_id}\n"
+        draft = _step("publish", name="Create GitHub Release draft")
+        ship = _step("publish", name="Upload the assets, then check them as a user would")
+        assert draft["id"] == "draft"
+        assert draft["if"] == "!steps.release-state.outputs.id"
+        assert ship["env"]["RELEASE_ID"] == "${{ steps.release-state.outputs.id || steps.draft.outputs.id }}"
+
+
+def test_identical_assets_attested_at_another_commit_block_publication(release):
+    _, remote = release
+    proc = _ship(release, bundle_sha="b" * 40)
+    assert proc.returncode != 0
+    assert (remote / "draft").exists()
+    assert any(call[:2] == ["attestation", "verify"] for call in _calls(remote))
+
+
+def test_an_extra_asset_blocks_publication(release):
+    _, remote = release
+    stale = remote / "assets" / "docker-compose.stale.yml"
+    stale.write_text("stale")
+    proc = _ship(release)
+    assert proc.returncode != 0
+    assert "Unexpected assets" in proc.stdout + proc.stderr
+    assert (remote / "draft").exists()
+    assert stale.read_text() == "stale"

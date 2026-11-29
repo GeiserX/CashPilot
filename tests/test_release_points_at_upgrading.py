@@ -57,6 +57,7 @@ def test_the_release_body_is_the_line_the_script_writes():
     steps = _publish_steps()
     names = [s.get("id") for s in steps]
     notes = steps[names.index("notes")]
+    assert "TAG" not in notes.get("env", {}), "the notes step must inherit the publish job's tag"
     release = next(i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("softprops/action-gh-release"))
     assert names.index("notes") < release, "the notes step must run before the release step"
     assert "scripts/release_upgrade_link.py" in notes["run"]
