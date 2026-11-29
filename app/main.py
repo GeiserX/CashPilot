@@ -12637,6 +12637,11 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
             entry["everywhere"] = bool(alert["everywhere"])
             entry["name"] = alert.get("name") or alert["platform"]
             entry["boxes"] = [{"worker_id": b["worker_id"], "name": b["name"]} for b in alert.get("boxes") or []]
+        if kind == "account_disabled":
+            # With no deployment left, the dashboard's Contact link comes from
+            # these catalog fields on the alert itself.
+            entry["name"] = alert.get("name") or alert["platform"]
+            entry["support_url"] = alert.get("support_url", "")
         sanitized.append(entry)
     # The staleness flag is what keeps "All collectors healthy" honest: the
     # collected latch below is permanent once set, so after a scheduler death
