@@ -7343,6 +7343,10 @@
     "text": "货币",
     "source": "3ac1a9ec4fa7"
   },
+  "fleet.costs.currency_saved": {
+    "text": "Currency saved. Enter a price per kWh to count electricity.",
+    "source": "000000000000"
+  },
   "fleet.costs.enter_price": {
     "text": "请先输入每 kWh 的价格",
     "source": "8524d85ef52d"
@@ -7415,6 +7419,18 @@
     "text": "Service",
     "source": "000000000000"
   },
+  "fleet.econ.cost_rent_no_power_tip": {
+    "text": "rent per month, without the electricity, which CashPilot cannot price yet",
+    "source": "000000000000"
+  },
+  "fleet.econ.cost_rent_only_tip": {
+    "text": "rent per month",
+    "source": "000000000000"
+  },
+  "fleet.econ.cost_rent_tip": {
+    "text": "rent plus estimated electricity per month",
+    "source": "000000000000"
+  },
   "fleet.econ.cost_tip": {
     "text": "每月预估电费",
     "source": "28ef3ae4434f"
@@ -7441,6 +7457,10 @@
   },
   "fleet.econ.incl_heat": {
     "text": "incl. heat +{money}",
+    "source": "000000000000"
+  },
+  "fleet.econ.incl_rent": {
+    "text": "incl. rent {money}",
     "source": "000000000000"
   },
   "fleet.econ.miner_hint": {
@@ -8479,6 +8499,10 @@
     "text": "这台机器上的每个收益应用在网络上做了什么：连接、端口、网络、访问局域网的尝试。在你于该页面开启之前，此功能处于关闭状态。",
     "source": "78ab2bf32d34"
   },
+  "fleet.row.bad_rent": {
+    "text": "That is not a monthly rent",
+    "source": "000000000000"
+  },
   "fleet.row.bad_watts": {
     "text": "这不是有效的瓦数",
     "source": "d17295103d50"
@@ -8522,6 +8546,18 @@
   "fleet.row.remove_tip": {
     "text": "移除工作节点",
     "source": "c08431714df2"
+  },
+  "fleet.row.rent_label": {
+    "text": "Rent per month",
+    "source": "000000000000"
+  },
+  "fleet.row.rent_tip": {
+    "text": "What you pay each month to rent this machine, such as a VPS, in the currency shown beside the field. That is your tariff's currency, or your display currency until you set one. CashPilot takes the rent off what the machine earns.",
+    "source": "000000000000"
+  },
+  "fleet.row.rent_unit": {
+    "text": "{currency} a month",
+    "source": "000000000000"
   },
   "fleet.row.save": {
     "text": "保存",
@@ -9555,6 +9591,10 @@
     "text": "在 {n, plural, other {# 台机器}}上：大约赚了 {gross}，电费为 {cost}{heat, select, none {} other {，另计入 {heat} 的供暖抵扣}}。",
     "source": "4b14e20712f4"
   },
+  "machine_economics.fleet_total_rent": {
+    "text": "Across {n, plural, one {# machine} other {# machines}}: about {gross} earned against {cost} of running costs, {rent} of it rent{heat, select, none {} other {, with {heat} of heat credited}}.",
+    "source": "000000000000"
+  },
   "machine_economics.heat_assumption": {
     "text": "假设它产生的所有热量在那几个月里都替代了你本来要付费的取暖。",
     "source": "7d38901afc09"
@@ -9574,6 +9614,30 @@
   "machine_economics.not_reporting_cashpilot_cannot_see": {
     "text": "{name} 没有报告，因此 CashPilot 看不到它的收益。这里的任何内容都无法说明它是否值得运行。它最后发送的数字不能作为现在情况的依据。",
     "source": "94de10b3e3b4"
+  },
+  "machine_economics.rent_earns_against": {
+    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}.",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_losing_money": {
+    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}, roughly {net} a month out of pocket. {dedicated, select, yes {Since this machine runs only these services, ending the rental would save that.} other {If it does other work for you, count that before you decide.}}",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_marginal": {
+    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}. That is close enough to break-even that the figures cannot really tell them apart.",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_no_earnings_read": {
+    "text": "{name} costs {rent} a month in rent{power, select, none {} unknown {, plus electricity that CashPilot cannot price yet} other { and roughly {power} of electricity}}. CashPilot has not read what it earns yet, so it cannot weigh the two.",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_no_rate": {
+    "text": "{name} has a rent set, but no exchange rate to USD is available right now, so CashPilot cannot weigh the rent against what the machine earns.",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_power_unknown": {
+    "text": "{name} earns about {gross} a month against {rent} of rent. Without {missing, select, price {your electricity price} other {this machine's power draw}}, CashPilot cannot add the electricity. {losing, select, yes {The rent alone already costs {net} a month more than it earns.} other {So it cannot say yet whether the machine pays for itself.}}",
+    "source": "000000000000"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "此端点最近失败过，正在退避等待。",

@@ -7413,6 +7413,9 @@ const CP = (() => {
     // with a tariff in the user's own currency. The API is canonical USD now,
     // and this is the one place that knows the viewer's display currency.
     formatCurrency,
+    // The viewer's display currency, for the Fleet rent field when no tariff
+    // currency is set.
+    displayCurrency: () => _displayCurrency,
     // Shared, so the next timestamp added does not repeat CashPilot-2dh.
     fmtTimestamp,
     brk,
