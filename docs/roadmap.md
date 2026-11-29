@@ -330,6 +330,22 @@ honest than implying a safety net that does not exist.
 household, and tooling that makes evasion easy would put users at risk of forfeited
 balances.
 
+### H. Planned features
+
+The checklist in [ROADMAP.md](https://github.com/GeiserX/CashPilot/blob/main/ROADMAP.md)
+tracks these items.
+
+- **Proxied copies** shipped in 1.69.0. An extra copy of an earner can leave through
+  a proxy, so one box earns on more exit IPs. See [Proxied copies](proxies.md).
+- **Auto-claim of daily rewards** is planned. CashPilot will claim the daily rewards
+  of the services that offer one (Honeygain lucky pot, Grass daily check-in, and
+  others) by itself. It is planned to be on by default, with a switch per service.
+  The exact default is still being decided.
+- **P2P fleet management** is future work. One image runs on every box, and control
+  is distributed across the fleet, so managing it does not depend on one central UI.
+- **A supporter key** is future work. It is an optional key for people who want to
+  fund the project. Nothing in CashPilot is locked behind it. The price is not set.
+
 ## How this improves things for users
 
 Concretely, in the order a user would notice:

@@ -250,3 +250,10 @@ class TestGeneratedCounts:
         conf = tomllib.loads((ROOT / "zensical.toml").read_text(encoding="utf-8"))
         description = conf["project"]["site_description"]
         assert not re.search(r"\d", description), description
+
+    def test_the_portfolio_blurb_types_no_count(self):
+        """.ghost-portfolio.yml cannot hold count markers either: the portfolio
+        tool escapes the description, so a marker would show as text. Its typed
+        "16+" and "40+" went stale, so it names no number at all."""
+        blurb = (ROOT / ".ghost-portfolio.yml").read_text(encoding="utf-8")
+        assert not re.search(r"\d", blurb), blurb
