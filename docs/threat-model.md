@@ -110,8 +110,8 @@ flowchart LR
 
 | Threat | Control | Enforced in |
 |---|---|---|
-| The proxy dies and the copy earns from your own IP | A copy without `NET_ADMIN` or `NET_RAW` shares the network of a tunnel sidecar whose firewall drops every packet by default. It lets out only the tunnel and the connection to the proxy. If the tunnel stops, traffic stops | [tunnel/cp-tunnel][tunnel-fw] |
-| A copy that holds `NET_ADMIN` or `NET_RAW`, such as Mysterium or Bitping, rewrites its own firewall or sends raw packets past it | That copy never shares a sidecar's namespace. It runs in `cp-inner`, on an internal Docker network whose only route is a gate. The gate is a sidecar that forwards the copy's traffic into the tunnel and nowhere else, from a firewall in its own namespace ([isolated copies](proxies.md#copies-that-need-net_admin-or-net_raw)) | [tunnel/cp-tunnel][tunnel-gate], [tunnel/cp-inner][tunnel-inner] |
+| The proxy dies and the copy earns from your own IP | A copy without `NET_ADMIN`, `NET_RAW` or a device shares the network of a tunnel sidecar whose firewall drops every packet by default. It lets out only the tunnel and the connection to the proxy. If the tunnel stops, traffic stops | [tunnel/cp-tunnel][tunnel-fw] |
+| A copy that holds `NET_ADMIN`, `NET_RAW` or a device such as `/dev/net/tun` (Mysterium, Bitping) rewrites its own firewall or sends raw packets past it | That copy never shares a sidecar's namespace. It runs in `cp-inner`, on an internal Docker network whose only route is a gate. The gate is a sidecar that forwards the copy's traffic into the tunnel and nowhere else, from a firewall in its own namespace ([isolated copies](proxies.md#copies-that-need-net_admin-or-net_raw)) | [app/proxy_tunnel.py][tunnel-isolation], [tunnel/cp-tunnel][tunnel-gate], [tunnel/cp-inner][tunnel-inner] |
 | Traffic through the tunnel reaches your LAN or tailnet | The sidecar drops private, Tailscale and link-local destinations on the tunnel too | [tunnel/cp-tunnel][tunnel-deny] |
 | The tunnel sidecar itself has too many rights | It drops every capability except `NET_ADMIN`, has a read-only root, `no-new-privileges` and a process limit | [app/proxy_tunnel.py][tunnel-container] |
 | The proxy password shows in labels or `docker inspect` | The worker writes the proxy settings into a file in the sidecar, under `/run/cashpilot-secret`, never into its environment | [app/proxy_tunnel.py][tunnel-secret] |
@@ -177,6 +177,7 @@ To report a gap, see [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/mai
 [fence-closed]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/lan_fence.py#L19-L27
 [tunnel-fw]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/tunnel/cp-tunnel#L15-L52
 [tunnel-deny]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/tunnel/cp-tunnel#L138-L150
+[tunnel-isolation]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/proxy_tunnel.py#L916-L919
 [tunnel-gate]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/tunnel/cp-tunnel#L202-L226
 [tunnel-inner]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/tunnel/cp-inner#L1-L15
 [tunnel-container]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/proxy_tunnel.py#L757-L764
