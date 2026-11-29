@@ -684,6 +684,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const powerDrafts = new Map();
     for (const kind of ['watts', 'rent']) {
       for (const input of container.querySelectorAll(`.power-${kind}`)) {
+        // A malformed number reads as "", and keeping that would post an empty rent.
+        if (input.validity?.badInput) continue;
         if (input.value !== input.defaultValue) powerDrafts.set(`${kind}|${input.dataset.clientId}`, input.value);
       }
     }
@@ -1600,7 +1602,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
       const rentChanged = Boolean(rent) && rawRent !== (rent.defaultValue || '').trim();
       if (rentChanged) data[`worker_${id}_rent`] = rawRent;
       // No tariff currency or price yet: store the currency the field showed.
-      if (rentChanged && rawRent !== '' && rent.dataset.writeCurrency) data.power_currency = rent.dataset.writeCurrency;
+      // The server stores it only while no currency is set, so a stale tab
+      // cannot change the currency another tab already saved.
+      if (rentChanged && rawRent !== '' && rent.dataset.writeCurrency) data.power_currency_default = rent.dataset.writeCurrency;
       const billingChanged = unmetered && unmetered.checked !== unmetered.defaultChecked;
       const billedAtFixedPrice = unmetered?.checked ?? false;
       if (billingChanged) data[`worker_${id}_unmetered`] = billedAtFixedPrice ? 'true' : 'false';

@@ -1040,6 +1040,17 @@ class TestRent:
         assert "6.00 of it rent" in out["summary"]
         assert out["losing_money"] == ["vps"]
 
+    def test_a_rent_with_unknown_electricity_is_not_a_known_fleet_cost(self):
+        """Its cost is only the rent, so a fleet total with it would read too low."""
+        colo = me.assess_machine(name="colo", monthly_gross=20.0, watts=100.0, price_per_kwh=None, rent=5.0)
+        home = me.assess_machine(name="home", monthly_gross=10.0, watts=10.0, price_per_kwh=0.2)
+        out = me.fleet_summary([colo, home])
+        assert out["cost_known_for"] == 1
+        assert out["cost_unknown_for"] == 1
+        assert out["monthly_cost"] == home["monthly_cost"]
+        assert out["monthly_net"] == round(10.0 - home["monthly_cost"], 4)
+        assert "1 of 2" in out["summary"]
+
     def test_a_fleet_with_no_rent_keeps_its_old_sentence(self):
         home = me.assess_machine(name="home", monthly_gross=10.0, watts=10.0, price_per_kwh=0.2)
         out = me.fleet_summary([home])
