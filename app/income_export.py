@@ -202,14 +202,15 @@ def _month_end(day: date) -> date:
 def koinly_months_window(start: str, end: str, today: date) -> tuple[str, str] | None:
     """The whole, finished UTC months that a koinly-accrual file holds, or None.
 
-    A month row must come out the same in every later export, or Koinly
-    imports both copies and counts the income twice. So the range snaps
+    A later export must repeat each month row's date, coin and amount, or
+    Koinly imports both copies and counts the income twice. So the range snaps
     outward to month edges, and two kinds of month are left out:
 
     * a month that has not ended: today's reading is still being updated;
-    * a month that the retention purge can shrink. Earnings readings are
-      deleted RETENTION_DAYS after they are recorded, and a month's first
-      step needs the reading before the 1st.
+    * a month that the retention purge can shrink. The purge deletes readings
+      RETENTION_DAYS after they are recorded. It keeps each series' newest
+      older reading, so a month after the cutoff keeps the reading that its
+      first increase starts from.
 
     A blank start means all history that is still whole.
     """
@@ -282,7 +283,8 @@ class _Month:
 
 def _koinly_months(month: str, groups: dict[tuple[str, str, str], _Month]) -> Iterator[tuple[str, ...]]:
     # Every row of a month carries the same date and span, whatever readings
-    # the export saw, so a re-export of a finished month repeats it exactly.
+    # the export saw, so a re-export of a finished month repeats its date,
+    # coin and amount.
     first = date.fromisoformat(f"{month}-01")
     last = _month_end(first).isoformat()
     for (service, coin, kind), group in sorted(groups.items()):

@@ -5065,14 +5065,46 @@ async def purge_old_data() -> int:
 
     Earnings and lifecycle health events are kept RETENTION_DAYS; the far more
     numerous uptime-sample events are trimmed to HEALTH_CHECK_RETENTION_DAYS.
+    Each earnings series that still has a reading inside retention also keeps
+    its newest older reading, so the next increase can still be measured.
     """
     db = await _get_db()
     try:
         cutoff = f"-{RETENTION_DAYS} days"
         check_cutoff = f"-{HEALTH_CHECK_RETENTION_DAYS} days"
+        # A balance is a running total: income is the increase from one
+        # reading to the next in the same series (platform, source). So each
+        # series keeps its newest reading past retention, the predecessor of
+        # its oldest kept reading. Without it the oldest month loses its first
+        # increase on the day the purge runs, and an exported month changes.
+        # A series with no reading inside retention goes entirely, so a removed
+        # service's last balance does not stay in the dashboard total forever.
         c1 = await db.execute(
-            "DELETE FROM earnings WHERE created_at < datetime('now', ?)",
-            (cutoff,),
+            """
+            DELETE FROM earnings
+            WHERE created_at < datetime('now', ?)
+              AND EXISTS (
+                SELECT 1 FROM earnings newer
+                WHERE newer.platform = earnings.platform
+                  AND COALESCE(newer.source, 'server') = COALESCE(earnings.source, 'server')
+                  AND newer.created_at < datetime('now', ?)
+                  AND (newer.date > earnings.date OR (newer.date = earnings.date AND newer.id > earnings.id))
+              )
+            """,
+            (cutoff, cutoff),
+        )
+        c1b = await db.execute(
+            """
+            DELETE FROM earnings
+            WHERE created_at < datetime('now', ?)
+              AND NOT EXISTS (
+                SELECT 1 FROM earnings kept
+                WHERE kept.platform = earnings.platform
+                  AND COALESCE(kept.source, 'server') = COALESCE(earnings.source, 'server')
+                  AND kept.created_at >= datetime('now', ?)
+              )
+            """,
+            (cutoff, cutoff),
         )
         c2 = await db.execute(
             "DELETE FROM health_events WHERE created_at < datetime('now', ?)",
@@ -5099,7 +5131,7 @@ async def purge_old_data() -> int:
         c8 = await db.execute("DELETE FROM activity_hourly WHERE hour < ?", (activity_cutoff,))
         c9 = await db.execute("DELETE FROM audit_events WHERE created_at < datetime('now', ?)", (cutoff,))
         await db.commit()
-        return sum((c.rowcount or 0) for c in (c1, c2, c3, c4, c5, c6, c7, c8, c9))
+        return sum((c.rowcount or 0) for c in (c1, c1b, c2, c3, c4, c5, c6, c7, c8, c9))
     finally:
         _forget_health_scores()
         await db.close()

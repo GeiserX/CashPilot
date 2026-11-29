@@ -624,7 +624,7 @@
       return;
     }
     var w = koinlyWindow(start, end, today, Number(note.dataset.retentionDays));
-    var lines = [w.empty ? t('payouts.income.koinly_window_empty')
+    var lines = [w.empty ? t('payouts.income.koinly_window_empty', {days: note.dataset.retentionDays})
       : t('payouts.income.koinly_window', {first: isoDay(w.first), last: isoDay(w.last)})];
     if (w.purged) lines.push(t('payouts.income.koinly_left_out_purged', {months: months(w.purged[0], w.purged[1])}));
     if (w.open) lines.push(t('payouts.income.koinly_left_out_open', {months: months(w.open, w.open)}));

@@ -112,6 +112,7 @@ async def test_export_explains_history_limits(client):
 
     guide = (Path(__file__).resolve().parents[1] / "docs" / "income-export.md").read_text()
     assert f"{database.RETENTION_DAYS} days after recording them" in guide
+    assert "It keeps each service's last older reading, so it can measure the next increase." in guide
     assert "If more than one source reads the same account, the CSV can count that income more than once." in guide
 
 
@@ -586,6 +587,8 @@ WINDOW_CASES = [
     ("2025-01-01", "2025-12-31", date(2026, 11, 29), ("2025-11-01", "2025-12-31")),
     # No month has ended yet.
     ("2026-11-01", "2026-11-15", date(2026, 11, 15), None),
+    # Every month in the range is past retention.
+    ("2024-01-01", "2024-12-31", date(2026, 11, 29), None),
 ]
 
 
@@ -653,6 +656,32 @@ async def test_koinly_reexport_of_a_finished_month_repeats_it_exactly(client, db
     assert len(csv_rows(whole)) == 2
 
 
+async def _recorded_days_ago(db, platform: str, day: str, days_ago: int) -> None:
+    async with await db._get_db() as conn:
+        await conn.execute(
+            "UPDATE earnings SET created_at = datetime('now', ?) WHERE platform = ? AND date = ?",
+            (f"-{days_ago} days", platform, day),
+        )
+        await conn.commit()
+
+
+async def test_koinly_month_survives_the_purge_of_its_opening_reading(client, db, monkeypatch):
+    # The service skipped the end of December, so January's first increase
+    # starts from 12-20. On the export's clock 12-20 is past retention and the
+    # purge runs between two exports of January. Both must give the same bytes.
+    freeze_today(monkeypatch, date(2027, 1, 25))
+    readings = [("2025-12-20", 10, 401), ("2026-01-05", 12, 385), ("2026-01-20", 15, 370), ("2026-02-03", 16, 356)]
+    for day, balance, days_ago in readings:
+        await db.upsert_earnings("honeygain", balance, date=day)
+        await _recorded_days_ago(db, "honeygain", day, days_ago)
+    params = {"start": "2026-01-01", "end": "2026-01-31", "format": "koinly-accrual"}
+    before = await client.get(EXPORT, params=params)
+    assert [r["Received Amount"] for r in csv_rows(before)] == ["5"]
+    await db.purge_old_data()
+    after = await client.get(EXPORT, params=params)
+    assert after.content == before.content
+
+
 async def test_koinly_accrual_without_a_finished_month_is_refused(client, db, monkeypatch):
     freeze_today(monkeypatch, date(2025, 11, 20))
     fetch = AsyncMock()
@@ -660,7 +689,8 @@ async def test_koinly_accrual_without_a_finished_month_is_refused(client, db, mo
     response = await client.get(EXPORT, params={"start": "2025-11-01", "end": "2025-11-20", "format": "koinly-accrual"})
     assert response.status_code == 400
     assert response.json()["detail"] == (
-        "No month in this range has ended yet. The Koinly accrual file holds whole, finished UTC months only."
+        "No whole, finished UTC month in this range can go in the file. The current month is left out until it"
+        " ends, and months older than the 400-day retention are left out."
     )
     assert await db.get_audit_events() == []
     fetch.assert_not_called()

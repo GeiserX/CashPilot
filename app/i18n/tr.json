@@ -1236,7 +1236,7 @@
     "source": "fe807e9dfb4a"
   },
   "api.koinly_no_finished_month": {
-    "text": "No month in this range has ended yet. The Koinly accrual file holds whole, finished UTC months only.",
+    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and months older than the {days}-day retention are left out.",
     "source": "000000000000"
   },
   "api.language_must_auto_one": {
@@ -9556,7 +9556,7 @@
     "source": "000000000000"
   },
   "payouts.income.koinly_window_empty": {
-    "text": "No month in this range has ended yet, so this file would be empty.",
+    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and months older than the {days}-day retention are left out.",
     "source": "000000000000"
   },
   "payouts.income.last_year": {
