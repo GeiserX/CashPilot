@@ -7572,6 +7572,24 @@ class TestReplacementReadiness:
         assert original.id not in docker.by_id and old.id not in docker.by_id
         assert not proxy_tunnel._read_names(proxy_tunnel.PROMOTION_MARKER)
 
+    def test_a_staged_tunnel_with_all_copies_gets_its_name_back_after_an_interruption(self, docker):
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        staged = self._staged_tunnel(docker, old, final)
+        earner = docker.named(proxy_tunnel.earner_name("m1", 3))
+        _place_in_staged(earner, staged)
+
+        with _rename_fails_for(final, SystemExit("worker killed during promotion")), pytest.raises(SystemExit):
+            _heartbeat()
+        assert docker.named(final) is None
+        staged_starts = staged.starts
+
+        _heartbeat()
+        assert docker.named(final) is staged and staged.starts == staged_starts
+        assert docker.named(earner.name) is earner and earner.status == "running"
+        assert not proxy_tunnel._read_names(proxy_tunnel.PROMOTION_MARKER)
+
     def test_a_stopped_shared_copy_does_not_block_a_crashed_legacy_copy(self, docker):
         _deploy("m1")
         final = proxy_tunnel.shared_tunnel_name(3)

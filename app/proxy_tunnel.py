@@ -4841,7 +4841,13 @@ def _replace_restarting_tunnels() -> None:
             continue
         try:
             tunnel.reload()  # read under the lock, not from the listing
-            if not ((_replaced_before_use(tunnel) or backup or promoting) and _settled(client, tunnel)):
+            if not (_replaced_before_use(tunnel) or backup or promoting):
+                continue
+            if not _settled(client, tunnel):
+                # The staged tunnel can already hold every copy. Recover its
+                # name even when the backup has no copy that needs to move.
+                if backup or promoting:
+                    _recover_tunnel_promotion(client, int(pid), key, final)
                 continue
             current = _get(client, final)
             # An obsolete final tunnel and its staged replacement are one change.
