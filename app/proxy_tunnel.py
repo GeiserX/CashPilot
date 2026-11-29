@@ -906,9 +906,10 @@ TRIP_EXIT = 86
 #: sends lookups to (its DNS_TARGET). With no resolver of its own, an engine
 #: before 25.0.5 forwards a lookup from an internal network through the host
 #: when the host's resolver is a loopback address (CVE-2024-29018), from the
-#: box's own address. With one set, every engine forwards from the
+#: box's own address. With one set, an older engine forwards from the
 #: container's namespace, which leads only to the gate, even after a copy with
-#: NET_ADMIN flushed cp-inner's rules.
+#: NET_ADMIN flushed cp-inner's rules; a fixed engine (25.0.5, 26.0.0 and later,
+#: 23.0.11) does not forward for a container on an internal network at all.
 INNER_DNS = "1.1.1.1"
 
 
@@ -1732,9 +1733,11 @@ def _ensure_tunnel(
     broken = False
     # An older worker's tunnel, which Docker restarts on its own, is never used
     # as it is: replaced before any earner starts in it (_restarts_by_itself).
+    # Nor is an isolated one made without its own resolver (_lacks_inner_dns).
     if (
         current is not None
         and not _restarts_by_itself(current)
+        and not _lacks_inner_dns(current)
         and (_image_of(current) == image or not upgrade)
         and is_isolated(current) == isolated
     ):
@@ -4383,6 +4386,18 @@ def _restarts_by_itself(container: Any) -> bool:
     return str(policy or "no") != "no"
 
 
+def _lacks_inner_dns(container: Any) -> bool:
+    """Whether ``container`` is an isolated tunnel made without a resolver of its own (by v3.2.1).
+
+    Such a tunnel leaves its copy's lookups to Docker's resolver, which an
+    engine before 25.0.5 forwards through the host (INNER_DNS). A container's
+    resolvers cannot change, so it is replaced, as one that restarts by itself
+    is: on the next start or deploy (_ensure_tunnel), and by the heartbeat
+    once its copies are settled (_replace_restarting_tunnels)."""
+    dns = ((getattr(container, "attrs", None) or {}).get("HostConfig") or {}).get("Dns")
+    return is_isolated(container) and list(dns or []) != [INNER_DNS]
+
+
 def _replace_restarting(
     client: Any, tunnel: Any, *, deadline: float | None = None, move_target: _StartApproval | None = None
 ) -> tuple[Any, dict[str, Any]]:
@@ -4532,6 +4547,9 @@ def _replace_soon() -> None:
 def _replace_restarting_tunnels() -> None:
     """Replace, for the heartbeat, a tunnel an older worker made that a copy in it should run in.
 
+    That is one Docker restarts by itself (_restarts_by_itself), or an isolated
+    one made without its own resolver (_lacks_inner_dns).
+
     In the background (_replace_soon), one try per beat; a tunnel whose try
     failed waits STAGED_STALE_SECONDS for the next, so the others get theirs.
     The image pull waits REPLACE_PULL_SECONDS at most, since it holds the
@@ -4562,7 +4580,7 @@ def _replace_restarting_tunnels() -> None:
         if (
             not pid.isdigit()
             or not _is_tunnel(tunnel, int(pid))
-            or not _restarts_by_itself(tunnel)
+            or not (_restarts_by_itself(tunnel) or _lacks_inner_dns(tunnel))
             or str(tunnel.name).endswith(STAGED_SUFFIX)
         ):
             continue
@@ -4576,7 +4594,9 @@ def _replace_restarting_tunnels() -> None:
             continue
         try:
             tunnel.reload()  # read under the lock, not from the listing
-            if not (_restarts_by_itself(tunnel) and _settled_and_wanted(client, tunnel, pid)):
+            if not (
+                (_restarts_by_itself(tunnel) or _lacks_inner_dns(tunnel)) and _settled_and_wanted(client, tunnel, pid)
+            ):
                 continue
             ready = tunnel.status == "running" and _read_exit(tunnel) is not None
             if tunnel.status == "running" and not ready:
@@ -4598,7 +4618,11 @@ def _replace_restarting_tunnels() -> None:
             except Exception as exc:  # noqa: BLE001 - it stays as it is, and no earner starts in it
                 _replace_failed[tunnel.id] = time.monotonic()
                 text = str(exc) if isinstance(exc, ProxyTunnelError) else redact(str(exc))
-                logger.warning("Could not replace %s, which restarts by itself: %s", tunnel.name, text)
+                logger.warning(
+                    "Could not replace %s, which restarts by itself or has no resolver of its own: %s",
+                    tunnel.name,
+                    text,
+                )
             return
         except NotFound:
             pass
