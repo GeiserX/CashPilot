@@ -35,6 +35,10 @@ CSRF_COOKIE = "ipaycsrf"
 MICRO_USD = 1_000_000
 
 
+class _ShapeError(ValueError):
+    """IdlePay answered, but not in the shape this collector reads."""
+
+
 class IdlePayCollector(BaseCollector):
     """Collect the IdlePay balance with the account email and password."""
 
@@ -54,7 +58,7 @@ class IdlePayCollector(BaseCollector):
         page.raise_for_status()
         token = client.cookies.get(CSRF_COOKIE)
         if not token:
-            raise ValueError(f"IdlePay sent no {CSRF_COOKIE} cookie with its sign-in page")
+            raise _ShapeError(f"IdlePay sent no {CSRF_COOKIE} cookie with its sign-in page")
         resp = await client.post(
             f"{APP_BASE}/api/auth/login",
             headers={"X-CSRF-Token": token},
@@ -87,16 +91,20 @@ class IdlePayCollector(BaseCollector):
                 return self._auth_error("IdlePay rejected the session — check the email and password in Settings")
             resp.raise_for_status()
 
-            balance = resp.json().get("balance")
+            try:
+                payload = resp.json()
+            except ValueError as exc:
+                raise _ShapeError("/api/overview did not answer JSON — the API shape may have changed") from exc
+            balance = payload.get("balance") if isinstance(payload, dict) else None
             if not isinstance(balance, dict):
-                raise ValueError("balance.available missing from /api/overview — the API shape may have changed")
+                raise _ShapeError("balance.available missing from /api/overview — the API shape may have changed")
             # Both parts are required numbers. A missing or null part would read
             # as 0 and store an understated balance as a success; 0 itself is valid.
             parts = []
             for key in ("available", "estimated"):
                 value = balance.get(key)
                 if isinstance(value, bool) or not isinstance(value, (int, float)):
-                    raise ValueError(f"balance.{key} missing from /api/overview — the API shape may have changed")
+                    raise _ShapeError(f"balance.{key} missing from /api/overview — the API shape may have changed")
                 parts.append(float(value))
             micro = sum(parts)
             return EarningsResult(platform=self.platform, balance=round(micro / MICRO_USD, 4), currency="USD")
@@ -106,5 +114,5 @@ class IdlePayCollector(BaseCollector):
                 platform=self.platform,
                 balance=0.0,
                 error=base.describe_exception(exc),
-                error_kind=base.classify_exception(exc),
+                error_kind=base.KIND_SHAPE if isinstance(exc, _ShapeError) else base.classify_exception(exc),
             )
