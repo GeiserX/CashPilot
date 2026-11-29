@@ -169,10 +169,12 @@ class TestBellStalenessContract:
     def test_disabled_alert_keeps_the_catalog_contact_without_a_deployment(self):
         with patch.dict(main._account_disabled, {"iproyal": "disabled"}, clear=True):
             payload = self._payload(main._with_account_disabled([]))
-        assert payload["alerts"] == [{
-            "kind": "account_disabled",
-            "platform": "iproyal",
-            "error": "disabled",
-            "name": "IPRoyal Pawns",
-            "support_url": "https://pawns.app/contact-us/",
-        }]
+        assert payload["alerts"] == [
+            {
+                "kind": "account_disabled",
+                "platform": "iproyal",
+                "error": "disabled",
+                "name": "IPRoyal Pawns",
+                "support_url": "https://pawns.app/contact-us/",
+            }
+        ]

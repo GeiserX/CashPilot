@@ -866,14 +866,16 @@ def _with_account_disabled(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]
     ]
     for slug, msg in _account_disabled.items():
         svc = catalog.get_service(slug) or {}
-        kept.append({
-            "kind": "account_disabled",
-            "platform": slug,
-            "error": msg,
-            # The dashboard may have no deployment left to take these from.
-            "name": svc.get("name", slug),
-            "support_url": svc.get("support_url", ""),
-        })
+        kept.append(
+            {
+                "kind": "account_disabled",
+                "platform": slug,
+                "error": msg,
+                # The dashboard may have no deployment left to take these from.
+                "name": svc.get("name", slug),
+                "support_url": svc.get("support_url", ""),
+            }
+        )
     return kept
 
 
