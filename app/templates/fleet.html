@@ -1460,6 +1460,27 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const currencyChanged = (code || 'EUR') !== currency.dataset.stored;
     if (raw === '' || (currencyChanged && raw === storedPrice)) {
       if (!code && !storedPrice) {
+        // This tab may predate a tariff saved elsewhere. Read before calling
+        // the form empty, and never clear that other tab's price.
+        let config;
+        try {
+          config = await CP.api('/api/config');
+        } catch (err) {
+          CP.toast(t('fleet.save_failed', { error: err.message }), 'error');
+          return;
+        }
+        const saved = config.power_price_per_kwh ?? config.electricity_price_per_kwh;
+        if (saved) {
+          const savedCode = (config.power_currency || 'EUR').trim().toUpperCase();
+          price.value = saved;
+          price.dataset.stored = String(saved);
+          currency.value = savedCode;
+          currency.dataset.stored = savedCode;
+          CP.toast(t('fleet.costs.already_saved'), 'info');
+          loadFleet();
+          loadFleetEconomics();
+          return;
+        }
         CP.toast(t('fleet.costs.enter_price'), 'warning');
         return;
       }
@@ -1471,7 +1492,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
         price.dataset.stored = '';
         currency.dataset.stored = data.power_currency;
         if (price.value.trim() === raw) price.value = '';
-        CP.toast(t(storedPrice || result.price_cleared ? 'fleet.costs.price_cleared' : 'fleet.costs.currency_saved'), 'success'); // i18n-keys: fleet.costs.price_cleared, fleet.costs.currency_saved
+        CP.toast(t(result.status === 'cleared' ? 'fleet.costs.price_cleared' : 'fleet.costs.currency_saved'), 'success'); // i18n-keys: fleet.costs.price_cleared, fleet.costs.currency_saved
         loadFleet();
         loadFleetEconomics();
       } catch (err) {

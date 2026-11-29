@@ -13304,7 +13304,11 @@ async def api_set_config(
     before = await database.get_config() or {}
     _pair_rent_currencies(sanitized)
     _refuse_heat_without_months(sanitized, before)
-    await database.set_config_bulk(sanitized)
+    tariff_keys = ("power_price_per_kwh", "electricity_price_per_kwh")
+    clears_tariff = all(sanitized.get(key) == "" for key in tariff_keys)
+    price_cleared = await database.clear_tariff_config(sanitized) if clears_tariff else False
+    if not clears_tariff:
+        await database.set_config_bulk(sanitized)
     # Settings posts every prefilled field on the page, so a removed service's
     # unchanged email would bring it back as "balance only". A value that
     # changed counts as the user adding it again, and so does any secret: the
@@ -13359,11 +13363,7 @@ async def api_set_config(
             await database.save_deployment(slug=slug, container_id="", status="external")
             logger.info("Tracking %s from stored credentials (no container deployed by CashPilot)", slug)
 
-    response = {"status": "saved"}
-    tariff_keys = ("power_price_per_kwh", "electricity_price_per_kwh")
-    if all(sanitized.get(key) == "" for key in tariff_keys) and any(before.get(key) for key in tariff_keys):
-        response["price_cleared"] = "true"
-    return response
+    return {"status": "cleared" if price_cleared else "saved"}
 
 
 @app.delete("/api/config/{slug}")

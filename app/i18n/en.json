@@ -1834,6 +1834,7 @@
   "fleet.copy.why.tunnel_down": "The tunnel of this proxy on {box} is not running.",
   "fleet.copy.withdraw": "Withdraw",
   "fleet.copy.withdraw_hint": "Withdraw removes this copy. Its data volumes stay, so the copy keeps its identity if you add it again.",
+  "fleet.costs.already_saved": "An electricity tariff was already saved in another tab; it is now shown here.",
   "fleet.costs.bad_price": "That is not a price per kWh",
   "fleet.costs.currency": "Currency",
   "fleet.costs.currency_saved": "Currency saved. Enter a price per kWh to count electricity.",

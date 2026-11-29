@@ -251,6 +251,19 @@ class TestConfig:
 
         asyncio.run(run())
 
+    def test_clear_tariff_config_reports_only_an_actual_clear(self, db):
+        async def run():
+            data = {"power_currency": "GBP", "power_price_per_kwh": "", "electricity_price_per_kwh": ""}
+            await database.set_config("electricity_price_per_kwh", "0.25")
+            assert await database.clear_tariff_config(data) is True
+            cfg = await database.get_config()
+            assert cfg["power_currency"] == "GBP"
+            assert cfg["power_price_per_kwh"] == ""
+            assert cfg["electricity_price_per_kwh"] == ""
+            assert await database.clear_tariff_config(data) is False
+
+        asyncio.run(run())
+
     def test_delete_config_keys(self, db):
         async def run():
             await database.set_config("del_me", "val")
