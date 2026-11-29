@@ -37,7 +37,7 @@ The MVP: deploy, monitor, and manage passive income containers from a single web
 
 Turn CashPilot from a deployment tool into an earnings optimization platform. All core features complete.
 
-- [x] **Earnings collectors**: 13 services with automated balance tracking at v1.1, 20 on 2026-11-29
+- [x] **Earnings collectors**: 13 services with automated balance tracking at v1.1, <!-- n:collectors -->20<!-- /n --> today
   - [x] Honeygain (JWT auth + /v2/earnings)
   - [x] EarnApp (OAuth cookie auth + /dashboard/api/money/)
   - [x] MystNodes (TequilAPI on 127.0.0.1:4050 inside the node container)
@@ -61,7 +61,7 @@ Turn CashPilot from a deployment tool into an earnings optimization platform. Al
   - [x] Per-service breakdown view with progress bars toward minimum payout
   - [ ] Total portfolio value over time
 - [x] **Manual claim buttons**: per-service payout with eligibility checking
-  - [x] Each service YAML defines a `cashout` section (method, dashboard_url, min_amount, currency); every catalog entry covered (62 on 2026-11-29)
+  - [x] Each service YAML defines a `cashout` section (method, dashboard_url, min_amount, currency); every catalog entry covered (<!-- n:catalogued -->62<!-- /n --> today)
   - [x] Breakdown table shows balance vs. threshold with progress bars
   - [x] Claim modal checks eligibility, shows balance/threshold, then redirects to service dashboard
   - [x] Supports different payout methods: redirect to external dashboard, API, or manual instructions
@@ -72,7 +72,7 @@ Turn CashPilot from a deployment tool into an earnings optimization platform. Al
   - [x] Health score displayed on service cards (color-coded badge)
   - [x] GET /api/health/scores endpoint
 - [x] **Notifications**: collector alerts persist and go out by ntfy, webhook or Telegram (`CASHPILOT_NTFY_URL`, `CASHPILOT_WEBHOOK_URL`, `CASHPILOT_TELEGRAM_*`, since v1.4.0). Email is not built.
-- [ ] **Auto-claim daily rewards**: CashPilot claims the daily rewards of the services that offer one (Honeygain lucky pot, Grass daily check-in, and others) by itself. Planned to be on by default, with a switch per service; the exact default is still being decided
+- [ ] **Auto-claim daily rewards**: CashPilot claims the daily rewards of the services that offer one (Honeygain lucky pot, Grass daily check-in, and others) by itself. Planned, with a switch per service. The default is not decided yet
 
 ## v1.2: Multi-Node Fleet Management ✅
 

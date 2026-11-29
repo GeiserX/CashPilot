@@ -330,7 +330,7 @@ honest than implying a safety net that does not exist.
 household, and tooling that makes evasion easy would put users at risk of forfeited
 balances.
 
-### H. Planned features
+### H. Shipped and planned features
 
 The checklist in [ROADMAP.md](https://github.com/GeiserX/CashPilot/blob/main/ROADMAP.md)
 tracks these items.
@@ -339,8 +339,8 @@ tracks these items.
   a proxy, so one box earns on more exit IPs. See [Proxied copies](proxies.md).
 - **Auto-claim of daily rewards** is planned. CashPilot will claim the daily rewards
   of the services that offer one (Honeygain lucky pot, Grass daily check-in, and
-  others) by itself. It is planned to be on by default, with a switch per service.
-  The exact default is still being decided.
+  others) by itself. It will have a switch per service. The default is not decided
+  yet.
 - **P2P fleet management** is future work. One image runs on every box, and control
   is distributed across the fleet, so managing it does not depend on one central UI.
 - **A supporter key** is future work. It is an optional key for people who want to

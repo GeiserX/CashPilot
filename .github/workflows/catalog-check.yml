@@ -19,6 +19,7 @@ on:
       - "docs/getting-started.md"
       - "docs/comparison.md"
       - "CLAUDE.md"
+      - "ROADMAP.md"
       - "app/collectors/__init__.py"
       - "scripts/generate_readme_tables.py"
       - "scripts/referral_check.py"
