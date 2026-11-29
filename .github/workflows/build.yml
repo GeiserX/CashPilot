@@ -67,8 +67,14 @@ jobs:
           # so an app store or a compose file can take fixes and features
           # without crossing a breaking change. A major bump never moves it,
           # and neither does a build of an older version by hand.
-          newest=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v${MAJOR}.*" |
-            sed 's|.*refs/tags/v||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          # A failed lookup stops the build. Read as "no releases yet", it would
+          # let an old build take :MAJOR.
+          refs=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v${MAJOR}.*") || {
+            echo "::error::Could not read the release tags, so :${MAJOR} cannot be checked"
+            exit 1
+          }
+          newest=$(printf '%s\n' "$refs" | sed 's|.*refs/tags/v||' |
+            grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
           if [ -z "$newest" ] || [ "$(printf '%s\n%s\n' "$newest" "$VER" | sort -V | tail -1)" = "$VER" ]; then
             UI="$UI
           drumsergio/cashpilot:${MAJOR}"
