@@ -81,7 +81,7 @@ The accrual file holds whole, finished UTC months only, so a month row normally 
 - The current month is left out until it ends, because today's reading still changes. Export again after the month ends to add it.
 - A month is also left out if the 400-day deletion can remove one of its readings. **Income for taxes** shows which months the file holds before you download it.
 - A later export repeats each row's date, coin and amount, so Koinly skips it as a duplicate. [Koinly duplicate detection](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) A blank Net Worth can get a value later, when CashPilot fills a missing price. Koinly keeps the row that you imported first.
-- A finished month can still change. When you pair CashPilot Desktop, it sends earlier readings, and CashPilot can fill a missing price later. After you pair a client, or when a month's total differs from Koinly, delete that month's CashPilot rows in Koinly before you import the new file.
+- A finished month can still change. When you pair CashPilot Desktop, it sends earlier readings, and CashPilot can fill a missing price later. After you pair a client, or when a month's total differs from Koinly, permanently delete that month's CashPilot rows in Koinly before you import the new file. A normal delete only crosses a row out. Koinly then skips the same row in the new file as a duplicate, and that income is missing. [Koinly: deleting and permanently deleting transactions](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
 
 If the range holds no finished month, CashPilot refuses the export and says why.
 
