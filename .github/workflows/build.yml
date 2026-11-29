@@ -34,6 +34,8 @@ on:
 concurrency:
   # One manual run can reach promotion at a time. Auto Release already holds
   # its own workflow slot and must bypass the manual queue.
+  # Actionlint 1.7.12 rejects queue: max. A replaced pending manual run never
+  # starts or publishes images, so dispatch it again if needed.
   group: ${{ inputs.release_build && format('cashpilot-release-images-{0}', github.run_id) || 'cashpilot-manual-images' }}
   cancel-in-progress: false
 

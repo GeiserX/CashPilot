@@ -307,6 +307,7 @@ fi
 @pytest.mark.parametrize(
     ("latest", "minor", "expected_aliases"),
     [
+        ("latest", "1.2.9", ["latest"]),
         ("1.2.10", "1.2.10", []),
         ("1.2.9", "1.2.9", []),
         ("2.0.0", "1.2.8", ["1.2"]),
@@ -382,13 +383,16 @@ esac""",
     assert "unexpected write" not in result.stdout
 
 
-@pytest.mark.parametrize("current", ["", "latest", "01.2.3", "1.2.3-rc.01", "1.2.3-rc..1"])
-def test_invalid_existing_alias_prevents_all_writes(tmp_path, current):
+@pytest.mark.parametrize(
+    ("alias", "current"),
+    [("latest", ""), ("latest", "01.2.3"), ("latest", "1.2.3-rc.01"), ("latest", "1.2.3-rc..1"), ("1.2", "latest")],
+)
+def test_invalid_existing_alias_prevents_all_writes(tmp_path, alias, current):
     stub(
         tmp_path,
         "docker",
         """case "$3:$4" in
-    inspect:*:latest)
+    inspect:"$ALIAS")
         printf '{"config":{"Env":["CASHPILOT_VERSION=%s"]}}\\n' "$CURRENT"
         ;;
     inspect:*) echo "ERROR: $4: not found" >&2; exit 1 ;;
@@ -398,12 +402,13 @@ esac""",
     result = run(
         tmp_path,
         f'.github/trivy/promote.sh "{REPO}" "{INDEX}" "$TAGS" 1.2.3',
-        TAGS=f"{REPO}:1.2.3\n{REPO}:latest",
+        TAGS=f"{REPO}:1.2.3\n{REPO}:{alias}",
+        ALIAS=f"{REPO}:{alias}",
         CURRENT=current,
     )
     assert "unexpected write" not in result.stdout
     assert result.returncode != 0
-    assert f"{REPO}:latest" in result.stderr
+    assert f"{REPO}:{alias}" in result.stderr
 
 
 @pytest.fixture
@@ -510,7 +515,7 @@ def test_worker_only_cannot_mix_scanned_sets(release_promotion, ui_only):
     ("published", "status", "error"),
     [
         (INDEX, "0", ""),
-        (ARM64, "0", "already points to"),
+        (ARM64, "0", "Another build already published version 1.2.3"),
         ("", "0", "Could not read the digest"),
         ("ERROR: registry connection timed out", "1", "Could not inspect"),
     ],
@@ -582,7 +587,11 @@ fi""",
     )
     assert result.returncode != 0
     assert "write:" not in result.stdout
-    assert "drumsergio/cashpilot:1.2.3 already points to" in result.stderr
+    assert "Another build already published version 1.2.3" in result.stderr
+    assert f"drumsergio/cashpilot:1.2.3 points to {ARM64}, expected {INDEX}" in result.stderr
+    assert "choose 'Re-run all jobs' or start a new dispatch to allocate the next free version, rebuild, and scan" in (
+        result.stderr
+    )
 
 
 @pytest.mark.parametrize(

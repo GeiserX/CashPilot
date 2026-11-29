@@ -312,8 +312,8 @@ jobs:
           NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
 
           # Any exact image tag reserves the version, even before the Git tag.
-          # Re-running a failed promotion keeps this job's allocated version
-          # and uses the already-scanned digests.
+          # A failed-job rerun keeps this job's allocated version and scanned
+          # digests. If another build claimed the version, restart all jobs.
           for ((attempt = 0; attempt < 20; attempt++)); do
             for repo in cashpilot-tunnel cashpilot-worker cashpilot; do
               tag="drumsergio/$repo:${NEW_TAG#v}"

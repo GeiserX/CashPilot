@@ -33,7 +33,8 @@ plan_aliases() {
 			return 1
 		fi
 		current=$(alias_version "$tag") || return 1
-		if [[ -n "$current" ]]; then
+		# The old unversioned manual build published :latest with version latest.
+		if [[ -n "$current" && ( "$name" != latest || "$current" != latest ) ]]; then
 			if ! newer=$(python3 "$script_dir/semver.py" "$current" "$version"); then
 				echo "::error::Could not order $tag at version '$current'" >&2
 				return 1
@@ -119,7 +120,7 @@ while (( $# )); do
 		new_refs+=("$ref")
 		new_tags+=("$exact")
 	elif [[ "$current" != "$digest" ]]; then
-		echo "::error::$exact already points to $current, expected $digest" >&2
+		echo "::error title=Version already published::Another build already published version $version. $exact points to $current, expected $digest. For Auto Release, choose 'Re-run all jobs' or start a new dispatch to allocate the next free version, rebuild, and scan." >&2
 		exit 1
 	else
 		echo "$exact already resolves to the scanned index $digest"
