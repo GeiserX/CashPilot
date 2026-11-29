@@ -1,4 +1,4 @@
-"""Every claim about another project on docs/comparison.md links to a fixed commit.
+"""Every claim about another project on docs/comparison.md and docs/security.md links to a fixed commit.
 
 The comparison page describes other people's code. A link to ``/blob/main/``
 moves under the reader: a month later the cited line says something else and
@@ -12,8 +12,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = ROOT / "docs" / "comparison.md"
+#: Pages that cite other projects' code: the comparison and the security scorecard.
+CITING_PAGES = [PAGE, ROOT / "docs" / "security.md"]
 
 _LINK = re.compile(
     r"https://(?:github\.com/([^/\s)]+)/([^/\s)]+)/(?:blob|tree|raw)|raw\.githubusercontent\.com/([^/\s)]+)/([^/\s)]+))"
@@ -31,8 +35,9 @@ def unpinned_links(text: str) -> list[str]:
     ]
 
 
-def test_every_external_source_link_is_pinned_to_a_commit():
-    text = PAGE.read_text(encoding="utf-8")
+@pytest.mark.parametrize("page", CITING_PAGES, ids=lambda p: p.name)
+def test_every_external_source_link_is_pinned_to_a_commit(page):
+    text = page.read_text(encoding="utf-8")
     assert _LINK.search(text), "the page cites no GitHub sources at all; the pattern is broken"
     assert unpinned_links(text) == []
 
