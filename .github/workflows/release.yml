@@ -201,8 +201,8 @@ jobs:
             CHANGED=$(git diff --name-only "$LAST_TAG"..HEAD 2>/dev/null || echo "")
             echo "Comparing $LAST_TAG..HEAD"
           else
-            CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")
-            echo "No previous tag; comparing HEAD~1..HEAD"
+            CHANGED=$(git ls-tree -r --name-only HEAD)
+            echo "No previous stable release in this checkout; checking all tracked files"
           fi
           echo "Changed files: $CHANGED"
 

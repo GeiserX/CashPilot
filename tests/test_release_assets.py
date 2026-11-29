@@ -239,14 +239,16 @@ def test_pending_release(release, event, attempt, state, expected):
 
 
 @pytest.mark.parametrize("step", ["pending", "changes", "version"])
-def test_a_higher_tag_on_a_maintenance_branch_does_not_skip_main(release, step):
+@pytest.mark.parametrize("main_released", [True, False], ids=["main-released", "main-unreleased"])
+def test_a_higher_tag_on_a_maintenance_branch_does_not_skip_main(release, step, main_released):
     tmp_path, _ = release
     _git(tmp_path, "init", "-q", "-b", "main")
     (tmp_path / "Dockerfile").write_text("FROM original\n")
     (tmp_path / "Dockerfile.worker").write_bytes((ROOT / "Dockerfile.worker").read_bytes())
     _git(tmp_path, "add", "Dockerfile", "Dockerfile.worker")
-    _git(tmp_path, "commit", "-qm", "previous main release")
-    _git(tmp_path, "tag", "v99.0.0")
+    _git(tmp_path, "commit", "-qm", "initial main tree")
+    if main_released:
+        _git(tmp_path, "tag", "v99.0.0")
     _git(tmp_path, "checkout", "-qb", "maintenance")
     # Both branches shipped the same Dockerfile edit in separate commits.
     (tmp_path / "Dockerfile").write_text("FROM updated\n")
@@ -255,13 +257,16 @@ def test_a_higher_tag_on_a_maintenance_branch_does_not_skip_main(release, step):
     _git(tmp_path, "checkout", "-q", "main")
     (tmp_path / "Dockerfile").write_text("FROM updated\n")
     _git(tmp_path, "commit", "-qam", "fix: update the main image")
+    (tmp_path / "README.md").write_text("A docs-only change at the tip of main.\n")
+    _git(tmp_path, "add", "README.md")
+    _git(tmp_path, "commit", "-qm", "docs: update the readme")
 
     curl = tmp_path / "curl"
     curl.write_text("#!/bin/bash\nprintf 404\n")
     curl.chmod(0o755)
     job, step_id, expected = {
         "pending": ("pending", "diff", {"any": "true"}),
-        "changes": ("release", "changes", {"ui": "true", "worker": "false"}),
+        "changes": ("release", "changes", {"ui": "true", "worker": "false" if main_released else "true"}),
         "version": ("release", "version", {"latest": "v99.2.0", "new_tag": "v99.2.1"}),
     }[step]
     proc = _run(
