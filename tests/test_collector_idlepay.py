@@ -35,6 +35,8 @@ def _dashboard(overview=None, *, login_status=200, overview_status=200, csrf=Tru
                 return httpx.Response(
                     overview_status if overview_status != 200 else 401, json={"message": "Please sign in."}
                 )
+            if isinstance(overview, str):
+                return httpx.Response(200, text=overview)
             return httpx.Response(200, json=CONTRACT["sample"] if overview is None else overview)
         return httpx.Response(404, json={"message": "Not Found"})
 
@@ -111,7 +113,7 @@ async def test_no_csrf_cookie_fails_loudly_instead_of_posting_without_one(read):
     result, requests = await read(_dashboard(csrf=False))
 
     assert result.error and "ipaycsrf" in result.error
-    assert result.error_kind != base.KIND_AUTH
+    assert result.error_kind == base.KIND_SHAPE
     assert [r.url.path for r in requests] == ["/auth/login"]
 
 
@@ -120,6 +122,7 @@ async def test_a_renamed_balance_field_is_an_error_not_a_zero(read):
     result, _ = await read(_dashboard({"wallet": {"available": 4250000}}))
 
     assert result.error and "balance.available" in result.error
+    assert result.error_kind == base.KIND_SHAPE
     assert result.balance == 0.0
 
 
@@ -138,6 +141,17 @@ async def test_a_missing_or_null_balance_part_is_an_error_not_an_understated_bal
     result, _ = await read(_dashboard({"balance": balance, "min_payout": 10000000}))
 
     assert result.error and "/api/overview" in result.error
+    assert result.error_kind == base.KIND_SHAPE
+    assert result.balance == 0.0
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("overview", [[], "null", "<html>"], ids=["list", "null", "not-json"])
+async def test_a_reply_that_is_not_an_object_is_a_shape_error(read, overview):
+    result, _ = await read(_dashboard(overview))
+
+    assert result.error and "/api/overview" in result.error
+    assert result.error_kind == base.KIND_SHAPE
     assert result.balance == 0.0
 
 
