@@ -344,18 +344,19 @@ UNRAID_POLICY_DIR = "/mnt/user/appdata/cashpilot-socket-proxy"
 def unraid_policy_command(tag: str) -> str:
     """The Unraid template's policy command: the worker image ``tag`` writes sockguard.yaml.new.
 
-    It publishes the candidate only after the container writes a nonempty
-    policy. The operator compares it with the live file and moves it into place.
+    It discards any previous candidate and publishes a new one only after the
+    container writes a nonempty policy. The operator reviews it before promotion.
     --pull always, or a stale local copy of the tag writes an old policy.
     """
     live = f"{UNRAID_POLICY_DIR}/sockguard.yaml"
+    candidate = f"'{live}.new'"
     return (
-        f"(tmp=$(mktemp {live}.tmp.XXXXXX) && "
+        f"(rm -f {candidate} && tmp=$(mktemp '{live}.tmp.XXXXXX') && "
         "trap 'rm -f \"$tmp\"' EXIT && "
         f"docker run --rm --pull always --network none --entrypoint python drumsergio/cashpilot-worker:{tag} "
         '-c "import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); '
         "print('Proxy policy fingerprint:', digest(), file=sys.stderr)\" "
-        f'> "$tmp" && [ -s "$tmp" ] && mv "$tmp" {live}.new)'
+        f'> "$tmp" && [ -s "$tmp" ] && mv -f "$tmp" {candidate})'
     )
 
 
@@ -402,8 +403,11 @@ def proxy_policy_fix() -> dict[str, str] | None:
             "kind": "unraid",
             "release": version.display(),
             "command": unraid_policy_command(tag),
-            "recreate": (
-                f"diff {live} {live}.new\n[ -s {live}.new ] && mv {live}.new {live} && docker restart {PROXY_SERVICE}"
+            # Older dashboards copy command and recreate together. Keep the move out of that block.
+            "recreate": f"diff '{live}' '{live}.new'",
+            "promote": (
+                f"[ -f '{live}.new' ] && [ -s '{live}.new' ] && mv -f '{live}.new' '{live}'"
+                f" && docker restart {PROXY_SERVICE}"
             ),
             "url": f"https://github.com/GeiserX/CashPilot/blob/{ref}/docs/app-stores.md#unraid-community-applications",
         }
@@ -422,13 +426,12 @@ def proxy_policy_fix() -> dict[str, str] | None:
 def proxy_policy_fix_text(fix: dict[str, str]) -> str:
     """The fix as one sentence for the log and the status page."""
     if fix.get("kind") == "unraid":
-        diff, move = fix["recreate"].split("\n")
         return (
             f"its policy is not the one this worker image ({fix['release']}) expects, so some calls may be "
-            "refused. An image update never changes the policy: it lives in a file on the host. From the Unraid "
-            f"terminal, run `{fix['command']}`, then `{diff}` and read what changed. Then run `{move}`, put the "
-            "fingerprint the first command printed in the worker's Proxy policy fingerprint, and apply, which "
-            f"restarts the worker. Steps: {fix['url']}"
+            f"refused. From the Unraid terminal, run `{fix['command']}`. If generation fails, stop. "
+            f"Review the output of `{fix['recreate']}` before running `{fix['promote']}` separately. "
+            "After promotion succeeds, put the fingerprint from the first command in the worker's Proxy policy "
+            f"fingerprint field and apply to restart the worker. Steps: {fix['url']}"
         )
     return (
         f"its policy is not the one this worker image ({fix['release']}) expects, so some calls may be "

@@ -7578,7 +7578,9 @@ const CP = (() => {
       // An Unraid worker has no compose file: its policy is a file the template's command writes.
       html += `
       <p class="form-hint text-warn">${escapeHtml(t('app.update.proxy_policy_unraid', { release: fix.release }))}</p>
-      <pre class="mono">${escapeHtml(fix.command)}\n${escapeHtml(fix.recreate)}</pre>
+      <pre class="mono">${escapeHtml(fix.command)}</pre>
+      <pre class="mono">${escapeHtml(fix.recreate)}</pre>
+      <pre class="mono">${escapeHtml(fix.promote)}</pre>
       <p class="form-hint">${proxyPolicyLink(fix.url)}</p>`;
     } else if (fix) {
       html += `

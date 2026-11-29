@@ -20,17 +20,18 @@ the socket itself, that is root on the host.
 Search for **CashPilot** in the Apps tab and install three templates:
 `cashpilot` (the dashboard), `cashpilot-socket-proxy` and `cashpilot-worker`.
 
-The commands use the proxy's default **Policy** folder. If you changed it,
-replace `/mnt/user/appdata/cashpilot-socket-proxy` with your folder.
+The policy commands use the proxy's default **Policy** folder. If you changed
+it, replace `/mnt/user/appdata/cashpilot-socket-proxy` with your folder and
+keep the quotes around each path.
 
 1. Write the proxy's policy from the Unraid terminal. The command is in the
    `cashpilot-socket-proxy` template's overview. It writes
    `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` from the
-   worker image and prints the policy's fingerprint. After the command
-   succeeds, move the file into place.
+   worker image and prints the policy's fingerprint. If the command fails,
+   stop here. After it succeeds, move the file into place.
 
    ```sh
-   cd /mnt/user/appdata/cashpilot-socket-proxy && [ -s sockguard.yaml.new ] && mv sockguard.yaml.new sockguard.yaml
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 2. Install `cashpilot-socket-proxy`. It is the only container that mounts
    `/var/run/docker.sock`, read-only, and it has no network.
@@ -55,8 +56,8 @@ Community Applications never changes an installed container. To move it:
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
-     -v /var/run/docker.sock:/var/run/docker.sock \
-     -v /mnt/user/appdata/cashpilot-migrate:/state \
+     -v '/var/run/docker.sock:/var/run/docker.sock' \
+     -v '/mnt/user/appdata/cashpilot-migrate:/state' \
      --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
    ```
 
@@ -73,18 +74,19 @@ the `latest` image tag, so Community Applications users get each release
 without a template change. The proxy's policy does not follow the tag. When
 the worker's status page says that the policy is out of date:
 
-1. Run the policy command again. If it fails, stop here. On success, it writes
-   `sockguard.yaml.new` beside the policy in use.
+1. Run the policy command again. It removes any candidate from an earlier run
+   before writing a new one. If the command fails, stop here.
 2. Compare the two files and read what changes:
 
    ```sh
-   cd /mnt/user/appdata/cashpilot-socket-proxy && diff sockguard.yaml sockguard.yaml.new
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
    ```
 
-3. Move the new file into place.
+3. After reviewing the diff, run this command separately to move the new file
+   into place.
 
    ```sh
-   cd /mnt/user/appdata/cashpilot-socket-proxy && [ -s sockguard.yaml.new ] && mv sockguard.yaml.new sockguard.yaml
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
    After the move succeeds, put the new fingerprint in the worker and restart
