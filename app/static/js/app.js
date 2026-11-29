@@ -5617,6 +5617,7 @@ const CP = (() => {
   }
 
   let _healthReads = 0;
+  let _credentialHealthMarkup = '';
   async function loadCredentialHealth() {
     // The bell poll and a collector save both read this source.
     const read = ++_healthReads;
@@ -5645,11 +5646,13 @@ const CP = (() => {
     card.style.display = hasRows ? '' : 'none';
     if (hasRows) {
       const html = credentialHealthHtml(rows, _collectorNames);
-      if (body.innerHTML !== html) {
+      // innerHTML normalizes entities such as &#39;, so compare generated markup.
+      if (_credentialHealthMarkup !== html) {
         const active = document.activeElement;
         const focusKey = active && body.contains(active) ? active.dataset?.healthKey : null;
         const focusAction = focusKey ? active.dataset.action : null;
         body.innerHTML = html;
+        _credentialHealthMarkup = html;
         if (focusKey) {
           const replacement = [...body.querySelectorAll('[data-health-key]')].find(control =>
             control.dataset.healthKey === focusKey && control.dataset.action === focusAction);

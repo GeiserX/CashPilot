@@ -100,9 +100,10 @@ const healthBody = {
     if (healthDocument.activeElement && this.controls.includes(healthDocument.activeElement)) {
       healthDocument.activeElement = null;
     }
-    this._html = html;
+    // Browser fragment serialization decodes &#39; to an apostrophe.
+    this._html = html.replaceAll('&#39;', "'");
     this.writes++;
-    this.controls = [...html.matchAll(/<button\b[^>]*>/g)].map(match => {
+    this.controls = [...this._html.matchAll(/<button\b[^>]*>/g)].map(match => {
       const tag = match[0];
       const data = name => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1] || '';
       const control = {dataset: {healthKey: data('data-health-key'), action: data('data-action'), a1: data('data-a1')}};
@@ -148,7 +149,7 @@ const healthRun = new Function('document', `
 `)(healthDocument);
 
 const healthRows = [
-  {service: 'alpha', field: 'session_cookie', status: 'expiring_soon', age_hours: 1},
+  {service: 'alpha', field: 'session_cookie', status: 'expiring_soon', age_hours: 1, why: "Bytelixir's session is ageing"},
   {service: 'alpha', field: 'api_token', status: 'expiring_soon', age_hours: 2},
 ];
 healthRun.setState('health', healthRows);
