@@ -18,6 +18,7 @@ on:
       - "docs/index.md"
       - "docs/getting-started.md"
       - "docs/comparison.md"
+      - "CLAUDE.md"
       - "app/collectors/__init__.py"
       - "scripts/generate_readme_tables.py"
       - "scripts/referral_check.py"

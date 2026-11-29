@@ -49,6 +49,7 @@ COUNTED_FILES = [
     "docs/index.md",
     "docs/getting-started.md",
     "docs/comparison.md",
+    "CLAUDE.md",
 ]
 _COUNT = re.compile(r"<!-- n:(\w+) -->\d*<!-- /n -->")
 
