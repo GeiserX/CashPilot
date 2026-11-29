@@ -38,6 +38,10 @@ const run = new Function(
    ${maybe('function copyWords')}
    ${grab('function renderPlacement')}
    ${grab('function attentionAlertsKey')}
+   const _pollMarkup = new WeakMap();
+   ${grab('function pollKey')}
+   ${grab('function pollControlKey')}
+   ${grab('function renderPollRegion')}
    ${grab('async function renderAttention')}
    return {renderAttention, renderPlacement, count: () => _attentionCount.problems};`,
 )(document, escapeHtml, async () => [], () => ({text: ''}));
