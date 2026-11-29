@@ -4655,6 +4655,10 @@
     "text": "CashPilot could not read {names}. The bell lists the errors.",
     "source": "000000000000"
   },
+  "app.set.attn.coll_never_why": {
+    "text": "Run collection to check the saved logins.",
+    "source": "000000000000"
+  },
   "app.set.attn.coll_none": {
     "text": "No collector set up yet",
     "source": "000000000000"
@@ -4712,7 +4716,7 @@
     "source": "000000000000"
   },
   "app.set.attn.earners_unknown_why": {
-    "text": "{boxes} {n, plural, =1 {sends no earner count and does not report file mode} other {send no earner count and do not report file mode}}. The Earner credentials card says what to do on each box.",
+    "text": "{boxes} {n, plural, =1 {sends} other {send}} no earner count. The Earner credentials card says what to do on each box.",
     "source": "000000000000"
   },
   "app.set.attn.earners_why": {
@@ -9430,6 +9434,14 @@
   "import.col.settings": {
     "text": "Instellingen",
     "source": "74a883a037bc"
+  },
+  "import.deploy.completed": {
+    "text": "Already deployed in this batch:\n{targets}",
+    "source": "000000000000"
+  },
+  "import.deploy.completed_target": {
+    "text": "{slug} on {worker}",
+    "source": "000000000000"
   },
   "import.deploy.device_id": {
     "text": "Apparaat-id: {id}.",

@@ -232,18 +232,22 @@
   }
 
   // ids: the boxes, read once when the click starts. checked: the preflight already ran.
-  async function deploySlug(slug, ids = chosenWorkers(), checked = false) {
+  async function deploySlug(slug, ids = chosenWorkers(), completed = null) {
     if (!ids.length) {
       CP.toast(t('import.deploy.tick'), 'warning');
       return false;
     }
-    if (!checked && !await CP.confirmPreflight(slug, ids)) return false;
+    if (!completed && !await CP.confirmPreflight(slug, ids)) return false;
     let ok = 0;
     for (const wid of ids) {
       try {
-        // A body, so the shared device id question and the password prompt can resend it with the answer.
-        const res = await CP.api(`/api/import/drafts/${encodeURIComponent(slug)}/deploy?worker_id=${encodeURIComponent(wid)}`, { method: 'POST', body: {} });
+        // The deploy checks current fleet state, which can change after preflight.
+        const promptContext = completed?.length ? t('import.deploy.completed', { targets: completed.join('\n') }) : '';
+        const res = await CP.api(`/api/import/drafts/${encodeURIComponent(slug)}/deploy?worker_id=${encodeURIComponent(wid)}`, {
+          method: 'POST', body: {}, promptContext,
+        });
         ok++;
+        if (completed) completed.push(t('import.deploy.completed_target', { slug, worker: workerName(wid) }));
         const link = res && res.device_link;
         // Registered means CashPilot already added the device to the account.
         if (link && link.url && !link.registered) {
@@ -274,7 +278,8 @@
     for (const slug of slugs) {
       if (await CP.confirmPreflight(slug, ids)) go.push(slug);
     }
-    for (const slug of go) await deploySlug(slug, ids, true);
+    const completed = [];
+    for (const slug of go) await deploySlug(slug, ids, completed);
   };
 
   window.importForget = async function importForget(slug) {

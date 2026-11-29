@@ -331,6 +331,18 @@ class TestTheAttentionBlock:
         assert "Last collection 4 hours ago" in stale[0]["why"]
         assert not any(f.startswith("Last collection") for f in out["fine"])
 
+    def test_an_observed_failure_wins_even_without_the_collector_card(self):
+        alerts = {"collected": True, "alerts": [{"platform": "alpha", "error": "HTTP 401"}]}
+        health = [{"service": "alpha", "field": "token", "status": "expiring_soon"}]
+        out = _run("settingsOverview", {**_LOADED, "collectors": None, "alerts": alerts, "health": health})
+        assert [r["what"] for r in out["rows"]] == ["1 collector failed its last run"]
+        assert "alpha" in out["rows"][0]["why"] and out["rows"][0]["href"] == "/"
+
+    def test_a_configured_collector_that_has_never_run_gets_an_attention_row(self):
+        out = _run("settingsOverview", {**_LOADED, "alerts": {"collected": False, "alerts": []}})
+        assert [r["what"] for r in out["rows"]] == ["Not collected yet"]
+        assert out["rows"][0]["run"] == "testCollectors"
+
     def test_one_checked_box_is_no_claim_about_the_others(self):
         update = {**_LOADED["update"], "boxes": 2}
         out = _run("settingsOverview", {**_LOADED, "update": update})
@@ -355,12 +367,10 @@ class TestTheAttentionBlock:
             ],
         }
         out = _run("settingsOverview", {**_LOADED, "alerts": alerts})
-        whats = [r["what"] for r in out["rows"]]
         run = [r for r in out["rows"] if r["what"] == "The last collection run failed"]
         assert len(run) == 1 and run[0]["run"] == "testCollectors" and run[0]["href"] == "#set-collection"
-        assert not any("failed its last run" in w or "failed their last run" in w for w in whats), (
-            "an alert with no collector card is no collector"
-        )
+        failing = [r for r in out["rows"] if r["what"] == "1 collector failed its last run"]
+        assert len(failing) == 1 and "no-such-card" in failing[0]["why"] and failing[0]["href"] == "/"
 
     def test_a_provider_that_turned_the_account_off_gets_a_row(self):
         alerts = {
@@ -425,9 +435,11 @@ class TestTheAttentionBlock:
         assert "1 box may keep earner passwords in Docker" not in whats
         assert out["status"]["set-earner-secrets"]["text"] != "No earners to protect"
 
-    def test_a_file_mode_box_without_counts_needs_nothing(self):
+    def test_a_file_mode_box_without_counts_still_needs_attention(self):
         out = _run("settingsOverview", {**_LOADED, "earners": [_box(mode="file", in_file=None, in_config=None)]})
-        assert out["rows"] == []
+        assert [r["what"] for r in out["rows"]] == ["1 box may keep earner passwords in Docker"]
+        assert "sends no earner count" in out["rows"][0]["why"]
+        assert out["status"]["set-earner-secrets"] == {"text": "1 box not counted", "tone": "warn"}
 
     def test_a_collector_with_only_an_optional_value_counts_as_set_up(self):
         coll = {

@@ -27,9 +27,10 @@ const CP = (() => {
         // owner's password again (app/step_up.py). Asked once, then the same
         // request is sent again with it; a refusal after that is shown as is.
         const asked = data && data.detail;
+        const prompt = message => opts.promptContext ? `${opts.promptContext}\n\n${message}` : message;
         if (asked && asked.error === 'step_up_required' && !opts.steppedUp
             && opts.body && typeof opts.body === 'object') {
-          const password = await askStepUp(asked.message);
+          const password = await askStepUp(prompt(asked.message || t('app.stepup.default')));
           if (password) {
             return api(path, { ...opts, steppedUp: true, body: { ...opts.body, step_up_password: password } });
           }
@@ -39,11 +40,11 @@ const CP = (() => {
         // the same deploy again, saying the owner saw it.
         if (asked && asked.error === 'identity_in_use' && !opts.sharedOk
             && opts.body && typeof opts.body === 'object'
-            && window.confirm(`${asked.message}\n\n${t('app.api.deploy_anyway')}`)) {
+            && window.confirm(prompt(`${asked.message}\n\n${t('app.api.deploy_anyway')}`))) {
           return api(path, { ...opts, sharedOk: true, body: { ...opts.body, allow_shared_identity: true } });
         }
         if (asked && asked.error === 'confirm_deploy_targets' && opts.body
-            && !opts.body.expected_containers && window.confirm(asked.message)) {
+            && !opts.body.expected_containers && window.confirm(prompt(asked.message))) {
           return api(path, { ...opts, body: { ...opts.body, expected_containers: asked.expected_containers } });
         }
         // detail can be a structured refusal ({error, message, ...}); surface
@@ -5616,38 +5617,33 @@ const CP = (() => {
 
   let _healthReads = 0;
   async function loadCredentialHealth() {
+    // The bell poll and a collector save both read this source.
+    const read = ++_healthReads;
+    let rows = null;
+    try {
+      const data = await api('/api/credentials/health');
+      if (Array.isArray(data)) rows = data;
+    } catch (err) {
+      if (read !== _healthReads) return;
+      console.warn('Could not load credential health:', err);
+    }
+    if (read !== _healthReads) return;
+    settingsNote('health', rows);
+    renderCollectorAlerts();
+    renderCredentialHealth();
+  }
+
+  function renderCredentialHealth() {
     const card = document.getElementById('credential-health-card');
     const body = document.getElementById('credential-health-body');
     if (!card || !body) return;
-
-    // Only the newest read draws: health follows the saved logins.
-    const read = ++_healthReads;
-    let rows;
-    try {
-      rows = await api('/api/credentials/health');
-    } catch (err) {
-      if (read !== _healthReads) return;
-      markCollectorExpiry([]);
-      // Leave it hidden. An empty "Credential health" heading would read as
-      // "nothing is configured", which is a different and reassuring claim.
-      console.warn('Could not load credential health:', err);
-      settingsNote('health', null);
-      return;
-    }
-    if (read !== _healthReads) return;
+    const rows = _settings.health;
     const indexLink = document.getElementById('credential-health-link');
-    if (!Array.isArray(rows) || !rows.length) {
-      card.style.display = 'none';
-      markCollectorExpiry([]);
-      if (indexLink) indexLink.hidden = true;
-      settingsNote('health', []);
-      return;
-    }
-    if (indexLink) indexLink.hidden = false;
-    card.style.display = '';
-    body.innerHTML = credentialHealthHtml(rows, _collectorNames);
+    const hasRows = !!rows?.length;
+    if (indexLink) indexLink.hidden = !hasRows;
+    card.style.display = hasRows ? '' : 'none';
+    if (hasRows) body.innerHTML = credentialHealthHtml(rows, _collectorNames);
     markCollectorExpiry(rows);
-    settingsNote('health', rows);
   }
 
   // --- The Settings overview: attention block, index status lines, chips -----
@@ -5698,6 +5694,10 @@ const CP = (() => {
     return setCount > 0 ? 'partial' : 'none';
   }
 
+  function isCollectorFailure(alert) {
+    return (alert.kind || 'collector') === 'collector' && alert.platform !== 'collection';
+  }
+
   // The words for every place, from what the loaders read. Pure, so the harness
   // can run it. A row: {tone: warn|fail|unknown, tag, what, where, why, label, href}.
   function settingsOverview(s) {
@@ -5728,9 +5728,6 @@ const CP = (() => {
     }
     // "Last collection" says something only when a collector is set up to run.
     const anySetUp = !!(coll && coll.meta.some(col => collectorInSetUp(col, coll.config)));
-    // Alerts name a card by its slug. One that has no card is no collector.
-    const cards = new Set(coll ? coll.meta.map(col => col.slug) : Object.keys(_collectorNames));
-
     // The bell's own reading, so this page cannot say all is well while the
     // bell shows failures. As in the bell, a collector that failed its last
     // run is that failure's row, and its health forecast gets no row.
@@ -5741,10 +5738,8 @@ const CP = (() => {
       // whose login the health card flags is that card's row; everything this
       // page cannot fix is counted in one row that opens the dashboard.
       const list = alerts.alerts || [];
-      const kindOf = a => a.kind || 'collector';
       const runFailed = a => a.platform === 'collection';
-      const collectorFailed = a => kindOf(a) === 'collector' && !runFailed(a) && cards.has(a.platform);
-      const disabled = a => kindOf(a) === 'account_disabled';
+      const disabled = a => a.kind === 'account_disabled';
       if (list.some(runFailed)) {
         rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.run_failed'),
           why: t('app.set.attn.run_failed_why'), label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
@@ -5755,25 +5750,31 @@ const CP = (() => {
           why: t('app.set.attn.disabled_why', { names: joinAnd(off.map(a => _collectorNames[a.platform] || a.platform)) }),
           label: t('app.es.open_dashboard'), href: '/' });
       }
-      const elsewhere = list.filter(a => !runFailed(a) && !collectorFailed(a) && !disabled(a));
+      const elsewhere = list.filter(a => !runFailed(a) && !isCollectorFailure(a) && !disabled(a));
       if (elsewhere.length) {
         rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.elsewhere', { n: elsewhere.length }),
           why: t('app.set.attn.elsewhere_why'), label: t('app.es.open_dashboard'), href: '/' });
       }
-      const failing = list.filter(collectorFailed);
+      const failing = list.filter(isCollectorFailure);
       failing.forEach(a => observed.add(a.platform));
       if (failing.length) {
         const names = joinAnd(failing.map(a => _collectorNames[a.platform] || a.platform));
+        const open = coll?.meta.find(col => observed.has(col.slug))?.slug;
         rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_failed', { n: failing.length }),
           why: t('app.set.attn.coll_failed_why', { names }),
-          label: t('app.set.attn.coll_failed_do'), href: `#collector-${failing[0].platform}`, open: failing[0].platform });
+          label: open ? t('app.set.attn.coll_failed_do') : t('app.es.open_dashboard'),
+          href: open ? `#collector-${open}` : '/', open });
       }
       if (alerts.collection_stale) {
         rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_stale'),
           why: `${settingsAgo(alerts.last_run_age_seconds)}. ${t('app.set.attn.coll_stale_why')}`,
           label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
-      } else if (alerts.collected && anySetUp) {
-        fine.push(settingsAgo(alerts.last_run_age_seconds));
+      } else if (anySetUp) {
+        if (alerts.collected) fine.push(settingsAgo(alerts.last_run_age_seconds));
+        else if (!list.some(runFailed)) {
+          rows.push({ tone: 'warn', tag: t('app.set.tag.start'), what: t('app.set.coll.never'),
+            why: t('app.set.attn.coll_never_why'), label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
+        }
       }
     }
 
@@ -5850,9 +5851,8 @@ const CP = (() => {
     if (Array.isArray(es)) {
       const c = earnerCounts(es);
       const boxKind = r => r.kind || 'docker';
-      // A box that sends no counts and is not in file mode may still keep
-      // passwords in container settings: no count is no claim that it is safe.
-      const unknown = es.filter(r => boxKind(r) !== 'android' && (r.in_file == null || r.in_config == null) && r.mode !== 'file');
+      // File mode affects new deployments. Counts are needed to check existing ones.
+      const unknown = es.filter(r => boxKind(r) !== 'android' && (r.in_file == null || r.in_config == null));
       if (!es.length) say('set-earner-secrets', t('app.earner_secrets.no_workers'));
       else if (c.total) say('set-earner-secrets', t('app.es.chip', { n: c.inFile, total: c.total }), c.inConfig || unknown.length ? 'warn' : 'ok');
       else if (unknown.length) say('set-earner-secrets', t('app.es.chip_unknown', { n: unknown.length }), 'warn');
@@ -5888,12 +5888,11 @@ const CP = (() => {
       const box = up.box || '';
       const latest = up.info.known && up.info.latest ? `v${String(up.info.latest).replace(/^v/, '')}` : '';
       const current = up.info.current_display || up.info.current || '';
-      if (up.info.patch_available) {
-        say('set-about', t('app.set.about.patch'), 'warn');
-        rows.push({ tone: 'warn', tag: t('app.set.tag.soon'), what: t('app.set.attn.update', { box }),
+      if (latest && (up.info.patch_available || up.info.behind)) {
+        const message = up.info.patch_available ? t('app.set.about.patch') : t('app.set.about.behind');
+        say('set-about', message, 'warn');
+        rows.push({ tone: 'warn', tag: t('app.set.tag.soon'), what: up.info.patch_available ? t('app.set.attn.update', { box }) : message,
           why: t('app.set.attn.update_why', { box, current, latest }), label: t('app.es.go_updates'), href: '#set-about' });
-      } else if (up.info.behind) {
-        say('set-about', t('app.set.about.behind'), 'warn');
       } else if (latest && (up.boxes || 1) > 1) {
         // Only the box picked in About was checked, so this is no claim about the others.
         say('set-about', t('app.set.about.each', { box }));
@@ -5911,7 +5910,7 @@ const CP = (() => {
       fine,
       status,
       done: parts.every(p => s[p] !== undefined),
-      failed: parts.some(p => s[p] === null),
+      failed: parts.some(p => s[p] === null) || !!(up && (!up.info.known || !up.info.latest)),
     };
   }
 
@@ -6097,7 +6096,7 @@ const CP = (() => {
     loadIdentities();
     loadEncryptionKey();
     loadEarnerSecrets();
-    loadCollectionAge();
+    loadCollectorAlerts();
     const collectorsRead = ++_collectorReads;
     try {
       const [config, envInfo, collectorsMeta] = await Promise.all([
@@ -6125,32 +6124,10 @@ const CP = (() => {
       if (collectorsRead === _collectorReads) {
         settingsPanelsFailed(err);
         settingsNote('collectors', null);
-        settingsNote('health', null);
       } else {
         const env = document.getElementById('env-vars-container');
         if (env) env.innerHTML = `<p class="text-fail">${escapeHtml(settingsLoadFailureMessage(err))}</p>`;
       }
-    }
-  }
-
-  // "Last collection 12 min ago", from the endpoint the bell already polls.
-  // The bell re-reads the alerts every minute, and the overview follows each
-  // read. Every read is numbered when it is sent, and an older answer never
-  // replaces a newer one.
-  let _settingsAlertReads = 0;
-  let _settingsAlertShown = 0;
-  function noteSettingsAlerts(read, payload) {
-    if (read < _settingsAlertShown) return;
-    _settingsAlertShown = read;
-    settingsNote('alerts', payload);
-  }
-
-  async function loadCollectionAge() {
-    const read = ++_settingsAlertReads;
-    try {
-      noteSettingsAlerts(read, await api('/api/collector-alerts'));
-    } catch (err) {
-      noteSettingsAlerts(read, null);
     }
   }
 
@@ -6949,18 +6926,20 @@ const CP = (() => {
   // The worker whose install the card inspects/updates. Multi-worker fleets
   // get a selector; _resolve_worker_id would otherwise 400 the whole card.
   let updateCardWorkerId = null;
+  let _updateCardReads = 0;
   // The worker may not recreate the dashboard on its server: it updates itself only.
   let updateCardWorkerOnly = false;
 
   async function loadUpdateCard() {
     const container = document.getElementById('update-card-container');
     if (!container) return;
-    // The box this answer is for. A newer pick replaces it while the request
-    // runs, and a late answer must not land under the new box's name.
-    let asked = updateCardWorkerId;
+    // A second check can start for the same box before either read finishes.
+    const read = ++_updateCardReads;
     try {
       // A failed read goes to the error below: it says nothing about the boxes.
       const workers = await api('/api/workers');
+      if (read !== _updateCardReads) return;
+      if (!Array.isArray(workers)) throw new Error();
       // Only Docker workers answer /api/update-info; a Desktop updates itself and a phone has no URL.
       const online = onlineDeployWorkers(workers).filter(w => !isDesktopWorker(w));
       if (!online.length) {
@@ -6968,16 +6947,15 @@ const CP = (() => {
         settingsNote('update', false);
         return;
       }
-      if (asked !== updateCardWorkerId) return;
       if (!online.some(w => w.id === updateCardWorkerId)) updateCardWorkerId = online[0].id;
-      asked = updateCardWorkerId;
+      const asked = updateCardWorkerId;
       const info = await api(`/api/update-info?worker_id=${asked}`);
-      if (asked !== updateCardWorkerId) return;
+      if (read !== _updateCardReads) return;
       renderUpdateCard(info, online);
       const box = online.find(w => w.id === asked);
       settingsNote('update', { info, box: box ? (box.name || t('app.dep.worker_id', { id: box.id })) : '', boxes: online.length });
     } catch (err) {
-      if (asked !== updateCardWorkerId) return;
+      if (read !== _updateCardReads) return;
       // The card must render something honest even with the worker down — the
       // rest of the settings page is still usable.
       const detail = (err && err.message) ? err.message : '';
@@ -7319,7 +7297,7 @@ const CP = (() => {
       else if (hadFold && d.id === 'collectors-more') d.open = false;
     });
     settingsNote('collectors', { meta, config });
-    if (Array.isArray(_settings.health)) markCollectorExpiry(_settings.health);
+    renderCredentialHealth();
     // A link such as /settings#collector-ocean (the setup wizard's) opens that collector.
     if (!_collectorsRendered && /^#collector-[a-z0-9-]+$/.test(location.hash)) {
       openCollectorSection(location.hash.slice('#collector-'.length), { instant: true });
@@ -7338,10 +7316,11 @@ const CP = (() => {
   function drawCollectors(meta, config) {
     // A list that did not load on a refresh: keep the one shown, so no card and
     // nothing typed is lost. The error line is for the first load only.
-    if (!Array.isArray(meta) && _collectorMeta) toast(settingsLoadFailureMessage(), 'error');
-    renderCollectors(Array.isArray(meta) ? meta : _collectorMeta, config);
+    const hasMeta = Array.isArray(meta);
+    if (!hasMeta && _collectorMeta) toast(settingsLoadFailureMessage(), 'error');
+    renderCollectors(hasMeta ? meta : _collectorMeta, config);
+    if (!hasMeta && _collectorMeta) settingsNote('collectors', null);
     _collectorSaved.clear();
-    loadCredentialHealth();
   }
 
   async function loadCollectors() {
@@ -7353,6 +7332,7 @@ const CP = (() => {
       ]);
       if (read !== _collectorReads) return;
       drawCollectors(meta, config);
+      loadCredentialHealth();
     } catch (err) {
       if (read !== _collectorReads) return;
       // Keep the cards as they are; the save itself already went through.
@@ -7595,8 +7575,8 @@ const CP = (() => {
       }
     });
 
-    // Fetch alerts now and every 60s
-    loadCollectorAlerts();
+    // Settings starts its own initial read alongside its other checks.
+    if (document.body.dataset.page !== 'settings') loadCollectorAlerts();
     setInterval(loadCollectorAlerts, 60000);
 
     // Once per page load. The server refreshes daily; polling more often would
@@ -7672,80 +7652,56 @@ const CP = (() => {
     return `<div class="notify-item-devices">${steps}<ul>${rows}</ul></div>`;
   }
 
+  let _collectorAlertRead = 0;
   async function loadCollectorAlerts() {
-    const container = document.getElementById('topbar-notifications');
+    const read = ++_attentionReads;
+    _collectorAlertRead = read;
+    const health = loadCredentialHealth();
+    let payload = null;
+    try {
+      const data = await api('/api/collector-alerts');
+      if (typeof data?.collected === 'boolean' && Array.isArray(data.alerts)) payload = data;
+    } catch { /* A failed read is published as unavailable. */ }
+    if (read === _collectorAlertRead) {
+      settingsNote('alerts', payload);
+      renderCollectorAlerts();
+      if (payload) {
+        const alerts = payload.alerts;
+        refreshAttentionOnAlertChange(alerts, read);
+      }
+    }
+    await health;
+  }
+
+  function renderCollectorAlerts() {
     const badge = document.getElementById('notify-badge');
     const list = document.getElementById('notify-list');
-    if (!container || !badge || !list) return;
+    if (!badge || !list) return;
 
-    try {
-      // Warn BEFORE the gap, not after it (CashPilot-5bdm): a credential the
-      // lifetime table says is about to lapse (or already past it, which is
-      // strictly worse and must not vanish from the bell the moment the
-      // forecast comes true) joins the bell while collection may still be
-      // working. The endpoint is any-authenticated and value-free; a failed
-      // fetch just means no early warnings, never a broken bell. A forecast
-      // gets its OWN category ('expiring') — it is a prediction, not an
-      // observed rejection, and the bell must not assert a 401 that never
-      // happened.
-      const read = ++_attentionReads;
-      // The Settings overview reads the same answer, so it cannot say all is
-      // well while the bell turns red.
-      const overview = document.getElementById('set-attention') ? ++_settingsAlertReads : 0;
-      let payload;
-      let health;
-      try {
-        [payload, health] = await Promise.all([
-          api('/api/collector-alerts'),
-          api('/api/credentials/health').catch(() => []),
-        ]);
-      } catch (err) {
-        if (overview) noteSettingsAlerts(overview, null);
-        throw err;
-      }
-      // A copy: the forecasts added below are the bell's, not alerts the server sent.
-      if (overview) noteSettingsAlerts(overview, { ...payload, alerts: (payload.alerts || []).slice() });
-      const alerts = payload.alerts || [];
-      refreshAttentionOnAlertChange(alerts, read);
-      for (const row of (Array.isArray(health) ? health : [])) {
-        if (row.status !== 'expiring_soon' && row.status !== 'likely_expired') continue;
-        if (alerts.some(a => a.platform === row.service && a.kind === 'collector')) continue;
-        alerts.push({
-          kind: 'collector',
-          category: 'expiring',
-          platform: row.service,
-          error: row.status === 'likely_expired'
-            ? t('app.bell.cred_expired', { field: row.field || t('app.bell.credential') })
-            : t('app.bell.cred_expiring', { field: row.field || t('app.bell.credential') }),
-        });
-      }
-      // Clear any muted "alerts unavailable" styling left over from a prior
-      // failed poll now that the fetch succeeded.
-      badge.style.background = '';
-      badge.title = '';
-      if (alerts.length === 0) {
-        badge.style.display = 'none';
-        // "Healthy" is a claim about something that was CHECKED. On a fresh
-        // install, or after a restart before the first collection, nothing has
-        // been — and saying so is the same absent-equals-true this codebase
-        // rejects everywhere else. The bell's failure path already gets this
-        // right ("Alerts unavailable"), which made the never-ran case the
-        // outlier (CashPilot-tb5).
-        // "Healthy" additionally requires the collection machinery to be
-        // ALIVE: the collected latch is permanent, so after a scheduler death
-        // the bell would otherwise affirm health forever on the strength of a
-        // collection that stopped happening. The server decides staleness.
-        if (payload.collected && payload.collection_stale) {
-          const mins = Math.floor((payload.last_run_age_seconds || 0) / 60);
-          list.innerHTML = `<div class="notify-empty">${t('app.bell.stale', { mins })}</div>`;
-          return;
-        }
-        list.innerHTML = payload.collected
-          ? `<div class="notify-empty">${t('app.bell.healthy')}</div>`
-          : `<div class="notify-empty">${t('app.bell.never_ran')}</div>`;
-        return;
-      }
-
+    const { alerts: payload, health } = _settings;
+    const alerts = payload ? [...payload.alerts] : [];
+    const unavailable = payload === null || health === null;
+    const unavailableHtml = unavailable ? `<div class="notify-empty">${t('app.bell.unavailable_text')}</div>` : '';
+    // Keep forecasts distinct from observed failures and off the server's list.
+    const forecastPlatforms = new Set(alerts.filter(isCollectorFailure).map(a => a.platform));
+    for (const row of (Array.isArray(health) ? health : [])) {
+      if (row.status !== 'expiring_soon' && row.status !== 'likely_expired') continue;
+      if (forecastPlatforms.has(row.service)) continue;
+      forecastPlatforms.add(row.service);
+      alerts.push({
+        kind: 'collector',
+        category: 'expiring',
+        platform: row.service,
+        error: row.status === 'likely_expired'
+          ? t('app.bell.cred_expired', { field: row.field || t('app.bell.credential') })
+          : t('app.bell.cred_expiring', { field: row.field || t('app.bell.credential') }),
+      });
+    }
+    // Clear any muted "alerts unavailable" styling left over from a prior
+    // failed poll now that the fetch succeeded.
+    badge.style.background = '';
+    badge.title = unavailable ? t('app.bell.unavailable') : '';
+    if (alerts.length) {
       badge.style.display = '';
       badge.textContent = alerts.length;
       // A bell full of nothing but forecasts is advice, not an incident: mute
@@ -7836,16 +7792,24 @@ const CP = (() => {
           ${isImageUpdate ? `<a class="btn btn-ghost btn-sm" href="/fleet#fleet-updates">${t('app.open')}</a>` : ''}
         </div>
       `;
-      }).join('');
-    } catch {
-      // The bell's own fetch failed — this is unknown, not healthy. Show a
-      // neutral/muted indicator rather than hiding the badge (which would
-      // read as "all collectors healthy").
-      badge.style.display = '';
+      }).join('') + unavailableHtml;
+      return;
+    }
+
+    badge.style.display = unavailable ? '' : 'none';
+    badge.textContent = unavailable ? '?' : '';
+    if (unavailable) {
       badge.style.background = 'var(--text-muted)';
-      badge.textContent = '?';
-      badge.title = t('app.bell.unavailable');
-      list.innerHTML = `<div class="notify-empty">${t('app.bell.unavailable_text')}</div>`;
+      list.innerHTML = unavailableHtml;
+    } else if (!payload || health === undefined) {
+      list.innerHTML = `<div class="notify-empty">${t('settings.loading')}</div>`;
+    } else if (payload.collected && payload.collection_stale) {
+      const mins = Math.floor((payload.last_run_age_seconds || 0) / 60);
+      list.innerHTML = `<div class="notify-empty">${t('app.bell.stale', { mins })}</div>`;
+    } else {
+      list.innerHTML = payload.collected
+        ? `<div class="notify-empty">${t('app.bell.healthy')}</div>`
+        : `<div class="notify-empty">${t('app.bell.never_ran')}</div>`;
     }
   }
 
