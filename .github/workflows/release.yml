@@ -21,9 +21,10 @@ concurrency:
   group: auto-release-${{ github.ref }}
   cancel-in-progress: false
 
+# Read-only by default. Only "publish" writes: it creates the GitHub Release.
+# Nothing here pushes to GHCR, so no job needs packages: write.
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   # Is there anything to release? The files a release is built from, compared
@@ -53,7 +54,7 @@ jobs:
         services/**
         scripts/cashpilot-*
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -89,7 +90,7 @@ jobs:
     # Same backstop as test.yml: a hung test once held a runner for six hours.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The same tags test.yml needs. tests/test_compose_image_pins.py
           # compares the pinned image tag against the newest RELEASED version,
@@ -98,7 +99,7 @@ jobs:
           # exactly as designed. It blocked v1.11.4 after six merges.
           fetch-depth: 0
           fetch-tags: true
-      - uses: actions/setup-python@v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # The interpreter the images ship (Dockerfile:2, Dockerfile.worker:2),
           # and the one test.yml uses. This job is what the release is actually
@@ -134,7 +135,7 @@ jobs:
       build_worker: ${{ steps.changes.outputs.worker }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -383,7 +384,7 @@ jobs:
       # deploy key (see the tag step and the last step), not with this token.
       contents: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
