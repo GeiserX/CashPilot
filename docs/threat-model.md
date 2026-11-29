@@ -30,12 +30,15 @@ flowchart LR
   B[Browser] -->|session cookie| UI[CashPilot UI]
   UI -->|per-worker key| W[Worker]
   W -->|filtered socket| P[Socket proxy]
-  P -->|read-only socket| D[Docker on the host]
+  P -->|calls its policy allows| D[Docker on the host]
+  M[One-shot migration] -->|raw socket, at each compose up| D
   D --> E[Earner containers]
   E -->|fenced bridge| I[Internet]
   E -.->|dropped| L[LAN, host, tailnet, metadata]
   E -->|shared namespace| T[Tunnel sidecar]
   T --> X[Your proxy]
+  C[Isolated copy] -->|internal network| G[Gate]
+  G --> X
 ```
 
 | Boundary | Between | What crosses it |
@@ -45,7 +48,7 @@ flowchart LR
 | 3 | The worker and Docker | Every Docker API call, through the socket proxy |
 | 4 | An earner and the host kernel | System calls, capabilities, devices, host folders |
 | 5 | An earner and the network | Every packet an earner sends |
-| 6 | A proxied copy and its proxy | Every packet of that copy, through a tunnel sidecar |
+| 6 | A proxied copy and its proxy | Every packet of that copy, through a tunnel sidecar, or through a gate for an isolated copy |
 
 ## Threats and controls
 
@@ -76,7 +79,7 @@ flowchart LR
 
 | Threat | Control | Enforced in |
 |---|---|---|
-| Whoever holds the Docker socket is root on the host | The worker has no socket. A proxy, sockguard, pinned by digest, holds the socket read-only, has no network, and serves the worker a filtered socket | [docker-compose.yml][compose-proxy] |
+| Whoever holds the Docker socket is root on the host | With the shipped compose files the worker has no socket. A proxy, sockguard, pinned by digest, holds the socket, has no network, and serves the worker a filtered socket. The proxy's filtering is the control. Its `:ro` mount is not, because a read-only bind of a Unix socket still allows the full Docker API | [docker-compose.yml][compose-proxy] |
 | A compromised worker starts a privileged container or binds `/` | The proxy reads every request body. It refuses privileged mode, host PID, IPC and user namespaces, capabilities and devices outside a short list, and any host folder you did not list | [docker-compose.yml][compose-policy] |
 | A compromised worker touches the UI or your other containers | The proxy stamps an owner label on everything the worker creates, and refuses the worker everything without that label | [app/socket_policy.py][owner-label] |
 | A compromised worker reads the encryption key | The worker does not mount the UI's `/data`. A test fails if the two volumes are merged | [docker-compose.yml][compose-volumes] |
@@ -107,7 +110,8 @@ flowchart LR
 
 | Threat | Control | Enforced in |
 |---|---|---|
-| The proxy dies and the copy earns from your own IP | The copy shares the network of a tunnel sidecar whose firewall drops every packet by default. It lets out only the tunnel and the connection to the proxy. If the tunnel stops, traffic stops | [tunnel/cp-tunnel][tunnel-fw] |
+| The proxy dies and the copy earns from your own IP | A copy without `NET_ADMIN` or `NET_RAW` shares the network of a tunnel sidecar whose firewall drops every packet by default. It lets out only the tunnel and the connection to the proxy. If the tunnel stops, traffic stops | [tunnel/cp-tunnel][tunnel-fw] |
+| A copy that holds `NET_ADMIN` or `NET_RAW`, such as Mysterium or Bitping, rewrites its own firewall or sends raw packets past it | That copy never shares a sidecar's namespace. It runs in `cp-inner`, on an internal Docker network whose only route is a gate. The gate is a sidecar that forwards the copy's traffic into the tunnel and nowhere else, from a firewall in its own namespace ([isolated copies](proxies.md#copies-that-need-net_admin-or-net_raw)) | [tunnel/cp-tunnel][tunnel-gate], [tunnel/cp-inner][tunnel-inner] |
 | Traffic through the tunnel reaches your LAN or tailnet | The sidecar drops private, Tailscale and link-local destinations on the tunnel too | [tunnel/cp-tunnel][tunnel-deny] |
 | The tunnel sidecar itself has too many rights | It drops every capability except `NET_ADMIN`, has a read-only root, `no-new-privileges` and a process limit | [app/proxy_tunnel.py][tunnel-container] |
 | The proxy password shows in labels or `docker inspect` | The worker writes the proxy settings into a file in the sidecar, under `/run/cashpilot-secret`, never into its environment | [app/proxy_tunnel.py][tunnel-secret] |
@@ -117,8 +121,10 @@ flowchart LR
 We list the gaps so that you can decide with all the facts. The details are in [security defaults](security-defaults.md#docker-socket-proxy).
 
 - The socket proxy is not yet a full root boundary. With `CASHPILOT_PROXY_BIND_MOUNTS` or `CASHPILOT_COMPOSE_DIR` set, a compromised worker can plant a symlink in a listed folder and reach the host's `/`. With both unset, no host folder can be bound.
+- The raw socket still reaches two places. The one-shot `cashpilot-migrate` holds it as root, with no network and every capability dropped, each time `docker compose up` runs. It starts before the proxy and exits ([docker-compose.yml][compose-migrate]). The Unraid template and the TrueNAS app do not ship the proxy yet, so there the worker gets the raw socket ([app stores](app-stores.md)).
 - A compromised worker controls its own earners. It can stop them, read their logs and environment, and delete their volumes, including the critical ones, through Docker directly.
 - A compromised worker can start a container on host networking with `NET_ADMIN`. That container can change the host's network settings and take an earner off the fence. The owner label does not stop it, because the LAN fence's own helper needs the same rights.
+- An isolated copy can still send DNS lookups from the box's own IP. This happens on Docker engines before 25.0.5 (23.0.11 on the 23 line), when the host's own resolver is a loopback address, such as a Pi-hole on `127.0.0.1`. This is moby [CVE-2024-29018](https://github.com/moby/moby/security/advisories/GHSA-mq39-4gv4-mvpx). The fix is [#977](https://github.com/GeiserX/CashPilot/pull/977), which is not shipped yet.
 - The UI and a worker on one host share that host. For a stronger boundary, run the UI on a machine with no worker ([fleet](fleet.md)).
 - The encryption key sits beside the database by default. A leaked database file alone does not reveal the stored logins, but it shows your earnings data. Moving the key out protects copies of the data folder, such as backups. A compromised UI reads the key in both cases, because the UI loads it to decrypt the logins ([encryption key](encryption-key.md)).
 - UI to worker traffic is plain HTTP by default. Keep it on your LAN or in a VPN. Neither side sends its key over plain HTTP to a public address, but the check trusts private names such as `.lan` without a DNS lookup.
@@ -140,6 +146,7 @@ To report a gap, see [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/mai
 [compose-expose]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/docker-compose.yml#L209-L210
 [worker-bind]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/docker-compose.worker.yml#L136
 [compose-proxy]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/docker-compose.yml#L139-L179
+[compose-migrate]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/docker-compose.yml#L97-L128
 [compose-policy]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/docker-compose.yml#L322-L344
 [compose-volumes]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/docker-compose.yml#L214-L231
 [setup-token]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/setup_token.py#L51
@@ -170,5 +177,7 @@ To report a gap, see [SECURITY.md](https://github.com/GeiserX/CashPilot/blob/mai
 [fence-closed]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/lan_fence.py#L19-L27
 [tunnel-fw]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/tunnel/cp-tunnel#L15-L52
 [tunnel-deny]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/tunnel/cp-tunnel#L138-L150
+[tunnel-gate]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/tunnel/cp-tunnel#L202-L226
+[tunnel-inner]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/tunnel/cp-inner#L1-L15
 [tunnel-container]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/proxy_tunnel.py#L757-L764
 [tunnel-secret]: https://github.com/GeiserX/CashPilot/blob/cd7d87e25109b2ac838cc56a742760e0c456aed5/app/proxy_tunnel.py#L103
