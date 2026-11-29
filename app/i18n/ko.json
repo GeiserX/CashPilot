@@ -607,9 +607,9 @@
     "text": "워커가 이유를 알려 주지 않았습니다",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot이 {box}에서 {proxy}을(를) 통한 {svc}의 복구를 건너뛰었습니다. 터널 안의 컨테이너가 워커의 저장된 ID와 일치하지 않거나, 워커에 아직 그 컨테이너의 저장된 ID가 없습니다. 플릿 페이지의 프록시에서 사본을 검토하십시오.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot이 {box}에서 {proxy}을(를) 통한 {svc}의 복구를 건너뛰었습니다. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: {box}의 {svc} 복구를 건너뜀",

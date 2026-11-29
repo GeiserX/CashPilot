@@ -607,9 +607,9 @@
     "text": "el worker no indicó el motivo",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot omitió la recuperación de {svc} a través de {proxy} en {box}. Un contenedor del túnel no coincide con el ID guardado del worker, o el worker aún no tiene ningún ID guardado para él. Revisa las copias en Proxies de la página Flota.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot omitió la recuperación de {svc} a través de {proxy} en {box}. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: se omitió la recuperación de {svc} en {box}",

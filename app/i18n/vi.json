@@ -607,9 +607,9 @@
     "text": "worker không cho biết lý do",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot đã bỏ qua việc phục hồi {svc} qua {proxy} trên {box}. Một container trong đường hầm không khớp với ID đã lưu của worker, hoặc worker chưa có ID đã lưu cho nó. Hãy xem lại các bản sao trong mục Proxy trên trang Đội máy.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot đã bỏ qua việc phục hồi {svc} qua {proxy} trên {box}. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: đã bỏ qua việc phục hồi {svc} trên {box}",

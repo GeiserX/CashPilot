@@ -607,9 +607,9 @@
     "text": "worker nie podał przyczyny",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot pominął odzyskiwanie usługi {svc} przez proxy {proxy} na maszynie {box}. Kontener w tunelu nie zgadza się z identyfikatorem zapisanym przez workera albo worker nie ma jeszcze dla niego zapisanego identyfikatora. Przejrzyj kopie w sekcji Proxy na stronie Flota.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot pominął odzyskiwanie usługi {svc} przez proxy {proxy} na maszynie {box}. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: pominięto odzyskiwanie usługi {svc} na maszynie {box}",

@@ -607,9 +607,9 @@
     "text": "工作节点没有说明原因",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot 跳过了对经由 {proxy} 在 {box} 上运行的 {svc} 的复原。隧道中的某个容器与工作节点已保存的 ID 不符，或者工作节点尚未保存它的 ID。请在“机群”页面的“代理”下检查这些副本。",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot 跳过了对经由 {proxy} 在 {box} 上运行的 {svc} 的复原。{reason}。",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot：已跳过 {box} 上 {svc} 的复原",

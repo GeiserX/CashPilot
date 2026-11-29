@@ -607,9 +607,9 @@
     "text": "le worker n'a pas indiqué pourquoi",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot a ignoré la récupération de {svc} via {proxy} sur {box}. Un conteneur du tunnel ne correspond pas à l'ID enregistré par le worker, ou le worker n'a pas encore d'ID enregistré pour lui. Examinez les copies sous Proxys sur la page Parc.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot a ignoré la récupération de {svc} via {proxy} sur {box}. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot : récupération ignorée pour {svc} sur {box}",

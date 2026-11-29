@@ -607,9 +607,9 @@
     "text": "worker tidak menyebutkan alasannya",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot melewati pemulihan untuk {svc} melalui {proxy} di {box}. Sebuah kontainer di terowongan tidak cocok dengan ID tersimpan worker, atau worker belum memiliki ID tersimpan untuknya. Tinjau salinan di bagian Proxy pada halaman Armada.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot melewati pemulihan untuk {svc} melalui {proxy} di {box}. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: pemulihan untuk {svc} di {box} dilewati",
