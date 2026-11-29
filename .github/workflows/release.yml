@@ -382,6 +382,9 @@ jobs:
       # The GitHub Release. The tag and the commit to main are pushed with the
       # deploy key (see the tag step and the last step), not with this token.
       contents: write
+      # Keyless signing of the attestation for the release assets.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -462,6 +465,49 @@ jobs:
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The three compose files as release assets, so an install can take
+      # them from releases/latest/download/ and check them against SHA256SUMS.
+      # Pinned to this release's series, as main pins them after the last step.
+      # One signed provenance attestation covers all of them: it is stored on
+      # GitHub and uploaded as attestation.sigstore.json for offline checks.
+      - name: Render the compose files and SHA256SUMS
+        env:
+          TAG: ${{ needs.release.outputs.new_tag }}
+        run: .github/scripts/release-assets.sh render "$TAG" "$RUNNER_TEMP/assets"
+
+      - name: Attest the release assets
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/assets/*
+
+      # Uploaded, then downloaded again and checked the way a user checks
+      # them. A tampered copy must fail both checks, or they prove nothing.
+      - name: Upload the assets, then check them as a user would
+        env:
+          TAG: ${{ needs.release.outputs.new_tag }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/assets"
+          cp "$BUNDLE" "$assets/attestation.sigstore.json"
+          gh release upload "$TAG" "$assets"/* --clobber -R "$GITHUB_REPOSITORY"
+          got="$RUNNER_TEMP/downloaded"
+          mkdir -p "$got"
+          gh release download "$TAG" -D "$got" -R "$GITHUB_REPOSITORY" \
+            -p 'docker-compose*.yml' -p SHA256SUMS -p attestation.sigstore.json
+          .github/scripts/release-assets.sh check "$got"
+          for f in docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml SHA256SUMS; do
+            gh attestation verify "$got/$f" -R "$GITHUB_REPOSITORY" --bundle "$got/attestation.sigstore.json" > /dev/null
+          done
+          echo "gh: every asset carries this workflow's attestation"
+          printf '\n# tampered\n' >> "$got/docker-compose.yml"
+          if gh attestation verify "$got/docker-compose.yml" -R "$GITHUB_REPOSITORY" --bundle "$got/attestation.sigstore.json" > /dev/null 2>&1; then
+            echo "::error::the attestation accepted a tampered docker-compose.yml, so the check above proves nothing"
+            exit 1
+          fi
 
       # CHANGELOG.md is the aggregate: "what changed between the version I run
       # and the one I want" in one file, where GitHub's release pages hold one
