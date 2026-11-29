@@ -2,7 +2,7 @@ name: cashpilot
 
 services:
   cashpilot-ui:
-    image: drumsergio/cashpilot:3.1.0
+    image: drumsergio/cashpilot:3.2.1
     container_name: cashpilot-ui
     deploy:
       resources:
@@ -69,7 +69,7 @@ services:
   # labelled one, data checked, and keeps the original as <volume>-pre-isolation.
   # It holds the raw socket only while it runs.
   cashpilot-migrate:
-    image: drumsergio/cashpilot-worker:3.1.0
+    image: drumsergio/cashpilot-worker:3.2.1
     container_name: cashpilot-migrate
     user: "0:0"
     entrypoint: ["python", "-m", "app.owner_migrate"]
@@ -165,7 +165,7 @@ services:
             en_US: Host paths service containers may bind, comma-separated. Each one binds only as itself, never a folder under it. Put the same list in the worker's CASHPILOT_PROXY_BIND_MOUNTS.
 
   cashpilot-worker:
-    image: drumsergio/cashpilot-worker:3.1.0
+    image: drumsergio/cashpilot-worker:3.2.1
     # The proxy's owner label, so the worker may read its own container.
     labels:
       cashpilot.deployed-by: worker
@@ -414,13 +414,13 @@ x-casaos:
 
       Start a service with one click from the catalog, with no compose file to write. Balances are kept as history, a balance drop is offered to you as a probable payout to confirm, and stored credentials are encrypted at rest. One worker per server and one dashboard run a whole fleet.
 
-      Only the socket proxy container holds the Docker socket. The worker starts and stops the service containers through it, and the proxy refuses every Docker call the worker does not make.
+      The socket proxy mounts the Docker socket read-only and filters the worker's Docker calls. The migration container mounts the socket while it labels older containers and volumes, then exits before the proxy starts.
     zh_CN: |
       CashPilot 在你自己的服务器上运行被动收入服务，并在一个 Web 仪表板中显示它们的收益。它的容器负责启动在 Docker 中运行的服务，跟踪以浏览器扩展、桌面应用或 GPU 节点形式运行的服务，并把各服务商的余额汇总为一份收益历史。
 
       从目录中一键启动服务，无需编写 compose 文件。余额会保存为历史记录，余额下降会作为可能的提现请你确认，保存的凭据会加密存储。每台服务器一个 worker，一个仪表板即可管理整个集群。
 
-      只有 socket 代理容器持有 Docker socket。worker 通过它启动和停止服务容器，代理会拒绝 worker 不使用的所有 Docker 调用。
+      socket 代理以只读方式挂载 Docker socket，并过滤 worker 的 Docker 调用。迁移容器挂载 socket 为旧容器和数据卷添加标签，然后在代理启动前退出。
   tips:
     before_install:
       en_US: |
@@ -432,17 +432,17 @@ x-casaos:
   index: /
   port_map: "8080"
   scheme: http
-  version: "3.1.0"
+  version: "3.2.1"
   update_at: "2026-11-29"
   release_notes:
     en_US: |-
-      - CashPilot 3.1.0. Each user picks the web UI's language, and the catalog is translated into 19 languages.
+      - CashPilot 3.2.1. Each user picks the web UI's language, and the catalog is translated into 19 languages.
       - The owner chooses runc or gVisor for each earner, and each host reports which of the two it can run.
       - Since 3.0.0, a redeploy replaces only the container you approved, by its ID.
       - Mining in beta: XMRig, unMineable, SRBMiner-Multi and KRig, and pool balances read from your public payout address.
       - GPU grants in beta: a catalog service that declares a GPU gets that one device, and every other container that CashPilot runs is kept off the GPU.
       - Since 2.0.0:
-      - The worker reaches Docker through a socket proxy that refuses every call it does not make; only the proxy holds the Docker socket.
+      - The worker reaches Docker through a socket proxy. The migration container mounts the Docker socket during migration and exits before the proxy starts.
       - The proxy keeps the worker away from the dashboard's data and environment: it reaches only containers, volumes and networks labelled cashpilot.deployed-by=worker.
       - New installs fence the earners off your LAN, the host, a tailnet and cloud metadata; host-networked Mysterium is not covered.
       - Proxied copies run an extra copy of an earner through a SOCKS5, HTTP CONNECT or Tailscale exit-node proxy, so one box earns on several IPs.

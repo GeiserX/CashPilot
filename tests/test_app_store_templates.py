@@ -127,7 +127,7 @@ def _env(service: dict) -> dict[str, str]:
 
 
 @pytest.mark.parametrize("compose", COMPOSE, ids=_ids(COMPOSE))
-def test_only_the_socket_proxy_holds_the_docker_socket(compose):
+def test_only_the_proxy_and_migration_hold_the_docker_socket(compose):
     """The root compose files took the raw socket (root on the host) away from
     the worker in v1.71.0 (#583). A store package that still bound it into the
     worker installed the weaker layout the shipped files had left behind."""
@@ -144,6 +144,9 @@ def test_only_the_socket_proxy_holds_the_docker_socket(compose):
             )
         elif _is_migration(svc) and svc["entrypoint"] == RUNTIPI_MIGRATION:
             # It finishes before the proxy starts, then sleeps: healthy means done.
+            assert sockets == [("/var/run/docker.sock", "/var/run/docker.sock")], (
+                f"{compose}: the migration {name} cannot reach Docker"
+            )
             assert svc.get("restart") == "on-failure:3" and svc.get("network_mode") == "none", (
                 f"{compose}: the migration {name} must give up after three failures, with no network"
             )
@@ -168,7 +171,7 @@ def test_only_the_socket_proxy_holds_the_docker_socket(compose):
                 f"{compose}: the migration {name} cannot reach Docker"
             )
         else:
-            assert not sockets, f"{compose}: {name} mounts the Docker socket; only the proxy may"
+            assert not sockets, f"{compose}: {name} mounts the Docker socket outside the proxy or migration"
     for name in workers:
         assert _env(services[name]).get("DOCKER_HOST") == "unix:///run/cashpilot-docker/docker.sock", (
             f"{compose}: worker {name} does not reach Docker through the proxy"

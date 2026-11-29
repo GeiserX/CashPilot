@@ -7,7 +7,7 @@
   "dynamic_config": true,
   "id": "cashpilot",
   "tipi_version": 7,
-  "version": "3.1.0",
+  "version": "3.2.1",
   "categories": ["finance", "automation"],
   "description": "CashPilot runs passive income services (bandwidth sharing, DePIN, storage and GPU compute) on your own server and shows what they earn in one web dashboard. A worker container starts the services that run in Docker; the dashboard reads the providers' balances into one earnings history.",
   "short_desc": "Run passive income services and see what they earn.",
