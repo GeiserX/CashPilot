@@ -577,10 +577,19 @@ leads only to the gate, even after the copy flushed its rules. A fixed engine
 on an internal network at all. `cp-inner` also sends lookups on port 53 to that
 resolver through the gate, and drops anything else sent to `127.0.0.11`, so a
 copy that holds `NET_RAW` but not `NET_ADMIN` cannot reach Docker's resolver
-at all. An isolated copy made by v3.2.1 has no resolver of its own; the worker
-replaces its tunnel once, on its next start or at the next heartbeat. That
-recreates the copy too, so a provider that keeps its device id inside the
-container, not in a volume, sees a new device.
+at all.
+
+An isolated copy made by v3.2.1 has no resolver of its own. The worker treats
+its tunnel as an older worker's tunnel with a restart policy (see
+[It fails closed](#it-fails-closed)). It never starts that tunnel, or the copy in it, as it
+is. It replaces the tunnel once: at the copy's next start or deploy, or by the
+heartbeat once the copy is settled. That recreates the copy too, so a provider
+that keeps its device id inside the container, not in a volume, sees a new
+device. A copy that runs when the worker is upgraded keeps running in the old
+tunnel until then. If the replacement fails, for example because the tunnel
+image cannot be pulled, the old tunnel stays as it is. A tunnel that is down,
+as after a reboot, stays down with its copy. The worker log says why, and the
+heartbeat tries again about five minutes later.
 
 What you accept when you tick these:
 

@@ -728,7 +728,9 @@ def sidecar_kwargs(
     take it away: the socket proxy refuses a container update on purpose
     (docs/security-defaults.md). A shared tunnel that still has it is replaced
     instead, by the first deploy, start or heartbeat that can
-    (_restarts_by_itself), and no earner starts in it until then. Nor in a
+    (_restarts_by_itself), and no earner starts in it until then. The same
+    holds for an isolated tunnel v3.2.1 made without its own resolver
+    (_lacks_inner_dns, _replaced_before_use). Nor in a
     legacy pair's tunnel, which keeps it: the pair moves into the shared
     tunnel when its copy must start (_start_legacy, _replace_restarting_tunnels).
 
@@ -1625,7 +1627,7 @@ def _move_members(client: Any, old: Any, new: Any, *, target: _StartApproval | N
     except Exception:
         with contextlib.suppress(Exception):
             old.reload()
-        if moved and _restarts_by_itself(old):
+        if moved and _replaced_before_use(old):
             logger.warning(
                 "%d cop%s stay in the new tunnel of %s", len(moved), "y" if len(moved) == 1 else "ies", old.name
             )
@@ -1736,8 +1738,7 @@ def _ensure_tunnel(
     # Nor is an isolated one made without its own resolver (_lacks_inner_dns).
     if (
         current is not None
-        and not _restarts_by_itself(current)
-        and not _lacks_inner_dns(current)
+        and not _replaced_before_use(current)
         and (_image_of(current) == image or not upgrade)
         and is_isolated(current) == isolated
     ):
@@ -2159,8 +2160,8 @@ def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = 
     timeout = orchestrator._get_stop_timeout(slug)
     tunnel.reload()
     run = _started_at(tunnel)
-    if _restarts_by_itself(tunnel):
-        logger.warning("The tunnel of %s restarts by itself (an older worker made it); not starting it", earner.name)
+    if _replaced_before_use(tunnel):
+        logger.warning("The tunnel of %s is one %s; not starting it", earner.name, _why_replaced(tunnel))
         return False
     if tunnel.status != "running" or _read_exit(tunnel) is None:
         logger.warning("The tunnel of %s is not ready; not starting it", earner.name)
@@ -3142,7 +3143,7 @@ def _start(
         held_in = _get(client, name)
         if (
             _is_tunnel_for(retired, proxy_id, key)
-            and not _restarts_by_itself(retired)
+            and not _replaced_before_use(retired)
             and held_in is not None
             and _tunnel_id_of(held_in) == retired.id
         ):
@@ -3184,7 +3185,7 @@ def _start(
         if tunnel is None:
             raise ProxyTunnelError(t("err.proxy_tunnel.tunnel_gone_start_dashboard_current", name=name))
         tunnel.reload()
-        if _is_shared(tunnel) and _restarts_by_itself(tunnel):
+        if _is_shared(tunnel) and _replaced_before_use(tunnel):
             # An older worker's tunnel: replaced on the settings it holds before
             # the earner starts, which is recreated in the replacement.
             tunnel, exit_info = _replace_restarting(client, tunnel, deadline=_pull_deadline(), move_target=target)
@@ -3785,7 +3786,7 @@ def _migrate_into(
         for member in _members(client, tunnel):
             _move_expected(client, member, None)
     ready = _shared_ready(client, proxy_id, key)
-    if ready is not None and _restarts_by_itself(ready[0]):
+    if ready is not None and _replaced_before_use(ready[0]):
         # An older worker's shared tunnel: no copy starts in it, so it is
         # replaced first, once its own copies are settled; else the pairs wait.
         if not _settled_and_wanted(client, ready[0], str(proxy_id)):
@@ -4195,7 +4196,7 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
             stopped is not None
             and earner is not None
             and _is_shared(sidecar)
-            and not _restarts_by_itself(sidecar)
+            and not _replaced_before_use(sidecar)
             and key not in unproven
             and str(earner.name) not in conflicts
             and getattr(sidecar, "status", "") == "exited"
@@ -4393,9 +4394,26 @@ def _lacks_inner_dns(container: Any) -> bool:
     engine before 25.0.5 forwards through the host (INNER_DNS). A container's
     resolvers cannot change, so it is replaced, as one that restarts by itself
     is: on the next start or deploy (_ensure_tunnel), and by the heartbeat
-    once its copies are settled (_replace_restarting_tunnels)."""
+    once its copies are settled (_replace_restarting_tunnels). Until then
+    nothing starts it, or a copy in it, as it is (_replaced_before_use)."""
     dns = ((getattr(container, "attrs", None) or {}).get("HostConfig") or {}).get("Dns")
     return is_isolated(container) and list(dns or []) != [INNER_DNS]
+
+
+def _replaced_before_use(container: Any) -> bool:
+    """Whether ``container`` is an older worker's tunnel that no copy may run in as it is.
+
+    That is one Docker restarts by itself (_restarts_by_itself), or an isolated
+    one made without its own resolver (_lacks_inner_dns). Nothing starts it, or
+    a copy in it, unchanged: it is replaced first (_replace_restarting)."""
+    return _restarts_by_itself(container) or _lacks_inner_dns(container)
+
+
+def _why_replaced(container: Any) -> str:
+    """Why _replaced_before_use holds for ``container``, for the log."""
+    if _restarts_by_itself(container):
+        return "which an older worker made to restart by itself"
+    return "which an older worker made without a resolver of its own"
 
 
 def _replace_restarting(
@@ -4431,6 +4449,7 @@ def _replace_restarting(
 
     ``deadline`` bounds the image pull (start_sidecar). The caller holds the
     proxy's lock, never _swap_lock."""
+    why = _why_replaced(tunnel)
     _check_move_targets(client, _members(client, tunnel), move_target)
     pid = int(_labels(tunnel).get(LABEL_PROXY, ""))
     key = _own_key(tunnel)
@@ -4440,7 +4459,7 @@ def _replace_restarting(
         tunnel.reload()
     if str(tunnel.name) != final:
         target = _get(client, final)
-        if not _is_tunnel_for(target, pid, key) or _restarts_by_itself(target):
+        if not _is_tunnel_for(target, pid, key) or _replaced_before_use(target):
             raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_runs_worker_s", name=tunnel.name, final=final))
         for member in _members(client, tunnel):
             _refuse_unmovable(member, isolated=is_isolated(target))  # before the target is started for them
@@ -4498,7 +4517,7 @@ def _replace_restarting(
         deadline=deadline,
         move_target=move_target,
     )
-    logger.info("Replaced %s, which an older worker made to restart by itself", tunnel.name)
+    logger.info("Replaced %s, %s", tunnel.name, why)
     return replaced
 
 
@@ -4580,7 +4599,7 @@ def _replace_restarting_tunnels() -> None:
         if (
             not pid.isdigit()
             or not _is_tunnel(tunnel, int(pid))
-            or not (_restarts_by_itself(tunnel) or _lacks_inner_dns(tunnel))
+            or not _replaced_before_use(tunnel)
             or str(tunnel.name).endswith(STAGED_SUFFIX)
         ):
             continue
@@ -4594,9 +4613,7 @@ def _replace_restarting_tunnels() -> None:
             continue
         try:
             tunnel.reload()  # read under the lock, not from the listing
-            if not (
-                (_restarts_by_itself(tunnel) or _lacks_inner_dns(tunnel)) and _settled_and_wanted(client, tunnel, pid)
-            ):
+            if not (_replaced_before_use(tunnel) and _settled_and_wanted(client, tunnel, pid)):
                 continue
             ready = tunnel.status == "running" and _read_exit(tunnel) is not None
             if tunnel.status == "running" and not ready:
@@ -4618,16 +4635,12 @@ def _replace_restarting_tunnels() -> None:
             except Exception as exc:  # noqa: BLE001 - it stays as it is, and no earner starts in it
                 _replace_failed[tunnel.id] = time.monotonic()
                 text = str(exc) if isinstance(exc, ProxyTunnelError) else redact(str(exc))
-                logger.warning(
-                    "Could not replace %s, which restarts by itself or has no resolver of its own: %s",
-                    tunnel.name,
-                    text,
-                )
+                logger.warning("Could not replace %s, %s: %s", tunnel.name, _why_replaced(tunnel), text)
             return
         except NotFound:
             pass
         except Exception as exc:  # noqa: BLE001 - the next beat looks again
-            logger.warning("Could not look at %s, which restarts by itself: %s", tunnel.name, redact(str(exc)))
+            logger.warning("Could not look at %s, %s: %s", tunnel.name, _why_replaced(tunnel), redact(str(exc)))
         finally:
             lock.release()
 
@@ -4678,7 +4691,7 @@ def _start_down_tunnel(tunnel: Any, proxy_id: str, name: str) -> None:
             logger.warning("Could not read which copies are stopped (%s); not starting %s", exc, tunnel.name)
             return
         tunnel.reload()
-        if tunnel.status != "exited" or _restarts_by_itself(tunnel):
+        if tunnel.status != "exited" or _replaced_before_use(tunnel):
             return
         client = orchestrator._get_client()
         # Tripped: only its owner's Start brings it back (_hold_tripped).
