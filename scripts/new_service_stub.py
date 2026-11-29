@@ -44,7 +44,7 @@ TEMPLATE = """# {name}
 
 | Requirement | Value |
 |-------------|-------|
-| Residential IP required | {residential} |
+| {residential_label} | {residential} |
 | VPS allowed | {vps} |
 | Devices per account | {per_account} |
 | Devices per IP | {per_ip} |
@@ -99,6 +99,15 @@ def code_entry_note(service: dict) -> str:
     return f"When the signup asks for a referral code, type `{ref['code_entry']}`: the link does not fill it in."
 
 
+def residential_row(reqs: dict) -> dict:
+    """The residential-IP row. A service that wants a home IP but also pays a
+    VPS (residential_ip and vps_ip both true) prefers one; "required: Yes" next
+    to "VPS allowed: Yes" would contradict itself."""
+    if reqs.get("residential_ip") is True and reqs.get("vps_ip") is True:
+        return {"residential_label": "Residential IP", "residential": "Preferred; VPS/datacenter allowed"}
+    return {"residential_label": "Residential IP required", "residential": _fmt(reqs.get("residential_ip"))}
+
+
 def render(slug: str) -> str:
     service = catalog.get_service(slug)
     if not service:
@@ -126,7 +135,7 @@ def render(slug: str) -> str:
         earnings=(f"${low} - ${high} (estimate)" if low is not None and high is not None else "Not documented"),
         methods=", ".join(payment.get("methods") or []) or "Not documented",
         minimum=_fmt(payment.get("minimum_payout")),
-        residential=_fmt(reqs.get("residential_ip")),
+        **residential_row(reqs),
         vps=_fmt(reqs.get("vps_ip")),
         per_account=_fmt(reqs.get("devices_per_account")),
         per_ip=_fmt(reqs.get("devices_per_ip")),

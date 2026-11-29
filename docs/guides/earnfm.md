@@ -30,7 +30,7 @@ Minimum $15. Methods: USDT on BEP20 or Polygon ($1 fee) or TRC20 ($3 fee), PayPa
 
 | Requirement | Value |
 |-------------|-------|
-| Residential IP | Yes |
+| Residential IP | Preferred; VPS/datacenter allowed |
 | Devices per IP | 1 |
 | Minimum bandwidth | None |
 | GPU required | No |

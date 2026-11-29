@@ -25,7 +25,7 @@ Not verified yet: we have found no independent proof that IdlePay pays out, the 
 
 | Requirement | Value |
 |-------------|-------|
-| Residential IP required | Yes |
+| Residential IP | Preferred; VPS/datacenter allowed |
 | VPS allowed | Yes |
 | Devices per account | Unlimited |
 | Devices per IP | 1 |
