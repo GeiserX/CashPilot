@@ -1,7 +1,7 @@
 # CLAUDE.md — CashPilot
 
 ## Overview
-Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for 16+ services, and tracks earnings from 40+ bandwidth sharing, DePIN, storage, and GPU compute services in a unified dashboard.
+Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for 22 services, and tracks 29 more (browser extensions, desktop apps, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of 20 providers into one earnings history. These counts are from 2026-11-29; the README and docs carry generated ones (`scripts/generate_readme_tables.py`).
 
 ## Tech Stack
 
@@ -82,10 +82,11 @@ cashpilot/
       js/app.js         # Vanilla JS, CP namespace, Chart.js, wizard state machine
   services/             # YAML service definitions (SINGLE SOURCE OF TRUTH)
     _schema.yml         # Schema documentation
-    bandwidth/          # 12 services (honeygain, iproyal, earnapp, etc.)
-    depin/              # 10 services (grass, gradient, teneo, etc.)
-    storage/            # 1 service (storj)
-    compute/            # 4 services (vast-ai, salad, nosana, golem)
+    bandwidth/          # 23 entries, 18 live (honeygain, iproyal, earnapp, etc.)
+    depin/              # 21 entries, 15 live (grass, teneo, nodepay, etc.)
+    storage/            # 2 services (storj, sia-hostd)
+    compute/            # 7 services (vast-ai, salad, nosana, golem, etc.)
+    mining/             # 9 services (xmrig, unmineable, kryptex-pearl, etc.)
   docs/guides/          # Per-service setup guides (manually maintained)
   unraid/               # Unraid-specific deployment templates
   Dockerfile            # UI image: multi-stage python:3.15-alpine, su-exec, non-root

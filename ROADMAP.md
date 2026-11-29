@@ -37,7 +37,7 @@ The MVP: deploy, monitor, and manage passive income containers from a single web
 
 Turn CashPilot from a deployment tool into an earnings optimization platform. All core features complete.
 
-- [x] **Earnings collectors**: 13 services with automated balance tracking
+- [x] **Earnings collectors**: 13 services with automated balance tracking at v1.1, 20 on 2026-11-29
   - [x] Honeygain (JWT auth + /v2/earnings)
   - [x] EarnApp (OAuth cookie auth + /dashboard/api/money/)
   - [x] MystNodes (TequilAPI on 127.0.0.1:4050 inside the node container)
@@ -61,7 +61,7 @@ Turn CashPilot from a deployment tool into an earnings optimization platform. Al
   - [x] Per-service breakdown view with progress bars toward minimum payout
   - [ ] Total portfolio value over time
 - [x] **Manual claim buttons**: per-service payout with eligibility checking
-  - [x] Each service YAML defines a `cashout` section (method, dashboard_url, min_amount, currency); all 49 services covered
+  - [x] Each service YAML defines a `cashout` section (method, dashboard_url, min_amount, currency); every catalog entry covered (62 on 2026-11-29)
   - [x] Breakdown table shows balance vs. threshold with progress bars
   - [x] Claim modal checks eligibility, shows balance/threshold, then redirects to service dashboard
   - [x] Supports different payout methods: redirect to external dashboard, API, or manual instructions
@@ -72,7 +72,7 @@ Turn CashPilot from a deployment tool into an earnings optimization platform. Al
   - [x] Health score displayed on service cards (color-coded badge)
   - [x] GET /api/health/scores endpoint
 - [x] **Notifications**: collector alerts persist and go out by ntfy, webhook or Telegram (`CASHPILOT_NTFY_URL`, `CASHPILOT_WEBHOOK_URL`, `CASHPILOT_TELEGRAM_*`, since v1.4.0). Email is not built.
-- [ ] **Auto-claim daily rewards**: automated daily reward collection for services that support it (Honeygain lucky pot, Grass daily check-in, etc.); per-service opt-in with schedule configuration
+- [ ] **Auto-claim daily rewards**: CashPilot claims the daily rewards of the services that offer one (Honeygain lucky pot, Grass daily check-in, and others) by itself. Planned to be on by default, with a switch per service; the exact default is still being decided
 
 ## v1.2: Multi-Node Fleet Management ✅
 
@@ -102,7 +102,7 @@ CashPilot UI (fleet view, earnings, no Docker socket)
 - [ ] **Per-worker deployments and earnings**: deployment specs are stored per worker (`deployment_specs`), but earnings are still per account. MystNodes alone exposes a per-node breakdown (`/api/services/{slug}/per-node-earnings`)
 - [ ] **Cross-node deduplication**: warn if the same account runs on multiple nodes (some services ban this). The fleet already groups workers by public IP and warns before a deploy onto an IP that already runs the service (v1.9.0, `/api/fleet/egress-groups`)
 - [ ] **Bulk deploy**: deploy a service across all/selected nodes with one click
-- [ ] **Multi-proxy support**: run multiple instances of a service across different proxies/IPs. A service can run more than once per worker where the provider pays per device (v1.45.0)
+- [x] **Multi-proxy support**: run extra copies of an earner through proxies, each on its own exit IP (v1.69.0, [docs/proxies.md](docs/proxies.md)). A service can also run more than once per worker where the provider pays per device (v1.45.0)
 - [ ] **Command validation against YAML catalog**: worker refuses arbitrary images. Today the worker checks capabilities, devices and host networking against the slug's catalog entry, not the image
 
 ### Security hardening (v0.2.49) ✅
@@ -226,6 +226,8 @@ Transform CashPilot into a passive income operating system.
 - **Localization**: i18n for non-English users
 - **Backup/restore**: export and import CashPilot configuration + credentials
 - **Home Assistant add-on**: deploy CashPilot as an HA Supervisor add-on
+- **P2P fleet management**: one image runs on every box, and control is distributed across the fleet, so managing it does not depend on one central UI
+- **Supporter key**: an optional key for people who want to fund the project. Nothing in CashPilot is locked behind it. The price is not set
 
 ---
 
