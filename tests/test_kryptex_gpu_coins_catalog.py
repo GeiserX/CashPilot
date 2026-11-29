@@ -91,6 +91,10 @@ def test_quai_pays_a_wallet_because_kryptex_does_not_convert_it_yet():
     assert service["cashout"]["min_amount"] == 100
     assert [field["key"] for field in service["docker"]["env"]] == ["WALLET", "WORKER_NAME"]
     assert any("does not convert Quai to Bitcoin yet" in con["text"] for con in service["rating"]["cons"])
+    # Kryptex pays Quai only to shard Cyprus-1, so both the form and the guide say so.
+    wallet = next(field for field in service["docker"]["env"] if field["key"] == "WALLET")
+    assert "Cyprus-1" in wallet["description"]
+    assert "Kryptex pays only to Cyprus-1" in (ROOT / "docs/guides/kryptex-quai.md").read_text()
 
 
 async def _deploy(monkeypatch, slug, env):

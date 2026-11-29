@@ -2861,8 +2861,8 @@ kryptex-quai.docker.env.WORKER_NAME.label:
   text: "Назва воркера"
   source: "73f1a739a9a5"
 kryptex-quai.docker.env.WALLET.description:
-  text: "Ваша публічна адреса Quai (0x...), наприклад із Pelagus Wallet."
-  source: "79f92de9c6a9"
+  text: "Ваша публічна адреса Quai (0x...) у шарді Cyprus-1, наприклад із Pelagus Wallet. Kryptex платить лише на адреси Cyprus-1."
+  source: "d89817942c5b"
 kryptex-quai.docker.runtime_reason:
   text: "gVisor не може передати йому GPU."
   source: "302a2b5c988f"

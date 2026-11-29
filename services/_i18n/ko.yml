@@ -2861,8 +2861,8 @@ kryptex-quai.docker.env.WORKER_NAME.label:
   text: "워커 이름"
   source: "73f1a739a9a5"
 kryptex-quai.docker.env.WALLET.description:
-  text: "공개 Quai 주소(0x...)입니다. 예를 들어 Pelagus Wallet의 주소입니다."
-  source: "79f92de9c6a9"
+  text: "샤드 Cyprus-1의 공개 Quai 주소(0x...)입니다. 예를 들어 Pelagus Wallet의 주소입니다. Kryptex는 Cyprus-1 주소로만 지급합니다."
+  source: "d89817942c5b"
 kryptex-quai.docker.runtime_reason:
   text: "gVisor는 GPU를 이 서비스에 전달할 수 없습니다."
   source: "302a2b5c988f"

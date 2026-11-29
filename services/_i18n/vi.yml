@@ -2861,8 +2861,8 @@ kryptex-quai.docker.env.WORKER_NAME.label:
   text: "Tên worker"
   source: "73f1a739a9a5"
 kryptex-quai.docker.env.WALLET.description:
-  text: "Địa chỉ Quai công khai của bạn (0x...), ví dụ từ Pelagus Wallet."
-  source: "79f92de9c6a9"
+  text: "Địa chỉ Quai công khai của bạn (0x...) trên shard Cyprus-1, ví dụ từ Pelagus Wallet. Kryptex chỉ trả vào địa chỉ Cyprus-1."
+  source: "d89817942c5b"
 kryptex-quai.docker.runtime_reason:
   text: "gVisor không thể chuyển GPU cho dịch vụ này."
   source: "302a2b5c988f"
