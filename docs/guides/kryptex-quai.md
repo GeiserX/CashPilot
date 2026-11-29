@@ -5,6 +5,11 @@ Quai to Bitcoin yet: Kryptex lists auto-convert for Quai as "coming soon", and
 the pool refuses an account email as the login. So this entry needs a Quai
 wallet, and no Kryptex account.
 
+If you also mine a coin that Kryptex converts to Bitcoin, you need a
+[Kryptex account](https://pool.kryptex.com/?ref=2444cca8) for that coin.
+
+<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
+
 ## Set up SRBMiner-Multi
 
 1. Create a Quai wallet, for example [Pelagus Wallet](https://www.pelaguswallet.io/),
@@ -46,8 +51,3 @@ Kryptex lists a separate 1% Quai PROP pool fee. See the
 Kryptex pays your address once your balance reaches 100 QUAI. Quai blocks take
 about two weeks to confirm, and the pool pays only confirmed coins, so the
 first payout comes at least two weeks after you start.
-
-The [Kryptex account link](https://pool.kryptex.com/?ref=2444cca8) matters
-only if you also mine a coin that Kryptex converts to Bitcoin.
-
-<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
