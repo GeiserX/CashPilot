@@ -401,11 +401,10 @@ class TestTheDashboardSaysSo:
         assert "Almost no traffic" in result["tags"]
         assert "Honeygain on charlie" in result["html"]
 
-    def test_the_bell_offers_no_credential_fix_and_a_change_redraws_the_list(self):
+    def test_the_bell_offers_no_credential_fix(self):
         js = english_source("app/static/js/app.js")
         assert "isStall ? ' — almost no traffic'" in js
-        assert "&& !isStall &&" in js.split("const showFix = ", 1)[1].split("\n", 1)[0]
-        assert "|| a.kind === 'stall' ||" in js.split("function attentionAlertsKey", 1)[1].split("}", 1)[0]
+        assert "&& !isStall &&" in js.split("const showFix = ", 1)[1].split(";", 1)[0]
 
 
 def test_stall_numbers_are_plain_mb():

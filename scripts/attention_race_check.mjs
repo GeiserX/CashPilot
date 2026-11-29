@@ -64,7 +64,7 @@ const settle = async () => {
 
 const run = new Function(
   'document', 'escapeHtml', 'api', 'fmtTimestamp',
-  `let _attentionSeq = 0; let _attentionDrawSeq = 0; let _attentionReads = 0; let _attentionLatestAlerts = null; let _attentionLatestRead = 0; let _attentionDrawnKey = null; let _attentionDrawnRead = 0;
+  `let _attentionSeq = 0; let _attentionDrawSeq = 0; let _attentionReads = 0; let _attentionLatestAlerts = null; let _attentionLatestRead = 0; const _attentionAlertMarkup = new WeakMap(); let _attentionDrawnRead = 0;
    let _canWrite = true; let _isOwner = true;
    const DOCKER_LOST_DOC = 'https://example.invalid/doc';
    const _attentionCount = {problems: 0, payouts: 0, services: null, workers: null};
@@ -74,7 +74,8 @@ const run = new Function(
    ${grab('function instanceState')}
    ${grab('function copyState')}
    ${grab('function copyWords')}
-   ${grab('function attentionAlertsKey')}
+   ${grab('function attentionAlertItems')}
+   ${grab('function attentionItemHtml')}
    const _pollMarkup = new WeakMap();
    ${grab('function pollKey')}
    ${grab('function pollControlKey')}
@@ -85,10 +86,11 @@ const run = new Function(
      renderAttention, refreshAttentionOnAlertChange,
      services: (s, w) => renderAttention(s, w, ++_attentionSeq),
      snapshot: () => _attentionCount.services,
-     drawn: () => _attentionDrawnKey,
-     reset: () => { _pollMarkup.delete(document.getElementById('attention-list'));
+     drawn: () => _attentionAlertMarkup.get(document.getElementById('attention-list')),
+     reset: () => { const region = document.getElementById('attention-list');
+                    _pollMarkup.delete(region); _attentionAlertMarkup.delete(region);
                     _attentionSeq = 0; _attentionDrawSeq = 0; _attentionReads = 0; _attentionLatestAlerts = null; _attentionLatestRead = 0;
-                    _attentionDrawnKey = null; _attentionDrawnRead = 0;
+                    _attentionDrawnRead = 0;
                     _attentionCount.services = null; _attentionCount.workers = null; },
    };`,
 )(document, escapeHtml, api, () => ({text: ''}));
@@ -137,7 +139,7 @@ await fresh;
 check('a bell redraw does not discard the services response in flight', run.snapshot() === NEW);
 check('the newer services state is drawn', !list.innerHTML.includes('OLD-STATE'));
 check('the services response read the docker alert, so the list shows it', list.innerHTML.includes('Docker unreachable'));
-check('and the list records the alerts it was drawn with', run.drawn() === JSON.stringify([['docker', null, 'nas', 'cannot reach Docker']]));
+check('and the list records the alerts it was drawn with', run.drawn().includes('cannot reach Docker'));
 
 // 1b. Same, but the services response read older alerts than the redraw: it
 // commits with the alerts the bell saw last, so no second draw is needed.

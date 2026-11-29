@@ -146,6 +146,8 @@ const healthRun = new Function('document', `
   ${grab('credentialHealthHtml')}
   ${grab('renderCredentialHealth')}
   ${grab('isCollectorFailure')}
+  ${grab('isCollectorProblem')}
+  ${grab('collectorAttention')}
   ${grab('renderCollectorAlerts')}
   return {
     renderCredentialHealth,
