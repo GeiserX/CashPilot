@@ -6246,7 +6246,9 @@ class TestIsolatedTunnel:
         tag = tunnel.labels[proxy_tunnel.LABEL_GATE]
         name = proxy_tunnel.gate_name(tag)
         # The tunnel the copy joins: on the gate's network only, no tunnel device, no proxy of its own.
-        assert tunnel.kw["network"] == name and tunnel.kw["devices"] == [] and tunnel.kw["dns"] is None
+        assert tunnel.kw["network"] == name and tunnel.kw["devices"] == []
+        # Its own resolver, so no engine forwards its lookups through the host (CVE-2024-29018).
+        assert tunnel.kw["dns"] == [proxy_tunnel.INNER_DNS] == ["1.1.1.1"]
         assert tunnel.files["role"] == "inner"
         # Its network: internal macvlan with no parent, so the host and the LAN are not on it.
         net = docker.networks.get(name)
@@ -6260,6 +6262,8 @@ class TestIsolatedTunnel:
         assert gate.kw["sysctls"]["net.ipv4.ip_forward"] == "1"
         assert gate.files["gate"] == "1" and gate.files["proxy_auth"] == tunnel.files["proxy_auth"]
         assert "role" not in gate.files
+        # The gate is a plain tunnel: it keeps the resolvers of the network it is on.
+        assert gate.kw["dns"] == orchestrator.container_dns(gate.kw["network"])
         assert (name, gate.name) in docker.networks.connected
         assert tunnel.files["gate_ip"] == gate.attrs["NetworkSettings"]["Networks"][name]["IPAddress"]
         # The gate is up and ready, and its address written, before the tunnel starts: it reads gate_ip at start.
