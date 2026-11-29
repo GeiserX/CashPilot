@@ -286,6 +286,7 @@ jobs:
         env:
           VERSION: ${{ needs.resolve-tags.outputs.version }}
         run: |
-          .github/trivy/promote.sh drumsergio/cashpilot "$UI_DIGEST" "$UI_TAGS" "$VERSION"
-          .github/trivy/promote.sh drumsergio/cashpilot-worker "$WORKER_DIGEST" "$WORKER_TAGS" "$VERSION"
-          .github/trivy/promote.sh drumsergio/cashpilot-tunnel "$TUNNEL_DIGEST" "$TUNNEL_TAGS" "$VERSION"
+          .github/trivy/promote.sh \
+            drumsergio/cashpilot "$UI_DIGEST" "$UI_TAGS" "$VERSION" \
+            drumsergio/cashpilot-worker "$WORKER_DIGEST" "$WORKER_TAGS" "$VERSION" \
+            drumsergio/cashpilot-tunnel "$TUNNEL_DIGEST" "$TUNNEL_TAGS" "$VERSION"

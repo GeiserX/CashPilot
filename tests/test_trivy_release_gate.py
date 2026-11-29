@@ -102,6 +102,37 @@ def test_manual_dispatch_cannot_replace_a_waiting_release():
     assert published == ["manual A", "auto", "manual B"]
 
 
+def test_each_build_path_enters_the_shared_promotion_group_once():
+    group = "cashpilot-docker-image-promotion"
+    members = set()
+    for path in [*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")]:
+        doc = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+        for job_id, config in [(None, doc), *doc["jobs"].items()]:
+            concurrency = config.get("concurrency", {})
+            key = concurrency if isinstance(concurrency, str) else concurrency.get("group", "")
+            if group in key.casefold():
+                members.add((path.name, job_id))
+
+    assert members == {("build.yml", "verify-tags")}
+    build = workflow("build")
+    assert {"workflow_dispatch", "workflow_call"} <= set(build["on"])
+    promotion = build["jobs"]["verify-tags"]
+    assert promotion["concurrency"]["group"] == group
+    assert "matrix" not in promotion.get("strategy", {})
+
+
+def test_auto_release_checks_the_baked_version_before_promoting():
+    release_build = workflow("release")["jobs"]["build"]
+    assert release_build["uses"] == "./.github/workflows/build.yml"
+    assert release_build["with"]["version"] == "${{ needs.release.outputs.new_tag }}"
+    steps = workflow("build")["jobs"]["verify-tags"]["steps"]
+    check_version = next(step for step in steps if step.get("id") == "check-version")
+    promote = next(step for step in steps if step.get("id") == "promote")
+    assert check_version["if"] == "inputs.version != ''"
+    assert check_version["env"]["VERSION"] == "${{ inputs.version }}"
+    assert steps.index(check_version) < steps.index(promote)
+
+
 def test_manual_and_reusable_builds_share_the_digest_gate():
     doc = workflow("build")
     assert {"workflow_call", "workflow_dispatch"} <= set(doc["on"])
@@ -110,8 +141,6 @@ def test_manual_and_reusable_builds_share_the_digest_gate():
     assert {"build-ui", "build-worker", "build-tunnel"} <= set(promotion["needs"])
     assert "!failure()" in promotion["if"]
     promote = next(step for step in promotion["steps"] if step.get("id") == "promote")
-    check_version = next(step for step in promotion["steps"] if step.get("id") == "check-version")
-    assert promotion["steps"].index(check_version) < promotion["steps"].index(promote)
     for job_id, suffix, env in (
         ("build-ui", "", "UI"),
         ("build-worker", "-worker", "WORKER"),
@@ -213,11 +242,15 @@ def test_promotion_checks_each_tag_against_the_scanned_digest(tmp_path, publishe
         tmp_path,
         "docker",
         """printf "%s\\n" "$*" >> "$CALLS"
-if [[ "$6" == '{{json .Image}}' ]]; then
+if [[ "$3" == create ]]; then
+    touch "$CALLS.created"
+elif [[ ! -e "$CALLS.created" ]]; then
     echo "ERROR: docker.io/$4: not found" >&2
     exit 1
+else
+    printf "%s\\n" "$PUBLISHED"
 fi
-if [[ "$3" == inspect ]]; then printf "%s\\n" "$PUBLISHED"; fi""",
+""",
     )
     tags = f"{REPO}:1.2.3\n{REPO}:1.2"
     result = run(
@@ -232,7 +265,7 @@ if [[ "$3" == inspect ]]; then printf "%s\\n" "$PUBLISHED"; fi""",
     assert create.endswith(f"--tag {REPO}:1.2.3 --tag {REPO}:1.2 {REPO}@{INDEX}")
     if published == INDEX:
         assert result.returncode == 0, result.stdout
-        assert sum(".Manifest.Digest" in command for command in commands) == 2
+        assert [command.split()[3] for command in commands[commands.index(create) + 1 :]] == tags.splitlines()
     else:
         assert result.returncode != 0
         assert f"expected {INDEX}" in result.stdout
@@ -245,6 +278,9 @@ if [[ "$3" == inspect ]]; then printf "%s\\n" "$PUBLISHED"; fi""",
         ("1.2.9", "1.2.9", []),
         ("2.0.0", "1.2.8", ["1.2"]),
         ("latest", "1.2.8", ["latest", "1.2"]),
+        ("1.2.9-rc.1", "1.2.8-rc.10", ["latest", "1.2"]),
+        ("1.2.10-rc.1", "1.2.10-rc.2", []),
+        ("1.2.9+previous", "1.2.9+other", []),
     ],
 )
 def test_each_alias_only_advances_from_its_current_registry_version(tmp_path, latest, minor, expected_aliases):
@@ -253,12 +289,22 @@ def test_each_alias_only_advances_from_its_current_registry_version(tmp_path, la
         tmp_path,
         "docker",
         """printf "%s\\n" "$*" >> "$CALLS"
+if [[ "$3" == create ]]; then
+    touch "$CALLS.created"
+    exit 0
+fi
 case "$6" in
     '{{json .Image}}')
         case "$4" in *:latest) current=$LATEST ;; *) current=$MINOR ;; esac
         printf '{"linux/amd64":{"config":{"Env":["CASHPILOT_VERSION=%s"]}}}\\n' "$current"
         ;;
-    '{{.Manifest.Digest}}') printf '%s\\n' "$PUBLISHED" ;;
+    '{{.Manifest.Digest}}')
+        if [[ ! -e "$CALLS.created" ]]; then
+            echo "ERROR: docker.io/$4: not found" >&2
+            exit 1
+        fi
+        printf '%s\\n' "$PUBLISHED"
+        ;;
 esac""",
     )
     result = run(
@@ -272,18 +318,22 @@ esac""",
     )
     assert result.returncode == 0, result.stdout + result.stderr
     commands = calls.read_text().splitlines()
-    assert all("{{json .Image}}" in command for command in commands[:2])
+    create = next(i for i, command in enumerate(commands) if "imagetools create" in command)
+    assert sum("{{json .Image}}" in command for command in commands[:create]) == 2
     tags = [f"{REPO}:{tag}" for tag in ["1.2.9", *expected_aliases]]
-    assert commands[2].split()[3:-1] == [argument for tag in tags for argument in ("--tag", tag)]
-    assert [command.split()[3] for command in commands[3:]] == tags
+    assert commands[create].split()[3:-1] == [argument for tag in tags for argument in ("--tag", tag)]
+    assert [command.split()[3] for command in commands[create + 1 :]] == tags
 
 
 def test_promotion_stops_when_the_current_alias_cannot_be_read(tmp_path):
     stub(
         tmp_path,
         "docker",
-        'if [[ "$3" == inspect ]]; then echo "ERROR: registry connection timed out" >&2; exit 1; fi\n'
-        'echo "unexpected write: $*"',
+        """case "$3:$4" in
+    inspect:*:latest) echo "ERROR: registry connection timed out" >&2; exit 1 ;;
+    inspect:*) echo "ERROR: docker.io/$4: not found" >&2; exit 1 ;;
+    create:*) echo "unexpected write: $*" ;;
+esac""",
     )
     result = run(
         tmp_path,
@@ -293,6 +343,121 @@ def test_promotion_stops_when_the_current_alias_cannot_be_read(tmp_path):
     assert result.returncode != 0
     assert f"Could not inspect {REPO}:latest: ERROR: registry connection timed out" in result.stderr
     assert "unexpected write" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("published", "status", "error"),
+    [
+        (INDEX, "0", ""),
+        (ARM64, "0", "already points to"),
+        ("", "0", "Could not read the digest"),
+        ("ERROR: registry connection timed out", "1", "Could not inspect"),
+    ],
+    ids=["same-digest", "different-digest", "empty-digest", "registry-error"],
+)
+def test_existing_exact_tag_is_never_rewritten(tmp_path, published, status, error):
+    stub(
+        tmp_path,
+        "docker",
+        """case "$3:$4" in
+    inspect:*:1.2.3) printf '%s\\n' "$PUBLISHED"; exit "$STATUS" ;;
+    inspect:*:latest)
+        if [[ -e "$WRITTEN" ]]; then printf '%s\\n' "$INDEX"; exit 0; fi
+        echo "ERROR: docker.io/$4: not found" >&2
+        exit 1
+        ;;
+    create:*) echo "write: $*"; touch "$WRITTEN" ;;
+esac""",
+    )
+    result = run(
+        tmp_path,
+        f'.github/trivy/promote.sh "{REPO}" "{INDEX}" "$TAGS" 1.2.3',
+        PUBLISHED=published,
+        STATUS=status,
+        TAGS=f"{REPO}:latest\n{REPO}:1.2.3",
+        INDEX=INDEX,
+        WRITTEN=str(tmp_path / "written"),
+    )
+    if error:
+        assert "write:" not in result.stdout
+        assert result.returncode != 0
+        assert error in result.stderr
+    else:
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"imagetools create --tag {REPO}:latest {REPO}@{INDEX}" in result.stdout
+
+
+def test_exact_tag_conflict_on_last_image_prevents_all_writes(tmp_path):
+    build = workflow("build")["jobs"]["verify-tags"]
+    promote = next(step["run"] for step in build["steps"] if step.get("id") == "promote")
+    stub(
+        tmp_path,
+        "docker",
+        """if [[ "$3" == create ]]; then
+    echo "write: $*"
+    touch "$WRITTEN"
+elif [[ "$4" == drumsergio/cashpilot-tunnel:* ]]; then
+    printf '%s\\n' "$CONFLICT"
+elif [[ -e "$WRITTEN" ]]; then
+    printf '%s\\n' "$INDEX"
+else
+    echo "ERROR: docker.io/$4: not found" >&2
+    exit 1
+fi""",
+    )
+    result = run(
+        tmp_path,
+        promote,
+        VERSION="1.2.3",
+        UI_TAGS="drumsergio/cashpilot:1.2.3",
+        WORKER_TAGS="drumsergio/cashpilot-worker:1.2.3",
+        TUNNEL_TAGS="drumsergio/cashpilot-tunnel:1.2.3",
+        UI_DIGEST=INDEX,
+        WORKER_DIGEST=INDEX,
+        TUNNEL_DIGEST=INDEX,
+        INDEX=INDEX,
+        CONFLICT=ARM64,
+        WRITTEN=str(tmp_path / "written"),
+    )
+    assert result.returncode != 0
+    assert "write:" not in result.stdout
+    assert "drumsergio/cashpilot-tunnel:1.2.3 already points to" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("current", "candidate", "newer"),
+    [
+        ("1.2.3-rc.1", "1.2.3-rc.2", "true"),
+        ("1.2.3-rc.2", "1.2.3-rc.10", "true"),
+        ("1.2.3-rc.A", "1.2.3-rc.10", "false"),
+        ("1.2.3-rc.A", "1.2.3-rc.a", "true"),
+        ("1.2.3-rc", "1.2.3-rc.1", "true"),
+        ("1.2.3-rc.1+old", "1.2.3-rc.1+new", "false"),
+    ],
+)
+def test_prerelease_precedence(tmp_path, current, candidate, newer):
+    result = run(
+        tmp_path, 'python3 .github/trivy/semver.py "$CURRENT" "$CANDIDATE"', CURRENT=current, CANDIDATE=candidate
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == newer
+
+
+def test_prerelease_resolves_only_exact_tags(tmp_path):
+    step = workflow("build")["jobs"]["resolve-tags"]["steps"][0]
+    outputs = tmp_path / "outputs"
+    result = run(tmp_path, step["run"], VERSION="v1.2.3-rc.2", GITHUB_OUTPUT=str(outputs))
+    assert result.returncode == 0, result.stderr
+    assert outputs.read_text().splitlines() == [
+        "version=1.2.3-rc.2",
+        "tunnel_tags=drumsergio/cashpilot-tunnel:1.2.3-rc.2",
+        "ui_tags<<EOF",
+        "drumsergio/cashpilot:1.2.3-rc.2",
+        "EOF",
+        "worker_tags<<EOF",
+        "drumsergio/cashpilot-worker:1.2.3-rc.2",
+        "EOF",
+    ]
 
 
 def test_unversioned_manual_dispatch_uses_a_run_tag(tmp_path):

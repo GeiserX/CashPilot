@@ -236,14 +236,30 @@ class TestTheTagVerifierCanTellApartMissingAndUnreachable:
 
         docker = tmp_path / "docker"
         docker.write_text(
-            '#!/bin/bash\nif [[ "$3" == inspect ]]; then echo "$REGISTRY_RESPONSE" >&2; exit 1; fi\n', encoding="utf-8"
+            """#!/bin/bash
+if [[ "$3" == create ]]; then
+    touch "$WRITTEN"
+elif [[ -e "$WRITTEN" ]]; then
+    echo "$REGISTRY_RESPONSE" >&2
+    exit 1
+else
+    echo "ERROR: docker.io/$4: not found" >&2
+    exit 1
+fi
+""",
+            encoding="utf-8",
         )
         docker.chmod(0o755)
         repo = "drumsergio/cashpilot"
         result = subprocess.run(
             ["bash", ".github/trivy/promote.sh", repo, "sha256:" + "a" * 64, f"{repo}:1.2.3", "1.2.3"],
             cwd=ROOT,
-            env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "REGISTRY_RESPONSE": registry_response},
+            env={
+                **os.environ,
+                "PATH": f"{tmp_path}:{os.environ['PATH']}",
+                "REGISTRY_RESPONSE": registry_response,
+                "WRITTEN": str(tmp_path / "written"),
+            },
             text=True,
             capture_output=True,
             check=False,
