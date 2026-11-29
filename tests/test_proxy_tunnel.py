@@ -13,6 +13,7 @@ import os
 import re
 import signal
 import subprocess
+import symtable
 import tarfile
 import threading
 import time
@@ -2321,37 +2322,81 @@ def _removal_method(node):
     return None
 
 
+def _global_references(scope):
+    names = {symbol.get_name() for symbol in scope.get_symbols() if symbol.is_global() and symbol.is_referenced()}
+    for child in scope.get_children():
+        names.update(_global_references(child))
+    return names
+
+
 def test_replacement_removals_use_the_readiness_guard():
-    source = Path(proxy_tunnel.__file__).read_text()
+    path = Path(proxy_tunnel.__file__)
+    source = path.read_text()
+    tree = ast.parse(source)
+    function_types = (ast.FunctionDef, ast.AsyncFunctionDef)
+    functions = [node for node in ast.walk(tree) if isinstance(node, function_types)]
+    module_functions = {node.name: node for node in tree.body if isinstance(node, function_types)}
+    calls = {node.func: node for node in ast.walk(tree) if isinstance(node, ast.Call)}
     bypasses = set()
     guarded = set()
-    helpers = {"_remove_quietly", "_drop_if_empty", "_remove_anonymous_volumes"}
-    for function in (node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef)):
+    helper_args = {"_remove_quietly": 0, "_drop_if_empty": 1, "_remove_anonymous_volumes": 1}
+    for function in functions:
         for node in ast.walk(function):
             if method := _removal_method(node):
                 bypasses.add((function.name, *method))
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-                if node.func.id == "_remove_original":
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+                if node.id == "_remove_original" and node in calls:
                     guarded.add(function.name)
-                elif node.func.id in helpers:
-                    original = node.args[0 if node.func.id == "_remove_quietly" else 1]
-                    bypasses.add((function.name, node.func.id, ast.unparse(original)))
-        if function.name == "_remove_original":
-            guard_index = next(
-                index
-                for index, statement in enumerate(function.body)
-                if isinstance(statement, ast.If)
-                and ast.unparse(statement.test) == "not _same_run(tunnel, run)"
-                and len(statement.body) == 1
-                and isinstance(statement.body[0], ast.Raise)
+                elif node.id in helper_args:
+                    call = calls.get(node)
+                    index = helper_args[node.id]
+                    target = "reference"
+                    if call is not None:
+                        target = ast.unparse(call.args[index] if index < len(call.args) else call)
+                    bypasses.add((function.name, node.id, target))
+
+    # Follow removal dependencies through module functions. Resolve global names
+    # so a local variable such as `status` is not treated as a function reference.
+    references = {
+        scope.get_name(): _global_references(scope)
+        for scope in symtable.symtable(source, str(path), "exec").get_children()
+        if scope.get_name() in module_functions
+    }
+    removers = set(helper_args) | {name for name, _, _ in bypasses if name in module_functions}
+    removers.discard("_remove_original")
+    while (
+        additional := {name for name, refs in references.items() if refs & removers} - removers - {"_remove_original"}
+    ):
+        removers.update(additional)
+
+    removal = module_functions["_remove_original"]
+    guard_index = next(
+        index
+        for index, statement in enumerate(removal.body)
+        if isinstance(statement, ast.If)
+        and ast.unparse(statement.test) == "not _same_run(tunnel, run)"
+        and len(statement.body) == 1
+        and isinstance(statement.body[0], ast.Raise)
+    )
+    for statement in removal.body[: guard_index + 1]:
+        for node in ast.walk(statement):
+            method = _removal_method(node)
+            reference = node.id if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) else None
+            assert not method and reference not in removers, (
+                f"{ast.unparse(node)} on line {node.lineno} can remove the original before checking its replacement"
             )
-            for statement in function.body[: guard_index + 1]:
-                for node in ast.walk(statement):
-                    method = _removal_method(node)
-                    target = method[0] if method else ast.unparse(node.func) if isinstance(node, ast.Call) else ""
-                    assert not method and target not in helpers, (
-                        f"{target} on line {node.lineno} can remove the original before checking its replacement"
-                    )
+
+    indirect = {}
+    for name, function in module_functions.items():
+        targets = (removers - helper_args.keys()) & references[name]
+        edges = [
+            node.id if node in calls else f"{node.id} (reference)"
+            for node in ast.walk(function)
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in targets
+        ]
+        if edges:
+            indirect[name] = sorted(edges)
+
     assert guarded >= {
         "_finish_copy_move",
         "_ensure_tunnel",
@@ -2404,4 +2449,62 @@ def test_replacement_removals_use_the_readiness_guard():
         ("_start_when_ready", "_remove_quietly", "earner"),
         ("_status", "_remove_quietly", "container"),
         ("test", "_remove_quietly", "sidecar"),
+    }
+    # Each call can reach an audited removal. Keep repeated calls visible so
+    # a new call to an already used helper also needs review.
+    assert indirect == {
+        "_deploy": [
+            "_ensure_tunnel",
+            "_put_old_back",
+            "_restore_retired",
+            "_restore_retired",
+            "_settle_before_deploy",
+            "_settle_move",
+        ],
+        "_ensure_tunnel": ["_finish_staged", "_in_place", "_move_members", "_move_members", "start_sidecar"],
+        "_finish_staged": ["_gate_up", "_move_members", "_undo_staged", "_undo_staged"],
+        "_finish_stale_staged": ["_finish_staged"],
+        "_in_place": ["_gate_up", "_gate_up", "_prove"],
+        "_migrate_into": ["_clone_into", "_ensure_tunnel", "_replace_restarting"],
+        "_migrate_proxy": ["_migrate_into"],
+        "_move_members": ["_clone_into"],
+        "_prove": ["start_sidecar"],
+        "_put_old_back": ["_settle_replaced", "_start_when_ready"],
+        "_recover": ["_start_when_ready"],
+        "_remove_quietly": ["_drop_gate"],
+        "_replace_restarting": ["_ensure_tunnel", "_gate_up", "_move_members"],
+        "_replace_restarting_tunnels": ["_migrate_proxy", "_replace_restarting"],
+        "_replace_soon": ["_replace_restarting_tunnels"],
+        "_settle_before_deploy": ["_settle_replaced"],
+        "_settle_replaced_unless_busy": ["_settle_replaced"],
+        "_start": [
+            "_clone_into",
+            "_ensure_tunnel",
+            "_gate_up",
+            "_in_place",
+            "_replace_restarting",
+            "_settle_before_deploy",
+            "_start_legacy",
+        ],
+        "_start_down_tunnel": ["_gate_up"],
+        "_start_legacy": ["_migrate_proxy"],
+        "_status": [
+            "_drop_empty_shared",
+            "_finish_stale_staged",
+            "_recover",
+            "_settle_replaced_unless_busy",
+            "_start_down_tunnel",
+            "_sweep_gates",
+            "recover_moves",
+        ],
+        "_sweep_gates": ["_drop_gate"],
+        "_undo_staged": ["_move_members"],
+        "deploy": ["_deploy"],
+        "migrate_legacy": ["_migrate_proxy"],
+        "recover_moves": ["_settle_move", "_start_down_tunnel"],
+        "remove": ["_remove"],
+        "start": ["_start"],
+        "start_sidecar": ["_drop_gate", "_gate_up"],
+        "status": ["_replace_soon", "_status"],
+        "test": ["start_sidecar"],
     }

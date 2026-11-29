@@ -7510,6 +7510,11 @@ _REPLACEMENT_STEPS = (
     "remove tunnel",
 )
 
+_CLONE_EXIT = ("clone exits", "right after its start")
+_TUNNEL_STOPS_BEFORE_GUARD = ("tunnel stops", "after the start check")
+_TUNNEL_STOPS_BEFORE_RECHECK = ("tunnel stops", "after recording started-and-ready")
+_POST_START_FAILURES = (_CLONE_EXIT, _TUNNEL_STOPS_BEFORE_GUARD, _TUNNEL_STOPS_BEFORE_RECHECK)
+
 
 @pytest.mark.usefixtures("detection_off")
 @pytest.mark.parametrize("kind", ["older worker", "broken"])
@@ -7524,7 +7529,8 @@ _REPLACEMENT_STEPS = (
         )
         for step in _REPLACEMENT_STEPS
         for when in ("before", "after")
-    ],
+    ]
+    + [pytest.param(step, when, id=f"{step} {when}") for step, when in _POST_START_FAILURES],
 )
 def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step, when):
     _deploy("m1")
@@ -7541,8 +7547,12 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
 
     armed = True
     violations = []
+    started_clones = set()
+    removal_errors = []
+    fault = (step, when)
     real_start, real_rename, real_remove = FakeContainer.start, FakeContainer.rename, FakeContainer.remove
     real_record, real_set_id = proxy_tunnel._record_pair, proxy_tunnel._set_id
+    real_finish = proxy_tunnel._finish_copy_move
 
     def interrupt(operation, boundary):
         if armed and (operation, boundary) == (step, when):
@@ -7552,7 +7562,23 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
         operation = "start tunnel" if proxy_tunnel._is_tunnel(container) else "start earner"
         interrupt(operation, "before")
         real_start(container)
+        if operation == "start earner" and container is not original:
+            started_clones.add(container)
+            if armed and fault == _CLONE_EXIT:
+                container.stop()
         interrupt(operation, "after")
+
+    def finish_copy_move(client, member, clone, ids):
+        if not armed or fault not in _POST_START_FAILURES:
+            return real_finish(client, member, clone, ids)
+        if fault == _TUNNEL_STOPS_BEFORE_GUARD:
+            # The start already checked the tunnel run. Let the removal guard see it down.
+            docker.by_id[proxy_tunnel._tunnel_id_of(clone)].stop()
+        try:
+            real_finish(client, member, clone, ids)
+        except proxy_tunnel.ProxyTunnelError as exc:
+            removal_errors.append(exc)
+        interrupt(step, when)
 
     def rename(container, new):
         role = "tunnel" if proxy_tunnel._is_tunnel(container) else "earner"
@@ -7560,6 +7586,7 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
         operation = f"rename {age} {role}"
         interrupt(operation, "before")
         real_rename(container, new)
+        docker.events.append(("rename", new))
         interrupt(operation, "after")
 
     def remove(container, **kwargs):
@@ -7584,6 +7611,9 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
         }.get(path)
         interrupt(operation, "before")
         real_record(path, *ids, phase=phase)
+        if armed and operation == "record started-and-ready" and fault == _TUNNEL_STOPS_BEFORE_RECHECK:
+            # Stop after the first readiness check so only the run recheck can block removal.
+            docker.named(final).stop()
         interrupt(operation, "after")
 
     def set_id(path, key, on, **kwargs):
@@ -7593,12 +7623,25 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
         interrupt(operation, "after")
         return result
 
+    def heartbeats(count):
+        nonlocal now
+        with patch.object(proxy_tunnel.time, "monotonic", lambda: now):
+            for _ in range(count):
+                _heartbeat()
+                now += 60
+
+    def container_state():
+        containers = {c.id: (c.name, c.status, c.starts, c.attrs, c.files) for c in docker.by_id.values()}
+        writes = [step for step in docker.steps if step[0] != "ready"]
+        return copy.deepcopy((containers, docker.events, writes))
+
     with (
         patch.object(FakeContainer, "start", start),
         patch.object(FakeContainer, "rename", rename),
         patch.object(FakeContainer, "remove", remove),
         patch.object(proxy_tunnel, "_record_pair", record),
         patch.object(proxy_tunnel, "_set_id", set_id),
+        patch.object(proxy_tunnel, "_finish_copy_move", finish_copy_move),
     ):
         with pytest.raises(_ReplacementInterrupted, match=f"{when} {step}"):
             if kind == "older worker":
@@ -7606,6 +7649,13 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
             else:
                 proxy_tunnel.start("m1", 3, _socks(), None)
         armed = False
+        if fault in _POST_START_FAILURES:
+            assert not violations
+            assert len(removal_errors) == 1 and original.id in docker.by_id
+            (clone,) = started_clones
+            phase = "started-and-ready" if fault == _TUNNEL_STOPS_BEFORE_RECHECK else "renamed"
+            assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) == {f"{name}@{original.id}@{clone.id}@{phase}"}
+
         stages = [tunnel for tunnel in docker.tunnels() if tunnel is not old]
         (candidate,) = stages
         reuse_ready = (
@@ -7617,10 +7667,7 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
             for container in docker.by_id.values():
                 container.stop()
         now = time.monotonic()
-        with patch.object(proxy_tunnel.time, "monotonic", lambda: now):
-            for _ in range(8):
-                _heartbeat()
-                now += 60
+        heartbeats(8)
         assert not violations
 
         if (step, when) == ("record created", "before"):
@@ -7629,6 +7676,9 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
             assert orphan is not None and orphan.starts == 0
             assert docker.named(name) is original and old.id in docker.by_id
             assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+            state = container_state()
+            heartbeats(5)
+            assert container_state() == state and not started_clones
             with pytest.raises(proxy_tunnel.RecoveryConflict, match="still holds"):
                 proxy_tunnel.start("m1", 3, None, None)
             assert not violations and docker.named(name) is original
@@ -7651,6 +7701,18 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
         assert docker.tunnels() == [tunnel] and original.id not in docker.by_id
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
         assert not proxy_tunnel._read_names(proxy_tunnel.PROMOTION_MARKER)
+        assert not any(
+            c.name.endswith((proxy_tunnel.STAGED_SUFFIX, proxy_tunnel.MOVING_SUFFIX)) for c in docker.by_id.values()
+        )
+        # Recovery starts the clone again if readiness was unrecorded or its tunnel went down.
+        started_without_record = fault in {("start earner", "after"), ("record started-and-ready", "before")}
+        steps_after_start = _REPLACEMENT_STEPS[_REPLACEMENT_STEPS.index("start earner") + 1 :]
+        started_before_reboot = reboot and step in steps_after_start
+        expected_starts = 2 if started_without_record or started_before_reboot or fault in _POST_START_FAILURES else 1
+        assert started_clones == {holder} and holder.starts == expected_starts
+        state = container_state()
+        heartbeats(5)
+        assert container_state() == state
         assert proxy_tunnel.start("m1", 3, None, None)["exit"] == EXIT
         assert not violations
         if reuse_ready:
@@ -7658,6 +7720,14 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
 
 
 class TestReplacementReadiness:
+    def test_the_heartbeat_leaves_a_replacement_backup_down(self, docker):
+        _deploy("m1")
+        tunnel = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        tunnel.rename(proxy_tunnel._replacement_backup_name(tunnel.name, tunnel))
+        tunnel.stop()
+        proxy_tunnel._start_down_tunnel(tunnel, "3", proxy_tunnel.earner_name("m1", 3))
+        assert tunnel.status == "exited" and tunnel.starts == 1
+
     @pytest.mark.parametrize("phase", ["renamed", "started-and-ready"])
     def test_a_reboot_starts_the_tunnel_of_a_recorded_copy_move(self, docker, phase):
         _deploy_isolated()

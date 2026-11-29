@@ -3799,6 +3799,8 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
             return tunnel, clone_id
         holder.reload()
         if phase != "started-and-ready" or holder.status != "running" or earner_action(holder, tunnel, True):
+            # A worker can exit after starting the clone but before recording readiness.
+            # Restart it to verify its start in the current ready tunnel run before removing the original.
             _started_or_raise(
                 holder, tunnel, _labels(holder).get(LABEL_SERVICE, ""), restart=holder.status == "running"
             )
