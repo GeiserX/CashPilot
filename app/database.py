@@ -5123,7 +5123,7 @@ async def purge_old_data() -> int:
               AND EXISTS (
                 SELECT 1 FROM earnings newer
                 WHERE newer.platform = earnings.platform
-                  AND COALESCE(newer.source, 'server') = COALESCE(earnings.source, 'server')
+                  AND newer.source = earnings.source
                   AND newer.created_at < datetime('now', ?)
                   AND (newer.date > earnings.date OR (newer.date = earnings.date AND newer.id > earnings.id))
               )
@@ -5137,7 +5137,7 @@ async def purge_old_data() -> int:
               AND NOT EXISTS (
                 SELECT 1 FROM earnings kept
                 WHERE kept.platform = earnings.platform
-                  AND COALESCE(kept.source, 'server') = COALESCE(earnings.source, 'server')
+                  AND kept.source = earnings.source
                   AND kept.created_at >= datetime('now', ?)
               )
             """,
