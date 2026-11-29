@@ -1,0 +1,43 @@
+name: Scorecard
+
+# OpenSSF Scorecard: grades this repository's supply-chain practices (pinned
+# actions, token permissions, branch protection, signed releases and more) and
+# publishes the result, so anyone can read it at
+# https://scorecard.dev/viewer/?uri=github.com/GeiserX/CashPilot
+#
+# publish_results needs a plain job: no env, no run steps, only the actions
+# Scorecard allows (checkout, scorecard-action, upload-artifact, upload-sarif).
+
+on:
+  push:
+    branches: [main]
+  # Branch-Protection is one of the checks, so a change to it re-runs this.
+  branch_protection_rule:
+  schedule:
+    - cron: "31 4 * * 1" # Mondays, 04:31 UTC
+
+permissions:
+  contents: read
+
+jobs:
+  analysis:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      # Uploads the findings to the Security tab (code scanning).
+      security-events: write
+      # Signs the published result, keyless.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+      - uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          sarif_file: results.sarif
