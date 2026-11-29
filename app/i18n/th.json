@@ -7339,6 +7339,10 @@
     "text": "“นำออก” จะลบสำเนานี้ วอลุ่มข้อมูลยังคงอยู่ สำเนาจึงคงข้อมูลระบุตัวตนไว้หากเพิ่มกลับมาอีกครั้ง",
     "source": "36f9d8d2c7c0"
   },
+  "fleet.costs.already_saved": {
+    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "source": "000000000000"
+  },
   "fleet.costs.bad_price": {
     "text": "ค่านี้ไม่ใช่ราคาต่อ kWh",
     "source": "538e696907c5"

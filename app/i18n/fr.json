@@ -7339,6 +7339,10 @@
     "text": "« Retirer » supprime cette copie. Ses volumes de données restent, la copie garde donc son identité si vous l'ajoutez à nouveau.",
     "source": "36f9d8d2c7c0"
   },
+  "fleet.costs.already_saved": {
+    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "source": "000000000000"
+  },
   "fleet.costs.bad_price": {
     "text": "Ce n'est pas un prix par kWh",
     "source": "538e696907c5"

@@ -7339,6 +7339,10 @@
     "text": "「取り下げ」はこのコピーを削除します。データボリュームは残るため、もう一度追加すれば、コピーは同じ識別情報を保ちます。",
     "source": "36f9d8d2c7c0"
   },
+  "fleet.costs.already_saved": {
+    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "source": "000000000000"
+  },
   "fleet.costs.bad_price": {
     "text": "kWh あたりの料金ではありません",
     "source": "538e696907c5"

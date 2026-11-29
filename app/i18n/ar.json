@@ -7339,6 +7339,10 @@
     "text": "«سحب» يزيل هذه النسخة. تبقى وحدات تخزين بياناتها، لذا تحتفظ النسخة بهويتها إذا أضفتها مرة أخرى.",
     "source": "36f9d8d2c7c0"
   },
+  "fleet.costs.already_saved": {
+    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "source": "000000000000"
+  },
   "fleet.costs.bad_price": {
     "text": "هذا ليس سعرًا لكل kWh",
     "source": "538e696907c5"
