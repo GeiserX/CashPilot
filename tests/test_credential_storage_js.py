@@ -246,6 +246,7 @@ _LOADED = {
     "identities": [{"kind": "env", "status": "active"}],
     "key": {"source": "file", "outside": True, "removable": False},
     "earners": [_box(mode="file", in_file=2, in_config=0)],
+    "env": [],
     "update": {"box": "box-a", "info": {"known": True, "latest": "3.1.0", "current_display": "v3.1.0"}},
     "alerts": {"collected": True, "last_run_age_seconds": 720},
 }

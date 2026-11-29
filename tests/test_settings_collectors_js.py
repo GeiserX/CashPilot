@@ -60,7 +60,6 @@ function makeContainer() {
   });
   box.querySelectorAll = sel => {
     if (sel === '.collector-input') return box.inputs;
-    if (sel === 'details[open][id]') return box.details.filter(d => d.open && d.id);
     if (sel === 'details[id]') return box.details.filter(d => d.id);
     return [];
   };
@@ -106,6 +105,7 @@ let draftsCalls = 0;
 let failPost = false;
 let workersFail = false;
 let alertsFail = false;
+let envAnswer = [];
 let workersWait;
 let alertsWait;
 // When set, a POST waits until the test settles it.
@@ -124,7 +124,10 @@ async function api(url, opts = {}) {
     const snap = JSON.parse(JSON.stringify(config));
     return deferConfig ? new Promise((r, j) => { const w = () => r(snap); w.fail = () => j(new Error('401')); configWaits.push(w); }) : snap;
   }
-  if (url === '/api/env-info') return [];
+  if (url === '/api/env-info') {
+    if (envAnswer === null) throw new Error('502');
+    return envAnswer;
+  }
   if (url === '/api/collector-alerts') {
     if (alertsFail) throw new Error('502');
     if (alertsWait) return alertsWait;
@@ -141,6 +144,7 @@ async function api(url, opts = {}) {
     return [{ id: 1, name: 'box-a' }, { id: 2, name: 'box-b' }];
   }
   if (url.startsWith('/api/update-info')) return new Promise(r => { deferred[url] = r; });
+  if (url === '/api/update?worker_id=2') { posted.push(url); return {}; }
   throw new Error(`unexpected ${url}`);
 }
 const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -151,6 +155,9 @@ const overview = cut('  // "a", "a and b", "a, b and c"', '  // The attention ro
 const render = cut('  function renderSettingsOverview()', '  // The index: which section is on screen');
 const collectors = cut('  function collectorHtml(', '  async function clearServiceCredentials');
 const update = cut('  let updateCardWorkerId = null;', '  // The URL comes from the worker');
+const runUpdate = cut('  async function runSelfUpdate()', '  function renderEnvVars(');
+const env = cut('  function renderEnvVars(', '  function toggleEnvSecret(');
+const confirmInline = cut('  let _closeInlineConfirm = null;', '  async function loadSettings()');
 const failure = cut('  function settingsLoadFailureMessage(', '  // --- About & Updates (issue #342)');
 const settingsLoad = cut('  async function loadSettings()', '  // --- Device ids');
 const health = cut('  let _healthReads = 0;', '  // --- The Settings overview: attention block');
@@ -165,7 +172,6 @@ const body = `
   const loadIdentities = () => {};
   const loadEncryptionKey = () => {};
   const loadEarnerSecrets = () => {};
-  const renderEnvVars = () => {};
   let _attentionReads = 0;
   const refreshAttentionOnAlertChange = () => null;
   const notifyDevicesHtml = () => '';
@@ -183,7 +189,11 @@ const body = `
   const credentialHealthHtml = rows => rows.map(r => r.service).join(',');
   const onlineDeployWorkers = w => w;
   const isDesktopWorker = () => false;
-  const renderUpdateCard = info => updateInfo.push(info.tag);
+  const renderUpdateCard = info => {
+    updateInfo.push(info.tag);
+    updateCardWorkerOnly = !!info.ui_by_hand;
+    document.getElementById('update-run').disabled = false;
+  };
   const settingsAttentionHtml = rows => rows.map(r => r.what).join('|');
   ${polling}
   ${forecasts}
@@ -194,9 +204,12 @@ const body = `
   ${render}
   ${collectors}
   ${update}
+  ${runUpdate}
+  ${env}
+  ${confirmInline}
   ${settingsLoad}
   ${bell}
-  return { renderCollectors, saveCollectorCredentials, loadUpdateCard, selectUpdateWorker,
+  return { renderCollectors, saveCollectorCredentials, loadUpdateCard, selectUpdateWorker, runSelfUpdate, inlineConfirm,
     renderSettingsOverview, settingsOverview, loadCredentialHealth, loadSettings, loadCollectorAlerts,
     settings: _settings };
 `;
@@ -205,7 +218,7 @@ const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r =>
 const field = key => container.inputs.find(i => i.dataset.config === key);
 const card = id => container.details.find(d => d.id === id);
 const loadOtherChecks = () => Object.assign(cp.settings, {
-  collectors: { meta: [], config: {} }, identities: [], key: { outside: true }, earners: [], update: false,
+  collectors: { meta: [], config: {} }, identities: [], key: { outside: true }, earners: [], update: false, env: [],
 });
 const attention = () => ({
   clear: el('settings-attn-clear').hidden ? '' : el('settings-attn-clear').textContent,
@@ -301,6 +314,7 @@ const scenarios = {
       { slug: 'alpha', name: 'Alpha', fields: [{ key: 'alpha_email', label: 'Email', required: true }] },
       { slug: 'beta', name: 'Beta', fields: [{ key: 'beta_token', label: 'Token', required: true, secret: true }] },
     ];
+    config = { alpha_email: 'original@example.com' };
     cp.renderCollectors(meta, config);
     deferConfig = true;
     field('alpha_email').value = 'a@example.com';
@@ -310,7 +324,7 @@ const scenarios = {
     await settle();
     configWaits[0]();
     await settle();
-    field('alpha_email').value = 'a2@example.com';
+    field('alpha_email').value = 'original@example.com';
     configWaits[1]();
     await settle();
     return { alpha: field('alpha_email').value, secret: field('beta_token').value };
@@ -469,7 +483,32 @@ const scenarios = {
     config = { storj_api_url: 'http://storj.example:14002' };
     cp.renderCollectors(meta, config);
     return { storjInFold: !!field('storj_api_url').closest('#collectors-more'),
-      betaInFold: !!field('beta_email').closest('#collectors-more') };
+      betaInFold: !!field('beta_email').closest('#collectors-more'), html: container.innerHTML };
+  },
+  async missing_required_value_with_optional_value_set() {
+    meta = [{ slug: 'alpha', name: 'Alpha', fields: [
+      { key: 'alpha_email', label: 'Email', required: true },
+      { key: 'alpha_region', label: 'Region', required: false },
+    ] }];
+    cp.settings.alerts = { ...alertsPayload, collected: false };
+    cp.renderCollectors(meta, { alpha_region: 'example' });
+    return { html: container.innerHTML, rows: cp.settingsOverview(cp.settings).rows.map(row => row.key[0]),
+      last: el('collector-last').textContent };
+  },
+  async collector_hints_keep_both_disclosure_states() {
+    meta = [
+      { slug: 'alpha', name: 'Alpha', hint: 'Alpha hint', fields: [{ key: 'alpha_email', required: true }] },
+      { slug: 'beta', name: 'Beta', hint: 'Beta hint', fields: [{ key: 'beta_email', required: true }] },
+    ];
+    const saved = { alpha_email: 'a@example.com' };
+    cp.renderCollectors(meta, saved);
+    const alpha = card('collector-hint-alpha');
+    const beta = card('collector-hint-beta');
+    const before = [alpha.open, beta.open];
+    alpha.open = true;
+    beta.open = false;
+    cp.renderCollectors(meta, saved);
+    return { before, after: [card(alpha.id).open, card(beta.id).open] };
   },
   async meta_failure_is_said() {
     cp.renderCollectors(null, {});
@@ -486,12 +525,74 @@ const scenarios = {
     await settle();
     return { rendered: updateInfo, updates: notes.filter(n => n[0] === 'update').map(n => n[1].box) };
   },
+  async switching_boxes_disables_the_previous_update() {
+    const questions = [];
+    global.confirm = message => { questions.push(message); return true; };
+    const info = { known: true, latest: '3.1.0', current_display: 'v3.1.0' };
+    const first = cp.loadUpdateCard();
+    await settle();
+    deferred['/api/update-info?worker_id=1']({ ...info, ui_by_hand: true });
+    await first;
+    cp.selectUpdateWorker({ value: '2' });
+    const disabled = el('update-run').disabled;
+    await cp.runSelfUpdate();
+    await settle();
+    deferred['/api/update-info?worker_id=2'](info);
+    await settle();
+    await cp.runSelfUpdate();
+    return { disabled, posted, questions, expected: window.t('app.update.confirm') };
+  },
+  async env_checks_show_failure_and_use_effective_values() {
+    loadOtherChecks();
+    cp.settings.alerts = alertsPayload;
+    cp.settings.health = [];
+    delete cp.settings.env;
+    const waiting = cp.settingsOverview(cp.settings).done;
+    workersFail = true;
+    envAnswer = null;
+    await cp.loadSettings();
+    const failed = { html: el('env-vars-container').innerHTML, env: cp.settings.env };
+    cp.settings.update = false;
+    const failure = cp.settingsOverview(cp.settings);
+    envAnswer = [];
+    await cp.loadSettings();
+    const empty = el('env-vars-container').innerHTML;
+    config = { TZ: 'stored-zone' };
+    envAnswer = [{ key: 'TZ', label: 'System Timezone', description: 'Zone', set_via_env: true, value: 'effective-zone' }];
+    await cp.loadSettings();
+    return { waiting, failed, done: failure.done, partial: failure.failed, empty, value: el('env-vars-container').innerHTML };
+  },
+  async detached_inline_confirmation_is_cancelled() {
+    let observeRemoval;
+    let click;
+    let holder;
+    global.MutationObserver = class {
+      constructor(callback) { observeRemoval = callback; }
+      observe() {}
+      disconnect() { observeRemoval = null; }
+    };
+    document.createElement = () => ({
+      setAttribute() {},
+      addEventListener(type, handler) { if (type === 'click') click = handler; },
+      querySelector: () => ({ focus() {} }),
+      remove() { this.isConnected = false; },
+    });
+    const anchor = { insertAdjacentElement(_position, el) { holder = el; el.isConnected = true; } };
+    const options = { title: 'Clear?', ok: 'Clear' };
+    const confirmation = cp.inlineConfirm(anchor, options);
+    holder.isConnected = false;
+    observeRemoval();
+    const cancelled = await confirmation;
+    const next = cp.inlineConfirm(anchor, options);
+    click({ target: { closest: () => ({ dataset: { confirm: 'yes' } }) } });
+    return { cancelled, confirmed: await next, disconnected: observeRemoval === null };
+  },
   async a_failed_check_is_never_all_clear() {
     const out = {};
     for (const [name, rows] of [['no_rows', []], ['rows', ['x']]]) {
       Object.keys(cp.settings).forEach(k => delete cp.settings[k]);
       Object.assign(cp.settings, { collectors: { meta: [], config: {} }, health: [], identities: [], key: null,
-        earners: [], update: false, alerts: { collected: true, last_run_age_seconds: 5, alerts: [] } });
+        earners: [], update: false, env: [], alerts: { collected: true, last_run_age_seconds: 5, alerts: [] } });
       if (rows.length) {
         cp.settings.identities = null;
         cp.settings.key = { source: 'data', outside: false, removable: false };
@@ -546,12 +647,15 @@ const stub = id => (elements[id] ||= { id, hidden: false, textContent: '', inner
   querySelector: () => null, setAttribute() {}, removeAttribute() {} });
 stub('import-paste').value = 'EMAIL=you@example.com';
 stub('import-source').value = 'sample-tool';
+const listeners = {};
+let waitingPicks = [];
 global.document = {
   readyState: 'complete', cookie: '',
   getElementById: stub,
-  addEventListener() {},
+  addEventListener(type, handler) { listeners[type] = handler; },
   querySelectorAll: sel => {
     if (sel === '.import-pick:checked') return [{ dataset: { importSlug: 'alpha' } }];
+    if (sel === '.import-pick:not(:checked)') return waitingPicks;
     if (sel === '.import-worker:checked') return ticked.map(wid => ({ dataset: { wid } }));
     if (sel === '[data-import-draft]') return ['alpha', 'beta'].map(importDraft => ({ dataset: { importDraft } }));
     return [];
@@ -566,7 +670,14 @@ let ticked = ['1'];
 const events = [];
 const previews = [];
 const prompts = [];
+const toasts = [];
+const draftNotes = [];
+const draftWaits = [];
+let applyCalls = 0;
+let finishApply;
+let workersFail = false;
 let applied = null;
+const sampleDraft = slug => ({ slug, name: slug, keys: [] });
 global.CP = {
   async api(url, opts = {}) {
     if (url === '/api/import/preview') {
@@ -575,17 +686,44 @@ global.CP = {
       previews.push(null);
       return answer;
     }
-    if (url.startsWith('/api/import/drafts/') && url.includes('/deploy')) { events.push(`deploy ${url.split('/')[4]} ${url.split('worker_id=')[1]}`); return {}; }
+    if (url.startsWith('/api/import/drafts/') && url.includes('/deploy')) {
+      const slug = url.split('/')[4];
+      events.push(`deploy ${slug} ${url.split('worker_id=')[1]}`);
+      if (mode === 'deploy_names') {
+        if (slug === 'alpha') {
+          workersFail = true;
+          await listeners.DOMContentLoaded();
+        } else {
+          prompts.push(opts.promptContext);
+          throw new Error('deploy failed');
+        }
+      }
+      return {};
+    }
     if (url === '/api/import/apply' && mode === 'preview_race') { applied = opts.body.source; return { saved: [], collectors_set: [] }; }
     if (url === '/api/import/apply') {
+      applyCalls++;
+      if (mode === 'apply_pending') {
+        if (applyCalls === 1) return new Promise(resolve => { finishApply = resolve; });
+        throw new Error('duplicate apply');
+      }
       if (setJson === '"fail"') throw new Error('500');
       return { saved: ['alpha'], collectors_set: JSON.parse(setJson) };
     }
-    if (url === '/api/import/drafts') { drafts += 1; return []; }
-    if (url === '/api/workers') return [];
+    if (url === '/api/import/drafts') {
+      drafts++;
+      if (mode === 'draft_race') return new Promise((resolve, reject) => draftWaits.push({ resolve, reject }));
+      return mode === 'deploy_names' ? [sampleDraft('alpha'), sampleDraft('beta')] : [];
+    }
+    if (url === '/api/workers') {
+      if (workersFail) throw new Error('502');
+      return mode === 'deploy_names' ? [{ id: 1, name: 'Example box', status: 'online' }] : [];
+    }
     throw new Error(`unexpected ${url}`);
   },
-  toast() {}, settingsNote() {}, inlineConfirm: async () => true,
+  toast(message) { toasts.push(message); },
+  settingsNote(part, value) { if (part === 'drafts') draftNotes.push(value); },
+  inlineConfirm: async () => true,
   // The person changes the ticked boxes while the first question is open.
   async confirmPreflight(slug, ids) { events.push(`ask ${slug} ${ids.join(',')}`); ticked = ['2']; return true; },
   loadCollectors() { refreshed.push('collectors'); },
@@ -606,6 +744,26 @@ if (mode === 'deploy_conflict') {
 }
 new Function(fs.readFileSync(importPath, 'utf8'))();
 (async () => {
+  if (mode === 'deploy_names') {
+    await listeners.DOMContentLoaded();
+    await window.importDeployAll();
+    console.log(JSON.stringify({ out: { toasts, prompts } }));
+    return;
+  }
+  if (mode === 'draft_race') {
+    const older = listeners.DOMContentLoaded();
+    const failing = listeners.DOMContentLoaded();
+    const newer = listeners.DOMContentLoaded();
+    draftWaits[2].resolve([sampleDraft('latest-draft')]);
+    await newer;
+    draftWaits[1].reject(new Error('stale failure'));
+    await failing;
+    const afterFailure = stub('import-drafts-body').innerHTML;
+    draftWaits[0].resolve([sampleDraft('old-draft'), sampleDraft('another-old-draft')]);
+    await older;
+    console.log(JSON.stringify({ out: { draftNotes, afterFailure, html: stub('import-drafts-body').innerHTML } }));
+    return;
+  }
   if (mode === 'deploy_all' || mode === 'deploy_conflict') {
     await window.importDeployAll();
     console.log(JSON.stringify({ out: { events, prompts } }));
@@ -622,6 +780,18 @@ new Function(fs.readFileSync(importPath, 'utf8'))();
     return;
   }
   await window.importPreview();
+  if (mode === 'apply_pending') {
+    const first = window.importApply();
+    const disabled = stub('import-apply').disabled;
+    const duplicate = window.importApply();
+    finishApply({ saved: ['alpha'], collectors_set: [] });
+    await Promise.all([first, duplicate]);
+    waitingPicks = [{ dataset: { needs: '1' } }];
+    listeners.change({ target: { closest: selector => selector === '.import-pick' } });
+    console.log(JSON.stringify({ out: { applyCalls, disabled, restored: !stub('import-apply').disabled,
+      status: stub('import-apply-status').textContent, reason: stub('import-selection-status').textContent } }));
+    return;
+  }
   await window.importApply();
   for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
   console.log(JSON.stringify({ out: { refreshed, drafts, status: elements['import-apply-status'] && elements['import-apply-status'].textContent } }));
@@ -696,7 +866,7 @@ class TestALateSettingsLoad:
 class TestASavedCard:
     def test_an_edit_made_after_the_save_stays(self):
         out = _run("an_edit_after_a_dropped_refresh_stays")
-        assert out["alpha"] == "a2@example.com", "the redraw reset an edit made after the save"
+        assert out["alpha"] == "original@example.com", "the redraw reset an edit back to the original value"
         assert out["secret"] == "", "a saved secret must not stay on screen"
 
 
@@ -778,6 +948,20 @@ class TestTheFold:
         out = _run("optional_only_value_is_set_up")
         assert not out["storjInFold"]
         assert out["betaInFold"]
+        assert '<span class="badge badge-deployed">Configured</span>' in out["html"]
+        assert 'data-action="clearServiceCredentials" data-a1="storj"' in out["html"]
+
+    def test_an_optional_value_cannot_replace_a_required_one(self):
+        out = _run("missing_required_value_with_optional_value_set")
+        assert ">Incomplete</span>" in out["html"]
+        assert "collector-setup" in out["rows"]
+        assert "first-collection" not in out["rows"]
+        assert not out["last"]
+
+    def test_refresh_restores_open_and_closed_hints(self):
+        out = _run("collector_hints_keep_both_disclosure_states")
+        assert out["before"] == [False, True]
+        assert out["after"] == [True, False]
 
     def test_a_list_that_did_not_load_is_not_an_empty_list(self):
         out = _run("meta_failure_is_said")
@@ -791,6 +975,31 @@ class TestTheUpdateCard:
         out = _run("late_update_answer_is_dropped")
         assert out["rendered"] == ["B"]
         assert out["updates"] == ["box-b"]
+
+    def test_update_waits_for_the_new_selection(self):
+        out = _run("switching_boxes_disables_the_previous_update")
+        assert out["disabled"]
+        assert out["posted"] == ["/api/update?worker_id=2"]
+        assert out["questions"] == [out["expected"]]
+
+
+def test_inline_confirmation_cancels_when_its_holder_is_removed():
+    assert _run("detached_inline_confirmation_is_cancelled") == {
+        "cancelled": False,
+        "confirmed": True,
+        "disconnected": True,
+    }
+
+
+def test_environment_check_reports_failure_and_shows_effective_values():
+    out = _run("env_checks_show_failure_and_use_effective_values")
+    assert not out["waiting"]
+    assert out["failed"]["env"] is None
+    assert "Could not load settings" in out["failed"]["html"]
+    assert out["done"] and out["partial"]
+    assert "No environment variable info available" in out["empty"]
+    assert "effective-zone" in out["value"]
+    assert "stored-zone" not in out["value"]
 
 
 class TestAFailedCheck:
@@ -810,11 +1019,30 @@ class TestAFailedCheck:
 class TestAnImportThatStoresLogins:
     def test_it_refreshes_the_collectors(self):
         out = _run_import(["alpha"])
-        assert out["status"], "the apply finished"
+        assert out["status"] == "Saved 1 service."
         assert out["refreshed"] == ["collectors"]
 
     def test_an_import_with_no_logins_leaves_them(self):
-        assert _run_import([])["refreshed"] == []
+        out = _run_import([])
+        assert out["status"] == "Saved 1 service."
+        assert out["refreshed"] == []
+
+    def test_apply_is_single_flight_and_selection_changes_keep_its_result(self):
+        out = _run_import("apply_pending")
+        assert out["applyCalls"] == 1 and out["disabled"] and out["restored"]
+        assert out["status"] == "Saved 1 service."
+        assert "needs a value first" in out["reason"]
+
+    def test_only_the_newest_draft_read_updates_the_page(self):
+        out = _run_import("draft_race")
+        assert out["draftNotes"] == [1]
+        assert "latest-draft" in out["afterFailure"]
+        assert out["html"] == out["afterFailure"]
+
+    def test_deploy_keeps_target_names_when_refresh_cannot_read_workers(self):
+        out = _run_import("deploy_names")
+        assert any("beta on worker Example box: deploy failed" in toast for toast in out["toasts"])
+        assert "alpha on Example box" in out["prompts"][0]
 
     def test_an_older_preview_never_replaces_a_newer_one(self):
         assert _run_import("preview_race")["applied"] == "sample-2", "a late first check replaced the second"

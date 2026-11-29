@@ -11,6 +11,8 @@
   const MAX_FILES = 4;
   const MAX_TOTAL = 64 * 1024;
   let lastRequest = null; // {source, files} as last previewed
+  let applyPending = false;
+  let draftsSeq = 0;
   let workers = [];
 
   const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => (
@@ -53,11 +55,12 @@
   function updateApplyButton() {
     const button = document.getElementById('import-apply');
     if (!button) return;
+    button.disabled = applyPending;
     const ticked = document.querySelectorAll('.import-pick:checked').length;
     button.textContent = t('import.apply.n', { n: ticked });
     const waiting = Array.from(document.querySelectorAll('.import-pick:not(:checked)'))
       .filter((el) => el.dataset.needs === '1').length;
-    setStatus('import-apply-status', waiting ? t('import.apply.reason', { n: waiting }) : '');
+    setStatus('import-selection-status', waiting ? t('import.apply.reason', { n: waiting }) : '');
   }
 
   async function readFiles() {
@@ -147,6 +150,7 @@
   window.importPreview = async function importPreview() {
     const seq = ++previewSeq;
     setStatus('import-status', '');
+    setStatus('import-apply-status', '');
     // A failed preview must not leave the earlier files ready to save.
     lastRequest = null;
     document.getElementById('import-preview').hidden = true;
@@ -173,6 +177,7 @@
   };
 
   window.importApply = async function importApply() {
+    if (applyPending) return;
     if (!lastRequest) {
       setStatus('import-apply-status', t('import.apply.check_first'));
       return;
@@ -195,6 +200,9 @@
     // A newer preview can replace this one while the request runs. The drafts
     // still refresh, but this apply's status and step belong to its own preview.
     const sent = lastRequest;
+    applyPending = true;
+    updateApplyButton();
+    setStatus('import-apply-status', '');
     try {
       const res = await CP.api('/api/import/apply', { method: 'POST', body: { ...sent, slugs, extra } });
       CP.toast(t('import.apply.imported', { n: res.saved.length }), 'success');
@@ -209,18 +217,19 @@
       // A failed apply can still have stored drafts or logins before it failed.
       loadDrafts();
       CP.loadCollectors();
+    } finally {
+      applyPending = false;
+      updateApplyButton();
     }
   };
 
   function chosenWorkers() {
-    return Array.from(document.querySelectorAll('.import-worker:checked')).map((el) => el.dataset.wid);
+    return Array.from(document.querySelectorAll('.import-worker:checked'), el => {
+      const id = el.dataset.wid;
+      const worker = workers.find(w => String(w.id) === id);
+      return { id, name: worker?.name || id };
+    });
   }
-
-  // A failed deploy names the box, not its id.
-  const workerName = (wid) => {
-    const w = (workers || []).find((x) => String(x.id) === String(wid));
-    return (w && w.name) || wid;
-  };
 
   function updateDeployAll() {
     const button = document.getElementById('import-deploy-all');
@@ -231,23 +240,23 @@
     button.textContent = boxes ? t('import.drafts.deploy_all_n', { n, boxes }) : t('import.drafts.deploy_all');
   }
 
-  // ids: the boxes, read once when the click starts. checked: the preflight already ran.
-  async function deploySlug(slug, ids = chosenWorkers(), completed = null) {
-    if (!ids.length) {
+  // Targets keep the box IDs and names from the click. A batch has already run preflight.
+  async function deploySlug(slug, targets = chosenWorkers(), completed = null) {
+    if (!targets.length) {
       CP.toast(t('import.deploy.tick'), 'warning');
       return false;
     }
-    if (!completed && !await CP.confirmPreflight(slug, ids)) return false;
+    if (!completed && !await CP.confirmPreflight(slug, targets.map(w => w.id))) return false;
     let ok = 0;
-    for (const wid of ids) {
+    for (const { id, name } of targets) {
       try {
         // The deploy checks current fleet state, which can change after preflight.
         const promptContext = completed?.length ? t('import.deploy.completed', { targets: completed.join('\n') }) : '';
-        const res = await CP.api(`/api/import/drafts/${encodeURIComponent(slug)}/deploy?worker_id=${encodeURIComponent(wid)}`, {
+        const res = await CP.api(`/api/import/drafts/${encodeURIComponent(slug)}/deploy?worker_id=${encodeURIComponent(id)}`, {
           method: 'POST', body: {}, promptContext,
         });
         ok++;
-        if (completed) completed.push(t('import.deploy.completed_target', { slug, worker: workerName(wid) }));
+        if (completed) completed.push(t('import.deploy.completed_target', { slug, worker: name }));
         const link = res && res.device_link;
         // Registered means CashPilot already added the device to the account.
         if (link && link.url && !link.registered) {
@@ -255,7 +264,7 @@
           CP.toast(`${slug}: ${link.steps}${id} ${link.url}`, 'warning');
         }
       } catch (err) {
-        CP.toast(t('import.deploy.failed', { slug, worker: workerName(wid), error: err.message }), 'error');
+        CP.toast(t('import.deploy.failed', { slug, worker: name, error: err.message }), 'error');
       }
     }
     if (ok) CP.toast(t('import.deploy.done', { slug, n: ok }), 'success');
@@ -268,18 +277,19 @@
   // is answered before the first deploy. A tick changed or a list redrawn
   // during the run then cannot change where the later drafts go.
   window.importDeployAll = async function importDeployAll() {
-    const ids = chosenWorkers();
-    if (!ids.length) {
+    const targets = chosenWorkers();
+    if (!targets.length) {
       CP.toast(t('import.deploy.tick'), 'warning');
       return;
     }
     const slugs = Array.from(document.querySelectorAll('[data-import-draft]'), (el) => el.dataset.importDraft);
+    const ids = targets.map(w => w.id);
     const go = [];
     for (const slug of slugs) {
       if (await CP.confirmPreflight(slug, ids)) go.push(slug);
     }
     const completed = [];
-    for (const slug of go) await deploySlug(slug, ids, completed);
+    for (const slug of go) await deploySlug(slug, targets, completed);
   };
 
   window.importForget = async function importForget(slug) {
@@ -295,20 +305,23 @@
   };
 
   async function loadDrafts() {
+    const seq = ++draftsSeq;
     const box = document.getElementById('import-drafts-body');
-    let drafts = [];
+    let drafts, loadedWorkers;
     try {
-      [drafts, workers] = await Promise.all([CP.api('/api/import/drafts'), CP.api('/api/workers').catch(() => [])]);
+      [drafts, loadedWorkers] = await Promise.all([CP.api('/api/import/drafts'), CP.api('/api/workers').catch(() => [])]);
     } catch (err) {
-      box.innerHTML = `<p class="text-fail">${esc(err.message)}</p>`;
+      if (seq === draftsSeq) box.innerHTML = `<p class="text-fail">${esc(err.message)}</p>`;
       return;
     }
+    if (seq !== draftsSeq) return;
+    workers = loadedWorkers || [];
     CP.settingsNote('drafts', drafts.length);
     if (!drafts.length) {
       box.innerHTML = `<p class="block-empty">${t('import.drafts.none')}</p>`;
       return;
     }
-    const online = (workers || []).filter((w) => w.status === 'online');
+    const online = workers.filter((w) => w.status === 'online');
     const picker = online.length
       ? online.map((w) => `<label class="check"><input type="checkbox" class="import-worker" data-wid="${esc(w.id)}"> ${esc(w.name)}</label>`).join('')
       : `<span class="status-line">${t('import.drafts.no_workers')}</span>`;

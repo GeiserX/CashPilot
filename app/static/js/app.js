@@ -2002,8 +2002,6 @@ const CP = (() => {
       for (const row of (Array.isArray(health) ? health : [])) {
         if (row.status !== 'expiring_soon' && row.status !== 'likely_expired') continue;
         if (items.some(i => i.tag === t('app.attn.tag.no_reading') && String(i.what).toLowerCase() === String(row.service).toLowerCase())) continue;
-        // The credential is fine; the provider disabled the account.
-        if (services.some(s => s.account_disabled && s.slug === row.service)) continue;
         items.push({
           key: ['forecast', row.service, row.field],
           level: 'warn', tag: row.status === 'likely_expired' ? t('app.attn.tag.expired') : t('app.attn.tag.expiring'),
@@ -2030,17 +2028,20 @@ const CP = (() => {
     }
     _attentionAlertMarkup.set(list, alertItems?.map(attentionItemHtml).join('') ?? null);
     _attentionDrawnRead = alertsRead || 0;
+    // A disabled account can come from either the service rows or the latest alerts.
+    const disabled = new Set(items.filter(i => i.key?.[0] === 'disabled').map(i => i.key[1]));
+    const visible = items.filter(i => i.key?.[0] !== 'forecast' || !disabled.has(i.key[1]));
     const order = { fail: 0, warn: 1, unknown: 2 };
-    items.sort((a, b) => order[a.level] - order[b.level]);
+    visible.sort((a, b) => order[a.level] - order[b.level]);
     const hash = document.location?.hash;
     const anchor = hash?.startsWith('#account-disabled-') ? hash.slice(1) : '';
     const scrollToAccount = anchor && !document.getElementById(anchor);
-    renderPollRegion(list, items.map(attentionItemHtml).join(''));
+    renderPollRegion(list, visible.map(attentionItemHtml).join(''));
     // The initial page has no target until this list has loaded.
     if (scrollToAccount) document.getElementById(anchor)?.scrollIntoView({ block: 'start' });
     // A phone that cannot see an app is shown, in grey, but it is not a
     // problem to count: nothing is known to be wrong.
-    _attentionCount.problems = items.filter(i => i.level !== 'unknown').length;
+    _attentionCount.problems = visible.filter(i => i.level !== 'unknown').length;
     updateAttentionSummary(services, workers);
   }
 
@@ -5791,18 +5792,10 @@ const CP = (() => {
     return f.secret ? !!secrets[f.key] : !!String((config || {})[f.key] || '').trim();
   }
 
-  // Under "Set up" in the list, and counted as set up for the overview: a
-  // card with any value stored, an optional one too. Storj's one field is optional.
-  function collectorInSetUp(col, config) {
-    return collectorState(col, config) !== 'none' || col.fields.some(f => collectorFieldSet(f, config));
-  }
-
   function collectorState(col, config) {
     const isSet = f => collectorFieldSet(f, config);
-    const required = col.fields.filter(f => f.required);
-    const setCount = required.filter(isSet).length;
-    if (required.length > 0 && setCount === required.length) return 'configured';
-    return setCount > 0 ? 'partial' : 'none';
+    if (!col.fields.some(isSet)) return 'none';
+    return col.fields.every(f => !f.required || isSet(f)) ? 'configured' : 'partial';
   }
 
   function isCollectorFailure(alert) {
@@ -5843,10 +5836,12 @@ const CP = (() => {
     const say = (id, text, tone = '') => { status[id] = { text, tone }; };
 
     const coll = s.collectors;
+    let anyConfigured = false;
     if (coll) {
       const states = coll.meta.map(col => ({ col, state: collectorState(col, coll.config) }));
+      anyConfigured = states.some(x => x.state === 'configured');
       // The same rule as the list's "Set up" group, so the two never disagree.
-      const set = coll.meta.filter(col => collectorInSetUp(col, coll.config)).length;
+      const set = states.filter(x => x.state !== 'none').length;
       const partial = states.filter(x => x.state === 'partial');
       if (partial.length) {
         say('set-collection', t('app.set.idx.coll_partial', { n: partial.length }), 'warn');
@@ -5857,13 +5852,11 @@ const CP = (() => {
         say('set-collection', t('app.set.idx.coll', { n: set, total: coll.meta.length }), set ? 'ok' : '');
       }
       if (set) fine.push(t('app.set.fine.coll', { n: set, total: coll.meta.length }));
-      if (coll.meta.length && !coll.meta.some(col => collectorInSetUp(col, coll.config))) {
+      if (coll.meta.length && !set) {
         rows.push({ key: ['collectors-missing'], tone: 'warn', tag: t('app.set.tag.start'), what: t('app.set.attn.coll_none'),
           why: t('app.set.attn.coll_none_why'), label: t('app.set.attn.coll_none_do'), href: '#set-collection' });
       }
     }
-    // "Last collection" says something only when a collector is set up to run.
-    const anySetUp = !!(coll && coll.meta.some(col => collectorInSetUp(col, coll.config)));
     // The bell's own reading, so this page cannot say all is well while the
     // bell shows failures. As in the bell, a collector that failed its last
     // run is that failure's row, and its health forecast gets no row.
@@ -5891,7 +5884,7 @@ const CP = (() => {
         rows.push({ key: ['stale-collection'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_stale'),
           why: `${settingsAgo(alerts.last_run_age_seconds)}. ${t('app.set.attn.coll_stale_why')}`,
           label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
-      } else if (anySetUp) {
+      } else if (anyConfigured) {
         if (alerts.collected) fine.push(settingsAgo(alerts.last_run_age_seconds));
         else if (!list.some(runFailed)) {
           rows.push({ key: ['first-collection'], tone: 'warn', tag: t('app.set.tag.start'), what: t('app.set.coll.never'),
@@ -6025,7 +6018,7 @@ const CP = (() => {
       }
     }
 
-    const parts = ['collectors', 'alerts', 'health', 'identities', 'key', 'earners', 'update'];
+    const parts = ['collectors', 'alerts', 'health', 'identities', 'key', 'earners', 'update', 'env'];
     return {
       rows,
       fine,
@@ -6103,8 +6096,8 @@ const CP = (() => {
     if (last) {
       const a = _settings.alerts;
       const c = _settings.collectors;
-      const anySetUp = !!(c && c.meta.some(col => collectorInSetUp(col, c.config)));
-      last.textContent = a && anySetUp ? (a.collected ? settingsAgo(a.last_run_age_seconds) : t('app.set.coll.never')) : '';
+      const anyConfigured = c?.meta.some(col => collectorState(col, c.config) === 'configured');
+      last.textContent = a && anyConfigured ? (a.collected ? settingsAgo(a.last_run_age_seconds) : t('app.set.coll.never')) : '';
     }
     return o.done;
   }
@@ -6192,7 +6185,7 @@ const CP = (() => {
   }
 
   // One question at a time, asked next to what it removes. Resolves true on the
-  // red button and false on Cancel, Escape, or another question opening.
+  // red button and false on Cancel, Escape, redraw, or another question opening.
   let _closeInlineConfirm = null;
   function inlineConfirm(anchor, { title, text = '', ok }) {
     if (_closeInlineConfirm) _closeInlineConfirm(false);
@@ -6216,12 +6209,18 @@ const CP = (() => {
         holder.appendChild(cell);
       }
       at.insertAdjacentElement('afterend', holder);
+      const observer = new MutationObserver(() => {
+        if (!holder.isConnected) done(false);
+      });
       const done = answer => {
-        holder.remove();
+        if (_closeInlineConfirm !== done) return;
+        observer.disconnect();
         _closeInlineConfirm = null;
+        holder.remove();
         resolve(answer);
       };
       _closeInlineConfirm = done;
+      observer.observe(document.body, { childList: true, subtree: true });
       box.addEventListener('click', e => {
         const b = e.target.closest('[data-confirm]');
         if (b) done(b.dataset.confirm === 'yes');
@@ -6246,26 +6245,13 @@ const CP = (() => {
     try {
       const [config, envInfo, collectorsMeta] = await Promise.all([
         api('/api/config'),
-        api('/api/env-info').catch(() => []),
+        api('/api/env-info').catch(() => null),
         api('/api/collectors/meta').catch(() => null),
       ]);
       renderEnvVars(envInfo, config);
       if (collectorsRead === _collectorReads) drawCollectors(collectorsMeta, config);
     } catch (err) {
-      // Say what happened. /api/env-info and /api/collectors/meta each carry
-      // their own .catch (a failed meta arrives as null, and renderCollectors
-      // says so), so the only call that can reject is /api/config —
-      // and its rejection aborts the whole Promise.all before either render
-      // runs. Both panels then keep the template's "Loading..." forever, and
-      // this catch used to be empty, so nothing ever corrected it: an expired
-      // session or a restarting server looked like a page that simply never
-      // finished loading (CashPilot-cn3).
-      //
-      // Every other loader here writes a reason into its own container; this
-      // one was the outlier.
-      //
-      // A newer collectors refresh has drawn since this load started: its
-      // cards and notes stand, and only the environment panel gets the error.
+      // A config failure blocks both panels. Keep any newer collectors refresh.
       if (collectorsRead === _collectorReads) {
         _pendingCollector = null;
         settingsPanelsFailed(err);
@@ -6274,6 +6260,7 @@ const CP = (() => {
         const env = document.getElementById('env-vars-container');
         if (env) env.innerHTML = `<p class="text-fail">${escapeHtml(settingsLoadFailureMessage(err))}</p>`;
       }
+      settingsNote('env', null);
     }
   }
 
@@ -7079,6 +7066,8 @@ const CP = (() => {
   async function loadUpdateCard() {
     const container = document.getElementById('update-card-container');
     if (!container) return;
+    const button = document.getElementById('update-run');
+    if (button) button.disabled = true;
     // A second check can start for the same box before either read finishes.
     const read = ++_updateCardReads;
     try {
@@ -7181,7 +7170,7 @@ const CP = (() => {
       const tone = info.patch_available || info.behind ? 'btn-primary' : 'btn-secondary';
       action = `
       <div class="s-foot">
-        <button class="btn ${tone} btn-sm" data-action="runSelfUpdate">${escapeHtml(label)}</button>
+        <button class="btn ${tone} btn-sm" data-action="runSelfUpdate" id="update-run">${escapeHtml(label)}</button>
         <span id="update-run-status" class="status-line"></span>
       </div>
       <div class="form-hint">${escapeHtml(note)}</div>`;
@@ -7195,7 +7184,11 @@ const CP = (() => {
   }
 
   async function runSelfUpdate() {
-    const question = updateCardWorkerOnly
+    const button = document.getElementById('update-run');
+    if (!button || button.disabled) return;
+    const workerId = updateCardWorkerId;
+    const workerOnly = updateCardWorkerOnly;
+    const question = workerOnly
       ? t('app.update.confirm_worker')
       : t('app.update.confirm');
     if (!confirm(question)) return;
@@ -7203,10 +7196,10 @@ const CP = (() => {
     if (status) status.textContent = t('app.update.starting');
     try {
       // Same worker the card inspected — info and action must not diverge.
-      const q = updateCardWorkerId != null ? `?worker_id=${updateCardWorkerId}` : '';
+      const q = workerId != null ? `?worker_id=${workerId}` : '';
       await api(`/api/update${q}`, { method: 'POST' });
       if (status) {
-        status.textContent = updateCardWorkerOnly
+        status.textContent = workerOnly
           ? t('app.update.started_worker')
           : t('app.update.started');
       }
@@ -7223,6 +7216,11 @@ const CP = (() => {
     const store = document.getElementById('env-store');
     const storeBody = document.getElementById('env-store-body');
     settingsNote('env', envInfo);
+    if (envInfo === null) {
+      container.innerHTML = `<p class="text-fail">${escapeHtml(settingsLoadFailureMessage())}</p>`;
+      if (store) store.hidden = true;
+      return;
+    }
     if (!envInfo.length) {
       container.innerHTML = `<p class="block-empty">${t('app.env.none')}</p>`;
       if (store) store.hidden = true;
@@ -7236,8 +7234,9 @@ const CP = (() => {
       const dbVal = config[v.key] || '';
       // Secret rows never carry a plaintext value from the API — render empty and
       // drive status off the is_set flag. Non-secret rows still show their value.
-      const isSet = v.secret ? !!v.is_set : !!(dbVal || v.value);
-      const shown = v.secret ? (isSet ? '••••••••' : '') : (dbVal || v.value || '');
+      const value = fromEnv ? v.value : (dbVal || v.value);
+      const isSet = v.secret ? !!v.is_set : !!value;
+      const shown = v.secret ? (isSet ? '••••••••' : '') : (value || '');
       let badge;
       if (fromEnv) badge = `<span class="badge badge-deployed">${t('app.env.from_env')}</span>`;
       else if (v.read_only) badge = `<span class="badge">${t('app.env.read_only')}</span>`;
@@ -7348,7 +7347,7 @@ const CP = (() => {
           <span class="hdr-r"><span class="collector-expiry"></span>${statusBadge}</span>
         </summary>
         <div class="collector-body">
-          ${col.hint ? `<details class="mini-disc hint-disc"${hintOpen}><summary>${t('app.set.coll.hint')}</summary>
+          ${col.hint ? `<details class="mini-disc hint-disc" id="collector-hint-${escapeHtml(col.slug)}"${hintOpen}><summary>${t('app.set.coll.hint')}</summary>
             <div class="form-hint collector-hint">${sanitizeHint(col.hint)}</div></details>` : ''}
           ${fields}
           <div class="coll-foot">
@@ -7417,16 +7416,14 @@ const CP = (() => {
     const typed = {};
     container.querySelectorAll('.collector-input').forEach(input => {
       const key = input.dataset.config;
-      if (_collectorSaved.has(key) && _collectorSaved.get(key) === input.value) return;
-      if (input.value !== input.defaultValue) typed[input.dataset.config] = input.value;
+      const baseline = _collectorSaved.has(key) ? _collectorSaved.get(key) : input.defaultValue;
+      if (input.value !== baseline) typed[key] = input.value;
     });
-    const opened = new Set(Array.from(container.querySelectorAll('details[open][id]'), d => d.id));
-    const hadFold = !!container.querySelector('#collectors-more');
+    const disclosureStates = new Map(Array.from(container.querySelectorAll('details[id]'), d => [d.id, d.open]));
     _collectorMeta = meta;
     const states = meta.map(col => ({ col, state: collectorState(col, config) }));
-    const inSetUp = x => collectorInSetUp(x.col, config);
-    const setUp = states.filter(inSetUp);
-    const notSet = states.filter(x => !inSetUp(x));
+    const setUp = states.filter(x => x.state !== 'none');
+    const notSet = states.filter(x => x.state === 'none');
     if (head) head.innerHTML = setUp.length ? `${t('app.set.coll.set_up')} <span class="count">${setUp.length}</span>` : '';
     let html = setUp.length ? collectorsGridHtml(setUp.map((x, i) => collectorHtml(x.col, config, x.state, i))) : '';
     if (notSet.length) {
@@ -7442,8 +7439,7 @@ const CP = (() => {
       if (Object.prototype.hasOwnProperty.call(typed, input.dataset.config)) input.value = typed[input.dataset.config];
     });
     container.querySelectorAll('details[id]').forEach(d => {
-      if (opened.has(d.id)) d.open = true;
-      else if (hadFold && d.id === 'collectors-more') d.open = false;
+      if (disclosureStates.has(d.id)) d.open = disclosureStates.get(d.id);
     });
     settingsNote('collectors', { meta, config });
     renderCredentialHealth();

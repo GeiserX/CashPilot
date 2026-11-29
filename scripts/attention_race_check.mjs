@@ -154,12 +154,19 @@ check('a newly arrived stall appears on the dashboard alongside unchanged alerts
   list.innerHTML.includes('Docker unreachable') && list.innerHTML.includes('Honeygain on charlie'));
 
 const disabled = [{kind: 'account_disabled', platform: 'iproyal', error: 'The provider disabled the account'}];
+const forecasts = [
+  {service: 'iproyal', name: 'IPRoyal', status: 'expiring_soon'},
+  {service: 'another', name: 'Another service', status: 'expiring_soon'},
+];
 const offlineProvider = run.refreshAttentionOnAlertChange(disabled);
 await settle();
-if (offlineProvider) await answer(0, []);
+if (offlineProvider) await answer(0, forecasts);
 await offlineProvider;
 check('a disabled account still has a dashboard anchor when its service has no live row',
   list.innerHTML.includes('id="account-disabled-iproyal"'));
+check('only the enabled service offers credential renewal',
+  !list.innerHTML.includes('data-action="openCredentialModal" data-a1="iproyal"')
+  && list.innerHTML.includes('data-action="openCredentialModal" data-a1="another"'));
 
 // 1b. Same, but the services response read older alerts than the redraw: it
 // commits with the alerts the bell saw last, so no second draw is needed.
@@ -349,6 +356,18 @@ for (const [label, older, newer] of [
   check('the list ends on the newer services with the newer alerts', !list.innerHTML.includes('OLD-STATE')
     && has(list.innerHTML, newer) && lacks(list.innerHTML, older));
 }
+
+// A newer disabled-account alert takes precedence when the first draw commits.
+run.reset();
+const withForecast = run.services(NEW, workers);
+await answer(0, {alerts: []});
+run.refreshAttentionOnAlertChange(disabled);
+await answer(0, forecasts);
+await withForecast;
+check('a disabled account from the latest poll also suppresses renewal',
+  list.innerHTML.includes('id="account-disabled-iproyal"')
+  && !list.innerHTML.includes('data-action="openCredentialModal" data-a1="iproyal"')
+  && list.innerHTML.includes('data-action="openCredentialModal" data-a1="another"'));
 
 if (bad) {
   console.error(`${bad} check(s) failed`);

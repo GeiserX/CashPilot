@@ -1191,7 +1191,7 @@
   "app.set.attn.login_expired": "{name} login has likely expired",
   "app.set.attn.login_expired_why": "CashPilot may not be reading that balance now. Save a new login.",
   "app.set.attn.login_soon": "{name} login expires soon",
-  "app.set.attn.login_soon_date": "It stops working on {date}. After that, CashPilot cannot read that balance.",
+  "app.set.attn.login_soon_date": "It may stop working around {date}. Renew it to keep CashPilot reading that balance.",
   "app.set.attn.login_soon_why": "It is close to its usual lifetime. Renew it before collection stops.",
   "app.set.attn.old": "{n, plural, one {# box is too old to report} other {# boxes are too old to report}}",
   "app.set.attn.old_why": "Update the CashPilot worker on {boxes}.",
