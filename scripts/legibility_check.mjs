@@ -328,15 +328,22 @@ for (const theme of THEMES) {
 const pollAudit = `(async () => {
   document.body.innerHTML = '<div id="credential-health-card"><div id="credential-health-body"></div></div>' +
     '<a id="credential-health-link"></a><div id="settings-attn-list"></div>' +
-    '<span id="notify-badge"></span><div id="notify-list"></div><div id="attention-list"></div>';
+    '<span id="notify-badge"></span><div id="notify-list"></div><div id="attention-list"></div>' +
+    '<div id="collectors-container"></div>';
   window._userRole = 'owner';
   window.CP_I18N = {lang: 'en', dir: 'ltr', messages: ${messages}};
   ${i18nSource}
   let rows = [];
   let alerts = [];
+  const meta = ['alpha', 'beta'].map(slug => ({slug, name: slug, fields: [{key: slug + '_login', required: true}]}));
   const fetch = async url => ({
     ok: true,
-    json: async () => structuredClone(url === '/api/credentials/health' ? rows : {collected: true, alerts}),
+    json: async () => structuredClone({
+      '/api/credentials/health': rows,
+      '/api/collector-alerts': {collected: true, alerts},
+      '/api/collectors/meta': meta,
+      '/api/config': {alpha_login: 'alpha', beta_login: 'beta'},
+    }[url]),
   });
   ${appSource}
 
@@ -438,8 +445,55 @@ const pollAudit = `(async () => {
   const bellLinksReordered = document.activeElement === bell.querySelector('a') &&
     document.activeElement.closest('.notify-item').textContent.includes('Build for second box changed');
 
+  // An empty render must replace the helper's cached markup too.
+  const sameAlerts = alerts;
+  alerts = [];
+  await CP.loadCollectorAlerts();
+  const bellWasEmpty = !!bell.querySelector('.notify-empty') && !bell.querySelector('.notify-item');
+  alerts = sameAlerts;
+  await CP.loadCollectorAlerts();
+  const bellRefilled = bellWasEmpty && !bell.querySelector('.notify-empty') && bell.querySelectorAll('.notify-item').length === 2;
+
+  const missing = worker_id => ({kind: 'missing', platform: 'alpha', name: 'Alpha', error: 'Gone from box',
+    everywhere: false, boxes: [{worker_id, name: 'Same box'}]});
+  alerts = [missing(111)];
+  await CP.renderAttention([], []);
+  const forget = '[data-action="forgetDeployment"]';
+  const oldForget = dashboard.querySelector(forget);
+  alerts = [missing(222)];
+  await CP.loadCollectorAlerts();
+  for (let i = 0; i < 20 && oldForget.isConnected; i++) await Promise.resolve();
+  const dashboardForgetTarget = oldForget.dataset.a2 === '111' && dashboard.querySelector(forget)?.dataset.a2 === '222';
+
+  // Render the current payload first so replacing the region is the only change.
+  await CP.renderAttention([], []);
+  const replacement = dashboard.cloneNode(false);
+  dashboard.replaceWith(replacement);
+  await CP.loadCollectorAlerts();
+  for (let i = 0; i < 20 && !replacement.firstElementChild; i++) await Promise.resolve();
+  const dashboardRefilled = replacement.querySelector(forget)?.dataset.a2 === '222';
+
+  await CP.loadCollectors();
+  const auth = platform => ({kind: 'collector', category: 'auth', platform, error: 'HTTP 401'});
+  rows = [{service: 'alpha', field: 'token', status: 'likely_expired', age_hours: 24}];
+  alerts = [{kind: 'account_disabled', platform: 'alpha', error: 'Provider turned off account'}];
+  await CP.loadCollectorAlerts();
+  const disabledWins = attention.textContent.includes('No login here fixes it') && !control(attention, 'alpha') &&
+    !!attention.querySelector('a[href="/"]') && bell.querySelectorAll('[data-platform="alpha"]').length === 1 &&
+    !!bell.querySelector('[data-kind="account_disabled"] a[href="/"]') && !control(bell, 'alpha');
+
+  alerts = [{kind: 'collector', category: 'transient', platform: 'alpha', error: 'provider unreachable'}, auth('alpha'), auth('beta')];
+  await CP.loadCollectorAlerts();
+  const authTargets = attention.querySelectorAll('.attn-row').length === 2 && bell.querySelectorAll('.notify-item').length === 2 &&
+    ['alpha', 'beta'].every(slug =>
+    control(attention, slug)?.getAttribute('href') === '#collector-' + slug &&
+    control(attention, slug)?.closest('.attn-row').textContent.includes(slug) &&
+    control(bell, slug)?.dataset.action === 'openCredentialModal' &&
+    control(bell, slug)?.closest('.notify-item').dataset.category === 'auth');
+
   return {serializedApostrophe, healthUnchanged, healthReordered, attentionUnchanged, attentionBellUnchanged,
-    bellUnchanged, attentionReordered, expiredOnly, bellReordered, unknownStatus, dashboardUnchanged, dashboardReordered, bellLinksReordered};
+    bellUnchanged, attentionReordered, expiredOnly, bellReordered, unknownStatus, dashboardUnchanged, dashboardReordered,
+    bellLinksReordered, bellRefilled, dashboardForgetTarget, dashboardRefilled, disabledWins, authTargets};
 })()`;
 const pollResult = await send("Runtime.evaluate", { expression: pollAudit, awaitPromise: true, returnByValue: true });
 if (!pollResult.result?.value) {
@@ -459,6 +513,11 @@ if (!pollResult.result?.value) {
     dashboardUnchanged: "an unchanged dashboard redraw replaced or unfocused its attention link",
     dashboardReordered: "focus did not follow the same dashboard link after a bell poll moved its row",
     bellLinksReordered: "focus did not follow the same box when two bell links pointed to Fleet",
+    bellRefilled: "the bell did not render the same alerts again after an empty poll",
+    dashboardForgetTarget: "the dashboard kept a stale Forget target after the worker id changed",
+    dashboardRefilled: "the dashboard did not fill a replacement list after an identical poll",
+    disabledWins: "a disabled provider account still showed an expiry forecast or a credentials action",
+    authTargets: "Settings and the bell did not offer an action for each failed collector",
   };
   for (const [name, message] of Object.entries(pollChecks)) {
     checks++;

@@ -1,5 +1,5 @@
 // Measure, in a real browser, whether the Fleet page (and the other pages a
-// phone opens most) fits its window.
+// phone opens most, including Settings with its forms open) fits its window.
 //
 // Box names come from the device and can be any length ("motorola motorola one
 // fusion+ (1414f972)"), a worker URL is a full tailnet hostname, and a box can
@@ -56,6 +56,7 @@ const PAGES = [
   ["/catalog", ALL_WIDTHS],
   ["/setup", ALL_WIDTHS],
   ["/payouts", ALL_WIDTHS],
+  ["/settings", ALL_WIDTHS],
 ];
 
 // --- Long data the demo seed does not have ---------------------------------
@@ -124,6 +125,10 @@ const FIXTURE_MACHINES = FIXTURE_WORKERS.map((w) => ({
   machine: w.name, verdict: "losing_money", monthly_gross: 17.76, monthly_cost: 120.5, monthly_net: -102.74,
   summary: `${w.name} earned 17.76 last month and its electricity cost more than that.`,
 }));
+const EARNER_WORKER = {
+  worker_id: 9002, worker: "Earner counts fixture", status: "online", kind: "docker",
+  mode: "env", in_file: 2, in_config: 12,
+};
 
 // Services whose provider disabled the account. The demo's iproyal gets the
 // flag (it has a box to stop, so both buttons show), and a copy of it gets the
@@ -208,6 +213,7 @@ async function main() {
       const data = JSON.parse(base64Encoded ? Buffer.from(body, "base64").toString("utf8") : body);
       if (request.url.includes("/api/workers")) data.push(...FIXTURE_WORKERS);
       else if (request.url.includes("/api/services/deployed")) data.splice(0, data.length, ...withDisabledAccounts(data));
+      else if (request.url.includes("/api/settings/earner-secrets")) data.push(EARNER_WORKER);
       else if (data && Array.isArray(data.machines)) data.machines.push(...FIXTURE_MACHINES);
       injected++;
       await send("Fetch.fulfillRequest", {
@@ -251,6 +257,7 @@ async function main() {
       { urlPattern: "*/api/workers", requestStage: "Response" },
       { urlPattern: "*/api/fleet/economics", requestStage: "Response" },
       { urlPattern: "*/api/services/deployed", requestStage: "Response" },
+      { urlPattern: "*/api/settings/earner-secrets", requestStage: "Response" },
       { urlPattern: `*/api/workers/${ISOLATION_WORKER}/isolation-check`, requestStage: "Request" },
     ],
   });
@@ -321,6 +328,12 @@ async function main() {
       if (page === "/") {
         await waitFor(`document.querySelectorAll('.attn-row').length && [...document.querySelectorAll('.attn-tag')].filter((t) => t.textContent === 'Account disabled').length === 2`)
           .catch(() => { console.error("FAIL  the two account-disabled fixtures did not reach the dashboard"); process.exit(2); });
+      }
+      if (page === "/settings") {
+        await waitFor(`!!document.querySelector('#collector-honeygain [data-action="clearServiceCredentials"]') &&
+          !!document.querySelector('#collector-unmineable [data-action="saveCollectorCredentials"]') &&
+          document.querySelector('#earner-secrets-container').textContent.includes(${JSON.stringify(EARNER_WORKER.worker)})`);
+        await evaluate(`document.querySelectorAll('.s-card details').forEach(details => { details.open = true; })`);
       }
     }
     const theme = await evaluate("document.documentElement.getAttribute('data-theme')");

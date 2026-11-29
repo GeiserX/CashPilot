@@ -1789,11 +1789,56 @@ const CP = (() => {
       </div>`;
   }
 
+  // Deployments CashPilot records that no box runs (the server's "missing"
+  // check, past its grace period). Forget drops only CashPilot's record, so it
+  // is the way out when the container was removed on purpose.
+  function attentionAlertItems(alerts, services) {
+    const items = [];
+    for (const a of (alerts || [])) {
+      // A proxied copy or its tunnel gone or down: the per-service rows
+      // never list proxied copies, so without this the list says nothing is wrong.
+      if (a.kind === 'proxied') {
+        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.proxied_down'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
+        continue;
+      }
+      // A box that reports in but cannot reach Docker: it looks online and manages nothing.
+      // The message is cut at 200 characters, so the doc link is a button of its own.
+      if (a.kind === 'docker') {
+        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.docker_lost'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a> <a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` });
+        continue;
+      }
+      // A running copy that carries almost no traffic: its own row says it runs, so only this says it idles.
+      if (a.kind === 'stall') {
+        items.push({ level: 'warn', tag: t('app.attn.tag.stall'), what: a.platform, why: escapeHtml(a.error) });
+        continue;
+      }
+      if (a.kind !== 'missing') continue;
+      const svc = services.find(s => s.slug === a.platform);
+      let actions = '';
+      if (_canWrite) {
+        const targets = a.everywhere ? [{ worker_id: null, name: '' }] : (a.boxes || []);
+        actions = targets.map(target => `<button class="btn btn-ghost btn-sm" data-action="forgetDeployment" data-a1="${escapeHtml(a.platform)}"${target.worker_id != null ? ` data-a2="${escapeHtml(String(target.worker_id))}"` : ''}>${target.name ? t('app.attn.forget_on', { name: escapeHtml(target.name) }) : t('app.attn.forget')}</button>`).join(' ');
+      }
+      items.push({ key: [a.kind, a.platform], level: 'fail', tag: a.everywhere === false ? t('app.attn.tag.gone_from_box') : a.everywhere ? t('app.attn.tag.runs_nowhere') : t('app.attn.tag.missing'), what: a.name || (svc && svc.name) || a.platform, why: escapeHtml(a.error), actions });
+    }
+    return items;
+  }
+
+  function attentionItemHtml(i) {
+    return `
+      <div class="attn-row attn-${i.level}"${i.key ? ` data-poll-key="${pollKey(...i.key)}"` : ''}>
+        <span class="attn-tag">${escapeHtml(i.tag)}</span>
+        <span class="attn-what">${escapeHtml(i.what)}${i.where ? ` <span class="attn-where">${escapeHtml(i.where)}</span>` : ''}</span>
+        <span class="attn-why">${i.why}</span>
+        <span class="attn-actions">${i.actions || ''}</span>
+      </div>`;
+  }
+
   async function renderAttention(services, workers, seq, knownAlerts, draw) {
     const list = document.getElementById('attention-list');
     if (!list) return;
     // The alerts this draw read and the number of that read, null when it could not read them.
-    let alertsUsed = null;
+    let alertItems = null;
     let alertsRead = null;
     const items = [];
     if (workers === null) {
@@ -1921,47 +1966,14 @@ const CP = (() => {
       }
     }
 
-    // Deployments CashPilot records that no box runs (the server's "missing"
-    // check, past its grace period). Forget drops only CashPilot's record, so it
-    // is the way out when the container was removed on purpose.
-    // A function, so the write below can swap in newer alerts the bell read.
     const alertsAt = items.length;
-    function pushAlertRows(alerts) {
-      for (const a of (alerts || [])) {
-        // A proxied copy or its tunnel gone or down: the per-service rows
-        // never list proxied copies, so without this the list says nothing is wrong.
-        if (a.kind === 'proxied') {
-          items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.proxied_down'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
-          continue;
-        }
-        // A box that reports in but cannot reach Docker: it looks online and manages nothing.
-        // The message is cut at 200 characters, so the doc link is a button of its own.
-        if (a.kind === 'docker') {
-          items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.docker_lost'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a> <a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` });
-          continue;
-        }
-        // A running copy that carries almost no traffic: its own row says it runs, so only this says it idles.
-        if (a.kind === 'stall') {
-          items.push({ level: 'warn', tag: t('app.attn.tag.stall'), what: a.platform, why: escapeHtml(a.error) });
-          continue;
-        }
-        if (a.kind !== 'missing') continue;
-        const svc = services.find(s => s.slug === a.platform);
-        let actions = '';
-        if (_canWrite) {
-          const targets = a.everywhere ? [{ worker_id: null, name: '' }] : (a.boxes || []);
-          actions = targets.map(target => `<button class="btn btn-ghost btn-sm" data-action="forgetDeployment" data-a1="${escapeHtml(a.platform)}"${target.worker_id != null ? ` data-a2="${escapeHtml(String(target.worker_id))}"` : ''}>${target.name ? t('app.attn.forget_on', { name: escapeHtml(target.name) }) : t('app.attn.forget')}</button>`).join(' ');
-        }
-        items.push({ key: [a.kind, a.platform], level: 'fail', tag: a.everywhere === false ? t('app.attn.tag.gone_from_box') : a.everywhere ? t('app.attn.tag.runs_nowhere') : t('app.attn.tag.missing'), what: a.name || (svc && svc.name) || a.platform, why: escapeHtml(a.error), actions });
-      }
-    }
     try {
       // The bell poll passes the alerts it just read, so its redraw cannot fail on a second fetch.
       const read = knownAlerts ? _attentionLatestRead : ++_attentionReads;
       const bell = knownAlerts ? { alerts: knownAlerts } : await api('/api/collector-alerts');
-      alertsUsed = attentionAlertsKey(bell.alerts);
+      alertItems = attentionAlertItems(bell.alerts, services);
       alertsRead = read;
-      pushAlertRows(bell.alerts);
+      items.push(...alertItems);
     } catch (err) {
       console.warn('Could not load the missing-deployment alerts:', err);
       items.push({ level: 'warn', tag: t('app.attn.tag.unknown'), what: t('app.attn.deployments'), why: t('app.attn.no_missing_check') });
@@ -2001,22 +2013,15 @@ const CP = (() => {
     // back to older alerts, not even until a second draw answers.
     if (_attentionLatestAlerts && _attentionLatestRead > (alertsRead || 0)) {
       const rest = items.splice(alertsAt).slice(alertsEnd - alertsAt);
-      pushAlertRows(_attentionLatestAlerts);
-      items.push(...rest);
-      alertsUsed = attentionAlertsKey(_attentionLatestAlerts);
+      alertItems = attentionAlertItems(_attentionLatestAlerts, services);
+      items.push(...alertItems, ...rest);
       alertsRead = _attentionLatestRead;
     }
-    _attentionDrawnKey = alertsUsed;
+    _attentionAlertMarkup.set(list, alertItems?.map(attentionItemHtml).join('') ?? null);
     _attentionDrawnRead = alertsRead || 0;
     const order = { fail: 0, warn: 1, unknown: 2 };
     items.sort((a, b) => order[a.level] - order[b.level]);
-    renderPollRegion(list, items.map(i => `
-      <div class="attn-row attn-${i.level}"${i.key ? ` data-poll-key="${pollKey(...i.key)}"` : ''}>
-        <span class="attn-tag">${escapeHtml(i.tag)}</span>
-        <span class="attn-what">${escapeHtml(i.what)}${i.where ? ` <span class="attn-where">${escapeHtml(i.where)}</span>` : ''}</span>
-        <span class="attn-why">${i.why}</span>
-        <span class="attn-actions">${i.actions || ''}</span>
-      </div>`).join(''));
+    renderPollRegion(list, items.map(attentionItemHtml).join(''));
     // A phone that cannot see an app is shown, in grey, but it is not a
     // problem to count: nothing is known to be wrong.
     _attentionCount.problems = items.filter(i => i.level !== 'unknown').length;
@@ -2077,9 +2082,8 @@ const CP = (() => {
   }
 
   // The attention list and the bell read the same alerts, but the list is
-  // drawn only when the services refresh. When the alerts it shows (missing,
-  // proxied, docker) differ from the ones the list was drawn with, draw it
-  // again, or it can say nothing needs you while the bell reports a failure.
+  // normally drawn when services refresh. The bell redraws it when its alert
+  // rows change, including a change to an action's target or a replaced list.
   // The latest bell poll and the drawn list are tracked apart: a poll that
   // lands while a services response is on its way is drawn once that response
   // commits (renderAttention), not lost because it was the first poll.
@@ -2088,28 +2092,25 @@ const CP = (() => {
   let _attentionReads = 0;
   let _attentionLatestAlerts = null;
   let _attentionLatestRead = 0;
-  let _attentionDrawnKey = null;
+  const _attentionAlertMarkup = new WeakMap();
   let _attentionDrawnRead = 0;
   // Bell redraws have their own generation, so a redraw never discards a
   // services response still in flight (renderAttention): the newest services
   // response commits, and only it or a newer redraw ends a redraw.
   let _attentionDrawSeq = 0;
-  function attentionAlertsKey(alerts) {
-    return JSON.stringify((alerts || [])
-      .filter(a => a.kind === 'missing' || a.kind === 'stall' || a.kind === 'proxied' || a.kind === 'docker')
-      .map(a => [a.kind, a.focus_id, a.platform, a.error]));
-  }
   function refreshAttentionOnAlertChange(alerts, read = ++_attentionReads) {
     // A poll sent before the alerts the list or the bell already has: older news.
     if (read < _attentionLatestRead || read < _attentionDrawnRead) return null;
     _attentionLatestAlerts = (alerts || []).slice();
     _attentionLatestRead = read;
-    if (attentionAlertsKey(alerts) === _attentionDrawnKey) {
+    const list = document.getElementById('attention-list');
+    if (!_attentionCount.services || !list) return null;
+    const markup = attentionAlertItems(alerts, _attentionCount.services).map(attentionItemHtml).join('');
+    if (markup === _attentionAlertMarkup.get(list)) {
       // The list already shows these: a redraw still in flight has older alerts.
       _attentionDrawSeq++;
       return null;
     }
-    if (!_attentionCount.services || !document.getElementById('attention-list')) return null;
     // Its own generation: two redraws can be in flight at once, and only the
     // newest may write. A services response in flight still commits.
     return renderAttention(_attentionCount.services, _attentionCount.workers, undefined, alerts.slice(), ++_attentionDrawSeq);
@@ -5749,6 +5750,31 @@ const CP = (() => {
     return (alert.kind || 'collector') === 'collector' && alert.platform !== 'collection';
   }
 
+  function isCollectorProblem(alert) {
+    return alert.kind === 'account_disabled' || isCollectorFailure(alert);
+  }
+
+  // An observed problem wins over a forecast. Disabled accounts take
+  // precedence over authentication errors, and provider and parser failures
+  // carry no credential action.
+  function collectorAttention(alerts, forecasts) {
+    const items = new Map();
+    const severity = ['auth', '', 'shape', 'transient'];
+    for (const alert of alerts) {
+      if (!isCollectorProblem(alert)) continue;
+      const disabled = alert.kind === 'account_disabled';
+      const category = severity.includes(alert.category) ? alert.category : '';
+      const rank = disabled ? 0 : 1 + severity.indexOf(category);
+      if (items.get(alert.platform)?.rank <= rank) continue;
+      const action = disabled ? 'dashboard' : rank <= 2 ? 'credentials' : '';
+      items.set(alert.platform, { alert, rank, action });
+    }
+    for (const forecast of forecasts) {
+      if (!items.has(forecast.service)) items.set(forecast.service, { forecast, action: 'credentials' });
+    }
+    return items;
+  }
+
   // The words for every place, from what the loaders read. Pure, so the harness
   // can run it. A row: {key, tone: warn|fail|unknown, tag, what, where, why, label, href}.
   function settingsOverview(s) {
@@ -5783,38 +5809,20 @@ const CP = (() => {
     // bell shows failures. As in the bell, a collector that failed its last
     // run is that failure's row, and its health forecast gets no row.
     const alerts = s.alerts;
-    const observed = new Set();
+    const list = alerts?.alerts || [];
+    const health = s.health;
+    const forecasts = credentialForecasts(health);
+    const attention = collectorAttention(list, forecasts);
+    const runFailed = a => a.platform === 'collection';
     if (alerts) {
-      // The bell counts every alert, so each one is a row here. A collector
-      // whose login the health card flags is that card's row; everything this
-      // page cannot fix is counted in one row that opens the dashboard.
-      const list = alerts.alerts || [];
-      const runFailed = a => a.platform === 'collection';
-      const disabled = a => a.kind === 'account_disabled';
       if (list.some(runFailed)) {
         rows.push({ key: ['collection-failed'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.run_failed'),
           why: t('app.set.attn.run_failed_why'), label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
       }
-      const off = list.filter(disabled);
-      if (off.length) {
-        rows.push({ key: ['disabled-accounts'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.disabled', { n: off.length }),
-          why: t('app.set.attn.disabled_why', { names: joinAnd(off.map(a => _collectorNames[a.platform] || a.platform)) }),
-          label: t('app.es.open_dashboard'), href: '/' });
-      }
-      const elsewhere = list.filter(a => !runFailed(a) && !isCollectorFailure(a) && !disabled(a));
+      const elsewhere = list.filter(a => !runFailed(a) && !isCollectorProblem(a));
       if (elsewhere.length) {
         rows.push({ key: ['dashboard-alerts'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.elsewhere', { n: elsewhere.length }),
           why: t('app.set.attn.elsewhere_why'), label: t('app.es.open_dashboard'), href: '/' });
-      }
-      const failing = list.filter(isCollectorFailure);
-      failing.forEach(a => observed.add(a.platform));
-      if (failing.length) {
-        const names = joinAnd(failing.map(a => _collectorNames[a.platform] || a.platform));
-        const open = coll?.meta.find(col => observed.has(col.slug))?.slug;
-        rows.push({ key: ['collector-failures'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_failed', { n: failing.length }),
-          why: t('app.set.attn.coll_failed_why', { names }),
-          label: open ? t('app.set.attn.coll_failed_do') : t('app.es.open_dashboard'),
-          href: open ? `#collector-${open}` : '/', open });
       }
       if (alerts.collection_stale) {
         rows.push({ key: ['stale-collection'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_stale'),
@@ -5829,16 +5837,27 @@ const CP = (() => {
       }
     }
 
-    const health = s.health;
+    for (const [platform, { alert, action }] of attention) {
+      if (!alert) continue;
+      const names = _collectorNames[platform] || platform;
+      const disabled = alert.kind === 'account_disabled';
+      const open = action === 'credentials' && coll?.meta.some(col => col.slug === platform) ? platform : undefined;
+      const dashboard = action === 'dashboard' || (action === 'credentials' && !open);
+      rows.push({ key: ['collector-problem', platform], tone: 'fail', tag: t('app.set.tag.fix'),
+        what: t(disabled ? 'app.set.attn.disabled' : 'app.set.attn.coll_failed', { n: 1 }),
+        why: t(disabled ? 'app.set.attn.disabled_why' : 'app.set.attn.coll_failed_why', { names }),
+        label: open ? t('app.set.attn.coll_failed_do') : dashboard ? t('app.es.open_dashboard') : '',
+        href: open ? `#collector-${open}` : dashboard ? '/' : '', open });
+    }
+
     if (Array.isArray(health) && health.length) {
-      const forecasts = credentialForecasts(health);
       const expired = forecasts.filter(r => r.status === 'likely_expired');
       const soon = forecasts.filter(r => r.status === 'expiring_soon');
       if (expired.length) say('credential-health-card', t('app.set.idx.health_expired', { n: expired.length }), 'fail');
       else if (soon.length) say('credential-health-card', t('app.set.idx.health_soon', { n: soon.length }), 'warn');
       else say('credential-health-card', t('app.set.idx.health', { n: new Set(health.map(r => r.service)).size }), 'ok');
-      for (const row of forecasts) {
-        if (observed.has(row.service)) continue;
+      for (const { forecast: row } of attention.values()) {
+        if (!row) continue;
         const name = _collectorNames[row.service] || row.service;
         const gone = row.status === 'likely_expired';
         const date = row.expires_at
@@ -5966,11 +5985,12 @@ const CP = (() => {
   function settingsAttentionHtml(rows) {
     return rows.map(r => {
       const run = r.run ? ` data-action="${escapeHtml(r.run)}"` : (r.open ? ` data-action="openCollectorSection" data-a1="${escapeHtml(r.open)}" data-prevent="1"` : '');
+      const action = r.href ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(r.href)}"${run}>${escapeHtml(r.label)}</a>` : '';
       return `<div class="attn-row attn-${escapeHtml(r.tone)}" data-poll-key="${pollKey(...r.key)}">
         <span class="attn-tag">${escapeHtml(r.tag)}</span>
         <span class="attn-what">${escapeHtml(r.what)}${r.where ? `<span class="attn-where">${escapeHtml(r.where)}</span>` : ''}</span>
         <span class="attn-why">${escapeHtml(r.why)}</span>
-        <span class="attn-actions"><a class="btn btn-secondary btn-sm" href="${escapeHtml(r.href)}"${run}>${escapeHtml(r.label)}</a></span>
+        <span class="attn-actions">${action}</span>
       </div>`;
     }).join('');
   }
@@ -7715,13 +7735,13 @@ const CP = (() => {
     if (!badge || !list) return;
 
     const { alerts: payload, health } = _settings;
-    const alerts = payload ? [...payload.alerts] : [];
+    const serverAlerts = payload?.alerts || [];
+    const attention = collectorAttention(serverAlerts, credentialForecasts(health));
+    const alerts = serverAlerts.filter(a => !isCollectorProblem(a) || attention.get(a.platform)?.alert === a);
     const unavailable = payload === null || health === null;
     const unavailableHtml = unavailable ? `<div class="notify-empty">${t('app.bell.unavailable_text')}</div>` : '';
-    // Keep forecasts distinct from observed failures and off the server's list.
-    const forecastPlatforms = new Set(alerts.filter(isCollectorFailure).map(a => a.platform));
-    for (const row of credentialForecasts(health)) {
-      if (forecastPlatforms.has(row.service)) continue;
+    for (const { forecast: row } of attention.values()) {
+      if (!row) continue;
       alerts.push({
         kind: 'collector',
         category: 'expiring',
@@ -7778,12 +7798,8 @@ const CP = (() => {
         const isStall = a.kind === 'stall';
         // An app image update that was undone, failed or waits (app/image_updates.py): see the Fleet page.
         const isImageUpdate = a.kind === 'image_update';
-        // The failure TAXONOMY (CashPilot-5bdm). Only 'auth' means "your
-        // credential needs replacing"; a transient provider outage self-heals
-        // and a shape change is our bug, so pointing the user at their
-        // credential for either teaches them the one alert that DOES need
-        // them is ignorable. Absent means unknown — the button stays, because
-        // unknown might be an auth failure the collector could not classify.
+        // The collector category supplies the message and icon. The shared
+        // reduction supplies the action for the winning collector problem.
         const category = a.category || '';
         const isTransient = category === 'transient';
         const isShape = category === 'shape';
@@ -7810,7 +7826,10 @@ const CP = (() => {
           : isShape ? t('app.bell.s.shape')
           : '';
         const muted = isNotice || isTransient || isWaiting;
-        const showFix = !isPayout && !isNotice && !isTransient && !isShape && _isOwner && !isContainer && !isMissing && !isDisabled && !isActivity && !isProxyCap && !isStall && !isImageUpdate && !isProxied && !isDocker;
+        const collectorAction = isCollectorProblem(a) ? attention.get(a.platform)?.action : null;
+        const showFix = !isPayout && !isNotice && !isTransient && !isShape && _isOwner
+          && !isContainer && !isMissing && !isActivity && !isProxyCap && !isStall && !isImageUpdate && !isProxied && !isDocker
+          && (collectorAction === 'credentials' || collectorAction === null);
         const key = pollKey(a.kind || 'collector', a.focus_id ?? a.platform, isExpiring ? 'forecast' : '');
         return `
         <div class="notify-item" data-poll-key="${key}" data-platform="${escapeHtml(a.platform)}" data-kind="${escapeHtml(a.kind || 'collector')}"${category ? ` data-category="${escapeHtml(category)}"` : ''}>
@@ -7823,6 +7842,7 @@ const CP = (() => {
             ${notifyDevicesHtml(a)}
           </div>
           ${showFix ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(a.platform)}">${isAuth ? t('app.bell.fix_credential') : t('app.credh.update')}</button>` : ''}
+          ${collectorAction === 'dashboard' ? `<a class="btn btn-ghost btn-sm" href="/">${t('app.es.open_dashboard')}</a>` : ''}
           ${isDocker ? `<a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` : ''}
           ${isImageUpdate ? `<a class="btn btn-ghost btn-sm" href="/fleet#fleet-updates">${t('app.open')}</a>` : ''}
         </div>

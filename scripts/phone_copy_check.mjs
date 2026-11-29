@@ -30,14 +30,15 @@ const document = {getElementById: id => (id === 'attention-list' ? list : id ===
 
 const run = new Function(
   'document', 'escapeHtml', 'api', 'fmtTimestamp',
-  `let _attentionSeq = 0; let _attentionDrawSeq = 0; let _attentionReads = 0; let _attentionLatestAlerts = null; let _attentionLatestRead = 0; let _attentionDrawnKey = null; let _attentionDrawnRead = 0; let _canWrite = true; let _isOwner = false;
+  `let _attentionSeq = 0; let _attentionDrawSeq = 0; let _attentionReads = 0; let _attentionLatestAlerts = null; let _attentionLatestRead = 0; const _attentionAlertMarkup = new WeakMap(); let _attentionDrawnRead = 0; let _canWrite = true; let _isOwner = false;
    const _attentionCount = {problems: 0, payouts: 0};
    function updateAttentionSummary() {}
    ${grab('function instanceState')}
    ${maybe('function copyState')}
    ${maybe('function copyWords')}
    ${grab('function renderPlacement')}
-   ${grab('function attentionAlertsKey')}
+   ${grab('function attentionAlertItems')}
+   ${grab('function attentionItemHtml')}
    const _pollMarkup = new WeakMap();
    ${grab('function pollKey')}
    ${grab('function pollControlKey')}

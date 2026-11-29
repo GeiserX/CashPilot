@@ -305,9 +305,9 @@ class TestTheAttentionBlock:
         }
         health = [{"service": "alpha", "field": "token", "status": "likely_expired", "age_hours": 1}]
         out = _run("settingsOverview", {**_LOADED, "alerts": alerts, "health": health})
-        failed = [r for r in out["rows"] if r["what"] == "2 collectors failed their last run"]
-        assert len(failed) == 1, "an image update is not a collector"
-        assert "beta" in failed[0]["why"] and "alpha" in failed[0]["why"]
+        failed = [r for r in out["rows"] if r["what"] == "1 collector failed its last run"]
+        assert len(failed) == 2, "an image update is not a collector"
+        assert "beta" in failed[0]["why"] and "alpha" in failed[1]["why"]
         assert not any("alpha login" in r["what"] for r in out["rows"]), "the failure is the row, as in the bell"
 
     @pytest.mark.parametrize("status", ["expiring_soon", "likely_expired"])

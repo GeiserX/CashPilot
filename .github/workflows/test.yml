@@ -200,9 +200,9 @@ jobs:
       - name: Install dependencies
         run: uv sync --frozen --extra dev
 
-      # Real browser, real Fleet page (the demo UI) with long box names, URLs
-      # and slugs added. Fails if /fleet scrolls sideways anywhere from 320 to
-      # 2560 px. Exits 2, never 0, when Chrome or the UI cannot be reached.
+      # The real demo UI with long Fleet names and Settings disclosures open.
+      # Fails on sideways scroll or clipped controls from 320 to 2560 px.
+      # Exits 2, never 0, when Chrome or the UI cannot be reached.
       # Once per theme in app/themes.json: a theme changes borders and fills,
       # never sizes, and this proves it for each one.
       - name: Pages fit their window in every theme (real browser)
