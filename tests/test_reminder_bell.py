@@ -462,6 +462,7 @@ const api = async path => {
 const fns = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite',
   `let _attentionReads = 0;
    let _bellReads = 0;
+   let _bellDrawn = 0;
    const DOCKER_LOST_DOC = 'https://example.invalid/doc';
    function refreshAttentionOnAlertChange() { return null; }
    function notifyDevicesHtml() { return ''; }
@@ -471,7 +472,11 @@ const fns = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite
    ${grab('async function loadCollectorAlerts')}
    return { loadCollectorAlerts, obligationWhen };`)(document, escapeHtml, api, input.owner, input.write);
 const loads = (input.answers || [null]).map(() => fns.loadCollectorAlerts());
-Promise.all(loads).then(() => console.log(JSON.stringify({
+// input.snapshotAt: what the bell showed at that time, while a slower read is still out.
+let snapshot = null;
+if (input.snapshotAt) setTimeout(() => { snapshot = nodes['notify-list'].innerHTML; }, input.snapshotAt);
+Promise.all(loads).then(() => new Promise(resolve => setTimeout(resolve, input.snapshotAt ? 1 : 0))).then(() => console.log(JSON.stringify({
+  snapshot,
   html: nodes['notify-list'].innerHTML,
   badge: nodes['notify-badge'].textContent,
   grey: nodes['notify-badge'].style.background,
@@ -506,7 +511,7 @@ TAX = {
 }
 
 
-def _render(alerts, owner=True, write=True, answers=None, item=None, stale=False, collected=True):
+def _render(alerts, owner=True, write=True, answers=None, item=None, stale=False, collected=True, snapshot_at=None):
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
@@ -519,6 +524,7 @@ def _render(alerts, owner=True, write=True, answers=None, item=None, stale=False
             "item": item,
             "stale": stale,
             "collected": collected,
+            "snapshotAt": snapshot_at,
         }
     )
     out = subprocess.run(
@@ -586,6 +592,16 @@ class TestBellRenderer:
         out = _render(None, answers=[{"alerts": [DEADLINE], "delay": 80}, {"alerts": [TAX], "delay": 0}])
         assert "Income for taxes" in out["html"]
         assert "Claim your Acme tokens" not in out["html"]
+
+    def test_a_read_slower_than_the_poll_still_draws(self):
+        """The next poll starts before the slow answer: nothing newer has drawn, so it draws."""
+        out = _render(
+            None,
+            answers=[{"alerts": [DEADLINE], "delay": 50}, {"alerts": [TAX], "delay": 400}],
+            snapshot_at=200,
+        )
+        assert "Claim your Acme tokens" in out["snapshot"], out["snapshot"]
+        assert "Income for taxes" in out["html"] and "Claim your Acme tokens" not in out["html"]
 
     def test_control_reads_in_order_draw_the_newest(self):
         out = _render(None, answers=[{"alerts": [DEADLINE], "delay": 0}, {"alerts": [TAX], "delay": 80}])

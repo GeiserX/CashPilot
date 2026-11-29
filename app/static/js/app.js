@@ -6943,7 +6943,10 @@ const CP = (() => {
 
   // Bell reads have their own number: Done reloads the bell while the 60 s poll
   // may still be in flight, and the older answer must not redraw the item back.
+  // An answer is dropped only when a newer read has already drawn the bell, so
+  // a server slower than the poll still updates it.
   let _bellReads = 0;
+  let _bellDrawn = 0;
   async function loadCollectorAlerts() {
     const container = document.getElementById('topbar-notifications');
     const badge = document.getElementById('notify-badge');
@@ -6966,7 +6969,8 @@ const CP = (() => {
         api('/api/collector-alerts'),
         api('/api/credentials/health').catch(() => []),
       ]);
-      if (bellRead !== _bellReads) return;
+      if (bellRead < _bellDrawn) return;
+      _bellDrawn = bellRead;
       const alerts = payload.alerts || [];
       refreshAttentionOnAlertChange(alerts, read);
       for (const row of (Array.isArray(health) ? health : [])) {
@@ -7118,7 +7122,8 @@ const CP = (() => {
       `;
       }).join('');
     } catch {
-      if (bellRead !== _bellReads) return;
+      if (bellRead < _bellDrawn) return;
+      _bellDrawn = bellRead;
       // The bell's own fetch failed — this is unknown, not healthy. Show a
       // neutral/muted indicator rather than hiding the badge (which would
       // read as "all collectors healthy").
