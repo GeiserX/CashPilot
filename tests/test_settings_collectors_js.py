@@ -68,7 +68,7 @@ function makeContainer() {
 }
 const container = makeContainer();
 const elements = {};
-const el = id => (elements[id] ||= { id, hidden: false, textContent: '', innerHTML: '', className: '',
+const el = id => (elements[id] ||= { id, hidden: false, textContent: '', innerHTML: '', className: '', style: {},
   classes: new Set(), classList: { toggle(c, on) { on ? elements[id].classes.add(c) : elements[id].classes.delete(c); } } });
 global.document = {
   readyState: 'complete', cookie: '',
@@ -94,9 +94,18 @@ const deferred = {};
 const updateInfo = [];
 const notes = [];
 const toasts = [];
+// When set, a read answers only when the test says so, with what the server held when it was asked.
+let deferConfig = false;
+const configWaits = [];
+let deferHealth = false;
+const healthWaits = [];
 async function api(url, opts = {}) {
   if (url === '/api/config' && opts.method === 'POST') { posted.push(opts.body.data); Object.assign(config, opts.body.data); return {}; }
-  if (url === '/api/config') return JSON.parse(JSON.stringify(config));
+  if (url === '/api/config') {
+    const snap = JSON.parse(JSON.stringify(config));
+    return deferConfig ? new Promise(r => configWaits.push(() => r(snap))) : snap;
+  }
+  if (url === '/api/credentials/health') return deferHealth ? new Promise(r => healthWaits.push(r)) : [];
   if (url === '/api/collectors/meta') { if (meta === null) throw new Error('down'); return meta; }
   if (url === '/api/workers') return [{ id: 1, name: 'box-a' }, { id: 2, name: 'box-b' }];
   if (url.startsWith('/api/update-info')) return new Promise(r => { deferred[url] = r; });
@@ -109,6 +118,7 @@ const render = cut('  function renderSettingsOverview()', '  // The index: which
 const collectors = cut('  function collectorHtml(', '  async function clearServiceCredentials');
 const update = cut('  let updateCardWorkerId = null;', '  // The URL comes from the worker');
 const failure = cut('  function settingsLoadFailureMessage(', '  function settingsPanelsFailed(');
+const health = cut('  async function loadCredentialHealth()', '  // --- The Settings overview: attention block');
 const body = `
   const _isOwner = true;
   const _settings = {};
@@ -118,7 +128,8 @@ const body = `
   const settingsNote = (part, value) => notes.push([part, value]);
   const toast = (msg, kind) => toasts.push([msg, kind]);
   const openCollectorSection = () => {};
-  const loadCredentialHealth = () => {};
+  let _healthReads = 0;
+  const credentialHealthHtml = rows => rows.map(r => r.service).join(',');
   const onlineDeployWorkers = w => w;
   const isDesktopWorker = () => false;
   const renderUpdateCard = info => updateInfo.push(info.tag);
@@ -129,13 +140,14 @@ const body = `
     renderCollectors(m, c);
   }
   ${failure}
+  ${health}
   ${earner}
   ${overview}
   ${render}
   ${collectors}
   ${update}
   return { renderCollectors, saveCollectorCredentials, loadUpdateCard, selectUpdateWorker,
-    renderSettingsOverview, settingsOverview, settings: _settings };
+    renderSettingsOverview, settingsOverview, loadCredentialHealth, settings: _settings };
 `;
 const cp = new Function('t', 'escapeHtml', 'api', 'notes', 'toasts', 'updateInfo', body)(window.t, escapeHtml, api, notes, toasts, updateInfo);
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
@@ -156,6 +168,52 @@ const scenarios = {
     await settle();
     return { posted, alpha: field('alpha_email').value, beta: field('beta_email').value,
       betaOpen: card('collector-beta').open, alphaInFold: !!field('alpha_email').closest('#collectors-more') };
+  },
+  async a_list_that_fails_on_refresh_keeps_the_cards() {
+    meta = [
+      { slug: 'alpha', name: 'Alpha', fields: [{ key: 'alpha_email', label: 'Email', required: true }] },
+      { slug: 'beta', name: 'Beta', fields: [{ key: 'beta_email', label: 'Email', required: true }] },
+    ];
+    cp.renderCollectors(meta, config);
+    field('alpha_email').value = 'a@example.com';
+    field('beta_email').value = 'typed-but-not-saved';
+    meta = null;
+    await cp.saveCollectorCredentials('alpha');
+    await settle();
+    return { cards: container.details.filter(d => (d.id || '').startsWith('collector-')).length,
+      beta: field('beta_email') ? field('beta_email').value : null, failText: container.innerHTML.includes('text-fail'),
+      toasts: toasts.map(x => x[1]) };
+  },
+  async an_older_refresh_never_draws_over_a_newer_one() {
+    meta = [
+      { slug: 'alpha', name: 'Alpha', fields: [{ key: 'alpha_email', label: 'Email', required: true }] },
+      { slug: 'beta', name: 'Beta', fields: [{ key: 'beta_email', label: 'Email', required: true }] },
+    ];
+    cp.renderCollectors(meta, config);
+    deferConfig = true;
+    field('alpha_email').value = 'a@example.com';
+    await cp.saveCollectorCredentials('alpha');
+    field('beta_email').value = 'b@example.com';
+    await cp.saveCollectorCredentials('beta');
+    await settle();
+    configWaits[1]();
+    await settle();
+    configWaits[0]();
+    await settle();
+    return { alpha: field('alpha_email').value, beta: field('beta_email').value,
+      betaDefault: field('beta_email').defaultValue };
+  },
+  async an_older_health_read_never_draws_over_a_newer_one() {
+    deferHealth = true;
+    cp.loadCredentialHealth();
+    cp.loadCredentialHealth();
+    await settle();
+    healthWaits[1]([{ service: 'newer', field: 'token', status: 'likely_expired' }]);
+    await settle();
+    healthWaits[0]([{ service: 'older', field: 'token', status: 'likely_expired' }]);
+    await settle();
+    return { body: document.getElementById('credential-health-body').innerHTML,
+      health: notes.filter(n => n[0] === 'health').map(n => n[1].map(r => r.service)) };
   },
   async optional_only_value_is_set_up() {
     meta = [
@@ -187,7 +245,7 @@ const scenarios = {
     for (const [name, rows] of [['no_rows', []], ['rows', ['x']]]) {
       Object.keys(cp.settings).forEach(k => delete cp.settings[k]);
       Object.assign(cp.settings, { collectors: { meta: [], config: {} }, health: [], identities: [], key: null,
-        earners: [], update: false });
+        earners: [], update: false, alerts: { collected: true, last_run_age_seconds: 5, alerts: [] } });
       if (rows.length) {
         cp.settings.identities = null;
         cp.settings.key = { source: 'data', outside: false, removable: false };
@@ -228,6 +286,74 @@ def _run(scenario: str):
     return result["out"]
 
 
+_IMPORT_HARNESS = r"""
+const fs = require('fs');
+const [importPath, i18nPath, enPath, setJson] = process.argv.slice(-4);
+global.window = { CP_I18N: { lang: 'en', dir: 'ltr', messages: JSON.parse(fs.readFileSync(enPath, 'utf8')) } };
+global.navigator = { languages: ['en'], language: 'en' };
+global.document = { readyState: 'complete', querySelectorAll: () => [], cookie: '' };
+new Function(fs.readFileSync(i18nPath, 'utf8'))();
+global.t = window.t;
+const elements = {};
+const stub = id => (elements[id] ||= { id, hidden: false, textContent: '', innerHTML: '', value: '', files: [],
+  disabled: false, style: {}, classList: { toggle() {}, add() {}, remove() {} }, querySelectorAll: () => [],
+  querySelector: () => null, setAttribute() {}, removeAttribute() {} });
+stub('import-paste').value = 'EMAIL=you@example.com';
+stub('import-source').value = 'sample-tool';
+global.document = {
+  readyState: 'complete', cookie: '',
+  getElementById: stub,
+  addEventListener() {},
+  querySelectorAll: sel => (sel === '.import-pick:checked' ? [{ dataset: { importSlug: 'alpha' } }] : []),
+  querySelector: () => null,
+};
+global.TextEncoder = TextEncoder;
+const refreshed = [];
+global.CP = {
+  async api(url) {
+    if (url === '/api/import/preview') return { source: 'sample-tool', source_name: 'Sample', rows: [], notices: [] };
+    if (url === '/api/import/apply') return { saved: ['alpha'], collectors_set: JSON.parse(setJson) };
+    if (url === '/api/import/drafts') return [];
+    if (url === '/api/workers') return [];
+    throw new Error(`unexpected ${url}`);
+  },
+  toast() {}, settingsNote() {}, inlineConfirm: async () => true,
+  loadCollectors() { refreshed.push('collectors'); },
+};
+new Function(fs.readFileSync(importPath, 'utf8'))();
+(async () => {
+  await window.importPreview();
+  await window.importApply();
+  for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
+  console.log(JSON.stringify({ out: { refreshed, status: elements['import-apply-status'] && elements['import-apply-status'].textContent } }));
+})().catch(err => console.log(JSON.stringify({ error: String(err && err.stack || err) })));
+"""
+
+
+def _run_import(collectors_set: list[str]):
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    out = subprocess.run(
+        [
+            node,
+            "-e",
+            _IMPORT_HARNESS,
+            str(ROOT / "app/static/js/import.js"),
+            str(ROOT / "app/static/js/i18n.js"),
+            str(ROOT / "app/i18n/en.json"),
+            json.dumps(collectors_set),
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    result = json.loads(out.stdout)
+    assert "error" not in result, result
+    return result["out"]
+
+
 class TestSavingOneCollector:
     def test_it_keeps_what_was_typed_in_the_others(self):
         out = _run("save_keeps_the_other_cards")
@@ -236,6 +362,26 @@ class TestSavingOneCollector:
         assert out["betaOpen"], "saving Alpha closed the Beta card"
         assert out["alpha"] == "a@example.com"
         assert not out["alphaInFold"], "a saved collector moves out of Not set up"
+
+
+class TestARefreshAfterASave:
+    def test_a_list_that_fails_keeps_every_card_and_what_was_typed(self):
+        out = _run("a_list_that_fails_on_refresh_keeps_the_cards")
+        assert out["cards"] == 2 and not out["failText"], "the refresh wiped the cards"
+        assert out["beta"] == "typed-but-not-saved"
+        assert "error" in out["toasts"], "the failure is said in a toast"
+
+    def test_an_older_answer_never_draws_over_a_newer_one(self):
+        out = _run("an_older_refresh_never_draws_over_a_newer_one")
+        assert out["alpha"] == "a@example.com"
+        assert out["beta"] == "b@example.com" and out["betaDefault"] == "b@example.com", (
+            "the older refresh put back Beta's old value, and saving Beta again would send it"
+        )
+
+    def test_an_older_health_read_never_draws_over_a_newer_one(self):
+        out = _run("an_older_health_read_never_draws_over_a_newer_one")
+        assert out["body"] == "newer"
+        assert out["health"] == [["newer"]]
 
 
 class TestTheFold:
@@ -270,3 +416,13 @@ class TestAFailedCheck:
         beside = out["rows"]
         assert not beside["clearHidden"], "a failed check is said beside the rows too"
         assert beside["clear"] == "Some checks could not load. Reload the page to try again."
+
+
+class TestAnImportThatStoresLogins:
+    def test_it_refreshes_the_collectors(self):
+        out = _run_import(["alpha"])
+        assert out["status"], "the apply finished"
+        assert out["refreshed"] == ["collectors"]
+
+    def test_an_import_with_no_logins_leaves_them(self):
+        assert _run_import([])["refreshed"] == []

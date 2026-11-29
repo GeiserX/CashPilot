@@ -4635,6 +4635,18 @@
     "text": "CashPilot could not read {names}. The bell lists the errors.",
     "source": "000000000000"
   },
+  "app.set.attn.coll_none": {
+    "text": "No collector set up yet",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_none_do": {
+    "text": "Add a login",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_none_why": {
+    "text": "CashPilot shows earnings only for the services whose logins you add here.",
+    "source": "000000000000"
+  },
   "app.set.attn.coll_partial": {
     "text": "{n, plural, one {# collector misses a value} other {# collectors miss a value}}",
     "source": "000000000000"
@@ -4721,6 +4733,14 @@
   },
   "app.set.attn.partial": {
     "text": "Some checks could not load. Reload the page to try again.",
+    "source": "000000000000"
+  },
+  "app.set.attn.run_failed": {
+    "text": "The last collection run failed",
+    "source": "000000000000"
+  },
+  "app.set.attn.run_failed_why": {
+    "text": "No service was read in that run. The server log says why.",
     "source": "000000000000"
   },
   "app.set.attn.update": {
@@ -4857,6 +4877,10 @@
   },
   "app.set.tag.soon": {
     "text": "Soon",
+    "source": "000000000000"
+  },
+  "app.set.tag.start": {
+    "text": "Start",
     "source": "000000000000"
   },
   "app.settings.load_failed": {

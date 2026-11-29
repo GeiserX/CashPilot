@@ -193,6 +193,8 @@
       const res = await CP.api('/api/import/apply', { method: 'POST', body: { ...sent, slugs, extra } });
       CP.toast(t('import.apply.imported', { n: res.saved.length }), 'success');
       await loadDrafts();
+      // Logins the import stored change the collector cards and the overview.
+      if ((res.collectors_set || []).length) CP.loadCollectors();
       if (sent !== lastRequest) return;
       setStatus('import-apply-status', t('import.apply.saved', { n: res.saved.length }));
       if (res.saved.length) setTrack(3);
