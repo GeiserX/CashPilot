@@ -5672,9 +5672,13 @@ const CP = (() => {
   // "Configured" with only the email set — while the server's own
   // make_collectors skipped it for the missing one, so it silently never
   // collected. The badge asserted the opposite of what was happening.
-  function collectorState(col, config) {
+  function collectorFieldSet(f, config) {
     const secrets = (config && config._secrets) || {};
-    const isSet = f => (f.secret ? !!secrets[f.key] : !!String((config || {})[f.key] || '').trim());
+    return f.secret ? !!secrets[f.key] : !!String((config || {})[f.key] || '').trim();
+  }
+
+  function collectorState(col, config) {
+    const isSet = f => collectorFieldSet(f, config);
     const required = col.fields.filter(f => f.required);
     const setCount = required.filter(isSet).length;
     if (required.length > 0 && setCount === required.length) return 'configured';
@@ -5705,9 +5709,27 @@ const CP = (() => {
       if (set) fine.push(t('app.set.fine.coll', { n: set, total: coll.meta.length }));
     }
 
+    // The bell's own reading, so this page cannot say all is well while the
+    // bell shows failures. A login the health card already flags gets no
+    // second row here.
     const alerts = s.alerts;
+    const flagged = new Set((Array.isArray(s.health) ? s.health : [])
+      .filter(r => r.status === 'likely_expired' || r.status === 'expiring_soon').map(r => r.service));
     if (alerts) {
-      if (alerts.collected) fine.push(settingsAgo(alerts.last_run_age_seconds));
+      const failing = (alerts.alerts || []).filter(a => (a.kind || 'collector') === 'collector' && !flagged.has(a.platform));
+      if (failing.length) {
+        const names = joinAnd(failing.map(a => _collectorNames[a.platform] || a.platform));
+        rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_failed', { n: failing.length }),
+          why: t('app.set.attn.coll_failed_why', { names }),
+          label: t('app.set.attn.coll_failed_do'), href: `#collector-${failing[0].platform}`, open: failing[0].platform });
+      }
+      if (alerts.collection_stale) {
+        rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_stale'),
+          why: `${settingsAgo(alerts.last_run_age_seconds)}. ${t('app.set.attn.coll_stale_why')}`,
+          label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
+      } else if (alerts.collected) {
+        fine.push(settingsAgo(alerts.last_run_age_seconds));
+      }
     }
 
     const health = s.health;
@@ -5807,6 +5829,9 @@ const CP = (() => {
           why: t('app.set.attn.update_why', { box, current, latest }), label: t('app.es.go_updates'), href: '#set-about' });
       } else if (up.info.behind) {
         say('set-about', t('app.set.about.behind'), 'warn');
+      } else if (latest && (up.boxes || 1) > 1) {
+        // Only the box picked in About was checked, so this is no claim about the others.
+        say('set-about', t('app.set.about.each', { box }));
       } else if (latest) {
         say('set-about', t('app.set.about.ok', { box }), 'ok');
         fine.push(t('app.set.fine.update', { box, version: current }));
@@ -5857,9 +5882,11 @@ const CP = (() => {
     if (block) block.classList.toggle('attention-quiet', !o.rows.length);
     const clear = document.getElementById('settings-attn-clear');
     if (clear) {
-      // "Nothing needs your attention" only once every check has answered.
-      clear.hidden = !!o.rows.length || !o.done;
+      // "Nothing needs your attention" only once every check has answered and
+      // none failed. A failed check is said even beside rows: they are not all.
+      clear.hidden = !o.done || (!!o.rows.length && !o.failed);
       clear.textContent = o.failed ? t('app.set.attn.partial') : t('app.set.attn.clear');
+      clear.classList.toggle('attn-partial', !!o.failed);
     }
     const fine = document.getElementById('settings-attn-fine');
     if (fine) {
@@ -5869,7 +5896,9 @@ const CP = (() => {
     }
     const attn = o.rows.length
       ? { text: t('app.set.idx.to_fix', { n: o.rows.length }), tone: 'warn' }
-      : (o.done ? { text: t('app.set.idx.nothing'), tone: 'ok' } : { text: '', tone: '' });
+      : !o.done ? { text: '', tone: '' }
+        : o.failed ? { text: t('app.set.idx.partial'), tone: 'warn' }
+          : { text: t('app.set.idx.nothing'), tone: 'ok' };
     const all = { ...o.status, 'set-attention': attn };
     document.querySelectorAll('[data-idx-status]').forEach(el => {
       const st = all[el.dataset.idxStatus];
@@ -6000,14 +6029,15 @@ const CP = (() => {
       const [config, envInfo, collectorsMeta] = await Promise.all([
         api('/api/config'),
         api('/api/env-info').catch(() => []),
-        api('/api/collectors/meta').catch(() => []),
+        api('/api/collectors/meta').catch(() => null),
       ]);
       renderEnvVars(envInfo, config);
       renderCollectors(collectorsMeta, config);
       loadCredentialHealth();
     } catch (err) {
       // Say what happened. /api/env-info and /api/collectors/meta each carry
-      // their own .catch, so the only call that can reject is /api/config —
+      // their own .catch (a failed meta arrives as null, and renderCollectors
+      // says so), so the only call that can reject is /api/config —
       // and its rejection aborts the whole Promise.all before either render
       // runs. Both panels then keep the template's "Loading..." forever, and
       // this catch used to be empty, so nothing ever corrected it: an expired
@@ -6829,6 +6859,9 @@ const CP = (() => {
   async function loadUpdateCard() {
     const container = document.getElementById('update-card-container');
     if (!container) return;
+    // The box this answer is for. A newer pick replaces it while the request
+    // runs, and a late answer must not land under the new box's name.
+    let asked = updateCardWorkerId;
     try {
       const workers = await api('/api/workers').catch(() => []);
       // Only Docker workers answer /api/update-info; a Desktop updates itself and a phone has no URL.
@@ -6838,12 +6871,16 @@ const CP = (() => {
         settingsNote('update', false);
         return;
       }
+      if (asked !== updateCardWorkerId) return;
       if (!online.some(w => w.id === updateCardWorkerId)) updateCardWorkerId = online[0].id;
-      const info = await api(`/api/update-info?worker_id=${updateCardWorkerId}`);
+      asked = updateCardWorkerId;
+      const info = await api(`/api/update-info?worker_id=${asked}`);
+      if (asked !== updateCardWorkerId) return;
       renderUpdateCard(info, online);
-      const box = online.find(w => w.id === updateCardWorkerId);
-      settingsNote('update', { info, box: box ? (box.name || t('app.dep.worker_id', { id: box.id })) : '' });
+      const box = online.find(w => w.id === asked);
+      settingsNote('update', { info, box: box ? (box.name || t('app.dep.worker_id', { id: box.id })) : '', boxes: online.length });
     } catch (err) {
+      if (asked !== updateCardWorkerId) return;
       // The card must render something honest even with the worker down — the
       // rest of the settings page is still usable.
       const detail = (err && err.message) ? err.message : '';
@@ -7111,20 +7148,44 @@ const CP = (() => {
     return `<div class="collectors-grid"><div class="collectors-col">${left}</div><div class="collectors-col">${right}</div></div>`;
   }
 
-  function renderCollectors(meta, config) {
+  // The first render opens the collector a link such as /settings#collector-ocean
+  // names. A refresh after a save must not open it again.
+  let _collectorsRendered = false;
+
+  // opts.skip: the card just saved or cleared, which shows what is stored now.
+  function renderCollectors(meta, config, opts = {}) {
     const container = document.getElementById('collectors-container');
     if (!container) return;
     _collectorNames = Object.fromEntries((meta || []).map(col => [col.slug, col.name]));
     const head = document.getElementById('collectors-setup-head');
+    if (!Array.isArray(meta)) {
+      // The list did not load. An empty list would read as "no collectors".
+      container.innerHTML = `<p class="text-fail">${escapeHtml(settingsLoadFailureMessage())}</p>`;
+      if (head) head.textContent = '';
+      settingsNote('collectors', null);
+      return;
+    }
     if (!meta.length) {
       container.innerHTML = `<p class="block-empty">${t('app.coll.none')}</p>`;
       if (head) head.textContent = '';
       settingsNote('collectors', { meta: [], config });
       return;
     }
+    // What was typed and opened, so redrawing after a save of one card keeps
+    // the others as the person left them.
+    const typed = {};
+    container.querySelectorAll('.collector-input').forEach(input => {
+      if (opts.skip && input.closest(`#collector-${CSS.escape(opts.skip)}`)) return;
+      if (input.value !== input.defaultValue) typed[input.dataset.config] = input.value;
+    });
+    const opened = new Set(Array.from(container.querySelectorAll('details[open][id]'), d => d.id));
+    const hadFold = !!container.querySelector('#collectors-more');
     const states = meta.map(col => ({ col, state: collectorState(col, config) }));
-    const setUp = states.filter(x => x.state !== 'none');
-    const notSet = states.filter(x => x.state === 'none');
+    // A card with any value stored, an optional one too, is set up for the
+    // fold. Storj's one field is optional.
+    const inSetUp = x => x.state !== 'none' || x.col.fields.some(f => collectorFieldSet(f, config));
+    const setUp = states.filter(inSetUp);
+    const notSet = states.filter(x => !inSetUp(x));
     if (head) head.innerHTML = setUp.length ? `${t('app.set.coll.set_up')} <span class="count">${setUp.length}</span>` : '';
     let html = setUp.length ? collectorsGridHtml(setUp.map((x, i) => collectorHtml(x.col, config, x.state, i))) : '';
     if (notSet.length) {
@@ -7136,11 +7197,35 @@ const CP = (() => {
       </details>`;
     }
     container.innerHTML = html;
+    container.querySelectorAll('.collector-input').forEach(input => {
+      if (Object.prototype.hasOwnProperty.call(typed, input.dataset.config)) input.value = typed[input.dataset.config];
+    });
+    container.querySelectorAll('details[id]').forEach(d => {
+      if (opened.has(d.id)) d.open = true;
+      else if (hadFold && d.id === 'collectors-more') d.open = false;
+    });
     settingsNote('collectors', { meta, config });
     if (Array.isArray(_settings.health)) markCollectorExpiry(_settings.health);
     // A link such as /settings#collector-ocean (the setup wizard's) opens that collector.
-    if (/^#collector-[a-z0-9-]+$/.test(location.hash)) {
+    if (!_collectorsRendered && /^#collector-[a-z0-9-]+$/.test(location.hash)) {
       openCollectorSection(location.hash.slice('#collector-'.length), { instant: true });
+    }
+    _collectorsRendered = true;
+  }
+
+  // After a save or a clear: the collectors and the health they feed, never
+  // the whole page. loadSettings redrew every card and lost what was typed.
+  async function loadCollectors(skip) {
+    try {
+      const [config, meta] = await Promise.all([
+        api('/api/config'),
+        api('/api/collectors/meta').catch(() => null),
+      ]);
+      renderCollectors(meta, config, { skip });
+      loadCredentialHealth();
+    } catch (err) {
+      // Keep the cards as they are; the save itself already went through.
+      toast(settingsLoadFailureMessage(err), 'error');
     }
   }
 
@@ -7179,7 +7264,8 @@ const CP = (() => {
     try {
       await api('/api/config', { method: 'POST', body: { data } });
       toast(t('app.coll.saved'), 'success');
-      loadSettings();
+      if (document.getElementById('collectors-container')) loadCollectors(slug);
+      else loadSettings();
     } catch (err) {
       toast(t('app.save_failed', { error: err.message }), 'error');
     }
@@ -7199,7 +7285,8 @@ const CP = (() => {
       // The caller used to close the modal in a second inline call; folded in
       // here so the button declares one action rather than two.
       closeModal('cred-modal');
-      loadSettings();
+      if (document.getElementById('collectors-container')) loadCollectors(slug);
+      else loadSettings();
     } catch (err) {
       toast(t('app.coll.clear_failed', { error: err.message }), 'error');
     }

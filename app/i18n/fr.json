@@ -4603,6 +4603,10 @@
     "text": "Newer series out",
     "source": "000000000000"
   },
+  "app.set.about.each": {
+    "text": "{box} up to date. See About for each box",
+    "source": "000000000000"
+  },
   "app.set.about.ok": {
     "text": "{box} up to date",
     "source": "000000000000"
@@ -4619,6 +4623,18 @@
     "text": "Nothing needs your attention.",
     "source": "000000000000"
   },
+  "app.set.attn.coll_failed": {
+    "text": "{n, plural, one {# collector failed its last run} other {# collectors failed their last run}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_failed_do": {
+    "text": "Check it",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_failed_why": {
+    "text": "CashPilot could not read {names}. The bell lists the errors.",
+    "source": "000000000000"
+  },
   "app.set.attn.coll_partial": {
     "text": "{n, plural, one {# collector misses a value} other {# collectors miss a value}}",
     "source": "000000000000"
@@ -4629,6 +4645,18 @@
   },
   "app.set.attn.coll_partial_why": {
     "text": "CashPilot skips {names} until every required value is set.",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_stale": {
+    "text": "Collection has stopped",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_stale_do": {
+    "text": "Collect now",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_stale_why": {
+    "text": "The last run is long past its schedule, so earnings are not up to date.",
     "source": "000000000000"
   },
   "app.set.attn.earners": {
@@ -4736,7 +4764,7 @@
     "source": "000000000000"
   },
   "app.set.fine.coll": {
-    "text": "{n} of {total} services collecting",
+    "text": "{n} of {total} services set up",
     "source": "000000000000"
   },
   "app.set.fine.ids": {
@@ -4752,7 +4780,7 @@
     "source": "000000000000"
   },
   "app.set.idx.coll": {
-    "text": "{n} of {total} collecting",
+    "text": "{n} of {total} set up",
     "source": "000000000000"
   },
   "app.set.idx.coll_partial": {
@@ -4793,6 +4821,10 @@
   },
   "app.set.idx.nothing": {
     "text": "Nothing to fix",
+    "source": "000000000000"
+  },
+  "app.set.idx.partial": {
+    "text": "Some checks failed",
     "source": "000000000000"
   },
   "app.set.idx.to_fix": {

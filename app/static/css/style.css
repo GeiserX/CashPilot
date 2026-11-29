@@ -2235,6 +2235,7 @@ body.gate { display: flex; flex-direction: column; }
 }
 
 .attn-clear[hidden] { display: none; }
+.attn-clear.attn-partial::before { background: var(--warning); }
 .attn-row .payout-queue-detail { font-size: var(--fs-3); color: var(--text-secondary); margin: 0; }
 .attn-row .payout-queue-platform { font-size: var(--fs-3); }
 .attn-row .num { font-size: var(--fs-2); }
