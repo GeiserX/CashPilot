@@ -158,6 +158,7 @@ def assess_machine(
             "monthly_cost": None,
             "monthly_net": None,
             "break_even_watts": None,
+            "gross_unread": not gross_measured,
             "summary": t("machine_economics.rent_no_rate", name=name),
         }
 

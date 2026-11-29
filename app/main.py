@@ -13359,7 +13359,11 @@ async def api_set_config(
             await database.save_deployment(slug=slug, container_id="", status="external")
             logger.info("Tracking %s from stored credentials (no container deployed by CashPilot)", slug)
 
-    return {"status": "saved"}
+    response = {"status": "saved"}
+    tariff_keys = ("power_price_per_kwh", "electricity_price_per_kwh")
+    if all(sanitized.get(key) == "" for key in tariff_keys) and any(before.get(key) for key in tariff_keys):
+        response["price_cleared"] = "true"
+    return response
 
 
 @app.delete("/api/config/{slug}")

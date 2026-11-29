@@ -1288,6 +1288,19 @@ class TestApiConfig:
         assert resp.status_code == 400
         mock_set.assert_not_called()
 
+    @pytest.mark.parametrize("price_key", ["power_price_per_kwh", "electricity_price_per_kwh"])
+    def test_clearing_a_tariff_reports_a_price_saved_by_another_tab(self, client, price_key):
+        data = {"power_currency": "GBP", "power_price_per_kwh": "", "electricity_price_per_kwh": ""}
+        with (
+            _auth_owner(),
+            patch("app.main.database.set_config_bulk", new_callable=AsyncMock) as save,
+            patch("app.main.database.get_config", new_callable=AsyncMock, side_effect=[{price_key: "0.25"}, data]),
+        ):
+            resp = client.post("/api/config", json={"data": data})
+        assert resp.status_code == 200
+        assert resp.json()["price_cleared"] == "true"
+        save.assert_awaited_once_with(data)
+
     def test_api_set_config(self, client):
         with (
             _auth_owner(),
