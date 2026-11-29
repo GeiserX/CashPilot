@@ -902,6 +902,14 @@ GATE_SLUG = "proxy-gate"
 ISOLATED_SUFFIX = ".own"
 #: The exit status cp-tunnel and cp-inner end with when cp-watch tripped.
 TRIP_EXIT = 86
+#: The resolver an isolated tunnel is created with, the same one cp-inner
+#: sends lookups to (its DNS_TARGET). With no resolver of its own, an engine
+#: before 25.0.5 forwards a lookup from an internal network through the host
+#: when the host's resolver is a loopback address (CVE-2024-29018), from the
+#: box's own address. With one set, every engine forwards from the
+#: container's namespace, which leads only to the gate, even after a copy with
+#: NET_ADMIN flushed cp-inner's rules.
+INNER_DNS = "1.1.1.1"
 
 
 def gate_name(tag: str) -> str:
@@ -1164,7 +1172,7 @@ def start_sidecar(
     if isolated:
         # On its gate's network only, and needing no tunnel device of its own.
         tag = uuid.uuid4().hex[:12]
-        kwargs.update(network=_gate_network(client, tag).name, dns=None, devices=[])
+        kwargs.update(network=_gate_network(client, tag).name, dns=[INNER_DNS], devices=[])
         kwargs["labels"][LABEL_GATE] = tag
         files = {**files, "role": "inner"}
     try:

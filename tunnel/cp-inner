@@ -5,10 +5,19 @@
 # The copy joins this container's network namespace. Its only interface is on
 # an internal Docker network that it shares with one other container, its
 # gate: a cp-tunnel that forwards what arrives there into the proxy and
-# nothing else. So this namespace has no firewall to protect. The copy may
-# hold NET_ADMIN or NET_RAW and change anything here; every packet it sends
-# still reaches only the gate, and the gate's firewall is in the gate's
-# namespace, out of its reach.
+# nothing else. The copy may hold NET_ADMIN or NET_RAW and change anything
+# here; every packet it sends still reaches only the gate, and the gate's
+# firewall is in the gate's namespace, out of its reach.
+#
+# The one other way out is Docker's own resolver at 127.0.0.11, which the
+# daemon answers from outside this namespace. On engines before 25.0.5 (and
+# 23.0.11) it forwarded internet lookups from an internal network through the
+# host when the host's resolver was a loopback address (CVE-2024-29018), so a
+# lookup, or a DNS tunnel, could leave from the box's own address. The worker
+# gives this container an explicit resolver (proxy_tunnel.INNER_DNS), so the
+# daemon forwards from this namespace, which leads only to the gate, on every
+# engine, whatever the copy does to its rules. The rules below also drop what
+# a copy without NET_ADMIN sends to 127.0.0.11 past the redirect of port 53.
 #
 # This script only gives the namespace its way out (a default route to the
 # gate, and DNS sent through it), proves that the exit is not the box's own
@@ -33,8 +42,11 @@ case "$GATE_IP" in *[!0-9.]* | "") die "gate_ip is not an IPv4 address" ;; esac
 DEV=$(ip -4 -o addr show scope global | awk '{print $2; exit}')
 [ -n "$DEV" ] || die "no interface on the gate's network"
 
-# Docker's resolver (127.0.0.11) does not answer for the internet on an
-# internal network, so lookups go to a public resolver, through the gate.
+# Lookups to Docker's resolver go to a public resolver instead, through the
+# gate. Anything else sent to 127.0.0.11 (its real port, found by a scan, or a
+# raw packet put straight onto lo with NET_RAW) is dropped. The redirect runs
+# first, so a lookup on port 53 no longer has 127.0.0.11 as its destination.
+# DNS_TARGET must stay proxy_tunnel.INNER_DNS (tests/test_proxy_tunnel.py).
 cat >/run/cp-inner.nft <<EOF
 table inet cashpilot
 delete table inet cashpilot
@@ -47,6 +59,15 @@ table inet cashpilot {
     chain dns_src {
         type nat hook postrouting priority 100; policy accept;
         oifname "$DEV" ip saddr 127.0.0.0/8 masquerade
+    }
+    chain out {
+        type filter hook output priority 0; policy accept;
+        ip daddr 127.0.0.11 drop
+    }
+    chain in {
+        type filter hook input priority 0; policy accept;
+        ct status dnat accept
+        ip daddr 127.0.0.11 drop
     }
 }
 EOF

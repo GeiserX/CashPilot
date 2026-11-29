@@ -1847,6 +1847,45 @@ class TestTheTunnelEndsWithItsWatchdog:
 _CP_INNER = (Path(__file__).resolve().parent.parent / "tunnel" / "cp-inner").read_text()
 
 
+def _dns_target(script: str) -> str:
+    found = [line.split("=", 1)[1] for line in script.splitlines() if line.startswith("DNS_TARGET=")]
+    assert len(found) == 1, "cp-inner no longer sets DNS_TARGET once"
+    return found[0]
+
+
+def _inner_chain(name: str, script: str = _CP_INNER) -> list[str]:
+    rules = script.split("table inet cashpilot {", 1)[1].split("\nEOF", 1)[0]
+    body = rules.split(f"chain {name} {{", 1)[1].split("\n    }", 1)[0]
+    return [line.strip() for line in body.strip().splitlines()]
+
+
+class TestTheInnerTunnelsResolver:
+    """Docker's resolver is the one way out of an isolated copy's namespace that does not go to its gate.
+
+    An engine before 25.0.5 forwarded a lookup from an internal network through the host when the host's
+    resolver was a loopback address (CVE-2024-29018). The worker creates the inner tunnel with its own resolver
+    (proxy_tunnel.INNER_DNS), and cp-inner sends port 53 there and drops anything else sent to 127.0.0.11.
+    """
+
+    def test_cp_inner_sends_lookups_where_the_worker_points_docker(self):
+        assert _dns_target(_CP_INNER) == proxy_tunnel.INNER_DNS == "1.1.1.1"
+        # Its control: a change of one side alone is caught.
+        assert _dns_target(_CP_INNER.replace("DNS_TARGET=1.1.1.1", "DNS_TARGET=9.9.9.9")) != proxy_tunnel.INNER_DNS
+
+    def test_cp_inner_drops_anything_else_sent_to_dockers_resolver(self):
+        assert _inner_chain("dns")[1:] == [
+            "ip daddr 127.0.0.11 udp dport 53 dnat ip to $DNS_TARGET",
+            "ip daddr 127.0.0.11 tcp dport 53 dnat ip to $DNS_TARGET",
+        ]
+        assert _inner_chain("out") == ["type filter hook output priority 0; policy accept;", "ip daddr 127.0.0.11 drop"]
+        # A raw packet put onto lo skips the output hooks, so input drops it too.
+        assert _inner_chain("in") == [
+            "type filter hook input priority 0; policy accept;",
+            "ct status dnat accept",
+            "ip daddr 127.0.0.11 drop",
+        ]
+
+
 def _run_leave(tmp_path: Path, entrypoint: str, watch: str, tunnel: str = "sleep 30") -> subprocess.CompletedProcess:
     """Run ``leave()`` of ``entrypoint`` as a stop would, with ``watch`` as the running watchdog."""
     start = entrypoint.index("leave() {")
