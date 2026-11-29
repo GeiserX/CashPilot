@@ -348,6 +348,8 @@ def _fake_deploy_raw(docker: FakeDocker):
         name,
         deadline=None,
         on_created=None,
+        start_created=None,
+        retire_replaced=None,
         cap_add=None,
         devices=None,
         volumes=None,
@@ -385,7 +387,12 @@ def _fake_deploy_raw(docker: FakeDocker):
             )
             if on_created is not None:
                 on_created(c.id)
-            c.start()
+            if start_created is None:
+                c.start()
+            else:
+                start_created(c)
+            if old is not None and retire_replaced is not None:
+                retire_replaced(old, c)
         except Exception:
             # As orchestrator._roll_back: the one this deploy created goes by its ID first.
             if c is not None and c.id in docker.by_id:
@@ -395,7 +402,7 @@ def _fake_deploy_raw(docker: FakeDocker):
                 if was_running and not network_mode.startswith("container:"):
                     old.start()
             raise
-        if old is not None:
+        if old is not None and retire_replaced is None:
             # As orchestrator._remove_replaced: a refused removal leaves a leftover only.
             with contextlib.suppress(Exception):
                 old.remove(force=True)
@@ -481,6 +488,13 @@ def test_worker_proxy_deploy_requires_the_approved_id_once(docker, tmp_path, rou
         assert replay.status_code == 409
         assert replay.json()["detail"]["current_container"] == successor
         assert docker.named("cashpilot-honeygain-p3").id == successor
+
+
+def _place_in_staged(earner, tunnel):
+    """Simulate a copy an older worker already moved into its staged tunnel."""
+    earner.attrs["HostConfig"]["NetworkMode"] = f"container:{tunnel.id}"
+    earner.status = "created"
+    earner.starts = 0
 
 
 def _member_ids(docker, tunnel):
@@ -1360,11 +1374,12 @@ class TestBrokenTunnel:
             _deploy(slug)
         proxy_tunnel.stop("repocket", 3)
         old = docker.named("cashpilot-tunnel-p3")
+        held_copy = docker.named("cashpilot-repocket-p3")
         _break_tunnel(docker, old)
         proxy_tunnel.start("honeygain", 3, _socks(), None)
-        (tunnel,) = docker.tunnels()
+        tunnel = docker.named("cashpilot-tunnel-p3")
         assert tunnel.id != old.id and tunnel.name == "cashpilot-tunnel-p3" and tunnel.status == "running"
-        assert _member_ids(docker, tunnel) == ["cashpilot-earnfm-p3", "cashpilot-honeygain-p3", "cashpilot-repocket-p3"]
+        assert _member_ids(docker, tunnel) == ["cashpilot-earnfm-p3", "cashpilot-honeygain-p3"]
         moved = docker.named("cashpilot-honeygain-p3")
         assert moved.status == "running"
         # Recreated from what Docker recorded, hardening included.
@@ -1376,6 +1391,11 @@ class TestBrokenTunnel:
         assert docker.named("cashpilot-earnfm-p3").status == "running"
         assert docker.named("cashpilot-repocket-p3").status != "running"
         assert proxy_tunnel.held() == {"cashpilot-repocket-p3"}
+        assert docker.named(held_copy.name) is held_copy
+        assert _member_ids(docker, old) == [held_copy.name]
+        proxy_tunnel.start("repocket", 3, None, None)
+        assert old.id not in docker.by_id
+        assert held_copy.id not in docker.by_id
 
     def test_a_redeploy_replaces_a_tunnel_docker_cannot_start(self, docker):
         _deploy("honeygain")
@@ -1459,13 +1479,13 @@ class TestMoves:
 
     def test_a_failed_move_puts_the_copy_back_and_leaves_nothing_in_the_way(self, docker):
         old = _three_copies_on_a_broken_tunnel(docker)
+        original = docker.named("cashpilot-m3-p3")
         with _rename_fails_for("cashpilot-m3-p3", RuntimeError("daemon timeout")), pytest.raises(RuntimeError):
             proxy_tunnel.start("m1", 3, _socks(), None)
-        # Every copy back in the old tunnel under its own name; the staged one gone.
-        assert docker.tunnels() == [old]
-        assert _member_ids(docker, old) == ["cashpilot-m1-p3", "cashpilot-m2-p3", "cashpilot-m3-p3"]
-        # And the next start is not blocked by a half-done change.
-        proxy_tunnel.start("m1", 3, _socks(), None)
+        assert docker.named(original.name) is original
+        assert _member_ids(docker, old) == [original.name]
+        assert _member_ids(docker, docker.named("cashpilot-tunnel-p3")) == ["cashpilot-m1-p3", "cashpilot-m2-p3"]
+        _heartbeat()
         (tunnel,) = docker.tunnels()
         assert _member_ids(docker, tunnel) == ["cashpilot-m1-p3", "cashpilot-m2-p3", "cashpilot-m3-p3"]
 
@@ -2196,7 +2216,7 @@ class TestAStuckTunnelChangeIsReported:
             },
         )
         staged.files = {**current.files, **({"proxy_auth": auth} if auth else {})}
-        proxy_tunnel._clone_into(docker, docker.named("cashpilot-m1-p3"), staged, start=False)
+        _place_in_staged(docker.named("cashpilot-m1-p3"), staged)
         return current, staged
 
     def test_a_staged_tunnel_with_no_exit_is_reported_with_the_error(self, docker):
@@ -2288,17 +2308,17 @@ class TestAStuckTunnelChangeIsReported:
         assert current.id not in docker.by_id
         assert _member_ids(docker, staged) == ["cashpilot-m1-p3", "cashpilot-m2-p3"]
 
-    def test_a_working_tunnel_that_tripped_moves_its_running_copies_across_held(self, docker):
+    def test_a_working_tunnel_that_tripped_keeps_its_original_copies_held(self, docker):
         """The worker died mid-move; then the old tunnel tripped while m2 still ran in its namespace."""
         current, staged = self._half_done(docker)
         _tripped(current)
         assert docker.named("cashpilot-m2-p3").status == "running"
         assert proxy_tunnel._finish_staged(docker, staged, current, "cashpilot-tunnel-p3") is staged
-        assert _member_ids(docker, staged) == ["cashpilot-m1-p3", "cashpilot-m2-p3"]
+        assert _member_ids(docker, current) == ["cashpilot-m2-p3"]
         assert "cashpilot-m2-p3" in proxy_tunnel.held()
         assert docker.named("cashpilot-m2-p3").status != "running"
 
-    def test_a_working_tunnel_that_cannot_be_read_moves_its_running_copies_across_held(self, docker):
+    def test_a_working_tunnel_that_cannot_be_read_keeps_its_original_copies_held(self, docker):
         """Only APIError counted as unread: a restarted socket proxy let the trip go unseen."""
         current, staged = self._half_done(docker)
         current.reload = MagicMock(side_effect=requests.exceptions.ConnectionError("socket proxy restarted"))
@@ -2321,12 +2341,12 @@ class TestAStuckTunnelChangeIsReported:
 
         current.stop = tripping_stop
         assert proxy_tunnel._finish_staged(docker, staged, current, "cashpilot-tunnel-p3") is staged
-        assert _member_ids(docker, staged) == ["cashpilot-m1-p3", "cashpilot-m2-p3"]
+        assert _member_ids(docker, current) == ["cashpilot-m2-p3"]
         assert "cashpilot-m2-p3" in proxy_tunnel.held()
         assert docker.named("cashpilot-m2-p3").status != "running"
 
-    def test_a_working_tunnel_that_does_not_stop_moves_its_copies_across_held(self, docker):
-        """Its stop failed, so it still runs and a trip could still land: the copies move held."""
+    def test_a_working_tunnel_that_does_not_stop_keeps_its_original_copies_held(self, docker):
+        """Its stop failed, so it still runs and a trip could still land: the original copies stay held."""
         current, staged = self._half_done(docker)
 
         def refuses(timeout=None):
@@ -2334,12 +2354,12 @@ class TestAStuckTunnelChangeIsReported:
 
         current.stop = refuses
         assert proxy_tunnel._finish_staged(docker, staged, current, "cashpilot-tunnel-p3") is staged
-        assert _member_ids(docker, staged) == ["cashpilot-m1-p3", "cashpilot-m2-p3"]
+        assert _member_ids(docker, current) == ["cashpilot-m2-p3"]
         assert "cashpilot-m2-p3" in proxy_tunnel.held()
         assert docker.named("cashpilot-m2-p3").status != "running"
 
-    def test_a_working_tunnel_whose_state_cannot_be_read_moves_its_copies_across_held(self, docker):
-        """It tripped as it stopped, and the read that would show it failed: the copies move held."""
+    def test_a_working_tunnel_whose_state_cannot_be_read_keeps_its_original_copies_held(self, docker):
+        """It tripped as it stopped, and the read that would show it failed: the original copies stay held."""
         current, staged = self._half_done(docker)
         stale = copy.copy(current)  # docker-py's model: status cached until a reload
 
@@ -2351,11 +2371,11 @@ class TestAStuckTunnelChangeIsReported:
 
         stale.stop, stale.reload = tripping_stop, unreadable
         assert proxy_tunnel._finish_staged(docker, staged, stale, "cashpilot-tunnel-p3") is staged
-        assert _member_ids(docker, staged) == ["cashpilot-m1-p3", "cashpilot-m2-p3"]
+        assert _member_ids(docker, current) == ["cashpilot-m2-p3"]
         assert "cashpilot-m2-p3" in proxy_tunnel.held()
         assert docker.named("cashpilot-m2-p3").status != "running"
 
-    def test_a_staged_tunnel_that_trips_while_it_is_proven_moves_its_copies_back_held(self, docker):
+    def test_a_staged_tunnel_that_trips_while_it_is_proven_keeps_its_original_copies_held(self, docker):
         current, staged = self._half_done(docker)
         staged.start()
         docker.named("cashpilot-m1-p3").start()
@@ -2370,7 +2390,7 @@ class TestAStuckTunnelChangeIsReported:
 
         with patch.object(proxy_tunnel, "_wait_ready", trips):
             assert proxy_tunnel._finish_staged(docker, staged, current, "cashpilot-tunnel-p3") is current
-        assert _member_ids(docker, current) == ["cashpilot-m1-p3", "cashpilot-m2-p3"]
+        assert _member_ids(docker, staged) == ["cashpilot-m1-p3"]
         assert "cashpilot-m1-p3" in proxy_tunnel.held()
         assert docker.named("cashpilot-m1-p3").status != "running"
 
@@ -2390,15 +2410,16 @@ class TestAStuckTunnelChangeIsReported:
         assert not proxy_tunnel.held()
         assert docker.named("cashpilot-m1-p3").status == "running"
 
-    def test_with_the_working_tunnel_down_the_change_finishes_without_a_start(self, docker):
-        """Nothing has an exit to keep, so the staged tunnel is not started just to be judged."""
+    def test_both_tunnels_stay_with_their_original_copies_when_neither_is_ready(self, docker):
         current, staged = self._half_done(docker, auth="u1:dead@")
         docker.broken_auth.add("u1:dead@")
         for c in docker.by_id.values():
             c.status = "exited"
-        assert proxy_tunnel._finish_staged(docker, staged, current, "cashpilot-tunnel-p3") is staged
-        assert staged.status != "running" and current.id not in docker.by_id
-        assert _member_ids(docker, staged) == ["cashpilot-m1-p3", "cashpilot-m2-p3"]
+        with pytest.raises(proxy_tunnel.ProxyTunnelError, match="was not started"):
+            proxy_tunnel._finish_staged(docker, staged, current, "cashpilot-tunnel-p3")
+        assert current.status == staged.status == "exited"
+        assert _member_ids(docker, current) == ["cashpilot-m2-p3"]
+        assert _member_ids(docker, staged) == ["cashpilot-m1-p3"]
 
     def test_a_half_moved_copy_is_the_reason_given(self, docker):
         _current, staged = self._half_done(docker)
@@ -4147,13 +4168,15 @@ class TestAnOlderWorkersTunnelIsReplacedNeverReused:
         env = {n: list(docker.named(n).attrs["Config"]["Env"]) for n in (NAME, "cashpilot-earnfm-p3")}
         labels = {n: dict(docker.named(n).labels) for n in (NAME, "cashpilot-earnfm-p3")}
         _heartbeat()
-        (new,) = docker.tunnels()
+        new = docker.named("cashpilot-tunnel-p3")
         assert new.id != old.id and new.name == "cashpilot-tunnel-p3"
         assert new.attrs["HostConfig"]["RestartPolicy"] == {"Name": "no"} and new.attrs["Config"]["Image"] == IMAGE
         assert new.files["proxy_auth"] == old.files["proxy_auth"] and new.files["own_ip"] == old.files["own_ip"]
-        assert _member_ids(docker, new) == ["cashpilot-earnfm-p3", NAME]
+        assert _member_ids(docker, new) == [NAME]
+        assert _member_ids(docker, old) == ["cashpilot-earnfm-p3"]
+        assert docker.named(NAME).attrs["Config"]["Env"] == [*env[NAME], "NVIDIA_VISIBLE_DEVICES=void"]
+        assert docker.named("cashpilot-earnfm-p3").attrs["Config"]["Env"] == env["cashpilot-earnfm-p3"]
         for n in (NAME, "cashpilot-earnfm-p3"):
-            assert docker.named(n).attrs["Config"]["Env"] == [*env[n], "NVIDIA_VISIBLE_DEVICES=void"]
             assert docker.named(n).labels == labels[n]
         assert docker.named(NAME).kw["volumes"] == ["hg-data:/data:rw"]
         # The running copy started again in the new run, once it was ready; the stopped one stays stopped.
@@ -4163,14 +4186,14 @@ class TestAnOlderWorkersTunnelIsReplacedNeverReused:
         assert proxy_tunnel.held() == {"cashpilot-earnfm-p3"}
         assert docker.updates == []
         _heartbeat()  # done once: the next beat leaves it as it is
-        assert docker.tunnels() == [new]
+        assert set(docker.tunnels()) == {old, new}
 
     def test_a_deploy_before_the_first_heartbeat_replaces_it_first(self, docker):
         old = self._copies(docker)
         _deploy("repocket")
-        (new,) = docker.tunnels()
+        new = docker.named("cashpilot-tunnel-p3")
         assert new.id != old.id and new.attrs["HostConfig"]["RestartPolicy"] == {"Name": "no"}
-        assert _member_ids(docker, new) == ["cashpilot-earnfm-p3", NAME, "cashpilot-repocket-p3"]
+        assert _member_ids(docker, new) == [NAME, "cashpilot-repocket-p3"]
         assert docker.named("cashpilot-repocket-p3").status == "running"
         assert docker.named(NAME).status == "running" and docker.named("cashpilot-earnfm-p3").status != "running"
 
@@ -4179,7 +4202,7 @@ class TestAnOlderWorkersTunnelIsReplacedNeverReused:
         old = docker.named("cashpilot-tunnel-p3")
         _made_by_an_older_worker(old)  # its image is current: only the policy tells it apart
         _deploy("honeygain")
-        (new,) = docker.tunnels()
+        new = docker.named("cashpilot-tunnel-p3")
         assert new.id != old.id and new.attrs["HostConfig"]["RestartPolicy"] == {"Name": "no"}
         assert _member_ids(docker, new) == [NAME] and docker.named(NAME).status == "running"
 
@@ -4189,7 +4212,7 @@ class TestAnOlderWorkersTunnelIsReplacedNeverReused:
         proxy_tunnel.stop("honeygain", 3)
         assert old.status == "exited"
         proxy_tunnel.start("earnfm", 3, _socks() if settings == "current UI" else None, None)
-        (new,) = docker.tunnels()
+        new = docker.named("cashpilot-tunnel-p3")
         assert new.id != old.id and new.attrs["HostConfig"]["RestartPolicy"] == {"Name": "no"}
         assert docker.named("cashpilot-earnfm-p3").status == "running"
         assert docker.named("cashpilot-earnfm-p3").attrs["HostConfig"]["NetworkMode"] == f"container:{new.id}"
@@ -4216,7 +4239,7 @@ class TestAnOlderWorkersTunnelIsReplacedNeverReused:
         proxy_tunnel._replace_failed.clear()  # those minutes later
         with patch.object(proxy_tunnel, "start_sidecar", real_start_sidecar):
             _heartbeat()  # control: once the replacement proves its exit, the copy runs again
-        (new,) = docker.tunnels()
+        new = docker.named("cashpilot-tunnel-p3")
         assert new.id != old.id and docker.named(NAME).status == "running"
 
     def test_one_that_is_down_is_replaced_never_started_as_it_is(self, docker):
@@ -4227,7 +4250,7 @@ class TestAnOlderWorkersTunnelIsReplacedNeverReused:
             _heartbeat()  # the lock is busy: neither replaced nor started
         assert old.status == "exited" and old.starts == starts
         _heartbeat()
-        (new,) = docker.tunnels()
+        new = docker.named("cashpilot-tunnel-p3")
         assert new.id != old.id and new.status == "running"
         _heartbeat()
         assert docker.named(NAME).status == "running"
@@ -4238,10 +4261,11 @@ class TestAnOlderWorkersTunnelIsReplacedNeverReused:
         other = docker.named("cashpilot-tunnel-p4")
         _made_by_an_older_worker(other, OLD_IMAGE)
         _heartbeat()
-        assert sum(t.id in (old.id, other.id) for t in docker.tunnels()) == 1
+        finals = ("cashpilot-tunnel-p3", "cashpilot-tunnel-p4")
+        assert sum(docker.named(name).id in (old.id, other.id) for name in finals) == 1
         _heartbeat()
-        assert {t.name for t in docker.tunnels()} == {"cashpilot-tunnel-p3", "cashpilot-tunnel-p4"}
-        assert not {old.id, other.id} & {t.id for t in docker.tunnels()}
+        assert not {old.id, other.id} & {docker.named(name).id for name in finals}
+        assert _member_ids(docker, old) == ["cashpilot-earnfm-p3"]
 
     def test_a_running_one_with_no_exit_is_left_as_it_is(self, docker):
         """A new tunnel on its settings would have none either: no try holds the heartbeat up for nothing."""
@@ -4304,6 +4328,7 @@ class TestEveryEarnerStartReadsTheRun:
         _deploy("earnfm")
         old = docker.named("cashpilot-tunnel-p3")
         docker.broken.add(old.id)  # it runs, but Docker can no longer write to or start it: replaced
+        originals = {docker.named(n).id for n in ("cashpilot-earnfm-p3", NAME)}
         real_create, real_ready = docker.create, docker.ready
         restarted = {"on": False}
 
@@ -4328,11 +4353,9 @@ class TestEveryEarnerStartReadsTheRun:
             pytest.raises(proxy_tunnel.ProxyTunnelError, match="was not started"),
         ):
             proxy_tunnel.start("honeygain", 3, _socks(password=NEW_PASSWORD), None)
-        (tunnel,) = docker.tunnels()
-        assert restarted["on"] and tunnel.id != old.id
-        assert _member_ids(docker, tunnel) == ["cashpilot-earnfm-p3", NAME]
-        assert {docker.named(n).status for n in ("cashpilot-earnfm-p3", NAME)} == {"created"}
-        _heartbeat()  # control: the run is ready now
+        assert restarted["on"] and docker.tunnels() == [old]
+        assert {docker.named(n).id for n in ("cashpilot-earnfm-p3", NAME)} == originals
+        proxy_tunnel.start("honeygain", 3, _socks(password=NEW_PASSWORD), None)
         assert {docker.named(n).status for n in ("cashpilot-earnfm-p3", NAME)} == {"running"}
 
     @pytest.mark.parametrize("ready", [False, True])
@@ -5688,8 +5711,8 @@ class TestRoundEightFollowups:
         clone = docker.named(NAME)
         moving = docker.named(NAME + proxy_tunnel.MOVING_SUFFIX)
         assert clone is not earner and clone.status == "running" and moving is earner
-        (tunnel,) = docker.tunnels()
-        assert tunnel.status == "running"
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        assert moving.id in docker.by_id and tunnel.status == "running"
 
         def cannot_stop(timeout=None):
             raise APIError("500 Server Error: stop timed out")
@@ -6677,7 +6700,7 @@ class TestIsolatedTunnel:
             dns=None if legacy else [proxy_tunnel.INNER_DNS],
         )
         staged.files = dict(current.files)
-        proxy_tunnel._clone_into(docker, docker.named("cashpilot-bitping-p3"), staged, start=False)
+        _place_in_staged(docker.named("cashpilot-bitping-p3"), staged)
         return staged
 
     @pytest.mark.parametrize("path", ["start", "heartbeat"])
@@ -6962,7 +6985,8 @@ class TestIsolatedTunnel:
         _made_by_an_older_worker(old)  # replaced, never started in place
         with patch.object(proxy_tunnel, "start_sidecar", start_sidecar):
             _deploy("earnfm")
-        (new,) = docker.tunnels()
+        new = docker.named("cashpilot-tunnel-p3")
+        assert _member_ids(docker, old) == ["cashpilot-honeygain-p3"]
         assert new.id != old.id, "replaced"
         assert "cashpilot-honeygain-p3" in proxy_tunnel.held()
         assert docker.named("cashpilot-honeygain-p3").status != "running"
@@ -7190,15 +7214,16 @@ class TestIsolatedTunnel:
         )
         staged.files = dict(current.files)
         staged.status = "running"
-        moved = proxy_tunnel._clone_into(docker, docker.named("cashpilot-bitping-p3"), staged)
+        moved = docker.named("cashpilot-bitping-p3")
+        _place_in_staged(moved, staged)
         moved.status = "running"
         assert _member_ids(docker, staged) == ["cashpilot-bitping-p3"]
         _tripped(staged)
         assert proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL) is current
         earner = docker.named("cashpilot-bitping-p3")
-        assert _member_ids(docker, current) == ["cashpilot-bitping-p3"]
+        assert _member_ids(docker, staged) == ["cashpilot-bitping-p3"]
         assert earner.status != "running" and earner.name in proxy_tunnel.held()
-        assert staged.id not in docker.by_id
+        assert staged.id in docker.by_id and earner is moved
         assert docker.named(proxy_tunnel.gate_name("b" * 12)) is None, "no new gate was made for it"
 
     def test_a_staged_isolated_tunnel_whose_gate_is_down_is_not_promoted(self, docker):
@@ -7213,7 +7238,8 @@ class TestIsolatedTunnel:
         )
         staged.files = dict(current.files)
         staged.status = "running"
-        moved = proxy_tunnel._clone_into(docker, docker.named("cashpilot-bitping-p3"), staged)
+        moved = docker.named("cashpilot-bitping-p3")
+        _place_in_staged(moved, staged)
         moved.status = "running"
         assert proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL) is current
         assert _member_ids(docker, current) == ["cashpilot-bitping-p3"]
@@ -7458,3 +7484,185 @@ class TestTheCapNeverStartsATrippedCopy:
         else:
             assert reply.status_code == 200, reply.text
             assert docker.named("cashpilot-honeygain-p3").status == "running"
+
+
+class TestReplacementReadiness:
+    @pytest.mark.parametrize("path", ["heartbeat", "supplied settings", "saved settings"])
+    def test_a_clone_that_cannot_start_keeps_the_stopped_original(self, docker, path):
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None
+        earner = docker.named("cashpilot-bitping-p3")
+        old.stop()
+        earner.stop()
+        starts = old.starts, earner.starts
+        refused = []
+        real_start = FakeContainer.start
+
+        def start(container):
+            if container is not earner and container.name == earner.name.removesuffix("-moving"):
+                refused.append(container.id)
+                raise APIError("first copy start refused")
+            return real_start(container)
+
+        with patch.object(FakeContainer, "start", start):
+            if path == "heartbeat":
+                _heartbeat()
+            else:
+                with pytest.raises(APIError, match="first copy start refused"):
+                    proxy_tunnel.start("bitping", 3, _socks() if path == "supplied settings" else None, None)
+        assert refused
+        assert docker.named(OWN_TUNNEL) is old
+        assert docker.named("cashpilot-bitping-p3") is earner
+        assert old.status == earner.status == "exited"
+        assert (old.starts, earner.starts) == starts
+
+    def test_recovery_does_not_commit_a_rename_before_the_first_successful_start(self, docker):
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None
+        name = "cashpilot-bitping-p3"
+        original = docker.named(name)
+        real_start = FakeContainer.start
+
+        def kill_on_first_start(container):
+            if container is not original and container.name == name:
+                raise SystemExit("worker killed before Docker start")
+            return real_start(container)
+
+        with (
+            patch.object(FakeContainer, "start", kill_on_first_start),
+            pytest.raises(SystemExit, match="worker killed"),
+        ):
+            proxy_tunnel.start("bitping", 3, None, None)
+        clone = docker.named(name)
+        assert clone is not original and clone.starts == 0
+        assert docker.named(name + "-moving") is original
+        assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) == {f"{name}@{original.id}@{clone.id}@renamed"}
+
+        def refuse_start(container):
+            if container is clone:
+                raise APIError("first copy start refused")
+            return real_start(container)
+
+        with patch.object(FakeContainer, "start", refuse_start):
+            _heartbeat()
+        assert old.id in docker.by_id and original.id in docker.by_id
+        assert original.status == "exited" and clone.starts == 0
+        _heartbeat()
+        assert docker.named(name) is clone and clone.status == "running"
+        assert original.id not in docker.by_id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_a_worker_death_after_original_removal_finishes_the_record(self, docker):
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None
+        name = "cashpilot-bitping-p3"
+        original = docker.named(name)
+        real_remove = original.remove
+        real_set_id = proxy_tunnel._set_id
+
+        def remove(**kwargs):
+            clone = docker.named(name)
+            assert clone.status == "running" and clone.starts == 1
+            assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) == {
+                f"{name}@{original.id}@{clone.id}@started-and-ready"
+            }
+            real_remove(**kwargs)
+
+        def kill_on_cleanup(path, key, on, **kwargs):
+            if path == proxy_tunnel.MOVE_MARKER and key.endswith("@original-removed") and not on:
+                raise SystemExit("worker killed after Docker remove")
+            return real_set_id(path, key, on, **kwargs)
+
+        original.remove = remove
+        with patch.object(proxy_tunnel, "_set_id", kill_on_cleanup), pytest.raises(SystemExit, match="worker killed"):
+            proxy_tunnel.start("bitping", 3, None, None)
+        clone = docker.named(name)
+        assert original.id not in docker.by_id
+        assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) == {
+            f"{name}@{original.id}@{clone.id}@original-removed"
+        }
+        _heartbeat()
+        assert docker.named(name) is clone and clone.starts == 1
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    @pytest.mark.parametrize("path", ["heartbeat", "start"])
+    def test_a_refused_final_rename_keeps_both_sides_of_a_staged_tunnel_change(self, docker, path):
+        _deploy("m1")
+        _deploy("m2")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        _made_by_an_older_worker(old)
+        staged = self._staged_tunnel(docker, old, final, restart_policy={"Name": "unless-stopped"})
+        waiting = docker.named("cashpilot-m1-p3")
+        _place_in_staged(waiting, staged)
+        running = docker.named("cashpilot-m2-p3")
+
+        with _rename_fails_for(final, APIError("final rename refused")):
+            if path == "heartbeat":
+                _heartbeat()
+            else:
+                with pytest.raises(APIError, match="final rename refused"):
+                    proxy_tunnel.start("m2", 3, _socks(), None)
+        assert docker.named(final) is old and old.status == "running"
+        assert docker.named("cashpilot-m2-p3") is running and running.status == "running"
+        assert docker.named(final + "-next") is staged
+        assert docker.named("cashpilot-m1-p3") is waiting
+        assert staged.starts == waiting.starts == 0
+
+    def test_legacy_pairs_share_the_cooldown_of_the_tunnel_they_retry(self, docker):
+        _deploy("m1")
+        shared = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        _made_by_an_older_worker(shared)
+        shared.attrs["Created"] = "2020-01-01T00:00:00Z"
+        for slug in ("m2", "m3"):
+            _made_by_an_older_worker(_legacy_pair(docker, slug, proxy=_socks()))
+            docker.named(proxy_tunnel.earner_name(slug, 3)).stop()
+        now = 0
+        pulls = []
+
+        def failed_pull(*args):
+            pulls.append(now)
+            return APIError("registry unavailable")
+
+        def no_local_image(**kwargs):
+            raise APIError("no local image")
+
+        with (
+            patch.object(orchestrator, "_pull_until", side_effect=failed_pull),
+            patch.object(docker, "create", side_effect=no_local_image),
+            patch.object(proxy_tunnel, "time", MagicMock(wraps=time, monotonic=lambda: now)),
+        ):
+            while now <= 300:
+                _heartbeat()
+                now += 60
+        assert pulls == [0, 300]
+        assert set(proxy_tunnel._replace_failed) == {shared.id}
+
+    @staticmethod
+    def _staged_tunnel(docker, current, final, **kwargs):
+        staged = docker.create(name=final + "-next", image=IMAGE, labels=dict(current.labels), **kwargs)
+        staged.files = dict(current.files)
+        return staged
+
+    @pytest.mark.parametrize("final_name", ["free", "obsolete"])
+    def test_start_with_saved_settings_finishes_an_obsolete_staged_tunnel(self, docker, final_name):
+        _deploy_isolated()
+        current = docker.named(OWN_TUNNEL)
+        staged = self._staged_tunnel(docker, current, OWN_TUNNEL, dns=None)
+        staged.labels[proxy_tunnel.LABEL_GATE] = "b" * 12
+        earner = docker.named("cashpilot-bitping-p3")
+        _place_in_staged(earner, staged)
+        if final_name == "free":
+            current.remove()
+        else:
+            current.attrs["HostConfig"]["Dns"] = None
+        proxy_tunnel.start("bitping", 3, None, None)
+        new = docker.named(OWN_TUNNEL)
+        assert new is not staged and new.kw["dns"] == [proxy_tunnel.INNER_DNS]
+        assert staged.id not in docker.by_id and earner.id not in docker.by_id
+        assert staged.starts == earner.starts == 0
+        clone = docker.named("cashpilot-bitping-p3")
+        assert proxy_tunnel._tunnel_id_of(clone) == new.id and clone.status == "running"

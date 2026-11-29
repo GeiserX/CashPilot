@@ -1534,6 +1534,8 @@ def deploy_raw(
     wallet_seed: dict[str, Any] | None = None,
     wallet: dict[str, Any] | None = None,
     on_created: Callable[[str], None] | None = None,
+    start_created: Callable[[Any], None] | None = None,
+    retire_replaced: Callable[[Any, Any], None] | None = None,
     settle_seconds: float = 0,
     image_update: dict[str, Any] | None = None,
     expect_image: str = "",
@@ -1569,7 +1571,9 @@ def deploy_raw(
     touched the copy's tunnel, so the deadline cannot pass in a second pull).
     The worker API refuses a container: network mode from any caller.
     A container that joins another's namespace gets no ports, resolvers or
-    hostname of its own, because Docker refuses them there.
+    hostname of its own, because Docker refuses them there. The proxy caller
+    records the new ID with ``on_created``, starts it with ``start_created``,
+    and uses ``retire_replaced`` to check readiness again before removal.
 
     Used by CashPilot Worker when the UI sends a full container spec.
     ``resources`` (mem_limit / mem_reservation / oom_score_adj / cpu_shares)
@@ -1805,7 +1809,7 @@ def deploy_raw(
                     409,
                 ) from exc
         try:
-            replaced = _move_aside(client, old, name, slug)
+            replaced = _move_aside(client, old, name, slug, require_free=retire_replaced is not None)
         except NotFound:
             raise
         except Exception as exc:  # noqa: BLE001 - whatever failed, the old node must run again
@@ -1963,7 +1967,7 @@ def deploy_raw(
         if secrets_plan is not None:
             secret_env.create_volume(client, secrets_plan, name)
         try:
-            if on_created is not None or expect_image:
+            if on_created is not None or start_created is not None or expect_image:
                 # The ID from Docker's create answer, before the SDK's follow-up
                 # inspect: one that times out must not hide a container that exists.
                 # An image update is created, checked, then started: Docker reads
@@ -2000,7 +2004,9 @@ def deploy_raw(
                 # Left created, not started, when the fence is not confirmed: the guard
                 # starts it as soon as it is, and nothing runs before that.
                 _require_fence(slug)
-            if gated or on_created is not None or secrets_plan is not None or (expect_image and start):
+            if start_created is not None:
+                start_created(container)
+            elif gated or on_created is not None or secrets_plan is not None or (expect_image and start):
                 container.start()
         except ContainerNetworkError:
             raise
@@ -2009,7 +2015,8 @@ def deploy_raw(
             # create-only (restore) or gated create that got none was never
             # started, so there is nothing to wait for.
             if (
-                not _outcome_unknown(exc)
+                start_created is not None
+                or not _outcome_unknown(exc)
                 or not start
                 or (created is None and (gated or on_created is not None or expect_image))
             ):
@@ -2022,6 +2029,8 @@ def deploy_raw(
                 raise ContainerRuntimeError(t("err.orchestrator.did_not_come_up_network", name=name, problem=problem))
         if settle_seconds > 0 and replaced is not None and start and not joined:
             _settle(container, slug, settle_seconds, began_wall, name, already=already)
+        if replaced is not None and retire_replaced is not None:
+            retire_replaced(replaced, container)
     except ContainerNetworkError as exc:
         if not (settle_seconds > 0 and replaced is not None):
             # The fence went between the checks above and the start: the new node is
@@ -2087,7 +2096,8 @@ def deploy_raw(
     if gated:
         _mark_failed(name, False)
     old_image = str((getattr(replaced, "attrs", None) or {}).get("Image") or "") if replaced is not None else ""
-    _remove_replaced(replaced, name, slug)
+    if retire_replaced is None:
+        _remove_replaced(replaced, name, slug)
     if settle_seconds > 0 and replaced is not None:
         new_image = str((getattr(container, "attrs", None) or {}).get("Image") or "")
         kept = _remove_old_image(client, old_image) if old_image and new_image and old_image != new_image else None
@@ -2140,13 +2150,15 @@ def _prepare_wallet(
 REPLACED_SUFFIX = "-replaced"
 
 
-def _move_aside(client: Any, old: Any, name: str, slug: str) -> Any | None:
-    """Rename the stopped ``old`` out of its name; remove it if it cannot be renamed. The renamed one, or None."""
+def _move_aside(client: Any, old: Any, name: str, slug: str, *, require_free: bool = False) -> Any | None:
+    """Rename the stopped ``old`` aside. The proxy caller settles its own leftovers first."""
     aside = f"{name}{REPLACED_SUFFIX}"
     with contextlib.suppress(NotFound):
         # One left by a deploy that did not finish is older than ``old``.
         leftover = client.containers.get(aside)
         if leftover is not old and getattr(leftover, "id", None) != getattr(old, "id", None):
+            if require_free:
+                raise ContainerRuntimeError(f"The previous replacement of {name} is still being settled.", 409)
             _remove_container(leftover, slug)
     # A rename Docker refuses raises: the old one keeps its name and is never
     # removed before its replacement runs.

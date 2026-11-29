@@ -593,7 +593,8 @@ and copy stay as they were. This includes an image pull failure or a refused
 rename. If Docker refuses the new copy's start during the move, the original
 copy stays stopped in the old tunnel with its writable layer intact. A
 tunnel that is down after a reboot stays down with its copy until replacement
-succeeds. These failures follow the same heartbeat retry schedule.
+succeeds. A copy the owner or watchdog stopped stays in its original container
+until its own Start. These failures follow the same heartbeat retry schedule.
 
 What you accept when you tick these:
 
