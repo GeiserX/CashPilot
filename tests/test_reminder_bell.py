@@ -471,7 +471,8 @@ const fns = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite
    ${grab('function obligationWhen')}
    ${grab('async function loadCollectorAlerts')}
    return { loadCollectorAlerts, obligationWhen };`)(document, escapeHtml, api, input.owner, input.write);
-const loads = (input.answers || [null]).map(() => fns.loadCollectorAlerts());
+// answer.poll: that read is the 60 s poll; any other read is a reload after a write.
+const loads = (input.answers || [null]).map(a => fns.loadCollectorAlerts(a && a.poll ? { poll: true } : undefined));
 // input.snapshotAt: what the bell showed at that time, while a slower read is still out.
 let snapshot = null;
 if (input.snapshotAt) setTimeout(() => { snapshot = nodes['notify-list'].innerHTML; }, input.snapshotAt);
@@ -589,15 +590,25 @@ class TestBellRenderer:
 
     def test_an_older_read_answering_last_does_not_redraw_the_bell(self):
         """Done reloads the bell while the poll may be in flight with the item still in it."""
-        out = _render(None, answers=[{"alerts": [DEADLINE], "delay": 80}, {"alerts": [TAX], "delay": 0}])
+        out = _render(None, answers=[{"alerts": [DEADLINE], "delay": 80, "poll": True}, {"alerts": [TAX], "delay": 0}])
         assert "Income for taxes" in out["html"]
         assert "Claim your Acme tokens" not in out["html"]
+
+    def test_a_poll_answering_before_the_reload_after_done_does_not_draw(self):
+        """The poll started before Done answers first: it holds the item Done just cleared."""
+        out = _render(
+            None,
+            answers=[{"alerts": [DEADLINE], "delay": 50, "poll": True}, {"alerts": [TAX], "delay": 400}],
+            snapshot_at=200,
+        )
+        assert "Claim your Acme tokens" not in out["snapshot"], out["snapshot"]
+        assert "Income for taxes" in out["html"] and "Claim your Acme tokens" not in out["html"]
 
     def test_a_read_slower_than_the_poll_still_draws(self):
         """The next poll starts before the slow answer: nothing newer has drawn, so it draws."""
         out = _render(
             None,
-            answers=[{"alerts": [DEADLINE], "delay": 50}, {"alerts": [TAX], "delay": 400}],
+            answers=[{"alerts": [DEADLINE], "delay": 50, "poll": True}, {"alerts": [TAX], "delay": 400, "poll": True}],
             snapshot_at=200,
         )
         assert "Claim your Acme tokens" in out["snapshot"], out["snapshot"]

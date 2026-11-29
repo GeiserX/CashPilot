@@ -481,7 +481,7 @@ const tagsNow = () => [...els['attention-list'].innerHTML.matchAll(/class="attn-
     def test_the_bell_poll_hands_its_alerts_to_that_check(self):
 
         src = english_source("app/static/js/app.js")
-        poll = src[src.index("  async function loadCollectorAlerts() {") :]
+        poll = src[src.index("  async function loadCollectorAlerts(opts = {}) {") :]
         body = poll[: poll.index("\n  }\n")]
         assert "refreshAttentionOnAlertChange(alerts, read);" in body
         # Numbered when sent, not when answered: a poll in flight while a

@@ -6869,7 +6869,7 @@ const CP = (() => {
 
     // Fetch alerts now and every 60s
     loadCollectorAlerts();
-    setInterval(loadCollectorAlerts, 60000);
+    setInterval(() => loadCollectorAlerts({ poll: true }), 60000);
 
     // Once per page load. The server refreshes daily; polling more often would
     // only re-read the same cached value.
@@ -6946,17 +6946,19 @@ const CP = (() => {
 
   // Bell reads have their own number: Done reloads the bell while the 60 s poll
   // may still be in flight, and the older answer must not redraw the item back.
-  // An answer is dropped only when a newer read has already drawn the bell, so
-  // a server slower than the poll still updates it.
+  // A reload that is not the poll (Done, Forget, a payout) drops every read that
+  // started before it. A poll answer is dropped only when a newer read has
+  // already drawn the bell, so a server slower than the poll still updates it.
   let _bellReads = 0;
   let _bellDrawn = 0;
-  async function loadCollectorAlerts() {
+  async function loadCollectorAlerts(opts = {}) {
     const container = document.getElementById('topbar-notifications');
     const badge = document.getElementById('notify-badge');
     const list = document.getElementById('notify-list');
     if (!container || !badge || !list) return;
 
     const bellRead = ++_bellReads;
+    if (!opts.poll) _bellDrawn = bellRead;
     try {
       // Warn BEFORE the gap, not after it (CashPilot-5bdm): a credential the
       // lifetime table says is about to lapse (or already past it, which is

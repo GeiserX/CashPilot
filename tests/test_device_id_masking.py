@@ -279,7 +279,7 @@ def test_no_other_role_reads_per_node_earnings(client, user):
 _HARNESS = r"""
 const src = require('fs').readFileSync(process.argv[process.argv.length - 3], 'utf8');
 const from = src.indexOf('  function notifyDevicesHtml(a) {');
-const to = src.indexOf('  async function loadCollectorAlerts() {');
+const to = src.indexOf('  async function loadCollectorAlerts(opts = {}) {');
 if (from < 0 || to <= from) { console.log(JSON.stringify({error: 'block moved'})); process.exit(0); }
 const escapeHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
 const isOwner = process.argv[process.argv.length - 2] === 'owner';
