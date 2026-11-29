@@ -8,7 +8,10 @@
 
 ## Description
 
-IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand. IdlePay also sells proxies and an app SDK. CashPilot runs only the bandwidth client.
+Not verified yet: we have found no independent proof that IdlePay pays out, the company is young (its domain dates from May 2025), and it also sells proxies and an app SDK. CashPilot runs only the bandwidth client. IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand.
+
+!!! warning "Not verified yet"
+    We have not seen IdlePay pay anyone. We found no independent report of a payout, and each payout is reviewed and sent by hand. The company is young: its domain was registered in May 2025 and its terms name Proxiware LLC. IdlePay also sells proxies and an app SDK; CashPilot runs only the bandwidth client. CashPilot never deploys IdlePay by itself. It runs only where you add it.
 
 ## Earning Estimates
 
