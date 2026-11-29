@@ -1817,9 +1817,10 @@ const CP = (() => {
         continue;
       }
       if (a.kind === 'account_disabled') {
-        // The provider can still be disabled when its box is offline.
+        // The provider can still be disabled when its box is offline. The alert
+        // carries the catalog's name and Contact link for a missing deployment.
         const svc = services.find(s => s.slug === a.platform);
-        if (!svc?.account_disabled) items.push(accountDisabledItem(svc || { slug: a.platform, name: a.platform }));
+        if (!svc?.account_disabled) items.push(accountDisabledItem(svc || { slug: a.platform, name: a.name || a.platform, support_url: a.support_url }));
         continue;
       }
       if (a.kind !== 'missing') continue;
@@ -2917,11 +2918,24 @@ const CP = (() => {
 
   async function openCredentialModal(slug) {
     if (!document.getElementById('cred-modal')) {
+      if (slug === 'collection') {
+        location.href = '/settings#set-collection';
+        return;
+      }
       if (document.getElementById('collector-' + slug)) {
         document.getElementById('notify-dropdown')?.classList.remove('open');
         openCollectorSection(slug);
       } else {
-        location.href = `/settings#collector-${encodeURIComponent(slug)}`;
+        // Fleet has no collector cards. Only a slug in the collector catalog
+        // has a Settings form; an unknown one must not get a dead anchor.
+        try {
+          if (!_collectorMetaCache) _collectorMetaCache = await api('/api/collectors/meta');
+        } catch {
+          return;
+        }
+        if (_collectorMetaCache.some(c => c.slug === slug)) {
+          location.href = `/settings#collector-${encodeURIComponent(slug)}`;
+        }
       }
       return;
     }
