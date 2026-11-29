@@ -151,7 +151,7 @@
   "alert.proxied.needs_approval": "The traffic cap of {proxy} no longer stops its copies (a new period started, or the cap was raised or turned off), but CashPilot did not start {svc} ({earner}) on {box} again: that would replace a container the worker cannot match to its saved ID. Press Start for this copy under Proxies on the Fleet page to review the containers.",
   "alert.proxied.needs_approval_title": "CashPilot: {svc} on {box} needs your approval to start",
   "alert.proxied.no_reason": "the worker did not say why",
-  "alert.proxied.recovery_skipped": "CashPilot skipped recovery for {svc} through {proxy} on {box}. A container in the tunnel does not match the worker''s saved ID, or the worker has no saved ID for it yet. Review the copies under Proxies on the Fleet page.",
+  "alert.proxied.recovery_skipped_detail": "CashPilot could not recover {svc} through {proxy} on {box}. {reason}.",
   "alert.proxied.recovery_skipped_title": "CashPilot: skipped recovery for {svc} on {box}",
   "alert.proxied.tunnel_down": "The tunnel {tunnel} of {proxy} on {box} has not been running since {since} UTC, so the copies that leave through it ({copies}) have no way out and are not earning. Start one of them from the Fleet page, which brings the tunnel back, or remove them there if you removed the tunnel on purpose.",
   "alert.proxied.tunnel_down_title": "CashPilot: {tunnel} has stopped running",

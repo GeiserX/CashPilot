@@ -1113,8 +1113,12 @@ async def _proxied_copy_check(workers: list[dict[str, Any]] | None = None) -> No
             if entry is None or entry.get("status") == "missing":
                 faults[_proxied_subject(earner, wid)] = {**base, "what": "copy_missing"}
                 continue
-            if entry.get("recovery_skipped"):
-                faults[_proxied_subject(earner, wid)] = {**base, "what": "recovery_skipped"}
+            if reason := entry.get("recovery_skipped"):
+                faults[_proxied_subject(earner, wid)] = {
+                    **base,
+                    "what": "recovery_skipped",
+                    "reason": str(reason)[:300],
+                }
                 continue
             # A copy the owner or the cap stopped: its tunnel may be down with it.
             # An older worker does not say; then only what is gone counts.
@@ -1201,9 +1205,10 @@ def _proxied_alert_text(fault: dict[str, Any], since: datetime) -> tuple[str, st
     """The push title and the message of one proxied-copy fault."""
     svc, box, proxy = fault["svc"], fault["box"], fault["proxy"]
     if fault["what"] == "recovery_skipped":
+        reason = fault["reason"].strip().rstrip(".") or t("alert.proxied.no_reason")
         return (
             t("alert.proxied.recovery_skipped_title", svc=svc, box=box),
-            t("alert.proxied.recovery_skipped", svc=svc, proxy=proxy, box=box),
+            t("alert.proxied.recovery_skipped_detail", svc=svc, proxy=proxy, box=box, reason=reason),
         )
     if fault["what"] == "start_needs_approval":
         earner = fault["earner"]

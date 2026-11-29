@@ -248,8 +248,9 @@ purpose (see [security defaults](security-defaults.md)). So a shared tunnel
 that still has the policy is replaced once, by the first deploy or start
 through its proxy, or by the first heartbeat while a copy in it should run.
 The heartbeat does this in the background, so a slow replacement never
-delays the heartbeat itself. The new tunnel, on the same settings and the
-current tunnel image, proves its exit first. Then each copy is recreated
+delays the heartbeat itself. The new tunnel uses the same settings and the
+current tunnel image. It proves its exit and takes the final name before
+the worker stops any copy for the move. Then each copy is recreated
 inside it under its own name, with its settings and its volumes, and starts
 again only once the new tunnel is ready. Host devices and the capabilities
 that reach a tunnel's firewall (`NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`) are never
@@ -268,12 +269,13 @@ that keeps its device id there sees a new device once. No earner starts in
 the old tunnel meanwhile. Each copy stops before its new container is given
 its name, so two of one copy never run at once, also when the worker dies
 mid-move. If one copy cannot move, the copies already moved keep running in
-the new tunnel, and the copy that failed stays stopped in the old one until
-the next try moves it; the heartbeat then starts it in the new tunnel. The
-worker tries to finish the move again about five minutes later. That is a
-retry, not a promise: while Docker keeps refusing (a container it cannot
-create, a full disk), the move stays half done and the worker log says why,
-so fix the cause and the next try finishes it. A copy left in such a tunnel
+the new tunnel. The worker keeps the original container for the copy that
+failed. If the worker already stopped it for the move, it stays stopped
+until a retry can move it and the heartbeat can start it in the new tunnel.
+The worker waits at least five minutes before retrying a failed replacement
+and gives tunnels still waiting for their first attempt priority. The
+Fleet page, notification, and worker log show the reason for a failure. A
+copy left in such a tunnel
 by a redeploy that did not finish (`cashpilot-tunnel-p<id>.old`) moves into
 the proxy's current tunnel.
 
@@ -586,10 +588,12 @@ is. It replaces the tunnel once: at the copy's next start or deploy, or by the
 heartbeat once the copy is settled. That recreates the copy too, so a provider
 that keeps its device id inside the container, not in a volume, sees a new
 device. A copy that runs when the worker is upgraded keeps running in the old
-tunnel until then. If the replacement fails, for example because the tunnel
-image cannot be pulled, the old tunnel stays as it is. A tunnel that is down,
-as after a reboot, stays down with its copy. The worker log says why, and the
-heartbeat tries again about five minutes later.
+tunnel until then. If the replacement fails before the move, the old tunnel
+and copy stay as they were. This includes an image pull failure or a refused
+rename. If Docker refuses the new copy's start during the move, the original
+copy stays stopped in the old tunnel with its writable layer intact. A
+tunnel that is down after a reboot stays down with its copy until replacement
+succeeds. These failures follow the same heartbeat retry schedule.
 
 What you accept when you tick these:
 

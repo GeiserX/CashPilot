@@ -171,6 +171,16 @@ class TestOneAlertPerTunnel:
         assert alerts.titles == ["CashPilot: cashpilot-tunnel-p3 has stopped running"]
 
 
+def test_a_recovery_notification_includes_the_reason_from_the_worker():
+    alerts = _Alerts([_copy("earnfm")])
+    entry = _entry("earnfm", status="exited", tunnel="exited")
+    entry["recovery_skipped"] = "The tunnel image could not be pulled"
+    _past_grace(alerts, [_worker([entry])])
+    message = alerts.rows["cashpilot-earnfm-p3@1"]
+    assert entry["recovery_skipped"] in message
+    assert "saved ID" not in message and "Press Start" not in message
+
+
 def _stuck(
     entry,
     *,
