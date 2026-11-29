@@ -153,6 +153,8 @@ nav = [
       { "App image updates" = "image-updates.md" },
     ] },
   { Security = [
+      { "Security" = "security.md" },
+      { "Threat model" = "threat-model.md" },
       { "Security layers" = "security-layers.md" },
       { "Security defaults" = "security-defaults.md" },
       { "Protecting your home network" = "home-network-security.md" },
