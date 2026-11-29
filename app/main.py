@@ -11997,6 +11997,13 @@ async def api_fleet_economics(request: Request) -> dict[str, Any]:
         watts = _worker_watts(config, worker)
         heat_prefix = f"worker_{_worker_config_key(worker)}"
         heat = _heat_setting(config, heat_prefix, tariff_currency)
+        # The rent is typed in the tariff's currency and every figure here is
+        # USD, so it converts the way the tariff does. No rate means the cost
+        # is unknown, never that the machine is free to run.
+        rent_local = _worker_rent(config, worker)
+        rent = None
+        if rent_local is not None:
+            rent = rent_local if tariff_currency == "USD" else exchange_rates.to_usd(rent_local, tariff_currency)
         assessed.append(
             machine_economics.assess_machine(
                 name=worker.get("name") or f"worker {worker.get('id')}",
@@ -12025,6 +12032,8 @@ async def api_fleet_economics(request: Request) -> dict[str, Any]:
                 ),
                 heat=heat,
                 heating_share=_heating_share(heat, today),
+                rent=rent,
+                rent_unpriced=rent_local is not None and rent is None,
             )
         )
         assessed[-1]["kind"] = "machine"
@@ -12843,6 +12852,21 @@ def _config_flag(config: dict[str, Any], key: str) -> bool:
     return str(config.get(key, "") or "").strip().lower() in _TRUTHY
 
 
+def _rent_currency(config: dict[str, Any]) -> str | None:
+    """The currency a typed rent is read in, or None when nothing has set it.
+
+    A rent uses the tariff's currency. With no currency saved, a stored tariff
+    price is read as EUR, as api_fleet_economics reads it, so its rent is too.
+    With neither, the Fleet page saves the viewer's display currency with the
+    rent, so a VPS-only owner never has their rent read as EUR by default.
+    """
+    try:
+        has_price = _tariff_price(config) > 0
+    except (TypeError, ValueError):
+        has_price = False
+    return str(config.get("power_currency") or "").upper() or ("EUR" if has_price else None)
+
+
 def _tariff_price(config: dict[str, Any]) -> float:
     """The electricity price per kWh, honouring the legacy key name.
 
@@ -12938,6 +12962,20 @@ def _worker_watts(config: dict[str, Any], worker: dict[str, Any]) -> float | Non
     # so one bad stored value would take down GET /api/workers and with it the
     # input box the user needs to correct it.
     return value if value is not None and math.isfinite(value) else None
+
+
+def _worker_rent(config: dict[str, Any], worker: dict[str, Any]) -> float | None:
+    """The monthly rent the owner typed for this machine, in the tariff's currency.
+
+    None when it is empty, not a number, not finite or not above zero. Keyed on
+    client_id only, as the billing setting is: this key never had a row-id form.
+    """
+    raw = str(config.get(f"worker_{_worker_config_key(worker)}_rent") or "").strip()
+    try:
+        value = float(raw) if raw else None
+    except ValueError:
+        return None
+    return value if value is not None and math.isfinite(value) and value > 0 else None
 
 
 def _device_watts(config: dict[str, Any], slug: str) -> float | None:
@@ -14239,6 +14277,8 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
         w["watts"] = _worker_watts(config, w)
         w["dedicated"] = _worker_flag(config, w, "dedicated")
         w["unmetered"] = not _worker_is_metered(config, w, si)
+        w["rent"] = _worker_rent(config, w)
+        w["rent_currency"] = _rent_currency(config)
         # Whether this worker ever finished the per-worker-key cutover. Without
         # it the only trace was a UI log line once a minute, which nobody reads,
         # so a worker still authenticating with the SHARED key looked identical
