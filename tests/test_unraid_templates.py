@@ -110,10 +110,17 @@ def test_the_policy_command_pulls_and_writes_beside_the_live_policy():
     """The Overview's command is the one the worker's status page gives, on the latest tag."""
     overview = _load("cashpilot-socket-proxy.xml").findtext("Overview")
     folder = orchestrator.UNRAID_POLICY_DIR
+    live = f"{folder}/sockguard.yaml"
     assert orchestrator.unraid_policy_command("latest") in overview
     assert "--pull always" in orchestrator.unraid_policy_command("latest")
-    assert f"mv {folder}/sockguard.yaml.new {folder}/sockguard.yaml" in overview
-    assert f"diff {folder}/sockguard.yaml {folder}/sockguard.yaml.new" in overview
+    assert f"[ -s {live}.new ] && mv {live}.new {live}" in overview
+    assert f"diff {live} {live}.new" in overview
+
+
+def test_both_documented_policy_installs_require_a_nonempty_file():
+    docs = (ROOT / "docs" / "app-stores.md").read_text(encoding="utf-8")
+    install = "[ -s sockguard.yaml.new ] && mv sockguard.yaml.new sockguard.yaml"
+    assert docs.count(install) == 2
 
 
 def test_the_migration_command_pulls_the_image():

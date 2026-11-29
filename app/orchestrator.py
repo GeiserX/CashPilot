@@ -344,15 +344,18 @@ UNRAID_POLICY_DIR = "/mnt/user/appdata/cashpilot-socket-proxy"
 def unraid_policy_command(tag: str) -> str:
     """The Unraid template's policy command: the worker image ``tag`` writes sockguard.yaml.new.
 
-    It writes beside the live file, never over it, so an image update cannot
-    widen the policy unseen: the operator compares the two and moves the new one
-    into place. --pull always, or a stale local copy of the tag writes an old policy.
+    It publishes the candidate only after the container writes a nonempty
+    policy. The operator compares it with the live file and moves it into place.
+    --pull always, or a stale local copy of the tag writes an old policy.
     """
+    live = f"{UNRAID_POLICY_DIR}/sockguard.yaml"
     return (
+        f"(tmp=$(mktemp {live}.tmp.XXXXXX) && "
+        "trap 'rm -f \"$tmp\"' EXIT && "
         f"docker run --rm --pull always --network none --entrypoint python drumsergio/cashpilot-worker:{tag} "
         '-c "import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); '
         "print('Proxy policy fingerprint:', digest(), file=sys.stderr)\" "
-        f"> {UNRAID_POLICY_DIR}/sockguard.yaml.new"
+        f'> "$tmp" && [ -s "$tmp" ] && mv "$tmp" {live}.new)'
     )
 
 
@@ -399,7 +402,9 @@ def proxy_policy_fix() -> dict[str, str] | None:
             "kind": "unraid",
             "release": version.display(),
             "command": unraid_policy_command(tag),
-            "recreate": f"diff {live} {live}.new\nmv {live}.new {live} && docker restart {PROXY_SERVICE}",
+            "recreate": (
+                f"diff {live} {live}.new\n[ -s {live}.new ] && mv {live}.new {live} && docker restart {PROXY_SERVICE}"
+            ),
             "url": f"https://github.com/GeiserX/CashPilot/blob/{ref}/docs/app-stores.md#unraid-community-applications",
         }
     return {

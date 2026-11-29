@@ -13,15 +13,15 @@
 [br][br]&#xD;
 [b]Before the first start[/b], write its policy from the Unraid terminal. The policy comes from the worker image, so it matches the worker you run. The command writes sockguard.yaml.new and prints the policy's fingerprint:&#xD;
 [br]&#xD;
-[code]mkdir -p /mnt/user/appdata/cashpilot-socket-proxy &amp;&amp; docker run --rm --pull always --network none --entrypoint python drumsergio/cashpilot-worker:latest -c "import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)" &gt; /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new[/code]&#xD;
+[code]mkdir -p /mnt/user/appdata/cashpilot-socket-proxy &amp;&amp; (tmp=$(mktemp /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.tmp.XXXXXX) &amp;&amp; trap 'rm -f "$tmp"' EXIT &amp;&amp; docker run --rm --pull always --network none --entrypoint python drumsergio/cashpilot-worker:latest -c "import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)" &gt; "$tmp" &amp;&amp; [ -s "$tmp" ] &amp;&amp; mv "$tmp" /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new)[/code]&#xD;
 [br]&#xD;
-Then move the file into place:&#xD;
+After the command succeeds, move the file into place:&#xD;
 [br]&#xD;
-[code]mv /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml[/code]&#xD;
+[code][ -s /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new ] &amp;&amp; mv /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml[/code]&#xD;
 [br]&#xD;
 Put the fingerprint in the worker's Proxy policy fingerprint field. Without the file the proxy serves no socket, and the worker cannot reach Docker.&#xD;
 [br][br]&#xD;
-[b]When the worker's status page says that the proxy policy is out of date[/b], run the same command again. It writes beside the policy in use and never changes it, so an image update cannot widen the policy without you seeing it. Compare the two files and read what changes:&#xD;
+[b]When the worker's status page says that the proxy policy is out of date[/b], run the same command again. If it fails, stop here. On success, compare the two files and read what changes:&#xD;
 [br]&#xD;
 [code]diff /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new[/code]&#xD;
 [br]&#xD;
@@ -39,6 +39,6 @@ More info: https://geiserx.github.io/CashPilot/security-defaults/</Overview>
   <Requires>Its policy file, sockguard.yaml, in /mnt/user/appdata/cashpilot-socket-proxy. The Overview has the commands that write it.</Requires>
   <Config Name="Docker Socket" Target="/var/run/docker.sock" Default="/var/run/docker.sock" Mode="ro" Description="The host's Docker socket, read-only. Only this container mounts it." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Filtered socket" Target="/run/cashpilot-docker" Default="/var/run/cashpilot-docker" Mode="rw" Description="The folder where the proxy serves the filtered socket. Give the CashPilot Worker the same host folder." Type="Path" Display="always" Required="true" Mask="false"/>
-  <Config Name="Policy" Target="/config" Default="/mnt/user/appdata/cashpilot-socket-proxy" Mode="ro" Description="The folder that holds sockguard.yaml, the proxy's policy. The Overview has the command that writes it." Type="Path" Display="always" Required="true" Mask="false"/>
+  <Config Name="Policy" Target="/config" Default="/mnt/user/appdata/cashpilot-socket-proxy" Mode="ro" Description="The folder that holds sockguard.yaml, the proxy's policy. The Overview commands use the default path. If you change it, replace the path in those commands." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Allowed bind mounts" Target="SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS" Default="/dev/null/cashpilot-bind-mounts-unset" Mode="" Description="Host paths that service containers may bind, comma-separated, such as Storj's identity and data folders. Each one binds only as itself, never a folder under it. Put the same list in the worker's Proxy bind mounts. The default sits under /dev/null, where no folder can exist, so it allows nothing." Type="Variable" Display="advanced" Required="true" Mask="false"/>
 </Container>

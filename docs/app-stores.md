@@ -20,14 +20,17 @@ the socket itself, that is root on the host.
 Search for **CashPilot** in the Apps tab and install three templates:
 `cashpilot` (the dashboard), `cashpilot-socket-proxy` and `cashpilot-worker`.
 
+The commands use the proxy's default **Policy** folder. If you changed it,
+replace `/mnt/user/appdata/cashpilot-socket-proxy` with your folder.
+
 1. Write the proxy's policy from the Unraid terminal. The command is in the
    `cashpilot-socket-proxy` template's overview. It writes
    `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` from the
-   worker image and prints the policy's fingerprint. Then move the file into
-   place:
+   worker image and prints the policy's fingerprint. After the command
+   succeeds, move the file into place.
 
    ```sh
-   cd /mnt/user/appdata/cashpilot-socket-proxy && mv sockguard.yaml.new sockguard.yaml
+   cd /mnt/user/appdata/cashpilot-socket-proxy && [ -s sockguard.yaml.new ] && mv sockguard.yaml.new sockguard.yaml
    ```
 2. Install `cashpilot-socket-proxy`. It is the only container that mounts
    `/var/run/docker.sock`, read-only, and it has no network.
@@ -70,17 +73,22 @@ the `latest` image tag, so Community Applications users get each release
 without a template change. The proxy's policy does not follow the tag. When
 the worker's status page says that the policy is out of date:
 
-1. Run the policy command again. It writes `sockguard.yaml.new` beside the
-   policy in use and does not change that policy, so an image update cannot
-   widen it without you seeing it.
+1. Run the policy command again. If it fails, stop here. On success, it writes
+   `sockguard.yaml.new` beside the policy in use.
 2. Compare the two files and read what changes:
 
    ```sh
    cd /mnt/user/appdata/cashpilot-socket-proxy && diff sockguard.yaml sockguard.yaml.new
    ```
 
-3. Move the new file into place with `mv sockguard.yaml.new sockguard.yaml`,
-   put the new fingerprint in the worker and restart both containers.
+3. Move the new file into place.
+
+   ```sh
+   cd /mnt/user/appdata/cashpilot-socket-proxy && [ -s sockguard.yaml.new ] && mv sockguard.yaml.new sockguard.yaml
+   ```
+
+   After the move succeeds, put the new fingerprint in the worker and restart
+   both containers.
 
 ### TrueNAS SCALE
 
