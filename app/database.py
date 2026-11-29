@@ -2399,6 +2399,33 @@ async def set_config_bulk(data: dict[str, str]) -> None:
         await db.close()
 
 
+async def clear_tariff_config(data: dict[str, str]) -> bool:
+    """Write a tariff-clearing update and report whether it removed a price.
+
+    The read and write hold one write transaction on their own connection, so
+    another tab's save cannot land between them and make the answer stale.
+    """
+    pairs = [(k, encrypt_value(v) if _is_secret_key(k) else v) for k, v in data.items()]
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            cursor = await db.execute(
+                "SELECT value FROM config WHERE key IN (?, ?)",
+                ("power_price_per_kwh", "electricity_price_per_kwh"),
+            )
+            had_price = any(row[0] for row in await cursor.fetchall())
+            await db.executemany(
+                "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))",
+                pairs,
+            )
+            await db.commit()
+            return had_price
+        except BaseException:
+            await db.rollback()
+            raise
+
+
 async def get_config_updated_at() -> dict[str, str]:
     """Return {config_key: ISO timestamp of last write}.
 

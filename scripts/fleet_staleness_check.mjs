@@ -680,11 +680,12 @@ function powerSettingsFixture(price, currency, stored = '', badInput = false, st
   let serverPrice = storedOnServer;
   const CPstub = {
     api: async (path, options) => {
+      if (!options) return {power_price_per_kwh: serverPrice, power_currency: serverPrice ? 'EUR' : ''};
       const data = options.body.data;
       posts.push(data);
       const priceWasCleared = Boolean(serverPrice) && data.power_price_per_kwh === '';
       if ('power_price_per_kwh' in data) serverPrice = data.power_price_per_kwh;
-      return priceWasCleared ? {price_cleared: 'true'} : {};
+      return {status: priceWasCleared ? 'cleared' : 'saved'};
     },
     toast: (message, kind) => toasts.push([message, kind]),
   };
@@ -702,6 +703,14 @@ const nothing = powerSettingsFixture('', '');
 await nothing.save();
 check('an empty price and currency still asks for a price', nothing.posts.length === 0
   && nothing.toasts[0]?.[0] === t('fleet.costs.enter_price'), JSON.stringify(nothing.toasts));
+const staleBlank = powerSettingsFixture('', '', '', false, '0.25');
+await staleBlank.save();
+check('a blank stale tab loads a tariff saved by another tab instead of clearing it',
+  staleBlank.posts.length === 0 && staleBlank.fields['power-price'].value === '0.25'
+  && staleBlank.fields['power-price'].dataset.stored === '0.25'
+  && staleBlank.fields['power-currency'].value === 'EUR'
+  && staleBlank.toasts[0]?.[0] === t('fleet.costs.already_saved'),
+  JSON.stringify({posts: staleBlank.posts, fields: staleBlank.fields, toasts: staleBlank.toasts}));
 const priceOnly = powerSettingsFixture('0.2', '');
 await priceOnly.save();
 check('a price with no currency is still read as EUR', priceOnly.posts[0]?.power_currency === 'EUR'
