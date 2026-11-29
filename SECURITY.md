@@ -20,7 +20,7 @@ The example compose files pin the **major.minor** tag (e.g. `drumsergio/cashpilo
 Instead, use one of these channels:
 
 1. **GitHub Security Advisories** (preferred): Go to [Security > Advisories](https://github.com/GeiserX/CashPilot/security/advisories) and click "Report a vulnerability".
-2. **Email**: Contact the maintainer directly via the email listed on the [GeiserX GitHub profile](https://github.com/GeiserX).
+2. **Email**: Write to [info@cashpilot.club](mailto:info@cashpilot.club).
 
 ### What to Include
 
@@ -81,7 +81,7 @@ An embargo period applies between fix and disclosure. The reporter will be notif
 
 The CashPilot worker (`drumsergio/cashpilot-worker`) creates and manages containers, so it needs the Docker API. Raw access to the Docker socket (`/var/run/docker.sock`) is root on the host. The UI never touches Docker; it commands workers over their authenticated API.
 
-**The shipped compose files do not give the worker the socket.** A Docker socket proxy, [sockguard](https://github.com/CodesWhat/sockguard) `codeswhat/sockguard:2.4.7` pinned by digest, holds it read-only and serves the worker a filtered socket. It refuses every Docker API call the worker does not make, and it reads request bodies, so it refuses privileged containers, binds of `/` or of the socket, capabilities and devices outside the catalog's, host PID, IPC and user namespaces (it allows host networking and the host cgroup namespace, which Mysterium and its Activity reader need), a container without `no-new-privileges`, and exec of anything but the catalog's reader commands. [Security defaults: Docker socket proxy](docs/security-defaults.md#docker-socket-proxy) has the full policy, how it is tested, and what a compromised worker can still do through it. It is not yet a full root boundary: on sockguard 2.4.7 a compromised worker can still reach root in two steps, through a symlink planted in a host folder the proxy allows (owner isolation closes the other one, joining another container's process namespace), so it narrows the risk rather than removing it.
+**The shipped compose files do not give the worker the socket.** A Docker socket proxy, [sockguard](https://github.com/CodesWhat/sockguard) `codeswhat/sockguard:2.4.7` pinned by digest, holds it and serves the worker a filtered socket. It refuses every Docker API call the worker does not make, and it reads request bodies, so it refuses privileged containers, binds of `/` or of the socket, capabilities and devices outside the catalog's, host PID, IPC and user namespaces (it allows host networking and the host cgroup namespace, which Mysterium and its Activity reader need), a container without `no-new-privileges`, and exec of anything but the catalog's reader commands. [Security defaults: Docker socket proxy](docs/security-defaults.md#docker-socket-proxy) has the full policy, how it is tested, and what a compromised worker can still do through it. It is not yet a full root boundary: on sockguard 2.4.7 a compromised worker can still reach root in two steps, through a symlink planted in a host folder the proxy allows (owner isolation closes the other one, joining another container's process namespace), so it narrows the risk rather than removing it.
 
 Other mitigations:
 

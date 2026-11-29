@@ -50,7 +50,7 @@ This starts three long-running containers. Before them, a one-shot
 | **cashpilot-migrate** | none | Runs once and exits. It moves data an older release made onto volumes the socket proxy accepts, and finds nothing to do on a new install |
 | **cashpilot-ui** | 8080 | Web dashboard, earnings collection, service catalog |
 | **cashpilot-worker** | 8081 | Docker agent that deploys and monitors service containers |
-| **cashpilot-socket-proxy** | none | Holds the Docker socket read-only and gives the worker a filtered copy ([Security defaults](security-defaults.md)) |
+| **cashpilot-socket-proxy** | none | Holds the Docker socket and gives the worker a filtered copy ([Security defaults](security-defaults.md)) |
 
 ### 2. Open the dashboard
 
