@@ -428,7 +428,6 @@ def docker(tmp_path):
         patch.dict(os.environ, {"CASHPILOT_TUNNEL_IMAGE": IMAGE}),
         patch.object(proxy_tunnel.time, "sleep", lambda _s: None),
         patch.dict(proxy_tunnel._replace_failed, clear=True),
-        patch.object(proxy_tunnel, "_recovery_skipped", set()),
     ):
         yield d
 
@@ -4800,18 +4799,18 @@ class TestAnOlderWorkersTunnelReplacementFollowups:
         earnfm = docker.named("cashpilot-earnfm-p3")
         with _fail_create(docker, "cashpilot-earnfm-p3" + proxy_tunnel.STAGED_SUFFIX):
             _heartbeat()
-            staged = docker.named("cashpilot-tunnel-p3" + proxy_tunnel.STAGED_SUFFIX)
+            new = docker.named("cashpilot-tunnel-p3")
             moved = docker.named(NAME)
-            assert staged is not None and moved.status == "running"
-            assert moved.attrs["HostConfig"]["NetworkMode"] == f"container:{staged.id}"
+            assert new is not old and moved.status == "running"
+            assert moved.attrs["HostConfig"]["NetworkMode"] == f"container:{new.id}"
             assert docker.named("cashpilot-earnfm-p3") is earnfm and earnfm.status == "running"
             assert earnfm.attrs["HostConfig"]["NetworkMode"] == f"container:{old.id}"
             _heartbeat()  # the next beat recreates nothing
             assert docker.named(NAME) is moved and moved.status == "running"
-        staged.attrs["Created"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
-        _heartbeat()  # the change is finished once it is stale, with the fault gone
+        proxy_tunnel._replace_failed.clear()  # retry after the cooldown, with the fault gone
+        _heartbeat()
         (tunnel,) = docker.tunnels()
-        assert tunnel.id == staged.id and tunnel.name == "cashpilot-tunnel-p3"
+        assert tunnel.id == new.id and tunnel.name == "cashpilot-tunnel-p3"
         assert _member_ids(docker, tunnel) == ["cashpilot-earnfm-p3", NAME]
         assert docker.named(NAME) is moved and docker.named("cashpilot-earnfm-p3").status == "running"
 
@@ -4981,7 +4980,7 @@ class TestALegacyPairNeverStartsInATunnelThatRestartsByItself:
         _heartbeat()
         assert docker.named("cashpilot-earnfm-p4") is earner and earner.status == "exited"
         assert earner.starts == starts and docker.tunnels() == [legacy]
-        assert legacy.id in proxy_tunnel._recovery_skipped
+        assert proxy_tunnel._replace_failed[legacy.id][1] == proxy_tunnel.RECOVERY_SKIPPED
 
     def test_a_start_with_no_settings_refuses_a_pair_with_no_saved_id(self, docker):
         legacy = _legacy_pair(docker, "earnfm", proxy_id=4)
@@ -6577,6 +6576,128 @@ class TestIsolatedTunnel:
         _heartbeat()  # done once: the next beat leaves it as it is
         assert docker.named(OWN_TUNNEL).id == new.id
 
+    def test_replacement_retries_give_the_oldest_waiting_tunnel_a_turn(self, docker):
+        for pid in range(4, 9):
+            _deploy("honeygain", proxy_id=pid)
+            _made_by_an_older_worker(docker.named(f"cashpilot-tunnel-p{pid}"))
+        old = self._made_by_3_2_1(docker)
+        old.attrs["Created"] = "2020-01-01T00:00:00Z"
+        old.stop()
+        docker.named("cashpilot-bitping-p3").stop()
+        attempts = []
+        now = 0
+        real_replace = proxy_tunnel._replace_restarting
+
+        def replace(client, tunnel, **kw):
+            attempts.append((tunnel.id, now))
+            if tunnel.id != old.id:
+                raise proxy_tunnel.ProxyTunnelError("The image could not be pulled")
+            return real_replace(client, tunnel, **kw)
+
+        with (
+            patch.object(proxy_tunnel, "_replace_restarting", side_effect=replace),
+            patch.object(proxy_tunnel, "time", MagicMock(wraps=time, monotonic=lambda: now)),
+        ):
+            for _ in range(36):
+                _heartbeat()
+                now += 60
+        assert attempts[0][0] == old.id
+        assert docker.named(OWN_TUNNEL).id != old.id
+        assert docker.named("cashpilot-bitping-p3").status == "running"
+        for tid in {tid for tid, _ in attempts} - {old.id}:
+            tried = [at for item, at in attempts if item == tid]
+            assert all(b - a >= proxy_tunnel.STAGED_STALE_SECONDS for a, b in itertools.pairwise(tried))
+
+    @pytest.mark.parametrize("path", ["replace", "finish staged", "start"])
+    def test_a_stuck_move_only_blocks_the_tunnels_it_touches(self, docker, path):
+        _deploy("honeygain")
+        half = docker.named(NAME)
+        half.rename(NAME + proxy_tunnel.MOVING_SUFFIX)  # No move record, so recovery keeps it.
+        old = self._made_by_3_2_1(docker)
+        if path == "replace":
+            _heartbeat()
+        else:
+            self._leave_staged(docker, old, legacy=False)
+            if path == "start":
+                proxy_tunnel.start("bitping", 3, _socks(), None)
+            else:
+                _heartbeat()
+        assert docker.named(OWN_TUNNEL).id != old.id
+        assert docker.named("cashpilot-bitping-p3").status == "running"
+        assert half.id in docker.by_id
+
+    @pytest.mark.parametrize("failure", ["clone start", "clone not ready", "tunnel rename"])
+    def test_a_late_replacement_failure_keeps_the_old_copy(self, docker, failure):
+        old = self._made_by_3_2_1(docker)
+        earner = docker.named("cashpilot-bitping-p3")
+        starts = earner.starts
+        real_start, real_rename = FakeContainer.start, FakeContainer.rename
+
+        def start(self):
+            if failure == "clone start" and self.name == "cashpilot-bitping-p3" and self is not earner:
+                raise APIError("copy start refused")
+            return real_start(self)
+
+        def rename(self, name):
+            if failure == "tunnel rename" and self.name == OWN_TUNNEL + "-next" and name == OWN_TUNNEL:
+                raise APIError("tunnel rename refused")
+            real_rename(self, name)
+            if failure == "clone not ready" and name == "cashpilot-bitping-p3" and self is not earner:
+                _gate(docker, docker.get(proxy_tunnel._tunnel_id_of(self))).stop()
+
+        with patch.object(FakeContainer, "start", start), patch.object(FakeContainer, "rename", rename):
+            row = next(e for e in _heartbeat() if e["slug"] == "bitping")
+        assert docker.named(OWN_TUNNEL) is old
+        assert docker.named("cashpilot-bitping-p3") is earner and earner.starts == starts
+        assert earner.status == ("running" if failure == "tunnel rename" else "exited")
+        if failure == "clone start":
+            assert row.get("recovery_skipped") == "copy start refused"
+        proxy_tunnel._replace_failed.clear()
+        _heartbeat()
+        _heartbeat()
+        assert docker.named(OWN_TUNNEL).id != old.id and docker.named("cashpilot-bitping-p3").status == "running"
+
+    def test_a_replacement_failure_is_reported_during_its_retry_wait(self, docker):
+        self._made_by_3_2_1(docker)
+        with patch.object(proxy_tunnel, "_replace_restarting", side_effect=APIError("image pull refused")) as replace:
+            for _ in range(2):
+                row = next(e for e in _heartbeat() if e["slug"] == "bitping")
+                assert row.get("recovery_skipped") == "image pull refused"
+        assert replace.call_count == 1
+        row = next(e for e in _heartbeat() if e["slug"] == "bitping")
+        assert row.get("recovery_skipped") == "image pull refused"
+        proxy_tunnel._replace_failed.clear()
+        assert "recovery_skipped" not in next(e for e in _heartbeat() if e["slug"] == "bitping")
+
+    def _leave_staged(self, docker, current, *, legacy):
+        staged = docker.create(
+            name=OWN_TUNNEL + "-next",
+            image=IMAGE,
+            labels={**current.labels, proxy_tunnel.LABEL_GATE: "b" * 12},
+            dns=None if legacy else [proxy_tunnel.INNER_DNS],
+        )
+        staged.files = dict(current.files)
+        proxy_tunnel._clone_into(docker, docker.named("cashpilot-bitping-p3"), staged, start=False)
+        return staged
+
+    @pytest.mark.parametrize("path", ["start", "heartbeat"])
+    def test_an_old_staged_isolated_tunnel_is_replaced_without_starting(self, docker, path):
+        _deploy_isolated()
+        current = docker.named(OWN_TUNNEL)
+        staged = self._leave_staged(docker, current, legacy=True)
+        earner = docker.named("cashpilot-bitping-p3")
+        if path == "start":
+            proxy_tunnel.start("bitping", 3, _socks(), None)
+        else:
+            _heartbeat()
+            _heartbeat()
+            _heartbeat()
+        assert staged.starts == earner.starts == 0
+        assert staged.id not in docker.by_id
+        new = docker.named(OWN_TUNNEL)
+        assert new.kw["dns"] == [proxy_tunnel.INNER_DNS]
+        assert docker.named("cashpilot-bitping-p3").status == "running"
+
     @pytest.mark.parametrize("old_kind", ["no resolver", "restart policy"])
     def test_after_a_reboot_an_old_isolated_tunnel_waits_down_while_its_replacement_fails(self, docker, old_kind):
         """Never started as it is, nor its copy, beat after beat; the restart-policy case is the control."""
@@ -6588,10 +6709,11 @@ class TestIsolatedTunnel:
             c.status = "exited"  # a reboot: Docker starts nothing
         starts = old.starts
         failing = proxy_tunnel.ProxyTunnelError("no image")
-        with patch.object(proxy_tunnel, "_replace_restarting", side_effect=failing):
+        with patch.object(proxy_tunnel, "_replace_restarting", side_effect=failing) as replace:
             for _ in range(3):
                 proxy_tunnel._replace_failed.clear()  # a try on every beat, not one per five minutes
                 _heartbeat()
+        assert replace.call_count == 3
         assert docker.named(OWN_TUNNEL).id == old.id
         assert old.status == "exited" and old.starts == starts
         assert docker.named("cashpilot-bitping-p3").status == "exited"
@@ -7087,6 +7209,7 @@ class TestIsolatedTunnel:
             name=OWN_TUNNEL + "-next",
             image=IMAGE,
             labels={**current.labels, proxy_tunnel.LABEL_GATE: "b" * 12},
+            dns=[proxy_tunnel.INNER_DNS],
         )
         staged.files = dict(current.files)
         staged.status = "running"
