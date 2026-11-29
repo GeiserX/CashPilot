@@ -803,8 +803,8 @@ idlepay.collector.credential_hint:
   text: "Usa el correo y la contraseña de tu cuenta de IdlePay (los mismos que en <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). El recolector no admite el inicio de sesión en dos pasos. ¿No tienes cuenta? Regístrate con <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
   source: "7a7e5ea1777b"
 idlepay.referral.bonus.referrer:
-  text: "10% de lo que gana el referido, pagado aparte por IdlePay, sin fecha de fin"
-  source: "b69cb0d2ef69"
+  text: "10% de lo que gana el referido, pagado aparte por IdlePay, sin fecha de fin, una vez que 3 referidos hayan ganado $1 cada uno"
+  source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
   text: "Nada extra; la bonificación nunca reduce lo que gana el referido"
   source: "b6b6374e2363"
