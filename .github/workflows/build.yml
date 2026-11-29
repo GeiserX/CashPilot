@@ -27,17 +27,9 @@ on:
         type: boolean
         default: true
       version:
-        description: 'Version tag (e.g. v0.2.1). Leave empty to publish a tag for this manual run.'
+        description: 'Deprecated. Manual builds publish a run-specific tag.'
         type: string
         default: ''
-
-concurrency:
-  # One manual run can reach promotion at a time. Auto Release already holds
-  # its own workflow slot and must bypass the manual queue.
-  # Actionlint 1.7.12 rejects queue: max. A replaced pending manual run never
-  # starts or publishes images, so dispatch it again if needed.
-  group: ${{ inputs.release_build && format('cashpilot-release-images-{0}', github.run_id) || 'cashpilot-manual-images' }}
-  cancel-in-progress: false
 
 jobs:
   resolve-tags:
@@ -47,21 +39,26 @@ jobs:
       worker_tags: ${{ steps.tags.outputs.worker_tags }}
       tunnel_tags: ${{ steps.tags.outputs.tunnel_tags }}
       version: ${{ steps.tags.outputs.version }}
-      build_run: ${{ steps.build-run.outputs.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: inputs.version != ''
+        if: inputs.release_build
       - id: tags
         env:
+          RELEASE_BUILD: ${{ inputs.release_build }}
           VERSION: ${{ inputs.version }}
         run: |
-          if [ -z "$VERSION" ]; then
+          if [ "$RELEASE_BUILD" != true ]; then
             {
               echo "ui_tags=drumsergio/cashpilot:manual-${GITHUB_RUN_ID}"
               echo "worker_tags=drumsergio/cashpilot-worker:manual-${GITHUB_RUN_ID}"
               echo "version=latest"
             } >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if [[ "$GITHUB_REF" != refs/heads/main ||
+                "$GITHUB_WORKFLOW_REF" != "$GITHUB_REPOSITORY/.github/workflows/release.yml@refs/heads/main" ]]; then
+            echo "::error::Only Auto Release on refs/heads/main can publish version tags"
+            exit 1
           fi
           VER="${VERSION#v}"
           if ! python3 .github/trivy/semver.py --check-tag "$VER"; then
@@ -95,9 +92,6 @@ jobs:
             echo "$WORKER"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
-      # Re-running an image job preserves the successful resolver's outputs.
-      - id: build-run
-        run: printf 'id=%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   lint:
     runs-on: ubuntu-latest
@@ -140,7 +134,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
-          labels: io.cashpilot.build-run=${{ needs.resolve-tags.outputs.build_run }}
+          labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
           outputs: type=image,name=drumsergio/cashpilot,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=ui
           cache-to: type=gha,mode=max,scope=ui
@@ -176,7 +170,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
-          labels: io.cashpilot.build-run=${{ needs.resolve-tags.outputs.build_run }}
+          labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
           outputs: type=image,name=drumsergio/cashpilot-worker,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=worker
           cache-to: type=gha,mode=max,scope=worker
@@ -191,11 +185,11 @@ jobs:
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
 
   # Built with the worker on every release, because each worker refers to the
-  # tunnel image of its own version. Skipped for an unversioned dispatch: the
+  # tunnel image of its own version. Skipped for a manual dispatch: the
   # tunnel has no floating tag to publish.
   build-tunnel:
     needs: [lint, resolve-tags]
-    if: inputs.build_worker && inputs.version != ''
+    if: inputs.build_worker && inputs.release_build
     runs-on: ubuntu-latest
     outputs:
       digest: ${{ steps.scan.outputs.digest }}
@@ -215,7 +209,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
-          labels: io.cashpilot.build-run=${{ needs.resolve-tags.outputs.build_run }}
+          labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
           outputs: type=image,name=drumsergio/cashpilot-tunnel,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=tunnel
           cache-to: type=gha,mode=max,scope=tunnel
@@ -234,11 +228,6 @@ jobs:
     # Manual builds can skip an image. A failed scan still blocks all tags.
     if: ${{ !cancelled() && !failure() && (inputs.build_ui || inputs.build_worker) }}
     runs-on: ubuntu-latest
-    concurrency:
-      # At most one manual and one automatic build can reach this job at once.
-      # GitHub's running and pending slots can hold both without replacement.
-      group: cashpilot-docker-image-promotion
-      cancel-in-progress: false
     env:
       UI_TAGS: ${{ inputs.build_ui && needs.resolve-tags.outputs.ui_tags || '' }}
       WORKER_TAGS: ${{ inputs.build_worker && needs.resolve-tags.outputs.worker_tags || '' }}
@@ -260,7 +249,7 @@ jobs:
       # which always reported 1.13.0.
       - name: Check the version inside every scanned image
         id: check-version
-        if: inputs.version != ''
+        if: inputs.release_build
         env:
           VERSION: ${{ inputs.version }}
         run: |

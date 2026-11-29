@@ -3,18 +3,22 @@
 set -euo pipefail
 script_dir=$(dirname "${BASH_SOURCE[0]}")
 
-# The promotion job holds the shared publishing slot across registry reads,
-# tag writes, and read-back. An alias can move before its GitHub Release exists.
+# Auto Release holds its workflow slot across registry reads, tag writes, and
+# read-back. An alias can move before its GitHub Release exists.
 alias_version() {
 	local tag=$1 config current
 	config=$("$script_dir/read-tag.sh" "$tag" '{{json .Image}}' version) || return 1
 	if [[ -z "$config" ]]; then
 		return 0
 	fi
-	# Validate the raw value before command substitution can drop trailing newlines.
-	if ! current=$(jq -er '[(.config // .["linux/amd64"].config).Env[]
-		| select(startswith("CASHPILOT_VERSION=")) | ltrimstr("CASHPILOT_VERSION=")]
-		| select(length == 1) | .[0] | select(length > 0 and (test("[^0-9A-Za-z.+-]") | not))' <<< "$config"); then
+	# Validate each platform before command substitution can change a raw value.
+	if ! current=$(jq -er '
+		def version:
+			[.config.Env[] | select(startswith("CASHPILOT_VERSION=")) | ltrimstr("CASHPILOT_VERSION=")]
+			| if length == 1 and (.[0] | length > 0 and (test("[^0-9A-Za-z.+-]") | not))
+			  then .[0] else error("invalid CASHPILOT_VERSION") end;
+		if has("config") then [.] else [.[]] end
+		| map(version) | unique | select(length == 1) | .[0]' <<< "$config"); then
 		echo "::error::Could not read the version from $tag" >&2
 		return 1
 	fi
@@ -22,7 +26,7 @@ alias_version() {
 }
 
 plan_aliases() {
-	local repo=$1 tags=$2 version=$3 exact=$4 tag name current newer
+	local repo=$1 tags=$2 version=$3 exact=$4 digest=$5 tag name current got newer
 	while IFS= read -r tag; do
 		[[ "$tag" != "$exact" ]] || continue
 		name=${tag##*:}
@@ -35,8 +39,14 @@ plan_aliases() {
 			return 1
 		fi
 		current=$(alias_version "$tag") || return 1
+		if [[ "$current" == "$version" ]]; then
+			got=$("$script_dir/read-tag.sh" "$tag" '{{.Manifest.Digest}}' digest) || return 1
+			if [[ "$got" == "$digest" ]]; then
+				echo "$tag already resolves to the scanned index $digest" >&2
+				continue
+			fi
 		# The old unversioned manual build published :latest with version latest.
-		if [[ -n "$current" && ( "$name" != latest || "$current" != latest ) ]]; then
+		elif [[ -n "$current" && ( "$name" != latest || "$current" != latest ) ]]; then
 			if ! newer=$(python3 "$script_dir/semver.py" "$current" "$version"); then
 				echo "::error::Could not order $tag at version '$current'" >&2
 				return 1
@@ -127,7 +137,7 @@ while (( $# )); do
 	else
 		echo "$exact already resolves to the scanned index $digest"
 	fi
-	aliases=$(plan_aliases "$repo" "$tags" "$version" "$exact")
+	aliases=$(plan_aliases "$repo" "$tags" "$version" "$exact" "$digest")
 	if [[ -n "$aliases" ]]; then
 		alias_refs+=("$ref")
 		alias_plans+=("$aliases")
@@ -135,7 +145,8 @@ while (( $# )); do
 done
 
 # A partial version can only take new digests from the original build set.
-# The label is in the scanned images. Promotion copies the index as-is.
+# An attempt that rebuilds an image has a different label. A full release
+# rerun skips any unannounced partial version and builds a new one.
 if [[ -n "${existing_refs[0]:-}" && -n "${new_refs[0]:-}" ]]; then
 	expected=$(build_run "${existing_refs[0]}")
 	for ref in "${existing_refs[@]:1}" "${new_refs[@]}"; do

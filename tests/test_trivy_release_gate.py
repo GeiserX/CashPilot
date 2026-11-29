@@ -16,6 +16,12 @@ INDEX = "sha256:" + "a" * 64
 AMD64 = "sha256:" + "b" * 64
 ARM64 = "sha256:" + "c" * 64
 REPO = "example/cashpilot"
+RELEASE_ENV = {
+    "RELEASE_BUILD": "true",
+    "GITHUB_REF": "refs/heads/main",
+    "GITHUB_REPOSITORY": "GeiserX/CashPilot",
+    "GITHUB_WORKFLOW_REF": "GeiserX/CashPilot/.github/workflows/release.yml@refs/heads/main",
+}
 
 
 def workflow(name):
@@ -32,93 +38,14 @@ def test_release_announces_only_after_the_gated_build():
     assert all(job.get("uses") != "./.github/workflows/trivy.yml" for job in release.values())
 
 
-def test_manual_dispatch_cannot_replace_a_waiting_release():
+def test_manual_dispatch_and_auto_release_do_not_share_a_concurrency_group():
     build = workflow("build")
     release = workflow("release")
-    build_gate = build["concurrency"]
-    promotion_gate = build["jobs"]["verify-tags"].get("concurrency")
-    running = {}
-    pending = {}
-    cancelled = set()
-    published = []
-
-    def enter(group, run, gate):
-        # GitHub's default queue has one running and one pending entry per group.
-        # A new pending entry replaces the current one, even with cancellation off.
-        assert gate["cancel-in-progress"] == "false"
-        if group not in running:
-            running[group] = run
-            return True
-        if group in pending:
-            cancelled.add(pending[group])
-        pending[group] = run
-        return False
-
-    def leave(group):
-        del running[group]
-        if group in pending:
-            running[group] = pending.pop(group)
-            return running[group]
-        return None
-
-    def build_group(run):
-        group = build_gate["group"]
-        if group.startswith("${{"):
-            assert group == (
-                "${{ inputs.release_build && format('cashpilot-release-images-{0}', github.run_id) "
-                "|| 'cashpilot-manual-images' }}"
-            )
-            assert "release_build" not in build["on"]["workflow_dispatch"]["inputs"]
-            assert release["concurrency"] == {
-                "group": "auto-release-${{ github.ref }}",
-                "cancel-in-progress": "false",
-            }
-            assert release["jobs"]["pending"]["if"] == "github.ref == 'refs/heads/main'"
-            is_release = run == "auto" and release["jobs"]["build"]["with"]["release_build"] == "true"
-            return f"cashpilot-release-images-{run}" if is_release else "cashpilot-manual-images"
-        return group
-
-    def promote(run):
-        if promotion_gate is None:
-            return
-        enter(promotion_gate["group"], run, promotion_gate)
-
-    for run in ("manual A", "auto", "manual B"):
-        if enter(build_group(run), run, build_gate):
-            promote(run)
-
-    active = "manual A"
-    while active:
-        published.append(active)
-        next_promotion = leave(promotion_gate["group"]) if promotion_gate else None
-        next_build = leave(build_group(active))
-        if next_build:
-            promote(next_build)
-        active = running.get(promotion_gate["group"]) if promotion_gate else next_build
-        if next_promotion:
-            assert active == next_promotion
-
-    assert "auto" not in cancelled, "manual B replaced the pending automatic release"
-    assert published == ["manual A", "auto", "manual B"]
-
-
-def test_each_build_path_enters_the_shared_promotion_group_once():
-    group = "cashpilot-docker-image-promotion"
-    members = set()
-    for path in [*WORKFLOWS.glob("*.yml"), *WORKFLOWS.glob("*.yaml")]:
-        doc = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
-        for job_id, config in [(None, doc), *doc["jobs"].items()]:
-            concurrency = config.get("concurrency", {})
-            key = concurrency if isinstance(concurrency, str) else concurrency.get("group", "")
-            if group in key.casefold():
-                members.add((path.name, job_id))
-
-    assert members == {("build.yml", "verify-tags")}
-    build = workflow("build")
-    assert {"workflow_dispatch", "workflow_call"} <= set(build["on"])
-    promotion = build["jobs"]["verify-tags"]
-    assert promotion["concurrency"]["group"] == group
-    assert "matrix" not in promotion.get("strategy", {})
+    assert "concurrency" not in build
+    assert "concurrency" not in build["jobs"]["verify-tags"]
+    assert "release_build" not in build["on"]["workflow_dispatch"]["inputs"]
+    assert release["concurrency"] == {"group": "auto-release-${{ github.ref }}", "cancel-in-progress": "false"}
+    assert release["jobs"]["build"]["with"]["release_build"] == "true"
 
 
 def test_auto_release_checks_the_baked_version_before_promoting():
@@ -128,7 +55,7 @@ def test_auto_release_checks_the_baked_version_before_promoting():
     steps = workflow("build")["jobs"]["verify-tags"]["steps"]
     check_version = next(step for step in steps if step.get("id") == "check-version")
     promote = next(step for step in steps if step.get("id") == "promote")
-    assert check_version["if"] == "inputs.version != ''"
+    assert check_version["if"] == "inputs.release_build"
     assert check_version["env"]["VERSION"] == "${{ inputs.version }}"
     assert steps.index(check_version) < steps.index(promote)
 
@@ -140,6 +67,7 @@ def test_manual_and_reusable_builds_share_the_digest_gate():
     promotion = jobs["verify-tags"]
     assert {"build-ui", "build-worker", "build-tunnel"} <= set(promotion["needs"])
     assert "!failure()" in promotion["if"]
+    assert "matrix" not in promotion.get("strategy", {})
     promote = next(step for step in promotion["steps"] if step.get("id") == "promote")
     for job_id, suffix, env in (
         ("build-ui", "", "UI"),
@@ -164,19 +92,11 @@ def test_manual_and_reusable_builds_share_the_digest_gate():
         assert "linux/amd64 linux/arm64" in scan["run"]
 
 
-def test_retried_builds_keep_the_set_id_from_version_resolution(tmp_path):
+def test_each_image_bakes_the_attempt_that_built_it():
     jobs = workflow("build")["jobs"]
     for job in ("build-ui", "build-worker", "build-tunnel"):
         build = next(step for step in jobs[job]["steps"] if step.get("id") == "build")
-        assert build["with"]["labels"] == "io.cashpilot.build-run=${{ needs.resolve-tags.outputs.build_run }}"
-
-    resolve = jobs["resolve-tags"]
-    assert resolve["outputs"]["build_run"] == "${{ steps.build-run.outputs.id }}"
-    identify = next(step["run"] for step in resolve["steps"] if step.get("id") == "build-run")
-    outputs = tmp_path / "outputs"
-    result = run(tmp_path, identify, GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1", GITHUB_OUTPUT=str(outputs))
-    assert result.returncode == 0, result.stderr
-    assert outputs.read_text() == "id=123-1\n"
+        assert build["with"]["labels"] == "io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}"
 
 
 def stub(tmp_path, name, script):
@@ -332,6 +252,10 @@ case "$6" in
         printf '{"linux/amd64":{"config":{"Env":["CASHPILOT_VERSION=%s"]}}}\\n' "$current"
         ;;
     '{{.Manifest.Digest}}')
+        if [[ "$4:$LATEST" == *:latest:1.2.9 || "$4:$MINOR" == *:1.2:1.2.9 ]]; then
+            printf '%s\\n' "$PUBLISHED"
+            exit 0
+        fi
         if [[ ! -e "$CALLS.created" ]]; then
             echo "ERROR: docker.io/$4: not found" >&2
             exit 1
@@ -418,6 +342,32 @@ esac""",
     assert f"{REPO}:{alias}" in result.stderr
 
 
+@pytest.mark.parametrize("arm_version", ["", "latest\n", "1.2.1\n", "1.2.2", None])
+def test_every_runnable_alias_platform_must_report_the_same_valid_version(tmp_path, arm_version):
+    config = {
+        "linux/amd64": {"config": {"Env": ["CASHPILOT_VERSION=1.2.1"]}},
+        "linux/arm64": {"config": {"Env": [] if arm_version is None else [f"CASHPILOT_VERSION={arm_version}"]}},
+    }
+    stub(
+        tmp_path,
+        "docker",
+        """case "$3:$4" in
+    inspect:*:latest) printf '%s\\n' "$CONFIG" ;;
+    inspect:*) echo "ERROR: $4: not found" >&2; exit 1 ;;
+    create:*) echo "unexpected write: $*"; exit 1 ;;
+esac""",
+    )
+    result = run(
+        tmp_path,
+        f'.github/trivy/promote.sh "{REPO}" "{INDEX}" "$TAGS" 1.2.3',
+        TAGS=f"{REPO}:1.2.3\n{REPO}:latest",
+        CONFIG=json.dumps(config),
+    )
+    assert result.returncode != 0
+    assert "unexpected write" not in result.stdout
+    assert f"Could not read the version from {REPO}:latest" in result.stderr
+
+
 @pytest.fixture
 def release_promotion(tmp_path):
     """Exercise the real workflow step with persistent registry tags and injected write failures."""
@@ -434,7 +384,11 @@ def release_promotion(tmp_path):
     ref=${!#}
     while [[ "$1" == --tag ]]; do
         name=${2##*/}
-        if [[ "$name" == "$DENY" ]]; then echo "403 writing $2" >&2; exit 1; fi
+        if [[ "$name" == "$DENY" ]]; then
+            if [[ -n "$STALE_ALIAS" ]]; then printf '%s\\n' "$STALE_ALIAS" > "$TAG_DIR/$name"; fi
+            echo "403 writing $2" >&2
+            exit 1
+        fi
         printf '%s\\n' "${ref##*@}" > "$TAG_DIR/$name"
         shift 2
     done
@@ -456,7 +410,7 @@ else
 fi""",
     )
 
-    def publish(ui=INDEX, worker=AMD64, tunnel=ARM64, deny=""):
+    def publish(ui=INDEX, worker=AMD64, tunnel=ARM64, deny="", stale_alias=""):
         return run(
             tmp_path,
             promote,
@@ -473,6 +427,7 @@ fi""",
             TUNNEL_DIGEST=tunnel,
             TAG_DIR=str(tags),
             DENY=deny,
+            STALE_ALIAS=stale_alias,
         )
 
     def published():
@@ -496,6 +451,20 @@ def test_alias_failure_leaves_every_exact_tag_and_original_digests_can_retry(rel
         "cashpilot-worker:latest": AMD64,
         "cashpilot-worker:1.2": AMD64,
     }
+
+
+def test_alias_retry_repairs_a_wrong_digest_even_when_the_version_matches(release_promotion):
+    publish, published = release_promotion
+    wrong_digest = "sha256:" + "d" * 64
+    result = publish(deny="cashpilot-worker:latest", stale_alias=wrong_digest)
+    assert result.returncode != 0 and "403" in result.stderr
+    assert published()["cashpilot-worker:latest"] == wrong_digest
+    assert published()["cashpilot-worker:1.2.10"] == AMD64
+
+    result = publish()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert published()["cashpilot-worker:latest"] == AMD64
+    assert published()["cashpilot-worker:1.2.10"] == AMD64
 
 
 @pytest.mark.parametrize("ui_only", [False, True], ids=["failed-worker-write", "existing-ui-only"])
@@ -625,7 +594,7 @@ def test_prerelease_precedence(tmp_path, current, candidate, newer):
 def test_invalid_version_is_rejected_before_any_tag_is_assigned(tmp_path, version):
     step = next(step for step in workflow("build")["jobs"]["resolve-tags"]["steps"] if step.get("id") == "tags")
     outputs = tmp_path / "outputs"
-    result = run(tmp_path, step["run"], VERSION=f"v{version}", GITHUB_OUTPUT=str(outputs))
+    result = run(tmp_path, step["run"], VERSION=f"v{version}", GITHUB_OUTPUT=str(outputs), **RELEASE_ENV)
     assert result.returncode != 0
     assert not outputs.exists()
 
@@ -639,7 +608,7 @@ def test_comparator_rejects_invalid_versions(tmp_path, version):
 def test_prerelease_resolves_only_exact_tags(tmp_path):
     step = next(step for step in workflow("build")["jobs"]["resolve-tags"]["steps"] if step.get("id") == "tags")
     outputs = tmp_path / "outputs"
-    result = run(tmp_path, step["run"], VERSION="v1.2.3-rc.2", GITHUB_OUTPUT=str(outputs))
+    result = run(tmp_path, step["run"], VERSION="v1.2.3-rc.2", GITHUB_OUTPUT=str(outputs), **RELEASE_ENV)
     assert result.returncode == 0, result.stderr
     assert outputs.read_text().splitlines() == [
         "version=1.2.3-rc.2",
@@ -653,13 +622,68 @@ def test_prerelease_resolves_only_exact_tags(tmp_path):
     ]
 
 
-def test_unversioned_manual_dispatch_uses_a_run_tag(tmp_path):
+@pytest.mark.parametrize("version", ["", "v1.2.3", "v1.2.3-rc.1", "invalid"])
+def test_manual_dispatch_only_publishes_run_tags(tmp_path, version):
+    jobs = workflow("build")["jobs"]
+    tags_step = next(step for step in jobs["resolve-tags"]["steps"] if step.get("id") == "tags")
+    outputs = tmp_path / "outputs"
+    result = run(
+        tmp_path,
+        tags_step["run"],
+        VERSION=version,
+        RELEASE_BUILD="false",
+        GITHUB_RUN_ID="1234",
+        GITHUB_OUTPUT=str(outputs),
+    )
+    assert result.returncode == 0, result.stderr
+    lines = outputs.read_text().splitlines()
+    assert lines == [
+        "ui_tags=drumsergio/cashpilot:manual-1234",
+        "worker_tags=drumsergio/cashpilot-worker:manual-1234",
+        "version=latest",
+    ]
+    tags = dict(line.split("=", 1) for line in lines)
+    stub(
+        tmp_path,
+        "docker",
+        """case "$3" in
+    create) printf '%s\\n' "$5" ;;
+    inspect) printf '%s\\n' "$DIGEST" ;;
+esac""",
+    )
+    promote = next(step["run"] for step in jobs["verify-tags"]["steps"] if step.get("id") == "promote")
+    result = run(
+        tmp_path,
+        promote,
+        VERSION=tags["version"],
+        UI_TAGS=tags["ui_tags"],
+        WORKER_TAGS=tags["worker_tags"],
+        TUNNEL_TAGS="",
+        UI_DIGEST=INDEX,
+        WORKER_DIGEST=INDEX,
+        TUNNEL_DIGEST="",
+        DIGEST=INDEX,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [line for line in result.stdout.splitlines() if " resolves to " not in line] == [
+        "drumsergio/cashpilot-worker:manual-1234",
+        "drumsergio/cashpilot:manual-1234",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("ref", "workflow_path"),
+    [("refs/heads/MAIN", "release.yml"), ("refs/tags/main", "release.yml"), ("refs/heads/main", "build.yml")],
+)
+def test_version_tag_resolution_requires_auto_release_on_exact_main(tmp_path, ref, workflow_path):
     step = next(step for step in workflow("build")["jobs"]["resolve-tags"]["steps"] if step.get("id") == "tags")
     outputs = tmp_path / "outputs"
-    result = run(tmp_path, step["run"], VERSION="", GITHUB_RUN_ID="1234", GITHUB_OUTPUT=str(outputs))
-    assert result.returncode == 0, result.stderr
-    assert dict(line.split("=", 1) for line in outputs.read_text().splitlines()) == {
-        "ui_tags": "drumsergio/cashpilot:manual-1234",
-        "worker_tags": "drumsergio/cashpilot-worker:manual-1234",
-        "version": "latest",
+    env = {
+        **RELEASE_ENV,
+        "GITHUB_REF": ref,
+        "GITHUB_WORKFLOW_REF": f"GeiserX/CashPilot/.github/workflows/{workflow_path}@{ref}",
     }
+    result = run(tmp_path, step["run"], VERSION="v1.2.3", GITHUB_OUTPUT=str(outputs), **env)
+    assert result.returncode != 0
+    assert "Only Auto Release on refs/heads/main" in result.stdout
+    assert not outputs.exists()

@@ -312,9 +312,10 @@ jobs:
           NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
 
           # Any exact image tag reserves the version, even before the Git tag.
-          # A failed-job rerun keeps this job's allocated version and scanned
-          # digests. If another build claimed the version, restart all jobs.
-          for ((attempt = 0; attempt < 20; attempt++)); do
+          # Re-running failed promotion uses the original scanned digests.
+          # Re-running all jobs can leave an unannounced partial version in
+          # the registry. Skip it and rebuild at the next free patch.
+          while true; do
             for repo in cashpilot-tunnel cashpilot-worker cashpilot; do
               tag="drumsergio/$repo:${NEW_TAG#v}"
               digest=$(.github/trivy/read-tag.sh "$tag" '{{.Manifest.Digest}}' digest)
@@ -328,9 +329,6 @@ jobs:
             echo "Bumping $LATEST -> $NEW_TAG ($LEVEL)"
             exit 0
           done
-          echo "::error::No free version found before ${NEW_TAG}"; exit 1
-
-
 
   # Build once and scan the resulting digest before assigning release tags.
   build:

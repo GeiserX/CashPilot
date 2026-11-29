@@ -113,11 +113,9 @@ class TestAPublishedVersionIsNeverReused:
         assert "registry answered 429" in result.stderr
         assert "new_tag=" not in self.out.read_text()
 
-    def test_no_free_version_in_twenty_tries_fails_the_step(self, tmp_path):
-        published = tuple(f"cashpilot:2.3.{n}" for n in range(25))
-        result = self._run(tmp_path, published)
-        assert result.returncode != 0
-        assert "No free version found" in result.stdout
+    def test_allocation_checks_the_free_patch_after_twenty_occupied_versions(self, tmp_path):
+        published = tuple(f"cashpilot:2.3.{n}" for n in range(20))
+        assert self._new_tag(self._run(tmp_path, published)) == "v2.3.20"
 
 
 class TestTheLastReleaseTagSkipsPreReleases:
