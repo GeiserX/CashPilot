@@ -88,8 +88,10 @@ class TestARerunAfterAFailedBuildWorks:
         assert "git rev-parse -q --verify" in commands, "a re-run would die on the tag it created itself"
 
     def test_it_checks_the_remote_before_pushing(self):
-        commands = " ".join(s.get("run", "") for s in steps_of("publish"))
-        assert "git ls-remote --exit-code --tags origin" in commands
+        tag_step = next(s["run"] for s in steps_of("publish") if s.get("name") == "Create and push tag")
+        assert tag_step.index('.github/scripts/release-assets.sh remote-tag "$TAG"') < tag_step.index("git push ")
+        helper = (ROOT / ".github/scripts/release-assets.sh").read_text(encoding="utf-8")
+        assert "git ls-remote --exit-code --tags origin" in helper
 
     def test_it_still_creates_the_tag_when_absent(self):
         """The control: idempotence must not mean never tagging."""
