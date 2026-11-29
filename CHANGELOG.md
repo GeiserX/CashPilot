@@ -10,6 +10,29 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [3.3.0] - 2026-11-29
+
+### Documentation
+
+- List QTC among the coins CashPilot prices
+
+### Features
+
+- Make the Fleet page below Boxes readable, and keep Run off until every risk is ticked
+- Mine Quantus on Kryptex Pool with KRig, zero miner fee, signup through our referral link
+
+### Fixes
+
+- Push the release tag with the deploy key, so a workflow merge during the build no longer leaves a version untagged
+- Keep Run off when a needs refresh fails after the last tick
+- Keep the refusal when the proxy's name cannot be read
+- Say the routed copy is gone when the deploy after leaving a route is refused
+- Translate the Quantus GPU limits and pool fee, and say two GPU miners on one worker share its first GPU
+
+### Maintenance
+
+- Review every push instead of pausing after five commits
+
 ## [3.2.1] - 2026-11-28
 
 ### CI

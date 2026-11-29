@@ -54,7 +54,7 @@ readonly GVISOR_SHA512_X86_64=e8ed92b5a4287c33b03803cd936a68b094b3206e3f09e5d862
 # docker-compose.worker.yml of the same release as this script. The guest
 # downloads it from the release tag (--ref) and checks it against this hash.
 # tests/test_cashpilot_vm.py fails when the two drift apart.
-readonly COMPOSE_SHA256=bdccbbd29c00010378e0a303b372c0bc886e3950e125e2bcc9a9411fbea145cb
+readonly COMPOSE_SHA256=97d875085fa75a0117f494e972f420b672f1f4aa0b7fe51c354879983e4ff84d
 
 # Ranges the fence drops for anything leaving the guest. Name, CIDR.
 readonly BLOCKED=(
