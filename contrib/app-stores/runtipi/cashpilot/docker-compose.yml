@@ -1,6 +1,6 @@
 services:
   cashpilot:
-    image: drumsergio/cashpilot:3.1.0
+    image: drumsergio/cashpilot:3.2.1
     networks:
       - cashpilot_owned
     ports:
@@ -32,7 +32,7 @@ services:
   # it keeps the raw socket mounted, but it runs nothing else, it has no network
   # and no capabilities, and it has no owner label, so the worker cannot reach it.
   cashpilot-migrate:
-    image: drumsergio/cashpilot-worker:3.1.0
+    image: drumsergio/cashpilot-worker:3.2.1
     container_name: cashpilot-migrate
     user: "0:0"
     entrypoint: ["sh", "-c", "rm -f /state/.done && python -m app.owner_migrate && touch /state/.done && exec sleep infinity"]
@@ -127,7 +127,7 @@ services:
         condition: service_healthy
 
   cashpilot-worker:
-    image: drumsergio/cashpilot-worker:3.1.0
+    image: drumsergio/cashpilot-worker:3.2.1
     # The proxy's owner label, so the worker may read its own container.
     labels:
       cashpilot.deployed-by: worker
