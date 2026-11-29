@@ -7229,15 +7229,17 @@ const CP = (() => {
   // What each input held when its card was saved or cleared, by config key.
   // The redraw shows the stored value for an input that still holds it, and
   // keeps an edit made after the save. A secret the server keeps comes back
-  // empty, so a saved secret never stays on screen. A save that fails forgets
-  // its card again, so what was typed survives the next redraw.
+  // empty, so a saved secret never stays on screen. A card counts as saved
+  // only once the server took it: a save still pending or failed leaves what
+  // was typed alone, whatever redraws in between.
   const _collectorSaved = new Map();
-  function noteSavedCard(slug) {
+  function cardSnapshot(slug) {
     const scope = slug && document.getElementById(`collector-${slug}`);
     if (!scope) return [];
-    const inputs = Array.from(scope.querySelectorAll('.collector-input'));
-    inputs.forEach(input => _collectorSaved.set(input.dataset.config, input.value));
-    return inputs.map(input => input.dataset.config);
+    return Array.from(scope.querySelectorAll('.collector-input'), input => [input.dataset.config, input.value]);
+  }
+  function noteSavedCard(snapshot) {
+    snapshot.forEach(([key, value]) => _collectorSaved.set(key, value));
   }
 
   function renderCollectors(meta, config) {
@@ -7366,14 +7368,14 @@ const CP = (() => {
     }
 
     // What the card holds as it is sent: the redraw resets only what is unchanged since.
-    const noted = noteSavedCard(slug);
+    const sent = cardSnapshot(slug);
     try {
       await api('/api/config', { method: 'POST', body: { data } });
+      noteSavedCard(sent);
       toast(t('app.coll.saved'), 'success');
       if (document.getElementById('collectors-container')) loadCollectors();
       else loadSettings();
     } catch (err) {
-      noted.forEach(key => _collectorSaved.delete(key));
       toast(t('app.save_failed', { error: err.message }), 'error');
     }
   }
@@ -7386,9 +7388,10 @@ const CP = (() => {
       ? await inlineConfirm(foot, { title: t('app.coll.clear_confirm', { name }), ok: t('app.coll.clear') })
       : confirm(t('app.coll.clear_confirm', { name }));
     if (!asked) return;
-    const noted = noteSavedCard(slug);
+    const sent = cardSnapshot(slug);
     try {
       await api(`/api/config/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+      noteSavedCard(sent);
       toast(t('app.coll.cleared', { name }), 'success');
       // The caller used to close the modal in a second inline call; folded in
       // here so the button declares one action rather than two.
@@ -7396,7 +7399,6 @@ const CP = (() => {
       if (document.getElementById('collectors-container')) loadCollectors();
       else loadSettings();
     } catch (err) {
-      noted.forEach(key => _collectorSaved.delete(key));
       toast(t('app.coll.clear_failed', { error: err.message }), 'error');
     }
   }
