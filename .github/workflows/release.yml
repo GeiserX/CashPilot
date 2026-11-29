@@ -53,7 +53,7 @@ jobs:
         services/**
         scripts/cashpilot-*
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -89,7 +89,7 @@ jobs:
     # Same backstop as test.yml: a hung test once held a runner for six hours.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The same tags test.yml needs. tests/test_compose_image_pins.py
           # compares the pinned image tag against the newest RELEASED version,
@@ -98,7 +98,7 @@ jobs:
           # exactly as designed. It blocked v1.11.4 after six merges.
           fetch-depth: 0
           fetch-tags: true
-      - uses: actions/setup-python@v7.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # The interpreter the images ship (Dockerfile:2, Dockerfile.worker:2),
           # and the one test.yml uses. This job is what the release is actually
@@ -134,7 +134,7 @@ jobs:
       build_worker: ${{ steps.changes.outputs.worker }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -386,7 +386,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -431,9 +431,8 @@ jobs:
           GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes" \
             git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
 
-      # Announced as soon as the tag exists: the images were built and pushed
-      # before this job started, so nothing below can leave a version announced
-      # without them.
+      # The tag and images are available before the release is announced.
+      # The draft becomes public after its downloaded assets verify.
       #
       # The generated notes list PR titles only, so a release that needs a
       # manual step would not say so. The action puts `body` first and the
@@ -455,13 +454,25 @@ jobs:
           [ -n "$line" ]
           echo "body=$line" >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub Release
+      - name: Check whether a release already exists
+        id: release-state
+        env:
+          TAG: ${{ needs.release.outputs.new_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if grep -Fxq -- "$TAG" <<< "$tags"; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release draft
+        if: steps.release-state.outputs.exists != 'true'
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:
           tag_name: ${{ needs.release.outputs.new_tag }}
           body: ${{ steps.notes.outputs.body }}
           generate_release_notes: true
-          draft: false
+          draft: true
           prerelease: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -480,7 +491,9 @@ jobs:
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: ${{ runner.temp }}/assets/*
+          subject-path: |
+            ${{ runner.temp }}/assets/docker-compose*.yml
+            ${{ runner.temp }}/assets/SHA256SUMS
 
       # Uploaded, then downloaded again and checked the way a user checks
       # them. A tampered copy must fail both checks, or they prove nothing.
@@ -489,25 +502,7 @@ jobs:
           TAG: ${{ needs.release.outputs.new_tag }}
           BUNDLE: ${{ steps.attest.outputs.bundle-path }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          assets="$RUNNER_TEMP/assets"
-          cp "$BUNDLE" "$assets/attestation.sigstore.json"
-          gh release upload "$TAG" "$assets"/* --clobber -R "$GITHUB_REPOSITORY"
-          got="$RUNNER_TEMP/downloaded"
-          mkdir -p "$got"
-          gh release download "$TAG" -D "$got" -R "$GITHUB_REPOSITORY" \
-            -p 'docker-compose*.yml' -p SHA256SUMS -p attestation.sigstore.json
-          .github/scripts/release-assets.sh check "$got"
-          for f in docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml SHA256SUMS; do
-            gh attestation verify "$got/$f" -R "$GITHUB_REPOSITORY" --bundle "$got/attestation.sigstore.json" > /dev/null
-          done
-          echo "gh: every asset carries this workflow's attestation"
-          printf '\n# tampered\n' >> "$got/docker-compose.yml"
-          if gh attestation verify "$got/docker-compose.yml" -R "$GITHUB_REPOSITORY" --bundle "$got/attestation.sigstore.json" > /dev/null 2>&1; then
-            echo "::error::the attestation accepted a tampered docker-compose.yml, so the check above proves nothing"
-            exit 1
-          fi
+        run: .github/scripts/release-assets.sh ship "$TAG" "$RUNNER_TEMP/assets" "$BUNDLE"
 
       # CHANGELOG.md is the aggregate: "what changed between the version I run
       # and the one I want" in one file, where GitHub's release pages hold one
