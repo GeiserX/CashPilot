@@ -1020,6 +1020,23 @@ class TestRent:
         assert out["monthly_cost"] is None
         assert "exchange rate" in out["summary"]
 
+    @pytest.mark.parametrize("gross_measured", [False, True])
+    def test_unpriced_rent_keeps_track_of_whether_earnings_were_read(self, gross_measured):
+        out = me.assess_machine(
+            name="vps",
+            monthly_gross=0.0,
+            watts=None,
+            price_per_kwh=None,
+            metered=False,
+            gross_measured=gross_measured,
+            rent_unpriced=True,
+        )
+        fleet = me.fleet_summary([out])
+        assert bool(out.get("gross_unread")) is not gross_measured
+        assert fleet["gross_unknown_for"] == int(not gross_measured)
+        assert fleet["cost_unknown_for"] == 1
+        assert fleet["monthly_net"] is None
+
     def test_a_rented_box_gets_no_heat_credit(self):
         heat = {"source": "resistive", "months": [1]}
         out = me.assess_machine(
