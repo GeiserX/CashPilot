@@ -3794,7 +3794,8 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         tunnel = _get(client, _tunnel_id_of(holder))
         if not _is_tunnel(tunnel):
             raise RecoveryConflict(t("err.proxy_tunnel.not_started_not_tunnel_proved", name=name))
-        if phase in ("renamed", "started-and-ready") and tunnel.status == "exited":
+        # Docker may have given the clone its name before we could record the rename.
+        if holder.id == clone_id and phase in ("created", "renamed", "started-and-ready") and tunnel.status == "exited":
             return tunnel, clone_id
         holder.reload()
         if phase != "started-and-ready" or holder.status != "running" or earner_action(holder, tunnel, True):
@@ -3891,14 +3892,30 @@ def _drop_empty_shared(client: Any, tunnel: Any) -> None:
         current = _get(client, str(tunnel.name))
         if current is None or _members(client, current):
             return
-        final = shared_tunnel_name(int(pid), _own_key(current))
+        key = _own_key(current)
+        final = shared_tunnel_name(int(pid), key)
         if str(current.name) == _replacement_backup_name(final, current):
             replacement = _get(client, final)
-            if not _is_tunnel_for(replacement, int(pid), _own_key(current)):
+            if not _is_tunnel_for(replacement, int(pid), key):
                 return
             _remove_original(client, current, replacement)
-        elif dropped := _drop_if_empty(client, current):
-            logger.info("Removed %s: no copy lives in it", ", ".join(dropped))
+        else:
+            if str(current.name) == final:
+                # A copy move can roll back to a backup after the final name
+                # has changed hands. Keep its destination for the next try.
+                backups = client.containers.list(
+                    all=True,
+                    filters={"label": [f"{LABEL_MANAGED}=true", f"{LABEL_ROLE}={ROLE_TUNNEL}", f"{LABEL_PROXY}={pid}"]},
+                )
+                if any(
+                    _is_tunnel_for(backup, int(pid), key)
+                    and str(backup.name) == _replacement_backup_name(final, backup)
+                    and _members(client, backup)
+                    for backup in backups
+                ):
+                    return
+            if dropped := _drop_if_empty(client, current):
+                logger.info("Removed %s: no copy lives in it", ", ".join(dropped))
     except Exception as exc:  # noqa: BLE001 - the next heartbeat tries again
         logger.warning("Could not remove the empty tunnel %s: %s", tunnel.name, exc)
     finally:
@@ -4642,12 +4659,9 @@ def _replace_restarting(
     Copies already moved keep running in the new tunnel. The heartbeat
     retries the copies still in the old one after STAGED_STALE_SECONDS.
 
-    One kept under RETIRED_SUFFIX by a redeploy that did not finish gets its
-    name back when that name is free or empty (_reclaim_retired). When
-    another copy holds the name, its copies move into the tunnel under that
-    name instead, which runs the proxy's current settings, once that tunnel
-    is ready (started first when it is down) and is not an older worker's
-    too; until then, nothing is done.
+    One kept under RETIRED_SUFFIX gets its name back when that name is free
+    (_reclaim_retired). If a current replacement already has the name, its
+    copies move into that tunnel once it is ready, even if it is still empty.
     Either way the copies end up in the tunnel this returns.
 
     ``deadline`` bounds the image pull (start_sidecar). The caller holds the
@@ -4660,10 +4674,11 @@ def _replace_restarting(
     if _recover_tunnel_promotion(client, pid, key, final):
         tunnel.reload()
     staged = str(tunnel.name) == final + STAGED_SUFFIX
-    if str(tunnel.name) != final and not staged and _replaced_before_use(tunnel):
+    target = _get(client, final) if str(tunnel.name) != final else None
+    if str(tunnel.name) != final and not staged and target is None:
         _reclaim_retired(client, pid, key, final, retired=tunnel)
         tunnel.reload()
-    target = _get(client, final) if str(tunnel.name) != final else None
+        target = _get(client, final) if str(tunnel.name) != final else None
     if str(tunnel.name) != final and not (staged and (target is None or _replaced_before_use(target))):
         if not _is_tunnel_for(target, pid, key) or _replaced_before_use(target):
             raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_runs_worker_s", name=tunnel.name, final=final))
@@ -4701,9 +4716,7 @@ def _replace_restarting(
         with _swap_lock:
             _move_members(client, tunnel, target, target=move_target, chosen=chosen)
             _remove_original(client, tunnel, target)
-        logger.info(
-            "Moved the copies of %s, which an older worker made to restart by itself, into %s", tunnel.name, final
-        )
+        logger.info("Moved the copies of %s into %s", tunnel.name, final)
         return target, exit_info
     try:
         files = _read_all_files(tunnel)
@@ -4949,6 +4962,9 @@ def _start_down_tunnel(tunnel: Any, proxy_id: str, name: str, *, move_clone_id: 
         tunnel.reload()
         if tunnel.status != "exited" or _replaced_before_use(tunnel):
             return
+        final = shared_tunnel_name(int(proxy_id), _own_key(tunnel))
+        if move_clone_id is None and str(tunnel.name) == _replacement_backup_name(final, tunnel):
+            return  # _replace_restarting_tunnels resumes the move of its copies.
         client = orchestrator._get_client()
         if move_clone_id is not None:
             clone = _get(client, name)

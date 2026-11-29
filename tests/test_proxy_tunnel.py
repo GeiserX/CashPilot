@@ -2304,25 +2304,38 @@ class TestTheTunnelWaitsForDnsInsideTheReadyBudget:
         assert _dns_rounds(tmp_path, "api.ipify.org ifconfig.me icanhazip.com", step=1) == ["api.ipify.org"]
 
 
+def _removal_method(node):
+    """Recognize a removal method even when the code saves it before calling it."""
+    methods = {"remove", "remove_container"}
+    if isinstance(node, ast.Attribute) and node.attr in methods:
+        return node.attr, ast.unparse(node.value)
+    if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "getattr"
+        and len(node.args) >= 2
+        and isinstance(node.args[1], ast.Constant)
+        and node.args[1].value in methods
+    ):
+        return node.args[1].value, ast.unparse(node.args[0])
+    return None
+
+
 def test_replacement_removals_use_the_readiness_guard():
     source = Path(proxy_tunnel.__file__).read_text()
     bypasses = set()
     guarded = set()
+    helpers = {"_remove_quietly", "_drop_if_empty", "_remove_anonymous_volumes"}
     for function in (node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef)):
-        for call in (node for node in ast.walk(function) if isinstance(node, ast.Call)):
-            if isinstance(call.func, ast.Name):
-                if call.func.id == "_remove_original":
+        for node in ast.walk(function):
+            if method := _removal_method(node):
+                bypasses.add((function.name, *method))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+                if node.func.id == "_remove_original":
                     guarded.add(function.name)
-                elif call.func.id in {"_remove_quietly", "_drop_if_empty", "_remove_anonymous_volumes"}:
-                    bypasses.add(
-                        (
-                            function.name,
-                            call.func.id,
-                            ast.unparse(call.args[0 if call.func.id == "_remove_quietly" else 1]),
-                        )
-                    )
-            elif isinstance(call.func, ast.Attribute) and call.func.attr in {"remove", "remove_container"}:
-                bypasses.add((function.name, call.func.attr, ast.unparse(call.func.value)))
+                elif node.func.id in helpers:
+                    original = node.args[0 if node.func.id == "_remove_quietly" else 1]
+                    bypasses.add((function.name, node.func.id, ast.unparse(original)))
         if function.name == "_remove_original":
             guard_index = next(
                 index
@@ -2333,10 +2346,11 @@ def test_replacement_removals_use_the_readiness_guard():
                 and isinstance(statement.body[0], ast.Raise)
             )
             for statement in function.body[: guard_index + 1]:
-                for call in (node for node in ast.walk(statement) if isinstance(node, ast.Call)):
-                    target = ast.unparse(call.func).split(".")[-1]
-                    assert target not in {"remove", "remove_container", "_remove_quietly", "_drop_if_empty"}, (
-                        f"{target} on line {call.lineno} can remove the original before checking its replacement"
+                for node in ast.walk(statement):
+                    method = _removal_method(node)
+                    target = method[0] if method else ast.unparse(node.func) if isinstance(node, ast.Call) else ""
+                    assert not method and target not in helpers, (
+                        f"{target} on line {node.lineno} can remove the original before checking its replacement"
                     )
     assert guarded >= {
         "_finish_copy_move",
