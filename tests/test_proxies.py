@@ -967,6 +967,49 @@ class TestEgress:
         assert proxies.same_exit_copies(workers, "a", "93.184.215.14", itself=(2, 2)) == []
         assert proxies.same_exit_copies(workers, "a", "93.184.215.14", itself=(3, 2)) == ["w2 (through proxy 2)"]
 
+    def test_same_exit_sources_say_which_box_and_which_way(self):
+        workers = [
+            _worker(1, "93.184.215.14", running=["a"]),
+            _worker(2, "93.184.215.99", proxied=[_copy("a", 2, "93.184.215.14")]),
+        ]
+        assert proxies.same_exit_sources(workers, "a", "93.184.215.14") == [
+            {"worker_id": 1, "worker_name": "w1", "proxy_id": None},
+            {"worker_id": 2, "worker_name": "w2", "proxy_id": 2},
+        ]
+        assert proxies.same_exit_sources(workers, "a", "10.0.0.1") == []
+
+    def test_lines_on_keeps_every_box_behind_one_ip(self):
+        """Two boxes behind one connection: both are named, neither replaces the other."""
+        workers = [
+            _worker(1, "93.184.215.14"),
+            _worker(2, "93.184.215.14"),
+            _worker(3, None),
+            _worker(4, "93.184.215.99"),
+        ]
+        assert [line["worker_name"] for line in proxies.lines_on(workers, "93.184.215.14")] == ["w1", "w2"]
+        assert proxies.lines_on(workers, None) == []
+        assert proxies.lines_on(workers, "192.168.1.5") == []
+
+    def test_an_exit_group_names_its_box_lines_and_a_service_that_leaves_twice(self):
+        workers = [
+            # The proxy exits from w1's own line, and w1 runs "a" there directly.
+            _worker(1, "93.184.215.14", running=["a"]),
+            _worker(2, "93.184.215.99", proxied=[_copy("a", 2, "93.184.215.14"), _copy("b", 2, "93.184.215.14")]),
+            # A second box behind the same line, which runs "b" only through the proxy elsewhere.
+            _worker(3, "93.184.215.14"),
+        ]
+        (group,) = [g for g in proxies.proxy_exits(workers) if g["known"]]
+        assert [line["worker_name"] for line in group["lines"]] == ["w1", "w3"]
+        assert [c["slug"] for c in group["clashes"]] == ["a"]
+        assert [s["proxy_id"] for s in group["clashes"][0]["sources"]] == [None, 2]
+
+    def test_no_clash_when_every_service_leaves_once(self):
+        workers = [
+            _worker(2, "93.184.215.99", proxied=[_copy("a", 2, "93.184.215.14"), _copy("b", 2, "93.184.215.14")])
+        ]
+        (group,) = [g for g in proxies.proxy_exits(workers) if g["known"]]
+        assert group["clashes"] == [] and group["lines"] == []
+
 
 # ---------------------------------------------------------------------------
 # Storage and routes, against a real database
@@ -2632,6 +2675,9 @@ class TestReducedIsolation:
             "volumes": [f"bitping-data-p{pid}"],
             "name": BITPING["name"],
             "risk_source": "",
+            # No box or copy runs Bitping from this exit yet.
+            "same_exit": [],
+            "devices_per_ip": egress.devices_per_ip_limit(BITPING),
         }
         assert refused["refusal"] and refused["needs"] == [] and refused["volumes"] == []
 
@@ -2847,3 +2893,60 @@ def test_a_copy_volume_name_the_original_already_mounts_is_refused():
     assert proxies.copy_volumes({"volumes": {"data": mount}}, 3) == {"data-p3": mount}
     with pytest.raises(ValueError, match="data-p3"):
         proxies.copy_volumes({"volumes": {"data": mount, "data-p3": {"bind": "/e", "mode": "rw"}}}, 3)
+
+
+class TestFleetPageData:
+    """What the Fleet page reads to say "same IP as a box's own line" before Run."""
+
+    @staticmethod
+    async def _fleet():
+        created = await main.api_create_proxy(_Req(_socks()), {})
+        pid = created["id"]
+        proxy = await database.get_proxy(pid)
+        await database.update_proxy_state(pid, {**proxy["state"], "last_exit_ip": "93.184.215.14"})
+        line = await database.upsert_worker(
+            "line-box",
+            name="nas",
+            containers=json.dumps([{"slug": "honeygain", "status": "running"}]),
+            system_info=json.dumps({"egress_ip": "93.184.215.14"}),
+        )
+        other = await database.upsert_worker(
+            "other-box", name="vps-1", system_info=json.dumps({"egress_ip": "93.184.215.99"})
+        )
+        return pid, line, other
+
+    def test_the_list_names_the_boxes_behind_a_proxys_exit_and_each_boxs_own_ip(self, db):
+        async def go():
+            pid, line, other = await self._fleet()
+            return pid, line, other, await main.api_list_proxies(MagicMock(), {})
+
+        pid, line, other, out = _run(go)
+        (view,) = [p for p in out["proxies"] if p["id"] == pid]
+        assert view["same_as_lines"] == [{"worker_id": line, "worker_name": "nas"}]
+        assert out["box_ips"] == {str(line): "93.184.215.14", str(other): "93.184.215.99"}
+
+    def test_a_rotating_proxy_claims_no_box_line(self, db):
+        async def go():
+            pid, *_ = await self._fleet()
+            proxy = await database.get_proxy(pid)
+            await database.update_proxy_definition(pid, {**proxy["definition"], "rotating": True})
+            return pid, await main.api_list_proxies(MagicMock(), {})
+
+        pid, out = _run(go)
+        assert [p["same_as_lines"] for p in out["proxies"] if p["id"] == pid] == [[]]
+
+    def test_the_needs_say_where_the_service_already_leaves_from_that_exit(self, db):
+        async def go():
+            pid, line, other = await self._fleet()
+            return line, await main.api_proxied_copy_needs(pid, "honeygain", {}, worker_id=other)
+
+        line, out = _run(go)
+        assert out["same_exit"] == [{"worker_id": line, "worker_name": "nas", "proxy_id": None}]
+        assert "devices_per_ip" in out
+
+    def test_a_service_that_leaves_from_nowhere_else_has_no_warning(self, db):
+        async def go():
+            pid, _line, other = await self._fleet()
+            return await main.api_proxied_copy_needs(pid, "iproyal", {}, worker_id=other)
+
+        assert _run(go)["same_exit"] == []

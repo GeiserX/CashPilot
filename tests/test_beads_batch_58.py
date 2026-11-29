@@ -210,9 +210,26 @@ class TestRegenerationCannotLoopOrLoseTheFile:
         assert pushes, "the step no longer pushes anything"
         assert all("HEAD:main" in ln for ln in pushes), pushes
 
-    def test_ssh_checks_the_host_key(self):
+    def test_the_tag_is_pushed_with_the_deploy_key(self):
+        """GitHub refuses a GITHUB_TOKEN ref on a commit whose workflows differ
+        from main, so a workflow merge during the build left 3.2.0 with images
+        and no tag. GITHUB_TOKEN is only the fallback when the key is unset."""
+        step = self._step("Create and push tag")
+        assert step["env"]["DEPLOY_KEY"] == "${{ secrets.RELEASE_DEPLOY_KEY }}", step["env"]
+        lines = [ln.strip() for ln in step["run"].splitlines()]
+        pushes = [ln for ln in lines if "git push" in ln]
+        assert 'git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"' in pushes, pushes
+        fallback = [ln for ln in pushes if "git push origin" in ln]
+        assert len(fallback) == 1, pushes
+        key_check = lines.index('if [ -z "$DEPLOY_KEY" ]; then')
+        assert key_check < lines.index(fallback[0]) < lines.index("fi", key_check), (
+            "GITHUB_TOKEN is not only the fallback"
+        )
+
+    @pytest.mark.parametrize("name", ["Create and push tag", "Push the changelog and the pins to main"])
+    def test_ssh_checks_the_host_key(self, name):
         """Fetched from GitHub's API over HTTPS, never accept-new."""
-        run = self._step("Push the changelog and the pins to main")["run"]
+        run = self._step(name)["run"]
         assert "StrictHostKeyChecking=yes" in run
         assert "api.github.com/meta" in run
         assert "accept-new" not in run and "StrictHostKeyChecking=no" not in run

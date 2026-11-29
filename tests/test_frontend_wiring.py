@@ -479,7 +479,7 @@ class TestRunningCostsAreShownWithoutBeingInvented:
         assert "toFixed(3)" in block
         assert "be.currency" in block
         assert "formatCurrency" not in block
-        assert "${breakEven(m)}" in page
+        assert "breakEven(m)" in page.replace("const breakEven = m =>", "")
 
     def test_you_pay_is_only_compared_in_one_currency(self):
         block = self._fleet()
@@ -496,7 +496,7 @@ class TestRunningCostsAreShownWithoutBeingInvented:
     def test_device_draw_is_saved_under_its_own_config_prefix(self):
         page = self._fleet()
         assert "m.kind === 'device'" in page
-        assert 'class="power-device-watts"' in page
+        assert 'class="form-input power-device-watts"' in page
         assert "`power_device_${input.dataset.slug}_watts`" in page
         assert "!deviceSlugs.has(s.platform)" in page
 

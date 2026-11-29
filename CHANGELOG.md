@@ -10,6 +10,126 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [3.2.1] - 2026-11-28
+
+### CI
+
+- Run the suite once, so the job finishes inside its 45-minute limit
+
+### Documentation
+
+- Fix the runtime pin's host-network note, the half-done install, hand-registered runtimes and the Quick Start recreate
+- Name the worker's compose file when recreating it to drop a gVisor pin
+- Remove a gVisor pin first, since it locks the Standard default the undo needs
+- Set the worker default back to Standard before the gVisor remove
+- Say the fence covers only earners on its network, and how to undo a gVisor pin
+- Say what undo needs first: stopped earners redeployed and env pins removed
+- Say when an earner set to gVisor is refused: after the remove, and through a proxy
+- Describe the Secure VM as the Fleet page offers it, and link its own page
+- Install, check and undo gVisor from the Fleet page, and list every layer on one page
+- Describe the Secure VM as both Desktop's Windows VM and the web UI's Linux VM
+- Cover changed tags and links, and stamp a replaced entry stale on purpose
+- Say how to add a web UI message now that every locale must carry it
+- Say which credentials CashPilot can keep out of docker inspect
+- Name v3.1.0 as the release that added both options
+- Say the key can leave the data folder and earner passwords can leave docker inspect
+- Recreate only containers that bind a folder above a new entry
+- Cover containers that bind any folder above a new entry
+- Recreate containers that still bind a delisted parent folder
+
+### Features
+
+- Run Bitping, Mysterium and URnetwork behind a proxy, each risk ticked by the owner
+- Keep floating app images current by themselves, and undo a new build that fails
+- Add, check and remove a Secure VM from the Fleet page
+- Translate the security-layer messages that main added into every language
+- Translate the bind-mount refusals that main added into every language
+- Show the web UI in 19 more languages, checked on every PR
+- Put earners in a fenced VM on any Linux host with one command
+- Show the Secure VM fence per earner, and never call a stale or missing state ok
+- Show the layers each earner got, and choose gVisor per earner from the Fleet page
+- Send a worker's held reasons as codes, worded in the owner's language
+- Show the catalog's own words in the reader's language
+- Write alerts and pushes in the owner's language
+
+### Fixes
+
+- Keep a copy's watchdog hold when another copy's Start reruns the tunnel
+- Never let the traffic cap start a copy its tunnel watchdog stopped
+- Keep a damaged record's text out of the copy answer and the log
+- Keep a worker's tick keys whole when a short proxy login is masked
+- Roll back a settings change whose tunnel cannot be read, and keep a hand-made routed earner's folder
+- Show only our own refusal text when a copy cannot be made
+- Do not take a restarting container's count as the restart baseline
+- Count an early restart or a vanished old container, and let a deferred notice answer nothing
+- Keep history rows in order, retry a failed push, and confirm an undone update's old container stays up
+- Mark the English copies of layers.load_failed stale with a wrong hash, as CONTRIBUTING says
+- Keep the owner's runtime choice through odd reports, recorded modes and a route switch
+- Say only what the self-test probed when it passes, and that a host name takes letters from A to Z
+- Keep a Secure VM's commands on any UI address, call a future fence time unknown, and reload the install command after a rename
+- Keep the API role values literal, and allow a count in a select's plural
+- Keep the guest cut off when the fence cannot be saved, and run a UI self-test only under the guard lock
+- Hold the guard lock through a red run's repair, and keep the command until remove deletes the disk
+- Pin the worker compose file that main now ships
+- Retry the guest's downloads on any error, since curl --retry skips a connection reset
+- Never call the fence ok before the host rules check out, and keep the disk path until remove deletes the disk
+- Start the guest cut off when boot cannot read the public IP, and never leave the fleet key after a failed first boot
+- Move the compose hash with the release's image pins, so main stays green after a release
+- Never write a fence with a drop missing or leave the fleet key on disk, and keep the red test to the VM's link
+- Take the guard lock before remove stops anything, so a timeout leaves the install whole
+- Stop remove before it deletes anything while a guard pass holds the lock
+- Never start the guest over an unchecked link, and stop trusting an old public IP
+- Keep the guest cut off whenever the guard cannot prove the fence
+- Sign a restore's approval once the deploy lock is held, so a deploy ahead of it cannot expire it
+- Pick and record a deploy's runtime under its deploy lock, and never fail a deploy the worker took over the record
+- Keep a worker default off earners already there or reset, and record it only once the worker took the deploy
+- Refuse to route an earner set to gVisor, since a routed copy runs under Standard
+- Refuse a new earner under a gVisor default the worker lost, and show an offline worker's gVisor as unknown
+- Refuse a gVisor choice the worker cannot take before a route is left, and show an offline worker's earners as unknown
+- Translate the reason a service must run under Standard into every language
+- Refuse gVisor for Bitping without the raw-socket runtime, and never leave an earner stopped for a choice
+- Name every security-layer string key where it is asked for, so the key check sees it
+- Call an earner fenced only once the filter is applied, and keep its runtime through a restore or a later env pin
+- Show the whole gVisor command in its box
+- Lock a runtime choice by an env pin only on bridge networking, as the worker applies it
+- Read a string's own \x02 and \x03 as text, not as the check's markers
+- List the workers that share a device id in the reader's list form
+- Name what each "it" means in the messages translators doubted
+- Write the English as whole sentences each locale can translate
+- Name ZKsync Era as the chain Nodle pays out on
+- Refuse a select or plural that gives one keyword twice
+- Require "other" in each select, and join plural forms per select keyword
+- See placeholders inside quoted ICU braces, and read XML by its own encoding
+- Refuse a stamp when an editor saved the file during the write
+- Compare every placeholder kind per select keyword, and let one select replace two of its name
+- Fail a message with too many select combinations, and merge a repeated select's keywords
+- Compare every combination of select keywords, so a swap across two selects fails
+- Keep the report on nested selects small, and cap ICU nesting
+- Accept a select that wraps more of the sentence, and tie each # to its plural
+- Keep a catalog key quoted when en.yml quotes it
+- Let the nightly sync use the three personal Claude seats too
+- Let the nightly sync fill catalog gaps instead of refusing on them
+- Run the nightly sync only on neutral seats with room, and translate the service catalog too
+- Name exactly one folder with =1 in the take-out refusal
+- Bind only host paths listed exactly in CASHPILOT_PROXY_BIND_MOUNTS, so a link in a listed folder cannot reach the host's root
+- Read a held container's reason once, so its English and its key match
+- Word the activity spike alert in the owner's language
+- Write a heartbeat's alerts and the Fleet verdicts in the owner's language
+- Name the isolation groups and the probe failures in the asked language
+- Word the LAN activity alert as one sentence for each destination
+- Say in the overdue push that the balance may be gone, as the page does
+
+### Other
+
+- Restamp the kept-route tick text after Route box became Route field
+
+### Testing
+
+- Check that an offline worker's Secure VM chip says unknown
+- Check the layers badge on the dashboard row
+- Expect the replaced-volume note as the whole sentence it now is
+- Make a plural that hides its number name exactly one with =1
+
 ## [3.1.0] - 2026-11-28
 
 ### CI

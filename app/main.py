@@ -5259,6 +5259,9 @@ async def _deploy(
                 await _refuse_shared_device_ids(slug, svc, env, worker_id)
 
         options: dict[str, Any] = {}
+        # The proxies whose routed copy this deploy removed before it went out
+        # from the worker's own IP: a refusal after that must say so.
+        left_routes: list[int] = []
         password = getattr(body, "step_up_password", None)
         if restore is not None:
             # A restore (api_restore) builds the spec exactly as a deploy does, and
@@ -5316,8 +5319,13 @@ async def _deploy(
                     worker_id, slug, network_mode=_spec_network_mode(spec)
                 )
                 await _remove_routed_copies(worker_id, slug, [recorded_route])
+                left_routes = [recorded_route]
                 options["leave_route"] = True
-        held = await _reserve_pending_identities(slug, worker_id, 1, spec.get("env"))
+        try:
+            held = await _reserve_pending_identities(slug, worker_id, 1, spec.get("env"))
+        except HTTPException as exc:
+            await _say_route_left(exc, svc, slug, left_routes)
+            raise
         try:
             result: dict[str, Any] | None = None
             try:
@@ -5351,6 +5359,7 @@ async def _deploy(
                         worker_id, slug, network_mode=_spec_network_mode(spec)
                     )
                     await _remove_routed_copies(worker_id, slug, leaving)
+                    left_routes = list(leaving)
                 options["leave_route"] = True
                 try:
                     result = await _proxy_worker_deploy(
@@ -5372,6 +5381,7 @@ async def _deploy(
                 # may still finish it, so the hold stays and a deploy waiting on
                 # it is asked first.
                 await _release_pending_identities(slug, worker_id, held)
+            await _say_route_left(exc, svc, slug, left_routes)
             raise
         container_id = result.get("container_id", "remote")
         # Reported, deliberately NOT recorded. The worker reads the running container
@@ -6088,6 +6098,42 @@ async def _remove_routed_copies(worker_id: int, slug: str, proxy_ids: list[int])
                     detail=t("api.copy_through_proxy_could_not", slug=slug, proxy_id=proxy_id, detail=exc.detail),
                 ) from None
             await _finish_copy_removal(proxy_id, worker_id, slug, leaving_route=True)
+
+
+async def _say_route_left(exc: HTTPException, svc: dict[str, Any], slug: str, proxy_ids: list[int]) -> None:
+    """Make a failure after a route was left say that its routed copy is gone, and how to bring it back.
+
+    The worker's own refusal ("nothing was deployed", "the running container
+    was not touched") covers only the deploy from its own IP: the copy through
+    the proxy was removed before it. The record stays without the route
+    (_finish_copy_removal), and nothing of the service runs there now, so a
+    deploy with the route set again is allowed. The exception keeps its type
+    and status: a worker that did not answer may still start the deploy, and
+    callers tell that apart (_outcome_unknown).
+    """
+    if not proxy_ids:
+        return
+    names = []
+    for proxy_id in proxy_ids:
+        # Best effort: a failed read must not replace the failure being explained.
+        try:
+            proxy = await database.get_proxy(proxy_id)
+        except Exception:  # noqa: BLE001
+            logger.warning("Could not read the name of proxy %s", proxy_id, exc_info=True)
+            proxy = None
+        names.append(((proxy or {}).get("definition") or {}).get("name") or t("app.route.proxy_n", id=proxy_id))
+    detail = exc.detail.get("message") if isinstance(exc.detail, dict) else exc.detail
+    key = "api.route_left_no_answer" if _outcome_unknown(exc) else "api.route_left_then_refused"
+    message = t(  # i18n-keys: api.route_left_no_answer, api.route_left_then_refused
+        key,
+        service=svc.get("name") or slug,
+        detail=str(detail or "").strip(),
+        proxy=", ".join(names),
+    )
+    if isinstance(exc.detail, dict):
+        exc.detail = {**exc.detail, "message": message, "route_left": proxy_ids}
+    else:
+        exc.detail = message
 
 
 # Deploys in flight per (slug, key, sha256 of the value): see _device_id_claim.
@@ -8834,9 +8880,19 @@ async def api_list_proxies(request: Request, _auth: dict[str, Any] = Depends(_re
     for w in workers:
         _parse_worker_json(w)
     rotating = {p["id"] for p in items if (p.get("definition") or {}).get("rotating")}
+    views = []
+    for p in items:
+        view = proxies.public_view(p, [c for c in copies if c["proxy_id"] == p["id"]])
+        # The boxes whose own line is this proxy's exit: a copy of a service that
+        # already runs there gains nothing. A rotating exit has no one IP.
+        view["same_as_lines"] = [] if p["id"] in rotating else proxies.lines_on(workers, view["last_exit_ip"])
+        views.append(view)
     return {
-        "proxies": [proxies.public_view(p, [c for c in copies if c["proxy_id"] == p["id"]]) for p in items],
+        "proxies": views,
         "exits": proxies.proxy_exits(workers, rotating),
+        # Each box's own public IP, or None when it does not know it: the page
+        # says "another IP" only where the worker can check that it is one.
+        "box_ips": {str(w["id"]): egress.egress_of(w) for w in workers},
     }
 
 
@@ -9224,6 +9280,15 @@ async def api_proxied_copy_needs(
         else:
             volumes = proxies.copy_volume_names(svc, proxy_id)
     risk = (svc.get("requirements") or {}).get("proxy_risk")
+    # Where this service already leaves from the proxy's last seen exit, before
+    # Run: the deploy warns about the same thing only after the copy is up.
+    same_exit: list[dict[str, Any]] = []
+    if not refusal and not (proxy.get("definition") or {}).get("rotating"):
+        workers = await database.list_workers()
+        for w in workers:
+            _parse_worker_json(w)
+        itself = (worker_id, proxy_id) if worker_id is not None else None
+        same_exit = proxies.same_exit_sources(workers, slug, (proxy.get("state") or {}).get("last_exit_ip"), itself)
     return {
         "refusal": refusal,
         "needs": [] if refusal else proxies.acknowledgements(svc),
@@ -9231,6 +9296,8 @@ async def api_proxied_copy_needs(
         # For the account risk's line: whose terms, and where they are.
         "name": svc.get("name") or slug,
         "risk_source": str(risk.get("source") or "") if isinstance(risk, dict) else "",
+        "same_exit": same_exit,
+        "devices_per_ip": egress.devices_per_ip_limit(svc),
     }
 
 
@@ -11839,6 +11906,9 @@ async def api_fleet_economics(request: Request) -> dict[str, Any]:
             )
         )
         assessed[-1]["kind"] = "machine"
+        # The Boxes row this machine's watts are typed in, and what was typed there.
+        assessed[-1]["client_id"] = str(worker.get("client_id") or worker.get("id"))
+        assessed[-1].setdefault("watts", watts)
         assessed[-1]["break_even_tariff"] = _break_even_local(
             assessed[-1].get("break_even_price_per_kwh"), tariff_currency
         )

@@ -106,6 +106,25 @@ class TestTheCostIsConvertedBeforeItIsSubtracted:
         assert (await _economics(CONFIG))["currency"] == "USD"
 
 
+class TestTheMachineRowPointsAtItsBoxesRow:
+    """The Fleet page's "Set in Boxes" finds the watts field by the row's client id."""
+
+    @pytest.mark.asyncio
+    async def test_the_row_carries_the_client_id_and_the_typed_watts(self):
+        machine = (await _economics(CONFIG))["machines"][0]
+        assert machine["client_id"] == "abc"
+        assert machine["watts"] == 100.0
+
+    @pytest.mark.asyncio
+    async def test_no_watts_typed_is_none_even_when_no_price_is_set(self):
+        """The control: the unknown branch carries no watts of its own."""
+        machine = (await _economics({"power_currency": "EUR"}))["machines"][0]
+        assert machine["client_id"] == "abc"
+        assert machine["watts"] is None
+        with_watts = (await _economics({"power_currency": "EUR", "worker_abc_watts": "40"}))["machines"][0]
+        assert with_watts["monthly_cost"] is None and with_watts["watts"] == 40.0
+
+
 class TestNoRateMeansNoCostRatherThanAWrongOne:
     """Absent is not zero. A zero cost renders gross as net and overstates it."""
 

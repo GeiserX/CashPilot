@@ -11,7 +11,8 @@
 // The page is the real one: the demo UI from scripts/ui_demo_seed.py, logged
 // in, with the real fleet.html and style.css. Its /api/workers and
 // /api/fleet/economics answers get extra boxes with the worst names we know
-// of appended, so the check covers long data the demo seed does not have.
+// of appended, and /api/proxies answers with two invented proxies, so the check
+// covers long data the demo seed does not have.
 //
 // It fails when, at any of the widths below, the document scrolls sideways,
 // any element shows its own horizontal scrollbar, anything sticks out past the
@@ -125,6 +126,44 @@ const FIXTURE_MACHINES = FIXTURE_WORKERS.map((w) => ({
   summary: `${w.name} earned 17.76 last month and its electricity cost more than that.`,
 }));
 
+// The Proxies block has no proxies in the demo seed, so /api/proxies answers
+// with two invented ones: a long name and host, a cap near its stop, copies on
+// the long-name boxes, and an exit shared with a box's own line and a service
+// leaving from it twice. Addresses are documentation ranges (RFC 5737).
+const LONG_BOX = FIXTURE_WORKERS[3].name;
+const FIXTURE_PROXIES = {
+  proxies: [
+    {
+      id: 901, name: "residential gateway with an exceptionally long name for the upstairs office line", kind: "socks5",
+      host: "gateway.an-exceptionally-long-provider-hostname.example", port: 1080, exit_node: "", rotating: false,
+      secrets: { username: true, password: true }, last_exit_ip: "198.51.100.23", last_country: "ES", last_test: null,
+      cap: { enabled: true, cap_bytes: 50e9, used_bytes: 47e9, threshold_pct: 95, reset_day: 1, capped_at: null, cap_reason: "" },
+      same_as_lines: [{ worker_id: FIXTURE_WORKERS[3].id, worker_name: LONG_BOX }],
+      copies: [
+        { worker_id: FIXTURE_WORKERS[3].id, slug: "long-provider-fixture", stopped_by_cap: false, removing: false, acknowledged: ["net_admin", "tun_device"] },
+        { worker_id: FIXTURE_WORKERS[0].id, slug: "honeygain", stopped_by_cap: true, removing: false, acknowledged: ["account_risk"] },
+      ],
+    },
+    {
+      id: 902, name: "tailnet exit", kind: "tailscale", host: "", port: 0, exit_node: "exit-node-in-the-other-house-with-a-long-name", rotating: false,
+      secrets: { authkey: true }, last_exit_ip: null, last_country: null,
+      last_test: { ok: false, worker: LONG_BOX, at: "2026-01-01T10:00:00", error: "the tunnel did not come up within 30 seconds on the box that ran the test" },
+      cap: { enabled: false, cap_bytes: 0, used_bytes: 0, threshold_pct: 95, reset_day: null, capped_at: null, cap_reason: "" },
+      same_as_lines: [], copies: [],
+    },
+  ],
+  exits: [{
+    exit_ip: "198.51.100.23", known: true, rotating: false,
+    members: [{ worker_id: FIXTURE_WORKERS[3].id, worker_name: LONG_BOX, slug: "long-provider-fixture", proxy_id: 901 }],
+    lines: [{ worker_id: FIXTURE_WORKERS[3].id, worker_name: LONG_BOX }],
+    clashes: [{ slug: "long-provider-fixture", sources: [
+      { worker_id: FIXTURE_WORKERS[3].id, worker_name: LONG_BOX, proxy_id: null },
+      { worker_id: FIXTURE_WORKERS[3].id, worker_name: LONG_BOX, proxy_id: 901 },
+    ] }],
+  }],
+  box_ips: {},
+};
+
 // Services whose provider disabled the account. The demo's iproyal gets the
 // flag (it has a box to stop, so both buttons show), and a copy of it gets the
 // longest provider name we could think of.
@@ -206,7 +245,8 @@ async function main() {
     try {
       const { body, base64Encoded } = await send("Fetch.getResponseBody", { requestId });
       const data = JSON.parse(base64Encoded ? Buffer.from(body, "base64").toString("utf8") : body);
-      if (request.url.includes("/api/workers")) data.push(...FIXTURE_WORKERS);
+      if (request.url.endsWith("/api/proxies")) Object.assign(data, FIXTURE_PROXIES);
+      else if (request.url.includes("/api/workers")) data.push(...FIXTURE_WORKERS);
       else if (request.url.includes("/api/services/deployed")) data.splice(0, data.length, ...withDisabledAccounts(data));
       else if (data && Array.isArray(data.machines)) data.machines.push(...FIXTURE_MACHINES);
       injected++;
@@ -250,13 +290,16 @@ async function main() {
     patterns: [
       { urlPattern: "*/api/workers", requestStage: "Response" },
       { urlPattern: "*/api/fleet/economics", requestStage: "Response" },
+      { urlPattern: "*/api/proxies", requestStage: "Response" },
       { urlPattern: "*/api/services/deployed", requestStage: "Response" },
       { urlPattern: `*/api/workers/${ISOLATION_WORKER}/isolation-check`, requestStage: "Request" },
     ],
   });
   await send("Page.navigate", { url: `${BASE}/fleet` });
   await waitFor(`!!document.querySelector('.fleet-table') && document.body.textContent.includes('motorola motorola one fusion+')`);
-  await waitFor(`!!document.querySelector('.economics-row')`);
+  await waitFor(`!!document.querySelector('.mach-table')`);
+  await waitFor(`document.querySelectorAll('#proxy-list .px-card').length === 2 && !!document.querySelector('#proxy-exits .exits-table')`)
+    .catch(() => { console.error("FAIL  the proxies fixture did not reach the Proxies block"); process.exit(2); });
   // Open the isolation report of the second box.
   await evaluate(`document.querySelector('.btn-isolation-check[data-worker-id="${ISOLATION_WORKER}"]').click()`);
   await waitFor(`!!document.querySelector('.fleet-table tr.worker-detail .iso-report')`);

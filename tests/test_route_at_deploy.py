@@ -2321,6 +2321,131 @@ class TestTheUiLeavesARouteOnlyWithThePassword:
         assert proxies.route_of(record) == pid
 
 
+class TestARefusalAfterTheRoutedCopyWent:
+    """The worker refuses the direct deploy after the copy through the proxy was removed.
+
+    Its own text ("the running container was not touched") covers only the
+    direct deploy: the answer must say the routed copy is gone and how to get
+    it back.
+    """
+
+    _locked = TestTheUiLeavesARouteOnlyWithThePassword._locked
+    NOT_TOUCHED = "gVisor is not installed on this worker any more. The running container was not touched."
+
+    @staticmethod
+    def _refuses(detail, status=409):
+        def reply(method, path, body):
+            if path == "/api/containers/honeygain/deploy":
+                if not (body or {}).get("route_approval"):
+                    return HTTPException(status_code=403, detail={"error": "route_locked", "message": "routed"})
+                return HTTPException(status_code=status, detail=detail)
+            return {"container_id": "c", "status": "deployed"}
+
+        return reply
+
+    def _leave(self, ui, *, row_routed=False):
+        async def go():
+            uid = await database.create_user("owner", auth.hash_password("right one!"), "owner")
+            pid = await ui.proxy()
+            if not row_routed:
+                ok = ui.worker_reply
+                ui.worker_reply = self._locked
+                await ui.deploy(main.DeployRequest(env=ENV, route=pid))
+                ui.worker_reply = ok
+            ui.calls.clear()
+            with pytest.raises(HTTPException) as exc:
+                await ui.deploy(main.DeployRequest(env=ENV, route=0, step_up_password="right one!"), owner_uid=uid)
+            return pid, exc.value, await database.get_deployment_spec("honeygain", worker_id=1)
+
+        return _run(go)
+
+    @pytest.mark.parametrize(
+        "detail",
+        [NOT_TOUCHED, {"error": "runtime_refused", "message": NOT_TOUCHED}],
+        ids=["text", "coded"],
+    )
+    def test_it_says_the_copy_went_and_how_to_route_it_again(self, db, detail):
+        ui = _Ui(worker_reply=self._refuses(detail))
+        pid, error, record = self._leave(ui)
+        assert ("DELETE", f"/api/proxied/honeygain/{pid}") in ui.paths()
+        message = error.detail["message"] if isinstance(error.detail, dict) else error.detail
+        assert error.status_code == 409
+        assert self.NOT_TOUCHED in message
+        assert "Its copy through Home had already been removed" in message
+        assert "with Home chosen in the Route box" in message
+        if isinstance(detail, dict):
+            # The worker's code survives, so the page still knows what refused.
+            assert error.detail["error"] == "runtime_refused" and error.detail["route_left"] == [pid]
+        # What the message promises: the record stays without the route.
+        assert proxies.route_of(record) is None and record["env"]["HONEYGAIN_EMAIL"] == "a@b.c"
+
+    def test_a_worker_that_did_not_answer_is_not_called_a_refusal(self, db):
+        ui = _Ui(worker_reply=self._refuses("timed out", status=504))
+        _pid, error, _record = self._leave(ui)
+        assert error.status_code == 504, "callers still see that the outcome is open"
+        assert "did not answer" in error.detail and "had already been removed" in error.detail
+        assert "Route box" not in error.detail
+
+    def test_the_copy_the_box_reports_is_named_too(self, db):
+        """No route on record, the worker still runs a routed copy: the retry removes it, then is refused."""
+        ui = _Ui(
+            _worker_row(proxied=[{"slug": "honeygain", "proxy_id": 1, "status": "running", "routed": True}]),
+            worker_reply=self._refuses(self.NOT_TOUCHED),
+        )
+        pid, error, _record = self._leave(ui, row_routed=True)
+        assert pid == 1 and ("DELETE", "/api/proxied/honeygain/1") in ui.paths()
+        assert "Its copy through Home had already been removed" in error.detail
+
+    def test_a_refusal_before_the_deploy_goes_out_says_so_too(self, db, monkeypatch):
+        """The identity hold refuses after the removal: the same note, not a bare refusal."""
+        ui = _Ui(worker_reply=self._locked)
+        real = main._reserve_pending_identities
+
+        async def refuse(slug, worker_id, copy, env, **kw):
+            if any(m == "DELETE" for m, _ in ui.paths()):
+                raise HTTPException(
+                    status_code=409, detail="another deploy holds this device id. Nothing was deployed."
+                )
+            return await real(slug, worker_id, copy, env, **kw)
+
+        monkeypatch.setattr(main, "_reserve_pending_identities", refuse)
+        _pid, error, _record = self._leave(ui)
+        assert error.detail.startswith("Honeygain was not deployed from this worker's own IP: another deploy holds")
+        assert "had already been removed" in error.detail
+
+    def test_a_proxy_name_that_cannot_be_read_never_replaces_the_failure(self, db, monkeypatch):
+        """The database is down when the refusal is explained: the worker's answer still reaches the owner."""
+        ui = _Ui(worker_reply=self._refuses(self.NOT_TOUCHED, status=503))
+        real = main.database.get_proxy
+
+        async def down(proxy_id):
+            if any(m == "DELETE" for m, _ in ui.paths()):
+                raise RuntimeError("database is locked")
+            return await real(proxy_id)
+
+        monkeypatch.setattr(main.database, "get_proxy", down)
+        pid, error, _record = self._leave(ui)
+        assert type(error) is HTTPException and error.status_code == 503
+        assert self.NOT_TOUCHED in error.detail
+        assert f"Its copy through proxy {pid} had already been removed" in error.detail
+
+    def test_a_refusal_before_anything_was_removed_keeps_its_own_text(self, db):
+        ui = _Ui()
+        ui.worker_reply = lambda method, path, body: (
+            HTTPException(status_code=409, detail=self.NOT_TOUCHED)
+            if path == "/api/containers/honeygain/deploy"
+            else {"container_id": "c", "status": "deployed"}
+        )
+
+        async def go():
+            with pytest.raises(HTTPException) as exc:
+                await ui.deploy(main.DeployRequest(env=ENV))
+            return exc.value
+
+        error = _run(go)
+        assert error.detail == self.NOT_TOUCHED
+
+
 class TestTheUiManagesARoutedService:
     def test_a_404_for_a_service_that_is_not_routed_stands(self, db):
         ui = _Ui()

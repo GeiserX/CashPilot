@@ -695,6 +695,10 @@ def proxy_exits(workers: list[dict[str, Any]], rotating_ids: set[int] | None = N
     is never grouped (it goes in one ``known: False`` bucket that claims
     nothing), and a proxy the owner marked as rotating is listed apart, since
     its exit changes per connection and grouping on one sample would be made up.
+
+    A known group also names the boxes whose own line is that IP (``lines``)
+    and each service that leaves from it more than once (``clashes``, from
+    :func:`same_exit_sources`), so the page needs no rule of its own.
     """
     rotating_ids = rotating_ids or set()
     groups: dict[str, list[dict[str, Any]]] = {}
@@ -718,7 +722,25 @@ def proxy_exits(workers: list[dict[str, Any]], rotating_ids: set[int] | None = N
                 unknown.append(member)
             else:
                 groups.setdefault(ip, []).append(member)
-    out = [{"exit_ip": ip, "known": True, "members": m, "shared": len(m) > 1} for ip, m in groups.items()]
+    out = []
+    for ip, m in groups.items():
+        # A service that leaves from this IP twice, a box's own line counted:
+        # its provider may see one device too many.
+        clashes = []
+        for slug in sorted({member["slug"] for member in m}):
+            sources = same_exit_sources(workers, slug, ip)
+            if len(sources) > 1:
+                clashes.append({"slug": slug, "sources": sources})
+        out.append(
+            {
+                "exit_ip": ip,
+                "known": True,
+                "members": m,
+                "shared": len(m) > 1,
+                "lines": lines_on(workers, ip),
+                "clashes": clashes,
+            }
+        )
     out.sort(key=lambda g: (-len(g["members"]), g["exit_ip"]))
     if rotating:
         out.append({"exit_ip": None, "known": False, "rotating": True, "members": rotating, "shared": False})
@@ -727,23 +749,24 @@ def proxy_exits(workers: list[dict[str, Any]], rotating_ids: set[int] | None = N
     return out
 
 
-def same_exit_copies(
+def same_exit_sources(
     workers: list[dict[str, Any]], slug: str, exit_ip: str | None, itself: tuple[Any, Any] | None = None
-) -> list[str]:
-    """Where ``slug`` already leaves from ``exit_ip``: proxied copies and boxes alike.
+) -> list[dict[str, Any]]:
+    """Where ``slug`` already leaves from ``exit_ip``: box lines and running proxied copies.
 
-    Empty when the exit is unknown: undetected is not shared. ``itself`` is the
-    (worker_id, proxy_id) of the copy being checked, whose own entry from the
-    last heartbeat is not another copy.
+    Each source is ``{worker_id, worker_name, proxy_id}``, with ``proxy_id``
+    None for the box's own line. Empty when the exit is unknown: undetected is
+    not shared. ``itself`` is the (worker_id, proxy_id) of the copy being
+    checked, whose own entry from the last heartbeat is not another copy.
     """
     ip = egress.public_ip(exit_ip)
     if ip is None:
         return []
-    found: list[str] = []
+    found: list[dict[str, Any]] = []
     for worker in workers or []:
         name = str(worker.get("name") or worker.get("id"))
         if egress.egress_of(worker) == ip and slug in egress.running_slugs(worker):
-            found.append(f"{name} (its own connection)")
+            found.append({"worker_id": worker.get("id"), "worker_name": name, "proxy_id": None})
         for entry in proxied_entries(worker):
             if itself is not None and (worker.get("id"), entry.get("proxy_id")) == itself:
                 continue
@@ -752,5 +775,33 @@ def same_exit_copies(
                 and str(entry.get("status")) == "running"
                 and egress.public_ip(entry.get("exit_ip")) == ip
             ):
-                found.append(f"{name} (through proxy {entry.get('proxy_id')})")
+                found.append({"worker_id": worker.get("id"), "worker_name": name, "proxy_id": entry.get("proxy_id")})
     return found
+
+
+def same_exit_copies(
+    workers: list[dict[str, Any]], slug: str, exit_ip: str | None, itself: tuple[Any, Any] | None = None
+) -> list[str]:
+    """:func:`same_exit_sources` as the words of the deploy warning."""
+    return [
+        f"{s['worker_name']} (its own connection)"
+        if s["proxy_id"] is None
+        else f"{s['worker_name']} (through proxy {s['proxy_id']})"
+        for s in same_exit_sources(workers, slug, exit_ip, itself)
+    ]
+
+
+def lines_on(workers: list[dict[str, Any]], exit_ip: str | None) -> list[dict[str, Any]]:
+    """Every box whose own line leaves from ``exit_ip``, as ``{worker_id, worker_name}``.
+
+    All of them: two boxes behind one connection share an IP. Empty when the
+    exit is unknown or private, as undetected is not shared.
+    """
+    ip = egress.public_ip(exit_ip)
+    if ip is None:
+        return []
+    return [
+        {"worker_id": w.get("id"), "worker_name": str(w.get("name") or w.get("id"))}
+        for w in workers or []
+        if egress.egress_of(w) == ip
+    ]
