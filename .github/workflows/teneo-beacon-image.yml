@@ -64,8 +64,14 @@ jobs:
             echo "PUBLISHED=$published"
             echo "INPUTS=$inputs"
           } >> "$GITHUB_ENV"
+      # QEMU multi-arch index digest from `docker buildx imagetools inspect tonistiigi/binfmt:qemu-v10.2.3` on MacMini.
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          image: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+      # BuildKit multi-arch index digest from `docker buildx imagetools inspect moby/buildkit:v0.35.1` on MacMini.
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
       - name: Build each platform and test startup with --version
         run: |
           for platform in ${PLATFORMS//,/ }; do
@@ -109,9 +115,26 @@ jobs:
               exit 0
             fi
             if (( previous == REVISION )); then
-              published=$(digest "$REPO:$VERSION")
-              built=$(digest "$REPO:$TAG")
-              [ -n "$published" ] && [ "$published" = "$built" ]
+              if ! published=$(digest "$REPO:$VERSION"); then
+                echo "::error::Failed to look up the published alias digest for $REPO:$VERSION."
+                exit 1
+              fi
+              if ! built=$(digest "$REPO:$TAG"); then
+                echo "::error::Failed to look up the built image digest for $REPO:$TAG."
+                exit 1
+              fi
+              if [ -z "$published" ] || [ -z "$built" ]; then
+                echo "::error::Alias check requires non-empty digests (published='$published', built='$built')."
+                exit 1
+              fi
+              if [[ ! "$published" =~ ^sha256:[0-9a-f]{64}$ ]] || [[ ! "$built" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                echo "::error::Alias check requires sha256 digests (published='$published', built='$built')."
+                exit 1
+              fi
+              if [ "$published" != "$built" ]; then
+                echo "::error::Alias digest $published does not match built digest $built."
+                exit 1
+              fi
               exit 0
             fi
           else
