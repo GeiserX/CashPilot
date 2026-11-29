@@ -335,14 +335,14 @@ const pollAudit = `(async () => {
   ${i18nSource}
   let rows = [];
   let alerts = [];
-  const meta = ['alpha', 'beta'].map(slug => ({slug, name: slug, fields: [{key: slug + '_login', required: true}]}));
+  const meta = ['alpha', 'beta', 'bytelixir'].map(slug => ({slug, name: slug, fields: [{key: slug + '_login', required: true}]}));
   const fetch = async url => ({
     ok: true,
     json: async () => structuredClone({
       '/api/credentials/health': rows,
       '/api/collector-alerts': {collected: true, alerts},
       '/api/collectors/meta': meta,
-      '/api/config': {alpha_login: 'alpha', beta_login: 'beta'},
+      '/api/config': {alpha_login: 'alpha', beta_login: 'beta', bytelixir_login: 'bytelixir'},
     }[url]),
   });
   ${appSource}
@@ -358,6 +358,7 @@ const pollAudit = `(async () => {
     return button.isConnected && document.activeElement === button;
   };
 
+  await CP.loadCollectors();
   rows = [
     {service: 'alpha', field: 'session_cookie', status: 'expiring_soon', age_hours: 1, why: "Bytelixir's session is ageing"},
     {service: 'alpha', field: 'api_token', status: 'expiring_soon', age_hours: 2},
@@ -524,7 +525,7 @@ const pollAudit = `(async () => {
     tiedForecasts, forecastFitsBell, dashboardStallArrived, disabledHealthAction, imageUpdateAndFailure};
 })()`;
 const pollResult = await send("Runtime.evaluate", { expression: pollAudit, awaitPromise: true, returnByValue: true });
-if (!pollResult.result?.value) {
+if (pollResult.exceptionDetails || !pollResult.result?.value) {
   fail(`polling browser audit did not return a result: ${JSON.stringify(pollResult)}`);
 } else {
   const pollChecks = {

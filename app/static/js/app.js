@@ -2917,15 +2917,16 @@ const CP = (() => {
   let _collectorMetaCache = null;
 
   async function openCredentialModal(slug) {
+    if (slug === 'collection') {
+      document.getElementById('notify-dropdown')?.classList.remove('open');
+      location.href = '/settings#set-collection';
+      return;
+    }
     if (!document.getElementById('cred-modal')) {
-      if (slug === 'collection') {
-        location.href = '/settings#set-collection';
-        return;
-      }
       if (document.getElementById('collector-' + slug)) {
         document.getElementById('notify-dropdown')?.classList.remove('open');
         openCollectorSection(slug);
-      } else {
+      } else if (!document.getElementById('collectors-container')) {
         // Fleet has no collector cards. Only a slug in the collector catalog
         // has a Settings form; an unknown one must not get a dead anchor.
         try {
@@ -5915,12 +5916,13 @@ const CP = (() => {
         if (!row) continue;
         const name = _collectorNames[row.service] || row.service;
         const gone = row.status === 'likely_expired';
+        const open = coll?.meta.some(col => col.slug === row.service) ? row.service : undefined;
         rows.push({ key: ['forecast', row.service], tone: gone ? 'fail' : 'warn', tag: gone ? t('app.set.tag.fix') : t('app.set.tag.soon'),
           what: gone ? t('app.set.attn.login_expired', { name }) : t('app.set.attn.login_soon', { name }),
           where: row.fieldNames,
           why: gone ? t('app.set.attn.login_expired_why')
             : (row.date ? t('app.set.attn.login_soon_date', { date: row.date }) : t('app.set.attn.login_soon_why')),
-          label: t('app.set.attn.login_do'), href: `#collector-${row.service}`, open: row.service });
+          label: open ? t('app.set.attn.login_do') : '', href: open ? `#collector-${open}` : '', open });
       }
     }
 

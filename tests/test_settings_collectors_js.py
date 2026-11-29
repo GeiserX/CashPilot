@@ -349,7 +349,8 @@ const scenarios = {
     healthAnswer = async () => [{ service: 'alpha', field: 'token', status: 'expiring_soon' }];
     await cp.loadCollectorAlerts();
     const forecast = attention();
-    return { before, forecast };
+    const forecastHref = cp.settingsOverview(cp.settings).rows.find(row => row.key[0] === 'forecast').href;
+    return { before, forecast, forecastHref };
   },
   async a_health_poll_failure_is_never_all_clear() {
     loadOtherChecks();
@@ -716,6 +717,7 @@ class TestTheBellPoll:
         assert "All collectors healthy" in out["before"]["bell"]
         assert not out["forecast"]["clear"]
         assert "alpha login expires soon" in out["forecast"]["rows"]
+        assert not out["forecastHref"]
         assert "Credential likely expires soon" in out["forecast"]["bell"]
 
     def test_a_failed_health_poll_reaches_both_surfaces(self):

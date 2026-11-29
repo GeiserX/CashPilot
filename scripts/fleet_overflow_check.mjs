@@ -178,6 +178,7 @@ const LONG_IMAGE = "ghcr.io/an-exceptionally-long-organisation-name/proxybase-ma
 const BELL_ALERTS = [
   { kind: "collector", category: "auth", platform: "honeygain", error: "HTTP 401" },
   { kind: "collector", platform: "collection", error: "Collection run failed" },
+  { kind: "collector", platform: "unknown-collector", error: "Collection failed" },
   { kind: "account_disabled", platform: "iproyal", name: "IPRoyal Pawns", support_url: "https://pawns.app/contact-us/", error: "IPRoyal disabled the account" },
   { kind: "account_disabled", platform: "long-provider-fixture", error: "The provider disabled the account" },
 ];
@@ -473,10 +474,13 @@ async function checkAlertActions() {
 
   const bellCredential = '#notify-list [data-platform="honeygain"] :is(a, button)';
   const bellCollection = '#notify-list [data-platform="collection"] button';
+  const bellUnknown = '#notify-list [data-platform="unknown-collector"] button';
   const bellDisabled = '#notify-list [data-kind="account_disabled"][data-platform="long-provider-fixture"] a';
   const bellDisabledWithoutDeployment = '#notify-list [data-kind="account_disabled"][data-platform="iproyal"] a';
   const overviewDisabled = '#settings-attn-list .attn-row';
   const disabledRow = '#account-disabled-long-provider-fixture';
+  const collectionSettings = "location.pathname === '/settings' && location.hash === '#set-collection' && !!document.querySelector('#set-collection')";
+  const staysOn = page => `new Promise(resolve => setTimeout(() => resolve(location.pathname === ${JSON.stringify(page)} && !location.hash), 500))`;
   const startsInViewport = `el => {
     const rect = el.getBoundingClientRect();
     return rect.top >= document.querySelector('.topbar').getBoundingClientRect().bottom && rect.top < innerHeight;
@@ -494,20 +498,27 @@ async function checkAlertActions() {
       !row.querySelector('[data-action="stopEverywhere"]') && (${startsInViewport})(row);
   })()`;
   let failures = 0;
-  for (const [page, selector, result, label, noDeployment] of [
+  for (const [page, selector, result, label, { noDeployment = false, hideCollectors = false } = {}] of [
     ["/", bellCredential, "!!document.querySelector('#cred-modal.open .cred-modal-input')", "dashboard bell opens the credential modal"],
+    ["/", bellCollection, collectionSettings, "dashboard collection failure opens collection Settings"],
     ["/settings", bellCredential, "document.querySelector('#collector-honeygain')?.open", "Settings bell opens the collector form"],
+    ["/settings", bellCredential, staysOn("/settings"), "Settings bell avoids a missing collector form", { hideCollectors: true }],
     ["/fleet", bellCredential, "location.pathname === '/settings' && location.hash === '#collector-honeygain' && document.querySelector('#collector-honeygain')?.open", "Fleet bell opens the collector form"],
-    ["/fleet", bellCollection, "location.pathname === '/settings' && location.hash === '#set-collection' && !!document.querySelector('#set-collection')", "Fleet collection failure opens collection Settings"],
+    ["/fleet", bellCollection, collectionSettings, "Fleet collection failure opens collection Settings"],
+    ["/fleet", bellUnknown, staysOn("/fleet"), "Fleet bell stays on Fleet for a collector without a Settings form"],
     ["/", bellDisabled, disabledContext, "dashboard bell scrolls to the disabled provider's Contact and Stop row"],
     ["/fleet", bellDisabled, disabledContext, "Fleet bell lands on the disabled provider's Contact and Stop row"],
     ["/settings", overviewDisabled, disabledContext, "Settings lands on the disabled provider's Contact and Stop row"],
-    ["/fleet", bellDisabledWithoutDeployment, disabledWithoutDeploymentContext, "disabled alert without a deployment keeps the catalog Contact link", true],
+    ["/fleet", bellDisabledWithoutDeployment, disabledWithoutDeploymentContext, "disabled alert without a deployment keeps the catalog Contact link", { noDeployment: true }],
   ]) {
     try {
-      withoutDisabledDeployment = !!noDeployment;
+      withoutDisabledDeployment = noDeployment;
       await send("Page.navigate", { url: `${BASE}${page}` });
       await waitFor(`location.pathname === ${JSON.stringify(page)} && document.readyState === 'complete'`);
+      if (hideCollectors) {
+        await waitFor("!!document.getElementById('collector-honeygain')");
+        await evaluate("document.getElementById('collectors-container').replaceChildren()");
+      }
       if (selector === overviewDisabled) {
         const find = `[...document.querySelectorAll(${JSON.stringify(selector)})].find(row =>
           row.textContent.includes('long-provider-fixture'))?.querySelector('a')`;
