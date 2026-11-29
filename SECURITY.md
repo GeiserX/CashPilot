@@ -91,7 +91,7 @@ Other mitigations:
 - Container management is gated behind authenticated API endpoints (writer or owner role; deploying needs owner)
 - The shipped compose files do not publish the worker's port (`docker-compose.yml`) or publish it on loopback only (`docker-compose.fleet.yml`, `docker-compose.worker.yml`)
 
-A worker started from an older compose file, from an Unraid template older than the proxy template, from the TrueNAS app or with `docker run` still mounts the raw socket; its status page says *Docker access: direct socket (root on this host)*. [UPGRADING.md](UPGRADING.md) says how to move it behind the proxy.
+A worker started from an older compose file, from an Unraid template older than the proxy template, from the TrueNAS app or with `docker run` still mounts the raw socket; its status page says *Docker access: direct socket (root on this host)*. [UPGRADING.md](UPGRADING.md) says how to move it behind the proxy, and an Unraid worker moves with the steps in [App stores](docs/app-stores.md#unraid-community-applications).
 
 **User responsibility**: Do not expose the Docker socket or the worker's API to untrusted networks. CashPilot is designed for trusted, private networks.
 

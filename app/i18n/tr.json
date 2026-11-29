@@ -4595,6 +4595,10 @@
     "text": "Soket proxy'sinin politikası bu worker'ın ({release}) ihtiyaç duyduğundan daha eski, bu yüzden bazı Docker çağrıları reddedilebilir. Bir imaj güncellemesi onu asla değiştirmez: politika compose dosyanızda yer alır. Bunu compose dosyanızın yanında çalıştırın, farkı kontrol edin, yeni dosyayı kendi dosyanızın yerine kullanın, ardından ikinci komutu çalıştırın (kullanıyorsanız -f seçeneğinizle birlikte):",
     "source": "b2ee26fdf77a"
   },
+  "app.update.proxy_policy_unraid": {
+    "text": "Soket proxy'sinin politikası bu worker'ın ({release}) ihtiyacından eski, bu yüzden bazı Docker çağrıları reddedilebilir. Bir imaj güncellemesi onu asla değiştirmez: ana makinedeki bir dosyada durur. İlk komutu çalıştırın, ikincisinin gösterdiğini okuyun, sonra üçüncüyü çalıştırın. Ardından ilk komutun yazdırdığı parmak izini worker'ın Proxy policy fingerprint alanına girin ve uygulayın. Unraid terminalinden:",
+    "source": "5fd884335e41"
+  },
   "app.update.pull_patches": {
     "text": "En yeni yamaları çek",
     "source": "d8cc9bcb776a"

@@ -232,13 +232,31 @@ UPDATED_THROUGH_THE_PROXY = (
 OWNER = {"cashpilot.deployed-by": "worker"}
 
 
+#: Runtipi marks an app stopped when one of its containers has exited, so its
+#: migration sleeps after a successful run and the proxy waits for it to be healthy.
+RUNTIPI = "contrib/app-stores/runtipi/cashpilot/docker-compose.yml"
+
+
 @pytest.mark.parametrize("name", COMPOSE_FILES)
 def test_the_migration_runs_once_before_the_proxy_and_holds_nothing_else(name):
-    services = _compose(name)["services"]
+    compose = _compose(name)
+    services = compose["services"]
     migrate = services["cashpilot-migrate"]
-    assert migrate["entrypoint"] == ["python", "-m", "app.owner_migrate"]
+    if name == RUNTIPI:
+        assert migrate["entrypoint"] == [
+            "sh",
+            "-c",
+            # A done mark left by the last run must not count for this one.
+            "rm -f /state/.done && python -m app.owner_migrate && touch /state/.done && exec sleep infinity",
+        ]
+        assert migrate["restart"] == "on-failure:3"
+        assert migrate["healthcheck"]["test"] == ["CMD", "test", "-f", "/state/.done"]
+        condition = {"cashpilot-migrate": {"condition": "service_healthy"}}
+    else:
+        assert migrate["entrypoint"] == ["python", "-m", "app.owner_migrate"]
+        assert migrate["restart"] == "no"
+        condition = {"cashpilot-migrate": {"condition": "service_completed_successfully"}}
     assert migrate["image"] == services["cashpilot-worker"]["image"]
-    assert migrate["restart"] == "no"
     assert migrate["network_mode"] == "none"
     assert migrate["cap_drop"] == ["ALL"]
     assert "no-new-privileges:true" in migrate["security_opt"]
@@ -248,11 +266,15 @@ def test_the_migration_runs_once_before_the_proxy_and_holds_nothing_else(name):
         mounts[target] = source
     assert mounts.keys() == {"/var/run/docker.sock", "/state"}
     assert mounts["/var/run/docker.sock"] == "/var/run/docker.sock"
-    # A host folder: a named volume here would be one the in-app update's
-    # Compose run asks the proxy about, and the proxy refuses.
-    assert mounts["/state"].startswith(("./", "/", "${")), mounts["/state"]
+    if name == RUNTIPI:
+        # Runtipi makes the app's data folder world-writable, and never touches
+        # a volume. Its in-app update is refused (no CASHPILOT_COMPOSE_DIR).
+        assert mounts["/state"] in compose["volumes"], mounts["/state"]
+    else:
+        # A host folder: a named volume here would be one the in-app update's
+        # Compose run asks the proxy about, and the proxy refuses.
+        assert mounts["/state"].startswith(("./", "/", "${")), mounts["/state"]
     assert "labels" not in migrate, "the migration must not be the worker's to touch"
-    condition = {"cashpilot-migrate": {"condition": "service_completed_successfully"}}
     assert services["cashpilot-socket-proxy"]["depends_on"] == condition
     if "cashpilot-ui" in services:
         assert services["cashpilot-ui"]["depends_on"] == condition
@@ -1218,6 +1240,7 @@ def test_the_image_refuses_a_compose_file_without_the_policy_markers(monkeypatch
 
 def test_the_stale_policy_fix_names_this_release(monkeypatch):
     monkeypatch.setattr(orchestrator, "_policy_digest", None)
+    monkeypatch.setattr(orchestrator, "_compose_managed", True)
     _proxied_env(monkeypatch)
     monkeypatch.setenv("CASHPILOT_PROXY_POLICY", "0123456789abcdef")
     monkeypatch.setenv("CASHPILOT_VERSION", "2.1.9")
@@ -1248,6 +1271,119 @@ def test_no_fix_when_the_policy_is_current_or_unproxied(monkeypatch):
     monkeypatch.setenv("CASHPILOT_PROXY_POLICY", "0123456789abcdef")
     monkeypatch.delenv("DOCKER_HOST")
     assert orchestrator.proxy_policy_fix() is None
+
+
+def _stale_policy(monkeypatch, compose_managed):
+    monkeypatch.setattr(orchestrator, "_policy_digest", None)
+    monkeypatch.setattr(orchestrator, "_compose_managed", compose_managed)
+    _proxied_env(monkeypatch)
+    monkeypatch.setenv("CASHPILOT_PROXY_POLICY", "0123456789abcdef")
+    monkeypatch.setenv("CASHPILOT_VERSION", "3.2.1")
+    return orchestrator.proxy_policy_fix()
+
+
+def test_a_compose_worker_gets_the_compose_steps(monkeypatch):
+    fix = _stale_policy(monkeypatch, True)
+    assert fix["kind"] == "compose"
+    assert "< docker-compose.yml" in fix["command"]
+
+
+def test_a_worker_without_a_compose_project_gets_the_unraid_steps(monkeypatch):
+    """An Unraid worker has no compose file: compose steps would be wrong there."""
+    fix = _stale_policy(monkeypatch, False)
+    assert fix["kind"] == "unraid"
+    assert fix["command"] == orchestrator.unraid_policy_command("3.2.1")
+    assert "--pull always" in fix["command"] and "drumsergio/cashpilot-worker:3.2.1 " in fix["command"]
+    # It writes beside the live policy; the operator reads the diff, then moves it.
+    assert fix["command"].endswith("/sockguard.yaml.new")
+    diff, move = fix["recreate"].split("\n")
+    assert diff.startswith("diff ") and move.startswith("mv ") and "docker restart cashpilot-socket-proxy" in move
+    assert fix["url"].endswith("/docs/app-stores.md#unraid-community-applications")
+    text = orchestrator.proxy_policy_fix_text(fix)
+    assert "compose" not in text and fix["command"] in text and move in text
+
+
+def test_the_install_is_read_from_the_workers_own_compose_label(monkeypatch):
+    me = MagicMock()
+    monkeypatch.setattr(orchestrator, "_get_client", lambda: MagicMock())
+    monkeypatch.setattr(orchestrator, "_self_container", lambda client: me)
+    for labels, managed in (({"com.docker.compose.project": "cashpilot"}, True), ({}, False)):
+        monkeypatch.setattr(orchestrator, "_compose_managed", None)
+        me.attrs = {"Config": {"Labels": labels}}
+        assert orchestrator._worker_compose_managed() is managed, labels
+
+
+def test_compose_steps_when_docker_cannot_say(monkeypatch):
+    """An unknown install keeps the shipped install's steps, and asks again next time."""
+    monkeypatch.setattr(orchestrator, "_compose_managed", None)
+
+    def down():
+        raise RuntimeError("no docker")
+
+    monkeypatch.setattr(orchestrator, "_get_client", down)
+    assert orchestrator._worker_compose_managed() is True
+    assert orchestrator._compose_managed is None
+
+
+@pytest.fixture
+def raw_socket(monkeypatch):
+    """A real unix socket standing in for /var/run/docker.sock."""
+    import shutil
+    import socket
+    import tempfile
+
+    folder = tempfile.mkdtemp(prefix="cp-sock-", dir="/tmp")
+    path = os.path.join(folder, "docker.sock")
+    server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    server.bind(path)
+    monkeypatch.setattr(orchestrator, "RAW_SOCKET", path)
+    yield path
+    server.close()
+    shutil.rmtree(folder, ignore_errors=True)
+
+
+class TestARawSocketBesideTheProxy:
+    """A worker moved to the proxy that still mounts the raw socket is not protected by it."""
+
+    def test_docker_access_reports_the_mix(self, monkeypatch, raw_socket):
+        _proxied_env(monkeypatch)
+        assert orchestrator.docker_access() == "proxy_and_socket"
+        monkeypatch.delenv("DOCKER_HOST")
+        assert orchestrator.docker_access() == "socket"
+
+    def test_proxy_alone_is_proxy(self, monkeypatch, tmp_path):
+        """CONTROL: no socket at the path."""
+        _proxied_env(monkeypatch)
+        monkeypatch.setattr(orchestrator, "RAW_SOCKET", str(tmp_path / "docker.sock"))
+        assert orchestrator.docker_access() == "proxy"
+
+    def test_the_status_page_says_to_remove_the_path(self, monkeypatch, raw_socket):
+        _proxied_env(monkeypatch)
+        monkeypatch.setattr(orchestrator, "proxy_policy_fix", lambda: None)
+        assert worker_api._docker_access_text() == (
+            f"socket proxy, but {raw_socket} is also mounted: remove that path from the worker"
+        )
+
+    def _entrypoint_grants(self, raw_socket, docker_host):
+        """Run entrypoint.sh's socket block against ``raw_socket``; True if it granted a group."""
+        import subprocess
+
+        text = (ROOT / "entrypoint.sh").read_text(encoding="utf-8")
+        block = text[text.index("SOCK=/var/run/docker.sock") : text.index("exec su-exec")]
+        log = raw_socket + ".log"
+        script = f'addgroup() {{ echo "$*" >> "{log}"; }}\n' + block.replace("/var/run/docker.sock", raw_socket)
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        if docker_host:
+            env["DOCKER_HOST"] = docker_host
+        subprocess.run(["sh", "-c", script], env=env, check=True)
+        return os.path.exists(log)
+
+    def test_the_entrypoint_grants_no_group_behind_the_proxy(self, raw_socket):
+        assert self._entrypoint_grants(raw_socket, PROXY_SOCKET) is False
+
+    def test_the_entrypoint_still_grants_the_group_on_the_raw_socket(self, raw_socket):
+        """CONTROL: a worker on the raw socket still gets it."""
+        assert self._entrypoint_grants(raw_socket, "") is True
 
 
 def test_the_worker_image_can_run_the_policy_filter():

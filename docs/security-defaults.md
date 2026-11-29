@@ -390,7 +390,9 @@ worker installed before the proxy template, the TrueNAS app and a worker
 started with `docker run` still mount
 `/var/run/docker.sock` into the worker, so the worker is root on the host.
 [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md)
-says how to move an existing install. The worker's status page says which one
+says how to move an existing install, and
+[App stores](app-stores.md#unraid-community-applications) has the steps for an
+Unraid worker. The worker's status page says which one
 it uses: *Docker access: socket proxy* or *direct socket (root on this host)*.
 
 ## Container runtimes: gVisor where it works

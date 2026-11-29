@@ -21,25 +21,37 @@ services:
     x-runtipi:
       internal_port: 8080
       is_main: true
-  # Runs once at every install or update, before the proxy, and exits. Older
-  # releases made service volumes and the LAN fence's network without the
-  # proxy's owner label, which Docker cannot add later: this moves each onto a
-  # labelled one, data checked, and keeps the original as <volume>-pre-isolation.
-  # It holds the raw socket only while it runs.
+  # Runs at every install or update, before the proxy. Older releases made
+  # service volumes and the LAN fence's network without the proxy's owner
+  # label, which Docker cannot add later: this moves each onto a labelled one,
+  # data checked, and keeps the original as <volume>-pre-isolation.
+  # Runtipi marks the app stopped when one of its containers has exited, and
+  # its next update then leaves CashPilot down. So after a successful run this
+  # sleeps, and turns healthy, which is what the proxy waits for. A failed run
+  # is retried three times and then shows the app as stopped. While it sleeps
+  # it keeps the raw socket mounted, but it runs nothing else, it has no network
+  # and no capabilities, and it has no owner label, so the worker cannot reach it.
   cashpilot-migrate:
     image: drumsergio/cashpilot-worker:3.1.0
     container_name: cashpilot-migrate
     user: "0:0"
-    entrypoint: ["python", "-m", "app.owner_migrate"]
+    entrypoint: ["sh", "-c", "rm -f /state/.done && python -m app.owner_migrate && touch /state/.done && exec sleep infinity"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      # A folder, not a volume: the in-app update runs docker compose through
-      # the proxy, and Compose checks every volume of the worker's dependencies.
-      - ${APP_DATA_DIR}/data/migrate:/state
+      # A volume, not a folder in the app's data: Runtipi makes that data
+      # world-writable, and the migration reads its saved state from here.
+      # CASHPILOT_COMPOSE_DIR is not set on Runtipi, so the in-app update,
+      # whose Compose run would ask the proxy about this volume, is refused anyway.
+      - cashpilot_migrate_state:/state
     network_mode: none
-    restart: "no"
+    restart: on-failure:3
     healthcheck:
-      disable: true
+      test: ["CMD", "test", "-f", "/state/.done"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      # A migration copies volumes, which can take a while.
+      start_period: 1h
     cap_drop:
       - ALL
     security_opt:
@@ -112,7 +124,7 @@ services:
         target: /etc/sockguard/sockguard.yaml
     depends_on:
       cashpilot-migrate:
-        condition: service_completed_successfully
+        condition: service_healthy
 
   cashpilot-worker:
     image: drumsergio/cashpilot-worker:3.1.0
@@ -165,6 +177,8 @@ volumes:
     name: cashpilot-docker-api-owned
     labels:
       cashpilot.deployed-by: worker
+  # The migration's saved state (see cashpilot-migrate).
+  cashpilot_migrate_state:
 
 # The Docker socket proxy's policy. scripts/socket_proxy_policy.py writes it
 # from the catalog; `$$` is how compose spells a literal `$`.

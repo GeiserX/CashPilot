@@ -1459,7 +1459,7 @@ def _docker_alert_text(name: str, worker: dict[str, Any], since: datetime) -> tu
     if access == "socket":
         fix = t("alert.docker.fix_socket")
         cause = ""
-    elif access == "proxy":
+    elif access in ("proxy", "proxy_and_socket"):
         fix = t("alert.docker.fix_proxy")
     else:
         # A worker from before docker_access: a compose install has the proxy

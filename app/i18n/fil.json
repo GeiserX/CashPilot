@@ -4595,6 +4595,10 @@
     "text": "Mas luma ang policy ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang Docker call. Hindi ito kailanman binabago ng isang image update: nasa compose file mo ito. Patakbuhin ito sa tabi ng compose file mo, suriin ang diff, gamitin ang bagong file kapalit ng sa iyo, pagkatapos ay patakbuhin ang ikalawang command (kasama ang -f mo kung gumagamit ka nito):",
     "source": "b2ee26fdf77a"
   },
+  "app.update.proxy_policy_unraid": {
+    "text": "Mas luma ang patakaran ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang tawag sa Docker. Hindi ito binabago ng pag-update ng image: nasa isang file ito sa host. Patakbuhin ang unang command, basahin ang ipinapakita ng ikalawa, saka patakbuhin ang ikatlo. Pagkatapos, ilagay ang fingerprint na inilabas ng unang command sa field na Proxy policy fingerprint ng worker at i-apply. Mula sa terminal ng Unraid:",
+    "source": "5fd884335e41"
+  },
   "app.update.pull_patches": {
     "text": "Kunin ang pinakabagong mga patch",
     "source": "d8cc9bcb776a"

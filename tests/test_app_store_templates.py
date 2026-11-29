@@ -93,9 +93,18 @@ def _services(compose: Path) -> dict[str, dict]:
     return {k: v for k, v in (_load(compose).get("services") or {}).items() if isinstance(v, dict)}
 
 
+#: Runtipi's migration: it stays up after a successful run, because Runtipi
+#: marks the app stopped when one of its containers has exited.
+RUNTIPI_MIGRATION = [
+    "sh",
+    "-c",
+    "rm -f /state/.done && python -m app.owner_migrate && touch /state/.done && exec sleep infinity",
+]
+
+
 def _is_migration(service: dict) -> bool:
-    """The one-shot owner-label migration: the worker image, another entrypoint."""
-    return service.get("entrypoint") == ["python", "-m", "app.owner_migrate"]
+    """The owner-label migration: the worker image, another entrypoint."""
+    return service.get("entrypoint") in (["python", "-m", "app.owner_migrate"], RUNTIPI_MIGRATION)
 
 
 def _is_worker(service: dict) -> bool:
@@ -133,6 +142,19 @@ def test_only_the_socket_proxy_holds_the_docker_socket(compose):
             assert "/var/run/docker.sock:/var/run/docker.sock:ro" in (svc.get("volumes") or []), (
                 f"{compose}: the proxy {name} must hold the socket read-only"
             )
+        elif _is_migration(svc) and svc["entrypoint"] == RUNTIPI_MIGRATION:
+            # It finishes before the proxy starts, then sleeps: healthy means done.
+            assert svc.get("restart") == "on-failure:3" and svc.get("network_mode") == "none", (
+                f"{compose}: the migration {name} must give up after three failures, with no network"
+            )
+            assert svc["healthcheck"]["test"] == ["CMD", "test", "-f", "/state/.done"], compose
+            assert services[_proxy_name(services)]["depends_on"] == {name: {"condition": "service_healthy"}}, (
+                f"{compose}: the proxy must start only after the migration finished"
+            )
+            # Runtipi makes the app's data folder world-writable: the state the
+            # migration reads back lives in a volume instead.
+            state = dict((t, s) for s, t in _mounts(svc))["/state"]
+            assert state in (_load(compose).get("volumes") or {}), f"{compose}: /state is not a named volume"
         elif _is_migration(svc):
             # It exits before the proxy starts.
             assert svc.get("restart") == "no" and svc.get("network_mode") == "none", (

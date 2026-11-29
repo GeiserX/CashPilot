@@ -20,9 +20,15 @@ if [ -d "/fleet" ]; then
   chown cashpilot:root /fleet 2>/dev/null || true
 fi
 
-# If Docker socket exists, ensure the cashpilot user can access it
+# If Docker socket exists, ensure the cashpilot user can access it. A worker
+# whose DOCKER_HOST is the socket proxy never uses the raw socket, so a raw
+# socket left mounted (an Unraid worker edited for the proxy that kept its
+# Docker Socket path) gets no group: the app reports the mix on its status page.
 SOCK=/var/run/docker.sock
-if [ -S "$SOCK" ]; then
+case "${DOCKER_HOST:-}" in
+  unix:///run/cashpilot-docker/*) SOCK= ;;
+esac
+if [ -n "$SOCK" ] && [ -S "$SOCK" ]; then
   SOCK_GID=$(stat -c '%g' "$SOCK" 2>/dev/null || stat -f '%g' "$SOCK" 2>/dev/null)
   if [ -n "$SOCK_GID" ] && [ "$SOCK_GID" != "0" ]; then
     addgroup -g "$SOCK_GID" -S docker 2>/dev/null || true
