@@ -607,9 +607,9 @@
     "text": "لم يذكر العامل السبب",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "تخطّى CashPilot استرداد {svc} عبر {proxy} على {box}. هناك حاوية في النفق لا تطابق المعرّف المحفوظ لدى العامل، أو ليس لدى العامل معرّف محفوظ لها بعد. راجع النسخ ضمن «البروكسيات» في صفحة الأسطول.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "تخطّى CashPilot استرداد {svc} عبر {proxy} على {box}. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: تم تخطّي استرداد {svc} على {box}",

@@ -607,9 +607,9 @@
     "text": "o worker não disse o motivo",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "O CashPilot pulou a recuperação de {svc} via {proxy} em {box}. Um contêiner no túnel não corresponde ao ID salvo do worker, ou o worker ainda não tem um ID salvo para ele. Revise as cópias em Proxies, na página Frota.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "O CashPilot pulou a recuperação de {svc} via {proxy} em {box}. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: recuperação de {svc} em {box} pulada",

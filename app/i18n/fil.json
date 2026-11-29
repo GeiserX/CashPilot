@@ -607,9 +607,9 @@
     "text": "hindi sinabi ng worker kung bakit",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "Nilaktawan ng CashPilot ang recovery para sa {svc} sa pamamagitan ng {proxy} sa {box}. Hindi tugma ang isang container sa tunnel sa naka-save na ID ng worker, o wala pang naka-save na ID ang worker para dito. Suriin ang mga kopya sa ilalim ng Proxies sa page na Fleet.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "Nilaktawan ng CashPilot ang recovery para sa {svc} sa pamamagitan ng {proxy} sa {box}. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: nilaktawan ang recovery para sa {svc} sa {box}",

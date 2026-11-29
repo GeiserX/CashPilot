@@ -607,9 +607,9 @@
     "text": "de worker heeft niet gezegd waarom",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot heeft de herstelpoging voor {svc} via {proxy} op {box} overgeslagen. Een container in de tunnel komt niet overeen met de opgeslagen ID van de worker, of de worker heeft er nog geen opgeslagen ID voor. Bekijk de kopieën onder Proxy's op de pagina Vloot.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot heeft de herstelpoging voor {svc} via {proxy} op {box} overgeslagen. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: herstelpoging voor {svc} op {box} overgeslagen",

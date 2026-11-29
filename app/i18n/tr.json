@@ -607,9 +607,9 @@
     "text": "worker nedenini söylemedi",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot, {box} üzerinde {proxy} üzerinden çalışan {svc} için kurtarmayı atladı. Tüneldeki bir konteyner worker'ın kayıtlı ID'siyle eşleşmiyor ya da worker'ın onun için henüz kayıtlı bir ID'si yok. Filo sayfasında Proxy'ler altındaki kopyaları inceleyin.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot, {box} üzerinde {proxy} üzerinden çalışan {svc} için kurtarmayı atladı. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: {box} üzerindeki {svc} için kurtarma atlandı",

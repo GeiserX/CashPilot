@@ -607,9 +607,9 @@
     "text": "il worker non ha detto perché",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot ha saltato il recupero di {svc} tramite {proxy} su {box}. Un container nel tunnel non corrisponde all'ID salvato dal worker, oppure il worker non ha ancora un ID salvato per quel container. Esamina le copie in Proxy nella pagina Flotta.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot ha saltato il recupero di {svc} tramite {proxy} su {box}. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: recupero saltato per {svc} su {box}",

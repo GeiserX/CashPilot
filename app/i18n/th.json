@@ -607,9 +607,9 @@
     "text": "เวิร์กเกอร์ไม่ได้ระบุสาเหตุ",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot ข้ามการกู้สภาพของ {svc} ผ่าน {proxy} บน {box} คอนเทนเนอร์ในทันเนลไม่ตรงกับ ID ที่เวิร์กเกอร์บันทึกไว้ หรือเวิร์กเกอร์ยังไม่มี ID ที่บันทึกไว้สำหรับคอนเทนเนอร์นั้น โปรดตรวจสอบสำเนาในส่วน “พร็อกซี” บนหน้ากลุ่มเครื่อง",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot ข้ามการกู้สภาพของ {svc} ผ่าน {proxy} บน {box} {reason}",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: ข้ามการกู้สภาพของ {svc} บน {box}",

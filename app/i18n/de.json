@@ -607,9 +607,9 @@
     "text": "der Worker hat keinen Grund genannt",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot hat die Wiederaufnahme von {svc} über {proxy} auf {box} übersprungen. Ein Container im Tunnel passt nicht zur gespeicherten ID des Workers, oder der Worker hat noch keine gespeicherte ID dafür. Prüfe die Kopien auf der Seite „Flotte“ unter „Proxys“.",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot hat die Wiederaufnahme von {svc} über {proxy} auf {box} übersprungen. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: Wiederaufnahme von {svc} auf {box} übersprungen",

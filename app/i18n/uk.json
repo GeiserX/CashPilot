@@ -607,9 +607,9 @@
     "text": "воркер не вказав причину",
     "source": "7201fb9800b4"
   },
-  "alert.proxied.recovery_skipped": {
-    "text": "CashPilot пропустив відновлення {svc} через {proxy} на {box}. Контейнер у тунелі не відповідає збереженому ID воркера, або воркер ще не має збереженого ID для нього. Перегляньте копії в розділі «Проксі» на сторінці «Парк».",
-    "source": "11b0fb5e8e86"
+  "alert.proxied.recovery_skipped_detail": {
+    "text": "CashPilot пропустив відновлення {svc} через {proxy} на {box}. {reason}.",
+    "source": "ebf4ef5af0a6"
   },
   "alert.proxied.recovery_skipped_title": {
     "text": "CashPilot: пропущено відновлення {svc} на {box}",
