@@ -216,8 +216,9 @@ class TestAccess:
     def test_the_old_page_sends_the_owner_to_the_import_card(self, owner):
         """Import lives on the Settings page now; every old /import link lands on its card."""
         res = owner.get("/import", follow_redirects=False)
-        assert res.status_code == 308
+        assert res.status_code == 307
         assert res.headers["location"] == "/settings#set-import"
+        assert res.headers["cache-control"] == "no-store"
 
     def test_the_settings_page_holds_the_import_card(self, owner):
         res = owner.get("/settings")
