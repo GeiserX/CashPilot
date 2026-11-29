@@ -2596,3 +2596,336 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "이름으로 신원을 밝히지 않고 공개 Monero 주소로 채굴할 수 있습니다."
   source: "752cbb728aac"
+kryptex-ravencoin.description:
+  text: "NVIDIA GPU 한 장으로 SRBMiner-Multi를 사용해 Ravencoin을 채굴합니다. Kryptex는 보상을 Bitcoin으로 전환하고, 출금을 요청할 때까지 잔액을 계정에 보관합니다."
+  source: "aed70a2ef830"
+kryptex-ravencoin.short_description:
+  text: "NVIDIA GPU로 Ravencoin을 채굴하고 계정에 Bitcoin으로 적립"
+  source: "09d3359cae26"
+kryptex-ravencoin.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex 계정 이메일"
+  source: "5859b93a0ff5"
+kryptex-ravencoin.docker.env.WORKER_NAME.label:
+  text: "워커 이름"
+  source: "73f1a739a9a5"
+kryptex-ravencoin.docker.env.KRYPTEX_EMAIL.description:
+  text: "Kryptex 계정의 인증된 이메일입니다."
+  source: "3809c99ec5ff"
+kryptex-ravencoin.docker.env.WORKER_NAME.description:
+  text: "Kryptex 계정에서 머신마다 서로 다른 이름을 지정하십시오."
+  source: "277ed1b0adb3"
+kryptex-ravencoin.docker.runtime_reason:
+  text: "gVisor는 GPU를 이 서비스에 전달할 수 없습니다."
+  source: "302a2b5c988f"
+kryptex-ravencoin.payment.minimum_payout:
+  text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
+  source: "134616d8ae98"
+kryptex-ravencoin.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+kryptex-ravencoin.cashout.notes:
+  text: "Kryptex는 Ravencoin 보상을 BTC로 전환하여 계정에 잔액을 보관합니다. Kryptex에서 출금을 요청하십시오. 방법마다 최소 금액과 수수료가 다릅니다. Bitcoin Lightning의 최소 금액은 0.00001 BTC입니다."
+  source: "587778878378"
+kryptex-ravencoin.payout.notes:
+  text: "출금할 때까지 Kryptex가 전환된 Bitcoin을 계정에 보관합니다."
+  source: "662740464ed7"
+kryptex-ravencoin.referral.bonus.referrer:
+  text: "추천한 사용자로부터 Kryptex가 얻는 풀 수입의 20%"
+  source: "de0f80ea1cd2"
+kryptex-ravencoin.requirements.note:
+  text: "Linux amd64, NVIDIA GPU, NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-ravencoin.requirements.hosting_note:
+  text: "이 머신은 호스팅 연결로 보고됩니다. 채굴하기 전에 제공업체의 약관을 확인하십시오. Hetzner Cloud를 포함한 일부 제공업체는 채굴을 금지합니다. 수익 추정치를 믿기 전에 실제 전기 요금을 확인하십시오."
+  source: "8896f33e3cc8"
+kryptex-ravencoin.mining.pool_fee_note:
+  text: "SRBMiner-Multi는 Kryptex Pool에서 채굴기 수수료를 0.85% 부과합니다. Kryptex는 별도로 Ravencoin PPS+ 풀 수수료 1%를 명시합니다. 출금 수수료는 방법에 따라 다릅니다."
+  source: "f4c4700fce17"
+kryptex-ravencoin.disclosure.sells:
+  text: "컴퓨팅"
+  source: "b04a12f6483e"
+kryptex-ravencoin.disclosure.third_party_traffic:
+  text: "아니요. SRBMiner-Multi는 채굴 작업을 Kryptex Pool에 제출합니다."
+  source: "caefaf3bd998"
+kryptex-ravencoin.disclosure.data_collected:
+  text: "Kryptex는 계정 이메일, 워커 이름, 해시레이트, IP 주소를 봅니다."
+  source: "0a932e1163a6"
+kryptex-ravencoin.disclosure.isp_risk:
+  text: "일부 네트워크와 DNS 리졸버는 채굴 풀 연결을 차단합니다."
+  source: "6e2ea365730d"
+kryptex-ravencoin.disclosure.account_rules:
+  text: "채굴하기 전에 Kryptex 계정 이메일을 인증하십시오."
+  source: "1990183a5b00"
+kryptex-ravencoin.rating.cons.0.text:
+  text: "Kryptex는 비활성 계정을 6개월 후 정지하고 1년 후 삭제할 수 있습니다."
+  source: "1a40d04b07ad"
+kryptex-ravencoin.rating.cons.1.text:
+  text: "출금 최소 금액과 수수료는 방법에 따라 다릅니다."
+  source: "05d8f85527c7"
+kryptex-ravencoin.rating.cons.2.text:
+  text: "Kryptex는 Ravencoin 보상의 1%를 풀 수수료로 가져갑니다."
+  source: "857378dfa282"
+kryptex-ravencoin.rating.cons.3.text:
+  text: "SRBMiner-Multi는 Ravencoin에서 해싱 시간의 0.85%를 채굴기 수수료로 가져갑니다."
+  source: "31e8d06e097f"
+kryptex-ravencoin.rating.cons.4.text:
+  text: "채굴기는 비공개 소스이므로, 개발자 외에는 누구도 그것이 무엇을 실행하는지 검증할 수 없습니다."
+  source: "b2aef0ab418e"
+kryptex-ravencoin.rating.cons.5.text:
+  text: "일부 호스팅 제공업체는 암호화폐 채굴을 금지합니다."
+  source: "75c328007375"
+kryptex-ravencoin.rating.pros.0.text:
+  text: "채굴기는 풀로 작업을 보내며 다른 사람의 트래픽을 중계하지 않습니다."
+  source: "148c3c69025e"
+kryptex-ravencoin.rating.pros.1.text:
+  text: "SRBMiner-Multi는 공개된 TLS 엔드포인트를 사용해 Ravencoin 셰어를 Kryptex Pool에 제출합니다."
+  source: "ce52ca150444"
+kryptex-ergo.description:
+  text: "NVIDIA GPU 한 장으로 SRBMiner-Multi를 사용해 Ergo를 채굴합니다. Kryptex는 보상을 Bitcoin으로 전환하고, 출금을 요청할 때까지 잔액을 계정에 보관합니다."
+  source: "c7f13ec45d51"
+kryptex-ergo.short_description:
+  text: "NVIDIA GPU로 Ergo를 채굴하고 계정에 Bitcoin으로 적립"
+  source: "2b692992d0f5"
+kryptex-ergo.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex 계정 이메일"
+  source: "5859b93a0ff5"
+kryptex-ergo.docker.env.WORKER_NAME.label:
+  text: "워커 이름"
+  source: "73f1a739a9a5"
+kryptex-ergo.docker.env.KRYPTEX_EMAIL.description:
+  text: "Kryptex 계정의 인증된 이메일입니다."
+  source: "3809c99ec5ff"
+kryptex-ergo.docker.env.WORKER_NAME.description:
+  text: "Kryptex 계정에서 머신마다 서로 다른 이름을 지정하십시오."
+  source: "277ed1b0adb3"
+kryptex-ergo.docker.runtime_reason:
+  text: "gVisor는 GPU를 이 서비스에 전달할 수 없습니다."
+  source: "302a2b5c988f"
+kryptex-ergo.payment.minimum_payout:
+  text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
+  source: "134616d8ae98"
+kryptex-ergo.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+kryptex-ergo.cashout.notes:
+  text: "Kryptex는 Ergo 보상을 BTC로 전환하여 계정에 잔액을 보관합니다. Kryptex에서 출금을 요청하십시오. 방법마다 최소 금액과 수수료가 다릅니다. Bitcoin Lightning의 최소 금액은 0.00001 BTC입니다."
+  source: "42954bde4884"
+kryptex-ergo.payout.notes:
+  text: "출금할 때까지 Kryptex가 전환된 Bitcoin을 계정에 보관합니다."
+  source: "662740464ed7"
+kryptex-ergo.referral.bonus.referrer:
+  text: "추천한 사용자로부터 Kryptex가 얻는 풀 수입의 20%"
+  source: "de0f80ea1cd2"
+kryptex-ergo.requirements.note:
+  text: "Linux amd64, NVIDIA GPU, NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-ergo.requirements.hosting_note:
+  text: "이 머신은 호스팅 연결로 보고됩니다. 채굴하기 전에 제공업체의 약관을 확인하십시오. Hetzner Cloud를 포함한 일부 제공업체는 채굴을 금지합니다. 수익 추정치를 믿기 전에 실제 전기 요금을 확인하십시오."
+  source: "8896f33e3cc8"
+kryptex-ergo.mining.pool_fee_note:
+  text: "SRBMiner-Multi는 Kryptex Pool에서 채굴기 수수료를 1% 부과합니다. Kryptex는 별도로 Ergo PPS+ 풀 수수료 1%를 명시합니다. 출금 수수료는 방법에 따라 다릅니다."
+  source: "2a7fe44a6e3e"
+kryptex-ergo.disclosure.sells:
+  text: "컴퓨팅"
+  source: "b04a12f6483e"
+kryptex-ergo.disclosure.third_party_traffic:
+  text: "아니요. SRBMiner-Multi는 채굴 작업을 Kryptex Pool에 제출합니다."
+  source: "caefaf3bd998"
+kryptex-ergo.disclosure.data_collected:
+  text: "Kryptex는 계정 이메일, 워커 이름, 해시레이트, IP 주소를 봅니다."
+  source: "0a932e1163a6"
+kryptex-ergo.disclosure.isp_risk:
+  text: "일부 네트워크와 DNS 리졸버는 채굴 풀 연결을 차단합니다."
+  source: "6e2ea365730d"
+kryptex-ergo.disclosure.account_rules:
+  text: "채굴하기 전에 Kryptex 계정 이메일을 인증하십시오."
+  source: "1990183a5b00"
+kryptex-ergo.rating.cons.0.text:
+  text: "Kryptex는 비활성 계정을 6개월 후 정지하고 1년 후 삭제할 수 있습니다."
+  source: "1a40d04b07ad"
+kryptex-ergo.rating.cons.1.text:
+  text: "출금 최소 금액과 수수료는 방법에 따라 다릅니다."
+  source: "05d8f85527c7"
+kryptex-ergo.rating.cons.2.text:
+  text: "Kryptex는 Ergo 보상의 1%를 풀 수수료로 가져갑니다."
+  source: "aa02a55aa7ac"
+kryptex-ergo.rating.cons.3.text:
+  text: "SRBMiner-Multi는 Ergo에서 해싱 시간의 1%를 채굴기 수수료로 가져갑니다."
+  source: "e0d15b5c46dc"
+kryptex-ergo.rating.cons.4.text:
+  text: "채굴기는 비공개 소스이므로, 개발자 외에는 누구도 그것이 무엇을 실행하는지 검증할 수 없습니다."
+  source: "b2aef0ab418e"
+kryptex-ergo.rating.cons.5.text:
+  text: "일부 호스팅 제공업체는 암호화폐 채굴을 금지합니다."
+  source: "75c328007375"
+kryptex-ergo.rating.pros.0.text:
+  text: "채굴기는 풀로 작업을 보내며 다른 사람의 트래픽을 중계하지 않습니다."
+  source: "148c3c69025e"
+kryptex-ergo.rating.pros.1.text:
+  text: "SRBMiner-Multi는 공개된 TLS 엔드포인트를 사용해 Ergo 셰어를 Kryptex Pool에 제출합니다."
+  source: "cb618f34e2c6"
+kryptex-xelis.description:
+  text: "NVIDIA GPU 한 장으로 SRBMiner-Multi를 사용해 Xelis을 채굴합니다. Kryptex는 보상을 Bitcoin으로 전환하고, 출금을 요청할 때까지 잔액을 계정에 보관합니다."
+  source: "2a4989eb721b"
+kryptex-xelis.short_description:
+  text: "NVIDIA GPU로 Xelis을 채굴하고 계정에 Bitcoin으로 적립"
+  source: "81a212d8759e"
+kryptex-xelis.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex 계정 이메일"
+  source: "5859b93a0ff5"
+kryptex-xelis.docker.env.WORKER_NAME.label:
+  text: "워커 이름"
+  source: "73f1a739a9a5"
+kryptex-xelis.docker.env.KRYPTEX_EMAIL.description:
+  text: "Kryptex 계정의 인증된 이메일입니다."
+  source: "3809c99ec5ff"
+kryptex-xelis.docker.env.WORKER_NAME.description:
+  text: "Kryptex 계정에서 머신마다 서로 다른 이름을 지정하십시오."
+  source: "277ed1b0adb3"
+kryptex-xelis.docker.runtime_reason:
+  text: "gVisor는 GPU를 이 서비스에 전달할 수 없습니다."
+  source: "302a2b5c988f"
+kryptex-xelis.payment.minimum_payout:
+  text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
+  source: "134616d8ae98"
+kryptex-xelis.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+kryptex-xelis.cashout.notes:
+  text: "Kryptex는 Xelis 보상을 BTC로 전환하여 계정에 잔액을 보관합니다. Kryptex에서 출금을 요청하십시오. 방법마다 최소 금액과 수수료가 다릅니다. Bitcoin Lightning의 최소 금액은 0.00001 BTC입니다."
+  source: "81501f8ec9b8"
+kryptex-xelis.payout.notes:
+  text: "출금할 때까지 Kryptex가 전환된 Bitcoin을 계정에 보관합니다."
+  source: "662740464ed7"
+kryptex-xelis.referral.bonus.referrer:
+  text: "추천한 사용자로부터 Kryptex가 얻는 풀 수입의 20%"
+  source: "de0f80ea1cd2"
+kryptex-xelis.requirements.note:
+  text: "Linux amd64, NVIDIA GPU, NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-xelis.requirements.hosting_note:
+  text: "이 머신은 호스팅 연결로 보고됩니다. 채굴하기 전에 제공업체의 약관을 확인하십시오. Hetzner Cloud를 포함한 일부 제공업체는 채굴을 금지합니다. 수익 추정치를 믿기 전에 실제 전기 요금을 확인하십시오."
+  source: "8896f33e3cc8"
+kryptex-xelis.mining.pool_fee_note:
+  text: "SRBMiner-Multi는 Kryptex Pool에서 채굴기 수수료를 1.5% 부과합니다. Kryptex는 별도로 Xelis PROP 풀 수수료 1%를 명시합니다. 출금 수수료는 방법에 따라 다릅니다."
+  source: "27137117931e"
+kryptex-xelis.disclosure.sells:
+  text: "컴퓨팅"
+  source: "b04a12f6483e"
+kryptex-xelis.disclosure.third_party_traffic:
+  text: "아니요. SRBMiner-Multi는 채굴 작업을 Kryptex Pool에 제출합니다."
+  source: "caefaf3bd998"
+kryptex-xelis.disclosure.data_collected:
+  text: "Kryptex는 계정 이메일, 워커 이름, 해시레이트, IP 주소를 봅니다."
+  source: "0a932e1163a6"
+kryptex-xelis.disclosure.isp_risk:
+  text: "일부 네트워크와 DNS 리졸버는 채굴 풀 연결을 차단합니다."
+  source: "6e2ea365730d"
+kryptex-xelis.disclosure.account_rules:
+  text: "채굴하기 전에 Kryptex 계정 이메일을 인증하십시오."
+  source: "1990183a5b00"
+kryptex-xelis.rating.cons.0.text:
+  text: "Kryptex는 비활성 계정을 6개월 후 정지하고 1년 후 삭제할 수 있습니다."
+  source: "1a40d04b07ad"
+kryptex-xelis.rating.cons.1.text:
+  text: "출금 최소 금액과 수수료는 방법에 따라 다릅니다."
+  source: "05d8f85527c7"
+kryptex-xelis.rating.cons.2.text:
+  text: "Kryptex는 Xelis 보상의 1%를 풀 수수료로 가져갑니다."
+  source: "799081c0bca8"
+kryptex-xelis.rating.cons.3.text:
+  text: "SRBMiner-Multi는 Xelis에서 해싱 시간의 1.5%를 채굴기 수수료로 가져갑니다."
+  source: "171b999e0a89"
+kryptex-xelis.rating.cons.4.text:
+  text: "채굴기는 비공개 소스이므로, 개발자 외에는 누구도 그것이 무엇을 실행하는지 검증할 수 없습니다."
+  source: "b2aef0ab418e"
+kryptex-xelis.rating.cons.5.text:
+  text: "일부 호스팅 제공업체는 암호화폐 채굴을 금지합니다."
+  source: "75c328007375"
+kryptex-xelis.rating.pros.0.text:
+  text: "채굴기는 풀로 작업을 보내며 다른 사람의 트래픽을 중계하지 않습니다."
+  source: "148c3c69025e"
+kryptex-xelis.rating.pros.1.text:
+  text: "SRBMiner-Multi는 공개된 TLS 엔드포인트를 사용해 Xelis 셰어를 Kryptex Pool에 제출합니다."
+  source: "c9aebb425a50"
+kryptex-quai.description:
+  text: "NVIDIA GPU 한 장으로 SRBMiner-Multi를 사용해 Quai를 채굴합니다. Kryptex Pool은 아직 Quai를 Bitcoin으로 전환하지 않으므로, 본인의 Quai 지갑으로 채굴하고 풀이 그곳으로 지급합니다."
+  source: "ab50cd0e5b11"
+kryptex-quai.short_description:
+  text: "NVIDIA GPU로 Quai를 채굴하고 Quai 지갑으로 지급받기"
+  source: "2f0f0e5d77ce"
+kryptex-quai.docker.env.WALLET.label:
+  text: "Quai 주소"
+  source: "919c369486d7"
+kryptex-quai.docker.env.WORKER_NAME.label:
+  text: "워커 이름"
+  source: "73f1a739a9a5"
+kryptex-quai.docker.env.WALLET.description:
+  text: "공개 Quai 주소(0x...)입니다. 예를 들어 Pelagus Wallet의 주소입니다."
+  source: "79f92de9c6a9"
+kryptex-quai.docker.runtime_reason:
+  text: "gVisor는 GPU를 이 서비스에 전달할 수 없습니다."
+  source: "302a2b5c988f"
+kryptex-quai.payment.minimum_payout:
+  text: "100 QUAI"
+  source: "82fc9faed300"
+kryptex-quai.payment.frequency:
+  text: "풀 기준액에 도달할 때"
+  source: "6c6d28b5c7e0"
+kryptex-quai.cashout.notes:
+  text: "잔액이 100 QUAI에 도달하면 Kryptex가 Quai 주소로 지급합니다. Quai 블록은 확정되는 데 약 2주가 걸리며, 풀은 확정된 코인만 지급합니다."
+  source: "7315c59a8702"
+kryptex-quai.referral.bonus.referrer:
+  text: "추천한 사용자로부터 Kryptex가 얻는 풀 수입의 20%"
+  source: "de0f80ea1cd2"
+kryptex-quai.requirements.note:
+  text: "Linux amd64, NVIDIA GPU, NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-quai.requirements.hosting_note:
+  text: "이 머신은 호스팅 연결로 보고됩니다. 채굴하기 전에 제공업체의 약관을 확인하십시오. Hetzner Cloud를 포함한 일부 제공업체는 채굴을 금지합니다. 수익 추정치를 믿기 전에 실제 전기 요금을 확인하십시오."
+  source: "8896f33e3cc8"
+kryptex-quai.mining.pool_fee_note:
+  text: "SRBMiner-Multi는 Kryptex Pool에서 0.85%의 채굴기 수수료를 받습니다. Kryptex는 별도로 1%의 Quai PROP 풀 수수료를 안내합니다. 100 QUAI부터 지급합니다."
+  source: "47394256cab4"
+kryptex-quai.disclosure.sells:
+  text: "컴퓨팅"
+  source: "b04a12f6483e"
+kryptex-quai.disclosure.third_party_traffic:
+  text: "아니요. SRBMiner-Multi는 채굴 작업을 Kryptex Pool에 제출합니다."
+  source: "caefaf3bd998"
+kryptex-quai.disclosure.data_collected:
+  text: "Kryptex는 Quai 주소, 워커 이름, 해시레이트, IP 주소를 봅니다. 첫 시작 시 GitHub에서 채굴기를 내려받습니다."
+  source: "377f9d0ece5b"
+kryptex-quai.disclosure.isp_risk:
+  text: "일부 네트워크와 DNS 리졸버는 채굴 풀 연결을 차단합니다."
+  source: "6e2ea365730d"
+kryptex-quai.disclosure.account_rules:
+  text: "공개 Quai 주소로 채굴합니다. Kryptex 계정은 필요하지 않습니다."
+  source: "876a01d49b00"
+kryptex-quai.rating.cons.0.text:
+  text: "Kryptex는 아직 Quai를 Bitcoin으로 전환하지 않으므로 Quai 지갑이 필요합니다."
+  source: "4661b65a1d00"
+kryptex-quai.rating.cons.1.text:
+  text: "Quai 블록은 확정되는 데 약 2주가 걸리며, Kryptex는 확정된 코인만 지급합니다."
+  source: "24e2c05d46d1"
+kryptex-quai.rating.cons.2.text:
+  text: "Kryptex는 Quai 보상의 1%를 풀 수수료로 가져갑니다."
+  source: "7b870dc66806"
+kryptex-quai.rating.cons.3.text:
+  text: "SRBMiner-Multi는 Quai에서 해싱 시간의 0.85%를 채굴기 수수료로 가져갑니다."
+  source: "dc93579a4936"
+kryptex-quai.rating.cons.4.text:
+  text: "채굴기는 비공개 소스이므로, 개발자 외에는 누구도 그것이 무엇을 실행하는지 검증할 수 없습니다."
+  source: "b2aef0ab418e"
+kryptex-quai.rating.cons.5.text:
+  text: "일부 호스팅 제공업체는 암호화폐 채굴을 금지합니다."
+  source: "75c328007375"
+kryptex-quai.rating.pros.0.text:
+  text: "채굴기는 풀로 작업을 보내며 다른 사람의 트래픽을 중계하지 않습니다."
+  source: "148c3c69025e"
+kryptex-quai.rating.pros.1.text:
+  text: "SRBMiner-Multi는 공개된 TLS 엔드포인트를 사용해 Quai 셰어를 Kryptex Pool에 제출합니다."
+  source: "11b7372a7a29"
+kryptex-quai.rating.pros.2.text:
+  text: "공개 주소만으로 계정 없이 Kryptex Pool에서 Quai를 채굴할 수 있습니다."
+  source: "1ab16d0737e0"

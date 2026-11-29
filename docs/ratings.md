@@ -82,12 +82,16 @@ What a cited con or pro may rest on:
 | <a href="#unmineable">unMineable (CPU mining, paid in your coin)</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="unMineable keeps a 0.75% platform fee with the referral code and pays only from each coin&#x27;s threshold.">unMineable keeps a 0.75% platform fee with the referral code and pays only from each coin's threshold.</span> | 2026-11-26 |
 | <a href="#earnapp">EarnApp</a> | D | 7 of 20 | 5 | <span class="ratings-con" title="EarnApp&#x27;s help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilot runs it.">EarnApp's help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilot runs it.</span> | 2026-11-04 |
 | <a href="#golem">Golem Network</a> | D | 7 of 20 | 6 | <span class="ratings-con" title="CashPilot does not run Golem: you install the provider agent yourself, so CashPilot cannot deploy or update it for you. Golem documents running the provider in its own Docker image.">CashPilot does not run Golem: you install the provider agent yourself, so CashPilot cannot deploy or update it for you. Golem documents running the provider in its own Docker image.</span> | 2026-11-04 |
+| <a href="#kryptex-quai">Kryptex Pool (Quai)</a> | D | 7 of 20 | 5 | <span class="ratings-con" title="Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.">Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.</span> | 2026-11-29 |
 | <a href="#urnetwork">URnetwork</a> | D | 7 of 20 | 4 | <span class="ratings-con" title="Unclaimed epochs expire, and the old USDC payouts were cancelled for networks with no wallet linked within 30 days.">Unclaimed epochs expire, and the old USDC payouts were cancelled for networks with no wallet linked within 30 days.</span> | 2026-11-04 |
 | <a href="#anyone-protocol">Anyone Protocol</a> | F | 6 of 20 | 5 | <span class="ratings-con" title="A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.">A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.</span> | 2026-11-04 |
 | <a href="#bytelixir">Bytelixir</a> | F | 6 of 20 | 6 | <span class="ratings-con" title="Crypto only, and the minimum depends on the coin, from $5 for USDT to $250 for Bitcoin.">Crypto only, and the minimum depends on the coin, from $5 for USDT to $250 for Bitcoin.</span> | 2026-11-04 |
 | <a href="#clore-ai">Clore.ai</a> | F | 6 of 20 | 3 | <span class="ratings-con" title="Neither the terms nor the privacy policy name a legal entity, and the terms leave the governing jurisdiction to a later version.">Neither the terms nor the privacy policy name a legal entity, and the terms leave the governing jurisdiction to a later version.</span> | 2026-11-27 |
+| <a href="#kryptex-ergo">Kryptex Pool (Ergo)</a> | F | 6 of 20 | 5 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-29 |
 | <a href="#kryptex-pearl">Kryptex Pool (Pearl)</a> | F | 6 of 20 | 6 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-25 |
 | <a href="#kryptex-quantus">Kryptex Pool (Quantus)</a> | F | 6 of 20 | 6 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-28 |
+| <a href="#kryptex-ravencoin">Kryptex Pool (Ravencoin)</a> | F | 6 of 20 | 5 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-29 |
+| <a href="#kryptex-xelis">Kryptex Pool (Xelis)</a> | F | 6 of 20 | 5 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-29 |
 | <a href="#noderr">Noderr Micronodes</a> | F | 6 of 20 | 4 | <span class="ratings-con" title="Node rewards are unfunded testnet tokens with no market value, and none have been paid; the 5 to 10% APY on its site is a design target.">Node rewards are unfunded testnet tokens with no market value, and none have been paid; the 5 to 10% APY on its site is a design target.</span> | 2026-11-04 |
 | <a href="#proxybase-xyz">ProxyBase Markets</a> | F | 6 of 20 | 6 | <span class="ratings-con" title="Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.">Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.</span> | 2026-11-04 |
 | <a href="#repocket">Repocket</a> | F | 6 of 20 | 2 | <span class="ratings-con" title="Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.">Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.</span> | 2026-11-04 |
@@ -478,6 +482,40 @@ What a cited con or pro may rest on:
 - The network has run for about ten years. [Source](https://ownyourmind.ai/tokenomics/akash-vs-golem/), checked 2026-11-04.
 - Golem's privacy policy names the operator, Golem Factory GmbH in Zug, Switzerland. [Source](https://www.golem.network/privacy), checked 2026-11-06.
 
+<a id="kryptex-quai"></a>
+
+### Kryptex Pool (Quai)
+
+**Grade D**, 7 of 20 points, 5 of 10 criteria unchecked, reviewed 2026-11-29. Setup guide: [Kryptex Pool (Quai)](guides/kryptex-quai.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | Kryptex pays the wallet. We have not run the miner on a GPU or seen a payout yet. |
+| Payout terms | Fair | Kryptex pays from 100 QUAI after the coins confirm. The miner keeps 0.85% of hashing time. |
+| Account safety | Unknown | There is no account. We did not review how Kryptex treats wallet-only miners. |
+| Fit with how CashPilot runs it | Fair | CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS. |
+| Traffic transparency | Good | Kryptex documents the TLS endpoint where SRBMiner-Multi submits Quai shares. |
+| Privacy | Fair | The miner is closed source. Kryptex sees your Quai address, worker name and IP address. |
+| Identity checks | Good | Kryptex Pool accepts a public Quai address with no account. |
+| Support | Unknown | Kryptex lists support channels. Response times remain unverified. |
+| Earnings realism | Unknown | We have not measured Quai earnings. Its price, difficulty and your power price decide the result. |
+| Longevity | Unknown | Quai launched in 2025. We did not review its long-term prospects. |
+
+**Cons**
+
+- Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
+- Quai blocks take about two weeks to confirm, and Kryptex pays only confirmed coins. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
+- Kryptex keeps 1% of Quai rewards as its pool fee. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
+- SRBMiner-Multi keeps 0.85% of hashing time on Quai as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
+- The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
+- Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
+
+**Pros**
+
+- The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Quai shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
+- You can mine Quai on Kryptex Pool with a public address and no account. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
+
 <a id="urnetwork"></a>
 
 ### URnetwork
@@ -602,6 +640,39 @@ What a cited con or pro may rest on:
 
 - Clore keeps 5% of an on-demand rental (1.25% on spot) when the renter pays in CLORE, with no extra fee. [Source](https://docs.clore.ai/for-hosts/host-fees), checked 2026-11-27.
 
+<a id="kryptex-ergo"></a>
+
+### Kryptex Pool (Ergo)
+
+**Grade F**, 6 of 20 points, 5 of 10 criteria unchecked, reviewed 2026-11-29. Setup guide: [Kryptex Pool (Ergo)](guides/kryptex-ergo.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | Kryptex publishes a payout status guide. Actual payouts remain unverified. |
+| Payout terms | Fair | Kryptex holds a BTC balance and charges fees that vary by withdrawal method. The miner keeps 1% of hashing time. |
+| Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
+| Fit with how CashPilot runs it | Fair | CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS. |
+| Traffic transparency | Good | Kryptex documents the TLS endpoint where SRBMiner-Multi submits Ergo shares. |
+| Privacy | Fair | The miner is closed source. Kryptex sees the account email, worker name and IP address. |
+| Identity checks | Unknown | Kryptex documents email verification for mining. Withdrawal identity checks remain unverified. |
+| Support | Unknown | Kryptex lists support channels. Response times remain unverified. |
+| Earnings realism | Unknown | We have not measured Ergo earnings. Its price, difficulty and your power price decide the result. |
+| Longevity | Unknown | We did not review Ergo's long-term prospects. |
+
+**Cons**
+
+- Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-29.
+- Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-11-29.
+- Kryptex keeps 1% of Ergo rewards as its pool fee. [Source](https://pool.kryptex.com/en/erg), checked 2026-11-29.
+- SRBMiner-Multi keeps 1% of hashing time on Ergo as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
+- The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
+- Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
+
+**Pros**
+
+- The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Ergo shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/erg), checked 2026-11-29.
+
 <a id="kryptex-pearl"></a>
 
 ### Kryptex Pool (Pearl)
@@ -660,6 +731,72 @@ What a cited con or pro may rest on:
 
 - KRig's license permits downloading the release and running it from mining software. [Source](https://github.com/kryptex/krig-miner/blob/v1.8.2/LICENSE), checked 2026-11-28.
 - KRig uses a published TLS endpoint to submit Quantus shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/qtc), checked 2026-11-28.
+
+<a id="kryptex-ravencoin"></a>
+
+### Kryptex Pool (Ravencoin)
+
+**Grade F**, 6 of 20 points, 5 of 10 criteria unchecked, reviewed 2026-11-29. Setup guide: [Kryptex Pool (Ravencoin)](guides/kryptex-ravencoin.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | Kryptex publishes a payout status guide. Actual payouts remain unverified. |
+| Payout terms | Fair | Kryptex holds a BTC balance and charges fees that vary by withdrawal method. The miner keeps 0.85% of hashing time. |
+| Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
+| Fit with how CashPilot runs it | Fair | CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS. |
+| Traffic transparency | Good | Kryptex documents the TLS endpoint where SRBMiner-Multi submits Ravencoin shares. |
+| Privacy | Fair | The miner is closed source. Kryptex sees the account email, worker name and IP address. |
+| Identity checks | Unknown | Kryptex documents email verification for mining. Withdrawal identity checks remain unverified. |
+| Support | Unknown | Kryptex lists support channels. Response times remain unverified. |
+| Earnings realism | Unknown | We have not measured Ravencoin earnings. Its price, difficulty and your power price decide the result. |
+| Longevity | Unknown | We did not review Ravencoin's long-term prospects. |
+
+**Cons**
+
+- Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-29.
+- Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-11-29.
+- Kryptex keeps 1% of Ravencoin rewards as its pool fee. [Source](https://pool.kryptex.com/en/rvn), checked 2026-11-29.
+- SRBMiner-Multi keeps 0.85% of hashing time on Ravencoin as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
+- The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
+- Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
+
+**Pros**
+
+- The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Ravencoin shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/rvn), checked 2026-11-29.
+
+<a id="kryptex-xelis"></a>
+
+### Kryptex Pool (Xelis)
+
+**Grade F**, 6 of 20 points, 5 of 10 criteria unchecked, reviewed 2026-11-29. Setup guide: [Kryptex Pool (Xelis)](guides/kryptex-xelis.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | Kryptex publishes a payout status guide. Actual payouts remain unverified. |
+| Payout terms | Fair | Kryptex holds a BTC balance and charges fees that vary by withdrawal method. The miner keeps 1.5% of hashing time. |
+| Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
+| Fit with how CashPilot runs it | Fair | CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS. |
+| Traffic transparency | Good | Kryptex documents the TLS endpoint where SRBMiner-Multi submits Xelis shares. |
+| Privacy | Fair | The miner is closed source. Kryptex sees the account email, worker name and IP address. |
+| Identity checks | Unknown | Kryptex documents email verification for mining. Withdrawal identity checks remain unverified. |
+| Support | Unknown | Kryptex lists support channels. Response times remain unverified. |
+| Earnings realism | Unknown | We have not measured Xelis earnings. Its price, difficulty and your power price decide the result. |
+| Longevity | Unknown | We did not review Xelis's long-term prospects. |
+
+**Cons**
+
+- Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-29.
+- Withdrawal minimums and fees vary by method. [Source](https://www.kryptex.com/en/fees), checked 2026-11-29.
+- Kryptex keeps 1% of Xelis rewards as its pool fee. [Source](https://pool.kryptex.com/en/xel), checked 2026-11-29.
+- SRBMiner-Multi keeps 1.5% of hashing time on Xelis as its miner fee. [Source](https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md), checked 2026-11-29.
+- The miner is closed source, so nobody outside its developer can audit what it runs. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
+- Some hosting providers prohibit cryptocurrency mining. [Source](https://www.hetzner.com/legal/cloud-server/), checked 2026-11-29.
+
+**Pros**
+
+- The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
+- SRBMiner-Multi uses a published TLS endpoint to submit Xelis shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/xel), checked 2026-11-29.
 
 <a id="noderr"></a>
 

@@ -1,0 +1,163 @@
+name: Kryptex Pool (Ravencoin)
+slug: kryptex-ravencoin
+category: mining
+status: beta
+website: https://pool.kryptex.com/en/rvn
+description: >-
+  Mine Ravencoin with SRBMiner-Multi on one NVIDIA GPU. Kryptex converts the
+  rewards to Bitcoin and keeps the balance in your account until you request a
+  withdrawal.
+short_description: Mine Ravencoin on an NVIDIA GPU and get account credit in Bitcoin
+
+referral:
+  signup_url: "https://pool.kryptex.com/?ref=2444cca8"
+  code: "2444cca8"
+  program: true
+  bonus:
+    referrer: 20% of Kryptex's pool income from referred users
+
+docker:
+  image: drumsergio/cashpilot-srbminer-multi:3.9.0-r1@sha256:a1aee5f41abc7d748827cd6e27540564c6930a74c44f954844840ece4a91c059
+  platforms: [linux/amd64]
+  runtime: runc
+  runtime_reason: "gVisor cannot pass the GPU through to it."
+  gpu:
+    vendor: nvidia
+    count: 1
+  resources:
+    cpu_shares: 128
+  env:
+    - key: KRYPTEX_EMAIL
+      label: Kryptex account email
+      required: true
+      secret: false
+      description: The verified email on your Kryptex account.
+      pattern: '[A-Za-z0-9_+%.\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}'
+    - key: WORKER_NAME
+      label: Worker name
+      required: true
+      identifier: true
+      description: Give each machine a distinct name in your Kryptex account.
+      pattern: '[A-Za-z0-9_\-]{1,32}'
+  volumes:
+    - "kryptex-ravencoin-cache:/var/lib/srbminer"
+  # Kryptex reads the login as email/worker, so the worker name goes in
+  # --wallet and SRBMiner-Multi's own --worker stays unset. --log-file sends
+  # the miner's log to the container output, as in the SRBMiner-Multi entry.
+  command: >-
+    --disable-cpu --algorithm kawpow --pool rvn.kryptex.network:8031 --tls true
+    --wallet ${KRYPTEX_EMAIL}/${WORKER_NAME} --log-file /dev/stdout
+
+mining:
+  dev_fee_percent: 0.85
+  dev_fee_source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
+  pool_fee_note: >-
+    SRBMiner-Multi charges a 0.85% miner fee on Kryptex Pool. Kryptex lists a
+    separate 1% Ravencoin PPS+ pool fee. Withdrawal fees vary by method.
+
+requirements:
+  gpu: true
+  note: Linux amd64, an NVIDIA GPU and the NVIDIA Container Toolkit
+  hosting_note: >-
+    This machine reports a hosting connection. Check your provider's terms
+    before mining. Some providers, including Hetzner Cloud, prohibit it.
+    Check your actual power costs before relying on a profit estimate.
+
+payment:
+  methods: [crypto]
+  currency: RVN
+  crypto_token: BTC
+  minimum_payout: 0.00001 BTC via Lightning (other methods vary)
+  frequency: On request
+
+cashout:
+  method: redirect
+  dashboard_url: https://www.kryptex.com/login
+  min_amount: 0.00001
+  currency: BTC
+  notes: >-
+    Kryptex converts Ravencoin rewards to BTC and holds the balance in your
+    account. Request a withdrawal on Kryptex. Each method has its own minimum
+    and fee. The minimum for Bitcoin Lightning is 0.00001 BTC.
+
+payout:
+  model: internal
+  notes: Kryptex holds the converted Bitcoin in your account until you withdraw.
+
+collector:
+  type: manual
+  notes: Check your balance and withdrawals in the Kryptex dashboard.
+
+disclosure:
+  sells: compute
+  third_party_traffic: No. SRBMiner-Multi submits mining work to Kryptex Pool.
+  data_collected: Kryptex sees your account email, worker name, hashrate and IP address.
+  isp_risk: Some networks and DNS resolvers block mining pool connections.
+  account_rules: Verify your Kryptex account email before mining to it.
+
+rating:
+  reviewed_on: "2026-11-29"
+  verdicts:
+    payout_record: unknown
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: fair
+    traffic_transparency: good
+    privacy: fair
+    identity_checks: unknown
+    support: unknown
+    earnings_realism: unknown
+    longevity: unknown
+  notes:
+    payout_record: Kryptex publishes a payout status guide. Actual payouts remain unverified.
+    payout_terms: Kryptex holds a BTC balance and charges fees that vary by withdrawal method. The miner keeps 0.85% of hashing time.
+    account_safety: The terms give six months before Kryptex can suspend an inactive account.
+    terms_fit: CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS.
+    traffic_transparency: Kryptex documents the TLS endpoint where SRBMiner-Multi submits Ravencoin shares.
+    privacy: The miner is closed source. Kryptex sees the account email, worker name and IP address.
+    identity_checks: Kryptex documents email verification for mining. Withdrawal identity checks remain unverified.
+    support: Kryptex lists support channels. Response times remain unverified.
+    earnings_realism: We have not measured Ravencoin earnings. Its price, difficulty and your power price decide the result.
+    longevity: We did not review Ravencoin's long-term prospects.
+  cons:
+    - text: Kryptex can suspend inactive accounts at six months and delete them at one year.
+      criterion: account_safety
+      kind: terms
+      source: https://www.kryptex.com/terms-and-conditions
+      checked_on: "2026-11-29"
+    - text: Withdrawal minimums and fees vary by method.
+      criterion: payout_terms
+      kind: terms
+      source: https://www.kryptex.com/en/fees
+      checked_on: "2026-11-29"
+    - text: Kryptex keeps 1% of Ravencoin rewards as its pool fee.
+      criterion: payout_terms
+      kind: terms
+      source: https://pool.kryptex.com/en/rvn
+      checked_on: "2026-11-29"
+    - text: SRBMiner-Multi keeps 0.85% of hashing time on Ravencoin as its miner fee.
+      criterion: payout_terms
+      kind: terms
+      source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
+      checked_on: "2026-11-29"
+    - text: The miner is closed source, so nobody outside its developer can audit what it runs.
+      criterion: privacy
+      kind: our_experience
+      source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+      checked_on: "2026-11-29"
+    - text: Some hosting providers prohibit cryptocurrency mining.
+      criterion: terms_fit
+      kind: terms
+      source: https://www.hetzner.com/legal/cloud-server/
+      checked_on: "2026-11-29"
+  pros:
+    - text: The miner sends work to the pool and does not relay anyone else's traffic.
+      criterion: traffic_transparency
+      kind: our_experience
+      source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+      checked_on: "2026-11-29"
+    - text: SRBMiner-Multi uses a published TLS endpoint to submit Ravencoin shares to Kryptex Pool.
+      criterion: traffic_transparency
+      kind: terms
+      source: https://pool.kryptex.com/en/rvn
+      checked_on: "2026-11-29"

@@ -71,7 +71,7 @@ The balance CashPilot shows is accrued, not received. When unMineable pays you,
 the balance drops and the dashboard asks you to confirm the payout. Only a
 confirmed payout counts as received. See [Mining](../mining.md).
 
-CashPilot prices BNB, BTC, DOGE, ETC, KAS, LTC, PRL, QTC, SHIB, TRX, USDT, USDC and XMR.
+CashPilot prices BNB, BTC, DOGE, ERG, ETC, KAS, LTC, PRL, QTC, QUAI, RVN, SHIB, TRX, USDT, USDC, XEL and XMR.
 Any other coin is tracked in its own units, without a value in your currency.
 
 ## Check the power cost

@@ -12,7 +12,7 @@
 
 <p align="center"><strong>Every earner, every box, one view.</strong><br><a href="https://cashpilot.club">cashpilot.club</a> · <a href="https://x.com/CashPilotClub">@CashPilotClub on X</a></p>
 
-CashPilot is a self-hosted dashboard for the software that earns from your spare bandwidth, compute and disk: bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage. A worker on each server starts the <!-- n:docker -->22<!-- /n --> earners that run in Docker. CashPilot can fence the apps it runs off your home network, so they reach the internet and nothing else. The dashboard also tracks the <!-- n:tracked -->29<!-- /n --> that run as a browser extension, a desktop app, a GPU node or a mining pool. It shows every box (servers, desktops and Android phones) and the balances of <!-- n:collectors -->20<!-- /n --> providers in one earnings history.
+CashPilot is a self-hosted dashboard for the software that earns from your spare bandwidth, compute and disk: bandwidth sharing, DePIN nodes, crypto mining, GPU compute and storage. A worker on each server starts the <!-- n:docker -->26<!-- /n --> earners that run in Docker. CashPilot can fence the apps it runs off your home network, so they reach the internet and nothing else. The dashboard also tracks the <!-- n:tracked -->29<!-- /n --> that run as a browser extension, a desktop app, a GPU node or a mining pool. It shows every box (servers, desktops and Android phones) and the balances of <!-- n:collectors -->20<!-- /n --> providers in one earnings history.
 
 ![The CashPilot dashboard: the balance first, a short list of what needs attention (an offline box, a stopped container, a balance it could not read, a payout to confirm), which service runs on which box, earnings per day, and the deployed services table](https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/screenshots/dashboard.png)
 
@@ -41,7 +41,7 @@ You need Docker with the Compose v2 plugin, version 2.23.1 or newer (`docker com
 
 ## Supported Services
 
-<!-- n:active -->41<!-- /n --> active services and <!-- n:beta -->10<!-- /n --> in beta, <!-- n:catalogued -->62<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Services that need a residential IP are marked there; the rest run on a VPS.
+<!-- n:active -->41<!-- /n --> active services and <!-- n:beta -->14<!-- /n --> in beta, <!-- n:catalogued -->66<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Services that need a residential IP are marked there; the rest run on a VPS.
 
 <sub>**Disclosure.** Most signup links below, and the Sign Up buttons in CashPilot, are referral links: the CashPilot maintainer may earn a commission from them. Using them is the simplest way to [support CashPilot](#support-cashpilot).</sub>
 
@@ -58,7 +58,7 @@ You need Docker with the Compose v2 plugin, version 2.23.1 or newer (`docker com
 <!-- END GENERATED: gpu-services -->
 
 <!-- BEGIN GENERATED: mining-services -->
-**Crypto mining (9):** [2Miners ETC](https://etc.2miners.com/help), [HeroMiners Kaspa](https://kaspa.herominers.com/?lang=en), [Kryptex Pool (Pearl)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Quantus)](https://pool.kryptex.com/?ref=2444cca8), [OCEAN](https://ocean.xyz/getstarted), [SRBMiner-Multi (GPU mining)](https://github.com/doktor83/SRBMiner-Multi/releases), [SupportXMR](https://supportxmr.com), [unMineable (CPU mining, paid in your coin)](https://unmineable.com/?ref=awk6-j1z0), [XMRig (Monero CPU mining)](https://xmrig.com)
+**Crypto mining (13):** [2Miners ETC](https://etc.2miners.com/help), [HeroMiners Kaspa](https://kaspa.herominers.com/?lang=en), [Kryptex Pool (Ergo)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Pearl)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Quai)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Quantus)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Ravencoin)](https://pool.kryptex.com/?ref=2444cca8), [Kryptex Pool (Xelis)](https://pool.kryptex.com/?ref=2444cca8), [OCEAN](https://ocean.xyz/getstarted), [SRBMiner-Multi (GPU mining)](https://github.com/doktor83/SRBMiner-Multi/releases), [SupportXMR](https://supportxmr.com), [unMineable (CPU mining, paid in your coin)](https://unmineable.com/?ref=awk6-j1z0), [XMRig (Monero CPU mining)](https://xmrig.com)
 <!-- END GENERATED: mining-services -->
 
 > Dawn Internet's link does not pass the code on. Create the account in the DAWN Validator extension and enter referral code `2QLQV97F` when it asks.

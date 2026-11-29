@@ -2596,3 +2596,336 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "Можно майнить с публичным адресом Monero, не называя своего имени."
   source: "752cbb728aac"
+kryptex-ravencoin.description:
+  text: "Майните Ravencoin с помощью SRBMiner-Multi на одном GPU NVIDIA. Kryptex конвертирует вознаграждения в Bitcoin и хранит баланс в вашем аккаунте, пока вы не запросите вывод."
+  source: "aed70a2ef830"
+kryptex-ravencoin.short_description:
+  text: "Майнинг Ravencoin на GPU NVIDIA с зачислением на аккаунт в Bitcoin"
+  source: "09d3359cae26"
+kryptex-ravencoin.docker.env.KRYPTEX_EMAIL.label:
+  text: "Эл. почта аккаунта Kryptex"
+  source: "5859b93a0ff5"
+kryptex-ravencoin.docker.env.WORKER_NAME.label:
+  text: "Имя воркера"
+  source: "73f1a739a9a5"
+kryptex-ravencoin.docker.env.KRYPTEX_EMAIL.description:
+  text: "Подтверждённая эл. почта вашего аккаунта Kryptex."
+  source: "3809c99ec5ff"
+kryptex-ravencoin.docker.env.WORKER_NAME.description:
+  text: "Дайте каждой машине отдельное имя в аккаунте Kryptex."
+  source: "277ed1b0adb3"
+kryptex-ravencoin.docker.runtime_reason:
+  text: "gVisor не может передать ему GPU."
+  source: "302a2b5c988f"
+kryptex-ravencoin.payment.minimum_payout:
+  text: "0.00001 BTC через Lightning (для других способов по-разному)"
+  source: "134616d8ae98"
+kryptex-ravencoin.payment.frequency:
+  text: "По запросу"
+  source: "be820103712e"
+kryptex-ravencoin.cashout.notes:
+  text: "Kryptex конвертирует вознаграждения Ravencoin в BTC и хранит баланс в вашем аккаунте. Запросите вывод на Kryptex. У каждого способа свой минимум и своя комиссия. Минимум для Bitcoin Lightning — 0.00001 BTC."
+  source: "587778878378"
+kryptex-ravencoin.payout.notes:
+  text: "Kryptex хранит сконвертированные Bitcoin в вашем аккаунте, пока вы их не выведете."
+  source: "662740464ed7"
+kryptex-ravencoin.referral.bonus.referrer:
+  text: "20% дохода пула Kryptex от приглашённых пользователей"
+  source: "de0f80ea1cd2"
+kryptex-ravencoin.requirements.note:
+  text: "Linux amd64, GPU NVIDIA и NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-ravencoin.requirements.hosting_note:
+  text: "Эта машина сообщает о подключении через хостинг. Прежде чем майнить, проверьте условия своего провайдера. Некоторые провайдеры, в том числе Hetzner Cloud, это запрещают. Прежде чем полагаться на оценку прибыли, проверьте свои реальные расходы на электричество."
+  source: "8896f33e3cc8"
+kryptex-ravencoin.mining.pool_fee_note:
+  text: "SRBMiner-Multi берёт 0.85% комиссии майнера на Kryptex Pool. Kryptex указывает отдельную комиссию пула Ravencoin PPS+ в 1%. Комиссии за вывод зависят от способа."
+  source: "f4c4700fce17"
+kryptex-ravencoin.disclosure.sells:
+  text: "вычисления"
+  source: "b04a12f6483e"
+kryptex-ravencoin.disclosure.third_party_traffic:
+  text: "Нет. SRBMiner-Multi отправляет результаты майнинга в Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-ravencoin.disclosure.data_collected:
+  text: "Kryptex видит эл. почту вашего аккаунта, имя воркера, хешрейт и IP-адрес."
+  source: "0a932e1163a6"
+kryptex-ravencoin.disclosure.isp_risk:
+  text: "Некоторые сети и DNS-резолверы блокируют подключения к майнинг-пулам."
+  source: "6e2ea365730d"
+kryptex-ravencoin.disclosure.account_rules:
+  text: "Подтвердите эл. почту аккаунта Kryptex, прежде чем майнить на него."
+  source: "1990183a5b00"
+kryptex-ravencoin.rating.cons.0.text:
+  text: "Kryptex может приостановить неактивные аккаунты через шесть месяцев и удалить их через год."
+  source: "1a40d04b07ad"
+kryptex-ravencoin.rating.cons.1.text:
+  text: "Минимумы и комиссии за вывод зависят от способа."
+  source: "05d8f85527c7"
+kryptex-ravencoin.rating.cons.2.text:
+  text: "Kryptex удерживает 1% вознаграждений Ravencoin как комиссию пула."
+  source: "857378dfa282"
+kryptex-ravencoin.rating.cons.3.text:
+  text: "SRBMiner-Multi оставляет себе 0.85% времени хеширования на Ravencoin как комиссию майнера."
+  source: "31e8d06e097f"
+kryptex-ravencoin.rating.cons.4.text:
+  text: "У майнера закрытый исходный код, поэтому никто, кроме его разработчика, не может проверить, что он выполняет."
+  source: "b2aef0ab418e"
+kryptex-ravencoin.rating.cons.5.text:
+  text: "Некоторые хостинг-провайдеры запрещают майнинг криптовалют."
+  source: "75c328007375"
+kryptex-ravencoin.rating.pros.0.text:
+  text: "Майнер отправляет результаты работы в пул и не передаёт чужой трафик."
+  source: "148c3c69025e"
+kryptex-ravencoin.rating.pros.1.text:
+  text: "SRBMiner-Multi отправляет шары Ravencoin в Kryptex Pool через опубликованную TLS-точку подключения."
+  source: "ce52ca150444"
+kryptex-ergo.description:
+  text: "Майните Ergo с помощью SRBMiner-Multi на одном GPU NVIDIA. Kryptex конвертирует вознаграждения в Bitcoin и хранит баланс в вашем аккаунте, пока вы не запросите вывод."
+  source: "c7f13ec45d51"
+kryptex-ergo.short_description:
+  text: "Майнинг Ergo на GPU NVIDIA с зачислением на аккаунт в Bitcoin"
+  source: "2b692992d0f5"
+kryptex-ergo.docker.env.KRYPTEX_EMAIL.label:
+  text: "Эл. почта аккаунта Kryptex"
+  source: "5859b93a0ff5"
+kryptex-ergo.docker.env.WORKER_NAME.label:
+  text: "Имя воркера"
+  source: "73f1a739a9a5"
+kryptex-ergo.docker.env.KRYPTEX_EMAIL.description:
+  text: "Подтверждённая эл. почта вашего аккаунта Kryptex."
+  source: "3809c99ec5ff"
+kryptex-ergo.docker.env.WORKER_NAME.description:
+  text: "Дайте каждой машине отдельное имя в аккаунте Kryptex."
+  source: "277ed1b0adb3"
+kryptex-ergo.docker.runtime_reason:
+  text: "gVisor не может передать ему GPU."
+  source: "302a2b5c988f"
+kryptex-ergo.payment.minimum_payout:
+  text: "0.00001 BTC через Lightning (для других способов по-разному)"
+  source: "134616d8ae98"
+kryptex-ergo.payment.frequency:
+  text: "По запросу"
+  source: "be820103712e"
+kryptex-ergo.cashout.notes:
+  text: "Kryptex конвертирует вознаграждения Ergo в BTC и хранит баланс в вашем аккаунте. Запросите вывод на Kryptex. У каждого способа свой минимум и своя комиссия. Минимум для Bitcoin Lightning — 0.00001 BTC."
+  source: "42954bde4884"
+kryptex-ergo.payout.notes:
+  text: "Kryptex хранит сконвертированные Bitcoin в вашем аккаунте, пока вы их не выведете."
+  source: "662740464ed7"
+kryptex-ergo.referral.bonus.referrer:
+  text: "20% дохода пула Kryptex от приглашённых пользователей"
+  source: "de0f80ea1cd2"
+kryptex-ergo.requirements.note:
+  text: "Linux amd64, GPU NVIDIA и NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-ergo.requirements.hosting_note:
+  text: "Эта машина сообщает о подключении через хостинг. Прежде чем майнить, проверьте условия своего провайдера. Некоторые провайдеры, в том числе Hetzner Cloud, это запрещают. Прежде чем полагаться на оценку прибыли, проверьте свои реальные расходы на электричество."
+  source: "8896f33e3cc8"
+kryptex-ergo.mining.pool_fee_note:
+  text: "SRBMiner-Multi берёт 1% комиссии майнера на Kryptex Pool. Kryptex указывает отдельную комиссию пула Ergo PPS+ в 1%. Комиссии за вывод зависят от способа."
+  source: "2a7fe44a6e3e"
+kryptex-ergo.disclosure.sells:
+  text: "вычисления"
+  source: "b04a12f6483e"
+kryptex-ergo.disclosure.third_party_traffic:
+  text: "Нет. SRBMiner-Multi отправляет результаты майнинга в Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-ergo.disclosure.data_collected:
+  text: "Kryptex видит эл. почту вашего аккаунта, имя воркера, хешрейт и IP-адрес."
+  source: "0a932e1163a6"
+kryptex-ergo.disclosure.isp_risk:
+  text: "Некоторые сети и DNS-резолверы блокируют подключения к майнинг-пулам."
+  source: "6e2ea365730d"
+kryptex-ergo.disclosure.account_rules:
+  text: "Подтвердите эл. почту аккаунта Kryptex, прежде чем майнить на него."
+  source: "1990183a5b00"
+kryptex-ergo.rating.cons.0.text:
+  text: "Kryptex может приостановить неактивные аккаунты через шесть месяцев и удалить их через год."
+  source: "1a40d04b07ad"
+kryptex-ergo.rating.cons.1.text:
+  text: "Минимумы и комиссии за вывод зависят от способа."
+  source: "05d8f85527c7"
+kryptex-ergo.rating.cons.2.text:
+  text: "Kryptex удерживает 1% вознаграждений Ergo как комиссию пула."
+  source: "aa02a55aa7ac"
+kryptex-ergo.rating.cons.3.text:
+  text: "SRBMiner-Multi оставляет себе 1% времени хеширования на Ergo как комиссию майнера."
+  source: "e0d15b5c46dc"
+kryptex-ergo.rating.cons.4.text:
+  text: "У майнера закрытый исходный код, поэтому никто, кроме его разработчика, не может проверить, что он выполняет."
+  source: "b2aef0ab418e"
+kryptex-ergo.rating.cons.5.text:
+  text: "Некоторые хостинг-провайдеры запрещают майнинг криптовалют."
+  source: "75c328007375"
+kryptex-ergo.rating.pros.0.text:
+  text: "Майнер отправляет результаты работы в пул и не передаёт чужой трафик."
+  source: "148c3c69025e"
+kryptex-ergo.rating.pros.1.text:
+  text: "SRBMiner-Multi отправляет шары Ergo в Kryptex Pool через опубликованную TLS-точку подключения."
+  source: "cb618f34e2c6"
+kryptex-xelis.description:
+  text: "Майните Xelis с помощью SRBMiner-Multi на одном GPU NVIDIA. Kryptex конвертирует вознаграждения в Bitcoin и хранит баланс в вашем аккаунте, пока вы не запросите вывод."
+  source: "2a4989eb721b"
+kryptex-xelis.short_description:
+  text: "Майнинг Xelis на GPU NVIDIA с зачислением на аккаунт в Bitcoin"
+  source: "81a212d8759e"
+kryptex-xelis.docker.env.KRYPTEX_EMAIL.label:
+  text: "Эл. почта аккаунта Kryptex"
+  source: "5859b93a0ff5"
+kryptex-xelis.docker.env.WORKER_NAME.label:
+  text: "Имя воркера"
+  source: "73f1a739a9a5"
+kryptex-xelis.docker.env.KRYPTEX_EMAIL.description:
+  text: "Подтверждённая эл. почта вашего аккаунта Kryptex."
+  source: "3809c99ec5ff"
+kryptex-xelis.docker.env.WORKER_NAME.description:
+  text: "Дайте каждой машине отдельное имя в аккаунте Kryptex."
+  source: "277ed1b0adb3"
+kryptex-xelis.docker.runtime_reason:
+  text: "gVisor не может передать ему GPU."
+  source: "302a2b5c988f"
+kryptex-xelis.payment.minimum_payout:
+  text: "0.00001 BTC через Lightning (для других способов по-разному)"
+  source: "134616d8ae98"
+kryptex-xelis.payment.frequency:
+  text: "По запросу"
+  source: "be820103712e"
+kryptex-xelis.cashout.notes:
+  text: "Kryptex конвертирует вознаграждения Xelis в BTC и хранит баланс в вашем аккаунте. Запросите вывод на Kryptex. У каждого способа свой минимум и своя комиссия. Минимум для Bitcoin Lightning — 0.00001 BTC."
+  source: "81501f8ec9b8"
+kryptex-xelis.payout.notes:
+  text: "Kryptex хранит сконвертированные Bitcoin в вашем аккаунте, пока вы их не выведете."
+  source: "662740464ed7"
+kryptex-xelis.referral.bonus.referrer:
+  text: "20% дохода пула Kryptex от приглашённых пользователей"
+  source: "de0f80ea1cd2"
+kryptex-xelis.requirements.note:
+  text: "Linux amd64, GPU NVIDIA и NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-xelis.requirements.hosting_note:
+  text: "Эта машина сообщает о подключении через хостинг. Прежде чем майнить, проверьте условия своего провайдера. Некоторые провайдеры, в том числе Hetzner Cloud, это запрещают. Прежде чем полагаться на оценку прибыли, проверьте свои реальные расходы на электричество."
+  source: "8896f33e3cc8"
+kryptex-xelis.mining.pool_fee_note:
+  text: "SRBMiner-Multi берёт 1.5% комиссии майнера на Kryptex Pool. Kryptex указывает отдельную комиссию пула Xelis PROP в 1%. Комиссии за вывод зависят от способа."
+  source: "27137117931e"
+kryptex-xelis.disclosure.sells:
+  text: "вычисления"
+  source: "b04a12f6483e"
+kryptex-xelis.disclosure.third_party_traffic:
+  text: "Нет. SRBMiner-Multi отправляет результаты майнинга в Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-xelis.disclosure.data_collected:
+  text: "Kryptex видит эл. почту вашего аккаунта, имя воркера, хешрейт и IP-адрес."
+  source: "0a932e1163a6"
+kryptex-xelis.disclosure.isp_risk:
+  text: "Некоторые сети и DNS-резолверы блокируют подключения к майнинг-пулам."
+  source: "6e2ea365730d"
+kryptex-xelis.disclosure.account_rules:
+  text: "Подтвердите эл. почту аккаунта Kryptex, прежде чем майнить на него."
+  source: "1990183a5b00"
+kryptex-xelis.rating.cons.0.text:
+  text: "Kryptex может приостановить неактивные аккаунты через шесть месяцев и удалить их через год."
+  source: "1a40d04b07ad"
+kryptex-xelis.rating.cons.1.text:
+  text: "Минимумы и комиссии за вывод зависят от способа."
+  source: "05d8f85527c7"
+kryptex-xelis.rating.cons.2.text:
+  text: "Kryptex удерживает 1% вознаграждений Xelis как комиссию пула."
+  source: "799081c0bca8"
+kryptex-xelis.rating.cons.3.text:
+  text: "SRBMiner-Multi оставляет себе 1.5% времени хеширования на Xelis как комиссию майнера."
+  source: "171b999e0a89"
+kryptex-xelis.rating.cons.4.text:
+  text: "У майнера закрытый исходный код, поэтому никто, кроме его разработчика, не может проверить, что он выполняет."
+  source: "b2aef0ab418e"
+kryptex-xelis.rating.cons.5.text:
+  text: "Некоторые хостинг-провайдеры запрещают майнинг криптовалют."
+  source: "75c328007375"
+kryptex-xelis.rating.pros.0.text:
+  text: "Майнер отправляет результаты работы в пул и не передаёт чужой трафик."
+  source: "148c3c69025e"
+kryptex-xelis.rating.pros.1.text:
+  text: "SRBMiner-Multi отправляет шары Xelis в Kryptex Pool через опубликованную TLS-точку подключения."
+  source: "c9aebb425a50"
+kryptex-quai.description:
+  text: "Майните Quai с помощью SRBMiner-Multi на одном GPU NVIDIA. Kryptex Pool пока не конвертирует Quai в Bitcoin, поэтому вы майните на собственный кошелёк Quai, и пул платит туда."
+  source: "ab50cd0e5b11"
+kryptex-quai.short_description:
+  text: "Майнинг Quai на GPU NVIDIA с выплатой на ваш кошелёк Quai"
+  source: "2f0f0e5d77ce"
+kryptex-quai.docker.env.WALLET.label:
+  text: "Адрес Quai"
+  source: "919c369486d7"
+kryptex-quai.docker.env.WORKER_NAME.label:
+  text: "Имя воркера"
+  source: "73f1a739a9a5"
+kryptex-quai.docker.env.WALLET.description:
+  text: "Ваш публичный адрес Quai (0x...), например из Pelagus Wallet."
+  source: "79f92de9c6a9"
+kryptex-quai.docker.runtime_reason:
+  text: "gVisor не может передать ему GPU."
+  source: "302a2b5c988f"
+kryptex-quai.payment.minimum_payout:
+  text: "100 QUAI"
+  source: "82fc9faed300"
+kryptex-quai.payment.frequency:
+  text: "Когда достигнут порог пула"
+  source: "6c6d28b5c7e0"
+kryptex-quai.cashout.notes:
+  text: "Kryptex платит на ваш адрес Quai, когда баланс достигает 100 QUAI. Блоки Quai подтверждаются около двух недель, и пул выплачивает только подтверждённые монеты."
+  source: "7315c59a8702"
+kryptex-quai.referral.bonus.referrer:
+  text: "20% дохода пула Kryptex от приглашённых пользователей"
+  source: "de0f80ea1cd2"
+kryptex-quai.requirements.note:
+  text: "Linux amd64, GPU NVIDIA и NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-quai.requirements.hosting_note:
+  text: "Эта машина сообщает о подключении через хостинг. Прежде чем майнить, проверьте условия своего провайдера. Некоторые провайдеры, в том числе Hetzner Cloud, это запрещают. Прежде чем полагаться на оценку прибыли, проверьте свои реальные расходы на электричество."
+  source: "8896f33e3cc8"
+kryptex-quai.mining.pool_fee_note:
+  text: "SRBMiner-Multi берёт 0.85% комиссии майнера на Kryptex Pool. Kryptex указывает отдельную комиссию пула Quai PROP в 1%. Пул платит от 100 QUAI."
+  source: "47394256cab4"
+kryptex-quai.disclosure.sells:
+  text: "вычисления"
+  source: "b04a12f6483e"
+kryptex-quai.disclosure.third_party_traffic:
+  text: "Нет. SRBMiner-Multi отправляет результаты майнинга в Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-quai.disclosure.data_collected:
+  text: "Kryptex видит ваш адрес Quai, имя воркера, хешрейт и IP-адрес. При первом запуске майнер скачивается с GitHub."
+  source: "377f9d0ece5b"
+kryptex-quai.disclosure.isp_risk:
+  text: "Некоторые сети и DNS-резолверы блокируют подключения к майнинг-пулам."
+  source: "6e2ea365730d"
+kryptex-quai.disclosure.account_rules:
+  text: "Вы майните на публичный адрес Quai. Аккаунт Kryptex не нужен."
+  source: "876a01d49b00"
+kryptex-quai.rating.cons.0.text:
+  text: "Kryptex пока не конвертирует Quai в Bitcoin, поэтому нужен кошелёк Quai."
+  source: "4661b65a1d00"
+kryptex-quai.rating.cons.1.text:
+  text: "Блоки Quai подтверждаются около двух недель, и Kryptex выплачивает только подтверждённые монеты."
+  source: "24e2c05d46d1"
+kryptex-quai.rating.cons.2.text:
+  text: "Kryptex удерживает 1% вознаграждений Quai как комиссию пула."
+  source: "7b870dc66806"
+kryptex-quai.rating.cons.3.text:
+  text: "SRBMiner-Multi оставляет себе 0.85% времени хеширования на Quai как комиссию майнера."
+  source: "dc93579a4936"
+kryptex-quai.rating.cons.4.text:
+  text: "У майнера закрытый исходный код, поэтому никто, кроме его разработчика, не может проверить, что он выполняет."
+  source: "b2aef0ab418e"
+kryptex-quai.rating.cons.5.text:
+  text: "Некоторые хостинг-провайдеры запрещают майнинг криптовалют."
+  source: "75c328007375"
+kryptex-quai.rating.pros.0.text:
+  text: "Майнер отправляет результаты работы в пул и не передаёт чужой трафик."
+  source: "148c3c69025e"
+kryptex-quai.rating.pros.1.text:
+  text: "SRBMiner-Multi отправляет шары Quai в Kryptex Pool через опубликованную TLS-точку подключения."
+  source: "11b7372a7a29"
+kryptex-quai.rating.pros.2.text:
+  text: "Майнить Quai на Kryptex Pool можно с публичным адресом и без аккаунта."
+  source: "1ab16d0737e0"
