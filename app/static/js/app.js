@@ -5844,8 +5844,8 @@ const CP = (() => {
       const open = action === 'credentials' && coll?.meta.some(col => col.slug === platform) ? platform : undefined;
       const dashboard = action === 'dashboard' || (action === 'credentials' && !open);
       rows.push({ key: ['collector-problem', platform], tone: 'fail', tag: t('app.set.tag.fix'),
-        what: t(disabled ? 'app.set.attn.disabled' : 'app.set.attn.coll_failed', { n: 1 }),
-        why: t(disabled ? 'app.set.attn.disabled_why' : 'app.set.attn.coll_failed_why', { names }),
+        what: disabled ? t('app.set.attn.disabled', { n: 1 }) : t('app.set.attn.coll_failed', { n: 1 }),
+        why: disabled ? t('app.set.attn.disabled_why', { names }) : t('app.set.attn.coll_failed_why', { names }),
         label: open ? t('app.set.attn.coll_failed_do') : dashboard ? t('app.es.open_dashboard') : '',
         href: open ? `#collector-${open}` : dashboard ? '/' : '', open });
     }

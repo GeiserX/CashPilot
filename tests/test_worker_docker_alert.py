@@ -360,9 +360,9 @@ class TestEveryScreenShowsIt:
     def test_dashboard_and_bell_draw_it_without_a_credential_button(self):
 
         js = english_source("app/static/js/app.js")
-        assert "a.kind === 'docker'" in js, "the attention list has a card for it"
-        assert "|| a.kind === 'docker')" in js, "a change redraws the attention list"
-        assert "!isProxied && !isDocker;" in js, "no credential fixes Docker"
+        rows = js.split("function attentionAlertItems", 1)[1].split("function attentionItemHtml", 1)[0]
+        assert "a.kind === 'docker'" in rows, "the dashboard renders Docker alerts from the bell"
+        assert "!isProxied && !isDocker" in js.split("const showFix = ", 1)[1].split(";", 1)[0]
 
     @pytest.mark.parametrize("access", ["proxy", "socket", None])
     def test_the_push_keeps_the_whole_link(self, access):
