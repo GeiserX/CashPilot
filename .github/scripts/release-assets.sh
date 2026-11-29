@@ -7,6 +7,7 @@
 #   release-assets.sh check <dir>          SHA256SUMS must match every file, and a
 #                                          tampered copy must not
 #   release-assets.sh find <tag>                   find the single release for a tag
+#   release-assets.sh remote-tag <tag>             resolve the tag to a commit on origin
 #   release-assets.sh ship <tag> <id> <dir> <bundle> verify uploads and publish the draft
 #
 # A user installs with the same check: download a file and SHA256SUMS from
@@ -59,6 +60,13 @@ matching_release() {
 release_assets() {
 	gh api --paginate --slurp "$1/assets?per_page=100" |
 		jq -c 'add | map({id, name, state}) | sort_by(.name)'
+}
+
+remote_tag_commit() {
+	local tag=$1 refs
+	refs=$(git ls-remote --exit-code --tags origin "refs/tags/$tag" "refs/tags/$tag^{}") || return $?
+	# An annotated tag has both a tag object and a peeled commit.
+	awk '{ commit = $1 } $2 ~ /\^\{\}$/ { exit } END { print commit }' <<< "$refs"
 }
 
 ship() {
@@ -132,19 +140,29 @@ ship() {
 		return 1
 	fi
 	if [[ "$draft" == true ]]; then
-		local releases current current_listing published newest latest=true
+		local releases current current_listing published newest remote_commit latest=true
 		releases=$(release_list)
 		current=$(matching_release "$tag" <<< "$releases")
-		current_listing=$(release_assets "$endpoint")
-		if ! jq -e --arg id "$id" '(.id | tostring) == $id and .draft' <<< "$current" >/dev/null ||
-			[[ "$current_listing" != "$listing" ]]; then
-			echo "::error::Draft $id or its assets changed during verification"
+		if ! jq -e --arg id "$id" '(.id | tostring) == $id and .draft' <<< "$current" >/dev/null; then
+			echo "::error::Draft $id changed during verification"
 			return 1
 		fi
 		published=$(jq -r 'select(.draft == false and .prerelease == false) |
 			.tag_name | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))' <<< "$releases")
 		newest=$(printf '%s\n' "$published" "$tag" | LC_ALL=C sort -V | tail -1)
 		if [[ "$newest" != "$tag" ]]; then latest=false; fi
+
+		# Auto Release is the only publisher and is serialized on main. Another
+		# writer can still change the tag, assets, or Latest between these reads and the PATCH.
+		if ! remote_commit=$(remote_tag_commit "$tag") || [[ "$remote_commit" != "$GITHUB_SHA" ]]; then
+			echo "::error::Could not verify remote tag $tag at $GITHUB_SHA before publication"
+			return 1
+		fi
+		current_listing=$(release_assets "$endpoint")
+		if [[ "$current_listing" != "$listing" ]]; then
+			echo "::error::Draft $id's assets changed during verification"
+			return 1
+		fi
 		gh api -X PATCH "$endpoint" -F draft=false -f "make_latest=$latest" --silent
 	fi
 }
@@ -153,6 +171,7 @@ case "${1:-}" in
 render) render "$2" "$3" ;;
 check) check "$2" ;;
 find) release_list | matching_release "$2" ;;
+remote-tag) remote_tag_commit "$2" ;;
 ship) ship "$2" "$3" "$4" "$5" ;;
-*) echo "usage: $0 render <tag> <dir> | check <dir> | find <tag> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
+*) echo "usage: $0 render <tag> <dir> | check <dir> | find <tag> | remote-tag <tag> | ship <tag> <id> <dir> <bundle>" >&2; exit 2 ;;
 esac

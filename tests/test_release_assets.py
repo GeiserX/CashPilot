@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
 SUBJECTS = ("docker-compose.yml", "docker-compose.fleet.yml", "docker-compose.worker.yml", "SHA256SUMS")
 BUNDLE = "attestation.sigstore.json"
-SOURCE_SHA = "a" * 40
 
 FAKE_GH = """#!/usr/bin/env python3
 import hashlib
@@ -142,6 +141,7 @@ def _run(release, script, **extra_env):
             "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
             "REMOTE": str(remote),
             "GITHUB_OUTPUT": str(tmp_path / "output"),
+            "GITHUB_REF": "refs/heads/main",
             "GITHUB_REPOSITORY": "example/project",
             **extra_env,
         },
@@ -238,6 +238,44 @@ def test_pending_release(release, event, attempt, state, expected):
         assert "new_tag=" not in out.read_text()
 
 
+@pytest.mark.parametrize("step", ["pending", "changes", "version"])
+def test_a_higher_tag_on_a_maintenance_branch_does_not_skip_main(release, step):
+    tmp_path, _ = release
+    _git(tmp_path, "init", "-q", "-b", "main")
+    (tmp_path / "Dockerfile").write_text("FROM original\n")
+    (tmp_path / "Dockerfile.worker").write_bytes((ROOT / "Dockerfile.worker").read_bytes())
+    _git(tmp_path, "add", "Dockerfile", "Dockerfile.worker")
+    _git(tmp_path, "commit", "-qm", "previous main release")
+    _git(tmp_path, "tag", "v99.0.0")
+    _git(tmp_path, "checkout", "-qb", "maintenance")
+    # Both branches shipped the same Dockerfile edit in separate commits.
+    (tmp_path / "Dockerfile").write_text("FROM updated\n")
+    _git(tmp_path, "commit", "-qam", "maintenance release")
+    _git(tmp_path, "tag", "-am", "Maintenance release", "v99.2.0")
+    _git(tmp_path, "checkout", "-q", "main")
+    (tmp_path / "Dockerfile").write_text("FROM updated\n")
+    _git(tmp_path, "commit", "-qam", "fix: update the main image")
+
+    curl = tmp_path / "curl"
+    curl.write_text("#!/bin/bash\nprintf 404\n")
+    curl.chmod(0o755)
+    job, step_id, expected = {
+        "pending": ("pending", "diff", {"any": "true"}),
+        "changes": ("release", "changes", {"ui": "true", "worker": "false"}),
+        "version": ("release", "version", {"latest": "v99.2.0", "new_tag": "v99.2.1"}),
+    }[step]
+    proc = _run(
+        release,
+        _step(job, id=step_id)["run"],
+        GITHUB_RUN_ATTEMPT="1",
+        RELEASE_PATHS=_jobs()["pending"]["env"]["RELEASE_PATHS"],
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    out = tmp_path / "output"
+    assert out.exists(), proc.stdout + proc.stderr
+    assert dict(line.split("=", 1) for line in out.read_text().splitlines()) == expected
+
+
 def _condition(expression, values):
     # The workflow expressions here use only context paths and boolean operators.
     expression = expression.removeprefix("$" + "{{").removesuffix("}}")
@@ -280,8 +318,17 @@ def test_publish_requires_a_successful_build_or_registry_evidence(
         assert steps.index(verify) < steps.index(_step("publish", name="Create and push tag"))
 
 
-@pytest.mark.parametrize("missing", ["", "cashpilot", "cashpilot-worker", "cashpilot-tunnel"])
-def test_full_rerun_checks_every_exact_image_tag(release, missing):
+@pytest.mark.parametrize(
+    ("missing", "malformed"),
+    [
+        pytest.param("", False, id="all-exact-tags"),
+        pytest.param("cashpilot", False, id="missing-ui"),
+        pytest.param("cashpilot-worker", False, id="missing-worker"),
+        pytest.param("cashpilot-tunnel", False, id="missing-tunnel"),
+        pytest.param("", True, id="malformed-digest"),
+    ],
+)
+def test_full_rerun_checks_every_exact_image_tag(release, missing, malformed):
     tmp_path, remote = release
     docker = tmp_path / "docker"
     docker.write_text(
@@ -289,15 +336,18 @@ def test_full_rerun_checks_every_exact_image_tag(release, missing):
         '[[ "$*" == "buildx imagetools inspect $4 --format {{.Manifest.Digest}}" ]] || exit 2\n'
         'echo "$4" >> "$REMOTE/images"\n'
         '[[ "$4" != "drumsergio/$MISSING:99.1.0" ]] || exit 1\n'
-        f"echo sha256:{'a' * 64}\n"
+        'printf "%s\\n" "$DIGEST"\n'
     )
     docker.chmod(0o755)
-    proc = _run(release, _step("publish", id="recovery-images")["run"], TAG="v99.1.0", MISSING=missing)
-    assert (proc.returncode == 0) is (not missing), proc.stdout + proc.stderr
+    digest = "sha256:" + ("z" if malformed else "a") * 64
+    proc = _run(release, _step("publish", id="recovery-images")["run"], TAG="v99.1.0", MISSING=missing, DIGEST=digest)
+    assert (proc.returncode == 0) is (not missing and not malformed), proc.stdout + proc.stderr
     probed = (remote / "images").read_text().splitlines()
     images = ["cashpilot", "cashpilot-worker", "cashpilot-tunnel"]
     if missing:
         images = images[: images.index(missing) + 1]
+    if malformed:
+        images = images[:1]
     assert probed == [f"drumsergio/{image}:99.1.0" for image in images]
 
 
@@ -326,8 +376,23 @@ def test_tag_step_leaves_the_remote_tag_pointing_at_the_checkout(release, remote
     assert _git(origin, "rev-parse", "refs/tags/v99.1.0^{commit}") == (initial if remote_tag == "moved" else checkout)
 
 
-def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=SOURCE_SHA):
+@pytest.fixture
+def tagged_release(release):
     tmp_path, _ = release
+    origin = tmp_path / "origin.git"
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "init", "--bare", "-q", str(origin))
+    _git(tmp_path, "remote", "add", "origin", str(origin))
+    _git(tmp_path, "commit", "-qm", "initial", "--allow-empty")
+    _git(tmp_path, "commit", "-qm", "checkout", "--allow-empty")
+    proc = _run(release, _step("publish", name="Create and push tag")["run"], TAG="v99.1.0", DEPLOY_KEY="")
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return release
+
+
+def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=None):
+    tmp_path, _ = release
+    checkout = _git(tmp_path, "rev-parse", "HEAD")
     runner = tmp_path / "runner"
     assets = runner / "assets"
     assets.mkdir(parents=True, exist_ok=True)
@@ -339,14 +404,14 @@ def _ship(release, *, fail_upload="", bundle_extra="first", bundle_sha=SOURCE_SH
     )
     files = {name: hashlib.sha256((assets / name).read_bytes()).hexdigest() for name in SUBJECTS}
     bundle = runner / "bundle.json"
-    bundle.write_text(json.dumps({**files, "test-instance": bundle_extra, "source-sha": bundle_sha}))
+    bundle.write_text(json.dumps({**files, "test-instance": bundle_extra, "source-sha": bundle_sha or checkout}))
     return _run(
         release,
         _step("publish", name="Upload the assets, then check them as a user would")["run"],
         RUNNER_TEMP=str(runner),
         TAG="v99.1.0",
         RELEASE_ID="10",
-        GITHUB_SHA=SOURCE_SHA,
+        GITHUB_SHA=checkout,
         BUNDLE=str(bundle),
         FAIL_UPLOAD=fail_upload,
     )
@@ -360,20 +425,20 @@ def _publishes(call):
     return call[:3] == ["api", "-X", "PATCH"] or call[:2] == ["release", "edit"]
 
 
-def test_failed_upload_leaves_draft_and_retry_reuses_assets(release):
-    _, remote = release
-    first = _ship(release, fail_upload="docker-compose.worker.yml")
+def test_failed_upload_leaves_draft_and_retry_reuses_assets(tagged_release):
+    _, remote = tagged_release
+    first = _ship(tagged_release, fail_upload="docker-compose.worker.yml")
     assert first.returncode != 0
     assert (remote / "draft").exists()
     assert not any(_publishes(call) for call in _calls(remote))
     existing = {f.name: f.read_bytes() for f in (remote / "assets").iterdir()}
 
-    bad_retry = _ship(release, fail_upload="docker-compose.worker.yml", bundle_extra="retry")
+    bad_retry = _ship(tagged_release, fail_upload="docker-compose.worker.yml", bundle_extra="retry")
     assert bad_retry.returncode != 0
     assert {f.name: f.read_bytes() for f in (remote / "assets").iterdir()} == existing
     assert existing
 
-    retry = _ship(release, bundle_extra="retry")
+    retry = _ship(tagged_release, bundle_extra="retry")
     assert retry.returncode == 0, retry.stdout + retry.stderr
     calls = _calls(remote)
     assert not any("--clobber" in call for call in calls)
@@ -394,49 +459,49 @@ def test_failed_upload_leaves_draft_and_retry_reuses_assets(release):
     assert {f.name for f in (remote / "assets").iterdir()} == {*SUBJECTS, BUNDLE}
 
 
-def test_bad_existing_asset_blocks_publish_and_is_preserved(release):
-    _, remote = release
+def test_bad_existing_asset_blocks_publish_and_is_preserved(tagged_release):
+    _, remote = tagged_release
     corrupt = remote / "assets" / "docker-compose.yml"
     corrupt.write_text("corrupt")
-    proc = _ship(release)
+    proc = _ship(tagged_release)
     assert proc.returncode != 0
     assert corrupt.read_text() == "corrupt"
     assert (remote / "draft").exists()
 
 
-def test_only_an_incomplete_asset_is_replaced(release):
-    _, remote = release
+def test_only_an_incomplete_asset_is_replaced(tagged_release):
+    _, remote = tagged_release
     starter = "docker-compose.worker.yml"
-    assert _ship(release, fail_upload=starter).returncode != 0
+    assert _ship(tagged_release, fail_upload=starter).returncode != 0
     existing = remote / "assets" / "docker-compose.yml"
     previous = existing.read_bytes()
     (remote / "assets" / starter).touch()
     (remote / "starter").write_text(starter)
 
-    proc = _ship(release)
+    proc = _ship(tagged_release)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert not (remote / "starter").exists()
     assert not (remote / "draft").exists()
     assert existing.read_bytes() == previous
 
 
-def test_verified_public_release_can_be_retried_without_writes(release):
-    _, remote = release
-    first = _ship(release)
+def test_verified_public_release_can_be_retried_without_writes(tagged_release):
+    _, remote = tagged_release
+    first = _ship(tagged_release)
     assert first.returncode == 0, first.stdout + first.stderr
     assert not (remote / "draft").exists()
     prior = len(_calls(remote))
-    retry = _ship(release, bundle_extra="retry")
+    retry = _ship(tagged_release, bundle_extra="retry")
     assert retry.returncode == 0, retry.stdout + retry.stderr
     assert not any(call[1] in {"upload", "delete-asset", "edit", "-X"} for call in _calls(remote)[prior:])
     assert json.loads((remote / "assets" / BUNDLE).read_text())["test-instance"] == "first"
 
 
-def test_older_draft_is_published_without_changing_latest(release):
-    _, remote = release
+def test_older_draft_is_published_without_changing_latest(tagged_release):
+    _, remote = tagged_release
     (remote / "newer").touch()
     (remote / "latest").write_text("v99.2.0")
-    proc = _ship(release)
+    proc = _ship(tagged_release)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert not (remote / "draft").exists()
     assert (remote / "latest").read_text() == "v99.2.0"
@@ -460,20 +525,39 @@ def test_publish_job_resolves_one_release_id(release, state, expected_id):
         assert ship["env"]["RELEASE_ID"] == "${{ steps.release-state.outputs.id || steps.draft.outputs.id }}"
 
 
-def test_identical_assets_attested_at_another_commit_block_publication(release):
-    _, remote = release
-    proc = _ship(release, bundle_sha="b" * 40)
+def test_identical_assets_attested_at_another_commit_block_publication(tagged_release):
+    _, remote = tagged_release
+    proc = _ship(tagged_release, bundle_sha="b" * 40)
     assert proc.returncode != 0
     assert (remote / "draft").exists()
     assert any(call[:2] == ["attestation", "verify"] for call in _calls(remote))
 
 
-def test_an_extra_asset_blocks_publication(release):
-    _, remote = release
+def test_an_extra_asset_blocks_publication(tagged_release):
+    _, remote = tagged_release
     stale = remote / "assets" / "docker-compose.stale.yml"
     stale.write_text("stale")
-    proc = _ship(release)
+    proc = _ship(tagged_release)
     assert proc.returncode != 0
     assert "Unexpected assets" in proc.stdout + proc.stderr
     assert (remote / "draft").exists()
     assert stale.read_text() == "stale"
+
+
+@pytest.mark.parametrize("change", ["tag-moved", "tag-deleted", "asset-added"])
+def test_change_during_latest_selection_blocks_publication(tagged_release, change):
+    tmp_path, remote = tagged_release
+    command = {
+        "tag-moved": 'git --git-dir=origin.git update-ref refs/tags/v99.1.0 "$(git rev-parse HEAD~1)"',
+        "tag-deleted": "git --git-dir=origin.git update-ref -d refs/tags/v99.1.0",
+        "asset-added": 'touch "$REMOTE/assets/late.yml"',
+    }[change]
+    # Inject the change while selecting Latest, after downloads and attestation.
+    sort = tmp_path / "sort"
+    sort.write_text(f'#!/bin/bash\nset -e\n{command}\nPATH="${{PATH#*:}}" exec sort "$@"\n')
+    sort.chmod(0o755)
+    proc = _ship(tagged_release)
+    assert proc.returncode != 0, proc.stdout + proc.stderr
+    assert ("assets changed" if change == "asset-added" else "remote tag v99.1.0") in proc.stdout
+    assert (remote / "draft").exists()
+    assert not any(_publishes(call) for call in _calls(remote))

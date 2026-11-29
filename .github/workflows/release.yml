@@ -79,17 +79,17 @@ jobs:
             exit 0
           fi
 
-          # Release tags only: a pre-release tag such as v3.0.0-rc.1 is not the
-          # last release.
-          LAST_TAG=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          RELEASED_TAG=$(git tag -l 'v*.*.*' --contains HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          if [ -n "$RELEASED_TAG" ]; then
+            echo "Checkout is already included in $RELEASED_TAG."
+            echo "any=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Compare with the last stable release in this checkout's history.
+          LAST_TAG=$(git tag -l 'v*.*.*' --merged HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
           if [ -z "$LAST_TAG" ]; then
             echo "No release yet: everything is pending."
             echo "any=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if ! git merge-base --is-ancestor "$LAST_TAG" HEAD; then
-            echo "Checkout predates $LAST_TAG."
-            echo "any=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # Each entry as a git glob, which reads it as GitHub's filter did:
@@ -196,7 +196,7 @@ jobs:
           # workflow_dispatch run) detected "nothing to build", skipped the
           # version step, and silently produced no tag and no image while the
           # run still reported success.
-          LAST_TAG=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          LAST_TAG=$(git tag -l 'v*.*.*' --merged HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
           if [ -n "$LAST_TAG" ]; then
             CHANGED=$(git diff --name-only "$LAST_TAG"..HEAD 2>/dev/null || echo "")
             echo "Comparing $LAST_TAG..HEAD"
@@ -297,12 +297,15 @@ jobs:
         id: version
         if: steps.changes.outputs.ui == 'true' || steps.changes.outputs.worker == 'true'
         run: |
+          RELEASED_TAG=$(git tag -l 'v*.*.*' --contains HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          if [ -n "$RELEASED_TAG" ]; then
+            echo "Checkout is already included in $RELEASED_TAG. Skipping version allocation."
+            exit 0
+          fi
+          # Version numbers are shared across branches.
           LATEST=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
           if [ -z "$LATEST" ]; then
             LATEST="v0.0.0"
-          elif ! git merge-base --is-ancestor "$LATEST" HEAD; then
-            echo "Checkout predates $LATEST. Skipping version allocation."
-            exit 0
           fi
           echo "latest=$LATEST" >> "$GITHUB_OUTPUT"
 
@@ -311,14 +314,11 @@ jobs:
           MINOR=$(echo "$VERSION" | cut -d. -f2)
           PATCH=$(echo "$VERSION" | cut -d. -f3)
 
-          # Choose the bump from conventional-commit markers in the commits since
-          # the last tag: a "BREAKING CHANGE" footer or a "type!:" subject -> major;
+          # Choose the bump from conventional-commit markers since the last release
+          # in this checkout's history: a "BREAKING CHANGE" footer or a "type!:" subject -> major;
           # a "feat:" -> minor; otherwise patch. Still fully automated — no manual tags.
-          if [ "$LATEST" = "v0.0.0" ]; then
-            RANGE="HEAD"
-          else
-            RANGE="${LATEST}..HEAD"
-          fi
+          BASE_TAG=$(git tag -l 'v*.*.*' --merged HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          RANGE="${BASE_TAG:+$BASE_TAG..}HEAD"
           LOG=$(git log --format='%s%n%b' "$RANGE")
           if echo "$LOG" | grep -qE '^BREAKING CHANGE:|^[a-z]+(\([^)]*\))?!:'; then
             MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0
@@ -455,9 +455,7 @@ jobs:
         run: |
           set -euo pipefail
           checkout=$(git rev-parse HEAD)
-          # An annotated tag has both a tag object and a peeled commit.
-          if remote_tags=$(git ls-remote --exit-code --tags origin "refs/tags/$TAG" "refs/tags/$TAG^{}"); then
-            remote_commit=$(awk '{ commit = $1 } $2 ~ /\^\{\}$/ { exit } END { print commit }' <<< "$remote_tags")
+          if remote_commit=$(.github/scripts/release-assets.sh remote-tag "$TAG"); then
             if [ "$remote_commit" != "$checkout" ]; then
               echo "::error::Remote tag $TAG points to $remote_commit, expected $checkout"
               exit 1

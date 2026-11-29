@@ -485,7 +485,13 @@ class TestReleasesAreBatched:
                 cwd=tmp_path,
                 check=True,
                 capture_output=True,
-                env={**os.environ, "GITHUB_OUTPUT": str(out), "RELEASE_PATHS": paths},
+                env={
+                    **os.environ,
+                    "GITHUB_OUTPUT": str(out),
+                    "GITHUB_REF": "refs/heads/main",
+                    "GITHUB_RUN_ATTEMPT": "1",
+                    "RELEASE_PATHS": paths,
+                },
             )
             return out.read_text().strip()
 
