@@ -5732,11 +5732,10 @@ const CP = (() => {
     const cards = new Set(coll ? coll.meta.map(col => col.slug) : Object.keys(_collectorNames));
 
     // The bell's own reading, so this page cannot say all is well while the
-    // bell shows failures. A login the health card already flags gets no
-    // second row here.
+    // bell shows failures. As in the bell, a collector that failed its last
+    // run is that failure's row, and its health forecast gets no row.
     const alerts = s.alerts;
-    const flagged = new Set((Array.isArray(s.health) ? s.health : [])
-      .filter(r => r.status === 'likely_expired' || r.status === 'expiring_soon').map(r => r.service));
+    const observed = new Set();
     if (alerts) {
       // The bell counts every alert, so each one is a row here. A collector
       // whose login the health card flags is that card's row; everything this
@@ -5761,7 +5760,8 @@ const CP = (() => {
         rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.elsewhere', { n: elsewhere.length }),
           why: t('app.set.attn.elsewhere_why'), label: t('app.es.open_dashboard'), href: '/' });
       }
-      const failing = list.filter(a => collectorFailed(a) && !flagged.has(a.platform));
+      const failing = list.filter(collectorFailed);
+      failing.forEach(a => observed.add(a.platform));
       if (failing.length) {
         const names = joinAnd(failing.map(a => _collectorNames[a.platform] || a.platform));
         rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_failed', { n: failing.length }),
@@ -5790,6 +5790,7 @@ const CP = (() => {
       // turned down are one thing to fix.
       const logins = new Map();
       for (const row of [...expired, ...soon]) {
+        if (observed.has(row.service)) continue;
         const key = `${row.status}|${row.service}`;
         if (!logins.has(key)) logins.set(key, { ...row, fields: [] });
         const login = logins.get(key);
@@ -5848,19 +5849,31 @@ const CP = (() => {
     const es = s.earners;
     if (Array.isArray(es)) {
       const c = earnerCounts(es);
+      const boxKind = r => r.kind || 'docker';
+      // A box that sends no counts and is not in file mode may still keep
+      // passwords in container settings: no count is no claim that it is safe.
+      const unknown = es.filter(r => boxKind(r) !== 'android' && (r.in_file == null || r.in_config == null) && r.mode !== 'file');
       if (!es.length) say('set-earner-secrets', t('app.earner_secrets.no_workers'));
-      else if (c.total) say('set-earner-secrets', t('app.es.chip', { n: c.inFile, total: c.total }), c.inConfig ? 'warn' : 'ok');
+      else if (c.total) say('set-earner-secrets', t('app.es.chip', { n: c.inFile, total: c.total }), c.inConfig || unknown.length ? 'warn' : 'ok');
+      else if (unknown.length) say('set-earner-secrets', t('app.es.chip_unknown', { n: unknown.length }), 'warn');
       else say('set-earner-secrets', t('app.es.chip_none'));
       const exposed = es.filter(r => (Number(r.in_config) || 0) > 0);
       if (exposed.length) {
         rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.earners'),
           why: t('app.set.attn.earners_why', { n: c.inConfig, boxes: joinAnd(exposed.map(r => r.worker)) }),
           label: t('app.set.attn.earners_do'), href: '#set-earner-secrets' });
-      } else if (c.total) {
+      } else if (c.total && !unknown.length) {
         fine.push(t('app.es.chip', { n: c.inFile, total: c.total }));
       }
+      // An old Docker box has its own row below.
+      const unsure = unknown.filter(r => !(boxKind(r) === 'docker' && !r.mode));
+      if (unsure.length) {
+        rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.earners_unknown', { n: unsure.length }),
+          why: t('app.set.attn.earners_unknown_why', { n: unsure.length, boxes: joinAnd(unsure.map(r => r.worker)) }),
+          label: t('app.set.attn.earners_do'), href: '#set-earner-secrets' });
+      }
       // Only a Docker box is updated from About. A Desktop updates itself, and a phone never reports this.
-      const old = es.filter(r => (r.kind || 'docker') === 'docker' && !r.mode);
+      const old = es.filter(r => boxKind(r) === 'docker' && !r.mode);
       if (old.length) {
         rows.push({ tone: 'unknown', tag: t('app.set.tag.old'), what: t('app.set.attn.old', { n: old.length }),
           why: t('app.set.attn.old_why', { boxes: joinAnd(old.map(r => r.worker)) }),
@@ -6121,12 +6134,23 @@ const CP = (() => {
   }
 
   // "Last collection 12 min ago", from the endpoint the bell already polls.
+  // The bell re-reads the alerts every minute, and the overview follows each
+  // read. Every read is numbered when it is sent, and an older answer never
+  // replaces a newer one.
+  let _settingsAlertReads = 0;
+  let _settingsAlertShown = 0;
+  function noteSettingsAlerts(read, payload) {
+    if (read < _settingsAlertShown) return;
+    _settingsAlertShown = read;
+    settingsNote('alerts', payload);
+  }
+
   async function loadCollectionAge() {
+    const read = ++_settingsAlertReads;
     try {
-      const payload = await api('/api/collector-alerts');
-      settingsNote('alerts', payload);
+      noteSettingsAlerts(read, await api('/api/collector-alerts'));
     } catch (err) {
-      settingsNote('alerts', null);
+      noteSettingsAlerts(read, null);
     }
   }
 
@@ -6935,7 +6959,8 @@ const CP = (() => {
     // runs, and a late answer must not land under the new box's name.
     let asked = updateCardWorkerId;
     try {
-      const workers = await api('/api/workers').catch(() => []);
+      // A failed read goes to the error below: it says nothing about the boxes.
+      const workers = await api('/api/workers');
       // Only Docker workers answer /api/update-info; a Desktop updates itself and a phone has no URL.
       const online = onlineDeployWorkers(workers).filter(w => !isDesktopWorker(w));
       if (!online.length) {
@@ -7664,10 +7689,22 @@ const CP = (() => {
       // observed rejection, and the bell must not assert a 401 that never
       // happened.
       const read = ++_attentionReads;
-      const [payload, health] = await Promise.all([
-        api('/api/collector-alerts'),
-        api('/api/credentials/health').catch(() => []),
-      ]);
+      // The Settings overview reads the same answer, so it cannot say all is
+      // well while the bell turns red.
+      const overview = document.getElementById('set-attention') ? ++_settingsAlertReads : 0;
+      let payload;
+      let health;
+      try {
+        [payload, health] = await Promise.all([
+          api('/api/collector-alerts'),
+          api('/api/credentials/health').catch(() => []),
+        ]);
+      } catch (err) {
+        if (overview) noteSettingsAlerts(overview, null);
+        throw err;
+      }
+      // A copy: the forecasts added below are the bell's, not alerts the server sent.
+      if (overview) noteSettingsAlerts(overview, { ...payload, alerts: (payload.alerts || []).slice() });
       const alerts = payload.alerts || [];
       refreshAttentionOnAlertChange(alerts, read);
       for (const row of (Array.isArray(health) ? health : [])) {
