@@ -3,7 +3,7 @@ on:
   schedule:
     - cron: '0 0 * * *'
 
-# Nothing at the top level. The one job asks for what actions/stale needs.
+# Read-only at the top level. The one job asks for what actions/stale needs.
 permissions:
   contents: read
 
