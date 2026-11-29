@@ -3187,6 +3187,14 @@
     "text": "Update CashPilot Desktop",
     "source": "000000000000"
   },
+  "app.es.do.desktop_env": {
+    "text": "Turn on file mode in CashPilot Desktop: set CASHPILOT_EARNER_SECRETS=file, restart the app, then redeploy each earner",
+    "source": "000000000000"
+  },
+  "app.es.do.desktop_redeploy": {
+    "text": "{n, plural, one {Redeploy # earner in CashPilot Desktop} other {Redeploy # earners in CashPilot Desktop}}",
+    "source": "000000000000"
+  },
   "app.es.do.file_on": {
     "text": "File mode is on",
     "source": "000000000000"
@@ -4679,6 +4687,14 @@
     "text": "The last run is long past its schedule, so earnings are not up to date.",
     "source": "000000000000"
   },
+  "app.set.attn.disabled": {
+    "text": "{n, plural, one {# provider account is turned off} other {# provider accounts are turned off}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.disabled_why": {
+    "text": "The provider disabled {names}. No login here fixes it.",
+    "source": "000000000000"
+  },
   "app.set.attn.earners": {
     "text": "Earner passwords are in Docker",
     "source": "000000000000"
@@ -4691,6 +4707,14 @@
     "text": "{n, plural, one {# earner} other {# earners}} on {boxes} keep their passwords in container settings.",
     "source": "000000000000"
   },
+  "app.set.attn.elsewhere": {
+    "text": "{n, plural, one {# more alert on the dashboard} other {# more alerts on the dashboard}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.elsewhere_why": {
+    "text": "The bell lists each one with what to do. Settings cannot fix them.",
+    "source": "000000000000"
+  },
   "app.set.attn.key_copy": {
     "text": "A copy of the key is in the data folder",
     "source": "000000000000"
@@ -4701,6 +4725,10 @@
   },
   "app.set.attn.key_do": {
     "text": "Move the key",
+    "source": "000000000000"
+  },
+  "app.set.attn.key_open": {
+    "text": "Open the key card",
     "source": "000000000000"
   },
   "app.set.attn.key_why": {
@@ -4873,6 +4901,10 @@
   },
   "app.set.key.outside": {
     "text": "Key outside the data folder",
+    "source": "000000000000"
+  },
+  "app.set.key.see": {
+    "text": "See the key card",
     "source": "000000000000"
   },
   "app.set.tag.fix": {

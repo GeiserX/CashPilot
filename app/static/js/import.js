@@ -200,6 +200,9 @@
       if (res.saved.length) setTrack(3);
     } catch (err) {
       if (sent === lastRequest) setStatus('import-apply-status', err.message);
+      // A failed apply can still have stored drafts or logins before it failed.
+      loadDrafts();
+      CP.loadCollectors();
     }
   };
 

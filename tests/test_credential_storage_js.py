@@ -205,6 +205,24 @@ class TestTheEarnerCredentialsCard:
         assert "Not reported: 1 box" in text
         assert "{" not in text
 
+    @pytest.mark.parametrize(
+        ("row", "todo"),
+        [
+            (_box(kind="desktop", mode="env", in_config=4), "Turn on file mode in CashPilot Desktop"),
+            (_box(kind="desktop", mode="unavailable", in_config=4), "Update CashPilot Desktop"),
+            (_box(kind="desktop", mode="file", in_file=1, in_config=2), "Redeploy 2 earners in CashPilot Desktop"),
+            (_box(kind="desktop", mode="file", in_file=3, in_config=0), "Nothing to do"),
+        ],
+    )
+    def test_a_desktop_never_gets_docker_steps(self, row, todo):
+        """A Desktop has no compose file and no worker image, whatever mode it reports."""
+        html = _run("earnerSecretsHtml", [row])
+        text = _text(html)
+        assert todo in text
+        assert "toggleEarnerSteps" not in html, "no Show steps: they are the Docker worker's steps"
+        assert "#set-about" not in html, "a Desktop updates itself, not from About"
+        assert "standard worker image" not in text and "Turn on file mode Show" not in text
+
     def test_a_box_without_counts_says_not_reported(self):
         text = _text(_run("earnerSecretsHtml", [_box(mode="file", in_file=None, in_config=None)]))
         assert text.count("not reported") == 2
@@ -328,6 +346,77 @@ class TestTheAttentionBlock:
         assert not any("failed its last run" in w or "failed their last run" in w for w in whats), (
             "an alert with no collector card is no collector"
         )
+
+    def test_a_provider_that_turned_the_account_off_gets_a_row(self):
+        alerts = {
+            "collected": True,
+            "last_run_age_seconds": 60,
+            "collection_stale": False,
+            "alerts": [{"kind": "account_disabled", "platform": "beta", "error": "Beta disabled the account"}],
+        }
+        out = _run("settingsOverview", {**_LOADED, "alerts": alerts})
+        off = [r for r in out["rows"] if r["what"] == "1 provider account is turned off"]
+        assert len(off) == 1 and off[0]["tone"] == "fail"
+        assert "beta" in off[0]["why"] and off[0]["label"] == "Open the dashboard"
+
+    @pytest.mark.parametrize(
+        "kind",
+        [
+            "account_disabled",
+            "activity_lan",
+            "container",
+            "docker",
+            "flatline",
+            "image_update",
+            "missing",
+            "notice",
+            "payout",
+            "proxied",
+            "stall",
+            "worker",
+        ],
+    )
+    def test_every_alert_the_bell_counts_is_a_row(self, kind):
+        """The bell counts each alert, so Settings never says nothing to fix beside it."""
+        alerts = {
+            "collected": True,
+            "last_run_age_seconds": 60,
+            "collection_stale": False,
+            "alerts": [{"kind": kind, "platform": "beta", "error": "sample"}],
+        }
+        out = _run("settingsOverview", {**_LOADED, "alerts": alerts})
+        assert out["rows"], f"a {kind} alert left the attention block empty"
+
+    def test_a_collector_with_only_an_optional_value_counts_as_set_up(self):
+        coll = {
+            "meta": [
+                *_LOADED["collectors"]["meta"],
+                {"slug": "storj", "name": "Storj", "fields": [{"key": "storj_api_url", "required": False}]},
+            ],
+            "config": {**_LOADED["collectors"]["config"], "storj_api_url": "http://storj.example:14002"},
+        }
+        out = _run("settingsOverview", {**_LOADED, "collectors": coll})
+        assert "2 of 3 services set up" in out["fine"]
+
+    def test_the_health_line_counts_logins_not_fields(self):
+        rejected = {"service": "alpha", "status": "likely_expired", "age_hours": 1}
+        state = {**_LOADED, "health": [{**rejected, "field": "email"}, {**rejected, "field": "password"}]}
+        out = _run("settingsOverview", state)
+        assert out["status"]["credential-health-card"]["text"] == "1 likely expired"
+
+    def test_an_older_key_file_is_named_only_when_there_is_one(self):
+        none = _run("settingsOverview", {**_LOADED, "key": {"source": "file", "outside": False, "data_copy": "none"}})
+        assert none["status"]["set-key"]["text"] != "An older key file is left"
+        old = _run(
+            "settingsOverview", {**_LOADED, "key": {"source": "file", "outside": False, "data_copy": "different"}}
+        )
+        assert old["status"]["set-key"]["text"] == "An older key file is left"
+
+    def test_the_key_copy_row_says_it_opens_the_key_card(self):
+        key = {"source": "file", "outside": False, "removable": True, "data_copy": "same"}
+        out = _run("settingsOverview", {**_LOADED, "key": key})
+        row = next(r for r in out["rows"] if r["what"] == "A copy of the key is in the data folder")
+        assert row["label"] == "Open the key card" and row["href"] == "#set-key" and not row.get("run")
 
     def test_with_no_collector_set_up_it_says_so(self):
         state = {**_LOADED, "collectors": {**_LOADED["collectors"], "config": {"_secrets": {}}}}

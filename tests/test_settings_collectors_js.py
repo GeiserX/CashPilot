@@ -35,15 +35,16 @@ const attr = (tag, name) => { const m = tag.match(new RegExp(`\\s${name}="([^"]*
 
 // The page: the collectors container parses what is written into it.
 function makeContainer() {
-  const box = { inputs: [], details: [], html: '' };
+  const box = { inputs: [], details: [], expiry: [], html: '' };
   Object.defineProperty(box, 'innerHTML', {
     get() { return box.html; },
     set(html) {
-      box.html = html; box.inputs = []; box.details = [];
+      box.html = html; box.inputs = []; box.details = []; box.expiry = [];
       const stack = [];
-      for (const m of html.matchAll(/<details\b[^>]*>|<\/details>|<input\b[^>]*>/g)) {
+      for (const m of html.matchAll(/<details\b[^>]*>|<\/details>|<input\b[^>]*>|<span class="collector-expiry">/g)) {
         const tag = m[0];
         if (tag === '</details>') { stack.pop(); continue; }
+        if (tag.startsWith('<span')) { box.expiry.push({ innerHTML: '', parents: [...stack] }); continue; }
         if (tag.startsWith('<details')) {
           const d = { id: attr(tag, 'id'), open: /\sopen(\s|>|=)/.test(tag), parents: [...stack] };
           box.details.push(d); stack.push(d); continue;
@@ -74,14 +75,17 @@ global.document = {
   readyState: 'complete', cookie: '',
   getElementById(id) {
     if (id === 'collectors-container') return container;
-    if (id.startsWith('collector-')) {
+    if (id.startsWith('collector-') && id !== 'collector-last') {
       const d = container.details.find(x => x.id === id);
       return d ? { querySelectorAll: () => container.inputs.filter(i => i.closest(`#${id}`)) } : null;
     }
     return el(id);
   },
-  querySelector: () => null,
-  querySelectorAll: sel => (sel === '[data-idx-status]' ? idxEls : sel === '[data-chip]' ? [] : []),
+  querySelector: sel => {
+    const m = sel.match(/^#(collector-[a-z0-9-]+) \.collector-expiry$/);
+    return m ? container.expiry.find(x => x.parents.some(d => d.id === m[1])) || null : null;
+  },
+  querySelectorAll: sel => (sel === '[data-idx-status]' ? idxEls : sel === '.collector-expiry' ? container.expiry : []),
 };
 const idxEls = ['set-attention', 'set-about'].map(k => ({ dataset: { idxStatus: k }, textContent: '', className: '' }));
 global.CSS = { escape: s => s };
@@ -97,15 +101,25 @@ const toasts = [];
 // When set, a read answers only when the test says so, with what the server held when it was asked.
 let deferConfig = false;
 const configWaits = [];
+let alertsPayload = { collected: true, last_run_age_seconds: 30, collection_stale: false, alerts: [] };
+let draftsCalls = 0;
+let failPost = false;
 let deferHealth = false;
+let healthAnswer = null;
 const healthWaits = [];
 async function api(url, opts = {}) {
+  if (url === '/api/config' && opts.method === 'POST' && failPost) throw new Error('500');
   if (url === '/api/config' && opts.method === 'POST') { posted.push(opts.body.data); Object.assign(config, opts.body.data); return {}; }
   if (url === '/api/config') {
     const snap = JSON.parse(JSON.stringify(config));
-    return deferConfig ? new Promise(r => configWaits.push(() => r(snap))) : snap;
+    return deferConfig ? new Promise((r, j) => { const w = () => r(snap); w.fail = () => j(new Error('401')); configWaits.push(w); }) : snap;
   }
-  if (url === '/api/credentials/health') return deferHealth ? new Promise(r => healthWaits.push(r)) : [];
+  if (url === '/api/env-info') return [];
+  if (url === '/api/collector-alerts') return alertsPayload;
+  if (url === '/api/credentials/health') {
+    if (healthAnswer) return healthAnswer();
+    return deferHealth ? new Promise(r => healthWaits.push(r)) : [];
+  }
   if (url === '/api/collectors/meta') { if (meta === null) throw new Error('down'); return meta; }
   if (url === '/api/workers') return [{ id: 1, name: 'box-a' }, { id: 2, name: 'box-b' }];
   if (url.startsWith('/api/update-info')) return new Promise(r => { deferred[url] = r; });
@@ -117,14 +131,20 @@ const overview = cut('  // "a", "a and b", "a, b and c"', '  // The attention ro
 const render = cut('  function renderSettingsOverview()', '  // The index: which section is on screen');
 const collectors = cut('  function collectorHtml(', '  async function clearServiceCredentials');
 const update = cut('  let updateCardWorkerId = null;', '  // The URL comes from the worker');
-const failure = cut('  function settingsLoadFailureMessage(', '  function settingsPanelsFailed(');
+const failure = cut('  function settingsLoadFailureMessage(', '  // --- About & Updates (issue #342)');
+const settingsLoad = cut('  async function loadSettings()', '  // --- Device ids');
 const health = cut('  async function loadCredentialHealth()', '  // --- The Settings overview: attention block');
 const body = `
   const _isOwner = true;
   const _settings = {};
   let _collectorNames = {};
   const sanitizeHint = h => h;
-  const credentialChip = () => '';
+  const credentialChip = () => 'CHIP';
+  const populateCurrencyDropdown = () => {};
+  const loadIdentities = () => {};
+  const loadEncryptionKey = () => {};
+  const loadEarnerSecrets = () => {};
+  const renderEnvVars = () => {};
   const settingsNote = (part, value) => notes.push([part, value]);
   const toast = (msg, kind) => toasts.push([msg, kind]);
   const openCollectorSection = () => {};
@@ -134,11 +154,6 @@ const body = `
   const isDesktopWorker = () => false;
   const renderUpdateCard = info => updateInfo.push(info.tag);
   const settingsAttentionHtml = rows => rows.map(r => r.what).join('|');
-  // What loadSettings does for the collectors, for a build that still calls it after a save.
-  async function loadSettings() {
-    const [c, m] = await Promise.all([api('/api/config'), api('/api/collectors/meta').catch(() => [])]);
-    renderCollectors(m, c);
-  }
   ${failure}
   ${health}
   ${earner}
@@ -146,8 +161,9 @@ const body = `
   ${render}
   ${collectors}
   ${update}
+  ${settingsLoad}
   return { renderCollectors, saveCollectorCredentials, loadUpdateCard, selectUpdateWorker,
-    renderSettingsOverview, settingsOverview, loadCredentialHealth, settings: _settings };
+    renderSettingsOverview, settingsOverview, loadCredentialHealth, loadSettings, loadCollectionAge, settings: _settings };
 `;
 const cp = new Function('t', 'escapeHtml', 'api', 'notes', 'toasts', 'updateInfo', body)(window.t, escapeHtml, api, notes, toasts, updateInfo);
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
@@ -214,6 +230,92 @@ const scenarios = {
     await settle();
     return { body: document.getElementById('credential-health-body').innerHTML,
       health: notes.filter(n => n[0] === 'health').map(n => n[1].map(r => r.service)) };
+  },
+  async a_late_failed_settings_load_leaves_the_newer_cards() {
+    meta = [
+      { slug: 'alpha', name: 'Alpha', fields: [{ key: 'alpha_email', label: 'Email', required: true }] },
+      { slug: 'beta', name: 'Beta', fields: [{ key: 'beta_email', label: 'Email', required: true }] },
+    ];
+    cp.renderCollectors(meta, config);
+    deferConfig = true;
+    cp.loadSettings();
+    await settle();
+    field('alpha_email').value = 'a@example.com';
+    field('beta_email').value = 'typed-but-not-saved';
+    await cp.saveCollectorCredentials('alpha');
+    await settle();
+    configWaits[1]();
+    await settle();
+    configWaits[0].fail();
+    await settle();
+    return { cards: container.details.filter(d => (d.id || '').startsWith('collector-')).length,
+      beta: field('beta_email') ? field('beta_email').value : null,
+      env: document.getElementById('env-vars-container').innerHTML,
+      nulled: notes.filter(n => (n[0] === 'collectors' || n[0] === 'health') && n[1] === null).length };
+  },
+  async an_edit_after_a_dropped_refresh_stays() {
+    meta = [
+      { slug: 'alpha', name: 'Alpha', fields: [{ key: 'alpha_email', label: 'Email', required: true }] },
+      { slug: 'beta', name: 'Beta', fields: [{ key: 'beta_token', label: 'Token', required: true, secret: true }] },
+    ];
+    cp.renderCollectors(meta, config);
+    deferConfig = true;
+    field('alpha_email').value = 'a@example.com';
+    await cp.saveCollectorCredentials('alpha');
+    field('beta_token').value = 'sample-secret';
+    await cp.saveCollectorCredentials('beta');
+    await settle();
+    configWaits[0]();
+    await settle();
+    field('alpha_email').value = 'a2@example.com';
+    configWaits[1]();
+    await settle();
+    return { alpha: field('alpha_email').value, secret: field('beta_token').value };
+  },
+  async a_failed_save_keeps_what_was_typed() {
+    meta = [
+      { slug: 'alpha', name: 'Alpha', fields: [{ key: 'alpha_email', label: 'Email', required: true }] },
+      { slug: 'beta', name: 'Beta', fields: [{ key: 'beta_email', label: 'Email', required: true }] },
+    ];
+    cp.renderCollectors(meta, config);
+    field('alpha_email').value = 'typed@example.com';
+    failPost = true;
+    await cp.saveCollectorCredentials('alpha');
+    failPost = false;
+    cp.renderCollectors(meta, config);
+    return { alpha: field('alpha_email').value };
+  },
+  async no_last_collection_line_before_a_collector_is_set_up() {
+    meta = [
+      { slug: 'alpha', name: 'Alpha', fields: [{ key: 'alpha_email', label: 'Email', required: true }] },
+      { slug: 'beta', name: 'Beta', fields: [{ key: 'beta_email', label: 'Email', required: true }] },
+    ];
+    // The page's settingsNote stores each answer and redraws; here the test does both.
+    cp.settings.alerts = alertsPayload;
+    cp.settings.collectors = { meta, config: {} };
+    cp.renderSettingsOverview();
+    const none = document.getElementById('collector-last').textContent;
+    cp.settings.collectors = { meta, config: { alpha_email: 'a@example.com' } };
+    cp.renderSettingsOverview();
+    return { none, one: document.getElementById('collector-last').textContent };
+  },
+  async expiry_chips_clear_when_health_is_empty_or_fails() {
+    meta = [
+      { slug: 'alpha', name: 'Alpha', fields: [{ key: 'alpha_email', label: 'Email', required: true }] },
+      { slug: 'beta', name: 'Beta', fields: [{ key: 'beta_email', label: 'Email', required: true }] },
+    ];
+    cp.renderCollectors(meta, config);
+    healthAnswer = async () => [{ service: 'alpha', field: 'email', status: 'likely_expired' }];
+    await cp.loadCredentialHealth();
+    const shown = container.expiry.map(x => x.innerHTML);
+    healthAnswer = async () => [];
+    await cp.loadCredentialHealth();
+    const empty = container.expiry.map(x => x.innerHTML);
+    healthAnswer = async () => [{ service: 'alpha', field: 'email', status: 'likely_expired' }];
+    await cp.loadCredentialHealth();
+    healthAnswer = async () => { throw new Error('down'); };
+    await cp.loadCredentialHealth();
+    return { shown, empty, failed: container.expiry.map(x => x.innerHTML) };
   },
   async optional_only_value_is_set_up() {
     meta = [
@@ -309,11 +411,15 @@ global.document = {
 };
 global.TextEncoder = TextEncoder;
 const refreshed = [];
+let drafts = 0;
 global.CP = {
   async api(url) {
     if (url === '/api/import/preview') return { source: 'sample-tool', source_name: 'Sample', rows: [], notices: [] };
-    if (url === '/api/import/apply') return { saved: ['alpha'], collectors_set: JSON.parse(setJson) };
-    if (url === '/api/import/drafts') return [];
+    if (url === '/api/import/apply') {
+      if (setJson === '"fail"') throw new Error('500');
+      return { saved: ['alpha'], collectors_set: JSON.parse(setJson) };
+    }
+    if (url === '/api/import/drafts') { drafts += 1; return []; }
     if (url === '/api/workers') return [];
     throw new Error(`unexpected ${url}`);
   },
@@ -325,12 +431,12 @@ new Function(fs.readFileSync(importPath, 'utf8'))();
   await window.importPreview();
   await window.importApply();
   for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
-  console.log(JSON.stringify({ out: { refreshed, status: elements['import-apply-status'] && elements['import-apply-status'].textContent } }));
+  console.log(JSON.stringify({ out: { refreshed, drafts, status: elements['import-apply-status'] && elements['import-apply-status'].textContent } }));
 })().catch(err => console.log(JSON.stringify({ error: String(err && err.stack || err) })));
 """
 
 
-def _run_import(collectors_set: list[str]):
+def _run_import(collectors_set):
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
@@ -384,6 +490,42 @@ class TestARefreshAfterASave:
         assert out["health"] == [["newer"]]
 
 
+class TestALateSettingsLoad:
+    def test_a_failed_load_older_than_the_cards_leaves_them(self):
+        out = _run("a_late_failed_settings_load_leaves_the_newer_cards")
+        assert out["cards"] == 2, "the older load's failure wiped the newer cards"
+        assert out["beta"] == "typed-but-not-saved"
+        assert "text-fail" in out["env"], "the environment panel still says the load failed"
+        assert out["nulled"] == 0, "the newer collectors and health notes stand"
+
+
+class TestASavedCard:
+    def test_an_edit_made_after_the_save_stays(self):
+        out = _run("an_edit_after_a_dropped_refresh_stays")
+        assert out["alpha"] == "a2@example.com", "the redraw reset an edit made after the save"
+        assert out["secret"] == "", "a saved secret must not stay on screen"
+
+
+class TestAFailedSave:
+    def test_what_was_typed_survives_the_next_redraw(self):
+        assert _run("a_failed_save_keeps_what_was_typed")["alpha"] == "typed@example.com"
+
+
+class TestTheToolbarLine:
+    def test_it_waits_for_a_collector_to_be_set_up(self):
+        out = _run("no_last_collection_line_before_a_collector_is_set_up")
+        assert out["none"] == ""
+        assert out["one"] == "Last collection less than a minute ago"
+
+
+class TestTheExpiryChips:
+    def test_they_clear_when_the_list_is_empty_or_the_read_fails(self):
+        out = _run("expiry_chips_clear_when_health_is_empty_or_fails")
+        assert "CHIP" in out["shown"]
+        assert "CHIP" not in out["empty"]
+        assert "CHIP" not in out["failed"]
+
+
 class TestTheFold:
     def test_a_collector_with_only_an_optional_value_is_set_up(self):
         out = _run("optional_only_value_is_set_up")
@@ -426,3 +568,10 @@ class TestAnImportThatStoresLogins:
 
     def test_an_import_with_no_logins_leaves_them(self):
         assert _run_import([])["refreshed"] == []
+
+    def test_a_failed_apply_still_refreshes(self):
+        """The server can store drafts or logins before it fails."""
+        out = _run_import("fail")
+        assert out["status"] == "500"
+        assert out["refreshed"] == ["collectors"]
+        assert out["drafts"] == 1
