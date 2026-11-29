@@ -11842,10 +11842,10 @@ async def api_income_csv(
     if start and start > end:
         raise HTTPException(status_code=400, detail=t("api.start_date_must_before_end"))
     if format == "koinly-accrual":
-        # Whole, finished months only, so a later export repeats each row exactly.
+        # Whole, finished months only, so a later export repeats each row's date, coin and amount.
         window = income_export.koinly_months_window(start or "", end, today_date)
         if window is None:
-            raise HTTPException(status_code=400, detail=t("api.koinly_no_finished_month"))
+            raise HTTPException(status_code=400, detail=t("api.koinly_no_finished_month", days=database.RETENTION_DAYS))
         start, end = window
 
     first_day = None
