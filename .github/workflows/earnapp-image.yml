@@ -91,6 +91,11 @@ jobs:
     needs: image
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Keyless signing: a short-lived Sigstore certificate for this workflow.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
@@ -100,6 +105,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - if: needs.image.outputs.published == 'false'
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: images/earnapp
@@ -110,6 +116,50 @@ jobs:
           tags: |
             ${{ env.REPO }}:${{ needs.image.outputs.tag }}
             ${{ env.REPO }}:${{ needs.image.outputs.version }}
+          # BuildKit's SBOM and full SLSA provenance, stored in the index.
+          sbom: true
+          provenance: mode=max
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: needs.image.outputs.published == 'false'
+      # Signs the index the revision tag points at, by digest, keyless. The
+      # alias tag points at the same index, so it carries the same signature.
+      - name: Sign the revision by digest
+        id: sign
+        if: needs.image.outputs.published == 'false'
+        env:
+          TAG: ${{ needs.image.outputs.tag }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          digest="$DIGEST"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          cosign sign --yes "$REPO@$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Attest its build provenance on GitHub and on Docker Hub
+        if: needs.image.outputs.published == 'false'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: index.docker.io/${{ env.REPO }}
+          subject-digest: ${{ steps.sign.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      # What SECURITY.md tells a user to run. The wrong identity must fail, or
+      # the check proves nothing.
+      - name: Verify the signature and the attestation as a user would
+        if: needs.image.outputs.published == 'false'
+        env:
+          DIGEST: ${{ steps.sign.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          signer="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/earnapp-image.yml@$GITHUB_REF"
+          issuer=https://token.actions.githubusercontent.com
+          cosign verify --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" "$REPO@$DIGEST" > /dev/null
+          echo "cosign: $REPO@$DIGEST is signed by $signer"
+          if cosign verify --certificate-identity "$signer-not" --certificate-oidc-issuer "$issuer" "$REPO@$DIGEST" > /dev/null 2>&1; then
+            echo "::error::cosign accepted a signer that did not sign $REPO@$DIGEST, so the check above proves nothing"
+            exit 1
+          fi
+          gh attestation verify "oci://index.docker.io/$REPO@$DIGEST" -R "$GITHUB_REPOSITORY" --bundle-from-oci > /dev/null
+          echo "gh: the provenance attestation on Docker Hub verifies for $GITHUB_REPOSITORY"
       # A push that wrote <version>-r<revision> but not <version> leaves the
       # alias behind, and the next run skips the build. Point it at this
       # revision, but only while this commit is still main's head, so a rerun

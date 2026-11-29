@@ -27,6 +27,11 @@ env:
 jobs:
   image:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # Keyless signing: a short-lived Sigstore certificate for this workflow.
+      id-token: write
+      attestations: write
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,6 +84,44 @@ jobs:
         run: |
           docker tag "$LOCAL_IMAGE" "$REPO:$TAG"
           docker push "$REPO:$TAG"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        if: github.event_name == 'push' && env.PUBLISHED == 'false'
+      # Signs the image the revision tag points at, by digest, keyless. The
+      # alias tag is pushed from the same image, so it carries the same signature.
+      - name: Sign the revision by digest
+        id: sign
+        if: github.event_name == 'push' && env.PUBLISHED == 'false'
+        run: |
+          digest=$(docker buildx imagetools inspect "$REPO:$TAG" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          cosign sign --yes "$REPO@$digest"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Attest its build provenance on GitHub and on Docker Hub
+        if: github.event_name == 'push' && env.PUBLISHED == 'false'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: index.docker.io/${{ env.REPO }}
+          subject-digest: ${{ steps.sign.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      # What SECURITY.md tells a user to run. The wrong identity must fail, or
+      # the check proves nothing.
+      - name: Verify the signature and the attestation as a user would
+        if: github.event_name == 'push' && env.PUBLISHED == 'false'
+        env:
+          DIGEST: ${{ steps.sign.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          signer="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/.github/workflows/krig-image.yml@$GITHUB_REF"
+          issuer=https://token.actions.githubusercontent.com
+          cosign verify --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" "$REPO@$DIGEST" > /dev/null
+          echo "cosign: $REPO@$DIGEST is signed by $signer"
+          if cosign verify --certificate-identity "$signer-not" --certificate-oidc-issuer "$issuer" "$REPO@$DIGEST" > /dev/null 2>&1; then
+            echo "::error::cosign accepted a signer that did not sign $REPO@$DIGEST, so the check above proves nothing"
+            exit 1
+          fi
+          gh attestation verify "oci://index.docker.io/$REPO@$DIGEST" -R "$GITHUB_REPOSITORY" --bundle-from-oci > /dev/null
+          echo "gh: the provenance attestation on Docker Hub verifies for $GITHUB_REPOSITORY"
       - name: Verify the published revision with --version
         if: github.event_name == 'push'
         run: |

@@ -333,6 +333,12 @@ jobs:
     needs: release
     if: needs.release.outputs.new_tag
     uses: ./.github/workflows/build.yml
+    # The most build.yml's jobs may ask for. Its build jobs sign keyless
+    # (id-token) and attest; nothing in it writes to the repository.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     with:
       # BOTH images are built on every release, deliberately.
       #

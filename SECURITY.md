@@ -165,6 +165,43 @@ The tempting version of the first one is real and will come up: once encrypted b
 
 The reasoning in full is in [Direction and Roadmap](https://geiserx.github.io/CashPilot/roadmap/).
 
+## Verify an image
+
+Every image release after v3.2.1 is signed with Sigstore. No key exists: a short-lived certificate names the GitHub workflow that built the image. Each image also carries a build provenance attestation. The CashPilot images also carry an SBOM (a list of the packages in the image). Check an image before you run it.
+
+Check the signature with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
+
+```sh
+cosign verify drumsergio/cashpilot:3.2 \
+  --certificate-identity https://github.com/GeiserX/CashPilot/.github/workflows/build.yml@refs/heads/main \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Check the provenance with the [GitHub CLI](https://cli.github.com/):
+
+```sh
+gh attestation verify oci://index.docker.io/drumsergio/cashpilot:3.2 -R GeiserX/CashPilot
+```
+
+Both commands exit with an error when the image was not built by this repository's workflow. Pin the digest that passed in your compose file (`drumsergio/cashpilot@sha256:...`), so the image you run is the image you checked.
+
+The same commands work for every image this repository publishes. Use the workflow file that builds the image in the identity:
+
+| Image | Workflow in `--certificate-identity` |
+|---|---|
+| `drumsergio/cashpilot`, `drumsergio/cashpilot-worker`, `drumsergio/cashpilot-tunnel` | `build.yml` |
+| `drumsergio/cashpilot-xmrig` | `xmrig-image.yml` |
+| `drumsergio/cashpilot-earnapp` | `earnapp-image.yml` |
+| `drumsergio/cashpilot-anyone` | `anyone-image.yml` |
+| `drumsergio/cashpilot-krig` | `krig-image.yml` |
+| `drumsergio/cashpilot-srbminer-multi` | `srbminer-multi-image.yml` |
+
+To read the SBOM of the CashPilot images:
+
+```sh
+docker buildx imagetools inspect drumsergio/cashpilot:3.2 --format '{{ json (index .SBOM "linux/amd64").SPDX }}'
+```
+
 ## Hardening Recommendations
 
 1. **Use a reverse proxy with TLS** if accessible beyond localhost
