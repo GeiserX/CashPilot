@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -1295,15 +1296,126 @@ class TestApiConfig:
             _auth_owner(),
             patch("app.main.database.set_config_bulk", new_callable=AsyncMock) as save,
             patch(
-                "app.main.database.clear_tariff_config", new_callable=AsyncMock, return_value=True, create=True
+                "app.main.database.clear_tariff_config", new_callable=AsyncMock, return_value={"status": "cleared"}
             ) as clear,
             patch("app.main.database.get_config", new_callable=AsyncMock, side_effect=[{price_key: "0.25"}, data]),
         ):
             resp = client.post("/api/config", json={"data": data})
         assert resp.status_code == 200
         assert resp.json() == {"status": "cleared"}
-        clear.assert_awaited_once_with(data)
+        clear.assert_awaited_once_with(data, None)
         save.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("canonical", "legacy", "saved_currency", "seen_price", "seen_currency", "expected_status"),
+        [
+            ("", "", "", "", "", "saved"),
+            ("0.25", "", "EUR", "", "", "conflict"),
+            ("0.25", "", "GBP", "", "GBP", "conflict"),
+            ("", "0.25", "GBP", "", "GBP", "conflict"),
+            ("0.25", "", "USD", "0.25", "GBP", "conflict"),
+            ("", "0.25", "GBP", "0.25", "GBP", "cleared"),
+            ("0.25", "0.50", "GBP", "0.25", "GBP", "cleared"),
+        ],
+    )
+    @pytest.mark.asyncio
+    async def test_a_clear_compares_the_tariff_the_tab_saw(
+        self, tmp_path, monkeypatch, canonical, legacy, saved_currency, seen_price, seen_currency, expected_status
+    ):
+        from app import database
+
+        monkeypatch.setattr(database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(database, "DB_PATH", tmp_path / "config.db")
+        settings = {
+            "power_price_per_kwh": canonical,
+            "electricity_price_per_kwh": legacy,
+            "power_currency": saved_currency,
+        }
+        try:
+            await database.init_db()
+            await database.set_config_bulk(settings)
+            before = await database.get_config()
+            # A rejected clear must leave the tariff's timestamps alone as well.
+            db = await database._get_db()
+            await db.execute("UPDATE config SET updated_at = '2020-01-01 00:00:00'")
+            await db.commit()
+            stamps = await database.get_config_updated_at()
+            data = {}
+            if seen_price or seen_currency:
+                data = {"power_price_per_kwh": "", "electricity_price_per_kwh": "", "power_currency": "EUR"}
+            with _auth_owner():
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as session:
+                    response = await session.post(
+                        "/api/config",
+                        json={"data": data, "expected_tariff": {"price": seen_price, "currency": seen_currency}},
+                    )
+
+            assert response.status_code == 200
+            if expected_status == "conflict":
+                assert response.json() == {
+                    "status": "conflict",
+                    "power_price_per_kwh": canonical or legacy,
+                    "power_currency": saved_currency,
+                }
+                assert await database.get_config() == before
+                assert await database.get_config_updated_at() == stamps
+            else:
+                assert response.json() == {"status": expected_status}
+                assert await database.get_config() == before | data
+                if not data:
+                    assert await database.get_config_updated_at() == stamps
+        finally:
+            await database.close_shared()
+
+    @pytest.mark.asyncio
+    async def test_concurrent_clears_report_an_actual_clear_only_once(self, tmp_path, monkeypatch):
+        import aiosqlite
+
+        from app import database
+
+        monkeypatch.setattr(database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(database, "DB_PATH", tmp_path / "config.db")
+        try:
+            await database.init_db()
+            await database.set_config("electricity_price_per_kwh", "0.25")
+
+            execute = aiosqlite.Connection._execute
+            read_started = asyncio.Event()
+            competing_write = asyncio.Event()
+
+            async def overlap_reads(conn, operation, *args, **kwargs):
+                sql = args[0] if operation.__name__ == "execute" and args else ""
+                if sql == "BEGIN IMMEDIATE" and read_started.is_set():
+                    # The second request has reached the write lock. Let the first commit.
+                    competing_write.set()
+                result = await execute(conn, operation, *args, **kwargs)
+                if "FROM config WHERE key IN" in sql:
+                    if read_started.is_set():
+                        # Without the lock, both statements can see the old price.
+                        competing_write.set()
+                    else:
+                        read_started.set()
+                        await competing_write.wait()
+                return result
+
+            monkeypatch.setattr(aiosqlite.Connection, "_execute", overlap_reads)
+            data = {"power_price_per_kwh": "", "electricity_price_per_kwh": "", "power_currency": "EUR"}
+            with _auth_owner():
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as session:
+                    first = asyncio.create_task(session.post("/api/config", json={"data": data}))
+                    try:
+                        await asyncio.wait_for(read_started.wait(), timeout=10)
+                        responses = await asyncio.wait_for(
+                            asyncio.gather(first, session.post("/api/config", json={"data": data})), timeout=10
+                        )
+                    finally:
+                        competing_write.set()
+                        await asyncio.gather(first, return_exceptions=True)
+
+            assert [response.status_code for response in responses] == [200, 200]
+            assert [response.json() for response in responses] == [{"status": "cleared"}, {"status": "saved"}]
+        finally:
+            await database.close_shared()
 
     def test_api_set_config(self, client):
         with (

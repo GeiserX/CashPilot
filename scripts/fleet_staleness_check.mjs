@@ -669,81 +669,188 @@ await tariffOwner.save();
 check('a save after that refresh leaves the stored rent', !('worker_rig_rent' in tariffOwner.posts.at(-1))
   && tariffOwner.stored.rent === '50', JSON.stringify(tariffOwner.posts.at(-1)));
 
-// Running costs: a currency alone saves, so a VPS owner can set it with no kWh price.
-function powerSettingsFixture(price, currency, stored = '', badInput = false, storedOnServer = stored) {
+// Exercise the real tariff handlers and their shared Fleet reload path.
+const powerSettingsSource = html.slice(
+  html.indexOf('  // The tariff the running-costs card needs'),
+  html.indexOf("  document.getElementById('power-save').addEventListener"),
+);
+function powerSettingsFixture(config = {}, {savedResponse = false} = {}) {
   const posts = [], toasts = [];
-  let reloads = 0;
+  const counts = {economics: 0, boxes: 0, config: 0};
   const fields = {
-    'power-price': {value: price, dataset: {stored}, validity: {badInput}},
-    'power-currency': {value: currency, dataset: {stored: 'EUR'}},
+    'power-price': {value: '', dataset: {}, validity: {badInput: false}},
+    'power-currency': {value: '', dataset: {}},
   };
-  let serverPrice = storedOnServer;
+  const currentPrice = () => config.power_price_per_kwh || config.electricity_price_per_kwh || '';
+  let pendingRequest;
   const CPstub = {
     api: async (path, options) => {
-      if (!options) return {power_price_per_kwh: serverPrice, power_currency: serverPrice ? 'EUR' : ''};
-      const data = options.body.data;
+      if (path !== '/api/config') return {};
+      if (pendingRequest) {
+        const pause = pendingRequest;
+        pendingRequest = null;
+        pause.started();
+        await pause.resume;
+      }
+      if (!options) {
+        counts.config++;
+        return {...config};
+      }
+      const {data, expected_tariff: expected} = options.body;
       posts.push(data);
-      const priceWasCleared = Boolean(serverPrice) && data.power_price_per_kwh === '';
-      if ('power_price_per_kwh' in data) serverPrice = data.power_price_per_kwh;
-      return {status: priceWasCleared ? 'cleared' : 'saved'};
+      const price = currentPrice();
+      const currency = config.power_currency || '';
+      if (!savedResponse && expected && (expected.price !== price || expected.currency !== currency)) {
+        return {status: 'conflict', power_price_per_kwh: price, power_currency: currency};
+      }
+      Object.assign(config, data);
+      const cleared = price && data.power_price_per_kwh === '' && data.electricity_price_per_kwh === '';
+      return {status: !savedResponse && cleared ? 'cleared' : 'saved'};
     },
     toast: (message, kind) => toasts.push([message, kind]),
   };
-  const save = new Function('document', 'CP', 'loadFleet', 'loadFleetEconomics',
-    'return ' + 'async ' + extract('savePowerSettings') + ';')(
-    {getElementById: id => fields[id]}, CPstub, () => { reloads++; }, () => { reloads++; });
-  return {save, fields, posts, toasts, serverPrice: () => serverPrice, reloads: () => reloads};
+  const {loadPowerSettings: load, savePowerSettings: save} = new Function(
+    'document', 'CP', 'renderWorkers', 'loadFleetEconomics',
+    [fleetSource, powerSettingsSource, 'return {loadPowerSettings, savePowerSettings};'].join('\n'),
+  )({getElementById: id => fields[id] ?? {style: {}}}, CPstub,
+    () => { counts.boxes++; }, () => { counts.economics++; });
+  const price = fields['power-price'];
+  const currency = fields['power-currency'];
+  const edit = (amount, code) => {
+    price.value = amount;
+    currency.value = code;
+  };
+  const holdNextRequest = () => {
+    let started, release;
+    const ready = new Promise(resolve => { started = resolve; });
+    const resume = new Promise(resolve => { release = resolve; });
+    pendingRequest = {started, resume};
+    return {ready, release};
+  };
+  const flush = () => new Promise(resolve => setImmediate(resolve));
+  const details = () => JSON.stringify({config, posts, fields, toasts, counts});
+  return {load, save, edit, price, currency, config, posts, toasts, currentPrice, counts, holdNextRequest, flush, details};
 }
-const currencyOnly = powerSettingsFixture('', 'gbp');
+
+const currencyOnly = powerSettingsFixture();
+await currencyOnly.load();
+currencyOnly.edit('', 'gbp');
 await currencyOnly.save();
-check('a currency saves without a kWh price', currencyOnly.posts[0]?.power_currency === 'GBP'
-  && currencyOnly.serverPrice() === ''
-  && currencyOnly.reloads() === 2, JSON.stringify(currencyOnly.posts));
-const nothing = powerSettingsFixture('', '');
+await currencyOnly.flush();
+check('a currency saves without a kWh price', currencyOnly.config.power_currency === 'GBP'
+  && currencyOnly.currentPrice() === '' && currencyOnly.toasts[0]?.[0] === t('fleet.costs.currency_saved'),
+  currencyOnly.details());
+
+const nothing = powerSettingsFixture();
+await nothing.load();
 await nothing.save();
-check('an empty price and currency still asks for a price', nothing.posts.length === 0
-  && nothing.toasts[0]?.[0] === t('fleet.costs.enter_price'), JSON.stringify(nothing.toasts));
-const staleBlank = powerSettingsFixture('', '', '', false, '0.25');
+check('an empty price and currency still asks for a price',
+  nothing.toasts[0]?.[0] === t('fleet.costs.enter_price') && !nothing.config.power_currency, nothing.details());
+
+const legacy = powerSettingsFixture({power_price_per_kwh: '', electricity_price_per_kwh: '0.25', power_currency: 'GBP'});
+await legacy.load();
+check('a blank canonical tariff shows the active legacy price',
+  legacy.price.value === '0.25' && legacy.currency.value === 'GBP', legacy.details());
+
+const staleTariff = powerSettingsFixture({power_currency: 'GBP'});
+await staleTariff.load();
+staleTariff.config.power_price_per_kwh = '0.25';
+await staleTariff.save();
+await staleTariff.flush();
+check('a stale tab with unchanged currency leaves the price saved by another tab',
+  staleTariff.currentPrice() === '0.25' && staleTariff.price.value === '0.25' && staleTariff.currency.value === 'GBP'
+  && staleTariff.toasts[0]?.[0] === t('fleet.costs.already_saved'), staleTariff.details());
+
+const staleBlank = powerSettingsFixture();
+await staleBlank.load();
+Object.assign(staleBlank.config, {power_price_per_kwh: '0.25', power_currency: 'EUR'});
 await staleBlank.save();
-check('a blank stale tab loads a tariff saved by another tab instead of clearing it',
-  staleBlank.posts.length === 0 && staleBlank.fields['power-price'].value === '0.25'
-  && staleBlank.fields['power-price'].dataset.stored === '0.25'
-  && staleBlank.fields['power-currency'].value === 'EUR'
-  && staleBlank.toasts[0]?.[0] === t('fleet.costs.already_saved'),
-  JSON.stringify({posts: staleBlank.posts, fields: staleBlank.fields, toasts: staleBlank.toasts}));
-const priceOnly = powerSettingsFixture('0.2', '');
+await staleBlank.flush();
+check('a blank stale tab shows the other tab’s price and currency',
+  staleBlank.price.value === '0.25' && staleBlank.currency.value === 'EUR'
+  && staleBlank.toasts[0]?.[0] === t('fleet.costs.already_saved'), staleBlank.details());
+check('a tariff conflict reloads Boxes and economics once and uses the POST response for the tariff',
+  staleBlank.counts.boxes === 1 && staleBlank.counts.economics === 1 && staleBlank.counts.config === 1,
+  staleBlank.details());
+
+const slowConflict = powerSettingsFixture();
+await slowConflict.load();
+Object.assign(slowConflict.config, {power_price_per_kwh: '0.25', power_currency: 'EUR'});
+const conflictRequest = slowConflict.holdNextRequest();
+const conflictSave = slowConflict.save();
+await conflictRequest.ready;
+slowConflict.edit('0.31', 'USD');
+conflictRequest.release();
+await conflictSave;
+await slowConflict.flush();
+check('a slow conflict leaves both fields of a newer draft in place',
+  slowConflict.price.value === '0.31' && slowConflict.currency.value === 'USD'
+  && slowConflict.toasts[0]?.[0] === t('fleet.costs.tariff_changed_draft'), slowConflict.details());
+await slowConflict.load();
+check('the normal config refresh also leaves the draft in place',
+  slowConflict.price.value === '0.31' && slowConflict.currency.value === 'USD', slowConflict.details());
+slowConflict.edit('', '');
+await slowConflict.save();
+check('a conflict response hidden by a draft does not count as a tariff the tab saw',
+  slowConflict.currentPrice() === '0.25' && slowConflict.price.value === '0.25', slowConflict.details());
+
+const priceOnly = powerSettingsFixture();
+await priceOnly.load();
+priceOnly.edit('0.2', '');
 await priceOnly.save();
-check('a price with no currency is still read as EUR', priceOnly.posts[0]?.power_currency === 'EUR'
-  && priceOnly.posts[0]?.power_price_per_kwh === '0.2', JSON.stringify(priceOnly.posts));
-check('a price save reloads the Boxes rows too, so new rents get the new label', priceOnly.reloads() === 2,
-  String(priceOnly.reloads()));
-const emptied = powerSettingsFixture('', 'gbp', '0.25');
+await priceOnly.flush();
+check('a price with no currency is still read as EUR', priceOnly.config.power_currency === 'EUR'
+  && priceOnly.currentPrice() === '0.2', priceOnly.details());
+check('a price save reloads Boxes and economics once', priceOnly.counts.boxes === 1 && priceOnly.counts.economics === 1,
+  priceOnly.details());
+
+const emptied = powerSettingsFixture({electricity_price_per_kwh: '0.25', power_currency: 'GBP'});
+await emptied.load();
+emptied.edit('', 'GBP');
 await emptied.save();
-check('emptying a stored price removes it, so the old number is never read in the new currency',
-  JSON.stringify(emptied.posts) === '[{"power_currency":"GBP","power_price_per_kwh":"","electricity_price_per_kwh":""}]'
-  && emptied.toasts[0]?.[0] === t('fleet.costs.price_cleared'), JSON.stringify({posts: emptied.posts, toasts: emptied.toasts}));
-const switchedCurrency = powerSettingsFixture('0.25', 'gbp', '0.25');
+check('emptying a stored price clears both keys and reports an actual clear',
+  emptied.config.power_price_per_kwh === '' && emptied.config.electricity_price_per_kwh === ''
+  && emptied.toasts[0]?.[0] === t('fleet.costs.price_cleared'), emptied.details());
+
+const switchedCurrency = powerSettingsFixture({power_price_per_kwh: '0.25', power_currency: 'EUR'});
+await switchedCurrency.load();
+switchedCurrency.edit('0.25', 'gbp');
 await switchedCurrency.save();
 check('changing only the tariff currency clears the price and says so',
-  switchedCurrency.serverPrice() === '' && switchedCurrency.fields['power-price'].value === ''
-  && switchedCurrency.toasts[0]?.[0] === t('fleet.costs.price_cleared'),
-  JSON.stringify({posts: switchedCurrency.posts, toasts: switchedCurrency.toasts}));
-const staleTariff = powerSettingsFixture('', 'gbp', '', false, '0.25');
-await staleTariff.save();
-check('an empty tariff field clears a price saved by another tab and says so',
-  staleTariff.serverPrice() === '' && staleTariff.toasts[0]?.[0] === t('fleet.costs.price_cleared'),
-  JSON.stringify({posts: staleTariff.posts, toasts: staleTariff.toasts}));
-const editedTariff = powerSettingsFixture('0.30', 'gbp', '0.25');
-await editedTariff.save();
+  switchedCurrency.currentPrice() === '' && switchedCurrency.price.value === ''
+  && switchedCurrency.toasts[0]?.[0] === t('fleet.costs.price_cleared'), switchedCurrency.details());
+
+const alreadyCleared = powerSettingsFixture({power_price_per_kwh: '0.25', power_currency: 'GBP'}, {savedResponse: true});
+await alreadyCleared.load();
+alreadyCleared.config.power_price_per_kwh = '';
+alreadyCleared.edit('', 'GBP');
+await alreadyCleared.save();
+check('a saved response cannot report a clear even if the tab previously saw a price',
+  alreadyCleared.toasts[0]?.[0] === t('fleet.costs.currency_saved'), alreadyCleared.details());
+
+const editedTariff = powerSettingsFixture({power_price_per_kwh: '0.25', power_currency: 'EUR'});
+await editedTariff.load();
+editedTariff.edit('0.30', 'gbp');
+const saveRequest = editedTariff.holdNextRequest();
+const tariffSave = editedTariff.save();
+await saveRequest.ready;
+editedTariff.edit('0.31', 'USD');
+saveRequest.release();
+await tariffSave;
+await editedTariff.flush();
 check('changing both tariff fields saves the new price and currency',
-  editedTariff.serverPrice() === '0.3' && editedTariff.posts[0]?.power_currency === 'GBP'
-  && editedTariff.toasts[0]?.[0] === t('fleet.costs.saved'), JSON.stringify(editedTariff.posts));
-const malformed = powerSettingsFixture('', 'gbp', '0.25', true);
+  editedTariff.currentPrice() === '0.3' && editedTariff.config.power_currency === 'GBP'
+  && editedTariff.toasts[0]?.[0] === t('fleet.costs.saved'), editedTariff.details());
+check('a slow successful save leaves both fields of a newer draft in place',
+  editedTariff.price.value === '0.31' && editedTariff.currency.value === 'USD', editedTariff.details());
+
+const malformed = powerSettingsFixture({power_price_per_kwh: '0.25', power_currency: 'GBP'});
+await malformed.load();
+malformed.edit('', 'GBP');
+malformed.price.validity.badInput = true;
 await malformed.save();
-check('a malformed price is refused, never taken as an emptied price', malformed.posts.length === 0
-  && malformed.toasts[0]?.[0] === t('fleet.costs.bad_price'), JSON.stringify({posts: malformed.posts, toasts: malformed.toasts}));
-check('a currency-only save with no stored price says to enter one',
-  currencyOnly.toasts[0]?.[0] === t('fleet.costs.currency_saved'), JSON.stringify(currencyOnly.toasts));
+check('a malformed price is refused', malformed.posts.length === 0
+  && malformed.toasts[0]?.[0] === t('fleet.costs.bad_price'), malformed.details());
 
 const viewerPower = workerPowerFixture(false);
 await viewerPower.refresh();

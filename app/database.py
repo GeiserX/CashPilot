@@ -2399,11 +2399,11 @@ async def set_config_bulk(data: dict[str, str]) -> None:
         await db.close()
 
 
-async def clear_tariff_config(data: dict[str, str]) -> bool:
-    """Write a tariff-clearing update and report whether it removed a price.
+async def clear_tariff_config(data: dict[str, str], expected: dict[str, str] | None = None) -> dict[str, str]:
+    """Compare and clear a tariff under the same write lock.
 
-    The read and write hold one write transaction on their own connection, so
-    another tab's save cannot land between them and make the answer stale.
+    A Fleet tab supplies the price and currency it saw. An update without
+    that precondition still reports whether it removed a price.
     """
     pairs = [(k, encrypt_value(v) if _is_secret_key(k) else v) for k, v in data.items()]
     DB_DIR.mkdir(parents=True, exist_ok=True)
@@ -2411,16 +2411,21 @@ async def clear_tariff_config(data: dict[str, str]) -> bool:
         await db.execute("BEGIN IMMEDIATE")
         try:
             cursor = await db.execute(
-                "SELECT value FROM config WHERE key IN (?, ?)",
-                ("power_price_per_kwh", "electricity_price_per_kwh"),
+                "SELECT key, value FROM config WHERE key IN (?, ?, ?)",
+                ("power_price_per_kwh", "electricity_price_per_kwh", "power_currency"),
             )
-            had_price = any(row[0] for row in await cursor.fetchall())
+            stored = dict(await cursor.fetchall())
+            price = stored.get("power_price_per_kwh") or stored.get("electricity_price_per_kwh") or ""
+            currency = stored.get("power_currency") or ""
+            if expected is not None and expected != {"price": price, "currency": currency}:
+                await db.rollback()
+                return {"status": "conflict", "power_price_per_kwh": price, "power_currency": currency}
             await db.executemany(
                 "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))",
                 pairs,
             )
             await db.commit()
-            return had_price
+            return {"status": "cleared" if price and pairs else "saved"}
         except BaseException:
             await db.rollback()
             raise

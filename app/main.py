@@ -13395,8 +13395,14 @@ async def api_get_config(request: Request) -> dict[str, Any]:
     return await database.get_config_masked()
 
 
+class ExpectedTariff(BaseModel):
+    price: str
+    currency: str
+
+
 class ConfigUpdate(BaseModel):
     data: dict[str, str]
+    expected_tariff: ExpectedTariff | None = None
 
 
 def _sanitize_credential(value: str) -> str:
@@ -13443,8 +13449,13 @@ async def api_set_config(
     _refuse_heat_without_months(sanitized, before)
     tariff_keys = ("power_price_per_kwh", "electricity_price_per_kwh")
     clears_tariff = all(sanitized.get(key) == "" for key in tariff_keys)
-    price_cleared = await database.clear_tariff_config(sanitized) if clears_tariff else False
-    if not clears_tariff:
+    expected = body.expected_tariff.model_dump() if body.expected_tariff is not None else None
+    response = {"status": "saved"}
+    if clears_tariff or (expected is not None and not sanitized):
+        response = await database.clear_tariff_config(sanitized, expected)
+        if response["status"] == "conflict" or not sanitized:
+            return response
+    else:
         await database.set_config_bulk(sanitized)
     # Settings posts every prefilled field on the page, so a removed service's
     # unchanged email would bring it back as "balance only". A value that
@@ -13500,7 +13511,7 @@ async def api_set_config(
             await database.save_deployment(slug=slug, container_id="", status="external")
             logger.info("Tracking %s from stored credentials (no container deployed by CashPilot)", slug)
 
-    return {"status": "cleared" if price_cleared else "saved"}
+    return response
 
 
 @app.delete("/api/config/{slug}")

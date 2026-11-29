@@ -7384,7 +7384,7 @@
     "source": "36f9d8d2c7c0"
   },
   "fleet.costs.already_saved": {
-    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "text": "The electricity tariff changed in another tab. The current settings are shown here.",
     "source": "000000000000"
   },
   "fleet.costs.bad_price": {
@@ -7418,6 +7418,10 @@
   "fleet.costs.saved": {
     "text": "전기 요금이 저장되었습니다",
     "source": "0e25998ce544"
+  },
+  "fleet.costs.tariff_changed_draft": {
+    "text": "The electricity tariff changed in another tab. Your draft is still here.",
+    "source": "000000000000"
   },
   "fleet.costs.title": {
     "text": "운영 비용",
