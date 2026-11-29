@@ -5627,6 +5627,7 @@ const CP = (() => {
       rows = await api('/api/credentials/health');
     } catch (err) {
       if (read !== _healthReads) return;
+      markCollectorExpiry([]);
       // Leave it hidden. An empty "Credential health" heading would read as
       // "nothing is configured", which is a different and reassuring claim.
       console.warn('Could not load credential health:', err);
@@ -5637,6 +5638,7 @@ const CP = (() => {
     const indexLink = document.getElementById('credential-health-link');
     if (!Array.isArray(rows) || !rows.length) {
       card.style.display = 'none';
+      markCollectorExpiry([]);
       if (indexLink) indexLink.hidden = true;
       settingsNote('health', []);
       return;
@@ -5707,7 +5709,8 @@ const CP = (() => {
     const coll = s.collectors;
     if (coll) {
       const states = coll.meta.map(col => ({ col, state: collectorState(col, coll.config) }));
-      const set = states.filter(x => x.state === 'configured').length;
+      // The same rule as the list's "Set up" group, so the two never disagree.
+      const set = coll.meta.filter(col => collectorInSetUp(col, coll.config)).length;
       const partial = states.filter(x => x.state === 'partial');
       if (partial.length) {
         say('set-collection', t('app.set.idx.coll_partial', { n: partial.length }), 'warn');
@@ -5735,13 +5738,30 @@ const CP = (() => {
     const flagged = new Set((Array.isArray(s.health) ? s.health : [])
       .filter(r => r.status === 'likely_expired' || r.status === 'expiring_soon').map(r => r.service));
     if (alerts) {
+      // The bell counts every alert, so each one is a row here. A collector
+      // whose login the health card flags is that card's row; everything this
+      // page cannot fix is counted in one row that opens the dashboard.
       const list = alerts.alerts || [];
-      // The whole run failed: no one collector to open.
-      if (list.some(a => a.platform === 'collection')) {
+      const kindOf = a => a.kind || 'collector';
+      const runFailed = a => a.platform === 'collection';
+      const collectorFailed = a => kindOf(a) === 'collector' && !runFailed(a) && cards.has(a.platform);
+      const disabled = a => kindOf(a) === 'account_disabled';
+      if (list.some(runFailed)) {
         rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.run_failed'),
           why: t('app.set.attn.run_failed_why'), label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
       }
-      const failing = list.filter(a => (a.kind || 'collector') === 'collector' && cards.has(a.platform) && !flagged.has(a.platform));
+      const off = list.filter(disabled);
+      if (off.length) {
+        rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.disabled', { n: off.length }),
+          why: t('app.set.attn.disabled_why', { names: joinAnd(off.map(a => _collectorNames[a.platform] || a.platform)) }),
+          label: t('app.es.open_dashboard'), href: '/' });
+      }
+      const elsewhere = list.filter(a => !runFailed(a) && !collectorFailed(a) && !disabled(a));
+      if (elsewhere.length) {
+        rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.elsewhere', { n: elsewhere.length }),
+          why: t('app.set.attn.elsewhere_why'), label: t('app.es.open_dashboard'), href: '/' });
+      }
+      const failing = list.filter(a => collectorFailed(a) && !flagged.has(a.platform));
       if (failing.length) {
         const names = joinAnd(failing.map(a => _collectorNames[a.platform] || a.platform));
         rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_failed', { n: failing.length }),
@@ -5761,9 +5781,11 @@ const CP = (() => {
     if (Array.isArray(health) && health.length) {
       const expired = health.filter(r => r.status === 'likely_expired');
       const soon = health.filter(r => r.status === 'expiring_soon');
-      if (expired.length) say('credential-health-card', t('app.set.idx.health_expired', { n: expired.length }), 'fail');
-      else if (soon.length) say('credential-health-card', t('app.set.idx.health_soon', { n: soon.length }), 'warn');
-      else say('credential-health-card', t('app.set.idx.health', { n: health.length }), 'ok');
+      // Logins, not fields: an email and a password are one login, as in the rows below.
+      const loginCount = list => new Set(list.map(r => r.service)).size;
+      if (expired.length) say('credential-health-card', t('app.set.idx.health_expired', { n: loginCount(expired) }), 'fail');
+      else if (soon.length) say('credential-health-card', t('app.set.idx.health_soon', { n: loginCount(soon) }), 'warn');
+      else say('credential-health-card', t('app.set.idx.health', { n: loginCount(health) }), 'ok');
       // One row per login, not per field: an email and a password the provider
       // turned down are one thing to fix.
       const logins = new Map();
@@ -5807,14 +5829,19 @@ const CP = (() => {
       } else if (key.removable) {
         say('set-key', t('app.set.key.copy_left'), 'warn');
         rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.key_copy'),
-          why: t('app.set.attn.key_why'), label: t('app.key.remove_copy'), href: '#set-key' });
+          why: t('app.set.attn.key_why'), label: t('app.set.attn.key_open'), href: '#set-key' });
       } else if (key.source === 'data' || key.file_inside) {
         say('set-key', t('app.set.key.data'), 'warn');
         rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.key_data'),
           why: t('app.set.attn.key_why'), label: t('app.set.attn.key_do'), href: '#set-key', run: 'openEncryptionKeyMove' });
-      } else {
+      } else if (key.data_copy === 'different') {
         // The key comes from outside, and an older, different file is still in the folder.
         say('set-key', t('app.set.key.old_left'));
+      } else if (key.data_copy === 'same') {
+        say('set-key', t('app.set.key.copy_left'), 'warn');
+      } else {
+        // No claim the server did not make: the key card says the rest.
+        say('set-key', t('app.set.key.see'));
       }
     }
 
@@ -5832,7 +5859,7 @@ const CP = (() => {
       } else if (c.total) {
         fine.push(t('app.es.chip', { n: c.inFile, total: c.total }));
       }
-      // Only a Docker box can be updated into reporting; a phone or a Desktop never reports this.
+      // Only a Docker box is updated from About. A Desktop updates itself, and a phone never reports this.
       const old = es.filter(r => (r.kind || 'docker') === 'docker' && !r.mode);
       if (old.length) {
         rows.push({ tone: 'unknown', tag: t('app.set.tag.old'), what: t('app.set.attn.old', { n: old.length }),
@@ -5937,6 +5964,14 @@ const CP = (() => {
     });
     const bar = document.getElementById('idx-bar-count');
     if (bar) bar.textContent = attn.text;
+    // "Last collection" over the collectors only once one is set up to run.
+    const last = document.getElementById('collector-last');
+    if (last) {
+      const a = _settings.alerts;
+      const c = _settings.collectors;
+      const anySetUp = !!(c && c.meta.some(col => collectorInSetUp(col, c.config)));
+      last.textContent = a && anySetUp ? (a.collected ? settingsAgo(a.last_run_age_seconds) : t('app.set.coll.never')) : '';
+    }
   }
 
   // The index: which section is on screen, and the Sections bar under 1100 px.
@@ -6071,18 +6106,24 @@ const CP = (() => {
       //
       // Every other loader here writes a reason into its own container; this
       // one was the outlier.
-      settingsPanelsFailed(err);
-      settingsNote('collectors', null);
-      settingsNote('health', null);
+      //
+      // A newer collectors refresh has drawn since this load started: its
+      // cards and notes stand, and only the environment panel gets the error.
+      if (collectorsRead === _collectorReads) {
+        settingsPanelsFailed(err);
+        settingsNote('collectors', null);
+        settingsNote('health', null);
+      } else {
+        const env = document.getElementById('env-vars-container');
+        if (env) env.innerHTML = `<p class="text-fail">${escapeHtml(settingsLoadFailureMessage(err))}</p>`;
+      }
     }
   }
 
   // "Last collection 12 min ago", from the endpoint the bell already polls.
   async function loadCollectionAge() {
-    const el = document.getElementById('collector-last');
     try {
       const payload = await api('/api/collector-alerts');
-      if (el) el.textContent = payload.collected ? settingsAgo(payload.last_run_age_seconds) : t('app.set.coll.never');
       settingsNote('alerts', payload);
     } catch (err) {
       settingsNote('alerts', null);
@@ -6547,9 +6588,15 @@ const CP = (() => {
       let what;
       let stepsOffered = false;
       if (mode === 'phone') what = `<span>${escapeHtml(t('app.es.do.phone'))}</span>`;
-      // A Desktop updates itself, not from the About card.
-      else if (mode === 'old' && kind === 'desktop') what = `<span>${escapeHtml(t('app.es.do.desktop'))}</span>`;
-      else if (mode === 'old') what = `<div class="grp"><span>${escapeHtml(t('app.es.do.update_worker'))}</span>${updates}</div>`;
+      // A Desktop has no compose file and no worker image: it turns the mode on
+      // in its own settings, and gets a missing start program with an update.
+      else if (kind === 'desktop') {
+        if (mode === 'file' && counted && inConfig === 0) what = `<span class="text-ok">${escapeHtml(t('app.es.do.nothing'))}</span>`;
+        else if (mode === 'file' && counted) what = `<span>${escapeHtml(t('app.es.do.desktop_redeploy', { n: inConfig }))}</span>`;
+        else if (mode === 'file') what = `<span>${escapeHtml(t('app.es.do.file_on'))}</span>`;
+        else if (mode === 'env') what = `<span>${escapeHtml(t('app.es.do.desktop_env'))}</span>`;
+        else what = `<span>${escapeHtml(t('app.es.do.desktop'))}</span>`;
+      } else if (mode === 'old') what = `<div class="grp"><span>${escapeHtml(t('app.es.do.update_worker'))}</span>${updates}</div>`;
       else if (mode === 'unavailable') what = `<div class="grp"><span>${escapeHtml(t('app.es.do.image'))}</span>${updates}</div>`;
       else if (mode === 'file' && counted && inConfig === 0) what = `<span class="text-ok">${escapeHtml(t('app.es.do.nothing'))}</span>`;
       // On, but the box does not count its earners: nothing more to say about them.
@@ -7179,8 +7226,21 @@ const CP = (() => {
   // The list shown now, for a refresh whose list did not load.
   let _collectorMeta = null;
 
-  // opts.skip: the cards just saved or cleared, which show what is stored now.
-  function renderCollectors(meta, config, opts = {}) {
+  // What each input held when its card was saved or cleared, by config key.
+  // The redraw shows the stored value for an input that still holds it, and
+  // keeps an edit made after the save. A secret the server keeps comes back
+  // empty, so a saved secret never stays on screen. A save that fails forgets
+  // its card again, so what was typed survives the next redraw.
+  const _collectorSaved = new Map();
+  function noteSavedCard(slug) {
+    const scope = slug && document.getElementById(`collector-${slug}`);
+    if (!scope) return [];
+    const inputs = Array.from(scope.querySelectorAll('.collector-input'));
+    inputs.forEach(input => _collectorSaved.set(input.dataset.config, input.value));
+    return inputs.map(input => input.dataset.config);
+  }
+
+  function renderCollectors(meta, config) {
     const container = document.getElementById('collectors-container');
     if (!container) return;
     _collectorNames = Object.fromEntries((meta || []).map(col => [col.slug, col.name]));
@@ -7200,10 +7260,10 @@ const CP = (() => {
     }
     // What was typed and opened, so redrawing after a save of one card keeps
     // the others as the person left them.
-    const skips = [].concat(opts.skip || []);
     const typed = {};
     container.querySelectorAll('.collector-input').forEach(input => {
-      if (skips.some(slug => input.closest(`#collector-${CSS.escape(slug)}`))) return;
+      const key = input.dataset.config;
+      if (_collectorSaved.has(key) && _collectorSaved.get(key) === input.value) return;
       if (input.value !== input.defaultValue) typed[input.dataset.config] = input.value;
     });
     const opened = new Set(Array.from(container.querySelectorAll('details[open][id]'), d => d.id));
@@ -7246,22 +7306,19 @@ const CP = (() => {
   // Each refresh is numbered when it is sent, and only the newest one draws.
   // An older answer drawn last would put back values the person already
   // replaced, and saving that card again would send them to the server. The
-  // cards that a dropped refresh was for still show what is stored now.
+  // saves that a dropped refresh was for are still in _collectorSaved.
   let _collectorReads = 0;
-  const _collectorSkips = new Set();
   function drawCollectors(meta, config) {
-    const skips = [..._collectorSkips];
-    _collectorSkips.clear();
     // A list that did not load on a refresh: keep the one shown, so no card and
     // nothing typed is lost. The error line is for the first load only.
     if (!Array.isArray(meta) && _collectorMeta) toast(settingsLoadFailureMessage(), 'error');
-    renderCollectors(Array.isArray(meta) ? meta : _collectorMeta, config, { skip: skips });
+    renderCollectors(Array.isArray(meta) ? meta : _collectorMeta, config);
+    _collectorSaved.clear();
     loadCredentialHealth();
   }
 
-  async function loadCollectors(skip) {
+  async function loadCollectors() {
     const read = ++_collectorReads;
-    if (skip) _collectorSkips.add(skip);
     try {
       const [config, meta] = await Promise.all([
         api('/api/config'),
@@ -7271,7 +7328,6 @@ const CP = (() => {
       drawCollectors(meta, config);
     } catch (err) {
       if (read !== _collectorReads) return;
-      _collectorSkips.clear();
       // Keep the cards as they are; the save itself already went through.
       toast(settingsLoadFailureMessage(err), 'error');
     }
@@ -7309,12 +7365,15 @@ const CP = (() => {
       return;
     }
 
+    // What the card holds as it is sent: the redraw resets only what is unchanged since.
+    const noted = noteSavedCard(slug);
     try {
       await api('/api/config', { method: 'POST', body: { data } });
       toast(t('app.coll.saved'), 'success');
-      if (document.getElementById('collectors-container')) loadCollectors(slug);
+      if (document.getElementById('collectors-container')) loadCollectors();
       else loadSettings();
     } catch (err) {
+      noted.forEach(key => _collectorSaved.delete(key));
       toast(t('app.save_failed', { error: err.message }), 'error');
     }
   }
@@ -7327,15 +7386,17 @@ const CP = (() => {
       ? await inlineConfirm(foot, { title: t('app.coll.clear_confirm', { name }), ok: t('app.coll.clear') })
       : confirm(t('app.coll.clear_confirm', { name }));
     if (!asked) return;
+    const noted = noteSavedCard(slug);
     try {
       await api(`/api/config/${encodeURIComponent(slug)}`, { method: 'DELETE' });
       toast(t('app.coll.cleared', { name }), 'success');
       // The caller used to close the modal in a second inline call; folded in
       // here so the button declares one action rather than two.
       closeModal('cred-modal');
-      if (document.getElementById('collectors-container')) loadCollectors(slug);
+      if (document.getElementById('collectors-container')) loadCollectors();
       else loadSettings();
     } catch (err) {
+      noted.forEach(key => _collectorSaved.delete(key));
       toast(t('app.coll.clear_failed', { error: err.message }), 'error');
     }
   }

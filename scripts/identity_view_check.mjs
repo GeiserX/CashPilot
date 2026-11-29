@@ -250,7 +250,7 @@ const useFn = slice('function _identityTargetWorker(', '// Exported for the harn
 // --- the Settings list loads even when /api/config fails ----------------------
 // loadIdentities has its own error path; behind the config call it never ran,
 // and the panel said "Loading..." forever.
-const loadSettingsFn = slice('async function loadSettings(', '// --- Device ids (issue #740)');
+const loadSettingsFn = slice('async function loadSettings(', 'async function loadCollectionAge(');
 const settingsCalls = [];
 const stub = name => () => { settingsCalls.push(name); };
 const loadSettings = new Function(
@@ -265,6 +265,7 @@ const loadSettings = new Function(
 await loadSettings();
 check('a failed /api/config still loads the device ids', settingsCalls.includes('identities')
   && settingsCalls.includes('failed'), JSON.stringify(settingsCalls));
+check('loadSettings starts the collection age read', settingsCalls.includes('collection-age'), JSON.stringify(settingsCalls));
 check('a failed /api/config still loads the key and earner credential cards',
   settingsCalls.includes('key') && settingsCalls.includes('earner-secrets'), JSON.stringify(settingsCalls));
 
