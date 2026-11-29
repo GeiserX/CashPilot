@@ -374,6 +374,15 @@ async function main() {
   })()`;
 
   let failures = 0, checked = 0;
+  const fleetControls = await evaluate(`(() => {
+    const meter = getComputedStyle(document.querySelector('#proxy-list [role="meter"]'));
+    const checkbox = getComputedStyle(document.querySelector('label[for="proxy-rotating"]'));
+    return { meterHeight: meter.height, meterOverflow: meter.overflowY, checkboxAlignment: checkbox.alignItems };
+  })()`);
+  const fleetControlsOk = fleetControls.meterHeight === "6px" &&
+    fleetControls.meterOverflow === "visible" && fleetControls.checkboxAlignment === "center";
+  let controlFailures = fleetControlsOk ? 0 : 1;
+  console.log(`${fleetControlsOk ? "ok  " : "FAIL"}  Fleet cap meter and checkbox styles: ${JSON.stringify(fleetControls)}`);
   for (const [page, widths, scope] of PAGES) {
     if (page !== "/fleet") {
       await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -390,6 +399,10 @@ async function main() {
           !!document.querySelector('#collector-unmineable [data-action="saveCollectorCredentials"]') &&
           document.querySelector('#earner-secrets-container').textContent.includes(${JSON.stringify(EARNER_WORKER.worker)})`);
         await evaluate(`document.querySelectorAll('.s-card details').forEach(details => { details.open = true; })`);
+        const meterWidth = await evaluate("document.querySelector('#earner-secrets-container [role=img]')?.getBoundingClientRect().width");
+        const meterOk = meterWidth > 160;
+        if (!meterOk) controlFailures++;
+        console.log(`${meterOk ? "ok  " : "FAIL"}  Settings earner meter width at 1440 px: ${meterWidth}`);
       }
     }
     const theme = await evaluate("document.documentElement.getAttribute('data-theme')");
@@ -457,6 +470,7 @@ async function main() {
   }
 
   console.log(`theme ${THEME}: ${checked} page widths checked, ${rows} boxes on /fleet (${FIXTURE_WORKERS.length} long-name fixtures, one isolation report), ${failures} overflowing`);
+  failures += controlFailures;
   if (THEME === "dark") {
     failures += await checkAlertActions();
   }

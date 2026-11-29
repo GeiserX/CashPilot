@@ -2790,8 +2790,8 @@ body.gate { display: flex; flex-direction: column; }
 .s-card input[type="file"]::file-selector-button { font: inherit; font-size: var(--fs-2); height: 30px; padding: 0 12px; margin-right: 10px; cursor: pointer;
   background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: 2px; }
 .s-card textarea.form-input { height: auto; padding: 8px; font-family: var(--font-mono); font-size: var(--fs-2); width: 100%; max-width: 680px; margin-top: 6px; }
-.check { display: inline-flex; align-items: flex-start; gap: 8px; font-size: var(--fs-2); color: var(--text-secondary); }
-.check input { margin-top: 4px; }
+.s-card .check { display: inline-flex; align-items: flex-start; gap: 8px; font-size: var(--fs-2); color: var(--text-secondary); }
+.s-card .check input { margin-top: 4px; }
 .status-line { font-size: var(--fs-2); color: var(--text-muted); }
 .status-line:empty, .s-card .text-fail:empty { display: none; }
 
@@ -2804,8 +2804,8 @@ body.gate { display: flex; flex-direction: column; }
 .meter-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; margin-bottom: 6px; }
 .meter-fig { font-family: var(--font-mono); font-size: var(--fs-figure); font-weight: 500; line-height: 1; }
 .meter-fig small { font-family: var(--font-ui); font-size: var(--fs-3); color: var(--text-secondary); font-weight: 400; margin-left: 6px; }
-.meter { display: flex; height: 8px; background: var(--bg-input); border: 1px solid var(--border-light); overflow: hidden; max-width: 680px; }
-.meter span { display: block; height: 100%; }
+.earner-meter { display: flex; height: 8px; background: var(--bg-input); border: 1px solid var(--border-light); overflow: hidden; max-width: 680px; }
+.earner-meter span { display: block; height: 100%; }
 .m-file { background: var(--success); } .m-env { background: var(--warning); }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 6px 0 14px; font-size: var(--fs-2); color: var(--text-secondary); }
 .legend span { display: inline-flex; align-items: center; gap: 7px; }

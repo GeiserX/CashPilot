@@ -6683,7 +6683,7 @@ const CP = (() => {
     const pct = n => (c.total ? Math.round((n / c.total) * 1000) / 10 : 0);
     const meter = c.total ? `
       <div class="meter-top"><div class="meter-fig"${c.inConfig ? '' : ' style="color:var(--success)"'}>${c.inFile} <small>${escapeHtml(t('app.es.meter_of', { total: c.total }))}</small></div></div>
-      <div class="meter" role="img" aria-label="${escapeHtml(t('app.es.meter_aria', { file: c.inFile, config: c.inConfig }))}"><span class="m-file" style="width:${pct(c.inFile)}%"></span><span class="m-env" style="width:${pct(c.inConfig)}%"></span></div>
+      <div class="earner-meter" role="img" aria-label="${escapeHtml(t('app.es.meter_aria', { file: c.inFile, config: c.inConfig }))}"><span class="m-file" style="width:${pct(c.inFile)}%"></span><span class="m-env" style="width:${pct(c.inConfig)}%"></span></div>
       <div class="legend"><span><i class="m-file"></i>${escapeHtml(t('app.es.legend_file', { n: c.inFile }))}</span><span><i class="m-env"></i>${escapeHtml(t('app.es.legend_config', { n: c.inConfig }))}</span>${c.unreported ? `<span><i class="l-none"></i>${escapeHtml(t('app.es.legend_none', { n: c.unreported }))}</span>` : ''}</div>` : '';
     const body = rows.map(row => {
       const kind = row.kind || 'docker';
