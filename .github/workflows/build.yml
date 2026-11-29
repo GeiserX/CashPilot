@@ -55,18 +55,28 @@ jobs:
           MAJOR_MINOR="${MAJOR}.$(echo "$VER" | cut -d. -f2)"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
-          # :MAJOR (for example :3) follows every release of that major, so an
-          # app store or a compose file can take fixes and features without
-          # crossing a breaking change. A major bump never moves it.
           UI="drumsergio/cashpilot:latest
           drumsergio/cashpilot:${VER}
-          drumsergio/cashpilot:${MAJOR_MINOR}
-          drumsergio/cashpilot:${MAJOR}"
+          drumsergio/cashpilot:${MAJOR_MINOR}"
 
           WORKER="drumsergio/cashpilot-worker:latest
           drumsergio/cashpilot-worker:${VER}
-          drumsergio/cashpilot-worker:${MAJOR_MINOR}
+          drumsergio/cashpilot-worker:${MAJOR_MINOR}"
+
+          # :MAJOR (for example :3) follows the newest release of that major,
+          # so an app store or a compose file can take fixes and features
+          # without crossing a breaking change. A major bump never moves it,
+          # and neither does a build of an older version by hand.
+          newest=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v${MAJOR}.*" |
+            sed 's|.*refs/tags/v||' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          if [ -z "$newest" ] || [ "$(printf '%s\n%s\n' "$newest" "$VER" | sort -V | tail -1)" = "$VER" ]; then
+            UI="$UI
+          drumsergio/cashpilot:${MAJOR}"
+            WORKER="$WORKER
           drumsergio/cashpilot-worker:${MAJOR}"
+          else
+            echo "::warning::$VER is older than v$newest, the newest ${MAJOR}.x release; leaving :${MAJOR} where it is"
+          fi
 
           # The tunnel sidecar for proxied copies (docs/proxies.md). The worker
           # pins it by its own exact version, so only that tag is published:
