@@ -1236,7 +1236,7 @@
     "source": "fe807e9dfb4a"
   },
   "api.koinly_no_finished_month": {
-    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and months older than the {days}-day retention are left out.",
+    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and a month is left out if the {days}-day deletion can remove one of its readings.",
     "source": "000000000000"
   },
   "api.language_must_auto_one": {
@@ -10320,7 +10320,7 @@
     "source": "000000000000"
   },
   "payouts.income.koinly_window_empty": {
-    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and months older than the {days}-day retention are left out.",
+    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and a month is left out if the {days}-day deletion can remove one of its readings.",
     "source": "000000000000"
   },
   "payouts.income.last_year": {

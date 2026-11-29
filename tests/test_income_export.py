@@ -690,7 +690,7 @@ async def test_koinly_accrual_without_a_finished_month_is_refused(client, db, mo
     assert response.status_code == 400
     assert response.json()["detail"] == (
         "No whole, finished UTC month in this range can go in the file. The current month is left out until it"
-        " ends, and months older than the 400-day retention are left out."
+        " ends, and a month is left out if the 400-day deletion can remove one of its readings."
     )
     assert await db.get_audit_events() == []
     fetch.assert_not_called()
