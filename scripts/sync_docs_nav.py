@@ -98,7 +98,9 @@ def needs(svc: dict) -> str:
     if req.get("gpu"):
         bits.append("GPU")
     if req.get("residential_ip"):
-        bits.append("Residential IP")
+        # vps_ip true as well means a VPS also earns: the home IP is preferred,
+        # not needed, and "needs Residential IP" would turn VPS users away.
+        bits.append("Residential IP preferred" if req.get("vps_ip") is True else "Residential IP")
     if str(req.get("min_storage") or "").strip():
         bits.append(f"Storage {req['min_storage']}")
     if str(req.get("min_bandwidth") or "").strip():

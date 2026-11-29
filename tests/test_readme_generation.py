@@ -165,6 +165,36 @@ class TestTheGuideStubGenerator:
         assert new_service_stub._fmt(True) == "Yes"
         assert new_service_stub._fmt(False) == "No"
 
+    def test_a_service_that_also_pays_a_vps_prefers_a_home_ip_instead_of_requiring_one(self):
+        import new_service_stub
+
+        both = new_service_stub.residential_row({"residential_ip": True, "vps_ip": True})
+        assert both == {"residential_label": "Residential IP", "residential": "Preferred; VPS/datacenter allowed"}
+        home_only = new_service_stub.residential_row({"residential_ip": True, "vps_ip": False})
+        assert home_only == {"residential_label": "Residential IP required", "residential": "Yes"}
+        assert new_service_stub.residential_row({})["residential"] == "Not documented"
+        assert "| Residential IP | Preferred; VPS/datacenter allowed |" in self._render("idlepay")
+
+    def test_no_guide_requires_a_home_ip_for_a_service_that_also_pays_a_vps(self):
+        # residential_ip and vps_ip both true: the guide's row is the generator's
+        # "Preferred" row, never "required: Yes" beside "VPS allowed: Yes".
+        want = "| Residential IP | Preferred; VPS/datacenter allowed |"
+        both = [
+            s["slug"]
+            for s in catalog.get_services()
+            if (s.get("requirements") or {}).get("residential_ip") is True
+            and (s.get("requirements") or {}).get("vps_ip") is True
+        ]
+        assert both
+        for slug in both:
+            assert want in self._render(slug), slug
+            rows = [
+                line
+                for line in (ROOT / "docs" / "guides" / f"{slug}.md").read_text(encoding="utf-8").splitlines()
+                if line.startswith("| Residential IP")
+            ]
+            assert rows == [want], slug
+
     def test_an_unknown_slug_fails_loudly(self):
         with pytest.raises(SystemExit, match="No catalog entry"):
             self._render("no-such-service")
