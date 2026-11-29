@@ -6,6 +6,7 @@ DNS, no password in docker inspect) lives in scripts/proxy_leak_test.sh.
 
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import os
@@ -2300,3 +2301,77 @@ class TestTheTunnelWaitsForDnsInsideTheReadyBudget:
 
     def test_control_a_resolver_that_answers_ends_the_wait_at_once(self, tmp_path):
         assert _dns_rounds(tmp_path, "api.ipify.org ifconfig.me icanhazip.com", step=1) == ["api.ipify.org"]
+
+
+def test_replacement_removals_use_the_readiness_guard():
+    source = Path(proxy_tunnel.__file__).read_text()
+    bypasses = set()
+    guarded = set()
+    for function in (node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.FunctionDef)):
+        for call in (node for node in ast.walk(function) if isinstance(node, ast.Call)):
+            if isinstance(call.func, ast.Name):
+                if call.func.id == "_remove_original":
+                    guarded.add(function.name)
+                elif call.func.id in {"_remove_quietly", "_drop_if_empty", "_remove_anonymous_volumes"}:
+                    bypasses.add(
+                        (
+                            function.name,
+                            call.func.id,
+                            ast.unparse(call.args[0 if call.func.id == "_remove_quietly" else 1]),
+                        )
+                    )
+            elif isinstance(call.func, ast.Attribute) and call.func.attr in {"remove", "remove_container"}:
+                bypasses.add((function.name, call.func.attr, ast.unparse(call.func.value)))
+    assert guarded >= {
+        "_finish_copy_move",
+        "_ensure_tunnel",
+        "_keep_aside",
+        "_reclaim_retired",
+        "_finish_staged",
+        "_undo_staged",
+        "_deploy",
+        "_commit",
+        "_settle_replaced",
+        "_start",
+        "_drop_empty_shared",
+        "_migrate_into",
+        "_replace_restarting",
+        "retire_replaced",
+    }
+    # Each bypass discards a failed candidate, an unused resource, or a
+    # container the owner explicitly removed. Add replacement paths above.
+    assert bypasses == {
+        ("_remove_quietly", "remove", "container"),
+        ("_remove_original", "_remove_quietly", "original"),
+        ("_remove_original", "remove", "original"),
+        ("_drop_gate", "remove", "gate"),
+        ("_drop_gate", "remove", "net"),
+        ("_gate_up", "remove", "old"),
+        ("_gate_up", "remove", "gate"),
+        ("_sweep_gates", "remove", "net"),
+        ("start_sidecar", "_remove_quietly", "container"),
+        ("_clone_into", "remove_container", "client.api"),
+        ("_clone_into", "_remove_quietly", "clone"),
+        ("_ensure_tunnel", "_remove_quietly", "leftover"),
+        ("_ensure_tunnel", "_remove_quietly", "new"),
+        ("_restore_retired", "_drop_if_empty", "tunnel"),
+        ("_prove", "_remove_quietly", "sidecar"),
+        ("_drop_if_empty", "_remove_quietly", "tunnel"),
+        ("_deploy", "_drop_if_empty", "tunnel"),
+        ("_deploy", "_remove_quietly", "left"),
+        ("_deploy", "_remove_anonymous_volumes", "previous"),
+        ("_settle_replaced", "_remove_quietly", "current"),
+        ("_settle_replaced", "_remove_anonymous_volumes", "aside"),
+        ("_remove_anonymous_volumes", "remove", "client.volumes.get(name)"),
+        ("_remove", "_remove_quietly", "container"),
+        ("_remove", "_remove_quietly", "candidate"),
+        ("_remove", "_drop_if_empty", "candidate"),
+        ("remove_all", "_remove_quietly", "container"),
+        ("remove_all", "_drop_if_empty", "tunnel"),
+        ("sweep_test_tunnels", "_remove_quietly", "container"),
+        ("_settle_move", "_remove_quietly", "rejected"),
+        ("_drop_empty_shared", "_drop_if_empty", "current"),
+        ("_start_when_ready", "_remove_quietly", "earner"),
+        ("_status", "_remove_quietly", "container"),
+        ("test", "_remove_quietly", "sidecar"),
+    }
