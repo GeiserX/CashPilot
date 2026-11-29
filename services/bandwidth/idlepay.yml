@@ -20,7 +20,7 @@ referral:
   code: "5896D60E"
   program: true
   bonus:
-    referrer: "10% of what the referee earns, paid by IdlePay on top, with no end date"
+    referrer: "10% of what the referee earns, paid by IdlePay on top, with no end date, once 3 referees have each earned $1"
     referee: "Nothing extra; the bonus never reduces what the referee earns"
 
 docker:

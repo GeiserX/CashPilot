@@ -803,7 +803,7 @@ idlepay.collector.credential_hint:
   text: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector. Need an account? Sign up with <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
   source: "000000000000"
 idlepay.referral.bonus.referrer:
-  text: "10% of what the referee earns, paid by IdlePay on top, with no end date"
+  text: "10% of what the referee earns, paid by IdlePay on top, with no end date, once 3 referees have each earned $1"
   source: "000000000000"
 idlepay.referral.bonus.referee:
   text: "Nothing extra; the bonus never reduces what the referee earns"
