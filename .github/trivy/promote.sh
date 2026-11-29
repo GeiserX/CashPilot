@@ -3,28 +3,11 @@
 set -euo pipefail
 script_dir=$(dirname "${BASH_SOURCE[0]}")
 
-# The promotion job holds the shared publishing slot across this lookup,
-# the tag write, and the read-back. Compare with the registry because a
-# previous build can move an alias before its GitHub Release is published.
-read_tag() {
-	local tag=$1 format=$2 result
-	if ! result=$(docker buildx imagetools inspect "$tag" --format "$format" 2>&1); then
-		if [[ "$result" == "ERROR: docker.io/$tag: not found" || "$result" == "ERROR: $tag: not found" ]]; then
-			return 0
-		fi
-		echo "::error::Could not inspect $tag: $result" >&2
-		return 1
-	fi
-	if [[ -z "$result" ]]; then
-		echo "::error::Could not read the $3 from $tag" >&2
-		return 1
-	fi
-	printf '%s\n' "$result"
-}
-
+# The promotion job holds the shared publishing slot across registry reads,
+# tag writes, and read-back. An alias can move before its GitHub Release exists.
 alias_version() {
 	local tag=$1 config current
-	config=$(read_tag "$tag" '{{json .Image}}' version) || return 1
+	config=$("$script_dir/read-tag.sh" "$tag" '{{json .Image}}' version) || return 1
 	if [[ -z "$config" ]]; then
 		return 0
 	fi
@@ -66,7 +49,7 @@ plan_aliases() {
 
 build_run() {
 	local config build
-	config=$(read_tag "$1" '{{json .Image}}' build) || return 1
+	config=$("$script_dir/read-tag.sh" "$1" '{{json .Image}}' build) || return 1
 	if ! build=$(jq -er '(.config // .["linux/amd64"].config).Labels["io.cashpilot.build-run"]' <<< "$config") ||
 		[[ ! "$build" =~ ^[0-9]+-[0-9]+$ ]]; then
 		echo "::error::Could not read the build run from $1" >&2
@@ -123,7 +106,7 @@ while (( $# )); do
 	fi
 	python3 "$script_dir/semver.py" --check-tag "$version"
 	exact="$repo:$version"
-	current=$(read_tag "$exact" '{{.Manifest.Digest}}' digest)
+	current=$("$script_dir/read-tag.sh" "$exact" '{{.Manifest.Digest}}' digest)
 	if [[ -n "$current" ]]; then
 		existing_refs+=("$repo@$current")
 	fi

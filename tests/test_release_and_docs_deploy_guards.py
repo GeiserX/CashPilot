@@ -36,7 +36,7 @@ class TestReleaseRunsNeverOverlap:
     def test_the_workflow_queues_its_runs(self):
         concurrency = _load(RELEASE).get("concurrency")
         assert isinstance(concurrency, dict), "release.yml has no workflow-level concurrency"
-        # Per ref: a dispatch from a branch must not replace a pending main run.
+        # Per ref, with GitHub's case-insensitive group names.
         assert "github.ref" in str(concurrency.get("group")), concurrency
         # A cancelled run can leave images pushed with no tag; never cancel.
         assert concurrency.get("cancel-in-progress") is False, concurrency
@@ -50,8 +50,7 @@ def _version_step() -> str:
 
 class TestAPublishedVersionIsNeverReused:
     """Run the real "Get latest version tag" step against a repo whose last
-    tag is v2.2.9 plus a feat commit, with a fake Docker Hub that answers 200
-    for the published versions and ``other`` for every other one."""
+    tag is v2.2.9 plus a feat commit, with a fake registry."""
 
     def _run(self, tmp_path: Path, published: tuple[str, ...], other: str = "404") -> subprocess.CompletedProcess:
         repo = tmp_path / "repo"
@@ -68,16 +67,23 @@ class TestAPublishedVersionIsNeverReused:
 
         bin_dir = tmp_path / "bin"
         bin_dir.mkdir()
+        # Keep a regression to the older Hub API lookup off the network, too.
         curl = bin_dir / "curl"
-        cases = " ".join(f"*/tags/{v})" + " printf 200 ;;" for v in published)
+        cases = " ".join(f"*/{tag.replace(':', '/tags/')}) printf 200 ;;" for tag in published)
         curl.write_text(f'#!/bin/sh\nfor a; do url="$a"; done\ncase "$url" in {cases} *) printf {other} ;; esac\n')
         curl.chmod(0o755)
+        docker = bin_dir / "docker"
+        digest = "sha256:" + "a" * 64
+        cases = " ".join(f"drumsergio/{tag}) echo {digest} ;;" for tag in published)
+        missing = "ERROR: docker.io/$4: not found" if other == "404" else f"ERROR: registry answered {other}"
+        docker.write_text(f'#!/bin/sh\ncase "$4" in {cases} *) echo "{missing}" >&2; exit 1 ;; esac\n')
+        docker.chmod(0o755)
 
         self.out = tmp_path / "out"
         return subprocess.run(
             ["bash", "-eo", "pipefail", "-c", _version_step()],
-            cwd=repo,
-            env={"PATH": f"{bin_dir}:/usr/bin:/bin", "GITHUB_OUTPUT": str(self.out)},
+            cwd=ROOT,
+            env={"PATH": f"{bin_dir}:/usr/bin:/bin", "GIT_DIR": str(repo / ".git"), "GITHUB_OUTPUT": str(self.out)},
             capture_output=True,
             text=True,
         )
@@ -88,23 +94,27 @@ class TestAPublishedVersionIsNeverReused:
         return lines["new_tag"]
 
     def test_published_versions_are_skipped(self, tmp_path):
-        assert self._new_tag(self._run(tmp_path, ("2.3.0", "2.3.1"))) == "v2.3.2"
+        assert self._new_tag(self._run(tmp_path, ("cashpilot:2.3.0", "cashpilot:2.3.1"))) == "v2.3.2"
+
+    def test_worker_and_tunnel_each_reserve_a_version_without_a_ui_tag(self, tmp_path):
+        assert self._new_tag(self._run(tmp_path, ("cashpilot-worker:2.3.0", "cashpilot-tunnel:2.3.1"))) == "v2.3.2"
 
     def test_a_free_version_is_taken_as_computed(self, tmp_path):
         assert self._new_tag(self._run(tmp_path, ())) == "v2.3.0"
 
-    def test_every_attempt_checks_docker_hub(self):
+    def test_every_attempt_checks_the_registry(self):
         # A re-run can reach the release job for the first time (its "ci" job
         # failed on attempt 1), so no attempt may skip the check.
         assert "run_attempt" not in _version_step()
 
-    def test_an_unclear_docker_hub_answer_fails_the_step(self, tmp_path):
+    def test_an_unclear_registry_answer_fails_the_step(self, tmp_path):
         result = self._run(tmp_path, (), other="429")
         assert result.returncode != 0
-        assert "Docker Hub answered 429" in result.stdout
+        assert "registry answered 429" in result.stderr
+        assert "new_tag=" not in self.out.read_text()
 
     def test_no_free_version_in_twenty_tries_fails_the_step(self, tmp_path):
-        published = tuple(f"2.3.{n}" for n in range(25))
+        published = tuple(f"cashpilot:2.3.{n}" for n in range(25))
         result = self._run(tmp_path, published)
         assert result.returncode != 0
         assert "No free version found" in result.stdout
