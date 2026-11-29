@@ -186,14 +186,18 @@
       }
       (extra[slug] ||= {})[input.dataset.importKey] = input.value.trim();
     }
+    // A newer preview can replace this one while the request runs. The drafts
+    // still refresh, but this apply's status and step belong to its own preview.
+    const sent = lastRequest;
     try {
-      const res = await CP.api('/api/import/apply', { method: 'POST', body: { ...lastRequest, slugs, extra } });
-      setStatus('import-apply-status', t('import.apply.saved', { n: res.saved.length }));
+      const res = await CP.api('/api/import/apply', { method: 'POST', body: { ...sent, slugs, extra } });
       CP.toast(t('import.apply.imported', { n: res.saved.length }), 'success');
       await loadDrafts();
+      if (sent !== lastRequest) return;
+      setStatus('import-apply-status', t('import.apply.saved', { n: res.saved.length }));
       if (res.saved.length) setTrack(3);
     } catch (err) {
-      setStatus('import-apply-status', err.message);
+      if (sent === lastRequest) setStatus('import-apply-status', err.message);
     }
   };
 

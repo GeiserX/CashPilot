@@ -235,7 +235,7 @@ class TestTheAttentionBlock:
     def test_a_tidy_install_needs_nothing_and_says_what_is_in_order(self):
         out = _run("settingsOverview", _LOADED)
         assert out["rows"] == [] and out["done"] and not out["failed"]
-        assert "1 of 2 services collecting" in out["fine"]
+        assert "1 of 2 services set up" in out["fine"]
         assert "Last collection 12 min ago" in out["fine"]
         assert "Key outside the data folder" in out["fine"]
         assert "2 of 2 protected" in out["fine"]
@@ -272,6 +272,37 @@ class TestTheAttentionBlock:
         assert len(logins) == 1
         assert logins[0]["where"] == "email and password"
         assert out["status"]["credential-health-card"]["tone"] == "fail"
+
+    def test_a_collector_that_failed_its_last_run_gets_a_row(self):
+        alerts = {
+            "collected": True,
+            "last_run_age_seconds": 600,
+            "collection_stale": False,
+            "alerts": [
+                {"kind": "collector", "platform": "beta", "error": "HTTP 500"},
+                {"kind": "collector", "platform": "alpha", "error": "401"},
+                {"kind": "image_update", "platform": "beta", "error": ""},
+            ],
+        }
+        health = [{"service": "alpha", "field": "token", "status": "likely_expired", "age_hours": 1}]
+        out = _run("settingsOverview", {**_LOADED, "alerts": alerts, "health": health})
+        failed = [r for r in out["rows"] if r["what"] == "1 collector failed its last run"]
+        assert len(failed) == 1, "alpha has its health row already, and an image update is not a collector"
+        assert "beta" in failed[0]["why"] and failed[0]["open"] == "beta"
+
+    def test_a_stopped_collection_gets_a_row_and_no_fine_line(self):
+        alerts = {"collected": True, "last_run_age_seconds": 4 * 3600, "collection_stale": True, "alerts": []}
+        out = _run("settingsOverview", {**_LOADED, "alerts": alerts})
+        stale = [r for r in out["rows"] if r["what"] == "Collection has stopped"]
+        assert len(stale) == 1 and stale[0]["run"] == "testCollectors"
+        assert "Last collection 4 hours ago" in stale[0]["why"]
+        assert not any(f.startswith("Last collection") for f in out["fine"])
+
+    def test_one_checked_box_is_no_claim_about_the_others(self):
+        update = {**_LOADED["update"], "boxes": 2}
+        out = _run("settingsOverview", {**_LOADED, "update": update})
+        assert not any("newest release" in f for f in out["fine"])
+        assert out["status"]["set-about"] == {"text": "box-a up to date. See About for each box", "tone": ""}
 
     def test_it_never_says_all_clear_before_every_check_answered(self):
         out = _run("settingsOverview", {k: v for k, v in _LOADED.items() if k != "earners"})
