@@ -10,7 +10,7 @@ a Bytelixir session cookie that expires after two hours and had in fact expired
 days earlier was reported as fresh.
 
 So the constraint existed on fresh installs and was permanently absent on
-upgraded ones. Nothing broke today — both writers set the value explicitly — but
+upgraded ones. Nothing broke today — all three writers set the value explicitly — but
 the next writer to rely on the default would store NULL on upgraded volumes
 ONLY, and ``get_config_updated_at`` filters ``WHERE updated_at IS NOT NULL``, so
 those keys would quietly disappear from the credential-age report.
@@ -110,10 +110,10 @@ class TestBothInstallsGetTheSameSchema:
 class TestTheWritersStillStampTheValue:
     """The constraint is gone, so the writers are now the only thing setting it."""
 
-    def test_both_writers_set_it_explicitly(self):
+    def test_all_three_writers_set_it_explicitly(self):
         source = (ROOT / "app" / "database.py").read_text(encoding="utf-8")
         assert (
-            source.count("INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))") == 2
+            source.count("INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))") == 3
         )
 
     @pytest.mark.asyncio
