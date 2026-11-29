@@ -78,6 +78,18 @@ def _no_pending_worker_key():
 
 
 @pytest.fixture(autouse=True)
+def _no_host_docker_socket(monkeypatch):
+    """The worker reports a raw Docker socket beside the proxy; the test host's own socket is not one.
+
+    A CI runner has /var/run/docker.sock, so without this every proxy test would
+    see "proxy_and_socket". Tests of that case point RAW_SOCKET at a socket of their own.
+    """
+    from app import orchestrator
+
+    monkeypatch.setattr(orchestrator, "RAW_SOCKET", "/nonexistent/cashpilot-tests/docker.sock")
+
+
+@pytest.fixture(autouse=True)
 def _alerts_in_english():
     """A test that renders an owner's page in another language moves the alerts' language; put it back."""
     yield
