@@ -6577,6 +6577,41 @@ class TestIsolatedTunnel:
         _heartbeat()  # done once: the next beat leaves it as it is
         assert docker.named(OWN_TUNNEL).id == new.id
 
+    @pytest.mark.parametrize("old_kind", ["no resolver", "restart policy"])
+    def test_after_a_reboot_an_old_isolated_tunnel_waits_down_while_its_replacement_fails(self, docker, old_kind):
+        """Never started as it is, nor its copy, beat after beat; the restart-policy case is the control."""
+        old = self._made_by_3_2_1(docker)
+        if old_kind == "restart policy":
+            old.attrs["HostConfig"]["Dns"] = [proxy_tunnel.INNER_DNS]
+            old.attrs["HostConfig"]["RestartPolicy"] = {"Name": "unless-stopped"}
+        for c in docker.by_id.values():
+            c.status = "exited"  # a reboot: Docker starts nothing
+        starts = old.starts
+        failing = proxy_tunnel.ProxyTunnelError("no image")
+        with patch.object(proxy_tunnel, "_replace_restarting", side_effect=failing):
+            for _ in range(3):
+                proxy_tunnel._replace_failed.clear()  # a try on every beat, not one per five minutes
+                _heartbeat()
+        assert docker.named(OWN_TUNNEL).id == old.id
+        assert old.status == "exited" and old.starts == starts
+        assert docker.named("cashpilot-bitping-p3").status == "exited"
+
+    def test_a_copy_never_starts_in_an_old_isolated_tunnel_that_runs(self, docker):
+        old = self._made_by_3_2_1(docker)
+        earner = docker.named("cashpilot-bitping-p3")
+        earner.status = "exited"
+        assert proxy_tunnel._start_in_ready_run(earner, old, "bitping") is False
+        assert earner.status == "exited"
+
+    def test_a_start_with_no_settings_replaces_an_isolated_tunnel_with_no_resolver_of_its_own(self, docker):
+        old = self._made_by_3_2_1(docker)
+        proxy_tunnel.stop("bitping", 3)
+        proxy_tunnel.start("bitping", 3, None, None)  # an older UI sends no settings
+        new = docker.named(OWN_TUNNEL)
+        assert new.id != old.id and new.kw["dns"] == [proxy_tunnel.INNER_DNS]
+        assert docker.named("cashpilot-bitping-p3").attrs["HostConfig"]["NetworkMode"] == f"container:{new.id}"
+        assert docker.named("cashpilot-bitping-p3").status == "running"
+
     def test_an_isolated_tunnel_with_its_own_resolver_is_reused(self, docker):
         _deploy_isolated()
         tunnel = docker.named(OWN_TUNNEL)
