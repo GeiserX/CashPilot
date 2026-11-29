@@ -548,43 +548,18 @@ CASHPILOT_WORKER_NAME=server-name</code>
     return counts;
   }
 
-  // Watts and rent that the user typed but has not saved yet, by field and
-  // client id. renderWorkers rebuilds the rows on every refresh, and without
-  // these the refresh wipes what the user is still typing.
-  function powerDrafts(container) {
-    const drafts = new Map();
-    for (const kind of ['watts', 'rent']) {
-      for (const input of container.querySelectorAll(`.power-${kind}`)) {
-        if (input.value !== input.defaultValue) drafts.set(`${kind}|${input.dataset.clientId}`, input.value);
-      }
-    }
-    return drafts;
-  }
-
-  function restorePowerDrafts(container, drafts) {
-    for (const kind of ['watts', 'rent']) {
-      for (const input of container.querySelectorAll(`.power-${kind}`)) {
-        const key = `${kind}|${input.dataset.clientId}`;
-        if (drafts.has(key)) input.value = drafts.get(key);
-      }
-    }
-  }
-
-  // The rent that a save sends, or undefined to send none. A row sends its rent
-  // only when the user changed it, so a watts-only save from a tab that loaded
-  // before another tab saved a rent cannot undo that rent. Clearing the field is
-  // a change, so it sends "". A page without the field sends nothing.
-  function rentToSend(rent) {
-    if (!rent) return undefined;
-    const raw = (rent.value || '').trim();
-    return raw !== (rent.defaultValue || '').trim() ? raw : undefined;
-  }
-
   function renderWorkers(workers) {
     const container = document.getElementById('fleet-workers');
     if (!container) return;
 
-    const drafts = powerDrafts(container);
+    // Watts and rent that the user typed but has not saved yet. The rows are
+    // rebuilt below, and without these a refresh wipes what the user types.
+    const powerDrafts = new Map();
+    for (const kind of ['watts', 'rent']) {
+      for (const input of container.querySelectorAll(`.power-${kind}`)) {
+        if (input.value !== input.defaultValue) powerDrafts.set(`${kind}|${input.dataset.clientId}`, input.value);
+      }
+    }
     const billingEdits = new Map(Array.from(container.querySelectorAll('.power-unmetered'))
       .filter(input => input.checked !== input.defaultChecked)
       .map(input => [input.dataset.clientId, input.checked]));
@@ -710,7 +685,12 @@ CASHPILOT_WORKER_NAME=server-name</code>
     for (const input of container.querySelectorAll('.power-unmetered')) {
       if (billingEdits.has(input.dataset.clientId)) input.checked = billingEdits.get(input.dataset.clientId);
     }
-    restorePowerDrafts(container, drafts);
+    for (const kind of ['watts', 'rent']) {
+      for (const input of container.querySelectorAll(`.power-${kind}`)) {
+        const draft = powerDrafts.get(`${kind}|${input.dataset.clientId}`);
+        if (draft !== undefined) input.value = draft;
+      }
+    }
   }
 
   function renderMiners(worker, snapshot) {
@@ -1444,8 +1424,12 @@ CASHPILOT_WORKER_NAME=server-name</code>
         [`worker_${id}_watts`]: raw,
         [`worker_${id}_dedicated`]: dedicated?.checked ? 'true' : 'false',
       };
-      const sentRent = rentToSend(rent);
-      if (sentRent !== undefined) data[`worker_${id}_rent`] = sentRent;
+      // Send the rent only when this row changed it. A tab that loaded before
+      // another tab saved a rent must not undo it with a watts-only save.
+      // Clearing the field is a change, so it sends "". A page without the
+      // field sends nothing.
+      const rentChanged = Boolean(rent) && rawRent !== (rent.defaultValue || '').trim();
+      if (rentChanged) data[`worker_${id}_rent`] = rawRent;
       const billingChanged = unmetered && unmetered.checked !== unmetered.defaultChecked;
       const billedAtFixedPrice = unmetered?.checked ?? false;
       if (billingChanged) data[`worker_${id}_unmetered`] = billedAtFixedPrice ? 'true' : 'false';
@@ -1458,7 +1442,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
         // The saved values are now the loaded ones, so a later save sends the
         // rent again only if the user changes it again.
         if (watts) watts.defaultValue = raw;
-        if (sentRent !== undefined) rent.defaultValue = sentRent;
+        if (rentChanged) rent.defaultValue = rawRent;
         if (billingChanged) {
           const draft = unmetered.checked;
           unmetered.defaultChecked = billedAtFixedPrice;

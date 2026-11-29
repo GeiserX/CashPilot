@@ -447,7 +447,7 @@ const workerSaveSource = html.slice(
 );
 const buildWorkerPower = new Function(
   'document', 'CP', 'esc', 'brk', 'CSS', '_isOwner', '_isolation', 'loadFleetEconomics', 'loadPowerSettings',
-  [fleetSource, extract('countWorkerNames'), extract('powerDrafts'), extract('restorePowerDrafts'), extract('rentToSend'), extract('renderWorkers'), extract('renderMiners'), extract('renderLayers'), workerSaveSource, 'return loadFleet;'].join('\n'),
+  [fleetSource, extract('countWorkerNames'), extract('renderWorkers'), extract('renderMiners'), extract('renderLayers'), workerSaveSource, 'return loadFleet;'].join('\n'),
 );
 
 function workerPowerFixture(owner = true) {
@@ -459,7 +459,9 @@ function workerPowerFixture(owner = true) {
   let fields, button, click, holdWorkers, rendered = '';
   const workers = {
     addEventListener: (_, handler) => { click = handler; },
-    querySelectorAll: () => fields ? [fields.unmetered] : [],
+    querySelectorAll: selector => (fields ? {
+      '.power-unmetered': [fields.unmetered], '.power-watts': [fields.watts], '.power-rent': [fields.rent],
+    }[selector] ?? [] : []),
     set innerHTML(markup) {
       // loadFleet catches a render that throws and shows this state instead.
       // Fail here, or a missing helper surfaces later as a save that never posted.
@@ -467,8 +469,10 @@ function workerPowerFixture(owner = true) {
       rendered = markup;
       const billing = markup.match(/class="power-unmetered"[^>]*>/)?.[0] ?? '';
       const checked = /\bchecked\b/.test(billing);
+      const rent = markup.match(/class="power-rent[^>]*value="([^"]*)"/)?.[1] ?? '';
       fields = {
-        watts: {value: String(stored.watts)},
+        watts: {value: String(stored.watts), defaultValue: String(stored.watts), dataset: {clientId: stored.client_id}},
+        rent: {value: rent, defaultValue: rent, dataset: {clientId: stored.client_id}},
         dedicated: {checked: false},
         unmetered: {checked, defaultChecked: checked, dataset: {clientId: stored.client_id}},
       };
@@ -494,6 +498,7 @@ function workerPowerFixture(owner = true) {
     posts.push(data);
     if ('worker_rig_unmetered' in data) stored.unmetered = data.worker_rig_unmetered === 'true';
     stored.watts = Number(data.worker_rig_watts);
+    if ('worker_rig_rent' in data) stored.rent = data.worker_rig_rent;
     return {};
   };
   const refresh = buildWorkerPower(document, {...CP, api, toast() {}}, esc, esc, {escape: String}, owner, {}, () => {}, () => {});
@@ -534,6 +539,29 @@ workerPower.fields().unmetered.checked = false;
 await workerPower.save();
 check('clearing and saving the checkbox posts false', !workerPower.stored.unmetered
   && workerPower.posts.at(-1).worker_rig_unmetered === 'false', JSON.stringify(workerPower.posts));
+
+// Rent: a refresh keeps what the user types, a watts-only save from a stale
+// tab leaves a rent that another tab saved, and clearing the field posts "".
+await workerPower.refresh();
+workerPower.fields().rent.value = '30';
+workerPower.fields().watts.value = '140';
+await workerPower.refresh();
+check('refresh preserves an unsaved rent and wattage', workerPower.fields().rent.value === '30'
+  && workerPower.fields().watts.value === '140', JSON.stringify(workerPower.fields()));
+workerPower.fields().rent.value = '';
+workerPower.fields().watts.value = String(workerPower.stored.watts);
+await workerPower.refresh();
+workerPower.stored.rent = '50';
+workerPower.fields().watts.value = '130';
+await workerPower.save();
+check('a watts-only save from a stale tab leaves the stored rent', workerPower.stored.rent === '50'
+  && !('worker_rig_rent' in workerPower.posts.at(-1)), JSON.stringify(workerPower.posts.at(-1)));
+await workerPower.refresh();
+check('the stored rent loads into the row', workerPower.fields().rent.defaultValue === '50', JSON.stringify(workerPower.fields().rent));
+workerPower.fields().rent.value = '';
+await workerPower.save();
+check('clearing the rent and saving posts an empty rent', workerPower.posts.at(-1).worker_rig_rent === ''
+  && workerPower.stored.rent === '', JSON.stringify(workerPower.posts.at(-1)));
 
 const viewerPower = workerPowerFixture(false);
 await viewerPower.refresh();
