@@ -253,14 +253,23 @@ class TestConfig:
 
     def test_clear_tariff_config_reports_only_an_actual_clear(self, db):
         async def run():
-            data = {"power_currency": "GBP", "power_price_per_kwh": "", "electricity_price_per_kwh": ""}
+            data = {
+                "power_currency": "GBP",
+                "power_price_per_kwh": "",
+                "electricity_price_per_kwh": "",
+                "honeygain_password": "test-password",
+            }
             await database.set_config("electricity_price_per_kwh", "0.25")
-            assert await database.clear_tariff_config(data) is True
+            assert await database.clear_tariff_config(data) == {"status": "cleared"}
             cfg = await database.get_config()
-            assert cfg["power_currency"] == "GBP"
-            assert cfg["power_price_per_kwh"] == ""
-            assert cfg["electricity_price_per_kwh"] == ""
-            assert await database.clear_tariff_config(data) is False
+            assert {key: cfg[key] for key in data} == data
+            stamps = await database.get_config_updated_at()
+            assert all(stamps[key] for key in data)
+            conn = await database._get_db()
+            cursor = await conn.execute("SELECT value FROM config WHERE key = 'honeygain_password'")
+            row = await cursor.fetchone()
+            assert row["value"] != data["honeygain_password"]
+            assert await database.clear_tariff_config(data) == {"status": "saved"}
 
         asyncio.run(run())
 

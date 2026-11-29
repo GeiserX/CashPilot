@@ -7340,7 +7340,7 @@
     "source": "36f9d8d2c7c0"
   },
   "fleet.costs.already_saved": {
-    "text": "An electricity tariff was already saved in another tab; it is now shown here.",
+    "text": "The electricity tariff changed in another tab. The current settings are shown here.",
     "source": "000000000000"
   },
   "fleet.costs.bad_price": {
@@ -7374,6 +7374,10 @@
   "fleet.costs.saved": {
     "text": "Elektrik fiyatı kaydedildi",
     "source": "0e25998ce544"
+  },
+  "fleet.costs.tariff_changed_draft": {
+    "text": "The electricity tariff changed in another tab. Your draft is still here.",
+    "source": "000000000000"
   },
   "fleet.costs.title": {
     "text": "İşletme maliyetleri",
