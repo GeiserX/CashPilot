@@ -125,10 +125,11 @@ const cut = (a, b) => {
 };
 const earner = cut("  // The fleet's totals: earners whose passwords", '  let _earnerRows = [];');
 const forecasts = cut('  const CREDENTIAL_STATUS = {', '  // The status chip of one credential');
+const anchor = cut('  function disabledAccountAnchor(', '  function pollControlKey(');
 const overview = cut('  // "a", "a and b", "a, b and c"', '  // The attention rows as HTML.');
 const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fns = new Function('t', 'escapeHtml',
-  `let _collectorNames = {}; ${earner}\n${forecasts}\n${overview}\nreturn { earnerSecretsHtml, settingsOverview };`)(window.t, escapeHtml);
+  `let _collectorNames = {}; ${earner}\n${forecasts}\n${anchor}\n${overview}\nreturn { earnerSecretsHtml, settingsOverview };`)(window.t, escapeHtml);
 console.log(JSON.stringify({ out: fns[call](JSON.parse(input)) }));
 """
 
@@ -306,9 +307,16 @@ class TestTheAttentionBlock:
         health = [{"service": "alpha", "field": "token", "status": "likely_expired", "age_hours": 1}]
         out = _run("settingsOverview", {**_LOADED, "alerts": alerts, "health": health})
         failed = [r for r in out["rows"] if r["what"] == "1 collector failed its last run"]
-        assert len(failed) == 2, "an image update is not a collector"
+        assert len(failed) == 2
         assert "beta" in failed[0]["why"] and "alpha" in failed[1]["why"]
         assert not any("alpha login" in r["what"] for r in out["rows"]), "the failure is the row, as in the bell"
+        updates = [r for r in out["rows"] if r["href"] == "/fleet#fleet-updates"]
+        assert len(updates) == 1 and updates[0]["what"] == "App image updates"
+
+    def test_an_image_update_on_its_own_is_not_a_collector_failure(self):
+        alerts = {"collected": True, "alerts": [{"kind": "image_update", "platform": "beta", "error": "Build waiting"}]}
+        out = _run("settingsOverview", {**_LOADED, "alerts": alerts})
+        assert [(r["what"], r["href"]) for r in out["rows"]] == [("App image updates", "/fleet#fleet-updates")]
 
     @pytest.mark.parametrize("status", ["expiring_soon", "likely_expired"])
     def test_an_observed_failure_is_never_hidden_by_a_forecast(self, status):
@@ -384,6 +392,7 @@ class TestTheAttentionBlock:
         off = [r for r in out["rows"] if r["what"] == "1 provider account is turned off"]
         assert len(off) == 1 and off[0]["tone"] == "fail"
         assert "beta" in off[0]["why"] and off[0]["label"] == "Open the dashboard"
+        assert off[0]["href"] == "/#account-disabled-beta"
 
     @pytest.mark.parametrize(
         "kind",

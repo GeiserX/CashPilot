@@ -168,6 +168,10 @@ const CP = (() => {
     return escapeHtml(JSON.stringify(parts));
   }
 
+  function disabledAccountAnchor(slug) {
+    return `account-disabled-${encodeURIComponent(slug)}`;
+  }
+
   function pollControlKey(control) {
     const row = control.closest('[data-poll-key]');
     if (!row) return null;
@@ -1812,6 +1816,12 @@ const CP = (() => {
         items.push({ level: 'warn', tag: t('app.attn.tag.stall'), what: a.platform, why: escapeHtml(a.error) });
         continue;
       }
+      if (a.kind === 'account_disabled') {
+        // The provider can still be disabled when its box is offline.
+        const svc = services.find(s => s.slug === a.platform);
+        if (!svc?.account_disabled) items.push(accountDisabledItem(svc || { slug: a.platform, name: a.platform }));
+        continue;
+      }
       if (a.kind !== 'missing') continue;
       const svc = services.find(s => s.slug === a.platform);
       let actions = '';
@@ -1826,7 +1836,7 @@ const CP = (() => {
 
   function attentionItemHtml(i) {
     return `
-      <div class="attn-row attn-${i.level}"${i.key ? ` data-poll-key="${pollKey(...i.key)}"` : ''}>
+      <div class="attn-row attn-${i.level}"${i.id ? ` id="${escapeHtml(i.id)}"` : ''}${i.key ? ` data-poll-key="${pollKey(...i.key)}"` : ''}>
         <span class="attn-tag">${escapeHtml(i.tag)}</span>
         <span class="attn-what">${escapeHtml(i.what)}${i.where ? ` <span class="attn-where">${escapeHtml(i.where)}</span>` : ''}</span>
         <span class="attn-why">${i.why}</span>
@@ -2021,7 +2031,12 @@ const CP = (() => {
     _attentionDrawnRead = alertsRead || 0;
     const order = { fail: 0, warn: 1, unknown: 2 };
     items.sort((a, b) => order[a.level] - order[b.level]);
+    const hash = document.location?.hash;
+    const anchor = hash?.startsWith('#account-disabled-') ? hash.slice(1) : '';
+    const scrollToAccount = anchor && !document.getElementById(anchor);
     renderPollRegion(list, items.map(attentionItemHtml).join(''));
+    // The initial page has no target until this list has loaded.
+    if (scrollToAccount) document.getElementById(anchor)?.scrollIntoView({ block: 'start' });
     // A phone that cannot see an app is shown, in grey, but it is not a
     // problem to count: nothing is known to be wrong.
     _attentionCount.problems = items.filter(i => i.level !== 'unknown').length;
@@ -2049,6 +2064,7 @@ const CP = (() => {
     // contradiction.
     const known = svc.balance_known !== false && svc.balance != null;
     return {
+      id: disabledAccountAnchor(svc.slug),
       key: ['disabled', svc.slug],
       level: 'fail', tag: t('app.attn.tag.account_disabled'), what: svc.name,
       why: known
@@ -2900,6 +2916,15 @@ const CP = (() => {
   let _collectorMetaCache = null;
 
   async function openCredentialModal(slug) {
+    if (!document.getElementById('cred-modal')) {
+      if (document.getElementById('collector-' + slug)) {
+        document.getElementById('notify-dropdown')?.classList.remove('open');
+        openCollectorSection(slug);
+      } else {
+        location.href = `/settings#collector-${encodeURIComponent(slug)}`;
+      }
+      return;
+    }
     openModal('cred-modal');
     const title = document.getElementById('cred-modal-title');
     const body = document.getElementById('cred-modal-body');
@@ -5599,20 +5624,28 @@ const CP = (() => {
     return Object.hasOwn(CREDENTIAL_STATUS, status) ? CREDENTIAL_STATUS[status] : CREDENTIAL_STATUS.no_known_expiry;
   }
 
-  // Keep the worst forecast per collector. Fields at that severity can share
-  // the Settings row, and the earliest stated expiry is the one to act on.
+  // Keep the worst forecast per collector, with the fields and earliest
+  // stated expiry at that severity.
   function credentialForecasts(rows) {
     const forecasts = new Map();
     const ordered = [...(rows || [])].sort((a, b) => credentialStatus(a.status).rank - credentialStatus(b.status).rank);
     for (const row of ordered) {
       if (row.status !== 'likely_expired' && row.status !== 'expiring_soon') continue;
-      if (!forecasts.has(row.service)) forecasts.set(row.service, { ...row, fields: [] });
+      if (!forecasts.has(row.service)) {
+        forecasts.set(row.service, { service: row.service, status: row.status, fields: [], expiresAt: null });
+      }
       const forecast = forecasts.get(row.service);
       if (forecast.status !== row.status) continue;
       if (row.field) forecast.fields.push(String(row.field).replace(/_/g, ' '));
-      if (row.expires_at && (!forecast.expires_at || row.expires_at < forecast.expires_at)) forecast.expires_at = row.expires_at;
+      if (row.expires_at && (!forecast.expiresAt || row.expires_at < forecast.expiresAt)) forecast.expiresAt = row.expires_at;
     }
-    return [...forecasts.values()];
+    return [...forecasts.values()].map(({ service, status, fields, expiresAt }) => ({
+      service,
+      status,
+      fieldNames: joinAnd(fields),
+      date: expiresAt
+        ? new Date(expiresAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '',
+    }));
   }
 
   // The status chip of one credential, in words and a tone.
@@ -5624,7 +5657,8 @@ const CP = (() => {
 
   // The table rows. Pure, so the harness can run it: names come from the
   // collectors' own list, and a credential's value never reaches this page.
-  function credentialHealthHtml(rows, names) {
+  function credentialHealthHtml(rows, names, alerts) {
+    const attention = collectorAttention(alerts, []);
     rows = [...rows];
     rows.sort((a, b) => credentialStatus(a.status).rank - credentialStatus(b.status).rank);
     const body = rows.map(row => {
@@ -5644,21 +5678,24 @@ const CP = (() => {
       }
       // The durable alternative is the actual fix, not a nag: swapping to it
       // ends the expiry cycle instead of restarting it.
-      const durable = (row.durable_alternative_missing || []).length
+      const disabled = attention.get(row.service)?.action === 'dashboard';
+      const durable = !disabled && (row.durable_alternative_missing || []).length
         ? `<span class="sub">${t('app.credh.durable', { fields: escapeHtml(row.durable_alternative_missing.join(', ')) })}</span>`
         : '';
       const why = row.why ? `<span class="sub">${escapeHtml(row.why)}</span>` : '';
       const needsAction = row.status === 'likely_expired' || row.status === 'expiring_soon';
       const name = (names && names[row.service]) || row.service;
       const key = pollKey(row.service, row.field);
-      const update = needsAction && _isOwner ? `<button type="button" class="btn btn-secondary btn-sm" data-action="openCollectorSection" data-a1="${escapeHtml(row.service)}" data-poll-key="${key}">${t('app.credh.update')}</button>`
+      const action = disabled
+        ? `<a class="btn btn-secondary btn-sm" href="/#${disabledAccountAnchor(row.service)}" data-poll-key="${key}">${t('app.es.open_dashboard')}</a>`
+        : needsAction && _isOwner ? `<button type="button" class="btn btn-secondary btn-sm" data-action="openCollectorSection" data-a1="${escapeHtml(row.service)}" data-poll-key="${key}">${t('app.credh.update')}</button>`
         : '';
       return `<tr>
         <td><span class="name">${escapeHtml(name)}</span> <span class="muted">${escapeHtml(String(row.field).replace(/_/g, ' '))}</span>${why}${durable}</td>
         <td class="inl nowrap" data-label="${escapeHtml(t('app.credh.col.age'))}">${escapeHtml(age)}</td>
         <td class="inl" data-label="${escapeHtml(t('app.credh.col.lasts'))}">${lasts}</td>
         <td>${credentialChip(row.status)}</td>
-        <td class="c-act">${update}</td>
+        <td class="c-act">${action}</td>
       </tr>`;
     }).join('');
     return `<table class="s-table stack"><thead><tr>
@@ -5694,7 +5731,7 @@ const CP = (() => {
     const hasRows = !!rows?.length;
     if (indexLink) indexLink.hidden = !hasRows;
     card.style.display = hasRows ? '' : 'none';
-    if (hasRows) renderPollRegion(body, credentialHealthHtml(rows, _collectorNames));
+    if (hasRows) renderPollRegion(body, credentialHealthHtml(rows, _collectorNames, _settings.alerts?.alerts || []));
     markCollectorExpiry(rows);
   }
 
@@ -5813,13 +5850,17 @@ const CP = (() => {
     const health = s.health;
     const forecasts = credentialForecasts(health);
     const attention = collectorAttention(list, forecasts);
-    const runFailed = a => a.platform === 'collection';
+    const runFailed = a => (a.kind || 'collector') === 'collector' && a.platform === 'collection';
     if (alerts) {
       if (list.some(runFailed)) {
         rows.push({ key: ['collection-failed'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.run_failed'),
           why: t('app.set.attn.run_failed_why'), label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
       }
-      const elsewhere = list.filter(a => !runFailed(a) && !isCollectorProblem(a));
+      if (list.some(a => a.kind === 'image_update')) {
+        rows.push({ key: ['image-updates'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('fleet.updates.title'),
+          label: t('app.attn.open_fleet'), href: '/fleet#fleet-updates' });
+      }
+      const elsewhere = list.filter(a => a.kind !== 'image_update' && !runFailed(a) && !isCollectorProblem(a));
       if (elsewhere.length) {
         rows.push({ key: ['dashboard-alerts'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.elsewhere', { n: elsewhere.length }),
           why: t('app.set.attn.elsewhere_why'), label: t('app.es.open_dashboard'), href: '/' });
@@ -5847,7 +5888,7 @@ const CP = (() => {
         what: disabled ? t('app.set.attn.disabled', { n: 1 }) : t('app.set.attn.coll_failed', { n: 1 }),
         why: disabled ? t('app.set.attn.disabled_why', { names }) : t('app.set.attn.coll_failed_why', { names }),
         label: open ? t('app.set.attn.coll_failed_do') : dashboard ? t('app.es.open_dashboard') : '',
-        href: open ? `#collector-${open}` : dashboard ? '/' : '', open });
+        href: open ? `#collector-${open}` : disabled ? `/#${disabledAccountAnchor(platform)}` : dashboard ? '/' : '', open });
     }
 
     if (Array.isArray(health) && health.length) {
@@ -5860,13 +5901,11 @@ const CP = (() => {
         if (!row) continue;
         const name = _collectorNames[row.service] || row.service;
         const gone = row.status === 'likely_expired';
-        const date = row.expires_at
-          ? new Date(row.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
         rows.push({ key: ['forecast', row.service], tone: gone ? 'fail' : 'warn', tag: gone ? t('app.set.tag.fix') : t('app.set.tag.soon'),
           what: gone ? t('app.set.attn.login_expired', { name }) : t('app.set.attn.login_soon', { name }),
-          where: joinAnd(row.fields),
+          where: row.fieldNames,
           why: gone ? t('app.set.attn.login_expired_why')
-            : (date ? t('app.set.attn.login_soon_date', { date }) : t('app.set.attn.login_soon_why')),
+            : (row.date ? t('app.set.attn.login_soon_date', { date: row.date }) : t('app.set.attn.login_soon_why')),
           label: t('app.set.attn.login_do'), href: `#collector-${row.service}`, open: row.service });
       }
     }
@@ -7626,7 +7665,7 @@ const CP = (() => {
     });
 
     document.addEventListener('click', (e) => {
-      if (!dropdown.contains(e.target) && e.target !== toggle) {
+      if (e.target.closest('#notify-list a') || (!dropdown.contains(e.target) && e.target !== toggle)) {
         dropdown.classList.remove('open');
       }
     });
@@ -7721,6 +7760,7 @@ const CP = (() => {
     if (read === _collectorAlertRead) {
       settingsNote('alerts', payload);
       renderCollectorAlerts();
+      renderCredentialHealth();
       if (payload) {
         const alerts = payload.alerts;
         refreshAttentionOnAlertChange(alerts, read);
@@ -7742,13 +7782,14 @@ const CP = (() => {
     const unavailableHtml = unavailable ? `<div class="notify-empty">${t('app.bell.unavailable_text')}</div>` : '';
     for (const { forecast: row } of attention.values()) {
       if (!row) continue;
+      const field = row.fieldNames || t('app.bell.credential');
+      const message = row.status === 'likely_expired'
+        ? t('app.bell.cred_expired', { field }) : t('app.bell.cred_expiring', { field });
       alerts.push({
         kind: 'collector',
         category: 'expiring',
         platform: row.service,
-        error: row.status === 'likely_expired'
-          ? t('app.bell.cred_expired', { field: row.field || t('app.bell.credential') })
-          : t('app.bell.cred_expiring', { field: row.field || t('app.bell.credential') }),
+        error: row.date ? `${message} · ${t('app.credh.expires_on', { date: row.date })}` : message,
       });
     }
     // Clear any muted "alerts unavailable" styling left over from a prior
@@ -7842,7 +7883,7 @@ const CP = (() => {
             ${notifyDevicesHtml(a)}
           </div>
           ${showFix ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(a.platform)}">${isAuth ? t('app.bell.fix_credential') : t('app.credh.update')}</button>` : ''}
-          ${collectorAction === 'dashboard' ? `<a class="btn btn-ghost btn-sm" href="/">${t('app.es.open_dashboard')}</a>` : ''}
+          ${collectorAction === 'dashboard' ? `<a class="btn btn-ghost btn-sm" href="/#${disabledAccountAnchor(a.platform)}">${t('app.es.open_dashboard')}</a>` : ''}
           ${isDocker ? `<a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` : ''}
           ${isImageUpdate ? `<a class="btn btn-ghost btn-sm" href="/fleet#fleet-updates">${t('app.open')}</a>` : ''}
         </div>

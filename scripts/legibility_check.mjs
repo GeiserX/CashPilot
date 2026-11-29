@@ -329,7 +329,7 @@ const pollAudit = `(async () => {
   document.body.innerHTML = '<div id="credential-health-card"><div id="credential-health-body"></div></div>' +
     '<a id="credential-health-link"></a><div id="settings-attn-list"></div>' +
     '<span id="notify-badge"></span><div id="notify-list"></div><div id="attention-list"></div>' +
-    '<div id="collectors-container"></div>';
+    '<div id="collectors-container"></div><div id="cred-modal"></div>';
   window._userRole = 'owner';
   window.CP_I18N = {lang: 'en', dir: 'ltr', messages: ${messages}};
   ${i18nSource}
@@ -393,7 +393,7 @@ const pollAudit = `(async () => {
   const expiredOnly = attention.querySelectorAll('[data-a1="bytelixir"]').length === 1 &&
     newLink.closest('.attn-row').classList.contains('attn-fail') &&
     bell.querySelectorAll('[data-platform="bytelixir"]').length === 1 &&
-    bell.querySelector('[data-platform="bytelixir"]').textContent.includes('remember_cookie');
+    bell.querySelector('[data-platform="bytelixir"]').textContent.includes('remember cookie');
 
   rows = rows.map(row => ({...row, status: row.service === 'alpha' ? 'likely_expired' : row.status}));
   const originalBellButton = control(bell, 'alpha');
@@ -410,9 +410,19 @@ const pollAudit = `(async () => {
     {service: 'bytelixir', field: 'remember_cookie', status: 'likely_expired', age_hours: 366 * 24},
   ];
   await CP.loadCollectorAlerts();
-  const unknownStatus = bell.textContent.includes('remember_cookie') && !bell.textContent.includes('session_cookie') &&
+  const unknownStatus = bell.textContent.includes('remember cookie') && !bell.textContent.includes('session cookie') &&
     body.querySelector('tbody tr').textContent.includes('remember cookie') &&
     [...body.querySelectorAll('tbody tr')].at(-1).querySelector('.s-chip').textContent === t('app.credh.no_known_expiry');
+
+  rows = [
+    {service: 'alpha', field: 'session_cookie', status: 'expiring_soon', age_hours: 1, expires_at: '2030-02-05T12:00:00Z'},
+    {service: 'alpha', field: 'api_token', status: 'expiring_soon', age_hours: 1, expires_at: '2030-02-01T12:00:00Z'},
+  ];
+  await CP.loadCollectorAlerts();
+  const date = row => new Date(row.expires_at).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
+  const tiedForecasts = [attention, bell].every(region =>
+    region.textContent.includes('session cookie and api token') &&
+    region.textContent.includes(date(rows[1])) && !region.textContent.includes(date(rows[0])));
 
   rows = [];
   alerts = [
@@ -432,6 +442,12 @@ const pollAudit = `(async () => {
   const newDashboardLink = dashboard.querySelector('.attn-row a');
   const dashboardReordered = newDashboardLink !== oldDashboardLink && document.activeElement === newDashboardLink &&
     newDashboardLink.closest('.attn-row').querySelector('.attn-why').textContent === 'Second box has lost Docker';
+
+  alerts.push({kind: 'stall', platform: 'cashpilot-honeygain', error: 'Honeygain on charlie is almost idle'});
+  await CP.loadCollectorAlerts();
+  for (let i = 0; i < 20 && newDashboardLink.isConnected; i++) await Promise.resolve();
+  const dashboardStallArrived = dashboard.textContent.includes('Honeygain on charlie is almost idle') &&
+    dashboard.textContent.includes('Second box has lost Docker');
 
   alerts = [
     {kind: 'image_update', platform: 'same-app', focus_id: 'box-a', error: 'Build for first box'},
@@ -479,8 +495,9 @@ const pollAudit = `(async () => {
   alerts = [{kind: 'account_disabled', platform: 'alpha', error: 'Provider turned off account'}];
   await CP.loadCollectorAlerts();
   const disabledWins = attention.textContent.includes('No login here fixes it') && !control(attention, 'alpha') &&
-    !!attention.querySelector('a[href="/"]') && bell.querySelectorAll('[data-platform="alpha"]').length === 1 &&
-    !!bell.querySelector('[data-kind="account_disabled"] a[href="/"]') && !control(bell, 'alpha');
+    !!attention.querySelector('a[href="/#account-disabled-alpha"]') && bell.querySelectorAll('[data-platform="alpha"]').length === 1 &&
+    !!bell.querySelector('[data-kind="account_disabled"] a[href="/#account-disabled-alpha"]') && !control(bell, 'alpha');
+  const disabledHealthAction = !body.querySelector('button') && !!body.querySelector('a[href="/#account-disabled-alpha"]');
 
   alerts = [{kind: 'collector', category: 'transient', platform: 'alpha', error: 'provider unreachable'}, auth('alpha'), auth('beta')];
   await CP.loadCollectorAlerts();
@@ -491,9 +508,16 @@ const pollAudit = `(async () => {
     control(bell, slug)?.dataset.action === 'openCredentialModal' &&
     control(bell, slug)?.closest('.notify-item').dataset.category === 'auth');
 
+  alerts.push({kind: 'image_update', platform: 'alpha', error: 'Build waiting', category: 'notice'});
+  await CP.loadCollectorAlerts();
+  const imageUpdateAndFailure = bell.querySelectorAll('[data-platform="alpha"]').length === 2 &&
+    !!bell.querySelector('[data-kind="image_update"] a[href="/fleet#fleet-updates"]') &&
+    !!attention.querySelector('a[href="/fleet#fleet-updates"]') && !!control(attention, 'alpha');
+
   return {serializedApostrophe, healthUnchanged, healthReordered, attentionUnchanged, attentionBellUnchanged,
     bellUnchanged, attentionReordered, expiredOnly, bellReordered, unknownStatus, dashboardUnchanged, dashboardReordered,
-    bellLinksReordered, bellRefilled, dashboardForgetTarget, dashboardRefilled, disabledWins, authTargets};
+    bellLinksReordered, bellRefilled, dashboardForgetTarget, dashboardRefilled, disabledWins, authTargets,
+    tiedForecasts, dashboardStallArrived, disabledHealthAction, imageUpdateAndFailure};
 })()`;
 const pollResult = await send("Runtime.evaluate", { expression: pollAudit, awaitPromise: true, returnByValue: true });
 if (!pollResult.result?.value) {
@@ -518,6 +542,10 @@ if (!pollResult.result?.value) {
     dashboardRefilled: "the dashboard did not fill a replacement list after an identical poll",
     disabledWins: "a disabled provider account still showed an expiry forecast or a credentials action",
     authTargets: "Settings and the bell did not offer an action for each failed collector",
+    tiedForecasts: "tied forecasts did not name both fields and show the earliest expiry in Settings and the bell",
+    dashboardStallArrived: "a new traffic stall did not reach the dashboard when the other alerts stayed the same",
+    disabledHealthAction: "credential health did not link to the disabled provider instead of offering a login update",
+    imageUpdateAndFailure: "a collector failure hid an image update or Settings did not link to it on Fleet",
   };
   for (const [name, message] of Object.entries(pollChecks)) {
     checks++;
