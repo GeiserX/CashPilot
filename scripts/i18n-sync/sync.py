@@ -1074,7 +1074,7 @@ def pr_text(repo: str, work: list[Work], pages: list[PageWork], base: str = "mai
         "Some English strings changed. Their translations still said the old thing, or did not exist for a"
         " new string, so those languages showed old text or English.",
         "",
-        "This PR translates only those strings. The nightly translation sync on MacMini wrote it"
+        "This PR translates only those strings. The nightly translation sync wrote it"
         " (`scripts/i18n-sync/` in GeiserX/CashPilot). It used Claude (opus), the glossary in"
         " `i18n/glossary.yml` of GeiserX/CashPilot, and the translations we already have. A person merges it.",
         "",
