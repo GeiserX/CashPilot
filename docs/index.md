@@ -126,7 +126,7 @@ graph LR
 ```
 
 - The UI never touches Docker. It holds the catalog, the encrypted credentials, the earnings history and the users, and it is the only component that collects earnings, so nothing is counted twice.
-- A worker reaches Docker on its server through a socket proxy, which holds the socket read-only and refuses privileged containers and binds of `/` or of the socket. The worker starts the containers the UI asks for, and reports their status every 60 seconds. Every server that runs containers needs a worker; the UI can run on a machine without Docker.
+- A worker reaches Docker on its server through a socket proxy, which holds the socket and refuses privileged containers and binds of `/` or of the socket. The worker starts the containers the UI asks for, and reports their status every 60 seconds. Every server that runs containers needs a worker; the UI can run on a machine without Docker.
 - Both images (`drumsergio/cashpilot`, `drumsergio/cashpilot-worker`) share one version number and run on amd64 and arm64. See [How it works](how-it-works.md) and [Running on ARM](arm.md).
 - An upgrade is `docker compose pull && docker compose up -d`. [UPGRADING.md](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md) lists only the releases that need more.
 

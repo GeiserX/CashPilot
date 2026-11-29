@@ -176,12 +176,13 @@ The shipped compose files (`docker-compose.yml`, `docker-compose.fleet.yml`,
 [sockguard](https://github.com/CodesWhat/sockguard) 2.4.7 as
 `cashpilot-socket-proxy`, pinned by digest
 (`codeswhat/sockguard:2.4.7@sha256:8d985328da6b62a0909656e8c584791d356b5e869f0988deeaef4c08e4cc23da`).
-It holds the socket read-only, runs as root with every capability dropped and no
-network, and serves a filtered socket in the `cashpilot-docker-api-owned` volume. The
-worker mounts that volume and sets `DOCKER_HOST` to it. It has no Docker socket
-of its own. Its healthcheck runs `sockguard verify` every 60 s, which asks the
-host's Docker through the socket the proxy holds, so a stale or missing host
-socket shows as an unhealthy `cashpilot-socket-proxy` in `docker ps`.
+It holds the socket, runs as root with every capability dropped and no network,
+and serves a filtered socket in the `cashpilot-docker-api-owned` volume. Its
+filtering is the control. The socket is mounted `:ro`, but a read-only bind of a
+Unix socket still allows the full Docker API. The worker mounts that volume and
+sets `DOCKER_HOST` to it. It has no Docker socket of its own. Its healthcheck
+runs `sockguard verify` every 60 s, which asks the host's Docker through the
+socket the proxy holds, so a stale or missing host socket shows as an unhealthy `cashpilot-socket-proxy` in `docker ps`.
 
 The proxy reads each request, including its JSON body, so it refuses
 dangerous containers, not only dangerous URLs:
