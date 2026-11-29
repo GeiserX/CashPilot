@@ -13,7 +13,9 @@ Community Applications reads, so each TemplateURL points there, on main.
 
 from __future__ import annotations
 
+import re
 import shlex
+import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -113,14 +115,56 @@ def test_the_policy_command_pulls_and_writes_beside_the_live_policy():
     live = f"{folder}/sockguard.yaml"
     assert orchestrator.unraid_policy_command("latest") in overview
     assert "--pull always" in orchestrator.unraid_policy_command("latest")
-    assert f"[ -s {live}.new ] && mv {live}.new {live}" in overview
-    assert f"diff {live} {live}.new" in overview
+    assert f"[ -f '{live}.new' ] && [ -s '{live}.new' ] && mv -f '{live}.new' '{live}'" in overview
+    assert f"diff '{live}' '{live}.new'" in overview
 
 
 def test_both_documented_policy_installs_require_a_nonempty_file():
     docs = (ROOT / "docs" / "app-stores.md").read_text(encoding="utf-8")
-    install = "[ -s sockguard.yaml.new ] && mv sockguard.yaml.new sockguard.yaml"
+    install = "[ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'"
     assert docs.count(install) == 2
+
+
+def test_failed_policy_generation_removes_a_previous_candidate(monkeypatch, tmp_path):
+    monkeypatch.setattr(orchestrator, "UNRAID_POLICY_DIR", str(tmp_path))
+    live = tmp_path / "sockguard.yaml"
+    candidate = tmp_path / "sockguard.yaml.new"
+    old_policy = socket_policy.policy()
+    live.write_text(old_policy, encoding="utf-8")
+    candidate.write_text(old_policy + "\n# Candidate from an earlier run\n", encoding="utf-8")
+
+    command = orchestrator.unraid_policy_command("missing")
+    # Fail the pull without requiring a Docker daemon in CI.
+    result = subprocess.run(["sh", "-c", f"docker() {{ return 125; }}\n{command}"], check=False)
+
+    assert result.returncode == 125
+    assert live.read_text(encoding="utf-8") == old_policy
+    assert list(tmp_path.iterdir()) == [live]
+
+
+def test_the_overview_commands_support_a_policy_folder_with_spaces(tmp_path):
+    folder = tmp_path / "Proxy policy"
+    overview = _load("cashpilot-socket-proxy.xml").findtext("Overview")
+    commands = [
+        cmd.replace(orchestrator.UNRAID_POLICY_DIR, str(folder))
+        for cmd in re.findall(r"\[code\](.*?)\[/code\]", overview)
+    ]
+    generate = commands[0]
+    review = next(cmd for cmd in commands if cmd.startswith("diff "))
+    promote = next(cmd for cmd in commands if cmd.startswith("[ "))
+    candidate = folder / "sockguard.yaml.new"
+    live = folder / "sockguard.yaml"
+
+    subprocess.run(["sh", "-c", f"docker() {{ printf 'policy: new\\n'; }}\n{generate}"], check=True)
+    assert candidate.read_text(encoding="utf-8") == "policy: new\n"
+    live.write_text("policy: live\n", encoding="utf-8")
+    result = subprocess.run(["sh", "-c", review], capture_output=True, text=True, check=False)
+    assert result.returncode == 1
+    assert "policy: live" in result.stdout and "policy: new" in result.stdout
+    assert live.read_text(encoding="utf-8") == "policy: live\n"
+    subprocess.run(["sh", "-c", promote], check=True)
+    assert live.read_text(encoding="utf-8") == "policy: new\n"
+    assert not candidate.exists()
 
 
 def test_the_migration_command_pulls_the_image():

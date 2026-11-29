@@ -824,9 +824,10 @@ migration, and LAN isolation for upgraded installs.
 **What to do.** Follow the three steps below on each host. Coming from before
 1.73, also follow the sections below for your version.
 
-**Unraid.** From the **Docker** tab, update `cashpilot` first, then
-`cashpilot-worker`. Do backup step 1 and skip Compose steps 2 and 3. Follow the
-Unraid steps in [App stores](docs/app-stores.md#unraid-community-applications).
+**Unraid.** Back up your data and node identities in step 1 below. Then update
+`cashpilot` and `cashpilot-worker`, in that order, from the **Docker** tab. Skip
+Compose steps 2 and 3 and follow the Unraid steps in
+[App stores](docs/app-stores.md#unraid-community-applications).
 
 #### 1. Back up first
 

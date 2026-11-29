@@ -61,5 +61,22 @@ const hostile = container.innerHTML;
 check('a non-repository URL is not a link', !hostile.includes('href="javascript:'), hostile);
 check('a planted tag is escaped', !hostile.includes('<img'), hostile);
 
+const unraid = {
+  kind: 'unraid',
+  release: fix.release,
+  command: 'generate-policy',
+  recreate: 'diff live.yaml candidate.yaml',
+  promote: 'mv candidate.yaml live.yaml && docker restart cashpilot-socket-proxy',
+  url: 'https://github.com/GeiserX/CashPilot/blob/main/docs/app-stores.md#unraid-community-applications',
+};
+render({...base, compose_managed: false, proxy_policy_fix: unraid}, []);
+const unraidHtml = container.innerHTML;
+const blocks = Array.from(unraidHtml.matchAll(/<pre class="mono">([^<]*)<\/pre>/g), match => match[1]);
+check('Unraid generation, review, and promotion have separate blocks in order',
+  JSON.stringify(blocks) === JSON.stringify([unraid.command, unraid.recreate, unraid.promote.replaceAll('&', '&amp;')]),
+  unraidHtml);
+check('Unraid tells users to stop on a generation failure', unraidHtml.includes('If the first command fails, stop.'),
+  unraidHtml);
+
 console.log(bad ? `\nRESULT: FAIL (${bad})` : '\nRESULT: PASS');
 process.exit(bad ? 1 : 0);

@@ -1295,13 +1295,15 @@ def test_a_worker_without_a_compose_project_gets_the_unraid_steps(monkeypatch):
     assert fix["command"] == orchestrator.unraid_policy_command("3.2.1")
     assert "--pull always" in fix["command"] and "drumsergio/cashpilot-worker:3.2.1 " in fix["command"]
     live = f"{orchestrator.UNRAID_POLICY_DIR}/sockguard.yaml"
-    assert f' > "$tmp" && [ -s "$tmp" ] && mv "$tmp" {live}.new' in fix["command"]
-    diff, move = fix["recreate"].split("\n")
-    assert diff == f"diff {live} {live}.new"
-    assert move == f"[ -s {live}.new ] && mv {live}.new {live} && docker restart cashpilot-socket-proxy"
+    assert ' > "$tmp" && [ -s "$tmp" ]' in fix["command"]
+    assert fix["recreate"] == f"diff '{live}' '{live}.new'"
+    assert fix["promote"] == (
+        f"[ -f '{live}.new' ] && [ -s '{live}.new' ] && mv -f '{live}.new' '{live}' && docker restart cashpilot-socket-proxy"
+    )
     assert fix["url"].endswith("/docs/app-stores.md#unraid-community-applications")
     text = orchestrator.proxy_policy_fix_text(fix)
-    assert "compose" not in text and fix["command"] in text and move in text
+    assert "compose" not in text and fix["command"] in text and fix["promote"] in text
+    assert "If generation fails, stop." in text
 
 
 def test_the_install_is_read_from_the_workers_own_compose_label(monkeypatch):
