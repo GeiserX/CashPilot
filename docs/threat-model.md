@@ -56,7 +56,7 @@ flowchart LR
 | The dashboard is reachable from other machines | The compose file publishes the UI on `127.0.0.1` only. You must set `CASHPILOT_BIND_ADDR` to open it | [docker-compose.yml][compose-bind] |
 | The first person to open `/register` takes the owner account | The first account needs a one-time setup token. The UI prints it to its own log, so only someone with access to the host can read it | [app/setup_token.py][setup-token], [app/deps.py][first-run] |
 | Password guessing | Passwords are stored as bcrypt hashes. Sign-in stops for 5 minutes after 5 attempts at one account from one IP, or 30 attempts from one IP | [app/auth.py][bcrypt], [app/login_rate_limit.py][rate-limit] |
-| Session theft through a script on the page | The session cookie is `HttpOnly` and `SameSite=Lax`, and `Secure` behind HTTPS | [app/auth.py][cookie] |
+| Session theft through a script on the page | The session cookie is `HttpOnly` and `SameSite=Lax`. It is `Secure` when `CASHPILOT_BASE_URL` starts with `https`, when a trusted proxy (`CASHPILOT_TRUSTED_PROXY`) sends `X-Forwarded-Proto: https`, or when `CASHPILOT_SECURE_COOKIE` is on | [app/auth.py][cookie] |
 | Another site on the same host sends actions with your cookie | The UI refuses a state-changing request whose `Sec-Fetch-Site` or `Origin` is not its own | [app/main.py][same-origin] |
 | A stolen session or the admin API key empties a wallet | Actions that cannot be undone, such as deleting a wallet volume or showing a seed, ask for the owner's password again. An API key can never give it | [app/deps.py][step-up] |
 | Device IDs leak to people who should not see them | Alerts and logs for anyone but the owner show only the last four characters of an EarnApp or ProxyRack device ID | [app/notify.py][mask] |
@@ -69,7 +69,7 @@ flowchart LR
 | Anyone with the shared key commands every worker | The shared key only enrolls a worker. The UI then gives each worker its own key, and the worker refuses the shared key once its own key is confirmed | [app/worker_api.py][worker-key] |
 | The worker's API is reachable from the network | The default compose file does not publish the worker's port. The fleet and worker files publish it on `127.0.0.1` only | [docker-compose.yml][compose-expose], [docker-compose.worker.yml][worker-bind] |
 | A worker URL makes the UI call cloud metadata or a loopback service (SSRF) | The UI blocks metadata, loopback and link-local addresses. It resolves the name once, checks the address, and connects to that address | [app/worker_proxy.py][ssrf] |
-| A key travels in clear text over the internet | The UI and the worker send no key over plain HTTP to a public address | [app/cleartext.py][cleartext] |
+| A key travels in clear text over the internet | The UI and the worker send a key over plain HTTP only to a private address or a private name. The check reads the URL's host and does no DNS lookup, so a name under `.local`, `.lan`, `.home.arpa`, `.internal` or `.ts.net` passes even if it resolves to a public address | [app/cleartext.py][cleartext] |
 | Secrets in request URLs end up in the log | A log filter removes bot tokens, webhook tokens, URL passwords and API keys from every logged URL | [app/log_redaction.py][log-redaction] |
 
 ### 3. Worker to Docker
@@ -93,14 +93,14 @@ flowchart LR
 | A custom image you add gets extra rights | A custom service can carry no ports, capabilities, devices, network mode or privileged mode | [app/custom_services.py][custom] |
 | An earner's password shows in `docker inspect` | With `CASHPILOT_EARNER_SECRETS=file`, the worker keeps most catalog passwords out of Docker's container config | [app/secret_env.py][secret-env] |
 | A deploy or delete destroys a wallet or node identity | The worker refuses to delete a critical volume without an approval the UI signs after the owner's password check | [app/worker_api.py][critical] |
-| A provider pushes a bad build under the same tag | The daily image update watches each new container for 2 minutes and puts the old one back if it fails. Images pinned by digest move only with a CashPilot release | [app/image_updates.py][image-updates] |
+| A provider pushes a broken build under the same tag | The daily image update watches each new container for 2 minutes. If it stops, restarts, turns unhealthy or logs a known failure, the worker starts the old container again, and tells you if that fails too. This does not catch a malicious build that keeps running. Images pinned by digest move only with a CashPilot release | [app/image_updates.py][image-updates] |
 
 ### 5. Earner to network
 
 | Threat | Control | Enforced in |
 |---|---|---|
 | An earner, or a customer of the provider, reaches your LAN, router or other devices | New installs put earners on `cashpilot-isolated`, behind a firewall table that drops the private ranges, Tailscale's range, link-local and the host itself | [app/lan_fence.py][fence] |
-| The firewall table goes missing after a reboot or a flush | The internet route (the masquerade) lives in the same table as the drops. Without the table the earners go offline, not onto the LAN | [app/lan_fence.py][fence-closed] |
+| The firewall table goes missing after a reboot or a flush | The internet route (the masquerade) lives in the same table as the drops. Without the table the earners go offline, not onto the LAN. Three exceptions apply until the worker writes the table again: the host itself stays reachable, a masquerade rule of the host's own that covers the bridge lets earners out unfiltered, and one-way UDP to a LAN device still leaves ([isolation](isolation.md#lan-isolation-by-default)) | [app/lan_fence.py][fence-closed] |
 | An earner reaches cloud metadata on a VPS | `169.254.0.0/16` is one of the dropped ranges | [app/lan_fence.py][fence] |
 
 ### 6. Proxied copy to proxy
@@ -118,9 +118,10 @@ We list the gaps so that you can decide with all the facts. The details are in [
 
 - The socket proxy is not yet a full root boundary. With `CASHPILOT_PROXY_BIND_MOUNTS` or `CASHPILOT_COMPOSE_DIR` set, a compromised worker can plant a symlink in a listed folder and reach the host's `/`. With both unset, no host folder can be bound.
 - A compromised worker controls its own earners. It can stop them, read their logs and environment, and delete their volumes, including the critical ones, through Docker directly.
+- A compromised worker can start a container on host networking with `NET_ADMIN`. That container can change the host's network settings and take an earner off the fence. The owner label does not stop it, because the LAN fence's own helper needs the same rights.
 - The UI and a worker on one host share that host. For a stronger boundary, run the UI on a machine with no worker ([fleet](fleet.md)).
-- The encryption key sits beside the database by default. A leaked database file alone is safe. A compromised UI is not, unless you move the key out ([encryption key](encryption-key.md)).
-- UI to worker traffic is plain HTTP by default. Keep it on your LAN or in a VPN. Neither side sends its key over plain HTTP to a public address.
+- The encryption key sits beside the database by default. A leaked database file alone does not reveal the stored logins, but it shows your earnings data. Moving the key out protects copies of the data folder, such as backups. A compromised UI reads the key in both cases, because the UI loads it to decrypt the logins ([encryption key](encryption-key.md)).
+- UI to worker traffic is plain HTTP by default. Keep it on your LAN or in a VPN. Neither side sends its key over plain HTTP to a public address, but the check trusts private names such as `.lan` without a DNS lookup.
 - Earners share the host kernel. A kernel bug in an earner reaches the host. gVisor or the Secure VM closes this, and both are opt-in ([security layers](security-layers.md)).
 - Root on the host reads everything. No control here protects against someone who is already root on a box.
 - The provider sees your traffic and your IP. CashPilot cannot change what a provider does with the connection it rents.
