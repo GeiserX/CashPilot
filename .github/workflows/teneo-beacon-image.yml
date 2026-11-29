@@ -109,7 +109,9 @@ jobs:
               exit 0
             fi
             if (( previous == REVISION )); then
-              test "$(digest "$REPO:$VERSION")" = "$(digest "$REPO:$TAG")"
+              published=$(digest "$REPO:$VERSION")
+              built=$(digest "$REPO:$TAG")
+              [ -n "$published" ] && [ "$published" = "$built" ]
               exit 0
             fi
           else
