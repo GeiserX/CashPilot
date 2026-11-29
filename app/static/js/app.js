@@ -5614,21 +5614,26 @@ const CP = (() => {
       </tr></thead><tbody>${body}</tbody></table>`;
   }
 
+  let _healthReads = 0;
   async function loadCredentialHealth() {
     const card = document.getElementById('credential-health-card');
     const body = document.getElementById('credential-health-body');
     if (!card || !body) return;
 
+    // Only the newest read draws: health follows the saved logins.
+    const read = ++_healthReads;
     let rows;
     try {
       rows = await api('/api/credentials/health');
     } catch (err) {
+      if (read !== _healthReads) return;
       // Leave it hidden. An empty "Credential health" heading would read as
       // "nothing is configured", which is a different and reassuring claim.
       console.warn('Could not load credential health:', err);
       settingsNote('health', null);
       return;
     }
+    if (read !== _healthReads) return;
     const indexLink = document.getElementById('credential-health-link');
     if (!Array.isArray(rows) || !rows.length) {
       card.style.display = 'none';
@@ -5677,6 +5682,12 @@ const CP = (() => {
     return f.secret ? !!secrets[f.key] : !!String((config || {})[f.key] || '').trim();
   }
 
+  // Under "Set up" in the list, and counted as set up for the overview: a
+  // card with any value stored, an optional one too. Storj's one field is optional.
+  function collectorInSetUp(col, config) {
+    return collectorState(col, config) !== 'none' || col.fields.some(f => collectorFieldSet(f, config));
+  }
+
   function collectorState(col, config) {
     const isSet = f => collectorFieldSet(f, config);
     const required = col.fields.filter(f => f.required);
@@ -5707,7 +5718,15 @@ const CP = (() => {
         say('set-collection', t('app.set.idx.coll', { n: set, total: coll.meta.length }), set ? 'ok' : '');
       }
       if (set) fine.push(t('app.set.fine.coll', { n: set, total: coll.meta.length }));
+      if (coll.meta.length && !coll.meta.some(col => collectorInSetUp(col, coll.config))) {
+        rows.push({ tone: 'warn', tag: t('app.set.tag.start'), what: t('app.set.attn.coll_none'),
+          why: t('app.set.attn.coll_none_why'), label: t('app.set.attn.coll_none_do'), href: '#set-collection' });
+      }
     }
+    // "Last collection" says something only when a collector is set up to run.
+    const anySetUp = !!(coll && coll.meta.some(col => collectorInSetUp(col, coll.config)));
+    // Alerts name a card by its slug. One that has no card is no collector.
+    const cards = new Set(coll ? coll.meta.map(col => col.slug) : Object.keys(_collectorNames));
 
     // The bell's own reading, so this page cannot say all is well while the
     // bell shows failures. A login the health card already flags gets no
@@ -5716,7 +5735,13 @@ const CP = (() => {
     const flagged = new Set((Array.isArray(s.health) ? s.health : [])
       .filter(r => r.status === 'likely_expired' || r.status === 'expiring_soon').map(r => r.service));
     if (alerts) {
-      const failing = (alerts.alerts || []).filter(a => (a.kind || 'collector') === 'collector' && !flagged.has(a.platform));
+      const list = alerts.alerts || [];
+      // The whole run failed: no one collector to open.
+      if (list.some(a => a.platform === 'collection')) {
+        rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.run_failed'),
+          why: t('app.set.attn.run_failed_why'), label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
+      }
+      const failing = list.filter(a => (a.kind || 'collector') === 'collector' && cards.has(a.platform) && !flagged.has(a.platform));
       if (failing.length) {
         const names = joinAnd(failing.map(a => _collectorNames[a.platform] || a.platform));
         rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_failed', { n: failing.length }),
@@ -5727,7 +5752,7 @@ const CP = (() => {
         rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_stale'),
           why: `${settingsAgo(alerts.last_run_age_seconds)}. ${t('app.set.attn.coll_stale_why')}`,
           label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
-      } else if (alerts.collected) {
+      } else if (alerts.collected && anySetUp) {
         fine.push(settingsAgo(alerts.last_run_age_seconds));
       }
     }
@@ -5840,7 +5865,7 @@ const CP = (() => {
       }
     }
 
-    const parts = ['collectors', 'health', 'identities', 'key', 'earners', 'update'];
+    const parts = ['collectors', 'alerts', 'health', 'identities', 'key', 'earners', 'update'];
     return {
       rows,
       fine,
@@ -6025,6 +6050,7 @@ const CP = (() => {
     loadEncryptionKey();
     loadEarnerSecrets();
     loadCollectionAge();
+    const collectorsRead = ++_collectorReads;
     try {
       const [config, envInfo, collectorsMeta] = await Promise.all([
         api('/api/config'),
@@ -6032,8 +6058,7 @@ const CP = (() => {
         api('/api/collectors/meta').catch(() => null),
       ]);
       renderEnvVars(envInfo, config);
-      renderCollectors(collectorsMeta, config);
-      loadCredentialHealth();
+      if (collectorsRead === _collectorReads) drawCollectors(collectorsMeta, config);
     } catch (err) {
       // Say what happened. /api/env-info and /api/collectors/meta each carry
       // their own .catch (a failed meta arrives as null, and renderCollectors
@@ -7151,8 +7176,10 @@ const CP = (() => {
   // The first render opens the collector a link such as /settings#collector-ocean
   // names. A refresh after a save must not open it again.
   let _collectorsRendered = false;
+  // The list shown now, for a refresh whose list did not load.
+  let _collectorMeta = null;
 
-  // opts.skip: the card just saved or cleared, which shows what is stored now.
+  // opts.skip: the cards just saved or cleared, which show what is stored now.
   function renderCollectors(meta, config, opts = {}) {
     const container = document.getElementById('collectors-container');
     if (!container) return;
@@ -7173,17 +7200,17 @@ const CP = (() => {
     }
     // What was typed and opened, so redrawing after a save of one card keeps
     // the others as the person left them.
+    const skips = [].concat(opts.skip || []);
     const typed = {};
     container.querySelectorAll('.collector-input').forEach(input => {
-      if (opts.skip && input.closest(`#collector-${CSS.escape(opts.skip)}`)) return;
+      if (skips.some(slug => input.closest(`#collector-${CSS.escape(slug)}`))) return;
       if (input.value !== input.defaultValue) typed[input.dataset.config] = input.value;
     });
     const opened = new Set(Array.from(container.querySelectorAll('details[open][id]'), d => d.id));
     const hadFold = !!container.querySelector('#collectors-more');
+    _collectorMeta = meta;
     const states = meta.map(col => ({ col, state: collectorState(col, config) }));
-    // A card with any value stored, an optional one too, is set up for the
-    // fold. Storj's one field is optional.
-    const inSetUp = x => x.state !== 'none' || x.col.fields.some(f => collectorFieldSet(f, config));
+    const inSetUp = x => collectorInSetUp(x.col, config);
     const setUp = states.filter(inSetUp);
     const notSet = states.filter(x => !inSetUp(x));
     if (head) head.innerHTML = setUp.length ? `${t('app.set.coll.set_up')} <span class="count">${setUp.length}</span>` : '';
@@ -7215,15 +7242,36 @@ const CP = (() => {
 
   // After a save or a clear: the collectors and the health they feed, never
   // the whole page. loadSettings redrew every card and lost what was typed.
+  //
+  // Each refresh is numbered when it is sent, and only the newest one draws.
+  // An older answer drawn last would put back values the person already
+  // replaced, and saving that card again would send them to the server. The
+  // cards that a dropped refresh was for still show what is stored now.
+  let _collectorReads = 0;
+  const _collectorSkips = new Set();
+  function drawCollectors(meta, config) {
+    const skips = [..._collectorSkips];
+    _collectorSkips.clear();
+    // A list that did not load on a refresh: keep the one shown, so no card and
+    // nothing typed is lost. The error line is for the first load only.
+    if (!Array.isArray(meta) && _collectorMeta) toast(settingsLoadFailureMessage(), 'error');
+    renderCollectors(Array.isArray(meta) ? meta : _collectorMeta, config, { skip: skips });
+    loadCredentialHealth();
+  }
+
   async function loadCollectors(skip) {
+    const read = ++_collectorReads;
+    if (skip) _collectorSkips.add(skip);
     try {
       const [config, meta] = await Promise.all([
         api('/api/config'),
         api('/api/collectors/meta').catch(() => null),
       ]);
-      renderCollectors(meta, config, { skip });
-      loadCredentialHealth();
+      if (read !== _collectorReads) return;
+      drawCollectors(meta, config);
     } catch (err) {
+      if (read !== _collectorReads) return;
+      _collectorSkips.clear();
       // Keep the cards as they are; the save itself already went through.
       toast(settingsLoadFailureMessage(err), 'error');
     }
@@ -7962,6 +8010,7 @@ const CP = (() => {
     openServiceDetail,
     loadDetailLogs,
     saveCollectorCredentials,
+    loadCollectors,
     testCollectors,
     saveEnvSettings,
     toggleEnvSecret,

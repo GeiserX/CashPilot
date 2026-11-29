@@ -304,6 +304,37 @@ class TestTheAttentionBlock:
         assert not any("newest release" in f for f in out["fine"])
         assert out["status"]["set-about"] == {"text": "box-a up to date. See About for each box", "tone": ""}
 
+    def test_a_failed_or_pending_alert_read_is_never_all_clear(self):
+        failed = _run("settingsOverview", {**_LOADED, "alerts": None})
+        assert failed["done"] and failed["failed"]
+        pending = _run("settingsOverview", {k: v for k, v in _LOADED.items() if k != "alerts"})
+        assert not pending["done"]
+
+    def test_a_whole_run_failure_is_its_own_row(self):
+        # The server adds kind "collector" to an alert that has none, as /api/collector-alerts does.
+        alerts = {
+            "collected": True,
+            "last_run_age_seconds": 60,
+            "collection_stale": False,
+            "alerts": [
+                {"kind": "collector", "platform": "collection", "error": "Collection run failed"},
+                {"kind": "collector", "platform": "no-such-card", "error": "HTTP 500"},
+            ],
+        }
+        out = _run("settingsOverview", {**_LOADED, "alerts": alerts})
+        whats = [r["what"] for r in out["rows"]]
+        run = [r for r in out["rows"] if r["what"] == "The last collection run failed"]
+        assert len(run) == 1 and run[0]["run"] == "testCollectors" and run[0]["href"] == "#set-collection"
+        assert not any("failed its last run" in w or "failed their last run" in w for w in whats), (
+            "an alert with no collector card is no collector"
+        )
+
+    def test_with_no_collector_set_up_it_says_so(self):
+        state = {**_LOADED, "collectors": {**_LOADED["collectors"], "config": {"_secrets": {}}}}
+        out = _run("settingsOverview", state)
+        assert "No collector set up yet" in [r["what"] for r in out["rows"]]
+        assert not any(f.startswith("Last collection") for f in out["fine"])
+
     def test_it_never_says_all_clear_before_every_check_answered(self):
         out = _run("settingsOverview", {k: v for k, v in _LOADED.items() if k != "earners"})
         assert out["rows"] == [] and not out["done"]

@@ -379,7 +379,9 @@ class TestCredentialHealthWarnsBeforeCollectionStops:
         assert 'id="credential-health-body"' in settings
 
     def test_it_loads_with_the_rest_of_settings(self):
-        assert "loadCredentialHealth()" in js_function("loadSettings")
+        # loadSettings draws the collectors through drawCollectors, which loads the health after them.
+        assert "drawCollectors(" in js_function("loadSettings")
+        assert "loadCredentialHealth()" in js_function("drawCollectors")
 
     def test_it_is_exported(self):
         app_js = english_source("app/static/js/app.js")
