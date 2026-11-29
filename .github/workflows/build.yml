@@ -42,6 +42,9 @@ jobs:
       version: ${{ steps.tags.outputs.version }}
     steps:
       - id: tags
+        env:
+          # In a run that release.yml calls, this names release.yml.
+          CALLER: ${{ github.workflow_ref }}
         run: |
           VERSION="${{ inputs.version }}"
           if [ -z "$VERSION" ]; then
@@ -65,23 +68,30 @@ jobs:
 
           # :MAJOR (for example :3) follows the newest release of that major,
           # so an app store or a compose file can take fixes and features
-          # without crossing a breaking change. A major bump never moves it,
-          # and neither does a build of an older version by hand.
-          # A failed lookup stops the build. Read as "no releases yet", it would
-          # let an old build take :MAJOR.
-          refs=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v${MAJOR}.*") || {
-            echo "::error::Could not read the release tags, so :${MAJOR} cannot be checked"
-            exit 1
-          }
-          newest=$(printf '%s\n' "$refs" | sed 's|.*refs/tags/v||' |
-            grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
-          if [ -z "$newest" ] || [ "$(printf '%s\n%s\n' "$newest" "$VER" | sort -V | tail -1)" = "$VER" ]; then
-            UI="$UI
-          drumsergio/cashpilot:${MAJOR}"
-            WORKER="$WORKER
-          drumsergio/cashpilot-worker:${MAJOR}"
+          # without crossing a breaking change. A major bump never moves it.
+          # Only a release run moves it: release runs never overlap (release.yml's
+          # concurrency group) and each pushes its git tag before the next one
+          # starts, so the check below cannot race another release. A build
+          # started by hand could race one, so it leaves :MAJOR alone.
+          if [[ "$CALLER" != */.github/workflows/release.yml@* ]]; then
+            echo "::notice::A build started by hand leaves :${MAJOR} where it is; only a release run moves it"
           else
-            echo "::warning::$VER is older than v$newest, the newest ${MAJOR}.x release; leaving :${MAJOR} where it is"
+            # A failed lookup stops the build. Read as "no releases yet", it
+            # would let an old build take :MAJOR.
+            refs=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v${MAJOR}.*") || {
+              echo "::error::Could not read the release tags, so :${MAJOR} cannot be checked"
+              exit 1
+            }
+            newest=$(printf '%s\n' "$refs" | sed 's|.*refs/tags/v||' |
+              grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+            if [ -z "$newest" ] || [ "$(printf '%s\n%s\n' "$newest" "$VER" | sort -V | tail -1)" = "$VER" ]; then
+              UI="$UI
+          drumsergio/cashpilot:${MAJOR}"
+              WORKER="$WORKER
+          drumsergio/cashpilot-worker:${MAJOR}"
+            else
+              echo "::warning::$VER is older than v$newest, the newest ${MAJOR}.x release; leaving :${MAJOR} where it is"
+            fi
           fi
 
           # The tunnel sidecar for proxied copies (docs/proxies.md). The worker
