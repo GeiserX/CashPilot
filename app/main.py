@@ -13442,18 +13442,22 @@ def _pair_rent_currencies(data: dict[str, str]) -> None:
 @app.post("/api/config")
 async def api_set_config(
     request: Request, body: ConfigUpdate, _auth: dict[str, Any] = Depends(_require_owner)
-) -> dict[str, str]:
+) -> dict[str, str | bool]:
     sanitized = {k: _sanitize_credential(v) for k, v in body.data.items()}
     before = await database.get_config() or {}
     _pair_rent_currencies(sanitized)
     _refuse_heat_without_months(sanitized, before)
-    tariff_keys = ("power_price_per_kwh", "electricity_price_per_kwh")
-    clears_tariff = all(sanitized.get(key) == "" for key in tariff_keys)
+    clears_tariff = all(sanitized.get(key) == "" for key in database.TARIFF_PRICE_KEYS)
     expected = body.expected_tariff.model_dump() if body.expected_tariff is not None else None
+    checks_tariff = expected is not None and (
+        not sanitized or any(key in sanitized for key in database.TARIFF_CONFIG_KEYS)
+    )
     response = {"status": "saved"}
-    if clears_tariff or (expected is not None and not sanitized):
-        response = await database.clear_tariff_config(sanitized, expected)
-        if response["status"] == "conflict" or not sanitized:
+    if clears_tariff or checks_tariff:
+        response = await database.set_tariff_config(sanitized, expected)
+        if response["status"] == "conflict":
+            return {**response, "saved": False}
+        if not sanitized:
             return response
     else:
         await database.set_config_bulk(sanitized)
