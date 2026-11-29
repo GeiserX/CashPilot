@@ -1148,7 +1148,7 @@
   "app.update.patch_note": "Installs the newest patch of your pinned series and recreates the CashPilot containers.",
   "app.update.proxy_copy": "Or copy the lines from \"# BEGIN socket proxy policy\" to \"# END socket proxy policy\", and the CASHPILOT_PROXY_POLICY lines, from",
   "app.update.proxy_policy": "The socket proxy's policy is older than this worker ({release}) needs, so some Docker calls may be refused. An image update never changes it: it lives in your compose file. Run this next to your compose file, check the diff, use the new file in place of yours, then run the second command (with your -f if you use one):",
-  "app.update.proxy_policy_unraid": "The socket proxy's policy is older than this worker ({release}) needs, so some Docker calls may be refused. An image update never changes it: it lives in a file on the host. Run the first command, read what the second one shows, then run the third. Then put the fingerprint that the first command printed in the worker's Proxy policy fingerprint field and apply. From the Unraid terminal:",
+  "app.update.proxy_policy_unraid": "The socket proxy's policy is older than this worker ({release}) needs, so some Docker calls may be refused. Run each block separately in the Unraid terminal. If the first command fails, stop. Review the diff from the second command before running the third. After the third command succeeds, put the fingerprint from the first command in the worker's Proxy policy fingerprint field and apply.",
   "app.update.pull_patches": "Pull newest patches",
   "app.update.read_failed": "Could not read update state. The local worker may be unreachable.",
   "app.update.read_failed_detail": "Could not read update state: {error}. The local worker may be unreachable.",
