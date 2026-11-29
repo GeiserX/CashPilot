@@ -1296,7 +1296,7 @@ class TestApiConfig:
             _auth_owner(),
             patch("app.main.database.set_config_bulk", new_callable=AsyncMock) as save,
             patch(
-                "app.main.database.clear_tariff_config", new_callable=AsyncMock, return_value={"status": "cleared"}
+                "app.main.database.set_tariff_config", new_callable=AsyncMock, return_value={"status": "cleared"}
             ) as clear,
             patch("app.main.database.get_config", new_callable=AsyncMock, side_effect=[{price_key: "0.25"}, data]),
         ):
@@ -1354,6 +1354,7 @@ class TestApiConfig:
             if expected_status == "conflict":
                 assert response.json() == {
                     "status": "conflict",
+                    "saved": False,
                     "power_price_per_kwh": canonical or legacy,
                     "power_currency": saved_currency,
                 }
@@ -1364,6 +1365,125 @@ class TestApiConfig:
                 assert await database.get_config() == before | data
                 if not data:
                     assert await database.get_config_updated_at() == stamps
+        finally:
+            await database.close_shared()
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("prices", "data", "seen_price", "status"),
+        [
+            pytest.param(
+                {"power_price_per_kwh": "0.73"}, {"power_price_per_kwh": ""}, "0.25", "conflict", id="canonical-clear"
+            ),
+            pytest.param(
+                {"electricity_price_per_kwh": "0.73"},
+                {"electricity_price_per_kwh": ""},
+                "0.25",
+                "conflict",
+                id="legacy-clear",
+            ),
+            pytest.param(
+                {"power_price_per_kwh": "0.73"}, {"power_price_per_kwh": "0.90"}, "0.25", "conflict", id="price-edit"
+            ),
+            pytest.param(
+                {"power_price_per_kwh": "0.73"}, {"power_currency": "USD"}, "0.25", "conflict", id="currency-edit"
+            ),
+            pytest.param(
+                {"power_price_per_kwh": "0.73", "electricity_price_per_kwh": "0.60"},
+                {"electricity_price_per_kwh": ""},
+                "0.25",
+                "conflict",
+                id="inactive-key-clear",
+            ),
+            pytest.param(
+                {"power_price_per_kwh": "0.73", "electricity_price_per_kwh": "0.60"},
+                {"power_price_per_kwh": ""},
+                "0.73",
+                "saved",
+                id="expose-legacy",
+            ),
+            pytest.param(
+                {"power_price_per_kwh": "0.73"}, {"power_price_per_kwh": ""}, "0.73", "cleared", id="matching-clear"
+            ),
+            pytest.param(
+                {"power_price_per_kwh": "0.73"}, {"power_price_per_kwh": ""}, None, "saved", id="unconditional-clear"
+            ),
+            pytest.param(
+                {"power_price_per_kwh": "0.73"}, {"worker_c1_rent": "7"}, "0.25", "saved", id="unrelated-edit"
+            ),
+        ],
+    )
+    async def test_tariff_precondition_covers_partial_writes(
+        self, tmp_path, monkeypatch, prices, data, seen_price, status
+    ):
+        from app import database
+
+        monkeypatch.setattr(database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(database, "DB_PATH", tmp_path / "config.db")
+        try:
+            await database.init_db()
+            await database.set_config_bulk(prices | {"power_currency": "GBP"})
+            before = await database.get_config()
+            payload = {"data": data}
+            if seen_price is not None:
+                payload["expected_tariff"] = {"price": seen_price, "currency": "GBP"}
+            with _auth_owner():
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as session:
+                    response = await session.post("/api/config", json=payload)
+
+            assert response.status_code == 200
+            assert await database.get_config() == (before if status == "conflict" else before | data)
+            assert response.json()["status"] == status
+        finally:
+            await database.close_shared()
+
+    @pytest.mark.asyncio
+    async def test_tariff_conflict_rejects_the_entire_config_write(self, tmp_path, monkeypatch):
+        from app import database
+        from app.collectors import fully_configured_slugs
+
+        monkeypatch.setattr(database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(database, "DB_PATH", tmp_path / "config.db")
+        try:
+            await database.init_db()
+            await database.set_config_bulk(
+                {
+                    "power_price_per_kwh": "0.73",
+                    "power_currency": "GBP",
+                    "honeygain_email": "owner@example.com",
+                    "honeygain_password": "old-password",
+                }
+            )
+            await database.save_deployment(slug="honeygain", container_id="", status="external")
+            await database.remove_deployment("honeygain")
+            before = await database.get_config()
+            data = {
+                "power_price_per_kwh": "",
+                "electricity_price_per_kwh": "",
+                "power_currency": "EUR",
+                "worker_c1_rent": "7",
+                "worker_c1_rent_currency": "GBP",
+                "worker_c1_heat": "resistive",
+                "worker_c1_heat_months": "1,2",
+                "honeygain_password": "new-password",
+            }
+            assert "honeygain" in fully_configured_slugs(before | data)
+            with _auth_owner():
+                async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as session:
+                    response = await session.post(
+                        "/api/config", json={"data": data, "expected_tariff": {"price": "0.25", "currency": "EUR"}}
+                    )
+
+            assert response.status_code == 200
+            assert await database.get_config() == before
+            assert "honeygain" in await database.removed_slugs()
+            assert await database.get_deployment("honeygain") is None
+            assert response.json() == {
+                "status": "conflict",
+                "saved": False,
+                "power_price_per_kwh": "0.73",
+                "power_currency": "GBP",
+            }
         finally:
             await database.close_shared()
 

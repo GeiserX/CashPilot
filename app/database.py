@@ -2325,6 +2325,9 @@ async def list_image_updates(limit: int = 200) -> list[dict[str, Any]]:
 
 # --- Config ---
 
+TARIFF_PRICE_KEYS = ("power_price_per_kwh", "electricity_price_per_kwh")
+TARIFF_CONFIG_KEYS = (*TARIFF_PRICE_KEYS, "power_currency")
+
 
 async def get_config(key: str | None = None) -> dict[str, str] | str | None:
     """Get a single config value (if key given) or all config as a dict.
@@ -2399,11 +2402,11 @@ async def set_config_bulk(data: dict[str, str]) -> None:
         await db.close()
 
 
-async def clear_tariff_config(data: dict[str, str], expected: dict[str, str] | None = None) -> dict[str, str]:
-    """Compare and clear a tariff under the same write lock.
+async def set_tariff_config(data: dict[str, str], expected: dict[str, str] | None = None) -> dict[str, str]:
+    """Check the tariff and apply the whole update under the same write lock.
 
-    A Fleet tab supplies the price and currency it saw. An update without
-    that precondition still reports whether it removed a price.
+    A matching precondition allows the update. A mismatch leaves every key
+    untouched. Report a clear only if the update removes the resolved price.
     """
     pairs = [(k, encrypt_value(v) if _is_secret_key(k) else v) for k, v in data.items()]
     DB_DIR.mkdir(parents=True, exist_ok=True)
@@ -2412,7 +2415,7 @@ async def clear_tariff_config(data: dict[str, str], expected: dict[str, str] | N
         try:
             cursor = await db.execute(
                 "SELECT key, value FROM config WHERE key IN (?, ?, ?)",
-                ("power_price_per_kwh", "electricity_price_per_kwh", "power_currency"),
+                TARIFF_CONFIG_KEYS,
             )
             stored = dict(await cursor.fetchall())
             price = stored.get("power_price_per_kwh") or stored.get("electricity_price_per_kwh") or ""
@@ -2425,7 +2428,9 @@ async def clear_tariff_config(data: dict[str, str], expected: dict[str, str] | N
                 pairs,
             )
             await db.commit()
-            return {"status": "cleared" if price and pairs else "saved"}
+            updated = stored | data
+            cleared = price and not any(updated.get(key) for key in TARIFF_PRICE_KEYS)
+            return {"status": "cleared" if cleared else "saved"}
         except BaseException:
             await db.rollback()
             raise

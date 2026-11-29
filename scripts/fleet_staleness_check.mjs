@@ -701,7 +701,7 @@ function powerSettingsFixture(config = {}, {savedResponse = false} = {}) {
       const price = currentPrice();
       const currency = config.power_currency || '';
       if (!savedResponse && expected && (expected.price !== price || expected.currency !== currency)) {
-        return {status: 'conflict', power_price_per_kwh: price, power_currency: currency};
+        return {status: 'conflict', saved: false, power_price_per_kwh: price, power_currency: currency};
       }
       Object.assign(config, data);
       const cleared = price && data.power_price_per_kwh === '' && data.electricity_price_per_kwh === '';
@@ -793,6 +793,19 @@ slowConflict.edit('', '');
 await slowConflict.save();
 check('a conflict response hidden by a draft does not count as a tariff the tab saw',
   slowConflict.currentPrice() === '0.25' && slowConflict.price.value === '0.25', slowConflict.details());
+
+const slowLoad = powerSettingsFixture({power_price_per_kwh: '0.25', power_currency: 'GBP'});
+await slowLoad.load();
+Object.assign(slowLoad.config, {power_price_per_kwh: '0.73', power_currency: 'EUR'});
+const configRequest = slowLoad.holdNextRequest();
+const tariffLoad = slowLoad.load();
+await configRequest.ready;
+slowLoad.edit('0.31', 'USD');
+configRequest.release();
+await tariffLoad;
+check('a config GET started before typing leaves the tariff draft and its baseline in place',
+  slowLoad.price.value === '0.31' && slowLoad.currency.value === 'USD'
+  && slowLoad.price.dataset.stored === '0.25' && slowLoad.currency.dataset.stored === 'GBP', slowLoad.details());
 
 const priceOnly = powerSettingsFixture();
 await priceOnly.load();

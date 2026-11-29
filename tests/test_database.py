@@ -251,7 +251,7 @@ class TestConfig:
 
         asyncio.run(run())
 
-    def test_clear_tariff_config_reports_only_an_actual_clear(self, db):
+    def test_set_tariff_config_reports_only_an_actual_clear(self, db):
         async def run():
             data = {
                 "power_currency": "GBP",
@@ -260,7 +260,7 @@ class TestConfig:
                 "honeygain_password": "test-password",
             }
             await database.set_config("electricity_price_per_kwh", "0.25")
-            assert await database.clear_tariff_config(data) == {"status": "cleared"}
+            assert await database.set_tariff_config(data) == {"status": "cleared"}
             cfg = await database.get_config()
             assert {key: cfg[key] for key in data} == data
             stamps = await database.get_config_updated_at()
@@ -269,7 +269,7 @@ class TestConfig:
             cursor = await conn.execute("SELECT value FROM config WHERE key = 'honeygain_password'")
             row = await cursor.fetchone()
             assert row["value"] != data["honeygain_password"]
-            assert await database.clear_tariff_config(data) == {"status": "saved"}
+            assert await database.set_tariff_config(data) == {"status": "saved"}
 
         asyncio.run(run())
 
