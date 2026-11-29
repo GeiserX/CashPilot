@@ -22,13 +22,14 @@ TrueNAS app is maintained in https://github.com/truenas/apps under
   what they run.
 - The UI and the worker carry the same tag. A UI and a worker on different
   versions is a support problem.
-- Only `cashpilot-socket-proxy` mounts `/var/run/docker.sock`, read-only, as in
-  the repository's `docker-compose.yml`. The one-shot `cashpilot-migrate` also
-  mounts it, read-write, because it moves volumes and recreates containers; it
-  exits before the proxy starts (the proxy depends on it). The worker reaches Docker through the
-  proxy's filtered socket (`DOCKER_HOST`), never the raw one, which is root on
-  the host. `scripts/socket_proxy_policy.py` writes the proxy's policy into
-  these files along with the shipped compose files.
+- `cashpilot-socket-proxy` mounts `/var/run/docker.sock` read-only. The worker
+  reaches Docker through the proxy's filtered socket (`DOCKER_HOST`).
+  `cashpilot-migrate` mounts the host socket read-write to move volumes and
+  recreate containers before the proxy starts. In CasaOS, it then exits. In
+  Runtipi, it sleeps with the socket still mounted because Runtipi treats an
+  exited service as a stopped app. It runs with no network or added
+  capabilities. `scripts/socket_proxy_policy.py` writes the proxy's policy
+  into these files along with the shipped compose files.
 - CasaOS interpolates its file twice (on import, then again when Compose loads
   what it saved). So the CasaOS file writes each `$` in the policy as `$$$$`,
   and uses no `${VAR:-default}`: CasaOS turns an unset variable into an empty
