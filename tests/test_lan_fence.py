@@ -1528,6 +1528,42 @@ class TestAnotherProcesssHelper:
         assert result == {"ok": True}
         client.images.pull.assert_called_once_with("img")
 
+    @staticmethod
+    def _proxy_404(message: str) -> NotFound:
+        """The error docker-py raises for a 404 from the socket proxy, built the
+        way docker.errors.create_api_error_from_http_exception builds it."""
+        response = MagicMock(status_code=404)
+        return NotFound("404 Client Error: Not Found", response=response, explanation=message)
+
+    def test_the_proxys_404_for_a_missing_image_is_pulled_once(self):
+        """Behind sockguard a missing image is a plain NotFound, not ImageNotFound:
+        without the pull the fence fails on a daemon that lacks the worker image."""
+        client = MagicMock()
+        client.containers.get.side_effect = NotFound("gone")
+        mine = client.containers.create.return_value
+        missing = self._proxy_404('owner policy could not resolve image "img" referenced by container create')
+        assert not isinstance(missing, ImageNotFound), "the fake must be what docker-py raises for this 404"
+        client.containers.create.side_effect = [missing, mine]
+        result, _ = _run_helper(client)
+        assert result == {"ok": True}
+        client.images.pull.assert_called_once_with("img")
+
+    @pytest.mark.parametrize(
+        "message",
+        [
+            'owner policy could not resolve image "other:1.0" referenced by container create',
+            'owner policy could not resolve network "cashpilot-isolated"',
+            "page not found",
+        ],
+    )
+    def test_any_other_404_is_raised_without_a_pull(self, message):
+        client = MagicMock()
+        client.containers.get.side_effect = NotFound("gone")
+        client.containers.create.side_effect = self._proxy_404(message)
+        with pytest.raises(NotFound):
+            _run_helper(client)
+        client.images.pull.assert_not_called()
+
 
 class TestEnable:
     def test_off_setting_is_refused(self):
