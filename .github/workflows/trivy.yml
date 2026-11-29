@@ -3,8 +3,10 @@ name: Trivy
 # Two jobs:
 #
 # - gate (pull requests, main, and every release before it pushes): builds
-#   the CashPilot, worker and tunnel images from this commit and fails on any
-#   CRITICAL vulnerability that has a fix. release.yml calls this job and its
+#   the CashPilot, worker and tunnel images from this commit, for amd64 and
+#   arm64 as build.yml publishes them, and fails on any CRITICAL vulnerability
+#   that has a fix. Each platform builds on a native runner, so arm64 needs no
+#   emulation. release.yml calls this job and its
 #   "release" job needs it, so an image with a fixable CRITICAL stops the
 #   release before anything is pushed. The path filters list every file the
 #   three Dockerfiles copy in.
@@ -73,18 +75,22 @@ permissions:
 
 env:
   TRIVY_VERSION: 0.76.2
-  # trivy_0.76.2_Linux-64bit.tar.gz in the release's checksums file, whose
-  # Sigstore signature we checked when we pinned this version.
-  TRIVY_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+  # trivy_0.76.2_Linux-64bit.tar.gz and trivy_0.76.2_Linux-ARM64.tar.gz in the
+  # release's checksums file, whose Sigstore signature we checked when we
+  # pinned this version.
+  TRIVY_SHA256_AMD64: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+  TRIVY_SHA256_ARM64: ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
 
 jobs:
   gate:
     if: inputs.scope == 'gate' || github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
+        image: [cashpilot, cashpilot-worker, cashpilot-tunnel]
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
         include:
           - image: cashpilot
             file: Dockerfile
