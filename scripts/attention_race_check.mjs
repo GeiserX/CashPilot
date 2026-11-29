@@ -75,6 +75,10 @@ const run = new Function(
    ${grab('function copyState')}
    ${grab('function copyWords')}
    ${grab('function attentionAlertsKey')}
+   const _pollMarkup = new WeakMap();
+   ${grab('function pollKey')}
+   ${grab('function pollControlKey')}
+   ${grab('function renderPollRegion')}
    ${grab('async function renderAttention')}
    ${grab('function refreshAttentionOnAlertChange')}
    return {
@@ -82,7 +86,8 @@ const run = new Function(
      services: (s, w) => renderAttention(s, w, ++_attentionSeq),
      snapshot: () => _attentionCount.services,
      drawn: () => _attentionDrawnKey,
-     reset: () => { _attentionSeq = 0; _attentionDrawSeq = 0; _attentionReads = 0; _attentionLatestAlerts = null; _attentionLatestRead = 0;
+     reset: () => { _pollMarkup.delete(document.getElementById('attention-list'));
+                    _attentionSeq = 0; _attentionDrawSeq = 0; _attentionReads = 0; _attentionLatestAlerts = null; _attentionLatestRead = 0;
                     _attentionDrawnKey = null; _attentionDrawnRead = 0;
                     _attentionCount.services = null; _attentionCount.workers = null; },
    };`,
@@ -132,7 +137,7 @@ await fresh;
 check('a bell redraw does not discard the services response in flight', run.snapshot() === NEW);
 check('the newer services state is drawn', !list.innerHTML.includes('OLD-STATE'));
 check('the services response read the docker alert, so the list shows it', list.innerHTML.includes('Docker unreachable'));
-check('and the list records the alerts it was drawn with', run.drawn() === JSON.stringify([['docker', 'nas', 'cannot reach Docker']]));
+check('and the list records the alerts it was drawn with', run.drawn() === JSON.stringify([['docker', null, 'nas', 'cannot reach Docker']]));
 
 // 1b. Same, but the services response read older alerts than the redraw: it
 // commits with the alerts the bell saw last, so no second draw is needed.

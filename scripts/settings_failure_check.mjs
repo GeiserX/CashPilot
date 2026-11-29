@@ -83,7 +83,7 @@ check(
 
 // --- health polls keep the owner's place, and the bell picks the worst row ---
 const statusStart = src.indexOf('  const CREDENTIAL_STATUS = {');
-const statusEnd = src.indexOf('\n\n  // The status chip', statusStart);
+const statusEnd = src.indexOf('\n\n  function credentialStatus', statusStart);
 if (statusStart < 0 || statusEnd < 0) {
   console.error('FAIL: CREDENTIAL_STATUS is not defined in app/static/js/app.js');
   process.exit(1);
@@ -106,16 +106,18 @@ const healthBody = {
     this.controls = [...this._html.matchAll(/<button\b[^>]*>/g)].map(match => {
       const tag = match[0];
       const data = name => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1] || '';
-      const control = {dataset: {healthKey: data('data-health-key'), action: data('data-action'), a1: data('data-a1')}};
+      const control = {dataset: {pollKey: data('data-poll-key'), action: data('data-action'), a1: data('data-a1')}};
+      control.closest = () => control;
+      control.getAttribute = data;
       control.focus = () => { healthDocument.activeElement = control; };
       return control;
     });
   },
   contains(control) { return this.controls.includes(control); },
-  querySelectorAll(selector) { return selector === '[data-health-key]' ? this.controls : []; },
+  querySelectorAll(selector) { return selector === 'a[href], button' ? this.controls : []; },
 };
 const notifyBadge = {style: {}, textContent: ''};
-const notifyList = {innerHTML: ''};
+const notifyList = {innerHTML: '', contains: () => false};
 const healthDocument = {
   activeElement: null,
   getElementById(id) {
@@ -135,6 +137,11 @@ const healthRun = new Function('document', `
   const DOCKER_LOST_DOC = '';
   ${src.slice(statusStart, statusEnd)}
   ${grab('escapeHtml')}
+  ${grab('pollKey')}
+  ${grab('pollControlKey')}
+  ${grab('renderPollRegion')}
+  ${grab('credentialStatus')}
+  ${grab('credentialForecasts')}
   ${grab('credentialChip')}
   ${grab('credentialHealthHtml')}
   ${grab('renderCredentialHealth')}
@@ -165,11 +172,12 @@ check(
   `writes=${healthBody.writes}, initial=${initialWrites}, focus preserved=${healthDocument.activeElement === originalFocus}`,
 );
 
-healthRun.setState('health', healthRows.map((row, index) => index === 0 ? {...row, age_hours: 3} : {...row}));
+healthRun.setState('health', healthRows.map((row, index) => index === 1 ? {...row, status: 'likely_expired'} : {...row}));
 healthRun.renderCredentialHealth();
 check(
-  'a changed health poll restores focus to the same row and control',
-  healthDocument.activeElement === healthBody.controls[1]
+  'focus follows the same field and action when a health row moves from second to first',
+  healthDocument.activeElement === healthBody.controls[0]
+    && healthDocument.activeElement?.dataset.pollKey === originalFocus.dataset.pollKey
     && healthDocument.activeElement?.dataset.a1 === 'alpha'
     && healthDocument.activeElement?.dataset.action === 'openCollectorSection',
   `focused control: ${JSON.stringify(healthDocument.activeElement?.dataset || null)}`,
@@ -177,6 +185,7 @@ check(
 
 const forecastRows = [
   {service: 'alpha', field: 'session_cookie', status: 'expiring_soon'},
+  {service: 'alpha', field: 'unknown', status: 'constructor'},
   {service: 'alpha', field: 'api_token', status: 'likely_expired'},
 ];
 healthRun.setState('alerts', {alerts: []});
@@ -189,7 +198,7 @@ check(
 );
 check(
   'choosing the worst forecast does not reorder stored health',
-  healthRun.health().map(row => row.field).join(',') === 'session_cookie,api_token',
+  healthRun.health().map(row => row.field).join(',') === 'session_cookie,unknown,api_token',
   JSON.stringify(healthRun.health()),
 );
 

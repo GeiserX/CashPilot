@@ -162,6 +162,32 @@ const CP = (() => {
       .replaceAll("'", '&#39;');
   }
 
+  const _pollMarkup = new WeakMap();
+
+  function pollKey(...parts) {
+    return escapeHtml(JSON.stringify(parts));
+  }
+
+  function pollControlKey(control) {
+    const row = control.closest('[data-poll-key]');
+    if (!row) return null;
+    const attributes = ['data-action', 'data-a1', 'data-a2', 'data-a3', 'href'];
+    return JSON.stringify([row.dataset.pollKey, ...attributes.map(name => control.getAttribute(name))]);
+  }
+
+  function renderPollRegion(region, html) {
+    // Browsers normalize entities during serialization. Compare the generated HTML.
+    if (_pollMarkup.get(region) === html) return;
+    const active = document.activeElement;
+    const key = active && region.contains(active) ? pollControlKey(active) : null;
+    region.innerHTML = html;
+    _pollMarkup.set(region, html);
+    if (key) {
+      const replacement = [...region.querySelectorAll('a[href], button')].find(control => pollControlKey(control) === key);
+      replacement?.focus({preventScroll: true});
+    }
+  }
+
   function sanitizeHint(html) {
     const el = document.createElement('div');
     el.innerHTML = html;
@@ -1780,7 +1806,7 @@ const CP = (() => {
       if (w.status !== 'online') {
         const info = w.system_info || {};
         const phone = info.device_type === 'android' || String(info.os || '').trim().toLowerCase() === 'android';
-        items.push({ level: 'fail', tag: t('app.attn.tag.offline'), what: w.name, why: phone ? t('app.attn.offline_phone', { when: fmtTimestamp(w.last_heartbeat).text }) : t('app.attn.offline_box', { when: fmtTimestamp(w.last_heartbeat).text }), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
+        items.push({ key: ['offline', w.id], level: 'fail', tag: t('app.attn.tag.offline'), what: w.name, why: phone ? t('app.attn.offline_phone', { when: fmtTimestamp(w.last_heartbeat).text }) : t('app.attn.offline_box', { when: fmtTimestamp(w.last_heartbeat).text }), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
       }
     }
     for (const svc of services) {
@@ -1811,6 +1837,7 @@ const CP = (() => {
           // The worker's fence guard keeps it stopped (a fence-gated node): Start
           // is refused for the same reason, so the card says why and offers what works.
           items.push({
+            key: ['held', svc.slug, inst.worker_id, inst.instance],
             level: 'fail',
             tag: t('app.attn.tag.held'),
             what: svc.name,
@@ -1824,6 +1851,7 @@ const CP = (() => {
           continue;
         }
         items.push({
+          key: ['instance', svc.slug, inst.worker_id, inst.instance],
           level: st,
           tag: st === 'fail' ? t('app.attn.tag.down') : t('app.attn.tag.degraded'),
           what: svc.name,
@@ -1848,6 +1876,7 @@ const CP = (() => {
       }
       if (svc.collector_disconnected) {
         items.push({
+          key: ['collector', svc.slug],
           level: 'warn', tag: t('app.attn.tag.no_reading'), what: svc.name,
           why: t('app.attn.no_reading'),
           actions: _isOwner ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.fix_credentials')}</button>` : '',
@@ -1857,7 +1886,7 @@ const CP = (() => {
         const outdatedWhy = svc.custom
           ? t('app.attn.outdated_custom')
           : t('app.attn.outdated');
-        items.push({ level: 'warn', tag: t('app.attn.tag.outdated'), what: svc.name, why: outdatedWhy, actions: `<button class="btn btn-ghost btn-sm" data-action="openServiceDetail" data-a1="${escapeHtml(svc.slug)}">${t('app.open')}</button>` });
+        items.push({ key: ['outdated', svc.slug], level: 'warn', tag: t('app.attn.tag.outdated'), what: svc.name, why: outdatedWhy, actions: `<button class="btn btn-ghost btn-sm" data-action="openServiceDetail" data-a1="${escapeHtml(svc.slug)}">${t('app.open')}</button>` });
       }
       // A container made before a catalog fix (app/drift.py). One row per box:
       // a redeploy there rebuilds every copy on it.
@@ -1888,7 +1917,7 @@ const CP = (() => {
             actions += `<button class="btn btn-ghost btn-sm" data-action="ignoreDrift" data-a1="${escapeHtml(svc.slug)}" data-a2="${escapeHtml(String(inst.worker_id))}">${t('app.attn.ignore')}</button>`;
           }
         }
-        items.push({ level: 'fail', tag: t('app.attn.tag.needs_fixing'), what: svc.name, where, why, actions });
+        items.push({ key: ['drift', svc.slug, inst.worker_id], level: 'fail', tag: t('app.attn.tag.needs_fixing'), what: svc.name, where, why, actions });
       }
     }
 
@@ -1902,13 +1931,13 @@ const CP = (() => {
         // A proxied copy or its tunnel gone or down: the per-service rows
         // never list proxied copies, so without this the list says nothing is wrong.
         if (a.kind === 'proxied') {
-          items.push({ level: 'fail', tag: t('app.attn.tag.proxied_down'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
+          items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.proxied_down'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
           continue;
         }
         // A box that reports in but cannot reach Docker: it looks online and manages nothing.
         // The message is cut at 200 characters, so the doc link is a button of its own.
         if (a.kind === 'docker') {
-          items.push({ level: 'fail', tag: t('app.attn.tag.docker_lost'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a> <a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` });
+          items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.docker_lost'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a> <a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` });
           continue;
         }
         // A running copy that carries almost no traffic: its own row says it runs, so only this says it idles.
@@ -1923,7 +1952,7 @@ const CP = (() => {
           const targets = a.everywhere ? [{ worker_id: null, name: '' }] : (a.boxes || []);
           actions = targets.map(target => `<button class="btn btn-ghost btn-sm" data-action="forgetDeployment" data-a1="${escapeHtml(a.platform)}"${target.worker_id != null ? ` data-a2="${escapeHtml(String(target.worker_id))}"` : ''}>${target.name ? t('app.attn.forget_on', { name: escapeHtml(target.name) }) : t('app.attn.forget')}</button>`).join(' ');
         }
-        items.push({ level: 'fail', tag: a.everywhere === false ? t('app.attn.tag.gone_from_box') : a.everywhere ? t('app.attn.tag.runs_nowhere') : t('app.attn.tag.missing'), what: a.name || (svc && svc.name) || a.platform, why: escapeHtml(a.error), actions });
+        items.push({ key: [a.kind, a.platform], level: 'fail', tag: a.everywhere === false ? t('app.attn.tag.gone_from_box') : a.everywhere ? t('app.attn.tag.runs_nowhere') : t('app.attn.tag.missing'), what: a.name || (svc && svc.name) || a.platform, why: escapeHtml(a.error), actions });
       }
     }
     try {
@@ -1953,6 +1982,7 @@ const CP = (() => {
         // The credential is fine; the provider disabled the account.
         if (services.some(s => s.account_disabled && s.slug === row.service)) continue;
         items.push({
+          key: ['forecast', row.service, row.field],
           level: 'warn', tag: row.status === 'likely_expired' ? t('app.attn.tag.expired') : t('app.attn.tag.expiring'),
           what: row.name || row.service,
           why: row.status === 'likely_expired' ? t('app.attn.cred_expired') : t('app.attn.cred_expiring'),
@@ -1980,13 +2010,13 @@ const CP = (() => {
     _attentionDrawnRead = alertsRead || 0;
     const order = { fail: 0, warn: 1, unknown: 2 };
     items.sort((a, b) => order[a.level] - order[b.level]);
-    list.innerHTML = items.map(i => `
-      <div class="attn-row attn-${i.level}">
+    renderPollRegion(list, items.map(i => `
+      <div class="attn-row attn-${i.level}"${i.key ? ` data-poll-key="${pollKey(...i.key)}"` : ''}>
         <span class="attn-tag">${escapeHtml(i.tag)}</span>
         <span class="attn-what">${escapeHtml(i.what)}${i.where ? ` <span class="attn-where">${escapeHtml(i.where)}</span>` : ''}</span>
         <span class="attn-why">${i.why}</span>
         <span class="attn-actions">${i.actions || ''}</span>
-      </div>`).join('');
+      </div>`).join(''));
     // A phone that cannot see an app is shown, in grey, but it is not a
     // problem to count: nothing is known to be wrong.
     _attentionCount.problems = items.filter(i => i.level !== 'unknown').length;
@@ -2014,6 +2044,7 @@ const CP = (() => {
     // contradiction.
     const known = svc.balance_known !== false && svc.balance != null;
     return {
+      key: ['disabled', svc.slug],
       level: 'fail', tag: t('app.attn.tag.account_disabled'), what: svc.name,
       why: known
         ? t('app.attn.disabled_why_balance', { name, amount: escapeHtml(formatCurrency(svc.balance, svc.currency || 'USD')) })
@@ -2066,7 +2097,7 @@ const CP = (() => {
   function attentionAlertsKey(alerts) {
     return JSON.stringify((alerts || [])
       .filter(a => a.kind === 'missing' || a.kind === 'stall' || a.kind === 'proxied' || a.kind === 'docker')
-      .map(a => [a.kind, a.platform, a.error]));
+      .map(a => [a.kind, a.focus_id, a.platform, a.error]));
   }
   function refreshAttentionOnAlertChange(alerts, read = ++_attentionReads) {
     // A poll sent before the alerts the list or the bell already has: older news.
@@ -5563,9 +5594,29 @@ const CP = (() => {
     fresh: {rank: 3, label: t('app.credh.fresh'), tone: 'text-ok'},
   };
 
+  function credentialStatus(status) {
+    return Object.hasOwn(CREDENTIAL_STATUS, status) ? CREDENTIAL_STATUS[status] : CREDENTIAL_STATUS.no_known_expiry;
+  }
+
+  // Keep the worst forecast per collector. Fields at that severity can share
+  // the Settings row, and the earliest stated expiry is the one to act on.
+  function credentialForecasts(rows) {
+    const forecasts = new Map();
+    const ordered = [...(rows || [])].sort((a, b) => credentialStatus(a.status).rank - credentialStatus(b.status).rank);
+    for (const row of ordered) {
+      if (row.status !== 'likely_expired' && row.status !== 'expiring_soon') continue;
+      if (!forecasts.has(row.service)) forecasts.set(row.service, { ...row, fields: [] });
+      const forecast = forecasts.get(row.service);
+      if (forecast.status !== row.status) continue;
+      if (row.field) forecast.fields.push(String(row.field).replace(/_/g, ' '));
+      if (row.expires_at && (!forecast.expires_at || row.expires_at < forecast.expires_at)) forecast.expires_at = row.expires_at;
+    }
+    return [...forecasts.values()];
+  }
+
   // The status chip of one credential, in words and a tone.
   function credentialChip(status) {
-    const info = CREDENTIAL_STATUS[status] || CREDENTIAL_STATUS.no_known_expiry;
+    const info = credentialStatus(status);
     const tone = { 'text-fail': 'chip-fail', 'text-warn': 'chip-warn', 'text-ok': 'chip-ok' }[info.tone] || 'chip-muted';
     return `<span class="s-chip ${tone}">${escapeHtml(info.label)}</span>`;
   }
@@ -5573,9 +5624,8 @@ const CP = (() => {
   // The table rows. Pure, so the harness can run it: names come from the
   // collectors' own list, and a credential's value never reaches this page.
   function credentialHealthHtml(rows, names) {
-    const meta = status => CREDENTIAL_STATUS[status] || CREDENTIAL_STATUS.no_known_expiry;
     rows = [...rows];
-    rows.sort((a, b) => meta(a.status).rank - meta(b.status).rank);
+    rows.sort((a, b) => credentialStatus(a.status).rank - credentialStatus(b.status).rank);
     const body = rows.map(row => {
       const age = row.age_hours >= 48
         ? t('app.credh.days_old', { n: Math.round(row.age_hours / 24) })
@@ -5599,8 +5649,8 @@ const CP = (() => {
       const why = row.why ? `<span class="sub">${escapeHtml(row.why)}</span>` : '';
       const needsAction = row.status === 'likely_expired' || row.status === 'expiring_soon';
       const name = (names && names[row.service]) || row.service;
-      const healthKey = [row.service, row.field].map(encodeURIComponent).join(':');
-      const update = needsAction && _isOwner ? `<button type="button" class="btn btn-secondary btn-sm" data-action="openCollectorSection" data-a1="${escapeHtml(row.service)}" data-health-key="${healthKey}">${t('app.credh.update')}</button>`
+      const key = pollKey(row.service, row.field);
+      const update = needsAction && _isOwner ? `<button type="button" class="btn btn-secondary btn-sm" data-action="openCollectorSection" data-a1="${escapeHtml(row.service)}" data-poll-key="${key}">${t('app.credh.update')}</button>`
         : '';
       return `<tr>
         <td><span class="name">${escapeHtml(name)}</span> <span class="muted">${escapeHtml(String(row.field).replace(/_/g, ' '))}</span>${why}${durable}</td>
@@ -5617,7 +5667,6 @@ const CP = (() => {
   }
 
   let _healthReads = 0;
-  let _credentialHealthMarkup = '';
   async function loadCredentialHealth() {
     // The bell poll and a collector save both read this source.
     const read = ++_healthReads;
@@ -5644,22 +5693,7 @@ const CP = (() => {
     const hasRows = !!rows?.length;
     if (indexLink) indexLink.hidden = !hasRows;
     card.style.display = hasRows ? '' : 'none';
-    if (hasRows) {
-      const html = credentialHealthHtml(rows, _collectorNames);
-      // innerHTML normalizes entities such as &#39;, so compare generated markup.
-      if (_credentialHealthMarkup !== html) {
-        const active = document.activeElement;
-        const focusKey = active && body.contains(active) ? active.dataset?.healthKey : null;
-        const focusAction = focusKey ? active.dataset.action : null;
-        body.innerHTML = html;
-        _credentialHealthMarkup = html;
-        if (focusKey) {
-          const replacement = [...body.querySelectorAll('[data-health-key]')].find(control =>
-            control.dataset.healthKey === focusKey && control.dataset.action === focusAction);
-          replacement?.focus({preventScroll: true});
-        }
-      }
-    }
+    if (hasRows) renderPollRegion(body, credentialHealthHtml(rows, _collectorNames));
     markCollectorExpiry(rows);
   }
 
@@ -5716,7 +5750,7 @@ const CP = (() => {
   }
 
   // The words for every place, from what the loaders read. Pure, so the harness
-  // can run it. A row: {tone: warn|fail|unknown, tag, what, where, why, label, href}.
+  // can run it. A row: {key, tone: warn|fail|unknown, tag, what, where, why, label, href}.
   function settingsOverview(s) {
     const rows = [];
     const fine = [];
@@ -5731,7 +5765,7 @@ const CP = (() => {
       const partial = states.filter(x => x.state === 'partial');
       if (partial.length) {
         say('set-collection', t('app.set.idx.coll_partial', { n: partial.length }), 'warn');
-        rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_partial', { n: partial.length }),
+        rows.push({ key: ['collector-setup'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_partial', { n: partial.length }),
           why: t('app.set.attn.coll_partial_why', { names: joinAnd(partial.map(x => x.col.name)) }),
           label: t('app.set.attn.coll_partial_do'), href: `#collector-${partial[0].col.slug}`, open: partial[0].col.slug });
       } else if (coll.meta.length) {
@@ -5739,7 +5773,7 @@ const CP = (() => {
       }
       if (set) fine.push(t('app.set.fine.coll', { n: set, total: coll.meta.length }));
       if (coll.meta.length && !coll.meta.some(col => collectorInSetUp(col, coll.config))) {
-        rows.push({ tone: 'warn', tag: t('app.set.tag.start'), what: t('app.set.attn.coll_none'),
+        rows.push({ key: ['collectors-missing'], tone: 'warn', tag: t('app.set.tag.start'), what: t('app.set.attn.coll_none'),
           why: t('app.set.attn.coll_none_why'), label: t('app.set.attn.coll_none_do'), href: '#set-collection' });
       }
     }
@@ -5758,18 +5792,18 @@ const CP = (() => {
       const runFailed = a => a.platform === 'collection';
       const disabled = a => a.kind === 'account_disabled';
       if (list.some(runFailed)) {
-        rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.run_failed'),
+        rows.push({ key: ['collection-failed'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.run_failed'),
           why: t('app.set.attn.run_failed_why'), label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
       }
       const off = list.filter(disabled);
       if (off.length) {
-        rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.disabled', { n: off.length }),
+        rows.push({ key: ['disabled-accounts'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.disabled', { n: off.length }),
           why: t('app.set.attn.disabled_why', { names: joinAnd(off.map(a => _collectorNames[a.platform] || a.platform)) }),
           label: t('app.es.open_dashboard'), href: '/' });
       }
       const elsewhere = list.filter(a => !runFailed(a) && !isCollectorFailure(a) && !disabled(a));
       if (elsewhere.length) {
-        rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.elsewhere', { n: elsewhere.length }),
+        rows.push({ key: ['dashboard-alerts'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.elsewhere', { n: elsewhere.length }),
           why: t('app.set.attn.elsewhere_why'), label: t('app.es.open_dashboard'), href: '/' });
       }
       const failing = list.filter(isCollectorFailure);
@@ -5777,19 +5811,19 @@ const CP = (() => {
       if (failing.length) {
         const names = joinAnd(failing.map(a => _collectorNames[a.platform] || a.platform));
         const open = coll?.meta.find(col => observed.has(col.slug))?.slug;
-        rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_failed', { n: failing.length }),
+        rows.push({ key: ['collector-failures'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_failed', { n: failing.length }),
           why: t('app.set.attn.coll_failed_why', { names }),
           label: open ? t('app.set.attn.coll_failed_do') : t('app.es.open_dashboard'),
           href: open ? `#collector-${open}` : '/', open });
       }
       if (alerts.collection_stale) {
-        rows.push({ tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_stale'),
+        rows.push({ key: ['stale-collection'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_stale'),
           why: `${settingsAgo(alerts.last_run_age_seconds)}. ${t('app.set.attn.coll_stale_why')}`,
           label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
       } else if (anySetUp) {
         if (alerts.collected) fine.push(settingsAgo(alerts.last_run_age_seconds));
         else if (!list.some(runFailed)) {
-          rows.push({ tone: 'warn', tag: t('app.set.tag.start'), what: t('app.set.coll.never'),
+          rows.push({ key: ['first-collection'], tone: 'warn', tag: t('app.set.tag.start'), what: t('app.set.coll.never'),
             why: t('app.set.attn.coll_never_why'), label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
         }
       }
@@ -5797,30 +5831,19 @@ const CP = (() => {
 
     const health = s.health;
     if (Array.isArray(health) && health.length) {
-      const expired = health.filter(r => r.status === 'likely_expired');
-      const soon = health.filter(r => r.status === 'expiring_soon');
-      // Logins, not fields: an email and a password are one login, as in the rows below.
-      const loginCount = list => new Set(list.map(r => r.service)).size;
-      if (expired.length) say('credential-health-card', t('app.set.idx.health_expired', { n: loginCount(expired) }), 'fail');
-      else if (soon.length) say('credential-health-card', t('app.set.idx.health_soon', { n: loginCount(soon) }), 'warn');
-      else say('credential-health-card', t('app.set.idx.health', { n: loginCount(health) }), 'ok');
-      // One row per login, not per field: an email and a password the provider
-      // turned down are one thing to fix.
-      const logins = new Map();
-      for (const row of [...expired, ...soon]) {
+      const forecasts = credentialForecasts(health);
+      const expired = forecasts.filter(r => r.status === 'likely_expired');
+      const soon = forecasts.filter(r => r.status === 'expiring_soon');
+      if (expired.length) say('credential-health-card', t('app.set.idx.health_expired', { n: expired.length }), 'fail');
+      else if (soon.length) say('credential-health-card', t('app.set.idx.health_soon', { n: soon.length }), 'warn');
+      else say('credential-health-card', t('app.set.idx.health', { n: new Set(health.map(r => r.service)).size }), 'ok');
+      for (const row of forecasts) {
         if (observed.has(row.service)) continue;
-        const key = `${row.status}|${row.service}`;
-        if (!logins.has(key)) logins.set(key, { ...row, fields: [] });
-        const login = logins.get(key);
-        if (row.field) login.fields.push(String(row.field).replace(/_/g, ' '));
-        if (row.expires_at && (!login.expires_at || row.expires_at < login.expires_at)) login.expires_at = row.expires_at;
-      }
-      for (const row of logins.values()) {
         const name = _collectorNames[row.service] || row.service;
         const gone = row.status === 'likely_expired';
         const date = row.expires_at
           ? new Date(row.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
-        rows.push({ tone: gone ? 'fail' : 'warn', tag: gone ? t('app.set.tag.fix') : t('app.set.tag.soon'),
+        rows.push({ key: ['forecast', row.service], tone: gone ? 'fail' : 'warn', tag: gone ? t('app.set.tag.fix') : t('app.set.tag.soon'),
           what: gone ? t('app.set.attn.login_expired', { name }) : t('app.set.attn.login_soon', { name }),
           where: joinAnd(row.fields),
           why: gone ? t('app.set.attn.login_expired_why')
@@ -5847,11 +5870,11 @@ const CP = (() => {
         fine.push(t('app.set.key.outside'));
       } else if (key.removable) {
         say('set-key', t('app.set.key.copy_left'), 'warn');
-        rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.key_copy'),
+        rows.push({ key: ['key-copy'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.key_copy'),
           why: t('app.set.attn.key_why'), label: t('app.set.attn.key_open'), href: '#set-key' });
       } else if (key.source === 'data' || key.file_inside) {
         say('set-key', t('app.set.key.data'), 'warn');
-        rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.key_data'),
+        rows.push({ key: ['key-data'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.key_data'),
           why: t('app.set.attn.key_why'), label: t('app.set.attn.key_do'), href: '#set-key', run: 'openEncryptionKeyMove' });
       } else if (key.data_copy === 'different') {
         // The key comes from outside, and an older, different file is still in the folder.
@@ -5876,7 +5899,7 @@ const CP = (() => {
       else say('set-earner-secrets', t('app.es.chip_none'));
       const exposed = es.filter(r => (Number(r.in_config) || 0) > 0);
       if (exposed.length) {
-        rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.earners'),
+        rows.push({ key: ['earner-secrets'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.earners'),
           why: t('app.set.attn.earners_why', { n: c.inConfig, boxes: joinAnd(exposed.map(r => r.worker)) }),
           label: t('app.set.attn.earners_do'), href: '#set-earner-secrets' });
       } else if (c.total && !unknown.length) {
@@ -5885,14 +5908,14 @@ const CP = (() => {
       // An old Docker box has its own row below.
       const unsure = unknown.filter(r => !(boxKind(r) === 'docker' && !r.mode));
       if (unsure.length) {
-        rows.push({ tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.earners_unknown', { n: unsure.length }),
+        rows.push({ key: ['earner-counts'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.earners_unknown', { n: unsure.length }),
           why: t('app.set.attn.earners_unknown_why', { n: unsure.length, boxes: joinAnd(unsure.map(r => r.worker)) }),
           label: t('app.set.attn.earners_do'), href: '#set-earner-secrets' });
       }
       // Only a Docker box is updated from About. A Desktop updates itself, and a phone never reports this.
       const old = es.filter(r => boxKind(r) === 'docker' && !r.mode);
       if (old.length) {
-        rows.push({ tone: 'unknown', tag: t('app.set.tag.old'), what: t('app.set.attn.old', { n: old.length }),
+        rows.push({ key: ['old-workers'], tone: 'unknown', tag: t('app.set.tag.old'), what: t('app.set.attn.old', { n: old.length }),
           why: t('app.set.attn.old_why', { boxes: joinAnd(old.map(r => r.worker)) }),
           label: t('app.es.go_updates'), href: '#set-about' });
       }
@@ -5908,7 +5931,7 @@ const CP = (() => {
       if (latest && (up.info.patch_available || up.info.behind)) {
         const message = up.info.patch_available ? t('app.set.about.patch') : t('app.set.about.behind');
         say('set-about', message, 'warn');
-        rows.push({ tone: 'warn', tag: t('app.set.tag.soon'), what: up.info.patch_available ? t('app.set.attn.update', { box }) : message,
+        rows.push({ key: ['update'], tone: 'warn', tag: t('app.set.tag.soon'), what: up.info.patch_available ? t('app.set.attn.update', { box }) : message,
           why: t('app.set.attn.update_why', { box, current, latest }), label: t('app.es.go_updates'), href: '#set-about' });
       } else if (latest && (up.boxes || 1) > 1) {
         // Only the box picked in About was checked, so this is no claim about the others.
@@ -5943,7 +5966,7 @@ const CP = (() => {
   function settingsAttentionHtml(rows) {
     return rows.map(r => {
       const run = r.run ? ` data-action="${escapeHtml(r.run)}"` : (r.open ? ` data-action="openCollectorSection" data-a1="${escapeHtml(r.open)}" data-prevent="1"` : '');
-      return `<div class="attn-row attn-${escapeHtml(r.tone)}">
+      return `<div class="attn-row attn-${escapeHtml(r.tone)}" data-poll-key="${pollKey(...r.key)}">
         <span class="attn-tag">${escapeHtml(r.tag)}</span>
         <span class="attn-what">${escapeHtml(r.what)}${r.where ? `<span class="attn-where">${escapeHtml(r.where)}</span>` : ''}</span>
         <span class="attn-why">${escapeHtml(r.why)}</span>
@@ -5956,7 +5979,7 @@ const CP = (() => {
     const list = document.getElementById('settings-attn-list');
     if (!list) return;
     const o = settingsOverview(_settings);
-    list.innerHTML = settingsAttentionHtml(o.rows);
+    renderPollRegion(list, settingsAttentionHtml(o.rows));
     const count = document.getElementById('attn-count');
     if (count) count.textContent = o.rows.length ? String(o.rows.length) : '';
     const block = document.getElementById('set-attention');
@@ -5971,9 +5994,9 @@ const CP = (() => {
     }
     const fine = document.getElementById('settings-attn-fine');
     if (fine) {
-      fine.innerHTML = o.fine.length
+      renderPollRegion(fine, o.fine.length
         ? `<b>${escapeHtml(t('app.set.fine.title'))}</b>${o.fine.map(f => `<span>${escapeHtml(f)}</span>`).join('')}`
-        : (o.done ? '' : `<span class="loading-line">${escapeHtml(t('settings.loading'))}</span>`);
+        : (o.done ? '' : `<span class="loading-line">${escapeHtml(t('settings.loading'))}</span>`));
     }
     const attn = o.rows.length
       ? { text: t('app.set.idx.to_fix', { n: o.rows.length }), tone: 'warn' }
@@ -5989,7 +6012,7 @@ const CP = (() => {
     document.querySelectorAll('[data-chip]').forEach(el => {
       const st = o.status[el.dataset.chip];
       const tone = st ? ({ ok: 'chip-ok', warn: 'chip-warn', fail: 'chip-fail' }[st.tone] || 'chip-muted') : '';
-      el.innerHTML = st && st.text ? `<span class="s-chip ${tone}">${escapeHtml(st.text)}</span>` : '';
+      renderPollRegion(el, st && st.text ? `<span class="s-chip ${tone}">${escapeHtml(st.text)}</span>` : '');
     });
     const bar = document.getElementById('idx-bar-count');
     if (bar) bar.textContent = attn.text;
@@ -7359,16 +7382,12 @@ const CP = (() => {
 
   // "Expires soon" on the header of a collector Credential health flags.
   function markCollectorExpiry(rows) {
-    document.querySelectorAll('.collector-expiry').forEach(el => { el.innerHTML = ''; });
-    const worst = {};
-    for (const row of rows || []) {
-      if (row.status !== 'expiring_soon' && row.status !== 'likely_expired') continue;
-      if (worst[row.service] !== 'likely_expired') worst[row.service] = row.status;
+    const chips = new Map([...document.querySelectorAll('.collector-expiry')].map(el => [el, '']));
+    for (const row of credentialForecasts(rows)) {
+      const el = document.querySelector(`#collector-${CSS.escape(row.service)} .collector-expiry`);
+      if (el) chips.set(el, credentialChip(row.status));
     }
-    for (const [slug, status] of Object.entries(worst)) {
-      const el = document.querySelector(`#collector-${CSS.escape(slug)} .collector-expiry`);
-      if (el) el.innerHTML = credentialChip(status);
-    }
+    for (const [el, html] of chips) renderPollRegion(el, html);
   }
 
   async function saveCollectorCredentials(slug) {
@@ -7661,7 +7680,7 @@ const CP = (() => {
     const rows = a.devices.map(d => {
       const url = typeof d.url === 'string' && /^https:\/\//i.test(d.url) ? d.url : '';
       const link = url
-        ? ` <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${t('app.bell.add_to_account')}</a>`
+        ? ` <a data-poll-key="${pollKey(a.kind || 'collector', a.platform, d.id)}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${t('app.bell.add_to_account')}</a>`
         : '';
       return `<li><code>${escapeHtml(d.id)}</code>${link}</li>`;
     }).join('');
@@ -7701,13 +7720,8 @@ const CP = (() => {
     const unavailableHtml = unavailable ? `<div class="notify-empty">${t('app.bell.unavailable_text')}</div>` : '';
     // Keep forecasts distinct from observed failures and off the server's list.
     const forecastPlatforms = new Set(alerts.filter(isCollectorFailure).map(a => a.platform));
-    const statusRank = row => (CREDENTIAL_STATUS[row.status] || CREDENTIAL_STATUS.no_known_expiry).rank;
-    const forecastRows = (Array.isArray(health) ? health : []).slice()
-      .sort((a, b) => statusRank(a) - statusRank(b));
-    for (const row of forecastRows) {
-      if (row.status !== 'expiring_soon' && row.status !== 'likely_expired') continue;
+    for (const row of credentialForecasts(health)) {
       if (forecastPlatforms.has(row.service)) continue;
-      forecastPlatforms.add(row.service);
       alerts.push({
         kind: 'collector',
         category: 'expiring',
@@ -7741,7 +7755,7 @@ const CP = (() => {
       // button would tell the user something is wrong and point them at the one
       // action that cannot help.
       const NOTICE_ICON = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
-      list.innerHTML = alerts.map(a => {
+      renderPollRegion(list, alerts.map(a => {
         const isPayout = a.kind === 'payout';
         // A quiet balance is a heads-up, not a fault, and no credential fixes it.
         const isQuiet = a.kind === 'flatline' && a.platform !== 'flatline check';
@@ -7797,8 +7811,9 @@ const CP = (() => {
           : '';
         const muted = isNotice || isTransient || isWaiting;
         const showFix = !isPayout && !isNotice && !isTransient && !isShape && _isOwner && !isContainer && !isMissing && !isDisabled && !isActivity && !isProxyCap && !isStall && !isImageUpdate && !isProxied && !isDocker;
+        const key = pollKey(a.kind || 'collector', a.focus_id ?? a.platform, isExpiring ? 'forecast' : '');
         return `
-        <div class="notify-item" data-platform="${escapeHtml(a.platform)}" data-kind="${escapeHtml(a.kind || 'collector')}"${category ? ` data-category="${escapeHtml(category)}"` : ''}>
+        <div class="notify-item" data-poll-key="${key}" data-platform="${escapeHtml(a.platform)}" data-kind="${escapeHtml(a.kind || 'collector')}"${category ? ` data-category="${escapeHtml(category)}"` : ''}>
           <div class="notify-item-icon${muted ? ' muted' : ''}">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
           </div>
@@ -7812,25 +7827,26 @@ const CP = (() => {
           ${isImageUpdate ? `<a class="btn btn-ghost btn-sm" href="/fleet#fleet-updates">${t('app.open')}</a>` : ''}
         </div>
       `;
-      }).join('') + unavailableHtml;
+      }).join('') + unavailableHtml);
       return;
     }
 
     badge.style.display = unavailable ? '' : 'none';
     badge.textContent = unavailable ? '?' : '';
+    let html = unavailableHtml;
     if (unavailable) {
       badge.style.background = 'var(--text-muted)';
-      list.innerHTML = unavailableHtml;
     } else if (!payload || health === undefined) {
-      list.innerHTML = `<div class="notify-empty">${t('settings.loading')}</div>`;
+      html = `<div class="notify-empty">${t('settings.loading')}</div>`;
     } else if (payload.collected && payload.collection_stale) {
       const mins = Math.floor((payload.last_run_age_seconds || 0) / 60);
-      list.innerHTML = `<div class="notify-empty">${t('app.bell.stale', { mins })}</div>`;
+      html = `<div class="notify-empty">${t('app.bell.stale', { mins })}</div>`;
     } else {
-      list.innerHTML = payload.collected
+      html = payload.collected
         ? `<div class="notify-empty">${t('app.bell.healthy')}</div>`
         : `<div class="notify-empty">${t('app.bell.never_ran')}</div>`;
     }
+    renderPollRegion(list, html);
   }
 
   function openCollectorSection(platform, opts = {}) {

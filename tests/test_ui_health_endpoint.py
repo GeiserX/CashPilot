@@ -138,10 +138,10 @@ class TestCollectionStampAdvances:
 
 
 class TestBellStalenessContract:
-    def _payload(self):
+    def _payload(self, alerts=()):
         with (
             patch.object(main, "_require_auth_api", lambda request: None),
-            patch.object(main, "_collector_alerts", []),
+            patch.object(main, "_collector_alerts", list(alerts)),
             patch.object(main, "_collection_has_run", True),
         ):
             return _client().get("/api/collector-alerts").json()
@@ -156,3 +156,12 @@ class TestBellStalenessContract:
         main._last_collection_finished = time.monotonic() - _stale_age()
         payload = self._payload()
         assert payload["collection_stale"] is True
+
+    def test_same_named_docker_alerts_have_stable_distinct_focus_ids(self):
+        first = {"kind": "docker", "platform": "box", "client_id": "internal-a", "error": "Unavailable"}
+        second = {**first, "client_id": "internal-b"}
+        before = self._payload([first, second])["alerts"]
+        after = self._payload([{**second, "error": "Still unavailable"}, first])["alerts"]
+        assert before[0]["focus_id"] != before[1]["focus_id"]
+        assert [entry["focus_id"] for entry in before] == [entry["focus_id"] for entry in reversed(after)]
+        assert all("client_id" not in entry for entry in after)

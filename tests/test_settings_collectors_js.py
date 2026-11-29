@@ -144,6 +144,8 @@ async function api(url, opts = {}) {
   throw new Error(`unexpected ${url}`);
 }
 const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const polling = cut('  const _pollMarkup = new WeakMap();', '  function sanitizeHint(');
+const forecasts = cut('  const CREDENTIAL_STATUS = {', '  // The status chip of one credential');
 const earner = cut("  // The fleet's totals: earners whose passwords", '  let _earnerRows = [];');
 const overview = cut('  // "a", "a and b", "a, b and c"', '  // The attention rows as HTML.');
 const render = cut('  function renderSettingsOverview()', '  // The index: which section is on screen');
@@ -183,6 +185,8 @@ const body = `
   const isDesktopWorker = () => false;
   const renderUpdateCard = info => updateInfo.push(info.tag);
   const settingsAttentionHtml = rows => rows.map(r => r.what).join('|');
+  ${polling}
+  ${forecasts}
   ${failure}
   ${health}
   ${earner}
