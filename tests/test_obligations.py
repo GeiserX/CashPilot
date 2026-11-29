@@ -96,7 +96,7 @@ class TestFixedDate:
 
     def test_the_safe_day_is_due_today(self):
         item = _one(_run([_svc(rules=[self.RULE])], {"acme": _facts()}, today=date(2027, 1, 21)))
-        assert (item.days_left, item.stage) == (0, "d1")
+        assert (item.days_left, item.stage) == (0, "d0")
 
     def test_the_date_itself_is_the_last_day_not_overdue(self):
         # It may still be open at an hour the provider does not state.
@@ -121,7 +121,7 @@ class TestMonthlyWindow:
         # 1 Dec is also the day November's window closes, so both show.
         ev = _run([_svc(rules=[self.RULE])], {"acme": _facts()}, today=date(2026, 12, 1))
         assert [(i.occurrence, i.due.isoformat(), i.stage) for i in ev.items] == [
-            ("2026-11-01", "2026-12-01", "d7"),
+            ("2026-11-01", "2026-12-01", "d0"),
             ("2026-12-01", "2026-12-31", "d30"),
         ]
 
@@ -190,7 +190,7 @@ class TestClocks:
         readings = [(date(2025, 12, 1), 10.0), (date(2026, 1, 10), 13.0), (date(2026, 6, 1), 3.0)]
         facts = {"acme": _facts(readings, payouts=[date(2026, 6, 1)])}
         item = _one(_run([_svc(rules=[rule])], facts, today=date(2027, 1, 10)))
-        assert (item.occurrence, item.due, item.stage) == ("2026-01-10", date(2027, 1, 10), "d7")
+        assert (item.occurrence, item.due, item.stage) == ("2026-01-10", date(2027, 1, 10), "d0")
         assert not item.censored
 
     def test_last_increase_with_no_increase_is_the_first_reading_and_censored(self):
@@ -219,7 +219,17 @@ class TestClocks:
 class TestStages:
     @pytest.mark.parametrize(
         ("days_left", "stage"),
-        [(200, None), (90, "d90"), (31, "d90"), (30, "d30"), (8, "d30"), (7, "d7"), (0, "d7"), (-1, "overdue")],
+        [
+            (200, None),
+            (90, "d90"),
+            (31, "d90"),
+            (30, "d30"),
+            (8, "d30"),
+            (7, "d7"),
+            (1, "d7"),
+            (0, "d0"),
+            (-1, "overdue"),
+        ],
     )
     def test_only_the_current_stage(self, days_left, stage):
         assert obligations.stage_for(days_left, [90, 30, 7]) == stage

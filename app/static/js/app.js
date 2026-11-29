@@ -6985,6 +6985,14 @@ const CP = (() => {
       // failed poll now that the fetch succeeded.
       badge.style.background = '';
       badge.title = '';
+      // A dead scheduler or a collection that never ran is said whatever else
+      // the bell holds, at the top: reminders and forecasts are worked out on
+      // each read and never mean that collection works.
+      const stale = payload.collected && payload.collection_stale;
+      const staleMins = Math.floor((payload.last_run_age_seconds || 0) / 60);
+      const collectionLine = stale
+        ? `<div class="notify-empty">${t('app.bell.stale', { mins: staleMins })}</div>`
+        : payload.collected ? '' : `<div class="notify-empty">${t('app.bell.never_ran')}</div>`;
       if (alerts.length === 0) {
         badge.style.display = 'none';
         // "Healthy" is a claim about something that was CHECKED. On a fresh
@@ -6997,14 +7005,7 @@ const CP = (() => {
         // ALIVE: the collected latch is permanent, so after a scheduler death
         // the bell would otherwise affirm health forever on the strength of a
         // collection that stopped happening. The server decides staleness.
-        if (payload.collected && payload.collection_stale) {
-          const mins = Math.floor((payload.last_run_age_seconds || 0) / 60);
-          list.innerHTML = `<div class="notify-empty">${t('app.bell.stale', { mins })}</div>`;
-          return;
-        }
-        list.innerHTML = payload.collected
-          ? `<div class="notify-empty">${t('app.bell.healthy')}</div>`
-          : `<div class="notify-empty">${t('app.bell.never_ran')}</div>`;
+        list.innerHTML = collectionLine || `<div class="notify-empty">${t('app.bell.healthy')}</div>`;
         return;
       }
 
@@ -7013,8 +7014,9 @@ const CP = (() => {
       // A bell full of nothing but forecasts is advice, not an incident: mute
       // the badge so a healthy install with an ageing cookie is not shown the
       // same red count as a broken one.
-      // Reminders are advice too, until a date is on its last day.
-      if (alerts.every(a => a.category === 'expiring' || (a.kind === 'reminder' && a.stage !== 'closing' && a.stage !== 'overdue'))) {
+      // Reminders are advice too, until a date is on its last day. A stale
+      // collection is never advice.
+      if (!stale && alerts.every(a => a.category === 'expiring' || (a.kind === 'reminder' && a.stage !== 'closing' && a.stage !== 'overdue'))) {
         badge.style.background = 'var(--text-muted)';
       }
       // A payout is a question, not a fault. Rendering it with the warning
@@ -7030,7 +7032,7 @@ const CP = (() => {
       const NOTICE_ICON = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
       // A dated reminder (docs/reminders.md): a calendar, never a fault.
       const REMINDER_ICON = '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>';
-      list.innerHTML = alerts.map(a => {
+      list.innerHTML = collectionLine + alerts.map(a => {
         const isPayout = a.kind === 'payout';
         // A quiet balance is a heads-up, not a fault, and no credential fixes it.
         const isQuiet = a.kind === 'flatline' && a.platform !== 'flatline check';
