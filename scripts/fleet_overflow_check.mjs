@@ -255,12 +255,13 @@ async function main() {
       const { body, base64Encoded } = await send("Fetch.getResponseBody", { requestId });
       const data = JSON.parse(base64Encoded ? Buffer.from(body, "base64").toString("utf8") : body);
       if (request.url.endsWith("/api/proxies")) Object.assign(data, FIXTURE_PROXIES);
-      else if (request.url.includes("/api/collector-alerts")) {
-        Object.assign(data, { alerts: BELL_ALERTS, collected: true, collection_stale: false });
-      } else if (request.url.includes("/api/workers")) data.push(...FIXTURE_WORKERS);
+      else if (request.url.includes("/api/workers")) data.push(...FIXTURE_WORKERS);
       else if (request.url.includes("/api/services/deployed")) data.splice(0, data.length, ...withDisabledAccounts(data));
       else if (request.url.includes("/api/settings/earner-secrets")) data.push(EARNER_WORKER);
       else if (data && Array.isArray(data.machines)) data.machines.push(...FIXTURE_MACHINES);
+      else if (request.url.endsWith("/api/collector-alerts")) {
+        Object.assign(data, { alerts: BELL_ALERTS, collected: true, collection_stale: false });
+      }
       injected++;
       await send("Fetch.fulfillRequest", {
         requestId, responseCode: responseStatusCode || 200,
