@@ -5566,7 +5566,7 @@ const CP = (() => {
   function credentialChip(status) {
     const info = CREDENTIAL_STATUS[status] || CREDENTIAL_STATUS.no_known_expiry;
     const tone = { 'text-fail': 'chip-fail', 'text-warn': 'chip-warn', 'text-ok': 'chip-ok' }[info.tone] || 'chip-muted';
-    return `<span class="chip ${tone}">${escapeHtml(info.label)}</span>`;
+    return `<span class="s-chip ${tone}">${escapeHtml(info.label)}</span>`;
   }
 
   // The table rows. Pure, so the harness can run it: names come from the
@@ -5933,7 +5933,7 @@ const CP = (() => {
     document.querySelectorAll('[data-chip]').forEach(el => {
       const st = o.status[el.dataset.chip];
       const tone = st ? ({ ok: 'chip-ok', warn: 'chip-warn', fail: 'chip-fail' }[st.tone] || 'chip-muted') : '';
-      el.innerHTML = st && st.text ? `<span class="chip ${tone}">${escapeHtml(st.text)}</span>` : '';
+      el.innerHTML = st && st.text ? `<span class="s-chip ${tone}">${escapeHtml(st.text)}</span>` : '';
     });
     const bar = document.getElementById('idx-bar-count');
     if (bar) bar.textContent = attn.text;
@@ -6564,7 +6564,7 @@ const CP = (() => {
       const shown = open && stepsOffered;
       return `<tr${shown ? ' class="row-open"' : ''} data-es-worker="${wid}">
           <td><span class="name-mono">${escapeHtml(row.worker || '')}</span><span class="sub">${escapeHtml(kindText)}</span></td>
-          <td><span class="chip ${tone}">${escapeHtml(modeText)}</span></td>
+          <td><span class="s-chip ${tone}">${escapeHtml(modeText)}</span></td>
           ${num(inFile, t('app.es.col.in_file'), false)}${num(inConfig, t('app.es.col.in_config'), true)}
           <td class="c-act what">${what}</td>
         </tr>${shown ? `<tr class="row-form"><td colspan="5"><div class="rf">${earnerStepsHtml(row)}</div></td></tr>` : ''}`;
