@@ -17,7 +17,8 @@ from app import catalog, exchange_rates, main, orchestrator, preflight
 ROOT = Path(__file__).resolve().parents[1]
 GPU = {"vendor": "nvidia", "count": 1, "rocm": False}
 EMAIL = "miner+rig@example.com"
-QUAI_ADDRESS = "0x" + "ab" * 20
+# A Cyprus-1 Quai-ledger address: shard byte 0x00, ledger bit 0 in the next byte.
+QUAI_ADDRESS = "0x003a" + "ab" * 18
 
 # SRBMiner-Multi 3.9.0 README fee per algorithm, the release in the image tag.
 SRB_FEES = {"kawpow": 0.85, "autolykos2": 1, "xelishashv3": 1.5}
@@ -167,6 +168,11 @@ async def test_quai_deploy_logs_in_as_address_slash_worker_over_tls(monkeypatch)
         ),
         ("kryptex-quai", {"WALLET": EMAIL, "WORKER_NAME": "rig"}, "Invalid value for: Quai address"),
         ("kryptex-quai", {"WALLET": QUAI_ADDRESS + "/x", "WORKER_NAME": "rig"}, "Invalid value for: Quai address"),
+        # Kryptex pays only Cyprus-1 Quai addresses: an EVM/MetaMask address, another
+        # shard (0x01 = Cyprus-2) and a Cyprus-1 Qi address (ledger bit set) are refused.
+        ("kryptex-quai", {"WALLET": "0x" + "ab" * 20, "WORKER_NAME": "rig"}, "Invalid value for: Quai address"),
+        ("kryptex-quai", {"WALLET": "0x013a" + "ab" * 18, "WORKER_NAME": "rig"}, "Invalid value for: Quai address"),
+        ("kryptex-quai", {"WALLET": "0x0080" + "ab" * 18, "WORKER_NAME": "rig"}, "Invalid value for: Quai address"),
     ],
 )
 async def test_bad_logins_are_refused_before_the_worker(monkeypatch, slug, env, error):

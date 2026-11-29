@@ -2861,8 +2861,8 @@ kryptex-quai.docker.env.WORKER_NAME.label:
   text: "矿工名"
   source: "73f1a739a9a5"
 kryptex-quai.docker.env.WALLET.description:
-  text: "你在分片 Cyprus-1 上的公开 Quai 地址（0x...），例如来自 Pelagus Wallet。Kryptex 只向 Cyprus-1 地址付款。"
-  source: "d89817942c5b"
+  text: "你在分片 Cyprus-1 上的公开 Quai 地址，例如来自 Pelagus Wallet。它以 0x00 开头，后面是 0 到 7 之间的一个数字。Kryptex 不向 Qi 地址、Ethereum 地址或其他分片上的地址付款。"
+  source: "f79ab2896149"
 kryptex-quai.docker.runtime_reason:
   text: "gVisor 无法将 GPU 直通给它。"
   source: "302a2b5c988f"

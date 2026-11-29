@@ -2861,8 +2861,8 @@ kryptex-quai.docker.env.WORKER_NAME.label:
   text: "ワーカー名"
   source: "73f1a739a9a5"
 kryptex-quai.docker.env.WALLET.description:
-  text: "シャード Cyprus-1 上の公開 Quai アドレス (0x...)。たとえば Pelagus Wallet のものです。Kryptex は Cyprus-1 のアドレスにだけ支払います。"
-  source: "d89817942c5b"
+  text: "シャード Cyprus-1 上の公開 Quai アドレス。たとえば Pelagus Wallet のものです。0x00 で始まり、その次は 0 から 7 の数字です。Kryptex は Qi アドレス、Ethereum アドレス、ほかのシャードのアドレスには支払いません。"
+  source: "f79ab2896149"
 kryptex-quai.docker.runtime_reason:
   text: "gVisor では GPU をこのサービスに渡せません。"
   source: "302a2b5c988f"
