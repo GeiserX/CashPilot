@@ -354,6 +354,7 @@ jobs:
       build_ui: true
       build_worker: true
       version: ${{ needs.release.outputs.new_tag }}
+      release_build: true
     secrets: inherit
 
   # Nothing is announced until the images exist.

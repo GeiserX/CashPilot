@@ -209,6 +209,9 @@ class TestTheTagVerifierCanTellApartMissingAndUnreachable:
     def _job(self):
         return _wf("build.yml")["jobs"]["verify-tags"]
 
+    def _promote(self):
+        return (ROOT / ".github" / "trivy" / "promote.sh").read_text(encoding="utf-8")
+
     def test_it_authenticates_to_the_registry(self):
         """It was the only Docker Hub caller here that did not."""
         assert any("docker/login-action" in str(s.get("uses", "")) for s in _steps(self._job())), (
@@ -226,22 +229,39 @@ class TestTheTagVerifierCanTellApartMissingAndUnreachable:
         }
         assert len(pins) == 1, f"docker/login-action is pinned to more than one version: {sorted(pins)}"
 
-    def test_it_keeps_the_registry_response(self):
-        runs = " ".join(str(s.get("run", "")) for s in _steps(self._job()))
-        assert "err=$(docker manifest inspect" in runs
+    @pytest.mark.parametrize("registry_response", ["ERROR: manifest unknown", "ERROR: registry connection timed out"])
+    def test_it_keeps_the_registry_response(self, tmp_path, registry_response):
+        import os
+        import subprocess
+
+        docker = tmp_path / "docker"
+        docker.write_text(
+            '#!/bin/bash\nif [[ "$3" == inspect ]]; then echo "$REGISTRY_RESPONSE" >&2; exit 1; fi\n', encoding="utf-8"
+        )
+        docker.chmod(0o755)
+        repo = "drumsergio/cashpilot"
+        result = subprocess.run(
+            ["bash", ".github/trivy/promote.sh", repo, "sha256:" + "a" * 64, f"{repo}:1.2.3", "1.2.3"],
+            cwd=ROOT,
+            env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "REGISTRY_RESPONSE": registry_response},
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode != 0
+        assert f"Could not read back {repo}:1.2.3: {registry_response}" in result.stderr
 
     def test_it_no_longer_discards_stderr(self):
-        runs = " ".join(str(s.get("run", "")) for s in _steps(self._job()))
-        assert 'inspect "$tag" >/dev/null 2>&1' not in runs, "the registry's actual answer is thrown away again"
+        assert 'inspect "$tag" >/dev/null 2>&1' not in self._promote(), (
+            "the registry's actual answer is thrown away again"
+        )
 
     def test_it_prints_that_response_on_failure(self):
         """Captured but unprinted would be exactly as useless."""
-        runs = " ".join(str(s.get("run", "")) for s in _steps(self._job()))
-        assert "${err}" in runs
+        assert "Could not read back $tag: $got" in self._promote()
 
     def test_the_error_no_longer_asserts_a_single_cause(self):
-        runs = " ".join(str(s.get("run", "")) for s in _steps(self._job()))
-        assert "::error::A release tag is missing." not in runs, (
+        assert "::error::A release tag is missing." not in self._promote(), (
             "it states a partial release as fact when an auth or rate-limit failure looks identical"
         )
 

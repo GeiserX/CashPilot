@@ -23,7 +23,9 @@ Two things had to change:
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -116,9 +118,12 @@ class TestTheGuardChecksTheArtifactNotTheLabel:
         return build_doc()["jobs"]["verify-tags"]["steps"]
 
     def test_the_resolve_check_is_still_there(self):
-        """The new check complements it; it does not replace it."""
-        names = [s.get("name", "") for s in self._verify_steps()]
-        assert any("resolve" in n.lower() for n in names), names
+        """Promotion still reads each tag back after checking the image version."""
+        promote = next(s for s in self._verify_steps() if s.get("id") == "promote")
+        assert ".github/trivy/promote.sh" in promote["run"]
+        helper = (ROOT / ".github" / "trivy" / "promote.sh").read_text(encoding="utf-8")
+        assert "docker buildx imagetools create" in helper
+        assert "{{.Manifest.Digest}}" in helper
 
     def test_a_version_assertion_exists(self):
         names = [s.get("name", "") for s in self._verify_steps()]
@@ -145,11 +150,35 @@ class TestTheGuardChecksTheArtifactNotTheLabel:
         assert "exit 1" in step["run"]
         assert "::error::" in step["run"]
 
-    def test_it_checks_the_worker_tags_too(self):
+    def test_it_checks_the_worker_tags_too(self, tmp_path):
         """The worker is the image that was actually wrong."""
-        step = next(s for s in self._verify_steps() if "version" in s.get("name", "").lower())
-        env = str(step.get("env", {}))
-        assert "worker_tags" in env, env
+        step = next(s for s in self._verify_steps() if s.get("id") == "check-version")
+        docker = tmp_path / "docker"
+        docker.write_text(
+            "#!/bin/bash\n"
+            'if [[ "$1 $2" == "image inspect" ]]; then\n'
+            '  [[ "$3" == drumsergio/cashpilot-worker@* ]] && echo CASHPILOT_VERSION=1.13.0 || echo CASHPILOT_VERSION=1.14.1\n'
+            "fi\n",
+            encoding="utf-8",
+        )
+        docker.chmod(0o755)
+        digest = "sha256:" + "b" * 64
+        result = subprocess.run(
+            ["bash", "-e", "-c", step["run"]],
+            env={
+                **os.environ,
+                "PATH": f"{tmp_path}:{os.environ['PATH']}",
+                "VERSION": "v1.14.1",
+                "UI_DIGEST": "sha256:" + "a" * 64,
+                "WORKER_DIGEST": digest,
+                "TUNNEL_DIGEST": "",
+            },
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode != 0
+        assert f"drumsergio/cashpilot-worker@{digest} reports '1.13.0', expected '1.14.1'" in result.stdout
 
     def test_a_failed_pull_fails_the_run_rather_than_skipping(self):
         """A check that can silently opt out is worse than no check.

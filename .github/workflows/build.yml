@@ -13,6 +13,9 @@ on:
         description: 'Version tag (e.g. v0.2.1)'
         type: string
         required: true
+      release_build:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       build_ui:
@@ -24,13 +27,14 @@ on:
         type: boolean
         default: true
       version:
-        description: 'Version tag (e.g. v0.2.1) — leave empty for latest'
+        description: 'Version tag (e.g. v0.2.1). Leave empty to publish a tag for this manual run.'
         type: string
         default: ''
 
 concurrency:
-  # Builds for different versions also share the latest and minor tags.
-  group: cashpilot-docker-images
+  # One manual run can reach promotion at a time. Auto Release already holds
+  # its own workflow slot and must bypass the manual queue.
+  group: ${{ inputs.release_build && format('cashpilot-release-images-{0}', github.run_id) || 'cashpilot-manual-images' }}
   cancel-in-progress: false
 
 jobs:
@@ -48,23 +52,30 @@ jobs:
         run: |
           if [ -z "$VERSION" ]; then
             {
-              echo "ui_tags=drumsergio/cashpilot:latest"
-              echo "worker_tags=drumsergio/cashpilot-worker:latest"
+              echo "ui_tags=drumsergio/cashpilot:manual-${GITHUB_RUN_ID}"
+              echo "worker_tags=drumsergio/cashpilot-worker:manual-${GITHUB_RUN_ID}"
               echo "version=latest"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           VER="${VERSION#v}"
-          MAJOR_MINOR="$(echo "$VER" | cut -d. -f1).$(echo "$VER" | cut -d. -f2)"
+          if [[ ! "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$ ]] || ((${#VER} > 128)); then
+            echo "::error::Expected a version tag such as v1.2.3 or v1.2.3-rc.1"
+            exit 1
+          fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
-          UI="drumsergio/cashpilot:latest
-          drumsergio/cashpilot:${VER}
+          UI="drumsergio/cashpilot:${VER}"
+          WORKER="drumsergio/cashpilot-worker:${VER}"
+          if [[ "$VER" != *-* ]]; then
+            MAJOR_MINOR="${VER%.*}"
+            UI="${UI}
+          drumsergio/cashpilot:latest
           drumsergio/cashpilot:${MAJOR_MINOR}"
-
-          WORKER="drumsergio/cashpilot-worker:latest
-          drumsergio/cashpilot-worker:${VER}
+            WORKER="${WORKER}
+          drumsergio/cashpilot-worker:latest
           drumsergio/cashpilot-worker:${MAJOR_MINOR}"
+          fi
 
           # The tunnel sidecar for proxied copies (docs/proxies.md). The worker
           # pins it by its own exact version, so only that tag is published:
@@ -212,10 +223,18 @@ jobs:
     # Manual builds can skip an image. A failed scan still blocks all tags.
     if: ${{ !cancelled() && !failure() && (inputs.build_ui || inputs.build_worker) }}
     runs-on: ubuntu-latest
+    concurrency:
+      # At most one manual and one automatic build can reach this job at once.
+      # GitHub's running and pending slots can hold both without replacement.
+      group: cashpilot-docker-image-promotion
+      cancel-in-progress: false
     env:
       UI_TAGS: ${{ inputs.build_ui && needs.resolve-tags.outputs.ui_tags || '' }}
       WORKER_TAGS: ${{ inputs.build_worker && needs.resolve-tags.outputs.worker_tags || '' }}
       TUNNEL_TAGS: ${{ inputs.build_worker && needs.resolve-tags.outputs.tunnel_tags || '' }}
+      UI_DIGEST: ${{ needs.build-ui.outputs.digest }}
+      WORKER_DIGEST: ${{ needs.build-worker.outputs.digest }}
+      TUNNEL_DIGEST: ${{ needs.build-tunnel.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -225,27 +244,11 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Promote only scanned digests and verify every tag
-        id: promote
-        env:
-          UI_DIGEST: ${{ needs.build-ui.outputs.digest }}
-          WORKER_DIGEST: ${{ needs.build-worker.outputs.digest }}
-          TUNNEL_DIGEST: ${{ needs.build-tunnel.outputs.digest }}
-        run: |
-          .github/trivy/promote.sh drumsergio/cashpilot "$UI_DIGEST" "$UI_TAGS"
-          .github/trivy/promote.sh drumsergio/cashpilot-worker "$WORKER_DIGEST" "$WORKER_TAGS"
-          .github/trivy/promote.sh drumsergio/cashpilot-tunnel "$TUNNEL_DIGEST" "$TUNNEL_TAGS"
-
-      # A tag RESOLVING says nothing about WHAT it resolves to. That gap shipped
-      # three releases of one worker image: 1.13.0, 1.14.0 and 1.14.1 all pointed
-      # at a single digest reporting CASHPILOT_VERSION=1.13.0, and the guard
-      # above passed every time because each tag existed.
-      #
-      # This checks the ARTIFACT instead of the label: pull the image config and
-      # require the version baked into it to equal the version being released. It
-      # catches a re-tag, a stale build cache and a skipped build alike -- all
-      # three produce a tag whose image disagrees with its name.
-      - name: Every published image must report the version it is tagged with
+      # Check the version baked into the scanned image before moving any alias.
+      # Worker releases 1.13.0 through 1.14.1 once pointed at the same image,
+      # which always reported 1.13.0.
+      - name: Check the version inside every scanned image
+        id: check-version
         if: inputs.version != ''
         env:
           VERSION: ${{ inputs.version }}
@@ -254,36 +257,35 @@ jobs:
           want="${VERSION#v}"
           echo "expecting CASHPILOT_VERSION=${want}"
           bad=0
-          # A here-string, not a pipe and not a temp file: a `while` on the right
-          # of a pipe runs in a subshell, so `bad` set inside it would be lost --
-          # which is why the step above uses a file. This avoids both.
-          while IFS= read -r tag; do
-            [ -n "$tag" ] || continue
-            # `docker buildx imagetools inspect --raw` returns the manifest, not
-            # the config, so the env is not in it. Pulling is the reliable way to
-            # read what the image actually declares.
-            #
-            # A FAILED PULL IS A FAILURE, not something to skip. An earlier draft
-            # `continue`d here on the reasoning that the resolve check above owns
-            # it -- but that check uses `docker manifest inspect`, which can
-            # succeed while a pull fails, so skipping left the version unverified
-            # and `bad` at 0. That is a check that cannot fail, which is worse
-            # than no check: the release would publish looking verified.
-            if ! err=$(docker pull -q "$tag" 2>&1); then
-              echo "PULL FAILED  $tag -- ${err}"
+          while IFS= read -r image; do
+            # The manual workflow can skip an image. Its digest is then empty.
+            [[ "$image" != *@ ]] || continue
+            if ! err=$(docker pull -q "$image" 2>&1); then
+              echo "PULL FAILED  $image -- ${err}"
               bad=1
               continue
             fi
-            got=$(docker image inspect "$tag" --format '{{range .Config.Env}}{{println .}}{{end}}' \
+            got=$(docker image inspect "$image" --format '{{range .Config.Env}}{{println .}}{{end}}' \
                   | sed -n 's/^CASHPILOT_VERSION=//p' | head -1)
             if [ "$got" = "$want" ]; then
-              echo "ok      $tag reports ${got}"
+              echo "ok      $image reports ${got}"
             else
-              echo "WRONG   $tag reports '${got}', expected '${want}'"
+              echo "WRONG   $image reports '${got}', expected '${want}'"
+              echo "Rebuild the image with the requested version. Changing its tag leaves the baked-in version unchanged."
               bad=1
             fi
-          done <<< "$(printf '%s\n%s\n%s\n' "$UI_TAGS" "$WORKER_TAGS" "$TUNNEL_TAGS")"
+          done <<< "$(printf '%s\n' "drumsergio/cashpilot@$UI_DIGEST" \
+            "drumsergio/cashpilot-worker@$WORKER_DIGEST" "drumsergio/cashpilot-tunnel@$TUNNEL_DIGEST")"
           if [ "$bad" -ne 0 ]; then
-            echo "::error::A published image reports a version other than the one it is tagged with. This is what a re-tagged or cache-stale image looks like: the tag resolves, so the check above passes, while every worker running it reports the WRONG version on the fleet page -- and a wrong version reads as a match, hiding the staleness version reporting exists to reveal. Do NOT fix this by re-tagging; rebuild the image. A PULL FAILED line above means the version could not be read at all -- that is also a failure here, because an unverified image must not ship looking verified."
+            echo "::error::Could not verify CASHPILOT_VERSION=$want in every scanned image"
             exit 1
           fi
+
+      - name: Promote only scanned digests and verify every tag
+        id: promote
+        env:
+          VERSION: ${{ needs.resolve-tags.outputs.version }}
+        run: |
+          .github/trivy/promote.sh drumsergio/cashpilot "$UI_DIGEST" "$UI_TAGS" "$VERSION"
+          .github/trivy/promote.sh drumsergio/cashpilot-worker "$WORKER_DIGEST" "$WORKER_TAGS" "$VERSION"
+          .github/trivy/promote.sh drumsergio/cashpilot-tunnel "$TUNNEL_DIGEST" "$TUNNEL_TAGS" "$VERSION"
