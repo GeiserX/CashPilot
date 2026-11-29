@@ -2287,6 +2287,10 @@
     "text": "ev IP'si",
     "source": "8cb59558e1fd"
   },
+  "app.cat.needs_residential_preferred": {
+    "text": "ev IP'si tercih edilir",
+    "source": "76e0a58f4696"
+  },
   "app.cat.no_match": {
     "text": "Filtrelerinize uyan hizmet yok.",
     "source": "234a543ebfd7"
@@ -4978,6 +4982,10 @@
   "app.wiz.residential": {
     "text": "Ev IP'si",
     "source": "b3f02eb547d7"
+  },
+  "app.wiz.residential_preferred": {
+    "text": "Ev IP'si tercih edilir",
+    "source": "34873fd83534"
   },
   "app.wiz.saved_choices": {
     "text": "Seçimleriniz kaydedildi. Henüz hiçbir şey dağıtılmadı; hazır olduğunuzda katalogdan dağıtın.",

@@ -2287,6 +2287,10 @@
     "text": "Residential-IP",
     "source": "8cb59558e1fd"
   },
+  "app.cat.needs_residential_preferred": {
+    "text": "Residential-IP bevorzugt",
+    "source": "76e0a58f4696"
+  },
   "app.cat.no_match": {
     "text": "Keine Dienste passen zu deinen Filtern.",
     "source": "234a543ebfd7"
@@ -4978,6 +4982,10 @@
   "app.wiz.residential": {
     "text": "Residential-IP",
     "source": "b3f02eb547d7"
+  },
+  "app.wiz.residential_preferred": {
+    "text": "Residential-IP bevorzugt",
+    "source": "34873fd83534"
   },
   "app.wiz.saved_choices": {
     "text": "Deine Auswahl ist gespeichert. Noch wurde nichts bereitgestellt – stelle die Dienste aus dem Katalog bereit, sobald du so weit bist.",

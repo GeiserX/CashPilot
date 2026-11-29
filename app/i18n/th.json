@@ -2287,6 +2287,10 @@
     "text": "IP ที่อยู่อาศัย",
     "source": "8cb59558e1fd"
   },
+  "app.cat.needs_residential_preferred": {
+    "text": "แนะนำ IP ที่อยู่อาศัย",
+    "source": "76e0a58f4696"
+  },
   "app.cat.no_match": {
     "text": "ไม่มีบริการที่ตรงกับตัวกรอง",
     "source": "234a543ebfd7"
@@ -4978,6 +4982,10 @@
   "app.wiz.residential": {
     "text": "IP ที่อยู่อาศัย",
     "source": "b3f02eb547d7"
+  },
+  "app.wiz.residential_preferred": {
+    "text": "แนะนำ IP ที่อยู่อาศัย",
+    "source": "34873fd83534"
   },
   "app.wiz.saved_choices": {
     "text": "บันทึกตัวเลือกของคุณแล้ว ยังไม่ได้ติดตั้งใช้งานสิ่งใด ติดตั้งใช้งานจากแคตตาล็อกได้ทุกเมื่อที่พร้อม",

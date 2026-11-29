@@ -2287,6 +2287,10 @@
     "text": "住宅 IP",
     "source": "8cb59558e1fd"
   },
+  "app.cat.needs_residential_preferred": {
+    "text": "建议使用住宅 IP",
+    "source": "76e0a58f4696"
+  },
   "app.cat.no_match": {
     "text": "没有符合筛选条件的服务。",
     "source": "234a543ebfd7"
@@ -4978,6 +4982,10 @@
   "app.wiz.residential": {
     "text": "住宅 IP",
     "source": "b3f02eb547d7"
+  },
+  "app.wiz.residential_preferred": {
+    "text": "建议使用住宅 IP",
+    "source": "34873fd83534"
   },
   "app.wiz.saved_choices": {
     "text": "你的选择已保存。尚未部署任何服务——准备好后随时从目录中部署。",

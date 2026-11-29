@@ -2287,6 +2287,10 @@
     "text": "residential IP",
     "source": "8cb59558e1fd"
   },
+  "app.cat.needs_residential_preferred": {
+    "text": "mas mainam ang residential IP",
+    "source": "76e0a58f4696"
+  },
   "app.cat.no_match": {
     "text": "Walang serbisyong tugma sa mga filter mo.",
     "source": "234a543ebfd7"
@@ -4978,6 +4982,10 @@
   "app.wiz.residential": {
     "text": "Residential IP",
     "source": "b3f02eb547d7"
+  },
+  "app.wiz.residential_preferred": {
+    "text": "Mas mainam ang residential IP",
+    "source": "34873fd83534"
   },
   "app.wiz.saved_choices": {
     "text": "Naka-save ang mga pinili mo. Wala pang na-deploy — i-deploy ang mga ito mula sa katalogo kapag handa ka na.",

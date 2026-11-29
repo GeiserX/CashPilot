@@ -3888,7 +3888,7 @@ const CP = (() => {
       <div class="service-desc">${escapeHtml(svc.short_description || '')}</div>
       ${manualNotice}
       <div class="service-meta">
-        ${svc.requirements && svc.requirements.residential_ip ? `<span class="badge badge-residential">${t('app.wiz.residential')}</span>` : ''}
+        ${svc.requirements && svc.requirements.residential_ip ? `<span class="badge badge-residential">${svc.requirements.vps_ip === true ? t('app.wiz.residential_preferred') : t('app.wiz.residential')}</span>` : ''}
         ${deployedBadge}
       </div>
     </div>`;
@@ -4724,7 +4724,10 @@ const CP = (() => {
     const platforms = allPlatforms.map(p => escapeHtml(p)).join(', ');
 
     const needs = [];
-    if (svc.requirements && svc.requirements.residential_ip) needs.push(t('app.cat.needs_residential'));
+    // A service that also pays on a VPS (vps_ip true) prefers a home IP; it does not need one.
+    if (svc.requirements && svc.requirements.residential_ip) {
+      needs.push(svc.requirements.vps_ip === true ? t('app.cat.needs_residential_preferred') : t('app.cat.needs_residential'));
+    }
     if (svc.requirements && svc.requirements.gpu) needs.push('GPU');
     const state = broken
       ? `<span class="state state-fail">${t('app.cat.broken')}</span>`

@@ -2287,6 +2287,10 @@
     "text": "住宅用 IP",
     "source": "8cb59558e1fd"
   },
+  "app.cat.needs_residential_preferred": {
+    "text": "住宅用 IP 推奨",
+    "source": "76e0a58f4696"
+  },
   "app.cat.no_match": {
     "text": "フィルターに一致するサービスはありません。",
     "source": "234a543ebfd7"
@@ -4978,6 +4982,10 @@
   "app.wiz.residential": {
     "text": "住宅用 IP",
     "source": "b3f02eb547d7"
+  },
+  "app.wiz.residential_preferred": {
+    "text": "住宅用 IP 推奨",
+    "source": "34873fd83534"
   },
   "app.wiz.saved_choices": {
     "text": "選択内容は保存されました。まだ何もデプロイされていません。準備ができたら、いつでもカタログからデプロイしてください。",

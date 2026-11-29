@@ -2287,6 +2287,10 @@
     "text": "가정용 IP",
     "source": "8cb59558e1fd"
   },
+  "app.cat.needs_residential_preferred": {
+    "text": "가정용 IP 권장",
+    "source": "76e0a58f4696"
+  },
   "app.cat.no_match": {
     "text": "필터와 일치하는 서비스가 없습니다.",
     "source": "234a543ebfd7"
@@ -4978,6 +4982,10 @@
   "app.wiz.residential": {
     "text": "가정용 IP",
     "source": "b3f02eb547d7"
+  },
+  "app.wiz.residential_preferred": {
+    "text": "가정용 IP 권장",
+    "source": "34873fd83534"
   },
   "app.wiz.saved_choices": {
     "text": "선택 사항이 저장되었습니다. 아직 아무것도 배포되지 않았습니다. 준비가 되면 언제든 카탈로그에서 배포하십시오.",

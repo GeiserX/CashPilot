@@ -2287,6 +2287,10 @@
     "text": "IP domowy",
     "source": "8cb59558e1fd"
   },
+  "app.cat.needs_residential_preferred": {
+    "text": "zalecany IP domowy",
+    "source": "76e0a58f4696"
+  },
   "app.cat.no_match": {
     "text": "Żadna usługa nie pasuje do filtrów.",
     "source": "234a543ebfd7"
@@ -4978,6 +4982,10 @@
   "app.wiz.residential": {
     "text": "IP domowy",
     "source": "b3f02eb547d7"
+  },
+  "app.wiz.residential_preferred": {
+    "text": "Zalecany IP domowy",
+    "source": "34873fd83534"
   },
   "app.wiz.saved_choices": {
     "text": "Twoje wybory są zapisane. Jeszcze nic nie wdrożono – wdróż je z katalogu, kiedy zechcesz.",

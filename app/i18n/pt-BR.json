@@ -2287,6 +2287,10 @@
     "text": "IP residencial",
     "source": "8cb59558e1fd"
   },
+  "app.cat.needs_residential_preferred": {
+    "text": "IP residencial preferível",
+    "source": "76e0a58f4696"
+  },
   "app.cat.no_match": {
     "text": "Nenhum serviço corresponde aos seus filtros.",
     "source": "234a543ebfd7"
@@ -4978,6 +4982,10 @@
   "app.wiz.residential": {
     "text": "IP residencial",
     "source": "b3f02eb547d7"
+  },
+  "app.wiz.residential_preferred": {
+    "text": "IP residencial preferível",
+    "source": "34873fd83534"
   },
   "app.wiz.saved_choices": {
     "text": "Suas escolhas foram salvas. Nada foi implantado ainda — implante-as a partir do catálogo quando estiver pronto.",
