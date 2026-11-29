@@ -413,7 +413,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       const params = {...s.params};
       for (const k of s.money) params[k] = money(params[k]);
       const tail = s.heat_assumption ? ' ' + t('machine_economics.heat_assumption') : '';
-      return t(s.key, params) + tail; // i18n-keys: machine_economics.rent_no_earnings_read, machine_economics.rent_power_unknown, machine_economics.rent_losing_money, machine_economics.rent_marginal, machine_economics.rent_earns_against
+      return t(s.key, params) + tail; // i18n-keys: machine_economics.rent_no_earnings_read, machine_economics.rent_power_unknown, machine_economics.rent_losing_money, machine_economics.rent_marginal, machine_economics.rent_earns_against, machine_economics.fleet_total, machine_economics.fleet_total_rent
     };
 
     // The break-even tariff is a price per kWh in the TARIFF's own unit, read
@@ -572,8 +572,11 @@ CASHPILOT_WORKER_NAME=server-name</code>
       else electricity = `<span class="c-dim"${economics.cost_unavailable_reason ? ` title="${esc(economics.cost_unavailable_reason)}"` : ''}>—</span>`;
       const credit = m.heat_credit == null || m.monthly_cost == null ? ''
         : `<span class="net-sub econ-heat-credit" title="${t('fleet.econ.heat_tip')}">${t('fleet.econ.incl_heat', { money: money(m.heat_credit) })}</span>`;
+      // A per-kWh rented box with no price yet: the net is before electricity.
+      const beforePower = m.monthly_rent != null && m.electricity_unknown && m.monthly_net != null
+        ? `<span class="net-sub econ-before-power">${t('fleet.econ.net_before_power')}</span>` : '';
       const net = m.monthly_cost == null ? '<span class="c-dim">—</span>'
-        : `<span class="${losing ? 'text-fail' : ''} econ-net" title="${t('fleet.econ.net_tip')}">${money(m.monthly_net)}</span>${credit}`;
+        : `<span class="${losing ? 'text-fail' : ''} econ-net" title="${t(beforePower ? 'fleet.econ.net_before_power_tip' : 'fleet.econ.net_tip')}">${money(m.monthly_net)}</span>${beforePower}${credit}`; // i18n-keys: fleet.econ.net_before_power_tip, fleet.econ.net_tip
       // A viewer has no heat form, so the heat line goes under the machine.
       const lines = (saysMore(m) ? `<span class="verdict${losing || m.monthly_gross === 0 ? ' text-fail' : ''}">${esc(said(m))}</span>` : '')
         + breakEven(m) + expectedLine(m) + (heatable(m) ? '' : heatLine(m, 'verdict'));
@@ -643,7 +646,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
     }
 
     if (quality) {
-      quality.textContent = economics.summary || '';
+      // The fleet sentence says its amounts in the viewer's currency too.
+      quality.textContent = economics.summary_i18n ? said({summary_i18n: economics.summary_i18n}) : economics.summary || '';
     }
     card.style.display = '';
     body.innerHTML = machineTable + services;
@@ -681,12 +685,16 @@ CASHPILOT_WORKER_NAME=server-name</code>
 
     // Watts and rent that the user typed but has not saved yet. The rows are
     // rebuilt below, and without these a refresh wipes what the user types.
+    // A rent draft keeps the currency its label showed, so a rebuild that
+    // picks another label cannot change what the typed number means.
     const powerDrafts = new Map();
     for (const kind of ['watts', 'rent']) {
       for (const input of container.querySelectorAll(`.power-${kind}`)) {
         // A malformed number reads as "", and keeping that would post an empty rent.
         if (input.validity?.badInput) continue;
-        if (input.value !== input.defaultValue) powerDrafts.set(`${kind}|${input.dataset.clientId}`, input.value);
+        if (input.value !== input.defaultValue) {
+          powerDrafts.set(`${kind}|${input.dataset.clientId}`, {value: input.value, currency: input.dataset.rentCurrency});
+        }
       }
     }
     const billingEdits = new Map(Array.from(container.querySelectorAll('.power-unmetered'))
@@ -715,8 +723,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
       // or a Desktop sends no docker_available, so only an explicit false counts.
       const dockerLost = isOnline && !isAndroid && sysInfo.device_type !== 'desktop' && sysInfo.docker_available === false;
       const cid = esc(w.client_id || w.id);
-      // The currency the rent is read in. With none set yet, the viewer's
-      // display currency, which the save then stores as the tariff currency.
+      // The currency the rent is read in: the one it was saved with, else the
+      // tariff's, else the viewer's display currency. The save stores it with
+      // the rent, so the rent keeps the unit its label showed.
       const rentCurrency = w.rent_currency || CP.displayCurrency?.() || 'USD';
       const flags = [
         isAndroid ? flag('plain', '', 'Android') : '',
@@ -776,7 +785,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
             <label for="rent-${cid}" class="sr-only">${t('fleet.row.rent_label')}</label>
             <span class="w-watts"><input id="rent-${cid}" class="power-rent form-input form-input-sm" type="number" min="0" step="any"
                    data-client-id="${cid}" value="${esc(w.rent ?? '')}"
-                   data-write-currency="${w.rent_currency ? '' : esc(rentCurrency)}"
+                   data-rent-currency="${esc(rentCurrency)}"
                    ${_isOwner ? '' : 'disabled'}
                    placeholder="0"
                    title="${t('fleet.row.rent_tip')}"><span class="unit">${t('fleet.row.rent_unit', { currency: esc(rentCurrency) })}</span></span>
@@ -821,7 +830,13 @@ CASHPILOT_WORKER_NAME=server-name</code>
     for (const kind of ['watts', 'rent']) {
       for (const input of container.querySelectorAll(`.power-${kind}`)) {
         const draft = powerDrafts.get(`${kind}|${input.dataset.clientId}`);
-        if (draft !== undefined) input.value = draft;
+        if (draft === undefined) continue;
+        input.value = draft.value;
+        if (draft.currency && draft.currency !== input.dataset.rentCurrency) {
+          input.dataset.rentCurrency = draft.currency;
+          const unit = input.nextElementSibling;
+          if (unit) unit.textContent = t('fleet.row.rent_unit', { currency: draft.currency });
+        }
       }
     }
   }
@@ -1420,6 +1435,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
       // than looking unset and being silently overwritten.
       const stored = config.power_price_per_kwh ?? config.electricity_price_per_kwh;
       if (stored != null && stored !== '') price.value = stored;
+      // What is stored, so a save can tell an emptied field from one never filled.
+      price.dataset.stored = stored == null ? '' : String(stored);
       if (config.power_currency) currency.value = config.power_currency;
     } catch (err) {
       console.warn('Could not read the power settings:', err);
@@ -1432,15 +1449,20 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const raw = (price.value || '').trim();
     const code = (currency.value || '').trim().toUpperCase();
     if (raw === '') {
-      // A VPS owner pays no per-kWh price but still needs a currency for the
-      // rent, so a currency alone is saved. The stored price is left alone.
+      // A VPS owner pays no per-kWh price, so a currency alone is saved. An
+      // emptied field removes a stored price: keeping it would read the old
+      // number in the new currency.
       if (!code) {
         CP.toast(t('fleet.costs.enter_price'), 'warning');
         return;
       }
+      const hadPrice = Boolean(price.dataset?.stored);
+      const data = { power_currency: code };
+      if (hadPrice) Object.assign(data, { power_price_per_kwh: '', electricity_price_per_kwh: '' });
       try {
-        await CP.api('/api/config', { method: 'POST', body: { data: { power_currency: code } } });
-        CP.toast(t('fleet.costs.currency_saved'), 'success');
+        await CP.api('/api/config', { method: 'POST', body: { data } });
+        if (hadPrice) price.dataset.stored = '';
+        CP.toast(t(hadPrice ? 'fleet.costs.price_cleared' : 'fleet.costs.currency_saved'), 'success'); // i18n-keys: fleet.costs.price_cleared, fleet.costs.currency_saved
         loadFleet();
         loadFleetEconomics();
       } catch (err) {
@@ -1458,7 +1480,11 @@ CASHPILOT_WORKER_NAME=server-name</code>
         power_price_per_kwh: String(value),
         power_currency: code || 'EUR',
       } } });
+      if (price.dataset) price.dataset.stored = String(value);
       CP.toast(t('fleet.costs.saved'), 'success');
+      // The Boxes rows label each new rent with the tariff currency, so they
+      // reload too rather than show the old one until the next refresh.
+      loadFleet();
       loadFleetEconomics();
     } catch (err) {
       CP.toast(t('fleet.save_failed', { error: err.message }), 'error');
@@ -1601,10 +1627,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
       // field sends nothing.
       const rentChanged = Boolean(rent) && rawRent !== (rent.defaultValue || '').trim();
       if (rentChanged) data[`worker_${id}_rent`] = rawRent;
-      // No tariff currency or price yet: store the currency the field showed.
-      // The server stores it only while no currency is set, so a stale tab
-      // cannot change the currency another tab already saved.
-      if (rentChanged && rawRent !== '' && rent.dataset.writeCurrency) data.power_currency_default = rent.dataset.writeCurrency;
+      // The rent goes with the currency its label showed, so it is stored and
+      // read in that unit even if the tariff currency changed since the row loaded.
+      if (rentChanged && rawRent !== '' && rent.dataset.rentCurrency) data[`worker_${id}_rent_currency`] = rent.dataset.rentCurrency;
       const billingChanged = unmetered && unmetered.checked !== unmetered.defaultChecked;
       const billedAtFixedPrice = unmetered?.checked ?? false;
       if (billingChanged) data[`worker_${id}_unmetered`] = billedAtFixedPrice ? 'true' : 'false';

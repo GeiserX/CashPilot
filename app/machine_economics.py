@@ -180,8 +180,9 @@ def assess_machine(
         if metered:
             out["electricity_unknown"] = True
         if not gross_measured:
-            # A 0.0 gross that nobody read is no reason to end a rental.
-            out.update(verdict=UNKNOWN, monthly_net=None)
+            # A 0.0 gross that nobody read is no reason to end a rental, and
+            # the fleet total must not count it as a measured zero either.
+            out.update(verdict=UNKNOWN, monthly_net=None, gross_unread=True)
             out["summary"], out["summary_i18n"] = _said(
                 "machine_economics.rent_no_earnings_read",
                 {"rent": rent},
@@ -297,6 +298,7 @@ def assess_machine(
             )
         else:
             result["monthly_net"] = None
+            result["gross_unread"] = True
             result["summary"], result["summary_i18n"] = _said(
                 "machine_economics.rent_no_earnings_read",
                 {"rent": rent, "power": electricity},
@@ -432,20 +434,28 @@ def fleet_summary(machines: list[dict[str, Any]]) -> dict[str, Any]:
     # the same "absent read as measured" mistake this function already guards
     # against for cost, so it is counted and reported the same way rather than
     # left for the reader to notice a number quietly getting smaller.
-    gross_unknown = [m for m in machines if m.get("monthly_gross") is None]
+    # A rented box whose earnings were not read has a known cost but a 0.0
+    # gross that nobody measured: it is unknown here too, not a certain loss.
+    gross_unknown = [m for m in machines if m.get("monthly_gross") is None or m.get("gross_unread")]
     gross = sum(float(m.get("monthly_gross") or 0.0) for m in machines)
     # Net must compare LIKE WITH LIKE. Subtracting the cost of the machines
     # whose cost is known from the gross of ALL machines flatters the result by
     # exactly the gross of every machine whose cost is unknown — the more
     # machines you cannot price, the healthier the fleet appears. The docstring
     # promises this total "never quietly understates what the fleet costs".
-    known_gross = sum(float(m.get("monthly_gross") or 0.0) for m in known)
+    # The net also leaves out a priced machine whose gross was not read: its
+    # cost against an unmeasured 0.0 would show a loss nobody measured.
+    netted = [m for m in known if not m.get("gross_unread")]
+    known_gross = sum(float(m.get("monthly_gross") or 0.0) for m in netted)
     cost = sum(float(m.get("monthly_cost") or 0.0) for m in known)
+    net_cost = sum(float(m.get("monthly_cost") or 0.0) for m in netted)
     # A heat credit exists only where a cost does, so it is summed over the
     # same machines and added to the same like-with-like net.
     credit = sum(float(m.get("heat_credit") or 0.0) for m in known)
+    net_credit = sum(float(m.get("heat_credit") or 0.0) for m in netted)
     rent = sum(float(m.get("monthly_rent") or 0.0) for m in known)
 
+    summary_i18n = None
     if not (unknown or gross_unknown or unmetered):
         key = "machine_economics.fleet_total_rent" if rent > 0 else "machine_economics.fleet_total"
         summary = t(  # i18n-keys: machine_economics.fleet_total, machine_economics.fleet_total_rent
@@ -456,6 +466,14 @@ def fleet_summary(machines: list[dict[str, Any]]) -> dict[str, Any]:
             rent=decimal(rent, 2),
             heat=decimal(credit, 2) if credit > 0 else "none",
         )
+        # What the page needs to say it again in the viewer's currency, as a
+        # rent row does: the sentence above carries bare USD figures.
+        money = {"gross": gross, "cost": cost, "rent": rent} | ({"heat": credit} if credit > 0 else {})
+        params: dict[str, Any] = {k: round(float(v), 4) for k, v in money.items()}
+        params["n"] = len(machines)
+        if credit <= 0:
+            params["heat"] = "none"
+        summary_i18n = {"key": key, "params": params, "money": sorted(money)}
     else:
         notes = []
         if known or unknown:
@@ -472,13 +490,14 @@ def fleet_summary(machines: list[dict[str, Any]]) -> dict[str, Any]:
         "monthly_cost": round(cost, 4) if known else None,
         "monthly_heat_credit": round(credit, 4) if known else None,
         "monthly_rent": round(rent, 4) if rent > 0 else None,
-        "monthly_net": round(known_gross - cost + credit, 4) if known else None,
+        "monthly_net": round(known_gross - net_cost + net_credit, 4) if netted else None,
         "cost_known_for": len(known),
         "cost_unknown_for": len(unknown),
         "gross_unknown_for": len(gross_unknown),
         "losing_money": [m["machine"] for m in machines if m.get("verdict") == LOSING_MONEY],
         "quality": "estimated",
         "summary": summary,
+        "summary_i18n": summary_i18n,
     }
 
 

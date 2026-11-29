@@ -1087,6 +1087,20 @@ class TestRentEndpoint:
         assert machine["monthly_rent"] == 6.0
         assert machine["monthly_net"] == -2.0
 
+    def test_a_rent_keeps_its_own_currency_when_the_tariff_currency_changes(self):
+        # A GBP rate of 2 and a EUR rate of 0.5: the rent must convert from GBP,
+        # the currency it was typed in, not from the tariff's EUR.
+        a, b = self._fx(lambda v, cur: v, lambda v, cur: v * (2.0 if cur == "GBP" else 0.5))
+        with a, b:
+            config = {
+                "power_currency": "EUR",
+                "worker_c1_unmetered": "true",
+                "worker_c1_rent": "3",
+                "worker_c1_rent_currency": "GBP",
+            }
+            (machine,) = self._call(config=config, **self.INPUTS)["machines"]
+        assert machine["monthly_rent"] == 6.0
+
     def test_a_rent_with_no_rate_is_unknown(self):
         a, b = self._fx(lambda v, cur: None, lambda v, cur: None)
         with a, b:
@@ -1115,3 +1129,48 @@ def test_the_rent_currency_is_never_eur_by_default():
     assert main._rent_currency({"power_price_per_kwh": "0.2"}) == "EUR"
     assert main._rent_currency({"power_currency": "gbp"}) == "GBP"
     assert main._rent_currency({"power_currency": "USD", "power_price_per_kwh": "0.2"}) == "USD"
+
+
+def test_the_rent_currency_saved_with_a_rent_wins_over_the_tariff():
+    from app import main
+
+    worker = {"id": 1, "client_id": "c1"}
+    assert main._worker_rent_currency({"power_currency": "EUR", "worker_c1_rent_currency": "gbp"}, worker) == "GBP"
+    # A rent saved without one falls back to the tariff currency.
+    assert main._worker_rent_currency({"power_currency": "EUR"}, worker) == "EUR"
+    assert main._worker_rent_currency({}, worker) is None
+
+
+def test_an_unread_rented_box_is_not_a_certain_loss_in_the_fleet_total():
+    """Its 0.0 gross was never read, so the fleet net must not show its rent as a loss."""
+    unread = me.assess_machine(
+        name="vps", monthly_gross=0.0, watts=None, price_per_kwh=None, metered=False, gross_measured=False, rent=6.0
+    )
+    read = me.assess_machine(name="box", monthly_gross=10.0, watts=None, price_per_kwh=None, metered=False, rent=4.0)
+    out = me.fleet_summary([unread, read])
+    assert out["gross_unknown_for"] == 1
+    # The known rent still counts as a cost, but the net covers only the read box.
+    assert out["monthly_cost"] == 10.0
+    assert out["monthly_net"] == 6.0
+    alone = me.fleet_summary([unread])
+    assert alone["monthly_net"] is None
+    assert alone["gross_unknown_for"] == 1
+
+
+def test_an_unread_metered_rented_box_is_not_a_certain_loss_either():
+    unread = me.assess_machine(
+        name="vps", monthly_gross=0.0, watts=50.0, price_per_kwh=0.2, gross_measured=False, rent=6.0
+    )
+    out = me.fleet_summary([unread])
+    assert out["monthly_net"] is None
+    assert out["gross_unknown_for"] == 1
+
+
+def test_the_fleet_sentence_carries_its_amounts_for_the_page_currency():
+    row = me.assess_machine(name="vps", monthly_gross=10.0, watts=None, price_per_kwh=None, metered=False, rent=4.0)
+    out = me.fleet_summary([row])
+    s = out["summary_i18n"]
+    assert s["key"] == "machine_economics.fleet_total_rent"
+    assert s["money"] == ["cost", "gross", "rent"]
+    assert s["params"]["n"] == 1 and s["params"]["heat"] == "none"
+    assert s["params"]["rent"] == 4.0

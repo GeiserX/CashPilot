@@ -12001,9 +12001,12 @@ async def api_fleet_economics(request: Request) -> dict[str, Any]:
         # USD, so it converts the way the tariff does. No rate means the cost
         # is unknown, never that the machine is free to run.
         rent_local = _worker_rent(config, worker)
+        # A rent is read in the currency it was typed in, never in whatever
+        # the tariff says now: changing the tariff currency must not change it.
+        rent_currency = _worker_rent_currency(config, worker) or tariff_currency
         rent = None
         if rent_local is not None:
-            rent = rent_local if tariff_currency == "USD" else exchange_rates.to_usd(rent_local, tariff_currency)
+            rent = rent_local if rent_currency == "USD" else exchange_rates.to_usd(rent_local, rent_currency)
         assessed.append(
             machine_economics.assess_machine(
                 name=worker.get("name") or f"worker {worker.get('id')}",
@@ -12964,8 +12967,19 @@ def _worker_watts(config: dict[str, Any], worker: dict[str, Any]) -> float | Non
     return value if value is not None and math.isfinite(value) else None
 
 
+def _worker_rent_currency(config: dict[str, Any], worker: dict[str, Any]) -> str | None:
+    """The currency this machine's rent is read in, or None when nothing has set it.
+
+    The Fleet page stores the currency it showed next to the rent with the
+    rent itself, so the rent keeps the unit the owner typed it in. A rent
+    saved without one falls back to the tariff's currency (_rent_currency).
+    """
+    own = str(config.get(f"worker_{_worker_config_key(worker)}_rent_currency") or "").strip().upper()
+    return own or _rent_currency(config)
+
+
 def _worker_rent(config: dict[str, Any], worker: dict[str, Any]) -> float | None:
-    """The monthly rent the owner typed for this machine, in the tariff's currency.
+    """The monthly rent the owner typed for this machine, in _worker_rent_currency.
 
     None when it is empty, not a number, not finite or not above zero. Keyed on
     client_id only, as the billing setting is: this key never had a row-id form.
@@ -13399,18 +13413,33 @@ def _sanitize_credential(value: str) -> str:
     return v
 
 
+_CURRENCY_CODE = re.compile(r"[A-Z]{3}")
+
+
+def _pair_rent_currencies(data: dict[str, str]) -> None:
+    """Keep each rent and the currency it was typed in together.
+
+    The Fleet page sends ``worker_<id>_rent_currency`` with a rent: the unit
+    its label showed. It must be a three-letter code. A cleared rent clears
+    its currency, so a later rent never inherits a stale one.
+    """
+    for key in [k for k in data if k.startswith("worker_") and k.endswith("_rent_currency")]:
+        code = data[key].strip().upper()
+        if code and not _CURRENCY_CODE.fullmatch(code):
+            raise HTTPException(status_code=400, detail=t("api.rent_currency_invalid"))
+        data[key] = code
+    for key in [k for k in data if k.startswith("worker_") and k.endswith("_rent")]:
+        if not data[key].strip():
+            data[f"{key}_currency"] = ""
+
+
 @app.post("/api/config")
 async def api_set_config(
     request: Request, body: ConfigUpdate, _auth: dict[str, Any] = Depends(_require_owner)
 ) -> dict[str, str]:
     sanitized = {k: _sanitize_credential(v) for k, v in body.data.items()}
     before = await database.get_config() or {}
-    # The Fleet page sends the currency it showed beside a rent as a default.
-    # It is stored only while nothing has set a currency, so a stale tab
-    # cannot change the currency that every stored rent is read in.
-    default_currency = str(sanitized.pop("power_currency_default", "") or "").strip().upper()
-    if default_currency and "power_currency" not in sanitized and _rent_currency(before) is None:
-        sanitized["power_currency"] = default_currency
+    _pair_rent_currencies(sanitized)
     _refuse_heat_without_months(sanitized, before)
     await database.set_config_bulk(sanitized)
     # Settings posts every prefilled field on the page, so a removed service's
@@ -14284,7 +14313,7 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
         w["dedicated"] = _worker_flag(config, w, "dedicated")
         w["unmetered"] = not _worker_is_metered(config, w, si)
         w["rent"] = _worker_rent(config, w)
-        w["rent_currency"] = _rent_currency(config)
+        w["rent_currency"] = _worker_rent_currency(config, w)
         # Whether this worker ever finished the per-worker-key cutover. Without
         # it the only trace was a UI log line once a minute, which nobody reads,
         # so a worker still authenticating with the SHARED key looked identical
