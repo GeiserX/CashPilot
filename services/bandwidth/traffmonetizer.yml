@@ -75,7 +75,7 @@ earnings:
   monthly_high: 4
   currency: USD
   per: "device"
-  notes: "US/EU locations earn more. Multiple IPs supported via Docker networks."
+  notes: "US/EU locations earn more. Each home connection adds its own residential IP. The terms forbid VPNs and proxies, so they are no way to add IPs."
 
 cashout:
   method: redirect

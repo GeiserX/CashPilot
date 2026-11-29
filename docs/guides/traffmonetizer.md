@@ -20,7 +20,7 @@ Traffmonetizer lets you monetize your internet traffic by sharing bandwidth with
 | Payout frequency | On request |
 | Payment methods | Crypto, Bank |
 
-> US/EU locations earn more. The more **unique public IPs** your devices have, the more you earn.
+> US/EU locations earn more. Each home connection you run it on adds its own residential IP. The terms forbid VPNs and proxies, so a proxy is not a way to add IPs.
 
 > **Same IP = shared traffic.** Multiple devices on the same public IP are allowed (no ban risk), but traffic is split between them, so you don't earn more total. Running on both a phone and server on the same WiFi is pointless. The phone only adds value on cellular data (different IP). Also available on iOS.
 
@@ -43,7 +43,7 @@ The account, balance and devices carried over unchanged. Your old referral links
 
 | Requirement | Value |
 |-------------|-------|
-| Residential IP | No |
+| Residential IP | Yes (the terms forbid servers, VPNs and proxies) |
 | Devices per IP | Unlimited |
 | Minimum bandwidth | None |
 | GPU required | No |
