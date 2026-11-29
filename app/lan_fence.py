@@ -1219,14 +1219,35 @@ def run_helper(client: Any, action: str, subnet: str, filtered: bool = True) -> 
                 _remove_own(container)
 
 
+def _image_missing(exc: Exception, image: str) -> bool:
+    """Whether a failed create means that ``image`` is not on the daemon.
+
+    Docker answers 404 "No such image", which docker-py raises as
+    ImageNotFound. Behind the socket proxy, sockguard's owner check looks the
+    image up first and answers its own 404, `owner policy could not resolve
+    image "<image>" referenced by ...`, which docker-py raises as a plain
+    NotFound. Only that 404, naming this image, counts: any other 404 stays an
+    error.
+    """
+    from docker.errors import ImageNotFound
+
+    if isinstance(exc, ImageNotFound):
+        return True
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    explanation = str(getattr(exc, "explanation", "") or "")
+    return status == 404 and f'could not resolve image "{image}"' in explanation
+
+
 def _create_helper(client: Any, action: str, subnet: str, filtered: bool, exits: dict[str, str]) -> Any:
     """Create the helper container, not started, pulling its image once if it is missing."""
-    from docker.errors import ImageNotFound
+    from docker.errors import NotFound
 
     image = _helper_image(client)
     try:
         return client.containers.create(image=image, **_helper_spec(action, subnet, filtered, exits))
-    except ImageNotFound:
+    except NotFound as exc:
+        if not _image_missing(exc, image):
+            raise
         client.images.pull(image)
         return client.containers.create(image=image, **_helper_spec(action, subnet, filtered, exits))
 
