@@ -7020,9 +7020,9 @@ const CP = (() => {
       // A bell full of nothing but forecasts is advice, not an incident: mute
       // the badge so a healthy install with an ageing cookie is not shown the
       // same red count as a broken one.
-      // Reminders are advice too, until a date is on its last day. A stale
+      // Reminders are advice too, until a date reaches its last safe day. A stale
       // collection is never advice.
-      if (!stale && alerts.every(a => a.category === 'expiring' || (a.kind === 'reminder' && a.stage !== 'closing' && a.stage !== 'overdue'))) {
+      if (!stale && alerts.every(a => a.category === 'expiring' || (a.kind === 'reminder' && a.stage !== 'd0' && a.stage !== 'closing' && a.stage !== 'overdue'))) {
         badge.style.background = 'var(--text-muted)';
       }
       // A payout is a question, not a fault. Rendering it with the warning
@@ -7065,7 +7065,7 @@ const CP = (() => {
         const isReminder = a.kind === 'reminder';
         const isDeadline = isReminder && a.category === 'deadline';
         const isTaxExport = isReminder && a.category === 'tax_export';
-        const lastDay = isDeadline && (a.stage === 'closing' || a.stage === 'overdue');
+        const deadlineWarning = isDeadline && (a.stage === 'd0' || a.stage === 'closing' || a.stage === 'overdue');
         // The failure TAXONOMY (CashPilot-5bdm). Only 'auth' means "your
         // credential needs replacing"; a transient provider outage self-heals
         // and a shape change is our bug, so pointing the user at their
@@ -7099,7 +7099,7 @@ const CP = (() => {
           : isTransient ? t('app.bell.s.transient')
           : isShape ? t('app.bell.s.shape')
           : '';
-        const muted = isNotice || isTransient || isWaiting || (isReminder && !lastDay);
+        const muted = isNotice || isTransient || isWaiting || (isReminder && !deadlineWarning);
         const showFix = !isPayout && !isNotice && !isTransient && !isShape && _isOwner && !isContainer && !isMissing && !isDisabled && !isActivity && !isProxyCap && !isStall && !isImageUpdate && !isReminder && !isProxied && !isDocker;
         // The deadline line reads as on Money waiting: what, by when, and why a day early.
         const msg = isDeadline ? [a.error, obligationWhen(a), obligationCloses(a)].filter(Boolean).join(' · ') : a.error;
