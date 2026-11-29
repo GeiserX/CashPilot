@@ -423,6 +423,10 @@ const pollAudit = `(async () => {
   const tiedForecasts = [attention, bell].every(region =>
     region.textContent.includes('session cookie and api token') &&
     region.textContent.includes(date(rows[1])) && !region.textContent.includes(date(rows[0])));
+  bell.style.width = '300px';
+  const forecastMessage = bell.querySelector('.notify-item-msg');
+  const forecastFitsBell = forecastMessage.scrollWidth <= forecastMessage.clientWidth;
+  bell.style.width = '';
 
   rows = [];
   alerts = [
@@ -517,7 +521,7 @@ const pollAudit = `(async () => {
   return {serializedApostrophe, healthUnchanged, healthReordered, attentionUnchanged, attentionBellUnchanged,
     bellUnchanged, attentionReordered, expiredOnly, bellReordered, unknownStatus, dashboardUnchanged, dashboardReordered,
     bellLinksReordered, bellRefilled, dashboardForgetTarget, dashboardRefilled, disabledWins, authTargets,
-    tiedForecasts, dashboardStallArrived, disabledHealthAction, imageUpdateAndFailure};
+    tiedForecasts, forecastFitsBell, dashboardStallArrived, disabledHealthAction, imageUpdateAndFailure};
 })()`;
 const pollResult = await send("Runtime.evaluate", { expression: pollAudit, awaitPromise: true, returnByValue: true });
 if (!pollResult.result?.value) {
@@ -543,6 +547,7 @@ if (!pollResult.result?.value) {
     disabledWins: "a disabled provider account still showed an expiry forecast or a credentials action",
     authTargets: "Settings and the bell did not offer an action for each failed collector",
     tiedForecasts: "tied forecasts did not name both fields and show the earliest expiry in Settings and the bell",
+    forecastFitsBell: "the bell clipped the credential forecast message",
     dashboardStallArrived: "a new traffic stall did not reach the dashboard when the other alerts stayed the same",
     disabledHealthAction: "credential health did not link to the disabled provider instead of offering a login update",
     imageUpdateAndFailure: "a collector failure hid an image update or Settings did not link to it on Fleet",
