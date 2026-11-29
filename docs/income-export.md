@@ -10,7 +10,7 @@ Open **Payouts**, find **Income for taxes**, and select a date range, a currency
 
 This export is not tax advice. It records what CashPilot saw. The tax rules where you file decide what you must report and when.
 
-CashPilot deletes earnings readings 400 days after recording them. The CSV uses the history that remains, so a past year can contain only part of its earned or accrued income.
+CashPilot deletes earnings readings 400 days after recording them. It keeps each service's last older reading, so it can measure the next increase. The CSV uses the history that remains, so a past year can contain only part of its earned or accrued income.
 
 ## The yearly reminder
 
@@ -94,12 +94,13 @@ The example uses invented amounts.
 
 Koinly prices a tax report by the number of transactions in a tax year: up to 100, 1,000, 3,000 or 10,000. [Koinly tax plans](https://support.koinly.io/en/articles/9856841-tax-plans) Earnings readings arrive about once a day for each service, so one row per reading puts 10 services at about 3,650 rows a year. For this reason, the accrual file has one row for each month, service, coin and kind: about 120 rows a year for 10 services. Each reading gets the value of its own day before CashPilot adds it to the month. When every reading has a value, the month's total value is therefore the same as in the CashPilot CSV. The cost is the date: Koinly sees the coins arrive on the last day of the month. Use the CashPilot CSV if you must report each receipt on its own day.
 
-The accrual file holds whole, finished UTC months only, so a month row never changes after you import it:
+The accrual file holds whole, finished UTC months only, so a month row normally stays the same after you import it:
 
 - The range snaps to month edges. The start moves back to the 1st of its month, and the end moves forward to the last day of its month.
 - The current month is left out until it ends, because today's reading still changes. Export again after the month ends to add it.
 - A month is also left out if the 400-day deletion can remove one of its readings. **Income for taxes** shows which months the file holds before you download it.
-- A later export of a finished month repeats the same rows exactly. Koinly skips a row whose date, currency and amount match a transaction that it already has. [Koinly duplicate detection](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly)
+- A later export repeats each row's date, coin and amount, so Koinly skips it as a duplicate. [Koinly duplicate detection](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) A blank Net Worth can get a value later, when CashPilot fills a missing price. Koinly keeps the row that you imported first.
+- A finished month can still change. When you pair CashPilot Desktop, it sends earlier readings, and CashPilot can fill a missing price later. After you pair a client, or when a month's total differs from Koinly, delete that month's CashPilot rows in Koinly before you import the new file.
 
 If the range holds no finished month, CashPilot refuses the export and says why.
 
