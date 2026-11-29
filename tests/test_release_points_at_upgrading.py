@@ -66,7 +66,7 @@ def test_the_release_body_is_the_line_the_script_writes():
     assert lines[0].startswith("line=$(python3 scripts/release_upgrade_link.py"), lines
     assert '[ -n "$line" ]' in lines, "an empty line must fail the step"
     assert not any(ln.startswith("echo") and "$(" in ln for ln in lines), "the script runs inside echo"
-    assert notes["env"]["TAG"] == "${{ needs.release.outputs.new_tag }}"
+    assert 'release_upgrade_link.py "$TAG"' in lines[0]
 
 
 @pytest.mark.parametrize("tag", ["v3.0.1", "v3.1.0", "v2.10.2", "v1.73.0"])

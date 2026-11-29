@@ -21,6 +21,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,7 +30,13 @@ remote = Path(os.environ["REMOTE"])
 assets = remote / "assets"
 with (remote / "calls").open("a") as log:
     log.write(json.dumps(args) + "\\n")
-if args[:2] == ["release", "view"]:
+if args[:3] == ["api", "--paginate", "repos/example/project/releases?per_page=100"] and args[3] == "--jq":
+    releases = [
+        {"tag_name": "v99.1.0", "draft": (remote / "draft").exists()},
+        {"tag_name": "v98.0.0", "draft": True},
+    ]
+    subprocess.run(["jq", "-r", args[4]], input=json.dumps(releases), text=True, check=True)
+elif args[:2] == ["release", "view"]:
     print(json.dumps({
         "isDraft": (remote / "draft").exists(),
         "assets": [{"name": f.name, "state": "uploaded"} for f in assets.iterdir()],
@@ -81,6 +88,70 @@ def release(tmp_path):
     cli.write_text(FAKE_GH)
     cli.chmod(0o755)
     return tmp_path, remote
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("draft", {"any": "true", "resume_tag": "v99.1.0"}),
+        ("published", {"any": "false"}),
+        ("untagged", {"any": "true"}),
+    ],
+)
+def test_pending_release(release, state, expected):
+    tmp_path, remote = release
+    pending = yaml.safe_load(WORKFLOW.read_text())["jobs"]["pending"]
+    script = next(step["run"] for step in pending["steps"] if step.get("id") == "diff")
+
+    def git(*args):
+        subprocess.run(
+            ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", *args],
+            cwd=tmp_path,
+            check=True,
+            capture_output=True,
+        )
+
+    git("init", "-q")
+    git("commit", "-qm", "previous release", "--allow-empty")
+    git("tag", "v99.0.0")
+    (tmp_path / "Dockerfile").touch()
+    git("add", "Dockerfile")
+    git("commit", "-qm", "release change")
+    if state != "untagged":
+        git("tag", "-am", "Release v99.1.0", "v99.1.0")
+    if state == "published":
+        (remote / "draft").unlink()
+
+    out = tmp_path / "output"
+    subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", script],
+        cwd=tmp_path,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "REMOTE": str(remote),
+            "GITHUB_OUTPUT": str(out),
+            "GITHUB_REPOSITORY": "example/project",
+            "RELEASE_PATHS": pending["env"]["RELEASE_PATHS"],
+        },
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert dict(line.split("=", 1) for line in out.read_text().splitlines()) == expected
+    if state == "untagged":
+        assert not (remote / "calls").exists()
+
+
+def test_publish_uses_the_draft_tag_when_the_build_is_skipped():
+    jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
+    assert jobs["pending"]["outputs"]["resume_tag"] == "${{ steps.diff.outputs.resume_tag }}"
+    assert "!needs.pending.outputs.resume_tag" in jobs["ci"]["if"]
+    publish = jobs["publish"]
+    assert "pending" in publish["needs"]
+    assert "needs.pending.outputs.resume_tag || (needs.build.result == 'success'" in publish["if"]
+    assert "!cancelled()" in publish["if"]
+    assert publish["env"]["TAG"] == "${{ needs.pending.outputs.resume_tag || needs.release.outputs.new_tag }}"
 
 
 def _ship(release, *, fail_upload="", bundle_extra="first"):
