@@ -385,7 +385,14 @@ esac""",
 
 @pytest.mark.parametrize(
     ("alias", "current"),
-    [("latest", ""), ("latest", "01.2.3"), ("latest", "1.2.3-rc.01"), ("latest", "1.2.3-rc..1"), ("1.2", "latest")],
+    [
+        ("latest", ""),
+        ("latest", "latest\n"),
+        ("latest", "01.2.3"),
+        ("latest", "1.2.3-rc.01"),
+        ("latest", "1.2.3-rc..1"),
+        ("1.2", "latest"),
+    ],
 )
 def test_invalid_existing_alias_prevents_all_writes(tmp_path, alias, current):
     stub(
@@ -393,7 +400,7 @@ def test_invalid_existing_alias_prevents_all_writes(tmp_path, alias, current):
         "docker",
         """case "$3:$4" in
     inspect:"$ALIAS")
-        printf '{"config":{"Env":["CASHPILOT_VERSION=%s"]}}\\n' "$CURRENT"
+        jq -nc --arg current "$CURRENT" '{config:{Env:["CASHPILOT_VERSION=" + $current]}}'
         ;;
     inspect:*) echo "ERROR: $4: not found" >&2; exit 1 ;;
     create:*) echo "unexpected write: $*" ;;

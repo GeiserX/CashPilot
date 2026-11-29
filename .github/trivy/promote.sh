@@ -11,8 +11,10 @@ alias_version() {
 	if [[ -z "$config" ]]; then
 		return 0
 	fi
-	if ! current=$(jq -er '(.config // .["linux/amd64"].config).Env[]
-		| select(startswith("CASHPILOT_VERSION=")) | ltrimstr("CASHPILOT_VERSION=")' <<< "$config") || [[ -z "$current" ]]; then
+	# Validate the raw value before command substitution can drop trailing newlines.
+	if ! current=$(jq -er '[(.config // .["linux/amd64"].config).Env[]
+		| select(startswith("CASHPILOT_VERSION=")) | ltrimstr("CASHPILOT_VERSION=")]
+		| select(length == 1) | .[0] | select(length > 0 and (test("[^0-9A-Za-z.+-]") | not))' <<< "$config"); then
 		echo "::error::Could not read the version from $tag" >&2
 		return 1
 	fi
