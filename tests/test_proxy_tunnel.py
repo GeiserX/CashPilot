@@ -56,6 +56,7 @@ def _own_held_marker(tmp_path):
         patch.object(proxy_tunnel, "NEW_MARKER", str(tmp_path / ".proxied_new")),
         patch.object(proxy_tunnel, "CREATED_MARKER", str(tmp_path / ".proxied_created")),
         patch.object(proxy_tunnel, "MOVE_MARKER", str(tmp_path / ".proxied_moves")),
+        patch.object(proxy_tunnel, "PROMOTION_MARKER", str(tmp_path / ".proxied_tunnel_promotions")),
         patch.object(proxy_tunnel, "CONTAINER_MARKER", str(tmp_path / ".proxied_containers")),
     ):
         yield
@@ -2322,6 +2323,21 @@ def test_replacement_removals_use_the_readiness_guard():
                     )
             elif isinstance(call.func, ast.Attribute) and call.func.attr in {"remove", "remove_container"}:
                 bypasses.add((function.name, call.func.attr, ast.unparse(call.func.value)))
+        if function.name == "_remove_original":
+            guard_index = next(
+                index
+                for index, statement in enumerate(function.body)
+                if isinstance(statement, ast.If)
+                and ast.unparse(statement.test) == "not _same_run(tunnel, run)"
+                and len(statement.body) == 1
+                and isinstance(statement.body[0], ast.Raise)
+            )
+            for statement in function.body[: guard_index + 1]:
+                for call in (node for node in ast.walk(statement) if isinstance(node, ast.Call)):
+                    target = ast.unparse(call.func).split(".")[-1]
+                    assert target not in {"remove", "remove_container", "_remove_quietly", "_drop_if_empty"}, (
+                        f"{target} on line {call.lineno} can remove the original before checking its replacement"
+                    )
     assert guarded >= {
         "_finish_copy_move",
         "_ensure_tunnel",

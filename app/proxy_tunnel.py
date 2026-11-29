@@ -171,6 +171,7 @@ CONTAINER_MARKER = os.path.join(os.getenv("CASHPILOT_DATA_DIR", "/data"), ".prox
 # cannot prove that the container currently under a name belongs to a deploy.
 CREATED_MARKER = os.path.join(os.getenv("CASHPILOT_DATA_DIR", "/data"), ".proxied_created")
 MOVE_MARKER = os.path.join(os.getenv("CASHPILOT_DATA_DIR", "/data"), ".proxied_moves")
+PROMOTION_MARKER = os.path.join(os.getenv("CASHPILOT_DATA_DIR", "/data"), ".proxied_tunnel_promotions")
 
 
 def _read_names(path: str) -> set[str]:
@@ -1614,15 +1615,6 @@ def _move_members(
         _clone_into(client, member, new, target=target)
 
 
-def _shared_ready(client: Any, proxy_id: int, key: str | None = None) -> tuple[Any, dict[str, Any]] | None:
-    """The proxy's shared tunnel (with ``key``, that routed service's own) when it runs and has written /run/ready."""
-    current = _get(client, shared_tunnel_name(proxy_id, key))
-    if not _is_tunnel_for(current, proxy_id, key) or getattr(current, "status", "") != "running":
-        return None
-    exit_info = _read_exit(current)
-    return (current, exit_info) if exit_info is not None else None
-
-
 def _ensure_tunnel(
     client: Any,
     proxy_id: int,
@@ -1681,6 +1673,7 @@ def _ensure_tunnel(
     image = tunnel_image()
     final = shared_tunnel_name(proxy_id, slug)
     staged = final + STAGED_SUFFIX
+    _recover_tunnel_promotion(client, proxy_id, slug, final)
     _reclaim_retired(client, proxy_id, slug, final)
     current = _get(client, final)
     if current is not None and not _is_tunnel_for(current, proxy_id, slug):
@@ -1823,7 +1816,7 @@ def _ensure_tunnel(
                 _remove_original(client, staged_original, new)
         except Exception:
             try:
-                if not _members(client, new):
+                if not (new.name == staged and _promotion_pending(final)) and not _members(client, new):
                     _remove_quietly(new, SIDECAR_STOP_SECONDS)
             except Exception as exc:  # noqa: BLE001 - keep the original replacement error
                 logger.warning("Could not clean up %s: %s", new.name, redact(str(exc), secrets))
@@ -1897,13 +1890,65 @@ def _restore_tunnel_name(client: Any, tunnel: Any | None, name: str) -> None:
 
 def _promote_tunnel(client: Any, staged: Any, current: Any | None, final: str) -> None:
     """Free the final name without stopping its holder. Restore it if promotion fails."""
+    record = None
+    if current is not None and staged.name == final + STAGED_SUFFIX:
+        _record_pair(PROMOTION_MARKER, final, str(current.id), str(staged.id))
+        record = _created_key(final, str(current.id), str(staged.id))
     try:
         if current is not None:
             client.containers.get(current.id).rename(_replacement_backup_name(final, current))
         staged.rename(final)
     except Exception:
         _restore_tunnel_name(client, current, final)
+        if record is not None:
+            with contextlib.suppress(Exception):
+                if getattr(_get(client, final), "id", None) == current.id:
+                    _set_id(PROMOTION_MARKER, record, False)
         raise
+    if record is not None:
+        _set_id(PROMOTION_MARKER, record, False)
+
+
+def _promotion_pending(final: str) -> bool:
+    try:
+        return any(record.startswith(f"{final}@") for record in _read_names(PROMOTION_MARKER))
+    except OSError:
+        return True  # Keep staged tunnels until their promotion records can be read.
+
+
+def _recover_tunnel_promotion(client: Any, proxy_id: int, slug: str | None, final: str) -> bool:
+    """Give the final name to the recorded ready tunnel, or restore the original. The proxy lock is held."""
+    records = [record for record in _read_names(PROMOTION_MARKER) if record.startswith(f"{final}@")]
+    if not records:
+        return False
+    fields = records[0].split("@") if len(records) == 1 else []
+    if len(fields) != 3 or not fields[1] or not fields[2] or fields[1] == fields[2]:
+        raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=final))
+    _, old_id, staged_id = fields
+    with _swap_lock:
+        current = _get(client, final)
+        if current is not None and (
+            current.id not in (old_id, staged_id) or not _is_tunnel_for(current, proxy_id, slug)
+        ):
+            raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=final))
+        staged = _get(client, staged_id) if current is None or current.id == old_id else None
+        if (
+            _is_tunnel_for(staged, proxy_id, slug)
+            and staged.name == final + STAGED_SUFFIX
+            and _ready_run(staged) is not None
+        ):
+            if current is not None:
+                _promote_tunnel(client, staged, current, final)
+                return True
+            staged.rename(final)
+        elif current is None:
+            original = _get(client, old_id)
+            if _is_tunnel_for(original, proxy_id, slug) and original.name == _replacement_backup_name(final, original):
+                original.rename(final)
+            elif staged is not None or original is not None:
+                raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=final))
+        _set_id(PROMOTION_MARKER, records[0], False)
+    return True
 
 
 def _reclaim_retired(client: Any, proxy_id: int, slug: str | None, final: str, *, retired: Any | None = None) -> None:
@@ -3265,12 +3310,14 @@ def _start(
         if tunnel is None:
             raise ProxyTunnelError(t("err.proxy_tunnel.tunnel_gone_start_dashboard_current", name=name))
         tunnel.reload()
+        final = shared_tunnel_name(proxy_id, _own_key(tunnel))
         if _is_shared(tunnel) and (
             _replaced_before_use(tunnel)
-            or str(tunnel.name) == _replacement_backup_name(shared_tunnel_name(proxy_id, _own_key(tunnel)), tunnel)
+            or str(tunnel.name) == _replacement_backup_name(final, tunnel)
+            or _promotion_pending(final)
         ):
-            # An older worker's tunnel: replaced on the settings it holds before
-            # the earner starts, which is recreated in the replacement.
+            # Finish an interrupted promotion or use the tunnel's saved settings
+            # to replace it before starting its copies.
             tunnel, exit_info = _replace_restarting(
                 client, tunnel, deadline=_pull_deadline(), move_target=target, chosen=chosen
             )
@@ -3629,6 +3676,7 @@ def sweep_test_tunnels(min_age: float = 0.0) -> list[str]:
         if (
             str(container.name).endswith(STAGED_SUFFIX)
             and _age_seconds(container) >= STAGED_STALE_SECONDS
+            and not _promotion_pending(str(container.name).removesuffix(STAGED_SUFFIX))
             and not _members(client, container)
         ):
             _remove_quietly(container, SIDECAR_STOP_SECONDS)
@@ -3665,21 +3713,28 @@ def recover_moves(
         if not lock.acquire(blocking=False):
             continue
         try:
-            if result := _settle_move(client, name, min_age):
-                done.append(result)
-                logger.info("Recovered an interrupted move: %s", result)
+            result = _settle_move(client, name, min_age)
         except RecoveryConflict as exc:
             if conflicts is not None:
                 conflicts[name] = str(exc)
             logger.warning("%s", exc)
+            continue
         except Exception as exc:  # noqa: BLE001 - the next pass tries again
             logger.warning("Could not recover the move of %s: %s", name, redact(str(exc)))
+            continue
         finally:
             lock.release()
+        if isinstance(result, tuple):
+            tunnel, clone_id = result
+            _start_down_tunnel(tunnel, pid, name, move_clone_id=clone_id)
+        elif result:
+            done.append(result)
+            logger.info("Recovered an interrupted move: %s", result)
     return done
 
 
-def _settle_move(client: Any, name: str, min_age: float) -> str | None:
+def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str] | None:
+    """Settle a copy move or return the tunnel and clone ID to start recovery after releasing the proxy lock."""
     holder = _get(client, name)
     aside = _get(client, name + MOVING_SUFFIX)
     staged = _get(client, name + STAGED_SUFFIX)
@@ -3739,6 +3794,8 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | None:
         tunnel = _get(client, _tunnel_id_of(holder))
         if not _is_tunnel(tunnel):
             raise RecoveryConflict(t("err.proxy_tunnel.not_started_not_tunnel_proved", name=name))
+        if phase in ("renamed", "started-and-ready") and tunnel.status == "exited":
+            return tunnel, clone_id
         holder.reload()
         if phase != "started-and-ready" or holder.status != "running" or earner_action(holder, tunnel, True):
             _started_or_raise(
@@ -3925,14 +3982,18 @@ def _migrate_into(
     for tunnel in tunnels:
         for member in _members(client, tunnel):
             _move_expected(client, member, None)
-    ready = _shared_ready(client, proxy_id, key)
-    if ready is not None and _replaced_before_use(ready[0]):
-        # An older worker's shared tunnel: no copy starts in it, so it is
-        # replaced first, once its own copies are settled; else the pairs wait.
-        if not _settled_and_wanted(client, ready[0]):
-            logger.info("Proxy %s's tunnel is replaced first; its other copies move on their next start", proxy_id)
-            return []
-        ready = _replace_restarting(client, ready[0], deadline=deadline)
+    current = _get(client, shared_tunnel_name(proxy_id, key))
+    ready = None
+    if _is_tunnel_for(current, proxy_id, key):
+        if _replaced_before_use(current):
+            # The incoming copy needs a replacement even when all the copies
+            # in the old tunnel are held. Keep the destination's saved settings.
+            if not _settled(client, current, require_wanted=False):
+                logger.info("Proxy %s's tunnel is replaced first; its other copies move on their next start", proxy_id)
+                return []
+            ready = _replace_restarting(client, current, deadline=deadline)
+        elif (exit_info := _read_exit(current)) is not None:
+            ready = current, exit_info
     if ready is None:
         sources = [
             tunnel_item
@@ -4204,6 +4265,7 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
             str(getattr(container, "name", "")).endswith(STAGED_SUFFIX)
             and _labels(container).get(LABEL_ROLE) == ROLE_TUNNEL
             and _age_seconds(container) >= STAGED_STALE_SECONDS
+            and not _promotion_pending(str(container.name).removesuffix(STAGED_SUFFIX))
         ):
             if any(_tunnel_id_of(e) == container.id for e in every_earner):
                 if (reason := _finish_stale_staged(client, container)) is not None:
@@ -4595,6 +4657,8 @@ def _replace_restarting(
     pid = int(_labels(tunnel).get(LABEL_PROXY, ""))
     key = _own_key(tunnel)
     final = shared_tunnel_name(pid, key)
+    if _recover_tunnel_promotion(client, pid, key, final):
+        tunnel.reload()
     staged = str(tunnel.name) == final + STAGED_SUFFIX
     if str(tunnel.name) != final and not staged and _replaced_before_use(tunnel):
         _reclaim_retired(client, pid, key, final, retired=tunnel)
@@ -4740,7 +4804,19 @@ def _replace_restarting_tunnels() -> None:
     found_ids = {tunnel.id for tunnel in found}
     for tid in _replace_failed.keys() - found_ids:
         del _replace_failed[tid]
-    for tunnel in sorted(found, key=lambda c: (_replace_failed.get(c.id, (float("-inf"), ""))[0], -_age_seconds(c))):
+    by_name = {str(tunnel.name): tunnel for tunnel in found}
+
+    def order(tunnel: Any) -> tuple[float, float]:
+        attempted = _replace_failed.get(tunnel.id, (float("-inf"), ""))[0]
+        pid = _labels(tunnel).get(LABEL_PROXY, "")
+        if _replace_failed and pid.isdigit() and not _is_shared(tunnel) and _replaced_before_use(tunnel):
+            with contextlib.suppress(ProxyTunnelError):
+                destination = by_name.get(_legacy_destination_name(tunnel, int(pid)))
+                if _is_tunnel(destination, int(pid)) and _replaced_before_use(destination):
+                    attempted = max(attempted, _replace_failed.get(destination.id, (float("-inf"), ""))[0])
+        return attempted, -_age_seconds(tunnel)
+
+    for tunnel in sorted(found, key=order):
         pid = _labels(tunnel).get(LABEL_PROXY, "")
         if not pid.isdigit() or not _is_tunnel(tunnel, int(pid)):
             continue
@@ -4750,7 +4826,8 @@ def _replace_restarting_tunnels() -> None:
         name = str(tunnel.name)
         backup = shared and name == _replacement_backup_name(final, tunnel)
         staged = name == final + STAGED_SUFFIX
-        if not (_replaced_before_use(tunnel) or backup):
+        promoting = shared and name == final and final + STAGED_SUFFIX in by_name and _promotion_pending(final)
+        if not (_replaced_before_use(tunnel) or backup or promoting):
             continue
         if shared and name not in (final, final + RETIRED_SUFFIX, final + STAGED_SUFFIX) and not backup:
             continue
@@ -4764,43 +4841,45 @@ def _replace_restarting_tunnels() -> None:
             continue
         try:
             tunnel.reload()  # read under the lock, not from the listing
-            if not ((_replaced_before_use(tunnel) or backup) and _settled_and_wanted(client, tunnel)):
+            if not ((_replaced_before_use(tunnel) or backup or promoting) and _settled(client, tunnel)):
                 continue
             current = _get(client, final)
             # An obsolete final tunnel and its staged replacement are one change.
             # The final tunnel owns the retry while it still has wanted copies.
-            if (
-                staged
-                and current is not None
-                and _replaced_before_use(current)
-                and _settled_and_wanted(client, current)
-            ):
+            if staged and current is not None and _replaced_before_use(current) and _settled(client, current):
                 continue
             ready = tunnel.status == "running" and _read_exit(tunnel) is not None
-            if tunnel.status == "running" and not ready and not backup and not staged:
+            if tunnel.status == "running" and not ready and not (backup or staged or promoting):
                 continue
+            retry_id = tunnel.id
             if not shared:
                 if not (ready and _must_start(client, tunnel)):
                     continue
-                # Let the scheduler replace that shared tunnel under its own ID.
-                # A legacy pair must wait through the shared tunnel's cooldown too.
-                slug = _labels(tunnel).get(LABEL_SERVICE, "")
-                destination = _get(client, shared_tunnel_name(int(pid), slug if _routed_here(slug, int(pid)) else None))
+                # A shared tunnel that can replace itself owns the retry. If it
+                # has only held copies, the waiting legacy copy drives the same retry.
+                destination = _get(client, _legacy_destination_name(tunnel, int(pid)))
                 if _is_tunnel(destination, int(pid)) and _replaced_before_use(destination):
-                    continue
+                    if _settled(client, destination) and (
+                        destination.status != "running" or _read_exit(destination) is not None
+                    ):
+                        continue
+                    retry_id = destination.id
+                    failure = _replace_failed.get(retry_id)
+                    if failure is not None and time.monotonic() - failure[0] < STAGED_STALE_SECONDS:
+                        continue
             try:
                 deadline = time.monotonic() + REPLACE_PULL_SECONDS
                 if shared:
                     _replace_restarting(client, tunnel, deadline=deadline)
                 elif not _migrate_proxy(client, int(pid), [tunnel], deadline=deadline):
                     raise ProxyTunnelError(t("err.proxy_tunnel.copy_could_not_move_into"))
-                _replace_failed.pop(tunnel.id, None)
+                _replace_failed.pop(retry_id, None)
             except orchestrator.DeployTargetChanged:
-                _replace_failed[tunnel.id] = (time.monotonic(), RECOVERY_SKIPPED)
+                _replace_failed[retry_id] = (time.monotonic(), RECOVERY_SKIPPED)
                 logger.warning("%s Tunnel: %s", RECOVERY_SKIPPED, tunnel.name)
             except Exception as exc:  # noqa: BLE001 - it stays as it is, and no earner starts in it
                 reason = redact(str(exc)).strip()[:300] or type(exc).__name__
-                _replace_failed[tunnel.id] = (time.monotonic(), reason)
+                _replace_failed[retry_id] = (time.monotonic(), reason)
                 logger.warning("Could not replace %s, %s: %s", tunnel.name, _why_replaced(tunnel), reason)
             return
         except NotFound:
@@ -4820,10 +4899,15 @@ def _must_start(client: Any, tunnel: Any) -> bool:
     )
 
 
-def _settled_and_wanted(client: Any, tunnel: Any) -> bool:
-    """Whether every copy in ``tunnel`` is settled and one of them should run. See _replace_restarting_tunnels."""
+def _legacy_destination_name(tunnel: Any, proxy_id: int) -> str:
+    slug = _labels(tunnel).get(LABEL_SERVICE, "")
+    return shared_tunnel_name(proxy_id, slug if _routed_here(slug, proxy_id) else None)
+
+
+def _settled(client: Any, tunnel: Any, *, require_wanted: bool = True) -> bool:
+    """Whether every copy is settled and, when required, at least one wants to run."""
     members = _members(client, tunnel)
-    if not members or _moving(client, tunnel):
+    if (require_wanted and not members) or _moving(client, tunnel):
         return False
     try:
         stopped = held()
@@ -4834,10 +4918,10 @@ def _settled_and_wanted(client: Any, tunnel: Any) -> bool:
             return False
     except OSError:
         return False
-    return any(str(m.name) not in stopped for m in members)
+    return not require_wanted or any(str(m.name) not in stopped for m in members)
 
 
-def _start_down_tunnel(tunnel: Any, proxy_id: str, name: str) -> None:
+def _start_down_tunnel(tunnel: Any, proxy_id: str, name: str, *, move_clone_id: str | None = None) -> None:
     """Start a tunnel that is down while the copy ``name`` in it should run, for the heartbeat; never waited for.
 
     Under the proxy's lock, as every tunnel and earner start: a lock someone
@@ -4860,6 +4944,15 @@ def _start_down_tunnel(tunnel: Any, proxy_id: str, name: str) -> None:
         if tunnel.status != "exited" or _replaced_before_use(tunnel):
             return
         client = orchestrator._get_client()
+        if move_clone_id is not None:
+            clone = _get(client, name)
+            if (
+                not _is_shared(tunnel, int(proxy_id))
+                or str(tunnel.name).endswith(STAGED_SUFFIX)
+                or getattr(clone, "id", None) != move_clone_id
+                or _tunnel_id_of(clone) != tunnel.id
+            ):
+                return
         # Tripped: only its owner's Start brings it back (_hold_tripped).
         if tripped(client, tunnel):
             return

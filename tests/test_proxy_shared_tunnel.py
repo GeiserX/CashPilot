@@ -432,6 +432,7 @@ def docker(tmp_path):
         patch.object(proxy_tunnel, "CONTAINER_MARKER", str(tmp_path / ".proxied_containers")),
         patch.object(proxy_tunnel, "CREATED_MARKER", str(tmp_path / ".proxied_created")),
         patch.object(proxy_tunnel, "MOVE_MARKER", str(tmp_path / ".proxied_moves")),
+        patch.object(proxy_tunnel, "PROMOTION_MARKER", str(tmp_path / ".proxied_tunnel_promotions")),
         patch.dict(os.environ, {"CASHPILOT_TUNNEL_IMAGE": IMAGE}),
         patch.object(proxy_tunnel.time, "sleep", lambda _s: None),
         patch.dict(proxy_tunnel._replace_failed, clear=True),
@@ -7487,6 +7488,112 @@ class TestTheCapNeverStartsATrippedCopy:
 
 
 class TestReplacementReadiness:
+    @pytest.mark.parametrize("phase", ["renamed", "started-and-ready"])
+    def test_a_reboot_starts_the_tunnel_of_a_recorded_copy_move(self, docker, phase):
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None
+        name = "cashpilot-bitping-p3"
+        original = docker.named(name)
+        record = proxy_tunnel._record_pair
+
+        def kill_after_record(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == phase:
+                raise SystemExit("worker killed after recording the move")
+
+        with patch.object(proxy_tunnel, "_record_pair", kill_after_record), pytest.raises(SystemExit):
+            proxy_tunnel.start("bitping", 3, None, None)
+        clone = docker.named(name)
+        replacement = docker.named(OWN_TUNNEL)
+        assert docker.named(name + "-moving") is original
+        assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) == {f"{name}@{original.id}@{clone.id}@{phase}"}
+
+        for container in docker.by_id.values():
+            container.stop()
+        starts = replacement.starts
+        remove = original.remove
+
+        def remove_after_ready(**kwargs):
+            assert replacement.status == clone.status == "running"
+            assert proxy_tunnel._read_exit(replacement) is not None
+            remove(**kwargs)
+
+        original.remove = remove_after_ready
+        with proxy_tunnel._deploy_lock(3):
+            _heartbeat()
+        assert replacement.starts == starts and original.id in docker.by_id
+        for _ in range(4):
+            _heartbeat()
+        assert replacement.starts == starts + 1
+        assert docker.named(name) is clone and clone.status == "running"
+        assert original.id not in docker.by_id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    @pytest.mark.parametrize("path", ["heartbeat", "saved settings"])
+    @pytest.mark.parametrize("after_first_rename", [True, False])
+    def test_a_worker_death_during_tunnel_promotion_keeps_the_ready_replacement(self, docker, path, after_first_rename):
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        name = proxy_tunnel.earner_name("m1", 3)
+        original = docker.named(name)
+        docker.broken.add(old.id)
+        old.stop()
+        original.stop()
+
+        rename = FakeContainer.rename
+
+        def kill_during_rename(container, new):
+            if (after_first_rename and new == final) or (not after_first_rename and container is old):
+                raise SystemExit("worker killed during tunnel promotion")
+            rename(container, new)
+
+        with patch.object(FakeContainer, "rename", kill_during_rename), pytest.raises(SystemExit):
+            proxy_tunnel.start("m1", 3, _socks(), None)
+        staged = docker.named(final + "-next")
+        assert staged.status == "running" and proxy_tunnel._read_exit(staged) is not None
+        assert (old.name != final) == after_first_rename
+        assert any(c.name == final for c in docker.by_id.values()) != after_first_rename
+        assert docker.named(name) is original
+
+        if path == "heartbeat":
+            with proxy_tunnel._deploy_lock(3):
+                _heartbeat()
+            assert staged.id in docker.by_id and original.id in docker.by_id
+            assert any(c.name == final for c in docker.by_id.values()) != after_first_rename
+            assert proxy_tunnel.sweep_test_tunnels() == []
+            _heartbeat()
+        else:
+            proxy_tunnel.start("m1", 3, None, None)
+        clone = docker.named(name)
+        assert docker.named(final) is staged and staged.starts == 1
+        assert clone.status == "running" and proxy_tunnel._tunnel_id_of(clone) == staged.id
+        assert original.id not in docker.by_id and old.id not in docker.by_id
+        assert not proxy_tunnel._read_names(proxy_tunnel.PROMOTION_MARKER)
+
+    def test_a_stopped_shared_copy_does_not_block_a_crashed_legacy_copy(self, docker):
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        obsolete = docker.named(final)
+        _made_by_an_older_worker(obsolete)
+        proxy_tunnel.stop("m1", 3)
+        held_copy = docker.named(proxy_tunnel.earner_name("m1", 3))
+        legacy = _legacy_pair(docker, "m2", proxy=_socks())
+        _made_by_an_older_worker(legacy)
+        name = proxy_tunnel.earner_name("m2", 3)
+        docker.named(name).stop()
+        assert legacy.status == "running" and obsolete.status == held_copy.status == "exited"
+
+        for _ in range(4):
+            _heartbeat()
+        replacement = docker.named(final)
+        assert replacement is not obsolete and docker.named(name).status == "running"
+        assert proxy_tunnel._tunnel_id_of(docker.named(name)) == replacement.id
+        assert docker.named(held_copy.name) is held_copy and held_copy.status == "exited"
+        assert proxy_tunnel._tunnel_id_of(held_copy) == obsolete.id
+        assert held_copy.name in proxy_tunnel.held()
+
     @pytest.mark.parametrize("path", ["heartbeat", "supplied settings", "saved settings"])
     def test_a_clone_that_cannot_start_keeps_the_stopped_original(self, docker, path):
         _deploy_isolated()
@@ -7612,11 +7719,14 @@ class TestReplacementReadiness:
         assert docker.named("cashpilot-m1-p3") is waiting
         assert staged.starts == waiting.starts == 0
 
-    def test_legacy_pairs_share_the_cooldown_of_the_tunnel_they_retry(self, docker):
+    @pytest.mark.parametrize("held", [False, True])
+    def test_legacy_pairs_share_the_cooldown_of_the_tunnel_they_retry(self, docker, held):
         _deploy("m1")
         shared = docker.named(proxy_tunnel.shared_tunnel_name(3))
         _made_by_an_older_worker(shared)
         shared.attrs["Created"] = "2020-01-01T00:00:00Z"
+        if held:
+            proxy_tunnel.stop("m1", 3)
         for slug in ("m2", "m3"):
             _made_by_an_older_worker(_legacy_pair(docker, slug, proxy=_socks()))
             docker.named(proxy_tunnel.earner_name(slug, 3)).stop()
