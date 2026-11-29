@@ -43,17 +43,21 @@ jobs:
     steps:
       - id: tags
         env:
-          # In a run that release.yml calls, this names release.yml.
-          CALLER: ${{ github.workflow_ref }}
+          VERSION: ${{ inputs.version }}
         run: |
-          VERSION="${{ inputs.version }}"
           if [ -z "$VERSION" ]; then
-            echo "ui_tags=drumsergio/cashpilot:latest" >> "$GITHUB_OUTPUT"
-            echo "worker_tags=drumsergio/cashpilot-worker:latest" >> "$GITHUB_OUTPUT"
-            echo "version=latest" >> "$GITHUB_OUTPUT"
+            {
+              echo "ui_tags=drumsergio/cashpilot:latest"
+              echo "worker_tags=drumsergio/cashpilot-worker:latest"
+              echo "version=latest"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           VER="${VERSION#v}"
+          if [[ "$VER" =~ ^[0-9]+$ ]]; then
+            echo "::error::A bare major is reserved for releases. Use a version such as 3.6 or v3.6.0."
+            exit 1
+          fi
           MAJOR="$(echo "$VER" | cut -d. -f1)"
           MAJOR_MINOR="${MAJOR}.$(echo "$VER" | cut -d. -f2)"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
@@ -65,34 +69,6 @@ jobs:
           WORKER="drumsergio/cashpilot-worker:latest
           drumsergio/cashpilot-worker:${VER}
           drumsergio/cashpilot-worker:${MAJOR_MINOR}"
-
-          # :MAJOR (for example :3) follows the newest release of that major,
-          # so an app store or a compose file can take fixes and features
-          # without crossing a breaking change. A major bump never moves it.
-          # Only a release run moves it: release runs never overlap (release.yml's
-          # concurrency group) and each pushes its git tag before the next one
-          # starts, so the check below cannot race another release. A build
-          # started by hand could race one, so it leaves :MAJOR alone.
-          if [[ "$CALLER" != */.github/workflows/release.yml@* ]]; then
-            echo "::notice::A build started by hand leaves :${MAJOR} where it is; only a release run moves it"
-          else
-            # A failed lookup stops the build. Read as "no releases yet", it
-            # would let an old build take :MAJOR.
-            refs=$(git ls-remote --tags --refs "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "refs/tags/v${MAJOR}.*") || {
-              echo "::error::Could not read the release tags, so :${MAJOR} cannot be checked"
-              exit 1
-            }
-            newest=$(printf '%s\n' "$refs" | sed 's|.*refs/tags/v||' |
-              grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
-            if [ -z "$newest" ] || [ "$(printf '%s\n%s\n' "$newest" "$VER" | sort -V | tail -1)" = "$VER" ]; then
-              UI="$UI
-          drumsergio/cashpilot:${MAJOR}"
-              WORKER="$WORKER
-          drumsergio/cashpilot-worker:${MAJOR}"
-            else
-              echo "::warning::$VER is older than v$newest, the newest ${MAJOR}.x release; leaving :${MAJOR} where it is"
-            fi
-          fi
 
           # The tunnel sidecar for proxied copies (docs/proxies.md). The worker
           # pins it by its own exact version, so only that tag is published:
@@ -111,8 +87,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-python@v7.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.15"
       # The lockfile's ruff, not whatever released today. This job gates
@@ -132,15 +108,18 @@ jobs:
     needs: [lint, resolve-tags]
     if: inputs.build_ui
     runs-on: ubuntu-latest
+    outputs:
+      major_tag: ${{ steps.major.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile
@@ -151,6 +130,15 @@ jobs:
           tags: ${{ needs.resolve-tags.outputs.ui_tags }}
           cache-from: type=gha,scope=ui
           cache-to: type=gha,mode=max,scope=ui
+      # Decide just before moving the alias, even when this job is retried.
+      - name: Move the major tag if this is the newest release
+        id: major
+        if: startsWith(github.workflow_ref, format('{0}/.github/workflows/release.yml@', github.repository))
+        env:
+          IMAGE: drumsergio/cashpilot
+          VERSION: ${{ needs.resolve-tags.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: .github/scripts/publish-major-tag.sh "$IMAGE" "$VERSION" "$DIGEST"
 
   # A release must publish BOTH images even when only one changed. The compose
   # files pin them to the same tag, so a version that exists for one and not the
@@ -164,15 +152,18 @@ jobs:
     needs: [lint, resolve-tags]
     if: inputs.build_worker
     runs-on: ubuntu-latest
+    outputs:
+      major_tag: ${{ steps.major.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: .
           file: Dockerfile.worker
@@ -183,6 +174,15 @@ jobs:
           tags: ${{ needs.resolve-tags.outputs.worker_tags }}
           cache-from: type=gha,scope=worker
           cache-to: type=gha,mode=max,scope=worker
+      # Decide just before moving the alias, even when this job is retried.
+      - name: Move the major tag if this is the newest release
+        id: major
+        if: startsWith(github.workflow_ref, format('{0}/.github/workflows/release.yml@', github.repository))
+        env:
+          IMAGE: drumsergio/cashpilot-worker
+          VERSION: ${{ needs.resolve-tags.outputs.version }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: .github/scripts/publish-major-tag.sh "$IMAGE" "$VERSION" "$DIGEST"
 
   # Built with the worker on every release, because each worker refers to the
   # tunnel image of its own version. Skipped for an unversioned dispatch: the
@@ -192,7 +192,7 @@ jobs:
     if: inputs.build_worker && inputs.version != ''
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4
@@ -237,12 +237,14 @@ jobs:
           UI_TAGS: ${{ needs.resolve-tags.outputs.ui_tags }}
           WORKER_TAGS: ${{ needs.resolve-tags.outputs.worker_tags }}
           TUNNEL_TAGS: ${{ needs.resolve-tags.outputs.tunnel_tags }}
+          UI_MAJOR_TAG: ${{ needs.build-ui.outputs.major_tag }}
+          WORKER_MAJOR_TAG: ${{ needs.build-worker.outputs.major_tag }}
         run: |
           # Written to a file and read WITHOUT a pipe: a `while` on the right of
           # a pipe runs in a subshell, so a counter set inside it is lost. And
           # the step runs under `bash -e`, where a plain `[ -s f ] && x=1` fails
           # the whole step on the happy path when the file is absent.
-          printf '%s\n%s\n%s\n' "$UI_TAGS" "$WORKER_TAGS" "$TUNNEL_TAGS" > /tmp/tags.txt
+          printf '%s\n' "$UI_TAGS" "$WORKER_TAGS" "$TUNNEL_TAGS" "$UI_MAJOR_TAG" "$WORKER_MAJOR_TAG" > /tmp/tags.txt
           missing=0
           while IFS= read -r tag; do
             [ -n "$tag" ] || continue
@@ -276,6 +278,8 @@ jobs:
           UI_TAGS: ${{ needs.resolve-tags.outputs.ui_tags }}
           WORKER_TAGS: ${{ needs.resolve-tags.outputs.worker_tags }}
           TUNNEL_TAGS: ${{ needs.resolve-tags.outputs.tunnel_tags }}
+          UI_MAJOR_TAG: ${{ needs.build-ui.outputs.major_tag }}
+          WORKER_MAJOR_TAG: ${{ needs.build-worker.outputs.major_tag }}
           VERSION: ${{ inputs.version }}
         run: |
           # The release input is "v1.2.3"; the image bakes the bare number.
@@ -310,7 +314,7 @@ jobs:
               echo "WRONG   $tag reports '${got}', expected '${want}'"
               bad=1
             fi
-          done <<< "$(printf '%s\n%s\n%s\n' "$UI_TAGS" "$WORKER_TAGS" "$TUNNEL_TAGS")"
+          done <<< "$(printf '%s\n' "$UI_TAGS" "$WORKER_TAGS" "$TUNNEL_TAGS" "$UI_MAJOR_TAG" "$WORKER_MAJOR_TAG")"
           if [ "$bad" -ne 0 ]; then
             echo "::error::A published image reports a version other than the one it is tagged with. This is what a re-tagged or cache-stale image looks like: the tag resolves, so the check above passes, while every worker running it reports the WRONG version on the fleet page -- and a wrong version reads as a match, hiding the staleness version reporting exists to reveal. Do NOT fix this by re-tagging; rebuild the image. A PULL FAILED line above means the version could not be read at all -- that is also a failure here, because an unverified image must not ship looking verified."
             exit 1
