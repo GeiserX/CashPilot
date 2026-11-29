@@ -106,6 +106,8 @@ let draftsCalls = 0;
 let failPost = false;
 let workersFail = false;
 let alertsFail = false;
+let workersWait;
+let alertsWait;
 // When set, a POST waits until the test settles it.
 let deferPost = false;
 const postWaits = [];
@@ -125,6 +127,7 @@ async function api(url, opts = {}) {
   if (url === '/api/env-info') return [];
   if (url === '/api/collector-alerts') {
     if (alertsFail) throw new Error('502');
+    if (alertsWait) return alertsWait;
     return JSON.parse(JSON.stringify(alertsPayload));
   }
   if (url === '/api/credentials/health') {
@@ -134,6 +137,7 @@ async function api(url, opts = {}) {
   if (url === '/api/collectors/meta') { if (meta === null) throw new Error('down'); return meta; }
   if (url === '/api/workers') {
     if (workersFail) throw new Error('502');
+    if (workersWait) return workersWait;
     return [{ id: 1, name: 'box-a' }, { id: 2, name: 'box-b' }];
   }
   if (url.startsWith('/api/update-info')) return new Promise(r => { deferred[url] = r; });
@@ -147,8 +151,8 @@ const collectors = cut('  function collectorHtml(', '  async function clearServi
 const update = cut('  let updateCardWorkerId = null;', '  // The URL comes from the worker');
 const failure = cut('  function settingsLoadFailureMessage(', '  // --- About & Updates (issue #342)');
 const settingsLoad = cut('  async function loadSettings()', '  // --- Device ids');
-const health = cut('  async function loadCredentialHealth()', '  // --- The Settings overview: attention block');
-const bell = cut('  async function loadCollectorAlerts()', '  function openCollectorSection(');
+const health = cut('  let _healthReads = 0;', '  // --- The Settings overview: attention block');
+const bell = cut('  let _collectorAlertRead = 0;', '  function openCollectorSection(');
 const body = `
   const _isOwner = true;
   const _settings = {};
@@ -167,10 +171,13 @@ const body = `
   const NOTICE_ICON = '';
   const PAYOUT_ICON = '';
   const WARNING_ICON = '';
-  const settingsNote = (part, value) => notes.push([part, value]);
+  const settingsNote = (part, value) => {
+    _settings[part] = value;
+    notes.push([part, value]);
+    renderSettingsOverview();
+  };
   const toast = (msg, kind) => toasts.push([msg, kind]);
   const openCollectorSection = () => {};
-  let _healthReads = 0;
   const credentialHealthHtml = rows => rows.map(r => r.service).join(',');
   const onlineDeployWorkers = w => w;
   const isDesktopWorker = () => false;
@@ -186,13 +193,21 @@ const body = `
   ${settingsLoad}
   ${bell}
   return { renderCollectors, saveCollectorCredentials, loadUpdateCard, selectUpdateWorker,
-    renderSettingsOverview, settingsOverview, loadCredentialHealth, loadSettings, loadCollectionAge, loadCollectorAlerts,
+    renderSettingsOverview, settingsOverview, loadCredentialHealth, loadSettings, loadCollectorAlerts,
     settings: _settings };
 `;
 const cp = new Function('t', 'escapeHtml', 'api', 'notes', 'toasts', 'updateInfo', body)(window.t, escapeHtml, api, notes, toasts, updateInfo);
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
 const field = key => container.inputs.find(i => i.dataset.config === key);
 const card = id => container.details.find(d => d.id === id);
+const loadOtherChecks = () => Object.assign(cp.settings, {
+  collectors: { meta: [], config: {} }, identities: [], key: { outside: true }, earners: [], update: false,
+});
+const attention = () => ({
+  clear: el('settings-attn-clear').hidden ? '' : el('settings-attn-clear').textContent,
+  rows: el('settings-attn-list').innerHTML,
+  bell: el('notify-list').innerHTML,
+});
 
 const scenarios = {
   async save_keeps_the_other_cards() {
@@ -298,7 +313,7 @@ const scenarios = {
   },
   async the_bell_poll_updates_the_overview() {
     alertsPayload = { collected: true, last_run_age_seconds: 30, collection_stale: false, alerts: [] };
-    await cp.loadCollectionAge();
+    await cp.loadCollectorAlerts();
     // A collector fails while the tab is open; the bell's next poll sees it.
     alertsPayload = { ...alertsPayload, alerts: [{ kind: 'collector', platform: 'alpha', error: '401' }] };
     healthAnswer = async () => [{ service: 'beta', field: 'token', status: 'expiring_soon' }];
@@ -309,10 +324,72 @@ const scenarios = {
     const last = notes.filter(n => n[0] === 'alerts').pop()[1];
     return { seen, last };
   },
+  async older_empty_alerts_arrive_after_a_collector_401() {
+    loadOtherChecks();
+    let resolveOld;
+    alertsWait = new Promise(resolve => { resolveOld = resolve; });
+    const older = cp.loadCollectorAlerts();
+    alertsWait = null;
+    const empty = alertsPayload;
+    alertsPayload = { ...empty, alerts: [{ kind: 'collector', category: 'auth', platform: 'alpha', error: 'HTTP 401' }] };
+    await cp.loadCollectorAlerts();
+    resolveOld(empty);
+    await older;
+    return attention();
+  },
+  async health_poll_follows_an_expiry_forecast() {
+    loadOtherChecks();
+    await cp.loadCredentialHealth();
+    await cp.loadCollectorAlerts();
+    const before = attention();
+    healthAnswer = async () => [{ service: 'alpha', field: 'token', status: 'expiring_soon' }];
+    await cp.loadCollectorAlerts();
+    const forecast = attention();
+    return { before, forecast };
+  },
+  async a_health_poll_failure_is_never_all_clear() {
+    loadOtherChecks();
+    await cp.loadCredentialHealth();
+    await cp.loadCollectorAlerts();
+    healthAnswer = async () => { throw new Error('502'); };
+    await cp.loadCollectorAlerts();
+    return attention();
+  },
+  async a_save_and_a_poll_apply_the_same_health_sequence() {
+    loadOtherChecks();
+    deferHealth = true;
+    const older = cp.loadCollectorAlerts();
+    const newer = cp.loadCredentialHealth();
+    healthWaits[1]([{ service: 'alpha', field: 'token', status: 'expiring_soon' }]);
+    await newer;
+    healthWaits[0]([]);
+    await older;
+    return attention();
+  },
   async a_failed_workers_read_is_a_failed_check() {
     workersFail = true;
     await cp.loadUpdateCard();
     return { update: notes.filter(n => n[0] === 'update').map(n => n[1]) };
+  },
+  async older_empty_workers_arrive_after_a_502() {
+    let resolveOld;
+    workersWait = new Promise(resolve => { resolveOld = resolve; });
+    const older = cp.loadUpdateCard();
+    workersFail = true;
+    await cp.loadUpdateCard();
+    resolveOld([]);
+    await older;
+    return { card: el('update-card-container').innerHTML, update: cp.settings.update };
+  },
+  async an_unknown_release_is_a_failed_check() {
+    loadOtherChecks();
+    await cp.loadCredentialHealth();
+    await cp.loadCollectorAlerts();
+    const read = cp.loadUpdateCard();
+    await settle();
+    deferred['/api/update-info?worker_id=1']({ known: false, current_display: 'v3.1.0' });
+    await read;
+    return { ...attention(), status: idxEls[1].textContent };
   },
   async a_failed_save_keeps_what_was_typed() {
     meta = [
@@ -376,7 +453,8 @@ const scenarios = {
     await cp.loadCredentialHealth();
     healthAnswer = async () => { throw new Error('down'); };
     await cp.loadCredentialHealth();
-    return { shown, empty, failed: container.expiry.map(x => x.innerHTML) };
+    return { shown, empty, failed: container.expiry.map(x => x.innerHTML),
+      cardHidden: el('credential-health-card').style.display === 'none', linkHidden: el('credential-health-link').hidden };
   },
   async optional_only_value_is_set_up() {
     meta = [
@@ -451,7 +529,7 @@ def _run(scenario: str):
 
 _IMPORT_HARNESS = r"""
 const fs = require('fs');
-const [importPath, i18nPath, enPath, setJson] = process.argv.slice(-4);
+const [importPath, appPath, i18nPath, enPath, setJson] = process.argv.slice(-5);
 global.window = { CP_I18N: { lang: 'en', dir: 'ltr', messages: JSON.parse(fs.readFileSync(enPath, 'utf8')) } };
 global.navigator = { languages: ['en'], language: 'en' };
 global.document = { readyState: 'complete', querySelectorAll: () => [], cookie: '' };
@@ -482,6 +560,7 @@ let drafts = 0;
 let ticked = ['1'];
 const events = [];
 const previews = [];
+const prompts = [];
 let applied = null;
 global.CP = {
   async api(url, opts = {}) {
@@ -506,11 +585,25 @@ global.CP = {
   async confirmPreflight(slug, ids) { events.push(`ask ${slug} ${ids.join(',')}`); ticked = ['2']; return true; },
   loadCollectors() { refreshed.push('collectors'); },
 };
+if (mode === 'deploy_conflict') {
+  const app = fs.readFileSync(appPath, 'utf8');
+  CP.api = new Function('t', `${app.slice(app.indexOf('  async function api('), app.indexOf('  // One prompt at a time'))}; return api;`)(t);
+  window.confirm = message => { prompts.push(message); events.push('confirm beta'); return true; };
+  global.fetch = async (url, opts) => {
+    const slug = url.split('/')[4];
+    const body = JSON.parse(opts.body);
+    if (slug === 'beta' && !body.allow_shared_identity) {
+      return { ok: false, status: 409, json: async () => ({ detail: { error: 'identity_in_use', message: 'Device id is already in use.' } }) };
+    }
+    events.push(`deploy ${slug} ${url.split('worker_id=')[1]}`);
+    return { ok: true, json: async () => ({}) };
+  };
+}
 new Function(fs.readFileSync(importPath, 'utf8'))();
 (async () => {
-  if (mode === 'deploy_all') {
+  if (mode === 'deploy_all' || mode === 'deploy_conflict') {
     await window.importDeployAll();
-    console.log(JSON.stringify({ out: { events } }));
+    console.log(JSON.stringify({ out: { events, prompts } }));
     return;
   }
   if (mode === 'preview_race') {
@@ -541,6 +634,7 @@ def _run_import(collectors_set):
             "-e",
             _IMPORT_HARNESS,
             str(ROOT / "app/static/js/import.js"),
+            str(ROOT / "app/static/js/app.js"),
             str(ROOT / "app/static/js/i18n.js"),
             str(ROOT / "app/i18n/en.json"),
             json.dumps(collectors_set),
@@ -607,10 +701,42 @@ class TestTheBellPoll:
         assert out["seen"] == [[], ["alpha"]], "the overview kept the page-load alerts, or got the bell's forecasts"
         assert out["last"] is None, "a failed poll is a failed check, not the last good answer"
 
+    def test_an_older_empty_poll_cannot_clear_a_newer_observed_failure(self):
+        out = _run("older_empty_alerts_arrive_after_a_collector_401")
+        assert "HTTP 401" in out["bell"] and "All collectors healthy" not in out["bell"]
+        assert "1 collector failed its last run" in out["rows"] and not out["clear"]
+
+    def test_an_expiry_forecast_reaches_both_surfaces(self):
+        out = _run("health_poll_follows_an_expiry_forecast")
+        assert "Nothing needs your attention" in out["before"]["clear"]
+        assert "All collectors healthy" in out["before"]["bell"]
+        assert not out["forecast"]["clear"]
+        assert "alpha login expires soon" in out["forecast"]["rows"]
+        assert "Credential likely expires soon" in out["forecast"]["bell"]
+
+    def test_a_failed_health_poll_reaches_both_surfaces(self):
+        out = _run("a_health_poll_failure_is_never_all_clear")
+        assert "Some checks could not load" in out["clear"]
+        assert "Alerts unavailable" in out["bell"]
+
+    def test_a_late_poll_cannot_undo_the_health_read_after_a_save(self):
+        out = _run("a_save_and_a_poll_apply_the_same_health_sequence")
+        assert "Credential likely expires soon" in out["bell"]
+        assert "alpha login expires soon" in out["rows"] and not out["clear"]
+
 
 class TestTheUpdateCheck:
     def test_a_failed_workers_read_is_never_no_worker(self):
         assert _run("a_failed_workers_read_is_a_failed_check")["update"] == [None]
+
+    def test_an_older_empty_workers_read_cannot_hide_a_newer_failure(self):
+        out = _run("older_empty_workers_arrive_after_a_502")
+        assert out["update"] is None and "502" in out["card"]
+
+    def test_an_unknown_release_cannot_give_an_all_clear(self):
+        out = _run("an_unknown_release_is_a_failed_check")
+        assert out["status"] == "Latest release not known"
+        assert "Some checks could not load" in out["clear"]
 
 
 class TestAFailedSave:
@@ -638,6 +764,7 @@ class TestTheExpiryChips:
         assert "CHIP" in out["shown"]
         assert "CHIP" not in out["empty"]
         assert "CHIP" not in out["failed"]
+        assert out["cardHidden"] and out["linkHidden"]
 
 
 class TestTheFold:
@@ -689,6 +816,14 @@ class TestAnImportThatStoresLogins:
     def test_deploy_all_reads_the_boxes_once_and_asks_first(self):
         events = _run_import("deploy_all")["events"]
         assert events == ["ask alpha 1", "ask beta 1", "deploy alpha 1", "deploy beta 1"], events
+
+    def test_a_deploy_time_identity_question_names_what_already_deployed(self):
+        out = _run_import("deploy_conflict")
+        assert out["events"] == ["ask alpha 1", "ask beta 1", "deploy alpha 1", "confirm beta", "deploy beta 1"]
+        assert len(out["prompts"]) == 1
+        prompt = out["prompts"][0]
+        assert "Already deployed in this batch" in prompt and "alpha on " in prompt
+        assert "Device id is already in use" in prompt
 
     def test_a_failed_apply_still_refreshes(self):
         """The server can store drafts or logins before it fails."""

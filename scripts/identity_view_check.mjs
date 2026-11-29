@@ -250,13 +250,13 @@ const useFn = slice('function _identityTargetWorker(', '// Exported for the harn
 // --- the Settings list loads even when /api/config fails ----------------------
 // loadIdentities has its own error path; behind the config call it never ran,
 // and the panel said "Loading..." forever.
-const loadSettingsFn = slice('async function loadSettings(', 'async function loadCollectionAge(');
+const loadSettingsFn = slice('async function loadSettings(', '  // --- Device ids');
 const settingsCalls = [];
 const stub = name => () => { settingsCalls.push(name); };
 const loadSettings = new Function(
   'populateCurrencyDropdown', 'loadUpdateCard', 'loadIdentities', 'loadCredentialHealth',
   'renderEnvVars', 'renderCollectors', 'settingsPanelsFailed', 'loadEncryptionKey', 'loadEarnerSecrets', 'api',
-  'loadCollectionAge', 'settingsNote', 'drawCollectors', '_collectorReads',
+  'loadCollectorAlerts', 'settingsNote', 'drawCollectors', '_collectorReads',
   `${loadSettingsFn}; return loadSettings;`,
 )(stub('currency'), stub('update'), stub('identities'), stub('credentials'),
   stub('env'), stub('collectors'), stub('failed'), stub('key'), stub('earner-secrets'),
