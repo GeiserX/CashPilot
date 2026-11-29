@@ -9548,7 +9548,7 @@
     "source": "000000000000"
   },
   "payouts.income.koinly_left_out_purged": {
-    "text": "Left out: {months} (older readings deleted).",
+    "text": "Left out: {months} (the {days}-day deletion can remove some of their readings).",
     "source": "000000000000"
   },
   "payouts.income.koinly_window": {
