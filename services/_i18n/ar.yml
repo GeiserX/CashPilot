@@ -2861,8 +2861,8 @@ kryptex-quai.docker.env.WORKER_NAME.label:
   text: "اسم العامل"
   source: "73f1a739a9a5"
 kryptex-quai.docker.env.WALLET.description:
-  text: "عنوان Quai العام الخاص بك على الجزء Cyprus-1، مثلًا من Pelagus Wallet. يبدأ بـ 0x00 ثم رقم من 0 إلى 7. لا تدفع Kryptex إلى عناوين Qi أو عناوين Ethereum أو عناوين الأجزاء الأخرى."
-  source: "f79ab2896149"
+  text: "Your public Quai address on shard Cyprus-1. It starts with 0x00, then a digit from 0 to 7. The check covers only the format and shard. Copy the address from your Quai wallet (Pelagus or Koala) on Quai mainnet; an Ethereum address can look the same and would lose the payouts. Kryptex does not pay to Qi addresses or addresses on other shards."
+  source: "000000000000"
 kryptex-quai.docker.runtime_reason:
   text: "لا يستطيع gVisor تمرير وحدة معالجة الرسومات (GPU) إليه."
   source: "302a2b5c988f"

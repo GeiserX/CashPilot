@@ -37,10 +37,11 @@ docker:
       required: true
       secret: false
       description: >-
-        Your public Quai address on shard Cyprus-1, for example from Pelagus
-        Wallet. It starts with 0x00, then a digit from 0 to 7. Kryptex does
-        not pay to Qi addresses, Ethereum addresses or addresses on other
-        shards.
+        Your public Quai address on shard Cyprus-1. It starts with 0x00, then
+        a digit from 0 to 7. The check covers only the format and shard. Copy
+        the address from your Quai wallet (Pelagus or Koala) on Quai mainnet;
+        an Ethereum address can look the same and would lose the payouts.
+        Kryptex does not pay to Qi addresses or addresses on other shards.
       # Byte 0 is the shard (0x00 = Cyprus-1); the top bit of byte 1 is the
       # ledger (0 = Quai, 1 = Qi), so the third hex digit is 0-7.
       pattern: '0x00[0-7][0-9a-fA-F]{37}'

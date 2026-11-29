@@ -17,8 +17,10 @@ If you also mine a coin that Kryptex converts to Bitcoin, you need a
    addresses. If your account is on another shard, create a Cyprus-1 account
    first. A Cyprus-1 Quai address starts with 0x00, then a digit from 0 to 7.
    See [How to create a Quai wallet](https://pool.kryptex.com/en/articles/quai-wallet-en).
-   Copy the public address of that account (`0x00...`). Never enter a seed
-   phrase or a private key in CashPilot.
+   CashPilot checks only the address format and shard. Copy the address from
+   your Quai wallet (Pelagus or Koala) on Quai mainnet; an Ethereum address can
+   look the same and would lose the payouts. Never enter a seed phrase or a
+   private key in CashPilot.
 2. Set up a Linux amd64 CashPilot worker with an NVIDIA GPU and
    [NVIDIA Container Toolkit](../gpu.md). Check that your card mines Quai
    in the [Kryptex hashrate database](https://pool.kryptex.com/device/gpu?coin=QUAI).

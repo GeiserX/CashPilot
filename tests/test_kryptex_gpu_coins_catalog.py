@@ -95,7 +95,19 @@ def test_quai_pays_a_wallet_because_kryptex_does_not_convert_it_yet():
     # Kryptex pays Quai only to shard Cyprus-1, so both the form and the guide say so.
     wallet = next(field for field in service["docker"]["env"] if field["key"] == "WALLET")
     assert "Cyprus-1" in wallet["description"]
-    assert "Kryptex pays only to Cyprus-1" in (ROOT / "docs/guides/kryptex-quai.md").read_text()
+    assert "The check covers only the format and shard" in wallet["description"]
+    assert "Pelagus or Koala" in wallet["description"]
+    guide = " ".join((ROOT / "docs/guides/kryptex-quai.md").read_text().split())
+    assert "Kryptex pays only to Cyprus-1" in guide
+    assert "CashPilot checks only the address format and shard" in guide
+    assert "an Ethereum address can look the same and would lose the payouts" in guide
+
+
+def test_quai_format_check_cannot_rule_out_an_ethereum_address():
+    wallet = next(field for field in _service("kryptex-quai")["docker"]["env"] if field["key"] == "WALLET")
+    # This is an Ethereum mainnet address with the same leading bytes. A format
+    # check cannot tell which network it came from, so the warning must stay.
+    assert re.fullmatch(wallet["pattern"], "0x00000000219ab540356cBB839Cbe05303d7705Fa")
 
 
 async def _deploy(monkeypatch, slug, env):
