@@ -135,11 +135,18 @@ def as_date(value: Any) -> date | None:
 
 
 def stage_for(days_left: int, warn_days: list[int] | tuple[int, ...]) -> str | None:
-    """``d<w>`` for the smallest warning still ahead, ``overdue`` below 0, None outside."""
+    """``d<w>`` for the smallest warning still ahead, ``overdue`` below 0, None outside.
+
+    The due day itself is ``d0``, its own stage, so it gets its own push: with
+    only ``d1`` the day before and the due day shared one dedupe key, and the
+    "today" push never went out.
+    """
     if days_left < 0:
         return "overdue"
     inside = [w for w in warn_days if days_left <= w]
-    return f"d{min(inside)}" if inside else None
+    if not inside:
+        return None
+    return "d0" if days_left == 0 else f"d{min(inside)}"
 
 
 def _last_payout(facts: ServiceFacts) -> date | None:
@@ -575,9 +582,11 @@ def push_text(item: Item) -> tuple[str, str]:
         lines.append(t("obligations.push.written_off"))
     elif item.stage == CLOSING:
         lines.append(t("obligations.push.may_be_closed"))
-    if due := _due_text(item):
+    # On the last day the safe day is behind it: "due by yesterday" and "act a
+    # day early" would read as missed (app.js obligationWhen does the same).
+    if item.stage != CLOSING and (due := _due_text(item)):
         lines.append(t("obligations.push.due_by", due=due))
-    if item.closes is not None:
+    if item.closes is not None and item.stage != CLOSING:
         lines.append(
             t("obligations.push.closes", day=item.closes.day, month=_month(item.closes), year=item.closes.year)
         )

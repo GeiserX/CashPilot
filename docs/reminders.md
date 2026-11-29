@@ -125,9 +125,10 @@ Reminders go to the channels you set for alerts: ntfy, a webhook or Telegram
 ([configuration](configuration.md)). With no channel set, the panel is the only
 place they show.
 
-- One push per warning. For example, Grass pushes 60, 30, 7 and 1 day before
-  its date. A reminder first seen 5 days before its date pushes once, with 5
-  days left.
+- One push per warning, and one on the due day. For example, Grass pushes 60,
+  30, 7 and 1 day before 21 Jan 2027, its last safe day, then on 21 Jan, then
+  on 22 Jan, the date itself, to say that the claim may already be closed. A
+  reminder first seen 5 days before its due day pushes once, with 5 days left.
 - Pushes go out only between 09:00 and 21:00. CashPilot uses the first owner's
   timezone from Settings, then the container's `TZ`, then UTC. A warning
   reached overnight goes out at the first check after 09:00.

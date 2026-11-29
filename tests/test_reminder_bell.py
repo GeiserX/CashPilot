@@ -93,7 +93,8 @@ class TestDeadlines:
 
         assert shown(date(2026, 11, 21)) == []  # before 60 days ahead of the safe day
         assert shown(date(2026, 11, 22)) == ["d60"]
-        assert shown(date(2027, 1, 21)) == ["d1"]  # the safe day
+        assert shown(date(2027, 1, 20)) == ["d1"]
+        assert shown(date(2027, 1, 21)) == ["d0"]  # the safe day
         assert shown(date(2027, 1, 22)) == [obligations.CLOSING]  # the date itself
         assert shown(date(2027, 1, 23)) == []
 
@@ -116,6 +117,20 @@ class TestDeadlines:
         assert "may already be closed" in body
         assert "deadline passed" not in title
         assert obligations.push_subject(item) == "acme:claim-it:2027-01-22:closing"
+        # The safe day is behind it: no "due by yesterday", no "act a day early".
+        assert "Due by" not in body and "act a day early" not in body
+
+    def test_the_last_three_days_push_once_each(self):
+        """20, 21 and 22 Jan: the day before the safe day, the safe day, the date."""
+        pushes = {}
+        for day in (date(2027, 1, 20), date(2027, 1, 21), date(2027, 1, 22)):
+            (item,) = obligations.deadlines([_svc()], {"acme"}, {}, day)
+            pushes[day.day] = (obligations.push_subject(item), obligations.push_text(item)[0])
+        subjects = [subject for subject, _ in pushes.values()]
+        assert len(set(subjects)) == 3, subjects
+        assert pushes[20][0].endswith(":d1") and "tomorrow" in pushes[20][1]
+        assert pushes[21][0].endswith(":d0") and "today" in pushes[21][1]
+        assert pushes[22][0].endswith(":closing")
 
     def test_every_dated_push_says_why_a_day_early(self):
         (item,) = obligations.deadlines([_svc()], {"acme"}, {}, self.TODAY)
@@ -363,13 +378,19 @@ class TestTaxDismissRoute:
 
 @pytest.mark.usefixtures("tmp_db")
 class TestTaxPush:
-    def _job(self, hour=10, today=date(2026, 12, 10), income=True, delivered=1):
+    def _job(self, hour=10, today=date(2026, 12, 10), income=True, delivered=1, evaluation_fails=False):
         from app import main
 
         send = AsyncMock(return_value=delivered)
         now = datetime(today.year, today.month, today.day, hour, tzinfo=UTC)
+        evaluate = (
+            AsyncMock(side_effect=RuntimeError("catalog down"))
+            if evaluation_fails
+            else AsyncMock(return_value=(Evaluation(items=[]), now))
+        )
         with (
-            patch.object(main, "_evaluate_obligations", AsyncMock(return_value=(Evaluation(items=[]), now))),
+            patch.object(main, "_obligations_now", AsyncMock(return_value=now)),
+            patch.object(main, "_evaluate_obligations", evaluate),
             patch.object(main.database, "has_income_in_year", AsyncMock(return_value=income)),
             patch.object(main.notify, "send", send),
             patch.object(main.notify, "is_enabled", return_value=True),
@@ -384,6 +405,11 @@ class TestTaxPush:
         assert send.await_args.args[0] == "CashPilot: download your 2026 income export"
         assert self._job(today=date(2026, 12, 20)).await_count == 0
         assert self._job(today=date(2027, 1, 2)).await_args.kwargs["subject"] == "tax-export:2026:closed"
+
+    def test_a_failed_catalog_evaluation_does_not_hold_it_back(self):
+        send = self._job(evaluation_fails=True)
+        assert send.await_count == 1
+        assert send.await_args.kwargs["subject"] == "tax-export:2026:closing"
 
     def test_not_overnight_and_not_without_income(self):
         assert self._job(hour=3).await_count == 0
@@ -426,7 +452,12 @@ const api = async path => {
   if (path !== '/api/collector-alerts') return [];
   const answer = input.answers ? input.answers[reads++] : { alerts: input.alerts, delay: 0 };
   await new Promise(resolve => setTimeout(resolve, answer.delay));
-  return { alerts: answer.alerts, collected: true };
+  return {
+    alerts: answer.alerts,
+    collected: input.collected !== false,
+    collection_stale: !!input.stale,
+    last_run_age_seconds: 5400,
+  };
 };
 const fns = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite',
   `let _attentionReads = 0;
@@ -475,11 +506,21 @@ TAX = {
 }
 
 
-def _render(alerts, owner=True, write=True, answers=None, item=None):
+def _render(alerts, owner=True, write=True, answers=None, item=None, stale=False, collected=True):
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
-    payload = json.dumps({"alerts": alerts, "owner": owner, "write": write, "answers": answers, "item": item})
+    payload = json.dumps(
+        {
+            "alerts": alerts,
+            "owner": owner,
+            "write": write,
+            "answers": answers,
+            "item": item,
+            "stale": stale,
+            "collected": collected,
+        }
+    )
     out = subprocess.run(
         [node, *NODE_T, "-e", _HARNESS, str(ROOT / "app/static/js/app.js"), payload],
         capture_output=True,
@@ -523,6 +564,22 @@ class TestBellRenderer:
         # Money waiting draws its "when" with the same function.
         assert out["when"] == ""
         assert _render([], item=DEADLINE)["when"], "control: a day before, the countdown shows"
+
+    def test_a_stale_collection_shows_first_even_with_reminders(self):
+        """A dead scheduler must not read as grey advice because a reminder is in the bell."""
+        out = _render([DEADLINE], stale=True)
+        stale = "No collection in 90 minutes"
+        assert stale in out["html"] and out["html"].index(stale) < out["html"].index("Claim your Acme tokens")
+        assert out["grey"] == ""
+        assert stale in _render([], stale=True)["html"], "control: an empty bell says it too"
+
+    def test_a_collection_that_never_ran_shows_even_with_reminders(self):
+        out = _render([DEADLINE], collected=False)
+        assert "No collection has run yet" in out["html"] and "Claim your Acme tokens" in out["html"]
+
+    def test_control_a_fresh_collection_adds_no_line(self):
+        html = _render([DEADLINE])["html"]
+        assert "No collection" not in html
 
     def test_an_older_read_answering_last_does_not_redraw_the_bell(self):
         """Done reloads the bell while the poll may be in flight with the item still in it."""

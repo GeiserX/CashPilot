@@ -10709,16 +10709,27 @@ async def _run_obligations() -> None:
 
     Through the alert pipeline every other push uses: one alerts row per stage
     (the dedupe), a delivery that reached no channel releases its row so the
-    next run retries. Never in the bell: "obligation" is not in the restore
-    allowlist and nothing adds it to _collector_alerts. No startup run: a
+    next run retries. These alerts rows never reach the bell: "obligation" is
+    not in the restore allowlist and nothing adds it to _collector_alerts. The
+    bell shows fixed-date reminders on its own, worked out on each read as
+    kind "reminder" (_reminder_bell). No startup run: a
     restart must not burst pushes, and the lifespan test must not hang on it.
+
+    The yearly tax reminder goes first and on its own: it needs no catalog
+    evaluation, so a failed one must not hold it back.
     """
+    start, end = OBLIGATION_PUSH_HOURS
+    now = await _obligations_now()
+    if start <= now.hour < end:
+        try:
+            await _push_tax_reminder(now)
+        except Exception as exc:  # noqa: BLE001 - the catalog reminders still go out
+            logger.warning("Reminders: could not check the tax export reminder: %s", type(exc).__name__)
     try:
         evaluation, now = await _evaluate_obligations()
     except Exception as exc:  # noqa: BLE001 - a scheduler job must not die
         logger.warning("Reminders: could not evaluate: %s", exc)
         return
-    start, end = OBLIGATION_PUSH_HOURS
     if not start <= now.hour < end:
         return
     due: list[tuple[obligations.Item, str, str, int]] = []
@@ -10731,10 +10742,6 @@ async def _run_obligations() -> None:
         )
         if alert_id:
             due.append((item, title, body, alert_id))
-    try:
-        await _push_tax_reminder(now)
-    except Exception as exc:  # noqa: BLE001 - the catalog reminders still go out
-        logger.warning("Reminders: could not check the tax export reminder: %s", type(exc).__name__)
     if len(due) > OBLIGATION_SUMMARY_OVER:
         await _push_obligation_summary([d[0] for d in due], [d[3] for d in due])
         return
@@ -12685,7 +12692,13 @@ async def api_health(response: Response) -> dict[str, Any]:
 
 @app.get("/api/collector-alerts")
 async def api_collector_alerts(request: Request) -> dict[str, Any]:
-    """Collector errors from the last run, and whether a run has happened.
+    """The bell: collector errors and notices from the last run, the dated
+    reminders (kind ``reminder``, _reminder_bell), and whether a run has
+    happened and is recent (``collected``, ``collection_stale``).
+
+    Reminders are not collection results. A client that wants errors only
+    filters on ``kind``. Neither a reminder nor any entry says that collection
+    works: the bell shows the stale and never-ran lines whatever the list holds.
 
     The bell rendered an empty list as "All collectors healthy". On a fresh
     install — or after a restart, before the first hourly collection — nothing
@@ -12735,7 +12748,9 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
         sanitized.append(entry)
     # Reminders (_reminder_bell) are worked out on each read, so Done clears
     # them at once. A failed check drops only them: Money waiting says
-    # "Could not check" for the same failure.
+    # "Could not check" for the same failure. They are never collector
+    # errors: an empty list of errors with reminders in it is still "no
+    # errors", and staleness is reported apart from the list below.
     try:
         sanitized.extend(await _reminder_bell(owner))
     except Exception as exc:  # noqa: BLE001 - the rest of the bell must still answer
