@@ -124,6 +124,32 @@ async def test_a_renamed_balance_field_is_an_error_not_a_zero(read):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "balance",
+    [
+        {"available": 4250000, "paid": 0},
+        {"available": 4250000, "estimated": None, "paid": 0},
+        {"available": None, "estimated": 500000, "paid": 0},
+        {"available": 4250000, "estimated": "500000", "paid": 0},
+    ],
+    ids=["estimated-missing", "estimated-null", "available-null", "estimated-text"],
+)
+async def test_a_missing_or_null_balance_part_is_an_error_not_an_understated_balance(read, balance):
+    result, _ = await read(_dashboard({"balance": balance, "min_payout": 10000000}))
+
+    assert result.error and "/api/overview" in result.error
+    assert result.balance == 0.0
+
+
+@pytest.mark.asyncio
+async def test_an_explicit_zero_estimate_is_a_valid_reading(read):
+    result, _ = await read(_dashboard({"balance": {"available": 4250000, "estimated": 0, "paid": 0}}))
+
+    assert result.error is None
+    assert result.balance == 4.25
+
+
+@pytest.mark.asyncio
 async def test_missing_credentials_never_reach_the_network(monkeypatch):
     from app.collectors.idlepay import IdlePayCollector
 
