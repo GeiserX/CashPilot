@@ -2577,7 +2577,7 @@
   "payouts.income.format_koinly_accrual": "Koinly universal: earnings (accrual basis)",
   "payouts.income.format_koinly_cash": "Koinly universal: payouts (cash basis)",
   "payouts.income.koinly_left_out_open": "Left out: {months} (not ended yet).",
-  "payouts.income.koinly_left_out_purged": "Left out: {months} (older readings deleted).",
+  "payouts.income.koinly_left_out_purged": "Left out: {months} (the {days}-day deletion can remove some of their readings).",
   "payouts.income.koinly_window": "This file holds whole UTC months, {first} to {last}.",
   "payouts.income.koinly_window_empty": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and a month is left out if the {days}-day deletion can remove one of its readings.",
   "payouts.income.last_year": "Last year",
