@@ -46,6 +46,8 @@ jobs:
       tunnel_tags: ${{ steps.tags.outputs.tunnel_tags }}
       version: ${{ steps.tags.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.version != ''
       - id: tags
         env:
           VERSION: ${{ inputs.version }}
@@ -59,7 +61,7 @@ jobs:
             exit 0
           fi
           VER="${VERSION#v}"
-          if [[ ! "$VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9][a-zA-Z0-9.-]*)?$ ]] || ((${#VER} > 128)); then
+          if ! python3 .github/trivy/semver.py --check-tag "$VER"; then
             echo "::error::Expected a version tag such as v1.2.3 or v1.2.3-rc.1"
             exit 1
           fi
@@ -132,6 +134,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
+          labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
           outputs: type=image,name=drumsergio/cashpilot,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=ui
           cache-to: type=gha,mode=max,scope=ui
@@ -167,6 +170,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
+          labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
           outputs: type=image,name=drumsergio/cashpilot-worker,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=worker
           cache-to: type=gha,mode=max,scope=worker
@@ -205,6 +209,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
+          labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
           outputs: type=image,name=drumsergio/cashpilot-tunnel,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=tunnel
           cache-to: type=gha,mode=max,scope=tunnel
@@ -287,6 +292,6 @@ jobs:
           VERSION: ${{ needs.resolve-tags.outputs.version }}
         run: |
           .github/trivy/promote.sh \
-            drumsergio/cashpilot "$UI_DIGEST" "$UI_TAGS" "$VERSION" \
+            drumsergio/cashpilot-tunnel "$TUNNEL_DIGEST" "$TUNNEL_TAGS" "$VERSION" \
             drumsergio/cashpilot-worker "$WORKER_DIGEST" "$WORKER_TAGS" "$VERSION" \
-            drumsergio/cashpilot-tunnel "$TUNNEL_DIGEST" "$TUNNEL_TAGS" "$VERSION"
+            drumsergio/cashpilot "$UI_DIGEST" "$UI_TAGS" "$VERSION"

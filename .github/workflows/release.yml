@@ -14,9 +14,8 @@ on:
 
 # One release run at a time per ref, never cancelled. GitHub keeps one running
 # and one pending run per group, and a run that joins later replaces the
-# pending one. A run on another branch releases nothing, so it gets its own
-# group and cannot replace a pending main run. The queue alone does not stop a
-# version from being published twice: see "Skip a version whose images exist".
+# pending one. Group names are case-insensitive, so MAIN can replace a pending
+# main run. The case-sensitive check below keeps that run from releasing.
 concurrency:
   group: auto-release-${{ github.ref }}
   cancel-in-progress: false
@@ -32,8 +31,8 @@ jobs:
   pending:
     name: Anything to release
     runs-on: ubuntu-latest
-    # main only. "Run workflow" offers every branch, and a run from another one
-    # would tag and publish code that is not merged.
+    # Skip unrelated refs without starting a runner. Actions compares this
+    # expression case-insensitively, so the shell step also checks the ref.
     if: github.ref == 'refs/heads/main'
     outputs:
       any: ${{ steps.diff.outputs.any }}
@@ -60,6 +59,10 @@ jobs:
       - name: Compare main with the last release
         id: diff
         run: |
+          if ! [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo "any=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Release tags only: a pre-release tag such as v3.0.0-rc.1 is not the
           # last release.
           LAST_TAG=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)

@@ -181,6 +181,21 @@ def run(tmp_path, script, **env):
     )
 
 
+@pytest.mark.parametrize("ref", ["refs/heads/main", "refs/heads/MAIN", "refs/tags/main"])
+def test_only_the_exact_main_ref_can_release(tmp_path, ref):
+    pending = workflow("release")["jobs"]["pending"]
+    diff = next(step["run"] for step in pending["steps"] if step.get("id") == "diff")
+    stub(tmp_path, "git", 'echo "git called" >&2')
+    outputs = tmp_path / "outputs"
+    result = run(tmp_path, diff, GITHUB_REF=ref, GITHUB_OUTPUT=str(outputs))
+    assert result.returncode == 0, result.stderr
+    if ref == "refs/heads/main":
+        assert outputs.read_text() == "any=true\n"
+    else:
+        assert outputs.read_text() == "any=false\n"
+        assert "git called" not in result.stderr
+
+
 def weekly_step():
     return next(
         step["run"]
@@ -261,14 +276,17 @@ fi
         TAGS=tags,
     )
     commands = calls.read_text().splitlines()
-    create = next(command for command in commands if "imagetools create" in command)
-    assert create.endswith(f"--tag {REPO}:1.2.3 --tag {REPO}:1.2 {REPO}@{INDEX}")
+    create = next(i for i, command in enumerate(commands) if "imagetools create" in command)
+    assert commands[create].endswith(f"--tag {REPO}:1.2.3 {REPO}@{INDEX}")
+    assert commands[create + 1].split()[2:4] == ["inspect", f"{REPO}:1.2.3"]
     if published == INDEX:
         assert result.returncode == 0, result.stdout
-        assert [command.split()[3] for command in commands[commands.index(create) + 1 :]] == tags.splitlines()
+        assert commands[create + 2].endswith(f"--tag {REPO}:1.2 {REPO}@{INDEX}")
+        assert commands[create + 3].split()[2:4] == ["inspect", f"{REPO}:1.2"]
     else:
         assert result.returncode != 0
         assert f"expected {INDEX}" in result.stdout
+        assert len(commands) == create + 2
 
 
 @pytest.mark.parametrize(
@@ -277,7 +295,6 @@ fi
         ("1.2.10", "1.2.10", []),
         ("1.2.9", "1.2.9", []),
         ("2.0.0", "1.2.8", ["1.2"]),
-        ("latest", "1.2.8", ["latest", "1.2"]),
         ("1.2.9-rc.1", "1.2.8-rc.10", ["latest", "1.2"]),
         ("1.2.10-rc.1", "1.2.10-rc.2", []),
         ("1.2.9+previous", "1.2.9+other", []),
@@ -320,9 +337,14 @@ esac""",
     commands = calls.read_text().splitlines()
     create = next(i for i, command in enumerate(commands) if "imagetools create" in command)
     assert sum("{{json .Image}}" in command for command in commands[:create]) == 2
-    tags = [f"{REPO}:{tag}" for tag in ["1.2.9", *expected_aliases]]
-    assert commands[create].split()[3:-1] == [argument for tag in tags for argument in ("--tag", tag)]
-    assert [command.split()[3] for command in commands[create + 1 :]] == tags
+    assert commands[create].split()[3:-1] == ["--tag", f"{REPO}:1.2.9"]
+    assert commands[create + 1].split()[2:4] == ["inspect", f"{REPO}:1.2.9"]
+    aliases = [f"{REPO}:{tag}" for tag in expected_aliases]
+    if aliases:
+        assert commands[create + 2].split()[3:-1] == [argument for tag in aliases for argument in ("--tag", tag)]
+        assert [command.split()[3] for command in commands[create + 3 :]] == aliases
+    else:
+        assert len(commands) == create + 2
 
 
 def test_promotion_stops_when_the_current_alias_cannot_be_read(tmp_path):
@@ -343,6 +365,130 @@ esac""",
     assert result.returncode != 0
     assert f"Could not inspect {REPO}:latest: ERROR: registry connection timed out" in result.stderr
     assert "unexpected write" not in result.stdout
+
+
+@pytest.mark.parametrize("current", ["", "latest", "01.2.3", "1.2.3-rc.01", "1.2.3-rc..1"])
+def test_invalid_existing_alias_prevents_all_writes(tmp_path, current):
+    stub(
+        tmp_path,
+        "docker",
+        """case "$3:$4" in
+    inspect:*:latest)
+        printf '{"config":{"Env":["CASHPILOT_VERSION=%s"]}}\\n' "$CURRENT"
+        ;;
+    inspect:*) echo "ERROR: $4: not found" >&2; exit 1 ;;
+    create:*) echo "unexpected write: $*" ;;
+esac""",
+    )
+    result = run(
+        tmp_path,
+        f'.github/trivy/promote.sh "{REPO}" "{INDEX}" "$TAGS" 1.2.3',
+        TAGS=f"{REPO}:1.2.3\n{REPO}:latest",
+        CURRENT=current,
+    )
+    assert "unexpected write" not in result.stdout
+    assert result.returncode != 0
+    assert f"{REPO}:latest" in result.stderr
+
+
+@pytest.fixture
+def release_promotion(tmp_path):
+    """Exercise the real workflow step with persistent registry tags and injected write failures."""
+    promote = next(
+        step["run"] for step in workflow("build")["jobs"]["verify-tags"]["steps"] if step.get("id") == "promote"
+    )
+    tags = tmp_path / "tags"
+    tags.mkdir()
+    stub(
+        tmp_path,
+        "docker",
+        """if [[ "$3" == create ]]; then
+    shift 3
+    ref=${!#}
+    while [[ "$1" == --tag ]]; do
+        name=${2##*/}
+        if [[ "$name" == "$DENY" ]]; then echo "403 writing $2" >&2; exit 1; fi
+        printf '%s\\n' "${ref##*@}" > "$TAG_DIR/$name"
+        shift 2
+    done
+    exit 0
+fi
+case "$4" in
+    *@*) digest=${4##*@} ;;
+    *)
+        name=${4##*/}
+        if [[ ! -f "$TAG_DIR/$name" ]]; then echo "ERROR: $4: not found" >&2; exit 1; fi
+        digest=$(cat "$TAG_DIR/$name")
+        ;;
+esac
+if [[ "$6" == '{{.Manifest.Digest}}' ]]; then
+    printf '%s\\n' "$digest"
+else
+    case "$digest" in sha256:a*|sha256:b*|sha256:c*) build=123-1 ;; *) build=123-2 ;; esac
+    printf '{"linux/amd64":{"config":{"Env":["CASHPILOT_VERSION=1.2.10"],"Labels":{"io.cashpilot.build-run":"%s"}}}}\\n' "$build"
+fi""",
+    )
+
+    def publish(ui=INDEX, worker=AMD64, tunnel=ARM64, deny=""):
+        return run(
+            tmp_path,
+            promote,
+            VERSION="1.2.10",
+            UI_TAGS="drumsergio/cashpilot:1.2.10\ndrumsergio/cashpilot:latest\ndrumsergio/cashpilot:1.2" if ui else "",
+            WORKER_TAGS=(
+                "drumsergio/cashpilot-worker:1.2.10\ndrumsergio/cashpilot-worker:latest\ndrumsergio/cashpilot-worker:1.2"
+                if worker
+                else ""
+            ),
+            TUNNEL_TAGS="drumsergio/cashpilot-tunnel:1.2.10" if tunnel else "",
+            UI_DIGEST=ui,
+            WORKER_DIGEST=worker,
+            TUNNEL_DIGEST=tunnel,
+            TAG_DIR=str(tags),
+            DENY=deny,
+        )
+
+    def published():
+        return {tag.name: tag.read_text().strip() for tag in tags.iterdir()}
+
+    return publish, published
+
+
+def test_alias_failure_leaves_every_exact_tag_and_original_digests_can_retry(release_promotion):
+    publish, published = release_promotion
+    result = publish(deny="cashpilot-worker:latest")
+    assert result.returncode != 0 and "403" in result.stderr
+    expected = {"cashpilot:1.2.10": INDEX, "cashpilot-worker:1.2.10": AMD64, "cashpilot-tunnel:1.2.10": ARM64}
+    assert {tag: digest for tag, digest in published().items() if tag.endswith(":1.2.10")} == expected
+    result = publish()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert published() == {
+        **expected,
+        "cashpilot:latest": INDEX,
+        "cashpilot:1.2": INDEX,
+        "cashpilot-worker:latest": AMD64,
+        "cashpilot-worker:1.2": AMD64,
+    }
+
+
+@pytest.mark.parametrize("ui_only", [False, True], ids=["failed-worker-write", "existing-ui-only"])
+def test_worker_only_cannot_mix_scanned_sets(release_promotion, ui_only):
+    publish, published = release_promotion
+    if ui_only:
+        assert publish(worker="", tunnel="").returncode == 0
+    else:
+        result = publish(deny="cashpilot-worker:1.2.10")
+        assert result.returncode != 0 and "403" in result.stderr
+    before = published()
+    result = publish(ui="", worker="sha256:" + "d" * 64, tunnel="sha256:" + "e" * 64)
+    assert published() == before
+    assert result.returncode != 0
+    if not ui_only:
+        assert before == {"cashpilot-tunnel:1.2.10": ARM64}
+    result = publish()
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert published()["cashpilot-worker:1.2.10"] == AMD64
+    assert published()["cashpilot-tunnel:1.2.10"] == ARM64
 
 
 @pytest.mark.parametrize(
@@ -396,7 +542,7 @@ def test_exact_tag_conflict_on_last_image_prevents_all_writes(tmp_path):
         """if [[ "$3" == create ]]; then
     echo "write: $*"
     touch "$WRITTEN"
-elif [[ "$4" == drumsergio/cashpilot-tunnel:* ]]; then
+elif [[ "$4" == drumsergio/cashpilot:* ]]; then
     printf '%s\\n' "$CONFLICT"
 elif [[ -e "$WRITTEN" ]]; then
     printf '%s\\n' "$INDEX"
@@ -421,7 +567,7 @@ fi""",
     )
     assert result.returncode != 0
     assert "write:" not in result.stdout
-    assert "drumsergio/cashpilot-tunnel:1.2.3 already points to" in result.stderr
+    assert "drumsergio/cashpilot:1.2.3 already points to" in result.stderr
 
 
 @pytest.mark.parametrize(
@@ -433,6 +579,7 @@ fi""",
         ("1.2.3-rc.A", "1.2.3-rc.a", "true"),
         ("1.2.3-rc", "1.2.3-rc.1", "true"),
         ("1.2.3-rc.1+old", "1.2.3-rc.1+new", "false"),
+        ("1.2.3-rc.1+new", "1.2.3-rc.1+old", "false"),
     ],
 )
 def test_prerelease_precedence(tmp_path, current, candidate, newer):
@@ -443,8 +590,23 @@ def test_prerelease_precedence(tmp_path, current, candidate, newer):
     assert result.stdout.strip() == newer
 
 
+@pytest.mark.parametrize("version", ["01.2.10", "1.02.10", "1.2.010", "1.2.10-rc.01", "1.2.10-rc..1"])
+def test_invalid_version_is_rejected_before_any_tag_is_assigned(tmp_path, version):
+    step = next(step for step in workflow("build")["jobs"]["resolve-tags"]["steps"] if step.get("id") == "tags")
+    outputs = tmp_path / "outputs"
+    result = run(tmp_path, step["run"], VERSION=f"v{version}", GITHUB_OUTPUT=str(outputs))
+    assert result.returncode != 0
+    assert not outputs.exists()
+
+
+@pytest.mark.parametrize("version", ["01.2.10", "1.2.10-rc.01", "1.2.10-rc..1"])
+def test_comparator_rejects_invalid_versions(tmp_path, version):
+    result = run(tmp_path, 'python3 .github/trivy/semver.py "$VERSION" 1.2.10', VERSION=version)
+    assert result.returncode != 0
+
+
 def test_prerelease_resolves_only_exact_tags(tmp_path):
-    step = workflow("build")["jobs"]["resolve-tags"]["steps"][0]
+    step = next(step for step in workflow("build")["jobs"]["resolve-tags"]["steps"] if step.get("id") == "tags")
     outputs = tmp_path / "outputs"
     result = run(tmp_path, step["run"], VERSION="v1.2.3-rc.2", GITHUB_OUTPUT=str(outputs))
     assert result.returncode == 0, result.stderr
@@ -461,7 +623,7 @@ def test_prerelease_resolves_only_exact_tags(tmp_path):
 
 
 def test_unversioned_manual_dispatch_uses_a_run_tag(tmp_path):
-    step = workflow("build")["jobs"]["resolve-tags"]["steps"][0]
+    step = next(step for step in workflow("build")["jobs"]["resolve-tags"]["steps"] if step.get("id") == "tags")
     outputs = tmp_path / "outputs"
     result = run(tmp_path, step["run"], VERSION="", GITHUB_RUN_ID="1234", GITHUB_OUTPUT=str(outputs))
     assert result.returncode == 0, result.stderr
