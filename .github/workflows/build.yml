@@ -32,7 +32,7 @@ concurrency:
   group: build-${{ inputs.version || github.ref }}
   cancel-in-progress: true
 
-# Read-only by default. The three build jobs add what keyless signing needs.
+# Read-only unless a job asks for more.
 permissions:
   contents: read
 
