@@ -528,3 +528,55 @@ class TestACapStartThatNeedsApprovalSaysSo:
         alerts = _Alerts([_copy("earnfm", stopped_by_cap=1)])
         _past_grace(alerts, [_worker([_entry("earnfm", status="exited", tunnel="exited", held=True)])])
         assert not alerts.rows
+
+
+def test_the_worker_reason_is_escaped_in_fleet_and_in_the_bell():
+    import shutil
+    import subprocess
+
+    from tests.i18n_source import ROOT
+
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    alerts = _Alerts([_copy("earnfm")])
+    reason = 'Docker could not start <copy> & returned "busy"'
+    entry = {**_entry("earnfm", status="exited", tunnel="exited"), "recovery_skipped": reason}
+    _past_grace(alerts, [_worker([entry])])
+    message = alerts.rows["cashpilot-earnfm-p3@1"]
+    harness = """
+const read = path => require('node:fs').readFileSync(path, 'utf8');
+const between = (source, start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)));
+const fleet = read('app/templates/fleet.html');
+const app = read('app/static/js/app.js');
+const {entry, alert} = JSON.parse(process.argv[1]);
+const t = key => key;
+const _workers = [{id: 1, system_info: {proxied: [entry]}}];
+const renderFleet = new Function('t', '_workers', 'workerName', [
+    between(fleet, '  const esc = (v)', '  const gb ='),
+    between(fleet, '  function copyStatus(', '  function proxyCard('),
+    "return copyRow({id: 3, cap: {}}, {worker_id: 1, slug: 'earnfm'});"
+].join('\\n'));
+const list = {};
+const badge = {style: {}};
+const document = {getElementById: id => id === 'notify-badge' ? badge : list};
+const api = async path => path === '/api/collector-alerts' ? {alerts: [alert]} : [];
+const renderBell = new Function('t', 'document', 'api', [
+    'let _attentionReads = 0; const _isOwner = true; const refreshAttentionOnAlertChange = () => {};',
+    between(app, '  function escapeHtml(', '  function sanitizeHint('),
+    between(app, '  function notifyDevicesHtml(', '  function openCollectorSection('),
+    'return loadCollectorAlerts();'
+].join('\\n'));
+renderBell(t, document, api).then(() => console.log(JSON.stringify({
+    fleet: renderFleet(t, _workers, () => 'alpha'),
+    bell: list.innerHTML,
+})));
+"""
+    payload = {"entry": entry, "alert": {"kind": "proxied", "platform": entry["name"], "error": message}}
+    result = subprocess.run(
+        [node, "-e", harness, json.dumps(payload)], cwd=ROOT, capture_output=True, text=True, check=True
+    )
+    markup = json.loads(result.stdout)
+    escaped = "Docker could not start &lt;copy&gt; &amp; returned &quot;busy&quot;"
+    assert escaped in markup["fleet"] and reason not in markup["fleet"]
+    assert markup["bell"].count(escaped) == 2 and reason not in markup["bell"]
