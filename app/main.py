@@ -1166,7 +1166,12 @@ async def _proxied_copy_check(workers: list[dict[str, Any]] | None = None) -> No
                 _proxied_bell.pop(subject)
 
         for subject, (title, message) in alerting.items():
-            _proxied_bell[subject] = {"kind": "proxied", "platform": subject.rpartition("@")[0], "error": message}
+            _proxied_bell[subject] = {
+                "kind": "proxied",
+                "platform": subject.rpartition("@")[0],
+                "error": message,
+                "focus_target": subject,
+            }
             if alert_id := await database.record_alert("proxied", subject, message):
                 _spawn(_push_alert("proxied", subject, title, message, alert_id))
         _collector_alerts = [a for a in _collector_alerts if a.get("kind") != "proxied"]
@@ -1898,6 +1903,7 @@ async def _warm_collector_alerts() -> None:
         if e["kind"] in ("proxied", "stall"):
             subject = e["platform"]
             e["platform"] = subject.rpartition("@")[0] or subject
+            e["focus_target"] = subject
             (_proxied_bell if e["kind"] == "proxied" else _stall_bell).setdefault(subject, e)
     # A restart must not make the bell claim nothing has ever been checked. Any
     # stored alert, or any earnings row, is proof that a collection ran.
@@ -12532,6 +12538,11 @@ async def api_collector_alerts(request: Request) -> dict[str, Any]:
         # TAXONOMY (auth/transient/shape) and is only present when a collector
         # actually classified it -- absent is unknown, never transient.
         entry = {"kind": alert.get("kind", "collector"), "platform": alert["platform"], "error": clean}
+        target = alert.get("focus_target") or alert.get("client_id")
+        if target:
+            # Two boxes can report the same alert for the same app. Keep their
+            # controls distinct across polls without exposing internal ids.
+            entry["focus_id"] = hashlib.sha256(f"{kind}:{target}".encode()).hexdigest()
         if alert.get("category"):
             entry["category"] = alert["category"]
         if _signed_in_owner(user) and alert.get("devices"):
@@ -14553,7 +14564,7 @@ async def _refresh_image_update_bell(outcomes: dict[int, dict[str, str]] | None 
                     continue
                 text = _image_update_alert_text(row, names[wid])
                 name = custom_names.get(slug) or (catalog.get_service(slug) or {}).get("name") or slug
-                entry = {"kind": "image_update", "platform": name, "error": text}
+                entry = {"kind": "image_update", "platform": name, "error": text, "focus_target": key}
                 if row["result"] in (image_updates.AVAILABLE, image_updates.SKIPPED):
                     entry["category"] = "notice"
                 bell[key] = entry

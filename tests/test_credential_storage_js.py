@@ -124,10 +124,11 @@ const cut = (a, b) => {
   return src.slice(from, to);
 };
 const earner = cut("  // The fleet's totals: earners whose passwords", '  let _earnerRows = [];');
+const forecasts = cut('  const CREDENTIAL_STATUS = {', '  // The status chip of one credential');
 const overview = cut('  // "a", "a and b", "a, b and c"', '  // The attention rows as HTML.');
 const escapeHtml = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const fns = new Function('t', 'escapeHtml',
-  `let _collectorNames = {}; ${earner}\n${overview}\nreturn { earnerSecretsHtml, settingsOverview };`)(window.t, escapeHtml);
+  `let _collectorNames = {}; ${earner}\n${forecasts}\n${overview}\nreturn { earnerSecretsHtml, settingsOverview };`)(window.t, escapeHtml);
 console.log(JSON.stringify({ out: fns[call](JSON.parse(input)) }));
 """
 
