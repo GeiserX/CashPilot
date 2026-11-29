@@ -2287,6 +2287,10 @@
     "text": "आवासीय IP",
     "source": "8cb59558e1fd"
   },
+  "app.cat.needs_residential_preferred": {
+    "text": "आवासीय IP बेहतर",
+    "source": "76e0a58f4696"
+  },
   "app.cat.no_match": {
     "text": "आपके फ़िल्टर से कोई सेवा मेल नहीं खाती।",
     "source": "234a543ebfd7"
@@ -4978,6 +4982,10 @@
   "app.wiz.residential": {
     "text": "आवासीय IP",
     "source": "b3f02eb547d7"
+  },
+  "app.wiz.residential_preferred": {
+    "text": "आवासीय IP बेहतर",
+    "source": "34873fd83534"
   },
   "app.wiz.saved_choices": {
     "text": "आपकी पसंद सहेज ली गई है। अभी कुछ भी डिप्लॉय नहीं हुआ — जब आप तैयार हों, उन्हें कैटलॉग से डिप्लॉय करें।",

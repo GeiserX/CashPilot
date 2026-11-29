@@ -63,9 +63,13 @@
           <div class="detail-value">{{ service.payment.frequency if service.payment else 'N/A' }}</div>
         </div>
         <div class="detail-item">
-          <div class="detail-label">Residential IP Required</div>
+          {# A service that also pays on a VPS (vps_ip true) prefers a home IP; it does not need one. #}
+          {% set ip_preferred = service.requirements and service.requirements.residential_ip and service.requirements.vps_ip is sameas true %}
+          <div class="detail-label">{{ 'Residential IP' if ip_preferred else 'Residential IP Required' }}</div>
           <div class="detail-value">
-            {% if service.requirements and service.requirements.residential_ip %}
+            {% if ip_preferred %}
+              <span class="badge badge-residential">Preferred</span> VPS/datacenter allowed
+            {% elif service.requirements and service.requirements.residential_ip %}
               <span class="badge badge-residential">Yes</span>
             {% else %}
               No

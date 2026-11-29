@@ -2287,6 +2287,10 @@
     "text": "IP residensial",
     "source": "8cb59558e1fd"
   },
+  "app.cat.needs_residential_preferred": {
+    "text": "IP residensial lebih disukai",
+    "source": "76e0a58f4696"
+  },
   "app.cat.no_match": {
     "text": "Tidak ada layanan yang cocok dengan filter Anda.",
     "source": "234a543ebfd7"
@@ -4978,6 +4982,10 @@
   "app.wiz.residential": {
     "text": "IP residensial",
     "source": "b3f02eb547d7"
+  },
+  "app.wiz.residential_preferred": {
+    "text": "IP residensial lebih disukai",
+    "source": "34873fd83534"
   },
   "app.wiz.saved_choices": {
     "text": "Pilihan Anda tersimpan. Belum ada yang diterapkan — terapkan dari katalog kapan pun Anda siap.",
