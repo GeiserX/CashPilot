@@ -21,6 +21,8 @@
 [br][br]&#xD;
 The worker has no Docker socket. It reaches Docker only through the cashpilot-socket-proxy container, which refuses every Docker call the worker does not make. Install and start that template first, and give both the same Filtered socket folder.&#xD;
 [br][br]&#xD;
+[b]Installed before the proxy template?[/b] Your worker still mounts the raw Docker socket. Stop the worker, run the one-time owner_migrate command, install cashpilot-socket-proxy, then remove the Docker Socket path from the worker. Steps: https://geiserx.github.io/CashPilot/app-stores/#unraid-community-applications&#xD;
+[br][br]&#xD;
 The earners are fenced off your LAN, this server and your tailnet by default (LAN isolation, under advanced settings).&#xD;
 [br][br]&#xD;
 Deploy one worker per server. Each worker manages local containers and reports status to the central CashPilot UI dashboard.&#xD;

@@ -5295,6 +5295,10 @@
     "text": "Chính sách của socket proxy cũ hơn mức worker này ({release}) cần, nên một số lệnh gọi Docker có thể bị từ chối. Cập nhật image không bao giờ thay đổi nó: nó nằm trong tệp compose của bạn. Hãy chạy lệnh này bên cạnh tệp compose, kiểm tra phần khác biệt, dùng tệp mới thay cho tệp của bạn, rồi chạy lệnh thứ hai (kèm -f của bạn nếu bạn có dùng):",
     "source": "b2ee26fdf77a"
   },
+  "app.update.proxy_policy_unraid": {
+    "text": "Chính sách của proxy socket cũ hơn mức worker này ({release}) cần, nên một số lệnh gọi Docker có thể bị từ chối. Bản cập nhật image không bao giờ thay đổi nó: nó nằm trong một tệp trên máy chủ. Chạy lệnh thứ nhất, đọc những gì lệnh thứ hai hiển thị, rồi chạy lệnh thứ ba. Sau đó nhập dấu vân tay mà lệnh thứ nhất in ra vào trường Proxy policy fingerprint của worker và áp dụng. Từ terminal của Unraid:",
+    "source": "5fd884335e41"
+  },
   "app.update.pull_patches": {
     "text": "Kéo các bản vá mới nhất",
     "source": "d8cc9bcb776a"

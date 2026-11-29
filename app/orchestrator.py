@@ -285,9 +285,31 @@ def proxied() -> bool:
     return os.getenv("DOCKER_HOST", "").strip().startswith(f"unix://{PROXY_SOCKET_DIR}/")
 
 
+#: The host's raw Docker socket, as the compose files and templates mount it.
+RAW_SOCKET = "/var/run/docker.sock"
+
+
+def raw_socket_mounted() -> bool:
+    """True when the host's raw Docker socket is in this container."""
+    import stat
+
+    try:
+        return stat.S_ISSOCK(os.stat(RAW_SOCKET).st_mode)
+    except OSError:
+        return False
+
+
 def docker_access() -> str:
-    """How the worker reaches Docker, "proxy" or "socket", for the status page."""
-    return "proxy" if proxied() else "socket"
+    """How the worker reaches Docker, for the status page and the heartbeat.
+
+    "proxy" or "socket"; "proxy_and_socket" when DOCKER_HOST points at the proxy
+    but the raw socket is still mounted, as on an Unraid worker edited for the
+    proxy that kept its Docker Socket path. The worker does not use that socket,
+    but anything in the container could, so the proxy protects nothing yet.
+    """
+    if not proxied():
+        return "socket"
+    return "proxy_and_socket" if raw_socket_mounted() else "proxy"
 
 
 _policy_digest: str | None = None
@@ -315,12 +337,53 @@ def proxy_policy_current() -> bool | None:
 PROXY_RECREATE = f"docker compose up -d --force-recreate {PROXY_SERVICE} cashpilot-worker"
 
 
+#: Where the Unraid template keeps the proxy's policy file.
+UNRAID_POLICY_DIR = "/mnt/user/appdata/cashpilot-socket-proxy"
+
+
+def unraid_policy_command(tag: str) -> str:
+    """The Unraid template's policy command: the worker image ``tag`` writes sockguard.yaml.new.
+
+    It writes beside the live file, never over it, so an image update cannot
+    widen the policy unseen: the operator compares the two and moves the new one
+    into place. --pull always, or a stale local copy of the tag writes an old policy.
+    """
+    return (
+        f"docker run --rm --pull always --network none --entrypoint python drumsergio/cashpilot-worker:{tag} "
+        '-c "import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); '
+        "print('Proxy policy fingerprint:', digest(), file=sys.stderr)\" "
+        f"> {UNRAID_POLICY_DIR}/sockguard.yaml.new"
+    )
+
+
+_compose_managed: bool | None = None
+
+
+def _worker_compose_managed() -> bool:
+    """Whether this worker was started by Docker Compose, read from its own labels.
+
+    The same label owner_migrate reads. An Unraid template starts the worker
+    with docker run, so it has none. Read once: a container's labels never
+    change. When Docker cannot be asked, assume Compose, the shipped install.
+    """
+    global _compose_managed
+    if _compose_managed is None:
+        try:
+            me = _self_container(_get_client())
+        except Exception:  # noqa: BLE001 - unknown: keep the compose steps, do not cache
+            return True
+        if me is None:
+            return True
+        _compose_managed = bool(_compose_project(me)["project"])
+    return _compose_managed
+
+
 def proxy_policy_fix() -> dict[str, str] | None:
     """How to bring the proxy's policy up to this image's, or None when it is.
 
     The worker never rewrites the policy itself: it is what the policy
-    restricts (app/socket_policy.py). It names this release and both ways to
-    take its policy, so the operator does it in one step.
+    restricts (app/socket_policy.py). It names this release and the steps for
+    how this worker was installed: a compose file, or the Unraid templates.
     """
     if proxy_policy_current() is not False:
         return None
@@ -330,7 +393,17 @@ def proxy_policy_fix() -> dict[str, str] | None:
     release = re.fullmatch(r"\d+\.\d+\.\d+", current) is not None
     tag = current if release else "latest"
     ref = f"v{current}" if release else "main"
+    if not _worker_compose_managed():
+        live = f"{UNRAID_POLICY_DIR}/sockguard.yaml"
+        return {
+            "kind": "unraid",
+            "release": version.display(),
+            "command": unraid_policy_command(tag),
+            "recreate": f"diff {live} {live}.new\nmv {live}.new {live} && docker restart {PROXY_SERVICE}",
+            "url": f"https://github.com/GeiserX/CashPilot/blob/{ref}/docs/app-stores.md#unraid-community-applications",
+        }
     return {
+        "kind": "compose",
         "release": version.display(),
         "command": (
             f"docker run --rm -i --network none drumsergio/cashpilot-worker:{tag} "
@@ -343,6 +416,15 @@ def proxy_policy_fix() -> dict[str, str] | None:
 
 def proxy_policy_fix_text(fix: dict[str, str]) -> str:
     """The fix as one sentence for the log and the status page."""
+    if fix.get("kind") == "unraid":
+        diff, move = fix["recreate"].split("\n")
+        return (
+            f"its policy is not the one this worker image ({fix['release']}) expects, so some calls may be "
+            "refused. An image update never changes the policy: it lives in a file on the host. From the Unraid "
+            f"terminal, run `{fix['command']}`, then `{diff}` and read what changed. Then run `{move}`, put the "
+            "fingerprint the first command printed in the worker's Proxy policy fingerprint, and apply, which "
+            f"restarts the worker. Steps: {fix['url']}"
+        )
     return (
         f"its policy is not the one this worker image ({fix['release']}) expects, so some calls may be "
         "refused. An image update never changes the policy: it lives in your compose file. Update it with "

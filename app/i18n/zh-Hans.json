@@ -5295,6 +5295,10 @@
     "text": "套接字代理的策略比此工作节点（{release}）所需的旧，因此某些 Docker 调用可能会被拒绝。镜像更新永远不会更改它：它位于你的 compose 文件中。请在你的 compose 文件旁边运行此命令，检查差异，用新文件替换你的文件，然后运行第二条命令（如果你使用 -f，请加上它）：",
     "source": "b2ee26fdf77a"
   },
+  "app.update.proxy_policy_unraid": {
+    "text": "套接字代理的策略比此 worker（{release}）所需的旧，因此部分 Docker 调用可能被拒绝。镜像更新从不改变它：它保存在主机上的一个文件中。运行第一条命令，阅读第二条命令显示的内容，然后运行第三条。之后把第一条命令打印的指纹填入 worker 的 Proxy policy fingerprint 字段并应用。在 Unraid 终端中：",
+    "source": "5fd884335e41"
+  },
   "app.update.pull_patches": {
     "text": "拉取最新补丁",
     "source": "d8cc9bcb776a"

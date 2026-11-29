@@ -942,7 +942,7 @@ async def _send_heartbeat() -> None:
             "devices": [],
             "errors": MINER_ERRORS,
         }
-    # "proxy" or "socket": what to restart when Docker stops answering, so the
+    # "proxy", "socket" or "proxy_and_socket": what to restart when Docker stops answering, so the
     # UI's alert can name it (main._worker_docker_check).
     payload["system_info"]["docker_access"] = orchestrator.docker_access()
     if docker_down is not None:
@@ -1565,9 +1565,15 @@ def jsonable_errors(errors: Any) -> Any:
 def _docker_access_text() -> str:
     if not orchestrator.proxied():
         return "direct socket (root on this host)"
+    mixed = orchestrator.raw_socket_mounted()
+    text = (
+        f"socket proxy, but {orchestrator.RAW_SOCKET} is also mounted: remove that path from the worker"
+        if mixed
+        else "socket proxy"
+    )
     if fix := orchestrator.proxy_policy_fix():
-        return f"socket proxy: {orchestrator.proxy_policy_fix_text(fix)}"
-    return "socket proxy"
+        return f"{text}{'. And' if mixed else ':'} {orchestrator.proxy_policy_fix_text(fix)}"
+    return text
 
 
 @app.get("/", response_class=HTMLResponse)

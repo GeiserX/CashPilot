@@ -761,7 +761,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
           : '',
         dockerLost
           ? flag('warn', esc(sysInfo.docker_access === 'socket' ? t('fleet.flag.docker_lost_socket')
-                : sysInfo.docker_access === 'proxy' ? t('fleet.flag.docker_lost_proxy')
+                : sysInfo.docker_access === 'proxy' || sysInfo.docker_access === 'proxy_and_socket' ? t('fleet.flag.docker_lost_proxy')
                 : t('fleet.flag.docker_lost_other')),
               t('fleet.flag.docker_lost'))
             // The fix as a link anyone can reach: a title shows to a mouse only.
@@ -1044,7 +1044,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
     if (!view) return '';
     const iso = sysInfo.isolation || {};
     // An offline worker's last report is stale: its chips say unknown, never on.
-    const proxy = !isOnline ? null : sysInfo.docker_access === 'proxy' ? true : sysInfo.docker_access === 'socket' ? false : null;
+    // A worker on the proxy that still mounts the raw socket is not protected by it.
+    const proxy = !isOnline ? null : sysInfo.docker_access === 'proxy' ? true
+      : sysInfo.docker_access === 'socket' || sysInfo.docker_access === 'proxy_and_socket' ? false : null;
     // On only once the worker applied the filter; before its first apply it cannot say.
     const fenceState = (iso.fence || {}).state;
     const fenceOn = !isOnline ? null : iso.mode === 'on'

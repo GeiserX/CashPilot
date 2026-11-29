@@ -5295,6 +5295,10 @@
     "text": "Kebijakan socket proxy lebih lama daripada yang diperlukan worker ini ({release}), sehingga sebagian panggilan Docker mungkin ditolak. Pembaruan image tidak pernah mengubahnya: kebijakan itu ada di file compose Anda. Jalankan perintah ini di samping file compose Anda, periksa diff-nya, pakai file baru sebagai pengganti file Anda, lalu jalankan perintah kedua (dengan -f Anda jika Anda memakainya):",
     "source": "b2ee26fdf77a"
   },
+  "app.update.proxy_policy_unraid": {
+    "text": "Kebijakan proxy soket lebih lama daripada yang dibutuhkan worker ini ({release}), jadi beberapa panggilan Docker bisa ditolak. Pembaruan image tidak pernah mengubahnya: kebijakan itu ada di sebuah file di host. Jalankan perintah pertama, baca apa yang ditampilkan perintah kedua, lalu jalankan yang ketiga. Setelah itu masukkan sidik jari yang dicetak perintah pertama ke kolom Proxy policy fingerprint milik worker dan terapkan. Dari terminal Unraid:",
+    "source": "5fd884335e41"
+  },
   "app.update.pull_patches": {
     "text": "Tarik patch terbaru",
     "source": "d8cc9bcb776a"

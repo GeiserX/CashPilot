@@ -5295,6 +5295,10 @@
     "text": "Het beleid van de socket-proxy is ouder dan deze worker ({release}) nodig heeft, dus sommige Docker-aanroepen kunnen worden geweigerd. Een image-update wijzigt het nooit: het staat in je compose-bestand. Voer dit uit naast je compose-bestand, controleer de diff, gebruik het nieuwe bestand in plaats van het jouwe en voer daarna de tweede opdracht uit (met je -f als je die gebruikt):",
     "source": "b2ee26fdf77a"
   },
+  "app.update.proxy_policy_unraid": {
+    "text": "Het beleid van de socketproxy is ouder dan deze worker ({release}) nodig heeft, dus sommige Docker-aanroepen kunnen worden geweigerd. Een image-update verandert het nooit: het staat in een bestand op de host. Voer de eerste opdracht uit, lees wat de tweede laat zien en voer dan de derde uit. Zet daarna de vingerafdruk die de eerste opdracht toonde in het veld Proxy policy fingerprint van de worker en pas toe. Vanuit de Unraid-terminal:",
+    "source": "5fd884335e41"
+  },
   "app.update.pull_patches": {
     "text": "Nieuwste patches ophalen",
     "source": "d8cc9bcb776a"
