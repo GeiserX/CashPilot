@@ -244,7 +244,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # Check the version baked into the scanned image before moving any alias.
+      # Check the version baked into every runnable platform before promotion.
       # Worker releases 1.13.0 through 1.14.1 once pointed at the same image,
       # which always reported 1.13.0.
       - name: Check the version inside every scanned image
@@ -258,15 +258,12 @@ jobs:
           echo "expecting CASHPILOT_VERSION=${want}"
           bad=0
           while IFS= read -r image; do
-            # The manual workflow can skip an image. Its digest is then empty.
+            # Skipped images have no digest.
             [[ "$image" != *@ ]] || continue
-            if ! err=$(docker pull -q "$image" 2>&1); then
-              echo "PULL FAILED  $image -- ${err}"
+            if ! got=$(.github/trivy/read-version.sh "$image"); then
               bad=1
               continue
             fi
-            got=$(docker image inspect "$image" --format '{{range .Config.Env}}{{println .}}{{end}}' \
-                  | sed -n 's/^CASHPILOT_VERSION=//p' | head -1)
             if [ "$got" = "$want" ]; then
               echo "ok      $image reports ${got}"
             else

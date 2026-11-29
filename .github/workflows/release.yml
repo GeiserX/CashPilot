@@ -455,6 +455,23 @@ jobs:
           [ -n "$line" ]
           echo "body=$line" >> "$GITHUB_OUTPUT"
 
+      - name: Check if this is the highest stable GitHub release
+        id: latest
+        env:
+          TAG: ${{ needs.release.outputs.new_tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r '
+            .[] | select(.draft == false and .prerelease == false) | .tag_name
+            | select(test("^v(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}$"))')
+          newest=$(printf '%s\n' "$TAG" "$published" | sort -V | tail -n 1)
+          make_latest=false
+          if [[ "$TAG" == "$newest" ]]; then
+            make_latest=true
+          fi
+          echo "make_latest=$make_latest" >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:
@@ -463,6 +480,7 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
+          make_latest: ${{ steps.latest.outputs.make_latest }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

@@ -38,6 +38,47 @@ def test_release_announces_only_after_the_gated_build():
     assert all(job.get("uses") != "./.github/workflows/trivy.yml" for job in release.values())
 
 
+@pytest.mark.parametrize(
+    ("candidate", "expected"),
+    [("v3.3.1", "false"), ("v3.3.11", "true")],
+    ids=["older-retry", "newest-release"],
+)
+def test_only_the_highest_published_stable_version_takes_github_latest(tmp_path, candidate, expected):
+    steps = workflow("release")["jobs"]["publish"]["steps"]
+    release = next(step for step in steps if step.get("name") == "Create GitHub Release")
+    assert release["with"].get("make_latest") == "${{ steps.latest.outputs.make_latest }}"
+    latest = next(step for step in steps if step.get("id") == "latest")
+    assert steps.index(latest) < steps.index(release)
+    stub(
+        tmp_path,
+        "gh",
+        """[[ "$*" == 'api --paginate repos/GeiserX/CashPilot/releases?per_page=100' ]] || exit 2
+printf '%s\\n' "$RELEASE_PAGES"
+""",
+    )
+    releases = [
+        [{"tag_name": "v3.3.2", "draft": False, "prerelease": False}],
+        [
+            {"tag_name": "v3.3.10", "draft": False, "prerelease": False},
+            {"tag_name": "v4.0.0", "draft": True, "prerelease": False},
+            {"tag_name": "v4.0.1", "draft": False, "prerelease": True},
+            {"tag_name": "v5.0.0-rc.1", "draft": False, "prerelease": False},
+            {"tag_name": "v5.00.0", "draft": False, "prerelease": False},
+        ],
+    ]
+    outputs = tmp_path / "outputs"
+    result = run(
+        tmp_path,
+        latest["run"],
+        TAG=candidate,
+        GITHUB_REPOSITORY=RELEASE_ENV["GITHUB_REPOSITORY"],
+        GITHUB_OUTPUT=str(outputs),
+        RELEASE_PAGES="\n".join(json.dumps(page) for page in releases),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert outputs.read_text() == f"make_latest={expected}\n"
+
+
 def test_manual_dispatch_and_auto_release_do_not_share_a_concurrency_group():
     build = workflow("build")
     release = workflow("release")
@@ -370,16 +411,21 @@ esac""",
 
 @pytest.fixture
 def release_promotion(tmp_path):
-    """Exercise the real workflow step with persistent registry tags and injected write failures."""
-    promote = next(
-        step["run"] for step in workflow("build")["jobs"]["verify-tags"]["steps"] if step.get("id") == "promote"
-    )
+    """Exercise the workflow steps with persistent registry tags and injected write failures."""
+    steps = workflow("build")["jobs"]["verify-tags"]["steps"]
+    check_version = next(step["run"] for step in steps if step.get("id") == "check-version")
+    promote = next(step["run"] for step in steps if step.get("id") == "promote")
     tags = tmp_path / "tags"
     tags.mkdir()
     stub(
         tmp_path,
         "docker",
-        """if [[ "$3" == create ]]; then
+        """if [[ "$1" == pull ]]; then exit 0; fi
+if [[ "$1 $2" == 'image inspect' ]]; then
+    echo 'CASHPILOT_VERSION=1.2.10'
+    exit 0
+fi
+if [[ "$3" == create ]]; then
     shift 3
     ref=${!#}
     while [[ "$1" == --tag ]]; do
@@ -406,14 +452,16 @@ if [[ "$6" == '{{.Manifest.Digest}}' ]]; then
     printf '%s\\n' "$digest"
 else
     case "$digest" in sha256:a*|sha256:b*|sha256:c*) build=123-1 ;; *) build=123-2 ;; esac
-    printf '{"linux/amd64":{"config":{"Env":["CASHPILOT_VERSION=1.2.10"],"Labels":{"io.cashpilot.build-run":"%s"}}}}\\n' "$build"
+    arm64_version=1.2.10
+    if [[ "$4" == drumsergio/cashpilot@* ]]; then arm64_version=$UI_ARM64_VERSION; fi
+    printf '{"linux/amd64":{"config":{"Env":["CASHPILOT_VERSION=1.2.10"],"Labels":{"io.cashpilot.build-run":"%s"}}},"linux/arm64":{"config":{"Env":["CASHPILOT_VERSION=%s"]}}}\\n' "$build" "$arm64_version"
 fi""",
     )
 
-    def publish(ui=INDEX, worker=AMD64, tunnel=ARM64, deny="", stale_alias=""):
+    def publish(ui=INDEX, worker=AMD64, tunnel=ARM64, deny="", stale_alias="", ui_arm64_version="1.2.10"):
         return run(
             tmp_path,
-            promote,
+            f"{check_version}\n{promote}",
             VERSION="1.2.10",
             UI_TAGS="drumsergio/cashpilot:1.2.10\ndrumsergio/cashpilot:latest\ndrumsergio/cashpilot:1.2" if ui else "",
             WORKER_TAGS=(
@@ -428,12 +476,21 @@ fi""",
             TAG_DIR=str(tags),
             DENY=deny,
             STALE_ALIAS=stale_alias,
+            UI_ARM64_VERSION=ui_arm64_version,
         )
 
     def published():
         return {tag.name: tag.read_text().strip() for tag in tags.iterdir()}
 
     return publish, published
+
+
+def test_staged_index_with_an_empty_arm64_version_writes_no_tags(release_promotion):
+    publish, published = release_promotion
+    result = publish(ui_arm64_version="")
+    assert published() == {}
+    assert result.returncode != 0
+    assert "Could not verify CASHPILOT_VERSION=1.2.10 in every scanned image" in result.stdout
 
 
 def test_alias_failure_leaves_every_exact_tag_and_original_digests_can_retry(release_promotion):

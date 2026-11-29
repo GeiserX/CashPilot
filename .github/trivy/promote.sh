@@ -5,26 +5,6 @@ script_dir=$(dirname "${BASH_SOURCE[0]}")
 
 # Auto Release holds its workflow slot across registry reads, tag writes, and
 # read-back. An alias can move before its GitHub Release exists.
-alias_version() {
-	local tag=$1 config current
-	config=$("$script_dir/read-tag.sh" "$tag" '{{json .Image}}' version) || return 1
-	if [[ -z "$config" ]]; then
-		return 0
-	fi
-	# Validate each platform before command substitution can change a raw value.
-	if ! current=$(jq -er '
-		def version:
-			[.config.Env[] | select(startswith("CASHPILOT_VERSION=")) | ltrimstr("CASHPILOT_VERSION=")]
-			| if length == 1 and (.[0] | length > 0 and (test("[^0-9A-Za-z.+-]") | not))
-			  then .[0] else error("invalid CASHPILOT_VERSION") end;
-		if has("config") then [.] else [.[]] end
-		| map(version) | unique | select(length == 1) | .[0]' <<< "$config"); then
-		echo "::error::Could not read the version from $tag" >&2
-		return 1
-	fi
-	printf '%s\n' "$current"
-}
-
 plan_aliases() {
 	local repo=$1 tags=$2 version=$3 exact=$4 digest=$5 tag name current got newer
 	while IFS= read -r tag; do
@@ -38,7 +18,7 @@ plan_aliases() {
 			echo "::error::A stable version is required to move $tag" >&2
 			return 1
 		fi
-		current=$(alias_version "$tag") || return 1
+		current=$("$script_dir/read-version.sh" "$tag") || return 1
 		if [[ "$current" == "$version" ]]; then
 			got=$("$script_dir/read-tag.sh" "$tag" '{{.Manifest.Digest}}' digest) || return 1
 			if [[ "$got" == "$digest" ]]; then
