@@ -785,7 +785,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
             <label for="rent-${cid}" class="sr-only">${t('fleet.row.rent_label')}</label>
             <span class="w-watts"><input id="rent-${cid}" class="power-rent form-input form-input-sm" type="number" min="0" step="any"
                    data-client-id="${cid}" value="${esc(w.rent ?? '')}"
-                   data-rent-currency="${esc(rentCurrency)}"
+                   data-rent-currency="${esc(rentCurrency)}" data-saved-currency="${esc(rentCurrency)}"
                    ${_isOwner ? '' : 'disabled'}
                    placeholder="0"
                    title="${t('fleet.row.rent_tip')}"><span class="unit">${t('fleet.row.rent_unit', { currency: esc(rentCurrency) })}</span></span>
@@ -1448,6 +1448,11 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const currency = document.getElementById('power-currency');
     const raw = (price.value || '').trim();
     const code = (currency.value || '').trim().toUpperCase();
+    // A number field reads "0,25" as "", which must not count as an emptied price.
+    if (price.validity?.badInput) {
+      CP.toast(t('fleet.costs.bad_price'), 'error');
+      return;
+    }
     if (raw === '') {
       // A VPS owner pays no per-kWh price, so a currency alone is saved. An
       // emptied field removes a stored price: keeping it would read the old
@@ -1625,7 +1630,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
       // another tab saved a rent must not undo it with a watts-only save.
       // Clearing the field is a change, so it sends "". A page without the
       // field sends nothing.
-      const rentChanged = Boolean(rent) && rawRent !== (rent.defaultValue || '').trim();
+      // A restored draft can keep the amount and change only the currency.
+      const rentChanged = Boolean(rent) && (rawRent !== (rent.defaultValue || '').trim()
+        || (rawRent !== '' && rent.dataset.rentCurrency !== rent.dataset.savedCurrency));
       if (rentChanged) data[`worker_${id}_rent`] = rawRent;
       // The rent goes with the currency its label showed, so it is stored and
       // read in that unit even if the tariff currency changed since the row loaded.
@@ -1642,7 +1649,10 @@ CASHPILOT_WORKER_NAME=server-name</code>
         // The saved values are now the loaded ones, so a later save sends the
         // rent again only if the user changes it again.
         if (watts) watts.defaultValue = raw;
-        if (rentChanged) rent.defaultValue = rawRent;
+        if (rentChanged) {
+          rent.defaultValue = rawRent;
+          rent.dataset.savedCurrency = rent.dataset.rentCurrency;
+        }
         if (billingChanged) {
           const draft = unmetered.checked;
           unmetered.defaultChecked = billedAtFixedPrice;

@@ -508,10 +508,11 @@ function workerPowerFixture(owner = true, {rentCurrency = null, displayCurrency 
       const checked = /\bchecked\b/.test(billing);
       const rent = markup.match(/class="power-rent[^>]*value="([^"]*)"/)?.[1] ?? '';
       const rentCurrency = markup.match(/class="power-rent[^>]*data-rent-currency="([^"]*)"/)?.[1] ?? '';
+      const savedCurrency = markup.match(/class="power-rent[^>]*data-saved-currency="([^"]*)"/)?.[1] ?? '';
       fields = {
         watts: {value: String(stored.watts), defaultValue: String(stored.watts), dataset: {clientId: stored.client_id}},
         rent: {value: rent, defaultValue: rent, validity: {badInput: false},
-          dataset: {clientId: stored.client_id, rentCurrency}},
+          dataset: {clientId: stored.client_id, rentCurrency, savedCurrency}},
         dedicated: {checked: false},
         unmetered: {checked, defaultChecked: checked, dataset: {clientId: stored.client_id}},
       };
@@ -628,6 +629,16 @@ check('a rent draft keeps its currency across a rebuild', drafting.fields().rent
 await drafting.save();
 check('a rent draft saves in the currency it was typed in', drafting.posts.at(-1).worker_rig_rent_currency === 'GBP',
   JSON.stringify(drafting.posts.at(-1)));
+// The same amount saved by another tab in another currency: the draft's currency still saves.
+const sameAmount = workerPowerFixture(true, {displayCurrency: 'GBP'});
+await sameAmount.refresh();
+sameAmount.fields().rent.value = '9';
+sameAmount.stored.rent = '9';
+sameAmount.stored.rent_currency = 'EUR';
+await sameAmount.refresh();
+await sameAmount.save();
+check('a draft that differs only in currency still saves it', sameAmount.posts.at(-1).worker_rig_rent === '9'
+  && sameAmount.posts.at(-1).worker_rig_rent_currency === 'GBP', JSON.stringify(sameAmount.posts.at(-1)));
 const tariffOwner = workerPowerFixture(true, {rentCurrency: 'EUR', displayCurrency: 'GBP'});
 await tariffOwner.refresh();
 check('a set tariff currency labels the rent', tariffOwner.markup().includes('EUR a month')
@@ -657,10 +668,10 @@ check('a save after that refresh leaves the stored rent', !('worker_rig_rent' in
   && tariffOwner.stored.rent === '50', JSON.stringify(tariffOwner.posts.at(-1)));
 
 // Running costs: a currency alone saves, so a VPS owner can set it with no kWh price.
-function powerSettingsFixture(price, currency, stored = '') {
+function powerSettingsFixture(price, currency, stored = '', badInput = false) {
   const posts = [], toasts = [];
   let reloads = 0;
-  const fields = {'power-price': {value: price, dataset: {stored}}, 'power-currency': {value: currency}};
+  const fields = {'power-price': {value: price, dataset: {stored}, validity: {badInput}}, 'power-currency': {value: currency}};
   const CPstub = {
     api: async (path, options) => { posts.push(options.body.data); return {}; },
     toast: (message, kind) => toasts.push([message, kind]),
@@ -689,6 +700,10 @@ await emptied.save();
 check('emptying a stored price removes it, so the old number is never read in the new currency',
   JSON.stringify(emptied.posts) === '[{"power_currency":"GBP","power_price_per_kwh":"","electricity_price_per_kwh":""}]'
   && emptied.toasts[0]?.[0] === t('fleet.costs.price_cleared'), JSON.stringify({posts: emptied.posts, toasts: emptied.toasts}));
+const malformed = powerSettingsFixture('', 'gbp', '0.25', true);
+await malformed.save();
+check('a malformed price is refused, never taken as an emptied price', malformed.posts.length === 0
+  && malformed.toasts[0]?.[0] === t('fleet.costs.bad_price'), JSON.stringify({posts: malformed.posts, toasts: malformed.toasts}));
 check('a currency-only save with no stored price says to enter one',
   currencyOnly.toasts[0]?.[0] === t('fleet.costs.currency_saved'), JSON.stringify(currencyOnly.toasts));
 
