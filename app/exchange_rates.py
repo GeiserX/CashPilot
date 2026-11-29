@@ -53,6 +53,12 @@ CRYPTO_IDS: dict[str, str] = {
     "PRL": "pearl-2",
     # Quantus mined by KRig, also credited in BTC on the Kryptex account.
     "QTC": "quantus",
+    # GPU coins mined on Kryptex Pool with SRBMiner-Multi. Ravencoin, Ergo and
+    # Xelis are credited in BTC on the Kryptex account; Quai is paid to a wallet.
+    "RVN": "ravencoin",
+    "ERG": "ergo",
+    "XEL": "xelis",
+    "QUAI": "quai-network",
     # Coins unMineable pays out that are not already listed above. Any other
     # coin is still tracked, in its own units, without a price.
     "BNB": "binancecoin",

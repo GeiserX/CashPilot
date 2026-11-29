@@ -2596,3 +2596,336 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "आप अपने नाम से पहचान बताए बिना एक सार्वजनिक Monero पते से माइन कर सकते हैं।"
   source: "752cbb728aac"
+kryptex-ravencoin.description:
+  text: "एक NVIDIA GPU पर SRBMiner-Multi से Ravencoin माइन करें। Kryptex इनाम को Bitcoin में बदलता है और आपके निकासी का अनुरोध करने तक बैलेंस आपके खाते में रखता है।"
+  source: "aed70a2ef830"
+kryptex-ravencoin.short_description:
+  text: "NVIDIA GPU पर Ravencoin माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
+  source: "09d3359cae26"
+kryptex-ravencoin.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex खाते का ईमेल"
+  source: "5859b93a0ff5"
+kryptex-ravencoin.docker.env.WORKER_NAME.label:
+  text: "वर्कर का नाम"
+  source: "73f1a739a9a5"
+kryptex-ravencoin.docker.env.KRYPTEX_EMAIL.description:
+  text: "आपके Kryptex खाते का सत्यापित ईमेल।"
+  source: "3809c99ec5ff"
+kryptex-ravencoin.docker.env.WORKER_NAME.description:
+  text: "अपने Kryptex खाते में हर मशीन को एक अलग नाम दें।"
+  source: "277ed1b0adb3"
+kryptex-ravencoin.docker.runtime_reason:
+  text: "gVisor इसे GPU तक पहुँच नहीं दे सकता।"
+  source: "302a2b5c988f"
+kryptex-ravencoin.payment.minimum_payout:
+  text: "Lightning से 0.00001 BTC (दूसरे तरीकों में अलग-अलग)"
+  source: "134616d8ae98"
+kryptex-ravencoin.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+kryptex-ravencoin.cashout.notes:
+  text: "Kryptex Ravencoin इनाम को BTC में बदलता है और बैलेंस आपके खाते में रखता है। Kryptex पर निकासी का अनुरोध करें। हर तरीके की अपनी न्यूनतम राशि और शुल्क है। Bitcoin Lightning के लिए न्यूनतम 0.00001 BTC है।"
+  source: "587778878378"
+kryptex-ravencoin.payout.notes:
+  text: "आपके निकालने तक Kryptex बदला हुआ Bitcoin आपके खाते में रखता है।"
+  source: "662740464ed7"
+kryptex-ravencoin.referral.bonus.referrer:
+  text: "रेफ़र किए गए उपयोगकर्ताओं से Kryptex की पूल आय का 20%"
+  source: "de0f80ea1cd2"
+kryptex-ravencoin.requirements.note:
+  text: "Linux amd64, एक NVIDIA GPU और NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-ravencoin.requirements.hosting_note:
+  text: "यह मशीन होस्टिंग कनेक्शन बताती है। माइनिंग से पहले अपने प्रदाता की शर्तें जाँचें। कुछ प्रदाता, जिनमें Hetzner Cloud भी है, इसे मना करते हैं। मुनाफ़े के अनुमान पर भरोसा करने से पहले अपनी असली बिजली लागत जाँचें।"
+  source: "8896f33e3cc8"
+kryptex-ravencoin.mining.pool_fee_note:
+  text: "Kryptex Pool पर SRBMiner-Multi 0.85% माइनर शुल्क लेता है। Kryptex एक अलग 1% Ravencoin PPS+ पूल शुल्क बताता है। निकासी शुल्क तरीके के अनुसार बदलता है।"
+  source: "f4c4700fce17"
+kryptex-ravencoin.disclosure.sells:
+  text: "कंप्यूट"
+  source: "b04a12f6483e"
+kryptex-ravencoin.disclosure.third_party_traffic:
+  text: "नहीं। SRBMiner-Multi माइनिंग का काम Kryptex Pool को भेजता है।"
+  source: "caefaf3bd998"
+kryptex-ravencoin.disclosure.data_collected:
+  text: "Kryptex आपके खाते का ईमेल, वर्कर का नाम, हैशरेट और IP पता देखता है।"
+  source: "0a932e1163a6"
+kryptex-ravencoin.disclosure.isp_risk:
+  text: "कुछ नेटवर्क और DNS रिज़ॉल्वर माइनिंग पूल कनेक्शन ब्लॉक करते हैं।"
+  source: "6e2ea365730d"
+kryptex-ravencoin.disclosure.account_rules:
+  text: "अपने Kryptex खाते में माइन करने से पहले उसका ईमेल सत्यापित करें।"
+  source: "1990183a5b00"
+kryptex-ravencoin.rating.cons.0.text:
+  text: "Kryptex निष्क्रिय खातों को छह महीने पर निलंबित और एक साल पर हटा सकता है।"
+  source: "1a40d04b07ad"
+kryptex-ravencoin.rating.cons.1.text:
+  text: "निकासी की न्यूनतम राशि और शुल्क तरीके के अनुसार बदलते हैं।"
+  source: "05d8f85527c7"
+kryptex-ravencoin.rating.cons.2.text:
+  text: "Kryptex पूल शुल्क के रूप में Ravencoin इनाम का 1% रखता है।"
+  source: "857378dfa282"
+kryptex-ravencoin.rating.cons.3.text:
+  text: "SRBMiner-Multi Ravencoin पर हैशिंग समय का 0.85% माइनर शुल्क के रूप में रखता है।"
+  source: "31e8d06e097f"
+kryptex-ravencoin.rating.cons.4.text:
+  text: "माइनर क्लोज़्ड सोर्स है, इसलिए इसके डेवलपर के अलावा कोई ऑडिट नहीं कर सकता कि यह क्या चलाता है।"
+  source: "b2aef0ab418e"
+kryptex-ravencoin.rating.cons.5.text:
+  text: "कुछ होस्टिंग प्रदाता क्रिप्टोकरेंसी माइनिंग मना करते हैं।"
+  source: "75c328007375"
+kryptex-ravencoin.rating.pros.0.text:
+  text: "माइनर पूल को काम भेजता है और किसी और का ट्रैफ़िक रिले नहीं करता।"
+  source: "148c3c69025e"
+kryptex-ravencoin.rating.pros.1.text:
+  text: "SRBMiner-Multi, Kryptex Pool को Ravencoin शेयर भेजने के लिए एक प्रकाशित TLS एंडपॉइंट इस्तेमाल करता है।"
+  source: "ce52ca150444"
+kryptex-ergo.description:
+  text: "एक NVIDIA GPU पर SRBMiner-Multi से Ergo माइन करें। Kryptex इनाम को Bitcoin में बदलता है और आपके निकासी का अनुरोध करने तक बैलेंस आपके खाते में रखता है।"
+  source: "c7f13ec45d51"
+kryptex-ergo.short_description:
+  text: "NVIDIA GPU पर Ergo माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
+  source: "2b692992d0f5"
+kryptex-ergo.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex खाते का ईमेल"
+  source: "5859b93a0ff5"
+kryptex-ergo.docker.env.WORKER_NAME.label:
+  text: "वर्कर का नाम"
+  source: "73f1a739a9a5"
+kryptex-ergo.docker.env.KRYPTEX_EMAIL.description:
+  text: "आपके Kryptex खाते का सत्यापित ईमेल।"
+  source: "3809c99ec5ff"
+kryptex-ergo.docker.env.WORKER_NAME.description:
+  text: "अपने Kryptex खाते में हर मशीन को एक अलग नाम दें।"
+  source: "277ed1b0adb3"
+kryptex-ergo.docker.runtime_reason:
+  text: "gVisor इसे GPU तक पहुँच नहीं दे सकता।"
+  source: "302a2b5c988f"
+kryptex-ergo.payment.minimum_payout:
+  text: "Lightning से 0.00001 BTC (दूसरे तरीकों में अलग-अलग)"
+  source: "134616d8ae98"
+kryptex-ergo.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+kryptex-ergo.cashout.notes:
+  text: "Kryptex Ergo इनाम को BTC में बदलता है और बैलेंस आपके खाते में रखता है। Kryptex पर निकासी का अनुरोध करें। हर तरीके की अपनी न्यूनतम राशि और शुल्क है। Bitcoin Lightning के लिए न्यूनतम 0.00001 BTC है।"
+  source: "42954bde4884"
+kryptex-ergo.payout.notes:
+  text: "आपके निकालने तक Kryptex बदला हुआ Bitcoin आपके खाते में रखता है।"
+  source: "662740464ed7"
+kryptex-ergo.referral.bonus.referrer:
+  text: "रेफ़र किए गए उपयोगकर्ताओं से Kryptex की पूल आय का 20%"
+  source: "de0f80ea1cd2"
+kryptex-ergo.requirements.note:
+  text: "Linux amd64, एक NVIDIA GPU और NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-ergo.requirements.hosting_note:
+  text: "यह मशीन होस्टिंग कनेक्शन बताती है। माइनिंग से पहले अपने प्रदाता की शर्तें जाँचें। कुछ प्रदाता, जिनमें Hetzner Cloud भी है, इसे मना करते हैं। मुनाफ़े के अनुमान पर भरोसा करने से पहले अपनी असली बिजली लागत जाँचें।"
+  source: "8896f33e3cc8"
+kryptex-ergo.mining.pool_fee_note:
+  text: "Kryptex Pool पर SRBMiner-Multi 1% माइनर शुल्क लेता है। Kryptex एक अलग 1% Ergo PPS+ पूल शुल्क बताता है। निकासी शुल्क तरीके के अनुसार बदलता है।"
+  source: "2a7fe44a6e3e"
+kryptex-ergo.disclosure.sells:
+  text: "कंप्यूट"
+  source: "b04a12f6483e"
+kryptex-ergo.disclosure.third_party_traffic:
+  text: "नहीं। SRBMiner-Multi माइनिंग का काम Kryptex Pool को भेजता है।"
+  source: "caefaf3bd998"
+kryptex-ergo.disclosure.data_collected:
+  text: "Kryptex आपके खाते का ईमेल, वर्कर का नाम, हैशरेट और IP पता देखता है।"
+  source: "0a932e1163a6"
+kryptex-ergo.disclosure.isp_risk:
+  text: "कुछ नेटवर्क और DNS रिज़ॉल्वर माइनिंग पूल कनेक्शन ब्लॉक करते हैं।"
+  source: "6e2ea365730d"
+kryptex-ergo.disclosure.account_rules:
+  text: "अपने Kryptex खाते में माइन करने से पहले उसका ईमेल सत्यापित करें।"
+  source: "1990183a5b00"
+kryptex-ergo.rating.cons.0.text:
+  text: "Kryptex निष्क्रिय खातों को छह महीने पर निलंबित और एक साल पर हटा सकता है।"
+  source: "1a40d04b07ad"
+kryptex-ergo.rating.cons.1.text:
+  text: "निकासी की न्यूनतम राशि और शुल्क तरीके के अनुसार बदलते हैं।"
+  source: "05d8f85527c7"
+kryptex-ergo.rating.cons.2.text:
+  text: "Kryptex पूल शुल्क के रूप में Ergo इनाम का 1% रखता है।"
+  source: "aa02a55aa7ac"
+kryptex-ergo.rating.cons.3.text:
+  text: "SRBMiner-Multi Ergo पर हैशिंग समय का 1% माइनर शुल्क के रूप में रखता है।"
+  source: "e0d15b5c46dc"
+kryptex-ergo.rating.cons.4.text:
+  text: "माइनर क्लोज़्ड सोर्स है, इसलिए इसके डेवलपर के अलावा कोई ऑडिट नहीं कर सकता कि यह क्या चलाता है।"
+  source: "b2aef0ab418e"
+kryptex-ergo.rating.cons.5.text:
+  text: "कुछ होस्टिंग प्रदाता क्रिप्टोकरेंसी माइनिंग मना करते हैं।"
+  source: "75c328007375"
+kryptex-ergo.rating.pros.0.text:
+  text: "माइनर पूल को काम भेजता है और किसी और का ट्रैफ़िक रिले नहीं करता।"
+  source: "148c3c69025e"
+kryptex-ergo.rating.pros.1.text:
+  text: "SRBMiner-Multi, Kryptex Pool को Ergo शेयर भेजने के लिए एक प्रकाशित TLS एंडपॉइंट इस्तेमाल करता है।"
+  source: "cb618f34e2c6"
+kryptex-xelis.description:
+  text: "एक NVIDIA GPU पर SRBMiner-Multi से Xelis माइन करें। Kryptex इनाम को Bitcoin में बदलता है और आपके निकासी का अनुरोध करने तक बैलेंस आपके खाते में रखता है।"
+  source: "2a4989eb721b"
+kryptex-xelis.short_description:
+  text: "NVIDIA GPU पर Xelis माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
+  source: "81a212d8759e"
+kryptex-xelis.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex खाते का ईमेल"
+  source: "5859b93a0ff5"
+kryptex-xelis.docker.env.WORKER_NAME.label:
+  text: "वर्कर का नाम"
+  source: "73f1a739a9a5"
+kryptex-xelis.docker.env.KRYPTEX_EMAIL.description:
+  text: "आपके Kryptex खाते का सत्यापित ईमेल।"
+  source: "3809c99ec5ff"
+kryptex-xelis.docker.env.WORKER_NAME.description:
+  text: "अपने Kryptex खाते में हर मशीन को एक अलग नाम दें।"
+  source: "277ed1b0adb3"
+kryptex-xelis.docker.runtime_reason:
+  text: "gVisor इसे GPU तक पहुँच नहीं दे सकता।"
+  source: "302a2b5c988f"
+kryptex-xelis.payment.minimum_payout:
+  text: "Lightning से 0.00001 BTC (दूसरे तरीकों में अलग-अलग)"
+  source: "134616d8ae98"
+kryptex-xelis.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+kryptex-xelis.cashout.notes:
+  text: "Kryptex Xelis इनाम को BTC में बदलता है और बैलेंस आपके खाते में रखता है। Kryptex पर निकासी का अनुरोध करें। हर तरीके की अपनी न्यूनतम राशि और शुल्क है। Bitcoin Lightning के लिए न्यूनतम 0.00001 BTC है।"
+  source: "81501f8ec9b8"
+kryptex-xelis.payout.notes:
+  text: "आपके निकालने तक Kryptex बदला हुआ Bitcoin आपके खाते में रखता है।"
+  source: "662740464ed7"
+kryptex-xelis.referral.bonus.referrer:
+  text: "रेफ़र किए गए उपयोगकर्ताओं से Kryptex की पूल आय का 20%"
+  source: "de0f80ea1cd2"
+kryptex-xelis.requirements.note:
+  text: "Linux amd64, एक NVIDIA GPU और NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-xelis.requirements.hosting_note:
+  text: "यह मशीन होस्टिंग कनेक्शन बताती है। माइनिंग से पहले अपने प्रदाता की शर्तें जाँचें। कुछ प्रदाता, जिनमें Hetzner Cloud भी है, इसे मना करते हैं। मुनाफ़े के अनुमान पर भरोसा करने से पहले अपनी असली बिजली लागत जाँचें।"
+  source: "8896f33e3cc8"
+kryptex-xelis.mining.pool_fee_note:
+  text: "Kryptex Pool पर SRBMiner-Multi 1.5% माइनर शुल्क लेता है। Kryptex एक अलग 1% Xelis PROP पूल शुल्क बताता है। निकासी शुल्क तरीके के अनुसार बदलता है।"
+  source: "27137117931e"
+kryptex-xelis.disclosure.sells:
+  text: "कंप्यूट"
+  source: "b04a12f6483e"
+kryptex-xelis.disclosure.third_party_traffic:
+  text: "नहीं। SRBMiner-Multi माइनिंग का काम Kryptex Pool को भेजता है।"
+  source: "caefaf3bd998"
+kryptex-xelis.disclosure.data_collected:
+  text: "Kryptex आपके खाते का ईमेल, वर्कर का नाम, हैशरेट और IP पता देखता है।"
+  source: "0a932e1163a6"
+kryptex-xelis.disclosure.isp_risk:
+  text: "कुछ नेटवर्क और DNS रिज़ॉल्वर माइनिंग पूल कनेक्शन ब्लॉक करते हैं।"
+  source: "6e2ea365730d"
+kryptex-xelis.disclosure.account_rules:
+  text: "अपने Kryptex खाते में माइन करने से पहले उसका ईमेल सत्यापित करें।"
+  source: "1990183a5b00"
+kryptex-xelis.rating.cons.0.text:
+  text: "Kryptex निष्क्रिय खातों को छह महीने पर निलंबित और एक साल पर हटा सकता है।"
+  source: "1a40d04b07ad"
+kryptex-xelis.rating.cons.1.text:
+  text: "निकासी की न्यूनतम राशि और शुल्क तरीके के अनुसार बदलते हैं।"
+  source: "05d8f85527c7"
+kryptex-xelis.rating.cons.2.text:
+  text: "Kryptex पूल शुल्क के रूप में Xelis इनाम का 1% रखता है।"
+  source: "799081c0bca8"
+kryptex-xelis.rating.cons.3.text:
+  text: "SRBMiner-Multi Xelis पर हैशिंग समय का 1.5% माइनर शुल्क के रूप में रखता है।"
+  source: "171b999e0a89"
+kryptex-xelis.rating.cons.4.text:
+  text: "माइनर क्लोज़्ड सोर्स है, इसलिए इसके डेवलपर के अलावा कोई ऑडिट नहीं कर सकता कि यह क्या चलाता है।"
+  source: "b2aef0ab418e"
+kryptex-xelis.rating.cons.5.text:
+  text: "कुछ होस्टिंग प्रदाता क्रिप्टोकरेंसी माइनिंग मना करते हैं।"
+  source: "75c328007375"
+kryptex-xelis.rating.pros.0.text:
+  text: "माइनर पूल को काम भेजता है और किसी और का ट्रैफ़िक रिले नहीं करता।"
+  source: "148c3c69025e"
+kryptex-xelis.rating.pros.1.text:
+  text: "SRBMiner-Multi, Kryptex Pool को Xelis शेयर भेजने के लिए एक प्रकाशित TLS एंडपॉइंट इस्तेमाल करता है।"
+  source: "c9aebb425a50"
+kryptex-quai.description:
+  text: "एक NVIDIA GPU पर SRBMiner-Multi से Quai माइन करें। Kryptex Pool अभी Quai को Bitcoin में नहीं बदलता, इसलिए आप अपने Quai वॉलेट में माइन करते हैं और पूल वहीं भुगतान करता है।"
+  source: "ab50cd0e5b11"
+kryptex-quai.short_description:
+  text: "NVIDIA GPU पर Quai माइन करें, भुगतान आपके Quai वॉलेट में"
+  source: "2f0f0e5d77ce"
+kryptex-quai.docker.env.WALLET.label:
+  text: "Quai पता"
+  source: "919c369486d7"
+kryptex-quai.docker.env.WORKER_NAME.label:
+  text: "वर्कर का नाम"
+  source: "73f1a739a9a5"
+kryptex-quai.docker.env.WALLET.description:
+  text: "आपका सार्वजनिक Quai पता (0x...), उदाहरण के लिए Pelagus Wallet से।"
+  source: "79f92de9c6a9"
+kryptex-quai.docker.runtime_reason:
+  text: "gVisor इसे GPU तक पहुँच नहीं दे सकता।"
+  source: "302a2b5c988f"
+kryptex-quai.payment.minimum_payout:
+  text: "100 QUAI"
+  source: "82fc9faed300"
+kryptex-quai.payment.frequency:
+  text: "पूल की सीमा पूरी होने पर"
+  source: "6c6d28b5c7e0"
+kryptex-quai.cashout.notes:
+  text: "आपका बैलेंस 100 QUAI होने पर Kryptex आपके Quai पते पर भुगतान करता है। Quai ब्लॉक की पुष्टि में लगभग दो हफ़्ते लगते हैं, और पूल केवल पुष्ट सिक्कों का भुगतान करता है।"
+  source: "7315c59a8702"
+kryptex-quai.referral.bonus.referrer:
+  text: "रेफ़र किए गए उपयोगकर्ताओं से Kryptex की पूल आय का 20%"
+  source: "de0f80ea1cd2"
+kryptex-quai.requirements.note:
+  text: "Linux amd64, एक NVIDIA GPU और NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-quai.requirements.hosting_note:
+  text: "यह मशीन होस्टिंग कनेक्शन बताती है। माइनिंग से पहले अपने प्रदाता की शर्तें जाँचें। कुछ प्रदाता, जिनमें Hetzner Cloud भी है, इसे मना करते हैं। मुनाफ़े के अनुमान पर भरोसा करने से पहले अपनी असली बिजली लागत जाँचें।"
+  source: "8896f33e3cc8"
+kryptex-quai.mining.pool_fee_note:
+  text: "Kryptex Pool पर SRBMiner-Multi 0.85% माइनर शुल्क लेता है। Kryptex अलग से 1% Quai PROP पूल शुल्क बताता है। यह 100 QUAI से भुगतान करता है।"
+  source: "47394256cab4"
+kryptex-quai.disclosure.sells:
+  text: "कंप्यूट"
+  source: "b04a12f6483e"
+kryptex-quai.disclosure.third_party_traffic:
+  text: "नहीं। SRBMiner-Multi माइनिंग का काम Kryptex Pool को भेजता है।"
+  source: "caefaf3bd998"
+kryptex-quai.disclosure.data_collected:
+  text: "Kryptex आपका Quai पता, वर्कर का नाम, हैशरेट और IP पता देखता है। पहली बार शुरू होने पर माइनर GitHub से डाउनलोड होता है।"
+  source: "377f9d0ece5b"
+kryptex-quai.disclosure.isp_risk:
+  text: "कुछ नेटवर्क और DNS रिज़ॉल्वर माइनिंग पूल कनेक्शन ब्लॉक करते हैं।"
+  source: "6e2ea365730d"
+kryptex-quai.disclosure.account_rules:
+  text: "आप एक सार्वजनिक Quai पते पर माइन करते हैं। Kryptex खाते की ज़रूरत नहीं है।"
+  source: "876a01d49b00"
+kryptex-quai.rating.cons.0.text:
+  text: "Kryptex अभी Quai को Bitcoin में नहीं बदलता, इसलिए आपको Quai वॉलेट चाहिए।"
+  source: "4661b65a1d00"
+kryptex-quai.rating.cons.1.text:
+  text: "Quai ब्लॉक की पुष्टि में लगभग दो हफ़्ते लगते हैं, और Kryptex केवल पुष्ट सिक्कों का भुगतान करता है।"
+  source: "24e2c05d46d1"
+kryptex-quai.rating.cons.2.text:
+  text: "Kryptex पूल शुल्क के रूप में Quai इनाम का 1% रखता है।"
+  source: "7b870dc66806"
+kryptex-quai.rating.cons.3.text:
+  text: "SRBMiner-Multi Quai पर हैशिंग समय का 0.85% माइनर शुल्क के रूप में रखता है।"
+  source: "dc93579a4936"
+kryptex-quai.rating.cons.4.text:
+  text: "माइनर क्लोज़्ड सोर्स है, इसलिए इसके डेवलपर के अलावा कोई ऑडिट नहीं कर सकता कि यह क्या चलाता है।"
+  source: "b2aef0ab418e"
+kryptex-quai.rating.cons.5.text:
+  text: "कुछ होस्टिंग प्रदाता क्रिप्टोकरेंसी माइनिंग मना करते हैं।"
+  source: "75c328007375"
+kryptex-quai.rating.pros.0.text:
+  text: "माइनर पूल को काम भेजता है और किसी और का ट्रैफ़िक रिले नहीं करता।"
+  source: "148c3c69025e"
+kryptex-quai.rating.pros.1.text:
+  text: "SRBMiner-Multi, Kryptex Pool को Quai शेयर भेजने के लिए एक प्रकाशित TLS एंडपॉइंट इस्तेमाल करता है।"
+  source: "11b7372a7a29"
+kryptex-quai.rating.pros.2.text:
+  text: "आप Kryptex Pool पर सार्वजनिक पते से, बिना खाते के, Quai माइन कर सकते हैं।"
+  source: "1ab16d0737e0"

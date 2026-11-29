@@ -264,7 +264,15 @@ class TestEarner:
         assert "UDP" in outcome("mysterium", "socks5")[0]
         for slug in ("storj", "sia-hostd", "anyone-protocol"):
             assert "published port" in outcome(slug)[0], slug
-        for slug in ("kryptex-pearl", "kryptex-quantus", "srbminer-multi"):
+        for slug in (
+            "kryptex-ergo",
+            "kryptex-pearl",
+            "kryptex-quai",
+            "kryptex-quantus",
+            "kryptex-ravencoin",
+            "kryptex-xelis",
+            "srbminer-multi",
+        ):
             assert "GPU" in outcome(slug)[0], slug
         assert "host" in proxies.refusal(catalog.get_service("presearch"))
         assert proxies.refusal(catalog.get_service("presearch"), routed=True) is None
