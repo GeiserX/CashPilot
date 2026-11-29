@@ -164,6 +164,21 @@ def test_manual_and_reusable_builds_share_the_digest_gate():
         assert "linux/amd64 linux/arm64" in scan["run"]
 
 
+def test_retried_builds_keep_the_set_id_from_version_resolution(tmp_path):
+    jobs = workflow("build")["jobs"]
+    for job in ("build-ui", "build-worker", "build-tunnel"):
+        build = next(step for step in jobs[job]["steps"] if step.get("id") == "build")
+        assert build["with"]["labels"] == "io.cashpilot.build-run=${{ needs.resolve-tags.outputs.build_run }}"
+
+    resolve = jobs["resolve-tags"]
+    assert resolve["outputs"]["build_run"] == "${{ steps.build-run.outputs.id }}"
+    identify = next(step["run"] for step in resolve["steps"] if step.get("id") == "build-run")
+    outputs = tmp_path / "outputs"
+    result = run(tmp_path, identify, GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="1", GITHUB_OUTPUT=str(outputs))
+    assert result.returncode == 0, result.stderr
+    assert outputs.read_text() == "id=123-1\n"
+
+
 def stub(tmp_path, name, script):
     path = tmp_path / name
     path.write_text("#!/usr/bin/env bash\n" + script)

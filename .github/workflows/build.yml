@@ -45,6 +45,7 @@ jobs:
       worker_tags: ${{ steps.tags.outputs.worker_tags }}
       tunnel_tags: ${{ steps.tags.outputs.tunnel_tags }}
       version: ${{ steps.tags.outputs.version }}
+      build_run: ${{ steps.build-run.outputs.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: inputs.version != ''
@@ -92,6 +93,9 @@ jobs:
             echo "$WORKER"
             echo "EOF"
           } >> "$GITHUB_OUTPUT"
+      # Re-running an image job preserves the successful resolver's outputs.
+      - id: build-run
+        run: printf 'id=%s-%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
 
   lint:
     runs-on: ubuntu-latest
@@ -134,7 +138,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
-          labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
+          labels: io.cashpilot.build-run=${{ needs.resolve-tags.outputs.build_run }}
           outputs: type=image,name=drumsergio/cashpilot,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=ui
           cache-to: type=gha,mode=max,scope=ui
@@ -170,7 +174,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
-          labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
+          labels: io.cashpilot.build-run=${{ needs.resolve-tags.outputs.build_run }}
           outputs: type=image,name=drumsergio/cashpilot-worker,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=worker
           cache-to: type=gha,mode=max,scope=worker
@@ -209,7 +213,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             CASHPILOT_VERSION=${{ needs.resolve-tags.outputs.version }}
-          labels: io.cashpilot.build-run=${{ github.run_id }}-${{ github.run_attempt }}
+          labels: io.cashpilot.build-run=${{ needs.resolve-tags.outputs.build_run }}
           outputs: type=image,name=drumsergio/cashpilot-tunnel,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=tunnel
           cache-to: type=gha,mode=max,scope=tunnel

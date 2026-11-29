@@ -131,7 +131,7 @@ while (( $# )); do
 	fi
 done
 
-# A partial version can only take new digests from the original build attempt.
+# A partial version can only take new digests from the original build set.
 # The label is in the scanned images. Promotion copies the index as-is.
 if [[ -n "${existing_refs[0]:-}" && -n "${new_refs[0]:-}" ]]; then
 	expected=$(build_run "${existing_refs[0]}")
