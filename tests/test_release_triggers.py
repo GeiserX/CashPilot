@@ -460,17 +460,13 @@ class TestReleasesAreBatched:
         doc, _on = self._doc()
         assert doc["jobs"]["pending"]["if"] == "github.ref == 'refs/heads/main'"
         # Every later job hangs off pending, so a skipped pending skips them all.
-        assert doc["jobs"]["ci"]["needs"] == "pending" and doc["jobs"]["scan"]["needs"] == "pending"
-        assert doc["jobs"]["release"]["needs"] == ["ci", "scan"]
+        assert doc["jobs"]["ci"]["needs"] == "pending"
+        assert doc["jobs"]["release"]["needs"] == "ci"
 
     def test_a_day_with_nothing_to_release_stops_before_the_suite(self):
         doc, _on = self._doc()
         ci = doc["jobs"]["ci"]
         assert ci["needs"] == "pending" and "needs.pending.outputs.any == 'true'" in ci["if"]
-        # The Trivy gate (trivy.yml) stops on the same answer, before it builds anything.
-        scan = doc["jobs"]["scan"]
-        assert scan["needs"] == "pending" and "needs.pending.outputs.any == 'true'" in scan["if"]
-        assert doc["jobs"]["release"]["needs"] == ["ci", "scan"]
 
     def test_the_pending_check_can_say_yes_and_no(self, tmp_path):
         doc, _on = self._doc()

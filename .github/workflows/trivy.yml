@@ -1,18 +1,9 @@
 name: Trivy
 
-# Two jobs:
-#
-# - gate (pull requests, main, and every release before it pushes): builds
-#   the CashPilot, worker and tunnel images from this commit, for amd64 and
-#   arm64 as build.yml publishes them, and fails on any CRITICAL vulnerability
-#   that has a fix. Each platform builds on a native runner, so arm64 needs no
-#   emulation. release.yml calls this job and its
-#   "release" job needs it, so an image with a fixable CRITICAL stops the
-#   release before anything is pushed. The path filters list every file the
-#   three Dockerfiles copy in.
-# - published (weekly): scans the newest tag of every image this repository
-#   publishes. New vulnerabilities are found in images that did not change, so
-#   a red weekly run means "rebuild or bump the base".
+# Pull requests and pushes build each image on native amd64 and arm64
+# runners. For releases and manual publishing, build.yml scans the actual
+# image by digest before tagging it. The weekly scan covers the newest
+# published tag of every image and checks every platform in that tag.
 #
 # Both first scan a fixture that must fail (log4j-core 2.14.1, CVE-2021-44228).
 # If it passes, the scanner or its database is broken and a green result below
@@ -61,29 +52,13 @@ on:
   schedule:
     - cron: "11 5 * * 2" # Tuesdays, 05:11 UTC
   workflow_dispatch:
-  # release.yml runs the gate before it builds. A called workflow sees the
-  # caller's event (schedule or workflow_dispatch), so the job is picked by
-  # this input, not by the event.
-  workflow_call:
-    inputs:
-      scope:
-        type: string
-        default: gate
 
 permissions:
   contents: read
 
-env:
-  TRIVY_VERSION: 0.76.2
-  # trivy_0.76.2_Linux-64bit.tar.gz and trivy_0.76.2_Linux-ARM64.tar.gz in the
-  # release's checksums file, whose Sigstore signature we checked when we
-  # pinned this version.
-  TRIVY_SHA256_AMD64: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
-  TRIVY_SHA256_ARM64: ab9d51f86e6a5fb936f605faff6b593ac51bc378fff4d3e8b9d58358b9c367c3
-
 jobs:
   gate:
-    if: inputs.scope == 'gate' || github.event_name == 'pull_request' || github.event_name == 'push'
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -117,7 +92,7 @@ jobs:
         run: trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "local/$IMAGE:ci"
 
   published:
-    if: inputs.scope != 'gate' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -145,15 +120,7 @@ jobs:
         env:
           REPO: ${{ matrix.repo }}
         run: |
+          set -euo pipefail
           tag=$(curl -fsS --retry 3 "https://hub.docker.com/v2/repositories/$REPO/tags?page_size=25&ordering=last_updated" |
-            jq -er '[.results[].name | select(startswith("sha256-") | not)][0]')
-          echo "Scanning $REPO:$tag"
-          platforms=$(docker buildx imagetools inspect "$REPO:$tag" --format '{{ json .Manifest }}' |
-            jq -r '.manifests[]? | select(.platform.os == "linux") | "\(.platform.os)/\(.platform.architecture)\(if .platform.variant then "/" + .platform.variant else "" end)"')
-          [ -n "$platforms" ] || platforms=linux/amd64
-          status=0
-          for platform in $platforms; do
-            echo "== $platform"
-            trivy image --platform "$platform" --severity CRITICAL --ignore-unfixed --exit-code 1 "$REPO:$tag" || status=1
-          done
-          exit "$status"
+            jq -er '[.results[].name | select(startswith("sha256-") | not)][0] | select(length > 0)')
+          .github/trivy/scan.sh "$REPO:$tag"
