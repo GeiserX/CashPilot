@@ -36,7 +36,9 @@ docker:
       label: Quai address
       required: true
       secret: false
-      description: Your public Quai address (0x...), for example from Pelagus Wallet.
+      description: >-
+        Your public Quai address (0x...) on shard Cyprus-1, for example from
+        Pelagus Wallet. Kryptex pays only to Cyprus-1 addresses.
       pattern: '0x[0-9a-fA-F]{40}'
     - key: WORKER_NAME
       label: Worker name

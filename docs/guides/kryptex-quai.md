@@ -13,8 +13,11 @@ If you also mine a coin that Kryptex converts to Bitcoin, you need a
 ## Set up SRBMiner-Multi
 
 1. Create a Quai wallet, for example [Pelagus Wallet](https://www.pelaguswallet.io/),
-   and copy your public Quai address (`0x...`). Never enter a seed phrase or a
-   private key in CashPilot.
+   and select an account on shard Cyprus-1. Kryptex pays only to Cyprus-1
+   addresses. If your account is on another shard, create a Cyprus-1 account
+   first. See [How to create a Quai wallet](https://pool.kryptex.com/ms/articles/quai-wallet-en).
+   Copy the public address of that account (`0x...`). Never enter a seed
+   phrase or a private key in CashPilot.
 2. Set up a Linux amd64 CashPilot worker with an NVIDIA GPU and
    [NVIDIA Container Toolkit](../gpu.md). Check that your card mines Quai
    in the [Kryptex hashrate database](https://pool.kryptex.com/device/gpu?coin=QUAI).

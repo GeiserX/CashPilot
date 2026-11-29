@@ -348,7 +348,7 @@ kryptex-quai.description: "Mine Quai with SRBMiner-Multi on one NVIDIA GPU. Kryp
 kryptex-quai.short_description: "Mine Quai on an NVIDIA GPU, paid to your Quai wallet"
 kryptex-quai.docker.env.WALLET.label: "Quai address"
 kryptex-quai.docker.env.WORKER_NAME.label: "Worker name"
-kryptex-quai.docker.env.WALLET.description: "Your public Quai address (0x...), for example from Pelagus Wallet."
+kryptex-quai.docker.env.WALLET.description: "Your public Quai address (0x...) on shard Cyprus-1, for example from Pelagus Wallet. Kryptex pays only to Cyprus-1 addresses."
 kryptex-quai.docker.runtime_reason: "gVisor cannot pass the GPU through to it."
 kryptex-quai.payment.minimum_payout: "100 QUAI"
 kryptex-quai.payment.frequency: "When the pool threshold is reached"

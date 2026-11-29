@@ -2861,8 +2861,8 @@ kryptex-quai.docker.env.WORKER_NAME.label:
   text: "Pangalan ng worker"
   source: "73f1a739a9a5"
 kryptex-quai.docker.env.WALLET.description:
-  text: "Ang iyong public na Quai address (0x...), halimbawa mula sa Pelagus Wallet."
-  source: "79f92de9c6a9"
+  text: "Ang iyong public na Quai address (0x...) sa shard na Cyprus-1, halimbawa mula sa Pelagus Wallet. Sa mga Cyprus-1 address lang nagbabayad ang Kryptex."
+  source: "d89817942c5b"
 kryptex-quai.docker.runtime_reason:
   text: "Hindi kayang ipasa ng gVisor ang GPU dito."
   source: "302a2b5c988f"
