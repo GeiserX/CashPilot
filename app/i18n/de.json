@@ -5295,6 +5295,10 @@
     "text": "Die Richtlinie des Socket-Proxys ist älter, als dieser Worker ({release}) braucht, daher werden manche Docker-Aufrufe eventuell abgelehnt. Ein Image-Update ändert sie nie: Sie steht in deiner Compose-Datei. Führe dies neben deiner Compose-Datei aus, prüfe den Diff, verwende die neue Datei anstelle deiner und führe dann den zweiten Befehl aus (mit deinem -f, falls du eines nutzt):",
     "source": "b2ee26fdf77a"
   },
+  "app.update.proxy_policy_unraid": {
+    "text": "Die Richtlinie des Socket-Proxys ist älter, als dieser Worker ({release}) sie braucht, daher können einige Docker-Aufrufe abgelehnt werden. Ein Image-Update ändert sie nie: Sie liegt in einer Datei auf dem Host. Führe den ersten Befehl aus, lies, was der zweite zeigt, und führe dann den dritten aus. Trage danach den Fingerabdruck, den der erste Befehl ausgegeben hat, im Feld Proxy policy fingerprint des Workers ein und übernimm die Änderung. Im Unraid-Terminal:",
+    "source": "5fd884335e41"
+  },
   "app.update.pull_patches": {
     "text": "Neueste Patches laden",
     "source": "d8cc9bcb776a"

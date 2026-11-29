@@ -5295,6 +5295,10 @@
     "text": "La política del proxy del socket es más antigua de lo que necesita este worker ({release}), así que algunas llamadas a Docker pueden ser rechazadas. Una actualización de imagen nunca la cambia: está en tu archivo compose. Ejecuta esto junto a tu archivo compose, revisa las diferencias, usa el archivo nuevo en lugar del tuyo y luego ejecuta el segundo comando (con tu -f si usas uno):",
     "source": "b2ee26fdf77a"
   },
+  "app.update.proxy_policy_unraid": {
+    "text": "La política del proxy del socket es más antigua de lo que necesita este worker ({release}), así que algunas llamadas a Docker pueden ser rechazadas. Una actualización de imagen nunca la cambia: está en un archivo del host. Ejecuta el primer comando, lee lo que muestra el segundo y luego ejecuta el tercero. Después pon la huella que imprimió el primer comando en el campo Proxy policy fingerprint del worker y aplica. Desde el terminal de Unraid:",
+    "source": "5fd884335e41"
+  },
   "app.update.pull_patches": {
     "text": "Descargar los parches más recientes",
     "source": "d8cc9bcb776a"

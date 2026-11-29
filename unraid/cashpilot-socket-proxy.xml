@@ -11,13 +11,23 @@
   <Project>https://geiserx.github.io/CashPilot/security-defaults/</Project>
   <Overview>(Install before CashPilot Worker) The Docker socket proxy for CashPilot. It is the only container that holds the Docker socket, read-only. It gives the CashPilot Worker a filtered copy of the socket and refuses every Docker call the worker does not make: a privileged container, a bind of / or of the socket, a capability or device outside the catalog's, swarm, plugins and builds.&#xD;
 [br][br]&#xD;
-[b]Before the first start[/b], write its policy from the Unraid terminal. The policy comes from the worker image, so it matches the worker you run:&#xD;
+[b]Before the first start[/b], write its policy from the Unraid terminal. The policy comes from the worker image, so it matches the worker you run. The command writes sockguard.yaml.new and prints the policy's fingerprint:&#xD;
 [br]&#xD;
-[code]mkdir -p /mnt/user/appdata/cashpilot-socket-proxy &amp;&amp; docker run --rm --network none --entrypoint python drumsergio/cashpilot-worker:latest -c "import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)" &gt; /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml[/code]&#xD;
+[code]mkdir -p /mnt/user/appdata/cashpilot-socket-proxy &amp;&amp; docker run --rm --pull always --network none --entrypoint python drumsergio/cashpilot-worker:latest -c "import sys; from app.socket_policy import policy, digest; sys.stdout.write(policy()); print('Proxy policy fingerprint:', digest(), file=sys.stderr)" &gt; /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new[/code]&#xD;
 [br]&#xD;
-The command prints the policy's fingerprint. Put it in the worker's Proxy policy fingerprint field. Without the file the proxy serves no socket, and the worker cannot reach Docker.&#xD;
+Then move the file into place:&#xD;
+[br]&#xD;
+[code]mv /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml[/code]&#xD;
+[br]&#xD;
+Put the fingerprint in the worker's Proxy policy fingerprint field. Without the file the proxy serves no socket, and the worker cannot reach Docker.&#xD;
 [br][br]&#xD;
-Run the same command again when the worker's status page says that the proxy policy is out of date. Then put the new fingerprint in the worker, and restart this container and the worker.&#xD;
+[b]When the worker's status page says that the proxy policy is out of date[/b], run the same command again. It writes beside the policy in use and never changes it, so an image update cannot widen the policy without you seeing it. Compare the two files and read what changes:&#xD;
+[br]&#xD;
+[code]diff /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml /mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new[/code]&#xD;
+[br]&#xD;
+Then move the new file into place as above, put the new fingerprint in the worker, and restart this container and the worker.&#xD;
+[br][br]&#xD;
+The proxy image is pinned by digest, so the Docker tab shows its update status as not available. CashPilot releases bump the pin.&#xD;
 [br][br]&#xD;
 More info: https://geiserx.github.io/CashPilot/security-defaults/</Overview>
   <Category>Crypto: Tools: Productivity:</Category>
@@ -26,7 +36,7 @@ More info: https://geiserx.github.io/CashPilot/security-defaults/</Overview>
   <TemplateURL>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/cashpilot-socket-proxy.xml</TemplateURL>
   <Icon>https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/images/cashpilot.png</Icon>
   <ExtraSearchTerms>cashpilot docker socket proxy sockguard</ExtraSearchTerms>
-  <Requires>Its policy file, sockguard.yaml, in /mnt/user/appdata/cashpilot-socket-proxy. The Overview has the command that writes it.</Requires>
+  <Requires>Its policy file, sockguard.yaml, in /mnt/user/appdata/cashpilot-socket-proxy. The Overview has the commands that write it.</Requires>
   <Config Name="Docker Socket" Target="/var/run/docker.sock" Default="/var/run/docker.sock" Mode="ro" Description="The host's Docker socket, read-only. Only this container mounts it." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Filtered socket" Target="/run/cashpilot-docker" Default="/var/run/cashpilot-docker" Mode="rw" Description="The folder where the proxy serves the filtered socket. Give the CashPilot Worker the same host folder." Type="Path" Display="always" Required="true" Mask="false"/>
   <Config Name="Policy" Target="/config" Default="/mnt/user/appdata/cashpilot-socket-proxy" Mode="ro" Description="The folder that holds sockguard.yaml, the proxy's policy. The Overview has the command that writes it." Type="Path" Display="always" Required="true" Mask="false"/>

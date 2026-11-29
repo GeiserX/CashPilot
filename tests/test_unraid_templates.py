@@ -104,3 +104,21 @@ def test_the_proxy_reads_its_policy_from_its_policy_folder():
 def test_the_template_url_is_the_docker_templates_copy_on_main(path):
     url = ET.parse(path).getroot().findtext("TemplateURL")
     assert url == f"https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio/{path.name}", url
+
+
+def test_the_policy_command_pulls_and_writes_beside_the_live_policy():
+    """The Overview's command is the one the worker's status page gives, on the latest tag."""
+    overview = _load("cashpilot-socket-proxy.xml").findtext("Overview")
+    folder = orchestrator.UNRAID_POLICY_DIR
+    assert orchestrator.unraid_policy_command("latest") in overview
+    assert "--pull always" in orchestrator.unraid_policy_command("latest")
+    assert f"mv {folder}/sockguard.yaml.new {folder}/sockguard.yaml" in overview
+    assert f"diff {folder}/sockguard.yaml {folder}/sockguard.yaml.new" in overview
+
+
+def test_the_migration_command_pulls_the_image():
+    """A stale local copy of the tag would run an older owner_migrate."""
+    docs = (ROOT / "docs" / "app-stores.md").read_text(encoding="utf-8")
+    block = docs[docs.index("```sh", docs.index("Label what the old worker made")) :]
+    block = block[: block.index("```", 5)]
+    assert "app.owner_migrate" in block and "--pull always" in block

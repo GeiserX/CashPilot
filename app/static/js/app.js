@@ -7574,7 +7574,13 @@ const CP = (() => {
     // The proxy's policy lives in the compose file, which no image update
     // changes; the worker says which release's policy it needs and how to take it.
     const fix = info.proxy_policy_fix;
-    if (fix) {
+    if (fix && fix.kind === 'unraid') {
+      // An Unraid worker has no compose file: its policy is a file the template's command writes.
+      html += `
+      <p class="form-hint text-warn">${escapeHtml(t('app.update.proxy_policy_unraid', { release: fix.release }))}</p>
+      <pre class="mono">${escapeHtml(fix.command)}\n${escapeHtml(fix.recreate)}</pre>
+      <p class="form-hint">${proxyPolicyLink(fix.url)}</p>`;
+    } else if (fix) {
       html += `
       <p class="callout callout-warn">${escapeHtml(t('app.update.proxy_policy', { release: fix.release }))}</p>
       <div class="codebox"><pre>${escapeHtml(fix.command)}\n${escapeHtml(fix.recreate)}</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>${escapeHtml(t('settings.copy'))}</button></div>

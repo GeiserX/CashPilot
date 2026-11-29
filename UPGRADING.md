@@ -824,6 +824,11 @@ migration, and LAN isolation for upgraded installs.
 **What to do.** Follow the three steps below on each host. Coming from before
 1.73, also follow the sections below for your version.
 
+**Unraid.** The templates follow `latest`, so the containers already run 2.0 or
+newer, but a worker installed before the `cashpilot-socket-proxy` template
+still mounts the raw Docker socket. Move it with the steps in
+[App stores](docs/app-stores.md#unraid-community-applications).
+
 #### 1. Back up first
 
 - **The dashboard's `/data`.** `cashpilot.db` holds your earnings history and
