@@ -16,11 +16,21 @@ CashPilot is a self-hosted dashboard for the software that earns from your spare
 
 ![The CashPilot dashboard: the balance first, a short list of what needs attention (an offline box, a stopped container, a balance it could not read, a payout to confirm), which service runs on which box, earnings per day, and the deployed services table](https://raw.githubusercontent.com/GeiserX/CashPilot/main/docs/images/screenshots/dashboard.png)
 
+## Security
+
+CashPilot runs closed-source apps from third parties on your machines, so it starts from the safe side:
+
+- Fences earners off your LAN, the host, your tailnet and cloud metadata with its own nftables table, by default on new installs ([network isolation](https://geiserx.github.io/CashPilot/isolation/)). You can [test the fence](https://geiserx.github.io/CashPilot/isolation-check/) from the dashboard.
+- Keeps the Docker socket away from the worker. In the shipped compose files a socket proxy holds it read-only. The proxy refuses privileged containers, host folders you did not list and every call the worker does not need ([details](https://geiserx.github.io/CashPilot/security-defaults/#docker-socket-proxy)).
+- Drops every capability a service does not declare, and sets `no-new-privileges` and a process limit on every earner.
+- Encrypts every provider login at rest. The dashboard listens on `127.0.0.1` by default, and the first account needs a one-time token from the logs.
+- Sends no telemetry, takes no fee of its own, holds no key on a server and offers no key recovery.
+
+[Security](https://geiserx.github.io/CashPilot/security/) lists what CashPilot never does, and scores it against money4band, income-generator, InternetIncome and earning-machine. The [threat model](https://geiserx.github.io/CashPilot/threat-model/) links each control to the code that enforces it. To report a vulnerability, use a [private advisory](https://github.com/GeiserX/CashPilot/security/advisories/new) ([SECURITY.md](SECURITY.md)).
+
 ## Features
 
 - Starts an earner with one click from the catalog, on x86-64 or ARM: bandwidth sharing, DePIN and storage nodes, and CPU and GPU miners (mining is in beta).
-- Fences earners off your LAN, the host, your tailnet and cloud metadata with its own nftables table, by default on new installs ([network isolation](https://geiserx.github.io/CashPilot/isolation/)).
-- Drops every capability a service does not declare, and caps processes. Compose installs reach Docker only via a socket proxy ([details](https://geiserx.github.io/CashPilot/security-defaults/)).
 - Shows every box in one fleet view (Docker workers, CashPilot Desktop, Android phones), with every figure per box and per service ([fleet](https://geiserx.github.io/CashPilot/fleet/)).
 - Keeps every balance as history in the currency you pick, and counts a balance drop as a payout only after you confirm it.
 - Reminds you before money waiting at a provider expires or a claim window closes, with a push before each deadline ([reminders](https://geiserx.github.io/CashPilot/reminders/)).
