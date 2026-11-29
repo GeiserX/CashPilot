@@ -4,43 +4,43 @@
 # since shows English until it is updated here. To fix a translation, edit
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/es.yml --restamp '<key>'
-2miners-etc.description:
+"2miners-etc.description":
   text: "Sigue el saldo pendiente de Ethereum Classic que 2Miners guarda para tu dirección pública de pago de ETC. Ejecuta tu propio minero y apúntalo al pool. CashPilot lee el saldo y te pide que confirmes los pagos cuando el saldo baja.\n"
   source: "747461faaaff"
-2miners-etc.short_description:
+"2miners-etc.short_description":
   text: "Pool de minería de Ethereum Classic, seguido por tu dirección de pago"
   source: "9a19622426b4"
-2miners-etc.payment.minimum_payout:
+"2miners-etc.payment.minimum_payout":
   text: "0.1 ETC (ajustable)"
   source: "81237ec07067"
-2miners-etc.payment.frequency:
+"2miners-etc.payment.frequency":
   text: "El pool comprueba tu umbral de pago cada dos horas"
   source: "0db320b4148d"
-2miners-etc.cashout.notes:
+"2miners-etc.cashout.notes":
   text: "2Miners paga a tu dirección automáticamente cuando alcanzas el umbral que elegiste. El umbral más bajo para pagos en ETC es 0.1 ETC.\n"
   source: "67ca63927abf"
-2miners-etc.payout.notes:
+"2miners-etc.payout.notes":
   text: "El saldo pendiente se acumula en 2Miners. El saldo de la billetera es una lectura aparte desde Ethereum Classic. Comprueba en tu billetera la cantidad que recibiste antes de confirmar un pago en CashPilot.\n"
   source: "72e95aebfc18"
-2miners-etc.collector.credential_hint:
+"2miners-etc.collector.credential_hint":
   text: "Introduce la dirección pública de pago de Ethereum Classic que usa tu minero en 2Miners, que empieza por <b>0x</b>. No incluyas ningún nombre de worker.\n"
   source: "70b5e684377a"
-2miners-etc.requirements.note:
+"2miners-etc.requirements.note":
   text: "Necesita un minero ETCHash apuntado a 2Miners"
   source: "259f94834811"
-2miners-etc.disclosure.sells:
+"2miners-etc.disclosure.sells":
   text: "cómputo"
   source: "b04a12f6483e"
-2miners-etc.disclosure.third_party_traffic:
+"2miners-etc.disclosure.third_party_traffic":
   text: "No. Tu minero envía trabajo de minería al pool."
   source: "2e13888ee2d6"
-2miners-etc.disclosure.data_collected:
+"2miners-etc.disclosure.data_collected":
   text: "El pool usa tu dirección de pago, los nombres de worker que elijas y la dirección IP de tu minero."
   source: "1bae14e78937"
-2miners-etc.disclosure.account_rules:
+"2miners-etc.disclosure.account_rules":
   text: "Cualquiera puede ver las estadísticas por dirección de pago. El pool pide confirmar la IP del worker para cambiar el umbral."
   source: "d2a40ebb0088"
-2miners-etc.rating.cons.0.text:
+"2miners-etc.rating.cons.0.text":
   text: "El pool cobra una comisión del 1% y retiene los pagos hasta que alcanzas tu umbral."
   source: "b47e2ed1a2ed"
 anyone-protocol.description:
@@ -770,11 +770,11 @@ honeygain.rating.pros.2.text:
   text: "La página de prensa de Honeygain dice que se fundó en 2019."
   source: "a3bfbdb33f54"
 idlepay.description:
-  text: "IdlePay paga una tarifa fija por GB por el ancho de banda que transporta tu conexión: $0.10/GB en una conexión doméstica y $0.05/GB en una dirección de centro de datos o VPS. La imagen oficial de Docker se vincula a tu cuenta con una clave de alta y guarda su sesión en un volumen. Solo gana una conexión por IP pública en toda la cuenta. Los pagos son en USDT desde $10, y cada uno se revisa y se envía a mano. IdlePay también vende proxies y un SDK para apps. CashPilot solo ejecuta el cliente de ancho de banda.\n"
-  source: "0dbc13a41add"
+  text: "Aún sin verificar: no hemos encontrado ninguna prueba independiente de que IdlePay pague, la empresa es joven (su dominio es de mayo de 2025) y también vende proxies y un SDK para apps. CashPilot solo ejecuta el cliente de ancho de banda. IdlePay paga una tarifa fija por GB por el ancho de banda que transporta tu conexión: $0.10/GB en una conexión doméstica y $0.05/GB en una dirección de centro de datos o VPS. La imagen oficial de Docker se vincula a tu cuenta con una clave de alta y guarda su sesión en un volumen. Solo gana una conexión por IP pública en toda la cuenta. Los pagos son en USDT desde $10, y cada uno se revisa y se envía a mano.\n"
+  source: "687e81693c85"
 idlepay.short_description:
-  text: "Ancho de banda compartido: tarifa fija por GB, pagos en USDT"
-  source: "e7d9db08ad79"
+  text: "Aún sin verificar. Ancho de banda compartido: tarifa fija por GB, pagos en USDT"
+  source: "f214ea4900eb"
 idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Clave de alta"
   source: "bcc21e9832c3"

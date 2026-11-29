@@ -770,10 +770,10 @@ honeygain.rating.pros.2.text:
   text: "Honeygain のプレスページによると、2019 年に設立されました。"
   source: "a3bfbdb33f54"
 idlepay.description:
-  text: "IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand. IdlePay also sells proxies and an app SDK. CashPilot runs only the bandwidth client.\n"
+  text: "Not verified yet: we have found no independent proof that IdlePay pays out, the company is young (its domain dates from May 2025), and it also sells proxies and an app SDK. CashPilot runs only the bandwidth client. IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand.\n"
   source: "000000000000"
 idlepay.short_description:
-  text: "Bandwidth sharing - fixed per-GB rate, USDT payouts"
+  text: "Not verified yet. Bandwidth sharing - fixed per-GB rate, USDT payouts"
   source: "000000000000"
 idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Enrollment key"
