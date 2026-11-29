@@ -556,6 +556,12 @@ class TestBellRenderer:
         html = _render([DEADLINE], owner=False, write=False)["html"]
         assert "Claim your Acme tokens" in html and "obligationDone" not in html
 
+    def test_the_last_safe_day_is_a_warning(self):
+        last_safe = dict(DEADLINE, stage="d0", days_left=0)
+        out = _render([last_safe])
+        assert out["grey"] == ""  # the last safe day counts in red, as on Desktop
+        assert "notify-item-icon muted" not in out["html"]
+
     def test_the_last_day_says_it_may_be_closed(self):
         last = dict(DEADLINE, stage="closing", days_left=-1)
         out = _render([last])
