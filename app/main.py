@@ -12645,6 +12645,21 @@ def _config_flag(config: dict[str, Any], key: str) -> bool:
     return str(config.get(key, "") or "").strip().lower() in _TRUTHY
 
 
+def _rent_currency(config: dict[str, Any]) -> str | None:
+    """The currency a typed rent is read in, or None when nothing has set it.
+
+    A rent uses the tariff's currency. With no currency saved, a stored tariff
+    price is read as EUR, as api_fleet_economics reads it, so its rent is too.
+    With neither, the Fleet page saves the viewer's display currency with the
+    rent, so a VPS-only owner never has their rent read as EUR by default.
+    """
+    try:
+        has_price = _tariff_price(config) > 0
+    except (TypeError, ValueError):
+        has_price = False
+    return str(config.get("power_currency") or "").upper() or ("EUR" if has_price else None)
+
+
 def _tariff_price(config: dict[str, Any]) -> float:
     """The electricity price per kWh, honouring the legacy key name.
 
@@ -14056,6 +14071,7 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
         w["dedicated"] = _worker_flag(config, w, "dedicated")
         w["unmetered"] = not _worker_is_metered(config, w, si)
         w["rent"] = _worker_rent(config, w)
+        w["rent_currency"] = _rent_currency(config)
         # Whether this worker ever finished the per-worker-key cutover. Without
         # it the only trace was a UI log line once a minute, which nobody reads,
         # so a worker still authenticating with the SHARED key looked identical

@@ -345,6 +345,16 @@ CASHPILOT_WORKER_NAME=server-name</code>
     // em dash says so. Everything else is USD from the API and is rendered in
     // whatever currency the viewer reads in.
     const money = v => (v == null ? '—' : CP.formatCurrency(v));
+    // A rent row's sentence, said again with each amount in the viewer's
+    // currency. The API's own summary carries bare USD figures.
+    const said = m => {
+      const s = m.summary_i18n;
+      if (!s) return m.summary;
+      const params = {...s.params};
+      for (const k of s.money) params[k] = money(params[k]);
+      const tail = s.heat_assumption ? ' ' + t('machine_economics.heat_assumption') : '';
+      return t(s.key, params) + tail; // i18n-keys: machine_economics.rent_no_earnings_read, machine_economics.rent_power_unknown, machine_economics.rent_losing_money, machine_economics.rent_marginal, machine_economics.rent_earns_against
+    };
 
     // The break-even tariff is a price per kWh in the TARIFF's own unit, read
     // against an electricity bill. It is not money to display-convert, so it
@@ -450,13 +460,13 @@ CASHPILOT_WORKER_NAME=server-name</code>
         <div class="economics-row">
           <div>
             <div class="economics-machine">${brk(m.machine)}${device ? ` <small class="muted">${t('fleet.econ.device')}</small>` : ''}</div>
-            <div class="economics-summary">${esc(m.summary)}</div>${breakEven(m)}${expectedLine(m)}${heatLine(m)}${heatForm(m)}
+            <div class="economics-summary">${esc(said(m))}</div>${breakEven(m)}${expectedLine(m)}${heatLine(m)}${heatForm(m)}
           </div>
           <div>
             <div class="economics-figures">
               <span title="${grossLabel}">${money(m.monthly_gross)}</span>${m.monthly_cost == null ? '' : `
               <span class="muted">−</span>
-              <span title="${m.monthly_rent == null ? t('fleet.econ.cost_tip') : t('fleet.econ.cost_rent_tip')}">${money(m.monthly_cost)}</span>${m.heat_credit == null ? '' : `
+              <span title="${m.monthly_rent == null ? t('fleet.econ.cost_tip') : m.billed_per_kwh === false ? t('fleet.econ.cost_rent_only_tip') : m.electricity_unknown ? t('fleet.econ.cost_rent_no_power_tip') : t('fleet.econ.cost_rent_tip')}">${money(m.monthly_cost)}</span>${m.heat_credit == null ? '' : `
               <span class="muted">+</span>
               <span class="econ-heat-credit" title="${t('fleet.econ.heat_tip')}">${money(m.heat_credit)}</span>`}
               <span class="muted">=</span>
@@ -586,6 +596,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
       // or a Desktop sends no docker_available, so only an explicit false counts.
       const dockerLost = isOnline && !isAndroid && sysInfo.device_type !== 'desktop' && sysInfo.docker_available === false;
       const cid = esc(w.client_id || w.id);
+      // The currency the rent is read in. With none set yet, the viewer's
+      // display currency, which the save then stores as the tariff currency.
+      const rentCurrency = w.rent_currency || CP.displayCurrency?.() || 'USD';
       const flags = [
         isAndroid ? flag('plain', '', 'Android') : '',
         globalThis.CPSecureVM ? globalThis.CPSecureVM.flag(w, sysInfo) : '',
@@ -644,9 +657,10 @@ CASHPILOT_WORKER_NAME=server-name</code>
             <label for="rent-${cid}" class="sr-only">${t('fleet.row.rent_label')}</label>
             <span class="w-watts"><input id="rent-${cid}" class="power-rent form-input form-input-sm" type="number" min="0" step="any"
                    data-client-id="${cid}" value="${esc(w.rent ?? '')}"
+                   data-write-currency="${w.rent_currency ? '' : esc(rentCurrency)}"
                    ${_isOwner ? '' : 'disabled'}
                    placeholder="0"
-                   title="${t('fleet.row.rent_tip')}"><span class="unit">${t('fleet.row.rent_unit')}</span></span>
+                   title="${t('fleet.row.rent_tip')}"><span class="unit">${t('fleet.row.rent_unit', { currency: esc(rentCurrency) })}</span></span>
             <label class="w-dedicated">
               <input type="checkbox" class="power-dedicated" data-client-id="${cid}" ${w.dedicated ? 'checked' : ''} ${_isOwner ? '' : 'disabled'}>
               ${t('fleet.row.dedicated')}
@@ -1297,8 +1311,22 @@ CASHPILOT_WORKER_NAME=server-name</code>
     const price = document.getElementById('power-price');
     const currency = document.getElementById('power-currency');
     const raw = (price.value || '').trim();
+    const code = (currency.value || '').trim().toUpperCase();
     if (raw === '') {
-      CP.toast(t('fleet.costs.enter_price'), 'warning');
+      // A VPS owner pays no per-kWh price but still needs a currency for the
+      // rent, so a currency alone is saved. The stored price is left alone.
+      if (!code) {
+        CP.toast(t('fleet.costs.enter_price'), 'warning');
+        return;
+      }
+      try {
+        await CP.api('/api/config', { method: 'POST', body: { data: { power_currency: code } } });
+        CP.toast(t('fleet.costs.currency_saved'), 'success');
+        loadFleet();
+        loadFleetEconomics();
+      } catch (err) {
+        CP.toast(t('fleet.save_failed', { error: err.message }), 'error');
+      }
       return;
     }
     const value = Number(raw);
@@ -1306,11 +1334,10 @@ CASHPILOT_WORKER_NAME=server-name</code>
       CP.toast(t('fleet.costs.bad_price'), 'error');
       return;
     }
-    const code = (currency.value || 'EUR').trim().toUpperCase();
     try {
       await CP.api('/api/config', { method: 'POST', body: { data: {
         power_price_per_kwh: String(value),
-        power_currency: code,
+        power_currency: code || 'EUR',
       } } });
       CP.toast(t('fleet.costs.saved'), 'success');
       loadFleetEconomics();
@@ -1414,7 +1441,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
       }
       const rawRent = (rent?.value || '').trim();
       const rentValue = Number(rawRent);
-      if (rawRent !== '' && (!Number.isFinite(rentValue) || rentValue < 0)) {
+      // A number field reads "12,5" as empty, and posting that would clear
+      // the stored rent. badInput is the only sign of it.
+      if (rent?.validity?.badInput || (rawRent !== '' && (!Number.isFinite(rentValue) || rentValue < 0))) {
         CP.toast(t('fleet.row.bad_rent'), 'error');
         return;
       }
@@ -1430,6 +1459,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
       // field sends nothing.
       const rentChanged = Boolean(rent) && rawRent !== (rent.defaultValue || '').trim();
       if (rentChanged) data[`worker_${id}_rent`] = rawRent;
+      // No tariff currency or price yet: store the currency the field showed.
+      if (rentChanged && rawRent !== '' && rent.dataset.writeCurrency) data.power_currency = rent.dataset.writeCurrency;
       const billingChanged = unmetered && unmetered.checked !== unmetered.defaultChecked;
       const billedAtFixedPrice = unmetered?.checked ?? false;
       if (billingChanged) data[`worker_${id}_unmetered`] = billedAtFixedPrice ? 'true' : 'false';

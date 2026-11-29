@@ -964,7 +964,53 @@ class TestRent:
     def test_an_unknown_tariff_with_rent_gives_no_break_even(self):
         out = me.assess_machine(name="colo", monthly_gross=20.0, watts=100.0, price_per_kwh=None, rent=5.0)
         assert out["verdict"] == me.UNKNOWN
-        assert "break_even_price_per_kwh" not in out
+        assert out["break_even_price_per_kwh"] is None
+
+    def test_a_per_kwh_box_with_no_price_still_counts_its_rent(self):
+        """The typed rent is a known cost even when the electricity is not."""
+        out = me.assess_machine(name="colo", monthly_gross=2.0, watts=100.0, price_per_kwh=None, rent=5.0)
+        assert out["monthly_cost"] == 5.0
+        assert out["monthly_rent"] == 5.0
+        assert out["electricity_unknown"] is True
+        # Electricity only adds to the cost, so a loss on the rent alone is certain.
+        assert out["verdict"] == me.LOSING_MONEY
+        assert out["monthly_net"] == -3.0
+        assert "your electricity price" in out["summary"]
+        assert "3.00 a month more than it earns" in out["summary"]
+        no_draw = me.assess_machine(name="colo", monthly_gross=20.0, watts=None, price_per_kwh=0.2, rent=5.0)
+        assert no_draw["monthly_cost"] == 5.0
+        assert no_draw["verdict"] == me.UNKNOWN
+        assert "power draw" in no_draw["summary"]
+        assert "cannot say yet whether" in no_draw["summary"]
+
+    def test_an_unread_rented_box_gets_no_verdict_and_no_advice(self):
+        """A 0.0 gross that nobody read is no reason to end a rental."""
+        vps = me.assess_machine(
+            name="vps", monthly_gross=0.0, watts=None, price_per_kwh=None, metered=False, rent=6.0, gross_measured=False
+        )
+        colo = me.assess_machine(
+            name="colo", monthly_gross=0.0, watts=100.0, price_per_kwh=0.2, rent=5.0, gross_measured=False
+        )
+        for out in (vps, colo):
+            assert out["verdict"] == me.UNKNOWN
+            assert out["monthly_net"] is None
+            assert "has not read what it earns" in out["summary"]
+            assert "ending the rental" not in out["summary"]
+        assert vps["monthly_cost"] == 6.0
+        assert colo["monthly_cost"] == 19.6
+        assert "14.60 of electricity" in colo["summary"]
+
+    def test_a_rent_row_carries_its_amounts_for_the_page(self):
+        """The page says the sentence again in the viewer's currency, so it needs the numbers."""
+        out = me.assess_machine(name="vps", monthly_gross=4.0, watts=None, price_per_kwh=None, metered=False, rent=6.0)
+        said = out["summary_i18n"]
+        assert said["key"] == "machine_economics.rent_losing_money"
+        assert said["params"]["rent"] == 6.0
+        assert said["params"]["gross"] == 4.0
+        assert said["params"]["net"] == 2.0
+        assert said["params"]["power"] == "none"
+        assert set(said["money"]) == {"gross", "rent", "net"}
+        assert "summary_i18n" not in me.assess_machine(name="home", monthly_gross=10.0, watts=10.0, price_per_kwh=0.2)
 
     def test_a_rent_with_no_exchange_rate_is_unknown_not_free(self):
         out = me.assess_machine(
@@ -979,7 +1025,8 @@ class TestRent:
         out = me.assess_machine(
             name="vps", monthly_gross=4.0, watts=100.0, price_per_kwh=0.2, metered=False, rent=6.0, heat=heat
         )
-        assert out["heat_credit"] == 0.0
+        # None, not 0.0: the page then shows no "0.00 of heat" line.
+        assert out["heat_credit"] is None
         assert out["billed_per_kwh"] is False
 
     def test_the_fleet_total_counts_rent_as_a_known_cost(self):
@@ -1046,3 +1093,14 @@ def test_the_workers_list_returns_the_stored_rent():
     assert main._worker_rent({"worker_c1_rent": " "}, worker) is None
     # Only the client_id key: a numeric client ID can match another row id.
     assert main._worker_rent({"worker_1_rent": "7.5"}, worker) is None
+
+
+def test_the_rent_currency_is_never_eur_by_default():
+    """A VPS-only owner has no price, so EUR would be a guess. The page fills it instead."""
+    from app import main
+
+    assert main._rent_currency({}) is None
+    # A stored price with no currency is read as EUR, so its rent is too.
+    assert main._rent_currency({"power_price_per_kwh": "0.2"}) == "EUR"
+    assert main._rent_currency({"power_currency": "gbp"}) == "GBP"
+    assert main._rent_currency({"power_currency": "USD", "power_price_per_kwh": "0.2"}) == "USD"

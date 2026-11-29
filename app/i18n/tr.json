@@ -7019,6 +7019,10 @@
     "text": "Para birimi",
     "source": "3ac1a9ec4fa7"
   },
+  "fleet.costs.currency_saved": {
+    "text": "Currency saved. Enter a price per kWh to count electricity.",
+    "source": "000000000000"
+  },
   "fleet.costs.enter_price": {
     "text": "Önce kWh başına fiyatınızı girin",
     "source": "8524d85ef52d"
@@ -7058,6 +7062,14 @@
   "fleet.econ.break_even_html": {
     "text": "Elektrik fiyatı <strong>{price} {currency}/kWh</strong>{paid, select, none {} other { (siz {paid} ödüyorsunuz)}} altındayken harcadığı elektrikten fazlasını kazanır{heating, select, none {} all {; ısıtma aylarınızda ısısı tüm elektrik maliyetini karşılar} other {; ısıtma aylarınızda bu eşik <strong>{heating} {heat_currency}/kWh</strong>}}",
     "source": "e3babf7e15ab"
+  },
+  "fleet.econ.cost_rent_no_power_tip": {
+    "text": "rent per month, without the electricity, which CashPilot cannot price yet",
+    "source": "000000000000"
+  },
+  "fleet.econ.cost_rent_only_tip": {
+    "text": "rent per month",
+    "source": "000000000000"
   },
   "fleet.econ.cost_rent_tip": {
     "text": "rent plus estimated electricity per month",
@@ -7988,11 +8000,11 @@
     "source": "000000000000"
   },
   "fleet.row.rent_tip": {
-    "text": "What you pay each month to rent this machine, such as a VPS, in the currency of your electricity tariff. CashPilot takes it off what the machine earns.",
+    "text": "What you pay each month to rent this machine, such as a VPS, in the currency shown beside the field. That is your tariff's currency, or your display currency until you set one. CashPilot takes the rent off what the machine earns.",
     "source": "000000000000"
   },
   "fleet.row.rent_unit": {
-    "text": "a month",
+    "text": "{currency} a month",
     "source": "000000000000"
   },
   "fleet.row.save": {
@@ -9063,8 +9075,16 @@
     "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}. That is close enough to break-even that the figures cannot really tell them apart.",
     "source": "000000000000"
   },
+  "machine_economics.rent_no_earnings_read": {
+    "text": "{name} costs {rent} a month in rent{power, select, none {} unknown {, plus electricity that CashPilot cannot price yet} other { and roughly {power} of electricity}}. CashPilot has not read what it earns yet, so it cannot weigh the two.",
+    "source": "000000000000"
+  },
   "machine_economics.rent_no_rate": {
     "text": "{name} has a rent set, but no exchange rate to USD is available right now, so CashPilot cannot weigh the rent against what the machine earns.",
+    "source": "000000000000"
+  },
+  "machine_economics.rent_power_unknown": {
+    "text": "{name} earns about {gross} a month against {rent} of rent. Without {missing, select, price {your electricity price} other {this machine's power draw}}, CashPilot cannot add the electricity. {losing, select, yes {The rent alone already costs {net} a month more than it earns.} other {So it cannot say yet whether the machine pays for itself.}}",
     "source": "000000000000"
   },
   "network_stats.backing_off_after_recent_failure": {

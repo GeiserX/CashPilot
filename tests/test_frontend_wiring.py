@@ -450,8 +450,15 @@ class TestRunningCostsAreShownWithoutBeingInvented:
         assert "v == null ? '—'" in page.replace('"', "'"), "money() must distinguish null from 0"
 
     def test_the_backend_sentence_is_rendered_rather_than_reworded(self):
-        """Every branch already states its own uncertainty precisely."""
-        assert "esc(m.summary)" in self._fleet()
+        """Every branch already states its own uncertainty precisely.
+
+        A rent row is said again from the same backend key, only with its
+        amounts in the viewer's currency, so it is not reworded either.
+        """
+        page = self._fleet()
+        assert "esc(said(m))" in page
+        assert "if (!s) return m.summary;" in page
+        assert "return t(s.key, params) + tail;" in page
 
     def test_only_attributable_service_costs_are_listed(self):
         assert "s.cost_attributable" in self._fleet()

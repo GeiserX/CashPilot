@@ -161,27 +161,53 @@ def assess_machine(
             "summary": t("machine_economics.rent_no_rate", name=name),
         }
 
-    if not metered and rent is not None:
-        # A rented box with a fixed bill: the rent is its whole running cost.
-        net = gross - rent
-        verdict = _verdict(net, rent)
+    no_power_price = price_per_kwh is None or price_per_kwh <= 0 or watts is None or watts <= 0
+    if rent is not None and (not metered or no_power_price):
+        # The rent is known even when the electricity is not. A fixed-price box
+        # has no electricity to add. A per-kWh box with no price or draw has
+        # some, of unknown size, so the rent is counted and the rest is said.
+        missing = "price" if not price_per_kwh else "power_draw"
         out = {
             "machine": name,
-            "verdict": verdict,
             "monthly_gross": round(gross, 4),
             "monthly_cost": round(rent, 4),
             "monthly_rent": round(rent, 4),
-            "monthly_net": round(net, 4),
-            # Not NOT_METERED any more, since the cost is known, but still no
-            # per-kWh bill: the page hides the heat form on this flag.
-            "billed_per_kwh": False,
+            "billed_per_kwh": metered,
             "dedicated": dedicated,
             "break_even_watts": None,
             "break_even_price_per_kwh": None,
-            "summary": _summary(name, gross, rent, net, verdict, dedicated, rent=rent),
         }
+        if metered:
+            out["electricity_unknown"] = True
+        if not gross_measured:
+            # A 0.0 gross that nobody read is no reason to end a rental.
+            out.update(verdict=UNKNOWN, monthly_net=None)
+            out["summary"], out["summary_i18n"] = _said(
+                "machine_economics.rent_no_earnings_read",
+                {"rent": rent},
+                name=name,
+                power="unknown" if metered else "none",
+            )
+        elif metered:
+            net = gross - rent
+            # Electricity only adds to the cost, so a loss on the rent alone is
+            # certain. Anything else cannot be judged without it.
+            out.update(verdict=LOSING_MONEY if net < 0 else UNKNOWN, monthly_net=round(net, 4))
+            out["summary"], out["summary_i18n"] = _said(
+                "machine_economics.rent_power_unknown",
+                {"gross": gross, "rent": rent, "net": abs(net)},
+                name=name,
+                missing=missing,
+                losing="yes" if net < 0 else "no",
+            )
+        else:
+            net = gross - rent
+            verdict = _verdict(net, rent)
+            out.update(verdict=verdict, monthly_net=round(net, 4))
+            out["summary"], out["summary_i18n"] = _rent_summary(name, gross, rent, 0.0, net, verdict, dedicated, 0.0)
         if heat is not None:
-            out.update(heat=dict(heat), heat_credit=0.0)
+            # No per-kWh cost is known here, so there is nothing for heat to offset.
+            out.update(heat=dict(heat), heat_credit=None)
         return out
 
     if not metered:
@@ -201,7 +227,7 @@ def assess_machine(
             out.update(heat=dict(heat), heat_credit=0.0)
         return out
 
-    if price_per_kwh is None or price_per_kwh <= 0 or watts is None or watts <= 0:
+    if no_power_price:
         # A select, not a pasted phrase, so a language with cases can inflect it.
         missing = "price" if not price_per_kwh else "power_draw"
         out: dict[str, Any] = {
@@ -224,7 +250,7 @@ def assess_machine(
         # it is the price this machine could stand. Withholding it until a
         # tariff is typed hid the one number a user can check against a bill
         # without telling CashPilot what that bill is.
-        if gross_measured and watts is not None and watts > 0 and rent is None:
+        if gross_measured and watts is not None and watts > 0:
             out["break_even_price_per_kwh"] = round(break_even_price(gross, watts) or 0.0, 4)
             out["quality"] = "estimated"
             if gross <= 0:
@@ -242,6 +268,9 @@ def assess_machine(
     credit = heat_credit(watts, price_per_kwh, heat, heating_share)
     net = gross - cost + credit
     verdict = _verdict(net, cost)
+    if rent is not None and not gross_measured:
+        # As above: an unread gross gets no verdict and no advice.
+        verdict = UNKNOWN
 
     result = {
         "machine": name,
@@ -258,16 +287,30 @@ def assess_machine(
         "break_even_price_per_kwh": (
             round(break_even_price(gross, watts) or 0.0, 4) if gross_measured and rent is None else None
         ),
-        "summary": _summary(name, gross, cost, net, verdict, dedicated, credit, rent=rent, electricity=electricity),
+        "summary": _summary(name, gross, cost, net, verdict, dedicated, credit) if rent is None else "",
     }
     if rent is not None:
         result["monthly_rent"] = round(rent, 4)
+        if gross_measured:
+            result["summary"], result["summary_i18n"] = _rent_summary(
+                name, gross, rent, electricity, net, verdict, dedicated, credit
+            )
+        else:
+            result["monthly_net"] = None
+            result["summary"], result["summary_i18n"] = _said(
+                "machine_economics.rent_no_earnings_read",
+                {"rent": rent, "power": electricity},
+                name=name,
+            )
     if heat is not None:
         result["heat"] = dict(heat)
         result["heat_credit"] = round(credit, 4)
         if gross_measured and rent is None:
             result.update(_heat_break_even(gross, watts, heat))
         result["summary"] += " " + t("machine_economics.heat_assumption")
+        if "summary_i18n" in result:
+            # The page says the sentence again, so it must add this too.
+            result["summary_i18n"]["heat_assumption"] = True
     return result
 
 
@@ -292,9 +335,6 @@ def _summary(
     verdict: str,
     dedicated: bool,
     credit: float = 0.0,
-    *,
-    rent: float | None = None,
-    electricity: float = 0.0,
 ) -> str:
     # With a heat credit, gross minus cost is no longer the net, so the
     # sentence names the credit rather than leave its figures not adding up.
@@ -305,20 +345,6 @@ def _summary(
         "cost": decimal(cost, 2),
         "heat": decimal(credit, 2) if credit > 0 else "none",
     }
-    if rent is not None:
-        # The rent is named on its own, so the figures in the sentence add up.
-        amounts.update(rent=decimal(rent, 2), power=decimal(electricity, 2) if electricity > 0 else "none")
-        del amounts["cost"]
-        if verdict == LOSING_MONEY:
-            return t(
-                "machine_economics.rent_losing_money",
-                net=decimal(abs(net), 2),
-                dedicated="yes" if dedicated else "no",
-                **amounts,
-            )
-        if verdict == MARGINAL:
-            return t("machine_economics.rent_marginal", **amounts)
-        return t("machine_economics.rent_earns_against", **amounts)
     if verdict == LOSING_MONEY:
         return t(
             "machine_economics.losing_money",
@@ -329,6 +355,51 @@ def _summary(
     if verdict == MARGINAL:
         return t("machine_economics.marginal", **amounts)
     return t("machine_economics.earns_against", **amounts)
+
+
+def _said(key: str, money: Mapping[str, float], **words: str) -> tuple[str, dict[str, Any]]:
+    """A summary sentence, and what the page needs to say it again in its own currency.
+
+    The sentence here carries USD amounts with no unit, like every summary. The
+    page re-renders ``key`` with each amount in ``money`` formatted in the
+    viewer's display currency, so a rent typed in EUR is never shown as a bare
+    USD figure.
+    """
+    text = t(  # i18n-keys: machine_economics.rent_no_earnings_read, machine_economics.rent_power_unknown, machine_economics.rent_losing_money, machine_economics.rent_marginal, machine_economics.rent_earns_against
+        key, **{k: decimal(v, 2) for k, v in money.items()}, **words
+    )
+    params: dict[str, Any] = {k: round(float(v), 4) for k, v in money.items()}
+    params.update(words)
+    return text, {"key": key, "params": params, "money": sorted(money)}
+
+
+def _rent_summary(
+    name: str,
+    gross: float,
+    rent: float,
+    electricity: float,
+    net: float,
+    verdict: str,
+    dedicated: bool,
+    credit: float,
+) -> tuple[str, dict[str, Any]]:
+    # The rent is named on its own, so the figures in the sentence add up.
+    money = {"gross": gross, "rent": rent}
+    words = {"name": name}
+    if electricity > 0:
+        money["power"] = electricity
+    else:
+        words["power"] = "none"
+    if credit > 0:
+        money["heat"] = credit
+    else:
+        words["heat"] = "none"
+    if verdict == LOSING_MONEY:
+        money["net"] = abs(net)
+        return _said("machine_economics.rent_losing_money", money, dedicated="yes" if dedicated else "no", **words)
+    if verdict == MARGINAL:
+        return _said("machine_economics.rent_marginal", money, **words)
+    return _said("machine_economics.rent_earns_against", money, **words)
 
 
 def per_service_is_meaningful(marginal_watts: float | None) -> bool:
