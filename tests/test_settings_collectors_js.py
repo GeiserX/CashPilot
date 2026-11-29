@@ -104,11 +104,17 @@ const configWaits = [];
 let alertsPayload = { collected: true, last_run_age_seconds: 30, collection_stale: false, alerts: [] };
 let draftsCalls = 0;
 let failPost = false;
+// When set, a POST waits until the test settles it.
+let deferPost = false;
+const postWaits = [];
 let deferHealth = false;
 let healthAnswer = null;
 const healthWaits = [];
 async function api(url, opts = {}) {
   if (url === '/api/config' && opts.method === 'POST' && failPost) throw new Error('500');
+  if (url === '/api/config' && opts.method === 'POST' && deferPost) {
+    return new Promise((r, j) => postWaits.push({ fail: () => j(new Error('500')) }));
+  }
   if (url === '/api/config' && opts.method === 'POST') { posted.push(opts.body.data); Object.assign(config, opts.body.data); return {}; }
   if (url === '/api/config') {
     const snap = JSON.parse(JSON.stringify(config));
@@ -284,6 +290,25 @@ const scenarios = {
     failPost = false;
     cp.renderCollectors(meta, config);
     return { alpha: field('alpha_email').value };
+  },
+  async a_pending_save_keeps_its_card_through_another_redraw() {
+    meta = [
+      { slug: 'alpha', name: 'Alpha', fields: [{ key: 'alpha_email', label: 'Email', required: true }] },
+      { slug: 'beta', name: 'Beta', fields: [{ key: 'beta_email', label: 'Email', required: true }] },
+    ];
+    cp.renderCollectors(meta, config);
+    field('alpha_email').value = 'typed@example.com';
+    deferPost = true;
+    const alpha = cp.saveCollectorCredentials('alpha');
+    deferPost = false;
+    field('beta_email').value = 'b@example.com';
+    await cp.saveCollectorCredentials('beta');
+    await settle();
+    const during = field('alpha_email').value;
+    postWaits[0].fail();
+    await alpha;
+    await settle();
+    return { during, after: field('alpha_email').value };
   },
   async no_last_collection_line_before_a_collector_is_set_up() {
     meta = [
@@ -509,6 +534,13 @@ class TestASavedCard:
 class TestAFailedSave:
     def test_what_was_typed_survives_the_next_redraw(self):
         assert _run("a_failed_save_keeps_what_was_typed")["alpha"] == "typed@example.com"
+
+
+class TestAPendingSave:
+    def test_another_cards_redraw_leaves_it_alone(self):
+        out = _run("a_pending_save_keeps_its_card_through_another_redraw")
+        assert out["during"] == "typed@example.com", "a redraw reset a card whose save had not answered"
+        assert out["after"] == "typed@example.com"
 
 
 class TestTheToolbarLine:
