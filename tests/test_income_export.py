@@ -626,6 +626,40 @@ async def test_payouts_page_computes_the_same_window():
     assert json.loads(out.stdout) == [list(window) if window else None for *_, window in WINDOW_CASES]
 
 
+_NOTE_HARNESS = """
+const [templatePath, localePath] = process.argv.slice(1);
+const fs = require("fs");
+const src = fs.readFileSync(templatePath, "utf8");
+const messages = JSON.parse(fs.readFileSync(localePath, "utf8"));
+const body = src.slice(src.indexOf("function utcDay"), src.indexOf("document.addEventListener('DOMContentLoaded'"));
+const note = {dataset: {retentionDays: process.env.DAYS}, textContent: "", hidden: true};
+const document = {getElementById: () => note};
+const values = {start: "2024-01-01", end: "2024-12-31", format: "koinly-accrual"};
+const form = {elements: {namedItem: name => ({value: values[name]})}};
+const t = (key, args) => messages[key].replace(/\\{(\\w+)\\}/g, (_, name) => args[name]);
+new Function("document", "t", body + "; return updateKoinlyNote;")(document, t)(form);
+console.log(note.textContent);
+"""
+
+
+async def test_payouts_note_says_which_deletion_can_shrink_purged_months():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    root = Path(__file__).resolve().parents[1]
+    out = subprocess.run(
+        [node, "-e", _NOTE_HARNESS, str(root / "app/templates/payouts.html"), str(root / "app/i18n/en.json")],
+        capture_output=True,
+        text=True,
+        check=True,
+        env={**os.environ, "DAYS": str(database.RETENTION_DAYS)},
+    )
+    assert (
+        f"Left out: 2024-01/2024-12 (the {database.RETENTION_DAYS}-day deletion can remove some of their readings)."
+        in out.stdout
+    )
+
+
 async def test_koinly_open_month_waits_until_it_ends(client, db, monkeypatch):
     for day, balance in [("2025-10-01", 1), ("2025-10-20", 2), ("2025-11-05", 4), ("2025-11-30", 7)]:
         await db.upsert_earnings("honeygain", balance, date=day)
