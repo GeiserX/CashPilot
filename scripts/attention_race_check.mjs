@@ -78,6 +78,9 @@ const run = new Function(
    ${grab('function attentionItemHtml')}
    const _pollMarkup = new WeakMap();
    ${grab('function pollKey')}
+   ${grab('function disabledAccountAnchor')}
+   ${grab('function accountDisabledItem')}
+   ${grab('function stoppableCopies')}
    ${grab('function pollControlKey')}
    ${grab('function renderPollRegion')}
    ${grab('async function renderAttention')}
@@ -140,6 +143,23 @@ check('a bell redraw does not discard the services response in flight', run.snap
 check('the newer services state is drawn', !list.innerHTML.includes('OLD-STATE'));
 check('the services response read the docker alert, so the list shows it', list.innerHTML.includes('Docker unreachable'));
 check('and the list records the alerts it was drawn with', run.drawn().includes('cannot reach Docker'));
+
+// A stall alone changes what the dashboard shows, even with Docker unchanged.
+const stall = {kind: 'stall', platform: 'cashpilot-honeygain', error: 'Honeygain on charlie'};
+const stalled = run.refreshAttentionOnAlertChange([...docker, stall]);
+await settle();
+if (stalled) await answer(0, []);
+await stalled;
+check('a newly arrived stall appears on the dashboard alongside unchanged alerts',
+  list.innerHTML.includes('Docker unreachable') && list.innerHTML.includes('Honeygain on charlie'));
+
+const disabled = [{kind: 'account_disabled', platform: 'iproyal', error: 'The provider disabled the account'}];
+const offlineProvider = run.refreshAttentionOnAlertChange(disabled);
+await settle();
+if (offlineProvider) await answer(0, []);
+await offlineProvider;
+check('a disabled account still has a dashboard anchor when its service has no live row',
+  list.innerHTML.includes('id="account-disabled-iproyal"'));
 
 // 1b. Same, but the services response read older alerts than the redraw: it
 // commits with the alerts the bell saw last, so no second draw is needed.

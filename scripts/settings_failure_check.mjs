@@ -138,6 +138,8 @@ const healthRun = new Function('document', `
   ${src.slice(statusStart, statusEnd)}
   ${grab('escapeHtml')}
   ${grab('pollKey')}
+  ${grab('disabledAccountAnchor')}
+  ${grab('joinAnd')}
   ${grab('pollControlKey')}
   ${grab('renderPollRegion')}
   ${grab('credentialStatus')}
@@ -195,7 +197,7 @@ healthRun.setState('health', forecastRows);
 healthRun.renderCollectorAlerts();
 check(
   'the bell shows the most severe forecast for a service',
-  notifyList.innerHTML.includes('api_token') && !notifyList.innerHTML.includes('session_cookie'),
+  notifyList.innerHTML.includes('api token') && !notifyList.innerHTML.includes('session cookie'),
   notifyList.innerHTML,
 );
 check(
