@@ -165,3 +165,14 @@ class TestBellStalenessContract:
         assert before[0]["focus_id"] != before[1]["focus_id"]
         assert [entry["focus_id"] for entry in before] == [entry["focus_id"] for entry in reversed(after)]
         assert all("client_id" not in entry for entry in after)
+
+    def test_disabled_alert_keeps_the_catalog_contact_without_a_deployment(self):
+        with patch.dict(main._account_disabled, {"iproyal": "disabled"}, clear=True):
+            payload = self._payload(main._with_account_disabled([]))
+        assert payload["alerts"] == [{
+            "kind": "account_disabled",
+            "platform": "iproyal",
+            "error": "disabled",
+            "name": "IPRoyal Pawns",
+            "support_url": "https://pawns.app/contact-us/",
+        }]
