@@ -5599,7 +5599,8 @@ const CP = (() => {
       const why = row.why ? `<span class="sub">${escapeHtml(row.why)}</span>` : '';
       const needsAction = row.status === 'likely_expired' || row.status === 'expiring_soon';
       const name = (names && names[row.service]) || row.service;
-      const update = needsAction && _isOwner ? `<button type="button" class="btn btn-secondary btn-sm" data-action="openCollectorSection" data-a1="${escapeHtml(row.service)}">${t('app.credh.update')}</button>`
+      const healthKey = [row.service, row.field].map(encodeURIComponent).join(':');
+      const update = needsAction && _isOwner ? `<button type="button" class="btn btn-secondary btn-sm" data-action="openCollectorSection" data-a1="${escapeHtml(row.service)}" data-health-key="${healthKey}">${t('app.credh.update')}</button>`
         : '';
       return `<tr>
         <td><span class="name">${escapeHtml(name)}</span> <span class="muted">${escapeHtml(String(row.field).replace(/_/g, ' '))}</span>${why}${durable}</td>
@@ -5642,7 +5643,20 @@ const CP = (() => {
     const hasRows = !!rows?.length;
     if (indexLink) indexLink.hidden = !hasRows;
     card.style.display = hasRows ? '' : 'none';
-    if (hasRows) body.innerHTML = credentialHealthHtml(rows, _collectorNames);
+    if (hasRows) {
+      const html = credentialHealthHtml(rows, _collectorNames);
+      if (body.innerHTML !== html) {
+        const active = document.activeElement;
+        const focusKey = active && body.contains(active) ? active.dataset?.healthKey : null;
+        const focusAction = focusKey ? active.dataset.action : null;
+        body.innerHTML = html;
+        if (focusKey) {
+          const replacement = [...body.querySelectorAll('[data-health-key]')].find(control =>
+            control.dataset.healthKey === focusKey && control.dataset.action === focusAction);
+          replacement?.focus({preventScroll: true});
+        }
+      }
+    }
     markCollectorExpiry(rows);
   }
 
@@ -7684,7 +7698,10 @@ const CP = (() => {
     const unavailableHtml = unavailable ? `<div class="notify-empty">${t('app.bell.unavailable_text')}</div>` : '';
     // Keep forecasts distinct from observed failures and off the server's list.
     const forecastPlatforms = new Set(alerts.filter(isCollectorFailure).map(a => a.platform));
-    for (const row of (Array.isArray(health) ? health : [])) {
+    const statusRank = row => (CREDENTIAL_STATUS[row.status] || CREDENTIAL_STATUS.no_known_expiry).rank;
+    const forecastRows = (Array.isArray(health) ? health : []).slice()
+      .sort((a, b) => statusRank(a) - statusRank(b));
+    for (const row of forecastRows) {
       if (row.status !== 'expiring_soon' && row.status !== 'likely_expired') continue;
       if (forecastPlatforms.has(row.service)) continue;
       forecastPlatforms.add(row.service);
