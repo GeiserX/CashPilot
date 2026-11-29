@@ -6,11 +6,11 @@ priority: 6
 website: https://traffmonetizer.io
 description: >
   Traffmonetizer lets you monetize your internet traffic by sharing bandwidth with
-  verified businesses. One of the few bandwidth-sharing services that works well on
-  VPS and datacenter IPs in addition to residential connections. Uses a simple
-  token-based authentication passed via command-line arguments. Supports ARM
-  architectures for Raspberry Pi and similar devices.
-short_description: Bandwidth sharing - works on VPS, token-based auth
+  verified businesses. Its terms allow only a residential IP and forbid servers,
+  VPNs and proxies, so it does not belong on a VPS. Uses a simple token-based
+  authentication passed via command-line arguments. Supports ARM architectures
+  for Raspberry Pi and similar devices.
+short_description: Bandwidth sharing - residential IP only, token-based auth
 
 referral:
   signup_url: "https://traffmonetizer.io/?aff=2111758"
@@ -50,9 +50,14 @@ docker:
   privileged: false
 
 requirements:
-  residential_ip: false
+  residential_ip: true
+  # https://traffmonetizer.io/terms-of-service: "The User can access and use
+  # the Application only with a valid residential IP address. Traffmonetizer
+  # does not allow Users to utilize any servers, VPNs, or proxy services with
+  # the Application." (checked 2026-11-29)
+  vps_ip: false
   devices_per_ip: 0
-  note: "Traffmonetizer ToS requires residential IP, but VPS nodes are accepted in practice."
+  note: "Traffmonetizer's terms allow only a residential IP and forbid servers, VPNs and proxies."
   note_column: vps_ip
   min_bandwidth: ""
   gpu: false
@@ -70,7 +75,7 @@ earnings:
   monthly_high: 4
   currency: USD
   per: "device"
-  notes: "VPS and datacenter IPs earn less than residential. US/EU locations earn more. Multiple IPs supported via Docker networks."
+  notes: "US/EU locations earn more. Multiple IPs supported via Docker networks."
 
 cashout:
   method: redirect
@@ -117,7 +122,7 @@ rating:
     payout_terms: Crypto, or bank wire from $1,000, PayPal gone
     account_safety: We found no repeated reports of banned accounts and could not read the current terms
       on suspension.
-    terms_fit: Terms require a residential IP, hosting is outside them
+    terms_fit: Terms allow only a residential IP and forbid servers, VPNs and proxies
     traffic_transparency: We could not find a page that says who buys the traffic or how buyers are checked.
     privacy: The client is closed source; we did not review the privacy policy in depth.
     identity_checks: Only a crypto address confirmed by email
@@ -142,12 +147,12 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/traffmonetizer.yml
     checked_on: "2026-11-04"
-  - text: Traffmonetizer's terms require a residential IP, so a server on a hosting connection is outside
-      them.
+  - text: Traffmonetizer's terms allow only a residential IP and forbid servers, VPNs and proxies, so a
+      machine on a hosting connection breaks them.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/traffmonetizer.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://traffmonetizer.io/terms-of-service
+    checked_on: "2026-11-29"
   - text: Four Trustpilot reviewers from 2023 to 2025 report very slow earnings, such as one cent a
       day across four devices, or almost two years to reach $10.
     criterion: earnings_realism

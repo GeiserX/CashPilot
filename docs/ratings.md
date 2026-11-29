@@ -944,7 +944,7 @@ What a cited con or pro may rest on:
 | Payout record | Poor | Trustpilot 1.9, payouts pending for weeks or missing |
 | Payout terms | Fair | Crypto, or bank wire from $1,000, PayPal gone |
 | Account safety | Unknown | We found no repeated reports of banned accounts and could not read the current terms on suspension. |
-| Fit with how CashPilot runs it | Fair | Terms require a residential IP, hosting is outside them |
+| Fit with how CashPilot runs it | Fair | Terms allow only a residential IP and forbid servers, VPNs and proxies |
 | Traffic transparency | Unknown | We could not find a page that says who buys the traffic or how buyers are checked. |
 | Privacy | Unknown | The client is closed source; we did not review the privacy policy in depth. |
 | Identity checks | Good | Only a crypto address confirmed by email |
@@ -957,7 +957,7 @@ What a cited con or pro may rest on:
 - Trustpilot rates it 1.9; reviewers from 2023 to November 2026 report payouts pending for weeks, or marked completed with no matching transaction. [Source](https://www.trustpilot.com/review/traffmonetizer.com), checked 2026-11-04.
 - The same reviewers report live chat and email support not answering, sometimes for weeks. [Source](https://www.trustpilot.com/review/traffmonetizer.com), checked 2026-11-04.
 - Crypto or a bank wire from $1,000 only; PayPal is gone, and a request pays whole dollars only. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/traffmonetizer.yml), checked 2026-11-04.
-- Traffmonetizer's terms require a residential IP, so a server on a hosting connection is outside them. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/traffmonetizer.yml), checked 2026-11-04.
+- Traffmonetizer's terms allow only a residential IP and forbid servers, VPNs and proxies, so a machine on a hosting connection breaks them. [Source](https://traffmonetizer.io/terms-of-service), checked 2026-11-29.
 - Four Trustpilot reviewers from 2023 to 2025 report very slow earnings, such as one cent a day across four devices, or almost two years to reach $10. [Source](https://www.trustpilot.com/review/traffmonetizer.com), checked 2026-11-04.
 
 **Pros**
