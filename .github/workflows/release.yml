@@ -124,8 +124,17 @@ jobs:
           uv run pytest
           --deselect tests/test_compose_image_pins.py::TestTheComposePinTracksReleases::test_the_pin_matches_the_newest_released_series
 
+  # The three images this release builds, scanned before anything is pushed.
+  # A fixable CRITICAL vulnerability stops the release here (trivy.yml).
+  scan:
+    needs: pending
+    if: needs.pending.outputs.any == 'true'
+    uses: ./.github/workflows/trivy.yml
+    with:
+      scope: gate
+
   release:
-    needs: ci
+    needs: [ci, scan]
     name: Bump version and release
     runs-on: ubuntu-latest
     outputs:

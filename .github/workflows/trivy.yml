@@ -2,10 +2,12 @@ name: Trivy
 
 # Two jobs:
 #
-# - gate (pull requests and main): builds the CashPilot, worker and tunnel
-#   images from this commit and fails on any CRITICAL vulnerability that has a
-#   fix. A release builds from main, so an image with a fixable CRITICAL never
-#   reaches a release.
+# - gate (pull requests, main, and every release before it pushes): builds
+#   the CashPilot, worker and tunnel images from this commit and fails on any
+#   CRITICAL vulnerability that has a fix. release.yml calls this job and its
+#   "release" job needs it, so an image with a fixable CRITICAL stops the
+#   release before anything is pushed. The path filters list every file the
+#   three Dockerfiles copy in.
 # - published (weekly): scans the newest tag of every image this repository
 #   publishes. New vulnerabilities are found in images that did not change, so
 #   a red weekly run means "rebuild or bump the base".
@@ -24,10 +26,15 @@ on:
       - "Dockerfile"
       - "Dockerfile.worker"
       - "Dockerfile.tunnel"
+      - ".dockerignore"
       - "entrypoint.sh"
       - "tunnel/**"
       - "pyproject.toml"
       - "uv.lock"
+      - "app/**"
+      - "services/**"
+      - "scripts/cashpilot-gvisor"
+      - "scripts/cashpilot-vm"
       - ".trivyignore"
       - ".github/trivy/**"
       - ".github/workflows/trivy.yml"
@@ -37,16 +44,29 @@ on:
       - "Dockerfile"
       - "Dockerfile.worker"
       - "Dockerfile.tunnel"
+      - ".dockerignore"
       - "entrypoint.sh"
       - "tunnel/**"
       - "pyproject.toml"
       - "uv.lock"
+      - "app/**"
+      - "services/**"
+      - "scripts/cashpilot-gvisor"
+      - "scripts/cashpilot-vm"
       - ".trivyignore"
       - ".github/trivy/**"
       - ".github/workflows/trivy.yml"
   schedule:
     - cron: "11 5 * * 2" # Tuesdays, 05:11 UTC
   workflow_dispatch:
+  # release.yml runs the gate before it builds. A called workflow sees the
+  # caller's event (schedule or workflow_dispatch), so the job is picked by
+  # this input, not by the event.
+  workflow_call:
+    inputs:
+      scope:
+        type: string
+        default: gate
 
 permissions:
   contents: read
@@ -59,7 +79,7 @@ env:
 
 jobs:
   gate:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    if: inputs.scope == 'gate' || github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -91,7 +111,7 @@ jobs:
         run: trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "local/$IMAGE:ci"
 
   published:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: inputs.scope != 'gate' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
