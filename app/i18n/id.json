@@ -3163,6 +3163,10 @@
     "text": "No earners to protect",
     "source": "000000000000"
   },
+  "app.es.chip_unknown": {
+    "text": "{n, plural, one {# box not counted} other {# boxes not counted}}",
+    "source": "000000000000"
+  },
   "app.es.col.box": {
     "text": "Box",
     "source": "000000000000"
@@ -3188,7 +3192,7 @@
     "source": "000000000000"
   },
   "app.es.do.desktop_env": {
-    "text": "Turn on file mode in CashPilot Desktop: set CASHPILOT_EARNER_SECRETS=file, restart the app, then redeploy each earner",
+    "text": "Start CashPilot Desktop with the environment variable CASHPILOT_EARNER_SECRETS=file, then redeploy each earner",
     "source": "000000000000"
   },
   "app.es.do.desktop_redeploy": {
@@ -4701,6 +4705,14 @@
   },
   "app.set.attn.earners_do": {
     "text": "Protect them",
+    "source": "000000000000"
+  },
+  "app.set.attn.earners_unknown": {
+    "text": "{n, plural, one {# box may keep earner passwords in Docker} other {# boxes may keep earner passwords in Docker}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.earners_unknown_why": {
+    "text": "{boxes} {n, plural, =1 {sends no earner count and does not report file mode} other {send no earner count and do not report file mode}}. The Earner credentials card says what to do on each box.",
     "source": "000000000000"
   },
   "app.set.attn.earners_why": {

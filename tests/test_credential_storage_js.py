@@ -208,7 +208,7 @@ class TestTheEarnerCredentialsCard:
     @pytest.mark.parametrize(
         ("row", "todo"),
         [
-            (_box(kind="desktop", mode="env", in_config=4), "Turn on file mode in CashPilot Desktop"),
+            (_box(kind="desktop", mode="env", in_config=4), "Start CashPilot Desktop with the environment variable"),
             (_box(kind="desktop", mode="unavailable", in_config=4), "Update CashPilot Desktop"),
             (_box(kind="desktop", mode="file", in_file=1, in_config=2), "Redeploy 2 earners in CashPilot Desktop"),
             (_box(kind="desktop", mode="file", in_file=3, in_config=0), "Nothing to do"),
@@ -304,9 +304,24 @@ class TestTheAttentionBlock:
         }
         health = [{"service": "alpha", "field": "token", "status": "likely_expired", "age_hours": 1}]
         out = _run("settingsOverview", {**_LOADED, "alerts": alerts, "health": health})
+        failed = [r for r in out["rows"] if r["what"] == "2 collectors failed their last run"]
+        assert len(failed) == 1, "an image update is not a collector"
+        assert "beta" in failed[0]["why"] and "alpha" in failed[0]["why"]
+        assert not any("alpha login" in r["what"] for r in out["rows"]), "the failure is the row, as in the bell"
+
+    @pytest.mark.parametrize("status", ["expiring_soon", "likely_expired"])
+    def test_an_observed_failure_is_never_hidden_by_a_forecast(self, status):
+        alerts = {
+            "collected": True,
+            "last_run_age_seconds": 60,
+            "collection_stale": False,
+            "alerts": [{"kind": "collector", "platform": "alpha", "error": "401"}],
+        }
+        health = [{"service": "alpha", "field": "token", "status": status, "age_hours": 1}]
+        out = _run("settingsOverview", {**_LOADED, "alerts": alerts, "health": health})
         failed = [r for r in out["rows"] if r["what"] == "1 collector failed its last run"]
-        assert len(failed) == 1, "alpha has its health row already, and an image update is not a collector"
-        assert "beta" in failed[0]["why"] and failed[0]["open"] == "beta"
+        assert len(failed) == 1 and failed[0]["tone"] == "fail" and failed[0]["open"] == "alpha"
+        assert not any(r["what"].startswith("alpha login") for r in out["rows"])
 
     def test_a_stopped_collection_gets_a_row_and_no_fine_line(self):
         alerts = {"collected": True, "last_run_age_seconds": 4 * 3600, "collection_stale": True, "alerts": []}
@@ -386,6 +401,33 @@ class TestTheAttentionBlock:
         }
         out = _run("settingsOverview", {**_LOADED, "alerts": alerts})
         assert out["rows"], f"a {kind} alert left the attention block empty"
+
+    @pytest.mark.parametrize(
+        "box",
+        [
+            _box(kind="desktop", mode="env", in_file=None, in_config=None),
+            _box(kind="desktop", mode=None, in_file=None, in_config=None),
+            _box(mode="env", in_file=None, in_config=None),
+            _box(mode="unavailable", in_file=None, in_config=None),
+        ],
+    )
+    def test_a_box_without_counts_is_never_all_clear(self, box):
+        """No count is no claim that the passwords are safe."""
+        out = _run("settingsOverview", {**_LOADED, "earners": [box]})
+        rows = [r for r in out["rows"] if r["what"] == "1 box may keep earner passwords in Docker"]
+        assert len(rows) == 1 and rows[0]["href"] == "#set-earner-secrets" and "box-a" in rows[0]["why"]
+        assert out["status"]["set-earner-secrets"] == {"text": "1 box not counted", "tone": "warn"}
+
+    def test_an_old_docker_box_keeps_its_own_row_only(self):
+        out = _run("settingsOverview", {**_LOADED, "earners": [_box(mode=None, in_file=None, in_config=None)]})
+        whats = [r["what"] for r in out["rows"]]
+        assert "1 box is too old to report" in whats
+        assert "1 box may keep earner passwords in Docker" not in whats
+        assert out["status"]["set-earner-secrets"]["text"] != "No earners to protect"
+
+    def test_a_file_mode_box_without_counts_needs_nothing(self):
+        out = _run("settingsOverview", {**_LOADED, "earners": [_box(mode="file", in_file=None, in_config=None)]})
+        assert out["rows"] == []
 
     def test_a_collector_with_only_an_optional_value_counts_as_set_up(self):
         coll = {

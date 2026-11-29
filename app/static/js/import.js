@@ -141,7 +141,11 @@
     setTrack(2);
   }
 
+  // Each check is numbered when it starts: an older answer never replaces a newer one.
+  let previewSeq = 0;
+
   window.importPreview = async function importPreview() {
+    const seq = ++previewSeq;
     setStatus('import-status', '');
     // A failed preview must not leave the earlier files ready to save.
     lastRequest = null;
@@ -152,17 +156,19 @@
     try {
       files = await readFiles();
     } catch (err) {
-      setStatus('import-status', err.message);
+      if (seq === previewSeq) setStatus('import-status', err.message);
       return;
     }
+    if (seq !== previewSeq) return;
     setStatus('import-status', '');
     const source = document.getElementById('import-source').value;
     try {
       const preview = await CP.api('/api/import/preview', { method: 'POST', body: { source, files } });
+      if (seq !== previewSeq) return;
       lastRequest = { source: preview.source, files };
       renderPreview(preview);
     } catch (err) {
-      setStatus('import-status', err.message);
+      if (seq === previewSeq) setStatus('import-status', err.message);
     }
   };
 
@@ -225,13 +231,13 @@
     button.textContent = boxes ? t('import.drafts.deploy_all_n', { n, boxes }) : t('import.drafts.deploy_all');
   }
 
-  async function deploySlug(slug) {
-    const ids = chosenWorkers();
+  // ids: the boxes, read once when the click starts. checked: the preflight already ran.
+  async function deploySlug(slug, ids = chosenWorkers(), checked = false) {
     if (!ids.length) {
       CP.toast(t('import.deploy.tick'), 'warning');
       return false;
     }
-    if (!await CP.confirmPreflight(slug, ids)) return false;
+    if (!checked && !await CP.confirmPreflight(slug, ids)) return false;
     let ok = 0;
     for (const wid of ids) {
       try {
@@ -254,10 +260,21 @@
 
   window.importDeploy = (slug) => deploySlug(slug);
 
+  // The boxes and the drafts are read once, at the click, and every preflight
+  // is answered before the first deploy. A tick changed or a list redrawn
+  // during the run then cannot change where the later drafts go.
   window.importDeployAll = async function importDeployAll() {
-    for (const el of document.querySelectorAll('[data-import-draft]')) {
-      await deploySlug(el.dataset.importDraft);
+    const ids = chosenWorkers();
+    if (!ids.length) {
+      CP.toast(t('import.deploy.tick'), 'warning');
+      return;
     }
+    const slugs = Array.from(document.querySelectorAll('[data-import-draft]'), (el) => el.dataset.importDraft);
+    const go = [];
+    for (const slug of slugs) {
+      if (await CP.confirmPreflight(slug, ids)) go.push(slug);
+    }
+    for (const slug of go) await deploySlug(slug, ids, true);
   };
 
   window.importForget = async function importForget(slug) {

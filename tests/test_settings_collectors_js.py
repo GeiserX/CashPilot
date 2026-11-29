@@ -104,6 +104,8 @@ const configWaits = [];
 let alertsPayload = { collected: true, last_run_age_seconds: 30, collection_stale: false, alerts: [] };
 let draftsCalls = 0;
 let failPost = false;
+let workersFail = false;
+let alertsFail = false;
 // When set, a POST waits until the test settles it.
 let deferPost = false;
 const postWaits = [];
@@ -121,13 +123,19 @@ async function api(url, opts = {}) {
     return deferConfig ? new Promise((r, j) => { const w = () => r(snap); w.fail = () => j(new Error('401')); configWaits.push(w); }) : snap;
   }
   if (url === '/api/env-info') return [];
-  if (url === '/api/collector-alerts') return alertsPayload;
+  if (url === '/api/collector-alerts') {
+    if (alertsFail) throw new Error('502');
+    return JSON.parse(JSON.stringify(alertsPayload));
+  }
   if (url === '/api/credentials/health') {
     if (healthAnswer) return healthAnswer();
     return deferHealth ? new Promise(r => healthWaits.push(r)) : [];
   }
   if (url === '/api/collectors/meta') { if (meta === null) throw new Error('down'); return meta; }
-  if (url === '/api/workers') return [{ id: 1, name: 'box-a' }, { id: 2, name: 'box-b' }];
+  if (url === '/api/workers') {
+    if (workersFail) throw new Error('502');
+    return [{ id: 1, name: 'box-a' }, { id: 2, name: 'box-b' }];
+  }
   if (url.startsWith('/api/update-info')) return new Promise(r => { deferred[url] = r; });
   throw new Error(`unexpected ${url}`);
 }
@@ -140,6 +148,7 @@ const update = cut('  let updateCardWorkerId = null;', '  // The URL comes from 
 const failure = cut('  function settingsLoadFailureMessage(', '  // --- About & Updates (issue #342)');
 const settingsLoad = cut('  async function loadSettings()', '  // --- Device ids');
 const health = cut('  async function loadCredentialHealth()', '  // --- The Settings overview: attention block');
+const bell = cut('  async function loadCollectorAlerts()', '  function openCollectorSection(');
 const body = `
   const _isOwner = true;
   const _settings = {};
@@ -151,6 +160,13 @@ const body = `
   const loadEncryptionKey = () => {};
   const loadEarnerSecrets = () => {};
   const renderEnvVars = () => {};
+  let _attentionReads = 0;
+  const refreshAttentionOnAlertChange = () => null;
+  const notifyDevicesHtml = () => '';
+  const DOCKER_LOST_DOC = '';
+  const NOTICE_ICON = '';
+  const PAYOUT_ICON = '';
+  const WARNING_ICON = '';
   const settingsNote = (part, value) => notes.push([part, value]);
   const toast = (msg, kind) => toasts.push([msg, kind]);
   const openCollectorSection = () => {};
@@ -168,8 +184,10 @@ const body = `
   ${collectors}
   ${update}
   ${settingsLoad}
+  ${bell}
   return { renderCollectors, saveCollectorCredentials, loadUpdateCard, selectUpdateWorker,
-    renderSettingsOverview, settingsOverview, loadCredentialHealth, loadSettings, loadCollectionAge, settings: _settings };
+    renderSettingsOverview, settingsOverview, loadCredentialHealth, loadSettings, loadCollectionAge, loadCollectorAlerts,
+    settings: _settings };
 `;
 const cp = new Function('t', 'escapeHtml', 'api', 'notes', 'toasts', 'updateInfo', body)(window.t, escapeHtml, api, notes, toasts, updateInfo);
 const settle = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
@@ -277,6 +295,24 @@ const scenarios = {
     configWaits[1]();
     await settle();
     return { alpha: field('alpha_email').value, secret: field('beta_token').value };
+  },
+  async the_bell_poll_updates_the_overview() {
+    alertsPayload = { collected: true, last_run_age_seconds: 30, collection_stale: false, alerts: [] };
+    await cp.loadCollectionAge();
+    // A collector fails while the tab is open; the bell's next poll sees it.
+    alertsPayload = { ...alertsPayload, alerts: [{ kind: 'collector', platform: 'alpha', error: '401' }] };
+    healthAnswer = async () => [{ service: 'beta', field: 'token', status: 'expiring_soon' }];
+    await cp.loadCollectorAlerts();
+    const seen = notes.filter(n => n[0] === 'alerts').map(n => (n[1] ? n[1].alerts.map(a => a.platform) : null));
+    alertsFail = true;
+    await cp.loadCollectorAlerts();
+    const last = notes.filter(n => n[0] === 'alerts').pop()[1];
+    return { seen, last };
+  },
+  async a_failed_workers_read_is_a_failed_check() {
+    workersFail = true;
+    await cp.loadUpdateCard();
+    return { update: notes.filter(n => n[0] === 'update').map(n => n[1]) };
   },
   async a_failed_save_keeps_what_was_typed() {
     meta = [
@@ -431,15 +467,32 @@ global.document = {
   readyState: 'complete', cookie: '',
   getElementById: stub,
   addEventListener() {},
-  querySelectorAll: sel => (sel === '.import-pick:checked' ? [{ dataset: { importSlug: 'alpha' } }] : []),
+  querySelectorAll: sel => {
+    if (sel === '.import-pick:checked') return [{ dataset: { importSlug: 'alpha' } }];
+    if (sel === '.import-worker:checked') return ticked.map(wid => ({ dataset: { wid } }));
+    if (sel === '[data-import-draft]') return ['alpha', 'beta'].map(importDraft => ({ dataset: { importDraft } }));
+    return [];
+  },
   querySelector: () => null,
 };
 global.TextEncoder = TextEncoder;
+const mode = JSON.parse(setJson);
 const refreshed = [];
 let drafts = 0;
+let ticked = ['1'];
+const events = [];
+const previews = [];
+let applied = null;
 global.CP = {
-  async api(url) {
-    if (url === '/api/import/preview') return { source: 'sample-tool', source_name: 'Sample', rows: [], notices: [] };
+  async api(url, opts = {}) {
+    if (url === '/api/import/preview') {
+      const answer = { source: `sample-${previews.length + 1}`, source_name: 'Sample', rows: [], notices: [] };
+      if (mode === 'preview_race' && !previews.length) return new Promise(r => previews.push(() => r(answer)));
+      previews.push(null);
+      return answer;
+    }
+    if (url.startsWith('/api/import/drafts/') && url.includes('/deploy')) { events.push(`deploy ${url.split('/')[4]} ${url.split('worker_id=')[1]}`); return {}; }
+    if (url === '/api/import/apply' && mode === 'preview_race') { applied = opts.body.source; return { saved: [], collectors_set: [] }; }
     if (url === '/api/import/apply') {
       if (setJson === '"fail"') throw new Error('500');
       return { saved: ['alpha'], collectors_set: JSON.parse(setJson) };
@@ -449,10 +502,27 @@ global.CP = {
     throw new Error(`unexpected ${url}`);
   },
   toast() {}, settingsNote() {}, inlineConfirm: async () => true,
+  // The person changes the ticked boxes while the first question is open.
+  async confirmPreflight(slug, ids) { events.push(`ask ${slug} ${ids.join(',')}`); ticked = ['2']; return true; },
   loadCollectors() { refreshed.push('collectors'); },
 };
 new Function(fs.readFileSync(importPath, 'utf8'))();
 (async () => {
+  if (mode === 'deploy_all') {
+    await window.importDeployAll();
+    console.log(JSON.stringify({ out: { events } }));
+    return;
+  }
+  if (mode === 'preview_race') {
+    const older = window.importPreview();
+    await new Promise(r => setImmediate(r));
+    await window.importPreview();
+    previews[0]();
+    await older;
+    await window.importApply();
+    console.log(JSON.stringify({ out: { applied } }));
+    return;
+  }
   await window.importPreview();
   await window.importApply();
   for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
@@ -531,6 +601,18 @@ class TestASavedCard:
         assert out["secret"] == "", "a saved secret must not stay on screen"
 
 
+class TestTheBellPoll:
+    def test_each_poll_reaches_the_overview(self):
+        out = _run("the_bell_poll_updates_the_overview")
+        assert out["seen"] == [[], ["alpha"]], "the overview kept the page-load alerts, or got the bell's forecasts"
+        assert out["last"] is None, "a failed poll is a failed check, not the last good answer"
+
+
+class TestTheUpdateCheck:
+    def test_a_failed_workers_read_is_never_no_worker(self):
+        assert _run("a_failed_workers_read_is_a_failed_check")["update"] == [None]
+
+
 class TestAFailedSave:
     def test_what_was_typed_survives_the_next_redraw(self):
         assert _run("a_failed_save_keeps_what_was_typed")["alpha"] == "typed@example.com"
@@ -600,6 +682,13 @@ class TestAnImportThatStoresLogins:
 
     def test_an_import_with_no_logins_leaves_them(self):
         assert _run_import([])["refreshed"] == []
+
+    def test_an_older_preview_never_replaces_a_newer_one(self):
+        assert _run_import("preview_race")["applied"] == "sample-2", "a late first check replaced the second"
+
+    def test_deploy_all_reads_the_boxes_once_and_asks_first(self):
+        events = _run_import("deploy_all")["events"]
+        assert events == ["ask alpha 1", "ask beta 1", "deploy alpha 1", "deploy beta 1"], events
 
     def test_a_failed_apply_still_refreshes(self):
         """The server can store drafts or logins before it fails."""
