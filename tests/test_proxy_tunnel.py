@@ -1879,11 +1879,8 @@ class TestTheInnerTunnelsResolver:
         ]
         assert _inner_chain("out") == ["type filter hook output priority 0; policy accept;", "ip daddr 127.0.0.11 drop"]
         # A raw packet put onto lo skips the output hooks, so input drops it too.
-        assert _inner_chain("in") == [
-            "type filter hook input priority 0; policy accept;",
-            "ct status dnat accept",
-            "ip daddr 127.0.0.11 drop",
-        ]
+        # No accept before it: one for redirected packets let a raw query through.
+        assert _inner_chain("in") == ["type filter hook input priority 0; policy accept;", "ip daddr 127.0.0.11 drop"]
 
 
 def _run_leave(tmp_path: Path, entrypoint: str, watch: str, tunnel: str = "sleep 30") -> subprocess.CompletedProcess:

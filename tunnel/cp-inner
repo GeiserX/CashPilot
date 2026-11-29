@@ -14,10 +14,13 @@
 # 23.0.11) it forwarded internet lookups from an internal network through the
 # host when the host's resolver was a loopback address (CVE-2024-29018), so a
 # lookup, or a DNS tunnel, could leave from the box's own address. The worker
-# gives this container an explicit resolver (proxy_tunnel.INNER_DNS), so the
-# daemon forwards from this namespace, which leads only to the gate, on every
-# engine, whatever the copy does to its rules. The rules below also drop what
-# a copy without NET_ADMIN sends to 127.0.0.11 past the redirect of port 53.
+# gives this container an explicit resolver (proxy_tunnel.INNER_DNS). With it,
+# an older engine forwards from this namespace, which leads only to the gate,
+# whatever the copy does to its rules; a fixed engine (25.0.5, 26.0.0 and
+# later, 23.0.11) does not forward for a container on an internal network at
+# all. The rules below also drop anything a copy without NET_ADMIN sends to
+# 127.0.0.11 past the redirect of port 53, on output and on input, so such a
+# copy cannot reach Docker's resolver at all.
 #
 # This script only gives the namespace its way out (a default route to the
 # gate, and DNS sent through it), proves that the exit is not the box's own
@@ -66,7 +69,6 @@ table inet cashpilot {
     }
     chain in {
         type filter hook input priority 0; policy accept;
-        ct status dnat accept
         ip daddr 127.0.0.11 drop
     }
 }

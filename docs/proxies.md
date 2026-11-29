@@ -560,6 +560,9 @@ its own, made of two containers:
 The copy can do what it likes to its own namespace: flush its rules, change
 its routes, send raw frames. Every packet still reaches the gate or nothing,
 and the gate's firewall is in the gate's namespace, out of the copy's reach.
+The gate is made new, from the tunnel's settings, every time the tunnel
+starts, and is removed with it. If the gate goes down, the worker stops the
+tunnel, and the next heartbeat starts both again.
 
 The one other way out is Docker's own resolver at `127.0.0.11`, which the
 Docker daemon answers from outside the namespace. Docker engines before 25.0.5
@@ -568,14 +571,16 @@ through the host when the host's own resolver is a loopback address, such as
 a Pi-hole or dnsmasq on `127.0.0.1` ([CVE-2024-29018](https://github.com/moby/moby/security/advisories/GHSA-mq39-4gv4-mvpx)).
 That lookup, or a DNS tunnel, would leave from your own IP. So the worker
 creates the tunnel the copy joins with a resolver of its own (`1.1.1.1`). With
-one set, every engine sends the lookup from the copy's namespace, which leads
-only to the gate, even after the copy flushed its rules. `cp-inner` also sends
-lookups on port 53 to that resolver through the gate, and drops anything else
-sent to `127.0.0.11`, which covers a copy that holds `NET_RAW` but not
-`NET_ADMIN`.
-The gate is made new, from the tunnel's settings, every time the tunnel
-starts, and is removed with it. If the gate goes down, the worker stops the
-tunnel, and the next heartbeat starts both again.
+one set, an older engine sends the lookup from the copy's namespace, which
+leads only to the gate, even after the copy flushed its rules. A fixed engine
+(25.0.5, 26.0.0 and later, 23.0.11) does not forward a lookup for a container
+on an internal network at all. `cp-inner` also sends lookups on port 53 to that
+resolver through the gate, and drops anything else sent to `127.0.0.11`, so a
+copy that holds `NET_RAW` but not `NET_ADMIN` cannot reach Docker's resolver
+at all. An isolated copy made by v3.2.1 has no resolver of its own; the worker
+replaces its tunnel once, on its next start or at the next heartbeat. That
+recreates the copy too, so a provider that keeps its device id inside the
+container, not in a volume, sees a new device.
 
 What you accept when you tick these:
 
