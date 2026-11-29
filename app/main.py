@@ -864,7 +864,16 @@ def _with_account_disabled(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]
         if a.get("kind") != "account_disabled"
         and not (a.get("platform") in _account_disabled and a.get("kind", "collector") in ("collector", "container"))
     ]
-    kept.extend({"kind": "account_disabled", "platform": slug, "error": msg} for slug, msg in _account_disabled.items())
+    for slug, msg in _account_disabled.items():
+        svc = catalog.get_service(slug) or {}
+        kept.append({
+            "kind": "account_disabled",
+            "platform": slug,
+            "error": msg,
+            # The dashboard may have no deployment left to take these from.
+            "name": svc.get("name", slug),
+            "support_url": svc.get("support_url", ""),
+        })
     return kept
 
 

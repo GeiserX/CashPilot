@@ -138,8 +138,11 @@ const LONG_PROVIDER = "Exceptionally Long Provider Name Bandwidth Sharing Networ
 const LONG_IMAGE = "ghcr.io/an-exceptionally-long-organisation-name/proxybase-markets-earner-image@sha256:3f1d0c9a7b6e5d4c3b2a19f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4";
 const BELL_ALERTS = [
   { kind: "collector", category: "auth", platform: "honeygain", error: "HTTP 401" },
+  { kind: "collector", platform: "collection", error: "Collection run failed" },
+  { kind: "account_disabled", platform: "iproyal", name: "IPRoyal Pawns", support_url: "https://pawns.app/contact-us/", error: "IPRoyal disabled the account" },
   { kind: "account_disabled", platform: "long-provider-fixture", error: "The provider disabled the account" },
 ];
+let withoutDisabledDeployment = false;
 function withDisabledAccounts(services) {
   const base = services.find((s) => s.slug === "iproyal") || services[0];
   if (!base) return services;
@@ -216,7 +219,10 @@ async function main() {
       const { body, base64Encoded } = await send("Fetch.getResponseBody", { requestId });
       const data = JSON.parse(base64Encoded ? Buffer.from(body, "base64").toString("utf8") : body);
       if (request.url.includes("/api/workers")) data.push(...FIXTURE_WORKERS);
-      else if (request.url.includes("/api/services/deployed")) data.splice(0, data.length, ...withDisabledAccounts(data));
+      else if (request.url.includes("/api/services/deployed")) {
+        const enriched = withDisabledAccounts(data);
+        data.splice(0, data.length, ...(withoutDisabledDeployment ? enriched.filter((s) => s.slug !== "iproyal") : enriched));
+      }
       else if (request.url.includes("/api/settings/earner-secrets")) data.push(EARNER_WORKER);
       else if (data && Array.isArray(data.machines)) data.machines.push(...FIXTURE_MACHINES);
       else if (request.url.endsWith("/api/collector-alerts")) {
@@ -424,7 +430,9 @@ async function checkAlertActions() {
   await send("Emulation.setDeviceMetricsOverride", { width: 900, height: 420, deviceScaleFactor: 1, mobile: false });
 
   const bellCredential = '#notify-list [data-platform="honeygain"] :is(a, button)';
-  const bellDisabled = '#notify-list [data-kind="account_disabled"] a';
+  const bellCollection = '#notify-list [data-platform="collection"] button';
+  const bellDisabled = '#notify-list [data-kind="account_disabled"][data-platform="long-provider-fixture"] a';
+  const bellDisabledWithoutDeployment = '#notify-list [data-kind="account_disabled"][data-platform="iproyal"] a';
   const overviewDisabled = '#settings-attn-list .attn-row';
   const disabledRow = '#account-disabled-long-provider-fixture';
   const startsInViewport = `el => {
@@ -437,16 +445,25 @@ async function checkAlertActions() {
       row.textContent.includes(${JSON.stringify(LONG_PROVIDER)}) && row.querySelector('a[href*="/support/"]') &&
       row.querySelector('[data-action="stopEverywhere"][data-a1="long-provider-fixture"]') && (${startsInViewport})(row);
   })()`;
+  const disabledWithoutDeploymentContext = `(() => {
+    const row = document.querySelector('#account-disabled-iproyal');
+    return location.pathname === '/' && location.hash === '#account-disabled-iproyal' && row &&
+      row.textContent.includes('IPRoyal Pawns') && row.querySelector('a[href="https://pawns.app/contact-us/"]') &&
+      !row.querySelector('[data-action="stopEverywhere"]') && (${startsInViewport})(row);
+  })()`;
   let failures = 0;
-  for (const [page, selector, result, label] of [
+  for (const [page, selector, result, label, noDeployment] of [
     ["/", bellCredential, "!!document.querySelector('#cred-modal.open .cred-modal-input')", "dashboard bell opens the credential modal"],
     ["/settings", bellCredential, "document.querySelector('#collector-honeygain')?.open", "Settings bell opens the collector form"],
     ["/fleet", bellCredential, "location.pathname === '/settings' && location.hash === '#collector-honeygain' && document.querySelector('#collector-honeygain')?.open", "Fleet bell opens the collector form"],
+    ["/fleet", bellCollection, "location.pathname === '/settings' && location.hash === '#set-collection' && !!document.querySelector('#set-collection')", "Fleet collection failure opens collection Settings"],
     ["/", bellDisabled, disabledContext, "dashboard bell scrolls to the disabled provider's Contact and Stop row"],
     ["/fleet", bellDisabled, disabledContext, "Fleet bell lands on the disabled provider's Contact and Stop row"],
     ["/settings", overviewDisabled, disabledContext, "Settings lands on the disabled provider's Contact and Stop row"],
+    ["/fleet", bellDisabledWithoutDeployment, disabledWithoutDeploymentContext, "disabled alert without a deployment keeps the catalog Contact link", true],
   ]) {
     try {
+      withoutDisabledDeployment = !!noDeployment;
       await send("Page.navigate", { url: `${BASE}${page}` });
       await waitFor(`location.pathname === ${JSON.stringify(page)} && document.readyState === 'complete'`);
       if (selector === overviewDisabled) {
