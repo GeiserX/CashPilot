@@ -1252,6 +1252,30 @@ class TestApiConfig:
             assert data["_secrets"]["honeygain_password"] is True
             assert data["_secrets"]["grass_access_token"] is False
 
+    @pytest.mark.parametrize(
+        ("before", "stored"),
+        [
+            ({}, "GBP"),
+            # A currency set elsewhere wins over a stale page's default.
+            ({"power_currency": "EUR"}, None),
+            # A stored price with no currency is read as EUR already.
+            ({"power_price_per_kwh": "0.2"}, None),
+        ],
+    )
+    def test_the_rent_currency_default_is_stored_only_while_none_is_set(self, client, before, stored):
+        with (
+            _auth_owner(),
+            patch("app.main.database.set_config_bulk", new_callable=AsyncMock) as mock_set,
+            patch("app.main.database.get_config", new_callable=AsyncMock, return_value=before),
+            patch("app.main.catalog.get_service", return_value=None),
+        ):
+            resp = client.post("/api/config", json={"data": {"worker_c1_rent": "7", "power_currency_default": "gbp"}})
+        assert resp.status_code == 200
+        written = mock_set.call_args.args[0]
+        assert "power_currency_default" not in written
+        assert written.get("power_currency") == stored
+        assert written["worker_c1_rent"] == "7"
+
     def test_api_set_config(self, client):
         with (
             _auth_owner(),

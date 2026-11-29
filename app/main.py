@@ -13268,6 +13268,12 @@ async def api_set_config(
 ) -> dict[str, str]:
     sanitized = {k: _sanitize_credential(v) for k, v in body.data.items()}
     before = await database.get_config() or {}
+    # The Fleet page sends the currency it showed beside a rent as a default.
+    # It is stored only while nothing has set a currency, so a stale tab
+    # cannot change the currency that every stored rent is read in.
+    default_currency = str(sanitized.pop("power_currency_default", "") or "").strip().upper()
+    if default_currency and "power_currency" not in sanitized and _rent_currency(before) is None:
+        sanitized["power_currency"] = default_currency
     _refuse_heat_without_months(sanitized, before)
     await database.set_config_bulk(sanitized)
     # Settings posts every prefilled field on the page, so a removed service's

@@ -422,9 +422,11 @@ def fleet_summary(machines: list[dict[str, Any]]) -> dict[str, Any]:
     Machines whose cost is unknown are counted separately rather than folded in
     as zero, so the total never quietly understates what the fleet costs.
     """
-    known = [m for m in machines if m.get("monthly_cost") is not None]
+    # A rented box with an unknown electricity bill has only part of its cost
+    # (the rent), so it counts as unknown here: electricity only adds to it.
+    known = [m for m in machines if m.get("monthly_cost") is not None and not m.get("electricity_unknown")]
     unmetered = [m for m in machines if m.get("verdict") == NOT_METERED]
-    unknown = [m for m in machines if m.get("monthly_cost") is None and m.get("verdict") != NOT_METERED]
+    unknown = [m for m in machines if m not in known and m.get("verdict") != NOT_METERED]
     # A machine that is not reporting has monthly_gross None, and summing that
     # as 0.0 makes the fleet total silently exclude whatever it earns. That is
     # the same "absent read as measured" mistake this function already guards

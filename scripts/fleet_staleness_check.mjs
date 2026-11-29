@@ -601,14 +601,16 @@ check('with no tariff currency the rent shows the display currency', vpsOwner.ma
 vpsOwner.fields().rent.value = '7';
 await vpsOwner.save();
 check('the first rent saves the currency it was shown in', vpsOwner.posts.at(-1).worker_rig_rent === '7'
-  && vpsOwner.posts.at(-1).power_currency === 'GBP', JSON.stringify(vpsOwner.posts.at(-1)));
+  && vpsOwner.posts.at(-1).power_currency_default === 'GBP' && !('power_currency' in vpsOwner.posts.at(-1)),
+  JSON.stringify(vpsOwner.posts.at(-1)));
 const tariffOwner = workerPowerFixture(true, {rentCurrency: 'EUR', displayCurrency: 'GBP'});
 await tariffOwner.refresh();
 check('a set tariff currency labels the rent', tariffOwner.markup().includes('EUR a month')
   && !tariffOwner.markup().includes('GBP a month'), tariffOwner.markup());
 tariffOwner.fields().rent.value = '7';
 await tariffOwner.save();
-check('a rent save never overwrites a set tariff currency', !('power_currency' in tariffOwner.posts.at(-1)),
+check('a rent save never overwrites a set tariff currency', !('power_currency' in tariffOwner.posts.at(-1))
+  && !('power_currency_default' in tariffOwner.posts.at(-1)),
   JSON.stringify(tariffOwner.posts.at(-1)));
 // A number field reads "12,5" as "", which would post an empty rent and wipe the stored one.
 await tariffOwner.refresh();
@@ -621,6 +623,13 @@ await tariffOwner.save();
 check('a comma decimal in the rent is refused, not posted as empty', tariffOwner.posts.length === postsBefore
   && tariffOwner.toasts.some(([message]) => message === t('fleet.row.bad_rent')),
   JSON.stringify({posts: tariffOwner.posts.slice(postsBefore), toasts: tariffOwner.toasts}));
+// A refresh while the field holds "12,5" must not keep that as an empty draft.
+await tariffOwner.refresh();
+check('a malformed rent is not kept as an empty draft', tariffOwner.fields().rent.value === '50',
+  JSON.stringify(tariffOwner.fields().rent));
+await tariffOwner.save();
+check('a save after that refresh leaves the stored rent', !('worker_rig_rent' in tariffOwner.posts.at(-1))
+  && tariffOwner.stored.rent === '50', JSON.stringify(tariffOwner.posts.at(-1)));
 
 // Running costs: a currency alone saves, so a VPS owner can set it with no kWh price.
 function powerSettingsFixture(price, currency) {
