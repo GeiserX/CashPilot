@@ -246,6 +246,24 @@ class TestPushGate:
             asyncio.run(outage())
         assert send.await_count == 1
 
+    def test_waiting_reminder_held_by_quiet_hours_releases_its_row(self):
+        from app import main
+
+        night = datetime(2026, 11, 24, 2, tzinfo=UTC)
+        send = AsyncMock(return_value=1)
+        with (
+            patch.object(main.notify, "send", send),
+            patch.object(main.notify, "is_enabled", return_value=True),
+        ):
+            alert_id = asyncio.run(database.record_alert("reminder", "tax-export:2026:closing", "body"))
+            stands = asyncio.run(
+                main._push_alert("reminder", "tax-export:2026:closing", "t", "body", alert_id, local=night)
+            )
+        assert send.await_count == 0
+        assert stands is False
+        # The row was released so the next daytime run can record and push it.
+        assert asyncio.run(database.record_alert("reminder", "tax-export:2026:closing", "body")) is not None
+
     def test_reminders_turned_off_push_nothing(self):
         from app import main
         from app.obligations import Evaluation
