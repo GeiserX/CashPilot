@@ -10675,6 +10675,14 @@
     "text": "在主机上自检",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "来源",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "重要事件",
+    "source": "962fe93a7014"
+  },
   "service_detail.plain_link": {
     "text": "使用普通链接",
     "source": "c2c166d3b1f9"

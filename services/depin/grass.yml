@@ -79,6 +79,26 @@ payout:
   model: internal
   notes: "Accrues POINTS; GRASS is claimed from the Grass dashboard during periodic airdrops."
 
+disclosure:
+  sells: >-
+    Bandwidth for web scraping. Grass routes public web-scraping requests
+    through your residential connection to build datasets for AI training.
+  third_party_traffic: >-
+    Yes. Grass routes web-scraping requests through your residential IP
+    address; it does not publish how buyers of the scraped data are vetted.
+  data_collected: >-
+    Your account credentials and session token, IP address, network quality
+    metrics, and uptime. The browser extension and desktop apps are closed
+    source.
+  isp_risk: >-
+    Moderate to real on home connections. Automated web scraping from your IP
+    can trigger CAPTCHAs, rate limits, or site blocks on your home line, and
+    may conflict with consumer ISP terms.
+  account_rules: >-
+    Residential IPs only; Grass distributes rewards through periodic
+    epoch-based airdrops rather than continuous cashouts, and unclaimed Stage 2
+    allocations expire on 22 January 2027.
+
 # Reminders before money is lost (services/_schema.yml obligations:, docs/reminders.md).
 obligations:
   - id: claim-stage2-usdc
