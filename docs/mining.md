@@ -1,6 +1,6 @@
 # Mining
 
-Use the catalog's **Mining** section to deploy [XMRig](guides/xmrig.md) or [unMineable](guides/unmineable.md) on your own CPU, deploy [SRBMiner-Multi](guides/srbminer-multi.md) or KRig for Kryptex Pool ([Pearl](guides/kryptex-pearl.md) or [Quantus](guides/kryptex-quantus.md)) on an NVIDIA GPU, or track a pool you already use. To track a pool, give CashPilot your public payout address. CashPilot reads the unpaid balance the pool holds for you.
+Use the catalog's **Mining** section to deploy [XMRig](guides/xmrig.md) or [unMineable](guides/unmineable.md) on your own CPU, deploy [SRBMiner-Multi](guides/srbminer-multi.md) or one of the [Kryptex Pool coins](#kryptex-pool-coins) on an NVIDIA GPU, or track a pool you already use. To track a pool, give CashPilot your public payout address. CashPilot reads the unpaid balance the pool holds for you.
 
 | Pool | Coin | Guide |
 |---|---|---|
@@ -9,6 +9,28 @@ Use the catalog's **Mining** section to deploy [XMRig](guides/xmrig.md) or [unMi
 | HeroMiners Kaspa | Kaspa | [HeroMiners Kaspa](guides/herominers-kas.md) |
 | 2Miners ETC | Ethereum Classic | [2Miners ETC](guides/2miners-etc.md) |
 | unMineable | The coin you choose | [unMineable](guides/unmineable.md) |
+
+## Kryptex Pool coins
+
+Each Kryptex Pool coin is its own catalog entry, mined on one NVIDIA GPU with
+the miner we already ship for its algorithm. The miner fee is the share of
+hashing time the miner's developer keeps. Kryptex takes the pool fee from what
+is left.
+
+| Coin | Miner | Miner fee | Kryptex pool fee | Paid as | Guide |
+|---|---|---|---|---|---|
+| Ergo (ERG) | SRBMiner-Multi | 1% | 1% PPS+ | BTC on your Kryptex account | [Ergo](guides/kryptex-ergo.md) |
+| Pearl (PRL) | KRig | 0% | 3% PPS+ | BTC on your Kryptex account | [Pearl](guides/kryptex-pearl.md) |
+| Quai (QUAI) | SRBMiner-Multi | 0.85% | 1% PROP | QUAI to your own wallet | [Quai](guides/kryptex-quai.md) |
+| Quantus (QTC) | KRig | 0% | 3% PROP | BTC on your Kryptex account | [Quantus](guides/kryptex-quantus.md) |
+| Ravencoin (RVN) | SRBMiner-Multi | 0.85% | 1% PPS+ | BTC on your Kryptex account | [Ravencoin](guides/kryptex-ravencoin.md) |
+| Xelis (XEL) | SRBMiner-Multi | 1.5% | 1% PROP | BTC on your Kryptex account | [Xelis](guides/kryptex-xelis.md) |
+
+We have not measured net earnings for any of these coins yet, so this table
+ranks nothing. It is in alphabetical order. What a coin earns depends on your
+GPU, the coin's price and difficulty, both fees and your power price. Look up
+your card in the [Kryptex hashrate database](https://pool.kryptex.com/device/gpu)
+before you choose.
 
 ## Accrued is not received
 

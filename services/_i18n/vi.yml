@@ -2683,3 +2683,336 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "Bạn có thể đào bằng một địa chỉ Monero công khai mà không cần xưng danh tính."
   source: "752cbb728aac"
+kryptex-ravencoin.description:
+  text: "Đào Ravencoin bằng SRBMiner-Multi trên một GPU NVIDIA. Kryptex quy đổi phần thưởng sang Bitcoin và giữ số dư trong tài khoản của bạn cho đến khi bạn yêu cầu rút."
+  source: "aed70a2ef830"
+kryptex-ravencoin.short_description:
+  text: "Đào Ravencoin trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
+  source: "09d3359cae26"
+kryptex-ravencoin.docker.env.KRYPTEX_EMAIL.label:
+  text: "Email tài khoản Kryptex"
+  source: "5859b93a0ff5"
+kryptex-ravencoin.docker.env.WORKER_NAME.label:
+  text: "Tên worker"
+  source: "73f1a739a9a5"
+kryptex-ravencoin.docker.env.KRYPTEX_EMAIL.description:
+  text: "Email đã xác minh trên tài khoản Kryptex của bạn."
+  source: "3809c99ec5ff"
+kryptex-ravencoin.docker.env.WORKER_NAME.description:
+  text: "Đặt cho mỗi máy một tên riêng trong tài khoản Kryptex của bạn."
+  source: "277ed1b0adb3"
+kryptex-ravencoin.docker.runtime_reason:
+  text: "gVisor không thể chuyển GPU cho dịch vụ này."
+  source: "302a2b5c988f"
+kryptex-ravencoin.payment.minimum_payout:
+  text: "0.00001 BTC qua Lightning (các phương thức khác thay đổi)"
+  source: "134616d8ae98"
+kryptex-ravencoin.payment.frequency:
+  text: "Theo yêu cầu"
+  source: "be820103712e"
+kryptex-ravencoin.cashout.notes:
+  text: "Kryptex quy đổi phần thưởng Ravencoin sang BTC và giữ số dư trong tài khoản của bạn. Hãy gửi yêu cầu rút trên Kryptex. Mỗi phương thức có mức tối thiểu và phí riêng. Mức tối thiểu cho Bitcoin Lightning là 0.00001 BTC."
+  source: "587778878378"
+kryptex-ravencoin.payout.notes:
+  text: "Kryptex giữ số Bitcoin đã quy đổi trong tài khoản của bạn cho đến khi bạn rút."
+  source: "662740464ed7"
+kryptex-ravencoin.referral.bonus.referrer:
+  text: "20% thu nhập pool của Kryptex từ người dùng được giới thiệu"
+  source: "de0f80ea1cd2"
+kryptex-ravencoin.requirements.note:
+  text: "Linux amd64, một GPU NVIDIA và NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-ravencoin.requirements.hosting_note:
+  text: "Máy này báo cáo là kết nối máy chủ thuê. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, bao gồm Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi dựa vào ước tính lợi nhuận."
+  source: "8896f33e3cc8"
+kryptex-ravencoin.mining.pool_fee_note:
+  text: "SRBMiner-Multi thu phí thợ đào 0.85% trên Kryptex Pool. Kryptex liệt kê riêng phí pool Ravencoin PPS+ là 1%. Phí rút tiền thay đổi theo phương thức."
+  source: "f4c4700fce17"
+kryptex-ravencoin.disclosure.sells:
+  text: "điện toán"
+  source: "b04a12f6483e"
+kryptex-ravencoin.disclosure.third_party_traffic:
+  text: "Không. SRBMiner-Multi gửi công việc đào tới Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-ravencoin.disclosure.data_collected:
+  text: "Kryptex thấy email tài khoản, tên worker, hashrate và địa chỉ IP của bạn."
+  source: "0a932e1163a6"
+kryptex-ravencoin.disclosure.isp_risk:
+  text: "Một số mạng và trình phân giải DNS chặn kết nối tới pool đào."
+  source: "6e2ea365730d"
+kryptex-ravencoin.disclosure.account_rules:
+  text: "Hãy xác minh email tài khoản Kryptex trước khi đào vào tài khoản đó."
+  source: "1990183a5b00"
+kryptex-ravencoin.rating.cons.0.text:
+  text: "Kryptex có thể tạm ngưng tài khoản không hoạt động sau sáu tháng và xóa chúng sau một năm."
+  source: "1a40d04b07ad"
+kryptex-ravencoin.rating.cons.1.text:
+  text: "Mức rút tối thiểu và phí thay đổi theo phương thức."
+  source: "05d8f85527c7"
+kryptex-ravencoin.rating.cons.2.text:
+  text: "Kryptex giữ 1% phần thưởng Ravencoin làm phí pool."
+  source: "857378dfa282"
+kryptex-ravencoin.rating.cons.3.text:
+  text: "SRBMiner-Multi giữ 0.85% thời gian băm trên Ravencoin làm phí máy đào."
+  source: "31e8d06e097f"
+kryptex-ravencoin.rating.cons.4.text:
+  text: "Máy đào là mã nguồn đóng, nên không ai ngoài nhà phát triển có thể kiểm tra nó chạy gì."
+  source: "b2aef0ab418e"
+kryptex-ravencoin.rating.cons.5.text:
+  text: "Một số nhà cung cấp máy chủ cấm đào tiền mã hóa."
+  source: "75c328007375"
+kryptex-ravencoin.rating.pros.0.text:
+  text: "Máy đào gửi công việc tới pool và không chuyển tiếp lưu lượng của ai khác."
+  source: "148c3c69025e"
+kryptex-ravencoin.rating.pros.1.text:
+  text: "SRBMiner-Multi dùng một endpoint TLS công khai để gửi share Ravencoin tới Kryptex Pool."
+  source: "ce52ca150444"
+kryptex-ergo.description:
+  text: "Đào Ergo bằng SRBMiner-Multi trên một GPU NVIDIA. Kryptex quy đổi phần thưởng sang Bitcoin và giữ số dư trong tài khoản của bạn cho đến khi bạn yêu cầu rút."
+  source: "c7f13ec45d51"
+kryptex-ergo.short_description:
+  text: "Đào Ergo trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
+  source: "2b692992d0f5"
+kryptex-ergo.docker.env.KRYPTEX_EMAIL.label:
+  text: "Email tài khoản Kryptex"
+  source: "5859b93a0ff5"
+kryptex-ergo.docker.env.WORKER_NAME.label:
+  text: "Tên worker"
+  source: "73f1a739a9a5"
+kryptex-ergo.docker.env.KRYPTEX_EMAIL.description:
+  text: "Email đã xác minh trên tài khoản Kryptex của bạn."
+  source: "3809c99ec5ff"
+kryptex-ergo.docker.env.WORKER_NAME.description:
+  text: "Đặt cho mỗi máy một tên riêng trong tài khoản Kryptex của bạn."
+  source: "277ed1b0adb3"
+kryptex-ergo.docker.runtime_reason:
+  text: "gVisor không thể chuyển GPU cho dịch vụ này."
+  source: "302a2b5c988f"
+kryptex-ergo.payment.minimum_payout:
+  text: "0.00001 BTC qua Lightning (các phương thức khác thay đổi)"
+  source: "134616d8ae98"
+kryptex-ergo.payment.frequency:
+  text: "Theo yêu cầu"
+  source: "be820103712e"
+kryptex-ergo.cashout.notes:
+  text: "Kryptex quy đổi phần thưởng Ergo sang BTC và giữ số dư trong tài khoản của bạn. Hãy gửi yêu cầu rút trên Kryptex. Mỗi phương thức có mức tối thiểu và phí riêng. Mức tối thiểu cho Bitcoin Lightning là 0.00001 BTC."
+  source: "42954bde4884"
+kryptex-ergo.payout.notes:
+  text: "Kryptex giữ số Bitcoin đã quy đổi trong tài khoản của bạn cho đến khi bạn rút."
+  source: "662740464ed7"
+kryptex-ergo.referral.bonus.referrer:
+  text: "20% thu nhập pool của Kryptex từ người dùng được giới thiệu"
+  source: "de0f80ea1cd2"
+kryptex-ergo.requirements.note:
+  text: "Linux amd64, một GPU NVIDIA và NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-ergo.requirements.hosting_note:
+  text: "Máy này báo cáo là kết nối máy chủ thuê. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, bao gồm Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi dựa vào ước tính lợi nhuận."
+  source: "8896f33e3cc8"
+kryptex-ergo.mining.pool_fee_note:
+  text: "SRBMiner-Multi thu phí thợ đào 1% trên Kryptex Pool. Kryptex liệt kê riêng phí pool Ergo PPS+ là 1%. Phí rút tiền thay đổi theo phương thức."
+  source: "2a7fe44a6e3e"
+kryptex-ergo.disclosure.sells:
+  text: "điện toán"
+  source: "b04a12f6483e"
+kryptex-ergo.disclosure.third_party_traffic:
+  text: "Không. SRBMiner-Multi gửi công việc đào tới Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-ergo.disclosure.data_collected:
+  text: "Kryptex thấy email tài khoản, tên worker, hashrate và địa chỉ IP của bạn."
+  source: "0a932e1163a6"
+kryptex-ergo.disclosure.isp_risk:
+  text: "Một số mạng và trình phân giải DNS chặn kết nối tới pool đào."
+  source: "6e2ea365730d"
+kryptex-ergo.disclosure.account_rules:
+  text: "Hãy xác minh email tài khoản Kryptex trước khi đào vào tài khoản đó."
+  source: "1990183a5b00"
+kryptex-ergo.rating.cons.0.text:
+  text: "Kryptex có thể tạm ngưng tài khoản không hoạt động sau sáu tháng và xóa chúng sau một năm."
+  source: "1a40d04b07ad"
+kryptex-ergo.rating.cons.1.text:
+  text: "Mức rút tối thiểu và phí thay đổi theo phương thức."
+  source: "05d8f85527c7"
+kryptex-ergo.rating.cons.2.text:
+  text: "Kryptex giữ 1% phần thưởng Ergo làm phí pool."
+  source: "aa02a55aa7ac"
+kryptex-ergo.rating.cons.3.text:
+  text: "SRBMiner-Multi giữ 1% thời gian băm trên Ergo làm phí máy đào."
+  source: "e0d15b5c46dc"
+kryptex-ergo.rating.cons.4.text:
+  text: "Máy đào là mã nguồn đóng, nên không ai ngoài nhà phát triển có thể kiểm tra nó chạy gì."
+  source: "b2aef0ab418e"
+kryptex-ergo.rating.cons.5.text:
+  text: "Một số nhà cung cấp máy chủ cấm đào tiền mã hóa."
+  source: "75c328007375"
+kryptex-ergo.rating.pros.0.text:
+  text: "Máy đào gửi công việc tới pool và không chuyển tiếp lưu lượng của ai khác."
+  source: "148c3c69025e"
+kryptex-ergo.rating.pros.1.text:
+  text: "SRBMiner-Multi dùng một endpoint TLS công khai để gửi share Ergo tới Kryptex Pool."
+  source: "cb618f34e2c6"
+kryptex-xelis.description:
+  text: "Đào Xelis bằng SRBMiner-Multi trên một GPU NVIDIA. Kryptex quy đổi phần thưởng sang Bitcoin và giữ số dư trong tài khoản của bạn cho đến khi bạn yêu cầu rút."
+  source: "2a4989eb721b"
+kryptex-xelis.short_description:
+  text: "Đào Xelis trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
+  source: "81a212d8759e"
+kryptex-xelis.docker.env.KRYPTEX_EMAIL.label:
+  text: "Email tài khoản Kryptex"
+  source: "5859b93a0ff5"
+kryptex-xelis.docker.env.WORKER_NAME.label:
+  text: "Tên worker"
+  source: "73f1a739a9a5"
+kryptex-xelis.docker.env.KRYPTEX_EMAIL.description:
+  text: "Email đã xác minh trên tài khoản Kryptex của bạn."
+  source: "3809c99ec5ff"
+kryptex-xelis.docker.env.WORKER_NAME.description:
+  text: "Đặt cho mỗi máy một tên riêng trong tài khoản Kryptex của bạn."
+  source: "277ed1b0adb3"
+kryptex-xelis.docker.runtime_reason:
+  text: "gVisor không thể chuyển GPU cho dịch vụ này."
+  source: "302a2b5c988f"
+kryptex-xelis.payment.minimum_payout:
+  text: "0.00001 BTC qua Lightning (các phương thức khác thay đổi)"
+  source: "134616d8ae98"
+kryptex-xelis.payment.frequency:
+  text: "Theo yêu cầu"
+  source: "be820103712e"
+kryptex-xelis.cashout.notes:
+  text: "Kryptex quy đổi phần thưởng Xelis sang BTC và giữ số dư trong tài khoản của bạn. Hãy gửi yêu cầu rút trên Kryptex. Mỗi phương thức có mức tối thiểu và phí riêng. Mức tối thiểu cho Bitcoin Lightning là 0.00001 BTC."
+  source: "81501f8ec9b8"
+kryptex-xelis.payout.notes:
+  text: "Kryptex giữ số Bitcoin đã quy đổi trong tài khoản của bạn cho đến khi bạn rút."
+  source: "662740464ed7"
+kryptex-xelis.referral.bonus.referrer:
+  text: "20% thu nhập pool của Kryptex từ người dùng được giới thiệu"
+  source: "de0f80ea1cd2"
+kryptex-xelis.requirements.note:
+  text: "Linux amd64, một GPU NVIDIA và NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-xelis.requirements.hosting_note:
+  text: "Máy này báo cáo là kết nối máy chủ thuê. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, bao gồm Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi dựa vào ước tính lợi nhuận."
+  source: "8896f33e3cc8"
+kryptex-xelis.mining.pool_fee_note:
+  text: "SRBMiner-Multi thu phí thợ đào 1.5% trên Kryptex Pool. Kryptex liệt kê riêng phí pool Xelis PROP là 1%. Phí rút tiền thay đổi theo phương thức."
+  source: "27137117931e"
+kryptex-xelis.disclosure.sells:
+  text: "điện toán"
+  source: "b04a12f6483e"
+kryptex-xelis.disclosure.third_party_traffic:
+  text: "Không. SRBMiner-Multi gửi công việc đào tới Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-xelis.disclosure.data_collected:
+  text: "Kryptex thấy email tài khoản, tên worker, hashrate và địa chỉ IP của bạn."
+  source: "0a932e1163a6"
+kryptex-xelis.disclosure.isp_risk:
+  text: "Một số mạng và trình phân giải DNS chặn kết nối tới pool đào."
+  source: "6e2ea365730d"
+kryptex-xelis.disclosure.account_rules:
+  text: "Hãy xác minh email tài khoản Kryptex trước khi đào vào tài khoản đó."
+  source: "1990183a5b00"
+kryptex-xelis.rating.cons.0.text:
+  text: "Kryptex có thể tạm ngưng tài khoản không hoạt động sau sáu tháng và xóa chúng sau một năm."
+  source: "1a40d04b07ad"
+kryptex-xelis.rating.cons.1.text:
+  text: "Mức rút tối thiểu và phí thay đổi theo phương thức."
+  source: "05d8f85527c7"
+kryptex-xelis.rating.cons.2.text:
+  text: "Kryptex giữ 1% phần thưởng Xelis làm phí pool."
+  source: "799081c0bca8"
+kryptex-xelis.rating.cons.3.text:
+  text: "SRBMiner-Multi giữ 1.5% thời gian băm trên Xelis làm phí máy đào."
+  source: "171b999e0a89"
+kryptex-xelis.rating.cons.4.text:
+  text: "Máy đào là mã nguồn đóng, nên không ai ngoài nhà phát triển có thể kiểm tra nó chạy gì."
+  source: "b2aef0ab418e"
+kryptex-xelis.rating.cons.5.text:
+  text: "Một số nhà cung cấp máy chủ cấm đào tiền mã hóa."
+  source: "75c328007375"
+kryptex-xelis.rating.pros.0.text:
+  text: "Máy đào gửi công việc tới pool và không chuyển tiếp lưu lượng của ai khác."
+  source: "148c3c69025e"
+kryptex-xelis.rating.pros.1.text:
+  text: "SRBMiner-Multi dùng một endpoint TLS công khai để gửi share Xelis tới Kryptex Pool."
+  source: "c9aebb425a50"
+kryptex-quai.description:
+  text: "Đào Quai bằng SRBMiner-Multi trên một GPU NVIDIA. Kryptex Pool chưa quy đổi Quai sang Bitcoin, nên bạn đào về ví Quai của chính mình và pool trả tiền vào đó."
+  source: "ab50cd0e5b11"
+kryptex-quai.short_description:
+  text: "Đào Quai trên GPU NVIDIA, nhận thanh toán vào ví Quai của bạn"
+  source: "2f0f0e5d77ce"
+kryptex-quai.docker.env.WALLET.label:
+  text: "Địa chỉ Quai"
+  source: "919c369486d7"
+kryptex-quai.docker.env.WORKER_NAME.label:
+  text: "Tên worker"
+  source: "73f1a739a9a5"
+kryptex-quai.docker.env.WALLET.description:
+  text: "Your public Quai address on shard Cyprus-1. It starts with 0x00, then a digit from 0 to 7. The check covers only the format and shard. Copy the address from your Quai wallet (Pelagus or Koala) on Quai mainnet; an Ethereum address can look the same and would lose the payouts. Kryptex does not pay to Qi addresses or addresses on other shards."
+  source: "000000000000"
+kryptex-quai.docker.runtime_reason:
+  text: "gVisor không thể chuyển GPU cho dịch vụ này."
+  source: "302a2b5c988f"
+kryptex-quai.payment.minimum_payout:
+  text: "100 QUAI"
+  source: "82fc9faed300"
+kryptex-quai.payment.frequency:
+  text: "Khi đạt ngưỡng của pool"
+  source: "6c6d28b5c7e0"
+kryptex-quai.cashout.notes:
+  text: "Kryptex trả tiền vào địa chỉ Quai của bạn khi số dư đạt 100 QUAI. Khối Quai mất khoảng hai tuần để được xác nhận, và pool chỉ trả các coin đã xác nhận."
+  source: "7315c59a8702"
+kryptex-quai.referral.bonus.referrer:
+  text: "20% thu nhập pool của Kryptex từ người dùng được giới thiệu"
+  source: "de0f80ea1cd2"
+kryptex-quai.requirements.note:
+  text: "Linux amd64, một GPU NVIDIA và NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-quai.requirements.hosting_note:
+  text: "Máy này báo cáo là kết nối máy chủ thuê. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, bao gồm Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi dựa vào ước tính lợi nhuận."
+  source: "8896f33e3cc8"
+kryptex-quai.mining.pool_fee_note:
+  text: "SRBMiner-Multi thu phí máy đào 0.85% trên Kryptex Pool. Kryptex nêu riêng phí pool Quai PROP 1%. Pool trả tiền từ 100 QUAI."
+  source: "47394256cab4"
+kryptex-quai.disclosure.sells:
+  text: "điện toán"
+  source: "b04a12f6483e"
+kryptex-quai.disclosure.third_party_traffic:
+  text: "Không. SRBMiner-Multi gửi công việc đào tới Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-quai.disclosure.data_collected:
+  text: "Kryptex thấy địa chỉ Quai, tên worker, hashrate và địa chỉ IP của bạn. Lần khởi động đầu tiên tải máy đào từ GitHub."
+  source: "377f9d0ece5b"
+kryptex-quai.disclosure.isp_risk:
+  text: "Một số mạng và trình phân giải DNS chặn kết nối tới pool đào."
+  source: "6e2ea365730d"
+kryptex-quai.disclosure.account_rules:
+  text: "Bạn đào về một địa chỉ Quai công khai. Không cần tài khoản Kryptex."
+  source: "876a01d49b00"
+kryptex-quai.rating.cons.0.text:
+  text: "Kryptex chưa quy đổi Quai sang Bitcoin, nên bạn cần một ví Quai."
+  source: "4661b65a1d00"
+kryptex-quai.rating.cons.1.text:
+  text: "Khối Quai mất khoảng hai tuần để được xác nhận, và Kryptex chỉ trả các coin đã xác nhận."
+  source: "24e2c05d46d1"
+kryptex-quai.rating.cons.2.text:
+  text: "Kryptex giữ 1% phần thưởng Quai làm phí pool."
+  source: "7b870dc66806"
+kryptex-quai.rating.cons.3.text:
+  text: "SRBMiner-Multi giữ 0.85% thời gian băm trên Quai làm phí máy đào."
+  source: "dc93579a4936"
+kryptex-quai.rating.cons.4.text:
+  text: "Máy đào là mã nguồn đóng, nên không ai ngoài nhà phát triển có thể kiểm tra nó chạy gì."
+  source: "b2aef0ab418e"
+kryptex-quai.rating.cons.5.text:
+  text: "Một số nhà cung cấp máy chủ cấm đào tiền mã hóa."
+  source: "75c328007375"
+kryptex-quai.rating.pros.0.text:
+  text: "Máy đào gửi công việc tới pool và không chuyển tiếp lưu lượng của ai khác."
+  source: "148c3c69025e"
+kryptex-quai.rating.pros.1.text:
+  text: "SRBMiner-Multi dùng một endpoint TLS công khai để gửi share Quai tới Kryptex Pool."
+  source: "11b7372a7a29"
+kryptex-quai.rating.pros.2.text:
+  text: "Bạn có thể đào Quai trên Kryptex Pool với một địa chỉ công khai và không cần tài khoản."
+  source: "1ab16d0737e0"
