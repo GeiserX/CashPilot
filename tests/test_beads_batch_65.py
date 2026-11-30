@@ -108,8 +108,9 @@ class TestTheReleaseMovesThePin:
 
     def test_it_derives_the_series_from_the_tag(self):
         """Not from anything that could agree with itself."""
+        assert "TAG" not in bump_step().get("env", {}), "the pin step must inherit the publish job's tag"
         run = bump_step()["run"]
-        assert "needs.release.outputs.new_tag" in run
+        assert 'SERIES="${TAG#v}"' in run
         assert 'SERIES="${SERIES%.*}"' in run, "the patch component is not stripped"
 
     def test_a_patch_release_changes_nothing(self):
