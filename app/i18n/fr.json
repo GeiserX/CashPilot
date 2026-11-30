@@ -2407,6 +2407,10 @@
     "text": "une autre devise",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "Solde lu pour la dernière fois le {date}.",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "Solde <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} de promo",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "Lu il y a {days, plural, one {# jour} other {# jours}}",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "Ce Desktop se contente de rendre compte de ce qui tourne sur lui : il n'a envoyé aucune adresse où recevoir des commandes. Sur son propre tableau de bord, activez son interrupteur et, sous Windows, autorisez-le dans le Pare-feu Windows. Il lui faut aussi une adresse de réseau privé ou Tailscale.",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "Gagné depuis le début : les retraits n'ont pas pu être lus",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "Au {date}",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} de promo",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "La lecture la plus récente date de {days, plural, one {# jour} other {# jours}}",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "Impossible d'actualiser le tableau de bord",

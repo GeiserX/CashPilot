@@ -2407,6 +2407,10 @@
     "text": "outra moeda",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "Saldo lido pela última vez em {date}.",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "Saldo <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} promocional",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "Lido há {days, plural, one {# dia} other {# dias}}",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "Este Desktop só informa o que roda nele: ele não enviou nenhum endereço para receber comandos. No próprio painel dele, ative o interruptor e, no Windows, permita-o no Firewall do Windows. Ele também precisa de um endereço de rede privada ou do Tailscale.",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "Ganho desde o início: não foi possível ler os saques",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "Em {date}",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} promocional",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "A leitura mais recente tem {days, plural, one {# dia} other {# dias}}",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "Não foi possível atualizar o painel",

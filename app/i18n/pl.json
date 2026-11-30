@@ -2407,6 +2407,10 @@
     "text": "innej walucie",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "Saldo ostatnio odczytano {date}.",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "Saldo <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} (promocja)",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "Odczytano {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} temu",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "Ten Desktop tylko raportuje, co na nim działa: nie wysłał adresu, pod którym przyjmuje polecenia. W jego własnym panelu włącz jego przełącznik, a w Windows zezwól mu na przejście przez Zaporę systemu Windows. Potrzebuje też adresu w sieci prywatnej lub adresu Tailscale.",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "Zarobiono od początku: nie udało się odczytać wypłat",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "Stan na {date}",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} (promocja)",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "Najnowszy odczyt ma {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "Nie udało się odświeżyć panelu",

@@ -2407,6 +2407,10 @@
     "text": "een andere valuta",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "Saldo voor het laatst gelezen op {date}.",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "Saldo <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} promotie",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "{days, plural, one {# dag} other {# dagen}} geleden gelezen",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "Deze Desktop meldt alleen wat erop draait: hij heeft geen adres gestuurd om opdrachten op te ontvangen. Zet op zijn eigen dashboard de schakelaar aan en sta hem op Windows toe via Windows Firewall. Hij heeft ook een privénetwerk- of Tailscale-adres nodig.",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "Totaal ooit verdiend: cash-outs konden niet worden gelezen",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "Per {date}",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} promotie",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "Nieuwste meting is {days, plural, one {# dag} other {# dagen}} oud",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "Kon het dashboard niet vernieuwen",

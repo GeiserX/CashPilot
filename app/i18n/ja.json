@@ -2407,6 +2407,10 @@
     "text": "別の通貨",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "残高の最終読み取り日: {date}。",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "残高 <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} の販促分",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "{days, plural, other {# 日}}前に読み取り",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "この Desktop は自身で動作しているものを報告するだけで、コマンドを受け付けるアドレスを送っていません。その Desktop 自身のダッシュボードでスイッチをオンにし、Windows の場合は Windows ファイアウォールで通信を許可してください。プライベート ネットワークまたは Tailscale のアドレスも必要です。",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "累計収益: 出金を読み取れませんでした",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "{date} 時点",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} の販促分",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "最新の読み取りは {days, plural, other {# 日}}前です",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "ダッシュボードを更新できませんでした",

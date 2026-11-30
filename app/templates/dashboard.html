@@ -17,6 +17,8 @@
     <div class="stat-label">{{ t('dashboard.money.balance') }}</div>
     <div class="stat-value highlight" id="total-earnings">—</div>
     <div id="total-bonus-note" class="stat-note" style="display:none;"></div>
+    <!-- The day of the newest reading, a warning once it is two days old. -->
+    <div id="total-age-note" class="stat-note" style="display:none;"></div>
     <!-- What the balance cannot say: it drops on every cash-out. Shown once a
          payout is confirmed or recorded, so lifetime earnings survive cashing out. -->
     <div id="all-time-note" class="stat-note" style="display:none;"></div>

@@ -2407,6 +2407,10 @@
     "text": "eine andere Währung",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "Kontostand zuletzt am {date} gelesen.",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "Guthaben <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} Werbeguthaben",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "Vor {days, plural, one {# Tag} other {# Tagen}} gelesen",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "Dieser Desktop meldet nur, was auf ihm läuft: Er hat keine Adresse gesendet, an der er Befehle annimmt. Schalte in seinem eigenen Dashboard seinen Schalter ein und lass ihn unter Windows durch die Windows-Firewall zu. Er braucht außerdem eine private Netzwerk- oder Tailscale-Adresse.",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "Insgesamt verdient: Auszahlungen konnten nicht gelesen werden",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "Stand {date}",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} Werbeguthaben",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "Neueste Ablesung ist {days, plural, one {# Tag} other {# Tage}} alt",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "Dashboard konnte nicht aktualisiert werden",
