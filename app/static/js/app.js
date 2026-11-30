@@ -8225,11 +8225,12 @@ const CP = (() => {
     const unavailable = payload === null || health === null;
     const unavailableHtml = unavailable ? `<div class="notify-empty">${t('app.bell.unavailable_text')}</div>` : '';
     // Reminders and forecasts do not imply the collection scheduler is running.
-    const stale = payload?.collected && payload.collection_stale;
+    const collected = payload ? payload.collected : undefined;
+    const stale = collected && payload.collection_stale;
     const staleMins = Math.floor((payload?.last_run_age_seconds || 0) / 60);
     const collectionLine = stale
       ? `<div class="notify-empty">${t('app.bell.stale', { mins: staleMins })}</div>`
-      : payload?.collected === false ? `<div class="notify-empty">${t('app.bell.never_ran')}</div>` : '';
+      : collected === false ? `<div class="notify-empty">${t('app.bell.never_ran')}</div>` : '';
     for (const { forecast: row } of attention.values()) {
       if (!row) continue;
       const field = row.fieldNames || t('app.bell.credential');
