@@ -18,7 +18,7 @@ referral:
     referrer: "15% of their earnings for life"
 
 docker:
-  image: proxylite/proxyservice
+  image: proxylite/proxyservice@sha256:e6da7e1793a0777b2c4aea2fe69ed7d7aa664777857271b19dc3d72405b86133
   platforms: [linux/amd64]
   resources:
     mem_limit: "128m"

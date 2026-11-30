@@ -25,7 +25,7 @@ referral:
     referee: "Nothing extra; the bonus never reduces what the referee earns"
 
 docker:
-  image: ghcr.io/idlepay/idlepay:0.1.20
+  image: ghcr.io/idlepay/idlepay:0.1.20@sha256:9247a88956fbb65e411b7e3a0f0c3c9998abab5a77a139cfd7391d821f0f6746
   platforms: [linux/amd64, linux/arm64, linux/arm/v7]
   resources:
     mem_limit: "256m"

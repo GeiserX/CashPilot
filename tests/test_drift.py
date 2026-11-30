@@ -104,17 +104,17 @@ class TestImages:
 
     def test_our_own_image_on_another_tag_is_drift(self):
         catalog_image = EARNAPP["docker"]["image"]
-        repo = catalog_image.rsplit(":", 1)[0]
+        repo, tag = catalog_image.split("@", 1)[0].rsplit(":", 1)
         assert repo.startswith(drift.OWN_IMAGE_PREFIX)
         found = drift.container_drift(EARNAPP, _earnapp(f"{repo}:0.0.1-r1"), None)
-        assert found == [f"runs {repo}:0.0.1-r1; the catalog now pins {catalog_image.rsplit(':', 1)[1]}"]
+        assert found == [f"runs {repo}:0.0.1-r1; the catalog now pins {tag}"]
 
     def test_our_own_image_on_the_pinned_tag_is_not(self):
         shape = _earnapp(EARNAPP["docker"]["image"])
         assert drift.container_drift(EARNAPP, shape, None) == []
 
     def test_a_custom_image_the_operator_chose_is_not_drift(self):
-        repo = EARNAPP["docker"]["image"].rsplit(":", 1)[0]
+        repo = EARNAPP["docker"]["image"].split("@", 1)[0].rsplit(":", 1)[0]
         shape = _earnapp(f"{repo}:0.0.1-r1")
         assert drift.container_drift(EARNAPP, shape, None, custom_image=f"{repo}:0.0.1-r1") == []
 
@@ -237,6 +237,7 @@ class TestTheRedeployClearsIt:
                 patch.object(main, "_resolve_worker_id", AsyncMock(return_value=1)),
                 patch.object(main, "_proxy_worker_deploy", _capture),
                 patch.object(main.database, "get_deployment_spec", AsyncMock(return_value=old_record)),
+                patch.object(main.database, "get_worker", AsyncMock(return_value=None)),
                 patch.object(main.database, "save_deployment", saved),
                 patch.object(main.database, "record_health_event", AsyncMock()),
                 patch.object(main, "_spawn", lambda coro: coro.close()),

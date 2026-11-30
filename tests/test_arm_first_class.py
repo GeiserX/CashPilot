@@ -176,12 +176,13 @@ class TestTheComposeExportCanBeToldTheTarget:
 
     def test_the_generator_picks_the_build_for_the_arch(self):
         svc = self._traffmonetizer()
+        docker = svc["docker"]
         for target, expected in (
-            (None, "traffmonetizer/cli_v2"),
-            ("amd64", "traffmonetizer/cli_v2"),
-            ("arm64", "traffmonetizer/cli_v2:arm64v8"),
-            ("aarch64", "traffmonetizer/cli_v2:arm64v8"),  # a raw machine name is accepted
-            ("arm", "traffmonetizer/cli_v2:arm32v7"),
+            (None, docker["image"]),
+            ("amd64", docker["image"]),
+            ("arm64", docker["image_by_arch"]["arm64"]),
+            ("aarch64", docker["image_by_arch"]["arm64"]),  # a raw machine name is accepted
+            ("arm", docker["image_by_arch"]["arm"]),
         ):
             block = compose_generator._service_to_compose(svc, {"TRAFFMONETIZER_TOKEN": "t"}, arch=target)
             assert block["image"] == expected, target

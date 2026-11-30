@@ -22,7 +22,7 @@ try:
     from fastapi import HTTPException  # noqa: E402
     from fastapi.testclient import TestClient  # noqa: E402
 
-    from app import orchestrator, worker_api  # noqa: E402
+    from app import catalog, orchestrator, worker_api  # noqa: E402
     from app.worker_api import (  # noqa: E402
         DeploySpec,
         ResourceSpec,
@@ -344,7 +344,10 @@ class TestWorkerDeployEndpoint:
             resp = self._client().post(
                 "/api/containers/storj/deploy",
                 # The catalog's image: storj keeps an identity, so any other needs a step-up.
-                json={"image": "storjlabs/storagenode", "resources": {"mem_limit": "2g", "oom_score_adj": -100}},
+                json={
+                    "image": catalog.get_service("storj")["docker"]["image"],
+                    "resources": {"mem_limit": "2g", "oom_score_adj": -100},
+                },
                 headers=self._auth(),
             )
         assert resp.status_code == 200, resp.text
