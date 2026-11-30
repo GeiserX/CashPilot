@@ -39,6 +39,7 @@ this to fail, and the reason it ships as-is.
 
 from __future__ import annotations
 
+import importlib
 import ipaddress
 import os
 from typing import Any
@@ -231,13 +232,16 @@ def classify_egress_ip(
     ``app.ipgeo`` and falls back to the local ``fallback_network_type`` signal
     (such as DMI hosting detection) when remote classification is unavailable.
     """
-    from app import ipgeo
-
     addr = public_ip(ip)
     if addr is not None:
-        info = ipgeo.classify_ip(addr) if lookup else ipgeo.cached_ip_quality(addr)
-        if info and info.get("ip_type") != UNKNOWN:
-            return info
+        try:
+            ipgeo = importlib.import_module("app.ipgeo")
+        except ImportError:
+            ipgeo = None
+        if ipgeo is not None:
+            info = ipgeo.classify_ip(addr) if lookup else ipgeo.cached_ip_quality(addr)
+            if info and info.get("ip_type") != UNKNOWN:
+                return info
 
     fallback = normalise_network_type(fallback_network_type)
     if fallback == HOSTING:
