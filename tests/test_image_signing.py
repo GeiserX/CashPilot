@@ -10,6 +10,7 @@ right after the scan and before verify-tags can tag it.
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -210,3 +211,26 @@ esac
     )
     assert proc.returncode == 0, proc.stderr
     assert out.read_text() == f"digest={A}\n"
+
+
+@pytest.mark.parametrize("workflow", ["krig-image", "srbminer-multi-image"])
+def test_the_published_image_carries_the_labels_the_workflow_reads_back(workflow):
+    """The input check and the alias step read labels off the published image.
+    The digest build must write those same label names, or an unchanged run
+    fails its input check and the alias can never move again."""
+    text = (WORKFLOWS / f"{workflow}.yml").read_text()
+    read = set(re.findall(r'index \.Config\.Labels "([^"]+)"', text))
+    build = next(s for s in _jobs(workflow)["publish"]["steps"] if s.get("id") == "build")
+    written = {line.split("=", 1)[0].strip() for line in build["with"]["labels"].splitlines() if line.strip()}
+    assert read and read <= written, (read, written)
+
+
+def test_earnapp_still_repairs_a_version_alias_left_behind():
+    """A run that pushed the revision tag but not <version> leaves the alias
+    stale; the next run sees published=true and builds nothing. It must still
+    point <version> at the revision, only while its commit is main's head."""
+    steps = _jobs("earnapp-image")["publish"]["steps"]
+    repair = next(s for s in steps if s.get("name") == "Point <version> at this revision")
+    assert repair["if"] == "needs.image.outputs.published == 'true'"
+    assert "git ls-remote origin refs/heads/main" in repair["run"]
+    assert 'imagetools create -t "$REPO:$VERSION" "$REPO:$TAG"' in repair["run"]

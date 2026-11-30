@@ -131,8 +131,8 @@ jobs:
           platforms: linux/amd64
           outputs: type=image,name=${{ env.REPO }},push-by-digest=true,name-canonical=true,push=true
           labels: |
-            io.cashpilot.srbminer-multi.inputs=${{ env.INPUTS }}
-            io.cashpilot.srbminer-multi.revision=${{ env.REVISION }}
+            io.cashpilot.srbminer.inputs=${{ env.INPUTS }}
+            io.cashpilot.srbminer.revision=${{ env.REVISION }}
           sbom: true
           provenance: mode=max
       - name: Record the pushed digest before publishing tags

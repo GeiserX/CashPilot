@@ -153,6 +153,29 @@ jobs:
             ${{ env.REPO }}:${{ needs.image.outputs.tag }}
             ${{ env.REPO }}:${{ needs.image.outputs.version }}
         run: .github/scripts/publish-image-tags.sh
+      # A push that wrote <version>-r<revision> but not <version> leaves the
+      # alias behind, and the next run skips the build. Point it at this
+      # revision, but only while this commit is still main's head, so a rerun
+      # of an older run never moves the alias backwards.
+      - name: Point <version> at this revision
+        if: needs.image.outputs.published == 'true'
+        env:
+          TAG: ${{ needs.image.outputs.tag }}
+          VERSION: ${{ needs.image.outputs.version }}
+        run: |
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "main is at $head now, not $GITHUB_SHA; leaving $REPO:$VERSION alone"
+            exit 0
+          fi
+          want=$(docker buildx imagetools inspect "$REPO:$TAG" --format '{{.Manifest.Digest}}')
+          have=$(docker buildx imagetools inspect "$REPO:$VERSION" --format '{{.Manifest.Digest}}' 2>/dev/null || true)
+          if [ "$want" = "$have" ]; then
+            echo "$REPO:$VERSION already points at $TAG ($want)"
+          else
+            echo "$REPO:$VERSION is at ${have:-nothing}; pointing it at $TAG ($want)"
+            docker buildx imagetools create -t "$REPO:$VERSION" "$REPO:$TAG"
+          fi
       # The pushed image is a fresh build, not the one test.sh ran, so check
       # what users will pull: every platform fetches and verifies its build.
       - name: Verify the pushed tag on every platform
