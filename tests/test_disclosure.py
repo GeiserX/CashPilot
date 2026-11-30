@@ -90,7 +90,25 @@ class TestCoverageIsHonest:
 
 
 class TestAgainstTheRealCatalog:
-    @pytest.mark.parametrize("slug", ["mysterium", "anyone-protocol", "proxybase-xyz", "storj"])
+    @pytest.mark.parametrize(
+        "slug",
+        [
+            "mysterium",
+            "anyone-protocol",
+            "proxybase-xyz",
+            "storj",
+            "honeygain",
+            "earnapp",
+            "iproyal",
+            "repocket",
+            "traffmonetizer",
+            "earnfm",
+            "grass",
+            "bytelixir",
+            "packetstream",
+            "bitping",
+        ],
+    )
     def test_the_documented_services_answer_every_question(self, slug):
         out = disclosure.for_service(catalog.get_service(slug))
         assert out["documented"] is True
@@ -98,7 +116,21 @@ class TestAgainstTheRealCatalog:
 
     def test_the_services_that_resell_the_users_ip_say_so(self):
         """Getting this wrong would understate the real risk of the category."""
-        for slug in ("mysterium", "anyone-protocol", "proxybase-xyz"):
+        for slug in (
+            "mysterium",
+            "anyone-protocol",
+            "proxybase-xyz",
+            "honeygain",
+            "earnapp",
+            "iproyal",
+            "repocket",
+            "traffmonetizer",
+            "earnfm",
+            "grass",
+            "bytelixir",
+            "packetstream",
+            "bitping",
+        ):
             assert disclosure.routes_third_party_traffic(catalog.get_service(slug)) is True, slug
 
     def test_storj_correctly_says_it_does_not(self):
@@ -139,7 +171,7 @@ class TestEndpoints:
     def test_an_undocumented_service_returns_the_honest_summary(self):
         from app import main
 
-        out = self._call(main.api_service_disclosure, "honeygain")
+        out = self._call(main.api_service_disclosure, "ebesucher")
         assert out["documented"] is False
         assert "not a statement that it is safe" in out["summary"]
 
@@ -157,7 +189,7 @@ class TestEndpoints:
 
         out = self._call(main.api_disclosure_coverage)
         assert out["undocumented"] > 0
-        assert "honeygain" in out["undocumented_slugs"]
+        assert "ebesucher" in out["undocumented_slugs"]
 
 
 class TestTheVerdictWordMustStandAlone:
@@ -343,3 +375,179 @@ class TestTheEndpointsRequireAuth:
         with pytest.raises(HTTPException) as exc:
             self._unauthenticated(main.api_disclosure_coverage)
         assert exc.value.status_code == 401
+
+
+class TestIncidentsSchemaAndRendering:
+    def _base_service(self, **overrides):
+        data = {
+            "name": "Example",
+            "slug": "example",
+            "category": "bandwidth",
+            "status": "active",
+            "description": "Example service",
+            "docker": {},
+        }
+        data.update(overrides)
+        return data
+
+    def test_valid_incidents_pass_validation(self):
+        from pathlib import Path
+
+        errors = catalog._validate(
+            self._base_service(
+                incidents=[
+                    {
+                        "date": "2026-04-15",
+                        "title": "Payout processor outage",
+                        "source_url": "https://example.com/status/2026-04-15",
+                        "summary": "Withdrawals were paused for 48 hours while the provider switched processors.",
+                    }
+                ]
+            ),
+            Path("example.yml"),
+        )
+        assert errors == []
+
+    @pytest.mark.parametrize(
+        ("incidents", "expected_fragment"),
+        [
+            ("not-a-list", "incidents must be a list"),
+            (["not-a-dict"], "incidents[0] must be a mapping"),
+            (
+                [
+                    {
+                        "date": "15-04-2026",
+                        "title": "Bad date",
+                        "source_url": "https://example.com/post",
+                        "summary": "Summary.",
+                    }
+                ],
+                "YYYY-MM-DD",
+            ),
+            (
+                [
+                    {
+                        "date": "2026-04-15",
+                        "title": "",
+                        "source_url": "https://example.com/post",
+                        "summary": "Summary.",
+                    }
+                ],
+                "title must be a non-empty string",
+            ),
+            (
+                [
+                    {
+                        "date": "2026-04-15",
+                        "title": "HTTP source",
+                        "source_url": "http://example.com/post",
+                        "summary": "Summary.",
+                    }
+                ],
+                "source_url must be an https:// link",
+            ),
+            (
+                [
+                    {
+                        "date": "2026-04-15",
+                        "title": "Empty summary",
+                        "source_url": "https://example.com/post",
+                        "summary": "   ",
+                    }
+                ],
+                "summary must be a non-empty string",
+            ),
+            (
+                [
+                    {
+                        "date": "2026-04-15",
+                        "title": "Unknown key",
+                        "source_url": "https://example.com/post",
+                        "summary": "Summary.",
+                        "severity": "high",
+                    }
+                ],
+                "unknown fields: severity",
+            ),
+        ],
+    )
+    def test_invalid_incidents_are_rejected(self, incidents, expected_fragment):
+        from pathlib import Path
+
+        errors = catalog._validate(self._base_service(incidents=incidents), Path("example.yml"))
+        assert any(expected_fragment in e for e in errors), errors
+
+    def test_service_detail_template_renders_incidents_and_escapes_html(self):
+        from pathlib import Path
+
+        from jinja2 import Environment, FileSystemLoader
+
+        from app.i18n import t
+
+        templates_dir = Path(__file__).resolve().parent.parent / "app" / "templates"
+        env = Environment(loader=FileSystemLoader(str(templates_dir)), autoescape=True)
+        env.globals["t"] = t
+        # Render only the incidents block logic via a minimal wrapper inheriting service_detail
+        source = env.loader.get_source(env, "service_detail.html")[0]
+        start = source.index("{% if service.incidents %}")
+        end = source.index("{% endif %}", start) + len("{% endif %}")
+        snippet = env.from_string(source[start:end])
+
+        html_with = snippet.render(
+            service={
+                "incidents": [
+                    {
+                        "date": "2026-05-01",
+                        "title": "Wallet freeze <script>alert(1)</script>",
+                        "source_url": "https://example.com/incident",
+                        "summary": "Withdrawals were delayed for 72 hours.",
+                    }
+                ]
+            }
+        )
+        assert "Notable incidents" in html_with
+        assert "2026-05-01" in html_with
+        assert "https://example.com/incident" in html_with
+        assert "Withdrawals were delayed for 72 hours." in html_with
+        assert "<script>" not in html_with
+
+        html_without = snippet.render(service={"incidents": []})
+        assert html_without.strip() == ""
+
+    def test_ratings_page_generator_renders_incidents_when_present(self):
+        import importlib.util
+        from pathlib import Path
+
+        script = Path(__file__).resolve().parent.parent / "scripts" / "generate_ratings_page.py"
+        spec = importlib.util.spec_from_file_location("generate_ratings_page", script)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+
+        svc = {
+            "slug": "example",
+            "name": "Example",
+            "incidents": [
+                {
+                    "date": "2026-05-01",
+                    "title": "Payout delay",
+                    "source_url": "https://example.com/delay",
+                    "summary": "Payouts paused for 3 days.",
+                }
+            ],
+        }
+        rating = {
+            "grade": "B",
+            "score": 12,
+            "max": 20,
+            "unknown_count": 0,
+            "reviewed_on": "2026-11-04",
+            "caps": [],
+            "verdicts": [],
+            "notes": {},
+            "cons": [],
+            "pros": [],
+        }
+        rendered = "\n".join(mod._provider(svc, rating))
+        assert "**Notable incidents**" in rendered
+        assert "**2026-05-01 — Payout delay**" in rendered
+        assert "[Source](https://example.com/delay)" in rendered

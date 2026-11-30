@@ -121,6 +121,13 @@ def _provider(svc: dict, r: dict) -> list[str]:
     out += [f"- {_cited(c)}" for c in r["cons"]] or ["- None found."]
     out += ["", "**Pros**", ""]
     out += [f"- {_cited(p)}" for p in r["pros"]] or ["- None found."]
+    incidents = svc.get("incidents") or []
+    if incidents:
+        out += ["", "**Notable incidents**", ""]
+        for inc in incidents:
+            out.append(
+                f"- **{inc['date']} — {_cell(inc['title'])}**: {_cell(inc['summary'])} [Source]({inc['source_url']})."
+            )
     out.append("")
     return out
 
