@@ -8755,6 +8755,10 @@
     "text": "{hidden, plural, other {# kontainer}} di {w, plural, other {# worker yang tidak terjangkau}} tidak dihitung di atas. Kontainer itu tetap berjalan dan menghasilkan selama worker-nya offline. CashPilot hanya tidak dapat melihatnya saat ini.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "{w, plural, other {# worker yang tidak terjangkau}} tidak melaporkan kontainer apa pun sebelum offline. Apa pun yang berjalan di sana sekarang tidak dihitung di atas.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "Pembaruan image untuk {name}",
     "source": "cbf7d685b18e"

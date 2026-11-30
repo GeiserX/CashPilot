@@ -8755,6 +8755,10 @@
     "text": "{w, plural, one {# erişilemeyen worker} other {# erişilemeyen worker}} üzerindeki {hidden, plural, one {# konteyner} other {# konteyner}} yukarıda {hidden, plural, =1 {sayılmadı} one {sayılmadı} other {sayılmadı}}. Worker'ları çevrimdışıyken çalışmaya ve kazanmaya devam ederler. CashPilot yalnızca şu anda onları göremiyor.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "{w, plural, one {# erişilemeyen worker} other {# erişilemeyen worker}} çevrimdışı olmadan önce hiçbir konteyner bildirmedi. Orada şu anda çalışanlar yukarıda sayılmadı.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "{name} için imaj güncellemeleri",
     "source": "cbf7d685b18e"

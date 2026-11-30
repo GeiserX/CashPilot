@@ -8755,6 +8755,10 @@
     "text": "{hidden, plural, one {# conteneur} other {# conteneurs}} sur {w, plural, one {# worker injoignable} other {# workers injoignables}} {hidden, plural, =1 {n'est pas compté} one {n'est pas compté} other {ne sont pas comptés}} ci-dessus. Ils continuent de tourner et de gagner pendant que leur worker est hors ligne. CashPilot ne peut simplement pas les voir pour l'instant.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "{w, plural, one {# worker injoignable n'a signalé} other {# workers injoignables n'ont signalé}} aucun conteneur avant de passer hors ligne. Ce qui y tourne maintenant n'est pas compté ci-dessus.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "Mises à jour d'image pour {name}",
     "source": "cbf7d685b18e"

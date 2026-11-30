@@ -15356,6 +15356,9 @@ async def api_fleet_summary(request: Request) -> dict[str, Any]:
     # still earning -- an unreachable worker is a reporting gap, not a stopped
     # one -- so the fleet page can say how much of the estate these cards leave
     # out instead of letting a reboot read as containers lost (CashPilot-wij).
+    # Every such worker counts, also one whose last report listed nothing: a
+    # worker that lost Docker reports no containers and then goes quiet, and
+    # it is exactly the one whose services the page must not drop in silence.
     unreachable_containers = 0
     unreachable_workers = 0
     locked_out_containers = 0
@@ -15368,7 +15371,7 @@ async def api_fleet_summary(request: Request) -> dict[str, Any]:
             if locked_out:
                 locked_out_workers += 1
                 locked_out_containers += w["container_count"]
-            elif w["container_count"]:
+            else:
                 unreachable_workers += 1
                 unreachable_containers += w["container_count"]
             continue

@@ -8755,6 +8755,10 @@
     "text": "{hidden, plural, one {# container} other {# container}} trên {w, plural, one {# worker không truy cập được} other {# worker không truy cập được}} không được tính ở trên. Chúng vẫn tiếp tục chạy và kiếm tiền khi worker của chúng ngoại tuyến. Chỉ là CashPilot hiện không thấy được chúng.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "{w, plural, one {# worker không truy cập được} other {# worker không truy cập được}} không báo cáo container nào trước khi ngoại tuyến. Những gì đang chạy ở đó lúc này không được tính ở trên.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "Cập nhật image cho {name}",
     "source": "cbf7d685b18e"

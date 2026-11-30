@@ -8755,6 +8755,10 @@
     "text": "{hidden, plural, one {# kontener} few {# kontenery} many {# kontenerów} other {# kontenera}} na {w, plural, one {# nieosiągalnym workerze} few {# nieosiągalnych workerach} many {# nieosiągalnych workerach} other {# nieosiągalnego workera}} {hidden, plural, =1 {nie jest wliczony} one {nie jest wliczony} few {nie są wliczone} many {nie jest wliczonych} other {nie jest wliczone}} powyżej. Działają i zarabiają dalej, gdy ich worker jest offline. CashPilot po prostu ich teraz nie widzi.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "{w, plural, one {# nieosiągalny worker nie zgłosił} few {# nieosiągalne workery nie zgłosiły} many {# nieosiągalnych workerów nie zgłosiło} other {# nieosiągalnego workera nie zgłosiło}} żadnych kontenerów przed przejściem w tryb offline. To, co tam teraz działa, nie jest wliczone powyżej.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "Aktualizacje obrazu dla {name}",
     "source": "cbf7d685b18e"

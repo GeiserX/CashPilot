@@ -8755,6 +8755,10 @@
     "text": "{hidden, plural, one {# contenedor} other {# contenedores}} en {w, plural, one {# worker inaccesible} other {# workers inaccesibles}} no {hidden, plural, =1 {se cuenta} one {se cuenta} other {se cuentan}} arriba. Siguen ejecutándose y generando ingresos mientras su worker está sin conexión. Simplemente, CashPilot no puede verlos ahora mismo.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "{w, plural, one {# worker inaccesible no informó} other {# workers inaccesibles no informaron}} de ningún contenedor antes de quedarse sin conexión. Lo que ejecuten ahora no se cuenta arriba.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "Actualizaciones de imagen para {name}",
     "source": "cbf7d685b18e"

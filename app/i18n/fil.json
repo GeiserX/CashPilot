@@ -8755,6 +8755,10 @@
     "text": "Hindi kasama sa bilang sa itaas ang {hidden, plural, one {# container} other {# container}} sa {w, plural, one {# worker na hindi maabot} other {# worker na hindi maabot}}. Patuloy na tumatakbo at kumikita ang mga ito habang offline ang worker nila. Hindi lang makita ng CashPilot ang mga ito sa ngayon.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "Walang iniulat na container ang {w, plural, one {# worker na hindi maabot} other {# worker na hindi maabot}} bago ito nag-offline. Hindi kasama sa bilang sa itaas ang anumang tumatakbo roon ngayon.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "Mga update ng image para sa {name}",
     "source": "cbf7d685b18e"

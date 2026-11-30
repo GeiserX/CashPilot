@@ -8755,6 +8755,10 @@
     "text": "연결할 수 없는 {w, plural, other {워커 #개}}에 있는 {hidden, plural, other {컨테이너 #개}}는 위 집계에 포함되지 않습니다. 워커가 오프라인인 동안에도 계속 실행되며 수익을 냅니다. CashPilot이 지금 볼 수 없을 뿐입니다.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "연결할 수 없는 {w, plural, other {워커 #개}}가 오프라인이 되기 전에 컨테이너를 보고하지 않았습니다. 지금 그곳에서 실행 중인 것은 위 집계에 포함되지 않습니다.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "{name}의 이미지 업데이트",
     "source": "cbf7d685b18e"

@@ -8755,6 +8755,10 @@
     "text": "{w, plural, other {# 个无法访问的工作节点}}上的{hidden, plural, other {# 个容器}}未计入上面的数字。在其工作节点离线期间，它们会继续运行并产生收益。CashPilot 只是暂时看不到它们。",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "{w, plural, other {# 个无法访问的工作节点}}在离线前没有报告任何容器。它们现在运行的内容未计入上面的数字。",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "{name} 的镜像更新",
     "source": "cbf7d685b18e"

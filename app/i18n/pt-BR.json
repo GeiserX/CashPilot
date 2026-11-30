@@ -8755,6 +8755,10 @@
     "text": "{hidden, plural, one {# contêiner} other {# contêineres}} em {w, plural, one {# worker inacessível} other {# workers inacessíveis}} {hidden, plural, =1 {não é contado} one {não são contados} other {não são contados}} acima. Eles continuam rodando e gerando ganhos enquanto o worker deles está offline. O CashPilot apenas não consegue vê-los agora.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "{w, plural, one {# worker inacessível não informou} other {# workers inacessíveis não informaram}} nenhum contêiner antes de ficar offline. O que roda lá agora não é contado acima.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "Atualizações de imagem de {name}",
     "source": "cbf7d685b18e"
