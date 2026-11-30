@@ -250,3 +250,11 @@ def test_every_recorded_bonus_belongs_to_a_referral_code():
         ref = svc.get("referral") or {}
         if ref.get("bonus"):
             assert ref.get("code"), f"{svc['slug']}: bonus recorded without a referral code"
+
+
+def test_service_detail_offers_plain_link_beside_referral_sign_up():
+    """When a referral Sign Up link is shown, offer a one-click plain link to service.website."""
+    detail = (ROOT / "app" / "templates" / "service_detail.html").read_text(encoding="utf-8")
+    after_sign_up = detail.split("Sign Up", 1)[1]
+    assert 'href="{{ service.website }}"' in after_sign_up
+    assert "service_detail.plain_link" in after_sign_up

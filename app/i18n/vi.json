@@ -10675,6 +10675,14 @@
     "text": "Tự kiểm tra trên máy chủ",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "Dùng liên kết thường",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "Mở trang web nhà cung cấp không kèm mã giới thiệu",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "CashPilot kiểm tra GitHub để tìm bản phát hành mới nhất. Nút cập nhật bên dưới (<strong>{update_to}</strong>, <strong>{pull}</strong> hoặc <strong>{repull}</strong>) chạy giúp bạn lệnh đã được ghi trong tài liệu <code>docker compose pull &amp;&amp; docker compose up -d</code>, từ một container trợ giúp chạy một lần — nó cài bản vá mới nhất của dòng image mà tệp compose của bạn ghim. Chuyển sang một dòng mới hơn vẫn cần sửa các tag image: hãy đọc <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> trước, rồi cập nhật máy chủ UI trước và mọi worker sau đó. Các bản cài đặt không do Compose quản lý sẽ nhận các lệnh thủ công thay thế.",
     "source": "353851ce9241"

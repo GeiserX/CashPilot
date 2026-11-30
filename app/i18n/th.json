@@ -10675,6 +10675,14 @@
     "text": "การทดสอบตัวเองบนโฮสต์",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "ใช้ลิงก์ปกติ",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "เปิดเว็บไซต์ผู้ให้บริการโดยไม่ใช้รหัสแนะนำ",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "CashPilot ตรวจสอบรุ่นล่าสุดบน GitHub ปุ่มอัปเดตด้านล่าง (<strong>{update_to}</strong> <strong>{pull}</strong> หรือ <strong>{repull}</strong>) จะรัน <code>docker compose pull &amp;&amp; docker compose up -d</code> ตามเอกสารให้คุณจากคอนเทนเนอร์ตัวช่วยแบบใช้ครั้งเดียว — คำสั่งนี้ติดตั้งแพตช์ล่าสุดของชุดรุ่นอิมเมจที่ไฟล์ compose ของคุณปักหมุดไว้ การย้ายไปชุดรุ่นที่ใหม่กว่ายังต้องแก้ไขแท็กอิมเมจ: โปรดอ่าน <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> ก่อน แล้วอัปเดตโฮสต์ UI ก่อน จากนั้นจึงอัปเดตเวิร์กเกอร์ทุกตัว การติดตั้งที่ไม่ได้จัดการโดย Compose จะได้รับคำสั่งสำหรับอัปเดตด้วยตนเองแทน",
     "source": "353851ce9241"

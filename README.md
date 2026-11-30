@@ -103,3 +103,5 @@ If you already have accounts everywhere, a star on GitHub helps other people fin
 ## License
 
 [GPL-3.0-or-later](https://github.com/GeiserX/CashPilot/blob/main/LICENSE). Sergio Fernandez, 2026.
+
+The CashPilot name and logo are covered by the [Trademark Policy](https://github.com/GeiserX/CashPilot/blob/main/TRADEMARK.md).

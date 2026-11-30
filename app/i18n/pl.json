@@ -10675,6 +10675,14 @@
     "text": "Autotest na hoście",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "Użyj zwykłego linku",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "Otwórz stronę dostawcy bez kodu polecającego",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "CashPilot sprawdza w GitHubie najnowsze wydanie. Przycisk aktualizacji poniżej (<strong>{update_to}</strong>, <strong>{pull}</strong> lub <strong>{repull}</strong>) uruchamia za ciebie udokumentowane <code>docker compose pull &amp;&amp; docker compose up -d</code> z jednorazowego kontenera pomocniczego — instaluje najnowszą poprawkę serii obrazów przypiętej w twoim pliku compose. Przejście na nowszą serię nadal wymaga edycji tagów obrazów: najpierw przeczytaj <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, potem zaktualizuj najpierw hosta UI, a po nim każdego workera. Instalacje niezarządzane przez Compose dostają zamiast tego polecenia do ręcznego wykonania.",
     "source": "353851ce9241"

@@ -15,4 +15,15 @@ Services that were evaluated but are no longer listed in the catalog due to bein
 | GagaNode | Dead | The domain is parked and the dashboard no longer answers | Nov 2026 |
 | BlockMesh (Perceptron) | Dropped | Rebranded, requires browser dev mode, shady | Mar 2026 |
 | Filecoin | Not viable | Enterprise-only (10 TiB min, datacenter infrastructure required) | Mar 2026 |
-| AntGain | Dead | Telegram channel unavailable | Mar 2026 |
+| AntGain | Not listed (alive) | Alive with official image `pinors/antgain-cli`; kept out of the catalog pending referral terms verification and payout confirmation | Nov 2026 |
+| Bearshare | Dead | `bearshare.app` serves a Namecheap WHOIS verification page; image has not been updated since Sep 2024 | Nov 2026 |
+| Nockpool | Closed | Closed per official site ("NockPool is closed") | Nov 2026 |
+| ProHashing | Shut down | Mining pool shut down per official site ("PROHASHING is now shutdown") | Nov 2026 |
+
+## Refused services
+
+Services explicitly refused by CashPilot's security and monetization policy (for example, SDK-only bandwidth monetization models).
+
+| Service | Status | Reason | Last checked |
+|---------|--------|--------|:------------:|
+| Cash Raven (Rayobyte) | Refused | SDK-only monetization model, which CashPilot refuses by design | Nov 2026 |

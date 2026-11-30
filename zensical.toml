@@ -62,6 +62,7 @@ nav = [
           { money4band = "migrate/money4band.md" },
           { CashFactory = "migrate/cashfactory.md" },
           { InternetIncome = "migrate/internetincome.md" },
+          { "income-generator (IGM)" = "migrate/igm.md" },
         ] },
     ] },
   { "Service guides" = [

@@ -10675,6 +10675,14 @@
     "text": "Самоперевірка на хості",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "Звичайне посилання",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "Відкрити сайт постачальника без реферального коду",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "CashPilot перевіряє на GitHub наявність найновішого випуску. Кнопка оновлення нижче (<strong>{update_to}</strong>, <strong>{pull}</strong> або <strong>{repull}</strong>) виконує за вас задокументовану команду <code>docker compose pull &amp;&amp; docker compose up -d</code> з одноразового допоміжного контейнера — вона встановлює найновіший патч серії образів, закріпленої у вашому файлі compose. Для переходу на новішу серію все одно потрібно редагувати теги образів: спершу прочитайте <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, потім оновіть спочатку хост UI, а після нього кожен воркер. Для інсталяцій, якими не керує Compose, натомість показано команди для ручного оновлення.",
     "source": "353851ce9241"
