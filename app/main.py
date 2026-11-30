@@ -1522,6 +1522,12 @@ async def _push_alert(
             # Nothing was pushed, so the floor armed at spawn must not hold back
             # the next outage of this box, which the settings may let through.
             _worker_last_offline_push.pop(subject, None)
+        if kind in notify_prefs.WAITS and local is not None and notify_prefs.in_quiet_hours(local):
+            # A waiting reminder reached during quiet hours must go out after
+            # quiet hours end; keeping its row would suppress it for the full cooldown.
+            with contextlib.suppress(Exception):
+                await database.delete_alert(alert_id)
+            return False
         return True
     try:
         delivered = await notify.send(title, message, kind=kind, subject=subject)
@@ -10849,15 +10855,17 @@ async def _run_obligations() -> None:
         if alert_id:
             due.append((item, title, body, alert_id))
     if len(due) > OBLIGATION_SUMMARY_OVER:
-        await _push_obligation_summary([d[0] for d in due], [d[3] for d in due])
+        await _push_obligation_summary([d[0] for d in due], [d[3] for d in due], now)
         return
     for item, title, body, alert_id in due:
         await _push_alert("obligation", obligations.push_subject(item), title, body, alert_id, local=now)
 
 
-async def _push_obligation_summary(items: list[obligations.Item], alert_ids: list[int]) -> None:
+async def _push_obligation_summary(items: list[obligations.Item], alert_ids: list[int], now: datetime) -> None:
     """One push in place of many. Every per-item row stays recorded; when the
     summary reaches no channel they are all released, so the next run retries."""
+    if not notify_prefs.should_push("obligation", now):
+        return
     title, body = obligations.summary_text(items)
     try:
         delivered = await notify.send(title, body, kind="obligation", subject="summary")
@@ -10965,7 +10973,7 @@ async def _push_tax_reminder(now: datetime) -> None:
     body = f"{_tax_reminder_text(year, phase)}\n{TAX_EXPORT_DOC}"
     alert_id = await database.record_alert("reminder", subject, body, cooldown_hours=_FLATLINE_COOLDOWN_HOURS)
     if alert_id:
-        await _push_alert("reminder", subject, t("reminders.tax.push_title", year=year), body, alert_id)
+        await _push_alert("reminder", subject, t("reminders.tax.push_title", year=year), body, alert_id, local=now)
 
 
 @app.post("/api/reminders/tax-export/done")
