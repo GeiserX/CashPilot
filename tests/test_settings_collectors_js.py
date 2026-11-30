@@ -52,6 +52,7 @@ function makeContainer() {
         const value = attr(tag, 'value') || '';
         const parents = [...stack];
         box.inputs.push({
+          type: attr(tag, 'type') || 'text',
           dataset: { config: attr(tag, 'data-config') }, value, defaultValue: value,
           closest: sel => parents.slice().reverse().find(d => `#${d.id}` === sel) || null,
         });
@@ -117,7 +118,7 @@ const healthWaits = [];
 async function api(url, opts = {}) {
   if (url === '/api/config' && opts.method === 'POST' && failPost) throw new Error('500');
   if (url === '/api/config' && opts.method === 'POST' && deferPost) {
-    return new Promise((r, j) => postWaits.push({ fail: () => j(new Error('500')) }));
+    return new Promise((r, j) => postWaits.push({ ok: () => r({}), fail: () => j(new Error('500')) }));
   }
   if (url === '/api/config' && opts.method === 'POST') { posted.push(opts.body.data); Object.assign(config, opts.body.data); return {}; }
   if (url === '/api/config') {
@@ -157,11 +158,12 @@ const collectors = cut('  function collectorHtml(', '  async function clearServi
 const update = cut('  let updateCardWorkerId = null;', '  // The URL comes from the worker');
 const runUpdate = cut('  async function runSelfUpdate()', '  function renderEnvVars(');
 const env = cut('  function renderEnvVars(', '  function toggleEnvSecret(');
-const confirmInline = cut('  let _closeInlineConfirm = null;', '  async function loadSettings()');
+const confirmInline = cut('  let _closeInlineConfirm = null;', '  let _settingsEnvReads = 0;');
 const failure = cut('  function settingsLoadFailureMessage(', '  // --- About & Updates (issue #342)');
-const settingsLoad = cut('  async function loadSettings()', '  // --- Device ids');
+const settingsLoad = cut('  let _settingsEnvReads = 0;', '  // --- Device ids');
 const health = cut('  let _healthReads = 0;', '  // --- The Settings overview: attention block');
 const bell = cut('  let _collectorAlertRead = 0;', '  function openCollectorSection(');
+const credModal = cut('  let _collectorMetaCache = null;', '    openModal(\'cred-modal\');');
 const body = `
   const _isOwner = true;
   const _settings = {};
@@ -173,6 +175,7 @@ const body = `
   const loadEncryptionKey = () => {};
   const loadEarnerSecrets = () => {};
   let _attentionReads = 0;
+  let _attentionDrawnRead = 0;
   const refreshAttentionOnAlertChange = () => null;
   const notifyDevicesHtml = () => '';
   const DOCKER_LOST_DOC = '';
@@ -186,6 +189,7 @@ const body = `
   };
   const toast = (msg, kind) => toasts.push([msg, kind]);
   const openCollectorSection = () => {};
+  let _finishCollectionAnchor = null;
   const credentialHealthHtml = rows => rows.map(r => r.service).join(',');
   const onlineDeployWorkers = w => w;
   const isDesktopWorker = () => false;
@@ -209,8 +213,12 @@ const body = `
   ${confirmInline}
   ${settingsLoad}
   ${bell}
+  ${credModal}
+  }
   return { renderCollectors, saveCollectorCredentials, loadUpdateCard, selectUpdateWorker, runSelfUpdate, inlineConfirm,
-    renderSettingsOverview, settingsOverview, loadCredentialHealth, loadSettings, loadCollectorAlerts,
+    renderSettingsOverview, settingsOverview, loadCredentialHealth, loadSettings, loadCollectorAlerts, openCredentialModal,
+    setDrawnRead: r => { _attentionDrawnRead = r; },
+    advanceAttentionRead: () => ++_attentionReads,
     settings: _settings };
 `;
 const cp = new Function('t', 'escapeHtml', 'api', 'notes', 'toasts', 'updateInfo', body)(window.t, escapeHtml, api, notes, toasts, updateInfo);
@@ -332,13 +340,13 @@ const scenarios = {
   async the_bell_poll_updates_the_overview() {
     alertsPayload = { collected: true, last_run_age_seconds: 30, collection_stale: false, alerts: [] };
     await cp.loadCollectorAlerts();
-    // A collector fails while the tab is open; the bell's next poll sees it.
+    // A collector fails while the tab is open; the bell's next periodic poll sees it.
     alertsPayload = { ...alertsPayload, alerts: [{ kind: 'collector', platform: 'alpha', error: '401' }] };
     healthAnswer = async () => [{ service: 'beta', field: 'token', status: 'expiring_soon' }];
-    await cp.loadCollectorAlerts();
+    await cp.loadCollectorAlerts({ poll: true });
     const seen = notes.filter(n => n[0] === 'alerts').map(n => (n[1] ? n[1].alerts.map(a => a.platform) : null));
     alertsFail = true;
-    await cp.loadCollectorAlerts();
+    await cp.loadCollectorAlerts({ poll: true });
     const last = notes.filter(n => n[0] === 'alerts').pop()[1];
     return { seen, last };
   },
@@ -346,14 +354,46 @@ const scenarios = {
     loadOtherChecks();
     let resolveOld;
     alertsWait = new Promise(resolve => { resolveOld = resolve; });
-    const older = cp.loadCollectorAlerts();
+    const older = cp.loadCollectorAlerts({ poll: true });
     alertsWait = null;
     const empty = alertsPayload;
     alertsPayload = { ...empty, alerts: [{ kind: 'collector', category: 'auth', platform: 'alpha', error: 'HTTP 401' }] };
-    await cp.loadCollectorAlerts();
+    await cp.loadCollectorAlerts({ poll: true });
     resolveOld(empty);
     await older;
     return attention();
+  },
+  async older_periodic_poll_commits_while_newer_poll_is_pending() {
+    loadOtherChecks();
+    let resolveOld;
+    let resolveNew;
+    alertsWait = new Promise(resolve => { resolveOld = resolve; });
+    const older = cp.loadCollectorAlerts({ poll: true });
+    alertsWait = new Promise(resolve => { resolveNew = resolve; });
+    const newer = cp.loadCollectorAlerts({ poll: true });
+    alertsWait = null;
+    const firstPayload = { collected: true, last_run_age_seconds: 20, collection_stale: false,
+      alerts: [{ kind: 'collector', category: 'auth', platform: 'alpha', error: 'HTTP 401' }] };
+    resolveOld(firstPayload);
+    await older;
+    const mid = attention();
+    resolveNew({ collected: true, last_run_age_seconds: 5, collection_stale: false, alerts: [] });
+    await newer;
+    return { mid, end: attention() };
+  },
+  async older_bell_response_rejected_after_newer_dashboard_draw() {
+    loadOtherChecks();
+    let resolveOld;
+    alertsWait = new Promise(resolve => { resolveOld = resolve; });
+    const older = cp.loadCollectorAlerts({ poll: true });
+    alertsWait = null;
+    // Dashboard draw starts after the bell request and commits a newer read.
+    const drawnRead = cp.advanceAttentionRead();
+    cp.setDrawnRead(drawnRead);
+    resolveOld({ collected: true, last_run_age_seconds: 10, collection_stale: false,
+      alerts: [{ kind: 'collector', category: 'auth', platform: 'stale', error: 'HTTP 401' }] });
+    await older;
+    return { alertsNotes: notes.filter(n => n[0] === 'alerts').length, bell: el('notify-list').innerHTML };
   },
   async health_poll_follows_an_expiry_forecast() {
     loadOtherChecks();
@@ -361,7 +401,7 @@ const scenarios = {
     await cp.loadCollectorAlerts();
     const before = attention();
     healthAnswer = async () => [{ service: 'alpha', field: 'token', status: 'expiring_soon' }];
-    await cp.loadCollectorAlerts();
+    await cp.loadCollectorAlerts({ poll: true });
     const forecast = attention();
     const forecastHref = cp.settingsOverview(cp.settings).rows.find(row => row.key[0] === 'forecast').href;
     return { before, forecast, forecastHref };
@@ -371,13 +411,13 @@ const scenarios = {
     await cp.loadCredentialHealth();
     await cp.loadCollectorAlerts();
     healthAnswer = async () => { throw new Error('502'); };
-    await cp.loadCollectorAlerts();
+    await cp.loadCollectorAlerts({ poll: true });
     return attention();
   },
   async a_save_and_a_poll_apply_the_same_health_sequence() {
     loadOtherChecks();
     deferHealth = true;
-    const older = cp.loadCollectorAlerts();
+    const older = cp.loadCollectorAlerts({ poll: true });
     const newer = cp.loadCredentialHealth();
     healthWaits[1]([{ service: 'alpha', field: 'token', status: 'expiring_soon' }]);
     await newer;
@@ -603,6 +643,122 @@ const scenarios = {
         idx: idxEls[0].textContent, idxClass: idxEls[0].className, bar: document.getElementById('idx-bar-count').textContent };
     }
     return out;
+  },
+  async fleet_repair_link_reports_meta_failure_and_retries() {
+    const origGet = document.getElementById;
+    document.getElementById = () => null;
+    location.href = '';
+    meta = null;
+    await cp.openCredentialModal('alpha');
+    const afterFail = { toasts: toasts.slice(), href: location.href };
+    meta = [{ slug: 'alpha', name: 'Alpha', fields: [] }];
+    await cp.openCredentialModal('unknown-slug');
+    const afterUnknown = location.href;
+    await cp.openCredentialModal('alpha');
+    const afterRetry = location.href;
+    document.getElementById = origGet;
+    return { afterFail, afterUnknown, afterRetry };
+  },
+  async inline_confirm_restores_focus_on_cancel_only_when_connected() {
+    let click;
+    global.MutationObserver = class {
+      observe() {}
+      disconnect() {}
+    };
+    document.createElement = () => ({
+      setAttribute() {},
+      addEventListener(type, handler) { if (type === 'click') click = handler; },
+      querySelector: () => ({ focus() {} }),
+      remove() { this.isConnected = false; },
+    });
+    const anchor = { insertAdjacentElement(_position, el) { el.isConnected = true; } };
+    const opener1 = { isConnected: true, focused: 0, focus() { this.focused++; } };
+    document.activeElement = opener1;
+    const p1 = cp.inlineConfirm(anchor, { title: 'Forget?', ok: 'Forget' });
+    click({ target: { closest: () => ({ dataset: { confirm: 'no' } }) } });
+    await p1;
+    const opener2 = { isConnected: false, focused: 0, focus() { this.focused++; } };
+    document.activeElement = opener2;
+    const p2 = cp.inlineConfirm(anchor, { title: 'Forget?', ok: 'Forget' });
+    click({ target: { closest: () => ({ dataset: { confirm: 'no' } }) } });
+    await p2;
+    return { connectedFocus: opener1.focused, staleFocus: opener2.focused };
+  },
+  async older_settings_load_cannot_overwrite_newer_env_and_failure_hides_store() {
+    envAnswer = [{ key: 'TZ', label: 'Timezone', description: 'Zone', set_via_env: false, read_only: false, value: '' }];
+    config = { TZ: 'UTC' };
+    deferConfig = true;
+    const first = cp.loadSettings();
+    const second = cp.loadSettings();
+    await settle();
+    configWaits[1]();
+    await second;
+    const afterSecond = { html: el('env-vars-container').innerHTML, storeHidden: el('env-store').hidden, env: cp.settings.env };
+    configWaits[0].fail();
+    await first;
+    const afterStaleFail = { html: el('env-vars-container').innerHTML, storeHidden: el('env-store').hidden, env: cp.settings.env };
+    const third = cp.loadSettings();
+    await settle();
+    configWaits[2].fail();
+    await third;
+    const afterCurrentFail = { html: el('env-vars-container').innerHTML, storeHidden: el('env-store').hidden, env: cp.settings.env };
+    return { afterSecond, afterStaleFail, afterCurrentFail };
+  },
+  async partial_collector_offers_clear_but_empty_omits_it() {
+    meta = [
+      {
+        slug: 'alpha',
+        name: 'Alpha',
+        fields: [
+          { key: 'alpha_email', label: 'Email', required: true },
+          { key: 'alpha_pass', label: 'Password', required: true, secret: true },
+        ],
+      },
+      {
+        slug: 'beta',
+        name: 'Beta',
+        fields: [{ key: 'beta_email', label: 'Email', required: true }],
+      },
+    ];
+    config = { alpha_email: 'a@example.com' };
+    cp.renderCollectors(meta, config);
+    return { html: container.innerHTML };
+  },
+  async accepted_password_clears_even_when_refresh_fails() {
+    meta = [
+      {
+        slug: 'alpha',
+        name: 'Alpha',
+        fields: [
+          { key: 'alpha_email', label: 'Email', required: true },
+          { key: 'alpha_pass', label: 'Password', required: true, secret: true },
+        ],
+      },
+    ];
+    config = { alpha_email: 'a@example.com' };
+    cp.renderCollectors(meta, config);
+    deferConfig = true;
+    field('alpha_pass').value = 'secret-1';
+    await cp.saveCollectorCredentials('alpha');
+    const afterPost = field('alpha_pass').value;
+    await settle();
+    configWaits[0].fail();
+    await settle();
+    const afterRefreshFail = field('alpha_pass').value;
+    // A newer edit made while POST is in flight is preserved on both POST success and failure.
+    deferPost = true;
+    field('alpha_pass').value = 'secret-2';
+    const pendingOk = cp.saveCollectorCredentials('alpha');
+    field('alpha_pass').value = 'secret-3';
+    postWaits[0].ok();
+    await pendingOk;
+    const afterPostOkWithEdit = field('alpha_pass').value;
+    field('alpha_pass').value = 'secret-4';
+    const pendingFail = cp.saveCollectorCredentials('alpha');
+    postWaits[1].fail();
+    await pendingFail;
+    const afterPostFail = field('alpha_pass').value;
+    return { afterPost, afterRefreshFail, afterPostOkWithEdit, afterPostFail };
   },
 };
 scenarios[scenario]().then(out => console.log(JSON.stringify({ out })), err => console.log(JSON.stringify({ error: String(err && err.stack || err) })));
@@ -903,6 +1059,59 @@ class TestTheBellPoll:
         out = _run("a_save_and_a_poll_apply_the_same_health_sequence")
         assert "Credential likely expires soon" in out["bell"]
         assert "alpha login expires soon" in out["rows"] and not out["clear"]
+
+    def test_older_periodic_poll_commits_while_newer_poll_is_pending(self):
+        out = _run("older_periodic_poll_commits_while_newer_poll_is_pending")
+        assert "HTTP 401" in out["mid"]["bell"]
+        assert "1 collector failed its last run" in out["mid"]["rows"]
+        assert "All collectors healthy" in out["end"]["bell"]
+        assert "Nothing needs your attention" in out["end"]["clear"]
+
+    def test_older_bell_response_is_rejected_after_newer_dashboard_draw(self):
+        out = _run("older_bell_response_rejected_after_newer_dashboard_draw")
+        assert out["alertsNotes"] == 0
+        assert "stale" not in out["bell"]
+
+
+def test_fleet_repair_link_reports_meta_failure_and_retries():
+    out = _run("fleet_repair_link_reports_meta_failure_and_retries")
+    assert any(kind == "error" for _msg, kind in out["afterFail"]["toasts"])
+    assert out["afterFail"]["href"] == ""
+    assert out["afterUnknown"] == ""
+    assert out["afterRetry"] == "/settings#collector-alpha"
+
+
+def test_inline_confirm_restores_focus_only_when_opener_is_connected():
+    assert _run("inline_confirm_restores_focus_on_cancel_only_when_connected") == {
+        "connectedFocus": 1,
+        "staleFocus": 0,
+    }
+
+
+def test_older_settings_load_keeps_newer_env_and_current_failure_hides_store():
+    out = _run("older_settings_load_cannot_overwrite_newer_env_and_failure_hides_store")
+    assert "Timezone" in out["afterSecond"]["html"]
+    assert not out["afterSecond"]["storeHidden"]
+    assert out["afterStaleFail"]["html"] == out["afterSecond"]["html"]
+    assert not out["afterStaleFail"]["storeHidden"]
+    assert out["afterStaleFail"]["env"] is not None
+    assert "text-fail" in out["afterCurrentFail"]["html"]
+    assert out["afterCurrentFail"]["storeHidden"]
+    assert out["afterCurrentFail"]["env"] is None
+
+
+def test_partial_collector_offers_clear_but_empty_omits_it():
+    html = _run("partial_collector_offers_clear_but_empty_omits_it")["html"]
+    assert 'data-action="clearServiceCredentials" data-a1="alpha"' in html
+    assert 'data-action="clearServiceCredentials" data-a1="beta"' not in html
+
+
+def test_accepted_password_clears_even_when_refresh_fails():
+    out = _run("accepted_password_clears_even_when_refresh_fails")
+    assert out["afterPost"] == ""
+    assert out["afterRefreshFail"] == ""
+    assert out["afterPostOkWithEdit"] == "secret-3"
+    assert out["afterPostFail"] == "secret-4"
 
 
 class TestTheUpdateCheck:

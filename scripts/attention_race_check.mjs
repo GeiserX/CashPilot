@@ -359,7 +359,17 @@ for (const [label, older, newer] of [
 
 // A newer disabled-account alert takes precedence when the first draw commits.
 run.reset();
-const withForecast = run.services(NEW, workers);
+const stoppedServices = [
+  {
+    slug: 'iproyal', name: 'Pawns.app',
+    instance_details: [{node: 'nas', worker_id: 7, status: 'exited', instance: 1, can_command: true}],
+  },
+  {
+    slug: 'another', name: 'Another',
+    instance_details: [{node: 'nas', worker_id: 7, status: 'exited', instance: 1, can_command: true}],
+  },
+];
+const withForecast = run.services(stoppedServices, workers);
 await answer(0, {alerts: []});
 run.refreshAttentionOnAlertChange(disabled);
 await answer(0, forecasts);
@@ -368,6 +378,9 @@ check('a disabled account from the latest poll also suppresses renewal',
   list.innerHTML.includes('id="account-disabled-iproyal"')
   && !list.innerHTML.includes('data-action="openCredentialModal" data-a1="iproyal"')
   && list.innerHTML.includes('data-action="openCredentialModal" data-a1="another"'));
+check('a disabled account from the latest poll also suppresses Start on its instance row',
+  !list.innerHTML.includes('data-action="startService" data-a1="iproyal"')
+  && list.innerHTML.includes('data-action="startService" data-a1="another"'));
 
 if (bad) {
   console.error(`${bad} check(s) failed`);
