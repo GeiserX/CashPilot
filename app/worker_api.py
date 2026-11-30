@@ -1937,11 +1937,12 @@ def validate_device_spec(
 
     # Opt-in serial device passthrough (/dev/ttyUSB*, /dev/ttyACM*): exact match,
     # no privileged mode, no mknod permission, and container target must also be
-    # a valid serial device path if specified.
+    # a valid serial device path if specified. The permissions must be spelled
+    # out (r, w or rw): a bare mapping gets Docker's default rwm, mknod included.
     if allow_serial and is_valid_serial_device(host):
         if container is not None and not is_valid_serial_device(container):
             return raw
-        if perms is not None and (not perms or not set(perms) <= _SERIAL_DEVICE_PERMS):
+        if not perms or not set(perms) <= _SERIAL_DEVICE_PERMS:
             return raw
         return None
 

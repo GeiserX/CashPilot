@@ -485,6 +485,24 @@ class TestRedeployUsesTheRecordedSpec:
         assert "--randomx-mode=auto" in restored["command"]
         assert restored["env"]["RANDOMX_MODE"] == "auto"
 
+    def test_a_redeploy_maps_the_serial_device_the_record_holds(self):
+        """The record's SERIAL_DEVICE, not the form default, reaches the device list."""
+        from app import catalog
+
+        self.SERVICE = catalog.get_service("onocoy")
+        recorded = {
+            "image": self.SERVICE["docker"]["image"],
+            "env": {
+                "SERIAL_DEVICE": "/dev/ttyUSB1",
+                "NTRIP_SERVER": "servers.onocoy.com:2101",
+                "NTRIP_MOUNTPOINT": "station1",
+                "NTRIP_PASSWORD": "pw",
+            },
+        }
+        _, spec = self._deploy(recorded)
+        assert spec["env"]["SERIAL_DEVICE"] == "/dev/ttyUSB1"
+        assert spec["devices"] == ["/dev/ttyUSB1:/dev/ttyUSB1:rw"]
+
     def test_a_redeploy_reproduces_the_recorded_mounts(self):
         _, spec = self._deploy(self.RECORDED)
         assert spec["volumes"] == self.RECORDED["volumes"]

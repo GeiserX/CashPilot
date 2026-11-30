@@ -45,10 +45,16 @@ FIXED_COMMANDS: list[list[str]] = [
 #: What a created container may ask for. The worker's own ceilings
 #: (app/worker_api.py) are at least this strict.
 ALLOWED_CAPABILITIES = ("NET_ADMIN", "NET_RAW", "SETUID", "SETGID")
+#: The USB serial receivers a catalog entry with docker.serial_devices may pass
+#: in (onocoy). Prefixes on purpose: they cover /dev/ttyUSB<n> and /dev/ttyACM<n>
+#: and no other device family. The worker and the orchestrator still allow only
+#: an exact /dev/ttyUSB<0-99> or /dev/ttyACM<0-99> with explicit r/w permissions.
+SERIAL_DEVICE_PREFIXES = ("/dev/ttyUSB", "/dev/ttyACM")
 #: /dev/net/tun for Mysterium; the render nodes and /dev/kfd for a catalog GPU
-#: grant (app/gpu.py). Exact paths: sockguard matches an entry as a prefix too,
-#: so /dev/dri would also open card*, the display control nodes.
-ALLOWED_DEVICES = ("/dev/net/tun", *gpu.RENDER_NODE_CEILING, gpu.KFD)
+#: grant (app/gpu.py); the serial prefixes above for a sensor service. Exact
+#: paths otherwise: sockguard matches an entry as a prefix too, so /dev/dri
+#: would also open card*, the display control nodes.
+ALLOWED_DEVICES = ("/dev/net/tun", *gpu.RENDER_NODE_CEILING, gpu.KFD, *SERIAL_DEVICE_PREFIXES)
 #: The one device request a container may make: an NVIDIA GPU with the gpu
 #: capability, as app/gpu.py builds it for a catalog GPU grant. No max_count:
 #: in sockguard 2.4.7 a max_count of -1 admits only "all", never a count of 1.
