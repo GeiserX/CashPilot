@@ -56,8 +56,13 @@ services:
       interval: 5s
       timeout: 3s
       retries: 3
-      # A migration copies volumes, which can take a while.
-      start_period: 1h
+      # A migration copies every volume twice, which can take hours on a slow
+      # disk. Probe failures before this deadline do not count, so the proxy
+      # waits for a slow run instead of failing its start. A failed run exits,
+      # and an exited container fails the proxy's gate at once, so this long
+      # window never hides a failure. A finished run turns healthy at its first
+      # passing probe, even inside this window.
+      start_period: 168h
     cap_drop:
       - ALL
     security_opt:

@@ -23,6 +23,14 @@ STORES = ROOT / "contrib" / "app-stores"
 _COMPOSE_NAMES = ("docker-compose.yml", "docker-compose.yaml", "docker-compose.json")
 
 
+def _hours(duration: str) -> float:
+    """A Compose duration such as 1h30m, 90m or 20s, in hours."""
+    units = {"h": 1, "m": 1 / 60, "s": 1 / 3600}
+    parts = re.findall(r"(\d+(?:\.\d+)?)([hms])", duration)
+    assert parts and "".join(n + u for n, u in parts) == duration, duration
+    return sum(float(n) * units[u] for n, u in parts)
+
+
 def _compose_files() -> list[Path]:
     return sorted(p for p in STORES.rglob("*") if p.name in _COMPOSE_NAMES)
 
@@ -153,6 +161,11 @@ def test_only_the_proxy_and_migration_hold_the_docker_socket(compose):
                 f"{compose}: the migration {name} must give up after three failures, with no network"
             )
             assert svc["healthcheck"]["test"] == ["CMD", "test", "-f", "/state/.done"], compose
+            # Past start_period, a run still copying turns unhealthy and Compose
+            # never starts the proxy or the worker: give a slow disk a full day.
+            assert _hours(svc["healthcheck"]["start_period"]) >= 24, (
+                f"{compose}: a long migration would fail the proxy's start"
+            )
             assert services[_proxy_name(services)]["depends_on"] == {name: {"condition": "service_healthy"}}, (
                 f"{compose}: the proxy must start only after the migration finished"
             )
