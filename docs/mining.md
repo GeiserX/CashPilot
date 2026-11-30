@@ -12,14 +12,16 @@ Use the catalog's **Mining** section to deploy [XMRig](guides/xmrig.md) or [unMi
 
 ## Kryptex Pool coins
 
-Each Kryptex Pool coin is its own catalog entry, mined on one NVIDIA GPU with
-the miner we already ship for its algorithm. The miner fee is the share of
+Each Kryptex Pool coin is its own catalog entry, mined with the miner we
+already ship for its algorithm: Monero on the CPU with XMRig, every other coin
+on one NVIDIA GPU. The miner fee is the share of
 hashing time the miner's developer keeps. Kryptex takes the pool fee from what
 is left.
 
 | Coin | Miner | Miner fee | Kryptex pool fee | Paid as | Guide |
 |---|---|---|---|---|---|
 | Ergo (ERG) | SRBMiner-Multi | 1% | 1% PPS+ | BTC on your Kryptex account | [Ergo](guides/kryptex-ergo.md) |
+| Monero (XMR) | XMRig | 1% | 1% PPS+ | BTC on your Kryptex account | [Monero](guides/kryptex-xmr.md) |
 | Pearl (PRL) | KRig | 0% | 3% PPS+ | BTC on your Kryptex account | [Pearl](guides/kryptex-pearl.md) |
 | Quai (QUAI) | SRBMiner-Multi | 0.85% | 1% PROP | QUAI to your own wallet | [Quai](guides/kryptex-quai.md) |
 | Quantus (QTC) | KRig | 0% | 3% PROP | BTC on your Kryptex account | [Quantus](guides/kryptex-quantus.md) |
