@@ -1886,6 +1886,74 @@ _MEM_LIMIT_RE = re.compile(r"^\d+[bkmgBKMG]?$")
 # registers and earns nothing, which is exactly the failure this closes.
 _ALLOWED_DEVICES = frozenset({"/dev/net/tun"})
 
+# Strict allowlist pattern for opt-in USB/ACM serial devices (e.g. GNSS receivers).
+# Matches /dev/ttyUSB0../dev/ttyUSB99 and /dev/ttyACM0../dev/ttyACM99 only;
+# rejects path traversal, wildcards, trailing slashes, and arbitrary /dev nodes.
+_SERIAL_DEVICE_RE = re.compile(r"^/dev/tty(?:USB|ACM)(?:0|[1-9][0-9]?)$")
+_SERIAL_DEVICE_PERMS = frozenset({"r", "w"})
+
+
+def is_valid_serial_device(path: str) -> bool:
+    """True only for an exact /dev/ttyUSB<n> or /dev/ttyACM<n> device path."""
+    return isinstance(path, str) and "\x00" not in path and bool(_SERIAL_DEVICE_RE.fullmatch(path))
+
+
+def validate_device_spec(
+    entry: str,
+    *,
+    allowed_fixed: set[str] | frozenset[str],
+    allow_serial: bool = False,
+) -> str | None:
+    """Validate one Docker device mapping string.
+
+    Returns ``None`` when the device mapping is allowed, or the offending device
+    path/spec string when it must be rejected. Rejects path traversal (``..``),
+    null bytes, arbitrary host devices, unsafe container remaps, and ``m``
+    (mknod) cgroup permissions on serial devices.
+    """
+    raw = str(entry)
+    if not raw or "\x00" in raw or any(ch.isspace() for ch in raw):
+        return raw or "<empty>"
+    parts = raw.split(":")
+    if len(parts) > 3:
+        return raw
+    host = parts[0]
+    container = parts[1] if len(parts) >= 2 else None
+    perms = parts[2] if len(parts) == 3 else None
+
+    # Reject any path traversal segment anywhere in host or container paths.
+    if ".." in host.split("/") or (container is not None and ".." in container.split("/")):
+        return host
+
+    # Opt-in serial device passthrough (/dev/ttyUSB*, /dev/ttyACM*): exact match,
+    # no privileged mode, no mknod permission, and container target must also be
+    # a valid serial device path if specified.
+    if allow_serial and is_valid_serial_device(host):
+        if container is not None and not is_valid_serial_device(container):
+            return raw
+        if perms is not None and (not perms or not set(perms) <= _SERIAL_DEVICE_PERMS):
+            return raw
+        return None
+
+    # Fixed allowlisted devices (e.g. /dev/net/tun): preserve exact ceiling.
+    normalized_host = host.rstrip("/")
+    if normalized_host in allowed_fixed:
+        if container is not None and container.rstrip("/") not in allowed_fixed:
+            return raw
+        return None
+
+    return normalized_host or raw
+
+
+def _catalog_allows_serial_devices(slug: str | None = None) -> bool:
+    """True only when the catalog entry for ``slug`` explicitly sets ``docker.serial_devices: true``."""
+    if not _catalog_get_services or not slug:
+        return False
+    for svc in _catalog_get_services():
+        if svc.get("slug") == slug:
+            return bool((svc.get("docker") or {}).get("serial_devices") is True)
+    return False
+
 
 def _catalog_allowed_devices(slug: str | None = None) -> set[str]:
     """Devices the catalog declares for one slug, intersected with the ceiling.
@@ -2156,8 +2224,13 @@ def _validate_deploy_spec(spec: DeploySpec, slug: str | None = None) -> None:
                 status_code=403, detail=t("worker.blocked_capabilities", blocked=", ".join(sorted(blocked)))
             )
     if spec.devices:
-        requested_devices = {str(d).split(":")[0].rstrip("/") for d in spec.devices}
-        blocked_devices = requested_devices - _catalog_allowed_devices(slug)
+        allowed_fixed = _catalog_allowed_devices(slug)
+        allow_serial = _catalog_allows_serial_devices(slug)
+        blocked_devices = {
+            bad
+            for d in spec.devices
+            if (bad := validate_device_spec(str(d), allowed_fixed=allowed_fixed, allow_serial=allow_serial)) is not None
+        }
         if blocked_devices:
             raise HTTPException(
                 status_code=403,

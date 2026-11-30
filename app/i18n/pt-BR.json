@@ -2367,6 +2367,10 @@
     "text": "Mineração",
     "source": "bf94ba9e2d86"
   },
+  "app.category.sensors": {
+    "text": "Sensores",
+    "source": "76140e34f635"
+  },
   "app.category.storage": {
     "text": "Armazenamento",
     "source": "a69c4dece144"
@@ -5362,6 +5366,10 @@
   "catalog.filter.mining": {
     "text": "Mineração",
     "source": "bf94ba9e2d86"
+  },
+  "catalog.filter.sensors": {
+    "text": "Sensores",
+    "source": "76140e34f635"
   },
   "catalog.filter.storage": {
     "text": "Armazenamento",

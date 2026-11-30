@@ -227,6 +227,7 @@ const CP = (() => {
       case 'storage': return t('app.category.storage');
       case 'compute': return t('app.category.compute');
       case 'mining': return t('app.category.mining');
+      case 'sensors': return t('app.category.sensors');
       default: return capFirst(c);
     }
   }

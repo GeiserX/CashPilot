@@ -106,3 +106,114 @@ class TestItReachesDocker:
         assert "devices" in inspect.signature(orchestrator.deploy_raw).parameters
         source = inspect.getsource(orchestrator.deploy_raw)
         assert "devices=devices" in source, "deploy_raw must pass devices to containers.run"
+
+
+class TestSensorsCategoryAndOnocoy:
+    def test_sensors_category_exists_and_contains_only_onocoy(self):
+        assert "sensors" in catalog._CATEGORIES
+        sensor_slugs = [s["slug"] for s in catalog.get_services() if s.get("category") == "sensors"]
+        assert sensor_slugs == ["onocoy"]
+
+    def test_onocoy_catalog_entry_properties(self):
+        svc = catalog.get_service("onocoy")
+        assert svc is not None
+        assert svc["category"] == "sensors"
+        assert svc["campaign_ends"] == "2027-01-02"
+        docker = svc["docker"]
+        assert docker["image"].startswith("simeononsecurity/docker-rtklib-onocoy-rtkdirect:")
+        assert "@sha256:" in docker["image"]
+        assert docker["serial_devices"] is True
+        assert docker["privileged"] is False
+        assert docker["ports"] == []
+        assert docker["network_mode"] == ""
+        notes = (svc.get("earnings") or {}).get("notes") or ""
+        assert "80%" in notes
+        assert "density" in notes.lower()
+
+    def test_catalog_rejects_invalid_campaign_ends_and_serial_devices(self, tmp_path):
+        bad = {
+            "name": "BadSensor",
+            "slug": "bad-sensor",
+            "category": "sensors",
+            "status": "beta",
+            "description": "test",
+            "campaign_ends": "not-a-date",
+            "docker": {"image": "x/y:1", "serial_devices": "yes"},
+        }
+        errors = catalog._validate(bad, tmp_path / "bad-sensor.yml")
+        assert any("campaign_ends" in e for e in errors)
+        assert any("serial_devices" in e for e in errors)
+
+
+class TestSerialDeviceAllowlist:
+    def _onocoy_spec(self, **kw):
+        return DeploySpec(image=catalog.get_service("onocoy")["docker"]["image"], **kw)
+
+    @pytest.mark.parametrize(
+        "device",
+        [
+            "/dev/ttyUSB0",
+            "/dev/ttyUSB1",
+            "/dev/ttyACM0",
+            "/dev/ttyACM1",
+            "/dev/ttyUSB0:/dev/ttyUSB0",
+            "/dev/ttyACM0:/dev/ttyACM0:rw",
+            "/dev/ttyUSB2:/dev/ttyUSB2:r",
+        ],
+    )
+    def test_valid_serial_devices_allowed_when_opted_in(self, device):
+        _validate_deploy_spec(self._onocoy_spec(devices=[device]), slug="onocoy")
+
+    @pytest.mark.parametrize("slug", ["honeygain", "mysterium", "no-such-service"])
+    @pytest.mark.parametrize("device", ["/dev/ttyUSB0", "/dev/ttyACM0"])
+    def test_serial_devices_refused_for_non_opted_in_services(self, slug, device):
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as exc:
+            _validate_deploy_spec(self._onocoy_spec(devices=[device]), slug=slug)
+        assert exc.value.status_code == 403
+
+    @pytest.mark.parametrize(
+        "device",
+        [
+            "/dev/mem",
+            "/dev/sda",
+            "/dev/ttyS0",
+            "/dev/tty0",
+            "/dev/ttyUSB*",
+            "/dev/ttyUSB00",
+            "/dev/ttyUSB0/",
+            "/dev/ttyUSB0/../mem",
+            "/dev/../dev/ttyUSB0",
+            "/dev/ttyUSB0:/dev/mem",
+            "/dev/ttyACM0:/etc/passwd",
+            "/dev/ttyUSB0:/dev/ttyUSB0:rwm",
+            "/dev/ttyUSB0:/dev/ttyUSB0:m",
+            "/dev/ttyUSB0\x00",
+            "/dev/net/tun",
+        ],
+    )
+    def test_invalid_or_traversal_devices_refused_even_for_onocoy(self, device):
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as exc:
+            _validate_deploy_spec(self._onocoy_spec(devices=[device]), slug="onocoy")
+        assert exc.value.status_code == 403
+
+    def test_privileged_still_refused_for_onocoy(self):
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as exc:
+            _validate_deploy_spec(self._onocoy_spec(devices=["/dev/ttyACM0"], privileged=True), slug="onocoy")
+        assert exc.value.status_code == 403
+
+    def test_orchestrator_runtime_device_guard(self):
+        from app import orchestrator
+
+        orchestrator._validate_runtime_devices(["/dev/ttyUSB0:/dev/ttyUSB0:rw"], "onocoy")
+        orchestrator._validate_runtime_devices(["/dev/ttyACM0"], "onocoy")
+        orchestrator._validate_runtime_devices(["/dev/net/tun"], "mysterium")
+        with pytest.raises(orchestrator.ContainerRuntimeError):
+            orchestrator._validate_runtime_devices(["/dev/ttyUSB0/../mem"], "onocoy")
+        with pytest.raises(orchestrator.ContainerRuntimeError):
+            orchestrator._validate_runtime_devices(["/dev/ttyUSB0"], "honeygain")

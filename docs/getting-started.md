@@ -325,7 +325,7 @@ Check free space on the filesystem that holds the directory that applies.
 
 ## Supported Services
 
-CashPilot supports **<!-- n:live -->52<!-- /n --> services** that are active or in beta, across five categories:
+CashPilot supports **<!-- n:live -->53<!-- /n --> services** that are active or in beta, across five categories:
 
 - **Bandwidth Sharing** (<!-- n:bandwidth -->19<!-- /n -->): share your internet bandwidth for passive income
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): decentralized physical infrastructure networks
@@ -333,7 +333,7 @@ CashPilot supports **<!-- n:live -->52<!-- /n --> services** that are active or 
 - **Storage** (<!-- n:storage -->2<!-- /n -->): share disk space on decentralized storage networks
 - **Mining** (<!-- n:mining -->9<!-- /n -->): deploy a miner or track a pool by payout address ([Mining](mining.md))
 
-Of these, **<!-- n:docker -->23<!-- /n -->** can be deployed and managed automatically via Docker. The catalog tracks the other <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser or desktop apps, <!-- n:gpu -->7<!-- /n --> GPU nodes, <!-- n:mining_pools -->4<!-- /n --> mining pools). CashPilot reads their balances where a collector exists.
+Of these, **<!-- n:docker -->24<!-- /n -->** can be deployed and managed automatically via Docker. The catalog tracks the other <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser or desktop apps, <!-- n:gpu -->7<!-- /n --> GPU nodes, <!-- n:mining_pools -->4<!-- /n --> mining pools). CashPilot reads their balances where a collector exists.
 
 Browse the full catalog in the [Service Guides](guides/index.md) section.
 
