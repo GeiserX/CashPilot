@@ -55,6 +55,10 @@ In the CashPilot web UI, open **Catalog** and click **Add** on the **Earn.fm** r
 
 The API key only runs the client. To see your balance on the CashPilot dashboard, add your Earn.fm email and password under **Settings → Earnings collection**.
 
+## Fleet operators (Fleetshare)
+
+Earn.fm also offers a supplier tier called **Fleetshare** for larger fleets. Fleetshare is not listed as a CashPilot catalog service: it requires manual team approval, online KYC, and a signed supplier agreement, and its container image uses host networking and pulls Watchtower, which conflicts with CashPilot's network-isolation and pinned-image defaults. See the [Fleetshare prerequisites](https://docs.fleetshare.ch/get-started/prerequisits/) if you operate a qualifying fleet directly.
+
 ## Docker Configuration
 
 - **Image:** `earnfm/earnfm-client`

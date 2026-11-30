@@ -49,6 +49,10 @@ You can also save the address from the dashboard's credentials window. That wind
 
 CashPilot stores the address in plain text. Anyone with the address can look up your pool stats on supportxmr.com. Use only your public payout address in CashPilot.
 
+### 3. Optional: Tari merge-mining
+
+SupportXMR supports merge-mining Tari (XTM) alongside Monero at no extra hashrate cost. To enable it, open your worker dashboard on [supportxmr.com](https://www.supportxmr.com) and add a Tari payout address in the pool settings. Your miner configuration (pool URL, Monero address, and password) stays unchanged.
+
 ## What CashPilot shows
 
 - **Balance** shows the Monero the pool still holds for you. See [Mining](../mining.md).

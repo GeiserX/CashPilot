@@ -10675,6 +10675,14 @@
     "text": "होस्ट पर स्व-परीक्षण",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "साधारण लिंक उपयोग करें",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "रेफ़रल कोड के बिना प्रदाता की वेबसाइट खोलें",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "CashPilot नवीनतम रिलीज़ के लिए GitHub जाँचता है। नीचे दिया अपडेट बटन (<strong>{update_to}</strong>, <strong>{pull}</strong> या <strong>{repull}</strong>) आपके लिए एक बार चलने वाले हेल्पर कंटेनर से दस्तावेज़ में दिया गया <code>docker compose pull &amp;&amp; docker compose up -d</code> चलाता है — यह उस इमेज सीरीज़ का नवीनतम पैच इंस्टॉल करता है जिसे आपकी compose फ़ाइल पिन करती है। नई सीरीज़ पर जाने के लिए अब भी इमेज टैग बदलने पड़ते हैं: पहले <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> पढ़ें, फिर पहले UI होस्ट और उसके बाद हर वर्कर अपडेट करें। जो इंस्टॉल Compose से प्रबंधित नहीं हैं, उन्हें इसके बजाय मैन्युअल कमांड मिलते हैं।",
     "source": "353851ce9241"

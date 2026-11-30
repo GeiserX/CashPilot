@@ -10675,6 +10675,14 @@
     "text": "Autoteste no host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "Usar link direto",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "Abrir o site do provedor sem código de indicação",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "O CashPilot verifica no GitHub a versão mais recente. O botão de atualização abaixo (<strong>{update_to}</strong>, <strong>{pull}</strong> ou <strong>{repull}</strong>) executa por você o comando documentado <code>docker compose pull &amp;&amp; docker compose up -d</code>, a partir de um contêiner auxiliar de uso único — ele instala o patch mais novo da série de imagens que o seu arquivo compose fixa. Passar para uma série mais nova ainda exige editar as tags das imagens: leia <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> primeiro, depois atualize primeiro o host da UI e, em seguida, cada worker. Instalações não gerenciadas pelo Compose recebem os comandos manuais.",
     "source": "353851ce9241"

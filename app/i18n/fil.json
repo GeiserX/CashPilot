@@ -10675,6 +10675,14 @@
     "text": "Self-test sa host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "Gumamit ng plain link",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "Buksan ang website ng provider nang walang referral code",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "Tinitingnan ng CashPilot sa GitHub ang pinakabagong release. Pinapatakbo ng button ng update sa ibaba (<strong>{update_to}</strong>, <strong>{pull}</strong> o <strong>{repull}</strong>) ang dokumentadong <code>docker compose pull &amp;&amp; docker compose up -d</code> para sa iyo, mula sa isang one-shot na helper container — ini-install nito ang pinakabagong patch ng image series na naka-pin sa compose file mo. Kailangan pa ring i-edit ang mga image tag para lumipat sa mas bagong series: basahin muna ang <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, saka i-update muna ang UI host at pagkatapos ang bawat worker. Ang mga install na hindi pinamamahalaan ng Compose ay binibigyan ng mga mano-manong command sa halip.",
     "source": "353851ce9241"

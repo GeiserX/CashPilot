@@ -10675,6 +10675,14 @@
     "text": "호스트에서 자체 테스트",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "일반 링크 사용",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "추천 코드 없이 제공업체 웹사이트 열기",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "CashPilot은 GitHub에서 최신 릴리스를 확인합니다. 아래의 업데이트 버튼(<strong>{update_to}</strong>, <strong>{pull}</strong> 또는 <strong>{repull}</strong>)은 일회용 도우미 컨테이너에서 문서화된 <code>docker compose pull &amp;&amp; docker compose up -d</code> 명령을 대신 실행하며, compose 파일이 고정한 이미지 계열의 최신 패치를 설치합니다. 더 새로운 계열로 옮기려면 여전히 이미지 태그를 수정해야 합니다. 먼저 <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> 문서를 읽은 다음, UI 호스트를 먼저 업데이트하고 그 후 모든 워커를 업데이트하십시오. Compose로 관리되지 않는 설치에는 대신 수동 명령이 제공됩니다.",
     "source": "353851ce9241"

@@ -10675,6 +10675,14 @@
     "text": "Selbsttest auf dem Host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "Direkten Link nutzen",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "Anbieter-Website ohne Empfehlungscode öffnen",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "CashPilot prüft auf GitHub, welches das neueste Release ist. Die Update-Schaltfläche unten (<strong>{update_to}</strong>, <strong>{pull}</strong> oder <strong>{repull}</strong>) führt das dokumentierte <code>docker compose pull &amp;&amp; docker compose up -d</code> für dich aus, über einen einmaligen Helfer-Container – sie installiert den neuesten Patch der Image-Reihe, die deine Compose-Datei festlegt. Der Wechsel auf eine neuere Reihe bedeutet weiterhin, die Image-Tags zu bearbeiten: Lies zuerst <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, aktualisiere dann zuerst den UI-Host und danach jeden Worker. Installationen, die nicht von Compose verwaltet werden, bekommen stattdessen die manuellen Befehle.",
     "source": "353851ce9241"

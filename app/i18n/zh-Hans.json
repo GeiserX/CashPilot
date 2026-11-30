@@ -10675,6 +10675,14 @@
     "text": "在主机上自检",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "使用普通链接",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "不带推荐码打开服务商网站",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "CashPilot 会在 GitHub 上检查最新版本。下方的更新按钮（<strong>{update_to}</strong>、<strong>{pull}</strong>或<strong>{repull}</strong>）会通过一个一次性的助手容器替你运行文档中说明的 <code>docker compose pull &amp;&amp; docker compose up -d</code>——它会安装你的 compose 文件所固定的镜像系列的最新补丁。要升级到更新的系列，仍需要编辑镜像标签：请先阅读 <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>，然后先更新 UI 主机，再更新之后的每个工作节点。不由 Compose 管理的安装会改为显示手动命令。",
     "source": "353851ce9241"

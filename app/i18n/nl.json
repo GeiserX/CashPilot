@@ -10675,6 +10675,14 @@
     "text": "Zelftest op de host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "Gebruik directe link",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "Open de website van de aanbieder zonder verwijzingscode",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "CashPilot zoekt op GitHub naar de nieuwste release. De updateknop hieronder (<strong>{update_to}</strong>, <strong>{pull}</strong> of <strong>{repull}</strong>) voert voor je de gedocumenteerde <code>docker compose pull &amp;&amp; docker compose up -d</code> uit, vanuit een eenmalige hulpcontainer — die installeert de nieuwste patch van de imagereeks die je compose-bestand vastlegt. Overstappen naar een nieuwere reeks betekent nog steeds dat je de image-tags moet bewerken: lees eerst <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, werk daarna eerst de UI-host bij en pas daarna elke worker. Installaties die niet door Compose worden beheerd, krijgen in plaats daarvan de handmatige opdrachten.",
     "source": "353851ce9241"

@@ -134,10 +134,17 @@
         <p style="color: var(--text-secondary); margin-bottom: 8px;">
           New to {{ service.name }}?
         </p>
-        <a href="{{ signup_url }}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
-          Sign Up
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
-        </a>
+        <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+          <a href="{{ signup_url }}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">
+            Sign Up
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+          </a>
+          {% if service.referral and service.referral.code and service.referral.signup_url and service.website %}
+          <a href="{{ service.website }}" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" title="{{ t('service_detail.plain_link_title') }}">
+            {{ t('service_detail.plain_link') }}
+          </a>
+          {% endif %}
+        </div>
         {% if service.referral and service.referral.code and service.referral.signup_url %}
         {% if service.referral.code_entry %}
         <p class="referral-code">When {{ service.name }} asks for a referral code, type <code>{{ service.referral.code_entry }}</code>. The link does not fill it in. <button class="btn btn-ghost btn-sm" data-action="copyText" data-a1="{{ service.referral.code_entry }}" aria-label="Copy {{ service.name }}'s referral code {{ service.referral.code_entry }}" title="Copy {{ service.name }}'s referral code {{ service.referral.code_entry }}">Copy</button></p>

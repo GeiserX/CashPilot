@@ -8,7 +8,7 @@
 
 ## Description
 
-Grass is a decentralized network that lets you sell your unused bandwidth for AI training data. It operates as a browser extension and desktop app, routing web scraping requests through your connection to build structured datasets. With 8.5M+ users, it is one of the largest DePIN bandwidth networks. Earns GRASS tokens on the Solana blockchain.
+Grass is a decentralized network that lets you sell your unused bandwidth for AI training data. It operates as a browser extension and desktop app, routing web scraping requests through your connection to build structured datasets. With 8.5M+ users, it is one of the largest DePIN bandwidth networks. Stage 2 rewards (activity from October 2024 to June 2026) pay out in **USDC** (not GRASS) and must be claimed on the official dashboard by **2027-01-22**.
 
 ## Earning Estimates
 
@@ -17,10 +17,10 @@ Grass is a decentralized network that lets you sell your unused bandwidth for AI
 | Monthly range | $0 - $10 (estimate) |
 | Per | device |
 | Minimum payout |  |
-| Payout frequency | Epoch-based airdrop |
-| Payment methods | Crypto |
+| Payout frequency | Epoch-based distribution |
+| Payment methods | Crypto (USDC for Stage 2) |
 
-> Earns Grass Points convertible to GRASS tokens via airdrops. Actual USD value depends on token price. Browser extension or desktop app required.
+> Earns Grass Points. Stage 2 allocations are paid in **USDC** (not GRASS) and must be claimed on `app.grass.io/dashboard` before **2027-01-22** (or earlier if all allocations are claimed first); unclaimed rewards are forfeited. Browser extension or desktop app required.
 
 ## Requirements
 

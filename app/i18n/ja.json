@@ -10675,6 +10675,14 @@
     "text": "ホスト上でセルフテスト",
     "source": "ee157fbe84f4"
   },
+  "service_detail.plain_link": {
+    "text": "通常リンクを使用",
+    "source": "c2c166d3b1f9"
+  },
+  "service_detail.plain_link_title": {
+    "text": "紹介コードなしでプロバイダーのサイトを開く",
+    "source": "799ad0268d41"
+  },
   "settings.about.desc_html": {
     "text": "CashPilot は GitHub で最新のリリースを確認します。下の更新ボタン (<strong>{update_to}</strong>、<strong>{pull}</strong>、または<strong>{repull}</strong>) は、文書化されている <code>docker compose pull &amp;&amp; docker compose up -d</code> を、1 回だけ動くヘルパー コンテナから代わりに実行します。これにより、compose ファイルが固定しているイメージ シリーズの最新パッチがインストールされます。新しいシリーズに移行するには、引き続きイメージのタグを編集する必要があります: 先に <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> を読み、まず UI のホストを、その後にすべてのワーカーを更新してください。Compose で管理されていないインストールには、代わりに手動のコマンドが表示されます。",
     "source": "353851ce9241"
