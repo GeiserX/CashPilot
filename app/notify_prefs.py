@@ -51,9 +51,9 @@ class Group:
 GROUPS: tuple[Group, ...] = (
     Group(
         "reminders",
-        ("obligation",),
+        ("obligation", "reminder"),
         "money",
-        bell=False,
+        bell=True,
         label=lambda: t("settings.notify.kind.reminders"),
         example=lambda: t("settings.notify.ex.reminders"),
     ),
@@ -101,7 +101,7 @@ _BY_KIND = {kind: g for g in GROUPS for kind in g.kinds}
 #: Kinds the hourly job works out again each run, so quiet hours make them wait
 #: rather than drop them: a Money waiting reminder reached at night goes out at
 #: the first run after quiet hours end.
-WAITS = frozenset({"obligation"})
+WAITS = frozenset({"obligation", "reminder"})
 
 URGENT_KINDS = frozenset({"account_disabled", "container", "missing", "worker", "docker", "proxied"})
 

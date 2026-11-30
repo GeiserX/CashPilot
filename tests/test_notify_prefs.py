@@ -122,10 +122,11 @@ class TestKinds:
         s["kinds"]["fleet"]["badge"] = False
         assert set(notify_prefs.badge_off_kinds(s)) == set(notify_prefs.group_of("worker").kinds)
 
-    def test_reminders_have_no_bell_choice(self):
-        assert "badge" not in notify_prefs.defaults()["kinds"]["reminders"]
-        bad = notify_prefs.normalize({"kinds": {"reminders": {"badge": False, "push": False}}})
-        assert bad["kinds"]["reminders"] == {"push": False}
+    def test_reminders_have_a_bell_choice(self):
+        assert notify_prefs.defaults()["kinds"]["reminders"] == {"push": True, "badge": True}
+        s = notify_prefs.normalize({"kinds": {"reminders": {"badge": False, "push": False}}})
+        assert s["kinds"]["reminders"] == {"push": False, "badge": False}
+        assert set(notify_prefs.badge_off_kinds(s)) == {"obligation", "reminder"}
 
     def test_every_kind_that_pushes_or_rings_has_a_group(self):
         """A new alert kind with no group would ignore every choice in Settings."""
