@@ -136,6 +136,11 @@ _collected_since_start: bool = False
 # Node id -> name of the worker that last read it, for the unread-node wording.
 _node_reader: dict[str, str] = {}
 _collection_lock = asyncio.Lock()
+_collection_lock_skips: int = 0
+# First skip can be a legitimate overlap (e.g. manual "Collect now" during a
+# scheduled tick); two or more consecutive skips mean a prior run is holding
+# the lock across ticks and must escalate to error + metric + bell.
+_COLLECTION_LOCK_SKIP_ERROR_THRESHOLD = 2
 _collection_semaphore = asyncio.Semaphore(8)
 
 # Fire-and-forget background tasks (e.g. triggered collection runs). Keeping a
@@ -2207,12 +2212,38 @@ def _collector_failed_title(platform: str, kind: str | None) -> str:
     return t("alert.title.collector", name=platform)
 
 
+def _set_collection_bell_alert(message: str) -> None:
+    """Record a collection-level alert in the bell while keeping per-platform entries."""
+    global _collector_alerts
+    # Keep the per-platform entries: the next run derives "which platforms were
+    # failing" from this list, so clobbering it would make every platform
+    # permanently unrecoverable — its stored alert would never be cleared and
+    # its next real failure would be deduped into silence.
+    _collector_alerts = [
+        *(a for a in _collector_alerts if a.get("platform") != "collection"),
+        {"platform": "collection", "error": message},
+    ]
+
+
 @i18n.owner_text
 async def _run_collection() -> None:
     """Collect earnings from all deployed services that have collectors."""
     global _collector_alerts, _collected_ok_last_run, _collector_says_disabled, _collected_since_start
+    global _collection_lock_skips
     if _collection_lock.locked():
-        logger.info("Collection already in progress, skipping")
+        _collection_lock_skips += 1
+        metrics.record_collection_lock_skip()
+        if _collection_lock_skips >= _COLLECTION_LOCK_SKIP_ERROR_THRESHOLD:
+            logger.error(
+                "Collection already in progress (%d consecutive skips); previous run may be stuck",
+                _collection_lock_skips,
+            )
+            metrics.record_collection_error("collection")
+            _set_collection_bell_alert(
+                f"Collection skipped {_collection_lock_skips} times in a row — previous run still holds the lock"
+            )
+        else:
+            logger.info("Collection already in progress, skipping")
         return
     async with _collection_lock:
         success = True
@@ -2221,280 +2252,296 @@ async def _run_collection() -> None:
         # below sets it, and the finally block still reads it.
         platforms_ok = 0
         collectors: list = []
+        timeout_sec = _collection_timeout_seconds()
+        timeout_cm = asyncio.timeout(timeout_sec)
         try:
             start_time = metrics.record_collection_start()
-            deployments = await database.get_deployments()
-            config = await database.get_config() or {}
-            if not isinstance(config, dict):
-                config = {}
-            from app.collectors import _close_stale, make_collectors
+            async with timeout_cm:
+                deployments = await database.get_deployments()
+                config = await database.get_config() or {}
+                if not isinstance(config, dict):
+                    config = {}
+                from app.collectors import _close_stale, make_collectors
 
-            collectors = make_collectors(deployments, config)
-            await _close_stale()
-            for c in collectors:
-                try:
-                    await _attach_node_readings(c)
-                except Exception as exc:  # noqa: BLE001 - the collector reports the empty read
-                    logger.warning("Could not read node figures for %s: %s", getattr(c, "platform", "?"), exc)
-            # Platforms whose collector was asked to check deployed device ids.
-            device_checked: set[str] = set()
-            for c in collectors:
-                slug = getattr(c, "platform", "")
-                link = (catalog.get_service(slug) or {}).get("device_link") if slug else None
-                if not isinstance(link, dict):
-                    continue
-                try:
-                    c.device_ids = await database.get_deployed_env_values(slug, link["id_env"])
-                except Exception as exc:
-                    # Only this service's device check is lost, never the run.
-                    logger.warning("Could not read the deployed %s device ids: %s", slug, exc)
-                    continue
-                try:
-                    c.device_ids |= await _gave_up_device_ids(slug)
-                except Exception as exc:
-                    logger.warning("Could not read the %s devices the app gave up adding: %s", slug, exc)
-                if c.device_ids:
-                    device_checked.add(slug)
-            results = await asyncio.gather(*(_collect_bounded(c) for c in collectors), return_exceptions=True)
-            # Only once the collectors have run: they are what the settling
-            # hold is for, so a run that aborted before them has not used it.
-            _collected_since_start = True
-            retrying = await _retrying_device_ids()
-            alerts: list[dict[str, str]] = []
-            # Platforms that were already failing before this run: used to detect a
-            # recovery, so a service that breaks again later notifies again rather
-            # than being deduped into silence forever.
-            previously_alerting = {a["platform"] for a in _collector_alerts}
-            # Notices tracked separately: a warning-free success is a notice's
-            # recovery, and conflating the two would clear the wrong kind.
-            previously_noticing = {a["platform"] for a in _collector_alerts if a.get("kind") == "notice"}
-            platforms_ok = 0
-            collected_ok: set[str] = set()
-            disabled_now: set[str] = set()
-            unlinked_ok: set[str] = set()
-            for result in results:
-                if isinstance(result, Exception):
-                    # Redacted BEFORE it is logged. A collector exception is
-                    # usually an httpx error that embeds the offending header,
-                    # which for several providers IS the live credential.
-                    logger.warning("Collector raised exception: %s", notify.redact(str(result)))
-                    success = False
-                    continue
-                if result.error:
-                    # Redact FIRST. The comment below explains why the alert is
-                    # sanitised; this line used to log the raw string one step
-                    # earlier and put the credential in the container log
-                    # anyway, defeating the whole exercise.
-                    logger.warning("Collection error for %s: %s", result.platform, notify.redact(result.error))
-                    # Redact ONCE, here, so the same sanitized string is what gets shown,
-                    # stored and sent. Collector errors are usually str(exc), and an httpx
-                    # exception embeds the offending header or URL — which for several
-                    # providers is a live credential. The alert is now durable and readable
-                    # by any authenticated role, so it must never hold a secret.
-                    safe_error = notify.redact(result.error)
-                    # No good read, no current hashrate: an old one would pass
-                    # for today's on the Fleet estimate.
-                    _pool_hashrate.pop(result.platform, None)
-                    error_kind = getattr(result, "error_kind", None)
-                    says_disabled = credential_test.classify(safe_error) == credential_test.ACCOUNT_DISABLED
-                    if says_disabled:
-                        disabled_now.add(result.platform)
-                    entry = {"kind": "collector", "platform": result.platform, "error": safe_error}
-                    if error_kind:
-                        entry["category"] = error_kind
-                    alerts.append(entry)
-                    metrics.record_collection_error(result.platform)
-                    # Push out-of-band only the FIRST time this failure appears — a
-                    # collector broken for a week must not notify every single hour.
-                    # A disabled account has its own alert (_account_disabled_check);
-                    # a "collector failed" push beside it would point at the
-                    # credentials, which are fine.
-                    if says_disabled or result.platform in _account_disabled:
-                        pass
-                    elif alert_id := await database.record_alert(
-                        "collector", result.platform, safe_error, category=error_kind
-                    ):
-                        # The push is the only channel an unattended install
-                        # has, so the taxonomy must reach it too: "rotate your
-                        # cookie" and "provider hiccup" are different asks.
-                        _spawn(
-                            _push_alert(
-                                "collector",
-                                result.platform,
-                                _collector_failed_title(result.platform, error_kind),
-                                safe_error,
-                                alert_id,
-                            )
-                        )
-                else:
-                    # A caveat on a SUCCESSFUL reading. It is shown, because the
-                    # figure is partial and the user should know, but it is not
-                    # a failure: the balance below is stored exactly as any other.
-                    platform_retrying = retrying.get(result.platform, set())
-                    if unlinked := _unlinked_devices_warning(result, platform_retrying):
-                        result.warning = f"{result.warning} {unlinked}" if result.warning else unlinked
-                    if getattr(result, "warning", None):
-                        safe_warning = notify.redact(result.warning)
-                        logger.info("Collector notice for %s: %s", result.platform, safe_warning)
-                        notice: dict[str, Any] = {"kind": "notice", "platform": result.platform, "error": safe_warning}
-                        if devices := _unlinked_devices(result, platform_retrying):
-                            # In memory only, never record_alert: the owner's
-                            # bell is the one place the full ids are shown.
-                            notice["devices"] = devices
-                            linked = catalog.localized_service(
-                                catalog.get_service(result.platform) or {}, i18n.current()
-                            )
-                            notice["device_steps"] = str((linked.get("device_link") or {}).get("steps") or "").strip()
-                        alerts.append(notice)
-                        # Push out-of-band with the same once-per-window dedupe
-                        # errors get. A notice used to reach ONLY the bell,
-                        # which is read by whoever happens to open the UI — and
-                        # "nobody looked for days" is the incident this class
-                        # of warning (an unreachable storj node) comes from.
-                        if alert_id := await database.record_alert("notice", result.platform, safe_warning):
+                collectors = make_collectors(deployments, config)
+                await _close_stale()
+                for c in collectors:
+                    try:
+                        await _attach_node_readings(c)
+                    except Exception as exc:  # noqa: BLE001 - the collector reports the empty read
+                        logger.warning("Could not read node figures for %s: %s", getattr(c, "platform", "?"), exc)
+                # Platforms whose collector was asked to check deployed device ids.
+                device_checked: set[str] = set()
+                for c in collectors:
+                    slug = getattr(c, "platform", "")
+                    link = (catalog.get_service(slug) or {}).get("device_link") if slug else None
+                    if not isinstance(link, dict):
+                        continue
+                    try:
+                        c.device_ids = await database.get_deployed_env_values(slug, link["id_env"])
+                    except Exception as exc:
+                        # Only this service's device check is lost, never the run.
+                        logger.warning("Could not read the deployed %s device ids: %s", slug, exc)
+                        continue
+                    try:
+                        c.device_ids |= await _gave_up_device_ids(slug)
+                    except Exception as exc:
+                        logger.warning("Could not read the %s devices the app gave up adding: %s", slug, exc)
+                    if c.device_ids:
+                        device_checked.add(slug)
+                results = await asyncio.gather(*(_collect_bounded(c) for c in collectors), return_exceptions=True)
+                # Only once the collectors have run: they are what the settling
+                # hold is for, so a run that aborted before them has not used it.
+                _collected_since_start = True
+                retrying = await _retrying_device_ids()
+                alerts: list[dict[str, str]] = []
+                # Platforms that were already failing before this run: used to detect a
+                # recovery, so a service that breaks again later notifies again rather
+                # than being deduped into silence forever.
+                previously_alerting = {a["platform"] for a in _collector_alerts}
+                # Notices tracked separately: a warning-free success is a notice's
+                # recovery, and conflating the two would clear the wrong kind.
+                previously_noticing = {a["platform"] for a in _collector_alerts if a.get("kind") == "notice"}
+                platforms_ok = 0
+                collected_ok: set[str] = set()
+                disabled_now: set[str] = set()
+                unlinked_ok: set[str] = set()
+                for result in results:
+                    if isinstance(result, Exception):
+                        # Redacted BEFORE it is logged. A collector exception is
+                        # usually an httpx error that embeds the offending header,
+                        # which for several providers IS the live credential.
+                        logger.warning("Collector raised exception: %s", notify.redact(str(result)))
+                        success = False
+                        continue
+                    if result.error:
+                        # Redact FIRST. The comment below explains why the alert is
+                        # sanitised; this line used to log the raw string one step
+                        # earlier and put the credential in the container log
+                        # anyway, defeating the whole exercise.
+                        logger.warning("Collection error for %s: %s", result.platform, notify.redact(result.error))
+                        # Redact ONCE, here, so the same sanitized string is what gets shown,
+                        # stored and sent. Collector errors are usually str(exc), and an httpx
+                        # exception embeds the offending header or URL — which for several
+                        # providers is a live credential. The alert is now durable and readable
+                        # by any authenticated role, so it must never hold a secret.
+                        safe_error = notify.redact(result.error)
+                        # No good read, no current hashrate: an old one would pass
+                        # for today's on the Fleet estimate.
+                        _pool_hashrate.pop(result.platform, None)
+                        error_kind = getattr(result, "error_kind", None)
+                        says_disabled = credential_test.classify(safe_error) == credential_test.ACCOUNT_DISABLED
+                        if says_disabled:
+                            disabled_now.add(result.platform)
+                        entry = {"kind": "collector", "platform": result.platform, "error": safe_error}
+                        if error_kind:
+                            entry["category"] = error_kind
+                        alerts.append(entry)
+                        metrics.record_collection_error(result.platform)
+                        # Push out-of-band only the FIRST time this failure appears — a
+                        # collector broken for a week must not notify every single hour.
+                        # A disabled account has its own alert (_account_disabled_check);
+                        # a "collector failed" push beside it would point at the
+                        # credentials, which are fine.
+                        if says_disabled or result.platform in _account_disabled:
+                            pass
+                        elif alert_id := await database.record_alert(
+                            "collector", result.platform, safe_error, category=error_kind
+                        ):
+                            # The push is the only channel an unattended install
+                            # has, so the taxonomy must reach it too: "rotate your
+                            # cookie" and "provider hiccup" are different asks.
                             _spawn(
                                 _push_alert(
-                                    "notice",
+                                    "collector",
                                     result.platform,
-                                    t("alert.title.notice", name=result.platform),
-                                    safe_warning,
+                                    _collector_failed_title(result.platform, error_kind),
+                                    safe_error,
                                     alert_id,
                                 )
                             )
-                    elif (
-                        result.platform in previously_noticing
-                        and result.platform in device_checked
-                        and getattr(result, "unlinked_devices", None) is None
-                    ):
-                        # The device check could not finish (provider error, rate
-                        # limit): that proves nothing, so the notice stays rather
-                        # than being cleared now and pushed again next hour.
-                        alerts.extend(
-                            a
-                            for a in _collector_alerts
-                            if a.get("kind") == "notice" and a["platform"] == result.platform
+                    else:
+                        # A caveat on a SUCCESSFUL reading. It is shown, because the
+                        # figure is partial and the user should know, but it is not
+                        # a failure: the balance below is stored exactly as any other.
+                        platform_retrying = retrying.get(result.platform, set())
+                        if unlinked := _unlinked_devices_warning(result, platform_retrying):
+                            result.warning = f"{result.warning} {unlinked}" if result.warning else unlinked
+                        if getattr(result, "warning", None):
+                            safe_warning = notify.redact(result.warning)
+                            logger.info("Collector notice for %s: %s", result.platform, safe_warning)
+                            notice: dict[str, Any] = {
+                                "kind": "notice",
+                                "platform": result.platform,
+                                "error": safe_warning,
+                            }
+                            if devices := _unlinked_devices(result, platform_retrying):
+                                # In memory only, never record_alert: the owner's
+                                # bell is the one place the full ids are shown.
+                                notice["devices"] = devices
+                                linked = catalog.localized_service(
+                                    catalog.get_service(result.platform) or {}, i18n.current()
+                                )
+                                notice["device_steps"] = str(
+                                    (linked.get("device_link") or {}).get("steps") or ""
+                                ).strip()
+                            alerts.append(notice)
+                            # Push out-of-band with the same once-per-window dedupe
+                            # errors get. A notice used to reach ONLY the bell,
+                            # which is read by whoever happens to open the UI — and
+                            # "nobody looked for days" is the incident this class
+                            # of warning (an unreachable storj node) comes from.
+                            if alert_id := await database.record_alert("notice", result.platform, safe_warning):
+                                _spawn(
+                                    _push_alert(
+                                        "notice",
+                                        result.platform,
+                                        t("alert.title.notice", name=result.platform),
+                                        safe_warning,
+                                        alert_id,
+                                    )
+                                )
+                        elif (
+                            result.platform in previously_noticing
+                            and result.platform in device_checked
+                            and getattr(result, "unlinked_devices", None) is None
+                        ):
+                            # The device check could not finish (provider error, rate
+                            # limit): that proves nothing, so the notice stays rather
+                            # than being cleared now and pushed again next hour.
+                            alerts.extend(
+                                a
+                                for a in _collector_alerts
+                                if a.get("kind") == "notice" and a["platform"] == result.platform
+                            )
+                        elif result.platform in previously_noticing:
+                            # A warning-free success is the notice's recovery: drop
+                            # the stored row so the NEXT warning pushes again rather
+                            # than being deduped into silence forever.
+                            await database.clear_alerts("notice", result.platform)
+                        earned = None
+                        if getattr(result, "nodes", None) is not None:
+                            # Read node by node (issue #488): the balance is every
+                            # known node's unsettled amount, and it falls by itself
+                            # each time a node settles, so it is never asked about
+                            # as a payout. The running total carries the earnings.
+                            totals = await database.record_node_figures(result.platform, result.nodes, result.currency)
+                            result.balance = totals["balance"]
+                            earned = totals["earned"]
+                        else:
+                            # Compare against the last reading BEFORE writing the new
+                            # one: a payout is only visible as the step between two
+                            # snapshots.
+                            payout_alert = await _detect_payout(result)
+                            if payout_alert:
+                                alerts.append(payout_alert)
+                        await database.upsert_earnings(
+                            platform=result.platform,
+                            balance=result.balance,
+                            currency=result.currency,
+                            # Snapshot the rate now. to_usd(1.0, cur) is the cur -> USD
+                            # rate (1.0 for USD, None if unknown); rates are only cached
+                            # live, so this is the only chance to record what this reading
+                            # was actually worth.
+                            fx_rate_usd=exchange_rates.to_usd(1.0, result.currency),
+                            earned=earned,
                         )
-                    elif result.platform in previously_noticing:
-                        # A warning-free success is the notice's recovery: drop
-                        # the stored row so the NEXT warning pushes again rather
-                        # than being deduped into silence forever.
-                        await database.clear_alerts("notice", result.platform)
-                    earned = None
-                    if getattr(result, "nodes", None) is not None:
-                        # Read node by node (issue #488): the balance is every
-                        # known node's unsettled amount, and it falls by itself
-                        # each time a node settles, so it is never asked about
-                        # as a payout. The running total carries the earnings.
-                        totals = await database.record_node_figures(result.platform, result.nodes, result.currency)
-                        result.balance = totals["balance"]
-                        earned = totals["earned"]
-                    else:
-                        # Compare against the last reading BEFORE writing the new
-                        # one: a payout is only visible as the step between two
-                        # snapshots.
-                        payout_alert = await _detect_payout(result)
-                        if payout_alert:
-                            alerts.append(payout_alert)
-                    await database.upsert_earnings(
-                        platform=result.platform,
-                        balance=result.balance,
-                        currency=result.currency,
-                        # Snapshot the rate now. to_usd(1.0, cur) is the cur -> USD
-                        # rate (1.0 for USD, None if unknown); rates are only cached
-                        # live, so this is the only chance to record what this reading
-                        # was actually worth.
-                        fx_rate_usd=exchange_rates.to_usd(1.0, result.currency),
-                        earned=earned,
-                    )
-                    logger.info("Collected %s: %.4f %s", result.platform, result.balance, result.currency)
-                    if getattr(result, "hashrate", None) is not None:
-                        _pool_hashrate[result.platform] = (float(result.hashrate), datetime.now(UTC).isoformat())
-                    else:
-                        _pool_hashrate.pop(result.platform, None)
-                    platforms_ok += 1
-                    collected_ok.add(result.platform)
-                    if getattr(result, "unlinked_devices", None):
-                        unlinked_ok.add(result.platform)
-                    if result.platform in previously_alerting:
-                        # Recovered — drop the stored alert so a future failure counts
-                        # as new and notifies again.
-                        await database.clear_alerts("collector", result.platform)
-            # Re-add every payout still awaiting an answer, not just ones
-            # detected on THIS run. `record_probable_payout` returns None while
-            # one is already pending, so a freshly detected payout produced an
-            # alert once and then vanished from the bell on the very next
-            # collection — before the user had a chance to confirm or reject
-            # it. The pending rows in the database are the real source of
-            # truth for "there is still a question outstanding", so the bell is
-            # rebuilt from them rather than from what happened to be noticed in
-            # the last few seconds.
-            alerts.extend(
-                await _pending_payout_alerts(seen={a["platform"] for a in alerts if a.get("kind") == "payout"})
-            )
-            # Flatline is the one failure mode nothing else can surface — the
-            # container is up and the collector authenticates fine. It reached
-            # the database and the notifier, but never this list, and on a
-            # default install no notifier is configured (docker-compose.yml sets
-            # none of the NTFY/WEBHOOK/TELEGRAM variables), so the only place the
-            # user would ever see it was the one place it never went. The bell
-            # said "All collectors healthy".
-            try:
-                fleet = await _get_all_worker_containers()
-            except Exception as exc:  # noqa: BLE001 - unknown fleet: hold the heads-up back
-                logger.warning("Could not read the fleet for the flatline check: %s", exc)
-                fleet = []
-            alerts.extend(await _flatline_check(collected_ok, deployments, fleet, unlinked=unlinked_ok))
-            _collected_ok_last_run = collected_ok
-            await _record_balance_reads(collected_ok)
-            # Sticky until a balance is read: a disabled account's later logins
-            # often come back as a rate limit, which says nothing new. A service
-            # the user removed has no collector to read that balance, so it
-            # leaves here instead, or its bell entry stayed until a restart.
-            deployed = {d.get("slug") for d in deployments}
-            _collector_says_disabled = ((_collector_says_disabled | disabled_now) - collected_ok) & deployed
-            await _account_disabled_check(fleet)
-            # Offline workers re-derived every rebuild, or the hourly wholesale
-            # replacement of this list would silently un-report a dead machine.
-            alerts.extend(await _offline_worker_alerts())
-            alerts.extend(await _proxy_cap_alerts())
-            # Kept by the health check, which runs every five minutes; without
-            # this the hourly rebuild would drop a down container from the bell.
-            # Read after the last await and assigned with none in between: the
-            # health check can clear an entry while this coroutine waits, and a
-            # copy taken before the wait would put the cleared alert back.
-            alerts.extend(_container_down_bell.values())
-            alerts.extend(_missing_bell.values())
-            alerts.extend(_proxied_bell.values())
-            alerts.extend(_stall_bell.values())
-            alerts.extend(_docker_bell.values())
-            alerts.extend(_image_update_bell.values())
-            alerts.extend(_activity_bell)
-            _collector_alerts = _with_account_disabled(alerts)
-            if collectors and platforms_ok == 0:
-                # A run in which EVERY collector failed used to be recorded as
-                # a SUCCESS: _collect_bounded converts exceptions into
-                # EarningsResult.error, so the isinstance branch above never
-                # fired and nothing else touched the flag. That refreshed
-                # collection_last_success_timestamp hourly through a total
-                # outage — both documented Prometheus alerts (CollectionFailing,
-                # EarningsStale) were structurally unable to fire, proven by
-                # execution. A PARTIAL failure stays a success: one chronically
-                # broken collector must not freeze the staleness stamp and
-                # false-alarm while fourteen others are collecting fine, and an
-                # install with no collectors has nothing to be stale about.
-                success = False
+                        logger.info("Collected %s: %.4f %s", result.platform, result.balance, result.currency)
+                        if getattr(result, "hashrate", None) is not None:
+                            _pool_hashrate[result.platform] = (float(result.hashrate), datetime.now(UTC).isoformat())
+                        else:
+                            _pool_hashrate.pop(result.platform, None)
+                        platforms_ok += 1
+                        collected_ok.add(result.platform)
+                        if getattr(result, "unlinked_devices", None):
+                            unlinked_ok.add(result.platform)
+                        if result.platform in previously_alerting:
+                            # Recovered — drop the stored alert so a future failure counts
+                            # as new and notifies again.
+                            await database.clear_alerts("collector", result.platform)
+                # Re-add every payout still awaiting an answer, not just ones
+                # detected on THIS run. `record_probable_payout` returns None while
+                # one is already pending, so a freshly detected payout produced an
+                # alert once and then vanished from the bell on the very next
+                # collection — before the user had a chance to confirm or reject
+                # it. The pending rows in the database are the real source of
+                # truth for "there is still a question outstanding", so the bell is
+                # rebuilt from them rather than from what happened to be noticed in
+                # the last few seconds.
+                alerts.extend(
+                    await _pending_payout_alerts(seen={a["platform"] for a in alerts if a.get("kind") == "payout"})
+                )
+                # Flatline is the one failure mode nothing else can surface — the
+                # container is up and the collector authenticates fine. It reached
+                # the database and the notifier, but never this list, and on a
+                # default install no notifier is configured (docker-compose.yml sets
+                # none of the NTFY/WEBHOOK/TELEGRAM variables), so the only place the
+                # user would ever see it was the one place it never went. The bell
+                # said "All collectors healthy".
+                try:
+                    fleet = await _get_all_worker_containers()
+                except Exception as exc:  # noqa: BLE001 - unknown fleet: hold the heads-up back
+                    logger.warning("Could not read the fleet for the flatline check: %s", exc)
+                    fleet = []
+                alerts.extend(await _flatline_check(collected_ok, deployments, fleet, unlinked=unlinked_ok))
+                _collected_ok_last_run = collected_ok
+                await _record_balance_reads(collected_ok)
+                # Sticky until a balance is read: a disabled account's later logins
+                # often come back as a rate limit, which says nothing new. A service
+                # the user removed has no collector to read that balance, so it
+                # leaves here instead, or its bell entry stayed until a restart.
+                deployed = {d.get("slug") for d in deployments}
+                _collector_says_disabled = ((_collector_says_disabled | disabled_now) - collected_ok) & deployed
+                await _account_disabled_check(fleet)
+                # Offline workers re-derived every rebuild, or the hourly wholesale
+                # replacement of this list would silently un-report a dead machine.
+                alerts.extend(await _offline_worker_alerts())
+                alerts.extend(await _proxy_cap_alerts())
+                # Kept by the health check, which runs every five minutes; without
+                # this the hourly rebuild would drop a down container from the bell.
+                # Read after the last await and assigned with none in between: the
+                # health check can clear an entry while this coroutine waits, and a
+                # copy taken before the wait would put the cleared alert back.
+                alerts.extend(_container_down_bell.values())
+                alerts.extend(_missing_bell.values())
+                alerts.extend(_proxied_bell.values())
+                alerts.extend(_stall_bell.values())
+                alerts.extend(_docker_bell.values())
+                alerts.extend(_image_update_bell.values())
+                alerts.extend(_activity_bell)
+                _collector_alerts = _with_account_disabled(alerts)
+                if collectors and platforms_ok == 0:
+                    # A run in which EVERY collector failed used to be recorded as
+                    # a SUCCESS: _collect_bounded converts exceptions into
+                    # EarningsResult.error, so the isinstance branch above never
+                    # fired and nothing else touched the flag. That refreshed
+                    # collection_last_success_timestamp hourly through a total
+                    # outage — both documented Prometheus alerts (CollectionFailing,
+                    # EarningsStale) were structurally unable to fire, proven by
+                    # execution. A PARTIAL failure stays a success: one chronically
+                    # broken collector must not freeze the staleness stamp and
+                    # false-alarm while fourteen others are collecting fine, and an
+                    # install with no collectors has nothing to be stale about.
+                    success = False
+            _collection_lock_skips = 0
+        except TimeoutError:
+            success = False
+            platforms_ok = 0
+            if timeout_cm.expired():
+                logger.error("Collection run timed out after %.1fs", timeout_sec)
+                metrics.record_collection_timeout()
+                metrics.record_collection_error("collection")
+                _set_collection_bell_alert(
+                    f"Collection run timed out after {int(round(timeout_sec))}s — see server logs"
+                )
+            else:
+                logger.error("Collection run failed: timed out")
+                _set_collection_bell_alert("Collection run failed — see server logs")
         except Exception as exc:
             logger.error("Collection run failed: %s", exc)
             success = False
             platforms_ok = 0
-            # Keep the per-platform entries: the next run derives "which platforms were
-            # failing" from this list, so clobbering it would make every platform
-            # permanently unrecoverable — its stored alert would never be cleared and
-            # its next real failure would be deduped into silence.
-            _collector_alerts = [
-                *(a for a in _collector_alerts if a.get("platform") != "collection"),
-                {"platform": "collection", "error": "Collection run failed — see server logs"},
-            ]
+            _set_collection_bell_alert("Collection run failed — see server logs")
         except asyncio.CancelledError:
             # A cancelled run never completed: recording it as a success would
             # refresh the last-success stamp and hold off the staleness alerts.
@@ -3188,6 +3235,20 @@ async def _raise_worker_offline_alert(w: dict[str, Any]) -> None:
 FLEET_API_KEY = fleet_key.resolve_fleet_key()
 HOSTNAME_PREFIX = os.getenv("CASHPILOT_HOSTNAME_PREFIX", "cashpilot")
 COLLECT_INTERVAL_MIN = int(os.getenv("CASHPILOT_COLLECT_INTERVAL", "60"))
+_RAW_COLLECTION_TIMEOUT = os.getenv("CASHPILOT_COLLECT_TIMEOUT", "").strip()
+COLLECTION_TIMEOUT_SEC: float | None = float(_RAW_COLLECTION_TIMEOUT) if _RAW_COLLECTION_TIMEOUT else None
+
+
+def _collection_timeout_seconds() -> float:
+    """Overall deadline for one collection run, always strictly below the interval."""
+    interval_sec = max(1.0, float(COLLECT_INTERVAL_MIN) * 60.0)
+    if COLLECTION_TIMEOUT_SEC is not None and COLLECTION_TIMEOUT_SEC > 0:
+        return min(float(COLLECTION_TIMEOUT_SEC), interval_sec * 0.9)
+    # Cap at 10 minutes for long intervals and stay at 80% of short ones so a
+    # wedged run is cancelled and releases _collection_lock before the next tick.
+    return min(600.0, interval_sec * 0.8)
+
+
 STALE_WORKER_SECONDS = 180  # Mark worker offline after 3 missed heartbeats
 # A phone reports from Android's WorkManager, whose shortest period is 15
 # minutes, so 180 s would show every phone offline between two reports.
