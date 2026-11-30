@@ -15,11 +15,13 @@ including replaying the original broken file.
 
 import importlib.util
 import pathlib
+import re
 import sys
 
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 _spec = importlib.util.spec_from_file_location("check_action_pins", ROOT / "scripts" / "check_action_pins.py")
 pins = importlib.util.module_from_spec(_spec)
@@ -202,6 +204,24 @@ class TestTheShippedWorkflowsParse:
         uses = pins.parse_workflows(ROOT / ".github" / "workflows")
         assert len(uses) > 20
         assert all(use.repo.count("/") == 1 for use in uses)
+
+    def test_composite_action_pins_are_audited_too(self):
+        """A workflow that runs `uses: ./.github/actions/sign-image` runs the
+        pins inside that action.yml. The default audit must reach them."""
+        uses = pins.parse_actions(ROOT / ".github" / "actions")
+        files = {use.file for use in uses}
+        assert ".github/actions/sign-image/action.yml" in files
+        assert all(_SHA_RE.match(use.ref) for use in uses)
+
+    def test_a_bad_pin_in_a_composite_action_is_read(self, tmp_path):
+        """Control: the action parser finds a tag-pinned reference, so the
+        check above cannot pass by reading nothing."""
+        action = tmp_path / "x" / "action.yml"
+        action.parent.mkdir()
+        action.write_text("runs:\n  using: composite\n  steps:\n    - uses: foo/bar@v1\n")
+        (use,) = pins.parse_actions(tmp_path)
+        assert (use.repo, use.ref) == ("foo/bar", "v1")
+        assert not _SHA_RE.match(use.ref)
 
 
 class TestAHalfCheckedPinIsNotVerified:

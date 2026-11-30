@@ -18,11 +18,19 @@ on:
     paths:
       - "images/xmrig/**"
       - ".github/workflows/xmrig-image.yml"
+      - ".github/actions/image-digest/**"
+      - ".github/actions/sign-image/**"
+      - ".github/scripts/image-signing.sh"
+      - ".github/scripts/publish-image-tags.sh"
   push:
     branches: [main]
     paths:
       - "images/xmrig/**"
       - ".github/workflows/xmrig-image.yml"
+      - ".github/actions/image-digest/**"
+      - ".github/actions/sign-image/**"
+      - ".github/scripts/image-signing.sh"
+      - ".github/scripts/publish-image-tags.sh"
   schedule:
     - cron: "29 5 * * 3"
   workflow_dispatch:
@@ -168,6 +176,9 @@ jobs:
           - platform: linux/arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    permissions:
+      actions: read
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -177,24 +188,30 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Restore this run's pushed digest
+        id: receipt
+        uses: ./.github/actions/image-digest
+        with:
+          name: digest-${{ matrix.runner }}
+          mode: restore
       - id: build
+        if: steps.receipt.outputs.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: images/xmrig
           platforms: ${{ matrix.platform }}
           outputs: type=image,name=${{ env.REPO }},push-by-digest=true,name-canonical=true,push=true
-      - name: Keep the digest for the manifest job
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-        run: |
-          mkdir -p /tmp/digests
-          touch "/tmp/digests/${DIGEST#sha256:}"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          # BuildKit's SBOM and full SLSA provenance, stored in the index.
+          sbom: true
+          provenance: mode=max
+      - name: Record the platform digest for the manifest job
+        id: save-digest
+        if: steps.build.outcome == 'success'
+        uses: ./.github/actions/image-digest
         with:
           name: digest-${{ matrix.runner }}
-          path: /tmp/digests/*
-          if-no-files-found: error
-          retention-days: 1
+          mode: save
+          digest: ${{ steps.build.outputs.digest }}
 
   # Runs on every push to main, also when the tag is already published, so a
   # rerun checks the live tag again instead of skipping it.
@@ -202,6 +219,11 @@ jobs:
     needs: [tag, image, publish]
     if: always() && github.event_name == 'push' && needs.image.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -211,30 +233,63 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - if: needs.tag.outputs.published == 'false'
+      - name: Restore this run's pushed digest
+        id: receipt
+        uses: ./.github/actions/image-digest
+        with:
+          name: pushed-index
+          mode: restore
+      - if: steps.receipt.outputs.digest == '' && needs.tag.outputs.published == 'false'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
+          github-token: ${{ github.token }}
           pattern: digest-*
-          path: /tmp/digests
-          merge-multiple: true
-      - name: Join both platforms under the immutable revision tag
-        if: needs.tag.outputs.published == 'false'
+          path: ${{ runner.temp }}/digests
+      - name: Push the joined index by digest
+        id: index
+        if: steps.receipt.outputs.digest == '' && needs.tag.outputs.published == 'false'
         env:
-          TAG: ${{ needs.tag.outputs.tag }}
           REVISION: ${{ needs.tag.outputs.revision }}
           INPUTS: ${{ needs.tag.outputs.inputs }}
         run: |
-          cd /tmp/digests
-          count=$(find . -maxdepth 1 -type f | wc -l)
-          if [ "$count" != 2 ]; then
-            echo "::error::expected 2 platform digests, found $count"
-            exit 1
-          fi
           refs=()
-          for digest in *; do refs+=("$REPO@sha256:$digest"); done
-          docker buildx imagetools create -t "$REPO:$TAG" \
-            --annotation "index:io.cashpilot.xmrig.revision=$REVISION" \
-            --annotation "index:io.cashpilot.xmrig.inputs=$INPUTS" "${refs[@]}"
+          for runner in ubuntu-24.04 ubuntu-24.04-arm; do
+            digest=$(cat "$RUNNER_TEMP/digests/digest-$runner/digest")
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            refs+=("$REPO@$digest")
+          done
+          annotations=(
+            --annotation "index:io.cashpilot.xmrig.revision=$REVISION"
+            --annotation "index:io.cashpilot.xmrig.inputs=$INPUTS"
+          )
+          raw=$(docker buildx imagetools create --dry-run "${annotations[@]}" "${refs[@]}")
+          digest="sha256:$(printf '%s' "$raw" | sha256sum | cut -d ' ' -f 1)"
+          docker buildx imagetools create --tag "$REPO@$digest" "${annotations[@]}" "${refs[@]}"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - name: Record the pushed digest before publishing tags
+        id: save-digest
+        if: steps.index.outcome == 'success'
+        uses: ./.github/actions/image-digest
+        with:
+          name: pushed-index
+          mode: save
+          digest: ${{ steps.index.outputs.digest }}
+      - name: Sign and verify the original push
+        if: steps.receipt.outputs.digest != '' || steps.save-digest.outputs.digest != ''
+        uses: ./.github/actions/sign-image
+        with:
+          image: ${{ env.REPO }}
+          digest: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          workflow: .github/workflows/xmrig-image.yml
+      - name: Publish tags for the signed digest
+        id: publish-tags
+        if: needs.tag.outputs.published == 'false'
+        env:
+          IMAGE: ${{ env.REPO }}
+          DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          TAGS: |
+            ${{ env.REPO }}:${{ needs.tag.outputs.tag }}
+        run: .github/scripts/publish-image-tags.sh
       # Main runs share a concurrency group. An old rerun can fill in a
       # missing revision tag while the version alias stays on the newer one.
       - name: Point the version alias at the newest published revision
@@ -242,6 +297,7 @@ jobs:
           TAG: ${{ needs.tag.outputs.tag }}
           VERSION: ${{ needs.tag.outputs.version }}
           REVISION: ${{ needs.tag.outputs.revision }}
+          DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
         run: |
           if alias=$(images/xmrig/registry-manifest.sh "$REPO" "$VERSION"); then
             previous=$(jq -er '.annotations["io.cashpilot.xmrig.revision"]' <<<"$alias")
@@ -263,7 +319,9 @@ jobs:
             status=$?
             if [ "$status" != 44 ]; then exit "$status"; fi
           fi
-          docker buildx imagetools create -t "$REPO:$VERSION" "$REPO:$TAG"
+          ref="$REPO:$TAG"
+          if [[ -n "$DIGEST" ]]; then ref="$REPO@$DIGEST"; fi
+          docker buildx imagetools create -t "$REPO:$VERSION" "$ref"
 
   # The pushed image is a fresh build, not the one test.sh ran, so check what
   # users will pull, on a runner of each architecture. Still no mining.
