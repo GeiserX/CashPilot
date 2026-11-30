@@ -13726,6 +13726,16 @@ def enrollment_state(key_issued_at: str | None, confirmed: bool, now: datetime |
     return "pending" if (now or datetime.now(UTC)) - issued <= WORKER_KEY_CONFIRM_WINDOW else "incomplete"
 
 
+def is_worker_locked_out(worker: dict[str, Any], now: datetime | None = None) -> bool:
+    """Whether this worker's shared key is actively refused past the confirm window.
+
+    True when ``key_confirmed`` is 0 and ``key_issued_at`` is older than
+    ``WORKER_KEY_CONFIRM_WINDOW`` — the exact condition
+    ``_authenticate_worker_heartbeat`` refuses with 401.
+    """
+    return enrollment_state(worker.get("key_issued_at"), bool(worker.get("key_confirmed")), now=now) == "incomplete"
+
+
 async def _enrollment_window_open(cid: str) -> bool:
     """Whether the shared key may still be honoured for this enrolled worker.
 
@@ -14399,6 +14409,7 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
         # so a worker still authenticating with the SHARED key looked identical
         # to a fully enrolled one on the fleet page.
         w["enrollment"] = enrollment_state(w.get("key_issued_at"), bool(w.get("key_confirmed")))
+        w["locked_out"] = w["enrollment"] == "incomplete"
         # Why this box gets no commands at all: its address is plain http to a
         # public host (worker_proxy.plain_http_refusal). None when it is fine.
         w["url_refused"] = plain_http_refusal(w["url"]) if w.get("url") else None
@@ -14451,6 +14462,8 @@ async def api_get_worker(request: Request, worker_id: int) -> dict[str, Any]:
         raise HTTPException(status_code=404, detail=t("api.worker_not_found"))
     _parse_worker_json(worker)
     _public_worker_miners(worker.get("system_info") or {}, show_pool_user=auth.require_role(user, "owner"))
+    worker["enrollment"] = enrollment_state(worker.get("key_issued_at"), bool(worker.get("key_confirmed")))
+    worker["locked_out"] = worker["enrollment"] == "incomplete"
     return worker
 
 
@@ -15336,14 +15349,22 @@ async def api_fleet_summary(request: Request) -> dict[str, Any]:
     # out instead of letting a reboot read as containers lost (CashPilot-wij).
     unreachable_containers = 0
     unreachable_workers = 0
+    locked_out_containers = 0
+    locked_out_workers = 0
 
     for w in workers:
         _parse_worker_json(w)
+        locked_out = is_worker_locked_out(w)
         if w["status"] != "online":
-            if w["container_count"]:
+            if locked_out:
+                locked_out_workers += 1
+                locked_out_containers += w["container_count"]
+            elif w["container_count"]:
                 unreachable_workers += 1
                 unreachable_containers += w["container_count"]
             continue
+        if locked_out:
+            locked_out_workers += 1
         online_workers += 1
         total_services += w["container_count"]
         total_running += w["running_count"]
@@ -15355,6 +15376,8 @@ async def api_fleet_summary(request: Request) -> dict[str, Any]:
         "running_containers": total_running,
         "unreachable_containers": unreachable_containers,
         "unreachable_workers": unreachable_workers,
+        "locked_out_containers": locked_out_containers,
+        "locked_out_workers": locked_out_workers,
     }
 
 

@@ -30,6 +30,7 @@
     <div class="stat-value" id="fleet-running-containers">-</div>
   </div>
 </div>
+<div id="fleet-locked-out-note" class="inline-note inline-note-fail" style="display:none;"></div>
 <div id="fleet-unreachable-note" class="inline-note inline-note-warn" style="display:none;"></div>
 
 
@@ -321,6 +322,22 @@ CASHPILOT_WORKER_NAME=server-name</code>
       document.getElementById('fleet-online-workers').textContent = summary.online_workers || 0;
       document.getElementById('fleet-total-containers').textContent = summary.total_containers || 0;
       document.getElementById('fleet-running-containers').textContent = summary.running_containers || 0;
+
+      // Locked-out workers are actively refused, not merely offline: never
+      // reassure the operator that CashPilot "just cannot see them right now".
+      const lockedNote = document.getElementById('fleet-locked-out-note');
+      const lockedWorkers = summary.locked_out_workers || 0;
+      const lockedHidden = summary.locked_out_containers || 0;
+      if (lockedNote) {
+        if (lockedWorkers > 0) {
+          lockedNote.textContent = lockedHidden > 0
+            ? t('fleet.locked_out_note_hidden', { hidden: lockedHidden, w: lockedWorkers })
+            : t('fleet.locked_out_note', { w: lockedWorkers });
+          lockedNote.style.display = '';
+        } else {
+          lockedNote.style.display = 'none';
+        }
+      }
 
       // Name what the two online-only cards leave out, rather than letting the
       // drop read as containers lost.
@@ -718,6 +735,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
     let rows = '';
     for (const w of workers) {
       const isOnline = w.status === 'online';
+      const isLockedOut = Boolean(w.locked_out || w.enrollment === 'incomplete');
       const sysInfo = w.system_info || {};
       const isAndroid = (sysInfo.device_type === 'android' || String(sysInfo.os || '').trim().toLowerCase() === 'android');
       const items = isAndroid ? (w.apps || []) : (w.containers || []);
@@ -747,8 +765,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
           : '',
         w.url_refused ? flag('warn', esc(w.url_refused), t('fleet.flag.url_refused')) : '',
         nameCounts[String(w.name || '')] > 1 ? flag('warn', esc(t('fleet.flag.duplicate_tip')), t('fleet.flag.duplicate')) : '',
-        w.enrollment === 'incomplete'
-          ? flag('warn', esc(t('fleet.flag.enroll_incomplete_tip')), t('fleet.flag.enroll_incomplete'))
+        isLockedOut
+          ? flag('fail', esc(t('fleet.flag.enroll_incomplete_tip')), `${t('fleet.flag.locked_out')} · ${t('fleet.flag.enroll_incomplete')}`)
           : w.enrollment === 'pending'
           ? flag('plain', esc(t('fleet.flag.enrolling_tip')), t('fleet.flag.enrolling'))
           : '',
@@ -764,9 +782,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
         version = `<span class="muted" title="${t('fleet.version.unknown_tip')}">${t('fleet.version.unknown')}</span>`;
       }
       rows += `
-        <tr class="worker-row${isOnline ? '' : ' worker-off'}">
+        <tr class="worker-row${isLockedOut ? ' worker-locked-out' : isOnline ? '' : ' worker-off'}">
           <td class="w-name">
-            <span class="cell cell-${isOnline ? 'ok' : 'fail'}" aria-label="${isOnline ? t('fleet.row.online') : t('fleet.row.not_reporting')}"></span>
+            <span class="cell cell-${isOnline && !isLockedOut ? 'ok' : 'fail'}" aria-label="${isLockedOut ? t('fleet.row.locked_out') : isOnline ? t('fleet.row.online') : t('fleet.row.not_reporting')}"></span>
             <strong class="w-name-text">${brk(w.name)}</strong>${flags}
             <div class="cell-sub"><code class="worker-id" title="${esc(t('fleet.row.id_tip'))}">${brk(w.client_id || ('#' + w.id))}</code></div>
             ${w.url_refused ? `<div class="cell-sub text-warn">${esc(w.url_refused)}</div>` : ''}
@@ -776,7 +794,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
             <div class="cell-sub cell-mono"><span class="w-arch">${brk(sysInfo.arch || '-')}</span> <span>${brk(w.url || '-')}</span></div>
           </td>
           <td class="w-ver">${version}</td>
-          <td class="w-seen${isOnline ? '' : ' text-fail'}" data-label="${t('fleet.col.last_seen')}" title="${esc(CP.fmtTimestamp(w.last_heartbeat).title)}">${esc(CP.fmtTimestamp(w.last_heartbeat).text)}</td>
+          <td class="w-seen${isOnline && !isLockedOut ? '' : ' text-fail'}" data-label="${t('fleet.col.last_seen')}" title="${esc(CP.fmtTimestamp(w.last_heartbeat).title)}">${esc(CP.fmtTimestamp(w.last_heartbeat).text)}</td>
           <td class="w-power" data-label="${t('fleet.col.power')}">
             <label for="watts-${cid}" class="sr-only">${t('fleet.row.watts_label')}</label>
             <span class="w-watts"><input id="watts-${cid}" class="power-watts form-input form-input-sm" type="number" min="0" step="1"
@@ -803,6 +821,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
           </td>
           <td class="w-ctr" data-label="${isAndroid ? t('fleet.col.apps') : t('fleet.col.containers')}">${items.length ? (isAndroid ? renderApps(items, isOnline, w.last_heartbeat) : renderContainers(w, isOnline)) : `<span class="muted">${t('fleet.row.none')}</span>`}</td>
           <td class="w-act">
+            ${isLockedOut ? `<div class="worker-lockout-hint">${t('fleet.row.locked_out_action')}</div>` : ''}
             ${_isOwner && isOnline && !isAndroid && (sysInfo.features || []).includes('isolation_check')
               ? `<button class="btn btn-ghost btn-sm btn-isolation-check" data-worker-id="${w.id}" title="${t('fleet.row.isolation_tip')}">${_isolation[w.id] === 'running' ? t('fleet.row.checking') : t('fleet.row.check_isolation')}</button>`
               : ''}

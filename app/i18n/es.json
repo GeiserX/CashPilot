@@ -4403,6 +4403,14 @@
     "text": "Cargando servicios",
     "source": "a011abb1ba21"
   },
+  "app.services.locked_out_n": {
+    "text": "{n, plural, one {# worker está bloqueado} other {# workers están bloqueados}}",
+    "source": "37b0cbc7aa64"
+  },
+  "app.services.locked_out_text": {
+    "text": "CashPilot está rechazando activamente la clave compartida de {n, plural, =1 {este worker} other {estos workers}} porque el alta nunca se completó. Abre Flota y {n, plural, =1 {elimínalo} other {elimínalos}} para que {n, plural, =1 {pueda} other {puedan}} volver a darse de alta.",
+    "source": "9bb277e0c662"
+  },
   "app.services.refreshed": {
     "text": "Servicios actualizados",
     "source": "cd6c507bdea9"
@@ -7779,6 +7787,10 @@
     "text": "Cómo solucionarlo",
     "source": "a039dd154df9"
   },
+  "fleet.flag.locked_out": {
+    "text": "BLOQUEADO",
+    "source": "e8b96c5edf52"
+  },
   "fleet.flag.url_refused": {
     "text": "HTTP sin cifrar rechazado",
     "source": "3b5d01f11579"
@@ -8018,6 +8030,14 @@
   "fleet.load_failed": {
     "text": "No se pudieron cargar los datos de la flota: {error}",
     "source": "7e6aaed3e951"
+  },
+  "fleet.locked_out_note": {
+    "text": "{w, plural, one {# worker está bloqueado} other {# workers están bloqueados}}. CashPilot está rechazando activamente {w, plural, =1 {su} other {su}} clave compartida porque el alta nunca se completó. {w, plural, =1 {Elimínalo} other {Elimínalos}} abajo para que {w, plural, =1 {pueda} other {puedan}} volver a darse de alta.",
+    "source": "7f136aeeceb1"
+  },
+  "fleet.locked_out_note_hidden": {
+    "text": "{w, plural, one {# worker está bloqueado} other {# workers están bloqueados}} ({hidden, plural, one {# contenedor} other {# contenedores}} no {hidden, plural, =1 {se cuenta} other {se cuentan}} arriba). CashPilot está rechazando activamente {w, plural, =1 {su} other {su}} clave compartida porque el alta nunca se completó. Elimina {w, plural, =1 {el worker bloqueado} other {los workers bloqueados}} abajo para que {w, plural, =1 {pueda} other {puedan}} volver a darse de alta.",
+    "source": "9569ca332a59"
   },
   "fleet.miner.ahead": {
     "text": "La hora de la lectura va por delante de la de este navegador",
@@ -8594,6 +8614,14 @@
   "fleet.row.isolation_tip": {
     "text": "Inicia dos contenedores de sonda de corta duración en este host y muestra a qué puede llegar una app de ingresos: tu LAN, este host, una red overlay como Tailscale, los metadatos de la nube. No cambia ninguna regla de firewall.",
     "source": "6c6ed69c8464"
+  },
+  "fleet.row.locked_out": {
+    "text": "bloqueado",
+    "source": "406ec7233dcb"
+  },
+  "fleet.row.locked_out_action": {
+    "text": "Elimina este worker para que pueda volver a darse de alta.",
+    "source": "53f788e17ef5"
   },
   "fleet.row.none": {
     "text": "ninguno",

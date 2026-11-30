@@ -4403,6 +4403,14 @@
     "text": "Đang tải dịch vụ",
     "source": "a011abb1ba21"
   },
+  "app.services.locked_out_n": {
+    "text": "{n, plural, one {# worker is locked out} other {# workers are locked out}}",
+    "source": "000000000000"
+  },
+  "app.services.locked_out_text": {
+    "text": "CashPilot is actively refusing the shared key for {n, plural, =1 {this worker} other {these workers}} because enrollment never completed. Open Fleet and remove {n, plural, =1 {it} other {them}} so {n, plural, =1 {it} other {they}} can enroll again.",
+    "source": "000000000000"
+  },
   "app.services.refreshed": {
     "text": "Đã làm mới dịch vụ",
     "source": "cd6c507bdea9"
@@ -7779,6 +7787,10 @@
     "text": "Cách khắc phục",
     "source": "a039dd154df9"
   },
+  "fleet.flag.locked_out": {
+    "text": "LOCKED OUT",
+    "source": "000000000000"
+  },
   "fleet.flag.url_refused": {
     "text": "đã từ chối HTTP thường",
     "source": "3b5d01f11579"
@@ -8018,6 +8030,14 @@
   "fleet.load_failed": {
     "text": "Không tải được dữ liệu đội máy: {error}",
     "source": "7e6aaed3e951"
+  },
+  "fleet.locked_out_note": {
+    "text": "{w, plural, one {# worker is locked out} other {# workers are locked out}}. CashPilot is actively refusing {w, plural, =1 {its} other {their}} shared key because enrollment never completed. Remove {w, plural, =1 {it} other {them}} below so {w, plural, =1 {it} other {they}} can enroll again.",
+    "source": "000000000000"
+  },
+  "fleet.locked_out_note_hidden": {
+    "text": "{w, plural, one {# worker is locked out} other {# workers are locked out}} ({hidden, plural, one {# container} other {# containers}} not counted above). CashPilot is actively refusing {w, plural, =1 {its} other {their}} shared key because enrollment never completed. Remove {w, plural, =1 {the locked-out worker} other {the locked-out workers}} below so {w, plural, =1 {it} other {they}} can enroll again.",
+    "source": "000000000000"
   },
   "fleet.miner.ahead": {
     "text": "Thời điểm đọc đi trước đồng hồ của trình duyệt này",
@@ -8594,6 +8614,14 @@
   "fleet.row.isolation_tip": {
     "text": "Khởi động hai container đầu dò ngắn hạn trên máy chủ này và cho thấy một ứng dụng kiếm tiền có thể truy cập những gì: LAN của bạn, máy chủ này, một mạng overlay như Tailscale, metadata đám mây. Không thay đổi quy tắc tường lửa nào.",
     "source": "6c6ed69c8464"
+  },
+  "fleet.row.locked_out": {
+    "text": "locked out",
+    "source": "000000000000"
+  },
+  "fleet.row.locked_out_action": {
+    "text": "Remove this worker so it can enroll again.",
+    "source": "000000000000"
   },
   "fleet.row.none": {
     "text": "không có",

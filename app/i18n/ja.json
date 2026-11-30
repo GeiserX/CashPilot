@@ -4403,6 +4403,14 @@
     "text": "サービスを読み込み中",
     "source": "a011abb1ba21"
   },
+  "app.services.locked_out_n": {
+    "text": "{n, plural, one {# worker is locked out} other {# workers are locked out}}",
+    "source": "000000000000"
+  },
+  "app.services.locked_out_text": {
+    "text": "CashPilot is actively refusing the shared key for {n, plural, =1 {this worker} other {these workers}} because enrollment never completed. Open Fleet and remove {n, plural, =1 {it} other {them}} so {n, plural, =1 {it} other {they}} can enroll again.",
+    "source": "000000000000"
+  },
   "app.services.refreshed": {
     "text": "サービスを更新しました",
     "source": "cd6c507bdea9"
@@ -7779,6 +7787,10 @@
     "text": "修正方法",
     "source": "a039dd154df9"
   },
+  "fleet.flag.locked_out": {
+    "text": "LOCKED OUT",
+    "source": "000000000000"
+  },
   "fleet.flag.url_refused": {
     "text": "平文の HTTP は拒否",
     "source": "3b5d01f11579"
@@ -8018,6 +8030,14 @@
   "fleet.load_failed": {
     "text": "フリートのデータを読み込めませんでした: {error}",
     "source": "7e6aaed3e951"
+  },
+  "fleet.locked_out_note": {
+    "text": "{w, plural, one {# worker is locked out} other {# workers are locked out}}. CashPilot is actively refusing {w, plural, =1 {its} other {their}} shared key because enrollment never completed. Remove {w, plural, =1 {it} other {them}} below so {w, plural, =1 {it} other {they}} can enroll again.",
+    "source": "000000000000"
+  },
+  "fleet.locked_out_note_hidden": {
+    "text": "{w, plural, one {# worker is locked out} other {# workers are locked out}} ({hidden, plural, one {# container} other {# containers}} not counted above). CashPilot is actively refusing {w, plural, =1 {its} other {their}} shared key because enrollment never completed. Remove {w, plural, =1 {the locked-out worker} other {the locked-out workers}} below so {w, plural, =1 {it} other {they}} can enroll again.",
+    "source": "000000000000"
   },
   "fleet.miner.ahead": {
     "text": "読み取り時刻がこのブラウザーより進んでいます",
@@ -8594,6 +8614,14 @@
   "fleet.row.isolation_tip": {
     "text": "このホストで短時間だけ動くプローブコンテナを 2 つ起動し、収益アプリが何にアクセスできるかを表示します: LAN、このホスト、Tailscale などのオーバーレイネットワーク、クラウドのメタデータ。ファイアウォールのルールは変更しません。",
     "source": "6c6ed69c8464"
+  },
+  "fleet.row.locked_out": {
+    "text": "locked out",
+    "source": "000000000000"
+  },
+  "fleet.row.locked_out_action": {
+    "text": "Remove this worker so it can enroll again.",
+    "source": "000000000000"
   },
   "fleet.row.none": {
     "text": "なし",

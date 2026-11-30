@@ -1588,6 +1588,7 @@ section { margin-bottom: 28px; }
 .empty-state .btn { margin-top: 10px !important; }
 .inline-note { font-size: var(--fs-2); padding: 4px 0 4px 10px; border-left: 2px solid var(--border-strong); margin: 0 0 16px; color: var(--text-secondary); }
 .inline-note-warn { border-left-color: var(--warning); }
+.inline-note-fail { border-left-color: var(--error); color: var(--text-primary); }
 
 /* ----- Figures strip -----
    One row of figures between hairlines. On the dashboard the balance leads at
@@ -1978,12 +1979,15 @@ input[type="checkbox"] { accent-color: var(--text-primary); }
 /* The two buttons stack when the column is narrow instead of widening it. */
 .fleet-table .w-act { text-align: right; width: 1%; padding-right: 0; overflow-wrap: normal; }
 .fleet-table .w-act .btn { white-space: nowrap; margin: 0 0 4px 4px; }
+.fleet-table .w-act .worker-lockout-hint { font-size: var(--fs-1); color: var(--error); margin-bottom: 4px; max-width: 24ch; margin-left: auto; overflow-wrap: break-word; white-space: normal; }
 .fleet-table .worker-off td { color: var(--text-muted); }
+.fleet-table .worker-locked-out td { color: var(--text-primary); }
 .fleet-table .worker-detail td { background: none; padding: 0 0 12px 17px; }
 .worker-miner-list { list-style: none; padding: 0; margin: 4px 0 0; }
 .worker-miner-list li + li { margin-top: 8px; }
 .flag { font-size: var(--fs-1); margin-left: 8px; padding: 0 4px; border: 1px solid var(--border-light); border-radius: 2px; color: var(--text-secondary); font-weight: 400; }
 .flag-warn { color: var(--warning); border-color: var(--warning); }
+.flag-fail { color: var(--error); border-color: var(--error); font-weight: 600; }
 .flag-link { font-size: var(--fs-1); margin-left: 6px; }
 .ctr-list { display: flex; flex-wrap: wrap; gap: 3px 14px; max-width: 520px; }
 /* A chip is inline text, not a flex row, so a long slug wraps like a word,
