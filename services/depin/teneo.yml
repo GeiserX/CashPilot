@@ -40,9 +40,6 @@ requirements:
   min_bandwidth: ""
   gpu: false
   min_storage: ""
-  # Teneo's Beacon docs state that VPN connections never earn.
-  proxy_prohibited:
-    source: "https://teneo-protocol.ai/beacon"
 
 payment:
   methods: [crypto]

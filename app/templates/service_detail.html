@@ -32,7 +32,7 @@
               <span class="badge badge-available">{{ service.status }}</span>
             {% endif %}
             {% if service.docker and service.docker.image and service.docker.official is sameas false %}
-              <span class="badge badge-warning badge-third-party" title="Community-maintained Docker image, not published by the provider or CashPilot">Third-party image</span>
+              <span class="badge badge-warning badge-third-party" title="{{ t('app.cat.third_party_image_title') }}">{{ t('app.cat.third_party_image') }}</span>
             {% endif %}
           </div>
         </div>
@@ -207,7 +207,7 @@
       <div class="third-party-ack">
         <label class="checkbox-label">
           <input type="checkbox" class="third-party-secret-ack" data-slug="{{ service.slug }}">
-          <span>I understand this container uses a third-party image and will receive my account credentials.</span>
+          <span>{{ t('app.dep.third_party_secret_ack') }}</span>
         </label>
       </div>
       {% endif %}
