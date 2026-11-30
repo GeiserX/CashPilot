@@ -393,7 +393,8 @@ const scenarios = {
     resolveOld({ collected: true, last_run_age_seconds: 10, collection_stale: false,
       alerts: [{ kind: 'collector', category: 'auth', platform: 'stale', error: 'HTTP 401' }] });
     await older;
-    return { alertsNotes: notes.filter(n => n[0] === 'alerts').length, bell: el('notify-list').innerHTML };
+    const published = notes.filter(n => n[0] === 'alerts').map(n => n[1]);
+    return { alertsNotes: published.length, published: JSON.stringify(published), bell: el('notify-list').innerHTML };
   },
   async health_poll_follows_an_expiry_forecast() {
     loadOtherChecks();
@@ -1069,7 +1070,11 @@ class TestTheBellPoll:
 
     def test_older_bell_response_is_rejected_after_newer_dashboard_draw(self):
         out = _run("older_bell_response_rejected_after_newer_dashboard_draw")
-        assert out["alertsNotes"] == 0
+        # The beaten answer is never drawn; the bell reads again and draws
+        # the current one instead of waiting a poll.
+        assert out["alertsNotes"] == 1
+        assert '"platform":"stale"' not in out["published"]
+        assert out["published"].startswith('[{"collected":true')
         assert "stale" not in out["bell"]
 
 
