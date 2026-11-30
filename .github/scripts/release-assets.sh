@@ -35,7 +35,14 @@ render() {
 }
 
 check() {
-	local dir=$1 tmp
+	local dir=$1 tmp listed
+	# Exactly one line per compose file: a manifest that lists only some of
+	# them would pass sha256sum -c while the others went unchecked.
+	listed=$(awk '{ sub(/^\*/, "", $2); print $2 }' "$dir/SHA256SUMS" | LC_ALL=C sort)
+	if [[ "$listed" != "$(printf '%s\n' "${FILES[@]}" | LC_ALL=C sort)" ]]; then
+		echo "::error::SHA256SUMS must list exactly ${FILES[*]}, one line each"
+		exit 1
+	fi
 	(cd "$dir" && sha256sum -c SHA256SUMS)
 	tmp=$(mktemp -d)
 	cp "$dir/SHA256SUMS" "$dir/docker-compose.yml" "$tmp/"
@@ -159,7 +166,14 @@ ship() {
 			echo "::error::Draft $id changed during verification"
 			return 1
 		fi
-		latest=$(is_latest "$tag" <<< "$releases")
+		# The candidate must itself be a stable release: a draft someone marked
+		# as a pre-release, or a tag with a leading zero, is published without
+		# taking Latest.
+		latest=false
+		if jq -e '.prerelease == false' <<< "$current" >/dev/null &&
+			[[ "$tag" =~ ^v(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]]; then
+			latest=$(is_latest "$tag" <<< "$releases")
+		fi
 
 		# Auto Release is the only publisher and is serialized on main. Another
 		# writer can still change the tag, assets, or Latest between these reads and the PATCH.

@@ -37,7 +37,7 @@ release = {
     "id": 10,
     "tag_name": "v99.1.0",
     "draft": (remote / "draft").exists(),
-    "prerelease": False,
+    "prerelease": (remote / "prerelease").exists(),
     "upload_url": f"https://uploads.github.com/{api}/10/assets{{?name,label}}",
 }
 releases = [{"id": 9, "tag_name": "v98.0.0", "draft": True, "prerelease": False}]
@@ -570,3 +570,60 @@ def test_change_during_latest_selection_blocks_publication(tagged_release, chang
     assert ("assets changed" if change == "asset-added" else "remote tag v99.1.0") in proc.stdout
     assert (remote / "draft").exists()
     assert not any(_publishes(call) for call in _calls(remote))
+
+
+def test_a_draft_marked_as_a_prerelease_is_published_without_latest(tagged_release):
+    """Someone can edit the draft into a pre-release while it waits. It still
+    publishes, but it must not take Latest from the last stable release."""
+    _, remote = tagged_release
+    (remote / "prerelease").touch()
+    proc = _ship(tagged_release)
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    patches = [call for call in _calls(remote) if _publishes(call)]
+    assert patches and "make_latest=false" in patches[-1]
+
+
+@pytest.mark.parametrize("dropped", ["docker-compose.fleet.yml", "docker-compose.worker.yml"])
+def test_a_manifest_that_skips_a_compose_file_is_refused(tmp_path, dropped):
+    assets = tmp_path / "assets"
+    subprocess.run(
+        ["bash", ".github/scripts/release-assets.sh", "render", "v99.1.0", str(assets)],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
+    good = subprocess.run(
+        ["bash", ".github/scripts/release-assets.sh", "check", str(assets)], cwd=ROOT, capture_output=True, text=True
+    )
+    assert good.returncode == 0, good.stdout + good.stderr
+    sums = assets / "SHA256SUMS"
+    sums.write_text("".join(line for line in sums.read_text().splitlines(True) if dropped not in line))
+    bad = subprocess.run(
+        ["bash", ".github/scripts/release-assets.sh", "check", str(assets)], cwd=ROOT, capture_output=True, text=True
+    )
+    assert bad.returncode != 0
+    assert "must list exactly" in bad.stdout
+
+
+def test_a_leading_zero_tag_never_counts_as_a_release(release):
+    """v99.1.01 is not a version CashPilot's semver accepts, so a descendant
+    with that tag must not make the release think this commit already shipped."""
+    tmp_path, _ = release
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "commit", "-qm", "previous release", "--allow-empty")
+    _git(tmp_path, "tag", "v99.0.0")
+    (tmp_path / "Dockerfile").write_text("changed")
+    _git(tmp_path, "add", "Dockerfile")
+    _git(tmp_path, "commit", "-qm", "release change")
+    checkout = _git(tmp_path, "rev-parse", "HEAD")
+    _git(tmp_path, "commit", "-qm", "later", "--allow-empty")
+    _git(tmp_path, "tag", "v99.1.01")
+    _git(tmp_path, "checkout", "-q", checkout)
+    proc = _run(
+        release,
+        _step("pending", id="diff")["run"],
+        GITHUB_RUN_ATTEMPT="1",
+        RELEASE_PATHS=_jobs()["pending"]["env"]["RELEASE_PATHS"],
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (tmp_path / "output").read_text().strip() == "any=true"
