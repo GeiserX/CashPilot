@@ -4479,8 +4479,10 @@ const CP = (() => {
     }
 
     if (!rescaleOnly) {
-      const ackRoot = routeRoot || document;
-      const ackBox = ackRoot.querySelector(`.third-party-secret-ack[data-slug="${slug}"]`);
+      const ackRoot = routeRoot || (typeof document !== 'undefined' ? document : null);
+      const ackBox = ackRoot && typeof ackRoot.querySelector === 'function'
+        ? ackRoot.querySelector(`.third-party-secret-ack[data-slug="${slug}"]`)
+        : null;
       if (ackBox && !ackBox.checked) {
         toast(t('app.dep.third_party_secret_ack_required'), 'warning');
         if (statusEl) statusEl.textContent = t('app.dep.third_party_secret_ack_required');
