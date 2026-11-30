@@ -3016,3 +3016,153 @@ kryptex-quai.rating.pros.1.text:
 kryptex-quai.rating.pros.2.text:
   text: "Anda dapat menambang Quai di Kryptex Pool dengan alamat publik dan tanpa akun."
   source: "1ab16d0737e0"
+bitping.disclosure.sells:
+  text: "Network monitoring probes. Your node runs website uptime checks, latency measurements, and network quality probes for Bitping's customers."
+  source: "000000000000"
+bitping.disclosure.third_party_traffic:
+  text: "Yes. Your node sends HTTP, ping, and traceroute-style probes to target hosts chosen by Bitping's customers, though it is not a general-purpose exit proxy."
+  source: "000000000000"
+bitping.disclosure.data_collected:
+  text: "Your account email, persisted session credentials, IP address, and probe results. Withdrawals require only a Solana address; the daemon is closed source."
+  source: "000000000000"
+bitping.disclosure.isp_risk:
+  text: "Lower than full residential proxies, since traffic is bounded monitoring probes rather than arbitrary browsing, but outbound probes still originate from your IP. Both residential and VPS/datacenter IPs are accepted."
+  source: "000000000000"
+bitping.disclosure.account_rules:
+  text: "Servers and Docker containers are explicitly supported; no per-account or per-IP limit is published. Earnings left unclaimed for more than 12 months may be forfeited after 30 days' email notice."
+  source: "000000000000"
+bytelixir.disclosure.sells:
+  text: "Bandwidth. Bytelixir sells your unused residential internet bandwidth through its proxy network."
+  source: "000000000000"
+bytelixir.disclosure.third_party_traffic:
+  text: "Yes. Buyers route traffic through your IP address; Bytelixir does not publish a public list of buyers or vetting details."
+  source: "000000000000"
+bytelixir.disclosure.data_collected:
+  text: "Your account login, IP address, and traffic volume. Payouts require only a crypto address; the Windows and Android clients are closed source."
+  source: "000000000000"
+bytelixir.disclosure.isp_risk:
+  text: "Real on home connections. Third-party proxy traffic exits under your residential IP, which many consumer ISP contracts prohibit."
+  source: "000000000000"
+bytelixir.disclosure.account_rules:
+  text: "unknown - Bytelixir does not publish a per-account or per-IP device limit on a publicly accessible terms page; supports Windows and Android only (no Docker or Linux client)."
+  source: "000000000000"
+earnapp.disclosure.sells:
+  text: "Bandwidth. EarnApp is operated by Bright Data and resells your unused home bandwidth as part of its commercial proxy and web-data network."
+  source: "000000000000"
+earnapp.disclosure.third_party_traffic:
+  text: "Yes. Bright Data's commercial customers route traffic through your residential IP address."
+  source: "000000000000"
+earnapp.disclosure.data_collected:
+  text: "Your linked node UUID, IP address, connection availability, and account details. The EarnApp client binary is closed source."
+  source: "000000000000"
+earnapp.disclosure.isp_risk:
+  text: "Real on home connections. Third-party commercial proxy traffic exits under your residential IP, which many consumer ISP terms forbid and can affect IP reputation."
+  source: "000000000000"
+earnapp.disclosure.account_rules:
+  text: "Max 15 devices per account on residential IPs. EarnApp's help centre strictly prohibits Docker containers, virtual machines, hosting services, and home servers, and states accounts found running that way are terminated without notice with pending payments cancelled."
+  source: "000000000000"
+earnfm.disclosure.sells:
+  text: "Bandwidth. Earn.fm sells your unused internet bandwidth through its proxy network (its terms link to InfiniteProxies' business terms)."
+  source: "000000000000"
+earnfm.disclosure.third_party_traffic:
+  text: "Yes. Buyers route proxy traffic through your IP address, and Earn.fm does not publish how buyers are vetted."
+  source: "000000000000"
+earnfm.disclosure.data_collected:
+  text: "Your account email, API token, IP address, and bandwidth usage. Before the first payout you must fill in a billing profile with your legal name and address; the client is closed source."
+  source: "000000000000"
+earnfm.disclosure.isp_risk:
+  text: "Real on home connections. Third-party proxy traffic leaves under your IP, which many consumer ISP contracts forbid and may trigger abuse complaints."
+  source: "000000000000"
+earnfm.disclosure.account_rules:
+  text: "1 device per IP. Accepts both residential and VPS/datacenter IPs; no per-account device limit is published by the provider."
+  source: "000000000000"
+grass.disclosure.sells:
+  text: "Bandwidth for web scraping. Grass routes public web-scraping requests through your residential connection to build datasets for AI training."
+  source: "000000000000"
+grass.disclosure.third_party_traffic:
+  text: "Yes. Grass routes web-scraping requests through your residential IP address; it does not publish how buyers of the scraped data are vetted."
+  source: "000000000000"
+grass.disclosure.data_collected:
+  text: "Your account credentials and session token, IP address, network quality metrics, and uptime. The browser extension and desktop apps are closed source."
+  source: "000000000000"
+grass.disclosure.isp_risk:
+  text: "Moderate to real on home connections. Automated web scraping from your IP can trigger CAPTCHAs, rate limits, or site blocks on your home line, and may conflict with consumer ISP terms."
+  source: "000000000000"
+grass.disclosure.account_rules:
+  text: "Residential IPs only; Grass distributes rewards through periodic epoch-based airdrops rather than continuous cashouts, and unclaimed Stage 2 allocations expire on 22 January 2027."
+  source: "000000000000"
+honeygain.disclosure.sells:
+  text: "Bandwidth. Honeygain routes web intelligence, content delivery, and market research traffic for business clients through your connection."
+  source: "000000000000"
+honeygain.disclosure.third_party_traffic:
+  text: "Yes. Honeygain's business clients route traffic through your IP address, and you cannot see which client uses your connection."
+  source: "000000000000"
+honeygain.disclosure.data_collected:
+  text: "Your account email, device name, IP address, and connection metadata. PayPal payouts via Tipalti also require your name, address, date of birth, and SMS phone verification; the client is closed source."
+  source: "000000000000"
+honeygain.disclosure.isp_risk:
+  text: "Real on home connections. Third-party web-scraping and proxy traffic exits from your IP, which many consumer ISP contracts prohibit and can trigger abuse notices or IP reputation blocks."
+  source: "000000000000"
+honeygain.disclosure.account_rules:
+  text: "Max 10 devices per account and 1 device per residential IP. VPNs, proxies, and datacenter IPs are prohibited and can lead to account suspension; earnings not cashed out within 24 months or after 6 months of inactivity can expire."
+  source: "000000000000"
+iproyal.disclosure.sells:
+  text: "Bandwidth. Pawns is IPRoyal's residential bandwidth-sharing network, selling your connection to business clients as residential proxy traffic."
+  source: "000000000000"
+iproyal.disclosure.third_party_traffic:
+  text: "Yes. Pawns and its business clients route traffic through your IP address, and you cannot identify which client uses your connection."
+  source: "000000000000"
+iproyal.disclosure.data_collected:
+  text: "Your account email, device name and ID, IP address, and traffic statistics. The first payout requires SMS phone verification; the client is closed source."
+  source: "000000000000"
+iproyal.disclosure.isp_risk:
+  text: "Real on home connections. Commercial proxy traffic leaves your connection under your residential IP, which many consumer ISP contracts disallow."
+  source: "000000000000"
+iproyal.disclosure.account_rules:
+  text: "1 device per residential IP. Servers, VPNs, proxies, and multiple accounts are prohibited by the terms, which allow blocking an account without prior notice and withholding earnings."
+  source: "000000000000"
+packetstream.disclosure.sells:
+  text: "Bandwidth. PacketStream operates a peer-to-peer residential proxy marketplace used for market research, SEO monitoring, and ad verification."
+  source: "000000000000"
+packetstream.disclosure.third_party_traffic:
+  text: "Yes. Proxy customers and PacketStream itself route traffic through your residential IP address, with no published vetting of ordinary buyers."
+  source: "000000000000"
+packetstream.disclosure.data_collected:
+  text: "Your Client ID (CID), IP address, and bandwidth shared. Payouts go to your PayPal email without separate ID verification; the client is closed source."
+  source: "000000000000"
+packetstream.disclosure.isp_risk:
+  text: "Real on home connections. Third-party proxy traffic leaves under your residential IP, which many consumer ISP agreements disallow and can affect IP reputation."
+  source: "000000000000"
+packetstream.disclosure.account_rules:
+  text: "1 client per residential IP (non-residential IPs are rejected). Terms require a device and connection you own or are authorized to use, and allow withholding earnings tied to fraud or prohibited activity."
+  source: "000000000000"
+repocket.disclosure.sells:
+  text: "Bandwidth. Repocket sells your unused internet capacity to its commercial partners for proxy and data-collection use."
+  source: "000000000000"
+repocket.disclosure.third_party_traffic:
+  text: "Yes. Repocket and its partners route traffic through your connection, and the terms do not name those partners or explain how they are vetted."
+  source: "000000000000"
+repocket.disclosure.data_collected:
+  text: "Your account email, API key, IP address, and bandwidth usage. Terms allow requiring identity or account verification at any time for payouts; the client is closed source."
+  source: "000000000000"
+repocket.disclosure.isp_risk:
+  text: "Real on home connections. Unidentified third-party traffic leaves through your IP, which can violate consumer ISP terms or trigger IP blocks."
+  source: "000000000000"
+repocket.disclosure.account_rules:
+  text: "Max 5 devices and 5 active sessions per account; no per-IP limit is published by the provider. Terms allow containers you own, and unpaid balances on accounts dormant for 12 months may be forfeited."
+  source: "000000000000"
+traffmonetizer.disclosure.sells:
+  text: "Bandwidth. Traffmonetizer resells your unused residential internet traffic to business clients."
+  source: "000000000000"
+traffmonetizer.disclosure.third_party_traffic:
+  text: "Yes. Third-party buyers route traffic through your IP address; Traffmonetizer does not publish who buys the traffic or how buyers are vetted."
+  source: "000000000000"
+traffmonetizer.disclosure.data_collected:
+  text: "Your account token, device name, IP address, and bandwidth volume. The dashboard may ask for a messenger contact before your first payout; the client is closed source."
+  source: "000000000000"
+traffmonetizer.disclosure.isp_risk:
+  text: "Real on home connections. Commercial proxy traffic exits under your residential IP, which many consumer ISP contracts prohibit."
+  source: "000000000000"
+traffmonetizer.disclosure.account_rules:
+  text: "Residential IPs only; Traffmonetizer's terms forbid servers, VPNs, and proxies. No per-IP device cap is imposed, though multiple devices on one IP share the same connection."
+  source: "000000000000"
