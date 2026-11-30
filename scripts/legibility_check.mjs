@@ -32,6 +32,7 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CSS = path.join(ROOT, "app", "static", "css", "style.css");
+const APP_JS = path.join(ROOT, "app", "static", "js", "app.js");
 const PORT = process.env.CHROME_DEBUG_PORT || 9222;
 
 // WCAG 2.1 minimum for normal text. Buttons carry the action, so if the label
@@ -41,6 +42,14 @@ const MIN_CONTRAST = 4.5;
 const css = fs.readFileSync(CSS, "utf8");
 // Every built-in theme, from the one list the app reads.
 const THEMES = JSON.parse(fs.readFileSync(path.join(ROOT, "app", "themes.json"), "utf8")).themes.map((t) => t.id);
+
+// Include the whole app so the fixture exercises the loaders and poll together.
+const appSource = fs.readFileSync(APP_JS, "utf8").replace(
+  "  return {\n    api,",
+  "  return {\n    loadCollectorAlerts, renderAttention, api,",
+);
+const i18nSource = fs.readFileSync(path.join(ROOT, "app/static/js/i18n.js"), "utf8");
+const messages = fs.readFileSync(path.join(ROOT, "app/i18n/en.json"), "utf8");
 
 // Colour variants only. btn-sm / btn-lg are sizes and change no colour, so
 // asserting on them would just duplicate the base .btn result.
@@ -314,6 +323,242 @@ for (const theme of THEMES) {
   console.log(`${theme.padEnd(7)}: ${data.buttons.length} controls measured, link ok=${!!data.link && data.link.underlined}`);
 }
 
+// Chrome normalizes &#39; when serializing HTML. Polls with identical generated
+// markup must leave the original nodes in place, even when that happens.
+const pollAudit = `(async () => {
+  document.body.innerHTML = '<div id="credential-health-card"><div id="credential-health-body"></div></div>' +
+    '<a id="credential-health-link"></a><div id="settings-attn-list"></div>' +
+    '<span id="notify-badge"></span><div id="notify-list"></div><div id="attention-list"></div>' +
+    '<div id="collectors-container"></div><div id="cred-modal"></div>';
+  window._userRole = 'owner';
+  window.CP_I18N = {lang: 'en', dir: 'ltr', messages: ${messages}};
+  ${i18nSource}
+  let rows = [];
+  let alerts = [];
+  const meta = ['alpha', 'beta', 'bytelixir'].map(slug => ({slug, name: slug, fields: [{key: slug + '_login', required: true}]}));
+  const fetch = async url => ({
+    ok: true,
+    json: async () => structuredClone({
+      '/api/credentials/health': rows,
+      '/api/collector-alerts': {collected: true, alerts},
+      '/api/collectors/meta': meta,
+      '/api/config': {alpha_login: 'alpha', beta_login: 'beta', bytelixir_login: 'bytelixir'},
+    }[url]),
+  });
+  ${appSource}
+
+  const body = document.getElementById('credential-health-body');
+  const attention = document.getElementById('settings-attn-list');
+  const bell = document.getElementById('notify-list');
+  const dashboard = document.getElementById('attention-list');
+  const control = (region, slug) => region.querySelector('[data-a1="' + slug + '"]');
+  const unchanged = async (button, poll) => {
+    button.focus();
+    await poll();
+    return button.isConnected && document.activeElement === button;
+  };
+
+  await CP.loadCollectors();
+  rows = [
+    {service: 'alpha', field: 'session_cookie', status: 'expiring_soon', age_hours: 1, why: "Bytelixir's session is ageing"},
+    {service: 'alpha', field: 'api_token', status: 'expiring_soon', age_hours: 2},
+  ];
+  await CP.loadCredentialHealth();
+  const originalTable = body.querySelector('table');
+  const originalButton = body.querySelectorAll('button')[1];
+  const serializedApostrophe = body.innerHTML.includes("Bytelixir's") && !body.innerHTML.includes('Bytelixir&#39;s');
+  const healthUnchanged = await unchanged(originalButton, CP.loadCredentialHealth);
+  originalButton.focus();
+  rows[1] = {...rows[1], status: 'likely_expired'};
+  await CP.loadCredentialHealth();
+  const movedButton = body.querySelectorAll('button')[0];
+  const healthReordered = body.querySelector('table') !== originalTable && document.activeElement === movedButton &&
+    movedButton !== originalButton && movedButton.closest('tr').textContent.includes('api token');
+
+  rows = [
+    {service: 'alpha', field: 'session_cookie', status: 'expiring_soon', age_hours: 1},
+    {service: 'bytelixir', field: 'session_cookie', status: 'expiring_soon', age_hours: 1},
+  ];
+  await CP.loadCollectorAlerts();
+  const attentionUnchanged = await unchanged(control(attention, 'bytelixir'), CP.loadCredentialHealth);
+  const attentionBellUnchanged = await unchanged(control(attention, 'bytelixir'), CP.loadCollectorAlerts);
+  const bellUnchanged = await unchanged(control(bell, 'bytelixir'), CP.loadCollectorAlerts);
+  const originalLink = control(attention, 'bytelixir');
+  const attentionStartedSecond = attention.querySelectorAll('a')[1] === originalLink;
+  originalLink.focus();
+  rows.push({service: 'bytelixir', field: 'remember_cookie', status: 'likely_expired', age_hours: 366 * 24});
+  await CP.loadCollectorAlerts();
+  const newLink = control(attention, 'bytelixir');
+  const attentionReordered = attentionStartedSecond && attention.querySelector('a') === newLink &&
+    newLink !== originalLink && document.activeElement === newLink;
+  const expiredOnly = attention.querySelectorAll('[data-a1="bytelixir"]').length === 1 &&
+    newLink.closest('.attn-row').classList.contains('attn-fail') &&
+    bell.querySelectorAll('[data-platform="bytelixir"]').length === 1 &&
+    bell.querySelector('[data-platform="bytelixir"]').textContent.includes('remember cookie');
+
+  rows = rows.map(row => ({...row, status: row.service === 'alpha' ? 'likely_expired' : row.status}));
+  const originalBellButton = control(bell, 'alpha');
+  const bellStartedSecond = bell.querySelectorAll('button')[1] === originalBellButton;
+  originalBellButton.focus();
+  await CP.loadCollectorAlerts();
+  const newBellButton = control(bell, 'alpha');
+  const bellReordered = bellStartedSecond && bell.querySelector('button') === newBellButton &&
+    newBellButton !== originalBellButton && document.activeElement === newBellButton;
+
+  rows = [
+    {service: 'bytelixir', field: 'session_cookie', status: 'expiring_soon', age_hours: 1},
+    {service: 'bytelixir', field: 'unknown', status: 'constructor', age_hours: 1},
+    {service: 'bytelixir', field: 'remember_cookie', status: 'likely_expired', age_hours: 366 * 24},
+  ];
+  await CP.loadCollectorAlerts();
+  const unknownStatus = bell.textContent.includes('remember cookie') && !bell.textContent.includes('session cookie') &&
+    body.querySelector('tbody tr').textContent.includes('remember cookie') &&
+    [...body.querySelectorAll('tbody tr')].at(-1).querySelector('.s-chip').textContent === t('app.credh.no_known_expiry');
+
+  rows = [
+    {service: 'alpha', field: 'session_cookie', status: 'expiring_soon', age_hours: 1, expires_at: '2030-02-05T12:00:00Z'},
+    {service: 'alpha', field: 'api_token', status: 'expiring_soon', age_hours: 1, expires_at: '2030-02-01T12:00:00Z'},
+  ];
+  await CP.loadCollectorAlerts();
+  const date = row => new Date(row.expires_at).toLocaleDateString(undefined, {year: 'numeric', month: 'short', day: 'numeric'});
+  const tiedForecasts = [attention, bell].every(region =>
+    region.textContent.includes('session cookie and api token') &&
+    region.textContent.includes(date(rows[1])) && !region.textContent.includes(date(rows[0])));
+  bell.style.width = '300px';
+  const forecastMessage = bell.querySelector('.notify-item-msg');
+  const forecastFitsBell = forecastMessage.scrollWidth <= forecastMessage.clientWidth;
+  bell.style.width = '';
+
+  rows = [];
+  alerts = [
+    {kind: 'docker', platform: 'box', focus_id: 'box-a', error: "First box's Docker is down"},
+    {kind: 'docker', platform: 'box', focus_id: 'box-b', error: 'Second box has lost Docker'},
+  ];
+  await CP.loadCollectorAlerts();
+  await CP.renderAttention([], []);
+  const dashboardLink = dashboard.querySelectorAll('.attn-row')[1].querySelector('a');
+  const dashboardUnchanged = await unchanged(dashboardLink, () => CP.renderAttention([], []));
+  const oldDashboardLink = dashboard.querySelectorAll('.attn-row')[1].querySelector('a');
+  oldDashboardLink.focus();
+  alerts.reverse();
+  await CP.loadCollectorAlerts();
+  // The dashboard redraw fetches health independently of the bell's checks.
+  for (let i = 0; i < 20 && oldDashboardLink.isConnected; i++) await Promise.resolve();
+  const newDashboardLink = dashboard.querySelector('.attn-row a');
+  const dashboardReordered = newDashboardLink !== oldDashboardLink && document.activeElement === newDashboardLink &&
+    newDashboardLink.closest('.attn-row').querySelector('.attn-why').textContent === 'Second box has lost Docker';
+
+  alerts.push({kind: 'stall', platform: 'cashpilot-honeygain', error: 'Honeygain on charlie is almost idle'});
+  await CP.loadCollectorAlerts();
+  for (let i = 0; i < 20 && newDashboardLink.isConnected; i++) await Promise.resolve();
+  const dashboardStallArrived = dashboard.textContent.includes('Honeygain on charlie is almost idle') &&
+    dashboard.textContent.includes('Second box has lost Docker');
+
+  alerts = [
+    {kind: 'image_update', platform: 'same-app', focus_id: 'box-a', error: 'Build for first box'},
+    {kind: 'image_update', platform: 'same-app', focus_id: 'box-b', error: 'Build for second box'},
+  ];
+  await CP.loadCollectorAlerts();
+  const imageLink = bell.querySelectorAll('a')[1];
+  imageLink.focus();
+  alerts = [alerts[1], alerts[0]].map(alert => ({...alert, error: alert.error + ' changed'}));
+  await CP.loadCollectorAlerts();
+  const bellLinksReordered = document.activeElement === bell.querySelector('a') &&
+    document.activeElement.closest('.notify-item').textContent.includes('Build for second box changed');
+
+  // An empty render must replace the helper's cached markup too.
+  const sameAlerts = alerts;
+  alerts = [];
+  await CP.loadCollectorAlerts();
+  const bellWasEmpty = !!bell.querySelector('.notify-empty') && !bell.querySelector('.notify-item');
+  alerts = sameAlerts;
+  await CP.loadCollectorAlerts();
+  const bellRefilled = bellWasEmpty && !bell.querySelector('.notify-empty') && bell.querySelectorAll('.notify-item').length === 2;
+
+  const missing = worker_id => ({kind: 'missing', platform: 'alpha', name: 'Alpha', error: 'Gone from box',
+    everywhere: false, boxes: [{worker_id, name: 'Same box'}]});
+  alerts = [missing(111)];
+  await CP.renderAttention([], []);
+  const forget = '[data-action="forgetDeployment"]';
+  const oldForget = dashboard.querySelector(forget);
+  alerts = [missing(222)];
+  await CP.loadCollectorAlerts();
+  for (let i = 0; i < 20 && oldForget.isConnected; i++) await Promise.resolve();
+  const dashboardForgetTarget = oldForget.dataset.a2 === '111' && dashboard.querySelector(forget)?.dataset.a2 === '222';
+
+  // Render the current payload first so replacing the region is the only change.
+  await CP.renderAttention([], []);
+  const replacement = dashboard.cloneNode(false);
+  dashboard.replaceWith(replacement);
+  await CP.loadCollectorAlerts();
+  for (let i = 0; i < 20 && !replacement.firstElementChild; i++) await Promise.resolve();
+  const dashboardRefilled = replacement.querySelector(forget)?.dataset.a2 === '222';
+
+  await CP.loadCollectors();
+  const auth = platform => ({kind: 'collector', category: 'auth', platform, error: 'HTTP 401'});
+  rows = [{service: 'alpha', field: 'token', status: 'likely_expired', age_hours: 24}];
+  alerts = [{kind: 'account_disabled', platform: 'alpha', error: 'Provider turned off account'}];
+  await CP.loadCollectorAlerts();
+  const disabledWins = attention.textContent.includes('No login here fixes it') && !control(attention, 'alpha') &&
+    !!attention.querySelector('a[href="/#account-disabled-alpha"]') && bell.querySelectorAll('[data-platform="alpha"]').length === 1 &&
+    !!bell.querySelector('[data-kind="account_disabled"] a[href="/#account-disabled-alpha"]') && !control(bell, 'alpha');
+  const disabledHealthAction = !body.querySelector('button') && !!body.querySelector('a[href="/#account-disabled-alpha"]');
+
+  alerts = [{kind: 'collector', category: 'transient', platform: 'alpha', error: 'provider unreachable'}, auth('alpha'), auth('beta')];
+  await CP.loadCollectorAlerts();
+  const authTargets = attention.querySelectorAll('.attn-row').length === 2 && bell.querySelectorAll('.notify-item').length === 2 &&
+    ['alpha', 'beta'].every(slug =>
+    control(attention, slug)?.getAttribute('href') === '#collector-' + slug &&
+    control(attention, slug)?.closest('.attn-row').textContent.includes(slug) &&
+    control(bell, slug)?.dataset.action === 'openCredentialModal' &&
+    control(bell, slug)?.closest('.notify-item').dataset.category === 'auth');
+
+  alerts.push({kind: 'image_update', platform: 'alpha', error: 'Build waiting', category: 'notice'});
+  await CP.loadCollectorAlerts();
+  const imageUpdateAndFailure = bell.querySelectorAll('[data-platform="alpha"]').length === 2 &&
+    !!bell.querySelector('[data-kind="image_update"] a[href="/fleet#fleet-updates"]') &&
+    !!attention.querySelector('a[href="/fleet#fleet-updates"]') && !!control(attention, 'alpha');
+
+  return {serializedApostrophe, healthUnchanged, healthReordered, attentionUnchanged, attentionBellUnchanged,
+    bellUnchanged, attentionReordered, expiredOnly, bellReordered, unknownStatus, dashboardUnchanged, dashboardReordered,
+    bellLinksReordered, bellRefilled, dashboardForgetTarget, dashboardRefilled, disabledWins, authTargets,
+    tiedForecasts, forecastFitsBell, dashboardStallArrived, disabledHealthAction, imageUpdateAndFailure};
+})()`;
+const pollResult = await send("Runtime.evaluate", { expression: pollAudit, awaitPromise: true, returnByValue: true });
+if (pollResult.exceptionDetails || !pollResult.result?.value) {
+  fail(`polling browser audit did not return a result: ${JSON.stringify(pollResult)}`);
+} else {
+  const pollChecks = {
+    serializedApostrophe: "Chrome did not normalize the escaped apostrophe in the fixture",
+    healthUnchanged: "an unchanged health poll replaced or unfocused the Credential health button",
+    healthReordered: "focus did not follow the same credential field when its row moved",
+    attentionUnchanged: "an unchanged health poll replaced or unfocused the attention link",
+    attentionBellUnchanged: "an unchanged bell poll replaced or unfocused the attention link",
+    bellUnchanged: "an unchanged bell poll replaced or unfocused the bell button",
+    attentionReordered: "focus did not follow the same Settings attention link when its row moved",
+    expiredOnly: "Settings and the bell did not show one worst forecast for Bytelixir",
+    bellReordered: "focus did not follow the same bell button when its row moved",
+    unknownStatus: "an inherited status name interfered with credential rendering or forecast order",
+    dashboardUnchanged: "an unchanged dashboard redraw replaced or unfocused its attention link",
+    dashboardReordered: "focus did not follow the same dashboard link after a bell poll moved its row",
+    bellLinksReordered: "focus did not follow the same box when two bell links pointed to Fleet",
+    bellRefilled: "the bell did not render the same alerts again after an empty poll",
+    dashboardForgetTarget: "the dashboard kept a stale Forget target after the worker id changed",
+    dashboardRefilled: "the dashboard did not fill a replacement list after an identical poll",
+    disabledWins: "a disabled provider account still showed an expiry forecast or a credentials action",
+    authTargets: "Settings and the bell did not offer an action for each failed collector",
+    tiedForecasts: "tied forecasts did not name both fields and show the earliest expiry in Settings and the bell",
+    forecastFitsBell: "the bell clipped the credential forecast message",
+    dashboardStallArrived: "a new traffic stall did not reach the dashboard when the other alerts stayed the same",
+    disabledHealthAction: "credential health did not link to the disabled provider instead of offering a login update",
+    imageUpdateAndFailure: "a collector failure hid an image update or Settings did not link to it on Fleet",
+  };
+  for (const [name, message] of Object.entries(pollChecks)) {
+    checks++;
+    if (!pollResult.result.value[name]) fail(message);
+  }
+}
+
 ws.close();
-console.log(`${checks - failures}/${checks} legibility checks passed`);
+console.log(`${checks - failures}/${checks} browser checks passed`);
 if (failures) process.exit(1);

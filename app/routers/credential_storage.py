@@ -35,7 +35,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from app import catalog, database, deps, egress, secret_env, step_up
+from app import catalog, database, deps, egress, placement, secret_env, step_up
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -106,7 +106,7 @@ async def api_encryption_key_remove_copy(request: Request) -> dict[str, Any]:
 async def api_earner_secrets(request: Request) -> list[dict[str, Any]]:
     """Per worker: its CASHPILOT_EARNER_SECRETS setting and how many earners keep credentials in a file.
 
-    ``mode`` is what the worker last reported ("file", "env", "unavailable" for
+    ``kind`` is "docker", "android" or "desktop". ``mode`` is what the worker last reported ("file", "env", "unavailable" for
     a worker image without the shim), or None for a worker older than this.
     ``in_file`` and ``in_config`` count the containers of services that have a
     secret (and do not opt out): the first got the file, the second still has
@@ -139,12 +139,17 @@ async def api_earner_secrets(request: Request) -> list[dict[str, Any]]:
                 in_file += 1
             else:
                 in_config += 1
-        mode = info.get("earner_secrets") if isinstance(info, dict) else None
+        if not isinstance(info, dict):
+            info = {}
+        mode = info.get("earner_secrets")
+        # What the box is, so the page can say "Android phone" and not offer Docker steps to it.
+        kind = "android" if placement.is_android(info) else "desktop" if placement.is_desktop(info) else "docker"
         out.append(
             {
                 "worker_id": worker.get("id"),
                 "worker": worker.get("name") or "",
                 "status": worker.get("status") or "",
+                "kind": kind,
                 "mode": mode if mode in ("file", "env", "unavailable") else None,
                 "in_file": in_file if shaped or not containers else None,
                 "in_config": in_config if shaped or not containers else None,

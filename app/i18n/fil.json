@@ -2659,6 +2659,34 @@
     "text": "Gumagana ang mga credential.",
     "source": "34f1adf3b89b"
   },
+  "app.credh.about_days": {
+    "text": "about {n, plural, one {# day} other {# days}}",
+    "source": "000000000000"
+  },
+  "app.credh.about_hours": {
+    "text": "about {n, plural, one {# hour} other {# hours}}",
+    "source": "000000000000"
+  },
+  "app.credh.col.action": {
+    "text": "Action",
+    "source": "000000000000"
+  },
+  "app.credh.col.age": {
+    "text": "Age",
+    "source": "000000000000"
+  },
+  "app.credh.col.lasts": {
+    "text": "Expected to last",
+    "source": "000000000000"
+  },
+  "app.credh.col.login": {
+    "text": "Login",
+    "source": "000000000000"
+  },
+  "app.credh.col.status": {
+    "text": "Status",
+    "source": "000000000000"
+  },
   "app.credh.days_old": {
     "text": "{n, plural, one {# araw} other {# araw}} na ang tanda",
     "source": "135c671c0f45"
@@ -2667,9 +2695,9 @@
     "text": "May credential na mas matagal ang buhay para sa serbisyong ito ({fields}) — kapag na-set ito, hindi mo na kailangang gawin ulit ito.",
     "source": "942118e2bcb3"
   },
-  "app.credh.expires": {
-    "text": " · mag-e-expire sa {date}",
-    "source": "0d2adfe805e6"
+  "app.credh.expires_on": {
+    "text": "expires {date}",
+    "source": "000000000000"
   },
   "app.credh.expiring_soon": {
     "text": "Mag-e-expire na",
@@ -2683,14 +2711,6 @@
     "text": "{n} oras na ang tanda",
     "source": "eb6ff634bdba"
   },
-  "app.credh.lasts_days": {
-    "text": " · inaasahang tatagal nang mga {n, plural, one {# araw} other {# araw}}",
-    "source": "a12032d09638"
-  },
-  "app.credh.lasts_hours": {
-    "text": " · inaasahang tatagal nang mga {n, plural, one {# oras} other {# oras}}",
-    "source": "38e22848da83"
-  },
   "app.credh.likely_expired": {
     "text": "Malamang na expired",
     "source": "4d939a0e4528"
@@ -2698,6 +2718,10 @@
   "app.credh.no_known_expiry": {
     "text": "Walang alam na expiry",
     "source": "d0729c229ac7"
+  },
+  "app.credh.not_known": {
+    "text": "not known",
+    "source": "000000000000"
   },
   "app.credh.update": {
     "text": "I-update",
@@ -3107,13 +3131,17 @@
     "text": "Wala pang worker.",
     "source": "3c1fcb4ce9fc"
   },
-  "app.earner_secrets.row": {
-    "text": "{worker}: {mode, select, file {sa isang file napupunta ang mga credential} env {sa mga setting ng container napupunta ang mga credential} unavailable {hindi kayang itago ng image ng worker na ito ang mga credential sa isang file} other {masyadong luma ang worker na ito para iulat ito}}. {in_file, plural, =0 {Walang earner app na nasa isang file ang mga credential.} one {Nasa isang file ang mga credential ng # earner app.} other {Nasa isang file ang mga credential ng # earner app.}} {in_config, plural, =0 {Walang earner app na nasa mga setting pa ng container nito ang mga credential.} =1 {Nasa mga setting pa ng container nito ang mga credential ng # earner app: i-redeploy ito.} one {Nasa mga setting pa ng container nila ang mga credential ng # earner app: i-redeploy ang mga ito.} other {Nasa mga setting pa ng container nila ang mga credential ng # earner app: i-redeploy ang mga ito.}}",
-    "source": "d85f5e275a27"
+  "app.env.col.setting": {
+    "text": "Setting",
+    "source": "000000000000"
   },
-  "app.earner_secrets.row_mode": {
-    "text": "{worker}: {mode, select, file {sa isang file napupunta ang mga credential} env {sa mga setting ng container napupunta ang mga credential} unavailable {hindi kayang itago ng image ng worker na ito ang mga credential sa isang file} other {masyadong luma ang worker na ito para iulat ito}}. Hindi nito iniuulat nang isa-isa ang mga earner app nito.",
-    "source": "d75087f6294a"
+  "app.env.col.source": {
+    "text": "Source",
+    "source": "000000000000"
+  },
+  "app.env.col.value": {
+    "text": "Value",
+    "source": "000000000000"
   },
   "app.env.default": {
     "text": "Default",
@@ -3147,6 +3175,10 @@
     "text": "Binabasa ang mga ito mula sa environment kapag nagsisimula ang CashPilot, kaya walang epekto ang pagpapalit ng isa rito. I-set ito sa iyong <code>docker-compose.yml</code> (o Unraid template) at i-restart ang container. Iniimbak ng pag-save ang value pero walang bumabasa ulit nito — pinapanatili ang field para manatiling nakikita ang isang naka-imbak nang value sa halip na mawala.",
     "source": "f158004af1b0"
   },
+  "app.env.only_unlocked": {
+    "text": "Only settings that are not locked appear here.",
+    "source": "000000000000"
+  },
   "app.env.read_only": {
     "text": "Read-only",
     "source": "72bb90897ab1"
@@ -3171,9 +3203,193 @@
     "text": "Naka-imbak sa database pero HINDI ginagamit — binabasa ang mga ito mula sa environment sa pagsisimula",
     "source": "4f1d4676b438"
   },
+  "app.env.stores_only": {
+    "text": "Stores the value only. It does not take effect.",
+    "source": "000000000000"
+  },
   "app.error": {
     "text": "Error: {error}",
     "source": "51ac2e272de0"
+  },
+  "app.es.chip": {
+    "text": "{n} of {total} protected",
+    "source": "000000000000"
+  },
+  "app.es.chip_none": {
+    "text": "No earners to protect",
+    "source": "000000000000"
+  },
+  "app.es.chip_unknown": {
+    "text": "{n, plural, one {# box not counted} other {# boxes not counted}}",
+    "source": "000000000000"
+  },
+  "app.es.col.box": {
+    "text": "Box",
+    "source": "000000000000"
+  },
+  "app.es.col.in_config": {
+    "text": "In container settings",
+    "source": "000000000000"
+  },
+  "app.es.col.in_file": {
+    "text": "In a file",
+    "source": "000000000000"
+  },
+  "app.es.col.mode": {
+    "text": "Passwords go in",
+    "source": "000000000000"
+  },
+  "app.es.col.what": {
+    "text": "What to do",
+    "source": "000000000000"
+  },
+  "app.es.do.desktop": {
+    "text": "Update CashPilot Desktop",
+    "source": "000000000000"
+  },
+  "app.es.do.desktop_env": {
+    "text": "Start CashPilot Desktop with the environment variable CASHPILOT_EARNER_SECRETS=file, then redeploy each earner",
+    "source": "000000000000"
+  },
+  "app.es.do.desktop_redeploy": {
+    "text": "{n, plural, one {Redeploy # earner in CashPilot Desktop} other {Redeploy # earners in CashPilot Desktop}}",
+    "source": "000000000000"
+  },
+  "app.es.do.file_on": {
+    "text": "File mode is on",
+    "source": "000000000000"
+  },
+  "app.es.do.image": {
+    "text": "Use the standard worker image",
+    "source": "000000000000"
+  },
+  "app.es.do.nothing": {
+    "text": "Nothing to do",
+    "source": "000000000000"
+  },
+  "app.es.do.phone": {
+    "text": "Nothing to do: a phone runs no containers",
+    "source": "000000000000"
+  },
+  "app.es.do.redeploy": {
+    "text": "{n, plural, one {Redeploy # earner} other {Redeploy # earners}}",
+    "source": "000000000000"
+  },
+  "app.es.do.turn_on": {
+    "text": "Turn on file mode",
+    "source": "000000000000"
+  },
+  "app.es.do.update_worker": {
+    "text": "Update the worker first",
+    "source": "000000000000"
+  },
+  "app.es.done": {
+    "text": "Done",
+    "source": "000000000000"
+  },
+  "app.es.go_updates": {
+    "text": "Go to updates",
+    "source": "000000000000"
+  },
+  "app.es.hide_steps": {
+    "text": "Hide steps",
+    "source": "000000000000"
+  },
+  "app.es.kind.android": {
+    "text": "Android phone",
+    "source": "000000000000"
+  },
+  "app.es.kind.desktop": {
+    "text": "Desktop",
+    "source": "000000000000"
+  },
+  "app.es.kind.docker": {
+    "text": "Docker server",
+    "source": "000000000000"
+  },
+  "app.es.left": {
+    "text": "{n, plural, one {# earner left} other {# earners left}}",
+    "source": "000000000000"
+  },
+  "app.es.legend_config": {
+    "text": "In container settings: {n}",
+    "source": "000000000000"
+  },
+  "app.es.legend_file": {
+    "text": "In a file: {n}",
+    "source": "000000000000"
+  },
+  "app.es.legend_none": {
+    "text": "Not reported: {n, plural, one {# box} other {# boxes}}",
+    "source": "000000000000"
+  },
+  "app.es.load_failed": {
+    "text": "Could not load where each box keeps earner credentials: {error}",
+    "source": "000000000000"
+  },
+  "app.es.meter_aria": {
+    "text": "{file} earners in a file, {config} in container settings",
+    "source": "000000000000"
+  },
+  "app.es.meter_of": {
+    "text": "of {total, plural, one {# earner} other {# earners}} protected",
+    "source": "000000000000"
+  },
+  "app.es.mode.env": {
+    "text": "Container settings",
+    "source": "000000000000"
+  },
+  "app.es.mode.file": {
+    "text": "A file",
+    "source": "000000000000"
+  },
+  "app.es.mode.old": {
+    "text": "Too old to say",
+    "source": "000000000000"
+  },
+  "app.es.mode.phone": {
+    "text": "No containers",
+    "source": "000000000000"
+  },
+  "app.es.mode.unavailable": {
+    "text": "Cannot use a file",
+    "source": "000000000000"
+  },
+  "app.es.not_reported": {
+    "text": "not reported",
+    "source": "000000000000"
+  },
+  "app.es.open_dashboard": {
+    "text": "Open the dashboard",
+    "source": "000000000000"
+  },
+  "app.es.show_steps": {
+    "text": "Show steps",
+    "source": "000000000000"
+  },
+  "app.es.step1": {
+    "text": "Add this line to the worker's environment on {box}",
+    "source": "000000000000"
+  },
+  "app.es.step3": {
+    "text": "Redeploy each earner on {box}",
+    "source": "000000000000"
+  },
+  "app.es.step3_left": {
+    "text": "Redeploy each earner on {box}: {n} left",
+    "source": "000000000000"
+  },
+  "app.es.step3_text": {
+    "text": "Press Redeploy on each one on the dashboard. This row counts down as you go.",
+    "source": "000000000000"
+  },
+  "app.es.steps_title": {
+    "text": "Protect the earners on {box}",
+    "source": "000000000000"
+  },
+  "app.es.to_redeploy": {
+    "text": "{n, plural, one {# earner to redeploy after step 2} other {# earners to redeploy after step 2}}",
+    "source": "000000000000"
   },
   "app.gpu.android": {
     "text": "Hindi nag-uulat ang Android client ng impormasyon tungkol sa GPU",
@@ -3286,6 +3502,26 @@
   "app.ids.changed": {
     "text": "Tumatakbo na ngayon ang {service} sa {box} gamit ang bagong {label}",
     "source": "8a5c2effaf4d"
+  },
+  "app.ids.col.actions": {
+    "text": "Actions",
+    "source": "000000000000"
+  },
+  "app.ids.col.box": {
+    "text": "Box",
+    "source": "000000000000"
+  },
+  "app.ids.col.id": {
+    "text": "Id",
+    "source": "000000000000"
+  },
+  "app.ids.col.service": {
+    "text": "Service and field",
+    "source": "000000000000"
+  },
+  "app.ids.col.state": {
+    "text": "State",
+    "source": "000000000000"
   },
   "app.ids.copy": {
     "text": "Kopya",
@@ -3523,10 +3759,6 @@
     "text": "Tapos na: walang kopya ng key sa data folder. Ingatan ang key kung nasaan ito ngayon, dahil kung wala ito, walang anumang made-decrypt.",
     "source": "149b1a08530f"
   },
-  "app.key.remove_confirm": {
-    "text": "Burahin ang key file mula sa data folder? Pagkatapos nito, mababasa lang ng CashPilot ang mga credential mo gamit ang key na itinatago mo sa labas nito. Tiyaking ligtas muna ang kopyang iyon.",
-    "source": "cc89022632dc"
-  },
   "app.key.remove_copy": {
     "text": "Burahin ang kopya sa data folder",
     "source": "002072f29935"
@@ -3534,6 +3766,14 @@
   "app.key.remove_failed": {
     "text": "Hindi mabura ang kopya: {error}",
     "source": "86eecaab68b8"
+  },
+  "app.key.remove_text": {
+    "text": "After this, CashPilot can read your credentials only with the key you keep outside the data folder. Make sure that copy is safe first.",
+    "source": "000000000000"
+  },
+  "app.key.remove_title": {
+    "text": "Delete {path}?",
+    "source": "000000000000"
   },
   "app.key.removed": {
     "text": "Nabura na ang kopya sa data folder.",
@@ -4518,6 +4758,326 @@
   "app.services.unreachable_text_all": {
     "text": "Hindi ipinapakita rito ang mga serbisyong tumatakbo sa mga worker na iyon — hindi ibig sabihin nito na huminto ang mga ito. Patuloy na tumatakbo at kumikita ang mga container habang offline ang isang worker.",
     "source": "e0681c992922"
+  },
+  "app.set.about.behind": {
+    "text": "Newer series out",
+    "source": "000000000000"
+  },
+  "app.set.about.each": {
+    "text": "{box} up to date. See About for each box",
+    "source": "000000000000"
+  },
+  "app.set.about.ok": {
+    "text": "{box} up to date",
+    "source": "000000000000"
+  },
+  "app.set.about.patch": {
+    "text": "Update ready",
+    "source": "000000000000"
+  },
+  "app.set.about.unknown": {
+    "text": "Latest release not known",
+    "source": "000000000000"
+  },
+  "app.set.attn.clear": {
+    "text": "Nothing needs your attention.",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_failed": {
+    "text": "{n, plural, one {# collector failed its last run} other {# collectors failed their last run}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_failed_do": {
+    "text": "Check it",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_failed_why": {
+    "text": "CashPilot could not read {names}. The bell lists the errors.",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_never_why": {
+    "text": "Run collection to check the saved logins.",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_none": {
+    "text": "No collector set up yet",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_none_do": {
+    "text": "Add a login",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_none_why": {
+    "text": "CashPilot shows earnings only for the services whose logins you add here.",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_partial": {
+    "text": "{n, plural, one {# collector misses a value} other {# collectors miss a value}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_partial_do": {
+    "text": "Fill it in",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_partial_why": {
+    "text": "CashPilot skips {names} until every required value is set.",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_stale": {
+    "text": "Collection has stopped",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_stale_do": {
+    "text": "Collect now",
+    "source": "000000000000"
+  },
+  "app.set.attn.coll_stale_why": {
+    "text": "The last run is long past its schedule, so earnings are not up to date.",
+    "source": "000000000000"
+  },
+  "app.set.attn.disabled": {
+    "text": "{n, plural, one {# provider account is turned off} other {# provider accounts are turned off}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.disabled_why": {
+    "text": "The provider disabled {names}. No login here fixes it.",
+    "source": "000000000000"
+  },
+  "app.set.attn.earners": {
+    "text": "Earner passwords are in Docker",
+    "source": "000000000000"
+  },
+  "app.set.attn.earners_do": {
+    "text": "Protect them",
+    "source": "000000000000"
+  },
+  "app.set.attn.earners_unknown": {
+    "text": "{n, plural, one {# box may keep earner passwords in Docker} other {# boxes may keep earner passwords in Docker}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.earners_unknown_why": {
+    "text": "{boxes} {n, plural, =1 {sends} other {send}} no earner count. The Earner credentials card says what to do on each box.",
+    "source": "000000000000"
+  },
+  "app.set.attn.earners_why": {
+    "text": "{n, plural, one {# earner} other {# earners}} on {boxes} keep their passwords in container settings.",
+    "source": "000000000000"
+  },
+  "app.set.attn.elsewhere": {
+    "text": "{n, plural, one {# more alert on the dashboard} other {# more alerts on the dashboard}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.elsewhere_why": {
+    "text": "The bell lists each one with what to do. Settings cannot fix them.",
+    "source": "000000000000"
+  },
+  "app.set.attn.key_copy": {
+    "text": "A copy of the key is in the data folder",
+    "source": "000000000000"
+  },
+  "app.set.attn.key_data": {
+    "text": "Encryption key in the data folder",
+    "source": "000000000000"
+  },
+  "app.set.attn.key_do": {
+    "text": "Move the key",
+    "source": "000000000000"
+  },
+  "app.set.attn.key_open": {
+    "text": "Open the key card",
+    "source": "000000000000"
+  },
+  "app.set.attn.key_why": {
+    "text": "A copy of the data folder can decrypt every stored credential.",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_do": {
+    "text": "Update it",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_expired": {
+    "text": "{name} login has likely expired",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_expired_why": {
+    "text": "CashPilot may not be reading that balance now. Save a new login.",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_soon": {
+    "text": "{name} login expires soon",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_soon_date": {
+    "text": "It stops working on {date}. After that, CashPilot cannot read that balance.",
+    "source": "000000000000"
+  },
+  "app.set.attn.login_soon_why": {
+    "text": "It is close to its usual lifetime. Renew it before collection stops.",
+    "source": "000000000000"
+  },
+  "app.set.attn.old": {
+    "text": "{n, plural, one {# box is too old to report} other {# boxes are too old to report}}",
+    "source": "000000000000"
+  },
+  "app.set.attn.old_why": {
+    "text": "Update the CashPilot worker on {boxes}.",
+    "source": "000000000000"
+  },
+  "app.set.attn.partial": {
+    "text": "Some checks could not load. Reload the page to try again.",
+    "source": "000000000000"
+  },
+  "app.set.attn.run_failed": {
+    "text": "The last collection run failed",
+    "source": "000000000000"
+  },
+  "app.set.attn.run_failed_why": {
+    "text": "No service was read in that run. The server log says why.",
+    "source": "000000000000"
+  },
+  "app.set.attn.update": {
+    "text": "An update is ready for {box}",
+    "source": "000000000000"
+  },
+  "app.set.attn.update_why": {
+    "text": "{box} runs {current}. {latest} is out.",
+    "source": "000000000000"
+  },
+  "app.set.coll.hint": {
+    "text": "Where to find these values",
+    "source": "000000000000"
+  },
+  "app.set.coll.last_hours": {
+    "text": "Last collection {n, plural, one {# hour} other {# hours}} ago",
+    "source": "000000000000"
+  },
+  "app.set.coll.last_min": {
+    "text": "Last collection {n, plural, one {# min} other {# min}} ago",
+    "source": "000000000000"
+  },
+  "app.set.coll.last_now": {
+    "text": "Last collection less than a minute ago",
+    "source": "000000000000"
+  },
+  "app.set.coll.never": {
+    "text": "Not collected yet",
+    "source": "000000000000"
+  },
+  "app.set.coll.not_set_up": {
+    "text": "Not set up",
+    "source": "000000000000"
+  },
+  "app.set.coll.save": {
+    "text": "Save {name}",
+    "source": "000000000000"
+  },
+  "app.set.coll.set_up": {
+    "text": "Set up",
+    "source": "000000000000"
+  },
+  "app.set.fine.coll": {
+    "text": "{n} of {total} services set up",
+    "source": "000000000000"
+  },
+  "app.set.fine.ids": {
+    "text": "{n, plural, one {# device id kept} other {# device ids kept}}",
+    "source": "000000000000"
+  },
+  "app.set.fine.title": {
+    "text": "In order:",
+    "source": "000000000000"
+  },
+  "app.set.fine.update": {
+    "text": "{box} runs {version}, the newest release",
+    "source": "000000000000"
+  },
+  "app.set.idx.coll": {
+    "text": "{n} of {total} set up",
+    "source": "000000000000"
+  },
+  "app.set.idx.coll_partial": {
+    "text": "{n} incomplete",
+    "source": "000000000000"
+  },
+  "app.set.idx.drafts": {
+    "text": "{n, plural, one {# saved import} other {# saved imports}}",
+    "source": "000000000000"
+  },
+  "app.set.idx.drafts_none": {
+    "text": "Nothing imported yet",
+    "source": "000000000000"
+  },
+  "app.set.idx.env": {
+    "text": "{n, plural, one {# variable} other {# variables}}",
+    "source": "000000000000"
+  },
+  "app.set.idx.health": {
+    "text": "{n, plural, one {# login} other {# logins}} in date",
+    "source": "000000000000"
+  },
+  "app.set.idx.health_expired": {
+    "text": "{n} likely expired",
+    "source": "000000000000"
+  },
+  "app.set.idx.health_soon": {
+    "text": "{n} expiring soon",
+    "source": "000000000000"
+  },
+  "app.set.idx.ids": {
+    "text": "{n} kept, {used} in use",
+    "source": "000000000000"
+  },
+  "app.set.idx.ids_none": {
+    "text": "None kept yet",
+    "source": "000000000000"
+  },
+  "app.set.idx.nothing": {
+    "text": "Nothing to fix",
+    "source": "000000000000"
+  },
+  "app.set.idx.partial": {
+    "text": "Some checks failed",
+    "source": "000000000000"
+  },
+  "app.set.idx.to_fix": {
+    "text": "{n} to fix",
+    "source": "000000000000"
+  },
+  "app.set.key.copy_left": {
+    "text": "A copy is in the data folder",
+    "source": "000000000000"
+  },
+  "app.set.key.data": {
+    "text": "In the data folder",
+    "source": "000000000000"
+  },
+  "app.set.key.old_left": {
+    "text": "An older key file is left",
+    "source": "000000000000"
+  },
+  "app.set.key.outside": {
+    "text": "Key outside the data folder",
+    "source": "000000000000"
+  },
+  "app.set.key.see": {
+    "text": "See the key card",
+    "source": "000000000000"
+  },
+  "app.set.tag.fix": {
+    "text": "Fix",
+    "source": "000000000000"
+  },
+  "app.set.tag.old": {
+    "text": "Old",
+    "source": "000000000000"
+  },
+  "app.set.tag.soon": {
+    "text": "Soon",
+    "source": "000000000000"
+  },
+  "app.set.tag.start": {
+    "text": "Start",
+    "source": "000000000000"
   },
   "app.settings.load_failed": {
     "text": "Hindi ma-load ang mga setting. Maaaring nag-expire na ang session mo — i-reload ang page, at mag-sign in muli kung hihilingin sa iyo.",
@@ -9127,10 +9687,6 @@
     "text": "{first}, {next}",
     "source": "33baca5516e4"
   },
-  "import.apply": {
-    "text": "I-save ang mga naka-tsek na serbisyo",
-    "source": "5dacc7bced0d"
-  },
   "import.apply.check_first": {
     "text": "Suriin ang mga file bago mag-save.",
     "source": "eb59b4d409e8"
@@ -9138,6 +9694,14 @@
   "import.apply.imported": {
     "text": "Na-import ang {n, plural, one {# serbisyo} other {# serbisyo}}",
     "source": "25e21d65cb31"
+  },
+  "import.apply.n": {
+    "text": "Save the {n, plural, one {# ticked service} other {# ticked services}}",
+    "source": "000000000000"
+  },
+  "import.apply.reason": {
+    "text": "{n, plural, one {# service is not ticked: it needs a value first.} other {# services are not ticked: each needs a value first.}}",
+    "source": "000000000000"
   },
   "import.apply.saved": {
     "text": "Na-save ang {n, plural, one {# serbisyo} other {# serbisyo}}.",
@@ -9147,6 +9711,10 @@
     "text": "Mag-tsek ng kahit isang serbisyo.",
     "source": "dd99b8d9426e"
   },
+  "import.col.pick": {
+    "text": "Bring over",
+    "source": "000000000000"
+  },
   "import.col.service": {
     "text": "Serbisyo",
     "source": "d677190e0a99"
@@ -9154,6 +9722,14 @@
   "import.col.settings": {
     "text": "Mga setting",
     "source": "74a883a037bc"
+  },
+  "import.deploy.completed": {
+    "text": "Already deployed in this batch:\n{targets}",
+    "source": "000000000000"
+  },
+  "import.deploy.completed_target": {
+    "text": "{slug} on {worker}",
+    "source": "000000000000"
   },
   "import.deploy.device_id": {
     "text": "Device id: {id}.",
@@ -9179,6 +9755,10 @@
     "text": "I-deploy lahat",
     "source": "095b7787da40"
   },
+  "import.drafts.deploy_all_n": {
+    "text": "Deploy all {n} to {boxes, plural, one {# box} other {# boxes}}",
+    "source": "000000000000"
+  },
   "import.drafts.deploy_to": {
     "text": "I-deploy sa",
     "source": "90f5b6aa4773"
@@ -9198,6 +9778,10 @@
   "import.drafts.none": {
     "text": "Wala pang na-import.",
     "source": "afa3143bb28b"
+  },
+  "import.drafts.stop_html": {
+    "text": "<b>Stop the old tool on a box before you deploy there.</b> Two copies behind one connection earn as one, and a device id must not run twice.",
+    "source": "000000000000"
   },
   "import.err.none": {
     "text": "Magdagdag ng file o mag-paste ng isa.",
@@ -9267,10 +9851,6 @@
     "text": "Kalimutan ang mga na-import na setting para sa {slug}? Hindi gagalawin ang mga tumatakbong container.",
     "source": "0f1dd6a34618"
   },
-  "import.lede": {
-    "text": "Galing ka ba sa money4band, CashFactory o InternetIncome? Idagdag ang mga config file mula sa tool na iyon at ipapakita ng CashPilot kung ano ang kaya nitong ilipat bago ito mag-save ng anuman. Walang pinapatakbo o kinukuha mula sa mga file, at hindi iniingatan ang mga file mismo.",
-    "source": "7267a8722d99"
-  },
   "import.none": {
     "text": "Walang sine-set up na serbisyo ang mga file na ito na kayang ilipat ng CashPilot.",
     "source": "bf141741cb60"
@@ -9282,6 +9862,10 @@
   "import.paste": {
     "text": "O mag-paste ng isang file dito",
     "source": "6831616f63b9"
+  },
+  "import.pick": {
+    "text": "Bring over {name}",
+    "source": "000000000000"
   },
   "import.preview": {
     "text": "Tingnan kung ano ang maililipat",
@@ -9310,30 +9894,6 @@
   "import.row.unusable": {
     "text": "Hindi maililipat",
     "source": "5e24676c7e62"
-  },
-  "import.step1.desc_html": {
-    "text": "money4band: <code>config/user-config.json</code> (o ang <code>.env</code> nito). CashFactory: <code>.env</code>. InternetIncome: <code>properties.conf</code>, kasama ang <code>earnapp.txt</code> at <code>proxyrack.txt</code> kung mayroon ka ng mga ito, para mailipat din ang mga naka-link mong device. Hanggang 4 na file, 64 KiB sa kabuuan. Ipinapaliwanag ng mga gabay sa ilalim ng \"Moving from another tool\" sa docs ang bawat tool.",
-    "source": "289b69bacab8"
-  },
-  "import.step1.title": {
-    "text": "1. Ang luma mong config",
-    "source": "38ae5d513afb"
-  },
-  "import.step2.title": {
-    "text": "2. Ang nahanap ng CashPilot",
-    "source": "ede00b30769d"
-  },
-  "import.step3.desc": {
-    "text": "Nananatili rito ang mga naka-save na import, naka-encrypt, para mai-deploy mo ang mga ito sa mas maraming worker sa ibang pagkakataon. Ihinto ang lumang tool sa isang makina bago ka mag-deploy doon: ang dalawang kopya sa likod ng iisang koneksyon ay kumikita na parang isa, at hindi dapat tumakbo nang dalawang beses ang isang device id.",
-    "source": "adb093ae7203"
-  },
-  "import.step3.title": {
-    "text": "3. I-deploy ang na-import mo",
-    "source": "900e1f8d61b3"
-  },
-  "import.title": {
-    "text": "Import - CashPilot",
-    "source": "6bfc10115ec7"
   },
   "import.tool": {
     "text": "Tool",
@@ -10995,45 +11555,117 @@
     "text": "Buksan ang website ng provider nang walang referral code",
     "source": "799ad0268d41"
   },
-  "settings.about.desc_html": {
-    "text": "Tinitingnan ng CashPilot sa GitHub ang pinakabagong release. Pinapatakbo ng button ng update sa ibaba (<strong>{update_to}</strong>, <strong>{pull}</strong> o <strong>{repull}</strong>) ang dokumentadong <code>docker compose pull &amp;&amp; docker compose up -d</code> para sa iyo, mula sa isang one-shot na helper container — ini-install nito ang pinakabagong patch ng image series na naka-pin sa compose file mo. Kailangan pa ring i-edit ang mga image tag para lumipat sa mas bagong series: basahin muna ang <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, saka i-update muna ang UI host at pagkatapos ang bawat worker. Ang mga install na hindi pinamamahalaan ng Compose ay binibigyan ng mga mano-manong command sa halip.",
-    "source": "353851ce9241"
+  "settings.about.learn": {
+    "text": "Learn more: what the update button does",
+    "source": "000000000000"
+  },
+  "settings.about.learn_body_html": {
+    "text": "<p>CashPilot checks GitHub for the latest release. The button runs <code>docker compose pull &amp;&amp; docker compose up -d</code> for you, from a one-shot helper container.</p><p>It installs the newest patch of the image series your compose file pins. Moving to a newer series means editing the image tags: read <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> first, then update the UI host first and every worker after it.</p><p>An install not managed by Compose gets the manual commands instead.</p>",
+    "source": "000000000000"
+  },
+  "settings.about.sum": {
+    "text": "The version each server runs, and a button that updates it for you.",
+    "source": "000000000000"
   },
   "settings.about.title": {
     "text": "Tungkol at mga update",
     "source": "a8b2209e311f"
   },
+  "settings.attn.title": {
+    "text": "Needs your attention",
+    "source": "000000000000"
+  },
   "settings.collection.collect_now": {
     "text": "Mangolekta ngayon",
     "source": "5092e5afeeb2"
   },
-  "settings.collection.desc": {
-    "text": "Mga credential para sa awtomatikong pagsubaybay sa kita. Ang mga serbisyong may built-in na collector lang ang ipinapakita. Hindi mo kailangang mag-deploy ng mga container sa pamamagitan ng CashPilot — idagdag lang ang mga credential mo.",
-    "source": "2296e754976b"
+  "settings.collection.learn": {
+    "text": "Learn more: what gets collected, and when",
+    "source": "000000000000"
   },
-  "settings.collection.save": {
-    "text": "I-save ang mga credential",
-    "source": "f412ebc3df40"
+  "settings.collection.learn_body_html": {
+    "text": "<p>Only services with a built-in collector are listed. Each one reads your balance at the provider with the login you give here.</p><p>Save sends only the fields of that service. A secret you leave blank keeps its stored value.</p><p>CashPilot collects on its own, every 60 minutes unless <code>CASHPILOT_COLLECT_INTERVAL</code> says otherwise. Collect now reads every service at once, and the dashboard shows the result a moment later.</p>",
+    "source": "000000000000"
+  },
+  "settings.collection.sum": {
+    "text": "The logins CashPilot uses to read your balance at each service. You do not have to deploy a service to track it: just add your credentials.",
+    "source": "000000000000"
   },
   "settings.collection.title": {
     "text": "Pangongolekta ng kita",
     "source": "c5a34ca9ef29"
   },
-  "settings.earner_secrets.desc_html": {
-    "text": "Itinatago ng Docker ang environment at command line ng isang container sa mga setting nito, kaya ipinapakita ng <code>docker inspect</code>, ng isang backup ng folder ng Docker at ng anumang tool na may Docker socket ang bawat password ng earner app sa plain text. Kapag may <code>CASHPILOT_EARNER_SECRETS=file</code> sa isang worker, kinukuha ng mga earner app na dine-deploy nito ang mga password nila mula sa isang file na ang earner app lang ang nagbabasa. Kaya pa ring basahin ng root sa makinang iyon ang mga ito, kaya hindi ito pader laban sa root. Nakalista sa <a href=\"https://geiserx.github.io/CashPilot/earner-secrets/\" target=\"_blank\" rel=\"noopener noreferrer\">gabay</a> kung aling mga earner app ang sakop nito.",
-    "source": "8869f7bfb5da"
+  "settings.copied": {
+    "text": "Copied",
+    "source": "000000000000"
   },
-  "settings.earner_secrets.how": {
-    "text": "I-set ito sa worker, likhaing muli ang container ng worker, saka i-redeploy ang bawat earner app mula sa dashboard. Alisin ang linya para i-undo ito: ibabalik ng susunod na redeploy ang mga value sa environment.",
-    "source": "dc3c5a7b0991"
+  "settings.copy": {
+    "text": "Copy",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.compose": {
+    "text": "Show it in a compose file",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.howto": {
+    "text": "How to turn on file mode, and how to undo it",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.howto_lede": {
+    "text": "Do it on each box. \"Show steps\" on a row gives the same steps for that box, and ticks each one as the box reports it.",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.step1": {
+    "text": "Add this line to the worker's environment",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.step2": {
+    "text": "Recreate the worker container",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.step3": {
+    "text": "Redeploy each earner on that box",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.step3_text": {
+    "text": "Press Redeploy on each one on the dashboard.",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.sum_html": {
+    "text": "<b>File mode:</b> each earner reads its passwords from a file.<br><b>Container settings:</b> the passwords sit in Docker, where anyone with Docker access can read them.",
+    "source": "000000000000"
   },
   "settings.earner_secrets.title": {
     "text": "Mga credential ng earner app sa bawat makina",
     "source": "19ab1e31b117"
   },
-  "settings.env.desc_html": {
-    "text": "Binabasa ang mga ito mula sa environment kapag nagsimula ang CashPilot. Ipinapakitang naka-lock ang mga variable na na-set sa pamamagitan ng mga Docker <code>-e</code> flag; ang iba ay puwedeng i-store dito, pero <strong>hindi nagkakabisa ang naka-store na value</strong> — i-set ito sa compose file o Unraid template mo at i-restart. Hindi talaga mababago habang tumatakbo ang ilan sa mga ito: pinipirmahan ng session key ang mga login na ginagamit na, ang data directory ang kinaroroonan ng bukas na database, at ang fleet key ang hawak na ng mga naka-enroll na worker.",
-    "source": "00a4a1fe316e"
+  "settings.earner_secrets.undo_html": {
+    "text": "<b>To undo:</b> remove the line, then do steps 2 and 3 again. The passwords go back into the container settings.",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.what": {
+    "text": "What file mode protects against, and what it does not",
+    "source": "000000000000"
+  },
+  "settings.earner_secrets.what_body_html": {
+    "text": "<p><code>docker inspect</code>, a backup of Docker's folder and any tool with the Docker socket show the container settings in plain text. File mode takes the passwords out of them.</p><p>Root on that box can still read the file. File mode is not a wall against root.</p><p>It does not cover custom services. The <a href=\"https://geiserx.github.io/CashPilot/earner-secrets/\" target=\"_blank\" rel=\"noopener noreferrer\">guide</a> lists which earners it covers.</p>",
+    "source": "000000000000"
+  },
+  "settings.env.learn": {
+    "text": "Learn more: which settings can never change while CashPilot runs",
+    "source": "000000000000"
+  },
+  "settings.env.learn_body_html": {
+    "text": "<p>A setting passed with Docker <code>-e</code> shows locked. Three settings cannot change at runtime at all:</p><ul><li>The session key signs the logins already in use.</li><li>The data directory is where the open database lives.</li><li>The fleet key is what enrolled workers already hold.</li></ul>",
+    "source": "000000000000"
+  },
+  "settings.env.store": {
+    "text": "Store a value that does not take effect",
+    "source": "000000000000"
+  },
+  "settings.env.sum": {
+    "text": "Settings CashPilot reads once, when it starts. To change one, set it in your compose file or Unraid template, then restart.",
+    "source": "000000000000"
   },
   "settings.env.title": {
     "text": "Environment",
@@ -11043,9 +11675,9 @@
     "text": "Settings",
     "source": "74a883a037bc"
   },
-  "settings.health.desc": {
-    "text": "Gaano na katagal ang bawat naka-store na credential, at kailan ito inaasahang titigil sa paggana. Hindi kailanman ipinapakita rito ang mga value ng credential — kung alin lang ito at kung kumusta ito.",
-    "source": "2ad9108c9dec"
+  "settings.health.sum": {
+    "text": "How long each saved login should keep working. The values are never shown here.",
+    "source": "000000000000"
   },
   "settings.health.title": {
     "text": "Kalusugan ng credential",
@@ -11055,45 +11687,125 @@
     "text": "Magdagdag ng id",
     "source": "3fc13129dfbb"
   },
-  "settings.identities.desc": {
-    "text": "Ang mga pangalan at id ng device na ginamit ng CashPilot sa pag-deploy ng bawat serbisyo, bawat makina. Nananatili sila rito kahit alisin mo ang isang serbisyo, para mahanap mo ang device sa provider o maibigay ang parehong id sa isang bagong makina. Nakatago ang bawat value hanggang ipakita o kopyahin mo ito, at isinusulat sa audit log ang bawat pagpapakita. Hindi kailanman iniingatan dito ang mga password, key at wallet seed. Puwede mong baguhin ang id na pinapatakbo ng isang makina at magdagdag ng id na hindi ginamit ng CashPilot sa pag-deploy. Hinihingi muna ang password mo bago i-download ang buong listahan.",
-    "source": "32563bf48a6f"
-  },
   "settings.identities.download": {
     "text": "I-download lahat",
     "source": "f7917eced9c2"
+  },
+  "settings.identities.learn": {
+    "text": "Learn more: why ids are kept, and who can see them",
+    "source": "000000000000"
+  },
+  "settings.identities.learn_body_html": {
+    "text": "<p>An id stays here after you remove its service. Use it to find the device at the provider, or to give a new box the same id.</p><ul><li>Every Show and Copy is written to the audit log.</li><li>Passwords, keys and wallet seeds are never kept here.</li><li>Change gives a box a new id. Add an id keeps an id that CashPilot did not deploy with.</li><li>Download all asks for your password, because the file holds every id in full.</li></ul>",
+    "source": "000000000000"
+  },
+  "settings.identities.sum": {
+    "text": "The device id each service was deployed with, per box. A value stays hidden until you show or copy it.",
+    "source": "000000000000"
   },
   "settings.identities.title": {
     "text": "Mga device id",
     "source": "50f9180d8fbd"
   },
+  "settings.import.files_cf_html": {
+    "text": "<code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/cashfactory/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
+    "source": "000000000000"
+  },
+  "settings.import.files_help": {
+    "text": "Which files to add, and the guide for each tool",
+    "source": "000000000000"
+  },
+  "settings.import.files_ii_html": {
+    "text": "<code>properties.conf</code>, plus <code>earnapp.txt</code> and <code>proxyrack.txt</code> if you have them, so your linked devices come over. <a href=\"https://geiserx.github.io/CashPilot/migrate/internetincome/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
+    "source": "000000000000"
+  },
+  "settings.import.files_limit": {
+    "text": "(up to 4, 64 KiB in total)",
+    "source": "000000000000"
+  },
+  "settings.import.files_m4b_html": {
+    "text": "<code>config/user-config.json</code>, or its <code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/money4band/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
+    "source": "000000000000"
+  },
+  "settings.import.learn": {
+    "text": "Learn more: what happens to your files",
+    "source": "000000000000"
+  },
+  "settings.import.learn_body_html": {
+    "text": "<p>Nothing in the files is run or fetched. CashPilot does not keep the files.</p><p>Saved imports stay here, encrypted, so you can deploy them to more boxes later.</p>",
+    "source": "000000000000"
+  },
+  "settings.import.paste": {
+    "text": "Or paste one file instead",
+    "source": "000000000000"
+  },
+  "settings.import.step1": {
+    "text": "Add your old config",
+    "source": "000000000000"
+  },
+  "settings.import.step2": {
+    "text": "Pick what comes over",
+    "source": "000000000000"
+  },
+  "settings.import.step2_wait": {
+    "text": "Check your files first. Then this step lists each service CashPilot can bring over.",
+    "source": "000000000000"
+  },
+  "settings.import.step3": {
+    "text": "Deploy it",
+    "source": "000000000000"
+  },
+  "settings.import.steps_aria": {
+    "text": "Import steps",
+    "source": "000000000000"
+  },
+  "settings.import.sum": {
+    "text": "Bring your services over from money4band, CashFactory or InternetIncome. CashPilot shows what it found before it saves anything.",
+    "source": "000000000000"
+  },
   "settings.index.aria": {
     "text": "Mga seksyon ng Settings",
     "source": "e26d51d36781"
+  },
+  "settings.index.earner_secrets": {
+    "text": "Earner credentials",
+    "source": "000000000000"
+  },
+  "settings.index.group.devices": {
+    "text": "Devices and backups",
+    "source": "000000000000"
+  },
+  "settings.index.group.earnings": {
+    "text": "Earnings",
+    "source": "000000000000"
+  },
+  "settings.index.group.security": {
+    "text": "Security",
+    "source": "000000000000"
+  },
+  "settings.index.group.system": {
+    "text": "System",
+    "source": "000000000000"
   },
   "settings.index.import": {
     "text": "Mag-import mula sa ibang tool",
     "source": "7b9fc512fc73"
   },
-  "settings.index.restore": {
-    "text": "I-restore",
-    "source": "a76e13b98392"
-  },
   "settings.key.copy": {
     "text": "Kopyahin",
     "source": "e21f935f11d7"
-  },
-  "settings.key.desc": {
-    "text": "Iisang key ang nagde-decrypt sa bawat credential na iniimbak ng CashPilot. Sa default na install, nasa data folder ito, katabi ng database na dine-decrypt nito, kaya mababasa ng sinumang may kopya ng folder na iyon ang mga credential mo. Itago ang key sa labas ng folder at hindi na sapat ang kopya ng folder lang.",
-    "source": "933bcf894a46"
   },
   "settings.key.hide": {
     "text": "Itago",
     "source": "ac20a57bfde0"
   },
-  "settings.key.loading": {
-    "text": "Naglo-load...",
-    "source": "47d2a515ef2f"
+  "settings.key.learn": {
+    "text": "Learn more: why the key's place matters",
+    "source": "000000000000"
+  },
+  "settings.key.learn_body_html": {
+    "text": "<p>On a default install the key sits in the data folder, next to the database it decrypts. Anyone with a copy of that folder can read your credentials.</p><p>Keep the key outside the folder, and a copy of the folder alone is no longer enough. <a href=\"https://geiserx.github.io/CashPilot/encryption-key/\" target=\"_blank\" rel=\"noopener noreferrer\">Read the guide</a>.</p>",
+    "source": "000000000000"
   },
   "settings.key.reveal": {
     "text": "Ipakita ang key",
@@ -11122,6 +11834,10 @@
   "settings.key.step_reveal": {
     "text": "Ipakita ang key at kopyahin ito. Hihingin muna ng CashPilot ang password mo at isusulat nito sa audit log ang pagpapakita.",
     "source": "2fff7668adc1"
+  },
+  "settings.key.sum": {
+    "text": "One key decrypts every credential CashPilot stores.",
+    "source": "000000000000"
   },
   "settings.key.title": {
     "text": "Encryption key ng mga credential",
@@ -11371,17 +12087,33 @@
     "text": "Suriin ang file",
     "source": "6fd54828d81f"
   },
-  "settings.restore.desc_html": {
-    "text": "Ibalik ang isang node identity o wallet mula sa isang <code>.cpbackup</code> file na ginawa gamit ang passphrase: Mysterium, ProxyBase o Anyone. Bagong container lang ang ginagawa ng restore sa isang makinang hindi nagpapatakbo ng serbisyo, at hindi kailanman nito sinusulatan ang tumatakbo. Para palitan ang isang tumatakbong identity, i-download muna ang backup nito, saka alisin ang serbisyo sa makinang iyon sa dashboard at sumagot ng oo kapag nagtanong ito kung buburahin ang data nito. Pagkatapos, mag-restore dito. Para sa mga file na naka-seal sa isang key, Storj at Sia, gamitin ang <a href=\"https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line\" target=\"_blank\" rel=\"noopener noreferrer\">mga hakbang sa command line</a>.",
-    "source": "a06c1a512ce1"
-  },
   "settings.restore.file": {
     "text": "Backup file",
     "source": "af754deecdae"
   },
+  "settings.restore.idx": {
+    "text": "From a .cpbackup file",
+    "source": "000000000000"
+  },
+  "settings.restore.learn": {
+    "text": "Learn more: how to replace a running identity",
+    "source": "000000000000"
+  },
+  "settings.restore.learn_body_html": {
+    "text": "<p>The file must be made with a passphrase. The box you pick must not run the service already.</p><p><b>To replace a running identity:</b> download its backup first. Then remove the service from that box on the dashboard, and say yes when it asks to delete its data. Then restore here.</p><p>Files sealed to a key, Storj and Sia use the <a href=\"https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line\" target=\"_blank\" rel=\"noopener noreferrer\">command line steps</a>.</p>",
+    "source": "000000000000"
+  },
+  "settings.restore.sum_html": {
+    "text": "Put a Mysterium, ProxyBase or Anyone identity back from a <code>.cpbackup</code> file. It only makes a new container. It never writes over a running one.",
+    "source": "000000000000"
+  },
   "settings.restore.title": {
     "text": "I-restore mula sa backup",
     "source": "3e44e67b6a4e"
+  },
+  "settings.sections": {
+    "text": "Sections",
+    "source": "000000000000"
   },
   "settings.title": {
     "text": "Settings - CashPilot",

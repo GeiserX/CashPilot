@@ -536,6 +536,7 @@ class TestDashboardRow:
 
 _HARNESS = r"""
 const src = require('fs').readFileSync(process.argv[process.argv.length - 2], 'utf8');
+const polling = src.slice(src.indexOf('  const _pollMarkup'), src.indexOf('  function sanitizeHint('));
 const from = src.indexOf('  function instanceState(status) {');
 const to = src.indexOf('  // Action-button icons');
 if (from < 0 || to <= from) { console.log(JSON.stringify({error: 'block moved'})); process.exit(0); }
@@ -549,7 +550,7 @@ const fmtTimestamp = () => ({ text: '' });
 const _isOwner = true, _canWrite = true;
 let _attentionSeq = 0;
 const run = new Function('escapeHtml', 'document', 'api', 'fmtTimestamp', '_isOwner', '_canWrite', '_attentionSeq',
-  `${src.slice(from, to)}; return renderAttention;`)(escapeHtml, document, api, fmtTimestamp, _isOwner, _canWrite, _attentionSeq);
+  `${polling}${src.slice(from, to)}; return renderAttention;`)(escapeHtml, document, api, fmtTimestamp, _isOwner, _canWrite, _attentionSeq);
 const svc = JSON.parse(process.argv[process.argv.length - 1]);
 run([svc], [{ id: 1, name: 'charlie', status: 'online' }]).then(() => {
   const html = els['attention-list'].innerHTML;

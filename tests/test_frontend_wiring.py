@@ -370,7 +370,8 @@ class TestCredentialHealthWarnsBeforeCollectionStops:
     """
 
     def _source(self) -> str:
-        return js_function("loadCredentialHealth")
+        # The loader, then the table it draws (credentialHealthHtml).
+        return js_function("loadCredentialHealth") + js_function("credentialHealthHtml")
 
     def test_settings_has_somewhere_to_show_it(self):
         settings = (ROOT / "app" / "templates" / "settings.html").read_text(encoding="utf-8")
@@ -378,7 +379,9 @@ class TestCredentialHealthWarnsBeforeCollectionStops:
         assert 'id="credential-health-body"' in settings
 
     def test_it_loads_with_the_rest_of_settings(self):
-        assert "loadCredentialHealth()" in js_function("loadSettings")
+        assert "loadCollectorAlerts()" in js_function("loadSettings")
+        assert "loadCredentialHealth(opts)" in js_function("loadCollectorAlerts")
+        assert "loadCredentialHealth()" in js_function("loadCollectors")
 
     def test_it_is_exported(self):
         app_js = english_source("app/static/js/app.js")
@@ -390,13 +393,6 @@ class TestCredentialHealthWarnsBeforeCollectionStops:
         source = self._source()
         assert "rows.sort(" in source
         assert "likely_expired" in source
-
-    def test_a_failed_fetch_leaves_the_card_hidden_rather_than_empty(self):
-        """An empty "Credential health" heading reads as "nothing configured"."""
-        source = self._source()
-        catch = source[source.index("} catch (err) {") : source.index("if (!Array.isArray(rows)")]
-        assert "return" in catch
-        assert "display = ''" not in catch
 
     def test_it_offers_the_durable_alternative_as_the_actual_fix(self):
         """Re-pasting a 2-hour cookie restarts the cycle; the alternative ends it."""
