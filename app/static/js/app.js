@@ -4562,7 +4562,11 @@ const CP = (() => {
       return;
     }
 
-    if (!rescaleOnly) {
+    const sendsCredential = [...envInputs].some((input) => {
+      if (!input.value || !input.value.trim()) return false;
+      return input.type === 'password' || String(input.dataset.key || '').toLowerCase().includes('password');
+    });
+    if (!rescaleOnly || sendsCredential) {
       const ackRoot = routeRoot || (typeof document !== 'undefined' ? document : null);
       const ackBox = ackRoot && typeof ackRoot.querySelector === 'function'
         ? ackRoot.querySelector(`.third-party-secret-ack[data-slug="${slug}"]`)
@@ -4826,22 +4830,24 @@ const CP = (() => {
       </div>`;
   }
 
-  document.addEventListener('change', (event) => {
-    const cb = event.target;
-    if (!cb || !cb.classList || !cb.classList.contains('third-party-secret-ack')) return;
-    const slug = cb.dataset.slug;
-    if (!slug) return;
-    const scope = cb.closest('#service-detail-body, .setup-card, .card') || document;
-    scope.querySelectorAll(`[data-third-party-ack-btn="${CSS.escape(slug)}"]`).forEach((btn) => {
-      if (!_isOwner) {
-        btn.disabled = true;
-        return;
-      }
-      btn.disabled = !cb.checked;
-      if (cb.checked) btn.removeAttribute('title');
-      else btn.setAttribute('title', t('app.dep.third_party_secret_ack_required'));
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('change', (event) => {
+      const cb = event.target;
+      if (!cb || !cb.classList || !cb.classList.contains('third-party-secret-ack')) return;
+      const slug = cb.dataset.slug;
+      if (!slug) return;
+      const scope = cb.closest('#service-detail-body, .setup-card, .card') || document;
+      scope.querySelectorAll(`[data-third-party-ack-btn="${CSS.escape(slug)}"]`).forEach((btn) => {
+        if (!_isOwner) {
+          btn.disabled = true;
+          return;
+        }
+        btn.disabled = !cb.checked;
+        if (cb.checked) btn.removeAttribute('title');
+        else btn.setAttribute('title', t('app.dep.third_party_secret_ack_required'));
+      });
     });
-  });
+  }
 
   function renderCatalogCard(svc) {
     const earning = svc.earnings
@@ -5307,7 +5313,7 @@ const CP = (() => {
       // A service that can run more than once keeps its node list on screen
       // when every node has it, since the Instances boxes are how it scales.
       if (allDeployed && onlineWorkers.length > 0 && !(svc.max_instances > 1)) {
-        html += `<p class="sd-note">${t('app.detail.everywhere')}</p>`;
+        html += `${thirdPartySecretAckSection(svc)}<p class="sd-note">${t('app.detail.everywhere')}</p>`;
       } else {
         const needsThirdPartyAck = requiresThirdPartySecretAck(svc);
         html += `
