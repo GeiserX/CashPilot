@@ -10548,24 +10548,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "पहले फ़्लीट में पृथक्करण चालू करें, फिर {service} को एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",
-    "source": "423838d39b70"
+    "text": "पहले फ़्लीट में पृथक्करण चालू करें, फिर {service, select, them {उन्हें} other {{service} को}} एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "{service} को एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके; अगर इस वर्कर पर पृथक्करण चालू नहीं है, तो पहले फ़्लीट में इसे चालू करें।",
-    "source": "1ccfe931e35a"
+    "text": "{service, select, them {उन्हें} other {{service} को}} एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके; अगर इस वर्कर पर पृथक्करण चालू नहीं है, तो पहले फ़्लीट में इसे चालू करें।",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "इस वर्कर पर CASHPILOT_ISOLATION=auto सेट करें और वर्कर को रीस्टार्ट करें, फिर {service} को एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",
-    "source": "11fc3da7a3d9"
+    "text": "इस वर्कर पर CASHPILOT_ISOLATION=auto सेट करें और वर्कर को रीस्टार्ट करें, फिर {service, select, them {उन्हें} other {{service} को}} एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "{service} को एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",
-    "source": "d6fb79649cd2"
+    "text": "{service, select, them {उन्हें} other {{service} को}} एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "{service} को एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} आपके अपने नेटवर्क (CASHPILOT_CONTAINER_NETWORK) पर ले जाया जा सके।",
-    "source": "4dc625e60d40"
+    "text": "{service, select, them {उन्हें} other {{service} को}} एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} आपके अपने नेटवर्क (CASHPILOT_CONTAINER_NETWORK) पर ले जाया जा सके।",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "CashPilot अभी Podman पर कमाई करने वाले ऐप्स को LAN से सुरक्षा घेरे से दूर नहीं रख सकता: इसका Docker-संगत API वे नेटवर्क सेटिंग्स नहीं रखता जिन पर सुरक्षा घेरा निर्भर है, इसलिए {service, select, them {वे इस वर्कर पर सुरक्षा घेरे के पीछे नहीं चल सकते} other {{service} इस वर्कर पर सुरक्षा घेरे के पीछे नहीं चल सकता}}। {it, select, them {उन्हें} other {इसे}} Docker पर या आपके अपने नेटवर्क (CASHPILOT_CONTAINER_NETWORK) पर चलाएँ।",

@@ -688,6 +688,21 @@ class TestMoveAdvice:
 
         assert contextvars.Context().run(run) == "Vuelve a desplegar Mysterium una vez para moverlo al bridge con barrera."
 
+    def test_a_plural_service_is_localized_too_not_left_as_the_english_them(self):
+        """isolation_check advises about several containers at once; the service slot of the
+        message needs the same select as the pronoun, or a translated advice read
+        "Vuelve a desplegar them una vez..." (CodeRabbit on the fork mirror)."""
+        import contextvars
+
+        from app import i18n
+        from app.i18n import say
+
+        def run():
+            i18n.use("es")
+            return say(lan_fence.move_advice(lan_fence.MODE_ON, "them", "them"))
+
+        assert contextvars.Context().run(run) == "Vuelve a desplegarlos una vez para moverlos al bridge con barrera."
+
 
 class TestTheRememberedState:
     """Isolation on is recorded in /data, for when Docker no longer shows it."""

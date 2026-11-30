@@ -10548,24 +10548,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "Schalte zuerst in der Flotte die Isolierung ein und stelle dann {service} einmal neu bereit, um {it, select, them {sie} other {es}} auf die abgesperrte Bridge zu verschieben.",
-    "source": "423838d39b70"
+    "text": "Schalte zuerst in der Flotte die Isolierung ein und stelle dann {service, select, them {sie} other {{service}}} einmal neu bereit, um {it, select, them {sie} other {es}} auf die abgesperrte Bridge zu verschieben.",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "Stelle {service} einmal neu bereit, um {it, select, them {sie} other {es}} auf die abgesperrte Bridge zu verschieben; wenn die Isolierung auf diesem Worker nicht aktiv ist, schalte sie zuerst in der Flotte ein.",
-    "source": "1ccfe931e35a"
+    "text": "Stelle {service, select, them {sie} other {{service}}} einmal neu bereit, um {it, select, them {sie} other {es}} auf die abgesperrte Bridge zu verschieben; wenn die Isolierung auf diesem Worker nicht aktiv ist, schalte sie zuerst in der Flotte ein.",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Setze CASHPILOT_ISOLATION=auto auf diesem Worker und starte ihn neu; stelle dann {service} einmal neu bereit, um {it, select, them {sie} other {es}} auf die abgesperrte Bridge zu verschieben.",
-    "source": "11fc3da7a3d9"
+    "text": "Setze CASHPILOT_ISOLATION=auto auf diesem Worker und starte ihn neu; stelle dann {service, select, them {sie} other {{service}}} einmal neu bereit, um {it, select, them {sie} other {es}} auf die abgesperrte Bridge zu verschieben.",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "Stelle {service} einmal neu bereit, um {it, select, them {sie} other {es}} auf die abgesperrte Bridge zu verschieben.",
-    "source": "d6fb79649cd2"
+    "text": "Stelle {service, select, them {sie} other {{service}}} einmal neu bereit, um {it, select, them {sie} other {es}} auf die abgesperrte Bridge zu verschieben.",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "Stelle {service} einmal neu bereit, um {it, select, them {sie} other {es}} auf dein eigenes Netzwerk zu verschieben (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "4dc625e60d40"
+    "text": "Stelle {service, select, them {sie} other {{service}}} einmal neu bereit, um {it, select, them {sie} other {es}} auf dein eigenes Netzwerk zu verschieben (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "CashPilot kann Verdienst-Apps auf Podman noch nicht per Sperre vom LAN fernhalten: seine Docker-kompatible API behält die Netzwerkeinstellungen nicht, auf die sich die Sperre stützt, daher {service, select, them {können sie} other {kann {service}}} auf diesem Worker nicht hinter der Sperre laufen. Führe {it, select, them {sie} other {es}} auf Docker aus oder in deinem eigenen Netzwerk (CASHPILOT_CONTAINER_NETWORK).",

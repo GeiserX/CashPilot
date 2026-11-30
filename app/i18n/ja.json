@@ -10548,24 +10548,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "まずフリートで分離を有効にしてから、{service} を一度再デプロイし、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",
-    "source": "423838d39b70"
+    "text": "まずフリートで分離を有効にしてから、{service, select, them {それら} other {{service}}} を一度再デプロイし、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "{service} を一度再デプロイして、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。このワーカーで分離が有効でない場合は、まずフリートで有効にしてください。",
-    "source": "1ccfe931e35a"
+    "text": "{service, select, them {それら} other {{service}}} を一度再デプロイして、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。このワーカーで分離が有効でない場合は、まずフリートで有効にしてください。",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "このワーカーで CASHPILOT_ISOLATION=auto を設定してワーカーを再起動し、{service} を一度再デプロイして、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",
-    "source": "11fc3da7a3d9"
+    "text": "このワーカーで CASHPILOT_ISOLATION=auto を設定してワーカーを再起動し、{service, select, them {それら} other {{service}}} を一度再デプロイして、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "{service} を一度再デプロイして、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",
-    "source": "d6fb79649cd2"
+    "text": "{service, select, them {それら} other {{service}}} を一度再デプロイして、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "{service} を一度再デプロイして、{it, select, them {それら} other {それ}} を自分のネットワーク(CASHPILOT_CONTAINER_NETWORK)に移動してください。",
-    "source": "4dc625e60d40"
+    "text": "{service, select, them {それら} other {{service}}} を一度再デプロイして、{it, select, them {それら} other {それ}} を自分のネットワーク(CASHPILOT_CONTAINER_NETWORK)に移動してください。",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "CashPilot はまだ Podman 上でフェンスによって収益アプリを LAN から隔離できません。Docker 互換 API がフェンスが依存するネットワーク設定を保持しないため、{service, select, them {それら} other {{service}}} はこのワーカーでフェンスの内側に置けません。{it, select, them {それら} other {それ}} は Docker 上か、自分のネットワーク(CASHPILOT_CONTAINER_NETWORK)で実行してください。",
