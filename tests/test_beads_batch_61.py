@@ -23,7 +23,9 @@ Two things had to change:
 
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -116,9 +118,12 @@ class TestTheGuardChecksTheArtifactNotTheLabel:
         return build_doc()["jobs"]["verify-tags"]["steps"]
 
     def test_the_resolve_check_is_still_there(self):
-        """The new check complements it; it does not replace it."""
-        names = [s.get("name", "") for s in self._verify_steps()]
-        assert any("resolve" in n.lower() for n in names), names
+        """Promotion still reads each tag back after checking the image version."""
+        promote = next(s for s in self._verify_steps() if s.get("id") == "promote")
+        assert ".github/trivy/promote.sh" in promote["run"]
+        helper = (ROOT / ".github" / "trivy" / "promote.sh").read_text(encoding="utf-8")
+        assert "docker buildx imagetools create" in helper
+        assert "{{.Manifest.Digest}}" in helper
 
     def test_a_version_assertion_exists(self):
         names = [s.get("name", "") for s in self._verify_steps()]
@@ -134,44 +139,57 @@ class TestTheGuardChecksTheArtifactNotTheLabel:
         step = next(s for s in self._verify_steps() if "version" in s.get("name", "").lower())
         assert "${VERSION#v}" in step["run"]
 
-    def test_it_reads_the_env_from_the_pulled_image(self):
+    def test_it_reads_the_env_from_the_staged_image_configs(self):
         """A manifest does not carry the config, so inspecting --raw would not see it."""
         step = next(s for s in self._verify_steps() if "version" in s.get("name", "").lower())
-        assert "docker image inspect" in step["run"]
-        assert "CASHPILOT_VERSION=" in step["run"]
+        assert ".github/trivy/read-version.sh" in step["run"]
+        helper = (ROOT / ".github" / "trivy" / "read-version.sh").read_text(encoding="utf-8")
+        assert "{{json .Image}}" in helper
+        assert "CASHPILOT_VERSION=" in helper
 
     def test_it_fails_the_run_rather_than_warning(self):
         step = next(s for s in self._verify_steps() if "version" in s.get("name", "").lower())
         assert "exit 1" in step["run"]
         assert "::error::" in step["run"]
 
-    def test_it_checks_the_worker_tags_too(self):
+    def test_it_checks_the_worker_tags_too(self, tmp_path):
         """The worker is the image that was actually wrong."""
-        step = next(s for s in self._verify_steps() if "version" in s.get("name", "").lower())
-        env = str(step.get("env", {}))
-        assert "worker_tags" in env, env
+        step = next(s for s in self._verify_steps() if s.get("id") == "check-version")
+        docker = tmp_path / "docker"
+        docker.write_text(
+            "#!/bin/bash\n"
+            '[[ "$1 $2 $3" == "buildx imagetools inspect" ]] || exit 2\n'
+            'if [[ "$4" == drumsergio/cashpilot-worker@* ]]; then version=1.13.0; else version=1.14.1; fi\n'
+            'printf \'{"linux/amd64":{"config":{"Env":["CASHPILOT_VERSION=%s"]}}}\n\' "$version"\n',
+            encoding="utf-8",
+        )
+        docker.chmod(0o755)
+        digest = "sha256:" + "b" * 64
+        result = subprocess.run(
+            ["bash", "-e", "-c", step["run"]],
+            env={
+                **os.environ,
+                "PATH": f"{tmp_path}:{os.environ['PATH']}",
+                "VERSION": "v1.14.1",
+                "UI_DIGEST": "sha256:" + "a" * 64,
+                "WORKER_DIGEST": digest,
+                "TUNNEL_DIGEST": "",
+            },
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        assert result.returncode != 0
+        assert f"drumsergio/cashpilot-worker@{digest} reports '1.13.0', expected '1.14.1'" in result.stdout
 
-    def test_a_failed_pull_fails_the_run_rather_than_skipping(self):
-        """A check that can silently opt out is worse than no check.
-
-        My first version `continue`d on a pull failure, reasoning that the
-        resolve step above owned it. It does not: that step uses `docker
-        manifest inspect`, which can succeed while a pull fails, so a registry
-        hiccup left the version unverified with `bad` still 0 — and the release
-        published looking verified. (CodeRabbit, PR #254.)
-        """
+    def test_a_failed_config_read_fails_the_run_rather_than_skipping(self):
+        """A registry error must block promotion if it leaves the version unverified."""
         step = next(s for s in self._verify_steps() if "version" in s.get("name", "").lower())
         run = step["run"]
 
-        # Scoped to the pull branch ALONE. Two earlier versions of this
-        # assertion passed against a deliberately broken workflow:
-        #   * `"PULL FAILED" in run` also matched the ::error:: text, which
-        #     mentions it -- the test matching its own prose;
-        #   * a `bad=1 in pull_block` slice that ran to `done <<<` swallowed the
-        #     legitimate `bad=1` in the version-mismatch branch below it.
-        start = run.index("if ! err=$(docker pull")
-        branch = run[start : run.index("fi", start)]
-        assert "bad=1" in branch, f"a failed pull does not mark the run failed:\n{branch}"
+        start = run.index("if ! got=$(.github/trivy/read-version.sh")
+        branch = run[start : run.index("\n  fi", start)]
+        assert "bad=1" in branch, f"a failed read does not mark the run failed:\n{branch}"
         assert "owns that failure" not in run, "the silent-skip rationale is back"
 
     def test_it_keeps_no_runtime_state_in_tmp(self):

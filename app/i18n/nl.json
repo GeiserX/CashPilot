@@ -10675,6 +10675,14 @@
     "text": "Zelftest op de host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Bron",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Opmerkelijke incidenten",
+    "source": "962fe93a7014"
+  },
   "service_detail.plain_link": {
     "text": "Gebruik directe link",
     "source": "c2c166d3b1f9"

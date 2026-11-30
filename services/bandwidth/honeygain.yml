@@ -114,6 +114,27 @@ payout:
   model: internal
   notes: "Balance held by Honeygain; withdrawn on request."
 
+disclosure:
+  sells: >-
+    Bandwidth. Honeygain routes web intelligence, content delivery, and market
+    research traffic for business clients through your connection.
+  third_party_traffic: >-
+    Yes. Honeygain's business clients route traffic through your IP address,
+    and you cannot see which client uses your connection.
+  data_collected: >-
+    Your account email, device name, IP address, and connection metadata.
+    PayPal payouts via Tipalti also require your name, address, date of birth,
+    and SMS phone verification; the client is closed source.
+  isp_risk: >-
+    Real on home connections. Third-party web-scraping and proxy traffic exits
+    from your IP, which many consumer ISP contracts prohibit and can trigger
+    abuse notices or IP reputation blocks.
+  account_rules: >-
+    Max 10 devices per account and 1 device per residential IP. VPNs, proxies,
+    and datacenter IPs are prohibited and can lead to account suspension;
+    earnings not cashed out within 24 months or after 6 months of inactivity
+    can expire.
+
 # Reminders before money is lost (services/_schema.yml obligations:, docs/reminders.md).
 obligations:
   - id: withdraw-before-24-month-write-off

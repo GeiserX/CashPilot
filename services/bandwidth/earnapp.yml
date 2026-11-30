@@ -109,6 +109,26 @@ payout:
   model: internal
   notes: "Balance held by EarnApp; redeemed to Amazon/Wise/PayPal."
 
+disclosure:
+  sells: >-
+    Bandwidth. EarnApp is operated by Bright Data and resells your unused home
+    bandwidth as part of its commercial proxy and web-data network.
+  third_party_traffic: >-
+    Yes. Bright Data's commercial customers route traffic through your
+    residential IP address.
+  data_collected: >-
+    Your linked node UUID, IP address, connection availability, and account
+    details. The EarnApp client binary is closed source.
+  isp_risk: >-
+    Real on home connections. Third-party commercial proxy traffic exits under
+    your residential IP, which many consumer ISP terms forbid and can affect IP
+    reputation.
+  account_rules: >-
+    Max 15 devices per account on residential IPs. EarnApp's help centre
+    strictly prohibits Docker containers, virtual machines, hosting services,
+    and home servers, and states accounts found running that way are terminated
+    without notice with pending payments cancelled.
+
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:

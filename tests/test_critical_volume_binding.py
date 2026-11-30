@@ -135,14 +135,23 @@ class TestFromTheYaml:
         assert orchestrator.catalog_image_matches("proxybase-xyz", image) is ok
 
     def test_an_untagged_catalog_image_matches_any_tag_of_its_repository(self):
-        assert orchestrator.catalog_image_matches("storj", "storjlabs/storagenode")
-        assert orchestrator.catalog_image_matches("storj", "docker.io/storjlabs/storagenode:v1.120.0")
-        assert not orchestrator.catalog_image_matches("storj", "storjlabs/storagenode-evil")
+        service = {"docker": {"image": "storjlabs/storagenode"}}
+        with patch.object(orchestrator, "get_service", return_value=service):
+            assert orchestrator.catalog_image_matches("storj", "storjlabs/storagenode")
+            assert orchestrator.catalog_image_matches("storj", "docker.io/storjlabs/storagenode:v1.120.0")
+            assert not orchestrator.catalog_image_matches("storj", "storjlabs/storagenode-evil")
+
+    def test_storj_requires_its_catalog_digest(self):
+        image = catalog.get_service("storj")["docker"]["image"]
+        assert orchestrator.catalog_image_matches("storj", image)
+        assert not orchestrator.catalog_image_matches("storj", image.split("@", 1)[0])
 
     def test_a_tagged_catalog_image_refuses_another_tag(self):
         image = catalog.get_service("anyone-protocol")["docker"]["image"]
         assert orchestrator.catalog_image_matches("anyone-protocol", image)
-        assert not orchestrator.catalog_image_matches("anyone-protocol", image.rsplit(":", 1)[0] + ":9.9.9")
+        tagged, sep, digest = image.partition("@")
+        repo, _ = tagged.rsplit(":", 1)
+        assert not orchestrator.catalog_image_matches("anyone-protocol", f"{repo}:9.9.9{sep}{digest}")
 
 
 # ---------------------------------------------------------------------------

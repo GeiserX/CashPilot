@@ -81,6 +81,24 @@ payout:
   model: internal
   notes: "Balance held by Earn.fm; withdrawn on request."
 
+disclosure:
+  sells: >-
+    Bandwidth. Earn.fm sells your unused internet bandwidth through its proxy
+    network (its terms link to InfiniteProxies' business terms).
+  third_party_traffic: >-
+    Yes. Buyers route proxy traffic through your IP address, and Earn.fm does
+    not publish how buyers are vetted.
+  data_collected: >-
+    Your account email, API token, IP address, and bandwidth usage. Before the
+    first payout you must fill in a billing profile with your legal name and
+    address; the client is closed source.
+  isp_risk: >-
+    Real on home connections. Third-party proxy traffic leaves under your IP,
+    which many consumer ISP contracts forbid and may trigger abuse complaints.
+  account_rules: >-
+    1 device per IP. Accepts both residential and VPS/datacenter IPs; no
+    per-account device limit is published by the provider.
+
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:

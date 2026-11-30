@@ -128,6 +128,25 @@ payout:
   model: internal
   notes: "Balance held by IPRoyal Pawns; withdrawn on request."
 
+disclosure:
+  sells: >-
+    Bandwidth. Pawns is IPRoyal's residential bandwidth-sharing network,
+    selling your connection to business clients as residential proxy traffic.
+  third_party_traffic: >-
+    Yes. Pawns and its business clients route traffic through your IP address,
+    and you cannot identify which client uses your connection.
+  data_collected: >-
+    Your account email, device name and ID, IP address, and traffic statistics.
+    The first payout requires SMS phone verification; the client is closed
+    source.
+  isp_risk: >-
+    Real on home connections. Commercial proxy traffic leaves your connection
+    under your residential IP, which many consumer ISP contracts disallow.
+  account_rules: >-
+    1 device per residential IP. Servers, VPNs, proxies, and multiple accounts
+    are prohibited by the terms, which allow blocking an account without prior
+    notice and withholding earnings.
+
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:

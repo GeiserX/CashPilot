@@ -103,6 +103,25 @@ payout:
   model: internal
   notes: "Balance held by PacketStream; withdrawn on request."
 
+disclosure:
+  sells: >-
+    Bandwidth. PacketStream operates a peer-to-peer residential proxy
+    marketplace used for market research, SEO monitoring, and ad verification.
+  third_party_traffic: >-
+    Yes. Proxy customers and PacketStream itself route traffic through your
+    residential IP address, with no published vetting of ordinary buyers.
+  data_collected: >-
+    Your Client ID (CID), IP address, and bandwidth shared. Payouts go to your
+    PayPal email without separate ID verification; the client is closed source.
+  isp_risk: >-
+    Real on home connections. Third-party proxy traffic leaves under your
+    residential IP, which many consumer ISP agreements disallow and can affect
+    IP reputation.
+  account_rules: >-
+    1 client per residential IP (non-residential IPs are rejected). Terms
+    require a device and connection you own or are authorized to use, and allow
+    withholding earnings tied to fraud or prohibited activity.
+
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
