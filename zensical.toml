@@ -95,6 +95,7 @@ nav = [
         ] },
       { DePIN = [
           { "Anyone Protocol" = "guides/anyone-protocol.md" },
+          { "Blockcast (BEACON)" = "guides/blockcast.md" },
           { "BlockMesh (Perceptron Network)" = "guides/blockmesh.md" },
           { "Dawn Internet" = "guides/dawn.md" },
           { "Deeper Network" = "guides/deeper-network.md" },
@@ -128,11 +129,13 @@ nav = [
       { Storage = [
           { "Sia (hostd)" = "guides/sia-hostd.md" },
           { Storj = "guides/storj.md" },
+          { "Swarm (Bee)" = "guides/swarm-bee.md" },
         ] },
       { Mining = [
           { "2Miners ETC" = "guides/2miners-etc.md" },
           { "HeroMiners Kaspa" = "guides/herominers-kas.md" },
           { "Kryptex Pool (Ergo)" = "guides/kryptex-ergo.md" },
+          { "Kryptex Pool (Monero)" = "guides/kryptex-xmr.md" },
           { "Kryptex Pool (Pearl)" = "guides/kryptex-pearl.md" },
           { "Kryptex Pool (Quai)" = "guides/kryptex-quai.md" },
           { "Kryptex Pool (Quantus)" = "guides/kryptex-quantus.md" },
@@ -157,6 +160,7 @@ nav = [
       { "Custom services" = "custom-services.md" },
       { "Proxied copies" = "proxies.md" },
       { "GPU services" = "gpu.md" },
+      { "Livepeer Open Pool (guide only)" = "guides/livepeer-open-pool.md" },
       { "App image updates" = "image-updates.md" },
     ] },
   { Security = [

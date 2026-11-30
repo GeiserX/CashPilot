@@ -59,7 +59,7 @@ CATEGORY_TITLES = [
 ]
 
 #: Guides under docs/guides/ that are not service guides and must be left alone.
-NON_SERVICE_GUIDES = {"index", "prometheus-metrics"}
+NON_SERVICE_GUIDES = {"index", "prometheus-metrics", "livepeer-open-pool"}
 
 
 def load_services() -> list[dict]:
@@ -176,6 +176,7 @@ def render_index(services: list[dict]) -> str:
         "## Not a service guide",
         "",
         "- [Prometheus metrics](prometheus-metrics.md) — what CashPilot exports for scraping.",
+        "- [Livepeer Open Pool](livepeer-open-pool.md) — guide only; why CashPilot does not deploy it as a catalog container.",
         "",
     ]
     return "\n".join(out)

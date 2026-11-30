@@ -154,6 +154,54 @@ bitping.rating.pros.0.text:
 bitping.rating.pros.1.text:
   text: "Voor een opname is alleen een Solana-adres nodig dat je in de aanvraag typt."
   source: "57f0e1d81433"
+blockcast.description:
+  text: "Blockcast BEACON is een node voor telemetrie en bereikbaarheid met alleen uitgaand verkeer, voor het broadcast-CDN-netwerk van Blockcast. Hij verdient alleen punten: volgens de documentatie van Blockcast komen het verdienen en bijhouden van beloningen binnenkort, en er is nog geen token gelanceerd. CashPilot vermeldt alleen BEACON (nooit RELAY, dat een stake en de inkomende poorten 53, 80, 443 en 2268 vereist, wat de LAN-afscherming breekt). CashPilot rolt Blockcast niet zelf uit, omdat de officiële Docker Compose-stack /var/run/docker.sock als root koppelt om naastliggende containers te starten. Dat botst met de beveiligingsbasis van CashPilot met de socket-proxy."
+  source: "90939cf8addf"
+blockcast.short_description:
+  text: "DePIN-beacon-node met alleen uitgaand verkeer (alleen punten, zelf beheerd; geen RELAY)"
+  source: "279a5545f4bc"
+blockcast.payment.minimum_payout:
+  text: "Alleen punten (nog geen token)"
+  source: "9be47fd6f0a1"
+blockcast.payment.frequency:
+  text: "Alleen punten (beloningen volgen binnenkort)"
+  source: "9ae6dd78f204"
+blockcast.cashout.notes:
+  text: "Blockcast BEACON verdient voorlopig alleen punten. De documentatie zegt \"Earning and Tracking Rewards: Coming Soon\" en er is nog geen token gelanceerd."
+  source: "97cebd9c3e44"
+blockcast.payout.notes:
+  text: "Er is nog geen token of manier om uit te betalen. Beloningen gaan punten opbouwen zodra de geregistreerde BEACON 24 uur online is."
+  source: "28caaa574671"
+blockcast.requirements.note:
+  text: "Alleen BEACON (alleen uitgaand, geen inkomende poorten; zet de RELAY-modus NOOIT aan). Zelf beheerd via Blockcast/beacon-docker-compose, omdat blockcastd /var/run/docker.sock als root koppelt om beacond en control-proxy te starten. Dat botst met de basis van CashPilot voor containers zonder privileges. Vereist een eenmalige registratie in de browser met de Hardware ID en de Challenge Key van `blockcastd init`."
+  source: "695e731cfe82"
+blockcast.disclosure.sells:
+  text: "Signalen over netwerkbereikbaarheid en CDN-telemetrie (alleen in BEACON-modus)."
+  source: "b4d93bb03f41"
+blockcast.disclosure.third_party_traffic:
+  text: "Nee. BEACON is een node met alleen uitgaand verkeer die netwerktelemetrie en bereikbaarheid meldt; hij stuurt geen webverkeer van derden via je IP. Zet de RELAY-modus van Blockcast nooit aan op een thuisnetwerk."
+  source: "bf2e250b93cc"
+blockcast.disclosure.data_collected:
+  text: "De Hardware ID van de node, de registratie van de Challenge Key, het openbare IP-adres en telemetrie van uitgaande netwerkmetingen die naar de controller van Blockcast gaat."
+  source: "63f1381448da"
+blockcast.disclosure.isp_risk:
+  text: "Laag in de modus met alleen BEACON (alleen uitgaand, geen inkomende poorten). De RELAY-modus opent de poorten 53, 80, 443 en 2268 en levert CDN-verkeer, dus CashPilot weigert die."
+  source: "7ddb7b883bf9"
+blockcast.disclosure.account_rules:
+  text: "Registreer elke BEACON op app.blockcast.network met de Hardware ID en de Challenge Key die `blockcastd init` toont. Punten beginnen na 24 uur online."
+  source: "51c8a4248e24"
+blockcast.rating.cons.0.text:
+  text: "Blockcast BEACON verdient voorlopig alleen punten, zonder gelanceerde token of schema voor uitbetaling in geld."
+  source: "7261ab3c37ed"
+blockcast.rating.cons.1.text:
+  text: "Punten hebben geen vaste geldwaarde en de beloningen staan nog steeds als binnenkort vermeld."
+  source: "b0d50767014e"
+blockcast.rating.cons.2.text:
+  text: "CashPilot rolt Blockcast niet zelf uit, omdat de officiële Compose-stack /var/run/docker.sock als root koppelt om naastliggende containers te beheren."
+  source: "7f27127716ea"
+blockcast.rating.cons.3.text:
+  text: "BEACON is gedocumenteerd als telemetrie met alleen uitgaand verkeer, maar de volledige telemetrie-inhoud en de controle van klanten worden niet beschreven."
+  source: "f7e4158dc715"
 bytebenefit.description:
   text: "Bytebenefit is een dienst voor het delen van bandbreedte die uitbetaalt via PayPal en Stripe. Er is geen officiële Docker-image; de Windows-desktopapp en de Android-app zijn de clients. De dienst staat op bytebenefit.io -- het oude domein bytebenefit.com is opgegeven en staat geparkeerd op een marktplaats, en daarom werd de dienst hier ooit als dood gemarkeerd.\n"
   source: "bd969b0c277e"
@@ -2305,6 +2353,123 @@ supportxmr.rating.cons.0.text:
 supportxmr.rating.cons.1.text:
   text: "CashPilot draait geen miner voor SupportXMR: je laat je eigen miner naar de pool wijzen, en CashPilot leest alleen het saldo uit."
   source: "dfddab40ccc1"
+swarm-bee.description:
+  text: "Swarm is een gedecentraliseerd netwerk voor opslag en contentdistributie op Gnosis Chain. Draai de officiële volledige Bee-node van Ethereum Swarm om versleutelde chunks op te slaan en mee te doen aan de herverdelingsrondes voor opslag, in ruil voor xBZZ-beloningen. Voordat de node kan verdienen, moet je een RPC-endpoint voor Gnosis Chain opgeven en minstens 10 xBZZ staken (niet terugbetaalbaar), plus een beetje xDAI voor gas. In het State of the Network-rapport van Swarm van juli 2026 verdienden actieve nodes met stake gemiddeld 11.14 xBZZ per maand (minder dan $1/maand tegen de waargenomen prijzen)."
+  source: "4fc94f40c93d"
+swarm-bee.short_description:
+  text: "Ethereum Swarm Bee-opslagnode: officieel Docker-image, verdien xBZZ op Gnosis Chain"
+  source: "c9850d1746b0"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.label:
+  text: "RPC-endpoint voor Gnosis Chain"
+  source: "45da6071f485"
+swarm-bee.docker.env.BEE_PASSWORD.label:
+  text: "Wachtwoord van de keystore"
+  source: "dec1732491b1"
+swarm-bee.docker.env.BEE_FULL_NODE.label:
+  text: "Modus volledige node"
+  source: "30c9b3244cf6"
+swarm-bee.docker.env.BEE_MAINNET.label:
+  text: "Mainnet"
+  source: "23b4803f3d70"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.label:
+  text: "SWAP-boekhouding inschakelen"
+  source: "069c6a09a753"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.label:
+  text: "Opslagbeloningen inschakelen"
+  source: "0ea4c74564b1"
+swarm-bee.docker.env.BEE_API_ADDR.label:
+  text: "Luisteradres van de HTTP-API"
+  source: "1594eb8f85e6"
+swarm-bee.docker.env.BEE_NAT_ADDR.label:
+  text: "Openbaar NAT-adres (optioneel)"
+  source: "afefefcbc758"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
+  text: "HTTPS- of WSS-RPC-URL voor Gnosis Chain (je eigen Gnosis-node of een RPC-aanbieder). Nodig voor de stake en de opslagbeloningen."
+  source: "233b926182a9"
+swarm-bee.docker.env.BEE_PASSWORD.description:
+  text: "Wachtwoordzin die de lokale Gnosis Chain-keystore van de Bee-node in /home/bee/.bee versleutelt. Bewaar een back-up; ben je hem kwijt, dan zitten de sleutels van de node op slot."
+  source: "2af96f3f0a9e"
+swarm-bee.docker.env.BEE_FULL_NODE.description:
+  text: "Draai als volledige node zodat hij xBZZ kan staken en mee kan doen aan de herverdelingsrondes voor opslag."
+  source: "52696b069f5b"
+swarm-bee.docker.env.BEE_MAINNET.description:
+  text: "Verbind met het Swarm-mainnet op Gnosis Chain."
+  source: "a79c85b11fed"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.description:
+  text: "Schakel de SWAP-chequebookboekhouding op Gnosis Chain in."
+  source: "9d542adb1cb7"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.description:
+  text: "Doe mee aan de herverdelingsrondes voor opslag van Swarm (vereist een stake van 10 xBZZ)."
+  source: "e914607b45f5"
+swarm-bee.docker.env.BEE_API_ADDR.description:
+  text: "Luistert op alle interfaces van de container. De gepubliceerde poort is beperkt tot de loopback van de host. Andere containers in hetzelfde Docker-netwerk kunnen deze API bereiken, die de stake en de chequebookopnames bestuurt."
+  source: "ef2d1c39aa9a"
+swarm-bee.docker.env.BEE_NAT_ADDR.description:
+  text: "Optioneel openbaar IP:1634 als je router geen automatische NAT-detectie ondersteunt."
+  source: "f18cb2f332bb"
+swarm-bee.docker.setup:
+  text: "Lees na het uitrollen het Gnosis Chain-adres van de node uit de opstartlogboeken of de lokale API (http://127.0.0.1:1633/addresses via een SSH-tunnel), stort er minstens 10 xBZZ (niet-terugbetaalbare stake) en een beetje xDAI voor gas op, en dien de stake daarna in via de lokale Bee-API."
+  source: "260f392e0062"
+swarm-bee.docker.critical_volumes.0.holds:
+  text: "De versleutelde Ethereum/Gnosis-keystore van de node, de chequebookstatus en de lokale chunkopslag. Wie de keystore kwijtraakt, verliest de toegang tot de wallet van de node, het chequebook en de gestakete xBZZ."
+  source: "52ff04353a3b"
+swarm-bee.earnings.notes:
+  text: "In het State of the Network-rapport van Swarm van juli 2026 verdienden actieve nodes met stake gemiddeld 11.14 xBZZ per maand (minder dan $1/maand tegen de waargenomen prijzen). Beloningen worden gewonnen in kansgebaseerde herverdelingsrondes voor opslag en vereisen een niet-terugbetaalbare stake van 10 xBZZ."
+  source: "316aa61783bc"
+swarm-bee.payment.frequency:
+  text: "Op aanvraag (herverdelingsrondes)"
+  source: "2c4965eaa578"
+swarm-bee.cashout.notes:
+  text: "Beloningen bouwen zich op in xBZZ op Gnosis Chain, op het adres en in het chequebook van je node. Neem ze op via de lokale Bee-HTTP-API over een SSH-tunnel en wissel of verkoop ze op een platform dat Gnosis ondersteunt."
+  source: "2a62326d31c7"
+swarm-bee.payout.notes:
+  text: "De node verdient xBZZ op Gnosis Chain in herverdelingsrondes voor opslag. De stake van 10 xBZZ wordt niet terugbetaald."
+  source: "5ed4b7ff633d"
+swarm-bee.requirements.note:
+  text: "Vereist een RPC-endpoint voor Gnosis Chain, een niet-terugbetaalbare stake van 10 xBZZ plus xDAI voor gas op Gnosis Chain, en TCP/UDP-poort 1634 bereikbaar vanaf internet."
+  source: "5974616f0633"
+swarm-bee.requirements.min_storage:
+  text: "64GB"
+  source: "59a102466e9d"
+swarm-bee.disclosure.sells:
+  text: "Schijfruimte en bandbreedte voor de gedecentraliseerde chunkopslag van Swarm."
+  source: "69076864ac29"
+swarm-bee.disclosure.third_party_traffic:
+  text: "Nee. Peers slaan versleutelde Swarm-chunks op en halen ze op; derden sturen geen willekeurig webverkeer via je IP."
+  source: "c7b03b0c35ca"
+swarm-bee.disclosure.data_collected:
+  text: "Het overlay-adres van je node, het Gnosis Chain-adres en het openbare IP:1634 die aan het P2P-netwerk van Swarm worden bekendgemaakt."
+  source: "031dc14916ba"
+swarm-bee.disclosure.isp_risk:
+  text: "Aanhoudend P2P-verkeer voor opslag en chunksynchronisatie, vergelijkbaar met andere gedecentraliseerde opslagnodes; er wordt geen geanonimiseerd webverkeer van derden aan jou toegeschreven."
+  source: "b7b6499a45ab"
+swarm-bee.disclosure.account_rules:
+  text: "Zonder toestemming: geen aanmelding of account. Volledige nodes moeten een niet-terugbetaalbare stake van 10 xBZZ op Gnosis Chain vastzetten om mee te doen aan opslagbeloningen; bij protocolschendingen worden stakes bevroren of gekort."
+  source: "ee3ab4ea9b2d"
+swarm-bee.rating.cons.0.text:
+  text: "Vereist een niet-terugbetaalbare stake van 10 xBZZ plus xDAI voor gas op Gnosis Chain, en betaalt alleen in xBZZ."
+  source: "97f78e741fbb"
+swarm-bee.rating.cons.1.text:
+  text: "De stake van 10 xBZZ kan na het vastzetten niet meer worden opgenomen, en protocolschendingen kunnen beloningen bevriezen of korten."
+  source: "7dde48c65b88"
+swarm-bee.rating.cons.2.text:
+  text: "Actieve nodes met stake verdienden in juli 2026 gemiddeld 11.14 xBZZ per maand, minder dan $1/maand tegen de waargenomen prijzen."
+  source: "eac6428c7f6b"
+swarm-bee.rating.cons.3.text:
+  text: "Op Swarm kan iedereen zonder toestemming uploaden; nodes slaan versleutelde chunks op zonder de uploaders te controleren."
+  source: "230a0412e3df"
+swarm-bee.rating.pros.0.text:
+  text: "Ethereum Swarm publiceert officiële multi-arch Docker-images (amd64, arm64, arm/v7) voor Bee."
+  source: "b05938966a22"
+swarm-bee.rating.pros.1.text:
+  text: "Bee is open source onder de BSD-3-Clause-licentie."
+  source: "4025f5a66041"
+swarm-bee.rating.pros.2.text:
+  text: "Node zonder toestemming, zonder aanmelding, account of identiteitscontrole."
+  source: "83bfca4a6656"
+swarm-bee.rating.pros.3.text:
+  text: "Sinds 2020 openlijk ontwikkeld door de Swarm Foundation."
+  source: "48bc1f309888"
 teneo.description:
   text: "Teneo Protocol geeft AI-agents toegang tot het live web via een netwerk van Beacons. De Teneo Beacon is de eigen app van Teneo voor Android, iOS, macOS, Windows en Linux, met een opdrachtregelversie voor servers en een Raspberry Pi. Hij deelt je ongebruikte bandbreedte nadat je het toestemmingsscherm hebt geaccepteerd, en verdient Teneo Protocol Points en Fragments zolang hij online is. Fragments tellen mee voor seizoensgebonden trekkingen die in USDC worden uitbetaald (de Beacon Drop). Volgens Teneo verdient de Beacon twee keer zoveel punten als de oudere browserextensie. Per internetverbinding verdient één Beacon. Andere apparaten op dezelfde verbinding staan stand-by. Meld je aan in de Expedition Hub met de verwijzingslink of code PSA3BHPJ en log daarna in op de Beacon.\n"
   source: "99fa3c58ed09"
@@ -3016,6 +3181,84 @@ kryptex-xelis.rating.pros.0.text:
 kryptex-xelis.rating.pros.1.text:
   text: "SRBMiner-Multi gebruikt een gepubliceerd TLS-eindpunt om Xelis-shares naar Kryptex Pool te sturen."
   source: "c9aebb425a50"
+kryptex-xmr.description:
+  text: "Mine Monero (XMR) met je CPU via XMRig, gericht op Kryptex Pool. Als je mint met het e-mailadres van je Kryptex-account, gaan de beloningen naar je Kryptex-saldo en kun je vanaf $1 uitbetalen in BTC, USDT of cadeaukaarten (of XMR minen met een poolminimum van 0.01 XMR). XMRig besteedt 1% van de hashtijd aan zijn ontwikkelaars, en Kryptex Pool rekent een PPS+-poolfee van 1%. CashPilot houdt unMineable als standaardoptie voor CPU-mining (0.75% platformfee met de doorverwijzingscode van CashPilot). Stroom kan meer kosten dan je verdient."
+  source: "471959561ae7"
+kryptex-xmr.short_description:
+  text: "Mine Monero op je CPU met XMRig, gericht op Kryptex Pool"
+  source: "cd1de529ff59"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.label:
+  text: "E-mailadres van het Kryptex-account"
+  source: "5859b93a0ff5"
+kryptex-xmr.docker.env.WORKER_NAME.label:
+  text: "Workernaam"
+  source: "73f1a739a9a5"
+kryptex-xmr.docker.env.CPU_PERCENT.label:
+  text: "Max. CPU-threads (%)"
+  source: "be64e751afbf"
+kryptex-xmr.docker.env.RANDOMX_MODE.label:
+  text: "RandomX-modus"
+  source: "bbfb4f45c178"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.description:
+  text: "Het geverifieerde e-mailadres van je Kryptex-account."
+  source: "3809c99ec5ff"
+kryptex-xmr.docker.env.WORKER_NAME.description:
+  text: "Geef elke machine een eigen naam in je Kryptex-account."
+  source: "277ed1b0adb3"
+kryptex-xmr.earnings.notes:
+  text: "Bruto schatting vóór stroomkosten. CPU-beloningen voor RandomX hangen af van je hashrate, de XMR-prijs en de moeilijkheid van het netwerk. Stroom kan meer kosten dan de verdiende XMR."
+  source: "e4b96b6281c3"
+kryptex-xmr.payment.minimum_payout:
+  text: "0.00001 BTC via Lightning (andere methoden verschillen)"
+  source: "134616d8ae98"
+kryptex-xmr.payment.frequency:
+  text: "Op aanvraag"
+  source: "be820103712e"
+kryptex-xmr.cashout.notes:
+  text: "Als je mint met je Kryptex-e-mailadres, bouwen de beloningen zich op in je Kryptex-account. Het minimum voor BTC via Lightning is 0.00001 BTC. On-chain BTC, USDT en cadeaukaarten hebben eigen kosten en minimums. Directe XMR-uitbetalingen van de pool beginnen bij 0.01 XMR."
+  source: "f23be06b6c1f"
+kryptex-xmr.payout.notes:
+  text: "Kryptex houdt het opgebouwde saldo in je account tot je een uitbetaling aanvraagt."
+  source: "38441040cc60"
+kryptex-xmr.referral.bonus.referrer:
+  text: "Tot 20% van de poolfee van Kryptex van doorverwezen gebruikers"
+  source: "cf1d22adc70a"
+kryptex-xmr.requirements.hosting_note:
+  text: "Deze machine meldt een hostingverbinding. Controleer de voorwaarden van je aanbieder voordat je gaat minen. Sommige aanbieders, waaronder Hetzner Cloud, verbieden het. Controleer je werkelijke stroomkosten voordat je op een winstschatting vertrouwt."
+  source: "8896f33e3cc8"
+kryptex-xmr.mining.pool_fee_note:
+  text: "XMRig gebruikt een ontwikkelaarsfee van de miner van 1%. Kryptex Pool rekent daarnaast een PPS+-poolfee van 1% (1% bij SOLO). De minimale uitbetaling is 0.01 XMR direct, of vanaf $1 via opnames van het Kryptex-account (BTC, USDT of cadeaukaarten; kosten verschillen per methode). unMineable blijft de standaard-CPU-optie van CashPilot, met 0.75% platformfee met de doorverwijzingscode van CashPilot."
+  source: "0d34da44c21a"
+kryptex-xmr.disclosure.sells:
+  text: "rekenkracht"
+  source: "b04a12f6483e"
+kryptex-xmr.disclosure.third_party_traffic:
+  text: "Nee. XMRig levert miningwerk aan Kryptex Pool."
+  source: "b9355a811d73"
+kryptex-xmr.disclosure.data_collected:
+  text: "Kryptex ziet het e-mailadres van je account, de workernaam, de hashrate en het IP-adres."
+  source: "0a932e1163a6"
+kryptex-xmr.disclosure.isp_risk:
+  text: "Sommige netwerken en DNS-resolvers blokkeren verbindingen met miningpools."
+  source: "6e2ea365730d"
+kryptex-xmr.disclosure.account_rules:
+  text: "Verifieer het e-mailadres van je Kryptex-account voordat je ernaar mint."
+  source: "1990183a5b00"
+kryptex-xmr.rating.cons.0.text:
+  text: "Kryptex kan inactieve accounts na zes maanden opschorten en na een jaar verwijderen."
+  source: "1a40d04b07ad"
+kryptex-xmr.rating.cons.1.text:
+  text: "Kryptex Pool rekent een PPS+-fee van 1% bovenop de ontwikkelaarsfee van 1% van XMRig, en de opnamekosten verschillen per methode."
+  source: "1fbb0e9f0863"
+kryptex-xmr.rating.cons.2.text:
+  text: "De extra stroom die CPU-mining verbruikt, kan meer kosten dan de verdiende XMR."
+  source: "b9e573d31feb"
+kryptex-xmr.rating.pros.0.text:
+  text: "XMRig is open source en CashPilot draait een vastgezette, ondertekende upstream-release."
+  source: "988296f3388f"
+kryptex-xmr.rating.pros.1.text:
+  text: "De miner stuurt hashes naar het gepubliceerde endpoint van Kryptex Pool en stuurt geen verkeer van anderen door."
+  source: "9f0da232d6c8"
 kryptex-quai.description:
   text: "Mine Quai met SRBMiner-Multi op één NVIDIA-GPU. Kryptex Pool zet Quai nog niet om in Bitcoin, dus je mint naar je eigen Quai-wallet en de pool betaalt daar uit."
   source: "ab50cd0e5b11"

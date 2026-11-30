@@ -154,6 +154,54 @@ bitping.rating.pros.0.text:
 bitping.rating.pros.1.text:
   text: "Một lần rút chỉ cần một địa chỉ Solana nhập vào yêu cầu."
   source: "57f0e1d81433"
+blockcast.description:
+  text: "Blockcast BEACON là nút đo từ xa và kiểm tra khả năng truy cập, chỉ dùng kết nối đi ra, cho mạng CDN phát sóng của Blockcast. Nút này chỉ kiếm điểm: tài liệu của Blockcast nói việc kiếm và theo dõi phần thưởng sắp ra mắt và chưa có token nào được phát hành. CashPilot chỉ liệt kê BEACON (không bao giờ RELAY, vì RELAY cần stake và các cổng vào 53, 80, 443 và 2268, làm hỏng hàng rào LAN). CashPilot không triển khai Blockcast trực tiếp vì stack Docker Compose chính thức của nó gắn /var/run/docker.sock với quyền root để khởi chạy các container anh em, điều này mâu thuẫn với nền tảng bảo mật proxy socket của CashPilot."
+  source: "90939cf8addf"
+blockcast.short_description:
+  text: "Nút beacon DePIN chỉ kết nối đi ra (chỉ điểm, tự quản lý; không có RELAY)"
+  source: "279a5545f4bc"
+blockcast.payment.minimum_payout:
+  text: "Chỉ điểm (chưa có token)"
+  source: "9be47fd6f0a1"
+blockcast.payment.frequency:
+  text: "Chỉ điểm (phần thưởng sắp có)"
+  source: "9ae6dd78f204"
+blockcast.cashout.notes:
+  text: "Blockcast BEACON hiện chỉ kiếm điểm. Tài liệu của nó ghi \"Earning and Tracking Rewards: Coming Soon\" và chưa có token nào được phát hành."
+  source: "97cebd9c3e44"
+blockcast.payout.notes:
+  text: "Chưa có token hay cách rút tiền nào được ra mắt. Phần thưởng bắt đầu tích điểm sau khi BEACON đã đăng ký trực tuyến đủ 24 giờ."
+  source: "28caaa574671"
+blockcast.requirements.note:
+  text: "Chỉ BEACON (chỉ kết nối đi ra, không có cổng vào; KHÔNG BAO GIỜ bật chế độ RELAY). Tự quản lý qua Blockcast/beacon-docker-compose vì blockcastd gắn /var/run/docker.sock với quyền root để chạy beacond và control-proxy, điều này mâu thuẫn với nền tảng container không đặc quyền của CashPilot. Cần đăng ký một lần trên trình duyệt bằng Hardware ID và Challenge Key do `blockcastd init` in ra."
+  source: "695e731cfe82"
+blockcast.disclosure.sells:
+  text: "Tín hiệu khả năng truy cập mạng và dữ liệu đo từ xa của CDN (chỉ chế độ BEACON)."
+  source: "b4d93bb03f41"
+blockcast.disclosure.third_party_traffic:
+  text: "Không. BEACON là nút chỉ kết nối đi ra, báo cáo dữ liệu đo và khả năng truy cập mạng; nó không chuyển lưu lượng web của bên thứ ba qua IP của bạn. Không bao giờ bật chế độ RELAY của Blockcast trên mạng gia đình."
+  source: "bf2e250b93cc"
+blockcast.disclosure.data_collected:
+  text: "Hardware ID của nút, việc đăng ký Challenge Key, địa chỉ IP công khai và dữ liệu đo mạng đi ra được gửi đến bộ điều khiển của Blockcast."
+  source: "63f1381448da"
+blockcast.disclosure.isp_risk:
+  text: "Thấp ở chế độ chỉ BEACON (chỉ kết nối đi ra, không có cổng vào). Chế độ RELAY mở các cổng 53, 80, 443 và 2268 và phục vụ lưu lượng CDN, nên CashPilot từ chối nó."
+  source: "7ddb7b883bf9"
+blockcast.disclosure.account_rules:
+  text: "Đăng ký từng BEACON tại app.blockcast.network bằng Hardware ID và Challenge Key do `blockcastd init` in ra. Điểm bắt đầu tính sau 24 giờ trực tuyến."
+  source: "51c8a4248e24"
+blockcast.rating.cons.0.text:
+  text: "Blockcast BEACON hiện chỉ kiếm điểm, chưa có token phát hành hay lịch trả tiền mặt."
+  source: "7261ab3c37ed"
+blockcast.rating.cons.1.text:
+  text: "Điểm không có giá trị tiền tệ cố định và phần thưởng vẫn được ghi là sắp có."
+  source: "b0d50767014e"
+blockcast.rating.cons.2.text:
+  text: "CashPilot không triển khai Blockcast trực tiếp vì stack Compose chính thức gắn /var/run/docker.sock với quyền root để quản lý các container anh em."
+  source: "7f27127716ea"
+blockcast.rating.cons.3.text:
+  text: "BEACON được mô tả là dữ liệu đo chỉ đi ra, nhưng nội dung đo đầy đủ và việc kiểm tra khách hàng không được nêu chi tiết."
+  source: "f7e4158dc715"
 bytebenefit.description:
   text: "Bytebenefit là dịch vụ chia sẻ băng thông trả tiền qua PayPal và Stripe. Không có image Docker chính thức; ứng dụng desktop Windows và ứng dụng Android là các client. Dịch vụ nằm tại bytebenefit.io -- tên miền cũ bytebenefit.com đã bị bỏ và đang được rao bán trên một chợ tên miền, đó là lý do nó từng bị đánh dấu là đã ngừng ở đây.\n"
   source: "bd969b0c277e"
@@ -2305,6 +2353,123 @@ supportxmr.rating.cons.0.text:
 supportxmr.rating.cons.1.text:
   text: "CashPilot không chạy máy đào cho SupportXMR: bạn tự trỏ máy đào của mình tới pool, và CashPilot chỉ đọc số dư."
   source: "dfddab40ccc1"
+swarm-bee.description:
+  text: "Swarm là mạng lưu trữ và phân phối nội dung phi tập trung trên Gnosis Chain. Chạy nút đầy đủ Bee chính thức của Ethereum Swarm để lưu các mảnh dữ liệu đã mã hóa và tham gia các vòng phân phối lại lưu trữ để nhận thưởng xBZZ. Bạn phải cung cấp endpoint RPC của Gnosis Chain và stake ít nhất 10 xBZZ (không hoàn lại) cùng một ít xDAI làm gas trước khi nút có thể kiếm tiền. Trong báo cáo State of the Network tháng 7/2026 của Swarm, các nút đang stake kiếm trung bình 11.14 xBZZ mỗi tháng (dưới $1/tháng theo giá ghi nhận)."
+  source: "4fc94f40c93d"
+swarm-bee.short_description:
+  text: "Nút lưu trữ Ethereum Swarm Bee: image Docker chính thức, kiếm xBZZ trên Gnosis Chain"
+  source: "c9850d1746b0"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.label:
+  text: "Endpoint RPC của Gnosis Chain"
+  source: "45da6071f485"
+swarm-bee.docker.env.BEE_PASSWORD.label:
+  text: "Mật khẩu keystore"
+  source: "dec1732491b1"
+swarm-bee.docker.env.BEE_FULL_NODE.label:
+  text: "Chế độ nút đầy đủ"
+  source: "30c9b3244cf6"
+swarm-bee.docker.env.BEE_MAINNET.label:
+  text: "Mainnet"
+  source: "23b4803f3d70"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.label:
+  text: "Bật kế toán SWAP"
+  source: "069c6a09a753"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.label:
+  text: "Bật ưu đãi lưu trữ"
+  source: "0ea4c74564b1"
+swarm-bee.docker.env.BEE_API_ADDR.label:
+  text: "Địa chỉ lắng nghe của HTTP API"
+  source: "1594eb8f85e6"
+swarm-bee.docker.env.BEE_NAT_ADDR.label:
+  text: "Địa chỉ NAT công khai (tùy chọn)"
+  source: "afefefcbc758"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
+  text: "URL RPC HTTPS hoặc WSS cho Gnosis Chain (nút Gnosis của bạn hoặc một nhà cung cấp RPC). Bắt buộc cho stake và ưu đãi lưu trữ."
+  source: "233b926182a9"
+swarm-bee.docker.env.BEE_PASSWORD.description:
+  text: "Cụm mật khẩu mã hóa keystore Gnosis Chain cục bộ của nút Bee trong /home/bee/.bee. Hãy giữ bản sao lưu; nếu mất, khóa của nút sẽ bị khóa chặt."
+  source: "2af96f3f0a9e"
+swarm-bee.docker.env.BEE_FULL_NODE.description:
+  text: "Chạy dưới dạng nút đầy đủ để nút có thể stake xBZZ và tham gia các vòng phân phối lại lưu trữ."
+  source: "52696b069f5b"
+swarm-bee.docker.env.BEE_MAINNET.description:
+  text: "Kết nối với mainnet của Swarm trên Gnosis Chain."
+  source: "a79c85b11fed"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.description:
+  text: "Bật kế toán chequebook SWAP trên Gnosis Chain."
+  source: "9d542adb1cb7"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.description:
+  text: "Tham gia các vòng phân phối lại lưu trữ của Swarm (cần stake 10 xBZZ)."
+  source: "e914607b45f5"
+swarm-bee.docker.env.BEE_API_ADDR.description:
+  text: "Lắng nghe trên mọi giao diện của container. Cổng công bố chỉ giới hạn ở loopback của máy chủ. Các container khác cùng mạng Docker có thể truy cập API này, API điều khiển stake và việc rút tiền từ chequebook."
+  source: "ef2d1c39aa9a"
+swarm-bee.docker.env.BEE_NAT_ADDR.description:
+  text: "IP:1634 công khai tùy chọn nếu router của bạn không hỗ trợ tự động phát hiện NAT."
+  source: "f18cb2f332bb"
+swarm-bee.docker.setup:
+  text: "Sau khi triển khai, đọc địa chỉ Gnosis Chain của nút trong nhật ký khởi động hoặc API cục bộ (http://127.0.0.1:1633/addresses qua đường hầm SSH), nạp vào đó ít nhất 10 xBZZ (stake không hoàn lại) và một ít xDAI làm gas, rồi gửi stake qua API Bee cục bộ."
+  source: "260f392e0062"
+swarm-bee.docker.critical_volumes.0.holds:
+  text: "Keystore Ethereum/Gnosis đã mã hóa của nút, trạng thái chequebook và kho mảnh dữ liệu cục bộ. Mất keystore là mất quyền truy cập ví của nút, chequebook và số xBZZ đã stake."
+  source: "52ff04353a3b"
+swarm-bee.earnings.notes:
+  text: "Trong báo cáo State of the Network tháng 7/2026 của Swarm, các nút đang stake kiếm trung bình 11.14 xBZZ mỗi tháng (dưới $1/tháng theo giá ghi nhận). Phần thưởng có được qua các vòng phân phối lại lưu trữ mang tính xác suất và cần stake không hoàn lại 10 xBZZ."
+  source: "316aa61783bc"
+swarm-bee.payment.frequency:
+  text: "Theo yêu cầu (các vòng phân phối lại)"
+  source: "2c4965eaa578"
+swarm-bee.cashout.notes:
+  text: "Phần thưởng tích lũy bằng xBZZ trên Gnosis Chain vào địa chỉ và chequebook của nút. Rút qua HTTP API Bee cục bộ bằng đường hầm SSH, rồi hoán đổi hoặc bán trên nền tảng tương thích Gnosis."
+  source: "2a62326d31c7"
+swarm-bee.payout.notes:
+  text: "Nút kiếm xBZZ trên Gnosis Chain trong các vòng phân phối lại lưu trữ. Khoản stake 10 xBZZ không được hoàn lại."
+  source: "5ed4b7ff633d"
+swarm-bee.requirements.note:
+  text: "Cần endpoint RPC của Gnosis Chain, stake không hoàn lại 10 xBZZ cùng xDAI làm gas trên Gnosis Chain, và cổng TCP/UDP 1634 truy cập được từ internet."
+  source: "5974616f0633"
+swarm-bee.requirements.min_storage:
+  text: "64GB"
+  source: "59a102466e9d"
+swarm-bee.disclosure.sells:
+  text: "Dung lượng đĩa và băng thông cho kho mảnh dữ liệu phi tập trung của Swarm."
+  source: "69076864ac29"
+swarm-bee.disclosure.third_party_traffic:
+  text: "Không. Các peer lưu và lấy các mảnh Swarm đã mã hóa; bên thứ ba không chuyển lưu lượng web tùy ý qua IP của bạn."
+  source: "c7b03b0c35ca"
+swarm-bee.disclosure.data_collected:
+  text: "Địa chỉ overlay của nút, địa chỉ Gnosis Chain và IP:1634 công khai được thông báo tới mạng P2P của Swarm."
+  source: "031dc14916ba"
+swarm-bee.disclosure.isp_risk:
+  text: "Lưu lượng P2P lưu trữ và đồng bộ mảnh dữ liệu liên tục, tương tự các nút lưu trữ phi tập trung khác; không có lưu lượng web ẩn danh của bên thứ ba nào bị quy cho bạn."
+  source: "b7b6499a45ab"
+swarm-bee.disclosure.account_rules:
+  text: "Không cần cấp phép: không đăng ký, không tài khoản. Nút đầy đủ phải khóa stake không hoàn lại 10 xBZZ trên Gnosis Chain để tham gia ưu đãi lưu trữ; stake bị đóng băng hoặc cắt giảm khi vi phạm giao thức."
+  source: "ee3ab4ea9b2d"
+swarm-bee.rating.cons.0.text:
+  text: "Cần stake không hoàn lại 10 xBZZ cùng gas xDAI trên Gnosis Chain, và chỉ trả bằng xBZZ."
+  source: "97f78e741fbb"
+swarm-bee.rating.cons.1.text:
+  text: "Khoản stake 10 xBZZ không thể rút sau khi khóa, và vi phạm giao thức có thể đóng băng hoặc cắt giảm phần thưởng."
+  source: "7dde48c65b88"
+swarm-bee.rating.cons.2.text:
+  text: "Các nút đang stake kiếm trung bình 11.14 xBZZ mỗi tháng vào tháng 7/2026, dưới $1/tháng theo giá ghi nhận."
+  source: "eac6428c7f6b"
+swarm-bee.rating.cons.3.text:
+  text: "Trên Swarm ai cũng có thể tải lên mà không cần cấp phép; các nút lưu mảnh dữ liệu mã hóa mà không kiểm tra người tải lên."
+  source: "230a0412e3df"
+swarm-bee.rating.pros.0.text:
+  text: "Ethereum Swarm phát hành image Docker chính thức đa kiến trúc (amd64, arm64, arm/v7) cho Bee."
+  source: "b05938966a22"
+swarm-bee.rating.pros.1.text:
+  text: "Bee là mã nguồn mở theo giấy phép BSD-3-Clause."
+  source: "4025f5a66041"
+swarm-bee.rating.pros.2.text:
+  text: "Nút không cần cấp phép, không đăng ký, tài khoản hay xác minh danh tính."
+  source: "83bfca4a6656"
+swarm-bee.rating.pros.3.text:
+  text: "Được Swarm Foundation phát triển công khai từ năm 2020."
+  source: "48bc1f309888"
 teneo.description:
   text: "Teneo Protocol cho phép AI agent truy cập web theo thời gian thực qua một mạng lưới Beacon. Teneo Beacon là ứng dụng riêng của Teneo cho Android, iOS, macOS, Windows và Linux, có bản dòng lệnh cho máy chủ và Raspberry Pi. Nó chia sẻ băng thông chưa dùng của bạn sau khi bạn chấp nhận màn hình đồng ý, và kiếm Teneo Protocol Points cùng Fragments khi đang trực tuyến. Fragments được tính vào các đợt rút thăm theo mùa trả bằng USDC (Beacon Drop). Teneo cho biết Beacon kiếm gấp đôi điểm so với tiện ích trình duyệt cũ. Mỗi kết nối internet chỉ một Beacon kiếm tiền. Các thiết bị khác trên cùng kết nối ở chế độ chờ. Hãy đăng ký trong Expedition Hub bằng liên kết giới thiệu hoặc mã PSA3BHPJ, rồi đăng nhập vào Beacon.\n"
   source: "99fa3c58ed09"
@@ -3016,6 +3181,84 @@ kryptex-xelis.rating.pros.0.text:
 kryptex-xelis.rating.pros.1.text:
   text: "SRBMiner-Multi dùng một endpoint TLS công khai để gửi share Xelis tới Kryptex Pool."
   source: "c9aebb425a50"
+kryptex-xmr.description:
+  text: "Đào Monero (XMR) bằng CPU với XMRig trỏ tới Kryptex Pool. Khi đào bằng email tài khoản Kryptex, phần thưởng vào số dư Kryptex của bạn và bạn có thể rút bằng BTC, USDT hoặc thẻ quà tặng từ $1 (hoặc đào XMR với mức tối thiểu của pool là 0.01 XMR). XMRig dành 1% thời gian băm cho nhà phát triển, và Kryptex Pool thu phí pool PPS+ 1%. CashPilot giữ unMineable làm lựa chọn đào coin bằng CPU mặc định (phí nền tảng 0.75% với mã giới thiệu của CashPilot). Tiền điện có thể cao hơn số bạn kiếm được."
+  source: "471959561ae7"
+kryptex-xmr.short_description:
+  text: "Đào Monero trên CPU với XMRig trỏ tới Kryptex Pool"
+  source: "cd1de529ff59"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.label:
+  text: "Email tài khoản Kryptex"
+  source: "5859b93a0ff5"
+kryptex-xmr.docker.env.WORKER_NAME.label:
+  text: "Tên worker"
+  source: "73f1a739a9a5"
+kryptex-xmr.docker.env.CPU_PERCENT.label:
+  text: "Số luồng CPU tối đa (%)"
+  source: "be64e751afbf"
+kryptex-xmr.docker.env.RANDOMX_MODE.label:
+  text: "Chế độ RandomX"
+  source: "bbfb4f45c178"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.description:
+  text: "Email đã xác minh của tài khoản Kryptex."
+  source: "3809c99ec5ff"
+kryptex-xmr.docker.env.WORKER_NAME.description:
+  text: "Đặt cho mỗi máy một tên riêng trong tài khoản Kryptex của bạn."
+  source: "277ed1b0adb3"
+kryptex-xmr.earnings.notes:
+  text: "Ước tính gộp trước tiền điện. Phần thưởng RandomX trên CPU phụ thuộc vào hashrate, giá XMR và độ khó của mạng. Tiền điện có thể cao hơn số XMR kiếm được."
+  source: "e4b96b6281c3"
+kryptex-xmr.payment.minimum_payout:
+  text: "0.00001 BTC qua Lightning (các phương thức khác tùy loại)"
+  source: "134616d8ae98"
+kryptex-xmr.payment.frequency:
+  text: "Theo yêu cầu"
+  source: "be820103712e"
+kryptex-xmr.cashout.notes:
+  text: "Khi đào bằng email Kryptex, phần thưởng được cộng dồn vào tài khoản Kryptex. Mức tối thiểu cho BTC qua Lightning là 0.00001 BTC. BTC on-chain, USDT và thẻ quà tặng có phí và mức tối thiểu riêng. Khoản thanh toán XMR trực tiếp từ pool bắt đầu từ 0.01 XMR."
+  source: "f23be06b6c1f"
+kryptex-xmr.payout.notes:
+  text: "Kryptex giữ số dư tích lũy trong tài khoản của bạn cho đến khi bạn yêu cầu rút tiền."
+  source: "38441040cc60"
+kryptex-xmr.referral.bonus.referrer:
+  text: "Tối đa 20% phí pool của Kryptex từ người dùng được giới thiệu"
+  source: "cf1d22adc70a"
+kryptex-xmr.requirements.hosting_note:
+  text: "Máy này báo kết nối hosting. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, kể cả Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi tin vào ước tính lợi nhuận."
+  source: "8896f33e3cc8"
+kryptex-xmr.mining.pool_fee_note:
+  text: "XMRig dùng phí nhà phát triển trình đào 1%. Kryptex Pool thu riêng phí pool PPS+ 1% (1% với SOLO). Mức thanh toán tối thiểu là 0.01 XMR trực tiếp, hoặc từ $1 qua rút tiền từ tài khoản Kryptex (BTC, USDT hoặc thẻ quà tặng; phí tùy phương thức). unMineable vẫn là lựa chọn CPU mặc định của CashPilot, với phí nền tảng 0.75% khi dùng mã giới thiệu của CashPilot."
+  source: "0d34da44c21a"
+kryptex-xmr.disclosure.sells:
+  text: "điện toán"
+  source: "b04a12f6483e"
+kryptex-xmr.disclosure.third_party_traffic:
+  text: "Không. XMRig gửi công việc đào tới Kryptex Pool."
+  source: "b9355a811d73"
+kryptex-xmr.disclosure.data_collected:
+  text: "Kryptex thấy email tài khoản, tên worker, hashrate và địa chỉ IP của bạn."
+  source: "0a932e1163a6"
+kryptex-xmr.disclosure.isp_risk:
+  text: "Một số mạng và trình phân giải DNS chặn kết nối tới pool đào."
+  source: "6e2ea365730d"
+kryptex-xmr.disclosure.account_rules:
+  text: "Xác minh email tài khoản Kryptex trước khi đào vào đó."
+  source: "1990183a5b00"
+kryptex-xmr.rating.cons.0.text:
+  text: "Kryptex có thể tạm ngưng tài khoản không hoạt động sau sáu tháng và xóa sau một năm."
+  source: "1a40d04b07ad"
+kryptex-xmr.rating.cons.1.text:
+  text: "Kryptex Pool thu phí PPS+ 1% cộng thêm phí nhà phát triển trình đào 1% của XMRig, và phí rút tiền tùy phương thức."
+  source: "1fbb0e9f0863"
+kryptex-xmr.rating.cons.2.text:
+  text: "Lượng điện thêm cho việc đào bằng CPU có thể tốn hơn số XMR kiếm được."
+  source: "b9e573d31feb"
+kryptex-xmr.rating.pros.0.text:
+  text: "XMRig là mã nguồn mở và CashPilot chạy một bản phát hành chính thức được ghim và ký."
+  source: "988296f3388f"
+kryptex-xmr.rating.pros.1.text:
+  text: "Trình đào gửi hash tới endpoint công bố của Kryptex Pool và không chuyển tiếp lưu lượng của ai khác."
+  source: "9f0da232d6c8"
 kryptex-quai.description:
   text: "Đào Quai bằng SRBMiner-Multi trên một GPU NVIDIA. Kryptex Pool chưa quy đổi Quai sang Bitcoin, nên bạn đào về ví Quai của chính mình và pool trả tiền vào đó."
   source: "ab50cd0e5b11"

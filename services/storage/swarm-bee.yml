@@ -1,0 +1,233 @@
+name: Swarm (Bee)
+slug: swarm-bee
+category: storage
+status: beta
+website: https://www.ethswarm.org
+description: >-
+  Swarm is a decentralized storage and content distribution network on Gnosis
+  Chain. Run the official Ethereum Swarm Bee full node to store encrypted
+  chunks and participate in storage redistribution rounds for xBZZ rewards.
+  You must supply a Gnosis Chain RPC endpoint and stake at least 10 xBZZ
+  (non-refundable) plus a small amount of xDAI for gas before the node can
+  earn. In Swarm's July 2026 State of the Network report, active staking nodes
+  averaged 11.14 xBZZ per month (under $1/month at observed prices).
+short_description: Ethereum Swarm Bee storage node - official Docker image, earn xBZZ on Gnosis Chain
+
+referral:
+  signup_url: "https://docs.ethswarm.org/docs/bee/installation/docker"
+  # Permissionless protocol: no account to sign up for and no referral programme.
+  program: false
+  account: false
+
+docker:
+  image: ethersphere/bee:2.8.3-slim@sha256:1fbaca478cfad7535263061fefd6e262330de97d54e0411338a41ee9ae59c0d5
+  platforms: [linux/amd64, linux/arm64, linux/arm/v7]
+  resources:
+    mem_limit: "4g"
+    cpu_shares: 4096
+  env:
+    - key: BEE_BLOCKCHAIN_RPC_ENDPOINT
+      label: "Gnosis Chain RPC endpoint"
+      required: true
+      secret: true
+      description: "HTTPS or WSS RPC URL for Gnosis Chain (your own Gnosis node or an RPC provider). Required for staking and storage incentives."
+    - key: BEE_PASSWORD
+      label: "Keystore password"
+      required: true
+      secret: true
+      description: "Passphrase that encrypts the Bee node's local Gnosis Chain keystore in /home/bee/.bee. Keep a backup; losing it locks the node's keys."
+    - key: BEE_FULL_NODE
+      label: "Full node mode"
+      required: false
+      secret: false
+      default: "true"
+      description: "Run as a full node so it can stake xBZZ and join storage redistribution rounds."
+    - key: BEE_MAINNET
+      label: "Mainnet"
+      required: false
+      secret: false
+      default: "true"
+      description: "Connect to Swarm mainnet on Gnosis Chain."
+    - key: BEE_SWAP_ENABLE
+      label: "Enable SWAP accounting"
+      required: false
+      secret: false
+      default: "true"
+      description: "Enable SWAP chequebook accounting on Gnosis Chain."
+    - key: BEE_STORAGE_INCENTIVES_ENABLE
+      label: "Enable storage incentives"
+      required: false
+      secret: false
+      default: "true"
+      description: "Participate in Swarm storage redistribution rounds (requires 10 xBZZ stake)."
+    - key: BEE_API_ADDR
+      label: "HTTP API listen address"
+      required: false
+      secret: false
+      default: ":1633"
+      description: >-
+        Listens on all container interfaces. The published port is restricted to
+        host loopback. Other containers on the same Docker network can reach
+        this API, which controls staking and chequebook withdrawals.
+    - key: BEE_NAT_ADDR
+      label: "Public NAT address (optional)"
+      required: false
+      secret: false
+      default: ""
+      description: "Optional public IP:1634 if your router does not support automatic NAT discovery."
+  ports:
+    # Local HTTP API: binds to loopback only because it can trigger stakes and withdrawals.
+    - "127.0.0.1:1633:1633"
+    # Bee P2P port for peer discovery and chunk exchange.
+    - "1634:1634/tcp"
+    - "1634:1634/udp"
+  volumes:
+    - "swarm-bee-data:/home/bee/.bee"
+  critical_volumes:
+    - target: "/home/bee/.bee"
+      holds: >-
+        The node's encrypted Ethereum/Gnosis keystore, chequebook state, and
+        local chunk store. Losing the keystore loses access to the node's
+        wallet, chequebook, and staked xBZZ.
+  command: "start"
+  network_mode: ""
+  setup: >-
+    After deploying, read the node's Gnosis Chain address from its startup logs
+    or local API (http://127.0.0.1:1633/addresses over an SSH tunnel), fund it
+    with at least 10 xBZZ (non-refundable stake) and a small amount of xDAI for
+    gas, then submit the stake via the local Bee API.
+
+requirements:
+  residential_ip: false
+  vps_ip: true
+  min_storage: "64GB"
+  gpu: false
+  note: >-
+    Requires a Gnosis Chain RPC endpoint, a 10 xBZZ non-refundable stake plus
+    xDAI for gas on Gnosis Chain, and TCP/UDP port 1634 reachable from the
+    internet.
+
+payment:
+  methods: [crypto]
+  crypto_token: "xBZZ"
+  minimum_payout: "$0"
+  currency: USD
+  frequency: "On request (redistribution rounds)"
+
+earnings:
+  monthly_low: 0
+  monthly_high: 1
+  currency: USD
+  per: "node"
+  notes: >-
+    In Swarm's July 2026 State of the Network report, active staking nodes
+    averaged 11.14 xBZZ per month (under $1/month at observed prices). Rewards
+    are won in probabilistic storage redistribution rounds and require a
+    non-refundable 10 xBZZ stake.
+
+cashout:
+  method: manual
+  dashboard_url: "http://localhost:1633"
+  min_amount: 0
+  currency: USD
+  notes: >-
+    Rewards accrue in xBZZ on Gnosis Chain to your node's address and
+    chequebook. Withdraw via the local Bee HTTP API over an SSH tunnel and
+    swap/sell on a Gnosis-compatible venue.
+
+platforms: [docker, linux, macos]
+
+collector:
+  type: manual
+  notes: >-
+    Bee's HTTP API is published on host loopback at 127.0.0.1:1633
+    (/wallet, /stake, /chequebook/balance). No CashPilot collector yet.
+
+payout:
+  model: minted
+  notes: >-
+    The node earns xBZZ on Gnosis Chain in storage redistribution rounds.
+    The 10 xBZZ stake is non-refundable.
+
+disclosure:
+  sells: Disk space and bandwidth for Swarm's decentralized chunk store.
+  third_party_traffic: >-
+    No. Peers store and retrieve encrypted Swarm chunks; third parties do not
+    route arbitrary web traffic through your IP.
+  data_collected: >-
+    Your node's overlay address, Gnosis Chain address, and public IP:1634
+    announced to the Swarm P2P network.
+  isp_risk: >-
+    Sustained P2P storage and chunk-sync traffic similar to other decentralized
+    storage nodes; no anonymised third-party web traffic is attributed to you.
+  account_rules: >-
+    Permissionless: no signup or account. Full nodes must lock a non-refundable
+    10 xBZZ stake on Gnosis Chain to participate in storage incentives; frozen
+    or slashed stakes occur on protocol violations.
+
+rating:
+  reviewed_on: "2026-11-30"
+  verdicts:
+    payout_record: unknown
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: good
+    traffic_transparency: fair
+    privacy: good
+    identity_checks: good
+    support: unknown
+    earnings_realism: fair
+    longevity: good
+  notes:
+    payout_record: Rewards are settled on Gnosis Chain; we have not run our own staking node to report payouts.
+    payout_terms: Pays xBZZ on Gnosis Chain; you swap and off-ramp yourself, and the 10 xBZZ stake is non-refundable.
+    account_safety: Permissionless protocol, but the 10 xBZZ stake is non-refundable and can be frozen/slashed on misbehavior.
+    terms_fit: Ethereum Swarm publishes official multi-arch Docker images for Bee.
+    traffic_transparency: Encrypted chunk storage with no IP proxying, though uploaders are permissionless and unvetted.
+    privacy: Bee is open source under the BSD-3-Clause licence.
+    identity_checks: Permissionless node; no signup, account, or KYC required.
+    support: Community channels exist; we have not tested response times.
+    earnings_realism: July 2026 average was 11.14 xBZZ per active staking node, under $1/month.
+    longevity: Ethereum Swarm has developed Bee in the open since 2020.
+  cons:
+    - text: Requires a non-refundable 10 xBZZ stake plus xDAI gas on Gnosis Chain, and pays in xBZZ only.
+      criterion: payout_terms
+      kind: terms
+      source: https://docs.ethswarm.org/docs/bee/working-with-bee/staking
+      checked_on: "2026-11-30"
+    - text: The 10 xBZZ stake cannot be withdrawn once locked, and protocol violations can freeze or slash rewards.
+      criterion: account_safety
+      kind: terms
+      source: https://docs.ethswarm.org/docs/bee/working-with-bee/staking
+      checked_on: "2026-11-30"
+    - text: Active staking nodes averaged 11.14 xBZZ per month in July 2026, under $1/month at observed prices.
+      criterion: earnings_realism
+      kind: terms
+      source: https://www.ethswarm.org/blog/2026/swarm-state-of-the-network-july-2026/
+      checked_on: "2026-11-30"
+    - text: Uploaders on Swarm are permissionless; nodes store encrypted chunks without uploader vetting.
+      criterion: traffic_transparency
+      kind: our_experience
+      source: https://github.com/GeiserX/CashPilot/blob/main/services/storage/swarm-bee.yml
+      checked_on: "2026-11-30"
+  pros:
+    - text: Ethereum Swarm publishes official multi-arch Docker images (amd64, arm64, arm/v7) for Bee.
+      criterion: terms_fit
+      kind: terms
+      source: https://hub.docker.com/r/ethersphere/bee
+      checked_on: "2026-11-30"
+    - text: Bee is open source under the BSD-3-Clause licence.
+      criterion: privacy
+      kind: terms
+      source: https://github.com/ethersphere/bee
+      checked_on: "2026-11-30"
+    - text: Permissionless node with no signup, account, or identity checks.
+      criterion: identity_checks
+      kind: our_experience
+      source: https://github.com/GeiserX/CashPilot/blob/main/services/storage/swarm-bee.yml
+      checked_on: "2026-11-30"
+    - text: Developed in the open by the Swarm Foundation since 2020.
+      criterion: longevity
+      kind: terms
+      source: https://github.com/ethersphere/bee
+      checked_on: "2026-11-30"
