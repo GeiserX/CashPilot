@@ -18,7 +18,7 @@ referral:
     referee: "$5 starting balance"
 
 docker:
-  image: earnfm/earnfm-client
+  image: earnfm/earnfm-client@sha256:96169b3cd1b5cf2fce74b24b72949037d9539eeceb70ecdbe6d8081839a5db32
   platforms: [linux/amd64, linux/arm64, linux/arm/v7]
   resources:
     # It idles at 12-25 MB, but a burst of proxy connections took it past 123 MB

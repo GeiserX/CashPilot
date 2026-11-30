@@ -19,7 +19,7 @@ referral:
   program: false
 
 docker:
-  image: bitping/bitpingd
+  image: bitping/bitpingd@sha256:6f923c4f5e0fe7fa188f621f3dde0cf62e5d3a28848c08f3f84f1a3d8d875dd9
   platforms: [linux/amd64, linux/arm64]
   resources:
     mem_limit: "192m"

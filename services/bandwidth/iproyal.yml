@@ -23,7 +23,7 @@ referral:
     referee: "$1 on each of your first three payouts, up to $3; miss a 1-3 week window and the rest expire"
 
 docker:
-  image: iproyal/pawns-cli
+  image: iproyal/pawns-cli@sha256:b8bd21d755a7bd33cdde59da31f9b39d13e67fc67d00cb5f895d1c606eb5a95d
   platforms: [linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6]
   resources:
     mem_limit: "128m"

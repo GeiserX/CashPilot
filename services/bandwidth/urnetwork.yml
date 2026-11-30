@@ -22,7 +22,7 @@ referral:
 docker:
   # g4-latest is the channel the provider docs (docs.ur.io/provider) name as the
   # most stable release line.
-  image: bringyour/community-provider:g4-latest
+  image: bringyour/community-provider:g4-latest@sha256:ce51efac7cd44233e2856344a683e977abb90c10952da37230313cccfa077086
   platforms: [linux/amd64, linux/arm64]
   resources:
     mem_limit: "128m"

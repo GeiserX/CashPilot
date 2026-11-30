@@ -24,7 +24,7 @@ referral:
   account: false
 
 docker:
-  image: ghcr.io/siafoundation/hostd
+  image: ghcr.io/siafoundation/hostd@sha256:2f27742e103cf79cf1bc818820af936fb342ee435e7bd5ee4f0193f7cd03e2cd
   platforms: [linux/amd64, linux/arm64]
   resources:
     # Measured on hostd 2.11.0: 1.9 GiB within four minutes of the initial
