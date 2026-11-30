@@ -19,7 +19,7 @@ referral:
     referee: "$3 sign-up bonus with this link"
 
 docker:
-  image: honeygain/honeygain
+  image: honeygain/honeygain@sha256:159d120caac9f482074d3e8d82d4cc247cd07e65af37bcc8e6b89c60674d5ed4
   platforms: [linux/amd64, linux/arm64, linux/arm/v7]
   resources:
     mem_limit: "256m"

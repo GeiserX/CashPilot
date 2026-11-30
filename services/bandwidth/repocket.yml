@@ -21,7 +21,7 @@ referral:
     referee: "$2 wallet bonus on sign-up"
 
 docker:
-  image: repocket/repocket
+  image: repocket/repocket@sha256:cb390c16d8989fdd91dde6ec8c74a8ebac771b5656acb06766dba938adf8d9ea
   platforms: [linux/amd64, linux/arm64]
   resources:
     mem_limit: "128m"

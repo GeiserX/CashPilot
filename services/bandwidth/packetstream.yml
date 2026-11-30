@@ -20,7 +20,7 @@ referral:
     referee: "10% bonus credit on your first card or PayPal deposit (proxy customers)"
 
 docker:
-  image: packetstream/psclient
+  image: packetstream/psclient@sha256:d606cb554996f6d08952bf102f46f48c13776d5fc70f05e5292b5d9bf1e1a522
   platforms: [linux/amd64, linux/arm64, linux/arm/v7, linux/arm/v6]
   resources:
     mem_limit: "128m"

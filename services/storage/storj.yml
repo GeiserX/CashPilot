@@ -30,7 +30,7 @@ referral:
   account: false
 
 docker:
-  image: storjlabs/storagenode
+  image: storjlabs/storagenode@sha256:c7ac8eaae9f072f0f32b77d1437968191ed277b7095d33211a72e1ca598f04bb
   platforms: [linux/amd64, linux/arm64, linux/arm/v5]
   resources:
     mem_limit: "2g"
