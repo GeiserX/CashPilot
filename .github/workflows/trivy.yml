@@ -1,0 +1,126 @@
+name: Trivy
+
+# Pull requests and pushes build each image on native amd64 and arm64
+# runners. For releases and manual publishing, build.yml scans the actual
+# image by digest before tagging it. The weekly scan covers the newest
+# published tag of every image and checks every platform in that tag.
+#
+# Both first scan a fixture that must fail (log4j-core 2.14.1, CVE-2021-44228).
+# If it passes, the scanner or its database is broken and a green result below
+# would prove nothing.
+#
+# Accepted findings go in .trivyignore, one CVE per line, each with the reason.
+# Trivy is the release binary, checked against its published SHA-256, not an
+# action: nothing that can move runs with this job's token.
+
+on:
+  pull_request:
+    paths:
+      - "Dockerfile"
+      - "Dockerfile.worker"
+      - "Dockerfile.tunnel"
+      - ".dockerignore"
+      - "entrypoint.sh"
+      - "tunnel/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "app/**"
+      - "services/**"
+      - "scripts/cashpilot-gvisor"
+      - "scripts/cashpilot-vm"
+      - ".trivyignore"
+      - ".github/trivy/**"
+      - ".github/workflows/trivy.yml"
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - "Dockerfile.worker"
+      - "Dockerfile.tunnel"
+      - ".dockerignore"
+      - "entrypoint.sh"
+      - "tunnel/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "app/**"
+      - "services/**"
+      - "scripts/cashpilot-gvisor"
+      - "scripts/cashpilot-vm"
+      - ".trivyignore"
+      - ".github/trivy/**"
+      - ".github/workflows/trivy.yml"
+  schedule:
+    - cron: "11 5 * * 2" # Tuesdays, 05:11 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [cashpilot, cashpilot-worker, cashpilot-tunnel]
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        include:
+          - image: cashpilot
+            file: Dockerfile
+          - image: cashpilot-worker
+            file: Dockerfile.worker
+          - image: cashpilot-tunnel
+            file: Dockerfile.tunnel
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Trivy
+        run: .github/trivy/install.sh
+      - name: The control fixture must fail
+        run: .github/trivy/control.sh
+      - name: Build the image from this commit
+        env:
+          FILE: ${{ matrix.file }}
+          IMAGE: ${{ matrix.image }}
+        run: docker build --file "$FILE" --tag "local/$IMAGE:ci" .
+      - name: Fail on a fixable CRITICAL vulnerability
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: trivy image --severity CRITICAL --ignore-unfixed --exit-code 1 "local/$IMAGE:ci"
+
+  published:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        repo:
+          - drumsergio/cashpilot
+          - drumsergio/cashpilot-worker
+          - drumsergio/cashpilot-tunnel
+          - drumsergio/cashpilot-xmrig
+          - drumsergio/cashpilot-earnapp
+          - drumsergio/cashpilot-anyone
+          - drumsergio/cashpilot-krig
+          - drumsergio/cashpilot-srbminer-multi
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Trivy
+        run: .github/trivy/install.sh
+      - name: The control fixture must fail
+        run: .github/trivy/control.sh
+      # The newest tag on Docker Hub, skipping signature tags (sha256-...).
+      - name: Scan the newest published tag on every platform
+        env:
+          REPO: ${{ matrix.repo }}
+        run: |
+          set -euo pipefail
+          tag=$(curl -fsS --retry 3 "https://hub.docker.com/v2/repositories/$REPO/tags?page_size=25&ordering=last_updated" |
+            jq -er '[.results[].name | select(startswith("sha256-") | not)][0] | select(length > 0)')
+          .github/trivy/scan.sh "$REPO:$tag"

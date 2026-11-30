@@ -460,13 +460,13 @@ class TestReleasesAreBatched:
         doc, _on = self._doc()
         assert doc["jobs"]["pending"]["if"] == "github.ref == 'refs/heads/main'"
         # Every later job hangs off pending, so a skipped pending skips them all.
-        assert doc["jobs"]["ci"]["needs"] == "pending" and doc["jobs"]["release"]["needs"] == "ci"
+        assert doc["jobs"]["ci"]["needs"] == "pending"
+        assert doc["jobs"]["release"]["needs"] == "ci"
 
     def test_a_day_with_nothing_to_release_stops_before_the_suite(self):
         doc, _on = self._doc()
         ci = doc["jobs"]["ci"]
         assert ci["needs"] == "pending" and "needs.pending.outputs.any == 'true'" in ci["if"]
-        assert doc["jobs"]["release"]["needs"] == "ci"
 
     def test_the_pending_check_can_say_yes_and_no(self, tmp_path):
         doc, _on = self._doc()
@@ -485,7 +485,7 @@ class TestReleasesAreBatched:
                 cwd=tmp_path,
                 check=True,
                 capture_output=True,
-                env={**os.environ, "GITHUB_OUTPUT": str(out), "RELEASE_PATHS": paths},
+                env={**os.environ, "GITHUB_REF": "refs/heads/main", "GITHUB_OUTPUT": str(out), "RELEASE_PATHS": paths},
             )
             return out.read_text().strip()
 

@@ -1,0 +1,2 @@
+# Accepted Trivy findings, one CVE per line. Each needs a comment saying why
+# it cannot be fixed yet and when to look again. The Trivy workflow reads it.
