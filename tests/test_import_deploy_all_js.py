@@ -49,7 +49,9 @@ const CP = {
   },
 };
 const window = {};
-new Function('document', 'CP', 't', 'window', src.slice(from, to))(document, CP, (k) => k, window);
+// The page's worker list, which chosenWorkers reads names from; ids are enough here.
+const workers = [];
+new Function('document', 'CP', 't', 'window', 'workers', src.slice(from, to))(document, CP, (k) => k, window, workers);
 (async () => {
   await window.importDeployAll();
   const sent = calls.map((p) => {

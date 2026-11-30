@@ -45,6 +45,8 @@ const env = {
     });
   },
   renderUpdateCard: (info) => drawn.push({ info: info.worker }),
+  // The Settings overview's note; the card itself is what this test reads.
+  settingsNote: () => {},
 };
 const card = new Function(...Object.keys(env),
   `${src.slice(from, to)}; return { loadUpdateCard, selectUpdateWorker, selected: () => updateCardWorkerId };`
