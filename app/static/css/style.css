@@ -3024,7 +3024,8 @@ body.gate { display: flex; flex-direction: column; }
   /* Each box is one block: name and mode on the first line; then the two counts,
      each number under its label so they line up from box to box; then what to do. */
   .es-table, .es-table tbody { display: block; }
-  .es-table thead { display: none; }
+  /* Hidden from sight only: screen readers keep the column headers. */
+  .es-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .es-table tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr); gap: 6px 18px; align-items: end; padding: 10px 0; border-bottom: 1px solid var(--border-color); }
   .es-table tbody tr:last-child { border-bottom: none; }
   .es-table td { display: block; padding: 0 !important; border: none; text-align: left; white-space: normal; }
@@ -3059,7 +3060,8 @@ body.gate { display: flex; flex-direction: column; }
   .es-table td.what > span:only-child { text-align: left; }
   /* Tables become one block per row, with their labels. */
   .s-table.stack, .s-table.stack tbody, .s-table.stack tr, .s-table.stack td { display: block; }
-  .s-table.stack thead { display: none; }
+  /* Hidden from sight only: screen readers keep the column headers. */
+  .s-table.stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .s-table.stack tr { padding: 10px 0; border-bottom: 1px solid var(--border-color); }
   .s-table.stack tbody tr:last-child { border-bottom: none; }
   .s-table.stack td { border: none; padding: 2px 0; text-align: left; white-space: normal; }

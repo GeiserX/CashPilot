@@ -104,6 +104,8 @@ const configWaits = [];
 let alertsPayload = { collected: true, last_run_age_seconds: 30, collection_stale: false, alerts: [] };
 let draftsCalls = 0;
 let failPost = false;
+let failDelete = false;
+const deleted = [];
 let workersFail = false;
 let alertsFail = false;
 let envAnswer = [];
@@ -121,6 +123,13 @@ async function api(url, opts = {}) {
     return new Promise((r, j) => postWaits.push({ ok: () => r({}), fail: () => j(new Error('500')) }));
   }
   if (url === '/api/config' && opts.method === 'POST') { posted.push(opts.body.data); Object.assign(config, opts.body.data); return {}; }
+  if (url.startsWith('/api/config/') && opts.method === 'DELETE') {
+    if (failDelete) throw new Error('500');
+    const slug = url.slice('/api/config/'.length);
+    deleted.push(slug);
+    Object.keys(config).filter(k => k.startsWith(`${slug}_`)).forEach(k => delete config[k]);
+    return {};
+  }
   if (url === '/api/config') {
     const snap = JSON.parse(JSON.stringify(config));
     return deferConfig ? new Promise((r, j) => { const w = () => r(snap); w.fail = () => j(new Error('401')); configWaits.push(w); }) : snap;
@@ -155,6 +164,7 @@ const earner = cut("  // The fleet's totals: earners whose passwords", '  let _e
 const overview = cut('  // "a", "a and b", "a, b and c"', '  // The attention rows as HTML.');
 const render = cut('  function renderSettingsOverview()', '  // The index: which section is on screen');
 const collectors = cut('  function collectorHtml(', '  async function clearServiceCredentials');
+const clearCreds = cut('  async function clearServiceCredentials', '  async function testCollectors(');
 const update = cut('  let updateCardWorkerId = null;', '  // The URL comes from the worker');
 const runUpdate = cut('  async function runSelfUpdate()', '  function renderEnvVars(');
 const env = cut('  function renderEnvVars(', '  function toggleEnvSecret(');
@@ -207,6 +217,8 @@ const body = `
   ${overview}
   ${render}
   ${collectors}
+  const closeModal = () => {};
+  ${clearCreds}
   ${update}
   ${runUpdate}
   ${env}
@@ -215,7 +227,7 @@ const body = `
   ${bell}
   ${credModal}
   }
-  return { renderCollectors, saveCollectorCredentials, loadUpdateCard, selectUpdateWorker, runSelfUpdate, inlineConfirm,
+  return { renderCollectors, saveCollectorCredentials, clearServiceCredentials, loadUpdateCard, selectUpdateWorker, runSelfUpdate, inlineConfirm,
     renderSettingsOverview, settingsOverview, loadCredentialHealth, loadSettings, loadCollectorAlerts, openCredentialModal,
     setDrawnRead: r => { _attentionDrawnRead = r; },
     advanceAttentionRead: () => ++_attentionReads,
@@ -725,6 +737,55 @@ const scenarios = {
     cp.renderCollectors(meta, config);
     return { html: container.innerHTML };
   },
+  async incomplete_collector_is_not_in_order() {
+    const alpha = {
+      slug: 'alpha', name: 'Alpha',
+      fields: [
+        { key: 'alpha_email', label: 'Email', required: true },
+        { key: 'alpha_pass', label: 'Password', required: true, secret: true },
+      ],
+    };
+    const beta = { slug: 'beta', name: 'Beta', fields: [{ key: 'beta_email', label: 'Email', required: true }] };
+    loadOtherChecks();
+    const read = (m, c) => {
+      cp.settings.collectors = { meta: m, config: c };
+      const o = cp.settingsOverview(cp.settings);
+      return { fine: o.fine, rows: o.rows.map(r => r.key[0]) };
+    };
+    return {
+      onlyPartial: read([alpha], { alpha_email: 'a@example.com' }),
+      partialAndSet: read([alpha, beta], { alpha_email: 'a@example.com', beta_email: 'b@example.com' }),
+    };
+  },
+  async cleared_password_empties_even_when_refresh_fails() {
+    meta = [
+      {
+        slug: 'alpha',
+        name: 'Alpha',
+        fields: [
+          { key: 'alpha_email', label: 'Email', required: true },
+          { key: 'alpha_pass', label: 'Password', required: true, secret: true },
+        ],
+      },
+    ];
+    config = { alpha_email: 'a@example.com' };
+    cp.renderCollectors(meta, config);
+    global.confirm = () => true;
+    // A failed DELETE leaves what was typed.
+    field('alpha_pass').value = 'typed-1';
+    failDelete = true;
+    await cp.clearServiceCredentials('alpha', 'Alpha');
+    failDelete = false;
+    const afterDeleteFail = field('alpha_pass').value;
+    // A DELETE that goes through empties it, even if the refresh then fails.
+    deferConfig = true;
+    await cp.clearServiceCredentials('alpha', 'Alpha');
+    const afterDelete = field('alpha_pass').value;
+    await settle();
+    configWaits[0].fail();
+    await settle();
+    return { afterDeleteFail, afterDelete, afterRefreshFail: field('alpha_pass').value, deleted };
+  },
   async accepted_password_clears_even_when_refresh_fails() {
     meta = [
       {
@@ -1199,6 +1260,22 @@ class TestTheUpdateCard:
         assert out["disabled"]
         assert out["posted"] == ["/api/update?worker_id=2"]
         assert out["questions"] == [out["expected"]]
+
+
+def test_an_incomplete_collector_is_never_counted_as_in_order():
+    out = _run("incomplete_collector_is_not_in_order")
+    only = out["onlyPartial"]
+    assert "collector-setup" in only["rows"], "the attention row still asks to finish it"
+    assert not any("services set up" in line for line in only["fine"]), only["fine"]
+    assert "1 of 2 services set up" in out["partialAndSet"]["fine"], out["partialAndSet"]["fine"]
+
+
+def test_a_cleared_password_is_emptied_even_when_the_refresh_fails():
+    out = _run("cleared_password_empties_even_when_refresh_fails")
+    assert out["afterDeleteFail"] == "typed-1"
+    assert out["deleted"] == ["alpha"]
+    assert out["afterDelete"] == ""
+    assert out["afterRefreshFail"] == "", "Save would send the password the owner just cleared"
 
 
 def test_inline_confirmation_cancels_when_its_holder_is_removed():

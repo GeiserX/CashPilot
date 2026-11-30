@@ -2126,15 +2126,18 @@ const CP = (() => {
     }
     // The bell read newer alerts while this draw waited (or this draw could not
     // read them): write those with this draw's services, so the list never goes
-    // back to older alerts, not even until a second draw answers.
-    if (_attentionLatestAlerts && _attentionLatestRead > (alertsRead || 0)) {
+    // back to older alerts, not even until a second draw answers. A failed read
+    // uses them only if they are no older than what the list drew last; else it
+    // keeps its failure notice.
+    const floor = alertsRead ?? _attentionDrawnRead;
+    if (_attentionLatestAlerts && _attentionLatestRead > (alertsRead || 0) && _attentionLatestRead >= floor) {
       const rest = items.splice(alertsAt).slice(alertsEnd - alertsAt);
       alertItems = attentionAlertItems(_attentionLatestAlerts, services);
       items.push(...alertItems, ...rest);
       alertsRead = _attentionLatestRead;
     }
     _attentionAlertMarkup.set(list, alertItems?.map(attentionItemHtml).join('') ?? null);
-    _attentionDrawnRead = alertsRead || 0;
+    _attentionDrawnRead = Math.max(_attentionDrawnRead, alertsRead || 0);
     // A disabled account can come from either the service rows or the latest alerts.
     const disabled = new Set(items.filter(i => i.key?.[0] === 'disabled').map(i => i.key[1]));
     const visible = items.filter(i => !['forecast', 'instance'].includes(i.key?.[0]) || !disabled.has(i.key[1]));
@@ -6035,7 +6038,9 @@ const CP = (() => {
       } else if (coll.meta.length) {
         say('set-collection', t('app.set.idx.coll', { n: set, total: coll.meta.length }), set ? 'ok' : '');
       }
-      if (set) fine.push(t('app.set.fine.coll', { n: set, total: coll.meta.length }));
+      // "In order" counts only finished collectors; a partial one is a row above.
+      const done = states.filter(x => x.state === 'configured').length;
+      if (done) fine.push(t('app.set.fine.coll', { n: done, total: coll.meta.length }));
       if (coll.meta.length && !set) {
         rows.push({ key: ['collectors-missing'], tone: 'warn', tag: t('app.set.tag.start'), what: t('app.set.attn.coll_none'),
           why: t('app.set.attn.coll_none_why'), label: t('app.set.attn.coll_none_do'), href: '#set-collection' });
@@ -6342,7 +6347,11 @@ const CP = (() => {
       // The highest section still on screen is the one being read.
       const id = links.map(a => a.dataset.idx).find(x => seen.get(x));
       if (!id) return;
-      links.forEach(a => a.toggleAttribute('aria-current', a.dataset.idx === id));
+      // An empty aria-current reads as false: name the kind of "current".
+      links.forEach(a => {
+        if (a.dataset.idx === id) a.setAttribute('aria-current', 'location');
+        else a.removeAttribute('aria-current');
+      });
       const link = links.find(a => a.dataset.idx === id);
       if (now && link) now.textContent = link.querySelector('.idx-l').textContent;
     };
@@ -6371,6 +6380,7 @@ const CP = (() => {
   // One question at a time, asked next to what it removes. Resolves true on the
   // red button and false on Cancel, Escape, redraw, or another question opening.
   let _closeInlineConfirm = null;
+  let _confirmIds = 0;
   function inlineConfirm(anchor, { title, text = '', ok }) {
     const opener = document.activeElement;
     if (_closeInlineConfirm) _closeInlineConfirm(false);
@@ -6380,7 +6390,12 @@ const CP = (() => {
       const box = document.createElement('div');
       box.className = 'confirm';
       box.setAttribute('role', 'alertdialog');
-      box.innerHTML = `<p class="confirm-t">${escapeHtml(title)}</p>${text ? `<p>${escapeHtml(text)}</p>` : ''}
+      // Named by its title and described by its text, so a screen reader
+      // reads the question, not only the focused Cancel button.
+      const id = `confirm-${++_confirmIds}`;
+      box.setAttribute('aria-labelledby', `${id}-t`);
+      if (text) box.setAttribute('aria-describedby', `${id}-d`);
+      box.innerHTML = `<p class="confirm-t" id="${id}-t">${escapeHtml(title)}</p>${text ? `<p id="${id}-d">${escapeHtml(text)}</p>` : ''}
         <div class="grp"><button type="button" class="btn btn-danger btn-sm" data-confirm="yes">${escapeHtml(ok)}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-confirm="no">${escapeHtml(t('app.cancel'))}</button></div>`;
       // Inside a table the question takes a row of its own.
@@ -7911,6 +7926,24 @@ const CP = (() => {
     for (const [el, html] of chips) renderPollRegion(el, html);
   }
 
+  // The server took the card (saved or cleared): empty each password field
+  // that still holds what was sent, so a failed refresh cannot leave it there
+  // for the next Save. A newer edit stays. Records the result as saved.
+  function emptySentPasswords(slug, sent) {
+    const scope = slug ? document.getElementById(`collector-${slug}`) : document;
+    const liveByKey = new Map(
+      scope ? Array.from(scope.querySelectorAll('.collector-input'), i => [i.dataset.config, i]) : [],
+    );
+    noteSavedCard(sent.map(([key, value]) => {
+      const input = liveByKey.get(key);
+      if (input && input.type === 'password' && value && input.value === value) {
+        input.value = '';
+        return [key, ''];
+      }
+      return [key, value];
+    }));
+  }
+
   async function saveCollectorCredentials(slug) {
     const scope = slug ? document.getElementById(`collector-${slug}`) : document;
     if (!scope) return;
@@ -7933,19 +7966,7 @@ const CP = (() => {
     const sent = cardSnapshot(slug);
     try {
       await api('/api/config', { method: 'POST', body: { data } });
-      const liveScope = slug ? document.getElementById(`collector-${slug}`) : document;
-      const liveByKey = new Map(
-        liveScope ? Array.from(liveScope.querySelectorAll('.collector-input'), i => [i.dataset.config, i]) : [],
-      );
-      const cleared = sent.map(([key, value]) => {
-        const input = liveByKey.get(key);
-        if (input && input.type === 'password' && value && input.value === value) {
-          input.value = '';
-          return [key, ''];
-        }
-        return [key, value];
-      });
-      noteSavedCard(cleared);
+      emptySentPasswords(slug, sent);
       toast(t('app.coll.saved'), 'success');
       if (document.getElementById('collectors-container')) loadCollectors();
       else loadSettings();
@@ -7965,7 +7986,7 @@ const CP = (() => {
     const sent = cardSnapshot(slug);
     try {
       await api(`/api/config/${encodeURIComponent(slug)}`, { method: 'DELETE' });
-      noteSavedCard(sent);
+      emptySentPasswords(slug, sent);
       toast(t('app.coll.cleared', { name }), 'success');
       // The caller used to close the modal in a second inline call; folded in
       // here so the button declares one action rather than two.
@@ -8227,7 +8248,8 @@ const CP = (() => {
     // A reload after Done invalidates older reads immediately. A slow poll
     // can still draw until a newer response has arrived.
     if (!opts.poll) _collectorAlertRead = read;
-    const health = loadCredentialHealth(opts);
+    // A re-read below shares the health read already on its way.
+    const health = opts.health || loadCredentialHealth(opts);
     let payload = null;
     try {
       const data = await api('/api/collector-alerts');
@@ -8246,8 +8268,8 @@ const CP = (() => {
       // Only a newer services draw beat this read, and that draw never fills
       // the bell: read again, or the bell waits a whole poll (on "Loading" the
       // first time). Only a draw sent after the new read can beat it again.
-      await health;
-      return loadCollectorAlerts({ ...opts, poll: true });
+      // It goes out now, not after the health read, which can be slow.
+      return loadCollectorAlerts({ ...opts, poll: true, health });
     }
     await health;
   }
