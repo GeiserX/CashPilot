@@ -80,6 +80,7 @@ def load_services() -> list[dict]:
                 "requirements": data.get("requirements") or {},
                 "payment": data.get("payment") or {},
                 "dockerised": bool((data.get("docker") or {}).get("image", "").strip()),
+                "serial_devices": (data.get("docker") or {}).get("serial_devices") is True,
             }
         )
     return sorted(services, key=lambda s: s["name"].lower())
@@ -106,6 +107,8 @@ def needs(svc: dict) -> str:
         bits.append(f"Storage {req['min_storage']}")
     if str(req.get("min_bandwidth") or "").strip():
         bits.append(str(req["min_bandwidth"]))
+    if svc.get("serial_devices"):
+        bits.append("USB receiver")
     # An empty cell reads as "nothing special", which is the honest answer here:
     # every field above is absent, and absent means the catalog declares no
     # requirement rather than that one exists and is unknown.

@@ -128,7 +128,7 @@ Setup and configuration for every service CashPilot supports.
 
 | Service | Needs | Runs as | Minimum payout | Status |
 |---|---|---|---|---|
-| [onocoy](onocoy.md) | — | Docker | — | beta |
+| [onocoy](onocoy.md) | USB receiver | Docker | — | beta |
 
 ## Not a service guide
 

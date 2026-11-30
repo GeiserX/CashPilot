@@ -45,14 +45,28 @@ CashPilot passes through **only** the explicitly configured `/dev/ttyUSB<n>` or 
 
 ### 3. Deploy with CashPilot
 
-If the worker uses the shipped Docker socket proxy, its device allowlist also
-needs the receiver's exact device path. The default policy includes TUN and GPU
-devices only.
+If the worker runs behind the Docker socket proxy, its policy must allow serial
+receivers. The compose files of this release already do. An older install takes
+the new policy first: see
+[UPGRADING](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#after-301-take-the-new-proxy-policy-before-you-deploy-onocoy).
 
 1. Open **Catalog**, filter by **Sensors**, and click **Add** on **onocoy**.
 2. Set **GNSS Receiver Serial Device** to your host device (for example `/dev/ttyACM0` or `/dev/ttyUSB0`).
 3. Enter your **NTRIP Server**, **Mountpoint**, and **NTRIP Password** from the onocoy console.
 4. Click **Deploy onocoy**.
+
+### 4. Validate and register the stream
+
+The console credentials from step 1 only let the station stream. It earns once
+onocoy has validated the stream and you have registered it:
+
+1. Connect a Solana wallet in the onocoy console (**Connect Wallet**, top right).
+2. Wait for **Data Validation**. It can take 24 to 36 hours; the explorer shows
+   the validation status.
+3. After validation, open the **NTRIP Credentials** tab and click **Register**
+   to link the stream to your wallet.
+4. Rewards arrive in ONO with a one-day delay. Claim them with **Claim Rewards**
+   in your NTRIP server list.
 
 ## Docker Configuration
 

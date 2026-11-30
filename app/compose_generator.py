@@ -245,6 +245,14 @@ def _service_to_compose(
             *(f"{p}:{p}" for p in _gpu_paths(svc, grant, gpu_host)),
         ]
 
+    # The USB serial receiver of a sensor service (docker.serial_devices), mapped
+    # as the worker maps it (main._build_deploy_devices): one exact
+    # /dev/ttyUSB<n> or /dev/ttyACM<n>, same path inside, rw, never privileged.
+    if docker_conf.get("serial_devices") is True:
+        serial = str(env.get("SERIAL_DEVICE") or "").strip()
+        if orchestrator._SERIAL_DEVICE_RE.fullmatch(serial):
+            compose_svc["devices"] = [*compose_svc.get("devices", []), f"{serial}:{serial}:rw"]
+
     # Entrypoint override. EVERY $ is escaped, not just ${VAR}: a shell wrapper
     # uses bare $F and $@, and Compose would fill those from the host's
     # environment (empty), silently breaking the script. Nothing in an

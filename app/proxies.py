@@ -301,7 +301,8 @@ def refusal(svc: dict[str, Any], *, routed: bool = False, kind: str | None = Non
     if gpu.spec_of(svc):
         return t("api.needs_machine_s_gpu_which", name=name)
     devices = {str(d).split(":")[0].rstrip("/") for d in docker_conf.get("devices") or []}
-    if devices - PROXIED_ISOLATED_DEVICES:
+    # A serial receiver (docker.serial_devices) is a host device like any other.
+    if devices - PROXIED_ISOLATED_DEVICES or docker_conf.get("serial_devices") is True:
         return t("api.needs_device_host_which_proxied", name=name)
     if risky := sorted(set(_caps(docker_conf.get("cap_add"))) & (PROXIED_FORBIDDEN_CAPS - PROXIED_ISOLATED_CAPS)):
         return t("api.asks_reaches_past_namespace", name=name, risky=", ".join(risky))
