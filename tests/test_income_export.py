@@ -787,6 +787,7 @@ async def test_payouts_page_offers_koinly_and_says_not_tax_advice(client):
     assert "## Koinly file" in guide
     assert "This export is not tax advice." in guide
     assert "https://koinly.io/?via=FFF185D5" in guide
+    assert "[koinly.io](https://koinly.io)" in guide
     assert "https://cointracking.info?ref=G962413" in guide
 
 
