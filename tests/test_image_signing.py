@@ -302,3 +302,29 @@ def test_security_md_checks_one_digest_with_both_tools():
     assert "--signer-workflow GeiserX/CashPilot/.github/workflows/build.yml" in gh
     assert "docker login" in section
     assert ":3" not in cosign + gh
+
+
+#: Publishes an image but does not sign it yet. SECURITY.md must say so.
+UNSIGNED_PUBLISHERS = {"teneo-beacon-image": "drumsergio/cashpilot-teneo-beacon"}
+
+
+def test_every_image_publisher_signs_or_security_md_says_it_does_not():
+    """A workflow that pushes an image and skips signing must not hide behind 'every image is signed'."""
+    security = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    publishers = set()
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        text = path.read_text(encoding="utf-8")
+        pushes = re.search(r"push=true|--push\b|imagetools create", text)
+        if pushes and "docker/login-action" in text:
+            publishers.add(path.stem)
+            if path.stem in UNSIGNED_PUBLISHERS:
+                assert "./.github/actions/sign-image" not in text, (
+                    f"{path.stem} signs now: drop it from UNSIGNED_PUBLISHERS"
+                )
+                assert f"`{UNSIGNED_PUBLISHERS[path.stem]}` is not signed yet" in security, path.stem
+            else:
+                assert "./.github/actions/sign-image" in text, f"{path.stem} publishes an image without signing it"
+                assert f"`{path.name}`" in security, f"SECURITY.md has no verify row for {path.name}"
+    # The scan itself must see the known publishers, or it could pass by finding none.
+    assert {"build", "xmrig-image", "teneo-beacon-image"} <= publishers, publishers
+    assert "every image this repository publishes" not in security

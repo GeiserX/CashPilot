@@ -167,7 +167,9 @@ The reasoning in full is in [Direction and Roadmap](https://geiserx.github.io/Ca
 
 ## Verify an image
 
-Every image release after v3.3.0 is signed with Sigstore. No key exists: a short-lived certificate names the GitHub workflow that built the image. Each image also carries a build provenance attestation. The CashPilot images also carry an SBOM (a list of the packages in the image). Check an image before you run it.
+The images in the table below are signed with Sigstore. No key exists: a short-lived certificate names the GitHub workflow that built the image. Each signed image also carries a build provenance attestation, and the CashPilot images also carry an SBOM (a list of the packages in the image). Check an image before you run it.
+
+Signing starts with the first CashPilot release after v3.3.0 for `drumsergio/cashpilot`, `drumsergio/cashpilot-worker` and `drumsergio/cashpilot-tunnel`. The other images in the table are signed from their first revision tag (`<version>-r<N>`) published after that. A tag published before signing started has no signature or attestation. `drumsergio/cashpilot-teneo-beacon` is not signed yet.
 
 Resolve the tag to its digest once, then check that one digest with both tools. A tag can move between two commands; a digest cannot.
 
@@ -190,9 +192,9 @@ gh attestation verify "oci://index.docker.io/drumsergio/cashpilot@$digest" -R Ge
   --signer-workflow GeiserX/CashPilot/.github/workflows/build.yml
 ```
 
-Both commands exit with an error when the image was not built by this repository's workflow. Pin the digest that passed in your compose file (`drumsergio/cashpilot@sha256:...`), so the image you run is the image you checked.
+Both commands exit with an error when the image was not built by this repository's workflow, and also when the tag was published before signing started. Pin the digest that passed in your compose file (`drumsergio/cashpilot@sha256:...`), so the image you run is the image you checked.
 
-The same commands work for every image this repository publishes. Use a tag that the image publishes: only `drumsergio/cashpilot` and `drumsergio/cashpilot-worker` have the `:3` tag, and the others have exact version tags (the image's Docker Hub page lists them). Use the workflow file that builds the image in both `--certificate-identity` and `--signer-workflow`:
+The same commands work for every image in the table. Use a tag that the image publishes: only `drumsergio/cashpilot` and `drumsergio/cashpilot-worker` have the `:3` tag, and the others have exact version tags (the image's Docker Hub page lists them). Use the workflow file that builds the image in both `--certificate-identity` and `--signer-workflow`:
 
 | Image | Workflow in `--certificate-identity` and `--signer-workflow` |
 |---|---|
