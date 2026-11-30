@@ -118,8 +118,9 @@ def parse_actions(action_dir: pathlib.Path) -> list[Use]:
     """Every action reference in this repo's own composite actions.
 
     A workflow step that says `uses: ./.github/actions/x` runs whatever that
-    action.yml pins, so its pins get the same audit as a workflow's."""
-    return _parse(sorted(action_dir.glob("*/action.y*ml")))
+    action.yml pins, so its pins get the same audit as a workflow's. A local
+    action can sit at any depth (./.github/actions/group/x), so search them all."""
+    return _parse(sorted(action_dir.glob("**/action.y*ml")))
 
 
 def _parse(paths: list[pathlib.Path]) -> list[Use]:

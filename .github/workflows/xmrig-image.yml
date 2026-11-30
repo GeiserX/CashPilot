@@ -298,6 +298,7 @@ jobs:
           VERSION: ${{ needs.tag.outputs.version }}
           REVISION: ${{ needs.tag.outputs.revision }}
           DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          PUBLISHED: ${{ needs.tag.outputs.published }}
         run: |
           if alias=$(images/xmrig/registry-manifest.sh "$REPO" "$VERSION"); then
             previous=$(jq -er '.annotations["io.cashpilot.xmrig.revision"]' <<<"$alias")
@@ -319,8 +320,10 @@ jobs:
             status=$?
             if [ "$status" != 44 ]; then exit "$status"; fi
           fi
+          # The saved digest is the revision tag only when this run published
+          # that tag. Otherwise another run did: follow the tag it published.
           ref="$REPO:$TAG"
-          if [[ -n "$DIGEST" ]]; then ref="$REPO@$DIGEST"; fi
+          if [[ -n "$DIGEST" && "$PUBLISHED" == false ]]; then ref="$REPO@$DIGEST"; fi
           docker buildx imagetools create -t "$REPO:$VERSION" "$ref"
 
   # The pushed image is a fresh build, not the one test.sh ran, so check what
