@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import errno
 import json
+import re
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -144,8 +145,9 @@ class TestOnboardingSignupProviders:
         html = tmpl.render(request=None, providers=providers)
         assert "Sign up for providers" in html
         assert "$3 welcome bonus" in html
-        assert "https://join.honeygain.com/CODE" in html
-        assert "https://www.honeygain.com" in html
+        hrefs = set(re.findall(r'href="([^"]+)"', html))
+        assert any(u == "https://join.honeygain.com/CODE" for u in hrefs)
+        assert any(u == "https://www.honeygain.com" for u in hrefs)
         assert "Use plain link" in html
 
 
