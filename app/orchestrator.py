@@ -1510,7 +1510,11 @@ def deploy_raw(
         require_deploy_target(expected_container, deploy_target(client, name))
     # A copy: the wallet step takes the seed variable out of it.
     env = dict(env or {})
-    volumes = _plain_bind_sources(volumes)
+    # Plain from here on, so the kept-mount comparison and every check see the
+    # spelling Docker gets. Two spellings of one path stay a dict until the
+    # create, where they become strings (the kept-mount step needs a dict).
+    if isinstance(plain := _plain_bind_sources(volumes), dict):
+        volumes = plain
     if name.startswith(TUNNEL_PREFIX):
         # Only a tunnel is named so, and is_tunnel_sidecar trusts the name: an
         # earner under it would run from this box's own IP as if it were one.
@@ -1797,7 +1801,7 @@ def deploy_raw(
         name=name,
         environment=env or {},
         ports=ports if ports and network_mode != "host" and not joined else None,
-        volumes=volumes if volumes else None,
+        volumes=_plain_bind_sources(volumes) if volumes else None,
         # docker-py refuses network and network_mode together; a container moved
         # onto the operator's bridge is joined to it and nothing else.
         network_mode=None if network else network_mode,
@@ -5906,22 +5910,35 @@ def bind_source_untidy(source: str) -> bool:
     return any(part in ("", ".", "..") for part in plain.split("/")[1:]) and plain != "/"
 
 
-def _plain_bind_sources(volumes: dict[str, dict[str, str]] | None) -> dict[str, dict[str, str]] | None:
+def _plain_source(source: str) -> str:
+    return bind_source_plain(source) if source.startswith("/") else source
+
+
+def _plain_bind_sources(
+    volumes: dict[str, dict[str, str]] | list[str] | None,
+) -> dict[str, dict[str, str]] | list[str] | None:
     """A deploy's mounts with the trailing slash gone from each host path.
 
     Docker mounts ``/a/`` and ``/a`` alike, and the worker's checks read them
     alike (bind_source_plain), but the socket proxy compares the text it is
     sent with the entry it was given: since sockguard 2.4.10 it refuses
     ``/a/`` when ``/a`` is listed. Sent plain, a path the worker let through
-    is one the proxy lets through too. A plain spelling another key already
-    uses keeps its own, so no mount is dropped.
+    is one the proxy lets through too. When two keys are spellings of one
+    path, a dict keyed by source cannot hold both, so the mounts come back as
+    ``source:target:mode`` strings, each source plain and none dropped.
     """
+    if isinstance(volumes, list):
+        return [":".join([_plain_source(entry.split(":", 1)[0]), *entry.split(":", 1)[1:]]) for entry in volumes]
     if not volumes:
         return volumes
     plain: dict[str, dict[str, str]] = {}
     for source, spec in volumes.items():
-        key = bind_source_plain(source) if source.startswith("/") else source
-        plain[source if key != source and (key in volumes or key in plain) else key] = spec
+        if _plain_source(source) in plain:
+            return [
+                f"{_plain_source(src)}:{(sp or {}).get('bind')}:{(sp or {}).get('mode') or 'rw'}"
+                for src, sp in volumes.items()
+            ]
+        plain[_plain_source(source)] = spec
     return plain
 
 
@@ -6048,6 +6065,25 @@ def _proxy_volume(me: Any) -> str:
     return PROXY_VOLUME
 
 
+def _env_file_source(path: str) -> str:
+    """What the update helper binds to read an env file behind the proxy.
+
+    The proxy lets a container bind only a path listed exactly (sockguard
+    2.4.10), so the file itself when it is listed, else the nearest listed
+    folder above it, else the file's own folder, which _check_proxy_binds
+    then names as the entry to add.
+    """
+    roots = _proxy_bind_roots()
+    if path in roots:
+        return path
+    folder = os.path.dirname(path)
+    while folder not in ("", "/"):
+        if folder in roots:
+            return folder
+        folder = os.path.dirname(folder)
+    return os.path.dirname(path)
+
+
 def _check_proxy_binds(working_dir: str, extra_paths: list[str]) -> None:
     """Refuse, with the line to paste, an update the proxy would not let bind its folders."""
     compose_dir = os.getenv("CASHPILOT_COMPOSE_DIR", "").strip().rstrip("/")
@@ -6158,10 +6194,7 @@ def spawn_self_update() -> dict[str, Any]:
         root = working_dir.rstrip("/") + "/"
         for f in env_files:
             if not f.startswith(root):
-                # Behind the proxy the file's folder: the proxy lets a container
-                # bind only a path listed exactly (sockguard 2.4.10), and the
-                # folder is what an operator lists.
-                source = os.path.dirname(f) if proxied() else f
+                source = _env_file_source(f) if proxied() else f
                 env_mounts[source] = {"bind": source, "mode": "ro"}
 
     if proxied():
