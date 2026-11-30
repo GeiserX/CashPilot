@@ -1,0 +1,60 @@
+name: Image push receipt
+description: Save or restore the digest pushed by this workflow run
+inputs:
+  name:
+    description: A unique receipt name in this workflow run
+    required: true
+  mode:
+    description: restore or save
+    required: true
+  digest:
+    description: Digest returned by the push step (save only)
+    required: false
+outputs:
+  digest:
+    description: The validated digest, or empty when there is no receipt yet
+    value: ${{ steps.restore.outputs.digest || steps.record.outputs.digest }}
+runs:
+  using: composite
+  steps:
+    - id: restore
+      if: inputs.mode == 'restore' && github.run_attempt > 1
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RECEIPT: ${{ inputs.name }}
+      run: |
+        found=$(gh api --paginate \
+          "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$RECEIPT" \
+          --jq '.artifacts[] | select(.expired == false) | .name')
+        if [[ -z "$found" ]]; then
+          exit 0
+        fi
+        [[ "$found" == "$RECEIPT" ]]
+        dir=$(mktemp -d)
+        gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --name "$RECEIPT" --dir "$dir"
+        digest=$(cat "$dir/digest")
+        [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+        echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+    - id: record
+      if: inputs.mode == 'save'
+      shell: bash
+      env:
+        DIGEST: ${{ inputs.digest }}
+      run: |
+        [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+        dir=$(mktemp -d)
+        printf '%s\n' "$DIGEST" > "$dir/digest"
+        {
+          echo "file=$dir/digest"
+          echo "digest=$DIGEST"
+        } >> "$GITHUB_OUTPUT"
+
+    - if: inputs.mode == 'save'
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ steps.record.outputs.file }}
+        if-no-files-found: error
+        retention-days: 30

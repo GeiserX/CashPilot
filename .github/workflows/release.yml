@@ -364,6 +364,12 @@ jobs:
   build:
     needs: release
     if: needs.release.outputs.new_tag
+    # The build jobs sign and attest each scanned digest (keyless Sigstore).
+    # A called workflow gets no more than its caller grants.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/build.yml
     with:
       # BOTH images are built on every release, deliberately.

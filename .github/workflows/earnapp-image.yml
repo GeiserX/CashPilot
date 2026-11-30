@@ -16,11 +16,19 @@ on:
     paths:
       - "images/earnapp/**"
       - ".github/workflows/earnapp-image.yml"
+      - ".github/actions/image-digest/**"
+      - ".github/actions/sign-image/**"
+      - ".github/scripts/image-signing.sh"
+      - ".github/scripts/publish-image-tags.sh"
   push:
     branches: [main]
     paths:
       - "images/earnapp/**"
       - ".github/workflows/earnapp-image.yml"
+      - ".github/actions/image-digest/**"
+      - ".github/actions/sign-image/**"
+      - ".github/scripts/image-signing.sh"
+      - ".github/scripts/publish-image-tags.sh"
   schedule:
     - cron: "41 5 * * *"
   workflow_dispatch:
@@ -91,6 +99,11 @@ jobs:
     needs: image
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
@@ -99,40 +112,47 @@ jobs:
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - if: needs.image.outputs.published == 'false'
+      - name: Restore this run's pushed digest
+        id: receipt
+        uses: ./.github/actions/image-digest
+        with:
+          name: pushed-index
+          mode: restore
+      - if: steps.receipt.outputs.digest == '' && needs.image.outputs.published == 'false'
+        id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
           context: images/earnapp
           platforms: linux/amd64,linux/arm64,linux/arm/v7
-          push: true
-          # Never :latest. <version>-r<revision> never changes once pushed;
-          # <version> follows the newest revision of that EarnApp version.
-          tags: |
+          outputs: type=image,name=${{ env.REPO }},push-by-digest=true,name-canonical=true,push=true
+          # BuildKit's SBOM and full SLSA provenance, stored in the index.
+          sbom: true
+          provenance: mode=max
+      - name: Record the pushed digest before publishing tags
+        id: save-digest
+        if: steps.build.outcome == 'success'
+        uses: ./.github/actions/image-digest
+        with:
+          name: pushed-index
+          mode: save
+          digest: ${{ steps.build.outputs.digest }}
+      - name: Sign and verify the original push
+        if: steps.receipt.outputs.digest != '' || steps.save-digest.outputs.digest != ''
+        uses: ./.github/actions/sign-image
+        with:
+          image: ${{ env.REPO }}
+          digest: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          workflow: .github/workflows/earnapp-image.yml
+      - name: Publish tags for the signed digest
+        id: publish-tags
+        if: needs.image.outputs.published == 'false'
+        env:
+          IMAGE: ${{ env.REPO }}
+          DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          TAGS: |
             ${{ env.REPO }}:${{ needs.image.outputs.tag }}
             ${{ env.REPO }}:${{ needs.image.outputs.version }}
-      # A push that wrote <version>-r<revision> but not <version> leaves the
-      # alias behind, and the next run skips the build. Point it at this
-      # revision, but only while this commit is still main's head, so a rerun
-      # of an older run never moves the alias backwards.
-      - name: Point <version> at this revision
-        if: needs.image.outputs.published == 'true'
-        env:
-          TAG: ${{ needs.image.outputs.tag }}
-          VERSION: ${{ needs.image.outputs.version }}
-        run: |
-          head=$(git ls-remote origin refs/heads/main | cut -f1)
-          if [ "$head" != "$GITHUB_SHA" ]; then
-            echo "main is at $head now, not $GITHUB_SHA; leaving $REPO:$VERSION alone"
-            exit 0
-          fi
-          want=$(docker buildx imagetools inspect "$REPO:$TAG" --format '{{.Manifest.Digest}}')
-          have=$(docker buildx imagetools inspect "$REPO:$VERSION" --format '{{.Manifest.Digest}}' 2>/dev/null || true)
-          if [ "$want" = "$have" ]; then
-            echo "$REPO:$VERSION already points at $TAG ($want)"
-          else
-            echo "$REPO:$VERSION is at ${have:-nothing}; pointing it at $TAG ($want)"
-            docker buildx imagetools create -t "$REPO:$VERSION" "$REPO:$TAG"
-          fi
+        run: .github/scripts/publish-image-tags.sh
       # The pushed image is a fresh build, not the one test.sh ran, so check
       # what users will pull: every platform fetches and verifies its build.
       - name: Verify the pushed tag on every platform

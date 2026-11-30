@@ -27,7 +27,7 @@ network failure is `unknown` and never fails the run. A check that reddens on
 someone else's outage teaches people to ignore it -- and this file exists
 precisely because an ignorable alarm is the same as no alarm.
 
-    python scripts/check_action_pins.py            # audit .github/workflows
+    python scripts/check_action_pins.py            # audit .github/workflows and .github/actions
     python scripts/check_action_pins.py --offline  # parse only, no network
 """
 
@@ -111,8 +111,20 @@ class Finding:
 
 def parse_workflows(workflow_dir: pathlib.Path) -> list[Use]:
     """Every action reference in every workflow, in file order."""
+    return _parse(sorted(workflow_dir.glob("*.y*ml")))
+
+
+def parse_actions(action_dir: pathlib.Path) -> list[Use]:
+    """Every action reference in this repo's own composite actions.
+
+    A workflow step that says `uses: ./.github/actions/x` runs whatever that
+    action.yml pins, so its pins get the same audit as a workflow's."""
+    return _parse(sorted(action_dir.glob("*/action.y*ml")))
+
+
+def _parse(paths: list[pathlib.Path]) -> list[Use]:
     uses: list[Use] = []
-    for path in sorted(workflow_dir.glob("*.y*ml")):
+    for path in paths:
         rel = str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
         for number, line in enumerate(path.read_text().splitlines(), start=1):
             match = _USES.match(line)
@@ -227,6 +239,12 @@ def main() -> int:
         default=ROOT / ".github" / "workflows",
         help="directory of workflow files to audit",
     )
+    parser.add_argument(
+        "--action-dir",
+        type=pathlib.Path,
+        default=ROOT / ".github" / "actions",
+        help="directory of local composite actions to audit too (skipped when absent)",
+    )
     parser.add_argument("--offline", action="store_true", help="parse only; resolve nothing")
     args = parser.parse_args()
 
@@ -241,6 +259,8 @@ def main() -> int:
             f"no action references found in {args.workflow_dir} — refusing to report that as healthy", file=sys.stderr
         )
         return 2
+    if args.action_dir.is_dir():
+        uses += parse_actions(args.action_dir)
 
     if args.offline:
         print(f"{len(uses)} action reference(s) parsed; nothing resolved (--offline)")

@@ -80,8 +80,15 @@ updates:
         applies-to: security-updates
         patterns:
           - '*'
+  # The root Dockerfiles and every image under images/. Each image pins its
+  # base by digest. A base bump changes what goes into an image whose revision
+  # tag is already published, so the image's workflow fails the PR with "Raise
+  # REVISION". Raise images/<name>/REVISION by one in the PR; the workflow then
+  # tests the new base and publishes the new revision after the merge.
   - package-ecosystem: docker
-    directory: /
+    directories:
+      - /
+      - /images/*
     schedule:
       interval: weekly
       day: monday

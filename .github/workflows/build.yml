@@ -73,14 +73,21 @@ jobs:
 
           UI="drumsergio/cashpilot:${VER}"
           WORKER="drumsergio/cashpilot-worker:${VER}"
+          # A stable release also moves :latest, :MAJOR.MINOR and :MAJOR. An app
+          # store can follow :3 and get every 3.x without a breaking change.
+          # promote.sh moves each alias only forward, so a late retry of an
+          # older release leaves it where it is.
           if [[ "$VER" != *-* ]]; then
             MAJOR_MINOR="${VER%.*}"
+            MAJOR="${VER%%.*}"
             UI="${UI}
           drumsergio/cashpilot:latest
-          drumsergio/cashpilot:${MAJOR_MINOR}"
+          drumsergio/cashpilot:${MAJOR_MINOR}
+          drumsergio/cashpilot:${MAJOR}"
             WORKER="${WORKER}
           drumsergio/cashpilot-worker:latest
-          drumsergio/cashpilot-worker:${MAJOR_MINOR}"
+          drumsergio/cashpilot-worker:${MAJOR_MINOR}
+          drumsergio/cashpilot-worker:${MAJOR}"
           fi
 
           # The tunnel sidecar for proxied copies (docs/proxies.md). The worker
@@ -114,12 +121,19 @@ jobs:
       - run: uv sync --frozen --extra dev
       - run: uv run ruff check . && uv run ruff format --check .
 
-  # Build each multi-arch index once. Push it by digest and scan each
-  # runnable manifest before the promotion job can assign any public tags.
+  # Build each multi-arch index once. Push it by digest, scan each runnable
+  # manifest, then sign and attest the scanned digest, all before the
+  # promotion job can assign any public tags. So every tag points at a signed
+  # index. A re-run of a failed build job builds, scans and signs a new digest.
   build-ui:
     needs: [lint, resolve-tags]
     if: inputs.build_ui
     runs-on: ubuntu-latest
+    # Keyless Sigstore signing and the provenance attestation.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     outputs:
       digest: ${{ steps.scan.outputs.digest }}
     steps:
@@ -142,6 +156,10 @@ jobs:
           outputs: type=image,name=drumsergio/cashpilot,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=ui
           cache-to: type=gha,mode=max,scope=ui
+          # BuildKit's SBOM and full SLSA provenance, stored in the index next
+          # to each platform. The only build arg is the version.
+          sbom: true
+          provenance: mode=max
       - name: Scan the pushed index by digest
         id: scan
         env:
@@ -151,11 +169,22 @@ jobs:
           .github/trivy/control.sh
           .github/trivy/scan.sh "drumsergio/cashpilot@$DIGEST" linux/amd64 linux/arm64
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Sign and attest the scanned index
+        uses: ./.github/actions/sign-image
+        with:
+          image: drumsergio/cashpilot
+          digest: ${{ steps.scan.outputs.digest }}
+          workflow: .github/workflows/build.yml
 
   build-worker:
     needs: [lint, resolve-tags]
     if: inputs.build_worker
     runs-on: ubuntu-latest
+    # Keyless Sigstore signing and the provenance attestation.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     outputs:
       digest: ${{ steps.scan.outputs.digest }}
     steps:
@@ -178,6 +207,10 @@ jobs:
           outputs: type=image,name=drumsergio/cashpilot-worker,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=worker
           cache-to: type=gha,mode=max,scope=worker
+          # BuildKit's SBOM and full SLSA provenance, stored in the index next
+          # to each platform. The only build arg is the version.
+          sbom: true
+          provenance: mode=max
       - name: Scan the pushed index by digest
         id: scan
         env:
@@ -187,6 +220,12 @@ jobs:
           .github/trivy/control.sh
           .github/trivy/scan.sh "drumsergio/cashpilot-worker@$DIGEST" linux/amd64 linux/arm64
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Sign and attest the scanned index
+        uses: ./.github/actions/sign-image
+        with:
+          image: drumsergio/cashpilot-worker
+          digest: ${{ steps.scan.outputs.digest }}
+          workflow: .github/workflows/build.yml
 
   # Built with the worker on every release, because each worker refers to the
   # tunnel image of its own version. Skipped for a manual dispatch: the
@@ -195,6 +234,11 @@ jobs:
     needs: [lint, resolve-tags]
     if: inputs.build_worker && inputs.release_build
     runs-on: ubuntu-latest
+    # Keyless Sigstore signing and the provenance attestation.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     outputs:
       digest: ${{ steps.scan.outputs.digest }}
     steps:
@@ -217,6 +261,10 @@ jobs:
           outputs: type=image,name=drumsergio/cashpilot-tunnel,push-by-digest=true,name-canonical=true,push=true
           cache-from: type=gha,scope=tunnel
           cache-to: type=gha,mode=max,scope=tunnel
+          # BuildKit's SBOM and full SLSA provenance, stored in the index next
+          # to each platform. The only build arg is the version.
+          sbom: true
+          provenance: mode=max
       - name: Scan the pushed index by digest
         id: scan
         env:
@@ -226,6 +274,12 @@ jobs:
           .github/trivy/control.sh
           .github/trivy/scan.sh "drumsergio/cashpilot-tunnel@$DIGEST" linux/amd64 linux/arm64
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+      - name: Sign and attest the scanned index
+        uses: ./.github/actions/sign-image
+        with:
+          image: drumsergio/cashpilot-tunnel
+          digest: ${{ steps.scan.outputs.digest }}
+          workflow: .github/workflows/build.yml
 
   verify-tags:
     needs: [resolve-tags, build-ui, build-worker, build-tunnel]

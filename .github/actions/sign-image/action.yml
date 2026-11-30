@@ -1,0 +1,51 @@
+name: Sign and verify a pushed image
+description: Sign and attest the original push digest, then verify both proofs
+inputs:
+  image:
+    description: Docker Hub repository
+    required: true
+  digest:
+    description: Recorded digest of the pushed index
+    required: true
+  workflow:
+    description: Path of the signing workflow file
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+    - id: plan
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        DIGEST: ${{ inputs.digest }}
+        WORKFLOW: ${{ inputs.workflow }}
+        GH_TOKEN: ${{ github.token }}
+      run: .github/scripts/image-signing.sh plan
+
+    - name: Sign the pushed index by digest
+      if: ${{ !cancelled() && steps.plan.outputs.sign == 'true' }}
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        DIGEST: ${{ inputs.digest }}
+      run: cosign sign --yes "$IMAGE@$DIGEST"
+
+    - name: Attest build provenance in the registry
+      if: ${{ !cancelled() && steps.plan.outputs.attest == 'true' }}
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-name: index.docker.io/${{ inputs.image }}
+        subject-digest: ${{ inputs.digest }}
+        push-to-registry: true
+        create-storage-record: false
+
+    - name: Verify the signature and the provenance
+      if: ${{ !cancelled() }}
+      shell: bash
+      env:
+        IMAGE: ${{ inputs.image }}
+        DIGEST: ${{ inputs.digest }}
+        WORKFLOW: ${{ inputs.workflow }}
+        GH_TOKEN: ${{ github.token }}
+      run: .github/scripts/image-signing.sh verify
