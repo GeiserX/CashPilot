@@ -63,10 +63,28 @@ docker:
   # The image reads the receiver as USB_PORT, a name under /dev without the
   # prefix, and starts from /app/docker-init.sh. Setting an entrypoint drops the
   # image's CMD, so the wrapper runs the script itself.
+  # The script prints ONOCOY_PASSWORD, and its retry loop prints every command
+  # line that carries it. Its output goes through a FIFO to awk, which swaps
+  # each literal copy of the password for [redacted] before it reaches the
+  # container log. The script stays PID 1 and gets Docker's signals.
   entrypoint:
     - /bin/sh
     - -c
-    - 'export USB_PORT="${SERIAL_DEVICE#/dev/}"; exec /app/docker-init.sh'
+    - |
+      export USB_PORT="${SERIAL_DEVICE#/dev/}"
+      log="/tmp/onocoy-log.$$"
+      mkfifo -m 600 "$log" || exit 1
+      # mawk, the image's awk, holds piped input until its buffer fills
+      # unless told -W interactive; other awks refuse that flag.
+      set --
+      awk -W interactive 'BEGIN {}' < /dev/null > /dev/null 2>&1 && set -- -W interactive
+      awk "$@" 'BEGIN { p = ENVIRON["ONOCOY_PASSWORD"] }
+      {
+        s = $0; o = ""
+        if (p != "") while ((i = index(s, p)) > 0) { o = o substr(s, 1, i - 1) "[redacted]"; s = substr(s, i + length(p)) }
+        print o s; fflush()
+      }' < "$log" &
+      exec /app/docker-init.sh > "$log" 2>&1
   network_mode: ""
   privileged: false
 

@@ -1418,6 +1418,7 @@ def _validate_runtime_devices(
     devices: list[str],
     slug: str,
     gpu_devices: list[str] | None = None,
+    instance: int = 1,
 ) -> None:
     """Defense-in-depth device ceiling in the orchestrator before containers.run.
 
@@ -1425,7 +1426,8 @@ def _validate_runtime_devices(
     devices granted by app.gpu, and opt-in serial devices (`/dev/ttyUSB<n>`,
     `/dev/ttyACM<n>`) ONLY when the catalog entry sets `docker.serial_devices: true`.
     Always rejects path traversal, arbitrary host devices, and `mknod` perms. A
-    serial device must keep its host path inside and spell out r/w permissions.
+    serial device must keep its host path inside and spell out r/w permissions,
+    and only the first copy may take one: two copies would split its stream.
     """
     svc = (get_service(slug) if get_service else None) or {}
     docker_conf = svc.get("docker") or {}
@@ -1451,6 +1453,8 @@ def _validate_runtime_devices(
             blocked.append(host)
             continue
         if allow_serial and _SERIAL_DEVICE_RE.fullmatch(host):
+            if instance > 1:
+                raise ContainerRuntimeError(t("api.reads_machine_s_receiver_which", name=service_name(slug)), 400)
             if container != host:
                 blocked.append(raw)
                 continue
@@ -1613,7 +1617,7 @@ def deploy_raw(
     if gpu_kwargs["devices"]:
         devices = [*(devices or []), *gpu_kwargs["devices"]]
     if devices:
-        _validate_runtime_devices(devices, slug, gpu_kwargs["devices"])
+        _validate_runtime_devices(devices, slug, gpu_kwargs["devices"], instance)
     env.update(gpu.env_for(gpu_grant))
     # Another service's wallet or identity volume is never this container's,
     # whoever asks (the worker API checks it first; this is the backstop).
