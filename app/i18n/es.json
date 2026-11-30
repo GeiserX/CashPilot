@@ -4408,8 +4408,8 @@
     "source": "37b0cbc7aa64"
   },
   "app.services.locked_out_text": {
-    "text": "CashPilot está rechazando activamente la clave compartida de {n, plural, =1 {este worker} other {estos workers}} porque el alta nunca se completó. Abre Flota y {n, plural, =1 {elimínalo} other {elimínalos}} para que {n, plural, =1 {pueda} other {puedan}} volver a darse de alta.",
-    "source": "9bb277e0c662"
+    "text": "CashPilot está rechazando activamente la clave compartida de {n, plural, =1 {este worker} other {estos workers}} porque el alta nunca se completó. Actualiza a la versión 1.0.0 o posterior del worker. Si usa Docker, asegúrate de que /data sea persistente y tenga permiso de escritura. Después, abre Flota y {n, plural, =1 {elimínalo} other {elimínalos}} para que {n, plural, =1 {pueda} other {puedan}} volver a darse de alta.",
+    "source": "08eb81ec2389"
   },
   "app.services.refreshed": {
     "text": "Servicios actualizados",
@@ -8032,12 +8032,12 @@
     "source": "7e6aaed3e951"
   },
   "fleet.locked_out_note": {
-    "text": "{w, plural, one {# worker está bloqueado} other {# workers están bloqueados}}. CashPilot está rechazando activamente {w, plural, =1 {su} other {su}} clave compartida porque el alta nunca se completó. {w, plural, =1 {Elimínalo} other {Elimínalos}} abajo para que {w, plural, =1 {pueda} other {puedan}} volver a darse de alta.",
-    "source": "7f136aeeceb1"
+    "text": "{w, plural, one {# worker está bloqueado} other {# workers están bloqueados}}. CashPilot está rechazando activamente {w, plural, =1 {su} other {su}} clave compartida porque el alta nunca se completó. Actualiza a la versión 1.0.0 o posterior del worker. Si usa Docker, asegúrate de que /data sea persistente y tenga permiso de escritura. Después, {w, plural, =1 {elimínalo} other {elimínalos}} abajo para que {w, plural, =1 {pueda} other {puedan}} volver a darse de alta.",
+    "source": "5b822b783b7d"
   },
   "fleet.locked_out_note_hidden": {
-    "text": "{w, plural, one {# worker está bloqueado} other {# workers están bloqueados}} ({hidden, plural, one {# contenedor} other {# contenedores}} no {hidden, plural, =1 {se cuenta} other {se cuentan}} arriba). CashPilot está rechazando activamente {w, plural, =1 {su} other {su}} clave compartida porque el alta nunca se completó. Elimina {w, plural, =1 {el worker bloqueado} other {los workers bloqueados}} abajo para que {w, plural, =1 {pueda} other {puedan}} volver a darse de alta.",
-    "source": "9569ca332a59"
+    "text": "{w, plural, one {# worker está bloqueado} other {# workers están bloqueados}} ({hidden, plural, one {# contenedor} other {# contenedores}} no {hidden, plural, =1 {se cuenta} other {se cuentan}} arriba). CashPilot está rechazando activamente {w, plural, =1 {su} other {su}} clave compartida porque el alta nunca se completó. Actualiza a la versión 1.0.0 o posterior del worker. Si usa Docker, asegúrate de que /data sea persistente y tenga permiso de escritura. Después, elimina {w, plural, =1 {el worker bloqueado} other {los workers bloqueados}} abajo para que {w, plural, =1 {pueda} other {puedan}} volver a darse de alta.",
+    "source": "c2c84815c929"
   },
   "fleet.miner.ahead": {
     "text": "La hora de la lectura va por delante de la de este navegador",
@@ -8620,8 +8620,8 @@
     "source": "406ec7233dcb"
   },
   "fleet.row.locked_out_action": {
-    "text": "Elimina este worker para que pueda volver a darse de alta.",
-    "source": "53f788e17ef5"
+    "text": "Actualiza a la versión 1.0.0 o posterior del worker. Si usa Docker, asegúrate de que /data sea persistente y tenga permiso de escritura. Después, elimínalo para que pueda volver a darse de alta.",
+    "source": "992cd9bd9c25"
   },
   "fleet.row.none": {
     "text": "ninguno",

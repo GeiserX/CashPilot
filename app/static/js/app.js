@@ -1578,45 +1578,44 @@ const CP = (() => {
       renderAttention(services || [], workers, seq);
 
       if (!services || services.length === 0) {
-        // An empty list means one of two very different things, and saying the
-        // wrong one is worse than saying nothing.
-        //
-        // /api/services/deployed is built only from ONLINE workers, so three
-        // minutes after a host stops heartbeating — a reboot, a network blip, a
-        // worker container restart — the table emptied and the dashboard stated
-        // as fact that the user had no services and should start over. The
-        // containers were still running and still earning.
-        let unreachable = 0;
+        // The deployed list only includes workers marked online. An empty list
+        // can also mean we can't see the services on some workers.
+        let unreachable = workers === null ? -1 : 0;
         let lockedOut = 0;
-        try {
-          const workers = await api('/api/workers');
-          const offline = (workers || []).filter(w => w.status !== 'online');
-          lockedOut = offline.filter(w => w.locked_out || w.enrollment === 'incomplete').length;
-          unreachable = offline.length - lockedOut;
-        } catch (err) {
-          // Cannot tell which case this is; say so rather than guess.
-          unreachable = -1;
+        for (const worker of workers || []) {
+          if (worker.locked_out || worker.enrollment === 'incomplete') {
+            lockedOut++;
+          } else if (worker.status !== 'online') {
+            unreachable++;
+          }
         }
-        container.innerHTML = unreachable === 0 && lockedOut === 0
-          ? `
+        if (unreachable === 0 && lockedOut === 0) {
+          container.innerHTML = `
           <div class="empty-state empty-state-first">
             <div class="empty-state-title">${t('app.services.empty_title')}</div>
             <div class="empty-state-text">${t('app.services.empty_text')}</div>
             <a href="/setup" class="btn btn-primary">${t('app.services.add')}</a>
-          </div>`
-          : unreachable !== 0
-          ? `
+          </div>`;
+          return;
+        }
+        const notices = [];
+        if (unreachable !== 0) {
+          notices.push(`
           <div class="empty-state">
-            <div class="empty-state-title">${unreachable > 0 ? t('app.services.unreachable_n', { n: escapeHtml(String(unreachable)) }) : t('app.services.unreachable_all')}</div>
+            <div class="empty-state-title">${unreachable > 0 ? t('app.services.unreachable_n', { n: unreachable }) : t('app.services.unreachable_all')}</div>
             <div class="empty-state-text">${unreachable > 0 ? t('app.services.unreachable_text', { n: unreachable }) : t('app.services.unreachable_text_all')}</div>
             <a href="/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
-          </div>`
-          : `
+          </div>`);
+        }
+        if (lockedOut > 0) {
+          notices.push(`
           <div class="empty-state">
             <div class="empty-state-title">${t('app.services.locked_out_n', { n: lockedOut })}</div>
             <div class="empty-state-text">${t('app.services.locked_out_text', { n: lockedOut })}</div>
             <a href="/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
-          </div>`;
+          </div>`);
+        }
+        container.innerHTML = notices.join('');
         return;
       }
 

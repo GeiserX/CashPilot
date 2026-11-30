@@ -21,11 +21,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from tests.i18n_source import english_source
-
 ROOT = Path(__file__).resolve().parents[1]
-FLEET_HTML = ROOT / "app" / "templates" / "fleet.html"
-APP_JS = ROOT / "app" / "static" / "js" / "app.js"
 
 
 def _stamp(**delta) -> str:
@@ -70,9 +66,20 @@ def client():
 class TestWorkerApiLockedOutFlag:
     def test_list_workers_marks_incomplete_enrollment_as_locked_out(self, client):
         rows = [
-            _worker_row(worker_id=1, client_id="locked", name="Phone A", key_confirmed=0, key_issued_at=_stamp(hours=28)),
-            _worker_row(worker_id=2, client_id="pending", name="Phone B", key_confirmed=0, key_issued_at=_stamp(hours=2)),
-            _worker_row(worker_id=3, client_id="ok", name="Server C", status="online", key_confirmed=1, key_issued_at=_stamp(days=30)),
+            _worker_row(
+                worker_id=1, client_id="locked", name="Phone A", key_confirmed=0, key_issued_at=_stamp(hours=28)
+            ),
+            _worker_row(
+                worker_id=2, client_id="pending", name="Phone B", key_confirmed=0, key_issued_at=_stamp(hours=2)
+            ),
+            _worker_row(
+                worker_id=3,
+                client_id="ok",
+                name="Server C",
+                status="online",
+                key_confirmed=1,
+                key_issued_at=_stamp(days=30),
+            ),
         ]
         owner = {"id": 1, "username": "owner", "role": "owner"}
         with (
@@ -267,12 +274,13 @@ console.log(JSON.stringify({ lockedHtml, offlineHtml }));
         assert "worker-locked-out" in locked
         assert 'aria-label="locked out"' in locked
         act_cell = locked[locked.index('class="w-act"') :]
-        assert "Remove this worker so it can enroll again" in act_cell
+        assert "1.0.0 or later" in act_cell
+        assert "make sure /data is writable and persistent. Then remove it" in act_cell
         assert "btn-remove-worker" in act_cell
 
         # Merely offline row: stays offline/not reporting, no LOCKED OUT banner
         assert "LOCKED OUT" not in offline
-        assert "Remove this worker so it can enroll again" not in offline
+        assert "remove it so it can enroll again" not in offline.lower()
         assert "worker-off" in offline
         assert 'aria-label="not reporting"' in offline
 
@@ -340,7 +348,7 @@ const onlyUnreachable = await runCase({
 const both = await runCase({
   total_workers: 2, online_workers: 0, total_containers: 0, running_containers: 0,
   unreachable_workers: 1, unreachable_containers: 4,
-  locked_out_workers: 1, locked_out_containers: 8,
+  locked_out_workers: 1, locked_out_containers: 0,
 });
 
 console.log(JSON.stringify({ onlyLocked, onlyUnreachable, both }));
@@ -351,7 +359,8 @@ console.log(JSON.stringify({ onlyLocked, onlyUnreachable, both }));
         assert out["onlyLocked"]["lockedDisplay"] == ""
         assert "2 workers are locked out" in out["onlyLocked"]["lockedText"]
         assert "16 containers" in out["onlyLocked"]["lockedText"]
-        assert "remove" in out["onlyLocked"]["lockedText"].lower()
+        assert "1.0.0 or later" in out["onlyLocked"]["lockedText"]
+        assert "make sure /data is writable and persistent. Then remove" in out["onlyLocked"]["lockedText"]
         assert "cannot see them right now" not in out["onlyLocked"]["lockedText"]
         assert out["onlyLocked"]["unreachableDisplay"] == "none"
 
@@ -363,12 +372,64 @@ console.log(JSON.stringify({ onlyLocked, onlyUnreachable, both }));
         # Both: shows both banners distinctly
         assert out["both"]["lockedDisplay"] == ""
         assert "1 worker is locked out" in out["both"]["lockedText"]
+        assert "1.0.0 or later" in out["both"]["lockedText"]
+        assert "make sure /data is writable and persistent. Then remove" in out["both"]["lockedText"]
         assert out["both"]["unreachableDisplay"] == ""
         assert "1 unreachable worker" in out["both"]["unreachableText"]
 
-    def test_dashboard_empty_state_distinguishes_locked_out_workers(self):
-        src = english_source(APP_JS)
-        start = src.index("if (!services || services.length === 0)")
-        block = src[start : start + 2500]
-        assert "locked_out" in block
-        assert "locked out" in block.lower()
+    def test_dashboard_empty_state_renders_locked_out_online_and_mixed_fleets(self):
+        script = r"""
+import {readFileSync} from 'node:fs';
+import './scripts/i18n_stub.mjs';
+
+const src = readFileSync('app/static/js/app.js', 'utf8');
+async function runCase(workers) {
+  const container = { innerHTML: '', querySelector: () => null, classList: { toggle() {} } };
+  const document = {
+    addEventListener() {},
+    getElementById: id => id === 'services-table-container' ? container : null,
+  };
+  const fetch = async url => {
+    if (url === '/api/workers' && workers === null) throw new TypeError('offline');
+    return { ok: true, json: async () => url === '/api/workers' ? workers : [] };
+  };
+  const MutationObserver = class { observe() {} };
+  const cp = new Function('window', 'document', 'fetch', 'MutationObserver', src + '\nreturn CP;')(
+    {}, document, fetch, MutationObserver
+  );
+  await cp.loadServicesTable();
+  return container.innerHTML;
+}
+
+const onlineLocked = await runCase([
+  { id: 1, status: 'online', locked_out: true },
+]);
+const mixed = await runCase([
+  { id: 1, status: 'offline', locked_out: false, enrollment: 'confirmed' },
+  { id: 2, status: 'offline', enrollment: 'incomplete' },
+]);
+const onlyEmpty = await runCase([
+  { id: 1, status: 'online', locked_out: false, enrollment: 'confirmed' },
+]);
+
+const unknown = await runCase(null);
+console.log(JSON.stringify({ onlineLocked, mixed, onlyEmpty, unknown }));
+"""
+        out = self._run_node(script)
+
+        # Online locked-out worker still surfaces lockout guidance (not setup prompt)
+        assert "1 worker is locked out" in out["onlineLocked"]
+        assert "1.0.0 or later" in out["onlineLocked"]
+        assert "make sure /data is writable and persistent. Then open Fleet and remove it" in out["onlineLocked"]
+        assert "empty-state-first" not in out["onlineLocked"]
+        assert "Can't reach" not in out["onlineLocked"]
+
+        # Mixed fleet (unreachable + locked-out) renders both notices
+        assert "Can't reach 1 worker" in out["mixed"]
+        assert "1 worker is locked out" in out["mixed"]
+
+        # Healthy online worker with no services shows the setup prompt
+        assert "empty-state-first" in out["onlyEmpty"]
+
+        assert "Can't reach the workers" in out["unknown"]
+        assert "empty-state-first" not in out["unknown"]
