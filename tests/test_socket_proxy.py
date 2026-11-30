@@ -247,7 +247,8 @@ def test_the_migration_runs_once_before_the_proxy_and_holds_nothing_else(name):
             "sh",
             "-c",
             # A done mark left by the last run must not count for this one.
-            "rm -f /state/.done && python -m app.owner_migrate && touch /state/.done && exec sleep infinity",
+            "rm -f /state/.done && if [ ! -e /state/.imported ]; then cp -a /legacy-state/. /state/ && touch /state/.imported; fi"
+            " && python -m app.owner_migrate && touch /state/.done && exec sleep infinity",
         ]
         assert migrate["restart"] == "on-failure:3"
         assert migrate["healthcheck"]["test"] == ["CMD", "test", "-f", "/state/.done"]
@@ -264,6 +265,10 @@ def test_the_migration_runs_once_before_the_proxy_and_holds_nothing_else(name):
     for m in migrate["volumes"]:
         source, target = (m["source"], m["target"]) if isinstance(m, dict) else str(m).split(":")[:2]
         mounts[target] = source
+    if name == RUNTIPI:
+        # 3.0.0's state folder, read-only, copied into the volume once.
+        assert mounts.pop("/legacy-state") == "${APP_DATA_DIR}/data/migrate"
+        assert "${APP_DATA_DIR}/data/migrate:/legacy-state:ro" in migrate["volumes"]
     assert mounts.keys() == {"/var/run/docker.sock", "/state"}
     assert mounts["/var/run/docker.sock"] == "/var/run/docker.sock"
     if name == RUNTIPI:
