@@ -12,6 +12,7 @@ a small fake DOM:
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -143,8 +144,6 @@ def test_two_confirmations_never_share_an_id():
 
 
 def _rule(css: str, selector: str) -> str:
-    import re
-
     m = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
     assert m, f"{selector} has no rule in style.css"
     return m.group(1)
@@ -157,5 +156,19 @@ def test_compact_settings_tables_keep_their_headers_for_screen_readers():
     css = (ROOT / "app/static/css/style.css").read_text(encoding="utf-8")
     for selector in (".es-table thead", ".s-table.stack thead"):
         body = _rule(css, selector)
-        assert "display: none" not in body, selector
+        assert not re.search(r"display\s*:\s*none", body), selector
         assert "clip:" in body and "position: absolute" in body, selector
+
+
+def test_the_display_none_guard_also_catches_the_compact_spelling():
+    """The guard above is a regex, so `display:none` fails like `display: none`."""
+    for body in ("position: absolute; clip: rect(0 0 0 0); display:none", "display : none"):
+        assert re.search(r"display\s*:\s*none", body)
+
+
+def test_an_import_error_is_announced_where_focus_stays():
+    """Preview writes its errors to #import-status and leaves focus on the
+    button, so the container itself must be announced."""
+    html = (ROOT / "app/templates/settings.html").read_text(encoding="utf-8")
+    m = re.search(r'<p[^>]*id="import-status"[^>]*>', html)
+    assert m and 'role="alert"' in m.group(0), m and m.group(0)

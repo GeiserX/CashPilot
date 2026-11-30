@@ -200,11 +200,12 @@ class TestTheEarnerCredentialsCard:
             _box(worker_id=1, mode="file", in_file=5, in_config=3),
             _box(worker_id=2, worker="box-b", in_config=4),
             _box(worker_id=3, worker="phone", kind="android", mode=None, in_file=None, in_config=None),
+            _box(worker_id=4, worker="box-c", in_file=None, in_config=None),
         ]
         text = _text(_run("earnerSecretsHtml", rows))
         assert "5 of 12 earners protected" in text
         assert "In a file: 5" in text and "In container settings: 7" in text
-        assert "Not reported: 1 box" in text
+        assert "Not reported: 1 box" in text, "box-c only: a phone runs no containers, so it has nothing to report"
         assert "{" not in text
 
     @pytest.mark.parametrize(
@@ -314,6 +315,15 @@ class TestTheAttentionBlock:
         assert not any("alpha login" in r["what"] for r in out["rows"]), "the failure is the row, as in the bell"
         updates = [r for r in out["rows"] if r["href"] == "/fleet#fleet-updates"]
         assert len(updates) == 1 and updates[0]["what"] == "App image updates"
+
+    def test_the_tax_export_reminder_points_at_payouts_not_the_dashboard(self):
+        tax = {"kind": "reminder", "category": "tax_export", "platform": "Income export",
+               "error": "Export 2026 before the filing season.", "url": "/payouts#income-export-title"}
+        out = _run("settingsOverview", {**_LOADED, "alerts": {"collected": True, "alerts": [tax]}})
+        assert [(r["what"], r["why"], r["href"]) for r in out["rows"]] == [
+            ("Income export", "Export 2026 before the filing season.", "/payouts#income-export-title")
+        ], "the Dashboard does not show this reminder"
+        assert out["rows"][0]["label"] == "Open the export"
 
     def test_an_image_update_on_its_own_is_not_a_collector_failure(self):
         alerts = {"collected": True, "alerts": [{"kind": "image_update", "platform": "beta", "error": "Build waiting"}]}

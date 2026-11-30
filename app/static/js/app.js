@@ -6064,7 +6064,13 @@ const CP = (() => {
         rows.push({ key: ['image-updates'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('fleet.updates.title'),
           label: t('app.attn.open_fleet'), href: '/fleet#fleet-updates' });
       }
-      const elsewhere = list.filter(a => a.kind !== 'image_update' && !runFailed(a) && !isCollectorProblem(a));
+      // The yearly tax export lives on Payouts, not the Dashboard: its own row, to the page the bell opens.
+      const taxExport = a => a.kind === 'reminder' && a.category === 'tax_export';
+      for (const a of list.filter(taxExport)) {
+        rows.push({ key: ['tax-export'], tone: 'warn', tag: t('app.set.tag.soon'), what: a.platform, why: a.error,
+          label: t('app.bell.tax_open'), href: a.url });
+      }
+      const elsewhere = list.filter(a => a.kind !== 'image_update' && !taxExport(a) && !runFailed(a) && !isCollectorProblem(a));
       if (elsewhere.length) {
         rows.push({ key: ['dashboard-alerts'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.elsewhere', { n: elsewhere.length }),
           why: t('app.set.attn.elsewhere_why'), label: t('app.es.open_dashboard'), href: '/' });
@@ -7083,8 +7089,9 @@ const CP = (() => {
     let inConfig = 0;
     let unreported = 0;
     for (const row of rows || []) {
-      // A phone runs no containers: its zeros say nothing about passwords.
-      if (row.kind === 'android' || row.in_file == null || row.in_config == null) { unreported += 1; continue; }
+      // A phone runs no containers: it has no passwords to count and nothing left unreported.
+      if (row.kind === 'android') continue;
+      if (row.in_file == null || row.in_config == null) { unreported += 1; continue; }
       inFile += Number(row.in_file) || 0;
       inConfig += Number(row.in_config) || 0;
     }
@@ -7929,15 +7936,16 @@ const CP = (() => {
 
   // The server took the card (saved or cleared): empty each password field
   // that still holds what was sent, so a failed refresh cannot leave it there
-  // for the next Save. A newer edit stays. Records the result as saved.
-  function emptySentPasswords(slug, sent) {
+  // for the next Save. A clear empties every field the same way, since the
+  // server dropped them all. A newer edit stays. Records the result as saved.
+  function emptySentPasswords(slug, sent, { cleared = false } = {}) {
     const scope = slug ? document.getElementById(`collector-${slug}`) : document;
     const liveByKey = new Map(
       scope ? Array.from(scope.querySelectorAll('.collector-input'), i => [i.dataset.config, i]) : [],
     );
     noteSavedCard(sent.map(([key, value]) => {
       const input = liveByKey.get(key);
-      if (input && input.type === 'password' && value && input.value === value) {
+      if (input && (cleared || input.type === 'password') && value && input.value === value) {
         input.value = '';
         return [key, ''];
       }
@@ -7987,7 +7995,7 @@ const CP = (() => {
     const sent = cardSnapshot(slug);
     try {
       await api(`/api/config/${encodeURIComponent(slug)}`, { method: 'DELETE' });
-      emptySentPasswords(slug, sent);
+      emptySentPasswords(slug, sent, { cleared: true });
       toast(t('app.coll.cleared', { name }), 'success');
       // The caller used to close the modal in a second inline call; folded in
       // here so the button declares one action rather than two.
@@ -8275,6 +8283,8 @@ const CP = (() => {
     await health;
   }
 
+  // The badge exclusions the last good read carried, for a read that fails.
+  let _badgeOffSeen = null;
   function renderCollectorAlerts() {
     const badge = document.getElementById('notify-badge');
     const list = document.getElementById('notify-list');
@@ -8313,10 +8323,14 @@ const CP = (() => {
       // Settings > Notifications can leave kinds out of the number. The list
       // below still shows them: the choice changes what interrupts, not what
       // the bell holds.
-      const badgeOff = new Set(payload?.badge_off || []);
-      const counted = alerts.filter(a => !badgeOff.has(a.kind || 'collector'));
-      badge.style.display = counted.length ? '' : 'none';
-      badge.textContent = counted.length;
+      // A failed read keeps the last exclusions it knew; with none known it
+      // shows the unavailable mark rather than a number that may count them.
+      if (payload) _badgeOffSeen = payload.badge_off || [];
+      const badgeOff = _badgeOffSeen && new Set(_badgeOffSeen);
+      const counted = badgeOff ? alerts.filter(a => !badgeOff.has(a.kind || 'collector')) : [];
+      badge.style.display = counted.length || unavailable ? '' : 'none';
+      badge.textContent = counted.length || (unavailable ? '?' : '');
+      if (!counted.length && unavailable) badge.style.background = 'var(--text-muted)';
       // A bell full of nothing but forecasts is advice, not an incident: mute
       // the badge so a healthy install with an ageing cookie is not shown the
       // same red count as a broken one.
