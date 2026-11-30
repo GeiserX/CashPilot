@@ -213,10 +213,31 @@ class TestAccess:
             client.portal.call(database.close_shared)
         assert res.status_code == 401
 
-    def test_the_page_renders_for_the_owner(self, owner):
-        res = owner.get("/import")
+    def test_the_old_page_sends_the_owner_to_the_import_card(self, owner):
+        """Import lives on the Settings page now; every old /import link lands on its card."""
+        res = owner.get("/import", follow_redirects=False)
+        assert res.status_code == 307
+        assert res.headers["location"] == "/settings#set-import"
+        assert res.headers["cache-control"] == "no-store"
+
+    def test_the_settings_page_holds_the_import_card(self, owner):
+        res = owner.get("/settings")
         assert res.status_code == 200
+        assert 'id="set-import"' in res.text
         assert "/static/js/import.js" in res.text
+        for element in ("import-source", "import-files", "import-paste", "import-preview", "import-drafts-body"):
+            assert f'id="{element}"' in res.text, element
+
+    def test_an_anonymous_visit_to_the_old_page_goes_to_the_login(self, db):
+        with (
+            patch.object(main.app.router, "lifespan_context", _noop_lifespan),
+            patch("app.auth.get_current_user", return_value=None),
+            TestClient(main.app, raise_server_exceptions=False) as client,
+        ):
+            res = client.get("/import", follow_redirects=False)
+            client.portal.call(database.close_shared)
+        assert res.status_code in (302, 303, 307)
+        assert "/login" in res.headers["location"]
 
 
 # ---------------------------------------------------------------------------

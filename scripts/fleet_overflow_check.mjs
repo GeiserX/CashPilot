@@ -1,5 +1,5 @@
 // Measure, in a real browser, whether the Fleet page (and the other pages a
-// phone opens most) fits its window.
+// phone opens most, including Settings with its forms open) fits its window.
 //
 // Box names come from the device and can be any length ("motorola motorola one
 // fusion+ (1414f972)"), a worker URL is a full tailnet hostname, and a box can
@@ -44,7 +44,7 @@ const PASS = process.env.UI_PASS || "demo-password-1";
 const SHOTS = process.env.SHOTS || "";
 const THEME = process.env.THEME || "dark";
 // 1100 and 1101 sit either side of the fleet table's stacked layout.
-const FLEET_WIDTHS = [320, 375, 768, 1024, 1100, 1101, 1440, 2560];
+const FLEET_WIDTHS = [320, 340, 360, 375, 768, 769, 1024, 1100, 1101, 1440, 2560];
 // The whole dashboard at every width, services table included: it used to be
 // wider than a 1024 px window (1220 px in a 968 px wrapper) and scrolled in
 // its own box, and its image names were cut with an ellipsis.
@@ -57,6 +57,7 @@ const PAGES = [
   ["/catalog", ALL_WIDTHS],
   ["/setup", ALL_WIDTHS],
   ["/payouts", ALL_WIDTHS],
+  ["/settings", ALL_WIDTHS],
 ];
 
 // --- Long data the demo seed does not have ---------------------------------
@@ -125,6 +126,10 @@ const FIXTURE_MACHINES = FIXTURE_WORKERS.map((w) => ({
   machine: w.name, verdict: "losing_money", monthly_gross: 17.76, monthly_cost: 120.5, monthly_net: -102.74,
   summary: `${w.name} earned 17.76 last month and its electricity cost more than that.`,
 }));
+const EARNER_WORKER = {
+  worker_id: 9002, worker: "Earner counts fixture", status: "online", kind: "docker",
+  mode: "env", in_file: 2, in_config: 12,
+};
 
 // The Proxies block has no proxies in the demo seed, so /api/proxies answers
 // with two invented ones: a long name and host, a cap near its stop, copies on
@@ -170,6 +175,15 @@ const FIXTURE_PROXIES = {
 const LONG_PROVIDER = "Exceptionally Long Provider Name Bandwidth Sharing Network International";
 // A digest-pinned image reference, the longest kind the Service cell shows.
 const LONG_IMAGE = "ghcr.io/an-exceptionally-long-organisation-name/proxybase-markets-earner-image@sha256:3f1d0c9a7b6e5d4c3b2a19f8e7d6c5b4a39281706f5e4d3c2b1a09f8e7d6c5b4";
+const BELL_ALERTS = [
+  { kind: "collector", category: "auth", platform: "honeygain", error: "HTTP 401" },
+  { kind: "collector", platform: "collection", error: "Collection run failed" },
+  { kind: "collector", platform: "unknown-collector", error: "Collection failed" },
+  { kind: "account_disabled", platform: "iproyal", name: "IPRoyal Pawns", support_url: "https://pawns.app/contact-us/", error: "IPRoyal disabled the account" },
+  { kind: "account_disabled", platform: "long-provider-fixture", error: "The provider disabled the account" },
+];
+let withoutDisabledDeployment = false;
+let delayEnvInfo = false;
 function withDisabledAccounts(services) {
   const base = services.find((s) => s.slug === "iproyal") || services[0];
   if (!base) return services;
@@ -233,6 +247,11 @@ async function main() {
   listeners.push(async (msg) => {
     if (msg.method !== "Fetch.requestPaused") return;
     const { requestId, request, responseStatusCode } = msg.params;
+    if (request.url.endsWith("/api/env-info")) {
+      if (delayEnvInfo) await sleep(3500);
+      await send("Fetch.continueRequest", { requestId }).catch(() => {});
+      return;
+    }
     if (request.url.includes("/isolation-check")) {
       injected++;
       await send("Fetch.fulfillRequest", {
@@ -247,8 +266,14 @@ async function main() {
       const data = JSON.parse(base64Encoded ? Buffer.from(body, "base64").toString("utf8") : body);
       if (request.url.endsWith("/api/proxies")) Object.assign(data, FIXTURE_PROXIES);
       else if (request.url.includes("/api/workers")) data.push(...FIXTURE_WORKERS);
-      else if (request.url.includes("/api/services/deployed")) data.splice(0, data.length, ...withDisabledAccounts(data));
+      else if (request.url.includes("/api/services/deployed")) {
+        const enriched = withDisabledAccounts(data);
+        data.splice(0, data.length, ...(withoutDisabledDeployment ? enriched.filter((s) => s.slug !== "iproyal") : enriched));
+      } else if (request.url.includes("/api/settings/earner-secrets")) data.push(EARNER_WORKER);
       else if (data && Array.isArray(data.machines)) data.machines.push(...FIXTURE_MACHINES);
+      else if (request.url.endsWith("/api/collector-alerts")) {
+        Object.assign(data, { alerts: BELL_ALERTS, collected: true, collection_stale: false });
+      }
       injected++;
       await send("Fetch.fulfillRequest", {
         requestId, responseCode: responseStatusCode || 200,
@@ -292,6 +317,7 @@ async function main() {
       { urlPattern: "*/api/fleet/economics", requestStage: "Response" },
       { urlPattern: "*/api/proxies", requestStage: "Response" },
       { urlPattern: "*/api/services/deployed", requestStage: "Response" },
+      { urlPattern: "*/api/settings/earner-secrets", requestStage: "Response" },
       { urlPattern: `*/api/workers/${ISOLATION_WORKER}/isolation-check`, requestStage: "Request" },
     ],
   });
@@ -354,6 +380,15 @@ async function main() {
   })()`;
 
   let failures = 0, checked = 0;
+  const fleetControls = await evaluate(`(() => {
+    const meter = getComputedStyle(document.querySelector('#proxy-list [role="meter"]'));
+    const checkbox = getComputedStyle(document.querySelector('label[for="proxy-rotating"]'));
+    return { meterHeight: meter.height, meterOverflow: meter.overflowY, checkboxAlignment: checkbox.alignItems };
+  })()`);
+  const fleetControlsOk = fleetControls.meterHeight === "6px" &&
+    fleetControls.meterOverflow === "visible" && fleetControls.checkboxAlignment === "center";
+  let controlFailures = fleetControlsOk ? 0 : 1;
+  console.log(`${fleetControlsOk ? "ok  " : "FAIL"}  Fleet cap meter and checkbox styles: ${JSON.stringify(fleetControls)}`);
   for (const [page, widths, scope] of PAGES) {
     if (page !== "/fleet") {
       await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -364,6 +399,16 @@ async function main() {
       if (page === "/") {
         await waitFor(`document.querySelectorAll('.attn-row').length && [...document.querySelectorAll('.attn-tag')].filter((t) => t.textContent === 'Account disabled').length === 2`)
           .catch(() => { console.error("FAIL  the two account-disabled fixtures did not reach the dashboard"); process.exit(2); });
+      }
+      if (page === "/settings") {
+        await waitFor(`!!document.querySelector('#collector-honeygain [data-action="clearServiceCredentials"]') &&
+          !!document.querySelector('#collector-unmineable [data-action="saveCollectorCredentials"]') &&
+          document.querySelector('#earner-secrets-container').textContent.includes(${JSON.stringify(EARNER_WORKER.worker)})`);
+        await evaluate(`document.querySelectorAll('.s-card details').forEach(details => { details.open = true; })`);
+        const meterWidth = await evaluate("document.querySelector('#earner-secrets-container [role=img]')?.getBoundingClientRect().width");
+        const meterOk = meterWidth > 160;
+        if (!meterOk) controlFailures++;
+        console.log(`${meterOk ? "ok  " : "FAIL"}  Settings earner meter width at 1440 px: ${meterWidth}`);
       }
     }
     const theme = await evaluate("document.documentElement.getAttribute('data-theme')");
@@ -385,6 +430,24 @@ async function main() {
         for (const c of r.spill) console.log(`        spills its cell:  ${c}`);
         for (const t of r.text) console.log(`        text out of box:  ${t}`);
         for (const p of r.past) console.log(`        past the edge:    ${p}`);
+      }
+      if (page === "/" && [340, 360, 375].includes(w)) {
+        const unpaired = await evaluate(`(() => {
+          const swatches = [...document.querySelectorAll('.placement .legend .cell')];
+          if (swatches.length !== 4) return ['expected four placement swatches'];
+          return swatches.flatMap(swatch => {
+            const label = swatch.nextSibling;
+            const range = document.createRange();
+            range.selectNodeContents(label);
+            const rects = [...range.getClientRects()].filter(rect => rect.width > 0);
+            const box = swatch.getBoundingClientRect();
+            const center = (box.top + box.bottom) / 2;
+            return rects.length && rects.every(rect => rect.top <= center && center <= rect.bottom)
+              ? [] : [label.textContent.trim()];
+          });
+        })()`);
+        if (unpaired.length) controlFailures++;
+        console.log(`${unpaired.length ? "FAIL" : "ok  "}  dashboard legend at ${w} px${unpaired.length ? `: separated labels ${unpaired.join(", ")}` : ""}`);
       }
       if (SHOTS) {
         await evaluate("window.scrollTo(0, 0)");
@@ -431,8 +494,118 @@ async function main() {
   }
 
   console.log(`theme ${THEME}: ${checked} page widths checked, ${rows} boxes on /fleet (${FIXTURE_WORKERS.length} long-name fixtures, one isolation report), ${failures} overflowing`);
+  failures += controlFailures;
+  if (THEME === "dark") {
+    failures += await checkAlertActions();
+  }
   await fetch(`${CDP}/json/close/${target.id}`).catch(() => {});
   process.exit(failures ? 1 : 0);
+}
+
+async function checkAlertActions() {
+  await send("Fetch.disable");
+  await send("Fetch.enable", { patterns: [
+    { urlPattern: "*/api/collector-alerts", requestStage: "Response" },
+    { urlPattern: "*/api/services/deployed", requestStage: "Response" },
+    { urlPattern: "*/api/env-info", requestStage: "Response" },
+  ] });
+
+  const bellCredential = '#notify-list [data-platform="honeygain"] :is(a, button)';
+  const bellCollection = '#notify-list [data-platform="collection"] button';
+  const bellUnknown = '#notify-list [data-platform="unknown-collector"] button';
+  const bellDisabled = '#notify-list [data-kind="account_disabled"][data-platform="long-provider-fixture"] a';
+  const bellDisabledWithoutDeployment = '#notify-list [data-kind="account_disabled"][data-platform="iproyal"] a';
+  const overviewDisabled = '#settings-attn-list .attn-row';
+  const disabledRow = '#account-disabled-long-provider-fixture';
+  const staysOn = page => `new Promise(resolve => setTimeout(() => resolve(location.pathname === ${JSON.stringify(page)} && !location.hash), 500))`;
+  const startsInViewport = `el => {
+    const rect = el.getBoundingClientRect();
+    return rect.top >= document.querySelector('.topbar').getBoundingClientRect().bottom && rect.top < innerHeight;
+  }`;
+  const collectionLoaded = `location.pathname === '/settings' && location.hash === '#set-collection' &&
+    !!document.querySelector('#collector-honeygain') && !document.querySelector('#settings-attn-fine .loading-line')`;
+  const collectionInView = `(${startsInViewport})(document.querySelector('#set-collection'))`;
+  const openCredential = `document.querySelector('#collector-honeygain')?.open &&
+    !document.querySelector('#notify-dropdown.open')`;
+  const disabledContext = `(() => {
+    const row = document.querySelector('${disabledRow}');
+    return location.pathname === '/' && location.hash === '${disabledRow}' && row &&
+      row.textContent.includes(${JSON.stringify(LONG_PROVIDER)}) && row.querySelector('a[href*="/support/"]') &&
+      row.querySelector('[data-action="stopEverywhere"][data-a1="long-provider-fixture"]') && (${startsInViewport})(row);
+  })()`;
+  const disabledWithoutDeploymentContext = `(() => {
+    const row = document.querySelector('#account-disabled-iproyal');
+    return location.pathname === '/' && location.hash === '#account-disabled-iproyal' && row &&
+      row.textContent.includes('IPRoyal Pawns') && row.querySelector('a[href="https://pawns.app/contact-us/"]') &&
+      !row.querySelector('[data-action="stopEverywhere"]') && (${startsInViewport})(row);
+  })()`;
+  let failures = 0;
+  for (const [page, selector, result, label, options] of [
+    ["/", bellCredential, "!!document.querySelector('#cred-modal.open .cred-modal-input')", "dashboard bell opens the credential modal"],
+    ...["/", "/fleet"].flatMap(page => [320, 900].map(width =>
+      [page, bellCollection, `${collectionLoaded} && ${collectionInView}`, `${page === "/" ? "dashboard" : "Fleet"} collection card is visible at ${width}×420`, { width }])),
+    ["/", bellCollection, `${collectionLoaded} && new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(scrollY === 0))))`,
+      "collection link respects a scroll to the top while Settings loads", { scrollAway: true }],
+    ["/settings", bellCredential, "document.querySelector('#collector-honeygain')?.open", "Settings bell opens the collector form"],
+    ["/settings", bellCredential, openCredential, "Settings bell opens the collector form after slow loading and closes the bell", { slowForms: true }],
+    ["/settings", bellCredential, staysOn("/settings"), "Settings bell avoids a missing collector form", { hideCollectors: true }],
+    ["/fleet", bellCredential, "location.pathname === '/settings' && location.hash === '#collector-honeygain' && document.querySelector('#collector-honeygain')?.open", "Fleet bell opens the collector form"],
+    ["/fleet", bellUnknown, staysOn("/fleet"), "Fleet bell stays on Fleet for a collector without a Settings form"],
+    ["/", bellDisabled, disabledContext, "dashboard bell scrolls to the disabled provider's Contact and Stop row"],
+    ["/fleet", bellDisabled, disabledContext, "Fleet bell lands on the disabled provider's Contact and Stop row"],
+    ["/settings", overviewDisabled, disabledContext, "Settings lands on the disabled provider's Contact and Stop row"],
+    ["/fleet", bellDisabledWithoutDeployment, disabledWithoutDeploymentContext, "disabled alert without a deployment keeps the catalog Contact link", { noDeployment: true }],
+  ]) {
+    const { noDeployment = false, hideCollectors = false, slowForms = false, scrollAway = false, width = 900 } = options || {};
+    try {
+      withoutDisabledDeployment = noDeployment;
+      delayEnvInfo = slowForms || scrollAway;
+      await send("Emulation.setDeviceMetricsOverride", { width, height: 420, deviceScaleFactor: 1, mobile: false });
+      await send("Page.navigate", { url: `${BASE}${page}` });
+      await waitFor(`location.pathname === ${JSON.stringify(page)} && document.readyState === 'complete'`);
+      if (hideCollectors) {
+        await waitFor("!!document.getElementById('collector-honeygain')");
+        await evaluate("document.getElementById('collectors-container').replaceChildren()");
+      }
+      if (selector === overviewDisabled) {
+        const find = `[...document.querySelectorAll(${JSON.stringify(selector)})].find(row =>
+          row.textContent.includes('long-provider-fixture'))?.querySelector('a')`;
+        await waitFor(`!!(${find})`);
+        await evaluate(`(${find}).click()`);
+      } else {
+        await waitFor(`!!document.querySelector(${JSON.stringify(selector)})`);
+        const stillLoading = await evaluate(`(() => {
+          const loading = !!document.querySelector('#collectors-container .loading-line');
+          document.getElementById('notify-toggle').click();
+          document.querySelector(${JSON.stringify(selector)}).click();
+          return loading;
+        })()`);
+        if (slowForms && !stillLoading) throw new Error("collector forms had already loaded before the click");
+      }
+      if (scrollAway) {
+        await waitFor("location.hash === '#set-collection' && scrollY > 0 && !!document.querySelector('#collectors-container .loading-line')");
+        await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 300, y: 300, deltaX: 0, deltaY: -2000 });
+        await waitFor("scrollY === 0 && !!document.querySelector('#collectors-container .loading-line')");
+      }
+      await waitFor(result, delayEnvInfo ? 6000 : 4000);
+      console.log(`ok    ${label}`);
+    } catch (error) {
+      failures++;
+      const state = await evaluate(`(() => {
+        const row = document.querySelector('${disabledRow}');
+        return {
+          url: location.pathname + location.hash,
+          collectionTop: document.querySelector('#set-collection')?.getBoundingClientRect().top,
+          credentialOpen: document.querySelector('#collector-honeygain')?.open,
+          bellOpen: !!document.querySelector('#notify-dropdown.open'),
+          row: row?.getBoundingClientRect().toJSON(),
+          actions: [...(row?.querySelectorAll('.attn-actions :is(a, button)') || [])].map(action => action.textContent),
+        };
+      })()`).catch(() => null);
+      console.error(`FAIL  ${label}: ${error.message} (${JSON.stringify(state)})`);
+    }
+  }
+  return failures;
 }
 
 main().catch((e) => { console.error(`FAIL  ${e.message}`); process.exit(2); });

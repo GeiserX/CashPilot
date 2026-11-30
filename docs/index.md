@@ -95,7 +95,7 @@ The dashboard is what you look at every day: the balances, a 7-day or 30-day ear
 <figcaption>Payouts: where each service pays, and what would be lost with a volume</figcaption>
 </figure>
 <figure markdown>
-![The Settings page: the earnings collection credentials for each provider, one of them open, and the start of the credential health list](images/screenshots/settings.png)
+![The Settings page shows items that need attention above the earnings collection cards, with a section index on the left](images/screenshots/settings.png)
 <figcaption>Settings: the credentials the collectors use, and their health</figcaption>
 </figure>
 </div>

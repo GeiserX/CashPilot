@@ -27,9 +27,10 @@ const CP = (() => {
         // owner's password again (app/step_up.py). Asked once, then the same
         // request is sent again with it; a refusal after that is shown as is.
         const asked = data && data.detail;
+        const prompt = message => opts.promptContext ? `${opts.promptContext}\n\n${message}` : message;
         if (asked && asked.error === 'step_up_required' && !opts.steppedUp
             && opts.body && typeof opts.body === 'object') {
-          const password = await askStepUp(asked.message);
+          const password = await askStepUp(prompt(asked.message || t('app.stepup.default')));
           if (password) {
             return api(path, { ...opts, steppedUp: true, body: { ...opts.body, step_up_password: password } });
           }
@@ -39,11 +40,11 @@ const CP = (() => {
         // the same deploy again, saying the owner saw it.
         if (asked && asked.error === 'identity_in_use' && !opts.sharedOk
             && opts.body && typeof opts.body === 'object'
-            && window.confirm(`${asked.message}\n\n${t('app.api.deploy_anyway')}`)) {
+            && window.confirm(prompt(`${asked.message}\n\n${t('app.api.deploy_anyway')}`))) {
           return api(path, { ...opts, sharedOk: true, body: { ...opts.body, allow_shared_identity: true } });
         }
         if (asked && asked.error === 'confirm_deploy_targets' && opts.body
-            && !opts.body.expected_containers && window.confirm(asked.message)) {
+            && !opts.body.expected_containers && window.confirm(prompt(asked.message))) {
           return api(path, { ...opts, body: { ...opts.body, expected_containers: asked.expected_containers } });
         }
         // detail can be a structured refusal ({error, message, ...}); surface
@@ -159,6 +160,36 @@ const CP = (() => {
       .replaceAll('>', '&gt;')
       .replaceAll('"', '&quot;')
       .replaceAll("'", '&#39;');
+  }
+
+  const _pollMarkup = new WeakMap();
+
+  function pollKey(...parts) {
+    return escapeHtml(JSON.stringify(parts));
+  }
+
+  function disabledAccountAnchor(slug) {
+    return `account-disabled-${encodeURIComponent(slug)}`;
+  }
+
+  function pollControlKey(control) {
+    const row = control.closest('[data-poll-key]');
+    if (!row) return null;
+    const attributes = ['data-action', 'data-a1', 'data-a2', 'data-a3', 'href'];
+    return JSON.stringify([row.dataset.pollKey, ...attributes.map(name => control.getAttribute(name))]);
+  }
+
+  function renderPollRegion(region, html) {
+    // Browsers normalize entities during serialization. Compare the generated HTML.
+    if (_pollMarkup.get(region) === html) return;
+    const active = document.activeElement;
+    const key = active && region.contains(active) ? pollControlKey(active) : null;
+    region.innerHTML = html;
+    _pollMarkup.set(region, html);
+    if (key) {
+      const replacement = [...region.querySelectorAll('a[href], button')].find(control => pollControlKey(control) === key);
+      replacement?.focus({preventScroll: true});
+    }
   }
 
   function sanitizeHint(html) {
@@ -1869,11 +1900,63 @@ const CP = (() => {
       </div>`;
   }
 
+  // Deployments CashPilot records that no box runs (the server's "missing"
+  // check, past its grace period). Forget drops only CashPilot's record, so it
+  // is the way out when the container was removed on purpose.
+  function attentionAlertItems(alerts, services) {
+    const items = [];
+    for (const a of (alerts || [])) {
+      // A proxied copy or its tunnel gone or down: the per-service rows
+      // never list proxied copies, so without this the list says nothing is wrong.
+      if (a.kind === 'proxied') {
+        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.proxied_down'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
+        continue;
+      }
+      // A box that reports in but cannot reach Docker: it looks online and manages nothing.
+      // The message is cut at 200 characters, so the doc link is a button of its own.
+      if (a.kind === 'docker') {
+        items.push({ key: [a.kind, a.focus_id ?? a.platform], level: 'fail', tag: t('app.attn.tag.docker_lost'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a> <a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` });
+        continue;
+      }
+      // A running copy that carries almost no traffic: its own row says it runs, so only this says it idles.
+      if (a.kind === 'stall') {
+        items.push({ level: 'warn', tag: t('app.attn.tag.stall'), what: a.platform, why: escapeHtml(a.error) });
+        continue;
+      }
+      if (a.kind === 'account_disabled') {
+        // The provider can still be disabled when its box is offline. The alert
+        // carries the catalog's name and Contact link for a missing deployment.
+        const svc = services.find(s => s.slug === a.platform);
+        if (!svc?.account_disabled) items.push(accountDisabledItem(svc || { slug: a.platform, name: a.name || a.platform, support_url: a.support_url }));
+        continue;
+      }
+      if (a.kind !== 'missing') continue;
+      const svc = services.find(s => s.slug === a.platform);
+      let actions = '';
+      if (_canWrite) {
+        const targets = a.everywhere ? [{ worker_id: null, name: '' }] : (a.boxes || []);
+        actions = targets.map(target => `<button class="btn btn-ghost btn-sm" data-action="forgetDeployment" data-a1="${escapeHtml(a.platform)}"${target.worker_id != null ? ` data-a2="${escapeHtml(String(target.worker_id))}"` : ''}>${target.name ? t('app.attn.forget_on', { name: escapeHtml(target.name) }) : t('app.attn.forget')}</button>`).join(' ');
+      }
+      items.push({ key: [a.kind, a.platform], level: 'fail', tag: a.everywhere === false ? t('app.attn.tag.gone_from_box') : a.everywhere ? t('app.attn.tag.runs_nowhere') : t('app.attn.tag.missing'), what: a.name || (svc && svc.name) || a.platform, why: escapeHtml(a.error), actions });
+    }
+    return items;
+  }
+
+  function attentionItemHtml(i) {
+    return `
+      <div class="attn-row attn-${i.level}"${i.id ? ` id="${escapeHtml(i.id)}"` : ''}${i.key ? ` data-poll-key="${pollKey(...i.key)}"` : ''}>
+        <span class="attn-tag">${escapeHtml(i.tag)}</span>
+        <span class="attn-what">${escapeHtml(i.what)}${i.where ? ` <span class="attn-where">${escapeHtml(i.where)}</span>` : ''}</span>
+        <span class="attn-why">${i.why}</span>
+        <span class="attn-actions">${i.actions || ''}</span>
+      </div>`;
+  }
+
   async function renderAttention(services, workers, seq, knownAlerts, draw) {
     const list = document.getElementById('attention-list');
     if (!list) return;
     // The alerts this draw read and the number of that read, null when it could not read them.
-    let alertsUsed = null;
+    let alertItems = null;
     let alertsRead = null;
     const items = [];
     if (workers === null) {
@@ -1886,7 +1969,7 @@ const CP = (() => {
       if (w.status !== 'online') {
         const info = w.system_info || {};
         const phone = info.device_type === 'android' || String(info.os || '').trim().toLowerCase() === 'android';
-        items.push({ level: 'fail', tag: t('app.attn.tag.offline'), what: w.name, why: phone ? t('app.attn.offline_phone', { when: fmtTimestamp(w.last_heartbeat).text }) : t('app.attn.offline_box', { when: fmtTimestamp(w.last_heartbeat).text }), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
+        items.push({ key: ['offline', w.id], level: 'fail', tag: t('app.attn.tag.offline'), what: w.name, why: phone ? t('app.attn.offline_phone', { when: fmtTimestamp(w.last_heartbeat).text }) : t('app.attn.offline_box', { when: fmtTimestamp(w.last_heartbeat).text }), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
       }
     }
     for (const svc of services) {
@@ -1917,6 +2000,7 @@ const CP = (() => {
           // The worker's fence guard keeps it stopped (a fence-gated node): Start
           // is refused for the same reason, so the card says why and offers what works.
           items.push({
+            key: ['held', svc.slug, inst.worker_id, inst.instance],
             level: 'fail',
             tag: t('app.attn.tag.held'),
             what: svc.name,
@@ -1930,6 +2014,7 @@ const CP = (() => {
           continue;
         }
         items.push({
+          key: ['instance', svc.slug, inst.worker_id, inst.instance],
           level: st,
           tag: st === 'fail' ? t('app.attn.tag.down') : t('app.attn.tag.degraded'),
           what: svc.name,
@@ -1954,6 +2039,7 @@ const CP = (() => {
       }
       if (svc.collector_disconnected) {
         items.push({
+          key: ['collector', svc.slug],
           level: 'warn', tag: t('app.attn.tag.no_reading'), what: svc.name,
           why: t('app.attn.no_reading'),
           actions: _isOwner ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.fix_credentials')}</button>` : '',
@@ -1963,7 +2049,7 @@ const CP = (() => {
         const outdatedWhy = svc.custom
           ? t('app.attn.outdated_custom')
           : t('app.attn.outdated');
-        items.push({ level: 'warn', tag: t('app.attn.tag.outdated'), what: svc.name, why: outdatedWhy, actions: `<button class="btn btn-ghost btn-sm" data-action="openServiceDetail" data-a1="${escapeHtml(svc.slug)}">${t('app.open')}</button>` });
+        items.push({ key: ['outdated', svc.slug], level: 'warn', tag: t('app.attn.tag.outdated'), what: svc.name, why: outdatedWhy, actions: `<button class="btn btn-ghost btn-sm" data-action="openServiceDetail" data-a1="${escapeHtml(svc.slug)}">${t('app.open')}</button>` });
       }
       // A container made before a catalog fix (app/drift.py). One row per box:
       // a redeploy there rebuilds every copy on it.
@@ -1994,51 +2080,18 @@ const CP = (() => {
             actions += `<button class="btn btn-ghost btn-sm" data-action="ignoreDrift" data-a1="${escapeHtml(svc.slug)}" data-a2="${escapeHtml(String(inst.worker_id))}">${t('app.attn.ignore')}</button>`;
           }
         }
-        items.push({ level: 'fail', tag: t('app.attn.tag.needs_fixing'), what: svc.name, where, why, actions });
+        items.push({ key: ['drift', svc.slug, inst.worker_id], level: 'fail', tag: t('app.attn.tag.needs_fixing'), what: svc.name, where, why, actions });
       }
     }
 
-    // Deployments CashPilot records that no box runs (the server's "missing"
-    // check, past its grace period). Forget drops only CashPilot's record, so it
-    // is the way out when the container was removed on purpose.
-    // A function, so the write below can swap in newer alerts the bell read.
     const alertsAt = items.length;
-    function pushAlertRows(alerts) {
-      for (const a of (alerts || [])) {
-        // A proxied copy or its tunnel gone or down: the per-service rows
-        // never list proxied copies, so without this the list says nothing is wrong.
-        if (a.kind === 'proxied') {
-          items.push({ level: 'fail', tag: t('app.attn.tag.proxied_down'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a>` });
-          continue;
-        }
-        // A box that reports in but cannot reach Docker: it looks online and manages nothing.
-        // The message is cut at 200 characters, so the doc link is a button of its own.
-        if (a.kind === 'docker') {
-          items.push({ level: 'fail', tag: t('app.attn.tag.docker_lost'), what: a.platform, why: escapeHtml(a.error), actions: `<a class="btn btn-ghost btn-sm" href="/fleet">${t('app.attn.open_fleet')}</a> <a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` });
-          continue;
-        }
-        // A running copy that carries almost no traffic: its own row says it runs, so only this says it idles.
-        if (a.kind === 'stall') {
-          items.push({ level: 'warn', tag: t('app.attn.tag.stall'), what: a.platform, why: escapeHtml(a.error) });
-          continue;
-        }
-        if (a.kind !== 'missing') continue;
-        const svc = services.find(s => s.slug === a.platform);
-        let actions = '';
-        if (_canWrite) {
-          const targets = a.everywhere ? [{ worker_id: null, name: '' }] : (a.boxes || []);
-          actions = targets.map(target => `<button class="btn btn-ghost btn-sm" data-action="forgetDeployment" data-a1="${escapeHtml(a.platform)}"${target.worker_id != null ? ` data-a2="${escapeHtml(String(target.worker_id))}"` : ''}>${target.name ? t('app.attn.forget_on', { name: escapeHtml(target.name) }) : t('app.attn.forget')}</button>`).join(' ');
-        }
-        items.push({ level: 'fail', tag: a.everywhere === false ? t('app.attn.tag.gone_from_box') : a.everywhere ? t('app.attn.tag.runs_nowhere') : t('app.attn.tag.missing'), what: a.name || (svc && svc.name) || a.platform, why: escapeHtml(a.error), actions });
-      }
-    }
     try {
       // The bell poll passes the alerts it just read, so its redraw cannot fail on a second fetch.
       const read = knownAlerts ? _attentionLatestRead : ++_attentionReads;
       const bell = knownAlerts ? { alerts: knownAlerts } : await api('/api/collector-alerts');
-      alertsUsed = attentionAlertsKey(bell.alerts);
+      alertItems = attentionAlertItems(bell.alerts, services);
       alertsRead = read;
-      pushAlertRows(bell.alerts);
+      items.push(...alertItems);
     } catch (err) {
       console.warn('Could not load the missing-deployment alerts:', err);
       items.push({ level: 'warn', tag: t('app.attn.tag.unknown'), what: t('app.attn.deployments'), why: t('app.attn.no_missing_check') });
@@ -2056,9 +2109,8 @@ const CP = (() => {
       for (const row of (Array.isArray(health) ? health : [])) {
         if (row.status !== 'expiring_soon' && row.status !== 'likely_expired') continue;
         if (items.some(i => i.tag === t('app.attn.tag.no_reading') && String(i.what).toLowerCase() === String(row.service).toLowerCase())) continue;
-        // The credential is fine; the provider disabled the account.
-        if (services.some(s => s.account_disabled && s.slug === row.service)) continue;
         items.push({
+          key: ['forecast', row.service, row.field],
           level: 'warn', tag: row.status === 'likely_expired' ? t('app.attn.tag.expired') : t('app.attn.tag.expiring'),
           what: row.name || row.service,
           why: row.status === 'likely_expired' ? t('app.attn.cred_expired') : t('app.attn.cred_expiring'),
@@ -2077,25 +2129,26 @@ const CP = (() => {
     // back to older alerts, not even until a second draw answers.
     if (_attentionLatestAlerts && _attentionLatestRead > (alertsRead || 0)) {
       const rest = items.splice(alertsAt).slice(alertsEnd - alertsAt);
-      pushAlertRows(_attentionLatestAlerts);
-      items.push(...rest);
-      alertsUsed = attentionAlertsKey(_attentionLatestAlerts);
+      alertItems = attentionAlertItems(_attentionLatestAlerts, services);
+      items.push(...alertItems, ...rest);
       alertsRead = _attentionLatestRead;
     }
-    _attentionDrawnKey = alertsUsed;
+    _attentionAlertMarkup.set(list, alertItems?.map(attentionItemHtml).join('') ?? null);
     _attentionDrawnRead = alertsRead || 0;
+    // A disabled account can come from either the service rows or the latest alerts.
+    const disabled = new Set(items.filter(i => i.key?.[0] === 'disabled').map(i => i.key[1]));
+    const visible = items.filter(i => i.key?.[0] !== 'forecast' || !disabled.has(i.key[1]));
     const order = { fail: 0, warn: 1, unknown: 2 };
-    items.sort((a, b) => order[a.level] - order[b.level]);
-    list.innerHTML = items.map(i => `
-      <div class="attn-row attn-${i.level}">
-        <span class="attn-tag">${escapeHtml(i.tag)}</span>
-        <span class="attn-what">${escapeHtml(i.what)}${i.where ? ` <span class="attn-where">${escapeHtml(i.where)}</span>` : ''}</span>
-        <span class="attn-why">${i.why}</span>
-        <span class="attn-actions">${i.actions || ''}</span>
-      </div>`).join('');
+    visible.sort((a, b) => order[a.level] - order[b.level]);
+    const hash = document.location?.hash;
+    const anchor = hash?.startsWith('#account-disabled-') ? hash.slice(1) : '';
+    const scrollToAccount = anchor && !document.getElementById(anchor);
+    renderPollRegion(list, visible.map(attentionItemHtml).join(''));
+    // The initial page has no target until this list has loaded.
+    if (scrollToAccount) document.getElementById(anchor)?.scrollIntoView({ block: 'start' });
     // A phone that cannot see an app is shown, in grey, but it is not a
     // problem to count: nothing is known to be wrong.
-    _attentionCount.problems = items.filter(i => i.level !== 'unknown').length;
+    _attentionCount.problems = visible.filter(i => i.level !== 'unknown').length;
     updateAttentionSummary(services, workers);
   }
 
@@ -2120,6 +2173,8 @@ const CP = (() => {
     // contradiction.
     const known = svc.balance_known !== false && svc.balance != null;
     return {
+      id: disabledAccountAnchor(svc.slug),
+      key: ['disabled', svc.slug],
       level: 'fail', tag: t('app.attn.tag.account_disabled'), what: svc.name,
       why: known
         ? t('app.attn.disabled_why_balance', { name, amount: escapeHtml(formatCurrency(svc.balance, svc.currency || 'USD')) })
@@ -2152,9 +2207,8 @@ const CP = (() => {
   }
 
   // The attention list and the bell read the same alerts, but the list is
-  // drawn only when the services refresh. When the alerts it shows (missing,
-  // proxied, docker) differ from the ones the list was drawn with, draw it
-  // again, or it can say nothing needs you while the bell reports a failure.
+  // normally drawn when services refresh. The bell redraws it when its alert
+  // rows change, including a change to an action's target or a replaced list.
   // The latest bell poll and the drawn list are tracked apart: a poll that
   // lands while a services response is on its way is drawn once that response
   // commits (renderAttention), not lost because it was the first poll.
@@ -2163,28 +2217,25 @@ const CP = (() => {
   let _attentionReads = 0;
   let _attentionLatestAlerts = null;
   let _attentionLatestRead = 0;
-  let _attentionDrawnKey = null;
+  const _attentionAlertMarkup = new WeakMap();
   let _attentionDrawnRead = 0;
   // Bell redraws have their own generation, so a redraw never discards a
   // services response still in flight (renderAttention): the newest services
   // response commits, and only it or a newer redraw ends a redraw.
   let _attentionDrawSeq = 0;
-  function attentionAlertsKey(alerts) {
-    return JSON.stringify((alerts || [])
-      .filter(a => a.kind === 'missing' || a.kind === 'stall' || a.kind === 'proxied' || a.kind === 'docker')
-      .map(a => [a.kind, a.platform, a.error]));
-  }
   function refreshAttentionOnAlertChange(alerts, read = ++_attentionReads) {
     // A poll sent before the alerts the list or the bell already has: older news.
     if (read < _attentionLatestRead || read < _attentionDrawnRead) return null;
     _attentionLatestAlerts = (alerts || []).slice();
     _attentionLatestRead = read;
-    if (attentionAlertsKey(alerts) === _attentionDrawnKey) {
+    const list = document.getElementById('attention-list');
+    if (!_attentionCount.services || !list) return null;
+    const markup = attentionAlertItems(alerts, _attentionCount.services).map(attentionItemHtml).join('');
+    if (markup === _attentionAlertMarkup.get(list)) {
       // The list already shows these: a redraw still in flight has older alerts.
       _attentionDrawSeq++;
       return null;
     }
-    if (!_attentionCount.services || !document.getElementById('attention-list')) return null;
     // Its own generation: two redraws can be in flight at once, and only the
     // newest may write. A services response in flight still commits.
     return renderAttention(_attentionCount.services, _attentionCount.workers, undefined, alerts.slice(), ++_attentionDrawSeq);
@@ -2974,6 +3025,32 @@ const CP = (() => {
   let _collectorMetaCache = null;
 
   async function openCredentialModal(slug) {
+    if (slug === 'collection') {
+      document.getElementById('notify-dropdown')?.classList.remove('open');
+      location.href = '/settings#set-collection';
+      return;
+    }
+    if (!document.getElementById('cred-modal')) {
+      if (document.getElementById('collector-' + slug)) {
+        _finishCollectionAnchor?.(false);
+        document.getElementById('notify-dropdown')?.classList.remove('open');
+        openCollectorSection(slug);
+      } else if (document.getElementById('collectors-container')) {
+        if (_settings.collectors === undefined) _pendingCollector = slug;
+      } else {
+        // Fleet has no collector cards. Only a slug in the collector catalog
+        // has a Settings form; an unknown one must not get a dead anchor.
+        try {
+          if (!_collectorMetaCache) _collectorMetaCache = await api('/api/collectors/meta');
+        } catch {
+          return;
+        }
+        if (_collectorMetaCache.some(c => c.slug === slug)) {
+          location.href = `/settings#collector-${encodeURIComponent(slug)}`;
+        }
+      }
+      return;
+    }
     openModal('cred-modal');
     const title = document.getElementById('cred-modal-title');
     const body = document.getElementById('cred-modal-body');
@@ -5740,67 +5817,600 @@ const CP = (() => {
     fresh: {rank: 3, label: t('app.credh.fresh'), tone: 'text-ok'},
   };
 
-  async function loadCredentialHealth() {
-    const card = document.getElementById('credential-health-card');
-    const body = document.getElementById('credential-health-body');
-    if (!card || !body) return;
+  function credentialStatus(status) {
+    return Object.hasOwn(CREDENTIAL_STATUS, status) ? CREDENTIAL_STATUS[status] : CREDENTIAL_STATUS.no_known_expiry;
+  }
 
-    let rows;
-    try {
-      rows = await api('/api/credentials/health');
-    } catch (err) {
-      // Leave it hidden. An empty "Credential health" heading would read as
-      // "nothing is configured", which is a different and reassuring claim.
-      console.warn('Could not load credential health:', err);
-      return;
+  // Keep the worst forecast per collector, with the fields and earliest
+  // stated expiry at that severity.
+  function credentialForecasts(rows) {
+    const forecasts = new Map();
+    const ordered = [...(rows || [])].sort((a, b) => credentialStatus(a.status).rank - credentialStatus(b.status).rank);
+    for (const row of ordered) {
+      if (row.status !== 'likely_expired' && row.status !== 'expiring_soon') continue;
+      if (!forecasts.has(row.service)) {
+        forecasts.set(row.service, { service: row.service, status: row.status, fields: [], expiresAt: null });
+      }
+      const forecast = forecasts.get(row.service);
+      if (forecast.status !== row.status) continue;
+      if (row.field) forecast.fields.push(String(row.field).replace(/_/g, ' '));
+      if (row.expires_at && (!forecast.expiresAt || row.expires_at < forecast.expiresAt)) forecast.expiresAt = row.expires_at;
     }
-    const indexLink = document.getElementById('credential-health-link');
-    if (!Array.isArray(rows) || !rows.length) {
-      card.style.display = 'none';
-      if (indexLink) indexLink.hidden = true;
-      return;
-    }
-    if (indexLink) indexLink.hidden = false;
+    return [...forecasts.values()].map(({ service, status, fields, expiresAt }) => ({
+      service,
+      status,
+      fieldNames: joinAnd(fields),
+      date: expiresAt
+        ? new Date(expiresAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '',
+    }));
+  }
 
-    const meta = status => CREDENTIAL_STATUS[status] || CREDENTIAL_STATUS.no_known_expiry;
-    rows.sort((a, b) => meta(a.status).rank - meta(b.status).rank);
+  // The status chip of one credential, in words and a tone.
+  function credentialChip(status) {
+    const info = credentialStatus(status);
+    const tone = { 'text-fail': 'chip-fail', 'text-warn': 'chip-warn', 'text-ok': 'chip-ok' }[info.tone] || 'chip-muted';
+    return `<span class="s-chip ${tone}">${escapeHtml(info.label)}</span>`;
+  }
 
-    card.style.display = '';
-    body.innerHTML = rows.map(row => {
-      const info = meta(row.status);
+  // The table rows. Pure, so the harness can run it: names come from the
+  // collectors' own list, and a credential's value never reaches this page.
+  function credentialHealthHtml(rows, names, alerts) {
+    const attention = collectorAttention(alerts, []);
+    rows = [...rows];
+    rows.sort((a, b) => credentialStatus(a.status).rank - credentialStatus(b.status).rank);
+    const body = rows.map(row => {
       const age = row.age_hours >= 48
         ? t('app.credh.days_old', { n: Math.round(row.age_hours / 24) })
         : t('app.credh.hours_old', { n: Math.round(row.age_hours) });
-      const lifetime = row.expected_lifetime_hours
-        ? (row.expected_lifetime_hours >= 48
-          ? t('app.credh.lasts_days', { n: Math.round(row.expected_lifetime_hours / 24) })
-          : t('app.credh.lasts_hours', { n: row.expected_lifetime_hours }))
-        : '';
       // A JWT states its own expiry; that date is the fact, the lifetime a guess.
-      const expires = row.expires_at
-        ? t('app.credh.expires', { date: new Date(row.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) })
-        : '';
+      let lasts;
+      if (row.expires_at) {
+        lasts = escapeHtml(t('app.credh.expires_on', { date: new Date(row.expires_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) }));
+      } else if (row.expected_lifetime_hours) {
+        lasts = escapeHtml(row.expected_lifetime_hours >= 48
+          ? t('app.credh.about_days', { n: Math.round(row.expected_lifetime_hours / 24) })
+          : t('app.credh.about_hours', { n: row.expected_lifetime_hours }));
+      } else {
+        lasts = `<span class="dash">${escapeHtml(t('app.credh.not_known'))}</span>`;
+      }
       // The durable alternative is the actual fix, not a nag: swapping to it
       // ends the expiry cycle instead of restarting it.
-      const durable = (row.durable_alternative_missing || []).length
-        ? `<div class="credential-health-hint">${t('app.credh.durable', { fields: escapeHtml(row.durable_alternative_missing.join(', ')) })}</div>`
+      const disabled = attention.get(row.service)?.action === 'dashboard';
+      const durable = !disabled && (row.durable_alternative_missing || []).length
+        ? `<span class="sub">${t('app.credh.durable', { fields: escapeHtml(row.durable_alternative_missing.join(', ')) })}</span>`
         : '';
-      const why = row.why ? `<div class="credential-health-hint">${escapeHtml(row.why)}</div>` : '';
+      const why = row.why ? `<span class="sub">${escapeHtml(row.why)}</span>` : '';
       const needsAction = row.status === 'likely_expired' || row.status === 'expiring_soon';
-      return `
-        <div class="credential-health-item">
-          <div>
-            <div class="credential-health-name">${escapeHtml(row.service)} <span class="optional">${escapeHtml(String(row.field).replace(/_/g, ' '))}</span></div>
-            <div class="credential-health-detail">${escapeHtml(age)}${escapeHtml(lifetime)}${escapeHtml(expires)}</div>
-            ${why}${durable}
-          </div>
-          <div class="credential-health-actions">
-            <span class="credential-health-status ${info.tone}">${escapeHtml(info.label)}</span>
-            ${needsAction && _isOwner ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-a1="${escapeHtml(row.service)}">${t('app.credh.update')}</button>` : ''}
-          </div>
-        </div>
-      `;
+      const name = (names && names[row.service]) || row.service;
+      const key = pollKey(row.service, row.field);
+      const action = disabled
+        ? `<a class="btn btn-secondary btn-sm" href="/#${disabledAccountAnchor(row.service)}" data-poll-key="${key}">${t('app.es.open_dashboard')}</a>`
+        : needsAction && _isOwner ? `<button type="button" class="btn btn-secondary btn-sm" data-action="openCollectorSection" data-a1="${escapeHtml(row.service)}" data-poll-key="${key}">${t('app.credh.update')}</button>`
+        : '';
+      return `<tr>
+        <td><span class="name">${escapeHtml(name)}</span> <span class="muted">${escapeHtml(String(row.field).replace(/_/g, ' '))}</span>${why}${durable}</td>
+        <td class="inl nowrap" data-label="${escapeHtml(t('app.credh.col.age'))}">${escapeHtml(age)}</td>
+        <td class="inl" data-label="${escapeHtml(t('app.credh.col.lasts'))}">${lasts}</td>
+        <td>${credentialChip(row.status)}</td>
+        <td class="c-act">${action}</td>
+      </tr>`;
     }).join('');
+    return `<table class="s-table stack"><thead><tr>
+        <th>${t('app.credh.col.login')}</th><th>${t('app.credh.col.age')}</th><th>${t('app.credh.col.lasts')}</th>
+        <th>${t('app.credh.col.status')}</th><th class="c-act"><span class="sr-only">${t('app.credh.col.action')}</span></th>
+      </tr></thead><tbody>${body}</tbody></table>`;
+  }
+
+  let _healthReads = 0;
+  let _healthDrawn = 0;
+  async function loadCredentialHealth(opts = {}) {
+    // The bell poll and a collector save both read this source.
+    const read = ++_healthReads;
+    if (!opts.poll) _healthDrawn = read;
+    let rows = null;
+    try {
+      const data = await api('/api/credentials/health');
+      if (Array.isArray(data)) rows = data;
+    } catch (err) {
+      if (read < _healthDrawn) return;
+      console.warn('Could not load credential health:', err);
+    }
+    if (read < _healthDrawn) return;
+    _healthDrawn = read;
+    settingsNote('health', rows);
+    renderCollectorAlerts();
+    renderCredentialHealth();
+  }
+
+  function renderCredentialHealth() {
+    const card = document.getElementById('credential-health-card');
+    const body = document.getElementById('credential-health-body');
+    if (!card || !body) return;
+    const rows = _settings.health;
+    const indexLink = document.getElementById('credential-health-link');
+    const hasRows = !!rows?.length;
+    if (indexLink) indexLink.hidden = !hasRows;
+    card.style.display = hasRows ? '' : 'none';
+    if (hasRows) renderPollRegion(body, credentialHealthHtml(rows, _collectorNames, _settings.alerts?.alerts || []));
+    markCollectorExpiry(rows);
+  }
+
+  // --- The Settings overview: attention block, index status lines, chips -----
+  //
+  // Each loader notes what it read here; undefined means not loaded yet and null
+  // a failed load. settingsOverview() turns that into the words of all three
+  // places at once, so the index, the chip and the attention row never disagree.
+  const _settings = {};
+  let _finishCollectionAnchor = null;
+  // Collector names by slug, for rows that carry only the slug.
+  let _collectorNames = {};
+
+  function settingsNote(part, value) {
+    _settings[part] = value;
+    const done = renderSettingsOverview();
+    if (done && _finishCollectionAnchor) {
+      requestAnimationFrame(() => _finishCollectionAnchor?.(true));
+    }
+  }
+
+  // "a", "a and b", "a, b and c", in the page's language.
+  function joinAnd(items) {
+    const list = (items || []).map(String).filter(Boolean);
+    if (list.length < 2) return list[0] || '';
+    let text = list[0];
+    for (const item of list.slice(1, -1)) text = t('i18n.list_sep', { first: text, next: item });
+    return t('i18n.list_and', { first: text, last: list[list.length - 1] });
+  }
+
+  // "configured", "partial" or "none": EVERY required field, not any field.
+  //
+  // `.some` meant a service needing an email AND a password showed
+  // "Configured" with only the email set — while the server's own
+  // make_collectors skipped it for the missing one, so it silently never
+  // collected. The badge asserted the opposite of what was happening.
+  function collectorFieldSet(f, config) {
+    const secrets = (config && config._secrets) || {};
+    return f.secret ? !!secrets[f.key] : !!String((config || {})[f.key] || '').trim();
+  }
+
+  function collectorState(col, config) {
+    const isSet = f => collectorFieldSet(f, config);
+    if (!col.fields.some(isSet)) return 'none';
+    const required = col.fields.filter(f => f.required);
+    const setCount = required.filter(isSet).length;
+    return setCount === required.length ? 'configured' : 'partial';
+  }
+
+  function isCollectorFailure(alert) {
+    return (alert.kind || 'collector') === 'collector' && alert.platform !== 'collection';
+  }
+
+  function isCollectorProblem(alert) {
+    return alert.kind === 'account_disabled' || isCollectorFailure(alert);
+  }
+
+  // An observed problem wins over a forecast. Disabled accounts take
+  // precedence over authentication errors, and provider and parser failures
+  // carry no credential action.
+  function collectorAttention(alerts, forecasts) {
+    const items = new Map();
+    const severity = ['auth', '', 'shape', 'transient'];
+    for (const alert of alerts) {
+      if (!isCollectorProblem(alert)) continue;
+      const disabled = alert.kind === 'account_disabled';
+      const category = severity.includes(alert.category) ? alert.category : '';
+      const rank = disabled ? 0 : 1 + severity.indexOf(category);
+      if (items.get(alert.platform)?.rank <= rank) continue;
+      const action = disabled ? 'dashboard' : rank <= 2 ? 'credentials' : '';
+      items.set(alert.platform, { alert, rank, action });
+    }
+    for (const forecast of forecasts) {
+      if (!items.has(forecast.service)) items.set(forecast.service, { forecast, action: 'credentials' });
+    }
+    return items;
+  }
+
+  // The words for every place, from what the loaders read. Pure, so the harness
+  // can run it. A row: {key, tone: warn|fail|unknown, tag, what, where, why, label, href}.
+  function settingsOverview(s) {
+    const rows = [];
+    const fine = [];
+    const status = {};
+    const say = (id, text, tone = '') => { status[id] = { text, tone }; };
+
+    const coll = s.collectors;
+    let anyConfigured = false;
+    if (coll) {
+      const states = coll.meta.map(col => ({ col, state: collectorState(col, coll.config) }));
+      anyConfigured = states.some(x => x.state === 'configured');
+      // The same rule as the list's "Set up" group, so the two never disagree.
+      const set = states.filter(x => x.state !== 'none').length;
+      const partial = states.filter(x => x.state === 'partial');
+      if (partial.length) {
+        say('set-collection', t('app.set.idx.coll_partial', { n: partial.length }), 'warn');
+        rows.push({ key: ['collector-setup'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_partial', { n: partial.length }),
+          why: t('app.set.attn.coll_partial_why', { names: joinAnd(partial.map(x => x.col.name)) }),
+          label: t('app.set.attn.coll_partial_do'), href: `#collector-${partial[0].col.slug}`, open: partial[0].col.slug });
+      } else if (coll.meta.length) {
+        say('set-collection', t('app.set.idx.coll', { n: set, total: coll.meta.length }), set ? 'ok' : '');
+      }
+      if (set) fine.push(t('app.set.fine.coll', { n: set, total: coll.meta.length }));
+      if (coll.meta.length && !set) {
+        rows.push({ key: ['collectors-missing'], tone: 'warn', tag: t('app.set.tag.start'), what: t('app.set.attn.coll_none'),
+          why: t('app.set.attn.coll_none_why'), label: t('app.set.attn.coll_none_do'), href: '#set-collection' });
+      }
+    }
+    // The bell's own reading, so this page cannot say all is well while the
+    // bell shows failures. As in the bell, a collector that failed its last
+    // run is that failure's row, and its health forecast gets no row.
+    const alerts = s.alerts;
+    const list = alerts?.alerts || [];
+    const health = s.health;
+    const forecasts = credentialForecasts(health);
+    const attention = collectorAttention(list, forecasts);
+    const runFailed = a => (a.kind || 'collector') === 'collector' && a.platform === 'collection';
+    if (alerts) {
+      if (list.some(runFailed)) {
+        rows.push({ key: ['collection-failed'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.run_failed'),
+          why: t('app.set.attn.run_failed_why'), label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
+      }
+      if (list.some(a => a.kind === 'image_update')) {
+        rows.push({ key: ['image-updates'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('fleet.updates.title'),
+          label: t('app.attn.open_fleet'), href: '/fleet#fleet-updates' });
+      }
+      const elsewhere = list.filter(a => a.kind !== 'image_update' && !runFailed(a) && !isCollectorProblem(a));
+      if (elsewhere.length) {
+        rows.push({ key: ['dashboard-alerts'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.elsewhere', { n: elsewhere.length }),
+          why: t('app.set.attn.elsewhere_why'), label: t('app.es.open_dashboard'), href: '/' });
+      }
+      if (alerts.collection_stale) {
+        rows.push({ key: ['stale-collection'], tone: 'fail', tag: t('app.set.tag.fix'), what: t('app.set.attn.coll_stale'),
+          why: `${settingsAgo(alerts.last_run_age_seconds)}. ${t('app.set.attn.coll_stale_why')}`,
+          label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
+      } else if (anyConfigured) {
+        if (alerts.collected) fine.push(settingsAgo(alerts.last_run_age_seconds));
+        else if (!list.some(runFailed)) {
+          rows.push({ key: ['first-collection'], tone: 'warn', tag: t('app.set.tag.start'), what: t('app.set.coll.never'),
+            why: t('app.set.attn.coll_never_why'), label: t('app.set.attn.coll_stale_do'), href: '#set-collection', run: 'testCollectors' });
+        }
+      }
+    }
+
+    for (const [platform, { alert, action }] of attention) {
+      if (!alert) continue;
+      const names = _collectorNames[platform] || platform;
+      const disabled = alert.kind === 'account_disabled';
+      const open = action === 'credentials' && coll?.meta.some(col => col.slug === platform) ? platform : undefined;
+      const dashboard = action === 'dashboard' || (action === 'credentials' && !open);
+      rows.push({ key: ['collector-problem', platform], tone: 'fail', tag: t('app.set.tag.fix'),
+        what: disabled ? t('app.set.attn.disabled', { n: 1 }) : t('app.set.attn.coll_failed', { n: 1 }),
+        why: disabled ? t('app.set.attn.disabled_why', { names }) : t('app.set.attn.coll_failed_why', { names }),
+        label: open ? t('app.set.attn.coll_failed_do') : dashboard ? t('app.es.open_dashboard') : '',
+        href: open ? `#collector-${open}` : disabled ? `/#${disabledAccountAnchor(platform)}` : dashboard ? '/' : '', open });
+    }
+
+    if (Array.isArray(health) && health.length) {
+      const expired = forecasts.filter(r => r.status === 'likely_expired');
+      const soon = forecasts.filter(r => r.status === 'expiring_soon');
+      if (expired.length) say('credential-health-card', t('app.set.idx.health_expired', { n: expired.length }), 'fail');
+      else if (soon.length) say('credential-health-card', t('app.set.idx.health_soon', { n: soon.length }), 'warn');
+      else say('credential-health-card', t('app.set.idx.health', { n: new Set(health.map(r => r.service)).size }), 'ok');
+      for (const { forecast: row } of attention.values()) {
+        if (!row) continue;
+        const name = _collectorNames[row.service] || row.service;
+        const gone = row.status === 'likely_expired';
+        const open = coll?.meta.some(col => col.slug === row.service) ? row.service : undefined;
+        rows.push({ key: ['forecast', row.service], tone: gone ? 'fail' : 'warn', tag: gone ? t('app.set.tag.fix') : t('app.set.tag.soon'),
+          what: gone ? t('app.set.attn.login_expired', { name }) : t('app.set.attn.login_soon', { name }),
+          where: row.fieldNames,
+          why: gone ? t('app.set.attn.login_expired_why')
+            : (row.date ? t('app.set.attn.login_soon_date', { date: row.date }) : t('app.set.attn.login_soon_why')),
+          label: open ? t('app.set.attn.login_do') : '', href: open ? `#collector-${open}` : '', open });
+      }
+    }
+
+    const ids = s.identities;
+    if (Array.isArray(ids)) {
+      const inUse = ids.filter(r => r.kind !== 'backup' && r.status === 'active').length;
+      say('set-identities', ids.length ? t('app.set.idx.ids', { n: ids.length, used: inUse }) : t('app.set.idx.ids_none'));
+      if (ids.length) fine.push(t('app.set.fine.ids', { n: ids.length }));
+    }
+
+    if (typeof s.drafts === 'number') {
+      say('set-import', s.drafts ? t('app.set.idx.drafts', { n: s.drafts }) : t('app.set.idx.drafts_none'));
+    }
+
+    const key = s.key;
+    if (key) {
+      if (key.outside) {
+        say('set-key', t('app.set.key.outside'), 'ok');
+        fine.push(t('app.set.key.outside'));
+      } else if (key.removable) {
+        say('set-key', t('app.set.key.copy_left'), 'warn');
+        rows.push({ key: ['key-copy'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.key_copy'),
+          why: t('app.set.attn.key_why'), label: t('app.set.attn.key_open'), href: '#set-key' });
+      } else if (key.source === 'data' || key.file_inside) {
+        say('set-key', t('app.set.key.data'), 'warn');
+        rows.push({ key: ['key-data'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.key_data'),
+          why: t('app.set.attn.key_why'), label: t('app.set.attn.key_do'), href: '#set-key', run: 'openEncryptionKeyMove' });
+      } else if (key.data_copy === 'different') {
+        // The key comes from outside, and an older, different file is still in the folder.
+        say('set-key', t('app.set.key.old_left'));
+      } else if (key.data_copy === 'same') {
+        say('set-key', t('app.set.key.copy_left'), 'warn');
+      } else {
+        // No claim the server did not make: the key card says the rest.
+        say('set-key', t('app.set.key.see'));
+      }
+    }
+
+    const es = s.earners;
+    if (Array.isArray(es)) {
+      const c = earnerCounts(es);
+      const boxKind = r => r.kind || 'docker';
+      // File mode affects new deployments. Counts are needed to check existing ones.
+      const unknown = es.filter(r => boxKind(r) !== 'android' && (r.in_file == null || r.in_config == null));
+      if (!es.length) say('set-earner-secrets', t('app.earner_secrets.no_workers'));
+      else if (c.total) say('set-earner-secrets', t('app.es.chip', { n: c.inFile, total: c.total }), c.inConfig || unknown.length ? 'warn' : 'ok');
+      else if (unknown.length) say('set-earner-secrets', t('app.es.chip_unknown', { n: unknown.length }), 'warn');
+      else say('set-earner-secrets', t('app.es.chip_none'));
+      const exposed = es.filter(r => (Number(r.in_config) || 0) > 0);
+      if (exposed.length) {
+        rows.push({ key: ['earner-secrets'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.earners'),
+          why: t('app.set.attn.earners_why', { n: c.inConfig, boxes: joinAnd(exposed.map(r => r.worker)) }),
+          label: t('app.set.attn.earners_do'), href: '#set-earner-secrets' });
+      } else if (c.total && !unknown.length) {
+        fine.push(t('app.es.chip', { n: c.inFile, total: c.total }));
+      }
+      // An old Docker box has its own row below.
+      const unsure = unknown.filter(r => !(boxKind(r) === 'docker' && !r.mode));
+      if (unsure.length) {
+        rows.push({ key: ['earner-counts'], tone: 'warn', tag: t('app.set.tag.fix'), what: t('app.set.attn.earners_unknown', { n: unsure.length }),
+          why: t('app.set.attn.earners_unknown_why', { n: unsure.length, boxes: joinAnd(unsure.map(r => r.worker)) }),
+          label: t('app.set.attn.earners_do'), href: '#set-earner-secrets' });
+      }
+      // Only a Docker box is updated from About. A Desktop updates itself, and a phone never reports this.
+      const old = es.filter(r => boxKind(r) === 'docker' && !r.mode);
+      if (old.length) {
+        rows.push({ key: ['old-workers'], tone: 'unknown', tag: t('app.set.tag.old'), what: t('app.set.attn.old', { n: old.length }),
+          why: t('app.set.attn.old_why', { boxes: joinAnd(old.map(r => r.worker)) }),
+          label: t('app.es.go_updates'), href: '#set-about' });
+      }
+    }
+
+    if (Array.isArray(s.env)) say('set-env', t('app.set.idx.env', { n: s.env.length }));
+
+    const up = s.update;
+    if (up) {
+      const box = up.box || '';
+      const latest = up.info.known && up.info.latest ? `v${String(up.info.latest).replace(/^v/, '')}` : '';
+      const current = up.info.current_display || up.info.current || '';
+      if (latest && (up.info.patch_available || up.info.behind)) {
+        const message = up.info.patch_available ? t('app.set.about.patch') : t('app.set.about.behind');
+        say('set-about', message, 'warn');
+        rows.push({ key: ['update'], tone: 'warn', tag: t('app.set.tag.soon'), what: up.info.patch_available ? t('app.set.attn.update', { box }) : message,
+          why: t('app.set.attn.update_why', { box, current, latest }), label: t('app.es.go_updates'), href: '#set-about' });
+      } else if (latest && (up.boxes || 1) > 1) {
+        // Only the box picked in About was checked, so this is no claim about the others.
+        say('set-about', t('app.set.about.each', { box }));
+      } else if (latest) {
+        say('set-about', t('app.set.about.ok', { box }), 'ok');
+        fine.push(t('app.set.fine.update', { box, version: current }));
+      } else {
+        say('set-about', t('app.set.about.unknown'));
+      }
+    }
+
+    const parts = ['collectors', 'alerts', 'health', 'identities', 'key', 'earners', 'update', 'env', 'drafts'];
+    return {
+      rows,
+      fine,
+      status,
+      done: parts.every(p => s[p] !== undefined),
+      failed: parts.some(p => s[p] === null) || !!(up && (!up.info.known || !up.info.latest)),
+    };
+  }
+
+  // "Last collection 12 min ago" from the bell's own reading.
+  function settingsAgo(seconds) {
+    const sec = Math.max(0, Number(seconds) || 0);
+    if (sec < 60) return t('app.set.coll.last_now');
+    if (sec < 3600) return t('app.set.coll.last_min', { n: Math.round(sec / 60) });
+    return t('app.set.coll.last_hours', { n: Math.round(sec / 3600) });
+  }
+
+  // The attention rows as HTML. Pure, so the harness can run it.
+  function settingsAttentionHtml(rows) {
+    return rows.map(r => {
+      const run = r.run ? ` data-action="${escapeHtml(r.run)}"` : (r.open ? ` data-action="openCollectorSection" data-a1="${escapeHtml(r.open)}" data-prevent="1"` : '');
+      const action = r.href ? `<a class="btn btn-secondary btn-sm" href="${escapeHtml(r.href)}"${run}>${escapeHtml(r.label)}</a>` : '';
+      return `<div class="attn-row attn-${escapeHtml(r.tone)}" data-poll-key="${pollKey(...r.key)}">
+        <span class="attn-tag">${escapeHtml(r.tag)}</span>
+        <span class="attn-what">${escapeHtml(r.what)}${r.where ? `<span class="attn-where">${escapeHtml(r.where)}</span>` : ''}</span>
+        <span class="attn-why">${escapeHtml(r.why)}</span>
+        <span class="attn-actions">${action}</span>
+      </div>`;
+    }).join('');
+  }
+
+  function renderSettingsOverview() {
+    const list = document.getElementById('settings-attn-list');
+    if (!list) return;
+    const o = settingsOverview(_settings);
+    renderPollRegion(list, settingsAttentionHtml(o.rows));
+    const count = document.getElementById('attn-count');
+    if (count) count.textContent = o.rows.length ? String(o.rows.length) : '';
+    const block = document.getElementById('set-attention');
+    if (block) block.classList.toggle('attention-quiet', !o.rows.length);
+    const clear = document.getElementById('settings-attn-clear');
+    if (clear) {
+      // "Nothing needs your attention" only once every check has answered and
+      // none failed. A failed check is said even beside rows: they are not all.
+      clear.hidden = !o.done || (!!o.rows.length && !o.failed);
+      clear.textContent = o.failed ? t('app.set.attn.partial') : t('app.set.attn.clear');
+      clear.classList.toggle('attn-partial', !!o.failed);
+    }
+    const fine = document.getElementById('settings-attn-fine');
+    if (fine) {
+      renderPollRegion(fine, o.fine.length
+        ? `<b>${escapeHtml(t('app.set.fine.title'))}</b>${o.fine.map(f => `<span>${escapeHtml(f)}</span>`).join('')}`
+        : (o.done ? '' : `<span class="loading-line">${escapeHtml(t('settings.loading'))}</span>`));
+    }
+    const attn = o.rows.length
+      ? { text: t('app.set.idx.to_fix', { n: o.rows.length }), tone: 'warn' }
+      : !o.done ? { text: '', tone: '' }
+        : o.failed ? { text: t('app.set.idx.partial'), tone: 'warn' }
+          : { text: t('app.set.idx.nothing'), tone: 'ok' };
+    const all = { ...o.status, 'set-attention': attn };
+    document.querySelectorAll('[data-idx-status]').forEach(el => {
+      const st = all[el.dataset.idxStatus];
+      el.textContent = st ? st.text : '';
+      el.className = `idx-s${st && st.tone ? ` ${st.tone}` : ''}`;
+    });
+    document.querySelectorAll('[data-chip]').forEach(el => {
+      const st = o.status[el.dataset.chip];
+      const tone = st ? ({ ok: 'chip-ok', warn: 'chip-warn', fail: 'chip-fail' }[st.tone] || 'chip-muted') : '';
+      renderPollRegion(el, st && st.text ? `<span class="s-chip ${tone}">${escapeHtml(st.text)}</span>` : '');
+    });
+    const bar = document.getElementById('idx-bar-count');
+    if (bar) bar.textContent = attn.text;
+    // "Last collection" over the collectors only once one is set up to run.
+    const last = document.getElementById('collector-last');
+    if (last) {
+      const a = _settings.alerts;
+      const c = _settings.collectors;
+      const anyConfigured = c?.meta.some(col => collectorState(col, c.config) === 'configured');
+      last.textContent = a && anyConfigured ? (a.collected ? settingsAgo(a.last_run_age_seconds) : t('app.set.coll.never')) : '';
+    }
+    return o.done;
+  }
+
+  // The index: which section is on screen, and the Sections bar under 1100 px.
+  function toggleSettingsIndex(force) {
+    const layout = document.getElementById('settings-layout');
+    const button = document.querySelector('[data-action="toggleSettingsIndex"]');
+    if (!layout) return;
+    const open = typeof force === 'boolean' ? force : !layout.classList.contains('idx-open');
+    layout.classList.toggle('idx-open', open);
+    if (button) button.setAttribute('aria-expanded', String(open));
+  }
+
+  function initSettingsIndex() {
+    const index = document.getElementById('settings-index');
+    if (!index) return;
+    if (location.hash === '#set-collection') {
+      const scrollInput = new AbortController();
+      const finish = align => {
+        _finishCollectionAnchor = null;
+        scrollInput.abort();
+        if (align && location.hash === '#set-collection') {
+          document.getElementById('set-collection')?.scrollIntoView({ block: 'start' });
+        }
+      };
+      _finishCollectionAnchor = finish;
+      // The initial fragment jump and scroll anchoring also fire scroll events.
+      // Give up on the correction when the user starts scrolling.
+      const options = { passive: true, signal: scrollInput.signal };
+      window.addEventListener('wheel', () => finish(false), options);
+      window.addEventListener('touchmove', () => finish(false), options);
+      window.addEventListener('keydown', e => {
+        if (!e.defaultPrevented && ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key)) finish(false);
+      }, options);
+      window.addEventListener('pointerdown', e => {
+        if (e.button === 1 || e.clientX >= document.documentElement.clientWidth) finish(false);
+      }, options);
+    }
+    // A link chosen from the opened bar closes it again.
+    index.addEventListener('click', e => { if (e.target.closest('a')) toggleSettingsIndex(false); });
+    document.addEventListener('click', e => {
+      const button = e.target.closest('.codebox [data-copy]');
+      if (button) copyCode(button);
+    });
+    // The top bar wraps under 768 px, so the Sections bar sticks under its real height.
+    const topbar = document.querySelector('.topbar');
+    if (topbar && typeof ResizeObserver === 'function') {
+      new ResizeObserver(() => {
+        document.documentElement.style.setProperty('--stuck-top', `${topbar.offsetHeight}px`);
+      }).observe(topbar);
+    }
+    if (typeof IntersectionObserver !== 'function') return;
+    const links = [...index.querySelectorAll('a[data-idx]')];
+    const now = document.getElementById('idx-bar-now');
+    const seen = new Map();
+    const pick = () => {
+      // The highest section still on screen is the one being read.
+      const id = links.map(a => a.dataset.idx).find(x => seen.get(x));
+      if (!id) return;
+      links.forEach(a => a.toggleAttribute('aria-current', a.dataset.idx === id));
+      const link = links.find(a => a.dataset.idx === id);
+      if (now && link) now.textContent = link.querySelector('.idx-l').textContent;
+    };
+    const watch = new IntersectionObserver(entries => {
+      entries.forEach(e => seen.set(e.target.id, e.isIntersecting));
+      pick();
+    }, { rootMargin: '-120px 0px -55% 0px' });
+    links.forEach(a => { const el = document.getElementById(a.dataset.idx); if (el) watch.observe(el); });
+  }
+
+  // A Copy button next to a block of code copies that block. The button carries
+  // data-copy, not data-action: the delegated handler does not pass the element.
+  async function copyCode(button) {
+    const pre = button.closest('.codebox') && button.closest('.codebox').querySelector('pre');
+    if (!pre) return;
+    try {
+      await navigator.clipboard.writeText(pre.textContent);
+      const label = button.textContent;
+      button.textContent = t('settings.copied');
+      setTimeout(() => { button.textContent = label; }, 1500);
+    } catch (err) {
+      toast(t('app.key.copy_failed'), 'warning');
+    }
+  }
+
+  // One question at a time, asked next to what it removes. Resolves true on the
+  // red button and false on Cancel, Escape, redraw, or another question opening.
+  let _closeInlineConfirm = null;
+  function inlineConfirm(anchor, { title, text = '', ok }) {
+    if (_closeInlineConfirm) _closeInlineConfirm(false);
+    const at = typeof anchor === 'string' ? document.querySelector(anchor) : anchor;
+    if (!at) return Promise.resolve(window.confirm(text ? `${title}\n\n${text}` : title));
+    return new Promise(resolve => {
+      const box = document.createElement('div');
+      box.className = 'confirm';
+      box.setAttribute('role', 'alertdialog');
+      box.innerHTML = `<p class="confirm-t">${escapeHtml(title)}</p>${text ? `<p>${escapeHtml(text)}</p>` : ''}
+        <div class="grp"><button type="button" class="btn btn-danger btn-sm" data-confirm="yes">${escapeHtml(ok)}</button>
+        <button type="button" class="btn btn-ghost btn-sm" data-confirm="no">${escapeHtml(t('app.cancel'))}</button></div>`;
+      // Inside a table the question takes a row of its own.
+      let holder = box;
+      if (at.tagName === 'TR') {
+        holder = document.createElement('tr');
+        holder.className = 'row-form';
+        const cell = document.createElement('td');
+        cell.colSpan = at.children.length || 1;
+        cell.appendChild(box);
+        holder.appendChild(cell);
+      }
+      at.insertAdjacentElement('afterend', holder);
+      const observer = new MutationObserver(() => {
+        if (!holder.isConnected) done(false);
+      });
+      const done = answer => {
+        if (_closeInlineConfirm !== done) return;
+        observer.disconnect();
+        _closeInlineConfirm = null;
+        holder.remove();
+        resolve(answer);
+      };
+      _closeInlineConfirm = done;
+      observer.observe(document.body, { childList: true, subtree: true });
+      box.addEventListener('click', e => {
+        const b = e.target.closest('[data-confirm]');
+        if (b) done(b.dataset.confirm === 'yes');
+      });
+      box.addEventListener('keydown', e => { if (e.key === 'Escape') done(false); });
+      box.querySelector('[data-confirm="no"]').focus();
+    });
   }
 
   async function loadSettings() {
@@ -5813,27 +6423,27 @@ const CP = (() => {
     loadIdentities();
     loadEncryptionKey();
     loadEarnerSecrets();
+    loadCollectorAlerts();
+    const collectorsRead = ++_collectorReads;
     try {
       const [config, envInfo, collectorsMeta] = await Promise.all([
         api('/api/config'),
-        api('/api/env-info').catch(() => []),
-        api('/api/collectors/meta').catch(() => []),
+        api('/api/env-info').catch(() => null),
+        api('/api/collectors/meta').catch(() => null),
       ]);
       renderEnvVars(envInfo, config);
-      renderCollectors(collectorsMeta, config);
-      loadCredentialHealth();
+      if (collectorsRead === _collectorReads) drawCollectors(collectorsMeta, config);
     } catch (err) {
-      // Say what happened. /api/env-info and /api/collectors/meta each carry
-      // their own .catch, so the only call that can reject is /api/config —
-      // and its rejection aborts the whole Promise.all before either render
-      // runs. Both panels then keep the template's "Loading..." forever, and
-      // this catch used to be empty, so nothing ever corrected it: an expired
-      // session or a restarting server looked like a page that simply never
-      // finished loading (CashPilot-cn3).
-      //
-      // Every other loader here writes a reason into its own container; this
-      // one was the outlier.
-      settingsPanelsFailed(err);
+      // A config failure blocks both panels. Keep any newer collectors refresh.
+      if (collectorsRead === _collectorReads) {
+        _pendingCollector = null;
+        settingsPanelsFailed(err);
+        settingsNote('collectors', null);
+      } else {
+        const env = document.getElementById('env-vars-container');
+        if (env) env.innerHTML = `<p class="text-fail">${escapeHtml(settingsLoadFailureMessage(err))}</p>`;
+      }
+      settingsNote('env', null);
     }
   }
 
@@ -6057,7 +6667,7 @@ const CP = (() => {
     if (!Array.isArray(rows) || !rows.length) {
       return `<p class="muted">${t('app.ids.empty')}</p>`;
     }
-    return rows.map(r => {
+    const body = rows.map(r => {
       const where = [r.worker, r.copy].filter(Boolean).join(', ');
       const backup = r.kind === 'backup';
       const state = backup
@@ -6065,15 +6675,15 @@ const CP = (() => {
         : (r.kind === 'manual' ? t('app.ids.entered') : (r.status === 'active' ? t('app.ids.in_use') : t('app.ids.removed')));
       // The ledger's times are UTC, "YYYY-MM-DD HH:MM:SS"; minutes are enough here.
       const when = stamp => (stamp ? t('app.ids.utc', { time: escapeHtml(String(stamp).slice(0, 16)) }) : t('app.place.status_unknown'));
-      const seen = `<div class="credential-health-hint">${t('app.ids.seen', { first: when(r.first_seen), last: when(r.last_seen) })}</div>`;
+      const seen = `<span class="sub">${t('app.ids.seen', { first: when(r.first_seen), last: when(r.last_seen) })}</span>`;
       const reported = r.source === 'node'
-        ? `<div class="credential-health-hint">${t('app.ids.by_node')}</div>`
-        : (backup ? `<div class="credential-health-hint">${t('app.ids.backup')}</div>` : '');
+        ? `<span class="sub">${t('app.ids.by_node')}</span>`
+        : (backup ? `<span class="sub">${t('app.ids.backup')}</span>` : '');
       const id = escapeHtml(String(r.id));
       const buttons = r.readable
         ? `<button class="btn btn-ghost btn-sm" data-action="revealIdentity" data-a1="${id}">${t('app.ids.show')}</button>
            <button class="btn btn-ghost btn-sm" data-action="copyIdentity" data-a1="${id}">${t('app.ref.copy')}</button>`
-        : `<span class="muted">${t('app.ids.unreadable')}</span>`;
+        : `<span class="muted">${t('app.ids.unreadable')}</span> `;
       // An unconfirmed deploy's hold only once the server says its deploy can
       // no longer land (r.forgettable): before that the box may still start it.
       const held = r.pending && r.status !== 'retired';
@@ -6083,21 +6693,23 @@ const CP = (() => {
       const change = r.changeable
         ? `<button class="btn btn-ghost btn-sm" data-action="openIdentityChange" data-a1="${id}">${t('app.ids.change')}</button>` : '';
       const unconfirmed = held && !r.forgettable
-        ? `<div class="credential-health-hint">${t('app.ids.unconfirmed_deploy', { hours: PENDING_IDENTITY_HOURS })}</div>`
+        ? `<span class="sub">${t('app.ids.unconfirmed_deploy', { hours: PENDING_IDENTITY_HOURS })}</span>`
         : (backup && r.source === 'pending' && !r.forgettable
-          ? `<div class="credential-health-hint">${t('app.ids.unconfirmed_restore', { hours: PENDING_IDENTITY_HOURS })}</div>` : '');
+          ? `<span class="sub">${t('app.ids.unconfirmed_restore', { hours: PENDING_IDENTITY_HOURS })}</span>` : '');
       return `
-        <div class="credential-health-item identity-row" data-identity="${id}">
-          <div>
-            <div class="credential-health-name">${escapeHtml(r.service)} <span class="optional">${escapeHtml(r.label)}</span></div>
-            <div class="credential-health-detail"><code class="identity-value" id="identity-value-${id}">${escapeHtml(r.masked)}</code>
-              · ${escapeHtml(where)} · ${escapeHtml(state)}</div>
-            ${seen}${reported}${unconfirmed}
-            ${r.changeable ? `<div class="identity-change" id="identity-change-${id}"></div>` : ''}
-          </div>
-          <div class="credential-health-actions">${buttons}${change}${forget}</div>
-        </div>`;
+        <tr class="identity-row" data-identity="${id}">
+          <td><span class="name">${escapeHtml(r.service)}</span> <span class="muted">${escapeHtml(r.label)}</span>
+            ${seen}${reported}${unconfirmed}</td>
+          <td><code class="identity-value" id="identity-value-${id}">${escapeHtml(r.masked)}</code></td>
+          <td class="inl" data-label="${escapeHtml(t('app.ids.col.box'))}">${escapeHtml(where)}</td>
+          <td class="inl" data-label="${escapeHtml(t('app.ids.col.state'))}">${escapeHtml(state)}</td>
+          <td class="c-act">${buttons}${change}${forget}</td>
+        </tr>${r.changeable ? `
+        <tr class="row-form identity-change-row"><td colspan="5"><div class="rf identity-change" id="identity-change-${id}"></div></td></tr>` : ''}`;
     }).join('');
+    return `<table class="s-table stack"><thead><tr><th>${t('app.ids.col.service')}</th><th>${t('app.ids.col.id')}</th>
+      <th>${t('app.ids.col.box')}</th><th>${t('app.ids.col.state')}</th>
+      <th class="c-act"><span class="sr-only">${t('app.ids.col.actions')}</span></th></tr></thead><tbody>${body}</tbody></table>`;
   }
 
   // The Change form of one row. Pure, so the harness can run it. Its input and
@@ -6174,6 +6786,7 @@ const CP = (() => {
       const typed = input ? input.value : '';
       _identityRows = Object.fromEntries((Array.isArray(rows) ? rows : []).map(r => [String(r.id), r]));
       body.innerHTML = identityRowsHtml(rows);
+      settingsNote('identities', Array.isArray(rows) ? rows : []);
       _identityChangeOpen = null;
       if (open !== null && _identityRows[open] && _identityRows[open].changeable) openIdentityChange(open, typed);
     } catch (err) {
@@ -6183,6 +6796,7 @@ const CP = (() => {
         return;
       }
       body.innerHTML = `<p class="text-fail">${t('app.ids.load_failed', { error: escapeHtml(err.message) })}</p>`;
+      settingsNote('identities', null);
     }
   }
 
@@ -6333,24 +6947,41 @@ const CP = (() => {
     try {
       st = await api('/api/settings/encryption-key');
     } catch (err) {
-      box.innerHTML = `<p class="muted">${escapeHtml(t('app.key.load_failed', { error: err.message }))}</p>`;
+      box.className = 'callout callout-fail';
+      box.innerHTML = `<p>${escapeHtml(t('app.key.load_failed', { error: err.message }))}</p>`;
+      settingsNote('key', null);
       return;
     }
+    box.className = `callout ${st.outside ? 'callout-ok' : 'callout-warn'}`;
     box.innerHTML = encryptionKeyStatusHtml(st);
     const buttons = [];
     if (st.removable) {
       buttons.push(`<button type="button" class="btn btn-primary btn-sm" data-action="removeEncryptionKeyCopy">${escapeHtml(t('app.key.remove_copy'))}</button>`);
     }
     if (!st.outside && !st.removable) {
-      buttons.push(`<button type="button" class="btn btn-secondary btn-sm" data-action="toggleEncryptionKeyMove">${escapeHtml(t('app.key.move'))}</button>`);
+      const open = move && !move.hidden;
+      buttons.push(`<button type="button" class="btn btn-secondary btn-sm" data-action="toggleEncryptionKeyMove" aria-controls="key-move" aria-expanded="${open}">${escapeHtml(t('app.key.move'))}</button>`);
     }
     actions.innerHTML = buttons.join('');
     if (move && st.outside) move.hidden = true;
+    _keyDataFile = st.data_file || '';
+    settingsNote('key', st);
   }
+
+  // The data folder's key file, for the question that deletes it.
+  let _keyDataFile = '';
 
   function toggleEncryptionKeyMove() {
     const move = document.getElementById('key-move');
     if (move) move.hidden = !move.hidden;
+    const button = document.querySelector('[data-action="toggleEncryptionKeyMove"]');
+    if (move && button) button.setAttribute('aria-expanded', String(!move.hidden));
+  }
+
+  // From the attention block: the steps open, whatever state they were in.
+  function openEncryptionKeyMove() {
+    const move = document.getElementById('key-move');
+    if (move && move.hidden) toggleEncryptionKeyMove();
   }
 
   // The server asks for the password first (api() shows the prompt) and writes
@@ -6393,7 +7024,12 @@ const CP = (() => {
   }
 
   async function removeEncryptionKeyCopy() {
-    if (!window.confirm(t('app.key.remove_confirm'))) return;
+    const asked = await inlineConfirm('#key-actions', {
+      title: t('app.key.remove_title', { path: _keyDataFile || '.fernet_key' }),
+      text: t('app.key.remove_text'),
+      ok: t('app.key.remove_copy'),
+    });
+    if (!asked) return;
     try {
       await api('/api/settings/encryption-key/remove-data-copy', { method: 'POST', body: {} });
     } catch (err) {
@@ -6405,33 +7041,137 @@ const CP = (() => {
     loadEncryptionKey();
   }
 
-  // One line per worker: its setting and how many earners keep their credentials in a file.
+  // The fleet's totals: earners whose passwords sit in a file, and those still
+  // in container settings. A box that reports no counts adds to neither.
+  function earnerCounts(rows) {
+    let inFile = 0;
+    let inConfig = 0;
+    let unreported = 0;
+    for (const row of rows || []) {
+      // A phone runs no containers: its zeros say nothing about passwords.
+      if (row.kind === 'android' || row.in_file == null || row.in_config == null) { unreported += 1; continue; }
+      inFile += Number(row.in_file) || 0;
+      inConfig += Number(row.in_config) || 0;
+    }
+    return { inFile, inConfig, total: inFile + inConfig, unreported };
+  }
+
+  // The boxes whose steps are open, by worker id: a reload keeps them open.
+  const _earnerStepsOpen = new Set();
+
+  // The steps for one box, ticked from what it reports: steps 1 and 2 once its
+  // mode is "file", step 3 once nothing is left in its container settings.
+  function earnerStepsHtml(row) {
+    const box = escapeHtml(row.worker || '');
+    const left = Number(row.in_config) || 0;
+    const counted = row.in_file != null && row.in_config != null;
+    const fileOn = row.mode === 'file';
+    const allDone = fileOn && row.in_config === 0;
+    const done = `<span class="st-done">${escapeHtml(t('app.es.done'))}</span>`;
+    const code = text => `<div class="codebox"><pre>${escapeHtml(text)}</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>${escapeHtml(t('settings.copy'))}</button></div>`;
+    const step1 = fileOn
+      ? `<li class="done"><span class="st-t">${t('app.es.step1', { box })} ${done}</span></li>`
+      : `<li><span class="st-t">${t('app.es.step1', { box })}</span>${code('CASHPILOT_EARNER_SECRETS=file')}
+          <details class="mini-disc"><summary>${escapeHtml(t('settings.earner_secrets.compose'))}</summary>
+          ${code('services:\n  cashpilot-worker:\n    environment:\n      - CASHPILOT_EARNER_SECRETS=file')}</details></li>`;
+    const step2 = fileOn
+      ? `<li class="done"><span class="st-t">${escapeHtml(t('settings.earner_secrets.step2'))} ${done}</span></li>`
+      : `<li><span class="st-t">${escapeHtml(t('settings.earner_secrets.step2'))}</span>${code('docker compose up -d cashpilot-worker')}</li>`;
+    const step3 = allDone
+      ? `<li class="done"><span class="st-t">${t('app.es.step3', { box })} ${done}</span></li>`
+      : `<li><span class="st-t">${fileOn && counted ? t('app.es.step3_left', { box, n: left }) : t('app.es.step3', { box })}</span>${escapeHtml(t('app.es.step3_text'))}
+          <div class="s-foot"><a class="btn btn-secondary btn-sm" href="/">${escapeHtml(t('app.es.open_dashboard'))}</a></div></li>`;
+    const head = !counted ? '' : (fileOn ? t('app.es.left', { n: left }) : t('app.es.to_redeploy', { n: left }));
+    return `<div class="steps-head"><h3>${t('app.es.steps_title', { box })}</h3><span class="status-line">${escapeHtml(head)}</span></div>
+      <ol class="steps">${step1}${step2}${step3}</ol>
+      <p class="undo">${t('settings.earner_secrets.undo_html')}</p>`;
+  }
+
+  // The meter, its legend and one row per box. Pure, so a test can run it.
   function earnerSecretsHtml(rows) {
     if (!Array.isArray(rows) || !rows.length) return `<p class="muted">${escapeHtml(t('app.earner_secrets.no_workers'))}</p>`;
-    return rows.map((row) => {
-      const mode = row.mode || 'old';
-      // A worker that reports no container shapes (CashPilot-Desktop) has no counts.
-      if (row.in_file == null || row.in_config == null) {
-        return `<p>${escapeHtml(t('app.earner_secrets.row_mode', { worker: row.worker || '', mode }))}</p>`;
+    const c = earnerCounts(rows);
+    const pct = n => (c.total ? Math.round((n / c.total) * 1000) / 10 : 0);
+    const meter = c.total ? `
+      <div class="meter-top"><div class="meter-fig"${c.inConfig ? '' : ' style="color:var(--success)"'}>${c.inFile} <small>${escapeHtml(t('app.es.meter_of', { total: c.total }))}</small></div></div>
+      <div class="earner-meter" role="img" aria-label="${escapeHtml(t('app.es.meter_aria', { file: c.inFile, config: c.inConfig }))}"><span class="m-file" style="width:${pct(c.inFile)}%"></span><span class="m-env" style="width:${pct(c.inConfig)}%"></span></div>
+      <div class="legend"><span><i class="m-file"></i>${escapeHtml(t('app.es.legend_file', { n: c.inFile }))}</span><span><i class="m-env"></i>${escapeHtml(t('app.es.legend_config', { n: c.inConfig }))}</span>${c.unreported ? `<span><i class="l-none"></i>${escapeHtml(t('app.es.legend_none', { n: c.unreported }))}</span>` : ''}</div>` : '';
+    const body = rows.map(row => {
+      const kind = row.kind || 'docker';
+      const wid = escapeHtml(String(row.worker_id));
+      const counted = kind !== 'android' && row.in_file != null && row.in_config != null;
+      const inFile = Number(row.in_file) || 0;
+      const inConfig = Number(row.in_config) || 0;
+      const mode = kind === 'android' ? 'phone' : (row.mode || 'old');
+      const modeText = t(`app.es.mode.${mode}`); // i18n-keys: app.es.mode.file, app.es.mode.env, app.es.mode.unavailable, app.es.mode.old, app.es.mode.phone
+      const kindText = t(`app.es.kind.${kind === 'android' || kind === 'desktop' ? kind : 'docker'}`); // i18n-keys: app.es.kind.docker, app.es.kind.android, app.es.kind.desktop
+      const tone = { file: 'chip-ok', env: 'chip-warn' }[mode] || 'chip-muted';
+      const num = (n, label, hot) => (counted
+        ? `<td class="c-num${n ? (hot ? ' hot' : '') : ' zero'}" data-label="${escapeHtml(label)}">${n}</td>`
+        : `<td class="c-num" data-label="${escapeHtml(label)}"><span class="dash">${escapeHtml(t('app.es.not_reported'))}</span></td>`);
+      const open = _earnerStepsOpen.has(String(row.worker_id));
+      const steps = `<button type="button" class="btn btn-secondary btn-sm" aria-expanded="${open}" data-action="toggleEarnerSteps" data-a1="${wid}">${escapeHtml(open ? t('app.es.hide_steps') : t('app.es.show_steps'))}</button>`;
+      const updates = `<a class="btn btn-ghost btn-sm" href="#set-about">${escapeHtml(t('app.es.go_updates'))}</a>`;
+      let what;
+      let stepsOffered = false;
+      if (mode === 'phone') what = `<span>${escapeHtml(t('app.es.do.phone'))}</span>`;
+      // A Desktop has no compose file and no worker image: it turns the mode on
+      // in its own settings, and gets a missing start program with an update.
+      else if (kind === 'desktop') {
+        if (mode === 'file' && counted && inConfig === 0) what = `<span class="text-ok">${escapeHtml(t('app.es.do.nothing'))}</span>`;
+        else if (mode === 'file' && counted) what = `<span>${escapeHtml(t('app.es.do.desktop_redeploy', { n: inConfig }))}</span>`;
+        else if (mode === 'file') what = `<span>${escapeHtml(t('app.es.do.file_on'))}</span>`;
+        else if (mode === 'env') what = `<span>${escapeHtml(t('app.es.do.desktop_env'))}</span>`;
+        else what = `<span>${escapeHtml(t('app.es.do.desktop'))}</span>`;
+      } else if (mode === 'old') what = `<div class="grp"><span>${escapeHtml(t('app.es.do.update_worker'))}</span>${updates}</div>`;
+      else if (mode === 'unavailable') what = `<div class="grp"><span>${escapeHtml(t('app.es.do.image'))}</span>${updates}</div>`;
+      else if (mode === 'file' && counted && inConfig === 0) what = `<span class="text-ok">${escapeHtml(t('app.es.do.nothing'))}</span>`;
+      // On, but the box does not count its earners: nothing more to say about them.
+      else if (mode === 'file' && !counted) what = `<span>${escapeHtml(t('app.es.do.file_on'))}</span>`;
+      else if (mode === 'file') {
+        stepsOffered = true;
+        what = `<div class="grp"><span>${escapeHtml(t('app.es.do.redeploy', { n: inConfig }))}</span>${steps}</div>`;
+      } else {
+        stepsOffered = true;
+        what = `<div class="grp"><span>${escapeHtml(t('app.es.do.turn_on'))}</span>${steps}</div>`;
       }
-      const line = t('app.earner_secrets.row', {
-        worker: row.worker || '',
-        mode,
-        in_file: Number(row.in_file) || 0,
-        in_config: Number(row.in_config) || 0,
-      });
-      return `<p>${escapeHtml(line)}</p>`;
+      const shown = open && stepsOffered;
+      return `<tr${shown ? ' class="row-open"' : ''} data-es-worker="${wid}">
+          <td><span class="name-mono">${escapeHtml(row.worker || '')}</span><span class="sub">${escapeHtml(kindText)}</span></td>
+          <td><span class="s-chip ${tone}">${escapeHtml(modeText)}</span></td>
+          ${num(inFile, t('app.es.col.in_file'), false)}${num(inConfig, t('app.es.col.in_config'), true)}
+          <td class="c-act what">${what}</td>
+        </tr>${shown ? `<tr class="row-form"><td colspan="5"><div class="rf">${earnerStepsHtml(row)}</div></td></tr>` : ''}`;
     }).join('');
+    return `${meter}
+      <table class="s-table es-table"><thead><tr><th>${t('app.es.col.box')}</th><th>${t('app.es.col.mode')}</th>
+        <th class="c-num">${t('app.es.col.in_file')}</th><th class="c-num">${t('app.es.col.in_config')}</th>
+        <th class="c-act">${t('app.es.col.what')}</th></tr></thead><tbody>${body}</tbody></table>`;
   }
+
+  let _earnerRows = [];
 
   async function loadEarnerSecrets() {
     const box = document.getElementById('earner-secrets-container');
     if (!box) return;
     try {
-      box.innerHTML = earnerSecretsHtml(await api('/api/settings/earner-secrets'));
+      _earnerRows = await api('/api/settings/earner-secrets');
+      box.innerHTML = earnerSecretsHtml(_earnerRows);
+      settingsNote('earners', Array.isArray(_earnerRows) ? _earnerRows : []);
     } catch (err) {
-      box.innerHTML = `<p class="muted">${escapeHtml(t('app.key.load_failed', { error: err.message }))}</p>`;
+      box.innerHTML = `<p class="text-fail">${escapeHtml(t('app.es.load_failed', { error: err.message }))}</p>`;
+      settingsNote('earners', null);
     }
+  }
+
+  function toggleEarnerSteps(workerId) {
+    const id = String(workerId);
+    if (_earnerStepsOpen.has(id)) _earnerStepsOpen.delete(id);
+    else _earnerStepsOpen.add(id);
+    const box = document.getElementById('earner-secrets-container');
+    if (box) box.innerHTML = earnerSecretsHtml(_earnerRows);
+    const again = box && box.querySelector(`[data-action="toggleEarnerSteps"][data-a1="${CSS.escape(id)}"]`);
+    if (again) again.focus();
   }
 
   // Every reveal is written to the audit log by the server before it answers.
@@ -6463,7 +7203,7 @@ const CP = (() => {
     const text = kind === 'pending'
       ? t('app.ids.forget_pending')
       : t('app.ids.forget');
-    if (!window.confirm(text)) return;
+    if (!await inlineConfirm(`[data-identity="${CSS.escape(String(id))}"]`, { title: text, ok: t('app.attn.forget') })) return;
     try {
       await api(`/api/identities/${encodeURIComponent(id)}`, { method: 'DELETE' });
       loadIdentities();
@@ -6712,36 +7452,43 @@ const CP = (() => {
   // The worker whose install the card inspects/updates. Multi-worker fleets
   // get a selector; _resolve_worker_id would otherwise 400 the whole card.
   let updateCardWorkerId = null;
+  let _updateCardReads = 0;
   // The worker may not recreate the dashboard on its server: it updates itself only.
   let updateCardWorkerOnly = false;
-  // Picking another worker starts a new load while the old one may still be
-  // waiting. Only the newest load may draw the card, or a slow answer from the
-  // old worker replaces the new one while the button acts on the new worker.
-  let updateCardLoadSeq = 0;
 
   async function loadUpdateCard() {
     const container = document.getElementById('update-card-container');
     if (!container) return;
-    const seq = ++updateCardLoadSeq;
+    const button = document.getElementById('update-run');
+    if (button) button.disabled = true;
+    // A second check can start for the same box before either read finishes.
+    const read = ++_updateCardReads;
     try {
-      const workers = await api('/api/workers').catch(() => []);
-      if (seq !== updateCardLoadSeq) return;
+      // A failed read goes to the error below: it says nothing about the boxes.
+      const workers = await api('/api/workers');
+      if (read !== _updateCardReads) return;
+      if (!Array.isArray(workers)) throw new Error();
       // Only Docker workers answer /api/update-info; a Desktop updates itself and a phone has no URL.
       const online = onlineDeployWorkers(workers).filter(w => !isDesktopWorker(w));
       if (!online.length) {
         container.innerHTML = `<p class="block-empty">${t('app.update.no_worker')}</p>`;
+        settingsNote('update', false);
         return;
       }
       if (!online.some(w => w.id === updateCardWorkerId)) updateCardWorkerId = online[0].id;
-      const info = await api(`/api/update-info?worker_id=${updateCardWorkerId}`);
-      if (seq !== updateCardLoadSeq) return;
+      const asked = updateCardWorkerId;
+      const info = await api(`/api/update-info?worker_id=${asked}`);
+      if (read !== _updateCardReads) return;
       renderUpdateCard(info, online);
+      const box = online.find(w => w.id === asked);
+      settingsNote('update', { info, box: box ? (box.name || t('app.dep.worker_id', { id: box.id })) : '', boxes: online.length });
     } catch (err) {
-      if (seq !== updateCardLoadSeq) return;
+      if (read !== _updateCardReads) return;
       // The card must render something honest even with the worker down — the
       // rest of the settings page is still usable.
       const detail = (err && err.message) ? err.message : '';
       container.innerHTML = `<p class="block-empty">${escapeHtml(detail ? t('app.update.read_failed_detail', { error: detail }) : t('app.update.read_failed'))}</p>`;
+      settingsNote('update', null);
     }
   }
 
@@ -6765,33 +7512,28 @@ const CP = (() => {
     if (!container) return;
     const current = info.current_display || info.current || 'dev';
     const latest = (info.known && info.latest) ? `v${String(info.latest).replace(/^v/, '')}` : null;
-    const line = (label, value) => `
-      <div class="kv-row">
-        <div class="kv-key">${escapeHtml(label)}</div>
-        <div class="kv-val mono">${escapeHtml(value)}</div>
-      </div>`;
+    const cell = (label, value) => `<div><div class="about-k">${escapeHtml(label)}</div><div class="about-v">${escapeHtml(value)}</div></div>`;
     let html = '';
     if ((onlineWorkers || []).length > 1) {
       const options = onlineWorkers.map(w =>
         `<option value="${escapeHtml(String(w.id))}" ${w.id === updateCardWorkerId ? 'selected' : ''}>${escapeHtml(w.name || t('app.dep.worker_id', { id: w.id }))}</option>`
       ).join('');
       html += `
-      <div class="kv-row">
-        <div class="kv-key">${t('app.update.server')}</div>
-        <div><select id="update-worker-select" class="form-input form-input-select">${options}</select></div>
-      </div>`;
+      <div class="s-toolbar"><div class="grp">
+        <label class="form-label" for="update-worker-select">${t('app.update.server')}</label>
+        <select id="update-worker-select" class="form-input form-input-select">${options}</select>
+      </div></div>`;
     }
-    html += line(t('app.update.running'), current);
-    if (info.worker_image) html += line(t('app.update.worker_image'), info.worker_image);
-    if (info.ui_image) html += line(t('app.update.ui_image'), info.ui_image);
-    html += line(t('app.update.latest'), latest || t('app.update.latest_unknown'));
+    html += `<div class="about-grid">${cell(t('app.update.running'), current)}${cell(t('app.update.latest'), latest || t('app.update.latest_unknown'))}${
+      info.worker_image ? cell(t('app.update.worker_image'), info.worker_image) : ''}${
+      info.ui_image ? cell(t('app.update.ui_image'), info.ui_image) : ''}</div>`;
     // The proxy's policy lives in the compose file, which no image update
     // changes; the worker says which release's policy it needs and how to take it.
     const fix = info.proxy_policy_fix;
     if (fix) {
       html += `
-      <p class="form-hint text-warn">${escapeHtml(t('app.update.proxy_policy', { release: fix.release }))}</p>
-      <pre class="mono">${escapeHtml(fix.command)}\n${escapeHtml(fix.recreate)}</pre>
+      <p class="callout callout-warn">${escapeHtml(t('app.update.proxy_policy', { release: fix.release }))}</p>
+      <div class="codebox"><pre>${escapeHtml(fix.command)}\n${escapeHtml(fix.recreate)}</pre><button type="button" class="btn btn-ghost btn-sm" data-copy>${escapeHtml(t('settings.copy'))}</button></div>
       <p class="form-hint">${escapeHtml(t('app.update.proxy_copy'))} ${proxyPolicyLink(fix.url)}</p>`;
     }
 
@@ -6817,10 +7559,12 @@ const CP = (() => {
       if (info.ui_by_hand) {
         note += ' ' + t('app.update.worker_only_note');
       }
+      // One pink button per section, and only for a real next step.
+      const tone = info.patch_available || info.behind ? 'btn-primary' : 'btn-secondary';
       action = `
-      <div class="kv-actions">
-        <button class="btn btn-primary" data-action="runSelfUpdate">${escapeHtml(label)}</button>
-        <span id="update-run-status" class="form-hint"></span>
+      <div class="s-foot">
+        <button class="btn ${tone} btn-sm" data-action="runSelfUpdate" id="update-run">${escapeHtml(label)}</button>
+        <span id="update-run-status" class="status-line"></span>
       </div>
       <div class="form-hint">${escapeHtml(note)}</div>`;
       if (info.behind && !info.patch_available) {
@@ -6833,7 +7577,11 @@ const CP = (() => {
   }
 
   async function runSelfUpdate() {
-    const question = updateCardWorkerOnly
+    const button = document.getElementById('update-run');
+    if (!button || button.disabled) return;
+    const workerId = updateCardWorkerId;
+    const workerOnly = updateCardWorkerOnly;
+    const question = workerOnly
       ? t('app.update.confirm_worker')
       : t('app.update.confirm');
     if (!confirm(question)) return;
@@ -6841,10 +7589,10 @@ const CP = (() => {
     if (status) status.textContent = t('app.update.starting');
     try {
       // Same worker the card inspected — info and action must not diverge.
-      const q = updateCardWorkerId != null ? `?worker_id=${updateCardWorkerId}` : '';
+      const q = workerId != null ? `?worker_id=${workerId}` : '';
       await api(`/api/update${q}`, { method: 'POST' });
       if (status) {
-        status.textContent = updateCardWorkerOnly
+        status.textContent = workerOnly
           ? t('app.update.started_worker')
           : t('app.update.started');
       }
@@ -6858,63 +7606,66 @@ const CP = (() => {
   function renderEnvVars(envInfo, config) {
     const container = document.getElementById('env-vars-container');
     if (!container) return;
-    if (!envInfo.length) {
-      container.innerHTML = `<p class="block-empty">${t('app.env.none')}</p>`;
+    const store = document.getElementById('env-store');
+    const storeBody = document.getElementById('env-store-body');
+    settingsNote('env', envInfo);
+    if (envInfo === null) {
+      container.innerHTML = `<p class="text-fail">${escapeHtml(settingsLoadFailureMessage())}</p>`;
+      if (store) store.hidden = true;
       return;
     }
+    if (!envInfo.length) {
+      container.innerHTML = `<p class="block-empty">${t('app.env.none')}</p>`;
+      if (store) store.hidden = true;
+      return;
+    }
+    const lockIcon = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" class="kv-lock" role="img" aria-label="${t('app.env.locked')}"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>`;
+    const unlocked = [];
     const rows = envInfo.map(v => {
       const fromEnv = v.set_via_env;
       const locked = fromEnv || v.read_only;
       const dbVal = config[v.key] || '';
       // Secret rows never carry a plaintext value from the API — render empty and
       // drive status off the is_set flag. Non-secret rows still show their value.
-      const isSet = v.secret ? !!v.is_set : !!(dbVal || v.value);
-      const displayVal = v.secret ? '' : (dbVal || v.value);
-      const inputType = v.secret ? 'password' : 'text';
-      const lockIcon = locked
-        ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="kv-lock" aria-label="${t('app.env.locked')}"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0110 0v4"/></svg>`
-        : '';
+      const value = fromEnv ? v.value : (dbVal || v.value);
+      const isSet = v.secret ? !!v.is_set : !!value;
+      const shown = v.secret ? (isSet ? '••••••••' : '') : (value || '');
       let badge;
-      if (fromEnv) badge = `<span class="badge badge-deployed kv-badge">${t('app.env.from_env')}</span>`;
-      else if (v.read_only) badge = `<span class="badge kv-badge">${t('app.env.read_only')}</span>`;
+      if (fromEnv) badge = `<span class="badge badge-deployed">${t('app.env.from_env')}</span>`;
+      else if (v.read_only) badge = `<span class="badge">${t('app.env.read_only')}</span>`;
       // No "DB" badge. It asserted that a stored value was in force, and
       // nothing reads these from the database: every one is resolved once from
       // the environment at import (main.py:639-640, auth.py, fleet_key.py), so
       // a saved value could never take effect. A stored-but-inert value is
       // worth flagging as exactly that.
-      else if (dbVal) badge = `<span class="badge badge-warning kv-badge" title="${t('app.env.stored_title')}">${t('app.env.stored')}</span>`;
-      else if (isSet) badge = `<span class="badge kv-badge muted">${t('app.env.default')}</span>`;
-      else badge = `<span class="badge kv-badge muted">${t('app.env.not_set')}</span>`;
-      // Secret fields render empty; placeholder communicates whether a value is stored.
-      const placeholder = v.secret
-        ? (isSet ? t('app.cred.set_keep') : t('app.env.not_set'))
-        : v.description;
-      return `
-      <div class="kv-row">
-        <div>
-          <div class="kv-key">${escapeHtml(v.label)}${lockIcon}${badge}</div>
-          <div class="kv-sub mono">${escapeHtml(v.key)}</div>
-        </div>
-        <div>
-          <div class="inline-field">
-            <input class="form-input env-var-input" type="${inputType}" id="env-${v.key}"
-                   data-env-key="${escapeHtml(v.key)}"
-                   value="${escapeHtml(displayVal)}"
-                   placeholder="${escapeHtml(placeholder)}"
-                   ${v.secret ? 'autocomplete="new-password"' : ''}
-                   ${locked ? 'disabled' : ''}>
-          </div>
-          <div class="form-hint">${escapeHtml(v.description)}</div>
-        </div>
-      </div>`;
+      else if (dbVal) badge = `<span class="badge badge-warning" title="${t('app.env.stored_title')}">${t('app.env.stored')}</span>`;
+      else if (isSet) badge = `<span class="badge badge-category">${t('app.env.default')}</span>`;
+      else badge = `<span class="badge badge-category">${t('app.env.not_set')}</span>`;
+      if (!locked) unlocked.push({ v, dbVal, isSet });
+      return `<tr>
+        <td><span class="name">${escapeHtml(v.label)}</span><span class="sub"><code>${escapeHtml(v.key)}</code> · ${escapeHtml(v.description)}</span></td>
+        <td class="inl" data-label="${escapeHtml(t('app.env.col.value'))}"><span class="env-val">${shown ? escapeHtml(shown) : '<span class="dash">—</span>'}</span></td>
+        <td class="inl"><span class="env-src">${locked ? lockIcon : ''}${badge}</span></td>
+      </tr>`;
     }).join('');
-    container.innerHTML = rows + `
-    <div class="form-hint kv-note">
-      ${t('app.env.note_html')}
-    </div>
-    <div class="kv-actions kv-actions-end">
-      <button class="btn btn-ghost" data-action="saveEnvSettings" title="${t('app.env.save_title')}">${t('app.env.save_anyway')}</button>
-    </div>`;
+    container.innerHTML = `<table class="s-table stack"><thead><tr><th>${t('app.env.col.setting')}</th>
+      <th>${t('app.env.col.value')}</th><th>${t('app.env.col.source')}</th></tr></thead><tbody>${rows}</tbody></table>`;
+    if (!store || !storeBody) return;
+    // The inputs sit behind their own disclosure, so they never read as the way
+    // to change a setting: a stored value does not take effect.
+    store.hidden = !unlocked.length;
+    const inputs = unlocked.map(({ v, dbVal, isSet }) => {
+      const placeholder = v.secret ? (isSet ? t('app.cred.set_keep') : t('app.env.not_set')) : v.description;
+      return `<div class="form-group grow"><label class="form-label" for="env-${escapeHtml(v.key)}">${escapeHtml(v.label)}</label>
+        <input class="form-input env-var-input" type="${v.secret ? 'password' : 'text'}" id="env-${escapeHtml(v.key)}"
+          data-env-key="${escapeHtml(v.key)}" value="${escapeHtml(v.secret ? '' : dbVal)}"
+          placeholder="${escapeHtml(placeholder)}"${v.secret ? ' autocomplete="new-password"' : ''}></div>`;
+    }).join('');
+    storeBody.innerHTML = `<p>${t('app.env.note_html')}</p>
+      <div class="form-row">${inputs}</div>
+      <div class="s-foot"><button class="btn btn-ghost btn-sm" data-action="saveEnvSettings" title="${t('app.env.save_title')}">${t('app.env.save_anyway')}</button>
+        <span class="status-line">${t('app.env.stores_only')}</span></div>
+      <p class="form-hint">${t('app.env.only_unlocked')}</p>`;
   }
 
   function toggleEnvSecret(inputId, btn) {
@@ -6949,90 +7700,200 @@ const CP = (() => {
     }
   }
 
-  function renderCollectors(meta, config) {
-    const container = document.getElementById('collectors-container');
-    if (!container) return;
-    if (!meta.length) {
-      container.innerHTML = `<p class="block-empty">${t('app.coll.none')}</p>`;
-      return;
-    }
+  // One collector's card. Its hint sits behind "Where to find these values",
+  // open while the collector is not set up; Save sends only its own fields.
+  function collectorHtml(col, config, state, i) {
     const secrets = config._secrets || {};
-    const items = meta.map((col, i) => {
-      // A collector is "configured" if any secret field has a stored value
-      // (per _secrets) or any non-secret field carries a real value.
-      // EVERY required field, not any field.
-      //
-      // `.some` meant a service needing an email AND a password showed
-      // "Configured" with only the email set — while the server's own
-      // make_collectors skipped it for the missing one, so it silently never
-      // collected. The badge asserted the opposite of what was happening.
-      const isSet = f => (f.secret ? !!secrets[f.key] : !!(config[f.key] || '').trim());
-      const required = col.fields.filter(f => f.required);
-      const setCount = required.filter(isSet).length;
-      const configured = required.length > 0 && setCount === required.length;
-      const partial = setCount > 0 && setCount < required.length;
-      const statusBadge = partial
-        ? `<span class="badge badge-warning" title="${t('app.coll.incomplete_title')}">${t('app.coll.incomplete')}</span>`
-        : configured
-        ? `<span class="badge badge-deployed">${t('app.coll.configured')}</span>`
-        : `<span class="badge badge-category">${t('app.coll.not_configured')}</span>`;
-      const fields = col.fields.map(f => {
-        // Secret fields never receive a plaintext value from /api/config — render
-        // them empty (write-only). Submitting blank preserves the stored secret.
-        const isSecretSet = f.secret && !!secrets[f.key];
-        const savedVal = f.secret ? '' : (config[f.key] || '');
-        const inputType = f.secret ? 'password' : 'text';
-        const inputId = `cred-${f.key}`;
-        const placeholder = f.secret
-          ? (isSecretSet ? t('app.cred.set_keep') : t('app.env.not_set'))
-          : f.label;
-        return `
-        <div class="form-group">
-          <label class="form-label">${escapeHtml(f.label)}${f.required ? '' : ` <span class="optional">${t('app.cred.optional')}</span>`}</label>
-          <div class="inline-field">
-            <input class="form-input collector-input" type="${inputType}" id="${inputId}"
-                   data-config="${escapeHtml(f.key)}"
-                   value="${escapeHtml(savedVal)}"
-                   placeholder="${escapeHtml(placeholder)}"
-                   ${f.secret ? 'autocomplete="new-password"' : ''}>
-          </div>
-        </div>`;
-      }).join('');
-      const clearBtn = configured && _isOwner
-        ? `<div class="kv-actions kv-actions-end"><button class="btn btn-danger btn-sm" data-action="clearServiceCredentials" data-a1="${escapeHtml(col.slug)}" data-a2="${escapeHtml(col.name)}">${t('app.coll.clear')}</button></div>`
-        : '';
+    const statusBadge = state === 'partial'
+      ? `<span class="badge badge-warning" title="${t('app.coll.incomplete_title')}">${t('app.coll.incomplete')}</span>`
+      : state === 'configured'
+      ? `<span class="badge badge-deployed">${t('app.coll.configured')}</span>`
+      : `<span class="badge badge-category">${t('app.coll.not_configured')}</span>`;
+    const fields = col.fields.map(f => {
+      // Secret fields never receive a plaintext value from /api/config — render
+      // them empty (write-only). Submitting blank preserves the stored secret.
+      const isSecretSet = f.secret && !!secrets[f.key];
+      const savedVal = f.secret ? '' : (config[f.key] || '');
+      const inputType = f.secret ? 'password' : 'text';
+      const inputId = `cred-${f.key}`;
+      const placeholder = f.secret
+        ? (isSecretSet ? t('app.cred.set_keep') : t('app.env.not_set'))
+        : f.label;
       return `
+        <div class="form-group">
+          <label class="form-label" for="${escapeHtml(inputId)}">${escapeHtml(f.label)}${f.required ? '' : ` <span class="optional">${t('app.cred.optional')}</span>`}</label>
+          <input class="form-input collector-input" type="${inputType}" id="${escapeHtml(inputId)}"
+                 data-config="${escapeHtml(f.key)}"
+                 value="${escapeHtml(savedVal)}"
+                 placeholder="${escapeHtml(placeholder)}"
+                 ${f.secret ? 'autocomplete="new-password"' : ''}>
+        </div>`;
+    }).join('');
+    const clearBtn = state === 'configured' && _isOwner
+      ? `<button class="btn btn-danger btn-sm" data-action="clearServiceCredentials" data-a1="${escapeHtml(col.slug)}" data-a2="${escapeHtml(col.name)}">${t('app.coll.clear')}</button>`
+      : '';
+    const hintOpen = state === 'configured' ? '' : ' open';
+    return `
       <details class="collector-section" id="collector-${col.slug}" style="order:${i}">
         <summary class="collector-header">
           <span class="collector-name">${escapeHtml(col.name)}</span>
-          ${statusBadge}
+          <span class="hdr-r"><span class="collector-expiry"></span>${statusBadge}</span>
         </summary>
         <div class="collector-body">
-          ${col.hint ? `<div class="form-hint collector-hint">${sanitizeHint(col.hint)}</div>` : ''}
+          ${col.hint ? `<details class="mini-disc hint-disc" id="collector-hint-${escapeHtml(col.slug)}"${hintOpen}><summary>${t('app.set.coll.hint')}</summary>
+            <div class="form-hint collector-hint">${sanitizeHint(col.hint)}</div></details>` : ''}
           ${fields}
-          ${clearBtn}
+          <div class="coll-foot">
+            <button class="btn btn-primary btn-sm" data-action="saveCollectorCredentials" data-a1="${escapeHtml(col.slug)}">${t('app.set.coll.save', { name: escapeHtml(col.name) })}</button>
+            ${clearBtn}
+          </div>
         </div>
       </details>`;
-    });
-    // Two independent stacks, not one grid: in a grid an opened card stretches
-    // its whole row and leaves a gap under the card beside it. Left gets the
-    // 1st, 3rd, 5th... so the reading order stays row by row; on a phone the
-    // stacks dissolve (display: contents) and `order` restores that sequence.
+  }
+
+  // Two independent stacks, not one grid: in a grid an opened card stretches
+  // its whole row and leaves a gap under the card beside it. Left gets the
+  // 1st, 3rd, 5th... so the reading order stays row by row; on a phone the
+  // stacks dissolve (display: contents) and `order` restores that sequence.
+  function collectorsGridHtml(items) {
     const left = items.filter((_, i) => i % 2 === 0).join('');
     const right = items.filter((_, i) => i % 2 === 1).join('');
-    container.innerHTML = `<div class="collectors-grid"><div class="collectors-col">${left}</div><div class="collectors-col">${right}</div></div>`;
-    // A link such as /settings#collector-ocean (the setup wizard's) opens that collector.
-    if (/^#collector-[a-z0-9-]+$/.test(location.hash)) {
-      const target = document.getElementById(location.hash.slice(1));
-      if (target) {
-        target.open = true;
-        target.scrollIntoView({ block: 'center' });
-      }
+    return `<div class="collectors-grid"><div class="collectors-col">${left}</div><div class="collectors-col">${right}</div></div>`;
+  }
+
+  // The first render opens the collector a link such as /settings#collector-ocean
+  // names. A refresh after a save must not open it again.
+  let _collectorsRendered = false;
+  let _pendingCollector = null;
+  // The list shown now, for a refresh whose list did not load.
+  let _collectorMeta = null;
+
+  // What each input held when its card was saved or cleared, by config key.
+  // The redraw shows the stored value for an input that still holds it, and
+  // keeps an edit made after the save. A secret the server keeps comes back
+  // empty, so a saved secret never stays on screen. A card counts as saved
+  // only once the server took it: a save still pending or failed leaves what
+  // was typed alone, whatever redraws in between.
+  const _collectorSaved = new Map();
+  function cardSnapshot(slug) {
+    const scope = slug && document.getElementById(`collector-${slug}`);
+    if (!scope) return [];
+    return Array.from(scope.querySelectorAll('.collector-input'), input => [input.dataset.config, input.value]);
+  }
+  function noteSavedCard(snapshot) {
+    snapshot.forEach(([key, value]) => _collectorSaved.set(key, value));
+  }
+
+  function renderCollectors(meta, config) {
+    const container = document.getElementById('collectors-container');
+    if (!container) return;
+    const pending = _pendingCollector;
+    _pendingCollector = null;
+    _collectorNames = Object.fromEntries((meta || []).map(col => [col.slug, col.name]));
+    const head = document.getElementById('collectors-setup-head');
+    if (!Array.isArray(meta)) {
+      // The list did not load. An empty list would read as "no collectors".
+      container.innerHTML = `<p class="text-fail">${escapeHtml(settingsLoadFailureMessage())}</p>`;
+      if (head) head.textContent = '';
+      settingsNote('collectors', null);
+      return;
+    }
+    if (!meta.length) {
+      container.innerHTML = `<p class="block-empty">${t('app.coll.none')}</p>`;
+      if (head) head.textContent = '';
+      settingsNote('collectors', { meta: [], config });
+      return;
+    }
+    // What was typed and opened, so redrawing after a save of one card keeps
+    // the others as the person left them.
+    const typed = {};
+    container.querySelectorAll('.collector-input').forEach(input => {
+      const key = input.dataset.config;
+      const baseline = _collectorSaved.has(key) ? _collectorSaved.get(key) : input.defaultValue;
+      if (input.value !== baseline) typed[key] = input.value;
+    });
+    const disclosureStates = new Map(Array.from(container.querySelectorAll('details[id]'), d => [d.id, d.open]));
+    _collectorMeta = meta;
+    const states = meta.map(col => ({ col, state: collectorState(col, config) }));
+    const setUp = states.filter(x => x.state !== 'none');
+    const notSet = states.filter(x => x.state === 'none');
+    if (head) head.innerHTML = setUp.length ? `${t('app.set.coll.set_up')} <span class="count">${setUp.length}</span>` : '';
+    let html = setUp.length ? collectorsGridHtml(setUp.map((x, i) => collectorHtml(x.col, config, x.state, i))) : '';
+    if (notSet.length) {
+      // With nothing set up yet, the list is the page: it starts open.
+      html += `<details class="mini-disc coll-more" id="collectors-more"${setUp.length ? '' : ' open'}>
+        <summary>${t('app.set.coll.not_set_up')} <span class="count">${notSet.length}</span>
+          <span class="coll-more-names">· ${escapeHtml(notSet.map(x => x.col.name).join(', '))}</span></summary>
+        ${collectorsGridHtml(notSet.map((x, i) => collectorHtml(x.col, config, x.state, i)))}
+      </details>`;
+    }
+    container.innerHTML = html;
+    container.querySelectorAll('.collector-input').forEach(input => {
+      if (Object.prototype.hasOwnProperty.call(typed, input.dataset.config)) input.value = typed[input.dataset.config];
+    });
+    container.querySelectorAll('details[id]').forEach(d => {
+      if (disclosureStates.has(d.id)) d.open = disclosureStates.get(d.id);
+    });
+    settingsNote('collectors', { meta, config });
+    renderCredentialHealth();
+    if (pending && document.getElementById('collector-' + pending)) {
+      openCredentialModal(pending);
+    } else if (!_collectorsRendered && /^#collector-[a-z0-9-]+$/.test(location.hash)) {
+      // A link such as /settings#collector-ocean (the setup wizard's) opens that collector.
+      openCollectorSection(location.hash.slice('#collector-'.length), { instant: true });
+    }
+    _collectorsRendered = true;
+  }
+
+  // After a save or a clear: the collectors and the health they feed, never
+  // the whole page. loadSettings redrew every card and lost what was typed.
+  //
+  // Each refresh is numbered when it is sent, and only the newest one draws.
+  // An older answer drawn last would put back values the person already
+  // replaced, and saving that card again would send them to the server. The
+  // saves that a dropped refresh was for are still in _collectorSaved.
+  let _collectorReads = 0;
+  function drawCollectors(meta, config) {
+    // A list that did not load on a refresh: keep the one shown, so no card and
+    // nothing typed is lost. The error line is for the first load only.
+    const hasMeta = Array.isArray(meta);
+    if (!hasMeta && _collectorMeta) toast(settingsLoadFailureMessage(), 'error');
+    renderCollectors(hasMeta ? meta : _collectorMeta, config);
+    if (!hasMeta && _collectorMeta) settingsNote('collectors', null);
+    _collectorSaved.clear();
+  }
+
+  async function loadCollectors() {
+    const read = ++_collectorReads;
+    try {
+      const [config, meta] = await Promise.all([
+        api('/api/config'),
+        api('/api/collectors/meta').catch(() => null),
+      ]);
+      if (read !== _collectorReads) return;
+      drawCollectors(meta, config);
+      loadCredentialHealth();
+    } catch (err) {
+      if (read !== _collectorReads) return;
+      // Keep the cards as they are; the save itself already went through.
+      toast(settingsLoadFailureMessage(err), 'error');
     }
   }
 
-  async function saveCollectorCredentials() {
-    const inputs = document.querySelectorAll('.collector-input');
+  // "Expires soon" on the header of a collector Credential health flags.
+  function markCollectorExpiry(rows) {
+    const chips = new Map([...document.querySelectorAll('.collector-expiry')].map(el => [el, '']));
+    for (const row of credentialForecasts(rows)) {
+      const el = document.querySelector(`#collector-${CSS.escape(row.service)} .collector-expiry`);
+      if (el) chips.set(el, credentialChip(row.status));
+    }
+    for (const [el, html] of chips) renderPollRegion(el, html);
+  }
+
+  async function saveCollectorCredentials(slug) {
+    const scope = slug ? document.getElementById(`collector-${slug}`) : document;
+    if (!scope) return;
+    const inputs = scope.querySelectorAll('.collector-input');
     const data = {};
     inputs.forEach(input => {
       const key = input.dataset.config;
@@ -7047,24 +7908,37 @@ const CP = (() => {
       return;
     }
 
+    // What the card holds as it is sent: the redraw resets only what is unchanged since.
+    const sent = cardSnapshot(slug);
     try {
       await api('/api/config', { method: 'POST', body: { data } });
+      noteSavedCard(sent);
       toast(t('app.coll.saved'), 'success');
-      loadSettings();
+      if (document.getElementById('collectors-container')) loadCollectors();
+      else loadSettings();
     } catch (err) {
       toast(t('app.save_failed', { error: err.message }), 'error');
     }
   }
 
   async function clearServiceCredentials(slug, name) {
-    if (!confirm(t('app.coll.clear_confirm', { name }))) return;
+    // From Settings the question sits under the collector's buttons; from the
+    // dashboard's credential dialog it is the browser's own.
+    const foot = document.querySelector(`#collector-${CSS.escape(slug)} .coll-foot`);
+    const asked = foot
+      ? await inlineConfirm(foot, { title: t('app.coll.clear_confirm', { name }), ok: t('app.coll.clear') })
+      : confirm(t('app.coll.clear_confirm', { name }));
+    if (!asked) return;
+    const sent = cardSnapshot(slug);
     try {
       await api(`/api/config/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+      noteSavedCard(sent);
       toast(t('app.coll.cleared', { name }), 'success');
       // The caller used to close the modal in a second inline call; folded in
       // here so the button declares one action rather than two.
       closeModal('cred-modal');
-      loadSettings();
+      if (document.getElementById('collectors-container')) loadCollectors();
+      else loadSettings();
     } catch (err) {
       toast(t('app.coll.clear_failed', { error: err.message }), 'error');
     }
@@ -7232,13 +8106,13 @@ const CP = (() => {
     });
 
     document.addEventListener('click', (e) => {
-      if (!dropdown.contains(e.target) && e.target !== toggle) {
+      if (e.target.closest('#notify-list a') || (!dropdown.contains(e.target) && e.target !== toggle)) {
         dropdown.classList.remove('open');
       }
     });
 
-    // Fetch alerts now and every 60s
-    loadCollectorAlerts();
+    // Settings starts its own initial read alongside its other checks.
+    if (document.body.dataset.page !== 'settings') loadCollectorAlerts();
     setInterval(() => loadCollectorAlerts({ poll: true }), 60000);
 
     // Once per page load. The server refreshes daily; polling more often would
@@ -7306,7 +8180,7 @@ const CP = (() => {
     const rows = a.devices.map(d => {
       const url = typeof d.url === 'string' && /^https:\/\//i.test(d.url) ? d.url : '';
       const link = url
-        ? ` <a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${t('app.bell.add_to_account')}</a>`
+        ? ` <a data-poll-key="${pollKey(a.kind || 'collector', a.platform, d.id)}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${t('app.bell.add_to_account')}</a>`
         : '';
       return `<li><code>${escapeHtml(d.id)}</code>${link}</li>`;
     }).join('');
@@ -7314,84 +8188,69 @@ const CP = (() => {
     return `<div class="notify-item-devices">${steps}<ul>${rows}</ul></div>`;
   }
 
-  // Bell reads have their own number: Done reloads the bell while the 60 s poll
-  // may still be in flight, and the older answer must not redraw the item back.
-  // A reload that is not the poll (Done, Forget, a payout) drops every read that
-  // started before it. A poll answer is dropped only when a newer read has
-  // already drawn the bell, so a server slower than the poll still updates it.
-  let _bellReads = 0;
-  let _bellDrawn = 0;
+  let _collectorAlertRead = 0;
   async function loadCollectorAlerts(opts = {}) {
-    const container = document.getElementById('topbar-notifications');
+    const read = ++_attentionReads;
+    // A reload after Done invalidates older reads immediately. A slow poll
+    // can still draw until a newer response has arrived.
+    if (!opts.poll) _collectorAlertRead = read;
+    const health = loadCredentialHealth(opts);
+    let payload = null;
+    try {
+      const data = await api('/api/collector-alerts');
+      if (typeof data?.collected === 'boolean' && Array.isArray(data.alerts)) payload = data;
+    } catch { /* A failed read is published as unavailable. */ }
+    if (read >= _collectorAlertRead) {
+      _collectorAlertRead = read;
+      settingsNote('alerts', payload);
+      renderCollectorAlerts();
+      renderCredentialHealth();
+      if (payload) {
+        const alerts = payload.alerts;
+        refreshAttentionOnAlertChange(alerts, read);
+      }
+    }
+    await health;
+  }
+
+  function renderCollectorAlerts() {
     const badge = document.getElementById('notify-badge');
     const list = document.getElementById('notify-list');
-    if (!container || !badge || !list) return;
+    if (!badge || !list) return;
 
-    const bellRead = ++_bellReads;
-    if (!opts.poll) _bellDrawn = bellRead;
-    try {
-      // Warn BEFORE the gap, not after it (CashPilot-5bdm): a credential the
-      // lifetime table says is about to lapse (or already past it, which is
-      // strictly worse and must not vanish from the bell the moment the
-      // forecast comes true) joins the bell while collection may still be
-      // working. The endpoint is any-authenticated and value-free; a failed
-      // fetch just means no early warnings, never a broken bell. A forecast
-      // gets its OWN category ('expiring') — it is a prediction, not an
-      // observed rejection, and the bell must not assert a 401 that never
-      // happened.
-      const read = ++_attentionReads;
-      const [payload, health] = await Promise.all([
-        api('/api/collector-alerts'),
-        api('/api/credentials/health').catch(() => []),
-      ]);
-      if (bellRead < _bellDrawn) return;
-      _bellDrawn = bellRead;
-      const alerts = payload.alerts || [];
-      refreshAttentionOnAlertChange(alerts, read);
-      for (const row of (Array.isArray(health) ? health : [])) {
-        if (row.status !== 'expiring_soon' && row.status !== 'likely_expired') continue;
-        if (alerts.some(a => a.platform === row.service && a.kind === 'collector')) continue;
-        alerts.push({
-          kind: 'collector',
-          category: 'expiring',
-          platform: row.service,
-          error: row.status === 'likely_expired'
-            ? t('app.bell.cred_expired', { field: row.field || t('app.bell.credential') })
-            : t('app.bell.cred_expiring', { field: row.field || t('app.bell.credential') }),
-        });
-      }
-      // Clear any muted "alerts unavailable" styling left over from a prior
-      // failed poll now that the fetch succeeded.
-      badge.style.background = '';
-      badge.title = '';
-      // A dead scheduler or a collection that never ran is said whatever else
-      // the bell holds, at the top: reminders and forecasts are worked out on
-      // each read and never mean that collection works.
-      const stale = payload.collected && payload.collection_stale;
-      const staleMins = Math.floor((payload.last_run_age_seconds || 0) / 60);
-      const collectionLine = stale
-        ? `<div class="notify-empty">${t('app.bell.stale', { mins: staleMins })}</div>`
-        : payload.collected ? '' : `<div class="notify-empty">${t('app.bell.never_ran')}</div>`;
-      if (alerts.length === 0) {
-        badge.style.display = 'none';
-        // "Healthy" is a claim about something that was CHECKED. On a fresh
-        // install, or after a restart before the first collection, nothing has
-        // been — and saying so is the same absent-equals-true this codebase
-        // rejects everywhere else. The bell's failure path already gets this
-        // right ("Alerts unavailable"), which made the never-ran case the
-        // outlier (CashPilot-tb5).
-        // "Healthy" additionally requires the collection machinery to be
-        // ALIVE: the collected latch is permanent, so after a scheduler death
-        // the bell would otherwise affirm health forever on the strength of a
-        // collection that stopped happening. The server decides staleness.
-        list.innerHTML = collectionLine || `<div class="notify-empty">${t('app.bell.healthy')}</div>`;
-        return;
-      }
-
+    const { alerts: payload, health } = _settings;
+    const serverAlerts = payload?.alerts || [];
+    const attention = collectorAttention(serverAlerts, credentialForecasts(health));
+    const alerts = serverAlerts.filter(a => !isCollectorProblem(a) || attention.get(a.platform)?.alert === a);
+    const unavailable = payload === null || health === null;
+    const unavailableHtml = unavailable ? `<div class="notify-empty">${t('app.bell.unavailable_text')}</div>` : '';
+    // Reminders and forecasts do not imply the collection scheduler is running.
+    const stale = payload?.collected && payload.collection_stale;
+    const staleMins = Math.floor((payload?.last_run_age_seconds || 0) / 60);
+    const collectionLine = stale
+      ? `<div class="notify-empty">${t('app.bell.stale', { mins: staleMins })}</div>`
+      : payload?.collected === false ? `<div class="notify-empty">${t('app.bell.never_ran')}</div>` : '';
+    for (const { forecast: row } of attention.values()) {
+      if (!row) continue;
+      const field = row.fieldNames || t('app.bell.credential');
+      const message = row.status === 'likely_expired'
+        ? t('app.bell.cred_expired', { field }) : t('app.bell.cred_expiring', { field });
+      alerts.push({
+        kind: 'collector',
+        category: 'expiring',
+        platform: row.service,
+        error: row.date ? `${message} · ${t('app.credh.expires_on', { date: row.date })}` : message,
+      });
+    }
+    // Clear any muted "alerts unavailable" styling left over from a prior
+    // failed poll now that the fetch succeeded.
+    badge.style.background = '';
+    badge.title = unavailable ? t('app.bell.unavailable') : '';
+    if (alerts.length) {
       // Settings > Notifications can leave kinds out of the number. The list
       // below still shows them: the choice changes what interrupts, not what
       // the bell holds.
-      const badgeOff = new Set(payload.badge_off || []);
+      const badgeOff = new Set(payload?.badge_off || []);
       const counted = alerts.filter(a => !badgeOff.has(a.kind || 'collector'));
       badge.style.display = counted.length ? '' : 'none';
       badge.textContent = counted.length;
@@ -7416,7 +8275,7 @@ const CP = (() => {
       const NOTICE_ICON = '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
       // A dated reminder (docs/reminders.md): a calendar, never a fault.
       const REMINDER_ICON = '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>';
-      list.innerHTML = collectionLine + alerts.map(a => {
+      renderPollRegion(list, collectionLine + alerts.map(a => {
         const isPayout = a.kind === 'payout';
         // A quiet balance is a heads-up, not a fault, and no credential fixes it.
         const isQuiet = a.kind === 'flatline' && a.platform !== 'flatline check';
@@ -7444,12 +8303,8 @@ const CP = (() => {
         const isDeadline = isReminder && a.category === 'deadline';
         const isTaxExport = isReminder && a.category === 'tax_export';
         const deadlineWarning = isDeadline && (a.stage === 'd0' || a.stage === 'closing' || a.stage === 'overdue');
-        // The failure TAXONOMY (CashPilot-5bdm). Only 'auth' means "your
-        // credential needs replacing"; a transient provider outage self-heals
-        // and a shape change is our bug, so pointing the user at their
-        // credential for either teaches them the one alert that DOES need
-        // them is ignorable. Absent means unknown — the button stays, because
-        // unknown might be an auth failure the collector could not classify.
+        // The collector category supplies the message and icon. The shared
+        // reduction supplies the action for the winning collector problem.
         const category = a.category || '';
         const isTransient = category === 'transient';
         const isShape = category === 'shape';
@@ -7478,11 +8333,17 @@ const CP = (() => {
           : isShape ? t('app.bell.s.shape')
           : '';
         const muted = isNotice || isTransient || isWaiting || (isReminder && !deadlineWarning);
-        const showFix = !isPayout && !isNotice && !isTransient && !isShape && _isOwner && !isContainer && !isMissing && !isDisabled && !isActivity && !isProxyCap && !isStall && !isImageUpdate && !isReminder && !isProxied && !isDocker;
         // The deadline line reads as on Money waiting: what, by when, and why a day early.
         const msg = isDeadline ? [a.error, obligationWhen(a), obligationCloses(a)].filter(Boolean).join(' · ') : a.error;
+        const collectorAction = isCollectorProblem(a) ? attention.get(a.platform)?.action : null;
+        const showFix = !isPayout && !isNotice && !isTransient && !isShape && _isOwner
+          && !isContainer && !isMissing && !isActivity && !isProxyCap
+          && !isStall && !isImageUpdate && !isProxied && !isDocker && !isReminder
+          && (collectorAction === 'credentials' || collectorAction === null);
+        const key = isDeadline ? pollKey('reminder', a.slug, a.rule, a.occurrence)
+          : pollKey(a.kind || 'collector', a.focus_id ?? a.platform, isExpiring ? 'forecast' : '');
         return `
-        <div class="notify-item" data-platform="${escapeHtml(a.platform)}" data-kind="${escapeHtml(a.kind || 'collector')}"${category ? ` data-category="${escapeHtml(category)}"` : ''}>
+        <div class="notify-item" data-poll-key="${key}" data-platform="${escapeHtml(a.platform)}" data-kind="${escapeHtml(a.kind || 'collector')}"${category ? ` data-category="${escapeHtml(category)}"` : ''}>
           <div class="notify-item-icon${muted ? ' muted' : ''}">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">${icon}</svg>
           </div>
@@ -7496,30 +8357,37 @@ const CP = (() => {
           ${isTaxExport ? `<a class="btn btn-ghost btn-sm" href="${escapeHtml(a.url)}">${t('app.bell.tax_open')}</a><a class="btn btn-ghost btn-sm" href="${escapeHtml(a.doc)}" target="_blank" rel="noopener">${t('app.bell.tax_guide')}</a>` : ''}
           ${isTaxExport && _isOwner ? `<button class="btn btn-ghost btn-sm" data-action="taxReminderDone" data-stop="1">${t('app.bell.dismiss')}</button>` : ''}
           ${showFix ? `<button class="btn btn-ghost btn-sm" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(a.platform)}">${isAuth ? t('app.bell.fix_credential') : t('app.credh.update')}</button>` : ''}
+          ${collectorAction === 'dashboard' ? `<a class="btn btn-ghost btn-sm" href="/#${disabledAccountAnchor(a.platform)}">${t('app.es.open_dashboard')}</a>` : ''}
           ${isDocker ? `<a class="btn btn-ghost btn-sm" href="${DOCKER_LOST_DOC}" target="_blank" rel="noopener">${t('app.how_to_fix')}</a>` : ''}
           ${isImageUpdate ? `<a class="btn btn-ghost btn-sm" href="/fleet#fleet-updates">${t('app.open')}</a>` : ''}
         </div>
       `;
-      }).join('');
-    } catch {
-      if (bellRead < _bellDrawn) return;
-      _bellDrawn = bellRead;
-      // The bell's own fetch failed — this is unknown, not healthy. Show a
-      // neutral/muted indicator rather than hiding the badge (which would
-      // read as "all collectors healthy").
-      badge.style.display = '';
-      badge.style.background = 'var(--text-muted)';
-      badge.textContent = '?';
-      badge.title = t('app.bell.unavailable');
-      list.innerHTML = `<div class="notify-empty">${t('app.bell.unavailable_text')}</div>`;
+      }).join('') + unavailableHtml);
+      return;
     }
+
+    badge.style.display = unavailable ? '' : 'none';
+    badge.textContent = unavailable ? '?' : '';
+    let html = collectionLine;
+    if (unavailable) {
+      badge.style.background = 'var(--text-muted)';
+      html += unavailableHtml;
+    } else if (!html && (!payload || health === undefined)) {
+      html = `<div class="notify-empty">${t('settings.loading')}</div>`;
+    } else if (!html) {
+      html = `<div class="notify-empty">${t('app.bell.healthy')}</div>`;
+    }
+    renderPollRegion(list, html);
   }
 
-  function openCollectorSection(platform) {
+  function openCollectorSection(platform, opts = {}) {
     const details = document.getElementById('collector-' + platform);
     if (!details) return;
+    // A collector that is not set up sits inside the "Not set up" fold.
+    const fold = details.closest('#collectors-more');
+    if (fold) fold.open = true;
     details.open = true;
-    details.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    details.scrollIntoView({ behavior: opts.instant ? 'auto' : 'smooth', block: 'center' });
     details.classList.add('highlight-flash');
     setTimeout(() => details.classList.remove('highlight-flash'), 2000);
   }
@@ -7710,6 +8578,7 @@ const CP = (() => {
         initCatalogFilters();
         break;
       case 'settings': {
+        initSettingsIndex();
         loadSettings();
         // Once, here, not in loadSettings: a credential save or clear calls
         // loadSettings again, and that must not redraw unsaved Notifications edits.
@@ -7775,6 +8644,7 @@ const CP = (() => {
     openServiceDetail,
     loadDetailLogs,
     saveCollectorCredentials,
+    loadCollectors,
     testCollectors,
     saveEnvSettings,
     toggleEnvSecret,
@@ -7825,6 +8695,14 @@ const CP = (() => {
     encryptionKeyStatusHtml,
     loadEarnerSecrets,
     earnerSecretsHtml,
+    toggleEarnerSteps,
+    toggleSettingsIndex,
+    openCollectorSection,
+    openEncryptionKeyMove,
+    // Exposed for import.js, which runs on the Settings page: its count joins the
+    // index, and its Forget asks in place like the other removals there.
+    settingsNote,
+    inlineConfirm,
     checkRestoreFile,
     submitRestore,
     pickPreviousIdentity,

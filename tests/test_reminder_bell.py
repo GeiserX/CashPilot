@@ -461,15 +461,25 @@ const api = async path => {
 };
 const fns = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite',
   `let _attentionReads = 0;
-   let _bellReads = 0;
-   let _bellDrawn = 0;
+   let _collectorAlertRead = 0;
+   const _settings = { health: [] };
    const DOCKER_LOST_DOC = 'https://example.invalid/doc';
+   const settingsNote = (part, value) => { _settings[part] = value; };
+   const loadCredentialHealth = async () => {};
+   const renderCredentialHealth = () => {};
+   const credentialForecasts = () => [];
+   const renderPollRegion = (region, html) => { region.innerHTML = html; };
    function refreshAttentionOnAlertChange() { return null; }
    function notifyDevicesHtml() { return ''; }
+   ${grab('function pollKey')}
+   ${grab('function isCollectorFailure')}
+   ${grab('function isCollectorProblem')}
+   ${grab('function collectorAttention')}
    ${grab('function obligationDate')}
    ${grab('function obligationCloses')}
    ${grab('function obligationWhen')}
    ${grab('async function loadCollectorAlerts')}
+   ${grab('function renderCollectorAlerts')}
    return { loadCollectorAlerts, obligationWhen };`)(document, escapeHtml, api, input.owner, input.write);
 // answer.poll: that read is the 60 s poll; any other read is a reload after a write.
 const loads = (input.answers || [null]).map(a => fns.loadCollectorAlerts(a && a.poll ? { poll: true } : undefined));

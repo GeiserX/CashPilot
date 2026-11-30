@@ -64,7 +64,7 @@ const settle = async () => {
 
 const run = new Function(
   'document', 'escapeHtml', 'api', 'fmtTimestamp',
-  `let _attentionSeq = 0; let _attentionDrawSeq = 0; let _attentionReads = 0; let _attentionLatestAlerts = null; let _attentionLatestRead = 0; let _attentionDrawnKey = null; let _attentionDrawnRead = 0;
+  `let _attentionSeq = 0; let _attentionDrawSeq = 0; let _attentionReads = 0; let _attentionLatestAlerts = null; let _attentionLatestRead = 0; const _attentionAlertMarkup = new WeakMap(); let _attentionDrawnRead = 0;
    let _canWrite = true; let _isOwner = true;
    const DOCKER_LOST_DOC = 'https://example.invalid/doc';
    const _attentionCount = {problems: 0, payouts: 0, services: null, workers: null};
@@ -74,16 +74,26 @@ const run = new Function(
    ${grab('function instanceState')}
    ${grab('function copyState')}
    ${grab('function copyWords')}
-   ${grab('function attentionAlertsKey')}
+   ${grab('function attentionAlertItems')}
+   ${grab('function attentionItemHtml')}
+   const _pollMarkup = new WeakMap();
+   ${grab('function pollKey')}
+   ${grab('function disabledAccountAnchor')}
+   ${grab('function accountDisabledItem')}
+   ${grab('function stoppableCopies')}
+   ${grab('function pollControlKey')}
+   ${grab('function renderPollRegion')}
    ${grab('async function renderAttention')}
    ${grab('function refreshAttentionOnAlertChange')}
    return {
      renderAttention, refreshAttentionOnAlertChange,
      services: (s, w) => renderAttention(s, w, ++_attentionSeq),
      snapshot: () => _attentionCount.services,
-     drawn: () => _attentionDrawnKey,
-     reset: () => { _attentionSeq = 0; _attentionDrawSeq = 0; _attentionReads = 0; _attentionLatestAlerts = null; _attentionLatestRead = 0;
-                    _attentionDrawnKey = null; _attentionDrawnRead = 0;
+     drawn: () => _attentionAlertMarkup.get(document.getElementById('attention-list')),
+     reset: () => { const region = document.getElementById('attention-list');
+                    _pollMarkup.delete(region); _attentionAlertMarkup.delete(region);
+                    _attentionSeq = 0; _attentionDrawSeq = 0; _attentionReads = 0; _attentionLatestAlerts = null; _attentionLatestRead = 0;
+                    _attentionDrawnRead = 0;
                     _attentionCount.services = null; _attentionCount.workers = null; },
    };`,
 )(document, escapeHtml, api, () => ({text: ''}));
@@ -132,7 +142,31 @@ await fresh;
 check('a bell redraw does not discard the services response in flight', run.snapshot() === NEW);
 check('the newer services state is drawn', !list.innerHTML.includes('OLD-STATE'));
 check('the services response read the docker alert, so the list shows it', list.innerHTML.includes('Docker unreachable'));
-check('and the list records the alerts it was drawn with', run.drawn() === JSON.stringify([['docker', 'nas', 'cannot reach Docker']]));
+check('and the list records the alerts it was drawn with', run.drawn().includes('cannot reach Docker'));
+
+// A stall alone changes what the dashboard shows, even with Docker unchanged.
+const stall = {kind: 'stall', platform: 'cashpilot-honeygain', error: 'Honeygain on charlie'};
+const stalled = run.refreshAttentionOnAlertChange([...docker, stall]);
+await settle();
+if (stalled) await answer(0, []);
+await stalled;
+check('a newly arrived stall appears on the dashboard alongside unchanged alerts',
+  list.innerHTML.includes('Docker unreachable') && list.innerHTML.includes('Honeygain on charlie'));
+
+const disabled = [{kind: 'account_disabled', platform: 'iproyal', error: 'The provider disabled the account'}];
+const forecasts = [
+  {service: 'iproyal', name: 'IPRoyal', status: 'expiring_soon'},
+  {service: 'another', name: 'Another service', status: 'expiring_soon'},
+];
+const offlineProvider = run.refreshAttentionOnAlertChange(disabled);
+await settle();
+if (offlineProvider) await answer(0, forecasts);
+await offlineProvider;
+check('a disabled account still has a dashboard anchor when its service has no live row',
+  list.innerHTML.includes('id="account-disabled-iproyal"'));
+check('only the enabled service offers credential renewal',
+  !list.innerHTML.includes('data-action="openCredentialModal" data-a1="iproyal"')
+  && list.innerHTML.includes('data-action="openCredentialModal" data-a1="another"'));
 
 // 1b. Same, but the services response read older alerts than the redraw: it
 // commits with the alerts the bell saw last, so no second draw is needed.
@@ -322,6 +356,18 @@ for (const [label, older, newer] of [
   check('the list ends on the newer services with the newer alerts', !list.innerHTML.includes('OLD-STATE')
     && has(list.innerHTML, newer) && lacks(list.innerHTML, older));
 }
+
+// A newer disabled-account alert takes precedence when the first draw commits.
+run.reset();
+const withForecast = run.services(NEW, workers);
+await answer(0, {alerts: []});
+run.refreshAttentionOnAlertChange(disabled);
+await answer(0, forecasts);
+await withForecast;
+check('a disabled account from the latest poll also suppresses renewal',
+  list.innerHTML.includes('id="account-disabled-iproyal"')
+  && !list.innerHTML.includes('data-action="openCredentialModal" data-a1="iproyal"')
+  && list.innerHTML.includes('data-action="openCredentialModal" data-a1="another"'));
 
 if (bad) {
   console.error(`${bad} check(s) failed`);

@@ -126,9 +126,11 @@ check('with no box the form says what to do first', owner.identityFormHtml([{slu
 const forgetFn = slice('async function forgetIdentity(', "// The deploy form's");
 async function forget(kind) {
   const texts = [];
-  const window = {confirm: (text) => { texts.push(text); return false; }};
-  const run = new Function('window', 'api', 'loadIdentities', 'toast', `${forgetFn}; return forgetIdentity;`)(
-    window, async () => {}, () => {}, () => {});
+  // Forget asks in place, under its row (inlineConfirm); the stub records the question.
+  const inlineConfirm = async (anchor, {title}) => { texts.push(title); return false; };
+  const CSS = {escape: String};
+  const run = new Function('inlineConfirm', 'CSS', 'api', 'loadIdentities', 'toast', `${forgetFn}; return forgetIdentity;`)(
+    inlineConfirm, CSS, async () => {}, () => {}, () => {});
   await run(5, kind);
   return texts[0] || '';
 }
@@ -248,19 +250,22 @@ const useFn = slice('function _identityTargetWorker(', '// Exported for the harn
 // --- the Settings list loads even when /api/config fails ----------------------
 // loadIdentities has its own error path; behind the config call it never ran,
 // and the panel said "Loading..." forever.
-const loadSettingsFn = slice('async function loadSettings(', '// --- Device ids (issue #740)');
+const loadSettingsFn = slice('async function loadSettings(', '  // --- Device ids');
 const settingsCalls = [];
 const stub = name => () => { settingsCalls.push(name); };
 const loadSettings = new Function(
   'populateCurrencyDropdown', 'loadUpdateCard', 'loadIdentities', 'loadCredentialHealth',
   'renderEnvVars', 'renderCollectors', 'settingsPanelsFailed', 'loadEncryptionKey', 'loadEarnerSecrets', 'api',
+  'loadCollectorAlerts', 'settingsNote', 'drawCollectors', '_collectorReads',
   `${loadSettingsFn}; return loadSettings;`,
 )(stub('currency'), stub('update'), stub('identities'), stub('credentials'),
   stub('env'), stub('collectors'), stub('failed'), stub('key'), stub('earner-secrets'),
-  async path => { if (path === '/api/config') throw new Error('401'); return []; });
+  async path => { if (path === '/api/config') throw new Error('401'); return []; },
+  stub('collection-age'), () => {}, stub('collectors'), 0);
 await loadSettings();
 check('a failed /api/config still loads the device ids', settingsCalls.includes('identities')
   && settingsCalls.includes('failed'), JSON.stringify(settingsCalls));
+check('loadSettings starts the collection age read', settingsCalls.includes('collection-age'), JSON.stringify(settingsCalls));
 check('a failed /api/config still loads the key and earner credential cards',
   settingsCalls.includes('key') && settingsCalls.includes('earner-secrets'), JSON.stringify(settingsCalls));
 
