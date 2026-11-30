@@ -10,7 +10,7 @@
 # exact version it was released with, never a floating tag.
 
 # -- tun2proxy: the release zip, checked against the sha256 GitHub publishes --
-FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS tun2proxy
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS tun2proxy
 ARG TARGETARCH
 ARG TUN2PROXY_VERSION=v0.8.7
 RUN apt-get update \
@@ -30,7 +30,7 @@ RUN set -eu; \
 # -- tailscale: the official image, for its two static binaries --
 FROM tailscale/tailscale:v1.104.7@sha256:72c1e19e0aedca96b8533bbb0b4368564410ff20b17e53b804eb6c1f04a31be4 AS tailscale
 
-FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 ARG CASHPILOT_VERSION=dev
 # Read by build.yml's verify step, which requires every published image to
