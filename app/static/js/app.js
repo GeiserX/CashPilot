@@ -1564,24 +1564,34 @@ const CP = (() => {
         // as fact that the user had no services and should start over. The
         // containers were still running and still earning.
         let unreachable = 0;
+        let lockedOut = 0;
         try {
           const workers = await api('/api/workers');
-          unreachable = (workers || []).filter(w => w.status !== 'online').length;
+          const offline = (workers || []).filter(w => w.status !== 'online');
+          lockedOut = offline.filter(w => w.locked_out || w.enrollment === 'incomplete').length;
+          unreachable = offline.length - lockedOut;
         } catch (err) {
           // Cannot tell which case this is; say so rather than guess.
           unreachable = -1;
         }
-        container.innerHTML = unreachable === 0
+        container.innerHTML = unreachable === 0 && lockedOut === 0
           ? `
           <div class="empty-state empty-state-first">
             <div class="empty-state-title">${t('app.services.empty_title')}</div>
             <div class="empty-state-text">${t('app.services.empty_text')}</div>
             <a href="/setup" class="btn btn-primary">${t('app.services.add')}</a>
           </div>`
-          : `
+          : unreachable !== 0
+          ? `
           <div class="empty-state">
             <div class="empty-state-title">${unreachable > 0 ? t('app.services.unreachable_n', { n: escapeHtml(String(unreachable)) }) : t('app.services.unreachable_all')}</div>
             <div class="empty-state-text">${unreachable > 0 ? t('app.services.unreachable_text', { n: unreachable }) : t('app.services.unreachable_text_all')}</div>
+            <a href="/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
+          </div>`
+          : `
+          <div class="empty-state">
+            <div class="empty-state-title">${t('app.services.locked_out_n', { n: lockedOut })}</div>
+            <div class="empty-state-text">${t('app.services.locked_out_text', { n: lockedOut })}</div>
             <a href="/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
           </div>`;
         return;
