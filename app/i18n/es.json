@@ -10663,6 +10663,30 @@
     "text": "no se pudo leer el modo de aislamiento ({error})",
     "source": "d0f382a1fc01"
   },
+  "reason.fence.move.legacy": {
+    "text": "Activa primero el aislamiento en Flota y luego vuelve a desplegar {service} una vez para {it, select, them {moverlos} other {moverlo}} al bridge con barrera.",
+    "source": "423838d39b70"
+  },
+  "reason.fence.move.no_mode": {
+    "text": "Vuelve a desplegar {service} una vez para {it, select, them {moverlos} other {moverlo}} al bridge con barrera; si el aislamiento no está activo en este worker, actívalo primero en Flota.",
+    "source": "1ccfe931e35a"
+  },
+  "reason.fence.move.off": {
+    "text": "Pon CASHPILOT_ISOLATION=auto en este worker y reinícialo; después vuelve a desplegar {service} una vez para {it, select, them {moverlos} other {moverlo}} al bridge con barrera.",
+    "source": "11fc3da7a3d9"
+  },
+  "reason.fence.move.on": {
+    "text": "Vuelve a desplegar {service} una vez para {it, select, them {moverlos} other {moverlo}} al bridge con barrera.",
+    "source": "d6fb79649cd2"
+  },
+  "reason.fence.move.operator": {
+    "text": "Vuelve a desplegar {service} una vez para {it, select, them {moverlos} other {moverlo}} a tu propia red (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "4dc625e60d40"
+  },
+  "reason.fence.move.unsupported": {
+    "text": "CashPilot aún no puede mantener las apps de ingresos fuera de la LAN con la barrera en Podman: su API compatible con Docker no conserva la configuración de red de la que depende la barrera, así que {service, select, them {ellos no pueden} other {{service} no puede}} quedar tras la barrera en este worker. {it, select, them {Ejecútalos} other {Ejecútalo}} en Docker o en tu propia red (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "0d9af079ff6d"
+  },
   "reason.fence.network_missing": {
     "text": "la red {network} no existe, así que la barrera de la LAN no está activa",
     "source": "2e40ea1c0f99"

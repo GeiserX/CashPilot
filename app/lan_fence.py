@@ -69,7 +69,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from app.i18n import Reason
 
 logger = logging.getLogger(__name__)
 
@@ -1383,34 +1386,30 @@ def network_for_deploy() -> str | None:
     return NETWORK_NAME
 
 
-def move_advice(mode: str | None, service: str = "it", it: str = "it") -> str:
+def move_advice(mode: str | None, service: str = "it", it: str = "it") -> Reason:
     """The one thing to do to move a fence-gated node off the host's network, in this isolation mode.
 
     ``on`` and ``operator`` take a redeploy alone (switching isolation on is
     refused in ``operator`` mode); ``legacy`` needs isolation on first, ``off``
     the setting changed, and Podman cannot be fenced at all. ``None`` is a
     worker that reports no mode.
+
+    A Reason: str() is the English, and a caller with a reader (the drift
+    advice, the isolation check) words it in the reader's language with
+    ``i18n.say``. ``service`` and ``it`` are the node ("Mysterium", "it") or a
+    plural ("them", "them"); each message carries a select so both read right.
     """
     if mode == MODE_ON:
-        return f"Redeploy {service} once to move {it} onto the fenced bridge."
+        return _reason("reason.fence.move.on", service=service, it=it)
     if mode == MODE_OPERATOR:
-        return f"Redeploy {service} once to move {it} onto your own network (CASHPILOT_CONTAINER_NETWORK)."
+        return _reason("reason.fence.move.operator", service=service, it=it)
     if mode == MODE_LEGACY:
-        return f"Switch isolation on in Fleet first, then redeploy {service} once to move {it} onto the fenced bridge."
+        return _reason("reason.fence.move.legacy", service=service, it=it)
     if mode == MODE_OFF:
-        return (
-            f"Set CASHPILOT_ISOLATION=auto on this worker and restart it, then redeploy {service} once to move "
-            f"{it} onto the fenced bridge."
-        )
+        return _reason("reason.fence.move.off", service=service, it=it)
     if mode == MODE_UNSUPPORTED:
-        return (
-            f"{PODMAN_UNSUPPORTED}, so {service} cannot be fenced on this worker. Run {it} on Docker, or on your "
-            "own network (CASHPILOT_CONTAINER_NETWORK)."
-        )
-    return (
-        f"Redeploy {service} once to move {it} onto the fenced bridge; if isolation is not on for this worker, "
-        "switch it on in Fleet first."
-    )
+        return _reason("reason.fence.move.unsupported", service=service, it=it)
+    return _reason("reason.fence.move.no_mode", service=service, it=it)
 
 
 def _reason(key: str, /, **params: Any) -> str:

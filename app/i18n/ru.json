@@ -10663,6 +10663,30 @@
     "text": "не удалось прочитать режим изоляции ({error})",
     "source": "d0f382a1fc01"
   },
+  "reason.fence.move.legacy": {
+    "text": "Сначала включите изоляцию в парке, затем переразверните {service} один раз, чтобы перенести {it, select, them {их} other {его}} в мост за барьером.",
+    "source": "423838d39b70"
+  },
+  "reason.fence.move.no_mode": {
+    "text": "Переразверните {service} один раз, чтобы перенести {it, select, them {их} other {его}} в мост за барьером; если изоляция не включена на этом воркере, сначала включите её в парке.",
+    "source": "1ccfe931e35a"
+  },
+  "reason.fence.move.off": {
+    "text": "Установите CASHPILOT_ISOLATION=auto на этом воркере и перезапустите его, затем переразверните {service} один раз, чтобы перенести {it, select, them {их} other {его}} в мост за барьером.",
+    "source": "11fc3da7a3d9"
+  },
+  "reason.fence.move.on": {
+    "text": "Переразверните {service} один раз, чтобы перенести {it, select, them {их} other {его}} в мост за барьером.",
+    "source": "d6fb79649cd2"
+  },
+  "reason.fence.move.operator": {
+    "text": "Переразверните {service} один раз, чтобы перенести {it, select, them {их} other {его}} в вашу собственную сеть (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "4dc625e60d40"
+  },
+  "reason.fence.move.unsupported": {
+    "text": "CashPilot пока не может отгородить приложения для заработка от локальной сети барьером на Podman: его Docker-совместимый API не сохраняет сетевые настройки, на которые опирается барьер, поэтому {service, select, them {они не могут} other {{service} не может}} работать за барьером на этом воркере. {it, select, them {Запустите их} other {Запустите его}} на Docker или в вашей собственной сети (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "0d9af079ff6d"
+  },
   "reason.fence.network_missing": {
     "text": "сети {network} не существует, поэтому барьер для локальной сети не установлен",
     "source": "2e40ea1c0f99"

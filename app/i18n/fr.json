@@ -10663,6 +10663,30 @@
     "text": "le mode d'isolement n'a pas pu être lu ({error})",
     "source": "d0f382a1fc01"
   },
+  "reason.fence.move.legacy": {
+    "text": "Activez d'abord l'isolement dans le parc, puis redéployez {service} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
+    "source": "423838d39b70"
+  },
+  "reason.fence.move.no_mode": {
+    "text": "Redéployez {service} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière ; si l'isolement n'est pas actif sur ce worker, activez-le d'abord dans le parc.",
+    "source": "1ccfe931e35a"
+  },
+  "reason.fence.move.off": {
+    "text": "Définissez CASHPILOT_ISOLATION=auto sur ce worker et redémarrez-le, puis redéployez {service} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
+    "source": "11fc3da7a3d9"
+  },
+  "reason.fence.move.on": {
+    "text": "Redéployez {service} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
+    "source": "d6fb79649cd2"
+  },
+  "reason.fence.move.operator": {
+    "text": "Redéployez {service} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur votre propre réseau (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "4dc625e60d40"
+  },
+  "reason.fence.move.unsupported": {
+    "text": "CashPilot ne peut pas encore tenir les apps de gains à l'écart du LAN avec la barrière sur Podman : son API compatible Docker ne conserve pas les paramètres réseau dont dépend la barrière, donc {service, select, them {ils ne peuvent pas} other {{service} ne peut pas}} rester derrière la barrière sur ce worker. {it, select, them {Exécutez-les} other {Exécutez-le}} sur Docker ou sur votre propre réseau (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "0d9af079ff6d"
+  },
   "reason.fence.network_missing": {
     "text": "le réseau {network} n'existe pas : la barrière LAN n'est donc pas en place",
     "source": "2e40ea1c0f99"

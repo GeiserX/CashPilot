@@ -10663,6 +10663,30 @@
     "text": "تعذّرت قراءة وضع العزل ({error})",
     "source": "d0f382a1fc01"
   },
+  "reason.fence.move.legacy": {
+    "text": "فعّل العزل في الأسطول أولًا، ثم أعد نشر {service} مرة واحدة {it, select, them {لنقلهم} other {لنقله}} إلى الجسر المحمي بالحاجز.",
+    "source": "423838d39b70"
+  },
+  "reason.fence.move.no_mode": {
+    "text": "أعد نشر {service} مرة واحدة {it, select, them {لنقلهم} other {لنقله}} إلى الجسر المحمي بالحاجز؛ إن لم يكن العزل مفعّلًا على هذا العامل، فعّله أولًا في الأسطول.",
+    "source": "1ccfe931e35a"
+  },
+  "reason.fence.move.off": {
+    "text": "عيّن CASHPILOT_ISOLATION=auto على هذا العامل وأعد تشغيله، ثم أعد نشر {service} مرة واحدة {it, select, them {لنقلهم} other {لنقله}} إلى الجسر المحمي بالحاجز.",
+    "source": "11fc3da7a3d9"
+  },
+  "reason.fence.move.on": {
+    "text": "أعد نشر {service} مرة واحدة {it, select, them {لنقلهم} other {لنقله}} إلى الجسر المحمي بالحاجز.",
+    "source": "d6fb79649cd2"
+  },
+  "reason.fence.move.operator": {
+    "text": "أعد نشر {service} مرة واحدة {it, select, them {لنقلهم} other {لنقله}} إلى شبكتك الخاصة (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "4dc625e60d40"
+  },
+  "reason.fence.move.unsupported": {
+    "text": "لا يستطيع CashPilot بعدُ إبقاء تطبيقات الكسب بعيدًا عن الشبكة المحلية بالحاجز على Podman: فواجهته المتوافقة مع Docker لا تحتفظ بإعدادات الشبكة التي يعتمد عليها الحاجز، لذا {service, select, them {لا يمكنهم} other {لا يمكن لـ{service}}} العمل خلف الحاجز على هذا العامل. {it, select, them {شغّلهم} other {شغّله}} على Docker أو على شبكتك الخاصة (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "0d9af079ff6d"
+  },
   "reason.fence.network_missing": {
     "text": "الشبكة {network} غير موجودة، لذا فإن حاجز الشبكة المحلية غير مطبَّق",
     "source": "2e40ea1c0f99"
