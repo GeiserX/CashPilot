@@ -2247,6 +2247,17 @@ def _validate_deploy_spec(spec: DeploySpec, slug: str | None = None) -> None:
                 status_code=403,
                 detail=t("worker.blocked_devices", blocked_devices=", ".join(sorted(blocked_devices))),
             )
+        if (
+            spec.instance > 1
+            and allow_serial
+            and any(_SERIAL_DEVICE_RE.fullmatch(str(d).split(":")[0]) for d in spec.devices)
+        ):
+            # One receiver: a second copy would take part of its byte stream.
+            # The UI stops at one copy first; this is the backstop.
+            raise HTTPException(
+                status_code=400,
+                detail=t("api.reads_machine_s_receiver_which", name=orchestrator.service_name(slug or "")),
+            )
     if spec.network_mode not in _ALLOWED_NETWORK_MODES:
         raise HTTPException(
             status_code=403, detail=t("worker.network_mode_not_allowed", network_mode=spec.network_mode)

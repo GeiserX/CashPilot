@@ -213,6 +213,21 @@ class TestSerialDeviceAllowlist:
             _validate_deploy_spec(self._onocoy_spec(devices=["/dev/ttyACM0"], privileged=True), slug="onocoy")
         assert exc.value.status_code == 403
 
+    def test_a_second_copy_never_takes_the_receiver(self):
+        from fastapi import HTTPException
+
+        from app import orchestrator
+
+        device = "/dev/ttyUSB0:/dev/ttyUSB0:rw"
+        with pytest.raises(HTTPException) as exc:
+            _validate_deploy_spec(self._onocoy_spec(devices=[device], instance=2), slug="onocoy")
+        assert exc.value.status_code == 400
+        with pytest.raises(orchestrator.ContainerRuntimeError) as err:
+            orchestrator._validate_runtime_devices([device], "onocoy", instance=2)
+        assert err.value.status_code == 400
+        # The first copy keeps it.
+        orchestrator._validate_runtime_devices([device], "onocoy", instance=1)
+
     def test_orchestrator_runtime_device_guard(self):
         from app import orchestrator
 
@@ -307,20 +322,47 @@ class TestOnocoyRunsTheImageItPins:
         assert {"SERIAL_DEVICE", "BAUD_RATE", "ONOCOY_USERNAME", "ONOCOY_PASSWORD"} <= keys
         assert not any(key.startswith("NTRIP_") for key in keys)
 
-    @pytest.mark.parametrize(("device", "port"), [("/dev/ttyACM0", "ttyACM0"), ("/dev/ttyUSB12", "ttyUSB12")])
-    def test_the_entrypoint_hands_the_image_the_device_name_without_dev(self, device, port):
+    def _run_entrypoint(self, tmp_path, env, init_body):
         import shutil
         import subprocess
 
         sh = shutil.which("sh")
-        if not sh:
-            pytest.skip("no POSIX shell")
+        if not sh or not shutil.which("mkfifo") or not shutil.which("awk"):
+            pytest.skip("needs sh, mkfifo and awk")
         entrypoint = self._docker()["entrypoint"]
         assert entrypoint[:2] == ["/bin/sh", "-c"]
-        assert entrypoint[2].endswith("exec /app/docker-init.sh")
-        script = entrypoint[2].replace("exec /app/docker-init.sh", 'printf %s "$USB_PORT"')
-        out = subprocess.run([sh, "-c", script], env={"SERIAL_DEVICE": device}, capture_output=True, text=True)
-        assert out.stdout == port
+        assert "exec /app/docker-init.sh" in entrypoint[2]
+        init = tmp_path / "docker-init.sh"
+        init.write_text("#!/bin/sh\n" + init_body)
+        init.chmod(0o755)
+        script = (
+            entrypoint[2].replace("/app/docker-init.sh", str(init)).replace("/tmp/onocoy-log", str(tmp_path / "log"))
+        )
+        out = subprocess.run(
+            [sh, "-c", script], env={"PATH": "/usr/bin:/bin", **env}, capture_output=True, text=True, timeout=20
+        )
+        return out.stdout + out.stderr
+
+    @pytest.mark.parametrize(("device", "port"), [("/dev/ttyACM0", "ttyACM0"), ("/dev/ttyUSB12", "ttyUSB12")])
+    def test_the_entrypoint_hands_the_image_the_device_name_without_dev(self, tmp_path, device, port):
+        out = self._run_entrypoint(tmp_path, {"SERIAL_DEVICE": device}, 'printf "port=%s\\n" "$USB_PORT"\n')
+        assert out.strip() == f"port={port}"
+
+    # Placeholder station values, chosen to include regex and sed metacharacters.
+    @pytest.mark.parametrize("value", ["opaque42", "a", "x|y.z*w&v\\u[t]s$", "redacted"])
+    def test_the_container_log_never_carries_the_station_credential(self, tmp_path, value):
+        # What the pinned docker-init.sh prints: the value on its own line,
+        # and again in each command line its retry loop logs, on stderr.
+        init = (
+            'echo "ONOCOY_PASSWORD: $ONOCOY_PASSWORD"\n'
+            'echo "ntrips://:${ONOCOY_PASSWORD}@servers.onocoy.com:2101/user#rtcm3 -c $ONOCOY_PASSWORD" >&2\n'
+            "echo done\n"
+        )
+        env = {"SERIAL_DEVICE": "/dev/ttyUSB0", "ONOCOY_" + "PASSWORD": value}
+        out = self._run_entrypoint(tmp_path, env, init)
+        assert "done" in out
+        assert out.count("[redacted]") == 3
+        assert value not in out.replace("[redacted]", "")
 
 
 class TestOneReceiverOneCopy:

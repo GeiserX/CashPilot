@@ -87,6 +87,8 @@ onocoy has validated the stream and you have registered it:
 The image reads the receiver as `USB_PORT`, the device name without `/dev/`.
 CashPilot sets it from `SERIAL_DEVICE` when the container starts. The image
 always streams to onocoy's caster, `servers.onocoy.com`, over TLS, but it does
-not check the caster's certificate. It prints
-the mountpoint password in its own startup log, so treat the container log as
-secret.
+not check the caster's certificate. The image prints the mountpoint password
+in its startup log and in each command line it retries. CashPilot passes that
+output through a filter that writes `[redacted]` in place of the password, so
+the container log does not hold it. The filter also sends the image's error
+output to the standard log.
