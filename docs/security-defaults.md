@@ -173,9 +173,9 @@ machine. In the shipped compose files that holder is a proxy, not the worker.
 
 The shipped compose files (`docker-compose.yml`, `docker-compose.fleet.yml`,
 `docker-compose.worker.yml`, `docker-compose.build.yml`) run
-[sockguard](https://github.com/CodesWhat/sockguard) 2.4.7 as
+[sockguard](https://github.com/CodesWhat/sockguard) 2.4.10 as
 `cashpilot-socket-proxy`, pinned by digest
-(`codeswhat/sockguard:2.4.7@sha256:8d985328da6b62a0909656e8c584791d356b5e869f0988deeaef4c08e4cc23da`).
+(`codeswhat/sockguard:2.4.10@sha256:af66f6dcab2d6c04c4a45823ea9b72549985bf1957dea3bb4382c1515ab9461e`).
 It holds the socket, runs as root with every capability dropped and no network,
 and serves a filtered socket in the `cashpilot-docker-api-owned` volume. Its
 filtering is the control. The socket is mounted `:ro`, but a read-only bind of a
@@ -259,17 +259,25 @@ CashPilot cannot remove old images for you
 **Not yet a root boundary.** The proxy closes the one-call ways to root: a
 privileged container, a bind of `/` or of the socket, an added capability.
 Owner isolation closes joining another container's process namespace, which
-read a root container's files through `/proc/1/root`. One two-step way is
-left, because sockguard 2.4.7 has no setting for it:
+read a root container's files through `/proc/1/root`. Since sockguard 2.4.10
+the proxy binds a host path only when it equals an entry of
+`CASHPILOT_COMPOSE_DIR` or `CASHPILOT_PROXY_BIND_MOUNTS` exactly
+([GHSA-mf7f-7vq6-9w8f](https://github.com/CodesWhat/sockguard/security/advisories/GHSA-mf7f-7vq6-9w8f)).
+Docker follows symlinks when it mounts, so before 2.4.10 a container that
+binds an allowed folder could plant `evil -> /` in it, and a second container
+that binds `<folder>/evil` got the host's `/` and its socket. Now the proxy
+refuses `<folder>/evil`, a folder under an entry, and any spelling with a
+trailing slash, `//`, `.` or `..`. It refuses to start when an entry is spelled
+that way. One two-step way is left, and only when you list nested paths:
 
-- **A symlink in an allowed folder.** sockguard checks a bind's source as a
-  string; Docker follows symlinks when it mounts. A container that binds an
-  allowed folder can plant `evil -> /` in it, and a second container that
-  binds `<folder>/evil` gets the host's `/` and its socket. This applies to
-  every folder in `CASHPILOT_COMPOSE_DIR` and `CASHPILOT_PROXY_BIND_MOUNTS`.
-  With both unset, no host folder is bindable at all: the stand-ins the
-  compose file uses for them are paths under the null device, where Docker
-  cannot create a folder, so nothing can be planted there.
+- **A listed path inside another.** If one entry sits inside another, or
+  inside your compose folder, a container that binds the outer one can
+  replace the inner one with `evil -> /`, and a second container that binds
+  the inner one gets the host's `/`. Keep every entry apart from the others
+  and from your compose folder. With both variables unset, no host folder is
+  bindable at all: the stand-ins the compose file uses for them are paths
+  under the null device, where Docker cannot create a folder, so nothing can
+  be planted there.
 
 What the worker itself enforces on top, for deploys sent through its API:
 
@@ -320,7 +328,7 @@ reason.
   it, and an isolated proxied copy needs an internal macvlan network with no
   parent between its tunnel and its gate
   ([proxied copies](proxies.md#copies-that-need-net_admin-or-net_raw)).
-  sockguard 2.4.7 cannot limit it to those networks. The proxy lets bridge driver options and
+  sockguard 2.4.10 cannot limit it to those networks. The proxy lets bridge driver options and
   a forced disconnect through, because the fence uses both; custom drivers,
   swarm scope, custom address plans and endpoint settings stay refused, except
   network aliases, which sockguard always lets through. It adds little reach, since the worker

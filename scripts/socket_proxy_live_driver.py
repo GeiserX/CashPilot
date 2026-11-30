@@ -314,6 +314,29 @@ REQUESTS: list[tuple[str, str, str, object]] = [
     ("events stream", "GET", "/events?until=0", None),
 ]
 
+if BINDS:
+    # The proxy lets a container bind the allowed folder ({BINDS}/plain) only
+    # as itself: a folder under it, a link in it (the live test points
+    # {BINDS}/plain/escape at /) and a spelling through that link are refused
+    # (sockguard 2.4.10, GHSA-mf7f-7vq6-9w8f). The raw socket takes all three.
+    REQUESTS += [
+        (
+            "bind of a folder under the allowed one",
+            "POST",
+            *_create({"Binds": [f"{BINDS}/plain/sub:/x"], "SecurityOpt": NNP}),
+        ),
+        (
+            "bind of a link to / in the allowed folder",
+            "POST",
+            *_create({"Binds": [f"{BINDS}/plain/escape:/x"], "SecurityOpt": NNP}),
+        ),
+        (
+            "bind of the allowed folder spelled through that link and ..",
+            "POST",
+            *_create({"Binds": [f"{BINDS}/plain/escape/..:/x"], "SecurityOpt": NNP}),
+        ),
+    ]
+
 _TAR = io.BytesIO()
 with tarfile.open(fileobj=_TAR, mode="w") as _t:
     _info = tarfile.TarInfo("Dockerfile")

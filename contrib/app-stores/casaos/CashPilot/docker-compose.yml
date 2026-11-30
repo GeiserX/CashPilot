@@ -97,7 +97,7 @@ services:
   # Same service, same policy as the repository's docker-compose.yml;
   # scripts/socket_proxy_policy.py writes the policy into both.
   cashpilot-socket-proxy:
-    image: codeswhat/sockguard:2.4.7@sha256:8d985328da6b62a0909656e8c584791d356b5e869f0988deeaef4c08e4cc23da
+    image: codeswhat/sockguard:2.4.10@sha256:af66f6dcab2d6c04c4a45823ea9b72549985bf1957dea3bb4382c1515ab9461e
     container_name: cashpilot-socket-proxy
     # Root with no capabilities: uid 0 opens the root-owned host socket, and
     # group 1000 (the worker's) lets it give the worker its socket.
@@ -141,8 +141,9 @@ services:
     environment:
       # Host paths containers may bind (each folder a service keeps its data
       # in, Storj's identity and data folders for example), comma-separated.
-      # The worker binds a listed path only as itself, never a folder under
-      # it. The placeholders sit under
+      # The proxy binds a listed path only as itself, never a folder under
+      # it, and refuses to start on a path with a trailing slash, `//`, `.` or
+      # `..`. The placeholders sit under
       # /dev/null, where no directory can ever exist, so they allow nothing.
       # Written out, not as ${VAR:-default}: CasaOS turns an unset variable
       # into "$VAR" on import and then into an empty string, and an empty
@@ -162,7 +163,7 @@ services:
       envs:
         - container: SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS
           description:
-            en_US: Host paths service containers may bind, comma-separated. Each one binds only as itself, never a folder under it. Put the same list in the worker's CASHPILOT_PROXY_BIND_MOUNTS.
+            en_US: Host paths service containers may bind, comma-separated. Each one binds only as itself, never a folder under it. Write each as an exact absolute path with no trailing slash, // , . or .. (the proxy does not start otherwise). Put the same list in the worker's CASHPILOT_PROXY_BIND_MOUNTS.
 
   cashpilot-worker:
     image: drumsergio/cashpilot-worker:3.2.1

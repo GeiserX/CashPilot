@@ -60,7 +60,7 @@ services:
   # Pinned by digest and bumped on purpose; the in-app update never recreates
   # it (it runs `up --no-deps` on the UI and worker only).
   cashpilot-socket-proxy:
-    image: codeswhat/sockguard:2.4.7@sha256:8d985328da6b62a0909656e8c584791d356b5e869f0988deeaef4c08e4cc23da
+    image: codeswhat/sockguard:2.4.10@sha256:af66f6dcab2d6c04c4a45823ea9b72549985bf1957dea3bb4382c1515ab9461e
     container_name: cashpilot-socket-proxy
     # Root with no capabilities: uid 0 opens the root-owned host socket, and
     # group 1000 (the worker's) lets it give the worker its socket.
@@ -105,8 +105,10 @@ services:
       # Host paths containers may bind: your compose folder (the in-app
       # update needs it) and each folder a service keeps its data in (Storj's
       # identity and data folders, for example), comma-separated. Set both in
-      # the .env next to this file. The worker binds a listed path only as
+      # the .env next to this file. The proxy binds a listed path only as
       # itself, never a folder under it, so list every path a service binds.
+      # Write each as an exact absolute path, with no trailing slash, `//`, `.`
+      # or `..`: the proxy refuses to start on any other spelling.
       # The placeholders sit under /dev/null, where no directory can ever exist
       # (Docker cannot create one there), so an unset variable allows nothing.
       - SOCKGUARD_REQUEST_BODY_CONTAINER_CREATE_ALLOWED_BIND_MOUNTS=${CASHPILOT_COMPOSE_DIR:-/dev/null/cashpilot-compose-dir-unset},${CASHPILOT_PROXY_BIND_MOUNTS:-/dev/null/cashpilot-bind-mounts-unset}
