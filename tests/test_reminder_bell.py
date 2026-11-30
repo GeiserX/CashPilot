@@ -463,6 +463,7 @@ const fns = new Function('document', 'escapeHtml', 'api', '_isOwner', '_canWrite
   `let _attentionReads = 0;
    let _collectorAlertRead = 0;
    let _attentionDrawnRead = 0;
+   let _badgeOffSeen = null;
    const _settings = { health: [] };
    const DOCKER_LOST_DOC = 'https://example.invalid/doc';
    const settingsNote = (part, value) => { _settings[part] = value; };

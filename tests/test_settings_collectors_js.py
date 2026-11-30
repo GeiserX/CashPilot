@@ -777,6 +777,7 @@ const scenarios = {
     await cp.clearServiceCredentials('alpha', 'Alpha');
     failDelete = false;
     const afterDeleteFail = field('alpha_pass').value;
+    const emailAfterDeleteFail = field('alpha_email').value;
     // A DELETE that goes through empties it, even if the refresh then fails.
     deferConfig = true;
     await cp.clearServiceCredentials('alpha', 'Alpha');
@@ -784,7 +785,8 @@ const scenarios = {
     await settle();
     configWaits[0].fail();
     await settle();
-    return { afterDeleteFail, afterDelete, afterRefreshFail: field('alpha_pass').value, deleted };
+    return { afterDeleteFail, emailAfterDeleteFail, afterDelete, afterRefreshFail: field('alpha_pass').value,
+      emailAfterRefreshFail: field('alpha_email').value, deleted };
   },
   async accepted_password_clears_even_when_refresh_fails() {
     meta = [
@@ -1276,6 +1278,8 @@ def test_a_cleared_password_is_emptied_even_when_the_refresh_fails():
     assert out["deleted"] == ["alpha"]
     assert out["afterDelete"] == ""
     assert out["afterRefreshFail"] == "", "Save would send the password the owner just cleared"
+    assert out["emailAfterDeleteFail"] == "a@example.com"
+    assert out["emailAfterRefreshFail"] == "", "Clear drops every field, so Save must not send the email back"
 
 
 def test_inline_confirmation_cancels_when_its_holder_is_removed():

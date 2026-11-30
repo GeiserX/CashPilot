@@ -135,6 +135,7 @@ const healthRun = new Function('document', `
   const markCollectorExpiry = () => {};
   const notifyDevicesHtml = () => '';
   const DOCKER_LOST_DOC = '';
+  let _badgeOffSeen = null;
   ${src.slice(statusStart, statusEnd)}
   ${grab('escapeHtml')}
   ${grab('pollKey')}
@@ -204,6 +205,21 @@ check(
   'choosing the worst forecast does not reorder stored health',
   healthRun.health().map(row => row.field).join(',') === 'session_cookie,unknown,api_token',
   JSON.stringify(healthRun.health()),
+);
+
+// Notifications left collector alerts out of the badge. A failed alert read
+// (alerts null) with the same forecast still standing must not count it.
+const forecastOnly = [{service: 'alpha', field: 'api_token', status: 'expiring_soon'}];
+healthRun.setState('alerts', {alerts: [], badge_off: ['collector']});
+healthRun.setState('health', forecastOnly);
+healthRun.renderCollectorAlerts();
+const shownAfterRead = notifyBadge.style.display;
+healthRun.setState('alerts', null);
+healthRun.renderCollectorAlerts();
+check(
+  'a failed alert read keeps the badge exclusions the last read carried',
+  shownAfterRead === 'none' && notifyBadge.textContent === '?' && notifyList.innerHTML.includes('api token'),
+  `after read: ${shownAfterRead}; after failure: ${JSON.stringify(notifyBadge.textContent)}`,
 );
 
 console.log(bad ? `\nRESULT: FAIL (${bad})` : '\nRESULT: PASS');
