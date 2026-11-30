@@ -1,5 +1,5 @@
 ---
-source_hash: b4ae1a3ae496
+source_hash: 545d713f3552
 ---
 # Tiền đang chờ: nhắc nhở trước khi bạn mất thu nhập { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -8,7 +8,8 @@ nhiều tháng không hoạt động. Một khoảng thời gian nhận thưởn
 tài khoản, ngừng trả tiền hoặc đóng cửa trong khi số dư của bạn vẫn còn ở đó.
 CashPilot đã đọc được phần lớn những gì nó cần để thấy trước các trường hợp này. Bảng
 **Money waiting** (Tiền đang chờ) trên bảng điều khiển cho biết cần làm gì và trước khi nào, và
-các kênh thông báo của bạn nhận một thông báo đẩy trước mỗi hạn chót.
+các kênh thông báo của bạn nhận một thông báo đẩy trước mỗi hạn chót. Một lời nhắc có
+ngày cố định, chẳng hạn một khoảng thời gian nhận thưởng, cũng hiển thị trong chuông thông báo của bảng điều khiển.
 
 CashPilot không bao giờ nhận thưởng hay rút tiền thay bạn. Mỗi lời nhắc liên kết tới
 trang của chính nhà cung cấp, và bạn thao tác ở đó.
@@ -21,7 +22,7 @@ menu **More** (Thêm) của hàng sẽ mở trang đó.
 
 | Dịch vụ | Lời nhắc | Khi nào |
 |---|---|---|
-| Grass | Nhận khoản USDC Stage 2 của bạn | Trước 22 Jan 2027. Grass giữ lại phần không được nhận. |
+| Grass | Nhận khoản USDC Stage 2 của bạn | Trước 21 Jan 2027: Grass đóng việc nhận thưởng vào 22 Jan 2027 và giữ lại phần không được nhận. |
 | MystNodes | Nhận phần thưởng của tháng trước | Trong vòng 30 ngày sau mỗi đợt phân phối hằng tháng |
 | Honeygain | Rút số dư của bạn | 24 tháng sau khi nó lần đầu đạt $20 |
 | Honeygain | Giữ một thiết bị đang chia sẻ, hoặc thực hiện một khoản thanh toán | 6 tháng sau lần hoạt động hoặc thanh toán gần nhất |
@@ -46,12 +47,33 @@ lời nhắc về thông tin đăng nhập từ API, giống như việc kiểm 
 Một thông tin đăng nhập bị nhà cung cấp từ chối đã có trong chuông thông báo và đã được đẩy đi,
 nên nó không đẩy lại.
 
+**Bản xuất thu nhập hằng năm của bạn.** Từ 1 tháng 12 đến 31 tháng 1, chủ sở hữu của một
+bản cài đặt có thu nhập trong năm đó nhận một lời nhắc tải xuống bản xuất thu nhập để
+khai thuế. [Xuất thu nhập để khai thuế](income-export.md#the-yearly-reminder)
+giải thích vì sao nó chạy vào thời điểm đó.
+
 ## Những dịch vụ được áp dụng { #which-services-it-covers }
 
 Lời nhắc áp dụng cho dịch vụ bạn dùng: một dịch vụ đã triển khai, một dịch vụ bạn thiết lập
-là bên ngoài trong **Settings** (Cài đặt), hoặc một ứng dụng mà điện thoại báo về. Một dịch vụ bạn đã gỡ
+là bên ngoài trong **Settings** (Cài đặt) (lưu thông tin đăng nhập của nó là đã thiết lập như vậy), hoặc một ứng dụng mà điện thoại báo về. Một dịch vụ bạn đã gỡ
 vẫn được tính khi nó còn số dư, vì các đồng hồ không hoạt động bắt đầu chạy
 khi nó dừng. Dịch vụ tùy chỉnh và dịch vụ đã ngừng không có lời nhắc.
+
+## Trong chuông thông báo { #in-the-bell }
+
+Chuông thông báo hiển thị hai loại lời nhắc:
+
+- **Hạn chót.** Một quy tắc trong danh mục có ngày cố định, chẳng hạn việc nhận thưởng của Grass,
+  hiển thị từ lần cảnh báo đầu tiên cho đến khi ngày đó qua. Mọi người có thể xem
+  bảng điều khiển đều thấy nó. **Done** (Xong) ở đó giống như **Done** (Xong) trong Money waiting (Tiền đang chờ):
+  nó ẩn lời nhắc với cả gia đình. Snooze (Tạm hoãn) và **Not for me** (Không dành cho tôi) trong Money
+  waiting (Tiền đang chờ) cũng ẩn nó trong chuông thông báo.
+- **Bản xuất thu nhập của bạn.** Chỉ dành cho chủ sở hữu, vì chỉ chủ sở hữu mới có thể tải xuống
+  bản xuất. **Dismiss** (Bỏ qua) ẩn nó cho đến khoảng thời gian tiếp theo.
+
+Các đồng hồ hoạt động, các khoảng thời gian hằng tháng và việc rút tiền chỉ ở trong Money waiting (Tiền đang chờ). Chúng
+khác nhau với mỗi bản cài đặt và quay lại thường xuyên, nên chúng sẽ làm đầy
+chuông thông báo.
 
 ## Ngày và "or earlier" (hoặc sớm hơn) { #dates-and-or-earlier }
 
@@ -71,7 +93,10 @@ thấy nó, và giữ lại sau khi phần lịch sử phía sau đã bị xóa.
 đồng hồ, trừ khi nhà cung cấp chỉ tính việc kiếm tiền. Salad là một ví dụ: một
 khoản thanh toán còn để lại số dư không đặt lại mốc 12 tháng của nó.
 
-Một ngày cố định sẽ biến mất vào ngày sau khi nó qua, vì tiền đã mất.
+Nhà cung cấp hiếm khi nói một ngày kết thúc vào giờ nào hay theo múi giờ nào. Vì vậy một
+ngày cố định đến hạn vào ngày trước nó, và các cảnh báo đếm tới ngày đó. Vào
+chính ngày đó, lời nhắc cho biết đó là ngày cuối cùng và khoảng thời gian có thể
+đã đóng. Nó biến mất vào ngày hôm sau, vì tiền đã mất.
 Một đồng hồ quá hạn vẫn ở lại và cho biết nhà cung cấp có thể đã xóa sổ
 khoản tiền đó. Nó ở lại cho đến khi bạn đánh dấu là xong hoặc tắt nó, hoặc cho đến khi một khoản thanh toán
 đặt lại nó.
@@ -102,9 +127,10 @@ Lời nhắc được gửi tới các kênh bạn đặt cho cảnh báo: ntfy,
 ([cấu hình](configuration.md)). Khi không đặt kênh nào, bảng này là nơi duy nhất
 chúng hiển thị.
 
-- Mỗi lần cảnh báo một thông báo đẩy. Ví dụ, Grass đẩy 60, 30, 7 và 1 ngày trước
-  ngày của nó. Một lời nhắc được thấy lần đầu 5 ngày trước ngày của nó sẽ đẩy một lần, khi còn 5
-  ngày.
+- Mỗi lần cảnh báo một thông báo đẩy, và một thông báo vào ngày đến hạn. Ví dụ, Grass đẩy 60,
+  30, 7 và 1 ngày trước 21 Jan 2027, ngày an toàn cuối cùng của nó, rồi vào 21 Jan, rồi
+  vào 22 Jan, chính ngày đó, để báo rằng việc nhận thưởng có thể đã đóng. Một
+  lời nhắc được thấy lần đầu 5 ngày trước ngày đến hạn của nó sẽ đẩy một lần, khi còn 5 ngày.
 - Thông báo đẩy chỉ được gửi trong khoảng 09:00 đến 21:00. CashPilot dùng múi giờ của
   chủ sở hữu đầu tiên trong **Settings** (Cài đặt), rồi đến `TZ` của container, rồi đến UTC. Một cảnh báo
   đến hạn trong đêm sẽ được gửi ở lần kiểm tra đầu tiên sau 09:00.
@@ -115,7 +141,8 @@ chúng hiển thị.
   liên kết của nhà cung cấp. Nó không bao giờ chứa số dư, địa chỉ, id thiết bị hay
   tên worker. Các topic ntfy có thể là công khai.
 - Payload của webhook chứa `kind: "obligation"`, để Home Assistant và các công cụ
-  tương tự có thể định tuyến chúng.
+  tương tự có thể định tuyến chúng. Lời nhắc bản xuất thu nhập hằng năm chứa
+  `kind: "reminder"`.
 
 ## Dành cho người đóng góp danh mục { #for-catalog-contributors }
 

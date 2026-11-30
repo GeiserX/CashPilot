@@ -1,5 +1,5 @@
 ---
-source_hash: 4b8d25fab777
+source_hash: 5683bc6f1cdd
 ---
 # CashPilot とほかのツールの比較 { #how-cashpilot-compares }
 
@@ -14,7 +14,7 @@ source_hash: 4b8d25fab777
 | [InternetIncome][ii-tree] | `db9338a` 時点の `main`(2026-11-03) | 257 | LICENSE ファイルなし。[README][ii-license] は元のものの複製を認め、改変した複製の配布を禁じています |
 | [CashFactory][cf-tree] | `0ff4bd0` 時点の `main`(2025-04-08) | 410 | [LICENSE][cf-license-file] ファイルは GPL-3.0 ですが、[README][cf-license] は改変した複製の配布を禁じています |
 | [home-assistant-passive-income][ha-tree] (HA アドオン) | リリース 2.0.6、`bf4b9f4`(2026-11-03) | 105 | Unlicense |
-| CashPilot | リリース v3.0.1、`47a07fb`(2026-11-27) | 77 | GPL-3.0 |
+| CashPilot | `main` 上の現在のカタログ。この列の数は生成されたものなので、カタログが変わるたびに変わります | 77 | GPL-3.0 |
 
 money4band には 2 つのコードラインがあります。既定のブランチ `main`(`3bfafb1`)には今も 4.x のコードがあり、そこでの最後のコード変更は 2026-03-03 でした。リリース 5.0.0 は別の履歴からビルドされています。最新のリリースで配布されているのがそれなので、5.0.0 と比較しています。
 
@@ -25,7 +25,7 @@ IGM の Web UI、フリート管理、インストーラーのバイナリはク
 ## 要点 { #short-version }
 
 - **InternetIncome、money4band、IGM、そして v1.69.0 以降の CashPilot は、プロキシを通じて多くの IP で稼げます。** 最初の 3 つは各アプリをプロキシごとに 1 つ動かし、プロキシは InternetIncome の主要な機能です。CashPilot は、ワーカーにすでにデプロイしたサービスの追加のコピーを、それぞれ SOCKS5、HTTP CONNECT、または Tailscale の出口ノードのプロキシを通じて動かします([プロキシ経由のコピー](proxies.md))。
-- **InternetIncome は 23、IGM は 20、CashPilot のワーカーは <!-- n:docker -->21<!-- /n --> のアプリを起動します。** CashPilot が全体で追跡するサービスはより多く(<!-- n:live -->50<!-- /n -->)、自分では動かさないブラウザー拡張、デスクトップ、GPU のサービスも追跡しています。v1.64.0 以降は、指定した任意のイメージを[カスタムサービス](custom-services.md)として動かすこともできます。
+- **InternetIncome は 23、IGM は 20、CashPilot のワーカーは <!-- n:docker -->23<!-- /n --> のアプリを起動します。** CashPilot が全体で追跡するサービスはより多く(<!-- n:live -->52<!-- /n -->)、自分では動かさないブラウザー拡張、デスクトップ、GPU のサービスも追跡しています。v1.64.0 以降は、指定した任意のイメージを[カスタムサービス](custom-services.md)として動かすこともできます。
 - **money4band と IGM は毎日の報酬をあなたの代わりに受け取り、Watchtower でアプリのイメージを最新に保ちます。** CashPilot はどちらもしません。イメージを取得し直すのは、デプロイまたは再デプロイしたときだけです。
 - **プロバイダーのアカウントから残高を読み取り、履歴を残すのは、ここでは CashPilot だけです。** money4band 5.0.0 が表示するのは、あなたのアカウントではなく、自身のカタログに基づく見積もりです。ほかのものは各プロバイダーのダッシュボードにリンクしています。
 - **多くのサーバーに 1 つの UI を持つオープンソースのものは、ここでは CashPilot だけです。** IGM の README はフリート管理をうたっていますが、そのコードはクローズドなバイナリの中にあります。
@@ -33,21 +33,21 @@ IGM の Web UI、フリート管理、インストーラーのバイナリはク
 
 ## 横並びの比較 { #side-by-side }
 
-CashPilot の列は v3.0.1 を説明しています。この列の各セルは短く、詳細とコードへのリンクは[表の下の注記](#cashpilot-notes)にあります。ほかの列は、上の表のコミットを説明しています。
+CashPilot の列は、リリースではなく `main` 上の現在のカタログを説明しています。この列の数はカタログから生成されるので、リリースとリリースの間は、まだリリースされていないコードを説明していることがあります。この列の各セルは短く、詳細とコードへのリンクは[表の下の注記](#cashpilot-notes)にあります。ほかの列は、上の表のコミットを説明しています。
 
 | | CashPilot | money4band 5.0.0 | IGM | InternetIncome | CashFactory | HA アドオン |
 |---|---|---|---|---|---|---|
-| 起動できるアプリ([数え方](#how-we-counted)を参照) | ワーカーが動かすものが <!-- n:docker -->21<!-- /n -->、加えて[カスタムイメージ](custom-services.md)。全体で追跡するのは <!-- n:live -->50<!-- /n --> | 15([カタログ][m4b-catalog])。README は 35 としていますが、これはコミュニティのアプリと廃止したアプリを[含みます][m4b-readme-35] | 20([apps.json][igm-apps]) | 23([スクリプト][ii-script]) | 11([compose ファイル][cf-compose]) | 10([アドオンのフォルダー][ha-tree]) |
+| 起動できるアプリ([数え方](#how-we-counted)を参照) | ワーカーが動かすものが <!-- n:docker -->23<!-- /n -->、加えて[カスタムイメージ](custom-services.md)。全体で追跡するのは <!-- n:live -->52<!-- /n --> | 15([カタログ][m4b-catalog])。README は 35 としていますが、これはコミュニティのアプリと廃止したアプリを[含みます][m4b-readme-35] | 20([apps.json][igm-apps]) | 23([スクリプト][ii-script]) | 11([compose ファイル][cf-compose]) | 10([アドオンのフォルダー][ha-tree]) |
 | インストール方法 | Docker Compose: UI が 1 つと、各サーバーにワーカー([フリート](fleet.md)) | Python の CLI、または compose ファイルを書き出すビルド済みバイナリ([リリース][m4b-tree]) | `curl \| sh` のインストーラー([README][igm-install])がクローズドなバイナリをダウンロードし、同じリリースの SHA256SUMS ファイルとだけ照合します([インストーラー][igm-installer-sums]) | `sudo docker run` を呼ぶ 1,608 行の bash スクリプト 1 つ([スクリプト][ii-script]) | 静的な compose ファイルと、sudo で実行する `setup.sh`([セットアップ][cf-setup]) | Home Assistant のアドオンリポジトリ。Home Assistant OS または Supervised が必要 |
 | 多くのサーバーを 1 つの画面で | あり([フリート](fleet.md)) | なし、デバイスごとに 1 つのスタック | README ではありとしているが、クローズドなバイナリの中([README][igm-features]) | なし | なし | なし |
 | 多くのプロキシや IP | あり、SOCKS5、HTTP CONNECT、または Tailscale の出口ノードのプロキシ経由([プロキシ経由のコピー](proxies.md)、[注記](#cashpilot-notes)) | あり([README][m4b-features]、[コード][m4b-multiproxy]) | あり([README][igm-features]、[compose][igm-proxy]) | あり、主要な機能([README][ii-readme-top]) | なし | なし |
-| 収益 | <!-- n:collectors -->20<!-- /n --> のコレクターがあなたのプロバイダーのアカウントから残高を読み取り、履歴を残します | アカウントのデータではなく、カタログの範囲からの見積もり([コード][m4b-earnings]) | スクリプトには見当たらない | なし | なし | なし |
+| 収益 | <!-- n:collectors -->21<!-- /n --> のコレクターがあなたのプロバイダーのアカウントから残高を読み取り、履歴を残します | アカウントのデータではなく、カタログの範囲からの見積もり([コード][m4b-earnings]) | スクリプトには見当たらない | なし | なし | なし |
 | 支払い | 残高が減ったときに支払いを提案し、確認すると記録します([スキーマ][cp-payouts]) | なし | なし | なし | なし | なし |
 | 毎日の報酬の受け取り | なし | あり、サイドカー([README][m4b-features]) | あり([README][igm-features]、[compose][igm-sidecars]) | なし | なし | なし |
-| 保存時の認証情報 | UI のデータベースに暗号化(Fernet)して保存([注記](#cashpilot-notes)) | 暗号化(Fernet)。鍵ファイルはデータディレクトリにあります([コード][m4b-crypto]) | 暗号化(openssl による AES-256)。鍵ファイルは保管庫の隣にあります([コード][igm-encryptor]) | `properties.conf` に平文。一部のパスワードは `docker run` の引数として渡されます([スクリプト][ii-password-arg]) | `.env` に平文([ファイル][cf-env]) | アドオンのオプション。Supervisor が `/data/options.json` に保存します([HA のドキュメント][ha-options]) |
+| 保存時の認証情報 | UI のデータベースに暗号化(Fernet)して保存。v3.1.0 以降、鍵はデータフォルダーの外に、Docker のシークレットとして、またはシークレットマネージャーから置けます([注記](#cashpilot-notes)) | 暗号化(Fernet)。鍵ファイルはデータディレクトリにあります([コード][m4b-crypto]) | 暗号化(openssl による AES-256)。鍵ファイルは保管庫の隣にあります([コード][igm-encryptor]) | `properties.conf` に平文。一部のパスワードは `docker run` の引数として渡されます([スクリプト][ii-password-arg]) | `.env` に平文([ファイル][cf-env]) | アドオンのオプション。Supervisor が `/data/options.json` に保存します([HA のドキュメント][ha-options]) |
 | 収益アプリのコンテナの設定 | カタログが付与するもの以外のケーパビリティを外す。`no-new-privileges`、pids の上限。特権は拒否([注記](#cashpilot-notes)) | 特権でないすべてのサービスに `no-new-privileges`([コード][m4b-nnp])。プロキシのコンテナは `NET_ADMIN` 付きの特権コンテナ([テンプレート][m4b-tun]) | アプリのサービスには何も設定なし。Mysterium には `NET_ADMIN`([compose][igm-hosting-myst])。プロキシのコンテナには `NET_ADMIN` と、`no-new-privileges` と pids の上限([compose][igm-proxy]) | Ebesucher は `seccomp=unconfined` で動きます([スクリプト][ii-seccomp])。プロキシのコンテナと Mysterium には `NET_ADMIN` | 設定なし | 特権、ホストネットワーク、Docker API へのアクセスを求めるアドオンはなし([設定の例][ha-config]) |
 | Docker ソケットのマウント先 | ソケットプロキシ(読み取り専用)と、1 回だけ動く移行用のコンテナ([注記](#cashpilot-notes)) | Watchtower([テンプレート][m4b-watchtower]) | Watchtower。読み取り専用で `no-new-privileges` 付き([compose][igm-watchtower]) | 再起動用のヘルパーコンテナ 5 つ([スクリプト][ii-sock-helper])と Watchtower([スクリプト][ii-watchtower]) | Portainer(すべてのインターフェースでポート 8000、9000、9443 に公開、[compose][cf-portainer])と、2 つの Watchtower([compose][cf-watchtower-ps]、[compose][cf-watchtower-efm]) | なし |
-| イメージのタグ | <!-- n:docker -->21<!-- /n --> の収益アプリのイメージのうち <!-- n:pinned -->9<!-- /n --> つはバージョンかダイジェストに固定。残りは追従 | 15 のアプリのイメージはすべて `:latest`([例][m4b-image])。プロキシのコンテナは v2.6.0、Watchtower は `:1` に固定 | タグなしなので、Docker は `latest` を使います([compose][igm-hosting])。タグを設定しているのは一部の ARM 向けビルドだけ | ほとんどが `:latest`([例][ii-seccomp])。EarnApp は `:lite`、Honeygain は amd64 でプロキシ経由のとき 0.6.6 に固定([スクリプト][ii-honeygain])、Traffmonetizer は ARM でアーキテクチャごとのタグ。Watchtower は `:nightly` | `:latest` またはタグなし。EarnApp だけ `:lite`([compose][cf-compose]) | アドオンごとに 1 つのバージョン。毎日の CI ジョブで更新([ワークフロー][ha-bump]、[例][ha-dockerfile]) |
+| イメージのタグ | <!-- n:docker -->23<!-- /n --> の収益アプリのイメージのうち <!-- n:pinned -->11<!-- /n --> つはバージョンかダイジェストに固定。残りは追従 | 15 のアプリのイメージはすべて `:latest`([例][m4b-image])。プロキシのコンテナは v2.6.0、Watchtower は `:1` に固定 | タグなしなので、Docker は `latest` を使います([compose][igm-hosting])。タグを設定しているのは一部の ARM 向けビルドだけ | ほとんどが `:latest`([例][ii-seccomp])。EarnApp は `:lite`、Honeygain は amd64 でプロキシ経由のとき 0.6.6 に固定([スクリプト][ii-honeygain])、Traffmonetizer は ARM でアーキテクチャごとのタグ。Watchtower は `:nightly` | `:latest` またはタグなし。EarnApp だけ `:lite`([compose][cf-compose]) | アドオンごとに 1 つのバージョン。毎日の CI ジョブで更新([ワークフロー][ha-bump]、[例][ha-dockerfile]) |
 | アプリのイメージの更新 | デプロイまたは再デプロイのたびに取得し直す。自動更新ツールはなし | Watchtower([テンプレート][m4b-watchtower]) | 4 時間ごとに Watchtower([compose][igm-watchtower]) | オンにすれば 1 日 1 回 Watchtower([スクリプト][ii-watchtower]) | 2 つの Watchtower がそれぞれ 1 つのアプリだけを対象にします。PacketStream([compose][cf-watchtower-ps])と EarnFM([compose][cf-watchtower-efm])。ほかの 9 つのアプリは更新されません | Home Assistant のアドオンの更新 |
 | LAN の分離 | 新規インストールでは既定でオン([分離](isolation.md#lan-isolation-by-default)、[注記](#cashpilot-notes)) | 独自のブリッジのサブネット([設定][m4b-subnet])。LAN は遮断しません | マージされたものはなし | 見当たらない | 見当たらない | 見当たらない |
 | ARM | arm64 の UI とワーカー。デプロイのたびにプラットフォームを確認します([ARM](arm.md)) | arm64 と armv7 のバイナリ([リリース][m4b-release]) | README では amd64 と arm64、制限付きで arm32 に対応するとしており、QEMU を設定します([README][igm-arch]) | amd64 専用のイメージには binfmt のエミュレーションが必要([README][ii-arm]) | README には Raspberry Pi では動かないとあります([README][cf-raspberry]) | アドオンごと。ProxyRack は amd64 のみ([設定][ha-proxyrack]) |
@@ -57,9 +57,9 @@ CashPilot の列は v3.0.1 を説明しています。この列の各セルは�
 
 ### CashPilot の列についての注記 { #cashpilot-notes }
 
-- **多くのプロキシや IP。** v1.69.0 以降、CashPilot はワーカーにデプロイ済みのサービスの追加のコピーを、それぞれ専用のプロキシ経由で動かします。SOCKS5 と HTTP CONNECT が運ぶのは TCP だけです。トンネルはプロキシのポートへの TCP しか外に出さないので、SOCKS5 の UDP リレーは捨てられます。Tailscale の出口ノードは UDP も運びます。収益アプリはトンネルのコンテナのネットワーク名前空間を共有します([コード][cp-proxy-deploy])。その名前空間が外に出すのは、ループバック、トンネル、トンネル自身のプロキシへの接続(そのアドレスとポートへの TCP、または tailscaled のマーク付きパケット)だけです([トンネルのファイアウォール][cp-tunnel-fw])。そのため、プロキシが落ちると収益アプリは止まり、通信が漏れることはありません([仕組み](proxies.md#how-it-works))。ホストネットワーク、公開ポート、ボリューム、デバイス、GPU、または `NET_ADMIN`、`NET_RAW`、`SYS_ADMIN` が必要なサービスや、規約でプロキシを禁じているサービスは、プロキシ経由では動かせません。そのため、<!-- n:docker -->21<!-- /n --> の収益アプリのうち <!-- n:noproxy -->10<!-- /n --> はサーバー自身の IP でしか稼げません([動かせないもの](proxies.md#what-cannot-run-through-a-proxy))。
+- **多くのプロキシや IP。** v1.69.0 以降、CashPilot はワーカーにデプロイ済みのサービスの追加のコピーを、それぞれ専用のプロキシ経由で動かします。SOCKS5 と HTTP CONNECT が運ぶのは TCP だけです。トンネルはプロキシのポートへの TCP しか外に出さないので、SOCKS5 の UDP リレーは捨てられます。Tailscale の出口ノードは UDP も運びます。収益アプリはトンネルのコンテナのネットワーク名前空間を共有します([コード][cp-proxy-deploy])。その名前空間が外に出すのは、ループバック、トンネル、トンネル自身のプロキシへの接続(そのアドレスとポートへの TCP、または tailscaled のマーク付きパケット)だけです([トンネルのファイアウォール][cp-tunnel-fw])。v3.2.0 以降、`NET_ADMIN`、`NET_RAW`、または `/dev/net/tun` を持つコピーは、内部ネットワーク上に専用の名前空間を持ち、その唯一の出口はゲートです。ゲートはこれらのルールを自身の名前空間で適用するので、コピーからは手が届きません([分離されたトンネル](proxies.md#copies-that-need-net_admin-or-net_raw))。そのため、プロキシが落ちると収益アプリは止まり、通信が漏れることはありません([仕組み](proxies.md#how-it-works))。ホストネットワーク、公開ポート、GPU、`/dev/net/tun` 以外のホストのデバイス、または `SYS_ADMIN` が必要なサービスや、規約でプロキシまたはコンテナを禁じているサービスは、プロキシ経由では動かせません。また、コピーは元のサービスとホストのフォルダーを共有できません。v3.2.0 以降、`NET_ADMIN`、`NET_RAW`、`/dev/net/tun` は、オーナーがそれぞれにチェックを入れると動きます。以前はそれぞれ拒否されていました。規約によってアカウントが停止されうるサービス(Honeygain)は以前は動いていましたが、今はこれにもチェックが必要です。そのため、v3.2.0 以降、<!-- n:docker -->23<!-- /n --> の収益アプリのうち <!-- n:noproxy -->7<!-- /n --> はサーバー自身の IP でしか稼げません([動かせないもの](proxies.md#what-cannot-run-through-a-proxy))。
 - **収益。** ブラウザーからコピーした Cookie やトークンが必要なコレクターもあり、その一部は期限切れになります。どれがそうかは各サービスのガイドに書いてあります。
-- **保存時の認証情報。** UI は暗号化の鍵ファイルをデータベースと同じデータボリュームに置きます([コード][cp-fernet])。収益アプリの認証情報はコンテナの環境変数として各ワーカーに届くので、そのワーカーの Docker の設定(`docker inspect`)では平文です。
+- **保存時の認証情報。** 既定では、UI は暗号化の鍵ファイルをデータベースと同じデータボリュームに置きます([コード][cp-fernet])。v3.1.0 以降、`CASHPILOT_ENCRYPTION_KEY_FILE` で鍵をそこから移せます。たとえば Docker のシークレットやシークレットマネージャーに移せます。その場合、保存されている認証情報をどれも復号できない鍵では、UI は起動を拒否します([ガイド](encryption-key.md))。収益アプリの認証情報はコンテナの環境変数として各ワーカーに届くので、既定では、そのワーカーの Docker の設定(`docker inspect`)では平文です。v3.1.0 以降、`CASHPILOT_EARNER_SECRETS=file` を設定すると、ワーカーはカタログのほとんどの収益アプリのパスワードをその設定に入れません([ガイド](earner-secrets.md))。
 - **収益アプリのコンテナの設定。** ワーカーはすべてのケーパビリティを外し、カタログがそのサービスに挙げているものを戻します。`no-new-privileges` と pids の上限を設定し、特権コンテナを拒否します([コード][cp-hardening]、[コード][cp-privileged]、[セキュリティの既定値](security-defaults.md))。Mysterium は、フェンスで囲まれたブリッジ上の専用のネットワーク名前空間で、`NET_ADMIN`、`SETUID`、`SETGID` 付きで、ダイジェストで固定したイメージで動きます([カタログ][cp-myst])。オプションの gVisor ランタイムを使うと、ユーザー空間のカーネルを加えられます([ランタイム](security-defaults.md#container-runtimes-gvisor-where-it-works))。
 - **Docker ソケット。** v1.71.0 以降、ワーカーはソケットを持ちません。ソケットを持つのはソケットプロキシです。sockguard 2.4.7 で、ダイジェストで固定し、読み取り専用です([compose][cp-sock])。ワーカーはフィルターをかけたコピーを受け取り、これは特権コンテナ、`/` やソケットのバインド、カタログにないケーパビリティやデバイスを拒否します([ソケットプロキシ](security-defaults.md#docker-socket-proxy))。1 回だけ動く `cashpilot-migrate` コンテナもソケットをマウントします。これは古いリリースが作ったボリュームとフェンスのネットワークにオーナーのラベルを付け、その上にそれらのコンテナを作り直します。こうしてプロキシのオーナー分離がそれらにも及びます。このコンテナはプロキシが起動する前に終了します([compose][cp-migrate])。収益アプリがソケットを受け取ることはありません([コード][cp-mounts])。このプロキシはまだ root の境界ではありません。`CASHPILOT_COMPOSE_DIR` か `CASHPILOT_PROXY_BIND_MOUNTS` を設定していると、乗っ取られたワーカーは、1 つ目のコンテナで許可されたフォルダーにシンボリックリンクを仕込み、2 つ目のコンテナでホストの `/` に届くことができます([詳細](security-defaults.md#docker-socket-proxy))。Unraid と TrueNAS の掲載版は、今もワーカーに生のソケットをマウントします([アプリストア](app-stores.md))。
 - **LAN の分離。** v1.70.0 以降、新規インストールと、Docker の既定のブリッジに収益アプリがないアップグレード済みのインストールでは既定でオンです。ワーカーは収益アプリを専用のブリッジに置き、そのブリッジ用のファイアウォールのテーブルを書き込みます([コード][cp-fence])。このテーブルは、プライベートの範囲、tailnet の範囲、クラウドのメタデータ、ホストが接続しているサブネット、ホスト自身への通信を捨てます。パブリック IP の検出がオンなら、自宅のパブリック IP への通信も捨てます([分離](isolation.md#lan-isolation-by-default))。収益アプリがすでに既定のブリッジにあるアップグレード済みのインストールは、**Turn on isolation** (分離をオンにする)を押すまでそこにとどまります。`CASHPILOT_ISOLATION=off` でオフになります。`CASHPILOT_CONTAINER_NETWORK` を設定すると、CashPilot はそのネットワークにフェンスを書き込まず、ファイアウォールのルールはあなたが管理します。Podman ではフェンスはなく、フリートのページにそのことが表示されます([モード](isolation.md#modes)、[コード][cp-fence-mode])。2.0.7 以降は Mysterium もフェンスで囲まれます。2.0.6 までにデプロイしたノードは、再デプロイするまでホストのネットワークにとどまります([フェンスの内側の Mysterium](mysterium-fence.md))。チェックで収益アプリが何に届くかを確認できます([チェック](isolation-check.md))。
@@ -75,7 +75,7 @@ CashPilot の列は v3.0.1 を説明しています。この列の各セルは�
 
 読んだコードの中で、利用状況のテレメトリーを送るプロジェクトはありません。IGM のクローズドなバイナリは読めませんでした。
 
-ここにあるどのプロジェクトも、アプリの認証情報を環境変数としてコンテナに渡します。InternetIncome は一部をコマンドの引数としても渡します。そのため、アプリを動かすホストでは、認証情報は Docker のコンテナの設定(`docker inspect` の `Env` と `Args`)に平文で入っており、Docker にアクセスできる人なら誰でも読めます。「保存時の認証情報」の行が説明しているのは、保存されたコピーだけです。
+ここにあるどのプロジェクトも、アプリの認証情報を環境変数としてコンテナに渡します。InternetIncome は一部をコマンドの引数としても渡します。そのため、アプリを動かすホストでは、認証情報は Docker のコンテナの設定(`docker inspect` の `Env` と `Args`)に平文で入っており、Docker にアクセスできる人なら誰でも読めます。v3.1.0 以降、CashPilot はオプションで、カタログのほとんどの収益アプリのパスワードをそこに入れないようにできます(CashPilot の注記を参照)。「保存時の認証情報」の行が説明しているのは、保存されたコピーだけです。
 
 ## 数え方 { #how-we-counted }
 

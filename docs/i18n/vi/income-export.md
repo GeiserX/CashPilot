@@ -1,11 +1,20 @@
 ---
-source_hash: 38029ca1a5d6
+source_hash: 778b8be0db67
 ---
 # Xuất thu nhập để khai thuế { #income-export-for-taxes }
 
 Mở **Payouts** (Thanh toán), tìm **Income for taxes** (Thu nhập để khai thuế), rồi chọn khoảng ngày và tiền tệ. **This year** (Năm nay) tính đến hôm nay, còn **Last year** (Năm ngoái) bao gồm năm dương lịch trước. Để trống các ngày để xuất toàn bộ lịch sử có sẵn tính đến hôm nay. CashPilot dùng ngày theo UTC và bao gồm cả hai đầu của khoảng.
 
 CashPilot xóa các lần đọc thu nhập 400 ngày sau khi ghi nhận chúng. File CSV dùng phần lịch sử còn lại, nên một năm đã qua có thể chỉ chứa một phần thu nhập đã kiếm được hoặc đã tích lũy của năm đó.
+
+## Lời nhắc hằng năm { #the-yearly-reminder }
+
+Từ ngày 1 tháng 12 đến ngày 31 tháng 1, CashPilot nhắc các chủ sở hữu tải bản xuất về. Lời nhắc hiện trong chuông của bảng điều khiển, kèm liên kết đến bản xuất và đến trang này. Các kênh thông báo của bạn nhận lời nhắc một lần vào tháng 12 và một lần vào tháng 1, trong khoảng 09:00 đến 21:00 như các lời nhắc khác. Lời nhắc chỉ hiện khi bản cài đặt có thu nhập trong năm đó: một lần đọc lớn hơn 0 hoặc một khoản thanh toán đã được xác nhận.
+
+- **Vào tháng 12**, lời nhắc cho biết năm sắp kết thúc. Hầu hết các quốc gia đánh thuế theo năm dương lịch, trong đó có Tây Ban Nha.
+- **Vào tháng 1**, năm đã trọn vẹn. Đây cũng là tháng cuối cùng còn đủ dữ liệu của cả năm: các lần đọc bị xóa sau 400 ngày, nên những ngày đầu tiên của năm bắt đầu bị xóa từ đầu tháng 2. Việc nộp hồ sơ khai thuế thường diễn ra muộn hơn, ví dụ từ tháng 4 đến tháng 6 ở Tây Ban Nha, vì vậy hãy tải dữ liệu của năm về trong tháng 1 và giữ lại file.
+
+**Dismiss** (Bỏ qua) vào tháng 12 sẽ ẩn lời nhắc đến ngày 1 tháng 1, khi nó hiện thêm một lần nữa cho cả năm đã trọn vẹn. **Dismiss** (Bỏ qua) vào tháng 1 sẽ ẩn lời nhắc đến tháng 12 năm sau.
 
 ## Chọn cơ sở kế toán { #choose-an-accounting-basis }
 

@@ -1432,8 +1432,8 @@
     "source": "2e61b25ef805"
   },
   "api.rent_currency_invalid": {
-    "text": "A rent currency must be a three-letter code, such as EUR.",
-    "source": "000000000000"
+    "text": "Đơn vị tiền tệ của tiền thuê phải là mã gồm ba chữ cái, ví dụ EUR.",
+    "source": "686b7b60b00b"
   },
   "api.restore_in_flight": {
     "text": "Đang có một bản sao lưu được khôi phục. Hãy chờ lần khôi phục đó kết thúc rồi thử lại.",
@@ -1456,12 +1456,12 @@
     "source": "ff5ce1e626ba"
   },
   "api.route_left_no_answer": {
-    "text": "The worker did not answer the deploy of {service} from its own IP: {detail} Its copy through {proxy} had already been removed. The worker may still start {service} from its own IP, so check this worker on the Fleet page before you deploy it again.",
-    "source": "000000000000"
+    "text": "Worker không phản hồi lệnh triển khai {service} từ IP riêng của nó: {detail} Bản sao của nó qua {proxy} đã bị gỡ trước đó. Worker vẫn có thể khởi động {service} từ IP riêng của nó, vì vậy hãy kiểm tra worker này trên trang Đội máy trước khi triển khai nó một lần nữa.",
+    "source": "b3c1371abb47"
   },
   "api.route_left_then_refused": {
-    "text": "{service} was not deployed from this worker's own IP: {detail} Its copy through {proxy} had already been removed, so {service} does not run through that proxy now. Its settings are kept without the route. To run it through the proxy again, deploy {service} on this worker with {proxy} chosen in the Route box.",
-    "source": "000000000000"
+    "text": "{service} không được triển khai từ IP riêng của worker này: {detail} Bản sao của nó qua {proxy} đã bị gỡ trước đó, nên hiện {service} không chạy qua proxy đó. Các thiết lập của nó được giữ lại nhưng không có tuyến. Để chạy nó qua proxy một lần nữa, hãy triển khai {service} trên worker này với {proxy} được chọn trong ô Tuyến.",
+    "source": "bc8cbded54dd"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route là ID của proxy, hoặc 0 cho IP riêng của worker",
@@ -2068,12 +2068,12 @@
     "source": "e265b6f56460"
   },
   "app.bell.dismiss": {
-    "text": "Dismiss",
-    "source": "000000000000"
+    "text": "Bỏ qua",
+    "source": "48845bff334a"
   },
   "app.bell.dismissed": {
-    "text": "Dismissed.",
-    "source": "000000000000"
+    "text": "Đã bỏ qua.",
+    "source": "f5ed8ea9077e"
   },
   "app.bell.fix_credential": {
     "text": "Sửa thông tin đăng nhập",
@@ -2092,8 +2092,8 @@
     "source": "ac68930ce052"
   },
   "app.bell.s.deadline": {
-    "text": " — deadline",
-    "source": "000000000000"
+    "text": " — hạn chót",
+    "source": "ed5f9837c010"
   },
   "app.bell.s.disabled": {
     "text": " — tài khoản bị vô hiệu hóa",
@@ -2156,8 +2156,8 @@
     "source": "bc33f9103cae"
   },
   "app.bell.s.taxes": {
-    "text": " — taxes",
-    "source": "000000000000"
+    "text": " — thuế",
+    "source": "ab7e3bd653dc"
   },
   "app.bell.s.traffic_cap": {
     "text": " — giới hạn lưu lượng",
@@ -2176,12 +2176,12 @@
     "source": "023ccf1527f7"
   },
   "app.bell.tax_guide": {
-    "text": "Guide",
-    "source": "000000000000"
+    "text": "Hướng dẫn",
+    "source": "8dd65d0952ed"
   },
   "app.bell.tax_open": {
-    "text": "Open the export",
-    "source": "000000000000"
+    "text": "Mở bản xuất",
+    "source": "01a67702755b"
   },
   "app.bell.unavailable": {
     "text": "Cảnh báo không khả dụng",
@@ -3608,12 +3608,12 @@
     "source": "0fc1d21419d4"
   },
   "app.obl.closes": {
-    "text": "Closes {date}, at an hour the provider does not state, so act a day early.",
-    "source": "000000000000"
+    "text": "Đóng vào {date}, vào một giờ mà nhà cung cấp không nêu rõ, nên hãy hành động sớm một ngày.",
+    "source": "c24dea8b8e71"
   },
   "app.obl.closing": {
-    "text": "It closes today, at an hour the provider does not state. It may already be closed.",
-    "source": "000000000000"
+    "text": "Hôm nay là ngày đóng, vào một giờ mà nhà cung cấp không nêu rõ. Có thể nó đã đóng rồi.",
+    "source": "d9437bb3205d"
   },
   "app.obl.days_ago": {
     "text": "{by}, {n, plural, one {# ngày} other {# ngày}} trước",
@@ -3716,8 +3716,8 @@
     "source": "4ca41db02825"
   },
   "app.obl.tag.closing": {
-    "text": "Last day",
-    "source": "000000000000"
+    "text": "Ngày cuối",
+    "source": "a4e24bc476c8"
   },
   "app.obl.tag.keep_active": {
     "text": "Duy trì hoạt động",
@@ -6940,16 +6940,16 @@
     "source": "a4ebd0524e22"
   },
   "fleet.add.way.desktop": {
-    "text": "Computer with CashPilot Desktop",
-    "source": "000000000000"
+    "text": "Máy tính có CashPilot Desktop",
+    "source": "e7d8fea6c6e0"
   },
   "fleet.add.way.docker": {
     "text": "Docker",
-    "source": "000000000000"
+    "source": "e6169e958b37"
   },
   "fleet.add.way.server": {
-    "text": "Server or phone",
-    "source": "000000000000"
+    "text": "Máy chủ hoặc điện thoại",
+    "source": "6698bcd68f9a"
   },
   "fleet.boxes.loading": {
     "text": "Đang tải đội máy",
@@ -7000,32 +7000,32 @@
     "source": "dd167905de0d"
   },
   "fleet.copy.ack_title": {
-    "text": "Read each risk. Tick it to accept it and run the copy:",
-    "source": "000000000000"
+    "text": "Hãy đọc từng rủi ro. Đánh dấu để chấp nhận rủi ro đó và chạy bản sao:",
+    "source": "14e5b1015ded"
   },
   "fleet.copy.action_label": {
-    "text": "{action} {slug} on {box}",
-    "source": "000000000000"
+    "text": "{action} {slug} trên {box}",
+    "source": "5b8d0f2cbdf4"
   },
   "fleet.copy.all_accepted": {
-    "text": "All risks accepted.",
-    "source": "000000000000"
+    "text": "Đã chấp nhận mọi rủi ro.",
+    "source": "b6b3b88a06ed"
   },
   "fleet.copy.box": {
     "text": "Máy",
     "source": "512fd3c6042c"
   },
   "fleet.copy.cannot": {
-    "text": "{name} cannot run through this proxy.",
-    "source": "000000000000"
+    "text": "{name} không thể chạy qua proxy này.",
+    "source": "0430cc7a6153"
   },
   "fleet.copy.checking": {
-    "text": "Checking what {slug} needs behind this proxy…",
-    "source": "000000000000"
+    "text": "Đang kiểm tra {slug} cần gì khi chạy sau proxy này…",
+    "source": "be11c49d29c1"
   },
   "fleet.copy.deploy_again": {
-    "text": "Deploy the copy again",
-    "source": "000000000000"
+    "text": "Triển khai bản sao một lần nữa",
+    "source": "f81492c84446"
   },
   "fleet.copy.device_retrying": {
     "text": "Thiết bị mới {id}: CashPilot sẽ tiếp tục thử thêm thiết bị vào tài khoản của bạn trong một ngày và báo cho bạn nếu không thể.",
@@ -7036,188 +7036,188 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.explain.a_proxy": {
-    "text": "a proxy",
-    "source": "000000000000"
+    "text": "một proxy",
+    "source": "79a048689c51"
   },
   "fleet.copy.explain.a_service": {
-    "text": "a service",
-    "source": "000000000000"
+    "text": "một dịch vụ",
+    "source": "acbc08d8b713"
   },
   "fleet.copy.explain.aria": {
-    "text": "The original {slug} leaves from the own line of {box}. Its copy leaves through {proxy}, as a new device.",
-    "source": "000000000000"
+    "text": "{slug} gốc đi ra từ đường truyền riêng của {box}. Bản sao của nó đi ra qua {proxy}, như một thiết bị mới.",
+    "source": "a1c175bae100"
   },
   "fleet.copy.explain.aria_generic": {
-    "text": "The original service leaves from your box's own line as one device. The copy leaves through a proxy, from the proxy's IP, as a second device.",
-    "source": "000000000000"
+    "text": "Dịch vụ gốc đi ra từ đường truyền riêng của máy bạn như một thiết bị. Bản sao đi ra qua một proxy, từ IP của proxy, như một thiết bị thứ hai.",
+    "source": "241389af4ab8"
   },
   "fleet.copy.explain.copy": {
-    "text": "Copy",
-    "source": "000000000000"
+    "text": "Bản sao",
+    "source": "e21f935f11d7"
   },
   "fleet.copy.explain.device_1": {
-    "text": "the original device",
-    "source": "000000000000"
+    "text": "thiết bị gốc",
+    "source": "64a09c4b1798"
   },
   "fleet.copy.explain.device_2": {
-    "text": "a new device",
-    "source": "000000000000"
+    "text": "một thiết bị mới",
+    "source": "3ae3e892b4b8"
   },
   "fleet.copy.explain.exit": {
-    "text": "Exit IP",
-    "source": "000000000000"
+    "text": "IP đầu ra",
+    "source": "cea9bb520a68"
   },
   "fleet.copy.explain.f1_html": {
-    "text": "<strong>A copy is a second container</strong> of a service that already runs on a box.",
-    "source": "000000000000"
+    "text": "<strong>Bản sao là một container thứ hai</strong> của một dịch vụ đã chạy trên một máy.",
+    "source": "c88feb68f96b"
   },
   "fleet.copy.explain.f2_known_html": {
-    "text": "Its traffic leaves through the proxy. The provider sees <strong>one more device, on another IP</strong>.",
-    "source": "000000000000"
+    "text": "Lưu lượng của nó đi ra qua proxy. Nhà cung cấp thấy <strong>thêm một thiết bị, trên một IP khác</strong>.",
+    "source": "db14a7206c45"
   },
   "fleet.copy.explain.f2_unknown_html": {
-    "text": "Its traffic leaves through the proxy. The provider sees <strong>one more device</strong>. CashPilot checks that the proxy's IP is another IP only when the box knows its own IP.",
-    "source": "000000000000"
+    "text": "Lưu lượng của nó đi ra qua proxy. Nhà cung cấp thấy <strong>thêm một thiết bị</strong>. CashPilot chỉ kiểm tra rằng IP của proxy là một IP khác khi máy biết IP riêng của nó.",
+    "source": "faaecc45152b"
   },
   "fleet.copy.explain.f3_html": {
-    "text": "<strong>The original does not change.</strong> It keeps running on the box's own line.",
-    "source": "000000000000"
+    "text": "<strong>Bản gốc không thay đổi.</strong> Nó tiếp tục chạy trên đường truyền riêng của máy.",
+    "source": "a4abd9eb9e73"
   },
   "fleet.copy.explain.f4_html": {
-    "text": "If the proxy stops working, the copy loses its connection. <strong>It never leaves through the box's own line.</strong>",
-    "source": "000000000000"
+    "text": "Nếu proxy ngừng hoạt động, bản sao sẽ mất kết nối. <strong>Nó không bao giờ đi ra qua đường truyền riêng của máy.</strong>",
+    "source": "5b637280e53a"
   },
   "fleet.copy.explain.f5": {
-    "text": "Some services cannot run behind a proxy, and some providers forbid one. CashPilot refuses the first kind, and asks you to accept the risk of the second.",
-    "source": "000000000000"
+    "text": "Một số dịch vụ không thể chạy sau proxy, và một số nhà cung cấp cấm dùng proxy. CashPilot từ chối loại thứ nhất, và yêu cầu bạn chấp nhận rủi ro của loại thứ hai.",
+    "source": "ab20fe2b2392"
   },
   "fleet.copy.explain.hide": {
-    "text": "Hide",
-    "source": "000000000000"
+    "text": "Ẩn",
+    "source": "ac20a57bfde0"
   },
   "fleet.copy.explain.original": {
-    "text": "Original",
-    "source": "000000000000"
+    "text": "Bản gốc",
+    "source": "88d759ea02ce"
   },
   "fleet.copy.explain.own_ip": {
-    "text": "own IP of {box}",
-    "source": "000000000000"
+    "text": "IP riêng của {box}",
+    "source": "59fa7ea1a27e"
   },
   "fleet.copy.explain.own_line": {
-    "text": "own line of {box}",
-    "source": "000000000000"
+    "text": "đường truyền riêng của {box}",
+    "source": "ec4887b54adc"
   },
   "fleet.copy.explain.proxy_ip": {
-    "text": "the proxy's IP",
-    "source": "000000000000"
+    "text": "IP của proxy",
+    "source": "030483acb8a5"
   },
   "fleet.copy.explain.same_service": {
-    "text": "the same service",
-    "source": "000000000000"
+    "text": "cùng dịch vụ",
+    "source": "05494284c18e"
   },
   "fleet.copy.explain.sees": {
-    "text": "Provider sees",
-    "source": "000000000000"
+    "text": "Nhà cung cấp thấy",
+    "source": "a31c34bbeaac"
   },
   "fleet.copy.explain.service": {
-    "text": "Service",
-    "source": "000000000000"
+    "text": "Dịch vụ",
+    "source": "d677190e0a99"
   },
   "fleet.copy.explain.show": {
-    "text": "What is a copy?",
-    "source": "000000000000"
+    "text": "Bản sao là gì?",
+    "source": "ca79880b844d"
   },
   "fleet.copy.explain.through": {
-    "text": "Leaves through",
-    "source": "000000000000"
+    "text": "Đi ra qua",
+    "source": "cb950d968174"
   },
   "fleet.copy.explain.title": {
-    "text": "What is a copy?",
-    "source": "000000000000"
+    "text": "Bản sao là gì?",
+    "source": "ca79880b844d"
   },
   "fleet.copy.explain.your_ip": {
-    "text": "your box's own IP",
-    "source": "000000000000"
+    "text": "IP riêng của máy bạn",
+    "source": "cf8b9ae280d9"
   },
   "fleet.copy.explain.your_line": {
-    "text": "your box's own line",
-    "source": "000000000000"
+    "text": "đường truyền riêng của máy bạn",
+    "source": "9761b1329204"
   },
   "fleet.copy.fact.device": {
-    "text": "a new device",
-    "source": "000000000000"
+    "text": "một thiết bị mới",
+    "source": "3ae3e892b4b8"
   },
   "fleet.copy.fact.device_other_ip": {
-    "text": "a new device, on another IP",
-    "source": "000000000000"
+    "text": "một thiết bị mới, trên một IP khác",
+    "source": "bd354de5f8d8"
   },
   "fleet.copy.fact.device_unknown_ip": {
-    "text": "a new device. This box does not know its own IP, so CashPilot cannot check that the proxy's IP is another one.",
-    "source": "000000000000"
+    "text": "một thiết bị mới. Máy này không biết IP của chính nó, nên CashPilot không thể kiểm tra rằng IP của proxy là một IP khác.",
+    "source": "d7dcbe63787e"
   },
   "fleet.copy.fact.leaves": {
-    "text": "Leaves from",
-    "source": "000000000000"
+    "text": "Đi ra từ",
+    "source": "031baf3efa68"
   },
   "fleet.copy.fact.original": {
-    "text": "The original",
-    "source": "000000000000"
+    "text": "Bản gốc",
+    "source": "a1cd235562cf"
   },
   "fleet.copy.fact.original_stays": {
-    "text": "keeps running on the own line of {box}",
-    "source": "000000000000"
+    "text": "vẫn chạy trên đường truyền riêng của {box}",
+    "source": "3dea829287a3"
   },
   "fleet.copy.fact.rotating": {
-    "text": "a new exit IP for each connection (rotating)",
-    "source": "000000000000"
+    "text": "một IP thoát mới cho mỗi kết nối (xoay vòng)",
+    "source": "75fafedadbc7"
   },
   "fleet.copy.fact.sees": {
-    "text": "Provider sees",
-    "source": "000000000000"
+    "text": "Nhà cung cấp thấy",
+    "source": "a31c34bbeaac"
   },
   "fleet.copy.fact.their_line": {
-    "text": "(the own line of {box})",
-    "source": "000000000000"
+    "text": "(đường truyền riêng của {box})",
+    "source": "0b6b7ad288dd"
   },
   "fleet.copy.fact.unseen": {
-    "text": "the proxy's exit, not seen yet. Press Test on the proxy to see it.",
-    "source": "000000000000"
+    "text": "điểm thoát của proxy, chưa thấy. Nhấn Kiểm tra trên proxy để xem.",
+    "source": "eb19ee958ac5"
   },
   "fleet.copy.group.has_copy": {
-    "text": "Has a copy through this proxy",
-    "source": "000000000000"
+    "text": "Đã có bản sao qua proxy này",
+    "source": "839a9c79fdec"
   },
   "fleet.copy.group.new": {
-    "text": "No copy through this proxy yet",
-    "source": "000000000000"
+    "text": "Chưa có bản sao qua proxy này",
+    "source": "86dd2f61e222"
   },
   "fleet.copy.has_copy": {
-    "text": "{name} already has a copy through this proxy on {box}.",
-    "source": "000000000000"
+    "text": "{name} đã có một bản sao qua proxy này trên {box}.",
+    "source": "3b17eee8cca7"
   },
   "fleet.copy.has_copy_says": {
-    "text": "Run deploys that copy again with the current settings of {name} on {box}. It keeps its device names, and it does not add a second copy. To stop or remove it, use its row in the list above.",
-    "source": "000000000000"
+    "text": "Chạy sẽ triển khai lại bản sao đó với cài đặt hiện tại của {name} trên {box}. Bản sao giữ nguyên tên thiết bị và không tạo thêm bản sao thứ hai. Để dừng hoặc gỡ bản sao, hãy dùng dòng của nó trong danh sách phía trên.",
+    "source": "2073d4b54a15"
   },
   "fleet.copy.ip_in_use": {
-    "text": "{name} already leaves from {exit}: {list}.",
-    "source": "000000000000"
+    "text": "{name} đã đi ra từ {exit}: {list}.",
+    "source": "3a6c35650732"
   },
   "fleet.copy.ip_in_use_one": {
-    "text": "Its provider allows one device per IP, so this copy earns nothing there.",
-    "source": "000000000000"
+    "text": "Nhà cung cấp của dịch vụ này chỉ cho phép một thiết bị trên mỗi IP, nên bản sao này sẽ không kiếm được gì ở đó.",
+    "source": "53d82092d4b4"
   },
   "fleet.copy.ip_in_use_share": {
-    "text": "Copies on one IP share its bandwidth, and the provider may limit devices per IP.",
-    "source": "000000000000"
+    "text": "Các bản sao trên cùng một IP dùng chung băng thông của IP đó, và nhà cung cấp có thể giới hạn số thiết bị trên mỗi IP.",
+    "source": "c0e607995ef5"
   },
   "fleet.copy.lead": {
-    "text": "Pick a box, a service that runs on it and a proxy. CashPilot checks the service before you run the copy.",
-    "source": "000000000000"
+    "text": "Chọn một máy, một dịch vụ đang chạy trên máy đó và một proxy. CashPilot sẽ kiểm tra dịch vụ trước khi bạn chạy bản sao.",
+    "source": "810921ce8f5a"
   },
   "fleet.copy.need_proxy": {
-    "text": "Add a proxy first. Then you can run a copy through it.",
-    "source": "000000000000"
+    "text": "Hãy thêm một proxy trước. Sau đó bạn có thể chạy một bản sao qua proxy đó.",
+    "source": "fa1ec1e6c8c1"
   },
   "fleet.copy.needs_failed": {
     "text": "CashPilot không đọc được những gì dịch vụ này cần khi chạy sau proxy này ({error}). Bản sao không thể chạy cho đến khi đọc được.",
@@ -7228,28 +7228,28 @@
     "source": "58c9c9007908"
   },
   "fleet.copy.no_box_hint": {
-    "text": "Update the worker on a box with Docker. A phone cannot run copies.",
-    "source": "000000000000"
+    "text": "Hãy cập nhật worker trên một máy có Docker. Điện thoại không chạy được bản sao.",
+    "source": "3229889fa7a5"
   },
   "fleet.copy.no_service": {
-    "text": "Nothing is deployed on this box yet",
-    "source": "000000000000"
+    "text": "Chưa có gì được triển khai trên máy này",
+    "source": "4669a778ebcc"
   },
   "fleet.copy.no_service_hint": {
-    "text": "Deploy a service on this box first. A copy uses the settings of that service.",
-    "source": "000000000000"
+    "text": "Hãy triển khai một dịch vụ trên máy này trước. Bản sao dùng cài đặt của dịch vụ đó.",
+    "source": "13f98d2d32a4"
   },
   "fleet.copy.no_tick": {
-    "text": "It needs no tick.",
-    "source": "000000000000"
+    "text": "Không cần đánh dấu chọn.",
+    "source": "d73868606d7d"
   },
   "fleet.copy.ok": {
-    "text": "{name} can run through this proxy.",
-    "source": "000000000000"
+    "text": "{name} có thể chạy qua proxy này.",
+    "source": "662f5e6bcb55"
   },
   "fleet.copy.only_deployed": {
-    "text": "The list holds only the services deployed on {box}. A service that uses the host's network, publishes ports, keeps data in a host folder or needs a GPU cannot run through a proxy.",
-    "source": "000000000000"
+    "text": "Danh sách chỉ gồm các dịch vụ đã triển khai trên {box}. Dịch vụ dùng mạng của máy chủ, công khai cổng, lưu dữ liệu trong thư mục của máy chủ hoặc cần GPU thì không thể chạy qua proxy.",
+    "source": "c9c51904cb2e"
   },
   "fleet.copy.own_volume": {
     "text": "Bản sao này có volume dữ liệu riêng ({names}). Nhà cung cấp thấy một thiết bị mới, không phải bản gốc.",
@@ -7280,8 +7280,8 @@
     "source": "234f590bb87e"
   },
   "fleet.copy.risks": {
-    "text": "{n, plural, =1 {{name} can run through this proxy after you accept one risk.} other {{name} can run through this proxy after you accept # risks.}}",
-    "source": "000000000000"
+    "text": "{n, plural, =1 {{name} có thể chạy qua proxy này sau khi bạn chấp nhận một rủi ro.} other {{name} có thể chạy qua proxy này sau khi bạn chấp nhận # rủi ro.}}",
+    "source": "231579c1da77"
   },
   "fleet.copy.run": {
     "text": "Chạy bản sao",
@@ -7300,36 +7300,36 @@
     "source": "a435a27115f1"
   },
   "fleet.copy.state.failed": {
-    "text": "failed",
-    "source": "000000000000"
+    "text": "thất bại",
+    "source": "5d28a90f4498"
   },
   "fleet.copy.state.missing": {
-    "text": "missing",
-    "source": "000000000000"
+    "text": "bị thiếu",
+    "source": "ffa63583dfa6"
   },
   "fleet.copy.state.no_report": {
-    "text": "no report",
-    "source": "000000000000"
+    "text": "chưa có báo cáo",
+    "source": "60183dd7b790"
   },
   "fleet.copy.state.restarting": {
-    "text": "restarting",
-    "source": "000000000000"
+    "text": "đang khởi động lại",
+    "source": "818c2a4a201e"
   },
   "fleet.copy.state.running": {
-    "text": "running",
-    "source": "000000000000"
+    "text": "đang chạy",
+    "source": "c071cf5f5ed6"
   },
   "fleet.copy.state.stopped": {
-    "text": "stopped",
-    "source": "000000000000"
+    "text": "đã dừng",
+    "source": "8322e87d2458"
   },
   "fleet.copy.the_proxy": {
     "text": "proxy",
     "source": "2222a14b9d92"
   },
   "fleet.copy.ticks_left": {
-    "text": "{n, plural, one {Tick # more line to run the copy.} other {Tick # more lines to run the copy.}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {Hãy đánh dấu thêm # dòng để chạy bản sao.}}",
+    "source": "db62c3bf5774"
   },
   "fleet.copy.title": {
     "text": "Chạy một bản sao qua proxy",
@@ -7340,48 +7340,48 @@
     "source": "42fd16164cb9"
   },
   "fleet.copy.warning_no_block": {
-    "text": "You can still run it. The warning does not block.",
-    "source": "000000000000"
+    "text": "Bạn vẫn có thể chạy nó. Cảnh báo này không chặn.",
+    "source": "3584e158bc13"
   },
   "fleet.copy.why.cap_holds": {
-    "text": "Stopped by the traffic cap. Press Reset to start it again.",
-    "source": "000000000000"
+    "text": "Đã bị dừng do giới hạn lưu lượng. Nhấn Đặt lại để khởi động lại.",
+    "source": "9722a6188a91"
   },
   "fleet.copy.why.cap_lifted": {
-    "text": "The traffic cap stopped it. Start it to earn again.",
-    "source": "000000000000"
+    "text": "Giới hạn lưu lượng đã dừng bản sao. Hãy khởi động nó để kiếm tiền lại.",
+    "source": "6a888c55c731"
   },
   "fleet.copy.why.exit_unseen": {
-    "text": "Exit not seen yet. CashPilot groups it by IP once it sees the exit.",
-    "source": "000000000000"
+    "text": "Chưa thấy điểm ra. CashPilot sẽ nhóm nó theo IP khi thấy điểm ra.",
+    "source": "51249c5c07fe"
   },
   "fleet.copy.why.failed": {
-    "text": "Docker marks its container as dead.",
-    "source": "000000000000"
+    "text": "Docker đánh dấu container của nó là đã chết.",
+    "source": "9bee946d0808"
   },
   "fleet.copy.why.missing": {
-    "text": "{box} reports no container for it.",
-    "source": "000000000000"
+    "text": "{box} báo không có container nào cho nó.",
+    "source": "618aa787fca5"
   },
   "fleet.copy.why.no_report": {
-    "text": "{box} sent no state for it.",
-    "source": "000000000000"
+    "text": "{box} không gửi trạng thái nào cho nó.",
+    "source": "e580f2ed5638"
   },
   "fleet.copy.why.other_exit": {
-    "text": "It leaves from {exit}, not from the proxy's last tested exit.",
-    "source": "000000000000"
+    "text": "Nó đi ra từ {exit}, không phải từ điểm ra được kiểm tra gần nhất của proxy.",
+    "source": "06b62e0bd0bd"
   },
   "fleet.copy.why.restarting": {
-    "text": "Its container keeps restarting.",
-    "source": "000000000000"
+    "text": "Container của nó liên tục khởi động lại.",
+    "source": "049358989490"
   },
   "fleet.copy.why.stopped": {
-    "text": "Not running, so it does not earn. Start it to earn again.",
-    "source": "000000000000"
+    "text": "Không chạy nên không kiếm được tiền. Hãy khởi động nó để kiếm tiền lại.",
+    "source": "382dcf8666a8"
   },
   "fleet.copy.why.tunnel_down": {
-    "text": "The tunnel of this proxy on {box} is not running.",
-    "source": "000000000000"
+    "text": "Đường hầm của proxy này trên {box} không chạy.",
+    "source": "b65f7f01f50b"
   },
   "fleet.copy.withdraw": {
     "text": "Thu hồi",
@@ -7392,8 +7392,8 @@
     "source": "36f9d8d2c7c0"
   },
   "fleet.costs.already_saved": {
-    "text": "The electricity tariff changed in another tab. The current settings are shown here.",
-    "source": "000000000000"
+    "text": "Biểu giá điện đã thay đổi ở một tab khác. Các thiết lập hiện tại được hiển thị ở đây.",
+    "source": "18f78afba262"
   },
   "fleet.costs.bad_price": {
     "text": "Đó không phải là giá mỗi kWh",
@@ -7404,8 +7404,8 @@
     "source": "3ac1a9ec4fa7"
   },
   "fleet.costs.currency_saved": {
-    "text": "Currency saved. Enter a price per kWh to count electricity.",
-    "source": "000000000000"
+    "text": "Đã lưu tiền tệ. Hãy nhập giá mỗi kWh để tính tiền điện.",
+    "source": "9f0314323b11"
   },
   "fleet.costs.enter_price": {
     "text": "Hãy nhập giá mỗi kWh của bạn trước",
@@ -7420,16 +7420,16 @@
     "source": "d329e6fcb482"
   },
   "fleet.costs.price_cleared": {
-    "text": "Price removed, so electricity is no longer counted. Currency saved.",
-    "source": "000000000000"
+    "text": "Đã xóa giá, nên tiền điện không còn được tính. Đã lưu tiền tệ.",
+    "source": "2a670a269a41"
   },
   "fleet.costs.saved": {
     "text": "Đã lưu giá điện",
     "source": "0e25998ce544"
   },
   "fleet.costs.tariff_changed_draft": {
-    "text": "The electricity tariff changed in another tab. Your draft is still here.",
-    "source": "000000000000"
+    "text": "Biểu giá điện đã thay đổi ở một tab khác. Bản nháp của bạn vẫn còn ở đây.",
+    "source": "eb9d2bc0c1bd"
   },
   "fleet.costs.title": {
     "text": "Chi phí vận hành",
@@ -7456,48 +7456,48 @@
     "source": "e3babf7e15ab"
   },
   "fleet.econ.by_machine": {
-    "text": "By machine, per month",
-    "source": "000000000000"
+    "text": "Theo máy, mỗi tháng",
+    "source": "72cdf92e0547"
   },
   "fleet.econ.col.earned": {
-    "text": "Earned",
-    "source": "000000000000"
+    "text": "Đã kiếm",
+    "source": "63e39794f7d5"
   },
   "fleet.econ.col.electricity": {
-    "text": "Electricity",
-    "source": "000000000000"
+    "text": "Tiền điện",
+    "source": "a8b41baa4cf7"
   },
   "fleet.econ.col.heat": {
-    "text": "Heat",
-    "source": "000000000000"
+    "text": "Nhiệt",
+    "source": "ee2556352ebb"
   },
   "fleet.econ.col.machine": {
-    "text": "Machine",
-    "source": "000000000000"
+    "text": "Máy",
+    "source": "8f1cc42d7c1c"
   },
   "fleet.econ.col.net": {
-    "text": "Net",
-    "source": "000000000000"
+    "text": "Thực nhận",
+    "source": "660fb2c41d02"
   },
   "fleet.econ.col.power": {
-    "text": "Power draw",
-    "source": "000000000000"
+    "text": "Công suất tiêu thụ",
+    "source": "7be0fa9cd5a0"
   },
   "fleet.econ.col.service": {
-    "text": "Service",
-    "source": "000000000000"
+    "text": "Dịch vụ",
+    "source": "d677190e0a99"
   },
   "fleet.econ.cost_rent_no_power_tip": {
-    "text": "rent per month, without the electricity, which CashPilot cannot price yet",
-    "source": "000000000000"
+    "text": "tiền thuê mỗi tháng, chưa tính tiền điện mà CashPilot chưa thể định giá",
+    "source": "656501d6986f"
   },
   "fleet.econ.cost_rent_only_tip": {
-    "text": "rent per month",
-    "source": "000000000000"
+    "text": "tiền thuê mỗi tháng",
+    "source": "326221605c45"
   },
   "fleet.econ.cost_rent_tip": {
-    "text": "rent plus estimated electricity per month",
-    "source": "000000000000"
+    "text": "tiền thuê cộng tiền điện ước tính mỗi tháng",
+    "source": "9e3ee27abd9f"
   },
   "fleet.econ.cost_tip": {
     "text": "tiền điện ước tính mỗi tháng",
@@ -7512,8 +7512,8 @@
     "source": "1b898017150b"
   },
   "fleet.econ.earn_more": {
-    "text": "{n} of {total} earn more than their electricity",
-    "source": "000000000000"
+    "text": "{n} trên {total} kiếm được nhiều hơn tiền điện của chúng",
+    "source": "6b728b92bd1d"
   },
   "fleet.econ.gross": {
     "text": "Thu nhập gộp mỗi tháng",
@@ -7524,28 +7524,28 @@
     "source": "128e6553f3a2"
   },
   "fleet.econ.incl_heat": {
-    "text": "incl. heat +{money}",
-    "source": "000000000000"
+    "text": "gồm nhiệt +{money}",
+    "source": "919e3551960c"
   },
   "fleet.econ.incl_rent": {
-    "text": "incl. rent {money}",
-    "source": "000000000000"
+    "text": "gồm tiền thuê {money}",
+    "source": "be515451e8cf"
   },
   "fleet.econ.miner_hint": {
     "text": "Hãy dùng các số đo máy đào ở trên làm điểm khởi đầu. Nhập tổng công suất tại ổ cắm của các máy đào dùng tài khoản pool này.",
     "source": "f5e8228357ca"
   },
   "fleet.econ.needs_price": {
-    "text": "needs a price",
-    "source": "000000000000"
+    "text": "cần nhập giá",
+    "source": "e7acf37685c9"
   },
   "fleet.econ.net_before_power": {
-    "text": "before electricity",
-    "source": "000000000000"
+    "text": "trước tiền điện",
+    "source": "594b2bdd8e35"
   },
   "fleet.econ.net_before_power_tip": {
-    "text": "net per month before electricity, which CashPilot cannot price yet",
-    "source": "000000000000"
+    "text": "thực nhận mỗi tháng trước tiền điện, khoản mà CashPilot chưa thể định giá",
+    "source": "7802a32ef8e6"
   },
   "fleet.econ.net_tip": {
     "text": "thực nhận mỗi tháng",
@@ -7556,28 +7556,28 @@
     "source": "18bcb4bc50a1"
   },
   "fleet.econ.not_billed": {
-    "text": "not billed",
-    "source": "000000000000"
+    "text": "không tính tiền",
+    "source": "ec0aba9801b6"
   },
   "fleet.econ.per_service": {
     "text": "Theo dịch vụ, khi có thể phân bổ chi phí",
     "source": "c9eb400e6d1e"
   },
   "fleet.econ.power_note": {
-    "text": "CashPilot needs the power draw of a machine to show its electricity cost. Set in Boxes opens the watts field of that machine in the Boxes table.",
-    "source": "000000000000"
+    "text": "CashPilot cần công suất tiêu thụ của một máy để hiển thị chi phí điện của máy đó. Đặt ở mục Máy sẽ mở ô watt của máy đó trong bảng Máy.",
+    "source": "4802073de15a"
   },
   "fleet.econ.set_in_boxes": {
-    "text": "Set in Boxes",
-    "source": "000000000000"
+    "text": "Đặt ở mục Máy",
+    "source": "e510cee0932d"
   },
   "fleet.econ.set_in_boxes_label": {
-    "text": "Set the power draw of {machine} in the Boxes table",
-    "source": "000000000000"
+    "text": "Đặt công suất tiêu thụ của {machine} trong bảng Máy",
+    "source": "1a29b884c8df"
   },
   "fleet.econ.sorted_by_net": {
-    "text": "Sorted by net, highest first. Each figure is an estimate of the service's share of its machine's power.",
-    "source": "000000000000"
+    "text": "Sắp xếp theo thực nhận, cao nhất trước. Mỗi số liệu là ước tính phần công suất của máy mà dịch vụ sử dụng.",
+    "source": "10b5f508d658"
   },
   "fleet.econ.unknown": {
     "text": "Chưa biết tiền điện của {n, plural, one {# dịch vụ} other {# dịch vụ}}.",
@@ -7852,8 +7852,8 @@
     "source": "aef22b996064"
   },
   "fleet.heat.short_none": {
-    "text": "None",
-    "source": "000000000000"
+    "text": "Không",
+    "source": "dc937b598926"
   },
   "fleet.heat.source.fuel": {
     "text": "Khí đốt, dầu hoặc nhiên liệu khác",
@@ -7872,8 +7872,8 @@
     "source": "4d12e095953c"
   },
   "fleet.heat.toggle_label": {
-    "text": "Heat of {machine}: {source}",
-    "source": "000000000000"
+    "text": "Nhiệt của {machine}: {source}",
+    "source": "c1a7a3863c2b"
   },
   "fleet.how_it_works": {
     "text": "Cách hoạt động",
@@ -8152,8 +8152,8 @@
     "source": "451e2b719061"
   },
   "fleet.proxies.load_failed": {
-    "text": "Could not load the proxies: {error}",
-    "source": "000000000000"
+    "text": "Không thể tải proxy: {error}",
+    "source": "510a5f0c157e"
   },
   "fleet.proxies.loading": {
     "text": "Đang tải proxy",
@@ -8169,31 +8169,31 @@
   },
   "fleet.proxy.action_label": {
     "text": "{action} {proxy}",
-    "source": "000000000000"
+    "source": "96a0adc962c2"
   },
   "fleet.proxy.add": {
     "text": "Thêm proxy",
     "source": "ceb16986afa3"
   },
   "fleet.proxy.add_button": {
-    "text": "+ Add a proxy",
-    "source": "000000000000"
+    "text": "+ Thêm proxy",
+    "source": "3bebf291a809"
   },
   "fleet.proxy.add_copy_capped": {
-    "text": "The traffic cap holds. Press Reset first.",
-    "source": "000000000000"
+    "text": "Giới hạn lưu lượng đang có hiệu lực. Hãy nhấn Đặt lại trước.",
+    "source": "c2ecad8d9641"
   },
   "fleet.proxy.add_copy_here": {
-    "text": "+ Add a copy through this proxy",
-    "source": "000000000000"
+    "text": "+ Thêm bản sao qua proxy này",
+    "source": "019d46b96c66"
   },
   "fleet.proxy.authkey": {
     "text": "Auth key (tái sử dụng được, tạm thời, có gắn tag)",
     "source": "750f57fa1bc3"
   },
   "fleet.proxy.authkey_stored": {
-    "text": "An auth key is stored.",
-    "source": "000000000000"
+    "text": "Đã lưu một auth key.",
+    "source": "1929dfaf49ef"
   },
   "fleet.proxy.box_n": {
     "text": "máy {id}",
@@ -8224,20 +8224,20 @@
     "source": "199cd9a19cd5"
   },
   "fleet.proxy.col.actions": {
-    "text": "Actions",
-    "source": "000000000000"
+    "text": "Thao tác",
+    "source": "ff8059dc6752"
   },
   "fleet.proxy.col.box": {
-    "text": "Box",
-    "source": "000000000000"
+    "text": "Máy",
+    "source": "512fd3c6042c"
   },
   "fleet.proxy.col.copy": {
-    "text": "Copy ({n})",
-    "source": "000000000000"
+    "text": "Bản sao ({n})",
+    "source": "fb1b9f706671"
   },
   "fleet.proxy.col.state": {
-    "text": "State",
-    "source": "000000000000"
+    "text": "Trạng thái",
+    "source": "a3b50c476732"
   },
   "fleet.proxy.default_box": {
     "text": "máy mặc định",
@@ -8260,16 +8260,16 @@
     "source": "2313fe21ea84"
   },
   "fleet.proxy.empty_text": {
-    "text": "Add a proxy, then run a copy of a service through it.",
-    "source": "000000000000"
+    "text": "Hãy thêm một proxy, rồi chạy một bản sao của dịch vụ qua proxy đó.",
+    "source": "dcf8be314c64"
   },
   "fleet.proxy.empty_title": {
-    "text": "No proxies yet.",
-    "source": "000000000000"
+    "text": "Chưa có proxy nào.",
+    "source": "a3bc17fed0f6"
   },
   "fleet.proxy.exit_seen_label": {
-    "text": "Exit IP providers see",
-    "source": "000000000000"
+    "text": "IP lối ra mà nhà cung cấp thấy",
+    "source": "6eb331042a3f"
   },
   "fleet.proxy.exitnode": {
     "text": "Exit node",
@@ -8280,124 +8280,124 @@
     "source": "3115067513da"
   },
   "fleet.proxy.exits.and_line": {
-    "text": "and the own line of {box}",
-    "source": "000000000000"
+    "text": "và đường truyền riêng của {box}",
+    "source": "d884b1cc1674"
   },
   "fleet.proxy.exits.copies_on": {
-    "text": "{n, plural, one {# copy on {box}: {list}} other {# copies on {box}: {list}}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {# bản sao trên {box}: {list}}}",
+    "source": "f3320d319a43"
   },
   "fleet.proxy.exits.ip": {
-    "text": "Exit IP",
-    "source": "000000000000"
+    "text": "IP lối ra",
+    "source": "cea9bb520a68"
   },
   "fleet.proxy.exits.means": {
-    "text": "What it means",
-    "source": "000000000000"
+    "text": "Ý nghĩa",
+    "source": "eed88f3aa1ed"
   },
   "fleet.proxy.exits.ok": {
-    "text": "{n, plural, =1 {One service leaves from this IP, so no provider sees two of its own devices here.} other {# different services leave from this IP, so no provider sees two of its own devices here. They share the bandwidth of this IP.}}",
-    "source": "000000000000"
+    "text": "{n, plural, =1 {Một dịch vụ đi ra từ IP này, nên không nhà cung cấp nào thấy hai thiết bị của chính mình ở đây.} other {# dịch vụ khác nhau đi ra từ IP này, nên không nhà cung cấp nào thấy hai thiết bị của chính mình ở đây. Chúng dùng chung băng thông của IP này.}}",
+    "source": "a61fdb853fc6"
   },
   "fleet.proxy.exits.rotating": {
-    "text": "The exit IP changes with each connection, so CashPilot does not group these copies by IP.",
-    "source": "000000000000"
+    "text": "IP lối ra thay đổi theo mỗi kết nối, nên CashPilot không nhóm các bản sao này theo IP.",
+    "source": "015b68b9d4eb"
   },
   "fleet.proxy.exits.rotating_ip": {
-    "text": "Rotating",
-    "source": "000000000000"
+    "text": "Luân phiên",
+    "source": "bbc7ba5b5c49"
   },
   "fleet.proxy.exits.src_copy": {
-    "text": "the copy on {box}",
-    "source": "000000000000"
+    "text": "bản sao trên {box}",
+    "source": "d65a5c42a696"
   },
   "fleet.proxy.exits.src_line": {
-    "text": "the own line of {box}",
-    "source": "000000000000"
+    "text": "đường truyền riêng của {box}",
+    "source": "eab521a99352"
   },
   "fleet.proxy.exits.twice": {
-    "text": "{slug} leaves from this IP {n} times: {list}. Its provider may see one device too many here.",
-    "source": "000000000000"
+    "text": "{slug} đi ra từ IP này {n} lần: {list}. Nhà cung cấp của dịch vụ này có thể thấy dư một thiết bị ở đây.",
+    "source": "53fa3e14d6c1"
   },
   "fleet.proxy.exits.unseen": {
-    "text": "Not grouped until CashPilot sees its exit.",
-    "source": "000000000000"
+    "text": "Chưa được nhóm cho đến khi CashPilot thấy lối ra của nó.",
+    "source": "66660d460b1c"
   },
   "fleet.proxy.exits.unseen_ip": {
-    "text": "Exit not seen yet",
-    "source": "000000000000"
+    "text": "Chưa thấy lối ra",
+    "source": "1f28ab934ce8"
   },
   "fleet.proxy.exits.who": {
-    "text": "Who leaves from it",
-    "source": "000000000000"
+    "text": "Ai đi ra từ IP này",
+    "source": "83ad8bb74fe5"
   },
   "fleet.proxy.exits_meta": {
-    "text": "Running copies, and box lines that share an exit with a proxy",
-    "source": "000000000000"
+    "text": "Các bản sao đang chạy, và đường truyền của các máy dùng chung lối ra với một proxy",
+    "source": "25ddef7a8973"
   },
   "fleet.proxy.exits_title": {
     "text": "Các bản sao qua proxy theo IP lối ra mà nhà cung cấp thấy",
     "source": "610ac901db75"
   },
   "fleet.proxy.fs.connection": {
-    "text": "Connection",
-    "source": "000000000000"
+    "text": "Kết nối",
+    "source": "639a40e82b9a"
   },
   "fleet.proxy.fs.proxy": {
     "text": "Proxy",
-    "source": "000000000000"
+    "source": "a68ee4167406"
   },
   "fleet.proxy.fs.traffic": {
-    "text": "Traffic",
-    "source": "000000000000"
+    "text": "Lưu lượng",
+    "source": "4876efb7ff7c"
   },
   "fleet.proxy.help.cap": {
-    "text": "At the stop percentage, every copy through this proxy stops. A reset, on the reset day or by hand, starts again only the copies the cap stopped.",
-    "source": "000000000000"
+    "text": "Khi đạt tới phần trăm dừng, mọi bản sao qua proxy này đều dừng. Việc đặt lại, vào ngày đặt lại hoặc thủ công, chỉ khởi động lại những bản sao đã bị giới hạn làm dừng.",
+    "source": "482c8fea9586"
   },
   "fleet.proxy.help.cap_title": {
-    "text": "Traffic cap",
-    "source": "000000000000"
+    "text": "Giới hạn lưu lượng",
+    "source": "dd9fce3738f0"
   },
   "fleet.proxy.help.net": {
-    "text": "They carry TCP only, and they are not encrypted. A service that needs UDP cannot use them.",
-    "source": "000000000000"
+    "text": "Chúng chỉ truyền TCP và không được mã hóa. Dịch vụ cần UDP không thể dùng chúng.",
+    "source": "169aaad28834"
   },
   "fleet.proxy.help.net_title": {
-    "text": "SOCKS5 and HTTP CONNECT",
-    "source": "000000000000"
+    "text": "SOCKS5 và HTTP CONNECT",
+    "source": "6e562da740af"
   },
   "fleet.proxy.help.own_box": {
-    "text": "Its exit IP is the line of that box. A service that already runs on that box gains nothing from a copy here. The Proxies list says when this is so.",
-    "source": "000000000000"
+    "text": "IP lối ra của nó là đường truyền của máy đó. Dịch vụ đã chạy trên máy đó sẽ không được lợi gì từ một bản sao ở đây. Danh sách Proxy sẽ cho biết khi nào xảy ra trường hợp này.",
+    "source": "fdf593df763f"
   },
   "fleet.proxy.help.own_box_title": {
-    "text": "An exit node on one of your boxes",
-    "source": "000000000000"
+    "text": "Exit node trên một máy của bạn",
+    "source": "3e535e115c57"
   },
   "fleet.proxy.help.rotating": {
-    "text": "Tick it when the provider gives a new exit IP for each connection. CashPilot then does not group these copies by IP.",
-    "source": "000000000000"
+    "text": "Đánh dấu khi nhà cung cấp cấp một IP lối ra mới cho mỗi kết nối. Khi đó CashPilot sẽ không nhóm các bản sao này theo IP.",
+    "source": "3856ec4a4111"
   },
   "fleet.proxy.help.rotating_title": {
-    "text": "Rotating exit IP",
-    "source": "000000000000"
+    "text": "IP lối ra luân phiên",
+    "source": "fa0506c6880f"
   },
   "fleet.proxy.help.stored": {
-    "text": "CashPilot never shows a stored user or password. Leave the box empty to keep it. If you change the host or port, type it again or tick Remove.",
-    "source": "000000000000"
+    "text": "CashPilot không bao giờ hiển thị người dùng hoặc mật khẩu đã lưu. Để trống ô để giữ nguyên. Nếu bạn thay đổi máy chủ hoặc cổng, hãy nhập lại hoặc đánh dấu Xóa.",
+    "source": "96197a513d6a"
   },
   "fleet.proxy.help.stored_title": {
-    "text": "Stored secrets",
-    "source": "000000000000"
+    "text": "Thông tin bí mật đã lưu",
+    "source": "5e2f430deb70"
   },
   "fleet.proxy.help.tailscale": {
-    "text": "It carries UDP too. Use an auth key that is reusable, ephemeral, pre-approved and tagged, and the exit node's 100.x address, not its name.",
-    "source": "000000000000"
+    "text": "Nó cũng truyền được UDP. Hãy dùng một auth key có thể dùng lại, tạm thời (ephemeral), được phê duyệt trước và có gắn thẻ, cùng với địa chỉ 100.x của exit node, không phải tên của nó.",
+    "source": "fd738cf929c3"
   },
   "fleet.proxy.help.tailscale_title": {
-    "text": "Tailscale exit node",
-    "source": "000000000000"
+    "text": "Exit node Tailscale",
+    "source": "df0992a1f2ce"
   },
   "fleet.proxy.host": {
     "text": "Máy chủ",
@@ -8416,12 +8416,12 @@
     "source": "baaddf70fb5d"
   },
   "fleet.proxy.kind_help.net": {
-    "text": "Carries TCP only. Not encrypted.",
-    "source": "000000000000"
+    "text": "Chỉ truyền TCP. Không được mã hóa.",
+    "source": "936039bb741c"
   },
   "fleet.proxy.kind_help.tailscale": {
-    "text": "Carries TCP and UDP.",
-    "source": "000000000000"
+    "text": "Truyền TCP và UDP.",
+    "source": "36b7081eede1"
   },
   "fleet.proxy.kind_tailscale": {
     "text": "Exit node Tailscale",
@@ -8436,8 +8436,8 @@
     "source": "09f7d6bd8335"
   },
   "fleet.proxy.meter_label": {
-    "text": "{pct}% of the cap used",
-    "source": "000000000000"
+    "text": "Đã dùng {pct}% giới hạn",
+    "source": "2dae572c739f"
   },
   "fleet.proxy.name": {
     "text": "Tên",
@@ -8448,8 +8448,8 @@
     "source": "59db2115b7b0"
   },
   "fleet.proxy.no_copies": {
-    "text": "No copies yet.",
-    "source": "000000000000"
+    "text": "Chưa có bản sao nào.",
+    "source": "35a309310a5c"
   },
   "fleet.proxy.not_tested": {
     "text": "chưa kiểm tra",
@@ -8460,8 +8460,8 @@
     "source": "e7cf3ef4f17c"
   },
   "fleet.proxy.password_stored": {
-    "text": "A password is stored.",
-    "source": "000000000000"
+    "text": "Đã lưu một mật khẩu.",
+    "source": "52ce77a89305"
   },
   "fleet.proxy.pct": {
     "text": "Dừng ở (%)",
@@ -8472,8 +8472,8 @@
     "source": "72e9a59f5a1d"
   },
   "fleet.proxy.press_test": {
-    "text": "Press Test to see the exit IP.",
-    "source": "000000000000"
+    "text": "Nhấn Kiểm tra để xem IP lối ra.",
+    "source": "35636f740903"
   },
   "fleet.proxy.removing": {
     "text": "đang gỡ…",
@@ -8508,8 +8508,8 @@
     "source": "acc337c5c300"
   },
   "fleet.proxy.same_as_line": {
-    "text": "Same IP as the own line of {box}",
-    "source": "000000000000"
+    "text": "Cùng IP với đường truyền riêng của {box}",
+    "source": "8a8edc523687"
   },
   "fleet.proxy.saved": {
     "text": "Đã lưu proxy",
@@ -8536,8 +8536,8 @@
     "source": "75dbc4e49942"
   },
   "fleet.proxy.test_on": {
-    "text": "Test on",
-    "source": "000000000000"
+    "text": "Kiểm tra trên",
+    "source": "6adc44314823"
   },
   "fleet.proxy.tested": {
     "text": "Lối ra {exit} trong {ms} ms",
@@ -8548,16 +8548,16 @@
     "source": "50e72a479b6e"
   },
   "fleet.proxy.traffic_label": {
-    "text": "Traffic",
-    "source": "000000000000"
+    "text": "Lưu lượng",
+    "source": "4876efb7ff7c"
   },
   "fleet.proxy.user": {
     "text": "Người dùng",
     "source": "b512d97e7cbf"
   },
   "fleet.proxy.user_stored": {
-    "text": "A user is stored.",
-    "source": "000000000000"
+    "text": "Đã lưu một người dùng.",
+    "source": "92b203a8e752"
   },
   "fleet.remove.after_desktop": {
     "text": "Nó bị xóa khỏi đội máy ở đây và ngừng báo cáo. Nó không tự tham gia lại: trên máy tính đó, hãy mở Cài đặt, chọn Chạy mọi thứ ở đây, rồi Tham gia CashPilot của tôi.",
@@ -8588,8 +8588,8 @@
     "source": "78ab2bf32d34"
   },
   "fleet.row.bad_rent": {
-    "text": "That is not a monthly rent",
-    "source": "000000000000"
+    "text": "Đó không phải là tiền thuê hằng tháng",
+    "source": "5911b76e1cd4"
   },
   "fleet.row.bad_watts": {
     "text": "Đó không phải là một công suất tính bằng watt",
@@ -8644,16 +8644,16 @@
     "source": "c08431714df2"
   },
   "fleet.row.rent_label": {
-    "text": "Rent per month",
-    "source": "000000000000"
+    "text": "Tiền thuê mỗi tháng",
+    "source": "5331264535ca"
   },
   "fleet.row.rent_tip": {
-    "text": "What you pay each month to rent this machine, such as a VPS, in the currency shown beside the field. The rent is saved with that currency. CashPilot takes the rent off what the machine earns.",
-    "source": "000000000000"
+    "text": "Số tiền bạn trả mỗi tháng để thuê máy này, chẳng hạn một VPS, theo đơn vị tiền tệ hiển thị bên cạnh ô. Tiền thuê được lưu cùng đơn vị tiền tệ đó. CashPilot trừ tiền thuê vào số tiền máy kiếm được.",
+    "source": "efe1a9cc9b3b"
   },
   "fleet.row.rent_unit": {
-    "text": "{currency} a month",
-    "source": "000000000000"
+    "text": "{currency} mỗi tháng",
+    "source": "a61466324010"
   },
   "fleet.row.save": {
     "text": "lưu",
@@ -9500,8 +9500,8 @@
     "source": "845f15559082"
   },
   "layers.load_failed": {
-    "text": "The security layers could not be loaded.",
-    "source": "000000000000"
+    "text": "Không thể tải các lớp bảo mật.",
+    "source": "3e70bcb7c819"
   },
   "layers.off": {
     "text": "tắt",
@@ -9688,8 +9688,8 @@
     "source": "4b14e20712f4"
   },
   "machine_economics.fleet_total_rent": {
-    "text": "Across {n, plural, one {# machine} other {# machines}}: about {gross} earned against {cost} of running costs, {rent} of it rent{heat, select, none {} other {, with {heat} of heat credited}}.",
-    "source": "000000000000"
+    "text": "Trên {n, plural, other {# máy}}: kiếm được khoảng {gross} so với {cost} chi phí vận hành, trong đó {rent} là tiền thuê{heat, select, none {} other {, với {heat} giá trị nhiệt được tính vào}}.",
+    "source": "f0208e226477"
   },
   "machine_economics.heat_assumption": {
     "text": "Giả định rằng toàn bộ nhiệt lượng của nó thay thế cho việc sưởi ấm mà bạn lẽ ra phải trả tiền trong những tháng đó.",
@@ -9712,28 +9712,28 @@
     "source": "94de10b3e3b4"
   },
   "machine_economics.rent_earns_against": {
-    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}.",
-    "source": "000000000000"
+    "text": "{name} kiếm được khoảng {gross} mỗi tháng{heat, select, none {} other {, nhiệt của nó đáng giá khoảng {heat},}} so với {rent} tiền thuê{power, select, none {} other { và khoảng {power} tiền điện}}.",
+    "source": "4ec9f6e29ab0"
   },
   "machine_economics.rent_losing_money": {
-    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}, roughly {net} a month out of pocket. {dedicated, select, yes {Since this machine runs only these services, ending the rental would save that.} other {If it does other work for you, count that before you decide.}}",
-    "source": "000000000000"
+    "text": "{name} kiếm được khoảng {gross} mỗi tháng{heat, select, none {} other {, nhiệt của nó đáng giá khoảng {heat},}} so với {rent} tiền thuê{power, select, none {} other { và khoảng {power} tiền điện}}, tức là bạn phải bỏ tiền túi ra khoảng {net} mỗi tháng. {dedicated, select, yes {Vì máy này chỉ chạy các dịch vụ này, ngừng thuê sẽ tiết kiệm được khoản đó.} other {Nếu nó còn làm việc khác cho bạn, hãy tính đến điều đó trước khi quyết định.}}",
+    "source": "706fc276beb2"
   },
   "machine_economics.rent_marginal": {
-    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}. That is close enough to break-even that the figures cannot really tell them apart.",
-    "source": "000000000000"
+    "text": "{name} kiếm được khoảng {gross} mỗi tháng{heat, select, none {} other {, nhiệt của nó đáng giá khoảng {heat},}} so với {rent} tiền thuê{power, select, none {} other { và khoảng {power} tiền điện}}. Mức này sát điểm hòa vốn đến mức các số liệu không thực sự phân biệt được hai bên.",
+    "source": "89958a26420b"
   },
   "machine_economics.rent_no_earnings_read": {
-    "text": "{name} costs {rent} a month in rent{power, select, none {} unknown {, plus electricity that CashPilot cannot price yet} other { and roughly {power} of electricity}}. CashPilot has not read what it earns yet, so it cannot weigh the two.",
-    "source": "000000000000"
+    "text": "{name} tốn {rent} tiền thuê mỗi tháng{power, select, none {} unknown {, cộng với tiền điện mà CashPilot chưa thể định giá} other { và khoảng {power} tiền điện}}. CashPilot chưa đọc được máy này kiếm được bao nhiêu, nên chưa thể so sánh hai khoản.",
+    "source": "1352c6c9c741"
   },
   "machine_economics.rent_no_rate": {
-    "text": "{name} has a rent set, but no exchange rate to USD is available right now, so CashPilot cannot weigh the rent against what the machine earns.",
-    "source": "000000000000"
+    "text": "{name} đã đặt tiền thuê, nhưng hiện chưa có tỷ giá quy đổi sang USD, nên CashPilot không thể so sánh tiền thuê với số tiền máy kiếm được.",
+    "source": "fec3c1fd3a55"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} earns about {gross} a month against {rent} of rent. Without {missing, select, price {your electricity price} other {this machine's power draw}}, CashPilot cannot add the electricity. {losing, select, yes {The rent alone already costs {net} a month more than it earns.} other {So it cannot say yet whether the machine pays for itself.}}",
-    "source": "000000000000"
+    "text": "{name} kiếm được khoảng {gross} mỗi tháng so với {rent} tiền thuê. Nếu không có {missing, select, price {giá điện của bạn} other {mức tiêu thụ điện của máy này}}, CashPilot không thể cộng thêm tiền điện. {losing, select, yes {Riêng tiền thuê đã tốn hơn số tiền máy kiếm được {net} mỗi tháng.} other {Vì vậy chưa thể biết máy này có tự bù được chi phí hay không.}}",
+    "source": "844929385066"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "Đang tạm ngừng thử sau một lần lỗi gần đây từ endpoint này.",
@@ -9836,20 +9836,20 @@
     "source": "a87a10746d7b"
   },
   "obligations.push.closes": {
-    "text": "It closes on {day} {month} {year} at an hour the provider does not state, so the day before is the last safe day.",
-    "source": "000000000000"
+    "text": "Hạn đóng vào ngày {day} {month} {year}, vào một giờ mà nhà cung cấp không nêu rõ, nên ngày hôm trước là ngày an toàn cuối cùng.",
+    "source": "e33382305835"
   },
   "obligations.push.closing": {
-    "text": "CashPilot: {name}, {action, select, claim {claim} withdraw {withdraw} keep-active {keep it active} renew {renew the credential} other {{action}}} now if you still can, it closes today",
-    "source": "000000000000"
+    "text": "CashPilot: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin xác thực} other {{action}}} ngay nếu bạn vẫn còn kịp, hôm nay là ngày đóng",
+    "source": "171355453f33"
   },
   "obligations.push.due_by": {
     "text": "Hạn chót: {due}.",
     "source": "1acfc6a7be5e"
   },
   "obligations.push.may_be_closed": {
-    "text": "The provider does not say at what hour, so it may already be closed.",
-    "source": "000000000000"
+    "text": "Nhà cung cấp không nói là vào giờ nào, nên có thể nó đã đóng rồi.",
+    "source": "8b698d0c2563"
   },
   "obligations.push.overdue": {
     "text": "CashPilot: {name}, hãy {action, select, claim {nhận thưởng} withdraw {rút tiền} keep-active {giữ cho nó hoạt động} renew {gia hạn thông tin đăng nhập} other {{action}}} ngay, đã quá hạn",
@@ -10648,24 +10648,24 @@
     "source": "713d0d61b762"
   },
   "reminders.tax.closed": {
-    "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
-    "source": "000000000000"
+    "text": "Hãy tải xuống bản xuất thu nhập năm {year} để khai thuế trước ngày 1 tháng 2. Sau đó, CashPilot bắt đầu xóa các số liệu đọc đầu tiên của năm {year}.",
+    "source": "a002e412c5a1"
   },
   "reminders.tax.closing": {
-    "text": "{year} ends on 31 December. In January, download its income export for your taxes. CashPilot starts deleting the first readings of {year} in February.",
-    "source": "000000000000"
+    "text": "Năm {year} kết thúc vào ngày 31 tháng 12. Vào tháng 1, hãy tải xuống bản xuất thu nhập của năm đó để khai thuế. CashPilot bắt đầu xóa các số liệu đọc đầu tiên của năm {year} vào tháng 2.",
+    "source": "eb6c585cbeb9"
   },
   "reminders.tax.push_title": {
-    "text": "CashPilot: download your {year} income export",
-    "source": "000000000000"
+    "text": "CashPilot: hãy tải xuống bản xuất thu nhập năm {year}",
+    "source": "a3f767b6ece8"
   },
   "secure_vm.add_intro": {
     "text": "Chạy các ứng dụng kiếm tiền bên trong một VM có hàng rào trên máy chủ này. Hãy chạy lệnh này trên máy chủ với quyền root. Lệnh sẽ hỏi khóa đội máy của bạn và cho biết trước những gì nó sẽ làm.",
     "source": "feb047d466da"
   },
   "secure_vm.cmd.bad_host_name": {
-    "text": "The worker name {name} cannot name a Secure VM's host. Rename the worker to at most 64 characters, each a letter from A to Z, a digit, a space, a dot, a dash or an underscore.",
-    "source": "000000000000"
+    "text": "Tên worker {name} không thể dùng làm tên máy chủ của một Secure VM. Hãy đổi tên worker thành tối đa 64 ký tự, mỗi ký tự là một chữ cái từ A đến Z, một chữ số, một dấu cách, một dấu chấm, một dấu gạch ngang hoặc một dấu gạch dưới.",
+    "source": "7fae3133c8da"
   },
   "secure_vm.cmd.bad_ui_url": {
     "text": "Địa chỉ UI phải là một địa chỉ http:// hoặc https:// thông thường.",
@@ -10724,8 +10724,8 @@
     "source": "565661c7c5fa"
   },
   "secure_vm.selftest.green": {
-    "text": "Self-test green: the VM reaches the UI and the internet, and every address it probed on the host, your LAN and your tailnet stayed blocked.",
-    "source": "000000000000"
+    "text": "Tự kiểm tra đạt: VM kết nối được tới UI và internet, và mọi địa chỉ nó đã thăm dò trên máy chủ, LAN và tailnet của bạn đều vẫn bị chặn.",
+    "source": "eb45cc15dc74"
   },
   "secure_vm.selftest.never": {
     "text": "Chưa có kết quả tự kiểm tra.",

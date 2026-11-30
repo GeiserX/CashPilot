@@ -1,11 +1,20 @@
 ---
-source_hash: 38029ca1a5d6
+source_hash: 778b8be0db67
 ---
 # Export ng kita para sa buwis { #income-export-for-taxes }
 
 Buksan ang **Payouts** (Mga payout), hanapin ang **Income for taxes** (Kita para sa buwis), at pumili ng saklaw ng petsa at currency. Tumatakbo ang **This year** (Ngayong taon) hanggang ngayong araw, at sakop ng **Last year** (Nakaraang taon) ang nakaraang taon sa kalendaryo. Iwanang blangko ang mga petsa para i-export ang available na history hanggang ngayong araw. Gumagamit ang CashPilot ng mga petsang UTC at isinasama nito ang dalawang dulo ng saklaw.
 
 Binubura ng CashPilot ang mga reading ng kita 400 araw pagkatapos itong maitala. Ginagamit ng CSV ang natitirang history, kaya maaaring bahagi lang ng earned o accrued na kita nito ang laman ng isang nakaraang taon.
+
+## Ang taunang paalala { #the-yearly-reminder }
+
+Mula 1 Disyembre hanggang 31 Enero, pinapaalalahanan ng CashPilot ang mga may-ari na i-download ang export. Lumalabas ito sa bell ng dashboard, na may link sa export at sa pahinang ito. Matatanggap ito ng iyong mga notification channel nang isang beses sa Disyembre at isang beses sa Enero, sa pagitan ng 09:00 at 21:00 gaya ng ibang mga paalala. Lumalabas lang ito kapag may kita ang install sa taong iyon: isang reading na higit sa zero o isang kumpirmadong payout.
+
+- **Sa Disyembre**, sinasabi nitong malapit nang magsara ang taon. Taon sa kalendaryo ang binubuwisan ng karamihan ng mga bansa, kasama ang Spain.
+- **Sa Enero**, kumpleto na ang taon. Ito rin ang huling buwan na naririto pa ang buong taon: binubura ang mga reading pagkatapos ng 400 araw, kaya nagsisimulang mawala ang mga unang araw ng taon sa unang bahagi ng Pebrero. Kadalasang mas huli ang paghahain, halimbawa Abril hanggang Hunyo sa Spain, kaya i-download ang taon sa Enero at itago ang file.
+
+Ang **Dismiss** (Balewalain) sa Disyembre ay nagtatago rito hanggang 1 Enero, kung kailan lalabas itong muli nang isang beses para sa kumpletong taon. Ang **Dismiss** sa Enero ay nagtatago rito hanggang sa susunod na Disyembre.
 
 ## Pumili ng accounting basis { #choose-an-accounting-basis }
 

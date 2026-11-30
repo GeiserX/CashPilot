@@ -1432,8 +1432,8 @@
     "source": "2e61b25ef805"
   },
   "api.rent_currency_invalid": {
-    "text": "A rent currency must be a three-letter code, such as EUR.",
-    "source": "000000000000"
+    "text": "La moneda del alquiler debe ser un código de tres letras, como EUR.",
+    "source": "686b7b60b00b"
   },
   "api.restore_in_flight": {
     "text": "Ya se está restaurando una copia de seguridad. Espera a que termine esa restauración e inténtalo de nuevo.",
@@ -1456,12 +1456,12 @@
     "source": "ff5ce1e626ba"
   },
   "api.route_left_no_answer": {
-    "text": "The worker did not answer the deploy of {service} from its own IP: {detail} Its copy through {proxy} had already been removed. The worker may still start {service} from its own IP, so check this worker on the Fleet page before you deploy it again.",
-    "source": "000000000000"
+    "text": "El worker no respondió al despliegue de {service} desde su propia IP: {detail} Su copia a través de {proxy} ya se había eliminado. Es posible que el worker aún inicie {service} desde su propia IP, así que revisa este worker en la página Flota antes de volver a desplegarlo.",
+    "source": "b3c1371abb47"
   },
   "api.route_left_then_refused": {
-    "text": "{service} was not deployed from this worker's own IP: {detail} Its copy through {proxy} had already been removed, so {service} does not run through that proxy now. Its settings are kept without the route. To run it through the proxy again, deploy {service} on this worker with {proxy} chosen in the Route box.",
-    "source": "000000000000"
+    "text": "{service} no se desplegó desde la propia IP de este worker: {detail} Su copia a través de {proxy} ya se había eliminado, así que {service} ya no se ejecuta a través de ese proxy. Su configuración se conserva sin la ruta. Para volver a ejecutarlo a través del proxy, despliega {service} en este worker con {proxy} elegido en el campo Ruta.",
+    "source": "bc8cbded54dd"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route es el ID de un proxy, o 0 para la IP propia del worker",
@@ -2068,12 +2068,12 @@
     "source": "e265b6f56460"
   },
   "app.bell.dismiss": {
-    "text": "Dismiss",
-    "source": "000000000000"
+    "text": "Descartar",
+    "source": "48845bff334a"
   },
   "app.bell.dismissed": {
-    "text": "Dismissed.",
-    "source": "000000000000"
+    "text": "Descartada.",
+    "source": "f5ed8ea9077e"
   },
   "app.bell.fix_credential": {
     "text": "Corregir credencial",
@@ -2092,8 +2092,8 @@
     "source": "ac68930ce052"
   },
   "app.bell.s.deadline": {
-    "text": " — deadline",
-    "source": "000000000000"
+    "text": " — fecha límite",
+    "source": "ed5f9837c010"
   },
   "app.bell.s.disabled": {
     "text": " — cuenta desactivada",
@@ -2156,8 +2156,8 @@
     "source": "bc33f9103cae"
   },
   "app.bell.s.taxes": {
-    "text": " — taxes",
-    "source": "000000000000"
+    "text": " — impuestos",
+    "source": "ab7e3bd653dc"
   },
   "app.bell.s.traffic_cap": {
     "text": " — límite de tráfico",
@@ -2176,12 +2176,12 @@
     "source": "023ccf1527f7"
   },
   "app.bell.tax_guide": {
-    "text": "Guide",
-    "source": "000000000000"
+    "text": "Guía",
+    "source": "8dd65d0952ed"
   },
   "app.bell.tax_open": {
-    "text": "Open the export",
-    "source": "000000000000"
+    "text": "Abrir la exportación",
+    "source": "01a67702755b"
   },
   "app.bell.unavailable": {
     "text": "Alertas no disponibles",
@@ -3608,12 +3608,12 @@
     "source": "0fc1d21419d4"
   },
   "app.obl.closes": {
-    "text": "Closes {date}, at an hour the provider does not state, so act a day early.",
-    "source": "000000000000"
+    "text": "Cierra el {date}, a una hora que el proveedor no indica, así que actúa un día antes.",
+    "source": "c24dea8b8e71"
   },
   "app.obl.closing": {
-    "text": "It closes today, at an hour the provider does not state. It may already be closed.",
-    "source": "000000000000"
+    "text": "Cierra hoy, a una hora que el proveedor no indica. Puede que ya esté cerrado.",
+    "source": "d9437bb3205d"
   },
   "app.obl.days_ago": {
     "text": "{by}, hace {n, plural, one {# día} other {# días}}",
@@ -3716,8 +3716,8 @@
     "source": "4ca41db02825"
   },
   "app.obl.tag.closing": {
-    "text": "Last day",
-    "source": "000000000000"
+    "text": "Último día",
+    "source": "a4e24bc476c8"
   },
   "app.obl.tag.keep_active": {
     "text": "Mantener activo",
@@ -6940,16 +6940,16 @@
     "source": "a4ebd0524e22"
   },
   "fleet.add.way.desktop": {
-    "text": "Computer with CashPilot Desktop",
-    "source": "000000000000"
+    "text": "Ordenador con CashPilot Desktop",
+    "source": "e7d8fea6c6e0"
   },
   "fleet.add.way.docker": {
     "text": "Docker",
-    "source": "000000000000"
+    "source": "e6169e958b37"
   },
   "fleet.add.way.server": {
-    "text": "Server or phone",
-    "source": "000000000000"
+    "text": "Servidor o teléfono",
+    "source": "6698bcd68f9a"
   },
   "fleet.boxes.loading": {
     "text": "Cargando la flota",
@@ -7000,32 +7000,32 @@
     "source": "dd167905de0d"
   },
   "fleet.copy.ack_title": {
-    "text": "Read each risk. Tick it to accept it and run the copy:",
-    "source": "000000000000"
+    "text": "Lee cada riesgo. Márcalo para aceptarlo y ejecutar la copia:",
+    "source": "14e5b1015ded"
   },
   "fleet.copy.action_label": {
-    "text": "{action} {slug} on {box}",
-    "source": "000000000000"
+    "text": "{action} {slug} en {box}",
+    "source": "5b8d0f2cbdf4"
   },
   "fleet.copy.all_accepted": {
-    "text": "All risks accepted.",
-    "source": "000000000000"
+    "text": "Todos los riesgos aceptados.",
+    "source": "b6b3b88a06ed"
   },
   "fleet.copy.box": {
     "text": "Equipo",
     "source": "512fd3c6042c"
   },
   "fleet.copy.cannot": {
-    "text": "{name} cannot run through this proxy.",
-    "source": "000000000000"
+    "text": "{name} no puede ejecutarse a través de este proxy.",
+    "source": "0430cc7a6153"
   },
   "fleet.copy.checking": {
-    "text": "Checking what {slug} needs behind this proxy…",
-    "source": "000000000000"
+    "text": "Comprobando qué necesita {slug} detrás de este proxy…",
+    "source": "be11c49d29c1"
   },
   "fleet.copy.deploy_again": {
-    "text": "Deploy the copy again",
-    "source": "000000000000"
+    "text": "Volver a desplegar la copia",
+    "source": "f81492c84446"
   },
   "fleet.copy.device_retrying": {
     "text": "Dispositivo nuevo {id}: CashPilot seguirá intentando añadirlo a tu cuenta durante un día y te avisará si no puede.",
@@ -7036,188 +7036,188 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.explain.a_proxy": {
-    "text": "a proxy",
-    "source": "000000000000"
+    "text": "un proxy",
+    "source": "79a048689c51"
   },
   "fleet.copy.explain.a_service": {
-    "text": "a service",
-    "source": "000000000000"
+    "text": "un servicio",
+    "source": "acbc08d8b713"
   },
   "fleet.copy.explain.aria": {
-    "text": "The original {slug} leaves from the own line of {box}. Its copy leaves through {proxy}, as a new device.",
-    "source": "000000000000"
+    "text": "El {slug} original sale por la línea propia de {box}. Su copia sale a través de {proxy}, como un dispositivo nuevo.",
+    "source": "a1c175bae100"
   },
   "fleet.copy.explain.aria_generic": {
-    "text": "The original service leaves from your box's own line as one device. The copy leaves through a proxy, from the proxy's IP, as a second device.",
-    "source": "000000000000"
+    "text": "El servicio original sale por la línea propia de tu equipo como un dispositivo. La copia sale a través de un proxy, desde la IP del proxy, como un segundo dispositivo.",
+    "source": "241389af4ab8"
   },
   "fleet.copy.explain.copy": {
-    "text": "Copy",
-    "source": "000000000000"
+    "text": "Copia",
+    "source": "e21f935f11d7"
   },
   "fleet.copy.explain.device_1": {
-    "text": "the original device",
-    "source": "000000000000"
+    "text": "el dispositivo original",
+    "source": "64a09c4b1798"
   },
   "fleet.copy.explain.device_2": {
-    "text": "a new device",
-    "source": "000000000000"
+    "text": "un dispositivo nuevo",
+    "source": "3ae3e892b4b8"
   },
   "fleet.copy.explain.exit": {
-    "text": "Exit IP",
-    "source": "000000000000"
+    "text": "IP de salida",
+    "source": "cea9bb520a68"
   },
   "fleet.copy.explain.f1_html": {
-    "text": "<strong>A copy is a second container</strong> of a service that already runs on a box.",
-    "source": "000000000000"
+    "text": "<strong>Una copia es un segundo contenedor</strong> de un servicio que ya se ejecuta en un equipo.",
+    "source": "c88feb68f96b"
   },
   "fleet.copy.explain.f2_known_html": {
-    "text": "Its traffic leaves through the proxy. The provider sees <strong>one more device, on another IP</strong>.",
-    "source": "000000000000"
+    "text": "Su tráfico sale a través del proxy. El proveedor ve <strong>un dispositivo más, en otra IP</strong>.",
+    "source": "db14a7206c45"
   },
   "fleet.copy.explain.f2_unknown_html": {
-    "text": "Its traffic leaves through the proxy. The provider sees <strong>one more device</strong>. CashPilot checks that the proxy's IP is another IP only when the box knows its own IP.",
-    "source": "000000000000"
+    "text": "Su tráfico sale a través del proxy. El proveedor ve <strong>un dispositivo más</strong>. CashPilot comprueba que la IP del proxy es otra IP solo cuando el equipo conoce su propia IP.",
+    "source": "faaecc45152b"
   },
   "fleet.copy.explain.f3_html": {
-    "text": "<strong>The original does not change.</strong> It keeps running on the box's own line.",
-    "source": "000000000000"
+    "text": "<strong>El original no cambia.</strong> Sigue ejecutándose en la línea propia del equipo.",
+    "source": "a4abd9eb9e73"
   },
   "fleet.copy.explain.f4_html": {
-    "text": "If the proxy stops working, the copy loses its connection. <strong>It never leaves through the box's own line.</strong>",
-    "source": "000000000000"
+    "text": "Si el proxy deja de funcionar, la copia pierde la conexión. <strong>Nunca sale por la línea propia del equipo.</strong>",
+    "source": "5b637280e53a"
   },
   "fleet.copy.explain.f5": {
-    "text": "Some services cannot run behind a proxy, and some providers forbid one. CashPilot refuses the first kind, and asks you to accept the risk of the second.",
-    "source": "000000000000"
+    "text": "Algunos servicios no pueden ejecutarse detrás de un proxy, y algunos proveedores lo prohíben. CashPilot rechaza los primeros y te pide que aceptes el riesgo de los segundos.",
+    "source": "ab20fe2b2392"
   },
   "fleet.copy.explain.hide": {
-    "text": "Hide",
-    "source": "000000000000"
+    "text": "Ocultar",
+    "source": "ac20a57bfde0"
   },
   "fleet.copy.explain.original": {
     "text": "Original",
-    "source": "000000000000"
+    "source": "88d759ea02ce"
   },
   "fleet.copy.explain.own_ip": {
-    "text": "own IP of {box}",
-    "source": "000000000000"
+    "text": "IP propia de {box}",
+    "source": "59fa7ea1a27e"
   },
   "fleet.copy.explain.own_line": {
-    "text": "own line of {box}",
-    "source": "000000000000"
+    "text": "línea propia de {box}",
+    "source": "ec4887b54adc"
   },
   "fleet.copy.explain.proxy_ip": {
-    "text": "the proxy's IP",
-    "source": "000000000000"
+    "text": "la IP del proxy",
+    "source": "030483acb8a5"
   },
   "fleet.copy.explain.same_service": {
-    "text": "the same service",
-    "source": "000000000000"
+    "text": "el mismo servicio",
+    "source": "05494284c18e"
   },
   "fleet.copy.explain.sees": {
-    "text": "Provider sees",
-    "source": "000000000000"
+    "text": "El proveedor ve",
+    "source": "a31c34bbeaac"
   },
   "fleet.copy.explain.service": {
-    "text": "Service",
-    "source": "000000000000"
+    "text": "Servicio",
+    "source": "d677190e0a99"
   },
   "fleet.copy.explain.show": {
-    "text": "What is a copy?",
-    "source": "000000000000"
+    "text": "¿Qué es una copia?",
+    "source": "ca79880b844d"
   },
   "fleet.copy.explain.through": {
-    "text": "Leaves through",
-    "source": "000000000000"
+    "text": "Sale a través de",
+    "source": "cb950d968174"
   },
   "fleet.copy.explain.title": {
-    "text": "What is a copy?",
-    "source": "000000000000"
+    "text": "¿Qué es una copia?",
+    "source": "ca79880b844d"
   },
   "fleet.copy.explain.your_ip": {
-    "text": "your box's own IP",
-    "source": "000000000000"
+    "text": "la IP propia de tu equipo",
+    "source": "cf8b9ae280d9"
   },
   "fleet.copy.explain.your_line": {
-    "text": "your box's own line",
-    "source": "000000000000"
+    "text": "la línea propia de tu equipo",
+    "source": "9761b1329204"
   },
   "fleet.copy.fact.device": {
-    "text": "a new device",
-    "source": "000000000000"
+    "text": "un dispositivo nuevo",
+    "source": "3ae3e892b4b8"
   },
   "fleet.copy.fact.device_other_ip": {
-    "text": "a new device, on another IP",
-    "source": "000000000000"
+    "text": "un dispositivo nuevo, en otra IP",
+    "source": "bd354de5f8d8"
   },
   "fleet.copy.fact.device_unknown_ip": {
-    "text": "a new device. This box does not know its own IP, so CashPilot cannot check that the proxy's IP is another one.",
-    "source": "000000000000"
+    "text": "un dispositivo nuevo. Este equipo no conoce su propia IP, así que CashPilot no puede comprobar que la IP del proxy sea otra.",
+    "source": "d7dcbe63787e"
   },
   "fleet.copy.fact.leaves": {
-    "text": "Leaves from",
-    "source": "000000000000"
+    "text": "Sale desde",
+    "source": "031baf3efa68"
   },
   "fleet.copy.fact.original": {
-    "text": "The original",
-    "source": "000000000000"
+    "text": "El original",
+    "source": "a1cd235562cf"
   },
   "fleet.copy.fact.original_stays": {
-    "text": "keeps running on the own line of {box}",
-    "source": "000000000000"
+    "text": "sigue ejecutándose en la línea propia de {box}",
+    "source": "3dea829287a3"
   },
   "fleet.copy.fact.rotating": {
-    "text": "a new exit IP for each connection (rotating)",
-    "source": "000000000000"
+    "text": "una IP de salida nueva para cada conexión (rotativa)",
+    "source": "75fafedadbc7"
   },
   "fleet.copy.fact.sees": {
-    "text": "Provider sees",
-    "source": "000000000000"
+    "text": "El proveedor ve",
+    "source": "a31c34bbeaac"
   },
   "fleet.copy.fact.their_line": {
-    "text": "(the own line of {box})",
-    "source": "000000000000"
+    "text": "(la línea propia de {box})",
+    "source": "0b6b7ad288dd"
   },
   "fleet.copy.fact.unseen": {
-    "text": "the proxy's exit, not seen yet. Press Test on the proxy to see it.",
-    "source": "000000000000"
+    "text": "la salida del proxy, todavía no vista. Pulsa Probar en el proxy para verla.",
+    "source": "eb19ee958ac5"
   },
   "fleet.copy.group.has_copy": {
-    "text": "Has a copy through this proxy",
-    "source": "000000000000"
+    "text": "Tiene una copia a través de este proxy",
+    "source": "839a9c79fdec"
   },
   "fleet.copy.group.new": {
-    "text": "No copy through this proxy yet",
-    "source": "000000000000"
+    "text": "Todavía sin copia a través de este proxy",
+    "source": "86dd2f61e222"
   },
   "fleet.copy.has_copy": {
-    "text": "{name} already has a copy through this proxy on {box}.",
-    "source": "000000000000"
+    "text": "{name} ya tiene una copia a través de este proxy en {box}.",
+    "source": "3b17eee8cca7"
   },
   "fleet.copy.has_copy_says": {
-    "text": "Run deploys that copy again with the current settings of {name} on {box}. It keeps its device names, and it does not add a second copy. To stop or remove it, use its row in the list above.",
-    "source": "000000000000"
+    "text": "Ejecutar vuelve a desplegar esa copia con la configuración actual de {name} en {box}. Conserva sus nombres de dispositivo y no añade una segunda copia. Para detenerla o quitarla, usa su fila en la lista de arriba.",
+    "source": "2073d4b54a15"
   },
   "fleet.copy.ip_in_use": {
-    "text": "{name} already leaves from {exit}: {list}.",
-    "source": "000000000000"
+    "text": "{name} ya sale desde {exit}: {list}.",
+    "source": "3a6c35650732"
   },
   "fleet.copy.ip_in_use_one": {
-    "text": "Its provider allows one device per IP, so this copy earns nothing there.",
-    "source": "000000000000"
+    "text": "Su proveedor permite un dispositivo por IP, así que esta copia no gana nada ahí.",
+    "source": "53d82092d4b4"
   },
   "fleet.copy.ip_in_use_share": {
-    "text": "Copies on one IP share its bandwidth, and the provider may limit devices per IP.",
-    "source": "000000000000"
+    "text": "Las copias en una misma IP comparten su ancho de banda, y el proveedor puede limitar los dispositivos por IP.",
+    "source": "c0e607995ef5"
   },
   "fleet.copy.lead": {
-    "text": "Pick a box, a service that runs on it and a proxy. CashPilot checks the service before you run the copy.",
-    "source": "000000000000"
+    "text": "Elige un equipo, un servicio que se ejecute en él y un proxy. CashPilot comprueba el servicio antes de que ejecutes la copia.",
+    "source": "810921ce8f5a"
   },
   "fleet.copy.need_proxy": {
-    "text": "Add a proxy first. Then you can run a copy through it.",
-    "source": "000000000000"
+    "text": "Primero añade un proxy. Después podrás ejecutar una copia a través de él.",
+    "source": "fa1ec1e6c8c1"
   },
   "fleet.copy.needs_failed": {
     "text": "CashPilot no pudo leer lo que este servicio necesita detrás de este proxy ({error}). La copia no puede ejecutarse hasta que CashPilot pueda leerlo.",
@@ -7228,28 +7228,28 @@
     "source": "58c9c9007908"
   },
   "fleet.copy.no_box_hint": {
-    "text": "Update the worker on a box with Docker. A phone cannot run copies.",
-    "source": "000000000000"
+    "text": "Actualiza el worker en un equipo con Docker. Un teléfono no puede ejecutar copias.",
+    "source": "3229889fa7a5"
   },
   "fleet.copy.no_service": {
-    "text": "Nothing is deployed on this box yet",
-    "source": "000000000000"
+    "text": "Todavía no hay nada desplegado en este equipo",
+    "source": "4669a778ebcc"
   },
   "fleet.copy.no_service_hint": {
-    "text": "Deploy a service on this box first. A copy uses the settings of that service.",
-    "source": "000000000000"
+    "text": "Primero despliega un servicio en este equipo. Una copia usa la configuración de ese servicio.",
+    "source": "13f98d2d32a4"
   },
   "fleet.copy.no_tick": {
-    "text": "It needs no tick.",
-    "source": "000000000000"
+    "text": "No hace falta marcar ninguna casilla.",
+    "source": "d73868606d7d"
   },
   "fleet.copy.ok": {
-    "text": "{name} can run through this proxy.",
-    "source": "000000000000"
+    "text": "{name} puede ejecutarse a través de este proxy.",
+    "source": "662f5e6bcb55"
   },
   "fleet.copy.only_deployed": {
-    "text": "The list holds only the services deployed on {box}. A service that uses the host's network, publishes ports, keeps data in a host folder or needs a GPU cannot run through a proxy.",
-    "source": "000000000000"
+    "text": "La lista solo incluye los servicios desplegados en {box}. Un servicio que usa la red del host, publica puertos, guarda datos en una carpeta del host o necesita una GPU no puede ejecutarse a través de un proxy.",
+    "source": "c9c51904cb2e"
   },
   "fleet.copy.own_volume": {
     "text": "Esta copia recibe sus propios volúmenes de datos ({names}). El proveedor ve un dispositivo nuevo, no el original.",
@@ -7280,8 +7280,8 @@
     "source": "234f590bb87e"
   },
   "fleet.copy.risks": {
-    "text": "{n, plural, =1 {{name} can run through this proxy after you accept one risk.} other {{name} can run through this proxy after you accept # risks.}}",
-    "source": "000000000000"
+    "text": "{n, plural, =1 {{name} puede ejecutarse a través de este proxy después de que aceptes un riesgo.} one {{name} puede ejecutarse a través de este proxy después de que aceptes # riesgo.} many {{name} puede ejecutarse a través de este proxy después de que aceptes # riesgos.} other {{name} puede ejecutarse a través de este proxy después de que aceptes # riesgos.}}",
+    "source": "231579c1da77"
   },
   "fleet.copy.run": {
     "text": "Ejecutar la copia",
@@ -7300,36 +7300,36 @@
     "source": "a435a27115f1"
   },
   "fleet.copy.state.failed": {
-    "text": "failed",
-    "source": "000000000000"
+    "text": "fallida",
+    "source": "5d28a90f4498"
   },
   "fleet.copy.state.missing": {
-    "text": "missing",
-    "source": "000000000000"
+    "text": "no encontrada",
+    "source": "ffa63583dfa6"
   },
   "fleet.copy.state.no_report": {
-    "text": "no report",
-    "source": "000000000000"
+    "text": "sin informe",
+    "source": "60183dd7b790"
   },
   "fleet.copy.state.restarting": {
-    "text": "restarting",
-    "source": "000000000000"
+    "text": "reiniciándose",
+    "source": "818c2a4a201e"
   },
   "fleet.copy.state.running": {
-    "text": "running",
-    "source": "000000000000"
+    "text": "en ejecución",
+    "source": "c071cf5f5ed6"
   },
   "fleet.copy.state.stopped": {
-    "text": "stopped",
-    "source": "000000000000"
+    "text": "detenida",
+    "source": "8322e87d2458"
   },
   "fleet.copy.the_proxy": {
     "text": "el proxy",
     "source": "2222a14b9d92"
   },
   "fleet.copy.ticks_left": {
-    "text": "{n, plural, one {Tick # more line to run the copy.} other {Tick # more lines to run the copy.}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {Marca # línea más para ejecutar la copia.} many {Marca # líneas más para ejecutar la copia.} other {Marca # líneas más para ejecutar la copia.}}",
+    "source": "db62c3bf5774"
   },
   "fleet.copy.title": {
     "text": "Ejecutar una copia a través de un proxy",
@@ -7340,48 +7340,48 @@
     "source": "42fd16164cb9"
   },
   "fleet.copy.warning_no_block": {
-    "text": "You can still run it. The warning does not block.",
-    "source": "000000000000"
+    "text": "Aun así puedes ejecutarla. La advertencia no la bloquea.",
+    "source": "3584e158bc13"
   },
   "fleet.copy.why.cap_holds": {
-    "text": "Stopped by the traffic cap. Press Reset to start it again.",
-    "source": "000000000000"
+    "text": "Detenida por el límite de tráfico. Pulsa Restablecer para iniciarla de nuevo.",
+    "source": "9722a6188a91"
   },
   "fleet.copy.why.cap_lifted": {
-    "text": "The traffic cap stopped it. Start it to earn again.",
-    "source": "000000000000"
+    "text": "El límite de tráfico la detuvo. Iníciala para volver a ganar.",
+    "source": "6a888c55c731"
   },
   "fleet.copy.why.exit_unseen": {
-    "text": "Exit not seen yet. CashPilot groups it by IP once it sees the exit.",
-    "source": "000000000000"
+    "text": "Aún no se ha visto la salida. CashPilot la agrupa por IP en cuanto ve la salida.",
+    "source": "51249c5c07fe"
   },
   "fleet.copy.why.failed": {
-    "text": "Docker marks its container as dead.",
-    "source": "000000000000"
+    "text": "Docker marca su contenedor como muerto.",
+    "source": "9bee946d0808"
   },
   "fleet.copy.why.missing": {
-    "text": "{box} reports no container for it.",
-    "source": "000000000000"
+    "text": "{box} no informa de ningún contenedor para ella.",
+    "source": "618aa787fca5"
   },
   "fleet.copy.why.no_report": {
-    "text": "{box} sent no state for it.",
-    "source": "000000000000"
+    "text": "{box} no envió ningún estado para ella.",
+    "source": "e580f2ed5638"
   },
   "fleet.copy.why.other_exit": {
-    "text": "It leaves from {exit}, not from the proxy's last tested exit.",
-    "source": "000000000000"
+    "text": "Sale desde {exit}, no desde la última salida probada del proxy.",
+    "source": "06b62e0bd0bd"
   },
   "fleet.copy.why.restarting": {
-    "text": "Its container keeps restarting.",
-    "source": "000000000000"
+    "text": "Su contenedor se reinicia una y otra vez.",
+    "source": "049358989490"
   },
   "fleet.copy.why.stopped": {
-    "text": "Not running, so it does not earn. Start it to earn again.",
-    "source": "000000000000"
+    "text": "No se está ejecutando, así que no gana. Iníciala para volver a ganar.",
+    "source": "382dcf8666a8"
   },
   "fleet.copy.why.tunnel_down": {
-    "text": "The tunnel of this proxy on {box} is not running.",
-    "source": "000000000000"
+    "text": "El túnel de este proxy en {box} no se está ejecutando.",
+    "source": "b65f7f01f50b"
   },
   "fleet.copy.withdraw": {
     "text": "Quitar",
@@ -7392,8 +7392,8 @@
     "source": "36f9d8d2c7c0"
   },
   "fleet.costs.already_saved": {
-    "text": "The electricity tariff changed in another tab. The current settings are shown here.",
-    "source": "000000000000"
+    "text": "La tarifa de electricidad cambió en otra pestaña. Aquí se muestran los ajustes actuales.",
+    "source": "18f78afba262"
   },
   "fleet.costs.bad_price": {
     "text": "Eso no es un precio por kWh",
@@ -7404,8 +7404,8 @@
     "source": "3ac1a9ec4fa7"
   },
   "fleet.costs.currency_saved": {
-    "text": "Currency saved. Enter a price per kWh to count electricity.",
-    "source": "000000000000"
+    "text": "Moneda guardada. Introduce un precio por kWh para contar la electricidad.",
+    "source": "9f0314323b11"
   },
   "fleet.costs.enter_price": {
     "text": "Introduce primero tu precio por kWh",
@@ -7420,16 +7420,16 @@
     "source": "d329e6fcb482"
   },
   "fleet.costs.price_cleared": {
-    "text": "Price removed, so electricity is no longer counted. Currency saved.",
-    "source": "000000000000"
+    "text": "Precio eliminado, así que la electricidad ya no se cuenta. Moneda guardada.",
+    "source": "2a670a269a41"
   },
   "fleet.costs.saved": {
     "text": "Precio de la electricidad guardado",
     "source": "0e25998ce544"
   },
   "fleet.costs.tariff_changed_draft": {
-    "text": "The electricity tariff changed in another tab. Your draft is still here.",
-    "source": "000000000000"
+    "text": "La tarifa de electricidad cambió en otra pestaña. Tu borrador sigue aquí.",
+    "source": "eb9d2bc0c1bd"
   },
   "fleet.costs.title": {
     "text": "Costes de funcionamiento",
@@ -7456,48 +7456,48 @@
     "source": "e3babf7e15ab"
   },
   "fleet.econ.by_machine": {
-    "text": "By machine, per month",
-    "source": "000000000000"
+    "text": "Por máquina, al mes",
+    "source": "72cdf92e0547"
   },
   "fleet.econ.col.earned": {
-    "text": "Earned",
-    "source": "000000000000"
+    "text": "Ganado",
+    "source": "63e39794f7d5"
   },
   "fleet.econ.col.electricity": {
-    "text": "Electricity",
-    "source": "000000000000"
+    "text": "Electricidad",
+    "source": "a8b41baa4cf7"
   },
   "fleet.econ.col.heat": {
-    "text": "Heat",
-    "source": "000000000000"
+    "text": "Calor",
+    "source": "ee2556352ebb"
   },
   "fleet.econ.col.machine": {
-    "text": "Machine",
-    "source": "000000000000"
+    "text": "Máquina",
+    "source": "8f1cc42d7c1c"
   },
   "fleet.econ.col.net": {
-    "text": "Net",
-    "source": "000000000000"
+    "text": "Neto",
+    "source": "660fb2c41d02"
   },
   "fleet.econ.col.power": {
-    "text": "Power draw",
-    "source": "000000000000"
+    "text": "Consumo",
+    "source": "7be0fa9cd5a0"
   },
   "fleet.econ.col.service": {
-    "text": "Service",
-    "source": "000000000000"
+    "text": "Servicio",
+    "source": "d677190e0a99"
   },
   "fleet.econ.cost_rent_no_power_tip": {
-    "text": "rent per month, without the electricity, which CashPilot cannot price yet",
-    "source": "000000000000"
+    "text": "alquiler al mes, sin la electricidad, a la que CashPilot aún no puede poner precio",
+    "source": "656501d6986f"
   },
   "fleet.econ.cost_rent_only_tip": {
-    "text": "rent per month",
-    "source": "000000000000"
+    "text": "alquiler al mes",
+    "source": "326221605c45"
   },
   "fleet.econ.cost_rent_tip": {
-    "text": "rent plus estimated electricity per month",
-    "source": "000000000000"
+    "text": "alquiler más electricidad estimada al mes",
+    "source": "9e3ee27abd9f"
   },
   "fleet.econ.cost_tip": {
     "text": "electricidad estimada al mes",
@@ -7512,8 +7512,8 @@
     "source": "1b898017150b"
   },
   "fleet.econ.earn_more": {
-    "text": "{n} of {total} earn more than their electricity",
-    "source": "000000000000"
+    "text": "{n} de {total} ganan más que lo que cuesta su electricidad",
+    "source": "6b728b92bd1d"
   },
   "fleet.econ.gross": {
     "text": "Ganancias brutas al mes",
@@ -7524,28 +7524,28 @@
     "source": "128e6553f3a2"
   },
   "fleet.econ.incl_heat": {
-    "text": "incl. heat +{money}",
-    "source": "000000000000"
+    "text": "incl. calor +{money}",
+    "source": "919e3551960c"
   },
   "fleet.econ.incl_rent": {
-    "text": "incl. rent {money}",
-    "source": "000000000000"
+    "text": "incl. alquiler {money}",
+    "source": "be515451e8cf"
   },
   "fleet.econ.miner_hint": {
     "text": "Usa las lecturas de los mineros de arriba como punto de partida. Introduce el consumo total en el enchufe de los mineros que usan esta cuenta del pool.",
     "source": "f5e8228357ca"
   },
   "fleet.econ.needs_price": {
-    "text": "needs a price",
-    "source": "000000000000"
+    "text": "necesita un precio",
+    "source": "e7acf37685c9"
   },
   "fleet.econ.net_before_power": {
-    "text": "before electricity",
-    "source": "000000000000"
+    "text": "antes de electricidad",
+    "source": "594b2bdd8e35"
   },
   "fleet.econ.net_before_power_tip": {
-    "text": "net per month before electricity, which CashPilot cannot price yet",
-    "source": "000000000000"
+    "text": "neto al mes antes de electricidad, a la que CashPilot aún no puede poner precio",
+    "source": "7802a32ef8e6"
   },
   "fleet.econ.net_tip": {
     "text": "neto al mes",
@@ -7556,28 +7556,28 @@
     "source": "18bcb4bc50a1"
   },
   "fleet.econ.not_billed": {
-    "text": "not billed",
-    "source": "000000000000"
+    "text": "no facturado",
+    "source": "ec0aba9801b6"
   },
   "fleet.econ.per_service": {
     "text": "Por servicio, donde se puede atribuir el coste",
     "source": "c9eb400e6d1e"
   },
   "fleet.econ.power_note": {
-    "text": "CashPilot needs the power draw of a machine to show its electricity cost. Set in Boxes opens the watts field of that machine in the Boxes table.",
-    "source": "000000000000"
+    "text": "CashPilot necesita el consumo de una máquina para mostrar su coste de electricidad. Configurar en Equipos abre el campo de vatios de esa máquina en la tabla Equipos.",
+    "source": "4802073de15a"
   },
   "fleet.econ.set_in_boxes": {
-    "text": "Set in Boxes",
-    "source": "000000000000"
+    "text": "Configurar en Equipos",
+    "source": "e510cee0932d"
   },
   "fleet.econ.set_in_boxes_label": {
-    "text": "Set the power draw of {machine} in the Boxes table",
-    "source": "000000000000"
+    "text": "Configura el consumo de {machine} en la tabla Equipos",
+    "source": "1a29b884c8df"
   },
   "fleet.econ.sorted_by_net": {
-    "text": "Sorted by net, highest first. Each figure is an estimate of the service's share of its machine's power.",
-    "source": "000000000000"
+    "text": "Ordenado por neto, de mayor a menor. Cada cifra es una estimación de la parte del consumo de su máquina que corresponde al servicio.",
+    "source": "10b5f508d658"
   },
   "fleet.econ.unknown": {
     "text": "Se desconoce el coste de electricidad de {n, plural, one {# servicio} other {# servicios}}.",
@@ -7852,8 +7852,8 @@
     "source": "aef22b996064"
   },
   "fleet.heat.short_none": {
-    "text": "None",
-    "source": "000000000000"
+    "text": "Ninguno",
+    "source": "dc937b598926"
   },
   "fleet.heat.source.fuel": {
     "text": "Gas, gasóleo u otro combustible",
@@ -7872,8 +7872,8 @@
     "source": "4d12e095953c"
   },
   "fleet.heat.toggle_label": {
-    "text": "Heat of {machine}: {source}",
-    "source": "000000000000"
+    "text": "Calor de {machine}: {source}",
+    "source": "c1a7a3863c2b"
   },
   "fleet.how_it_works": {
     "text": "Cómo funciona",
@@ -8152,8 +8152,8 @@
     "source": "451e2b719061"
   },
   "fleet.proxies.load_failed": {
-    "text": "Could not load the proxies: {error}",
-    "source": "000000000000"
+    "text": "No se pudieron cargar los proxies: {error}",
+    "source": "510a5f0c157e"
   },
   "fleet.proxies.loading": {
     "text": "Cargando proxies",
@@ -8169,31 +8169,31 @@
   },
   "fleet.proxy.action_label": {
     "text": "{action} {proxy}",
-    "source": "000000000000"
+    "source": "96a0adc962c2"
   },
   "fleet.proxy.add": {
     "text": "Añadir un proxy",
     "source": "ceb16986afa3"
   },
   "fleet.proxy.add_button": {
-    "text": "+ Add a proxy",
-    "source": "000000000000"
+    "text": "+ Añadir un proxy",
+    "source": "3bebf291a809"
   },
   "fleet.proxy.add_copy_capped": {
-    "text": "The traffic cap holds. Press Reset first.",
-    "source": "000000000000"
+    "text": "El límite de tráfico sigue activo. Pulsa Restablecer primero.",
+    "source": "c2ecad8d9641"
   },
   "fleet.proxy.add_copy_here": {
-    "text": "+ Add a copy through this proxy",
-    "source": "000000000000"
+    "text": "+ Añadir una copia a través de este proxy",
+    "source": "019d46b96c66"
   },
   "fleet.proxy.authkey": {
     "text": "Clave de autenticación (reutilizable, efímera, con etiqueta)",
     "source": "750f57fa1bc3"
   },
   "fleet.proxy.authkey_stored": {
-    "text": "An auth key is stored.",
-    "source": "000000000000"
+    "text": "Hay una clave de autenticación guardada.",
+    "source": "1929dfaf49ef"
   },
   "fleet.proxy.box_n": {
     "text": "equipo {id}",
@@ -8224,20 +8224,20 @@
     "source": "199cd9a19cd5"
   },
   "fleet.proxy.col.actions": {
-    "text": "Actions",
-    "source": "000000000000"
+    "text": "Acciones",
+    "source": "ff8059dc6752"
   },
   "fleet.proxy.col.box": {
-    "text": "Box",
-    "source": "000000000000"
+    "text": "Equipo",
+    "source": "512fd3c6042c"
   },
   "fleet.proxy.col.copy": {
-    "text": "Copy ({n})",
-    "source": "000000000000"
+    "text": "Copia ({n})",
+    "source": "fb1b9f706671"
   },
   "fleet.proxy.col.state": {
-    "text": "State",
-    "source": "000000000000"
+    "text": "Estado",
+    "source": "a3b50c476732"
   },
   "fleet.proxy.default_box": {
     "text": "el equipo predeterminado",
@@ -8260,16 +8260,16 @@
     "source": "2313fe21ea84"
   },
   "fleet.proxy.empty_text": {
-    "text": "Add a proxy, then run a copy of a service through it.",
-    "source": "000000000000"
+    "text": "Añade un proxy y luego ejecuta a través de él una copia de un servicio.",
+    "source": "dcf8be314c64"
   },
   "fleet.proxy.empty_title": {
-    "text": "No proxies yet.",
-    "source": "000000000000"
+    "text": "Aún no hay proxies.",
+    "source": "a3bc17fed0f6"
   },
   "fleet.proxy.exit_seen_label": {
-    "text": "Exit IP providers see",
-    "source": "000000000000"
+    "text": "IP de salida que ven los proveedores",
+    "source": "6eb331042a3f"
   },
   "fleet.proxy.exitnode": {
     "text": "Exit node",
@@ -8280,124 +8280,124 @@
     "source": "3115067513da"
   },
   "fleet.proxy.exits.and_line": {
-    "text": "and the own line of {box}",
-    "source": "000000000000"
+    "text": "y la conexión propia de {box}",
+    "source": "d884b1cc1674"
   },
   "fleet.proxy.exits.copies_on": {
-    "text": "{n, plural, one {# copy on {box}: {list}} other {# copies on {box}: {list}}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# copia en {box}: {list}} many {# copias en {box}: {list}} other {# copias en {box}: {list}}}",
+    "source": "f3320d319a43"
   },
   "fleet.proxy.exits.ip": {
-    "text": "Exit IP",
-    "source": "000000000000"
+    "text": "IP de salida",
+    "source": "cea9bb520a68"
   },
   "fleet.proxy.exits.means": {
-    "text": "What it means",
-    "source": "000000000000"
+    "text": "Qué significa",
+    "source": "eed88f3aa1ed"
   },
   "fleet.proxy.exits.ok": {
-    "text": "{n, plural, =1 {One service leaves from this IP, so no provider sees two of its own devices here.} other {# different services leave from this IP, so no provider sees two of its own devices here. They share the bandwidth of this IP.}}",
-    "source": "000000000000"
+    "text": "{n, plural, =1 {Un servicio sale desde esta IP, así que ningún proveedor ve aquí dos de sus propios dispositivos.} one {Un servicio sale desde esta IP, así que ningún proveedor ve aquí dos de sus propios dispositivos.} many {# servicios distintos salen desde esta IP, así que ningún proveedor ve aquí dos de sus propios dispositivos. Comparten el ancho de banda de esta IP.} other {# servicios distintos salen desde esta IP, así que ningún proveedor ve aquí dos de sus propios dispositivos. Comparten el ancho de banda de esta IP.}}",
+    "source": "a61fdb853fc6"
   },
   "fleet.proxy.exits.rotating": {
-    "text": "The exit IP changes with each connection, so CashPilot does not group these copies by IP.",
-    "source": "000000000000"
+    "text": "La IP de salida cambia con cada conexión, así que CashPilot no agrupa estas copias por IP.",
+    "source": "015b68b9d4eb"
   },
   "fleet.proxy.exits.rotating_ip": {
-    "text": "Rotating",
-    "source": "000000000000"
+    "text": "Rotativa",
+    "source": "bbc7ba5b5c49"
   },
   "fleet.proxy.exits.src_copy": {
-    "text": "the copy on {box}",
-    "source": "000000000000"
+    "text": "la copia en {box}",
+    "source": "d65a5c42a696"
   },
   "fleet.proxy.exits.src_line": {
-    "text": "the own line of {box}",
-    "source": "000000000000"
+    "text": "la conexión propia de {box}",
+    "source": "eab521a99352"
   },
   "fleet.proxy.exits.twice": {
-    "text": "{slug} leaves from this IP {n} times: {list}. Its provider may see one device too many here.",
-    "source": "000000000000"
+    "text": "{slug} sale desde esta IP {n} veces: {list}. Su proveedor puede ver aquí un dispositivo de más.",
+    "source": "53fa3e14d6c1"
   },
   "fleet.proxy.exits.unseen": {
-    "text": "Not grouped until CashPilot sees its exit.",
-    "source": "000000000000"
+    "text": "Sin agrupar hasta que CashPilot vea su salida.",
+    "source": "66660d460b1c"
   },
   "fleet.proxy.exits.unseen_ip": {
-    "text": "Exit not seen yet",
-    "source": "000000000000"
+    "text": "Salida aún no vista",
+    "source": "1f28ab934ce8"
   },
   "fleet.proxy.exits.who": {
-    "text": "Who leaves from it",
-    "source": "000000000000"
+    "text": "Quién sale desde ella",
+    "source": "83ad8bb74fe5"
   },
   "fleet.proxy.exits_meta": {
-    "text": "Running copies, and box lines that share an exit with a proxy",
-    "source": "000000000000"
+    "text": "Copias en ejecución y conexiones de equipos que comparten salida con un proxy",
+    "source": "25ddef7a8973"
   },
   "fleet.proxy.exits_title": {
     "text": "Copias por proxy según la IP de salida que ven los proveedores",
     "source": "610ac901db75"
   },
   "fleet.proxy.fs.connection": {
-    "text": "Connection",
-    "source": "000000000000"
+    "text": "Conexión",
+    "source": "639a40e82b9a"
   },
   "fleet.proxy.fs.proxy": {
     "text": "Proxy",
-    "source": "000000000000"
+    "source": "a68ee4167406"
   },
   "fleet.proxy.fs.traffic": {
-    "text": "Traffic",
-    "source": "000000000000"
+    "text": "Tráfico",
+    "source": "4876efb7ff7c"
   },
   "fleet.proxy.help.cap": {
-    "text": "At the stop percentage, every copy through this proxy stops. A reset, on the reset day or by hand, starts again only the copies the cap stopped.",
-    "source": "000000000000"
+    "text": "Al llegar al porcentaje de parada, se detienen todas las copias que pasan por este proxy. Un restablecimiento, el día de reinicio o a mano, vuelve a iniciar solo las copias que detuvo el límite.",
+    "source": "482c8fea9586"
   },
   "fleet.proxy.help.cap_title": {
-    "text": "Traffic cap",
-    "source": "000000000000"
+    "text": "Límite de tráfico",
+    "source": "dd9fce3738f0"
   },
   "fleet.proxy.help.net": {
-    "text": "They carry TCP only, and they are not encrypted. A service that needs UDP cannot use them.",
-    "source": "000000000000"
+    "text": "Solo transportan TCP y no están cifrados. Un servicio que necesita UDP no puede usarlos.",
+    "source": "169aaad28834"
   },
   "fleet.proxy.help.net_title": {
-    "text": "SOCKS5 and HTTP CONNECT",
-    "source": "000000000000"
+    "text": "SOCKS5 y HTTP CONNECT",
+    "source": "6e562da740af"
   },
   "fleet.proxy.help.own_box": {
-    "text": "Its exit IP is the line of that box. A service that already runs on that box gains nothing from a copy here. The Proxies list says when this is so.",
-    "source": "000000000000"
+    "text": "Su IP de salida es la conexión de ese equipo. Un servicio que ya se ejecuta en ese equipo no gana nada con una copia aquí. La lista de Proxies indica cuándo ocurre esto.",
+    "source": "fdf593df763f"
   },
   "fleet.proxy.help.own_box_title": {
-    "text": "An exit node on one of your boxes",
-    "source": "000000000000"
+    "text": "Un exit node en uno de tus equipos",
+    "source": "3e535e115c57"
   },
   "fleet.proxy.help.rotating": {
-    "text": "Tick it when the provider gives a new exit IP for each connection. CashPilot then does not group these copies by IP.",
-    "source": "000000000000"
+    "text": "Márcalo cuando el proveedor dé una IP de salida nueva para cada conexión. Así, CashPilot no agrupa estas copias por IP.",
+    "source": "3856ec4a4111"
   },
   "fleet.proxy.help.rotating_title": {
-    "text": "Rotating exit IP",
-    "source": "000000000000"
+    "text": "IP de salida rotativa",
+    "source": "fa0506c6880f"
   },
   "fleet.proxy.help.stored": {
-    "text": "CashPilot never shows a stored user or password. Leave the box empty to keep it. If you change the host or port, type it again or tick Remove.",
-    "source": "000000000000"
+    "text": "CashPilot nunca muestra un usuario ni una contraseña guardados. Deja el campo vacío para conservarlo. Si cambias el host o el puerto, vuelve a escribirlo o marca Quitar.",
+    "source": "96197a513d6a"
   },
   "fleet.proxy.help.stored_title": {
-    "text": "Stored secrets",
-    "source": "000000000000"
+    "text": "Secretos guardados",
+    "source": "5e2f430deb70"
   },
   "fleet.proxy.help.tailscale": {
-    "text": "It carries UDP too. Use an auth key that is reusable, ephemeral, pre-approved and tagged, and the exit node's 100.x address, not its name.",
-    "source": "000000000000"
+    "text": "También transporta UDP. Usa una clave de autenticación reutilizable, efímera, preaprobada y con etiqueta, y la dirección 100.x del exit node, no su nombre.",
+    "source": "fd738cf929c3"
   },
   "fleet.proxy.help.tailscale_title": {
-    "text": "Tailscale exit node",
-    "source": "000000000000"
+    "text": "Exit node de Tailscale",
+    "source": "df0992a1f2ce"
   },
   "fleet.proxy.host": {
     "text": "Host",
@@ -8416,12 +8416,12 @@
     "source": "baaddf70fb5d"
   },
   "fleet.proxy.kind_help.net": {
-    "text": "Carries TCP only. Not encrypted.",
-    "source": "000000000000"
+    "text": "Solo transporta TCP. Sin cifrar.",
+    "source": "936039bb741c"
   },
   "fleet.proxy.kind_help.tailscale": {
-    "text": "Carries TCP and UDP.",
-    "source": "000000000000"
+    "text": "Transporta TCP y UDP.",
+    "source": "36b7081eede1"
   },
   "fleet.proxy.kind_tailscale": {
     "text": "Exit node de Tailscale",
@@ -8436,8 +8436,8 @@
     "source": "09f7d6bd8335"
   },
   "fleet.proxy.meter_label": {
-    "text": "{pct}% of the cap used",
-    "source": "000000000000"
+    "text": "{pct}% del límite usado",
+    "source": "2dae572c739f"
   },
   "fleet.proxy.name": {
     "text": "Nombre",
@@ -8448,8 +8448,8 @@
     "source": "59db2115b7b0"
   },
   "fleet.proxy.no_copies": {
-    "text": "No copies yet.",
-    "source": "000000000000"
+    "text": "Aún no hay copias.",
+    "source": "35a309310a5c"
   },
   "fleet.proxy.not_tested": {
     "text": "sin probar",
@@ -8460,8 +8460,8 @@
     "source": "e7cf3ef4f17c"
   },
   "fleet.proxy.password_stored": {
-    "text": "A password is stored.",
-    "source": "000000000000"
+    "text": "Hay una contraseña guardada.",
+    "source": "52ce77a89305"
   },
   "fleet.proxy.pct": {
     "text": "Detener al (%)",
@@ -8472,8 +8472,8 @@
     "source": "72e9a59f5a1d"
   },
   "fleet.proxy.press_test": {
-    "text": "Press Test to see the exit IP.",
-    "source": "000000000000"
+    "text": "Pulsa Probar para ver la IP de salida.",
+    "source": "35636f740903"
   },
   "fleet.proxy.removing": {
     "text": "quitando…",
@@ -8508,8 +8508,8 @@
     "source": "acc337c5c300"
   },
   "fleet.proxy.same_as_line": {
-    "text": "Same IP as the own line of {box}",
-    "source": "000000000000"
+    "text": "Misma IP que la línea propia de {box}",
+    "source": "8a8edc523687"
   },
   "fleet.proxy.saved": {
     "text": "Proxy guardado",
@@ -8536,8 +8536,8 @@
     "source": "75dbc4e49942"
   },
   "fleet.proxy.test_on": {
-    "text": "Test on",
-    "source": "000000000000"
+    "text": "Probar en",
+    "source": "6adc44314823"
   },
   "fleet.proxy.tested": {
     "text": "Salida {exit} en {ms} ms",
@@ -8548,16 +8548,16 @@
     "source": "50e72a479b6e"
   },
   "fleet.proxy.traffic_label": {
-    "text": "Traffic",
-    "source": "000000000000"
+    "text": "Tráfico",
+    "source": "4876efb7ff7c"
   },
   "fleet.proxy.user": {
     "text": "Usuario",
     "source": "b512d97e7cbf"
   },
   "fleet.proxy.user_stored": {
-    "text": "A user is stored.",
-    "source": "000000000000"
+    "text": "Hay un usuario guardado.",
+    "source": "92b203a8e752"
   },
   "fleet.remove.after_desktop": {
     "text": "Se elimina de la flota aquí y deja de informar. No vuelve a unirse por sí solo: en ese ordenador, abre Ajustes, elige Ejecutarlo todo aquí y luego Unirme a mi CashPilot.",
@@ -8588,8 +8588,8 @@
     "source": "78ab2bf32d34"
   },
   "fleet.row.bad_rent": {
-    "text": "That is not a monthly rent",
-    "source": "000000000000"
+    "text": "Eso no es un alquiler mensual",
+    "source": "5911b76e1cd4"
   },
   "fleet.row.bad_watts": {
     "text": "Eso no es una potencia en vatios",
@@ -8644,16 +8644,16 @@
     "source": "c08431714df2"
   },
   "fleet.row.rent_label": {
-    "text": "Rent per month",
-    "source": "000000000000"
+    "text": "Alquiler por mes",
+    "source": "5331264535ca"
   },
   "fleet.row.rent_tip": {
-    "text": "What you pay each month to rent this machine, such as a VPS, in the currency shown beside the field. The rent is saved with that currency. CashPilot takes the rent off what the machine earns.",
-    "source": "000000000000"
+    "text": "Lo que pagas cada mes por alquilar este equipo, como un VPS, en la moneda que se muestra junto al campo. El alquiler se guarda con esa moneda. CashPilot resta el alquiler de lo que gana el equipo.",
+    "source": "efe1a9cc9b3b"
   },
   "fleet.row.rent_unit": {
-    "text": "{currency} a month",
-    "source": "000000000000"
+    "text": "{currency} al mes",
+    "source": "a61466324010"
   },
   "fleet.row.save": {
     "text": "guardar",
@@ -9500,8 +9500,8 @@
     "source": "845f15559082"
   },
   "layers.load_failed": {
-    "text": "The security layers could not be loaded.",
-    "source": "000000000000"
+    "text": "No se pudieron cargar las capas de seguridad.",
+    "source": "3e70bcb7c819"
   },
   "layers.off": {
     "text": "desactivado",
@@ -9688,8 +9688,8 @@
     "source": "4b14e20712f4"
   },
   "machine_economics.fleet_total_rent": {
-    "text": "Across {n, plural, one {# machine} other {# machines}}: about {gross} earned against {cost} of running costs, {rent} of it rent{heat, select, none {} other {, with {heat} of heat credited}}.",
-    "source": "000000000000"
+    "text": "En {n, plural, one {# equipo} many {# equipos} other {# equipos}}: unos {gross} ganados frente a {cost} de gastos de funcionamiento, {rent} de ellos en alquiler{heat, select, none {} other {, con {heat} de calor a favor}}.",
+    "source": "f0208e226477"
   },
   "machine_economics.heat_assumption": {
     "text": "Supone que todo su calor sustituye a la calefacción que, de otro modo, pagarías durante esos meses.",
@@ -9712,28 +9712,28 @@
     "source": "94de10b3e3b4"
   },
   "machine_economics.rent_earns_against": {
-    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}.",
-    "source": "000000000000"
+    "text": "{name} gana unos {gross} al mes{heat, select, none {} other {, su calor vale unos {heat},}} frente a {rent} de alquiler{power, select, none {} other { y aproximadamente {power} de electricidad}}.",
+    "source": "4ec9f6e29ab0"
   },
   "machine_economics.rent_losing_money": {
-    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}, roughly {net} a month out of pocket. {dedicated, select, yes {Since this machine runs only these services, ending the rental would save that.} other {If it does other work for you, count that before you decide.}}",
-    "source": "000000000000"
+    "text": "{name} gana unos {gross} al mes{heat, select, none {} other {, su calor vale unos {heat},}} frente a {rent} de alquiler{power, select, none {} other { y aproximadamente {power} de electricidad}}: aproximadamente {net} al mes de tu bolsillo. {dedicated, select, yes {Como este equipo solo ejecuta estos servicios, dejar de alquilarlo te ahorraría eso.} other {Si hace otro trabajo para ti, tenlo en cuenta antes de decidir.}}",
+    "source": "706fc276beb2"
   },
   "machine_economics.rent_marginal": {
-    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}. That is close enough to break-even that the figures cannot really tell them apart.",
-    "source": "000000000000"
+    "text": "{name} gana unos {gross} al mes{heat, select, none {} other {, su calor vale unos {heat},}} frente a {rent} de alquiler{power, select, none {} other { y aproximadamente {power} de electricidad}}. Está tan cerca del punto de equilibrio que las cifras no permiten distinguirlos de verdad.",
+    "source": "89958a26420b"
   },
   "machine_economics.rent_no_earnings_read": {
-    "text": "{name} costs {rent} a month in rent{power, select, none {} unknown {, plus electricity that CashPilot cannot price yet} other { and roughly {power} of electricity}}. CashPilot has not read what it earns yet, so it cannot weigh the two.",
-    "source": "000000000000"
+    "text": "{name} cuesta {rent} al mes de alquiler{power, select, none {} unknown {, más una electricidad a la que CashPilot aún no puede ponerle precio} other { y aproximadamente {power} de electricidad}}. CashPilot aún no ha leído lo que gana, así que no puede comparar ambas cosas.",
+    "source": "1352c6c9c741"
   },
   "machine_economics.rent_no_rate": {
-    "text": "{name} has a rent set, but no exchange rate to USD is available right now, so CashPilot cannot weigh the rent against what the machine earns.",
-    "source": "000000000000"
+    "text": "{name} tiene un alquiler configurado, pero ahora mismo no hay ningún tipo de cambio a USD disponible, así que CashPilot no puede comparar el alquiler con lo que gana el equipo.",
+    "source": "fec3c1fd3a55"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} earns about {gross} a month against {rent} of rent. Without {missing, select, price {your electricity price} other {this machine's power draw}}, CashPilot cannot add the electricity. {losing, select, yes {The rent alone already costs {net} a month more than it earns.} other {So it cannot say yet whether the machine pays for itself.}}",
-    "source": "000000000000"
+    "text": "{name} gana unos {gross} al mes frente a {rent} de alquiler. Sin {missing, select, price {el precio de tu electricidad} other {el consumo eléctrico de este equipo}}, CashPilot no puede sumar la electricidad. {losing, select, yes {Solo el alquiler ya cuesta {net} al mes más de lo que gana.} other {Así que aún no puede decir si el equipo se paga solo.}}",
+    "source": "844929385066"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "En espera antes de reintentar, tras un fallo reciente de este endpoint.",
@@ -9836,20 +9836,20 @@
     "source": "a87a10746d7b"
   },
   "obligations.push.closes": {
-    "text": "It closes on {day} {month} {year} at an hour the provider does not state, so the day before is the last safe day.",
-    "source": "000000000000"
+    "text": "Cierra el {day} de {month} de {year} a una hora que el proveedor no indica, así que el día anterior es el último día seguro.",
+    "source": "e33382305835"
   },
   "obligations.push.closing": {
-    "text": "CashPilot: {name}, {action, select, claim {claim} withdraw {withdraw} keep-active {keep it active} renew {renew the credential} other {{action}}} now if you still can, it closes today",
-    "source": "000000000000"
+    "text": "CashPilot: {name}, {action, select, claim {reclama} withdraw {retira} keep-active {mantenlo activo} renew {renueva la credencial} other {{action}}} ahora si aún puedes, cierra hoy",
+    "source": "171355453f33"
   },
   "obligations.push.due_by": {
     "text": "Fecha límite: {due}.",
     "source": "1acfc6a7be5e"
   },
   "obligations.push.may_be_closed": {
-    "text": "The provider does not say at what hour, so it may already be closed.",
-    "source": "000000000000"
+    "text": "El proveedor no indica a qué hora, así que puede que ya esté cerrado.",
+    "source": "8b698d0c2563"
   },
   "obligations.push.overdue": {
     "text": "CashPilot: {name}, {action, select, claim {reclama} withdraw {retira} keep-active {mantenlo activo} renew {renueva la credencial} other {{action}}} ya, el plazo ha vencido",
@@ -10648,24 +10648,24 @@
     "source": "713d0d61b762"
   },
   "reminders.tax.closed": {
-    "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
-    "source": "000000000000"
+    "text": "Descarga la exportación de ingresos de {year} para tus impuestos antes del 1 de febrero. Después, CashPilot empieza a borrar las primeras lecturas de {year}.",
+    "source": "a002e412c5a1"
   },
   "reminders.tax.closing": {
-    "text": "{year} ends on 31 December. In January, download its income export for your taxes. CashPilot starts deleting the first readings of {year} in February.",
-    "source": "000000000000"
+    "text": "{year} termina el 31 de diciembre. En enero, descarga su exportación de ingresos para tus impuestos. CashPilot empieza a borrar las primeras lecturas de {year} en febrero.",
+    "source": "eb6c585cbeb9"
   },
   "reminders.tax.push_title": {
-    "text": "CashPilot: download your {year} income export",
-    "source": "000000000000"
+    "text": "CashPilot: descarga tu exportación de ingresos de {year}",
+    "source": "a3f767b6ece8"
   },
   "secure_vm.add_intro": {
     "text": "Ejecuta las apps de ingresos dentro de una VM con barrera en este host. Ejecuta esto en el host como root. Te pide la clave de tu flota y antes te muestra lo que va a hacer.",
     "source": "feb047d466da"
   },
   "secure_vm.cmd.bad_host_name": {
-    "text": "The worker name {name} cannot name a Secure VM's host. Rename the worker to at most 64 characters, each a letter from A to Z, a digit, a space, a dot, a dash or an underscore.",
-    "source": "000000000000"
+    "text": "El nombre de worker {name} no sirve como nombre de host de una Secure VM. Cambia el nombre del worker a 64 caracteres como máximo, cada uno una letra de la A a la Z, un dígito, un espacio, un punto, un guion o un guion bajo.",
+    "source": "7fae3133c8da"
   },
   "secure_vm.cmd.bad_ui_url": {
     "text": "La dirección de la UI debe ser una dirección http:// o https:// simple.",
@@ -10724,8 +10724,8 @@
     "source": "565661c7c5fa"
   },
   "secure_vm.selftest.green": {
-    "text": "Self-test green: the VM reaches the UI and the internet, and every address it probed on the host, your LAN and your tailnet stayed blocked.",
-    "source": "000000000000"
+    "text": "Autoprueba en verde: la VM llega a la UI y a internet, y todas las direcciones que sondeó en el host, tu LAN y tu tailnet siguieron bloqueadas.",
+    "source": "eb45cc15dc74"
   },
   "secure_vm.selftest.never": {
     "text": "Todavía no hay resultado de la autoprueba.",

@@ -1,11 +1,30 @@
 ---
-source_hash: 38029ca1a5d6
+source_hash: 778b8be0db67
 ---
 # Export des revenus pour les impôts { #income-export-for-taxes }
 
 Ouvrez **Payouts** (Paiements), trouvez **Income for taxes** (Revenus pour les impôts), puis choisissez une période et une devise. **This year** (Cette année) va jusqu'à aujourd'hui, et **Last year** (L'année dernière) couvre l'année civile précédente. Laissez les dates vides pour exporter tout l'historique disponible jusqu'à aujourd'hui. CashPilot utilise des dates UTC et inclut les deux bornes de la période.
 
 CashPilot supprime les relevés de gains 400 jours après leur enregistrement. Le CSV utilise l'historique qui reste, donc une année passée peut ne contenir qu'une partie de ses revenus gagnés ou acquis.
+
+## Le rappel annuel { #the-yearly-reminder }
+
+Du 1er décembre au 31 janvier, CashPilot rappelle aux propriétaires de télécharger
+l'export. Le rappel apparaît dans la cloche du tableau de bord, avec un lien vers l'export et vers cette
+page. Vos canaux de notification le reçoivent une fois en décembre et une fois en janvier,
+entre 09:00 et 21:00 comme les autres rappels. Il n'apparaît que si
+l'installation a des revenus cette année-là : un relevé supérieur à zéro ou un paiement confirmé.
+
+- **En décembre**, il indique que l'année est sur le point de se clôturer. La plupart des pays imposent
+  l'année civile, dont l'Espagne.
+- **En janvier**, l'année est complète. C'est aussi le dernier mois où l'année entière
+  est encore là : les relevés sont supprimés après 400 jours, donc les premiers jours de
+  l'année commencent à disparaître début février. La déclaration intervient souvent plus tard, par
+  exemple d'avril à juin en Espagne, donc téléchargez l'année en janvier et conservez le
+  fichier.
+
+**Dismiss** (Ignorer) en décembre le masque jusqu'au 1er janvier, où il apparaît une fois de plus pour
+l'année complète. **Dismiss** (Ignorer) en janvier le masque jusqu'en décembre suivant.
 
 ## Choisir une méthode comptable { #choose-an-accounting-basis }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: b4ae1a3ae496
+source_hash: 545d713f3552
 ---
 # Bekleyen para: kazancınızı kaybetmeden önce hatırlatmalar { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -8,7 +8,8 @@ etkinlik olmadığında dolabilir. Bir talep penceresi kapanabilir. Bir sağlay�
 hâlâ oradayken bir hesabı yasaklayabilir, ödemeyi durdurabilir veya kapanabilir.
 CashPilot, bunları önceden görmek için gerekenlerin çoğunu zaten okur. Panodaki
 **Money waiting** (Bekleyen para) paneli ne yapmanız gerektiğini ve son tarihi gösterir;
-bildirim kanallarınız da her son tarihten önce bir anlık bildirim alır.
+bildirim kanallarınız da her son tarihten önce bir anlık bildirim alır. Bir talep penceresi
+gibi sabit tarihli bir hatırlatma, panodaki zil simgesinde de görünür.
 
 CashPilot sizin adınıza hiçbir zaman talep veya para çekme işlemi yapmaz. Her hatırlatma
 sağlayıcının kendi sayfasına bağlantı verir ve işlemi orada siz yaparsınız.
@@ -21,7 +22,7 @@ menüsündeki **Source** (Kaynak) bağlantısı o sayfayı açar.
 
 | Hizmet | Hatırlatma | Ne zaman |
 |---|---|---|
-| Grass | Stage 2 USDC'nizi talep edin | 22 Ocak 2027'ye kadar. Grass, talep edilmeyeni kendine alır. |
+| Grass | Stage 2 USDC'nizi talep edin | 21 Ocak 2027'ye kadar: Grass talebi 22 Ocak 2027'de kapatır ve talep edilmeyeni kendine alır. |
 | MystNodes | Geçen ayın ödüllerini talep edin | Her aylık dağıtımdan sonraki 30 gün içinde |
 | Honeygain | Bakiyenizi çekin | Bakiye ilk kez $20'a ulaştıktan 24 ay sonra |
 | Honeygain | Bir cihazı paylaşımda tutun veya bir ödeme alın | Son etkinlikten veya ödemeden 6 ay sonra |
@@ -45,12 +46,34 @@ bilgisi hatırlatmalarını yalnızca sahipler alır; kimlik bilgisi sağlık ko
 Sağlayıcının reddettiği bir kimlik bilgisi zaten zil simgesindedir ve bildirimi zaten gönderilmiştir,
 bu yüzden yeniden bildirim gönderilmez.
 
+**Yıllık gelir dışa aktarımınız.** 1 Aralık ile 31 Ocak arasında, o yıl geliri olan bir kurulumun
+sahipleri, vergileri için gelir dışa aktarımını indirmelerini hatırlatan bir hatırlatma alır.
+[Vergiler için gelir dışa aktarımı](income-export.md#the-yearly-reminder) bunun neden o dönemde
+çalıştığını açıklar.
+
 ## Hangi hizmetleri kapsar { #which-services-it-covers }
 
 Hatırlatma, kullandığınız bir hizmet için geçerlidir: dağıtılmış bir hizmet, **Settings** (Ayarlar)
-içinde harici olarak ayarladığınız bir hizmet veya bir telefonun bildirdiği bir uygulama. Kaldırdığınız
-bir hizmet, bakiyesi olduğu sürece sayılmaya devam eder, çünkü etkinliksizlik sayaçları hizmet
-durduğunda başlar. Özel hizmetler ve sonlandırılmış hizmetler hatırlatma almaz.
+içinde harici olarak ayarladığınız bir hizmet (kimlik bilgilerini kaydetmek bunu yapar) veya bir
+telefonun bildirdiği bir uygulama. Kaldırdığınız bir hizmet, bakiyesi olduğu sürece sayılmaya devam
+eder, çünkü etkinliksizlik sayaçları hizmet durduğunda başlar. Özel hizmetler ve sonlandırılmış
+hizmetler hatırlatma almaz.
+
+## Zil simgesinde { #in-the-bell }
+
+Zil simgesi iki tür hatırlatma gösterir:
+
+- **Son tarihler.** Grass talebi gibi sabit tarihli bir katalog kuralı, ilk uyarısından tarih
+  geçene kadar görünür. Panoyu görebilen herkes onu görür. Oradaki **Done** (Tamamlandı),
+  Money waiting (Bekleyen para) içindeki **Done** (Tamamlandı) ile aynıdır: hatırlatmayı hane
+  halkı için gizler. Money waiting (Bekleyen para) içindeki Snooze (Ertele) ve **Not for me**
+  (Bana göre değil) onu zil simgesinde de gizler.
+- **Gelir dışa aktarımınız.** Yalnızca sahipler görür, çünkü dışa aktarımı yalnızca sahipler
+  indirebilir. **Dismiss** (Kapat) onu bir sonraki pencereye kadar gizler.
+
+Etkinlik sayaçları, aylık pencereler ve para çekme yalnızca Money waiting (Bekleyen para) içinde
+kalır. Bunlar her kurulum için farklıdır ve sık sık geri gelir, bu yüzden zil simgesini
+doldururlar.
 
 ## Tarihler ve "veya daha erken" { #dates-and-or-earlier }
 
@@ -69,7 +92,10 @@ Bu yüzden CashPilot her sayacın başlangıcını ilk gördüğünde saklar ve 
 silindikten sonra da tutar. Bir ödeme sayacı sıfırlar; sağlayıcının yalnızca kazancı saydığı
 durumlar hariç. Salad bunlardan biridir: bakiye bırakan bir ödeme 12 aylık süresini sıfırlamaz.
 
-Sabit bir tarih, geçtiği günün ertesi günü listeden düşer, çünkü para gitmiştir.
+Bir sağlayıcı, bir tarihin hangi saatte veya hangi saat diliminde sona erdiğini nadiren belirtir.
+Bu yüzden sabit bir tarihin son günü, o tarihten önceki gündür ve uyarılar o güne göre sayılır.
+Tarihin kendisinde hatırlatma, bunun son gün olduğunu ve pencerenin zaten kapanmış olabileceğini
+söyler. Ertesi gün listeden düşer, çünkü para gitmiştir.
 Süresi geçmiş bir sayaç listede kalır ve sağlayıcının parayı zaten silmiş olabileceğini söyler.
 Siz onu tamamlandı olarak işaretleyene veya sessize alana ya da bir ödeme onu sıfırlayana
 kadar kalır.
@@ -99,9 +125,10 @@ Hatırlatmalar, uyarılar için ayarladığınız kanallara gider: ntfy, bir web
 ([yapılandırma](configuration.md)). Hiçbir kanal ayarlı değilse hatırlatmalar yalnızca panelde
 görünür.
 
-- Her uyarı için bir anlık bildirim. Örneğin Grass, tarihinden 60, 30, 7 ve 1 gün önce bildirim
-  gönderir. Tarihinden 5 gün önce ilk kez görülen bir hatırlatma, 5 gün kala bir kez bildirim
-  gönderir.
+- Her uyarı için bir anlık bildirim ve son günde bir tane daha. Örneğin Grass, son güvenli günü
+  olan 21 Ocak 2027'den 60, 30, 7 ve 1 gün önce, ardından 21 Ocak'ta, ardından tarihin kendisi
+  olan 22 Ocak'ta talebin zaten kapanmış olabileceğini söylemek için bildirim gönderir. Son
+  gününden 5 gün önce ilk kez görülen bir hatırlatma, 5 gün kala bir kez bildirim gönderir.
 - Anlık bildirimler yalnızca 09:00 ile 21:00 arasında gönderilir. CashPilot, **Settings** (Ayarlar)
   içindeki ilk sahibin saat dilimini, sonra konteynerin `TZ` değerini, sonra UTC'yi kullanır.
   Gece ulaşılan bir uyarı, 09:00'dan sonraki ilk kontrolde gönderilir.
@@ -111,7 +138,7 @@ görünür.
   bağlantısını taşır. Hiçbir zaman bir bakiye, bir adres, bir cihaz ID'si veya bir worker adı
   taşımaz. ntfy konuları herkese açık olabilir.
 - Webhook yükleri `kind: "obligation"` taşır, böylece Home Assistant ve benzeri araçlar
-  onları yönlendirebilir.
+  onları yönlendirebilir. Yıllık gelir dışa aktarımı hatırlatması `kind: "reminder"` taşır.
 
 ## Katalog katkıcıları için { #for-catalog-contributors }
 

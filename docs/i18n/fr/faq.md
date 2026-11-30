@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # FAQ { #faq }
 
@@ -26,16 +26,18 @@ Notez qu'il s'agit d'une clé différente de `CASHPILOT_SECRET_KEY`, qui ne sign
 Vos identifiants ne sont récupérables que si `/data/.fernet_key` l'est. Si vous perdez ce fichier, vous devrez saisir à nouveau chaque identifiant, car il n'existe aucun moyen de déchiffrer les valeurs stockées sans lui.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-Le fichier a toujours la priorité sur la variable d'environnement, donc définir `CASHPILOT_ENCRYPTION_KEY` sur une instance qui a déjà une clé ne change rien et ne présente aucun risque. Elle n'est adoptée que lorsqu'aucun fichier de clé n'existe, ce qui correspond exactement au cas d'une restauration.
+Conservez la valeur dans `.env`, ou déplacez-la dans un fichier de clé ([guide](encryption-key.md)). CashPilot n'écrit pas dans `/data` une clé issue de la variable, donc un démarrage ultérieur sans elle n'a aucune clé capable de lire les identifiants restaurés, et il refuse de démarrer. Le fichier dans `/data` a toujours la priorité sur la variable d'environnement, donc définir `CASHPILOT_ENCRYPTION_KEY` sur une instance qui a déjà une clé ne change rien et ne présente aucun risque. Une clé qui ne déchiffre aucun des identifiants stockés bloque le démarrage, de sorte qu'une valeur erronée ne peut pas passer inaperçue.
+
+Pour garder durablement la clé hors du dossier de données, consultez [Clé de chiffrement hors du dossier de données](encryption-key.md).
 
 Si CashPilot ne peut pas du tout écrire la clé sur le disque, parce que `/data` n'est pas accessible en écriture ou n'est pas monté, il refuse de démarrer plutôt que de chiffrer vos identifiants avec une clé qui disparaîtrait au prochain redémarrage. Définissez `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` si c'est vraiment ce que vous voulez.
 

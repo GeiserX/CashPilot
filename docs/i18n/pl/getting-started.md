@@ -1,5 +1,5 @@
 ---
-source_hash: b7f193597284
+source_hash: 93ea028380c9
 ---
 # Pierwsze kroki { #getting-started }
 
@@ -135,7 +135,7 @@ graph LR
 |----------|---------|-------------|
 | `TZ` | `UTC` | Strefa czasowa harmonogramu i wyświetlania |
 | `CASHPILOT_SECRET_KEY` | *(generowany automatycznie)* | Klucz podpisujący sesje logowania. Zapisywany w `/data/.secret_key`. **Nie szyfruje danych logowania** |
-| `CASHPILOT_ENCRYPTION_KEY` | *(generowany automatycznie)* | Klucz Fernet, który szyfruje zapisane dane logowania. Zapisywany w `/data/.fernet_key`. Przyjmowany tylko wtedy, gdy tego pliku nie ma, więc ustawiaj go tylko po to, by przywrócić kopię zapasową |
+| `CASHPILOT_ENCRYPTION_KEY` | *(generowany automatycznie)* | Klucz Fernet, który szyfruje zapisane dane logowania. Zapisywany w `/data/.fernet_key`. Używany tylko wtedy, gdy tego pliku nie ma, i nigdy nie jest zapisywany w `/data`. `CASHPILOT_ENCRYPTION_KEY_FILE` (ścieżka) ma pierwszeństwo przed oboma: zobacz [Klucz szyfrowania poza folderem danych](encryption-key.md) |
 | `CASHPILOT_API_KEY` | *(z `/fleet`)* | Wspólny klucz dołączania dla workerów. Każdy worker dostaje własny klucz, gdy dołącza; zobacz [Flota](fleet.md) |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | Minuty między cyklami zbierania zarobków |
 | `CASHPILOT_UI_PORT` | `8080` | Port hosta, na którym publikowany jest UI. Ustaw go w `.env`, gdy 8080 jest zajęty |
@@ -235,8 +235,9 @@ opcjonalne. CashPilot nie zawiera własnego narzędzia do aktualizacji.
 
 ### Sprzątanie starych obrazów { #cleaning-up-old-images }
 
-CashPilot pobiera obrazy, ale nigdy ich nie usuwa. Każda aktualizacja i każde ponowne wdrożenie
-może zostawić poprzedni obraz na dysku. Na testowej flocie z trzech serwerów stare
+CashPilot usuwa obraz tylko wtedy, gdy zastąpiła go [aktualizacja obrazu aplikacji](image-updates.md),
+i tylko na workerze z bezpośrednim dostępem do gniazda Dockera. W przeciwnym razie każda
+aktualizacja i każde ponowne wdrożenie może zostawić poprzedni obraz na dysku. Na testowej flocie z trzech serwerów stare
 obrazy CashPilot i aplikacji zarobkowych zajęły łącznie około 3 GB. To niewiele w porównaniu
 z tym, co inne programy na tym samym hoście zwykle zostawiają, więc sprawdź
 cały host:
@@ -327,15 +328,15 @@ Sprawdź wolne miejsce w systemie plików, na którym leży właściwy katalog.
 
 ## Obsługiwane usługi { #supported-services }
 
-CashPilot obsługuje **<!-- n:live -->50<!-- /n --> usług**, aktywnych lub w wersji beta, w pięciu kategoriach:
+CashPilot obsługuje **<!-- n:live -->52<!-- /n --> usługi**, aktywne lub w wersji beta, w pięciu kategoriach:
 
-- **Udostępnianie przepustowości** (<!-- n:bandwidth -->18<!-- /n -->): udostępniaj przepustowość swojego internetu, aby uzyskać dochód pasywny
+- **Udostępnianie przepustowości** (<!-- n:bandwidth -->19<!-- /n -->): udostępniaj przepustowość swojego internetu, aby uzyskać dochód pasywny
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): zdecentralizowane sieci infrastruktury fizycznej
 - **Moc obliczeniowa GPU** (<!-- n:compute -->7<!-- /n -->): wynajmuj swoje GPU do zadań AI i obliczeniowych
 - **Przestrzeń dyskowa** (<!-- n:storage -->2<!-- /n -->): udostępniaj miejsce na dysku w zdecentralizowanych sieciach przechowywania
-- **Kopanie** (<!-- n:mining -->8<!-- /n -->): wdróż koparkę albo śledź pulę po adresie wypłat ([Kopanie](mining.md))
+- **Kopanie** (<!-- n:mining -->9<!-- /n -->): wdróż koparkę albo śledź pulę po adresie wypłat ([Kopanie](mining.md))
 
-Spośród nich **<!-- n:docker -->21<!-- /n -->** można wdrażać i zarządzać nimi automatycznie przez Dockera. Katalog śledzi pozostałe <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> aplikacji przeglądarkowych lub desktopowych, <!-- n:gpu -->7<!-- /n --> węzłów GPU, <!-- n:mining_pools -->4<!-- /n --> pule wydobywcze). CashPilot odczytuje ich salda tam, gdzie istnieje kolektor.
+Spośród nich **<!-- n:docker -->23<!-- /n -->** można wdrażać i zarządzać nimi automatycznie przez Dockera. Katalog śledzi pozostałe <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> aplikacji przeglądarkowych lub desktopowych, <!-- n:gpu -->7<!-- /n --> węzłów GPU, <!-- n:mining_pools -->4<!-- /n --> pule wydobywcze). CashPilot odczytuje ich salda tam, gdzie istnieje kolektor.
 
 Pełny katalog przejrzysz w sekcji [Przewodniki po usługach](guides/index.md).
 

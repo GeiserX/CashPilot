@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # Domande frequenti { #faq }
 
@@ -26,16 +26,18 @@ Nota che questa chiave è diversa da `CASHPILOT_SECRET_KEY`, che firma solo le s
 Le tue credenziali si possono recuperare solo finché hai `/data/.fernet_key`. Se perdi quel file dovrai inserire di nuovo ogni credenziale, perché senza di esso non c'è modo di decifrare i valori salvati.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-Il file ha sempre la precedenza sulla variabile d'ambiente, quindi impostare `CASHPILOT_ENCRYPTION_KEY` su un'istanza che ha già una chiave non cambia nulla ed è sicuro. Viene adottata solo quando non esiste un file della chiave, che è esattamente il caso del ripristino.
+Tieni il valore in `.env`, oppure spostalo in un file della chiave ([guida](encryption-key.md)). CashPilot non scrive in `/data` una chiave presa dalla variabile, quindi un avvio successivo senza di essa non ha alcuna chiave in grado di leggere le credenziali ripristinate, e si rifiuta di avviarsi. Il file in `/data` ha sempre la precedenza sulla variabile d'ambiente, quindi impostare `CASHPILOT_ENCRYPTION_KEY` su un'istanza che ha già una chiave non cambia nulla ed è sicuro. Una chiave che non decifra nessuna delle credenziali salvate blocca l'avvio, quindi un valore sbagliato non può passare inosservato.
+
+Per tenere la chiave fuori dalla cartella dei dati in modo definitivo, vedi [Chiave di cifratura fuori dalla cartella dei dati](encryption-key.md).
 
 Se CashPilot non riesce proprio a scrivere la chiave su disco, perché `/data` non è scrivibile o non è montata, si rifiuta di avviarsi piuttosto che cifrare le tue credenziali con una chiave che sparisce al riavvio successivo. Imposta `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` se è davvero ciò che vuoi.
 

@@ -1,5 +1,5 @@
 ---
-source_hash: b7f193597284
+source_hash: 93ea028380c9
 ---
 # Bắt đầu { #getting-started }
 
@@ -135,7 +135,7 @@ graph LR
 |----------|---------|-------------|
 | `TZ` | `UTC` | Múi giờ dùng cho lịch chạy và hiển thị |
 | `CASHPILOT_SECRET_KEY` | *(tự tạo)* | Khóa ký cho các phiên đăng nhập. Lưu tại `/data/.secret_key`. **Không mã hóa thông tin đăng nhập** |
-| `CASHPILOT_ENCRYPTION_KEY` | *(tự tạo)* | Khóa Fernet mã hóa thông tin đăng nhập được lưu trữ. Lưu tại `/data/.fernet_key`. Chỉ được dùng khi file đó không tồn tại, nên chỉ đặt nó để khôi phục một bản sao lưu |
+| `CASHPILOT_ENCRYPTION_KEY` | *(tự tạo)* | Khóa Fernet mã hóa thông tin đăng nhập được lưu trữ. Lưu tại `/data/.fernet_key`. Chỉ được dùng khi file đó không tồn tại, và không bao giờ được ghi vào `/data`. `CASHPILOT_ENCRYPTION_KEY_FILE` (một đường dẫn) được ưu tiên hơn cả hai: xem [Khóa mã hóa bên ngoài thư mục dữ liệu](encryption-key.md) |
 | `CASHPILOT_API_KEY` | *(từ `/fleet`)* | Khóa ghi danh dùng chung cho các worker. Mỗi worker nhận khóa riêng khi ghi danh; xem [Đội máy](fleet.md) |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | Số phút giữa các chu kỳ thu thập thu nhập |
 | `CASHPILOT_UI_PORT` | `8080` | Cổng trên máy chủ mà UI được công bố. Đặt nó trong `.env` khi cổng 8080 đã bị dùng |
@@ -235,7 +235,8 @@ là tùy chọn. CashPilot không đi kèm trình cập nhật nào.
 
 ### Dọn dẹp image cũ { #cleaning-up-old-images }
 
-CashPilot kéo image về nhưng không bao giờ xóa chúng. Mỗi lần cập nhật và mỗi lần triển khai lại
+CashPilot chỉ xóa một image sau khi một [bản cập nhật image ứng dụng](image-updates.md)
+đã thay thế nó, và chỉ trên worker có Docker socket gốc. Ngoài trường hợp đó, mỗi lần cập nhật và mỗi lần triển khai lại
 có thể để lại image trước đó trên đĩa. Trên một đội máy thử nghiệm gồm ba máy chủ, các image
 CashPilot và ứng dụng kiếm tiền cũ tổng cộng khoảng 3 GB. Con số đó nhỏ so với
 những gì các chương trình khác trên cùng máy chủ thường để lại, nên hãy xem
@@ -327,15 +328,15 @@ Hãy kiểm tra dung lượng trống trên hệ thống file chứa thư mục 
 
 ## Các dịch vụ được hỗ trợ { #supported-services }
 
-CashPilot hỗ trợ **<!-- n:live -->50<!-- /n --> dịch vụ** đang hoạt động hoặc ở giai đoạn beta, trong năm nhóm:
+CashPilot hỗ trợ **<!-- n:live -->52<!-- /n --> dịch vụ** đang hoạt động hoặc ở giai đoạn beta, trong năm nhóm:
 
-- **Chia sẻ băng thông** (<!-- n:bandwidth -->18<!-- /n -->): chia sẻ băng thông internet của bạn để có thu nhập thụ động
+- **Chia sẻ băng thông** (<!-- n:bandwidth -->19<!-- /n -->): chia sẻ băng thông internet của bạn để có thu nhập thụ động
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): các mạng hạ tầng vật lý phi tập trung
 - **Điện toán GPU** (<!-- n:compute -->7<!-- /n -->): cho thuê GPU của bạn cho các tác vụ AI và điện toán
 - **Lưu trữ** (<!-- n:storage -->2<!-- /n -->): chia sẻ dung lượng đĩa trên các mạng lưu trữ phi tập trung
-- **Đào coin** (<!-- n:mining -->8<!-- /n -->): triển khai một trình đào hoặc theo dõi một pool theo địa chỉ nhận thanh toán ([Đào coin](mining.md))
+- **Đào coin** (<!-- n:mining -->9<!-- /n -->): triển khai một trình đào hoặc theo dõi một pool theo địa chỉ nhận thanh toán ([Đào coin](mining.md))
 
-Trong số đó, **<!-- n:docker -->21<!-- /n -->** có thể được triển khai và quản lý tự động qua Docker. Danh mục theo dõi <!-- n:tracked -->29<!-- /n --> dịch vụ còn lại (<!-- n:extension -->18<!-- /n --> ứng dụng trình duyệt hoặc máy tính, <!-- n:gpu -->7<!-- /n --> nút GPU, <!-- n:mining_pools -->4<!-- /n --> pool đào coin). CashPilot đọc số dư của chúng ở những nơi có bộ thu thập.
+Trong số đó, **<!-- n:docker -->23<!-- /n -->** có thể được triển khai và quản lý tự động qua Docker. Danh mục theo dõi <!-- n:tracked -->29<!-- /n --> dịch vụ còn lại (<!-- n:extension -->18<!-- /n --> ứng dụng trình duyệt hoặc máy tính, <!-- n:gpu -->7<!-- /n --> nút GPU, <!-- n:mining_pools -->4<!-- /n --> pool đào coin). CashPilot đọc số dư của chúng ở những nơi có bộ thu thập.
 
 Xem toàn bộ danh mục trong mục [Hướng dẫn dịch vụ](guides/index.md).
 

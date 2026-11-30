@@ -4,43 +4,43 @@
 # since shows English until it is updated here. To fix a translation, edit
 # its text and run:
 #   python scripts/i18n_check.py services/_i18n/en.yml services/_i18n/es.yml --restamp '<key>'
-"2miners-etc.description":
+2miners-etc.description:
   text: "Sigue el saldo pendiente de Ethereum Classic que 2Miners guarda para tu dirección pública de pago de ETC. Ejecuta tu propio minero y apúntalo al pool. CashPilot lee el saldo y te pide que confirmes los pagos cuando el saldo baja.\n"
   source: "747461faaaff"
-"2miners-etc.short_description":
+2miners-etc.short_description:
   text: "Pool de minería de Ethereum Classic, seguido por tu dirección de pago"
   source: "9a19622426b4"
-"2miners-etc.payment.minimum_payout":
+2miners-etc.payment.minimum_payout:
   text: "0.1 ETC (ajustable)"
   source: "81237ec07067"
-"2miners-etc.payment.frequency":
+2miners-etc.payment.frequency:
   text: "El pool comprueba tu umbral de pago cada dos horas"
   source: "0db320b4148d"
-"2miners-etc.cashout.notes":
+2miners-etc.cashout.notes:
   text: "2Miners paga a tu dirección automáticamente cuando alcanzas el umbral que elegiste. El umbral más bajo para pagos en ETC es 0.1 ETC.\n"
   source: "67ca63927abf"
-"2miners-etc.payout.notes":
+2miners-etc.payout.notes:
   text: "El saldo pendiente se acumula en 2Miners. El saldo de la billetera es una lectura aparte desde Ethereum Classic. Comprueba en tu billetera la cantidad que recibiste antes de confirmar un pago en CashPilot.\n"
   source: "72e95aebfc18"
-"2miners-etc.collector.credential_hint":
+2miners-etc.collector.credential_hint:
   text: "Introduce la dirección pública de pago de Ethereum Classic que usa tu minero en 2Miners, que empieza por <b>0x</b>. No incluyas ningún nombre de worker.\n"
   source: "70b5e684377a"
-"2miners-etc.requirements.note":
+2miners-etc.requirements.note:
   text: "Necesita un minero ETCHash apuntado a 2Miners"
   source: "259f94834811"
-"2miners-etc.disclosure.sells":
+2miners-etc.disclosure.sells:
   text: "cómputo"
   source: "b04a12f6483e"
-"2miners-etc.disclosure.third_party_traffic":
+2miners-etc.disclosure.third_party_traffic:
   text: "No. Tu minero envía trabajo de minería al pool."
   source: "2e13888ee2d6"
-"2miners-etc.disclosure.data_collected":
+2miners-etc.disclosure.data_collected:
   text: "El pool usa tu dirección de pago, los nombres de worker que elijas y la dirección IP de tu minero."
   source: "1bae14e78937"
-"2miners-etc.disclosure.account_rules":
+2miners-etc.disclosure.account_rules:
   text: "Cualquiera puede ver las estadísticas por dirección de pago. El pool pide confirmar la IP del worker para cambiar el umbral."
   source: "d2a40ebb0088"
-"2miners-etc.rating.cons.0.text":
+2miners-etc.rating.cons.0.text:
   text: "El pool cobra una comisión del 1% y retiene los pagos hasta que alcanzas tu umbral."
   source: "b47e2ed1a2ed"
 anyone-protocol.description:
@@ -2309,11 +2309,11 @@ titan.rating.cons.1.text:
   text: "CashPilot no ejecuta Titan: usas la app o la extensión del propio proveedor, así que CashPilot no puede desplegarla ni actualizarla por ti. No se revisaron sus condiciones respecto a los contenedores."
   source: "c5b81574c185"
 traffmonetizer.description:
-  text: "Traffmonetizer te permite monetizar tu tráfico de internet compartiendo ancho de banda con empresas verificadas. Es uno de los pocos servicios de ancho de banda compartido que funcionan bien con IP de VPS y centros de datos, además de con conexiones residenciales. Usa una autenticación sencilla con un token que se pasa como argumento de línea de comandos. Admite arquitecturas ARM para Raspberry Pi y dispositivos similares.\n"
-  source: "16b119637b0e"
+  text: "Traffmonetizer te permite monetizar tu tráfico de internet compartiendo ancho de banda con empresas verificadas. Sus condiciones solo permiten una IP residencial y prohíben servidores, VPN y proxies, así que no es para un VPS. Usa una autenticación sencilla con un token que se pasa como argumento de línea de comandos. Admite arquitecturas ARM para Raspberry Pi y dispositivos similares.\n"
+  source: "4d0143d456da"
 traffmonetizer.short_description:
-  text: "Ancho de banda compartido: funciona en VPS, autenticación con token"
-  source: "d935a03e99a8"
+  text: "Ancho de banda compartido: solo IP residencial, autenticación con token"
+  source: "5c10c688195c"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.label:
   text: "Token"
   source: "d2089be67295"
@@ -2327,8 +2327,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Nombre que aparece en el panel para gestionar el dispositivo"
   source: "89a674907060"
 traffmonetizer.earnings.notes:
-  text: "Las IP de VPS y centros de datos ganan menos que las residenciales. Las ubicaciones de EE. UU. y la UE ganan más. Admite varias IP mediante redes de Docker."
-  source: "6063df4f9b02"
+  text: "Las ubicaciones de EE. UU. y la UE ganan más. Cada conexión doméstica aporta su propia IP residencial. Las condiciones prohíben las VPN y los proxies, así que no sirven para añadir IP."
+  source: "e770f8ea148c"
 traffmonetizer.payment.frequency:
   text: "Bajo petición"
   source: "be820103712e"
@@ -2345,8 +2345,8 @@ traffmonetizer.referral.bonus.referrer:
   text: "10% de cada pago que soliciten"
   source: "5f4e86916609"
 traffmonetizer.requirements.note:
-  text: "Las condiciones de servicio de Traffmonetizer exigen una IP residencial, pero en la práctica se aceptan nodos en VPS."
-  source: "d6ae5ddd33c1"
+  text: "Las condiciones de Traffmonetizer solo permiten una IP residencial y prohíben servidores, VPN y proxies."
+  source: "244e0ef5a792"
 traffmonetizer.rating.cons.0.text:
   text: "Trustpilot le da un 1.9; reseñas de 2023 a noviembre de 2026 cuentan pagos pendientes durante semanas, o marcados como completados sin ninguna transacción que corresponda."
   source: "67ac54d8eec2"
@@ -2357,8 +2357,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Solo cripto o transferencia bancaria desde $1000; PayPal ya no está, y cada solicitud solo paga dólares enteros."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Las condiciones de Traffmonetizer exigen una IP residencial, así que un servidor con una conexión de hosting queda fuera de ellas."
-  source: "c247994b3fe3"
+  text: "Las condiciones de Traffmonetizer solo permiten una IP residencial y prohíben servidores, VPN y proxies, así que un equipo con una conexión de hosting las incumple."
+  source: "d858b41e4c11"
 traffmonetizer.rating.cons.4.text:
   text: "Cuatro reseñas de Trustpilot de 2023 a 2025 cuentan ganancias muy lentas, como un céntimo al día entre cuatro dispositivos, o casi dos años para llegar a $10."
   source: "16701da2a495"

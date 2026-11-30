@@ -1,5 +1,5 @@
 ---
-source_hash: b7f193597284
+source_hash: 93ea028380c9
 ---
 # Primi passi { #getting-started }
 
@@ -135,7 +135,7 @@ graph LR
 |----------|---------|-------------|
 | `TZ` | `UTC` | Fuso orario per la pianificazione e la visualizzazione |
 | `CASHPILOT_SECRET_KEY` | *(generata automaticamente)* | Chiave di firma per le sessioni di accesso. Salvata in `/data/.secret_key`. **Non cifra le credenziali** |
-| `CASHPILOT_ENCRYPTION_KEY` | *(generata automaticamente)* | Chiave Fernet che cifra a riposo le credenziali salvate. Salvata in `/data/.fernet_key`. Viene adottata solo quando quel file manca, quindi impostala solo per ripristinare un backup |
+| `CASHPILOT_ENCRYPTION_KEY` | *(generata automaticamente)* | Chiave Fernet che cifra a riposo le credenziali salvate. Salvata in `/data/.fernet_key`. Viene usata solo quando quel file manca, e non viene mai scritta in `/data`. `CASHPILOT_ENCRYPTION_KEY_FILE` (un percorso) prevale su entrambi: vedi [Chiave di cifratura fuori dalla cartella dei dati](encryption-key.md) |
 | `CASHPILOT_API_KEY` | *(da `/fleet`)* | Chiave di registrazione condivisa per i worker. Ogni worker riceve la propria chiave quando si registra; vedi [Flotta](fleet.md) |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | Minuti tra un ciclo di raccolta dei guadagni e il successivo |
 | `CASHPILOT_UI_PORT` | `8080` | Porta dell'host su cui è pubblicata la UI. Impostala in `.env` quando la 8080 è occupata |
@@ -235,8 +235,9 @@ facoltativi. CashPilot non include un aggiornatore.
 
 ### Pulire le vecchie immagini { #cleaning-up-old-images }
 
-CashPilot scarica le immagini ma non le elimina mai. Ogni aggiornamento e ogni ridistribuzione
-possono lasciare sul disco l'immagine precedente. Su una flotta di prova di tre server le vecchie
+CashPilot elimina un'immagine solo dopo che un [aggiornamento dell'immagine di un'app](image-updates.md)
+l'ha sostituita, e solo su un worker con il socket Docker diretto. Altrimenti ogni
+aggiornamento e ogni ridistribuzione possono lasciare sul disco l'immagine precedente. Su una flotta di prova di tre server le vecchie
 immagini di CashPilot e delle app di guadagno arrivavano a circa 3 GB in totale. È poco rispetto
 a ciò che gli altri programmi sullo stesso host di solito lasciano indietro, quindi guarda
 l'intero host:
@@ -327,15 +328,15 @@ Controlla lo spazio libero sul filesystem che contiene la directory che ti rigua
 
 ## Servizi supportati { #supported-services }
 
-CashPilot supporta **<!-- n:live -->50<!-- /n --> servizi** attivi o in beta, in cinque categorie:
+CashPilot supporta **<!-- n:live -->52<!-- /n --> servizi** attivi o in beta, in cinque categorie:
 
-- **Condivisione di banda** (<!-- n:bandwidth -->18<!-- /n -->): condividi la banda della tua connessione internet per un reddito passivo
+- **Condivisione di banda** (<!-- n:bandwidth -->19<!-- /n -->): condividi la banda della tua connessione internet per un reddito passivo
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): reti decentralizzate di infrastrutture fisiche
 - **Calcolo su GPU** (<!-- n:compute -->7<!-- /n -->): noleggia la tua GPU per carichi di lavoro di IA e di calcolo
 - **Archiviazione** (<!-- n:storage -->2<!-- /n -->): condividi spazio su disco su reti di archiviazione decentralizzate
-- **Mining** (<!-- n:mining -->8<!-- /n -->): distribuisci un miner o segui un pool tramite l'indirizzo di pagamento ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->9<!-- /n -->): distribuisci un miner o segui un pool tramite l'indirizzo di pagamento ([Mining](mining.md))
 
-Di questi, **<!-- n:docker -->21<!-- /n -->** si possono distribuire e gestire automaticamente tramite Docker. Il catalogo segue gli altri <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> app per browser o desktop, <!-- n:gpu -->7<!-- /n --> nodi GPU, <!-- n:mining_pools -->4<!-- /n --> pool di mining). CashPilot legge i loro saldi dove esiste un collettore.
+Di questi, **<!-- n:docker -->23<!-- /n -->** si possono distribuire e gestire automaticamente tramite Docker. Il catalogo segue gli altri <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> app per browser o desktop, <!-- n:gpu -->7<!-- /n --> nodi GPU, <!-- n:mining_pools -->4<!-- /n --> pool di mining). CashPilot legge i loro saldi dove esiste un collettore.
 
 Sfoglia il catalogo completo nella sezione [Guide dei servizi](guides/index.md).
 

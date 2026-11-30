@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # よくある質問 { #faq }
 
@@ -26,16 +26,18 @@ source_hash: 915470497dbc
 認証情報を復旧できるかどうかは、`/data/.fernet_key` しだいです。このファイルを失うと、すべての認証情報を入力し直す必要があります。このファイルがなければ、保存された値を復号する方法はないからです。
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-ファイルは常に環境変数より優先されるので、すでに鍵があるインスタンスで `CASHPILOT_ENCRYPTION_KEY` を設定しても何も変わらず、安全です。この変数が採用されるのは鍵ファイルがないときだけで、それはまさに復元の場合です。
+値は `.env` に残しておくか、鍵ファイルに移してください([ガイド](encryption-key.md))。CashPilot は変数から受け取った鍵を `/data` に書き込まないので、後でこの変数なしで起動すると、復元した認証情報を読める鍵がなく、CashPilot は起動を拒否します。`/data` にあるファイルは常に環境変数より優先されるので、すでに鍵があるインスタンスで `CASHPILOT_ENCRYPTION_KEY` を設定しても何も変わらず、安全です。保存された認証情報を 1 つも復号できない鍵では起動が止まるので、誤った値がそのまま通ってしまうことはありません。
+
+鍵をずっとデータフォルダーの外に置いておくには、[データフォルダーの外にある暗号化キー](encryption-key.md)を参照してください。
 
 `/data` が書き込めない、またはマウントされていないために、CashPilot が鍵をディスクにまったく書けない場合、CashPilot は起動を拒否します。次の再起動で消える鍵で認証情報を暗号化するよりはよいからです。本当にそうしたい場合は、`CASHPILOT_ALLOW_EPHEMERAL_KEY=true` を設定してください。
 

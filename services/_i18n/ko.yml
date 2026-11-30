@@ -770,92 +770,92 @@ honeygain.rating.pros.2.text:
   text: "Honeygain의 보도 자료 페이지에 따르면 2019년에 설립되었습니다."
   source: "a3bfbdb33f54"
 idlepay.description:
-  text: "Not verified yet: we have found no independent proof that IdlePay pays out, the company is young (its domain dates from May 2025), and it also sells proxies and an app SDK. CashPilot runs only the bandwidth client. IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand.\n"
-  source: "000000000000"
+  text: "아직 검증되지 않음: IdlePay가 실제로 지급한다는 독립적인 증거를 찾지 못했으며, 회사의 역사가 짧고(도메인이 2025년 5월에 등록됨) 프록시와 앱 SDK도 판매합니다. CashPilot은 대역폭 클라이언트만 실행합니다. IdlePay는 연결이 전송한 대역폭에 대해 GB당 고정 요율을 지급합니다. 가정용 연결은 $0.10/GB, 데이터 센터 또는 VPS 주소는 $0.05/GB입니다. 공식 Docker 이미지는 등록 키로 계정에 스스로 연결되며 로그인 정보를 볼륨에 보관합니다. 계정 전체에서 공인 IP당 하나의 연결만 수익을 냅니다. 지급은 $10부터 USDT로 이루어지며, 각 지급은 수동으로 검토되고 전송됩니다.\n"
+  source: "687e81693c85"
 idlepay.short_description:
-  text: "Not verified yet. Bandwidth sharing - fixed per-GB rate, USDT payouts"
-  source: "000000000000"
+  text: "아직 검증되지 않음. 대역폭 공유 - GB당 고정 요율, USDT 지급"
+  source: "f214ea4900eb"
 idlepay.docker.env.IDLEPAY_KEY.label:
-  text: "Enrollment key"
-  source: "000000000000"
+  text: "등록 키"
+  source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Sign in at <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (confirm your email first), fill in <b>Enrollment keys</b> and click Create. The key starts with <code>ipk_</code> and is shown only once. One key can link several machines; each container uses one of its uses. The key is read only on the first start, and the sign-in stays on the volume after that. Need an account? Sign up with <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "000000000000"
+  text: "<a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a>에 로그인하고(먼저 이메일을 확인하십시오) <b>Enrollment keys</b>를 입력한 뒤 Create를 클릭합니다. 키는 <code>ipk_</code>로 시작하며 한 번만 표시됩니다. 키 하나로 여러 머신을 연결할 수 있으며, 컨테이너마다 사용 횟수를 하나씩 씁니다. 키는 처음 시작할 때만 읽히며, 그 후에는 로그인 정보가 볼륨에 남습니다. 계정이 필요하십니까? <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>에서 가입하십시오"
+  source: "a6c0d28b15f2"
 idlepay.docker.setup:
-  text: "Create an enrollment key under Devices in the IdlePay dashboard. Each box needs its own volume: copying a volume to another machine makes the same device token appear from two IPs, which IdlePay flags as a cloned token."
-  source: "000000000000"
+  text: "IdlePay 대시보드의 Devices에서 등록 키를 만드십시오. 머신마다 별도의 볼륨이 필요합니다. 볼륨을 다른 머신에 복사하면 같은 기기 토큰이 두 IP에서 나타나며, IdlePay는 이를 복제된 토큰으로 표시합니다."
+  source: "e6d2717a9588"
 idlepay.docker.health_signals.0.means:
-  text: "The container has no enrollment key and no saved sign-in, so it waits and shares nothing. Redeploy it with an enrollment key."
-  source: "000000000000"
+  text: "컨테이너에 등록 키도 저장된 로그인 정보도 없으므로 대기하며 아무것도 공유하지 않습니다. 등록 키를 넣어 재배포하십시오."
+  source: "110f13771946"
 idlepay.earnings.notes:
-  text: "A fixed $0.10/GB at home and $0.05/GB on a datacenter address, but how much traffic a connection gets depends on demand for its location. A new connection gets a small share of traffic for its first hour. Not yet measured on our own fleet."
-  source: "000000000000"
+  text: "가정에서는 $0.10/GB, 데이터 센터 주소에서는 $0.05/GB로 고정되지만, 연결이 받는 트래픽 양은 해당 위치의 수요에 따라 달라집니다. 새 연결은 처음 한 시간 동안 트래픽을 적게 배정받습니다. 아직 자체 플릿에서 측정하지 않았습니다."
+  source: "c20fd2c5d597"
 idlepay.payment.frequency:
-  text: "On request"
-  source: "000000000000"
+  text: "요청 시"
+  source: "be820103712e"
 idlepay.cashout.notes:
-  text: "USDT on TRC-20, BEP-20 or Solana, from $10. Add the payout address first: IdlePay emails a confirmation link valid for one hour, and after a new or changed address every withdrawal pauses for 48 hours. Each request is reviewed and sent by hand, one open request at a time. The network fee comes out of the amount; IdlePay charges no fee of its own. Identity verification may be asked at any time, for example once lifetime payouts pass a threshold shown in the dashboard."
-  source: "000000000000"
+  text: "TRC-20, BEP-20 또는 Solana의 USDT, $10부터. 먼저 지급 주소를 추가하십시오. IdlePay가 한 시간 동안 유효한 확인 링크를 이메일로 보내며, 주소를 새로 추가하거나 변경한 후에는 모든 출금이 48시간 동안 보류됩니다. 각 요청은 수동으로 검토되고 전송되며, 미처리 요청은 한 번에 하나만 가능합니다. 네트워크 수수료는 금액에서 차감되며, IdlePay는 자체 수수료를 부과하지 않습니다. 언제든지 본인 인증이 요구될 수 있으며, 예를 들어 누적 지급액이 대시보드에 표시된 기준액을 넘었을 때 요구됩니다."
+  source: "ccb66c34b004"
 idlepay.payout.notes:
-  text: "Balance held by IdlePay; withdrawn on request in USDT. The chain is chosen per withdrawal."
-  source: "000000000000"
+  text: "잔액은 IdlePay가 보관하며, 요청 시 USDT로 출금합니다. 체인은 출금할 때마다 선택합니다."
+  source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector. Need an account? Sign up with <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "000000000000"
+  text: "IdlePay 계정 이메일과 비밀번호(<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>와 동일)를 사용하십시오. 수집기는 2단계 로그인을 지원하지 않습니다. 계정이 필요하십니까? <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>에서 가입하십시오."
+  source: "7a7e5ea1777b"
 idlepay.referral.bonus.referrer:
-  text: "10% of what the referee earns, paid by IdlePay on top, with no end date, once 3 referees have each earned $1"
-  source: "000000000000"
+  text: "추천받은 사용자가 버는 금액의 10%를 IdlePay가 별도로 기한 없이 지급합니다. 추천받은 사용자 3명이 각각 $1을 번 후부터 적용됩니다"
+  source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Nothing extra; the bonus never reduces what the referee earns"
-  source: "000000000000"
+  text: "추가 혜택 없음. 보너스로 인해 추천받은 사용자의 수익이 줄어들지 않습니다"
+  source: "b6b6374e2363"
 idlepay.requirements.hosting_note:
-  text: "IdlePay accepts datacenter and VPS addresses at $0.05/GB, half the home rate, and with less traffic. Its rules forbid passing a datacenter address off as a home one."
-  source: "000000000000"
+  text: "IdlePay는 데이터 센터와 VPS 주소를 가정용 요율의 절반인 $0.05/GB로 받아들이며, 트래픽도 더 적습니다. 규칙상 데이터 센터 주소를 가정용 주소로 속이는 것은 금지됩니다."
+  source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "Bandwidth, routed for IdlePay's business customers. IdlePay also sells static and rotating proxies and an SDK for app developers; CashPilot runs only the bandwidth client."
-  source: "000000000000"
+  text: "IdlePay의 기업 고객을 위해 라우팅되는 대역폭. IdlePay는 고정 및 순환 프록시와 앱 개발자용 SDK도 판매하며, CashPilot은 대역폭 클라이언트만 실행합니다."
+  source: "d4508c4f98e1"
 idlepay.disclosure.third_party_traffic:
-  text: "Yes. IdlePay's business customers route traffic through your connection, and websites see it as coming from your IP."
-  source: "000000000000"
+  text: "예. IdlePay의 기업 고객이 사용자의 연결을 통해 트래픽을 라우팅하며, 웹사이트에는 사용자의 IP에서 오는 것으로 보입니다."
+  source: "ff5e150aa16b"
 idlepay.disclosure.data_collected:
-  text: "Device name, operating system, app version, and each connection's public IP with approximate location and network operator. For traffic: bytes, times, and each connection's destination host and port. IdlePay says it does not record the contents."
-  source: "000000000000"
+  text: "기기 이름, 운영 체제, 앱 버전, 그리고 각 연결의 공인 IP와 대략적인 위치 및 네트워크 사업자. 트래픽의 경우: 바이트 수, 시간, 각 연결의 목적지 호스트와 포트. IdlePay는 내용은 기록하지 않는다고 밝힙니다."
+  source: "188c3dfcfdbd"
 idlepay.disclosure.isp_risk:
-  text: "Real. Customer traffic exits under your IP, so websites may show you CAPTCHAs or block your address, and your ISP may send abuse complaints. IdlePay blocks your local network, private ranges and outgoing mail ports."
-  source: "000000000000"
+  text: "실제로 있습니다. 고객 트래픽이 사용자의 IP로 나가므로 웹사이트가 CAPTCHA를 표시하거나 주소를 차단할 수 있고, ISP가 악용 신고를 보낼 수 있습니다. IdlePay는 로컬 네트워크, 사설 대역, 발신 메일 포트를 차단합니다."
+  source: "40c7c4904cbe"
 idlepay.disclosure.account_rules:
-  text: "One account per person, no self-referrals. No limit on devices per account, but only one connection per public IP earns. Proxies, VPNs and rented IPs may need a Letter of Authorization from the IP owner."
-  source: "000000000000"
+  text: "1인당 계정 하나, 자기 추천 금지. 계정당 기기 수 제한은 없지만 공인 IP당 하나의 연결만 수익을 냅니다. 프록시, VPN, 임대 IP는 IP 소유자의 Letter of Authorization(승인서)이 필요할 수 있습니다."
+  source: "c4c37f3f9029"
 idlepay.rating.cons.0.text:
-  text: "Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new payout address is confirmed, every withdrawal pauses for 48 hours."
-  source: "000000000000"
+  text: "지급은 $10부터 USDT로만 가능하며, 각 요청은 수동으로 검토되고 전송됩니다. 새 지급 주소가 확인된 후에는 모든 출금이 48시간 동안 보류됩니다."
+  source: "d455a60013f2"
 idlepay.rating.cons.1.text:
-  text: "The terms let IdlePay close the account and forfeit its earnings when identity documents or a Letter of Authorization are false, and reverse earnings it judges were produced in breach."
-  source: "000000000000"
+  text: "약관에 따르면 신분 서류나 Letter of Authorization이 허위인 경우 IdlePay는 계정을 폐쇄하고 수익을 몰수할 수 있으며, 위반으로 발생했다고 판단한 수익을 취소할 수 있습니다."
+  source: "fd36efe82cfc"
 idlepay.rating.cons.2.text:
-  text: "The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address at any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause withdrawals until it is done."
-  source: "000000000000"
+  text: "약관에 따르면 IdlePay는 언제든지(예: 누적 지급액이 기준액을 넘은 후 출금 전) 정부 발급 신분증, 셀피 또는 라이브니스 확인, 주소 증명을 요구할 수 있으며, 완료될 때까지 출금을 보류할 수 있습니다."
+  source: "7a69cfcfb91b"
 idlepay.rating.cons.3.text:
-  text: "The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and ad verification, testing) and says they are vetted, but does not list them or say how they are checked."
-  source: "000000000000"
+  text: "Bandwidth Sharing Agreement는 고객 유형(웹 데이터 수집, 가격 및 광고 검증, 테스트)을 명시하고 심사를 거친다고 하지만, 고객 목록이나 심사 방법은 밝히지 않습니다."
+  source: "1a47e4b01ff9"
 idlepay.rating.cons.4.text:
-  text: "The client is published as binaries only, and the privacy policy says IdlePay records each connection's destination host and port, bytes and times."
-  source: "000000000000"
+  text: "클라이언트는 바이너리로만 공개되며, 개인정보 처리방침에 따르면 IdlePay는 각 연결의 목적지 호스트와 포트, 바이트 수, 시간을 기록합니다."
+  source: "dd3614085e07"
 idlepay.rating.cons.5.text:
-  text: "The terms name the operator, Proxiware LLC, a Delaware company, but give no address or company history."
-  source: "000000000000"
+  text: "약관에 운영사 Proxiware LLC(Delaware 회사)가 명시되어 있지만, 주소나 회사 연혁은 없습니다."
+  source: "9598271fb43c"
 idlepay.rating.cons.6.text:
-  text: "The idlepay.io domain was registered on 30 May 2025, so the service is under two years old."
-  source: "000000000000"
+  text: "idlepay.io 도메인은 2025년 5월 30일에 등록되었으므로 서비스 운영 기간이 2년 미만입니다."
+  source: "b8ec11b5c0cf"
 idlepay.rating.pros.0.text:
-  text: "IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say datacenter addresses are welcome at their own rate."
-  source: "000000000000"
+  text: "IdlePay는 고정 버전 태그가 있는 자체 멀티 아키텍처 Docker 이미지를 공개하며, 규칙상 데이터 센터 주소도 별도 요율로 환영합니다."
+  source: "a72623dde137"
 idlepay.rating.pros.1.text:
-  text: "IdlePay charges no withdrawal fee of its own; only the network fee comes out of the amount."
-  source: "000000000000"
+  text: "IdlePay는 자체 출금 수수료를 부과하지 않으며, 네트워크 수수료만 금액에서 차감됩니다."
+  source: "65e06a311fed"
 idlepay.rating.pros.2.text:
-  text: "The sharing agreement says your local network, private address ranges, the host itself and outgoing mail ports are always blocked, on IdlePay's servers and again in the app."
-  source: "000000000000"
+  text: "공유 계약에 따르면 로컬 네트워크, 사설 주소 대역, 호스트 자체, 발신 메일 포트는 IdlePay 서버에서, 그리고 앱에서 다시 한번 항상 차단됩니다."
+  source: "9e59b413c0ad"
 ionet.description:
   text: "io.net은 AI/ML 작업을 위한 탈중앙화 GPU 네트워크입니다. 일반 사용자와 데이터 센터의 유휴 GPU를 모읍니다. 의미 있는 수익을 내려면 VRAM 8GB+의 NVIDIA GPU가 필요합니다. 컨테이너 기반 배포를 지원합니다.\n"
   source: "5d017f77f0ac"
@@ -2309,11 +2309,11 @@ titan.rating.cons.1.text:
   text: "CashPilot은 Titan을 실행하지 않습니다. 제공업체의 자체 앱이나 확장 프로그램을 사용하므로 CashPilot이 대신 배포하거나 업데이트할 수 없습니다. 컨테이너 사용에 관한 약관은 확인하지 않았습니다."
   source: "c5b81574c185"
 traffmonetizer.description:
-  text: "Traffmonetizer는 인증된 기업과 대역폭을 공유하여 인터넷 트래픽으로 수익을 냅니다. 가정용 연결뿐 아니라 VPS와 데이터 센터 IP에서도 잘 작동하는 몇 안 되는 대역폭 공유 서비스 중 하나입니다. 명령줄 인수로 전달하는 간단한 토큰 기반 인증을 사용합니다. Raspberry Pi 등 비슷한 기기를 위한 ARM 아키텍처를 지원합니다.\n"
-  source: "16b119637b0e"
+  text: "Traffmonetizer는 인증된 기업과 대역폭을 공유하여 인터넷 트래픽으로 수익을 냅니다. 약관은 가정용 IP만 허용하고 서버, VPN, 프록시를 금지하므로 VPS에는 적합하지 않습니다. 명령줄 인수로 전달하는 간단한 토큰 기반 인증을 사용합니다. Raspberry Pi 등 비슷한 기기를 위한 ARM 아키텍처를 지원합니다.\n"
+  source: "4d0143d456da"
 traffmonetizer.short_description:
-  text: "대역폭 공유 - VPS에서 작동, 토큰 기반 인증"
-  source: "d935a03e99a8"
+  text: "대역폭 공유 - 가정용 IP 전용, 토큰 기반 인증"
+  source: "5c10c688195c"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.label:
   text: "토큰"
   source: "d2089be67295"
@@ -2327,8 +2327,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "기기 관리를 위해 대시보드에 표시되는 이름"
   source: "89a674907060"
 traffmonetizer.earnings.notes:
-  text: "VPS와 데이터 센터 IP는 가정용보다 덜 법니다. 미국/EU 지역이 더 많이 법니다. Docker 네트워크로 여러 IP를 지원합니다."
-  source: "6063df4f9b02"
+  text: "미국/EU 지역이 더 많이 법니다. 가정용 연결마다 자체 가정용 IP가 추가됩니다. 약관이 VPN과 프록시를 금지하므로 이를 IP를 늘리는 방법으로 쓸 수 없습니다."
+  source: "e770f8ea148c"
 traffmonetizer.payment.frequency:
   text: "요청 시"
   source: "be820103712e"
@@ -2345,8 +2345,8 @@ traffmonetizer.referral.bonus.referrer:
   text: "추천한 사용자가 요청하는 모든 지급의 10%"
   source: "5f4e86916609"
 traffmonetizer.requirements.note:
-  text: "Traffmonetizer 이용 약관은 가정용 IP를 요구하지만, 실제로는 VPS 노드도 허용됩니다."
-  source: "d6ae5ddd33c1"
+  text: "Traffmonetizer 이용 약관은 가정용 IP만 허용하며 서버, VPN, 프록시를 금지합니다."
+  source: "244e0ef5a792"
 traffmonetizer.rating.cons.0.text:
   text: "Trustpilot 평점은 1.9이며, 2023년부터 2026년 11월까지의 리뷰어들은 지급이 몇 주 동안 대기 상태로 있거나, 완료로 표시되었지만 해당 거래가 없다고 보고합니다."
   source: "67ac54d8eec2"
@@ -2357,8 +2357,8 @@ traffmonetizer.rating.cons.2.text:
   text: "암호화폐 또는 $1,000부터의 은행 송금만 가능합니다. PayPal은 없어졌고, 요청은 달러 단위로만 지급됩니다."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Traffmonetizer 약관은 가정용 IP를 요구하므로, 호스팅 연결의 서버는 약관 범위를 벗어납니다."
-  source: "c247994b3fe3"
+  text: "Traffmonetizer 약관은 가정용 IP만 허용하고 서버, VPN, 프록시를 금지하므로, 호스팅 연결의 머신은 약관을 위반합니다."
+  source: "d858b41e4c11"
 traffmonetizer.rating.cons.4.text:
   text: "2023년부터 2025년까지 Trustpilot 리뷰어 네 명이 기기 네 대로 하루 1센트, 또는 $10에 도달하는 데 거의 2년이 걸리는 등 수익이 매우 느리다고 보고합니다."
   source: "16701da2a495"

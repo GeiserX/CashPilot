@@ -1,5 +1,5 @@
 ---
-source_hash: b7f193597284
+source_hash: 93ea028380c9
 ---
 # Erste Schritte { #getting-started }
 
@@ -135,7 +135,7 @@ graph LR
 |----------|---------|-------------|
 | `TZ` | `UTC` | Zeitzone für Zeitplanung und Anzeige |
 | `CASHPILOT_SECRET_KEY` | *(automatisch erzeugt)* | Signaturschlüssel für Anmeldesitzungen. Gespeichert unter `/data/.secret_key`. **Verschlüsselt keine Zugangsdaten** |
-| `CASHPILOT_ENCRYPTION_KEY` | *(automatisch erzeugt)* | Fernet-Schlüssel, der gespeicherte Zugangsdaten im Ruhezustand verschlüsselt. Gespeichert unter `/data/.fernet_key`. Wird nur übernommen, wenn diese Datei fehlt, setze ihn also nur, um eine Sicherung wiederherzustellen |
+| `CASHPILOT_ENCRYPTION_KEY` | *(automatisch erzeugt)* | Fernet-Schlüssel, der gespeicherte Zugangsdaten im Ruhezustand verschlüsselt. Gespeichert unter `/data/.fernet_key`. Wird nur verwendet, wenn diese Datei fehlt, und nie in `/data` geschrieben. `CASHPILOT_ENCRYPTION_KEY_FILE` (ein Pfad) hat Vorrang vor beiden: siehe [Verschlüsselungsschlüssel außerhalb des Datenordners](encryption-key.md) |
 | `CASHPILOT_API_KEY` | *(aus `/fleet`)* | Gemeinsamer Aufnahmeschlüssel für Worker. Jeder Worker bekommt bei der Aufnahme seinen eigenen Schlüssel; siehe [Flotte](fleet.md) |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | Minuten zwischen zwei Erfassungsläufen der Einnahmen |
 | `CASHPILOT_UI_PORT` | `8080` | Host-Port, auf dem die UI veröffentlicht wird. Setze ihn in `.env`, wenn 8080 belegt ist |
@@ -235,8 +235,9 @@ optional. CashPilot bringt keinen eigenen Updater mit.
 
 ### Alte Images aufräumen { #cleaning-up-old-images }
 
-CashPilot lädt Images, löscht sie aber nie. Jedes Update und jede Neubereitstellung
-kann das vorherige Image auf der Festplatte zurücklassen. Auf einer Testflotte mit drei Servern
+CashPilot löscht ein Image nur, nachdem ein [Update des App-Images](image-updates.md)
+es ersetzt hat, und nur auf einem Worker mit dem direkten Docker-Socket. Andernfalls kann jedes
+Update und jede Neubereitstellung das vorherige Image auf der Festplatte zurücklassen. Auf einer Testflotte mit drei Servern
 kamen die alten Images von CashPilot und den Verdienst-Apps zusammen auf etwa 3 GB. Das ist wenig
 im Vergleich zu dem, was andere Programme auf demselben Host meist zurücklassen, schau dir also
 den ganzen Host an:
@@ -327,15 +328,15 @@ Prüfe den freien Platz auf dem Dateisystem, das das zutreffende Verzeichnis ent
 
 ## Unterstützte Dienste { #supported-services }
 
-CashPilot unterstützt **<!-- n:live -->50<!-- /n --> Dienste**, die aktiv oder in der Beta sind, in fünf Kategorien:
+CashPilot unterstützt **<!-- n:live -->52<!-- /n --> Dienste**, die aktiv oder in der Beta sind, in fünf Kategorien:
 
-- **Bandbreite teilen** (<!-- n:bandwidth -->18<!-- /n -->): Teile deine Internet-Bandbreite für passives Einkommen
+- **Bandbreite teilen** (<!-- n:bandwidth -->19<!-- /n -->): Teile deine Internet-Bandbreite für passives Einkommen
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): dezentrale physische Infrastrukturnetzwerke
 - **GPU-Rechenleistung** (<!-- n:compute -->7<!-- /n -->): Vermiete deine GPU für KI- und Rechenaufgaben
 - **Speicher** (<!-- n:storage -->2<!-- /n -->): Teile Festplattenplatz in dezentralen Speichernetzwerken
-- **Mining** (<!-- n:mining -->8<!-- /n -->): Stelle einen Miner bereit oder verfolge einen Pool anhand der Auszahlungsadresse ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->9<!-- /n -->): Stelle einen Miner bereit oder verfolge einen Pool anhand der Auszahlungsadresse ([Mining](mining.md))
 
-Davon lassen sich **<!-- n:docker -->21<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt die übrigen <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> Browser- oder Desktop-Apps, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilot liest ihr Guthaben, wo ein Collector existiert.
+Davon lassen sich **<!-- n:docker -->23<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt die übrigen <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> Browser- oder Desktop-Apps, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilot liest ihr Guthaben, wo ein Collector existiert.
 
 Den vollständigen Katalog findest du im Abschnitt [Dienst-Anleitungen](guides/index.md).
 

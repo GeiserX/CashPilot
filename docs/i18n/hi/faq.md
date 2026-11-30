@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # अक्सर पूछे जाने वाले प्रश्न { #faq }
 
@@ -26,16 +26,18 @@ source_hash: 915470497dbc
 आपके क्रेडेंशियल उतने ही वापस पाने लायक हैं जितनी `/data/.fernet_key`। अगर वह फ़ाइल खो जाए, तो आपको हर क्रेडेंशियल फिर से डालना होगा, क्योंकि उसके बिना सहेजे गए मानों को डिक्रिप्ट करने का कोई तरीका नहीं है।
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-फ़ाइल हमेशा एनवायरनमेंट वेरिएबल से ऊपर रहती है, इसलिए जिस इंस्टेंस के पास पहले से कुंजी है उस पर `CASHPILOT_ENCRYPTION_KEY` सेट करने से कुछ नहीं बदलता और यह सुरक्षित है। इसे केवल तब अपनाया जाता है जब कोई कुंजी फ़ाइल न हो, और ठीक यही पुनर्स्थापना की स्थिति है।
+मान को `.env` में रखें, या उसे किसी कुंजी फ़ाइल में ले जाएँ ([गाइड](encryption-key.md))। CashPilot वेरिएबल से मिली कुंजी को `/data` में नहीं लिखता, इसलिए बाद में उसके बिना शुरू करने पर ऐसी कोई कुंजी नहीं होती जो पुनर्स्थापित क्रेडेंशियल पढ़ सके, और वह शुरू होने से मना कर देता है। `/data` में रखी फ़ाइल हमेशा एनवायरनमेंट वेरिएबल से ऊपर रहती है, इसलिए जिस इंस्टेंस के पास पहले से कुंजी है उस पर `CASHPILOT_ENCRYPTION_KEY` सेट करने से कुछ नहीं बदलता और यह सुरक्षित है। जो कुंजी सहेजे गए क्रेडेंशियल में से किसी को भी डिक्रिप्ट नहीं करती, वह शुरुआत रोक देती है, इसलिए कोई गलत मान चुपचाप आगे नहीं निकल सकता।
+
+कुंजी को हमेशा के लिए डेटा फ़ोल्डर से बाहर रखने के लिए, [डेटा फ़ोल्डर के बाहर एन्क्रिप्शन कुंजी](encryption-key.md) देखें।
 
 अगर CashPilot कुंजी को डिस्क पर लिख ही नहीं पाता, क्योंकि `/data` पर लिखा नहीं जा सकता या वह माउंट नहीं है, तो वह आपके क्रेडेंशियल को ऐसी कुंजी से एन्क्रिप्ट करने के बजाय शुरू होने से मना कर देता है जो अगले restart पर गायब हो जाए। अगर आप सच में यही चाहते हैं, तो `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` सेट करें।
 

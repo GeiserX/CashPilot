@@ -1,5 +1,5 @@
 ---
-source_hash: b7f193597284
+source_hash: 93ea028380c9
 ---
 # Memulai { #getting-started }
 
@@ -135,7 +135,7 @@ graph LR
 |----------|---------|-------------|
 | `TZ` | `UTC` | Zona waktu untuk penjadwalan dan tampilan |
 | `CASHPILOT_SECRET_KEY` | *(dibuat otomatis)* | Kunci penanda tangan untuk sesi login. Disimpan di `/data/.secret_key`. **Tidak mengenkripsi kredensial** |
-| `CASHPILOT_ENCRYPTION_KEY` | *(dibuat otomatis)* | Kunci Fernet yang mengenkripsi kredensial tersimpan saat diam. Disimpan di `/data/.fernet_key`. Hanya dipakai jika file itu tidak ada, jadi setel hanya untuk memulihkan cadangan |
+| `CASHPILOT_ENCRYPTION_KEY` | *(dibuat otomatis)* | Kunci Fernet yang mengenkripsi kredensial tersimpan saat diam. Disimpan di `/data/.fernet_key`. Hanya dipakai jika file itu tidak ada, dan tidak pernah ditulis ke `/data`. `CASHPILOT_ENCRYPTION_KEY_FILE` (sebuah path) mengalahkan keduanya: lihat [Kunci enkripsi di luar folder data](encryption-key.md) |
 | `CASHPILOT_API_KEY` | *(dari `/fleet`)* | Kunci pendaftaran bersama untuk worker. Setiap worker mendapat kuncinya sendiri saat mendaftar; lihat [Armada](fleet.md) |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | Menit di antara siklus pengumpulan penghasilan |
 | `CASHPILOT_UI_PORT` | `8080` | Port host tempat UI dipublikasikan. Setel di `.env` jika 8080 sudah terpakai |
@@ -235,8 +235,9 @@ opsional. CashPilot tidak menyertakan pembaru.
 
 ### Membersihkan image lama { #cleaning-up-old-images }
 
-CashPilot menarik image tetapi tidak pernah menghapusnya. Setiap pembaruan dan setiap penerapan ulang
-bisa meninggalkan image sebelumnya di disk. Pada armada uji tiga server, image lama
+CashPilot menghapus image hanya setelah [pembaruan image aplikasi](image-updates.md)
+menggantikannya, dan hanya pada worker yang memiliki socket Docker mentah. Selain itu, setiap
+pembaruan dan setiap penerapan ulang bisa meninggalkan image sebelumnya di disk. Pada armada uji tiga server, image lama
 CashPilot dan aplikasi penghasil totalnya sekitar 3 GB. Itu kecil dibanding
 apa yang biasanya ditinggalkan program lain di host yang sama, jadi periksa
 seluruh host:
@@ -327,15 +328,15 @@ Periksa ruang kosong pada sistem file yang menyimpan direktori yang berlaku.
 
 ## Layanan yang didukung { #supported-services }
 
-CashPilot mendukung **<!-- n:live -->50<!-- /n --> layanan** yang aktif atau dalam beta, dalam lima kategori:
+CashPilot mendukung **<!-- n:live -->52<!-- /n --> layanan** yang aktif atau dalam beta, dalam lima kategori:
 
-- **Berbagi bandwidth** (<!-- n:bandwidth -->18<!-- /n -->): bagikan bandwidth internet Anda untuk penghasilan pasif
+- **Berbagi bandwidth** (<!-- n:bandwidth -->19<!-- /n -->): bagikan bandwidth internet Anda untuk penghasilan pasif
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): jaringan infrastruktur fisik terdesentralisasi
 - **Komputasi GPU** (<!-- n:compute -->7<!-- /n -->): sewakan GPU Anda untuk beban kerja AI dan komputasi
 - **Penyimpanan** (<!-- n:storage -->2<!-- /n -->): bagikan ruang disk di jaringan penyimpanan terdesentralisasi
-- **Penambangan** (<!-- n:mining -->8<!-- /n -->): terapkan penambang atau lacak pool berdasarkan alamat pembayaran ([Penambangan](mining.md))
+- **Penambangan** (<!-- n:mining -->9<!-- /n -->): terapkan penambang atau lacak pool berdasarkan alamat pembayaran ([Penambangan](mining.md))
 
-Dari jumlah itu, **<!-- n:docker -->21<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog melacak <!-- n:tracked -->29<!-- /n --> sisanya (<!-- n:extension -->18<!-- /n --> aplikasi browser atau desktop, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilot membaca saldonya jika kolektor untuknya tersedia.
+Dari jumlah itu, **<!-- n:docker -->23<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog melacak <!-- n:tracked -->29<!-- /n --> sisanya (<!-- n:extension -->18<!-- /n --> aplikasi browser atau desktop, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilot membaca saldonya jika kolektor untuknya tersedia.
 
 Jelajahi katalog lengkap di bagian [Panduan layanan](guides/index.md).
 

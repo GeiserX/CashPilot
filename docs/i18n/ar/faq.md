@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # الأسئلة الشائعة { #faq }
 
@@ -26,16 +26,18 @@ source_hash: 915470497dbc
 لا يمكن استعادة بيانات اعتمادك إلا بقدر ما يمكن استعادة `/data/.fernet_key`. إذا فقدت ذلك الملف فسيتعيّن عليك إعادة إدخال كل بيانات الاعتماد، لأنه لا توجد طريقة لفك تشفير القيم المخزّنة بدونه.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-للملف الأولوية دائمًا على متغير البيئة، لذلك فإن ضبط `CASHPILOT_ENCRYPTION_KEY` على نسخة لديها مفتاح بالفعل لا يغيّر شيئًا وهو آمن. ولا يُعتمد المتغير إلا عندما لا يوجد ملف مفتاح، وهذه بالضبط حالة الاستعادة.
+احتفظ بالقيمة في `.env`، أو انقلها إلى ملف مفتاح ([الدليل](encryption-key.md)). لا يكتب CashPilot مفتاحًا مأخوذًا من المتغير في `/data`، لذلك فإن أي بدء لاحق بدونه لا يجد مفتاحًا يقرأ بيانات الاعتماد المستعادة، فيرفض البدء. وللملف الموجود في `/data` الأولوية دائمًا على متغير البيئة، لذلك فإن ضبط `CASHPILOT_ENCRYPTION_KEY` على نسخة لديها مفتاح بالفعل لا يغيّر شيئًا وهو آمن. والمفتاح الذي لا يفك تشفير أيٍّ من بيانات الاعتماد المخزّنة يوقف البدء، لذلك لا يمكن أن تمرّ قيمة خاطئة دون أن تُكتشف.
+
+لإبقاء المفتاح خارج مجلد البيانات نهائيًا، راجع [مفتاح التشفير خارج مجلد البيانات](encryption-key.md).
 
 إذا لم يستطع CashPilot كتابة المفتاح على القرص إطلاقًا، لأن `/data` غير قابل للكتابة أو غير مركّب، فإنه يرفض البدء بدلًا من تشفير بيانات اعتمادك بمفتاح يختفي عند إعادة التشغيل التالية. اضبط `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` إذا كان هذا ما تريده فعلًا.
 

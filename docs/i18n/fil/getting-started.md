@@ -1,5 +1,5 @@
 ---
-source_hash: b7f193597284
+source_hash: 93ea028380c9
 ---
 # Pagsisimula { #getting-started }
 
@@ -135,7 +135,7 @@ graph LR
 |----------|---------|-------------|
 | `TZ` | `UTC` | Timezone para sa pag-iskedyul at pagpapakita |
 | `CASHPILOT_SECRET_KEY` | *(awtomatikong ginagawa)* | Signing key para sa mga login session. Naka-save sa `/data/.secret_key`. **Hindi nito ine-encrypt ang mga credential** |
-| `CASHPILOT_ENCRYPTION_KEY` | *(awtomatikong ginagawa)* | Fernet key na nag-e-encrypt sa mga naka-imbak na credential. Naka-save sa `/data/.fernet_key`. Ginagamit lang kapag wala ang file na iyon, kaya itakda lang ito para mag-restore ng backup |
+| `CASHPILOT_ENCRYPTION_KEY` | *(awtomatikong ginagawa)* | Fernet key na nag-e-encrypt sa mga naka-imbak na credential. Naka-save sa `/data/.fernet_key`. Ginagamit lang kapag wala ang file na iyon, at hindi kailanman isinusulat sa `/data`. Nananaig sa dalawang ito ang `CASHPILOT_ENCRYPTION_KEY_FILE` (isang path): tingnan ang [Encryption key sa labas ng data folder](encryption-key.md) |
 | `CASHPILOT_API_KEY` | *(mula sa `/fleet`)* | Pinagsasaluhang enrolment key para sa mga worker. Nakakakuha ang bawat worker ng sarili nitong key kapag nag-enroll ito; tingnan ang [Fleet](fleet.md) |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | Ilang minuto sa pagitan ng bawat ikot ng pagkolekta ng kita |
 | `CASHPILOT_UI_PORT` | `8080` | Host port kung saan inilalathala ang UI. Itakda ito sa `.env` kapag gamit na ang 8080 |
@@ -235,7 +235,8 @@ ang mga ito. Walang kasamang updater ang CashPilot.
 
 ### Paglilinis ng mga lumang image { #cleaning-up-old-images }
 
-Kumukuha ang CashPilot ng mga image pero hindi kailanman nagbubura ng mga ito. Bawat update at bawat redeploy
+Nagbubura lang ang CashPilot ng image pagkatapos itong palitan ng isang [update ng app image](image-updates.md),
+at sa worker lang na may raw na Docker socket. Kung hindi, bawat update at bawat redeploy
 ay maaaring mag-iwan ng naunang image sa disk. Sa isang test fleet na may tatlong server, umabot sa mga 3 GB
 lahat-lahat ang mga lumang image ng CashPilot at ng mga earner app. Maliit iyon kumpara
 sa karaniwang iniiwan ng ibang program sa parehong host, kaya tingnan ang
@@ -327,15 +328,15 @@ Tingnan ang bakanteng espasyo sa filesystem na naglalaman ng directory na angkop
 
 ## Mga suportadong serbisyo { #supported-services }
 
-Sinusuportahan ng CashPilot ang **<!-- n:live -->50<!-- /n --> serbisyo** na aktibo o nasa beta, sa limang kategorya:
+Sinusuportahan ng CashPilot ang **<!-- n:live -->52<!-- /n --> serbisyo** na aktibo o nasa beta, sa limang kategorya:
 
-- **Bandwidth Sharing** (<!-- n:bandwidth -->18<!-- /n -->): ibahagi ang iyong internet bandwidth para sa passive income
+- **Bandwidth Sharing** (<!-- n:bandwidth -->19<!-- /n -->): ibahagi ang iyong internet bandwidth para sa passive income
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): mga decentralized physical infrastructure network
 - **GPU Compute** (<!-- n:compute -->7<!-- /n -->): paupahan ang iyong GPU para sa AI at compute na trabaho
 - **Storage** (<!-- n:storage -->2<!-- /n -->): ibahagi ang espasyo sa disk sa mga decentralized storage network
-- **Mining** (<!-- n:mining -->8<!-- /n -->): mag-deploy ng miner o subaybayan ang isang pool ayon sa payout address ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->9<!-- /n -->): mag-deploy ng miner o subaybayan ang isang pool ayon sa payout address ([Mining](mining.md))
 
-Sa mga ito, **<!-- n:docker -->21<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan ng katalogo ang iba pang <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser o desktop app, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->4<!-- /n --> mining pool). Binabasa ng CashPilot ang mga balanse nila kung saan may collector.
+Sa mga ito, **<!-- n:docker -->23<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan ng katalogo ang iba pang <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser o desktop app, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->4<!-- /n --> mining pool). Binabasa ng CashPilot ang mga balanse nila kung saan may collector.
 
 Tingnan ang buong katalogo sa seksyong [Mga gabay sa serbisyo](guides/index.md).
 

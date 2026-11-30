@@ -1,5 +1,5 @@
 ---
-source_hash: b7f193597284
+source_hash: 93ea028380c9
 ---
 # Aan de slag { #getting-started }
 
@@ -135,7 +135,7 @@ graph LR
 |----------|---------|-------------|
 | `TZ` | `UTC` | Tijdzone voor planning en weergave |
 | `CASHPILOT_SECRET_KEY` | *(automatisch gemaakt)* | Ondertekeningssleutel voor inlogsessies. Bewaard in `/data/.secret_key`. **Versleutelt geen inloggegevens** |
-| `CASHPILOT_ENCRYPTION_KEY` | *(automatisch gemaakt)* | Fernet-sleutel die opgeslagen inloggegevens in rust versleutelt. Bewaard in `/data/.fernet_key`. Wordt alleen overgenomen als dat bestand ontbreekt, dus stel hem alleen in om een back-up terug te zetten |
+| `CASHPILOT_ENCRYPTION_KEY` | *(automatisch gemaakt)* | Fernet-sleutel die opgeslagen inloggegevens in rust versleutelt. Bewaard in `/data/.fernet_key`. Wordt alleen gebruikt als dat bestand ontbreekt, en wordt nooit in `/data` geschreven. `CASHPILOT_ENCRYPTION_KEY_FILE` (een pad) wint van beide: zie [Versleutelingssleutel buiten de datamap](encryption-key.md) |
 | `CASHPILOT_API_KEY` | *(uit `/fleet`)* | Gedeelde aanmeldsleutel voor workers. Elke worker krijgt zijn eigen sleutel wanneer hij zich aanmeldt; zie [Vloot](fleet.md) |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | Minuten tussen de rondes waarin inkomsten worden verzameld |
 | `CASHPILOT_UI_PORT` | `8080` | Hostpoort waarop de UI wordt gepubliceerd. Stel hem in `.env` in als 8080 bezet is |
@@ -235,8 +235,9 @@ zijn optioneel. CashPilot levert geen updater mee.
 
 ### Oude images opruimen { #cleaning-up-old-images }
 
-CashPilot haalt images op maar verwijdert ze nooit. Elke update en elke keer opnieuw uitrollen
-kan de vorige image op de schijf achterlaten. Op een testvloot van drie servers kwamen de oude
+CashPilot verwijdert een image alleen nadat een [image-update van een app](image-updates.md)
+hem heeft vervangen, en alleen op een worker met de rauwe Docker-socket. Anders kan elke
+update en elke keer opnieuw uitrollen de vorige image op de schijf achterlaten. Op een testvloot van drie servers kwamen de oude
 CashPilot- en verdien-app-images samen op ongeveer 3 GB. Dat is weinig naast
 wat andere programma's op dezelfde host meestal achterlaten, dus kijk naar de
 hele host:
@@ -327,15 +328,15 @@ Controleer de vrije ruimte op het bestandssysteem dat de map bevat die van toepa
 
 ## Ondersteunde diensten { #supported-services }
 
-CashPilot ondersteunt **<!-- n:live -->50<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over vijf categorieën:
+CashPilot ondersteunt **<!-- n:live -->52<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over vijf categorieën:
 
-- **Bandbreedte delen** (<!-- n:bandwidth -->18<!-- /n -->): deel je internetbandbreedte voor passief inkomen
+- **Bandbreedte delen** (<!-- n:bandwidth -->19<!-- /n -->): deel je internetbandbreedte voor passief inkomen
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): gedecentraliseerde fysieke infrastructuurnetwerken
 - **GPU-rekenkracht** (<!-- n:compute -->7<!-- /n -->): verhuur je GPU voor AI- en rekenwerk
 - **Opslag** (<!-- n:storage -->2<!-- /n -->): deel schijfruimte op gedecentraliseerde opslagnetwerken
-- **Mining** (<!-- n:mining -->8<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->9<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
 
-Daarvan kunnen er **<!-- n:docker -->21<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt de andere <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser- of desktop-apps, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilot leest hun saldo waar een collector bestaat.
+Daarvan kunnen er **<!-- n:docker -->23<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt de andere <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser- of desktop-apps, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilot leest hun saldo waar een collector bestaat.
 
 Blader door de volledige catalogus in het onderdeel [Handleidingen per dienst](guides/index.md).
 

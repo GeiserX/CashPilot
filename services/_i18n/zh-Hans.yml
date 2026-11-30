@@ -770,92 +770,92 @@ honeygain.rating.pros.2.text:
   text: "Honeygain 的新闻页面说它成立于 2019 年。"
   source: "a3bfbdb33f54"
 idlepay.description:
-  text: "Not verified yet: we have found no independent proof that IdlePay pays out, the company is young (its domain dates from May 2025), and it also sells proxies and an app SDK. CashPilot runs only the bandwidth client. IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand.\n"
-  source: "000000000000"
+  text: "尚未验证：我们没有找到 IdlePay 会付款的独立证据，该公司成立不久（其域名注册于 2025 年 5 月），而且它还出售代理和应用 SDK。CashPilot 只运行带宽客户端。IdlePay 按你的网络连接承载的带宽，以每 GB 固定费率付费：家庭网络 $0.10/GB，数据中心或 VPS 地址 $0.05/GB。官方 Docker 镜像通过接入密钥把自己关联到你的账户，并把登录信息保存在卷中。整个账户中每个公网 IP 只有一个连接能获得收益。付款以 USDT 支付，$10 起，每笔都经人工审核并手动发送。\n"
+  source: "687e81693c85"
 idlepay.short_description:
-  text: "Not verified yet. Bandwidth sharing - fixed per-GB rate, USDT payouts"
-  source: "000000000000"
+  text: "尚未验证。带宽共享 - 每 GB 固定费率，USDT 付款"
+  source: "f214ea4900eb"
 idlepay.docker.env.IDLEPAY_KEY.label:
-  text: "Enrollment key"
-  source: "000000000000"
+  text: "接入密钥"
+  source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Sign in at <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (confirm your email first), fill in <b>Enrollment keys</b> and click Create. The key starts with <code>ipk_</code> and is shown only once. One key can link several machines; each container uses one of its uses. The key is read only on the first start, and the sign-in stays on the volume after that. Need an account? Sign up with <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "000000000000"
+  text: "登录 <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a>（请先确认你的邮箱），填写 <b>Enrollment keys</b> 并点击 Create。密钥以 <code>ipk_</code> 开头，且只显示一次。一个密钥可以关联多台机器；每个容器占用它的一次使用次数。密钥只在首次启动时读取，之后登录信息保存在卷中。还没有账户？通过 <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> 注册"
+  source: "a6c0d28b15f2"
 idlepay.docker.setup:
-  text: "Create an enrollment key under Devices in the IdlePay dashboard. Each box needs its own volume: copying a volume to another machine makes the same device token appear from two IPs, which IdlePay flags as a cloned token."
-  source: "000000000000"
+  text: "在 IdlePay 仪表板的 Devices 下创建接入密钥。每台机器需要自己的卷：把卷复制到另一台机器会使同一个设备令牌从两个 IP 出现，IdlePay 会将其标记为克隆令牌。"
+  source: "e6d2717a9588"
 idlepay.docker.health_signals.0.means:
-  text: "The container has no enrollment key and no saved sign-in, so it waits and shares nothing. Redeploy it with an enrollment key."
-  source: "000000000000"
+  text: "容器没有接入密钥，也没有已保存的登录信息，因此它会一直等待，不共享任何内容。请使用接入密钥重新部署它。"
+  source: "110f13771946"
 idlepay.earnings.notes:
-  text: "A fixed $0.10/GB at home and $0.05/GB on a datacenter address, but how much traffic a connection gets depends on demand for its location. A new connection gets a small share of traffic for its first hour. Not yet measured on our own fleet."
-  source: "000000000000"
+  text: "家庭网络固定 $0.10/GB，数据中心地址固定 $0.05/GB，但一个连接能获得多少流量取决于其所在地区的需求。新连接在第一个小时内只获得少量流量。尚未在我们自己的机群上实测。"
+  source: "c20fd2c5d597"
 idlepay.payment.frequency:
-  text: "On request"
-  source: "000000000000"
+  text: "按需申请"
+  source: "be820103712e"
 idlepay.cashout.notes:
-  text: "USDT on TRC-20, BEP-20 or Solana, from $10. Add the payout address first: IdlePay emails a confirmation link valid for one hour, and after a new or changed address every withdrawal pauses for 48 hours. Each request is reviewed and sent by hand, one open request at a time. The network fee comes out of the amount; IdlePay charges no fee of its own. Identity verification may be asked at any time, for example once lifetime payouts pass a threshold shown in the dashboard."
-  source: "000000000000"
+  text: "以 TRC-20、BEP-20 或 Solana 上的 USDT 支付，$10 起。请先添加付款地址：IdlePay 会通过邮件发送一个有效期为一小时的确认链接；新增或更改地址后，所有提现都会暂停 48 小时。每笔申请都经人工审核并手动发送，同一时间只能有一笔未完成的申请。网络手续费从金额中扣除；IdlePay 自己不收取任何费用。可能随时要求身份验证，例如累计付款超过仪表板中显示的门槛时。"
+  source: "ccb66c34b004"
 idlepay.payout.notes:
-  text: "Balance held by IdlePay; withdrawn on request in USDT. The chain is chosen per withdrawal."
-  source: "000000000000"
+  text: "余额由 IdlePay 持有；按申请以 USDT 提现。每次提现时选择链。"
+  source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector. Need an account? Sign up with <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "000000000000"
+  text: "使用你的 IdlePay 账户邮箱和密码（与 <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> 相同）。采集器不支持双重验证登录。还没有账户？通过 <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a> 注册。"
+  source: "7a7e5ea1777b"
 idlepay.referral.bonus.referrer:
-  text: "10% of what the referee earns, paid by IdlePay on top, with no end date, once 3 referees have each earned $1"
-  source: "000000000000"
+  text: "被推荐人收益的 10%，由 IdlePay 额外支付，无截止日期，前提是已有 3 位被推荐人各自赚到 $1"
+  source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Nothing extra; the bonus never reduces what the referee earns"
-  source: "000000000000"
+  text: "没有额外奖励；该奖励绝不会减少被推荐人的收益"
+  source: "b6b6374e2363"
 idlepay.requirements.hosting_note:
-  text: "IdlePay accepts datacenter and VPS addresses at $0.05/GB, half the home rate, and with less traffic. Its rules forbid passing a datacenter address off as a home one."
-  source: "000000000000"
+  text: "IdlePay 接受数据中心和 VPS 地址，费率为 $0.05/GB，是家庭费率的一半，且流量更少。其规则禁止把数据中心地址冒充为家庭地址。"
+  source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "Bandwidth, routed for IdlePay's business customers. IdlePay also sells static and rotating proxies and an SDK for app developers; CashPilot runs only the bandwidth client."
-  source: "000000000000"
+  text: "带宽，为 IdlePay 的企业客户转发流量。IdlePay 还出售静态和轮换代理，以及面向应用开发者的 SDK；CashPilot 只运行带宽客户端。"
+  source: "d4508c4f98e1"
 idlepay.disclosure.third_party_traffic:
-  text: "Yes. IdlePay's business customers route traffic through your connection, and websites see it as coming from your IP."
-  source: "000000000000"
+  text: "是。IdlePay 的企业客户会通过你的网络连接转发流量，网站会看到这些流量来自你的 IP。"
+  source: "ff5e150aa16b"
 idlepay.disclosure.data_collected:
-  text: "Device name, operating system, app version, and each connection's public IP with approximate location and network operator. For traffic: bytes, times, and each connection's destination host and port. IdlePay says it does not record the contents."
-  source: "000000000000"
+  text: "设备名称、操作系统、应用版本，以及每个连接的公网 IP 及其大致位置和网络运营商。流量方面：字节数、时间，以及每个连接的目标主机和端口。IdlePay 表示不记录内容。"
+  source: "188c3dfcfdbd"
 idlepay.disclosure.isp_risk:
-  text: "Real. Customer traffic exits under your IP, so websites may show you CAPTCHAs or block your address, and your ISP may send abuse complaints. IdlePay blocks your local network, private ranges and outgoing mail ports."
-  source: "000000000000"
+  text: "确实存在。客户流量以你的 IP 出口，因此网站可能会向你显示验证码（CAPTCHA）或封锁你的地址，你的 ISP 也可能发来滥用投诉。IdlePay 会屏蔽你的本地网络、私有地址段和外发邮件端口。"
+  source: "40c7c4904cbe"
 idlepay.disclosure.account_rules:
-  text: "One account per person, no self-referrals. No limit on devices per account, but only one connection per public IP earns. Proxies, VPNs and rented IPs may need a Letter of Authorization from the IP owner."
-  source: "000000000000"
+  text: "每人一个账户，禁止自我推荐。每个账户的设备数量不限，但每个公网 IP 只有一个连接能获得收益。代理、VPN 和租用的 IP 可能需要 IP 所有者出具的授权书（Letter of Authorization）。"
+  source: "c4c37f3f9029"
 idlepay.rating.cons.0.text:
-  text: "Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new payout address is confirmed, every withdrawal pauses for 48 hours."
-  source: "000000000000"
+  text: "付款仅支持 USDT，$10 起，每笔申请都经人工审核并手动发送。新的付款地址确认后，所有提现都会暂停 48 小时。"
+  source: "d455a60013f2"
 idlepay.rating.cons.1.text:
-  text: "The terms let IdlePay close the account and forfeit its earnings when identity documents or a Letter of Authorization are false, and reverse earnings it judges were produced in breach."
-  source: "000000000000"
+  text: "条款允许 IdlePay 在身份证件或授权书不实时关闭账户并没收其收益，并撤销其认定为违规产生的收益。"
+  source: "fd36efe82cfc"
 idlepay.rating.cons.2.text:
-  text: "The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address at any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause withdrawals until it is done."
-  source: "000000000000"
+  text: "条款允许 IdlePay 随时要求提供政府签发的身份证件、自拍或活体检测以及地址证明，例如在累计付款超过某个门槛后的提现之前，并在完成之前暂停提现。"
+  source: "7a69cfcfb91b"
 idlepay.rating.cons.3.text:
-  text: "The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and ad verification, testing) and says they are vetted, but does not list them or say how they are checked."
-  source: "000000000000"
+  text: "《带宽共享协议》（Bandwidth Sharing Agreement）列出了客户类型（网络数据采集、价格和广告验证、测试），并称客户经过审核，但没有列出具体客户，也没有说明如何审核。"
+  source: "1a47e4b01ff9"
 idlepay.rating.cons.4.text:
-  text: "The client is published as binaries only, and the privacy policy says IdlePay records each connection's destination host and port, bytes and times."
-  source: "000000000000"
+  text: "客户端仅以二进制文件形式发布，隐私政策说明 IdlePay 会记录每个连接的目标主机和端口、字节数和时间。"
+  source: "dd3614085e07"
 idlepay.rating.cons.5.text:
-  text: "The terms name the operator, Proxiware LLC, a Delaware company, but give no address or company history."
-  source: "000000000000"
+  text: "条款写明了运营方 Proxiware LLC，一家特拉华州公司，但没有提供地址或公司历史。"
+  source: "9598271fb43c"
 idlepay.rating.cons.6.text:
-  text: "The idlepay.io domain was registered on 30 May 2025, so the service is under two years old."
-  source: "000000000000"
+  text: "idlepay.io 域名注册于 2025 年 5 月 30 日，因此该服务成立不到两年。"
+  source: "b8ec11b5c0cf"
 idlepay.rating.pros.0.text:
-  text: "IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say datacenter addresses are welcome at their own rate."
-  source: "000000000000"
+  text: "IdlePay 发布了自己的多架构 Docker 镜像，带有固定版本标签，其规则表示欢迎数据中心地址，按其单独费率计费。"
+  source: "a72623dde137"
 idlepay.rating.pros.1.text:
-  text: "IdlePay charges no withdrawal fee of its own; only the network fee comes out of the amount."
-  source: "000000000000"
+  text: "IdlePay 自己不收取提现手续费；只有网络手续费从金额中扣除。"
+  source: "65e06a311fed"
 idlepay.rating.pros.2.text:
-  text: "The sharing agreement says your local network, private address ranges, the host itself and outgoing mail ports are always blocked, on IdlePay's servers and again in the app."
-  source: "000000000000"
+  text: "共享协议说明，你的本地网络、私有地址段、主机本身和外发邮件端口始终被屏蔽：在 IdlePay 的服务器上屏蔽，在应用中再屏蔽一次。"
+  source: "9e59b413c0ad"
 ionet.description:
   text: "io.net 是一个面向 AI/ML 工作负载的去中心化 GPU 网络。它汇集来自个人用户和数据中心的闲置 GPU。要获得可观收益，需要 8GB+ 显存的 NVIDIA GPU。支持基于容器的部署。\n"
   source: "5d017f77f0ac"
@@ -2309,11 +2309,11 @@ titan.rating.cons.1.text:
   text: "CashPilot 不运行 Titan：你需要使用提供商自己的应用或扩展，因此 CashPilot 无法替你部署或更新它。尚未核查其条款是否允许在容器中运行。"
   source: "c5b81574c185"
 traffmonetizer.description:
-  text: "Traffmonetizer 通过与经过验证的企业共享带宽，让你的网络流量变现。除住宅网络外，它也是少数能在 VPS 和数据中心 IP 上良好运行的带宽共享服务之一。使用简单的令牌认证，通过命令行参数传入。支持 Raspberry Pi 等设备的 ARM 架构。\n"
-  source: "16b119637b0e"
+  text: "Traffmonetizer 通过与经过验证的企业共享带宽，让你的网络流量变现。其条款只允许住宅 IP，并禁止服务器、VPN 和代理，因此不适合在 VPS 上运行。使用简单的令牌认证，通过命令行参数传入。支持 Raspberry Pi 等设备的 ARM 架构。\n"
+  source: "4d0143d456da"
 traffmonetizer.short_description:
-  text: "带宽共享 - 可在 VPS 上运行，令牌认证"
-  source: "d935a03e99a8"
+  text: "带宽共享 - 仅限住宅 IP，令牌认证"
+  source: "5c10c688195c"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.label:
   text: "令牌"
   source: "d2089be67295"
@@ -2327,8 +2327,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "在仪表板中显示、用于管理设备的名称"
   source: "89a674907060"
 traffmonetizer.earnings.notes:
-  text: "VPS 和数据中心 IP 的收益低于住宅 IP。美国/欧盟地区收益更高。可通过 Docker 网络支持多个 IP。"
-  source: "6063df4f9b02"
+  text: "美国/欧盟地区收益更高。每个家庭网络连接都会增加一个自己的住宅 IP。条款禁止 VPN 和代理，因此不能用它们来增加 IP。"
+  source: "e770f8ea148c"
 traffmonetizer.payment.frequency:
   text: "按需申请"
   source: "be820103712e"
@@ -2345,8 +2345,8 @@ traffmonetizer.referral.bonus.referrer:
   text: "其每次申请付款金额的 10%"
   source: "5f4e86916609"
 traffmonetizer.requirements.note:
-  text: "Traffmonetizer 的服务条款要求住宅 IP，但实际上接受 VPS 节点。"
-  source: "d6ae5ddd33c1"
+  text: "Traffmonetizer 的条款只允许住宅 IP，并禁止服务器、VPN 和代理。"
+  source: "244e0ef5a792"
 traffmonetizer.rating.cons.0.text:
   text: "Trustpilot 评分为 1.9；2023 年至 2026 年 11 月的评价者反映付款数周处于待处理状态，或被标记为已完成却没有对应的交易。"
   source: "67ac54d8eec2"
@@ -2357,8 +2357,8 @@ traffmonetizer.rating.cons.2.text:
   text: "仅支持加密货币或 $1,000 起的银行电汇；PayPal 已取消，每次申请只支付整数美元。"
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Traffmonetizer 的条款要求住宅 IP，因此使用机房网络连接的服务器不符合条款。"
-  source: "c247994b3fe3"
+  text: "Traffmonetizer 的条款只允许住宅 IP，并禁止服务器、VPN 和代理，因此使用机房网络连接的机器违反条款。"
+  source: "d858b41e4c11"
 traffmonetizer.rating.cons.4.text:
   text: "2023 年至 2025 年有四位 Trustpilot 评价者反映收益非常慢，例如四台设备每天一美分，或近两年才达到 $10。"
   source: "16701da2a495"

@@ -1,5 +1,5 @@
 ---
-source_hash: b4ae1a3ae496
+source_hash: 545d713f3552
 ---
 # Soldi in attesa: promemoria prima di perdere guadagni { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -8,7 +8,8 @@ mesi senza attività. Una finestra per riscuotere può chiudersi. Un fornitore p
 account, smettere di pagare o chiudere mentre il tuo saldo è ancora lì.
 CashPilot legge già quasi tutto ciò che gli serve per vederli arrivare. Il
 pannello **Money waiting** (Soldi in attesa) sulla dashboard mostra cosa fare ed entro quando, e
-i tuoi canali di notifica ricevono una notifica push prima di ogni scadenza.
+i tuoi canali di notifica ricevono una notifica push prima di ogni scadenza. Un promemoria con una
+data fissa, come una finestra per riscuotere, compare anche nella campanella della dashboard.
 
 CashPilot non riscuote né preleva mai nulla al posto tuo. Ogni promemoria porta
 alla pagina del fornitore, e sei tu ad agire lì.
@@ -21,7 +22,7 @@ menu **More** (Altro) della riga la apre.
 
 | Servizio | Promemoria | Quando |
 |---|---|---|
-| Grass | Riscuoti i tuoi USDC della Stage 2 | Entro il 22 gen 2027. Grass tiene ciò che non viene riscosso. |
+| Grass | Riscuoti i tuoi USDC della Stage 2 | Entro il 21 gen 2027: Grass chiude la riscossione il 22 gen 2027 e tiene ciò che non viene riscosso. |
 | MystNodes | Riscuoti le ricompense del mese scorso | Entro 30 giorni da ogni distribuzione mensile |
 | Honeygain | Preleva il tuo saldo | 24 mesi dopo che ha raggiunto per la prima volta 20 $ |
 | Honeygain | Tieni un dispositivo in condivisione, o fai un pagamento | 6 mesi dopo l'ultima attività o l'ultimo pagamento |
@@ -46,12 +47,33 @@ dall'API i promemoria sulle credenziali, come per il controllo di integrità del
 Una credenziale che il fornitore ha rifiutato è già nella campanella e ha già avuto la sua notifica push,
 quindi non viene notificata di nuovo.
 
+**Il tuo export annuale dei redditi.** Dal 1° dicembre al 31 gennaio, i proprietari di
+un'installazione con redditi in quell'anno ricevono un promemoria per scaricare l'export dei redditi
+per le tasse. [Export dei redditi per le tasse](income-export.md#the-yearly-reminder)
+spiega perché parte in quel periodo.
+
 ## Quali servizi copre { #which-services-it-covers }
 
 Un promemoria vale per un servizio che usi: uno distribuito, uno che hai impostato
-come esterno nelle impostazioni, o un'app che un telefono segnala. Un servizio che hai rimosso
-conta ancora finché ha un saldo, perché i conteggi di inattività partono
-quando si ferma. I servizi personalizzati e i servizi dismessi non ricevono promemoria.
+come esterno nelle impostazioni (salvarne le credenziali fa proprio questo), o un'app che un telefono
+segnala. Un servizio che hai rimosso conta ancora finché ha un saldo, perché i conteggi di
+inattività partono quando si ferma. I servizi personalizzati e i servizi dismessi non ricevono promemoria.
+
+## Nella campanella { #in-the-bell }
+
+La campanella mostra due tipi di promemoria:
+
+- **Scadenze.** Una regola del catalogo con una data fissa, come la riscossione di Grass,
+  compare dal suo primo avviso finché la data non è passata. La vede chiunque possa vedere la
+  dashboard. **Done** (Fatto) lì equivale a **Done** (Fatto) in Money waiting:
+  nasconde il promemoria per tutta la famiglia. Snooze e **Not for me** (Non fa per me) in Money
+  waiting lo nascondono anche nella campanella.
+- **Il tuo export dei redditi.** Solo per i proprietari, perché solo i proprietari possono scaricare
+  l'export. **Dismiss** (Ignora) lo nasconde fino alla finestra successiva.
+
+I conteggi di attività, le finestre mensili e i prelievi restano solo in Money waiting. Sono
+diversi per ogni installazione e tornano spesso, quindi riempirebbero la
+campanella.
 
 ## Date e "o prima" { #dates-and-or-earlier }
 
@@ -71,7 +93,10 @@ lo vede, e lo conserva anche quando lo storico che c'era dietro è sparito. Un p
 il conteggio, tranne dove il fornitore conta solo i guadagni. Salad è uno di questi: un
 pagamento che lascia un saldo non azzera i suoi 12 mesi.
 
-Una data fissa scompare il giorno dopo che è passata, perché i soldi sono persi.
+Un fornitore dice raramente a che ora o in quale fuso orario finisce una data. Per questo una
+data fissa scade il giorno prima, e gli avvisi contano fino a quel giorno. Nella data stessa
+il promemoria dice che è l'ultimo giorno e che la finestra potrebbe essere già chiusa.
+Scompare il giorno dopo, perché i soldi sono persi.
 Un conteggio scaduto resta e dice che il fornitore potrebbe aver già cancellato
 quei soldi. Resta finché non lo segni come fatto o lo silenzi, o finché un pagamento
 non lo azzera.
@@ -102,9 +127,10 @@ I promemoria vanno ai canali che hai impostato per gli avvisi: ntfy, un webhook 
 ([configurazione](configuration.md)). Senza un canale impostato, il pannello è l'unico
 posto in cui compaiono.
 
-- Una notifica push per ogni avviso. Per esempio, Grass invia notifiche 60, 30, 7 e 1 giorno prima
-  della sua data. Un promemoria visto per la prima volta 5 giorni prima della sua data invia una sola notifica, con 5
-  giorni rimasti.
+- Una notifica push per ogni avviso, e una nel giorno di scadenza. Per esempio, Grass invia notifiche
+  60, 30, 7 e 1 giorno prima del 21 gen 2027, il suo ultimo giorno sicuro, poi il 21 gen, poi
+  il 22 gen, la data stessa, per dire che la riscossione potrebbe essere già chiusa. Un
+  promemoria visto per la prima volta 5 giorni prima del suo giorno di scadenza invia una sola notifica, con 5 giorni rimasti.
 - Le notifiche push partono solo tra le 09:00 e le 21:00. CashPilot usa il fuso orario del primo
   proprietario dalle impostazioni, poi il `TZ` del container, poi UTC. Un avviso
   raggiunto durante la notte parte al primo controllo dopo le 09:00.
@@ -115,7 +141,8 @@ posto in cui compaiono.
   link del fornitore. Non riporta mai un saldo, un indirizzo, un id del dispositivo o il
   nome di un worker. I topic di ntfy possono essere pubblici.
 - I payload dei webhook riportano `kind: "obligation"`, così Home Assistant e strumenti
-  simili possono instradarli.
+  simili possono instradarli. Il promemoria annuale per l'export dei redditi riporta
+  `kind: "reminder"`.
 
 ## Per chi contribuisce al catalogo { #for-catalog-contributors }
 

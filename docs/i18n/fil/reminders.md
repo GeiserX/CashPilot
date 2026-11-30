@@ -1,5 +1,5 @@
 ---
-source_hash: b4ae1a3ae496
+source_hash: 545d713f3552
 ---
 # Perang naghihintay: mga paalala bago ka mawalan ng kita { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -8,7 +8,8 @@ ng ilang buwang walang aktibidad. Maaaring magsara ang palugit para mag-claim. M
 isang account, tumigil sa pagbabayad o magsara habang nandoon pa ang iyong balanse.
 Nababasa na ng CashPilot ang karamihan ng kailangan nito para makita ang mga ito bago mangyari. Ipinapakita ng panel na
 **Money waiting** (Perang naghihintay) sa dashboard kung ano ang gagawin at hanggang kailan, at
-nakakatanggap ang iyong mga notification channel ng push bago ang bawat deadline.
+nakakatanggap ang iyong mga notification channel ng push bago ang bawat deadline. Lumalabas din sa bell ng dashboard
+ang paalalang may nakapirming petsa, gaya ng palugit para mag-claim.
 
 Hindi kailanman nagki-claim o nagwi-withdraw ang CashPilot ng kahit ano para sa iyo. Nagli-link ang bawat paalala sa
 sariling pahina ng provider, at doon ka kikilos.
@@ -21,7 +22,7 @@ menu na **More** (Iba pa) ng row.
 
 | Serbisyo | Paalala | Kailan |
 |---|---|---|
-| Grass | I-claim ang iyong Stage 2 USDC | Hanggang 22 Ene 2027. Itinatago ng Grass ang hindi na-claim. |
+| Grass | I-claim ang iyong Stage 2 USDC | Hanggang 21 Ene 2027: isinasara ng Grass ang pag-claim sa 22 Ene 2027 at itinatago nito ang hindi na-claim. |
 | MystNodes | I-claim ang rewards ng nakaraang buwan | Sa loob ng 30 araw ng bawat buwanang distribusyon |
 | Honeygain | I-withdraw ang iyong balanse | 24 na buwan pagkatapos itong unang umabot sa $20 |
 | Honeygain | Panatilihing nagsi-share ang isang device, o mag-payout | 6 na buwan pagkatapos ng huling aktibidad o payout |
@@ -46,12 +47,33 @@ ng mga paalala sa credential mula sa API, gaya ng credential health check.
 Ang credential na tinanggihan ng provider ay nasa bell na at na-push na,
 kaya hindi na ito muling nagpu-push.
 
+**Ang iyong taunang income export.** Mula 1 Disyembre hanggang 31 Enero, nakakatanggap ang mga may-ari ng
+install na may kita sa taong iyon ng paalala na i-download ang income export para sa
+kanilang buwis. Ipinapaliwanag ng [Income export para sa buwis](income-export.md#the-yearly-reminder)
+kung bakit ito tumatakbo sa panahong iyon.
+
 ## Aling mga serbisyo ang sakop nito { #which-services-it-covers }
 
 Angkop ang paalala sa serbisyong ginagamit mo: isang naka-deploy, isang sine-set up mo
-bilang external sa **Settings** (Mga setting), o isang app na iniuulat ng telepono. Ang serbisyong inalis mo
+bilang external sa **Settings** (Mga setting) (ginagawa iyon ng pag-save ng mga credential nito), o isang app na iniuulat ng telepono. Ang serbisyong inalis mo
 ay binibilang pa rin habang may hawak itong balanse, dahil nagsisimula ang mga orasan ng kawalan ng aktibidad
 kapag huminto ito. Walang paalala ang mga custom na serbisyo at ang mga itinigil nang serbisyo.
+
+## Sa bell { #in-the-bell }
+
+Dalawang uri ng paalala ang ipinapakita ng bell:
+
+- **Mga deadline.** Ang patakaran ng katalogo na may nakapirming petsa, gaya ng pag-claim sa Grass,
+  ay lumalabas mula sa unang babala nito hanggang lumipas ang petsa. Nakikita ito ng lahat ng nakakakita ng
+  dashboard. Ang **Done** (Tapos na) doon ay katulad ng **Done** (Tapos na) sa Money waiting:
+  itinatago nito ang paalala para sa buong sambahayan. Ang Snooze at ang **Not for me** (Hindi para sa akin) sa Money
+  waiting ay nagtatago rin nito sa bell.
+- **Ang iyong income export.** Para sa mga may-ari lang, dahil ang mga may-ari lang ang makakapag-download ng
+  export. Itinatago ito ng **Dismiss** (I-dismiss) hanggang sa susunod na palugit.
+
+Sa Money waiting lang nananatili ang mga orasan ng aktibidad, ang mga buwanang palugit at ang cash-out. Iba-iba
+ang mga ito sa bawat install at madalas bumalik, kaya mapupuno nila ang
+bell.
 
 ## Mga petsa at "o mas maaga" { #dates-and-or-earlier }
 
@@ -71,7 +93,9 @@ makita nito ito, at pinapanatili ito kahit wala na ang history sa likod nito. Ni
 ang orasan, maliban kung saan ang pagkita lang ang binibilang ng provider. Isa rito ang Salad: ang
 payout na nag-iiwan ng balanse ay hindi nagre-reset sa 12 buwan nito.
 
-Nawawala ang nakapirming petsa sa araw pagkatapos itong lumipas, dahil wala na ang pera.
+Bihirang sabihin ng provider kung anong oras o sa aling timezone nagtatapos ang isang petsa. Kaya ang takdang araw ng
+nakapirming petsa ay ang araw bago nito, at binibilang ng mga babala hanggang sa araw na iyon. Sa mismong
+petsa, sinasabi ng paalala na huling araw na ito at maaaring sarado na ang palugit. Nawawala ito sa araw pagkatapos nito, dahil wala na ang pera.
 Nananatili ang lumampas nang orasan at sinasabi nitong maaaring isinulat na ng provider bilang lugi ang
 pera. Nananatili ito hanggang markahan mo itong tapos o i-mute ito, o hanggang i-reset ito ng isang payout.
 
@@ -101,9 +125,10 @@ Napupunta ang mga paalala sa mga channel na itinakda mo para sa mga alerto: ntfy
 ([configuration](configuration.md)). Kung walang channel na nakatakda, ang panel lang ang
 lugar kung saan sila lumalabas.
 
-- Isang push bawat babala. Halimbawa, nagpu-push ang Grass 60, 30, 7 at 1 araw bago
-  ang petsa nito. Ang paalalang unang nakita 5 araw bago ang petsa nito ay nagpu-push nang isang beses, na may 5
-  araw na natitira.
+- Isang push bawat babala, at isa sa takdang araw. Halimbawa, nagpu-push ang Grass 60,
+  30, 7 at 1 araw bago ang 21 Ene 2027, ang huling ligtas na araw nito, pagkatapos sa 21 Ene, pagkatapos
+  sa 22 Ene, ang mismong petsa, para sabihing maaaring sarado na ang pag-claim. Ang
+  paalalang unang nakita 5 araw bago ang takdang araw nito ay nagpu-push nang isang beses, na may 5 araw na natitira.
 - Lumalabas lang ang mga push sa pagitan ng 09:00 at 21:00. Ginagamit ng CashPilot ang timezone ng unang may-ari
   mula sa **Settings** (Mga setting), pagkatapos ang `TZ` ng container, pagkatapos ang UTC. Ang babalang
   naabot sa magdamag ay lumalabas sa unang check pagkatapos ng 09:00.
@@ -113,7 +138,7 @@ lugar kung saan sila lumalabas.
   link ng provider. Hindi ito kailanman nagdadala ng balanse, address, device id o
   pangalan ng worker. Maaaring pampubliko ang mga ntfy topic.
 - May `kind: "obligation"` ang mga webhook payload, para mairuta ito ng Home Assistant at ng mga katulad na
-  tool.
+  tool. May `kind: "reminder"` ang taunang paalala para sa income export.
 
 ## Para sa mga nag-aambag sa katalogo { #for-catalog-contributors }
 

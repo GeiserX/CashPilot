@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # FAQ { #faq }
 
@@ -26,16 +26,18 @@ Beachte, dass das ein anderer Schlüssel ist als `CASHPILOT_SECRET_KEY`, der nur
 Deine Zugangsdaten sind nur so wiederherstellbar wie `/data/.fernet_key`. Verlierst du diese Datei, musst du jede Zugangsangabe neu eingeben, denn ohne sie lassen sich die gespeicherten Werte nicht entschlüsseln.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-Die Datei hat immer Vorrang vor der Umgebungsvariable, daher ändert das Setzen von `CASHPILOT_ENCRYPTION_KEY` bei einer Instanz, die schon einen Schlüssel hat, nichts und ist sicher. Die Variable wird nur übernommen, wenn keine Schlüsseldatei existiert, und genau das ist der Fall bei einer Wiederherstellung.
+Bewahre den Wert in `.env` auf oder verschiebe ihn in eine Schlüsseldatei ([Anleitung](encryption-key.md)). CashPilot schreibt einen Schlüssel aus der Variable nicht nach `/data`, daher hat ein späterer Start ohne sie keinen Schlüssel, der die wiederhergestellten Zugangsdaten lesen kann, und CashPilot verweigert den Start. Die Datei in `/data` hat immer Vorrang vor der Umgebungsvariable, daher ändert das Setzen von `CASHPILOT_ENCRYPTION_KEY` bei einer Instanz, die schon einen Schlüssel hat, nichts und ist sicher. Ein Schlüssel, der keine der gespeicherten Zugangsdaten entschlüsselt, stoppt den Start, sodass ein falscher Wert nicht unbemerkt durchrutschen kann.
+
+Um den Schlüssel dauerhaft aus dem Datenordner herauszuhalten, siehe [Verschlüsselungsschlüssel außerhalb des Datenordners](encryption-key.md).
 
 Kann CashPilot den Schlüssel überhaupt nicht auf die Festplatte schreiben, weil `/data` nicht beschreibbar oder nicht eingebunden ist, verweigert es den Start, statt deine Zugangsdaten mit einem Schlüssel zu verschlüsseln, der beim nächsten Neustart verschwindet. Setze `CASHPILOT_ALLOW_EPHEMERAL_KEY=true`, wenn du genau das wirklich willst.
 

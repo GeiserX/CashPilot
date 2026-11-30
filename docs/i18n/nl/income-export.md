@@ -1,11 +1,30 @@
 ---
-source_hash: 38029ca1a5d6
+source_hash: 778b8be0db67
 ---
 # Export van inkomsten voor de belasting { #income-export-for-taxes }
 
 Open **Payouts** (Uitbetalingen), zoek **Income for taxes** (Inkomsten voor de belasting) en kies een periode en een valuta. **This year** (Dit jaar) loopt tot en met vandaag, en **Last year** (Vorig jaar) beslaat het vorige kalenderjaar. Laat de data leeg om de beschikbare geschiedenis tot en met vandaag te exporteren. CashPilot gebruikt UTC-data en neemt beide uiteinden van de periode mee.
 
 CashPilot verwijdert metingen van inkomsten 400 dagen nadat ze zijn vastgelegd. De CSV gebruikt de geschiedenis die overblijft, dus een voorbij jaar kan maar een deel van zijn verdiende of opgebouwde inkomsten bevatten.
+
+## De jaarlijkse herinnering { #the-yearly-reminder }
+
+Van 1 december tot en met 31 januari herinnert CashPilot eigenaren eraan de
+export te downloaden. De herinnering verschijnt bij de bel in het dashboard, met een link naar de export en naar deze
+pagina. Je meldingskanalen krijgen hem één keer in december en één keer in januari,
+tussen 09:00 en 21:00, net als andere herinneringen. Hij verschijnt alleen als de
+installatie dat jaar inkomsten heeft: een meting boven nul of een bevestigde uitbetaling.
+
+- **In december** staat erin dat het jaar bijna wordt afgesloten. De meeste landen belasten het
+  kalenderjaar, waaronder Spanje.
+- **In januari** is het jaar compleet. Het is ook de laatste maand waarin het hele
+  jaar er nog is: metingen worden na 400 dagen verwijderd, dus de eerste dagen van
+  het jaar beginnen begin februari te verdwijnen. De aangifte komt vaak later,
+  bijvoorbeeld van april tot juni in Spanje, dus download het jaar in januari en bewaar het
+  bestand.
+
+**Dismiss** (Negeren) in december verbergt hem tot 1 januari, waarna hij nog één keer verschijnt voor
+het complete jaar. **Dismiss** (Negeren) in januari verbergt hem tot volgend jaar december.
 
 ## Kies een boekhoudgrondslag { #choose-an-accounting-basis }
 
