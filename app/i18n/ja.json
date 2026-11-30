@@ -10351,6 +10351,14 @@
     "text": "最低支払額 {threshold} に達しました。今すぐ出金できます。",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "{name} は1アカウントあたり最大 {limit} 台まで許可しています。このデプロイによりフリートは {limit} 台のうち {total} 台になります。",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "{name} は1アカウントあたり最大 {limit} 台まで許可しており、このデプロイによりフリートは {total} 台になります。超過したデバイスは拒否されたり、アカウントが危険にさらされたりする可能性があります。",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name} はすでに {where} で、このマシンと同じパブリックアドレス ({shared_ip}) の背後で実行されています。このサービスが IP ごとに何台のデバイスを認めるかは誰も文書化していないため、それで問題ないのか無駄になるのかを CashPilot は判断できません。2 台目を当てにする前に、プロバイダーの規約を確認してください。",
     "source": "ca3b28e8f1ad"

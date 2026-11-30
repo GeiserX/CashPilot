@@ -10351,6 +10351,14 @@
     "text": "Masz już minimum {threshold} — możesz to teraz wypłacić.",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "{name} zezwala na maksymalnie {limit} urządzeń na konto; to wdrożenie zwiększa flotę do {total} z {limit}.",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "{name} zezwala na maksymalnie {limit} urządzeń na konto, a to wdrożenie zwiększyłoby flotę do {total}. Dodatkowe urządzenia mogą zostać odrzucone lub narazić konto na ryzyko.",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name} już działa na {where}, za tym samym adresem publicznym ({shared_ip}) co ta maszyna. Nikt nie udokumentował, ile urządzeń na IP pozwala ta usługa, więc CashPilot nie może ci powiedzieć, czy to w porządku, czy strata – sprawdź warunki dostawcy, zanim zaczniesz polegać na drugiej instancji.",
     "source": "ca3b28e8f1ad"

@@ -192,13 +192,83 @@ def devices_per_ip_limit(service: dict[str, Any] | None) -> int | None:
     if not service:
         return None
     raw = (service.get("requirements") or {}).get("devices_per_ip")
-    if raw is None:
+    if raw is None or isinstance(raw, bool):
         return None
     try:
         limit = int(raw)
     except (TypeError, ValueError):
         return None
     return limit if limit >= 0 else None
+
+
+def devices_per_account_limit(service: dict[str, Any] | None) -> int | None:
+    """How many devices this service allows per account across the fleet.
+
+    ``None`` means *not documented*, ``0`` means *documented as unlimited*, and
+    a positive integer is the provider's per-account cap.
+    """
+    if not service:
+        return None
+    raw = (service.get("requirements") or {}).get("devices_per_account")
+    if raw is None or isinstance(raw, bool):
+        return None
+    try:
+        limit = int(raw)
+    except (TypeError, ValueError):
+        return None
+    return limit if limit >= 0 else None
+
+
+def classify_egress_ip(
+    ip: str | None,
+    *,
+    fallback_network_type: str = UNKNOWN,
+    lookup: bool = False,
+) -> dict[str, Any]:
+    """Return IP type/quality metadata for an egress address.
+
+    Uses cached (or live HTTPS when ``lookup=True``) classification from
+    ``app.ipgeo`` and falls back to the local ``fallback_network_type`` signal
+    (such as DMI hosting detection) when remote classification is unavailable.
+    """
+    from app import ipgeo
+
+    addr = public_ip(ip)
+    if addr is not None:
+        info = ipgeo.classify_ip(addr) if lookup else ipgeo.cached_ip_quality(addr)
+        if info and info.get("ip_type") != UNKNOWN:
+            return info
+
+    fallback = normalise_network_type(fallback_network_type)
+    if fallback == HOSTING:
+        return {
+            "ip_type": HOSTING,
+            "quality": "poor",
+            "is_residential": False,
+            "is_hosting": True,
+            "is_proxy": False,
+            "source": "local",
+            "checked": True,
+        }
+    if fallback == RESIDENTIAL:
+        return {
+            "ip_type": RESIDENTIAL,
+            "quality": "good",
+            "is_residential": True,
+            "is_hosting": False,
+            "is_proxy": False,
+            "source": "local",
+            "checked": True,
+        }
+    return {
+        "ip_type": UNKNOWN,
+        "quality": "caution",
+        "is_residential": None,
+        "is_hosting": False,
+        "is_proxy": False,
+        "source": "fallback",
+        "checked": False,
+    }
 
 
 def group_by_egress(workers: list[dict[str, Any]]) -> list[dict[str, Any]]:

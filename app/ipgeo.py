@@ -26,6 +26,7 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -249,3 +250,168 @@ def lookup(ips: list[str]) -> dict[str, tuple[str, str]]:
     finally:
         conn.close()
     return found
+
+
+# ---------------------------------------------------------------------------
+# HTTPS-only IP quality / residential classification (with TTL cache + fallback)
+# ---------------------------------------------------------------------------
+
+DEFAULT_REPUTATION_URL = "https://api.ipapi.is/?q={ip}"
+REPUTATION_TIMEOUT = 3.0
+REPUTATION_CACHE_TTL = 6 * 3600
+REPUTATION_ERROR_TTL = 300
+
+_reputation_lock = threading.Lock()
+_reputation_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+
+
+def reputation_url() -> str:
+    """HTTPS URL template for IP quality lookups; empty disables remote lookups."""
+    return os.getenv("CASHPILOT_IP_REPUTATION_URL", DEFAULT_REPUTATION_URL).strip()
+
+
+def _validate_https_url(url: str) -> str:
+    """Ensure an IP reputation endpoint uses HTTPS strictly (never plain HTTP)."""
+    parsed = urlsplit(url)
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise ValueError(f"IP reputation URL must use https:// with a valid host, got {url!r}")
+    return url
+
+
+def _unknown_quality(source: str = "fallback") -> dict[str, Any]:
+    return {
+        "ip_type": "unknown",
+        "quality": "caution",
+        "is_residential": None,
+        "is_hosting": False,
+        "is_proxy": False,
+        "source": source,
+        "checked": False,
+    }
+
+
+def _is_public_ip(ip: str) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return bool(addr.is_global and not addr.is_multicast)
+
+
+def _parse_reputation_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Normalise an HTTPS IP intelligence JSON response into a stable shape."""
+    is_proxy = bool(payload.get("is_proxy") or payload.get("is_vpn") or payload.get("is_tor"))
+    asn_info = payload.get("asn") if isinstance(payload.get("asn"), dict) else {}
+    company_info = payload.get("company") if isinstance(payload.get("company"), dict) else {}
+    org_types = {
+        str(asn_info.get("type") or "").strip().lower(),
+        str(company_info.get("type") or "").strip().lower(),
+    } - {""}
+    is_hosting = bool(
+        payload.get("is_datacenter") or payload.get("is_hosting") or bool(org_types & {"hosting", "datacenter"})
+    )
+    is_mobile = bool(payload.get("is_mobile"))
+
+    if is_proxy:
+        ip_type = "proxy"
+        quality = "poor"
+        is_residential: bool | None = False
+    elif is_hosting:
+        ip_type = "hosting"
+        quality = "poor"
+        is_residential = False
+    elif is_mobile:
+        ip_type = "mobile"
+        quality = "good"
+        is_residential = True
+    elif bool(org_types & {"isp", "residential"}) or (
+        payload.get("is_datacenter") is False and payload.get("is_proxy") is False and payload.get("is_vpn") is False
+    ):
+        ip_type = "residential"
+        quality = "good"
+        is_residential = True
+    else:
+        ip_type = "unknown"
+        quality = "caution"
+        is_residential = None
+
+    return {
+        "ip_type": ip_type,
+        "quality": quality,
+        "is_residential": is_residential,
+        "is_hosting": is_hosting,
+        "is_proxy": is_proxy,
+        "source": "https",
+        "checked": True,
+    }
+
+
+def clear_reputation_cache() -> None:
+    """Clear the in-memory IP quality cache (used in tests)."""
+    with _reputation_lock:
+        _reputation_cache.clear()
+
+
+def cached_ip_quality(ip: str | None) -> dict[str, Any] | None:
+    """Return a fresh cached IP quality verdict without hitting the network."""
+    text = str(ip or "").strip()
+    if not text:
+        return None
+    now = time.monotonic()
+    with _reputation_lock:
+        entry = _reputation_cache.get(text)
+        if entry and entry[0] > now:
+            return dict(entry[1])
+    return None
+
+
+def classify_ip(
+    ip: str | None,
+    *,
+    force: bool = False,
+    url_template: str | None = None,
+) -> dict[str, Any]:
+    """Classify a public egress IP as residential, hosting, proxy, mobile, or unknown.
+
+    Strictly enforces HTTPS for both the initial request and any redirect target.
+    Caches successful responses and falls back gracefully on timeout, rate-limit
+    (HTTP 429), non-HTTPS URLs, or network errors.
+    """
+    text = str(ip or "").strip()
+    if not text or not _is_public_ip(text):
+        return _unknown_quality("fallback")
+
+    if not force:
+        cached = cached_ip_quality(text)
+        if cached is not None:
+            return cached
+
+    template = reputation_url() if url_template is None else url_template.strip()
+    if not template:
+        return _unknown_quality("fallback")
+
+    try:
+        url = _validate_https_url(template.format(ip=text))
+    except (KeyError, ValueError) as exc:
+        logger.warning("Refusing IP reputation lookup for %s: %s", text, exc)
+        return _unknown_quality("fallback")
+
+    try:
+        resp = httpx.get(url, timeout=REPUTATION_TIMEOUT, follow_redirects=True)
+        final_scheme = str(getattr(resp.url, "scheme", "")).lower()
+        if final_scheme != "https":
+            raise ValueError(f"IP reputation lookup redirected off HTTPS to {final_scheme!r}")
+        resp.raise_for_status()
+        payload = resp.json()
+        if not isinstance(payload, dict):
+            raise ValueError("IP reputation payload must be a JSON object")
+        result = _parse_reputation_payload(payload)
+        ttl = REPUTATION_CACHE_TTL
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.debug("IP reputation lookup failed for %s: %s", text, exc)
+        result = _unknown_quality("fallback")
+        ttl = REPUTATION_ERROR_TTL
+
+    with _reputation_lock:
+        _reputation_cache[text] = (time.monotonic() + ttl, dict(result))
+    return result

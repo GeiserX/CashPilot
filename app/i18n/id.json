@@ -10351,6 +10351,14 @@
     "text": "Anda telah mencapai minimum {threshold} — saldo ini dapat ditarik sekarang.",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "{name} mengizinkan maksimal {limit} perangkat per akun; penerapan ini membawa armada Anda menjadi {total} dari {limit}.",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "{name} mengizinkan maksimal {limit} perangkat per akun, dan penerapan ini akan membawa armada Anda menjadi {total}. Perangkat tambahan dapat ditolak atau membahayakan akun.",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name} sudah berjalan di {where}, di balik alamat publik yang sama ({shared_ip}) dengan mesin ini. Belum ada yang mendokumentasikan berapa perangkat per IP yang diizinkan layanan ini, jadi CashPilot tidak dapat memberi tahu apakah itu tidak masalah atau sia-sia — periksa ketentuan penyedia sebelum mengandalkan yang kedua.",
     "source": "ca3b28e8f1ad"

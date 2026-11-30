@@ -10351,6 +10351,14 @@
     "text": "최소 지급액 {threshold}에 도달했습니다 — 지금 출금할 수 있습니다.",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "{name}은(는) 계정당 최대 {limit}대의 기기를 허용합니다. 이 배포로 플릿이 {limit}대 중 {total}대가 됩니다.",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "{name}은(는) 계정당 최대 {limit}대의 기기를 허용하며, 이 배포로 플릿이 {total}대가 됩니다. 초과 기기는 거부되거나 계정이 위험에 처할 수 있습니다.",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name}은(는) 이미 이 머신과 같은 공용 주소({shared_ip}) 뒤에 있는 {where}에서 실행 중입니다. 이 서비스가 IP당 몇 대의 기기를 허용하는지 문서화된 적이 없으므로, CashPilot은 이것이 괜찮은지 낭비인지 알려 드릴 수 없습니다. 두 번째 인스턴스에 의존하기 전에 제공업체의 약관을 확인하십시오.",
     "source": "ca3b28e8f1ad"
