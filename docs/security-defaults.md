@@ -270,8 +270,9 @@ refuses `<folder>/evil`, a folder under an entry, and any spelling with a
 trailing slash, `//`, `.` or `..`. It refuses to start when an entry is spelled
 that way. One two-step way is left, and only when you list nested paths:
 
-- **A listed path inside another.** If one entry sits inside another, or
-  inside your compose folder, a container that binds the outer one can
+- **A listed path inside another.** If one entry sits inside another, with
+  your compose folder counted as an entry (a path inside it, or a path that
+  holds it), a container that binds the outer one can
   replace the inner one with `evil -> /`, and a second container that binds
   the inner one gets the host's `/`. Keep every entry apart from the others
   and from your compose folder. With both variables unset, no host folder is

@@ -40,7 +40,7 @@ Pulling new CashPilot images leaves the old proxy running.
 **Check your entries first.** sockguard 2.4.10 refuses to start when an
 entry of either variable has a trailing slash, `//`, `.` or `..`, and it binds
 an entry only as itself, never a folder under it. Print both from the `.env`
-next to your compose file:
+next to your compose file, or from the file you pass with `--env-file`:
 
 ```sh
 grep -E '^CASHPILOT_(COMPOSE_DIR|PROXY_BIND_MOUNTS)=' .env
@@ -50,24 +50,27 @@ Write each entry as the plain absolute path, for example
 `/mnt/user/storj/identity`, not `/mnt/user/storj/identity/`. If a service
 binds a folder under one of your entries, list that folder itself, as the
 section below says. An install started with `--env-file` and a settings file
-outside the compose folder: list that file's folder, exactly.
+outside the compose folder: list that file, or a folder that holds it, exactly.
 
 **What to do**, on every host that runs a worker:
 
 1. In your compose file, set the proxy's image to
    `codeswhat/sockguard:2.4.10@sha256:af66f6dcab2d6c04c4a45823ea9b72549985bf1957dea3bb4382c1515ab9461e`,
    or take the compose file of this release.
-2. Run `docker compose up -d cashpilot-socket-proxy` (with `-f` and your file
-   if it is not `docker-compose.yml`), then check with
+2. Run `docker compose up -d cashpilot-socket-proxy`, with the same `-f` and
+   `--env-file` options you started CashPilot with (without its settings file
+   Compose gives the proxy no entries at all), then check with
    `docker inspect -f '{{.Config.Image}}' cashpilot-socket-proxy`. If the proxy
    keeps restarting, `docker logs cashpilot-socket-proxy` names the entry it
    refused.
-3. A container created through the old proxy keeps its mounts. List every
-   container's bind sources and redeploy or remove each one whose source is
-   not exactly one of your entries:
+3. A container created through the old proxy keeps its mounts. The proxy
+   labels each one it created `cashpilot.deployed-by=worker`; this lists the
+   bind sources of those only, so the proxy itself and your other containers
+   stay out of it. Redeploy or remove each one whose source is not exactly
+   one of your entries:
 
    ```sh
-   docker ps -aq | xargs docker inspect --format '{{.Name}}: {{range .Mounts}}{{if eq .Type "bind"}}{{.Source}} {{end}}{{end}}'
+   docker ps -aq --filter label=cashpilot.deployed-by=worker | xargs -r docker inspect --format '{{.Name}}: {{range .Mounts}}{{if eq .Type "bind"}}{{.Source}} {{end}}{{end}}'
    ```
 
    Docker prints each source as the request wrote it, so a link shows as the

@@ -805,9 +805,25 @@ def test_proxied_an_env_file_in_an_allowed_folder_is_mounted(monkeypatch):
         assert kwargs["environment"]["COMPOSE_ENV_FILES"] == "/etc/cashpilot/prod.env"
 
 
-def test_proxied_an_env_file_under_a_listed_folder_is_refused(monkeypatch):
-    """A folder above the file's own is no grant for it: the proxy would refuse the helper."""
-    _proxied_env(monkeypatch, bind_mounts="/etc")
+@pytest.mark.parametrize(
+    "bind_mounts, mounted",
+    [
+        ("/etc", "/etc"),
+        ("/etc/cashpilot/prod.env", "/etc/cashpilot/prod.env"),
+        ("/etc,/etc/cashpilot", "/etc/cashpilot"),
+    ],
+)
+def test_proxied_an_env_file_is_read_through_the_nearest_listed_path(monkeypatch, bind_mounts, mounted):
+    _proxied_env(monkeypatch, bind_mounts=bind_mounts)
+    client, _ = _run_update(ENV_FILE_LABELS)
+    volumes = tuf._updater_call(client).kwargs["volumes"]
+    assert volumes[mounted] == {"bind": mounted, "mode": "ro"}
+    assert not {"/etc", "/etc/cashpilot", "/etc/cashpilot/prod.env"} - {mounted} & set(volumes)
+
+
+def test_proxied_an_env_file_with_no_listed_path_above_it_is_refused(monkeypatch):
+    """The refusal names the file's own folder as the entry to add."""
+    _proxied_env(monkeypatch, bind_mounts="/srv/other")
     client = tuf._fake_docker(me=tuf._fake_container(labels=ENV_FILE_LABELS))
     tuf._wire_runs(client)
     with (
@@ -949,11 +965,31 @@ def test_proxied_a_bind_with_a_trailing_slash_goes_to_docker_plain(monkeypatch):
     assert _created(client)["volumes"] == {"/srv/allowed/myst": {"bind": MYST_TARGET, "mode": "rw"}}
 
 
-def test_a_plain_spelling_already_taken_keeps_both_mounts():
-    volumes = {"/a/": {"bind": "/x"}, "/a": {"bind": "/y"}, "named": {"bind": "/z"}, "/": {"bind": "/r"}}
-    assert orchestrator._plain_bind_sources(volumes) == volumes
+def test_two_spellings_of_one_path_keep_both_mounts_each_plain():
+    volumes = {
+        "/a/": {"bind": "/x"},
+        "/a//": {"bind": "/y", "mode": "ro"},
+        "named": {"bind": "/z"},
+        "/": {"bind": "/r"},
+    }
+    assert orchestrator._plain_bind_sources(volumes) == ["/a:/x:rw", "/a:/y:ro", "named:/z:rw", "/:/r:rw"]
     assert orchestrator._plain_bind_sources({"/b//": {"bind": "/x"}}) == {"/b": {"bind": "/x"}}
+    assert orchestrator._plain_bind_sources(["/c/:/x:rw", "named:/y:ro"]) == ["/c:/x:rw", "named:/y:ro"]
     assert orchestrator._plain_bind_sources(None) is None
+
+
+def test_proxied_two_spellings_of_a_listed_path_reach_docker_plain(monkeypatch):
+    _proxied_env(monkeypatch, bind_mounts="/srv/allowed/myst")
+    client, _, error = _redeploy(
+        monkeypatch,
+        [],
+        volumes={
+            "/srv/allowed/myst/": {"bind": MYST_TARGET, "mode": "rw"},
+            "/srv/allowed/myst//": {"bind": "/backup", "mode": "ro"},
+        },
+    )
+    assert error is None
+    assert _created(client)["volumes"] == [f"/srv/allowed/myst:{MYST_TARGET}:rw", "/srv/allowed/myst:/backup:ro"]
 
 
 def test_with_the_raw_socket_a_kept_host_folder_is_not_the_proxys_business(monkeypatch):
