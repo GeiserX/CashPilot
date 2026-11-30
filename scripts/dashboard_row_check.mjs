@@ -47,6 +47,7 @@ const escapeHtml = s =>
 const formatCurrency = (v, cur) => `${cur} ${Number(v).toFixed(2)}`;
 
 // ---------------------------------------------------------------- payout
+// renderServiceRow labels a stale balance with readingAge, which sits beside it.
 const build = new Function(
   'escapeHtml', 'formatCurrency', 'formatNative', 'diskCell', 'gpuCell', 'sortableGpu', 'sortableFreeBytes',
   'SORT_UNKNOWN', '_isOwner', '_canWrite', 'ICON_RESTART', 'ICON_STOP', 'ICON_LOGS',
@@ -55,6 +56,7 @@ const build = new Function(
    const cashOutGuideLink = () => '';
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
+   ${src.slice(src.indexOf('  const STALE_READING_DAYS'), src.indexOf('  function readingAge('))}${grab('readingAge')}
    ${grab('renderServiceRow')}
    ${grab('sortServices')}
    return {renderServiceRow, sortServices, setSort: (c, a) => { _sortCol = c; _sortAsc = a; }};`,
@@ -102,6 +104,7 @@ const routedRows = new Function(
    const cashOutGuideLink = () => '';
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
+   ${src.slice(src.indexOf('  const STALE_READING_DAYS'), src.indexOf('  function readingAge('))}${grab('readingAge')}
    ${grab('renderServiceRow')}
    return renderServiceRow;`,
 )(escapeHtml, formatCurrency, () => '', () => '', () => '', () => '', () => '', () => [], () => '', true, true, '', '', '', en);
