@@ -52,6 +52,11 @@ def _deploy(client, slug, env, recorded=None, config=None, user=None):
         patch("app.main.database.record_health_event", new_callable=AsyncMock),
         patch("app.main._run_collection", new_callable=AsyncMock),
         patch("app.main.database.get_config", new_callable=AsyncMock, return_value=config or {}),
+        # No real DB here: the per-device id check and the pending-id hold
+        # would hit device_identities, and the file only passed after another
+        # test in the session created the tables.
+        patch("app.main.database.identity_in_use", new_callable=AsyncMock, return_value=[]),
+        patch("app.main.database.hold_pending_identities", new_callable=AsyncMock, return_value=None),
     ):
         return client.post(f"/api/deploy/{slug}", json={"env": env})
 
