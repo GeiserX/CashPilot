@@ -51,7 +51,7 @@ You need Docker with the Compose v2 plugin, version 2.23.1 or newer (`docker com
 
 ## Supported Services
 
-<!-- n:active -->41<!-- /n --> active services and <!-- n:beta -->16<!-- /n --> in beta, <!-- n:catalogued -->68<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Services that need a residential IP are marked there; the rest run on a VPS.
+<!-- n:active -->41<!-- /n --> active services and <!-- n:beta -->16<!-- /n --> in beta, <!-- n:catalogued -->68<!-- /n --> catalogued. Each has a [guide](https://geiserx.github.io/CashPilot/guides/) with what it needs, whether it runs in Docker, the payout method and the minimum payout. Services that need a residential IP are marked there; the rest run on a VPS, except those that need your own hardware, such as onocoy's GNSS receiver.
 
 <sub>**Disclosure.** Most signup links below, and the Sign Up buttons in CashPilot, are referral links: the CashPilot maintainer may earn a commission from them. Using them is the simplest way to [support CashPilot](#support-cashpilot).</sub>
 

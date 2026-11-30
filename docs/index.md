@@ -109,7 +109,7 @@ The dashboard is what you look at every day: the balances, a 7-day or 30-day ear
 - **Mining** includes two deployable CPU miners, [XMRig](guides/xmrig.md) and [unMineable](guides/unmineable.md), two GPU miners, [SRBMiner-Multi](guides/srbminer-multi.md) and KRig for Kryptex Pool ([Pearl](guides/kryptex-pearl.md) or [Quantus](guides/kryptex-quantus.md)), and **<!-- n:mining_pools -->4<!-- /n --> tracked pools**. Enter your pool payout address in CashPilot to read the unpaid balance. See [Mining](mining.md).
 - <!-- n:active -->41<!-- /n --> active services and <!-- n:beta -->16<!-- /n --> in beta, <!-- n:catalogued -->68<!-- /n --> catalogued. The other <!-- n:retired -->11<!-- /n --> died, broke or were dropped; [Discontinued services](discontinued-services.md) says why, so nobody re-adds them.
 
-The [Service guides](guides/index.md) table shows, for every service, what it needs (residential IP, GPU, disk), how it runs, the minimum payout and its status. Services marked residential-only do not pay a datacenter IP; the rest run on a VPS.
+The [Service guides](guides/index.md) table shows, for every service, what it needs (residential IP, GPU, disk), how it runs, the minimum payout and its status. Services marked residential-only do not pay a datacenter IP; the rest run on a VPS, except those that need your own hardware, such as onocoy's GNSS receiver.
 
 ## How it runs
 

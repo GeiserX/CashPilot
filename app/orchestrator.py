@@ -1424,7 +1424,8 @@ def _validate_runtime_devices(
     Allows `/dev/net/tun` when declared by the catalog entry, GPU render/KFD
     devices granted by app.gpu, and opt-in serial devices (`/dev/ttyUSB<n>`,
     `/dev/ttyACM<n>`) ONLY when the catalog entry sets `docker.serial_devices: true`.
-    Always rejects path traversal, arbitrary host devices, and `mknod` perms.
+    Always rejects path traversal, arbitrary host devices, and `mknod` perms. A
+    serial device must keep its host path inside and spell out r/w permissions.
     """
     svc = (get_service(slug) if get_service else None) or {}
     docker_conf = svc.get("docker") or {}
@@ -1450,7 +1451,7 @@ def _validate_runtime_devices(
             blocked.append(host)
             continue
         if allow_serial and _SERIAL_DEVICE_RE.fullmatch(host):
-            if container is not None and not _SERIAL_DEVICE_RE.fullmatch(container):
+            if container != host:
                 blocked.append(raw)
                 continue
             if not perms or not set(perms) <= _SERIAL_DEVICE_PERMS:

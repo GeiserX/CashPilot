@@ -184,6 +184,9 @@ class TestSerialDeviceAllowlist:
             "/dev/ttyUSB0/../mem",
             "/dev/../dev/ttyUSB0",
             "/dev/ttyUSB0:/dev/mem",
+            # Another serial path inside the container is a remap.
+            "/dev/ttyUSB0:/dev/ttyACM1:rw",
+            "/dev/ttyACM0:/dev/ttyACM1:r",
             "/dev/ttyACM0:/etc/passwd",
             "/dev/ttyUSB0:/dev/ttyUSB0:rwm",
             "/dev/ttyUSB0:/dev/ttyUSB0:m",
@@ -220,7 +223,7 @@ class TestSerialDeviceAllowlist:
             orchestrator._validate_runtime_devices(["/dev/ttyUSB0/../mem"], "onocoy")
         with pytest.raises(orchestrator.ContainerRuntimeError):
             orchestrator._validate_runtime_devices(["/dev/ttyUSB0:/dev/ttyUSB0:rw"], "honeygain")
-        for bare in ("/dev/ttyACM0", "/dev/ttyUSB0:/dev/ttyUSB0"):
+        for bare in ("/dev/ttyACM0", "/dev/ttyUSB0:/dev/ttyUSB0", "/dev/ttyUSB0:/dev/ttyACM1:rw"):
             with pytest.raises(orchestrator.ContainerRuntimeError):
                 orchestrator._validate_runtime_devices([bare], "onocoy")
 
@@ -244,3 +247,48 @@ class TestSerialDevicesPassTheSocketProxy:
 
         assert socket_policy.SERIAL_DEVICE_PREFIXES == ("/dev/ttyUSB", "/dev/ttyACM")
         assert not any(p.rstrip("/") in {"/dev", "/dev/tty"} for p in socket_policy.ALLOWED_DEVICES)
+
+
+class TestSerialDevicesEverywhereElse:
+    """Compose export, proxied copies and the guides index treat the receiver like the deploy does."""
+
+    def _onocoy(self):
+        return catalog.get_service("onocoy")
+
+    def test_the_compose_export_maps_the_receiver_as_the_worker_does(self):
+        from app import compose_generator
+
+        block = compose_generator._service_to_compose(self._onocoy(), {"SERIAL_DEVICE": "/dev/ttyUSB1"})
+        assert block["devices"] == ["/dev/ttyUSB1:/dev/ttyUSB1:rw"]
+        assert not block.get("privileged")
+
+    @pytest.mark.parametrize("device", ["/dev/sda", "/dev/ttyUSB0/../mem", "/dev/ttyS0"])
+    def test_the_compose_export_maps_no_device_outside_the_serial_families(self, device):
+        from app import compose_generator
+
+        block = compose_generator._service_to_compose(self._onocoy(), {"SERIAL_DEVICE": device})
+        assert "devices" not in block
+
+    def test_a_service_without_the_flag_exports_no_serial_device(self):
+        from app import compose_generator
+
+        block = compose_generator._service_to_compose(
+            catalog.get_service("honeygain"), {"SERIAL_DEVICE": "/dev/ttyUSB0", "HONEYGAIN_EMAIL": "a@b.c"}
+        )
+        assert not any("tty" in str(d) for d in block.get("devices") or [])
+
+    def test_a_proxied_copy_is_refused_for_a_serial_device_service(self):
+        from app import proxies
+
+        assert proxies.refusal(self._onocoy())
+
+    def test_the_guides_index_says_it_needs_a_receiver(self):
+        import importlib.util
+        from pathlib import Path
+
+        path = Path(__file__).resolve().parent.parent / "scripts" / "sync_docs_nav.py"
+        spec = importlib.util.spec_from_file_location("sync_docs_nav", path)
+        nav = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(nav)
+        onocoy = next(svc for svc in nav.load_services() if svc["slug"] == "onocoy")
+        assert "USB receiver" in nav.needs(onocoy)

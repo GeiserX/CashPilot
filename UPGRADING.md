@@ -108,8 +108,11 @@ policy is out of date.
 **What to do.** Run the command the worker's status page shows. It rewrites
 only the policy block of your compose file and its `CASHPILOT_PROXY_POLICY`
 fingerprint lines. Check the diff, use the new file, then run
-`docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`.
-Or take this release's compose file.
+`docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`
+(on a worker-only server,
+`docker compose -f docker-compose.worker.yml up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`,
+unless you saved it as `docker-compose.yml`). Or take this release's compose
+file.
 
 ## After 3.0.1: each host folder a service binds is listed on its own
 
@@ -403,8 +406,11 @@ policy is out of date.
 **What to do.** Run the command the worker's status page shows. It rewrites
 only the policy block of your compose file and its `CASHPILOT_PROXY_POLICY`
 fingerprint lines. Check the diff, use the new file, then run
-`docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`.
-Or take this release's compose file.
+`docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`
+(on a worker-only server,
+`docker compose -f docker-compose.worker.yml up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`,
+unless you saved it as `docker-compose.yml`). Or take this release's compose
+file.
 
 ### The GPU lines in the worker's compose file are gone
 
