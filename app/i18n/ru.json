@@ -5631,9 +5631,61 @@
     "text": "Ожидающие средства",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "Каковы правила для аккаунтов и мультиаккаунтов?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "Какие идентифицирующие данные покидают вашу машину?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "Что это может значить для вашего договора с провайдером?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "Что на самом деле продаётся — канал, диск, вычисления, внимание?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "Проходит ли чужой трафик через ваш IP-адрес?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "нет",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "Для этого сервиса раскрытия информации нет.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "Все {total, plural, one {# вопрос} few {# вопроса} many {# вопросов} other {# вопроса}} о {name} были изучены, и ни на ОДИН не удалось ответить — провайдер не сообщает. Считайте это поводом для осторожности, а не для спокойствия.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} полностью задокументирован ниже.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} ещё не задокументирован. Это не значит, что он безопасен, — это значит, что никто не записал, что он делает с вашей машиной.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, one {# вопрос ниже всё ещё без ответа} few {# вопроса ниже всё ещё без ответа} many {# вопросов ниже всё ещё без ответа} other {# вопроса ниже всё ещё без ответа}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, one {# остался без ответа провайдера} few {# остались без ответа провайдера} many {# осталось без ответа провайдера} other {# остались без ответа провайдера}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} задокументирован частично: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "да",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER имеет значение {name}, но {n, plural, =1 {переменная {missing} не задана} one {переменные {missing} не заданы} few {переменные {missing} не заданы} many {переменные {missing} не заданы} other {переменные {missing} не заданы}}. Задайте {n, plural, =1 {её} one {их} few {их} many {их} other {их}} или удалите CASHPILOT_CAPTCHA_PROVIDER, чтобы отключить CAPTCHA при входе.",

@@ -305,7 +305,7 @@ class TestThePayloadCarriesTheFactsAConsumerNeeds:
     def test_the_questions_dict_is_a_copy_not_the_module_constant(self):
         out = disclosure.for_service({"slug": "x"})
         out["questions"]["sells"] = "mutated"
-        assert disclosure.FIELDS["sells"] != "mutated"
+        assert disclosure.for_service({"slug": "x"})["questions"]["sells"] != "mutated"
 
 
 class TestMalformedCatalogEntries:
@@ -551,3 +551,33 @@ class TestIncidentsSchemaAndRendering:
         assert "**Notable incidents**" in rendered
         assert "**2026-05-01 — Payout delay**" in rendered
         assert "[Source](https://example.com/delay)" in rendered
+
+
+class TestThePanelReadsInTheReadersLanguage:
+    def test_questions_yes_no_and_summary_are_localized(self):
+        import contextvars
+
+        from app import i18n
+
+        svc = {
+            "slug": "x",
+            "name": "ShadyNode",
+            "disclosure": {"sells": "yes", "third_party_traffic": "no", "data_collected": "Some prose."},
+        }
+
+        def run():
+            i18n.use("es")
+            return disclosure.for_service(svc)
+
+        out = contextvars.Context().run(run)
+        assert out["questions"]["sells"] == "¿Qué se vende exactamente: ancho de banda, disco, cómputo, atención?"
+        assert out["answers"]["sells"] == "sí"
+        assert out["answers"]["data_collected"] == "Some prose."
+        assert out["summary"] == "ShadyNode está documentado en parte: 2 preguntas de abajo siguen sin respuesta."
+
+    def test_the_english_reads_as_before(self):
+        svc = {"slug": "x", "name": "ShadyNode", "disclosure": {"sells": "yes"}}
+        out = disclosure.for_service(svc)
+        assert out["questions"]["sells"] == "What is actually being sold — bandwidth, disk, compute, attention?"
+        assert out["answers"]["sells"] == "yes"
+        assert out["summary"] == "ShadyNode is partly documented: 4 question(s) below are still unanswered."

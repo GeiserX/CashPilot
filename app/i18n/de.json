@@ -5631,9 +5631,61 @@
     "text": "Wartendes Geld",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "Was sind die Regeln für Konten und Mehrfachkonten?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "Welche identifizierenden Daten verlassen deine Maschine?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "Was kann das für deinen Vertrag mit dem Internetanbieter bedeuten?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "Was wird tatsächlich verkauft — Bandbreite, Festplatte, Rechenleistung, Aufmerksamkeit?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "Leiten Fremde ihren Datenverkehr über deine IP-Adresse?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "nein",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "Kein Offenlegungshinweis für diesen Dienst.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "Alle {total, plural, other {# Fragen}} zu {name} wurden recherchiert und auf KEINE konnte geantwortet werden — der Anbieter sagt es nicht. Sieh das als Grund zur Vorsicht, nicht als Beruhigung.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} ist unten vollständig dokumentiert.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} ist noch nicht dokumentiert. Das heißt nicht, dass es sicher ist — es heißt, dass niemand aufgeschrieben hat, was es mit deiner Maschine macht.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, one {# Frage unten ist noch unbeantwortet} other {# Fragen unten sind noch unbeantwortet}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, one {# blieb vom Anbieter unbeantwortet} other {# blieben vom Anbieter unbeantwortet}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} ist teilweise dokumentiert: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "ja",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER ist {name}, aber {missing} {n, plural, =1 {ist} one {ist} other {sind}} nicht gesetzt. Setze {n, plural, =1 {diese Variable} one {diese Variable} other {diese Variablen}}, oder entferne CASHPILOT_CAPTCHA_PROVIDER, um das CAPTCHA bei der Anmeldung abzuschalten.",

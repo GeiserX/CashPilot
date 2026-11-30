@@ -5631,9 +5631,61 @@
     "text": "أموال في الانتظار",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "ما قواعد الحسابات والحسابات المتعددة؟",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "ما البيانات المُعرِّفة التي تغادر جهازك؟",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "ماذا قد يعني هذا لعقدك مع مزوّد خدمة الإنترنت؟",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "ما الذي يُباع فعلًا — النطاق الترددي، القرص، الحوسبة، الانتباه؟",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "هل يمرّر غرباء حركة بياناتهم عبر عنوان IP الخاص بك؟",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "لا",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "لا يوجد إفصاح لهذه الخدمة.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "تم بحث {total, plural, other {# أسئلة}} كلها عن {name} ولم تُجَب واحدة منها — المزوّد لا يقول. اعتبر ذلك سببًا للحذر لا للطمأنينة.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} موثَّق بالكامل أدناه.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} لم يُوثَّق بعد. هذا ليس تصريحًا بأنه آمن — بل يعني أن أحدًا لم يدوّن ما يفعله بجهازك.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, other {# سؤال أدناه ما زال بلا إجابة}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, other {# لم يتمكن المزوّد من الإجابة عنه}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} موثَّق جزئيًا: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "نعم",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "قيمة CASHPILOT_CAPTCHA_PROVIDER هي {name}، لكن {missing} {n, plural, =1 {غير مضبوط} zero {غير مضبوطة} one {غير مضبوط} two {غير مضبوطين} few {غير مضبوطة} many {غير مضبوطة} other {غير مضبوطة}}. {n, plural, =1 {اضبطه} zero {اضبطها} one {اضبطه} two {اضبطهما} few {اضبطها} many {اضبطها} other {اضبطها}}، أو احذف CASHPILOT_CAPTCHA_PROVIDER لإيقاف CAPTCHA تسجيل الدخول.",

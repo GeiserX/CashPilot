@@ -5631,9 +5631,61 @@
     "text": "受け取り待ちの金額",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "アカウントと複数アカウントのルールは何ですか?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "どんな識別可能なデータがあなたのマシンから出ていきますか?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "これは ISP との契約にとって何を意味しますか?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "実際に売られているのは何ですか — 帯域、ディスク、計算能力、注目?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "見知らぬ人があなたの IP アドレス経由でトラフィックを流していますか?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "いいえ",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "このサービスには開示事項がありません。",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "{name} についての {total, plural, other {# つの質問}}はすべて調査されましたが、どれにも答えられませんでした — プロバイダーが明かしていないのです。これは安心材料ではなく、注意すべき理由と捉えてください。",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} は以下に完全に文書化されています。",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} はまだ文書化されていません。これは安全だという意味ではありません — あなたのマシンで何をするのかを誰も書き留めていないという意味です。",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, other {以下の # つの質問にはまだ答えがありません}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, other {# つはプロバイダーが答えられませんでした}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} は部分的に文書化されています: {parts}。",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "はい",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER は {name} ですが、{missing} が設定されていません。{n, plural, =1 {これを} other {これらを}}設定するか、CASHPILOT_CAPTCHA_PROVIDER を削除してサインイン時の CAPTCHA をオフにしてください。",

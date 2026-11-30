@@ -5631,9 +5631,61 @@
     "text": "Bekleyen para",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "Hesap ve çoklu hesap kuralları nelerdir?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "Hangi kimlik belirleyici veriler makinenizden ayrılıyor?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "Bu, ISS sözleşmeniz için ne anlama gelebilir?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "Gerçekte ne satılıyor — bant genişliği, disk, işlem gücü, dikkat?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "Yabancılar trafiklerini sizin IP adresiniz üzerinden mi yönlendiriyor?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "hayır",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "Bu hizmet için açıklama yok.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "{name} hakkındaki {total, plural, other {# sorunun}} tümü araştırıldı ve HİÇBİRİ yanıtlanamadı — sağlayıcı söylemiyor. Bunu bir güvence olarak değil, dikkat nedeni olarak görün.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} aşağıda tam olarak belgelenmiştir.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} henüz belgelenmedi. Bu, güvenli olduğu anlamına gelmez — makinenizle ne yaptığını kimsenin yazmadığı anlamına gelir.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, other {# soru aşağıda hâlâ yanıtsız}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, other {# tanesi sağlayıcı tarafından yanıtlanamadı}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} kısmen belgelenmiştir: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "evet",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER değeri {name}, ancak {missing} {n, plural, =1 {ayarlanmamış} one {ayarlanmamış} other {ayarlanmamış}}. {n, plural, =1 {Onu} one {Onu} other {Onları}} ayarlayın ya da oturum açma CAPTCHA'sını kapatmak için CASHPILOT_CAPTCHA_PROVIDER değişkenini kaldırın.",

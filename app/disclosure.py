@@ -25,13 +25,32 @@ from app.i18n import t
 
 # The questions a user actually has before running one of these. Each is
 # answerable in plain words; where it is not, that is itself the answer.
-FIELDS: dict[str, str] = {
-    "sells": "What is actually being sold — bandwidth, disk, compute, attention?",
-    "third_party_traffic": "Do strangers route their traffic through your IP address?",
-    "data_collected": "What identifying data leaves your machine?",
-    "isp_risk": "What could this mean for your ISP contract?",
-    "account_rules": "What are the account and multi-account rules?",
-}
+# The texts live in the catalog (disclosure.field.*), worded in the reader's
+# language wherever one is known.
+FIELDS: tuple[str, ...] = (
+    "sells",
+    "third_party_traffic",
+    "data_collected",
+    "isp_risk",
+    "account_rules",
+)
+
+
+def _questions() -> dict[str, str]:
+    """Each question's text in the current locale."""
+    return {
+        field: t(f"disclosure.field.{field}")  # i18n-keys: disclosure.field.sells, disclosure.field.third_party_traffic, disclosure.field.data_collected, disclosure.field.isp_risk, disclosure.field.account_rules  # fmt: skip
+        for field in FIELDS
+    }
+
+
+def _display(value: str) -> str:
+    """One answer for the reader: a bare yes or no in their language, prose as the author wrote it."""
+    if value.lower() == "yes":
+        return t("disclosure.yes")
+    if value.lower() == "no":
+        return t("disclosure.no")
+    return value
 
 UNKNOWN = "unknown"
 
@@ -57,7 +76,7 @@ def for_service(service: dict[str, Any] | None) -> dict[str, Any]:
             "total_questions": len(FIELDS),
             "routes_third_party_traffic": None,
             "critical_unanswered": True,
-            "questions": dict(FIELDS),
+            "questions": _questions(),
             "summary": t("disclosure.no_disclosure_service"),
         }
 
@@ -76,7 +95,7 @@ def for_service(service: dict[str, Any] | None) -> dict[str, Any]:
         if not value:
             unanswered.append(field)
             continue
-        answers[field] = value
+        answers[field] = _display(value)
         if value.lower().startswith(UNKNOWN):
             unknowns.append(field)
 
@@ -96,7 +115,7 @@ def for_service(service: dict[str, Any] | None) -> dict[str, Any]:
         # except whether strangers use your IP has not answered the one that
         # matters most.
         "critical_unanswered": CRITICAL_FIELD in unanswered,
-        "questions": dict(FIELDS),
+        "questions": _questions(),
         "summary": _summary(service, documented, unanswered, unknowns),
     }
 
@@ -128,26 +147,19 @@ def _block(service: dict[str, Any] | None) -> dict[str, Any]:
 def _summary(service: dict[str, Any], documented: bool, unanswered: list[str], unknowns: list[str]) -> str:
     name = service.get("name") or service.get("slug") or "This service"
     if not documented:
-        return (
-            f"{name} has not been documented yet. That is not a statement that it is safe — "
-            "it means nobody has written down what it does with your machine."
-        )
+        return t("disclosure.summary.not_documented", name=name)
     if not unanswered and len(unknowns) == len(FIELDS):
         # Every question was researched and none could be answered. Calling that
         # "fully documented" would be the most misleading string in the module.
-        return (
-            f"All {len(FIELDS)} questions about {name} were researched and NONE could be "
-            "answered — the provider does not say. Treat that as a reason for caution, "
-            "not as reassurance."
-        )
+        return t("disclosure.summary.all_unknown", name=name, total=len(FIELDS))
     parts = []
     if unanswered:
-        parts.append(f"{len(unanswered)} question(s) below are still unanswered")
+        parts.append(t("disclosure.summary.part.unanswered", count=len(unanswered)))
     if unknowns:
-        parts.append(f"{len(unknowns)} could not be answered by the provider")
+        parts.append(t("disclosure.summary.part.unknown", count=len(unknowns)))
     if not parts:
-        return f"{name} is fully documented below."
-    return f"{name} is partly documented: " + ", and ".join(parts) + "."
+        return t("disclosure.summary.documented", name=name)
+    return t("disclosure.summary.partly", name=name, parts=", and ".join(parts))
 
 
 # The answer must OPEN with a STANDALONE yes/no/unknown — the word used as a

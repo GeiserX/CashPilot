@@ -5631,9 +5631,61 @@
     "text": "Uang yang menunggu",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "Apa aturan akun dan multi-akun?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "Data identitas apa yang keluar dari mesin Anda?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "Apa artinya ini bagi kontrak ISP Anda?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "Apa yang sebenarnya dijual — bandwidth, disk, komputasi, perhatian?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "Apakah orang asing merutekan lalu lintas mereka melalui alamat IP Anda?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "tidak",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "Tidak ada pengungkapan untuk layanan ini.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "Semua {total, plural, other {# pertanyaan}} tentang {name} sudah diteliti dan TIDAK ADA yang bisa dijawab — penyedianya tidak mengatakannya. Anggap itu alasan untuk waspada, bukan penenang.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} terdokumentasi lengkap di bawah.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} belum didokumentasikan. Itu bukan pernyataan bahwa layanan ini aman — artinya belum ada yang menuliskan apa yang dilakukannya dengan mesin Anda.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, other {# pertanyaan di bawah masih belum terjawab}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, other {# tidak bisa dijawab oleh penyedia}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} terdokumentasi sebagian: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "ya",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER bernilai {name}, tetapi {missing} belum diatur. Atur {n, plural, =1 {variabel itu} other {variabel-variabel itu}}, atau hapus CASHPILOT_CAPTCHA_PROVIDER untuk menonaktifkan CAPTCHA saat masuk.",

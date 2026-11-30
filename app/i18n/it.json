@@ -5631,9 +5631,61 @@
     "text": "Denaro in attesa",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "Quali sono le regole su account e multi-account?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "Quali dati identificativi lasciano la tua macchina?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "Cosa può significare questo per il tuo contratto con l'ISP?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "Cosa viene venduto davvero — banda, disco, calcolo, attenzione?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "Degli sconosciuti fanno passare il loro traffico dal tuo indirizzo IP?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "no",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "Nessuna informativa per questo servizio.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "Tutte le {total, plural, other {# domande}} su {name} sono state ricercate e a NESSUNA si è potuto rispondere — il fornitore non lo dice. Prendilo come un motivo di cautela, non di rassicurazione.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} è documentato completamente qui sotto.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} non è ancora documentato. Non significa che sia sicuro: significa che nessuno ha scritto cosa fa con la tua macchina.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, one {# domanda qui sotto è ancora senza risposta} other {# domande qui sotto sono ancora senza risposta}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, one {# è rimasta senza risposta dal fornitore} other {# sono rimaste senza risposta dal fornitore}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} è documentato parzialmente: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "sì",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER è {name}, ma {missing} {n, plural, =1 {non è impostata} one {non è impostata} other {non sono impostate}}. {n, plural, =1 {Impostala} one {Impostala} other {Impostale}}, oppure rimuovi CASHPILOT_CAPTCHA_PROVIDER per disattivare il CAPTCHA di accesso.",
