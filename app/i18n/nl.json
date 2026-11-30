@@ -5296,8 +5296,8 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
-    "text": "Het beleid van de socketproxy is ouder dan deze worker ({release}) nodig heeft, dus sommige Docker-aanroepen kunnen worden geweigerd. Een image-update verandert het nooit: het staat in een bestand op de host. Voer de eerste opdracht uit, lees wat de tweede laat zien en voer dan de derde uit. Zet daarna de vingerafdruk die de eerste opdracht toonde in het veld Proxy policy fingerprint van de worker en pas toe. Vanuit de Unraid-terminal:",
-    "source": "5fd884335e41"
+    "text": "Het beleid van de socketproxy is ouder dan deze worker ({release}) nodig heeft, dus sommige Docker-aanroepen kunnen worden geweigerd. Voer elk blok apart uit in de Unraid-terminal. Als de eerste opdracht mislukt, stop dan. Bekijk de diff van de tweede opdracht voordat je de derde uitvoert. Als de derde opdracht is gelukt, zet je de vingerafdruk van de eerste opdracht in het veld Proxy policy fingerprint van de worker en pas je de wijziging toe.",
+    "source": "a394441e9a0e"
   },
   "app.update.pull_patches": {
     "text": "Nieuwste patches ophalen",

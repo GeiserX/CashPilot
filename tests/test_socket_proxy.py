@@ -1425,3 +1425,65 @@ def test_a_bind_root_padded_with_spaces_opens_nothing(monkeypatch):
     """The proxy takes the entry as written; the worker must not be more lenient."""
     _proxied_env(monkeypatch, bind_mounts="/storage/storj, /storage/data")
     assert orchestrator._proxy_bind_roots() == ["/srv/cashpilot", "/storage/storj"]
+
+
+def _asks_docker_off_the_loop(calls):
+    """A stand-in for the Docker label lookup that fails when run on the event loop."""
+    import asyncio
+
+    def lookup():
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            calls.append("thread")
+            return False
+        calls.append("event loop")
+        return False
+
+    return lookup
+
+
+def test_the_status_page_asks_docker_for_its_labels_off_the_event_loop(monkeypatch):
+    """The Unraid check reads the worker's own labels from Docker; a slow Docker must not stall the page."""
+    calls = []
+    _proxied_env(monkeypatch)
+    monkeypatch.setenv("CASHPILOT_PROXY_POLICY", "0123456789abcdef")
+    monkeypatch.setattr(orchestrator, "_compose_managed", None)
+    monkeypatch.setattr(orchestrator, "_worker_compose_managed", _asks_docker_off_the_loop(calls))
+    worker_api.app.router.lifespan_context = _noop_lifespan
+    with (
+        patch("app.worker_api._verify_api_key"),
+        patch.object(worker_api.orchestrator, "get_status_cached", return_value=[]),
+    ):
+        page = TestClient(worker_api.app, raise_server_exceptions=False).get("/")
+    assert page.status_code == 200
+    assert calls == ["thread"]
+    assert orchestrator.UNRAID_POLICY_DIR in page.text
+
+
+def test_worker_startup_asks_docker_for_its_labels_off_the_event_loop(monkeypatch):
+    import asyncio
+
+    calls = []
+    _proxied_env(monkeypatch)
+    monkeypatch.setenv("CASHPILOT_PROXY_POLICY", "0123456789abcdef")
+    monkeypatch.setattr(orchestrator, "_worker_compose_managed", _asks_docker_off_the_loop(calls))
+    monkeypatch.setattr(orchestrator, "docker_available", lambda: False)
+    monkeypatch.setattr(worker_api.logger, "warning", lambda *a, **k: calls.append("logged"))
+
+    class Stop(Exception):
+        pass
+
+    async def stop(**_k):
+        raise Stop
+
+    # The fence check is the next step after the fix is logged: stop startup there.
+    monkeypatch.setattr(worker_api, "_check_fence", stop)
+
+    async def run():
+        async with worker_api.lifespan(worker_api.app):
+            pass
+
+    with pytest.raises(Stop):
+        asyncio.run(run())
+    assert calls == ["thread", "logged"]

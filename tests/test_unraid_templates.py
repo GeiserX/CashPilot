@@ -175,6 +175,15 @@ def test_the_migration_command_pulls_the_image():
     assert "app.owner_migrate" in block and "--pull always" in block
 
 
+def test_the_guide_waits_for_a_clean_migration_before_the_proxy():
+    """A failed owner_migrate leaves unlabelled volumes the proxy refuses; the next step must not start."""
+    docs = (ROOT / "docs" / "app-stores.md").read_text(encoding="utf-8")
+    step = docs[docs.index("Label what the old worker made") : docs.index("Install `cashpilot-socket-proxy` as above")]
+    assert "echo $?" in step
+    assert "run the\n   same command again" in step
+    assert "Do not install\n   the proxy until the command exits with `0`" in step
+
+
 def test_every_policy_instruction_names_the_one_fixed_policy_folder():
     """The Policy field is editable, but every command uses one folder.
 

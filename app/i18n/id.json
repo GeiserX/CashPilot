@@ -5296,8 +5296,8 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
-    "text": "Kebijakan proxy soket lebih lama daripada yang dibutuhkan worker ini ({release}), jadi beberapa panggilan Docker bisa ditolak. Pembaruan image tidak pernah mengubahnya: kebijakan itu ada di sebuah file di host. Jalankan perintah pertama, baca apa yang ditampilkan perintah kedua, lalu jalankan yang ketiga. Setelah itu masukkan sidik jari yang dicetak perintah pertama ke kolom Proxy policy fingerprint milik worker dan terapkan. Dari terminal Unraid:",
-    "source": "5fd884335e41"
+    "text": "Kebijakan proxy soket lebih lama daripada yang dibutuhkan worker ini ({release}), jadi beberapa panggilan Docker mungkin ditolak. Jalankan setiap blok secara terpisah di terminal Unraid. Jika perintah pertama gagal, berhenti. Periksa diff dari perintah kedua sebelum menjalankan perintah ketiga. Setelah perintah ketiga berhasil, masukkan sidik jari dari perintah pertama ke kolom Proxy policy fingerprint milik worker lalu terapkan.",
+    "source": "a394441e9a0e"
   },
   "app.update.pull_patches": {
     "text": "Tarik patch terbaru",

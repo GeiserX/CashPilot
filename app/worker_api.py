@@ -1469,7 +1469,8 @@ async def lifespan(app: FastAPI):
     logger.info(
         "Docker: %s (%s)", docker_mode, "through the socket proxy" if orchestrator.proxied() else "direct socket"
     )
-    if fix := orchestrator.proxy_policy_fix():
+    # proxy_policy_fix can ask Docker for this worker's own labels: off the event loop.
+    if fix := await asyncio.to_thread(orchestrator.proxy_policy_fix):
         logger.warning("Docker socket proxy: %s", orchestrator.proxy_policy_fix_text(fix))
 
     # The fence goes in before anything else, so the gap after a reboot in
@@ -1586,6 +1587,9 @@ async def worker_status_page(request: Request):
     except Exception as exc:
         logger.warning("Failed to get container status for status page: %s", exc)
 
+    # The proxy fix can ask Docker for this worker's own labels: off the event loop.
+    docker_access_text = await asyncio.to_thread(_docker_access_text)
+
     container_rows = ""
     for c in containers:
         status_color = "#22c55e" if c.get("status") == "running" else "#ef4444"
@@ -1640,7 +1644,7 @@ async def worker_status_page(request: Request):
             <div><label>Host</label><span>{_esc(socket.gethostname())}</span></div>
             <div><label>Platform</label><span>{_esc(platform.system())} {_esc(platform.machine())}</span></div>
             <div><label>Docker</label><span>{"Available" if await asyncio.to_thread(orchestrator.docker_available) else "Not available"}</span></div>
-            <div><label>Docker access</label><span>{_esc(_docker_access_text())}</span></div>
+            <div><label>Docker access</label><span>{_esc(docker_access_text)}</span></div>
             <div><label>UI Connection</label><span>{ui_status}</span></div>
             <div><label>Last Heartbeat</label><span>{_last_heartbeat}</span></div>
         </div>
