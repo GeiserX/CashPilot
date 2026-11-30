@@ -503,8 +503,10 @@ You do not have to configure any of this; it is always on
   entry declares added back;
 - `no-new-privileges`, and a limit on the number of processes;
 - no privileged containers, and no host device unless the service's own entry
-  declares it and it is on a fixed allow-list, which today holds only
-  `/dev/net/tun`, for Mysterium;
+  declares it and it is on a fixed allow-list, which today holds
+  `/dev/net/tun`, for Mysterium, and one USB receiver
+  (`/dev/ttyUSB<n>` or `/dev/ttyACM<n>`, read/write only) for a sensor service
+  such as onocoy;
 - no bind mounts of system paths, including the Docker socket;
 - credentials encrypted at rest;
 - for a [proxied copy](proxies.md), a tunnel container that drops every packet

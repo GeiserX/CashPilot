@@ -1427,6 +1427,10 @@
     "text": "읽기 전용 토큰입니다",
     "source": "dbe390f9da9d"
   },
+  "api.reads_machine_s_receiver_which": {
+    "text": "{name}은(는) 이 머신의 USB 수신기를 읽으므로 두 사본이 그 데이터 흐름을 나눠 갖게 됩니다.",
+    "source": "338908686ac4"
+  },
   "api.reminder_not_due_now": {
     "text": "이 리마인더는 지금 기한이 아닙니다",
     "source": "35ce1f00459b"
@@ -12206,6 +12210,14 @@
   "setup.category.mining.desc": {
     "text": "직접 보유한 하드웨어로 채굴하거나, 이미 채굴 중인 풀을 추적",
     "source": "7a88da15aec5"
+  },
+  "setup.category.sensors": {
+    "text": "센서",
+    "source": "76140e34f635"
+  },
+  "setup.category.sensors.desc": {
+    "text": "직접 보유한 수신기의 데이터를 스트리밍",
+    "source": "3744a195b92e"
   },
   "setup.category.storage": {
     "text": "스토리지",

@@ -1427,6 +1427,10 @@
     "text": "只读令牌",
     "source": "dbe390f9da9d"
   },
+  "api.reads_machine_s_receiver_which": {
+    "text": "{name} 读取这台机器的 USB 接收机，两个副本会分走它的数据流。",
+    "source": "338908686ac4"
+  },
   "api.reminder_not_due_now": {
     "text": "此提醒现在尚未到期",
     "source": "35ce1f00459b"
@@ -12206,6 +12210,14 @@
   "setup.category.mining.desc": {
     "text": "用你自己的硬件挖矿，或者跟踪你已经在挖的矿池",
     "source": "7a88da15aec5"
+  },
+  "setup.category.sensors": {
+    "text": "传感器",
+    "source": "76140e34f635"
+  },
+  "setup.category.sensors.desc": {
+    "text": "从你自己的接收机传输数据",
+    "source": "3744a195b92e"
   },
   "setup.category.storage": {
     "text": "存储",

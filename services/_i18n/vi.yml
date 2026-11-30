@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "Thiết bị nối tiếp của bộ thu GNSS"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "Máy chủ NTRIP"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Mountpoint"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "Mật khẩu NTRIP"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "Tốc độ baud của bộ thu"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "Tên người dùng mountpoint"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "Mật khẩu mountpoint"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "Thiết bị nối tiếp trên máy chủ cho bộ thu GNSS của bạn (vd. /dev/ttyACM0 hoặc /dev/ttyUSB0). Được chuyển vào mà không cần chế độ đặc quyền."
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "host:port của caster NTRIP đi ra, lấy từ bảng điều khiển onocoy"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "Mountpoint của trạm, lấy từ bảng điều khiển onocoy"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "Mật khẩu NTRIP của trạm, lấy từ bảng điều khiển onocoy"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "Tốc độ nối tiếp của bộ thu. Bộ thu dùng USB gốc sẽ bỏ qua giá trị này; bộ thu qua bộ chuyển USB sang nối tiếp cần tốc độ riêng của nó, thường là 115200 hoặc 921600."
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "Tên người dùng trong thông tin đăng nhập NTRIP của trạm bạn trên bảng điều khiển onocoy"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "Mật khẩu trong thông tin đăng nhập NTRIP của trạm bạn trên bảng điều khiển onocoy"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "Kiếm token ONO cho các luồng hiệu chỉnh GNSS. Trạm có thời gian hoạt động dưới 80% không kiếm được gì. Có mức phạt mật độ khi có hơn 3 trạm trong phạm vi 15 đến 50 km. Cần bộ thu GNSS riêng (~150-300 EUR) và ăng-ten nhìn rõ bầu trời; ONO có khối lượng giao dịch hằng ngày thấp, nên hãy tính kỹ thời gian hoàn vốn phần cứng."
   source: "168e0b52bb9b"

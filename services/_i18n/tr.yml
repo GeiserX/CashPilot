@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "GNSS alıcısı seri cihazı"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "NTRIP sunucusu"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Bağlama noktası"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "NTRIP parolası"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "Alıcı baud hızı"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "Mountpoint kullanıcı adı"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "Mountpoint parolası"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "GNSS alıcınız için ana makinedeki seri cihaz (ör. /dev/ttyACM0 veya /dev/ttyUSB0). Ayrıcalıklı mod olmadan aktarılır."
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "onocoy konsolunuzdaki giden NTRIP caster'ının host:port değeri"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "onocoy konsolundaki istasyon bağlama noktanız"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "onocoy konsolundaki istasyon NTRIP parolanız"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "Alıcının seri hızı. Doğrudan USB'deki bir alıcı bunu yok sayar; USB seri adaptörün arkasındaki bir alıcı kendi hızına ihtiyaç duyar, çoğunlukla 115200 veya 921600."
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "onocoy konsolundaki istasyonunuzun NTRIP kimlik bilgilerinin kullanıcı adı"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "onocoy konsolundaki istasyonunuzun NTRIP kimlik bilgilerinin parolası"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "GNSS düzeltme akışları için ONO token kazanır. %80'in altında çalışma süresi olan istasyonlar hiçbir şey kazanmaz. 15-50 km içinde 3'ten fazla istasyon varsa yoğunluk cezası uygulanır. Özel bir GNSS alıcısı (~150-300 EUR) ve gökyüzünü açıkça gören bir anten gerekir; ONO'nun günlük işlem hacmi düşüktür, bu yüzden donanımın kendini ne zaman amorti edeceğini dikkatle hesaplayın."
   source: "168e0b52bb9b"

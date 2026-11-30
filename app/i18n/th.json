@@ -1427,6 +1427,10 @@
     "text": "โทเค็นแบบอ่านอย่างเดียว",
     "source": "dbe390f9da9d"
   },
+  "api.reads_machine_s_receiver_which": {
+    "text": "{name} อ่านตัวรับ USB ของเครื่องนี้ ซึ่งสำเนาสองชุดจะแบ่งกระแสข้อมูลของมันกัน",
+    "source": "338908686ac4"
+  },
   "api.reminder_not_due_now": {
     "text": "การเตือนนี้ยังไม่ถึงกำหนด",
     "source": "35ce1f00459b"
@@ -12206,6 +12210,14 @@
   "setup.category.mining.desc": {
     "text": "ขุดด้วยฮาร์ดแวร์ของคุณเอง หรือติดตามพูลที่คุณขุดอยู่แล้ว",
     "source": "7a88da15aec5"
+  },
+  "setup.category.sensors": {
+    "text": "เซ็นเซอร์",
+    "source": "76140e34f635"
+  },
+  "setup.category.sensors.desc": {
+    "text": "สตรีมข้อมูลจากตัวรับของคุณเอง",
+    "source": "3744a195b92e"
   },
   "setup.category.storage": {
     "text": "พื้นที่จัดเก็บ",

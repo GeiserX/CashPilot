@@ -4836,7 +4836,8 @@ def scaling_limit(svc: dict[str, Any]) -> tuple[int, str]:
     One per worker where the provider allows one device per IP (a second copy
     behind the same address earns nothing), where the service has host
     volumes or published ports (copies would share the directories and fight
-    over the ports), and where a typed device id (``device_link``) names the
+    over the ports), where it reads a USB receiver (``serial_devices``), and
+    where a typed device id (``device_link``) names the
     device, since every copy would carry the same one. Otherwise the ceiling is MAX_INSTANCES. The reason is ""
     when more than one is allowed. The deploy form shows the same answer.
     """
@@ -4846,6 +4847,9 @@ def scaling_limit(svc: dict[str, Any]) -> tuple[int, str]:
         return 1, t("api.allows_one_device_per_ip", name=name)
     if gpu.spec_of(svc):
         return 1, t("api.uses_machine_s_gpu_which", name=name)
+    if docker_conf.get("serial_devices") is True:
+        # One receiver: two copies would split its byte stream between them.
+        return 1, t("api.reads_machine_s_receiver_which", name=name)
     if docker_conf.get("volumes"):
         return 1, t("api.keeps_data_volume_host_directory", name=name)
     if docker_conf.get("ports"):

@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "Последовательное устройство GNSS-приёмника"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "Сервер NTRIP"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Точка монтирования"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "Пароль NTRIP"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "Скорость приёмника (бод)"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "Имя пользователя точки монтирования"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "Пароль точки монтирования"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "Последовательное устройство хоста для вашего GNSS-приёмника (например, /dev/ttyACM0 или /dev/ttyUSB0). Пробрасывается без привилегированного режима."
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "host:port исходящего NTRIP-кастера из вашей консоли onocoy"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "Точка монтирования вашей станции из консоли onocoy"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "Пароль NTRIP вашей станции из консоли onocoy"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "Скорость последовательного порта приёмника. Приёмник на собственном USB её игнорирует; приёмнику за переходником USB–последовательный порт нужна своя скорость, часто 115200 или 921600."
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "Имя пользователя из учётных данных NTRIP вашей станции в консоли onocoy"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "Пароль из учётных данных NTRIP вашей станции в консоли onocoy"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "Зарабатывает токены ONO за потоки коррекций GNSS. Станции с доступностью ниже 80% не получают ничего. Штраф за плотность действует, если в радиусе 15–50 км больше 3 станций. Нужны отдельный GNSS-приёмник (~150-300 EUR) и антенна с открытым небом; у ONO небольшой дневной объём торгов, поэтому тщательно оцените окупаемость оборудования."
   source: "168e0b52bb9b"

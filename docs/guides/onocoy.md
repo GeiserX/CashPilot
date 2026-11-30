@@ -31,7 +31,7 @@ onocoy is a decentralized GNSS (Global Navigation Satellite System) reference st
 
 ### 1. Register your station
 
-Create an account and register your GNSS reference station in the [onocoy Console](https://console.onocoy.com) to obtain your **Mountpoint**, **NTRIP Server** (`servers.onocoy.com:2101`), and **NTRIP Password**.
+Create an account in the [onocoy Console](https://console.onocoy.com), register your GNSS reference station, and create its NTRIP credentials: a **mountpoint username** and a **password**.
 
 ### 2. Connect your GNSS receiver
 
@@ -52,7 +52,7 @@ the new policy first: see
 
 1. Open **Catalog**, filter by **Sensors**, and click **Add** on **onocoy**.
 2. Set **GNSS Receiver Serial Device** to your host device (for example `/dev/ttyACM0` or `/dev/ttyUSB0`).
-3. Enter your **NTRIP Server**, **Mountpoint**, and **NTRIP Password** from the onocoy console.
+3. Enter the **Mountpoint username** and **Mountpoint password** from the onocoy console. Leave **Receiver baud rate** at `115200` unless your receiver sits behind a USB serial adapter set to another rate.
 4. Click **Deploy onocoy**.
 
 ### 4. Validate and register the stream
@@ -80,6 +80,13 @@ onocoy has validated the stream and you have registered it:
 | Variable | Label | Required | Secret | Description |
 |----------|-------|:--------:|:------:|-------------|
 | `SERIAL_DEVICE` | GNSS Receiver Serial Device | Yes | No | Host serial device (`/dev/ttyACM0` or `/dev/ttyUSB0`) |
-| `NTRIP_SERVER` | NTRIP Server | Yes | No | Outbound NTRIP caster `host:port` (default `servers.onocoy.com:2101`) |
-| `NTRIP_MOUNTPOINT` | Mountpoint | Yes | No | Station mountpoint from the onocoy console |
-| `NTRIP_PASSWORD` | NTRIP Password | Yes | Yes | Station NTRIP password from the onocoy console |
+| `BAUD_RATE` | Receiver baud rate | No | No | Serial speed of the receiver (default `115200`). A receiver on native USB ignores it; one behind a USB serial adapter needs its own rate, often 115200 or 921600 |
+| `ONOCOY_USERNAME` | Mountpoint username | Yes | No | Username of the station's NTRIP credentials in the onocoy console |
+| `ONOCOY_PASSWORD` | Mountpoint password | Yes | Yes | Password of the station's NTRIP credentials in the onocoy console |
+
+The image reads the receiver as `USB_PORT`, the device name without `/dev/`.
+CashPilot sets it from `SERIAL_DEVICE` when the container starts. The image
+always streams to onocoy's caster, `servers.onocoy.com`, over TLS, but it does
+not check the caster's certificate. It prints
+the mountpoint password in its own startup log, so treat the container log as
+secret.

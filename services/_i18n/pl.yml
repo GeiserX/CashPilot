@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "Urządzenie szeregowe odbiornika GNSS"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "Serwer NTRIP"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Punkt montowania"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "Hasło NTRIP"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "Prędkość transmisji odbiornika"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "Nazwa użytkownika mountpointu"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "Hasło mountpointu"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "Urządzenie szeregowe hosta dla twojego odbiornika GNSS (np. /dev/ttyACM0 lub /dev/ttyUSB0). Przekazywane bez trybu uprzywilejowanego."
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "host:port wychodzącego castera NTRIP z twojej konsoli onocoy"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "Punkt montowania twojej stacji z konsoli onocoy"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "Hasło NTRIP twojej stacji z konsoli onocoy"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "Prędkość portu szeregowego odbiornika. Odbiornik na natywnym USB ją ignoruje; odbiornik za adapterem USB-szeregowym potrzebuje własnej prędkości, często 115200 lub 921600."
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "Nazwa użytkownika z danych NTRIP Twojej stacji w konsoli onocoy"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "Hasło z danych NTRIP Twojej stacji w konsoli onocoy"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "Zarabia tokeny ONO za strumienie korekcji GNSS. Stacje z dostępnością poniżej 80% nie zarabiają nic. Kara za zagęszczenie obowiązuje, gdy w promieniu 15–50 km jest więcej niż 3 stacje. Potrzebny jest dedykowany odbiornik GNSS (~150-300 EUR) i antena z widokiem na otwarte niebo; ONO ma mały dzienny wolumen obrotu, więc dokładnie oceń zwrot kosztów sprzętu."
   source: "168e0b52bb9b"

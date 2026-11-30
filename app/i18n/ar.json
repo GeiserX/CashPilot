@@ -1427,6 +1427,10 @@
     "text": "رمز للقراءة فقط",
     "source": "dbe390f9da9d"
   },
+  "api.reads_machine_s_receiver_which": {
+    "text": "تقرأ {name} مستقبِل USB في هذه الآلة، وستتقاسم نسختان تدفّق بياناته.",
+    "source": "338908686ac4"
+  },
   "api.reminder_not_due_now": {
     "text": "لم يحن موعد هذا التذكير الآن",
     "source": "35ce1f00459b"
@@ -12206,6 +12210,14 @@
   "setup.category.mining.desc": {
     "text": "عدّن بعتادك الخاص، أو تتبّع مجمّعًا تعدّن فيه بالفعل",
     "source": "7a88da15aec5"
+  },
+  "setup.category.sensors": {
+    "text": "المستشعرات",
+    "source": "76140e34f635"
+  },
+  "setup.category.sensors.desc": {
+    "text": "بث البيانات من مستقبِلك الخاص",
+    "source": "3744a195b92e"
   },
   "setup.category.storage": {
     "text": "التخزين",

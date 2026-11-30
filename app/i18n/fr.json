@@ -1427,6 +1427,10 @@
     "text": "Jeton en lecture seule",
     "source": "dbe390f9da9d"
   },
+  "api.reads_machine_s_receiver_which": {
+    "text": "{name} lit le récepteur USB de cette machine, dont deux copies se partageraient le flux de données.",
+    "source": "338908686ac4"
+  },
   "api.reminder_not_due_now": {
     "text": "Ce rappel n'est pas encore dû",
     "source": "35ce1f00459b"
@@ -12206,6 +12210,14 @@
   "setup.category.mining.desc": {
     "text": "Minez avec votre propre matériel, ou suivez un pool sur lequel vous minez déjà",
     "source": "7a88da15aec5"
+  },
+  "setup.category.sensors": {
+    "text": "Capteurs",
+    "source": "76140e34f635"
+  },
+  "setup.category.sensors.desc": {
+    "text": "Diffusez les données de votre propre récepteur",
+    "source": "3744a195b92e"
   },
   "setup.category.storage": {
     "text": "Stockage",

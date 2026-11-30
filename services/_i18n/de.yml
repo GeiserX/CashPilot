@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "Serielles Gerät des GNSS-Empfängers"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "NTRIP-Server"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Mountpoint"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "NTRIP-Passwort"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "Baudrate des Empfängers"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "Mountpoint-Benutzername"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "Mountpoint-Passwort"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "Serielles Gerät des Hosts für deinen GNSS-Empfänger (z. B. /dev/ttyACM0 oder /dev/ttyUSB0). Wird ohne privilegierten Modus durchgereicht."
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "host:port des ausgehenden NTRIP-Casters aus deiner onocoy-Konsole"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "Der Mountpoint deiner Station aus der onocoy-Konsole"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "Das NTRIP-Passwort deiner Station aus der onocoy-Konsole"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "Serielle Geschwindigkeit des Empfängers. Ein Empfänger an nativem USB ignoriert sie; einer hinter einem USB-Seriell-Adapter braucht seine eigene Rate, oft 115200 oder 921600."
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "Der Benutzername der NTRIP-Zugangsdaten deiner Station in der onocoy-Konsole"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "Das Passwort der NTRIP-Zugangsdaten deiner Station in der onocoy-Konsole"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "Verdient ONO-Token für GNSS-Korrekturströme. Stationen unter 80% Verfügbarkeit verdienen nichts. Eine Dichte-Strafe gilt, wenn mehr als 3 Stationen im Umkreis von 15 bis 50 km stehen. Ein eigener GNSS-Empfänger (~150-300 EUR) und eine Antenne mit freier Sicht sind nötig; ONO hat wenig Tageshandelsvolumen, also rechne die Amortisation der Hardware genau durch."
   source: "168e0b52bb9b"

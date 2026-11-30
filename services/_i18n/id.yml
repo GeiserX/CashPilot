@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "Perangkat serial penerima GNSS"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "Server NTRIP"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Mountpoint"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "Kata sandi NTRIP"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "Baud rate penerima"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "Nama pengguna mountpoint"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "Kata sandi mountpoint"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "Perangkat serial host untuk penerima GNSS Anda (mis. /dev/ttyACM0 atau /dev/ttyUSB0). Diteruskan tanpa mode privileged."
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "host:port caster NTRIP keluar dari konsol onocoy Anda"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "Mountpoint stasiun Anda dari konsol onocoy"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "Kata sandi NTRIP stasiun Anda dari konsol onocoy"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "Kecepatan serial penerima. Penerima di USB native mengabaikannya; penerima di balik adaptor USB serial butuh kecepatannya sendiri, sering 115200 atau 921600."
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "Nama pengguna kredensial NTRIP stasiun Anda di konsol onocoy"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "Kata sandi kredensial NTRIP stasiun Anda di konsol onocoy"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "Menghasilkan token ONO untuk aliran koreksi GNSS. Stasiun dengan uptime di bawah 80% tidak mendapat apa pun. Penalti kepadatan berlaku jika ada lebih dari 3 stasiun dalam jarak 15 hingga 50 km. Perlu penerima GNSS khusus (~EUR 150-300) dan antena di bawah langit terbuka; volume perdagangan harian ONO rendah, jadi hitung dengan cermat kapan biaya perangkat keras kembali."
   source: "168e0b52bb9b"

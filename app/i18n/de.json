@@ -1427,6 +1427,10 @@
     "text": "Token nur mit Lesezugriff",
     "source": "dbe390f9da9d"
   },
+  "api.reads_machine_s_receiver_which": {
+    "text": "{name} liest den USB-Empfänger dieses Rechners, dessen Datenstrom sich zwei Kopien teilen würden.",
+    "source": "338908686ac4"
+  },
   "api.reminder_not_due_now": {
     "text": "Diese Erinnerung ist jetzt nicht fällig",
     "source": "35ce1f00459b"
@@ -12206,6 +12210,14 @@
   "setup.category.mining.desc": {
     "text": "Mine mit deiner eigenen Hardware oder erfasse einen Pool, in dem du bereits minst",
     "source": "7a88da15aec5"
+  },
+  "setup.category.sensors": {
+    "text": "Sensoren",
+    "source": "76140e34f635"
+  },
+  "setup.category.sensors.desc": {
+    "text": "Daten von deinem eigenen Empfänger streamen",
+    "source": "3744a195b92e"
   },
   "setup.category.storage": {
     "text": "Speicher",

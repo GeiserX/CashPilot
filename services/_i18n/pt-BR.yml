@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "Dispositivo serial do receptor GNSS"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "Servidor NTRIP"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Ponto de montagem"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "Senha NTRIP"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "Baud rate do receptor"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "Usuário do mountpoint"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "Senha do mountpoint"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "Dispositivo serial do host para o seu receptor GNSS (ex.: /dev/ttyACM0 ou /dev/ttyUSB0). Repassado sem modo privilegiado."
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "host:porta do caster NTRIP de saída, do seu console onocoy"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "O ponto de montagem da sua estação, do console onocoy"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "A senha NTRIP da sua estação, do console onocoy"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "Velocidade serial do receptor. Um receptor em USB nativo a ignora; um atrás de um adaptador USB-serial precisa da própria taxa, muitas vezes 115200 ou 921600."
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "O usuário das credenciais NTRIP da sua estação no console da onocoy"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "A senha das credenciais NTRIP da sua estação no console da onocoy"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "Ganha tokens ONO por fluxos de correção GNSS. Estações abaixo de 80% de disponibilidade não ganham nada. Há uma penalidade de densidade quando mais de 3 estações ficam a 15 a 50 km. São necessários um receptor GNSS dedicado (~EUR 150-300) e uma antena com céu aberto; o ONO tem pouco volume diário de negociação, então avalie com cuidado o retorno do hardware."
   source: "168e0b52bb9b"
