@@ -9895,6 +9895,42 @@
     "text": "May buong access ang account na ito: nagdadagdag ito ng mga serbisyo, worker at iba pang user.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Bonus ng bagong user: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Referral code: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Magpatuloy",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Maaaring may kasamang referral code ang mga link sa Mag-sign Up na sumusuporta sa CashPilot nang walang dagdag na gastos sa iyo. May plain link din sa tabi ng bawat referral link.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Marka {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Gumawa ng mga account sa mga provider na balak mong patakbuhin bago mag-deploy. Nakaayos ayon sa nasukat na akma at kaligtasan, hindi kailanman sa komisyon.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Mag-sign Up",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Laktawan muna",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Mag-sign up sa mga provider",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Tapos na",
     "source": "11a6767d5674"
@@ -9902,6 +9938,10 @@
   "onboarding.step.owner": {
     "text": "Account ng may-ari",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Mga provider",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Maligayang pagdating",
@@ -9918,6 +9958,10 @@
   "onboarding.step3.aria": {
     "text": "Hakbang 3 sa 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Hakbang 4 ng 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Maligayang pagdating - CashPilot",

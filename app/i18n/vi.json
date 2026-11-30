@@ -9895,6 +9895,42 @@
     "text": "Tài khoản này có toàn quyền: nó thêm dịch vụ, worker và người dùng khác.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Thưởng người dùng mới: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Mã giới thiệu: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Tiếp tục",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Liên kết Đăng ký có thể chứa mã giới thiệu hỗ trợ CashPilot mà không tốn thêm chi phí nào cho bạn. Mọi nhà cung cấp có liên kết giới thiệu đều có liên kết thường bên cạnh.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Hạng {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Tạo tài khoản với các nhà cung cấp bạn dự định chạy trước khi triển khai. Sắp xếp theo mức độ phù hợp và an toàn đã đo lường, không bao giờ theo hoa hồng.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Đăng ký",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Bỏ qua lúc này",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Đăng ký nhà cung cấp",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Xong",
     "source": "11a6767d5674"
@@ -9902,6 +9938,10 @@
   "onboarding.step.owner": {
     "text": "Tài khoản chủ sở hữu",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Nhà cung cấp",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Chào mừng",
@@ -9918,6 +9958,10 @@
   "onboarding.step3.aria": {
     "text": "Bước 3 trên 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Bước 4 / 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Chào mừng - CashPilot",

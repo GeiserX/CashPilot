@@ -9895,6 +9895,42 @@
     "text": "У этого аккаунта полный доступ: он добавляет сервисы, воркеры и других пользователей.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Бонус новому пользователю: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Реферальный код: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Продолжить",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Ссылки регистрации могут содержать реферальный код, поддерживающий CashPilot без затрат для вас. Рядом с каждой реферальной ссылкой есть обычная ссылка.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Оценка {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Создайте аккаунты у провайдеров, которых планируете запускать, до развёртывания. Упорядочены по измеренной надёжности и безопасности, а не по комиссии.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Регистрация",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Пропустить пока",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Регистрация у провайдеров",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Готово",
     "source": "11a6767d5674"
@@ -9902,6 +9938,10 @@
   "onboarding.step.owner": {
     "text": "Аккаунт владельца",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Провайдеры",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Добро пожаловать",
@@ -9918,6 +9958,10 @@
   "onboarding.step3.aria": {
     "text": "Шаг 3 из 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Шаг 4 из 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Добро пожаловать — CashPilot",

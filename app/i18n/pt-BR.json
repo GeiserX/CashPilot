@@ -9895,6 +9895,42 @@
     "text": "Esta conta tem acesso total: ela adiciona serviços, workers e outros usuários.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Bônus para novos usuários: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Código de indicação: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Continuar",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Os links de cadastro podem incluir um código de indicação que apoia o CashPilot sem custo para você. Todo provedor com link de indicação também tem um link simples ao lado.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Nota {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Crie contas nos provedores que pretende executar antes de implantar. Ordenados por adequação e segurança medidas, nunca por comissão.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Cadastrar",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Pular por enquanto",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Cadastre-se nos provedores",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Concluído",
     "source": "11a6767d5674"
@@ -9902,6 +9938,10 @@
   "onboarding.step.owner": {
     "text": "Conta de proprietário",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Provedores",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Boas-vindas",
@@ -9918,6 +9958,10 @@
   "onboarding.step3.aria": {
     "text": "Etapa 3 de 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Etapa 4 de 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Boas-vindas - CashPilot",

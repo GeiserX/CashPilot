@@ -9895,6 +9895,42 @@
     "text": "لهذا الحساب صلاحيات كاملة: يضيف الخدمات والعمال والمستخدمين الآخرين.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "مكافأة المستخدم الجديد: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "رمز الإحالة: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "متابعة",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "قد تتضمن روابط التسجيل رمز إحالة يدعم CashPilot دون أي تكلفة عليك. لكل مزوّد يحمل رابط إحالة رابط عادي بجانبه أيضاً.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "التقييم {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "أنشئ حسابات لدى المزوّدين الذين تنوي تشغيلهم قبل النشر. مرتّبون حسب الملاءمة والأمان المُقاسين، وليس العمولة أبداً.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "التسجيل",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "تخطّي الآن",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "التسجيل لدى المزوّدين",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "تم",
     "source": "11a6767d5674"
@@ -9902,6 +9938,10 @@
   "onboarding.step.owner": {
     "text": "حساب المالك",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "المزوّدون",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "مرحبًا",
@@ -9918,6 +9958,10 @@
   "onboarding.step3.aria": {
     "text": "الخطوة 3 من 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "الخطوة 4 من 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "مرحبًا - CashPilot",

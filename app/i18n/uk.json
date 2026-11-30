@@ -9895,6 +9895,42 @@
     "text": "Цей акаунт має повний доступ: він додає сервіси, воркери та інших користувачів.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Бонус новому користувачу: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Реферальний код: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Продовжити",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Посилання реєстрації можуть містити реферальний код, який підтримує CashPilot без витрат для вас. Поруч із кожним реферальним посиланням є звичайне посилання.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Оцінка {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Створіть облікові записи у провайдерів, яких плануєте запускати, перед розгортанням. Впорядковано за виміряною придатністю та безпекою, ніколи не за комісією.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Зареєструватися",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Пропустити поки що",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Реєстрація у провайдерів",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Готово",
     "source": "11a6767d5674"
@@ -9902,6 +9938,10 @@
   "onboarding.step.owner": {
     "text": "Акаунт власника",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Провайдери",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Вітаємо",
@@ -9918,6 +9958,10 @@
   "onboarding.step3.aria": {
     "text": "Крок 3 з 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Крок 4 із 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Вітаємо - CashPilot",

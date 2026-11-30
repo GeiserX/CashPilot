@@ -9895,6 +9895,42 @@
     "text": "Esta cuenta tiene acceso completo: añade servicios, workers y otros usuarios.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Bono para nuevos usuarios: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Código de referido: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Continuar",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Los enlaces de registro pueden incluir un código de referido que apoya a CashPilot sin coste para ti. Cada proveedor con enlace de referido también incluye un enlace directo al lado.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Nota {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Crea cuentas en los proveedores que piensas ejecutar antes de desplegar. Ordenados por idoneidad y seguridad medidas, nunca por comisión.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Registrarse",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Omitir por ahora",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Regístrate en los proveedores",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Listo",
     "source": "11a6767d5674"
@@ -9902,6 +9938,10 @@
   "onboarding.step.owner": {
     "text": "Cuenta de propietario",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Proveedores",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Bienvenida",
@@ -9918,6 +9958,10 @@
   "onboarding.step3.aria": {
     "text": "Paso 3 de 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Paso 4 de 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Bienvenida - CashPilot",

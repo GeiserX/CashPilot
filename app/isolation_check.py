@@ -69,6 +69,98 @@ GROUPS = {
 
 INTERNET = {"group": "internet", "host": "1.1.1.1", "port": 443, "label": "public address"}
 TAILSCALE_DNS = "100.100.100.100"
+IPV6_ULA_NET = ipaddress.ip_network("fc00::/7")
+IPV6_LINK_LOCAL_NET = ipaddress.ip_network("fe80::/10")
+IPV6_ULA_PROBE_HOST = "fd00::1"
+IPV6_LINK_LOCAL_PROBE_HOST = "fe80::1"
+
+
+def is_ipv6_ula_or_link_local(host: str) -> bool:
+    """True when ``host`` is an IPv6 ULA (fc00::/7) or link-local (fe80::/10) address."""
+    bare = str(host or "").split("%", 1)[0].strip()
+    try:
+        addr = ipaddress.ip_address(bare)
+    except ValueError:
+        return False
+    return addr.version == 6 and (addr in IPV6_ULA_NET or addr in IPV6_LINK_LOCAL_NET)
+
+
+def ipv6_ula_link_local_targets(
+    *,
+    ula_hosts: list[str] | None = None,
+    link_local_hosts: list[str] | None = None,
+    ports: tuple[int, ...] = (80, 443, 22, 53),
+) -> list[dict[str, Any]]:
+    """Build IPv6 ULA (fc00::/7) and link-local (fe80::/10) probe targets."""
+    targets: list[dict[str, Any]] = []
+    seen: set[tuple[str, int]] = set()
+    for host in ula_hosts if ula_hosts is not None else [IPV6_ULA_PROBE_HOST]:
+        if not is_ipv6_ula_or_link_local(host):
+            continue
+        for port in ports:
+            if (host, port) not in seen:
+                seen.add((host, port))
+                targets.append({"group": "lan", "host": host, "port": port, "label": "IPv6 ULA", "ipv6": True})
+    for host in link_local_hosts or []:
+        if not is_ipv6_ula_or_link_local(host):
+            continue
+        for port in ports:
+            if (host, port) not in seen:
+                seen.add((host, port))
+                targets.append({"group": "lan", "host": host, "port": port, "label": "IPv6 link-local", "ipv6": True})
+    return targets
+
+
+def probe_ipv6_reachability(
+    targets: list[dict[str, Any]] | None = None,
+    *,
+    timeout: float = 2.0,
+    connect_fn: Any = None,
+) -> dict[str, Any]:
+    """Probe IPv6 ULA and link-local reachability, handling IPv6-disabled hosts gracefully.
+
+    Returns a dict with ``status`` in ``{"not_applicable", "isolated", "exposed"}``:
+    - ``not_applicable`` when the host/container has IPv6 disabled (``EAFNOSUPPORT`` /
+      ``ENETUNREACH`` / ``EADDRNOTAVAIL`` on every target, or ``socket.has_ipv6`` is False).
+      Never false-fails an IPv4-only host.
+    - ``exposed`` when any IPv6 ULA or link-local target accepts a TCP connection.
+    - ``isolated`` when IPv6 is active and every probed target is blocked/unreachable.
+    """
+    import errno as _errno
+
+    if not getattr(socket, "has_ipv6", False) and connect_fn is None:
+        return {"status": "not_applicable", "reachable": [], "probed": 0}
+    probe_list = targets if targets is not None else ipv6_ula_link_local_targets()
+    if not probe_list:
+        return {"status": "not_applicable", "reachable": [], "probed": 0}
+
+    dial = connect_fn or (lambda host, port, t: socket.create_connection((host, int(port)), timeout=t))
+    disabled_errnos = {
+        getattr(_errno, name, None) for name in ("EAFNOSUPPORT", "EPROTONOSUPPORT", "ENETUNREACH", "EADDRNOTAVAIL")
+    } - {None}
+
+    reachable: list[str] = []
+    ipv6_disabled_count = 0
+    for item in probe_list:
+        host, port = item["host"], int(item["port"])
+        try:
+            conn = dial(host, port, timeout)
+            if hasattr(conn, "close"):
+                conn.close()
+            reachable.append(_address(host, port))
+        except ConnectionRefusedError:
+            if item.get("refused"):
+                reachable.append(_address(host, port))
+        except OSError as exc:
+            if exc.errno in disabled_errnos:
+                ipv6_disabled_count += 1
+
+    if reachable:
+        return {"status": "exposed", "reachable": reachable, "probed": len(probe_list)}
+    if ipv6_disabled_count == len(probe_list):
+        return {"status": "not_applicable", "reachable": [], "probed": len(probe_list)}
+    return {"status": "isolated", "reachable": [], "probed": len(probe_list)}
+
 
 #: Reads a node's own nat chain from every iptables backend without creating
 #: anything. The chain name and the blackhole address come from the service's
@@ -126,6 +218,8 @@ import fcntl, ipaddress, json, os, socket, struct, sys
 from concurrent.futures import ThreadPoolExecutor
 
 CGNAT = ipaddress.ip_network("100.64.0.0/10")
+IPV6_ULA = ipaddress.ip_network("fc00::/7")
+IPV6_LINK_LOCAL = ipaddress.ip_network("fe80::/10")
 # Interfaces Docker and Mysterium create: their addresses are bridge gateways
 # and tunnel ends, not where the host's own services listen for the LAN.
 VIRTUAL = ("docker", "br-", "veth", "myst")
@@ -206,7 +300,66 @@ def published_on(published, host, port):
     # Docker publishes a port on every address ("" or 0.0.0.0) or on one.
     return any(p == port and a in ("", "0.0.0.0", host) for a, p in published)
 
-def candidates(ifaces, route, tcp_text, resolv, first=(), published=()):
+def ipv6_interfaces(if_inet6_text):
+    # /proc/net/if_inet6: <32-hex> <ifindex> <prefix> <scope> <flags> <ifname>
+    found = {}
+    for line in (if_inet6_text or "").splitlines():
+        p = line.split()
+        if len(p) < 6 or len(p[0]) != 32:
+            continue
+        try:
+            addr = ipaddress.IPv6Address(bytes.fromhex(p[0]))
+        except ValueError:
+            continue
+        if addr.is_loopback or addr.is_unspecified:
+            continue
+        found.setdefault(p[5], []).append(str(addr))
+    return found
+
+def ipv6_candidates(if_inet6_text, resolv_text):
+    # Probe IPv6 ULA (fc00::/7) and link-local (fe80::/10) targets when the host
+    # has non-loopback IPv6 addresses. On IPv6-disabled hosts /proc/net/if_inet6
+    # has no non-loopback entries, so this returns [] and never false-fails.
+    ifaces6 = ipv6_interfaces(if_inet6_text)
+    if not ifaces6:
+        return []
+    out, seen = [], set()
+    def add6(group, host, port, label):
+        if (host, port) not in seen:
+            seen.add((host, port))
+            out.append({"group": group, "host": host, "port": port, "label": label, "ipv6": True})
+    has_ula = False
+    for name, addrs in sorted(ifaces6.items()):
+        if name.startswith(VIRTUAL):
+            continue
+        for raw in addrs:
+            a = ipaddress.IPv6Address(raw)
+            if a in IPV6_ULA:
+                has_ula = True
+                for port in (80, 443, 22):
+                    add6("host", raw, port, "this host (IPv6 ULA), port %d" % port)
+            elif a in IPV6_LINK_LOCAL:
+                scoped = "%s%%%s" % (raw, name)
+                for port in (80, 443, 22):
+                    add6("host", scoped, port, "this host (IPv6 link-local), port %d" % port)
+    if has_ula:
+        for port in (80, 443, 22, 53):
+            add6("lan", "fd00::1", port, "IPv6 ULA gateway")
+    for line in (resolv_text or "").splitlines():
+        p = line.split()
+        if len(p) > 1 and p[0] == "nameserver":
+            bare = p[1].split("%", 1)[0]
+            try:
+                a = ipaddress.ip_address(bare)
+            except ValueError:
+                continue
+            if a.version == 6 and (a in IPV6_ULA or a in IPV6_LINK_LOCAL):
+                kind = "IPv6 ULA DNS resolver" if a in IPV6_ULA else "IPv6 link-local DNS resolver"
+                for port in (80, 443, 22, 53):
+                    add6("lan", p[1], port, kind)
+    return out
+
+def candidates(ifaces, route, tcp_text, resolv, first=(), published=(), if_inet6=""):
     own, left_out = own_addresses(ifaces, first)
     mine_all = {a for a in ifaces.values() if not a.startswith("127.")}
     out, seen = [], set()
@@ -272,6 +425,10 @@ def candidates(ifaces, route, tcp_text, resolv, first=(), published=()):
                 add("host", la, lp, "this host, port %d, forwarded to a container" % lp, "forwarded")
             else:
                 add("host", la, lp, "this host, port %d" % lp, "host")
+    for item in ipv6_candidates(if_inet6, resolv):
+        if (item["host"], item["port"]) not in seen:
+            seen.add((item["host"], item["port"]))
+            out.append(item)
     return {"candidates": out, "resolvers": resolvers, "addresses_left_out": left_out}
 
 def interfaces():
@@ -300,6 +457,7 @@ if __name__ == "__main__":
             read("/etc/resolv.conf"),
             first,
             published,
+            read("/proc/net/if_inet6"),
         )
         # Targets the worker knows and the host cannot guess: the dashboard.
         found["candidates"] += json.loads(os.environ.get("PROBE_EXTRA") or "[]")
@@ -998,7 +1156,9 @@ def _probe(
     candidates = found.get("candidates") or []
     kept = _keep(candidates)
     report["not_answering_from_host"] = [
-        f"{target_entry['host']}:{target_entry['port']}" for target_entry in candidates if not target_entry.get("ok")
+        _address(target_entry["host"], target_entry["port"])
+        for target_entry in candidates
+        if not target_entry.get("ok")
     ]
     report["addresses_left_out"] = list(found.get("addresses_left_out") or [])
     if not kept and not fenced:
@@ -1050,7 +1210,7 @@ def _probe(
         return t("isolation_check.reason.earner_probe_incomplete")
 
     outcome = [
-        dict(target_entry, reachable=bool(r), address=f"{target_entry['host']}:{target_entry['port']}")
+        dict(target_entry, reachable=bool(r), address=_address(target_entry["host"], target_entry["port"]))
         for target_entry, r in zip(targets, results, strict=True)
     ]
     internet = outcome.pop()

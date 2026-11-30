@@ -9895,6 +9895,42 @@
     "text": "Akun ini punya akses penuh: akun ini menambahkan layanan, worker, dan pengguna lain.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Bonus pengguna baru: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Kode rujukan: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Lanjutkan",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Tautan Daftar dapat menyertakan kode rujukan yang mendukung CashPilot tanpa biaya bagi Anda. Setiap penyedia dengan tautan rujukan juga memiliki tautan biasa di sebelahnya.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Nilai {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Buat akun di penyedia yang ingin Anda jalankan sebelum menerapkan. Diurutkan berdasarkan kesesuaian dan keamanan terukur, tidak pernah berdasarkan komisi.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Daftar",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Lewati dulu",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Daftar ke penyedia",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Selesai",
     "source": "11a6767d5674"
@@ -9902,6 +9938,10 @@
   "onboarding.step.owner": {
     "text": "Akun pemilik",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Penyedia",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Selamat datang",
@@ -9918,6 +9958,10 @@
   "onboarding.step3.aria": {
     "text": "Langkah 3 dari 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Langkah 4 dari 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Selamat datang - CashPilot",
