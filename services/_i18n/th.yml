@@ -2383,6 +2383,9 @@ swarm-bee.docker.env.BEE_API_ADDR.label:
 swarm-bee.docker.env.BEE_NAT_ADDR.label:
   text: "ที่อยู่ NAT สาธารณะ (ไม่บังคับ)"
   source: "afefefcbc758"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.label:
+  text: "ที่อยู่กระเป๋าสำหรับถอน"
+  source: "ed3ed277d36f"
 swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
   text: "URL RPC แบบ HTTPS หรือ WSS สำหรับ Gnosis Chain (โหนด Gnosis ของคุณเองหรือผู้ให้บริการ RPC) จำเป็นสำหรับการวางสเตกและสิ่งจูงใจด้านพื้นที่จัดเก็บ"
   source: "233b926182a9"
@@ -2407,6 +2410,9 @@ swarm-bee.docker.env.BEE_API_ADDR.description:
 swarm-bee.docker.env.BEE_NAT_ADDR.description:
   text: "IP:1634 สาธารณะ (ไม่บังคับ) หากเราเตอร์ไม่รองรับการค้นหา NAT อัตโนมัติ"
   source: "f18cb2f332bb"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.description:
+  text: "กระเป๋า Gnosis Chain ของคุณ (0x...) ที่รับ xBZZ และ xDAI จากโหนดได้ Bee จะปฏิเสธการถอนไปยังที่อยู่ที่ไม่ได้ระบุไว้ที่นี่ คั่นหลายที่อยู่ด้วยช่องว่าง การเปลี่ยนแปลงมีผลเมื่อดีพลอยใหม่ และโวลุ่ม keystore ยังคงอยู่"
+  source: "cc1c71635563"
 swarm-bee.docker.setup:
   text: "หลังติดตั้งใช้งาน ให้อ่านที่อยู่ Gnosis Chain ของโหนดจากบันทึกตอนเริ่มทำงานหรือจาก API ในเครื่อง (http://127.0.0.1:1633/addresses ผ่านอุโมงค์ SSH) เติมอย่างน้อย 10 xBZZ (สเตกไม่คืนเงิน) และ xDAI เล็กน้อยเป็นค่าแก๊ส แล้วส่งสเตกผ่าน API ของ Bee ในเครื่อง"
   source: "260f392e0062"

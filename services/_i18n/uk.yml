@@ -2383,6 +2383,9 @@ swarm-bee.docker.env.BEE_API_ADDR.label:
 swarm-bee.docker.env.BEE_NAT_ADDR.label:
   text: "Публічна NAT-адреса (необов'язково)"
   source: "afefefcbc758"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.label:
+  text: "Адреса гаманця для виведення"
+  source: "ed3ed277d36f"
 swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
   text: "HTTPS- або WSS-адреса RPC для Gnosis Chain (ваш власний вузол Gnosis або RPC-провайдер). Потрібна для стейку та стимулів за зберігання."
   source: "233b926182a9"
@@ -2407,6 +2410,9 @@ swarm-bee.docker.env.BEE_API_ADDR.description:
 swarm-bee.docker.env.BEE_NAT_ADDR.description:
   text: "Необов'язковий публічний IP:1634, якщо ваш роутер не підтримує автоматичне виявлення NAT."
   source: "f18cb2f332bb"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.description:
+  text: "Ваш гаманець Gnosis Chain (0x...), який може отримувати xBZZ і xDAI з вузла. Bee відхиляє виведення на будь-яку адресу, якої немає в цьому списку. Розділяйте кілька адрес пробілами. Зміна набуває чинності після повторного розгортання; том keystore зберігається."
+  source: "cc1c71635563"
 swarm-bee.docker.setup:
   text: "Після розгортання візьміть адресу вузла в Gnosis Chain із журналів запуску або з локального API (http://127.0.0.1:1633/addresses через SSH-тунель), поповніть її щонайменше на 10 xBZZ (стейк без повернення) і трохи xDAI на газ, потім надішліть стейк через локальний API Bee."
   source: "260f392e0062"

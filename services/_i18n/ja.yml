@@ -2383,6 +2383,9 @@ swarm-bee.docker.env.BEE_API_ADDR.label:
 swarm-bee.docker.env.BEE_NAT_ADDR.label:
   text: "公開 NAT アドレス（任意）"
   source: "afefefcbc758"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.label:
+  text: "出金先ウォレットアドレス"
+  source: "ed3ed277d36f"
 swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
   text: "Gnosis Chain の HTTPS または WSS の RPC URL（自分の Gnosis ノードまたは RPC プロバイダー）。ステークとストレージのインセンティブに必要です。"
   source: "233b926182a9"
@@ -2407,6 +2410,9 @@ swarm-bee.docker.env.BEE_API_ADDR.description:
 swarm-bee.docker.env.BEE_NAT_ADDR.description:
   text: "ルーターが NAT の自動検出に対応していない場合の、任意の公開 IP:1634 です。"
   source: "f18cb2f332bb"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.description:
+  text: "ノードから xBZZ と xDAI を受け取れる Gnosis Chain ウォレット (0x...)。Bee はここにないアドレスへの出金を拒否します。複数のアドレスはスペースで区切ってください。変更は再デプロイ時に反映され、keystore ボリュームはそのまま残ります。"
+  source: "cc1c71635563"
 swarm-bee.docker.setup:
   text: "デプロイ後、起動時のログまたはローカル API（SSH トンネル経由の http://127.0.0.1:1633/addresses）でノードの Gnosis Chain アドレスを確認し、最低 10 xBZZ（返金不可のステーク）とガス代用の少しの xDAI を入れてから、ローカルの Bee API でステークを送信します。"
   source: "260f392e0062"

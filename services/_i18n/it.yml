@@ -2383,6 +2383,9 @@ swarm-bee.docker.env.BEE_API_ADDR.label:
 swarm-bee.docker.env.BEE_NAT_ADDR.label:
   text: "Indirizzo NAT pubblico (facoltativo)"
   source: "afefefcbc758"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.label:
+  text: "Indirizzo del wallet di prelievo"
+  source: "ed3ed277d36f"
 swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
   text: "URL RPC HTTPS o WSS di Gnosis Chain (il tuo nodo Gnosis o un fornitore RPC). Necessario per lo stake e gli incentivi di archiviazione."
   source: "233b926182a9"
@@ -2407,6 +2410,9 @@ swarm-bee.docker.env.BEE_API_ADDR.description:
 swarm-bee.docker.env.BEE_NAT_ADDR.description:
   text: "IP:1634 pubblico facoltativo se il tuo router non supporta il rilevamento NAT automatico."
   source: "f18cb2f332bb"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.description:
+  text: "Il tuo wallet Gnosis Chain (0x...) che può ricevere xBZZ e xDAI dal nodo. Bee rifiuta qualsiasi prelievo verso un indirizzo non elencato qui. Separa più indirizzi con spazi. La modifica ha effetto al nuovo deploy; il volume del keystore resta."
+  source: "cc1c71635563"
 swarm-bee.docker.setup:
   text: "Dopo la distribuzione, leggi l'indirizzo Gnosis Chain del nodo nei log di avvio o dall'API locale (http://127.0.0.1:1633/addresses tramite un tunnel SSH), ricaricalo con almeno 10 xBZZ (stake non rimborsabile) e un po' di xDAI per il gas, poi invia lo stake tramite l'API locale di Bee."
   source: "260f392e0062"

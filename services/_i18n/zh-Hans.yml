@@ -2383,6 +2383,9 @@ swarm-bee.docker.env.BEE_API_ADDR.label:
 swarm-bee.docker.env.BEE_NAT_ADDR.label:
   text: "公网 NAT 地址（可选）"
   source: "afefefcbc758"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.label:
+  text: "提现钱包地址"
+  source: "ed3ed277d36f"
 swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
   text: "Gnosis Chain 的 HTTPS 或 WSS RPC 地址（你自己的 Gnosis 节点或 RPC 提供商）。质押和存储激励都需要它。"
   source: "233b926182a9"
@@ -2407,6 +2410,9 @@ swarm-bee.docker.env.BEE_API_ADDR.description:
 swarm-bee.docker.env.BEE_NAT_ADDR.description:
   text: "如果你的路由器不支持自动 NAT 发现，可选填公网 IP:1634。"
   source: "f18cb2f332bb"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.description:
+  text: "可从节点接收 xBZZ 和 xDAI 的 Gnosis Chain 钱包 (0x...)。Bee 会拒绝向未列在此处的地址提现。多个地址请用空格分隔。更改在重新部署时生效，keystore 卷保持不变。"
+  source: "cc1c71635563"
 swarm-bee.docker.setup:
   text: "部署后，从节点的启动日志或本地 API（通过 SSH 隧道访问 http://127.0.0.1:1633/addresses）读取节点的 Gnosis Chain 地址，向其充入至少 10 xBZZ（不可退还的质押）和少量 xDAI 作为 gas，然后通过本地 Bee API 提交质押。"
   source: "260f392e0062"
