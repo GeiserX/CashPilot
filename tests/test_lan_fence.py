@@ -686,7 +686,9 @@ class TestMoveAdvice:
             i18n.use("es")
             return say(lan_fence.move_advice(lan_fence.MODE_ON, "Mysterium"))
 
-        assert contextvars.Context().run(run) == "Vuelve a desplegar Mysterium una vez para moverlo al bridge con barrera."
+        assert (
+            contextvars.Context().run(run) == "Vuelve a desplegar Mysterium una vez para moverlo al bridge con barrera."
+        )
 
     def test_a_plural_service_is_localized_too_not_left_as_the_english_them(self):
         """isolation_check advises about several containers at once; the service slot of the
