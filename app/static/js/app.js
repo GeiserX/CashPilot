@@ -6631,7 +6631,8 @@ const CP = (() => {
         <div class="nt-row">
           <input type="checkbox" role="switch" class="nt-switch" id="notify-quiet-on" data-action="notifyMarkUnsaved"${q.on ? ' checked' : ''}>
           <label for="notify-quiet-on">${t('settings.notify.quiet_on')}</label>
-          <span class="nt-nowrap">${t('settings.notify.quiet_from')} <input type="time" class="form-input nt-time" id="notify-quiet-from" value="${escapeHtml(q.from)}" aria-label="${t('settings.notify.quiet_start')}"> ${t('settings.notify.quiet_to')} <input type="time" class="form-input nt-time" id="notify-quiet-to" value="${escapeHtml(q.to)}" aria-label="${t('settings.notify.quiet_end')}"></span>
+          <span class="nt-nowrap">${t('settings.notify.quiet_from')} <input type="time" class="form-input nt-time" id="notify-quiet-from" value="${escapeHtml(q.from)}" aria-label="${t('settings.notify.quiet_start')}"></span>
+          <span class="nt-nowrap">${t('settings.notify.quiet_to')} <input type="time" class="form-input nt-time" id="notify-quiet-to" value="${escapeHtml(q.to)}" aria-label="${t('settings.notify.quiet_end')}"></span>
         </div>
         <div class="nt-row"><span class="nt-days" role="group" aria-label="${t('settings.notify.quiet_days')}">${days}</span></div>
         <p class="nt-hint">${t('settings.notify.quiet_hint', { tz: escapeHtml(view.timezone || 'UTC') })} ${view.quiet_now ? t('settings.notify.quiet_now') : t('settings.notify.quiet_not_now')}</p>
