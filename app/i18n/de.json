@@ -10379,6 +10379,14 @@
     "text": "Du hast die Mindestauszahlung von {threshold} erreicht – das kann jetzt ausgezahlt werden.",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "{name} erlaubt höchstens {limit} Geräte pro Konto; diese Bereitstellung bringt deine Flotte auf {total} von {limit}.",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "{name} erlaubt höchstens {limit} Geräte pro Konto, und diese Bereitstellung würde deine Flotte auf {total} bringen. Zusätzliche Geräte können abgelehnt werden oder das Konto gefährden.",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name} läuft bereits auf {where}, hinter derselben öffentlichen Adresse ({shared_ip}) wie dieser Rechner. Niemand hat dokumentiert, wie viele Geräte dieser Dienst pro IP erlaubt, daher kann CashPilot dir nicht sagen, ob das in Ordnung oder verschwendet ist – prüfe die Bedingungen des Anbieters, bevor du dich auf die zweite Instanz verlässt.",
     "source": "ca3b28e8f1ad"

@@ -2594,6 +2594,8 @@
   "payouts.table.none_deployed": "Nothing is deployed yet. Every service in the catalog is listed under Not deployed.",
   "payouts.title": "Payouts - CashPilot",
   "payouts.you_have_reached_minimum_can": "You have reached the {threshold} minimum — this can be cashed out now.",
+  "preflight.account_limit_approaching": "{name} allows at most {limit} devices per account; this deploy brings your fleet to {total} of {limit}.",
+  "preflight.account_limit_exceeded": "{name} allows at most {limit} devices per account, and this deploy would bring your fleet to {total}. Extra devices can be rejected or put the account at risk.",
   "preflight.already_running_behind_same_public": "{name} is already running on {where}, behind the same public address ({shared_ip}) as this machine. Nobody has documented how many devices this service allows per IP, so CashPilot cannot tell you whether that is fine or wasted — check the provider's terms before relying on the second one.",
   "preflight.already_running_behind_same_public_2": "{name} is already running on {where}, behind the same public address ({shared_ip}). This service documents no per-IP device limit, but both instances still share one connection, so expect the pair to earn roughly what one already does rather than double.",
   "preflight.already_running_behind_same_public_3": "{name} is already running on {where}, behind the same public address ({shared_ip}). It allows {limit} devices per IP and this would be number {instances}.",

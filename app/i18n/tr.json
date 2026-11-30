@@ -10379,6 +10379,14 @@
     "text": "{threshold} minimuma ulaştınız — bu tutar artık çekilebilir.",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "{name} hesap başına en fazla {limit} cihaza izin verir; bu dağıtım filonuzu {limit} üzerinden {total} cihaza çıkarır.",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "{name} hesap başına en fazla {limit} cihaza izin verir ve bu dağıtım filonuzu {total} cihaza çıkarır. Fazla cihazlar reddedilebilir veya hesabı riske atabilir.",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name} zaten {where} üzerinde, bu makineyle aynı genel adresin ({shared_ip}) arkasında çalışıyor. Bu hizmetin IP başına kaç cihaza izin verdiğini kimse belgelemedi, bu yüzden CashPilot bunun sorun olup olmadığını ya da boşa gidip gitmediğini söyleyemez; ikincisine güvenmeden önce sağlayıcının koşullarını kontrol edin.",
     "source": "ca3b28e8f1ad"

@@ -8947,6 +8947,7 @@ async def api_list_proxies(request: Request, _auth: dict[str, Any] = Depends(_re
         # The boxes whose own line is this proxy's exit: a copy of a service that
         # already runs there gains nothing. A rotating exit has no one IP.
         view["same_as_lines"] = [] if p["id"] in rotating else proxies.lines_on(workers, view["last_exit_ip"])
+        view["ip_quality"] = egress.classify_egress_ip(view["last_exit_ip"], lookup=False)
         views.append(view)
     return {
         "proxies": views,
@@ -11030,7 +11031,7 @@ async def api_service_preflight(
 
 
 @app.get("/api/fleet/egress-groups")
-async def api_fleet_egress_groups(request: Request) -> dict[str, Any]:
+async def api_fleet_egress_groups(request: Request, check_ip_quality: bool = False) -> dict[str, Any]:
     """The fleet grouped by the public address providers actually see.
 
     The normal fleet view is by machine, which is the wrong unit: two machines
@@ -11045,6 +11046,11 @@ async def api_fleet_egress_groups(request: Request) -> dict[str, Any]:
                 "egress_ip": g["egress_ip"],
                 "known": g["known"],
                 "network_type": g["network_type"],
+                "ip_quality": egress.classify_egress_ip(
+                    g["egress_ip"],
+                    fallback_network_type=g["network_type"],
+                    lookup=check_ip_quality,
+                ),
                 "shared": g["shared"],
                 "worker_count": g["worker_count"],
                 "workers": [

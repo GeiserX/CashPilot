@@ -10379,6 +10379,14 @@
     "text": "Hai raggiunto il minimo di {threshold} — ora puoi prelevare.",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "{name} consente al massimo {limit} dispositivi per account; questo deploy porta la tua flotta a {total} su {limit}.",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "{name} consente al massimo {limit} dispositivi per account e questo deploy porterebbe la tua flotta a {total}. I dispositivi extra possono essere rifiutati o mettere a rischio l'account.",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name} è già in esecuzione su {where}, dietro lo stesso indirizzo pubblico ({shared_ip}) di questa macchina. Nessuno ha documentato quanti dispositivi per IP consente questo servizio, quindi CashPilot non può dirti se va bene o se è sprecato: controlla i termini del fornitore prima di contare sul secondo.",
     "source": "ca3b28e8f1ad"

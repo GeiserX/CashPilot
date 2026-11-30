@@ -10379,6 +10379,14 @@
     "text": "لقد بلغت الحد الأدنى البالغ {threshold} — يمكن سحب هذا المبلغ الآن.",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "يسمح {name} بحد أقصى {limit} أجهزة لكل حساب؛ سيصل هذا النشر بأسطولك إلى {total} من {limit}.",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "يسمح {name} بحد أقصى {limit} أجهزة لكل حساب، وسيصل هذا النشر بأسطولك إلى {total}. قد تُرفض الأجهزة الإضافية أو تعرّض الحساب للخطر.",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name} تعمل بالفعل على {where}، خلف العنوان العام نفسه ({shared_ip}) الذي تستخدمه هذه الآلة. لم يوثّق أحد عدد الأجهزة التي تسمح بها هذه الخدمة لكل IP، لذا لا يستطيع CashPilot إخبارك ما إذا كان ذلك مقبولًا أم مهدرًا؛ راجع شروط المزوّد قبل الاعتماد على الثانية.",
     "source": "ca3b28e8f1ad"

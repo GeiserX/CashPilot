@@ -231,6 +231,16 @@ def assess(
         findings.append(finding)
         verdicts.append(finding["verdict"])
 
+    for finding in _account_limit_findings(
+        service,
+        worker=worker,
+        fleet_workers=fleet_workers,
+        also_deploying_to=also_deploying_to,
+        replacing=replacing,
+    ):
+        findings.append(finding)
+        verdicts.append(finding["verdict"])
+
     verdict = _worst(verdicts)
     not_checked = ["connection speed", "available disk"]
     # Gated on the connection TYPE, not on the address. Knowing the IP says
@@ -437,3 +447,59 @@ def _fleet_findings(
             }
         )
     return findings
+
+
+def _same_worker(a: dict[str, Any] | None, b: dict[str, Any] | None) -> bool:
+    if not a or not b:
+        return False
+    if a is b:
+        return True
+    if a.get("id") is not None and b.get("id") is not None:
+        return a.get("id") == b.get("id")
+    return a.get("client_id") is not None and a.get("client_id") == b.get("client_id")
+
+
+def _account_limit_findings(
+    service: dict[str, Any],
+    *,
+    worker: dict[str, Any] | None,
+    fleet_workers: list[dict[str, Any]] | None,
+    also_deploying_to: set[Any] | None = None,
+    replacing: bool = False,
+) -> list[dict[str, str]]:
+    """Warn when a deploy approaches or exceeds the provider's per-account device cap."""
+    limit = egress.devices_per_account_limit(service)
+    if not limit or limit <= 0 or not fleet_workers:
+        return []
+
+    name = service.get("name") or service.get("slug") or "This service"
+    slug = str(service.get("slug") or "")
+    if not slug:
+        return []
+
+    planned = also_deploying_to or set()
+    counted = 0
+    for w in fleet_workers:
+        is_target = _same_worker(w, worker)
+        if is_target and replacing:
+            continue
+        if slug in egress.running_slugs(w) or (not is_target and w.get("id") in planned):
+            counted += 1
+
+    total = counted + 1
+    if total > limit:
+        return [
+            {
+                "verdict": EARNS_NOTHING,
+                "message": t("preflight.account_limit_exceeded", name=name, limit=limit, total=total),
+            }
+        ]
+    # Warn when reaching the cap or within 1 device of it (for caps >= 5).
+    if total == limit or (limit >= 5 and total >= limit - 1):
+        return [
+            {
+                "verdict": CHECK_YOURSELF,
+                "message": t("preflight.account_limit_approaching", name=name, limit=limit, total=total),
+            }
+        ]
+    return []

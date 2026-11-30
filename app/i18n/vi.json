@@ -10379,6 +10379,14 @@
     "text": "Bạn đã đạt mức tối thiểu {threshold} — có thể rút tiền ngay bây giờ.",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "{name} chỉ cho phép tối đa {limit} thiết bị mỗi tài khoản; lần triển khai này nâng đội máy của bạn lên {total} trên {limit}.",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "{name} chỉ cho phép tối đa {limit} thiết bị mỗi tài khoản và lần triển khai này sẽ nâng đội máy của bạn lên {total}. Thiết bị vượt mức có thể bị từ chối hoặc gây rủi ro cho tài khoản.",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name} đã chạy trên {where}, sau cùng một địa chỉ công khai ({shared_ip}) với máy này. Chưa ai ghi nhận dịch vụ này cho phép bao nhiêu thiết bị trên mỗi IP, nên CashPilot không thể cho bạn biết như vậy là ổn hay lãng phí — hãy xem điều khoản của nhà cung cấp trước khi trông cậy vào bản thứ hai.",
     "source": "ca3b28e8f1ad"

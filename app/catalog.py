@@ -492,6 +492,10 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
         for field in ("residential_ip", "vps_ip", "gpu"):
             if field in reqs and not isinstance(reqs[field], bool):
                 errors.append(f"{path.name}: requirements.{field} must be a boolean")
+        for field in ("devices_per_account", "devices_per_ip"):
+            val = reqs.get(field)
+            if val is not None and (isinstance(val, bool) or not isinstance(val, int) or val < 0):
+                errors.append(f"{path.name}: requirements.{field} must be a non-negative integer (0 = unlimited)")
         if "hosting_note" in reqs and not isinstance(reqs["hosting_note"], str):
             errors.append(f"{path.name}: requirements.hosting_note must be a string")
 

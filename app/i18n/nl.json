@@ -10379,6 +10379,14 @@
     "text": "Je hebt het minimum van {threshold} bereikt — dit kan nu worden uitbetaald.",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "{name} staat maximaal {limit} apparaten per account toe; deze uitrol brengt je vloot op {total} van {limit}.",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "{name} staat maximaal {limit} apparaten per account toe, en deze uitrol brengt je vloot op {total}. Extra apparaten kunnen worden geweigerd of het account in gevaar brengen.",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name} draait al op {where}, achter hetzelfde publieke adres ({shared_ip}) als deze machine. Niemand heeft vastgelegd hoeveel apparaten deze dienst per IP toestaat, dus CashPilot kan je niet zeggen of dat in orde is of verspild — controleer de voorwaarden van de aanbieder voordat je op de tweede rekent.",
     "source": "ca3b28e8f1ad"

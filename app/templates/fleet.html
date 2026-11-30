@@ -1958,7 +1958,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
 
   function proxyCard(p) {
     const target = p.kind === 'tailscale' ? esc(t('fleet.proxy.tailscale_exit', { node: p.exit_node })) : `${esc(p.kind)} ${esc(p.host)}:${esc(p.port)}`;
-    const exit = p.last_exit_ip ? `<span class="px-v">${exitText(p.last_exit_ip, p.last_country)}${p.rotating ? esc(t('fleet.proxy.rotating_suffix')) : ''}</span>`
+    const ipq = p.ip_quality && p.ip_quality.ip_type && p.ip_quality.ip_type !== 'unknown'
+      ? ` <span class="flag${p.ip_quality.quality === 'poor' ? ' flag-warn' : ''}">${esc(p.ip_quality.ip_type)}</span>` : '';
+    const exit = p.last_exit_ip ? `<span class="px-v">${exitText(p.last_exit_ip, p.last_country)}${p.rotating ? esc(t('fleet.proxy.rotating_suffix')) : ''}${ipq}</span>`
       : `<span class="px-v c-dim">${t('fleet.proxy.not_tested')}</span>`;
     const lastTest = p.last_test;
     let exitSub = '';

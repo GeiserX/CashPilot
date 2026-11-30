@@ -10379,6 +10379,14 @@
     "text": "你已达到 {threshold} 的最低付款额——现在可以提现了。",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "{name} 每个账号最多允许 {limit} 台设备；此次部署将使您的节点数达到 {total}/{limit} 台。",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "{name} 每个账号最多允许 {limit} 台设备，此次部署将使您的节点数达到 {total} 台。超出数量的设备可能被拒绝或导致账号面临风险。",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name} 已在 {where} 上运行，与这台机器位于同一个公网地址（{shared_ip}）之后。没有人记录过此服务允许每个 IP 运行多少台设备，因此 CashPilot 无法告诉你这样是否可行或是白费——在依赖第二个实例之前，请先查看提供商的条款。",
     "source": "ca3b28e8f1ad"

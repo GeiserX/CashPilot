@@ -10379,6 +10379,14 @@
     "text": "Naabot mo na ang {threshold} na minimum — puwede na itong i-cash out ngayon.",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "Hanggang {limit} device lang bawat account ang pinapayagan ng {name}; gagawin ng deploy na ito ang fleet mo na {total} sa {limit}.",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "Hanggang {limit} device lang bawat account ang pinapayagan ng {name}, at gagawin nitong {total} ang fleet mo. Maaaring tanggihan ang sobrang device o ilagay sa panganib ang account.",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "Tumatakbo na ang {name} sa {where}, sa likod ng parehong public address ({shared_ip}) ng makinang ito. Walang nakapagdokumento kung ilang device bawat IP ang pinapayagan ng serbisyong ito, kaya hindi masasabi ng CashPilot kung ayos lang iyon o sayang — suriin ang mga tuntunin ng provider bago umasa sa pangalawa.",
     "source": "ca3b28e8f1ad"

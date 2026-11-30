@@ -328,8 +328,16 @@
 # requirements:
 #   residential_ip: true/false
 #   vps_ip: true/false  (default: opposite of residential_ip)
-#   devices_per_account: 0  (0 = unlimited)
-#   devices_per_ip: 1  (0 = unlimited)
+#   devices_per_account: 0  (optional; non-negative integer, 0 = verified unlimited)
+#   devices_per_ip: 1  (optional; non-negative integer, 0 = verified unlimited)
+#
+#   devices_per_account drives the fleet-wide per-account install limit warning
+#   (app/preflight.py):
+#     - omitted -> nobody has documented a per-account cap (no account-cap warning)
+#     - 0       -> verified unlimited devices per account
+#     - N >= 1  -> verified maximum devices per account; preflight warns when a
+#                  deploy approaches or exceeds N across the fleet.
+#   Only write a number when the provider's terms or docs clearly state it.
 #
 #   devices_per_ip drives the egress-conflict warning (app/egress.py), so the
 #   distinction between OMITTING it and setting it to 0 is load-bearing:

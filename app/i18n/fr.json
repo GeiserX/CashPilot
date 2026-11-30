@@ -10379,6 +10379,14 @@
     "text": "Vous avez atteint le minimum de {threshold} — vous pouvez retirer ce solde dès maintenant.",
     "source": "c9bbff14da35"
   },
+  "preflight.account_limit_approaching": {
+    "text": "{name} autorise au maximum {limit} appareils par compte ; ce déploiement porte votre flotte à {total} sur {limit}.",
+    "source": "7c1ef9f1fbaa"
+  },
+  "preflight.account_limit_exceeded": {
+    "text": "{name} autorise au maximum {limit} appareils par compte, et ce déploiement porterait votre flotte à {total}. Les appareils supplémentaires peuvent être refusés ou mettre le compte en danger.",
+    "source": "32f2b38a91fe"
+  },
   "preflight.already_running_behind_same_public": {
     "text": "{name} tourne déjà sur {where}, derrière la même adresse publique ({shared_ip}) que cette machine. Personne n'a documenté combien d'appareils ce service autorise par IP : CashPilot ne peut donc pas vous dire si c'est utile ou inutile — consultez les conditions du fournisseur avant de compter sur la deuxième instance.",
     "source": "ca3b28e8f1ad"
