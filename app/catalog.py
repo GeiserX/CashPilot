@@ -596,6 +596,39 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
             f"{path.name}: collector.accrual must be one of {', '.join(sorted(ACCRUAL_KINDS))}, got {accrual!r}"
         )
 
+    if "payout_verified" in data:
+        errors.extend(validate_payout_verified(data["payout_verified"], path.name))
+
+    return errors
+
+
+#: ``payout_verified`` closed sets. Strictly quarter + method — never dollar
+#: amounts, wallet addresses, or transaction hashes.
+PAYOUT_VERIFIED_KEYS = frozenset({"quarter", "method"})
+PAYOUT_VERIFIED_METHODS = frozenset({"crypto", "fiat"})
+_PAYOUT_VERIFIED_QUARTER_RE = re.compile(r"^\d{4}-Q[1-4]$")
+
+
+def validate_payout_verified(value: object, name: str) -> list[str]:
+    """Validate optional ``payout_verified`` Provider Pulse metadata."""
+    if not isinstance(value, dict):
+        return [f"{name}: payout_verified must be a mapping with quarter and method"]
+    errors: list[str] = []
+    unexpected = set(value) - PAYOUT_VERIFIED_KEYS
+    if unexpected:
+        errors.append(
+            f"{name}: payout_verified only allows quarter and method "
+            f"(no amounts or tx hashes), got: {', '.join(sorted(map(str, unexpected)))}"
+        )
+    quarter = value.get("quarter")
+    if not isinstance(quarter, str) or not _PAYOUT_VERIFIED_QUARTER_RE.fullmatch(quarter):
+        errors.append(f"{name}: payout_verified.quarter must be YYYY-Q1..Q4 (e.g. '2026-Q4'), got {quarter!r}")
+    method = value.get("method")
+    if not isinstance(method, str) or method not in PAYOUT_VERIFIED_METHODS:
+        errors.append(
+            f"{name}: payout_verified.method must be one of "
+            f"{', '.join(sorted(PAYOUT_VERIFIED_METHODS))}, got {method!r}"
+        )
     return errors
 
 

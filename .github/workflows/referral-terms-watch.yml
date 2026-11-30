@@ -1,0 +1,57 @@
+name: Referral & Terms Watch
+
+# Weekly check of provider referral signup links and terms-of-service URLs.
+# Reports removals and changes to the workflow summary without failing on
+# transient rate-limits or bot guards.
+
+on:
+  schedule:
+    - cron: "23 7 * * 2" # Tuesdays, 07:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: referral-terms-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Install dependencies
+        run: pip install httpx pyyaml
+
+      # The baseline is the previous run's fingerprints; without it every run
+      # would report OK. A rolling cache key (one per run, restored by prefix)
+      # carries it from week to week.
+      - name: Restore the baseline
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: baseline/referral-terms.json
+          key: referral-terms-baseline-${{ github.run_id }}
+          restore-keys: referral-terms-baseline-
+
+      - name: Check referral and terms URLs
+        run: |
+          mkdir -p baseline
+          python scripts/check_referral_terms.py \
+            --baseline baseline/referral-terms.json \
+            --write-baseline baseline/referral-terms.json \
+            --output report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save the baseline for the next run
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: baseline/referral-terms.json
+          key: referral-terms-baseline-${{ github.run_id }}

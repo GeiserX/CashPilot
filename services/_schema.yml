@@ -465,6 +465,13 @@
 #   mechanics, and nothing else. That is precisely why it comes first: it
 #   delivers most of the "where is my money" answer at zero custody risk.
 
+# payout_verified: (optional) Provider Pulse confirmation that a real payout
+#   landed. Shown as "Last confirmed payout" on the service detail page and on
+#   docs/ratings.md. Strictly NO dollar amounts, balances, wallet addresses, or
+#   transaction hashes — the loader rejects any key other than these two:
+#     quarter: "2026-Q4"    # quoted YYYY-Q1..Q4
+#     method:  crypto       # crypto | fiat
+
 # obligations: (optional) reminders before the provider writes off money: a claim
 #   window, a balance that expires, a dormancy clock. Shown in the dashboard's "Money
 #   waiting" panel and pushed (app/obligations.py, docs/reminders.md). A rule with a

@@ -6003,6 +6003,14 @@
     "text": "新しいウォレット",
     "source": "66c21b6a6144"
   },
+  "cashout.guide_link": {
+    "text": "換金方法",
+    "source": "77edf1cda787"
+  },
+  "cashout.guide_title": {
+    "text": "{token}の換金方法",
+    "source": "7bbd9b197a34"
+  },
   "catalog.filter.all": {
     "text": "すべて",
     "source": "a52ace420f21"
@@ -11542,6 +11550,22 @@
   "secure_vm.verify": {
     "text": "ホスト上でセルフテスト",
     "source": "ee157fbe84f4"
+  },
+  "service_detail.payout_method.crypto": {
+    "text": "暗号資産",
+    "source": "da2f073e06f7"
+  },
+  "service_detail.payout_method.fiat": {
+    "text": "法定通貨",
+    "source": "a4a04fefd983"
+  },
+  "service_detail.payout_verified_label": {
+    "text": "最終確認済み支払い",
+    "source": "c572614bc751"
+  },
+  "service_detail.payout_verified_value": {
+    "text": "{quarter} ({method})",
+    "source": "95c62ca3ee6e"
   },
   "service_detail.incident_source": {
     "text": "出典",

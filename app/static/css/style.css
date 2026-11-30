@@ -1455,6 +1455,15 @@ img { max-width: 100%; }
   white-space: nowrap;
   color: var(--text-primary);
 }
+.cashout-guide-link {
+  margin-left: 6px;
+  font-size: var(--fs-1);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+.cashout-guide-link:hover {
+  color: var(--accent-hover);
+}
 /* Not an error and not a zero: we simply do not know right now. */
 .payout-unchecked {
   color: var(--text-muted);

@@ -201,17 +201,32 @@
   //
   // A row we never queried (internal, minted, unknown, or no address) gets an
   // em dash, because there was nothing to ask.
+  // Subtle link to the CashPilot cash-out guide for crypto token balances.
+  // Anchors match CashPilot-web's /cash-out/ table row ids (#token-<lowercase>);
+  // only the rows the deployed guide has get a link, or it opens nowhere.
+  function cashOutLink(symbol) {
+    var sym = String(symbol || '').trim().toUpperCase();
+    var TOKENS = {
+      BTC: 1, XMR: 1, MYST: 1, STORJ: 1, KAS: 1, GRASS: 1, SC: 1,
+    };
+    if (!sym || !TOKENS[sym]) return '';
+    var href = 'https://cashpilot.club/cash-out/#token-' + encodeURIComponent(sym.toLowerCase());
+    return ' <a href="' + href + '" target="_blank" rel="noopener noreferrer" class="cashout-guide-link" title="'
+         + esc(t('cashout.guide_title', {token: sym})) + '">' + esc(t('cashout.guide_link')) + '</a>';
+  }
+
   function balanceCell(result) {
     if (!result) return '<span class="payout-na">&mdash;</span>';
     if (result.state === 'known') {
       var source = result.source ? ' title="' + esc(t('payouts.bal.read_from', {source: result.source})) + '"' : '';
       var confirmed = '<span class="payout-balance"' + source + '>' + esc(result.amount)
            + (result.symbol ? ' ' + esc(result.symbol) : '') + '</span>';
-      if (result.pending == null || result.pending === '0') return confirmed;
+      var guide = cashOutLink(result.symbol);
+      if (result.pending == null || result.pending === '0') return confirmed + guide;
       var pending = String(result.pending);
       var delta = pending.startsWith('-') ? '&minus;' + esc(pending.slice(1)) : '+' + esc(pending);
       return confirmed + ' <span class="payout-pending" title="' + t('payouts.bal.pending_tip') + '">'
-           + t('payouts.bal.pending', {delta: delta}) + '</span>';
+           + t('payouts.bal.pending', {delta: delta}) + '</span>' + guide;
     }
     if (result.state === 'unreachable') {
       return '<span class="payout-unchecked" title="' + esc(result.detail || '')
