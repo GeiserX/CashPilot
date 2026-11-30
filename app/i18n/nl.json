@@ -10547,6 +10547,30 @@
     "text": "de isolatiemodus kon niet worden gelezen ({error})",
     "source": "d0f382a1fc01"
   },
+  "reason.fence.move.legacy": {
+    "text": "Schakel eerst isolatie in op Vloot en rol daarna {service} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",
+    "source": "423838d39b70"
+  },
+  "reason.fence.move.no_mode": {
+    "text": "Rol {service} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen; als isolatie niet aan staat op deze worker, schakel die dan eerst in op Vloot.",
+    "source": "1ccfe931e35a"
+  },
+  "reason.fence.move.off": {
+    "text": "Zet CASHPILOT_ISOLATION=auto op deze worker en herstart hem; rol daarna {service} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",
+    "source": "11fc3da7a3d9"
+  },
+  "reason.fence.move.on": {
+    "text": "Rol {service} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",
+    "source": "d6fb79649cd2"
+  },
+  "reason.fence.move.operator": {
+    "text": "Rol {service} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar je eigen netwerk te verplaatsen (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "4dc625e60d40"
+  },
+  "reason.fence.move.unsupported": {
+    "text": "CashPilot kan op Podman verdien-apps nog niet met de afscherming van het LAN weghouden: de Docker-compatibele API behoudt de netwerkinstellingen niet waarop de afscherming leunt, dus {service, select, them {kunnen ze} other {kan {service}}} op deze worker niet achter de afscherming draaien. Voer {it, select, them {ze} other {het}} uit op Docker of op je eigen netwerk (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "0d9af079ff6d"
+  },
   "reason.fence.network_missing": {
     "text": "het netwerk {network} bestaat niet, dus de LAN-afscherming is niet aanwezig",
     "source": "2e40ea1c0f99"

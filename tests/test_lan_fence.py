@@ -631,6 +631,64 @@ class TestModes:
             assert lan_fence.setting() == "auto"
 
 
+class TestMoveAdvice:
+    """The one action that moves a fence-gated node off the host's network, per isolation mode."""
+
+    def test_each_mode_is_a_catalog_message_the_ui_can_reword(self):
+        from app import i18n
+
+        expected = {
+            lan_fence.MODE_ON: "reason.fence.move.on",
+            lan_fence.MODE_OPERATOR: "reason.fence.move.operator",
+            lan_fence.MODE_LEGACY: "reason.fence.move.legacy",
+            lan_fence.MODE_OFF: "reason.fence.move.off",
+            lan_fence.MODE_UNSUPPORTED: "reason.fence.move.unsupported",
+            None: "reason.fence.move.no_mode",
+        }
+        for mode, code in expected.items():
+            advice = lan_fence.move_advice(mode, "Mysterium")
+            assert isinstance(advice, i18n.Reason)
+            assert i18n.wire(advice)["code"] == code
+
+    def test_the_english_reads_as_before(self):
+        assert str(lan_fence.move_advice(lan_fence.MODE_ON, "Mysterium")) == (
+            "Redeploy Mysterium once to move it onto the fenced bridge."
+        )
+        assert str(lan_fence.move_advice(lan_fence.MODE_OFF, "Mysterium")) == (
+            "Set CASHPILOT_ISOLATION=auto on this worker and restart it, then redeploy Mysterium once "
+            "to move it onto the fenced bridge."
+        )
+        assert str(lan_fence.move_advice(None, "Mysterium")) == (
+            "Redeploy Mysterium once to move it onto the fenced bridge; if isolation is not on for this "
+            "worker, switch it on in Fleet first."
+        )
+
+    def test_the_podman_advice_words_a_plural_service_as_they(self):
+        """isolation_check advises about several containers at once: "so them cannot be fenced" was the bug."""
+        plural = str(lan_fence.move_advice(lan_fence.MODE_UNSUPPORTED, "them", "them"))
+        assert "so they cannot be fenced on this worker" in plural
+        assert "Run them on Docker" in plural
+        named = str(lan_fence.move_advice(lan_fence.MODE_UNSUPPORTED, "Mysterium"))
+        assert "so Mysterium cannot be fenced on this worker" in named
+
+    def test_the_podman_advice_and_the_error_share_their_words(self):
+        """The clause lives both in the catalog message and in PODMAN_UNSUPPORTED (the apply_fence error),
+        so an edit to one must not drift from the other."""
+        assert lan_fence.PODMAN_UNSUPPORTED in str(lan_fence.move_advice(lan_fence.MODE_UNSUPPORTED, "Mysterium"))
+
+    def test_the_advice_reads_in_the_readers_language(self):
+        import contextvars
+
+        from app import i18n
+        from app.i18n import say
+
+        def run():
+            i18n.use("es")
+            return say(lan_fence.move_advice(lan_fence.MODE_ON, "Mysterium"))
+
+        assert contextvars.Context().run(run) == "Vuelve a desplegar Mysterium una vez para moverlo al bridge con barrera."
+
+
 class TestTheRememberedState:
     """Isolation on is recorded in /data, for when Docker no longer shows it."""
 

@@ -26,6 +26,7 @@ from typing import Any
 
 from app import arch, catalog, gpu, lan_fence
 from app.constants import EPHEMERAL_PORTS
+from app.i18n import say
 
 #: Repositories CashPilot builds itself (images/<slug>/). The catalog pins their tag.
 OWN_IMAGE_PREFIX = "drumsergio/cashpilot-"
@@ -159,7 +160,8 @@ def move_advice(
     docker_conf = svc.get("docker") or {}
     name = svc.get("name") or "it"
     advice: dict[str, Any] = {
-        "action": lan_fence.move_advice(isolation_mode, name),
+        # A Reason, worded in the reader's language here, where the page's locale is known.
+        "action": say(lan_fence.move_advice(isolation_mode, name)),
         # Only where the worker says a redeploy alone works: one that reports no
         # mode yet may be in legacy, off or on Podman, where it is refused.
         "redeploy": isolation_mode in (lan_fence.MODE_ON, lan_fence.MODE_OPERATOR),

@@ -10547,6 +10547,30 @@
     "text": "hindi mabasa ang isolation mode ({error})",
     "source": "d0f382a1fc01"
   },
+  "reason.fence.move.legacy": {
+    "text": "I-on muna ang isolation sa Fleet, tapos i-redeploy ang {service} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",
+    "source": "423838d39b70"
+  },
+  "reason.fence.move.no_mode": {
+    "text": "I-redeploy ang {service} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod; kung hindi naka-on ang isolation sa worker na ito, i-on muna ito sa Fleet.",
+    "source": "1ccfe931e35a"
+  },
+  "reason.fence.move.off": {
+    "text": "I-set ang CASHPILOT_ISOLATION=auto sa worker na ito at i-restart ito, tapos i-redeploy ang {service} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",
+    "source": "11fc3da7a3d9"
+  },
+  "reason.fence.move.on": {
+    "text": "I-redeploy ang {service} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",
+    "source": "d6fb79649cd2"
+  },
+  "reason.fence.move.operator": {
+    "text": "I-redeploy ang {service} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa sarili mong network (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "4dc625e60d40"
+  },
+  "reason.fence.move.unsupported": {
+    "text": "Hindi pa kayang i-fence ng CashPilot ang mga earning app palayo sa LAN sa Podman: ang Docker-compatible API nito ay hindi pinanatili ang mga setting ng network na pinagbabatayan ng bakod, kaya {service, select, them {hindi sila} other {hindi {service}}} makapagtatrabaho sa likod ng bakod sa worker na ito. Patakbuhin {it, select, them {sila} other {ito}} sa Docker o sa sarili mong network (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "0d9af079ff6d"
+  },
   "reason.fence.network_missing": {
     "text": "hindi umiiral ang network na {network}, kaya hindi nakalagay ang bakod sa LAN",
     "source": "2e40ea1c0f99"

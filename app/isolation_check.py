@@ -47,7 +47,7 @@ from docker.errors import DockerException, NotFound
 
 from app import lan_fence, orchestrator
 from app.constants import LABEL_MANAGED, LABEL_SERVICE
-from app.i18n import t
+from app.i18n import say, t
 
 DOCS = "https://geiserx.github.io/CashPilot/"
 FIX_PAGE = DOCS + "isolation-check/#2-fix-it-by-platform"
@@ -596,7 +596,7 @@ def host_netns_findings(containers: list[Any], mode: str | None = None) -> list[
             "detail": (
                 t("isolation_check.these_containers_hold_firewall_capabilities", held=", ".join(sorted(held)))
                 + " "
-                + lan_fence.move_advice(mode, "them", "them")
+                + say(lan_fence.move_advice(mode, "them", "them"))
             ),
             "docs": ISOLATION_PAGE,
         }

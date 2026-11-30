@@ -10547,6 +10547,30 @@
     "text": "无法读取隔离模式（{error}）",
     "source": "d0f382a1fc01"
   },
+  "reason.fence.move.legacy": {
+    "text": "先在机群中开启隔离,然后重新部署一次 {service},将{it, select, them {它们} other {它}}迁移到设有隔离墙的网桥上。",
+    "source": "423838d39b70"
+  },
+  "reason.fence.move.no_mode": {
+    "text": "重新部署一次 {service},将{it, select, them {它们} other {它}}迁移到设有隔离墙的网桥上;如果此工作节点未开启隔离,请先在机群中开启。",
+    "source": "1ccfe931e35a"
+  },
+  "reason.fence.move.off": {
+    "text": "在此工作节点上设置 CASHPILOT_ISOLATION=auto 并重启该工作节点,然后重新部署一次 {service},将{it, select, them {它们} other {它}}迁移到设有隔离墙的网桥上。",
+    "source": "11fc3da7a3d9"
+  },
+  "reason.fence.move.on": {
+    "text": "重新部署一次 {service},将{it, select, them {它们} other {它}}迁移到设有隔离墙的网桥上。",
+    "source": "d6fb79649cd2"
+  },
+  "reason.fence.move.operator": {
+    "text": "重新部署一次 {service},将{it, select, them {它们} other {它}}迁移到你自己的网络(CASHPILOT_CONTAINER_NETWORK)。",
+    "source": "4dc625e60d40"
+  },
+  "reason.fence.move.unsupported": {
+    "text": "CashPilot 尚无法在 Podman 上用隔离墙让创收应用远离局域网:其 Docker 兼容 API 不会保留隔离墙所依赖的网络设置,因此{service, select, them {它们} other {{service}}}无法在此工作节点上置于隔离墙之后。请在 Docker 上或你自己的网络(CASHPILOT_CONTAINER_NETWORK)中运行{it, select, them {它们} other {它}}。",
+    "source": "0d9af079ff6d"
+  },
   "reason.fence.network_missing": {
     "text": "{network} 网络不存在，因此局域网隔离墙未就位",
     "source": "2e40ea1c0f99"

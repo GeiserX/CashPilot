@@ -10547,6 +10547,30 @@
     "text": "не вдалося прочитати режим ізоляції ({error})",
     "source": "d0f382a1fc01"
   },
+  "reason.fence.move.legacy": {
+    "text": "Спершу ввімкніть ізоляцію в парку, потім перерозгорніть {service} один раз, щоб перенести {it, select, them {їх} other {його}} на міст за бар'єром.",
+    "source": "423838d39b70"
+  },
+  "reason.fence.move.no_mode": {
+    "text": "Перерозгорніть {service} один раз, щоб перенести {it, select, them {їх} other {його}} на міст за бар'єром; якщо ізоляція не ввімкнена на цьому воркері, спершу ввімкніть її в парку.",
+    "source": "1ccfe931e35a"
+  },
+  "reason.fence.move.off": {
+    "text": "Установіть CASHPILOT_ISOLATION=auto на цьому воркері та перезапустіть його, потім перерозгорніть {service} один раз, щоб перенести {it, select, them {їх} other {його}} на міст за бар'єром.",
+    "source": "11fc3da7a3d9"
+  },
+  "reason.fence.move.on": {
+    "text": "Перерозгорніть {service} один раз, щоб перенести {it, select, them {їх} other {його}} на міст за бар'єром.",
+    "source": "d6fb79649cd2"
+  },
+  "reason.fence.move.operator": {
+    "text": "Перерозгорніть {service} один раз, щоб перенести {it, select, them {їх} other {його}} у вашу власну мережу (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "4dc625e60d40"
+  },
+  "reason.fence.move.unsupported": {
+    "text": "CashPilot поки не може відгородити застосунки для заробітку від локальної мережі бар'єром на Podman: його Docker-сумісний API не зберігає мережеві налаштування, на які спирається бар'єр, тому {service, select, them {вони не можуть} other {{service} не може}} працювати за бар'єром на цьому воркері. {it, select, them {Запустіть їх} other {Запустіть його}} на Docker або у вашій власній мережі (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "0d9af079ff6d"
+  },
   "reason.fence.network_missing": {
     "text": "мережі {network} не існує, тож бар'єра LAN немає",
     "source": "2e40ea1c0f99"

@@ -10547,6 +10547,30 @@
     "text": "पृथक्करण मोड नहीं पढ़ा जा सका ({error})",
     "source": "d0f382a1fc01"
   },
+  "reason.fence.move.legacy": {
+    "text": "पहले फ़्लीट में पृथक्करण चालू करें, फिर {service} को एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",
+    "source": "423838d39b70"
+  },
+  "reason.fence.move.no_mode": {
+    "text": "{service} को एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके; अगर इस वर्कर पर पृथक्करण चालू नहीं है, तो पहले फ़्लीट में इसे चालू करें।",
+    "source": "1ccfe931e35a"
+  },
+  "reason.fence.move.off": {
+    "text": "इस वर्कर पर CASHPILOT_ISOLATION=auto सेट करें और वर्कर को रीस्टार्ट करें, फिर {service} को एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",
+    "source": "11fc3da7a3d9"
+  },
+  "reason.fence.move.on": {
+    "text": "{service} को एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",
+    "source": "d6fb79649cd2"
+  },
+  "reason.fence.move.operator": {
+    "text": "{service} को एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} आपके अपने नेटवर्क (CASHPILOT_CONTAINER_NETWORK) पर ले जाया जा सके।",
+    "source": "4dc625e60d40"
+  },
+  "reason.fence.move.unsupported": {
+    "text": "CashPilot अभी Podman पर कमाई करने वाले ऐप्स को LAN से सुरक्षा घेरे से दूर नहीं रख सकता: इसका Docker-संगत API वे नेटवर्क सेटिंग्स नहीं रखता जिन पर सुरक्षा घेरा निर्भर है, इसलिए {service, select, them {वे इस वर्कर पर सुरक्षा घेरे के पीछे नहीं चल सकते} other {{service} इस वर्कर पर सुरक्षा घेरे के पीछे नहीं चल सकता}}। {it, select, them {उन्हें} other {इसे}} Docker पर या आपके अपने नेटवर्क (CASHPILOT_CONTAINER_NETWORK) पर चलाएँ।",
+    "source": "0d9af079ff6d"
+  },
   "reason.fence.network_missing": {
     "text": "{network} नेटवर्क मौजूद नहीं है, इसलिए LAN सुरक्षा घेरा लागू नहीं है",
     "source": "2e40ea1c0f99"
