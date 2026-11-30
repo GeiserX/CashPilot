@@ -266,6 +266,13 @@ class TestAStallIsAnAlert:
         _Alerts().run(_live_rows(*STALLED))
         assert _bell() == [("stall", "cashpilot-honeygain")]
 
+    def test_it_keeps_the_focus_target_a_restart_gives_it(self):
+        """A restart restores stall entries with their subject as focus_target;
+        the next check must keep it, or the bell's control key changes and focus drops."""
+        _Alerts().run(_live_rows(*STALLED))
+        stalls = [a for a in main._collector_alerts if a.get("kind") == "stall"]
+        assert [a.get("focus_target") for a in stalls] == [SUBJECT]
+
     def test_not_for_a_copy_that_no_longer_runs(self):
         alerts = _Alerts()
         alerts.run(_live_rows(*STALLED), statuses=_statuses(charlie="exited"))
