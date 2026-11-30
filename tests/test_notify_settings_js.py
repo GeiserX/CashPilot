@@ -36,7 +36,8 @@ const grab = name => {
   if (end < 0) throw new Error(`${name} has no end in app.js`);
   return src.slice(src.lastIndexOf('\n', i) + 1, end + 4);
 };
-const fns = ['loadSettings', 'saveCollectorCredentials', 'clearServiceCredentials', 'saveNotifications']
+const fns = ['loadSettings', 'cardSnapshot', 'noteSavedCard', 'emptySentPasswords',
+  'saveCollectorCredentials', 'clearServiceCredentials', 'saveNotifications']
   .map(grab).join('\n');
 
 const urls = [];
@@ -71,10 +72,13 @@ const stubs = {
   loadEarnerSecrets() {}, renderEnvVars() {}, renderCollectors() {}, loadCredentialHealth() {},
   settingsPanelsFailed() {}, toast() {}, closeModal() {}, confirm: () => true,
   loadNotifications() { notifyLoads++; }, notifyKindsFromForm: () => ({}), renderNotifications() {},
+  loadCollectorAlerts() {}, settingsNote() {}, drawCollectors() {}, loadCollectors() {}, inlineConfirm: async () => true,
+  settingsLoadFailureMessage: () => '', escapeHtml: s => String(s), CSS: { escape: s => s },
 };
 const names = Object.keys(stubs);
 const run = new Function('document', 'api', 't', ...names,
   `let _notifyGroups = [{ id: 'payouts' }]; let _notifyDays = [0];
+   const _collectorSaved = new Map(); let _collectorReads = 0; let _settingsEnvReads = 0; let _pendingCollector = null;
    ${fns}; return { loadSettings, saveCollectorCredentials, clearServiceCredentials, saveNotifications };`,
 )(document, api, globalThis.t || (k => k), ...names.map(n => stubs[n]));
 
