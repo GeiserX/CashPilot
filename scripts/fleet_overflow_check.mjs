@@ -340,7 +340,18 @@ async function main() {
     const root = document.querySelector(${JSON.stringify(scope || "body")});
     const de = document.documentElement;
     const desc = (el) => el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + '.' + String(el.className).trim().replace(/\\s+/g, '.');
-    const visible = (el) => el.getClientRects().length && !el.closest('.sr-only');
+    // Hidden from sight on purpose, for screen readers only: the .sr-only
+    // class, or the same rule (an absolute box clipped to nothing) that a
+    // stylesheet applies at some widths only, like the stacked tables' headers.
+    const srOnly = (el) => {
+      for (let a = el; a && a !== document.body; a = a.parentElement) {
+        if (a.classList.contains('sr-only')) return true;
+        const cs = getComputedStyle(a);
+        if (cs.position === 'absolute' && cs.clip === 'rect(0px, 0px, 0px, 0px)') return true;
+      }
+      return false;
+    };
+    const visible = (el) => el.getClientRects().length && !srOnly(el);
     const scrollers = [], hidden = [], spill = [], text = [];
     // Text that runs out of its own box, over whatever sits next to it: the
     // right edge of each of the element's own text lines against the box's
