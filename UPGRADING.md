@@ -57,9 +57,11 @@ outside the compose folder: list that file, or a folder that holds it, exactly.
 1. In your compose file, set the proxy's image to
    `codeswhat/sockguard:2.4.10@sha256:af66f6dcab2d6c04c4a45823ea9b72549985bf1957dea3bb4382c1515ab9461e`,
    or take the compose file of this release.
-2. Run `docker compose up -d cashpilot-socket-proxy`, with the same `-f` and
-   `--env-file` options you started CashPilot with (without its settings file
-   Compose gives the proxy no entries at all), then check with
+2. Run `docker compose up -d cashpilot-socket-proxy cashpilot-worker`, with
+   the same `-f` and `--env-file` options you started CashPilot with (without
+   its settings file Compose gives the proxy no entries at all). The worker
+   reads the same entries, so a worker left running keeps the old ones after
+   you change them. Then check with
    `docker inspect -f '{{.Config.Image}}' cashpilot-socket-proxy`. If the proxy
    keeps restarting, `docker logs cashpilot-socket-proxy` names the entry it
    refused.
@@ -74,7 +76,15 @@ outside the compose folder: list that file, or a folder that holds it, exactly.
    ```
 
    Docker prints each source as the request wrote it, so a link shows as the
-   link's own path, under one of your entries.
+   link's own path, under one of your entries. An exact match is not enough
+   when one entry sits inside another (`/data` and `/data/child`): a
+   container that binds `/data` could have swapped `child` for a link to `/`
+   before a second container bound `/data/child`, and Docker still prints
+   `/data/child`. So also redeploy or remove each container whose source is an
+   entry inside another entry or inside your compose folder, and remove each
+   one whose source is a link on the host today (`readlink -f <source>`
+   prints another path). Then keep your entries apart, as
+   [the security defaults](docs/security-defaults.md) say.
 
 ---
 
