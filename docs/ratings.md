@@ -72,6 +72,7 @@ What a cited con or pro may rest on:
 | Provider | Grade | Score | Unchecked | Worst con | Reviewed |
 |---|:---:|:---:|:---:|---|---|
 | <a href="#sia-hostd">Sia (hostd)</a> | C | 12 of 20 | 2 | <span class="ratings-con" title="Earnings are Siacoin in your own wallet: there is no payout to a bank, so you sell on an exchange yourself.">Earnings are Siacoin in your own wallet: there is no payout to a bank, so you sell on an exchange yourself.</span> | 2026-11-04 |
+| <a href="#swarm-bee">Swarm (Bee)</a> | C | 12 of 20 | 2 | <span class="ratings-con" title="Requires a non-refundable 10 xBZZ stake plus xDAI gas on Gnosis Chain, and pays in xBZZ only.">Requires a non-refundable 10 xBZZ stake plus xDAI gas on Gnosis Chain, and pays in xBZZ only.</span> | 2026-11-30 |
 | <a href="#mysterium">MystNodes</a> | D | 10 of 20 | 4 | <span class="ratings-con" title="About 21% of every settlement goes in fees, the 20% Hermes fee plus a transaction fee, and earnings are paid in the MYST token.">About 21% of every settlement goes in fees, the 20% Hermes fee plus a transaction fee, and earnings are paid in the MYST token.</span> | 2026-11-04 |
 | <a href="#packetstream">PacketStream</a> | D | 10 of 20 | 2 | <span class="ratings-con" title="Trustpilot reviewers in 2025 and 2026 report payouts arriving late or not at all, and one long-time user says payouts slowed and then stopped; others in 2026 report being paid.">Trustpilot reviewers in 2025 and 2026 report payouts arriving late or not at all, and one long-time user says payouts slowed and then stopped; others in 2026 report being paid.</span> | 2026-11-04 |
 | <a href="#onocoy">onocoy</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="Station rewards are claimed as ONO through a connected Solana wallet.">Station rewards are claimed as ONO through a connected Solana wallet.</span> | 2026-11-30 |
@@ -84,6 +85,7 @@ What a cited con or pro may rest on:
 | <a href="#unmineable">unMineable (CPU mining, paid in your coin)</a> | D | 8 of 20 | 4 | <span class="ratings-con" title="unMineable keeps a 0.75% platform fee with the referral code and pays only from each coin&#x27;s threshold.">unMineable keeps a 0.75% platform fee with the referral code and pays only from each coin's threshold.</span> | 2026-11-26 |
 | <a href="#earnapp">EarnApp</a> | D | 7 of 20 | 5 | <span class="ratings-con" title="EarnApp&#x27;s help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilot runs it.">EarnApp's help centre says installing it in Docker containers, virtual machines, hosting services or home servers is strictly prohibited, which is how CashPilot runs it.</span> | 2026-11-04 |
 | <a href="#golem">Golem Network</a> | D | 7 of 20 | 6 | <span class="ratings-con" title="CashPilot does not run Golem: you install the provider agent yourself, so CashPilot cannot deploy or update it for you. Golem documents running the provider in its own Docker image.">CashPilot does not run Golem: you install the provider agent yourself, so CashPilot cannot deploy or update it for you. Golem documents running the provider in its own Docker image.</span> | 2026-11-04 |
+| <a href="#kryptex-xmr">Kryptex Pool (Monero)</a> | D | 7 of 20 | 5 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-30 |
 | <a href="#kryptex-quai">Kryptex Pool (Quai)</a> | D | 7 of 20 | 5 | <span class="ratings-con" title="Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.">Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.</span> | 2026-11-29 |
 | <a href="#urnetwork">URnetwork</a> | D | 7 of 20 | 4 | <span class="ratings-con" title="Unclaimed epochs expire, and the old USDC payouts were cancelled for networks with no wallet linked within 30 days.">Unclaimed epochs expire, and the old USDC payouts were cancelled for networks with no wallet linked within 30 days.</span> | 2026-11-04 |
 | <a href="#anyone-protocol">Anyone Protocol</a> | F | 6 of 20 | 5 | <span class="ratings-con" title="A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.">A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.</span> | 2026-11-04 |
@@ -115,6 +117,7 @@ What a cited con or pro may rest on:
 | <a href="#passiveapp">PassiveApp</a> | F | 3 of 20 | 8 | <span class="ratings-con" title="CashPilot does not run PassiveApp: you use the provider&#x27;s own desktop app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.">CashPilot does not run PassiveApp: you use the provider's own desktop app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.</span> | 2026-11-04 |
 | <a href="#proxyrack">ProxyRack</a> | F | 3 of 20 | 8 | <span class="ratings-con" title="ProxyRack&#x27;s help centre says removing a device takes that device&#x27;s earnings off your account, and they come back only if the same device is added again.">ProxyRack's help centre says removing a device takes that device's earnings off your account, and they come back only if the same device is added again.</span> | 2026-11-04 |
 | <a href="#salad">Salad</a> | F | 3 of 20 | 8 | <span class="ratings-con" title="CashPilot does not run Salad: you use the provider&#x27;s own desktop app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.">CashPilot does not run Salad: you use the provider's own desktop app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.</span> | 2026-11-04 |
+| <a href="#blockcast">Blockcast (BEACON)</a> | F | 2 of 20 | 6 | <span class="ratings-con" title="Blockcast BEACON currently earns points only, with no launched token or cash payout schedule.">Blockcast BEACON currently earns points only, with no launched token or cash payout schedule.</span> | 2026-11-30 |
 | <a href="#nodepay">Nodepay</a> | F | 2 of 20 | 7 | <span class="ratings-con" title="In its first season review Nodepay removed more than 300,000 accounts it judged to be bots and cancelled 17 billion points.">In its first season review Nodepay removed more than 300,000 accounts it judged to be bots and cancelled 17 billion points.</span> | 2026-11-04 |
 | <a href="#supportxmr">SupportXMR</a> | F | 2 of 20 | 8 | <span class="ratings-con" title="Paid in Monero only, with a 0.6% pool fee and a 0.1 XMR default threshold before an automatic payout.">Paid in Monero only, with a 0.6% pool fee and a 0.1 XMR default threshold before an automatic payout.</span> | 2026-11-25 |
 | <a href="#teneo">Teneo Protocol</a> | F | 2 of 20 | 6 | <span class="ratings-con" title="The Beacon&#x27;s Fragments pay USDC only as prizes in seasonal draws, so running it does not earn a set amount.">The Beacon's Fragments pay USDC only as prizes in seasonal draws, so running it does not earn a set amount.</span> | 2026-11-27 |
@@ -165,6 +168,39 @@ What a cited con or pro may rest on:
 - hostd is open source under the MIT licence. [Source](https://github.com/SiaFoundation/hostd), checked 2026-11-04.
 - The Sia Foundation publishes hostd as a container image. [Source](https://github.com/SiaFoundation/hostd), checked 2026-11-04.
 - Permissionless: no signup or account. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/storage/sia-hostd.yml), checked 2026-11-04.
+
+<a id="swarm-bee"></a>
+
+### Swarm (Bee)
+
+**Grade C**, 12 of 20 points, 2 of 10 criteria unchecked, reviewed 2026-11-30. Setup guide: [Swarm (Bee)](guides/swarm-bee.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | Rewards are settled on Gnosis Chain; we have not run our own staking node to report payouts. |
+| Payout terms | Fair | Pays xBZZ on Gnosis Chain; you swap and off-ramp yourself, and the 10 xBZZ stake is non-refundable. |
+| Account safety | Fair | Permissionless protocol, but the 10 xBZZ stake is non-refundable and can be frozen/slashed on misbehavior. |
+| Fit with how CashPilot runs it | Good | Ethereum Swarm publishes official multi-arch Docker images for Bee. |
+| Traffic transparency | Fair | Encrypted chunk storage with no IP proxying, though uploaders are permissionless and unvetted. |
+| Privacy | Good | Bee is open source under the BSD-3-Clause licence. |
+| Identity checks | Good | Permissionless node; no signup, account, or KYC required. |
+| Support | Unknown | Community channels exist; we have not tested response times. |
+| Earnings realism | Fair | July 2026 average was 11.14 xBZZ per active staking node, under $1/month. |
+| Longevity | Good | Ethereum Swarm has developed Bee in the open since 2020. |
+
+**Cons**
+
+- Requires a non-refundable 10 xBZZ stake plus xDAI gas on Gnosis Chain, and pays in xBZZ only. [Source](https://docs.ethswarm.org/docs/bee/working-with-bee/staking), checked 2026-11-30.
+- The 10 xBZZ stake cannot be withdrawn once locked, and protocol violations can freeze or slash rewards. [Source](https://docs.ethswarm.org/docs/bee/working-with-bee/staking), checked 2026-11-30.
+- Active staking nodes averaged 11.14 xBZZ per month in July 2026, under $1/month at observed prices. [Source](https://www.ethswarm.org/blog/2026/swarm-state-of-the-network-july-2026/), checked 2026-11-30.
+- Uploaders on Swarm are permissionless; nodes store encrypted chunks without uploader vetting. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/storage/swarm-bee.yml), checked 2026-11-30.
+
+**Pros**
+
+- Ethereum Swarm publishes official multi-arch Docker images (amd64, arm64, arm/v7) for Bee. [Source](https://hub.docker.com/r/ethersphere/bee), checked 2026-11-30.
+- Bee is open source under the BSD-3-Clause licence. [Source](https://github.com/ethersphere/bee), checked 2026-11-30.
+- Permissionless node with no signup, account, or identity checks. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/storage/swarm-bee.yml), checked 2026-11-30.
+- Developed in the open by the Swarm Foundation since 2020. [Source](https://github.com/ethersphere/bee), checked 2026-11-30.
 
 <a id="mysterium"></a>
 
@@ -550,6 +586,36 @@ What a cited con or pro may rest on:
 - No account: you set a payout wallet in the provider setup. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/compute/golem.yml), checked 2026-11-04.
 - The network has run for about ten years. [Source](https://ownyourmind.ai/tokenomics/akash-vs-golem/), checked 2026-11-04.
 - Golem's privacy policy names the operator, Golem Factory GmbH in Zug, Switzerland. [Source](https://www.golem.network/privacy), checked 2026-11-06.
+
+<a id="kryptex-xmr"></a>
+
+### Kryptex Pool (Monero)
+
+**Grade D**, 7 of 20 points, 5 of 10 criteria unchecked, reviewed 2026-11-30. Setup guide: [Kryptex Pool (Monero)](guides/kryptex-xmr.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | Kryptex publishes a payout status guide. Actual payouts remain unverified. |
+| Payout terms | Fair | Kryptex charges a 1% PPS+ pool fee and withdrawal fees vary by method. |
+| Account safety | Fair | The terms give six months before Kryptex can suspend an inactive account. |
+| Fit with how CashPilot runs it | Good | CashPilot runs its own pinned XMRig image against Kryptex Pool's published endpoint. |
+| Traffic transparency | Good | Kryptex documents the pool endpoint where XMRig submits Monero shares. |
+| Privacy | Unknown | The pool guide documents the email and worker name. Data handling beyond that remains unverified. |
+| Identity checks | Unknown | Kryptex documents email verification for mining. Withdrawal identity checks remain unverified. |
+| Support | Unknown | Kryptex lists support channels. Response times remain unverified. |
+| Earnings realism | Fair | Hashrate and electricity prices vary by hardware and location. |
+| Longevity | Unknown | Kryptex has operated for years, but no legal entity is named on primary pages. |
+
+**Cons**
+
+- Kryptex can suspend inactive accounts at six months and delete them at one year. [Source](https://www.kryptex.com/terms-and-conditions), checked 2026-11-30.
+- Kryptex Pool charges a 1% PPS+ fee on top of XMRig's 1% miner dev fee, and withdrawal fees vary by method. [Source](https://pool.kryptex.com/en/xmr), checked 2026-11-30.
+- The extra electricity used by CPU mining can cost more than the XMR earned. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xmr.md), checked 2026-11-30.
+
+**Pros**
+
+- XMRig is open source and CashPilot runs a pinned, signed upstream release. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md), checked 2026-11-30.
+- The miner sends hashes to Kryptex Pool's published endpoint and does not relay anyone else's traffic. [Source](https://pool.kryptex.com/en/xmr), checked 2026-11-30.
 
 <a id="kryptex-quai"></a>
 
@@ -1484,6 +1550,36 @@ What a cited con or pro may rest on:
 **Pros**
 
 - Several Trustpilot reviewers in October and November 2026 report PayPal cash-outs arriving quickly, some more than once; one reviewer in the same period says repeated cash-out attempts failed. [Source](https://www.trustpilot.com/review/salad.com), checked 2026-11-04.
+
+<a id="blockcast"></a>
+
+### Blockcast (BEACON)
+
+**Grade F**, 2 of 20 points, 6 of 10 criteria unchecked, reviewed 2026-11-30. Setup guide: [Blockcast (BEACON)](guides/blockcast.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | No token or cash payout exists yet; only points are tracked. |
+| Payout terms | Poor | Points only with no published redemption schedule or token launch. |
+| Account safety | Unknown | No reports of account bans or confiscated balances found. |
+| Fit with how CashPilot runs it | Fair | CashPilot does not deploy blockcastd because it mounts /var/run/docker.sock as root. |
+| Traffic transparency | Fair | BEACON is documented as outbound-only telemetry, but full telemetry payload details are not audited. |
+| Privacy | Unknown | Privacy policy and telemetry retention were not audited. |
+| Identity checks | Unknown | Not documented for future token claims. |
+| Support | Unknown | No pattern found. |
+| Earnings realism | Poor | Rewards are points only with no settled token value. |
+| Longevity | Unknown | Active open-source compose repo since March 2025, but long-term payout history does not exist yet. |
+
+**Cons**
+
+- Blockcast BEACON currently earns points only, with no launched token or cash payout schedule. [Source](https://github.com/Blockcast/beacon-docker-compose), checked 2026-11-30.
+- Points have no settled monetary value and rewards are still listed as coming soon. [Source](https://github.com/Blockcast/beacon-docker-compose), checked 2026-11-30.
+- CashPilot does not deploy Blockcast directly because its official compose stack mounts /var/run/docker.sock as root to manage sibling containers. [Source](https://github.com/GeiserX/CashPilot/blob/main/docs/guides/blockcast.md), checked 2026-11-30.
+- BEACON is documented as outbound-only telemetry, but the full telemetry payload and customer vetting are not detailed. [Source](https://github.com/Blockcast/beacon-docker-compose), checked 2026-11-30.
+
+**Pros**
+
+- None found.
 
 <a id="nodepay"></a>
 

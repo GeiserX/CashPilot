@@ -325,16 +325,16 @@ Check free space on the filesystem that holds the directory that applies.
 
 ## Supported Services
 
-CashPilot supports **<!-- n:live -->57<!-- /n --> services** that are active or in beta, across six categories:
+CashPilot supports **<!-- n:live -->60<!-- /n --> services** that are active or in beta, across six categories:
 
 - **Bandwidth Sharing** (<!-- n:bandwidth -->19<!-- /n -->): share your internet bandwidth for passive income
-- **DePIN** (<!-- n:depin -->15<!-- /n -->): decentralized physical infrastructure networks
+- **DePIN** (<!-- n:depin -->16<!-- /n -->): decentralized physical infrastructure networks
 - **GPU Compute** (<!-- n:compute -->7<!-- /n -->): rent out your GPU for AI and compute workloads
-- **Storage** (<!-- n:storage -->2<!-- /n -->): share disk space on decentralized storage networks
-- **Mining** (<!-- n:mining -->13<!-- /n -->): deploy a miner or track a pool by payout address ([Mining](mining.md))
+- **Storage** (<!-- n:storage -->3<!-- /n -->): share disk space on decentralized storage networks
+- **Mining** (<!-- n:mining -->14<!-- /n -->): deploy a miner or track a pool by payout address ([Mining](mining.md))
 - **Sensors**: stream GNSS correction data from an [onocoy station](guides/onocoy.md)
 
-Of these, **<!-- n:docker -->28<!-- /n -->** can be deployed and managed automatically via Docker. The catalog tracks the other <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser or desktop apps, <!-- n:gpu -->7<!-- /n --> GPU nodes, <!-- n:mining_pools -->4<!-- /n --> mining pools). CashPilot reads their balances where a collector exists.
+Of these, **<!-- n:docker -->30<!-- /n -->** can be deployed and managed automatically via Docker. The catalog tracks the other <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browser extensions, apps, or self-managed nodes, <!-- n:gpu -->7<!-- /n --> GPU nodes, <!-- n:mining_pools -->4<!-- /n --> mining pools). CashPilot reads their balances where a collector exists.
 
 Browse the full catalog in the [Service Guides](guides/index.md) section.
 

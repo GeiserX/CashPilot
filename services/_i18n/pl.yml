@@ -154,6 +154,54 @@ bitping.rating.pros.0.text:
 bitping.rating.pros.1.text:
   text: "Wypłata wymaga tylko adresu Solana wpisanego w zleceniu."
   source: "57f0e1d81433"
+blockcast.description:
+  text: "Blockcast BEACON to węzeł telemetrii i osiągalności, działający tylko na ruchu wychodzącym, dla sieci CDN nadawczej Blockcast. Zarabia wyłącznie punkty: dokumentacja Blockcast mówi, że zarabianie i śledzenie nagród pojawią się wkrótce, a żaden token nie został jeszcze uruchomiony. CashPilot wymienia tylko BEACON (nigdy RELAY, który wymaga stake'u i portów przychodzących 53, 80, 443 i 2268, co łamie barierę LAN). CashPilot nie wdraża Blockcast samodzielnie, bo jego oficjalny stos Docker Compose montuje /var/run/docker.sock jako root, aby uruchamiać sąsiednie kontenery, co jest sprzeczne z podstawą bezpieczeństwa CashPilot opartą na proxy gniazda."
+  source: "90939cf8addf"
+blockcast.short_description:
+  text: "Węzeł beacon DePIN tylko z ruchem wychodzącym (tylko punkty, zarządzany samodzielnie; bez RELAY)"
+  source: "279a5545f4bc"
+blockcast.payment.minimum_payout:
+  text: "Tylko punkty (jeszcze bez tokena)"
+  source: "9be47fd6f0a1"
+blockcast.payment.frequency:
+  text: "Tylko punkty (nagrody wkrótce)"
+  source: "9ae6dd78f204"
+blockcast.cashout.notes:
+  text: "Blockcast BEACON na razie zarabia tylko punkty. Dokumentacja podaje „Earning and Tracking Rewards: Coming Soon”, a żaden token nie został jeszcze uruchomiony."
+  source: "97cebd9c3e44"
+blockcast.payout.notes:
+  text: "Nie uruchomiono jeszcze żadnego tokena ani sposobu wypłaty. Nagrody zaczynają naliczać punkty, gdy zarejestrowany BEACON jest online przez 24 godziny."
+  source: "28caaa574671"
+blockcast.requirements.note:
+  text: "Tylko BEACON (tylko ruch wychodzący, bez portów przychodzących; NIGDY nie włączaj trybu RELAY). Zarządzany samodzielnie przez Blockcast/beacon-docker-compose, bo blockcastd montuje /var/run/docker.sock jako root, aby uruchomić beacond i control-proxy, co jest sprzeczne z podstawą CashPilot dla kontenerów bez uprawnień. Wymaga jednorazowej rejestracji w przeglądarce z Hardware ID i Challenge Key podanymi przez `blockcastd init`."
+  source: "695e731cfe82"
+blockcast.disclosure.sells:
+  text: "Sygnały osiągalności sieci i telemetria CDN (tylko w trybie BEACON)."
+  source: "b4d93bb03f41"
+blockcast.disclosure.third_party_traffic:
+  text: "Nie. BEACON to węzeł tylko z ruchem wychodzącym, który zgłasza telemetrię i osiągalność sieci; nie przekierowuje ruchu internetowego osób trzecich przez twoje IP. Nigdy nie włączaj trybu RELAY Blockcast w sieci domowej."
+  source: "bf2e250b93cc"
+blockcast.disclosure.data_collected:
+  text: "Hardware ID węzła, rejestracja Challenge Key, publiczny adres IP oraz telemetria pomiarów sieci wychodzącej wysyłana do kontrolera Blockcast."
+  source: "63f1381448da"
+blockcast.disclosure.isp_risk:
+  text: "Niskie w trybie tylko BEACON (tylko ruch wychodzący, bez portów przychodzących). Tryb RELAY otwiera porty 53, 80, 443 i 2268 i obsługuje ruch CDN, więc CashPilot go odrzuca."
+  source: "7ddb7b883bf9"
+blockcast.disclosure.account_rules:
+  text: "Zarejestruj każdy BEACON w app.blockcast.network za pomocą Hardware ID i Challenge Key wyświetlonych przez `blockcastd init`. Punkty zaczynają się po 24 godzinach online."
+  source: "51c8a4248e24"
+blockcast.rating.cons.0.text:
+  text: "Blockcast BEACON na razie zarabia tylko punkty, bez uruchomionego tokena i bez harmonogramu wypłat w gotówce."
+  source: "7261ab3c37ed"
+blockcast.rating.cons.1.text:
+  text: "Punkty nie mają ustalonej wartości pieniężnej, a nagrody wciąż figurują jako „wkrótce”."
+  source: "b0d50767014e"
+blockcast.rating.cons.2.text:
+  text: "CashPilot nie wdraża Blockcast samodzielnie, bo jego oficjalny stos Compose montuje /var/run/docker.sock jako root, aby zarządzać sąsiednimi kontenerami."
+  source: "7f27127716ea"
+blockcast.rating.cons.3.text:
+  text: "BEACON jest opisany jako telemetria tylko z ruchem wychodzącym, ale pełna zawartość telemetrii i weryfikacja klientów nie są opisane."
+  source: "f7e4158dc715"
 bytebenefit.description:
   text: "Bytebenefit to usługa udostępniania przepustowości, która płaci przez PayPal i Stripe. Nie ma oficjalnego obrazu Docker; klientami są aplikacja na Windows i aplikacja na Androida. Usługa działa pod adresem bytebenefit.io -- stara domena bytebenefit.com została porzucona i jest wystawiona na sprzedaż na giełdzie domen, dlatego kiedyś była tu oznaczona jako martwa.\n"
   source: "bd969b0c277e"
@@ -2305,6 +2353,123 @@ supportxmr.rating.cons.0.text:
 supportxmr.rating.cons.1.text:
   text: "CashPilot nie uruchamia minera dla SupportXMR: kierujesz na pulę własnego minera, a CashPilot tylko odczytuje saldo."
   source: "dfddab40ccc1"
+swarm-bee.description:
+  text: "Swarm to zdecentralizowana sieć przechowywania i dystrybucji treści na Gnosis Chain. Uruchom oficjalny pełny węzeł Bee od Ethereum Swarm, aby przechowywać zaszyfrowane fragmenty i brać udział w rundach redystrybucji przestrzeni dyskowej za nagrody w xBZZ. Zanim węzeł zacznie zarabiać, musisz podać punkt końcowy RPC Gnosis Chain i zablokować co najmniej 10 xBZZ (bezzwrotnie) oraz trochę xDAI na gas. W raporcie State of the Network od Swarm za lipiec 2026 aktywne węzły ze stake'iem zarabiały średnio 11.14 xBZZ miesięcznie (poniżej $1/mies. przy obserwowanych cenach)."
+  source: "4fc94f40c93d"
+swarm-bee.short_description:
+  text: "Węzeł przestrzeni dyskowej Ethereum Swarm Bee: oficjalny obraz Docker, zarabiaj xBZZ na Gnosis Chain"
+  source: "c9850d1746b0"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.label:
+  text: "Punkt końcowy RPC Gnosis Chain"
+  source: "45da6071f485"
+swarm-bee.docker.env.BEE_PASSWORD.label:
+  text: "Hasło keystore"
+  source: "dec1732491b1"
+swarm-bee.docker.env.BEE_FULL_NODE.label:
+  text: "Tryb pełnego węzła"
+  source: "30c9b3244cf6"
+swarm-bee.docker.env.BEE_MAINNET.label:
+  text: "Mainnet"
+  source: "23b4803f3d70"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.label:
+  text: "Włącz rozliczanie SWAP"
+  source: "069c6a09a753"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.label:
+  text: "Włącz zachęty za przestrzeń dyskową"
+  source: "0ea4c74564b1"
+swarm-bee.docker.env.BEE_API_ADDR.label:
+  text: "Adres nasłuchu API HTTP"
+  source: "1594eb8f85e6"
+swarm-bee.docker.env.BEE_NAT_ADDR.label:
+  text: "Publiczny adres NAT (opcjonalnie)"
+  source: "afefefcbc758"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
+  text: "Adres URL RPC HTTPS lub WSS dla Gnosis Chain (twój własny węzeł Gnosis lub dostawca RPC). Wymagany do stake'u i zachęt za przestrzeń dyskową."
+  source: "233b926182a9"
+swarm-bee.docker.env.BEE_PASSWORD.description:
+  text: "Fraza, która szyfruje lokalny keystore Gnosis Chain węzła Bee w /home/bee/.bee. Zachowaj kopię zapasową; jej utrata blokuje klucze węzła."
+  source: "2af96f3f0a9e"
+swarm-bee.docker.env.BEE_FULL_NODE.description:
+  text: "Uruchom jako pełny węzeł, aby mógł zablokować xBZZ i dołączać do rund redystrybucji przestrzeni dyskowej."
+  source: "52696b069f5b"
+swarm-bee.docker.env.BEE_MAINNET.description:
+  text: "Połącz z mainnetem Swarm na Gnosis Chain."
+  source: "a79c85b11fed"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.description:
+  text: "Włącz rozliczanie chequebooka SWAP na Gnosis Chain."
+  source: "9d542adb1cb7"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.description:
+  text: "Bierz udział w rundach redystrybucji przestrzeni dyskowej Swarm (wymaga stake'u 10 xBZZ)."
+  source: "e914607b45f5"
+swarm-bee.docker.env.BEE_API_ADDR.description:
+  text: "Nasłuchuje na wszystkich interfejsach kontenera. Opublikowany port jest ograniczony do loopbacku hosta. Inne kontenery w tej samej sieci Docker mogą dotrzeć do tego API, które steruje stake'iem i wypłatami z chequebooka."
+  source: "ef2d1c39aa9a"
+swarm-bee.docker.env.BEE_NAT_ADDR.description:
+  text: "Opcjonalny publiczny IP:1634, jeśli twój router nie obsługuje automatycznego wykrywania NAT."
+  source: "f18cb2f332bb"
+swarm-bee.docker.setup:
+  text: "Po wdrożeniu odczytaj adres Gnosis Chain węzła z logów startowych lub z lokalnego API (http://127.0.0.1:1633/addresses przez tunel SSH), zasil go co najmniej 10 xBZZ (bezzwrotny stake) i odrobiną xDAI na gas, a potem zgłoś stake przez lokalne API Bee."
+  source: "260f392e0062"
+swarm-bee.docker.critical_volumes.0.holds:
+  text: "Zaszyfrowany keystore Ethereum/Gnosis węzła, stan chequebooka i lokalny magazyn fragmentów. Utrata keystore oznacza utratę dostępu do portfela węzła, chequebooka i zablokowanych xBZZ."
+  source: "52ff04353a3b"
+swarm-bee.earnings.notes:
+  text: "W raporcie State of the Network od Swarm za lipiec 2026 aktywne węzły ze stake'iem zarabiały średnio 11.14 xBZZ miesięcznie (poniżej $1/mies. przy obserwowanych cenach). Nagrody wygrywa się w losowych rundach redystrybucji przestrzeni dyskowej i wymagają one bezzwrotnego stake'u 10 xBZZ."
+  source: "316aa61783bc"
+swarm-bee.payment.frequency:
+  text: "Na żądanie (rundy redystrybucji)"
+  source: "2c4965eaa578"
+swarm-bee.cashout.notes:
+  text: "Nagrody gromadzą się w xBZZ na Gnosis Chain, na adresie i w chequebooku twojego węzła. Wypłać je przez lokalne API HTTP Bee przez tunel SSH, a potem wymień lub sprzedaj na platformie zgodnej z Gnosis."
+  source: "2a62326d31c7"
+swarm-bee.payout.notes:
+  text: "Węzeł zarabia xBZZ na Gnosis Chain w rundach redystrybucji przestrzeni dyskowej. Stake 10 xBZZ jest bezzwrotny."
+  source: "5ed4b7ff633d"
+swarm-bee.requirements.note:
+  text: "Wymaga punktu końcowego RPC Gnosis Chain, bezzwrotnego stake'u 10 xBZZ oraz xDAI na gas na Gnosis Chain, a także portu TCP/UDP 1634 osiągalnego z internetu."
+  source: "5974616f0633"
+swarm-bee.requirements.min_storage:
+  text: "64GB"
+  source: "59a102466e9d"
+swarm-bee.disclosure.sells:
+  text: "Miejsce na dysku i przepustowość dla zdecentralizowanego magazynu fragmentów Swarm."
+  source: "69076864ac29"
+swarm-bee.disclosure.third_party_traffic:
+  text: "Nie. Peery przechowują i pobierają zaszyfrowane fragmenty Swarm; osoby trzecie nie przekierowują dowolnego ruchu internetowego przez twoje IP."
+  source: "c7b03b0c35ca"
+swarm-bee.disclosure.data_collected:
+  text: "Adres overlay twojego węzła, adres Gnosis Chain i publiczny IP:1634 ogłaszane w sieci P2P Swarm."
+  source: "031dc14916ba"
+swarm-bee.disclosure.isp_risk:
+  text: "Stały ruch P2P przechowywania i synchronizacji fragmentów, podobny do innych zdecentralizowanych węzłów przestrzeni dyskowej; nie przypisuje ci się anonimizowanego ruchu internetowego osób trzecich."
+  source: "b7b6499a45ab"
+swarm-bee.disclosure.account_rules:
+  text: "Bez zezwoleń: bez rejestracji i konta. Pełne węzły muszą zablokować bezzwrotny stake 10 xBZZ na Gnosis Chain, aby brać udział w zachętach za przestrzeń dyskową; przy naruszeniu protokołu stake'i są zamrażane lub obcinane."
+  source: "ee3ab4ea9b2d"
+swarm-bee.rating.cons.0.text:
+  text: "Wymaga bezzwrotnego stake'u 10 xBZZ oraz gasu w xDAI na Gnosis Chain i płaci tylko w xBZZ."
+  source: "97f78e741fbb"
+swarm-bee.rating.cons.1.text:
+  text: "Zablokowanego stake'u 10 xBZZ nie da się wypłacić, a naruszenia protokołu mogą zamrozić lub obciąć nagrody."
+  source: "7dde48c65b88"
+swarm-bee.rating.cons.2.text:
+  text: "Aktywne węzły ze stake'iem zarabiały w lipcu 2026 średnio 11.14 xBZZ miesięcznie, poniżej $1/mies. przy obserwowanych cenach."
+  source: "eac6428c7f6b"
+swarm-bee.rating.cons.3.text:
+  text: "W Swarm każdy może wysyłać dane bez zezwolenia; węzły przechowują zaszyfrowane fragmenty bez weryfikacji wysyłających."
+  source: "230a0412e3df"
+swarm-bee.rating.pros.0.text:
+  text: "Ethereum Swarm publikuje oficjalne wieloarchitekturowe obrazy Docker (amd64, arm64, arm/v7) dla Bee."
+  source: "b05938966a22"
+swarm-bee.rating.pros.1.text:
+  text: "Bee ma otwarty kod na licencji BSD-3-Clause."
+  source: "4025f5a66041"
+swarm-bee.rating.pros.2.text:
+  text: "Węzeł bez zezwoleń, bez rejestracji, konta i weryfikacji tożsamości."
+  source: "83bfca4a6656"
+swarm-bee.rating.pros.3.text:
+  text: "Rozwijany otwarcie przez Swarm Foundation od 2020 roku."
+  source: "48bc1f309888"
 teneo.description:
   text: "Teneo Protocol daje agentom AI dostęp do internetu na żywo przez sieć Beaconów. Teneo Beacon to własna aplikacja Teneo na Androida, iOS, macOS, Windows i Linuksa, z wersją wiersza poleceń na serwery i Raspberry Pi. Po zaakceptowaniu ekranu zgody udostępnia nieużywaną przepustowość i zarabia Teneo Protocol Points oraz Fragments, gdy jest online. Fragments liczą się do sezonowych losowań z nagrodami w USDC (Beacon Drop). Teneo podaje, że Beacon zarabia dwa razy więcej punktów niż starsze rozszerzenie przeglądarki. Na jednym łączu internetowym zarabia jeden Beacon. Pozostałe urządzenia na tym samym łączu czekają w gotowości. Zarejestruj się w Expedition Hub przez link polecający lub kod PSA3BHPJ, a potem zaloguj się w Beaconie.\n"
   source: "99fa3c58ed09"
@@ -3016,6 +3181,84 @@ kryptex-xelis.rating.pros.0.text:
 kryptex-xelis.rating.pros.1.text:
   text: "SRBMiner-Multi wysyła udziały Xelis do Kryptex Pool przez opublikowany punkt końcowy TLS."
   source: "c9aebb425a50"
+kryptex-xmr.description:
+  text: "Kop Monero (XMR) na swoim CPU za pomocą XMRig skierowanego na Kryptex Pool. Gdy kopiesz z e-mailem konta Kryptex, nagrody trafiają na saldo Kryptex i możesz wypłacić je w BTC, USDT lub kartach podarunkowych od $1 (albo kopać XMR z minimum puli 0.01 XMR). XMRig przeznacza 1% czasu hashowania na swoich twórców, a Kryptex Pool pobiera opłatę puli PPS+ w wysokości 1%. CashPilot zostawia unMineable jako domyślną opcję kopania na CPU (opłata platformy 0.75% z kodem polecenia CashPilot). Prąd może kosztować więcej, niż zarobisz."
+  source: "471959561ae7"
+kryptex-xmr.short_description:
+  text: "Kop Monero na swoim CPU za pomocą XMRig skierowanego na Kryptex Pool"
+  source: "cd1de529ff59"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.label:
+  text: "E-mail konta Kryptex"
+  source: "5859b93a0ff5"
+kryptex-xmr.docker.env.WORKER_NAME.label:
+  text: "Nazwa workera"
+  source: "73f1a739a9a5"
+kryptex-xmr.docker.env.CPU_PERCENT.label:
+  text: "Maks. wątków CPU (%)"
+  source: "be64e751afbf"
+kryptex-xmr.docker.env.RANDOMX_MODE.label:
+  text: "Tryb RandomX"
+  source: "bbfb4f45c178"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.description:
+  text: "Zweryfikowany e-mail twojego konta Kryptex."
+  source: "3809c99ec5ff"
+kryptex-xmr.docker.env.WORKER_NAME.description:
+  text: "Nadaj każdej maszynie inną nazwę na swoim koncie Kryptex."
+  source: "277ed1b0adb3"
+kryptex-xmr.earnings.notes:
+  text: "Szacunek brutto przed kosztami prądu. Nagrody RandomX na CPU zależą od twojego hashrate'u, ceny XMR i trudności sieci. Prąd może kosztować więcej niż zarobione XMR."
+  source: "e4b96b6281c3"
+kryptex-xmr.payment.minimum_payout:
+  text: "0.00001 BTC przez Lightning (inne metody się różnią)"
+  source: "134616d8ae98"
+kryptex-xmr.payment.frequency:
+  text: "Na żądanie"
+  source: "be820103712e"
+kryptex-xmr.cashout.notes:
+  text: "Gdy kopiesz z e-mailem Kryptex, nagrody gromadzą się na twoim koncie Kryptex. Minimum dla BTC przez Lightning to 0.00001 BTC. BTC on-chain, USDT i karty podarunkowe mają własne opłaty i minima. Bezpośrednie wypłaty XMR z puli zaczynają się od 0.01 XMR."
+  source: "f23be06b6c1f"
+kryptex-xmr.payout.notes:
+  text: "Kryptex przechowuje zgromadzone saldo na twoim koncie, dopóki nie zlecisz wypłaty."
+  source: "38441040cc60"
+kryptex-xmr.referral.bonus.referrer:
+  text: "Do 20% opłaty puli Kryptex od poleconych użytkowników"
+  source: "cf1d22adc70a"
+kryptex-xmr.requirements.hosting_note:
+  text: "Ta maszyna zgłasza połączenie hostingowe. Przed kopaniem sprawdź warunki swojego dostawcy. Niektórzy dostawcy, w tym Hetzner Cloud, tego zabraniają. Sprawdź swój faktyczny koszt prądu, zanim zaufasz szacunkowi zysku."
+  source: "8896f33e3cc8"
+kryptex-xmr.mining.pool_fee_note:
+  text: "XMRig pobiera opłatę dla twórców koparki w wysokości 1%. Kryptex Pool pobiera osobno opłatę puli PPS+ w wysokości 1% (1% w trybie SOLO). Minimalna wypłata to 0.01 XMR bezpośrednio albo od $1 przez wypłaty z konta Kryptex (BTC, USDT lub karty podarunkowe; opłaty zależą od metody). unMineable pozostaje domyślną opcją CPU w CashPilot, z opłatą platformy 0.75% z kodem polecenia CashPilot."
+  source: "0d34da44c21a"
+kryptex-xmr.disclosure.sells:
+  text: "moc obliczeniowa"
+  source: "b04a12f6483e"
+kryptex-xmr.disclosure.third_party_traffic:
+  text: "Nie. XMRig wysyła pracę wydobywczą do Kryptex Pool."
+  source: "b9355a811d73"
+kryptex-xmr.disclosure.data_collected:
+  text: "Kryptex widzi e-mail twojego konta, nazwę workera, hashrate i adres IP."
+  source: "0a932e1163a6"
+kryptex-xmr.disclosure.isp_risk:
+  text: "Niektóre sieci i resolwery DNS blokują połączenia z pulami wydobywczymi."
+  source: "6e2ea365730d"
+kryptex-xmr.disclosure.account_rules:
+  text: "Zweryfikuj e-mail konta Kryptex, zanim zaczniesz na niego kopać."
+  source: "1990183a5b00"
+kryptex-xmr.rating.cons.0.text:
+  text: "Kryptex może zawiesić nieaktywne konta po sześciu miesiącach i usunąć je po roku."
+  source: "1a40d04b07ad"
+kryptex-xmr.rating.cons.1.text:
+  text: "Kryptex Pool pobiera opłatę PPS+ 1% oprócz 1% opłaty dla twórców XMRig, a opłaty za wypłaty zależą od metody."
+  source: "1fbb0e9f0863"
+kryptex-xmr.rating.cons.2.text:
+  text: "Dodatkowy prąd zużyty przez kopanie na CPU może kosztować więcej niż zarobione XMR."
+  source: "b9e573d31feb"
+kryptex-xmr.rating.pros.0.text:
+  text: "XMRig ma otwarty kod, a CashPilot uruchamia przypiętą, podpisaną wersję z oficjalnego źródła."
+  source: "988296f3388f"
+kryptex-xmr.rating.pros.1.text:
+  text: "Koparka wysyła hashe do opublikowanego punktu końcowego Kryptex Pool i nie przekazuje niczyjego innego ruchu."
+  source: "9f0da232d6c8"
 kryptex-quai.description:
   text: "Kop Quai za pomocą SRBMiner-Multi na jednej karcie NVIDIA. Kryptex Pool nie przelicza jeszcze Quai na Bitcoin, więc kopiesz na własny portfel Quai, a pula wypłaca na niego."
   source: "ab50cd0e5b11"

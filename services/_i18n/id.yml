@@ -154,6 +154,54 @@ bitping.rating.pros.0.text:
 bitping.rating.pros.1.text:
   text: "Penarikan hanya memerlukan alamat Solana yang diketik di permintaan."
   source: "57f0e1d81433"
+blockcast.description:
+  text: "Blockcast BEACON adalah node telemetri dan keterjangkauan yang hanya memakai koneksi keluar, untuk jaringan CDN siaran Blockcast. Node ini hanya mendapat poin: dokumentasi Blockcast menyebut perolehan dan pelacakan reward akan segera hadir, dan belum ada token yang diluncurkan. CashPilot hanya mencantumkan BEACON (tidak pernah RELAY, yang memerlukan stake dan port masuk 53, 80, 443, dan 2268 yang merusak pagar LAN). CashPilot tidak menerapkan Blockcast secara langsung karena stack Docker Compose resminya memasang /var/run/docker.sock sebagai root untuk menjalankan kontainer saudara, dan itu bertentangan dengan dasar keamanan proxy soket CashPilot."
+  source: "90939cf8addf"
+blockcast.short_description:
+  text: "Node beacon DePIN khusus koneksi keluar (hanya poin, dikelola sendiri; tanpa RELAY)"
+  source: "279a5545f4bc"
+blockcast.payment.minimum_payout:
+  text: "Hanya poin (belum ada token)"
+  source: "9be47fd6f0a1"
+blockcast.payment.frequency:
+  text: "Hanya poin (reward segera hadir)"
+  source: "9ae6dd78f204"
+blockcast.cashout.notes:
+  text: "Blockcast BEACON saat ini hanya mendapat poin. Dokumentasinya menyebut \"Earning and Tracking Rewards: Coming Soon\" dan belum ada token yang diluncurkan."
+  source: "97cebd9c3e44"
+blockcast.payout.notes:
+  text: "Belum ada token atau cara tarik dana yang diluncurkan. Reward mulai mengumpulkan poin setelah BEACON yang terdaftar online selama 24 jam."
+  source: "28caaa574671"
+blockcast.requirements.note:
+  text: "Hanya BEACON (khusus koneksi keluar, tanpa port masuk; JANGAN PERNAH aktifkan mode RELAY). Dikelola sendiri lewat Blockcast/beacon-docker-compose karena blockcastd memasang /var/run/docker.sock sebagai root untuk menjalankan beacond dan control-proxy, dan itu bertentangan dengan dasar kontainer tanpa hak istimewa CashPilot. Perlu pendaftaran sekali di browser dengan Hardware ID dan Challenge Key dari `blockcastd init`."
+  source: "695e731cfe82"
+blockcast.disclosure.sells:
+  text: "Sinyal keterjangkauan jaringan dan telemetri CDN (hanya mode BEACON)."
+  source: "b4d93bb03f41"
+blockcast.disclosure.third_party_traffic:
+  text: "Tidak. BEACON adalah node khusus koneksi keluar yang melaporkan telemetri dan keterjangkauan jaringan; node ini tidak meneruskan lalu lintas web pihak ketiga melalui IP Anda. Jangan pernah aktifkan mode RELAY Blockcast di jaringan rumah."
+  source: "bf2e250b93cc"
+blockcast.disclosure.data_collected:
+  text: "Hardware ID node, pendaftaran Challenge Key, alamat IP publik, dan telemetri pengukuran jaringan keluar yang dikirim ke pengontrol Blockcast."
+  source: "63f1381448da"
+blockcast.disclosure.isp_risk:
+  text: "Rendah dalam mode BEACON saja (khusus koneksi keluar, tanpa port masuk). Mode RELAY membuka port 53, 80, 443, dan 2268 serta melayani lalu lintas CDN, jadi CashPilot menolaknya."
+  source: "7ddb7b883bf9"
+blockcast.disclosure.account_rules:
+  text: "Daftarkan setiap BEACON di app.blockcast.network dengan Hardware ID dan Challenge Key yang ditampilkan `blockcastd init`. Poin dimulai setelah 24 jam online."
+  source: "51c8a4248e24"
+blockcast.rating.cons.0.text:
+  text: "Blockcast BEACON saat ini hanya mendapat poin, tanpa token yang diluncurkan atau jadwal pembayaran tunai."
+  source: "7261ab3c37ed"
+blockcast.rating.cons.1.text:
+  text: "Poin tidak punya nilai uang yang pasti dan reward masih tercantum sebagai segera hadir."
+  source: "b0d50767014e"
+blockcast.rating.cons.2.text:
+  text: "CashPilot tidak menerapkan Blockcast secara langsung karena stack Compose resminya memasang /var/run/docker.sock sebagai root untuk mengelola kontainer saudara."
+  source: "7f27127716ea"
+blockcast.rating.cons.3.text:
+  text: "BEACON didokumentasikan sebagai telemetri khusus koneksi keluar, tetapi isi telemetri lengkap dan pemeriksaan pelanggan tidak dijelaskan."
+  source: "f7e4158dc715"
 bytebenefit.description:
   text: "Bytebenefit adalah layanan berbagi bandwidth yang membayar melalui PayPal dan Stripe. Tidak ada image Docker resmi; kliennya adalah aplikasi desktop Windows dan aplikasi Android. Layanan ini berada di bytebenefit.io -- domain lama bytebenefit.com ditinggalkan dan diparkir di marketplace, itulah sebabnya dulu layanan ini ditandai mati di sini.\n"
   source: "bd969b0c277e"
@@ -2305,6 +2353,123 @@ supportxmr.rating.cons.0.text:
 supportxmr.rating.cons.1.text:
   text: "CashPilot tidak menjalankan miner untuk SupportXMR: Anda mengarahkan miner Anda sendiri ke pool, dan CashPilot hanya membaca saldo."
   source: "dfddab40ccc1"
+swarm-bee.description:
+  text: "Swarm adalah jaringan penyimpanan dan distribusi konten terdesentralisasi di Gnosis Chain. Jalankan node penuh Bee resmi dari Ethereum Swarm untuk menyimpan potongan data terenkripsi dan ikut putaran redistribusi penyimpanan demi reward xBZZ. Anda harus menyediakan endpoint RPC Gnosis Chain dan men-stake minimal 10 xBZZ (tidak dapat dikembalikan) ditambah sedikit xDAI untuk gas sebelum node bisa menghasilkan. Dalam laporan State of the Network Swarm Juli 2026, node aktif dengan stake rata-rata mendapat 11.14 xBZZ per bulan (di bawah $1/bulan pada harga yang teramati)."
+  source: "4fc94f40c93d"
+swarm-bee.short_description:
+  text: "Node penyimpanan Ethereum Swarm Bee: image Docker resmi, dapatkan xBZZ di Gnosis Chain"
+  source: "c9850d1746b0"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.label:
+  text: "Endpoint RPC Gnosis Chain"
+  source: "45da6071f485"
+swarm-bee.docker.env.BEE_PASSWORD.label:
+  text: "Kata sandi keystore"
+  source: "dec1732491b1"
+swarm-bee.docker.env.BEE_FULL_NODE.label:
+  text: "Mode node penuh"
+  source: "30c9b3244cf6"
+swarm-bee.docker.env.BEE_MAINNET.label:
+  text: "Mainnet"
+  source: "23b4803f3d70"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.label:
+  text: "Aktifkan akuntansi SWAP"
+  source: "069c6a09a753"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.label:
+  text: "Aktifkan insentif penyimpanan"
+  source: "0ea4c74564b1"
+swarm-bee.docker.env.BEE_API_ADDR.label:
+  text: "Alamat dengar API HTTP"
+  source: "1594eb8f85e6"
+swarm-bee.docker.env.BEE_NAT_ADDR.label:
+  text: "Alamat NAT publik (opsional)"
+  source: "afefefcbc758"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
+  text: "URL RPC HTTPS atau WSS untuk Gnosis Chain (node Gnosis Anda sendiri atau penyedia RPC). Diperlukan untuk stake dan insentif penyimpanan."
+  source: "233b926182a9"
+swarm-bee.docker.env.BEE_PASSWORD.description:
+  text: "Frasa sandi yang mengenkripsi keystore Gnosis Chain lokal node Bee di /home/bee/.bee. Simpan cadangannya; jika hilang, kunci node terkunci."
+  source: "2af96f3f0a9e"
+swarm-bee.docker.env.BEE_FULL_NODE.description:
+  text: "Jalankan sebagai node penuh agar dapat men-stake xBZZ dan ikut putaran redistribusi penyimpanan."
+  source: "52696b069f5b"
+swarm-bee.docker.env.BEE_MAINNET.description:
+  text: "Terhubung ke mainnet Swarm di Gnosis Chain."
+  source: "a79c85b11fed"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.description:
+  text: "Aktifkan akuntansi chequebook SWAP di Gnosis Chain."
+  source: "9d542adb1cb7"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.description:
+  text: "Ikut putaran redistribusi penyimpanan Swarm (memerlukan stake 10 xBZZ)."
+  source: "e914607b45f5"
+swarm-bee.docker.env.BEE_API_ADDR.description:
+  text: "Mendengarkan di semua antarmuka kontainer. Port yang dipublikasikan dibatasi ke loopback host. Kontainer lain di jaringan Docker yang sama dapat menjangkau API ini, yang mengendalikan stake dan penarikan chequebook."
+  source: "ef2d1c39aa9a"
+swarm-bee.docker.env.BEE_NAT_ADDR.description:
+  text: "IP:1634 publik opsional jika router Anda tidak mendukung penemuan NAT otomatis."
+  source: "f18cb2f332bb"
+swarm-bee.docker.setup:
+  text: "Setelah menerapkan, baca alamat Gnosis Chain node dari log saat mulai atau dari API lokal (http://127.0.0.1:1633/addresses lewat tunnel SSH), isi dengan minimal 10 xBZZ (stake yang tidak dapat dikembalikan) dan sedikit xDAI untuk gas, lalu kirim stake lewat API Bee lokal."
+  source: "260f392e0062"
+swarm-bee.docker.critical_volumes.0.holds:
+  text: "Keystore Ethereum/Gnosis node yang terenkripsi, status chequebook, dan penyimpanan potongan data lokal. Kehilangan keystore berarti kehilangan akses ke dompet node, chequebook, dan xBZZ yang di-stake."
+  source: "52ff04353a3b"
+swarm-bee.earnings.notes:
+  text: "Dalam laporan State of the Network Swarm Juli 2026, node aktif dengan stake rata-rata mendapat 11.14 xBZZ per bulan (di bawah $1/bulan pada harga yang teramati). Reward dimenangkan dalam putaran redistribusi penyimpanan yang bersifat probabilistik dan memerlukan stake 10 xBZZ yang tidak dapat dikembalikan."
+  source: "316aa61783bc"
+swarm-bee.payment.frequency:
+  text: "Atas permintaan (putaran redistribusi)"
+  source: "2c4965eaa578"
+swarm-bee.cashout.notes:
+  text: "Reward terkumpul dalam xBZZ di Gnosis Chain pada alamat dan chequebook node Anda. Tarik lewat API HTTP Bee lokal melalui tunnel SSH, lalu tukar atau jual di platform yang mendukung Gnosis."
+  source: "2a62326d31c7"
+swarm-bee.payout.notes:
+  text: "Node mendapat xBZZ di Gnosis Chain dalam putaran redistribusi penyimpanan. Stake 10 xBZZ tidak dapat dikembalikan."
+  source: "5ed4b7ff633d"
+swarm-bee.requirements.note:
+  text: "Memerlukan endpoint RPC Gnosis Chain, stake 10 xBZZ yang tidak dapat dikembalikan ditambah xDAI untuk gas di Gnosis Chain, dan port TCP/UDP 1634 yang dapat dijangkau dari internet."
+  source: "5974616f0633"
+swarm-bee.requirements.min_storage:
+  text: "64GB"
+  source: "59a102466e9d"
+swarm-bee.disclosure.sells:
+  text: "Ruang disk dan bandwidth untuk penyimpanan potongan data terdesentralisasi Swarm."
+  source: "69076864ac29"
+swarm-bee.disclosure.third_party_traffic:
+  text: "Tidak. Peer menyimpan dan mengambil potongan data Swarm terenkripsi; pihak ketiga tidak meneruskan lalu lintas web sembarang melalui IP Anda."
+  source: "c7b03b0c35ca"
+swarm-bee.disclosure.data_collected:
+  text: "Alamat overlay node Anda, alamat Gnosis Chain, dan IP:1634 publik yang diumumkan ke jaringan P2P Swarm."
+  source: "031dc14916ba"
+swarm-bee.disclosure.isp_risk:
+  text: "Lalu lintas P2P penyimpanan dan sinkronisasi potongan data yang terus-menerus, mirip node penyimpanan terdesentralisasi lain; tidak ada lalu lintas web pihak ketiga yang dianonimkan yang dikaitkan dengan Anda."
+  source: "b7b6499a45ab"
+swarm-bee.disclosure.account_rules:
+  text: "Tanpa izin: tanpa daftar atau akun. Node penuh harus mengunci stake 10 xBZZ yang tidak dapat dikembalikan di Gnosis Chain untuk ikut insentif penyimpanan; stake dibekukan atau dipotong jika protokol dilanggar."
+  source: "ee3ab4ea9b2d"
+swarm-bee.rating.cons.0.text:
+  text: "Memerlukan stake 10 xBZZ yang tidak dapat dikembalikan ditambah gas xDAI di Gnosis Chain, dan hanya membayar dalam xBZZ."
+  source: "97f78e741fbb"
+swarm-bee.rating.cons.1.text:
+  text: "Stake 10 xBZZ tidak bisa ditarik setelah dikunci, dan pelanggaran protokol bisa membekukan atau memotong reward."
+  source: "7dde48c65b88"
+swarm-bee.rating.cons.2.text:
+  text: "Node aktif dengan stake rata-rata mendapat 11.14 xBZZ per bulan pada Juli 2026, di bawah $1/bulan pada harga yang teramati."
+  source: "eac6428c7f6b"
+swarm-bee.rating.cons.3.text:
+  text: "Di Swarm siapa pun bisa mengunggah tanpa izin; node menyimpan potongan data terenkripsi tanpa memeriksa pengunggahnya."
+  source: "230a0412e3df"
+swarm-bee.rating.pros.0.text:
+  text: "Ethereum Swarm memublikasikan image Docker resmi multi-arsitektur (amd64, arm64, arm/v7) untuk Bee."
+  source: "b05938966a22"
+swarm-bee.rating.pros.1.text:
+  text: "Bee bersifat open source dengan lisensi BSD-3-Clause."
+  source: "4025f5a66041"
+swarm-bee.rating.pros.2.text:
+  text: "Node tanpa izin, tanpa daftar, akun, atau pemeriksaan identitas."
+  source: "83bfca4a6656"
+swarm-bee.rating.pros.3.text:
+  text: "Dikembangkan secara terbuka oleh Swarm Foundation sejak 2020."
+  source: "48bc1f309888"
 teneo.description:
   text: "Teneo Protocol memberi agen AI akses ke web secara langsung melalui jaringan Beacon. Teneo Beacon adalah aplikasi milik Teneo untuk Android, iOS, macOS, Windows, dan Linux, dengan versi baris perintah untuk server dan Raspberry Pi. Aplikasi ini membagikan bandwidth Anda yang tidak terpakai setelah Anda menyetujui layar persetujuannya, dan mendapatkan Teneo Protocol Points dan Fragments selama online. Fragments dihitung untuk undian musiman yang dibayar dalam USDC (Beacon Drop). Teneo menyatakan Beacon menghasilkan poin dua kali lipat dibandingkan ekstensi browser lamanya. Hanya satu Beacon yang menghasilkan per koneksi internet. Perangkat lain di koneksi yang sama berstatus siaga. Daftar di Expedition Hub dengan tautan referal atau kode PSA3BHPJ, lalu masuk ke Beacon.\n"
   source: "99fa3c58ed09"
@@ -3016,6 +3181,84 @@ kryptex-xelis.rating.pros.0.text:
 kryptex-xelis.rating.pros.1.text:
   text: "SRBMiner-Multi menggunakan endpoint TLS yang dipublikasikan untuk mengirim share Xelis ke Kryptex Pool."
   source: "c9aebb425a50"
+kryptex-xmr.description:
+  text: "Tambang Monero (XMR) dengan CPU Anda memakai XMRig yang diarahkan ke Kryptex Pool. Jika menambang dengan email akun Kryptex, reward masuk ke saldo Kryptex Anda sehingga Anda bisa tarik dana dalam BTC, USDT, atau kartu hadiah mulai $1 (atau menambang XMR dengan minimum pool 0.01 XMR). XMRig memakai 1% waktu hashing untuk pengembangnya, dan Kryptex Pool mengenakan biaya pool PPS+ 1%. CashPilot tetap menjadikan unMineable opsi penambangan CPU bawaan (biaya platform 0.75% dengan kode referal CashPilot). Biaya listrik bisa lebih besar daripada penghasilan Anda."
+  source: "471959561ae7"
+kryptex-xmr.short_description:
+  text: "Tambang Monero di CPU Anda dengan XMRig yang diarahkan ke Kryptex Pool"
+  source: "cd1de529ff59"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.label:
+  text: "Email akun Kryptex"
+  source: "5859b93a0ff5"
+kryptex-xmr.docker.env.WORKER_NAME.label:
+  text: "Nama worker"
+  source: "73f1a739a9a5"
+kryptex-xmr.docker.env.CPU_PERCENT.label:
+  text: "Maks. thread CPU (%)"
+  source: "be64e751afbf"
+kryptex-xmr.docker.env.RANDOMX_MODE.label:
+  text: "Mode RandomX"
+  source: "bbfb4f45c178"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.description:
+  text: "Email terverifikasi di akun Kryptex Anda."
+  source: "3809c99ec5ff"
+kryptex-xmr.docker.env.WORKER_NAME.description:
+  text: "Beri setiap mesin nama yang berbeda di akun Kryptex Anda."
+  source: "277ed1b0adb3"
+kryptex-xmr.earnings.notes:
+  text: "Perkiraan kotor sebelum biaya listrik. Reward RandomX CPU bergantung pada hashrate Anda, harga XMR, dan tingkat kesulitan jaringan. Biaya listrik bisa lebih besar daripada XMR yang diperoleh."
+  source: "e4b96b6281c3"
+kryptex-xmr.payment.minimum_payout:
+  text: "0.00001 BTC via Lightning (metode lain berbeda)"
+  source: "134616d8ae98"
+kryptex-xmr.payment.frequency:
+  text: "Atas permintaan"
+  source: "be820103712e"
+kryptex-xmr.cashout.notes:
+  text: "Jika menambang dengan email Kryptex, reward terkumpul di akun Kryptex Anda. Minimum BTC via Lightning adalah 0.00001 BTC. BTC on-chain, USDT, dan kartu hadiah punya biaya dan minimum sendiri. Pembayaran XMR langsung dari pool mulai dari 0.01 XMR."
+  source: "f23be06b6c1f"
+kryptex-xmr.payout.notes:
+  text: "Kryptex menyimpan saldo yang terkumpul di akun Anda sampai Anda meminta tarik dana."
+  source: "38441040cc60"
+kryptex-xmr.referral.bonus.referrer:
+  text: "Hingga 20% biaya pool Kryptex dari pengguna yang Anda referensikan"
+  source: "cf1d22adc70a"
+kryptex-xmr.requirements.hosting_note:
+  text: "Mesin ini melaporkan koneksi hosting. Periksa ketentuan penyedia Anda sebelum menambang. Beberapa penyedia, termasuk Hetzner Cloud, melarangnya. Periksa biaya listrik Anda yang sebenarnya sebelum mengandalkan perkiraan keuntungan."
+  source: "8896f33e3cc8"
+kryptex-xmr.mining.pool_fee_note:
+  text: "XMRig memakai biaya pengembang penambang 1%. Kryptex Pool mengenakan biaya pool PPS+ 1% secara terpisah (1% untuk SOLO). Pembayaran minimum 0.01 XMR langsung, atau mulai $1 lewat tarik dana dari akun Kryptex (BTC, USDT, atau kartu hadiah; biaya berbeda menurut metode). unMineable tetap menjadi opsi CPU bawaan CashPilot dengan biaya platform 0.75% memakai kode referal CashPilot."
+  source: "0d34da44c21a"
+kryptex-xmr.disclosure.sells:
+  text: "komputasi"
+  source: "b04a12f6483e"
+kryptex-xmr.disclosure.third_party_traffic:
+  text: "Tidak. XMRig mengirim pekerjaan penambangan ke Kryptex Pool."
+  source: "b9355a811d73"
+kryptex-xmr.disclosure.data_collected:
+  text: "Kryptex melihat email akun Anda, nama worker, hashrate, dan alamat IP."
+  source: "0a932e1163a6"
+kryptex-xmr.disclosure.isp_risk:
+  text: "Beberapa jaringan dan resolver DNS memblokir koneksi ke pool penambangan."
+  source: "6e2ea365730d"
+kryptex-xmr.disclosure.account_rules:
+  text: "Verifikasi email akun Kryptex Anda sebelum menambang ke sana."
+  source: "1990183a5b00"
+kryptex-xmr.rating.cons.0.text:
+  text: "Kryptex dapat menangguhkan akun yang tidak aktif setelah enam bulan dan menghapusnya setelah satu tahun."
+  source: "1a40d04b07ad"
+kryptex-xmr.rating.cons.1.text:
+  text: "Kryptex Pool mengenakan biaya PPS+ 1% di atas biaya pengembang penambang 1% dari XMRig, dan biaya tarik dana berbeda menurut metode."
+  source: "1fbb0e9f0863"
+kryptex-xmr.rating.cons.2.text:
+  text: "Listrik tambahan yang dipakai penambangan CPU bisa lebih mahal daripada XMR yang diperoleh."
+  source: "b9e573d31feb"
+kryptex-xmr.rating.pros.0.text:
+  text: "XMRig bersifat open source dan CashPilot menjalankan rilis resmi yang disematkan dan ditandatangani."
+  source: "988296f3388f"
+kryptex-xmr.rating.pros.1.text:
+  text: "Penambang mengirim hash ke endpoint Kryptex Pool yang dipublikasikan dan tidak meneruskan lalu lintas orang lain."
+  source: "9f0da232d6c8"
 kryptex-quai.description:
   text: "Tambang Quai dengan SRBMiner-Multi di satu GPU NVIDIA. Kryptex Pool belum mengonversi Quai ke Bitcoin, jadi Anda menambang ke dompet Quai Anda sendiri dan pool membayar ke sana."
   source: "ab50cd0e5b11"

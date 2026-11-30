@@ -154,6 +154,54 @@ bitping.rating.pros.0.text:
 bitping.rating.pros.1.text:
   text: "提现只需在申请中输入一个 Solana 地址。"
   source: "57f0e1d81433"
+blockcast.description:
+  text: "Blockcast BEACON 是 Blockcast 广播 CDN 网络的遥测与可达性节点，只使用出站连接。它只赚积分：Blockcast 的文档称赚取和跟踪奖励即将推出，目前还没有发行代币。CashPilot 只列出 BEACON（从不列出 RELAY，因为它需要质押，并需要开放入站端口 53、80、443 和 2268，会破坏局域网隔离墙）。CashPilot 不直接部署 Blockcast，因为其官方 Docker Compose 栈以 root 身份挂载 /var/run/docker.sock 来启动同级容器，这与 CashPilot 基于套接字代理的安全基线相冲突。"
+  source: "90939cf8addf"
+blockcast.short_description:
+  text: "仅出站的 DePIN beacon 节点（只有积分，自行管理；不使用 RELAY）"
+  source: "279a5545f4bc"
+blockcast.payment.minimum_payout:
+  text: "只有积分（尚无代币）"
+  source: "9be47fd6f0a1"
+blockcast.payment.frequency:
+  text: "只有积分（奖励即将推出）"
+  source: "9ae6dd78f204"
+blockcast.cashout.notes:
+  text: "Blockcast BEACON 目前只赚积分。其文档写着“Earning and Tracking Rewards: Coming Soon”，目前还没有发行代币。"
+  source: "97cebd9c3e44"
+blockcast.payout.notes:
+  text: "目前还没有推出代币或提现方式。已注册的 BEACON 在线满 24 小时后，奖励开始累积积分。"
+  source: "28caaa574671"
+blockcast.requirements.note:
+  text: "仅限 BEACON（仅出站，无入站端口；切勿开启 RELAY 模式）。通过 Blockcast/beacon-docker-compose 自行管理，因为 blockcastd 以 root 身份挂载 /var/run/docker.sock 来启动 beacond 和 control-proxy，这与 CashPilot 的无特权容器基线相冲突。需要用 `blockcastd init` 给出的 Hardware ID 和 Challenge Key 在浏览器中注册一次。"
+  source: "695e731cfe82"
+blockcast.disclosure.sells:
+  text: "网络可达性和 CDN 遥测信号（仅 BEACON 模式）。"
+  source: "b4d93bb03f41"
+blockcast.disclosure.third_party_traffic:
+  text: "否。BEACON 是仅出站的节点，只报告网络遥测和可达性；它不会通过你的 IP 转发第三方网页流量。切勿在家庭网络中开启 Blockcast RELAY 模式。"
+  source: "bf2e250b93cc"
+blockcast.disclosure.data_collected:
+  text: "节点的 Hardware ID、Challenge Key 注册信息、公网 IP 地址，以及发送到 Blockcast 控制器的出站网络测量遥测。"
+  source: "63f1381448da"
+blockcast.disclosure.isp_risk:
+  text: "在仅 BEACON 模式下较低（仅出站，无入站端口）。RELAY 模式会开放端口 53、80、443 和 2268 并提供 CDN 流量，因此 CashPilot 拒绝使用它。"
+  source: "7ddb7b883bf9"
+blockcast.disclosure.account_rules:
+  text: "用 `blockcastd init` 输出的 Hardware ID 和 Challenge Key 在 app.blockcast.network 注册每个 BEACON。在线 24 小时后开始计积分。"
+  source: "51c8a4248e24"
+blockcast.rating.cons.0.text:
+  text: "Blockcast BEACON 目前只赚积分，没有已发行的代币，也没有现金付款计划。"
+  source: "7261ab3c37ed"
+blockcast.rating.cons.1.text:
+  text: "积分没有确定的货币价值，奖励仍标为即将推出。"
+  source: "b0d50767014e"
+blockcast.rating.cons.2.text:
+  text: "CashPilot 不直接部署 Blockcast，因为其官方 Compose 栈以 root 身份挂载 /var/run/docker.sock 来管理同级容器。"
+  source: "7f27127716ea"
+blockcast.rating.cons.3.text:
+  text: "BEACON 的文档称其为仅出站遥测，但未详细说明完整的遥测内容和客户审核。"
+  source: "f7e4158dc715"
 bytebenefit.description:
   text: "Bytebenefit 是一个带宽共享服务，通过 PayPal 和 Stripe 付款。没有官方 Docker 镜像；客户端为 Windows 桌面应用和 Android 应用。服务位于 bytebenefit.io -- 旧域名 bytebenefit.com 已被弃用并停放在域名交易市场上，这也是它曾在这里被标记为已失效的原因。\n"
   source: "bd969b0c277e"
@@ -2305,6 +2353,123 @@ supportxmr.rating.cons.0.text:
 supportxmr.rating.cons.1.text:
   text: "CashPilot 不为 SupportXMR 运行矿机：你需要把自己的挖矿程序指向矿池，CashPilot 只读取余额。"
   source: "dfddab40ccc1"
+swarm-bee.description:
+  text: "Swarm 是 Gnosis Chain 上的去中心化存储与内容分发网络。运行 Ethereum Swarm 官方的 Bee 全节点，存储加密数据块并参与存储再分配轮次，以获得 xBZZ 奖励。节点开始赚取收益前，你必须提供 Gnosis Chain 的 RPC 端点，并质押至少 10 xBZZ（不可退还），外加少量 xDAI 作为 gas。在 Swarm 2026 年 7 月的 State of the Network 报告中，活跃的质押节点平均每月获得 11.14 xBZZ（按观察到的价格计每月不到 $1）。"
+  source: "4fc94f40c93d"
+swarm-bee.short_description:
+  text: "Ethereum Swarm Bee 存储节点：官方 Docker 镜像，在 Gnosis Chain 上赚取 xBZZ"
+  source: "c9850d1746b0"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.label:
+  text: "Gnosis Chain RPC 端点"
+  source: "45da6071f485"
+swarm-bee.docker.env.BEE_PASSWORD.label:
+  text: "密钥库密码"
+  source: "dec1732491b1"
+swarm-bee.docker.env.BEE_FULL_NODE.label:
+  text: "全节点模式"
+  source: "30c9b3244cf6"
+swarm-bee.docker.env.BEE_MAINNET.label:
+  text: "主网"
+  source: "23b4803f3d70"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.label:
+  text: "启用 SWAP 记账"
+  source: "069c6a09a753"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.label:
+  text: "启用存储激励"
+  source: "0ea4c74564b1"
+swarm-bee.docker.env.BEE_API_ADDR.label:
+  text: "HTTP API 监听地址"
+  source: "1594eb8f85e6"
+swarm-bee.docker.env.BEE_NAT_ADDR.label:
+  text: "公网 NAT 地址（可选）"
+  source: "afefefcbc758"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
+  text: "Gnosis Chain 的 HTTPS 或 WSS RPC 地址（你自己的 Gnosis 节点或 RPC 提供商）。质押和存储激励都需要它。"
+  source: "233b926182a9"
+swarm-bee.docker.env.BEE_PASSWORD.description:
+  text: "用于加密 /home/bee/.bee 中 Bee 节点本地 Gnosis Chain 密钥库的口令。请保留备份；一旦丢失，节点的密钥将无法使用。"
+  source: "2af96f3f0a9e"
+swarm-bee.docker.env.BEE_FULL_NODE.description:
+  text: "以全节点运行，才能质押 xBZZ 并参与存储再分配轮次。"
+  source: "52696b069f5b"
+swarm-bee.docker.env.BEE_MAINNET.description:
+  text: "连接到 Gnosis Chain 上的 Swarm 主网。"
+  source: "a79c85b11fed"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.description:
+  text: "在 Gnosis Chain 上启用 SWAP 支票簿记账。"
+  source: "9d542adb1cb7"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.description:
+  text: "参与 Swarm 存储再分配轮次（需要质押 10 xBZZ）。"
+  source: "e914607b45f5"
+swarm-bee.docker.env.BEE_API_ADDR.description:
+  text: "监听容器的所有网络接口。发布的端口仅限主机回环地址。同一 Docker 网络中的其他容器可以访问此 API，它控制质押和支票簿提现。"
+  source: "ef2d1c39aa9a"
+swarm-bee.docker.env.BEE_NAT_ADDR.description:
+  text: "如果你的路由器不支持自动 NAT 发现，可选填公网 IP:1634。"
+  source: "f18cb2f332bb"
+swarm-bee.docker.setup:
+  text: "部署后，从节点的启动日志或本地 API（通过 SSH 隧道访问 http://127.0.0.1:1633/addresses）读取节点的 Gnosis Chain 地址，向其充入至少 10 xBZZ（不可退还的质押）和少量 xDAI 作为 gas，然后通过本地 Bee API 提交质押。"
+  source: "260f392e0062"
+swarm-bee.docker.critical_volumes.0.holds:
+  text: "节点的加密 Ethereum/Gnosis 密钥库、支票簿状态和本地数据块存储。丢失密钥库就会失去对节点钱包、支票簿和已质押 xBZZ 的访问。"
+  source: "52ff04353a3b"
+swarm-bee.earnings.notes:
+  text: "在 Swarm 2026 年 7 月的 State of the Network 报告中，活跃的质押节点平均每月获得 11.14 xBZZ（按观察到的价格计每月不到 $1）。奖励在概率性的存储再分配轮次中赢得，并需要 10 xBZZ 的不可退还质押。"
+  source: "316aa61783bc"
+swarm-bee.payment.frequency:
+  text: "按需（再分配轮次）"
+  source: "2c4965eaa578"
+swarm-bee.cashout.notes:
+  text: "奖励以 xBZZ 形式累积在 Gnosis Chain 上节点的地址和支票簿中。通过 SSH 隧道使用本地 Bee HTTP API 提取，然后在兼容 Gnosis 的平台上兑换或出售。"
+  source: "2a62326d31c7"
+swarm-bee.payout.notes:
+  text: "节点在存储再分配轮次中于 Gnosis Chain 上赚取 xBZZ。10 xBZZ 的质押不可退还。"
+  source: "5ed4b7ff633d"
+swarm-bee.requirements.note:
+  text: "需要 Gnosis Chain RPC 端点、10 xBZZ 的不可退还质押以及 Gnosis Chain 上用于 gas 的 xDAI，并且 TCP/UDP 1634 端口需可从互联网访问。"
+  source: "5974616f0633"
+swarm-bee.requirements.min_storage:
+  text: "64GB"
+  source: "59a102466e9d"
+swarm-bee.disclosure.sells:
+  text: "为 Swarm 的去中心化数据块存储提供磁盘空间和带宽。"
+  source: "69076864ac29"
+swarm-bee.disclosure.third_party_traffic:
+  text: "否。对等节点存储和取回加密的 Swarm 数据块；第三方不会通过你的 IP 转发任意网页流量。"
+  source: "c7b03b0c35ca"
+swarm-bee.disclosure.data_collected:
+  text: "你节点的 overlay 地址、Gnosis Chain 地址，以及向 Swarm P2P 网络公布的公网 IP:1634。"
+  source: "031dc14916ba"
+swarm-bee.disclosure.isp_risk:
+  text: "持续的 P2P 存储和数据块同步流量，与其他去中心化存储节点类似；不会有匿名化的第三方网页流量归到你名下。"
+  source: "b7b6499a45ab"
+swarm-bee.disclosure.account_rules:
+  text: "无需许可：无需注册或账户。全节点必须在 Gnosis Chain 上锁定 10 xBZZ 的不可退还质押才能参与存储激励；违反协议时质押会被冻结或罚没。"
+  source: "ee3ab4ea9b2d"
+swarm-bee.rating.cons.0.text:
+  text: "需要 10 xBZZ 的不可退还质押和 Gnosis Chain 上的 xDAI gas，且只以 xBZZ 支付。"
+  source: "97f78e741fbb"
+swarm-bee.rating.cons.1.text:
+  text: "10 xBZZ 质押一旦锁定便无法取回，违反协议可能导致奖励被冻结或罚没。"
+  source: "7dde48c65b88"
+swarm-bee.rating.cons.2.text:
+  text: "2026 年 7 月活跃的质押节点平均每月获得 11.14 xBZZ，按观察到的价格计每月不到 $1。"
+  source: "eac6428c7f6b"
+swarm-bee.rating.cons.3.text:
+  text: "任何人都能无需许可地向 Swarm 上传内容；节点存储加密数据块时不审核上传者。"
+  source: "230a0412e3df"
+swarm-bee.rating.pros.0.text:
+  text: "Ethereum Swarm 为 Bee 发布官方多架构 Docker 镜像（amd64、arm64、arm/v7）。"
+  source: "b05938966a22"
+swarm-bee.rating.pros.1.text:
+  text: "Bee 以 BSD-3-Clause 许可证开源。"
+  source: "4025f5a66041"
+swarm-bee.rating.pros.2.text:
+  text: "无需许可的节点，无需注册、账户或身份核验。"
+  source: "83bfca4a6656"
+swarm-bee.rating.pros.3.text:
+  text: "Swarm Foundation 自 2020 年起公开开发。"
+  source: "48bc1f309888"
 teneo.description:
   text: "Teneo Protocol 通过一个由 Beacon 组成的网络，让 AI 代理能够访问实时网页。Teneo Beacon 是 Teneo 自己的应用，支持 Android、iOS、macOS、Windows 和 Linux，并有用于服务器和 Raspberry Pi 的命令行版本。在你接受其同意界面后，它会共享你闲置的带宽，并在在线期间赚取 Teneo Protocol Points 和 Fragments。Fragments 会计入以 USDC 支付的赛季抽奖（Beacon Drop）。Teneo 说 Beacon 赚取的积分是其旧版浏览器扩展的两倍。每个网络连接只有一个 Beacon 产生收益。同一网络连接上的其他设备处于待机状态。请使用推荐链接或推荐码 PSA3BHPJ 在 Expedition Hub 注册，然后登录 Beacon。\n"
   source: "99fa3c58ed09"
@@ -3016,6 +3181,84 @@ kryptex-xelis.rating.pros.0.text:
 kryptex-xelis.rating.pros.1.text:
   text: "SRBMiner-Multi 使用公开的 TLS 端点向 Kryptex Pool 提交 Xelis 份额。"
   source: "c9aebb425a50"
+kryptex-xmr.description:
+  text: "用 XMRig 指向 Kryptex Pool，以 CPU 挖 Monero（XMR）。用 Kryptex 账户邮箱挖矿时，奖励计入你的 Kryptex 余额，可从 $1 起提现为 BTC、USDT 或礼品卡（也可以直接挖 XMR，矿池最低 0.01 XMR）。XMRig 把 1% 的哈希时间用于支持开发者，Kryptex Pool 收取 1% 的 PPS+ 矿池费。CashPilot 仍以 unMineable 作为默认的 CPU 挖矿选项（使用 CashPilot 推荐码时平台费为 0.75%）。电费可能高于你的收益。"
+  source: "471959561ae7"
+kryptex-xmr.short_description:
+  text: "用 XMRig 指向 Kryptex Pool，在 CPU 上挖 Monero"
+  source: "cd1de529ff59"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex 账户邮箱"
+  source: "5859b93a0ff5"
+kryptex-xmr.docker.env.WORKER_NAME.label:
+  text: "矿工名称"
+  source: "73f1a739a9a5"
+kryptex-xmr.docker.env.CPU_PERCENT.label:
+  text: "最大 CPU 线程（%）"
+  source: "be64e751afbf"
+kryptex-xmr.docker.env.RANDOMX_MODE.label:
+  text: "RandomX 模式"
+  source: "bbfb4f45c178"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.description:
+  text: "你 Kryptex 账户中已验证的邮箱。"
+  source: "3809c99ec5ff"
+kryptex-xmr.docker.env.WORKER_NAME.description:
+  text: "在 Kryptex 账户中为每台机器起一个不同的名称。"
+  source: "277ed1b0adb3"
+kryptex-xmr.earnings.notes:
+  text: "未扣电费的毛估算。CPU RandomX 奖励取决于你的算力、XMR 价格和网络难度。电费可能高于挖到的 XMR。"
+  source: "e4b96b6281c3"
+kryptex-xmr.payment.minimum_payout:
+  text: "通过 Lightning 0.00001 BTC（其他方式各不相同）"
+  source: "134616d8ae98"
+kryptex-xmr.payment.frequency:
+  text: "按需"
+  source: "be820103712e"
+kryptex-xmr.cashout.notes:
+  text: "用 Kryptex 邮箱挖矿时，奖励累积在你的 Kryptex 账户中。通过 Lightning 提 BTC 的最低额为 0.00001 BTC。链上 BTC、USDT 和礼品卡有各自的费用和最低额。矿池直接支付 XMR 从 0.01 XMR 起。"
+  source: "f23be06b6c1f"
+kryptex-xmr.payout.notes:
+  text: "Kryptex 将累积余额保存在你的账户中，直到你申请提现。"
+  source: "38441040cc60"
+kryptex-xmr.referral.bonus.referrer:
+  text: "被推荐用户所付 Kryptex 矿池费的最多 20%"
+  source: "cf1d22adc70a"
+kryptex-xmr.requirements.hosting_note:
+  text: "这台机器显示为机房连接。挖矿前请查看提供商的条款。部分提供商（包括 Hetzner Cloud）禁止挖矿。在相信收益估算之前，请先核实你的实际电费。"
+  source: "8896f33e3cc8"
+kryptex-xmr.mining.pool_fee_note:
+  text: "XMRig 收取 1% 的矿工开发者费。Kryptex Pool 另收 1% 的 PPS+ 矿池费（SOLO 为 1%）。最低付款额为直接 0.01 XMR，或通过 Kryptex 账户提现从 $1 起（BTC、USDT 或礼品卡；费用因方式而异）。unMineable 仍是 CashPilot 的默认 CPU 选项，使用 CashPilot 推荐码时平台费为 0.75%。"
+  source: "0d34da44c21a"
+kryptex-xmr.disclosure.sells:
+  text: "算力"
+  source: "b04a12f6483e"
+kryptex-xmr.disclosure.third_party_traffic:
+  text: "否。XMRig 向 Kryptex Pool 提交挖矿任务。"
+  source: "b9355a811d73"
+kryptex-xmr.disclosure.data_collected:
+  text: "Kryptex 能看到你的账户邮箱、矿工名称、算力和 IP 地址。"
+  source: "0a932e1163a6"
+kryptex-xmr.disclosure.isp_risk:
+  text: "部分网络和 DNS 解析器会拦截矿池连接。"
+  source: "6e2ea365730d"
+kryptex-xmr.disclosure.account_rules:
+  text: "向 Kryptex 账户邮箱挖矿前，请先验证该邮箱。"
+  source: "1990183a5b00"
+kryptex-xmr.rating.cons.0.text:
+  text: "Kryptex 可能在六个月后冻结不活跃账户，并在一年后删除。"
+  source: "1a40d04b07ad"
+kryptex-xmr.rating.cons.1.text:
+  text: "Kryptex Pool 在 XMRig 1% 矿工开发者费之外再收 1% 的 PPS+ 费，提现费用因方式而异。"
+  source: "1fbb0e9f0863"
+kryptex-xmr.rating.cons.2.text:
+  text: "CPU 挖矿额外消耗的电费可能高于挖到的 XMR。"
+  source: "b9e573d31feb"
+kryptex-xmr.rating.pros.0.text:
+  text: "XMRig 开源，CashPilot 运行的是固定版本并经过签名的官方发布。"
+  source: "988296f3388f"
+kryptex-xmr.rating.pros.1.text:
+  text: "矿工只把哈希发送到 Kryptex Pool 公开的端点，不转发任何其他人的流量。"
+  source: "9f0da232d6c8"
 kryptex-quai.description:
   text: "用一张 NVIDIA GPU 通过 SRBMiner-Multi 挖 Quai。Kryptex Pool 目前还不会把 Quai 换成比特币，因此你挖到自己的 Quai 钱包，矿池直接付到那里。"
   source: "ab50cd0e5b11"

@@ -1,0 +1,130 @@
+name: Blockcast (BEACON)
+slug: blockcast
+category: depin
+status: beta
+website: https://blockcast.network
+description: >-
+  Blockcast BEACON is an outbound-only telemetry and reachability node for the
+  Blockcast broadcast CDN network. It earns points only — Blockcast's docs
+  state that earning and tracking rewards are coming soon and no token has
+  launched. CashPilot lists BEACON only (never RELAY, which requires a stake
+  and inbound ports 53, 80, 443, and 2268 that break the LAN fence). CashPilot
+  does not deploy Blockcast directly because its official Docker Compose stack
+  mounts /var/run/docker.sock as root to spawn sibling containers, which
+  conflicts with CashPilot's socket-proxy security baseline.
+short_description: Outbound-only DePIN beacon node (points only, self-managed; no RELAY)
+
+referral:
+  signup_url: "https://app.blockcast.network"
+  # The signup form accepts referral codes. Current programme terms are unverified.
+
+docker:
+  image: ""
+  platforms: []
+  env: []
+  ports: []
+  volumes: []
+  command: ""
+  network_mode: ""
+
+requirements:
+  residential_ip: true
+  vps_ip: false
+  gpu: false
+  note: >-
+    BEACON only (outbound-only, no inbound ports; NEVER enable RELAY mode).
+    Self-managed via Blockcast/beacon-docker-compose because blockcastd mounts
+    /var/run/docker.sock as root to launch beacond and control-proxy, which
+    conflicts with CashPilot's unprivileged container baseline. Requires a
+    one-time browser registration with the Hardware ID and Challenge Key from
+    `blockcastd init`.
+
+payment:
+  methods: [crypto]
+  minimum_payout: "Points only (no token yet)"
+  currency: USD
+  frequency: "Points only (rewards coming soon)"
+
+cashout:
+  method: redirect
+  dashboard_url: "https://app.blockcast.network"
+  min_amount: null
+  currency: USD
+  notes: >-
+    Blockcast BEACON currently earns points only. Its documentation states
+    "Earning and Tracking Rewards: Coming Soon" and no token has launched.
+
+platforms: [docker, linux]
+
+collector:
+  type: manual
+  notes: Check BEACON registration, uptime, and points in app.blockcast.network.
+
+payout:
+  model: unknown
+  notes: >-
+    No token or cash-out mechanism has launched yet. Rewards begin accruing
+    points after the registered BEACON has been online for 24 hours.
+
+disclosure:
+  sells: Network reachability and CDN telemetry signals (BEACON mode only).
+  third_party_traffic: >-
+    No. BEACON is an outbound-only node that reports network telemetry and
+    reachability; it does not route third-party web traffic through your IP.
+    Never enable Blockcast RELAY mode on a home network.
+  data_collected: >-
+    Node Hardware ID, Challenge Key registration, public IP address, and
+    outbound network measurement telemetry sent to Blockcast's controller.
+  isp_risk: >-
+    Low in BEACON-only mode (outbound-only, no inbound ports). RELAY mode opens
+    ports 53, 80, 443, and 2268 and serves CDN traffic, so CashPilot refuses it.
+  account_rules: >-
+    Register each BEACON in app.blockcast.network using the Hardware ID and
+    Challenge Key printed by `blockcastd init`. Points start after 24 hours
+    online.
+
+rating:
+  reviewed_on: "2026-11-30"
+  verdicts:
+    payout_record: unknown
+    payout_terms: poor
+    account_safety: unknown
+    terms_fit: fair
+    traffic_transparency: fair
+    privacy: unknown
+    identity_checks: unknown
+    support: unknown
+    earnings_realism: poor
+    longevity: unknown
+  notes:
+    payout_record: No token or cash payout exists yet; only points are tracked.
+    payout_terms: Points only with no published redemption schedule or token launch.
+    account_safety: No reports of account bans or confiscated balances found.
+    terms_fit: CashPilot does not deploy blockcastd because it mounts /var/run/docker.sock as root.
+    traffic_transparency: BEACON is documented as outbound-only telemetry, but full telemetry payload details are not audited.
+    privacy: Privacy policy and telemetry retention were not audited.
+    identity_checks: Not documented for future token claims.
+    support: No pattern found.
+    earnings_realism: Rewards are points only with no settled token value.
+    longevity: Active open-source compose repo since March 2025, but long-term payout history does not exist yet.
+  cons:
+    - text: Blockcast BEACON currently earns points only, with no launched token or cash payout schedule.
+      criterion: payout_terms
+      kind: terms
+      source: https://github.com/Blockcast/beacon-docker-compose
+      checked_on: "2026-11-30"
+    - text: Points have no settled monetary value and rewards are still listed as coming soon.
+      criterion: earnings_realism
+      kind: terms
+      source: https://github.com/Blockcast/beacon-docker-compose
+      checked_on: "2026-11-30"
+    - text: CashPilot does not deploy Blockcast directly because its official compose stack mounts /var/run/docker.sock as root to manage sibling containers.
+      criterion: terms_fit
+      kind: our_experience
+      source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/blockcast.md
+      checked_on: "2026-11-30"
+    - text: BEACON is documented as outbound-only telemetry, but the full telemetry payload and customer vetting are not detailed.
+      criterion: traffic_transparency
+      kind: terms
+      source: https://github.com/Blockcast/beacon-docker-compose
+      checked_on: "2026-11-30"

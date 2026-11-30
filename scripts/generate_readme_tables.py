@@ -92,7 +92,7 @@ def _is_pinned(image: str) -> bool:
 
 _LABELS = {
     DOCKER: "Run in Docker by CashPilot",
-    EXTENSION: "Browser extension or desktop app, tracked",
+    EXTENSION: "Browser extensions, apps, and self-managed nodes, tracked",
     GPU: "GPU compute, tracked",
     MINING: "Crypto mining",
 }

@@ -154,6 +154,54 @@ bitping.rating.pros.0.text:
 bitping.rating.pros.1.text:
   text: "출금에는 요청에 입력하는 Solana 주소만 있으면 됩니다."
   source: "57f0e1d81433"
+blockcast.description:
+  text: "Blockcast BEACON은 Blockcast 방송 CDN 네트워크를 위한 텔레메트리 및 도달성 노드로, 아웃바운드 연결만 사용합니다. 포인트만 적립됩니다. Blockcast 문서에 따르면 보상 적립과 추적은 곧 제공될 예정이며 아직 토큰은 출시되지 않았습니다. CashPilot은 BEACON만 표시합니다(RELAY는 절대 표시하지 않습니다. RELAY는 스테이크와 인바운드 포트 53, 80, 443, 2268이 필요하며 LAN 차단벽을 깨뜨립니다). 공식 Docker Compose 스택이 형제 컨테이너를 띄우려고 /var/run/docker.sock을 root로 마운트하여 CashPilot의 소켓 프록시 보안 기준과 충돌하므로, CashPilot은 Blockcast를 직접 배포하지 않습니다."
+  source: "90939cf8addf"
+blockcast.short_description:
+  text: "아웃바운드 전용 DePIN 비콘 노드(포인트만, 직접 관리, RELAY 없음)"
+  source: "279a5545f4bc"
+blockcast.payment.minimum_payout:
+  text: "포인트만(아직 토큰 없음)"
+  source: "9be47fd6f0a1"
+blockcast.payment.frequency:
+  text: "포인트만(보상은 곧 제공 예정)"
+  source: "9ae6dd78f204"
+blockcast.cashout.notes:
+  text: "Blockcast BEACON은 현재 포인트만 적립됩니다. 문서에 \"Earning and Tracking Rewards: Coming Soon\"이라고 되어 있으며 아직 토큰은 출시되지 않았습니다."
+  source: "97cebd9c3e44"
+blockcast.payout.notes:
+  text: "아직 토큰이나 출금 방법은 출시되지 않았습니다. 등록한 BEACON이 24시간 동안 온라인 상태를 유지하면 보상 포인트가 쌓이기 시작합니다."
+  source: "28caaa574671"
+blockcast.requirements.note:
+  text: "BEACON 전용입니다(아웃바운드 전용, 인바운드 포트 없음. RELAY 모드는 절대 켜지 마십시오). blockcastd가 beacond와 control-proxy를 실행하려고 /var/run/docker.sock을 root로 마운트하여 CashPilot의 비특권 컨테이너 기준과 충돌하므로, Blockcast/beacon-docker-compose로 직접 관리합니다. `blockcastd init`이 출력하는 Hardware ID와 Challenge Key로 브라우저에서 한 번 등록해야 합니다."
+  source: "695e731cfe82"
+blockcast.disclosure.sells:
+  text: "네트워크 도달성 및 CDN 텔레메트리 신호(BEACON 모드 전용)."
+  source: "b4d93bb03f41"
+blockcast.disclosure.third_party_traffic:
+  text: "아니요. BEACON은 네트워크 텔레메트리와 도달성을 보고하는 아웃바운드 전용 노드이며, 제3자의 웹 트래픽을 사용자의 IP로 전달하지 않습니다. 가정용 네트워크에서는 Blockcast RELAY 모드를 절대 켜지 마십시오."
+  source: "bf2e250b93cc"
+blockcast.disclosure.data_collected:
+  text: "노드의 Hardware ID, Challenge Key 등록 정보, 공인 IP 주소, 그리고 Blockcast 컨트롤러로 전송되는 아웃바운드 네트워크 측정 텔레메트리."
+  source: "63f1381448da"
+blockcast.disclosure.isp_risk:
+  text: "BEACON 전용 모드에서는 낮습니다(아웃바운드 전용, 인바운드 포트 없음). RELAY 모드는 포트 53, 80, 443, 2268을 열고 CDN 트래픽을 제공하므로 CashPilot은 이를 거부합니다."
+  source: "7ddb7b883bf9"
+blockcast.disclosure.account_rules:
+  text: "`blockcastd init`이 출력하는 Hardware ID와 Challenge Key로 app.blockcast.network에 각 BEACON을 등록하십시오. 포인트는 24시간 온라인 이후 시작됩니다."
+  source: "51c8a4248e24"
+blockcast.rating.cons.0.text:
+  text: "Blockcast BEACON은 현재 포인트만 적립되며, 출시된 토큰이나 현금 지급 일정이 없습니다."
+  source: "7261ab3c37ed"
+blockcast.rating.cons.1.text:
+  text: "포인트에는 정해진 금전적 가치가 없으며 보상은 여전히 곧 제공 예정으로 표시됩니다."
+  source: "b0d50767014e"
+blockcast.rating.cons.2.text:
+  text: "공식 Compose 스택이 형제 컨테이너를 관리하려고 /var/run/docker.sock을 root로 마운트하므로 CashPilot은 Blockcast를 직접 배포하지 않습니다."
+  source: "7f27127716ea"
+blockcast.rating.cons.3.text:
+  text: "BEACON은 아웃바운드 전용 텔레메트리로 문서화되어 있지만, 전체 텔레메트리 내용과 고객 심사는 자세히 설명되어 있지 않습니다."
+  source: "f7e4158dc715"
 bytebenefit.description:
   text: "Bytebenefit은 PayPal과 Stripe로 지급하는 대역폭 공유 서비스입니다. 공식 Docker 이미지는 없으며, Windows 데스크톱 앱과 Android 앱이 클라이언트입니다. 서비스는 bytebenefit.io에 있습니다 -- 이전 도메인 bytebenefit.com은 포기되어 도메인 마켓에 파킹되어 있으며, 그래서 한때 여기에서 서비스 종료로 표시되었습니다.\n"
   source: "bd969b0c277e"
@@ -2305,6 +2353,123 @@ supportxmr.rating.cons.0.text:
 supportxmr.rating.cons.1.text:
   text: "CashPilot은 SupportXMR용 채굴기를 실행하지 않습니다. 본인 채굴기가 풀을 가리키도록 설정하며, CashPilot은 잔액만 읽습니다."
   source: "dfddab40ccc1"
+swarm-bee.description:
+  text: "Swarm은 Gnosis Chain 위의 탈중앙화 스토리지 및 콘텐츠 배포 네트워크입니다. Ethereum Swarm의 공식 Bee 풀 노드를 실행해 암호화된 청크를 저장하고, xBZZ 보상을 받는 스토리지 재분배 라운드에 참여합니다. 노드가 수익을 내기 전에 Gnosis Chain RPC 엔드포인트를 제공하고 최소 10 xBZZ(환불 불가)와 가스비용 xDAI 약간을 스테이크해야 합니다. Swarm의 2026년 7월 State of the Network 보고서에 따르면 스테이크 중인 활성 노드는 월평균 11.14 xBZZ를 받았습니다(관측 가격 기준 월 $1 미만)."
+  source: "4fc94f40c93d"
+swarm-bee.short_description:
+  text: "Ethereum Swarm Bee 스토리지 노드: 공식 Docker 이미지, Gnosis Chain에서 xBZZ 획득"
+  source: "c9850d1746b0"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.label:
+  text: "Gnosis Chain RPC 엔드포인트"
+  source: "45da6071f485"
+swarm-bee.docker.env.BEE_PASSWORD.label:
+  text: "키스토어 비밀번호"
+  source: "dec1732491b1"
+swarm-bee.docker.env.BEE_FULL_NODE.label:
+  text: "풀 노드 모드"
+  source: "30c9b3244cf6"
+swarm-bee.docker.env.BEE_MAINNET.label:
+  text: "메인넷"
+  source: "23b4803f3d70"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.label:
+  text: "SWAP 회계 사용"
+  source: "069c6a09a753"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.label:
+  text: "스토리지 인센티브 사용"
+  source: "0ea4c74564b1"
+swarm-bee.docker.env.BEE_API_ADDR.label:
+  text: "HTTP API 수신 주소"
+  source: "1594eb8f85e6"
+swarm-bee.docker.env.BEE_NAT_ADDR.label:
+  text: "공인 NAT 주소(선택)"
+  source: "afefefcbc758"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
+  text: "Gnosis Chain용 HTTPS 또는 WSS RPC URL(직접 운영하는 Gnosis 노드 또는 RPC 제공업체). 스테이크와 스토리지 인센티브에 필요합니다."
+  source: "233b926182a9"
+swarm-bee.docker.env.BEE_PASSWORD.description:
+  text: "/home/bee/.bee에 있는 Bee 노드의 로컬 Gnosis Chain 키스토어를 암호화하는 암호 문구입니다. 백업해 두십시오. 잃어버리면 노드의 키를 쓸 수 없게 됩니다."
+  source: "2af96f3f0a9e"
+swarm-bee.docker.env.BEE_FULL_NODE.description:
+  text: "xBZZ를 스테이크하고 스토리지 재분배 라운드에 참여할 수 있도록 풀 노드로 실행합니다."
+  source: "52696b069f5b"
+swarm-bee.docker.env.BEE_MAINNET.description:
+  text: "Gnosis Chain의 Swarm 메인넷에 연결합니다."
+  source: "a79c85b11fed"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.description:
+  text: "Gnosis Chain에서 SWAP 수표장 회계를 사용합니다."
+  source: "9d542adb1cb7"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.description:
+  text: "Swarm 스토리지 재분배 라운드에 참여합니다(10 xBZZ 스테이크 필요)."
+  source: "e914607b45f5"
+swarm-bee.docker.env.BEE_API_ADDR.description:
+  text: "컨테이너의 모든 인터페이스에서 수신합니다. 게시된 포트는 호스트 루프백으로 제한됩니다. 같은 Docker 네트워크의 다른 컨테이너는 스테이크와 수표장 출금을 제어하는 이 API에 접근할 수 있습니다."
+  source: "ef2d1c39aa9a"
+swarm-bee.docker.env.BEE_NAT_ADDR.description:
+  text: "라우터가 자동 NAT 탐색을 지원하지 않을 때 사용하는 선택적 공인 IP:1634입니다."
+  source: "f18cb2f332bb"
+swarm-bee.docker.setup:
+  text: "배포 후 시작 로그나 로컬 API(SSH 터널을 통한 http://127.0.0.1:1633/addresses)에서 노드의 Gnosis Chain 주소를 확인하고, 최소 10 xBZZ(환불 불가 스테이크)와 가스비용 xDAI 약간을 입금한 다음 로컬 Bee API로 스테이크를 제출하십시오."
+  source: "260f392e0062"
+swarm-bee.docker.critical_volumes.0.holds:
+  text: "노드의 암호화된 Ethereum/Gnosis 키스토어, 수표장 상태, 로컬 청크 저장소입니다. 키스토어를 잃으면 노드의 지갑, 수표장, 스테이크한 xBZZ에 접근할 수 없게 됩니다."
+  source: "52ff04353a3b"
+swarm-bee.earnings.notes:
+  text: "Swarm의 2026년 7월 State of the Network 보고서에 따르면 스테이크 중인 활성 노드는 월평균 11.14 xBZZ를 받았습니다(관측 가격 기준 월 $1 미만). 보상은 확률적 스토리지 재분배 라운드에서 얻으며 환불 불가 10 xBZZ 스테이크가 필요합니다."
+  source: "316aa61783bc"
+swarm-bee.payment.frequency:
+  text: "요청 시(재분배 라운드)"
+  source: "2c4965eaa578"
+swarm-bee.cashout.notes:
+  text: "보상은 Gnosis Chain의 xBZZ로 노드 주소와 수표장에 쌓입니다. SSH 터널을 통해 로컬 Bee HTTP API로 출금한 뒤 Gnosis 호환 플랫폼에서 교환하거나 판매하십시오."
+  source: "2a62326d31c7"
+swarm-bee.payout.notes:
+  text: "노드는 스토리지 재분배 라운드에서 Gnosis Chain의 xBZZ를 받습니다. 10 xBZZ 스테이크는 환불되지 않습니다."
+  source: "5ed4b7ff633d"
+swarm-bee.requirements.note:
+  text: "Gnosis Chain RPC 엔드포인트, 환불 불가 10 xBZZ 스테이크와 Gnosis Chain 가스비용 xDAI, 인터넷에서 접근 가능한 TCP/UDP 포트 1634가 필요합니다."
+  source: "5974616f0633"
+swarm-bee.requirements.min_storage:
+  text: "64GB"
+  source: "59a102466e9d"
+swarm-bee.disclosure.sells:
+  text: "Swarm 탈중앙화 청크 저장소를 위한 디스크 공간과 대역폭."
+  source: "69076864ac29"
+swarm-bee.disclosure.third_party_traffic:
+  text: "아니요. 피어는 암호화된 Swarm 청크를 저장하고 가져옵니다. 제3자가 임의의 웹 트래픽을 사용자의 IP로 보내지 않습니다."
+  source: "c7b03b0c35ca"
+swarm-bee.disclosure.data_collected:
+  text: "노드의 오버레이 주소, Gnosis Chain 주소, Swarm P2P 네트워크에 알리는 공인 IP:1634."
+  source: "031dc14916ba"
+swarm-bee.disclosure.isp_risk:
+  text: "다른 탈중앙화 스토리지 노드와 비슷한 지속적인 P2P 스토리지 및 청크 동기화 트래픽입니다. 익명화된 제3자 웹 트래픽이 사용자에게 귀속되지 않습니다."
+  source: "b7b6499a45ab"
+swarm-bee.disclosure.account_rules:
+  text: "무허가: 가입이나 계정이 없습니다. 풀 노드가 스토리지 인센티브에 참여하려면 Gnosis Chain에 환불 불가 10 xBZZ 스테이크를 잠가야 합니다. 프로토콜 위반 시 스테이크가 동결되거나 삭감됩니다."
+  source: "ee3ab4ea9b2d"
+swarm-bee.rating.cons.0.text:
+  text: "환불 불가 10 xBZZ 스테이크와 Gnosis Chain의 xDAI 가스비가 필요하며 xBZZ로만 지급합니다."
+  source: "97f78e741fbb"
+swarm-bee.rating.cons.1.text:
+  text: "10 xBZZ 스테이크는 잠근 뒤에는 인출할 수 없으며, 프로토콜 위반 시 보상이 동결되거나 삭감될 수 있습니다."
+  source: "7dde48c65b88"
+swarm-bee.rating.cons.2.text:
+  text: "2026년 7월 스테이크 중인 활성 노드는 월평균 11.14 xBZZ를 받았으며, 관측 가격 기준 월 $1 미만입니다."
+  source: "eac6428c7f6b"
+swarm-bee.rating.cons.3.text:
+  text: "Swarm에는 누구나 허가 없이 업로드할 수 있으며, 노드는 업로더를 심사하지 않고 암호화된 청크를 저장합니다."
+  source: "230a0412e3df"
+swarm-bee.rating.pros.0.text:
+  text: "Ethereum Swarm은 Bee용 공식 멀티 아키텍처 Docker 이미지(amd64, arm64, arm/v7)를 배포합니다."
+  source: "b05938966a22"
+swarm-bee.rating.pros.1.text:
+  text: "Bee는 BSD-3-Clause 라이선스의 오픈 소스입니다."
+  source: "4025f5a66041"
+swarm-bee.rating.pros.2.text:
+  text: "가입, 계정, 신원 확인이 없는 무허가 노드입니다."
+  source: "83bfca4a6656"
+swarm-bee.rating.pros.3.text:
+  text: "2020년부터 Swarm Foundation이 공개적으로 개발하고 있습니다."
+  source: "48bc1f309888"
 teneo.description:
   text: "Teneo Protocol은 Beacon 네트워크를 통해 AI 에이전트가 실시간 웹에 접근하게 합니다. Teneo Beacon은 Android, iOS, macOS, Windows, Linux용 Teneo 자체 앱이며, 서버와 Raspberry Pi용 명령줄 버전도 있습니다. 동의 화면을 수락하면 사용하지 않는 대역폭을 공유하고, 온라인인 동안 Teneo Protocol Points와 Fragments를 적립합니다. Fragments는 USDC로 지급되는 시즌 추첨(Beacon Drop)에 반영됩니다. Teneo에 따르면 Beacon은 이전 브라우저 확장 프로그램보다 두 배의 포인트를 법니다. 인터넷 연결당 Beacon 하나만 수익을 냅니다. 같은 연결의 다른 기기는 대기합니다. 추천 링크나 코드 PSA3BHPJ로 Expedition Hub에 가입한 다음 Beacon에 로그인하십시오.\n"
   source: "99fa3c58ed09"
@@ -3016,6 +3181,84 @@ kryptex-xelis.rating.pros.0.text:
 kryptex-xelis.rating.pros.1.text:
   text: "SRBMiner-Multi는 공개된 TLS 엔드포인트를 사용해 Xelis 셰어를 Kryptex Pool에 제출합니다."
   source: "c9aebb425a50"
+kryptex-xmr.description:
+  text: "Kryptex Pool을 가리키는 XMRig로 CPU를 사용해 Monero(XMR)를 채굴합니다. Kryptex 계정 이메일로 채굴하면 보상이 Kryptex 잔액에 적립되며, $1부터 BTC, USDT 또는 기프트 카드로 출금할 수 있습니다(또는 풀 최소 0.01 XMR로 XMR을 직접 채굴). XMRig는 해시 시간의 1%를 개발자 지원에 쓰고, Kryptex Pool은 1% PPS+ 풀 수수료를 받습니다. CashPilot은 기본 CPU 채굴 옵션으로 unMineable을 유지합니다(CashPilot 추천 코드 사용 시 플랫폼 수수료 0.75%). 전기 요금이 수익보다 클 수 있습니다."
+  source: "471959561ae7"
+kryptex-xmr.short_description:
+  text: "Kryptex Pool을 가리키는 XMRig로 CPU에서 Monero 채굴"
+  source: "cd1de529ff59"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex 계정 이메일"
+  source: "5859b93a0ff5"
+kryptex-xmr.docker.env.WORKER_NAME.label:
+  text: "워커 이름"
+  source: "73f1a739a9a5"
+kryptex-xmr.docker.env.CPU_PERCENT.label:
+  text: "최대 CPU 스레드(%)"
+  source: "be64e751afbf"
+kryptex-xmr.docker.env.RANDOMX_MODE.label:
+  text: "RandomX 모드"
+  source: "bbfb4f45c178"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.description:
+  text: "Kryptex 계정의 인증된 이메일입니다."
+  source: "3809c99ec5ff"
+kryptex-xmr.docker.env.WORKER_NAME.description:
+  text: "Kryptex 계정에서 장비마다 다른 이름을 지정하십시오."
+  source: "277ed1b0adb3"
+kryptex-xmr.earnings.notes:
+  text: "전기 요금을 빼기 전의 총 추정치입니다. CPU RandomX 보상은 해시레이트, XMR 가격, 네트워크 난이도에 따라 달라집니다. 전기 요금이 채굴한 XMR보다 클 수 있습니다."
+  source: "e4b96b6281c3"
+kryptex-xmr.payment.minimum_payout:
+  text: "Lightning으로 0.00001 BTC(다른 방법은 다름)"
+  source: "134616d8ae98"
+kryptex-xmr.payment.frequency:
+  text: "요청 시"
+  source: "be820103712e"
+kryptex-xmr.cashout.notes:
+  text: "Kryptex 이메일로 채굴하면 보상이 Kryptex 계정에 쌓입니다. Lightning BTC 최소 금액은 0.00001 BTC입니다. 온체인 BTC, USDT, 기프트 카드는 각각 수수료와 최소 금액이 다릅니다. 풀에서 XMR을 직접 지급받는 경우 0.01 XMR부터입니다."
+  source: "f23be06b6c1f"
+kryptex-xmr.payout.notes:
+  text: "출금을 요청할 때까지 Kryptex가 적립된 잔액을 계정에 보관합니다."
+  source: "38441040cc60"
+kryptex-xmr.referral.bonus.referrer:
+  text: "추천한 사용자의 Kryptex 풀 수수료 중 최대 20%"
+  source: "cf1d22adc70a"
+kryptex-xmr.requirements.hosting_note:
+  text: "이 장비는 호스팅 연결로 보고됩니다. 채굴 전에 제공업체 약관을 확인하십시오. Hetzner Cloud를 비롯한 일부 제공업체는 채굴을 금지합니다. 수익 추정치를 믿기 전에 실제 전기 요금을 확인하십시오."
+  source: "8896f33e3cc8"
+kryptex-xmr.mining.pool_fee_note:
+  text: "XMRig는 1%의 채굴기 개발자 수수료를 사용합니다. Kryptex Pool은 별도로 1% PPS+ 풀 수수료를 받습니다(SOLO는 1%). 최소 지급액은 직접 지급 시 0.01 XMR이며, Kryptex 계정 출금 시 $1부터입니다(BTC, USDT 또는 기프트 카드. 수수료는 방법에 따라 다름). CashPilot 추천 코드 사용 시 플랫폼 수수료 0.75%인 unMineable이 계속 CashPilot의 기본 CPU 옵션입니다."
+  source: "0d34da44c21a"
+kryptex-xmr.disclosure.sells:
+  text: "컴퓨팅"
+  source: "b04a12f6483e"
+kryptex-xmr.disclosure.third_party_traffic:
+  text: "아니요. XMRig는 채굴 작업을 Kryptex Pool에 제출합니다."
+  source: "b9355a811d73"
+kryptex-xmr.disclosure.data_collected:
+  text: "Kryptex는 계정 이메일, 워커 이름, 해시레이트, IP 주소를 볼 수 있습니다."
+  source: "0a932e1163a6"
+kryptex-xmr.disclosure.isp_risk:
+  text: "일부 네트워크와 DNS 리졸버는 채굴 풀 연결을 차단합니다."
+  source: "6e2ea365730d"
+kryptex-xmr.disclosure.account_rules:
+  text: "채굴하기 전에 Kryptex 계정 이메일을 인증하십시오."
+  source: "1990183a5b00"
+kryptex-xmr.rating.cons.0.text:
+  text: "Kryptex는 비활성 계정을 6개월 후 정지하고 1년 후 삭제할 수 있습니다."
+  source: "1a40d04b07ad"
+kryptex-xmr.rating.cons.1.text:
+  text: "Kryptex Pool은 XMRig의 1% 채굴기 개발자 수수료에 더해 1% PPS+ 수수료를 받으며, 출금 수수료는 방법에 따라 다릅니다."
+  source: "1fbb0e9f0863"
+kryptex-xmr.rating.cons.2.text:
+  text: "CPU 채굴로 늘어나는 전기 요금이 채굴한 XMR보다 클 수 있습니다."
+  source: "b9e573d31feb"
+kryptex-xmr.rating.pros.0.text:
+  text: "XMRig는 오픈 소스이며 CashPilot은 고정되고 서명된 공식 릴리스를 실행합니다."
+  source: "988296f3388f"
+kryptex-xmr.rating.pros.1.text:
+  text: "채굴기는 Kryptex Pool이 공개한 엔드포인트로 해시를 보내며, 다른 사람의 트래픽을 전달하지 않습니다."
+  source: "9f0da232d6c8"
 kryptex-quai.description:
   text: "NVIDIA GPU 한 장으로 SRBMiner-Multi를 사용해 Quai를 채굴합니다. Kryptex Pool은 아직 Quai를 Bitcoin으로 전환하지 않으므로, 본인의 Quai 지갑으로 채굴하고 풀이 그곳으로 지급합니다."
   source: "ab50cd0e5b11"

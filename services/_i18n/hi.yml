@@ -154,6 +154,54 @@ bitping.rating.pros.0.text:
 bitping.rating.pros.1.text:
   text: "निकासी के लिए बस अनुरोध में टाइप किया गया एक Solana पता चाहिए।"
   source: "57f0e1d81433"
+blockcast.description:
+  text: "Blockcast BEACON, Blockcast के ब्रॉडकास्ट CDN नेटवर्क के लिए केवल आउटबाउंड कनेक्शन वाला टेलीमेट्री और पहुँच-जाँच नोड है। यह केवल पॉइंट कमाता है: Blockcast के दस्तावेज़ कहते हैं कि रिवॉर्ड कमाना और ट्रैक करना जल्द आएगा, और अभी कोई टोकन लॉन्च नहीं हुआ है। CashPilot केवल BEACON दिखाता है (RELAY कभी नहीं, क्योंकि उसके लिए स्टेक और इनबाउंड पोर्ट 53, 80, 443 और 2268 चाहिए, जो LAN सुरक्षा घेरा तोड़ते हैं)। CashPilot, Blockcast को सीधे डिप्लॉय नहीं करता, क्योंकि उसका आधिकारिक Docker Compose स्टैक सिबलिंग कंटेनर चलाने के लिए /var/run/docker.sock को root के रूप में माउंट करता है, जो CashPilot के सॉकेट-प्रॉक्सी सुरक्षा आधार से टकराता है।"
+  source: "90939cf8addf"
+blockcast.short_description:
+  text: "केवल आउटबाउंड DePIN बीकन नोड (केवल पॉइंट, खुद प्रबंधित; RELAY नहीं)"
+  source: "279a5545f4bc"
+blockcast.payment.minimum_payout:
+  text: "केवल पॉइंट (अभी कोई टोकन नहीं)"
+  source: "9be47fd6f0a1"
+blockcast.payment.frequency:
+  text: "केवल पॉइंट (रिवॉर्ड जल्द)"
+  source: "9ae6dd78f204"
+blockcast.cashout.notes:
+  text: "Blockcast BEACON अभी केवल पॉइंट कमाता है। उसके दस्तावेज़ कहते हैं \"Earning and Tracking Rewards: Coming Soon\" और कोई टोकन लॉन्च नहीं हुआ है।"
+  source: "97cebd9c3e44"
+blockcast.payout.notes:
+  text: "अभी तक कोई टोकन या निकासी का तरीका लॉन्च नहीं हुआ है। रजिस्टर किया गया BEACON 24 घंटे ऑनलाइन रहने के बाद रिवॉर्ड पॉइंट जुड़ने लगते हैं।"
+  source: "28caaa574671"
+blockcast.requirements.note:
+  text: "केवल BEACON (केवल आउटबाउंड, कोई इनबाउंड पोर्ट नहीं; RELAY मोड कभी चालू न करें)। Blockcast/beacon-docker-compose से खुद प्रबंधित, क्योंकि blockcastd, beacond और control-proxy चलाने के लिए /var/run/docker.sock को root के रूप में माउंट करता है, जो CashPilot के बिना-विशेषाधिकार कंटेनर आधार से टकराता है। `blockcastd init` से मिले Hardware ID और Challenge Key के साथ ब्राउज़र में एक बार रजिस्ट्रेशन ज़रूरी है।"
+  source: "695e731cfe82"
+blockcast.disclosure.sells:
+  text: "नेटवर्क पहुँच और CDN टेलीमेट्री संकेत (केवल BEACON मोड में)।"
+  source: "b4d93bb03f41"
+blockcast.disclosure.third_party_traffic:
+  text: "नहीं। BEACON केवल आउटबाउंड नोड है जो नेटवर्क टेलीमेट्री और पहुँच की रिपोर्ट करता है; यह आपके IP से किसी तीसरे पक्ष का वेब ट्रैफ़िक नहीं भेजता। घरेलू नेटवर्क पर Blockcast RELAY मोड कभी चालू न करें।"
+  source: "bf2e250b93cc"
+blockcast.disclosure.data_collected:
+  text: "नोड का Hardware ID, Challenge Key रजिस्ट्रेशन, सार्वजनिक IP पता और Blockcast के कंट्रोलर को भेजी गई आउटबाउंड नेटवर्क माप टेलीमेट्री।"
+  source: "63f1381448da"
+blockcast.disclosure.isp_risk:
+  text: "केवल BEACON मोड में कम (केवल आउटबाउंड, कोई इनबाउंड पोर्ट नहीं)। RELAY मोड पोर्ट 53, 80, 443 और 2268 खोलता है और CDN ट्रैफ़िक देता है, इसलिए CashPilot उसे मना करता है।"
+  source: "7ddb7b883bf9"
+blockcast.disclosure.account_rules:
+  text: "हर BEACON को app.blockcast.network पर `blockcastd init` से छपे Hardware ID और Challenge Key से रजिस्टर करें। 24 घंटे ऑनलाइन रहने के बाद पॉइंट शुरू होते हैं।"
+  source: "51c8a4248e24"
+blockcast.rating.cons.0.text:
+  text: "Blockcast BEACON अभी केवल पॉइंट कमाता है; न कोई टोकन लॉन्च हुआ है, न नकद भुगतान का कोई शेड्यूल है।"
+  source: "7261ab3c37ed"
+blockcast.rating.cons.1.text:
+  text: "पॉइंट का कोई तय मौद्रिक मूल्य नहीं है और रिवॉर्ड अब भी जल्द आने वाले के रूप में दिखते हैं।"
+  source: "b0d50767014e"
+blockcast.rating.cons.2.text:
+  text: "CashPilot, Blockcast को सीधे डिप्लॉय नहीं करता, क्योंकि उसका आधिकारिक Compose स्टैक सिबलिंग कंटेनर संभालने के लिए /var/run/docker.sock को root के रूप में माउंट करता है।"
+  source: "7f27127716ea"
+blockcast.rating.cons.3.text:
+  text: "BEACON को केवल आउटबाउंड टेलीमेट्री बताया गया है, पर पूरी टेलीमेट्री सामग्री और ग्राहकों की जाँच का विवरण नहीं दिया गया है।"
+  source: "f7e4158dc715"
 bytebenefit.description:
   text: "Bytebenefit एक बैंडविड्थ शेयरिंग सेवा है जो PayPal और Stripe से भुगतान करती है। कोई आधिकारिक Docker इमेज नहीं है; Windows डेस्कटॉप ऐप और Android ऐप ही क्लाइंट हैं। यह सेवा bytebenefit.io पर है -- पुराना bytebenefit.com डोमेन छोड़ दिया गया था और एक मार्केटप्लेस पर पार्क है, इसी वजह से इसे कभी यहाँ बंद के रूप में चिह्नित किया गया था।\n"
   source: "bd969b0c277e"
@@ -2305,6 +2353,123 @@ supportxmr.rating.cons.0.text:
 supportxmr.rating.cons.1.text:
   text: "CashPilot SupportXMR के लिए माइनर नहीं चलाता: आप अपना खुद का माइनर पूल की ओर पॉइंट करते हैं, और CashPilot सिर्फ़ बैलेंस पढ़ता है।"
   source: "dfddab40ccc1"
+swarm-bee.description:
+  text: "Swarm, Gnosis Chain पर एक विकेंद्रीकृत स्टोरेज और कंटेंट वितरण नेटवर्क है। एन्क्रिप्टेड चंक स्टोर करने और xBZZ रिवॉर्ड के लिए स्टोरेज पुनर्वितरण राउंड में भाग लेने के लिए Ethereum Swarm का आधिकारिक Bee फ़ुल नोड चलाएँ। नोड के कमाने से पहले आपको Gnosis Chain का RPC एंडपॉइंट देना होगा और कम से कम 10 xBZZ (वापस नहीं मिलते) स्टेक करने होंगे, साथ में गैस के लिए थोड़ा xDAI। Swarm की जुलाई 2026 की State of the Network रिपोर्ट में स्टेक वाले सक्रिय नोड ने औसतन हर महीने 11.14 xBZZ कमाए (देखी गई कीमतों पर $1/माह से कम)।"
+  source: "4fc94f40c93d"
+swarm-bee.short_description:
+  text: "Ethereum Swarm Bee स्टोरेज नोड: आधिकारिक Docker इमेज, Gnosis Chain पर xBZZ कमाएँ"
+  source: "c9850d1746b0"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.label:
+  text: "Gnosis Chain RPC एंडपॉइंट"
+  source: "45da6071f485"
+swarm-bee.docker.env.BEE_PASSWORD.label:
+  text: "कीस्टोर पासवर्ड"
+  source: "dec1732491b1"
+swarm-bee.docker.env.BEE_FULL_NODE.label:
+  text: "फ़ुल नोड मोड"
+  source: "30c9b3244cf6"
+swarm-bee.docker.env.BEE_MAINNET.label:
+  text: "Mainnet"
+  source: "23b4803f3d70"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.label:
+  text: "SWAP अकाउंटिंग चालू करें"
+  source: "069c6a09a753"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.label:
+  text: "स्टोरेज इंसेंटिव चालू करें"
+  source: "0ea4c74564b1"
+swarm-bee.docker.env.BEE_API_ADDR.label:
+  text: "HTTP API सुनने का पता"
+  source: "1594eb8f85e6"
+swarm-bee.docker.env.BEE_NAT_ADDR.label:
+  text: "सार्वजनिक NAT पता (वैकल्पिक)"
+  source: "afefefcbc758"
+swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
+  text: "Gnosis Chain के लिए HTTPS या WSS RPC URL (आपका अपना Gnosis नोड या कोई RPC प्रदाता)। स्टेकिंग और स्टोरेज इंसेंटिव के लिए ज़रूरी।"
+  source: "233b926182a9"
+swarm-bee.docker.env.BEE_PASSWORD.description:
+  text: "वह पासफ़्रेज़ जो /home/bee/.bee में Bee नोड के लोकल Gnosis Chain कीस्टोर को एन्क्रिप्ट करता है। इसका बैकअप रखें; खोने पर नोड की कुंजियाँ लॉक हो जाती हैं।"
+  source: "2af96f3f0a9e"
+swarm-bee.docker.env.BEE_FULL_NODE.description:
+  text: "फ़ुल नोड के रूप में चलाएँ, ताकि यह xBZZ स्टेक कर सके और स्टोरेज पुनर्वितरण राउंड में शामिल हो सके।"
+  source: "52696b069f5b"
+swarm-bee.docker.env.BEE_MAINNET.description:
+  text: "Gnosis Chain पर Swarm mainnet से जुड़ें।"
+  source: "a79c85b11fed"
+swarm-bee.docker.env.BEE_SWAP_ENABLE.description:
+  text: "Gnosis Chain पर SWAP चेकबुक अकाउंटिंग चालू करें।"
+  source: "9d542adb1cb7"
+swarm-bee.docker.env.BEE_STORAGE_INCENTIVES_ENABLE.description:
+  text: "Swarm के स्टोरेज पुनर्वितरण राउंड में भाग लें (10 xBZZ स्टेक ज़रूरी)।"
+  source: "e914607b45f5"
+swarm-bee.docker.env.BEE_API_ADDR.description:
+  text: "कंटेनर के सभी इंटरफ़ेस पर सुनता है। प्रकाशित पोर्ट होस्ट के loopback तक सीमित है। उसी Docker नेटवर्क के अन्य कंटेनर इस API तक पहुँच सकते हैं, जो स्टेकिंग और चेकबुक निकासी नियंत्रित करता है।"
+  source: "ef2d1c39aa9a"
+swarm-bee.docker.env.BEE_NAT_ADDR.description:
+  text: "अगर आपका राउटर स्वचालित NAT खोज नहीं करता, तो वैकल्पिक सार्वजनिक IP:1634।"
+  source: "f18cb2f332bb"
+swarm-bee.docker.setup:
+  text: "डिप्लॉय करने के बाद नोड का Gnosis Chain पता उसके स्टार्टअप लॉग या लोकल API (SSH टनल से http://127.0.0.1:1633/addresses) से पढ़ें, उसमें कम से कम 10 xBZZ (वापस न मिलने वाला स्टेक) और गैस के लिए थोड़ा xDAI डालें, फिर लोकल Bee API से स्टेक भेजें।"
+  source: "260f392e0062"
+swarm-bee.docker.critical_volumes.0.holds:
+  text: "नोड का एन्क्रिप्टेड Ethereum/Gnosis कीस्टोर, चेकबुक की स्थिति और लोकल चंक स्टोर। कीस्टोर खोने पर नोड के वॉलेट, चेकबुक और स्टेक किए गए xBZZ तक पहुँच चली जाती है।"
+  source: "52ff04353a3b"
+swarm-bee.earnings.notes:
+  text: "Swarm की जुलाई 2026 की State of the Network रिपोर्ट में स्टेक वाले सक्रिय नोड ने औसतन हर महीने 11.14 xBZZ कमाए (देखी गई कीमतों पर $1/माह से कम)। रिवॉर्ड संभावना पर आधारित स्टोरेज पुनर्वितरण राउंड में जीते जाते हैं और इनके लिए 10 xBZZ का वापस न मिलने वाला स्टेक चाहिए।"
+  source: "316aa61783bc"
+swarm-bee.payment.frequency:
+  text: "अनुरोध पर (पुनर्वितरण राउंड)"
+  source: "2c4965eaa578"
+swarm-bee.cashout.notes:
+  text: "रिवॉर्ड Gnosis Chain पर xBZZ में आपके नोड के पते और चेकबुक में जमा होते हैं। SSH टनल पर लोकल Bee HTTP API से निकालें और Gnosis-संगत प्लेटफ़ॉर्म पर स्वैप करें या बेचें।"
+  source: "2a62326d31c7"
+swarm-bee.payout.notes:
+  text: "नोड स्टोरेज पुनर्वितरण राउंड में Gnosis Chain पर xBZZ कमाता है। 10 xBZZ का स्टेक वापस नहीं मिलता।"
+  source: "5ed4b7ff633d"
+swarm-bee.requirements.note:
+  text: "Gnosis Chain RPC एंडपॉइंट, 10 xBZZ का वापस न मिलने वाला स्टेक और Gnosis Chain पर गैस के लिए xDAI, और इंटरनेट से पहुँचने योग्य TCP/UDP पोर्ट 1634 ज़रूरी है।"
+  source: "5974616f0633"
+swarm-bee.requirements.min_storage:
+  text: "64GB"
+  source: "59a102466e9d"
+swarm-bee.disclosure.sells:
+  text: "Swarm के विकेंद्रीकृत चंक स्टोर के लिए डिस्क स्पेस और बैंडविड्थ।"
+  source: "69076864ac29"
+swarm-bee.disclosure.third_party_traffic:
+  text: "नहीं। पीयर एन्क्रिप्टेड Swarm चंक स्टोर करते और वापस लाते हैं; तीसरे पक्ष आपके IP से मनमाना वेब ट्रैफ़िक नहीं भेजते।"
+  source: "c7b03b0c35ca"
+swarm-bee.disclosure.data_collected:
+  text: "आपके नोड का ओवरले पता, Gnosis Chain पता और Swarm P2P नेटवर्क में घोषित सार्वजनिक IP:1634।"
+  source: "031dc14916ba"
+swarm-bee.disclosure.isp_risk:
+  text: "अन्य विकेंद्रीकृत स्टोरेज नोड जैसा लगातार P2P स्टोरेज और चंक-सिंक ट्रैफ़िक; कोई गुमनाम तीसरे पक्ष का वेब ट्रैफ़िक आपके नाम नहीं जुड़ता।"
+  source: "b7b6499a45ab"
+swarm-bee.disclosure.account_rules:
+  text: "बिना अनुमति: न साइन अप, न खाता। स्टोरेज इंसेंटिव में भाग लेने के लिए फ़ुल नोड को Gnosis Chain पर 10 xBZZ का वापस न मिलने वाला स्टेक लॉक करना होता है; प्रोटोकॉल उल्लंघन पर स्टेक फ़्रीज़ या कम किया जाता है।"
+  source: "ee3ab4ea9b2d"
+swarm-bee.rating.cons.0.text:
+  text: "Gnosis Chain पर 10 xBZZ का वापस न मिलने वाला स्टेक और xDAI गैस चाहिए, और भुगतान केवल xBZZ में होता है।"
+  source: "97f78e741fbb"
+swarm-bee.rating.cons.1.text:
+  text: "लॉक होने के बाद 10 xBZZ स्टेक निकाला नहीं जा सकता, और प्रोटोकॉल उल्लंघन रिवॉर्ड फ़्रीज़ या कम कर सकते हैं।"
+  source: "7dde48c65b88"
+swarm-bee.rating.cons.2.text:
+  text: "जुलाई 2026 में स्टेक वाले सक्रिय नोड ने औसतन हर महीने 11.14 xBZZ कमाए, जो देखी गई कीमतों पर $1/माह से कम है।"
+  source: "eac6428c7f6b"
+swarm-bee.rating.cons.3.text:
+  text: "Swarm पर कोई भी बिना अनुमति अपलोड कर सकता है; नोड अपलोड करने वालों की जाँच किए बिना एन्क्रिप्टेड चंक स्टोर करते हैं।"
+  source: "230a0412e3df"
+swarm-bee.rating.pros.0.text:
+  text: "Ethereum Swarm, Bee के लिए आधिकारिक मल्टी-आर्क Docker इमेज (amd64, arm64, arm/v7) प्रकाशित करता है।"
+  source: "b05938966a22"
+swarm-bee.rating.pros.1.text:
+  text: "Bee, BSD-3-Clause लाइसेंस के तहत ओपन सोर्स है।"
+  source: "4025f5a66041"
+swarm-bee.rating.pros.2.text:
+  text: "बिना अनुमति वाला नोड: न साइन अप, न खाता, न पहचान जाँच।"
+  source: "83bfca4a6656"
+swarm-bee.rating.pros.3.text:
+  text: "2020 से Swarm Foundation द्वारा खुले रूप में विकसित।"
+  source: "48bc1f309888"
 teneo.description:
   text: "Teneo Protocol, Beacons के एक नेटवर्क के ज़रिए AI एजेंटों को लाइव वेब तक पहुँच देता है। Teneo Beacon, Android, iOS, macOS, Windows और Linux के लिए Teneo का अपना ऐप है, जिसका सर्वर और Raspberry Pi के लिए कमांड-लाइन संस्करण भी है। इसकी सहमति स्क्रीन स्वीकार करने के बाद यह आपकी इस्तेमाल न हुई बैंडविड्थ शेयर करता है, और ऑनलाइन रहते हुए Teneo Protocol Points और Fragments कमाता है। Fragments, USDC में दिए जाने वाले सीज़नल ड्रॉ (Beacon Drop) में गिने जाते हैं। Teneo कहता है कि Beacon उसके पुराने ब्राउज़र एक्सटेंशन से दोगुने पॉइंट कमाता है। प्रति इंटरनेट कनेक्शन एक Beacon कमाता है। उसी कनेक्शन पर दूसरे डिवाइस स्टैंडबाय पर रहते हैं। रेफ़रल लिंक या कोड PSA3BHPJ से Expedition Hub में साइन अप करें, फिर Beacon में साइन इन करें।\n"
   source: "99fa3c58ed09"
@@ -3016,6 +3181,84 @@ kryptex-xelis.rating.pros.0.text:
 kryptex-xelis.rating.pros.1.text:
   text: "SRBMiner-Multi, Kryptex Pool को Xelis शेयर भेजने के लिए एक प्रकाशित TLS एंडपॉइंट इस्तेमाल करता है।"
   source: "c9aebb425a50"
+kryptex-xmr.description:
+  text: "Kryptex Pool की ओर सेट XMRig से अपने CPU पर Monero (XMR) माइन करें। अपने Kryptex खाते के ईमेल से माइनिंग करने पर रिवॉर्ड आपके Kryptex बैलेंस में जुड़ते हैं, और आप $1 से BTC, USDT या गिफ़्ट कार्ड में निकाल सकते हैं (या 0.01 XMR के पूल न्यूनतम के साथ XMR माइन करें)। XMRig हैशिंग समय का 1% अपने डेवलपर्स को देता है, और Kryptex Pool 1% PPS+ पूल शुल्क लेता है। CashPilot, unMineable को डिफ़ॉल्ट CPU माइनिंग विकल्प रखता है (CashPilot के रेफ़रल कोड के साथ 0.75% प्लेटफ़ॉर्म शुल्क)। बिजली की लागत आपकी कमाई से ज़्यादा हो सकती है।"
+  source: "471959561ae7"
+kryptex-xmr.short_description:
+  text: "Kryptex Pool की ओर सेट XMRig से अपने CPU पर Monero माइन करें"
+  source: "cd1de529ff59"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.label:
+  text: "Kryptex खाते का ईमेल"
+  source: "5859b93a0ff5"
+kryptex-xmr.docker.env.WORKER_NAME.label:
+  text: "वर्कर का नाम"
+  source: "73f1a739a9a5"
+kryptex-xmr.docker.env.CPU_PERCENT.label:
+  text: "अधिकतम CPU थ्रेड (%)"
+  source: "be64e751afbf"
+kryptex-xmr.docker.env.RANDOMX_MODE.label:
+  text: "RandomX मोड"
+  source: "bbfb4f45c178"
+kryptex-xmr.docker.env.KRYPTEX_EMAIL.description:
+  text: "आपके Kryptex खाते का सत्यापित ईमेल।"
+  source: "3809c99ec5ff"
+kryptex-xmr.docker.env.WORKER_NAME.description:
+  text: "अपने Kryptex खाते में हर मशीन को अलग नाम दें।"
+  source: "277ed1b0adb3"
+kryptex-xmr.earnings.notes:
+  text: "बिजली से पहले का सकल अनुमान। CPU RandomX रिवॉर्ड आपके हैशरेट, XMR की कीमत और नेटवर्क की कठिनाई पर निर्भर करते हैं। बिजली की लागत कमाए गए XMR से ज़्यादा हो सकती है।"
+  source: "e4b96b6281c3"
+kryptex-xmr.payment.minimum_payout:
+  text: "Lightning से 0.00001 BTC (अन्य तरीके अलग-अलग)"
+  source: "134616d8ae98"
+kryptex-xmr.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+kryptex-xmr.cashout.notes:
+  text: "अपने Kryptex ईमेल से माइनिंग करने पर रिवॉर्ड आपके Kryptex खाते में जमा होते हैं। Lightning से BTC का न्यूनतम 0.00001 BTC है। ऑन-चेन BTC, USDT और गिफ़्ट कार्ड के अपने शुल्क और न्यूनतम हैं। पूल से सीधे XMR भुगतान 0.01 XMR से शुरू होते हैं।"
+  source: "f23be06b6c1f"
+kryptex-xmr.payout.notes:
+  text: "जब तक आप निकासी का अनुरोध नहीं करते, Kryptex जमा बैलेंस आपके खाते में रखता है।"
+  source: "38441040cc60"
+kryptex-xmr.referral.bonus.referrer:
+  text: "रेफ़र किए गए उपयोगकर्ताओं से Kryptex के पूल शुल्क का 20% तक"
+  source: "cf1d22adc70a"
+kryptex-xmr.requirements.hosting_note:
+  text: "यह मशीन होस्टिंग कनेक्शन दिखाती है। माइनिंग से पहले अपने प्रदाता की शर्तें देखें। Hetzner Cloud समेत कुछ प्रदाता इसे मना करते हैं। लाभ के अनुमान पर भरोसा करने से पहले अपनी असली बिजली लागत जाँचें।"
+  source: "8896f33e3cc8"
+kryptex-xmr.mining.pool_fee_note:
+  text: "XMRig 1% माइनर डेवलपर शुल्क लेता है। Kryptex Pool अलग से 1% PPS+ पूल शुल्क लेता है (SOLO के लिए 1%)। न्यूनतम भुगतान सीधे 0.01 XMR है, या Kryptex खाते से निकासी पर $1 से (BTC, USDT या गिफ़्ट कार्ड; शुल्क तरीके के अनुसार बदलते हैं)। CashPilot के रेफ़रल कोड के साथ 0.75% प्लेटफ़ॉर्म शुल्क वाला unMineable, CashPilot का डिफ़ॉल्ट CPU विकल्प बना रहता है।"
+  source: "0d34da44c21a"
+kryptex-xmr.disclosure.sells:
+  text: "कंप्यूट"
+  source: "b04a12f6483e"
+kryptex-xmr.disclosure.third_party_traffic:
+  text: "नहीं। XMRig माइनिंग का काम Kryptex Pool को भेजता है।"
+  source: "b9355a811d73"
+kryptex-xmr.disclosure.data_collected:
+  text: "Kryptex आपके खाते का ईमेल, वर्कर का नाम, हैशरेट और IP पता देखता है।"
+  source: "0a932e1163a6"
+kryptex-xmr.disclosure.isp_risk:
+  text: "कुछ नेटवर्क और DNS रिज़ॉल्वर माइनिंग पूल कनेक्शन ब्लॉक करते हैं।"
+  source: "6e2ea365730d"
+kryptex-xmr.disclosure.account_rules:
+  text: "माइनिंग से पहले अपने Kryptex खाते का ईमेल सत्यापित करें।"
+  source: "1990183a5b00"
+kryptex-xmr.rating.cons.0.text:
+  text: "Kryptex निष्क्रिय खातों को छह महीने में निलंबित और एक साल में हटा सकता है।"
+  source: "1a40d04b07ad"
+kryptex-xmr.rating.cons.1.text:
+  text: "Kryptex Pool, XMRig के 1% माइनर डेवलपर शुल्क के ऊपर 1% PPS+ शुल्क लेता है, और निकासी शुल्क तरीके के अनुसार बदलते हैं।"
+  source: "1fbb0e9f0863"
+kryptex-xmr.rating.cons.2.text:
+  text: "CPU माइनिंग में लगने वाली अतिरिक्त बिजली कमाए गए XMR से ज़्यादा महँगी पड़ सकती है।"
+  source: "b9e573d31feb"
+kryptex-xmr.rating.pros.0.text:
+  text: "XMRig ओपन सोर्स है और CashPilot एक पिन किया हुआ, साइन किया गया आधिकारिक रिलीज़ चलाता है।"
+  source: "988296f3388f"
+kryptex-xmr.rating.pros.1.text:
+  text: "माइनर हैश को Kryptex Pool के प्रकाशित एंडपॉइंट पर भेजता है और किसी और का ट्रैफ़िक आगे नहीं भेजता।"
+  source: "9f0da232d6c8"
 kryptex-quai.description:
   text: "एक NVIDIA GPU पर SRBMiner-Multi से Quai माइन करें। Kryptex Pool अभी Quai को Bitcoin में नहीं बदलता, इसलिए आप अपने Quai वॉलेट में माइन करते हैं और पूल वहीं भुगतान करता है।"
   source: "ab50cd0e5b11"
