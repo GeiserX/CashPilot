@@ -35,7 +35,7 @@ services:
     image: drumsergio/cashpilot-worker:3.2.1
     container_name: cashpilot-migrate
     user: "0:0"
-    entrypoint: ["sh", "-c", "rm -f /state/.done && python -m app.owner_migrate && touch /state/.done && exec sleep infinity"]
+    entrypoint: ["sh", "-c", "rm -f /state/.done && if [ ! -e /state/.imported ]; then cp -a /legacy-state/. /state/ && touch /state/.imported; fi && python -m app.owner_migrate && touch /state/.done && exec sleep infinity"]
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       # A volume, not a folder in the app's data: Runtipi makes that data
@@ -43,6 +43,12 @@ services:
       # CASHPILOT_COMPOSE_DIR is not set on Runtipi, so the in-app update,
       # whose Compose run would ask the proxy about this volume, is refused anyway.
       - cashpilot_migrate_state:/state
+      # Where 3.0.0 kept that state. The first run of this package copies it
+      # into the volume once, so a plan that 3.0.0 left unfinished still
+      # brings its stopped earners back. Read-only, and never read again after
+      # that copy: the volume is the state from then on. On a fresh install
+      # the folder is empty and the copy brings nothing.
+      - ${APP_DATA_DIR}/data/migrate:/legacy-state:ro
     network_mode: none
     restart: on-failure:3
     healthcheck:

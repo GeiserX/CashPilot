@@ -173,3 +173,21 @@ def test_the_migration_command_pulls_the_image():
     block = docs[docs.index("```sh", docs.index("Label what the old worker made")) :]
     block = block[: block.index("```", 5)]
     assert "app.owner_migrate" in block and "--pull always" in block
+
+
+def test_every_policy_instruction_names_the_one_fixed_policy_folder():
+    """The Policy field is editable, but every command uses one folder.
+
+    So the template, the guide and the worker's update steps all say to keep
+    the default. A changed folder would leave the proxy with no policy and an
+    update that looks applied while the proxy keeps the old one.
+    """
+    proxy = _load("cashpilot-socket-proxy.xml")
+    field = next(c for c in proxy.findall("Config") if c.get("Name") == "Policy")
+    assert field.get("Default") == orchestrator.UNRAID_POLICY_DIR
+    assert "Keep this default" in field.get("Description")
+    assert "Keep the Policy folder at that default" in proxy.findtext("Requires")
+    guide = " ".join((ROOT / "docs" / "app-stores.md").read_text().split())
+    assert f"Keep the proxy's **Policy** folder at its default, `{orchestrator.UNRAID_POLICY_DIR}`." in guide
+    fix = {"kind": "unraid", "release": "3.2.1", "command": "c", "recreate": "r", "promote": "p", "url": "u"}
+    assert f"default Policy folder, {orchestrator.UNRAID_POLICY_DIR}" in orchestrator.proxy_policy_fix_text(fix)

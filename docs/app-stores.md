@@ -20,9 +20,10 @@ the socket itself, that is root on the host.
 Search for **CashPilot** in the Apps tab and install three templates:
 `cashpilot` (the dashboard), `cashpilot-socket-proxy` and `cashpilot-worker`.
 
-The policy commands use the proxy's default **Policy** folder. If you changed
-it, replace `/mnt/user/appdata/cashpilot-socket-proxy` with your folder and
-keep the quotes around each path.
+Keep the proxy's **Policy** folder at its default,
+`/mnt/user/appdata/cashpilot-socket-proxy`. The commands below, the template's
+overview and the worker's update steps all use that folder. In another folder
+the proxy finds no policy and serves no socket.
 
 1. Write the proxy's policy from the Unraid terminal. The command is in the
    `cashpilot-socket-proxy` template's overview. It writes
