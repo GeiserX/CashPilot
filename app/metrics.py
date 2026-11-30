@@ -164,6 +164,16 @@ def _init_metrics():
         "Number of collectors the last run attempted",
         registry=_registry,
     )
+    _metrics["collection_timeouts_total"] = Counter(
+        "cashpilot_collection_timeouts_total",
+        "Total collection runs aborted by the overall run timeout",
+        registry=_registry,
+    )
+    _metrics["collection_lock_skips_total"] = Counter(
+        "cashpilot_collection_lock_skips_total",
+        "Total collection runs skipped because the collection lock was already held",
+        registry=_registry,
+    )
     # The alert channel needs its own telemetry, or its failure is silence:
     # a monitoring system whose delivery path is down sends nothing, and that
     # silence is indistinguishable from health (the Kuma lesson).
@@ -515,6 +525,20 @@ def record_collection_error(platform: str) -> None:
     if not METRICS_ENABLED or not _metrics:
         return
     _metrics["collection_errors_total"].labels(platform=platform).inc()
+
+
+def record_collection_timeout() -> None:
+    """Increment counter when a collection run hits the overall timeout."""
+    if not METRICS_ENABLED or not _metrics:
+        return
+    _metrics["collection_timeouts_total"].inc()
+
+
+def record_collection_lock_skip() -> None:
+    """Increment counter when a collection run is skipped because the lock is held."""
+    if not METRICS_ENABLED or not _metrics:
+        return
+    _metrics["collection_lock_skips_total"].inc()
 
 
 def record_notify_delivery(delivered: bool) -> None:

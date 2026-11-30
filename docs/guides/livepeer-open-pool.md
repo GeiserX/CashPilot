@@ -18,13 +18,17 @@ catalog because its architecture directly conflicts with CashPilot's security
 baseline:
 
 - **Direct Docker socket mount:** The Open Pool agent mounts
-  `/var/run/docker.sock` directly into its container. CashPilot's worker design
-  isolates Docker access behind a restricted socket proxy and never mounts
-  `docker.sock` into an earner container.
+  `/var/run/docker.sock` directly into its container. With the shipped Compose
+  files, CashPilot's worker reaches Docker through a restricted socket proxy.
+  [Direct-socket installs such as Unraid](../app-stores.md) give the worker
+  root access to the host. CashPilot keeps the socket out of managed earners
+  in both setups.
 - **Remote Compose execution:** The agent pulls and executes Docker Compose
   definitions signed by the pool operator. Allowing an external pool operator
-  to orchestrate arbitrary containers on the host bypasses CashPilot's pinned
-  image, capability-drop, and LAN-fence guarantees.
+  to orchestrate arbitrary containers on the host bypasses CashPilot's
+  capability drops and LAN fence. CashPilot Desktop pins service images by
+  digest. In the web app, pinning depends on the catalog or the image you
+  configure under Advanced.
 - **Operator-gated membership:** Each worker must be approved by the pool
   operator, and the pool's own terms note that the operator can ban a member
   for any reason.

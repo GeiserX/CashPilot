@@ -264,6 +264,13 @@
 #   provider does not say" is a legitimate and useful entry. Do NOT guess: an absent
 #   block is reported as undocumented, which is safer than a confident wrong answer.
 
+# incidents: (optional) notable security, payout, or policy incidents for this
+#   provider. Rendered on the service detail page and in docs/ratings.md when present.
+#   - date: "2026-04-15"           # quoted ISO YYYY-MM-DD date
+#     title: "Short incident title"
+#     source_url: "https://..."    # https:// link to primary or press report
+#     summary: "One or two plain-text sentences describing what happened."
+
 # mining: (required for deployable Mining entries) the fee charged by the miner
 #   dev_fee_percent: 1  (numeric, between 0 and 10)
 #   dev_fee_source: "https://..."  (source for the fee)

@@ -61,7 +61,7 @@ Turn CashPilot from a deployment tool into an earnings optimization platform. Al
   - [x] Per-service breakdown view with progress bars toward minimum payout
   - [ ] Total portfolio value over time
 - [x] **Manual claim buttons**: per-service payout with eligibility checking
-  - [x] Each service YAML defines a `cashout` section (method, dashboard_url, min_amount, currency); every catalog entry covered (<!-- n:catalogued -->66<!-- /n --> today)
+  - [x] Each service YAML defines a `cashout` section (method, dashboard_url, min_amount, currency); every catalog entry covered (<!-- n:catalogued -->70<!-- /n --> today)
   - [x] Breakdown table shows balance vs. threshold with progress bars
   - [x] Claim modal checks eligibility, shows balance/threshold, then redirects to service dashboard
   - [x] Supports different payout methods: redirect to external dashboard, API, or manual instructions

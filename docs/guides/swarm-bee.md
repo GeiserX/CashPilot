@@ -64,9 +64,11 @@ participate in redistribution rounds.
 Forward **TCP and UDP port `1634`** to the machine running Bee so peers can
 reach your node.
 
-Do **not** expose port `1633` to the internet. CashPilot binds `1633` to
-`127.0.0.1` only because the HTTP API can submit staking transactions and
-manage chequebook withdrawals.
+Keep port `1633` off the public internet. Bee listens on all interfaces
+inside the container so Docker can forward the port. CashPilot publishes it
+on host loopback (`127.0.0.1`). Other containers on the same Docker network
+can still reach the API, which controls staking and chequebook withdrawals.
+Keep untrusted containers off that network.
 
 ### 4. Deploy with CashPilot
 

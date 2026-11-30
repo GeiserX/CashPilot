@@ -105,6 +105,27 @@ payout:
   address_source: app
   notes: "Solana-only now, and the address is typed in AT WITHDRAWAL TIME rather than stored."
 
+disclosure:
+  sells: >-
+    Network monitoring probes. Your node runs website uptime checks, latency
+    measurements, and network quality probes for Bitping's customers.
+  third_party_traffic: >-
+    Yes. Your node sends HTTP, ping, and traceroute-style probes to target
+    hosts chosen by Bitping's customers, though it is not a general-purpose
+    exit proxy.
+  data_collected: >-
+    Your account email, persisted session credentials, IP address, and probe
+    results. Withdrawals require only a Solana address; the daemon is closed
+    source.
+  isp_risk: >-
+    Lower than full residential proxies, since traffic is bounded monitoring
+    probes rather than arbitrary browsing, but outbound probes still originate
+    from your IP. Both residential and VPS/datacenter IPs are accepted.
+  account_rules: >-
+    Servers and Docker containers are explicitly supported; no per-account or
+    per-IP limit is published. Earnings left unclaimed for more than 12 months
+    may be forfeited after 30 days' email notice.
+
 # Reminders before money is lost (services/_schema.yml obligations:, docs/reminders.md).
 obligations:
   - id: withdraw-before-12-month-forfeit

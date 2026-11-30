@@ -91,6 +91,25 @@ payout:
   model: internal
   notes: "Balance held by Repocket; withdrawn on request."
 
+disclosure:
+  sells: >-
+    Bandwidth. Repocket sells your unused internet capacity to its commercial
+    partners for proxy and data-collection use.
+  third_party_traffic: >-
+    Yes. Repocket and its partners route traffic through your connection, and
+    the terms do not name those partners or explain how they are vetted.
+  data_collected: >-
+    Your account email, API key, IP address, and bandwidth usage. Terms allow
+    requiring identity or account verification at any time for payouts; the
+    client is closed source.
+  isp_risk: >-
+    Real on home connections. Unidentified third-party traffic leaves through
+    your IP, which can violate consumer ISP terms or trigger IP blocks.
+  account_rules: >-
+    Max 5 devices and 5 active sessions per account; no per-IP limit is
+    published by the provider. Terms allow containers you own, and unpaid
+    balances on accounts dormant for 12 months may be forfeited.
+
 # Reminders before money is lost (services/_schema.yml obligations:, docs/reminders.md).
 obligations:
   - id: avoid-12-month-dormancy

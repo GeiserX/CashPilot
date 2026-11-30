@@ -68,9 +68,9 @@ file.
 
 - **Third-party traffic:** No in BEACON-only mode (outbound-only telemetry and
   reachability checks). Do not enable RELAY mode.
-- **Referral programme:** Blockcast docs do not publish an active referral rate
-  or official programme terms (`referral.program: false`). CashPilot links to
-  `https://app.blockcast.network` without a referral code.
+- **Referral programme:** The Blockcast signup form accepts a referral code.
+  The current programme terms are unverified. CashPilot links to
+  `https://app.blockcast.network` without a code.
 
 ## Sources
 

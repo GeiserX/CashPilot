@@ -26,9 +26,9 @@ account so you can cash out in BTC, USDT, or gift cards from $1.
    `auto`). CashPilot caps the container's thread count on both x86_64 and
    arm64.
 6. Deploy. CashPilot runs its pinned XMRig image against
-   `xmr.kryptex.network:7029` with `--user=<email>/<worker>` (Kryptex also
-   publishes a TLS port at `xmr.kryptex.network:8029`). Check **Pool Workers**
-   in your Kryptex account after the miner connects and submits shares.
+   `stratum+ssl://xmr.kryptex.network:8029` with `--user=<email>/<worker>`.
+   Check **Pool Workers** in your Kryptex account after the miner connects and
+   submits shares.
 
 Check your electricity costs before mining. If you rent the worker, check your
 hosting provider's mining policy first; providers such as Hetzner Cloud

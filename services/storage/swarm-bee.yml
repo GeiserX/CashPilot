@@ -64,8 +64,11 @@ docker:
       label: "HTTP API listen address"
       required: false
       secret: false
-      default: "127.0.0.1:1633"
-      description: "Keep bound to loopback (127.0.0.1:1633); the API controls staking and chequebook withdrawals."
+      default: ":1633"
+      description: >-
+        Listens on all container interfaces. The published port is restricted to
+        host loopback. Other containers on the same Docker network can reach
+        this API, which controls staking and chequebook withdrawals.
     - key: BEE_NAT_ADDR
       label: "Public NAT address (optional)"
       required: false
@@ -137,16 +140,14 @@ platforms: [docker, linux, macos]
 collector:
   type: manual
   notes: >-
-    Bee exposes a local HTTP API on 127.0.0.1:1633 (/wallet, /stake,
-    /chequebook/balance). No CashPilot collector yet.
+    Bee's HTTP API is published on host loopback at 127.0.0.1:1633
+    (/wallet, /stake, /chequebook/balance). No CashPilot collector yet.
 
 payout:
   model: minted
-  chain: gnosis
   notes: >-
-    Bee generates an encrypted Gnosis Chain keystore inside /home/bee/.bee on
-    first start. Back up both the keystore volume and BEE_PASSWORD. The 10 xBZZ
-    stake is non-refundable.
+    The node earns xBZZ on Gnosis Chain in storage redistribution rounds.
+    The 10 xBZZ stake is non-refundable.
 
 disclosure:
   sells: Disk space and bandwidth for Swarm's decentralized chunk store.

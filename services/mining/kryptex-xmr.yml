@@ -48,7 +48,7 @@ docker:
       default: auto
       pattern: 'auto|fast|light'
   command: >-
-    --url=xmr.kryptex.network:7029 --coin=XMR
+    --url=stratum+ssl://xmr.kryptex.network:8029 --coin=XMR
     --user=${KRYPTEX_EMAIL}/${WORKER_NAME} --pass=x --rig-id=${WORKER_NAME}
     --donate-level=1 --cpu-max-threads-hint=${CPU_PERCENT} --cpu-priority=0
     --randomx-mode=${RANDOMX_MODE} --randomx-wrmsr=-1 --randomx-no-numa --http-host=127.0.0.1
@@ -100,8 +100,8 @@ requirements:
 payment:
   methods: [crypto, giftcard]
   currency: XMR
-  crypto_token: XMR
-  minimum_payout: "0.01 XMR (or from $1 via Kryptex account)"
+  crypto_token: BTC
+  minimum_payout: 0.00001 BTC via Lightning (other methods vary)
   frequency: On request
 
 earnings:
@@ -117,12 +117,13 @@ earnings:
 cashout:
   method: redirect
   dashboard_url: https://www.kryptex.com/login
-  min_amount: 0.01
-  currency: XMR
+  min_amount: 0.00001
+  currency: BTC
   notes: >-
     When mining with your Kryptex email, rewards accrue in your Kryptex
-    account and can be withdrawn in BTC, USDT, or gift cards (fees and
-    minimums vary by method). Direct XMR pool payouts start at 0.01 XMR.
+    account. The BTC Lightning minimum is 0.00001 BTC. On-chain BTC, USDT,
+    and gift cards have their own fees and minimums. Direct XMR pool payouts
+    start at 0.01 XMR.
 
 payout:
   model: internal

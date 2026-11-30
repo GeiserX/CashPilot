@@ -16,9 +16,7 @@ short_description: Outbound-only DePIN beacon node (points only, self-managed; n
 
 referral:
   signup_url: "https://app.blockcast.network"
-  # Blockcast docs publish no active referral rate or programme terms.
-  # Informal referral links circulate for points/NFTs only.
-  program: false
+  # The signup form accepts referral codes. Current programme terms are unverified.
 
 docker:
   image: ""

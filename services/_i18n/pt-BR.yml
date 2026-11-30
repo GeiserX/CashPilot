@@ -2683,3 +2683,336 @@ xmrig.rating.pros.1.text:
 xmrig.rating.pros.2.text:
   text: "Você pode minerar com um endereço Monero público sem se identificar pelo nome."
   source: "752cbb728aac"
+kryptex-ravencoin.description:
+  text: "Minere Ravencoin com o SRBMiner-Multi em uma GPU NVIDIA. A Kryptex converte as recompensas em Bitcoin e mantém o saldo na sua conta até você solicitar um saque."
+  source: "aed70a2ef830"
+kryptex-ravencoin.short_description:
+  text: "Minere Ravencoin em uma GPU NVIDIA e receba crédito na conta em Bitcoin"
+  source: "09d3359cae26"
+kryptex-ravencoin.docker.env.KRYPTEX_EMAIL.label:
+  text: "E-mail da conta Kryptex"
+  source: "5859b93a0ff5"
+kryptex-ravencoin.docker.env.WORKER_NAME.label:
+  text: "Nome do worker"
+  source: "73f1a739a9a5"
+kryptex-ravencoin.docker.env.KRYPTEX_EMAIL.description:
+  text: "O e-mail verificado da sua conta Kryptex."
+  source: "3809c99ec5ff"
+kryptex-ravencoin.docker.env.WORKER_NAME.description:
+  text: "Dê a cada máquina um nome diferente na sua conta Kryptex."
+  source: "277ed1b0adb3"
+kryptex-ravencoin.docker.runtime_reason:
+  text: "O gVisor não consegue repassar a GPU para ele."
+  source: "302a2b5c988f"
+kryptex-ravencoin.payment.minimum_payout:
+  text: "0.00001 BTC via Lightning (outros métodos variam)"
+  source: "134616d8ae98"
+kryptex-ravencoin.payment.frequency:
+  text: "Sob solicitação"
+  source: "be820103712e"
+kryptex-ravencoin.cashout.notes:
+  text: "A Kryptex converte as recompensas de Ravencoin em BTC e mantém o saldo na sua conta. Solicite um saque na Kryptex. Cada método tem o seu próprio mínimo e a sua própria taxa. O mínimo para Bitcoin Lightning é 0.00001 BTC."
+  source: "587778878378"
+kryptex-ravencoin.payout.notes:
+  text: "A Kryptex mantém o Bitcoin convertido na sua conta até você sacar."
+  source: "662740464ed7"
+kryptex-ravencoin.referral.bonus.referrer:
+  text: "20% da receita do pool da Kryptex vinda dos usuários indicados"
+  source: "de0f80ea1cd2"
+kryptex-ravencoin.requirements.note:
+  text: "Linux amd64, uma GPU NVIDIA e o NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-ravencoin.requirements.hosting_note:
+  text: "Esta máquina informa uma conexão de hospedagem. Confira os termos do seu provedor antes de minerar. Alguns provedores, incluindo a Hetzner Cloud, proíbem isso. Confira o seu custo real de energia antes de confiar em uma estimativa de lucro."
+  source: "8896f33e3cc8"
+kryptex-ravencoin.mining.pool_fee_note:
+  text: "O SRBMiner-Multi cobra 0.85% de taxa de minerador no Kryptex Pool. A Kryptex informa uma taxa separada de 1% para o pool Ravencoin PPS+. As taxas de saque variam conforme o método."
+  source: "f4c4700fce17"
+kryptex-ravencoin.disclosure.sells:
+  text: "computação"
+  source: "b04a12f6483e"
+kryptex-ravencoin.disclosure.third_party_traffic:
+  text: "Não. O SRBMiner-Multi envia trabalho de mineração para o Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-ravencoin.disclosure.data_collected:
+  text: "A Kryptex vê o e-mail da sua conta, o nome do worker, o hashrate e o endereço IP."
+  source: "0a932e1163a6"
+kryptex-ravencoin.disclosure.isp_risk:
+  text: "Algumas redes e resolvedores de DNS bloqueiam conexões com pools de mineração."
+  source: "6e2ea365730d"
+kryptex-ravencoin.disclosure.account_rules:
+  text: "Verifique o e-mail da sua conta Kryptex antes de minerar para ela."
+  source: "1990183a5b00"
+kryptex-ravencoin.rating.cons.0.text:
+  text: "A Kryptex pode suspender contas inativas aos seis meses e excluí-las com um ano."
+  source: "1a40d04b07ad"
+kryptex-ravencoin.rating.cons.1.text:
+  text: "Os mínimos e as taxas de saque variam conforme o método."
+  source: "05d8f85527c7"
+kryptex-ravencoin.rating.cons.2.text:
+  text: "A Kryptex fica com 1% das recompensas de Ravencoin como taxa do pool."
+  source: "857378dfa282"
+kryptex-ravencoin.rating.cons.3.text:
+  text: "O SRBMiner-Multi fica com 0.85% do tempo de hash no Ravencoin como taxa de minerador."
+  source: "31e8d06e097f"
+kryptex-ravencoin.rating.cons.4.text:
+  text: "O minerador é de código fechado, então ninguém além do desenvolvedor pode auditar o que ele executa."
+  source: "b2aef0ab418e"
+kryptex-ravencoin.rating.cons.5.text:
+  text: "Alguns provedores de hospedagem proíbem a mineração de criptomoedas."
+  source: "75c328007375"
+kryptex-ravencoin.rating.pros.0.text:
+  text: "O minerador envia trabalho para o pool e não retransmite o tráfego de ninguém."
+  source: "148c3c69025e"
+kryptex-ravencoin.rating.pros.1.text:
+  text: "O SRBMiner-Multi usa um endpoint TLS publicado para enviar shares de Ravencoin ao Kryptex Pool."
+  source: "ce52ca150444"
+kryptex-ergo.description:
+  text: "Minere Ergo com o SRBMiner-Multi em uma GPU NVIDIA. A Kryptex converte as recompensas em Bitcoin e mantém o saldo na sua conta até você solicitar um saque."
+  source: "c7f13ec45d51"
+kryptex-ergo.short_description:
+  text: "Minere Ergo em uma GPU NVIDIA e receba crédito na conta em Bitcoin"
+  source: "2b692992d0f5"
+kryptex-ergo.docker.env.KRYPTEX_EMAIL.label:
+  text: "E-mail da conta Kryptex"
+  source: "5859b93a0ff5"
+kryptex-ergo.docker.env.WORKER_NAME.label:
+  text: "Nome do worker"
+  source: "73f1a739a9a5"
+kryptex-ergo.docker.env.KRYPTEX_EMAIL.description:
+  text: "O e-mail verificado da sua conta Kryptex."
+  source: "3809c99ec5ff"
+kryptex-ergo.docker.env.WORKER_NAME.description:
+  text: "Dê a cada máquina um nome diferente na sua conta Kryptex."
+  source: "277ed1b0adb3"
+kryptex-ergo.docker.runtime_reason:
+  text: "O gVisor não consegue repassar a GPU para ele."
+  source: "302a2b5c988f"
+kryptex-ergo.payment.minimum_payout:
+  text: "0.00001 BTC via Lightning (outros métodos variam)"
+  source: "134616d8ae98"
+kryptex-ergo.payment.frequency:
+  text: "Sob solicitação"
+  source: "be820103712e"
+kryptex-ergo.cashout.notes:
+  text: "A Kryptex converte as recompensas de Ergo em BTC e mantém o saldo na sua conta. Solicite um saque na Kryptex. Cada método tem o seu próprio mínimo e a sua própria taxa. O mínimo para Bitcoin Lightning é 0.00001 BTC."
+  source: "42954bde4884"
+kryptex-ergo.payout.notes:
+  text: "A Kryptex mantém o Bitcoin convertido na sua conta até você sacar."
+  source: "662740464ed7"
+kryptex-ergo.referral.bonus.referrer:
+  text: "20% da receita do pool da Kryptex vinda dos usuários indicados"
+  source: "de0f80ea1cd2"
+kryptex-ergo.requirements.note:
+  text: "Linux amd64, uma GPU NVIDIA e o NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-ergo.requirements.hosting_note:
+  text: "Esta máquina informa uma conexão de hospedagem. Confira os termos do seu provedor antes de minerar. Alguns provedores, incluindo a Hetzner Cloud, proíbem isso. Confira o seu custo real de energia antes de confiar em uma estimativa de lucro."
+  source: "8896f33e3cc8"
+kryptex-ergo.mining.pool_fee_note:
+  text: "O SRBMiner-Multi cobra 1% de taxa de minerador no Kryptex Pool. A Kryptex informa uma taxa separada de 1% para o pool Ergo PPS+. As taxas de saque variam conforme o método."
+  source: "2a7fe44a6e3e"
+kryptex-ergo.disclosure.sells:
+  text: "computação"
+  source: "b04a12f6483e"
+kryptex-ergo.disclosure.third_party_traffic:
+  text: "Não. O SRBMiner-Multi envia trabalho de mineração para o Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-ergo.disclosure.data_collected:
+  text: "A Kryptex vê o e-mail da sua conta, o nome do worker, o hashrate e o endereço IP."
+  source: "0a932e1163a6"
+kryptex-ergo.disclosure.isp_risk:
+  text: "Algumas redes e resolvedores de DNS bloqueiam conexões com pools de mineração."
+  source: "6e2ea365730d"
+kryptex-ergo.disclosure.account_rules:
+  text: "Verifique o e-mail da sua conta Kryptex antes de minerar para ela."
+  source: "1990183a5b00"
+kryptex-ergo.rating.cons.0.text:
+  text: "A Kryptex pode suspender contas inativas aos seis meses e excluí-las com um ano."
+  source: "1a40d04b07ad"
+kryptex-ergo.rating.cons.1.text:
+  text: "Os mínimos e as taxas de saque variam conforme o método."
+  source: "05d8f85527c7"
+kryptex-ergo.rating.cons.2.text:
+  text: "A Kryptex fica com 1% das recompensas de Ergo como taxa do pool."
+  source: "aa02a55aa7ac"
+kryptex-ergo.rating.cons.3.text:
+  text: "O SRBMiner-Multi fica com 1% do tempo de hash no Ergo como taxa de minerador."
+  source: "e0d15b5c46dc"
+kryptex-ergo.rating.cons.4.text:
+  text: "O minerador é de código fechado, então ninguém além do desenvolvedor pode auditar o que ele executa."
+  source: "b2aef0ab418e"
+kryptex-ergo.rating.cons.5.text:
+  text: "Alguns provedores de hospedagem proíbem a mineração de criptomoedas."
+  source: "75c328007375"
+kryptex-ergo.rating.pros.0.text:
+  text: "O minerador envia trabalho para o pool e não retransmite o tráfego de ninguém."
+  source: "148c3c69025e"
+kryptex-ergo.rating.pros.1.text:
+  text: "O SRBMiner-Multi usa um endpoint TLS publicado para enviar shares de Ergo ao Kryptex Pool."
+  source: "cb618f34e2c6"
+kryptex-xelis.description:
+  text: "Minere Xelis com o SRBMiner-Multi em uma GPU NVIDIA. A Kryptex converte as recompensas em Bitcoin e mantém o saldo na sua conta até você solicitar um saque."
+  source: "2a4989eb721b"
+kryptex-xelis.short_description:
+  text: "Minere Xelis em uma GPU NVIDIA e receba crédito na conta em Bitcoin"
+  source: "81a212d8759e"
+kryptex-xelis.docker.env.KRYPTEX_EMAIL.label:
+  text: "E-mail da conta Kryptex"
+  source: "5859b93a0ff5"
+kryptex-xelis.docker.env.WORKER_NAME.label:
+  text: "Nome do worker"
+  source: "73f1a739a9a5"
+kryptex-xelis.docker.env.KRYPTEX_EMAIL.description:
+  text: "O e-mail verificado da sua conta Kryptex."
+  source: "3809c99ec5ff"
+kryptex-xelis.docker.env.WORKER_NAME.description:
+  text: "Dê a cada máquina um nome diferente na sua conta Kryptex."
+  source: "277ed1b0adb3"
+kryptex-xelis.docker.runtime_reason:
+  text: "O gVisor não consegue repassar a GPU para ele."
+  source: "302a2b5c988f"
+kryptex-xelis.payment.minimum_payout:
+  text: "0.00001 BTC via Lightning (outros métodos variam)"
+  source: "134616d8ae98"
+kryptex-xelis.payment.frequency:
+  text: "Sob solicitação"
+  source: "be820103712e"
+kryptex-xelis.cashout.notes:
+  text: "A Kryptex converte as recompensas de Xelis em BTC e mantém o saldo na sua conta. Solicite um saque na Kryptex. Cada método tem o seu próprio mínimo e a sua própria taxa. O mínimo para Bitcoin Lightning é 0.00001 BTC."
+  source: "81501f8ec9b8"
+kryptex-xelis.payout.notes:
+  text: "A Kryptex mantém o Bitcoin convertido na sua conta até você sacar."
+  source: "662740464ed7"
+kryptex-xelis.referral.bonus.referrer:
+  text: "20% da receita do pool da Kryptex vinda dos usuários indicados"
+  source: "de0f80ea1cd2"
+kryptex-xelis.requirements.note:
+  text: "Linux amd64, uma GPU NVIDIA e o NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-xelis.requirements.hosting_note:
+  text: "Esta máquina informa uma conexão de hospedagem. Confira os termos do seu provedor antes de minerar. Alguns provedores, incluindo a Hetzner Cloud, proíbem isso. Confira o seu custo real de energia antes de confiar em uma estimativa de lucro."
+  source: "8896f33e3cc8"
+kryptex-xelis.mining.pool_fee_note:
+  text: "O SRBMiner-Multi cobra 1.5% de taxa de minerador no Kryptex Pool. A Kryptex informa uma taxa separada de 1% para o pool Xelis PROP. As taxas de saque variam conforme o método."
+  source: "27137117931e"
+kryptex-xelis.disclosure.sells:
+  text: "computação"
+  source: "b04a12f6483e"
+kryptex-xelis.disclosure.third_party_traffic:
+  text: "Não. O SRBMiner-Multi envia trabalho de mineração para o Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-xelis.disclosure.data_collected:
+  text: "A Kryptex vê o e-mail da sua conta, o nome do worker, o hashrate e o endereço IP."
+  source: "0a932e1163a6"
+kryptex-xelis.disclosure.isp_risk:
+  text: "Algumas redes e resolvedores de DNS bloqueiam conexões com pools de mineração."
+  source: "6e2ea365730d"
+kryptex-xelis.disclosure.account_rules:
+  text: "Verifique o e-mail da sua conta Kryptex antes de minerar para ela."
+  source: "1990183a5b00"
+kryptex-xelis.rating.cons.0.text:
+  text: "A Kryptex pode suspender contas inativas aos seis meses e excluí-las com um ano."
+  source: "1a40d04b07ad"
+kryptex-xelis.rating.cons.1.text:
+  text: "Os mínimos e as taxas de saque variam conforme o método."
+  source: "05d8f85527c7"
+kryptex-xelis.rating.cons.2.text:
+  text: "A Kryptex fica com 1% das recompensas de Xelis como taxa do pool."
+  source: "799081c0bca8"
+kryptex-xelis.rating.cons.3.text:
+  text: "O SRBMiner-Multi fica com 1.5% do tempo de hash no Xelis como taxa de minerador."
+  source: "171b999e0a89"
+kryptex-xelis.rating.cons.4.text:
+  text: "O minerador é de código fechado, então ninguém além do desenvolvedor pode auditar o que ele executa."
+  source: "b2aef0ab418e"
+kryptex-xelis.rating.cons.5.text:
+  text: "Alguns provedores de hospedagem proíbem a mineração de criptomoedas."
+  source: "75c328007375"
+kryptex-xelis.rating.pros.0.text:
+  text: "O minerador envia trabalho para o pool e não retransmite o tráfego de ninguém."
+  source: "148c3c69025e"
+kryptex-xelis.rating.pros.1.text:
+  text: "O SRBMiner-Multi usa um endpoint TLS publicado para enviar shares de Xelis ao Kryptex Pool."
+  source: "c9aebb425a50"
+kryptex-quai.description:
+  text: "Minere Quai com o SRBMiner-Multi em uma GPU NVIDIA. A Kryptex Pool ainda não converte Quai em Bitcoin, então você minera para a sua própria carteira Quai e o pool paga nela."
+  source: "ab50cd0e5b11"
+kryptex-quai.short_description:
+  text: "Minere Quai em uma GPU NVIDIA, com pagamento na sua carteira Quai"
+  source: "2f0f0e5d77ce"
+kryptex-quai.docker.env.WALLET.label:
+  text: "Endereço Quai"
+  source: "919c369486d7"
+kryptex-quai.docker.env.WORKER_NAME.label:
+  text: "Nome do worker"
+  source: "73f1a739a9a5"
+kryptex-quai.docker.env.WALLET.description:
+  text: "Your public Quai address on shard Cyprus-1. It starts with 0x00, then a digit from 0 to 7. The check covers only the format and shard. Copy the address from your Quai wallet (Pelagus or Koala) on Quai mainnet; an Ethereum address can look the same and would lose the payouts. Kryptex does not pay to Qi addresses or addresses on other shards."
+  source: "000000000000"
+kryptex-quai.docker.runtime_reason:
+  text: "O gVisor não consegue repassar a GPU para ele."
+  source: "302a2b5c988f"
+kryptex-quai.payment.minimum_payout:
+  text: "100 QUAI"
+  source: "82fc9faed300"
+kryptex-quai.payment.frequency:
+  text: "Quando o limite do pool é atingido"
+  source: "6c6d28b5c7e0"
+kryptex-quai.cashout.notes:
+  text: "A Kryptex paga no seu endereço Quai quando o saldo chega a 100 QUAI. Os blocos de Quai levam cerca de duas semanas para confirmar, e o pool paga apenas moedas confirmadas."
+  source: "7315c59a8702"
+kryptex-quai.referral.bonus.referrer:
+  text: "20% da receita do pool da Kryptex vinda dos usuários indicados"
+  source: "de0f80ea1cd2"
+kryptex-quai.requirements.note:
+  text: "Linux amd64, uma GPU NVIDIA e o NVIDIA Container Toolkit"
+  source: "97ce03b75cdb"
+kryptex-quai.requirements.hosting_note:
+  text: "Esta máquina informa uma conexão de hospedagem. Confira os termos do seu provedor antes de minerar. Alguns provedores, incluindo a Hetzner Cloud, proíbem isso. Confira o seu custo real de energia antes de confiar em uma estimativa de lucro."
+  source: "8896f33e3cc8"
+kryptex-quai.mining.pool_fee_note:
+  text: "O SRBMiner-Multi cobra uma taxa de minerador de 0.85% na Kryptex Pool. A Kryptex informa à parte uma taxa de pool Quai PROP de 1%. Ela paga a partir de 100 QUAI."
+  source: "47394256cab4"
+kryptex-quai.disclosure.sells:
+  text: "computação"
+  source: "b04a12f6483e"
+kryptex-quai.disclosure.third_party_traffic:
+  text: "Não. O SRBMiner-Multi envia trabalho de mineração para o Kryptex Pool."
+  source: "caefaf3bd998"
+kryptex-quai.disclosure.data_collected:
+  text: "A Kryptex vê o seu endereço Quai, o nome do worker, o hashrate e o endereço IP. A primeira inicialização baixa o minerador do GitHub."
+  source: "377f9d0ece5b"
+kryptex-quai.disclosure.isp_risk:
+  text: "Algumas redes e resolvedores de DNS bloqueiam conexões com pools de mineração."
+  source: "6e2ea365730d"
+kryptex-quai.disclosure.account_rules:
+  text: "Você minera para um endereço Quai público. Não é preciso ter conta na Kryptex."
+  source: "876a01d49b00"
+kryptex-quai.rating.cons.0.text:
+  text: "A Kryptex ainda não converte Quai em Bitcoin, então você precisa de uma carteira Quai."
+  source: "4661b65a1d00"
+kryptex-quai.rating.cons.1.text:
+  text: "Os blocos de Quai levam cerca de duas semanas para confirmar, e a Kryptex paga apenas moedas confirmadas."
+  source: "24e2c05d46d1"
+kryptex-quai.rating.cons.2.text:
+  text: "A Kryptex fica com 1% das recompensas de Quai como taxa do pool."
+  source: "7b870dc66806"
+kryptex-quai.rating.cons.3.text:
+  text: "O SRBMiner-Multi fica com 0.85% do tempo de hash no Quai como taxa de minerador."
+  source: "dc93579a4936"
+kryptex-quai.rating.cons.4.text:
+  text: "O minerador é de código fechado, então ninguém além do desenvolvedor pode auditar o que ele executa."
+  source: "b2aef0ab418e"
+kryptex-quai.rating.cons.5.text:
+  text: "Alguns provedores de hospedagem proíbem a mineração de criptomoedas."
+  source: "75c328007375"
+kryptex-quai.rating.pros.0.text:
+  text: "O minerador envia trabalho para o pool e não retransmite o tráfego de ninguém."
+  source: "148c3c69025e"
+kryptex-quai.rating.pros.1.text:
+  text: "O SRBMiner-Multi usa um endpoint TLS publicado para enviar shares de Quai ao Kryptex Pool."
+  source: "11b7372a7a29"
+kryptex-quai.rating.pros.2.text:
+  text: "Você pode minerar Quai na Kryptex Pool com um endereço público e sem conta."
+  source: "1ab16d0737e0"
