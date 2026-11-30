@@ -10647,6 +10647,14 @@
     "text": "Un contenedor llamado {name} que CashPilot no creó tiene el nombre que necesita el túnel nuevo.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.start_not_durable": {
+    "text": "{name} se inició, pero el inicio podría no sobrevivir a un corte de energía. {error}. Vuelve a iniciarlo cuando el disco esté sano.",
+    "source": "915ccd75883c"
+  },
+  "reason.tunnel.stop_not_durable": {
+    "text": "{name} se detuvo, pero la detención podría no sobrevivir a un corte de energía. {error}. Vuelve a detenerlo cuando el disco esté sano.",
+    "source": "20bf152393b6"
+  },
   "reminders.tax.closed": {
     "text": "Descarga la exportación de ingresos de {year} para tus impuestos antes del 1 de febrero. Después, CashPilot empieza a borrar las primeras lecturas de {year}.",
     "source": "a002e412c5a1"

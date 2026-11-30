@@ -581,6 +581,38 @@ class TestCap:
         assert "a stopped, but maybe not" in caplog.text
         main._drop_proxy_cap_bell(1)
 
+    def test_a_stop_warning_with_its_key_reads_in_the_readers_language(self):
+        """The worker's power-cut warning carries its message key (warning_wire), so the answer the owner's
+        browser gets words it in the reader's language; an older worker's plain warning passes through."""
+        import contextvars
+
+        from app import i18n
+
+        proxy = {"id": 1, "definition": {"name": "P"}, "state": {}}
+        warning = i18n.Reason("reason.tunnel.stop_not_durable", name="a", error="EIO")
+        answer = {
+            "status": "stopped",
+            "was_running": True,
+            "durable": False,
+            "warning": str(warning),
+            "warning_wire": i18n.wire(warning),
+        }
+        with (
+            patch.object(main.database, "get_proxy", new_callable=AsyncMock, return_value=proxy),
+            patch.object(main.database, "set_proxied_copy_capped", new_callable=AsyncMock),
+            patch.object(main, "_proxy_worker_call", AsyncMock(return_value=dict(answer))),
+        ):
+
+            def run():
+                i18n.use("es")
+                return asyncio.run(main._proxied_command(1, 7, "a", "stop"))
+
+            out = contextvars.Context().run(run)
+        assert out["warning"] == (
+            "a se detuvo, pero la detención podría no sobrevivir a un corte de energía. "
+            "EIO. Vuelve a detenerlo cuando el disco esté sano."
+        )
+
     def test_a_cap_lifted_while_the_stop_ran_starts_the_copy_again(self):
         proxy = {"id": 1, "definition": dict(CAPPED), "state": {"capped_at": "x", "cap_reason": "r"}}
         lifted = {**proxy, "state": {}}

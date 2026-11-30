@@ -10647,6 +10647,14 @@
     "text": "CashPilot が作成していない {name} という名前のコンテナが、新しいトンネルに必要な名前を使っています。",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.start_not_durable": {
+    "text": "{name} は開始されましたが、開始の記録は停電に耐えられない可能性があります。{error}。ディスクが正常になったら再度開始してください。",
+    "source": "915ccd75883c"
+  },
+  "reason.tunnel.stop_not_durable": {
+    "text": "{name} は停止しましたが、停止の記録は停電に耐えられない可能性があります。{error}。ディスクが正常になったら再度停止してください。",
+    "source": "20bf152393b6"
+  },
   "reminders.tax.closed": {
     "text": "2 月 1 日までに、税務用に {year} 年の収入エクスポートをダウンロードしてください。それ以降、CashPilot は {year} 年の最初の読み取り値から削除し始めます。",
     "source": "a002e412c5a1"

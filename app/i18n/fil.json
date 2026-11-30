@@ -10647,6 +10647,14 @@
     "text": "Hawak ng isang container na nagngangalang {name}, na hindi ginawa ng CashPilot, ang pangalang kailangan ng bagong tunnel.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.start_not_durable": {
+    "text": "Naisimulan ang {name}, pero maaaring hindi mabuhay ang pagsisimula sa isang pagkawala ng kuryente. {error}. Simulan muli kapag maayos na ang disk.",
+    "source": "915ccd75883c"
+  },
+  "reason.tunnel.stop_not_durable": {
+    "text": "Napatigil ang {name}, pero maaaring hindi mabuhay ang pagtigil sa isang pagkawala ng kuryente. {error}. Patigilin muli kapag maayos na ang disk.",
+    "source": "20bf152393b6"
+  },
   "reminders.tax.closed": {
     "text": "I-download ang {year} income export mo para sa iyong buwis bago ang 1 Pebrero. Pagkatapos noon, sisimulan ng CashPilot na burahin ang mga unang reading ng {year}.",
     "source": "a002e412c5a1"

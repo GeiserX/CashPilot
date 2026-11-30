@@ -10647,6 +10647,14 @@
     "text": "一个名为 {name}、并非由 CashPilot 创建的容器占用了新隧道所需的名称。",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.start_not_durable": {
+    "text": "{name} 已启动,但此次启动可能无法在断电后保留。{error}。磁盘恢复正常后请再次启动。",
+    "source": "915ccd75883c"
+  },
+  "reason.tunnel.stop_not_durable": {
+    "text": "{name} 已停止,但此次停止可能无法在断电后保留。{error}。磁盘恢复正常后请再次停止。",
+    "source": "20bf152393b6"
+  },
   "reminders.tax.closed": {
     "text": "请在 2 月 1 日之前下载你的 {year} 年收入导出文件以用于报税。此后，CashPilot 将开始删除 {year} 年最早的读数。",
     "source": "a002e412c5a1"

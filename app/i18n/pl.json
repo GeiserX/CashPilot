@@ -10647,6 +10647,14 @@
     "text": "Kontener o nazwie {name}, którego CashPilot nie utworzył, zajmuje nazwę potrzebną nowemu tunelowi.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.start_not_durable": {
+    "text": "{name} został uruchomiony, ale uruchomienie może nie przetrwać odcięcia prądu. {error}. Uruchom go ponownie, gdy dysk będzie sprawny.",
+    "source": "915ccd75883c"
+  },
+  "reason.tunnel.stop_not_durable": {
+    "text": "{name} został zatrzymany, ale zatrzymanie może nie przetrwać odcięcia prądu. {error}. Zatrzymaj go ponownie, gdy dysk będzie sprawny.",
+    "source": "20bf152393b6"
+  },
   "reminders.tax.closed": {
     "text": "Przed 1 lutego pobierz eksport dochodów za {year} do rozliczenia podatkowego. Potem CashPilot zacznie usuwać pierwsze odczyty z roku {year}.",
     "source": "a002e412c5a1"

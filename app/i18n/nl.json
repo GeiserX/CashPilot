@@ -10647,6 +10647,14 @@
     "text": "Een container met de naam {name} die CashPilot niet heeft aangemaakt, gebruikt de naam die de nieuwe tunnel nodig heeft.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.start_not_durable": {
+    "text": "{name} is gestart, maar de start overleeft een stroomstoring mogelijk niet. {error}. Start de dienst opnieuw zodra de schijf weer gezond is.",
+    "source": "915ccd75883c"
+  },
+  "reason.tunnel.stop_not_durable": {
+    "text": "{name} is gestopt, maar de stop overleeft een stroomstoring mogelijk niet. {error}. Stop de dienst opnieuw zodra de schijf weer gezond is.",
+    "source": "20bf152393b6"
+  },
   "reminders.tax.closed": {
     "text": "Download vóór 1 februari je inkomstenexport van {year} voor je belastingen. Daarna begint CashPilot de eerste metingen van {year} te verwijderen.",
     "source": "a002e412c5a1"
