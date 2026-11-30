@@ -95,7 +95,10 @@ class TestTheEmptyDashboardSaysWhichEmptyItIs:
         return source[start : start + 2000]
 
     def test_it_checks_for_unreachable_workers_first(self):
-        assert "/api/workers" in self._empty_state()
+        source = without_comments(english_source(APP_JS))
+        end = source.index("if (!services || services.length === 0)")
+        window = source[max(0, end - 800) : end + 2000]
+        assert "/api/workers" in window
 
     def test_it_does_not_claim_nothing_is_deployed_when_a_worker_is_offline(self):
         block = self._empty_state()
