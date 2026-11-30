@@ -5296,8 +5296,8 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
-    "text": "La policy del proxy del socket è più vecchia di quella che serve a questo worker ({release}), quindi alcune chiamate Docker possono essere rifiutate. Un aggiornamento dell'immagine non la cambia mai: si trova in un file sull'host. Esegui il primo comando, leggi cosa mostra il secondo, poi esegui il terzo. Poi inserisci l'impronta stampata dal primo comando nel campo Proxy policy fingerprint del worker e applica. Dal terminale di Unraid:",
-    "source": "5fd884335e41"
+    "text": "La policy del proxy del socket è più vecchia di quella richiesta da questo worker ({release}), quindi alcune chiamate Docker potrebbero essere rifiutate. Esegui ogni blocco separatamente nel terminale di Unraid. Se il primo comando fallisce, fermati. Controlla il diff del secondo comando prima di eseguire il terzo. Quando il terzo comando riesce, inserisci l'impronta del primo comando nel campo Proxy policy fingerprint del worker e applica.",
+    "source": "a394441e9a0e"
   },
   "app.update.pull_patches": {
     "text": "Scarica le patch più recenti",

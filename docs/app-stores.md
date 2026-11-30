@@ -63,6 +63,11 @@ Community Applications never changes an installed container. To move it:
    ```
 
    It keeps a copy of each volume it moves as `<volume>-pre-isolation`.
+   Check that it succeeded: `echo $?` right after it must print `0`. If it
+   prints anything else, read the command's output, fix the cause and run the
+   same command again. Each step is recorded in the `cashpilot-migrate`
+   folder, so a rerun finishes what the failed run started. Do not install
+   the proxy until the command exits with `0`.
 3. Install `cashpilot-socket-proxy` as above.
 4. Edit `cashpilot-worker`: remove the **Docker Socket** path, and add the
    **Filtered socket** path, `DOCKER_HOST`, the fingerprint and the

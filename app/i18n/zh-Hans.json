@@ -5296,8 +5296,8 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
-    "text": "套接字代理的策略比此 worker（{release}）所需的旧，因此部分 Docker 调用可能被拒绝。镜像更新从不改变它：它保存在主机上的一个文件中。运行第一条命令，阅读第二条命令显示的内容，然后运行第三条。之后把第一条命令打印的指纹填入 worker 的 Proxy policy fingerprint 字段并应用。在 Unraid 终端中：",
-    "source": "5fd884335e41"
+    "text": "套接字代理的策略比此 worker({release})所需的旧，因此部分 Docker 调用可能会被拒绝。请在 Unraid 终端中分别运行每个代码块。如果第一条命令失败，请停止。运行第三条命令之前，先检查第二条命令显示的 diff。第三条命令成功后，将第一条命令输出的指纹填入 worker 的 Proxy policy fingerprint 字段并应用。",
+    "source": "a394441e9a0e"
   },
   "app.update.pull_patches": {
     "text": "拉取最新补丁",

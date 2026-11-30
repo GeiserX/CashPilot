@@ -5296,8 +5296,8 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
-    "text": "Die Richtlinie des Socket-Proxys ist älter, als dieser Worker ({release}) sie braucht, daher können einige Docker-Aufrufe abgelehnt werden. Ein Image-Update ändert sie nie: Sie liegt in einer Datei auf dem Host. Führe den ersten Befehl aus, lies, was der zweite zeigt, und führe dann den dritten aus. Trage danach den Fingerabdruck, den der erste Befehl ausgegeben hat, im Feld Proxy policy fingerprint des Workers ein und übernimm die Änderung. Im Unraid-Terminal:",
-    "source": "5fd884335e41"
+    "text": "Die Richtlinie des Socket-Proxys ist älter, als dieser Worker ({release}) sie braucht, daher können einige Docker-Aufrufe abgelehnt werden. Führe jeden Block einzeln im Unraid-Terminal aus. Wenn der erste Befehl fehlschlägt, hör auf. Prüfe den Diff des zweiten Befehls, bevor du den dritten ausführst. Wenn der dritte Befehl erfolgreich war, trage den Fingerabdruck aus dem ersten Befehl im Feld Proxy policy fingerprint des Workers ein und übernimm die Änderung.",
+    "source": "a394441e9a0e"
   },
   "app.update.pull_patches": {
     "text": "Neueste Patches laden",

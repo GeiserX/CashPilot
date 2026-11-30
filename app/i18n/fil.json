@@ -5296,8 +5296,8 @@
     "source": "b2ee26fdf77a"
   },
   "app.update.proxy_policy_unraid": {
-    "text": "Mas luma ang patakaran ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang tawag sa Docker. Hindi ito binabago ng pag-update ng image: nasa isang file ito sa host. Patakbuhin ang unang command, basahin ang ipinapakita ng ikalawa, saka patakbuhin ang ikatlo. Pagkatapos, ilagay ang fingerprint na inilabas ng unang command sa field na Proxy policy fingerprint ng worker at i-apply. Mula sa terminal ng Unraid:",
-    "source": "5fd884335e41"
+    "text": "Mas luma ang policy ng socket proxy kaysa sa kailangan ng worker na ito ({release}), kaya maaaring tanggihan ang ilang tawag sa Docker. Patakbuhin nang hiwalay ang bawat block sa Unraid terminal. Kung pumalya ang unang command, huminto. Suriin ang diff mula sa ikalawang command bago patakbuhin ang ikatlo. Kapag nagtagumpay ang ikatlong command, ilagay ang fingerprint mula sa unang command sa field na Proxy policy fingerprint ng worker at i-apply.",
+    "source": "a394441e9a0e"
   },
   "app.update.pull_patches": {
     "text": "Kunin ang pinakabagong mga patch",
