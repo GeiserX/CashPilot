@@ -1,5 +1,5 @@
 ---
-source_hash: 9cc01d773a54
+source_hash: d4716a4f2307
 ---
 # Servicios descontinuados y rotos { #discontinued-and-broken-services }
 
@@ -18,4 +18,15 @@ Servicios que evaluamos pero que ya no están en el catálogo porque murieron, e
 | GagaNode | Muerto | El dominio está aparcado y el panel ya no responde | nov. 2026 |
 | BlockMesh (Perceptron) | Retirado | Cambió de marca, exige el modo de desarrollador del navegador, poco fiable | mar. 2026 |
 | Filecoin | No viable | Solo para empresas (mínimo 10 TiB, exige infraestructura de centro de datos) | mar. 2026 |
-| AntGain | Muerto | El canal de Telegram no está disponible | mar. 2026 |
+| AntGain | No incluido (activo) | Activo, con la imagen oficial `pinors/antgain-cli`; se mantiene fuera del catálogo hasta verificar las condiciones del referido y confirmar los pagos | nov. 2026 |
+| Bearshare | Muerto | `bearshare.app` muestra una página de verificación WHOIS de Namecheap; la imagen no se actualiza desde sep. 2024 | nov. 2026 |
+| Nockpool | Cerrado | Cerrado según el sitio oficial ("NockPool is closed") | nov. 2026 |
+| ProHashing | Clausurado | El pool de minería se clausuró según el sitio oficial ("PROHASHING is now shutdown") | nov. 2026 |
+
+## Servicios rechazados { #refused-services }
+
+Servicios que la política de seguridad y monetización de CashPilot rechaza expresamente (por ejemplo, los modelos de monetización del ancho de banda solo mediante SDK).
+
+| Servicio | Estado | Motivo | Última comprobación |
+|---------|--------|--------|:------------:|
+| Cash Raven (Rayobyte) | Rechazado | Modelo de monetización solo mediante SDK, que CashPilot rechaza por diseño | nov. 2026 |

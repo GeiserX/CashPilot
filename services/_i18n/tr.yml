@@ -770,92 +770,92 @@ honeygain.rating.pros.2.text:
   text: "Honeygain'in basın sayfasına göre şirket 2019'da kuruldu."
   source: "a3bfbdb33f54"
 idlepay.description:
-  text: "Not verified yet: we have found no independent proof that IdlePay pays out, the company is young (its domain dates from May 2025), and it also sells proxies and an app SDK. CashPilot runs only the bandwidth client. IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand.\n"
-  source: "000000000000"
+  text: "Henüz doğrulanmadı: IdlePay'in ödeme yaptığına dair bağımsız bir kanıt bulamadık, şirket yeni (alan adı Mayıs 2025 tarihli) ve ayrıca proxy'ler ile bir uygulama SDK'sı satıyor. CashPilot yalnızca bant genişliği istemcisini çalıştırır. IdlePay, bağlantınızın taşıdığı bant genişliği için GB başına sabit bir ücret öder: ev bağlantısında $0.10/GB, veri merkezi veya VPS adresinde $0.05/GB. Resmi Docker imajı bir kayıt anahtarıyla kendini hesabınıza bağlar ve oturum bilgisini bir birimde (volume) tutar. Hesabın tamamında herkese açık IP başına yalnızca bir bağlantı kazanç sağlar. Ödemeler $10'dan itibaren USDT cinsindendir ve her biri elle incelenip gönderilir.\n"
+  source: "687e81693c85"
 idlepay.short_description:
-  text: "Not verified yet. Bandwidth sharing - fixed per-GB rate, USDT payouts"
-  source: "000000000000"
+  text: "Henüz doğrulanmadı. Bant genişliği paylaşımı - GB başına sabit ücret, USDT ödemeleri"
+  source: "f214ea4900eb"
 idlepay.docker.env.IDLEPAY_KEY.label:
-  text: "Enrollment key"
-  source: "000000000000"
+  text: "Kayıt anahtarı"
+  source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Sign in at <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (confirm your email first), fill in <b>Enrollment keys</b> and click Create. The key starts with <code>ipk_</code> and is shown only once. One key can link several machines; each container uses one of its uses. The key is read only on the first start, and the sign-in stays on the volume after that. Need an account? Sign up with <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "000000000000"
+  text: "<a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> adresinde oturum açın (önce e-postanızı onaylayın), <b>Enrollment keys</b> alanını doldurun ve Create'e tıklayın. Anahtar <code>ipk_</code> ile başlar ve yalnızca bir kez gösterilir. Bir anahtar birden fazla makineyi bağlayabilir; her konteyner anahtarın kullanım haklarından birini kullanır. Anahtar yalnızca ilk başlatmada okunur, sonrasında oturum bilgisi birimde kalır. Hesabınız yok mu? <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> üzerinden kaydolun"
+  source: "a6c0d28b15f2"
 idlepay.docker.setup:
-  text: "Create an enrollment key under Devices in the IdlePay dashboard. Each box needs its own volume: copying a volume to another machine makes the same device token appear from two IPs, which IdlePay flags as a cloned token."
-  source: "000000000000"
+  text: "IdlePay panosunda Devices altında bir kayıt anahtarı oluşturun. Her makinenin kendi birimi olmalıdır: bir birimi başka bir makineye kopyalamak aynı cihaz token'ının iki IP'den görünmesine yol açar ve IdlePay bunu klonlanmış token olarak işaretler."
+  source: "e6d2717a9588"
 idlepay.docker.health_signals.0.means:
-  text: "The container has no enrollment key and no saved sign-in, so it waits and shares nothing. Redeploy it with an enrollment key."
-  source: "000000000000"
+  text: "Konteynerin kayıt anahtarı ve kaydedilmiş oturum bilgisi yok, bu yüzden bekler ve hiçbir şey paylaşmaz. Bir kayıt anahtarıyla yeniden dağıtın."
+  source: "110f13771946"
 idlepay.earnings.notes:
-  text: "A fixed $0.10/GB at home and $0.05/GB on a datacenter address, but how much traffic a connection gets depends on demand for its location. A new connection gets a small share of traffic for its first hour. Not yet measured on our own fleet."
-  source: "000000000000"
+  text: "Evde sabit $0.10/GB, veri merkezi adresinde $0.05/GB; ancak bir bağlantının ne kadar trafik alacağı, konumuna yönelik talebe bağlıdır. Yeni bir bağlantı ilk saatinde trafikten küçük bir pay alır. Henüz kendi filomuzda ölçülmedi."
+  source: "c20fd2c5d597"
 idlepay.payment.frequency:
-  text: "On request"
-  source: "000000000000"
+  text: "Talep üzerine"
+  source: "be820103712e"
 idlepay.cashout.notes:
-  text: "USDT on TRC-20, BEP-20 or Solana, from $10. Add the payout address first: IdlePay emails a confirmation link valid for one hour, and after a new or changed address every withdrawal pauses for 48 hours. Each request is reviewed and sent by hand, one open request at a time. The network fee comes out of the amount; IdlePay charges no fee of its own. Identity verification may be asked at any time, for example once lifetime payouts pass a threshold shown in the dashboard."
-  source: "000000000000"
+  text: "$10'dan itibaren TRC-20, BEP-20 veya Solana üzerinde USDT. Önce ödeme adresini ekleyin: IdlePay bir saat geçerli bir onay bağlantısını e-postayla gönderir ve yeni veya değiştirilmiş bir adresten sonra her para çekme işlemi 48 saat duraklatılır. Her talep elle incelenip gönderilir; aynı anda yalnızca bir açık talep olabilir. Ağ ücreti tutardan düşülür; IdlePay kendi adına ücret almaz. Kimlik doğrulaması her an istenebilir, örneğin tüm zamanlardaki toplam ödemeler panoda gösterilen bir eşiği aştığında."
+  source: "ccb66c34b004"
 idlepay.payout.notes:
-  text: "Balance held by IdlePay; withdrawn on request in USDT. The chain is chosen per withdrawal."
-  source: "000000000000"
+  text: "Bakiye IdlePay'de tutulur; talep üzerine USDT olarak çekilir. Zincir her para çekme işleminde ayrıca seçilir."
+  source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector. Need an account? Sign up with <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "000000000000"
+  text: "IdlePay hesabınızın e-posta adresini ve parolasını kullanın (<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> ile aynı). İki faktörlü oturum açma toplayıcı tarafından desteklenmez. Hesabınız yok mu? <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a> üzerinden kaydolun."
+  source: "7a7e5ea1777b"
 idlepay.referral.bonus.referrer:
-  text: "10% of what the referee earns, paid by IdlePay on top, with no end date, once 3 referees have each earned $1"
-  source: "000000000000"
+  text: "Davet edilenin kazandığının %10'u; IdlePay tarafından ayrıca ve süre sınırı olmadan ödenir, davet edilen 3 kişinin her biri $1 kazandıktan sonra başlar"
+  source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Nothing extra; the bonus never reduces what the referee earns"
-  source: "000000000000"
+  text: "Ek bir şey yok; bonus davet edilenin kazancını asla azaltmaz"
+  source: "b6b6374e2363"
 idlepay.requirements.hosting_note:
-  text: "IdlePay accepts datacenter and VPS addresses at $0.05/GB, half the home rate, and with less traffic. Its rules forbid passing a datacenter address off as a home one."
-  source: "000000000000"
+  text: "IdlePay veri merkezi ve VPS adreslerini ev ücretinin yarısı olan $0.05/GB ücretle ve daha az trafikle kabul eder. Kuralları bir veri merkezi adresini ev adresi gibi göstermeyi yasaklar."
+  source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "Bandwidth, routed for IdlePay's business customers. IdlePay also sells static and rotating proxies and an SDK for app developers; CashPilot runs only the bandwidth client."
-  source: "000000000000"
+  text: "Bant genişliği; IdlePay'in kurumsal müşterileri için yönlendirilir. IdlePay ayrıca statik ve dönen proxy'ler ile uygulama geliştiricileri için bir SDK satar; CashPilot yalnızca bant genişliği istemcisini çalıştırır."
+  source: "d4508c4f98e1"
 idlepay.disclosure.third_party_traffic:
-  text: "Yes. IdlePay's business customers route traffic through your connection, and websites see it as coming from your IP."
-  source: "000000000000"
+  text: "Evet. IdlePay'in kurumsal müşterileri trafiği bağlantınız üzerinden yönlendirir ve web siteleri bu trafiği sizin IP'nizden geliyor olarak görür."
+  source: "ff5e150aa16b"
 idlepay.disclosure.data_collected:
-  text: "Device name, operating system, app version, and each connection's public IP with approximate location and network operator. For traffic: bytes, times, and each connection's destination host and port. IdlePay says it does not record the contents."
-  source: "000000000000"
+  text: "Cihaz adı, işletim sistemi, uygulama sürümü ve her bağlantının yaklaşık konumu ve ağ operatörüyle birlikte herkese açık IP'si. Trafik için: baytlar, zamanlar ve her bağlantının hedef ana makinesi ve portu. IdlePay içeriği kaydetmediğini söylüyor."
+  source: "188c3dfcfdbd"
 idlepay.disclosure.isp_risk:
-  text: "Real. Customer traffic exits under your IP, so websites may show you CAPTCHAs or block your address, and your ISP may send abuse complaints. IdlePay blocks your local network, private ranges and outgoing mail ports."
-  source: "000000000000"
+  text: "Gerçek. Müşteri trafiği sizin IP'niz üzerinden çıkar; bu nedenle web siteleri size CAPTCHA gösterebilir veya adresinizi engelleyebilir, internet servis sağlayıcınız (ISP) da kötüye kullanım şikâyetleri gönderebilir. IdlePay yerel ağınızı, özel adres aralıklarını ve giden posta portlarını engeller."
+  source: "40c7c4904cbe"
 idlepay.disclosure.account_rules:
-  text: "One account per person, no self-referrals. No limit on devices per account, but only one connection per public IP earns. Proxies, VPNs and rented IPs may need a Letter of Authorization from the IP owner."
-  source: "000000000000"
+  text: "Kişi başına bir hesap, kendi kendine referans yok. Hesap başına cihaz sınırı yoktur, ancak herkese açık IP başına yalnızca bir bağlantı kazanç sağlar. Proxy'ler, VPN'ler ve kiralık IP'ler için IP sahibinden bir Yetki Belgesi (Letter of Authorization) gerekebilir."
+  source: "c4c37f3f9029"
 idlepay.rating.cons.0.text:
-  text: "Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new payout address is confirmed, every withdrawal pauses for 48 hours."
-  source: "000000000000"
+  text: "Ödemeler yalnızca USDT cinsinden, $10'dan itibaren yapılır ve her talep elle incelenip gönderilir. Yeni bir ödeme adresi onaylandıktan sonra her para çekme işlemi 48 saat duraklatılır."
+  source: "d455a60013f2"
 idlepay.rating.cons.1.text:
-  text: "The terms let IdlePay close the account and forfeit its earnings when identity documents or a Letter of Authorization are false, and reverse earnings it judges were produced in breach."
-  source: "000000000000"
+  text: "Koşullar, kimlik belgeleri veya Yetki Belgesi sahte olduğunda IdlePay'in hesabı kapatmasına ve kazançlarına el koymasına, ayrıca ihlal yoluyla elde edildiğine karar verdiği kazançları geri almasına izin verir."
+  source: "fd36efe82cfc"
 idlepay.rating.cons.2.text:
-  text: "The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address at any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause withdrawals until it is done."
-  source: "000000000000"
+  text: "Koşullar, IdlePay'in her an (örneğin tüm zamanlardaki toplam ödemeler bir eşiği aştıktan sonra bir para çekmeden önce) resmî kimlik belgesi, selfie veya canlılık kontrolü ve adres kanıtı istemesine ve bu işlem tamamlanana kadar para çekme işlemlerini duraklatmasına izin verir."
+  source: "7a69cfcfb91b"
 idlepay.rating.cons.3.text:
-  text: "The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and ad verification, testing) and says they are vetted, but does not list them or say how they are checked."
-  source: "000000000000"
+  text: "Bant Genişliği Paylaşım Sözleşmesi (Bandwidth Sharing Agreement) müşteri türlerini (web verisi toplama, fiyat ve reklam doğrulama, test) belirtir ve müşterilerin incelendiğini söyler, ancak onları listelemez veya nasıl kontrol edildiklerini açıklamaz."
+  source: "1a47e4b01ff9"
 idlepay.rating.cons.4.text:
-  text: "The client is published as binaries only, and the privacy policy says IdlePay records each connection's destination host and port, bytes and times."
-  source: "000000000000"
+  text: "İstemci yalnızca ikili dosyalar olarak yayımlanır ve gizlilik politikasına göre IdlePay her bağlantının hedef ana makinesini ve portunu, baytlarını ve zamanlarını kaydeder."
+  source: "dd3614085e07"
 idlepay.rating.cons.5.text:
-  text: "The terms name the operator, Proxiware LLC, a Delaware company, but give no address or company history."
-  source: "000000000000"
+  text: "Koşullar işletmeciyi açıkça belirtir: bir Delaware şirketi olan Proxiware LLC; ancak adres veya şirket geçmişi vermez."
+  source: "9598271fb43c"
 idlepay.rating.cons.6.text:
-  text: "The idlepay.io domain was registered on 30 May 2025, so the service is under two years old."
-  source: "000000000000"
+  text: "idlepay.io alan adı 30 Mayıs 2025'te kaydedildi, yani hizmet iki yaşından küçük."
+  source: "b8ec11b5c0cf"
 idlepay.rating.pros.0.text:
-  text: "IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say datacenter addresses are welcome at their own rate."
-  source: "000000000000"
+  text: "IdlePay sabit sürüm etiketleriyle kendi çok mimarili Docker imajını yayımlar ve kurallarına göre veri merkezi adresleri kendi ücretleriyle memnuniyetle kabul edilir."
+  source: "a72623dde137"
 idlepay.rating.pros.1.text:
-  text: "IdlePay charges no withdrawal fee of its own; only the network fee comes out of the amount."
-  source: "000000000000"
+  text: "IdlePay kendi adına para çekme ücreti almaz; tutardan yalnızca ağ ücreti düşülür."
+  source: "65e06a311fed"
 idlepay.rating.pros.2.text:
-  text: "The sharing agreement says your local network, private address ranges, the host itself and outgoing mail ports are always blocked, on IdlePay's servers and again in the app."
-  source: "000000000000"
+  text: "Paylaşım sözleşmesine göre yerel ağınız, özel adres aralıkları, ana makinenin kendisi ve giden posta portları hem IdlePay'in sunucularında hem de uygulamada her zaman engellenir."
+  source: "9e59b413c0ad"
 ionet.description:
   text: "io.net, AI/ML iş yükleri için merkeziyetsiz bir GPU ağıdır. Kullanıcılardan ve veri merkezlerinden boşta duran GPU'ları bir araya getirir. Anlamlı bir kazanç için 8GB+ VRAM'li NVIDIA GPU gerektirir. Konteyner tabanlı dağıtımlar desteklenir.\n"
   source: "5d017f77f0ac"
@@ -2309,11 +2309,11 @@ titan.rating.cons.1.text:
   text: "CashPilot, Titan'ı çalıştırmaz: sağlayıcının kendi uygulamasını veya eklentisini kullanırsınız, bu yüzden CashPilot onu sizin için dağıtamaz veya güncelleyemez. Kullanım koşulları konteyner kullanımı açısından incelenmedi."
   source: "c5b81574c185"
 traffmonetizer.description:
-  text: "Traffmonetizer, bant genişliğini doğrulanmış işletmelerle paylaşarak internet trafiğinizden gelir elde etmenizi sağlar. Ev bağlantılarının yanı sıra VPS ve veri merkezi IP'lerinde de iyi çalışan az sayıdaki bant genişliği paylaşım hizmetinden biridir. Komut satırı argümanlarıyla iletilen basit, token tabanlı bir kimlik doğrulama kullanır. Raspberry Pi ve benzeri cihazlar için ARM mimarilerini destekler.\n"
-  source: "16b119637b0e"
+  text: "Traffmonetizer, bant genişliğini doğrulanmış işletmelerle paylaşarak internet trafiğinizden gelir elde etmenizi sağlar. Kullanım koşulları yalnızca ev IP'sine izin verir ve sunucuları, VPN'leri ve proxy'leri yasaklar; bu yüzden VPS'e uygun değildir. Komut satırı argümanlarıyla iletilen basit, token tabanlı bir kimlik doğrulama kullanır. Raspberry Pi ve benzeri cihazlar için ARM mimarilerini destekler.\n"
+  source: "4d0143d456da"
 traffmonetizer.short_description:
-  text: "Bant genişliği paylaşımı - VPS'te çalışır, token tabanlı kimlik doğrulama"
-  source: "d935a03e99a8"
+  text: "Bant genişliği paylaşımı - yalnızca ev IP'si, token tabanlı kimlik doğrulama"
+  source: "5c10c688195c"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.label:
   text: "Token"
   source: "d2089be67295"
@@ -2327,8 +2327,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Cihaz yönetimi için panoda gösterilen ad"
   source: "89a674907060"
 traffmonetizer.earnings.notes:
-  text: "VPS ve veri merkezi IP'leri ev IP'lerinden daha az kazanır. ABD/AB konumları daha çok kazanır. Docker ağlarıyla birden fazla IP desteklenir."
-  source: "6063df4f9b02"
+  text: "ABD/AB konumları daha çok kazanır. Her ev bağlantısı kendi ev IP'sini ekler. Koşullar VPN'leri ve proxy'leri yasaklar, bu yüzden bunlar IP eklemenin bir yolu değildir."
+  source: "e770f8ea148c"
 traffmonetizer.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
@@ -2345,8 +2345,8 @@ traffmonetizer.referral.bonus.referrer:
   text: "Talep ettikleri her ödemenin %10'u"
   source: "5f4e86916609"
 traffmonetizer.requirements.note:
-  text: "Traffmonetizer kullanım koşulları ev IP'si gerektirir, ancak pratikte VPS düğümleri kabul edilir."
-  source: "d6ae5ddd33c1"
+  text: "Traffmonetizer kullanım koşulları yalnızca ev IP'sine izin verir ve sunucuları, VPN'leri ve proxy'leri yasaklar."
+  source: "244e0ef5a792"
 traffmonetizer.rating.cons.0.text:
   text: "Trustpilot'ta 1.9 puanı var; 2023'ten Kasım 2026'ya kadarki yorumcular haftalarca bekleyen veya eşleşen bir işlem olmadan tamamlandı olarak işaretlenen ödemeler bildiriyor."
   source: "67ac54d8eec2"
@@ -2357,8 +2357,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Yalnızca kripto veya en az $1.000 tutarında banka havalesi; PayPal kaldırıldı ve bir talep yalnızca tam dolar öder."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Traffmonetizer'ın koşulları ev IP'si gerektirir, bu yüzden barındırma bağlantısındaki bir sunucu koşulların dışında kalır."
-  source: "c247994b3fe3"
+  text: "Traffmonetizer'ın koşulları yalnızca ev IP'sine izin verir ve sunucuları, VPN'leri ve proxy'leri yasaklar; bu yüzden barındırma bağlantısındaki bir makine koşulları ihlal eder."
+  source: "d858b41e4c11"
 traffmonetizer.rating.cons.4.text:
   text: "2023-2025 arasındaki dört Trustpilot yorumcusu çok yavaş kazanç bildiriyor; örneğin dört cihazda günde bir sent veya $10'a ulaşmak için neredeyse iki yıl."
   source: "16701da2a495"

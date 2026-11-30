@@ -770,92 +770,92 @@ honeygain.rating.pros.2.text:
   text: "Sinasabi ng press page ng Honeygain na itinatag ito noong 2019."
   source: "a3bfbdb33f54"
 idlepay.description:
-  text: "Not verified yet: we have found no independent proof that IdlePay pays out, the company is young (its domain dates from May 2025), and it also sells proxies and an app SDK. CashPilot runs only the bandwidth client. IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand.\n"
-  source: "000000000000"
+  text: "Hindi pa beripikado: wala pa kaming nakitang independiyenteng patunay na nagbabayad ang IdlePay, bago pa ang kumpanya (Mayo 2025 pa lang ang domain nito), at nagbebenta rin ito ng mga proxy at ng app SDK. Ang bandwidth client lang ang pinapatakbo ng CashPilot. Nagbabayad ang IdlePay ng nakapirming rate kada GB para sa bandwidth na dinadala ng koneksyon mo: $0.10/GB sa koneksyon sa bahay at $0.05/GB sa datacenter o VPS na address. Iniuugnay ng opisyal na Docker image ang sarili nito sa account mo gamit ang enrollment key at itinatago nito ang sign-in sa isang volume. Isang koneksyon lang kada public IP ang kumikita sa buong account. Nasa USDT ang mga payout mula $10, at bawat isa ay sinusuri at ipinapadala nang mano-mano.\n"
+  source: "687e81693c85"
 idlepay.short_description:
-  text: "Not verified yet. Bandwidth sharing - fixed per-GB rate, USDT payouts"
-  source: "000000000000"
+  text: "Hindi pa beripikado. Bandwidth sharing - nakapirming rate kada GB, mga payout sa USDT"
+  source: "f214ea4900eb"
 idlepay.docker.env.IDLEPAY_KEY.label:
   text: "Enrollment key"
-  source: "000000000000"
+  source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Sign in at <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (confirm your email first), fill in <b>Enrollment keys</b> and click Create. The key starts with <code>ipk_</code> and is shown only once. One key can link several machines; each container uses one of its uses. The key is read only on the first start, and the sign-in stays on the volume after that. Need an account? Sign up with <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "000000000000"
+  text: "Mag-sign in sa <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (kumpirmahin muna ang email mo), punan ang <b>Enrollment keys</b> at i-click ang Create. Nagsisimula ang key sa <code>ipk_</code> at isang beses lang itong ipinapakita. Puwedeng mag-link ng ilang makina ang isang key; gumagamit ang bawat container ng isa sa mga gamit nito. Binabasa lang ang key sa unang pag-start, at nananatili ang sign-in sa volume pagkatapos noon. Kailangan ng account? Mag-sign up sa <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "a6c0d28b15f2"
 idlepay.docker.setup:
-  text: "Create an enrollment key under Devices in the IdlePay dashboard. Each box needs its own volume: copying a volume to another machine makes the same device token appear from two IPs, which IdlePay flags as a cloned token."
-  source: "000000000000"
+  text: "Gumawa ng enrollment key sa ilalim ng Devices sa dashboard ng IdlePay. Kailangan ng bawat makina ang sarili nitong volume: kapag kinopya ang volume sa ibang makina, lalabas ang parehong device token mula sa dalawang IP, na mamarkahan ng IdlePay bilang cloned token."
+  source: "e6d2717a9588"
 idlepay.docker.health_signals.0.means:
-  text: "The container has no enrollment key and no saved sign-in, so it waits and shares nothing. Redeploy it with an enrollment key."
-  source: "000000000000"
+  text: "Walang enrollment key at walang naka-save na sign-in ang container, kaya naghihintay ito at walang shine-share. I-redeploy ito gamit ang enrollment key."
+  source: "110f13771946"
 idlepay.earnings.notes:
-  text: "A fixed $0.10/GB at home and $0.05/GB on a datacenter address, but how much traffic a connection gets depends on demand for its location. A new connection gets a small share of traffic for its first hour. Not yet measured on our own fleet."
-  source: "000000000000"
+  text: "Nakapirming $0.10/GB sa bahay at $0.05/GB sa datacenter na address, pero nakadepende sa demand para sa lokasyon nito kung gaano karaming traffic ang nakukuha ng isang koneksyon. Maliit na bahagi ng traffic ang nakukuha ng bagong koneksyon sa unang oras nito. Hindi pa nasusukat sa sarili naming fleet."
+  source: "c20fd2c5d597"
 idlepay.payment.frequency:
-  text: "On request"
-  source: "000000000000"
+  text: "Kapag hiniling"
+  source: "be820103712e"
 idlepay.cashout.notes:
-  text: "USDT on TRC-20, BEP-20 or Solana, from $10. Add the payout address first: IdlePay emails a confirmation link valid for one hour, and after a new or changed address every withdrawal pauses for 48 hours. Each request is reviewed and sent by hand, one open request at a time. The network fee comes out of the amount; IdlePay charges no fee of its own. Identity verification may be asked at any time, for example once lifetime payouts pass a threshold shown in the dashboard."
-  source: "000000000000"
+  text: "USDT sa TRC-20, BEP-20 o Solana, mula $10. Idagdag muna ang payout address: nagpapadala ang IdlePay sa email ng confirmation link na valid nang isang oras, at pagkatapos ng bago o binagong address, nahihinto nang 48 oras ang bawat withdrawal. Sinusuri at ipinapadala nang mano-mano ang bawat request, isang bukas na request lang sa bawat pagkakataon. Ibinabawas sa halaga ang network fee; walang sariling fee ang IdlePay. Puwedeng hingin ang identity verification anumang oras, halimbawa kapag lumampas na ang kabuuang payout sa threshold na ipinapakita sa dashboard."
+  source: "ccb66c34b004"
 idlepay.payout.notes:
-  text: "Balance held by IdlePay; withdrawn on request in USDT. The chain is chosen per withdrawal."
-  source: "000000000000"
+  text: "Balanseng hawak ng IdlePay; wini-withdraw sa USDT kapag hiniling. Pinipili ang chain sa bawat withdrawal."
+  source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector. Need an account? Sign up with <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "000000000000"
+  text: "Gamitin ang email at password ng iyong IdlePay account (pareho sa <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Hindi suportado ng collector ang two-factor sign-in. Kailangan ng account? Mag-sign up sa <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
+  source: "7a7e5ea1777b"
 idlepay.referral.bonus.referrer:
-  text: "10% of what the referee earns, paid by IdlePay on top, with no end date, once 3 referees have each earned $1"
-  source: "000000000000"
+  text: "10% ng kinikita ng referee, binabayaran ng IdlePay bilang dagdag, walang petsa ng pagtatapos, kapag tig-$1 na ang kinita ng 3 referee"
+  source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Nothing extra; the bonus never reduces what the referee earns"
-  source: "000000000000"
+  text: "Walang dagdag; hindi kailanman binabawasan ng bonus ang kinikita ng referee"
+  source: "b6b6374e2363"
 idlepay.requirements.hosting_note:
-  text: "IdlePay accepts datacenter and VPS addresses at $0.05/GB, half the home rate, and with less traffic. Its rules forbid passing a datacenter address off as a home one."
-  source: "000000000000"
+  text: "Tinatanggap ng IdlePay ang mga datacenter at VPS na address sa $0.05/GB, kalahati ng rate sa bahay, at may mas kaunting traffic. Ipinagbabawal ng mga patakaran nito ang pagpapanggap na pambahay ang isang datacenter na address."
+  source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "Bandwidth, routed for IdlePay's business customers. IdlePay also sells static and rotating proxies and an SDK for app developers; CashPilot runs only the bandwidth client."
-  source: "000000000000"
+  text: "Bandwidth, na niruruta para sa mga business customer ng IdlePay. Nagbebenta rin ang IdlePay ng mga static at rotating proxy at ng SDK para sa mga app developer; ang bandwidth client lang ang pinapatakbo ng CashPilot."
+  source: "d4508c4f98e1"
 idlepay.disclosure.third_party_traffic:
-  text: "Yes. IdlePay's business customers route traffic through your connection, and websites see it as coming from your IP."
-  source: "000000000000"
+  text: "Oo. Niruruta ng mga business customer ng IdlePay ang traffic sa koneksyon mo, at nakikita ito ng mga website na nagmumula sa IP mo."
+  source: "ff5e150aa16b"
 idlepay.disclosure.data_collected:
-  text: "Device name, operating system, app version, and each connection's public IP with approximate location and network operator. For traffic: bytes, times, and each connection's destination host and port. IdlePay says it does not record the contents."
-  source: "000000000000"
+  text: "Pangalan ng device, operating system, bersyon ng app, at public IP ng bawat koneksyon kasama ang tinatayang lokasyon at network operator. Para sa traffic: bytes, oras, at destination host at port ng bawat koneksyon. Sinasabi ng IdlePay na hindi nito itinatala ang nilalaman."
+  source: "188c3dfcfdbd"
 idlepay.disclosure.isp_risk:
-  text: "Real. Customer traffic exits under your IP, so websites may show you CAPTCHAs or block your address, and your ISP may send abuse complaints. IdlePay blocks your local network, private ranges and outgoing mail ports."
-  source: "000000000000"
+  text: "Totoo. Lumalabas ang traffic ng mga customer sa ilalim ng IP mo, kaya puwedeng magpakita sa iyo ang mga website ng CAPTCHA o i-block ang address mo, at puwedeng magpadala ang ISP mo ng mga abuse complaint. Bina-block ng IdlePay ang iyong local network, mga private range at mga outgoing mail port."
+  source: "40c7c4904cbe"
 idlepay.disclosure.account_rules:
-  text: "One account per person, no self-referrals. No limit on devices per account, but only one connection per public IP earns. Proxies, VPNs and rented IPs may need a Letter of Authorization from the IP owner."
-  source: "000000000000"
+  text: "Isang account bawat tao, bawal ang self-referral. Walang limitasyon sa dami ng device kada account, pero isang koneksyon lang kada public IP ang kumikita. Puwedeng mangailangan ang mga proxy, VPN at nirentahang IP ng Letter of Authorization mula sa may-ari ng IP."
+  source: "c4c37f3f9029"
 idlepay.rating.cons.0.text:
-  text: "Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new payout address is confirmed, every withdrawal pauses for 48 hours."
-  source: "000000000000"
+  text: "Sa USDT lang ang mga payout, mula $10, at sinusuri at ipinapadala nang mano-mano ang bawat request. Pagkatapos makumpirma ang bagong payout address, nahihinto nang 48 oras ang bawat withdrawal."
+  source: "d455a60013f2"
 idlepay.rating.cons.1.text:
-  text: "The terms let IdlePay close the account and forfeit its earnings when identity documents or a Letter of Authorization are false, and reverse earnings it judges were produced in breach."
-  source: "000000000000"
+  text: "Pinapayagan ng mga termino ang IdlePay na isara ang account at kumpiskahin ang kita nito kapag peke ang mga identity document o ang Letter of Authorization, at bawiin ang kitang itinuturing nitong nakuha nang may paglabag."
+  source: "fd36efe82cfc"
 idlepay.rating.cons.2.text:
-  text: "The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address at any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause withdrawals until it is done."
-  source: "000000000000"
+  text: "Pinapayagan ng mga termino ang IdlePay na humingi ng government ID, selfie o liveness check at patunay ng address anumang oras, halimbawa bago ang isang withdrawal kapag lumampas na sa threshold ang kabuuang payout, at ihinto ang mga withdrawal hanggang matapos ito."
+  source: "7a69cfcfb91b"
 idlepay.rating.cons.3.text:
-  text: "The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and ad verification, testing) and says they are vetted, but does not list them or say how they are checked."
-  source: "000000000000"
+  text: "Pinapangalanan ng Bandwidth Sharing Agreement ang mga uri ng customer (web data collection, price at ad verification, testing) at sinasabing sinusuri sila, pero hindi nito inililista ang mga ito o sinasabi kung paano sila sinusuri."
+  source: "1a47e4b01ff9"
 idlepay.rating.cons.4.text:
-  text: "The client is published as binaries only, and the privacy policy says IdlePay records each connection's destination host and port, bytes and times."
-  source: "000000000000"
+  text: "Inilalathala lang ang client bilang mga binary, at sinasabi ng privacy policy na itinatala ng IdlePay ang destination host at port, bytes at oras ng bawat koneksyon."
+  source: "dd3614085e07"
 idlepay.rating.cons.5.text:
-  text: "The terms name the operator, Proxiware LLC, a Delaware company, but give no address or company history."
-  source: "000000000000"
+  text: "Pinapangalanan ng mga termino ang operator, ang Proxiware LLC, isang kumpanya sa Delaware, pero walang ibinibigay na address o kasaysayan ng kumpanya."
+  source: "9598271fb43c"
 idlepay.rating.cons.6.text:
-  text: "The idlepay.io domain was registered on 30 May 2025, so the service is under two years old."
-  source: "000000000000"
+  text: "Nairehistro ang domain na idlepay.io noong 30 Mayo 2025, kaya wala pang dalawang taon ang serbisyo."
+  source: "b8ec11b5c0cf"
 idlepay.rating.pros.0.text:
-  text: "IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say datacenter addresses are welcome at their own rate."
-  source: "000000000000"
+  text: "Naglalathala ang IdlePay ng sarili nitong multi-arch na Docker image na may mga nakapirming version tag, at sinasabi ng mga patakaran nito na tinatanggap ang mga datacenter na address sa sarili nilang rate."
+  source: "a72623dde137"
 idlepay.rating.pros.1.text:
-  text: "IdlePay charges no withdrawal fee of its own; only the network fee comes out of the amount."
-  source: "000000000000"
+  text: "Walang sariling withdrawal fee ang IdlePay; ang network fee lang ang ibinabawas sa halaga."
+  source: "65e06a311fed"
 idlepay.rating.pros.2.text:
-  text: "The sharing agreement says your local network, private address ranges, the host itself and outgoing mail ports are always blocked, on IdlePay's servers and again in the app."
-  source: "000000000000"
+  text: "Sinasabi ng sharing agreement na laging naka-block ang iyong local network, mga private address range, ang host mismo at mga outgoing mail port, sa mga server ng IdlePay at muli sa app."
+  source: "9e59b413c0ad"
 ionet.description:
   text: "Ang io.net ay isang decentralized GPU network para sa mga AI/ML workload. Pinagsasama-sama nito ang mga idle GPU mula sa mga consumer at data center. Kailangan ng NVIDIA GPU na may 8GB+ VRAM para sa makabuluhang kita. Suportado ang mga deployment na batay sa container.\n"
   source: "5d017f77f0ac"
@@ -2309,11 +2309,11 @@ titan.rating.cons.1.text:
   text: "Hindi pinapatakbo ng CashPilot ang Titan: ginagamit mo ang sariling app o extension ng provider, kaya hindi ito kayang i-deploy o i-update ng CashPilot para sa iyo. Hindi nasuri ang mga termino nito para sa mga container."
   source: "c5b81574c185"
 traffmonetizer.description:
-  text: "Hinahayaan ka ng Traffmonetizer na pagkakitaan ang iyong internet traffic sa pag-share ng bandwidth sa mga verified na negosyo. Isa ito sa iilang bandwidth-sharing na serbisyo na maayos gumagana sa mga VPS at datacenter IP bukod pa sa residential na koneksyon. Gumagamit ito ng simpleng token-based na authentication na ipinapasa sa mga command-line argument. Suportado ang mga ARM architecture para sa Raspberry Pi at mga katulad na device.\n"
-  source: "16b119637b0e"
+  text: "Hinahayaan ka ng Traffmonetizer na pagkakitaan ang iyong internet traffic sa pag-share ng bandwidth sa mga verified na negosyo. Pinapayagan lang ng mga termino nito ang residential IP at ipinagbabawal ang mga server, VPN at proxy, kaya hindi ito nababagay sa VPS. Gumagamit ito ng simpleng token-based na authentication na ipinapasa sa mga command-line argument. Suportado ang mga ARM architecture para sa Raspberry Pi at mga katulad na device.\n"
+  source: "4d0143d456da"
 traffmonetizer.short_description:
-  text: "Bandwidth sharing - gumagana sa VPS, token-based na auth"
-  source: "d935a03e99a8"
+  text: "Bandwidth sharing - residential IP lang, token-based na auth"
+  source: "5c10c688195c"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.label:
   text: "Token"
   source: "d2089be67295"
@@ -2327,8 +2327,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Pangalang ipinapakita sa dashboard para sa pamamahala ng device"
   source: "89a674907060"
 traffmonetizer.earnings.notes:
-  text: "Mas maliit ang kita ng mga VPS at datacenter IP kaysa sa residential. Mas malaki ang kita ng mga lokasyon sa US/EU. Suportado ang maraming IP sa pamamagitan ng mga Docker network."
-  source: "6063df4f9b02"
+  text: "Mas malaki ang kita ng mga lokasyon sa US/EU. Nagdadagdag ang bawat koneksyon sa bahay ng sarili nitong residential IP. Ipinagbabawal ng mga termino ang mga VPN at proxy, kaya hindi paraan ang mga ito para magdagdag ng IP."
+  source: "e770f8ea148c"
 traffmonetizer.payment.frequency:
   text: "Kapag hiniling"
   source: "be820103712e"
@@ -2345,8 +2345,8 @@ traffmonetizer.referral.bonus.referrer:
   text: "10% ng bawat payout na hihilingin nila"
   source: "5f4e86916609"
 traffmonetizer.requirements.note:
-  text: "Hinihingi ng ToS ng Traffmonetizer ang residential IP, pero sa praktika ay tinatanggap ang mga VPS node."
-  source: "d6ae5ddd33c1"
+  text: "Pinapayagan lang ng mga termino ng Traffmonetizer ang residential IP at ipinagbabawal ang mga server, VPN at proxy."
+  source: "244e0ef5a792"
 traffmonetizer.rating.cons.0.text:
   text: "1.9 ang rating nito sa Trustpilot; iniulat ng mga reviewer mula 2023 hanggang Nobyembre 2026 na nakabinbin nang ilang linggo ang mga payout, o minarkahang tapos na pero walang katugmang transaksyon."
   source: "67ac54d8eec2"
@@ -2357,8 +2357,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Crypto o bank wire mula $1,000 lang; wala nang PayPal, at buong dolyar lang ang ibinabayad ng request."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Hinihingi ng mga termino ng Traffmonetizer ang residential IP, kaya labas sa mga ito ang server na nasa hosting connection."
-  source: "c247994b3fe3"
+  text: "Pinapayagan lang ng mga termino ng Traffmonetizer ang residential IP at ipinagbabawal ang mga server, VPN at proxy, kaya lumalabag sa mga ito ang makinang nasa hosting connection."
+  source: "d858b41e4c11"
 traffmonetizer.rating.cons.4.text:
   text: "Iniulat ng apat na reviewer sa Trustpilot mula 2023 hanggang 2025 na napakabagal ng kita, gaya ng isang sentimo kada araw sa apat na device, o halos dalawang taon bago umabot sa $10."
   source: "16701da2a495"

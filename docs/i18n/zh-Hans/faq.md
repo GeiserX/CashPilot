@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # 常见问题 { #faq }
 
@@ -26,16 +26,18 @@ source_hash: 915470497dbc
 你的凭据能否恢复，完全取决于 `/data/.fernet_key`。如果丢失了这个文件，你就必须重新输入每一个凭据，因为没有它就无法解密已存储的值。
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-文件始终优先于环境变量，所以在已经有密钥的实例上设置 `CASHPILOT_ENCRYPTION_KEY` 不会改变任何东西，是安全的。只有在密钥文件不存在时才会采用它，而这正是恢复的情形。
+请把这个值保留在 `.env` 中，或者把它移到密钥文件中（[指南](encryption-key.md)）。CashPilot 不会把来自该变量的密钥写入 `/data`，所以之后如果启动时没有这个变量，就没有能读取已恢复凭据的密钥，CashPilot 会拒绝启动。`/data` 中的文件始终优先于环境变量，所以在已经有密钥的实例上设置 `CASHPILOT_ENCRYPTION_KEY` 不会改变任何东西，是安全的。如果某个密钥无法解密任何一个已存储的凭据，启动就会停止，因此错误的值不会蒙混过关。
+
+要让密钥永久留在数据文件夹之外，请参阅[数据文件夹之外的加密密钥](encryption-key.md)。
 
 如果 CashPilot 根本无法把密钥写入磁盘（因为 `/data` 不可写或未挂载），它会拒绝启动，而不是用一个下次重启就会消失的密钥加密你的凭据。如果这确实是你想要的，请设置 `CASHPILOT_ALLOW_EPHEMERAL_KEY=true`。
 

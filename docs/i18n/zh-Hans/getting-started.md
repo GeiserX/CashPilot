@@ -1,5 +1,5 @@
 ---
-source_hash: b7f193597284
+source_hash: 93ea028380c9
 ---
 # 快速入门 { #getting-started }
 
@@ -134,7 +134,7 @@ graph LR
 |----------|---------|-------------|
 | `TZ` | `UTC` | 用于计划任务和显示的时区 |
 | `CASHPILOT_SECRET_KEY` | *（自动生成）* | 登录会话的签名密钥。保存在 `/data/.secret_key`。**不加密凭据** |
-| `CASHPILOT_ENCRYPTION_KEY` | *（自动生成）* | 对存储的凭据进行静态加密的 Fernet 密钥。保存在 `/data/.fernet_key`。只有在该文件不存在时才会采用，所以只在恢复备份时设置它 |
+| `CASHPILOT_ENCRYPTION_KEY` | *（自动生成）* | 对存储的凭据进行静态加密的 Fernet 密钥。保存在 `/data/.fernet_key`。只有在该文件不存在时才会使用，并且从不写入 `/data`。`CASHPILOT_ENCRYPTION_KEY_FILE`（一个路径）优先于这两者：见[放在数据文件夹之外的加密密钥](encryption-key.md) |
 | `CASHPILOT_API_KEY` | *（来自 `/fleet`）* | 工作节点共用的接入密钥。每个工作节点接入时都会获得自己的密钥；见[机群](fleet.md) |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | 两次收益采集之间的分钟数 |
 | `CASHPILOT_UI_PORT` | `8080` | UI 发布到的主机端口。8080 被占用时在 `.env` 中设置它 |
@@ -233,7 +233,8 @@ compose 文件以及它们旁边的 `.env`（或你通过
 
 ### 清理旧镜像 { #cleaning-up-old-images }
 
-CashPilot 会拉取镜像，但从不删除它们。每次更新和每次重新部署
+CashPilot 只有在[应用镜像更新](image-updates.md)替换了某个镜像之后才会删除它，
+而且只在拥有原始 Docker socket 的工作节点上这样做。除此之外，每次更新和每次重新部署
 都可能把上一个镜像留在磁盘上。在一个由三台服务器组成的测试机群上，旧的
 CashPilot 和收益应用镜像总共约 3 GB。与同一主机上其他程序通常留下的东西相比，
 这并不大，所以请查看
@@ -325,15 +326,15 @@ Docker 的数据根目录下，但并不总是如此。`docker info --format '{{
 
 ## 支持的服务 { #supported-services }
 
-CashPilot 支持 **<!-- n:live -->50<!-- /n --> 个**处于活跃或测试阶段的服务，分为五个类别：
+CashPilot 支持 **<!-- n:live -->52<!-- /n --> 个**处于活跃或测试阶段的服务，分为五个类别：
 
-- **带宽共享**（<!-- n:bandwidth -->18<!-- /n -->）：共享你的互联网带宽，获得被动收入
+- **带宽共享**（<!-- n:bandwidth -->19<!-- /n -->）：共享你的互联网带宽，获得被动收入
 - **DePIN**（<!-- n:depin -->15<!-- /n -->）：去中心化物理基础设施网络
 - **GPU 算力**（<!-- n:compute -->7<!-- /n -->）：把你的 GPU 出租给 AI 和计算任务
 - **存储**（<!-- n:storage -->2<!-- /n -->）：在去中心化存储网络上共享磁盘空间
-- **挖矿**（<!-- n:mining -->8<!-- /n -->）：部署矿机程序，或按付款地址跟踪矿池（[挖矿](mining.md)）
+- **挖矿**（<!-- n:mining -->9<!-- /n -->）：部署矿机程序，或按付款地址跟踪矿池（[挖矿](mining.md)）
 
-其中，**<!-- n:docker -->21<!-- /n -->** 个可以通过 Docker 自动部署和管理。目录还跟踪其余 <!-- n:tracked -->29<!-- /n --> 个（<!-- n:extension -->18<!-- /n --> 个浏览器或桌面应用、<!-- n:gpu -->7<!-- /n --> 个 GPU 节点、<!-- n:mining_pools -->4<!-- /n --> 个矿池）。在有采集器的地方，CashPilot 会读取它们的余额。
+其中，**<!-- n:docker -->23<!-- /n -->** 个可以通过 Docker 自动部署和管理。目录还跟踪其余 <!-- n:tracked -->29<!-- /n --> 个（<!-- n:extension -->18<!-- /n --> 个浏览器或桌面应用、<!-- n:gpu -->7<!-- /n --> 个 GPU 节点、<!-- n:mining_pools -->4<!-- /n --> 个矿池）。在有采集器的地方，CashPilot 会读取它们的余额。
 
 在[服务指南](guides/index.md)部分浏览完整目录。
 

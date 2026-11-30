@@ -1,11 +1,32 @@
 ---
-source_hash: 38029ca1a5d6
+source_hash: 778b8be0db67
 ---
 # Esportazione dei redditi per le tasse { #income-export-for-taxes }
 
 Apri **Payouts** (Pagamenti), trova **Income for taxes** (Redditi per le tasse) e scegli un intervallo di date e una valuta. **This year** (Quest'anno) arriva fino a oggi, e **Last year** (Anno scorso) copre l'anno solare precedente. Lascia vuote le date per esportare lo storico disponibile fino a oggi. CashPilot usa date UTC e include entrambi gli estremi dell'intervallo.
 
 CashPilot elimina le letture dei guadagni 400 giorni dopo averle registrate. Il CSV usa lo storico che resta, quindi un anno passato può contenere solo una parte dei suoi redditi guadagnati o maturati.
+
+## Il promemoria annuale { #the-yearly-reminder }
+
+Dal 1° dicembre al 31 gennaio, CashPilot ricorda ai proprietari di scaricare
+l'esportazione. Compare nella campanella della dashboard, con un link
+all'esportazione e a questa pagina. I tuoi canali di notifica lo ricevono una
+volta a dicembre e una volta a gennaio, tra le 09:00 e le 21:00 come gli altri
+promemoria. Compare solo quando l'installazione ha redditi in quell'anno: una
+lettura superiore a zero o un pagamento confermato.
+
+- **A dicembre** dice che l'anno sta per chiudersi. La maggior parte dei paesi
+  tassa l'anno solare, Spagna compresa.
+- **A gennaio** l'anno è completo. È anche l'ultimo mese in cui l'intero anno è
+  ancora presente: le letture vengono eliminate dopo 400 giorni, quindi i primi
+  giorni dell'anno iniziano a sparire all'inizio di febbraio. La dichiarazione
+  arriva spesso più tardi, per esempio da aprile a giugno in Spagna, quindi
+  scarica l'anno a gennaio e conserva il file.
+
+**Dismiss** (Ignora) a dicembre lo nasconde fino al 1° gennaio, quando compare
+ancora una volta per l'anno completo. **Dismiss** (Ignora) a gennaio lo nasconde
+fino al dicembre successivo.
 
 ## Scegli un criterio contabile { #choose-an-accounting-basis }
 

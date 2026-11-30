@@ -1,11 +1,20 @@
 ---
-source_hash: 38029ca1a5d6
+source_hash: 778b8be0db67
 ---
 # Einnahmen-Export für die Steuer { #income-export-for-taxes }
 
 Öffne **Payouts** (Auszahlungen), such **Income for taxes** (Einnahmen für die Steuer) und wähle einen Zeitraum und eine Währung. **This year** (Dieses Jahr) reicht bis heute, und **Last year** (Letztes Jahr) umfasst das vorige Kalenderjahr. Lass die Daten leer, um die verfügbare Historie bis heute zu exportieren. CashPilot verwendet UTC-Daten und schließt beide Enden des Zeitraums ein.
 
 CashPilot löscht Einnahmen-Messwerte 400 Tage nach ihrer Aufzeichnung. Die CSV verwendet die verbleibende Historie, daher kann ein vergangenes Jahr nur einen Teil seiner verdienten oder aufgelaufenen Einnahmen enthalten.
+
+## Die jährliche Erinnerung { #the-yearly-reminder }
+
+Vom 1. Dezember bis zum 31. Januar erinnert CashPilot Eigentümer daran, den Export herunterzuladen. Die Erinnerung erscheint in der Glocke des Dashboards, mit einem Link zum Export und zu dieser Seite. Deine Benachrichtigungskanäle erhalten sie einmal im Dezember und einmal im Januar, wie andere Erinnerungen zwischen 09:00 und 21:00. Sie erscheint nur, wenn die Installation in diesem Jahr Einnahmen hat: einen Messwert über null oder eine bestätigte Auszahlung.
+
+- **Im Dezember** weist sie darauf hin, dass das Jahr bald endet. Die meisten Länder besteuern das Kalenderjahr, darunter Spanien.
+- **Im Januar** ist das Jahr vollständig. Es ist auch der letzte Monat, in dem das ganze Jahr noch vorhanden ist: Messwerte werden nach 400 Tagen gelöscht, daher verschwinden die ersten Tage des Jahres ab Anfang Februar. Die Steuererklärung folgt oft später, in Spanien zum Beispiel von April bis Juni. Lade das Jahr also im Januar herunter und bewahre die Datei auf.
+
+**Dismiss** (Ausblenden) im Dezember blendet sie bis zum 1. Januar aus, dann erscheint sie noch einmal für das vollständige Jahr. **Dismiss** (Ausblenden) im Januar blendet sie bis zum nächsten Dezember aus.
 
 ## Wähle eine Buchungsgrundlage { #choose-an-accounting-basis }
 

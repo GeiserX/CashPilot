@@ -1,5 +1,5 @@
 ---
-source_hash: b4ae1a3ae496
+source_hash: 545d713f3552
 ---
 # Czekające pieniądze: przypomnienia, zanim stracisz zarobki { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -8,7 +8,8 @@ miesiącach bez aktywności. Okno na odebranie środków może się zamknąć. D
 konto, przestać płacić albo zamknąć działalność, gdy twoje saldo wciąż u niego leży.
 CashPilot już odczytuje większość tego, czego potrzebuje, żeby to przewidzieć.
 Panel **Money waiting** (Czekające pieniądze) na stronie głównej pokazuje, co zrobić i do kiedy, a
-twoje kanały powiadomień dostają push przed każdym terminem.
+twoje kanały powiadomień dostają push przed każdym terminem. Przypomnienie ze stałą
+datą, takie jak okno na odebranie środków, pojawia się też w dzwonku panelu.
 
 CashPilot nigdy niczego za ciebie nie odbiera ani nie wypłaca. Każde przypomnienie prowadzi
 do własnej strony dostawcy i tam działasz.
@@ -21,7 +22,7 @@ w menu **More** (Więcej) danego wiersza.
 
 | Usługa | Przypomnienie | Kiedy |
 |---|---|---|
-| Grass | Odbierz swoje USDC ze Stage 2 | Do 22 stycznia 2027. Grass zatrzymuje to, czego nie odebrano. |
+| Grass | Odbierz swoje USDC ze Stage 2 | Do 21 stycznia 2027: Grass zamyka odbiór 22 stycznia 2027 i zatrzymuje to, czego nie odebrano. |
 | MystNodes | Odbierz nagrody z ostatniego miesiąca | W ciągu 30 dni od każdej miesięcznej dystrybucji |
 | Honeygain | Wypłać saldo | 24 miesiące po tym, jak pierwszy raz osiągnęło $20 |
 | Honeygain | Utrzymuj udostępnianie na urządzeniu albo zrób wypłatę | 6 miesięcy po ostatniej aktywności lub wypłacie |
@@ -46,12 +47,33 @@ z API dostają tylko właściciele, tak samo jak przy kontroli kondycji danych l
 Dane logowania odrzucone przez dostawcę są już w dzwonku i już wysłane jako push,
 więc nie są wysyłane ponownie.
 
+**Twój roczny eksport dochodów.** Od 1 grudnia do 31 stycznia właściciele
+instalacji, która miała w danym roku dochód, dostają przypomnienie o pobraniu eksportu dochodów
+do rozliczenia podatków. [Eksport dochodów do podatków](income-export.md#the-yearly-reminder)
+wyjaśnia, dlaczego działa właśnie wtedy.
+
 ## Których usług dotyczy { #which-services-it-covers }
 
 Przypomnienie dotyczy usługi, z której korzystasz: wdrożonej, ustawionej przez ciebie
-jako zewnętrzna w **Settings** (Ustawienia) albo aplikacji, którą zgłasza telefon. Usługa, którą usunąłeś,
+jako zewnętrzna w **Settings** (Ustawienia) – robi to zapisanie jej danych logowania – albo aplikacji, którą zgłasza telefon. Usługa, którą usunąłeś,
 nadal się liczy, dopóki ma saldo, ponieważ zegary braku aktywności zaczynają biec,
 gdy usługa przestaje działać. Własne usługi i wycofane usługi nie dostają przypomnień.
+
+## W dzwonku { #in-the-bell }
+
+Dzwonek pokazuje dwa rodzaje przypomnień:
+
+- **Terminy.** Zasada z katalogu ze stałą datą, taka jak odbiór w Grass,
+  jest widoczna od pierwszego ostrzeżenia, dopóki data nie minie. Widzi ją każdy, kto może oglądać
+  panel. **Done** (Zrobione) tam działa tak samo jak **Done** (Zrobione) w Money waiting (Czekające pieniądze):
+  ukrywa przypomnienie dla całego gospodarstwa domowego. Snooze (Odłóż) i **Not for me** (Nie dla mnie) w Money
+  waiting (Czekające pieniądze) ukrywają je też w dzwonku.
+- **Twój eksport dochodów.** Tylko dla właścicieli, ponieważ tylko właściciele mogą pobrać
+  eksport. **Dismiss** (Odrzuć) ukrywa je do następnego okna.
+
+Zegary aktywności, miesięczne okna i wypłaty zostają tylko w Money waiting (Czekające pieniądze). Są
+inne dla każdej instalacji i często wracają, więc zapełniłyby
+dzwonek.
 
 ## Daty i „lub wcześniej” { #dates-and-or-earlier }
 
@@ -71,7 +93,10 @@ go zobaczy, i trzyma go, nawet gdy historia, z której wynika, już zniknie. Wyp
 zegar, z wyjątkiem dostawców, którzy liczą tylko zarabianie. Salad jest jednym z nich:
 wypłata, która zostawia saldo, nie resetuje jego 12 miesięcy.
 
-Stała data znika dzień po tym, jak minie, ponieważ pieniądze już przepadły.
+Dostawca rzadko podaje, o której godzinie i w jakiej strefie czasowej kończy się data. Dlatego
+termin stałej daty przypada dzień przed nią, a ostrzeżenia liczą do tego dnia. W samym
+dniu tej daty przypomnienie mówi, że to ostatni dzień i okno może być
+już zamknięte. Znika dzień później, ponieważ pieniądze już przepadły.
 Zaległy zegar zostaje i mówi, że dostawca mógł już spisać te
 pieniądze na straty. Zostaje, dopóki nie oznaczysz go jako zrobiony lub go nie wyciszysz, albo dopóki wypłata
 go nie zresetuje.
@@ -102,9 +127,10 @@ Przypomnienia trafiają do kanałów ustawionych dla alertów: ntfy, webhooka lu
 ([konfiguracja](configuration.md)). Gdy żaden kanał nie jest ustawiony, panel jest jedynym
 miejscem, w którym się pojawiają.
 
-- Jeden push na ostrzeżenie. Na przykład Grass wysyła pushe 60, 30, 7 i 1 dzień przed
-  swoją datą. Przypomnienie zobaczone pierwszy raz 5 dni przed datą wysyła jeden push, gdy zostało 5
-  dni.
+- Jeden push na ostrzeżenie i jeden w dniu terminu. Na przykład Grass wysyła pushe 60,
+  30, 7 i 1 dzień przed 21 stycznia 2027, swoim ostatnim bezpiecznym dniem, potem 21 stycznia, a potem
+  22 stycznia, w samym dniu tej daty, żeby powiedzieć, że odbiór może być już zamknięty.
+  Przypomnienie zobaczone pierwszy raz 5 dni przed dniem terminu wysyła jeden push, gdy zostało 5 dni.
 - Pushe wychodzą tylko między 09:00 a 21:00. CashPilot używa strefy czasowej pierwszego właściciela
   z **Settings** (Ustawienia), potem `TZ` kontenera, potem UTC. Ostrzeżenie,
   którego termin przypadł w nocy, wychodzi przy pierwszym sprawdzeniu po 09:00.
@@ -115,7 +141,8 @@ miejscem, w którym się pojawiają.
   link dostawcy. Nigdy nie zawiera salda, adresu, identyfikatora urządzenia ani
   nazwy workera. Tematy ntfy mogą być publiczne.
 - Treść webhooka zawiera `kind: "obligation"`, więc Home Assistant i podobne
-  narzędzia mogą ją odpowiednio kierować.
+  narzędzia mogą ją odpowiednio kierować. Roczne przypomnienie o eksporcie dochodów zawiera
+  `kind: "reminder"`.
 
 ## Dla współtwórców katalogu { #for-catalog-contributors }
 

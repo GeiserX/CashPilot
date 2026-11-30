@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # FAQ { #faq }
 
@@ -26,16 +26,18 @@ Zwróć uwagę, że to inny klucz niż `CASHPILOT_SECRET_KEY`, który tylko podp
 Twoje dane logowania da się odzyskać tylko wtedy, gdy masz `/data/.fernet_key`. Jeśli stracisz ten plik, będziesz musiał wpisać ponownie wszystkie dane logowania, bo bez niego nie da się odszyfrować zapisanych wartości.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-Plik zawsze ma pierwszeństwo przed zmienną środowiskową, więc ustawienie `CASHPILOT_ENCRYPTION_KEY` na instancji, która ma już klucz, niczego nie zmienia i jest bezpieczne. Zmienna jest przyjmowana tylko wtedy, gdy nie ma pliku klucza, czyli dokładnie przy przywracaniu.
+Zachowaj wartość w `.env` albo przenieś ją do pliku klucza ([przewodnik](encryption-key.md)). CashPilot nie zapisuje klucza ze zmiennej w `/data`, więc późniejszy start bez tej zmiennej nie ma klucza, który odczyta przywrócone dane logowania, i CashPilot odmawia startu. Plik w `/data` zawsze ma pierwszeństwo przed zmienną środowiskową, więc ustawienie `CASHPILOT_ENCRYPTION_KEY` na instancji, która ma już klucz, niczego nie zmienia i jest bezpieczne. Klucz, który nie odszyfrowuje żadnych zapisanych danych logowania, zatrzymuje start, więc błędna wartość nie przejdzie niezauważona.
+
+Aby na stałe trzymać klucz poza folderem danych, zobacz [Klucz szyfrowania poza folderem danych](encryption-key.md).
 
 Jeśli CashPilot w ogóle nie może zapisać klucza na dysku, bo `/data` nie jest zapisywalny albo nie jest zamontowany, odmawia startu, zamiast szyfrować twoje dane logowania kluczem, który zniknie przy następnym restarcie. Ustaw `CASHPILOT_ALLOW_EPHEMERAL_KEY=true`, jeśli naprawdę tego chcesz.
 

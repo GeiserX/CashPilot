@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # Câu hỏi thường gặp { #faq }
 
@@ -26,16 +26,18 @@ Lưu ý rằng đây là một khóa khác với `CASHPILOT_SECRET_KEY`, khóa n
 Khả năng khôi phục thông tin đăng nhập của bạn phụ thuộc hoàn toàn vào `/data/.fernet_key`. Nếu mất file đó, bạn sẽ phải nhập lại mọi thông tin đăng nhập, vì không có cách nào giải mã các giá trị đã lưu khi không có nó.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-File luôn được ưu tiên hơn biến môi trường, nên việc đặt `CASHPILOT_ENCRYPTION_KEY` trên một bản cài đã có khóa không thay đổi gì và an toàn. Nó chỉ được dùng khi không có file khóa nào, đó chính là trường hợp khôi phục.
+Hãy giữ giá trị đó trong `.env`, hoặc chuyển nó sang một file khóa ([hướng dẫn](encryption-key.md)). CashPilot không ghi khóa lấy từ biến này vào `/data`, nên một lần khởi động sau đó mà không có biến này sẽ không có khóa nào đọc được thông tin đăng nhập đã khôi phục, và nó từ chối khởi động. File trong `/data` luôn được ưu tiên hơn biến môi trường, nên việc đặt `CASHPILOT_ENCRYPTION_KEY` trên một bản cài đã có khóa không thay đổi gì và an toàn. Một khóa không giải mã được thông tin đăng nhập nào đã lưu sẽ chặn việc khởi động, nên một giá trị sai không thể lọt qua.
+
+Để giữ khóa bên ngoài thư mục dữ liệu vĩnh viễn, hãy xem [Khóa mã hóa bên ngoài thư mục dữ liệu](encryption-key.md).
 
 Nếu CashPilot hoàn toàn không ghi được khóa ra đĩa, vì `/data` không ghi được hoặc chưa được mount, nó từ chối khởi động thay vì mã hóa thông tin đăng nhập của bạn bằng một khóa sẽ biến mất ở lần khởi động lại tiếp theo. Đặt `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` nếu đó thực sự là điều bạn muốn.
 

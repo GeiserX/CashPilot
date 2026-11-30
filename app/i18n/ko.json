@@ -1432,8 +1432,8 @@
     "source": "2e61b25ef805"
   },
   "api.rent_currency_invalid": {
-    "text": "A rent currency must be a three-letter code, such as EUR.",
-    "source": "000000000000"
+    "text": "임대료 통화는 EUR처럼 세 글자 코드여야 합니다.",
+    "source": "686b7b60b00b"
   },
   "api.restore_in_flight": {
     "text": "이미 백업을 복원하는 중입니다. 그 복원이 끝난 후 다시 시도하십시오.",
@@ -1456,12 +1456,12 @@
     "source": "ff5ce1e626ba"
   },
   "api.route_left_no_answer": {
-    "text": "The worker did not answer the deploy of {service} from its own IP: {detail} Its copy through {proxy} had already been removed. The worker may still start {service} from its own IP, so check this worker on the Fleet page before you deploy it again.",
-    "source": "000000000000"
+    "text": "워커가 자체 IP에서 {service}을(를) 배포하라는 요청에 응답하지 않았습니다: {detail} {proxy}을(를) 통한 사본은 이미 제거되었습니다. 워커가 여전히 자체 IP에서 {service}을(를) 시작할 수 있으므로, 다시 배포하기 전에 플릿 페이지에서 이 워커를 확인하십시오.",
+    "source": "b3c1371abb47"
   },
   "api.route_left_then_refused": {
-    "text": "{service} was not deployed from this worker's own IP: {detail} Its copy through {proxy} had already been removed, so {service} does not run through that proxy now. Its settings are kept without the route. To run it through the proxy again, deploy {service} on this worker with {proxy} chosen in the Route box.",
-    "source": "000000000000"
+    "text": "{service}이(가) 이 워커의 자체 IP에서 배포되지 않았습니다: {detail} {proxy}을(를) 통한 사본은 이미 제거되었으므로, 현재 {service}은(는) 해당 프록시를 통해 실행되지 않습니다. 설정은 경로 없이 유지됩니다. 다시 프록시를 통해 실행하려면 경로 상자에서 {proxy}을(를) 선택한 상태로 이 워커에 {service}을(를) 배포하십시오.",
+    "source": "bc8cbded54dd"
   },
   "api.route_proxy_id_0_worker": {
     "text": "route는 프록시 ID이거나, 워커의 자체 IP를 뜻하는 0입니다",
@@ -2068,12 +2068,12 @@
     "source": "e265b6f56460"
   },
   "app.bell.dismiss": {
-    "text": "Dismiss",
-    "source": "000000000000"
+    "text": "닫기",
+    "source": "48845bff334a"
   },
   "app.bell.dismissed": {
-    "text": "Dismissed.",
-    "source": "000000000000"
+    "text": "닫았습니다.",
+    "source": "f5ed8ea9077e"
   },
   "app.bell.fix_credential": {
     "text": "자격 증명 수정",
@@ -2092,8 +2092,8 @@
     "source": "ac68930ce052"
   },
   "app.bell.s.deadline": {
-    "text": " — deadline",
-    "source": "000000000000"
+    "text": " — 기한",
+    "source": "ed5f9837c010"
   },
   "app.bell.s.disabled": {
     "text": " — 계정 비활성화됨",
@@ -2156,8 +2156,8 @@
     "source": "bc33f9103cae"
   },
   "app.bell.s.taxes": {
-    "text": " — taxes",
-    "source": "000000000000"
+    "text": " — 세금",
+    "source": "ab7e3bd653dc"
   },
   "app.bell.s.traffic_cap": {
     "text": " — 트래픽 한도",
@@ -2176,12 +2176,12 @@
     "source": "023ccf1527f7"
   },
   "app.bell.tax_guide": {
-    "text": "Guide",
-    "source": "000000000000"
+    "text": "가이드",
+    "source": "8dd65d0952ed"
   },
   "app.bell.tax_open": {
-    "text": "Open the export",
-    "source": "000000000000"
+    "text": "내보내기 열기",
+    "source": "01a67702755b"
   },
   "app.bell.unavailable": {
     "text": "알림을 사용할 수 없음",
@@ -3608,12 +3608,12 @@
     "source": "0fc1d21419d4"
   },
   "app.obl.closes": {
-    "text": "Closes {date}, at an hour the provider does not state, so act a day early.",
-    "source": "000000000000"
+    "text": "{date}에 마감되며, 제공업체가 마감 시각을 밝히지 않으므로 하루 일찍 조치하십시오.",
+    "source": "c24dea8b8e71"
   },
   "app.obl.closing": {
-    "text": "It closes today, at an hour the provider does not state. It may already be closed.",
-    "source": "000000000000"
+    "text": "오늘 마감되며, 제공업체가 마감 시각을 밝히지 않습니다. 이미 마감되었을 수 있습니다.",
+    "source": "d9437bb3205d"
   },
   "app.obl.days_ago": {
     "text": "{by}, {n, plural, other {#일}} 전",
@@ -3716,8 +3716,8 @@
     "source": "4ca41db02825"
   },
   "app.obl.tag.closing": {
-    "text": "Last day",
-    "source": "000000000000"
+    "text": "마지막 날",
+    "source": "a4e24bc476c8"
   },
   "app.obl.tag.keep_active": {
     "text": "활성 유지",
@@ -6940,16 +6940,16 @@
     "source": "a4ebd0524e22"
   },
   "fleet.add.way.desktop": {
-    "text": "Computer with CashPilot Desktop",
-    "source": "000000000000"
+    "text": "CashPilot Desktop이 설치된 컴퓨터",
+    "source": "e7d8fea6c6e0"
   },
   "fleet.add.way.docker": {
     "text": "Docker",
-    "source": "000000000000"
+    "source": "e6169e958b37"
   },
   "fleet.add.way.server": {
-    "text": "Server or phone",
-    "source": "000000000000"
+    "text": "서버 또는 휴대폰",
+    "source": "6698bcd68f9a"
   },
   "fleet.boxes.loading": {
     "text": "플릿을 불러오는 중",
@@ -7000,32 +7000,32 @@
     "source": "dd167905de0d"
   },
   "fleet.copy.ack_title": {
-    "text": "Read each risk. Tick it to accept it and run the copy:",
-    "source": "000000000000"
+    "text": "각 위험을 읽으십시오. 위험을 수락하고 사본을 실행하려면 체크하십시오:",
+    "source": "14e5b1015ded"
   },
   "fleet.copy.action_label": {
-    "text": "{action} {slug} on {box}",
-    "source": "000000000000"
+    "text": "{box}에서 {slug} {action}",
+    "source": "5b8d0f2cbdf4"
   },
   "fleet.copy.all_accepted": {
-    "text": "All risks accepted.",
-    "source": "000000000000"
+    "text": "모든 위험을 수락했습니다.",
+    "source": "b6b3b88a06ed"
   },
   "fleet.copy.box": {
     "text": "머신",
     "source": "512fd3c6042c"
   },
   "fleet.copy.cannot": {
-    "text": "{name} cannot run through this proxy.",
-    "source": "000000000000"
+    "text": "{name}은(는) 이 프록시를 통해 실행할 수 없습니다.",
+    "source": "0430cc7a6153"
   },
   "fleet.copy.checking": {
-    "text": "Checking what {slug} needs behind this proxy…",
-    "source": "000000000000"
+    "text": "이 프록시 뒤에서 {slug}에 필요한 사항을 확인하는 중…",
+    "source": "be11c49d29c1"
   },
   "fleet.copy.deploy_again": {
-    "text": "Deploy the copy again",
-    "source": "000000000000"
+    "text": "사본 다시 배포",
+    "source": "f81492c84446"
   },
   "fleet.copy.device_retrying": {
     "text": "새 기기 {id}: CashPilot이 하루 동안 계정에 추가를 계속 시도하며, 추가할 수 없으면 알려 드립니다.",
@@ -7036,188 +7036,188 @@
     "source": "81be0a46f2a9"
   },
   "fleet.copy.explain.a_proxy": {
-    "text": "a proxy",
-    "source": "000000000000"
+    "text": "프록시",
+    "source": "79a048689c51"
   },
   "fleet.copy.explain.a_service": {
-    "text": "a service",
-    "source": "000000000000"
+    "text": "서비스",
+    "source": "acbc08d8b713"
   },
   "fleet.copy.explain.aria": {
-    "text": "The original {slug} leaves from the own line of {box}. Its copy leaves through {proxy}, as a new device.",
-    "source": "000000000000"
+    "text": "원본 {slug}은(는) {box}의 자체 회선에서 나갑니다. 사본은 {proxy}을(를) 통해 새 기기로 나갑니다.",
+    "source": "a1c175bae100"
   },
   "fleet.copy.explain.aria_generic": {
-    "text": "The original service leaves from your box's own line as one device. The copy leaves through a proxy, from the proxy's IP, as a second device.",
-    "source": "000000000000"
+    "text": "원본 서비스는 머신의 자체 회선에서 하나의 기기로 나갑니다. 사본은 프록시를 통해 프록시의 IP에서 두 번째 기기로 나갑니다.",
+    "source": "241389af4ab8"
   },
   "fleet.copy.explain.copy": {
-    "text": "Copy",
-    "source": "000000000000"
+    "text": "사본",
+    "source": "e21f935f11d7"
   },
   "fleet.copy.explain.device_1": {
-    "text": "the original device",
-    "source": "000000000000"
+    "text": "원본 기기",
+    "source": "64a09c4b1798"
   },
   "fleet.copy.explain.device_2": {
-    "text": "a new device",
-    "source": "000000000000"
+    "text": "새 기기",
+    "source": "3ae3e892b4b8"
   },
   "fleet.copy.explain.exit": {
-    "text": "Exit IP",
-    "source": "000000000000"
+    "text": "출구 IP",
+    "source": "cea9bb520a68"
   },
   "fleet.copy.explain.f1_html": {
-    "text": "<strong>A copy is a second container</strong> of a service that already runs on a box.",
-    "source": "000000000000"
+    "text": "<strong>사본은 이미 머신에서 실행 중인 서비스의 두 번째 컨테이너</strong>입니다.",
+    "source": "c88feb68f96b"
   },
   "fleet.copy.explain.f2_known_html": {
-    "text": "Its traffic leaves through the proxy. The provider sees <strong>one more device, on another IP</strong>.",
-    "source": "000000000000"
+    "text": "트래픽은 프록시를 통해 나갑니다. 제공업체에는 <strong>다른 IP의 기기 하나가 더</strong> 보입니다.",
+    "source": "db14a7206c45"
   },
   "fleet.copy.explain.f2_unknown_html": {
-    "text": "Its traffic leaves through the proxy. The provider sees <strong>one more device</strong>. CashPilot checks that the proxy's IP is another IP only when the box knows its own IP.",
-    "source": "000000000000"
+    "text": "트래픽은 프록시를 통해 나갑니다. 제공업체에는 <strong>기기 하나가 더</strong> 보입니다. CashPilot은 머신이 자체 IP를 알 때만 프록시의 IP가 다른 IP인지 확인합니다.",
+    "source": "faaecc45152b"
   },
   "fleet.copy.explain.f3_html": {
-    "text": "<strong>The original does not change.</strong> It keeps running on the box's own line.",
-    "source": "000000000000"
+    "text": "<strong>원본은 바뀌지 않습니다.</strong> 머신의 자체 회선에서 계속 실행됩니다.",
+    "source": "a4abd9eb9e73"
   },
   "fleet.copy.explain.f4_html": {
-    "text": "If the proxy stops working, the copy loses its connection. <strong>It never leaves through the box's own line.</strong>",
-    "source": "000000000000"
+    "text": "프록시가 작동을 멈추면 사본은 연결이 끊깁니다. <strong>머신의 자체 회선으로는 절대 나가지 않습니다.</strong>",
+    "source": "5b637280e53a"
   },
   "fleet.copy.explain.f5": {
-    "text": "Some services cannot run behind a proxy, and some providers forbid one. CashPilot refuses the first kind, and asks you to accept the risk of the second.",
-    "source": "000000000000"
+    "text": "일부 서비스는 프록시 뒤에서 실행할 수 없고, 일부 제공업체는 프록시를 금지합니다. CashPilot은 전자는 거부하고, 후자는 위험을 수락하도록 요청합니다.",
+    "source": "ab20fe2b2392"
   },
   "fleet.copy.explain.hide": {
-    "text": "Hide",
-    "source": "000000000000"
+    "text": "숨기기",
+    "source": "ac20a57bfde0"
   },
   "fleet.copy.explain.original": {
-    "text": "Original",
-    "source": "000000000000"
+    "text": "원본",
+    "source": "88d759ea02ce"
   },
   "fleet.copy.explain.own_ip": {
-    "text": "own IP of {box}",
-    "source": "000000000000"
+    "text": "{box}의 자체 IP",
+    "source": "59fa7ea1a27e"
   },
   "fleet.copy.explain.own_line": {
-    "text": "own line of {box}",
-    "source": "000000000000"
+    "text": "{box}의 자체 회선",
+    "source": "ec4887b54adc"
   },
   "fleet.copy.explain.proxy_ip": {
-    "text": "the proxy's IP",
-    "source": "000000000000"
+    "text": "프록시의 IP",
+    "source": "030483acb8a5"
   },
   "fleet.copy.explain.same_service": {
-    "text": "the same service",
-    "source": "000000000000"
+    "text": "동일한 서비스",
+    "source": "05494284c18e"
   },
   "fleet.copy.explain.sees": {
-    "text": "Provider sees",
-    "source": "000000000000"
+    "text": "제공업체에 보이는 모습",
+    "source": "a31c34bbeaac"
   },
   "fleet.copy.explain.service": {
-    "text": "Service",
-    "source": "000000000000"
+    "text": "서비스",
+    "source": "d677190e0a99"
   },
   "fleet.copy.explain.show": {
-    "text": "What is a copy?",
-    "source": "000000000000"
+    "text": "사본이란?",
+    "source": "ca79880b844d"
   },
   "fleet.copy.explain.through": {
-    "text": "Leaves through",
-    "source": "000000000000"
+    "text": "나가는 경로",
+    "source": "cb950d968174"
   },
   "fleet.copy.explain.title": {
-    "text": "What is a copy?",
-    "source": "000000000000"
+    "text": "사본이란?",
+    "source": "ca79880b844d"
   },
   "fleet.copy.explain.your_ip": {
-    "text": "your box's own IP",
-    "source": "000000000000"
+    "text": "머신 자체의 IP",
+    "source": "cf8b9ae280d9"
   },
   "fleet.copy.explain.your_line": {
-    "text": "your box's own line",
-    "source": "000000000000"
+    "text": "머신 자체의 회선",
+    "source": "9761b1329204"
   },
   "fleet.copy.fact.device": {
-    "text": "a new device",
-    "source": "000000000000"
+    "text": "새 기기",
+    "source": "3ae3e892b4b8"
   },
   "fleet.copy.fact.device_other_ip": {
-    "text": "a new device, on another IP",
-    "source": "000000000000"
+    "text": "다른 IP의 새 기기",
+    "source": "bd354de5f8d8"
   },
   "fleet.copy.fact.device_unknown_ip": {
-    "text": "a new device. This box does not know its own IP, so CashPilot cannot check that the proxy's IP is another one.",
-    "source": "000000000000"
+    "text": "새 기기. 이 머신이 자체 IP를 알지 못하므로 CashPilot이 프록시의 IP가 다른 IP인지 확인할 수 없습니다.",
+    "source": "d7dcbe63787e"
   },
   "fleet.copy.fact.leaves": {
-    "text": "Leaves from",
-    "source": "000000000000"
+    "text": "나가는 곳",
+    "source": "031baf3efa68"
   },
   "fleet.copy.fact.original": {
-    "text": "The original",
-    "source": "000000000000"
+    "text": "원본",
+    "source": "a1cd235562cf"
   },
   "fleet.copy.fact.original_stays": {
-    "text": "keeps running on the own line of {box}",
-    "source": "000000000000"
+    "text": "{box} 자체 회선에서 계속 실행됩니다",
+    "source": "3dea829287a3"
   },
   "fleet.copy.fact.rotating": {
-    "text": "a new exit IP for each connection (rotating)",
-    "source": "000000000000"
+    "text": "연결마다 새 출구 IP(순환)",
+    "source": "75fafedadbc7"
   },
   "fleet.copy.fact.sees": {
-    "text": "Provider sees",
-    "source": "000000000000"
+    "text": "제공업체에 보이는 모습",
+    "source": "a31c34bbeaac"
   },
   "fleet.copy.fact.their_line": {
-    "text": "(the own line of {box})",
-    "source": "000000000000"
+    "text": "({box} 자체 회선)",
+    "source": "0b6b7ad288dd"
   },
   "fleet.copy.fact.unseen": {
-    "text": "the proxy's exit, not seen yet. Press Test on the proxy to see it.",
-    "source": "000000000000"
+    "text": "프록시의 출구, 아직 확인되지 않음. 확인하려면 프록시에서 테스트를 누르십시오.",
+    "source": "eb19ee958ac5"
   },
   "fleet.copy.group.has_copy": {
-    "text": "Has a copy through this proxy",
-    "source": "000000000000"
+    "text": "이 프록시를 통한 사본 있음",
+    "source": "839a9c79fdec"
   },
   "fleet.copy.group.new": {
-    "text": "No copy through this proxy yet",
-    "source": "000000000000"
+    "text": "아직 이 프록시를 통한 사본 없음",
+    "source": "86dd2f61e222"
   },
   "fleet.copy.has_copy": {
-    "text": "{name} already has a copy through this proxy on {box}.",
-    "source": "000000000000"
+    "text": "{name}에는 이미 {box}에서 이 프록시를 통한 사본이 있습니다.",
+    "source": "3b17eee8cca7"
   },
   "fleet.copy.has_copy_says": {
-    "text": "Run deploys that copy again with the current settings of {name} on {box}. It keeps its device names, and it does not add a second copy. To stop or remove it, use its row in the list above.",
-    "source": "000000000000"
+    "text": "사본 실행을 누르면 {box}에 있는 {name}의 현재 설정으로 해당 사본을 다시 배포합니다. 기기 이름은 유지되며, 두 번째 사본이 추가되지 않습니다. 중지하거나 제거하려면 위 목록에서 해당 행을 사용하십시오.",
+    "source": "2073d4b54a15"
   },
   "fleet.copy.ip_in_use": {
-    "text": "{name} already leaves from {exit}: {list}.",
-    "source": "000000000000"
+    "text": "{name}은(는) 이미 {exit}에서 나갑니다: {list}.",
+    "source": "3a6c35650732"
   },
   "fleet.copy.ip_in_use_one": {
-    "text": "Its provider allows one device per IP, so this copy earns nothing there.",
-    "source": "000000000000"
+    "text": "이 서비스의 제공업체는 IP당 기기 하나만 허용하므로, 이 사본은 그곳에서 수익을 내지 못합니다.",
+    "source": "53d82092d4b4"
   },
   "fleet.copy.ip_in_use_share": {
-    "text": "Copies on one IP share its bandwidth, and the provider may limit devices per IP.",
-    "source": "000000000000"
+    "text": "한 IP에 있는 사본들은 그 IP의 대역폭을 나눠 쓰며, 제공업체가 IP당 기기 수를 제한할 수 있습니다.",
+    "source": "c0e607995ef5"
   },
   "fleet.copy.lead": {
-    "text": "Pick a box, a service that runs on it and a proxy. CashPilot checks the service before you run the copy.",
-    "source": "000000000000"
+    "text": "머신, 그 머신에서 실행되는 서비스, 프록시를 선택하십시오. 사본을 실행하기 전에 CashPilot이 서비스를 점검합니다.",
+    "source": "810921ce8f5a"
   },
   "fleet.copy.need_proxy": {
-    "text": "Add a proxy first. Then you can run a copy through it.",
-    "source": "000000000000"
+    "text": "먼저 프록시를 추가하십시오. 그러면 프록시를 통해 사본을 실행할 수 있습니다.",
+    "source": "fa1ec1e6c8c1"
   },
   "fleet.copy.needs_failed": {
     "text": "CashPilot이 이 프록시 뒤에서 이 서비스에 필요한 것을 읽지 못했습니다({error}). 읽을 수 있을 때까지 사본을 실행할 수 없습니다.",
@@ -7228,28 +7228,28 @@
     "source": "58c9c9007908"
   },
   "fleet.copy.no_box_hint": {
-    "text": "Update the worker on a box with Docker. A phone cannot run copies.",
-    "source": "000000000000"
+    "text": "Docker가 있는 머신에서 워커를 업데이트하십시오. 휴대폰에서는 사본을 실행할 수 없습니다.",
+    "source": "3229889fa7a5"
   },
   "fleet.copy.no_service": {
-    "text": "Nothing is deployed on this box yet",
-    "source": "000000000000"
+    "text": "이 머신에 아직 배포된 것이 없습니다",
+    "source": "4669a778ebcc"
   },
   "fleet.copy.no_service_hint": {
-    "text": "Deploy a service on this box first. A copy uses the settings of that service.",
-    "source": "000000000000"
+    "text": "먼저 이 머신에 서비스를 배포하십시오. 사본은 해당 서비스의 설정을 사용합니다.",
+    "source": "13f98d2d32a4"
   },
   "fleet.copy.no_tick": {
-    "text": "It needs no tick.",
-    "source": "000000000000"
+    "text": "체크할 필요가 없습니다.",
+    "source": "d73868606d7d"
   },
   "fleet.copy.ok": {
-    "text": "{name} can run through this proxy.",
-    "source": "000000000000"
+    "text": "{name}은(는) 이 프록시를 통해 실행할 수 있습니다.",
+    "source": "662f5e6bcb55"
   },
   "fleet.copy.only_deployed": {
-    "text": "The list holds only the services deployed on {box}. A service that uses the host's network, publishes ports, keeps data in a host folder or needs a GPU cannot run through a proxy.",
-    "source": "000000000000"
+    "text": "목록에는 {box}에 배포된 서비스만 표시됩니다. 호스트 네트워크를 사용하거나, 포트를 게시하거나, 호스트 폴더에 데이터를 저장하거나, GPU가 필요한 서비스는 프록시를 통해 실행할 수 없습니다.",
+    "source": "c9c51904cb2e"
   },
   "fleet.copy.own_volume": {
     "text": "이 사본은 자체 데이터 볼륨({names})을 받습니다. 제공업체에는 원본이 아닌 새 기기로 보입니다.",
@@ -7280,8 +7280,8 @@
     "source": "234f590bb87e"
   },
   "fleet.copy.risks": {
-    "text": "{n, plural, =1 {{name} can run through this proxy after you accept one risk.} other {{name} can run through this proxy after you accept # risks.}}",
-    "source": "000000000000"
+    "text": "{n, plural, =1 {위험 하나를 수락하면 {name}을(를) 이 프록시를 통해 실행할 수 있습니다.} other {위험 #개를 수락하면 {name}을(를) 이 프록시를 통해 실행할 수 있습니다.}}",
+    "source": "231579c1da77"
   },
   "fleet.copy.run": {
     "text": "사본 실행",
@@ -7300,36 +7300,36 @@
     "source": "a435a27115f1"
   },
   "fleet.copy.state.failed": {
-    "text": "failed",
-    "source": "000000000000"
+    "text": "실패",
+    "source": "5d28a90f4498"
   },
   "fleet.copy.state.missing": {
-    "text": "missing",
-    "source": "000000000000"
+    "text": "없음",
+    "source": "ffa63583dfa6"
   },
   "fleet.copy.state.no_report": {
-    "text": "no report",
-    "source": "000000000000"
+    "text": "보고 없음",
+    "source": "60183dd7b790"
   },
   "fleet.copy.state.restarting": {
-    "text": "restarting",
-    "source": "000000000000"
+    "text": "재시작 중",
+    "source": "818c2a4a201e"
   },
   "fleet.copy.state.running": {
-    "text": "running",
-    "source": "000000000000"
+    "text": "실행 중",
+    "source": "c071cf5f5ed6"
   },
   "fleet.copy.state.stopped": {
-    "text": "stopped",
-    "source": "000000000000"
+    "text": "중지됨",
+    "source": "8322e87d2458"
   },
   "fleet.copy.the_proxy": {
     "text": "프록시",
     "source": "2222a14b9d92"
   },
   "fleet.copy.ticks_left": {
-    "text": "{n, plural, one {Tick # more line to run the copy.} other {Tick # more lines to run the copy.}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {사본을 실행하려면 #개 항목을 더 체크하십시오.}}",
+    "source": "db62c3bf5774"
   },
   "fleet.copy.title": {
     "text": "프록시를 통해 사본 실행",
@@ -7340,48 +7340,48 @@
     "source": "42fd16164cb9"
   },
   "fleet.copy.warning_no_block": {
-    "text": "You can still run it. The warning does not block.",
-    "source": "000000000000"
+    "text": "그래도 실행할 수 있습니다. 이 경고는 실행을 막지 않습니다.",
+    "source": "3584e158bc13"
   },
   "fleet.copy.why.cap_holds": {
-    "text": "Stopped by the traffic cap. Press Reset to start it again.",
-    "source": "000000000000"
+    "text": "트래픽 한도로 인해 중지되었습니다. 다시 시작하려면 재설정을 누르십시오.",
+    "source": "9722a6188a91"
   },
   "fleet.copy.why.cap_lifted": {
-    "text": "The traffic cap stopped it. Start it to earn again.",
-    "source": "000000000000"
+    "text": "트래픽 한도로 인해 중지되었습니다. 다시 수익을 얻으려면 시작하십시오.",
+    "source": "6a888c55c731"
   },
   "fleet.copy.why.exit_unseen": {
-    "text": "Exit not seen yet. CashPilot groups it by IP once it sees the exit.",
-    "source": "000000000000"
+    "text": "아직 출구가 확인되지 않았습니다. 출구가 확인되면 CashPilot이 IP별로 묶습니다.",
+    "source": "51249c5c07fe"
   },
   "fleet.copy.why.failed": {
-    "text": "Docker marks its container as dead.",
-    "source": "000000000000"
+    "text": "Docker가 이 컨테이너를 dead로 표시합니다.",
+    "source": "9bee946d0808"
   },
   "fleet.copy.why.missing": {
-    "text": "{box} reports no container for it.",
-    "source": "000000000000"
+    "text": "{box}에서 이 사본의 컨테이너가 없다고 보고합니다.",
+    "source": "618aa787fca5"
   },
   "fleet.copy.why.no_report": {
-    "text": "{box} sent no state for it.",
-    "source": "000000000000"
+    "text": "{box}에서 이 사본의 상태를 보내지 않았습니다.",
+    "source": "e580f2ed5638"
   },
   "fleet.copy.why.other_exit": {
-    "text": "It leaves from {exit}, not from the proxy's last tested exit.",
-    "source": "000000000000"
+    "text": "프록시에서 마지막으로 테스트한 출구가 아니라 {exit}에서 나갑니다.",
+    "source": "06b62e0bd0bd"
   },
   "fleet.copy.why.restarting": {
-    "text": "Its container keeps restarting.",
-    "source": "000000000000"
+    "text": "컨테이너가 계속 재시작됩니다.",
+    "source": "049358989490"
   },
   "fleet.copy.why.stopped": {
-    "text": "Not running, so it does not earn. Start it to earn again.",
-    "source": "000000000000"
+    "text": "실행 중이 아니므로 수익을 얻지 못합니다. 다시 수익을 얻으려면 시작하십시오.",
+    "source": "382dcf8666a8"
   },
   "fleet.copy.why.tunnel_down": {
-    "text": "The tunnel of this proxy on {box} is not running.",
-    "source": "000000000000"
+    "text": "{box}에서 이 프록시의 터널이 실행되고 있지 않습니다.",
+    "source": "b65f7f01f50b"
   },
   "fleet.copy.withdraw": {
     "text": "철회",
@@ -7392,8 +7392,8 @@
     "source": "36f9d8d2c7c0"
   },
   "fleet.costs.already_saved": {
-    "text": "The electricity tariff changed in another tab. The current settings are shown here.",
-    "source": "000000000000"
+    "text": "다른 탭에서 전기 요금이 변경되었습니다. 여기에는 현재 설정이 표시됩니다.",
+    "source": "18f78afba262"
   },
   "fleet.costs.bad_price": {
     "text": "kWh당 가격이 아닙니다",
@@ -7404,8 +7404,8 @@
     "source": "3ac1a9ec4fa7"
   },
   "fleet.costs.currency_saved": {
-    "text": "Currency saved. Enter a price per kWh to count electricity.",
-    "source": "000000000000"
+    "text": "통화가 저장되었습니다. 전기 비용을 계산하려면 kWh당 가격을 입력하십시오.",
+    "source": "9f0314323b11"
   },
   "fleet.costs.enter_price": {
     "text": "먼저 kWh당 가격을 입력하십시오",
@@ -7420,16 +7420,16 @@
     "source": "d329e6fcb482"
   },
   "fleet.costs.price_cleared": {
-    "text": "Price removed, so electricity is no longer counted. Currency saved.",
-    "source": "000000000000"
+    "text": "가격이 삭제되어 더 이상 전기 비용을 계산하지 않습니다. 통화가 저장되었습니다.",
+    "source": "2a670a269a41"
   },
   "fleet.costs.saved": {
     "text": "전기 요금이 저장되었습니다",
     "source": "0e25998ce544"
   },
   "fleet.costs.tariff_changed_draft": {
-    "text": "The electricity tariff changed in another tab. Your draft is still here.",
-    "source": "000000000000"
+    "text": "다른 탭에서 전기 요금이 변경되었습니다. 작성 중인 내용은 그대로 남아 있습니다.",
+    "source": "eb9d2bc0c1bd"
   },
   "fleet.costs.title": {
     "text": "운영 비용",
@@ -7456,48 +7456,48 @@
     "source": "e3babf7e15ab"
   },
   "fleet.econ.by_machine": {
-    "text": "By machine, per month",
-    "source": "000000000000"
+    "text": "머신별, 월 기준",
+    "source": "72cdf92e0547"
   },
   "fleet.econ.col.earned": {
-    "text": "Earned",
-    "source": "000000000000"
+    "text": "수익",
+    "source": "63e39794f7d5"
   },
   "fleet.econ.col.electricity": {
-    "text": "Electricity",
-    "source": "000000000000"
+    "text": "전기",
+    "source": "a8b41baa4cf7"
   },
   "fleet.econ.col.heat": {
-    "text": "Heat",
-    "source": "000000000000"
+    "text": "난방",
+    "source": "ee2556352ebb"
   },
   "fleet.econ.col.machine": {
-    "text": "Machine",
-    "source": "000000000000"
+    "text": "머신",
+    "source": "8f1cc42d7c1c"
   },
   "fleet.econ.col.net": {
-    "text": "Net",
-    "source": "000000000000"
+    "text": "순수익",
+    "source": "660fb2c41d02"
   },
   "fleet.econ.col.power": {
-    "text": "Power draw",
-    "source": "000000000000"
+    "text": "소비 전력",
+    "source": "7be0fa9cd5a0"
   },
   "fleet.econ.col.service": {
-    "text": "Service",
-    "source": "000000000000"
+    "text": "서비스",
+    "source": "d677190e0a99"
   },
   "fleet.econ.cost_rent_no_power_tip": {
-    "text": "rent per month, without the electricity, which CashPilot cannot price yet",
-    "source": "000000000000"
+    "text": "월 임대료(CashPilot이 아직 가격을 산정할 수 없는 전기 비용 제외)",
+    "source": "656501d6986f"
   },
   "fleet.econ.cost_rent_only_tip": {
-    "text": "rent per month",
-    "source": "000000000000"
+    "text": "월 임대료",
+    "source": "326221605c45"
   },
   "fleet.econ.cost_rent_tip": {
-    "text": "rent plus estimated electricity per month",
-    "source": "000000000000"
+    "text": "월 임대료와 예상 전기 비용 합계",
+    "source": "9e3ee27abd9f"
   },
   "fleet.econ.cost_tip": {
     "text": "월 예상 전기 비용",
@@ -7512,8 +7512,8 @@
     "source": "1b898017150b"
   },
   "fleet.econ.earn_more": {
-    "text": "{n} of {total} earn more than their electricity",
-    "source": "000000000000"
+    "text": "{total}개 중 {n}개가 전기 비용보다 더 많이 법니다",
+    "source": "6b728b92bd1d"
   },
   "fleet.econ.gross": {
     "text": "월 총수익",
@@ -7524,28 +7524,28 @@
     "source": "128e6553f3a2"
   },
   "fleet.econ.incl_heat": {
-    "text": "incl. heat +{money}",
-    "source": "000000000000"
+    "text": "난방 +{money} 포함",
+    "source": "919e3551960c"
   },
   "fleet.econ.incl_rent": {
-    "text": "incl. rent {money}",
-    "source": "000000000000"
+    "text": "임대료 {money} 포함",
+    "source": "be515451e8cf"
   },
   "fleet.econ.miner_hint": {
     "text": "위의 채굴기 측정값을 출발점으로 사용하십시오. 이 풀 계정을 사용하는 채굴기의 총 벽면 소비 전력을 입력하십시오.",
     "source": "f5e8228357ca"
   },
   "fleet.econ.needs_price": {
-    "text": "needs a price",
-    "source": "000000000000"
+    "text": "가격 필요",
+    "source": "e7acf37685c9"
   },
   "fleet.econ.net_before_power": {
-    "text": "before electricity",
-    "source": "000000000000"
+    "text": "전기 비용 제외 전",
+    "source": "594b2bdd8e35"
   },
   "fleet.econ.net_before_power_tip": {
-    "text": "net per month before electricity, which CashPilot cannot price yet",
-    "source": "000000000000"
+    "text": "전기 비용을 빼기 전의 월 순수익(CashPilot이 아직 전기 비용을 산정할 수 없음)",
+    "source": "7802a32ef8e6"
   },
   "fleet.econ.net_tip": {
     "text": "월 순수익",
@@ -7556,28 +7556,28 @@
     "source": "18bcb4bc50a1"
   },
   "fleet.econ.not_billed": {
-    "text": "not billed",
-    "source": "000000000000"
+    "text": "청구 안 됨",
+    "source": "ec0aba9801b6"
   },
   "fleet.econ.per_service": {
     "text": "서비스별(비용을 배분할 수 있는 경우)",
     "source": "c9eb400e6d1e"
   },
   "fleet.econ.power_note": {
-    "text": "CashPilot needs the power draw of a machine to show its electricity cost. Set in Boxes opens the watts field of that machine in the Boxes table.",
-    "source": "000000000000"
+    "text": "머신의 전기 비용을 표시하려면 CashPilot에 해당 머신의 소비 전력이 필요합니다. 머신에서 설정을 누르면 머신 표에서 해당 머신의 와트 입력란이 열립니다.",
+    "source": "4802073de15a"
   },
   "fleet.econ.set_in_boxes": {
-    "text": "Set in Boxes",
-    "source": "000000000000"
+    "text": "머신에서 설정",
+    "source": "e510cee0932d"
   },
   "fleet.econ.set_in_boxes_label": {
-    "text": "Set the power draw of {machine} in the Boxes table",
-    "source": "000000000000"
+    "text": "머신 표에서 {machine}의 소비 전력 설정",
+    "source": "1a29b884c8df"
   },
   "fleet.econ.sorted_by_net": {
-    "text": "Sorted by net, highest first. Each figure is an estimate of the service's share of its machine's power.",
-    "source": "000000000000"
+    "text": "순수익이 높은 순으로 정렬됩니다. 각 수치는 머신 전력 중 해당 서비스의 몫을 추정한 값입니다.",
+    "source": "10b5f508d658"
   },
   "fleet.econ.unknown": {
     "text": "{n, plural, other {서비스 #개}}의 전기 비용을 알 수 없습니다.",
@@ -7852,8 +7852,8 @@
     "source": "aef22b996064"
   },
   "fleet.heat.short_none": {
-    "text": "None",
-    "source": "000000000000"
+    "text": "없음",
+    "source": "dc937b598926"
   },
   "fleet.heat.source.fuel": {
     "text": "가스, 석유 또는 다른 연료",
@@ -7872,8 +7872,8 @@
     "source": "4d12e095953c"
   },
   "fleet.heat.toggle_label": {
-    "text": "Heat of {machine}: {source}",
-    "source": "000000000000"
+    "text": "{machine}의 난방: {source}",
+    "source": "c1a7a3863c2b"
   },
   "fleet.how_it_works": {
     "text": "작동 방식",
@@ -8152,8 +8152,8 @@
     "source": "451e2b719061"
   },
   "fleet.proxies.load_failed": {
-    "text": "Could not load the proxies: {error}",
-    "source": "000000000000"
+    "text": "프록시를 불러올 수 없습니다: {error}",
+    "source": "510a5f0c157e"
   },
   "fleet.proxies.loading": {
     "text": "프록시를 불러오는 중",
@@ -8168,32 +8168,32 @@
     "source": "29c4349715f3"
   },
   "fleet.proxy.action_label": {
-    "text": "{action} {proxy}",
-    "source": "000000000000"
+    "text": "{proxy} {action}",
+    "source": "96a0adc962c2"
   },
   "fleet.proxy.add": {
     "text": "프록시 추가",
     "source": "ceb16986afa3"
   },
   "fleet.proxy.add_button": {
-    "text": "+ Add a proxy",
-    "source": "000000000000"
+    "text": "+ 프록시 추가",
+    "source": "3bebf291a809"
   },
   "fleet.proxy.add_copy_capped": {
-    "text": "The traffic cap holds. Press Reset first.",
-    "source": "000000000000"
+    "text": "트래픽 한도가 적용 중입니다. 먼저 재설정을 누르십시오.",
+    "source": "c2ecad8d9641"
   },
   "fleet.proxy.add_copy_here": {
-    "text": "+ Add a copy through this proxy",
-    "source": "000000000000"
+    "text": "+ 이 프록시를 통하는 사본 추가",
+    "source": "019d46b96c66"
   },
   "fleet.proxy.authkey": {
     "text": "인증 키(재사용 가능, 임시, 태그 지정)",
     "source": "750f57fa1bc3"
   },
   "fleet.proxy.authkey_stored": {
-    "text": "An auth key is stored.",
-    "source": "000000000000"
+    "text": "인증 키가 저장되어 있습니다.",
+    "source": "1929dfaf49ef"
   },
   "fleet.proxy.box_n": {
     "text": "머신 {id}",
@@ -8224,20 +8224,20 @@
     "source": "199cd9a19cd5"
   },
   "fleet.proxy.col.actions": {
-    "text": "Actions",
-    "source": "000000000000"
+    "text": "작업",
+    "source": "ff8059dc6752"
   },
   "fleet.proxy.col.box": {
-    "text": "Box",
-    "source": "000000000000"
+    "text": "머신",
+    "source": "512fd3c6042c"
   },
   "fleet.proxy.col.copy": {
-    "text": "Copy ({n})",
-    "source": "000000000000"
+    "text": "사본({n})",
+    "source": "fb1b9f706671"
   },
   "fleet.proxy.col.state": {
-    "text": "State",
-    "source": "000000000000"
+    "text": "상태",
+    "source": "a3b50c476732"
   },
   "fleet.proxy.default_box": {
     "text": "기본 머신",
@@ -8260,16 +8260,16 @@
     "source": "2313fe21ea84"
   },
   "fleet.proxy.empty_text": {
-    "text": "Add a proxy, then run a copy of a service through it.",
-    "source": "000000000000"
+    "text": "프록시를 추가한 다음, 그 프록시를 통해 서비스 사본을 실행하십시오.",
+    "source": "dcf8be314c64"
   },
   "fleet.proxy.empty_title": {
-    "text": "No proxies yet.",
-    "source": "000000000000"
+    "text": "아직 프록시가 없습니다.",
+    "source": "a3bc17fed0f6"
   },
   "fleet.proxy.exit_seen_label": {
-    "text": "Exit IP providers see",
-    "source": "000000000000"
+    "text": "제공업체가 보는 출구 IP",
+    "source": "6eb331042a3f"
   },
   "fleet.proxy.exitnode": {
     "text": "출구 노드",
@@ -8280,124 +8280,124 @@
     "source": "3115067513da"
   },
   "fleet.proxy.exits.and_line": {
-    "text": "and the own line of {box}",
-    "source": "000000000000"
+    "text": "및 {box} 자체 회선",
+    "source": "d884b1cc1674"
   },
   "fleet.proxy.exits.copies_on": {
-    "text": "{n, plural, one {# copy on {box}: {list}} other {# copies on {box}: {list}}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {{box}의 사본 #개: {list}}}",
+    "source": "f3320d319a43"
   },
   "fleet.proxy.exits.ip": {
-    "text": "Exit IP",
-    "source": "000000000000"
+    "text": "출구 IP",
+    "source": "cea9bb520a68"
   },
   "fleet.proxy.exits.means": {
-    "text": "What it means",
-    "source": "000000000000"
+    "text": "의미",
+    "source": "eed88f3aa1ed"
   },
   "fleet.proxy.exits.ok": {
-    "text": "{n, plural, =1 {One service leaves from this IP, so no provider sees two of its own devices here.} other {# different services leave from this IP, so no provider sees two of its own devices here. They share the bandwidth of this IP.}}",
-    "source": "000000000000"
+    "text": "{n, plural, =1 {이 IP에서 나가는 서비스는 하나이므로, 어떤 제공업체도 여기서 자사 기기를 두 대로 보지 않습니다.} other {서로 다른 서비스 #개가 이 IP에서 나가므로, 어떤 제공업체도 여기서 자사 기기를 두 대로 보지 않습니다. 이 서비스들은 이 IP의 대역폭을 나눠 씁니다.}}",
+    "source": "a61fdb853fc6"
   },
   "fleet.proxy.exits.rotating": {
-    "text": "The exit IP changes with each connection, so CashPilot does not group these copies by IP.",
-    "source": "000000000000"
+    "text": "출구 IP가 연결마다 바뀌므로 CashPilot은 이 사본들을 IP별로 묶지 않습니다.",
+    "source": "015b68b9d4eb"
   },
   "fleet.proxy.exits.rotating_ip": {
-    "text": "Rotating",
-    "source": "000000000000"
+    "text": "순환",
+    "source": "bbc7ba5b5c49"
   },
   "fleet.proxy.exits.src_copy": {
-    "text": "the copy on {box}",
-    "source": "000000000000"
+    "text": "{box}의 사본",
+    "source": "d65a5c42a696"
   },
   "fleet.proxy.exits.src_line": {
-    "text": "the own line of {box}",
-    "source": "000000000000"
+    "text": "{box} 자체 회선",
+    "source": "eab521a99352"
   },
   "fleet.proxy.exits.twice": {
-    "text": "{slug} leaves from this IP {n} times: {list}. Its provider may see one device too many here.",
-    "source": "000000000000"
+    "text": "{slug}이(가) 이 IP에서 {n}번 나갑니다: {list}. 해당 제공업체가 여기서 기기를 하나 더 많이 볼 수 있습니다.",
+    "source": "53fa3e14d6c1"
   },
   "fleet.proxy.exits.unseen": {
-    "text": "Not grouped until CashPilot sees its exit.",
-    "source": "000000000000"
+    "text": "CashPilot이 출구를 확인하기 전까지는 묶이지 않습니다.",
+    "source": "66660d460b1c"
   },
   "fleet.proxy.exits.unseen_ip": {
-    "text": "Exit not seen yet",
-    "source": "000000000000"
+    "text": "아직 출구가 확인되지 않음",
+    "source": "1f28ab934ce8"
   },
   "fleet.proxy.exits.who": {
-    "text": "Who leaves from it",
-    "source": "000000000000"
+    "text": "이 IP에서 나가는 대상",
+    "source": "83ad8bb74fe5"
   },
   "fleet.proxy.exits_meta": {
-    "text": "Running copies, and box lines that share an exit with a proxy",
-    "source": "000000000000"
+    "text": "실행 중인 사본, 그리고 프록시와 출구를 공유하는 머신 회선",
+    "source": "25ddef7a8973"
   },
   "fleet.proxy.exits_title": {
     "text": "제공업체가 보는 출구 IP별 프록시 사본",
     "source": "610ac901db75"
   },
   "fleet.proxy.fs.connection": {
-    "text": "Connection",
-    "source": "000000000000"
+    "text": "연결",
+    "source": "639a40e82b9a"
   },
   "fleet.proxy.fs.proxy": {
-    "text": "Proxy",
-    "source": "000000000000"
+    "text": "프록시",
+    "source": "a68ee4167406"
   },
   "fleet.proxy.fs.traffic": {
-    "text": "Traffic",
-    "source": "000000000000"
+    "text": "트래픽",
+    "source": "4876efb7ff7c"
   },
   "fleet.proxy.help.cap": {
-    "text": "At the stop percentage, every copy through this proxy stops. A reset, on the reset day or by hand, starts again only the copies the cap stopped.",
-    "source": "000000000000"
+    "text": "중지 비율에 도달하면 이 프록시를 통하는 모든 사본이 중지됩니다. 재설정일에 또는 수동으로 재설정하면 한도 때문에 중지된 사본만 다시 시작됩니다.",
+    "source": "482c8fea9586"
   },
   "fleet.proxy.help.cap_title": {
-    "text": "Traffic cap",
-    "source": "000000000000"
+    "text": "트래픽 한도",
+    "source": "dd9fce3738f0"
   },
   "fleet.proxy.help.net": {
-    "text": "They carry TCP only, and they are not encrypted. A service that needs UDP cannot use them.",
-    "source": "000000000000"
+    "text": "TCP만 전달하며 암호화되지 않습니다. UDP가 필요한 서비스는 사용할 수 없습니다.",
+    "source": "169aaad28834"
   },
   "fleet.proxy.help.net_title": {
-    "text": "SOCKS5 and HTTP CONNECT",
-    "source": "000000000000"
+    "text": "SOCKS5 및 HTTP CONNECT",
+    "source": "6e562da740af"
   },
   "fleet.proxy.help.own_box": {
-    "text": "Its exit IP is the line of that box. A service that already runs on that box gains nothing from a copy here. The Proxies list says when this is so.",
-    "source": "000000000000"
+    "text": "출구 IP는 해당 머신의 회선입니다. 이미 그 머신에서 실행 중인 서비스는 여기에 사본을 두어도 얻는 것이 없습니다. 이런 경우 프록시 목록에 표시됩니다.",
+    "source": "fdf593df763f"
   },
   "fleet.proxy.help.own_box_title": {
-    "text": "An exit node on one of your boxes",
-    "source": "000000000000"
+    "text": "내 머신 중 하나에 있는 출구 노드",
+    "source": "3e535e115c57"
   },
   "fleet.proxy.help.rotating": {
-    "text": "Tick it when the provider gives a new exit IP for each connection. CashPilot then does not group these copies by IP.",
-    "source": "000000000000"
+    "text": "제공업체가 연결마다 새 출구 IP를 제공하면 체크하십시오. 그러면 CashPilot은 이 사본들을 IP별로 묶지 않습니다.",
+    "source": "3856ec4a4111"
   },
   "fleet.proxy.help.rotating_title": {
-    "text": "Rotating exit IP",
-    "source": "000000000000"
+    "text": "순환 출구 IP",
+    "source": "fa0506c6880f"
   },
   "fleet.proxy.help.stored": {
-    "text": "CashPilot never shows a stored user or password. Leave the box empty to keep it. If you change the host or port, type it again or tick Remove.",
-    "source": "000000000000"
+    "text": "CashPilot은 저장된 사용자나 비밀번호를 표시하지 않습니다. 유지하려면 입력란을 비워 두십시오. 호스트나 포트를 변경하면 다시 입력하거나 제거에 체크하십시오.",
+    "source": "96197a513d6a"
   },
   "fleet.proxy.help.stored_title": {
-    "text": "Stored secrets",
-    "source": "000000000000"
+    "text": "저장된 비밀 정보",
+    "source": "5e2f430deb70"
   },
   "fleet.proxy.help.tailscale": {
-    "text": "It carries UDP too. Use an auth key that is reusable, ephemeral, pre-approved and tagged, and the exit node's 100.x address, not its name.",
-    "source": "000000000000"
+    "text": "UDP도 전달합니다. 재사용 가능하고 임시(ephemeral)이며 사전 승인되고 태그가 지정된 인증 키를 사용하고, 출구 노드는 이름이 아닌 100.x 주소를 사용하십시오.",
+    "source": "fd738cf929c3"
   },
   "fleet.proxy.help.tailscale_title": {
-    "text": "Tailscale exit node",
-    "source": "000000000000"
+    "text": "Tailscale 출구 노드",
+    "source": "df0992a1f2ce"
   },
   "fleet.proxy.host": {
     "text": "호스트",
@@ -8416,12 +8416,12 @@
     "source": "baaddf70fb5d"
   },
   "fleet.proxy.kind_help.net": {
-    "text": "Carries TCP only. Not encrypted.",
-    "source": "000000000000"
+    "text": "TCP만 전달합니다. 암호화되지 않습니다.",
+    "source": "936039bb741c"
   },
   "fleet.proxy.kind_help.tailscale": {
-    "text": "Carries TCP and UDP.",
-    "source": "000000000000"
+    "text": "TCP와 UDP를 전달합니다.",
+    "source": "36b7081eede1"
   },
   "fleet.proxy.kind_tailscale": {
     "text": "Tailscale 출구 노드",
@@ -8436,8 +8436,8 @@
     "source": "09f7d6bd8335"
   },
   "fleet.proxy.meter_label": {
-    "text": "{pct}% of the cap used",
-    "source": "000000000000"
+    "text": "한도의 {pct}% 사용",
+    "source": "2dae572c739f"
   },
   "fleet.proxy.name": {
     "text": "이름",
@@ -8448,8 +8448,8 @@
     "source": "59db2115b7b0"
   },
   "fleet.proxy.no_copies": {
-    "text": "No copies yet.",
-    "source": "000000000000"
+    "text": "아직 사본이 없습니다.",
+    "source": "35a309310a5c"
   },
   "fleet.proxy.not_tested": {
     "text": "테스트 안 됨",
@@ -8460,8 +8460,8 @@
     "source": "e7cf3ef4f17c"
   },
   "fleet.proxy.password_stored": {
-    "text": "A password is stored.",
-    "source": "000000000000"
+    "text": "비밀번호가 저장되어 있습니다.",
+    "source": "52ce77a89305"
   },
   "fleet.proxy.pct": {
     "text": "중지 기준(%)",
@@ -8472,8 +8472,8 @@
     "source": "72e9a59f5a1d"
   },
   "fleet.proxy.press_test": {
-    "text": "Press Test to see the exit IP.",
-    "source": "000000000000"
+    "text": "출구 IP를 보려면 테스트를 누르십시오.",
+    "source": "35636f740903"
   },
   "fleet.proxy.removing": {
     "text": "제거하는 중…",
@@ -8508,8 +8508,8 @@
     "source": "acc337c5c300"
   },
   "fleet.proxy.same_as_line": {
-    "text": "Same IP as the own line of {box}",
-    "source": "000000000000"
+    "text": "{box} 자체 회선과 같은 IP",
+    "source": "8a8edc523687"
   },
   "fleet.proxy.saved": {
     "text": "프록시가 저장되었습니다",
@@ -8536,8 +8536,8 @@
     "source": "75dbc4e49942"
   },
   "fleet.proxy.test_on": {
-    "text": "Test on",
-    "source": "000000000000"
+    "text": "테스트할 머신",
+    "source": "6adc44314823"
   },
   "fleet.proxy.tested": {
     "text": "출구 {exit}, {ms}ms",
@@ -8548,16 +8548,16 @@
     "source": "50e72a479b6e"
   },
   "fleet.proxy.traffic_label": {
-    "text": "Traffic",
-    "source": "000000000000"
+    "text": "트래픽",
+    "source": "4876efb7ff7c"
   },
   "fleet.proxy.user": {
     "text": "사용자",
     "source": "b512d97e7cbf"
   },
   "fleet.proxy.user_stored": {
-    "text": "A user is stored.",
-    "source": "000000000000"
+    "text": "사용자가 저장되어 있습니다.",
+    "source": "92b203a8e752"
   },
   "fleet.remove.after_desktop": {
     "text": "여기 플릿에서 제거되며 보고를 멈춥니다. 저절로 다시 연결되지 않습니다. 해당 컴퓨터에서 설정을 열고 여기서 모두 실행을 선택한 다음 내 CashPilot에 연결을 선택하십시오.",
@@ -8588,8 +8588,8 @@
     "source": "78ab2bf32d34"
   },
   "fleet.row.bad_rent": {
-    "text": "That is not a monthly rent",
-    "source": "000000000000"
+    "text": "월 임대료 값이 아닙니다",
+    "source": "5911b76e1cd4"
   },
   "fleet.row.bad_watts": {
     "text": "와트 값이 아닙니다",
@@ -8644,16 +8644,16 @@
     "source": "c08431714df2"
   },
   "fleet.row.rent_label": {
-    "text": "Rent per month",
-    "source": "000000000000"
+    "text": "월 임대료",
+    "source": "5331264535ca"
   },
   "fleet.row.rent_tip": {
-    "text": "What you pay each month to rent this machine, such as a VPS, in the currency shown beside the field. The rent is saved with that currency. CashPilot takes the rent off what the machine earns.",
-    "source": "000000000000"
+    "text": "VPS 등 이 머신을 임대하는 데 매월 지불하는 금액으로, 입력란 옆에 표시된 통화로 입력합니다. 임대료는 해당 통화로 저장됩니다. CashPilot은 머신의 수익에서 임대료를 차감합니다.",
+    "source": "efe1a9cc9b3b"
   },
   "fleet.row.rent_unit": {
-    "text": "{currency} a month",
-    "source": "000000000000"
+    "text": "월 {currency}",
+    "source": "a61466324010"
   },
   "fleet.row.save": {
     "text": "저장",
@@ -9500,8 +9500,8 @@
     "source": "845f15559082"
   },
   "layers.load_failed": {
-    "text": "The security layers could not be loaded.",
-    "source": "000000000000"
+    "text": "보안 계층을 불러올 수 없습니다.",
+    "source": "3e70bcb7c819"
   },
   "layers.off": {
     "text": "꺼짐",
@@ -9688,8 +9688,8 @@
     "source": "4b14e20712f4"
   },
   "machine_economics.fleet_total_rent": {
-    "text": "Across {n, plural, one {# machine} other {# machines}}: about {gross} earned against {cost} of running costs, {rent} of it rent{heat, select, none {} other {, with {heat} of heat credited}}.",
-    "source": "000000000000"
+    "text": "{n, plural, other {머신 #대}} 전체: 운영비 {cost}(그중 임대료 {rent}) 대비 수익 약 {gross}{heat, select, none {} other {, 열 가치 {heat} 반영}}.",
+    "source": "f0208e226477"
   },
   "machine_economics.heat_assumption": {
     "text": "그 기간 동안 이 머신의 열이 모두, 원래라면 돈을 내야 했을 난방을 대체한다고 가정합니다.",
@@ -9712,28 +9712,28 @@
     "source": "94de10b3e3b4"
   },
   "machine_economics.rent_earns_against": {
-    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}.",
-    "source": "000000000000"
+    "text": "{name}의 월 수익은 약 {gross}{heat, select, none {} other {이고, 열 가치는 약 {heat}}}이며, 비용은 임대료 {rent}{power, select, none {} other { 및 전기료 약 {power}}}입니다.",
+    "source": "4ec9f6e29ab0"
   },
   "machine_economics.rent_losing_money": {
-    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}, roughly {net} a month out of pocket. {dedicated, select, yes {Since this machine runs only these services, ending the rental would save that.} other {If it does other work for you, count that before you decide.}}",
-    "source": "000000000000"
+    "text": "{name}의 월 수익은 약 {gross}{heat, select, none {} other {이고, 열 가치는 약 {heat}}}이며, 비용은 임대료 {rent}{power, select, none {} other { 및 전기료 약 {power}}}이므로 매월 약 {net}의 적자입니다. {dedicated, select, yes {이 머신은 이 서비스들만 실행하므로 임대를 끝내면 그만큼 절약됩니다.} other {이 머신이 다른 작업도 한다면 결정하기 전에 그 점도 고려하십시오.}}",
+    "source": "706fc276beb2"
   },
   "machine_economics.rent_marginal": {
-    "text": "{name} earns about {gross} a month{heat, select, none {} other {, its heat is worth about {heat},}} against {rent} of rent{power, select, none {} other { and roughly {power} of electricity}}. That is close enough to break-even that the figures cannot really tell them apart.",
-    "source": "000000000000"
+    "text": "{name}의 월 수익은 약 {gross}{heat, select, none {} other {이고, 열 가치는 약 {heat}}}이며, 비용은 임대료 {rent}{power, select, none {} other { 및 전기료 약 {power}}}입니다. 손익분기점에 매우 가까워서 수치로는 사실상 둘을 구분할 수 없습니다.",
+    "source": "89958a26420b"
   },
   "machine_economics.rent_no_earnings_read": {
-    "text": "{name} costs {rent} a month in rent{power, select, none {} unknown {, plus electricity that CashPilot cannot price yet} other { and roughly {power} of electricity}}. CashPilot has not read what it earns yet, so it cannot weigh the two.",
-    "source": "000000000000"
+    "text": "{name}의 비용은 월 임대료 {rent}{power, select, none {} unknown { 및 CashPilot이 아직 금액을 산정할 수 없는 전기료} other { 및 전기료 약 {power}}}입니다. CashPilot이 아직 이 머신의 수익을 읽지 못했으므로 둘을 비교할 수 없습니다.",
+    "source": "1352c6c9c741"
   },
   "machine_economics.rent_no_rate": {
-    "text": "{name} has a rent set, but no exchange rate to USD is available right now, so CashPilot cannot weigh the rent against what the machine earns.",
-    "source": "000000000000"
+    "text": "{name}에 임대료가 설정되어 있지만 현재 USD 환율을 사용할 수 없으므로 CashPilot이 임대료와 머신의 수익을 비교할 수 없습니다.",
+    "source": "fec3c1fd3a55"
   },
   "machine_economics.rent_power_unknown": {
-    "text": "{name} earns about {gross} a month against {rent} of rent. Without {missing, select, price {your electricity price} other {this machine's power draw}}, CashPilot cannot add the electricity. {losing, select, yes {The rent alone already costs {net} a month more than it earns.} other {So it cannot say yet whether the machine pays for itself.}}",
-    "source": "000000000000"
+    "text": "{name}의 월 수익은 약 {gross}이며 임대료는 {rent}입니다. {missing, select, price {전기 요금 단가가} other {이 머신의 소비 전력이}} 없으면 CashPilot이 전기료를 더할 수 없습니다. {losing, select, yes {임대료만으로도 이미 수익보다 매월 {net} 더 많이 듭니다.} other {따라서 이 머신이 비용을 충당하는지 아직 판단할 수 없습니다.}}",
+    "source": "844929385066"
   },
   "network_stats.backing_off_after_recent_failure": {
     "text": "이 엔드포인트에서 최근 실패가 발생하여 잠시 재시도를 미루고 있습니다.",
@@ -9836,20 +9836,20 @@
     "source": "a87a10746d7b"
   },
   "obligations.push.closes": {
-    "text": "It closes on {day} {month} {year} at an hour the provider does not state, so the day before is the last safe day.",
-    "source": "000000000000"
+    "text": "{year}년 {month} {day}일에 마감되지만 제공업체가 시각을 밝히지 않으므로 그 전날이 안전한 마지막 날입니다.",
+    "source": "e33382305835"
   },
   "obligations.push.closing": {
-    "text": "CashPilot: {name}, {action, select, claim {claim} withdraw {withdraw} keep-active {keep it active} renew {renew the credential} other {{action}}} now if you still can, it closes today",
-    "source": "000000000000"
+    "text": "CashPilot: {name}, 오늘 마감됩니다. 아직 가능하다면 지금 {action, select, claim {수령하십시오} withdraw {출금하십시오} keep-active {활성 상태를 유지하십시오} renew {자격 증명을 갱신하십시오} other {{action}을(를) 진행하십시오}}",
+    "source": "171355453f33"
   },
   "obligations.push.due_by": {
     "text": "기한: {due}.",
     "source": "1acfc6a7be5e"
   },
   "obligations.push.may_be_closed": {
-    "text": "The provider does not say at what hour, so it may already be closed.",
-    "source": "000000000000"
+    "text": "제공업체가 시각을 밝히지 않으므로 이미 마감되었을 수 있습니다.",
+    "source": "8b698d0c2563"
   },
   "obligations.push.overdue": {
     "text": "CashPilot: {name}, 기한이 지났으니 지금 {action, select, claim {수령하십시오} withdraw {인출하십시오} keep-active {활성 상태를 유지하십시오} renew {자격 증명을 갱신하십시오} other {{action}}}",
@@ -10648,24 +10648,24 @@
     "source": "713d0d61b762"
   },
   "reminders.tax.closed": {
-    "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
-    "source": "000000000000"
+    "text": "2월 1일 전에 세금 신고용 {year}년 소득 내보내기 파일을 다운로드하십시오. 그 이후 CashPilot이 {year}년의 첫 기록부터 삭제하기 시작합니다.",
+    "source": "a002e412c5a1"
   },
   "reminders.tax.closing": {
-    "text": "{year} ends on 31 December. In January, download its income export for your taxes. CashPilot starts deleting the first readings of {year} in February.",
-    "source": "000000000000"
+    "text": "{year}년은 12월 31일에 끝납니다. 1월에 세금 신고용 소득 내보내기 파일을 다운로드하십시오. CashPilot은 2월에 {year}년의 첫 기록부터 삭제하기 시작합니다.",
+    "source": "eb6c585cbeb9"
   },
   "reminders.tax.push_title": {
-    "text": "CashPilot: download your {year} income export",
-    "source": "000000000000"
+    "text": "CashPilot: {year}년 소득 내보내기 파일을 다운로드하십시오",
+    "source": "a3f767b6ece8"
   },
   "secure_vm.add_intro": {
     "text": "이 호스트의 차단벽이 있는 VM 안에서 수익 앱을 실행합니다. 이 명령은 호스트에서 root로 실행하십시오. 플릿 키를 묻고, 무엇을 할지 먼저 보여 줍니다.",
     "source": "feb047d466da"
   },
   "secure_vm.cmd.bad_host_name": {
-    "text": "The worker name {name} cannot name a Secure VM's host. Rename the worker to at most 64 characters, each a letter from A to Z, a digit, a space, a dot, a dash or an underscore.",
-    "source": "000000000000"
+    "text": "워커 이름 {name}은(는) Secure VM의 호스트 이름으로 쓸 수 없습니다. 워커 이름을 최대 64자로 바꾸십시오. 각 문자는 A~Z 영문자, 숫자, 공백, 점, 대시 또는 밑줄이어야 합니다.",
+    "source": "7fae3133c8da"
   },
   "secure_vm.cmd.bad_ui_url": {
     "text": "UI 주소는 일반 http:// 또는 https:// 주소여야 합니다.",
@@ -10724,8 +10724,8 @@
     "source": "565661c7c5fa"
   },
   "secure_vm.selftest.green": {
-    "text": "Self-test green: the VM reaches the UI and the internet, and every address it probed on the host, your LAN and your tailnet stayed blocked.",
-    "source": "000000000000"
+    "text": "자체 테스트 통과: VM이 UI와 인터넷에 연결되며, 호스트, LAN, tailnet에서 검사한 모든 주소가 차단된 상태로 유지되었습니다.",
+    "source": "eb45cc15dc74"
   },
   "secure_vm.selftest.never": {
     "text": "아직 자체 테스트 결과가 없습니다.",

@@ -1,5 +1,5 @@
 ---
-source_hash: b4ae1a3ae496
+source_hash: 545d713f3552
 ---
 # Dinheiro à espera: lembretes antes de você perder ganhos { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -8,7 +8,8 @@ de meses sem atividade. Uma janela de resgate pode se fechar. Um provedor pode b
 conta, parar de pagar ou encerrar as atividades enquanto o seu saldo ainda está lá.
 O CashPilot já lê quase tudo de que precisa para ver isso chegando. O
 quadro **Money waiting** (Dinheiro à espera) no painel mostra o que fazer e até quando, e
-os seus canais de notificação recebem um push antes de cada prazo.
+os seus canais de notificação recebem um push antes de cada prazo. Um lembrete com
+data fixa, como uma janela de resgate, também aparece no sino do painel.
 
 O CashPilot nunca resgata nem saca nada por você. Cada lembrete leva à
 página do próprio provedor, e é lá que você age.
@@ -21,7 +22,7 @@ menu **More** (Mais) da linha abre essa página.
 
 | Serviço | Lembrete | Quando |
 |---|---|---|
-| Grass | Resgate o seu USDC da Stage 2 | Até 22 de jan. de 2027. A Grass fica com o que não for resgatado. |
+| Grass | Resgate o seu USDC da Stage 2 | Até 21 de jan. de 2027: a Grass encerra o resgate em 22 de jan. de 2027 e fica com o que não for resgatado. |
 | MystNodes | Resgate as recompensas do mês passado | Dentro de 30 dias após cada distribuição mensal |
 | Honeygain | Saque o seu saldo | 24 meses depois de ele chegar a $20 pela primeira vez |
 | Honeygain | Mantenha um dispositivo compartilhando ou faça um pagamento | 6 meses após a última atividade ou pagamento |
@@ -46,12 +47,33 @@ lembretes de credenciais pela API, assim como na verificação de saúde das cre
 Uma credencial que o provedor rejeitou já está no sino e já foi enviada por push,
 então não gera outro push.
 
+**A sua exportação anual de renda.** De 1º de dezembro a 31 de janeiro, os proprietários de uma
+instalação com renda naquele ano recebem um lembrete para baixar a exportação de renda para
+os impostos. [Exportação de renda para impostos](income-export.md#the-yearly-reminder)
+explica por que ele aparece nesse período.
+
 ## Quais serviços ele cobre { #which-services-it-covers }
 
 Um lembrete se aplica a um serviço que você usa: um que está implantado, um que você configurou
-como externo em **Settings** (Configurações) ou um app que um celular informa. Um serviço que você removeu
+como externo em **Settings** (Configurações) (salvar as credenciais dele já faz isso) ou um app que um celular informa. Um serviço que você removeu
 continua contando enquanto tiver saldo, porque os relógios de inatividade começam
 quando ele para. Serviços personalizados e serviços descontinuados não recebem lembretes.
+
+## No sino { #in-the-bell }
+
+O sino mostra dois tipos de lembrete:
+
+- **Prazos.** Uma regra do catálogo com data fixa, como o resgate da Grass,
+  aparece desde o primeiro aviso até a data passar. Todos que podem ver o
+  painel a veem. **Done** (Concluído) ali é o mesmo que **Done** (Concluído) em Money waiting (Dinheiro à espera):
+  oculta o lembrete para a casa toda. Snooze (Adiar) e **Not for me** (Não é para mim) em Money
+  waiting (Dinheiro à espera) também o ocultam no sino.
+- **A sua exportação de renda.** Só para proprietários, porque só os proprietários podem baixar a
+  exportação. **Dismiss** (Dispensar) oculta o lembrete até a próxima janela.
+
+Relógios de atividade, janelas mensais e saque ficam só em Money waiting (Dinheiro à espera). Eles
+são diferentes em cada instalação e voltam com frequência, então encheriam o
+sino.
 
 ## Datas e "ou antes" { #dates-and-or-earlier }
 
@@ -71,7 +93,10 @@ o vê e o mantém depois que o histórico por trás dele some. Um pagamento rein
 o relógio, exceto quando o provedor conta só os ganhos. A Salad é um desses casos: um
 pagamento que deixa saldo não reinicia os 12 meses dela.
 
-Uma data fixa sai da lista no dia seguinte ao vencimento, porque o dinheiro já foi perdido.
+Um provedor raramente diz a que hora ou em qual fuso horário uma data termina. Por isso, uma
+data fixa vence no dia anterior a ela, e os avisos contam até esse dia. Na própria
+data, o lembrete diz que é o último dia e que a janela talvez já esteja
+fechada. Ele sai da lista no dia seguinte, porque o dinheiro já foi perdido.
 Um relógio vencido continua lá e avisa que o provedor talvez já tenha dado baixa no
 dinheiro. Ele continua até você marcá-lo como feito ou silenciá-lo, ou até um pagamento
 o reiniciar.
@@ -102,9 +127,10 @@ Os lembretes vão para os canais que você configurou para os alertas: ntfy, um 
 ([configuração](configuration.md)). Sem nenhum canal configurado, o quadro é o único
 lugar onde eles aparecem.
 
-- Um push por aviso. Por exemplo, a Grass envia push 60, 30, 7 e 1 dia antes
-  da sua data. Um lembrete visto pela primeira vez 5 dias antes da data envia um único push, com 5
-  dias restantes.
+- Um push por aviso, e um no dia do vencimento. Por exemplo, a Grass envia push 60,
+  30, 7 e 1 dia antes de 21 de jan. de 2027, o seu último dia seguro, depois em 21 de jan., depois
+  em 22 de jan., a própria data, para avisar que o resgate talvez já esteja encerrado. Um
+  lembrete visto pela primeira vez 5 dias antes do dia do vencimento envia um único push, com 5 dias restantes.
 - Os pushes só saem entre 09:00 e 21:00. O CashPilot usa o fuso horário do primeiro proprietário
   em **Settings** (Configurações), depois o `TZ` do contêiner, depois UTC. Um aviso
   que vence durante a noite sai na primeira verificação depois das 09:00.
@@ -115,7 +141,8 @@ lugar onde eles aparecem.
   link do provedor. Ele nunca traz um saldo, um endereço, um id de dispositivo nem um
   nome de worker. Os tópicos do ntfy podem ser públicos.
 - Os payloads de webhook trazem `kind: "obligation"`, para que o Home Assistant e ferramentas
-  parecidas possam encaminhá-los.
+  parecidas possam encaminhá-los. O lembrete anual da exportação de renda traz
+  `kind: "reminder"`.
 
 ## Para quem contribui com o catálogo { #for-catalog-contributors }
 

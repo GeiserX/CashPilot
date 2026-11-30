@@ -1,11 +1,30 @@
 ---
-source_hash: 38029ca1a5d6
+source_hash: 778b8be0db67
 ---
 # Exportación de ingresos para impuestos { #income-export-for-taxes }
 
 Abre **Payouts** (Pagos), busca **Income for taxes** (Ingresos para impuestos) y elige un rango de fechas y una moneda. **This year** (Este año) llega hasta hoy, y **Last year** (El año pasado) cubre el año natural anterior. Deja las fechas en blanco para exportar todo el historial disponible hasta hoy. CashPilot usa fechas en UTC e incluye los dos extremos del rango.
 
 CashPilot borra las lecturas de ganancias 400 días después de registrarlas. El CSV usa el historial que queda, así que un año pasado puede contener solo una parte de sus ingresos ganados o devengados.
+
+## El recordatorio anual { #the-yearly-reminder }
+
+Del 1 de diciembre al 31 de enero, CashPilot recuerda a los propietarios que descarguen la
+exportación. Aparece en la campana del panel, con un enlace a la exportación y a esta
+página. Tus canales de notificación lo reciben una vez en diciembre y otra en enero,
+entre las 09:00 y las 21:00, como los demás recordatorios. Solo aparece cuando la
+instalación tiene ingresos ese año: una lectura mayor que cero o un pago confirmado.
+
+- **En diciembre** dice que el año está a punto de cerrarse. La mayoría de los países gravan el
+  año natural, España entre ellos.
+- **En enero** el año está completo. También es el último mes en que el año entero
+  sigue aquí: las lecturas se borran a los 400 días, así que los primeros días del
+  año empiezan a desaparecer a principios de febrero. La declaración suele llegar más tarde, por
+  ejemplo de abril a junio en España, así que descarga el año en enero y guarda el
+  archivo.
+
+**Dismiss** (Descartar) en diciembre lo oculta hasta el 1 de enero, cuando vuelve a aparecer una vez más para
+el año completo. **Dismiss** (Descartar) en enero lo oculta hasta el próximo diciembre.
 
 ## Elige un criterio contable { #choose-an-accounting-basis }
 

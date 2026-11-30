@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # SSS { #faq }
 
@@ -26,16 +26,18 @@ Bunun, yalnızca oturum açma oturumlarını imzalayan `CASHPILOT_SECRET_KEY` de
 Kimlik bilgilerinizi kurtarabilmeniz tamamen `/data/.fernet_key` dosyasına bağlıdır. O dosyayı kaybederseniz her kimlik bilgisini yeniden girmeniz gerekir, çünkü o dosya olmadan saklanan değerlerin şifresini çözmenin bir yolu yoktur.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-Dosya her zaman ortam değişkeninden önceliklidir, bu yüzden zaten bir anahtarı olan bir kurulumda `CASHPILOT_ENCRYPTION_KEY` ayarlamak hiçbir şeyi değiştirmez ve güvenlidir. Değişken yalnızca hiçbir anahtar dosyası olmadığında benimsenir; bu da tam olarak geri yükleme durumudur.
+Değeri `.env` dosyasında tutun ya da bir anahtar dosyasına taşıyın ([rehber](encryption-key.md)). CashPilot değişkenden gelen bir anahtarı `/data` içine yazmaz; bu yüzden daha sonra değişken olmadan yapılan bir başlatmada geri yüklenen kimlik bilgilerini okuyabilecek bir anahtar olmaz ve CashPilot başlamayı reddeder. `/data` içindeki dosya her zaman ortam değişkeninden önceliklidir, bu yüzden zaten bir anahtarı olan bir kurulumda `CASHPILOT_ENCRYPTION_KEY` ayarlamak hiçbir şeyi değiştirmez ve güvenlidir. Saklanan kimlik bilgilerinin hiçbirinin şifresini çözemeyen bir anahtar başlatmayı durdurur, bu yüzden yanlış bir değer gözden kaçamaz.
+
+Anahtarı kalıcı olarak veri klasörünün dışında tutmak için [Veri klasörünün dışındaki şifreleme anahtarı](encryption-key.md) sayfasına bakın.
 
 CashPilot anahtarı diske hiç yazamazsa (`/data` yazılamaz veya bağlanmamış olduğu için), kimlik bilgilerinizi bir sonraki yeniden başlatmada kaybolacak bir anahtarla şifrelemek yerine başlamayı reddeder. Gerçekten istediğiniz buysa `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` ayarlayın.
 

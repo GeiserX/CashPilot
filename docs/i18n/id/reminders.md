@@ -1,5 +1,5 @@
 ---
-source_hash: b4ae1a3ae496
+source_hash: 545d713f3552
 ---
 # Uang yang menunggu: pengingat sebelum Anda kehilangan penghasilan { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -8,7 +8,8 @@ berbulan-bulan tanpa aktivitas. Jendela klaim bisa tertutup. Penyedia bisa membl
 akun, berhenti membayar, atau tutup selagi saldo Anda masih ada di sana.
 CashPilot sudah membaca sebagian besar data yang diperlukan untuk melihat hal-hal ini sebelum terjadi. Panel
 **Money waiting** (Uang yang menunggu) di dasbor menampilkan apa yang harus dilakukan dan kapan batasnya, dan
-saluran notifikasi Anda mendapat push sebelum setiap tenggat.
+saluran notifikasi Anda mendapat push sebelum setiap tenggat. Pengingat dengan
+tanggal tetap, seperti jendela klaim, juga muncul di ikon lonceng dasbor.
 
 CashPilot tidak pernah melakukan klaim atau menarik dana apa pun atas nama Anda. Setiap pengingat menautkan ke
 halaman milik penyedia itu sendiri, dan Anda bertindak di sana.
@@ -21,7 +22,7 @@ menu **More** (Lainnya) pada baris itu membukanya.
 
 | Layanan | Pengingat | Kapan |
 |---|---|---|
-| Grass | Klaim USDC Stage 2 Anda | Paling lambat 22 Jan 2027. Grass menyimpan yang tidak diklaim. |
+| Grass | Klaim USDC Stage 2 Anda | Paling lambat 21 Jan 2027: Grass menutup klaim pada 22 Jan 2027 dan menyimpan yang tidak diklaim. |
 | MystNodes | Klaim imbalan bulan lalu | Dalam 30 hari setelah setiap distribusi bulanan |
 | Honeygain | Tarik saldo Anda | 24 bulan setelah saldo pertama kali mencapai $20 |
 | Honeygain | Biarkan satu perangkat tetap berbagi, atau lakukan pembayaran | 6 bulan setelah aktivitas atau pembayaran terakhir |
@@ -46,12 +47,33 @@ pengingat kredensial dari API, sama seperti pemeriksaan kesehatan kredensial.
 Kredensial yang ditolak penyedia sudah ada di ikon lonceng dan sudah dikirim sebagai push,
 sehingga tidak dikirim lagi.
 
+**Ekspor penghasilan tahunan Anda.** Dari 1 Desember hingga 31 Januari, pemilik
+instalasi yang memiliki penghasilan pada tahun itu mendapat pengingat untuk mengunduh ekspor penghasilan
+untuk pajak mereka. [Ekspor penghasilan untuk pajak](income-export.md#the-yearly-reminder)
+menjelaskan mengapa pengingat ini berjalan pada periode itu.
+
 ## Layanan mana yang dicakup { #which-services-it-covers }
 
 Pengingat berlaku untuk layanan yang Anda pakai: layanan yang diterapkan, layanan yang Anda atur
-sebagai eksternal di **Settings** (Pengaturan), atau aplikasi yang dilaporkan oleh ponsel. Layanan yang sudah Anda hapus
+sebagai eksternal di **Settings** (Pengaturan) (menyimpan kredensialnya sudah cukup untuk itu), atau aplikasi yang dilaporkan oleh ponsel. Layanan yang sudah Anda hapus
 tetap dihitung selama masih menyimpan saldo, karena hitungan waktu ketidakaktifan dimulai
 saat layanan itu berhenti. Layanan kustom dan layanan yang dihentikan tidak mendapat pengingat.
+
+## Di ikon lonceng { #in-the-bell }
+
+Ikon lonceng menampilkan dua jenis pengingat:
+
+- **Tenggat.** Aturan katalog dengan tanggal tetap, seperti klaim Grass,
+  muncul sejak peringatan pertamanya sampai tanggal itu lewat. Semua orang yang dapat melihat
+  dasbor melihatnya. **Done** (Selesai) di sana sama dengan **Done** (Selesai) di Money waiting:
+  pengingat itu disembunyikan untuk seluruh rumah tangga. Snooze (Tunda) dan **Not for me** (Bukan untuk saya) di Money
+  waiting juga menyembunyikannya di ikon lonceng.
+- **Ekspor penghasilan Anda.** Hanya untuk pemilik, karena hanya pemilik yang dapat mengunduh
+  ekspornya. **Dismiss** (Abaikan) menyembunyikannya sampai jendela berikutnya.
+
+Hitungan waktu aktivitas, jendela bulanan, dan tarik dana tetap hanya ada di Money waiting. Semuanya
+berbeda untuk setiap instalasi dan sering muncul kembali, sehingga akan memenuhi
+ikon lonceng.
 
 ## Tanggal dan "atau lebih awal" { #dates-and-or-earlier }
 
@@ -71,7 +93,10 @@ melihatnya, dan tetap menyimpannya setelah riwayat di baliknya hilang. Pembayara
 hitungan waktu, kecuali jika penyedia hanya menghitung perolehan. Salad salah satunya:
 pembayaran yang masih menyisakan saldo tidak mengatur ulang 12 bulannya.
 
-Tanggal tetap hilang dari daftar sehari setelah lewat, karena uangnya sudah hilang.
+Penyedia jarang menyebutkan pada jam berapa atau di zona waktu mana sebuah tanggal berakhir. Jadi
+tanggal tetap jatuh tempo sehari sebelumnya, dan peringatan dihitung menuju hari itu. Pada
+tanggal itu sendiri, pengingat menyatakan bahwa itu hari terakhir dan jendelanya mungkin
+sudah tertutup. Pengingat itu hilang dari daftar sehari setelahnya, karena uangnya sudah hilang.
 Hitungan waktu yang sudah lewat tetap ada dan menyatakan bahwa penyedia mungkin sudah menghapus
 uang itu. Pengingat itu tetap ada sampai Anda menandainya selesai atau membisukannya, atau sampai pembayaran
 mengatur ulang hitungannya.
@@ -102,9 +127,10 @@ Pengingat dikirim ke saluran yang Anda atur untuk peringatan: ntfy, webhook, ata
 ([konfigurasi](configuration.md)). Tanpa saluran yang diatur, panel adalah satu-satunya
 tempat pengingat muncul.
 
-- Satu push per peringatan. Misalnya, Grass mengirim push 60, 30, 7, dan 1 hari sebelum
-  tanggalnya. Pengingat yang pertama kali terlihat 5 hari sebelum tanggalnya mengirim push sekali, dengan sisa 5
-  hari.
+- Satu push per peringatan, dan satu pada hari jatuh tempo. Misalnya, Grass mengirim push 60,
+  30, 7, dan 1 hari sebelum 21 Jan 2027, hari aman terakhirnya, lalu pada 21 Jan, lalu
+  pada 22 Jan, tanggal itu sendiri, untuk menyatakan bahwa klaim mungkin sudah ditutup. Pengingat
+  yang pertama kali terlihat 5 hari sebelum hari jatuh temponya mengirim push sekali, dengan sisa 5 hari.
 - Push hanya dikirim antara pukul 09:00 dan 21:00. CashPilot memakai zona waktu
   pemilik pertama dari **Settings** (Pengaturan), lalu `TZ` milik kontainer, lalu UTC. Peringatan
   yang jatuh pada malam hari dikirim pada pemeriksaan pertama setelah 09:00.
@@ -115,7 +141,8 @@ tempat pengingat muncul.
   tautan penyedia. Push tidak pernah memuat saldo, alamat, id perangkat, atau
   nama worker. Topik ntfy bisa bersifat publik.
 - Payload webhook memuat `kind: "obligation"`, sehingga Home Assistant dan alat
-  serupa dapat merutekannya.
+  serupa dapat merutekannya. Pengingat tahunan ekspor penghasilan memuat
+  `kind: "reminder"`.
 
 ## Untuk kontributor katalog { #for-catalog-contributors }
 

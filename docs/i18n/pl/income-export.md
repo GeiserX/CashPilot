@@ -1,11 +1,20 @@
 ---
-source_hash: 38029ca1a5d6
+source_hash: 778b8be0db67
 ---
 # Eksport dochodów do celów podatkowych { #income-export-for-taxes }
 
 Otwórz **Payouts** (Wypłaty), znajdź **Income for taxes** (Dochody do celów podatkowych) i wybierz zakres dat oraz walutę. **This year** (Ten rok) obejmuje okres do dzisiaj, a **Last year** (Zeszły rok) poprzedni rok kalendarzowy. Zostaw daty puste, aby wyeksportować dostępną historię do dzisiaj. CashPilot używa dat UTC i uwzględnia oba końce zakresu.
 
 CashPilot usuwa odczyty zarobków 400 dni po ich zapisaniu. CSV korzysta z historii, która została, więc miniony rok może zawierać tylko część dochodu zarobionego lub naliczonego.
+
+## Coroczne przypomnienie { #the-yearly-reminder }
+
+Od 1 grudnia do 31 stycznia CashPilot przypomina właścicielom o pobraniu eksportu. Przypomnienie pojawia się pod dzwonkiem w panelu, z linkiem do eksportu i do tej strony. Twoje kanały powiadomień otrzymują je raz w grudniu i raz w styczniu, między 09:00 a 21:00, tak jak inne przypomnienia. Pojawia się tylko wtedy, gdy instalacja ma w danym roku dochód: odczyt powyżej zera lub potwierdzoną wypłatę.
+
+- **W grudniu** informuje, że rok dobiega końca. Większość krajów opodatkowuje rok kalendarzowy, w tym Hiszpania.
+- **W styczniu** rok jest kompletny. To także ostatni miesiąc, w którym cały rok jest jeszcze dostępny: odczyty są usuwane po 400 dniach, więc pierwsze dni roku zaczynają znikać na początku lutego. Zeznanie składa się często później, na przykład w Hiszpanii od kwietnia do czerwca, więc pobierz rok w styczniu i zachowaj plik.
+
+**Dismiss** (Odrzuć) w grudniu ukrywa je do 1 stycznia, kiedy pojawia się jeszcze raz dla kompletnego roku. **Dismiss** (Odrzuć) w styczniu ukrywa je do następnego grudnia.
 
 ## Wybierz metodę ewidencji { #choose-an-accounting-basis }
 

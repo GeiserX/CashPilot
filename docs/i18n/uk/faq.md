@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # Часті запитання { #faq }
 
@@ -26,16 +26,18 @@ source_hash: 915470497dbc
 Ваші облікові дані можна відновити лише доти, доки є `/data/.fernet_key`. Якщо ви втратите цей файл, доведеться заново ввести всі облікові дані, бо без нього розшифрувати збережені значення неможливо.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-Файл завжди має пріоритет над змінною середовища, тож задати `CASHPILOT_ENCRYPTION_KEY` на екземплярі, який уже має ключ, нічого не змінює і безпечно. Змінна застосовується лише тоді, коли файлу ключа немає, а це саме випадок відновлення.
+Залиште значення в `.env` або перенесіть його у файл ключа ([посібник](encryption-key.md)). CashPilot не записує ключ зі змінної в `/data`, тож під час пізнішого запуску без неї немає ключа, який прочитає відновлені облікові дані, і CashPilot відмовляється запускатися. Файл у `/data` завжди має пріоритет над змінною середовища, тож задати `CASHPILOT_ENCRYPTION_KEY` на екземплярі, який уже має ключ, нічого не змінює і безпечно. Ключ, який не розшифровує жодних збережених облікових даних, зупиняє запуск, тож хибне значення не може пройти непоміченим.
+
+Щоб назавжди тримати ключ поза текою даних, див. [Ключ шифрування поза текою даних](encryption-key.md).
 
 Якщо CashPilot узагалі не може записати ключ на диск, бо `/data` недоступний для запису або не змонтований, він відмовляється запускатися, щоб не шифрувати ваші облікові дані ключем, який зникне під час наступного перезапуску. Задайте `CASHPILOT_ALLOW_EPHEMERAL_KEY=true`, якщо ви справді цього хочете.
 

@@ -770,92 +770,92 @@ honeygain.rating.pros.2.text:
   text: "หน้าข่าวประชาสัมพันธ์ของ Honeygain ระบุว่าก่อตั้งในปี 2019"
   source: "a3bfbdb33f54"
 idlepay.description:
-  text: "Not verified yet: we have found no independent proof that IdlePay pays out, the company is young (its domain dates from May 2025), and it also sells proxies and an app SDK. CashPilot runs only the bandwidth client. IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand.\n"
-  source: "000000000000"
+  text: "ยังไม่ได้รับการยืนยัน: เรายังไม่พบหลักฐานอิสระว่า IdlePay จ่ายเงินจริง บริษัทยังใหม่ (โดเมนจดทะเบียนตั้งแต่เดือนพฤษภาคม 2025) และยังขายพร็อกซีและ SDK สำหรับแอปด้วย CashPilot เรียกใช้เฉพาะไคลเอนต์แบนด์วิดท์ IdlePay จ่ายในอัตราคงที่ต่อ GB สำหรับแบนด์วิดท์ที่การเชื่อมต่อรับส่ง: $0.10/GB บนการเชื่อมต่ออินเทอร์เน็ตบ้าน และ $0.05/GB บนที่อยู่ของศูนย์ข้อมูลหรือ VPS อิมเมจ Docker อย่างเป็นทางการจะเชื่อมตัวเองเข้ากับบัญชีด้วยคีย์ลงทะเบียน และเก็บการเข้าสู่ระบบไว้ในวอลุ่ม ทั้งบัญชีมีรายได้เพียงการเชื่อมต่อเดียวต่อ IP สาธารณะ การจ่ายเงินเป็น USDT ตั้งแต่ $10 และแต่ละครั้งจะถูกตรวจสอบและส่งด้วยมือ\n"
+  source: "687e81693c85"
 idlepay.short_description:
-  text: "Not verified yet. Bandwidth sharing - fixed per-GB rate, USDT payouts"
-  source: "000000000000"
+  text: "ยังไม่ได้รับการยืนยัน แชร์แบนด์วิดท์ - อัตราคงที่ต่อ GB จ่ายเงินเป็น USDT"
+  source: "f214ea4900eb"
 idlepay.docker.env.IDLEPAY_KEY.label:
-  text: "Enrollment key"
-  source: "000000000000"
+  text: "คีย์ลงทะเบียน"
+  source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Sign in at <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (confirm your email first), fill in <b>Enrollment keys</b> and click Create. The key starts with <code>ipk_</code> and is shown only once. One key can link several machines; each container uses one of its uses. The key is read only on the first start, and the sign-in stays on the volume after that. Need an account? Sign up with <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "000000000000"
+  text: "เข้าสู่ระบบที่ <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (ยืนยันอีเมลก่อน) กรอกข้อมูลในส่วน <b>Enrollment keys</b> แล้วคลิก Create คีย์จะขึ้นต้นด้วย <code>ipk_</code> และแสดงเพียงครั้งเดียว คีย์เดียวเชื่อมได้หลายเครื่อง โดยแต่ละคอนเทนเนอร์จะใช้จำนวนครั้งการใช้งานของคีย์ไปหนึ่งครั้ง คีย์จะถูกอ่านเฉพาะตอนเริ่มทำงานครั้งแรก หลังจากนั้นการเข้าสู่ระบบจะเก็บอยู่ในวอลุ่ม ยังไม่มีบัญชี? สมัครได้ที่ <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "a6c0d28b15f2"
 idlepay.docker.setup:
-  text: "Create an enrollment key under Devices in the IdlePay dashboard. Each box needs its own volume: copying a volume to another machine makes the same device token appear from two IPs, which IdlePay flags as a cloned token."
-  source: "000000000000"
+  text: "สร้างคีย์ลงทะเบียนในเมนู Devices ของแดชบอร์ด IdlePay แต่ละเครื่องต้องมีวอลุ่มของตัวเอง: การคัดลอกวอลุ่มไปยังเครื่องอื่นจะทำให้โทเค็นอุปกรณ์เดียวกันปรากฏจากสอง IP ซึ่ง IdlePay จะระบุว่าเป็นโทเค็นที่ถูกโคลน"
+  source: "e6d2717a9588"
 idlepay.docker.health_signals.0.means:
-  text: "The container has no enrollment key and no saved sign-in, so it waits and shares nothing. Redeploy it with an enrollment key."
-  source: "000000000000"
+  text: "คอนเทนเนอร์ไม่มีคีย์ลงทะเบียนและไม่มีการเข้าสู่ระบบที่บันทึกไว้ จึงรออยู่และไม่ได้แชร์อะไรเลย ให้ติดตั้งใช้งานใหม่พร้อมคีย์ลงทะเบียน"
+  source: "110f13771946"
 idlepay.earnings.notes:
-  text: "A fixed $0.10/GB at home and $0.05/GB on a datacenter address, but how much traffic a connection gets depends on demand for its location. A new connection gets a small share of traffic for its first hour. Not yet measured on our own fleet."
-  source: "000000000000"
+  text: "อัตราคงที่ $0.10/GB สำหรับอินเทอร์เน็ตบ้าน และ $0.05/GB บนที่อยู่ของศูนย์ข้อมูล แต่ปริมาณทราฟฟิกที่การเชื่อมต่อได้รับขึ้นอยู่กับความต้องการในตำแหน่งที่ตั้งนั้น การเชื่อมต่อใหม่จะได้รับทราฟฟิกเพียงส่วนน้อยในชั่วโมงแรก ยังไม่ได้วัดผลบนกลุ่มเครื่องของเราเอง"
+  source: "c20fd2c5d597"
 idlepay.payment.frequency:
-  text: "On request"
-  source: "000000000000"
+  text: "เมื่อร้องขอ"
+  source: "be820103712e"
 idlepay.cashout.notes:
-  text: "USDT on TRC-20, BEP-20 or Solana, from $10. Add the payout address first: IdlePay emails a confirmation link valid for one hour, and after a new or changed address every withdrawal pauses for 48 hours. Each request is reviewed and sent by hand, one open request at a time. The network fee comes out of the amount; IdlePay charges no fee of its own. Identity verification may be asked at any time, for example once lifetime payouts pass a threshold shown in the dashboard."
-  source: "000000000000"
+  text: "USDT บน TRC-20, BEP-20 หรือ Solana ตั้งแต่ $10 ให้เพิ่มที่อยู่รับเงินก่อน: IdlePay จะส่งลิงก์ยืนยันทางอีเมลซึ่งใช้ได้หนึ่งชั่วโมง และหลังจากเพิ่มหรือเปลี่ยนที่อยู่ การถอนเงินทุกครั้งจะถูกระงับเป็นเวลา 48 ชั่วโมง แต่ละคำขอจะถูกตรวจสอบและส่งด้วยมือ โดยเปิดคำขอได้ครั้งละหนึ่งรายการ ค่าธรรมเนียมเครือข่ายจะหักจากจำนวนเงิน IdlePay ไม่เรียกเก็บค่าธรรมเนียมของตนเอง อาจมีการขอยืนยันตัวตนได้ทุกเมื่อ เช่น เมื่อยอดการจ่ายเงินสะสมทั้งหมดเกินเกณฑ์ที่แสดงในแดชบอร์ด"
+  source: "ccb66c34b004"
 idlepay.payout.notes:
-  text: "Balance held by IdlePay; withdrawn on request in USDT. The chain is chosen per withdrawal."
-  source: "000000000000"
+  text: "ยอดคงเหลือเก็บไว้ที่ IdlePay ถอนเป็น USDT เมื่อร้องขอ เลือกเชนได้ในการถอนแต่ละครั้ง"
+  source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector. Need an account? Sign up with <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "000000000000"
+  text: "ใช้อีเมลและรหัสผ่านบัญชี IdlePay (ชุดเดียวกับที่ใช้ที่ <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>) ตัวเก็บข้อมูลไม่รองรับการเข้าสู่ระบบแบบสองปัจจัย ยังไม่มีบัญชี? สมัครได้ที่ <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>"
+  source: "7a7e5ea1777b"
 idlepay.referral.bonus.referrer:
-  text: "10% of what the referee earns, paid by IdlePay on top, with no end date, once 3 referees have each earned $1"
-  source: "000000000000"
+  text: "10% ของรายได้ของผู้ที่ได้รับการแนะนำ โดย IdlePay จ่ายเพิ่มให้ ไม่มีวันสิ้นสุด เมื่อผู้ที่ได้รับการแนะนำ 3 รายมีรายได้รายละ $1"
+  source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Nothing extra; the bonus never reduces what the referee earns"
-  source: "000000000000"
+  text: "ไม่ได้รับอะไรเพิ่ม โบนัสนี้ไม่ลดรายได้ของผู้ที่ได้รับการแนะนำ"
+  source: "b6b6374e2363"
 idlepay.requirements.hosting_note:
-  text: "IdlePay accepts datacenter and VPS addresses at $0.05/GB, half the home rate, and with less traffic. Its rules forbid passing a datacenter address off as a home one."
-  source: "000000000000"
+  text: "IdlePay รับที่อยู่ของศูนย์ข้อมูลและ VPS ในอัตรา $0.05/GB ซึ่งเป็นครึ่งหนึ่งของอัตราอินเทอร์เน็ตบ้าน และได้ทราฟฟิกน้อยกว่า กฎของ IdlePay ห้ามแอบอ้างที่อยู่ของศูนย์ข้อมูลว่าเป็นที่อยู่อินเทอร์เน็ตบ้าน"
+  source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "Bandwidth, routed for IdlePay's business customers. IdlePay also sells static and rotating proxies and an SDK for app developers; CashPilot runs only the bandwidth client."
-  source: "000000000000"
+  text: "แบนด์วิดท์ ซึ่งส่งต่อให้ลูกค้าธุรกิจของ IdlePay นอกจากนี้ IdlePay ยังขายพร็อกซีแบบคงที่และแบบหมุนเวียน และ SDK สำหรับนักพัฒนาแอป CashPilot เรียกใช้เฉพาะไคลเอนต์แบนด์วิดท์"
+  source: "d4508c4f98e1"
 idlepay.disclosure.third_party_traffic:
-  text: "Yes. IdlePay's business customers route traffic through your connection, and websites see it as coming from your IP."
-  source: "000000000000"
+  text: "ใช่ ลูกค้าธุรกิจของ IdlePay ส่งทราฟฟิกผ่านการเชื่อมต่อของคุณ และเว็บไซต์จะเห็นว่ามาจาก IP ของคุณ"
+  source: "ff5e150aa16b"
 idlepay.disclosure.data_collected:
-  text: "Device name, operating system, app version, and each connection's public IP with approximate location and network operator. For traffic: bytes, times, and each connection's destination host and port. IdlePay says it does not record the contents."
-  source: "000000000000"
+  text: "ชื่ออุปกรณ์ ระบบปฏิบัติการ เวอร์ชันแอป และ IP สาธารณะของแต่ละการเชื่อมต่อพร้อมตำแหน่งโดยประมาณและผู้ดำเนินการเครือข่าย สำหรับทราฟฟิก: จำนวนไบต์ เวลา และโฮสต์และพอร์ตปลายทางของแต่ละการเชื่อมต่อ IdlePay ระบุว่าไม่ได้บันทึกเนื้อหา"
+  source: "188c3dfcfdbd"
 idlepay.disclosure.isp_risk:
-  text: "Real. Customer traffic exits under your IP, so websites may show you CAPTCHAs or block your address, and your ISP may send abuse complaints. IdlePay blocks your local network, private ranges and outgoing mail ports."
-  source: "000000000000"
+  text: "มีจริง ทราฟฟิกของลูกค้าออกผ่าน IP ของคุณ เว็บไซต์จึงอาจแสดง CAPTCHA หรือบล็อกที่อยู่ของคุณ และ ISP อาจส่งเรื่องร้องเรียนการละเมิดมา IdlePay บล็อกเครือข่ายภายใน ช่วงที่อยู่ส่วนตัว และพอร์ตส่งอีเมลขาออก"
+  source: "40c7c4904cbe"
 idlepay.disclosure.account_rules:
-  text: "One account per person, no self-referrals. No limit on devices per account, but only one connection per public IP earns. Proxies, VPNs and rented IPs may need a Letter of Authorization from the IP owner."
-  source: "000000000000"
+  text: "หนึ่งบัญชีต่อหนึ่งคน ห้ามแนะนำตัวเอง ไม่จำกัดจำนวนอุปกรณ์ต่อบัญชี แต่มีรายได้เพียงการเชื่อมต่อเดียวต่อ IP สาธารณะ พร็อกซี VPN และ IP ที่เช่ามาอาจต้องมีหนังสือมอบอำนาจ (Letter of Authorization) จากเจ้าของ IP"
+  source: "c4c37f3f9029"
 idlepay.rating.cons.0.text:
-  text: "Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new payout address is confirmed, every withdrawal pauses for 48 hours."
-  source: "000000000000"
+  text: "การจ่ายเงินเป็น USDT เท่านั้น ตั้งแต่ $10 และแต่ละคำขอจะถูกตรวจสอบและส่งด้วยมือ หลังจากยืนยันที่อยู่รับเงินใหม่ การถอนเงินทุกครั้งจะถูกระงับเป็นเวลา 48 ชั่วโมง"
+  source: "d455a60013f2"
 idlepay.rating.cons.1.text:
-  text: "The terms let IdlePay close the account and forfeit its earnings when identity documents or a Letter of Authorization are false, and reverse earnings it judges were produced in breach."
-  source: "000000000000"
+  text: "ข้อกำหนดให้สิทธิ์ IdlePay ปิดบัญชีและริบรายได้ของบัญชีเมื่อเอกสารยืนยันตัวตนหรือหนังสือมอบอำนาจ (Letter of Authorization) เป็นเท็จ และเรียกคืนรายได้ที่ IdlePay เห็นว่าเกิดจากการละเมิดข้อกำหนด"
+  source: "fd36efe82cfc"
 idlepay.rating.cons.2.text:
-  text: "The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address at any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause withdrawals until it is done."
-  source: "000000000000"
+  text: "ข้อกำหนดให้สิทธิ์ IdlePay ขอบัตรประจำตัวที่ออกโดยรัฐ เซลฟี่หรือการตรวจสอบว่าเป็นบุคคลจริง และหลักฐานที่อยู่ได้ทุกเมื่อ เช่น ก่อนการถอนเงินเมื่อยอดการจ่ายเงินสะสมเกินเกณฑ์ และระงับการถอนเงินจนกว่าจะดำเนินการเสร็จ"
+  source: "7a69cfcfb91b"
 idlepay.rating.cons.3.text:
-  text: "The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and ad verification, testing) and says they are vetted, but does not list them or say how they are checked."
-  source: "000000000000"
+  text: "Bandwidth Sharing Agreement ระบุประเภทของลูกค้า (การเก็บรวบรวมข้อมูลเว็บ การตรวจสอบราคาและโฆษณา การทดสอบ) และระบุว่าลูกค้าผ่านการคัดกรองแล้ว แต่ไม่ได้ระบุรายชื่อหรือวิธีตรวจสอบ"
+  source: "1a47e4b01ff9"
 idlepay.rating.cons.4.text:
-  text: "The client is published as binaries only, and the privacy policy says IdlePay records each connection's destination host and port, bytes and times."
-  source: "000000000000"
+  text: "ไคลเอนต์เผยแพร่เป็นไบนารีเท่านั้น และนโยบายความเป็นส่วนตัวระบุว่า IdlePay บันทึกโฮสต์และพอร์ตปลายทาง จำนวนไบต์ และเวลาของแต่ละการเชื่อมต่อ"
+  source: "dd3614085e07"
 idlepay.rating.cons.5.text:
-  text: "The terms name the operator, Proxiware LLC, a Delaware company, but give no address or company history."
-  source: "000000000000"
+  text: "ข้อกำหนดระบุผู้ดำเนินการคือ Proxiware LLC บริษัทในรัฐ Delaware แต่ไม่ได้ให้ที่อยู่หรือประวัติบริษัท"
+  source: "9598271fb43c"
 idlepay.rating.cons.6.text:
-  text: "The idlepay.io domain was registered on 30 May 2025, so the service is under two years old."
-  source: "000000000000"
+  text: "โดเมน idlepay.io จดทะเบียนเมื่อวันที่ 30 พฤษภาคม 2025 บริการนี้จึงมีอายุไม่ถึงสองปี"
+  source: "b8ec11b5c0cf"
 idlepay.rating.pros.0.text:
-  text: "IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say datacenter addresses are welcome at their own rate."
-  source: "000000000000"
+  text: "IdlePay เผยแพร่อิมเมจ Docker แบบหลายสถาปัตยกรรมของตนเองพร้อมแท็กเวอร์ชันที่ตายตัว และกฎของ IdlePay ระบุว่ายินดีรับที่อยู่ของศูนย์ข้อมูลในอัตราเฉพาะของที่อยู่ประเภทนั้น"
+  source: "a72623dde137"
 idlepay.rating.pros.1.text:
-  text: "IdlePay charges no withdrawal fee of its own; only the network fee comes out of the amount."
-  source: "000000000000"
+  text: "IdlePay ไม่เรียกเก็บค่าธรรมเนียมการถอนของตนเอง มีเพียงค่าธรรมเนียมเครือข่ายที่หักจากจำนวนเงิน"
+  source: "65e06a311fed"
 idlepay.rating.pros.2.text:
-  text: "The sharing agreement says your local network, private address ranges, the host itself and outgoing mail ports are always blocked, on IdlePay's servers and again in the app."
-  source: "000000000000"
+  text: "ข้อตกลงการแชร์ระบุว่าเครือข่ายภายใน ช่วงที่อยู่ส่วนตัว ตัวโฮสต์เอง และพอร์ตส่งอีเมลขาออก จะถูกบล็อกเสมอ ทั้งบนเซิร์ฟเวอร์ของ IdlePay และในแอปอีกชั้นหนึ่ง"
+  source: "9e59b413c0ad"
 ionet.description:
   text: "io.net เป็นเครือข่าย GPU แบบกระจายศูนย์สำหรับงาน AI/ML รวบรวม GPU ที่ว่างจากผู้ใช้ทั่วไปและศูนย์ข้อมูล ต้องใช้ GPU NVIDIA ที่มี VRAM 8GB+ จึงจะมีรายได้ที่มีนัยสำคัญ รองรับการติดตั้งใช้งานแบบคอนเทนเนอร์\n"
   source: "5d017f77f0ac"
@@ -2309,11 +2309,11 @@ titan.rating.cons.1.text:
   text: "CashPilot ไม่ได้เรียกใช้ Titan ต้องใช้แอปหรือส่วนขยายของผู้ให้บริการเอง CashPilot จึงติดตั้งใช้งานหรืออัปเดตให้ไม่ได้ ยังไม่ได้ตรวจสอบข้อกำหนดเรื่องคอนเทนเนอร์"
   source: "c5b81574c185"
 traffmonetizer.description:
-  text: "Traffmonetizer สร้างรายได้จากทราฟฟิกอินเทอร์เน็ตโดยแชร์แบนด์วิดท์กับธุรกิจที่ผ่านการตรวจสอบ เป็นหนึ่งในบริการแชร์แบนด์วิดท์ไม่กี่รายที่ทำงานได้ดีบน IP ของ VPS และศูนย์ข้อมูล นอกเหนือจากการเชื่อมต่อแบบที่อยู่อาศัย ใช้การยืนยันตัวตนด้วยโทเค็นแบบง่ายที่ส่งผ่านอาร์กิวเมนต์บรรทัดคำสั่ง รองรับสถาปัตยกรรม ARM สำหรับ Raspberry Pi และอุปกรณ์ที่คล้ายกัน\n"
-  source: "16b119637b0e"
+  text: "Traffmonetizer สร้างรายได้จากทราฟฟิกอินเทอร์เน็ตโดยแชร์แบนด์วิดท์กับธุรกิจที่ผ่านการตรวจสอบ ข้อกำหนดอนุญาตเฉพาะ IP ที่อยู่อาศัย และห้ามใช้เซิร์ฟเวอร์ VPN และพร็อกซี จึงไม่เหมาะกับ VPS ใช้การยืนยันตัวตนด้วยโทเค็นแบบง่ายที่ส่งผ่านอาร์กิวเมนต์บรรทัดคำสั่ง รองรับสถาปัตยกรรม ARM สำหรับ Raspberry Pi และอุปกรณ์ที่คล้ายกัน\n"
+  source: "4d0143d456da"
 traffmonetizer.short_description:
-  text: "แชร์แบนด์วิดท์ - ใช้บน VPS ได้ ยืนยันตัวตนด้วยโทเค็น"
-  source: "d935a03e99a8"
+  text: "แชร์แบนด์วิดท์ - เฉพาะ IP ที่อยู่อาศัย ยืนยันตัวตนด้วยโทเค็น"
+  source: "5c10c688195c"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.label:
   text: "โทเค็น"
   source: "d2089be67295"
@@ -2327,8 +2327,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "ชื่อที่แสดงในแดชบอร์ดสำหรับจัดการอุปกรณ์"
   source: "89a674907060"
 traffmonetizer.earnings.notes:
-  text: "IP ของ VPS และศูนย์ข้อมูลได้น้อยกว่า IP ที่อยู่อาศัย ตำแหน่งในสหรัฐฯ/EU ได้มากกว่า รองรับหลาย IP ผ่านเครือข่าย Docker"
-  source: "6063df4f9b02"
+  text: "ตำแหน่งในสหรัฐฯ/EU ได้มากกว่า การเชื่อมต่ออินเทอร์เน็ตบ้านแต่ละจุดจะเพิ่ม IP ที่อยู่อาศัยของตัวเอง ข้อกำหนดห้ามใช้ VPN และพร็อกซี จึงใช้วิธีนี้เพิ่ม IP ไม่ได้"
+  source: "e770f8ea148c"
 traffmonetizer.payment.frequency:
   text: "เมื่อร้องขอ"
   source: "be820103712e"
@@ -2345,8 +2345,8 @@ traffmonetizer.referral.bonus.referrer:
   text: "10% ของการจ่ายเงินทุกครั้งที่ผู้ที่ได้รับการแนะนำขอ"
   source: "5f4e86916609"
 traffmonetizer.requirements.note:
-  text: "ข้อกำหนดการให้บริการของ Traffmonetizer กำหนดให้ใช้ IP ที่อยู่อาศัย แต่ในทางปฏิบัติรับโหนดบน VPS"
-  source: "d6ae5ddd33c1"
+  text: "ข้อกำหนดการให้บริการของ Traffmonetizer อนุญาตเฉพาะ IP ที่อยู่อาศัย และห้ามใช้เซิร์ฟเวอร์ VPN และพร็อกซี"
+  source: "244e0ef5a792"
 traffmonetizer.rating.cons.0.text:
   text: "Trustpilot ให้คะแนน 1.9 ผู้รีวิวตั้งแต่ปี 2023 ถึงพฤศจิกายน 2026 รายงานว่าการจ่ายเงินค้างอยู่หลายสัปดาห์ หรือถูกทำเครื่องหมายว่าเสร็จแล้วแต่ไม่มีธุรกรรมที่ตรงกัน"
   source: "67ac54d8eec2"
@@ -2357,8 +2357,8 @@ traffmonetizer.rating.cons.2.text:
   text: "คริปโตหรือการโอนผ่านธนาคารตั้งแต่ $1,000 เท่านั้น ไม่มี PayPal แล้ว และคำขอจ่ายเป็นจำนวนดอลลาร์เต็มเท่านั้น"
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "ข้อกำหนดของ Traffmonetizer กำหนดให้ใช้ IP ที่อยู่อาศัย เซิร์ฟเวอร์บนการเชื่อมต่อแบบโฮสติ้งจึงอยู่นอกข้อกำหนด"
-  source: "c247994b3fe3"
+  text: "ข้อกำหนดของ Traffmonetizer อนุญาตเฉพาะ IP ที่อยู่อาศัย และห้ามใช้เซิร์ฟเวอร์ VPN และพร็อกซี เครื่องที่อยู่บนการเชื่อมต่อแบบโฮสติ้งจึงละเมิดข้อกำหนด"
+  source: "d858b41e4c11"
 traffmonetizer.rating.cons.4.text:
   text: "ผู้รีวิวบน Trustpilot สี่รายตั้งแต่ปี 2023 ถึง 2025 รายงานว่ารายได้ช้ามาก เช่น หนึ่งเซนต์ต่อวันจากสี่อุปกรณ์ หรือเกือบสองปีกว่าจะถึง $10"
   source: "16701da2a495"

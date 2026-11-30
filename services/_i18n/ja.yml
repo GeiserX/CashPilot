@@ -770,92 +770,92 @@ honeygain.rating.pros.2.text:
   text: "Honeygain のプレスページによると、2019 年に設立されました。"
   source: "a3bfbdb33f54"
 idlepay.description:
-  text: "Not verified yet: we have found no independent proof that IdlePay pays out, the company is young (its domain dates from May 2025), and it also sells proxies and an app SDK. CashPilot runs only the bandwidth client. IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand.\n"
-  source: "000000000000"
+  text: "未検証です: IdlePay が支払いを行うという独立した証拠は見つかっておらず、会社は新しく(ドメインは 2025 年 5 月から)、プロキシとアプリ SDK も販売しています。CashPilot は帯域クライアントのみを実行します。IdlePay は、あなたの回線が運んだ帯域に対して GB あたりの固定レートで支払います: 家庭用回線では $0.10/GB、データセンターまたは VPS のアドレスでは $0.05/GB です。公式の Docker イメージは参加キーで自身をあなたのアカウントにリンクし、サインイン情報をボリュームに保持します。アカウント全体で、公開 IP ごとに収益を得られる接続は 1 つだけです。支払いは $10 から USDT で行われ、1 件ずつ手作業で審査・送金されます。\n"
+  source: "687e81693c85"
 idlepay.short_description:
-  text: "Not verified yet. Bandwidth sharing - fixed per-GB rate, USDT payouts"
-  source: "000000000000"
+  text: "未検証です。帯域共有 - GB あたりの固定レート、USDT で支払い"
+  source: "f214ea4900eb"
 idlepay.docker.env.IDLEPAY_KEY.label:
-  text: "Enrollment key"
-  source: "000000000000"
+  text: "参加キー"
+  source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Sign in at <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (confirm your email first), fill in <b>Enrollment keys</b> and click Create. The key starts with <code>ipk_</code> and is shown only once. One key can link several machines; each container uses one of its uses. The key is read only on the first start, and the sign-in stays on the volume after that. Need an account? Sign up with <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "000000000000"
+  text: "<a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> にサインインし(先にメールアドレスを確認してください)、<b>Enrollment keys</b> を入力して Create をクリックします。キーは <code>ipk_</code> で始まり、一度だけ表示されます。1 つのキーで複数のマシンをリンクでき、各コンテナはその使用回数を 1 回分使います。キーは初回起動時にのみ読み込まれ、その後はサインイン情報がボリュームに残ります。アカウントをお持ちでない場合は、<a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a> から登録してください"
+  source: "a6c0d28b15f2"
 idlepay.docker.setup:
-  text: "Create an enrollment key under Devices in the IdlePay dashboard. Each box needs its own volume: copying a volume to another machine makes the same device token appear from two IPs, which IdlePay flags as a cloned token."
-  source: "000000000000"
+  text: "IdlePay のダッシュボードの Devices で参加キーを作成します。マシンごとに専用のボリュームが必要です: ボリュームを別のマシンにコピーすると、同じデバイストークンが 2 つの IP から現れ、IdlePay はそれを複製されたトークンとして検出します。"
+  source: "e6d2717a9588"
 idlepay.docker.health_signals.0.means:
-  text: "The container has no enrollment key and no saved sign-in, so it waits and shares nothing. Redeploy it with an enrollment key."
-  source: "000000000000"
+  text: "コンテナに参加キーも保存済みのサインイン情報もないため、待機したまま何も共有しません。参加キーを指定して再デプロイしてください。"
+  source: "110f13771946"
 idlepay.earnings.notes:
-  text: "A fixed $0.10/GB at home and $0.05/GB on a datacenter address, but how much traffic a connection gets depends on demand for its location. A new connection gets a small share of traffic for its first hour. Not yet measured on our own fleet."
-  source: "000000000000"
+  text: "家庭用では $0.10/GB、データセンターのアドレスでは $0.05/GB の固定ですが、回線が得るトラフィックの量はその所在地の需要によって決まります。新しい接続は最初の 1 時間、トラフィックの割り当てが少なくなります。まだ私たち自身のフリートでは測定していません。"
+  source: "c20fd2c5d597"
 idlepay.payment.frequency:
-  text: "On request"
-  source: "000000000000"
+  text: "申請時"
+  source: "be820103712e"
 idlepay.cashout.notes:
-  text: "USDT on TRC-20, BEP-20 or Solana, from $10. Add the payout address first: IdlePay emails a confirmation link valid for one hour, and after a new or changed address every withdrawal pauses for 48 hours. Each request is reviewed and sent by hand, one open request at a time. The network fee comes out of the amount; IdlePay charges no fee of its own. Identity verification may be asked at any time, for example once lifetime payouts pass a threshold shown in the dashboard."
-  source: "000000000000"
+  text: "TRC-20、BEP-20、Solana 上の USDT で、$10 からです。先に支払いアドレスを追加してください: IdlePay から 1 時間有効な確認リンクがメールで届き、アドレスを新規追加または変更した後は、すべての出金が 48 時間停止されます。各申請は手作業で審査・送金され、未処理の申請は一度に 1 件だけです。ネットワーク手数料は金額から差し引かれます。IdlePay 独自の手数料はかかりません。本人確認はいつでも求められることがあり、たとえば累計支払額がダッシュボードに表示されるしきい値を超えたときなどです。"
+  source: "ccb66c34b004"
 idlepay.payout.notes:
-  text: "Balance held by IdlePay; withdrawn on request in USDT. The chain is chosen per withdrawal."
-  source: "000000000000"
+  text: "残高は IdlePay が保管し、申請時に USDT で出金されます。チェーンは出金ごとに選びます。"
+  source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector. Need an account? Sign up with <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "000000000000"
+  text: "IdlePay アカウントのメールアドレスとパスワードを使ってください(<a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a> と同じものです)。コレクターは 2 段階認証のサインインに対応していません。アカウントをお持ちでない場合は、<a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a> から登録してください。"
+  source: "7a7e5ea1777b"
 idlepay.referral.bonus.referrer:
-  text: "10% of what the referee earns, paid by IdlePay on top, with no end date, once 3 referees have each earned $1"
-  source: "000000000000"
+  text: "紹介した 3 人がそれぞれ $1 を稼いだ後、紹介した人の収益の 10% が IdlePay から上乗せで、期限なしで支払われます"
+  source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Nothing extra; the bonus never reduces what the referee earns"
-  source: "000000000000"
+  text: "特典はありません。ボーナスによって紹介された人の収益が減ることはありません"
+  source: "b6b6374e2363"
 idlepay.requirements.hosting_note:
-  text: "IdlePay accepts datacenter and VPS addresses at $0.05/GB, half the home rate, and with less traffic. Its rules forbid passing a datacenter address off as a home one."
-  source: "000000000000"
+  text: "IdlePay はデータセンターと VPS のアドレスを $0.05/GB で受け付けますが、これは家庭用レートの半分で、トラフィックも少なくなります。規約では、データセンターのアドレスを家庭用と偽ることを禁じています。"
+  source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "Bandwidth, routed for IdlePay's business customers. IdlePay also sells static and rotating proxies and an SDK for app developers; CashPilot runs only the bandwidth client."
-  source: "000000000000"
+  text: "帯域。IdlePay のビジネス顧客向けにルーティングされます。IdlePay は静的プロキシとローテーションプロキシ、アプリ開発者向けの SDK も販売しています。CashPilot は帯域クライアントのみを実行します。"
+  source: "d4508c4f98e1"
 idlepay.disclosure.third_party_traffic:
-  text: "Yes. IdlePay's business customers route traffic through your connection, and websites see it as coming from your IP."
-  source: "000000000000"
+  text: "はい。IdlePay のビジネス顧客があなたの回線を通じてトラフィックをルーティングし、Web サイトからはあなたの IP から来たように見えます。"
+  source: "ff5e150aa16b"
 idlepay.disclosure.data_collected:
-  text: "Device name, operating system, app version, and each connection's public IP with approximate location and network operator. For traffic: bytes, times, and each connection's destination host and port. IdlePay says it does not record the contents."
-  source: "000000000000"
+  text: "デバイス名、オペレーティングシステム、アプリのバージョン、および各接続の公開 IP とおおよその所在地、ネットワーク事業者。トラフィックについては、バイト数、時刻、各接続の接続先ホストとポート。IdlePay は内容を記録しないとしています。"
+  source: "188c3dfcfdbd"
 idlepay.disclosure.isp_risk:
-  text: "Real. Customer traffic exits under your IP, so websites may show you CAPTCHAs or block your address, and your ISP may send abuse complaints. IdlePay blocks your local network, private ranges and outgoing mail ports."
-  source: "000000000000"
+  text: "あります。顧客のトラフィックはあなたの IP から出ていくため、Web サイトで CAPTCHA が表示されたりアドレスがブロックされたりすることがあり、ISP から不正利用の苦情が届くこともあります。IdlePay はローカルネットワーク、プライベートアドレス範囲、送信メールのポートをブロックします。"
+  source: "40c7c4904cbe"
 idlepay.disclosure.account_rules:
-  text: "One account per person, no self-referrals. No limit on devices per account, but only one connection per public IP earns. Proxies, VPNs and rented IPs may need a Letter of Authorization from the IP owner."
-  source: "000000000000"
+  text: "1 人 1 アカウントで、自分自身の紹介は禁止です。アカウントあたりのデバイス数に制限はありませんが、収益を得られるのは公開 IP ごとに 1 つの接続だけです。プロキシ、VPN、レンタル IP では、IP の所有者からの承認書(Letter of Authorization)が必要になることがあります。"
+  source: "c4c37f3f9029"
 idlepay.rating.cons.0.text:
-  text: "Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new payout address is confirmed, every withdrawal pauses for 48 hours."
-  source: "000000000000"
+  text: "支払いは USDT のみで $10 からです。各申請は手作業で審査・送金されます。新しい支払いアドレスを確認した後は、すべての出金が 48 時間停止されます。"
+  source: "d455a60013f2"
 idlepay.rating.cons.1.text:
-  text: "The terms let IdlePay close the account and forfeit its earnings when identity documents or a Letter of Authorization are false, and reverse earnings it judges were produced in breach."
-  source: "000000000000"
+  text: "利用規約では、本人確認書類または承認書(Letter of Authorization)が虚偽だった場合に IdlePay がアカウントを閉鎖してその収益を没収でき、規約違反で得られたと判断した収益を取り消せるとされています。"
+  source: "fd36efe82cfc"
 idlepay.rating.cons.2.text:
-  text: "The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address at any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause withdrawals until it is done."
-  source: "000000000000"
+  text: "利用規約では、IdlePay がいつでも政府発行の身分証明書、自撮りまたは生体確認、住所証明を求めることができ(たとえば累計支払額がしきい値を超えた後の出金前など)、完了するまで出金を停止できるとされています。"
+  source: "7a69cfcfb91b"
 idlepay.rating.cons.3.text:
-  text: "The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and ad verification, testing) and says they are vetted, but does not list them or say how they are checked."
-  source: "000000000000"
+  text: "Bandwidth Sharing Agreement には顧客の種類(Web データ収集、価格と広告の検証、テスト)が記載され、審査済みであるとされていますが、顧客の一覧や審査方法は示されていません。"
+  source: "1a47e4b01ff9"
 idlepay.rating.cons.4.text:
-  text: "The client is published as binaries only, and the privacy policy says IdlePay records each connection's destination host and port, bytes and times."
-  source: "000000000000"
+  text: "クライアントはバイナリでのみ公開されており、プライバシーポリシーには、IdlePay が各接続の接続先ホストとポート、バイト数、時刻を記録すると書かれています。"
+  source: "dd3614085e07"
 idlepay.rating.cons.5.text:
-  text: "The terms name the operator, Proxiware LLC, a Delaware company, but give no address or company history."
-  source: "000000000000"
+  text: "利用規約には運営者としてデラウェア州の企業 Proxiware LLC の名前がありますが、住所や会社の沿革は示されていません。"
+  source: "9598271fb43c"
 idlepay.rating.cons.6.text:
-  text: "The idlepay.io domain was registered on 30 May 2025, so the service is under two years old."
-  source: "000000000000"
+  text: "idlepay.io のドメインは 2025 年 5 月 30 日に登録されており、サービス開始から 2 年未満です。"
+  source: "b8ec11b5c0cf"
 idlepay.rating.pros.0.text:
-  text: "IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say datacenter addresses are welcome at their own rate."
-  source: "000000000000"
+  text: "IdlePay は固定のバージョンタグ付きのマルチアーキテクチャ Docker イメージを独自に公開しており、規約ではデータセンターのアドレスも専用のレートで歓迎するとされています。"
+  source: "a72623dde137"
 idlepay.rating.pros.1.text:
-  text: "IdlePay charges no withdrawal fee of its own; only the network fee comes out of the amount."
-  source: "000000000000"
+  text: "IdlePay 独自の出金手数料はかかりません。金額から差し引かれるのはネットワーク手数料だけです。"
+  source: "65e06a311fed"
 idlepay.rating.pros.2.text:
-  text: "The sharing agreement says your local network, private address ranges, the host itself and outgoing mail ports are always blocked, on IdlePay's servers and again in the app."
-  source: "000000000000"
+  text: "共有契約によると、ローカルネットワーク、プライベートアドレス範囲、ホスト自体、送信メールのポートは、IdlePay のサーバー上とアプリ内の両方で常にブロックされます。"
+  source: "9e59b413c0ad"
 ionet.description:
   text: "io.net は、AI/ML ワークロード向けの分散型 GPU ネットワークです。個人とデータセンターの遊休 GPU を集約します。意味のある収益を得るには、8GB+ VRAM の NVIDIA GPU が必要です。コンテナベースのデプロイに対応しています。\n"
   source: "5d017f77f0ac"
@@ -2309,11 +2309,11 @@ titan.rating.cons.1.text:
   text: "CashPilot は Titan を実行しません。プロバイダー独自のアプリまたは拡張機能を使うため、CashPilot がデプロイや更新を代わりに行うことはできません。利用規約はコンテナについて確認していません。"
   source: "c5b81574c185"
 traffmonetizer.description:
-  text: "Traffmonetizer では、審査済みの企業と帯域を共有して、インターネットトラフィックを収益化できます。家庭用回線に加えて、VPS やデータセンターの IP でもうまく動作する数少ない帯域共有サービスの 1 つです。コマンドライン引数で渡すシンプルなトークン認証を使います。Raspberry Pi などのデバイス向けに ARM アーキテクチャに対応しています。\n"
-  source: "16b119637b0e"
+  text: "Traffmonetizer では、審査済みの企業と帯域を共有して、インターネットトラフィックを収益化できます。利用規約では住宅用 IP のみが認められ、サーバー、VPN、プロキシは禁止されているため、VPS には向きません。コマンドライン引数で渡すシンプルなトークン認証を使います。Raspberry Pi などのデバイス向けに ARM アーキテクチャに対応しています。\n"
+  source: "4d0143d456da"
 traffmonetizer.short_description:
-  text: "帯域共有 - VPS で動作、トークンで認証"
-  source: "d935a03e99a8"
+  text: "帯域共有 - 住宅用 IP のみ、トークンで認証"
+  source: "5c10c688195c"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.label:
   text: "トークン"
   source: "d2089be67295"
@@ -2327,8 +2327,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "デバイス管理のためにダッシュボードに表示される名前"
   source: "89a674907060"
 traffmonetizer.earnings.notes:
-  text: "VPS やデータセンターの IP は住宅用 IP より収益が少なくなります。米国/EU の所在地のほうが多く稼ぎます。Docker ネットワークで複数の IP に対応しています。"
-  source: "6063df4f9b02"
+  text: "米国/EU の所在地のほうが多く稼ぎます。家庭用回線ごとに、それぞれの住宅用 IP が加わります。利用規約で VPN とプロキシは禁止されているため、それらで IP を増やすことはできません。"
+  source: "e770f8ea148c"
 traffmonetizer.payment.frequency:
   text: "申請時"
   source: "be820103712e"
@@ -2345,8 +2345,8 @@ traffmonetizer.referral.bonus.referrer:
   text: "紹介した人が申請するすべての支払いの 10%"
   source: "5f4e86916609"
 traffmonetizer.requirements.note:
-  text: "Traffmonetizer の利用規約では住宅用 IP が必要とされていますが、実際には VPS のノードも受け付けられています。"
-  source: "d6ae5ddd33c1"
+  text: "Traffmonetizer の利用規約では住宅用 IP のみが認められ、サーバー、VPN、プロキシは禁止されています。"
+  source: "244e0ef5a792"
 traffmonetizer.rating.cons.0.text:
   text: "Trustpilot の評価は 1.9 です。2023 年から 2026 年 11 月までのレビューで、支払いが何週間も保留される、または完了と表示されても該当するトランザクションがないと報告されています。"
   source: "67ac54d8eec2"
@@ -2357,8 +2357,8 @@ traffmonetizer.rating.cons.2.text:
   text: "暗号資産か、$1,000 からの銀行送金のみです。PayPal はなくなり、申請ではドル単位でしか支払われません。"
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Traffmonetizer の利用規約では住宅用 IP が必要とされているため、ホスティング回線上のサーバーは規約の対象外です。"
-  source: "c247994b3fe3"
+  text: "Traffmonetizer の利用規約では住宅用 IP のみが認められ、サーバー、VPN、プロキシは禁止されているため、ホスティング回線上のマシンは規約に違反します。"
+  source: "d858b41e4c11"
 traffmonetizer.rating.cons.4.text:
   text: "2023 年から 2025 年の Trustpilot のレビュー 4 件で、4 台のデバイスで 1 日 1 セント、$10 に達するまで 2 年近くといった、非常に遅い収益が報告されています。"
   source: "16701da2a495"

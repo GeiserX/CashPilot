@@ -1,5 +1,5 @@
 ---
-source_hash: b4ae1a3ae496
+source_hash: 545d713f3552
 ---
 # Argent en attente : des rappels avant de perdre des gains { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -8,7 +8,8 @@ des mois sans activité. Une fenêtre pour réclamer peut se fermer. Un fourniss
 compte, arrêter de payer ou fermer alors que votre solde est encore là.
 CashPilot lit déjà presque tout ce dont il a besoin pour voir venir ces situations. Le
 panneau **Money waiting** (Argent en attente) du tableau de bord indique quoi faire et avant quand, et
-vos canaux de notification reçoivent une notification push avant chaque échéance.
+vos canaux de notification reçoivent une notification push avant chaque échéance. Un rappel à
+date fixe, comme une fenêtre pour réclamer, apparaît aussi dans la cloche du tableau de bord.
 
 CashPilot ne réclame et ne retire jamais rien à votre place. Chaque rappel renvoie
 vers la page du fournisseur lui-même, et c'est là que vous agissez.
@@ -21,7 +22,7 @@ menu **More** (Plus) de la ligne l'ouvre.
 
 | Service | Rappel | Quand |
 |---|---|---|
-| Grass | Réclamez vos USDC de la Stage 2 | Avant le 22 janv. 2027. Grass garde ce qui n'est pas réclamé. |
+| Grass | Réclamez vos USDC de la Stage 2 | Avant le 21 janv. 2027 : Grass ferme la réclamation le 22 janv. 2027 et garde ce qui n'est pas réclamé. |
 | MystNodes | Réclamez les récompenses du mois dernier | Dans les 30 jours suivant chaque distribution mensuelle |
 | Honeygain | Retirez votre solde | 24 mois après qu'il a atteint 20 $ pour la première fois |
 | Honeygain | Gardez un appareil en partage, ou demandez un paiement | 6 mois après la dernière activité ou le dernier paiement |
@@ -46,12 +47,34 @@ les rappels d'identifiants depuis l'API, comme pour le contrôle de santé des i
 Un identifiant que le fournisseur a refusé figure déjà dans la cloche et a déjà été notifié,
 donc il n'est pas notifié une seconde fois.
 
+**Votre export annuel des revenus.** Du 1er décembre au 31 janvier, les propriétaires d'une
+installation ayant des revenus cette année-là reçoivent un rappel pour télécharger l'export des revenus
+pour leurs impôts. [Export des revenus pour les impôts](income-export.md#the-yearly-reminder)
+explique pourquoi il a lieu à cette période.
+
 ## Les services concernés { #which-services-it-covers }
 
 Un rappel s'applique à un service que vous utilisez : un service déployé, un service que vous avez configuré
-comme externe dans **Settings** (Paramètres), ou une app qu'un téléphone signale. Un service que vous avez supprimé
-compte encore tant qu'il détient un solde, car les compteurs d'inactivité démarrent
-quand il s'arrête. Les services personnalisés et les services abandonnés n'ont pas de rappels.
+comme externe dans **Settings** (Paramètres) (enregistrer ses identifiants suffit pour cela), ou une app qu'un
+téléphone signale. Un service que vous avez supprimé compte encore tant qu'il détient un solde, car les
+compteurs d'inactivité démarrent quand il s'arrête. Les services personnalisés et les services abandonnés
+n'ont pas de rappels.
+
+## Dans la cloche { #in-the-bell }
+
+La cloche affiche deux types de rappels :
+
+- **Échéances.** Une règle du catalogue avec une date fixe, comme la réclamation Grass,
+  apparaît dès son premier avertissement jusqu'à ce que la date soit passée. Toute personne qui
+  peut voir le tableau de bord la voit. **Done** (Fait) y a le même effet que **Done** (Fait) dans
+  Money waiting : il masque le rappel pour tout le foyer. Snooze (Reporter) et **Not for me** (Pas pour moi)
+  dans Money waiting le masquent aussi dans la cloche.
+- **Votre export des revenus.** Propriétaires uniquement, car seuls les propriétaires peuvent
+  télécharger l'export. **Dismiss** (Ignorer) le masque jusqu'à la prochaine période.
+
+Les compteurs d'activité, les fenêtres mensuelles et les retraits restent uniquement dans Money waiting.
+Ils diffèrent pour chaque installation et reviennent souvent, ils rempliraient donc la
+cloche.
 
 ## Les dates et « ou plus tôt » { #dates-and-or-earlier }
 
@@ -71,7 +94,10 @@ le voit, et le garde une fois l'historique correspondant supprimé. Un paiement 
 le compteur à zéro, sauf là où le fournisseur ne compte que les gains. C'est le cas de Salad : un
 paiement qui laisse un solde ne remet pas ses 12 mois à zéro.
 
-Une date fixe disparaît le lendemain de son passage, car l'argent est perdu.
+Un fournisseur indique rarement à quelle heure ou dans quel fuseau horaire une date prend fin. Une
+date fixe est donc due la veille, et les avertissements comptent jusqu'à ce jour-là. Le jour même de la
+date, le rappel indique que c'est le dernier jour et que la fenêtre est peut-être
+déjà fermée. Il disparaît le lendemain, car l'argent est perdu.
 Un compteur dépassé reste affiché et indique que le fournisseur a peut-être déjà annulé
 cet argent. Il reste jusqu'à ce que vous le marquiez comme fait ou que vous le mettiez en sourdine, ou jusqu'à ce qu'un paiement
 le remette à zéro.
@@ -102,9 +128,10 @@ Les rappels vont vers les canaux que vous avez définis pour les alertes : ntfy,
 ([configuration](configuration.md)). Sans canal défini, le panneau est le seul
 endroit où ils apparaissent.
 
-- Une notification push par avertissement. Par exemple, Grass notifie 60, 30, 7 et 1 jour avant
-  sa date. Un rappel vu pour la première fois 5 jours avant sa date notifie une seule fois, avec 5
-  jours restants.
+- Une notification push par avertissement, et une le jour d'échéance. Par exemple, Grass notifie 60,
+  30, 7 et 1 jour avant le 21 janv. 2027, son dernier jour sûr, puis le 21 janv., puis
+  le 22 janv., la date elle-même, pour indiquer que la réclamation est peut-être déjà fermée. Un
+  rappel vu pour la première fois 5 jours avant son jour d'échéance notifie une seule fois, avec 5 jours restants.
 - Les notifications push ne partent qu'entre 09:00 et 21:00. CashPilot utilise le fuseau horaire
   du premier propriétaire défini dans **Settings** (Paramètres), puis le `TZ` du conteneur, puis UTC. Un avertissement
   atteint pendant la nuit part au premier contrôle après 09:00.
@@ -115,7 +142,8 @@ endroit où ils apparaissent.
   lien du fournisseur. Elle ne contient jamais de solde, d'adresse, d'identifiant d'appareil ni de
   nom de worker. Les sujets ntfy peuvent être publics.
 - Les charges utiles des webhooks contiennent `kind: "obligation"`, pour que Home Assistant et les outils
-  similaires puissent les router.
+  similaires puissent les router. Le rappel annuel d'export des revenus contient
+  `kind: "reminder"`.
 
 ## Pour les contributeurs du catalogue { #for-catalog-contributors }
 

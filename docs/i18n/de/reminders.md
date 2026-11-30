@@ -1,5 +1,5 @@
 ---
-source_hash: b4ae1a3ae496
+source_hash: 545d713f3552
 ---
 # Wartendes Geld: Erinnerungen, bevor du Einnahmen verlierst { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -8,7 +8,8 @@ Monaten ohne Aktivität verfallen. Ein Zeitfenster zum Abholen kann sich schlie�
 Konto sperren, nicht mehr zahlen oder den Betrieb einstellen, während dein Guthaben noch dort liegt.
 CashPilot liest bereits das meiste, was es braucht, um das kommen zu sehen. Das
 Panel **Money waiting** (Wartendes Geld) auf dem Dashboard zeigt, was zu tun ist und bis wann, und
-deine Benachrichtigungskanäle bekommen vor jeder Frist eine Push-Nachricht.
+deine Benachrichtigungskanäle bekommen vor jeder Frist eine Push-Nachricht. Eine Erinnerung mit
+festem Datum, etwa ein Zeitfenster zum Abholen, erscheint außerdem in der Glocke des Dashboards.
 
 CashPilot holt oder zahlt nie etwas für dich ab oder aus. Jede Erinnerung verlinkt auf
 die eigene Seite des Anbieters, und dort handelst du.
@@ -21,7 +22,7 @@ Menü **More** (Mehr) der Zeile öffnet sie.
 
 | Dienst | Erinnerung | Wann |
 |---|---|---|
-| Grass | Hol deine Stage-2-USDC ab | Bis 22. Jan. 2027. Grass behält, was nicht abgeholt wird. |
+| Grass | Hol deine Stage-2-USDC ab | Bis 21. Jan. 2027: Grass schließt das Abholen am 22. Jan. 2027 und behält, was nicht abgeholt wird. |
 | MystNodes | Hol die Belohnungen des letzten Monats ab | Innerhalb von 30 Tagen nach jeder monatlichen Verteilung |
 | Honeygain | Zahl dein Guthaben aus | 24 Monate, nachdem es erstmals $20 erreicht hat |
 | Honeygain | Lass ein Gerät weiter teilen oder mach eine Auszahlung | 6 Monate nach der letzten Aktivität oder Auszahlung |
@@ -45,12 +46,33 @@ Erinnerungen zu Zugangsdaten von der API, genau wie bei der Prüfung der Zugangs
 Zugangsdaten, die der Anbieter abgelehnt hat, stehen bereits in der Glocke und wurden bereits per Push gemeldet,
 daher kommt keine weitere Push-Nachricht.
 
+**Dein jährlicher Einkommensexport.** Vom 1. Dezember bis 31. Januar bekommen Eigentümer einer
+Installation mit Einkommen in diesem Jahr eine Erinnerung, den Einkommensexport für
+ihre Steuern herunterzuladen. [Einkommensexport für die Steuer](income-export.md#the-yearly-reminder)
+erklärt, warum sie in diesem Zeitraum läuft.
+
 ## Welche Dienste es abdeckt { #which-services-it-covers }
 
 Eine Erinnerung gilt für einen Dienst, den du nutzt: einen bereitgestellten, einen, den du
-in **Settings** (Einstellungen) als extern eingerichtet hast, oder eine App, die ein Telefon meldet. Ein Dienst, den du entfernt hast,
+in **Settings** (Einstellungen) als extern eingerichtet hast (das Speichern seiner Zugangsdaten erledigt das), oder eine App, die ein Telefon meldet. Ein Dienst, den du entfernt hast,
 zählt weiter, solange er ein Guthaben hält, denn die Inaktivitätsfristen beginnen,
 wenn er aufhört. Eigene Dienste und eingestellte Dienste bekommen keine Erinnerungen.
+
+## In der Glocke { #in-the-bell }
+
+Die Glocke zeigt zwei Arten von Erinnerungen:
+
+- **Fristen.** Eine Katalogregel mit festem Datum, etwa das Abholen bei Grass,
+  erscheint ab ihrer ersten Warnung, bis das Datum vorbei ist. Alle, die das
+  Dashboard sehen können, sehen sie. **Done** (Erledigt) dort ist dasselbe wie **Done** in Money waiting:
+  Es blendet die Erinnerung für den Haushalt aus. Snooze und **Not for me** in Money
+  waiting blenden sie auch in der Glocke aus.
+- **Dein Einkommensexport.** Nur für Eigentümer, weil nur Eigentümer den Export
+  herunterladen können. **Dismiss** (Verwerfen) blendet ihn bis zum nächsten Zeitfenster aus.
+
+Aktivitätsfristen, monatliche Zeitfenster und Auszahlungen bleiben nur in Money waiting. Sie
+sind für jede Installation anders und kommen oft wieder, daher würden sie die
+Glocke füllen.
 
 ## Daten und „oder früher“ { #dates-and-or-earlier }
 
@@ -70,7 +92,10 @@ sieht, und behält ihn, auch wenn die Historie dahinter weg ist. Eine Auszahlung
 die Frist zurück, außer wo der Anbieter nur Verdienen zählt. Salad ist so ein Fall: Eine
 Auszahlung, die ein Guthaben übrig lässt, setzt seine 12 Monate nicht zurück.
 
-Ein festes Datum verschwindet am Tag nach seinem Ablauf, denn das Geld ist weg.
+Ein Anbieter sagt selten, zu welcher Uhrzeit oder in welcher Zeitzone ein Datum endet. Daher ist ein
+festes Datum am Tag davor fällig, und die Warnungen zählen bis zu diesem Tag. Am
+Datum selbst sagt die Erinnerung, dass es der letzte Tag ist und das Zeitfenster möglicherweise
+schon geschlossen ist. Sie verschwindet am Tag danach, denn das Geld ist weg.
 Eine überfällige Frist bleibt und sagt, dass der Anbieter das Geld möglicherweise
 schon abgeschrieben hat. Sie bleibt, bis du sie als erledigt markierst oder stummschaltest oder bis eine Auszahlung
 sie zurücksetzt.
@@ -101,9 +126,10 @@ Erinnerungen gehen an die Kanäle, die du für Warnungen eingestellt hast: ntfy,
 ([Konfiguration](configuration.md)). Ist kein Kanal eingestellt, ist das Panel der einzige
 Ort, an dem sie erscheinen.
 
-- Eine Push-Nachricht pro Warnung. Grass zum Beispiel meldet sich 60, 30, 7 und 1 Tag vor
-  seinem Datum. Eine Erinnerung, die zum ersten Mal 5 Tage vor ihrem Datum auftaucht, meldet sich einmal, mit 5
-  verbleibenden Tagen.
+- Eine Push-Nachricht pro Warnung und eine am Fälligkeitstag. Grass zum Beispiel meldet sich 60,
+  30, 7 und 1 Tag vor dem 21. Jan. 2027, seinem letzten sicheren Tag, dann am 21. Jan., dann
+  am 22. Jan., dem Datum selbst, um zu sagen, dass das Abholen möglicherweise schon geschlossen ist. Eine
+  Erinnerung, die zum ersten Mal 5 Tage vor ihrem Fälligkeitstag auftaucht, meldet sich einmal, mit 5 verbleibenden Tagen.
 - Push-Nachrichten gehen nur zwischen 09:00 und 21:00 raus. CashPilot verwendet die Zeitzone des ersten Eigentümers
   aus **Settings** (Einstellungen), dann die `TZ` des Containers, dann UTC. Eine Warnung, die
   über Nacht fällig wird, geht bei der ersten Prüfung nach 09:00 raus.
@@ -114,7 +140,8 @@ Ort, an dem sie erscheinen.
   Link des Anbieters. Sie enthält nie ein Guthaben, eine Adresse, eine Geräte-ID oder einen
   Worker-Namen. ntfy-Topics können öffentlich sein.
 - Webhook-Payloads enthalten `kind: "obligation"`, damit Home Assistant und ähnliche
-  Werkzeuge sie weiterleiten können.
+  Werkzeuge sie weiterleiten können. Die jährliche Erinnerung zum Einkommensexport enthält
+  `kind: "reminder"`.
 
 ## Für Mitwirkende am Katalog { #for-catalog-contributors }
 

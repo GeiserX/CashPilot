@@ -1,11 +1,20 @@
 ---
-source_hash: 38029ca1a5d6
+source_hash: 778b8be0db67
 ---
 # Ekspor penghasilan untuk pajak { #income-export-for-taxes }
 
 Buka **Payouts** (Pembayaran), cari **Income for taxes** (Penghasilan untuk pajak), lalu pilih rentang tanggal dan mata uang. **This year** (Tahun ini) mencakup sampai hari ini, dan **Last year** (Tahun lalu) mencakup tahun kalender sebelumnya. Biarkan tanggal kosong untuk mengekspor riwayat yang tersedia sampai hari ini. CashPilot memakai tanggal UTC dan menyertakan kedua ujung rentang.
 
 CashPilot menghapus pembacaan penghasilan 400 hari setelah mencatatnya. CSV memakai riwayat yang tersisa, sehingga tahun yang sudah lewat bisa saja hanya memuat sebagian penghasilan yang diperoleh atau yang masih tertahan.
+
+## Pengingat tahunan { #the-yearly-reminder }
+
+Dari 1 Desember sampai 31 Januari, CashPilot mengingatkan pemilik untuk mengunduh ekspor. Pengingat ini muncul di lonceng dasbor, dengan tautan ke ekspor dan ke halaman ini. Saluran notifikasi Anda menerimanya sekali pada bulan Desember dan sekali pada bulan Januari, antara pukul 09:00 dan 21:00 seperti pengingat lainnya. Pengingat ini hanya muncul jika instalasi memiliki penghasilan pada tahun itu: pembacaan di atas nol atau pembayaran yang sudah dikonfirmasi.
+
+- **Pada bulan Desember** pengingat ini menyatakan bahwa tahun akan segera berakhir. Sebagian besar negara mengenakan pajak per tahun kalender, termasuk Spanyol.
+- **Pada bulan Januari** tahunnya sudah lengkap. Ini juga bulan terakhir saat seluruh tahun itu masih tersedia: pembacaan dihapus setelah 400 hari, sehingga hari-hari pertama tahun itu mulai terhapus pada awal Februari. Pelaporan pajak sering kali dilakukan belakangan, misalnya April sampai Juni di Spanyol, jadi unduh data tahun itu pada bulan Januari dan simpan filenya.
+
+**Dismiss** (Abaikan) pada bulan Desember menyembunyikannya sampai 1 Januari, saat pengingat ini muncul sekali lagi untuk tahun yang sudah lengkap. **Dismiss** (Abaikan) pada bulan Januari menyembunyikannya sampai bulan Desember berikutnya.
 
 ## Pilih dasar akuntansi { #choose-an-accounting-basis }
 

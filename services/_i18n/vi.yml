@@ -770,92 +770,92 @@ honeygain.rating.pros.2.text:
   text: "Trang báo chí của Honeygain cho biết công ty được thành lập năm 2019."
   source: "a3bfbdb33f54"
 idlepay.description:
-  text: "Not verified yet: we have found no independent proof that IdlePay pays out, the company is young (its domain dates from May 2025), and it also sells proxies and an app SDK. CashPilot runs only the bandwidth client. IdlePay pays a fixed rate per GB for the bandwidth your connection carries: $0.10/GB on a home connection and $0.05/GB on a datacenter or VPS address. The official Docker image links itself to your account with an enrollment key and keeps its sign-in on a volume. Only one connection per public IP earns across the whole account. Payouts are in USDT from $10, and each one is reviewed and sent by hand.\n"
-  source: "000000000000"
+  text: "Chưa được xác minh: chúng tôi chưa tìm thấy bằng chứng độc lập nào cho thấy IdlePay có trả tiền, công ty còn non trẻ (tên miền của nó có từ tháng 5 năm 2025), và nó cũng bán proxy cùng một SDK cho ứng dụng. CashPilot chỉ chạy client băng thông. IdlePay trả một mức cố định theo GB cho lượng băng thông mà kết nối của bạn truyền tải: $0.10/GB trên kết nối gia đình và $0.05/GB trên địa chỉ trung tâm dữ liệu hoặc VPS. Image Docker chính thức tự liên kết với tài khoản của bạn bằng một khóa ghi danh và lưu thông tin đăng nhập trên một volume. Trên toàn bộ tài khoản, mỗi IP công khai chỉ có một kết nối được tính thu nhập. Khoản thanh toán bằng USDT từ $10, và mỗi khoản đều được xem xét và gửi thủ công.\n"
+  source: "687e81693c85"
 idlepay.short_description:
-  text: "Not verified yet. Bandwidth sharing - fixed per-GB rate, USDT payouts"
-  source: "000000000000"
+  text: "Chưa được xác minh. Chia sẻ băng thông - mức cố định theo GB, thanh toán bằng USDT"
+  source: "f214ea4900eb"
 idlepay.docker.env.IDLEPAY_KEY.label:
-  text: "Enrollment key"
-  source: "000000000000"
+  text: "Khóa ghi danh"
+  source: "bcc21e9832c3"
 idlepay.docker.env.IDLEPAY_KEY.description:
-  text: "Sign in at <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (confirm your email first), fill in <b>Enrollment keys</b> and click Create. The key starts with <code>ipk_</code> and is shown only once. One key can link several machines; each container uses one of its uses. The key is read only on the first start, and the sign-in stays on the volume after that. Need an account? Sign up with <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
-  source: "000000000000"
+  text: "Đăng nhập tại <a href=\"https://app.idlepay.io/devices\">app.idlepay.io/devices</a> (xác nhận email trước), điền vào <b>Enrollment keys</b> và nhấp Create. Khóa bắt đầu bằng <code>ipk_</code> và chỉ hiển thị một lần. Một khóa có thể liên kết nhiều máy; mỗi container dùng một lượt của khóa. Khóa chỉ được đọc ở lần khởi động đầu tiên, sau đó thông tin đăng nhập được giữ trên volume. Cần tài khoản? Đăng ký qua <a href=\"https://idlepay.io/?ref=5896D60E\">idlepay.io/?ref=5896D60E</a>"
+  source: "a6c0d28b15f2"
 idlepay.docker.setup:
-  text: "Create an enrollment key under Devices in the IdlePay dashboard. Each box needs its own volume: copying a volume to another machine makes the same device token appear from two IPs, which IdlePay flags as a cloned token."
-  source: "000000000000"
+  text: "Tạo khóa ghi danh trong mục Devices trên bảng điều khiển IdlePay. Mỗi máy cần volume riêng: sao chép một volume sang máy khác khiến cùng một token thiết bị xuất hiện từ hai IP, và IdlePay đánh dấu đó là token bị nhân bản."
+  source: "e6d2717a9588"
 idlepay.docker.health_signals.0.means:
-  text: "The container has no enrollment key and no saved sign-in, so it waits and shares nothing. Redeploy it with an enrollment key."
-  source: "000000000000"
+  text: "Container không có khóa ghi danh và không có thông tin đăng nhập đã lưu, nên nó chờ và không chia sẻ gì. Hãy triển khai lại với một khóa ghi danh."
+  source: "110f13771946"
 idlepay.earnings.notes:
-  text: "A fixed $0.10/GB at home and $0.05/GB on a datacenter address, but how much traffic a connection gets depends on demand for its location. A new connection gets a small share of traffic for its first hour. Not yet measured on our own fleet."
-  source: "000000000000"
+  text: "Mức cố định $0.10/GB ở nhà và $0.05/GB trên địa chỉ trung tâm dữ liệu, nhưng lượng lưu lượng một kết nối nhận được phụ thuộc vào nhu cầu tại vị trí của nó. Kết nối mới chỉ nhận một phần nhỏ lưu lượng trong giờ đầu tiên. Chưa được đo trên đội máy của chúng tôi."
+  source: "c20fd2c5d597"
 idlepay.payment.frequency:
-  text: "On request"
-  source: "000000000000"
+  text: "Theo yêu cầu"
+  source: "be820103712e"
 idlepay.cashout.notes:
-  text: "USDT on TRC-20, BEP-20 or Solana, from $10. Add the payout address first: IdlePay emails a confirmation link valid for one hour, and after a new or changed address every withdrawal pauses for 48 hours. Each request is reviewed and sent by hand, one open request at a time. The network fee comes out of the amount; IdlePay charges no fee of its own. Identity verification may be asked at any time, for example once lifetime payouts pass a threshold shown in the dashboard."
-  source: "000000000000"
+  text: "USDT trên TRC-20, BEP-20 hoặc Solana, từ $10. Trước tiên hãy thêm địa chỉ nhận thanh toán: IdlePay gửi email một liên kết xác nhận có hiệu lực trong một giờ, và sau khi thêm hoặc đổi địa chỉ, mọi lần rút tiền đều tạm dừng 48 giờ. Mỗi yêu cầu được xem xét và gửi thủ công, mỗi lần chỉ một yêu cầu đang mở. Phí mạng được trừ vào số tiền; IdlePay không thu phí riêng. Bạn có thể bị yêu cầu xác minh danh tính bất cứ lúc nào, chẳng hạn khi tổng các khoản thanh toán từ trước đến nay vượt một ngưỡng hiển thị trên bảng điều khiển."
+  source: "ccb66c34b004"
 idlepay.payout.notes:
-  text: "Balance held by IdlePay; withdrawn on request in USDT. The chain is chosen per withdrawal."
-  source: "000000000000"
+  text: "Số dư do IdlePay giữ; rút theo yêu cầu bằng USDT. Chuỗi được chọn cho từng lần rút."
+  source: "b4e42ff31e3a"
 idlepay.collector.credential_hint:
-  text: "Use your IdlePay account email and password (the same as <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Two-factor sign-in is not supported by the collector. Need an account? Sign up with <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
-  source: "000000000000"
+  text: "Dùng email và mật khẩu tài khoản IdlePay của bạn (giống như tại <a href='https://app.idlepay.io/auth/login' target='_blank'>app.idlepay.io</a>). Bộ thu thập không hỗ trợ đăng nhập hai yếu tố. Cần tài khoản? Đăng ký qua <a href='https://idlepay.io/?ref=5896D60E' target='_blank'>idlepay.io/?ref=5896D60E</a>."
+  source: "7a7e5ea1777b"
 idlepay.referral.bonus.referrer:
-  text: "10% of what the referee earns, paid by IdlePay on top, with no end date, once 3 referees have each earned $1"
-  source: "000000000000"
+  text: "10% thu nhập của người được giới thiệu, do IdlePay trả thêm, không có ngày kết thúc, khi đã có 3 người được giới thiệu mỗi người kiếm được $1"
+  source: "ce4b3b8da36e"
 idlepay.referral.bonus.referee:
-  text: "Nothing extra; the bonus never reduces what the referee earns"
-  source: "000000000000"
+  text: "Không có gì thêm; khoản thưởng không bao giờ làm giảm thu nhập của người được giới thiệu"
+  source: "b6b6374e2363"
 idlepay.requirements.hosting_note:
-  text: "IdlePay accepts datacenter and VPS addresses at $0.05/GB, half the home rate, and with less traffic. Its rules forbid passing a datacenter address off as a home one."
-  source: "000000000000"
+  text: "IdlePay chấp nhận địa chỉ trung tâm dữ liệu và VPS với mức $0.05/GB, bằng một nửa mức cho kết nối gia đình, và với ít lưu lượng hơn. Quy định của IdlePay cấm giả mạo địa chỉ trung tâm dữ liệu thành địa chỉ gia đình."
+  source: "9eca7f46cada"
 idlepay.disclosure.sells:
-  text: "Bandwidth, routed for IdlePay's business customers. IdlePay also sells static and rotating proxies and an SDK for app developers; CashPilot runs only the bandwidth client."
-  source: "000000000000"
+  text: "Băng thông, được định tuyến cho khách hàng doanh nghiệp của IdlePay. IdlePay cũng bán proxy tĩnh và xoay vòng cùng một SDK cho nhà phát triển ứng dụng; CashPilot chỉ chạy client băng thông."
+  source: "d4508c4f98e1"
 idlepay.disclosure.third_party_traffic:
-  text: "Yes. IdlePay's business customers route traffic through your connection, and websites see it as coming from your IP."
-  source: "000000000000"
+  text: "Có. Khách hàng doanh nghiệp của IdlePay định tuyến lưu lượng qua kết nối của bạn, và các trang web thấy lưu lượng đó đến từ IP của bạn."
+  source: "ff5e150aa16b"
 idlepay.disclosure.data_collected:
-  text: "Device name, operating system, app version, and each connection's public IP with approximate location and network operator. For traffic: bytes, times, and each connection's destination host and port. IdlePay says it does not record the contents."
-  source: "000000000000"
+  text: "Tên thiết bị, hệ điều hành, phiên bản ứng dụng, và IP công khai của từng kết nối kèm vị trí gần đúng và nhà mạng. Về lưu lượng: số byte, thời gian, cùng host và cổng đích của từng kết nối. IdlePay nói rằng họ không ghi lại nội dung."
+  source: "188c3dfcfdbd"
 idlepay.disclosure.isp_risk:
-  text: "Real. Customer traffic exits under your IP, so websites may show you CAPTCHAs or block your address, and your ISP may send abuse complaints. IdlePay blocks your local network, private ranges and outgoing mail ports."
-  source: "000000000000"
+  text: "Có thật. Lưu lượng của khách hàng đi ra dưới IP của bạn, nên các trang web có thể hiện CAPTCHA hoặc chặn địa chỉ của bạn, và ISP của bạn có thể gửi khiếu nại lạm dụng. IdlePay chặn mạng nội bộ của bạn, các dải địa chỉ riêng và các cổng gửi thư đi."
+  source: "40c7c4904cbe"
 idlepay.disclosure.account_rules:
-  text: "One account per person, no self-referrals. No limit on devices per account, but only one connection per public IP earns. Proxies, VPNs and rented IPs may need a Letter of Authorization from the IP owner."
-  source: "000000000000"
+  text: "Mỗi người một tài khoản, không tự giới thiệu. Không giới hạn số thiết bị mỗi tài khoản, nhưng mỗi IP công khai chỉ có một kết nối được tính thu nhập. Proxy, VPN và IP thuê có thể cần Thư ủy quyền (Letter of Authorization) từ người sở hữu IP."
+  source: "c4c37f3f9029"
 idlepay.rating.cons.0.text:
-  text: "Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new payout address is confirmed, every withdrawal pauses for 48 hours."
-  source: "000000000000"
+  text: "Khoản thanh toán chỉ bằng USDT, từ $10, và mỗi yêu cầu được xem xét và gửi thủ công. Sau khi một địa chỉ nhận thanh toán mới được xác nhận, mọi lần rút tiền đều tạm dừng 48 giờ."
+  source: "d455a60013f2"
 idlepay.rating.cons.1.text:
-  text: "The terms let IdlePay close the account and forfeit its earnings when identity documents or a Letter of Authorization are false, and reverse earnings it judges were produced in breach."
-  source: "000000000000"
+  text: "Điều khoản cho phép IdlePay đóng tài khoản và tịch thu thu nhập của tài khoản khi giấy tờ tùy thân hoặc Thư ủy quyền là giả, và thu hồi thu nhập mà IdlePay cho là được tạo ra do vi phạm."
+  source: "fd36efe82cfc"
 idlepay.rating.cons.2.text:
-  text: "The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address at any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause withdrawals until it is done."
-  source: "000000000000"
+  text: "Điều khoản cho phép IdlePay yêu cầu giấy tờ tùy thân do nhà nước cấp, ảnh selfie hoặc kiểm tra người thật và giấy tờ chứng minh địa chỉ bất cứ lúc nào, chẳng hạn trước một lần rút tiền khi tổng các khoản thanh toán từ trước đến nay vượt một ngưỡng, và tạm dừng rút tiền cho đến khi hoàn tất."
+  source: "7a69cfcfb91b"
 idlepay.rating.cons.3.text:
-  text: "The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and ad verification, testing) and says they are vetted, but does not list them or say how they are checked."
-  source: "000000000000"
+  text: "Thỏa thuận chia sẻ băng thông (Bandwidth Sharing Agreement) nêu các loại khách hàng (thu thập dữ liệu web, xác minh giá và quảng cáo, kiểm thử) và nói rằng họ được thẩm định, nhưng không liệt kê họ hay nói họ được kiểm tra thế nào."
+  source: "1a47e4b01ff9"
 idlepay.rating.cons.4.text:
-  text: "The client is published as binaries only, and the privacy policy says IdlePay records each connection's destination host and port, bytes and times."
-  source: "000000000000"
+  text: "Client chỉ được phát hành dưới dạng tệp nhị phân, và chính sách quyền riêng tư nói IdlePay ghi lại host và cổng đích, số byte và thời gian của từng kết nối."
+  source: "dd3614085e07"
 idlepay.rating.cons.5.text:
-  text: "The terms name the operator, Proxiware LLC, a Delaware company, but give no address or company history."
-  source: "000000000000"
+  text: "Điều khoản nêu tên đơn vị vận hành, Proxiware LLC, một công ty ở Delaware, nhưng không cho biết địa chỉ hay lịch sử công ty."
+  source: "9598271fb43c"
 idlepay.rating.cons.6.text:
-  text: "The idlepay.io domain was registered on 30 May 2025, so the service is under two years old."
-  source: "000000000000"
+  text: "Tên miền idlepay.io được đăng ký ngày 30 tháng 5 năm 2025, nên dịch vụ chưa đầy hai năm tuổi."
+  source: "b8ec11b5c0cf"
 idlepay.rating.pros.0.text:
-  text: "IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say datacenter addresses are welcome at their own rate."
-  source: "000000000000"
+  text: "IdlePay phát hành image Docker đa kiến trúc riêng với các tag phiên bản cố định, và quy định của IdlePay nói địa chỉ trung tâm dữ liệu được chào đón với mức giá riêng."
+  source: "a72623dde137"
 idlepay.rating.pros.1.text:
-  text: "IdlePay charges no withdrawal fee of its own; only the network fee comes out of the amount."
-  source: "000000000000"
+  text: "IdlePay không thu phí rút tiền riêng; chỉ phí mạng được trừ vào số tiền."
+  source: "65e06a311fed"
 idlepay.rating.pros.2.text:
-  text: "The sharing agreement says your local network, private address ranges, the host itself and outgoing mail ports are always blocked, on IdlePay's servers and again in the app."
-  source: "000000000000"
+  text: "Thỏa thuận chia sẻ nói mạng nội bộ của bạn, các dải địa chỉ riêng, chính máy host và các cổng gửi thư đi luôn bị chặn, trên máy chủ của IdlePay và một lần nữa trong ứng dụng."
+  source: "9e59b413c0ad"
 ionet.description:
   text: "io.net là một mạng GPU phi tập trung cho các tác vụ AI/ML. Tập hợp GPU nhàn rỗi từ người dùng cá nhân và trung tâm dữ liệu. Cần GPU NVIDIA có 8GB+ VRAM để có thu nhập đáng kể. Hỗ trợ triển khai dựa trên container.\n"
   source: "5d017f77f0ac"
@@ -2309,11 +2309,11 @@ titan.rating.cons.1.text:
   text: "CashPilot không chạy Titan: bạn dùng ứng dụng hoặc tiện ích riêng của nhà cung cấp, nên CashPilot không thể triển khai hay cập nhật nó cho bạn. Điều khoản của nó chưa được kiểm tra đối với container."
   source: "c5b81574c185"
 traffmonetizer.description:
-  text: "Traffmonetizer giúp bạn kiếm tiền từ lưu lượng internet bằng cách chia sẻ băng thông với các doanh nghiệp đã được xác minh. Một trong số ít dịch vụ chia sẻ băng thông chạy tốt trên IP VPS và trung tâm dữ liệu ngoài kết nối dân cư. Dùng xác thực đơn giản bằng token truyền qua tham số dòng lệnh. Hỗ trợ kiến trúc ARM cho Raspberry Pi và các thiết bị tương tự.\n"
-  source: "16b119637b0e"
+  text: "Traffmonetizer giúp bạn kiếm tiền từ lưu lượng internet bằng cách chia sẻ băng thông với các doanh nghiệp đã được xác minh. Điều khoản của dịch vụ chỉ cho phép IP dân cư và cấm máy chủ, VPN và proxy, nên nó không phù hợp để chạy trên VPS. Dùng xác thực đơn giản bằng token truyền qua tham số dòng lệnh. Hỗ trợ kiến trúc ARM cho Raspberry Pi và các thiết bị tương tự.\n"
+  source: "4d0143d456da"
 traffmonetizer.short_description:
-  text: "Chia sẻ băng thông - chạy được trên VPS, xác thực bằng token"
-  source: "d935a03e99a8"
+  text: "Chia sẻ băng thông - chỉ IP dân cư, xác thực bằng token"
+  source: "5c10c688195c"
 traffmonetizer.docker.env.TRAFFMONETIZER_TOKEN.label:
   text: "Token"
   source: "d2089be67295"
@@ -2327,8 +2327,8 @@ traffmonetizer.docker.env.TRAFFMONETIZER_DEVICE_NAME.description:
   text: "Tên hiển thị trên bảng điều khiển để quản lý thiết bị"
   source: "89a674907060"
 traffmonetizer.earnings.notes:
-  text: "IP VPS và trung tâm dữ liệu kiếm ít hơn IP dân cư. Vị trí ở Mỹ/EU kiếm nhiều hơn. Hỗ trợ nhiều IP qua mạng Docker."
-  source: "6063df4f9b02"
+  text: "Vị trí ở Mỹ/EU kiếm nhiều hơn. Mỗi kết nối gia đình thêm một IP dân cư riêng. Điều khoản cấm VPN và proxy, nên không thể dùng chúng để thêm IP."
+  source: "e770f8ea148c"
 traffmonetizer.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
@@ -2345,8 +2345,8 @@ traffmonetizer.referral.bonus.referrer:
   text: "10% mỗi khoản thanh toán họ yêu cầu"
   source: "5f4e86916609"
 traffmonetizer.requirements.note:
-  text: "Điều khoản dịch vụ của Traffmonetizer yêu cầu IP dân cư, nhưng thực tế các nút VPS vẫn được chấp nhận."
-  source: "d6ae5ddd33c1"
+  text: "Điều khoản của Traffmonetizer chỉ cho phép IP dân cư và cấm máy chủ, VPN và proxy."
+  source: "244e0ef5a792"
 traffmonetizer.rating.cons.0.text:
   text: "Trustpilot chấm 1.9; người đánh giá từ 2023 đến tháng 11 năm 2026 cho biết khoản thanh toán chờ hàng tuần, hoặc được đánh dấu hoàn tất mà không có giao dịch tương ứng."
   source: "67ac54d8eec2"
@@ -2357,8 +2357,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Chỉ crypto hoặc chuyển khoản ngân hàng từ $1.000; PayPal không còn, và mỗi yêu cầu chỉ trả số đô la chẵn."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Điều khoản của Traffmonetizer yêu cầu IP dân cư, nên máy chủ trên kết nối máy chủ thuê nằm ngoài phạm vi điều khoản."
-  source: "c247994b3fe3"
+  text: "Điều khoản của Traffmonetizer chỉ cho phép IP dân cư và cấm máy chủ, VPN và proxy, nên một máy trên kết nối máy chủ thuê là vi phạm điều khoản."
+  source: "d858b41e4c11"
 traffmonetizer.rating.cons.4.text:
   text: "Bốn người đánh giá trên Trustpilot từ 2023 đến 2025 cho biết thu nhập rất chậm, chẳng hạn một xu mỗi ngày trên bốn thiết bị, hoặc gần hai năm mới đạt $10."
   source: "16701da2a495"

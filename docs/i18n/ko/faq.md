@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # 자주 묻는 질문 { #faq }
 
@@ -26,16 +26,18 @@ source_hash: 915470497dbc
 자격 증명을 복구할 수 있는지는 전적으로 `/data/.fernet_key`에 달려 있습니다. 그 파일을 잃으면 저장된 값을 복호화할 방법이 없으므로 모든 자격 증명을 다시 입력해야 합니다.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-파일이 항상 환경 변수보다 우선하므로, 이미 키가 있는 인스턴스에 `CASHPILOT_ENCRYPTION_KEY`를 설정해도 아무것도 바뀌지 않으며 안전합니다. 이 변수는 키 파일이 없을 때만 채택되는데, 바로 복원하는 경우입니다.
+값은 `.env`에 그대로 두거나 키 파일로 옮기십시오([가이드](encryption-key.md)). CashPilot은 변수로 받은 키를 `/data`에 쓰지 않으므로, 나중에 이 변수 없이 시작하면 복원된 자격 증명을 읽을 키가 없어 시작을 거부합니다. `/data`의 파일이 항상 환경 변수보다 우선하므로, 이미 키가 있는 인스턴스에 `CASHPILOT_ENCRYPTION_KEY`를 설정해도 아무것도 바뀌지 않으며 안전합니다. 저장된 자격 증명을 하나도 복호화하지 못하는 키는 시작을 멈추므로, 잘못된 값이 그냥 넘어갈 수 없습니다.
+
+키를 데이터 폴더 밖에 계속 두려면 [데이터 폴더 밖의 암호화 키](encryption-key.md)를 참고하십시오.
 
 `/data`에 쓸 수 없거나 마운트되지 않아서 CashPilot이 키를 디스크에 전혀 쓸 수 없으면, 다음 재시작 때 사라질 키로 자격 증명을 암호화하는 대신 시작을 거부합니다. 정말로 그렇게 하려는 것이라면 `CASHPILOT_ALLOW_EPHEMERAL_KEY=true`를 설정하십시오.
 

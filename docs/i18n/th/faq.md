@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 
 # คำถามที่พบบ่อย { #faq }
@@ -27,16 +27,18 @@ source_hash: 915470497dbc
 ข้อมูลรับรองกู้คืนได้ก็ต่อเมื่อยังมี `/data/.fernet_key` หากไฟล์นั้นหายไป จะต้องป้อนข้อมูลรับรองทุกรายการใหม่ เพราะไม่มีทางถอดรหัสค่าที่จัดเก็บไว้ได้หากไม่มีไฟล์นี้
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-ไฟล์มีลำดับความสำคัญเหนือตัวแปรสภาพแวดล้อมเสมอ การตั้งค่า `CASHPILOT_ENCRYPTION_KEY` บนระบบที่มีคีย์อยู่แล้วจึงไม่เปลี่ยนอะไรและปลอดภัย ค่านี้ถูกใช้เฉพาะเมื่อไม่มีไฟล์คีย์ ซึ่งก็คือกรณีกู้คืนพอดี
+เก็บค่านี้ไว้ใน `.env` หรือย้ายไปไว้ในไฟล์คีย์ ([คู่มือ](encryption-key.md)) CashPilot ไม่เขียนคีย์จากตัวแปรลงใน `/data` ดังนั้นการเริ่มทำงานครั้งถัดไปที่ไม่มีตัวแปรนี้จะไม่มีคีย์ที่อ่านข้อมูลรับรองที่กู้คืนมาได้ และระบบจะปฏิเสธการเริ่มทำงาน ไฟล์ใน `/data` มีลำดับความสำคัญเหนือตัวแปรสภาพแวดล้อมเสมอ การตั้งค่า `CASHPILOT_ENCRYPTION_KEY` บนระบบที่มีคีย์อยู่แล้วจึงไม่เปลี่ยนอะไรและปลอดภัย คีย์ที่ถอดรหัสข้อมูลรับรองที่จัดเก็บไว้ไม่ได้เลยสักรายการจะหยุดการเริ่มทำงาน ค่าที่ผิดจึงหลุดผ่านไปไม่ได้
+
+หากต้องการเก็บคีย์ไว้นอกโฟลเดอร์ข้อมูลอย่างถาวร ดู [คีย์เข้ารหัสนอกโฟลเดอร์ข้อมูล](encryption-key.md)
 
 หาก CashPilot เขียนคีย์ลงดิสก์ไม่ได้เลย เพราะ `/data` เขียนไม่ได้หรือไม่ได้ mount ไว้ ระบบจะปฏิเสธการเริ่มทำงาน แทนที่จะเข้ารหัสข้อมูลรับรองด้วยคีย์ที่หายไปในการรีสตาร์ตครั้งถัดไป ตั้งค่า `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` หากต้องการแบบนั้นจริง ๆ
 

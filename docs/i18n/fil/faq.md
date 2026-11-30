@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # Mga madalas itanong { #faq }
 
@@ -26,16 +26,18 @@ Tandaan na iba ang key na ito sa `CASHPILOT_SECRET_KEY`, na nagsa-sign lang ng m
 Mababawi mo lang ang iyong mga credential hangga't nandiyan ang `/data/.fernet_key`. Kapag nawala mo ang file na iyon, kailangan mong ilagay muli ang bawat credential, dahil walang paraan para i-decrypt ang mga naka-imbak na value kung wala ito.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-Laging nananaig ang file sa environment variable, kaya ang pagtatakda ng `CASHPILOT_ENCRYPTION_KEY` sa isang instance na may key na ay walang binabago at ligtas. Ginagamit lang ito kapag walang key file, na mismong kaso ng pag-restore.
+Panatilihin ang value sa `.env`, o ilipat ito sa isang key file ([gabay](encryption-key.md)). Hindi isinusulat ng CashPilot sa `/data` ang key mula sa variable, kaya ang susunod na pagsisimula nang wala ito ay walang key na makakabasa sa mga na-restore na credential, at tumatanggi itong magsimula. Laging nananaig ang file sa `/data` sa environment variable, kaya ang pagtatakda ng `CASHPILOT_ENCRYPTION_KEY` sa isang instance na may key na ay walang binabago at ligtas. Pinipigilan ang pagsisimula ng key na walang nade-decrypt na kahit isa sa mga naka-imbak na credential, kaya hindi makakalusot ang maling value.
+
+Para tuluyang mailayo ang key sa data folder, tingnan ang [Encryption key sa labas ng data folder](encryption-key.md).
 
 Kung hindi talaga maisulat ng CashPilot ang key sa disk, dahil hindi masusulatan o hindi naka-mount ang `/data`, tumatanggi itong magsimula sa halip na i-encrypt ang iyong mga credential gamit ang key na mawawala sa susunod na restart. Itakda ang `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` kung talagang iyon ang gusto mo.
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # Veelgestelde vragen { #faq }
 
@@ -26,16 +26,18 @@ Let op: dit is een andere sleutel dan `CASHPILOT_SECRET_KEY`, die alleen inlogse
 Je inloggegevens zijn maar zo herstelbaar als `/data/.fernet_key`. Verlies je dat bestand, dan moet je alle inloggegevens opnieuw invoeren, want zonder dat bestand zijn de opgeslagen waarden op geen enkele manier te ontsleutelen.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-Het bestand gaat altijd voor op de omgevingsvariabele, dus `CASHPILOT_ENCRYPTION_KEY` instellen op een installatie die al een sleutel heeft, verandert niets en is veilig. De variabele wordt alleen overgenomen als er geen sleutelbestand bestaat, en dat is precies het geval bij het terugzetten.
+Bewaar de waarde in `.env`, of verplaats hem naar een sleutelbestand ([handleiding](encryption-key.md)). CashPilot schrijft een sleutel uit de variabele niet naar `/data`, dus een latere start zonder de variabele heeft geen sleutel die de teruggezette inloggegevens kan lezen, en dan weigert CashPilot te starten. Het bestand in `/data` gaat altijd voor op de omgevingsvariabele, dus `CASHPILOT_ENCRYPTION_KEY` instellen op een installatie die al een sleutel heeft, verandert niets en is veilig. Een sleutel die geen enkele van de opgeslagen inloggegevens ontsleutelt, houdt de start tegen, dus een verkeerde waarde kan er niet ongemerkt doorheen glippen.
+
+Wil je de sleutel voorgoed buiten de datamap houden, zie dan [Versleutelingssleutel buiten de datamap](encryption-key.md).
 
 Kan CashPilot de sleutel helemaal niet naar de schijf schrijven, omdat `/data` niet beschrijfbaar of niet gemount is, dan weigert het te starten, in plaats van je inloggegevens te versleutelen met een sleutel die bij de volgende herstart verdwijnt. Stel `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` in als je dat echt wilt.
 

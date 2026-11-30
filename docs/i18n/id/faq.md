@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # Tanya jawab { #faq }
 
@@ -26,16 +26,18 @@ Perhatikan bahwa kunci ini berbeda dari `CASHPILOT_SECRET_KEY`, yang hanya menan
 Kredensial Anda hanya bisa dipulihkan selama `/data/.fernet_key` masih ada. Jika Anda kehilangan file itu, Anda harus memasukkan ulang setiap kredensial, karena tidak ada cara untuk mendekripsi nilai yang tersimpan tanpa file itu.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-File itu selalu lebih diutamakan daripada variabel lingkungan, jadi menyetel `CASHPILOT_ENCRYPTION_KEY` pada instans yang sudah punya kunci tidak mengubah apa pun dan aman. Variabel itu hanya dipakai jika belum ada file kunci, dan itulah tepatnya kasus pemulihan.
+Simpan nilai itu di `.env`, atau pindahkan ke file kunci ([panduan](encryption-key.md)). CashPilot tidak menulis kunci dari variabel itu ke `/data`, jadi start berikutnya tanpa variabel itu tidak punya kunci yang dapat membaca kredensial yang dipulihkan, dan CashPilot menolak untuk berjalan. File di `/data` selalu lebih diutamakan daripada variabel lingkungan, jadi menyetel `CASHPILOT_ENCRYPTION_KEY` pada instans yang sudah punya kunci tidak mengubah apa pun dan aman. Kunci yang tidak dapat mendekripsi satu pun kredensial tersimpan akan menghentikan start, sehingga nilai yang salah tidak bisa lolos.
+
+Untuk menyimpan kunci di luar folder data secara permanen, lihat [Kunci enkripsi di luar folder data](encryption-key.md).
 
 Jika CashPilot sama sekali tidak dapat menulis kunci ke disk, karena `/data` tidak dapat ditulis atau tidak dipasang, CashPilot menolak untuk berjalan alih-alih mengenkripsi kredensial Anda dengan kunci yang akan hilang pada restart berikutnya. Setel `CASHPILOT_ALLOW_EPHEMERAL_KEY=true` jika itu memang yang Anda inginkan.
 

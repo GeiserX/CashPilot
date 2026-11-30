@@ -1,5 +1,5 @@
 ---
-source_hash: b4ae1a3ae496
+source_hash: 545d713f3552
 ---
 # Geld dat wacht: herinneringen voordat je inkomsten verliest { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -8,7 +8,8 @@ maanden zonder activiteit. Een claimperiode kan sluiten. Een aanbieder kan een
 account blokkeren, stoppen met betalen of ophouden te bestaan terwijl je saldo er nog staat.
 CashPilot leest het meeste wat het nodig heeft om dit te zien aankomen al. Het
 paneel **Money waiting** (Geld dat wacht) op het dashboard toont wat je moet doen en wanneer, en
-je meldingskanalen krijgen vóór elke deadline een pushbericht.
+je meldingskanalen krijgen vóór elke deadline een pushbericht. Een herinnering met een
+vaste datum, zoals een claimperiode, verschijnt ook bij de bel op het dashboard.
 
 CashPilot claimt of neemt nooit iets voor je op. Elke herinnering linkt naar
 de eigen pagina van de aanbieder, en daar onderneem je actie.
@@ -21,7 +22,7 @@ menu **More** (Meer) van de rij opent die.
 
 | Dienst | Herinnering | Wanneer |
 |---|---|---|
-| Grass | Claim je USDC van Stage 2 | Uiterlijk 22 jan 2027. Grass houdt wat niet is geclaimd. |
+| Grass | Claim je USDC van Stage 2 | Uiterlijk 21 jan 2027: Grass sluit de claim op 22 jan 2027 en houdt wat niet is geclaimd. |
 | MystNodes | Claim de beloningen van vorige maand | Binnen 30 dagen na elke maandelijkse verdeling |
 | Honeygain | Neem je saldo op | 24 maanden nadat het voor het eerst $20 bereikte |
 | Honeygain | Houd een apparaat aan het delen, of laat een uitbetaling doen | 6 maanden na de laatste activiteit of uitbetaling |
@@ -46,12 +47,33 @@ herinneringen over inloggegevens van de API, net als bij de gezondheidscontrole 
 Een inloggegeven dat de aanbieder heeft geweigerd, staat al bij de bel en is al gepusht,
 dus het wordt niet opnieuw gepusht.
 
+**Je jaarlijkse export van inkomsten.** Van 1 december tot 31 januari krijgen eigenaren van een
+installatie met inkomsten in dat jaar een herinnering om de export van inkomsten voor
+hun belastingaangifte te downloaden. [Export van inkomsten voor de belasting](income-export.md#the-yearly-reminder)
+legt uit waarom die dan loopt.
+
 ## Welke diensten het dekt { #which-services-it-covers }
 
 Een herinnering geldt voor een dienst die je gebruikt: een die is uitgerold, een die je
-als extern hebt ingesteld in **Settings** (Instellingen), of een app die een telefoon meldt. Een dienst die je verwijderde,
+als extern hebt ingesteld in **Settings** (Instellingen) (dat gebeurt door de inloggegevens ervan op te slaan), of een app die een telefoon meldt. Een dienst die je verwijderde,
 telt nog mee zolang hij een saldo heeft, omdat de klokken voor inactiviteit beginnen
 wanneer hij stopt. Eigen diensten en stopgezette diensten krijgen geen herinneringen.
+
+## In de bel { #in-the-bell }
+
+De bel toont twee soorten herinneringen:
+
+- **Deadlines.** Een regel uit de catalogus met een vaste datum, zoals de claim van Grass,
+  verschijnt vanaf de eerste waarschuwing tot de datum verstreken is. Iedereen die het
+  dashboard kan zien, ziet hem. **Done** (Klaar) daar is hetzelfde als **Done** (Klaar) in Money waiting:
+  het verbergt de herinnering voor het huishouden. Snooze (Uitstellen) en **Not for me** (Niet voor mij) in Money
+  waiting verbergen hem ook in de bel.
+- **Je export van inkomsten.** Alleen voor eigenaren, omdat alleen eigenaren de
+  export kunnen downloaden. **Dismiss** (Negeren) verbergt hem tot de volgende periode.
+
+Klokken voor activiteit, maandelijkse periodes en cash-out blijven alleen in Money waiting. Ze
+verschillen per installatie en komen vaak terug, dus ze zouden de
+bel vullen.
 
 ## Data en "of eerder" { #dates-and-or-earlier }
 
@@ -71,7 +93,10 @@ een ziet, en houdt het vast nadat de geschiedenis erachter weg is. Een uitbetali
 de klok terug, behalve waar de aanbieder alleen verdienen meetelt. Salad is er zo een: een
 uitbetaling die een saldo laat staan, zet de 12 maanden niet terug.
 
-Een vaste datum verdwijnt de dag nadat hij verstreken is, omdat het geld dan weg is.
+Een aanbieder zegt zelden op welk uur of in welke tijdzone een datum afloopt. Daarom
+valt een vaste datum de dag ervoor, en tellen de waarschuwingen af naar die dag. Op
+de datum zelf zegt de herinnering dat het de laatste dag is en dat de periode misschien
+al gesloten is. De dag erna verdwijnt hij, omdat het geld dan weg is.
 Een klok die over tijd is, blijft staan en meldt dat de aanbieder het geld misschien al heeft
 afgeschreven. Hij blijft staan tot je hem als klaar markeert of dempt, of tot een uitbetaling
 hem terugzet.
@@ -102,9 +127,10 @@ Herinneringen gaan naar de kanalen die je voor meldingen instelde: ntfy, een web
 ([configuratie](configuration.md)). Is er geen kanaal ingesteld, dan is het paneel de enige
 plek waar ze verschijnen.
 
-- Eén pushbericht per waarschuwing. Grass pusht bijvoorbeeld 60, 30, 7 en 1 dag vóór
-  zijn datum. Een herinnering die voor het eerst 5 dagen vóór zijn datum verschijnt, pusht één keer, met nog 5
-  dagen te gaan.
+- Eén pushbericht per waarschuwing, en één op de vervaldag. Grass pusht bijvoorbeeld 60,
+  30, 7 en 1 dag vóór 21 jan 2027, zijn laatste veilige dag, daarna op 21 jan, en daarna
+  op 22 jan, de datum zelf, om te melden dat de claim misschien al gesloten is. Een
+  herinnering die voor het eerst 5 dagen vóór zijn vervaldag verschijnt, pusht één keer, met nog 5 dagen te gaan.
 - Pushberichten gaan alleen tussen 09:00 en 21:00 de deur uit. CashPilot gebruikt de tijdzone van de eerste eigenaar
   uit **Settings** (Instellingen), daarna de `TZ` van de container, daarna UTC. Een waarschuwing
   die 's nachts wordt bereikt, gaat uit bij de eerste controle na 09:00.
@@ -115,7 +141,8 @@ plek waar ze verschijnen.
   link van de aanbieder. Het bevat nooit een saldo, een adres, een apparaat-id of een
   workernaam. Onderwerpen (topics) van ntfy kunnen openbaar zijn.
 - Webhook-payloads bevatten `kind: "obligation"`, zodat Home Assistant en vergelijkbare
-  tools ze kunnen doorsturen.
+  tools ze kunnen doorsturen. De jaarlijkse herinnering voor de export van inkomsten bevat
+  `kind: "reminder"`.
 
 ## Voor bijdragers aan de catalogus { #for-catalog-contributors }
 

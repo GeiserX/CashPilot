@@ -1,5 +1,5 @@
 ---
-source_hash: b7f193597284
+source_hash: 93ea028380c9
 ---
 # Başlarken { #getting-started }
 
@@ -135,7 +135,7 @@ graph LR
 |----------|---------|-------------|
 | `TZ` | `UTC` | Zamanlama ve görüntüleme için saat dilimi |
 | `CASHPILOT_SECRET_KEY` | *(otomatik üretilir)* | Oturum açma oturumları için imzalama anahtarı. `/data/.secret_key` konumunda saklanır. **Kimlik bilgilerini şifrelemez** |
-| `CASHPILOT_ENCRYPTION_KEY` | *(otomatik üretilir)* | Saklanan kimlik bilgilerini diskte şifreleyen Fernet anahtarı. `/data/.fernet_key` konumunda saklanır. Yalnızca o dosya yoksa benimsenir, bu yüzden yalnızca bir yedeği geri yüklemek için ayarlayın |
+| `CASHPILOT_ENCRYPTION_KEY` | *(otomatik üretilir)* | Saklanan kimlik bilgilerini diskte şifreleyen Fernet anahtarı. `/data/.fernet_key` konumunda saklanır. Yalnızca o dosya yoksa kullanılır ve `/data` içine asla yazılmaz. `CASHPILOT_ENCRYPTION_KEY_FILE` (bir yol) ikisinden de önceliklidir: bkz. [Veri klasörü dışında şifreleme anahtarı](encryption-key.md) |
 | `CASHPILOT_API_KEY` | *(`/fleet` sayfasından)* | Worker'lar için ortak kayıt anahtarı. Her worker kaydolduğunda kendi anahtarını alır; bkz. [Filo](fleet.md) |
 | `CASHPILOT_COLLECT_INTERVAL` | `60` | Kazanç toplama döngüleri arasındaki dakika sayısı |
 | `CASHPILOT_UI_PORT` | `8080` | Arayüzün yayımlandığı ana makine portu. 8080 doluysa `.env` içinde ayarlayın |
@@ -235,8 +235,9 @@ isteğe bağlıdır. CashPilot bir güncelleyiciyle birlikte gelmez.
 
 ### Eski imajları temizleme { #cleaning-up-old-images }
 
-CashPilot imajları çeker ama hiçbir zaman silmez. Her güncelleme ve her yeniden dağıtım
-önceki imajı diskte bırakabilir. Üç sunuculu bir test filosunda eski
+CashPilot bir imajı yalnızca bir [uygulama imajı güncellemesi](image-updates.md)
+onun yerini aldıktan sonra ve yalnızca ham Docker soketine sahip bir worker'da siler. Aksi halde her
+güncelleme ve her yeniden dağıtım önceki imajı diskte bırakabilir. Üç sunuculu bir test filosunda eski
 CashPilot ve kazanç uygulaması imajları toplam yaklaşık 3 GB tuttu. Bu, aynı ana makinedeki
 diğer programların genellikle geride bıraktığı miktarın yanında küçüktür, bu yüzden
 ana makinenin tamamına bakın:
@@ -327,15 +328,15 @@ Geçerli olan dizini barındıran dosya sistemindeki boş alanı kontrol edin.
 
 ## Desteklenen hizmetler { #supported-services }
 
-CashPilot, beş kategoride etkin veya beta durumundaki **<!-- n:live -->50<!-- /n --> hizmeti** destekler:
+CashPilot, beş kategoride etkin veya beta durumundaki **<!-- n:live -->52<!-- /n --> hizmeti** destekler:
 
-- **Bant genişliği paylaşımı** (<!-- n:bandwidth -->18<!-- /n -->): pasif gelir için internet bant genişliğinizi paylaşın
+- **Bant genişliği paylaşımı** (<!-- n:bandwidth -->19<!-- /n -->): pasif gelir için internet bant genişliğinizi paylaşın
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): merkeziyetsiz fiziksel altyapı ağları
 - **GPU işlem gücü** (<!-- n:compute -->7<!-- /n -->): GPU'nuzu yapay zeka ve işlem yükleri için kiraya verin
 - **Depolama** (<!-- n:storage -->2<!-- /n -->): merkeziyetsiz depolama ağlarında disk alanı paylaşın
-- **Madencilik** (<!-- n:mining -->8<!-- /n -->): bir madenci dağıtın veya bir havuzu ödeme adresine göre izleyin ([Madencilik](mining.md))
+- **Madencilik** (<!-- n:mining -->9<!-- /n -->): bir madenci dağıtın veya bir havuzu ödeme adresine göre izleyin ([Madencilik](mining.md))
 
-Bunlardan **<!-- n:docker -->21<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog diğer <!-- n:tracked -->29<!-- /n --> hizmeti de izler (<!-- n:extension -->18<!-- /n --> tarayıcı veya masaüstü uygulaması, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilot, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur.
+Bunlardan **<!-- n:docker -->23<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog diğer <!-- n:tracked -->29<!-- /n --> hizmeti de izler (<!-- n:extension -->18<!-- /n --> tarayıcı veya masaüstü uygulaması, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilot, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur.
 
 Kataloğun tamamına [Hizmet rehberleri](guides/index.md) bölümünden göz atın.
 

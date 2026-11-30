@@ -1,5 +1,5 @@
 ---
-source_hash: 915470497dbc
+source_hash: 17b93fcb2b67
 ---
 # Вопросы и ответы { #faq }
 
@@ -26,16 +26,18 @@ source_hash: 915470497dbc
 Ваши учётные данные можно восстановить ровно настолько, насколько можно восстановить `/data/.fernet_key`. Если вы потеряете этот файл, вам придётся заново вводить все учётные данные, потому что без него сохранённые значения расшифровать невозможно.
 
 ```bash
-# Back it up
+# Back it up (if the key lives outside the data folder, back up that file or secret instead)
 docker exec cashpilot-ui cat /data/.fernet_key
 
-# Restore onto a fresh volume: pass the saved value when starting CashPilot.
-# It must reach the container, so put it on the same command line (or export it,
-# or set it in your .env) - a bare shell assignment on its own line does nothing.
-CASHPILOT_ENCRYPTION_KEY=<the value you saved> docker compose up -d
+# Restore onto a fresh volume: save the value in the .env file beside your
+# compose file, so every start reads it, then start CashPilot.
+echo 'CASHPILOT_ENCRYPTION_KEY=<the value you saved>' >> .env
+docker compose up -d
 ```
 
-Файл всегда имеет приоритет над переменной окружения, поэтому задать `CASHPILOT_ENCRYPTION_KEY` на экземпляре, у которого уже есть ключ, безопасно: это ничего не меняет. Переменная принимается, только когда файла ключа нет, а это как раз случай восстановления.
+Храните значение в `.env` или перенесите его в файл ключа ([руководство](encryption-key.md)). CashPilot не записывает ключ из переменной в `/data`, поэтому при последующем запуске без неё не будет ключа, которым читаются восстановленные учётные данные, и CashPilot откажется запускаться. Файл в `/data` всегда имеет приоритет над переменной окружения, поэтому задать `CASHPILOT_ENCRYPTION_KEY` на экземпляре, у которого уже есть ключ, безопасно: это ничего не меняет. Ключ, который не расшифровывает ни одного из сохранённых учётных данных, останавливает запуск, поэтому неверное значение не пройдёт незамеченным.
+
+Чтобы навсегда хранить ключ вне папки с данными, см. [Ключ шифрования вне папки с данными](encryption-key.md).
 
 Если CashPilot вообще не может записать ключ на диск, потому что `/data` недоступен для записи или не смонтирован, он отказывается запускаться, а не шифрует ваши учётные данные ключом, который исчезнет при следующем перезапуске. Задайте `CASHPILOT_ALLOW_EPHEMERAL_KEY=true`, если вам действительно нужно именно это.
 
