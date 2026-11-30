@@ -2137,7 +2137,7 @@ const CP = (() => {
     _attentionDrawnRead = alertsRead || 0;
     // A disabled account can come from either the service rows or the latest alerts.
     const disabled = new Set(items.filter(i => i.key?.[0] === 'disabled').map(i => i.key[1]));
-    const visible = items.filter(i => i.key?.[0] !== 'forecast' || !disabled.has(i.key[1]));
+    const visible = items.filter(i => !['forecast', 'instance'].includes(i.key?.[0]) || !disabled.has(i.key[1]));
     const order = { fail: 0, warn: 1, unknown: 2 };
     visible.sort((a, b) => order[a.level] - order[b.level]);
     const hash = document.location?.hash;
@@ -3042,7 +3042,8 @@ const CP = (() => {
         // has a Settings form; an unknown one must not get a dead anchor.
         try {
           if (!_collectorMetaCache) _collectorMetaCache = await api('/api/collectors/meta');
-        } catch {
+        } catch (err) {
+          toast(settingsLoadFailureMessage(err), 'error');
           return;
         }
         if (_collectorMetaCache.some(c => c.slug === slug)) {
@@ -6371,6 +6372,7 @@ const CP = (() => {
   // red button and false on Cancel, Escape, redraw, or another question opening.
   let _closeInlineConfirm = null;
   function inlineConfirm(anchor, { title, text = '', ok }) {
+    const opener = document.activeElement;
     if (_closeInlineConfirm) _closeInlineConfirm(false);
     const at = typeof anchor === 'string' ? document.querySelector(anchor) : anchor;
     if (!at) return Promise.resolve(window.confirm(text ? `${title}\n\n${text}` : title));
@@ -6400,6 +6402,7 @@ const CP = (() => {
         observer.disconnect();
         _closeInlineConfirm = null;
         holder.remove();
+        if (!answer && opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
         resolve(answer);
       };
       _closeInlineConfirm = done;
@@ -6413,6 +6416,8 @@ const CP = (() => {
     });
   }
 
+  let _settingsEnvReads = 0;
+
   async function loadSettings() {
     populateCurrencyDropdown();
     // Independent of /api/config on purpose: a failed config load must not
@@ -6424,6 +6429,7 @@ const CP = (() => {
     loadEncryptionKey();
     loadEarnerSecrets();
     loadCollectorAlerts();
+    const envRead = ++_settingsEnvReads;
     const collectorsRead = ++_collectorReads;
     try {
       const [config, envInfo, collectorsMeta] = await Promise.all([
@@ -6431,19 +6437,32 @@ const CP = (() => {
         api('/api/env-info').catch(() => null),
         api('/api/collectors/meta').catch(() => null),
       ]);
-      renderEnvVars(envInfo, config);
+      if (envRead === _settingsEnvReads) renderEnvVars(envInfo, config);
       if (collectorsRead === _collectorReads) drawCollectors(collectorsMeta, config);
     } catch (err) {
-      // A config failure blocks both panels. Keep any newer collectors refresh.
-      if (collectorsRead === _collectorReads) {
+      // A config failure blocks both panels. Keep any newer collectors or env refresh.
+      const staleEnv = envRead !== _settingsEnvReads;
+      const staleCollectors = collectorsRead !== _collectorReads;
+      if (!staleEnv && !staleCollectors) {
         _pendingCollector = null;
         settingsPanelsFailed(err);
         settingsNote('collectors', null);
+        settingsNote('env', null);
       } else {
-        const env = document.getElementById('env-vars-container');
-        if (env) env.innerHTML = `<p class="text-fail">${escapeHtml(settingsLoadFailureMessage(err))}</p>`;
+        if (!staleCollectors) {
+          _pendingCollector = null;
+          const col = document.getElementById('collectors-container');
+          if (col) col.innerHTML = `<p class="text-fail">${escapeHtml(settingsLoadFailureMessage(err))}</p>`;
+          settingsNote('collectors', null);
+        }
+        if (!staleEnv) {
+          const env = document.getElementById('env-vars-container');
+          if (env) env.innerHTML = `<p class="text-fail">${escapeHtml(settingsLoadFailureMessage(err))}</p>`;
+          const store = document.getElementById('env-store');
+          if (store) store.hidden = true;
+          settingsNote('env', null);
+        }
       }
-      settingsNote('env', null);
     }
   }
 
@@ -7445,6 +7464,8 @@ const CP = (() => {
       const el = document.getElementById(id);
       if (el) el.innerHTML = `<p class="text-fail">${escapeHtml(message)}</p>`;
     });
+    const store = document.getElementById('env-store');
+    if (store) store.hidden = true;
   }
 
   // --- About & Updates (issue #342) ---------------------------------------
@@ -7729,7 +7750,7 @@ const CP = (() => {
                  ${f.secret ? 'autocomplete="new-password"' : ''}>
         </div>`;
     }).join('');
-    const clearBtn = state === 'configured' && _isOwner
+    const clearBtn = state !== 'none' && _isOwner
       ? `<button class="btn btn-danger btn-sm" data-action="clearServiceCredentials" data-a1="${escapeHtml(col.slug)}" data-a2="${escapeHtml(col.name)}">${t('app.coll.clear')}</button>`
       : '';
     const hintOpen = state === 'configured' ? '' : ' open';
@@ -7912,7 +7933,19 @@ const CP = (() => {
     const sent = cardSnapshot(slug);
     try {
       await api('/api/config', { method: 'POST', body: { data } });
-      noteSavedCard(sent);
+      const liveScope = slug ? document.getElementById(`collector-${slug}`) : document;
+      const liveByKey = new Map(
+        liveScope ? Array.from(liveScope.querySelectorAll('.collector-input'), i => [i.dataset.config, i]) : [],
+      );
+      const cleared = sent.map(([key, value]) => {
+        const input = liveByKey.get(key);
+        if (input && input.type === 'password' && value && input.value === value) {
+          input.value = '';
+          return [key, ''];
+        }
+        return [key, value];
+      });
+      noteSavedCard(cleared);
       toast(t('app.coll.saved'), 'success');
       if (document.getElementById('collectors-container')) loadCollectors();
       else loadSettings();
@@ -8200,7 +8233,7 @@ const CP = (() => {
       const data = await api('/api/collector-alerts');
       if (typeof data?.collected === 'boolean' && Array.isArray(data.alerts)) payload = data;
     } catch { /* A failed read is published as unavailable. */ }
-    if (read >= _collectorAlertRead) {
+    if (read >= _collectorAlertRead && read >= _attentionDrawnRead) {
       _collectorAlertRead = read;
       settingsNote('alerts', payload);
       renderCollectorAlerts();
