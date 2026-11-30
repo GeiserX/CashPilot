@@ -102,6 +102,26 @@ payout:
   model: internal
   notes: "USDT on the chain saved in the profile's payout settings (Solana, TON, Arbitrum or Tron), or a bank transfer. The address lives in Traffmonetizer's settings, not on the container."
 
+disclosure:
+  sells: >-
+    Bandwidth. Traffmonetizer resells your unused residential internet traffic
+    to business clients.
+  third_party_traffic: >-
+    Yes. Third-party buyers route traffic through your IP address;
+    Traffmonetizer does not publish who buys the traffic or how buyers are
+    vetted.
+  data_collected: >-
+    Your account token, device name, IP address, and bandwidth volume. The
+    dashboard may ask for a messenger contact before your first payout; the
+    client is closed source.
+  isp_risk: >-
+    Real on home connections. Commercial proxy traffic exits under your
+    residential IP, which many consumer ISP contracts prohibit.
+  account_rules: >-
+    Residential IPs only; Traffmonetizer's terms forbid servers, VPNs, and
+    proxies. No per-IP device cap is imposed, though multiple devices on one IP
+    share the same connection.
+
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:

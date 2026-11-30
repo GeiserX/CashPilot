@@ -10683,6 +10683,14 @@
     "text": "Selbsttest auf dem Host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Quelle",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Bemerkenswerte Vorfälle",
+    "source": "962fe93a7014"
+  },
   "service_detail.plain_link": {
     "text": "Direkten Link nutzen",
     "source": "c2c166d3b1f9"

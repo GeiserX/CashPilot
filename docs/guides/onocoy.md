@@ -45,6 +45,10 @@ CashPilot passes through **only** the explicitly configured `/dev/ttyUSB<n>` or 
 
 ### 3. Deploy with CashPilot
 
+If the worker uses the shipped Docker socket proxy, its device allowlist also
+needs the receiver's exact device path. The default policy includes TUN and GPU
+devices only.
+
 1. Open **Catalog**, filter by **Sensors**, and click **Add** on **onocoy**.
 2. Set **GNSS Receiver Serial Device** to your host device (for example `/dev/ttyACM0` or `/dev/ttyUSB0`).
 3. Enter your **NTRIP Server**, **Mountpoint**, and **NTRIP Password** from the onocoy console.

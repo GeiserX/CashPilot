@@ -10683,6 +10683,14 @@
     "text": "Self-test sa host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Pinagmulan",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Mga kapansin-pansing insidente",
+    "source": "962fe93a7014"
+  },
   "service_detail.plain_link": {
     "text": "Gumamit ng plain link",
     "source": "c2c166d3b1f9"

@@ -103,3 +103,65 @@ platforms: [docker, linux]
 payout:
   model: internal
   notes: "ONO tokens accrue in the onocoy console and are claimed on request."
+
+rating:
+  reviewed_on: "2026-11-30"
+  verdicts:
+    payout_record: unknown
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: fair
+    traffic_transparency: fair
+    privacy: good
+    identity_checks: unknown
+    support: unknown
+    earnings_realism: fair
+    longevity: good
+  notes:
+    payout_record: onocoy documents how to claim rewards, but this review found no independent payout history.
+    payout_terms: Claims are paid in ONO to a Solana wallet.
+    account_safety: Fraudulent correction streams can cost the operator their unclaimed rewards.
+    terms_fit: onocoy specifies how to send data and leaves container use unaddressed.
+    traffic_transparency: onocoy describes the users of its data in broad categories.
+    privacy: The client scripts and Dockerfile are public.
+    earnings_realism: Uptime, signal quality, and station density affect rewards.
+    longevity: The Swiss association dates to 2021.
+    identity_checks: The claim guide describes connecting a wallet but does not document an identity-check policy.
+    support: The FAQ offers Discord help, but there is no evidence here about response times.
+  cons:
+    - text: Station rewards are claimed as ONO through a connected Solana wallet.
+      criterion: payout_terms
+      kind: terms
+      source: https://docs.onocoy.com/documentation/3.-become-a-miner/4.-receive-rewards
+      checked_on: "2026-11-30"
+    - text: onocoy says it bans accounts and forfeits unclaimed rewards for fraudulent correction streams.
+      criterion: account_safety
+      kind: terms
+      source: https://docs.onocoy.com/documentation/8.-faq-troubleshooting
+      checked_on: "2026-11-30"
+    - text: The provider requires streams to meet its technical specifications. Its data-provision terms do not discuss containers.
+      criterion: terms_fit
+      kind: terms
+      source: https://onocoy.com/terms-of-data-provisioning
+      checked_on: "2026-11-30"
+    - text: onocoy lists construction, precision agriculture, and surveying as uses for its correction data. Its service announcement does not explain buyer vetting.
+      criterion: traffic_transparency
+      kind: terms
+      source: https://onocoy.com/blog/introducing-onocoy-rtk-service-the-future-of-precision-positioning
+      checked_on: "2026-11-30"
+    - text: Base rewards depend on signal quality, uptime, and the density of nearby stations.
+      criterion: earnings_realism
+      kind: terms
+      source: https://docs.onocoy.com/documentation/mining-rewards-breakdown
+      checked_on: "2026-11-30"
+  pros:
+    - text: The RTKLIB wrapper used by CashPilot publishes its Dockerfile and scripts for forwarding receiver data.
+      criterion: privacy
+      kind: terms
+      source: https://github.com/simeononsecurity/docker-rtklib-onocoy-rtkdirect
+      checked_on: "2026-11-30"
+    - text: The onocoy Association was founded in Switzerland in 2021.
+      criterion: longevity
+      kind: terms
+      source: https://onocoy.com/team
+      checked_on: "2026-11-30"

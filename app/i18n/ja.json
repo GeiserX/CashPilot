@@ -10683,6 +10683,14 @@
     "text": "ホスト上でセルフテスト",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "出典",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "主なインシデント",
+    "source": "962fe93a7014"
+  },
   "service_detail.plain_link": {
     "text": "通常リンクを使用",
     "source": "c2c166d3b1f9"

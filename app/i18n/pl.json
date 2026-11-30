@@ -10683,6 +10683,14 @@
     "text": "Autotest na hoście",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Źródło",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Istotne incydenty",
+    "source": "962fe93a7014"
+  },
   "service_detail.plain_link": {
     "text": "Użyj zwykłego linku",
     "source": "c2c166d3b1f9"

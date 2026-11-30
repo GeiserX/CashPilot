@@ -1332,10 +1332,8 @@ def _validate_runtime_devices(
     `/dev/ttyACM<n>`) ONLY when the catalog entry sets `docker.serial_devices: true`.
     Always rejects path traversal, arbitrary host devices, and `mknod` perms.
     """
-    from app import catalog
-
-    svc = catalog.get_service(slug) or {}
-    docker_conf = svc.get("docker") if isinstance(svc.get("docker"), dict) else {}
+    svc = (get_service(slug) if get_service else None) or {}
+    docker_conf = svc.get("docker") or {}
     allow_serial = bool(docker_conf.get("serial_devices") is True)
     allowed_fixed = {str(d).split(":")[0].rstrip("/") for d in (docker_conf.get("devices") or [])} & {"/dev/net/tun"}
     for g in gpu_devices or []:

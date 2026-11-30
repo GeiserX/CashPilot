@@ -10683,6 +10683,14 @@
     "text": "Ana makinede öz test",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Kaynak",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Önemli olaylar",
+    "source": "962fe93a7014"
+  },
   "service_detail.plain_link": {
     "text": "Düz bağlantı kullan",
     "source": "c2c166d3b1f9"

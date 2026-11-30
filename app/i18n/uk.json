@@ -10683,6 +10683,14 @@
     "text": "Самоперевірка на хості",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Джерело",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Помітні інциденти",
+    "source": "962fe93a7014"
+  },
   "service_detail.plain_link": {
     "text": "Звичайне посилання",
     "source": "c2c166d3b1f9"

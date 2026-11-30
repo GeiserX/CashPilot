@@ -83,6 +83,24 @@ payout:
   model: internal
   notes: "Balance held by Bytelixir; the wallet address is typed into each payout request, never stored on the container."
 
+disclosure:
+  sells: >-
+    Bandwidth. Bytelixir sells your unused residential internet bandwidth
+    through its proxy network.
+  third_party_traffic: >-
+    Yes. Buyers route traffic through your IP address; Bytelixir does not
+    publish a public list of buyers or vetting details.
+  data_collected: >-
+    Your account login, IP address, and traffic volume. Payouts require only a
+    crypto address; the Windows and Android clients are closed source.
+  isp_risk: >-
+    Real on home connections. Third-party proxy traffic exits under your
+    residential IP, which many consumer ISP contracts prohibit.
+  account_rules: >-
+    unknown - Bytelixir does not publish a per-account or per-IP device limit
+    on a publicly accessible terms page; supports Windows and Android only (no
+    Docker or Linux client).
+
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:

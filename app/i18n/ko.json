@@ -10683,6 +10683,14 @@
     "text": "호스트에서 자체 테스트",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "출처",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "주요 사건",
+    "source": "962fe93a7014"
+  },
   "service_detail.plain_link": {
     "text": "일반 링크 사용",
     "source": "c2c166d3b1f9"

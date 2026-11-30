@@ -1,0 +1,181 @@
+name: Kryptex Pool (Quai)
+slug: kryptex-quai
+category: mining
+status: beta
+website: https://pool.kryptex.com/en/quai-kawpow
+description: >-
+  Mine Quai with SRBMiner-Multi on one NVIDIA GPU. Kryptex Pool does not
+  convert Quai to Bitcoin yet, so you mine to your own Quai wallet and the
+  pool pays it there.
+short_description: Mine Quai on an NVIDIA GPU, paid to your Quai wallet
+
+# Kryptex lists auto-convert for Quai as "coming soon" and refuses an
+# email/worker login on quai-kawpow (checked 2026-11-29), so this entry
+# mines to a wallet. A wallet login uses no Kryptex account, so the
+# referral link earns only if the user also signs up to mine other coins.
+referral:
+  signup_url: "https://pool.kryptex.com/?ref=2444cca8"
+  code: "2444cca8"
+  program: true
+  account: false
+  bonus:
+    referrer: 20% of Kryptex's pool income from referred users
+
+docker:
+  image: drumsergio/cashpilot-srbminer-multi:3.9.0-r1@sha256:a1aee5f41abc7d748827cd6e27540564c6930a74c44f954844840ece4a91c059
+  platforms: [linux/amd64]
+  runtime: runc
+  runtime_reason: "gVisor cannot pass the GPU through to it."
+  gpu:
+    vendor: nvidia
+    count: 1
+  resources:
+    cpu_shares: 128
+  env:
+    - key: WALLET
+      label: Quai address
+      required: true
+      secret: false
+      description: >-
+        Your public Quai address on shard Cyprus-1. It starts with 0x00, then
+        a digit from 0 to 7. The check covers only the format and shard. Copy
+        the address from your Quai wallet (Pelagus or Koala) on Quai mainnet;
+        an Ethereum address can look the same and would lose the payouts.
+        Kryptex does not pay to Qi addresses or addresses on other shards.
+      # Byte 0 is the shard (0x00 = Cyprus-1); the top bit of byte 1 is the
+      # ledger (0 = Quai, 1 = Qi), so the third hex digit is 0-7.
+      pattern: '0x00[0-7][0-9a-fA-F]{37}'
+    - key: WORKER_NAME
+      label: Worker name
+      required: true
+      identifier: true
+      pattern: '[A-Za-z0-9_\-]{1,32}'
+  volumes:
+    - "kryptex-quai-cache:/var/lib/srbminer"
+  # Kryptex reads the login as wallet/worker, so the worker name goes in
+  # --wallet and SRBMiner-Multi's own --worker stays unset.
+  command: >-
+    --disable-cpu --algorithm kawpow --pool quai-kawpow.kryptex.network:8043
+    --tls true --wallet ${WALLET}/${WORKER_NAME} --log-file /dev/stdout
+
+mining:
+  dev_fee_percent: 0.85
+  dev_fee_source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
+  pool_fee_note: >-
+    SRBMiner-Multi charges a 0.85% miner fee on Kryptex Pool. Kryptex lists a
+    separate 1% Quai PROP pool fee. It pays from 100 QUAI.
+
+requirements:
+  gpu: true
+  note: Linux amd64, an NVIDIA GPU and the NVIDIA Container Toolkit
+  hosting_note: >-
+    This machine reports a hosting connection. Check your provider's terms
+    before mining. Some providers, including Hetzner Cloud, prohibit it.
+    Check your actual power costs before relying on a profit estimate.
+
+payment:
+  methods: [crypto]
+  crypto_token: QUAI
+  currency: QUAI
+  minimum_payout: 100 QUAI
+  frequency: When the pool threshold is reached
+
+cashout:
+  method: auto
+  dashboard_url: https://pool.kryptex.com/en/quai-kawpow
+  min_amount: 100
+  currency: QUAI
+  notes: >-
+    Kryptex pays your Quai address once your balance reaches 100 QUAI. Quai
+    blocks take about two weeks to confirm, and the pool pays only confirmed
+    coins.
+payout:
+  model: external
+  address_env: WALLET
+  address_source: env
+collector:
+  type: manual
+  notes: >-
+    Check your balance on the Kryptex Pool page for your address. CashPilot
+    does not read Kryptex Pool balances yet.
+
+disclosure:
+  sells: compute
+  third_party_traffic: No. SRBMiner-Multi submits mining work to Kryptex Pool.
+  data_collected: >-
+    Kryptex sees your Quai address, worker name, hashrate and IP address. The
+    first start downloads the miner from GitHub.
+  isp_risk: Some networks and DNS resolvers block mining pool connections.
+  account_rules: You mine to a public Quai address. No Kryptex account is needed.
+
+rating:
+  reviewed_on: "2026-11-29"
+  verdicts:
+    payout_record: unknown
+    payout_terms: fair
+    account_safety: unknown
+    terms_fit: fair
+    traffic_transparency: good
+    privacy: fair
+    identity_checks: good
+    support: unknown
+    earnings_realism: unknown
+    longevity: unknown
+  notes:
+    payout_record: Kryptex pays the wallet. We have not run the miner on a GPU or seen a payout yet.
+    payout_terms: Kryptex pays from 100 QUAI after the coins confirm. The miner keeps 0.85% of hashing time.
+    account_safety: There is no account. We did not review how Kryptex treats wallet-only miners.
+    terms_fit: CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS.
+    traffic_transparency: Kryptex documents the TLS endpoint where SRBMiner-Multi submits Quai shares.
+    privacy: The miner is closed source. Kryptex sees your Quai address, worker name and IP address.
+    identity_checks: Kryptex Pool accepts a public Quai address with no account.
+    support: Kryptex lists support channels. Response times remain unverified.
+    earnings_realism: We have not measured Quai earnings. Its price, difficulty and your power price decide the result.
+    longevity: Quai launched in 2025. We did not review its long-term prospects.
+  cons:
+    - text: Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.
+      criterion: payout_terms
+      kind: terms
+      source: https://pool.kryptex.com/en/quai-kawpow
+      checked_on: "2026-11-29"
+    - text: Quai blocks take about two weeks to confirm, and Kryptex pays only confirmed coins.
+      criterion: payout_terms
+      kind: terms
+      source: https://pool.kryptex.com/en/quai-kawpow
+      checked_on: "2026-11-29"
+    - text: Kryptex keeps 1% of Quai rewards as its pool fee.
+      criterion: payout_terms
+      kind: terms
+      source: https://pool.kryptex.com/en/quai-kawpow
+      checked_on: "2026-11-29"
+    - text: SRBMiner-Multi keeps 0.85% of hashing time on Quai as its miner fee.
+      criterion: payout_terms
+      kind: terms
+      source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
+      checked_on: "2026-11-29"
+    - text: The miner is closed source, so nobody outside its developer can audit what it runs.
+      criterion: privacy
+      kind: our_experience
+      source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+      checked_on: "2026-11-29"
+    - text: Some hosting providers prohibit cryptocurrency mining.
+      criterion: terms_fit
+      kind: terms
+      source: https://www.hetzner.com/legal/cloud-server/
+      checked_on: "2026-11-29"
+  pros:
+    - text: The miner sends work to the pool and does not relay anyone else's traffic.
+      criterion: traffic_transparency
+      kind: our_experience
+      source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+      checked_on: "2026-11-29"
+    - text: SRBMiner-Multi uses a published TLS endpoint to submit Quai shares to Kryptex Pool.
+      criterion: traffic_transparency
+      kind: terms
+      source: https://pool.kryptex.com/en/quai-kawpow
+      checked_on: "2026-11-29"
+    - text: You can mine Quai on Kryptex Pool with a public address and no account.
+      criterion: identity_checks
+      kind: terms
+      source: https://pool.kryptex.com/en/quai-kawpow
+      checked_on: "2026-11-29"

@@ -328,6 +328,8 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
         # time, so the fault was invisible until someone opened that one service.
         errors.append(f"{path.name}: disclosure must be a mapping, not {type(disclosure).__name__}")
 
+    errors.extend(_validate_incidents(data, path.name))
+
     if "rating" in data:
         # The grade is computed from these verdicts (app/ratings.py). The rating
         # is a display field, so a bad block (a typed grade, an override, a
@@ -574,9 +576,48 @@ ACCRUAL_KINDS = frozenset({"pool"})
 OBLIGATION_ACTIONS = frozenset({"claim", "withdraw", "keep-active"})
 OBLIGATION_CLOCKS = frozenset({"over_minimum", "last_activity", "last_increase", "last_payout"})
 OBLIGATION_KEYS = frozenset({"id", "action", "title", "loss", "how", "url", "when", "warn_days", "source", "checked"})
+INCIDENT_KEYS = frozenset({"date", "title", "source_url", "summary"})
 DEFAULT_WARN_DAYS = (30, 7, 1)
 _OBLIGATION_ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _validate_incidents(data: dict[str, Any], name: str) -> list[str]:
+    """Validate optional ``incidents:`` entries on a service definition."""
+    raw = data.get("incidents")
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        return [f"{name}: incidents must be a list, not {type(raw).__name__}"]
+    errors: list[str] = []
+    for i, item in enumerate(raw):
+        label = f"{name}: incidents[{i}]"
+        if not isinstance(item, dict):
+            errors.append(f"{label} must be a mapping")
+            continue
+        extra = sorted(str(k) for k in set(item) - INCIDENT_KEYS)
+        if extra:
+            errors.append(f"{label} has unknown fields: {', '.join(extra)}")
+        if not _iso_date(item.get("date")):
+            errors.append(f"{label}.date must be a quoted YYYY-MM-DD date")
+        title = item.get("title")
+        if not isinstance(title, str) or not title.strip():
+            errors.append(f"{label}.title must be a non-empty string")
+        source_url = item.get("source_url")
+        try:
+            valid_url = (
+                isinstance(source_url, str)
+                and source_url.startswith("https://")
+                and bool(urlsplit(source_url).hostname)
+            )
+        except ValueError:
+            valid_url = False
+        if not valid_url:
+            errors.append(f"{label}.source_url must be an https:// link")
+        summary = item.get("summary")
+        if not isinstance(summary, str) or not summary.strip():
+            errors.append(f"{label}.summary must be a non-empty string")
+    return errors
 
 
 def _registrable_domain(url: object) -> str | None:

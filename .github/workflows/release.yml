@@ -14,9 +14,8 @@ on:
 
 # One release run at a time per ref, never cancelled. GitHub keeps one running
 # and one pending run per group, and a run that joins later replaces the
-# pending one. A run on another branch releases nothing, so it gets its own
-# group and cannot replace a pending main run. The queue alone does not stop a
-# version from being published twice: see "Skip a version whose images exist".
+# pending one. Group names are case-insensitive, so MAIN can replace a pending
+# main run. The case-sensitive check below keeps that run from releasing.
 concurrency:
   group: auto-release-${{ github.ref }}
   cancel-in-progress: false
@@ -33,8 +32,8 @@ jobs:
   pending:
     name: Anything to release
     runs-on: ubuntu-latest
-    # main only. "Run workflow" offers every branch, and a run from another one
-    # would tag and publish code that is not merged.
+    # Skip unrelated refs without starting a runner. Actions compares this
+    # expression case-insensitively, so the shell step also checks the ref.
     if: github.ref == 'refs/heads/main'
     outputs:
       any: ${{ steps.diff.outputs.any }}
@@ -61,6 +60,10 @@ jobs:
       - name: Compare main with the last release
         id: diff
         run: |
+          if ! [ "$GITHUB_REF" = refs/heads/main ]; then
+            echo "any=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Release tags only: a pre-release tag such as v3.0.0-rc.1 is not the
           # last release.
           LAST_TAG=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
@@ -268,6 +271,11 @@ jobs:
           echo "worker=$BUILD_WORKER" >> "$GITHUB_OUTPUT"
           echo "Build UI: $BUILD_UI, Build Worker: $BUILD_WORKER"
 
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: steps.changes.outputs.ui == 'true' || steps.changes.outputs.worker == 'true'
+        with:
+          driver: docker
+
       - name: Get latest version tag
         id: version
         if: steps.changes.outputs.ui == 'true' || steps.changes.outputs.worker == 'true'
@@ -304,32 +312,26 @@ jobs:
           fi
           NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
 
-          # Skip a version whose images exist. The build pushes the version's
-          # images before the publish job pushes its git tag. On 2026-11-11 a
-          # run pushed cashpilot:2.3.0 and was cancelled before its tag; the
-          # next run read the same last tag, computed 2.3.0 again and overwrote
-          # the images from another commit. Every attempt checks, re-runs too:
-          # a re-run can reach this job for the first time (its "ci" job
-          # failed before) and the images carry no commit to compare with.
-          # "Re-run failed jobs" after a failed build keeps this job's output.
-          for _ in $(seq 1 20); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' "https://hub.docker.com/v2/repositories/drumsergio/cashpilot/tags/${NEW_TAG#v}")
-            case "$code" in
-              404) break ;;
-              200)
-                echo "::warning::drumsergio/cashpilot:${NEW_TAG#v} is already published with no git tag; skipping to the next patch"
-                PATCH=$((PATCH + 1)); NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}" ;;
-              *) echo "::error::Docker Hub answered $code for drumsergio/cashpilot:${NEW_TAG#v}; cannot tell whether it is published"; exit 1 ;;
-            esac
+          # Any exact image tag reserves the version, even before the Git tag.
+          # Re-running failed promotion uses the original scanned digests.
+          # Re-running all jobs can leave an unannounced partial version in
+          # the registry. Skip it and rebuild at the next free patch.
+          while true; do
+            for repo in cashpilot-tunnel cashpilot-worker cashpilot; do
+              tag="drumsergio/$repo:${NEW_TAG#v}"
+              digest=$(.github/trivy/read-tag.sh "$tag" '{{.Manifest.Digest}}' digest)
+              if [ -n "$digest" ]; then
+                echo "::warning::$tag is already published; skipping to the next patch"
+                PATCH=$((PATCH + 1)); NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
+                continue 2
+              fi
+            done
+            echo "new_tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
+            echo "Bumping $LATEST -> $NEW_TAG ($LEVEL)"
+            exit 0
           done
-          if [ "$code" != "404" ]; then
-            echo "::error::No free version found after ${NEW_TAG}"; exit 1
-          fi
-          echo "new_tag=$NEW_TAG" >> "$GITHUB_OUTPUT"
-          echo "Bumping $LATEST -> $NEW_TAG ($LEVEL)"
 
-
-
+  # Build once and scan the resulting digest before assigning release tags.
   build:
     needs: release
     if: needs.release.outputs.new_tag
@@ -354,6 +356,7 @@ jobs:
       build_ui: true
       build_worker: true
       version: ${{ needs.release.outputs.new_tag }}
+      release_build: true
     secrets: inherit
 
   # Nothing is announced until the images exist.
@@ -453,6 +456,23 @@ jobs:
           [ -n "$line" ]
           echo "body=$line" >> "$GITHUB_OUTPUT"
 
+      - name: Check if this is the highest stable GitHub release
+        id: latest
+        env:
+          TAG: ${{ needs.release.outputs.new_tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r '
+            .[] | select(.draft == false and .prerelease == false) | .tag_name
+            | select(test("^v(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}$"))')
+          newest=$(printf '%s\n' "$TAG" "$published" | sort -V | tail -n 1)
+          make_latest=false
+          if [[ "$TAG" == "$newest" ]]; then
+            make_latest=true
+          fi
+          echo "make_latest=$make_latest" >> "$GITHUB_OUTPUT"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
@@ -461,6 +481,7 @@ jobs:
           generate_release_notes: true
           draft: false
           prerelease: false
+          make_latest: ${{ steps.latest.outputs.make_latest }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

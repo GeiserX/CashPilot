@@ -264,10 +264,22 @@ def test_a_custom_service_gets_the_void_stamp_and_no_gpu():
     assert run["environment"] == {"A": "1", "NVIDIA_VISIBLE_DEVICES": "void"}
 
 
-def test_an_intel_grant_merges_its_render_node_with_the_catalog_devices(tmp_path):
-    intel = {**MINER, "docker": {**MINER["docker"], "gpu": {"vendor": "intel"}}}
-    run = _deploy("gpuminer", {"gpuminer": intel}, host=read(watchtower(tmp_path)), devices=["/dev/net/tun"])
-    assert run["devices"] == ["/dev/net/tun", "/dev/dri/renderD128:/dev/dri/renderD128:rwm"]
+@pytest.mark.parametrize("serial_devices", [False, True])
+def test_an_intel_grant_merges_its_render_node_with_the_catalog_devices(tmp_path, serial_devices):
+    intel = {
+        **MINER,
+        "docker": {
+            **MINER["docker"],
+            "gpu": {"vendor": "intel"},
+            "devices": ["/dev/net/tun"],
+            "serial_devices": serial_devices,
+        },
+    }
+    devices = [*intel["docker"]["devices"]]
+    if serial_devices:
+        devices.append("/dev/ttyACM0:/dev/ttyACM0:rw")
+    run = _deploy("gpuminer", {"gpuminer": intel}, host=read(watchtower(tmp_path)), devices=devices)
+    assert run["devices"] == [*devices, "/dev/dri/renderD128:/dev/dri/renderD128:rwm"]
     assert run["device_requests"] is None
 
 
