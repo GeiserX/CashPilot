@@ -134,7 +134,9 @@ def probe_ipv6_reachability(
     if not probe_list:
         return {"status": "not_applicable", "reachable": [], "probed": 0}
 
-    dial = connect_fn or (lambda host, port, t: socket.create_connection((host, int(port)), timeout=t))
+    dial = connect_fn or (
+        lambda host, port, dial_timeout: socket.create_connection((host, int(port)), timeout=dial_timeout)
+    )
     disabled_errnos = {
         getattr(_errno, name, None) for name in ("EAFNOSUPPORT", "EPROTONOSUPPORT", "ENETUNREACH", "EADDRNOTAVAIL")
     } - {None}
