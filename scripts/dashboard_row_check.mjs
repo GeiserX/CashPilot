@@ -52,6 +52,7 @@ const build = new Function(
   'SORT_UNKNOWN', '_isOwner', '_canWrite', 'ICON_RESTART', 'ICON_STOP', 'ICON_LOGS',
   `let _sortCol = 'payout'; let _sortAsc = false;
    ${src.includes('  function cashoutFor(') ? grab('cashoutFor') : ''}
+   const cashOutGuideLink = () => '';
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
    ${grab('renderServiceRow')}
@@ -98,6 +99,7 @@ const routedRows = new Function(
    ${grab('routeBadge')}
    ${grab('layersBadge')}
    ${src.includes('  function cashoutFor(') ? grab('cashoutFor') : ''}
+   const cashOutGuideLink = () => '';
    const capFirst = (s) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : '');
    ${grab('statusLabelOf')}
    ${grab('renderServiceRow')}

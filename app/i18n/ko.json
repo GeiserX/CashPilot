@@ -5439,6 +5439,14 @@
     "text": "새 지갑",
     "source": "66c21b6a6144"
   },
+  "cashout.guide_link": {
+    "text": "현금화",
+    "source": "77edf1cda787"
+  },
+  "cashout.guide_title": {
+    "text": "{token} 현금화 방법",
+    "source": "7bbd9b197a34"
+  },
   "catalog.filter.all": {
     "text": "전체",
     "source": "a52ace420f21"
@@ -10978,6 +10986,22 @@
   "secure_vm.verify": {
     "text": "호스트에서 자체 테스트",
     "source": "ee157fbe84f4"
+  },
+  "service_detail.payout_method.crypto": {
+    "text": "암호화폐",
+    "source": "da2f073e06f7"
+  },
+  "service_detail.payout_method.fiat": {
+    "text": "법정화폐",
+    "source": "a4a04fefd983"
+  },
+  "service_detail.payout_verified_label": {
+    "text": "마지막 확인된 지급",
+    "source": "c572614bc751"
+  },
+  "service_detail.payout_verified_value": {
+    "text": "{quarter} ({method})",
+    "source": "95c62ca3ee6e"
   },
   "service_detail.incident_source": {
     "text": "출처",

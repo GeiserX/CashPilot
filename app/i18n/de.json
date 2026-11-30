@@ -5439,6 +5439,14 @@
     "text": "Deine neue Wallet",
     "source": "66c21b6a6144"
   },
+  "cashout.guide_link": {
+    "text": "Auszahlen",
+    "source": "77edf1cda787"
+  },
+  "cashout.guide_title": {
+    "text": "So zahlst du {token} aus",
+    "source": "7bbd9b197a34"
+  },
   "catalog.filter.all": {
     "text": "Alle",
     "source": "a52ace420f21"
@@ -10978,6 +10986,22 @@
   "secure_vm.verify": {
     "text": "Selbsttest auf dem Host",
     "source": "ee157fbe84f4"
+  },
+  "service_detail.payout_method.crypto": {
+    "text": "Krypto",
+    "source": "da2f073e06f7"
+  },
+  "service_detail.payout_method.fiat": {
+    "text": "Fiat",
+    "source": "a4a04fefd983"
+  },
+  "service_detail.payout_verified_label": {
+    "text": "Letzte bestätigte Auszahlung",
+    "source": "c572614bc751"
+  },
+  "service_detail.payout_verified_value": {
+    "text": "{quarter} ({method})",
+    "source": "95c62ca3ee6e"
   },
   "service_detail.incident_source": {
     "text": "Quelle",

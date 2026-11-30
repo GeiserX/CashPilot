@@ -5439,6 +5439,14 @@
     "text": "Ang bago mong wallet",
     "source": "66c21b6a6144"
   },
+  "cashout.guide_link": {
+    "text": "I-cash out",
+    "source": "77edf1cda787"
+  },
+  "cashout.guide_title": {
+    "text": "Paano i-cash out ang {token}",
+    "source": "7bbd9b197a34"
+  },
   "catalog.filter.all": {
     "text": "Lahat",
     "source": "a52ace420f21"
@@ -10978,6 +10986,22 @@
   "secure_vm.verify": {
     "text": "Self-test sa host",
     "source": "ee157fbe84f4"
+  },
+  "service_detail.payout_method.crypto": {
+    "text": "crypto",
+    "source": "da2f073e06f7"
+  },
+  "service_detail.payout_method.fiat": {
+    "text": "fiat",
+    "source": "a4a04fefd983"
+  },
+  "service_detail.payout_verified_label": {
+    "text": "Huling kumpirmadong payout",
+    "source": "c572614bc751"
+  },
+  "service_detail.payout_verified_value": {
+    "text": "{quarter} ({method})",
+    "source": "95c62ca3ee6e"
   },
   "service_detail.incident_source": {
     "text": "Pinagmulan",
