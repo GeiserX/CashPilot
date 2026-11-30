@@ -112,7 +112,7 @@ Each Koinly file holds one basis only, so one import cannot count the same money
 
 Koinly may refuse a tag on a fiat deposit, such as a USD payout to PayPal. It then does not count that row as income. Check Koinly's income report, and take fiat income from the CashPilot CSV if Koinly leaves it out.
 
-Import the file into a Koinly wallet as a custom CSV file. No Koinly account yet? You can sign up here: https://koinly.io/?via=FFF185D5. It is a referral link, and it costs you nothing.
+Import the file into a Koinly wallet as a custom CSV file. No Koinly account yet? You can sign up through the CashPilot [referral link](https://koinly.io/?via=FFF185D5) (it costs you nothing; Koinly pays the project a commission on paid plans) or go directly to [koinly.io](https://koinly.io).
 
 ## Import into another tool
 
@@ -138,7 +138,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Format Date as YYYY-MM-DD HH:mm:ss in UTC. Set Received Amount from amount and Received Currency from coin. Leave both Sent fields blank. For known values, map local_value and local_currency to the optional Net Worth Amount and Net Worth Currency. Use the Tag column for mining or reward where appropriate. Description and TxHash are optional. [Koinly Universal template](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-No Koinly account yet? You can sign up here: https://koinly.io/?via=FFF185D5. It is a referral link, and it costs you nothing.
+No Koinly account yet? You can sign up through the CashPilot [referral link](https://koinly.io/?via=FFF185D5) (it costs you nothing; Koinly pays the project a commission on paid plans) or go directly to [koinly.io](https://koinly.io).
 
 ### CoinTracking
 
