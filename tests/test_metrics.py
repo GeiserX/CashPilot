@@ -24,6 +24,12 @@ class TestMetricsDisabled:
     def test_record_collection_error_noop(self):
         metrics.record_collection_error("honeygain")
 
+    def test_record_collection_timeout_noop(self):
+        metrics.record_collection_timeout()
+
+    def test_record_collection_lock_skip_noop(self):
+        metrics.record_collection_lock_skip()
+
     def test_record_container_lifecycle_noop(self):
         metrics.record_container_lifecycle("deploy", "earnapp")
 
@@ -70,6 +76,15 @@ class TestMetricsEnabled:
         metrics.record_collection_error("honeygain")
         metrics.record_collection_error("honeygain")
         assert metrics._metrics["collection_errors_total"].labels(platform="honeygain")._value.get() == 2
+
+    def test_record_collection_timeout(self):
+        metrics.record_collection_timeout()
+        assert metrics._metrics["collection_timeouts_total"]._value.get() == 1
+
+    def test_record_collection_lock_skip(self):
+        metrics.record_collection_lock_skip()
+        metrics.record_collection_lock_skip()
+        assert metrics._metrics["collection_lock_skips_total"]._value.get() == 2
 
     def test_record_container_lifecycle(self):
         metrics.record_container_lifecycle("deploy", "earnapp")
