@@ -11,7 +11,7 @@ This page compares CashPilot with the other open projects that run several passi
 | [InternetIncome][ii-tree] | `main` at `db9338a` (2026-11-03) | 257 | No LICENSE file. The [README][ii-license] allows copying the original and forbids distributing modified copies |
 | [CashFactory][cf-tree] | `main` at `0ff4bd0` (2025-04-08) | 410 | The [LICENSE][cf-license-file] file is GPL-3.0, but the [README][cf-license] forbids distributing modified copies |
 | [home-assistant-passive-income][ha-tree] (HA add-ons) | Release 2.0.6, `bf4b9f4` (2026-11-03) | 105 | Unlicense |
-| CashPilot | Release v3.0.1, `47a07fb` (2026-11-27) | 77 | GPL-3.0 |
+| CashPilot | The current catalog on `main`: the counts in its column are generated, so they move with every catalog change | 77 | GPL-3.0 |
 
 money4band has two code lines. Its default branch `main` (`3bfafb1`) still holds the 4.x code, and its last code change there was on 2026-03-03. Release 5.0.0 is built from a separate history. We compare 5.0.0 because that is what its latest release ships.
 
@@ -30,7 +30,7 @@ Left out: [earning-machine](https://github.com/jf-m/earning-machine) and [passiv
 
 ## Side by side
 
-CashPilot's column describes v3.0.1. Each of its cells is short, and the [notes under the table](#cashpilot-notes) hold the details and the code links. The other columns describe the commits in the table above.
+CashPilot's column describes the current catalog on `main`, not a release: its counts are generated from the catalog, so between releases they can describe unreleased code. Each of its cells is short, and the [notes under the table](#cashpilot-notes) hold the details and the code links. The other columns describe the commits in the table above.
 
 | | CashPilot | money4band 5.0.0 | IGM | InternetIncome | CashFactory | HA add-ons |
 |---|---|---|---|---|---|---|
