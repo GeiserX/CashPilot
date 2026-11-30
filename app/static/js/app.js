@@ -1321,6 +1321,23 @@ const CP = (() => {
       const nothingYet = document.getElementById('no-readings-note');
       if (nothingYet) nothingYet.style.display = data.has_readings === false ? '' : 'none';
 
+      // A balance keeps its last reading, so a collection that stopped still
+      // shows a full total. Say when it was read, and warn once it is old.
+      const ageNote = document.getElementById('total-age-note');
+      if (ageNote) {
+        const age = data.has_readings === false ? null : readingAge(data.latest_reading);
+        if (age) {
+          ageNote.textContent = age.stale
+            ? t('app.stats.reading_old', { days: age.days })
+            : t('app.stats.as_of', { date: age.date });
+          ageNote.title = t('app.claim.as_of', { date: age.date });
+          ageNote.classList.toggle('stat-note-warn', age.stale);
+          ageNote.style.display = '';
+        } else {
+          ageNote.style.display = 'none';
+        }
+      }
+
       // Show promo offset footnote under total
       const bonusNote = document.getElementById('total-bonus-note');
       if (bonusNote) {
@@ -1362,6 +1379,23 @@ const CP = (() => {
       // must not look like the dashboard's earnings dropped to zero.
       toast(err.message || t('app.stats.refresh_failed'), 'error');
     }
+  }
+
+  // Readings are dated by UTC day (database.upsert_earnings), so their age is
+  // whole days from today's UTC date. Two days or more is stale: a collector
+  // that runs reads every service at least daily. null for a date it cannot read.
+  const STALE_READING_DAYS = 2;
+  function readingAge(date, now = Date.now()) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(date || ''));
+    if (!m) return null;
+    const day = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+    const today = new Date(now);
+    const days = Math.max(0, Math.round((Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()) - day) / 86400000));
+    return {
+      days,
+      stale: days >= STALE_READING_DAYS,
+      date: new Date(day).toLocaleDateString(undefined, { timeZone: 'UTC' }),
+    };
   }
 
   // The cashout terms to judge a row's payout by. The breakdown's block is the
@@ -2647,6 +2681,12 @@ const CP = (() => {
       disconnectedLabel = `<div title="${t('app.row.not_tracked_title')}" class="cell-sub">${t('app.row.not_tracked')}${_isOwner ? ` <button class="btn btn-link" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(svc.slug)}">${t('app.row.set_up')}</button>` : ''}</div>`;
     }
     const cashOutHtml = cashOutGuideLink(currency);
+    // A balance read two or more days ago says so: a collector that stopped
+    // leaves its last balance on the row, which otherwise reads as current.
+    const age = balanceKnown && bk ? readingAge(bk.last_updated) : null;
+    const ageLabel = age && age.stale
+      ? `<div class="cell-sub cell-sub-warn" title="${escapeHtml(t('app.claim.as_of', { date: age.date }))}">${t('app.row.reading_old', { days: age.days })}</div>`
+      : '';
     let balanceHtml;
     if (!balanceKnown) {
       // Never read. An em dash, not a number — the user must be able to tell
@@ -2658,11 +2698,11 @@ const CP = (() => {
     } else if (nativeLabel && formatCurrency(displayBalance, currency).includes(currency)) {
       // No price for this unit, so the "converted" figure already IS the
       // native one. Printing it twice read as two different numbers.
-      balanceHtml = `${formatCurrency(displayBalance, currency)}<div class="cell-sub">${t('app.row.no_price')}${cashOutHtml}</div>${bonusLabel}${disconnectedLabel}`;
+      balanceHtml = `${formatCurrency(displayBalance, currency)}<div class="cell-sub">${t('app.row.no_price')}${cashOutHtml}</div>${ageLabel}${bonusLabel}${disconnectedLabel}`;
     } else if (nativeLabel) {
-      balanceHtml = `${formatCurrency(displayBalance, currency)}<div class="cell-sub">${nativeLabel}${cashOutHtml}</div>${bonusLabel}${disconnectedLabel}`;
+      balanceHtml = `${formatCurrency(displayBalance, currency)}<div class="cell-sub">${nativeLabel}${cashOutHtml}</div>${ageLabel}${bonusLabel}${disconnectedLabel}`;
     } else {
-      balanceHtml = `${formatCurrency(displayBalance, currency)}${cashOutHtml}${bonusLabel}${disconnectedLabel}`;
+      balanceHtml = `${formatCurrency(displayBalance, currency)}${cashOutHtml}${ageLabel}${bonusLabel}${disconnectedLabel}`;
     }
 
     // CPU/Memory — skip for external; show avg for multi-instance
@@ -3406,8 +3446,15 @@ const CP = (() => {
         actionSection = `<p class="claim-why">${t('app.claim.keep_running')}</p>`;
       }
 
+      // The balance above is the last one read; say when, and warn when old.
+      const age = readingAge(svc.last_updated);
+      const ageSection = age
+        ? `<p class="claim-why${age.stale ? ' text-warn' : ''}">${t('app.claim.as_of', { date: age.date })}</p>`
+        : '';
+
       if (body) body.innerHTML = `
         <div class="claim-head">${statusText}</div>
+        ${ageSection}
         ${progressSection}
         ${notesSection}
         ${actionSection}

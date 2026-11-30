@@ -2407,6 +2407,10 @@
     "text": "другая валюта",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "Баланс последний раз прочитан {date}.",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "Баланс <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} промо",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "Прочитано {days, plural, one {# день} few {# дня} many {# дней} other {# дня}} назад",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "Этот Desktop только сообщает, что на нём работает: он не прислал адрес для приёма команд. На его собственной панели включите переключатель и, в Windows, разрешите ему доступ через брандмауэр Windows. Ему также нужен адрес частной сети или Tailscale.",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "Заработано за всё время: не удалось прочитать выводы средств",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "На {date}",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} промо",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "Последнему показанию {days, plural, one {# день} few {# дня} many {# дней} other {# дня}}",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "Не удалось обновить панель",

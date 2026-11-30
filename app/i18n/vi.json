@@ -2407,6 +2407,10 @@
     "text": "một loại tiền tệ khác",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "Số dư được đọc lần cuối vào {date}.",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "Số dư <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} khuyến mãi",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "Đã đọc {days, plural, other {# ngày}} trước",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "Desktop này chỉ báo cáo những gì chạy trên nó: nó không gửi địa chỉ nào để nhận lệnh. Trên bảng điều khiển của chính nó, hãy bật công tắc và, trên Windows, cho phép nó qua Windows Firewall. Nó cũng cần một địa chỉ mạng riêng hoặc địa chỉ Tailscale.",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "Tổng đã kiếm được: không thể đọc các lần rút tiền",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "Tính đến {date}",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} khuyến mãi",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "Lần đọc mới nhất đã {days, plural, other {# ngày}}",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "Không thể làm mới bảng điều khiển",

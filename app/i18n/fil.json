@@ -2407,6 +2407,10 @@
     "text": "ibang currency",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "Huling nabasa ang balanse noong {date}.",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "Balanse <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} promo",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "Nabasa {days, plural, one {# araw} other {# araw}} na ang nakalipas",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "Nag-uulat lang ang Desktop na ito ng tumatakbo rito: wala itong ipinadalang address na mapagpapadalhan ng mga command. Sa sarili nitong dashboard, i-on ang switch nito at, sa Windows, payagan ito sa Windows Firewall. Kailangan din nito ng private network o Tailscale address.",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "Kabuuang kinita: hindi mabasa ang mga cash-out",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "Hanggang {date}",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} promo",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "{days, plural, one {# araw} other {# araw}} na ang pinakabagong pagbasa",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "Hindi ma-refresh ang dashboard",

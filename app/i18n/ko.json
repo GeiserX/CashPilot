@@ -2407,6 +2407,10 @@
     "text": "다른 통화",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "잔액을 마지막으로 읽은 날: {date}.",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "잔액 <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} 프로모션",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "{days, plural, other {#일}} 전에 읽음",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "이 Desktop은 자신에서 실행되는 것을 보고만 합니다. 명령을 받을 주소를 보내지 않았습니다. 그 Desktop의 자체 대시보드에서 스위치를 켜고, Windows에서는 Windows 방화벽을 통과하도록 허용하십시오. 사설 네트워크 주소나 Tailscale 주소도 필요합니다.",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "누적 수익: 출금 내역을 읽을 수 없음",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "{date} 기준",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} 프로모션",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "가장 최근 읽기는 {days, plural, other {#일}} 전입니다",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "대시보드를 새로 고칠 수 없습니다",

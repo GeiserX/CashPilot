@@ -10506,6 +10506,10 @@ async def api_earnings_summary(request: Request) -> dict[str, Any]:
     # A new user's very first view of CashPilot asserted three zero balances in
     # the same typeface those cards will later carry real money in.
     summary["has_readings"] = bool(all_earnings)
+    # The day of the newest reading (UTC, YYYY-MM-DD). Every balance keeps its
+    # last reading, so a collection that stopped still shows a full total; the
+    # card says how old it is rather than present it as current.
+    summary["latest_reading"] = max((str(e["date"]) for e in all_earnings if e.get("date")), default=None)
     summary["unpriced_platforms"] = sorted(set(unpriced_platforms))
     summary["total_bonus"] = round(total_bonus_usd, 2)
     summary["total_adjusted"] = round(total_adjusted, 2)

@@ -2407,6 +2407,10 @@
     "text": "另一种货币",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "余额最后一次读取于 {date}。",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "余额 <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} 促销赠额",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "{days, plural, other {# 天}}前读取",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "此 Desktop 只报告在其上运行的内容：它没有发送用于接收命令的地址。请在它自己的仪表板上打开它的开关；在 Windows 上，还需允许它通过 Windows 防火墙。它还需要一个私有网络地址或 Tailscale 地址。",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "累计收益：无法读取提现记录",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "截至 {date}",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} 促销赠额",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "最新读数已是 {days, plural, other {# 天}}前",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "无法刷新仪表板",

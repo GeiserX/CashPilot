@@ -2407,6 +2407,10 @@
     "text": "दूसरी मुद्रा",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "बैलेंस आख़िरी बार {date} को पढ़ा गया।",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "बैलेंस <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} प्रोमो",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "{days, plural, one {# दिन} other {# दिन}} पहले पढ़ा गया",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "यह Desktop सिर्फ़ यह बताता है कि इस पर क्या चल रहा है: इसने कमांड लेने के लिए कोई पता नहीं भेजा। इसके अपने डैशबोर्ड पर इसका स्विच चालू करें और, Windows पर, इसे Windows Firewall से अनुमति दें। इसे निजी नेटवर्क या Tailscale पता भी चाहिए।",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "अब तक की कुल कमाई: निकासियाँ पढ़ी नहीं जा सकीं",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "{date} तक",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} प्रोमो",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "सबसे नई रीडिंग {days, plural, one {# दिन} other {# दिन}} पुरानी है",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "डैशबोर्ड रिफ़्रेश नहीं हो सका",

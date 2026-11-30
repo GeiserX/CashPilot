@@ -2407,6 +2407,10 @@
     "text": "عملة أخرى",
     "source": "ac57da73accd"
   },
+  "app.claim.as_of": {
+    "text": "آخر قراءة للرصيد في {date}.",
+    "source": "f79c7b4fd73b"
+  },
   "app.claim.balance_html": {
     "text": "الرصيد <strong>{amount}</strong>",
     "source": "de2da6c679f5"
@@ -4655,6 +4659,10 @@
     "text": "{amount} ترويجي",
     "source": "be73911ce3d3"
   },
+  "app.row.reading_old": {
+    "text": "قُرئ قبل {days, plural, zero {# يوم} one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}",
+    "source": "363c33759c11"
+  },
   "app.row.report_only_title": {
     "text": "هذا الـ Desktop يُبلغ فقط عمّا يعمل عليه: لم يرسل أي عنوان لتلقّي الأوامر عليه. في لوحة التحكم الخاصة به، فعّل مفتاحه، وعلى Windows اسمح له بالمرور عبر Windows Firewall. ويحتاج أيضًا إلى عنوان على شبكة خاصة أو عنوان Tailscale.",
     "source": "a9618109ba99"
@@ -5107,9 +5115,17 @@
     "text": "الأرباح منذ البداية: تعذّرت قراءة عمليات السحب",
     "source": "8b50b288ca88"
   },
+  "app.stats.as_of": {
+    "text": "حتى {date}",
+    "source": "bd3feb8a76ac"
+  },
   "app.stats.promo": {
     "text": "{amount} ترويجي",
     "source": "be73911ce3d3"
+  },
+  "app.stats.reading_old": {
+    "text": "عمر أحدث قراءة {days, plural, zero {# يوم} one {يوم واحد} two {يومان} few {# أيام} many {# يومًا} other {# يوم}}",
+    "source": "1aa115ef1cb5"
   },
   "app.stats.refresh_failed": {
     "text": "تعذّر تحديث لوحة التحكم",
