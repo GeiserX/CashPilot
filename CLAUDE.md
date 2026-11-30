@@ -1,7 +1,7 @@
 # CLAUDE.md — CashPilot
 
 ## Overview
-Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->22<!-- /n --> services, and tracks <!-- n:tracked -->29<!-- /n --> more (browser extensions, desktop apps, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->20<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
+Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->24<!-- /n --> services, and tracks <!-- n:tracked -->29<!-- /n --> more (browser extensions, desktop apps, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->21<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
 
 ## Tech Stack
 
@@ -82,7 +82,7 @@ cashpilot/
       js/app.js         # Vanilla JS, CP namespace, Chart.js, wizard state machine
   services/             # YAML service definitions (SINGLE SOURCE OF TRUTH)
     _schema.yml         # Schema documentation
-    bandwidth/          # <!-- n:bandwidth -->18<!-- /n --> live services (honeygain, iproyal, earnapp, etc.)
+    bandwidth/          # <!-- n:bandwidth -->19<!-- /n --> live services (honeygain, iproyal, earnapp, etc.)
     depin/              # <!-- n:depin -->15<!-- /n --> live services (grass, teneo, nodepay, etc.)
     storage/            # <!-- n:storage -->2<!-- /n --> live services (storj, sia-hostd)
     compute/            # <!-- n:compute -->7<!-- /n --> live services (vast-ai, salad, nosana, golem, etc.)
@@ -104,7 +104,7 @@ cashpilot/
 - **Container naming:** All managed containers are `cashpilot-{slug}` with labels `cashpilot.managed=true` and `cashpilot.service={slug}`.
 - **Data directory:** `/data` volume holds SQLite DB and persistent config. Never write outside `/data` at runtime.
 - **Credentials:** Encrypted at rest with Fernet using a key at `/data/.fernet_key`, auto-generated when absent and overridable via `CASHPILOT_ENCRYPTION_KEY_FILE` (wins over everything, never falls back) and `CASHPILOT_ENCRYPTION_KEY` (the data file wins over it; the env key is used when no key file exists and is never persisted). Startup refuses a key that decrypts none of the stored credentials (`verify_encryption_key_matches`, override `CASHPILOT_ACCEPT_UNREADABLE_CREDENTIALS`). Earner secrets reach the container through `app/secret_env.py` when the worker runs with `CASHPILOT_EARNER_SECRETS=file`. This is NOT `CASHPILOT_SECRET_KEY`, which signs sessions (`/data/.secret_key`).
-- **README lists and doc counts are generated.** Never type a service count by hand: write `<!-- n:docker -->22<!-- /n -->` and `scripts/generate_readme_tables.py` fills it in (CI runs it with `--check`).
+- **README lists and doc counts are generated.** Never type a service count by hand: write `<!-- n:docker -->24<!-- /n -->` and `scripts/generate_readme_tables.py` fills it in (CI runs it with `--check`).
 
 ## UI + Worker Architecture
 

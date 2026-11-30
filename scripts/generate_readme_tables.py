@@ -144,7 +144,7 @@ def counts() -> dict[str, int]:
     run = _selected(DOCKER) + [s for s in mining if _is_dockerable(s)]
     out["pinned"] = sum(_is_pinned(s["docker"]["image"]) for s in run)
     out["noproxy"] = sum(proxies.refusal(s) is not None for s in run)
-    for category in ("bandwidth", "depin", "compute", "storage", "mining"):
+    for category in ("bandwidth", "depin", "compute", "storage", "mining", "sensors"):
         out[category] = sum(s.get("category") == category for s in live)
     return out
 

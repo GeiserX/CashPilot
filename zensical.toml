@@ -139,6 +139,9 @@ nav = [
           { "unMineable (CPU mining, paid in your coin)" = "guides/unmineable.md" },
           { "XMRig (Monero CPU mining)" = "guides/xmrig.md" },
         ] },
+      { Sensors = [
+          { onocoy = "guides/onocoy.md" },
+        ] },
     ] },
   { Mining = "mining.md" },
   { Configuration = [

@@ -38,7 +38,7 @@ _by_slug: dict[str, dict[str, Any]] = {}
 _REQUIRED_FIELDS = {"name", "slug", "category", "status", "description", "docker"}
 
 
-_CATEGORIES = {"bandwidth", "depin", "storage", "compute", "mining"}
+_CATEGORIES = {"bandwidth", "depin", "storage", "compute", "mining", "sensors"}
 #: The keys ``docker.image_by_arch`` may use. The deploy path folds whatever a
 #: worker reports (x86_64, aarch64, armv7l, ...) onto these; a key outside the
 #: set could never be chosen, so it is a mistake and the entry is rejected.
@@ -312,6 +312,16 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
     if status is not None and status not in _VALID_STATUSES:
         errors.append(f"{path.name}: invalid status {status!r} (expected one of {sorted(_VALID_STATUSES)})")
 
+    campaign_ends = data.get("campaign_ends")
+    if campaign_ends is not None:
+        if not isinstance(campaign_ends, str):
+            errors.append(f"{path.name}: campaign_ends must be an ISO date string YYYY-MM-DD")
+        else:
+            try:
+                date.fromisoformat(campaign_ends)
+            except ValueError:
+                errors.append(f"{path.name}: campaign_ends {campaign_ends!r} is not a valid YYYY-MM-DD date")
+
     disclosure = data.get("disclosure")
     if disclosure is not None and not isinstance(disclosure, dict):
         # `disclosure: TODO` loaded fine and then 500'd the endpoint at request
@@ -480,6 +490,8 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
                         f"(already docker.ports[{seen[key]}])"
                     )
                 seen.setdefault(key, i)
+        if "serial_devices" in docker and not isinstance(docker["serial_devices"], bool):
+            errors.append(f"{path.name}: docker.serial_devices must be a boolean")
         errors.extend(_validate_network_shape(docker, path.name))
         # The GPU grant (app/gpu.py): only through docker.gpu, never a raw
         # /dev/dri or /dev/kfd device, never an NVIDIA_ variable of the entry's own.

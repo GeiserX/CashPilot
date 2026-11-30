@@ -37,7 +37,7 @@ The MVP: deploy, monitor, and manage passive income containers from a single web
 
 Turn CashPilot from a deployment tool into an earnings optimization platform. All core features complete.
 
-- [x] **Earnings collectors**: 13 services with automated balance tracking at v1.1, <!-- n:collectors -->20<!-- /n --> today
+- [x] **Earnings collectors**: 13 services with automated balance tracking at v1.1, <!-- n:collectors -->21<!-- /n --> today
   - [x] Honeygain (JWT auth + /v2/earnings)
   - [x] EarnApp (OAuth cookie auth + /dashboard/api/money/)
   - [x] MystNodes (TequilAPI on 127.0.0.1:4050 inside the node container)
@@ -61,7 +61,7 @@ Turn CashPilot from a deployment tool into an earnings optimization platform. Al
   - [x] Per-service breakdown view with progress bars toward minimum payout
   - [ ] Total portfolio value over time
 - [x] **Manual claim buttons**: per-service payout with eligibility checking
-  - [x] Each service YAML defines a `cashout` section (method, dashboard_url, min_amount, currency); every catalog entry covered (<!-- n:catalogued -->62<!-- /n --> today)
+  - [x] Each service YAML defines a `cashout` section (method, dashboard_url, min_amount, currency); every catalog entry covered (<!-- n:catalogued -->64<!-- /n --> today)
   - [x] Breakdown table shows balance vs. threshold with progress bars
   - [x] Claim modal checks eligibility, shows balance/threshold, then redirects to service dashboard
   - [x] Supports different payout methods: redirect to external dashboard, API, or manual instructions
