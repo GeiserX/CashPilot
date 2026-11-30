@@ -5551,9 +5551,61 @@
     "text": "Dinero pendiente",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "¿Cuáles son las reglas de cuentas y multicuenta?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "¿Qué datos identificativos salen de tu máquina?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "¿Qué puede suponer esto para tu contrato con el ISP?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "¿Qué se vende exactamente: ancho de banda, disco, cómputo, atención?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "¿Pasan desconocidos su tráfico por tu dirección IP?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "no",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "No hay declaración de transparencia para este servicio.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "Las {total, plural, other {# preguntas}} sobre {name} se investigaron y NINGUNA pudo responderse: el proveedor no lo dice. Tómalo como un motivo de precaución, no de tranquilidad.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} está totalmente documentado a continuación.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} aún no está documentado. Eso no significa que sea seguro: significa que nadie ha escrito qué hace con tu máquina.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, one {# pregunta de abajo sigue sin respuesta} other {# preguntas de abajo siguen sin respuesta}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, one {# quedó sin respuesta del proveedor} other {# quedaron sin respuesta del proveedor}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} está documentado en parte: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "sí",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER es {name}, pero {n, plural, =1 {no se ha configurado} one {no se ha configurado} other {no se han configurado}} {missing}. Configura {n, plural, =1 {ese valor} one {ese valor} other {esos valores}}, o elimina CASHPILOT_CAPTCHA_PROVIDER para desactivar el CAPTCHA del inicio de sesión.",

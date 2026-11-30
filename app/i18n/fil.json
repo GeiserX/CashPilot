@@ -5551,9 +5551,61 @@
     "text": "Perang naghihintay",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "Ano ang mga tuntunin sa account at multi-account?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "Anong mga nakapagpapakilala na data ang lumalabas sa iyong makina?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "Ano ang maaring mangahulugan nito para sa iyong kontrata sa ISP?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "Ano ang talagang ipinagbebenta — bandwidth, disk, compute, atensyon?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "May mga estranyo bang nagre-route ng kanilang traffic sa iyong IP address?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "hindi",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "Walang disclosure para sa serbisyong ito.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "Lahat ng {total, plural, other {# tanong}} tungkol sa {name} ay siniyasat at WALA ni isang nasagot — hindi sinasabi ng provider. Ituring itong dahilan para mag-ingat, hindi para kumalma.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} ay ganap na naidokumento sa ibaba.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} ay hindi pa naidodokumento. Hindi ito pahayag na ligtas ito — ibig sabihin, walang nakasulat kung ano ang ginagawa nito sa iyong makina.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, other {# tanong sa ibaba ang wala pang sagot}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, other {# ang hindi nasagot ng provider}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} ay bahagyang naidokumento: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "oo",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "{name} ang CASHPILOT_CAPTCHA_PROVIDER, pero hindi naka-set ang {missing}. I-set {n, plural, =1 {ito} one {ang # na ito} other {ang mga ito}}, o alisin ang CASHPILOT_CAPTCHA_PROVIDER para i-off ang CAPTCHA sa pag-sign in.",

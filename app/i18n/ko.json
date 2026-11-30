@@ -5551,9 +5551,61 @@
     "text": "대기 중인 돈",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "계정 및 다중 계정 규칙은 무엇인가요?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "어떤 식별 가능한 데이터가 내 머신을 떠나나요?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "이것이 ISP 계약에 어떤 의미가 될 수 있나요?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "실제로 팔리는 것은 무엇인가요 — 대역폭, 디스크, 연산, 주의?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "낯선 사람이 당신의 IP 주소를 통해 트래픽을 전달하나요?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "아니요",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "이 서비스에는 고지 사항이 없습니다.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "{name}에 대한 {total, plural, other {#개의 질문}}을(를) 모두 조사했지만 하나도 답할 수 없었습니다 — 제공자가 밝히지 않습니다. 이것은 안심이 아니라 주의가 필요한 이유로 받아들이세요.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name}은(는) 아래에 완전히 문서화되어 있습니다.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name}은(는) 아직 문서화되지 않았습니다. 이것이 안전하다는 뜻이 아니라, 이것이 내 머신에서 무엇을 하는지 기록한 사람이 없다는 뜻입니다.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, other {아래 #개의 질문이 아직 답변되지 않았습니다}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, other {#개는 제공자가 답할 수 없었습니다}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name}은(는) 부분적으로만 문서화되어 있습니다: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "예",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER 값이 {name}(으)로 설정되어 있지만 {missing} {n, plural, =1 {변수가} other {변수들이}} 설정되어 있지 않습니다. {n, plural, =1 {이 변수를} other {이 변수들을}} 설정하거나, CASHPILOT_CAPTCHA_PROVIDER 변수를 제거하여 로그인 CAPTCHA를 끄십시오.",

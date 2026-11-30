@@ -5551,9 +5551,61 @@
     "text": "Geld dat wacht",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "Wat zijn de regels voor accounts en multi-accounts?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "Welke identificerende gegevens verlaten jouw machine?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "Wat kan dit betekenen voor je contract met je provider?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "Wat wordt er echt verkocht — bandbreedte, schijfruimte, rekenkracht, aandacht?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "Sturen vreemden hun verkeer via jouw IP-adres?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "nee",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "Geen openbaarmaking voor deze dienst.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "Alle {total, plural, other {# vragen}} over {name} zijn onderzocht en op GEEN is een antwoord gevonden — de aanbieder zegt het niet. Zie dat als een reden voor voorzichtigheid, niet als geruststelling.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} is hieronder volledig gedocumenteerd.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} is nog niet gedocumenteerd. Dat is geen uitspraak dat het veilig is — het betekent dat niemand heeft opgeschreven wat het met jouw machine doet.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, one {# vraag hieronder is nog onbeantwoord} other {# vragen hieronder zijn nog onbeantwoord}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, one {# bleef onbeantwoord door de aanbieder} other {# bleven onbeantwoord door de aanbieder}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} is gedeeltelijk gedocumenteerd: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "ja",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER is {name}, maar {missing} {n, plural, =1 {is} one {is} other {zijn}} niet ingesteld. Stel {n, plural, =1 {die} one {die} other {ze}} in, of verwijder CASHPILOT_CAPTCHA_PROVIDER om de CAPTCHA bij het inloggen uit te zetten.",

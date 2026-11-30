@@ -5551,9 +5551,61 @@
     "text": "Oczekujące pieniądze",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "Jakie są zasady dotyczące kont i multikont?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "Jakie dane identyfikujące opuszczają twoją maszynę?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "Co to może oznaczać dla twojej umowy z dostawcą internetu?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "Co faktycznie jest sprzedawane — łącze, dysk, moc obliczeniowa, uwaga?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "Czy obcy kierują swój ruch przez twój adres IP?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "nie",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "Brak ujawnienia dla tej usługi.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "Wszystkie {total, plural, one {# pytanie} few {# pytania} many {# pytań} other {# pytania}} o {name} zostały zbadane i na ŻADNE nie udało się odpowiedzieć — dostawca tego nie podaje. Traktuj to jako powód do ostrożności, nie uspokojenia.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} jest w pełni udokumentowany poniżej.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} nie został jeszcze udokumentowany. To nie znaczy, że jest bezpieczny — to znaczy, że nikt nie spisał, co robi z twoją maszyną.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, one {# pytanie poniżej jest wciąż bez odpowiedzi} few {# pytania poniżej są wciąż bez odpowiedzi} many {# pytań poniżej jest wciąż bez odpowiedzi} other {# pytania poniżej są wciąż bez odpowiedzi}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, one {# pozostało bez odpowiedzi dostawcy} few {# pozostały bez odpowiedzi dostawcy} many {# pozostało bez odpowiedzi dostawcy} other {# pozostały bez odpowiedzi dostawcy}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} jest częściowo udokumentowany: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "tak",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER ma wartość {name}, ale {missing} {n, plural, =1 {nie ma wartości} one {nie ma wartości} few {nie mają wartości} many {nie mają wartości} other {nie mają wartości}}. Ustaw {n, plural, =1 {tę zmienną} one {tę zmienną} few {te zmienne} many {te zmienne} other {te zmienne}} albo usuń CASHPILOT_CAPTCHA_PROVIDER, aby wyłączyć CAPTCHA przy logowaniu.",

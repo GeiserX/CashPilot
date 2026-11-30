@@ -5551,9 +5551,61 @@
     "text": "Гроші, що чекають",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "Які правила для акаунтів і мультиакаунтів?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "Які ідентифікуючі дані залишають вашу машину?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "Що це може означати для вашого договору з провайдером?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "Що насправді продається — канал, диск, обчислення, увага?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "Чи проходить чужий трафік через вашу IP-адресу?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "ні",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "Для цього сервісу немає розкриття інформації.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "Усі {total, plural, one {# питання} few {# питання} many {# питань} other {# питання}} про {name} було досліджено, і жодне не вдалося відповісти — провайдер не каже. Сприймайте це як привід для обережності, а не для спокою.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} повністю задокументовано нижче.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} ще не задокументовано. Це не означає, що він безпечний, — це означає, що ніхто не записав, що він робить з вашою машиною.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, one {# питання нижче досі без відповіді} few {# питання нижче досі без відповіді} many {# питань нижче досі без відповіді} other {# питання нижче досі без відповіді}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, one {# залишилося без відповіді провайдера} few {# залишилися без відповіді провайдера} many {# залишилося без відповіді провайдера} other {# залишилися без відповіді провайдера}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} задокументовано частково: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "так",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER має значення {name}, але не задано {missing}. Задайте {n, plural, =1 {її} one {# змінну} few {# змінні} many {# змінних} other {# змінної}} або вилучіть CASHPILOT_CAPTCHA_PROVIDER, щоб вимкнути CAPTCHA під час входу.",

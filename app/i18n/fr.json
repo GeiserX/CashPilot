@@ -5551,9 +5551,61 @@
     "text": "Argent en attente",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "Quelles sont les règles sur les comptes et les multi-comptes ?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "Quelles données identifiantes quittent votre machine ?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "Qu'est-ce que cela peut signifier pour votre contrat avec votre FAI ?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "Qu'est-ce qui est réellement vendu — bande passante, disque, calcul, attention ?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "Des inconnus font-ils transiter leur trafic par votre adresse IP ?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "non",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "Aucune divulgation pour ce service.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "Les {total, plural, other {# questions}} sur {name} ont été recherchées et AUCUNE n'a pu recevoir de réponse — le fournisseur ne le dit pas. Prenez cela comme une raison d'être prudent, pas comme une reassurance.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} est entièrement documenté ci-dessous.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} n'a pas encore été documenté. Cela ne veut pas dire qu'il est sûr — cela veut dire que personne n'a écrit ce qu'il fait de votre machine.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, one {# question ci-dessous est encore sans réponse} other {# questions ci-dessous sont encore sans réponse}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, one {# est restée sans réponse du fournisseur} other {# sont restées sans réponse du fournisseur}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} est partiellement documenté : {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "oui",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER vaut {name}, mais {missing} {n, plural, =1 {n'est pas défini} one {n'est pas défini} other {ne sont pas définis}}. {n, plural, =1 {Définissez-le} one {Définissez-le} other {Définissez-les}}, ou supprimez CASHPILOT_CAPTCHA_PROVIDER pour désactiver le CAPTCHA de connexion.",

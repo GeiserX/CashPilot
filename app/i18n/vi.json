@@ -5551,9 +5551,61 @@
     "text": "Tiền đang chờ",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "Các quy tắc về tài khoản và đa tài khoản là gì?",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "Dữ liệu nhận dạng nào rờI khỏi máy của bạn?",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "Điều này có thể nghĩa gì cho hợp đồng với nhà cung cấp mạng của bạn?",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "Thứ gì thực sự được bán — băng thông, ổ đĩa, sức mạnh tính toán, sự chú ý?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "NgườI lạ có định tuyến lưu lượng của họ qua địa chỉ IP của bạn không?",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "không",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "Dịch vụ này không có thông tin công bố.",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "Tất cả {total, plural, other {# câu hỏi}} về {name} đã được tìm hiểu và KHÔNG câu nào có câu trả lờI — nhà cung cấp không nói. Hãy coi đó là lý do để thận trọng, không phải để yên tâm.",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} được ghi lại đầy đủ bên dưới.",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} chưa được ghi lại. Điều đó không có nghĩa là nó an toàn — nghĩa là chưa ai viết ra nó làm gì với máy của bạn.",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, other {# câu hỏi bên dưới vẫn chưa có câu trả lờI}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, other {# không được nhà cung cấp trả lờI}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} được ghi lại một phần: {parts}.",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "có",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER là {name}, nhưng {missing} {n, plural, =1 {chưa được đặt} one {đều chưa được đặt} other {đều chưa được đặt}}. Hãy đặt {n, plural, =1 {biến đó} one {các biến đó} other {các biến đó}}, hoặc xóa CASHPILOT_CAPTCHA_PROVIDER để tắt CAPTCHA khi đăng nhập.",

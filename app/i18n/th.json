@@ -5551,9 +5551,61 @@
     "text": "เงินที่รออยู่",
     "source": "ef3f211f1dda"
   },
+  "disclosure.field.account_rules": {
+    "text": "กฎเรื่องบัญชีและหลายบัญชีคืออะไร",
+    "source": "049f940c4357"
+  },
+  "disclosure.field.data_collected": {
+    "text": "ข้อมูลระบุตัวตนใดออกจากเครื่องของคุณบ้าง",
+    "source": "5c61efefc095"
+  },
+  "disclosure.field.isp_risk": {
+    "text": "สิ่งนี้อาจหมายถึงอะไรต่อสัญญา ISP ของคุณ",
+    "source": "585a3c343e99"
+  },
+  "disclosure.field.sells": {
+    "text": "อะไรถูกขายจริง ๆ — แบนด์วิดท์ ดิสก์ หน่วยประมวลผล ความสนใจ?",
+    "source": "399c9dba8572"
+  },
+  "disclosure.field.third_party_traffic": {
+    "text": "มีคนแปลกหน้าส่งทราฟฟิกผ่านที่อยู่ IP ของคุณหรือไม่",
+    "source": "32134b93e8e6"
+  },
+  "disclosure.no": {
+    "text": "ไม่ใช่",
+    "source": "9390298f3fb0"
+  },
   "disclosure.no_disclosure_service": {
     "text": "บริการนี้ไม่มีข้อความเปิดเผยข้อมูล",
     "source": "033919c5a365"
+  },
+  "disclosure.summary.all_unknown": {
+    "text": "{total, plural, other {# คำถาม}}ทั้งหมดเกี่ยวกับ {name} ถูกค้นคว้าแล้วและไม่มีคำตอบเลย — ผู้ให้บริการไม่บอก ถือเป็นสาเหตุให้ระมัดระวัง ไม่ใช่เพื่อความสบายใจ",
+    "source": "6126d940a1bd"
+  },
+  "disclosure.summary.documented": {
+    "text": "{name} มีเอกสารครบถ้วนด้านล่าง",
+    "source": "dc6eee7fb27d"
+  },
+  "disclosure.summary.not_documented": {
+    "text": "{name} ยังไม่ได้รับการบันทึกไว้ นั่นไม่ได้แปลว่าปลอดภัย — แปลว่ายังไม่มีใครเขียนไว้ว่ามันทำอะไรกับเครื่องของคุณ",
+    "source": "de72192f7d3e"
+  },
+  "disclosure.summary.part.unanswered": {
+    "text": "{count, plural, other {# คำถามด้านล่างยังไม่มีคำตอบ}}",
+    "source": "7cf51a566fc2"
+  },
+  "disclosure.summary.part.unknown": {
+    "text": "{count, plural, other {# ข้อที่ผู้ให้บริการตอบไม่ได้}}",
+    "source": "fa1ea434f903"
+  },
+  "disclosure.summary.partly": {
+    "text": "{name} มีเอกสารบางส่วน: {parts}",
+    "source": "15b2ab9d0f14"
+  },
+  "disclosure.yes": {
+    "text": "ใช่",
+    "source": "8a798890fe93"
   },
   "err.captcha.cashpilot_captcha_provider_but_not": {
     "text": "CASHPILOT_CAPTCHA_PROVIDER เป็น {name} แต่ยังไม่ได้ตั้งค่า {missing} โปรดตั้งค่า{n, plural, =1 {ตัวแปรนี้} other {ตัวแปรเหล่านี้}} หรือลบ CASHPILOT_CAPTCHA_PROVIDER ออกเพื่อปิด CAPTCHA ตอนลงชื่อเข้าใช้",
