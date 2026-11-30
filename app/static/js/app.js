@@ -1580,13 +1580,17 @@ const CP = (() => {
       if (!services || services.length === 0) {
         // The deployed list only includes workers marked online. An empty list
         // can also mean we can't see the services on some workers.
-        let unreachable = workers === null ? -1 : 0;
+        let unreachable = 0;
         let lockedOut = 0;
-        for (const worker of workers || []) {
-          if (worker.locked_out || worker.enrollment === 'incomplete') {
-            lockedOut++;
-          } else if (worker.status !== 'online') {
-            unreachable++;
+        if (workers === null) {
+          unreachable = -1;
+        } else {
+          for (const worker of workers) {
+            if (worker.locked_out || worker.enrollment === 'incomplete') {
+              lockedOut++;
+            } else if (worker.status !== 'online') {
+              unreachable++;
+            }
           }
         }
         if (unreachable === 0 && lockedOut === 0) {
@@ -1602,7 +1606,7 @@ const CP = (() => {
         if (unreachable !== 0) {
           notices.push(`
           <div class="empty-state">
-            <div class="empty-state-title">${unreachable > 0 ? t('app.services.unreachable_n', { n: unreachable }) : t('app.services.unreachable_all')}</div>
+            <div class="empty-state-title">${unreachable > 0 ? t('app.services.unreachable_n', { n: escapeHtml(String(unreachable)) }) : t('app.services.unreachable_all')}</div>
             <div class="empty-state-text">${unreachable > 0 ? t('app.services.unreachable_text', { n: unreachable }) : t('app.services.unreachable_text_all')}</div>
             <a href="/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
           </div>`);
@@ -1610,7 +1614,7 @@ const CP = (() => {
         if (lockedOut > 0) {
           notices.push(`
           <div class="empty-state">
-            <div class="empty-state-title">${t('app.services.locked_out_n', { n: lockedOut })}</div>
+            <div class="empty-state-title">${t('app.services.locked_out_n', { n: escapeHtml(String(lockedOut)) })}</div>
             <div class="empty-state-text">${t('app.services.locked_out_text', { n: lockedOut })}</div>
             <a href="/fleet" class="btn btn-ghost">${t('app.services.check_fleet')}</a>
           </div>`);
