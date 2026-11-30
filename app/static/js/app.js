@@ -6365,12 +6365,18 @@ const CP = (() => {
   let updateCardWorkerId = null;
   // The worker may not recreate the dashboard on its server: it updates itself only.
   let updateCardWorkerOnly = false;
+  // Picking another worker starts a new load while the old one may still be
+  // waiting. Only the newest load may draw the card, or a slow answer from the
+  // old worker replaces the new one while the button acts on the new worker.
+  let updateCardLoadSeq = 0;
 
   async function loadUpdateCard() {
     const container = document.getElementById('update-card-container');
     if (!container) return;
+    const seq = ++updateCardLoadSeq;
     try {
       const workers = await api('/api/workers').catch(() => []);
+      if (seq !== updateCardLoadSeq) return;
       // Only Docker workers answer /api/update-info; a Desktop updates itself and a phone has no URL.
       const online = onlineDeployWorkers(workers).filter(w => !isDesktopWorker(w));
       if (!online.length) {
@@ -6379,8 +6385,10 @@ const CP = (() => {
       }
       if (!online.some(w => w.id === updateCardWorkerId)) updateCardWorkerId = online[0].id;
       const info = await api(`/api/update-info?worker_id=${updateCardWorkerId}`);
+      if (seq !== updateCardLoadSeq) return;
       renderUpdateCard(info, online);
     } catch (err) {
+      if (seq !== updateCardLoadSeq) return;
       // The card must render something honest even with the worker down — the
       // rest of the settings page is still usable.
       const detail = (err && err.message) ? err.message : '';
