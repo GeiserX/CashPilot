@@ -62,6 +62,12 @@
           <div class="detail-label">Payout Frequency</div>
           <div class="detail-value">{{ service.payment.frequency if service.payment else 'N/A' }}</div>
         </div>
+        {% if service.payout_verified %}
+        <div class="detail-item">
+          <div class="detail-label">{{ t('service_detail.payout_verified_label') }}</div>
+          <div class="detail-value">{{ t('service_detail.payout_verified_value', quarter=service.payout_verified.quarter, method=t('service_detail.payout_method.' + service.payout_verified.method)) }}</div>
+        </div>
+        {% endif %}
         <div class="detail-item">
           {# A service that also pays on a VPS (vps_ip true) prefers a home IP; it does not need one. #}
           {% set ip_preferred = service.requirements and service.requirements.residential_ip and service.requirements.vps_ip is sameas true %}

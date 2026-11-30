@@ -191,17 +191,35 @@
   //
   // A row we never queried (internal, minted, unknown, or no address) gets an
   // em dash, because there was nothing to ask.
+  // Subtle link to the CashPilot cash-out guide for crypto token balances.
+  // Anchors match CashPilot-web's /cash-out/ table row ids (#token-<lowercase>).
+  function cashOutLink(symbol) {
+    var sym = String(symbol || '').trim().toUpperCase();
+    var TOKENS = {
+      BTC: 1, ETH: 1, SOL: 1, XMR: 1, MYST: 1, STORJ: 1, KAS: 1, GRASS: 1, SC: 1,
+      RVN: 1, ERG: 1, XEL: 1, QUAI: 1, TON: 1, USDT: 1, USDC: 1, POL: 1, MATIC: 1,
+      BNB: 1, LTC: 1, DOGE: 1, BCH: 1, AVAX: 1, ARB: 1, OP: 1, ANON: 1, ANYONE: 1,
+      NODR: 1, PRL: 1, HNT: 1, IOT: 1, MOBILE: 1, PKT: 1, FIL: 1, AR: 1, GLM: 1,
+      RNDR: 1, RENDER: 1, AKT: 1, TAO: 1, ZEC: 1, DASH: 1,
+    };
+    if (!sym || !TOKENS[sym]) return '';
+    var href = 'https://cashpilot.club/cash-out/#token-' + encodeURIComponent(sym.toLowerCase());
+    return ' <a href="' + href + '" target="_blank" rel="noopener noreferrer" class="cashout-guide-link" title="'
+         + esc(t('cashout.guide_title', {token: sym})) + '">' + esc(t('cashout.guide_link')) + '</a>';
+  }
+
   function balanceCell(result) {
     if (!result) return '<span class="payout-na">&mdash;</span>';
     if (result.state === 'known') {
       var source = result.source ? ' title="' + esc(t('payouts.bal.read_from', {source: result.source})) + '"' : '';
       var confirmed = '<span class="payout-balance"' + source + '>' + esc(result.amount)
            + (result.symbol ? ' ' + esc(result.symbol) : '') + '</span>';
-      if (result.pending == null || result.pending === '0') return confirmed;
+      var guide = cashOutLink(result.symbol);
+      if (result.pending == null || result.pending === '0') return confirmed + guide;
       var pending = String(result.pending);
       var delta = pending.startsWith('-') ? '&minus;' + esc(pending.slice(1)) : '+' + esc(pending);
       return confirmed + ' <span class="payout-pending" title="' + t('payouts.bal.pending_tip') + '">'
-           + t('payouts.bal.pending', {delta: delta}) + '</span>';
+           + t('payouts.bal.pending', {delta: delta}) + '</span>' + guide;
     }
     if (result.state === 'unreachable') {
       return '<span class="payout-unchecked" title="' + esc(result.detail || '')

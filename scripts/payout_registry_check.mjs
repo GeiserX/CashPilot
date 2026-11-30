@@ -43,11 +43,11 @@ function extract(name, source = html) {
 // Evaluate the real esc/payoutAddressCell/payoutRow together, since they call
 // one another. A stub for esc() here would let escaping break while this stayed
 // green — exactly the failure these harnesses exist to catch.
-const src = [extract('esc'), extract('payoutAddressCell'), extract('balanceCell'), extract('criticalStateRow'), extract('backupBoxRow'), extract('exportForm'), extract('runsOnCell'), extract('stateCell'), extract('payoutRow')].join('\n');
+const src = [extract('esc'), extract('payoutAddressCell'), extract('cashOutLink'), extract('balanceCell'), extract('criticalStateRow'), extract('backupBoxRow'), extract('exportForm'), extract('runsOnCell'), extract('stateCell'), extract('payoutRow')].join('\n');
 // payoutRow reads the module-level _balances map, so give it an empty one --
 // the balance cell is exercised directly below.
-const {payoutAddressCell, payoutRow, balanceCell, criticalStateRow, exportForm, runsOnCell, stateCell} = new Function(
-  `const _balances = {}; ${src}; return {payoutAddressCell, payoutRow, balanceCell, criticalStateRow, exportForm, runsOnCell, stateCell};`
+const {payoutAddressCell, payoutRow, cashOutLink, balanceCell, criticalStateRow, exportForm, runsOnCell, stateCell} = new Function(
+  `const _balances = {}; ${src}; return {payoutAddressCell, payoutRow, cashOutLink, balanceCell, criticalStateRow, exportForm, runsOnCell, stateCell};`
 )();
 
 let failures = 0;

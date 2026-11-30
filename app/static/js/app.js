@@ -2504,6 +2504,7 @@ const CP = (() => {
     } else if (svc.collector_needs_setup) {
       disconnectedLabel = `<div title="${t('app.row.not_tracked_title')}" class="cell-sub">${t('app.row.not_tracked')}${_isOwner ? ` <button class="btn btn-link" data-action="openCredentialModal" data-stop="1" data-a1="${escapeHtml(svc.slug)}">${t('app.row.set_up')}</button>` : ''}</div>`;
     }
+    const cashOutHtml = cashOutGuideLink(currency);
     let balanceHtml;
     if (!balanceKnown) {
       // Never read. An em dash, not a number — the user must be able to tell
@@ -2515,11 +2516,11 @@ const CP = (() => {
     } else if (nativeLabel && formatCurrency(displayBalance, currency).includes(currency)) {
       // No price for this unit, so the "converted" figure already IS the
       // native one. Printing it twice read as two different numbers.
-      balanceHtml = `${formatCurrency(displayBalance, currency)}<div class="cell-sub">${t('app.row.no_price')}</div>${bonusLabel}${disconnectedLabel}`;
+      balanceHtml = `${formatCurrency(displayBalance, currency)}<div class="cell-sub">${t('app.row.no_price')}${cashOutHtml}</div>${bonusLabel}${disconnectedLabel}`;
     } else if (nativeLabel) {
-      balanceHtml = `${formatCurrency(displayBalance, currency)}<div class="cell-sub">${nativeLabel}</div>${bonusLabel}${disconnectedLabel}`;
+      balanceHtml = `${formatCurrency(displayBalance, currency)}<div class="cell-sub">${nativeLabel}${cashOutHtml}</div>${bonusLabel}${disconnectedLabel}`;
     } else {
-      balanceHtml = `${formatCurrency(displayBalance, currency)}${bonusLabel}${disconnectedLabel}`;
+      balanceHtml = `${formatCurrency(displayBalance, currency)}${cashOutHtml}${bonusLabel}${disconnectedLabel}`;
     }
 
     // CPU/Memory — skip for external; show avg for multi-instance
@@ -6788,6 +6789,23 @@ const CP = (() => {
       const text = displayAmount.toFixed(fractionDigits);
       return (whole ? text.replace(/\.00$/, '') : text) + ' ' + currency;
     }
+  }
+
+  // Crypto token symbols that have (or map onto) CashPilot's cash-out guide.
+  // Anchors match CashPilot-web's /cash-out/ row ids (#token-<lowercase>).
+  const CASHOUT_TOKENS = new Set([
+    'BTC', 'ETH', 'SOL', 'XMR', 'MYST', 'STORJ', 'KAS', 'GRASS', 'SC',
+    'RVN', 'ERG', 'XEL', 'QUAI', 'TON', 'USDT', 'USDC', 'POL', 'MATIC',
+    'BNB', 'LTC', 'DOGE', 'BCH', 'AVAX', 'ARB', 'OP', 'ANON', 'ANYONE',
+    'NODR', 'PRL', 'HNT', 'IOT', 'MOBILE', 'PKT', 'FIL', 'AR', 'GLM',
+    'RNDR', 'RENDER', 'AKT', 'TAO', 'ZEC', 'DASH',
+  ]);
+
+  function cashOutGuideLink(currency) {
+    const sym = String(currency || '').trim().toUpperCase();
+    if (!sym || !CASHOUT_TOKENS.has(sym)) return '';
+    const href = `https://cashpilot.club/cash-out/#token-${encodeURIComponent(sym.toLowerCase())}`;
+    return ` <a href="${href}" target="_blank" rel="noopener noreferrer" data-stop="1" class="cashout-guide-link" title="${escapeHtml(t('cashout.guide_title', { token: sym }))}">${escapeHtml(t('cashout.guide_link'))}</a>`;
   }
 
   function formatNative(val, currency) {

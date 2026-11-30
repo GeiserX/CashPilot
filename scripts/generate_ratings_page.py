@@ -109,6 +109,9 @@ def _provider(svc: dict, r: dict) -> list[str]:
         f"Setup guide: [{svc['name']}](guides/{svc['slug']}.md).",
         "",
     ]
+    pv = svc.get("payout_verified")
+    if isinstance(pv, dict) and pv.get("quarter") and pv.get("method"):
+        out += [f"**Last confirmed payout:** {pv['quarter']} ({pv['method']}).", ""]
     for cap in r["caps"]:
         out += [f"- Capped at {cap['max_grade']}: {_cell(cap['reason'])}"]
     if r["caps"]:

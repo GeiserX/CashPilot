@@ -1,0 +1,37 @@
+name: Referral & Terms Watch
+
+# Weekly check of provider referral signup links and terms-of-service URLs.
+# Reports removals and changes to the workflow summary without failing on
+# transient rate-limits or bot guards.
+
+on:
+  schedule:
+    - cron: "23 7 * * 2" # Tuesdays, 07:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: referral-terms-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.15"
+
+      - name: Install dependencies
+        run: pip install httpx pyyaml
+
+      - name: Check referral and terms URLs
+        run: |
+          python scripts/check_referral_terms.py --output report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
