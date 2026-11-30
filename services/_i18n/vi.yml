@@ -2383,6 +2383,9 @@ swarm-bee.docker.env.BEE_API_ADDR.label:
 swarm-bee.docker.env.BEE_NAT_ADDR.label:
   text: "Địa chỉ NAT công khai (tùy chọn)"
   source: "afefefcbc758"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.label:
+  text: "Địa chỉ ví rút tiền"
+  source: "ed3ed277d36f"
 swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
   text: "URL RPC HTTPS hoặc WSS cho Gnosis Chain (nút Gnosis của bạn hoặc một nhà cung cấp RPC). Bắt buộc cho stake và ưu đãi lưu trữ."
   source: "233b926182a9"
@@ -2407,6 +2410,9 @@ swarm-bee.docker.env.BEE_API_ADDR.description:
 swarm-bee.docker.env.BEE_NAT_ADDR.description:
   text: "IP:1634 công khai tùy chọn nếu router của bạn không hỗ trợ tự động phát hiện NAT."
   source: "f18cb2f332bb"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.description:
+  text: "Ví Gnosis Chain của bạn (0x...) có thể nhận xBZZ và xDAI từ node. Bee từ chối mọi lệnh rút đến địa chỉ không có trong danh sách này. Phân tách nhiều địa chỉ bằng dấu cách. Thay đổi có hiệu lực khi triển khai lại; volume keystore vẫn được giữ."
+  source: "cc1c71635563"
 swarm-bee.docker.setup:
   text: "Sau khi triển khai, đọc địa chỉ Gnosis Chain của nút trong nhật ký khởi động hoặc API cục bộ (http://127.0.0.1:1633/addresses qua đường hầm SSH), nạp vào đó ít nhất 10 xBZZ (stake không hoàn lại) và một ít xDAI làm gas, rồi gửi stake qua API Bee cục bộ."
   source: "260f392e0062"

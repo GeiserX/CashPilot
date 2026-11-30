@@ -75,6 +75,17 @@ docker:
       secret: false
       default: ""
       description: "Optional public IP:1634 if your router does not support automatic NAT discovery."
+    - key: BEE_WITHDRAWAL_ADDRESSES_WHITELIST
+      label: "Withdrawal wallet address"
+      required: false
+      secret: false
+      default: ""
+      pattern: '0x[0-9a-fA-F]{40}( 0x[0-9a-fA-F]{40})*'
+      description: >-
+        Your Gnosis Chain wallet (0x...) that may receive xBZZ and xDAI from the
+        node. Bee refuses a withdrawal to any address not listed here. Separate
+        several addresses with spaces. A change takes effect on redeploy; the
+        keystore volume stays.
   ports:
     # Local HTTP API: binds to loopback only because it can trigger stakes and withdrawals.
     - "127.0.0.1:1633:1633"

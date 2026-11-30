@@ -2383,6 +2383,9 @@ swarm-bee.docker.env.BEE_API_ADDR.label:
 swarm-bee.docker.env.BEE_NAT_ADDR.label:
   text: "Openbaar NAT-adres (optioneel)"
   source: "afefefcbc758"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.label:
+  text: "Walletadres voor opnames"
+  source: "ed3ed277d36f"
 swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
   text: "HTTPS- of WSS-RPC-URL voor Gnosis Chain (je eigen Gnosis-node of een RPC-aanbieder). Nodig voor de stake en de opslagbeloningen."
   source: "233b926182a9"
@@ -2407,6 +2410,9 @@ swarm-bee.docker.env.BEE_API_ADDR.description:
 swarm-bee.docker.env.BEE_NAT_ADDR.description:
   text: "Optioneel openbaar IP:1634 als je router geen automatische NAT-detectie ondersteunt."
   source: "f18cb2f332bb"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.description:
+  text: "Je Gnosis Chain-wallet (0x...) die xBZZ en xDAI van de node mag ontvangen. Bee weigert elke opname naar een adres dat hier niet staat. Scheid meerdere adressen met spaties. Een wijziging werkt bij opnieuw deployen; het keystore-volume blijft behouden."
+  source: "cc1c71635563"
 swarm-bee.docker.setup:
   text: "Lees na het uitrollen het Gnosis Chain-adres van de node uit de opstartlogboeken of de lokale API (http://127.0.0.1:1633/addresses via een SSH-tunnel), stort er minstens 10 xBZZ (niet-terugbetaalbare stake) en een beetje xDAI voor gas op, en dien de stake daarna in via de lokale Bee-API."
   source: "260f392e0062"

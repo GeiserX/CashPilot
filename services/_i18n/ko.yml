@@ -2383,6 +2383,9 @@ swarm-bee.docker.env.BEE_API_ADDR.label:
 swarm-bee.docker.env.BEE_NAT_ADDR.label:
   text: "공인 NAT 주소(선택)"
   source: "afefefcbc758"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.label:
+  text: "출금 지갑 주소"
+  source: "ed3ed277d36f"
 swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
   text: "Gnosis Chain용 HTTPS 또는 WSS RPC URL(직접 운영하는 Gnosis 노드 또는 RPC 제공업체). 스테이크와 스토리지 인센티브에 필요합니다."
   source: "233b926182a9"
@@ -2407,6 +2410,9 @@ swarm-bee.docker.env.BEE_API_ADDR.description:
 swarm-bee.docker.env.BEE_NAT_ADDR.description:
   text: "라우터가 자동 NAT 탐색을 지원하지 않을 때 사용하는 선택적 공인 IP:1634입니다."
   source: "f18cb2f332bb"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.description:
+  text: "노드에서 xBZZ와 xDAI를 받을 수 있는 Gnosis Chain 지갑(0x...)입니다. Bee는 여기에 없는 주소로의 출금을 거부합니다. 여러 주소는 공백으로 구분하세요. 변경 사항은 재배포 시 적용되며 keystore 볼륨은 그대로 유지됩니다."
+  source: "cc1c71635563"
 swarm-bee.docker.setup:
   text: "배포 후 시작 로그나 로컬 API(SSH 터널을 통한 http://127.0.0.1:1633/addresses)에서 노드의 Gnosis Chain 주소를 확인하고, 최소 10 xBZZ(환불 불가 스테이크)와 가스비용 xDAI 약간을 입금한 다음 로컬 Bee API로 스테이크를 제출하십시오."
   source: "260f392e0062"

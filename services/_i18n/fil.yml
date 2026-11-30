@@ -2383,6 +2383,9 @@ swarm-bee.docker.env.BEE_API_ADDR.label:
 swarm-bee.docker.env.BEE_NAT_ADDR.label:
   text: "Pampublikong NAT address (opsyonal)"
   source: "afefefcbc758"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.label:
+  text: "Address ng wallet para sa withdrawal"
+  source: "ed3ed277d36f"
 swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
   text: "HTTPS o WSS RPC URL para sa Gnosis Chain (sarili mong Gnosis node o isang RPC provider). Kailangan para sa staking at storage incentives."
   source: "233b926182a9"
@@ -2407,6 +2410,9 @@ swarm-bee.docker.env.BEE_API_ADDR.description:
 swarm-bee.docker.env.BEE_NAT_ADDR.description:
   text: "Opsyonal na pampublikong IP:1634 kung hindi sinusuportahan ng router mo ang automatic NAT discovery."
   source: "f18cb2f332bb"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.description:
+  text: "Ang iyong Gnosis Chain wallet (0x...) na puwedeng tumanggap ng xBZZ at xDAI mula sa node. Tinatanggihan ng Bee ang withdrawal sa anumang address na wala rito. Paghiwalayin ng espasyo ang maraming address. Magkakabisa ang pagbabago sa redeploy; mananatili ang keystore volume."
+  source: "cc1c71635563"
 swarm-bee.docker.setup:
   text: "Pagkatapos i-deploy, basahin ang Gnosis Chain address ng node sa startup logs nito o sa lokal na API (http://127.0.0.1:1633/addresses sa SSH tunnel), lagyan ito ng hindi bababa sa 10 xBZZ (stake na hindi na maibabalik) at kaunting xDAI para sa gas, saka ipasa ang stake gamit ang lokal na Bee API."
   source: "260f392e0062"

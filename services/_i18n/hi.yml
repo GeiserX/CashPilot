@@ -2383,6 +2383,9 @@ swarm-bee.docker.env.BEE_API_ADDR.label:
 swarm-bee.docker.env.BEE_NAT_ADDR.label:
   text: "सार्वजनिक NAT पता (वैकल्पिक)"
   source: "afefefcbc758"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.label:
+  text: "निकासी वॉलेट पता"
+  source: "ed3ed277d36f"
 swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
   text: "Gnosis Chain के लिए HTTPS या WSS RPC URL (आपका अपना Gnosis नोड या कोई RPC प्रदाता)। स्टेकिंग और स्टोरेज इंसेंटिव के लिए ज़रूरी।"
   source: "233b926182a9"
@@ -2407,6 +2410,9 @@ swarm-bee.docker.env.BEE_API_ADDR.description:
 swarm-bee.docker.env.BEE_NAT_ADDR.description:
   text: "अगर आपका राउटर स्वचालित NAT खोज नहीं करता, तो वैकल्पिक सार्वजनिक IP:1634।"
   source: "f18cb2f332bb"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.description:
+  text: "आपका Gnosis Chain वॉलेट (0x...) जो नोड से xBZZ और xDAI प्राप्त कर सकता है। Bee यहाँ सूचीबद्ध न किए गए किसी भी पते पर निकासी को अस्वीकार करता है। कई पतों को स्पेस से अलग करें। बदलाव दोबारा डिप्लॉय करने पर लागू होता है; keystore वॉल्यूम बना रहता है।"
+  source: "cc1c71635563"
 swarm-bee.docker.setup:
   text: "डिप्लॉय करने के बाद नोड का Gnosis Chain पता उसके स्टार्टअप लॉग या लोकल API (SSH टनल से http://127.0.0.1:1633/addresses) से पढ़ें, उसमें कम से कम 10 xBZZ (वापस न मिलने वाला स्टेक) और गैस के लिए थोड़ा xDAI डालें, फिर लोकल Bee API से स्टेक भेजें।"
   source: "260f392e0062"

@@ -2383,6 +2383,9 @@ swarm-bee.docker.env.BEE_API_ADDR.label:
 swarm-bee.docker.env.BEE_NAT_ADDR.label:
   text: "Alamat NAT publik (opsional)"
   source: "afefefcbc758"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.label:
+  text: "Alamat dompet penarikan"
+  source: "ed3ed277d36f"
 swarm-bee.docker.env.BEE_BLOCKCHAIN_RPC_ENDPOINT.description:
   text: "URL RPC HTTPS atau WSS untuk Gnosis Chain (node Gnosis Anda sendiri atau penyedia RPC). Diperlukan untuk stake dan insentif penyimpanan."
   source: "233b926182a9"
@@ -2407,6 +2410,9 @@ swarm-bee.docker.env.BEE_API_ADDR.description:
 swarm-bee.docker.env.BEE_NAT_ADDR.description:
   text: "IP:1634 publik opsional jika router Anda tidak mendukung penemuan NAT otomatis."
   source: "f18cb2f332bb"
+swarm-bee.docker.env.BEE_WITHDRAWAL_ADDRESSES_WHITELIST.description:
+  text: "Dompet Gnosis Chain Anda (0x...) yang boleh menerima xBZZ dan xDAI dari node. Bee menolak penarikan ke alamat yang tidak tercantum di sini. Pisahkan beberapa alamat dengan spasi. Perubahan berlaku saat deploy ulang; volume keystore tetap ada."
+  source: "cc1c71635563"
 swarm-bee.docker.setup:
   text: "Setelah menerapkan, baca alamat Gnosis Chain node dari log saat mulai atau dari API lokal (http://127.0.0.1:1633/addresses lewat tunnel SSH), isi dengan minimal 10 xBZZ (stake yang tidak dapat dikembalikan) dan sedikit xDAI untuk gas, lalu kirim stake lewat API Bee lokal."
   source: "260f392e0062"

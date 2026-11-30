@@ -83,6 +83,9 @@ In CashPilot, open **Catalog**, select **Storage**, and add **Swarm (Bee)**:
   `BEE_STORAGE_INCENTIVES_ENABLE` set to `true` for a staking full node.
 - Optionally set **Public NAT address (`BEE_NAT_ADDR`)** to `YOUR_IP:1634` if
   your router does not support automatic NAT discovery.
+- Set **Withdrawal wallet address (`BEE_WITHDRAWAL_ADDRESSES_WHITELIST`)** to
+  your own Gnosis Chain wallet. Bee withdraws only to the addresses listed
+  here; you can also add it later and redeploy.
 
 Deploy the service. CashPilot pins the official multi-arch image
 `ethersphere/bee:2.8.3-slim` by SHA-256 digest and marks `/home/bee/.bee` as a
@@ -116,6 +119,15 @@ ssh -L 1633:127.0.0.1:1633 you@your-server
    ```bash
    curl -s http://127.0.0.1:1633/stake
    curl -s http://127.0.0.1:1633/wallet
+   ```
+
+5. To withdraw, set **Withdrawal wallet address** to your own Gnosis Chain
+   wallet and redeploy. Bee refuses a withdrawal to any address not on that
+   list. Then withdraw xBZZ (amount in PLUR), or xDAI with `NativeToken`
+   (amount in wei):
+
+   ```bash
+   curl -X POST "http://127.0.0.1:1633/wallet/withdraw/BZZ?address=<your wallet>&amount=<PLUR>"
    ```
 
 ## Important Notes
