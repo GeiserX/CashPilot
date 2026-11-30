@@ -168,6 +168,7 @@ jobs:
       - name: Publish the version alias
         env:
           DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          PUBLISHED: ${{ needs.image.outputs.published }}
         run: |
           if images/xmrig/registry-manifest.sh "$REPO" "$VERSION" >/dev/null; then
             docker pull --platform linux/amd64 "$REPO:$VERSION"
@@ -186,8 +187,10 @@ jobs:
             status=$?
             if [ "$status" != 44 ]; then exit "$status"; fi
           fi
+          # The saved digest is the revision tag only when this run published
+          # that tag. Otherwise another run did: follow the tag it published.
           ref="$REPO:$TAG"
-          if [[ -n "$DIGEST" ]]; then ref="$REPO@$DIGEST"; fi
+          if [[ -n "$DIGEST" && "$PUBLISHED" == false ]]; then ref="$REPO@$DIGEST"; fi
           docker buildx imagetools create --tag "$REPO:$VERSION" "$ref"
       - name: Check whether the README still matches main
         id: description

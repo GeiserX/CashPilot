@@ -234,3 +234,71 @@ def test_earnapp_still_repairs_a_version_alias_left_behind():
     assert repair["if"] == "needs.image.outputs.published == 'true'"
     assert "git ls-remote origin refs/heads/main" in repair["run"]
     assert 'imagetools create -t "$REPO:$VERSION" "$REPO:$TAG"' in repair["run"]
+
+
+ALIAS_STEPS = (
+    ("krig-image", "publish", "Publish the version alias"),
+    ("srbminer-multi-image", "publish", "Publish the version alias"),
+    ("xmrig-image", "manifest", "Point the version alias at the newest published revision"),
+)
+
+
+@pytest.mark.parametrize(("workflow", "job", "name"), ALIAS_STEPS)
+@pytest.mark.parametrize(("published", "expected"), [("false", f"r@{A}"), ("true", "r:1.0-r2")])
+def test_the_version_alias_follows_the_revision_tag_another_run_published(
+    tmp_path, workflow, job, name, published, expected
+):
+    """A restored receipt is this run's digest; the revision tag is only that digest if this run published it."""
+    step = next(s for s in _jobs(workflow)[job]["steps"] if s.get("name") == name)
+    assert step["env"]["PUBLISHED"].startswith("${{ needs.") and "outputs.published" in step["env"]["PUBLISHED"]
+    manifest = tmp_path / "images/xmrig/registry-manifest.sh"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("#!/bin/sh\nexit 44\n")  # the version alias does not exist yet
+    manifest.chmod(0o755)
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "docker").write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\n')
+    (bin_dir / "docker").chmod(0o755)
+    calls = tmp_path / "calls"
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "CALLS": str(calls),
+        "REPO": "r",
+        "TAG": "1.0-r2",
+        "VERSION": "1.0",
+        "REVISION": "2",
+        "DIGEST": A,
+        "PUBLISHED": published,
+    }
+    subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=tmp_path, env=env, check=True)
+    assert calls.read_text().split()[-1] == expected
+
+
+def test_cosign_is_new_enough_to_tell_a_signature_from_a_provenance_attestation():
+    """Before 3.1.6, cosign verify accepted any bundle from the signing identity, the provenance included.
+
+    Then a retry whose `cosign sign` had failed after the attestation succeeded
+    would plan no signing and pass verification with no signature at all.
+    """
+    steps = yaml.safe_load(SIGN.read_text())["runs"]["steps"]
+    installer = next(s for s in steps if s.get("uses", "").startswith("sigstore/cosign-installer@"))
+    release = installer.get("with", {}).get("cosign-release", "")
+    match = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", release)
+    assert match, f"pin an exact cosign release, not {release!r}"
+    assert tuple(map(int, match.groups())) >= (3, 1, 6)
+
+
+def test_security_md_checks_one_digest_with_both_tools():
+    """A tag resolved twice can name two images: each tool would pass a different one."""
+    text = (ROOT / "SECURITY.md").read_text(encoding="utf-8")
+    section = text[text.index("## Verify an image") :]
+    section = section[: section.index("\n## ", 1)]
+    blocks = re.findall(r"```sh\n(.*?)```", section, re.S)
+    resolve, cosign, gh = blocks[:3]
+    assert "digest=$(" in resolve and "{{.Manifest.Digest}}" in resolve
+    assert '"drumsergio/cashpilot@$digest"' in cosign
+    assert '"oci://index.docker.io/drumsergio/cashpilot@$digest"' in gh
+    assert "--signer-workflow GeiserX/CashPilot/.github/workflows/build.yml" in gh
+    assert "docker login" in section
+    assert ":3" not in cosign + gh

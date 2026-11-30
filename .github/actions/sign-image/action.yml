@@ -14,6 +14,11 @@ runs:
   using: composite
   steps:
     - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      with:
+        # 3.1.6 is the first cosign that requires the cosign signing predicate.
+        # Older ones accept the provenance attestation as a signature, so a
+        # retry could skip a failed `cosign sign` and still verify.
+        cosign-release: v3.1.6
     - id: plan
       shell: bash
       env:

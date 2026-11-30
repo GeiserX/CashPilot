@@ -169,25 +169,32 @@ The reasoning in full is in [Direction and Roadmap](https://geiserx.github.io/Ca
 
 Every image release after v3.3.0 is signed with Sigstore. No key exists: a short-lived certificate names the GitHub workflow that built the image. Each image also carries a build provenance attestation. The CashPilot images also carry an SBOM (a list of the packages in the image). Check an image before you run it.
 
+Resolve the tag to its digest once, then check that one digest with both tools. A tag can move between two commands; a digest cannot.
+
+```sh
+digest=$(docker buildx imagetools inspect drumsergio/cashpilot:3 --format '{{.Manifest.Digest}}')
+```
+
 Check the signature with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/):
 
 ```sh
-cosign verify drumsergio/cashpilot:3 \
+cosign verify "drumsergio/cashpilot@$digest" \
   --certificate-identity https://github.com/GeiserX/CashPilot/.github/workflows/build.yml@refs/heads/main \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
 
-Check the provenance with the [GitHub CLI](https://cli.github.com/):
+Check the provenance with the [GitHub CLI](https://cli.github.com/). It reads the image from Docker Hub, so sign in there first (`docker login`):
 
 ```sh
-gh attestation verify oci://index.docker.io/drumsergio/cashpilot:3 -R GeiserX/CashPilot
+gh attestation verify "oci://index.docker.io/drumsergio/cashpilot@$digest" -R GeiserX/CashPilot \
+  --signer-workflow GeiserX/CashPilot/.github/workflows/build.yml
 ```
 
 Both commands exit with an error when the image was not built by this repository's workflow. Pin the digest that passed in your compose file (`drumsergio/cashpilot@sha256:...`), so the image you run is the image you checked.
 
-The same commands work for every image this repository publishes. Use the workflow file that builds the image in the identity:
+The same commands work for every image this repository publishes. Use a tag that the image publishes: only `drumsergio/cashpilot` and `drumsergio/cashpilot-worker` have the `:3` tag, and the others have exact version tags (the image's Docker Hub page lists them). Use the workflow file that builds the image in both `--certificate-identity` and `--signer-workflow`:
 
-| Image | Workflow in `--certificate-identity` |
+| Image | Workflow in `--certificate-identity` and `--signer-workflow` |
 |---|---|
 | `drumsergio/cashpilot`, `drumsergio/cashpilot-worker`, `drumsergio/cashpilot-tunnel` | `build.yml` |
 | `drumsergio/cashpilot-xmrig` | `xmrig-image.yml` |

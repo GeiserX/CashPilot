@@ -223,6 +223,18 @@ class TestTheShippedWorkflowsParse:
         assert (use.repo, use.ref) == ("foo/bar", "v1")
         assert not _SHA_RE.match(use.ref)
 
+    def test_a_nested_composite_action_is_read(self, tmp_path):
+        """`uses: ./.github/actions/group/x` is a valid local action, so its pins are audited too."""
+        for rel in ("x/action.yml", "group/y/action.yaml"):
+            action = tmp_path / rel
+            action.parent.mkdir(parents=True)
+            action.write_text("runs:\n  using: composite\n  steps:\n    - uses: foo/bar@v1\n")
+        uses = pins.parse_actions(tmp_path)
+        assert sorted(pathlib.Path(use.file).relative_to(tmp_path).as_posix() for use in uses) == [
+            "group/y/action.yaml",
+            "x/action.yml",
+        ]
+
 
 class TestAHalfCheckedPinIsNotVerified:
     """CodeRabbit's catch: the ref resolved, its version claim did not.
