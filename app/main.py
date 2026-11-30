@@ -1355,7 +1355,12 @@ async def _traffic_stall_check(workers: list[dict[str, Any]], statuses: list[dic
             logger.info("%s carries traffic again, stopped or is gone; cleared its stall alert", subject)
 
         for subject, (title, message) in alerting.items():
-            _stall_bell[subject] = {"kind": "stall", "platform": subject.rpartition("@")[0], "error": message}
+            _stall_bell[subject] = {
+                "kind": "stall",
+                "platform": subject.rpartition("@")[0],
+                "error": message,
+                "focus_target": subject,
+            }
             if alert_id := await database.record_alert("stall", subject, message, cooldown_hours=_STALL_COOLDOWN_HOURS):
                 _spawn(_push_alert("stall", subject, title, message, alert_id))
         _collector_alerts = [a for a in _collector_alerts if a.get("kind") != "stall"]
