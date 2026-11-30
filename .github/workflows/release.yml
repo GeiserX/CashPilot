@@ -26,9 +26,8 @@ permissions:
   contents: read
 
 jobs:
-  # Is there anything to release? The files a release is built from, compared
-  # with the last tag. On a day with no such change the run ends here, green,
-  # without running the suite.
+  # Is there a draft to finish, or have any release inputs changed since the
+  # last tag? With neither, the run ends here without running the suite.
   pending:
     name: Anything to release
     runs-on: ubuntu-latest
@@ -37,6 +36,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     outputs:
       any: ${{ steps.diff.outputs.any }}
+      resume_tag: ${{ steps.diff.outputs.resume_tag }}
     env:
       # What a release is built from, as the push trigger's path filter listed
       # it. A file outside this list never causes a release: CHANGELOG.md, the
@@ -59,14 +59,38 @@ jobs:
           fetch-tags: true
       - name: Compare main with the last release
         id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if ! [ "$GITHUB_REF" = refs/heads/main ]; then
             echo "any=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Release tags only: a pre-release tag such as v3.0.0-rc.1 is not the
-          # last release.
-          LAST_TAG=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          # A full re-run can finish publishing the original checkout's tag.
+          HEAD_TAG=$(git tag -l 'v*.*.*' --points-at HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          if [ -n "$HEAD_TAG" ]; then
+            if (( GITHUB_RUN_ATTEMPT > 1 )); then
+              release=$(.github/scripts/release-assets.sh find "$HEAD_TAG")
+              if jq -e '. == null or .draft' <<< "$release" >/dev/null; then
+                echo "Resuming publication of $HEAD_TAG."
+                echo "any=true" >> "$GITHUB_OUTPUT"
+                echo "resume_tag=$HEAD_TAG" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            echo "Commit already tagged as $HEAD_TAG."
+            echo "any=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          RELEASED_TAG=$(git tag -l 'v*.*.*' --contains HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          if [ -n "$RELEASED_TAG" ]; then
+            echo "Checkout is already included in $RELEASED_TAG."
+            echo "any=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Compare with the last stable release in this checkout's history.
+          LAST_TAG=$(git tag -l 'v*.*.*' --merged HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
           if [ -z "$LAST_TAG" ]; then
             echo "No release yet: everything is pending."
             echo "any=true" >> "$GITHUB_OUTPUT"
@@ -87,7 +111,9 @@ jobs:
 
   ci:
     needs: pending
-    if: needs.pending.outputs.any == 'true'
+    # The tag was pushed after the suite and image build passed. A full
+    # re-run checks the exact image tags in publish before resuming.
+    if: needs.pending.outputs.any == 'true' && !needs.pending.outputs.resume_tag
     name: Verify CI passes
     runs-on: ubuntu-latest
     # Same backstop as test.yml: a hung test once held a runner for six hours.
@@ -174,13 +200,13 @@ jobs:
           # workflow_dispatch run) detected "nothing to build", skipped the
           # version step, and silently produced no tag and no image while the
           # run still reported success.
-          LAST_TAG=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          LAST_TAG=$(git tag -l 'v*.*.*' --merged HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
           if [ -n "$LAST_TAG" ]; then
             CHANGED=$(git diff --name-only "$LAST_TAG"..HEAD 2>/dev/null || echo "")
             echo "Comparing $LAST_TAG..HEAD"
           else
-            CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")
-            echo "No previous tag; comparing HEAD~1..HEAD"
+            CHANGED=$(git ls-tree -r --name-only HEAD)
+            echo "No previous stable release in this checkout; checking all tracked files"
           fi
           echo "Changed files: $CHANGED"
 
@@ -280,6 +306,12 @@ jobs:
         id: version
         if: steps.changes.outputs.ui == 'true' || steps.changes.outputs.worker == 'true'
         run: |
+          RELEASED_TAG=$(git tag -l 'v*.*.*' --contains HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          if [ -n "$RELEASED_TAG" ]; then
+            echo "Checkout is already included in $RELEASED_TAG. Skipping version allocation."
+            exit 0
+          fi
+          # Version numbers are shared across branches.
           LATEST=$(git tag -l 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
           if [ -z "$LATEST" ]; then
             LATEST="v0.0.0"
@@ -291,14 +323,11 @@ jobs:
           MINOR=$(echo "$VERSION" | cut -d. -f2)
           PATCH=$(echo "$VERSION" | cut -d. -f3)
 
-          # Choose the bump from conventional-commit markers in the commits since
-          # the last tag: a "BREAKING CHANGE" footer or a "type!:" subject -> major;
+          # Choose the bump from conventional-commit markers since the last release
+          # in this checkout's history: a "BREAKING CHANGE" footer or a "type!:" subject -> major;
           # a "feat:" -> minor; otherwise patch. Still fully automated — no manual tags.
-          if [ "$LATEST" = "v0.0.0" ]; then
-            RANGE="HEAD"
-          else
-            RANGE="${LATEST}..HEAD"
-          fi
+          BASE_TAG=$(git tag -l 'v*.*.*' --merged HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1 || true)
+          RANGE="${BASE_TAG:+$BASE_TAG..}HEAD"
           LOG=$(git log --format='%s%n%b' "$RANGE")
           if echo "$LOG" | grep -qE '^BREAKING CHANGE:|^[a-z]+(\([^)]*\))?!:'; then
             MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0
@@ -374,10 +403,15 @@ jobs:
   # partial failure works rather than erroring on a tag it created itself.
   # (CashPilot-85s)
   publish:
-    needs: [release, build]
-    if: needs.release.outputs.new_tag
+    needs: [pending, release, build]
+    if: >-
+      ${{ !cancelled() && needs.pending.result == 'success' &&
+          ((needs.build.result == 'success' && needs.release.outputs.new_tag) ||
+           (needs.build.result == 'skipped' && needs.pending.outputs.resume_tag)) }}
     name: Tag and announce
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release.outputs.new_tag || needs.pending.outputs.resume_tag }}
     # RELEASE_DEPLOY_KEY lives in this environment, not in the repository's
     # secrets, and the environment admits only main. A workflow pushed on any
     # other branch, by anyone with write access, cannot read the key.
@@ -386,11 +420,29 @@ jobs:
       # The GitHub Release. The tag and the commit to main are pushed with the
       # deploy key (see the tag step and the last step), not with this token.
       contents: write
+      # Keyless signing of the attestation for the release assets.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           fetch-tags: true
+
+      # A failed-job re-run retains the successful build result. A full
+      # re-run checks the same immutable version tags that promotion reads back.
+      - name: Verify the recovered version's images
+        id: recovery-images
+        if: needs.build.result == 'skipped'
+        run: |
+          for image in cashpilot cashpilot-worker cashpilot-tunnel; do
+            ref="drumsergio/$image:${TAG#v}"
+            if ! digest=$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}') ||
+                [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Could not verify the promoted image $ref"
+              exit 1
+            fi
+          done
 
       # The tag goes out with the deploy key, not GITHUB_TOKEN. GitHub refuses
       # a ref that GITHUB_TOKEN creates on a commit whose .github/workflows/
@@ -406,19 +458,29 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="${{ needs.release.outputs.new_tag }}"
+          checkout=$(git rev-parse HEAD)
+          if remote_commit=$(.github/scripts/release-assets.sh remote-tag "$TAG"); then
+            if [ "$remote_commit" != "$checkout" ]; then
+              echo "::error::Remote tag $TAG points to $remote_commit, expected $checkout"
+              exit 1
+            fi
+            echo "Tag $TAG is already on the remote at $checkout."
+            exit 0
+          else
+            status=$?
+            # ls-remote exits 2 when the ref is absent.
+            if [ "$status" != 2 ]; then exit "$status"; fi
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          # Idempotent: a re-run after a failed build must not die on the tag it
-          # pushed the first time round.
-          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-            echo "Tag $TAG already exists locally; not recreating it."
+          # An asset upload retry can reuse the tag from the first attempt.
+          if local_commit=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}"); then
+            if [ "$local_commit" != "$checkout" ]; then
+              echo "::error::Local tag $TAG points to $local_commit, expected $checkout"
+              exit 1
+            fi
           else
-            git tag -a "$TAG" -m "Release $TAG"
-          fi
-          if git ls-remote --exit-code --tags origin "$TAG" >/dev/null 2>&1; then
-            echo "Tag $TAG is already on the remote."
-            exit 0
+            git tag -a "$TAG" -m "Release $TAG" "$checkout"
           fi
           if [ -z "$DEPLOY_KEY" ]; then
             echo "::warning::secret RELEASE_DEPLOY_KEY is not set; pushing $TAG with GITHUB_TOKEN, which GitHub refuses when main's workflows changed during the build"
@@ -432,9 +494,10 @@ jobs:
           GIT_SSH_COMMAND="ssh -i $key -o IdentitiesOnly=yes -o UserKnownHostsFile=$hosts -o StrictHostKeyChecking=yes" \
             git push "git@github.com:${GITHUB_REPOSITORY}.git" "refs/tags/$TAG"
 
-      # Announced as soon as the tag exists: the images were built and pushed
-      # before this job started, so nothing below can leave a version announced
-      # without them.
+      # The tag and images are available before the release is announced.
+      # The draft becomes public after its downloaded assets verify.
+      # If an asset upload fails, use "Re-run all jobs" or "Re-run failed jobs"
+      # to finish the interrupted release. A re-run can create a missing draft.
       #
       # The generated notes list PR titles only, so a release that needs a
       # manual step would not say so. The action puts `body` first and the
@@ -447,8 +510,6 @@ jobs:
       # the top of the file (scripts/release_upgrade_link.py).
       - name: Release notes header
         id: notes
-        env:
-          TAG: ${{ needs.release.outputs.new_tag }}
         # Assign first: inside echo's argument a failed script would not stop the
         # step, and the release would go out with no UPGRADING.md line.
         run: |
@@ -456,34 +517,52 @@ jobs:
           [ -n "$line" ]
           echo "body=$line" >> "$GITHUB_OUTPUT"
 
-      - name: Check if this is the highest stable GitHub release
-        id: latest
+      - name: Check whether a release already exists
+        id: release-state
         env:
-          TAG: ${{ needs.release.outputs.new_tag }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq -r '
-            .[] | select(.draft == false and .prerelease == false) | .tag_name
-            | select(test("^v(0|[1-9][0-9]*)(\\.(0|[1-9][0-9]*)){2}$"))')
-          newest=$(printf '%s\n' "$TAG" "$published" | sort -V | tail -n 1)
-          make_latest=false
-          if [[ "$TAG" == "$newest" ]]; then
-            make_latest=true
-          fi
-          echo "make_latest=$make_latest" >> "$GITHUB_OUTPUT"
+          release=$(.github/scripts/release-assets.sh find "$TAG")
+          id=$(jq -r '.id // empty' <<< "$release")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
 
-      - name: Create GitHub Release
+      - name: Create GitHub Release draft
+        id: draft
+        if: "!steps.release-state.outputs.id"
         uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3.0.3
         with:
-          tag_name: ${{ needs.release.outputs.new_tag }}
+          tag_name: ${{ env.TAG }}
           body: ${{ steps.notes.outputs.body }}
           generate_release_notes: true
-          draft: false
+          draft: true
           prerelease: false
-          make_latest: ${{ steps.latest.outputs.make_latest }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The three compose files as release assets, so an install can take
+      # them from releases/latest/download/ and check them against SHA256SUMS.
+      # Pinned to this release's series, as main pins them after the last step.
+      # One signed provenance attestation covers all of them: it is stored on
+      # GitHub and uploaded as attestation.sigstore.json for offline checks.
+      - name: Render the compose files and SHA256SUMS
+        run: .github/scripts/release-assets.sh render "$TAG" "$RUNNER_TEMP/assets"
+
+      - name: Attest the release assets
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/assets/docker-compose*.yml
+            ${{ runner.temp }}/assets/SHA256SUMS
+
+      # Uploaded, then downloaded again and checked the way a user checks
+      # them. A tampered copy must fail both checks, or they prove nothing.
+      - name: Upload the assets, then check them as a user would
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ steps.release-state.outputs.id || steps.draft.outputs.id }}
+        run: .github/scripts/release-assets.sh ship "$TAG" "$RELEASE_ID" "$RUNNER_TEMP/assets" "$BUNDLE"
 
       # CHANGELOG.md is the aggregate: "what changed between the version I run
       # and the one I want" in one file, where GitHub's release pages hold one
@@ -513,8 +592,6 @@ jobs:
       # warning: the release is out, and the next one brings main up to date.
       - name: Start from the newest main
         id: main
-        env:
-          TAG: ${{ needs.release.outputs.new_tag }}
         run: |
           set -euo pipefail
           if ! git fetch --tags origin main; then
@@ -546,7 +623,6 @@ jobs:
         if: steps.main.outputs.deliver == 'true'
         run: |
           set -euo pipefail
-          TAG="${{ needs.release.outputs.new_tag }}"
           SERIES="${TAG#v}"; SERIES="${SERIES%.*}"   # v1.16.2 -> 1.16
 
           # Read the pins from BOTH files, and tolerate finding none.
@@ -643,7 +719,6 @@ jobs:
       - name: Push the changelog and the pins to main
         if: steps.main.outputs.deliver == 'true'
         env:
-          TAG: ${{ needs.release.outputs.new_tag }}
           DEPLOY_KEY: ${{ secrets.RELEASE_DEPLOY_KEY }}
           RENDERED: ${{ runner.temp }}/CHANGELOG.md
           # Only to read GitHub's host keys: unauthenticated, that call shares

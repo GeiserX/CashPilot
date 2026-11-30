@@ -243,8 +243,15 @@ class TestRegenerationCannotLoopOrLoseTheFile:
             assert re.search(r"@[0-9a-f]{40}$", uses.split()[0]), f"{uses} is not SHA-pinned"
 
     def test_the_job_asks_for_no_more_permission_than_it_needs(self):
-        """No PR to open, no run to approve, no workflow to dispatch."""
-        assert self._release()["jobs"]["publish"]["permissions"] == {"contents": "write"}
+        """No PR to open, no run to approve, no workflow to dispatch.
+
+        id-token and attestations sign the attestation for the release assets.
+        """
+        assert self._release()["jobs"]["publish"]["permissions"] == {
+            "contents": "write",
+            "id-token": "write",
+            "attestations": "write",
+        }
 
 
 class TestTheConfigIsHonestAboutItsLimits:

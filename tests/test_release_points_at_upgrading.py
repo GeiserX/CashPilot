@@ -57,6 +57,7 @@ def test_the_release_body_is_the_line_the_script_writes():
     steps = _publish_steps()
     names = [s.get("id") for s in steps]
     notes = steps[names.index("notes")]
+    assert "TAG" not in notes.get("env", {}), "the notes step must inherit the publish job's tag"
     release = next(i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("softprops/action-gh-release"))
     assert names.index("notes") < release, "the notes step must run before the release step"
     assert "scripts/release_upgrade_link.py" in notes["run"]
@@ -66,7 +67,7 @@ def test_the_release_body_is_the_line_the_script_writes():
     assert lines[0].startswith("line=$(python3 scripts/release_upgrade_link.py"), lines
     assert '[ -n "$line" ]' in lines, "an empty line must fail the step"
     assert not any(ln.startswith("echo") and "$(" in ln for ln in lines), "the script runs inside echo"
-    assert notes["env"]["TAG"] == "${{ needs.release.outputs.new_tag }}"
+    assert 'release_upgrade_link.py "$TAG"' in lines[0]
 
 
 @pytest.mark.parametrize("tag", ["v3.0.1", "v3.1.0", "v2.10.2", "v1.73.0"])

@@ -44,39 +44,38 @@ def test_release_announces_only_after_the_gated_build():
     ids=["older-retry", "newest-release"],
 )
 def test_only_the_highest_published_stable_version_takes_github_latest(tmp_path, candidate, expected):
+    # The release is created as a draft. release-assets.sh ship publishes it
+    # and picks Latest at that moment, with this same selection.
     steps = workflow("release")["jobs"]["publish"]["steps"]
-    release = next(step for step in steps if step.get("name") == "Create GitHub Release")
-    assert release["with"].get("make_latest") == "${{ steps.latest.outputs.make_latest }}"
-    latest = next(step for step in steps if step.get("id") == "latest")
-    assert steps.index(latest) < steps.index(release)
+    draft = next(step for step in steps if step.get("name") == "Create GitHub Release draft")
+    assert draft["with"]["draft"] == "true"
+    assert "make_latest" not in draft["with"]
     stub(
         tmp_path,
         "gh",
-        """[[ "$*" == 'api --paginate repos/GeiserX/CashPilot/releases?per_page=100' ]] || exit 2
-printf '%s\\n' "$RELEASE_PAGES"
+        """[[ "$1 $2 $3 $4" == 'api --paginate repos/GeiserX/CashPilot/releases?per_page=100 --jq' ]] || exit 2
+printf '%s\\n' "$RELEASE_PAGES" | jq -c "$5"
 """,
     )
     releases = [
-        [{"tag_name": "v3.3.2", "draft": False, "prerelease": False}],
+        [{"id": 1, "tag_name": "v3.3.2", "draft": False, "prerelease": False}],
         [
-            {"tag_name": "v3.3.10", "draft": False, "prerelease": False},
-            {"tag_name": "v4.0.0", "draft": True, "prerelease": False},
-            {"tag_name": "v4.0.1", "draft": False, "prerelease": True},
-            {"tag_name": "v5.0.0-rc.1", "draft": False, "prerelease": False},
-            {"tag_name": "v5.00.0", "draft": False, "prerelease": False},
+            {"id": 2, "tag_name": "v3.3.10", "draft": False, "prerelease": False},
+            {"id": 3, "tag_name": "v4.0.0", "draft": True, "prerelease": False},
+            {"id": 4, "tag_name": "v4.0.1", "draft": False, "prerelease": True},
+            {"id": 5, "tag_name": "v5.0.0-rc.1", "draft": False, "prerelease": False},
+            {"id": 6, "tag_name": "v5.00.0", "draft": False, "prerelease": False},
         ],
     ]
-    outputs = tmp_path / "outputs"
     result = run(
         tmp_path,
-        latest["run"],
+        '.github/scripts/release-assets.sh latest "$TAG"',
         TAG=candidate,
         GITHUB_REPOSITORY=RELEASE_ENV["GITHUB_REPOSITORY"],
-        GITHUB_OUTPUT=str(outputs),
         RELEASE_PAGES="\n".join(json.dumps(page) for page in releases),
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert outputs.read_text() == f"make_latest={expected}\n"
+    assert result.stdout == f"{expected}\n"
 
 
 def test_manual_dispatch_and_auto_release_do_not_share_a_concurrency_group():
