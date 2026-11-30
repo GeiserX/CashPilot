@@ -337,7 +337,9 @@ def proxy_policy_current() -> bool | None:
 PROXY_RECREATE = f"docker compose up -d --force-recreate {PROXY_SERVICE} cashpilot-worker"
 
 
-#: Where the Unraid template keeps the proxy's policy file.
+#: Where the Unraid template keeps the proxy's policy file. The template's
+#: Policy field must stay at this default (unraid/cashpilot-socket-proxy.xml
+#: says so): every command here, in the overview and in the guide names it.
 UNRAID_POLICY_DIR = "/mnt/user/appdata/cashpilot-socket-proxy"
 
 
@@ -428,7 +430,8 @@ def proxy_policy_fix_text(fix: dict[str, str]) -> str:
     if fix.get("kind") == "unraid":
         return (
             f"its policy is not the one this worker image ({fix['release']}) expects, so some calls may be "
-            f"refused. From the Unraid terminal, run `{fix['command']}`. If generation fails, stop. "
+            f"refused. These steps use the proxy's default Policy folder, {UNRAID_POLICY_DIR}. "
+            f"From the Unraid terminal, run `{fix['command']}`. If generation fails, stop. "
             f"Review the output of `{fix['recreate']}` before running `{fix['promote']}` separately. "
             "After promotion succeeds, put the fingerprint from the first command in the worker's Proxy policy "
             f"fingerprint field and apply to restart the worker. Steps: {fix['url']}"

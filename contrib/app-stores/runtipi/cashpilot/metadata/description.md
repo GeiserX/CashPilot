@@ -11,7 +11,7 @@ CashPilot runs passive income services on your own server and shows what they ea
 
 - The app runs four containers. `cashpilot-socket-proxy` mounts the Docker socket read-only and filters the worker's Docker calls.
 - `cashpilot-migrate` labels older containers and volumes before the proxy starts. It sleeps with the Docker socket still mounted because Runtipi treats an exited service as a stopped app. It runs with no network or added capabilities.
-- Finish any interrupted migration before updating because the migration state now uses a new named volume.
+- The migration now keeps its state in a named volume. On the first update from 3.0.0 it copies the old state from `data/migrate` into that volume once, so a migration that 3.0.0 left unfinished still completes. After that update you can delete `data/migrate`.
 - The dashboard can command the worker, so keep it on your LAN or VPN and do not expose it to the internet.
 - For that reason the package turns off Runtipi's reverse proxy options (public and local domains). Open the dashboard at your server's address on the app port.
 - On the first visit CashPilot asks for a setup token. Find it in the logs of the `cashpilot` container, in the line that says "setup token". It then creates the owner account and opens the setup wizard.

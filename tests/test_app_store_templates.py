@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -98,7 +99,8 @@ def _services(compose: Path) -> dict[str, dict]:
 RUNTIPI_MIGRATION = [
     "sh",
     "-c",
-    "rm -f /state/.done && python -m app.owner_migrate && touch /state/.done && exec sleep infinity",
+    "rm -f /state/.done && if [ ! -e /state/.imported ]; then cp -a /legacy-state/. /state/ && touch /state/.imported; fi"
+    " && python -m app.owner_migrate && touch /state/.done && exec sleep infinity",
 ]
 
 
@@ -158,6 +160,8 @@ def test_only_the_proxy_and_migration_hold_the_docker_socket(compose):
             # migration reads back lives in a volume instead.
             state = dict((t, s) for s, t in _mounts(svc))["/state"]
             assert state in (_load(compose).get("volumes") or {}), f"{compose}: /state is not a named volume"
+            # 3.0.0's state folder is read once, read-only, to carry an unfinished plan over.
+            assert "${APP_DATA_DIR}/data/migrate:/legacy-state:ro" in svc["volumes"], compose
         elif _is_migration(svc):
             # It exits before the proxy starts.
             assert svc.get("restart") == "no" and svc.get("network_mode") == "none", (
@@ -327,3 +331,47 @@ def test_the_store_proxy_pin_matches_the_root_compose(compose):
     root = _load(ROOT / "docker-compose.yml")["services"]["cashpilot-socket-proxy"]["image"]
     pins = {svc["image"] for svc in _services(compose).values() if _is_proxy(svc)}
     assert pins == {root}, f"{compose}: proxy pinned to {sorted(pins)}, docker-compose.yml has {root}"
+
+
+def _run_migration_entrypoint(tmp_path, migrate="true"):
+    """Run Runtipi's migration entrypoint with temp folders and a stub migration."""
+    script = (
+        RUNTIPI_MIGRATION[2]
+        .replace("/legacy-state", str(tmp_path / "legacy"))
+        .replace("/state", str(tmp_path / "state"))
+        .replace("python -m app.owner_migrate", migrate)
+        .replace("exec sleep infinity", "true")
+    )
+    return subprocess.run(["sh", "-c", script], capture_output=True, text=True)
+
+
+def test_runtipi_carries_an_unfinished_3_0_plan_into_the_state_volume_once(tmp_path):
+    """3.0.0 kept the migration state in the app's data folder. A plan it left
+    unfinished holds stopped earners; a new plan would bring them back stopped.
+    The first run copies that state into the volume, and only the first."""
+    legacy, state = tmp_path / "legacy", tmp_path / "state"
+    (legacy / "plans").mkdir(parents=True)
+    (legacy / "plans" / "p1.json").write_text('{"done": false}')
+    state.mkdir()
+    first = _run_migration_entrypoint(tmp_path)
+    assert first.returncode == 0, first.stderr
+    assert (state / "plans" / "p1.json").read_text() == '{"done": false}'
+    assert (state / ".imported").exists() and (state / ".done").exists()
+    # The migration finishes the plan; a later run must not bring the old copy back.
+    (state / "plans" / "p1.json").unlink()
+    again = _run_migration_entrypoint(tmp_path)
+    assert again.returncode == 0, again.stderr
+    assert not (state / "plans" / "p1.json").exists()
+
+
+def test_a_failed_import_is_retried_and_a_failed_migration_never_reports_done(tmp_path):
+    (tmp_path / "state").mkdir()
+    # Control: no legacy folder at all makes the copy fail, so nothing is marked.
+    missing = _run_migration_entrypoint(tmp_path)
+    assert missing.returncode != 0
+    assert not (tmp_path / "state" / ".imported").exists()
+    (tmp_path / "legacy").mkdir()
+    failed = _run_migration_entrypoint(tmp_path, migrate="false")
+    assert failed.returncode != 0
+    assert (tmp_path / "state" / ".imported").exists()
+    assert not (tmp_path / "state" / ".done").exists()
