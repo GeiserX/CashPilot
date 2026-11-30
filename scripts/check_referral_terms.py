@@ -16,11 +16,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import html
 import json
 import re
 import sys
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
 
 import httpx
@@ -35,8 +35,7 @@ _TRANSIENT_STATUSES = frozenset({401, 403, 405, 429})
 _GONE_STATUSES = frozenset({404, 410})
 _UA = "Mozilla/5.0 (compatible; CashPilot-referral-terms-watch/1.0; +https://github.com/GeiserX/CashPilot)"
 
-_SCRIPT_STYLE_RE = re.compile(r"<(?:script|style|noscript)\b[^>]*>.*?</(?:script|style|noscript)>", re.I | re.S)
-_TAG_RE = re.compile(r"<[^>]+>")
+_IGNORED_TAGS = frozenset({"script", "style", "noscript"})
 _WS_RE = re.compile(r"\s+")
 
 EARNING_STATUSES = frozenset({"active", "beta"})
@@ -61,12 +60,34 @@ class CheckResult:
     detail: str = ""
 
 
+class _TextExtractor(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._ignored_depth = 0
+        self._parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() in _IGNORED_TAGS:
+            self._ignored_depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() in _IGNORED_TAGS and self._ignored_depth > 0:
+            self._ignored_depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self._ignored_depth == 0:
+            self._parts.append(data)
+
+    def text(self) -> str:
+        return _WS_RE.sub(" ", " ".join(self._parts)).strip()
+
+
 def normalize_text(body: str) -> str:
     """Strip scripts, styles, HTML tags and collapse whitespace."""
-    cleaned = _SCRIPT_STYLE_RE.sub(" ", body)
-    cleaned = _TAG_RE.sub(" ", cleaned)
-    cleaned = html.unescape(cleaned)
-    return _WS_RE.sub(" ", cleaned).strip()
+    parser = _TextExtractor()
+    parser.feed(body)
+    parser.close()
+    return parser.text()
 
 
 def content_digest(body: str) -> str:
