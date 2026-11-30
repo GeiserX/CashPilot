@@ -74,6 +74,7 @@ What a cited con or pro may rest on:
 | <a href="#sia-hostd">Sia (hostd)</a> | C | 12 of 20 | 2 | <span class="ratings-con" title="Earnings are Siacoin in your own wallet: there is no payout to a bank, so you sell on an exchange yourself.">Earnings are Siacoin in your own wallet: there is no payout to a bank, so you sell on an exchange yourself.</span> | 2026-11-04 |
 | <a href="#mysterium">MystNodes</a> | D | 10 of 20 | 4 | <span class="ratings-con" title="About 21% of every settlement goes in fees, the 20% Hermes fee plus a transaction fee, and earnings are paid in the MYST token.">About 21% of every settlement goes in fees, the 20% Hermes fee plus a transaction fee, and earnings are paid in the MYST token.</span> | 2026-11-04 |
 | <a href="#packetstream">PacketStream</a> | D | 10 of 20 | 2 | <span class="ratings-con" title="Trustpilot reviewers in 2025 and 2026 report payouts arriving late or not at all, and one long-time user says payouts slowed and then stopped; others in 2026 report being paid.">Trustpilot reviewers in 2025 and 2026 report payouts arriving late or not at all, and one long-time user says payouts slowed and then stopped; others in 2026 report being paid.</span> | 2026-11-04 |
+| <a href="#onocoy">onocoy</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="Station rewards are claimed as ONO through a connected Solana wallet.">Station rewards are claimed as ONO through a connected Solana wallet.</span> | 2026-11-30 |
 | <a href="#proxybase">ProxyBase</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="ProxyBase itself wrote in August 2025 that it is new and not yet the place to maximise earnings.">ProxyBase itself wrote in August 2025 that it is new and not yet the place to maximise earnings.</span> | 2026-11-04 |
 | <a href="#storj">Storj</a> | D | 9 of 20 | 3 | <span class="ratings-con" title="CoinDesk reported on 27 July 2026 that Storj Labs had filed for Chapter 11 bankruptcy protection.">CoinDesk reported on 27 July 2026 that Storj Labs had filed for Chapter 11 bankruptcy protection.</span> | 2026-11-04 |
 | <a href="#xmrig">XMRig (Monero CPU mining)</a> | D | 9 of 20 | 4 | <span class="ratings-con" title="A payout requires enough XMR to meet your pool threshold.">A payout requires enough XMR to meet your pool threshold.</span> | 2026-11-25 |
@@ -231,6 +232,38 @@ What a cited con or pro may rest on:
 - The terms describe no identity check; a payout needs a PayPal address. [Source](https://packetstream.io/terms-of-service/), checked 2026-11-04.
 - The terms name PacketStream Inc. under California law. [Source](https://packetstream.io/terms-of-service/), checked 2026-11-04.
 - PacketStream has run since 2018. [Source](https://proxyway.com/reviews/packetstream-proxies), checked 2026-11-04.
+
+<a id="onocoy"></a>
+
+### onocoy
+
+**Grade D**, 9 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-11-30. Setup guide: [onocoy](guides/onocoy.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | onocoy documents how to claim rewards, but this review found no independent payout history. |
+| Payout terms | Fair | Claims are paid in ONO to a Solana wallet. |
+| Account safety | Fair | Fraudulent correction streams can cost the operator their unclaimed rewards. |
+| Fit with how CashPilot runs it | Fair | onocoy specifies how to send data and leaves container use unaddressed. |
+| Traffic transparency | Fair | onocoy describes the users of its data in broad categories. |
+| Privacy | Good | The client scripts and Dockerfile are public. |
+| Identity checks | Unknown | The claim guide describes connecting a wallet but does not document an identity-check policy. |
+| Support | Unknown | The FAQ offers Discord help, but there is no evidence here about response times. |
+| Earnings realism | Fair | Uptime, signal quality, and station density affect rewards. |
+| Longevity | Good | The Swiss association dates to 2021. |
+
+**Cons**
+
+- Station rewards are claimed as ONO through a connected Solana wallet. [Source](https://docs.onocoy.com/documentation/3.-become-a-miner/4.-receive-rewards), checked 2026-11-30.
+- onocoy says it bans accounts and forfeits unclaimed rewards for fraudulent correction streams. [Source](https://docs.onocoy.com/documentation/8.-faq-troubleshooting), checked 2026-11-30.
+- The provider requires streams to meet its technical specifications. Its data-provision terms do not discuss containers. [Source](https://onocoy.com/terms-of-data-provisioning), checked 2026-11-30.
+- onocoy lists construction, precision agriculture, and surveying as uses for its correction data. Its service announcement does not explain buyer vetting. [Source](https://onocoy.com/blog/introducing-onocoy-rtk-service-the-future-of-precision-positioning), checked 2026-11-30.
+- Base rewards depend on signal quality, uptime, and the density of nearby stations. [Source](https://docs.onocoy.com/documentation/mining-rewards-breakdown), checked 2026-11-30.
+
+**Pros**
+
+- The RTKLIB wrapper used by CashPilot publishes its Dockerfile and scripts for forwarding receiver data. [Source](https://github.com/simeononsecurity/docker-rtklib-onocoy-rtkdirect), checked 2026-11-30.
+- The onocoy Association was founded in Switzerland in 2021. [Source](https://onocoy.com/team), checked 2026-11-30.
 
 <a id="proxybase"></a>
 

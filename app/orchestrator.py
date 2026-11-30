@@ -1410,6 +1410,67 @@ def _holds_route_lock(fn: Any) -> Any:
     return wrapper
 
 
+_SERIAL_DEVICE_RE = re.compile(r"^/dev/tty(?:USB|ACM)(?:0|[1-9][0-9]?)$")
+_SERIAL_DEVICE_PERMS = frozenset({"r", "w"})
+
+
+def _validate_runtime_devices(
+    devices: list[str],
+    slug: str,
+    gpu_devices: list[str] | None = None,
+) -> None:
+    """Defense-in-depth device ceiling in the orchestrator before containers.run.
+
+    Allows `/dev/net/tun` when declared by the catalog entry, GPU render/KFD
+    devices granted by app.gpu, and opt-in serial devices (`/dev/ttyUSB<n>`,
+    `/dev/ttyACM<n>`) ONLY when the catalog entry sets `docker.serial_devices: true`.
+    Always rejects path traversal, arbitrary host devices, and `mknod` perms.
+    """
+    svc = (get_service(slug) if get_service else None) or {}
+    docker_conf = svc.get("docker") or {}
+    allow_serial = bool(docker_conf.get("serial_devices") is True)
+    allowed_fixed = {str(d).split(":")[0].rstrip("/") for d in (docker_conf.get("devices") or [])} & {"/dev/net/tun"}
+    for g in gpu_devices or []:
+        allowed_fixed.add(str(g).split(":")[0].rstrip("/"))
+
+    blocked: list[str] = []
+    for entry in devices:
+        raw = str(entry)
+        if not raw or "\x00" in raw or any(ch.isspace() for ch in raw):
+            blocked.append(raw or "<empty>")
+            continue
+        parts = raw.split(":")
+        if len(parts) > 3:
+            blocked.append(raw)
+            continue
+        host = parts[0]
+        container = parts[1] if len(parts) >= 2 else None
+        perms = parts[2] if len(parts) == 3 else None
+        if ".." in host.split("/") or (container is not None and ".." in container.split("/")):
+            blocked.append(host)
+            continue
+        if allow_serial and _SERIAL_DEVICE_RE.fullmatch(host):
+            if container is not None and not _SERIAL_DEVICE_RE.fullmatch(container):
+                blocked.append(raw)
+                continue
+            if perms is not None and (not perms or not set(perms) <= _SERIAL_DEVICE_PERMS):
+                blocked.append(raw)
+                continue
+            continue
+        if host.rstrip("/") in allowed_fixed:
+            if container is not None and container.rstrip("/") not in allowed_fixed:
+                blocked.append(raw)
+                continue
+            continue
+        blocked.append(host)
+
+    if blocked:
+        raise ContainerRuntimeError(
+            t("worker.blocked_devices", blocked_devices=", ".join(sorted(set(blocked)))),
+            403,
+        )
+
+
 @_holds_route_lock
 @_holds_gated_lock
 def deploy_raw(
@@ -1550,6 +1611,8 @@ def deploy_raw(
         ) from None
     if gpu_kwargs["devices"]:
         devices = [*(devices or []), *gpu_kwargs["devices"]]
+    if devices:
+        _validate_runtime_devices(devices, slug, gpu_kwargs["devices"])
     env.update(gpu.env_for(gpu_grant))
     # Another service's wallet or identity volume is never this container's,
     # whoever asks (the worker API checks it first; this is the backstop).

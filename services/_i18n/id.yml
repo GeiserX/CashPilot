@@ -1405,6 +1405,84 @@ ocean.rating.cons.2.text:
 ocean.rating.pros.0.text:
   text: "Tanpa akun dan tanpa pemeriksaan identitas. OCEAN hanya meminta alamat Bitcoin yang dibayarnya."
   source: "38c4a7764846"
+onocoy.description:
+  text: "onocoy adalah jaringan stasiun referensi GNSS (Global Navigation Satellite System) terdesentralisasi yang membayar token ONO untuk aliran data koreksi RTK berkualitas tinggi. Menjalankan klien NTRIP khusus koneksi keluar di Docker yang terhubung ke penerima GNSS USB/ACM milik Anda lewat penerusan perangkat serial opsional (tanpa mode privileged). Memerlukan perangkat keras GNSS khusus (~EUR 150-300) dan antena yang dipasang di bawah langit terbuka.\n"
+  source: "8d770f799ac7"
+onocoy.short_description:
+  text: "Sensor stasiun referensi GNSS: NTRIP keluar, menghasilkan token ONO"
+  source: "26beb097e35f"
+onocoy.docker.env.SERIAL_DEVICE.label:
+  text: "Perangkat serial penerima GNSS"
+  source: "821b86e764c9"
+onocoy.docker.env.NTRIP_SERVER.label:
+  text: "Server NTRIP"
+  source: "b62044641dbd"
+onocoy.docker.env.NTRIP_MOUNTPOINT.label:
+  text: "Mountpoint"
+  source: "2cb0a28f7b33"
+onocoy.docker.env.NTRIP_PASSWORD.label:
+  text: "Kata sandi NTRIP"
+  source: "239d83a7689b"
+onocoy.docker.env.SERIAL_DEVICE.description:
+  text: "Perangkat serial host untuk penerima GNSS Anda (mis. /dev/ttyACM0 atau /dev/ttyUSB0). Diteruskan tanpa mode privileged."
+  source: "8d64988b052f"
+onocoy.docker.env.NTRIP_SERVER.description:
+  text: "host:port caster NTRIP keluar dari konsol onocoy Anda"
+  source: "1918fba8f6e5"
+onocoy.docker.env.NTRIP_MOUNTPOINT.description:
+  text: "Mountpoint stasiun Anda dari konsol onocoy"
+  source: "41e18c97fdaa"
+onocoy.docker.env.NTRIP_PASSWORD.description:
+  text: "Kata sandi NTRIP stasiun Anda dari konsol onocoy"
+  source: "394356406316"
+onocoy.earnings.notes:
+  text: "Menghasilkan token ONO untuk aliran koreksi GNSS. Stasiun dengan uptime di bawah 80% tidak mendapat apa pun. Penalti kepadatan berlaku jika ada lebih dari 3 stasiun dalam jarak 15 hingga 50 km. Perlu penerima GNSS khusus (~EUR 150-300) dan antena di bawah langit terbuka; volume perdagangan harian ONO rendah, jadi hitung dengan cermat kapan biaya perangkat keras kembali."
+  source: "168e0b52bb9b"
+onocoy.payment.frequency:
+  text: "Klaim berkala"
+  source: "9162b0d16b40"
+onocoy.cashout.notes:
+  text: "Reward ONO terkumpul di konsol onocoy dan diklaim ke dompet Solana. Stasiun harus menjaga uptime minimal 80% agar menghasilkan, dan reward berkurang di area dengan lebih dari 3 stasiun dalam jarak 15 hingga 50 km. Kampanye ekspansi Eropa berakhir pada 2027-01-02."
+  source: "1c027b51a2b0"
+onocoy.payout.notes:
+  text: "Token ONO terkumpul di konsol onocoy dan diklaim atas permintaan."
+  source: "2ebc2053e8a4"
+onocoy.disclosure.sells:
+  text: "Data koreksi GNSS. Observasi satelit dari penerima Anda dikirim ke onocoy, yang menawarkan koreksi RTK untuk keperluan seperti survei, konstruksi, dan pertanian presisi."
+  source: "95df3d1e34f0"
+onocoy.disclosure.third_party_traffic:
+  text: "Tidak. Kontainer mengirim satu aliran NTRIP keluar dari penerima Anda ke caster onocoy; tidak ada lalu lintas orang lain yang lewat IP Anda."
+  source: "6749462ea54c"
+onocoy.disclosure.data_collected:
+  text: "Akun onocoy Anda, mountpoint stasiun, alamat IP Anda, dompet Solana tujuan klaim, dan observasi GNSS mentah dari penerima, yang mengungkap lokasi persis antena."
+  source: "ee466ea96b04"
+onocoy.disclosure.isp_risk:
+  text: "Rendah. Satu aliran NTRIP keluar yang stabil dan tanpa port masuk."
+  source: "3002d233116f"
+onocoy.disclosure.account_rules:
+  text: "Daftarkan stasiun di konsol onocoy. Stasiun dengan uptime di bawah 80% tidak mendapat apa pun, dan aliran koreksi palsu berujung pada pemblokiran akun dan hilangnya reward yang belum diklaim."
+  source: "3496570acaa7"
+onocoy.rating.cons.0.text:
+  text: "Reward stasiun diklaim dalam ONO lewat dompet Solana yang terhubung."
+  source: "d3902c5ffffd"
+onocoy.rating.cons.1.text:
+  text: "onocoy menyatakan akan memblokir akun dan menyita reward yang belum diklaim jika ada aliran koreksi palsu."
+  source: "2c2067879d44"
+onocoy.rating.cons.2.text:
+  text: "Penyedia mewajibkan aliran memenuhi spesifikasi teknisnya. Ketentuan penyediaan datanya tidak membahas kontainer."
+  source: "d3e3c18bb762"
+onocoy.rating.cons.3.text:
+  text: "onocoy menyebut konstruksi, pertanian presisi, dan survei sebagai kegunaan data koreksinya. Pengumuman layanannya tidak menjelaskan cara memeriksa pembeli."
+  source: "c1439d89b333"
+onocoy.rating.cons.4.text:
+  text: "Reward dasar bergantung pada kualitas sinyal, uptime, dan kepadatan stasiun di sekitar."
+  source: "9fa319919779"
+onocoy.rating.pros.0.text:
+  text: "Wrapper RTKLIB yang dipakai CashPilot memublikasikan Dockerfile dan skrip untuk meneruskan data penerima."
+  source: "b141ae8912fc"
+onocoy.rating.pros.1.text:
+  text: "onocoy Association didirikan di Swiss pada 2021."
+  source: "a62172b6135e"
 packetstream.description:
   text: "PacketStream adalah marketplace bandwidth peer-to-peer tempat Anda dapat menjual bandwidth yang tidak terpakai. Marketplace ini menjalankan jaringan proxy residensial yang digunakan untuk riset pasar, pemantauan SEO, dan verifikasi iklan. Penyiapan Docker sederhana, hanya memerlukan CID (Client ID). Perlu diketahui bahwa login yang dilindungi CAPTCHA dapat menyulitkan pengumpulan penghasilan otomatis.\n"
   source: "ee363f486228"

@@ -4,8 +4,9 @@
 
 # name: Human-readable service name
 # slug: URL/container-safe identifier (lowercase, hyphens)
-# category: bandwidth | depin | storage | compute | mining
+# category: bandwidth | depin | storage | compute | mining | sensors
 # status: active | beta | broken | dead | dropped
+# campaign_ends: "YYYY-MM-DD"   # (optional) ISO date when a time-limited provider campaign ends
 # resurrection_checked: "YYYY-MM-DD"   # (dead entries only) the site still answers, but a human
 #   confirmed on this date that the programme is gone. The weekly liveness check stops
 #   reporting a possible resurrection for a year from that date, then asks again.

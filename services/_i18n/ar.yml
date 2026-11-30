@@ -1405,6 +1405,84 @@ ocean.rating.cons.2.text:
 ocean.rating.pros.0.text:
   text: "لا حساب ولا تحقق من الهوية. لا يطلب OCEAN إلا عنوان Bitcoin الذي يدفع إليه."
   source: "38c4a7764846"
+onocoy.description:
+  text: "onocoy شبكة لامركزية لمحطات مرجعية GNSS ‏(Global Navigation Satellite System) تدفع رموز ONO مقابل تدفقات بيانات تصحيح RTK عالية الجودة. تشغّل في Docker عميل NTRIP بالاتصالات الصادرة فقط، متصلًا بمستقبل GNSS خاص بك عبر USB/ACM من خلال تمرير اختياري لجهاز تسلسلي (دون الوضع المميّز). تتطلب عتاد GNSS مخصصًا (~150-300 يورو) وتركيب هوائي تحت سماء مكشوفة.\n"
+  source: "8d770f799ac7"
+onocoy.short_description:
+  text: "مستشعر محطة مرجعية GNSS: ‏NTRIP صادر، يكسب رموز ONO"
+  source: "26beb097e35f"
+onocoy.docker.env.SERIAL_DEVICE.label:
+  text: "الجهاز التسلسلي لمستقبل GNSS"
+  source: "821b86e764c9"
+onocoy.docker.env.NTRIP_SERVER.label:
+  text: "خادم NTRIP"
+  source: "b62044641dbd"
+onocoy.docker.env.NTRIP_MOUNTPOINT.label:
+  text: "نقطة التركيب"
+  source: "2cb0a28f7b33"
+onocoy.docker.env.NTRIP_PASSWORD.label:
+  text: "كلمة مرور NTRIP"
+  source: "239d83a7689b"
+onocoy.docker.env.SERIAL_DEVICE.description:
+  text: "الجهاز التسلسلي في المضيف لمستقبل GNSS (مثل /dev/ttyACM0 أو /dev/ttyUSB0). يُمرَّر دون الوضع المميّز."
+  source: "8d64988b052f"
+onocoy.docker.env.NTRIP_SERVER.description:
+  text: "host:port لموزّع NTRIP الصادر من لوحة onocoy الخاصة بك"
+  source: "1918fba8f6e5"
+onocoy.docker.env.NTRIP_MOUNTPOINT.description:
+  text: "نقطة تركيب محطتك من لوحة onocoy"
+  source: "41e18c97fdaa"
+onocoy.docker.env.NTRIP_PASSWORD.description:
+  text: "كلمة مرور NTRIP لمحطتك من لوحة onocoy"
+  source: "394356406316"
+onocoy.earnings.notes:
+  text: "تكسب رموز ONO مقابل تدفقات تصحيح GNSS. المحطات التي يقل تشغيلها عن 80% لا تكسب شيئًا. تُطبَّق عقوبة كثافة عند وجود أكثر من 3 محطات على مسافة 15 إلى 50 كم. يلزم مستقبل GNSS مخصص (~150-300 يورو) وهوائي تحت سماء مكشوفة؛ حجم التداول اليومي لعملة ONO منخفض، فاحسب استرداد تكلفة العتاد بعناية."
+  source: "168e0b52bb9b"
+onocoy.payment.frequency:
+  text: "مطالبة دورية"
+  source: "9162b0d16b40"
+onocoy.cashout.notes:
+  text: "تتراكم مكافآت ONO في لوحة onocoy وتُطالَب إلى محفظة Solana. يجب أن تحافظ المحطات على تشغيل لا يقل عن 80% لتكسب، وتقل المكافآت في المناطق التي تضم أكثر من 3 محطات على مسافة 15 إلى 50 كم. تنتهي حملة التوسع الأوروبية في 2027-01-02."
+  source: "1c027b51a2b0"
+onocoy.payout.notes:
+  text: "تتراكم رموز ONO في لوحة onocoy وتُطالَب عند الطلب."
+  source: "2ebc2053e8a4"
+onocoy.disclosure.sells:
+  text: "بيانات تصحيح GNSS. تُرسل أرصاد الأقمار الصناعية من مستقبلك إلى onocoy، التي تقدّم تصحيحات RTK لاستخدامات مثل المساحة والبناء والزراعة الدقيقة."
+  source: "95df3d1e34f0"
+onocoy.disclosure.third_party_traffic:
+  text: "لا. ترسل الحاوية تدفق NTRIP صادرًا واحدًا من مستقبلك إلى موزّع onocoy؛ ولا تمر حركة أي شخص آخر عبر عنوان IP الخاص بك."
+  source: "6749462ea54c"
+onocoy.disclosure.data_collected:
+  text: "حسابك في onocoy، ونقطة تركيب المحطة، وعنوان IP الخاص بك، ومحفظة Solana التي تطالب إليها، وأرصاد GNSS الخام من المستقبل التي تكشف الموقع الدقيق للهوائي."
+  source: "ee466ea96b04"
+onocoy.disclosure.isp_risk:
+  text: "منخفض. تدفق NTRIP صادر ثابت واحد ولا منافذ واردة."
+  source: "3002d233116f"
+onocoy.disclosure.account_rules:
+  text: "سجّل المحطة في لوحة onocoy. المحطات التي يقل تشغيلها عن 80% لا تكسب شيئًا، وتؤدي تدفقات التصحيح الاحتيالية إلى حظر الحساب وفقدان المكافآت غير المطالَب بها."
+  source: "3496570acaa7"
+onocoy.rating.cons.0.text:
+  text: "تُطالَب مكافآت المحطة بعملة ONO عبر محفظة Solana متصلة."
+  source: "d3902c5ffffd"
+onocoy.rating.cons.1.text:
+  text: "تقول onocoy إنها تحظر الحسابات وتصادر المكافآت غير المطالَب بها عند وجود تدفقات تصحيح احتيالية."
+  source: "2c2067879d44"
+onocoy.rating.cons.2.text:
+  text: "يشترط المزوّد أن تستوفي التدفقات مواصفاته الفنية. ولا تتناول شروط توفير البيانات الحاويات."
+  source: "d3e3c18bb762"
+onocoy.rating.cons.3.text:
+  text: "تذكر onocoy البناء والزراعة الدقيقة والمساحة كاستخدامات لبيانات التصحيح لديها. ولا يوضح إعلان الخدمة كيفية التحقق من المشترين."
+  source: "c1439d89b333"
+onocoy.rating.cons.4.text:
+  text: "تعتمد المكافآت الأساسية على جودة الإشارة والتشغيل وكثافة المحطات القريبة."
+  source: "9fa319919779"
+onocoy.rating.pros.0.text:
+  text: "ينشر غلاف RTKLIB الذي يستخدمه CashPilot ملف Dockerfile والسكربتات التي تمرّر بيانات المستقبل."
+  source: "b141ae8912fc"
+onocoy.rating.pros.1.text:
+  text: "تأسست onocoy Association في سويسرا عام 2021."
+  source: "a62172b6135e"
 packetstream.description:
   text: "PacketStream سوق لعرض النطاق من نظير إلى نظير يمكنك فيه بيع عرض النطاق غير المستخدم. يشغّل شبكة بروكسي منزلية تُستخدم لأبحاث السوق ومراقبة SEO والتحقق من الإعلانات. إعداد Docker بسيط لا يتطلب سوى CID (معرّف العميل). لاحظ أن تسجيل الدخول المحمي بـ CAPTCHA قد يجعل الجمع الآلي للأرباح صعبًا.\n"
   source: "ee363f486228"

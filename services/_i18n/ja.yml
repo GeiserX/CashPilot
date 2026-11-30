@@ -1405,6 +1405,84 @@ ocean.rating.cons.2.text:
 ocean.rating.pros.0.text:
   text: "アカウントも本人確認もありません。OCEAN が求めるのは支払い先の Bitcoin アドレスだけです。"
   source: "38c4a7764846"
+onocoy.description:
+  text: "onocoy は分散型の GNSS（Global Navigation Satellite System）基準局ネットワークで、高品質な RTK 補正データのストリームに対して ONO トークンを支払います。Docker で送信のみの NTRIP クライアントを動かし、任意のシリアルデバイスのパススルーで自分の USB/ACM GNSS 受信機につなぎます（特権モードは使いません）。専用の GNSS ハードウェア（約 150-300 EUR）と、空が開けた場所に設置したアンテナが必要です。\n"
+  source: "8d770f799ac7"
+onocoy.short_description:
+  text: "GNSS 基準局センサー：送信方向の NTRIP で ONO トークンを獲得"
+  source: "26beb097e35f"
+onocoy.docker.env.SERIAL_DEVICE.label:
+  text: "GNSS 受信機のシリアルデバイス"
+  source: "821b86e764c9"
+onocoy.docker.env.NTRIP_SERVER.label:
+  text: "NTRIP サーバー"
+  source: "b62044641dbd"
+onocoy.docker.env.NTRIP_MOUNTPOINT.label:
+  text: "マウントポイント"
+  source: "2cb0a28f7b33"
+onocoy.docker.env.NTRIP_PASSWORD.label:
+  text: "NTRIP パスワード"
+  source: "239d83a7689b"
+onocoy.docker.env.SERIAL_DEVICE.description:
+  text: "GNSS 受信機のホスト側シリアルデバイスです（例：/dev/ttyACM0 または /dev/ttyUSB0）。特権モードなしで渡します。"
+  source: "8d64988b052f"
+onocoy.docker.env.NTRIP_SERVER.description:
+  text: "onocoy コンソールにある送信先 NTRIP キャスターの host:port"
+  source: "1918fba8f6e5"
+onocoy.docker.env.NTRIP_MOUNTPOINT.description:
+  text: "onocoy コンソールにある局のマウントポイント"
+  source: "41e18c97fdaa"
+onocoy.docker.env.NTRIP_PASSWORD.description:
+  text: "onocoy コンソールにある局の NTRIP パスワード"
+  source: "394356406316"
+onocoy.earnings.notes:
+  text: "GNSS 補正ストリームに対して ONO トークンを獲得します。稼働率が 80% 未満の局は何も得られません。15〜50 km 以内に 3 局を超える局があると密度ペナルティがかかります。専用の GNSS 受信機（約 150-300 EUR）と空が開けたアンテナが必要です。ONO は 1 日の取引量が少ないため、ハードウェア代の回収を慎重に見積もってください。"
+  source: "168e0b52bb9b"
+onocoy.payment.frequency:
+  text: "定期的に請求"
+  source: "9162b0d16b40"
+onocoy.cashout.notes:
+  text: "ONO の報酬は onocoy コンソールにたまり、Solana ウォレットに請求します。稼ぐには稼働率 80% 以上を保つ必要があり、15〜50 km 以内に 3 局を超える地域では報酬が下がります。ヨーロッパ拡大キャンペーンは 2027-01-02 に終わります。"
+  source: "1c027b51a2b0"
+onocoy.payout.notes:
+  text: "ONO トークンは onocoy コンソールにたまり、申請時に請求します。"
+  source: "2ebc2053e8a4"
+onocoy.disclosure.sells:
+  text: "GNSS 補正データ。受信機の衛星観測データが onocoy に送られ、onocoy は測量、建設、精密農業などの用途に RTK 補正を提供します。"
+  source: "95df3d1e34f0"
+onocoy.disclosure.third_party_traffic:
+  text: "いいえ。コンテナは受信機から onocoy のキャスターへ送信方向の NTRIP ストリームを 1 本送るだけです。ほかの人のトラフィックがあなたの IP を通ることはありません。"
+  source: "6749462ea54c"
+onocoy.disclosure.data_collected:
+  text: "onocoy アカウント、局のマウントポイント、IP アドレス、請求先の Solana ウォレット、そしてアンテナの正確な位置がわかる受信機の生の GNSS 観測データ。"
+  source: "ee466ea96b04"
+onocoy.disclosure.isp_risk:
+  text: "低いです。安定した送信方向の NTRIP ストリームが 1 本だけで、受信ポートはありません。"
+  source: "3002d233116f"
+onocoy.disclosure.account_rules:
+  text: "onocoy コンソールで局を登録してください。稼働率が 80% 未満の局は何も得られず、不正な補正ストリームはアカウント停止と未請求報酬の没収につながります。"
+  source: "3496570acaa7"
+onocoy.rating.cons.0.text:
+  text: "局の報酬は、接続した Solana ウォレットで ONO として請求します。"
+  source: "d3902c5ffffd"
+onocoy.rating.cons.1.text:
+  text: "onocoy は、不正な補正ストリームがあるとアカウントを停止し、未請求の報酬を没収するとしています。"
+  source: "2c2067879d44"
+onocoy.rating.cons.2.text:
+  text: "プロバイダーは、ストリームが技術仕様を満たすことを求めています。データ提供規約はコンテナに触れていません。"
+  source: "d3e3c18bb762"
+onocoy.rating.cons.3.text:
+  text: "onocoy は補正データの用途として建設、精密農業、測量を挙げています。サービスの発表では購入者の審査方法を説明していません。"
+  source: "c1439d89b333"
+onocoy.rating.cons.4.text:
+  text: "基本報酬は、信号の品質、稼働率、近くの局の密度で決まります。"
+  source: "9fa319919779"
+onocoy.rating.pros.0.text:
+  text: "CashPilot が使う RTKLIB ラッパーは、Dockerfile と受信機データを転送するスクリプトを公開しています。"
+  source: "b141ae8912fc"
+onocoy.rating.pros.1.text:
+  text: "onocoy Association は 2021 年にスイスで設立されました。"
+  source: "a62172b6135e"
 packetstream.description:
   text: "PacketStream は、使っていない帯域を販売できる P2P の帯域マーケットプレイスです。市場調査、SEO 監視、広告検証に使われる住宅用プロキシネットワークを支えています。Docker のセットアップは簡単で、必要なのは CID(Client ID)だけです。なお、ログインが CAPTCHA で保護されているため、収益の自動収集が難しくなることがあります。\n"
   source: "ee363f486228"

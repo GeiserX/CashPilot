@@ -1405,6 +1405,84 @@ ocean.rating.cons.2.text:
 ocean.rating.pros.0.text:
   text: "कोई खाता और कोई पहचान जाँच नहीं। OCEAN सिर्फ़ वह Bitcoin पता माँगता है जिस पर वह भुगतान करता है।"
   source: "38c4a7764846"
+onocoy.description:
+  text: "onocoy एक विकेंद्रीकृत GNSS (Global Navigation Satellite System) रेफ़रेंस स्टेशन नेटवर्क है, जो उच्च गुणवत्ता वाले RTK करेक्शन डेटा स्ट्रीम के लिए ONO टोकन देता है। यह Docker में केवल आउटबाउंड NTRIP क्लाइंट चलाता है, जो वैकल्पिक सीरियल डिवाइस पासथ्रू से आपके अपने USB/ACM GNSS रिसीवर से जुड़ता है (कोई प्रिविलेज्ड मोड नहीं)। इसके लिए अलग GNSS हार्डवेयर (~EUR 150-300) और खुले आसमान के नीचे लगा एंटीना चाहिए।\n"
+  source: "8d770f799ac7"
+onocoy.short_description:
+  text: "GNSS रेफ़रेंस स्टेशन सेंसर: आउटबाउंड NTRIP, ONO टोकन कमाता है"
+  source: "26beb097e35f"
+onocoy.docker.env.SERIAL_DEVICE.label:
+  text: "GNSS रिसीवर का सीरियल डिवाइस"
+  source: "821b86e764c9"
+onocoy.docker.env.NTRIP_SERVER.label:
+  text: "NTRIP सर्वर"
+  source: "b62044641dbd"
+onocoy.docker.env.NTRIP_MOUNTPOINT.label:
+  text: "माउंटपॉइंट"
+  source: "2cb0a28f7b33"
+onocoy.docker.env.NTRIP_PASSWORD.label:
+  text: "NTRIP पासवर्ड"
+  source: "239d83a7689b"
+onocoy.docker.env.SERIAL_DEVICE.description:
+  text: "आपके GNSS रिसीवर के लिए होस्ट का सीरियल डिवाइस (जैसे /dev/ttyACM0 या /dev/ttyUSB0)। प्रिविलेज्ड मोड के बिना पास किया जाता है।"
+  source: "8d64988b052f"
+onocoy.docker.env.NTRIP_SERVER.description:
+  text: "आपके onocoy कंसोल से आउटबाउंड NTRIP कास्टर का host:port"
+  source: "1918fba8f6e5"
+onocoy.docker.env.NTRIP_MOUNTPOINT.description:
+  text: "onocoy कंसोल से आपके स्टेशन का माउंटपॉइंट"
+  source: "41e18c97fdaa"
+onocoy.docker.env.NTRIP_PASSWORD.description:
+  text: "onocoy कंसोल से आपके स्टेशन का NTRIP पासवर्ड"
+  source: "394356406316"
+onocoy.earnings.notes:
+  text: "GNSS करेक्शन स्ट्रीम के लिए ONO टोकन कमाता है। 80% से कम अपटाइम वाले स्टेशन कुछ नहीं कमाते। 15 से 50 km के भीतर 3 से ज़्यादा स्टेशन हों तो घनत्व पेनल्टी लगती है। अलग GNSS रिसीवर (~EUR 150-300) और खुले आसमान वाला एंटीना ज़रूरी है; ONO का दैनिक ट्रेडिंग वॉल्यूम कम है, इसलिए हार्डवेयर की लागत वसूलने का हिसाब ध्यान से लगाएँ।"
+  source: "168e0b52bb9b"
+onocoy.payment.frequency:
+  text: "समय-समय पर क्लेम"
+  source: "9162b0d16b40"
+onocoy.cashout.notes:
+  text: "ONO रिवॉर्ड onocoy कंसोल में जमा होते हैं और Solana वॉलेट में क्लेम किए जाते हैं। कमाने के लिए स्टेशन का अपटाइम कम से कम 80% होना चाहिए, और 15 से 50 km के भीतर 3 से ज़्यादा स्टेशन वाले इलाकों में रिवॉर्ड घटते हैं। यूरोपीय विस्तार अभियान 2027-01-02 को ख़त्म होता है।"
+  source: "1c027b51a2b0"
+onocoy.payout.notes:
+  text: "ONO टोकन onocoy कंसोल में जमा होते हैं और अनुरोध पर क्लेम किए जाते हैं।"
+  source: "2ebc2053e8a4"
+onocoy.disclosure.sells:
+  text: "GNSS करेक्शन डेटा। आपके रिसीवर के सैटेलाइट ऑब्ज़र्वेशन onocoy को जाते हैं, जो सर्वेक्षण, निर्माण और सटीक खेती जैसे कामों के लिए RTK करेक्शन देता है।"
+  source: "95df3d1e34f0"
+onocoy.disclosure.third_party_traffic:
+  text: "नहीं। कंटेनर आपके रिसीवर से onocoy के कास्टर तक एक ही आउटबाउंड NTRIP स्ट्रीम भेजता है; किसी और का ट्रैफ़िक आपके IP से नहीं जाता।"
+  source: "6749462ea54c"
+onocoy.disclosure.data_collected:
+  text: "आपका onocoy खाता, स्टेशन का माउंटपॉइंट, आपका IP पता, जिस Solana वॉलेट में आप क्लेम करते हैं, और रिसीवर के कच्चे GNSS ऑब्ज़र्वेशन, जिनसे एंटीना की सटीक जगह पता चलती है।"
+  source: "ee466ea96b04"
+onocoy.disclosure.isp_risk:
+  text: "कम। एक स्थिर आउटबाउंड NTRIP स्ट्रीम और कोई इनबाउंड पोर्ट नहीं।"
+  source: "3002d233116f"
+onocoy.disclosure.account_rules:
+  text: "स्टेशन को onocoy कंसोल में रजिस्टर करें। 80% से कम अपटाइम वाले स्टेशन कुछ नहीं कमाते, और धोखाधड़ी वाली करेक्शन स्ट्रीम पर खाता बैन होता है और बिना क्लेम किए रिवॉर्ड चले जाते हैं।"
+  source: "3496570acaa7"
+onocoy.rating.cons.0.text:
+  text: "स्टेशन के रिवॉर्ड जुड़े हुए Solana वॉलेट से ONO के रूप में क्लेम किए जाते हैं।"
+  source: "d3902c5ffffd"
+onocoy.rating.cons.1.text:
+  text: "onocoy कहता है कि धोखाधड़ी वाली करेक्शन स्ट्रीम पर वह खाते बैन करता है और बिना क्लेम किए रिवॉर्ड ज़ब्त करता है।"
+  source: "2c2067879d44"
+onocoy.rating.cons.2.text:
+  text: "प्रदाता चाहता है कि स्ट्रीम उसके तकनीकी मानकों पर खरी उतरें। उसकी डेटा-प्रावधान शर्तों में कंटेनर की बात नहीं है।"
+  source: "d3e3c18bb762"
+onocoy.rating.cons.3.text:
+  text: "onocoy अपने करेक्शन डेटा के उपयोग के रूप में निर्माण, सटीक खेती और सर्वेक्षण बताता है। सेवा की घोषणा यह नहीं बताती कि ख़रीदारों की जाँच कैसे होती है।"
+  source: "c1439d89b333"
+onocoy.rating.cons.4.text:
+  text: "बेस रिवॉर्ड सिग्नल की गुणवत्ता, अपटाइम और आसपास के स्टेशनों के घनत्व पर निर्भर करते हैं।"
+  source: "9fa319919779"
+onocoy.rating.pros.0.text:
+  text: "CashPilot जो RTKLIB रैपर इस्तेमाल करता है, वह अपना Dockerfile और रिसीवर डेटा आगे भेजने वाली स्क्रिप्ट प्रकाशित करता है।"
+  source: "b141ae8912fc"
+onocoy.rating.pros.1.text:
+  text: "onocoy Association की स्थापना 2021 में स्विट्ज़रलैंड में हुई थी।"
+  source: "a62172b6135e"
 packetstream.description:
   text: "PacketStream एक पीयर-टू-पीयर बैंडविड्थ मार्केटप्लेस है जहाँ आप अपनी इस्तेमाल न हुई बैंडविड्थ बेच सकते हैं। यह एक आवासीय प्रॉक्सी नेटवर्क चलाता है जो मार्केट रिसर्च, SEO मॉनिटरिंग और विज्ञापन सत्यापन के लिए इस्तेमाल होता है। सरल Docker सेटअप, जिसमें सिर्फ़ एक CID (Client ID) चाहिए। ध्यान दें कि CAPTCHA से सुरक्षित लॉगिन की वजह से स्वचालित कमाई संग्रह मुश्किल हो सकता है।\n"
   source: "ee363f486228"
