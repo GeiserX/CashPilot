@@ -38,10 +38,7 @@ FIELDS: tuple[str, ...] = (
 
 def _questions() -> dict[str, str]:
     """Each question's text in the current locale."""
-    return {
-        field: t(f"disclosure.field.{field}")  # i18n-keys: disclosure.field.sells, disclosure.field.third_party_traffic, disclosure.field.data_collected, disclosure.field.isp_risk, disclosure.field.account_rules  # fmt: skip
-        for field in FIELDS
-    }
+    return {field: t(f"disclosure.field.{field}") for field in FIELDS}  # i18n-keys: disclosure.field.sells, disclosure.field.third_party_traffic, disclosure.field.data_collected, disclosure.field.isp_risk, disclosure.field.account_rules  # fmt: skip
 
 
 def _display(value: str) -> str:
@@ -51,6 +48,7 @@ def _display(value: str) -> str:
     if value.lower() == "no":
         return t("disclosure.no")
     return value
+
 
 UNKNOWN = "unknown"
 
