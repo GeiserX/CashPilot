@@ -114,7 +114,7 @@ services:
   # Pinned by digest and bumped on purpose; the in-app update never recreates
   # it (it runs `up --no-deps` on the UI and worker only).
   cashpilot-socket-proxy:
-    image: codeswhat/sockguard:2.4.7@sha256:8d985328da6b62a0909656e8c584791d356b5e869f0988deeaef4c08e4cc23da
+    image: codeswhat/sockguard:2.4.9@sha256:2fa18c54c22c65947727d9ae1a3e6d7c4804afa0a0cef59c28a54032aab2d3f5
     container_name: cashpilot-socket-proxy
     # Root with no capabilities: uid 0 opens the root-owned host socket, and
     # group 1000 (the worker's) lets it give the worker its socket.
