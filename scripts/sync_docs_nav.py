@@ -55,6 +55,7 @@ CATEGORY_TITLES = [
     ("compute", "GPU Compute"),
     ("storage", "Storage"),
     ("mining", "Mining"),
+    ("sensors", "Sensors"),
 ]
 
 #: Guides under docs/guides/ that are not service guides and must be left alone.

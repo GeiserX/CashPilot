@@ -2211,6 +2211,16 @@ async def _gave_up_device_ids(slug: str) -> set[str]:
     return ids
 
 
+def _build_deploy_devices(docker_conf: dict[str, Any], env: dict[str, str]) -> list[str] | None:
+    """Build the device list for a deploy spec from catalog config and opt-in serial device."""
+    devices = list(docker_conf.get("devices") or [])
+    if docker_conf.get("serial_devices") is True:
+        serial_dev = str(env.get("SERIAL_DEVICE") or "").strip()
+        if serial_dev:
+            devices.append(f"{serial_dev}:{serial_dev}:rw")
+    return devices or None
+
+
 def _unlinked_devices(result: Any, retrying: set[str] | frozenset[str] = frozenset()) -> list[dict[str, str]]:
     """The deployed devices the provider says are not on the account, each with its link.
 
@@ -5251,8 +5261,9 @@ async def _deploy(
         "cap_add": docker_conf.get("cap_add") or None,
         # Some services need a device, not just a capability: Mysterium cannot
         # carry wireguard traffic without /dev/net/tun, and without it the node
-        # starts, registers and earns nothing.
-        "devices": docker_conf.get("devices") or None,
+        # starts, registers and earns nothing. Opt-in sensor services may also
+        # pass through a configured serial device (/dev/ttyUSB* or /dev/ttyACM*).
+        "devices": _build_deploy_devices(docker_conf, env),
         "privileged": docker_conf.get("privileged", False),
     }
 

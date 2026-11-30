@@ -1405,6 +1405,84 @@ ocean.rating.cons.2.text:
 ocean.rating.pros.0.text:
   text: "Không cần tài khoản và không xác minh danh tính. OCEAN chỉ yêu cầu địa chỉ Bitcoin mà nó trả tiền vào."
   source: "38c4a7764846"
+onocoy.description:
+  text: "onocoy là mạng trạm tham chiếu GNSS (Global Navigation Satellite System) phi tập trung, trả token ONO cho các luồng dữ liệu hiệu chỉnh RTK chất lượng cao. Nó chạy trong Docker một client NTRIP chỉ kết nối đi ra, nối với bộ thu GNSS USB/ACM của chính bạn qua tùy chọn chuyển tiếp thiết bị nối tiếp (không dùng chế độ đặc quyền). Cần phần cứng GNSS riêng (~150-300 EUR) và ăng-ten lắp nơi nhìn rõ bầu trời.\n"
+  source: "8d770f799ac7"
+onocoy.short_description:
+  text: "Cảm biến trạm tham chiếu GNSS: NTRIP đi ra, kiếm token ONO"
+  source: "26beb097e35f"
+onocoy.docker.env.SERIAL_DEVICE.label:
+  text: "Thiết bị nối tiếp của bộ thu GNSS"
+  source: "821b86e764c9"
+onocoy.docker.env.NTRIP_SERVER.label:
+  text: "Máy chủ NTRIP"
+  source: "b62044641dbd"
+onocoy.docker.env.NTRIP_MOUNTPOINT.label:
+  text: "Mountpoint"
+  source: "2cb0a28f7b33"
+onocoy.docker.env.NTRIP_PASSWORD.label:
+  text: "Mật khẩu NTRIP"
+  source: "239d83a7689b"
+onocoy.docker.env.SERIAL_DEVICE.description:
+  text: "Thiết bị nối tiếp trên máy chủ cho bộ thu GNSS của bạn (vd. /dev/ttyACM0 hoặc /dev/ttyUSB0). Được chuyển vào mà không cần chế độ đặc quyền."
+  source: "8d64988b052f"
+onocoy.docker.env.NTRIP_SERVER.description:
+  text: "host:port của caster NTRIP đi ra, lấy từ bảng điều khiển onocoy"
+  source: "1918fba8f6e5"
+onocoy.docker.env.NTRIP_MOUNTPOINT.description:
+  text: "Mountpoint của trạm, lấy từ bảng điều khiển onocoy"
+  source: "41e18c97fdaa"
+onocoy.docker.env.NTRIP_PASSWORD.description:
+  text: "Mật khẩu NTRIP của trạm, lấy từ bảng điều khiển onocoy"
+  source: "394356406316"
+onocoy.earnings.notes:
+  text: "Kiếm token ONO cho các luồng hiệu chỉnh GNSS. Trạm có thời gian hoạt động dưới 80% không kiếm được gì. Có mức phạt mật độ khi có hơn 3 trạm trong phạm vi 15 đến 50 km. Cần bộ thu GNSS riêng (~150-300 EUR) và ăng-ten nhìn rõ bầu trời; ONO có khối lượng giao dịch hằng ngày thấp, nên hãy tính kỹ thời gian hoàn vốn phần cứng."
+  source: "168e0b52bb9b"
+onocoy.payment.frequency:
+  text: "Nhận định kỳ"
+  source: "9162b0d16b40"
+onocoy.cashout.notes:
+  text: "Phần thưởng ONO tích lũy trong bảng điều khiển onocoy và được nhận về ví Solana. Trạm phải duy trì thời gian hoạt động ít nhất 80% để kiếm tiền, và phần thưởng giảm ở khu vực có hơn 3 trạm trong phạm vi 15 đến 50 km. Chiến dịch mở rộng châu Âu kết thúc vào 2027-01-02."
+  source: "1c027b51a2b0"
+onocoy.payout.notes:
+  text: "Token ONO tích lũy trong bảng điều khiển onocoy và được nhận theo yêu cầu."
+  source: "2ebc2053e8a4"
+onocoy.disclosure.sells:
+  text: "Dữ liệu hiệu chỉnh GNSS. Dữ liệu quan sát vệ tinh từ bộ thu của bạn được gửi tới onocoy, nơi cung cấp hiệu chỉnh RTK cho các mục đích như đo đạc, xây dựng và nông nghiệp chính xác."
+  source: "95df3d1e34f0"
+onocoy.disclosure.third_party_traffic:
+  text: "Không. Container gửi một luồng NTRIP đi ra duy nhất từ bộ thu của bạn tới caster của onocoy; lưu lượng của người khác không đi qua IP của bạn."
+  source: "6749462ea54c"
+onocoy.disclosure.data_collected:
+  text: "Tài khoản onocoy, mountpoint của trạm, địa chỉ IP của bạn, ví Solana bạn nhận thưởng và dữ liệu quan sát GNSS thô từ bộ thu, vốn tiết lộ vị trí chính xác của ăng-ten."
+  source: "ee466ea96b04"
+onocoy.disclosure.isp_risk:
+  text: "Thấp. Một luồng NTRIP đi ra ổn định và không có cổng vào."
+  source: "3002d233116f"
+onocoy.disclosure.account_rules:
+  text: "Đăng ký trạm trong bảng điều khiển onocoy. Trạm có thời gian hoạt động dưới 80% không kiếm được gì, và luồng hiệu chỉnh gian lận sẽ khiến tài khoản bị cấm và mất phần thưởng chưa nhận."
+  source: "3496570acaa7"
+onocoy.rating.cons.0.text:
+  text: "Phần thưởng của trạm được nhận bằng ONO qua ví Solana đã kết nối."
+  source: "d3902c5ffffd"
+onocoy.rating.cons.1.text:
+  text: "onocoy cho biết sẽ cấm tài khoản và tịch thu phần thưởng chưa nhận nếu có luồng hiệu chỉnh gian lận."
+  source: "2c2067879d44"
+onocoy.rating.cons.2.text:
+  text: "Nhà cung cấp yêu cầu các luồng phải đáp ứng thông số kỹ thuật của họ. Điều khoản cung cấp dữ liệu không đề cập đến container."
+  source: "d3e3c18bb762"
+onocoy.rating.cons.3.text:
+  text: "onocoy liệt kê xây dựng, nông nghiệp chính xác và đo đạc là các mục đích dùng dữ liệu hiệu chỉnh. Thông báo dịch vụ không giải thích cách kiểm tra người mua."
+  source: "c1439d89b333"
+onocoy.rating.cons.4.text:
+  text: "Phần thưởng cơ bản phụ thuộc vào chất lượng tín hiệu, thời gian hoạt động và mật độ trạm lân cận."
+  source: "9fa319919779"
+onocoy.rating.pros.0.text:
+  text: "Wrapper RTKLIB mà CashPilot dùng công bố Dockerfile và các script chuyển tiếp dữ liệu bộ thu."
+  source: "b141ae8912fc"
+onocoy.rating.pros.1.text:
+  text: "onocoy Association được thành lập tại Thụy Sĩ năm 2021."
+  source: "a62172b6135e"
 packetstream.description:
   text: "PacketStream là một chợ băng thông ngang hàng, nơi bạn có thể bán băng thông chưa dùng. Nó vận hành một mạng proxy dân cư dùng cho nghiên cứu thị trường, theo dõi SEO và xác minh quảng cáo. Cài đặt Docker đơn giản, chỉ cần một CID (Client ID). Lưu ý rằng trang đăng nhập có CAPTCHA có thể gây khó cho việc tự động thu thập thu nhập.\n"
   source: "ee363f486228"

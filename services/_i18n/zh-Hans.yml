@@ -1405,6 +1405,84 @@ ocean.rating.cons.2.text:
 ocean.rating.pros.0.text:
   text: "无需账户，也不做身份验证。OCEAN 只需要它付款的比特币地址。"
   source: "38c4a7764846"
+onocoy.description:
+  text: "onocoy 是一个去中心化的 GNSS（Global Navigation Satellite System）参考站网络，为高质量的 RTK 改正数据流支付 ONO 代币。它在 Docker 中运行一个仅出站的 NTRIP 客户端，通过可选的串口设备直通连接你自己的 USB/ACM GNSS 接收机（不使用特权模式）。需要专用 GNSS 硬件（约 150-300 欧元）和一根安装在开阔天空下的天线。\n"
+  source: "8d770f799ac7"
+onocoy.short_description:
+  text: "GNSS 参考站传感器：出站 NTRIP，赚取 ONO 代币"
+  source: "26beb097e35f"
+onocoy.docker.env.SERIAL_DEVICE.label:
+  text: "GNSS 接收机串口设备"
+  source: "821b86e764c9"
+onocoy.docker.env.NTRIP_SERVER.label:
+  text: "NTRIP 服务器"
+  source: "b62044641dbd"
+onocoy.docker.env.NTRIP_MOUNTPOINT.label:
+  text: "挂载点"
+  source: "2cb0a28f7b33"
+onocoy.docker.env.NTRIP_PASSWORD.label:
+  text: "NTRIP 密码"
+  source: "239d83a7689b"
+onocoy.docker.env.SERIAL_DEVICE.description:
+  text: "主机上 GNSS 接收机的串口设备（例如 /dev/ttyACM0 或 /dev/ttyUSB0）。不使用特权模式直通。"
+  source: "8d64988b052f"
+onocoy.docker.env.NTRIP_SERVER.description:
+  text: "onocoy 控制台中出站 NTRIP 播发器的 host:port"
+  source: "1918fba8f6e5"
+onocoy.docker.env.NTRIP_MOUNTPOINT.description:
+  text: "onocoy 控制台中你的站点挂载点"
+  source: "41e18c97fdaa"
+onocoy.docker.env.NTRIP_PASSWORD.description:
+  text: "onocoy 控制台中你的站点 NTRIP 密码"
+  source: "394356406316"
+onocoy.earnings.notes:
+  text: "为 GNSS 改正数据流赚取 ONO 代币。在线率低于 80% 的站点没有收益。15 至 50 公里内超过 3 个站点时会有密度惩罚。需要专用 GNSS 接收机（约 150-300 欧元）和视野开阔的天线；ONO 每日交易量较低，请仔细评估硬件回本周期。"
+  source: "168e0b52bb9b"
+onocoy.payment.frequency:
+  text: "定期领取"
+  source: "9162b0d16b40"
+onocoy.cashout.notes:
+  text: "ONO 奖励累积在 onocoy 控制台中，可领取到 Solana 钱包。站点在线率至少需达到 80% 才有收益，在 15 至 50 公里内超过 3 个站点的区域奖励会降低。欧洲扩张活动于 2027-01-02 结束。"
+  source: "1c027b51a2b0"
+onocoy.payout.notes:
+  text: "ONO 代币累积在 onocoy 控制台中，按需领取。"
+  source: "2ebc2053e8a4"
+onocoy.disclosure.sells:
+  text: "GNSS 改正数据。你的接收机的卫星观测数据发送给 onocoy，后者为测绘、建筑和精准农业等用途提供 RTK 改正。"
+  source: "95df3d1e34f0"
+onocoy.disclosure.third_party_traffic:
+  text: "否。容器只从你的接收机向 onocoy 的播发器发送一条出站 NTRIP 数据流；不会有其他人的流量经过你的 IP。"
+  source: "6749462ea54c"
+onocoy.disclosure.data_collected:
+  text: "你的 onocoy 账户、站点挂载点、你的 IP 地址、你领取奖励的 Solana 钱包，以及接收机的原始 GNSS 观测数据（会暴露天线的精确位置）。"
+  source: "ee466ea96b04"
+onocoy.disclosure.isp_risk:
+  text: "低。一条稳定的出站 NTRIP 数据流，没有入站端口。"
+  source: "3002d233116f"
+onocoy.disclosure.account_rules:
+  text: "在 onocoy 控制台中注册站点。在线率低于 80% 的站点没有收益，欺诈性的改正数据流会导致账户被封禁，未领取的奖励也会作废。"
+  source: "3496570acaa7"
+onocoy.rating.cons.0.text:
+  text: "站点奖励通过已连接的 Solana 钱包以 ONO 领取。"
+  source: "d3902c5ffffd"
+onocoy.rating.cons.1.text:
+  text: "onocoy 表示，对欺诈性的改正数据流会封禁账户并没收未领取的奖励。"
+  source: "2c2067879d44"
+onocoy.rating.cons.2.text:
+  text: "提供商要求数据流符合其技术规范。其数据提供条款未提及容器。"
+  source: "d3e3c18bb762"
+onocoy.rating.cons.3.text:
+  text: "onocoy 将建筑、精准农业和测绘列为其改正数据的用途。其服务公告未说明如何审核买家。"
+  source: "c1439d89b333"
+onocoy.rating.cons.4.text:
+  text: "基础奖励取决于信号质量、在线率和附近站点的密度。"
+  source: "9fa319919779"
+onocoy.rating.pros.0.text:
+  text: "CashPilot 使用的 RTKLIB 封装公开了其 Dockerfile 和转发接收机数据的脚本。"
+  source: "b141ae8912fc"
+onocoy.rating.pros.1.text:
+  text: "onocoy Association 于 2021 年在瑞士成立。"
+  source: "a62172b6135e"
 packetstream.description:
   text: "PacketStream 是一个点对点带宽市场，你可以在这里出售闲置带宽。它支撑着一个住宅代理网络，用于市场调研、SEO 监测和广告验证。Docker 设置简单，只需一个 CID（Client ID）。请注意，受 CAPTCHA 保护的登录可能使自动采集收益变得困难。\n"
   source: "ee363f486228"

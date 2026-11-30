@@ -1405,6 +1405,84 @@ ocean.rating.cons.2.text:
 ocean.rating.pros.0.text:
   text: "Hesap ve kimlik kontrolü yok. OCEAN yalnızca ödeme yaptığı Bitcoin adresini ister."
   source: "38c4a7764846"
+onocoy.description:
+  text: "onocoy, yüksek kaliteli RTK düzeltme verisi akışları için ONO token ödeyen merkeziyetsiz bir GNSS (Global Navigation Satellite System) referans istasyonu ağıdır. Docker'da yalnızca giden trafik kullanan bir NTRIP istemcisi çalıştırır; istemci, isteğe bağlı seri cihaz aktarımıyla kendi USB/ACM GNSS alıcınıza bağlanır (ayrıcalıklı mod yok). Özel GNSS donanımı (~150-300 EUR) ve gökyüzünü açıkça gören bir anten kurulumu gerekir.\n"
+  source: "8d770f799ac7"
+onocoy.short_description:
+  text: "GNSS referans istasyonu sensörü: giden NTRIP, ONO token kazanır"
+  source: "26beb097e35f"
+onocoy.docker.env.SERIAL_DEVICE.label:
+  text: "GNSS alıcısı seri cihazı"
+  source: "821b86e764c9"
+onocoy.docker.env.NTRIP_SERVER.label:
+  text: "NTRIP sunucusu"
+  source: "b62044641dbd"
+onocoy.docker.env.NTRIP_MOUNTPOINT.label:
+  text: "Bağlama noktası"
+  source: "2cb0a28f7b33"
+onocoy.docker.env.NTRIP_PASSWORD.label:
+  text: "NTRIP parolası"
+  source: "239d83a7689b"
+onocoy.docker.env.SERIAL_DEVICE.description:
+  text: "GNSS alıcınız için ana makinedeki seri cihaz (ör. /dev/ttyACM0 veya /dev/ttyUSB0). Ayrıcalıklı mod olmadan aktarılır."
+  source: "8d64988b052f"
+onocoy.docker.env.NTRIP_SERVER.description:
+  text: "onocoy konsolunuzdaki giden NTRIP caster'ının host:port değeri"
+  source: "1918fba8f6e5"
+onocoy.docker.env.NTRIP_MOUNTPOINT.description:
+  text: "onocoy konsolundaki istasyon bağlama noktanız"
+  source: "41e18c97fdaa"
+onocoy.docker.env.NTRIP_PASSWORD.description:
+  text: "onocoy konsolundaki istasyon NTRIP parolanız"
+  source: "394356406316"
+onocoy.earnings.notes:
+  text: "GNSS düzeltme akışları için ONO token kazanır. %80'in altında çalışma süresi olan istasyonlar hiçbir şey kazanmaz. 15-50 km içinde 3'ten fazla istasyon varsa yoğunluk cezası uygulanır. Özel bir GNSS alıcısı (~150-300 EUR) ve gökyüzünü açıkça gören bir anten gerekir; ONO'nun günlük işlem hacmi düşüktür, bu yüzden donanımın kendini ne zaman amorti edeceğini dikkatle hesaplayın."
+  source: "168e0b52bb9b"
+onocoy.payment.frequency:
+  text: "Dönemsel talep"
+  source: "9162b0d16b40"
+onocoy.cashout.notes:
+  text: "ONO ödülleri onocoy konsolunda birikir ve bir Solana cüzdanına talep edilir. İstasyonların kazanması için en az %80 çalışma süresi gerekir; 15-50 km içinde 3'ten fazla istasyon olan bölgelerde ödüller düşer. Avrupa genişleme kampanyası 2027-01-02'de biter."
+  source: "1c027b51a2b0"
+onocoy.payout.notes:
+  text: "ONO token'ları onocoy konsolunda birikir ve talep üzerine alınır."
+  source: "2ebc2053e8a4"
+onocoy.disclosure.sells:
+  text: "GNSS düzeltme verisi. Alıcınızın uydu gözlemleri onocoy'a gider; onocoy bunlardan arazi ölçümü, inşaat ve hassas tarım gibi kullanımlar için RTK düzeltmeleri sunar."
+  source: "95df3d1e34f0"
+onocoy.disclosure.third_party_traffic:
+  text: "Hayır. Konteyner alıcınızdan onocoy'un caster'ına tek bir giden NTRIP akışı gönderir; başka kimsenin trafiği IP'nizden geçmez."
+  source: "6749462ea54c"
+onocoy.disclosure.data_collected:
+  text: "onocoy hesabınız, istasyonun bağlama noktası, IP adresiniz, talep ettiğiniz Solana cüzdanı ve antenin tam konumunu ortaya koyan alıcının ham GNSS gözlemleri."
+  source: "ee466ea96b04"
+onocoy.disclosure.isp_risk:
+  text: "Düşük. Sürekli tek bir giden NTRIP akışı ve hiç gelen port yok."
+  source: "3002d233116f"
+onocoy.disclosure.account_rules:
+  text: "İstasyonu onocoy konsolunda kaydedin. %80'in altında çalışma süresi olan istasyonlar hiçbir şey kazanmaz; sahte düzeltme akışları hesabın yasaklanmasına ve talep edilmemiş ödüllerin kaybına yol açar."
+  source: "3496570acaa7"
+onocoy.rating.cons.0.text:
+  text: "İstasyon ödülleri bağlı bir Solana cüzdanıyla ONO olarak talep edilir."
+  source: "d3902c5ffffd"
+onocoy.rating.cons.1.text:
+  text: "onocoy, sahte düzeltme akışlarında hesapları yasakladığını ve talep edilmemiş ödülleri iptal ettiğini söylüyor."
+  source: "2c2067879d44"
+onocoy.rating.cons.2.text:
+  text: "Sağlayıcı, akışların teknik şartnamesine uymasını ister. Veri sağlama koşulları konteynerlerden bahsetmez."
+  source: "d3e3c18bb762"
+onocoy.rating.cons.3.text:
+  text: "onocoy, düzeltme verisinin kullanım alanları olarak inşaatı, hassas tarımı ve arazi ölçümünü sayar. Hizmet duyurusu alıcıların nasıl denetlendiğini açıklamaz."
+  source: "c1439d89b333"
+onocoy.rating.cons.4.text:
+  text: "Temel ödüller sinyal kalitesine, çalışma süresine ve yakındaki istasyonların yoğunluğuna bağlıdır."
+  source: "9fa319919779"
+onocoy.rating.pros.0.text:
+  text: "CashPilot'ın kullandığı RTKLIB sarmalayıcısı, Dockerfile'ını ve alıcı verisini ileten betiklerini yayımlar."
+  source: "b141ae8912fc"
+onocoy.rating.pros.1.text:
+  text: "onocoy Association 2021'de İsviçre'de kuruldu."
+  source: "a62172b6135e"
 packetstream.description:
   text: "PacketStream, kullanılmayan bant genişliğinizi satabileceğiniz eşler arası bir bant genişliği pazarıdır. Pazar araştırması, SEO izleme ve reklam doğrulama için kullanılan bir ev proxy ağına güç verir. Yalnızca bir CID (Client ID) gerektiren basit bir Docker kurulumu vardır. CAPTCHA korumalı girişin, kazançların otomatik toplanmasını zorlaştırabileceğini unutmayın.\n"
   source: "ee363f486228"

@@ -1405,6 +1405,84 @@ ocean.rating.cons.2.text:
 ocean.rating.pros.0.text:
   text: "ไม่มีบัญชีและไม่มีการยืนยันตัวตน OCEAN ขอเพียงที่อยู่ Bitcoin ที่จะจ่ายเงินเข้า"
   source: "38c4a7764846"
+onocoy.description:
+  text: "onocoy เป็นเครือข่ายสถานีอ้างอิง GNSS (Global Navigation Satellite System) แบบกระจายศูนย์ที่จ่ายโทเคน ONO สำหรับสตรีมข้อมูลแก้ไข RTK คุณภาพสูง โดยรันไคลเอนต์ NTRIP แบบขาออกเท่านั้นใน Docker ซึ่งเชื่อมต่อกับเครื่องรับ GNSS แบบ USB/ACM ของคุณผ่านการส่งผ่านอุปกรณ์อนุกรมแบบเลือกได้ (ไม่ใช้โหมด privileged) ต้องมีฮาร์ดแวร์ GNSS เฉพาะ (~150-300 EUR) และติดตั้งเสาอากาศในที่ที่มองเห็นท้องฟ้าโล่ง\n"
+  source: "8d770f799ac7"
+onocoy.short_description:
+  text: "เซ็นเซอร์สถานีอ้างอิง GNSS: NTRIP ขาออก รับโทเคน ONO"
+  source: "26beb097e35f"
+onocoy.docker.env.SERIAL_DEVICE.label:
+  text: "อุปกรณ์อนุกรมของเครื่องรับ GNSS"
+  source: "821b86e764c9"
+onocoy.docker.env.NTRIP_SERVER.label:
+  text: "เซิร์ฟเวอร์ NTRIP"
+  source: "b62044641dbd"
+onocoy.docker.env.NTRIP_MOUNTPOINT.label:
+  text: "Mountpoint"
+  source: "2cb0a28f7b33"
+onocoy.docker.env.NTRIP_PASSWORD.label:
+  text: "รหัสผ่าน NTRIP"
+  source: "239d83a7689b"
+onocoy.docker.env.SERIAL_DEVICE.description:
+  text: "อุปกรณ์อนุกรมบนโฮสต์สำหรับเครื่องรับ GNSS ของคุณ (เช่น /dev/ttyACM0 หรือ /dev/ttyUSB0) ส่งผ่านโดยไม่ใช้โหมด privileged"
+  source: "8d64988b052f"
+onocoy.docker.env.NTRIP_SERVER.description:
+  text: "host:port ของ NTRIP caster ขาออกจากคอนโซล onocoy ของคุณ"
+  source: "1918fba8f6e5"
+onocoy.docker.env.NTRIP_MOUNTPOINT.description:
+  text: "Mountpoint ของสถานีคุณจากคอนโซล onocoy"
+  source: "41e18c97fdaa"
+onocoy.docker.env.NTRIP_PASSWORD.description:
+  text: "รหัสผ่าน NTRIP ของสถานีคุณจากคอนโซล onocoy"
+  source: "394356406316"
+onocoy.earnings.notes:
+  text: "รับโทเคน ONO จากสตรีมแก้ไข GNSS สถานีที่ออนไลน์ต่ำกว่า 80% ไม่ได้อะไรเลย มีบทลงโทษด้านความหนาแน่นเมื่อมีสถานีมากกว่า 3 แห่งในระยะ 15 ถึง 50 กม. ต้องมีเครื่องรับ GNSS เฉพาะ (~150-300 EUR) และเสาอากาศที่มองเห็นท้องฟ้าโล่ง ONO มีปริมาณซื้อขายรายวันต่ำ จึงควรคำนวณระยะคืนทุนของฮาร์ดแวร์อย่างรอบคอบ"
+  source: "168e0b52bb9b"
+onocoy.payment.frequency:
+  text: "เคลมเป็นระยะ"
+  source: "9162b0d16b40"
+onocoy.cashout.notes:
+  text: "รางวัล ONO สะสมในคอนโซล onocoy และเคลมเข้ากระเป๋าเงิน Solana สถานีต้องออนไลน์อย่างน้อย 80% จึงจะมีรายได้ และรางวัลจะลดลงในพื้นที่ที่มีสถานีมากกว่า 3 แห่งในระยะ 15 ถึง 50 กม. แคมเปญขยายยุโรปสิ้นสุดวันที่ 2027-01-02"
+  source: "1c027b51a2b0"
+onocoy.payout.notes:
+  text: "โทเคน ONO สะสมในคอนโซล onocoy และเคลมได้เมื่อขอ"
+  source: "2ebc2053e8a4"
+onocoy.disclosure.sells:
+  text: "ข้อมูลแก้ไข GNSS ข้อมูลสังเกตดาวเทียมจากเครื่องรับของคุณถูกส่งไปยัง onocoy ซึ่งให้บริการค่าแก้ไข RTK สำหรับงานอย่างการสำรวจ การก่อสร้าง และเกษตรแม่นยำ"
+  source: "95df3d1e34f0"
+onocoy.disclosure.third_party_traffic:
+  text: "ไม่ คอนเทนเนอร์ส่งสตรีม NTRIP ขาออกเพียงสตรีมเดียวจากเครื่องรับของคุณไปยัง caster ของ onocoy ไม่มีทราฟฟิกของผู้อื่นผ่าน IP ของคุณ"
+  source: "6749462ea54c"
+onocoy.disclosure.data_collected:
+  text: "บัญชี onocoy ของคุณ mountpoint ของสถานี ที่อยู่ IP กระเป๋าเงิน Solana ที่คุณเคลมเข้า และข้อมูลสังเกต GNSS ดิบจากเครื่องรับ ซึ่งเผยตำแหน่งที่แน่นอนของเสาอากาศ"
+  source: "ee466ea96b04"
+onocoy.disclosure.isp_risk:
+  text: "ต่ำ มีสตรีม NTRIP ขาออกที่สม่ำเสมอเพียงสตรีมเดียว และไม่มีพอร์ตขาเข้า"
+  source: "3002d233116f"
+onocoy.disclosure.account_rules:
+  text: "ลงทะเบียนสถานีในคอนโซล onocoy สถานีที่ออนไลน์ต่ำกว่า 80% ไม่ได้อะไรเลย และสตรีมแก้ไขที่ฉ้อโกงจะทำให้บัญชีถูกแบนและเสียรางวัลที่ยังไม่ได้เคลม"
+  source: "3496570acaa7"
+onocoy.rating.cons.0.text:
+  text: "รางวัลของสถานีเคลมเป็น ONO ผ่านกระเป๋าเงิน Solana ที่เชื่อมต่อไว้"
+  source: "d3902c5ffffd"
+onocoy.rating.cons.1.text:
+  text: "onocoy ระบุว่าจะแบนบัญชีและยึดรางวัลที่ยังไม่ได้เคลมหากพบสตรีมแก้ไขที่ฉ้อโกง"
+  source: "2c2067879d44"
+onocoy.rating.cons.2.text:
+  text: "ผู้ให้บริการกำหนดให้สตรีมต้องเป็นไปตามข้อกำหนดทางเทคนิค ข้อกำหนดการให้ข้อมูลไม่ได้พูดถึงคอนเทนเนอร์"
+  source: "d3e3c18bb762"
+onocoy.rating.cons.3.text:
+  text: "onocoy ระบุการก่อสร้าง เกษตรแม่นยำ และการสำรวจเป็นการใช้งานข้อมูลแก้ไข ประกาศบริการไม่ได้อธิบายวิธีตรวจสอบผู้ซื้อ"
+  source: "c1439d89b333"
+onocoy.rating.cons.4.text:
+  text: "รางวัลพื้นฐานขึ้นกับคุณภาพสัญญาณ เวลาออนไลน์ และความหนาแน่นของสถานีใกล้เคียง"
+  source: "9fa319919779"
+onocoy.rating.pros.0.text:
+  text: "wrapper ของ RTKLIB ที่ CashPilot ใช้เผยแพร่ Dockerfile และสคริปต์ที่ส่งต่อข้อมูลจากเครื่องรับ"
+  source: "b141ae8912fc"
+onocoy.rating.pros.1.text:
+  text: "onocoy Association ก่อตั้งในสวิตเซอร์แลนด์เมื่อปี 2021"
+  source: "a62172b6135e"
 packetstream.description:
   text: "PacketStream เป็นตลาดแบนด์วิดท์แบบเพียร์ทูเพียร์ที่ให้ขายแบนด์วิดท์ที่ไม่ได้ใช้ เป็นฐานของเครือข่ายพร็อกซีแบบ IP ที่อยู่อาศัยที่ใช้สำหรับการวิจัยตลาด การตรวจสอบ SEO และการยืนยันโฆษณา ตั้งค่า Docker ง่ายๆ ต้องการเพียง CID (Client ID) โปรดทราบว่าการเข้าสู่ระบบที่มี CAPTCHA อาจทำให้การเก็บข้อมูลรายได้อัตโนมัติทำได้ยาก\n"
   source: "ee363f486228"

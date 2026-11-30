@@ -2383,6 +2383,10 @@
     "text": "Đào coin",
     "source": "bf94ba9e2d86"
   },
+  "app.category.sensors": {
+    "text": "Cảm biến",
+    "source": "76140e34f635"
+  },
   "app.category.storage": {
     "text": "Lưu trữ",
     "source": "a69c4dece144"
@@ -6030,6 +6034,10 @@
   "catalog.filter.mining": {
     "text": "Đào coin",
     "source": "bf94ba9e2d86"
+  },
+  "catalog.filter.sensors": {
+    "text": "Cảm biến",
+    "source": "76140e34f635"
   },
   "catalog.filter.storage": {
     "text": "Lưu trữ",

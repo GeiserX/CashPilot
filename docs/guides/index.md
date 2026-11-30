@@ -4,7 +4,7 @@
 
 Setup and configuration for every service CashPilot supports.
 
-**67 services** across 5 categories. The table is sortable — click a heading to reorder it.
+**68 services** across 6 categories. The table is sortable — click a heading to reorder it.
 
 !!! tip "Choosing what to run"
 
@@ -123,6 +123,12 @@ Setup and configuration for every service CashPilot supports.
 | [SupportXMR](supportxmr.md) | — | Tracked pool | 0.1 XMR (automatic), 0.01 XMR on request | beta |
 | [unMineable (CPU mining, paid in your coin)](unmineable.md) | — | Docker | Set per coin by unMineable (0.03 XMR on 2026-11-26) | beta |
 | [XMRig (Monero CPU mining)](xmrig.md) | — | Docker | 0.003 XMR (MoneroOcean, after you lower it) | beta |
+
+## Sensors
+
+| Service | Needs | Runs as | Minimum payout | Status |
+|---|---|---|---|---|
+| [onocoy](onocoy.md) | — | Docker | — | beta |
 
 ## Not a service guide
 

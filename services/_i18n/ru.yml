@@ -1405,6 +1405,84 @@ ocean.rating.cons.2.text:
 ocean.rating.pros.0.text:
   text: "Ни аккаунта, ни проверки личности. OCEAN спрашивает только адрес Bitcoin, на который платит."
   source: "38c4a7764846"
+onocoy.description:
+  text: "onocoy — децентрализованная сеть опорных станций GNSS (Global Navigation Satellite System), которая платит токенами ONO за качественные потоки корректирующих данных RTK. В Docker запускается NTRIP-клиент только с исходящим трафиком, подключённый к вашему собственному GNSS-приёмнику USB/ACM через необязательный проброс последовательного устройства (без привилегированного режима). Нужно отдельное GNSS-оборудование (~150-300 EUR) и антенна с открытым видом на небо.\n"
+  source: "8d770f799ac7"
+onocoy.short_description:
+  text: "Датчик опорной станции GNSS: исходящий NTRIP, заработок в токенах ONO"
+  source: "26beb097e35f"
+onocoy.docker.env.SERIAL_DEVICE.label:
+  text: "Последовательное устройство GNSS-приёмника"
+  source: "821b86e764c9"
+onocoy.docker.env.NTRIP_SERVER.label:
+  text: "Сервер NTRIP"
+  source: "b62044641dbd"
+onocoy.docker.env.NTRIP_MOUNTPOINT.label:
+  text: "Точка монтирования"
+  source: "2cb0a28f7b33"
+onocoy.docker.env.NTRIP_PASSWORD.label:
+  text: "Пароль NTRIP"
+  source: "239d83a7689b"
+onocoy.docker.env.SERIAL_DEVICE.description:
+  text: "Последовательное устройство хоста для вашего GNSS-приёмника (например, /dev/ttyACM0 или /dev/ttyUSB0). Пробрасывается без привилегированного режима."
+  source: "8d64988b052f"
+onocoy.docker.env.NTRIP_SERVER.description:
+  text: "host:port исходящего NTRIP-кастера из вашей консоли onocoy"
+  source: "1918fba8f6e5"
+onocoy.docker.env.NTRIP_MOUNTPOINT.description:
+  text: "Точка монтирования вашей станции из консоли onocoy"
+  source: "41e18c97fdaa"
+onocoy.docker.env.NTRIP_PASSWORD.description:
+  text: "Пароль NTRIP вашей станции из консоли onocoy"
+  source: "394356406316"
+onocoy.earnings.notes:
+  text: "Зарабатывает токены ONO за потоки коррекций GNSS. Станции с доступностью ниже 80% не получают ничего. Штраф за плотность действует, если в радиусе 15–50 км больше 3 станций. Нужны отдельный GNSS-приёмник (~150-300 EUR) и антенна с открытым небом; у ONO небольшой дневной объём торгов, поэтому тщательно оцените окупаемость оборудования."
+  source: "168e0b52bb9b"
+onocoy.payment.frequency:
+  text: "Периодическое получение"
+  source: "9162b0d16b40"
+onocoy.cashout.notes:
+  text: "Награды в ONO копятся в консоли onocoy и выводятся на кошелёк Solana. Чтобы зарабатывать, станция должна быть доступна не меньше 80% времени, а в районах, где в радиусе 15–50 км больше 3 станций, награды ниже. Европейская кампания расширения заканчивается 2027-01-02."
+  source: "1c027b51a2b0"
+onocoy.payout.notes:
+  text: "Токены ONO копятся в консоли onocoy и выводятся по запросу."
+  source: "2ebc2053e8a4"
+onocoy.disclosure.sells:
+  text: "Корректирующие данные GNSS. Спутниковые наблюдения вашего приёмника уходят в onocoy, который предлагает RTK-коррекции, например для геодезии, строительства и точного земледелия."
+  source: "95df3d1e34f0"
+onocoy.disclosure.third_party_traffic:
+  text: "Нет. Контейнер отправляет один исходящий поток NTRIP с вашего приёмника на кастер onocoy; чужой трафик через ваш IP не идёт."
+  source: "6749462ea54c"
+onocoy.disclosure.data_collected:
+  text: "Ваш аккаунт onocoy, точка монтирования станции, ваш IP-адрес, кошелёк Solana для вывода и сырые наблюдения GNSS с приёмника, которые раскрывают точное положение антенны."
+  source: "ee466ea96b04"
+onocoy.disclosure.isp_risk:
+  text: "Низкий. Один постоянный исходящий поток NTRIP и никаких входящих портов."
+  source: "3002d233116f"
+onocoy.disclosure.account_rules:
+  text: "Зарегистрируйте станцию в консоли onocoy. Станции с доступностью ниже 80% ничего не зарабатывают, а мошеннические потоки коррекций ведут к блокировке аккаунта и потере невыведенных наград."
+  source: "3496570acaa7"
+onocoy.rating.cons.0.text:
+  text: "Награды станции выводятся в ONO через подключённый кошелёк Solana."
+  source: "d3902c5ffffd"
+onocoy.rating.cons.1.text:
+  text: "onocoy сообщает, что за мошеннические потоки коррекций блокирует аккаунты и аннулирует невыведенные награды."
+  source: "2c2067879d44"
+onocoy.rating.cons.2.text:
+  text: "Провайдер требует, чтобы потоки соответствовали его техническим требованиям. В условиях предоставления данных о контейнерах ничего не сказано."
+  source: "d3e3c18bb762"
+onocoy.rating.cons.3.text:
+  text: "onocoy называет строительство, точное земледелие и геодезию областями применения своих корректирующих данных. В анонсе сервиса не объясняется, как проверяются покупатели."
+  source: "c1439d89b333"
+onocoy.rating.cons.4.text:
+  text: "Базовые награды зависят от качества сигнала, доступности и плотности соседних станций."
+  source: "9fa319919779"
+onocoy.rating.pros.0.text:
+  text: "Обёртка RTKLIB, которую использует CashPilot, публикует свой Dockerfile и скрипты пересылки данных приёмника."
+  source: "b141ae8912fc"
+onocoy.rating.pros.1.text:
+  text: "onocoy Association основана в Швейцарии в 2021 году."
+  source: "a62172b6135e"
 packetstream.description:
   text: "PacketStream — одноранговая площадка, где можно продавать неиспользуемый трафик. На ней работает сеть домашних прокси, которую используют для маркетинговых исследований, мониторинга SEO и проверки рекламы. Простая настройка Docker: нужен только CID (Client ID). Учтите, что вход с CAPTCHA может затруднять автоматический сбор заработка.\n"
   source: "ee363f486228"

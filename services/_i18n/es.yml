@@ -1405,6 +1405,84 @@ ocean.rating.cons.2.text:
 ocean.rating.pros.0.text:
   text: "Sin cuenta y sin verificación de identidad. OCEAN solo pide la dirección de Bitcoin a la que paga."
   source: "38c4a7764846"
+onocoy.description:
+  text: "onocoy es una red descentralizada de estaciones de referencia GNSS (Global Navigation Satellite System) que paga tokens ONO por flujos de datos de corrección RTK de alta calidad. Ejecuta en Docker un cliente NTRIP solo de salida conectado a tu propio receptor GNSS USB/ACM mediante el paso opcional de dispositivo serie (sin modo privilegiado). Requiere hardware GNSS dedicado (~150-300 EUR) y una antena instalada con el cielo despejado.\n"
+  source: "8d770f799ac7"
+onocoy.short_description:
+  text: "Sensor de estación de referencia GNSS: NTRIP de salida, gana tokens ONO"
+  source: "26beb097e35f"
+onocoy.docker.env.SERIAL_DEVICE.label:
+  text: "Dispositivo serie del receptor GNSS"
+  source: "821b86e764c9"
+onocoy.docker.env.NTRIP_SERVER.label:
+  text: "Servidor NTRIP"
+  source: "b62044641dbd"
+onocoy.docker.env.NTRIP_MOUNTPOINT.label:
+  text: "Punto de montaje"
+  source: "2cb0a28f7b33"
+onocoy.docker.env.NTRIP_PASSWORD.label:
+  text: "Contraseña NTRIP"
+  source: "239d83a7689b"
+onocoy.docker.env.SERIAL_DEVICE.description:
+  text: "Dispositivo serie del host para tu receptor GNSS (p. ej., /dev/ttyACM0 o /dev/ttyUSB0). Se pasa al contenedor sin modo privilegiado."
+  source: "8d64988b052f"
+onocoy.docker.env.NTRIP_SERVER.description:
+  text: "host:puerto del caster NTRIP de salida, desde tu consola de onocoy"
+  source: "1918fba8f6e5"
+onocoy.docker.env.NTRIP_MOUNTPOINT.description:
+  text: "El punto de montaje de tu estación, desde la consola de onocoy"
+  source: "41e18c97fdaa"
+onocoy.docker.env.NTRIP_PASSWORD.description:
+  text: "La contraseña NTRIP de tu estación, desde la consola de onocoy"
+  source: "394356406316"
+onocoy.earnings.notes:
+  text: "Gana tokens ONO por flujos de corrección GNSS. Las estaciones por debajo del 80% de disponibilidad no ganan nada. Se aplica una penalización por densidad cuando hay más de 3 estaciones a entre 15 y 50 km. Hacen falta un receptor GNSS dedicado (~150-300 EUR) y una antena con el cielo despejado; ONO tiene poco volumen diario de negociación, así que calcula bien cuándo amortizas el hardware."
+  source: "168e0b52bb9b"
+onocoy.payment.frequency:
+  text: "Reclamo periódico"
+  source: "9162b0d16b40"
+onocoy.cashout.notes:
+  text: "Las recompensas en ONO se acumulan en la consola de onocoy y se reclaman a una billetera de Solana. Las estaciones deben mantener al menos un 80% de disponibilidad para ganar, y las recompensas bajan en zonas con más de 3 estaciones a entre 15 y 50 km. La campaña de expansión europea termina el 2027-01-02."
+  source: "1c027b51a2b0"
+onocoy.payout.notes:
+  text: "Los tokens ONO se acumulan en la consola de onocoy y se reclaman cuando lo pides."
+  source: "2ebc2053e8a4"
+onocoy.disclosure.sells:
+  text: "Datos de corrección GNSS. Las observaciones de satélite de tu receptor se envían a onocoy, que ofrece correcciones RTK para usos como topografía, construcción y agricultura de precisión."
+  source: "95df3d1e34f0"
+onocoy.disclosure.third_party_traffic:
+  text: "No. El contenedor envía un único flujo NTRIP de salida desde tu receptor al caster de onocoy; el tráfico de nadie más pasa por tu IP."
+  source: "6749462ea54c"
+onocoy.disclosure.data_collected:
+  text: "Tu cuenta de onocoy, el punto de montaje de la estación, tu dirección IP, la billetera de Solana a la que reclamas y las observaciones GNSS en bruto del receptor, que revelan la ubicación exacta de la antena."
+  source: "ee466ea96b04"
+onocoy.disclosure.isp_risk:
+  text: "Bajo. Un flujo NTRIP de salida constante y ningún puerto de entrada."
+  source: "3002d233116f"
+onocoy.disclosure.account_rules:
+  text: "Registra la estación en la consola de onocoy. Las estaciones por debajo del 80% de disponibilidad no ganan nada, y los flujos de corrección fraudulentos llevan al bloqueo de la cuenta y a perder las recompensas no reclamadas."
+  source: "3496570acaa7"
+onocoy.rating.cons.0.text:
+  text: "Las recompensas de la estación se reclaman en ONO mediante una billetera de Solana conectada."
+  source: "d3902c5ffffd"
+onocoy.rating.cons.1.text:
+  text: "onocoy dice que bloquea las cuentas y retiene las recompensas no reclamadas si hay flujos de corrección fraudulentos."
+  source: "2c2067879d44"
+onocoy.rating.cons.2.text:
+  text: "El proveedor exige que los flujos cumplan sus especificaciones técnicas. Sus condiciones de suministro de datos no hablan de contenedores."
+  source: "d3e3c18bb762"
+onocoy.rating.cons.3.text:
+  text: "onocoy indica la construcción, la agricultura de precisión y la topografía como usos de sus datos de corrección. Su anuncio del servicio no explica cómo verifica a los compradores."
+  source: "c1439d89b333"
+onocoy.rating.cons.4.text:
+  text: "Las recompensas base dependen de la calidad de la señal, la disponibilidad y la densidad de estaciones cercanas."
+  source: "9fa319919779"
+onocoy.rating.pros.0.text:
+  text: "El wrapper de RTKLIB que usa CashPilot publica su Dockerfile y los scripts que reenvían los datos del receptor."
+  source: "b141ae8912fc"
+onocoy.rating.pros.1.text:
+  text: "La onocoy Association se fundó en Suiza en 2021."
+  source: "a62172b6135e"
 packetstream.description:
   text: "PacketStream es un mercado de ancho de banda entre particulares donde puedes vender el ancho de banda que no usas. Da servicio a una red de proxies residenciales que se usa para estudios de mercado, monitorización SEO y verificación de anuncios. Configuración sencilla en Docker: solo hace falta un CID (Client ID). Ten en cuenta que el inicio de sesión protegido con CAPTCHA puede dificultar la recolección automática de ganancias.\n"
   source: "ee363f486228"

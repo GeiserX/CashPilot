@@ -1405,6 +1405,84 @@ ocean.rating.cons.2.text:
 ocean.rating.pros.0.text:
   text: "Walang account at walang identity check. Ang Bitcoin address lang na babayaran ang hinihingi ng OCEAN."
   source: "38c4a7764846"
+onocoy.description:
+  text: "Ang onocoy ay isang decentralized na network ng GNSS (Global Navigation Satellite System) reference station na nagbabayad ng ONO token para sa de-kalidad na RTK correction-data stream. Nagpapatakbo ito sa Docker ng NTRIP client na papalabas na koneksyon lang, nakakonekta sa sarili mong USB/ACM GNSS receiver sa pamamagitan ng opsyonal na serial device passthrough (walang privileged mode). Kailangan ng hiwalay na GNSS hardware (~EUR 150-300) at antenna na nakalagay sa lugar na kita ang langit.\n"
+  source: "8d770f799ac7"
+onocoy.short_description:
+  text: "GNSS reference station sensor: papalabas na NTRIP, kumikita ng ONO token"
+  source: "26beb097e35f"
+onocoy.docker.env.SERIAL_DEVICE.label:
+  text: "Serial device ng GNSS receiver"
+  source: "821b86e764c9"
+onocoy.docker.env.NTRIP_SERVER.label:
+  text: "NTRIP server"
+  source: "b62044641dbd"
+onocoy.docker.env.NTRIP_MOUNTPOINT.label:
+  text: "Mountpoint"
+  source: "2cb0a28f7b33"
+onocoy.docker.env.NTRIP_PASSWORD.label:
+  text: "NTRIP password"
+  source: "239d83a7689b"
+onocoy.docker.env.SERIAL_DEVICE.description:
+  text: "Serial device sa host para sa GNSS receiver mo (hal. /dev/ttyACM0 o /dev/ttyUSB0). Ipinapasa nang walang privileged mode."
+  source: "8d64988b052f"
+onocoy.docker.env.NTRIP_SERVER.description:
+  text: "host:port ng papalabas na NTRIP caster mula sa onocoy console mo"
+  source: "1918fba8f6e5"
+onocoy.docker.env.NTRIP_MOUNTPOINT.description:
+  text: "Ang mountpoint ng station mo mula sa onocoy console"
+  source: "41e18c97fdaa"
+onocoy.docker.env.NTRIP_PASSWORD.description:
+  text: "Ang NTRIP password ng station mo mula sa onocoy console"
+  source: "394356406316"
+onocoy.earnings.notes:
+  text: "Kumikita ng ONO token para sa GNSS correction stream. Walang kita ang mga station na mas mababa sa 80% ang uptime. May density penalty kapag higit sa 3 station ang nasa loob ng 15 hanggang 50 km. Kailangan ng hiwalay na GNSS receiver (~EUR 150-300) at antenna na kita ang langit; mababa ang araw-araw na trading volume ng ONO, kaya kalkulahin nang mabuti kung kailan babalik ang gastos sa hardware."
+  source: "168e0b52bb9b"
+onocoy.payment.frequency:
+  text: "Pana-panahong claim"
+  source: "9162b0d16b40"
+onocoy.cashout.notes:
+  text: "Naiipon ang ONO rewards sa onocoy console at kine-claim sa isang Solana wallet. Kailangang may hindi bababa sa 80% uptime ang station para kumita, at bumababa ang rewards sa mga lugar na may higit sa 3 station sa loob ng 15 hanggang 50 km. Matatapos ang European expansion campaign sa 2027-01-02."
+  source: "1c027b51a2b0"
+onocoy.payout.notes:
+  text: "Naiipon ang ONO token sa onocoy console at kine-claim kapag hiniling."
+  source: "2ebc2053e8a4"
+onocoy.disclosure.sells:
+  text: "GNSS correction data. Napupunta sa onocoy ang satellite observation ng receiver mo, at nag-aalok ito ng RTK correction para sa mga gamit tulad ng surveying, construction at precision agriculture."
+  source: "95df3d1e34f0"
+onocoy.disclosure.third_party_traffic:
+  text: "Hindi. Iisang papalabas na NTRIP stream lang ang ipinapadala ng container mula sa receiver mo papunta sa caster ng onocoy; walang traffic ng ibang tao na dumadaan sa IP mo."
+  source: "6749462ea54c"
+onocoy.disclosure.data_collected:
+  text: "Ang onocoy account mo, mountpoint ng station, IP address mo, ang Solana wallet na pinagki-claim-an mo, at ang raw GNSS observation ng receiver, na nagpapakita ng eksaktong lokasyon ng antenna."
+  source: "ee466ea96b04"
+onocoy.disclosure.isp_risk:
+  text: "Mababa. Iisang tuloy-tuloy na papalabas na NTRIP stream at walang papasok na port."
+  source: "3002d233116f"
+onocoy.disclosure.account_rules:
+  text: "I-register ang station sa onocoy console. Walang kita ang mga station na mas mababa sa 80% ang uptime, at ang pekeng correction stream ay nauuwi sa ban ng account at pagkawala ng hindi pa na-claim na rewards."
+  source: "3496570acaa7"
+onocoy.rating.cons.0.text:
+  text: "Kine-claim ang rewards ng station bilang ONO sa nakakonektang Solana wallet."
+  source: "d3902c5ffffd"
+onocoy.rating.cons.1.text:
+  text: "Sinasabi ng onocoy na nagba-ban ito ng account at kinukuha ang hindi pa na-claim na rewards kapag pekeng correction stream."
+  source: "2c2067879d44"
+onocoy.rating.cons.2.text:
+  text: "Hinihingi ng provider na sumunod ang mga stream sa technical specification nito. Hindi binabanggit ng terms nito sa data provision ang mga container."
+  source: "d3e3c18bb762"
+onocoy.rating.cons.3.text:
+  text: "Inililista ng onocoy ang construction, precision agriculture at surveying bilang gamit ng correction data nito. Hindi ipinapaliwanag ng anunsyo ng serbisyo kung paano sinusuri ang mga mamimili."
+  source: "c1439d89b333"
+onocoy.rating.cons.4.text:
+  text: "Nakadepende ang base rewards sa kalidad ng signal, uptime at dami ng kalapit na station."
+  source: "9fa319919779"
+onocoy.rating.pros.0.text:
+  text: "Inilalathala ng RTKLIB wrapper na gamit ng CashPilot ang Dockerfile nito at ang mga script na nagpapasa ng data ng receiver."
+  source: "b141ae8912fc"
+onocoy.rating.pros.1.text:
+  text: "Itinatag ang onocoy Association sa Switzerland noong 2021."
+  source: "a62172b6135e"
 packetstream.description:
   text: "Ang PacketStream ay isang peer-to-peer na bandwidth marketplace kung saan puwede mong ibenta ang hindi mo nagagamit na bandwidth. Pinapatakbo nito ang isang residential proxy network na ginagamit para sa market research, SEO monitoring at ad verification. Simpleng Docker setup na CID (Client ID) lang ang kailangan. Tandaan na ang login na protektado ng CAPTCHA ay puwedeng magpahirap sa awtomatikong pagkolekta ng kita.\n"
   source: "ee363f486228"
