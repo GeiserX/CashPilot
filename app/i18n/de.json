@@ -2351,6 +2351,14 @@
     "text": "Läuft in deiner Flotte",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "Drittanbieter-Image",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "Von der Community gepflegtes Docker-Image, nicht vom Anbieter oder von CashPilot veröffentlicht",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "variiert",
     "source": "467ae055376b"
@@ -2970,6 +2978,14 @@
   "app.dep.rescale_confirm": {
     "text": "Die Anzahl der Instanzen für {slug} ändern? CashPilot ersetzt seine vorhandenen Container auf den Rechnern, auf denen du die Anzahl geändert hast.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "Ich verstehe, dass dieser Container ein Drittanbieter-Image verwendet und meine Kontozugangsdaten erhält.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "Bestätige vor dem Bereitstellen den Zugangsdaten-Hinweis für Drittanbieter-Images.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "Aktualisiere diesen Worker, um mehr als eine Kopie auszuführen",

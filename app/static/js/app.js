@@ -4179,12 +4179,14 @@ const CP = (() => {
     }
 
     const envFields = envInputFields(svc, svc.docker && svc.docker.env);
+    const needsThirdPartyAck = requiresThirdPartySecretAck(svc);
 
     return `
     <div class="card setup-card" id="setup-${svc.slug}">
       <div class="card-header">
         <h3 class="section-title">${escapeHtml(svc.name)}</h3>
         <span class="badge badge-category">${escapeHtml(categoryLabel(svc.category))}</span>
+        ${thirdPartyBadge(svc)}
       </div>
 
       <div class="setup-body">
@@ -4232,8 +4234,9 @@ const CP = (() => {
           <div id="setup-worker-list-${svc.slug}">${workerRows}</div>
           ${svc.custom ? '' : routeChoiceSection(svc)}
         </div>
+        ${thirdPartySecretAckSection(svc)}
         <div class="setup-deploy">
-          <button class="btn btn-primary" data-action="deployService" data-a1="${svc.slug}"${_isOwner ? '' : ` disabled title="${t('app.owner_required')}"`}>
+          <button class="btn btn-primary" data-action="deployService" data-a1="${svc.slug}"${needsThirdPartyAck ? ` data-third-party-ack-btn="${escapeHtml(svc.slug)}"` : ''}${!_isOwner ? ` disabled title="${t('app.owner_required')}"` : needsThirdPartyAck ? ` disabled title="${escapeHtml(t('app.dep.third_party_secret_ack_required'))}"` : ''}>
             ${t('app.wiz.deploy_name', { name: escapeHtml(svc.name) })}
           </button>
           <span class="deploy-status" id="deploy-status-${svc.slug}"></span>
@@ -4559,6 +4562,18 @@ const CP = (() => {
       return;
     }
 
+    if (!rescaleOnly) {
+      const ackRoot = routeRoot || (typeof document !== 'undefined' ? document : null);
+      const ackBox = ackRoot && typeof ackRoot.querySelector === 'function'
+        ? ackRoot.querySelector(`.third-party-secret-ack[data-slug="${slug}"]`)
+        : null;
+      if (ackBox && !ackBox.checked) {
+        toast(t('app.dep.third_party_secret_ack_required'), 'warning');
+        if (statusEl) statusEl.textContent = t('app.dep.third_party_secret_ack_required');
+        return;
+      }
+    }
+
     const wallet = rescaleOnly ? undefined : _walletRequest(slug, workerIds);
     if (wallet === null) {
       if (statusEl) statusEl.textContent = '';
@@ -4784,6 +4799,50 @@ const CP = (() => {
     return formatCurrency(usd, 'USD', 'whole');
   }
 
+  function isThirdPartyImage(svc) {
+    return Boolean(svc && svc.docker && svc.docker.image && svc.docker.official === false);
+  }
+
+  function requiresThirdPartySecretAck(svc) {
+    if (!isThirdPartyImage(svc)) return false;
+    return ((svc.docker && svc.docker.env) || []).some(
+      (e) => e && (e.secret === true || String(e.key || '').toLowerCase().includes('password'))
+    );
+  }
+
+  function thirdPartyBadge(svc) {
+    if (!isThirdPartyImage(svc)) return '';
+    return ` <span class="badge badge-warning badge-third-party" title="${escapeHtml(t('app.cat.third_party_image_title'))}">${t('app.cat.third_party_image')}</span>`;
+  }
+
+  function thirdPartySecretAckSection(svc) {
+    if (!requiresThirdPartySecretAck(svc)) return '';
+    return `
+      <div class="third-party-ack">
+        <label class="checkbox-label">
+          <input type="checkbox" class="third-party-secret-ack" data-slug="${escapeHtml(svc.slug)}">
+          <span>${t('app.dep.third_party_secret_ack')}</span>
+        </label>
+      </div>`;
+  }
+
+  document.addEventListener('change', (event) => {
+    const cb = event.target;
+    if (!cb || !cb.classList || !cb.classList.contains('third-party-secret-ack')) return;
+    const slug = cb.dataset.slug;
+    if (!slug) return;
+    const scope = cb.closest('#service-detail-body, .setup-card, .card') || document;
+    scope.querySelectorAll(`[data-third-party-ack-btn="${CSS.escape(slug)}"]`).forEach((btn) => {
+      if (!_isOwner) {
+        btn.disabled = true;
+        return;
+      }
+      btn.disabled = !cb.checked;
+      if (cb.checked) btn.removeAttribute('title');
+      else btn.setAttribute('title', t('app.dep.third_party_secret_ack_required'));
+    });
+  });
+
   function renderCatalogCard(svc) {
     const earning = svc.earnings
       ? t('app.cat.estimate', { low: estimateAmount(svc.earnings.monthly_low), high: estimateAmount(svc.earnings.monthly_high), per: escapeHtml(svc.earnings.per || t('app.cat.month')) })
@@ -4843,7 +4902,7 @@ const CP = (() => {
     return `
     <tr class="service-card cat-row${isDeployed ? ' service-card-deployed' : ''}" data-slug="${svc.slug}">
       <td class="cat-svc">
-        <span class="service-name">${escapeHtml(svc.name)}</span>${state}
+        <span class="service-name">${escapeHtml(svc.name)}</span>${state}${thirdPartyBadge(svc)}
         <span class="service-desc">${escapeHtml(svc.short_description || '')}</span>
       </td>
       <td class="cat-kind">${escapeHtml(categoryLabel(svc.category, true))}</td>
@@ -5155,6 +5214,7 @@ const CP = (() => {
 
     // --- Info grid (no referral bonus) ---
     let html = `
+    ${thirdPartyBadge(svc) ? `<div class="sd-badges">${thirdPartyBadge(svc)}</div>` : ''}
     <p class="sd-desc">${escapeHtml(svc.description || svc.short_description || '')}</p>
     <!-- Filled in by loadPayoutProgress once the modal is in the DOM. Hidden
          until it has a real answer: an empty "Payout progress" heading on a
@@ -5249,6 +5309,7 @@ const CP = (() => {
       if (allDeployed && onlineWorkers.length > 0 && !(svc.max_instances > 1)) {
         html += `<p class="sd-note">${t('app.detail.everywhere')}</p>`;
       } else {
+        const needsThirdPartyAck = requiresThirdPartySecretAck(svc);
         html += `
         <div class="sd-targets">
           <div class="form-label">${t('app.wiz.deploy_to')}</div>
@@ -5256,8 +5317,9 @@ const CP = (() => {
           ${instancesHint(svc)}
           ${svc.custom ? '' : routeChoiceSection(svc)}
         </div>
+        ${thirdPartySecretAckSection(svc)}
         <div class="sd-actions">
-          <button class="btn btn-primary" data-action="deployServiceToWorkers" data-a1="${svc.slug}"${_isOwner ? '' : ` disabled title="${t('app.owner_required')}"`}>${t('app.detail.deploy')}</button>
+          <button class="btn btn-primary" data-action="deployServiceToWorkers" data-a1="${svc.slug}"${needsThirdPartyAck ? ` data-third-party-ack-btn="${escapeHtml(svc.slug)}"` : ''}${!_isOwner ? ` disabled title="${t('app.owner_required')}"` : needsThirdPartyAck ? ` disabled title="${escapeHtml(t('app.dep.third_party_secret_ack_required'))}"` : ''}>${t('app.detail.deploy')}</button>
           <span id="deploy-status-${svc.slug}" class="sd-status"></span>
         </div>`;
       }

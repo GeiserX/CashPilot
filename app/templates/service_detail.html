@@ -31,6 +31,9 @@
             {% else %}
               <span class="badge badge-available">{{ service.status }}</span>
             {% endif %}
+            {% if service.docker and service.docker.image and service.docker.official is sameas false %}
+              <span class="badge badge-warning badge-third-party" title="Community-maintained Docker image, not published by the provider or CashPilot">Third-party image</span>
+            {% endif %}
           </div>
         </div>
       </div>
@@ -191,8 +194,26 @@
         {% endfor %}
       {% endif %}
 
+      {% set third_party_image = service.docker and service.docker.image and service.docker.official is sameas false %}
+      {% set ns = namespace(has_secret=false) %}
+      {% if third_party_image and service.docker.env %}
+        {% for env in service.docker.env %}
+          {% if env.secret or ('password' in (env.key or '')|lower) %}
+            {% set ns.has_secret = true %}
+          {% endif %}
+        {% endfor %}
+      {% endif %}
+      {% if ns.has_secret %}
+      <div class="third-party-ack">
+        <label class="checkbox-label">
+          <input type="checkbox" class="third-party-secret-ack" data-slug="{{ service.slug }}">
+          <span>I understand this container uses a third-party image and will receive my account credentials.</span>
+        </label>
+      </div>
+      {% endif %}
+
       <div style="display: flex; gap: 8px; align-items: center;">
-        <button class="btn btn-success" data-action="deployService" data-a1="{{ service.slug }}">Deploy</button>
+        <button class="btn btn-success" data-action="deployService" data-a1="{{ service.slug }}"{% if ns.has_secret %} data-third-party-ack-btn="{{ service.slug }}" disabled{% endif %}>Deploy</button>
         <span id="deploy-status-{{ service.slug }}" style="font-size: 0.85rem;"></span>
       </div>
     </div>

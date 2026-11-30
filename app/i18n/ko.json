@@ -2351,6 +2351,14 @@
     "text": "플릿에서 실행 중",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "서드파티 이미지",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "제공업체나 CashPilot이 게시한 것이 아닌 커뮤니티 유지보수 Docker 이미지입니다",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "다양함",
     "source": "467ae055376b"
@@ -2970,6 +2978,14 @@
   "app.dep.rescale_confirm": {
     "text": "{slug}의 인스턴스 수를 변경하시겠습니까? CashPilot은 수를 변경한 머신에서 기존 컨테이너를 교체합니다.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "이 컨테이너가 서드파티 이미지를 사용하며 내 계정 자격 증명을 전달받는다는 점을 이해합니다.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "배포하기 전에 서드파티 이미지 자격 증명 경고를 확인하세요.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "사본을 두 개 이상 실행하려면 이 워커를 업데이트하십시오",

@@ -2351,6 +2351,14 @@
     "text": "正在你的机群中运行",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "第三方镜像",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "社区维护的 Docker 镜像，非服务商或 CashPilot 官方发布",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "不定",
     "source": "467ae055376b"
@@ -2970,6 +2978,14 @@
   "app.dep.rescale_confirm": {
     "text": "更改 {slug} 的实例数？CashPilot 会在你更改了数量的机器上替换其现有容器。",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "我了解此容器使用第三方镜像，并将接收我的账号凭据。",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "部署前请先确认第三方镜像凭据警告。",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "请更新此工作节点，以运行多个副本",
