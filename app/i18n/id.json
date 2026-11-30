@@ -5603,6 +5603,10 @@
     "text": "{name} terdokumentasi sebagian: {parts}.",
     "source": "15b2ab9d0f14"
   },
+  "disclosure.summary.parts_and": {
+    "text": "{first} dan {last}",
+    "source": "3013c32a178c"
+  },
   "disclosure.yes": {
     "text": "ya",
     "source": "8a798890fe93"

@@ -159,7 +159,8 @@ def _summary(service: dict[str, Any], documented: bool, unanswered: list[str], u
         parts.append(t("disclosure.summary.part.unknown", count=len(unknowns)))
     if not parts:
         return t("disclosure.summary.documented", name=name)
-    return t("disclosure.summary.partly", name=name, parts=", and ".join(parts))
+    joined = parts[0] if len(parts) == 1 else t("disclosure.summary.parts_and", first=parts[0], last=parts[1])
+    return t("disclosure.summary.partly", name=name, parts=joined)
 
 
 # The answer must OPEN with a STANDALONE yes/no/unknown — the word used as a

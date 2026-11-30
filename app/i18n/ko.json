@@ -5603,6 +5603,10 @@
     "text": "{name}은(는) 부분적으로만 문서화되어 있습니다: {parts}.",
     "source": "15b2ab9d0f14"
   },
+  "disclosure.summary.parts_and": {
+    "text": "{first}, 그리고 {last}",
+    "source": "3013c32a178c"
+  },
   "disclosure.yes": {
     "text": "예",
     "source": "8a798890fe93"
