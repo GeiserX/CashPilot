@@ -8242,6 +8242,12 @@ const CP = (() => {
         const alerts = payload.alerts;
         refreshAttentionOnAlertChange(alerts, read);
       }
+    } else if (read >= _collectorAlertRead) {
+      // Only a newer services draw beat this read, and that draw never fills
+      // the bell: read again, or the bell waits a whole poll (on "Loading" the
+      // first time). Only a draw sent after the new read can beat it again.
+      await health;
+      return loadCollectorAlerts({ ...opts, poll: true });
     }
     await health;
   }
