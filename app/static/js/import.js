@@ -167,8 +167,9 @@
     return Array.from(document.querySelectorAll('.import-worker:checked')).map((el) => el.dataset.wid);
   }
 
-  async function deploySlug(slug) {
-    const ids = chosenWorkers();
+  // Deploy all passes the ticks it read once, so every draft goes to the same
+  // workers even when a box is ticked or unticked while the run is underway.
+  async function deploySlug(slug, ids = chosenWorkers()) {
     if (!ids.length) {
       CP.toast(t('import.deploy.tick'), 'warning');
       return false;
@@ -197,8 +198,14 @@
   window.importDeploy = (slug) => deploySlug(slug);
 
   window.importDeployAll = async function importDeployAll() {
-    for (const el of document.querySelectorAll('[data-import-draft]')) {
-      await deploySlug(el.dataset.importDraft);
+    const ids = chosenWorkers();
+    if (!ids.length) {
+      CP.toast(t('import.deploy.tick'), 'warning');
+      return;
+    }
+    const slugs = Array.from(document.querySelectorAll('[data-import-draft]'), (el) => el.dataset.importDraft);
+    for (const slug of slugs) {
+      await deploySlug(slug, ids);
     }
   };
 
