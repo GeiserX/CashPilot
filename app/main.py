@@ -5294,6 +5294,9 @@ async def _deploy(
     # to it always reaches the redeploy instead of losing to the record.
     if recorded and not is_custom:
         spec, divergence = _merge_recorded_spec(spec, recorded, typed_env, keys_by_target)
+        # The record can bring back another SERIAL_DEVICE than the form's
+        # default: map the device the merged env names, not the default.
+        spec["devices"] = _build_deploy_devices(docker_conf, spec.get("env") or {})
     # A running deployment keeps the device name it has unless the operator
     # chose to give it its own. Set here, after the record is merged, so it
     # holds for a deployment with no record and for a custom service too. The

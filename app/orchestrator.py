@@ -1453,7 +1453,7 @@ def _validate_runtime_devices(
             if container is not None and not _SERIAL_DEVICE_RE.fullmatch(container):
                 blocked.append(raw)
                 continue
-            if perms is not None and (not perms or not set(perms) <= _SERIAL_DEVICE_PERMS):
+            if not perms or not set(perms) <= _SERIAL_DEVICE_PERMS:
                 blocked.append(raw)
                 continue
             continue

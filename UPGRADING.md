@@ -94,6 +94,23 @@ outside the compose folder: list that file, or a folder that holds it, exactly.
 
 ---
 
+## After 3.0.1: take the new proxy policy before you deploy onocoy
+
+**Affects you if** your worker runs behind `cashpilot-socket-proxy` and you
+want to deploy onocoy, the first service that passes a USB serial receiver
+(`/dev/ttyUSB<n>` or `/dev/ttyACM<n>`) into its container. Nothing else
+changes: every other service deploys as before.
+
+Until your compose file carries the new policy, the proxy refuses onocoy's
+container. The worker's status page and the dashboard's update card say the
+policy is out of date.
+
+**What to do.** Run the command the worker's status page shows. It rewrites
+only the policy block of your compose file and its `CASHPILOT_PROXY_POLICY`
+fingerprint lines. Check the diff, use the new file, then run
+`docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`.
+Or take this release's compose file.
+
 ## After 3.0.1: each host folder a service binds is listed on its own
 
 **Affects you if** your worker runs behind the socket proxy, you set

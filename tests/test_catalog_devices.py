@@ -152,12 +152,10 @@ class TestSerialDeviceAllowlist:
     @pytest.mark.parametrize(
         "device",
         [
-            "/dev/ttyUSB0",
-            "/dev/ttyUSB1",
-            "/dev/ttyACM0",
-            "/dev/ttyACM1",
-            "/dev/ttyUSB0:/dev/ttyUSB0",
+            "/dev/ttyUSB0:/dev/ttyUSB0:rw",
+            "/dev/ttyUSB1:/dev/ttyUSB1:rw",
             "/dev/ttyACM0:/dev/ttyACM0:rw",
+            "/dev/ttyACM1:/dev/ttyACM1:w",
             "/dev/ttyUSB2:/dev/ttyUSB2:r",
         ],
     )
@@ -189,6 +187,11 @@ class TestSerialDeviceAllowlist:
             "/dev/ttyACM0:/etc/passwd",
             "/dev/ttyUSB0:/dev/ttyUSB0:rwm",
             "/dev/ttyUSB0:/dev/ttyUSB0:m",
+            # No permissions spelled out: Docker would grant rwm, mknod included.
+            "/dev/ttyUSB0",
+            "/dev/ttyACM0",
+            "/dev/ttyUSB0:/dev/ttyUSB0",
+            "/dev/ttyUSB0:/dev/ttyUSB0:",
             "/dev/ttyUSB0\x00",
             "/dev/net/tun",
         ],
@@ -211,9 +214,33 @@ class TestSerialDeviceAllowlist:
         from app import orchestrator
 
         orchestrator._validate_runtime_devices(["/dev/ttyUSB0:/dev/ttyUSB0:rw"], "onocoy")
-        orchestrator._validate_runtime_devices(["/dev/ttyACM0"], "onocoy")
+        orchestrator._validate_runtime_devices(["/dev/ttyACM0:/dev/ttyACM0:r"], "onocoy")
         orchestrator._validate_runtime_devices(["/dev/net/tun"], "mysterium")
         with pytest.raises(orchestrator.ContainerRuntimeError):
             orchestrator._validate_runtime_devices(["/dev/ttyUSB0/../mem"], "onocoy")
         with pytest.raises(orchestrator.ContainerRuntimeError):
-            orchestrator._validate_runtime_devices(["/dev/ttyUSB0"], "honeygain")
+            orchestrator._validate_runtime_devices(["/dev/ttyUSB0:/dev/ttyUSB0:rw"], "honeygain")
+        for bare in ("/dev/ttyACM0", "/dev/ttyUSB0:/dev/ttyUSB0"):
+            with pytest.raises(orchestrator.ContainerRuntimeError):
+                orchestrator._validate_runtime_devices([bare], "onocoy")
+
+
+class TestSerialDevicesPassTheSocketProxy:
+    """The proxy's device list must admit what the worker lets a sensor service map."""
+
+    @pytest.mark.parametrize("device", ["/dev/ttyUSB0", "/dev/ttyUSB99", "/dev/ttyACM0", "/dev/ttyACM42"])
+    def test_every_serial_device_the_worker_accepts_is_on_the_proxy_list(self, device):
+        import yaml
+
+        from app import socket_policy
+        from app.worker_api import is_valid_serial_device
+
+        assert is_valid_serial_device(device)
+        policy = yaml.safe_load(socket_policy.policy())["request_body"]["container_create"]
+        assert any(device.startswith(entry) for entry in policy["allowed_devices"])
+
+    def test_the_serial_entries_open_no_other_device_family(self):
+        from app import socket_policy
+
+        assert socket_policy.SERIAL_DEVICE_PREFIXES == ("/dev/ttyUSB", "/dev/ttyACM")
+        assert not any(p.rstrip("/") in {"/dev", "/dev/tty"} for p in socket_policy.ALLOWED_DEVICES)
