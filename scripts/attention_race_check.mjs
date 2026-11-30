@@ -15,6 +15,8 @@
 // - a services refresh that read its alerts before a bell redraw drew newer
 //   ones writes the newer alerts with its own services: the list never goes
 //   back to the older alerts, not even while a corrective redraw waits;
+// - a services draw that cannot read its alerts never falls back to bell
+//   alerts older than the last read the list drew;
 // - the bell's first read, beaten by a newer services read, reads again: the
 //   services draw never fills the bell, so it stayed on "Loading" a poll long.
 //
@@ -72,7 +74,7 @@ const run = new Function(
    function settingsNote(part, value) { _settings[part] = value; }
    function renderCollectorAlerts() {}
    function renderCredentialHealth() {}
-   async function loadCredentialHealth() {}
+   function loadCredentialHealth() { return api('/api/credentials/health').catch(() => {}); }
    const DOCKER_LOST_DOC = 'https://example.invalid/doc';
    const _attentionCount = {problems: 0, payouts: 0, services: null, workers: null};
    function updateAttentionSummary(services, workers) {
@@ -96,6 +98,7 @@ const run = new Function(
    return {
      renderAttention, refreshAttentionOnAlertChange, loadCollectorAlerts,
      bell: () => _settings.alerts,
+     drawnRead: () => _attentionDrawnRead,
      services: (s, w) => renderAttention(s, w, ++_attentionSeq),
      snapshot: () => _attentionCount.services,
      drawn: () => _attentionAlertMarkup.get(document.getElementById('attention-list')),
@@ -391,36 +394,66 @@ check('a disabled account from the latest poll also suppresses Start on its inst
   !list.innerHTML.includes('data-action="startService" data-a1="iproyal"')
   && list.innerHTML.includes('data-action="startService" data-a1="another"'));
 
-// The bell's first read loses to a newer services read: it reads again, so
-// the bell never waits a whole poll on "Loading".
+// A bell poll saw Docker down; a newer services read found it cleared. The
+// next services read fails: the list must not bring the cleared alert back.
+{
+  await start();
+  const seen = run.refreshAttentionOnAlertChange(docker);
+  await settle();
+  while (pending.length) await answer(0, []);
+  await seen;
+  const cleared = run.services(NEW, workers);
+  await settle();
+  await answer(0, {alerts: []});
+  await answer(0, []);
+  await cleared;
+  const clearedRead = run.drawnRead();
+  check('the newer services read clears the alert', !list.innerHTML.includes('Docker unreachable'));
+  const broken = run.services(NEW, workers);
+  await settle();
+  await fail(0);
+  while (pending.length) await answer(0, []);
+  await broken;
+  check('a failed read does not bring back an alert a newer read cleared', !list.innerHTML.includes('Docker unreachable'));
+  check('and it says the check failed', list.innerHTML.includes('could not check whether every recorded deployment'));
+  check('the drawn read never goes back', run.drawnRead() >= clearedRead);
+}
+
+// The bell's first read loses to a newer services read: it reads again at
+// once (not after its slower health read), so the bell never waits a whole
+// poll on "Loading".
 {
   run.reset();
   list.innerHTML = '';
   pending.length = 0;
-  const reply = async (path, value) => {
-    const i = pending.findIndex(r => r.path === path);
-    if (i < 0) return false;
-    await answer(i, value);
-    return true;
+  const answerReq = async (req, value) => {
+    pending.splice(pending.indexOf(req), 1);
+    req.resolve(value);
+    await settle();
   };
-  const firstBell = run.loadCollectorAlerts();         // read 1
+  const firstBell = run.loadCollectorAlerts();         // read 1 and its health read
   await settle();
+  const bellAlerts = pending.find(r => r.path === '/api/collector-alerts');
+  const bellHealth = pending.find(r => r.path === '/api/credentials/health');
   const draw = run.services(NEW, workers);             // read 2
   await settle();
-  // The services read answers first, older bell read still out.
-  const order = pending.map(r => r.path);
-  await answer(order.lastIndexOf('/api/collector-alerts'), {alerts: docker});
-  await reply('/api/credentials/health', []);
+  await answerReq(pending.find(r => r !== bellAlerts && r.path === '/api/collector-alerts'), {alerts: docker});
+  await answerReq(pending.find(r => r !== bellHealth && r.path === '/api/credentials/health'), []);
   await draw;
-  await answer(pending.findIndex(r => r.path === '/api/collector-alerts'), {collected: true, alerts: []});
+  await answerReq(bellAlerts, {collected: true, alerts: []});
   check('the services draw committed the newer alerts', list.innerHTML.includes('Docker unreachable'));
   check('the beaten bell read did not publish its older alerts', run.bell() === undefined);
-  const retried = await reply('/api/collector-alerts', {collected: true, alerts: docker});
+  const retry = pending.find(r => r.path === '/api/collector-alerts');
+  check('the beaten bell read sends a new one', !!retry);
+  check('without waiting for its health read', pending.includes(bellHealth));
+  check('and reuses that health read instead of a second one',
+    pending.filter(r => r.path === '/api/credentials/health').length === 1);
+  if (retry) await answerReq(retry, {collected: true, alerts: docker});
+  check('the bell shows the new answer instead of "Loading"',
+    run.bell()?.alerts?.[0]?.error === 'cannot reach Docker');
+  await answerReq(bellHealth, []);
   await firstBell;
-  check('the beaten bell read sends a new one', retried);
-  check('and the bell shows its answer instead of "Loading"',
-    run.bell()?.alerts?.[0]?.error === 'cannot reach Docker', JSON.stringify(run.bell()));
-  check('no request is left waiting', pending.length === 0, JSON.stringify(pending.map(r => r.path)));
+  check('no request is left waiting', pending.length === 0);
 }
 
 if (bad) {
