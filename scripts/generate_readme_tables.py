@@ -65,11 +65,17 @@ def _markers(service: dict) -> str:
 
     A hand-placed marker is lost the first time the list is regenerated, which
     would silently delete the warning that EarnApp forbids the way CashPilot
-    runs it — the most consequential sentence in this file.
+    runs it — the most consequential sentence in this file. The same goes for
+    the † that marks a service whose payouts nobody has proven yet
+    (payout_unverified): the catalog text, the wizard and the guide say so, and
+    the list is where a reader meets the service first.
     """
+    out = ""
     if (service.get("requirements") or {}).get("container_prohibited"):
-        return " \\*"
-    return ""
+        out += " \\*"
+    if service.get("payout_unverified"):
+        out += " †"
+    return out
 
 
 def _is_dockerable(service: dict) -> bool:

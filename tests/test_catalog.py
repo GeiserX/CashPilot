@@ -381,3 +381,17 @@ def test_a_bad_rule_is_dropped_and_the_service_still_loads(tmp_path, caplog):
     assert catalog._validate(data, tmp_path / "grass.yml") == []
     assert [r["id"] for r in data["obligations"]] == ["claim-stage2-usdc"]
     assert "obligations[phish]" in caplog.text
+
+
+def test_payout_unverified_must_be_a_real_boolean(tmp_path):
+    """The README's † and the wizard key on it: a quoted "true" must not mark a service
+    verified, and an unquoted `no` (YAML False) must not slip past as a string."""
+    from app import catalog
+
+    data = yaml.safe_load((SERVICES_DIR / "bandwidth" / "idlepay.yml").read_text())
+    assert data["payout_unverified"] is True
+    assert catalog._validate(data, tmp_path / "idlepay.yml") == []
+    for bad in ("true", "yes", 1):
+        data["payout_unverified"] = bad
+        errors = catalog._validate(data, tmp_path / "idlepay.yml")
+        assert any("payout_unverified" in e for e in errors), bad

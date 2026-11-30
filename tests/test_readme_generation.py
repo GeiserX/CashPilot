@@ -131,6 +131,21 @@ class TestWarningsSurviveRegeneration:
         row = next(line for line in readme.splitlines() if "[EarnApp](" in line)
         assert "\\*" in row
 
+    def test_a_payout_unverified_service_carries_the_dagger(self):
+        """The catalog text, the wizard and the guide say a service is not verified yet; the
+        README list is where a reader meets it first, so the marker is derived too."""
+        svc = {"slug": "x", "payout_unverified": True}
+        assert gen._markers(svc) == " †"
+        assert gen._markers({"slug": "x"}) == ""
+        both = {"slug": "x", "payout_unverified": True, "requirements": {"container_prohibited": True}}
+        assert gen._markers(both) == " \\* †"
+
+    def test_the_real_idlepay_row_carries_the_dagger_and_the_footnote_explains_it(self):
+        readme = README.read_text(encoding="utf-8")
+        row = next(line for line in readme.splitlines() if "[IdlePay](" in line)
+        assert "†" in row
+        assert any(line.startswith("> †") for line in readme.splitlines())
+
 
 class TestEveryServiceHasAGuide:
     def test_no_catalogued_service_is_missing_its_guide(self):
