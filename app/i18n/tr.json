@@ -9923,6 +9923,42 @@
     "text": "Bu hesabın tam erişimi vardır: hizmet, worker ve başka kullanıcı ekler.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Yeni kullanıcı bonusu: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Referans kodu: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Devam et",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Kaydol bağlantıları size ek maliyet olmadan CashPilot'ı destekleyen bir referans kodu içerebilir. Referans bağlantısı olan her sağlayıcının yanında düz bir bağlantı da bulunur.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Not {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Dağıtımdan önce çalıştırmayı planladığınız sağlayıcılarda hesap oluşturun. Komisyona göre değil, ölçülen uygunluk ve güvenliğe göre sıralanır.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Kaydol",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Şimdilik atla",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Sağlayıcılara kaydolun",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Bitti",
     "source": "11a6767d5674"
@@ -9930,6 +9966,10 @@
   "onboarding.step.owner": {
     "text": "Sahip hesabı",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Sağlayıcılar",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Hoş geldiniz",
@@ -9946,6 +9986,10 @@
   "onboarding.step3.aria": {
     "text": "Adım 3 / 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Adım 4 / 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Hoş geldiniz - CashPilot",

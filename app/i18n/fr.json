@@ -9923,6 +9923,42 @@
     "text": "Ce compte a un accès complet : il ajoute des services, des workers et d'autres utilisateurs.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Bonus nouvel utilisateur : {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Code de parrainage : {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Continuer",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Les liens d'inscription peuvent contenir un code de parrainage qui soutient CashPilot sans frais pour vous. Chaque fournisseur avec un lien de parrainage propose aussi un lien simple juste à côté.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Note {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Créez des comptes chez les fournisseurs que vous prévoyez d'exécuter avant de déployer. Classés par adéquation et sécurité mesurées, jamais par commission.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "S'inscrire",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Passer pour l'instant",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "S'inscrire chez les fournisseurs",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Terminé",
     "source": "11a6767d5674"
@@ -9930,6 +9966,10 @@
   "onboarding.step.owner": {
     "text": "Compte propriétaire",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Fournisseurs",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Bienvenue",
@@ -9946,6 +9986,10 @@
   "onboarding.step3.aria": {
     "text": "Étape 3 sur 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Étape 4 sur 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Bienvenue - CashPilot",

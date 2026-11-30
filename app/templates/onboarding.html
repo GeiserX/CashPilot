@@ -61,7 +61,8 @@
         <ol class="gate-steps" aria-label="{{ t('onboarding.step1.aria') }}">
         <li class="gate-step active"><span class="wizard-step-number">1</span>{{ t('onboarding.step.welcome') }}</li>
         <li class="gate-step"><span class="wizard-step-number">2</span>{{ t('onboarding.step.owner') }}</li>
-        <li class="gate-step"><span class="wizard-step-number">3</span>{{ t('onboarding.step.done') }}</li>
+        <li class="gate-step"><span class="wizard-step-number">3</span>{{ t('onboarding.step.providers') }}</li>
+        <li class="gate-step"><span class="wizard-step-number">4</span>{{ t('onboarding.step.done') }}</li>
         </ol>
         <h1 class="gate-title">{{ t('onboarding.welcome.title') }}</h1>
         <p class="gate-lede">{{ t('onboarding.welcome.lede') }}</p>
@@ -76,7 +77,8 @@
         <ol class="gate-steps" aria-label="{{ t('onboarding.step2.aria') }}">
         <li class="gate-step completed"><span class="wizard-step-number">1</span>{{ t('onboarding.step.welcome') }}</li>
         <li class="gate-step active"><span class="wizard-step-number">2</span>{{ t('onboarding.step.owner') }}</li>
-        <li class="gate-step"><span class="wizard-step-number">3</span>{{ t('onboarding.step.done') }}</li>
+        <li class="gate-step"><span class="wizard-step-number">3</span>{{ t('onboarding.step.providers') }}</li>
+        <li class="gate-step"><span class="wizard-step-number">4</span>{{ t('onboarding.step.done') }}</li>
         </ol>
         <h1 class="gate-title">{{ t('onboarding.step.owner') }}</h1>
         <p class="gate-lede">{{ t('onboarding.owner.lede') }}</p>
@@ -114,12 +116,59 @@
       </form>
       </div>
 
-      <!-- Step 3: Done -->
+      <!-- Step 3: Sign up for providers (ordered by measured fit/safety, never commission) -->
       <div class="step" id="step-3">
         <ol class="gate-steps" aria-label="{{ t('onboarding.step3.aria') }}">
         <li class="gate-step completed"><span class="wizard-step-number">1</span>{{ t('onboarding.step.welcome') }}</li>
         <li class="gate-step completed"><span class="wizard-step-number">2</span>{{ t('onboarding.step.owner') }}</li>
-        <li class="gate-step active"><span class="wizard-step-number">3</span>{{ t('onboarding.step.done') }}</li>
+        <li class="gate-step active"><span class="wizard-step-number">3</span>{{ t('onboarding.step.providers') }}</li>
+        <li class="gate-step"><span class="wizard-step-number">4</span>{{ t('onboarding.step.done') }}</li>
+        </ol>
+        <h1 class="gate-title">{{ t('onboarding.providers.title') }}</h1>
+        <p class="gate-lede">{{ t('onboarding.providers.lede') }}</p>
+        {% if providers %}
+        <div class="onboarding-providers" role="list">
+          {% for p in providers %}
+          <div class="onboarding-provider-row" role="listitem" data-slug="{{ p.slug }}">
+            <div class="onboarding-provider-info">
+              <div class="onboarding-provider-head">
+                <span class="onboarding-provider-name">{{ p.name }}</span>
+                {% if p.grade %}
+                <span class="badge badge-running">{{ t('onboarding.providers.grade', grade=p.grade) }}</span>
+                {% endif %}
+                <span class="badge badge-category">{{ p.category }}</span>
+              </div>
+              {% if p.referee_bonus %}
+              <div class="onboarding-provider-bonus">{{ t('onboarding.providers.bonus', bonus=p.referee_bonus) }}</div>
+              {% endif %}
+              {% if p.code_entry %}
+              <div class="onboarding-provider-code">{{ t('onboarding.providers.code', code=p.code_entry) }}</div>
+              {% endif %}
+            </div>
+            <div class="onboarding-provider-actions">
+              <a href="{{ p.signup_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">{{ t('onboarding.providers.signup') }}</a>
+              {% if p.has_referral and p.plain_url %}
+              <a href="{{ p.plain_url }}" target="_blank" rel="noopener noreferrer" class="btn btn-ghost btn-sm" title="{{ t('service_detail.plain_link_title') }}">{{ t('service_detail.plain_link') }}</a>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        <p class="form-hint onboarding-providers-note">{{ t('onboarding.providers.disclosure') }}</p>
+        {% endif %}
+        <div class="gate-actions">
+          <button type="button" class="btn btn-ghost btn-lg" data-action="goToStep" data-a1="4">{{ t('onboarding.providers.skip') }}</button>
+          <button type="button" class="btn btn-primary btn-lg" data-action="goToStep" data-a1="4">{{ t('onboarding.providers.continue') }}</button>
+        </div>
+      </div>
+
+      <!-- Step 4: Done -->
+      <div class="step" id="step-4">
+        <ol class="gate-steps" aria-label="{{ t('onboarding.step4.aria') }}">
+        <li class="gate-step completed"><span class="wizard-step-number">1</span>{{ t('onboarding.step.welcome') }}</li>
+        <li class="gate-step completed"><span class="wizard-step-number">2</span>{{ t('onboarding.step.owner') }}</li>
+        <li class="gate-step completed"><span class="wizard-step-number">3</span>{{ t('onboarding.step.providers') }}</li>
+        <li class="gate-step active"><span class="wizard-step-number">4</span>{{ t('onboarding.step.done') }}</li>
         </ol>
         <h1 class="gate-title">{{ t('onboarding.done.title') }}</h1>
         <p class="gate-lede">{{ t('onboarding.done.lede') }}</p>

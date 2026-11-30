@@ -9923,6 +9923,42 @@
     "text": "Questo account ha accesso completo: aggiunge servizi, worker e altri utenti.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Bonus nuovo utente: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Codice referral: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Continua",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "I link di registrazione possono includere un codice referral che sostiene CashPilot senza costi per te. Accanto a ogni link referral c'è anche un link diretto.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Voto {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Crea account presso i fornitori che intendi eseguire prima del deploy. Ordinati per idoneità e sicurezza misurate, mai per commissione.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Registrati",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Salta per ora",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Registrati ai fornitori",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Fatto",
     "source": "11a6767d5674"
@@ -9930,6 +9966,10 @@
   "onboarding.step.owner": {
     "text": "Account proprietario",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Fornitori",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Benvenuto",
@@ -9946,6 +9986,10 @@
   "onboarding.step3.aria": {
     "text": "Passaggio 3 di 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Passaggio 4 di 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Benvenuto - CashPilot",

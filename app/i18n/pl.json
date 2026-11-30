@@ -9923,6 +9923,42 @@
     "text": "To konto ma pełny dostęp: dodaje usługi, workery i innych użytkowników.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Bonus powitalny: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Kod polecający: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Dalej",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Linki rejestracji mogą zawierać kod polecający wspierający CashPilot bez żadnych kosztów dla Ciebie. Obok każdego linku polecającego znajduje się też zwykły link.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Ocena {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Utwórz konta u dostawców, których planujesz uruchomić przed wdrożeniem. Uporządkowani według zmierzonego dopasowania i bezpieczeństwa, nigdy według prowizji.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Zarejestruj się",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Pomiń na razie",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Zarejestruj się u dostawców",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Gotowe",
     "source": "11a6767d5674"
@@ -9930,6 +9966,10 @@
   "onboarding.step.owner": {
     "text": "Konto właściciela",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Dostawcy",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Powitanie",
@@ -9946,6 +9986,10 @@
   "onboarding.step3.aria": {
     "text": "Krok 3 z 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Krok 4 z 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Witamy - CashPilot",

@@ -1,0 +1,219 @@
+"""Tests for onboarding provider sign-up step and IPv6 ULA/link-local isolation checks."""
+
+from __future__ import annotations
+
+import errno
+import json
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
+
+from app import isolation_check, ratings
+from app.routers import auth as auth_router
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _make_rating(grade_verdict: str) -> dict:
+    rules = ratings.load_rules()
+    keys = ratings.criteria_keys(rules)
+    verdicts = dict.fromkeys(keys, grade_verdict)
+    items = [
+        {
+            "text": "Cited fact.",
+            "criterion": k,
+            "kind": "terms",
+            "source": "https://example.com/terms",
+            "checked_on": "2026-11-04",
+        }
+        for k in keys
+    ]
+    return {
+        "reviewed_on": "2026-11-04",
+        "verdicts": verdicts,
+        "notes": {},
+        "cons": items if grade_verdict in ("fair", "poor") else [],
+        "pros": items if grade_verdict == "good" else [],
+    }
+
+
+class TestOnboardingSignupProviders:
+    def test_orders_by_measured_fit_and_safety_never_commission_or_priority(self):
+        services = [
+            {
+                "slug": "high-commission-low-grade",
+                "name": "HighCommission",
+                "category": "bandwidth",
+                "status": "active",
+                "priority": 1,
+                "website": "https://high.example.com",
+                "referral": {
+                    "code": "REF1",
+                    "signup_url": "https://high.example.com/r/REF1",
+                    "bonus": {"referee": "$5 bonus", "referrer": "25%"},
+                },
+                "rating": _make_rating("fair"),
+            },
+            {
+                "slug": "safe-no-referral",
+                "name": "SafeProvider",
+                "category": "storage",
+                "status": "active",
+                "website": "https://safe.example.com",
+                "referral": {"signup_url": "https://safe.example.com/signup", "program": False},
+                "rating": _make_rating("good"),
+            },
+            {
+                "slug": "prohibited-svc",
+                "name": "Prohibited",
+                "category": "bandwidth",
+                "status": "active",
+                "website": "https://prohibited.example.com",
+                "requirements": {"container_prohibited": True},
+                "referral": {"signup_url": "https://prohibited.example.com/signup"},
+                "rating": _make_rating("good"),
+            },
+            {
+                "slug": "wallet-only-svc",
+                "name": "WalletOnly",
+                "category": "depin",
+                "status": "active",
+                "website": "https://wallet.example.com",
+                "referral": {"account": False, "signup_url": "https://wallet.example.com"},
+                "rating": _make_rating("good"),
+            },
+        ]
+
+        with patch("app.catalog.get_services", return_value=services):
+            result = auth_router.onboarding_signup_providers()
+
+        assert [p["slug"] for p in result] == ["safe-no-referral", "high-commission-low-grade"]
+        assert result[0]["grade"] == "A"
+        assert result[0]["has_referral"] is False
+        assert result[0]["plain_url"] == ""
+        assert result[1]["grade"] == "D"
+        assert result[1]["has_referral"] is True
+        assert result[1]["plain_url"] == "https://high.example.com"
+        assert result[1]["referee_bonus"] == "$5 bonus"
+
+    def test_onboarding_template_renders_providers_bonus_and_plain_link(self):
+        env = Environment(
+            loader=ChoiceLoader(
+                [
+                    DictLoader(
+                        {
+                            "_theme_prepaint.html": "",
+                            "_language_picker.html": "",
+                            "_i18n_scripts.html": "",
+                        }
+                    ),
+                    FileSystemLoader(str(ROOT / "app" / "templates")),
+                ]
+            ),
+            autoescape=True,
+        )
+        en = json.loads((ROOT / "app" / "i18n" / "en.json").read_text(encoding="utf-8"))
+
+        def _t(key: str, **kwargs: object) -> str:
+            text = en[key]
+            for k, v in kwargs.items():
+                text = text.replace("{" + k + "}", str(v))
+            return text
+
+        env.globals["t"] = _t
+        env.globals["lang"] = lambda: "en"
+        env.globals["lang_dir"] = lambda: "ltr"
+        env.globals["theme_default"] = "classic"
+        env.globals["csp_nonce"] = lambda _req: "nonce"
+
+        tmpl = env.get_template("onboarding.html")
+        providers = [
+            {
+                "slug": "honeygain",
+                "name": "Honeygain",
+                "category": "bandwidth",
+                "grade": "B",
+                "signup_url": "https://join.honeygain.com/CODE",
+                "plain_url": "https://www.honeygain.com",
+                "has_referral": True,
+                "referee_bonus": "$3 welcome bonus",
+                "code_entry": "",
+            }
+        ]
+        html = tmpl.render(request=None, providers=providers)
+        assert "Sign up for providers" in html
+        assert "$3 welcome bonus" in html
+        assert "https://join.honeygain.com/CODE" in html
+        assert "https://www.honeygain.com" in html
+        assert "Use plain link" in html
+
+
+class TestIPv6UlaAndLinkLocalIsolation:
+    def _probe_ns(self) -> dict:
+        ns: dict = {}
+        exec(compile(isolation_check.PROBE_SCRIPT, "<probe>", "exec"), ns)  # noqa: S102
+        return ns
+
+    def test_ipv6_disabled_host_returns_no_ipv6_candidates(self):
+        ns = self._probe_ns()
+        # Only loopback ::1 present -> IPv6 disabled/not-applicable
+        loopback_only = "00000000000000000000000000000001 01 80 10 80       lo\n"
+        assert ns["ipv6_candidates"]("", "") == []
+        assert ns["ipv6_candidates"](loopback_only, "nameserver 1.1.1.1\n") == []
+
+    def test_discovers_ula_and_link_local_targets_when_ipv6_present(self):
+        ns = self._probe_ns()
+        if_inet6 = (
+            "fd000000000000000000000000000010 02 40 00 80     eth0\n"
+            "fe800000000000000000000000000001 02 40 20 80     eth0\n"
+            "00000000000000000000000000000001 01 80 10 80       lo\n"
+        )
+        resolv = "nameserver fd00::53\nnameserver fe80::53%eth0\n"
+        found = ns["ipv6_candidates"](if_inet6, resolv)
+        hosts = {t["host"] for t in found}
+        assert "fd00::1" in hosts
+        assert "fd00::10" in hosts
+        assert "fe80::1%eth0" in hosts
+        assert "fd00::53" in hosts
+        assert "fe80::53%eth0" in hosts
+        assert all(t["ipv6"] is True for t in found)
+
+    def test_probe_ipv6_reachability_handles_ipv6_disabled_gracefully(self):
+        def disabled_connect(host, port, timeout):
+            raise OSError(errno.EAFNOSUPPORT, "Address family not supported by protocol")
+
+        res = isolation_check.probe_ipv6_reachability(connect_fn=disabled_connect)
+        assert res["status"] == "not_applicable"
+        assert res["reachable"] == []
+
+    def test_probe_ipv6_reachability_reports_isolated_when_blocked(self):
+        def blocked_connect(host, port, timeout):
+            raise TimeoutError("timed out")
+
+        res = isolation_check.probe_ipv6_reachability(
+            isolation_check.ipv6_ula_link_local_targets(ula_hosts=["fd00::1"], link_local_hosts=["fe80::1%eth0"]),
+            connect_fn=blocked_connect,
+        )
+        assert res["status"] == "isolated"
+        assert res["reachable"] == []
+
+    def test_probe_ipv6_reachability_reports_exposed_when_ula_or_link_local_answers(self):
+        def open_ula(host, port, timeout):
+            if host == "fd00::1" and port == 80:
+                return MagicMock()
+            raise TimeoutError("timed out")
+
+        res = isolation_check.probe_ipv6_reachability(
+            isolation_check.ipv6_ula_link_local_targets(ula_hosts=["fd00::1"], link_local_hosts=["fe80::1%eth0"]),
+            connect_fn=open_ula,
+        )
+        assert res["status"] == "exposed"
+        assert res["reachable"] == ["[fd00::1]:80"]
+
+    def test_is_ipv6_ula_or_link_local(self):
+        assert isolation_check.is_ipv6_ula_or_link_local("fd00::1") is True
+        assert isolation_check.is_ipv6_ula_or_link_local("fc12:3456::1") is True
+        assert isolation_check.is_ipv6_ula_or_link_local("fe80::1%eth0") is True
+        assert isolation_check.is_ipv6_ula_or_link_local("2001:4860:4860::8888") is False
+        assert isolation_check.is_ipv6_ula_or_link_local("192.168.1.1") is False

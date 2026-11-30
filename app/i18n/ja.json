@@ -9923,6 +9923,42 @@
     "text": "このアカウントにはすべての権限があります: サービス、ワーカー、他のユーザーを追加できます。",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "新規登録ボーナス: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "紹介コード: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "続行",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "登録リンクには追加費用なしでCashPilotを支援する紹介コードが含まれる場合があります。紹介リンクがあるすべてのプロバイダーには通常リンクも並べています。",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "評価 {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "デプロイ前に利用予定のプロバイダーのアカウントを作成します。紹介報酬ではなく、実測された適合性と安全性順に並んでいます。",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "登録",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "今はスキップ",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "プロバイダーに登録",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "完了",
     "source": "11a6767d5674"
@@ -9930,6 +9966,10 @@
   "onboarding.step.owner": {
     "text": "オーナーアカウント",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "プロバイダー",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "ようこそ",
@@ -9946,6 +9986,10 @@
   "onboarding.step3.aria": {
     "text": "ステップ 3/3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "ステップ 4 / 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "ようこそ - CashPilot",

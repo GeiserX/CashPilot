@@ -9923,6 +9923,42 @@
     "text": "इस खाते के पास पूरी पहुँच है: यह सेवाएँ, वर्कर और दूसरे उपयोगकर्ता जोड़ता है।",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "नए उपयोगकर्ता बोनस: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "रेफरल कोड: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "जारी रखें",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "साइन अप लिंक में एक रेफरल कोड हो सकता है जो बिना किसी अतिरिक्त लागत के CashPilot का समर्थन करता है। हर रेफरल लिंक के साथ एक साधारण लिंक भी है।",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "ग्रेड {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "डिप्लॉय करने से पहले उन प्रदाताओं के साथ खाते बनाएं जिन्हें आप चलाना चाहते हैं। मापी गई उपयुक्तता और सुरक्षा के क्रम में, कभी कमीशन के आधार पर नहीं।",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "साइन अप",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "अभी छोड़ें",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "प्रदाताओं के लिए साइन अप करें",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "हो गया",
     "source": "11a6767d5674"
@@ -9930,6 +9966,10 @@
   "onboarding.step.owner": {
     "text": "स्वामी खाता",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "प्रदाता",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "स्वागत",
@@ -9946,6 +9986,10 @@
   "onboarding.step3.aria": {
     "text": "3 में से चरण 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "चरण 4 में से 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "स्वागत - CashPilot",

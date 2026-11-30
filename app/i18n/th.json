@@ -9923,6 +9923,42 @@
     "text": "บัญชีนี้มีสิทธิ์เข้าถึงเต็มรูปแบบ: เพิ่มบริการ เวิร์กเกอร์ และผู้ใช้อื่นได้",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "โบนัสผู้ใช้ใหม่: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "รหัสแนะนำ: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "ดำเนินการต่อ",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "ลิงก์สมัครอาจมีรหัสแนะนำที่ช่วยสนับสนุน CashPilot โดยไม่มีค่าใช้จ่ายเพิ่มเติมสำหรับคุณ และทุกผู้ให้บริการที่มีลิงก์แนะนำจะมีลิงก์ปกติอยู่ข้างกันด้วย",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "เกรด {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "สร้างบัญชีกับผู้ให้บริการที่คุณวางแผนจะรันก่อนปรับใช้ เรียงตามความเหมาะสมและความปลอดภัยที่วัดได้ ไม่ใช่ค่าคอมมิชชัน",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "สมัครใช้งาน",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "ข้ามไปก่อน",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "สมัครใช้งานผู้ให้บริการ",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "เสร็จสิ้น",
     "source": "11a6767d5674"
@@ -9930,6 +9966,10 @@
   "onboarding.step.owner": {
     "text": "บัญชีเจ้าของ",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "ผู้ให้บริการ",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "ยินดีต้อนรับ",
@@ -9946,6 +9986,10 @@
   "onboarding.step3.aria": {
     "text": "ขั้นตอนที่ 3 จาก 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "ขั้นตอนที่ 4 จาก 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "ยินดีต้อนรับ - CashPilot",

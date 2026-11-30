@@ -1495,6 +1495,31 @@ img { max-width: 100%; }
 .payout-backup-form .payout-holds { flex-basis: 100%; margin: 0; }
 .payout-backup-quiet summary { cursor: pointer; font-size: var(--fs-2); }
 
+/* First-run onboarding: Sign up for providers step. */
+.onboarding-providers {
+  max-height: 360px;
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  margin: 16px 0 10px;
+}
+.onboarding-provider-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-color);
+  flex-wrap: wrap;
+}
+.onboarding-provider-row:last-child { border-bottom: none; }
+.onboarding-provider-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.onboarding-provider-name { font-weight: 600; color: var(--text-primary); }
+.onboarding-provider-bonus { font-size: var(--fs-2); color: var(--success); margin-top: 2px; }
+.onboarding-provider-code { font-size: var(--fs-1); color: var(--text-muted); margin-top: 2px; }
+.onboarding-provider-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.onboarding-providers-note { margin-bottom: 16px; }
+
 /* ================================================================
    Console components
    ================================================================ */

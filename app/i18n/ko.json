@@ -9923,6 +9923,42 @@
     "text": "이 계정은 모든 권한을 가지며 서비스, 워커, 다른 사용자를 추가합니다.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "신규 사용자 보너스: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "추천 코드: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "계속",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "가입 링크에는 추가 비용 없이 CashPilot을 지원하는 추천 코드가 포함될 수 있습니다. 추천 링크가 있는 모든 공급자 옆에는 일반 링크도 제공됩니다.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "등급 {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "배포하기 전에 실행하려는 공급자의 계정을 만드세요. 수수료가 아니라 측정된 적합성과 안전성 순으로 정렬됩니다.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "가입하기",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "지금은 건너뛰기",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "공급자 가입",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "완료",
     "source": "11a6767d5674"
@@ -9930,6 +9966,10 @@
   "onboarding.step.owner": {
     "text": "소유자 계정",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "공급자",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "환영합니다",
@@ -9946,6 +9986,10 @@
   "onboarding.step3.aria": {
     "text": "3단계 중 3단계",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "4단계 중 4단계",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "환영합니다 - CashPilot",

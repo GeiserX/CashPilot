@@ -9923,6 +9923,42 @@
     "text": "此账户拥有完全访问权限：它可以添加服务、工作节点和其他用户。",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "新用户奖励：{bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "推荐码：{code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "继续",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "注册链接可能包含推荐码，可在不增加您任何费用的前提下支持 CashPilot。每个包含推荐码的提供商旁也提供普通链接。",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "评级 {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "在部署前先为您计划运行的提供商创建账号。按实测适配度与安全性排序，绝不按佣金排序。",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "注册",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "暂时跳过",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "注册提供商账号",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "完成",
     "source": "11a6767d5674"
@@ -9930,6 +9966,10 @@
   "onboarding.step.owner": {
     "text": "所有者账户",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "提供商",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "欢迎",
@@ -9946,6 +9986,10 @@
   "onboarding.step3.aria": {
     "text": "第 3 步，共 3 步",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "第 4 步，共 4 步",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "欢迎 - CashPilot",

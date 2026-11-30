@@ -9923,6 +9923,42 @@
     "text": "Dit account heeft volledige toegang: het voegt diensten, workers en andere gebruikers toe.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Welkomstbonus: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Verwijzingscode: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Doorgaan",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Aanmeldlinks kunnen een verwijzingscode bevatten die CashPilot steunt zonder kosten voor jou. Naast elke verwijzingslink staat ook een gewone link.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Cijfer {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Maak accounts aan bij de aanbieders die je wilt draaien voordat je uitrolt. Gerangschikt op gemeten geschiktheid en veiligheid, nooit op commissie.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Aanmelden",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Nu overslaan",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Meld je aan bij aanbieders",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Klaar",
     "source": "11a6767d5674"
@@ -9930,6 +9966,10 @@
   "onboarding.step.owner": {
     "text": "Eigenaarsaccount",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Aanbieders",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Welkom",
@@ -9946,6 +9986,10 @@
   "onboarding.step3.aria": {
     "text": "Stap 3 van 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Stap 4 van 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Welkom - CashPilot",

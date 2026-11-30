@@ -9923,6 +9923,42 @@
     "text": "Dieses Konto hat vollen Zugriff: Es fügt Dienste, Worker und weitere Benutzer hinzu.",
     "source": "b087fe557bb3"
   },
+  "onboarding.providers.bonus": {
+    "text": "Neukundenbonus: {bonus}",
+    "source": "ef743dccce1b"
+  },
+  "onboarding.providers.code": {
+    "text": "Empfehlungscode: {code}",
+    "source": "9f20cf2e09bb"
+  },
+  "onboarding.providers.continue": {
+    "text": "Weiter",
+    "source": "31fbef162594"
+  },
+  "onboarding.providers.disclosure": {
+    "text": "Registrierungslinks können einen Empfehlungscode enthalten, der CashPilot ohne Kosten für dich unterstützt. Neben jedem Empfehlungslink steht auch ein einfacher Link.",
+    "source": "c3767ade47c9"
+  },
+  "onboarding.providers.grade": {
+    "text": "Note {grade}",
+    "source": "0b3b2bc1aeef"
+  },
+  "onboarding.providers.lede": {
+    "text": "Erstelle Konten bei den Anbietern, die du vor dem Bereitstellen nutzen möchtest. Sortiert nach gemessener Eignung und Sicherheit, niemals nach Provision.",
+    "source": "30827e7ed244"
+  },
+  "onboarding.providers.signup": {
+    "text": "Registrieren",
+    "source": "47de23586e49"
+  },
+  "onboarding.providers.skip": {
+    "text": "Vorerst überspringen",
+    "source": "b58eb52c8810"
+  },
+  "onboarding.providers.title": {
+    "text": "Bei Anbietern registrieren",
+    "source": "efdffdfd2424"
+  },
   "onboarding.step.done": {
     "text": "Fertig",
     "source": "11a6767d5674"
@@ -9930,6 +9966,10 @@
   "onboarding.step.owner": {
     "text": "Eigentümerkonto",
     "source": "b64401184d5b"
+  },
+  "onboarding.step.providers": {
+    "text": "Anbieter",
+    "source": "996c32b35f21"
   },
   "onboarding.step.welcome": {
     "text": "Willkommen",
@@ -9946,6 +9986,10 @@
   "onboarding.step3.aria": {
     "text": "Schritt 3 von 3",
     "source": "6ebbc7b1007b"
+  },
+  "onboarding.step4.aria": {
+    "text": "Schritt 4 von 4",
+    "source": "6333fe326dd2"
   },
   "onboarding.title": {
     "text": "Willkommen - CashPilot",
