@@ -2,6 +2,7 @@ name: IdlePay
 slug: idlepay
 category: bandwidth
 status: beta
+payout_unverified: true
 website: https://idlepay.io
 description: >
   Not verified yet: we have found no independent proof that IdlePay pays out,

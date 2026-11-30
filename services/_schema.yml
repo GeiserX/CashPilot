@@ -10,6 +10,12 @@
 #   confirmed on this date that the programme is gone. The weekly liveness check stops
 #   reporting a possible resurrection for a year from that date, then asks again.
 #   - dropped: evaluated then removed; hidden from catalog (alongside broken/dead)
+# payout_unverified: true   (optional, default false) the programme is live but nobody has
+#   proven it pays: no payout of our own and no independent report of one. Keying this on
+#   status beta would be wrong (every mining pool is beta because mining support is new,
+#   not because its payouts are unproven), and rating.verdicts.payout_record cannot tell
+#   the two apart either, so it is its own flag. The README lists mark the service with
+#   †. Remove it when a payout is proven; the rating's payout_record says how.
 # priority: (optional) integer, 1 first. Entries with a priority come before the rest, in that
 #   order, everywhere the catalog is listed (web catalog, README lists, Desktop); the rest keep
 #   their usual order (category, then name). Used to lead with the services that pay the project

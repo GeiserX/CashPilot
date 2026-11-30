@@ -538,6 +538,12 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
     if priority is not None and (isinstance(priority, bool) or not isinstance(priority, int) or priority < 1):
         errors.append(f"{path.name}: priority must be a positive integer (1 first), got {priority!r}")
 
+    payout_unverified = data.get("payout_unverified")
+    if payout_unverified is not None and not isinstance(payout_unverified, bool):
+        # Fails closed like the rating: a truthy string must not mark a service
+        # verified, nor an unquoted `no` (YAML False) slip past as a string.
+        errors.append(f"{path.name}: payout_unverified must be true or false, got {payout_unverified!r}")
+
     if "obligations" in data:
         # Reminders are a display field, like the rating: a bad rule is dropped
         # with a warning and the service still loads and earns. CI fails on any
