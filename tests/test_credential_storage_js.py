@@ -317,8 +317,13 @@ class TestTheAttentionBlock:
         assert len(updates) == 1 and updates[0]["what"] == "App image updates"
 
     def test_the_tax_export_reminder_points_at_payouts_not_the_dashboard(self):
-        tax = {"kind": "reminder", "category": "tax_export", "platform": "Income export",
-               "error": "Export 2026 before the filing season.", "url": "/payouts#income-export-title"}
+        tax = {
+            "kind": "reminder",
+            "category": "tax_export",
+            "platform": "Income export",
+            "error": "Export 2026 before the filing season.",
+            "url": "/payouts#income-export-title",
+        }
         out = _run("settingsOverview", {**_LOADED, "alerts": {"collected": True, "alerts": [tax]}})
         assert [(r["what"], r["why"], r["href"]) for r in out["rows"]] == [
             ("Income export", "Export 2026 before the filing season.", "/payouts#income-export-title")
