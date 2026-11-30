@@ -10822,9 +10822,8 @@ async def _run_obligations() -> None:
     The yearly tax reminder goes first and on its own: it needs no catalog
     evaluation, so a failed one must not hold it back.
     """
-    start, end = OBLIGATION_PUSH_HOURS
     now = await _obligations_now()
-    if start <= now.hour < end:
+    if notify_prefs.should_push("reminder", now):
         try:
             await _push_tax_reminder(now)
         except Exception as exc:  # noqa: BLE001 - the catalog reminders still go out
