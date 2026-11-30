@@ -5069,9 +5069,29 @@ class TestARecordThatCannotBeFlushed:
         assert docker.named(NAME).status == "exited" and tunnel.status == "exited"
         assert first["was_running"] is True and first["durable"] is False
         assert "was stopped, but the stop may not survive a power cut" in first["warning"]
+        # The warning carries its message key, so the UI words it in the reader's language (i18n.reword).
+        assert first["warning_wire"]["code"] == "reason.tunnel.stop_not_durable"
+        assert first["warning_wire"]["params"]["name"] == NAME
+        assert first["warning_wire"]["params"]["error"] in first["warning"]
         assert again["was_running"] is False and again["durable"] is False
         # Control: once the folder flushes, the stop is durable again.
         assert proxy_tunnel.stop("honeygain", 3) == {"was_running": False}
+
+    def test_only_a_lone_reason_warning_carries_its_wire(self):
+        """A stop warning that is one catalog message can be reworded for the reader; joined with another
+        note it is one plain string, so it stays the English every reader got before."""
+        from app.i18n import Reason
+
+        reason = Reason("reason.tunnel.stop_not_durable", name=NAME, error="EIO")
+        lone = proxy_tunnel._stopped(NAME, True, None, reason, durable=False)
+        assert lone["warning_wire"] == {
+            "code": "reason.tunnel.stop_not_durable",
+            "params": {"name": NAME, "error": "EIO"},
+        }
+        combined = proxy_tunnel._stopped(NAME, True, Exception("half stuck"), reason, durable=False)
+        assert "warning_wire" not in combined
+        plain = proxy_tunnel._stopped(NAME, True, None, "a plain note", durable=False)
+        assert "warning_wire" not in plain
 
     def test_a_stop_whose_record_cannot_be_flushed_is_a_stop_for_the_cap(self, docker):
         """The stop answered 409 although it had stopped the copy: the cap read that as "could not stop" and never
@@ -5323,6 +5343,8 @@ class TestRoundFourFollowups:
             answer = proxy_tunnel.start("honeygain", 3, _socks() if pair == "shared" else None, None)
         # Started, so a 2xx: an error would have the UI keep the copy recorded as stopped (by the cap, too).
         assert answer["durable"] is False and "was started, but" in answer["warning"]
+        assert answer["warning_wire"]["code"] == "reason.tunnel.start_not_durable"
+        assert answer["warning_wire"]["params"]["name"] == NAME
         assert proxy_tunnel.held() == set()
         assert docker.named(NAME).status == "running"
         _heartbeat()

@@ -9592,6 +9592,9 @@ async def _proxied_command(
         # A start or stop by hand is the owner's decision; a later reset must not undo it.
         await database.set_proxied_copy_capped(proxy_id, worker_id, slug, False)
         _proxy_start_needs_approval.discard((proxy_id, worker_id, slug))
+    if isinstance(result, dict) and result.get("warning_wire"):
+        # A worker warning with its message key reads in the reader's language (i18n.reword).
+        result["warning"] = i18n.reword(result.get("warning"), result["warning_wire"])
     return result
 
 

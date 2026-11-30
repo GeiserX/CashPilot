@@ -10647,6 +10647,14 @@
     "text": "Một container tên {name} không do CashPilot tạo đang giữ cái tên mà đường hầm mới cần.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.start_not_durable": {
+    "text": "{name} đã khởi động, nhưng lệnh khởi động có thể không tồn tại sau một lần mất điện. {error}. Hãy khởi động lại khi ổ đĩa đã ổn định.",
+    "source": "915ccd75883c"
+  },
+  "reason.tunnel.stop_not_durable": {
+    "text": "{name} đã dừng, nhưng lệnh dừng có thể không tồn tại sau một lần mất điện. {error}. Hãy dừng lại khi ổ đĩa đã ổn định.",
+    "source": "20bf152393b6"
+  },
   "reminders.tax.closed": {
     "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
     "source": "000000000000"

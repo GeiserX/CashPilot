@@ -10647,6 +10647,14 @@
     "text": "CashPilot이 만들지 않은 {name}(이)라는 이름의 컨테이너가 새 터널에 필요한 이름을 차지하고 있습니다.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.start_not_durable": {
+    "text": "{name}을(를) 시작했지만 시작 기록이 정전 후에도 유지되지 않을 수 있습니다. {error}. 디스크가 정상이 되면 다시 시작하세요.",
+    "source": "915ccd75883c"
+  },
+  "reason.tunnel.stop_not_durable": {
+    "text": "{name}을(를) 중지했지만 중지 기록이 정전 후에도 유지되지 않을 수 있습니다. {error}. 디스크가 정상이 되면 다시 중지하세요.",
+    "source": "20bf152393b6"
+  },
   "reminders.tax.closed": {
     "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
     "source": "000000000000"

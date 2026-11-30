@@ -10647,6 +10647,14 @@
     "text": "{name} नाम का एक कंटेनर, जिसे CashPilot ने नहीं बनाया, वह नाम रखता है जिसकी नए टनल को ज़रूरत है।",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.start_not_durable": {
+    "text": "{name} शुरू किया गया है, लेकिन यह शुरुआत बिजली कटौती में टिक नहीं पाएगी। {error}. डिस्क ठीक होने पर इसे फिर से शुरू करें।",
+    "source": "915ccd75883c"
+  },
+  "reason.tunnel.stop_not_durable": {
+    "text": "{name} रोक दिया गया है, लेकिन यह रोक बिजली कटौती में टिक नहीं पाएगी। {error}. डिस्क ठीक होने पर इसे फिर से रोकें।",
+    "source": "20bf152393b6"
+  },
   "reminders.tax.closed": {
     "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
     "source": "000000000000"

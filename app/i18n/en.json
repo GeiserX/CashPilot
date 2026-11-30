@@ -2661,6 +2661,8 @@
   "reason.tunnel.busy": "Another change to this proxy is running on this worker.",
   "reason.tunnel.half_moved": "{names} {count, plural, =1 {is} other {are}} still half moved between tunnels, and the worker has not settled that yet.",
   "reason.tunnel.name_taken": "A container named {name} that CashPilot did not create holds the name the new tunnel needs.",
+  "reason.tunnel.start_not_durable": "{name} was started, but the start may not survive a power cut. {error}. Start it again once the disk is healthy.",
+  "reason.tunnel.stop_not_durable": "{name} was stopped, but the stop may not survive a power cut. {error}. Stop it again once the disk is healthy.",
   "reminders.tax.closed": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
   "reminders.tax.closing": "{year} ends on 31 December. In January, download its income export for your taxes. CashPilot starts deleting the first readings of {year} in February.",
   "reminders.tax.push_title": "CashPilot: download your {year} income export",

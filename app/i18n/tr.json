@@ -10647,6 +10647,14 @@
     "text": "CashPilot'un oluşturmadığı {name} adlı bir konteyner, yeni tünelin ihtiyaç duyduğu adı tutuyor.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.start_not_durable": {
+    "text": "{name} başlatıldı ancak başlatma bir elektrik kesintisine dayanamayabilir. {error}. Disk sağlıklı olur olmaz yeniden başlatın.",
+    "source": "915ccd75883c"
+  },
+  "reason.tunnel.stop_not_durable": {
+    "text": "{name} durduruldu ancak durdurma bir elektrik kesintisine dayanamayabilir. {error}. Disk sağlıklı olur olmaz yeniden durdurun.",
+    "source": "20bf152393b6"
+  },
   "reminders.tax.closed": {
     "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
     "source": "000000000000"

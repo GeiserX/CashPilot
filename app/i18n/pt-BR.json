@@ -10647,6 +10647,14 @@
     "text": "Um contêiner chamado {name}, que o CashPilot não criou, ocupa o nome de que o novo túnel precisa.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.start_not_durable": {
+    "text": "{name} foi iniciado, mas a inicialização pode não sobreviver a uma queda de energia. {error}. Inicie-o novamente quando o disco estiver saudável.",
+    "source": "915ccd75883c"
+  },
+  "reason.tunnel.stop_not_durable": {
+    "text": "{name} foi parado, mas a parada pode não sobreviver a uma queda de energia. {error}. Pare-o novamente quando o disco estiver saudável.",
+    "source": "20bf152393b6"
+  },
   "reminders.tax.closed": {
     "text": "Download your {year} income export for your taxes before 1 February. After that, CashPilot starts deleting the first readings of {year}.",
     "source": "000000000000"

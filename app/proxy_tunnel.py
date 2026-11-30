@@ -2888,10 +2888,7 @@ def _stop(slug: str, proxy_id: int) -> dict[str, Any]:
         # copy, and a second stop finds it held (was_running False), so its
         # reset would never start it again.
         ran, half_failure, gate_failure = _halt(client, slug, earner, tunnel, tunnel_live, was_running, halves)
-        warning = (
-            f"{name} was stopped, but the stop may not survive a power cut. {exc}. Stop it again once the disk "
-            "is healthy."
-        )
+        warning = Reason("reason.tunnel.stop_not_durable", name=name, error=str(exc))
         return _stopped(name, ran, half_failure, warning, durable=False, gate_failure=gate_failure)
     ran, half_failure, gate_failure = _halt(client, slug, earner, tunnel, tunnel_live, was_running, halves)
     return _stopped(name, ran, half_failure, gate_failure=gate_failure)
@@ -2929,6 +2926,9 @@ def _stopped(
         out["durable"] = False
     if notes:
         out["warning"] = " ".join(notes)
+        if len(notes) == 1 and isinstance(notes[0], Reason):
+            # The UI rewords it for its reader (i18n.reword); the English stays for logs and old UIs.
+            out["warning_wire"] = wire(notes[0])
     return out
 
 
@@ -3281,14 +3281,8 @@ def _started(exit_info: dict[str, Any], name: str, not_durable: _RecordNotFlushe
     the UI keep it recorded as stopped (by the cap, too) while it runs."""
     if not_durable is None:
         return {"exit": exit_info}
-    return {
-        "exit": exit_info,
-        "durable": False,
-        "warning": (
-            f"{name} was started, but the start may not survive a power cut. {not_durable}. Start it again once the "
-            "disk is healthy."
-        ),
-    }
+    warning = Reason("reason.tunnel.start_not_durable", name=name, error=str(not_durable))
+    return {"exit": exit_info, "durable": False, "warning": warning, "warning_wire": wire(warning)}
 
 
 def _stop_if_unwanted(client: Any, tunnel: Any) -> None:
