@@ -391,7 +391,7 @@ def test_payout_unverified_must_be_a_real_boolean(tmp_path):
     data = yaml.safe_load((SERVICES_DIR / "bandwidth" / "idlepay.yml").read_text())
     assert data["payout_unverified"] is True
     assert catalog._validate(data, tmp_path / "idlepay.yml") == []
-    for bad in ("true", "yes", 1):
+    for bad in ("true", "yes", 1, None):
         data["payout_unverified"] = bad
         errors = catalog._validate(data, tmp_path / "idlepay.yml")
         assert any("payout_unverified" in e for e in errors), bad
