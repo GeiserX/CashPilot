@@ -18,6 +18,8 @@
 #      its namespace), the isolation check and the activity round; and the
 #      proxy logged no refusal while they ran;
 #   b. the proxy refuses a privileged create, a bind of / and of the socket,
+#      a bind of a folder under the allowed one, of a link in it that points
+#      to /, and of the allowed folder spelled through that link and `..`,
 #      SYS_ADMIN, a device, an AMD device request, /dev/dri/card0, host PID,
 #      seccomp=unconfined, a create without
 #      no-new-privileges, the same privileged create spelled in lowercase, a
@@ -148,6 +150,9 @@ if [ "$(docker info -f '{{.Swarm.LocalNodeState}}')" != inactive ]; then
 fi
 
 mkdir -p "$WORK_DIR/project" "$WORK_DIR/binds/plain"
+# A link to / inside the allowed folder: the proxy must refuse a bind through
+# it (GHSA-mf7f-7vq6-9w8f), which the control shows the raw socket allows.
+ln -sfn / "$WORK_DIR/binds/plain/escape"
 
 echo "== build the worker from this checkout and serve it from a local registry"
 docker run -d --name "$P-registry" --label "$P=1" -p "$REG:5000" "$REGISTRY_IMAGE" >/dev/null
@@ -172,7 +177,7 @@ sed -e "s#image: drumsergio/cashpilot-worker:[0-9.]*#image: $WORKER_IMAGE#" \
 # The UI stand-in has no web server; its healthcheck is not what is tested.
 cat >"$WORK_DIR/project/.env" <<EOF
 CASHPILOT_COMPOSE_DIR=$WORK_DIR/project
-CASHPILOT_PROXY_BIND_MOUNTS=$WORK_DIR/binds
+CASHPILOT_PROXY_BIND_MOUNTS=$WORK_DIR/binds/plain
 CASHPILOT_UI_PORT=18080
 CASHPILOT_API_KEY=live-test-key
 CASHPILOT_SECRET_KEY=live-test-session-secret
@@ -268,7 +273,7 @@ FAILS=$((FAILS + $(echo "$out" | count '^FAIL')))
 
 echo "== c. positive control: the raw socket accepts the same requests"
 out=$(docker run --rm -i --label "$P=1" -u 0:0 --entrypoint python -e LIVE_ALPINE="$ALPINE" \
-    -v /var/run/docker.sock:/var/run/docker.sock "$WORKER_IMAGE" - control \
+    -e LIVE_BIND_DIR="$WORK_DIR/binds" -v /var/run/docker.sock:/var/run/docker.sock "$WORKER_IMAGE" - control \
     <"$ROOT/scripts/socket_proxy_live_driver.py" 2>&1) || true
 show "$out"
 FAILS=$((FAILS + $(echo "$out" | count '^FAIL')))

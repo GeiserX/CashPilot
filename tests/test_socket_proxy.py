@@ -795,9 +795,27 @@ def test_proxied_an_env_file_outside_the_allowed_folders_is_refused(monkeypatch)
 
 
 def test_proxied_an_env_file_in_an_allowed_folder_is_mounted(monkeypatch):
+    """The listed folder itself, never the file in it: since sockguard 2.4.10
+    the proxy binds a listed path only as itself."""
     _proxied_env(monkeypatch, bind_mounts="/etc/cashpilot")
     client, _ = _run_update(ENV_FILE_LABELS)
-    assert "/etc/cashpilot/prod.env" in tuf._updater_call(client).kwargs["volumes"]
+    for kwargs in (client.containers.run.call_args_list[0].kwargs, tuf._updater_call(client).kwargs):
+        assert kwargs["volumes"]["/etc/cashpilot"] == {"bind": "/etc/cashpilot", "mode": "ro"}
+        assert "/etc/cashpilot/prod.env" not in kwargs["volumes"]
+        assert kwargs["environment"]["COMPOSE_ENV_FILES"] == "/etc/cashpilot/prod.env"
+
+
+def test_proxied_an_env_file_under_a_listed_folder_is_refused(monkeypatch):
+    """A folder above the file's own is no grant for it: the proxy would refuse the helper."""
+    _proxied_env(monkeypatch, bind_mounts="/etc")
+    client = tuf._fake_docker(me=tuf._fake_container(labels=ENV_FILE_LABELS))
+    tuf._wire_runs(client)
+    with (
+        patch.object(orchestrator, "_get_client", return_value=client),
+        pytest.raises(orchestrator.SelfUpdateUnavailable, match="/etc/cashpilot"),
+    ):
+        orchestrator.spawn_self_update()
+    client.containers.run.assert_not_called()
 
 
 def test_a_proxy_refusal_of_the_helper_says_why(monkeypatch):
@@ -922,6 +940,22 @@ def test_proxied_a_kept_host_folder_listed_exactly_redeploys(monkeypatch):
     assert _created(client)["volumes"] == [f"/srv/allowed/myst:{MYST_TARGET}:rw"]
 
 
+def test_proxied_a_bind_with_a_trailing_slash_goes_to_docker_plain(monkeypatch):
+    """The worker reads /srv/allowed/myst/ as the listed /srv/allowed/myst; the
+    proxy compares the text it is sent, so the deploy must send it plain."""
+    _proxied_env(monkeypatch, bind_mounts="/srv/allowed/myst")
+    client, _, error = _redeploy(monkeypatch, [], volumes={"/srv/allowed/myst/": {"bind": MYST_TARGET, "mode": "rw"}})
+    assert error is None
+    assert _created(client)["volumes"] == {"/srv/allowed/myst": {"bind": MYST_TARGET, "mode": "rw"}}
+
+
+def test_a_plain_spelling_already_taken_keeps_both_mounts():
+    volumes = {"/a/": {"bind": "/x"}, "/a": {"bind": "/y"}, "named": {"bind": "/z"}, "/": {"bind": "/r"}}
+    assert orchestrator._plain_bind_sources(volumes) == volumes
+    assert orchestrator._plain_bind_sources({"/b//": {"bind": "/x"}}) == {"/b": {"bind": "/x"}}
+    assert orchestrator._plain_bind_sources(None) is None
+
+
 def test_with_the_raw_socket_a_kept_host_folder_is_not_the_proxys_business(monkeypatch):
     monkeypatch.delenv("DOCKER_HOST", raising=False)
     legacy = {"Type": "bind", "Source": "/home/me/legacy", "Destination": MYST_TARGET}
@@ -1030,9 +1064,20 @@ def test_proxied_an_update_the_proxy_allows_starts(monkeypatch):
         "cap_add": ["NET_ADMIN"],
         "security_opt": ["no-new-privileges:true"],
     }
-    client, error = _update_with_config(monkeypatch, cfg, bind_mounts="/srv/data")
+    client, error = _update_with_config(monkeypatch, cfg, bind_mounts="/srv/data/cashpilot")
     assert error is None
     assert tuf._updater_started(client)
+
+
+def test_proxied_an_update_binding_a_folder_under_a_listed_one_is_refused_first(monkeypatch):
+    """sockguard 2.4.10 binds a listed path only as itself, so Compose would stop halfway."""
+    cfg = {
+        "volumes": [{"type": "bind", "source": "/srv/data/cashpilot", "target": "/cfg"}],
+        "security_opt": ["no-new-privileges:true"],
+    }
+    client, error = _update_with_config(monkeypatch, cfg, bind_mounts="/srv/data")
+    assert error is not None and "/srv/data/cashpilot" in error, error
+    assert not tuf._updater_started(client)
 
 
 # ---------------------------------------------------------------------------

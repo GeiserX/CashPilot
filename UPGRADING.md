@@ -21,6 +21,60 @@ commands, and [Backing up node identities](docs/backup.md) covers the rest.
 
 ---
 
+## After 3.0.1: move the socket proxy to sockguard 2.4.10
+
+**Affects you if** your worker runs behind `cashpilot-socket-proxy` and you
+set `CASHPILOT_COMPOSE_DIR` or `CASHPILOT_PROXY_BIND_MOUNTS`. sockguard 2.4.9
+and older check a bind's host path as the request writes it, while Docker
+resolves the path on the host. So a container allowed to bind one host path
+could reach another through a symlink or `..`. A compromised worker could
+plant a link to `/` in a listed folder and bind it with a second container
+([GHSA-mf7f-7vq6-9w8f](https://github.com/CodesWhat/sockguard/security/advisories/GHSA-mf7f-7vq6-9w8f),
+high). sockguard 2.4.10 binds a listed host path only as itself. With both
+variables unset the proxy allows no host path, so the flaw does not reach
+you, but take the new proxy anyway.
+
+Your compose file pins the proxy, and the in-app update never recreates it.
+Pulling new CashPilot images leaves the old proxy running.
+
+**Check your entries first.** sockguard 2.4.10 refuses to start when an
+entry of either variable has a trailing slash, `//`, `.` or `..`, and it binds
+an entry only as itself, never a folder under it. Print both from the `.env`
+next to your compose file:
+
+```sh
+grep -E '^CASHPILOT_(COMPOSE_DIR|PROXY_BIND_MOUNTS)=' .env
+```
+
+Write each entry as the plain absolute path, for example
+`/mnt/user/storj/identity`, not `/mnt/user/storj/identity/`. If a service
+binds a folder under one of your entries, list that folder itself, as the
+section below says. An install started with `--env-file` and a settings file
+outside the compose folder: list that file's folder, exactly.
+
+**What to do**, on every host that runs a worker:
+
+1. In your compose file, set the proxy's image to
+   `codeswhat/sockguard:2.4.10@sha256:af66f6dcab2d6c04c4a45823ea9b72549985bf1957dea3bb4382c1515ab9461e`,
+   or take the compose file of this release.
+2. Run `docker compose up -d cashpilot-socket-proxy` (with `-f` and your file
+   if it is not `docker-compose.yml`), then check with
+   `docker inspect -f '{{.Config.Image}}' cashpilot-socket-proxy`. If the proxy
+   keeps restarting, `docker logs cashpilot-socket-proxy` names the entry it
+   refused.
+3. A container created through the old proxy keeps its mounts. List every
+   container's bind sources and redeploy or remove each one whose source is
+   not exactly one of your entries:
+
+   ```sh
+   docker ps -aq | xargs docker inspect --format '{{.Name}}: {{range .Mounts}}{{if eq .Type "bind"}}{{.Source}} {{end}}{{end}}'
+   ```
+
+   Docker prints each source as the request wrote it, so a link shows as the
+   link's own path, under one of your entries.
+
+---
+
 ## After 3.0.1: each host folder a service binds is listed on its own
 
 **Affects you if** your worker runs behind the socket proxy, you set
