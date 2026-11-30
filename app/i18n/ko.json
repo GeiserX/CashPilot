@@ -10664,24 +10664,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "먼저 플릿에서 격리를 켠 다음 {service}을(를) 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 차단벽이 있는 브리지로 옮기세요.",
-    "source": "423838d39b70"
+    "text": "먼저 플릿에서 격리를 켠 다음 {service, select, them {그것들을} other {{service}을(를)}} 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 차단벽이 있는 브리지로 옮기세요.",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "{service}을(를) 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 차단벽이 있는 브리지로 옮기세요. 이 워커에서 격리가 켜져 있지 않으면 먼저 플릿에서 켜세요.",
-    "source": "1ccfe931e35a"
+    "text": "{service, select, them {그것들을} other {{service}을(를)}} 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 차단벽이 있는 브리지로 옮기세요. 이 워커에서 격리가 켜져 있지 않으면 먼저 플릿에서 켜세요.",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "이 워커에서 CASHPILOT_ISOLATION=auto를 설정하고 워커를 다시 시작한 다음 {service}을(를) 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 차단벽이 있는 브리지로 옮기세요.",
-    "source": "11fc3da7a3d9"
+    "text": "이 워커에서 CASHPILOT_ISOLATION=auto를 설정하고 워커를 다시 시작한 다음 {service, select, them {그것들을} other {{service}을(를)}} 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 차단벽이 있는 브리지로 옮기세요.",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "{service}을(를) 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 차단벽이 있는 브리지로 옮기세요.",
-    "source": "d6fb79649cd2"
+    "text": "{service, select, them {그것들을} other {{service}을(를)}} 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 차단벽이 있는 브리지로 옮기세요.",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "{service}을(를) 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 자신의 네트워크(CASHPILOT_CONTAINER_NETWORK)로 옮기세요.",
-    "source": "4dc625e60d40"
+    "text": "{service, select, them {그것들을} other {{service}을(를)}} 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 자신의 네트워크(CASHPILOT_CONTAINER_NETWORK)로 옮기세요.",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "CashPilot은(는) 아직 Podman에서 차단벽으로 수익 앱을 LAN에서 분리할 수 없습니다. Docker 호환 API가 차단벽이 의존하는 네트워크 설정을 유지하지 않기 때문에 {service, select, them {그것들} other {{service}}}은(는) 이 워커에서 차단벽 뒤에 둘 수 없습니다. {it, select, them {그것들} other {그것}}을(를) Docker에서 또는 자신의 네트워크(CASHPILOT_CONTAINER_NETWORK)에서 실행하세요.",

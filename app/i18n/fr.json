@@ -10664,24 +10664,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "Activez d'abord l'isolement dans le parc, puis redéployez {service} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
-    "source": "423838d39b70"
+    "text": "Activez d'abord l'isolement dans le parc, puis {service, select, them {redéployez-les} other {redéployez {service}}} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "Redéployez {service} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière ; si l'isolement n'est pas actif sur ce worker, activez-le d'abord dans le parc.",
-    "source": "1ccfe931e35a"
+    "text": "{service, select, them {Redéployez-les} other {Redéployez {service}}} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière ; si l'isolement n'est pas actif sur ce worker, activez-le d'abord dans le parc.",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Définissez CASHPILOT_ISOLATION=auto sur ce worker et redémarrez-le, puis redéployez {service} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
-    "source": "11fc3da7a3d9"
+    "text": "Définissez CASHPILOT_ISOLATION=auto sur ce worker et redémarrez-le, puis {service, select, them {redéployez-les} other {redéployez {service}}} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "Redéployez {service} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
-    "source": "d6fb79649cd2"
+    "text": "{service, select, them {Redéployez-les} other {Redéployez {service}}} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "Redéployez {service} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur votre propre réseau (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "4dc625e60d40"
+    "text": "{service, select, them {Redéployez-les} other {Redéployez {service}}} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur votre propre réseau (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "CashPilot ne peut pas encore tenir les apps de gains à l'écart du LAN avec la barrière sur Podman : son API compatible Docker ne conserve pas les paramètres réseau dont dépend la barrière, donc {service, select, them {ils ne peuvent pas} other {{service} ne peut pas}} rester derrière la barrière sur ce worker. {it, select, them {Exécutez-les} other {Exécutez-le}} sur Docker ou sur votre propre réseau (CASHPILOT_CONTAINER_NETWORK).",

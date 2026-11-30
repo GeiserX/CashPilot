@@ -10664,24 +10664,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "I-on muna ang isolation sa Fleet, tapos i-redeploy ang {service} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",
-    "source": "423838d39b70"
+    "text": "I-on muna ang isolation sa Fleet, tapos {service, select, them {i-redeploy sila} other {i-redeploy ang {service}}} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "I-redeploy ang {service} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod; kung hindi naka-on ang isolation sa worker na ito, i-on muna ito sa Fleet.",
-    "source": "1ccfe931e35a"
+    "text": "{service, select, them {I-redeploy sila} other {I-redeploy ang {service}}} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod; kung hindi naka-on ang isolation sa worker na ito, i-on muna ito sa Fleet.",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "I-set ang CASHPILOT_ISOLATION=auto sa worker na ito at i-restart ito, tapos i-redeploy ang {service} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",
-    "source": "11fc3da7a3d9"
+    "text": "I-set ang CASHPILOT_ISOLATION=auto sa worker na ito at i-restart ito, tapos {service, select, them {i-redeploy sila} other {i-redeploy ang {service}}} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "I-redeploy ang {service} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",
-    "source": "d6fb79649cd2"
+    "text": "{service, select, them {I-redeploy sila} other {I-redeploy ang {service}}} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "I-redeploy ang {service} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa sarili mong network (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "4dc625e60d40"
+    "text": "{service, select, them {I-redeploy sila} other {I-redeploy ang {service}}} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa sarili mong network (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "Hindi pa kayang i-fence ng CashPilot ang mga earning app palayo sa LAN sa Podman: ang Docker-compatible API nito ay hindi pinanatili ang mga setting ng network na pinagbabatayan ng bakod, kaya {service, select, them {hindi sila} other {hindi {service}}} makapagtatrabaho sa likod ng bakod sa worker na ito. Patakbuhin {it, select, them {sila} other {ito}} sa Docker o sa sarili mong network (CASHPILOT_CONTAINER_NETWORK).",

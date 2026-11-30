@@ -10664,24 +10664,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "เปิดการแยกในกลุ่มเครื่องก่อน แล้วติดตั้งใช้งาน {service} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยัง bridge ที่มีรั้วกั้น",
-    "source": "423838d39b70"
+    "text": "เปิดการแยกในกลุ่มเครื่องก่อน แล้วติดตั้งใช้งาน {service, select, them {พวกมัน} other {{service}}} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยัง bridge ที่มีรั้วกั้น",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "ติดตั้งใช้งาน {service} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยัง bridge ที่มีรั้วกั้น; หากยังไม่ได้เปิดการแยกบนเวิร์กเกอร์นี้ ให้เปิดในกลุ่มเครื่องก่อน",
-    "source": "1ccfe931e35a"
+    "text": "ติดตั้งใช้งาน {service, select, them {พวกมัน} other {{service}}} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยัง bridge ที่มีรั้วกั้น; หากยังไม่ได้เปิดการแยกบนเวิร์กเกอร์นี้ ให้เปิดในกลุ่มเครื่องก่อน",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "ตั้งค่า CASHPILOT_ISOLATION=auto บนเวิร์กเกอร์นี้และรีสตาร์ทเวิร์กเกอร์ แล้วติดตั้งใช้งาน {service} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยัง bridge ที่มีรั้วกั้น",
-    "source": "11fc3da7a3d9"
+    "text": "ตั้งค่า CASHPILOT_ISOLATION=auto บนเวิร์กเกอร์นี้และรีสตาร์ทเวิร์กเกอร์ แล้วติดตั้งใช้งาน {service, select, them {พวกมัน} other {{service}}} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยัง bridge ที่มีรั้วกั้น",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "ติดตั้งใช้งาน {service} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยัง bridge ที่มีรั้วกั้น",
-    "source": "d6fb79649cd2"
+    "text": "ติดตั้งใช้งาน {service, select, them {พวกมัน} other {{service}}} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยัง bridge ที่มีรั้วกั้น",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "ติดตั้งใช้งาน {service} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยังเครือข่ายของคุณเอง (CASHPILOT_CONTAINER_NETWORK)",
-    "source": "4dc625e60d40"
+    "text": "ติดตั้งใช้งาน {service, select, them {พวกมัน} other {{service}}} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยังเครือข่ายของคุณเอง (CASHPILOT_CONTAINER_NETWORK)",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "CashPilot ยังไม่สามารถใช้รั้วกั้นแอปหารายได้ให้อยู่ห่างจาก LAN บน Podman ได้: API ที่เข้ากันได้กับ Docker ไม่เก็บการตั้งค่าเครือข่ายที่รั้วกั้นอาศัยอยู่ ดังนั้น {service, select, them {พวกมัน} other {{service}}} จึงไม่สามารถทำงานหลังรั้วกั้นบนเวิร์กเกอร์นี้ได้ รัน {it, select, them {พวกมัน} other {มัน}} บน Docker หรือบนเครือข่ายของคุณเอง (CASHPILOT_CONTAINER_NETWORK)",

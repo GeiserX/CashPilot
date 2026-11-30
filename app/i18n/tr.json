@@ -10664,24 +10664,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "Önce Filo'da yalıtımı açın, sonra {service} öğesini {it, select, them {onları} other {onu}} bariyerli köprüye taşımak için bir kez yeniden dağıtın.",
-    "source": "423838d39b70"
+    "text": "Önce Filo'da yalıtımı açın, sonra {service, select, them {onları} other {{service} öğesini}} {it, select, them {onları} other {onu}} bariyerli köprüye taşımak için bir kez yeniden dağıtın.",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "{service} öğesini {it, select, them {onları} other {onu}} bariyerli köprüye taşımak için bir kez yeniden dağıtın; bu worker'da yalıtım açık değilse önce Filo'da açın.",
-    "source": "1ccfe931e35a"
+    "text": "{service, select, them {Onları} other {{service} öğesini}} {it, select, them {onları} other {onu}} bariyerli köprüye taşımak için bir kez yeniden dağıtın; bu worker'da yalıtım açık değilse önce Filo'da açın.",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Bu worker'da CASHPILOT_ISOLATION=auto ayarlayıp worker'ı yeniden başlatın, sonra {service} öğesini {it, select, them {onları} other {onu}} bariyerli köprüye taşımak için bir kez yeniden dağıtın.",
-    "source": "11fc3da7a3d9"
+    "text": "Bu worker'da CASHPILOT_ISOLATION=auto ayarlayıp worker'ı yeniden başlatın, sonra {service, select, them {onları} other {{service} öğesini}} {it, select, them {onları} other {onu}} bariyerli köprüye taşımak için bir kez yeniden dağıtın.",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "{service} öğesini {it, select, them {onları} other {onu}} bariyerli köprüye taşımak için bir kez yeniden dağıtın.",
-    "source": "d6fb79649cd2"
+    "text": "{service, select, them {Onları} other {{service} öğesini}} {it, select, them {onları} other {onu}} bariyerli köprüye taşımak için bir kez yeniden dağıtın.",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "{service} öğesini {it, select, them {onları} other {onu}} kendi ağınıza (CASHPILOT_CONTAINER_NETWORK) taşımak için bir kez yeniden dağıtın.",
-    "source": "4dc625e60d40"
+    "text": "{service, select, them {Onları} other {{service} öğesini}} {it, select, them {onları} other {onu}} kendi ağınıza (CASHPILOT_CONTAINER_NETWORK) taşımak için bir kez yeniden dağıtın.",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "CashPilot, Podman'da kazanç uygulamalarını henüz LAN'dan bariyerle uzak tutamaz: Docker uyumlu API'si bariyerin dayandığı ağ ayarlarını korumaz, bu yüzden {service, select, them {onlar} other {{service}}} bu worker'da bariyerin arkasında çalışamaz. {it, select, them {Onları} other {Onu}} Docker'da veya kendi ağınızda (CASHPILOT_CONTAINER_NETWORK) çalıştırın.",

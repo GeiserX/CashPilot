@@ -10664,24 +10664,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "Bật cách ly trong đội máy trước, rồi triển khai lại {service} một lần để chuyển {it, select, them {chúng} other {nó}} sang bridge có hàng rào.",
-    "source": "423838d39b70"
+    "text": "Bật cách ly trong đội máy trước, rồi triển khai lại {service, select, them {chúng} other {{service}}} một lần để chuyển {it, select, them {chúng} other {nó}} sang bridge có hàng rào.",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "Triển khai lại {service} một lần để chuyển {it, select, them {chúng} other {nó}} sang bridge có hàng rào; nếu cách ly chưa bật trên worker này, hãy bật nó trong đội máy trước.",
-    "source": "1ccfe931e35a"
+    "text": "Triển khai lại {service, select, them {chúng} other {{service}}} một lần để chuyển {it, select, them {chúng} other {nó}} sang bridge có hàng rào; nếu cách ly chưa bật trên worker này, hãy bật nó trong đội máy trước.",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Đặt CASHPILOT_ISOLATION=auto trên worker này và khởi động lại worker, rồi triển khai lại {service} một lần để chuyển {it, select, them {chúng} other {nó}} sang bridge có hàng rào.",
-    "source": "11fc3da7a3d9"
+    "text": "Đặt CASHPILOT_ISOLATION=auto trên worker này và khởi động lại worker, rồi triển khai lại {service, select, them {chúng} other {{service}}} một lần để chuyển {it, select, them {chúng} other {nó}} sang bridge có hàng rào.",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "Triển khai lại {service} một lần để chuyển {it, select, them {chúng} other {nó}} sang bridge có hàng rào.",
-    "source": "d6fb79649cd2"
+    "text": "Triển khai lại {service, select, them {chúng} other {{service}}} một lần để chuyển {it, select, them {chúng} other {nó}} sang bridge có hàng rào.",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "Triển khai lại {service} một lần để chuyển {it, select, them {chúng} other {nó}} sang mạng riêng của bạn (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "4dc625e60d40"
+    "text": "Triển khai lại {service, select, them {chúng} other {{service}}} một lần để chuyển {it, select, them {chúng} other {nó}} sang mạng riêng của bạn (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "CashPilot chưa thể dùng hàng rào giữ các ứng dụng kiếm tiền tránh xa LAN trên Podman: API tương thích Docker của nó không giữ các cài đặt mạng mà hàng rào dựa vào, nên {service, select, them {chúng} other {{service}}} không thể nằm sau hàng rào trên worker này. Chạy {it, select, them {chúng} other {nó}} trên Docker hoặc trên mạng riêng của bạn (CASHPILOT_CONTAINER_NETWORK).",

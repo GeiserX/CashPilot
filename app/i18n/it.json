@@ -10664,24 +10664,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "Attiva prima l'isolamento in Flotta, poi ridistribuisci {service} una volta per {it, select, them {spostarli} other {spostarlo}} sul bridge protetto dalla barriera.",
-    "source": "423838d39b70"
+    "text": "Attiva prima l'isolamento in Flotta, poi {service, select, them {ridistribuiscili} other {ridistribuisci {service}}} una volta per {it, select, them {spostarli} other {spostarlo}} sul bridge protetto dalla barriera.",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "Ridistribuisci {service} una volta per {it, select, them {spostarli} other {spostarlo}} sul bridge protetto dalla barriera; se l'isolamento non è attivo su questo worker, attivalo prima in Flotta.",
-    "source": "1ccfe931e35a"
+    "text": "{service, select, them {Ridistribuiscili} other {Ridistribuisci {service}}} una volta per {it, select, them {spostarli} other {spostarlo}} sul bridge protetto dalla barriera; se l'isolamento non è attivo su questo worker, attivalo prima in Flotta.",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Imposta CASHPILOT_ISOLATION=auto su questo worker e riavvialo, poi ridistribuisci {service} una volta per {it, select, them {spostarli} other {spostarlo}} sul bridge protetto dalla barriera.",
-    "source": "11fc3da7a3d9"
+    "text": "Imposta CASHPILOT_ISOLATION=auto su questo worker e riavvialo, poi {service, select, them {ridistribuiscili} other {ridistribuisci {service}}} una volta per {it, select, them {spostarli} other {spostarlo}} sul bridge protetto dalla barriera.",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "Ridistribuisci {service} una volta per {it, select, them {spostarli} other {spostarlo}} sul bridge protetto dalla barriera.",
-    "source": "d6fb79649cd2"
+    "text": "{service, select, them {Ridistribuiscili} other {Ridistribuisci {service}}} una volta per {it, select, them {spostarli} other {spostarlo}} sul bridge protetto dalla barriera.",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "Ridistribuisci {service} una volta per {it, select, them {spostarli} other {spostarlo}} sulla tua rete (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "4dc625e60d40"
+    "text": "{service, select, them {Ridistribuiscili} other {Ridistribuisci {service}}} una volta per {it, select, them {spostarli} other {spostarlo}} sulla tua rete (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "CashPilot non può ancora tenere le app di guadagno fuori dalla LAN con la barriera su Podman: la sua API compatibile con Docker non conserva le impostazioni di rete su cui si basa la barriera, quindi {service, select, them {non possono} other {{service} non può}} restare dietro la barriera su questo worker. {it, select, them {Eseguili} other {Eseguilo}} su Docker o sulla tua rete (CASHPILOT_CONTAINER_NETWORK).",

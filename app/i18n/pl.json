@@ -10664,24 +10664,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "Najpierw włącz izolację we flocie, a potem wdróż {service} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} na most za barierą.",
-    "source": "423838d39b70"
+    "text": "Najpierw włącz izolację we flocie, a potem wdróż {service, select, them {je} other {{service}}} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} na most za barierą.",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "Wdróż {service} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} na most za barierą; jeśli izolacja nie jest włączona na tym workerze, włącz ją najpierw we flocie.",
-    "source": "1ccfe931e35a"
+    "text": "Wdróż {service, select, them {je} other {{service}}} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} na most za barierą; jeśli izolacja nie jest włączona na tym workerze, włącz ją najpierw we flocie.",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Ustaw CASHPILOT_ISOLATION=auto na tym workerze i zrestartuj go, a potem wdróż {service} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} na most za barierą.",
-    "source": "11fc3da7a3d9"
+    "text": "Ustaw CASHPILOT_ISOLATION=auto na tym workerze i zrestartuj go, a potem wdróż {service, select, them {je} other {{service}}} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} na most za barierą.",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "Wdróż {service} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} na most za barierą.",
-    "source": "d6fb79649cd2"
+    "text": "Wdróż {service, select, them {je} other {{service}}} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} na most za barierą.",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "Wdróż {service} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} do własnej sieci (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "4dc625e60d40"
+    "text": "Wdróż {service, select, them {je} other {{service}}} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} do własnej sieci (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "CashPilot nie potrafi jeszcze na Podmanie odciąć aplikacji zarobkowych od LAN za pomocą bariery: jej API zgodne z Dockerem nie zachowuje ustawień sieci, na których opiera się bariera, więc {service, select, them {nie mogą one} other {{service} nie może}} działać za barierą na tym workerze. {it, select, them {Uruchom je} other {Uruchom go}} na Dockerze lub we własnej sieci (CASHPILOT_CONTAINER_NETWORK).",

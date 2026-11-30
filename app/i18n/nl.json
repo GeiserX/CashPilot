@@ -10664,24 +10664,24 @@
     "source": "d0f382a1fc01"
   },
   "reason.fence.move.legacy": {
-    "text": "Schakel eerst isolatie in op Vloot en rol daarna {service} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",
-    "source": "423838d39b70"
+    "text": "Schakel eerst isolatie in op Vloot en rol daarna {service, select, them {ze} other {{service}}} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",
+    "source": "e56bd8fdd5c7"
   },
   "reason.fence.move.no_mode": {
-    "text": "Rol {service} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen; als isolatie niet aan staat op deze worker, schakel die dan eerst in op Vloot.",
-    "source": "1ccfe931e35a"
+    "text": "Rol {service, select, them {ze} other {{service}}} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen; als isolatie niet aan staat op deze worker, schakel die dan eerst in op Vloot.",
+    "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Zet CASHPILOT_ISOLATION=auto op deze worker en herstart hem; rol daarna {service} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",
-    "source": "11fc3da7a3d9"
+    "text": "Zet CASHPILOT_ISOLATION=auto op deze worker en herstart hem; rol daarna {service, select, them {ze} other {{service}}} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",
+    "source": "58f9e13d32c3"
   },
   "reason.fence.move.on": {
-    "text": "Rol {service} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",
-    "source": "d6fb79649cd2"
+    "text": "Rol {service, select, them {ze} other {{service}}} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",
+    "source": "3ad854e920b4"
   },
   "reason.fence.move.operator": {
-    "text": "Rol {service} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar je eigen netwerk te verplaatsen (CASHPILOT_CONTAINER_NETWORK).",
-    "source": "4dc625e60d40"
+    "text": "Rol {service, select, them {ze} other {{service}}} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar je eigen netwerk te verplaatsen (CASHPILOT_CONTAINER_NETWORK).",
+    "source": "a89f9315f0a7"
   },
   "reason.fence.move.unsupported": {
     "text": "CashPilot kan op Podman verdien-apps nog niet met de afscherming van het LAN weghouden: de Docker-compatibele API behoudt de netwerkinstellingen niet waarop de afscherming leunt, dus {service, select, them {kunnen ze} other {kan {service}}} op deze worker niet achter de afscherming draaien. Voer {it, select, them {ze} other {het}} uit op Docker of op je eigen netwerk (CASHPILOT_CONTAINER_NETWORK).",
