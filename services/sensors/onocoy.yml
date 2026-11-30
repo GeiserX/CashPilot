@@ -39,26 +39,34 @@ docker:
       default: "/dev/ttyACM0"
       pattern: '^/dev/tty(?:USB|ACM)(?:0|[1-9][0-9]?)$'
       description: "Host serial device for your GNSS receiver (e.g. /dev/ttyACM0 or /dev/ttyUSB0). Passed through without privileged mode."
-    - key: NTRIP_SERVER
-      label: "NTRIP Server"
-      required: true
+    - key: BAUD_RATE
+      label: "Receiver baud rate"
+      required: false
       secret: false
-      default: "servers.onocoy.com:2101"
-      description: "Outbound NTRIP caster host:port from your onocoy console"
-    - key: NTRIP_MOUNTPOINT
-      label: "Mountpoint"
+      default: "115200"
+      pattern: '[1-9][0-9]{3,6}'
+      description: "Serial speed of the receiver. A receiver on native USB ignores it; one behind a USB serial adapter needs its own rate, often 115200 or 921600."
+    - key: ONOCOY_USERNAME
+      label: "Mountpoint username"
       required: true
       secret: false
       identifier: true
-      description: "Your station mountpoint from the onocoy console"
-    - key: NTRIP_PASSWORD
-      label: "NTRIP Password"
+      description: "The username of your station's NTRIP credentials in the onocoy console"
+    - key: ONOCOY_PASSWORD
+      label: "Mountpoint password"
       required: true
       secret: true
-      description: "Your station NTRIP password from the onocoy console"
+      description: "The password of your station's NTRIP credentials in the onocoy console"
   ports: []
   volumes: []
   command: ""
+  # The image reads the receiver as USB_PORT, a name under /dev without the
+  # prefix, and starts from /app/docker-init.sh. Setting an entrypoint drops the
+  # image's CMD, so the wrapper runs the script itself.
+  entrypoint:
+    - /bin/sh
+    - -c
+    - 'export USB_PORT="${SERIAL_DEVICE#/dev/}"; exec /app/docker-init.sh'
   network_mode: ""
   privileged: false
 

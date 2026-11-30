@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "Dispositivo seriale del ricevitore GNSS"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "Server NTRIP"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Mountpoint"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "Password NTRIP"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "Baud rate del ricevitore"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "Nome utente del mountpoint"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "Password del mountpoint"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "Dispositivo seriale dell'host per il tuo ricevitore GNSS (es. /dev/ttyACM0 o /dev/ttyUSB0). Passato senza modalità privilegiata."
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "host:porta del caster NTRIP in uscita, dalla tua console onocoy"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "Il mountpoint della tua stazione, dalla console onocoy"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "La password NTRIP della tua stazione, dalla console onocoy"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "Velocità seriale del ricevitore. Un ricevitore su USB nativa la ignora; uno dietro un adattatore USB-seriale richiede la propria velocità, spesso 115200 o 921600."
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "Il nome utente delle credenziali NTRIP della tua stazione nella console onocoy"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "La password delle credenziali NTRIP della tua stazione nella console onocoy"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "Guadagna token ONO per flussi di correzione GNSS. Le stazioni sotto l'80% di disponibilità non guadagnano nulla. Si applica una penalità di densità quando ci sono più di 3 stazioni tra 15 e 50 km. Servono un ricevitore GNSS dedicato (~150-300 EUR) e un'antenna con cielo libero; ONO ha un basso volume di scambi giornaliero, quindi valuta bene il rientro della spesa per l'hardware."
   source: "168e0b52bb9b"

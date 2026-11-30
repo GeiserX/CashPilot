@@ -66,6 +66,9 @@ def catalog_fingerprint(svc: dict[str, Any] | None) -> str:
     if "gpu" in docker_conf:
         # Only when declared, so every fingerprint made before the GPU grant stays as it was.
         judged["gpu"] = docker_conf["gpu"]
+    if "serial_devices" in docker_conf:
+        # The same for the serial receiver opt-in (sensor services).
+        judged["serial_devices"] = docker_conf["serial_devices"]
     blob = json.dumps(judged, sort_keys=True, default=str)
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
 
@@ -235,6 +238,17 @@ def container_drift(
 
     want_devices = {_device_target(d) for d in docker_conf.get("devices") or []} - {""}
     have_devices = set(shape.get("devices") or [])
+    # A serial receiver (docker.serial_devices) is the one the deployment record
+    # names in SERIAL_DEVICE, as main._build_deploy_devices maps it. With no
+    # record, which receiver it should be is the record's to decide, so an exact
+    # /dev/ttyUSB<n> or /dev/ttyACM<n> is left unjudged.
+    serial_devices: set[str] = set()
+    if docker_conf.get("serial_devices") is True:
+        chosen = str(((recorded or {}).get("env") or {}).get("SERIAL_DEVICE") or "").strip()
+        if recorded is None:
+            serial_devices = {d for d in have_devices if catalog.SERIAL_DEVICE_RE.fullmatch(d)}
+        elif catalog.SERIAL_DEVICE_RE.fullmatch(chosen):
+            want_devices = want_devices | {chosen}
     if missing := want_devices - have_devices:
         found.append(f"missing device {_names(missing)}, which the catalog now passes in")
     grant = gpu.spec_of(svc)
@@ -248,7 +262,7 @@ def container_drift(
         if grant and not nvidia_grant
         else set()
     )
-    if extra := have_devices - want_devices - gpu_devices:
+    if extra := have_devices - want_devices - gpu_devices - serial_devices:
         found.append(f"still has device {_names(extra)}, which the catalog no longer passes in")
     # "gpu" in shape: a worker older than the grant sends no request list, and
     # then nothing is known about the requests.

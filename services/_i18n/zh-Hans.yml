@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "GNSS 接收机串口设备"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "NTRIP 服务器"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "挂载点"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "NTRIP 密码"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "接收机波特率"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "挂载点用户名"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "挂载点密码"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "主机上 GNSS 接收机的串口设备（例如 /dev/ttyACM0 或 /dev/ttyUSB0）。不使用特权模式直通。"
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "onocoy 控制台中出站 NTRIP 播发器的 host:port"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "onocoy 控制台中你的站点挂载点"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "onocoy 控制台中你的站点 NTRIP 密码"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "接收机的串口速率。原生 USB 接收机会忽略它；经 USB 转串口适配器连接的接收机需要它自己的速率，通常为 115200 或 921600。"
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "onocoy 控制台中你的站点 NTRIP 凭据的用户名"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "onocoy 控制台中你的站点 NTRIP 凭据的密码"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "为 GNSS 改正数据流赚取 ONO 代币。在线率低于 80% 的站点没有收益。15 至 50 公里内超过 3 个站点时会有密度惩罚。需要专用 GNSS 接收机（约 150-300 欧元）和视野开阔的天线；ONO 每日交易量较低，请仔细评估硬件回本周期。"
   source: "168e0b52bb9b"

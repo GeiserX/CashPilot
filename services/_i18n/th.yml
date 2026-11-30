@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "อุปกรณ์อนุกรมของเครื่องรับ GNSS"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "เซิร์ฟเวอร์ NTRIP"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Mountpoint"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "รหัสผ่าน NTRIP"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "อัตราบอดของตัวรับ"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "ชื่อผู้ใช้ mountpoint"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "รหัสผ่าน mountpoint"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "อุปกรณ์อนุกรมบนโฮสต์สำหรับเครื่องรับ GNSS ของคุณ (เช่น /dev/ttyACM0 หรือ /dev/ttyUSB0) ส่งผ่านโดยไม่ใช้โหมด privileged"
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "host:port ของ NTRIP caster ขาออกจากคอนโซล onocoy ของคุณ"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "Mountpoint ของสถานีคุณจากคอนโซล onocoy"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "รหัสผ่าน NTRIP ของสถานีคุณจากคอนโซล onocoy"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "ความเร็วพอร์ตอนุกรมของตัวรับ ตัวรับที่ต่อ USB โดยตรงจะไม่สนใจค่านี้ ส่วนตัวรับที่อยู่หลังอะแดปเตอร์ USB เป็นอนุกรมต้องใช้อัตราของตัวเอง ซึ่งมักเป็น 115200 หรือ 921600"
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "ชื่อผู้ใช้ในข้อมูลรับรอง NTRIP ของสถานีคุณในคอนโซล onocoy"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "รหัสผ่านในข้อมูลรับรอง NTRIP ของสถานีคุณในคอนโซล onocoy"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "รับโทเคน ONO จากสตรีมแก้ไข GNSS สถานีที่ออนไลน์ต่ำกว่า 80% ไม่ได้อะไรเลย มีบทลงโทษด้านความหนาแน่นเมื่อมีสถานีมากกว่า 3 แห่งในระยะ 15 ถึง 50 กม. ต้องมีเครื่องรับ GNSS เฉพาะ (~150-300 EUR) และเสาอากาศที่มองเห็นท้องฟ้าโล่ง ONO มีปริมาณซื้อขายรายวันต่ำ จึงควรคำนวณระยะคืนทุนของฮาร์ดแวร์อย่างรอบคอบ"
   source: "168e0b52bb9b"

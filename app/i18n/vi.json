@@ -1427,6 +1427,10 @@
     "text": "Token chỉ đọc",
     "source": "dbe390f9da9d"
   },
+  "api.reads_machine_s_receiver_which": {
+    "text": "{name} đọc bộ thu USB của máy này, mà hai bản sao sẽ chia nhau luồng dữ liệu của nó.",
+    "source": "338908686ac4"
+  },
   "api.reminder_not_due_now": {
     "text": "Lời nhắc này hiện chưa đến hạn",
     "source": "35ce1f00459b"
@@ -12206,6 +12210,14 @@
   "setup.category.mining.desc": {
     "text": "Đào bằng phần cứng của riêng bạn, hoặc theo dõi một pool mà bạn đang đào",
     "source": "7a88da15aec5"
+  },
+  "setup.category.sensors": {
+    "text": "Cảm biến",
+    "source": "76140e34f635"
+  },
+  "setup.category.sensors.desc": {
+    "text": "Truyền dữ liệu từ bộ thu của riêng bạn",
+    "source": "3744a195b92e"
   },
   "setup.category.storage": {
     "text": "Lưu trữ",

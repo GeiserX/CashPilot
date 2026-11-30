@@ -1427,6 +1427,10 @@
     "text": "Salt okunur belirteç",
     "source": "dbe390f9da9d"
   },
+  "api.reads_machine_s_receiver_which": {
+    "text": "{name} bu makinenin USB alıcısını okur ve iki kopya onun veri akışını bölüşürdü.",
+    "source": "338908686ac4"
+  },
   "api.reminder_not_due_now": {
     "text": "Bu hatırlatıcının zamanı şimdi değil",
     "source": "35ce1f00459b"
@@ -12206,6 +12210,14 @@
   "setup.category.mining.desc": {
     "text": "Kendi donanımınızla madencilik yapın ya da zaten madencilik yaptığınız bir havuzu takip edin",
     "source": "7a88da15aec5"
+  },
+  "setup.category.sensors": {
+    "text": "Sensörler",
+    "source": "76140e34f635"
+  },
+  "setup.category.sensors.desc": {
+    "text": "Kendi alıcınızdan veri aktarın",
+    "source": "3744a195b92e"
   },
   "setup.category.storage": {
     "text": "Depolama",

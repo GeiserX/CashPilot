@@ -1427,6 +1427,10 @@
     "text": "सिर्फ़ पढ़ने वाला टोकन",
     "source": "dbe390f9da9d"
   },
+  "api.reads_machine_s_receiver_which": {
+    "text": "{name} इस मशीन का USB रिसीवर पढ़ता है, जिसकी डेटा स्ट्रीम दो कॉपियाँ आपस में बाँट लेंगी।",
+    "source": "338908686ac4"
+  },
   "api.reminder_not_due_now": {
     "text": "यह रिमाइंडर अभी देय नहीं है",
     "source": "35ce1f00459b"
@@ -12206,6 +12210,14 @@
   "setup.category.mining.desc": {
     "text": "अपने हार्डवेयर से माइन करें, या उस पूल को ट्रैक करें जिस पर आप पहले से माइन करते हैं",
     "source": "7a88da15aec5"
+  },
+  "setup.category.sensors": {
+    "text": "सेंसर",
+    "source": "76140e34f635"
+  },
+  "setup.category.sensors.desc": {
+    "text": "अपने रिसीवर से डेटा स्ट्रीम करें",
+    "source": "3744a195b92e"
   },
   "setup.category.storage": {
     "text": "स्टोरेज",

@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "Serial device ng GNSS receiver"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "NTRIP server"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Mountpoint"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "NTRIP password"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "Baud rate ng receiver"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "Username ng mountpoint"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "Password ng mountpoint"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "Serial device sa host para sa GNSS receiver mo (hal. /dev/ttyACM0 o /dev/ttyUSB0). Ipinapasa nang walang privileged mode."
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "host:port ng papalabas na NTRIP caster mula sa onocoy console mo"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "Ang mountpoint ng station mo mula sa onocoy console"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "Ang NTRIP password ng station mo mula sa onocoy console"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "Bilis ng serial ng receiver. Hindi ito pinapansin ng receiver na nasa native USB; ang nasa likod ng USB serial adapter ay kailangan ang sarili nitong rate, kadalasang 115200 o 921600."
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "Ang username ng NTRIP credentials ng iyong istasyon sa onocoy console"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "Ang password ng NTRIP credentials ng iyong istasyon sa onocoy console"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "Kumikita ng ONO token para sa GNSS correction stream. Walang kita ang mga station na mas mababa sa 80% ang uptime. May density penalty kapag higit sa 3 station ang nasa loob ng 15 hanggang 50 km. Kailangan ng hiwalay na GNSS receiver (~EUR 150-300) at antenna na kita ang langit; mababa ang araw-araw na trading volume ng ONO, kaya kalkulahin nang mabuti kung kailan babalik ang gastos sa hardware."
   source: "168e0b52bb9b"

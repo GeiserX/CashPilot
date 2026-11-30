@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "Périphérique série du récepteur GNSS"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "Serveur NTRIP"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Point de montage"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "Mot de passe NTRIP"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "Débit en bauds du récepteur"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "Nom d'utilisateur du point de montage"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "Mot de passe du point de montage"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "Périphérique série de l'hôte pour votre récepteur GNSS (par ex. /dev/ttyACM0 ou /dev/ttyUSB0). Transmis sans mode privilégié."
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "hôte:port du caster NTRIP sortant, depuis votre console onocoy"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "Le point de montage de votre station, depuis la console onocoy"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "Le mot de passe NTRIP de votre station, depuis la console onocoy"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "Vitesse série du récepteur. Un récepteur en USB natif l'ignore ; un récepteur derrière un adaptateur USB-série a besoin de son propre débit, souvent 115200 ou 921600."
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "Le nom d'utilisateur des identifiants NTRIP de votre station dans la console onocoy"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "Le mot de passe des identifiants NTRIP de votre station dans la console onocoy"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "Gagne des jetons ONO pour les flux de correction GNSS. Les stations sous 80 % de disponibilité ne gagnent rien. Une pénalité de densité s'applique quand plus de 3 stations se trouvent entre 15 et 50 km. Un récepteur GNSS dédié (~150-300 EUR) et une antenne avec vue dégagée sont nécessaires ; l'ONO a un faible volume d'échange quotidien, évaluez donc bien l'amortissement du matériel."
   source: "168e0b52bb9b"

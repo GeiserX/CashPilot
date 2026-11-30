@@ -292,3 +292,77 @@ class TestSerialDevicesEverywhereElse:
         spec.loader.exec_module(nav)
         onocoy = next(svc for svc in nav.load_services() if svc["slug"] == "onocoy")
         assert "USB receiver" in nav.needs(onocoy)
+
+
+class TestOnocoyRunsTheImageItPins:
+    """The receiver and credentials reach the image under the names it reads."""
+
+    def _docker(self):
+        return catalog.get_service("onocoy")["docker"]
+
+    def test_the_credentials_use_the_image_s_variable_names(self):
+        # docker-init.sh of simeononsecurity/docker-rtklib-onocoy-rtkdirect
+        # streams only when ONOCOY_USERNAME and ONOCOY_PASSWORD are both set.
+        keys = {var["key"] for var in self._docker()["env"]}
+        assert {"SERIAL_DEVICE", "BAUD_RATE", "ONOCOY_USERNAME", "ONOCOY_PASSWORD"} <= keys
+        assert not any(key.startswith("NTRIP_") for key in keys)
+
+    @pytest.mark.parametrize(("device", "port"), [("/dev/ttyACM0", "ttyACM0"), ("/dev/ttyUSB12", "ttyUSB12")])
+    def test_the_entrypoint_hands_the_image_the_device_name_without_dev(self, device, port):
+        import shutil
+        import subprocess
+
+        sh = shutil.which("sh")
+        if not sh:
+            pytest.skip("no POSIX shell")
+        entrypoint = self._docker()["entrypoint"]
+        assert entrypoint[:2] == ["/bin/sh", "-c"]
+        assert entrypoint[2].endswith("exec /app/docker-init.sh")
+        script = entrypoint[2].replace("exec /app/docker-init.sh", 'printf %s "$USB_PORT"')
+        out = subprocess.run([sh, "-c", script], env={"SERIAL_DEVICE": device}, capture_output=True, text=True)
+        assert out.stdout == port
+
+
+class TestOneReceiverOneCopy:
+    def test_a_serial_device_service_runs_one_copy_per_worker(self):
+        from app import main
+
+        limit, reason = main.scaling_limit(catalog.get_service("onocoy"))
+        assert limit == 1
+        assert "onocoy" in reason
+
+
+class TestDriftKnowsTheReceiver:
+    SHAPE = {"devices": ["/dev/ttyUSB1"], "cap_add": [], "privileged": False, "network_mode": "", "ports": []}
+
+    def _device_findings(self, recorded, shape=None):
+        from app import drift
+
+        found = drift.container_drift(catalog.get_service("onocoy"), dict(shape or self.SHAPE), recorded)
+        return [f for f in found if "device" in f]
+
+    def test_the_recorded_receiver_is_not_drift(self):
+        assert self._device_findings({"env": {"SERIAL_DEVICE": "/dev/ttyUSB1"}}) == []
+
+    def test_another_receiver_than_the_record_names_is_drift(self):
+        found = self._device_findings({"env": {"SERIAL_DEVICE": "/dev/ttyACM0"}})
+        assert any("/dev/ttyUSB1" in f for f in found)
+        assert any("/dev/ttyACM0" in f for f in found)
+
+    def test_with_no_record_the_receiver_is_left_unjudged(self):
+        assert self._device_findings(None) == []
+
+    def test_a_service_without_the_flag_still_flags_a_serial_device(self):
+        from app import drift
+
+        found = drift.container_drift(catalog.get_service("honeygain"), dict(self.SHAPE), None)
+        assert any("/dev/ttyUSB1" in f for f in found)
+
+
+def test_the_setup_wizard_offers_every_catalog_category():
+    from pathlib import Path
+
+    html = (Path(__file__).resolve().parent.parent / "app" / "templates" / "setup.html").read_text()
+    for category in catalog._CATEGORIES:
+        assert f'<input type="checkbox" value="{category}">' in html, category
+        assert f"t('setup.category.{category}')" in html, category

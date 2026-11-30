@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "GNSS 受信機のシリアルデバイス"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "NTRIP サーバー"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "マウントポイント"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "NTRIP パスワード"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "受信機のボーレート"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "マウントポイントのユーザー名"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "マウントポイントのパスワード"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "GNSS 受信機のホスト側シリアルデバイスです（例：/dev/ttyACM0 または /dev/ttyUSB0）。特権モードなしで渡します。"
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "onocoy コンソールにある送信先 NTRIP キャスターの host:port"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "onocoy コンソールにある局のマウントポイント"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "onocoy コンソールにある局の NTRIP パスワード"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "受信機のシリアル速度です。ネイティブ USB の受信機では無視されます。USB シリアル変換アダプター経由の受信機には、その受信機の速度 (多くは 115200 または 921600) が必要です。"
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "onocoy コンソールにある、ステーションの NTRIP 認証情報のユーザー名"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "onocoy コンソールにある、ステーションの NTRIP 認証情報のパスワード"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "GNSS 補正ストリームに対して ONO トークンを獲得します。稼働率が 80% 未満の局は何も得られません。15〜50 km 以内に 3 局を超える局があると密度ペナルティがかかります。専用の GNSS 受信機（約 150-300 EUR）と空が開けたアンテナが必要です。ONO は 1 日の取引量が少ないため、ハードウェア代の回収を慎重に見積もってください。"
   source: "168e0b52bb9b"

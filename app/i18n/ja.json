@@ -1427,6 +1427,10 @@
     "text": "読み取り専用のトークンです",
     "source": "dbe390f9da9d"
   },
+  "api.reads_machine_s_receiver_which": {
+    "text": "{name} はこのマシンの USB 受信機を読み取るため、2 つのコピーがそのデータの流れを分け合ってしまいます。",
+    "source": "338908686ac4"
+  },
   "api.reminder_not_due_now": {
     "text": "このリマインダーは今は期限ではありません",
     "source": "35ce1f00459b"
@@ -12206,6 +12210,14 @@
   "setup.category.mining.desc": {
     "text": "自分のハードウェアでマイニングするか、すでにマイニングしているプールを追跡",
     "source": "7a88da15aec5"
+  },
+  "setup.category.sensors": {
+    "text": "センサー",
+    "source": "76140e34f635"
+  },
+  "setup.category.sensors.desc": {
+    "text": "自分の受信機からデータを配信",
+    "source": "3744a195b92e"
   },
   "setup.category.storage": {
     "text": "ストレージ",

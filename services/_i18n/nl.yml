@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "Serieel apparaat van de GNSS-ontvanger"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "NTRIP-server"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "Mountpoint"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "NTRIP-wachtwoord"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "Baudrate van de ontvanger"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "Gebruikersnaam van het mountpoint"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "Wachtwoord van het mountpoint"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "Serieel apparaat van de host voor je GNSS-ontvanger (bijv. /dev/ttyACM0 of /dev/ttyUSB0). Doorgegeven zonder geprivilegieerde modus."
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "host:poort van de uitgaande NTRIP-caster uit je onocoy-console"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "Het mountpoint van je station uit de onocoy-console"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "Het NTRIP-wachtwoord van je station uit de onocoy-console"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "Seriële snelheid van de ontvanger. Een ontvanger op native USB negeert die; een ontvanger achter een USB-seriële adapter heeft zijn eigen snelheid nodig, vaak 115200 of 921600."
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "De gebruikersnaam van de NTRIP-gegevens van je station in de onocoy-console"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "Het wachtwoord van de NTRIP-gegevens van je station in de onocoy-console"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "Verdient ONO-tokens voor GNSS-correctiestromen. Stations onder 80% beschikbaarheid verdienen niets. Er geldt een dichtheidsstraf als er meer dan 3 stations binnen 15 tot 50 km staan. Een eigen GNSS-ontvanger (~150-300 EUR) en een antenne met vrij zicht zijn nodig; ONO heeft weinig dagelijks handelsvolume, dus reken de terugverdientijd van de hardware goed na."
   source: "168e0b52bb9b"

@@ -1414,27 +1414,27 @@ onocoy.short_description:
 onocoy.docker.env.SERIAL_DEVICE.label:
   text: "GNSS रिसीवर का सीरियल डिवाइस"
   source: "821b86e764c9"
-onocoy.docker.env.NTRIP_SERVER.label:
-  text: "NTRIP सर्वर"
-  source: "b62044641dbd"
-onocoy.docker.env.NTRIP_MOUNTPOINT.label:
-  text: "माउंटपॉइंट"
-  source: "2cb0a28f7b33"
-onocoy.docker.env.NTRIP_PASSWORD.label:
-  text: "NTRIP पासवर्ड"
-  source: "239d83a7689b"
+onocoy.docker.env.BAUD_RATE.label:
+  text: "रिसीवर बॉड रेट"
+  source: "74fe18315a45"
+onocoy.docker.env.ONOCOY_USERNAME.label:
+  text: "माउंटपॉइंट यूज़रनेम"
+  source: "bb9df90d9d2e"
+onocoy.docker.env.ONOCOY_PASSWORD.label:
+  text: "माउंटपॉइंट पासवर्ड"
+  source: "f1e858fae059"
 onocoy.docker.env.SERIAL_DEVICE.description:
   text: "आपके GNSS रिसीवर के लिए होस्ट का सीरियल डिवाइस (जैसे /dev/ttyACM0 या /dev/ttyUSB0)। प्रिविलेज्ड मोड के बिना पास किया जाता है।"
   source: "8d64988b052f"
-onocoy.docker.env.NTRIP_SERVER.description:
-  text: "आपके onocoy कंसोल से आउटबाउंड NTRIP कास्टर का host:port"
-  source: "1918fba8f6e5"
-onocoy.docker.env.NTRIP_MOUNTPOINT.description:
-  text: "onocoy कंसोल से आपके स्टेशन का माउंटपॉइंट"
-  source: "41e18c97fdaa"
-onocoy.docker.env.NTRIP_PASSWORD.description:
-  text: "onocoy कंसोल से आपके स्टेशन का NTRIP पासवर्ड"
-  source: "394356406316"
+onocoy.docker.env.BAUD_RATE.description:
+  text: "रिसीवर की सीरियल गति। नेटिव USB पर रिसीवर इसे अनदेखा करता है; USB सीरियल एडैप्टर के पीछे वाले रिसीवर को अपनी दर चाहिए, अक्सर 115200 या 921600।"
+  source: "332096529418"
+onocoy.docker.env.ONOCOY_USERNAME.description:
+  text: "onocoy कंसोल में आपके स्टेशन के NTRIP क्रेडेंशियल का यूज़रनेम"
+  source: "940331a2db16"
+onocoy.docker.env.ONOCOY_PASSWORD.description:
+  text: "onocoy कंसोल में आपके स्टेशन के NTRIP क्रेडेंशियल का पासवर्ड"
+  source: "29e2567360e7"
 onocoy.earnings.notes:
   text: "GNSS करेक्शन स्ट्रीम के लिए ONO टोकन कमाता है। 80% से कम अपटाइम वाले स्टेशन कुछ नहीं कमाते। 15 से 50 km के भीतर 3 से ज़्यादा स्टेशन हों तो घनत्व पेनल्टी लगती है। अलग GNSS रिसीवर (~EUR 150-300) और खुले आसमान वाला एंटीना ज़रूरी है; ONO का दैनिक ट्रेडिंग वॉल्यूम कम है, इसलिए हार्डवेयर की लागत वसूलने का हिसाब ध्यान से लगाएँ।"
   source: "168e0b52bb9b"

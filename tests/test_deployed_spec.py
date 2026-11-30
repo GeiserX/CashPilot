@@ -494,9 +494,8 @@ class TestRedeployUsesTheRecordedSpec:
             "image": self.SERVICE["docker"]["image"],
             "env": {
                 "SERIAL_DEVICE": "/dev/ttyUSB1",
-                "NTRIP_SERVER": "servers.onocoy.com:2101",
-                "NTRIP_MOUNTPOINT": "station1",
-                "NTRIP_PASSWORD": "pw",
+                "ONOCOY_USERNAME": "station1",
+                "ONOCOY_PASSWORD": "pw",
             },
         }
         _, spec = self._deploy(recorded)

@@ -1427,6 +1427,10 @@
     "text": "Token somente leitura",
     "source": "dbe390f9da9d"
   },
+  "api.reads_machine_s_receiver_which": {
+    "text": "{name} lê o receptor USB desta máquina, cujo fluxo de dados duas cópias dividiriam.",
+    "source": "338908686ac4"
+  },
   "api.reminder_not_due_now": {
     "text": "Este lembrete não está pendente agora",
     "source": "35ce1f00459b"
@@ -12206,6 +12210,14 @@
   "setup.category.mining.desc": {
     "text": "Minere com seu próprio hardware, ou acompanhe um pool em que você já minera",
     "source": "7a88da15aec5"
+  },
+  "setup.category.sensors": {
+    "text": "Sensores",
+    "source": "76140e34f635"
+  },
+  "setup.category.sensors.desc": {
+    "text": "Transmita dados do seu próprio receptor",
+    "source": "3744a195b92e"
   },
   "setup.category.storage": {
     "text": "Armazenamento",
