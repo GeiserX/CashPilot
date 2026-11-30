@@ -581,3 +581,26 @@ class TestThePanelReadsInTheReadersLanguage:
         assert out["questions"]["sells"] == "What is actually being sold — bandwidth, disk, compute, attention?"
         assert out["answers"]["sells"] == "yes"
         assert out["summary"] == "ShadyNode is partly documented: 4 question(s) below are still unanswered."
+
+    def test_two_summary_parts_join_with_the_catalogs_and(self):
+        """The separator between the two part fragments is a message too: English keeps
+        its ", and ", another language its own (CodeRabbit on the fork mirror)."""
+        svc = {"slug": "x", "name": "ShadyNode", "disclosure": {"sells": "unknown - the provider does not say"}}
+        out = disclosure.for_service(svc)
+        assert out["summary"] == (
+            "ShadyNode is partly documented: 4 question(s) below are still unanswered, "
+            "and 1 could not be answered by the provider."
+        )
+
+        import contextvars
+
+        from app import i18n
+
+        def run():
+            i18n.use("es")
+            return disclosure.for_service(svc)
+
+        assert contextvars.Context().run(run)["summary"] == (
+            "ShadyNode está documentado en parte: 4 preguntas de abajo siguen sin respuesta "
+            "y 1 quedó sin respuesta del proveedor."
+        )

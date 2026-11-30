@@ -1420,6 +1420,7 @@
   "disclosure.summary.part.unanswered": "{count, plural, other {# question(s) below are still unanswered}}",
   "disclosure.summary.part.unknown": "{count, plural, other {# could not be answered by the provider}}",
   "disclosure.summary.partly": "{name} is partly documented: {parts}.",
+  "disclosure.summary.parts_and": "{first}, and {last}",
   "disclosure.yes": "yes",
   "err.captcha.cashpilot_captcha_provider_but_not": "CASHPILOT_CAPTCHA_PROVIDER is {name}, but {missing} {n, plural, =1 {is} other {are}} not set. Set {n, plural, =1 {it} other {them}}, or remove CASHPILOT_CAPTCHA_PROVIDER to turn the sign-in CAPTCHA off.",
   "err.captcha.cashpilot_captcha_provider_not_provider": "CASHPILOT_CAPTCHA_PROVIDER={name} is not a provider CashPilot knows. Set it to one of {providers}, or remove it to turn the sign-in CAPTCHA off.",

@@ -5636,7 +5636,7 @@
     "source": "049f940c4357"
   },
   "disclosure.field.data_collected": {
-    "text": "Dữ liệu nhận dạng nào rờI khỏi máy của bạn?",
+    "text": "Dữ liệu nhận dạng nào rời khỏi máy của bạn?",
     "source": "5c61efefc095"
   },
   "disclosure.field.isp_risk": {
@@ -5648,7 +5648,7 @@
     "source": "399c9dba8572"
   },
   "disclosure.field.third_party_traffic": {
-    "text": "NgườI lạ có định tuyến lưu lượng của họ qua địa chỉ IP của bạn không?",
+    "text": "Người lạ có định tuyến lưu lượng của họ qua địa chỉ IP của bạn không?",
     "source": "32134b93e8e6"
   },
   "disclosure.no": {
@@ -5660,7 +5660,7 @@
     "source": "033919c5a365"
   },
   "disclosure.summary.all_unknown": {
-    "text": "Tất cả {total, plural, other {# câu hỏi}} về {name} đã được tìm hiểu và KHÔNG câu nào có câu trả lờI — nhà cung cấp không nói. Hãy coi đó là lý do để thận trọng, không phải để yên tâm.",
+    "text": "Tất cả {total, plural, other {# câu hỏi}} về {name} đã được tìm hiểu và KHÔNG câu nào có câu trả lời — nhà cung cấp không nói. Hãy coi đó là lý do để thận trọng, không phải để yên tâm.",
     "source": "6126d940a1bd"
   },
   "disclosure.summary.documented": {
@@ -5672,16 +5672,20 @@
     "source": "de72192f7d3e"
   },
   "disclosure.summary.part.unanswered": {
-    "text": "{count, plural, other {# câu hỏi bên dưới vẫn chưa có câu trả lờI}}",
+    "text": "{count, plural, other {# câu hỏi bên dưới vẫn chưa có câu trả lời}}",
     "source": "7cf51a566fc2"
   },
   "disclosure.summary.part.unknown": {
-    "text": "{count, plural, other {# không được nhà cung cấp trả lờI}}",
+    "text": "{count, plural, other {# không được nhà cung cấp trả lời}}",
     "source": "fa1ea434f903"
   },
   "disclosure.summary.partly": {
     "text": "{name} được ghi lại một phần: {parts}.",
     "source": "15b2ab9d0f14"
+  },
+  "disclosure.summary.parts_and": {
+    "text": "{first} và {last}",
+    "source": "3013c32a178c"
   },
   "disclosure.yes": {
     "text": "có",

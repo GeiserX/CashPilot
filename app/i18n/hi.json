@@ -5683,6 +5683,10 @@
     "text": "{name} आंशिक रूप से दस्तावेज़ित है: {parts}।",
     "source": "15b2ab9d0f14"
   },
+  "disclosure.summary.parts_and": {
+    "text": "{first} और {last}",
+    "source": "3013c32a178c"
+  },
   "disclosure.yes": {
     "text": "हाँ",
     "source": "8a798890fe93"
