@@ -100,13 +100,13 @@ The accrual file holds whole, finished UTC months only, so a month row normally 
 - The current month is left out until it ends, because today's reading still changes. Export again after the month ends to add it.
 - A month is also left out if the 400-day deletion can remove one of its readings. **Income for taxes** shows which months the file holds before you download it.
 - A later export repeats each row's date, coin and amount, so Koinly skips it as a duplicate. [Koinly duplicate detection](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) A blank Net Worth can get a value later, when CashPilot fills a missing price. Koinly keeps the row that you imported first.
-- A finished month can still change. When you pair CashPilot Desktop, it sends earlier readings, and CashPilot can fill a missing price later. After you pair a client, or when a month's total differs from Koinly, permanently delete that month's CashPilot rows in Koinly before you import the new file. A normal delete only crosses a row out. Koinly then skips the same row in the new file as a duplicate, and that income is missing. [Koinly: deleting and permanently deleting transactions](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+- A finished month can still change. When you pair CashPilot Desktop, it sends earlier readings, and CashPilot can fill a missing price later. After you pair a client, or when a month's total differs from Koinly, download the new export first and confirm it still contains that month (older months past retention are left out). Then permanently delete that month's CashPilot rows in Koinly before you import the new file. A normal delete only crosses a row out. Koinly then skips the same row in the new file as a duplicate, and that income is missing. [Koinly: deleting and permanently deleting transactions](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
 
 If the range holds no finished month, CashPilot refuses the export and says why.
 
 The cash file has one row for each confirmed payout. Payouts are usually far fewer than readings, so the cash basis keeps the transaction count lowest. Use it if your filing allows it.
 
-If you delete a payout that you already imported and then add it again, delete the old row in Koinly. The new row can have another time, so Koinly sees a different transaction.
+If you delete a payout that you already imported and then add it again, keep or restore the original row in Koinly if its date, time, coin and amount are unchanged. Delete the old row only when the replacement has a different time or value, so Koinly does not keep both or skip an identical replacement as a duplicate.
 
 Each Koinly file holds one basis only, so one import cannot count the same money twice. Do not import both files into the same Koinly account. If Koinly already syncs the wallet that receives a payout, skip the cash file for that service: Koinly already has the deposit. Tag that deposit in Koinly instead.
 
