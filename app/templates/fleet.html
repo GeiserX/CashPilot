@@ -343,10 +343,14 @@ CASHPILOT_WORKER_NAME=server-name</code>
       // drop read as containers lost.
       const note = document.getElementById('fleet-unreachable-note');
       const hidden = summary.unreachable_containers || 0;
+      const unreachable = summary.unreachable_workers || 0;
       if (note) {
-        if (hidden > 0) {
-          const w = summary.unreachable_workers || 0;
-          note.textContent = t('fleet.unreachable_note', { hidden, w });
+        // A worker whose last report listed nothing (it lost Docker, then went
+        // quiet) still leaves out whatever it runs, so it gets the note too.
+        if (unreachable > 0) {
+          note.textContent = hidden > 0
+            ? t('fleet.unreachable_note', { hidden, w: unreachable })
+            : t('fleet.unreachable_note_unknown', { w: unreachable });
           note.style.display = '';
         } else {
           note.style.display = 'none';

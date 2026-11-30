@@ -8891,6 +8891,10 @@
     "text": "{hidden, plural, one {# container} other {# container}} su {w, plural, one {# worker irraggiungibile} other {# worker irraggiungibili}} {hidden, plural, =1 {non è conteggiato} one {non è conteggiato} other {non sono conteggiati}} qui sopra. Continuano a funzionare e a guadagnare mentre il loro worker è offline. CashPilot semplicemente non riesce a vederli in questo momento.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "{w, plural, one {# worker irraggiungibile non ha segnalato} other {# worker irraggiungibili non hanno segnalato}} alcun container prima di andare offline. Ciò che vi gira ora non è conteggiato qui sopra.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "Aggiornamenti dell'immagine per {name}",
     "source": "cbf7d685b18e"

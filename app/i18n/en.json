@@ -2222,6 +2222,7 @@
   "fleet.unfenced.podman": "It keeps running as it is. Podman cannot be fenced: run it on Docker with isolation on, or on your own network (CASHPILOT_CONTAINER_NETWORK).",
   "fleet.unfenced.redeploy": "Redeploy {service} to move behind the fence",
   "fleet.unreachable_note": "{hidden, plural, one {# container} other {# containers}} on {w, plural, one {# unreachable worker} other {# unreachable workers}} {hidden, plural, =1 {is} other {are}} not counted above. They keep running and earning while their worker is offline. CashPilot just cannot see them right now.",
+  "fleet.unreachable_note_unknown": "{w, plural, one {# unreachable worker} other {# unreachable workers}} reported no containers before going offline. Whatever {w, plural, =1 {it runs} other {they run}} now is not counted above.",
   "fleet.updates.app.aria": "Image updates for {name}",
   "fleet.updates.box.aria": "Image updates on {name}",
   "fleet.updates.box.desktop": "CashPilot Desktop updates its own apps.",

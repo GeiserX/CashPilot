@@ -8891,6 +8891,10 @@
     "text": "到達できない {w, plural, other {# 台のワーカー}}上の {hidden, plural, other {# 個のコンテナ}}は、上の数に含まれていません。ワーカーがオフラインの間も、これらは動作して収益を得続けています。CashPilot から今は見えないだけです。",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "到達できない {w, plural, other {# 台のワーカー}}は、オフラインになる前にコンテナを報告していませんでした。そこで今動いているものは、上の数に含まれていません。",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "{name} のイメージ更新",
     "source": "cbf7d685b18e"

@@ -8891,6 +8891,10 @@
     "text": "{hidden, plural, one {# container} other {# containers}} op {w, plural, one {# onbereikbare worker} other {# onbereikbare workers}} {hidden, plural, =1 {wordt} one {wordt} other {worden}} hierboven niet meegeteld. Ze blijven draaien en verdienen terwijl hun worker offline is. CashPilot kan ze alleen nu niet zien.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "{w, plural, one {# onbereikbare worker meldde} other {# onbereikbare workers meldden}} geen containers voordat ze offline gingen. Wat daar nu draait, wordt hierboven niet meegeteld.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "Image-updates voor {name}",
     "source": "cbf7d685b18e"

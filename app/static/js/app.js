@@ -1592,6 +1592,25 @@ const CP = (() => {
   // last must not overwrite the newer attention list.
   let _attentionSeq = 0;
 
+  // The table lists what online workers report. A worker that stopped
+  // reporting drops its copies from it, so say what is left out, as the fleet
+  // page does, rather than let those services vanish without a word.
+  // Locked-out workers have their own notice and are not counted here.
+  function unreachableNote(workers) {
+    let w = 0;
+    let hidden = 0;
+    for (const worker of (workers || [])) {
+      if (worker.status === 'online' || worker.locked_out || worker.enrollment === 'incomplete') continue;
+      w++;
+      hidden += worker.container_count || 0;
+    }
+    if (!w) return '';
+    const text = hidden > 0
+      ? t('fleet.unreachable_note', { hidden, w })
+      : t('fleet.unreachable_note_unknown', { w });
+    return `<div class="inline-note inline-note-warn">${escapeHtml(text)} <a href="/fleet">${t('app.services.check_fleet')}</a></div>`;
+  }
+
   async function loadServicesTable() {
     const container = document.getElementById('services-table-container');
     if (!container) return;
@@ -1716,7 +1735,7 @@ const CP = (() => {
             </tr>
           </thead>
           <tbody>${rows}</tbody>
-        </table>`;
+        </table>${unreachableNote(workers)}`;
 
       // Bind sort click handlers
       container.querySelectorAll('th.sortable').forEach(th => {

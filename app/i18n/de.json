@@ -8891,6 +8891,10 @@
     "text": "{hidden, plural, one {# Container} other {# Container}} auf {w, plural, one {# nicht erreichbarem Worker} other {# nicht erreichbaren Workern}} {hidden, plural, =1 {ist} one {ist} other {sind}} oben nicht mitgezählt. Sie laufen weiter und verdienen weiter, solange ihr Worker offline ist. CashPilot kann sie nur gerade nicht sehen.",
     "source": "38a98859656b"
   },
+  "fleet.unreachable_note_unknown": {
+    "text": "{w, plural, one {# nicht erreichbarer Worker hat} other {# nicht erreichbare Worker haben}} vor dem Offline-Gehen keine Container gemeldet. Was dort jetzt läuft, ist oben nicht mitgezählt.",
+    "source": "83af0d9ea71a"
+  },
   "fleet.updates.app.aria": {
     "text": "Image-Updates für {name}",
     "source": "cbf7d685b18e"
