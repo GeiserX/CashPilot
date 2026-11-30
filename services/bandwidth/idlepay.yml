@@ -57,6 +57,10 @@ requirements:
   min_bandwidth: ""
   gpu: false
   min_storage: ""
+  # IdlePay's terms restrict proxies, VPNs and rented IPs (may require a Letter
+  # of Authorization) and allow forfeiting earnings produced in breach.
+  proxy_risk:
+    source: "https://idlepay.io/terms"
 
 payment:
   methods: [crypto]

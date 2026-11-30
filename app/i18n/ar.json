@@ -2343,6 +2343,14 @@
     "text": "تعمل في أسطولك",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "صورة طرف ثالث",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "صورة Docker يديرها المجتمع وليست منشورة من المزوّد أو من CashPilot",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "متفاوت",
     "source": "467ae055376b"
@@ -2962,6 +2970,14 @@
   "app.dep.rescale_confirm": {
     "text": "تغيير عدد النسخ لـ {slug}؟ سيستبدل CashPilot حاوياتها الحالية على الآلات التي غيّرت فيها العدد.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "أفهم أن هذه الحاوية تستخدم صورة طرف ثالث وستتلقى بيانات اعتماد حسابي.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "أكّد تحذير بيانات الاعتماد لصورة الطرف الثالث قبل النشر.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "حدّث هذا العامل لتشغيل أكثر من نسخة واحدة",

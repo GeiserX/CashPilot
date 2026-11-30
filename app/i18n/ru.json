@@ -2343,6 +2343,14 @@
     "text": "Работают в вашем парке",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "Сторонний образ",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "Образ Docker поддерживается сообществом и не опубликован провайдером или CashPilot",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "по-разному",
     "source": "467ae055376b"
@@ -2962,6 +2970,14 @@
   "app.dep.rescale_confirm": {
     "text": "Изменить число экземпляров для {slug}? CashPilot заменит существующие контейнеры на машинах, где вы изменили число.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "Я понимаю, что этот контейнер использует сторонний образ и получит учетные данные моего аккаунта.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "Подтвердите предупреждение о передаче учетных данных стороннему образу перед развертыванием.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "Обновите этот воркер, чтобы запускать больше одной копии",

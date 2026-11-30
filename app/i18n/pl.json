@@ -2343,6 +2343,14 @@
     "text": "Działające w twojej flocie",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "Obraz zewnętrzny",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "Obraz Docker utrzymywany przez społeczność, nieopublikowany przez dostawcę ani CashPilot",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "różnie",
     "source": "467ae055376b"
@@ -2962,6 +2970,14 @@
   "app.dep.rescale_confirm": {
     "text": "Zmienić liczbę instancji dla {slug}? CashPilot zastąpi jej istniejące kontenery na maszynach, na których zmieniłeś liczbę.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "Rozumiem, że ten kontener używa obrazu zewnętrznego i otrzyma dane logowania do mojego konta.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "Potwierdź ostrzeżenie o danych logowania dla obrazu zewnętrznego przed wdrożeniem.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "Zaktualizuj tego workera, aby uruchamiać więcej niż jedną kopię",

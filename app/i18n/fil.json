@@ -2343,6 +2343,14 @@
     "text": "Tumatakbo sa fleet mo",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "Third-party na image",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "Docker image na pinapanatili ng komunidad, hindi inilathala ng provider o ng CashPilot",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "nag-iiba-iba",
     "source": "467ae055376b"
@@ -2962,6 +2970,14 @@
   "app.dep.rescale_confirm": {
     "text": "Palitan ang bilang ng instance para sa {slug}? Papalitan ng CashPilot ang mga kasalukuyang container nito sa mga makina kung saan mo binago ang bilang.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "Naiintindihan kong gumagamit ng third-party na image ang container na ito at matatanggap nito ang mga kredensyal ng aking account.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "Kumpirmahin ang babala sa kredensyal para sa third-party na image bago mag-deploy.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "I-update ang worker na ito para makapagpatakbo ng higit sa isang kopya",

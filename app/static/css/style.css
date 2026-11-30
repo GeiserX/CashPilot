@@ -1802,6 +1802,9 @@ a.svc-name:hover { text-decoration: underline; }
 .badge-unknown, .badge-available, .badge-category, .badge-residential, .badge-docker { color: var(--text-muted); background: none; }
 .badge-external { color: var(--text-secondary); background: none; }
 .badge-warning { color: var(--warning); background: none; }
+.badge-third-party { margin-left: 6px; font-weight: 600; }
+.third-party-ack { margin: 10px 0 12px; padding: 10px 12px; border: 1px solid var(--warning); border-radius: var(--radius); font-size: 0.85rem; }
+.sd-badges { margin-bottom: 8px; }
 .badge-instances { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--text-muted); background: none; margin-left: 4px; }
 .badge-layers { font-size: var(--fs-1); color: var(--text-muted); background: none; margin-left: 4px; }
 .badge-layers-warn { color: var(--warning); }

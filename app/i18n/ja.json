@@ -2343,6 +2343,14 @@
     "text": "フリートで実行中",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "サードパーティ製イメージ",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "コミュニティが管理する Docker イメージであり、プロバイダーまたは CashPilot による公開ではありません",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "変動あり",
     "source": "467ae055376b"
@@ -2962,6 +2970,14 @@
   "app.dep.rescale_confirm": {
     "text": "{slug} のインスタンス数を変更しますか? 数を変更したマシンでは、CashPilot が既存のコンテナを置き換えます。",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "このコンテナはサードパーティ製イメージを使用しており、アカウントの認証情報を受け取ることを理解しました。",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "デプロイする前にサードパーティ製イメージの認証情報に関する警告を確認してください。",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "複数のコピーを実行するには、このワーカーを更新してください",

@@ -162,6 +162,26 @@ def fence_gated(svc: dict[str, Any] | None) -> bool:
     return bool(((svc or {}).get("docker") or {}).get("fence_gated") is True)
 
 
+def is_third_party_image(svc: dict[str, Any] | None) -> bool:
+    """Whether ``svc`` runs a community/third-party Docker image rather than one
+    published by the provider or CashPilot itself."""
+    docker = (svc or {}).get("docker")
+    if not isinstance(docker, dict) or not docker.get("image"):
+        return False
+    return docker.get("official") is False
+
+
+def requires_third_party_secret_ack(svc: dict[str, Any] | None) -> bool:
+    """Whether deploying ``svc`` passes a secret or password to a third-party image."""
+    if not is_third_party_image(svc):
+        return False
+    env = ((svc or {}).get("docker") or {}).get("env") or []
+    return any(
+        isinstance(item, dict) and (item.get("secret") is True or "password" in str(item.get("key") or "").lower())
+        for item in env
+    )
+
+
 _IMAGE_DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
 
 
@@ -338,6 +358,8 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
         # they are listed but not Docker-deployable. Only reject a non-string image.
         if image is not None and not isinstance(image, str):
             errors.append(f"{path.name}: docker.image must be a string")
+        if "official" in docker and not isinstance(docker["official"], bool):
+            errors.append(f"{path.name}: docker.official must be a boolean")
         by_arch = docker.get("image_by_arch")
         if by_arch is not None and (
             not isinstance(by_arch, dict)
@@ -490,6 +512,18 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
         for field in ("residential_ip", "vps_ip", "gpu"):
             if field in reqs and not isinstance(reqs[field], bool):
                 errors.append(f"{path.name}: requirements.{field} must be a boolean")
+        for field in ("proxy_prohibited", "proxy_risk"):
+            val = reqs.get(field)
+            if val is not None:
+                if isinstance(val, bool):
+                    continue
+                if not isinstance(val, dict) or (
+                    val.get("source") is not None
+                    and (not isinstance(val.get("source"), str) or not val["source"].startswith("https://"))
+                ):
+                    errors.append(
+                        f"{path.name}: requirements.{field} must be a boolean or mapping with an https:// source"
+                    )
         if "hosting_note" in reqs and not isinstance(reqs["hosting_note"], str):
             errors.append(f"{path.name}: requirements.hosting_note must be a string")
 

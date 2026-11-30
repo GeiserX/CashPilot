@@ -2343,6 +2343,14 @@
     "text": "En ejecución en tu flota",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "Imagen de terceros",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "Imagen Docker mantenida por la comunidad, no publicada por el proveedor ni por CashPilot",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "varía",
     "source": "467ae055376b"
@@ -2962,6 +2970,14 @@
   "app.dep.rescale_confirm": {
     "text": "¿Cambiar el número de instancias de {slug}? CashPilot sustituirá sus contenedores existentes en los equipos donde hayas cambiado el número.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "Entiendo que este contenedor usa una imagen de terceros y recibirá las credenciales de mi cuenta.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "Confirma el aviso de credenciales para imágenes de terceros antes de desplegar.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "Actualiza este worker para ejecutar más de una copia",

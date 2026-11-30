@@ -2343,6 +2343,14 @@
     "text": "En cours dans votre parc",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "Image tierce",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "Image Docker maintenue par la communauté, non publiée par le fournisseur ni par CashPilot",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "variable",
     "source": "467ae055376b"
@@ -2962,6 +2970,14 @@
   "app.dep.rescale_confirm": {
     "text": "Modifier le nombre d'instances de {slug} ? CashPilot remplacera ses conteneurs existants sur les machines où vous avez modifié ce nombre.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "Je comprends que ce conteneur utilise une image tierce et recevra les identifiants de mon compte.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "Confirmez l'avertissement relatif aux identifiants pour les images tierces avant de déployer.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "Mettez à jour ce worker pour faire tourner plus d'une copie",

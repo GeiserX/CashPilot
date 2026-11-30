@@ -2343,6 +2343,14 @@
     "text": "Draait in je vloot",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "Image van derden",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "Door de community onderhouden Docker-image, niet gepubliceerd door de provider of CashPilot",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "wisselend",
     "source": "467ae055376b"
@@ -2962,6 +2970,14 @@
   "app.dep.rescale_confirm": {
     "text": "Het aantal instanties voor {slug} wijzigen? CashPilot vervangt de bestaande containers op de machines waar je het aantal hebt gewijzigd.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "Ik begrijp dat deze container een image van derden gebruikt en mijn accountgegevens ontvangt.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "Bevestig de waarschuwing voor inloggegevens bij een image van derden voordat je uitrolt.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "Werk deze worker bij om meer dan één kopie te draaien",

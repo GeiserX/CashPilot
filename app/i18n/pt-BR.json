@@ -2343,6 +2343,14 @@
     "text": "Rodando na sua frota",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "Imagem de terceiros",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "Imagem Docker mantida pela comunidade, não publicada pelo provedor nem pelo CashPilot",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "varia",
     "source": "467ae055376b"
@@ -2962,6 +2970,14 @@
   "app.dep.rescale_confirm": {
     "text": "Alterar o número de instâncias de {slug}? O CashPilot vai substituir os contêineres existentes dele nas máquinas em que você alterou o número.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "Entendo que este contêiner usa uma imagem de terceiros e receberá as credenciais da minha conta.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "Confirme o aviso de credenciais para imagem de terceiros antes de implantar.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "Atualize este worker para rodar mais de uma cópia",

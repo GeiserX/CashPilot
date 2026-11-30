@@ -4369,6 +4369,8 @@ async def api_services_available(request: Request) -> list[dict[str, Any]]:
         slug = svc.get("slug", "")
         svc["deployed"] = slug in deployed_slugs or slug in worker_slugs
         svc["manual_only"] = not has_image
+        svc["third_party_image"] = catalog.is_third_party_image(svc)
+        svc["requires_third_party_secret_ack"] = catalog.requires_third_party_secret_ack(svc)
         svc["node_count"] = len(worker_node_counts.get(slug, set()))
         # The setup wizard reads this endpoint, and it needs to know whether
         # earnings tracking takes a SECOND set of credentials — the service
@@ -4409,6 +4411,8 @@ async def api_get_service(request: Request, slug: str) -> dict[str, Any]:
             worker_nodes.add(c.get("_node", "unknown"))
 
     svc["deployed"] = slug in deployed_slugs or slug in worker_slugs
+    svc["third_party_image"] = catalog.is_third_party_image(svc)
+    svc["requires_third_party_secret_ack"] = catalog.requires_third_party_secret_ack(svc)
     svc["node_count"] = len(worker_nodes)
 
     # Flag whether earnings tracking uses separate credentials (entered in

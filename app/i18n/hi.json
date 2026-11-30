@@ -2343,6 +2343,14 @@
     "text": "आपके फ़्लीट में चल रहा है",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "तृतीय-पक्ष इमेज",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "समुदाय द्वारा प्रबंधित Docker इमेज, प्रदाता या CashPilot द्वारा प्रकाशित नहीं",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "बदलता रहता है",
     "source": "467ae055376b"
@@ -2962,6 +2970,14 @@
   "app.dep.rescale_confirm": {
     "text": "{slug} के इंस्टेंस की संख्या बदलें? जिन मशीनों पर आपने संख्या बदली है, वहाँ CashPilot इसके मौजूदा कंटेनर बदल देगा।",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "मैं समझता हूँ कि यह कंटेनर तृतीय-पक्ष इमेज का उपयोग करता है और इसे मेरे खाते की क्रेडेंशियल प्राप्त होंगी।",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "डिप्लॉय करने से पहले तृतीय-पक्ष इमेज क्रेडेंशियल चेतावनी की पुष्टि करें।",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "एक से ज़्यादा कॉपी चलाने के लिए इस वर्कर को अपडेट करें",

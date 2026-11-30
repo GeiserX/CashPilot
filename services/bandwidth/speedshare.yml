@@ -17,6 +17,7 @@ referral:
 
 docker:
   image: mrcolorrain/speedshare
+  official: false
   platforms: [linux/amd64, linux/arm64]
   env:
     - key: CODE

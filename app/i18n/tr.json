@@ -2343,6 +2343,14 @@
     "text": "Filonuzda çalışanlar",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "Üçüncü taraf imajı",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "Sağlayıcı veya CashPilot tarafından değil, topluluk tarafından sürdürülen Docker imajı",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "değişken",
     "source": "467ae055376b"
@@ -2962,6 +2970,14 @@
   "app.dep.rescale_confirm": {
     "text": "{slug} için örnek sayısı değiştirilsin mi? CashPilot, sayıyı değiştirdiğiniz makinelerdeki mevcut konteynerlerini değiştirecek.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "Bu kapsayıcının üçüncü taraf bir imaj kullandığını ve hesap kimlik bilgilerimi alacağını anlıyorum.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "Dağıtmadan önce üçüncü taraf imaj kimlik bilgisi uyarısını onaylayın.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "Birden fazla kopya çalıştırmak için bu worker'ı güncelleyin",

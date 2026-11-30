@@ -49,6 +49,11 @@
 
 # docker:
 #   image: Docker Hub image
+#   official: true (optional, default true) set to false when the image is
+#     maintained by a third party rather than the provider or CashPilot itself.
+#     The UI shows a "Third-party image" badge and requires an explicit
+#     confirmation checkbox before deploying when the service takes a secret
+#     (password, token or key).
 #   image_by_arch: (optional) image per architecture family, for images whose ARM builds
 #     Docker cannot select itself (separate tags, all labelled linux/amd64). Keys are
 #     amd64, arm64 or arm; the deploy picks by the worker's reported architecture and
