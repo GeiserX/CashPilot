@@ -2351,6 +2351,14 @@
     "text": "Berjalan di armada Anda",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "Image pihak ketiga",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "Image Docker yang dikelola komunitas, bukan diterbitkan oleh penyedia atau CashPilot",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "bervariasi",
     "source": "467ae055376b"
@@ -2970,6 +2978,14 @@
   "app.dep.rescale_confirm": {
     "text": "Ubah jumlah instans untuk {slug}? CashPilot akan mengganti kontainer yang ada di mesin tempat Anda mengubah jumlahnya.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "Saya memahami kontainer ini menggunakan image pihak ketiga dan akan menerima kredensial akun saya.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "Konfirmasi peringatan kredensial image pihak ketiga sebelum men-deploy.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "Perbarui worker ini untuk menjalankan lebih dari satu salinan",

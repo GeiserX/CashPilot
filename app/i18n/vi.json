@@ -2351,6 +2351,14 @@
     "text": "Đang chạy trong đội máy của bạn",
     "source": "37c36ccc172e"
   },
+  "app.cat.third_party_image": {
+    "text": "Image bên thứ ba",
+    "source": "178e9aa44f6b"
+  },
+  "app.cat.third_party_image_title": {
+    "text": "Docker image do cộng đồng duy trì, không do nhà cung cấp hay CashPilot phát hành",
+    "source": "8c1b27ec08a2"
+  },
   "app.cat.varies": {
     "text": "thay đổi",
     "source": "467ae055376b"
@@ -2970,6 +2978,14 @@
   "app.dep.rescale_confirm": {
     "text": "Đổi số phiên bản cho {slug}? CashPilot sẽ thay thế các container hiện có của nó trên những máy mà bạn đã đổi số lượng.",
     "source": "ea83c8f857e0"
+  },
+  "app.dep.third_party_secret_ack": {
+    "text": "Tôi hiểu container này dùng image bên thứ ba và sẽ nhận thông tin đăng nhập tài khoản của tôi.",
+    "source": "e9ae33d758cc"
+  },
+  "app.dep.third_party_secret_ack_required": {
+    "text": "Xác nhận cảnh báo thông tin đăng nhập cho image bên thứ ba trước khi triển khai.",
+    "source": "e5fb0a0ed00d"
   },
   "app.dep.update_for_copies": {
     "text": "Hãy cập nhật worker này để chạy nhiều hơn một bản sao",

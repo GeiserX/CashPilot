@@ -88,6 +88,9 @@ requirements:
   min_bandwidth: ""
   gpu: false
   min_storage: ""
+  # Pawns' terms forbid servers, VPNs and proxy services for traffic sharing.
+  proxy_prohibited:
+    source: "https://pawns.app/terms-of-use/"
 
 payment:
   methods: [paypal, crypto, giftcard]
