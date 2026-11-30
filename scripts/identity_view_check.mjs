@@ -256,12 +256,12 @@ const stub = name => () => { settingsCalls.push(name); };
 const loadSettings = new Function(
   'populateCurrencyDropdown', 'loadUpdateCard', 'loadIdentities', 'loadCredentialHealth',
   'renderEnvVars', 'renderCollectors', 'settingsPanelsFailed', 'loadEncryptionKey', 'loadEarnerSecrets', 'api',
-  'loadCollectorAlerts', 'settingsNote', 'drawCollectors', '_collectorReads',
+  'loadCollectorAlerts', 'settingsNote', 'drawCollectors', '_collectorReads', '_settingsEnvReads',
   `${loadSettingsFn}; return loadSettings;`,
 )(stub('currency'), stub('update'), stub('identities'), stub('credentials'),
   stub('env'), stub('collectors'), stub('failed'), stub('key'), stub('earner-secrets'),
   async path => { if (path === '/api/config') throw new Error('401'); return []; },
-  stub('collection-age'), () => {}, stub('collectors'), 0);
+  stub('collection-age'), () => {}, stub('collectors'), 0, 0);
 await loadSettings();
 check('a failed /api/config still loads the device ids', settingsCalls.includes('identities')
   && settingsCalls.includes('failed'), JSON.stringify(settingsCalls));
