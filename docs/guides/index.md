@@ -4,7 +4,7 @@
 
 Setup and configuration for every service CashPilot supports.
 
-**63 services** across 5 categories. The table is sortable — click a heading to reorder it.
+**66 services** across 5 categories. The table is sortable — click a heading to reorder it.
 
 !!! tip "Choosing what to run"
 
@@ -66,6 +66,7 @@ Setup and configuration for every service CashPilot supports.
 | Service | Needs | Runs as | Minimum payout | Status |
 |---|---|---|---|---|
 | [Anyone Protocol](anyone-protocol.md) | 10 Mbps | Docker | — | active |
+| [Blockcast (BEACON)](blockcast.md) | Residential IP | App only | Points only (no token yet) | beta |
 | [BlockMesh (Perceptron Network)](blockmesh.md) | Residential IP | App only | — | dropped |
 | [Dawn Internet](dawn.md) | Residential IP | App only | — | active |
 | [Deeper Network](deeper-network.md) | Residential IP | App only | — | active |
@@ -105,6 +106,7 @@ Setup and configuration for every service CashPilot supports.
 |---|---|---|---|---|
 | [Sia (hostd)](sia-hostd.md) | Storage 256GB | Docker | $0 | active |
 | [Storj](storj.md) | Storage 550GB, 5 Mbps upload | Docker | 4x the Ethereum transaction fee, smaller balances roll over | active |
+| [Swarm (Bee)](swarm-bee.md) | Storage 64GB | Docker | $0 | beta |
 
 ## Mining
 
@@ -112,6 +114,7 @@ Setup and configuration for every service CashPilot supports.
 |---|---|---|---|---|
 | [2Miners ETC](2miners-etc.md) | — | Tracked pool | 0.1 ETC (adjustable) | beta |
 | [HeroMiners Kaspa](herominers-kas.md) | — | Tracked pool | 1 KAS (adjustable) | beta |
+| [Kryptex Pool (Monero)](kryptex-xmr.md) | — | Docker | 0.01 XMR (or from $1 via Kryptex account) | beta |
 | [Kryptex Pool (Pearl)](kryptex-pearl.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
 | [Kryptex Pool (Quantus)](kryptex-quantus.md) | GPU | Docker | 0.00001 BTC via Lightning (other methods vary) | beta |
 | [OCEAN](ocean.md) | — | Tracked pool | 0.01048576 BTC | beta |
@@ -123,3 +126,4 @@ Setup and configuration for every service CashPilot supports.
 ## Not a service guide
 
 - [Prometheus metrics](prometheus-metrics.md) — what CashPilot exports for scraping.
+- [Livepeer Open Pool](livepeer-open-pool.md) — guide only; why CashPilot does not deploy it as a catalog container.

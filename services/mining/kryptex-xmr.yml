@@ -1,0 +1,192 @@
+name: Kryptex Pool (Monero)
+slug: kryptex-xmr
+category: mining
+status: beta
+website: https://pool.kryptex.com/en/xmr
+description: >-
+  Mine Monero (XMR) with your CPU using XMRig pointed at Kryptex Pool. Mining
+  with your Kryptex account email credits rewards to your Kryptex balance so
+  you can withdraw in BTC, USDT, or gift cards from $1 (or mine XMR with a
+  0.01 XMR pool minimum). XMRig spends 1% of hashing time supporting its
+  developers, and Kryptex Pool charges a 1% PPS+ pool fee. CashPilot keeps
+  unMineable as the default CPU mining option (0.75% platform fee with
+  CashPilot's referral code). Electricity can cost more than you earn.
+short_description: Mine Monero on your CPU with XMRig pointed at Kryptex Pool
+
+referral:
+  signup_url: "https://pool.kryptex.com/?ref=2444cca8"
+  code: "2444cca8"
+  program: true
+  bonus:
+    referrer: "Up to 20% of Kryptex's pool fee from referred users"
+
+docker:
+  image: drumsergio/cashpilot-xmrig:6.27.0-r1@sha256:34d09420653187fe3fb3c206a0bc67e98de6c2e85320c12b8c544b6c8100174d
+  platforms: [linux/amd64, linux/arm64]
+  resources:
+    mem_limit: 3g
+    cpu_shares: 128
+  env:
+    - key: KRYPTEX_EMAIL
+      label: Kryptex account email
+      required: true
+      secret: false
+      description: The verified email on your Kryptex account.
+      pattern: '[A-Za-z0-9_+%.\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}'
+    - key: WORKER_NAME
+      label: Worker name
+      required: true
+      identifier: true
+      description: Give each machine a distinct name in your Kryptex account.
+      pattern: '[A-Za-z0-9_\-]{1,32}'
+    - key: CPU_PERCENT
+      label: Max CPU threads (%)
+      default: "50"
+      pattern: '100|[1-9][0-9]?'
+    - key: RANDOMX_MODE
+      label: RandomX mode
+      default: auto
+      pattern: 'auto|fast|light'
+  command: >-
+    --url=xmr.kryptex.network:7029 --coin=XMR
+    --user=${KRYPTEX_EMAIL}/${WORKER_NAME} --pass=x --rig-id=${WORKER_NAME}
+    --donate-level=1 --cpu-max-threads-hint=${CPU_PERCENT} --cpu-priority=0
+    --randomx-mode=${RANDOMX_MODE} --randomx-wrmsr=-1 --randomx-no-numa --http-host=127.0.0.1
+    --http-port=18088 --keepalive --no-color --print-time=300
+  # CPU_PERCENT is a cap: that share of the container's CPU threads, rounded
+  # down, at least 1. Same wrapper as xmrig.yml and unmineable.yml so the cap
+  # holds on both x86_64 and arm64.
+  entrypoint:
+    - /bin/sh
+    - -c
+    - >-
+      case "${CPU_PERCENT-}" in [1-9]|[1-9][0-9])
+      n=$(nproc 2>/dev/null);
+      case "$n" in ''|0*|*[!0-9]*) ;;
+      *) t=$((n * CPU_PERCENT / 100)); [ "$t" -ge 1 ] || t=1;
+      c=no;
+      for f in /sys/devices/system/cpu/cpu[0-9]*/cache/index[0-9]*/size; do
+      read s 2>/dev/null <"$f" && read l 2>/dev/null <"${f%size}level" &&
+      case "$l:$s" in 3:[1-9]*K) [ "${s%K}" -ge 2048 ] 2>/dev/null && { c=yes; break; } ;; esac;
+      done;
+      case "$(uname -m 2>/dev/null):$c:$n" in
+      x86_64:yes:[1-9]|x86_64:yes:[1-9][0-9]|x86_64:yes:100)
+      set -- "$@" "--cpu-max-threads-hint=$(((200 * t + n) / (2 * n)))" ;;
+      *) set -- "$@" "--threads=$t" ;;
+      esac ;;
+      esac ;;
+      esac;
+      exec /usr/local/bin/xmrig "$@"
+    - --
+
+mining:
+  dev_fee_percent: 1
+  dev_fee_source: https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h
+  pool_fee_note: >-
+    XMRig uses a 1% miner developer fee. Kryptex Pool charges a separate 1%
+    PPS+ pool fee (1% for SOLO). Minimum payout is 0.01 XMR directly, or from
+    $1 via Kryptex account withdrawals (BTC, USDT, or gift cards; fees vary by
+    method). unMineable remains CashPilot's default CPU option at a 0.75%
+    platform fee with CashPilot's referral code.
+
+requirements:
+  residential_ip: false
+  vps_ip: true
+  hosting_note: >-
+    This machine reports a hosting connection. Check your provider's terms
+    before mining. Some providers, including Hetzner Cloud, prohibit it.
+    Check your actual power costs before relying on a profit estimate.
+
+payment:
+  methods: [crypto, giftcard]
+  currency: XMR
+  crypto_token: XMR
+  minimum_payout: "0.01 XMR (or from $1 via Kryptex account)"
+  frequency: On request
+
+earnings:
+  monthly_low: 0
+  monthly_high: 8
+  currency: USD
+  per: device
+  notes: >-
+    Gross estimate before electricity. CPU RandomX rewards depend on your
+    hashrate, XMR price, and network difficulty. Electricity can cost more
+    than the XMR earned.
+
+cashout:
+  method: redirect
+  dashboard_url: https://www.kryptex.com/login
+  min_amount: 0.01
+  currency: XMR
+  notes: >-
+    When mining with your Kryptex email, rewards accrue in your Kryptex
+    account and can be withdrawn in BTC, USDT, or gift cards (fees and
+    minimums vary by method). Direct XMR pool payouts start at 0.01 XMR.
+
+payout:
+  model: internal
+  notes: Kryptex holds the accrued balance in your account until you request a withdrawal.
+
+collector:
+  type: manual
+  notes: Check your worker stats and balance in the Kryptex dashboard.
+
+disclosure:
+  sells: compute
+  third_party_traffic: No. XMRig submits mining work to Kryptex Pool.
+  data_collected: Kryptex sees your account email, worker name, hashrate and IP address.
+  isp_risk: Some networks and DNS resolvers block mining pool connections.
+  account_rules: Verify your Kryptex account email before mining to it.
+
+rating:
+  reviewed_on: "2026-11-30"
+  verdicts:
+    payout_record: unknown
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: good
+    traffic_transparency: good
+    privacy: unknown
+    identity_checks: unknown
+    support: unknown
+    earnings_realism: fair
+    longevity: unknown
+  notes:
+    payout_record: Kryptex publishes a payout status guide. Actual payouts remain unverified.
+    payout_terms: Kryptex charges a 1% PPS+ pool fee and withdrawal fees vary by method.
+    account_safety: The terms give six months before Kryptex can suspend an inactive account.
+    terms_fit: CashPilot runs its own pinned XMRig image against Kryptex Pool's published endpoint.
+    traffic_transparency: Kryptex documents the pool endpoint where XMRig submits Monero shares.
+    privacy: The pool guide documents the email and worker name. Data handling beyond that remains unverified.
+    identity_checks: Kryptex documents email verification for mining. Withdrawal identity checks remain unverified.
+    support: Kryptex lists support channels. Response times remain unverified.
+    earnings_realism: Hashrate and electricity prices vary by hardware and location.
+    longevity: Kryptex has operated for years, but no legal entity is named on primary pages.
+  cons:
+    - text: Kryptex can suspend inactive accounts at six months and delete them at one year.
+      criterion: account_safety
+      kind: terms
+      source: https://www.kryptex.com/terms-and-conditions
+      checked_on: "2026-11-30"
+    - text: Kryptex Pool charges a 1% PPS+ fee on top of XMRig's 1% miner dev fee, and withdrawal fees vary by method.
+      criterion: payout_terms
+      kind: terms
+      source: https://pool.kryptex.com/en/xmr
+      checked_on: "2026-11-30"
+    - text: The extra electricity used by CPU mining can cost more than the XMR earned.
+      criterion: earnings_realism
+      kind: our_experience
+      source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/kryptex-xmr.md
+      checked_on: "2026-11-30"
+  pros:
+    - text: XMRig is open source and CashPilot runs a pinned, signed upstream release.
+      criterion: terms_fit
+      kind: our_experience
+      source: https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md
+      checked_on: "2026-11-30"
+    - text: The miner sends hashes to Kryptex Pool's published endpoint and does not relay anyone else's traffic.
+      criterion: traffic_transparency
+      kind: terms
+      source: https://pool.kryptex.com/en/xmr
+      checked_on: "2026-11-30"

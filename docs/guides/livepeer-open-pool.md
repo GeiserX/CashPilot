@@ -1,0 +1,50 @@
+# Livepeer Open Pool (Guide Only)
+
+> **Status:** Guide only — **not** a deployed CashPilot catalog service
+>
+> **Website:** [open-pool.com/connect](https://open-pool.com/connect)
+
+## Overview
+
+Livepeer Open Pool lets GPU owners contribute NVIDIA video transcoding and AI
+compute capacity to a pooled Livepeer orchestrator and earn **ETH on
+Arbitrum**. It supports **Linux x86-64 with NVIDIA GPUs only** and does not
+have a referral programme.
+
+## Why CashPilot does not deploy it
+
+CashPilot intentionally omits Livepeer Open Pool from the deployable Docker
+catalog because its architecture directly conflicts with CashPilot's security
+baseline:
+
+- **Direct Docker socket mount:** The Open Pool agent mounts
+  `/var/run/docker.sock` directly into its container. CashPilot's worker design
+  isolates Docker access behind a restricted socket proxy and never mounts
+  `docker.sock` into an earner container.
+- **Remote Compose execution:** The agent pulls and executes Docker Compose
+  definitions signed by the pool operator. Allowing an external pool operator
+  to orchestrate arbitrary containers on the host bypasses CashPilot's pinned
+  image, capability-drop, and LAN-fence guarantees.
+- **Operator-gated membership:** Each worker must be approved by the pool
+  operator, and the pool's own terms note that the operator can ban a member
+  for any reason.
+
+## If you still want to run it
+
+If you have a **dedicated Linux x86-64 NVIDIA host** that you are comfortable
+isolating from your home network and from CashPilot's managed worker:
+
+1. Use a separate machine or VM with no access to your LAN, personal files, or
+   CashPilot secrets.
+2. Review the current requirements, payout terms, and operator rules at
+   [open-pool.com/connect](https://open-pool.com/connect).
+3. Request operator approval and follow the pool's official setup instructions
+   directly on that isolated host.
+4. Keep your Arbitrum payout wallet separate from any hot keys on the worker.
+
+## Sources
+
+- Livepeer Open Pool onboarding:
+  [open-pool.com/connect](https://open-pool.com/connect)
+- CashPilot security defaults:
+  [Security defaults](../security-defaults.md)
