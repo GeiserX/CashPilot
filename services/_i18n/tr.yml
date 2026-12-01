@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "onocoy konsolundaki istasyonunuzun NTRIP kimlik bilgilerinin parolası"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "gVisor USB alıcısını açamaz."
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "GNSS düzeltme akışları için ONO token kazanır. %80'in altında çalışma süresi olan istasyonlar hiçbir şey kazanmaz. 50 km içinde 3'ten fazla istasyon varsa yoğunluk cezası uygulanır. Özel bir GNSS alıcısı (~150-300 EUR) ve gökyüzünü açıkça gören bir anten gerekir; ONO'nun günlük işlem hacmi düşüktür, bu yüzden donanımın kendini ne zaman amorti edeceğini dikkatle hesaplayın."
   source: "1c7b4d816b49"

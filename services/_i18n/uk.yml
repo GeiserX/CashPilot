@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "Пароль з облікових даних NTRIP вашої станції в консолі onocoy"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "gVisor не може відкрити USB-приймач."
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "Заробляє токени ONO за потоки корекцій GNSS. Станції з доступністю нижче 80% не отримують нічого. Штраф за щільність діє, якщо в радіусі 50 км більше 3 станцій. Потрібні окремий GNSS-приймач (~150-300 EUR) та антена з відкритим небом; у ONO невеликий денний обсяг торгів, тож ретельно оцініть окупність обладнання."
   source: "1c7b4d816b49"

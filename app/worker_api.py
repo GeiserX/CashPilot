@@ -1897,9 +1897,10 @@ _MEM_LIMIT_RE = re.compile(r"^\d+[bkmgBKMG]?$")
 _ALLOWED_DEVICES = frozenset({"/dev/net/tun"})
 
 # Strict allowlist pattern for opt-in USB/ACM serial devices (e.g. GNSS receivers).
-# Matches /dev/ttyUSB0../dev/ttyUSB99 and /dev/ttyACM0../dev/ttyACM99 only;
+# Matches /dev/ttyUSB0../dev/ttyUSB9 and /dev/ttyACM0../dev/ttyACM9 only, the
+# ceiling the socket proxy's policy lists (app/socket_policy.py SERIAL_DEVICES);
 # rejects path traversal, wildcards, trailing slashes, and arbitrary /dev nodes.
-_SERIAL_DEVICE_RE = re.compile(r"^/dev/tty(?:USB|ACM)(?:0|[1-9][0-9]?)$")
+_SERIAL_DEVICE_RE = re.compile(r"^/dev/tty(?:USB|ACM)[0-9]$")
 _SERIAL_DEVICE_PERMS = frozenset({"r", "w"})
 
 

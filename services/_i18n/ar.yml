@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "كلمة المرور في بيانات اعتماد NTRIP لمحطتك في لوحة onocoy"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "لا يستطيع gVisor فتح مستقبل USB."
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "تكسب رموز ONO مقابل تدفقات تصحيح GNSS. المحطات التي يقل تشغيلها عن 80% لا تكسب شيئًا. تُطبَّق عقوبة كثافة عند وجود أكثر من 3 محطات ضمن 50 كم. يلزم مستقبل GNSS مخصص (~150-300 يورو) وهوائي تحت سماء مكشوفة؛ حجم التداول اليومي لعملة ONO منخفض، فاحسب استرداد تكلفة العتاد بعناية."
   source: "1c7b4d816b49"

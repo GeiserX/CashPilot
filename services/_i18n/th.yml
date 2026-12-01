@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "รหัสผ่านในข้อมูลรับรอง NTRIP ของสถานีคุณในคอนโซล onocoy"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "gVisor เปิดตัวรับสัญญาณ USB ไม่ได้"
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "รับโทเคน ONO จากสตรีมแก้ไข GNSS สถานีที่ออนไลน์ต่ำกว่า 80% ไม่ได้อะไรเลย มีบทลงโทษด้านความหนาแน่นเมื่อมีสถานีมากกว่า 3 แห่งในระยะ 50 กม. ต้องมีเครื่องรับ GNSS เฉพาะ (~150-300 EUR) และเสาอากาศที่มองเห็นท้องฟ้าโล่ง ONO มีปริมาณซื้อขายรายวันต่ำ จึงควรคำนวณระยะคืนทุนของฮาร์ดแวร์อย่างรอบคอบ"
   source: "1c7b4d816b49"

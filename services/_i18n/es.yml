@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "La contraseña de las credenciales NTRIP de tu estación en la consola de onocoy"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "gVisor no puede abrir el receptor USB."
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "Gana tokens ONO por flujos de corrección GNSS. Las estaciones por debajo del 80% de disponibilidad no ganan nada. Se aplica una penalización por densidad cuando hay más de 3 estaciones a menos de 50 km. Hacen falta un receptor GNSS dedicado (~150-300 EUR) y una antena con el cielo despejado; ONO tiene poco volumen diario de negociación, así que calcula bien cuándo amortizas el hardware."
   source: "1c7b4d816b49"

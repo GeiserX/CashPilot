@@ -185,7 +185,7 @@ def requires_third_party_secret_ack(svc: dict[str, Any] | None) -> bool:
 _IMAGE_DIGEST_RE = re.compile(r"@sha256:[0-9a-f]{64}$")
 #: The serial receiver a docker.serial_devices entry may map: an exact
 #: /dev/ttyUSB<n> or /dev/ttyACM<n>, as the worker and orchestrator allow it.
-SERIAL_DEVICE_RE = re.compile(r"/dev/tty(?:USB|ACM)(?:0|[1-9][0-9]?)")
+SERIAL_DEVICE_RE = re.compile(r"/dev/tty(?:USB|ACM)[0-9]")
 
 
 def _validate_network_shape(docker: dict[str, Any], name: str) -> list[str]:

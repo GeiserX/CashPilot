@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "Mật khẩu trong thông tin đăng nhập NTRIP của trạm bạn trên bảng điều khiển onocoy"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "gVisor không thể mở bộ thu USB."
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "Kiếm token ONO cho các luồng hiệu chỉnh GNSS. Trạm có thời gian hoạt động dưới 80% không kiếm được gì. Có mức phạt mật độ khi có hơn 3 trạm trong phạm vi 50 km. Cần bộ thu GNSS riêng (~150-300 EUR) và ăng-ten nhìn rõ bầu trời; ONO có khối lượng giao dịch hằng ngày thấp, nên hãy tính kỹ thời gian hoàn vốn phần cứng."
   source: "1c7b4d816b49"

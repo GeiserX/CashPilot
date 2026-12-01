@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "onocoy コンソールにある、ステーションの NTRIP 認証情報のパスワード"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "gVisor は USB 受信機を開けません。"
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "GNSS 補正ストリームに対して ONO トークンを獲得します。稼働率が 80% 未満の局は何も得られません。50 km 以内に 3 局を超える局があると密度ペナルティがかかります。専用の GNSS 受信機（約 150-300 EUR）と空が開けたアンテナが必要です。ONO は 1 日の取引量が少ないため、ハードウェア代の回収を慎重に見積もってください。"
   source: "1c7b4d816b49"

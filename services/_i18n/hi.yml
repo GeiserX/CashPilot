@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "onocoy कंसोल में आपके स्टेशन के NTRIP क्रेडेंशियल का पासवर्ड"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "gVisor USB रिसीवर को नहीं खोल सकता।"
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "GNSS करेक्शन स्ट्रीम के लिए ONO टोकन कमाता है। 80% से कम अपटाइम वाले स्टेशन कुछ नहीं कमाते। 50 km के भीतर 3 से ज़्यादा स्टेशन हों तो घनत्व पेनल्टी लगती है। अलग GNSS रिसीवर (~EUR 150-300) और खुले आसमान वाला एंटीना ज़रूरी है; ONO का दैनिक ट्रेडिंग वॉल्यूम कम है, इसलिए हार्डवेयर की लागत वसूलने का हिसाब ध्यान से लगाएँ।"
   source: "1c7b4d816b49"
