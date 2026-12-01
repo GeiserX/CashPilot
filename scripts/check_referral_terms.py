@@ -231,7 +231,8 @@ def check_target(
 def format_report(results: list[CheckResult], *, baseline_missing: bool = False) -> str:
     """Render a concise Markdown summary.
 
-    ``baseline_missing``: a baseline was asked for but none was found, so no
+    ``baseline_missing``: a baseline was asked for but none was found, or it
+    held no fingerprint (a run whose checks were all inconclusive), so no
     page could be compared with an earlier run and "no changes" proves nothing.
     """
     changed = [r for r in results if r.status == CHANGED]
@@ -329,7 +330,7 @@ def main(argv: list[str] | None = None) -> int:
         for target in targets:
             results.append(check_target(client, target, baseline=baseline))
 
-    report = format_report(results, baseline_missing=bool(args.baseline) and baseline is None)
+    report = format_report(results, baseline_missing=bool(args.baseline) and not baseline)
     if args.output:
         args.output.write_text(report, encoding="utf-8")
     else:
