@@ -70,20 +70,22 @@ outside the compose folder: list that file, or a folder that holds it, exactly.
    resolved for it then. Neither `docker inspect` nor the host can show now
    what a bind resolved to back then: Docker prints the source as the request
    wrote it, and a link swapped back to a folder leaves no trace. So recreate
-   every container the worker created that binds a host path. First check
-   that no entry is a link today: `readlink -f <entry>` must print the entry
-   itself. Then list those containers (the proxy labels each one it created
-   `cashpilot.deployed-by=worker`, so the proxy itself and your other
-   containers stay out of it):
+   every container the worker created that binds a host path. The proxy
+   labels each one it created `cashpilot.deployed-by=worker`; this lists those
+   that bind a host path, so the proxy itself and your other containers stay
+   out of it:
 
    ```sh
    docker ps -aq --filter label=cashpilot.deployed-by=worker | xargs -r docker inspect --format '{{.Name}}: {{range .Mounts}}{{if eq .Type "bind"}}{{.Source}} {{end}}{{end}}' | grep -v ': *$'
    ```
 
-   Redeploy each one from CashPilot, so it is created again through the new
-   proxy, or remove it. A redeploy whose source is not exactly one of your
-   entries is refused; remove that container. Keep your entries apart from
-   each other and from your compose folder, as
+   Stop each one listed (`docker stop <name>`) before anything else, so none
+   can change your folders while you check them. Then check that no entry is
+   a link: `readlink -f <entry>` must print the entry itself. Then redeploy
+   each one from CashPilot, so it is created again through the new proxy, or
+   remove it. A redeploy whose source is not exactly one of your entries is
+   refused; remove that container. Keep your entries apart from each other
+   and from your compose folder, as
    [the security defaults](docs/security-defaults.md) say.
 
 ---
