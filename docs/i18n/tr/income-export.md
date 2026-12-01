@@ -1,5 +1,5 @@
 ---
-source_hash: efe066c4a6f4
+source_hash: 8dce62a2140c
 ---
 # Vergi için gelir dışa aktarımı { #income-export-for-taxes }
 
@@ -109,7 +109,7 @@ Daha önce içe aktardığınız bir ödemeyi yeniden oluşturduysanız ve Koinl
 
 Her Koinly dosyası tek bir muhasebe esası kullanır. Nakit esası dosyası ödemeleri, tahakkuk esası dosyası ise kazançları içerir. İki dosyayı aynı Koinly hesabına içe aktarmayın. Birden fazla kaynak aynı sağlayıcı hesabını okuyorsa tahakkuk esası dosyasında kazancın iki kez sayılıp sayılmadığını kontrol edin.
 
-Nakit esası dosyasını içe aktarmadan önce, Koinly'nin zaten eşitlediği cüzdanlara yapılan ödemeleri Description sütunundaki hizmet kimliğiyle bulun. Her ödemeyi coin'i ve tutarı aynı olan eşitlenmiş bir para girişiyle eşleştirin. Koinly işlemi transfer olarak gösteriyorsa veya yatırılan tutar farklıysa CSV satırını saklayın ve içe aktarmadan önce kayıtları karşılaştırıp farkı giderin.
+Nakit esası dosyasını içe aktarmadan önce, Koinly'nin zaten eşitlediği cüzdanlara yapılan ödemeleri Description sütunundaki hizmet kimliğiyle bulun. Her ödemeyi ayrı bir eşitlenmiş para girişiyle eşleştirin. UTC tarihini ve saatini, coin'i ve tutarı karşılaştırın. Eşleşme kesin değilse, Koinly işlemi transfer olarak gösteriyorsa veya yatırılan tutar farklıysa CSV satırını saklayın ve içe aktarmadan önce kayıtları karşılaştırıp farkı giderin.
 
 Eşleşen ödemenin CSV'de Net Worth Amount değeri varsa bu tutarı ve para birimini eşitlenen para girişinin değeriyle karşılaştırın. Değer farklıysa veya yoksa ve CSV'deki değerlemeyi kullanmak istiyorsanız para girişinin toplam değerini CSV'de belirtilen para birimiyle girin. [Koinly'de değer belirleme](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 

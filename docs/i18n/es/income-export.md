@@ -1,5 +1,5 @@
 ---
-source_hash: efe066c4a6f4
+source_hash: 8dce62a2140c
 ---
 # Exportación de ingresos para impuestos { #income-export-for-taxes }
 
@@ -109,7 +109,7 @@ Si vuelves a crear un pago ya importado y su fila se eliminó de forma permanent
 
 Cada archivo de Koinly usa un único criterio contable. El archivo de caja contiene los pagos y el de devengo contiene los ingresos. No importes ambos archivos en la misma cuenta de Koinly. Si varias fuentes leen la misma cuenta de un proveedor, revisa si el archivo de devengo cuenta algún ingreso dos veces.
 
-Antes de importar el archivo de caja, usa el identificador del servicio en la columna Description para localizar los pagos a billeteras que Koinly ya sincroniza. Busca para cada pago un depósito sincronizado con la misma moneda y el mismo importe. Si Koinly muestra una transferencia o el importe depositado es distinto, conserva la fila del CSV y concilia los registros antes de importar.
+Antes de importar el archivo de caja, usa el identificador del servicio en la columna Description para localizar los pagos a billeteras que Koinly ya sincroniza. Asocia cada pago a un depósito sincronizado distinto. Compara la fecha y la hora en UTC, la moneda y el importe. Si la correspondencia no está clara, Koinly muestra una transferencia o el importe depositado es distinto, conserva la fila del CSV y concilia los registros antes de importar.
 
 Si un pago que coincide tiene un Net Worth Amount en el CSV, compara ese importe y su moneda con la valoración del depósito sincronizado. Si la valoración del depósito falta o es distinta y quieres usar la del CSV, introduce el valor total exportado del depósito en la moneda indicada en el CSV. [Ajustar la valoración en Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 

@@ -1,5 +1,5 @@
 ---
-source_hash: efe066c4a6f4
+source_hash: 8dce62a2140c
 ---
 # Export des revenus pour les impôts { #income-export-for-taxes }
 
@@ -109,7 +109,7 @@ Si vous recréez un paiement déjà importé dont la ligne Koinly a été suppri
 
 Chaque fichier Koinly suit une seule méthode comptable. Le fichier de trésorerie contient les paiements et le fichier d’engagement contient les revenus gagnés ou courus. N’importez pas les deux fichiers dans le même compte Koinly. Si plusieurs sources lisent le même compte chez un fournisseur, vérifiez que le fichier d’engagement ne comptabilise pas certains revenus deux fois.
 
-Avant d’importer le fichier de trésorerie, utilisez l’identifiant du service dans la colonne Description pour repérer les paiements reçus par les portefeuilles que Koinly synchronise déjà. Associez chaque paiement à un dépôt synchronisé dans la même devise et du même montant. Si Koinly affiche un transfert ou si le montant déposé diffère, gardez la ligne CSV et rapprochez les transactions avant l’import.
+Avant d’importer le fichier de trésorerie, utilisez l’identifiant du service dans la colonne Description pour repérer les paiements reçus par les portefeuilles que Koinly synchronise déjà. Associez chaque paiement à un dépôt synchronisé distinct. Comparez la date et l’heure en UTC, la devise et le montant. Si la correspondance est incertaine, si Koinly affiche un transfert ou si le montant déposé diffère, gardez la ligne CSV et rapprochez les transactions avant l’import.
 
 Si le CSV indique un Net Worth Amount pour un paiement correspondant, comparez ce montant et sa devise à la valeur du dépôt synchronisé. Si la valeur du dépôt est différente ou manquante et que vous souhaitez utiliser celle du CSV, saisissez la valeur totale du dépôt dans la devise indiquée dans le CSV. [Définir la valeur dans Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 

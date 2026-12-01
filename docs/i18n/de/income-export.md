@@ -1,5 +1,5 @@
 ---
-source_hash: efe066c4a6f4
+source_hash: 8dce62a2140c
 ---
 # Einnahmen-Export für die Steuer { #income-export-for-taxes }
 
@@ -103,7 +103,7 @@ Wenn du eine bereits importierte Auszahlung neu anlegst und ihre Zeile in Koinly
 
 Jede Koinly-Datei verwendet nur eine Abrechnungsgrundlage. Die Datei nach Zuflussprinzip enthält Auszahlungen, die Datei nach Entstehungsprinzip enthält Erträge. Importiere die beiden Dateien nicht in dasselbe Koinly-Konto. Wenn mehrere Quellen dasselbe Anbieterkonto auslesen, prüfe in der Datei nach Entstehungsprinzip, ob Erträge doppelt erfasst sind.
 
-Suche vor dem Import der Datei nach Zuflussprinzip anhand der Dienst-ID in der Spalte Description nach Auszahlungen an Wallets, die Koinly bereits synchronisiert. Ordne jede Auszahlung einer synchronisierten Einzahlung mit derselben Währung und demselben Betrag zu. Wenn Koinly die Transaktion als Transfer anzeigt oder der Einzahlungsbetrag abweicht, behalte die CSV-Zeile und kläre die Abweichung vor dem Import.
+Suche vor dem Import der Datei nach Zuflussprinzip anhand der Dienst-ID in der Spalte Description nach Auszahlungen an Wallets, die Koinly bereits synchronisiert. Ordne jeder Auszahlung genau eine eigene synchronisierte Einzahlung zu. Vergleiche Datum und Uhrzeit in UTC sowie Währung und Betrag. Wenn die Zuordnung unsicher ist, Koinly einen Transfer anzeigt oder der Einzahlungsbetrag abweicht, behalte die CSV-Zeile und kläre die Abweichung vor dem Import.
 
 Wenn die CSV für eine zugeordnete Auszahlung einen Net Worth Amount enthält, vergleiche diesen Betrag und seine Währung mit dem Wert der synchronisierten Einzahlung. Wenn der Wert fehlt oder abweicht und du die CSV-Bewertung übernehmen willst, trage den exportierten Gesamtwert der Einzahlung in der exportierten Währung ein. [Wert in Koinly festlegen](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 

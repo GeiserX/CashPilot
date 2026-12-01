@@ -1,5 +1,5 @@
 ---
-source_hash: efe066c4a6f4
+source_hash: 8dce62a2140c
 ---
 # Esportazione dei redditi per le tasse { #income-export-for-taxes }
 
@@ -110,7 +110,7 @@ Se ricrei un pagamento che avevi già importato e la relativa riga in Koinly è 
 
 Ogni file Koinly usa un solo criterio contabile. Il file per cassa contiene i pagamenti e quello per competenza contiene i guadagni. Non importare entrambi i file nello stesso account Koinly. Se più fonti leggono lo stesso account del fornitore, controlla che il file per competenza non conteggi due volte gli stessi guadagni.
 
-Prima di importare il file per cassa, usa l’ID del servizio nella colonna Description per trovare i pagamenti ricevuti nei portafogli che Koinly sincronizza già. Abbina ogni pagamento a un deposito sincronizzato con la stessa valuta e lo stesso importo. Se Koinly mostra un trasferimento o l’importo depositato è diverso, tieni la riga nel CSV e riconcilia i movimenti prima dell’importazione.
+Prima di importare il file per cassa, usa l’ID del servizio nella colonna Description per trovare i pagamenti ricevuti nei portafogli che Koinly sincronizza già. Abbina ogni pagamento a un deposito sincronizzato distinto. Confronta la data e l’ora in UTC, la valuta e l’importo. Se l’abbinamento è incerto, se Koinly mostra un trasferimento o se l’importo depositato è diverso, tieni la riga nel CSV e riconcilia i movimenti prima dell’importazione.
 
 Se il CSV riporta un Net Worth Amount per un pagamento abbinato, confronta l’importo e la valuta con il valore del deposito sincronizzato. Se il valore è diverso o mancante e vuoi usare quello del CSV, inserisci il valore complessivo del deposito nella valuta indicata nel CSV. [Impostare il valore in Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 

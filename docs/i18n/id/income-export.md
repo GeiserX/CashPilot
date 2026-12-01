@@ -1,5 +1,5 @@
 ---
-source_hash: efe066c4a6f4
+source_hash: 8dce62a2140c
 ---
 # Ekspor penghasilan untuk pajak { #income-export-for-taxes }
 
@@ -103,7 +103,7 @@ Jika Anda membuat ulang pembayaran yang sudah diimpor dan barisnya telah dihapus
 
 Setiap berkas Koinly memakai satu basis akuntansi. Berkas basis kas berisi pembayaran, dan berkas basis akrual berisi penghasilan. Jangan impor kedua berkas ke akun Koinly yang sama. Jika beberapa sumber membaca akun penyedia yang sama, periksa apakah berkas basis akrual menghitung penghasilan dua kali.
 
-Sebelum mengimpor berkas basis kas, gunakan ID layanan di kolom Description untuk mencari pembayaran yang diterima dompet yang sudah disinkronkan Koinly. Cocokkan setiap pembayaran dengan setoran hasil sinkronisasi yang koin dan jumlahnya sama. Jika Koinly menampilkannya sebagai transfer atau jumlah setorannya berbeda, simpan baris CSV dan cocokkan kembali catatannya sebelum mengimpor.
+Sebelum mengimpor berkas basis kas, gunakan ID layanan di kolom Description untuk mencari pembayaran yang diterima dompet yang sudah disinkronkan Koinly. Cocokkan setiap pembayaran dengan setoran hasil sinkronisasi yang berbeda. Bandingkan tanggal dan waktu dalam UTC, koin, dan jumlahnya. Jika kecocokannya belum pasti, Koinly menampilkannya sebagai transfer, atau jumlah setorannya berbeda, simpan baris CSV dan periksa kembali catatannya sebelum mengimpor.
 
 Jika CSV memuat Net Worth Amount untuk pembayaran yang cocok, bandingkan jumlah dan mata uangnya dengan nilai setoran hasil sinkronisasi. Jika nilainya berbeda atau kosong dan Anda ingin memakai valuasi dari CSV, masukkan nilai total setoran dalam mata uang yang tercantum di CSV. [Menetapkan nilai di Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
