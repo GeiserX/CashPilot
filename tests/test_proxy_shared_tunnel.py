@@ -8139,3 +8139,51 @@ class TestCodeRabbitRoundElevenFollowups:
         with patch.object(FakeContainer, "start", start):
             assert proxy_tunnel._start_in_ready_run(earner, tunnel, "honeygain") is False
         assert earner.status == "exited"
+
+    @pytest.mark.parametrize("clone_holds_name", [True, False])
+    def test_a_refused_clone_removal_never_hides_why_the_move_failed(self, docker, clone_holds_name):
+        _deploy("honeygain")
+        old = docker.named("cashpilot-tunnel-p3")
+        original = docker.named(NAME)
+        docker.broken.add(old.id)  # it runs, but Docker can no longer write to or start it: replaced
+        real_start, real_remove, real_rename = FakeContainer.start, FakeContainer.remove, FakeContainer.rename
+        clones = []
+
+        def is_clone(c):
+            return c.labels.get(LABEL_ROLE) != "tunnel" and c.id != original.id
+
+        def start(self):
+            if is_clone(self):
+                clones.append(self)
+                raise APIError("500 Server Error: the clone's start was refused")
+            return real_start(self)
+
+        def remove(self, force=False, v=False):
+            if is_clone(self):
+                raise APIError("500 Server Error: removal refused")
+            return real_remove(self, force=force, v=v)
+
+        def rename(self, name):
+            if is_clone(self) and name == NAME and not clone_holds_name:
+                raise APIError("500 Server Error: the clone's rename was refused")
+            return real_rename(self, name)
+
+        failure = "the clone's start was refused" if clone_holds_name else "the clone's rename was refused"
+        with (
+            patch.object(FakeContainer, "start", start),
+            patch.object(FakeContainer, "remove", remove),
+            patch.object(FakeContainer, "rename", rename),
+            pytest.raises(Exception, match=failure),
+        ):
+            proxy_tunnel.start("honeygain", 3, _socks(password=NEW_PASSWORD), None)
+        (record,) = proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+        assert record.startswith(f"{NAME}@{original.id}@")
+        if clone_holds_name:
+            # The clone keeps the name; the original stays aside for recover_moves.
+            (clone,) = clones
+            assert docker.named(NAME) is clone and docker.named(NAME + proxy_tunnel.MOVING_SUFFIX) is original
+            assert record.endswith("@renamed")
+        else:
+            # The name was free: the original took it back at once (its old tunnel is broken, so it stays down).
+            assert docker.named(NAME) is original
+            assert docker.named(NAME + proxy_tunnel.MOVING_SUFFIX) is None
