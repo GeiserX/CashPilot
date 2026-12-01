@@ -142,7 +142,7 @@ sitio donde aparecen.
   que las cambies en **Settings** > **Notifications**
   ([qué hace cada opción](configuration.md#notifications)). CashPilot usa la zona horaria
   del primer propietario en Settings, después el `TZ` del contenedor y después UTC.
-  En la primera comprobación tras las horas de silencio, CashPilot envía el aviso vigente si el recordatorio sigue activo. Si las horas de silencio terminan pasada la fecha límite, CashPilot retira el recordatorio sin enviar el aviso pendiente.
+  En la primera comprobación tras las horas de silencio, CashPilot envía el aviso vigente si el recordatorio sigue activo. Si el recordatorio tiene fecha fija y las horas de silencio terminan cuando esa fecha ya ha pasado, CashPilot retira el recordatorio sin enviar el aviso pendiente.
 - Cuando tocan más de 3 avisos push a la vez, recibes un solo resumen. Esto
   pasa el día que actualizas, cuando todos los saldos por encima de su mínimo aparecen
   juntos.

@@ -107,11 +107,11 @@ If the range holds no finished month, CashPilot refuses the export and says why.
 
 The cash file has one row for each confirmed payout. Payouts are usually far fewer than readings, so the cash basis keeps the transaction count lowest. Use it if your filing allows it.
 
-If you recreate a payout you already imported, keep or restore the original Koinly row if its date, time, coin, amount and valuation are unchanged. If any of these fields change, confirm the replacement is in the new export. Then permanently delete the old Koinly row before importing the replacement. An ordinary delete can still block a replacement that changes only the valuation.
+If you recreate a payout you already imported and its Koinly row was permanently deleted, import the payout again from the new export. Otherwise, compare the full rows, including Description and Tag. If they match, keep or restore the original. If they differ, confirm the replacement is in the new export. Then permanently delete the old Koinly row before importing the replacement. An ordinary delete can still block a replacement that changes only the valuation.
 
 Each Koinly file uses one accounting basis. The cash file contains payouts, and the accrual file contains earnings. Do not import both files into the same Koinly account. If several sources read the same provider account, check the accrual file for double-counted income.
 
-Before importing the cash file, use the service ID in the Description column to find payouts whose receiving wallet Koinly already syncs. Match each payout to its synced deposit. Remove only the matched rows from the CSV and tag those deposits in Koinly.
+Before importing the cash file, use the service ID in the Description column to find payouts whose receiving wallet Koinly already syncs. Match each payout to its synced deposit. Remove only the matched rows from the CSV. If you previously imported a matched payout into Koinly, delete the duplicate CashPilot row there. Tag the synced deposits in Koinly so each payout counts once.
 
 Koinly may refuse a tag on a fiat deposit, such as a USD payout to PayPal. It then does not count that row as income. Check Koinly's income report, and take fiat income from the CashPilot CSV if Koinly leaves it out.
 

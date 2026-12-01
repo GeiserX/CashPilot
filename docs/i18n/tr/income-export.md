@@ -1,5 +1,5 @@
 ---
-source_hash: d38ea604d770
+source_hash: 12efae26d8fd
 ---
 # Vergi için gelir dışa aktarımı { #income-export-for-taxes }
 
@@ -105,11 +105,11 @@ Aralık hiç tamamlanmış ay içermiyorsa CashPilot dışa aktarımı reddeder 
 
 Nakit dosyasında onaylanmış her ödeme için bir satır bulunur. Ödemeler genellikle okumalardan çok daha azdır, bu yüzden nakit esası işlem sayısını en düşük tutar. Beyanınız izin veriyorsa bunu kullanın.
 
-Daha önce içe aktardığınız bir ödemeyi yeniden oluşturursanız tarih, saat, coin, tutar ve değerleme değişmediyse Koinly'deki özgün satırı saklayın veya geri yükleyin. Bu alanlardan biri değişirse düzeltilmiş ödemenin yeni dışa aktarma dosyasında olduğunu doğrulayın. Ardından, düzeltilmiş satırı içe aktarmadan önce Koinly'deki eski satırı kalıcı olarak silin. Sadece değerleme değiştiyse normal silme işlemi içe aktarmayı engelleyebilir.
+Daha önce içe aktardığınız bir ödemeyi yeniden oluşturduysanız ve Koinly'deki satırı kalıcı olarak sildiyseniz ödemeyi yeni dışa aktarma dosyasından yeniden içe aktarın. Özgün satır duruyorsa Description ve Tag dahil iki satırın tamamını karşılaştırın. Satırlar eşleşiyorsa özgün satırı saklayın veya geri yükleyin. Farklılarsa düzeltilmiş ödemenin yeni dışa aktarma dosyasında olduğunu doğrulayın. Ardından, düzeltilmiş satırı içe aktarmadan önce Koinly'deki eski satırı kalıcı olarak silin. Sadece değerleme değiştiyse normal silme işlemi içe aktarmayı engelleyebilir.
 
 Her Koinly dosyası tek bir muhasebe esası kullanır. Nakit esası dosyası ödemeleri, tahakkuk esası dosyası ise kazançları içerir. İki dosyayı aynı Koinly hesabına içe aktarmayın. Birden fazla kaynak aynı sağlayıcı hesabını okuyorsa tahakkuk esası dosyasında kazancın iki kez sayılıp sayılmadığını kontrol edin.
 
-Nakit esası dosyasını içe aktarmadan önce, Koinly'nin zaten eşitlediği cüzdanlara yapılan ödemeleri Description sütunundaki hizmet kimliğiyle bulun. Her ödemeyi eşitlenen para girişiyle eşleştirin. CSV'den yalnızca eşleşen satırları kaldırın ve bu para girişlerini Koinly'de etiketleyin.
+Nakit esası dosyasını içe aktarmadan önce, Koinly'nin zaten eşitlediği cüzdanlara yapılan ödemeleri Description sütunundaki hizmet kimliğiyle bulun. Her ödemeyi eşitlenen para girişiyle eşleştirin. CSV'den yalnızca eşleşen satırları kaldırın. Eşleşen bir ödemeyi daha önce Koinly'ye içe aktardıysanız yinelenen CashPilot satırını Koinly'den silin. Her ödemenin bir kez sayılması için eşitlenen para girişlerini Koinly'de etiketleyin.
 
 Koinly, PayPal'a yapılan bir USD ödemesi gibi itibari para yatırmalarında bir etiketi reddedebilir. Bu durumda o satırı gelir olarak saymaz. Koinly'nin gelir raporunu kontrol edin ve Koinly itibari para gelirini dışarıda bırakırsa onu CashPilot CSV'den alın.
 

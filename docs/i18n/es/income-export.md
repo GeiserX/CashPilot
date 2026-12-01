@@ -1,5 +1,5 @@
 ---
-source_hash: d38ea604d770
+source_hash: 12efae26d8fd
 ---
 # Exportación de ingresos para impuestos { #income-export-for-taxes }
 
@@ -105,11 +105,11 @@ Si el rango no contiene ningún mes terminado, CashPilot rechaza la exportación
 
 El archivo de caja tiene una fila por cada pago confirmado. Los pagos suelen ser muchos menos que las lecturas, así que el criterio de caja es el que deja el número de transacciones más bajo. Úsalo si tu declaración lo permite.
 
-Si vuelves a crear un pago ya importado, conserva o restaura la fila original en Koinly si coinciden la fecha, la hora, la moneda, el importe y la valoración. Si cambia alguno de esos campos, comprueba que el pago corregido figure en la nueva exportación. A continuación, elimina de forma permanente la fila anterior de Koinly antes de importar el pago corregido. Una eliminación normal puede impedir la importación si solo cambia la valoración.
+Si vuelves a crear un pago ya importado y su fila se eliminó de forma permanente en Koinly, vuelve a importarlo desde la nueva exportación. En los demás casos, compara las filas completas, incluidas las columnas Description y Tag. Si coinciden, conserva o restaura la fila original. Si difieren, comprueba que el pago corregido figure en la nueva exportación. A continuación, elimina de forma permanente la fila anterior de Koinly antes de importar el pago corregido. Una eliminación normal puede impedir la importación si solo cambia la valoración.
 
 Cada archivo de Koinly usa un único criterio contable. El archivo de caja contiene los pagos y el de devengo contiene los ingresos. No importes ambos archivos en la misma cuenta de Koinly. Si varias fuentes leen la misma cuenta de un proveedor, revisa si el archivo de devengo cuenta algún ingreso dos veces.
 
-Antes de importar el archivo de caja, usa el identificador del servicio en la columna Description para localizar los pagos a billeteras que Koinly ya sincroniza. Busca el depósito sincronizado que corresponde a cada pago. Quita del CSV solo las filas que coincidan y etiqueta esos depósitos en Koinly.
+Antes de importar el archivo de caja, usa el identificador del servicio en la columna Description para localizar los pagos a billeteras que Koinly ya sincroniza. Busca el depósito sincronizado que corresponde a cada pago. Quita del CSV solo las filas que coincidan. Si ya importaste en Koinly un pago que coincide con un depósito sincronizado, elimina en Koinly la fila duplicada de CashPilot. Etiqueta los depósitos sincronizados en Koinly para contar cada pago una sola vez.
 
 Koinly puede rechazar una etiqueta en un depósito fiat, como un pago en USD a PayPal. En ese caso no cuenta esa fila como ingreso. Revisa el informe de ingresos de Koinly y toma los ingresos fiat del CSV de CashPilot si Koinly los deja fuera.
 

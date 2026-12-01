@@ -1,5 +1,5 @@
 ---
-source_hash: d38ea604d770
+source_hash: 12efae26d8fd
 ---
 # Einnahmen-Export für die Steuer { #income-export-for-taxes }
 
@@ -99,11 +99,11 @@ Enthält der Zeitraum keinen abgeschlossenen Monat, verweigert CashPilot den Exp
 
 Die Datei nach Zuflussprinzip hat eine Zeile für jede bestätigte Auszahlung. Auszahlungen sind meist weit seltener als Messwerte, daher hält das Zuflussprinzip die Zahl der Transaktionen am niedrigsten. Verwende es, wenn deine Steuererklärung es zulässt.
 
-Wenn du eine bereits importierte Auszahlung neu anlegst, behalte die ursprüngliche Zeile in Koinly oder stelle sie wieder her, sofern Datum, Uhrzeit, Währung, Betrag und Bewertung unverändert sind. Wenn sich eines dieser Felder ändert, prüfe, ob der neue Export den Ersatz enthält. Lösche dann die alte Zeile in Koinly endgültig, bevor du den Ersatz importierst. Bei einer reinen Bewertungsänderung kann einfaches Löschen den erneuten Import blockieren.
+Wenn du eine bereits importierte Auszahlung neu anlegst und ihre Zeile in Koinly endgültig gelöscht wurde, importiere die Auszahlung erneut aus dem neuen Export. Andernfalls vergleiche beide Zeilen vollständig, einschließlich der Spalten Description und Tag. Wenn sie übereinstimmen, behalte die ursprüngliche Zeile oder stelle sie wieder her. Wenn sie sich unterscheiden, prüfe, ob der neue Export den Ersatz enthält. Lösche dann die alte Zeile in Koinly endgültig, bevor du den Ersatz importierst. Bei einer reinen Bewertungsänderung kann einfaches Löschen den erneuten Import blockieren.
 
 Jede Koinly-Datei verwendet nur eine Abrechnungsgrundlage. Die Datei nach Zuflussprinzip enthält Auszahlungen, die Datei nach Entstehungsprinzip enthält Erträge. Importiere die beiden Dateien nicht in dasselbe Koinly-Konto. Wenn mehrere Quellen dasselbe Anbieterkonto auslesen, prüfe in der Datei nach Entstehungsprinzip, ob Erträge doppelt erfasst sind.
 
-Suche vor dem Import der Datei nach Zuflussprinzip anhand der Dienst-ID in der Spalte Description nach Auszahlungen an Wallets, die Koinly bereits synchronisiert. Ordne jede Auszahlung der synchronisierten Einzahlung zu. Entferne nur die zugeordneten Zeilen aus der CSV und versehe diese Einzahlungen in Koinly mit einem Tag.
+Suche vor dem Import der Datei nach Zuflussprinzip anhand der Dienst-ID in der Spalte Description nach Auszahlungen an Wallets, die Koinly bereits synchronisiert. Ordne jede Auszahlung der synchronisierten Einzahlung zu. Entferne nur die zugeordneten Zeilen aus der CSV. Wenn du eine zugeordnete Auszahlung bereits in Koinly importiert hast, lösche dort die doppelte CashPilot-Zeile. Versehe die synchronisierten Einzahlungen in Koinly mit einem Tag, damit jede Auszahlung einmal zählt.
 
 Koinly lehnt bei einer Fiat-Einzahlung, etwa einer USD-Auszahlung an PayPal, möglicherweise ein Tag ab. Dann zählt es diese Zeile nicht als Einnahmen. Prüfe den Einnahmenbericht von Koinly, und übernimm Fiat-Einnahmen aus der CashPilot-CSV, wenn Koinly sie weglässt.
 

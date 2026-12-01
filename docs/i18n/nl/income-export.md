@@ -1,5 +1,5 @@
 ---
-source_hash: d38ea604d770
+source_hash: 12efae26d8fd
 ---
 # Export van inkomsten voor de belasting { #income-export-for-taxes }
 
@@ -105,11 +105,11 @@ Bevat de periode geen afgelopen maand, dan weigert CashPilot de export en zegt h
 
 Het kasbestand heeft één rij per bevestigde uitbetaling. Er zijn meestal veel minder uitbetalingen dan metingen, dus het kasstelsel houdt het aantal transacties het laagst. Gebruik het als je aangifte dat toestaat.
 
-Als je een eerder geïmporteerde uitbetaling opnieuw aanmaakt, bewaar of herstel je de oorspronkelijke rij in Koinly als de datum, tijd, munt, het bedrag en de waardering ongewijzigd zijn. Als een van deze velden verandert, controleer dan of de vervangende uitbetaling in de nieuwe export staat. Verwijder daarna de oude rij definitief uit Koinly voordat je de vervanging importeert. Gewoon verwijderen kan de import blokkeren als alleen de waardering verandert.
+Als je een eerder geïmporteerde uitbetaling opnieuw aanmaakt en de rij in Koinly definitief is verwijderd, importeer de uitbetaling dan opnieuw uit de nieuwe export. Vergelijk anders de volledige rijen, inclusief de kolommen Description en Tag. Als ze gelijk zijn, bewaar of herstel je de oorspronkelijke rij. Als ze verschillen, controleer dan of de vervangende uitbetaling in de nieuwe export staat. Verwijder daarna de oude rij definitief uit Koinly voordat je de vervanging importeert. Gewoon verwijderen kan de import blokkeren als alleen de waardering verandert.
 
 Elk Koinly-bestand gebruikt één boekhoudmethode. Het bestand op kasbasis bevat uitbetalingen en het bestand op transactiebasis bevat inkomsten. Importeer de twee bestanden niet in hetzelfde Koinly-account. Als meerdere bronnen hetzelfde account bij een aanbieder uitlezen, controleer dan of het bestand op transactiebasis inkomsten dubbel telt.
 
-Gebruik vóór het importeren van het bestand op kasbasis de dienst-ID in de kolom Description om uitbetalingen aan wallets te vinden die Koinly al synchroniseert. Koppel elke uitbetaling aan de bijbehorende gesynchroniseerde storting. Verwijder alleen de overeenkomende rijen uit het CSV-bestand en voeg in Koinly een tag toe aan die stortingen.
+Gebruik vóór het importeren van het bestand op kasbasis de dienst-ID in de kolom Description om uitbetalingen aan wallets te vinden die Koinly al synchroniseert. Koppel elke uitbetaling aan de bijbehorende gesynchroniseerde storting. Verwijder alleen de overeenkomende rijen uit het CSV-bestand. Als je een overeenkomende uitbetaling al in Koinly had geïmporteerd, verwijder daar dan de dubbele CashPilot-rij. Voeg in Koinly een tag toe aan de gesynchroniseerde stortingen, zodat elke uitbetaling één keer meetelt.
 
 Koinly kan een tag op een fiatstorting weigeren, zoals een uitbetaling in USD naar PayPal. Koinly telt die rij dan niet als inkomsten. Controleer het inkomstenrapport van Koinly, en haal fiatinkomsten uit de CashPilot-CSV als Koinly ze weglaat.
 

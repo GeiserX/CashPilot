@@ -1,5 +1,5 @@
 ---
-source_hash: d38ea604d770
+source_hash: 12efae26d8fd
 ---
 # Exportação de renda para impostos { #income-export-for-taxes }
 
@@ -105,11 +105,11 @@ Se o intervalo não contém nenhum mês encerrado, o CashPilot recusa a exporta�
 
 O arquivo de caixa tem uma linha para cada pagamento confirmado. Os pagamentos costumam ser bem menos numerosos que as leituras, então o regime de caixa mantém o número de transações o mais baixo possível. Use-o se a sua declaração permitir.
 
-Se você recriar um pagamento já importado, mantenha ou restaure a linha original no Koinly se a data, a hora, a moeda, o valor e a avaliação forem os mesmos. Se algum desses campos mudar, confirme que o pagamento corrigido aparece na nova exportação. Depois, exclua permanentemente a linha antiga do Koinly antes de importar a substituta. A exclusão comum pode bloquear a importação se apenas a avaliação mudar.
+Se você recriar um pagamento já importado e a linha tiver sido excluída permanentemente no Koinly, importe o pagamento de novo usando a nova exportação. Se a linha original ainda existir, compare as duas linhas por completo, incluindo as colunas Description e Tag. Se forem iguais, mantenha ou restaure a linha original. Se forem diferentes, confirme que o pagamento corrigido aparece na nova exportação. Depois, exclua permanentemente a linha antiga do Koinly antes de importar a substituta. A exclusão comum pode bloquear a importação se apenas a avaliação mudar.
 
 Cada arquivo do Koinly usa um regime contábil. O arquivo do regime de caixa contém pagamentos, enquanto o do regime de competência contém ganhos. Não importe os dois arquivos na mesma conta do Koinly. Se várias fontes lerem a mesma conta de um provedor, confira se o arquivo do regime de competência contabiliza algum ganho duas vezes.
 
-Antes de importar o arquivo do regime de caixa, use o ID do serviço na coluna Description para encontrar pagamentos para carteiras que o Koinly já sincroniza. Encontre o depósito sincronizado correspondente a cada pagamento. Remova do CSV apenas as linhas correspondentes e adicione uma tag a esses depósitos no Koinly.
+Antes de importar o arquivo do regime de caixa, use o ID do serviço na coluna Description para encontrar pagamentos para carteiras que o Koinly já sincroniza. Encontre o depósito sincronizado correspondente a cada pagamento. Remova do CSV apenas as linhas correspondentes. Se você já tiver importado um pagamento correspondente para o Koinly, exclua lá a linha duplicada do CashPilot. Adicione uma tag aos depósitos sincronizados no Koinly para que cada pagamento seja contado uma vez.
 
 O Koinly pode recusar uma tag em um depósito em moeda fiduciária, como um pagamento em USD para o PayPal. Nesse caso, ele não conta essa linha como renda. Confira o relatório de renda do Koinly e use a renda em moeda fiduciária do CSV do CashPilot se o Koinly a deixar de fora.
 

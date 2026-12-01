@@ -1,5 +1,5 @@
 ---
-source_hash: d38ea604d770
+source_hash: 12efae26d8fd
 ---
 # Export des revenus pour les impôts { #income-export-for-taxes }
 
@@ -105,11 +105,11 @@ Si la période ne contient aucun mois terminé, CashPilot refuse l'export et exp
 
 Le fichier de trésorerie contient une ligne par paiement confirmé. Les paiements sont généralement bien moins nombreux que les relevés, donc la comptabilité de trésorerie garde le nombre de transactions au plus bas. Utilisez-la si votre déclaration le permet.
 
-Si vous recréez un paiement déjà importé, conservez ou restaurez la ligne d’origine dans Koinly si la date, l’heure, la devise, le montant et la valorisation restent identiques. Si l’un de ces champs change, vérifiez que le paiement corrigé figure dans le nouvel export. Supprimez ensuite définitivement l’ancienne ligne dans Koinly avant d’importer le paiement corrigé. Une suppression simple peut bloquer le nouvel import si seule la valorisation change.
+Si vous recréez un paiement déjà importé dont la ligne Koinly a été supprimée définitivement, importez de nouveau ce paiement depuis le nouvel export. Sinon, comparez les lignes entières, y compris les colonnes Description et Tag. Si elles sont identiques, conservez ou restaurez la ligne d’origine. Si elles diffèrent, vérifiez que le nouvel export contient le paiement corrigé. Supprimez ensuite définitivement l’ancienne ligne dans Koinly avant d’importer le paiement corrigé. Une suppression simple peut bloquer le nouvel import si seule la valorisation change.
 
 Chaque fichier Koinly suit une seule méthode comptable. Le fichier de trésorerie contient les paiements et le fichier d’engagement contient les revenus gagnés ou courus. N’importez pas les deux fichiers dans le même compte Koinly. Si plusieurs sources lisent le même compte chez un fournisseur, vérifiez que le fichier d’engagement ne comptabilise pas certains revenus deux fois.
 
-Avant d’importer le fichier de trésorerie, utilisez l’identifiant du service dans la colonne Description pour repérer les paiements reçus par les portefeuilles que Koinly synchronise déjà. Associez chaque paiement au dépôt synchronisé correspondant. Retirez uniquement les lignes correspondantes du CSV, puis ajoutez un tag à ces dépôts dans Koinly.
+Avant d’importer le fichier de trésorerie, utilisez l’identifiant du service dans la colonne Description pour repérer les paiements reçus par les portefeuilles que Koinly synchronise déjà. Associez chaque paiement au dépôt synchronisé correspondant. Retirez uniquement les lignes correspondantes du CSV. Si vous aviez déjà importé un paiement correspondant dans Koinly, supprimez-y la ligne CashPilot en double. Ajoutez un tag aux dépôts synchronisés dans Koinly pour que chaque paiement soit compté une seule fois.
 
 Koinly peut refuser un tag sur un dépôt en monnaie fiat, comme un paiement en USD vers PayPal. Il ne compte alors pas cette ligne comme revenu. Vérifiez le rapport de revenus de Koinly, et reprenez les revenus en monnaie fiat du CSV CashPilot si Koinly les omet.
 
