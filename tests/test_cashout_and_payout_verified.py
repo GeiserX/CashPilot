@@ -235,7 +235,13 @@ class TestCheckReferralTerms:
         report = out.read_text(encoding="utf-8")
         assert "No baseline from an earlier run" in report
         assert "no detected removals or changes" not in report
+        # An empty one (every check of the run that wrote it was inconclusive)
+        # holds nothing to compare either.
         (tmp_path / "baseline.json").write_text("{}", encoding="utf-8")
+        crt.main([*args, "--baseline", str(tmp_path / "baseline.json")])
+        assert "No baseline from an earlier run" in out.read_text(encoding="utf-8")
+        fingerprint = {"slug": "demo", "kind": "terms", "final_url": "https://example.com/t", "digest": "d"}
+        (tmp_path / "baseline.json").write_text(json.dumps({"https://example.com/t": fingerprint}), encoding="utf-8")
         crt.main([*args, "--baseline", str(tmp_path / "baseline.json")])
         assert "No baseline" not in out.read_text(encoding="utf-8")
 
