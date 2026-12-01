@@ -20,9 +20,24 @@ def _github_anchor(heading: str) -> str:
     return re.sub(r"[^\w\- ]", "", heading.strip().lower()).replace(" ", "-")
 
 
+def _headings(text: str) -> list[str]:
+    """The ATX headings of a Markdown text, leaving out lines inside fenced code."""
+    found, fence = [], None
+    for line in text.splitlines():
+        marker = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if marker:
+            if fence is None:
+                fence = marker.group(1)
+            elif marker.group(1)[0] == fence[0] and len(marker.group(1)) >= len(fence):
+                fence = None
+            continue
+        if fence is None and (m := re.match(r" {0,3}#{1,6} +(.+?)(?: +#+)? *$", line)):
+            found.append(m.group(1))
+    return found
+
+
 def _anchors() -> set[str]:
-    text = (ROOT / "UPGRADING.md").read_text(encoding="utf-8")
-    return {_github_anchor(m.group(1)) for m in re.finditer(r"^#{1,6} +(.+)$", text, re.M)}
+    return {_github_anchor(h) for h in _headings((ROOT / "UPGRADING.md").read_text(encoding="utf-8"))}
 
 
 def _links() -> list[tuple[str, str]]:
@@ -50,3 +65,8 @@ def test_the_anchor_rule_matches_github():
     assert _github_anchor("After 3.0.1: the read-only key and metrics work from `.env`") == (
         "after-301-the-read-only-key-and-metrics-work-from-env"
     )
+
+
+def test_a_comment_inside_fenced_code_is_no_heading():
+    text = "# Before\n\n```sh\n# After\nrun\n```\n\n~~~\n# Also code\n~~~\n## Real one\n"
+    assert _headings(text) == ["Before", "Real one"]
