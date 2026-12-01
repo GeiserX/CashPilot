@@ -1439,14 +1439,14 @@ onocoy.docker.runtime_reason:
   text: "gVisor nie może otworzyć odbiornika USB."
   source: "95a98443a262"
 onocoy.earnings.notes:
-  text: "Zarabia tokeny ONO za strumienie korekcji GNSS. Stacje z dostępnością poniżej 80% nie zarabiają nic. Kara za zagęszczenie obowiązuje, gdy w promieniu 50 km jest więcej niż 3 stacje. Potrzebny jest dedykowany odbiornik GNSS (~150-300 EUR) i antena z widokiem na otwarte niebo; ONO ma mały dzienny wolumen obrotu, więc dokładnie oceń zwrot kosztów sprzętu."
-  source: "1c7b4d816b49"
+  text: "Zarabia tokeny ONO za strumienie korekcji GNSS. Stacje z dostępnością poniżej 80% nie zarabiają nic. Kara za zagęszczenie może obowiązywać, gdy w promieniu 50 km są stacje innych operatorów. Potrzebny jest dedykowany odbiornik GNSS (~150-300 EUR) i antena z widokiem na otwarte niebo; ONO ma mały dzienny wolumen obrotu, więc dokładnie oceń zwrot kosztów sprzętu."
+  source: "cd6de2ea9280"
 onocoy.payment.frequency:
   text: "Okresowe odbieranie"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "Nagrody w ONO gromadzą się w konsoli onocoy i odbiera się je do portfela Solana. Stacje muszą utrzymać co najmniej 80% dostępności, by zarabiać, a nagrody są niższe na obszarach z więcej niż 3 stacjami w promieniu 50 km. Europejska kampania ekspansji kończy się 2027-01-02."
-  source: "b4dcd99af5ef"
+  text: "Nagrody w ONO gromadzą się w konsoli onocoy i odbiera się je do portfela Solana. Stacje muszą utrzymać co najmniej 80% dostępności, by zarabiać, a nagrody mogą być niższe na obszarach ze stacjami innych operatorów w promieniu 50 km. Europejska kampania ekspansji kończy się 2027-01-02."
+  source: "fcb718bd3d8e"
 onocoy.payout.notes:
   text: "Tokeny ONO gromadzą się w konsoli onocoy i odbiera się je na żądanie."
   source: "2ebc2053e8a4"

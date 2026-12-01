@@ -1439,14 +1439,14 @@ onocoy.docker.runtime_reason:
   text: "gVisor không thể mở bộ thu USB."
   source: "95a98443a262"
 onocoy.earnings.notes:
-  text: "Kiếm token ONO cho các luồng hiệu chỉnh GNSS. Trạm có thời gian hoạt động dưới 80% không kiếm được gì. Có mức phạt mật độ khi có hơn 3 trạm trong phạm vi 50 km. Cần bộ thu GNSS riêng (~150-300 EUR) và ăng-ten nhìn rõ bầu trời; ONO có khối lượng giao dịch hằng ngày thấp, nên hãy tính kỹ thời gian hoàn vốn phần cứng."
-  source: "1c7b4d816b49"
+  text: "Kiếm token ONO cho các luồng hiệu chỉnh GNSS. Trạm có thời gian hoạt động dưới 80% không kiếm được gì. Có thể có mức phạt mật độ khi có trạm của nhà vận hành khác trong phạm vi 50 km. Cần bộ thu GNSS riêng (~150-300 EUR) và ăng-ten nhìn rõ bầu trời; ONO có khối lượng giao dịch hằng ngày thấp, nên hãy tính kỹ thời gian hoàn vốn phần cứng."
+  source: "cd6de2ea9280"
 onocoy.payment.frequency:
   text: "Nhận định kỳ"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "Phần thưởng ONO tích lũy trong bảng điều khiển onocoy và được nhận về ví Solana. Trạm phải duy trì thời gian hoạt động ít nhất 80% để kiếm tiền, và phần thưởng giảm ở khu vực có hơn 3 trạm trong phạm vi 50 km. Chiến dịch mở rộng châu Âu kết thúc vào 2027-01-02."
-  source: "b4dcd99af5ef"
+  text: "Phần thưởng ONO tích lũy trong bảng điều khiển onocoy và được nhận về ví Solana. Trạm phải duy trì thời gian hoạt động ít nhất 80% để kiếm tiền, và phần thưởng có thể giảm ở khu vực có trạm của nhà vận hành khác trong phạm vi 50 km. Chiến dịch mở rộng châu Âu kết thúc vào 2027-01-02."
+  source: "fcb718bd3d8e"
 onocoy.payout.notes:
   text: "Token ONO tích lũy trong bảng điều khiển onocoy và được nhận theo yêu cầu."
   source: "2ebc2053e8a4"

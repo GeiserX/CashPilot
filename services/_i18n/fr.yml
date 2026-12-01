@@ -1439,14 +1439,14 @@ onocoy.docker.runtime_reason:
   text: "gVisor ne peut pas ouvrir le récepteur USB."
   source: "95a98443a262"
 onocoy.earnings.notes:
-  text: "Gagne des jetons ONO pour les flux de correction GNSS. Les stations sous 80 % de disponibilité ne gagnent rien. Une pénalité de densité s'applique quand plus de 3 stations se trouvent à moins de 50 km. Un récepteur GNSS dédié (~150-300 EUR) et une antenne avec vue dégagée sont nécessaires ; l'ONO a un faible volume d'échange quotidien, évaluez donc bien l'amortissement du matériel."
-  source: "1c7b4d816b49"
+  text: "Gagne des jetons ONO pour les flux de correction GNSS. Les stations sous 80 % de disponibilité ne gagnent rien. Une pénalité de densité peut s'appliquer quand des stations d'autres opérateurs se trouvent à moins de 50 km. Un récepteur GNSS dédié (~150-300 EUR) et une antenne avec vue dégagée sont nécessaires ; l'ONO a un faible volume d'échange quotidien, évaluez donc bien l'amortissement du matériel."
+  source: "cd6de2ea9280"
 onocoy.payment.frequency:
   text: "Réclamation périodique"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "Les récompenses ONO s'accumulent dans la console onocoy et se réclament vers un portefeuille Solana. Les stations doivent garder au moins 80 % de disponibilité pour gagner, et les récompenses baissent dans les zones comptant plus de 3 stations à moins de 50 km. La campagne d'expansion européenne se termine le 2027-01-02."
-  source: "b4dcd99af5ef"
+  text: "Les récompenses ONO s'accumulent dans la console onocoy et se réclament vers un portefeuille Solana. Les stations doivent garder au moins 80 % de disponibilité pour gagner, et les récompenses peuvent baisser dans les zones où des stations d'autres opérateurs se trouvent à moins de 50 km. La campagne d'expansion européenne se termine le 2027-01-02."
+  source: "fcb718bd3d8e"
 onocoy.payout.notes:
   text: "Les jetons ONO s'accumulent dans la console onocoy et se réclament sur demande."
   source: "2ebc2053e8a4"
