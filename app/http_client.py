@@ -40,6 +40,7 @@ def async_client(factory: Any = None, **kwargs: Any) -> httpx.AsyncClient:
     """Build an ``httpx.AsyncClient`` sharing ``default_ssl_context()`` unless ``verify`` is already bound."""
     ctor = httpx.AsyncClient if factory is None else factory
     partial_has_verify = isinstance(ctor, functools.partial) and "verify" in (ctor.keywords or {})
-    if "verify" not in kwargs and not partial_has_verify:
+    partial_has_cert = isinstance(ctor, functools.partial) and "cert" in (ctor.keywords or {})
+    if "verify" not in kwargs and "cert" not in kwargs and not partial_has_verify and not partial_has_cert:
         kwargs["verify"] = default_ssl_context()
     return ctor(**kwargs)
