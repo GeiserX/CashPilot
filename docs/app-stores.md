@@ -68,6 +68,15 @@ Community Applications never changes an installed container. To move it:
    same command again. Each step is recorded in the `cashpilot-migrate`
    folder, so a rerun finishes what the failed run started. Do not install
    the proxy until the command exits with `0`.
+
+   Then read the last line of its output. *Migration complete* means the
+   worker can manage everything behind the proxy. *Migration done, with N
+   thing(s) left as they were* means the command found something it could not
+   move, such as a volume or network that a container the worker did not
+   deploy also uses. The lines above it name each one and the command that
+   frees it. Run those commands and the migration again, until the last line
+   says *Migration complete*. A thing you leave as it was keeps working, but
+   the worker cannot manage it behind the proxy.
 3. Install `cashpilot-socket-proxy` as above.
 4. Edit `cashpilot-worker`: remove the **Docker Socket** path, and add the
    **Filtered socket** path, `DOCKER_HOST`, the fingerprint and the

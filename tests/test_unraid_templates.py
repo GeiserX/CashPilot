@@ -184,6 +184,20 @@ def test_the_guide_waits_for_a_clean_migration_before_the_proxy():
     assert "Do not install\n   the proxy until the command exits with `0`" in step
 
 
+def test_the_guide_reads_migration_warnings_that_still_exit_0():
+    """owner_migrate exits 0 when it leaves a shared volume or network alone; the guide must catch that too."""
+    docs = (ROOT / "docs" / "app-stores.md").read_text(encoding="utf-8")
+    step = docs[docs.index("Label what the old worker made") : docs.index("Install `cashpilot-socket-proxy` as above")]
+    code = (ROOT / "app" / "owner_migrate.py").read_text(encoding="utf-8")
+    # The two last lines the guide quotes are the ones the migration logs.
+    assert '"Migration complete: everything the worker uses carries' in code
+    assert '"Migration done, with %d thing(s) left as they were (above)."' in code
+    flat = " ".join(step.split())
+    assert "*Migration complete*" in flat
+    assert "*Migration done, with N thing(s) left as they were*" in flat
+    assert "until the last line says *Migration complete*" in flat
+
+
 def test_every_policy_instruction_names_the_one_fixed_policy_folder():
     """The Policy field is editable, but every command uses one folder.
 
