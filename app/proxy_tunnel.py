@@ -1434,7 +1434,9 @@ def _clone_into(
     proxied copy gets, whatever the member recorded: every capability dropped
     but its own CapAdd, and no-new-privileges.
 
-    Callers leave held copies in their original tunnel until their own Start.
+    Callers leave held copies in their original tunnel until their own Start,
+    which moves one: its stop is cleared after the clone's checked start and
+    before the original goes, so a clear that fails leaves it held and stopped.
     """
     member.reload()
     attrs = member.attrs or {}
@@ -1444,6 +1446,8 @@ def _clone_into(
     expected = _move_expected(client, member, target)
     service = _labels(member).get(LABEL_SERVICE)
     was_running = getattr(member, "status", "") in _LIVE
+    # A held copy is moved only by its own Start (callers leave the others).
+    holding = name in held()
     isolated = is_isolated(tunnel)
     _refuse_unmovable(member, isolated=isolated)
     staged = name + STAGED_SUFFIX
@@ -1542,6 +1546,12 @@ def _clone_into(
         clone.rename(name)
         _record_pair(MOVE_MARKER, *ids, phase="renamed")
         _started_or_raise(clone, tunnel, service or "")
+        if holding:
+            # Its stop is cleared inside the move, before the original goes: a
+            # clear the disk refuses stops the clone again and puts the
+            # original back, still held. Not durable is cleared, and the
+            # Start reports it (_clear_held_for_start again).
+            _clear_held_for_start(name)
     except Exception:
         _undo_clone(client, clone, member, name, was_running)
         raise
