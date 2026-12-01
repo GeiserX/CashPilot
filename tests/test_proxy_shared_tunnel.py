@@ -8088,3 +8088,54 @@ class TestReplacementReadiness:
         assert staged.starts == earner.starts == 0
         clone = docker.named("cashpilot-bitping-p3")
         assert proxy_tunnel._tunnel_id_of(clone) == new.id and clone.status == "running"
+
+
+class TestCodeRabbitRoundElevenFollowups:
+    """Findings from the review of 2026-11-29 on the checked starts and the moves."""
+
+    @staticmethod
+    def _start_answer_lost(docker, *, starts: bool):
+        """An earner's start whose answer never comes back (the socket proxy's 504); ``starts``: Docker did it."""
+        real_start = FakeContainer.start
+
+        def start(self):
+            if self.labels.get(LABEL_ROLE) == "tunnel":
+                return real_start(self)
+            if starts:
+                real_start(self)
+            raise APIError("504 Server Error: Gateway Timeout", response=MagicMock(status_code=504))
+
+        return patch.object(FakeContainer, "start", start)
+
+    def test_a_deploy_whose_start_answer_was_lost_keeps_the_copy_docker_started(self, docker):
+        with self._start_answer_lost(docker, starts=True):
+            container_id = _deploy("honeygain")["container_id"]
+        earner = docker.named(NAME)
+        assert earner is not None and earner.id == container_id and earner.status == "running"
+        assert proxy_tunnel._tunnel_id_of(earner) == docker.named("cashpilot-tunnel-p3").id
+
+    def test_a_lost_start_answer_is_not_kept_when_the_copy_never_ran(self, docker):
+        with (
+            self._start_answer_lost(docker, starts=False),
+            patch.object(orchestrator, "START_SETTLE_SECONDS", 0),
+            pytest.raises(Exception, match="was not running 0 s after Docker was asked to start it"),
+        ):
+            _deploy("honeygain")
+        assert docker.named(NAME) is None
+
+    def test_a_lost_start_answer_in_a_run_that_changed_is_stopped(self, docker):
+        _deploy("honeygain")
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        earner = docker.named(NAME)
+        earner.stop()
+        real_start = FakeContainer.start
+
+        def start(self):
+            real_start(self)
+            if self is earner:
+                tunnel.attrs["State"]["StartedAt"] = "9999-01-01T00:00:00Z"  # the tunnel restarted meanwhile
+                raise APIError("504 Server Error: Gateway Timeout", response=MagicMock(status_code=504))
+
+        with patch.object(FakeContainer, "start", start):
+            assert proxy_tunnel._start_in_ready_run(earner, tunnel, "honeygain") is False
+        assert earner.status == "exited"

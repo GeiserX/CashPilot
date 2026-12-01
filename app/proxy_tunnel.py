@@ -2287,11 +2287,21 @@ def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = 
         logger.warning("The tunnel of %s is not ready; not starting it", earner.name)
         return False
     same = False
+    began = time.monotonic()
     try:
-        if restart:
-            earner.restart(timeout=timeout)
-        else:
-            earner.start()
+        try:
+            if restart:
+                earner.restart(timeout=timeout)
+            else:
+                earner.start()
+        except Exception as exc:
+            # No answer is not a refusal (orchestrator._outcome_unknown): Docker
+            # may have started it. Watched by its own ID until it runs, and kept
+            # only when the run read again below is still this ready one. A
+            # restart is not watched: it may be read running before its stop.
+            if restart or not orchestrator._outcome_unknown(exc):
+                raise
+            orchestrator._await_start(None, str(earner.name), earner, began, exc)
     finally:
         same = _same_run(tunnel, run)
         if not same:
