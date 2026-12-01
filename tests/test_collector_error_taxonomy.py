@@ -522,3 +522,115 @@ class TestTraffmonetizerTaxonomy:
         with patch("app.collectors.traffmonetizer.httpx.AsyncClient", return_value=client):
             result = asyncio.run(TraffmonetizerCollector(token="fine").collect())
         assert result.error_kind == base.KIND_TRANSIENT
+
+
+class TestCollectorShapeTaxonomy:
+    """Shape changes in the remaining ten collectors classify as KIND_SHAPE (CashPilot-dqaf)."""
+
+    def test_iproyal_missing_balance_is_shape(self):
+        from app.collectors.iproyal import IPRoyalCollector
+
+        client = _make_async_client()
+        client.post.return_value = _mock_response(200, {"access_token": "tok"})
+        client.get.return_value = _mock_response(200, {"unexpected": 1})
+        with patch("app.collectors.base.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(IPRoyalCollector(email="e", password="p").collect())
+        assert result.error and result.error_kind == base.KIND_SHAPE
+
+    def test_traffmonetizer_missing_balance_is_shape(self):
+        from app.collectors.traffmonetizer import TraffmonetizerCollector
+
+        client = _make_async_client()
+        client.get.return_value = _mock_response(200, {"data": {}})
+        with patch("app.collectors.base.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(TraffmonetizerCollector(token="fine").collect())
+        assert result.error and result.error_kind == base.KIND_SHAPE
+
+    def test_proxyrack_missing_balance_is_shape(self):
+        from app.collectors.proxyrack import ProxyRackCollector
+
+        client = _make_async_client()
+        client.post.return_value = _mock_response(200, {"data": {}})
+        with patch("app.collectors.base.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(ProxyRackCollector(api_key="key").collect())
+        assert result.error and result.error_kind == base.KIND_SHAPE
+
+    def test_earnfm_missing_balance_is_shape(self):
+        from app.collectors.earnfm import EarnFMCollector
+
+        client = _make_async_client()
+        client.post.return_value = _mock_response(200, {"access_token": "tok"})
+        client.get.return_value = _mock_response(200, {"data": {}})
+        with patch("app.collectors.base.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(EarnFMCollector(email="e", password="p").collect())
+        assert result.error and result.error_kind == base.KIND_SHAPE
+
+    def test_mystnodes_missing_login_token_is_shape(self):
+        from app.collectors.mystnodes import MystNodesCollector
+
+        client = _make_async_client()
+        client.post.return_value = _mock_response(200, {"unexpected": True})
+        with patch("app.collectors.base.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(MystNodesCollector(email="e", password="p").collect())
+        assert result.error and result.error_kind == base.KIND_SHAPE
+
+    def test_bitping_missing_earnings_is_shape(self):
+        from app.collectors.bitping import BitpingCollector
+
+        client = _make_async_client()
+        client.cookies = _cookies()
+        client.post.return_value = _mock_response(200, {"token": "tok"})
+        client.get.return_value = _mock_response(200, {"unexpected": 0})
+        with patch("app.collectors.base.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(BitpingCollector(email="e", password="p").collect())
+        assert result.error and result.error_kind == base.KIND_SHAPE
+
+    def test_repocket_missing_cents_is_shape(self):
+        from app.collectors.repocket import RepocketCollector
+
+        client = _make_async_client()
+        client.post.return_value = _mock_response(200, {"idToken": "id", "refreshToken": "r"})
+        client.get.return_value = _mock_response(200, {"unexpected": 0})
+        with patch("app.collectors.base.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(RepocketCollector(email="e", password="p").collect())
+        assert result.error and result.error_kind == base.KIND_SHAPE
+
+    def test_earnapp_missing_balance_is_shape(self):
+        from app.collectors.earnapp import EarnAppCollector
+
+        client = _make_async_client()
+        client.cookies = _cookies()
+        client.get.return_value = _mock_response(200, {"unexpected": 0})
+        with patch("app.collectors.base.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(EarnAppCollector(oauth_token="tok").collect())
+        assert result.error and result.error_kind == base.KIND_SHAPE
+
+    def test_storj_missing_current_month_fields_is_shape(self):
+        from app.collectors.storj import StorjCollector
+
+        client = _make_async_client()
+        client.get.return_value = _mock_response(200, {"currentMonth": {"renamedField": 100}})
+        with patch("app.collectors.base.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(StorjCollector(api_url="http://192.0.2.10:14002").collect())
+        assert result.error and result.error_kind == base.KIND_SHAPE
+
+    def test_storj_unrecognized_shape_is_shape(self):
+        from app.collectors.storj import StorjCollector
+
+        client = _make_async_client()
+        client.get.return_value = _mock_response(200, {"completelyNew": 100})
+        with patch("app.collectors.base.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(StorjCollector(api_url="http://192.0.2.10:14002").collect())
+        assert result.error and result.error_kind == base.KIND_SHAPE
+
+    def test_grass_missing_active_devices_data_is_shape(self):
+        from app.collectors.grass import GrassCollector
+
+        client = _make_async_client()
+        client.get.side_effect = [
+            _mock_response(200, {"result": {"data": {"totalPoints": 0}}}),
+            _mock_response(200, {"unexpected": []}),
+        ]
+        with patch("app.collectors.base.httpx.AsyncClient", return_value=client):
+            result = asyncio.run(GrassCollector(access_token="tok").collect())
+        assert result.error and result.error_kind == base.KIND_SHAPE

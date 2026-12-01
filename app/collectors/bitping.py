@@ -77,7 +77,12 @@ class BitpingCollector(BaseCollector):
 
             raw = data.get("usdEarnings")
             if raw is None:
-                raise ValueError("usdEarnings field missing — API shape may have changed")
+                return EarningsResult(
+                    platform=self.platform,
+                    balance=0.0,
+                    error="usdEarnings field missing — API shape may have changed",
+                    error_kind=base.KIND_SHAPE,
+                )
             balance = float(raw)
 
             return EarningsResult(

@@ -115,7 +115,7 @@ class GrassCollector(BaseCollector):
         # so an API change looked exactly like "you have no devices running".
         result = data.get("result")
         if not isinstance(result, dict) or "data" not in result:
-            raise ValueError(
+            raise base.ShapeError(
                 f"Grass /activeDevices has no result.data (saw: {sorted(data)[:6]}) — the API shape may have changed"
             )
         devices = result["data"]

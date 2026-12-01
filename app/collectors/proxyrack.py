@@ -121,7 +121,12 @@ class ProxyRackCollector(BaseCollector):
             # Balance is a USD string like "$1.23"
             raw = data.get("data", {}).get("balance")
             if raw is None:
-                raise ValueError("balance field missing — API shape may have changed")
+                return EarningsResult(
+                    platform=self.platform,
+                    balance=0.0,
+                    error="balance field missing — API shape may have changed",
+                    error_kind=base.KIND_SHAPE,
+                )
             balance = float(str(raw).replace("$", "").strip())
 
             return EarningsResult(

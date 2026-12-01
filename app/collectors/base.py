@@ -95,13 +95,20 @@ KIND_SHAPE = "shape"
 KIND_UNREAD = "unread"
 
 
+class ShapeError(ValueError):
+    """Raised by collector helpers when a provider response is missing expected fields."""
+
+
 def classify_exception(exc: BaseException) -> str | None:
     """Best-effort failure kind for an exception a collector did not classify.
 
     Only claims what the exception type actually proves: transport errors and
-    5xx are transient, 401/403 are auth. Everything else stays None -- absent
-    is not transient, and a wrong "will self-heal" label is worse than none.
+    5xx are transient, 401/403 are auth, ShapeError is shape. Everything else
+    stays None -- absent is not transient, and a wrong "will self-heal" label
+    is worse than none.
     """
+    if isinstance(exc, ShapeError):
+        return KIND_SHAPE
     if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)):
         return KIND_TRANSIENT
     if isinstance(exc, httpx.HTTPStatusError):
