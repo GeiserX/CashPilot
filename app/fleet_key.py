@@ -48,7 +48,7 @@ def resolve_fleet_key() -> str:
     fixed while the process runs, and a cached failure would keep rejecting
     workers long after the cause was gone. Only the LOG is suppressed.
     """
-    global _resolved
+    global _resolved, _reported_failure
     key = os.getenv("CASHPILOT_API_KEY", "")
     if key:
         return key
@@ -65,12 +65,15 @@ def resolve_fleet_key() -> str:
                 _resolved = (_FLEET_KEY_FILE, stored)
                 return stored
     except OSError as exc:
-        _logger.warning(
-            "Could not read existing fleet key at %s: %s. "
-            "A replacement key would reject every enrolled worker; fix the file's permissions.",
-            _FLEET_KEY_FILE,
-            exc,
-        )
+        signature = (_FLEET_KEY_FILE, f"read: {exc}")
+        if _reported_failure != signature:
+            _reported_failure = signature
+            _logger.warning(
+                "Could not read existing fleet key at %s: %s. "
+                "A replacement key would reject every enrolled worker; fix the file's permissions.",
+                _FLEET_KEY_FILE,
+                exc,
+            )
 
     # Auto-generate and persist atomically (O_EXCL = only one writer wins)
     new_key = secrets.token_urlsafe(32)
@@ -98,7 +101,6 @@ def resolve_fleet_key() -> str:
     except OSError as exc:
         # Reported once per distinct failure, not once per request. A changed
         # error is a changed situation and is reported again.
-        global _reported_failure
         signature = (_FLEET_KEY_FILE, str(exc))
         if _reported_failure != signature:
             _reported_failure = signature

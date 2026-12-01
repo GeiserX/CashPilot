@@ -11669,7 +11669,7 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
     """
     from app import collectors
     from app.collectors import COLLECTOR_MAP
-    from app.collectors.base import classify_exception
+    from app.collectors.base import classify_exception, describe_exception
 
     # Owner, not merely authenticated: this fires an authenticated login to a
     # third party using the OWNER's stored credentials and reads the balance
@@ -11713,8 +11713,7 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
         await _attach_node_readings(collector)
         result = await collector.collect()
     except Exception as exc:
-        logger.warning("Credential test for %s raised: %s", slug, notify.redact(str(exc)))
-        from app.collectors.base import describe_exception
+        logger.warning("Credential test for %s raised: %s", slug, notify.redact(describe_exception(exc)))
 
         # str(exc) is "" for a timeout, which classify() reads as success.
         return credential_test.result(credential_test.classify(describe_exception(exc), classify_exception(exc)), name)
@@ -11730,7 +11729,9 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
         # no balance to report: its 0.0 is a placeholder, not a reading.
         balance = None if result.error else result.balance
         return credential_test.result(outcome, name, balance=balance, currency=result.currency)
-    logger.warning("Credential test for %s failed: %s", slug, notify.redact(result.error or ""))
+    # Provider text can echo a credential in a shape redaction does not know.
+    # The internal outcome carries the useful failure without that exposure.
+    logger.warning("Credential test for %s failed: %s", slug, outcome)
     # A pool read by public payout address, whether or not CashPilot also
     # deploys its miner: there is no cookie or password to expire.
     from app.collectors import _COLLECTOR_ARGS
