@@ -1,5 +1,5 @@
 ---
-source_hash: 545d713f3552
+source_hash: 97a67e7252c3
 ---
 # Argent en attente : des rappels avant de perdre des gains { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -113,10 +113,17 @@ peuvent agir sur un rappel d'identifiant.
   dans la fenêtre de contestation de 60 jours que la plupart des fournisseurs accordent.
 - **Snooze** (Reporter) le masque pendant un jour ou une semaine et retient ses notifications push. Un report ne
   dépasse jamais le dernier avertissement avant une échéance.
-- **Not for me** (Pas pour moi), dans le menu **More** (Plus), met en sourdine un rappel, ou tous les rappels
-  d'un service. Un exemple : Honeygain en mode JumpTask, où un solde qui ne bouge pas
-  est normal. Les rappels en sourdine sont listés au bas du panneau, avec
-  **Unmute** (Réactiver).
+- **Mute** (Mettre en sourdine), puis **This reminder** (Ce rappel), met en sourdine un rappel. **Mute** (Mettre en sourdine), puis
+  **All** (Tous) et le nom du service, met en sourdine tous les rappels de ce service. Un
+  exemple : Honeygain en mode JumpTask, où un solde qui ne bouge pas est normal. Les rappels
+  en sourdine sont listés au bas du panneau et dans **Settings** (Paramètres) >
+  **Notifications** (Notifications), chacun avec **Unmute** (Réactiver).
+
+Sur un ordinateur, toutes les actions sont sur une seule ligne sous le rappel. Sur un téléphone,
+**Snooze** (Reporter) et **Mute** (Mettre en sourdine) passent dans **More** (Plus). Sous le rappel, un lien nomme
+la règle du fournisseur et son site, par exemple « Claim rules on
+help.mystnodes.com, checked 24 Nov 2026 » (règles de réclamation sur help.mystnodes.com, vérifiées le 24 nov. 2026). Il ouvre la page du fournisseur lui-même
+qui contient la règle, et la date indique quand nous l'avons vérifiée pour la dernière fois.
 
 Le foyer partage ces choix. Quand une personne marque un rappel comme fait, il
 est fait pour tout le monde. Chaque choix est consigné dans le journal d'audit avec le nom de
@@ -132,9 +139,11 @@ endroit où ils apparaissent.
   30, 7 et 1 jour avant le 21 janv. 2027, son dernier jour sûr, puis le 21 janv., puis
   le 22 janv., la date elle-même, pour indiquer que la réclamation est peut-être déjà fermée. Un
   rappel vu pour la première fois 5 jours avant son jour d'échéance notifie une seule fois, avec 5 jours restants.
-- Les notifications push ne partent qu'entre 09:00 et 21:00. CashPilot utilise le fuseau horaire
+- Les notifications push attendent la fin des heures calmes, qui vont de 21:00 à 09:00 sauf si
+  vous les modifiez dans **Settings** (Paramètres) > **Notifications** (Notifications)
+  ([ce que fait chaque choix](configuration.md#notifications)). CashPilot utilise le fuseau horaire
   du premier propriétaire défini dans **Settings** (Paramètres), puis le `TZ` du conteneur, puis UTC. Un avertissement
-  atteint pendant la nuit part au premier contrôle après 09:00.
+  atteint pendant les heures calmes part au premier contrôle après leur fin.
 - Quand plus de 3 notifications push sont dues en même temps, vous recevez un seul résumé à la place. Cela
   arrive le jour de la mise à jour, quand tous les soldes au-dessus de leur minimum apparaissent
   ensemble.

@@ -1,5 +1,5 @@
 ---
-source_hash: 93ea028380c9
+source_hash: 0b2eaf2a3227
 ---
 # Aan de slag { #getting-started }
 
@@ -53,7 +53,7 @@ Dit start drie containers die blijven draaien. Daarvoor draait een eenmalige
 | **cashpilot-migrate** | geen | Draait één keer en stopt. Hij verplaatst gegevens die een oudere release maakte naar volumes die de socket-proxy accepteert, en vindt op een nieuwe installatie niets te doen |
 | **cashpilot-ui** | 8080 | Webdashboard, verzamelen van inkomsten, dienstencatalogus |
 | **cashpilot-worker** | 8081 | Docker-agent die dienstcontainers uitrolt en bewaakt |
-| **cashpilot-socket-proxy** | geen | Houdt de Docker-socket alleen-lezen vast en geeft de worker een gefilterde kopie ([Standaard beveiligingsinstellingen](security-defaults.md)) |
+| **cashpilot-socket-proxy** | geen | Houdt de Docker-socket vast en geeft de worker een gefilterde kopie ([Standaard beveiligingsinstellingen](security-defaults.md)) |
 
 ### 2. Open het dashboard { #2-open-the-dashboard }
 
@@ -328,15 +328,15 @@ Controleer de vrije ruimte op het bestandssysteem dat de map bevat die van toepa
 
 ## Ondersteunde diensten { #supported-services }
 
-CashPilot ondersteunt **<!-- n:live -->52<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over vijf categorieën:
+CashPilot ondersteunt **<!-- n:live -->56<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over vijf categorieën:
 
 - **Bandbreedte delen** (<!-- n:bandwidth -->19<!-- /n -->): deel je internetbandbreedte voor passief inkomen
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): gedecentraliseerde fysieke infrastructuurnetwerken
 - **GPU-rekenkracht** (<!-- n:compute -->7<!-- /n -->): verhuur je GPU voor AI- en rekenwerk
 - **Opslag** (<!-- n:storage -->2<!-- /n -->): deel schijfruimte op gedecentraliseerde opslagnetwerken
-- **Mining** (<!-- n:mining -->9<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->13<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
 
-Daarvan kunnen er **<!-- n:docker -->23<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt de andere <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser- of desktop-apps, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilot leest hun saldo waar een collector bestaat.
+Daarvan kunnen er **<!-- n:docker -->27<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt de andere <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser- of desktop-apps, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilot leest hun saldo waar een collector bestaat.
 
 Blader door de volledige catalogus in het onderdeel [Handleidingen per dienst](guides/index.md).
 

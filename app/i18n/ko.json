@@ -1168,8 +1168,8 @@
     "source": "b19fecc0cc7d"
   },
   "api.income_format_unknown": {
-    "text": "format must be one of {formats}.",
-    "source": "000000000000"
+    "text": "format은 다음 중 하나여야 합니다: {formats}.",
+    "source": "8f99baff307c"
   },
   "api.instance_must_between_1": {
     "text": "instance는 1에서 {max_instances} 사이여야 합니다",
@@ -1236,8 +1236,8 @@
     "source": "fe807e9dfb4a"
   },
   "api.koinly_no_finished_month": {
-    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and a month is left out if the {days}-day deletion can remove one of its readings.",
-    "source": "000000000000"
+    "text": "이 범위에는 파일에 넣을 수 있는, 이미 끝난 온전한 UTC 월이 없습니다. 현재 월은 끝날 때까지 제외되며, {days}일 삭제로 측정값 중 하나가 제거될 수 있는 월도 제외됩니다.",
+    "source": "b825e2c32bf1"
   },
   "api.language_must_auto_one": {
     "text": "language는 auto 또는 다음 중 하나여야 합니다: {i18n}",
@@ -2668,32 +2668,32 @@
     "source": "34f1adf3b89b"
   },
   "app.credh.about_days": {
-    "text": "about {n, plural, one {# day} other {# days}}",
-    "source": "000000000000"
+    "text": "약 {n, plural, other {#일}}",
+    "source": "834325a8acd3"
   },
   "app.credh.about_hours": {
-    "text": "about {n, plural, one {# hour} other {# hours}}",
-    "source": "000000000000"
+    "text": "약 {n, plural, other {#시간}}",
+    "source": "8cfbf3c33dcb"
   },
   "app.credh.col.action": {
-    "text": "Action",
-    "source": "000000000000"
+    "text": "작업",
+    "source": "64cff1319d2f"
   },
   "app.credh.col.age": {
-    "text": "Age",
-    "source": "000000000000"
+    "text": "경과 기간",
+    "source": "39b7370f30a3"
   },
   "app.credh.col.lasts": {
-    "text": "Expected to last",
-    "source": "000000000000"
+    "text": "예상 유지 기간",
+    "source": "1838cb7911bc"
   },
   "app.credh.col.login": {
-    "text": "Login",
-    "source": "000000000000"
+    "text": "로그인",
+    "source": "9d6322c1f4d9"
   },
   "app.credh.col.status": {
-    "text": "Status",
-    "source": "000000000000"
+    "text": "상태",
+    "source": "920e413c7d41"
   },
   "app.credh.days_old": {
     "text": "{n, plural, other {#일}} 경과",
@@ -2704,8 +2704,8 @@
     "source": "942118e2bcb3"
   },
   "app.credh.expires_on": {
-    "text": "expires {date}",
-    "source": "000000000000"
+    "text": "{date} 만료",
+    "source": "60c4f38a0460"
   },
   "app.credh.expiring_soon": {
     "text": "곧 만료",
@@ -2728,8 +2728,8 @@
     "source": "d0729c229ac7"
   },
   "app.credh.not_known": {
-    "text": "not known",
-    "source": "000000000000"
+    "text": "알 수 없음",
+    "source": "b99520f7c4ef"
   },
   "app.credh.update": {
     "text": "업데이트",
@@ -3140,16 +3140,16 @@
     "source": "3c1fcb4ce9fc"
   },
   "app.env.col.setting": {
-    "text": "Setting",
-    "source": "000000000000"
+    "text": "설정",
+    "source": "818cd8d91aea"
   },
   "app.env.col.source": {
-    "text": "Source",
-    "source": "000000000000"
+    "text": "출처",
+    "source": "0e570ca6fabe"
   },
   "app.env.col.value": {
-    "text": "Value",
-    "source": "000000000000"
+    "text": "값",
+    "source": "8e37953d23da"
   },
   "app.env.default": {
     "text": "기본값",
@@ -3184,8 +3184,8 @@
     "source": "f158004af1b0"
   },
   "app.env.only_unlocked": {
-    "text": "Only settings that are not locked appear here.",
-    "source": "000000000000"
+    "text": "잠기지 않은 설정만 여기에 표시됩니다.",
+    "source": "8e6060603a6e"
   },
   "app.env.read_only": {
     "text": "읽기 전용",
@@ -3212,192 +3212,192 @@
     "source": "4f1d4676b438"
   },
   "app.env.stores_only": {
-    "text": "Stores the value only. It does not take effect.",
-    "source": "000000000000"
+    "text": "값만 저장합니다. 적용되지는 않습니다.",
+    "source": "7702360ea085"
   },
   "app.error": {
     "text": "오류: {error}",
     "source": "51ac2e272de0"
   },
   "app.es.chip": {
-    "text": "{n} of {total} protected",
-    "source": "000000000000"
+    "text": "{total}개 중 {n}개 보호됨",
+    "source": "2e6dc95b274b"
   },
   "app.es.chip_none": {
-    "text": "No earners to protect",
-    "source": "000000000000"
+    "text": "보호할 수익 앱 없음",
+    "source": "ad603256cbe6"
   },
   "app.es.chip_unknown": {
-    "text": "{n, plural, one {# box not counted} other {# boxes not counted}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {머신 #대 집계 안 됨}}",
+    "source": "90e01054e8ba"
   },
   "app.es.col.box": {
-    "text": "Box",
-    "source": "000000000000"
+    "text": "머신",
+    "source": "512fd3c6042c"
   },
   "app.es.col.in_config": {
-    "text": "In container settings",
-    "source": "000000000000"
+    "text": "컨테이너 설정에",
+    "source": "9d3d870589a4"
   },
   "app.es.col.in_file": {
-    "text": "In a file",
-    "source": "000000000000"
+    "text": "파일에",
+    "source": "6926f9aaecea"
   },
   "app.es.col.mode": {
-    "text": "Passwords go in",
-    "source": "000000000000"
+    "text": "비밀번호 저장 위치",
+    "source": "b152c238acd8"
   },
   "app.es.col.what": {
-    "text": "What to do",
-    "source": "000000000000"
+    "text": "할 일",
+    "source": "f47f1edc44ed"
   },
   "app.es.do.desktop": {
-    "text": "Update CashPilot Desktop",
-    "source": "000000000000"
+    "text": "CashPilot Desktop 업데이트",
+    "source": "8cd91e4b89f6"
   },
   "app.es.do.desktop_env": {
-    "text": "Start CashPilot Desktop with the environment variable CASHPILOT_EARNER_SECRETS=file, then redeploy each earner",
-    "source": "000000000000"
+    "text": "환경 변수 CASHPILOT_EARNER_SECRETS=file로 CashPilot Desktop을 시작한 후 각 수익 앱을 재배포하십시오",
+    "source": "38927a7dedc3"
   },
   "app.es.do.desktop_redeploy": {
-    "text": "{n, plural, one {Redeploy # earner in CashPilot Desktop} other {Redeploy # earners in CashPilot Desktop}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {CashPilot Desktop에서 수익 앱 #개 재배포}}",
+    "source": "cac6622b3c7c"
   },
   "app.es.do.file_on": {
-    "text": "File mode is on",
-    "source": "000000000000"
+    "text": "파일 모드 켜짐",
+    "source": "820735d71440"
   },
   "app.es.do.image": {
-    "text": "Use the standard worker image",
-    "source": "000000000000"
+    "text": "표준 워커 이미지 사용",
+    "source": "238e451550d2"
   },
   "app.es.do.nothing": {
-    "text": "Nothing to do",
-    "source": "000000000000"
+    "text": "할 일 없음",
+    "source": "a288a348be3e"
   },
   "app.es.do.phone": {
-    "text": "Nothing to do: a phone runs no containers",
-    "source": "000000000000"
+    "text": "할 일 없음: 휴대폰은 컨테이너를 실행하지 않습니다",
+    "source": "46197176551e"
   },
   "app.es.do.redeploy": {
-    "text": "{n, plural, one {Redeploy # earner} other {Redeploy # earners}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {수익 앱 #개 재배포}}",
+    "source": "a74a923fde6d"
   },
   "app.es.do.turn_on": {
-    "text": "Turn on file mode",
-    "source": "000000000000"
+    "text": "파일 모드 켜기",
+    "source": "3edc35e27aae"
   },
   "app.es.do.update_worker": {
-    "text": "Update the worker first",
-    "source": "000000000000"
+    "text": "먼저 워커 업데이트",
+    "source": "f20fee752c02"
   },
   "app.es.done": {
-    "text": "Done",
-    "source": "000000000000"
+    "text": "완료",
+    "source": "11a6767d5674"
   },
   "app.es.go_updates": {
-    "text": "Go to updates",
-    "source": "000000000000"
+    "text": "업데이트로 이동",
+    "source": "dcf868df47bf"
   },
   "app.es.hide_steps": {
-    "text": "Hide steps",
-    "source": "000000000000"
+    "text": "단계 숨기기",
+    "source": "83ee69ff35cf"
   },
   "app.es.kind.android": {
-    "text": "Android phone",
-    "source": "000000000000"
+    "text": "Android 휴대폰",
+    "source": "fae4ea529229"
   },
   "app.es.kind.desktop": {
     "text": "Desktop",
-    "source": "000000000000"
+    "source": "9bd88f2485ac"
   },
   "app.es.kind.docker": {
-    "text": "Docker server",
-    "source": "000000000000"
+    "text": "Docker 서버",
+    "source": "6599e0f8d347"
   },
   "app.es.left": {
-    "text": "{n, plural, one {# earner left} other {# earners left}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {수익 앱 #개 남음}}",
+    "source": "aba6b6b3da25"
   },
   "app.es.legend_config": {
-    "text": "In container settings: {n}",
-    "source": "000000000000"
+    "text": "컨테이너 설정에 있음: {n}",
+    "source": "7bbd17216152"
   },
   "app.es.legend_file": {
-    "text": "In a file: {n}",
-    "source": "000000000000"
+    "text": "파일에 있음: {n}",
+    "source": "70fe0f21ddd7"
   },
   "app.es.legend_none": {
-    "text": "Not reported: {n, plural, one {# box} other {# boxes}}",
-    "source": "000000000000"
+    "text": "보고되지 않음: {n, plural, other {머신 #대}}",
+    "source": "5d55ea838d9a"
   },
   "app.es.load_failed": {
-    "text": "Could not load where each box keeps earner credentials: {error}",
-    "source": "000000000000"
+    "text": "각 머신이 수익 앱 자격 증명을 보관하는 위치를 불러올 수 없습니다: {error}",
+    "source": "0564c80f289a"
   },
   "app.es.meter_aria": {
-    "text": "{file} earners in a file, {config} in container settings",
-    "source": "000000000000"
+    "text": "파일에 있는 수익 앱 {file}개, 컨테이너 설정에 있는 수익 앱 {config}개",
+    "source": "c8811ea0c1d6"
   },
   "app.es.meter_of": {
-    "text": "of {total, plural, one {# earner} other {# earners}} protected",
-    "source": "000000000000"
+    "text": "/ {total, plural, other {수익 앱 #개}} 보호됨",
+    "source": "2510deb4f328"
   },
   "app.es.mode.env": {
-    "text": "Container settings",
-    "source": "000000000000"
+    "text": "컨테이너 설정",
+    "source": "4175b5a497f5"
   },
   "app.es.mode.file": {
-    "text": "A file",
-    "source": "000000000000"
+    "text": "파일",
+    "source": "c7d9388ac796"
   },
   "app.es.mode.old": {
-    "text": "Too old to say",
-    "source": "000000000000"
+    "text": "너무 오래되어 알 수 없음",
+    "source": "57c8eec751b8"
   },
   "app.es.mode.phone": {
-    "text": "No containers",
-    "source": "000000000000"
+    "text": "컨테이너 없음",
+    "source": "6c40cb63422b"
   },
   "app.es.mode.unavailable": {
-    "text": "Cannot use a file",
-    "source": "000000000000"
+    "text": "파일을 사용할 수 없음",
+    "source": "f48e855269fa"
   },
   "app.es.not_reported": {
-    "text": "not reported",
-    "source": "000000000000"
+    "text": "보고되지 않음",
+    "source": "2087cb5f8b63"
   },
   "app.es.open_dashboard": {
-    "text": "Open the dashboard",
-    "source": "000000000000"
+    "text": "대시보드 열기",
+    "source": "870807eb6ceb"
   },
   "app.es.show_steps": {
-    "text": "Show steps",
-    "source": "000000000000"
+    "text": "단계 보기",
+    "source": "b3d317407b34"
   },
   "app.es.step1": {
-    "text": "Add this line to the worker's environment on {box}",
-    "source": "000000000000"
+    "text": "{box}의 워커 환경에 이 줄을 추가하십시오",
+    "source": "072a51b62a5c"
   },
   "app.es.step3": {
-    "text": "Redeploy each earner on {box}",
-    "source": "000000000000"
+    "text": "{box}의 각 수익 앱을 재배포하십시오",
+    "source": "e3fdb16fb9bc"
   },
   "app.es.step3_left": {
-    "text": "Redeploy each earner on {box}: {n} left",
-    "source": "000000000000"
+    "text": "{box}의 각 수익 앱을 재배포하십시오: {n}개 남음",
+    "source": "6342f02e83e5"
   },
   "app.es.step3_text": {
-    "text": "Press Redeploy on each one on the dashboard. This row counts down as you go.",
-    "source": "000000000000"
+    "text": "대시보드에서 각 수익 앱의 재배포를 누르십시오. 진행할수록 이 행의 숫자가 줄어듭니다.",
+    "source": "191b157cd9e7"
   },
   "app.es.steps_title": {
-    "text": "Protect the earners on {box}",
-    "source": "000000000000"
+    "text": "{box}의 수익 앱 보호하기",
+    "source": "650912368ca5"
   },
   "app.es.to_redeploy": {
-    "text": "{n, plural, one {# earner to redeploy after step 2} other {# earners to redeploy after step 2}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {2단계 후 재배포할 수익 앱 #개}}",
+    "source": "987f0a6aa92a"
   },
   "app.gpu.android": {
     "text": "Android 클라이언트는 GPU 정보를 보고하지 않습니다",
@@ -3512,24 +3512,24 @@
     "source": "8a5c2effaf4d"
   },
   "app.ids.col.actions": {
-    "text": "Actions",
-    "source": "000000000000"
+    "text": "작업",
+    "source": "ff8059dc6752"
   },
   "app.ids.col.box": {
-    "text": "Box",
-    "source": "000000000000"
+    "text": "머신",
+    "source": "512fd3c6042c"
   },
   "app.ids.col.id": {
-    "text": "Id",
-    "source": "000000000000"
+    "text": "ID",
+    "source": "12156e921bdb"
   },
   "app.ids.col.service": {
-    "text": "Service and field",
-    "source": "000000000000"
+    "text": "서비스 및 필드",
+    "source": "69259153a632"
   },
   "app.ids.col.state": {
-    "text": "State",
-    "source": "000000000000"
+    "text": "현황",
+    "source": "a3b50c476732"
   },
   "app.ids.copy": {
     "text": "사본 번호",
@@ -3776,12 +3776,12 @@
     "source": "86eecaab68b8"
   },
   "app.key.remove_text": {
-    "text": "After this, CashPilot can read your credentials only with the key you keep outside the data folder. Make sure that copy is safe first.",
-    "source": "000000000000"
+    "text": "이 작업 후에는 CashPilot이 데이터 폴더 밖에 보관한 키로만 자격 증명을 읽을 수 있습니다. 먼저 그 사본이 안전한지 확인하십시오.",
+    "source": "53358aec8075"
   },
   "app.key.remove_title": {
-    "text": "Delete {path}?",
-    "source": "000000000000"
+    "text": "{path}을(를) 삭제하시겠습니까?",
+    "source": "a2b0d44ea3f5"
   },
   "app.key.removed": {
     "text": "데이터 폴더의 사본을 삭제했습니다.",
@@ -3916,40 +3916,40 @@
     "source": "d47d7cb0e4f8"
   },
   "app.obl.more_for": {
-    "text": "More actions for {name}",
-    "source": "000000000000"
+    "text": "{name} 추가 작업",
+    "source": "fa2c04dbff28"
   },
   "app.obl.mute": {
-    "text": "Mute",
-    "source": "000000000000"
+    "text": "알림 끄기",
+    "source": "8dd6857baf02"
   },
   "app.obl.mute_all": {
     "text": "{name} 알림 모두 끄기",
     "source": "c5ffae5513f5"
   },
   "app.obl.mute_all_short": {
-    "text": "All {name}",
-    "source": "000000000000"
+    "text": "{name} 전체",
+    "source": "d2a71dcda101"
   },
   "app.obl.mute_this": {
-    "text": "This reminder",
-    "source": "000000000000"
+    "text": "이 알림",
+    "source": "3228851930fa"
   },
   "app.obl.mute_this_long": {
-    "text": "Mute this reminder",
-    "source": "000000000000"
+    "text": "이 알림 끄기",
+    "source": "6bee869eb75a"
   },
   "app.obl.muted": {
     "text": "알림을 껐습니다. 대기 중인 돈 하단에서 다시 켤 수 있습니다.",
     "source": "327a9c487144"
   },
   "app.obl.muted_foot": {
-    "text": "Muted reminders: {list}",
-    "source": "000000000000"
+    "text": "꺼진 알림: {list}",
+    "source": "3e61b3a1c2c6"
   },
   "app.obl.new_tab": {
-    "text": "(opens in a new tab)",
-    "source": "000000000000"
+    "text": "(새 탭에서 열림)",
+    "source": "1d1833565142"
   },
   "app.obl.open": {
     "text": "{name} 열기",
@@ -3968,48 +3968,48 @@
     "source": "2d9e28289fac"
   },
   "app.obl.rules.act": {
-    "text": "Rules on {host}",
-    "source": "000000000000"
+    "text": "{host}의 규칙",
+    "source": "05ca120a20d9"
   },
   "app.obl.rules.claim": {
-    "text": "Claim rules on {host}",
-    "source": "000000000000"
+    "text": "{host}의 수령 규칙",
+    "source": "6465b6e47907"
   },
   "app.obl.rules.keep_active": {
-    "text": "Inactivity rules on {host}",
-    "source": "000000000000"
+    "text": "{host}의 비활성 규칙",
+    "source": "ac163c37b658"
   },
   "app.obl.rules.withdraw": {
-    "text": "Payout rules on {host}",
-    "source": "000000000000"
+    "text": "{host}의 지급 규칙",
+    "source": "9df4153e39d5"
   },
   "app.obl.rules_checked": {
-    "text": "{rules}, checked {date}",
-    "source": "000000000000"
+    "text": "{rules}, {date} 확인",
+    "source": "43e8a44d5bc9"
   },
   "app.obl.scope_short": {
-    "text": "These apply to everyone who uses this CashPilot.",
-    "source": "000000000000"
+    "text": "이 CashPilot을 사용하는 모든 사람에게 적용됩니다.",
+    "source": "6fbabfb723b7"
   },
   "app.obl.snooze": {
-    "text": "Snooze",
-    "source": "000000000000"
+    "text": "미루기",
+    "source": "52102940fe58"
   },
   "app.obl.snooze_1d": {
-    "text": "1 day",
-    "source": "000000000000"
+    "text": "1일",
+    "source": "fa665d95d29e"
   },
   "app.obl.snooze_1d_long": {
-    "text": "Snooze 1 day",
-    "source": "000000000000"
+    "text": "1일 미루기",
+    "source": "cc809f0604c8"
   },
   "app.obl.snooze_7d": {
-    "text": "1 week",
-    "source": "000000000000"
+    "text": "1주",
+    "source": "c8cc522340b9"
   },
   "app.obl.snooze_7d_long": {
-    "text": "Snooze 1 week",
-    "source": "000000000000"
+    "text": "1주 미루기",
+    "source": "e9c68ba901dd"
   },
   "app.obl.snooze_day": {
     "text": "하루 미루기",
@@ -4064,12 +4064,12 @@
     "source": "5b5e265f46a1"
   },
   "app.obl.too_close": {
-    "text": "Too close to snooze",
-    "source": "000000000000"
+    "text": "기한이 임박해 미룰 수 없음",
+    "source": "7c1af63990fc"
   },
   "app.obl.too_late": {
-    "text": "Too late to snooze",
-    "source": "000000000000"
+    "text": "너무 늦어 미룰 수 없음",
+    "source": "938a44cdf91a"
   },
   "app.obl.unknown_tag": {
     "text": "알 수 없음",
@@ -4452,8 +4452,8 @@
     "source": "9f9d70c6e9c0"
   },
   "app.route.ack.account_risk": {
-    "text": "{name} 계정이 정지될 수 있습니다. 해당 약관은 프록시나 VPN을 금지합니다. 약관: {source}",
-    "source": "318defbc35c7"
+    "text": "{name} 계정이 정지될 수 있습니다. 해당 약관은 프록시나 VPN을 제한하거나 금지합니다. 약관: {source}",
+    "source": "db8a3c7695cf"
   },
   "app.route.ack.net_admin": {
     "text": "NET_ADMIN 권한을 보유하므로 자체 네임스페이스의 네트워크를 변경할 수 있습니다. CashPilot은 이 서비스에 전용 네임스페이스를 제공하며, 그 유일한 출구는 프록시의 방화벽을 담은 게이트입니다. 그래도 이 권한이 없는 서비스보다는 덜 격리됩니다.",
@@ -4740,12 +4740,12 @@
     "source": "a011abb1ba21"
   },
   "app.services.locked_out_n": {
-    "text": "{n, plural, one {# worker is locked out} other {# workers are locked out}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {워커 #개가 잠겼습니다}}",
+    "source": "37b0cbc7aa64"
   },
   "app.services.locked_out_text": {
-    "text": "CashPilot is actively refusing the shared key for {n, plural, =1 {this worker} other {these workers}} because enrollment never completed. Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then open Fleet and remove {n, plural, =1 {it} other {them}} so {n, plural, =1 {it} other {they}} can enroll again.",
-    "source": "000000000000"
+    "text": "등록이 완료되지 않아 CashPilot이 {n, plural, =1 {이 워커} other {이 워커들}}의 공유 키를 적극적으로 거부하고 있습니다. 워커 버전 1.0.0 이상으로 업그레이드하십시오. Docker 워커의 경우 /data가 쓰기 가능하고 영구적인지 확인하십시오. 그런 다음 플릿을 열고 {n, plural, =1 {해당 워커를} other {해당 워커들을}} 제거하여 {n, plural, =1 {해당 워커가} other {해당 워커들이}} 다시 등록할 수 있게 하십시오.",
+    "source": "08eb81ec2389"
   },
   "app.services.refreshed": {
     "text": "서비스를 새로 고쳤습니다",
@@ -4768,324 +4768,324 @@
     "source": "e0681c992922"
   },
   "app.set.about.behind": {
-    "text": "Newer series out",
-    "source": "000000000000"
+    "text": "새 시리즈 출시됨",
+    "source": "5abdffa45c9c"
   },
   "app.set.about.each": {
-    "text": "{box} up to date. See About for each box",
-    "source": "000000000000"
+    "text": "{box} 최신 상태입니다. 머신별 내용은 정보에서 확인하십시오",
+    "source": "36b5f0421bf8"
   },
   "app.set.about.ok": {
-    "text": "{box} up to date",
-    "source": "000000000000"
+    "text": "{box} 최신 상태",
+    "source": "620a9d160d30"
   },
   "app.set.about.patch": {
-    "text": "Update ready",
-    "source": "000000000000"
+    "text": "업데이트 준비됨",
+    "source": "46570c771ff5"
   },
   "app.set.about.unknown": {
-    "text": "Latest release not known",
-    "source": "000000000000"
+    "text": "최신 릴리스를 알 수 없음",
+    "source": "6f47fcb8ec6e"
   },
   "app.set.attn.clear": {
-    "text": "Nothing needs your attention.",
-    "source": "000000000000"
+    "text": "확인이 필요한 항목이 없습니다.",
+    "source": "fa3872aa5696"
   },
   "app.set.attn.coll_failed": {
-    "text": "{n, plural, one {# collector failed its last run} other {# collectors failed their last run}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {수집기 #개가 마지막 실행에 실패했습니다}}",
+    "source": "e5b776816667"
   },
   "app.set.attn.coll_failed_do": {
-    "text": "Check it",
-    "source": "000000000000"
+    "text": "확인하기",
+    "source": "5761bab478df"
   },
   "app.set.attn.coll_failed_why": {
-    "text": "CashPilot could not read {names}. The bell lists the errors.",
-    "source": "000000000000"
+    "text": "CashPilot이 {names}을(를) 읽을 수 없었습니다. 알림 벨에 오류 목록이 있습니다.",
+    "source": "b886fc22994e"
   },
   "app.set.attn.coll_never_why": {
-    "text": "Run collection to check the saved logins.",
-    "source": "000000000000"
+    "text": "저장된 로그인을 확인하려면 수집을 실행하십시오.",
+    "source": "3c529d1438da"
   },
   "app.set.attn.coll_none": {
-    "text": "No collector set up yet",
-    "source": "000000000000"
+    "text": "아직 설정된 수집기가 없습니다",
+    "source": "f87be06ee3a2"
   },
   "app.set.attn.coll_none_do": {
-    "text": "Add a login",
-    "source": "000000000000"
+    "text": "로그인 추가",
+    "source": "366e8aa8a3b1"
   },
   "app.set.attn.coll_none_why": {
-    "text": "CashPilot shows earnings only for the services whose logins you add here.",
-    "source": "000000000000"
+    "text": "CashPilot은 여기에 로그인을 추가한 서비스의 수익만 표시합니다.",
+    "source": "3430891c5d70"
   },
   "app.set.attn.coll_partial": {
-    "text": "{n, plural, one {# collector misses a value} other {# collectors miss a value}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {수집기 #개에 값이 누락되었습니다}}",
+    "source": "c518f49a5117"
   },
   "app.set.attn.coll_partial_do": {
-    "text": "Fill it in",
-    "source": "000000000000"
+    "text": "입력하기",
+    "source": "d222e9749504"
   },
   "app.set.attn.coll_partial_why": {
-    "text": "CashPilot skips {names} until every required value is set.",
-    "source": "000000000000"
+    "text": "필수 값이 모두 설정될 때까지 CashPilot은 {names}을(를) 건너뜁니다.",
+    "source": "48bd0b681e21"
   },
   "app.set.attn.coll_stale": {
-    "text": "Collection has stopped",
-    "source": "000000000000"
+    "text": "수집이 중지되었습니다",
+    "source": "4cfae4563e81"
   },
   "app.set.attn.coll_stale_do": {
-    "text": "Collect now",
-    "source": "000000000000"
+    "text": "지금 수집",
+    "source": "5092e5afeeb2"
   },
   "app.set.attn.coll_stale_why": {
-    "text": "The last run is long past its schedule, so earnings are not up to date.",
-    "source": "000000000000"
+    "text": "마지막 실행이 예정 시각을 한참 지났으므로 수익이 최신 상태가 아닙니다.",
+    "source": "dfd7db8364f8"
   },
   "app.set.attn.disabled": {
-    "text": "{n, plural, one {# provider account is turned off} other {# provider accounts are turned off}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {제공업체 계정 #개가 꺼져 있습니다}}",
+    "source": "c883a1677bd3"
   },
   "app.set.attn.disabled_why": {
-    "text": "The provider disabled {names}. No login here fixes it.",
-    "source": "000000000000"
+    "text": "제공업체가 {names}을(를) 비활성화했습니다. 여기서 어떤 로그인으로도 해결되지 않습니다.",
+    "source": "48268e621af2"
   },
   "app.set.attn.earners": {
-    "text": "Earner passwords are in Docker",
-    "source": "000000000000"
+    "text": "수익 앱 비밀번호가 Docker에 있습니다",
+    "source": "a40ff25c5dfc"
   },
   "app.set.attn.earners_do": {
-    "text": "Protect them",
-    "source": "000000000000"
+    "text": "보호하기",
+    "source": "271aff2d3571"
   },
   "app.set.attn.earners_unknown": {
-    "text": "{n, plural, one {# box may keep earner passwords in Docker} other {# boxes may keep earner passwords in Docker}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {머신 #대가 수익 앱 비밀번호를 Docker에 보관하고 있을 수 있습니다}}",
+    "source": "6b6900f0b6a9"
   },
   "app.set.attn.earners_unknown_why": {
-    "text": "{boxes} {n, plural, =1 {sends} other {send}} no earner count. The Earner credentials card says what to do on each box.",
-    "source": "000000000000"
+    "text": "{boxes} {n, plural, =1 {머신이} other {머신들이}} 수익 앱 수를 보내지 않습니다. '수익 앱 자격 증명' 카드에 각 머신에서 할 일이 안내되어 있습니다.",
+    "source": "0c6e34f3e75c"
   },
   "app.set.attn.earners_why": {
-    "text": "{n, plural, one {# earner} other {# earners}} on {boxes} keep their passwords in container settings.",
-    "source": "000000000000"
+    "text": "{boxes}의 {n, plural, other {수익 앱 #개}}가 비밀번호를 컨테이너 설정에 보관합니다.",
+    "source": "641e3b785b72"
   },
   "app.set.attn.elsewhere": {
-    "text": "{n, plural, one {# more alert on the dashboard} other {# more alerts on the dashboard}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {대시보드에 알림 #개 더 있음}}",
+    "source": "63dd435100f5"
   },
   "app.set.attn.elsewhere_why": {
-    "text": "The bell lists each one with what to do. Settings cannot fix them.",
-    "source": "000000000000"
+    "text": "알림 벨에 각 알림과 조치 방법이 나열됩니다. 설정에서는 해결할 수 없습니다.",
+    "source": "eb29f75dae9b"
   },
   "app.set.attn.key_copy": {
-    "text": "A copy of the key is in the data folder",
-    "source": "000000000000"
+    "text": "키 사본이 데이터 폴더에 있습니다",
+    "source": "54d0c8b6abef"
   },
   "app.set.attn.key_data": {
-    "text": "Encryption key in the data folder",
-    "source": "000000000000"
+    "text": "데이터 폴더에 있는 암호화 키",
+    "source": "8dbb63bac878"
   },
   "app.set.attn.key_do": {
-    "text": "Move the key",
-    "source": "000000000000"
+    "text": "키 이동",
+    "source": "4f7042b14892"
   },
   "app.set.attn.key_open": {
-    "text": "Open the key card",
-    "source": "000000000000"
+    "text": "키 카드 열기",
+    "source": "c0324fb699d8"
   },
   "app.set.attn.key_why": {
-    "text": "A copy of the data folder can decrypt every stored credential.",
-    "source": "000000000000"
+    "text": "데이터 폴더의 사본만 있으면 저장된 모든 자격 증명을 복호화할 수 있습니다.",
+    "source": "4478e7b6c123"
   },
   "app.set.attn.login_do": {
-    "text": "Update it",
-    "source": "000000000000"
+    "text": "업데이트",
+    "source": "2f6a70864189"
   },
   "app.set.attn.login_expired": {
-    "text": "{name} login has likely expired",
-    "source": "000000000000"
+    "text": "{name} 로그인이 만료된 것 같습니다",
+    "source": "a1dfde164cd9"
   },
   "app.set.attn.login_expired_why": {
-    "text": "CashPilot may not be reading that balance now. Save a new login.",
-    "source": "000000000000"
+    "text": "CashPilot이 지금 해당 잔액을 읽지 못하고 있을 수 있습니다. 새 로그인을 저장하십시오.",
+    "source": "432f3d3e8b5c"
   },
   "app.set.attn.login_soon": {
-    "text": "{name} login expires soon",
-    "source": "000000000000"
+    "text": "{name} 로그인이 곧 만료됩니다",
+    "source": "28ddc33b409f"
   },
   "app.set.attn.login_soon_date": {
-    "text": "It stops working on {date}. After that, CashPilot cannot read that balance.",
-    "source": "000000000000"
+    "text": "{date}경에 작동이 멈출 수 있습니다. CashPilot이 해당 잔액을 계속 읽을 수 있도록 갱신하십시오.",
+    "source": "ad4e85c389d1"
   },
   "app.set.attn.login_soon_why": {
-    "text": "It is close to its usual lifetime. Renew it before collection stops.",
-    "source": "000000000000"
+    "text": "일반적인 유효 기간에 가까워졌습니다. 수집이 멈추기 전에 갱신하십시오.",
+    "source": "ebb69d512881"
   },
   "app.set.attn.old": {
-    "text": "{n, plural, one {# box is too old to report} other {# boxes are too old to report}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {머신 #대가 너무 오래된 버전이라 보고할 수 없습니다}}",
+    "source": "a1423ca7e72d"
   },
   "app.set.attn.old_why": {
-    "text": "Update the CashPilot worker on {boxes}.",
-    "source": "000000000000"
+    "text": "{boxes}의 CashPilot 워커를 업데이트하십시오.",
+    "source": "36131035f17b"
   },
   "app.set.attn.partial": {
-    "text": "Some checks could not load. Reload the page to try again.",
-    "source": "000000000000"
+    "text": "일부 점검 항목을 불러오지 못했습니다. 다시 시도하려면 페이지를 새로 고치십시오.",
+    "source": "d10c7e6d8f1a"
   },
   "app.set.attn.run_failed": {
-    "text": "The last collection run failed",
-    "source": "000000000000"
+    "text": "마지막 수집 실행이 실패했습니다",
+    "source": "d37f18232336"
   },
   "app.set.attn.run_failed_why": {
-    "text": "No service was read in that run. The server log says why.",
-    "source": "000000000000"
+    "text": "그 실행에서는 어떤 서비스도 읽지 못했습니다. 원인은 서버 로그에서 확인할 수 있습니다.",
+    "source": "41c599909241"
   },
   "app.set.attn.update": {
-    "text": "An update is ready for {box}",
-    "source": "000000000000"
+    "text": "{box}에 사용할 수 있는 업데이트가 있습니다",
+    "source": "7cae7df42024"
   },
   "app.set.attn.update_why": {
-    "text": "{box} runs {current}. {latest} is out.",
-    "source": "000000000000"
+    "text": "{box}에서 {current}을(를) 실행 중입니다. {latest}이(가) 출시되었습니다.",
+    "source": "ad623f7ef413"
   },
   "app.set.coll.hint": {
-    "text": "Where to find these values",
-    "source": "000000000000"
+    "text": "이 값을 찾는 위치",
+    "source": "849c1b73474e"
   },
   "app.set.coll.last_hours": {
-    "text": "Last collection {n, plural, one {# hour} other {# hours}} ago",
-    "source": "000000000000"
+    "text": "마지막 수집: {n, plural, other {#시간}} 전",
+    "source": "611fd14308b6"
   },
   "app.set.coll.last_min": {
-    "text": "Last collection {n, plural, one {# min} other {# min}} ago",
-    "source": "000000000000"
+    "text": "마지막 수집: {n, plural, other {#분}} 전",
+    "source": "20ebf53b47d8"
   },
   "app.set.coll.last_now": {
-    "text": "Last collection less than a minute ago",
-    "source": "000000000000"
+    "text": "마지막 수집: 1분 이내",
+    "source": "85f88000bd13"
   },
   "app.set.coll.never": {
-    "text": "Not collected yet",
-    "source": "000000000000"
+    "text": "아직 수집되지 않음",
+    "source": "bda9882d14ca"
   },
   "app.set.coll.not_set_up": {
-    "text": "Not set up",
-    "source": "000000000000"
+    "text": "설정되지 않음",
+    "source": "94b768af7423"
   },
   "app.set.coll.save": {
-    "text": "Save {name}",
-    "source": "000000000000"
+    "text": "{name} 저장",
+    "source": "20e60888b446"
   },
   "app.set.coll.set_up": {
-    "text": "Set up",
-    "source": "000000000000"
+    "text": "설정",
+    "source": "4da10f1fbb17"
   },
   "app.set.fine.coll": {
-    "text": "{n} of {total} services set up",
-    "source": "000000000000"
+    "text": "서비스 {total}개 중 {n}개 설정됨",
+    "source": "dc692b8acf52"
   },
   "app.set.fine.ids": {
-    "text": "{n, plural, one {# device id kept} other {# device ids kept}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {기기 ID #개 보관됨}}",
+    "source": "027c0c283cb7"
   },
   "app.set.fine.title": {
-    "text": "In order:",
-    "source": "000000000000"
+    "text": "순서대로:",
+    "source": "b3d88543b48c"
   },
   "app.set.fine.update": {
-    "text": "{box} runs {version}, the newest release",
-    "source": "000000000000"
+    "text": "{box}에서 최신 릴리스인 {version}을(를) 실행 중입니다",
+    "source": "c5bb4633af3a"
   },
   "app.set.idx.coll": {
-    "text": "{n} of {total} set up",
-    "source": "000000000000"
+    "text": "{total}개 중 {n}개 설정됨",
+    "source": "b415a8749f47"
   },
   "app.set.idx.coll_partial": {
-    "text": "{n} incomplete",
-    "source": "000000000000"
+    "text": "{n}개 미완료",
+    "source": "f5d95c424ae1"
   },
   "app.set.idx.drafts": {
-    "text": "{n, plural, one {# saved import} other {# saved imports}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {저장된 가져오기 #개}}",
+    "source": "d098283c21c2"
   },
   "app.set.idx.drafts_none": {
-    "text": "Nothing imported yet",
-    "source": "000000000000"
+    "text": "아직 가져온 항목 없음",
+    "source": "e6902b591527"
   },
   "app.set.idx.env": {
-    "text": "{n, plural, one {# variable} other {# variables}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {변수 #개}}",
+    "source": "f9d82f0c0a5c"
   },
   "app.set.idx.health": {
-    "text": "{n, plural, one {# login} other {# logins}} in date",
-    "source": "000000000000"
+    "text": "{n, plural, other {유효한 로그인 #개}}",
+    "source": "f4fbf540aab9"
   },
   "app.set.idx.health_expired": {
-    "text": "{n} likely expired",
-    "source": "000000000000"
+    "text": "{n}개 만료 추정",
+    "source": "9e3827ec5062"
   },
   "app.set.idx.health_soon": {
-    "text": "{n} expiring soon",
-    "source": "000000000000"
+    "text": "{n}개 곧 만료",
+    "source": "622abb3ede73"
   },
   "app.set.idx.ids": {
-    "text": "{n} kept, {used} in use",
-    "source": "000000000000"
+    "text": "{n}개 보관, {used}개 사용 중",
+    "source": "28c39ab82554"
   },
   "app.set.idx.ids_none": {
-    "text": "None kept yet",
-    "source": "000000000000"
+    "text": "아직 보관된 항목 없음",
+    "source": "ae7f93353a8a"
   },
   "app.set.idx.nothing": {
-    "text": "Nothing to fix",
-    "source": "000000000000"
+    "text": "수정할 항목 없음",
+    "source": "b4f3c1ee72c3"
   },
   "app.set.idx.partial": {
-    "text": "Some checks failed",
-    "source": "000000000000"
+    "text": "일부 점검 실패",
+    "source": "28e0ce2998fb"
   },
   "app.set.idx.to_fix": {
-    "text": "{n} to fix",
-    "source": "000000000000"
+    "text": "{n}개 수정 필요",
+    "source": "4c50a9bcc973"
   },
   "app.set.key.copy_left": {
-    "text": "A copy is in the data folder",
-    "source": "000000000000"
+    "text": "데이터 폴더에 사본이 있습니다",
+    "source": "3814a18d4dad"
   },
   "app.set.key.data": {
-    "text": "In the data folder",
-    "source": "000000000000"
+    "text": "데이터 폴더에 있음",
+    "source": "432831d88a83"
   },
   "app.set.key.old_left": {
-    "text": "An older key file is left",
-    "source": "000000000000"
+    "text": "이전 키 파일이 남아 있습니다",
+    "source": "aaa019caa66c"
   },
   "app.set.key.outside": {
-    "text": "Key outside the data folder",
-    "source": "000000000000"
+    "text": "데이터 폴더 밖의 키",
+    "source": "32daf156951d"
   },
   "app.set.key.see": {
-    "text": "See the key card",
-    "source": "000000000000"
+    "text": "키 카드 보기",
+    "source": "44d361bedf0e"
   },
   "app.set.tag.fix": {
-    "text": "Fix",
-    "source": "000000000000"
+    "text": "수정",
+    "source": "21f1595b614f"
   },
   "app.set.tag.old": {
-    "text": "Old",
-    "source": "000000000000"
+    "text": "이전",
+    "source": "bca97160f4e1"
   },
   "app.set.tag.soon": {
-    "text": "Soon",
-    "source": "000000000000"
+    "text": "곧",
+    "source": "cf0ee3547a4e"
   },
   "app.set.tag.start": {
-    "text": "Start",
-    "source": "000000000000"
+    "text": "시작",
+    "source": "e4bb9f1ece9a"
   },
   "app.settings.load_failed": {
     "text": "설정을 불러올 수 없습니다. 세션이 만료되었을 수 있습니다 — 페이지를 새로 고치고, 요청을 받으면 다시 로그인하십시오.",
@@ -6220,12 +6220,12 @@
     "source": "75a288c0d689"
   },
   "dashboard.waiting.scope": {
-    "text": "Done, Snooze and Mute apply to everyone who uses this CashPilot.",
-    "source": "000000000000"
+    "text": "완료, 다시 알림, 음소거는 이 CashPilot을 사용하는 모든 사람에게 적용됩니다.",
+    "source": "a436348b1e60"
   },
   "dashboard.waiting.settings": {
-    "text": "Notification settings",
-    "source": "000000000000"
+    "text": "알림 설정",
+    "source": "63568f0582af"
   },
   "dashboard.waiting.title": {
     "text": "대기 중인 돈",
@@ -8524,8 +8524,8 @@
     "source": "a039dd154df9"
   },
   "fleet.flag.locked_out": {
-    "text": "LOCKED OUT",
-    "source": "000000000000"
+    "text": "잠김",
+    "source": "e8b96c5edf52"
   },
   "fleet.flag.url_refused": {
     "text": "일반 HTTP 거부됨",
@@ -8768,12 +8768,12 @@
     "source": "7e6aaed3e951"
   },
   "fleet.locked_out_note": {
-    "text": "{w, plural, one {# worker is locked out} other {# workers are locked out}}. CashPilot is actively refusing {w, plural, =1 {its} other {their}} shared key because enrollment never completed. Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then remove {w, plural, =1 {it} other {them}} below so {w, plural, =1 {it} other {they}} can enroll again.",
-    "source": "000000000000"
+    "text": "{w, plural, other {워커 #개가 잠겼습니다}}. 등록이 완료되지 않아 CashPilot이 {w, plural, =1 {이 워커의} other {이 워커들의}} 공유 키를 적극적으로 거부하고 있습니다. 워커 버전 1.0.0 이상으로 업그레이드하십시오. Docker 워커의 경우 /data가 쓰기 가능하고 영구적인지 확인하십시오. 그런 다음 {w, plural, =1 {이 워커가} other {이 워커들이}} 다시 등록할 수 있도록 아래에서 {w, plural, =1 {해당 워커를} other {해당 워커들을}} 제거하십시오.",
+    "source": "5b822b783b7d"
   },
   "fleet.locked_out_note_hidden": {
-    "text": "{w, plural, one {# worker is locked out} other {# workers are locked out}} ({hidden, plural, one {# container} other {# containers}} not counted above). CashPilot is actively refusing {w, plural, =1 {its} other {their}} shared key because enrollment never completed. Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then remove {w, plural, =1 {the locked-out worker} other {the locked-out workers}} below so {w, plural, =1 {it} other {they}} can enroll again.",
-    "source": "000000000000"
+    "text": "{w, plural, other {워커 #개가 잠겼습니다}}({hidden, plural, other {컨테이너 #개}}는 위 수에 포함되지 않음). 등록이 완료되지 않아 CashPilot이 {w, plural, =1 {이 워커의} other {이 워커들의}} 공유 키를 적극적으로 거부하고 있습니다. 워커 버전 1.0.0 이상으로 업그레이드하십시오. Docker 워커의 경우 /data가 쓰기 가능하고 영구적인지 확인하십시오. 그런 다음 {w, plural, =1 {이 워커가} other {이 워커들이}} 다시 등록할 수 있도록 아래에서 {w, plural, =1 {잠긴 워커를} other {잠긴 워커들을}} 제거하십시오.",
+    "source": "c2c84815c929"
   },
   "fleet.miner.ahead": {
     "text": "측정 시각이 이 브라우저보다 앞서 있습니다",
@@ -9352,12 +9352,12 @@
     "source": "6c6ed69c8464"
   },
   "fleet.row.locked_out": {
-    "text": "locked out",
-    "source": "000000000000"
+    "text": "잠김",
+    "source": "406ec7233dcb"
   },
   "fleet.row.locked_out_action": {
-    "text": "Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then remove it so it can enroll again.",
-    "source": "000000000000"
+    "text": "워커 버전 1.0.0 이상으로 업그레이드하십시오. Docker 워커의 경우 /data가 쓰기 가능하고 영구적인지 확인하십시오. 그런 다음 다시 등록할 수 있도록 이 워커를 제거하십시오.",
+    "source": "992cd9bd9c25"
   },
   "fleet.row.none": {
     "text": "없음",
@@ -9720,12 +9720,12 @@
     "source": "25e21d65cb31"
   },
   "import.apply.n": {
-    "text": "Save the {n, plural, one {# ticked service} other {# ticked services}}",
-    "source": "000000000000"
+    "text": "선택한 {n, plural, other {서비스 #개}} 저장",
+    "source": "da9d98c2a095"
   },
   "import.apply.reason": {
-    "text": "{n, plural, one {# service is not ticked: it needs a value first.} other {# services are not ticked: each needs a value first.}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {서비스 #개가 선택되지 않았습니다: 각 서비스에 먼저 값이 필요합니다.}}",
+    "source": "524f066815f4"
   },
   "import.apply.saved": {
     "text": "{n, plural, other {서비스 #개}}를 저장했습니다.",
@@ -9736,8 +9736,8 @@
     "source": "dd99b8d9426e"
   },
   "import.col.pick": {
-    "text": "Bring over",
-    "source": "000000000000"
+    "text": "가져오기",
+    "source": "47c2ce885692"
   },
   "import.col.service": {
     "text": "서비스",
@@ -9748,12 +9748,12 @@
     "source": "74a883a037bc"
   },
   "import.deploy.completed": {
-    "text": "Already deployed in this batch:\n{targets}",
-    "source": "000000000000"
+    "text": "이 배치에서 이미 배포됨:\n{targets}",
+    "source": "3d7cdf4e857b"
   },
   "import.deploy.completed_target": {
-    "text": "{slug} on {worker}",
-    "source": "000000000000"
+    "text": "{worker}의 {slug}",
+    "source": "28033f8c565c"
   },
   "import.deploy.device_id": {
     "text": "기기 ID: {id}.",
@@ -9780,8 +9780,8 @@
     "source": "095b7787da40"
   },
   "import.drafts.deploy_all_n": {
-    "text": "Deploy all {n} to {boxes, plural, one {# box} other {# boxes}}",
-    "source": "000000000000"
+    "text": "{n}개 모두 {boxes, plural, other {머신 #대}}에 배포",
+    "source": "d482f389083f"
   },
   "import.drafts.deploy_to": {
     "text": "배포 대상",
@@ -9804,8 +9804,8 @@
     "source": "afa3143bb28b"
   },
   "import.drafts.stop_html": {
-    "text": "<b>Stop the old tool on a box before you deploy there.</b> Two copies behind one connection earn as one, and a device id must not run twice.",
-    "source": "000000000000"
+    "text": "<b>머신에 배포하기 전에 해당 머신에서 기존 도구를 중지하십시오.</b> 하나의 연결 뒤에 있는 두 사본은 하나로 간주되어 수익을 얻으며, 기기 ID는 두 번 실행되면 안 됩니다.",
+    "source": "664c0e52acef"
   },
   "import.err.none": {
     "text": "파일을 추가하거나 붙여 넣으십시오.",
@@ -9888,8 +9888,8 @@
     "source": "6831616f63b9"
   },
   "import.pick": {
-    "text": "Bring over {name}",
-    "source": "000000000000"
+    "text": "{name} 가져오기",
+    "source": "7120ebe8d3aa"
   },
   "import.preview": {
     "text": "가져올 항목 확인",
@@ -11024,44 +11024,44 @@
     "source": "14303aa0c4a0"
   },
   "payouts.income.format": {
-    "text": "Format",
-    "source": "000000000000"
+    "text": "형식",
+    "source": "2f343666aaa8"
   },
   "payouts.income.format_cashpilot": {
-    "text": "CashPilot CSV (all rows)",
-    "source": "000000000000"
+    "text": "CashPilot CSV(모든 행)",
+    "source": "9c9d06871433"
   },
   "payouts.income.format_koinly_accrual": {
-    "text": "Koinly universal: earnings (accrual basis)",
-    "source": "000000000000"
+    "text": "Koinly universal: 수익(발생주의)",
+    "source": "248b1b2e59d3"
   },
   "payouts.income.format_koinly_cash": {
-    "text": "Koinly universal: payouts (cash basis)",
-    "source": "000000000000"
+    "text": "Koinly universal: 지급(현금주의)",
+    "source": "e9091960168a"
   },
   "payouts.income.koinly_left_out_open": {
-    "text": "Left out: {months} (not ended yet).",
-    "source": "000000000000"
+    "text": "제외됨: {months}(아직 끝나지 않음).",
+    "source": "2de609279a8c"
   },
   "payouts.income.koinly_left_out_purged": {
-    "text": "Left out: {months} (the {days}-day deletion can remove some of their readings).",
-    "source": "000000000000"
+    "text": "제외됨: {months}({days}일 삭제로 일부 측정값이 제거될 수 있음).",
+    "source": "959033dd93c8"
   },
   "payouts.income.koinly_window": {
-    "text": "This file holds whole UTC months, {first} to {last}.",
-    "source": "000000000000"
+    "text": "이 파일에는 {first}부터 {last}까지의 UTC 월 전체가 들어 있습니다.",
+    "source": "05b9d58275be"
   },
   "payouts.income.koinly_window_empty": {
-    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and a month is left out if the {days}-day deletion can remove one of its readings.",
-    "source": "000000000000"
+    "text": "이 범위에는 파일에 넣을 수 있는, 끝난 UTC 월 전체가 없습니다. 현재 월은 끝날 때까지 제외되며, {days}일 삭제로 측정값 중 하나가 제거될 수 있는 월도 제외됩니다.",
+    "source": "b825e2c32bf1"
   },
   "payouts.income.last_year": {
     "text": "작년",
     "source": "5822754796c6"
   },
   "payouts.income.not_tax_advice_html": {
-    "text": "This export is not tax advice. Check the rules where you file. <a href=\"https://geiserx.github.io/CashPilot/income-export/#koinly-file\" target=\"_blank\" rel=\"noopener\">How the Koinly file works</a>.",
-    "source": "000000000000"
+    "text": "이 내보내기는 세무 조언이 아닙니다. 신고하는 곳의 규정을 확인하십시오. <a href=\"https://geiserx.github.io/CashPilot/income-export/#koinly-file\" target=\"_blank\" rel=\"noopener\">Koinly 파일 작동 방식</a>.",
+    "source": "a88fa5d69269"
   },
   "payouts.income.retention": {
     "text": "오래된 수익 측정값은 삭제되었을 수 있습니다. 지난 연도는 불완전할 수 있습니다.",
@@ -11596,120 +11596,120 @@
     "source": "799ad0268d41"
   },
   "settings.about.learn": {
-    "text": "Learn more: what the update button does",
-    "source": "000000000000"
+    "text": "자세히 알아보기: 업데이트 버튼이 하는 일",
+    "source": "d806e20ba8d0"
   },
   "settings.about.learn_body_html": {
-    "text": "<p>CashPilot checks GitHub for the latest release. The button runs <code>docker compose pull &amp;&amp; docker compose up -d</code> for you, from a one-shot helper container.</p><p>It installs the newest patch of the image series your compose file pins. Moving to a newer series means editing the image tags: read <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> first, then update the UI host first and every worker after it.</p><p>An install not managed by Compose gets the manual commands instead.</p>",
-    "source": "000000000000"
+    "text": "<p>CashPilot은 GitHub에서 최신 릴리스를 확인합니다. 이 버튼은 일회성 도우미 컨테이너에서 <code>docker compose pull &amp;&amp; docker compose up -d</code>를 대신 실행합니다.</p><p>compose 파일이 고정한 이미지 시리즈의 최신 패치를 설치합니다. 더 새로운 시리즈로 옮기려면 이미지 태그를 수정해야 합니다. 먼저 <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>를 읽은 다음, UI 호스트를 먼저 업데이트하고 그 후에 모든 워커를 업데이트하십시오.</p><p>Compose로 관리되지 않는 설치에서는 대신 수동 명령이 표시됩니다.</p>",
+    "source": "6c82b6c266df"
   },
   "settings.about.sum": {
-    "text": "The version each server runs, and a button that updates it for you.",
-    "source": "000000000000"
+    "text": "각 서버가 실행하는 버전과, 업데이트를 대신 해 주는 버튼입니다.",
+    "source": "730a12526944"
   },
   "settings.about.title": {
     "text": "정보 및 업데이트",
     "source": "a8b2209e311f"
   },
   "settings.attn.title": {
-    "text": "Needs your attention",
-    "source": "000000000000"
+    "text": "확인이 필요한 항목",
+    "source": "11de928b330a"
   },
   "settings.collection.collect_now": {
     "text": "지금 수집",
     "source": "5092e5afeeb2"
   },
   "settings.collection.learn": {
-    "text": "Learn more: what gets collected, and when",
-    "source": "000000000000"
+    "text": "자세히 알아보기: 무엇을 언제 수집하는지",
+    "source": "ea1093920421"
   },
   "settings.collection.learn_body_html": {
-    "text": "<p>Only services with a built-in collector are listed. Each one reads your balance at the provider with the login you give here.</p><p>Save sends only the fields of that service. A secret you leave blank keeps its stored value.</p><p>CashPilot collects on its own, every 60 minutes unless <code>CASHPILOT_COLLECT_INTERVAL</code> says otherwise. Collect now reads every service at once, and the dashboard shows the result a moment later.</p>",
-    "source": "000000000000"
+    "text": "<p>기본 제공 수집기가 있는 서비스만 표시됩니다. 각 수집기는 여기에 입력한 로그인 정보로 제공업체의 잔액을 읽습니다.</p><p>저장은 해당 서비스의 필드만 전송합니다. 비워 둔 비밀 값은 저장된 값을 그대로 유지합니다.</p><p>CashPilot은 <code>CASHPILOT_COLLECT_INTERVAL</code>에서 달리 지정하지 않는 한 60분마다 자동으로 수집합니다. 지금 수집은 모든 서비스를 한 번에 읽으며, 잠시 후 대시보드에 결과가 표시됩니다.</p>",
+    "source": "141e9c64bb49"
   },
   "settings.collection.sum": {
-    "text": "The logins CashPilot uses to read your balance at each service. You do not have to deploy a service to track it: just add your credentials.",
-    "source": "000000000000"
+    "text": "CashPilot이 각 서비스의 잔액을 읽는 데 사용하는 로그인 정보입니다. 서비스를 추적하기 위해 배포할 필요는 없습니다. 자격 증명만 추가하면 됩니다.",
+    "source": "b25d86c9d8d2"
   },
   "settings.collection.title": {
     "text": "수익 수집",
     "source": "c5a34ca9ef29"
   },
   "settings.copied": {
-    "text": "Copied",
-    "source": "000000000000"
+    "text": "복사됨",
+    "source": "8d525e5f158b"
   },
   "settings.copy": {
-    "text": "Copy",
-    "source": "000000000000"
+    "text": "복사",
+    "source": "e21f935f11d7"
   },
   "settings.copy_failed": {
     "text": "복사할 수 없습니다. 텍스트가 선택되어 있으니 직접 복사하십시오.",
     "source": "2318331a3d5b"
   },
   "settings.earner_secrets.compose": {
-    "text": "Show it in a compose file",
-    "source": "000000000000"
+    "text": "compose 파일로 보기",
+    "source": "3e1e8d5bcb5d"
   },
   "settings.earner_secrets.howto": {
-    "text": "How to turn on file mode, and how to undo it",
-    "source": "000000000000"
+    "text": "파일 모드를 켜는 방법과 되돌리는 방법",
+    "source": "07a74ae06024"
   },
   "settings.earner_secrets.howto_lede": {
-    "text": "Do it on each box. \"Show steps\" on a row gives the same steps for that box, and ticks each one as the box reports it.",
-    "source": "000000000000"
+    "text": "각 머신에서 진행합니다. 행의 \"단계 보기\"는 해당 머신에 대한 같은 단계를 보여 주며, 머신이 보고할 때마다 각 단계에 체크 표시를 합니다.",
+    "source": "9eb39a9ba96d"
   },
   "settings.earner_secrets.step1": {
-    "text": "Add this line to the worker's environment",
-    "source": "000000000000"
+    "text": "워커 환경에 이 줄 추가",
+    "source": "57eba232d1f0"
   },
   "settings.earner_secrets.step2": {
-    "text": "Recreate the worker container",
-    "source": "000000000000"
+    "text": "워커 컨테이너 다시 생성",
+    "source": "f61f58f121fe"
   },
   "settings.earner_secrets.step3": {
-    "text": "Redeploy each earner on that box",
-    "source": "000000000000"
+    "text": "해당 머신의 각 수익 앱 재배포",
+    "source": "1739b383f8ac"
   },
   "settings.earner_secrets.step3_text": {
-    "text": "Press Redeploy on each one on the dashboard.",
-    "source": "000000000000"
+    "text": "대시보드에서 각 수익 앱의 재배포를 누르십시오.",
+    "source": "6b573202151a"
   },
   "settings.earner_secrets.sum_html": {
-    "text": "<b>File mode:</b> each earner reads its passwords from a file.<br><b>Container settings:</b> the passwords sit in Docker, where anyone with Docker access can read them.",
-    "source": "000000000000"
+    "text": "<b>파일 모드:</b> 각 수익 앱이 파일에서 비밀번호를 읽습니다.<br><b>컨테이너 설정:</b> 비밀번호가 Docker에 저장되며, Docker 접근 권한이 있는 사람은 누구나 읽을 수 있습니다.",
+    "source": "064dc21f8576"
   },
   "settings.earner_secrets.title": {
     "text": "머신별 수익 앱 자격 증명",
     "source": "19ab1e31b117"
   },
   "settings.earner_secrets.undo_html": {
-    "text": "<b>To undo:</b> remove the line, then do steps 2 and 3 again. The passwords go back into the container settings.",
-    "source": "000000000000"
+    "text": "<b>되돌리려면:</b> 해당 줄을 제거한 다음 2단계와 3단계를 다시 수행하십시오. 비밀번호가 컨테이너 설정으로 돌아갑니다.",
+    "source": "ae02b1357053"
   },
   "settings.earner_secrets.what": {
-    "text": "What file mode protects against, and what it does not",
-    "source": "000000000000"
+    "text": "파일 모드가 막는 것과 막지 못하는 것",
+    "source": "61d12c61993a"
   },
   "settings.earner_secrets.what_body_html": {
-    "text": "<p><code>docker inspect</code>, a backup of Docker's folder and any tool with the Docker socket show the container settings in plain text. File mode takes the passwords out of them.</p><p>Root on that box can still read the file. File mode is not a wall against root.</p><p>It does not cover custom services. The <a href=\"https://geiserx.github.io/CashPilot/earner-secrets/\" target=\"_blank\" rel=\"noopener noreferrer\">guide</a> lists which earners it covers.</p>",
-    "source": "000000000000"
+    "text": "<p><code>docker inspect</code>, Docker 폴더의 백업, Docker 소켓에 접근하는 모든 도구는 컨테이너 설정을 평문으로 보여 줍니다. 파일 모드는 컨테이너 설정에서 비밀번호를 빼냅니다.</p><p>해당 머신의 root는 여전히 파일을 읽을 수 있습니다. 파일 모드는 root를 막는 벽이 아닙니다.</p><p>사용자 지정 서비스에는 적용되지 않습니다. 어떤 수익 앱에 적용되는지는 <a href=\"https://geiserx.github.io/CashPilot/earner-secrets/\" target=\"_blank\" rel=\"noopener noreferrer\">가이드</a>에 나와 있습니다.</p>",
+    "source": "1b141944c214"
   },
   "settings.env.learn": {
-    "text": "Learn more: which settings can never change while CashPilot runs",
-    "source": "000000000000"
+    "text": "자세히 알아보기: CashPilot 실행 중에는 절대 변경할 수 없는 설정",
+    "source": "d770cc7e8a7c"
   },
   "settings.env.learn_body_html": {
-    "text": "<p>A setting passed with Docker <code>-e</code> shows locked. Three settings cannot change at runtime at all:</p><ul><li>The session key signs the logins already in use.</li><li>The data directory is where the open database lives.</li><li>The fleet key is what enrolled workers already hold.</li></ul>",
-    "source": "000000000000"
+    "text": "<p>Docker <code>-e</code>로 전달된 설정은 잠김으로 표시됩니다. 다음 세 가지 설정은 실행 중에 전혀 변경할 수 없습니다.</p><ul><li>세션 키는 이미 사용 중인 로그인에 서명합니다.</li><li>데이터 디렉터리는 열려 있는 데이터베이스가 있는 곳입니다.</li><li>플릿 키는 등록된 워커가 이미 보유하고 있는 키입니다.</li></ul>",
+    "source": "6193411da00a"
   },
   "settings.env.store": {
-    "text": "Store a value that does not take effect",
-    "source": "000000000000"
+    "text": "적용되지 않는 값 저장",
+    "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Settings CashPilot reads once, when it starts. To change one, set it in your compose file or Unraid template, then restart.",
-    "source": "000000000000"
+    "text": "CashPilot이 시작할 때 한 번 읽는 설정입니다. 변경하려면 compose 파일이나 Unraid 템플릿에서 설정한 다음 다시 시작하십시오.",
+    "source": "f2f1a2c8edea"
   },
   "settings.env.title": {
     "text": "환경",
@@ -11720,8 +11720,8 @@
     "source": "74a883a037bc"
   },
   "settings.health.sum": {
-    "text": "How long each saved login should keep working. The values are never shown here.",
-    "source": "000000000000"
+    "text": "저장된 각 로그인 정보가 얼마나 더 작동해야 하는지 보여 줍니다. 값은 여기에 절대 표시되지 않습니다.",
+    "source": "c7a67f8e70ff"
   },
   "settings.health.title": {
     "text": "자격 증명 헬스",
@@ -11736,100 +11736,100 @@
     "source": "f7917eced9c2"
   },
   "settings.identities.learn": {
-    "text": "Learn more: why ids are kept, and who can see them",
-    "source": "000000000000"
+    "text": "자세히 알아보기: ID를 보관하는 이유와 볼 수 있는 사람",
+    "source": "5aa6c4765a82"
   },
   "settings.identities.learn_body_html": {
-    "text": "<p>An id stays here after you remove its service. Use it to find the device at the provider, or to give a new box the same id.</p><ul><li>Every Show and Copy is written to the audit log.</li><li>Passwords, keys and wallet seeds are never kept here.</li><li>Change gives a box a new id. Add an id keeps an id that CashPilot did not deploy with.</li><li>Download all asks for your password, because the file holds every id in full.</li></ul>",
-    "source": "000000000000"
+    "text": "<p>서비스를 제거한 후에도 ID는 여기에 남습니다. 제공업체에서 기기를 찾거나 새 머신에 같은 ID를 부여할 때 사용합니다.</p><ul><li>모든 보기 및 복사 작업은 감사 로그에 기록됩니다.</li><li>비밀번호, 키, 지갑 시드 문구는 여기에 절대 보관되지 않습니다.</li><li>변경은 머신에 새 ID를 부여합니다. ID 추가는 CashPilot이 배포에 사용하지 않은 ID를 보관합니다.</li><li>모두 다운로드는 파일에 모든 ID가 전부 들어 있으므로 비밀번호를 요구합니다.</li></ul>",
+    "source": "a5cc221bda51"
   },
   "settings.identities.sum": {
-    "text": "The device id each service was deployed with, per box. A value stays hidden until you show or copy it.",
-    "source": "000000000000"
+    "text": "머신별로 각 서비스가 배포될 때 사용된 기기 ID입니다. 값은 보기 또는 복사하기 전까지 숨겨져 있습니다.",
+    "source": "f501f693cad8"
   },
   "settings.identities.title": {
     "text": "기기 ID",
     "source": "50f9180d8fbd"
   },
   "settings.import.files_cf_html": {
-    "text": "<code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/cashfactory/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
-    "source": "000000000000"
+    "text": "<code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/cashfactory/\" target=\"_blank\" rel=\"noopener noreferrer\">가이드</a>",
+    "source": "f7502b777fe6"
   },
   "settings.import.files_help": {
-    "text": "Which files to add, and the guide for each tool",
-    "source": "000000000000"
+    "text": "추가할 파일과 도구별 가이드",
+    "source": "b7590827e544"
   },
   "settings.import.files_ii_html": {
-    "text": "<code>properties.conf</code>, plus <code>earnapp.txt</code> and <code>proxyrack.txt</code> if you have them, so your linked devices come over. <a href=\"https://geiserx.github.io/CashPilot/migrate/internetincome/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
-    "source": "000000000000"
+    "text": "<code>properties.conf</code>와, 있다면 <code>earnapp.txt</code> 및 <code>proxyrack.txt</code>도 추가하면 연결된 기기도 함께 옮겨집니다. <a href=\"https://geiserx.github.io/CashPilot/migrate/internetincome/\" target=\"_blank\" rel=\"noopener noreferrer\">가이드</a>",
+    "source": "17bd2280f4b5"
   },
   "settings.import.files_limit": {
-    "text": "(up to 4, 64 KiB in total)",
-    "source": "000000000000"
+    "text": "(최대 4개, 합계 64 KiB)",
+    "source": "9c638211faac"
   },
   "settings.import.files_m4b_html": {
-    "text": "<code>config/user-config.json</code>, or its <code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/money4band/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
-    "source": "000000000000"
+    "text": "<code>config/user-config.json</code> 또는 해당 <code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/money4band/\" target=\"_blank\" rel=\"noopener noreferrer\">가이드</a>",
+    "source": "92bf0eba2bc1"
   },
   "settings.import.learn": {
-    "text": "Learn more: what happens to your files",
-    "source": "000000000000"
+    "text": "자세히 알아보기: 파일 처리 방식",
+    "source": "1225bc58150a"
   },
   "settings.import.learn_body_html": {
-    "text": "<p>Nothing in the files is run or fetched. CashPilot does not keep the files.</p><p>Saved imports stay here, encrypted, so you can deploy them to more boxes later.</p>",
-    "source": "000000000000"
+    "text": "<p>파일의 어떤 내용도 실행되거나 가져와지지 않습니다. CashPilot은 파일을 보관하지 않습니다.</p><p>저장된 가져오기 항목은 암호화되어 여기에 남으므로, 나중에 더 많은 머신에 배포할 수 있습니다.</p>",
+    "source": "96e09a8fe881"
   },
   "settings.import.paste": {
-    "text": "Or paste one file instead",
-    "source": "000000000000"
+    "text": "또는 파일 하나를 붙여넣기",
+    "source": "c2f729771c95"
   },
   "settings.import.step1": {
-    "text": "Add your old config",
-    "source": "000000000000"
+    "text": "이전 설정 추가",
+    "source": "0ad99e97623f"
   },
   "settings.import.step2": {
-    "text": "Pick what comes over",
-    "source": "000000000000"
+    "text": "가져올 항목 선택",
+    "source": "7cab1bba9efe"
   },
   "settings.import.step2_wait": {
-    "text": "Check your files first. Then this step lists each service CashPilot can bring over.",
-    "source": "000000000000"
+    "text": "먼저 파일을 확인하십시오. 그러면 이 단계에 CashPilot이 가져올 수 있는 각 서비스가 표시됩니다.",
+    "source": "a4a75073f3ca"
   },
   "settings.import.step3": {
-    "text": "Deploy it",
-    "source": "000000000000"
+    "text": "배포",
+    "source": "84e21996e8ac"
   },
   "settings.import.steps_aria": {
-    "text": "Import steps",
-    "source": "000000000000"
+    "text": "가져오기 단계",
+    "source": "d2b93e0000ef"
   },
   "settings.import.sum": {
-    "text": "Bring your services over from money4band, CashFactory or InternetIncome. CashPilot shows what it found before it saves anything.",
-    "source": "000000000000"
+    "text": "money4band, CashFactory 또는 InternetIncome에서 서비스를 가져옵니다. CashPilot은 무엇이든 저장하기 전에 찾은 내용을 보여 줍니다.",
+    "source": "3bcadbc4469c"
   },
   "settings.index.aria": {
     "text": "설정 섹션",
     "source": "e26d51d36781"
   },
   "settings.index.earner_secrets": {
-    "text": "Earner credentials",
-    "source": "000000000000"
+    "text": "수익 앱 자격 증명",
+    "source": "8d110fb45825"
   },
   "settings.index.group.devices": {
-    "text": "Devices and backups",
-    "source": "000000000000"
+    "text": "기기 및 백업",
+    "source": "af8c1673a901"
   },
   "settings.index.group.earnings": {
-    "text": "Earnings",
-    "source": "000000000000"
+    "text": "수익",
+    "source": "81920761dd55"
   },
   "settings.index.group.security": {
-    "text": "Security",
-    "source": "000000000000"
+    "text": "보안",
+    "source": "8f6fb4eb7f42"
   },
   "settings.index.group.system": {
-    "text": "System",
-    "source": "000000000000"
+    "text": "시스템",
+    "source": "6725e7bbcd28"
   },
   "settings.index.import": {
     "text": "다른 도구에서 가져오기",
@@ -11844,12 +11844,12 @@
     "source": "ac20a57bfde0"
   },
   "settings.key.learn": {
-    "text": "Learn more: why the key's place matters",
-    "source": "000000000000"
+    "text": "자세히 알아보기: 키 위치가 중요한 이유",
+    "source": "88e343595c8c"
   },
   "settings.key.learn_body_html": {
-    "text": "<p>On a default install the key sits in the data folder, next to the database it decrypts. Anyone with a copy of that folder can read your credentials.</p><p>Keep the key outside the folder, and a copy of the folder alone is no longer enough. <a href=\"https://geiserx.github.io/CashPilot/encryption-key/\" target=\"_blank\" rel=\"noopener noreferrer\">Read the guide</a>.</p>",
-    "source": "000000000000"
+    "text": "<p>기본 설치에서는 키가 데이터 폴더 안, 키로 복호화하는 데이터베이스 바로 옆에 있습니다. 이 폴더의 사본을 가진 사람은 누구나 자격 증명을 읽을 수 있습니다.</p><p>키를 폴더 밖에 보관하면 폴더 사본만으로는 더 이상 충분하지 않습니다. <a href=\"https://geiserx.github.io/CashPilot/encryption-key/\" target=\"_blank\" rel=\"noopener noreferrer\">가이드 읽기</a>.</p>",
+    "source": "3738daf137cf"
   },
   "settings.key.reveal": {
     "text": "키 표시",
@@ -11880,8 +11880,8 @@
     "source": "2fff7668adc1"
   },
   "settings.key.sum": {
-    "text": "One key decrypts every credential CashPilot stores.",
-    "source": "000000000000"
+    "text": "키 하나로 CashPilot이 저장하는 모든 자격 증명을 복호화합니다.",
+    "source": "1e10389dc6c8"
   },
   "settings.key.title": {
     "text": "자격 증명 암호화 키",
@@ -11896,236 +11896,236 @@
     "source": "47d2a515ef2f"
   },
   "settings.notify.badge_for": {
-    "text": "{kind} on the bell number",
-    "source": "000000000000"
+    "text": "벨 숫자에 {kind} 포함",
+    "source": "536de4786cc0"
   },
   "settings.notify.channels": {
-    "text": "Pushes go to: {list}.",
-    "source": "000000000000"
+    "text": "푸시 전송 대상: {list}.",
+    "source": "551ed605ced8"
   },
   "settings.notify.channels_how": {
-    "text": "How to set up a channel",
-    "source": "000000000000"
+    "text": "채널 설정 방법",
+    "source": "a0d5a98925d0"
   },
   "settings.notify.col_badge": {
-    "text": "Bell number",
-    "source": "000000000000"
+    "text": "벨 숫자",
+    "source": "787bb790194f"
   },
   "settings.notify.col_kind": {
-    "text": "Kind, with an example",
-    "source": "000000000000"
+    "text": "종류 및 예시",
+    "source": "82611b52ccb4"
   },
   "settings.notify.col_push": {
-    "text": "Push",
-    "source": "000000000000"
+    "text": "푸시",
+    "source": "731ce7ed8089"
   },
   "settings.notify.custom": {
-    "text": "Custom",
-    "source": "000000000000"
+    "text": "사용자 지정",
+    "source": "494ca78f7374"
   },
   "settings.notify.dashboard": {
-    "text": "Dashboard",
-    "source": "000000000000"
+    "text": "대시보드",
+    "source": "67b696468610"
   },
   "settings.notify.desc": {
-    "text": "Choose what interrupts you: the number on the bell and the pushes to your phone. The bell list and the Dashboard always show every problem. These choices apply to everyone who uses this CashPilot.",
-    "source": "000000000000"
+    "text": "무엇이 방해할지 선택하십시오: 벨의 숫자와 휴대폰으로 보내는 푸시입니다. 벨 목록과 대시보드에는 항상 모든 문제가 표시됩니다. 이 선택은 이 CashPilot을 사용하는 모든 사람에게 적용됩니다.",
+    "source": "db5920777918"
   },
   "settings.notify.ex.activity": {
-    "text": "An earner sent mail or probed your network",
-    "source": "000000000000"
+    "text": "수익 앱이 메일을 보냈거나 네트워크를 탐색했습니다",
+    "source": "c16f0d00b13f"
   },
   "settings.notify.ex.collection": {
-    "text": "A login expired, so a balance stopped updating",
-    "source": "000000000000"
+    "text": "로그인이 만료되어 잔액 업데이트가 멈췄습니다",
+    "source": "2eee5cbc88ad"
   },
   "settings.notify.ex.fleet": {
-    "text": "An earner stopped, or a box lost Docker",
-    "source": "000000000000"
+    "text": "수익 앱이 중지되었거나 머신에서 Docker를 사용할 수 없게 되었습니다",
+    "source": "4a0b782bc289"
   },
   "settings.notify.ex.payouts": {
-    "text": "A balance dropped: was this a payout?",
-    "source": "000000000000"
+    "text": "잔액이 줄었습니다: 지급이었습니까?",
+    "source": "c09f4a617653"
   },
   "settings.notify.ex.reminders": {
-    "text": "Claim within 3 days, or the balance is lost",
-    "source": "000000000000"
+    "text": "3일 이내에 수령하지 않으면 잔액이 사라집니다",
+    "source": "95b5bd948720"
   },
   "settings.notify.ex.slowed": {
-    "text": "A balance has not moved for 2 days",
-    "source": "000000000000"
+    "text": "잔액이 2일 동안 변동이 없습니다",
+    "source": "7c27dd6e941e"
   },
   "settings.notify.kind.activity": {
-    "text": "Activity alerts (owner only)",
-    "source": "000000000000"
+    "text": "활동 알림(소유자 전용)",
+    "source": "c4d844a8f04d"
   },
   "settings.notify.kind.collection": {
-    "text": "Collection problems",
-    "source": "000000000000"
+    "text": "수집 문제",
+    "source": "d3c0e482a524"
   },
   "settings.notify.kind.fleet": {
-    "text": "Earners and boxes",
-    "source": "000000000000"
+    "text": "수익 앱 및 머신",
+    "source": "923c947267db"
   },
   "settings.notify.kind.payouts": {
-    "text": "Payout questions",
-    "source": "000000000000"
+    "text": "지급 관련 질문",
+    "source": "34a1399982f1"
   },
   "settings.notify.kind.reminders": {
-    "text": "Money waiting reminders",
-    "source": "000000000000"
+    "text": "대기 중인 금액 리마인더",
+    "source": "27ef90981150"
   },
   "settings.notify.kind.slowed": {
-    "text": "Earning slowed",
-    "source": "000000000000"
+    "text": "수익 둔화",
+    "source": "c6fcc1b0f13a"
   },
   "settings.notify.let": {
-    "text": "During quiet hours, still push:",
-    "source": "000000000000"
+    "text": "방해 금지 시간에도 푸시할 항목:",
+    "source": "b50e5a3f536d"
   },
   "settings.notify.let.alerts": {
-    "text": "Every alert. Only reminders wait.",
-    "source": "000000000000"
+    "text": "모든 알림. 리마인더만 대기합니다.",
+    "source": "ea48d968412c"
   },
   "settings.notify.let.none": {
-    "text": "Nothing",
-    "source": "000000000000"
+    "text": "없음",
+    "source": "67e1bca0889b"
   },
   "settings.notify.let.urgent": {
-    "text": "Urgent problems only",
-    "source": "000000000000"
+    "text": "긴급한 문제만",
+    "source": "ca441c75489a"
   },
   "settings.notify.load_failed": {
-    "text": "Could not load the notification settings: {error}",
-    "source": "000000000000"
+    "text": "알림 설정을 불러올 수 없습니다: {error}",
+    "source": "ad9ac8a166f5"
   },
   "settings.notify.muted": {
-    "text": "Muted reminders",
-    "source": "000000000000"
+    "text": "음소거된 리마인더",
+    "source": "d4d1c4c79e45"
   },
   "settings.notify.muted_desc": {
-    "text": "A muted reminder leaves Money waiting and sends no push. Unmute works at once, without Save.",
-    "source": "000000000000"
+    "text": "음소거된 리마인더는 대기 중인 금액에서 빠지며 푸시를 보내지 않습니다. 음소거 해제는 저장하지 않아도 즉시 적용됩니다.",
+    "source": "84ca99561a1c"
   },
   "settings.notify.muted_none": {
-    "text": "No reminder is muted.",
-    "source": "000000000000"
+    "text": "음소거된 리마인더가 없습니다.",
+    "source": "26d1024a2795"
   },
   "settings.notify.no_channel": {
-    "text": "No channel is set up, so no push leaves CashPilot. The bell is the only place alerts show.",
-    "source": "000000000000"
+    "text": "설정된 채널이 없으므로 CashPilot에서 푸시가 전송되지 않습니다. 알림은 벨에만 표시됩니다.",
+    "source": "76b73f2461c0"
   },
   "settings.notify.preset.everything": {
-    "text": "Everything",
-    "source": "000000000000"
+    "text": "모두",
+    "source": "75304cf77db0"
   },
   "settings.notify.preset.everything_desc": {
-    "text": "Every alert and every reminder. CashPilot starts like this.",
-    "source": "000000000000"
+    "text": "모든 알림과 모든 리마인더. CashPilot은 처음에 이 설정으로 시작합니다.",
+    "source": "ff7ef3aec387"
   },
   "settings.notify.preset.money": {
-    "text": "Only money",
-    "source": "000000000000"
+    "text": "돈 관련만",
+    "source": "5f3bb7871b7e"
   },
   "settings.notify.preset.money_desc": {
-    "text": "Money waiting reminders and payout questions.",
-    "source": "000000000000"
+    "text": "대기 중인 금액 리마인더와 지급 관련 질문.",
+    "source": "8f3417929f9b"
   },
   "settings.notify.preset.nothing": {
-    "text": "Nothing",
-    "source": "000000000000"
+    "text": "없음",
+    "source": "67e1bca0889b"
   },
   "settings.notify.preset.nothing_desc": {
-    "text": "No number on the bell and no pushes. You check the Dashboard.",
-    "source": "000000000000"
+    "text": "벨에 숫자가 표시되지 않고 푸시도 보내지 않습니다. 대시보드에서 직접 확인합니다.",
+    "source": "af1ed103d217"
   },
   "settings.notify.preset.problems": {
-    "text": "Only problems",
-    "source": "000000000000"
+    "text": "문제만",
+    "source": "0b880deb5843"
   },
   "settings.notify.preset.problems_desc": {
-    "text": "Things that stop working: logins, earners, boxes.",
-    "source": "000000000000"
+    "text": "작동을 멈춘 것: 로그인, 수익 앱, 머신.",
+    "source": "6c523f7fcfdb"
   },
   "settings.notify.preset_hint": {
-    "text": "A preset ticks the boxes below. Nothing changes until you save.",
-    "source": "000000000000"
+    "text": "프리셋은 아래 확인란을 체크합니다. 저장하기 전에는 아무것도 바뀌지 않습니다.",
+    "source": "2af76afe1f86"
   },
   "settings.notify.push_for": {
-    "text": "Push {kind}",
-    "source": "000000000000"
+    "text": "{kind} 푸시",
+    "source": "5a575b69329b"
   },
   "settings.notify.quiet": {
-    "text": "Quiet hours",
-    "source": "000000000000"
+    "text": "방해 금지 시간",
+    "source": "bf0671dd69c6"
   },
   "settings.notify.quiet_days": {
-    "text": "Quiet days",
-    "source": "000000000000"
+    "text": "방해 금지 요일",
+    "source": "eba5ab186153"
   },
   "settings.notify.quiet_end": {
-    "text": "Quiet hours end",
-    "source": "000000000000"
+    "text": "방해 금지 시간 종료",
+    "source": "7089ffb2855e"
   },
   "settings.notify.quiet_from": {
-    "text": "from",
-    "source": "000000000000"
+    "text": "시작",
+    "source": "75857a458999"
   },
   "settings.notify.quiet_hint": {
-    "text": "A day means the quiet time that starts on it. Times are in {tz}.",
-    "source": "000000000000"
+    "text": "요일은 그날 시작하는 방해 금지 시간을 뜻합니다. 시간은 {tz} 기준입니다.",
+    "source": "7480b6d181e9"
   },
   "settings.notify.quiet_not_now": {
-    "text": "It is not quiet now.",
-    "source": "000000000000"
+    "text": "지금은 방해 금지 시간이 아닙니다.",
+    "source": "dfb21e436b49"
   },
   "settings.notify.quiet_now": {
-    "text": "It is quiet now.",
-    "source": "000000000000"
+    "text": "지금은 방해 금지 시간입니다.",
+    "source": "2c27a074b6a2"
   },
   "settings.notify.quiet_on": {
-    "text": "Quiet hours on",
-    "source": "000000000000"
+    "text": "방해 금지 시간 사용",
+    "source": "f99bb7d201bc"
   },
   "settings.notify.quiet_start": {
-    "text": "Quiet hours start",
-    "source": "000000000000"
+    "text": "방해 금지 시간 시작",
+    "source": "4f421f3d82b9"
   },
   "settings.notify.quiet_to": {
-    "text": "to",
-    "source": "000000000000"
+    "text": "종료",
+    "source": "663ea1bfffe5"
   },
   "settings.notify.save": {
-    "text": "Save notifications",
-    "source": "000000000000"
+    "text": "알림 설정 저장",
+    "source": "0d89e5b3af7f"
   },
   "settings.notify.save_failed": {
-    "text": "Could not save: {error}",
-    "source": "000000000000"
+    "text": "저장할 수 없습니다: {error}",
+    "source": "71a471a7b15e"
   },
   "settings.notify.saved": {
-    "text": "Saved at {time}. In effect now.",
-    "source": "000000000000"
+    "text": "{time}에 저장했습니다. 지금 적용됩니다.",
+    "source": "e27abfcdf60f"
   },
   "settings.notify.start_from": {
-    "text": "Start from",
-    "source": "000000000000"
+    "text": "시작 프리셋",
+    "source": "eb3f51dc8726"
   },
   "settings.notify.title": {
-    "text": "Notifications",
-    "source": "000000000000"
+    "text": "알림",
+    "source": "788011833a5a"
   },
   "settings.notify.unsaved": {
-    "text": "Not saved yet.",
-    "source": "000000000000"
+    "text": "아직 저장하지 않았습니다.",
+    "source": "5a117c7b4e6c"
   },
   "settings.notify.urgent_means": {
-    "text": "Urgent means a login the provider refused, a disabled account, a stopped or missing earner, a box that is offline or lost Docker, or a copy that lost its proxy. Reminders go out when quiet hours end. Any other alert held back in quiet hours is not sent later, but the bell still lists it.",
-    "source": "000000000000"
+    "text": "긴급이란 제공업체가 거부한 로그인, 비활성화된 계정, 중지되었거나 없어진 수익 앱, 오프라인이거나 Docker를 잃은 머신, 또는 프록시를 잃은 사본을 뜻합니다. 리마인더는 방해 금지 시간이 끝나면 발송됩니다. 방해 금지 시간 동안 보류된 그 밖의 알림은 나중에 보내지 않지만, 벨 목록에는 계속 표시됩니다.",
+    "source": "cbcbed802090"
   },
   "settings.notify.what": {
-    "text": "What to tell me about",
-    "source": "000000000000"
+    "text": "알림 받을 항목",
+    "source": "c3df4d2a67e7"
   },
   "settings.restore.check": {
     "text": "파일 확인",
@@ -12136,28 +12136,28 @@
     "source": "af754deecdae"
   },
   "settings.restore.idx": {
-    "text": "From a .cpbackup file",
-    "source": "000000000000"
+    "text": ".cpbackup 파일에서",
+    "source": "35b437dee28c"
   },
   "settings.restore.learn": {
-    "text": "Learn more: how to replace a running identity",
-    "source": "000000000000"
+    "text": "자세히 알아보기: 실행 중인 신원을 교체하는 방법",
+    "source": "1ef48d85d7ae"
   },
   "settings.restore.learn_body_html": {
-    "text": "<p>The file must be made with a passphrase. The box you pick must not run the service already.</p><p><b>To replace a running identity:</b> download its backup first. Then remove the service from that box on the dashboard, and say yes when it asks to delete its data. Then restore here.</p><p>Files sealed to a key, Storj and Sia use the <a href=\"https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line\" target=\"_blank\" rel=\"noopener noreferrer\">command line steps</a>.</p>",
-    "source": "000000000000"
+    "text": "<p>파일은 암호 문구를 사용해 만든 것이어야 합니다. 선택한 머신에서 해당 서비스가 이미 실행 중이면 안 됩니다.</p><p><b>실행 중인 신원을 교체하려면:</b> 먼저 해당 백업을 다운로드하십시오. 그런 다음 대시보드에서 그 머신의 서비스를 제거하고, 데이터를 삭제할지 물으면 예를 선택하십시오. 그런 다음 여기에서 복원하십시오.</p><p>키로 봉인된 파일, Storj와 Sia는 <a href=\"https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line\" target=\"_blank\" rel=\"noopener noreferrer\">명령줄 절차</a>를 사용합니다.</p>",
+    "source": "938f682faa68"
   },
   "settings.restore.sum_html": {
-    "text": "Put a Mysterium, ProxyBase or Anyone identity back from a <code>.cpbackup</code> file. It only makes a new container. It never writes over a running one.",
-    "source": "000000000000"
+    "text": "<code>.cpbackup</code> 파일에서 Mysterium, ProxyBase 또는 Anyone 신원을 되돌립니다. 새 컨테이너만 만듭니다. 실행 중인 컨테이너를 덮어쓰지 않습니다.",
+    "source": "f92edc086b4d"
   },
   "settings.restore.title": {
     "text": "백업에서 복원",
     "source": "3e44e67b6a4e"
   },
   "settings.sections": {
-    "text": "Sections",
-    "source": "000000000000"
+    "text": "섹션",
+    "source": "9bae918add9a"
   },
   "settings.title": {
     "text": "설정 - CashPilot",
@@ -12556,8 +12556,8 @@
     "source": "a02ea20417c4"
   },
   "worker.proxied_copy_ack_account_risk": {
-    "text": "{slug}의 약관은 프록시나 VPN을 금지하며 해당 계정을 정지할 수 있습니다. 먼저 소유자가 이를 인지했음을 확인해야 합니다. 이 워커보다 오래된 대시보드는 이 확인을 요청할 수 없습니다. 대시보드를 업데이트한 다음 그곳에서 체크하십시오.",
-    "source": "3866ed50b9a0"
+    "text": "{slug}의 약관은 프록시나 VPN을 제한하거나 금지하며 해당 계정을 정지할 수 있습니다. 먼저 소유자가 이를 인지했음을 확인해야 합니다. 이 워커보다 오래된 대시보드는 이 확인을 요청할 수 없습니다. 대시보드를 업데이트한 다음 그곳에서 체크하십시오.",
+    "source": "1e8d9c098696"
   },
   "worker.proxied_copy_ack_caps": {
     "text": "프록시 사본은 소유자가 인지했음을 확인한 경우에만 {caps}을(를) 보유합니다",

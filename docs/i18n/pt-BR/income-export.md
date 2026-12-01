@@ -1,11 +1,19 @@
 ---
-source_hash: 778b8be0db67
+source_hash: cf77aa2d2ca9
 ---
 # Exportação de renda para impostos { #income-export-for-taxes }
 
-Abra **Payouts** (Pagamentos), encontre **Income for taxes** (Renda para impostos) e selecione um intervalo de datas e uma moeda. **This year** (Este ano) vai até hoje, e **Last year** (Ano passado) cobre o ano-calendário anterior. Deixe as datas em branco para exportar o histórico disponível até hoje. O CashPilot usa datas em UTC e inclui as duas pontas do intervalo.
+Abra **Payouts** (Pagamentos), encontre **Income for taxes** (Renda para impostos) e selecione um intervalo de datas, uma moeda e um formato. **This year** (Este ano) vai até hoje, e **Last year** (Ano passado) cobre o ano-calendário anterior. Deixe as datas em branco para exportar o histórico disponível até hoje. O CashPilot usa datas em UTC e inclui as duas pontas do intervalo.
 
-O CashPilot apaga as leituras de ganhos 400 dias depois de registrá-las. O CSV usa o histórico que resta, então um ano passado pode conter só parte da renda ganha ou acumulada dele.
+**Format** (Formato) tem três opções:
+
+- **CashPilot CSV (all rows).** (CSV do CashPilot, todas as linhas) Todas as linhas earned, accrued e payout, com as colunas abaixo.
+- **Koinly universal: payouts (cash basis).** (Koinly universal: pagamentos, regime de caixa) Um arquivo que o Koinly importa como está. Ele tem uma linha por pagamento confirmado. Veja [Arquivo do Koinly](#koinly-file).
+- **Koinly universal: earnings (accrual basis).** (Koinly universal: ganhos, regime de competência) O mesmo formato do Koinly, com a renda ganha e acumulada somada por mês UTC encerrado.
+
+Esta exportação não é aconselhamento tributário. Ela registra o que o CashPilot viu. As regras tributárias do lugar onde você declara decidem o que você deve declarar e quando.
+
+O CashPilot apaga as leituras de ganhos 400 dias depois de registrá-las. Ele mantém a última leitura mais antiga de cada serviço, para poder medir o próximo aumento. O CSV usa o histórico que resta, então um ano passado pode conter só parte da renda ganha ou acumulada dele.
 
 ## O lembrete anual { #the-yearly-reminder }
 
@@ -63,6 +71,52 @@ O Frankfurter lista estas moedas para a exportação. [Moedas suportadas](https:
 
 Escolha USD se a sua moeda estiver fora dessa lista ou se o Frankfurter estiver indisponível.
 
+## Arquivo do Koinly { #koinly-file }
+
+Os dois formatos do Koinly usam o template Universal do Koinly. O Koinly lê as colunas pelo nome. [Template Universal do Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
+
+```csv
+Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
+```
+
+O exemplo usa valores inventados.
+
+| Coluna | O que o CashPilot escreve |
+|---|---|
+| Date | Horário em UTC no formato YYYY-MM-DD HH:mm:ss. Um pagamento mantém o horário registrado. Um pagamento que você informou manualmente fica com 12:00:00. Uma linha mensal de ganhos usa o último dia do mês dela às 00:00:00. |
+| Sent Amount, Sent Currency | Em branco. A renda é um depósito, então só o lado Received é preenchido. |
+| Received Amount, Received Currency | O valor e a moeda conforme registrada pelo CashPilot. |
+| Fee Amount, Fee Currency | Em branco. O CashPilot não registra taxas. |
+| Net Worth Amount, Net Worth Currency | O valor na moeda que você selecionou. Se essa cotação estiver faltando, o valor fica em USD. Os dois ficam em branco quando a moeda não tinha preço, e então o Koinly usa o próprio preço. Uma linha mensal só tem valor quando todas as leituras dela têm valor na mesma moeda. |
+| Tag | mining para serviços de mineração, reward para serviços DePIN e other income para serviços de largura de banda, armazenamento e computação. O Koinly conta os três como renda. |
+| Description | CashPilot, o ID do serviço e o método de pagamento ou o mês que a linha cobre, do primeiro ao último dia dele. |
+| TxHash | Em branco. O CashPilot não registra hashes de transação. |
+
+O Koinly cobra um relatório fiscal pelo número de transações em um ano fiscal: até 100, 1.000, 3.000 ou 10.000. [Planos fiscais do Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) As leituras de ganhos chegam cerca de uma vez por dia para cada serviço, então uma linha por leitura leva 10 serviços a cerca de 3.650 linhas por ano. Por isso, o arquivo de competência tem uma linha para cada mês, serviço, moeda e tipo: cerca de 120 linhas por ano para 10 serviços. Cada leitura recebe o valor do próprio dia antes de o CashPilot somá-la ao mês. Quando todas as leituras têm valor, o valor total do mês é, portanto, o mesmo do CSV do CashPilot. O custo é a data: o Koinly vê as moedas chegarem no último dia do mês. Use o CSV do CashPilot se você precisa declarar cada recebimento no próprio dia.
+
+O arquivo de competência contém apenas meses UTC inteiros e encerrados, então uma linha mensal normalmente continua igual depois que você a importa:
+
+- O intervalo se ajusta aos limites dos meses. O início recua para o dia 1º do mês dele, e o fim avança para o último dia do mês dele.
+- O mês atual fica de fora até terminar, porque a leitura de hoje ainda muda. Exporte de novo depois que o mês terminar para incluí-lo.
+- Um mês também fica de fora se a exclusão de 400 dias puder remover uma das leituras dele. **Income for taxes** (Renda para impostos) mostra quais meses o arquivo contém antes de você baixá-lo.
+- Uma exportação posterior repete a data, a moeda e o valor de cada linha, então o Koinly a ignora como duplicata. [Detecção de duplicatas do Koinly](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) Um Net Worth em branco pode receber um valor mais tarde, quando o CashPilot preenche um preço que faltava. O Koinly mantém a linha que você importou primeiro.
+- Um mês encerrado ainda pode mudar. Quando você pareia o CashPilot Desktop, ele envia leituras anteriores, e o CashPilot pode preencher um preço que faltava mais tarde. Depois de parear um cliente, ou quando o total de um mês for diferente do Koinly, baixe primeiro a nova exportação e confirme que ela ainda contém esse mês (meses mais antigos que o período de retenção ficam de fora). Depois, exclua permanentemente as linhas do CashPilot desse mês no Koinly antes de importar o novo arquivo. Uma exclusão normal só risca a linha. O Koinly então ignora a mesma linha do novo arquivo como duplicata, e essa renda fica faltando. [Koinly: excluir e excluir permanentemente transações](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+
+Se o intervalo não contém nenhum mês encerrado, o CashPilot recusa a exportação e diz o motivo.
+
+O arquivo de caixa tem uma linha para cada pagamento confirmado. Os pagamentos costumam ser bem menos numerosos que as leituras, então o regime de caixa mantém o número de transações o mais baixo possível. Use-o se a sua declaração permitir.
+
+Se você excluir um pagamento que já importou e depois adicioná-lo de novo, mantenha ou restaure a linha original no Koinly se a data, o horário, a moeda e o valor dela não mudaram. Exclua a linha antiga só quando a substituta tiver outro horário ou outro valor, para que o Koinly não mantenha as duas nem ignore uma substituta idêntica como duplicata.
+
+Cada arquivo do Koinly contém um único regime, então uma importação não pode contar o mesmo dinheiro duas vezes. Não importe os dois arquivos na mesma conta do Koinly. Se o Koinly já sincroniza a carteira que recebe um pagamento, pule o arquivo de caixa para esse serviço: o Koinly já tem o depósito. Em vez disso, marque esse depósito com uma tag no Koinly.
+
+O Koinly pode recusar uma tag em um depósito em moeda fiduciária, como um pagamento em USD para o PayPal. Nesse caso, ele não conta essa linha como renda. Confira o relatório de renda do Koinly e use a renda em moeda fiduciária do CSV do CashPilot se o Koinly a deixar de fora.
+
+Importe o arquivo em uma carteira do Koinly como um arquivo CSV personalizado. Ainda não tem conta no Koinly? Você pode se cadastrar pelo [link de indicação](https://koinly.io/?via=FFF185D5) do CashPilot (não custa nada para você; o Koinly paga ao projeto uma comissão nos planos pagos) ou ir diretamente para [koinly.io](https://koinly.io).
+
 ## Importar em outra ferramenta { #import-into-another-tool }
 
 Converta o CSV para o formato da ferramenta antes de importar. Primeiro escolha as linhas do seu regime contábil. Pule as linhas de payout de uma carteira que a ferramenta já sincroniza.
@@ -79,7 +133,7 @@ Defina Type como Income e Location como external. O rotki também aceita Deposit
 
 ### Koinly { #koinly }
 
-Use as colunas obrigatórias do template Universal.
+Escolha um formato do Koinly em **Format** (Formato). Veja [Arquivo do Koinly](#koinly-file). Para mapear o CSV do CashPilot manualmente, use as colunas obrigatórias do template Universal.
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
@@ -87,7 +141,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Formate Date como YYYY-MM-DD HH:mm:ss em UTC. Preencha Received Amount com amount e Received Currency com coin. Deixe os dois campos Sent em branco. Para os valores conhecidos, mapeie local_value e local_currency para os campos opcionais Net Worth Amount e Net Worth Currency. Use a coluna Tag para mining ou reward quando for o caso. Description e TxHash são opcionais. [Template Universal do Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Ainda não tem conta no Koinly? Você pode se cadastrar aqui: https://koinly.io/?via=FFF185D5. É um link de indicação, e não custa nada para você.
+Ainda não tem conta no Koinly? Você pode se cadastrar pelo [link de indicação](https://koinly.io/?via=FFF185D5) do CashPilot (não custa nada para você; o Koinly paga ao projeto uma comissão nos planos pagos) ou ir diretamente para [koinly.io](https://koinly.io).
 
 ### CoinTracking { #cointracking }
 

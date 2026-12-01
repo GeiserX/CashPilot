@@ -1,11 +1,19 @@
 ---
-source_hash: 778b8be0db67
+source_hash: cf77aa2d2ca9
 ---
 # Xuất thu nhập để khai thuế { #income-export-for-taxes }
 
-Mở **Payouts** (Thanh toán), tìm **Income for taxes** (Thu nhập để khai thuế), rồi chọn khoảng ngày và tiền tệ. **This year** (Năm nay) tính đến hôm nay, còn **Last year** (Năm ngoái) bao gồm năm dương lịch trước. Để trống các ngày để xuất toàn bộ lịch sử có sẵn tính đến hôm nay. CashPilot dùng ngày theo UTC và bao gồm cả hai đầu của khoảng.
+Mở **Payouts** (Thanh toán), tìm **Income for taxes** (Thu nhập để khai thuế), rồi chọn khoảng ngày, tiền tệ và định dạng. **This year** (Năm nay) tính đến hôm nay, còn **Last year** (Năm ngoái) bao gồm năm dương lịch trước. Để trống các ngày để xuất toàn bộ lịch sử có sẵn tính đến hôm nay. CashPilot dùng ngày theo UTC và bao gồm cả hai đầu của khoảng.
 
-CashPilot xóa các lần đọc thu nhập 400 ngày sau khi ghi nhận chúng. File CSV dùng phần lịch sử còn lại, nên một năm đã qua có thể chỉ chứa một phần thu nhập đã kiếm được hoặc đã tích lũy của năm đó.
+**Format** (Định dạng) có ba lựa chọn:
+
+- **CashPilot CSV (all rows)** (CSV của CashPilot, tất cả các hàng). Mọi hàng earned, accrued và payout, với các cột bên dưới.
+- **Koinly universal: payouts (cash basis)** (Koinly universal: khoản thanh toán, cơ sở tiền mặt). Một file mà Koinly nhập nguyên trạng. File có một hàng cho mỗi khoản thanh toán đã được xác nhận. Xem [File Koinly](#koinly-file).
+- **Koinly universal: earnings (accrual basis)** (Koinly universal: thu nhập, cơ sở dồn tích). Cùng định dạng Koinly, với thu nhập earned và accrued được cộng dồn theo từng tháng UTC đã kết thúc.
+
+Bản xuất này không phải là tư vấn thuế. Nó ghi lại những gì CashPilot đã thấy. Các quy định thuế tại nơi bạn khai thuế quyết định bạn phải khai báo những gì và khi nào.
+
+CashPilot xóa các lần đọc thu nhập 400 ngày sau khi ghi nhận chúng. CashPilot giữ lại lần đọc cũ hơn cuối cùng của mỗi dịch vụ để có thể đo phần tăng tiếp theo. File CSV dùng phần lịch sử còn lại, nên một năm đã qua có thể chỉ chứa một phần thu nhập đã kiếm được hoặc đã tích lũy của năm đó.
 
 ## Lời nhắc hằng năm { #the-yearly-reminder }
 
@@ -53,6 +61,52 @@ Frankfurter liệt kê các tiền tệ sau cho bản xuất. [Các tiền tệ 
 
 Chọn USD nếu tiền tệ của bạn nằm ngoài danh sách đó hoặc Frankfurter không khả dụng.
 
+## File Koinly { #koinly-file }
+
+Hai định dạng Koinly dùng template Universal của Koinly. Koinly đọc các cột theo tên. [Template Universal của Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
+
+```csv
+Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
+```
+
+Ví dụ này dùng các số tiền giả định.
+
+| Cột | Những gì CashPilot ghi |
+|---|---|
+| Date | Thời gian UTC theo dạng YYYY-MM-DD HH:mm:ss. Một khoản thanh toán giữ thời gian đã ghi nhận của nó. Một khoản thanh toán bạn nhập thủ công có giờ 12:00:00. Một hàng thu nhập theo tháng dùng ngày cuối cùng của tháng đó lúc 00:00:00. |
+| Sent Amount, Sent Currency | Để trống. Thu nhập là một khoản nạp vào, nên chỉ phía Received được điền. |
+| Received Amount, Received Currency | Số tiền, và coin như CashPilot đã ghi nhận. |
+| Fee Amount, Fee Currency | Để trống. CashPilot không ghi nhận phí. |
+| Net Worth Amount, Net Worth Currency | Giá trị bằng tiền tệ bạn đã chọn. Nếu thiếu tỷ giá đó, giá trị được tính bằng USD. Cả hai để trống khi coin không có giá, và khi đó Koinly dùng giá của riêng nó. Một hàng theo tháng chỉ có giá trị khi mọi lần đọc trong hàng đó đều có giá trị bằng cùng một tiền tệ. |
+| Tag | mining cho các dịch vụ đào coin, reward cho các dịch vụ DePIN, và other income cho các dịch vụ băng thông, lưu trữ và điện toán. Koinly tính cả ba là thu nhập. |
+| Description | CashPilot, ID dịch vụ, và phương thức thanh toán hoặc tháng mà hàng bao gồm, từ ngày đầu tiên đến ngày cuối cùng của tháng đó. |
+| TxHash | Để trống. CashPilot không ghi nhận mã băm giao dịch. |
+
+Koinly tính giá một báo cáo thuế theo số giao dịch trong một năm thuế: tối đa 100, 1.000, 3.000 hoặc 10.000. [Các gói thuế của Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Các lần đọc thu nhập đến khoảng một lần mỗi ngày cho mỗi dịch vụ, nên một hàng cho mỗi lần đọc khiến 10 dịch vụ có khoảng 3.650 hàng mỗi năm. Vì lý do này, file dồn tích có một hàng cho mỗi tháng, dịch vụ, coin và loại: khoảng 120 hàng mỗi năm cho 10 dịch vụ. Mỗi lần đọc nhận giá trị của chính ngày của nó trước khi CashPilot cộng nó vào tháng. Do đó, khi mọi lần đọc đều có giá trị, tổng giá trị của tháng giống như trong file CSV của CashPilot. Cái giá phải trả là ngày: Koinly thấy coin đến vào ngày cuối cùng của tháng. Hãy dùng file CSV của CashPilot nếu bạn phải khai báo từng khoản nhận vào đúng ngày của nó.
+
+File dồn tích chỉ chứa các tháng UTC trọn vẹn, đã kết thúc, nên một hàng theo tháng thường giữ nguyên sau khi bạn nhập:
+
+- Khoảng ngày được làm tròn theo ranh giới tháng. Ngày bắt đầu lùi về ngày 1 của tháng đó, và ngày kết thúc tiến tới ngày cuối cùng của tháng đó.
+- Tháng hiện tại bị loại ra cho đến khi kết thúc, vì lần đọc của hôm nay vẫn còn thay đổi. Hãy xuất lại sau khi tháng kết thúc để thêm tháng đó.
+- Một tháng cũng bị loại ra nếu việc xóa sau 400 ngày có thể xóa một trong các lần đọc của tháng đó. **Income for taxes** (Thu nhập để khai thuế) cho biết file chứa những tháng nào trước khi bạn tải về.
+- Một lần xuất sau lặp lại ngày, coin và số tiền của mỗi hàng, nên Koinly bỏ qua hàng đó vì là bản trùng lặp. [Cơ chế phát hiện trùng lặp của Koinly](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) Một Net Worth để trống có thể có giá trị sau này, khi CashPilot điền một giá còn thiếu. Koinly giữ hàng mà bạn đã nhập đầu tiên.
+- Một tháng đã kết thúc vẫn có thể thay đổi. Khi bạn ghép nối CashPilot Desktop, nó gửi các lần đọc trước đó, và CashPilot có thể điền một giá còn thiếu sau này. Sau khi bạn ghép nối một client, hoặc khi tổng của một tháng khác với Koinly, trước tiên hãy tải bản xuất mới về và xác nhận nó vẫn chứa tháng đó (các tháng cũ hơn đã quá thời hạn lưu giữ bị loại ra). Sau đó xóa vĩnh viễn các hàng CashPilot của tháng đó trong Koinly trước khi nhập file mới. Xóa thông thường chỉ gạch bỏ một hàng. Khi đó Koinly bỏ qua cùng hàng đó trong file mới vì là bản trùng lặp, và khoản thu nhập đó bị thiếu. [Koinly: xóa và xóa vĩnh viễn giao dịch](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+
+Nếu khoảng ngày không chứa tháng nào đã kết thúc, CashPilot từ chối xuất và cho biết lý do.
+
+File tiền mặt có một hàng cho mỗi khoản thanh toán đã được xác nhận. Các khoản thanh toán thường ít hơn nhiều so với các lần đọc, nên cơ sở tiền mặt giữ số giao dịch ở mức thấp nhất. Hãy dùng nó nếu hồ sơ khai thuế của bạn cho phép.
+
+Nếu bạn xóa một khoản thanh toán đã nhập rồi thêm lại, hãy giữ hoặc khôi phục hàng gốc trong Koinly nếu ngày, giờ, coin và số tiền của nó không đổi. Chỉ xóa hàng cũ khi hàng thay thế có thời gian hoặc giá trị khác, để Koinly không giữ cả hai hoặc bỏ qua một hàng thay thế giống hệt vì là bản trùng lặp.
+
+Mỗi file Koinly chỉ chứa một cơ sở, nên một lần nhập không thể tính cùng một khoản tiền hai lần. Không nhập cả hai file vào cùng một tài khoản Koinly. Nếu Koinly đã đồng bộ ví nhận một khoản thanh toán, hãy bỏ qua file tiền mặt cho dịch vụ đó: Koinly đã có khoản nạp đó. Thay vào đó, hãy gắn tag cho khoản nạp đó trong Koinly.
+
+Koinly có thể từ chối tag trên một khoản nạp bằng tiền pháp định, chẳng hạn một khoản thanh toán USD vào PayPal. Khi đó Koinly không tính hàng đó là thu nhập. Hãy kiểm tra báo cáo thu nhập của Koinly, và lấy thu nhập bằng tiền pháp định từ file CSV của CashPilot nếu Koinly bỏ sót.
+
+Nhập file vào một ví Koinly dưới dạng file CSV tùy chỉnh. Chưa có tài khoản Koinly? Bạn có thể đăng ký qua [liên kết giới thiệu](https://koinly.io/?via=FFF185D5) của CashPilot (bạn không mất thêm chi phí nào; Koinly trả hoa hồng cho dự án trên các gói trả phí) hoặc truy cập trực tiếp [koinly.io](https://koinly.io).
+
 ## Nhập vào công cụ khác { #import-into-another-tool }
 
 Chuyển file CSV sang định dạng của công cụ trước khi nhập. Trước tiên hãy chọn các hàng theo cơ sở kế toán của bạn. Bỏ qua các hàng payout của một ví mà công cụ đã đồng bộ.
@@ -69,7 +123,7 @@ Type,Location,Currency,Amount,Fee,Fee Currency,Description,Timestamp
 
 ### Koinly { #koinly }
 
-Dùng các cột bắt buộc của template Universal.
+Chọn một định dạng Koinly trong **Format** (Định dạng). Xem [File Koinly](#koinly-file). Nếu muốn tự ánh xạ file CSV của CashPilot, hãy dùng các cột bắt buộc của template Universal.
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
@@ -77,7 +131,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Định dạng Date là YYYY-MM-DD HH:mm:ss theo UTC. Đặt Received Amount từ amount và Received Currency từ coin. Để trống cả hai trường Sent. Với các giá trị đã biết, ánh xạ local_value và local_currency sang các cột tùy chọn Net Worth Amount và Net Worth Currency. Dùng cột Tag cho mining hoặc reward khi phù hợp. Description và TxHash là tùy chọn. [Template Universal của Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Chưa có tài khoản Koinly? Bạn có thể đăng ký tại đây: https://koinly.io/?via=FFF185D5. Đây là liên kết giới thiệu, và bạn không mất thêm chi phí nào.
+Chưa có tài khoản Koinly? Bạn có thể đăng ký qua [liên kết giới thiệu](https://koinly.io/?via=FFF185D5) của CashPilot (bạn không mất thêm chi phí nào; Koinly trả hoa hồng cho dự án trên các gói trả phí) hoặc truy cập trực tiếp [koinly.io](https://koinly.io).
 
 ### CoinTracking { #cointracking }
 

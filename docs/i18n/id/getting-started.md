@@ -1,5 +1,5 @@
 ---
-source_hash: 93ea028380c9
+source_hash: 0b2eaf2a3227
 ---
 # Memulai { #getting-started }
 
@@ -53,7 +53,7 @@ Perintah ini menjalankan tiga kontainer yang terus berjalan. Sebelum itu, kontai
 | **cashpilot-migrate** | tidak ada | Berjalan sekali lalu keluar. Kontainer ini memindahkan data yang dibuat rilis lama ke volume yang diterima socket proxy, dan pada instalasi baru tidak menemukan apa pun untuk dikerjakan |
 | **cashpilot-ui** | 8080 | Dasbor web, pengumpulan penghasilan, katalog layanan |
 | **cashpilot-worker** | 8081 | Agen Docker yang menerapkan dan memantau kontainer layanan |
-| **cashpilot-socket-proxy** | tidak ada | Memegang socket Docker dalam mode baca saja dan memberi worker salinan yang sudah difilter ([Pengaturan keamanan bawaan](security-defaults.md)) |
+| **cashpilot-socket-proxy** | tidak ada | Memegang socket Docker dan memberi worker salinan yang sudah difilter ([Pengaturan keamanan bawaan](security-defaults.md)) |
 
 ### 2. Buka dasbor { #2-open-the-dashboard }
 
@@ -328,15 +328,15 @@ Periksa ruang kosong pada sistem file yang menyimpan direktori yang berlaku.
 
 ## Layanan yang didukung { #supported-services }
 
-CashPilot mendukung **<!-- n:live -->52<!-- /n --> layanan** yang aktif atau dalam beta, dalam lima kategori:
+CashPilot mendukung **<!-- n:live -->56<!-- /n --> layanan** yang aktif atau dalam beta, dalam lima kategori:
 
 - **Berbagi bandwidth** (<!-- n:bandwidth -->19<!-- /n -->): bagikan bandwidth internet Anda untuk penghasilan pasif
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): jaringan infrastruktur fisik terdesentralisasi
 - **Komputasi GPU** (<!-- n:compute -->7<!-- /n -->): sewakan GPU Anda untuk beban kerja AI dan komputasi
 - **Penyimpanan** (<!-- n:storage -->2<!-- /n -->): bagikan ruang disk di jaringan penyimpanan terdesentralisasi
-- **Penambangan** (<!-- n:mining -->9<!-- /n -->): terapkan penambang atau lacak pool berdasarkan alamat pembayaran ([Penambangan](mining.md))
+- **Penambangan** (<!-- n:mining -->13<!-- /n -->): terapkan penambang atau lacak pool berdasarkan alamat pembayaran ([Penambangan](mining.md))
 
-Dari jumlah itu, **<!-- n:docker -->23<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog melacak <!-- n:tracked -->29<!-- /n --> sisanya (<!-- n:extension -->18<!-- /n --> aplikasi browser atau desktop, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilot membaca saldonya jika kolektor untuknya tersedia.
+Dari jumlah itu, **<!-- n:docker -->27<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog melacak <!-- n:tracked -->29<!-- /n --> sisanya (<!-- n:extension -->18<!-- /n --> aplikasi browser atau desktop, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilot membaca saldonya jika kolektor untuknya tersedia.
 
 Jelajahi katalog lengkap di bagian [Panduan layanan](guides/index.md).
 

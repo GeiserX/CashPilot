@@ -1,11 +1,19 @@
 ---
-source_hash: 778b8be0db67
+source_hash: cf77aa2d2ca9
 ---
 # Export van inkomsten voor de belasting { #income-export-for-taxes }
 
-Open **Payouts** (Uitbetalingen), zoek **Income for taxes** (Inkomsten voor de belasting) en kies een periode en een valuta. **This year** (Dit jaar) loopt tot en met vandaag, en **Last year** (Vorig jaar) beslaat het vorige kalenderjaar. Laat de data leeg om de beschikbare geschiedenis tot en met vandaag te exporteren. CashPilot gebruikt UTC-data en neemt beide uiteinden van de periode mee.
+Open **Payouts** (Uitbetalingen), zoek **Income for taxes** (Inkomsten voor de belasting) en kies een periode, een valuta en een formaat. **This year** (Dit jaar) loopt tot en met vandaag, en **Last year** (Vorig jaar) beslaat het vorige kalenderjaar. Laat de data leeg om de beschikbare geschiedenis tot en met vandaag te exporteren. CashPilot gebruikt UTC-data en neemt beide uiteinden van de periode mee.
 
-CashPilot verwijdert metingen van inkomsten 400 dagen nadat ze zijn vastgelegd. De CSV gebruikt de geschiedenis die overblijft, dus een voorbij jaar kan maar een deel van zijn verdiende of opgebouwde inkomsten bevatten.
+**Format** (Formaat) heeft drie keuzes:
+
+- **CashPilot CSV (all rows).** (CashPilot-CSV, alle rijen) Elke rij met verdiende en opgebouwde inkomsten en met uitbetalingen, met de kolommen hieronder.
+- **Koinly universal: payouts (cash basis).** (Koinly universal: uitbetalingen, kasstelsel) Een bestand dat Koinly importeert zoals het is. Het heeft één rij per bevestigde uitbetaling. Zie [Koinly-bestand](#koinly-file).
+- **Koinly universal: earnings (accrual basis).** (Koinly universal: inkomsten, baten-en-lastenstelsel) Hetzelfde Koinly-formaat, met verdiende en opgebouwde inkomsten opgeteld per afgelopen UTC-maand.
+
+Deze export is geen belastingadvies. Hij legt vast wat CashPilot zag. De belastingregels van het land waar je aangifte doet, bepalen wat je moet aangeven en wanneer.
+
+CashPilot verwijdert metingen van inkomsten 400 dagen nadat ze zijn vastgelegd. Het bewaart van elke dienst de laatste oudere meting, zodat het de volgende stijging kan meten. De CSV gebruikt de geschiedenis die overblijft, dus een voorbij jaar kan maar een deel van zijn verdiende of opgebouwde inkomsten bevatten.
 
 ## De jaarlijkse herinnering { #the-yearly-reminder }
 
@@ -63,6 +71,52 @@ Frankfurter vermeldt deze valuta voor de export. [Ondersteunde valuta](https://a
 
 Kies USD als je valuta niet in die lijst staat of Frankfurter niet beschikbaar is.
 
+## Koinly-bestand { #koinly-file }
+
+De twee Koinly-formaten gebruiken het Universal-template van Koinly. Koinly leest de kolommen op naam. [Universal-template van Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
+
+```csv
+Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
+```
+
+Het voorbeeld gebruikt verzonnen bedragen.
+
+| Kolom | Wat CashPilot schrijft |
+|---|---|
+| Date | UTC-tijd als YYYY-MM-DD HH:mm:ss. Een uitbetaling behoudt haar vastgelegde tijd. Een uitbetaling die je met de hand invoerde, krijgt 12:00:00. Een maandelijkse rij met inkomsten gebruikt de laatste dag van haar maand om 00:00:00. |
+| Sent Amount, Sent Currency | Leeg. Inkomsten zijn een storting, dus alleen de Received-kant wordt ingevuld. |
+| Received Amount, Received Currency | Het bedrag, en de coin zoals CashPilot die vastlegde. |
+| Fee Amount, Fee Currency | Leeg. CashPilot legt geen kosten vast. |
+| Net Worth Amount, Net Worth Currency | De waarde in de valuta die je koos. Ontbreekt die koers, dan is de waarde in USD. Beide zijn leeg als de coin geen prijs had, en Koinly gebruikt dan zijn eigen prijs. Een maandelijkse rij heeft alleen een waarde als elke meting erin een waarde heeft in dezelfde valuta. |
+| Tag | mining voor mining-diensten, reward voor DePIN-diensten, en other income voor diensten voor bandbreedte, opslag en rekenkracht. Koinly telt alle drie als inkomsten. |
+| Description | CashPilot, de dienst-ID, en de uitbetalingsmethode of de maand die de rij dekt, van de eerste tot de laatste dag. |
+| TxHash | Leeg. CashPilot legt geen transactiehashes vast. |
+
+Koinly prijst een belastingrapport op basis van het aantal transacties in een belastingjaar: tot 100, 1.000, 3.000 of 10.000. [Belastingabonnementen van Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Metingen van inkomsten komen ongeveer één keer per dag per dienst binnen, dus met één rij per meting komen 10 diensten op ongeveer 3.650 rijen per jaar. Daarom heeft het baten-en-lastenbestand één rij per maand, dienst, coin en soort: ongeveer 120 rijen per jaar voor 10 diensten. Elke meting krijgt de waarde van haar eigen dag voordat CashPilot haar bij de maand optelt. Als elke meting een waarde heeft, is de totale waarde van de maand daardoor dezelfde als in de CashPilot-CSV. De prijs daarvoor is de datum: Koinly ziet de coins binnenkomen op de laatste dag van de maand. Gebruik de CashPilot-CSV als je elke ontvangst op haar eigen dag moet aangeven.
+
+Het baten-en-lastenbestand bevat alleen hele, afgelopen UTC-maanden, zodat een maandrij normaal gesproken gelijk blijft nadat je hem hebt geïmporteerd:
+
+- De periode wordt afgerond op maandgrenzen. Het begin schuift terug naar de 1e van zijn maand, en het einde schuift door naar de laatste dag van zijn maand.
+- De huidige maand blijft weg tot hij afloopt, omdat de meting van vandaag nog verandert. Exporteer opnieuw nadat de maand is afgelopen om hem toe te voegen.
+- Een maand blijft ook weg als de verwijdering na 400 dagen een van haar metingen kan weghalen. **Income for taxes** (Inkomsten voor de belasting) toont welke maanden het bestand bevat voordat je het downloadt.
+- Een latere export herhaalt de datum, coin en het bedrag van elke rij, dus Koinly slaat die rij over als duplicaat. [Duplicaatdetectie van Koinly](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) Een lege Net Worth kan later een waarde krijgen, als CashPilot een ontbrekende prijs invult. Koinly behoudt de rij die je als eerste importeerde.
+- Een afgelopen maand kan toch nog veranderen. Als je CashPilot Desktop koppelt, stuurt die eerdere metingen, en CashPilot kan later een ontbrekende prijs invullen. Na het koppelen van een client, of als het totaal van een maand afwijkt van Koinly, download je eerst de nieuwe export en controleer je dat die maand er nog in zit (oudere maanden buiten de bewaartermijn blijven weg). Verwijder daarna de CashPilot-rijen van die maand definitief in Koinly voordat je het nieuwe bestand importeert. Een gewone verwijdering streept een rij alleen door. Koinly slaat dan dezelfde rij in het nieuwe bestand over als duplicaat, en die inkomsten ontbreken. [Koinly: transacties verwijderen en definitief verwijderen](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+
+Bevat de periode geen afgelopen maand, dan weigert CashPilot de export en zegt het waarom.
+
+Het kasbestand heeft één rij per bevestigde uitbetaling. Er zijn meestal veel minder uitbetalingen dan metingen, dus het kasstelsel houdt het aantal transacties het laagst. Gebruik het als je aangifte dat toestaat.
+
+Verwijder je een uitbetaling die je al importeerde en voeg je haar daarna opnieuw toe, behoud of herstel dan de oorspronkelijke rij in Koinly als de datum, tijd, coin en het bedrag ongewijzigd zijn. Verwijder de oude rij alleen als de vervanging een andere tijd of waarde heeft, zodat Koinly niet beide behoudt of een identieke vervanging als duplicaat overslaat.
+
+Elk Koinly-bestand bevat maar één grondslag, dus één import kan hetzelfde geld niet twee keer tellen. Importeer niet beide bestanden in hetzelfde Koinly-account. Synchroniseert Koinly al de wallet die een uitbetaling ontvangt, sla dan het kasbestand voor die dienst over: Koinly heeft de storting al. Geef die storting in plaats daarvan een tag in Koinly.
+
+Koinly kan een tag op een fiatstorting weigeren, zoals een uitbetaling in USD naar PayPal. Koinly telt die rij dan niet als inkomsten. Controleer het inkomstenrapport van Koinly, en haal fiatinkomsten uit de CashPilot-CSV als Koinly ze weglaat.
+
+Importeer het bestand in een Koinly-wallet als eigen CSV-bestand (custom CSV). Nog geen Koinly-account? Je kunt je aanmelden via de [doorverwijzingslink](https://koinly.io/?via=FFF185D5) van CashPilot (het kost je niets; Koinly betaalt het project een commissie op betaalde abonnementen) of rechtstreeks naar [koinly.io](https://koinly.io) gaan.
+
 ## Importeren in een andere tool { #import-into-another-tool }
 
 Zet de CSV vóór het importeren om naar het formaat van de tool. Kies eerst de rijen voor je boekhoudgrondslag. Sla rijen met uitbetalingen over voor een wallet die de tool al synchroniseert.
@@ -79,7 +133,7 @@ Zet Type op Income en Location op external. rotki accepteert ook Deposit, Withdr
 
 ### Koinly { #koinly }
 
-Gebruik de verplichte kolommen van het Universal-template.
+Kies een Koinly-formaat bij **Format** (Formaat). Zie [Koinly-bestand](#koinly-file). Wil je de CashPilot-CSV in plaats daarvan met de hand koppelen, gebruik dan de verplichte kolommen van het Universal-template.
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
@@ -87,7 +141,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Noteer Date als YYYY-MM-DD HH:mm:ss in UTC. Vul Received Amount met amount en Received Currency met coin. Laat beide Sent-velden leeg. Koppel bij bekende waarden local_value en local_currency aan de optionele Net Worth Amount en Net Worth Currency. Gebruik de kolom Tag voor mining of reward waar dat past. Description en TxHash zijn optioneel. [Universal-template van Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Nog geen Koinly-account? Je kunt je hier aanmelden: https://koinly.io/?via=FFF185D5. Het is een doorverwijzingslink, en het kost je niets.
+Nog geen Koinly-account? Je kunt je aanmelden via de [doorverwijzingslink](https://koinly.io/?via=FFF185D5) van CashPilot (het kost je niets; Koinly betaalt het project een commissie op betaalde abonnementen) of rechtstreeks naar [koinly.io](https://koinly.io) gaan.
 
 ### CoinTracking { #cointracking }
 

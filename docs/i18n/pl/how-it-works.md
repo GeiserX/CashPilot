@@ -1,5 +1,5 @@
 ---
-source_hash: f23c9433baba
+source_hash: 658d0230d184
 ---
 # Jak to działa { #how-it-works }
 
@@ -17,7 +17,7 @@ Nie ma **trybu samodzielnego**. Każdy serwer, który uruchamia kontenery Docker
 ## Zasady projektu { #design-principles }
 
 1. **Rozdział odpowiedzialności.** UI zajmuje się: panelem, zbieraniem zarobków, harmonogramem, uwierzytelnianiem użytkowników. Workery zajmują się: cyklem życia kontenerów Dockera, raportowaniem kondycji. Te zakresy nigdy się nie pokrywają.
-2. **Workery potrzebują Dockera, przez socket proxy.** Worker bez dostępu do Dockera jest bezużyteczny. Z dostarczanymi plikami compose nigdy nie dostaje surowego gniazda: łączy się z Dockerem przez `cashpilot-socket-proxy`. Wpisy Unraid i TrueNAS nadal montują surowe gniazdo ([sklepy z aplikacjami](app-stores.md)). Jeśli nie potrzebujesz zarządzania Dockerem, uruchom sam UI, aby śledzić zarobki.
+2. **Workery potrzebują Dockera, przez socket proxy.** Worker bez dostępu do Dockera jest bezużyteczny. Z dostarczanymi plikami compose nigdy nie dostaje surowego gniazda: łączy się z Dockerem przez `cashpilot-socket-proxy`. Szablony Unraid uruchamiają to samo proxy. Wpis TrueNAS nadal montuje surowe gniazdo ([sklepy z aplikacjami](app-stores.md)). Jeśli nie potrzebujesz zarządzania Dockerem, uruchom sam UI, aby śledzić zarobki.
 3. **Jedno źródło prawdy.** Instancja UI jako jedyna zbiera zarobki, przechowuje dane historyczne i serwuje panel. Workery nigdy nie zbierają zarobków.
 4. **Zarobki nigdy się nie dublują.** Ponieważ zbiera tylko UI, nie ma ryzyka, że to samo konto zostanie policzone dwa razy.
 5. **Workery to bezstanowe satelity.** Worker wie, które kontenery ma utrzymywać uruchomione, i zna URL UI, do którego raportuje. Zapisuje w lokalnych plikach tylko własny identyfikator i klucz floty (`.worker_id`, `.worker_key`; bez bazy danych, bez danych o zarobkach).

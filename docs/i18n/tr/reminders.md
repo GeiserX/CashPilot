@@ -1,5 +1,5 @@
 ---
-source_hash: 545d713f3552
+source_hash: 97a67e7252c3
 ---
 # Bekleyen para: kazancınızı kaybetmeden önce hatırlatmalar { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -111,10 +111,17 @@ Bir kimlik bilgisi hatırlatması üzerinde yalnızca sahipler işlem yapabilir.
   tanıdığı 60 günlük itiraz süresinin içindedir.
 - **Snooze** (Ertele) hatırlatmayı bir gün veya bir hafta gizler ve anlık bildirimlerini bekletir.
   Erteleme hiçbir zaman bir son tarihten önceki son uyarının ötesine geçmez.
-- **More** (Daha fazla) menüsündeki **Not for me** (Bana göre değil) tek bir hatırlatmayı ya da bir
-  hizmetin tüm hatırlatmalarını sessize alır. Bir örnek: düz bir bakiyenin normal olduğu JumpTask
-  modundaki Honeygain. Sessize alınan hatırlatmalar panelin altında **Unmute** (Sesi aç)
-  düğmesiyle listelenir.
+- **Mute** (Sessize al), ardından **This reminder** (Bu hatırlatma) tek bir hatırlatmayı sessize
+  alır. **Mute** (Sessize al), ardından **All** (Tümü) ve hizmetin adı, o hizmetin tüm
+  hatırlatmalarını sessize alır. Bir örnek: düz bir bakiyenin normal olduğu JumpTask
+  modundaki Honeygain. Sessize alınan hatırlatmalar panelin altında ve **Settings** (Ayarlar) >
+  **Notifications** (Bildirimler) içinde, her biri **Unmute** (Sesi aç) düğmesiyle listelenir.
+
+Bilgisayarda tüm işlemler hatırlatmanın altında tek bir satırdadır. Telefonda **Snooze** (Ertele)
+ve **Mute** (Sessize al), **More** (Daha fazla) içine taşınır. Hatırlatmanın altındaki bir bağlantı,
+sağlayıcının kuralını ve sitesini belirtir; örneğin "help.mystnodes.com üzerindeki talep kuralları,
+24 Kas 2026'da kontrol edildi". Bağlantı, sağlayıcının kuralı içeren kendi sayfasını açar; tarih
+ise onu en son ne zaman kontrol ettiğimizi gösterir.
 
 Hane halkı bu seçimleri paylaşır. Bir kişi bir hatırlatmayı tamamlandı olarak işaretlediğinde,
 herkes için tamamlanmış olur. Her seçim, onu yapan kişinin adıyla denetim günlüğüne kaydedilir.
@@ -129,9 +136,12 @@ görünür.
   olan 21 Ocak 2027'den 60, 30, 7 ve 1 gün önce, ardından 21 Ocak'ta, ardından tarihin kendisi
   olan 22 Ocak'ta talebin zaten kapanmış olabileceğini söylemek için bildirim gönderir. Son
   gününden 5 gün önce ilk kez görülen bir hatırlatma, 5 gün kala bir kez bildirim gönderir.
-- Anlık bildirimler yalnızca 09:00 ile 21:00 arasında gönderilir. CashPilot, **Settings** (Ayarlar)
-  içindeki ilk sahibin saat dilimini, sonra konteynerin `TZ` değerini, sonra UTC'yi kullanır.
-  Gece ulaşılan bir uyarı, 09:00'dan sonraki ilk kontrolde gönderilir.
+- Anlık bildirimler sessiz saatlerin bitmesini bekler; sessiz saatler, siz bunları **Settings**
+  (Ayarlar) > **Notifications** (Bildirimler) içinde değiştirmediğiniz sürece 21:00 ile 09:00
+  arasıdır ([her seçeneğin ne yaptığı](configuration.md#notifications)). CashPilot, **Settings**
+  (Ayarlar) içindeki ilk sahibin saat dilimini, sonra konteynerin `TZ` değerini, sonra UTC'yi
+  kullanır. Sessiz saatlerde ulaşılan bir uyarı, bunlar sona erdikten sonraki ilk kontrolde
+  gönderilir.
 - Aynı anda 3'ten fazla anlık bildirim gerektiğinde bunun yerine tek bir özet alırsınız. Bu,
   minimumunun üzerindeki her bakiyenin birlikte ortaya çıktığı yükseltme gününde olur.
 - Bir anlık bildirim hizmeti, ne yapılacağını, neyi kaybedeceğinizi, tarihi ve sağlayıcının

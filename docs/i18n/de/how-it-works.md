@@ -1,5 +1,5 @@
 ---
-source_hash: f23c9433baba
+source_hash: 658d0230d184
 ---
 # So funktioniert es { #how-it-works }
 
@@ -17,7 +17,7 @@ Es gibt **keinen Standalone-Modus**. Jeder Server, auf dem Docker-Container lauf
 ## Designprinzipien { #design-principles }
 
 1. **Trennung der Zuständigkeiten.** Die UI übernimmt: Dashboard, Erfassung der Einnahmen, Zeitplanung, Benutzeranmeldung. Worker übernehmen: Lebenszyklus der Docker-Container, Zustandsmeldungen. Sie überschneiden sich nie.
-2. **Worker brauchen Docker, über den Socket-Proxy.** Ein Worker ohne Docker-Zugriff ist nutzlos. Mit den mitgelieferten Compose-Dateien bekommt er nie den rohen Socket: Er erreicht Docker über `cashpilot-socket-proxy`. Die Einträge für Unraid und TrueNAS binden weiterhin den rohen Socket ein ([App-Stores](app-stores.md)). Wenn du keine Docker-Verwaltung brauchst, betreibe einfach nur die UI, um Einnahmen zu verfolgen.
+2. **Worker brauchen Docker, über den Socket-Proxy.** Ein Worker ohne Docker-Zugriff ist nutzlos. Mit den mitgelieferten Compose-Dateien bekommt er nie den rohen Socket: Er erreicht Docker über `cashpilot-socket-proxy`. Die Unraid-Vorlagen betreiben denselben Proxy. Der Eintrag für TrueNAS bindet weiterhin den rohen Socket ein ([App-Stores](app-stores.md)). Wenn du keine Docker-Verwaltung brauchst, betreibe einfach nur die UI, um Einnahmen zu verfolgen.
 3. **Eine einzige Quelle der Wahrheit.** Die UI-Instanz ist die einzige, die Einnahmen erfasst, historische Daten speichert und das Dashboard ausliefert. Worker erfassen nie Einnahmen.
 4. **Einnahmen werden nie doppelt gezählt.** Da nur die UI erfasst, besteht kein Risiko, dass dasselbe Konto zweimal gezählt wird.
 5. **Worker sind zustandslose Satelliten.** Ein Worker weiß, welche Container er am Laufen halten soll, und kennt die URL der UI, an die er meldet. Er speichert nur seine eigene ID und seinen Flottenschlüssel in lokalen Dateien (`.worker_id`, `.worker_key`; keine Datenbank, keine Einnahmedaten).

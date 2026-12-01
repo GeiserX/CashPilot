@@ -1,14 +1,14 @@
 ---
-source_hash: e99e2c0c80bb
+source_hash: f2944452f134
 ---
 # Kho ứng dụng { #app-stores }
 
 Bạn có thể cài CashPilot từ kho ứng dụng của một số hệ điều hành cho máy chủ gia đình.
 Mỗi gói cài bảng điều khiển (`drumsergio/cashpilot`) và worker
 (`drumsergio/cashpilot-worker`), thành phần khởi động và dừng các container
-của dịch vụ. Chỉ các gói CasaOS và Runtipi trong kho mã này mới cài thêm
+của dịch vụ. Các template Unraid và các gói CasaOS và Runtipi cũng cài thêm
 Docker socket proxy từ `docker-compose.yml`, nên worker của chúng
-không bao giờ giữ Docker socket gốc. Các template Unraid, ứng dụng TrueNAS và
+không bao giờ giữ Docker socket gốc. Ứng dụng TrueNAS và
 gói trong pull request đang mở tới kho ứng dụng CasaOS vẫn mount Docker
 socket trực tiếp vào worker.
 
@@ -20,13 +20,95 @@ socket, điều đó tương đương quyền root trên máy chủ.
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-Tìm **CashPilot** trong thẻ Apps và cài cả hai template:
-`cashpilot` (bảng điều khiển) và `cashpilot-worker`. Đặt cùng một
-`CASHPILOT_API_KEY` cho cả hai.
+Tìm **CashPilot** trong thẻ Apps và cài ba template:
+`cashpilot` (bảng điều khiển), `cashpilot-socket-proxy` và `cashpilot-worker`.
+
+Hãy giữ thư mục **Policy** của proxy ở giá trị mặc định,
+`/mnt/user/appdata/cashpilot-socket-proxy`. Các lệnh bên dưới, phần tổng quan
+của template và các bước cập nhật của worker đều dùng thư mục đó. Ở thư mục khác,
+proxy không tìm thấy chính sách và không phục vụ socket nào.
+
+1. Ghi chính sách của proxy từ terminal của Unraid. Lệnh nằm trong phần tổng quan
+   của template `cashpilot-socket-proxy`. Nó ghi
+   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` từ image
+   worker và in ra dấu vân tay (fingerprint) của chính sách. Nếu lệnh thất bại,
+   hãy dừng ở đây. Sau khi lệnh thành công, hãy chuyển file vào đúng vị trí.
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+2. Cài `cashpilot-socket-proxy`. Đây là container duy nhất mount
+   `/var/run/docker.sock`, ở chế độ chỉ đọc, và nó không có mạng.
+3. Cài `cashpilot`, rồi `cashpilot-worker`. Đặt cùng một
+   `CASHPILOT_API_KEY` cho cả hai, và điền dấu vân tay vào mục
+   **Proxy policy fingerprint** của worker. Worker và proxy dùng chung thư mục
+   máy chủ `/var/run/cashpilot-docker`, nơi proxy phục vụ socket
+   đã lọc.
+
+Theo mặc định, worker dựng hàng rào ngăn các ứng dụng kiếm tiền của nó khỏi LAN của bạn (**LAN isolation** là
+`auto`). Hãy đặt **Settings**, **Docker**, **Preserve user defined networks** thành
+**Yes**, nếu không các ứng dụng kiếm tiền sẽ ngừng hoạt động sau mỗi lần khởi động lại cho đến khi worker chuyển
+chúng trở lại.
+
+Một bản cài từ trước khi có proxy vẫn giữ worker của nó trên socket gốc, vì
+Community Applications không bao giờ thay đổi một container đã cài. Để chuyển nó:
+
+1. Dừng `cashpilot-worker`.
+2. Gắn nhãn những gì worker cũ đã tạo, để worker vẫn quản lý được chúng phía sau
+   proxy. Lệnh này chạy một lần với socket gốc rồi thoát:
+
+   ```sh
+   docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
+     --security-opt no-new-privileges:true \
+     -v '/var/run/docker.sock:/var/run/docker.sock' \
+     -v '/mnt/user/appdata/cashpilot-migrate:/state' \
+     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+   ```
+
+   Nó giữ một bản sao của mỗi volume mà nó di chuyển dưới tên `<volume>-pre-isolation`.
+   Hãy kiểm tra rằng lệnh đã thành công: `echo $?` ngay sau đó phải in ra `0`. Nếu nó
+   in ra bất kỳ giá trị nào khác, hãy đọc đầu ra của lệnh, khắc phục nguyên nhân và chạy lại
+   đúng lệnh đó. Mỗi bước được ghi lại trong thư mục `cashpilot-migrate`,
+   nên lần chạy lại sẽ hoàn tất những gì lần chạy thất bại đã bắt đầu. Đừng cài
+   proxy cho đến khi lệnh thoát với `0`.
+
+   Sau đó hãy đọc dòng cuối cùng trong đầu ra của nó. *Migration complete* nghĩa là
+   worker có thể quản lý mọi thứ phía sau proxy. *Migration done, with N
+   thing(s) left as they were* nghĩa là lệnh đã tìm thấy thứ mà nó không thể
+   di chuyển, chẳng hạn một volume hoặc mạng mà một container không do worker
+   triển khai cũng đang dùng. Các dòng phía trên nêu tên từng thứ và lệnh
+   giải phóng nó. Hãy chạy các lệnh đó và chạy lại quá trình di chuyển, cho đến khi dòng cuối
+   là *Migration complete*. Thứ bạn để nguyên vẫn hoạt động, nhưng
+   worker không thể quản lý nó phía sau proxy.
+3. Cài `cashpilot-socket-proxy` như trên.
+4. Sửa `cashpilot-worker`: xóa đường dẫn **Docker Socket**, và thêm đường dẫn
+   **Filtered socket**, `DOCKER_HOST`, dấu vân tay và tham số bổ sung
+   `--label cashpilot.deployed-by=worker` từ template
+   hiện tại. Hoặc xóa container và cài lại template với
+   cùng thư mục **Data**.
 
 Các template đến từ https://github.com/GeiserX/docker-templates và theo
 tag image `latest`, nên người dùng Community Applications nhận mỗi bản phát hành
-mà không cần thay đổi template.
+mà không cần thay đổi template. Chính sách của proxy không theo tag. Khi
+trang trạng thái của worker báo chính sách đã lỗi thời:
+
+1. Chạy lại lệnh chính sách. Nó xóa mọi bản ứng viên từ lần chạy trước
+   trước khi ghi bản mới. Nếu lệnh thất bại, hãy dừng ở đây.
+2. So sánh hai file và đọc những gì thay đổi:
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
+   ```
+
+3. Sau khi xem xét diff, hãy chạy riêng lệnh này để chuyển file mới
+   vào đúng vị trí.
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+
+   Sau khi việc chuyển file thành công, hãy điền dấu vân tay mới vào worker và khởi động lại
+   cả hai container.
 
 ### TrueNAS SCALE { #truenas-scale }
 
@@ -65,9 +147,12 @@ trong file theo `main`; nếu trang trạng thái của worker báo chính sách
 
 Gói đã sẵn sàng tại
 https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpilot
-nhưng chưa có trong kho ứng dụng Runtipi. Để dùng nó ngay bây giờ, hãy thêm nó vào một kho ứng dụng
-tùy chỉnh do bạn quản lý, theo tài liệu của Runtipi:
-https://runtipi.io/docs/guides/create-your-own-app-store
+nhưng chưa có trong kho ứng dụng Runtipi. Để dùng nó ngay bây giờ, hãy thêm kho ứng dụng
+GeiserX trong Runtipi, tại **Settings**, **App stores**:
+https://github.com/GeiserX/runtipi-appstore
+
+Ứng dụng CashPilot trong kho đó cài cùng socket proxy này. Nó giữ tên dịch vụ
+và thư mục dữ liệu của các phiên bản cũ, nên một bản cập nhật sẽ thay thế chúng tại chỗ.
 
 ## Không cung cấp { #not-offered }
 

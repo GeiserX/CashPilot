@@ -1,5 +1,5 @@
 ---
-source_hash: 93ea028380c9
+source_hash: 0b2eaf2a3227
 ---
 # Pierwsze kroki { #getting-started }
 
@@ -53,7 +53,7 @@ To polecenie uruchamia trzy długo działające kontenery. Przed nimi jednorazow
 | **cashpilot-migrate** | brak | Uruchamia się raz i kończy. Przenosi dane, które starsze wydanie zapisało, na wolumeny akceptowane przez socket proxy; przy nowej instalacji nie ma nic do zrobienia |
 | **cashpilot-ui** | 8080 | Panel webowy, zbieranie zarobków, katalog usług |
 | **cashpilot-worker** | 8081 | Agent Dockera, który wdraża i monitoruje kontenery usług |
-| **cashpilot-socket-proxy** | brak | Trzyma gniazdo Dockera tylko do odczytu i daje workerowi przefiltrowaną kopię ([Domyślne ustawienia bezpieczeństwa](security-defaults.md)) |
+| **cashpilot-socket-proxy** | brak | Trzyma gniazdo Dockera i daje workerowi przefiltrowaną kopię ([Domyślne ustawienia bezpieczeństwa](security-defaults.md)) |
 
 ### 2. Otwórz panel { #2-open-the-dashboard }
 

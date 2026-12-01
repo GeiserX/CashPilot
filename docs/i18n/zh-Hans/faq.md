@@ -1,5 +1,5 @@
 ---
-source_hash: 17b93fcb2b67
+source_hash: 19f0780235eb
 ---
 # 常见问题 { #faq }
 
@@ -125,7 +125,7 @@ docker run --rm -v "<folder>:/data" --entrypoint python drumsergio/cashpilot:<sa
 
 **安全性如何？**
 
-CashPilot 部署的每个服务都运行在自己的容器中，所有 Linux capability 都被移除（少数服务只加回它们声明的那些），并设置了 `--security-opt no-new-privileges`，所以容器内的进程无法提升权限。除了服务声明的卷之外，容器看不到你的主机文件系统。在新安装中，工作节点还会用隔离墙把它们与你的 LAN、主机、tailnet 和云元数据隔开，因此它们只能访问互联网，访问不到任何本地资源（[网络隔离](isolation.md)）。在 Podman 上没有隔离墙：收益应用运行在 Podman 的默认网络上，可以访问你的 LAN，**Fleet** (机群) 页面会对此给出提示（[网络隔离](isolation.md)列出了可选方案）。从 1.70 之前的版本升级而来的安装，会把收益应用留在 Docker 的默认网桥上，可以访问你的 LAN，直到你在 **Fleet** (机群) 页面上点击 **Turn on isolation** (开启隔离)。自 2.0.7 起，Mysterium 也运行在隔离墙之后；通过 2.0.6 及更早版本部署的节点会一直留在主机网络上，直到你重新部署它（[把你的 Mysterium 节点移到隔离墙之后](mysterium-fence.md)）。[保护你的家庭网络](home-network-security.md)介绍了另一种做法：为你自己的网桥设置防火墙。服务凭据使用 Fernet 对称加密进行静态加密。UI 没有 Docker 访问权限。使用随附的 compose 文件时，工作节点从不会拿到原始的 Docker socket：它通过 `cashpilot-socket-proxy` 访问 Docker，该代理拒绝特权容器以及对 `/` 或 socket 的绑定（除非你把其中之一，或 socket 之上的某个文件夹，写进 `CASHPILOT_PROXY_BIND_MOUNTS` 或 `CASHPILOT_COMPOSE_DIR`：代理会照单全收），并把工作节点限制在带有其所有者标签的容器、卷和网络上（[安全默认设置](security-defaults.md)）。Unraid 模板和 TrueNAS 应用仍然在工作节点中挂载原始 socket，这相当于主机上的 root（[应用商店](app-stores.md)）。
+CashPilot 部署的每个服务都运行在自己的容器中，所有 Linux capability 都被移除（少数服务只加回它们声明的那些），并设置了 `--security-opt no-new-privileges`，所以容器内的进程无法提升权限。除了服务声明的卷之外，容器看不到你的主机文件系统。在新安装中，工作节点还会用隔离墙把它们与你的 LAN、主机、tailnet 和云元数据隔开，因此它们只能访问互联网，访问不到任何本地资源（[网络隔离](isolation.md)）。在 Podman 上没有隔离墙：收益应用运行在 Podman 的默认网络上，可以访问你的 LAN，**Fleet** (机群) 页面会对此给出提示（[网络隔离](isolation.md)列出了可选方案）。从 1.70 之前的版本升级而来的安装，会把收益应用留在 Docker 的默认网桥上，可以访问你的 LAN，直到你在 **Fleet** (机群) 页面上点击 **Turn on isolation** (开启隔离)。自 2.0.7 起，Mysterium 也运行在隔离墙之后；通过 2.0.6 及更早版本部署的节点会一直留在主机网络上，直到你重新部署它（[把你的 Mysterium 节点移到隔离墙之后](mysterium-fence.md)）。[保护你的家庭网络](home-network-security.md)介绍了另一种做法：为你自己的网桥设置防火墙。服务凭据使用 Fernet 对称加密进行静态加密。UI 没有 Docker 访问权限。使用随附的 compose 文件时，工作节点从不会拿到原始的 Docker socket：它通过 `cashpilot-socket-proxy` 访问 Docker，该代理拒绝特权容器以及对 `/` 或 socket 的绑定（除非你把其中之一，或 socket 之上的某个文件夹，写进 `CASHPILOT_PROXY_BIND_MOUNTS` 或 `CASHPILOT_COMPOSE_DIR`：代理会照单全收），并把工作节点限制在带有其所有者标签的容器、卷和网络上（[安全默认设置](security-defaults.md)）。TrueNAS 应用，以及在代理模板推出之前安装的 Unraid 工作节点，仍然在工作节点中挂载原始 socket，这相当于主机上的 root（[应用商店](app-stores.md)）。
 
 尽管如此，没有任何配置是万无一失的。你运行的仍然是会把外部流量转发经过你网络的第三方软件。与直接在主机上运行这些服务相比，Docker 隔离大大缩小了攻击面，但并不能消除所有风险。我们建议在专用机器或 VLAN 上运行 CashPilot，及时更新 Docker 和主机操作系统，并在部署任何服务之前审查其开源代码。
 
@@ -159,7 +159,7 @@ CashPilot 会持续监控容器健康状况。如果服务容器意外退出，�
 docker restart cashpilot-socket-proxy
 ```
 
-重启会绑定新的 socket，工作节点会在下一次心跳时重新找到 Docker。你不必重启工作节点。在 Unraid 和 TrueNAS 上，工作节点自己持有 socket，所以要重启工作节点。
+重启会绑定新的 socket，工作节点会在下一次心跳时重新找到 Docker。你不必重启工作节点。在 Unraid 上，用同样的方式重启 `cashpilot-socket-proxy` 容器。在 TrueNAS 上，以及在代理模板推出之前安装的 Unraid 工作节点上，工作节点自己持有 socket，所以要重启工作节点。
 
 **长期修复。** 绑定 socket 所在的文件夹，而不是 socket 文件。文件夹绑定会立即反映被替换的 socket。在 compose 文件的 `cashpilot-socket-proxy` 服务中，把 `- /var/run/docker.sock:/var/run/docker.sock:ro` 这一行替换为下面的绑定，并在它的 `environment` 中添加 `SOCKGUARD_UPSTREAM_SOCKET` 这一行：
 

@@ -1,11 +1,19 @@
 ---
-source_hash: 778b8be0db67
+source_hash: cf77aa2d2ca9
 ---
 # Export ng kita para sa buwis { #income-export-for-taxes }
 
-Buksan ang **Payouts** (Mga payout), hanapin ang **Income for taxes** (Kita para sa buwis), at pumili ng saklaw ng petsa at currency. Tumatakbo ang **This year** (Ngayong taon) hanggang ngayong araw, at sakop ng **Last year** (Nakaraang taon) ang nakaraang taon sa kalendaryo. Iwanang blangko ang mga petsa para i-export ang available na history hanggang ngayong araw. Gumagamit ang CashPilot ng mga petsang UTC at isinasama nito ang dalawang dulo ng saklaw.
+Buksan ang **Payouts** (Mga payout), hanapin ang **Income for taxes** (Kita para sa buwis), at pumili ng saklaw ng petsa, currency at format. Tumatakbo ang **This year** (Ngayong taon) hanggang ngayong araw, at sakop ng **Last year** (Nakaraang taon) ang nakaraang taon sa kalendaryo. Iwanang blangko ang mga petsa para i-export ang available na history hanggang ngayong araw. Gumagamit ang CashPilot ng mga petsang UTC at isinasama nito ang dalawang dulo ng saklaw.
 
-Binubura ng CashPilot ang mga reading ng kita 400 araw pagkatapos itong maitala. Ginagamit ng CSV ang natitirang history, kaya maaaring bahagi lang ng earned o accrued na kita nito ang laman ng isang nakaraang taon.
+May tatlong pagpipilian ang **Format**:
+
+- **CashPilot CSV (all rows).** Bawat earned, accrued at payout na row, kasama ang mga column sa ibaba.
+- **Koinly universal: payouts (cash basis).** Isang file na ini-import ng Koinly nang walang binabago. May isang row ito bawat kumpirmadong payout. Tingnan ang [File para sa Koinly](#koinly-file).
+- **Koinly universal: earnings (accrual basis).** Parehong format ng Koinly, kung saan pinagsasama ang earned at accrued na kita bawat tapos nang buwan sa UTC.
+
+Hindi payo sa buwis ang export na ito. Itinatala nito ang nakita ng CashPilot. Ang mga patakaran sa buwis kung saan ka naghahain ang nagpapasya kung ano ang dapat mong iulat at kailan.
+
+Binubura ng CashPilot ang mga reading ng kita 400 araw pagkatapos itong maitala. Itinatago nito ang huling mas lumang reading ng bawat serbisyo, para masukat nito ang susunod na pagtaas. Ginagamit ng CSV ang natitirang history, kaya maaaring bahagi lang ng earned o accrued na kita nito ang laman ng isang nakaraang taon.
 
 ## Ang taunang paalala { #the-yearly-reminder }
 
@@ -53,6 +61,52 @@ Inililista ng Frankfurter ang mga currency na ito para sa export. [Mga suportado
 
 Piliin ang USD kung wala sa listahang iyon ang iyong currency o kung hindi available ang Frankfurter.
 
+## File para sa Koinly { #koinly-file }
+
+Ginagamit ng dalawang format ng Koinly ang Universal template ng Koinly. Binabasa ng Koinly ang mga column ayon sa pangalan. [Universal template ng Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
+
+```csv
+Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
+```
+
+Gawa-gawang halaga ang ginagamit ng halimbawa.
+
+| Column | Ang isinusulat ng CashPilot |
+|---|---|
+| Date | Oras sa UTC bilang YYYY-MM-DD HH:mm:ss. Pinapanatili ng payout ang naitalang oras nito. Ang payout na manu-mano mong inilagay ay may 12:00:00. Ginagamit ng buwanang row ng kita ang huling araw ng buwan nito sa 00:00:00. |
+| Sent Amount, Sent Currency | Blangko. Deposito ang kita, kaya ang panig na Received lang ang may laman. |
+| Received Amount, Received Currency | Ang halaga, at ang coin ayon sa pagkakatala ng CashPilot. |
+| Fee Amount, Fee Currency | Blangko. Hindi nagtatala ng mga fee ang CashPilot. |
+| Net Worth Amount, Net Worth Currency | Ang value sa currency na pinili mo. Kung wala ang rate na iyon, nasa USD ang value. Parehong blangko ang mga ito kapag walang presyo ang coin, at gagamitin ng Koinly ang sarili nitong presyo. May value lang ang buwanang row kapag bawat reading dito ay may value sa parehong currency. |
+| Tag | mining para sa mga serbisyong mining, reward para sa mga serbisyong DePIN, at other income para sa mga serbisyong bandwidth, storage at compute. Binibilang ng Koinly ang tatlong ito bilang kita. |
+| Description | CashPilot, ang ID ng serbisyo, at ang paraan ng payout o ang buwang sakop ng row, mula sa una hanggang sa huling araw nito. |
+| TxHash | Blangko. Hindi nagtatala ng mga transaction hash ang CashPilot. |
+
+Pinepresyuhan ng Koinly ang tax report ayon sa bilang ng mga transaksyon sa isang tax year: hanggang 100, 1,000, 3,000 o 10,000. [Mga tax plan ng Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Dumarating ang mga reading ng kita nang mga isang beses sa isang araw para sa bawat serbisyo, kaya kung isang row bawat reading, aabot sa mga 3,650 row sa isang taon ang 10 serbisyo. Dahil dito, may isang row ang accrual file para sa bawat buwan, serbisyo, coin at kind: mga 120 row sa isang taon para sa 10 serbisyo. Nakukuha ng bawat reading ang value ng sarili nitong araw bago ito idagdag ng CashPilot sa buwan. Kapag may value ang bawat reading, pareho kung gayon ang kabuuang value ng buwan sa nasa CashPilot CSV. Ang kapalit ay ang petsa: nakikita ng Koinly na dumating ang mga coin sa huling araw ng buwan. Gamitin ang CashPilot CSV kung kailangan mong iulat ang bawat natanggap sa sarili nitong araw.
+
+Buo at tapos nang mga buwan sa UTC lang ang laman ng accrual file, kaya karaniwang hindi nagbabago ang row ng isang buwan pagkatapos mo itong i-import:
+
+- Inaayon ang saklaw sa mga gilid ng buwan. Iniuurong ang simula sa ika-1 ng buwan nito, at iniuusad ang dulo sa huling araw ng buwan nito.
+- Hindi isinasama ang kasalukuyang buwan hangga't hindi ito natatapos, dahil nagbabago pa ang reading ngayong araw. Mag-export ulit pagkatapos ng buwan para maidagdag ito.
+- Hindi rin isinasama ang isang buwan kung maaaring alisin ng pagbura pagkatapos ng 400 araw ang isa sa mga reading nito. Ipinapakita ng **Income for taxes** kung aling mga buwan ang laman ng file bago mo ito i-download.
+- Inuulit ng mas huling export ang petsa, coin at halaga ng bawat row, kaya nilalaktawan ito ng Koinly bilang duplicate. [Duplicate detection ng Koinly](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) Maaaring magkaroon ng value sa ibang pagkakataon ang blangkong Net Worth, kapag pinunan ng CashPilot ang nawawalang presyo. Pinapanatili ng Koinly ang row na una mong in-import.
+- Maaari pa ring magbago ang isang tapos nang buwan. Kapag ipinares mo ang CashPilot Desktop, nagpapadala ito ng mga naunang reading, at maaaring punan ng CashPilot ang nawawalang presyo sa ibang pagkakataon. Pagkatapos mong magpares ng client, o kapag iba ang kabuuan ng isang buwan sa Koinly, i-download muna ang bagong export at tiyaking naglalaman pa rin ito ng buwang iyon (hindi isinasama ang mas lumang mga buwan na lampas na sa retention). Pagkatapos, permanenteng burahin sa Koinly ang mga CashPilot row ng buwang iyon bago mo i-import ang bagong file. Ang karaniwang pagbura ay nag-eekis lang ng row. Lalaktawan noon ng Koinly ang parehong row sa bagong file bilang duplicate, at mawawala ang kitang iyon. [Koinly: pagbura at permanenteng pagbura ng mga transaksyon](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+
+Kung walang tapos nang buwan sa saklaw, tinatanggihan ng CashPilot ang export at sinasabi kung bakit.
+
+May isang row ang cash file para sa bawat kumpirmadong payout. Karaniwang mas kaunti nang malaki ang mga payout kaysa sa mga reading, kaya pinakamababa ang bilang ng transaksyon sa cash basis. Gamitin ito kung pinapayagan ng iyong paghahain.
+
+Kung binura mo ang isang payout na na-import mo na at idinagdag mo itong muli, panatilihin o i-restore ang orihinal na row sa Koinly kung hindi nagbago ang petsa, oras, coin at halaga nito. Burahin lang ang lumang row kapag may ibang oras o value ang kapalit, para hindi panatilihin ng Koinly ang dalawa o laktawan ang kaparehong kapalit bilang duplicate.
+
+Iisang basis lang ang laman ng bawat file para sa Koinly, kaya hindi mabibilang nang dalawang beses ng isang import ang parehong pera. Huwag i-import ang dalawang file sa iisang Koinly account. Kung sini-sync na ng Koinly ang wallet na tumatanggap ng payout, laktawan ang cash file para sa serbisyong iyon: nasa Koinly na ang deposito. Sa halip, i-tag ang depositong iyon sa Koinly.
+
+Maaaring tanggihan ng Koinly ang tag sa fiat na deposito, gaya ng USD payout sa PayPal. Hindi na nito bibilangin ang row na iyon bilang kita. Tingnan ang income report ng Koinly, at kunin ang fiat na kita mula sa CashPilot CSV kung hindi ito isinama ng Koinly.
+
+I-import ang file sa isang Koinly wallet bilang custom CSV file. Wala ka pang Koinly account? Maaari kang mag-sign up sa pamamagitan ng [referral link](https://koinly.io/?via=FFF185D5) ng CashPilot (wala itong gastos sa iyo; binabayaran ng Koinly ang proyekto ng komisyon sa mga bayad na plan) o dumiretso sa [koinly.io](https://koinly.io).
+
 ## Pag-import sa ibang tool { #import-into-another-tool }
 
 I-convert ang CSV sa format ng tool bago mag-import. Piliin muna ang mga row para sa iyong accounting basis. Laktawan ang mga payout row para sa wallet na sini-sync na ng tool.
@@ -69,7 +123,7 @@ Itakda ang Type sa Income at ang Location sa external. Tinatanggap din ng rotki 
 
 ### Koinly { #koinly }
 
-Gamitin ang mga kinakailangang column ng Universal template.
+Pumili ng format ng Koinly sa **Format**. Tingnan ang [File para sa Koinly](#koinly-file). Kung gusto mong i-map nang manu-mano ang CashPilot CSV, gamitin ang mga kinakailangang column ng Universal template.
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
@@ -77,7 +131,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 I-format ang Date bilang YYYY-MM-DD HH:mm:ss sa UTC. Itakda ang Received Amount mula sa amount at ang Received Currency mula sa coin. Iwanang blangko ang dalawang field na Sent. Para sa mga alam na value, i-map ang local_value at local_currency sa opsyonal na Net Worth Amount at Net Worth Currency. Gamitin ang column na Tag para sa mining o reward kung saan angkop. Opsyonal ang Description at TxHash. [Universal template ng Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Wala ka pang Koinly account? Maaari kang mag-sign up dito: https://koinly.io/?via=FFF185D5. Referral link ito, at wala itong gastos sa iyo.
+Wala ka pang Koinly account? Maaari kang mag-sign up sa pamamagitan ng [referral link](https://koinly.io/?via=FFF185D5) ng CashPilot (wala itong gastos sa iyo; binabayaran ng Koinly ang proyekto ng komisyon sa mga bayad na plan) o dumiretso sa [koinly.io](https://koinly.io).
 
 ### CoinTracking { #cointracking }
 

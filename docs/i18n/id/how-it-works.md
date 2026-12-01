@@ -1,5 +1,5 @@
 ---
-source_hash: f23c9433baba
+source_hash: 658d0230d184
 ---
 # Cara kerja { #how-it-works }
 
@@ -17,7 +17,7 @@ CashPilot memakai arsitektur terpisah **UI + Worker**. UI tidak pernah menyentuh
 ## Prinsip desain { #design-principles }
 
 1. **Pemisahan tanggung jawab.** UI menangani: dasbor, pengumpulan penghasilan, penjadwalan, autentikasi pengguna. Worker menangani: siklus hidup kontainer Docker, pelaporan kesehatan. Keduanya tidak pernah tumpang tindih.
-2. **Worker memerlukan Docker, melalui socket proxy.** Worker tanpa akses Docker tidak berguna. Dengan file compose yang dirilis, worker tidak pernah mendapat socket mentah: worker menjangkau Docker melalui `cashpilot-socket-proxy`. Listing Unraid dan TrueNAS masih memasang socket mentah ([toko aplikasi](app-stores.md)). Jika Anda tidak memerlukan pengelolaan Docker, cukup jalankan UI saja untuk melacak penghasilan.
+2. **Worker memerlukan Docker, melalui socket proxy.** Worker tanpa akses Docker tidak berguna. Dengan file compose yang dirilis, worker tidak pernah mendapat socket mentah: worker menjangkau Docker melalui `cashpilot-socket-proxy`. Template Unraid menjalankan proxy yang sama. Listing TrueNAS masih memasang socket mentah ([toko aplikasi](app-stores.md)). Jika Anda tidak memerlukan pengelolaan Docker, cukup jalankan UI saja untuk melacak penghasilan.
 3. **Satu sumber kebenaran.** Instans UI adalah satu-satunya yang mengumpulkan penghasilan, menyimpan data historis, dan menyajikan dasbor. Worker tidak pernah mengumpulkan penghasilan.
 4. **Penghasilan tidak pernah tercatat ganda.** Karena hanya UI yang mengumpulkan, tidak ada risiko akun yang sama terhitung dua kali.
 5. **Worker adalah satelit tanpa status.** Worker tahu kontainer mana yang harus tetap berjalan dan URL UI tempat ia melapor. Worker hanya menyimpan id dan kunci armadanya sendiri di file lokal (`.worker_id`, `.worker_key`; tanpa database, tanpa data penghasilan).

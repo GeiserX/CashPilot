@@ -1,5 +1,5 @@
 ---
-source_hash: 545d713f3552
+source_hash: 97a67e7252c3
 ---
 # Czekające pieniądze: przypomnienia, zanim stracisz zarobki { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -112,10 +112,17 @@ mogą działać na przypomnieniu o danych logowania.
   w 60-dniowym oknie na reklamację, które daje większość dostawców.
 - **Snooze** (Odłóż) ukrywa je na dzień lub tydzień i wstrzymuje jego pushe. Odłożenie nigdy
   nie trwa dłużej niż do ostatniego ostrzeżenia przed terminem.
-- **Not for me** (Nie dla mnie), w menu **More** (Więcej), wycisza jedno przypomnienie albo wszystkie przypomnienia
-  danej usługi. Przykład: Honeygain w trybie JumpTask, gdzie stałe saldo
-  jest normalne. Wyciszone przypomnienia są wymienione na dole panelu, z
-  przyciskiem **Unmute** (Wyłącz wyciszenie).
+- **Mute** (Wycisz), a potem **This reminder** (To przypomnienie), wycisza jedno przypomnienie. **Mute** (Wycisz),
+  a potem **All** (Wszystkie) i nazwa usługi, wycisza wszystkie przypomnienia tej usługi. Przykład:
+  Honeygain w trybie JumpTask, gdzie stałe saldo jest normalne. Wyciszone
+  przypomnienia są wymienione na dole panelu oraz w **Settings** (Ustawienia) >
+  **Notifications** (Powiadomienia), każde z przyciskiem **Unmute** (Wyłącz wyciszenie).
+
+Na komputerze wszystkie akcje są w jednej linii pod przypomnieniem. Na telefonie
+**Snooze** (Odłóż) i **Mute** (Wycisz) przenoszą się do **More** (Więcej). Pod przypomnieniem link podaje
+zasadę dostawcy i jego stronę, na przykład „Claim rules on
+help.mystnodes.com, checked 24 Nov 2026” (Zasady odbioru na help.mystnodes.com, sprawdzone 24 listopada 2026). Otwiera on własną stronę dostawcy
+z tą zasadą, a data mówi, kiedy ostatnio ją sprawdziliśmy.
 
 Te wybory są wspólne dla całego gospodarstwa domowego. Gdy jedna osoba oznaczy przypomnienie jako zrobione,
 jest ono zrobione dla wszystkich. Każdy wybór jest zapisywany w dzienniku audytu z imieniem
@@ -131,9 +138,11 @@ miejscem, w którym się pojawiają.
   30, 7 i 1 dzień przed 21 stycznia 2027, swoim ostatnim bezpiecznym dniem, potem 21 stycznia, a potem
   22 stycznia, w samym dniu tej daty, żeby powiedzieć, że odbiór może być już zamknięty.
   Przypomnienie zobaczone pierwszy raz 5 dni przed dniem terminu wysyła jeden push, gdy zostało 5 dni.
-- Pushe wychodzą tylko między 09:00 a 21:00. CashPilot używa strefy czasowej pierwszego właściciela
-  z **Settings** (Ustawienia), potem `TZ` kontenera, potem UTC. Ostrzeżenie,
-  którego termin przypadł w nocy, wychodzi przy pierwszym sprawdzeniu po 09:00.
+- Pushe czekają na koniec godzin ciszy, które trwają od 21:00 do 09:00, chyba że
+  zmienisz je w **Settings** (Ustawienia) > **Notifications** (Powiadomienia)
+  ([co robi każda opcja](configuration.md#notifications)). CashPilot używa strefy czasowej
+  pierwszego właściciela z **Settings** (Ustawienia), potem `TZ` kontenera, potem UTC. Ostrzeżenie,
+  którego termin przypadł w godzinach ciszy, wychodzi przy pierwszym sprawdzeniu po ich zakończeniu.
 - Gdy naraz należy się więcej niż 3 pushe, dostajesz zamiast nich jedno podsumowanie. Dzieje się
   tak w dniu aktualizacji, gdy wszystkie salda powyżej minimum pojawiają się
   jednocześnie.

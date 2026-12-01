@@ -1,5 +1,5 @@
 ---
-source_hash: 545d713f3552
+source_hash: 97a67e7252c3
 ---
 # Soldi in attesa: promemoria prima di perdere guadagni { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -112,10 +112,17 @@ possono agire su un promemoria sulle credenziali.
   dentro la finestra di contestazione di 60 giorni che offre la maggior parte dei fornitori.
 - **Snooze** (Posticipa) lo nasconde per un giorno o una settimana e trattiene le sue notifiche push. Un rinvio non
   va mai oltre l'ultimo avviso prima di una scadenza.
-- **Not for me** (Non fa per me), nel menu **More** (Altro), silenzia un promemoria, o tutti i promemoria
-  di un servizio. Un esempio: Honeygain in modalità JumpTask, dove un saldo fermo
-  è normale. I promemoria silenziati sono elencati in fondo al pannello, con
-  **Unmute** (Riattiva).
+- **Mute** (Silenzia), poi **This reminder** (Questo promemoria), silenzia un promemoria. **Mute** (Silenzia), poi
+  **All** (Tutti) e il nome del servizio, silenzia tutti i promemoria di quel servizio. Un
+  esempio: Honeygain in modalità JumpTask, dove un saldo fermo è normale. I promemoria
+  silenziati sono elencati in fondo al pannello e in **Settings** (Impostazioni) >
+  **Notifications** (Notifiche), ciascuno con **Unmute** (Riattiva).
+
+Su un computer, ogni azione sta su una sola riga sotto il promemoria. Su un telefono,
+**Snooze** (Posticipa) e **Mute** (Silenzia) passano in **More** (Altro). Sotto il promemoria, un link indica
+la regola del fornitore e il suo sito, per esempio "Regole di riscossione su
+help.mystnodes.com, verificate il 24 nov 2026". Apre la pagina del fornitore
+con la regola, e la data dice quando l'abbiamo verificata l'ultima volta.
 
 La famiglia condivide queste scelte. Quando una persona segna un promemoria come fatto, è
 fatto per tutti. Ogni scelta viene registrata nel registro di controllo con il nome
@@ -131,9 +138,11 @@ posto in cui compaiono.
   60, 30, 7 e 1 giorno prima del 21 gen 2027, il suo ultimo giorno sicuro, poi il 21 gen, poi
   il 22 gen, la data stessa, per dire che la riscossione potrebbe essere già chiusa. Un
   promemoria visto per la prima volta 5 giorni prima del suo giorno di scadenza invia una sola notifica, con 5 giorni rimasti.
-- Le notifiche push partono solo tra le 09:00 e le 21:00. CashPilot usa il fuso orario del primo
+- Le notifiche push aspettano la fine delle ore di silenzio, che vanno dalle 21:00 alle 09:00 a meno che
+  tu non le cambi in **Settings** (Impostazioni) > **Notifications** (Notifiche)
+  ([cosa fa ogni scelta](configuration.md#notifications)). CashPilot usa il fuso orario del primo
   proprietario dalle impostazioni, poi il `TZ` del container, poi UTC. Un avviso
-  raggiunto durante la notte parte al primo controllo dopo le 09:00.
+  raggiunto durante le ore di silenzio parte al primo controllo dopo la loro fine.
 - Quando più di 3 notifiche push sono dovute nello stesso momento, ricevi invece un solo riepilogo. Questo
   succede il giorno in cui aggiorni, quando ogni saldo oltre il suo minimo compare
   tutto insieme.

@@ -1,5 +1,5 @@
 ---
-source_hash: 93ea028380c9
+source_hash: 0b2eaf2a3227
 ---
 # Başlarken { #getting-started }
 
@@ -53,7 +53,7 @@ Bu komut sürekli çalışan üç konteyner başlatır. Onlardan önce tek sefer
 | **cashpilot-migrate** | yok | Bir kez çalışır ve çıkar. Eski bir sürümün oluşturduğu verileri soket proxy'sinin kabul ettiği birimlere taşır; yeni bir kurulumda yapacak bir şey bulmaz |
 | **cashpilot-ui** | 8080 | Web panosu, kazanç toplama, hizmet kataloğu |
 | **cashpilot-worker** | 8081 | Hizmet konteynerlerini dağıtan ve izleyen Docker ajanı |
-| **cashpilot-socket-proxy** | yok | Docker soketini salt okunur tutar ve worker'a filtrelenmiş bir kopyasını verir ([Varsayılan güvenlik ayarları](security-defaults.md)) |
+| **cashpilot-socket-proxy** | yok | Docker soketini tutar ve worker'a filtrelenmiş bir kopyasını verir ([Varsayılan güvenlik ayarları](security-defaults.md)) |
 
 ### 2. Panoyu açın { #2-open-the-dashboard }
 
@@ -328,15 +328,15 @@ Geçerli olan dizini barındıran dosya sistemindeki boş alanı kontrol edin.
 
 ## Desteklenen hizmetler { #supported-services }
 
-CashPilot, beş kategoride etkin veya beta durumundaki **<!-- n:live -->52<!-- /n --> hizmeti** destekler:
+CashPilot, beş kategoride etkin veya beta durumundaki **<!-- n:live -->56<!-- /n --> hizmeti** destekler:
 
 - **Bant genişliği paylaşımı** (<!-- n:bandwidth -->19<!-- /n -->): pasif gelir için internet bant genişliğinizi paylaşın
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): merkeziyetsiz fiziksel altyapı ağları
 - **GPU işlem gücü** (<!-- n:compute -->7<!-- /n -->): GPU'nuzu yapay zeka ve işlem yükleri için kiraya verin
 - **Depolama** (<!-- n:storage -->2<!-- /n -->): merkeziyetsiz depolama ağlarında disk alanı paylaşın
-- **Madencilik** (<!-- n:mining -->9<!-- /n -->): bir madenci dağıtın veya bir havuzu ödeme adresine göre izleyin ([Madencilik](mining.md))
+- **Madencilik** (<!-- n:mining -->13<!-- /n -->): bir madenci dağıtın veya bir havuzu ödeme adresine göre izleyin ([Madencilik](mining.md))
 
-Bunlardan **<!-- n:docker -->23<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog diğer <!-- n:tracked -->29<!-- /n --> hizmeti de izler (<!-- n:extension -->18<!-- /n --> tarayıcı veya masaüstü uygulaması, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilot, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur.
+Bunlardan **<!-- n:docker -->27<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog diğer <!-- n:tracked -->29<!-- /n --> hizmeti de izler (<!-- n:extension -->18<!-- /n --> tarayıcı veya masaüstü uygulaması, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilot, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur.
 
 Kataloğun tamamına [Hizmet rehberleri](guides/index.md) bölümünden göz atın.
 

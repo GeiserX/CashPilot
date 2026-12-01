@@ -1,5 +1,5 @@
 ---
-source_hash: 93ea028380c9
+source_hash: 0b2eaf2a3227
 ---
 # Pagsisimula { #getting-started }
 
@@ -53,7 +53,7 @@ ipinapakita ito ng `docker compose ps -a` bilang `Exited (0)`. Normal iyon.
 | **cashpilot-migrate** | wala | Tumatakbo nang isang beses at lumalabas. Inililipat nito ang data na ginawa ng mas lumang release papunta sa mga volume na tinatanggap ng socket proxy, at wala itong ginagawa sa bagong install |
 | **cashpilot-ui** | 8080 | Web dashboard, pagkolekta ng kita, katalogo ng serbisyo |
 | **cashpilot-worker** | 8081 | Docker agent na nagde-deploy at nagbabantay sa mga container ng serbisyo |
-| **cashpilot-socket-proxy** | wala | Hawak ang Docker socket nang read-only at binibigyan ang worker ng sinalang kopya ([Mga default sa seguridad](security-defaults.md)) |
+| **cashpilot-socket-proxy** | wala | Hawak ang Docker socket at binibigyan ang worker ng sinalang kopya ([Mga default sa seguridad](security-defaults.md)) |
 
 ### 2. Buksan ang dashboard { #2-open-the-dashboard }
 
@@ -328,15 +328,15 @@ Tingnan ang bakanteng espasyo sa filesystem na naglalaman ng directory na angkop
 
 ## Mga suportadong serbisyo { #supported-services }
 
-Sinusuportahan ng CashPilot ang **<!-- n:live -->52<!-- /n --> serbisyo** na aktibo o nasa beta, sa limang kategorya:
+Sinusuportahan ng CashPilot ang **<!-- n:live -->56<!-- /n --> serbisyo** na aktibo o nasa beta, sa limang kategorya:
 
 - **Bandwidth Sharing** (<!-- n:bandwidth -->19<!-- /n -->): ibahagi ang iyong internet bandwidth para sa passive income
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): mga decentralized physical infrastructure network
 - **GPU Compute** (<!-- n:compute -->7<!-- /n -->): paupahan ang iyong GPU para sa AI at compute na trabaho
 - **Storage** (<!-- n:storage -->2<!-- /n -->): ibahagi ang espasyo sa disk sa mga decentralized storage network
-- **Mining** (<!-- n:mining -->9<!-- /n -->): mag-deploy ng miner o subaybayan ang isang pool ayon sa payout address ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->13<!-- /n -->): mag-deploy ng miner o subaybayan ang isang pool ayon sa payout address ([Mining](mining.md))
 
-Sa mga ito, **<!-- n:docker -->23<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan ng katalogo ang iba pang <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser o desktop app, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->4<!-- /n --> mining pool). Binabasa ng CashPilot ang mga balanse nila kung saan may collector.
+Sa mga ito, **<!-- n:docker -->27<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan ng katalogo ang iba pang <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser o desktop app, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->4<!-- /n --> mining pool). Binabasa ng CashPilot ang mga balanse nila kung saan may collector.
 
 Tingnan ang buong katalogo sa seksyong [Mga gabay sa serbisyo](guides/index.md).
 

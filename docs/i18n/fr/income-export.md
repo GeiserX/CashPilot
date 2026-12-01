@@ -1,11 +1,19 @@
 ---
-source_hash: 778b8be0db67
+source_hash: cf77aa2d2ca9
 ---
 # Export des revenus pour les impôts { #income-export-for-taxes }
 
-Ouvrez **Payouts** (Paiements), trouvez **Income for taxes** (Revenus pour les impôts), puis choisissez une période et une devise. **This year** (Cette année) va jusqu'à aujourd'hui, et **Last year** (L'année dernière) couvre l'année civile précédente. Laissez les dates vides pour exporter tout l'historique disponible jusqu'à aujourd'hui. CashPilot utilise des dates UTC et inclut les deux bornes de la période.
+Ouvrez **Payouts** (Paiements), trouvez **Income for taxes** (Revenus pour les impôts), puis choisissez une période, une devise et un format. **This year** (Cette année) va jusqu'à aujourd'hui, et **Last year** (L'année dernière) couvre l'année civile précédente. Laissez les dates vides pour exporter tout l'historique disponible jusqu'à aujourd'hui. CashPilot utilise des dates UTC et inclut les deux bornes de la période.
 
-CashPilot supprime les relevés de gains 400 jours après leur enregistrement. Le CSV utilise l'historique qui reste, donc une année passée peut ne contenir qu'une partie de ses revenus gagnés ou acquis.
+**Format** (Format) propose trois choix :
+
+- **CashPilot CSV (all rows)** (CSV CashPilot, toutes les lignes). Toutes les lignes gagnées, acquises et de paiement, avec les colonnes ci-dessous.
+- **Koinly universal: payouts (cash basis)** (Koinly universel : paiements, comptabilité de trésorerie). Un fichier que Koinly importe tel quel. Il contient une ligne par paiement confirmé. Voir [Fichier Koinly](#koinly-file).
+- **Koinly universal: earnings (accrual basis)** (Koinly universel : gains, comptabilité d'engagement). Le même format Koinly, avec les revenus gagnés et acquis additionnés par mois UTC terminé.
+
+Cet export n'est pas un conseil fiscal. Il enregistre ce que CashPilot a vu. Les règles fiscales du pays où vous déclarez décident de ce que vous devez déclarer et à quel moment.
+
+CashPilot supprime les relevés de gains 400 jours après leur enregistrement. Il conserve le dernier relevé plus ancien de chaque service, afin de pouvoir mesurer la hausse suivante. Le CSV utilise l'historique qui reste, donc une année passée peut ne contenir qu'une partie de ses revenus gagnés ou acquis.
 
 ## Le rappel annuel { #the-yearly-reminder }
 
@@ -63,6 +71,52 @@ Frankfurter propose ces devises pour l'export. [Devises prises en charge](https:
 
 Choisissez USD si votre devise ne figure pas dans cette liste ou si Frankfurter n'est pas disponible.
 
+## Fichier Koinly { #koinly-file }
+
+Les deux formats Koinly utilisent le modèle Universal de Koinly. Koinly lit les colonnes par leur nom. [Modèle Universal de Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
+
+```csv
+Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
+```
+
+L'exemple utilise des montants inventés.
+
+| Colonne | Ce que CashPilot écrit |
+|---|---|
+| Date | Heure UTC au format YYYY-MM-DD HH:mm:ss. Un paiement conserve l'heure enregistrée. Un paiement que vous avez saisi à la main indique 12:00:00. Une ligne mensuelle de gains utilise le dernier jour de son mois à 00:00:00. |
+| Sent Amount, Sent Currency | Vides. Un revenu est un dépôt, donc seul le côté Received est rempli. |
+| Received Amount, Received Currency | Le montant, et le coin tel que CashPilot l'a enregistré. |
+| Fee Amount, Fee Currency | Vides. CashPilot n'enregistre pas les frais. |
+| Net Worth Amount, Net Worth Currency | La valeur dans la devise que vous avez choisie. Si ce taux manque, la valeur est en USD. Les deux sont vides quand le coin n'avait pas de prix, et Koinly utilise alors son propre prix. Une ligne mensuelle n'a une valeur que si chaque relevé qu'elle contient a une valeur dans la même devise. |
+| Tag | mining pour les services de minage, reward pour les services DePIN, et other income pour les services de bande passante, de stockage et de calcul. Koinly compte les trois comme des revenus. |
+| Description | CashPilot, l'identifiant du service, et la méthode de paiement ou le mois que couvre la ligne, de son premier à son dernier jour. |
+| TxHash | Vide. CashPilot n'enregistre pas les hachages de transaction. |
+
+Koinly fixe le prix d'un rapport fiscal selon le nombre de transactions dans une année fiscale : jusqu'à 100, 1 000, 3 000 ou 10 000. [Formules fiscales de Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Les relevés de gains arrivent environ une fois par jour pour chaque service, donc une ligne par relevé donne environ 3 650 lignes par an pour 10 services. C'est pourquoi le fichier d'engagement contient une ligne par mois, service, coin et type : environ 120 lignes par an pour 10 services. Chaque relevé reçoit la valeur de son propre jour avant que CashPilot l'ajoute au mois. Quand chaque relevé a une valeur, la valeur totale du mois est donc la même que dans le CSV CashPilot. La contrepartie est la date : Koinly voit les coins arriver le dernier jour du mois. Utilisez le CSV CashPilot si vous devez déclarer chaque encaissement à son propre jour.
+
+Le fichier d'engagement ne contient que des mois UTC entiers et terminés, donc une ligne mensuelle reste normalement identique après son import :
+
+- La période s'aligne sur les limites des mois. Le début recule au 1er de son mois, et la fin avance au dernier jour de son mois.
+- Le mois en cours est exclu jusqu'à sa fin, car le relevé du jour change encore. Exportez de nouveau une fois le mois terminé pour l'ajouter.
+- Un mois est aussi exclu si la suppression à 400 jours peut retirer l'un de ses relevés. **Income for taxes** (Revenus pour les impôts) indique quels mois le fichier contient avant que vous le téléchargiez.
+- Un export ultérieur répète la date, le coin et le montant de chaque ligne, donc Koinly l'ignore comme doublon. [Détection des doublons de Koinly](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) Un Net Worth vide peut recevoir une valeur plus tard, quand CashPilot complète un prix manquant. Koinly conserve la ligne que vous avez importée en premier.
+- Un mois terminé peut encore changer. Quand vous associez CashPilot Desktop, il envoie des relevés antérieurs, et CashPilot peut compléter un prix manquant plus tard. Après avoir associé un client, ou quand le total d'un mois diffère de celui de Koinly, téléchargez d'abord le nouvel export et vérifiez qu'il contient toujours ce mois (les mois plus anciens que la durée de conservation sont exclus). Supprimez ensuite définitivement les lignes CashPilot de ce mois dans Koinly avant d'importer le nouveau fichier. Une suppression normale ne fait que barrer une ligne. Koinly ignore alors la même ligne du nouveau fichier comme doublon, et ce revenu manque. [Koinly : supprimer et supprimer définitivement des transactions](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+
+Si la période ne contient aucun mois terminé, CashPilot refuse l'export et explique pourquoi.
+
+Le fichier de trésorerie contient une ligne par paiement confirmé. Les paiements sont généralement bien moins nombreux que les relevés, donc la comptabilité de trésorerie garde le nombre de transactions au plus bas. Utilisez-la si votre déclaration le permet.
+
+Si vous supprimez un paiement que vous avez déjà importé puis l'ajoutez de nouveau, conservez ou restaurez la ligne d'origine dans Koinly si sa date, son heure, son coin et son montant sont inchangés. Ne supprimez l'ancienne ligne que si le remplacement a une heure ou une valeur différente, afin que Koinly ne garde pas les deux ou n'ignore pas un remplacement identique comme doublon.
+
+Chaque fichier Koinly ne contient qu'une seule méthode, donc un import ne peut pas compter deux fois le même argent. N'importez pas les deux fichiers dans le même compte Koinly. Si Koinly synchronise déjà le portefeuille qui reçoit un paiement, n'utilisez pas le fichier de trésorerie pour ce service : Koinly a déjà le dépôt. Étiquetez plutôt ce dépôt dans Koinly.
+
+Koinly peut refuser un tag sur un dépôt en monnaie fiat, comme un paiement en USD vers PayPal. Il ne compte alors pas cette ligne comme revenu. Vérifiez le rapport de revenus de Koinly, et reprenez les revenus en monnaie fiat du CSV CashPilot si Koinly les omet.
+
+Importez le fichier dans un portefeuille Koinly en tant que fichier CSV personnalisé. Pas encore de compte Koinly ? Vous pouvez vous inscrire via le [lien de parrainage](https://koinly.io/?via=FFF185D5) de CashPilot (cela ne vous coûte rien ; Koinly verse une commission au projet sur les formules payantes) ou aller directement sur [koinly.io](https://koinly.io).
+
 ## Importer dans un autre outil { #import-into-another-tool }
 
 Convertissez le CSV au format de l'outil avant de l'importer. Choisissez d'abord les lignes qui correspondent à votre méthode comptable. Ignorez les lignes de paiement d'un portefeuille que l'outil synchronise déjà.
@@ -79,7 +133,7 @@ Mettez Type sur Income et Location sur external. rotki accepte aussi Deposit, Wi
 
 ### Koinly { #koinly }
 
-Utilisez les colonnes obligatoires du modèle Universal.
+Choisissez un format Koinly dans **Format** (Format). Voir [Fichier Koinly](#koinly-file). Pour associer plutôt le CSV CashPilot à la main, utilisez les colonnes obligatoires du modèle Universal.
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
@@ -87,7 +141,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Formatez Date en YYYY-MM-DD HH:mm:ss en UTC. Remplissez Received Amount à partir de amount et Received Currency à partir de coin. Laissez les deux champs Sent vides. Pour les valeurs connues, associez local_value et local_currency aux colonnes facultatives Net Worth Amount et Net Worth Currency. Utilisez la colonne Tag pour mining ou reward selon le cas. Description et TxHash sont facultatifs. [Modèle Universal de Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Pas encore de compte Koinly ? Vous pouvez vous inscrire ici : https://koinly.io/?via=FFF185D5. C'est un lien de parrainage, et il ne vous coûte rien.
+Pas encore de compte Koinly ? Vous pouvez vous inscrire via le [lien de parrainage](https://koinly.io/?via=FFF185D5) de CashPilot (cela ne vous coûte rien ; Koinly verse une commission au projet sur les formules payantes) ou aller directement sur [koinly.io](https://koinly.io).
 
 ### CoinTracking { #cointracking }
 

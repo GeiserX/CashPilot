@@ -1,5 +1,5 @@
 ---
-source_hash: f23c9433baba
+source_hash: 658d0230d184
 ---
 # Fonctionnement { #how-it-works }
 
@@ -17,7 +17,7 @@ Il n'existe **pas de mode autonome**. Chaque serveur qui exécute des conteneurs
 ## Principes de conception { #design-principles }
 
 1. **Séparation des responsabilités.** L'interface gère : le tableau de bord, la collecte des gains, la planification, l'authentification des utilisateurs. Les workers gèrent : le cycle de vie des conteneurs Docker, la remontée de leur santé. Leurs rôles ne se chevauchent jamais.
-2. **Les workers ont besoin de Docker, via le proxy de socket.** Un worker sans accès à Docker ne sert à rien. Avec les fichiers compose livrés, il ne reçoit jamais le socket brut : il accède à Docker via `cashpilot-socket-proxy`. Les fiches Unraid et TrueNAS montent encore le socket brut ([boutiques d'applications](app-stores.md)). Si vous n'avez pas besoin de gérer Docker, exécutez simplement l'interface seule pour suivre vos gains.
+2. **Les workers ont besoin de Docker, via le proxy de socket.** Un worker sans accès à Docker ne sert à rien. Avec les fichiers compose livrés, il ne reçoit jamais le socket brut : il accède à Docker via `cashpilot-socket-proxy`. Les modèles Unraid exécutent le même proxy. La fiche TrueNAS monte encore le socket brut ([boutiques d'applications](app-stores.md)). Si vous n'avez pas besoin de gérer Docker, exécutez simplement l'interface seule pour suivre vos gains.
 3. **Une seule source de vérité.** L'instance de l'interface est la seule qui collecte les gains, stocke l'historique et sert le tableau de bord. Les workers ne collectent jamais de gains.
 4. **Les gains ne sont jamais comptés en double.** Comme seule l'interface collecte, un même compte ne risque pas d'être compté deux fois.
 5. **Les workers sont des satellites sans état.** Un worker sait quels conteneurs maintenir en marche et à quelle URL de l'interface rendre compte. Il ne conserve dans des fichiers locaux que son propre ID et sa clé de parc (`.worker_id`, `.worker_key` ; pas de base de données, pas de données de gains).

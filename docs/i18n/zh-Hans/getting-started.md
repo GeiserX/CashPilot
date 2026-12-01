@@ -1,5 +1,5 @@
 ---
-source_hash: 93ea028380c9
+source_hash: 0b2eaf2a3227
 ---
 # 快速入门 { #getting-started }
 
@@ -52,7 +52,7 @@ docker compose up -d
 | **cashpilot-migrate** | 无 | 运行一次后退出。它把旧版本放置的数据移到 socket 代理接受的卷上，在新安装中则无事可做 |
 | **cashpilot-ui** | 8080 | Web 仪表板、收益采集、服务目录 |
 | **cashpilot-worker** | 8081 | Docker 代理程序，负责部署和监控服务容器 |
-| **cashpilot-socket-proxy** | 无 | 以只读方式持有 Docker socket，并给工作节点一个经过过滤的副本（[安全默认设置](security-defaults.md)） |
+| **cashpilot-socket-proxy** | 无 | 持有 Docker socket，并给工作节点一个经过过滤的副本（[安全默认设置](security-defaults.md)） |
 
 ### 2. 打开仪表板 { #2-open-the-dashboard }
 
@@ -326,15 +326,15 @@ Docker 的数据根目录下，但并不总是如此。`docker info --format '{{
 
 ## 支持的服务 { #supported-services }
 
-CashPilot 支持 **<!-- n:live -->52<!-- /n --> 个**处于活跃或测试阶段的服务，分为五个类别：
+CashPilot 支持 **<!-- n:live -->56<!-- /n --> 个**处于活跃或测试阶段的服务，分为五个类别：
 
 - **带宽共享**（<!-- n:bandwidth -->19<!-- /n -->）：共享你的互联网带宽，获得被动收入
 - **DePIN**（<!-- n:depin -->15<!-- /n -->）：去中心化物理基础设施网络
 - **GPU 算力**（<!-- n:compute -->7<!-- /n -->）：把你的 GPU 出租给 AI 和计算任务
 - **存储**（<!-- n:storage -->2<!-- /n -->）：在去中心化存储网络上共享磁盘空间
-- **挖矿**（<!-- n:mining -->9<!-- /n -->）：部署矿机程序，或按付款地址跟踪矿池（[挖矿](mining.md)）
+- **挖矿**（<!-- n:mining -->13<!-- /n -->）：部署矿机程序，或按付款地址跟踪矿池（[挖矿](mining.md)）
 
-其中，**<!-- n:docker -->23<!-- /n -->** 个可以通过 Docker 自动部署和管理。目录还跟踪其余 <!-- n:tracked -->29<!-- /n --> 个（<!-- n:extension -->18<!-- /n --> 个浏览器或桌面应用、<!-- n:gpu -->7<!-- /n --> 个 GPU 节点、<!-- n:mining_pools -->4<!-- /n --> 个矿池）。在有采集器的地方，CashPilot 会读取它们的余额。
+其中，**<!-- n:docker -->27<!-- /n -->** 个可以通过 Docker 自动部署和管理。目录还跟踪其余 <!-- n:tracked -->29<!-- /n --> 个（<!-- n:extension -->18<!-- /n --> 个浏览器或桌面应用、<!-- n:gpu -->7<!-- /n --> 个 GPU 节点、<!-- n:mining_pools -->4<!-- /n --> 个矿池）。在有采集器的地方，CashPilot 会读取它们的余额。
 
 在[服务指南](guides/index.md)部分浏览完整目录。
 

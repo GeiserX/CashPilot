@@ -1,13 +1,13 @@
 ---
-source_hash: e99e2c0c80bb
+source_hash: f2944452f134
 ---
 # アプリストア { #app-stores }
 
 CashPilot は、いくつかのホームサーバー向けシステムのアプリストアからインストールできます。
 どのリスティングも、ダッシュボード(`drumsergio/cashpilot`)と、サービスのコンテナを起動・停止する
-ワーカー(`drumsergio/cashpilot-worker`)をインストールします。このリポジトリにある CasaOS と
-Runtipi のパッケージだけは、`docker-compose.yml` の Docker ソケットプロキシもインストールするので、
-そのワーカーが生の Docker ソケットを持つことはありません。Unraid のテンプレート、TrueNAS のアプリ、
+ワーカー(`drumsergio/cashpilot-worker`)をインストールします。Unraid のテンプレートと、CasaOS と
+Runtipi のパッケージも、`docker-compose.yml` の Docker ソケットプロキシをインストールするので、
+そのワーカーが生の Docker ソケットを持つことはありません。TrueNAS のアプリと、
 CasaOS アプリストアへの未マージのプルリクエストにあるパッケージは、今もワーカーに Docker
 ソケットを直接マウントします。
 
@@ -19,13 +19,93 @@ CasaOS アプリストアへの未マージのプルリクエストにあるパ�
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-Apps タブで **CashPilot** を検索し、2 つのテンプレートをどちらもインストールします。
-`cashpilot`(ダッシュボード)と `cashpilot-worker` です。両方に同じ
-`CASHPILOT_API_KEY` を設定してください。
+Apps タブで **CashPilot** を検索し、3 つのテンプレートをインストールします。
+`cashpilot`(ダッシュボード)、`cashpilot-socket-proxy`、`cashpilot-worker` です。
+
+プロキシの **Policy** フォルダーは、デフォルトの
+`/mnt/user/appdata/cashpilot-socket-proxy` のままにしてください。以下のコマンド、テンプレートの
+概要、ワーカーの更新手順は、すべてこのフォルダーを使います。別のフォルダーでは、
+プロキシはポリシーを見つけられず、ソケットを提供しません。
+
+1. Unraid のターミナルから、プロキシのポリシーを書き出します。コマンドは
+   `cashpilot-socket-proxy` テンプレートの概要にあります。このコマンドは、ワーカーのイメージから
+   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` を書き出し、
+   ポリシーのフィンガープリントを表示します。コマンドが失敗したら、
+   ここで中止してください。成功したら、ファイルを所定の場所に移動します。
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+2. `cashpilot-socket-proxy` をインストールします。これは
+   `/var/run/docker.sock` をマウントする唯一のコンテナで、読み取り専用でマウントし、ネットワークを持ちません。
+3. `cashpilot`、次に `cashpilot-worker` をインストールします。両方に同じ
+   `CASHPILOT_API_KEY` を設定し、フィンガープリントをワーカーの
+   **Proxy policy fingerprint** に入力してください。ワーカーとプロキシはホストの
+   フォルダー `/var/run/cashpilot-docker` を共有し、プロキシはそこでフィルタリングされた
+   ソケットを提供します。
+
+ワーカーは、デフォルトで収益アプリを LAN からフェンスで隔離します(**LAN isolation** は
+`auto`)。**Settings**、**Docker**、**Preserve user defined networks** を
+**Yes** に設定してください。そうしないと、再起動のたびに、ワーカーが元に戻すまで
+収益アプリが停止したままになります。
+
+プロキシ導入前のインストールでは、ワーカーは生のソケットを使い続けます。
+Community Applications はインストール済みのコンテナを変更しないからです。移行するには:
+
+1. `cashpilot-worker` を停止します。
+2. 古いワーカーが作ったものにラベルを付け、プロキシ越しでもワーカーが管理できるようにします。
+   これは生のソケットで 1 回だけ実行され、終了します。
+
+   ```sh
+   docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
+     --security-opt no-new-privileges:true \
+     -v '/var/run/docker.sock:/var/run/docker.sock' \
+     -v '/mnt/user/appdata/cashpilot-migrate:/state' \
+     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+   ```
+
+   移動する各ボリュームのコピーを `<volume>-pre-isolation` として残します。
+   成功したか確認してください。直後に実行した `echo $?` が `0` と表示する必要があります。
+   それ以外が表示されたら、コマンドの出力を読み、原因を直して、同じコマンドを
+   もう一度実行してください。各ステップは `cashpilot-migrate`
+   フォルダーに記録されるので、再実行すると、失敗した実行が始めた作業を最後まで終えます。
+   コマンドが `0` で終了するまで、プロキシをインストールしないでください。
+
+   次に、出力の最後の行を読みます。*Migration complete* は、ワーカーがプロキシ越しに
+   すべてを管理できることを意味します。*Migration done, with N
+   thing(s) left as they were* は、コマンドが移動できないものを見つけたことを意味します。
+   たとえば、ワーカーがデプロイしていないコンテナも使っているボリュームやネットワークです。
+   その上の行に、それぞれの名前と、それを解放するコマンドが示されます。それらのコマンドと
+   移行をもう一度実行し、最後の行が *Migration complete* になるまで繰り返してください。
+   そのままにしたものは動き続けますが、ワーカーはプロキシ越しにはそれを管理できません。
+3. 上と同じように `cashpilot-socket-proxy` をインストールします。
+4. `cashpilot-worker` を編集します。**Docker Socket** パスを削除し、現在のテンプレートから
+   **Filtered socket** パス、`DOCKER_HOST`、フィンガープリント、
+   `--label cashpilot.deployed-by=worker` の追加パラメーターを追加してください。
+   または、コンテナを削除し、同じ **Data** フォルダーでテンプレートをもう一度インストールしてください。
 
 テンプレートの提供元は https://github.com/GeiserX/docker-templates で、
 `latest` イメージタグに従います。そのため Community Applications のユーザーは、テンプレートを変えなくても
-リリースごとに更新を受け取れます。
+リリースごとに更新を受け取れます。プロキシのポリシーはタグに従いません。
+ワーカーの状態ページにポリシーが古いと表示されたら:
+
+1. ポリシーのコマンドをもう一度実行します。このコマンドは、新しい候補を書き出す前に、
+   以前の実行で残った候補を削除します。コマンドが失敗したら、ここで中止してください。
+2. 2 つのファイルを比較し、何が変わるかを読みます。
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
+   ```
+
+3. 差分を確認したら、このコマンドを別に実行して、新しいファイルを所定の場所に
+   移動します。
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+
+   移動が成功したら、新しいフィンガープリントをワーカーに入力し、両方のコンテナを
+   再起動してください。
 
 ### TrueNAS SCALE { #truenas-scale }
 
@@ -65,9 +145,12 @@ https://github.com/GeiserX/CashPilot/releases
 
 パッケージは
 https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpilot
-に用意してありますが、まだ Runtipi のアプリストアには入っていません。今使うには、Runtipi のドキュメントに従って、
-自分で管理するカスタムアプリストアに追加してください。
-https://runtipi.io/docs/guides/create-your-own-app-store
+に用意してありますが、まだ Runtipi のアプリストアには入っていません。今使うには、Runtipi の
+**Settings**、**App stores** で GeiserX のアプリストアを追加してください。
+https://github.com/GeiserX/runtipi-appstore
+
+その CashPilot アプリは、同じソケットプロキシをインストールします。以前のバージョンと同じ
+サービス名とデータフォルダーを使うので、更新すると以前のバージョンがその場で置き換えられます。
 
 ## 提供していないもの { #not-offered }
 

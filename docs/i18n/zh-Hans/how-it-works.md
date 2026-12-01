@@ -1,5 +1,5 @@
 ---
-source_hash: f23c9433baba
+source_hash: 658d0230d184
 ---
 # 工作原理 { #how-it-works }
 
@@ -17,7 +17,7 @@ CashPilot 采用 **UI + 工作节点**拆分架构。UI 从不接触 Docker：�
 ## 设计原则 { #design-principles }
 
 1. **关注点分离。** UI 负责：仪表板、收益采集、计划任务、用户认证。工作节点负责：Docker 容器生命周期、健康状况报告。两者从不重叠。
-2. **工作节点需要 Docker，并通过 socket 代理访问。** 没有 Docker 访问权限的工作节点毫无用处。使用随附的 compose 文件时，它从不获得原始 socket：它通过 `cashpilot-socket-proxy` 访问 Docker。Unraid 和 TrueNAS 的上架包仍然挂载原始 socket（[应用商店](app-stores.md)）。如果你不需要 Docker 管理，只运行 UI 来跟踪收益即可。
+2. **工作节点需要 Docker，并通过 socket 代理访问。** 没有 Docker 访问权限的工作节点毫无用处。使用随附的 compose 文件时，它从不获得原始 socket：它通过 `cashpilot-socket-proxy` 访问 Docker。Unraid 模板也运行同一个代理。TrueNAS 的上架包仍然挂载原始 socket（[应用商店](app-stores.md)）。如果你不需要 Docker 管理，只运行 UI 来跟踪收益即可。
 3. **单一事实来源。** UI 实例是唯一采集收益、存储历史数据并提供仪表板的组件。工作节点从不采集收益。
 4. **收益从不重复。** 由于只有 UI 采集，同一个账户不存在被计算两次的风险。
 5. **工作节点是无状态的卫星。** 工作节点知道要保持哪些容器运行，以及要向哪个 UI URL 报告。它只把自己的 id 和机群密钥保存到本地文件（`.worker_id`、`.worker_key`；没有数据库，没有收益数据）。
