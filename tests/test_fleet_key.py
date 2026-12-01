@@ -55,7 +55,8 @@ class TestResolveFleetKey:
         assert len(records) == 1
         assert records[0].levelno == logging.WARNING
         assert "Permission denied" in records[0].getMessage()
-        assert fleet_key.resolve_fleet_key() == "existing-shared-key"
+        with patch.dict(os.environ, {"CASHPILOT_API_KEY": ""}):
+            assert fleet_key.resolve_fleet_key() == "existing-shared-key"
 
     def test_generates_key_when_no_file(self, fleet_dir: Path):
         """When no env var and no file, generate and persist a new key."""
