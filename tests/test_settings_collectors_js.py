@@ -761,6 +761,10 @@ const scenarios = {
     };
   },
   async cleared_password_empties_even_when_refresh_fails() {
+    // Every other check answered, so the overview's last line depends on the collectors alone.
+    loadOtherChecks();
+    cp.settings.alerts = alertsPayload;
+    cp.settings.health = [];
     meta = [
       {
         slug: 'alpha',
@@ -791,9 +795,8 @@ const scenarios = {
     return { afterDeleteFail, emailAfterDeleteFail, afterDelete, afterRefreshFail: field('alpha_pass').value,
       emailAfterRefreshFail: field('alpha_email').value, deleted,
       cardKept: !!card('collector-alpha'),
-      collectorsNote: notes.filter(n => n[0] === 'collectors').map(n => n[1] && 'read').pop() ?? null,
-      clear: (loadOtherChecks(), cp.settings.collectors = null, cp.settings.alerts = alertsPayload, cp.settings.health = [],
-        cp.renderSettingsOverview(), attention().clear) };
+      collectorsIsNull: cp.settings.collectors === null,
+      clear: attention().clear };
   },
   async accepted_password_clears_even_when_refresh_fails() {
     meta = [
@@ -1292,7 +1295,7 @@ def test_a_cleared_password_is_emptied_even_when_the_refresh_fails():
     assert out["emailAfterRefreshFail"] == "", "Clear drops every field, so Save must not send the email back"
     # The cards stay, but they may be out of date: the overview says a check failed.
     assert out["cardKept"]
-    assert out["collectorsNote"] is None
+    assert out["collectorsIsNull"], "the failed refresh must be noted as null, not left unknown"
     assert "Some checks could not load" in out["clear"]
 
 

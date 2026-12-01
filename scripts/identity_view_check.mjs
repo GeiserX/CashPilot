@@ -332,6 +332,25 @@ check('a failed /api/config still loads the key and earner credential cards',
   await loadIdentities();
   check('a failed reload keeps the rows on screen', body.innerHTML === 'rows:1' && toasts.at(-1) === 'error', body.innerHTML);
   check('a failed reload is noted as a failed check', JSON.stringify(notes.at(-1)) === '["identities",null]', JSON.stringify(notes));
+
+  // An older read that fails after a newer one answered says nothing about the newer rows.
+  fail = false;
+  await loadIdentities();
+  const answers = [];
+  const slow = new Function('document', 'api', 'toast', 'settingsNote', 'identityRowsHtml', 'openIdentityChange', 'escapeHtml',
+    `${loadFn}; return {loadIdentities};`)(
+    {getElementById: id => (id === 'identities-container' ? body : null)},
+    () => new Promise((ok, no) => answers.push({ok, no})),
+    (msg, kind) => toasts.push(kind), (part, value) => notes.push([part, value]),
+    rows => `rows:${rows.length}`, () => {}, s => String(s));
+  const older = slow.loadIdentities();
+  const newer = slow.loadIdentities();
+  answers[1].ok([{id: 1}, {id: 2}]);
+  await newer;
+  answers[0].no(new Error('502'));
+  await older;
+  check('an older failed read leaves the newer rows noted', JSON.stringify(notes.at(-1)) === '["identities",[{"id":1},{"id":2}]]'
+    && body.innerHTML === 'rows:2', JSON.stringify(notes.at(-1)));
 }
 
 console.log(bad ? `\nRESULT: FAIL (${bad})` : '\nRESULT: PASS');
