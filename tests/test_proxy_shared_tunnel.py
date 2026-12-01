@@ -8500,7 +8500,8 @@ class TestCodeRabbitRoundThirteenFollowups:
         assert docker.named("cashpilot-bitping-p3").status == "running"
 
     def test_a_staged_source_that_trips_during_its_move_holds_the_copies_that_moved(self, docker):
-        for slug in ("m1", "m2", "m3"):
+        # m4 is a peer in the current tunnel: that tunnel never tripped, so it keeps running.
+        for slug in ("m1", "m2", "m3", "m4"):
             _deploy(slug)
         final = proxy_tunnel.shared_tunnel_name(3)
         old = docker.named(final)
@@ -8523,3 +8524,24 @@ class TestCodeRabbitRoundThirteenFollowups:
             name = proxy_tunnel.earner_name(slug, 3)
             assert name in proxy_tunnel.held() and docker.named(name).status != "running"
         assert docker.named("cashpilot-m2-p3").status == "running"
+        assert "cashpilot-m4-p3" not in proxy_tunnel.held() and docker.named("cashpilot-m4-p3").status == "running"
+
+    def test_a_removal_record_that_fails_after_docker_removed_the_original_never_fails_the_start(self, docker):
+        _deploy_isolated()
+        docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None
+        original = docker.named("cashpilot-bitping-p3")
+        record = proxy_tunnel._record_pair
+
+        def refuse_the_removal_record(path, *ids, **kwargs):
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "original-removed":
+                raise proxy_tunnel.ProxyTunnelError("the disk refused the record")
+            return record(path, *ids, **kwargs)
+
+        with patch.object(proxy_tunnel, "_record_pair", refuse_the_removal_record):
+            proxy_tunnel.start("bitping", 3, None, None)
+        clone = docker.named("cashpilot-bitping-p3")
+        assert clone is not original and clone.status == "running" and original.id not in docker.by_id
+        # The started-and-ready record left behind is finished by recovery.
+        assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+        assert proxy_tunnel.recover_moves(0) == ["finished cashpilot-bitping-p3"]
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
