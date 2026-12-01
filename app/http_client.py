@@ -9,8 +9,10 @@ and bounding collector connection pools removes that overhead.
 
 from __future__ import annotations
 
+import functools
+import os
 import ssl
-from functools import lru_cache
+from typing import Any
 
 import httpx
 
@@ -24,7 +26,20 @@ COLLECTOR_LIMITS = httpx.Limits(
 )
 
 
-@lru_cache(maxsize=1)
-def default_ssl_context() -> ssl.SSLContext:
-    """Return one process-wide default SSLContext (respects SSL_CERT_FILE/DIR)."""
+@functools.lru_cache(maxsize=4)
+def _cached_ssl_context(_cert_file: str | None, _cert_dir: str | None) -> ssl.SSLContext:
     return httpx.create_ssl_context()
+
+
+def default_ssl_context() -> ssl.SSLContext:
+    """Return a cached default SSLContext keyed on SSL_CERT_FILE and SSL_CERT_DIR."""
+    return _cached_ssl_context(os.environ.get("SSL_CERT_FILE"), os.environ.get("SSL_CERT_DIR"))
+
+
+def async_client(factory: Any = None, **kwargs: Any) -> httpx.AsyncClient:
+    """Build an ``httpx.AsyncClient`` sharing ``default_ssl_context()`` unless ``verify`` is already bound."""
+    ctor = httpx.AsyncClient if factory is None else factory
+    partial_has_verify = isinstance(ctor, functools.partial) and "verify" in (ctor.keywords or {})
+    if "verify" not in kwargs and not partial_has_verify:
+        kwargs["verify"] = default_ssl_context()
+    return ctor(**kwargs)
