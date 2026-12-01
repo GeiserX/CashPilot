@@ -1,5 +1,5 @@
 ---
-source_hash: 77a5e2988bef
+source_hash: efe066c4a6f4
 ---
 # Export des revenus pour les impôts { #income-export-for-taxes }
 
@@ -109,11 +109,11 @@ Si vous recréez un paiement déjà importé dont la ligne Koinly a été suppri
 
 Chaque fichier Koinly suit une seule méthode comptable. Le fichier de trésorerie contient les paiements et le fichier d’engagement contient les revenus gagnés ou courus. N’importez pas les deux fichiers dans le même compte Koinly. Si plusieurs sources lisent le même compte chez un fournisseur, vérifiez que le fichier d’engagement ne comptabilise pas certains revenus deux fois.
 
-Avant d’importer le fichier de trésorerie, utilisez l’identifiant du service dans la colonne Description pour repérer les paiements reçus par les portefeuilles que Koinly synchronise déjà. Associez chaque paiement au dépôt synchronisé correspondant.
+Avant d’importer le fichier de trésorerie, utilisez l’identifiant du service dans la colonne Description pour repérer les paiements reçus par les portefeuilles que Koinly synchronise déjà. Associez chaque paiement à un dépôt synchronisé dans la même devise et du même montant. Si Koinly affiche un transfert ou si le montant déposé diffère, gardez la ligne CSV et rapprochez les transactions avant l’import.
 
-Si le CSV indique un Net Worth Amount, comparez ce montant et sa devise à la valeur du dépôt synchronisé. Si la valeur du dépôt est différente ou manquante et que vous souhaitez utiliser celle du CSV, saisissez la valeur totale du dépôt dans la devise indiquée dans le CSV. [Définir la valeur dans Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+Si le CSV indique un Net Worth Amount pour un paiement correspondant, comparez ce montant et sa devise à la valeur du dépôt synchronisé. Si la valeur du dépôt est différente ou manquante et que vous souhaitez utiliser celle du CSV, saisissez la valeur totale du dépôt dans la devise indiquée dans le CSV. [Définir la valeur dans Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
-Retirez uniquement les lignes correspondantes du CSV. Si vous aviez déjà importé un paiement correspondant dans Koinly, supprimez-y la ligne CashPilot en double. Ajoutez un tag aux dépôts synchronisés dans Koinly pour que chaque paiement soit compté une seule fois.
+Avant de retirer une ligne correspondante du CSV, ajoutez un tag au dépôt synchronisé dans Koinly et vérifiez qu’il apparaît comme revenu. Retirez ensuite uniquement les lignes correspondantes du CSV. Si vous avez déjà importé ce paiement dans Koinly, supprimez-y la ligne CashPilot en double.
 
 Koinly peut refuser un tag sur un dépôt en monnaie fiat, comme un paiement en USD vers PayPal. Il ne compte alors pas cette ligne comme revenu. Vérifiez le rapport de revenus de Koinly, et reprenez les revenus en monnaie fiat du CSV CashPilot si Koinly les omet.
 

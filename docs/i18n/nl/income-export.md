@@ -1,5 +1,5 @@
 ---
-source_hash: 77a5e2988bef
+source_hash: efe066c4a6f4
 ---
 # Export van inkomsten voor de belasting { #income-export-for-taxes }
 
@@ -109,11 +109,11 @@ Als je een eerder geïmporteerde uitbetaling opnieuw aanmaakt en de rij in Koinl
 
 Elk Koinly-bestand gebruikt één boekhoudmethode. Het bestand op kasbasis bevat uitbetalingen en het bestand op transactiebasis bevat inkomsten. Importeer de twee bestanden niet in hetzelfde Koinly-account. Als meerdere bronnen hetzelfde account bij een aanbieder uitlezen, controleer dan of het bestand op transactiebasis inkomsten dubbel telt.
 
-Gebruik vóór het importeren van het bestand op kasbasis de dienst-ID in de kolom Description om uitbetalingen aan wallets te vinden die Koinly al synchroniseert. Koppel elke uitbetaling aan de bijbehorende gesynchroniseerde storting.
+Gebruik vóór het importeren van het bestand op kasbasis de dienst-ID in de kolom Description om uitbetalingen aan wallets te vinden die Koinly al synchroniseert. Koppel elke uitbetaling aan een gesynchroniseerde storting met dezelfde munt en hetzelfde bedrag. Als Koinly een overboeking toont of als het gestorte bedrag afwijkt, bewaar dan de CSV-rij en stem de transacties af voordat je importeert.
 
-Als de CSV een Net Worth Amount bevat, vergelijk dat bedrag en die valuta dan met de waarde van de gesynchroniseerde storting. Als de waarde afwijkt of ontbreekt en je de waardering uit de CSV wilt gebruiken, voer dan de totale waarde van de storting in de valuta uit de CSV in. [Waarde instellen in Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+Als de CSV voor een overeenkomende uitbetaling een Net Worth Amount bevat, vergelijk dat bedrag en die valuta dan met de waarde van de gesynchroniseerde storting. Als de waarde afwijkt of ontbreekt en je de waardering uit de CSV wilt gebruiken, voer dan de totale waarde van de storting in de valuta uit de CSV in. [Waarde instellen in Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
-Verwijder alleen de overeenkomende rijen uit het CSV-bestand. Als je een overeenkomende uitbetaling al in Koinly had geïmporteerd, verwijder daar dan de dubbele CashPilot-rij. Voeg in Koinly een tag toe aan de gesynchroniseerde stortingen, zodat elke uitbetaling één keer meetelt.
+Voordat je een overeenkomende rij uit de CSV verwijdert, geef je de gesynchroniseerde storting een tag in Koinly en controleer je of die als inkomen verschijnt. Verwijder daarna alleen de overeenkomende rijen uit de CSV. Als je die uitbetaling al in Koinly had geïmporteerd, verwijder daar dan de dubbele CashPilot-rij.
 
 Koinly kan een tag op een fiatstorting weigeren, zoals een uitbetaling in USD naar PayPal. Koinly telt die rij dan niet als inkomsten. Controleer het inkomstenrapport van Koinly, en haal fiatinkomsten uit de CashPilot-CSV als Koinly ze weglaat.
 

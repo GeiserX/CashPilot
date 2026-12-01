@@ -1,5 +1,5 @@
 ---
-source_hash: 77a5e2988bef
+source_hash: efe066c4a6f4
 ---
 # Einnahmen-Export für die Steuer { #income-export-for-taxes }
 
@@ -103,11 +103,11 @@ Wenn du eine bereits importierte Auszahlung neu anlegst und ihre Zeile in Koinly
 
 Jede Koinly-Datei verwendet nur eine Abrechnungsgrundlage. Die Datei nach Zuflussprinzip enthält Auszahlungen, die Datei nach Entstehungsprinzip enthält Erträge. Importiere die beiden Dateien nicht in dasselbe Koinly-Konto. Wenn mehrere Quellen dasselbe Anbieterkonto auslesen, prüfe in der Datei nach Entstehungsprinzip, ob Erträge doppelt erfasst sind.
 
-Suche vor dem Import der Datei nach Zuflussprinzip anhand der Dienst-ID in der Spalte Description nach Auszahlungen an Wallets, die Koinly bereits synchronisiert. Ordne jede Auszahlung der synchronisierten Einzahlung zu.
+Suche vor dem Import der Datei nach Zuflussprinzip anhand der Dienst-ID in der Spalte Description nach Auszahlungen an Wallets, die Koinly bereits synchronisiert. Ordne jede Auszahlung einer synchronisierten Einzahlung mit derselben Währung und demselben Betrag zu. Wenn Koinly die Transaktion als Transfer anzeigt oder der Einzahlungsbetrag abweicht, behalte die CSV-Zeile und kläre die Abweichung vor dem Import.
 
-Wenn die CSV einen Net Worth Amount enthält, vergleiche diesen Betrag und seine Währung mit dem Wert der synchronisierten Einzahlung. Wenn der Wert fehlt oder abweicht und du die CSV-Bewertung übernehmen willst, trage den exportierten Gesamtwert der Einzahlung in der exportierten Währung ein. [Wert in Koinly festlegen](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+Wenn die CSV für eine zugeordnete Auszahlung einen Net Worth Amount enthält, vergleiche diesen Betrag und seine Währung mit dem Wert der synchronisierten Einzahlung. Wenn der Wert fehlt oder abweicht und du die CSV-Bewertung übernehmen willst, trage den exportierten Gesamtwert der Einzahlung in der exportierten Währung ein. [Wert in Koinly festlegen](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
-Entferne nur die zugeordneten Zeilen aus der CSV. Wenn du eine zugeordnete Auszahlung bereits in Koinly importiert hast, lösche dort die doppelte CashPilot-Zeile. Versehe die synchronisierten Einzahlungen in Koinly mit einem Tag, damit jede Auszahlung einmal zählt.
+Bevor du eine zugeordnete Zeile aus der CSV entfernst, versehe die synchronisierte Einzahlung in Koinly mit einem Tag und prüfe, ob sie als Einnahme erscheint. Entferne dann nur die zugeordneten Zeilen aus der CSV. Wenn du diese Auszahlung zuvor in Koinly importiert hast, lösche dort die doppelte CashPilot-Zeile.
 
 Koinly lehnt bei einer Fiat-Einzahlung, etwa einer USD-Auszahlung an PayPal, möglicherweise ein Tag ab. Dann zählt es diese Zeile nicht als Einnahmen. Prüfe den Einnahmenbericht von Koinly, und übernimm Fiat-Einnahmen aus der CashPilot-CSV, wenn Koinly sie weglässt.
 
