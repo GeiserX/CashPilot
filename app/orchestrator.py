@@ -1437,6 +1437,7 @@ def _validate_runtime_devices(
         allowed_fixed.add(str(g).split(":")[0].rstrip("/"))
 
     blocked: list[str] = []
+    serial_seen = False
     for entry in devices:
         raw = str(entry)
         if not raw or "\x00" in raw or any(ch.isspace() for ch in raw):
@@ -1461,6 +1462,11 @@ def _validate_runtime_devices(
             if not perms or not set(perms) <= _SERIAL_DEVICE_PERMS:
                 blocked.append(raw)
                 continue
+            if serial_seen:
+                # One receiver per service: the deploy maps the one chosen.
+                blocked.append(raw)
+                continue
+            serial_seen = True
             continue
         if host.rstrip("/") in allowed_fixed:
             if container is not None and container.rstrip("/") not in allowed_fixed:

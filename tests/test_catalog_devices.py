@@ -144,6 +144,21 @@ class TestSensorsCategoryAndOnocoy:
         assert any("campaign_ends" in e for e in errors)
         assert any("serial_devices" in e for e in errors)
 
+    @pytest.mark.parametrize("value", ["20270102", "2027-W01-1", "2027-001", "2027-02-30", " 2027-01-02"])
+    def test_campaign_ends_takes_only_a_real_yyyy_mm_dd_date(self, tmp_path, value):
+        entry = {"name": "S", "slug": "s", "category": "sensors", "status": "beta", "description": "t"}
+        errors = catalog._validate({**entry, "campaign_ends": value}, tmp_path / "s.yml")
+        assert any("campaign_ends" in e for e in errors), value
+        assert not any(
+            "campaign_ends" in e
+            for e in catalog._validate({**entry, "campaign_ends": "2027-01-02"}, tmp_path / "s.yml")
+        )
+
+    def test_onocoy_s_community_image_is_marked_third_party(self):
+        svc = catalog.get_service("onocoy")
+        assert catalog.is_third_party_image(svc)
+        assert catalog.requires_third_party_secret_ack(svc)
+
 
 class TestSerialDeviceAllowlist:
     def _onocoy_spec(self, **kw):
@@ -227,6 +242,23 @@ class TestSerialDeviceAllowlist:
         assert err.value.status_code == 400
         # The first copy keeps it.
         orchestrator._validate_runtime_devices([device], "onocoy", instance=1)
+
+    def test_one_receiver_per_service(self):
+        from fastapi import HTTPException
+
+        from app import orchestrator
+
+        both = ["/dev/ttyUSB0:/dev/ttyUSB0:rw", "/dev/ttyACM0:/dev/ttyACM0:rw"]
+        with pytest.raises(HTTPException) as exc:
+            _validate_deploy_spec(self._onocoy_spec(devices=both), slug="onocoy")
+        assert exc.value.status_code == 403
+        with pytest.raises(orchestrator.ContainerRuntimeError) as err:
+            orchestrator._validate_runtime_devices(both, "onocoy")
+        assert err.value.status_code == 403
+        # One receiver beside a GPU grant is still fine.
+        orchestrator._validate_runtime_devices(
+            ["/dev/ttyUSB0:/dev/ttyUSB0:rw", "/dev/dri/renderD128"], "onocoy", ["/dev/dri/renderD128"]
+        )
 
     def test_orchestrator_runtime_device_guard(self):
         from app import orchestrator

@@ -25,6 +25,8 @@ docker:
   # Upstream only publishes :latest (2026-03-31), so pin the multi-arch manifest
   # list by @sha256: digest.
   image: "simeononsecurity/docker-rtklib-onocoy-rtkdirect:latest@sha256:dd7729971ab4c3ef8e7cadc130c7e47104b8a8329887b42a9dcf6bd866c1158e"
+  # A community image, not onocoy's: it takes the station password.
+  official: false
   platforms: [linux/amd64, linux/arm64, linux/arm/v7]
   # Opt-in serial device passthrough (/dev/ttyUSB*, /dev/ttyACM*) without privileged mode.
   serial_devices: true
