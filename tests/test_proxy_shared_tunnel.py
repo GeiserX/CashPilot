@@ -7787,6 +7787,17 @@ class TestInterruptedCopyMoveRecovery:
         assert docker.named(name) is original and original.status == "exited"
         assert clone.status == "exited" and not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
+    def test_recovery_stops_the_clone_if_the_original_cannot_be_restored_after_a_trip(self, docker, interrupted_move):
+        name, original, clone, source, _ = interrupted_move
+        original.status = "dead"
+        _tripped(_gate(docker, source))
+
+        _heartbeat()
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        assert docker.named(name) is clone and clone.status == "exited"
+        assert original.id in docker.by_id and proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
     def test_recovery_restarts_a_running_inner_whose_gate_is_down(self, docker, interrupted_move):
         name, original, clone, _, destination = interrupted_move
         old_gate = _gate(docker, destination)

@@ -4080,6 +4080,16 @@ def recover_moves(
     return done
 
 
+def _hold_move_for_trip(name: str, original: Any, clone: Any | None) -> None:
+    # Status skips unfinished moves. Record the hold under the canonical name
+    # and stop both halves, even when the original cannot be restored.
+    _hold_for_trip(name)
+    timeout = orchestrator._get_stop_timeout(_labels(original).get(LABEL_SERVICE, ""))
+    for half in (clone, original):
+        if half is not None and half.status in _LIVE:
+            half.stop(timeout=timeout)
+
+
 def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str] | None:
     """Settle a copy move or return the tunnel and clone ID to start recovery after releasing the proxy lock."""
     holder = _get(client, name)
@@ -4130,11 +4140,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
     destination_id = _tunnel_id_of(clone)
     destination = _get(client, destination_id) if destination_id else None
     if aside is not None and (tripped(client, source) or tripped(client, destination)):
-        # Status skips both halves of an unfinished move. Keep the watchdog's
-        # hold under the restored name before either half or tunnel can go away.
-        _hold_for_trip(name)
-        if aside.status in _LIVE:
-            aside.stop(timeout=orchestrator._get_stop_timeout(_labels(aside).get(LABEL_SERVICE, "")))
+        _hold_move_for_trip(name, aside, clone)
     wants_start = name not in held()
     if aside is not None and _going(aside) and not wants_start:
         return None
@@ -4180,7 +4186,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         if source is not None:
             source.reload()
         if tripped(client, source):
-            _hold_for_trip(name)
+            _hold_move_for_trip(name, aside, holder)
         else:
             carried = _carry_redeploy(client, name, old_id, clone_id)
             if not _finish_copy_move(client, aside, holder, ids):
