@@ -11716,10 +11716,13 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
         detail = notify.redact(describe_exception(exc))
         # Pattern redaction cannot know a provider's bare credential. Remove the
         # exact values this test used too, even when the exception names no key.
-        for arg in _COLLECTOR_ARGS.get(slug, []):
-            value = config.get(f"{slug}_{arg.lstrip('?')}", "")
-            if value:
-                detail = detail.replace(str(value), "<redacted>")
+        values = [
+            str(value)
+            for arg in _COLLECTOR_ARGS.get(slug, [])
+            if (value := config.get(f"{slug}_{arg.lstrip('?')}", ""))
+        ]
+        for value in sorted(values, key=len, reverse=True):
+            detail = detail.replace(value, "<redacted>")
         logger.warning("Credential test for %s raised: %s", slug, detail)
 
         # str(exc) is "" for a timeout, which classify() reads as success.
