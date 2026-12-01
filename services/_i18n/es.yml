@@ -1436,14 +1436,14 @@ onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "La contraseña de las credenciales NTRIP de tu estación en la consola de onocoy"
   source: "29e2567360e7"
 onocoy.earnings.notes:
-  text: "Gana tokens ONO por flujos de corrección GNSS. Las estaciones por debajo del 80% de disponibilidad no ganan nada. Se aplica una penalización por densidad cuando hay más de 3 estaciones a entre 15 y 50 km. Hacen falta un receptor GNSS dedicado (~150-300 EUR) y una antena con el cielo despejado; ONO tiene poco volumen diario de negociación, así que calcula bien cuándo amortizas el hardware."
-  source: "168e0b52bb9b"
+  text: "Gana tokens ONO por flujos de corrección GNSS. Las estaciones por debajo del 80% de disponibilidad no ganan nada. Se aplica una penalización por densidad cuando hay más de 3 estaciones a menos de 50 km. Hacen falta un receptor GNSS dedicado (~150-300 EUR) y una antena con el cielo despejado; ONO tiene poco volumen diario de negociación, así que calcula bien cuándo amortizas el hardware."
+  source: "1c7b4d816b49"
 onocoy.payment.frequency:
   text: "Reclamo periódico"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "Las recompensas en ONO se acumulan en la consola de onocoy y se reclaman a una billetera de Solana. Las estaciones deben mantener al menos un 80% de disponibilidad para ganar, y las recompensas bajan en zonas con más de 3 estaciones a entre 15 y 50 km. La campaña de expansión europea termina el 2027-01-02."
-  source: "1c027b51a2b0"
+  text: "Las recompensas en ONO se acumulan en la consola de onocoy y se reclaman a una billetera de Solana. Las estaciones deben mantener al menos un 80% de disponibilidad para ganar, y las recompensas bajan en zonas con más de 3 estaciones a menos de 50 km. La campaña de expansión europea termina el 2027-01-02."
+  source: "b4dcd99af5ef"
 onocoy.payout.notes:
   text: "Los tokens ONO se acumulan en la consola de onocoy y se reclaman cuando lo pides."
   source: "2ebc2053e8a4"

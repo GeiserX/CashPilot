@@ -1436,14 +1436,14 @@ onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "onocoy コンソールにある、ステーションの NTRIP 認証情報のパスワード"
   source: "29e2567360e7"
 onocoy.earnings.notes:
-  text: "GNSS 補正ストリームに対して ONO トークンを獲得します。稼働率が 80% 未満の局は何も得られません。15〜50 km 以内に 3 局を超える局があると密度ペナルティがかかります。専用の GNSS 受信機（約 150-300 EUR）と空が開けたアンテナが必要です。ONO は 1 日の取引量が少ないため、ハードウェア代の回収を慎重に見積もってください。"
-  source: "168e0b52bb9b"
+  text: "GNSS 補正ストリームに対して ONO トークンを獲得します。稼働率が 80% 未満の局は何も得られません。50 km 以内に 3 局を超える局があると密度ペナルティがかかります。専用の GNSS 受信機（約 150-300 EUR）と空が開けたアンテナが必要です。ONO は 1 日の取引量が少ないため、ハードウェア代の回収を慎重に見積もってください。"
+  source: "1c7b4d816b49"
 onocoy.payment.frequency:
   text: "定期的に請求"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "ONO の報酬は onocoy コンソールにたまり、Solana ウォレットに請求します。稼ぐには稼働率 80% 以上を保つ必要があり、15〜50 km 以内に 3 局を超える地域では報酬が下がります。ヨーロッパ拡大キャンペーンは 2027-01-02 に終わります。"
-  source: "1c027b51a2b0"
+  text: "ONO の報酬は onocoy コンソールにたまり、Solana ウォレットに請求します。稼ぐには稼働率 80% 以上を保つ必要があり、50 km 以内に 3 局を超える地域では報酬が下がります。ヨーロッパ拡大キャンペーンは 2027-01-02 に終わります。"
+  source: "b4dcd99af5ef"
 onocoy.payout.notes:
   text: "ONO トークンは onocoy コンソールにたまり、申請時に請求します。"
   source: "2ebc2053e8a4"

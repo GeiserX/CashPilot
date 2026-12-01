@@ -1436,14 +1436,14 @@ onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "onocoy 콘솔에 있는 스테이션 NTRIP 자격 증명의 비밀번호"
   source: "29e2567360e7"
 onocoy.earnings.notes:
-  text: "GNSS 보정 스트림에 대해 ONO 토큰을 받습니다. 가동률이 80% 미만인 기준국은 아무것도 받지 못합니다. 15~50km 이내에 기준국이 3개를 넘으면 밀도 페널티가 적용됩니다. 전용 GNSS 수신기(약 150-300 EUR)와 하늘이 트인 안테나가 필요하며, ONO는 일일 거래량이 적으므로 하드웨어 투자 회수를 신중히 따져 보십시오."
-  source: "168e0b52bb9b"
+  text: "GNSS 보정 스트림에 대해 ONO 토큰을 받습니다. 가동률이 80% 미만인 기준국은 아무것도 받지 못합니다. 50km 이내에 기준국이 3개를 넘으면 밀도 페널티가 적용됩니다. 전용 GNSS 수신기(약 150-300 EUR)와 하늘이 트인 안테나가 필요하며, ONO는 일일 거래량이 적으므로 하드웨어 투자 회수를 신중히 따져 보십시오."
+  source: "1c7b4d816b49"
 onocoy.payment.frequency:
   text: "주기적 청구"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "ONO 보상은 onocoy 콘솔에 쌓이며 Solana 지갑으로 청구합니다. 수익을 내려면 기준국 가동률이 80% 이상이어야 하며, 15~50km 이내에 기준국이 3개를 넘는 지역에서는 보상이 줄어듭니다. 유럽 확장 캠페인은 2027-01-02에 종료됩니다."
-  source: "1c027b51a2b0"
+  text: "ONO 보상은 onocoy 콘솔에 쌓이며 Solana 지갑으로 청구합니다. 수익을 내려면 기준국 가동률이 80% 이상이어야 하며, 50km 이내에 기준국이 3개를 넘는 지역에서는 보상이 줄어듭니다. 유럽 확장 캠페인은 2027-01-02에 종료됩니다."
+  source: "b4dcd99af5ef"
 onocoy.payout.notes:
   text: "ONO 토큰은 onocoy 콘솔에 쌓이며 요청 시 청구합니다."
   source: "2ebc2053e8a4"

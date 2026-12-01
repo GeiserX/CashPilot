@@ -105,14 +105,15 @@ Until your compose file carries the new policy, the proxy refuses onocoy's
 container. The worker's status page and the dashboard's update card say the
 policy is out of date.
 
-**What to do.** Run the command the worker's status page shows. It rewrites
-only the policy block of your compose file and its `CASHPILOT_PROXY_POLICY`
-fingerprint lines. Check the diff, use the new file, then run
+**What to do.** Run the command the worker's status page shows. It reads
+`docker-compose.yml` and writes `docker-compose.new.yml`, which differs only in
+the policy block and its `CASHPILOT_PROXY_POLICY` fingerprint lines. On a
+worker-only server whose file is `docker-compose.worker.yml`, write that name
+in place of `docker-compose.yml` in the command. Check the diff, move
+`docker-compose.new.yml` over the file you read, then run
 `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`
-(on a worker-only server,
-`docker compose -f docker-compose.worker.yml up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`,
-unless you saved it as `docker-compose.yml`). Or take this release's compose
-file. On Unraid, follow the policy steps in
+(with `-f docker-compose.worker.yml` after `docker compose` on a worker-only
+server). Or take this release's compose file. On Unraid, follow the policy steps in
 [App stores](docs/app-stores.md#unraid-community-applications).
 
 ## After 3.0.1: each host folder a service binds is listed on its own
@@ -404,14 +405,15 @@ compose file carries that policy, the worker refuses a GPU service's deploy
 and names the fix. Its status page and the dashboard's update card say the
 policy is out of date.
 
-**What to do.** Run the command the worker's status page shows. It rewrites
-only the policy block of your compose file and its `CASHPILOT_PROXY_POLICY`
-fingerprint lines. Check the diff, use the new file, then run
+**What to do.** Run the command the worker's status page shows. It reads
+`docker-compose.yml` and writes `docker-compose.new.yml`, which differs only in
+the policy block and its `CASHPILOT_PROXY_POLICY` fingerprint lines. On a
+worker-only server whose file is `docker-compose.worker.yml`, write that name
+in place of `docker-compose.yml` in the command. Check the diff, move
+`docker-compose.new.yml` over the file you read, then run
 `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`
-(on a worker-only server,
-`docker compose -f docker-compose.worker.yml up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`,
-unless you saved it as `docker-compose.yml`). Or take this release's compose
-file.
+(with `-f docker-compose.worker.yml` after `docker compose` on a worker-only
+server). Or take this release's compose file.
 
 ### The GPU lines in the worker's compose file are gone
 

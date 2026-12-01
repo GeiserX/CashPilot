@@ -224,9 +224,13 @@ class TestSerialDeviceAllowlist:
     def test_privileged_still_refused_for_onocoy(self):
         from fastapi import HTTPException
 
+        spec = self._onocoy_spec(devices=["/dev/ttyACM0:/dev/ttyACM0:rw"], privileged=True)
         with pytest.raises(HTTPException) as exc:
-            _validate_deploy_spec(self._onocoy_spec(devices=["/dev/ttyACM0"], privileged=True), slug="onocoy")
+            _validate_deploy_spec(spec, slug="onocoy")
         assert exc.value.status_code == 403
+        from app.i18n import t
+
+        assert exc.value.detail == t("worker.privileged_containers_not_allowed")
 
     def test_a_second_copy_never_takes_the_receiver(self):
         from fastapi import HTTPException
