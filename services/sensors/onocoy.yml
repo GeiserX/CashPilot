@@ -79,6 +79,10 @@ docker:
     - -c
     - |
       export USB_PORT="${SERIAL_DEVICE#/dev/}"
+      # The filter below finds the password within one line. A password that
+      # spans lines would reach the log in pieces, so it is refused here too,
+      # for a Compose export that skips the deploy check.
+      awk 'BEGIN { exit ENVIRON["ONOCOY_PASSWORD"] ~ /[\r\n]/ }' < /dev/null || { echo "ONOCOY_PASSWORD must be on one line." >&2; exit 1; }
       # A restart keeps the container's files, and this shell is always PID 1,
       # so a FIFO left by the last run is removed first.
       log=/tmp/onocoy-log
