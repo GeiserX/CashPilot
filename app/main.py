@@ -11668,7 +11668,7 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
     returned. A failed provider login frequently echoes the submitted payload.
     """
     from app import collectors
-    from app.collectors import COLLECTOR_MAP
+    from app.collectors import _COLLECTOR_ARGS, COLLECTOR_MAP
     from app.collectors.base import classify_exception, describe_exception
 
     # Owner, not merely authenticated: this fires an authenticated login to a
@@ -11713,7 +11713,14 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
         await _attach_node_readings(collector)
         result = await collector.collect()
     except Exception as exc:
-        logger.warning("Credential test for %s raised: %s", slug, notify.redact(describe_exception(exc)))
+        detail = notify.redact(describe_exception(exc))
+        # Pattern redaction cannot know a provider's bare credential. Remove the
+        # exact values this test used too, even when the exception names no key.
+        for arg in _COLLECTOR_ARGS.get(slug, []):
+            value = config.get(f"{slug}_{arg.lstrip('?')}", "")
+            if value:
+                detail = detail.replace(str(value), "<redacted>")
+        logger.warning("Credential test for %s raised: %s", slug, detail)
 
         # str(exc) is "" for a timeout, which classify() reads as success.
         return credential_test.result(credential_test.classify(describe_exception(exc), classify_exception(exc)), name)
@@ -11734,8 +11741,6 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
     logger.warning("Credential test for %s failed: %s", slug, outcome)
     # A pool read by public payout address, whether or not CashPilot also
     # deploys its miner: there is no cookie or password to expire.
-    from app.collectors import _COLLECTOR_ARGS
-
     payout_address = "address" in _COLLECTOR_ARGS.get(slug, [])
     return credential_test.result(outcome, name, payout_address=payout_address)
 
