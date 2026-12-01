@@ -29,6 +29,7 @@ from typing import Any
 import docker
 import requests
 from docker.errors import APIError, DockerException, ImageNotFound, NotFound
+from docker.utils import convert_volume_binds
 
 # docker-py's run() and create() refuse stop_timeout although the Engine API and
 # the low-level create_container() accept it, so a container could only ever
@@ -5925,7 +5926,8 @@ def _plain_bind_sources(
     ``/a/`` when ``/a`` is listed. Sent plain, a path the worker let through
     is one the proxy lets through too. When two keys are spellings of one
     path, a dict keyed by source cannot hold both, so the mounts come back as
-    ``source:target:mode`` strings, each source plain and none dropped.
+    the strings the Docker SDK would make of them (mode, ``ro`` and
+    propagation kept), each source plain and none dropped.
     """
     if isinstance(volumes, list):
         return [":".join([_plain_source(entry.split(":", 1)[0]), *entry.split(":", 1)[1:]]) for entry in volumes]
@@ -5934,10 +5936,7 @@ def _plain_bind_sources(
     plain: dict[str, dict[str, str]] = {}
     for source, spec in volumes.items():
         if _plain_source(source) in plain:
-            return [
-                f"{_plain_source(src)}:{(sp or {}).get('bind')}:{(sp or {}).get('mode') or 'rw'}"
-                for src, sp in volumes.items()
-            ]
+            return [bind for src, sp in volumes.items() for bind in convert_volume_binds({_plain_source(src): sp})]
         plain[_plain_source(source)] = spec
     return plain
 
