@@ -11607,6 +11607,10 @@
     "text": "Copy",
     "source": "000000000000"
   },
+  "settings.copy_failed": {
+    "text": "Không thể sao chép. Văn bản đã được chọn: hãy sao chép thủ công.",
+    "source": "2318331a3d5b"
+  },
   "settings.earner_secrets.compose": {
     "text": "Show it in a compose file",
     "source": "000000000000"

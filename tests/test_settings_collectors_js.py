@@ -487,13 +487,16 @@ const scenarios = {
     const alpha = cp.saveCollectorCredentials('alpha');
     deferPost = false;
     field('beta_email').value = 'b@example.com';
+    const alphaInput = field('alpha_email');
     await cp.saveCollectorCredentials('beta');
     await settle();
+    // Beta's save redrew the cards: without that redraw this test proves nothing.
+    const redrawn = { betaDefault: field('beta_email').defaultValue, alphaReplaced: field('alpha_email') !== alphaInput };
     const during = field('alpha_email').value;
     postWaits[0].fail();
     await alpha;
     await settle();
-    return { during, after: field('alpha_email').value };
+    return { redrawn, during, after: field('alpha_email').value };
   },
   async no_last_collection_line_before_a_collector_is_set_up() {
     meta = [
@@ -786,7 +789,11 @@ const scenarios = {
     configWaits[0].fail();
     await settle();
     return { afterDeleteFail, emailAfterDeleteFail, afterDelete, afterRefreshFail: field('alpha_pass').value,
-      emailAfterRefreshFail: field('alpha_email').value, deleted };
+      emailAfterRefreshFail: field('alpha_email').value, deleted,
+      cardKept: !!card('collector-alpha'),
+      collectorsNote: notes.filter(n => n[0] === 'collectors').map(n => n[1] && 'read').pop() ?? null,
+      clear: (loadOtherChecks(), cp.settings.collectors = null, cp.settings.alerts = alertsPayload, cp.settings.health = [],
+        cp.renderSettingsOverview(), attention().clear) };
   },
   async accepted_password_clears_even_when_refresh_fails() {
     meta = [
@@ -1204,6 +1211,9 @@ class TestAFailedSave:
 class TestAPendingSave:
     def test_another_cards_redraw_leaves_it_alone(self):
         out = _run("a_pending_save_keeps_its_card_through_another_redraw")
+        assert out["redrawn"] == {"betaDefault": "b@example.com", "alphaReplaced": True}, (
+            "Beta's save never redrew the cards"
+        )
         assert out["during"] == "typed@example.com", "a redraw reset a card whose save had not answered"
         assert out["after"] == "typed@example.com"
 
@@ -1280,6 +1290,10 @@ def test_a_cleared_password_is_emptied_even_when_the_refresh_fails():
     assert out["afterRefreshFail"] == "", "Save would send the password the owner just cleared"
     assert out["emailAfterDeleteFail"] == "a@example.com"
     assert out["emailAfterRefreshFail"] == "", "Clear drops every field, so Save must not send the email back"
+    # The cards stay, but they may be out of date: the overview says a check failed.
+    assert out["cardKept"]
+    assert out["collectorsNote"] is None
+    assert "Some checks could not load" in out["clear"]
 
 
 def test_inline_confirmation_cancels_when_its_holder_is_removed():

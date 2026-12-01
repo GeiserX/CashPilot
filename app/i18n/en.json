@@ -2901,6 +2901,7 @@
   "settings.collection.title": "Earnings collection",
   "settings.copied": "Copied",
   "settings.copy": "Copy",
+  "settings.copy_failed": "Could not copy it. The text is selected: copy it by hand.",
   "settings.earner_secrets.compose": "Show it in a compose file",
   "settings.earner_secrets.howto": "How to turn on file mode, and how to undo it",
   "settings.earner_secrets.howto_lede": "Do it on each box. \"Show steps\" on a row gives the same steps for that box, and ticks each one as the box reports it.",

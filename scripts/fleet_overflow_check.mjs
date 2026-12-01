@@ -535,7 +535,16 @@ async function checkAlertActions() {
   }`;
   const collectionLoaded = `location.pathname === '/settings' && location.hash === '#set-collection' &&
     !!document.querySelector('#collector-honeygain') && !document.querySelector('#settings-attn-fine .loading-line')`;
-  const collectionInView = `(${startsInViewport})(document.querySelector('#set-collection'))`;
+  // Under 1100 px Settings has a second sticky bar, the Sections bar, below the
+  // top bar: a heading must start below both, not behind the Sections bar.
+  const startsBelowBothBars = `el => {
+    const rect = el.getBoundingClientRect();
+    const bars = [...document.querySelectorAll('.topbar, .idx-bar')]
+      .filter(bar => getComputedStyle(bar).display !== 'none')
+      .map(bar => bar.getBoundingClientRect().bottom);
+    return rect.top >= Math.max(0, ...bars) && rect.top < innerHeight;
+  }`;
+  const collectionInView = `(${startsBelowBothBars})(document.querySelector('#set-collection'))`;
   const openCredential = `document.querySelector('#collector-honeygain')?.open &&
     !document.querySelector('#notify-dropdown.open')`;
   const disabledContext = `(() => {
@@ -607,6 +616,9 @@ async function checkAlertActions() {
         return {
           url: location.pathname + location.hash,
           collectionTop: document.querySelector('#set-collection')?.getBoundingClientRect().top,
+          barBottoms: [...document.querySelectorAll('.topbar, .idx-bar')]
+            .filter(bar => getComputedStyle(bar).display !== 'none').map(bar => bar.getBoundingClientRect().bottom),
+          scrollY,
           credentialOpen: document.querySelector('#collector-honeygain')?.open,
           bellOpen: !!document.querySelector('#notify-dropdown.open'),
           row: row?.getBoundingClientRect().toJSON(),

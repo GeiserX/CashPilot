@@ -36,12 +36,13 @@ const grab = name => {
   if (end < 0) throw new Error(`${name} has no end in app.js`);
   return src.slice(src.lastIndexOf('\n', i) + 1, end + 4);
 };
-const fns = ['loadSettings', 'cardSnapshot', 'noteSavedCard', 'emptySentPasswords',
+const fns = ['loadSettings', 'loadCollectors', 'cardSnapshot', 'noteSavedCard', 'emptySentPasswords',
   'saveCollectorCredentials', 'clearServiceCredentials', 'saveNotifications']
   .map(grab).join('\n');
 
 const urls = [];
 let notifyLoads = 0;
+let collectorDraws = 0;
 let putBehaviour = 'ok';
 let seenDuringPut = null;
 const el = {
@@ -72,7 +73,7 @@ const stubs = {
   loadEarnerSecrets() {}, renderEnvVars() {}, renderCollectors() {}, loadCredentialHealth() {},
   settingsPanelsFailed() {}, toast() {}, closeModal() {}, confirm: () => true,
   loadNotifications() { notifyLoads++; }, notifyKindsFromForm: () => ({}), renderNotifications() {},
-  loadCollectorAlerts() {}, settingsNote() {}, drawCollectors() {}, loadCollectors() {}, inlineConfirm: async () => true,
+  loadCollectorAlerts() {}, settingsNote() {}, drawCollectors() { collectorDraws++; }, inlineConfirm: async () => true,
   settingsLoadFailureMessage: () => '', escapeHtml: s => String(s), CSS: { escape: s => s },
 };
 const names = Object.keys(stubs);
@@ -88,6 +89,16 @@ const run = new Function('document', 'api', 't', ...names,
   await new Promise(r => setTimeout(r, 0));
   const afterCredentials = { notifyLoads, urls: [...urls] };
 
+  // The Settings page itself has the collectors panel: Save and Clear refresh
+  // only the collectors there, through the real loadCollectors.
+  el['collectors-container'] = {};
+  urls.length = 0;
+  await run.saveCollectorCredentials();
+  await run.clearServiceCredentials('honeygain', 'Honeygain');
+  await new Promise(r => setTimeout(r, 0));
+  const onSettings = { notifyLoads, collectorDraws, urls: [...urls] };
+  delete el['collectors-container'];
+
   await run.saveNotifications();
   const ok = { during: seenDuringPut, after: { inert: el['notify-container'].inert, saveDisabled: saveBtn.disabled } };
 
@@ -99,7 +110,7 @@ const run = new Function('document', 'api', 't', ...names,
     after: { inert: el['notify-container'].inert, saveDisabled: saveBtn.disabled },
     status: el['notify-save-status'].textContent,
   };
-  console.log(JSON.stringify({ afterCredentials, ok, failed }));
+  console.log(JSON.stringify({ afterCredentials, onSettings, ok, failed }));
 })().catch(err => { console.log(JSON.stringify({ error: String(err && err.stack || err) })); });
 """
 
@@ -128,6 +139,14 @@ class TestCredentialSaveKeepsUnsavedNotifications:
         assert after["urls"].count("GET /api/config") == 2, after["urls"]
         assert after["notifyLoads"] == 0
         assert not any("/api/notifications" in u for u in after["urls"])
+
+    def test_on_the_settings_page_save_and_clear_refresh_only_the_collectors(self, result):
+        on = result["onSettings"]
+        # Positive control: each action ran the real loadCollectors and drew the cards.
+        assert on["urls"].count("GET /api/collectors/meta") == 2, on["urls"]
+        assert on["collectorDraws"] == 2
+        assert on["notifyLoads"] == 0
+        assert not any("/api/notifications" in u for u in on["urls"])
 
     def test_the_settings_page_loads_notifications_once_at_start(self):
         src = APP_JS.read_text(encoding="utf-8")

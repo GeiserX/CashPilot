@@ -97,8 +97,28 @@ const scenarios = {
     const ids = html => [...html.matchAll(/<p[^>]*\sid="([^"]+)"[^>]*>([^<]*)<\/p>/g)].map(m => [m[1], m[2]]);
     return made.map(el => ({ attrs: el.attrs, paragraphs: ids(el.innerHTML) }));
   },
+  async copy() {
+    // The Copy button next to a command: with no clipboard (plain http on a LAN
+    // address) the whole block is selected for a copy by hand, line breaks kept.
+    const pre = { textContent: 'docker run one\ndocker run two' };
+    const button = { textContent: 'settings.copy', closest: sel => (sel === '.codebox' ? { querySelector: () => pre } : null) };
+    const selected = [];
+    const toasts = [];
+    const document = { createRange: () => ({ selectNodeContents(node) { this.node = node; } }) };
+    const window = { getSelection: () => ({ removeAllRanges() { selected.length = 0; }, addRange(r) { selected.push(r.node); } }) };
+    const copyCode = clipboard => new Function('document', 'window', 'navigator', 'toast', 't', 'setTimeout',
+      `${grab('async function copyCode')}; return copyCode;`)(
+      document, window, { clipboard }, (msg, kind) => toasts.push([msg, kind]), t, () => {});
+    await copyCode(undefined)(button);
+    const without = { selected: selected.map(n => n.textContent), toasts: [...toasts], label: button.textContent };
+    selected.length = 0;
+    toasts.length = 0;
+    const written = [];
+    await copyCode({ writeText: async text => { written.push(text); } })(button);
+    return { without, withClipboard: { written, selected: selected.length, toasts, label: button.textContent } };
+  },
 };
-console.log(JSON.stringify(scenarios[scenario]()));
+Promise.resolve(scenarios[scenario]()).then(out => console.log(JSON.stringify(out)));
 """
 
 
@@ -143,21 +163,51 @@ def test_two_confirmations_never_share_an_id():
     assert not {i for i, _ in first["paragraphs"]} & {i for i, _ in second["paragraphs"]}
 
 
-def _rule(css: str, selector: str) -> str:
-    m = re.search(re.escape(selector) + r"\s*\{([^}]*)\}", css)
-    assert m, f"{selector} has no rule in style.css"
-    return m.group(1)
+def test_copy_without_a_clipboard_selects_the_whole_block():
+    out = _run("copy")
+    assert out["without"]["selected"] == ["docker run one\ndocker run two"], "nothing selected for a copy by hand"
+    assert out["without"]["toasts"] == [["settings.copy_failed", "warning"]]
+    assert out["without"]["label"] == "settings.copy"
+
+
+def test_copy_with_a_clipboard_confirms_on_the_button():
+    out = _run("copy")["withClipboard"]
+    assert out["written"] == ["docker run one\ndocker run two"]
+    assert out["selected"] == 0 and out["toasts"] == []
+    assert out["label"] == "settings.copied"
+
+
+def _rules(css: str, selector: str) -> list[str]:
+    """Every declaration block whose selector list names `selector`, in file
+    order, media queries included: a later rule at a narrower width wins there."""
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    bodies = [
+        body
+        for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+        if selector in (part.strip() for part in selectors.split(","))
+    ]
+    assert bodies, f"{selector} has no rule in style.css"
+    return bodies
 
 
 def test_compact_settings_tables_keep_their_headers_for_screen_readers():
     """The stacked layouts hide the column headers from sight only: display:none
     would drop them from the accessibility tree, and data-label text does not
-    put them back."""
+    put them back. Every rule counts, not only the first: a later one in a
+    narrower media query would win at that width."""
     css = (ROOT / "app/static/css/style.css").read_text(encoding="utf-8")
     for selector in (".es-table thead", ".s-table.stack thead"):
-        body = _rule(css, selector)
-        assert not re.search(r"display\s*:\s*none", body), selector
-        assert "clip:" in body and "position: absolute" in body, selector
+        bodies = _rules(css, selector)
+        for body in bodies:
+            assert not re.search(r"display\s*:\s*none", body), selector
+        assert any("clip:" in body and "position: absolute" in body for body in bodies), selector
+
+
+def test_the_rule_scan_sees_a_later_override_in_a_narrower_query():
+    """The guard reads every rule: an override appended in a 640px query is found."""
+    css = (ROOT / "app/static/css/style.css").read_text(encoding="utf-8")
+    planted = css + "\n@media (max-width: 640px) {\n  .x, .es-table thead { display: none; }\n}\n"
+    assert any(re.search(r"display\s*:\s*none", body) for body in _rules(planted, ".es-table thead"))
 
 
 def test_the_display_none_guard_also_catches_the_compact_spelling():
