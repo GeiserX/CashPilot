@@ -94,16 +94,20 @@ outside the compose folder: list that file, or a folder that holds it, exactly.
 
 ---
 
-## After 3.0.1: take the new proxy policy before you deploy onocoy
+## After 3.0.1: take the new proxy policy before you deploy onocoy or a GPU miner
 
 **Affects you if** your worker runs behind `cashpilot-socket-proxy` and you
-want to deploy onocoy, the first service that passes a USB serial receiver
-(`/dev/ttyUSB<n>` or `/dev/ttyACM<n>`) into its container. Nothing else
-changes: every other service deploys as before.
+want to deploy onocoy or a service that uses this machine's GPU (KRig for
+Kryptex Pool, or SRBMiner-Multi). onocoy is the first service that passes a
+USB serial receiver (`/dev/ttyUSB<n>` or `/dev/ttyACM<n>`) into its container,
+so the policy changes.
 
 Until your compose file carries the new policy, the proxy refuses onocoy's
-container. The worker's status page and the dashboard's update card say the
-policy is out of date.
+container. The worker also refuses every GPU deploy, even one your old policy
+allowed: it checks that the proxy's policy is the one its image was built for
+before it hands a GPU to a container. Running containers keep running, and
+every other service deploys as before. The worker's status page and the
+dashboard's update card say the policy is out of date.
 
 **What to do.** Run the command the worker's status page shows. It reads
 `docker-compose.yml` and writes `docker-compose.new.yml`, which differs only in
