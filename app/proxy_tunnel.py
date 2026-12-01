@@ -1697,8 +1697,8 @@ def _put_back(client: Any, member: Any, name: str, was_running: bool) -> None:
 
 def _move_members(
     client: Any, old: Any, new: Any, *, target: _StartApproval | None = None, chosen: str | None = None
-) -> None:
-    """Move copies that should run. A held original moves only on its own Start."""
+) -> list[str]:
+    """Move copies that should run. A held original moves only on its own Start. Returns the names moved."""
     stopped = held()
     members = [
         m
@@ -1706,15 +1706,19 @@ def _move_members(
         if (str(m.name) not in stopped or str(m.name) == chosen) and not _committed_leftover(client, m)
     ]
     _check_move_targets(client, members, target)
+    moved: list[str] = []
     for member in members:
         # A trip of ``old`` during the move holds the copies still in it (but
         # the Start's own) before any of them starts in ``new``.
         with contextlib.suppress(Exception):
             old.reload()
         _hold_others_if_tripped(client, old, chosen)
-        if str(member.name) != chosen and str(member.name) in held():
+        name = str(member.name)  # the original is renamed aside by the move
+        if name != chosen and name in held():
             continue
         _clone_into(client, member, new, target=target)
+        moved.append(name)
+    return moved
 
 
 def _ensure_tunnel(
@@ -1916,9 +1920,10 @@ def _ensure_tunnel(
             if staged_original is not None:
                 staged_tripped = tripped(client, staged_original)
                 _hold_others_if_tripped(client, staged_original, keep or starting)
-                _move_members(client, staged_original, new, target=move_target, chosen=starting)
+                from_staged = _move_members(client, staged_original, new, target=move_target, chosen=starting)
                 # As for current above: a trip during the move holds the copies
-                # that moved before the source goes. Unread counts as tripped.
+                # that moved from it before it goes, and no other copy in
+                # ``new`` (one from current never tripped). Unread counts as tripped.
                 try:
                     staged_original.reload()
                     trip = not staged_tripped and tripped(client, staged_original)
@@ -1926,7 +1931,13 @@ def _ensure_tunnel(
                     logger.warning("Could not read %s after the move: %s", staged_original.name, redact(str(exc)))
                     trip = True
                 if trip:
-                    _hold_others(client, new, keep or starting)
+                    for member in _members(client, new):
+                        if str(member.name) in from_staged and str(member.name) != (keep or starting):
+                            _hold_for_trip(str(member.name))
+                            if getattr(member, "status", "") in _LIVE:
+                                member.stop(
+                                    timeout=orchestrator._get_stop_timeout(_labels(member).get(LABEL_SERVICE) or "")
+                                )
                 _remove_original(client, staged_original, new)
         except Exception:
             try:
@@ -2372,7 +2383,12 @@ def _remove_original(client: Any, original: Any, replacement: Any, *, move: tupl
         # The clone inherits the original's volumes, including its secrets.
         with contextlib.suppress(NotFound):
             original.remove(force=True, v=False)
-        _record_pair(MOVE_MARKER, *move, phase="original-removed")
+        try:
+            _record_pair(MOVE_MARKER, *move, phase="original-removed")
+        except ProxyTunnelError as exc:
+            # The original is gone and the clone runs: the started-and-ready
+            # record left lets recover_moves finish the record.
+            logger.warning("Could not record the removal of %s: %s", original.name, redact(str(exc)))
     return True
 
 
