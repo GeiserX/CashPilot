@@ -12,7 +12,9 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-LINK_RE = re.compile(r"UPGRADING\.md#([A-Za-z0-9_-]+)")
+#: The whole fragment, up to the character that ends the link, so a valid
+#: anchor with something stuck to it still fails.
+LINK_RE = re.compile(r"UPGRADING\.md#([^\s)\]>\"'`]+)")
 
 
 def _github_anchor(heading: str) -> str:
@@ -70,3 +72,9 @@ def test_the_anchor_rule_matches_github():
 def test_a_comment_inside_fenced_code_is_no_heading():
     text = "# Before\n\n```sh\n# After\nrun\n```\n\n~~~\n# Also code\n~~~\n## Real one\n"
     assert _headings(text) == ["Before", "Real one"]
+
+
+def test_a_fragment_is_read_to_the_end_of_the_link():
+    text = "[a](UPGRADING.md#after-301-the-read-only-key-and-metrics-work-from-env.obsolete) <UPGRADING.md#x-y>"
+    assert LINK_RE.findall(text) == ["after-301-the-read-only-key-and-metrics-work-from-env.obsolete", "x-y"]
+    assert "after-301-the-read-only-key-and-metrics-work-from-env.obsolete" not in _anchors()
