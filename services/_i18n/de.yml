@@ -1439,14 +1439,14 @@ onocoy.docker.runtime_reason:
   text: "gVisor kann den USB-Empfänger nicht öffnen."
   source: "95a98443a262"
 onocoy.earnings.notes:
-  text: "Verdient ONO-Token für GNSS-Korrekturströme. Stationen unter 80% Verfügbarkeit verdienen nichts. Eine Dichte-Strafe gilt, wenn mehr als 3 Stationen im Umkreis von 50 km stehen. Ein eigener GNSS-Empfänger (~150-300 EUR) und eine Antenne mit freier Sicht sind nötig; ONO hat wenig Tageshandelsvolumen, also rechne die Amortisation der Hardware genau durch."
-  source: "1c7b4d816b49"
+  text: "Verdient ONO-Token für GNSS-Korrekturströme. Stationen unter 80% Verfügbarkeit verdienen nichts. Eine Dichte-Strafe kann gelten, wenn Stationen anderer Betreiber im Umkreis von 50 km stehen. Ein eigener GNSS-Empfänger (~150-300 EUR) und eine Antenne mit freier Sicht sind nötig; ONO hat wenig Tageshandelsvolumen, also rechne die Amortisation der Hardware genau durch."
+  source: "cd6de2ea9280"
 onocoy.payment.frequency:
   text: "Regelmäßiges Abholen"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "ONO-Belohnungen sammeln sich in der onocoy-Konsole und werden an eine Solana-Wallet abgeholt. Stationen brauchen mindestens 80% Verfügbarkeit, um zu verdienen, und die Belohnungen sinken in Gebieten mit mehr als 3 Stationen im Umkreis von 50 km. Die europäische Expansionskampagne endet am 2027-01-02."
-  source: "b4dcd99af5ef"
+  text: "ONO-Belohnungen sammeln sich in der onocoy-Konsole und werden an eine Solana-Wallet abgeholt. Stationen brauchen mindestens 80% Verfügbarkeit, um zu verdienen, und die Belohnungen können in Gebieten mit Stationen anderer Betreiber im Umkreis von 50 km sinken. Die europäische Expansionskampagne endet am 2027-01-02."
+  source: "fcb718bd3d8e"
 onocoy.payout.notes:
   text: "ONO-Token sammeln sich in der onocoy-Konsole und werden auf Anfrage abgeholt."
   source: "2ebc2053e8a4"

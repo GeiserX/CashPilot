@@ -117,8 +117,8 @@ earnings:
   per: "station"
   notes: >-
     Earns ONO tokens for GNSS correction streams. Stations below 80% uptime earn
-    nothing. A density penalty applies when more than 3 stations sit within 50
-    km. Dedicated GNSS receiver hardware (~EUR 150-300) and a clear-sky
+    nothing. A density penalty can apply when other operators' stations
+    sit within 50 km. Dedicated GNSS receiver hardware (~EUR 150-300) and a clear-sky
     antenna are required; ONO has low daily trading volume, so evaluate hardware
     payback carefully.
 
@@ -129,8 +129,8 @@ cashout:
   currency: ONO
   notes: >-
     ONO rewards accrue in the onocoy console and are claimed to a Solana wallet.
-    Stations must maintain at least 80% uptime to earn, and rewards are reduced
-    in areas with more than 3 stations within 50 km. The European expansion
+    Stations must maintain at least 80% uptime to earn, and rewards can be
+    reduced in areas with other operators' stations within 50 km. The European expansion
     campaign ends 2027-01-02.
 
 platforms: [docker, linux]

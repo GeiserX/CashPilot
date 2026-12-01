@@ -107,13 +107,15 @@ policy is out of date.
 
 **What to do.** Run the command the worker's status page shows. It reads
 `docker-compose.yml` and writes `docker-compose.new.yml`, which differs only in
-the policy block and its `CASHPILOT_PROXY_POLICY` fingerprint lines. On a
-worker-only server whose file is `docker-compose.worker.yml`, write that name
-in place of `docker-compose.yml` in the command. Check the diff, move
+the policy block and its `CASHPILOT_PROXY_POLICY` fingerprint lines. If your
+file has another name, such as `docker-compose.worker.yml` on a worker-only
+server or `docker-compose.fleet.yml` on a fleet host, write that name in place
+of `docker-compose.yml` in the command. Check the diff, move
 `docker-compose.new.yml` over the file you read, then run
 `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`
-(with `-f docker-compose.worker.yml` after `docker compose` on a worker-only
-server). Or take this release's compose file. On Unraid, follow the policy steps in
+with the same `-f` and `--env-file` options you started CashPilot with. Without
+its settings file, Compose gives the proxy no bind-mount entries. Or take this
+release's compose file. On Unraid, follow the policy steps in
 [App stores](docs/app-stores.md#unraid-community-applications).
 
 ## After 3.0.1: each host folder a service binds is listed on its own
@@ -407,13 +409,15 @@ policy is out of date.
 
 **What to do.** Run the command the worker's status page shows. It reads
 `docker-compose.yml` and writes `docker-compose.new.yml`, which differs only in
-the policy block and its `CASHPILOT_PROXY_POLICY` fingerprint lines. On a
-worker-only server whose file is `docker-compose.worker.yml`, write that name
-in place of `docker-compose.yml` in the command. Check the diff, move
+the policy block and its `CASHPILOT_PROXY_POLICY` fingerprint lines. If your
+file has another name, such as `docker-compose.worker.yml` on a worker-only
+server or `docker-compose.fleet.yml` on a fleet host, write that name in place
+of `docker-compose.yml` in the command. Check the diff, move
 `docker-compose.new.yml` over the file you read, then run
 `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`
-(with `-f docker-compose.worker.yml` after `docker compose` on a worker-only
-server). Or take this release's compose file.
+with the same `-f` and `--env-file` options you started CashPilot with. Without
+its settings file, Compose gives the proxy no bind-mount entries. Or take this
+release's compose file.
 
 ### The GPU lines in the worker's compose file are gone
 

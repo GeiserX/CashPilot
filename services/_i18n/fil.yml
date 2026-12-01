@@ -1439,14 +1439,14 @@ onocoy.docker.runtime_reason:
   text: "Hindi mabuksan ng gVisor ang USB receiver."
   source: "95a98443a262"
 onocoy.earnings.notes:
-  text: "Kumikita ng ONO token para sa GNSS correction stream. Walang kita ang mga station na mas mababa sa 80% ang uptime. May density penalty kapag higit sa 3 station ang nasa loob ng 50 km. Kailangan ng hiwalay na GNSS receiver (~EUR 150-300) at antenna na kita ang langit; mababa ang araw-araw na trading volume ng ONO, kaya kalkulahin nang mabuti kung kailan babalik ang gastos sa hardware."
-  source: "1c7b4d816b49"
+  text: "Kumikita ng ONO token para sa GNSS correction stream. Walang kita ang mga station na mas mababa sa 80% ang uptime. Maaaring may density penalty kapag may mga station ng ibang operator sa loob ng 50 km. Kailangan ng hiwalay na GNSS receiver (~EUR 150-300) at antenna na kita ang langit; mababa ang araw-araw na trading volume ng ONO, kaya kalkulahin nang mabuti kung kailan babalik ang gastos sa hardware."
+  source: "cd6de2ea9280"
 onocoy.payment.frequency:
   text: "Pana-panahong claim"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "Naiipon ang ONO rewards sa onocoy console at kine-claim sa isang Solana wallet. Kailangang may hindi bababa sa 80% uptime ang station para kumita, at bumababa ang rewards sa mga lugar na may higit sa 3 station sa loob ng 50 km. Matatapos ang European expansion campaign sa 2027-01-02."
-  source: "b4dcd99af5ef"
+  text: "Naiipon ang ONO rewards sa onocoy console at kine-claim sa isang Solana wallet. Kailangang may hindi bababa sa 80% uptime ang station para kumita, at maaaring bumaba ang rewards sa mga lugar na may mga station ng ibang operator sa loob ng 50 km. Matatapos ang European expansion campaign sa 2027-01-02."
+  source: "fcb718bd3d8e"
 onocoy.payout.notes:
   text: "Naiipon ang ONO token sa onocoy console at kine-claim kapag hiniling."
   source: "2ebc2053e8a4"

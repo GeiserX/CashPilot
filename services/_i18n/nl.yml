@@ -1439,14 +1439,14 @@ onocoy.docker.runtime_reason:
   text: "gVisor kan de USB-ontvanger niet openen."
   source: "95a98443a262"
 onocoy.earnings.notes:
-  text: "Verdient ONO-tokens voor GNSS-correctiestromen. Stations onder 80% beschikbaarheid verdienen niets. Er geldt een dichtheidsstraf als er meer dan 3 stations binnen 50 km staan. Een eigen GNSS-ontvanger (~150-300 EUR) en een antenne met vrij zicht zijn nodig; ONO heeft weinig dagelijks handelsvolume, dus reken de terugverdientijd van de hardware goed na."
-  source: "1c7b4d816b49"
+  text: "Verdient ONO-tokens voor GNSS-correctiestromen. Stations onder 80% beschikbaarheid verdienen niets. Er kan een dichtheidsstraf gelden als er stations van andere operators binnen 50 km staan. Een eigen GNSS-ontvanger (~150-300 EUR) en een antenne met vrij zicht zijn nodig; ONO heeft weinig dagelijks handelsvolume, dus reken de terugverdientijd van de hardware goed na."
+  source: "cd6de2ea9280"
 onocoy.payment.frequency:
   text: "Periodiek claimen"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "ONO-beloningen bouwen zich op in de onocoy-console en worden geclaimd naar een Solana-wallet. Stations moeten minstens 80% beschikbaar zijn om te verdienen, en de beloningen dalen in gebieden met meer dan 3 stations binnen 50 km. De Europese uitbreidingscampagne eindigt op 2027-01-02."
-  source: "b4dcd99af5ef"
+  text: "ONO-beloningen bouwen zich op in de onocoy-console en worden geclaimd naar een Solana-wallet. Stations moeten minstens 80% beschikbaar zijn om te verdienen, en de beloningen kunnen dalen in gebieden met stations van andere operators binnen 50 km. De Europese uitbreidingscampagne eindigt op 2027-01-02."
+  source: "fcb718bd3d8e"
 onocoy.payout.notes:
   text: "ONO-tokens bouwen zich op in de onocoy-console en worden op aanvraag geclaimd."
   source: "2ebc2053e8a4"

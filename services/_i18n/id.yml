@@ -1439,14 +1439,14 @@ onocoy.docker.runtime_reason:
   text: "gVisor tidak dapat membuka penerima USB."
   source: "95a98443a262"
 onocoy.earnings.notes:
-  text: "Menghasilkan token ONO untuk aliran koreksi GNSS. Stasiun dengan uptime di bawah 80% tidak mendapat apa pun. Penalti kepadatan berlaku jika ada lebih dari 3 stasiun dalam jarak 50 km. Perlu penerima GNSS khusus (~EUR 150-300) dan antena di bawah langit terbuka; volume perdagangan harian ONO rendah, jadi hitung dengan cermat kapan biaya perangkat keras kembali."
-  source: "1c7b4d816b49"
+  text: "Menghasilkan token ONO untuk aliran koreksi GNSS. Stasiun dengan uptime di bawah 80% tidak mendapat apa pun. Penalti kepadatan dapat berlaku jika ada stasiun operator lain dalam jarak 50 km. Perlu penerima GNSS khusus (~EUR 150-300) dan antena di bawah langit terbuka; volume perdagangan harian ONO rendah, jadi hitung dengan cermat kapan biaya perangkat keras kembali."
+  source: "cd6de2ea9280"
 onocoy.payment.frequency:
   text: "Klaim berkala"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "Reward ONO terkumpul di konsol onocoy dan diklaim ke dompet Solana. Stasiun harus menjaga uptime minimal 80% agar menghasilkan, dan reward berkurang di area dengan lebih dari 3 stasiun dalam jarak 50 km. Kampanye ekspansi Eropa berakhir pada 2027-01-02."
-  source: "b4dcd99af5ef"
+  text: "Reward ONO terkumpul di konsol onocoy dan diklaim ke dompet Solana. Stasiun harus menjaga uptime minimal 80% agar menghasilkan, dan reward dapat berkurang di area dengan stasiun operator lain dalam jarak 50 km. Kampanye ekspansi Eropa berakhir pada 2027-01-02."
+  source: "fcb718bd3d8e"
 onocoy.payout.notes:
   text: "Token ONO terkumpul di konsol onocoy dan diklaim atas permintaan."
   source: "2ebc2053e8a4"

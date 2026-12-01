@@ -1439,14 +1439,14 @@ onocoy.docker.runtime_reason:
   text: "O gVisor não consegue abrir o receptor USB."
   source: "95a98443a262"
 onocoy.earnings.notes:
-  text: "Ganha tokens ONO por fluxos de correção GNSS. Estações abaixo de 80% de disponibilidade não ganham nada. Há uma penalidade de densidade quando mais de 3 estações ficam a até 50 km. São necessários um receptor GNSS dedicado (~EUR 150-300) e uma antena com céu aberto; o ONO tem pouco volume diário de negociação, então avalie com cuidado o retorno do hardware."
-  source: "1c7b4d816b49"
+  text: "Ganha tokens ONO por fluxos de correção GNSS. Estações abaixo de 80% de disponibilidade não ganham nada. Pode haver uma penalidade de densidade quando estações de outros operadores ficam a até 50 km. São necessários um receptor GNSS dedicado (~EUR 150-300) e uma antena com céu aberto; o ONO tem pouco volume diário de negociação, então avalie com cuidado o retorno do hardware."
+  source: "cd6de2ea9280"
 onocoy.payment.frequency:
   text: "Resgate periódico"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "As recompensas em ONO se acumulam no console onocoy e são resgatadas para uma carteira Solana. As estações precisam manter pelo menos 80% de disponibilidade para ganhar, e as recompensas caem em áreas com mais de 3 estações a até 50 km. A campanha de expansão europeia termina em 2027-01-02."
-  source: "b4dcd99af5ef"
+  text: "As recompensas em ONO se acumulam no console onocoy e são resgatadas para uma carteira Solana. As estações precisam manter pelo menos 80% de disponibilidade para ganhar, e as recompensas podem cair em áreas com estações de outros operadores a até 50 km. A campanha de expansão europeia termina em 2027-01-02."
+  source: "fcb718bd3d8e"
 onocoy.payout.notes:
   text: "Os tokens ONO se acumulam no console onocoy e são resgatados sob solicitação."
   source: "2ebc2053e8a4"
