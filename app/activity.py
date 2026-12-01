@@ -12,11 +12,13 @@ The worker keeps one window of counter state per namespace so the next round
 can report how many connections were opened in between. Everything else goes
 to the UI in the heartbeat and is forgotten here.
 
-An earner on the host network (Mysterium) shares the machine's socket table.
-Its probe joins the host network and the host cgroup namespace instead and
-keeps only the sockets of the earner's own cgroup (procnet ``PROBE_MODE=cgroup``),
-with the same floor otherwise. The host's counters are the machine's, so that
-row carries destinations and no counter changes.
+An earner on the host network shares the machine's socket table. On a raw
+Docker socket, its probe joins the host network and the host cgroup namespace
+instead and keeps only the sockets of the earner's own cgroup (procnet
+``PROBE_MODE=cgroup``), with the same floor otherwise. The host's counters are
+the machine's, so that row carries destinations and no counter changes. Behind
+the socket proxy (where ``allow_host_cgroupns`` is off), no probe is started
+for a host-network earner and the row is reported as ``host_network``.
 """
 
 from __future__ import annotations
@@ -474,7 +476,14 @@ def plan(
             fixed.append(_sample_base(name, [name], mode, "sandboxed"))
             continue
         if mode == "host":
-            groups[c.id] = {"owner": c, "members": [name], "mode": mode, "owner_earner": True, "kind": "cgroup"}
+            if orchestrator.proxied():
+                # The socket proxy policy keeps allow_host_cgroupns off, so a
+                # probe cannot join the host cgroup namespace to attribute
+                # sockets from the machine's table. Report host_network without
+                # sending a create the proxy will refuse.
+                fixed.append(_sample_base(name, [name], mode, "host_network"))
+            else:
+                groups[c.id] = {"owner": c, "members": [name], "mode": mode, "owner_earner": True, "kind": "cgroup"}
             continue
         owner = c
         if mode.startswith("container:"):
@@ -493,8 +502,11 @@ def plan(
                 fixed.append(_sample_base(name, [name], mode, "probe_failed", "owner_missing"))
                 continue
             if _host(owner).get("NetworkMode") == "host":
-                # Still the host's sockets: matched by this member's own cgroup.
-                groups[c.id] = {"owner": c, "members": [name], "mode": mode, "owner_earner": True, "kind": "cgroup"}
+                if orchestrator.proxied():
+                    fixed.append(_sample_base(name, [name], mode, "host_network"))
+                else:
+                    # Still the host's sockets: matched by this member's own cgroup.
+                    groups[c.id] = {"owner": c, "members": [name], "mode": mode, "owner_earner": True, "kind": "cgroup"}
                 continue
             if str(_host(owner).get("Runtime") or "") not in joinable:
                 fixed.append(_sample_base(name, [name], mode, "sandboxed"))
