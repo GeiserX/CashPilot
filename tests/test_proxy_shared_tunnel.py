@@ -6995,7 +6995,8 @@ class TestIsolatedTunnel:
         assert "cashpilot-earnfm-p3" not in proxy_tunnel.held()
 
     def test_a_trip_of_the_old_tunnel_during_the_move_holds_the_copies_that_moved(self, docker):
-        """The old tunnel trips once the first copy has moved, before the others: they move, then are held."""
+        """The old tunnel trips once the first copy has moved, before the others: they are held before they move,
+        and stay in the old tunnel, as any held copy does until its own Start."""
         _deploy("earnfm")
         _deploy("honeygain")
         old = docker.named("cashpilot-tunnel-p3")
@@ -7010,11 +7011,13 @@ class TestIsolatedTunnel:
         _made_by_an_older_worker(old)
         with patch.object(proxy_tunnel, "_clone_into", clone_into):
             _deploy("earnfm")
-        (new,) = docker.tunnels()
+        new = docker.named("cashpilot-tunnel-p3")
         assert new.id != old.id, "replaced"
         assert "cashpilot-honeygain-p3" in proxy_tunnel.held()
-        assert docker.named("cashpilot-honeygain-p3").status != "running"
+        held_copy = docker.named("cashpilot-honeygain-p3")
+        assert held_copy.status != "running" and proxy_tunnel._tunnel_id_of(held_copy) == old.id
         assert "cashpilot-earnfm-p3" not in proxy_tunnel.held()
+        assert proxy_tunnel._tunnel_id_of(docker.named("cashpilot-earnfm-p3")) == new.id
 
     def test_an_old_tunnel_that_cannot_be_read_after_the_move_holds_the_copies_that_moved(self, docker):
         """Only APIError counted as unread: a socket proxy restarted during the move let the copies run."""
