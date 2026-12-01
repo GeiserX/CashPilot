@@ -143,7 +143,13 @@ def check_url(client: httpx.Client, url: str) -> tuple[str, str]:
         # refuse HEAD (405, 501), and some answer it with 404 while GET serves the page
         # (ocean.xyz did, and the report called it dead). Confirm anything else with GET.
         if classify_status(resp.status_code) != OK or resp.status_code in (405, 501):
-            resp = client.get(url)
+            try:
+                resp = client.get(url)
+            except httpx.HTTPError:
+                # The GET could not answer: judge the HEAD answer, so a broken
+                # link stays actionable instead of turning inconclusive.
+                if resp.status_code in (405, 501):
+                    raise
         status = classify_status(resp.status_code)
         detail = f"HTTP {resp.status_code}"
         if status == OK and str(resp.url) != url:
