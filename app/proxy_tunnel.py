@@ -4124,50 +4124,70 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=name))
 
     ids = (name, old_id, clone_id)
+    source_id = _tunnel_id_of(aside)
+    source = _get(client, source_id) if source_id else None
+    clone = holder if holder is not None and aside is not None else staged
+    destination_id = _tunnel_id_of(clone)
+    destination = _get(client, destination_id) if destination_id else None
+    if aside is not None and (tripped(client, source) or tripped(client, destination)):
+        # Status skips both halves of an unfinished move. Keep the watchdog's
+        # hold under the restored name before either half or tunnel can go away.
+        _hold_for_trip(name)
+        if aside.status in _LIVE:
+            aside.stop(timeout=orchestrator._get_stop_timeout(_labels(aside).get(LABEL_SERVICE, "")))
     wants_start = name not in held()
     if aside is not None and _going(aside) and not wants_start:
         return None
     if (
         holder is None
         and staged is not None
-        and (aside is None or (wants_start and (phase == "created" or _get(client, _tunnel_id_of(aside)) is None)))
+        and (
+            aside is None
+            or (
+                wants_start
+                and (phase == "created" or source is None)
+                and _is_tunnel(destination)
+                and _ready_run(destination) is not None
+            )
+        )
     ):
-        tunnel = _get(client, _tunnel_id_of(staged))
-        if aside is None or (_is_tunnel(tunnel) and _ready_run(tunnel) is not None):
-            staged.rename(name)
-            if aside is None:
-                _record_container(name, clone_id)
-                _set_id(MOVE_MARKER, markers[0], False)
-                return f"finished {name}"
-            holder, staged = staged, None
-            _record_pair(MOVE_MARKER, *ids, phase="renamed")
-            phase = "renamed"
-    # A dead clone never starts: it goes, and the original comes back (below).
+        staged.rename(name)
+        if aside is None:
+            _record_container(name, clone_id)
+            _set_id(MOVE_MARKER, markers[0], False)
+            return f"finished {name}"
+        holder, staged = staged, None
+        _record_pair(MOVE_MARKER, *ids, phase="renamed")
+        phase = "renamed"
+    # Fall through to restore the original when the clone is dead.
     if holder is not None and aside is not None and wants_start and not _going(holder):
-        tunnel = _get(client, _tunnel_id_of(holder))
-        if not _is_tunnel(tunnel):
+        if not _is_tunnel(destination):
             raise RecoveryConflict(t("err.proxy_tunnel.not_started_not_tunnel_proved", name=name))
-        # Docker may have given the clone its name before we could record the rename.
-        # An empty phase is an older worker's record: its IDs alone, as below.
-        if (
-            holder.id == clone_id
-            and phase in ("", "created", "renamed", "started-and-ready")
-            and tunnel.status == "exited"
-        ):
-            return tunnel, clone_id
+        gate_down = (
+            destination.status == "running" and is_isolated(destination) and not _gate_running(client, destination)
+        )
+        if gate_down or destination.status == "exited":
+            return destination, clone_id
         holder.reload()
-        if phase != "started-and-ready" or holder.status != "running" or earner_action(holder, tunnel, True):
+        if phase != "started-and-ready" or holder.status != "running" or earner_action(holder, destination, True):
             # A worker can exit after starting the clone but before recording readiness.
             # Restart it to verify its start in the current ready tunnel run before removing the original.
             _started_or_raise(
-                holder, tunnel, _labels(holder).get(LABEL_SERVICE, ""), restart=holder.status == "running"
+                holder, destination, _labels(holder).get(LABEL_SERVICE, ""), restart=holder.status == "running"
             )
-        carried = _carry_redeploy(client, name, old_id, clone_id)
-        if not _finish_copy_move(client, aside, holder, ids):
-            return None
-        if carried:
-            _forget_carried(client, name, carried, old_id)
-        return f"removed {aside.name}"
+        # The source watchdog runs independently of the proxy lock, including
+        # while the clone starts. Read the source again before retiring the copy.
+        if source is not None:
+            source.reload()
+        if tripped(client, source):
+            _hold_for_trip(name)
+        else:
+            carried = _carry_redeploy(client, name, old_id, clone_id)
+            if not _finish_copy_move(client, aside, holder, ids):
+                return None
+            if carried:
+                _forget_carried(client, name, carried, old_id)
+            return f"removed {aside.name}"
 
     rejected = staged if staged is not None else holder if aside is not None else None
     if rejected is not None:
@@ -5071,11 +5091,18 @@ def _replace_restarting(
         # before any is picked to move and start; only a Start's own copy moves.
         tunnel.reload()
         _hold_others_if_tripped(client, tunnel, chosen)
-        if target.status != "running" and tripped(client, target):
-            # Its watchdog stopped it: only its owner's Start runs it again
-            # (_hold_tripped), so the move waits for that.
-            _hold_others(client, target, None)
-            raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_ready", name=tunnel.name, final=final))
+        target.reload()
+        if tripped(client, target):
+            # After a rollback the destination can be empty. The restored
+            # copy's own Start may bring it up, since no other copy owns it.
+            if chosen is None or _members(client, target):
+                _hold_others(client, target, None)
+                raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_ready", name=tunnel.name, final=final))
+            if target.status in _LIVE:
+                target.stop(timeout=SIDECAR_STOP_SECONDS)
+                target.reload()
+                if target.status in _LIVE:
+                    raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_ready", name=tunnel.name, final=final))
         if target.status != "running":
             # Down, as when every copy in it was stopped: started on the
             # settings it holds, as a start does, since a copy moving in should
@@ -5366,12 +5393,13 @@ def _start_down_tunnel(tunnel: Any, proxy_id: str, name: str, *, move_clone_id: 
             logger.warning("Could not read which copies are stopped (%s); not starting %s", exc, tunnel.name)
             return
         tunnel.reload()
-        if tunnel.status != "exited" or _replaced_before_use(tunnel):
+        if _replaced_before_use(tunnel):
             return
         final = shared_tunnel_name(int(proxy_id), _own_key(tunnel))
         if move_clone_id is None and str(tunnel.name) == _replacement_backup_name(final, tunnel):
             return  # _replace_restarting_tunnels resumes the move of its copies.
         client = orchestrator._get_client()
+        clone = None
         if move_clone_id is not None:
             clone = _get(client, name)
             if (
@@ -5381,8 +5409,14 @@ def _start_down_tunnel(tunnel: Any, proxy_id: str, name: str, *, move_clone_id: 
                 or _tunnel_id_of(clone) != tunnel.id
             ):
                 return
-        # Tripped: only its owner's Start brings it back (_hold_tripped).
-        if tripped(client, tunnel):
+        restart_inner = (
+            clone is not None
+            and tunnel.status == "running"
+            and is_isolated(tunnel)
+            and not _gate_running(client, tunnel)
+        )
+        # Tripped: only its owner's Start brings it back.
+        if (tunnel.status != "exited" and not restart_inner) or tripped(client, tunnel):
             return
 
         # In the background, holding the lock until done: an isolated tunnel's
@@ -5391,6 +5425,14 @@ def _start_down_tunnel(tunnel: Any, proxy_id: str, name: str, *, move_clone_id: 
         def work() -> None:
             started = False
             try:
+                if restart_inner:
+                    clone.reload()
+                    if clone.status in _LIVE:
+                        clone.stop(timeout=orchestrator._get_stop_timeout(_labels(clone).get(LABEL_SERVICE, "")))
+                    tunnel.stop(timeout=SIDECAR_STOP_SECONDS)
+                    tunnel.reload()
+                    if tunnel.status != "exited" or tripped(client, tunnel):
+                        return
                 refresh_proxy_ip(tunnel)
                 _gate_up(client, tunnel, keep_trip=True)
                 tunnel.start()

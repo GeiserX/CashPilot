@@ -7726,6 +7726,90 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
             assert tunnel is candidate and candidate.starts == 1
 
 
+class TestInterruptedCopyMoveRecovery:
+    @pytest.fixture
+    def interrupted_move(self, docker):
+        _deploy_isolated()
+        source = docker.named(OWN_TUNNEL)
+        source.attrs["HostConfig"]["Dns"] = None
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        record = proxy_tunnel._record_pair
+
+        def die_after_checked_start(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "started-and-ready":
+                raise SystemExit("worker died before retiring the original")
+
+        with patch.object(proxy_tunnel, "_record_pair", die_after_checked_start), pytest.raises(SystemExit):
+            proxy_tunnel.start("bitping", 3, None, None)
+        clone = docker.named(name)
+        destination = docker.named(OWN_TUNNEL)
+        assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original
+        assert destination is not source and clone.status == "running"
+        return name, original, clone, source, destination
+
+    @pytest.mark.parametrize("which", ["source", "destination"])
+    @pytest.mark.parametrize("tripped_part", ["inner", "gate"])
+    def test_recovery_preserves_a_watchdog_trip(self, docker, interrupted_move, which, tripped_part):
+        name, original, clone, source, destination = interrupted_move
+        tunnel = source if which == "source" else destination
+        _tripped(tunnel if tripped_part == "inner" else _gate(docker, tunnel))
+        starts = clone.starts
+
+        for _ in range(2):
+            row = next(row for row in _heartbeat() if row["slug"] == "bitping")
+
+        assert row["tripped"] and row["held"]
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        assert clone.status == "exited" and clone.starts == starts
+        assert docker.named(name) is original and original.status == "exited"
+        assert proxy_tunnel._recorded_containers()[name] == original.id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+        proxy_tunnel.start("bitping", 3, None, None)
+        assert docker.named(name).status == "running"
+        assert name not in proxy_tunnel.held() and name not in proxy_tunnel.tripped_copies()
+
+    def test_recovery_keeps_a_source_trip_while_the_clone_starts(self, docker, interrupted_move):
+        name, original, clone, source, _ = interrupted_move
+        clone.stop()
+        start = clone.start
+
+        def start_as_the_source_trips():
+            start()
+            _tripped(_gate(docker, source))
+
+        with patch.object(clone, "start", start_as_the_source_trips):
+            _heartbeat()
+
+        assert name in proxy_tunnel.tripped_copies()
+        assert docker.named(name) is original and original.status == "exited"
+        assert clone.status == "exited" and not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_recovery_restarts_a_running_inner_whose_gate_is_down(self, docker, interrupted_move):
+        name, original, clone, _, destination = interrupted_move
+        old_gate = _gate(docker, destination)
+        old_gate.stop()
+        starts = destination.starts
+        assert destination.status == "running" and old_gate.status == "exited"
+
+        with proxy_tunnel._deploy_lock(3):
+            _heartbeat()
+        assert destination.starts == starts and original.id in docker.by_id
+
+        for _ in range(3):
+            _heartbeat()
+
+        gate = _gate(docker, destination)
+        assert gate is not old_gate and gate.status == "running"
+        assert destination.status == "running" and destination.starts == starts + 1
+        assert docker.named(name) is clone and clone.status == "running"
+        assert original.id not in docker.by_id
+        assert name not in proxy_tunnel.held() and name not in proxy_tunnel.tripped_copies()
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+
 class TestReplacementReadiness:
     def test_the_heartbeat_leaves_a_replacement_backup_down(self, docker):
         _deploy("m1")
