@@ -290,7 +290,7 @@ class TestCredentialSelfTest:
         assert "hunter2" not in json.dumps(out)
         assert out["outcome"] == "unreachable"
 
-    def test_a_raised_exception_logs_a_redacted_warning(self, caplog):
+    def test_a_raised_exception_logs_only_its_type_and_outcome(self, caplog):
         password = "prefix-person@example.invalid-suffix"
         with caplog.at_level(logging.INFO, logger="app.main"):
             self._call(
@@ -301,9 +301,9 @@ class TestCredentialSelfTest:
         records = [r for r in caplog.records if "Credential test for honeygain raised" in r.getMessage()]
         assert len(records) == 1
         assert records[0].levelno == logging.WARNING
-        assert records[0].getMessage() == "Credential test for honeygain raised: RuntimeError: request failed with <redacted>"
+        assert records[0].getMessage() == "Credential test for honeygain raised RuntimeError: unexpected_shape"
 
-    def test_pattern_redaction_still_runs_after_exact_values(self, caplog):
+    def test_exception_text_with_a_token_is_not_logged(self, caplog):
         with caplog.at_level(logging.INFO, logger="app.main"):
             self._call("honeygain", raises=RuntimeError("request failed with token=abc123secret"))
         records = [r for r in caplog.records if "Credential test for honeygain raised" in r.getMessage()]
