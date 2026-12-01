@@ -30,11 +30,15 @@ _FLEET_KEY_FILE = _FLEET_KEY_DIR / ".fleet_key"
 #: than seeing another test's key.
 _resolved: tuple[Path, str] | None = None
 
-#: The last failure already reported, as (path, message). Without this the log
+#: The last write failure already reported, as (path, message). Without this the log
 #: filled with one ERROR per request on an install whose /fleet is not writable
 #: — an Unraid run with an explicit --user, where entrypoint.sh skips the chown
 #: — burying the single line that explains it (CashPilot-9mw).
 _reported_failure: tuple[Path, str] | None = None
+
+#: Read failures use their own slot: a directory that denies both traversal and
+#: creation would otherwise alternate the two signatures and log both per request.
+_reported_read_failure: tuple[Path, str] | None = None
 
 
 def resolve_fleet_key() -> str:
@@ -48,7 +52,7 @@ def resolve_fleet_key() -> str:
     fixed while the process runs, and a cached failure would keep rejecting
     workers long after the cause was gone. Only the LOG is suppressed.
     """
-    global _resolved, _reported_failure
+    global _resolved, _reported_failure, _reported_read_failure
     key = os.getenv("CASHPILOT_API_KEY", "")
     if key:
         return key
@@ -65,9 +69,9 @@ def resolve_fleet_key() -> str:
                 _resolved = (_FLEET_KEY_FILE, stored)
                 return stored
     except OSError as exc:
-        signature = (_FLEET_KEY_FILE, f"read: {exc}")
-        if _reported_failure != signature:
-            _reported_failure = signature
+        signature = (_FLEET_KEY_FILE, str(exc))
+        if _reported_read_failure != signature:
+            _reported_read_failure = signature
             _logger.warning(
                 "Could not read existing fleet key at %s: %s. "
                 "A replacement key would reject every enrolled worker; fix the file's permissions.",

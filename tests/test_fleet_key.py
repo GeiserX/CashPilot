@@ -58,6 +58,25 @@ class TestResolveFleetKey:
         with patch.dict(os.environ, {"CASHPILOT_API_KEY": ""}):
             assert fleet_key.resolve_fleet_key() == "existing-shared-key"
 
+    def test_read_and_write_failures_each_warn_once(self, fleet_dir: Path, caplog):
+        key_file = fleet_dir / ".fleet_key"
+        key_file.write_text("existing-shared-key")
+        denied = PermissionError(13, "Permission denied")
+        with (
+            patch.dict(os.environ, {"CASHPILOT_API_KEY": ""}),
+            patch.object(fleet_key, "_reported_read_failure", None),
+            patch.object(fleet_key, "_reported_failure", None),
+            patch.object(Path, "read_text", side_effect=denied),
+            patch.object(fleet_key.os, "open", side_effect=denied),
+            caplog.at_level(logging.INFO, logger="app.fleet_key"),
+        ):
+            fleet_key.resolve_fleet_key()
+            fleet_key.resolve_fleet_key()
+        reads = [r for r in caplog.records if "Could not read existing fleet key" in r.getMessage()]
+        writes = [r for r in caplog.records if "Cannot write fleet key" in r.getMessage()]
+        assert len(reads) == 1
+        assert len(writes) == 1
+
     def test_generates_key_when_no_file(self, fleet_dir: Path):
         """When no env var and no file, generate and persist a new key."""
         key_file = fleet_dir / ".fleet_key"
