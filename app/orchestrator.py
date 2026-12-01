@@ -1410,7 +1410,7 @@ def _holds_route_lock(fn: Any) -> Any:
     return wrapper
 
 
-_SERIAL_DEVICE_RE = re.compile(r"^/dev/tty(?:USB|ACM)(?:0|[1-9][0-9]?)$")
+_SERIAL_DEVICE_RE = re.compile(r"^/dev/tty(?:USB|ACM)[0-9]$")
 _SERIAL_DEVICE_PERMS = frozenset({"r", "w"})
 
 

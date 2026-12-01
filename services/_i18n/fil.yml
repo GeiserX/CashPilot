@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "Ang password ng NTRIP credentials ng iyong istasyon sa onocoy console"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "Hindi mabuksan ng gVisor ang USB receiver."
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "Kumikita ng ONO token para sa GNSS correction stream. Walang kita ang mga station na mas mababa sa 80% ang uptime. May density penalty kapag higit sa 3 station ang nasa loob ng 50 km. Kailangan ng hiwalay na GNSS receiver (~EUR 150-300) at antenna na kita ang langit; mababa ang araw-araw na trading volume ng ONO, kaya kalkulahin nang mabuti kung kailan babalik ang gastos sa hardware."
   source: "1c7b4d816b49"

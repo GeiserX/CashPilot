@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "Kata sandi kredensial NTRIP stasiun Anda di konsol onocoy"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "gVisor tidak dapat membuka penerima USB."
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "Menghasilkan token ONO untuk aliran koreksi GNSS. Stasiun dengan uptime di bawah 80% tidak mendapat apa pun. Penalti kepadatan berlaku jika ada lebih dari 3 stasiun dalam jarak 50 km. Perlu penerima GNSS khusus (~EUR 150-300) dan antena di bawah langit terbuka; volume perdagangan harian ONO rendah, jadi hitung dengan cermat kapan biaya perangkat keras kembali."
   source: "1c7b4d816b49"

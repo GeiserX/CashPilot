@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "onocoy 控制台中你的站点 NTRIP 凭据的密码"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "gVisor 无法打开 USB 接收器。"
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "为 GNSS 改正数据流赚取 ONO 代币。在线率低于 80% 的站点没有收益。50 公里内超过 3 个站点时会有密度惩罚。需要专用 GNSS 接收机（约 150-300 欧元）和视野开阔的天线；ONO 每日交易量较低，请仔细评估硬件回本周期。"
   source: "1c7b4d816b49"

@@ -28,8 +28,11 @@ docker:
   # A community image, not onocoy's: it takes the station password.
   official: false
   platforms: [linux/amd64, linux/arm64, linux/arm/v7]
-  # Opt-in serial device passthrough (/dev/ttyUSB*, /dev/ttyACM*) without privileged mode.
+  # Opt-in serial device passthrough (/dev/ttyUSB0-9, /dev/ttyACM0-9) without privileged mode.
   serial_devices: true
+  # runsc does not open host character devices, so the receiver needs runc.
+  runtime: runc
+  runtime_reason: "gVisor cannot open the USB receiver."
   resources:
     mem_limit: "256m"
     oom_score_adj: 100
@@ -39,7 +42,7 @@ docker:
       required: true
       secret: false
       default: "/dev/ttyACM0"
-      pattern: '^/dev/tty(?:USB|ACM)(?:0|[1-9][0-9]?)$'
+      pattern: '^/dev/tty(?:USB|ACM)[0-9]$'
       description: "Host serial device for your GNSS receiver (e.g. /dev/ttyACM0 or /dev/ttyUSB0). Passed through without privileged mode."
     - key: BAUD_RATE
       label: "Receiver baud rate"

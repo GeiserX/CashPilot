@@ -280,23 +280,41 @@ class TestSerialDeviceAllowlist:
 
 
 class TestSerialDevicesPassTheSocketProxy:
-    """The proxy's device list must admit what the worker lets a sensor service map."""
+    """The proxy's device list must admit exactly what the worker lets a sensor service map."""
 
-    @pytest.mark.parametrize("device", ["/dev/ttyUSB0", "/dev/ttyUSB99", "/dev/ttyACM0", "/dev/ttyACM42"])
-    def test_every_serial_device_the_worker_accepts_is_on_the_proxy_list(self, device):
+    @staticmethod
+    def _sockguard_admits(device, allowed):
+        # sockguard 2.4.10 bindPathAllowed (internal/filter/container_create.go):
+        # an entry admits itself and paths under it after a "/".
+        return any(a == "/" or device == a or device.startswith(a + "/") for a in allowed)
+
+    def _allowed(self):
         import yaml
 
         from app import socket_policy
+
+        return yaml.safe_load(socket_policy.policy())["request_body"]["container_create"]["allowed_devices"]
+
+    @pytest.mark.parametrize("family", ["USB", "ACM"])
+    @pytest.mark.parametrize("n", range(10))
+    def test_every_serial_device_the_worker_accepts_passes_the_proxy(self, family, n):
         from app.worker_api import is_valid_serial_device
 
+        device = f"/dev/tty{family}{n}"
         assert is_valid_serial_device(device)
-        policy = yaml.safe_load(socket_policy.policy())["request_body"]["container_create"]
-        assert any(device.startswith(entry) for entry in policy["allowed_devices"])
+        assert self._sockguard_admits(device, self._allowed())
+
+    @pytest.mark.parametrize("device", ["/dev/ttyUSB10", "/dev/ttyACM42", "/dev/ttyS0", "/dev/tty0", "/dev/ttyUSB"])
+    def test_what_the_worker_refuses_the_proxy_refuses_too(self, device):
+        from app.worker_api import is_valid_serial_device
+
+        assert not is_valid_serial_device(device)
+        assert not self._sockguard_admits(device, self._allowed())
 
     def test_the_serial_entries_open_no_other_device_family(self):
         from app import socket_policy
 
-        assert socket_policy.SERIAL_DEVICE_PREFIXES == ("/dev/ttyUSB", "/dev/ttyACM")
+        assert len(socket_policy.SERIAL_DEVICES) == 20
         assert not any(p.rstrip("/") in {"/dev", "/dev/tty"} for p in socket_policy.ALLOWED_DEVICES)
 
 
@@ -379,7 +397,7 @@ class TestOnocoyRunsTheImageItPins:
         )
         return out.stdout + out.stderr
 
-    @pytest.mark.parametrize(("device", "port"), [("/dev/ttyACM0", "ttyACM0"), ("/dev/ttyUSB12", "ttyUSB12")])
+    @pytest.mark.parametrize(("device", "port"), [("/dev/ttyACM0", "ttyACM0"), ("/dev/ttyUSB7", "ttyUSB7")])
     def test_the_entrypoint_hands_the_image_the_device_name_without_dev(self, tmp_path, device, port):
         out = self._run_entrypoint(tmp_path, {"SERIAL_DEVICE": device}, 'printf "port=%s\\n" "$USB_PORT"\n')
         assert out.strip() == f"port={port}"

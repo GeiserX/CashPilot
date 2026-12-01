@@ -1435,6 +1435,9 @@ onocoy.docker.env.ONOCOY_USERNAME.description:
 onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "Het wachtwoord van de NTRIP-gegevens van je station in de onocoy-console"
   source: "29e2567360e7"
+onocoy.docker.runtime_reason:
+  text: "gVisor kan de USB-ontvanger niet openen."
+  source: "95a98443a262"
 onocoy.earnings.notes:
   text: "Verdient ONO-tokens voor GNSS-correctiestromen. Stations onder 80% beschikbaarheid verdienen niets. Er geldt een dichtheidsstraf als er meer dan 3 stations binnen 50 km staan. Een eigen GNSS-ontvanger (~150-300 EUR) en een antenne met vrij zicht zijn nodig; ONO heeft weinig dagelijks handelsvolume, dus reken de terugverdientijd van de hardware goed na."
   source: "1c7b4d816b49"
