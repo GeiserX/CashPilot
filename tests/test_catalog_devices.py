@@ -417,6 +417,16 @@ class TestOnocoyRunsTheImageItPins:
         for value in ("first\nsecond", "first\rsecond", "one\n"):
             assert not re.fullmatch(var["pattern"], value)
 
+    @pytest.mark.parametrize("value", ["first\nsecond", "first\rsecond", "one\n"])
+    def test_the_wrapper_refuses_a_credential_that_spans_lines(self, tmp_path, value):
+        # A Compose export runs the wrapper without the deploy check, and the
+        # log filter matches the value only within one line.
+        env = {"SERIAL_DEVICE": "/dev/ttyUSB0", "ONOCOY_" + "PASSWORD": value}
+        out = self._run_entrypoint(tmp_path, env, 'echo "$ONOCOY_PASSWORD"\necho started\n')
+        assert "started" not in out
+        assert "first" not in out and "one" not in out.replace("on one line", "")
+        assert "must be on one line" in out
+
     # Placeholder station values, chosen to include regex and sed metacharacters.
     @pytest.mark.parametrize("value", ["opaque42", "a", "x|y.z*w&v\\u[t]s$", "redacted"])
     def test_the_container_log_never_carries_the_station_credential(self, tmp_path, value):
