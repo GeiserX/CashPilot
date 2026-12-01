@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from pathlib import Path
 from unittest.mock import patch
@@ -37,6 +38,23 @@ class TestResolveFleetKey:
         key_file.write_text("existing-shared-key")
         with patch.dict(os.environ, {"CASHPILOT_API_KEY": ""}):
             assert fleet_key.resolve_fleet_key() == "existing-shared-key"
+
+    def test_an_unreadable_existing_key_logs_a_warning(self, fleet_dir: Path, caplog):
+        key_file = fleet_dir / ".fleet_key"
+        key_file.write_text("existing-shared-key")
+        denied = PermissionError(13, "Permission denied")
+        with (
+            patch.dict(os.environ, {"CASHPILOT_API_KEY": ""}),
+            patch.object(Path, "read_text", side_effect=denied),
+            patch.object(fleet_key.time, "sleep"),
+            caplog.at_level(logging.INFO, logger="app.fleet_key"),
+        ):
+            assert fleet_key.resolve_fleet_key() == ""
+        records = [r for r in caplog.records if "Could not read existing fleet key" in r.getMessage()]
+        assert len(records) == 1
+        assert records[0].levelno == logging.WARNING
+        assert "Permission denied" in records[0].getMessage()
+        assert key_file.read_text() == "existing-shared-key"
 
     def test_generates_key_when_no_file(self, fleet_dir: Path):
         """When no env var and no file, generate and persist a new key."""

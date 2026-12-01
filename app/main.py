@@ -11713,7 +11713,7 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
         await _attach_node_readings(collector)
         result = await collector.collect()
     except Exception as exc:
-        logger.debug("Credential test for %s raised: %s", slug, exc)
+        logger.warning("Credential test for %s raised: %s", slug, notify.redact(str(exc)))
         from app.collectors.base import describe_exception
 
         # str(exc) is "" for a timeout, which classify() reads as success.
@@ -11730,7 +11730,7 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
         # no balance to report: its 0.0 is a placeholder, not a reading.
         balance = None if result.error else result.balance
         return credential_test.result(outcome, name, balance=balance, currency=result.currency)
-    logger.debug("Credential test for %s failed: %s", slug, result.error)
+    logger.warning("Credential test for %s failed: %s", slug, notify.redact(result.error or ""))
     # A pool read by public payout address, whether or not CashPilot also
     # deploys its miner: there is no cookie or password to expire.
     from app.collectors import _COLLECTOR_ARGS

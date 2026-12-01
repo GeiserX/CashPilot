@@ -64,8 +64,13 @@ def resolve_fleet_key() -> str:
                 _logger.info("Loaded fleet key from %s", _FLEET_KEY_FILE)
                 _resolved = (_FLEET_KEY_FILE, stored)
                 return stored
-    except OSError:
-        pass
+    except OSError as exc:
+        _logger.warning(
+            "Could not read existing fleet key at %s: %s. "
+            "A replacement key would reject every enrolled worker; fix the file's permissions.",
+            _FLEET_KEY_FILE,
+            exc,
+        )
 
     # Auto-generate and persist atomically (O_EXCL = only one writer wins)
     new_key = secrets.token_urlsafe(32)
