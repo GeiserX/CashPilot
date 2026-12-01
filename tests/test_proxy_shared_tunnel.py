@@ -8965,3 +8965,66 @@ class TestCodeRabbitRoundSixteenFollowups:
         assert "cashpilot-m1-p3" not in cloned
         m1 = docker.named("cashpilot-m1-p3")
         assert proxy_tunnel._tunnel_id_of(m1) == docker.named(final).id == staged.id
+
+    def test_a_move_undone_after_its_clone_was_recorded_restores_the_saved_id(self, docker):
+        # The clone passes the first readiness read, its ID is recorded, then
+        # Docker times out on the last read: the move is undone. The saved ID
+        # names the original again, and the next start needs no new approval.
+        _deploy("honeygain")
+        _deploy("earnfm")
+        proxy_tunnel.stop("honeygain", 3)  # the cap's stop
+        old = docker.named("cashpilot-tunnel-p3")
+        _made_by_an_older_worker(old)
+        original = docker.named("cashpilot-honeygain-p3")
+        real = proxy_tunnel._remove_original
+
+        def remove_original(client, original_, replacement, **kwargs):
+            if original_.id == original.id:
+                reads = iter([replacement.reload])
+
+                def second_read_times_out():
+                    read = next(reads, None)
+                    if read is None:
+                        raise requests.exceptions.ReadTimeout("Docker did not answer")
+                    return read()
+
+                replacement.reload = second_read_times_out
+            return real(client, original_, replacement, **kwargs)
+
+        with (
+            patch.object(proxy_tunnel, "_remove_original", remove_original),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            proxy_tunnel.start("honeygain", 3, _socks(), None, unless_tripped=True)
+        assert docker.named("cashpilot-honeygain-p3").id == original.id
+        assert proxy_tunnel._recorded_containers()["cashpilot-honeygain-p3"] == original.id
+        assert not [
+            k for k in proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) if k.startswith("cashpilot-honeygain")
+        ]
+        proxy_tunnel.start("honeygain", 3, _socks(), None, unless_tripped=True)
+        honeygain = docker.named("cashpilot-honeygain-p3")
+        assert honeygain.status == "running" and honeygain.id != original.id
+
+    @pytest.mark.parametrize("clone_left", [False, True])
+    def test_recovery_closes_the_record_of_a_move_undone_by_a_worker_that_exited(self, docker, clone_left):
+        # A worker exit right after the rollback: the original holds the name,
+        # the record and the saved ID still name the clone. Recovery closes the
+        # record and saves the original again, also when it must first remove
+        # a clone Docker kept.
+        _deploy("honeygain")
+        original = docker.named("cashpilot-honeygain-p3")
+        original.attrs["Created"] = "2020-01-01T00:00:00Z"
+        clone_id = "c" * 64
+        if clone_left:
+            clone = docker.create(name="cashpilot-honeygain-p3-next", image=IMAGE, labels=dict(original.labels))
+            clone.attrs["Created"] = "2020-01-01T00:00:00Z"
+            clone_id = clone.id
+        proxy_tunnel._record_pair(
+            proxy_tunnel.MOVE_MARKER, "cashpilot-honeygain-p3", original.id, clone_id, phase="started-and-ready"
+        )
+        proxy_tunnel._record_container("cashpilot-honeygain-p3", clone_id)
+        _heartbeat()
+        records = [k for k in proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) if k.startswith("cashpilot-honeygain")]
+        assert not records
+        assert proxy_tunnel._recorded_containers()["cashpilot-honeygain-p3"] == original.id
+        assert docker.named("cashpilot-honeygain-p3").id == original.id and clone_id not in docker.by_id
