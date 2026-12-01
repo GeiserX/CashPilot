@@ -152,9 +152,10 @@ class BaseCollector(abc.ABC):
 
             defaults: dict[str, Any] = {
                 "timeout": 30,
-                "verify": http_client.default_ssl_context(),
                 "limits": http_client.COLLECTOR_LIMITS,
             }
+            if "verify" not in kwargs:
+                defaults["verify"] = http_client.default_ssl_context()
             defaults.update(kwargs)
             self._client = httpx.AsyncClient(**defaults)
         return self._client
