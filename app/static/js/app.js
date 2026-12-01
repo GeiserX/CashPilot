@@ -7831,7 +7831,7 @@ const CP = (() => {
 
   // One collector's card. Its hint sits behind "Where to find these values",
   // open while the collector is not set up; Save sends only its own fields.
-  function collectorHtml(col, config, state, i) {
+  function collectorHtml(col, config, state) {
     const secrets = config._secrets || {};
     const statusBadge = state === 'partial'
       ? `<span class="badge badge-warning" title="${t('app.coll.incomplete_title')}">${t('app.coll.incomplete')}</span>`
@@ -7863,7 +7863,7 @@ const CP = (() => {
       : '';
     const hintOpen = state === 'configured' ? '' : ' open';
     return `
-      <details class="collector-section" id="collector-${col.slug}" style="order:${i}">
+      <details class="collector-section" id="collector-${col.slug}">
         <summary class="collector-header">
           <span class="collector-name">${escapeHtml(col.name)}</span>
           <span class="hdr-r"><span class="collector-expiry"></span>${statusBadge}</span>
@@ -7880,15 +7880,48 @@ const CP = (() => {
       </details>`;
   }
 
-  // Two independent stacks, not one grid: in a grid an opened card stretches
-  // its whole row and leaves a gap under the card beside it. Left gets the
-  // 1st, 3rd, 5th... so the reading order stays row by row; on a phone the
-  // stacks dissolve (display: contents) and `order` restores that sequence.
+  // Source order is the reading and keyboard order on every screen. On desktop,
+  // measured positions alternate the cards between two independent columns.
   function collectorsGridHtml(items) {
-    const left = items.filter((_, i) => i % 2 === 0).join('');
-    const right = items.filter((_, i) => i % 2 === 1).join('');
-    return `<div class="collectors-grid"><div class="collectors-col">${left}</div><div class="collectors-col">${right}</div></div>`;
+    return `<div class="collectors-grid">${items.join('')}</div>`;
   }
+
+  function layoutCollectorsGrid(grid) {
+    const cards = Array.from(grid.children);
+    if (window.matchMedia('(max-width: 768px)').matches) {
+      grid.classList.remove('is-masonry');
+      grid.style.removeProperty('height');
+      cards.forEach(card => card.style.removeProperty('top'));
+      return;
+    }
+    grid.classList.add('is-masonry');
+    const tops = [0, 0];
+    cards.forEach((card, i) => {
+      const column = i % 2;
+      card.style.top = `${tops[column]}px`;
+      tops[column] += card.offsetHeight + 4;
+    });
+    grid.style.height = `${cards.length ? Math.max(...tops) - 4 : 0}px`;
+  }
+
+  const _collectorGridObserver = typeof ResizeObserver === 'function'
+    ? new ResizeObserver(entries => {
+      const grids = new Set(entries.map(entry => entry.target.parentElement).filter(Boolean));
+      grids.forEach(layoutCollectorsGrid);
+    })
+    : null;
+
+  function mountCollectorsGrids(container) {
+    _collectorGridObserver?.disconnect();
+    container.querySelectorAll('.collectors-grid').forEach(grid => {
+      layoutCollectorsGrid(grid);
+      Array.from(grid.children).forEach(card => _collectorGridObserver?.observe(card));
+    });
+  }
+
+  window.addEventListener?.('resize', () => {
+    document.querySelectorAll('.collectors-grid').forEach(layoutCollectorsGrid);
+  });
 
   // The first render opens the collector a link such as /settings#collector-ocean
   // names. A refresh after a save must not open it again.
@@ -7947,13 +7980,13 @@ const CP = (() => {
     const setUp = states.filter(x => x.state !== 'none');
     const notSet = states.filter(x => x.state === 'none');
     if (head) head.innerHTML = setUp.length ? `${t('app.set.coll.set_up')} <span class="count">${setUp.length}</span>` : '';
-    let html = setUp.length ? collectorsGridHtml(setUp.map((x, i) => collectorHtml(x.col, config, x.state, i))) : '';
+    let html = setUp.length ? collectorsGridHtml(setUp.map(x => collectorHtml(x.col, config, x.state))) : '';
     if (notSet.length) {
       // With nothing set up yet, the list is the page: it starts open.
       html += `<details class="mini-disc coll-more" id="collectors-more"${setUp.length ? '' : ' open'}>
         <summary>${t('app.set.coll.not_set_up')} <span class="count">${notSet.length}</span>
           <span class="coll-more-names">· ${escapeHtml(notSet.map(x => x.col.name).join(', '))}</span></summary>
-        ${collectorsGridHtml(notSet.map((x, i) => collectorHtml(x.col, config, x.state, i)))}
+        ${collectorsGridHtml(notSet.map(x => collectorHtml(x.col, config, x.state)))}
       </details>`;
     }
     container.innerHTML = html;
@@ -7963,6 +7996,7 @@ const CP = (() => {
     container.querySelectorAll('details[id]').forEach(d => {
       if (disclosureStates.has(d.id)) d.open = disclosureStates.get(d.id);
     });
+    mountCollectorsGrids(container);
     settingsNote('collectors', { meta, config });
     renderCredentialHealth();
     if (pending && document.getElementById('collector-' + pending)) {

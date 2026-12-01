@@ -251,6 +251,14 @@ const attention = () => ({
 });
 
 const scenarios = {
+  async cards_stay_in_source_order() {
+    meta = ['alpha', 'beta', 'gamma', 'delta'].map(slug => ({
+      slug, name: slug, fields: [{ key: `${slug}_email`, label: 'Email', required: true }],
+    }));
+    config = Object.fromEntries(meta.map(col => [`${col.slug}_email`, `${col.slug}@example.com`]));
+    cp.renderCollectors(meta, config);
+    return { order: container.details.filter(d => (d.id || '').startsWith('collector-')).map(d => d.id) };
+  },
   async save_keeps_the_other_cards() {
     meta = [
       { slug: 'alpha', name: 'Alpha', fields: [{ key: 'alpha_email', label: 'Email', required: true }] },
@@ -1070,6 +1078,12 @@ def _run_import(collectors_set):
     result = json.loads(out.stdout)
     assert "error" not in result, result
     return result["out"]
+
+
+class TestCollectorReadingOrder:
+    def test_the_dom_order_matches_the_phone_visual_order(self):
+        out = _run("cards_stay_in_source_order")
+        assert out["order"] == ["collector-alpha", "collector-beta", "collector-gamma", "collector-delta"]
 
 
 class TestSavingOneCollector:
