@@ -1876,7 +1876,10 @@ class TestTheInnerTunnelsResolver:
         assert _dns_target(_CP_INNER.replace("DNS_TARGET=1.1.1.1", "DNS_TARGET=9.9.9.9")) != proxy_tunnel.INNER_DNS
 
     def test_cp_inner_drops_anything_else_sent_to_dockers_resolver(self):
-        assert _inner_chain("dns")[1:] == [
+        # The declaration is part of it: its priority (-150) puts the DNAT before the output drop (0),
+        # or the drop would throw away every lookup before it is rewritten.
+        assert _inner_chain("dns") == [
+            "type nat hook output priority -150; policy accept;",
             "ip daddr 127.0.0.11 udp dport 53 dnat ip to $DNS_TARGET",
             "ip daddr 127.0.0.11 tcp dport 53 dnat ip to $DNS_TARGET",
         ]
