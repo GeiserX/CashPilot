@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "Hindi. Ang BEACON ay outbound-only node na nag-uulat ng network telemetry at reachability; hindi nito dinadaan ang web traffic ng ibang tao sa IP mo. Huwag kailanman i-on ang Blockcast RELAY mode sa home network."
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "Hardware ID ng node, pag-register ng Challenge Key, pampublikong IP address, at outbound network measurement telemetry na ipinapadala sa controller ng Blockcast."
-  source: "63f1381448da"
+  text: "Hardware ID ng node, pag-register ng Challenge Key, lokasyon ng browser (humihingi ng access sa lokasyon ang registration page), pampublikong IP address, at outbound network measurement telemetry na ipinapadala sa controller ng Blockcast."
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "Mababa sa BEACON-only mode (papalabas lang, walang papasok na port). Binubuksan ng RELAY mode ang mga port 53, 80, 443 at 2268 at nagsisilbi ng CDN traffic, kaya tinatanggihan ito ng CashPilot."
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "Hindi nagpapatakbo ang CashPilot ng miner para sa SupportXMR: ikaw ang magtuturo ng sarili mong miner sa pool, at binabasa lang ng CashPilot ang balanse."
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Ang Swarm ay isang decentralized na storage at content distribution network sa Gnosis Chain. Patakbuhin ang opisyal na Bee full node ng Ethereum Swarm para mag-imbak ng mga naka-encrypt na chunk at sumali sa mga storage redistribution round kapalit ng xBZZ rewards. Kailangan mong magbigay ng Gnosis Chain RPC endpoint at mag-stake ng hindi bababa sa 10 xBZZ (hindi na maibabalik) at kaunting xDAI para sa gas bago kumita ang node. Sa State of the Network report ng Swarm noong Hulyo 2026, nag-average ang mga aktibong node na may stake ng 11.14 xBZZ kada buwan (wala pang $1/buwan sa naobserbahang presyo)."
-  source: "4fc94f40c93d"
+  text: "Ang Swarm ay isang decentralized na storage at content distribution network sa Gnosis Chain. Patakbuhin ang opisyal na Bee full node ng Ethereum Swarm para mag-imbak ng mga naka-encrypt na chunk at sumali sa mga storage redistribution round kapalit ng xBZZ rewards. Kailangan mong magbigay ng Gnosis Chain RPC endpoint at mag-stake ng hindi bababa sa 10 xBZZ (hindi na maibabalik) bago kumita ang node, at magtabi ng kaunting xDAI sa wallet ng node para sa gas. Sa State of the Network report ng Swarm noong Hulyo 2026, nag-average ang mga aktibong node na may stake ng 11.14 xBZZ kada buwan (wala pang $1/buwan sa naobserbahang presyo)."
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee storage node: opisyal na Docker image, kumita ng xBZZ sa Gnosis Chain"
   source: "c9850d1746b0"

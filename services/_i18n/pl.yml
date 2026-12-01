@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "Nie. BEACON to węzeł tylko z ruchem wychodzącym, który zgłasza telemetrię i osiągalność sieci; nie przekierowuje ruchu internetowego osób trzecich przez twoje IP. Nigdy nie włączaj trybu RELAY Blockcast w sieci domowej."
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "Hardware ID węzła, rejestracja Challenge Key, publiczny adres IP oraz telemetria pomiarów sieci wychodzącej wysyłana do kontrolera Blockcast."
-  source: "63f1381448da"
+  text: "Hardware ID węzła, rejestracja Challenge Key, lokalizacja przeglądarki (strona rejestracji prosi o dostęp do lokalizacji), publiczny adres IP oraz telemetria pomiarów sieci wychodzącej wysyłana do kontrolera Blockcast."
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "Niskie w trybie tylko BEACON (tylko ruch wychodzący, bez portów przychodzących). Tryb RELAY otwiera porty 53, 80, 443 i 2268 i obsługuje ruch CDN, więc CashPilot go odrzuca."
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "CashPilot nie uruchamia minera dla SupportXMR: kierujesz na pulę własnego minera, a CashPilot tylko odczytuje saldo."
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Swarm to zdecentralizowana sieć przechowywania i dystrybucji treści na Gnosis Chain. Uruchom oficjalny pełny węzeł Bee od Ethereum Swarm, aby przechowywać zaszyfrowane fragmenty i brać udział w rundach redystrybucji przestrzeni dyskowej za nagrody w xBZZ. Zanim węzeł zacznie zarabiać, musisz podać punkt końcowy RPC Gnosis Chain i zablokować co najmniej 10 xBZZ (bezzwrotnie) oraz trochę xDAI na gas. W raporcie State of the Network od Swarm za lipiec 2026 aktywne węzły ze stake'iem zarabiały średnio 11.14 xBZZ miesięcznie (poniżej $1/mies. przy obserwowanych cenach)."
-  source: "4fc94f40c93d"
+  text: "Swarm to zdecentralizowana sieć przechowywania i dystrybucji treści na Gnosis Chain. Uruchom oficjalny pełny węzeł Bee od Ethereum Swarm, aby przechowywać zaszyfrowane fragmenty i brać udział w rundach redystrybucji przestrzeni dyskowej za nagrody w xBZZ. Zanim węzeł zacznie zarabiać, musisz podać punkt końcowy RPC Gnosis Chain i zablokować co najmniej 10 xBZZ (bezzwrotnie). Trzymaj też trochę xDAI w portfelu węzła na opłaty za gas. W raporcie State of the Network od Swarm za lipiec 2026 aktywne węzły ze stake'iem zarabiały średnio 11.14 xBZZ miesięcznie (poniżej $1/mies. przy obserwowanych cenach)."
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Węzeł przestrzeni dyskowej Ethereum Swarm Bee: oficjalny obraz Docker, zarabiaj xBZZ na Gnosis Chain"
   source: "c9850d1746b0"

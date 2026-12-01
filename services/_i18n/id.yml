@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "Tidak. BEACON adalah node khusus koneksi keluar yang melaporkan telemetri dan keterjangkauan jaringan; node ini tidak meneruskan lalu lintas web pihak ketiga melalui IP Anda. Jangan pernah aktifkan mode RELAY Blockcast di jaringan rumah."
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "Hardware ID node, pendaftaran Challenge Key, alamat IP publik, dan telemetri pengukuran jaringan keluar yang dikirim ke pengontrol Blockcast."
-  source: "63f1381448da"
+  text: "Hardware ID node, pendaftaran Challenge Key, lokasi browser (halaman pendaftaran meminta akses lokasi), alamat IP publik, dan telemetri pengukuran jaringan keluar yang dikirim ke pengontrol Blockcast."
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "Rendah dalam mode BEACON saja (khusus koneksi keluar, tanpa port masuk). Mode RELAY membuka port 53, 80, 443, dan 2268 serta melayani lalu lintas CDN, jadi CashPilot menolaknya."
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "CashPilot tidak menjalankan miner untuk SupportXMR: Anda mengarahkan miner Anda sendiri ke pool, dan CashPilot hanya membaca saldo."
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Swarm adalah jaringan penyimpanan dan distribusi konten terdesentralisasi di Gnosis Chain. Jalankan node penuh Bee resmi dari Ethereum Swarm untuk menyimpan potongan data terenkripsi dan ikut putaran redistribusi penyimpanan demi reward xBZZ. Anda harus menyediakan endpoint RPC Gnosis Chain dan men-stake minimal 10 xBZZ (tidak dapat dikembalikan) ditambah sedikit xDAI untuk gas sebelum node bisa menghasilkan. Dalam laporan State of the Network Swarm Juli 2026, node aktif dengan stake rata-rata mendapat 11.14 xBZZ per bulan (di bawah $1/bulan pada harga yang teramati)."
-  source: "4fc94f40c93d"
+  text: "Swarm adalah jaringan penyimpanan dan distribusi konten terdesentralisasi di Gnosis Chain. Jalankan node penuh Bee resmi dari Ethereum Swarm untuk menyimpan potongan data terenkripsi dan ikut putaran redistribusi penyimpanan demi reward xBZZ. Anda harus menyediakan endpoint RPC Gnosis Chain dan men-stake minimal 10 xBZZ (tidak dapat dikembalikan) sebelum node bisa menghasilkan, serta menyimpan sedikit xDAI di dompet node untuk biaya gas. Dalam laporan State of the Network Swarm Juli 2026, node aktif dengan stake rata-rata mendapat 11.14 xBZZ per bulan (di bawah $1/bulan pada harga yang teramati)."
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Node penyimpanan Ethereum Swarm Bee: image Docker resmi, dapatkan xBZZ di Gnosis Chain"
   source: "c9850d1746b0"

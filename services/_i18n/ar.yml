@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "لا. BEACON عقدة بالاتصالات الصادرة فقط تُبلغ عن قياسات الشبكة وقابلية الوصول؛ ولا تمرّر حركة ويب لأطراف ثالثة عبر عنوان IP الخاص بك. لا تفعّل وضع RELAY في Blockcast على شبكة منزلية أبدًا."
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "Hardware ID للعقدة، وتسجيل Challenge Key، وعنوان IP العام، وبيانات قياس الشبكة الصادرة المرسلة إلى وحدة التحكم في Blockcast."
-  source: "63f1381448da"
+  text: "Hardware ID للعقدة، وتسجيل Challenge Key، وموقع المتصفح (تطلب صفحة التسجيل الإذن بالوصول إلى الموقع)، وعنوان IP العام، وبيانات قياس الشبكة الصادرة المرسلة إلى وحدة التحكم في Blockcast."
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "منخفض في وضع BEACON فقط (اتصالات صادرة فقط، دون منافذ واردة). يفتح وضع RELAY المنافذ 53 و80 و443 و2268 ويقدّم حركة CDN، لذلك يرفضه CashPilot."
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "لا يشغّل CashPilot برنامج تعدين لـ SupportXMR: أنت توجّه برنامج التعدين الخاص بك إلى المجمّع، ويكتفي CashPilot بقراءة الرصيد."
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Swarm شبكة لامركزية للتخزين وتوزيع المحتوى على Gnosis Chain. شغّل عقدة Bee الكاملة الرسمية من Ethereum Swarm لتخزين أجزاء مشفّرة والمشاركة في جولات إعادة توزيع التخزين مقابل مكافآت xBZZ. عليك توفير نقطة نهاية RPC لـ Gnosis Chain ورهن 10 xBZZ على الأقل (غير قابلة للاسترداد) مع قليل من xDAI للغاز قبل أن تتمكن العقدة من الكسب. في تقرير State of the Network من Swarm لشهر يوليو 2026، كسبت العقد النشطة ذات الرهن 11.14 xBZZ شهريًا في المتوسط (أقل من $1 شهريًا بالأسعار المرصودة)."
-  source: "4fc94f40c93d"
+  text: "Swarm شبكة لامركزية للتخزين وتوزيع المحتوى على Gnosis Chain. شغّل عقدة Bee الكاملة الرسمية من Ethereum Swarm لتخزين أجزاء مشفّرة والمشاركة في جولات إعادة توزيع التخزين مقابل مكافآت xBZZ. عليك توفير نقطة نهاية RPC لـ Gnosis Chain ورهن 10 xBZZ على الأقل (غير قابلة للاسترداد) قبل أن تتمكن العقدة من الكسب، والاحتفاظ بقليل من xDAI في محفظة العقدة لدفع رسوم الغاز. في تقرير State of the Network من Swarm لشهر يوليو 2026، كسبت العقد النشطة ذات الرهن 11.14 xBZZ شهريًا في المتوسط (أقل من $1 شهريًا بالأسعار المرصودة)."
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "عقدة تخزين Ethereum Swarm Bee: صورة Docker رسمية، اكسب xBZZ على Gnosis Chain"
   source: "c9850d1746b0"

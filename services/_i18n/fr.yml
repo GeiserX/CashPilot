@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "Non. BEACON est un nœud en sortie uniquement qui remonte la télémétrie et la joignabilité du réseau ; il ne fait pas passer de trafic web tiers par votre IP. N'activez jamais le mode RELAY de Blockcast sur un réseau domestique."
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "Hardware ID du nœud, enregistrement de la Challenge Key, adresse IP publique et télémétrie des mesures réseau sortantes envoyée au contrôleur de Blockcast."
-  source: "63f1381448da"
+  text: "Hardware ID du nœud, enregistrement de la Challenge Key, position du navigateur (la page d'inscription demande l'accès à la position), adresse IP publique et télémétrie des mesures réseau sortantes envoyée au contrôleur de Blockcast."
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "Faible en mode BEACON seul (en sortie uniquement, aucun port entrant). Le mode RELAY ouvre les ports 53, 80, 443 et 2268 et sert du trafic CDN, donc CashPilot le refuse."
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "CashPilot ne fait pas tourner de mineur pour SupportXMR : vous dirigez votre propre mineur vers le pool, et CashPilot se contente de lire le solde."
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Swarm est un réseau décentralisé de stockage et de distribution de contenu sur Gnosis Chain. Faites tourner le nœud complet officiel Bee d'Ethereum Swarm pour stocker des fragments chiffrés et participer aux tours de redistribution du stockage en échange de récompenses en xBZZ. Vous devez fournir un point d'accès RPC Gnosis Chain et staker au moins 10 xBZZ (non remboursables) plus un peu de xDAI pour le gas avant que le nœud puisse gagner. Dans le rapport State of the Network de Swarm de juillet 2026, les nœuds actifs avec stake ont gagné en moyenne 11.14 xBZZ par mois (moins de $1/mois aux prix observés)."
-  source: "4fc94f40c93d"
+  text: "Swarm est un réseau décentralisé de stockage et de distribution de contenu sur Gnosis Chain. Faites tourner le nœud complet officiel Bee d'Ethereum Swarm pour stocker des fragments chiffrés et participer aux tours de redistribution du stockage en échange de récompenses en xBZZ. Vous devez fournir un point d'accès RPC Gnosis Chain et staker au moins 10 xBZZ (non remboursables) avant que le nœud puisse gagner, et garder un peu de xDAI dans le portefeuille du nœud pour payer le gas. Dans le rapport State of the Network de Swarm de juillet 2026, les nœuds actifs avec stake ont gagné en moyenne 11.14 xBZZ par mois (moins de $1/mois aux prix observés)."
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Nœud de stockage Ethereum Swarm Bee : image Docker officielle, gagnez des xBZZ sur Gnosis Chain"
   source: "c9850d1746b0"

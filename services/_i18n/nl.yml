@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "Nee. BEACON is een node met alleen uitgaand verkeer die netwerktelemetrie en bereikbaarheid meldt; hij stuurt geen webverkeer van derden via je IP. Zet de RELAY-modus van Blockcast nooit aan op een thuisnetwerk."
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "De Hardware ID van de node, de registratie van de Challenge Key, het openbare IP-adres en telemetrie van uitgaande netwerkmetingen die naar de controller van Blockcast gaat."
-  source: "63f1381448da"
+  text: "De Hardware ID van de node, de registratie van de Challenge Key, de locatie van de browser (de registratiepagina vraagt om locatietoegang), het openbare IP-adres en telemetrie van uitgaande netwerkmetingen die naar de controller van Blockcast gaat."
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "Laag in de modus met alleen BEACON (alleen uitgaand, geen inkomende poorten). De RELAY-modus opent de poorten 53, 80, 443 en 2268 en levert CDN-verkeer, dus CashPilot weigert die."
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "CashPilot draait geen miner voor SupportXMR: je laat je eigen miner naar de pool wijzen, en CashPilot leest alleen het saldo uit."
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Swarm is een gedecentraliseerd netwerk voor opslag en contentdistributie op Gnosis Chain. Draai de officiële volledige Bee-node van Ethereum Swarm om versleutelde chunks op te slaan en mee te doen aan de herverdelingsrondes voor opslag, in ruil voor xBZZ-beloningen. Voordat de node kan verdienen, moet je een RPC-endpoint voor Gnosis Chain opgeven en minstens 10 xBZZ staken (niet terugbetaalbaar), plus een beetje xDAI voor gas. In het State of the Network-rapport van Swarm van juli 2026 verdienden actieve nodes met stake gemiddeld 11.14 xBZZ per maand (minder dan $1/maand tegen de waargenomen prijzen)."
-  source: "4fc94f40c93d"
+  text: "Swarm is een gedecentraliseerd netwerk voor opslag en contentdistributie op Gnosis Chain. Draai de officiële volledige Bee-node van Ethereum Swarm om versleutelde chunks op te slaan en mee te doen aan de herverdelingsrondes voor opslag, in ruil voor xBZZ-beloningen. Voordat de node kan verdienen, moet je een RPC-endpoint voor Gnosis Chain opgeven en minstens 10 xBZZ staken (niet terugbetaalbaar). Houd ook een beetje xDAI in de wallet van de node voor gas. In het State of the Network-rapport van Swarm van juli 2026 verdienden actieve nodes met stake gemiddeld 11.14 xBZZ per maand (minder dan $1/maand tegen de waargenomen prijzen)."
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee-opslagnode: officieel Docker-image, verdien xBZZ op Gnosis Chain"
   source: "c9850d1746b0"

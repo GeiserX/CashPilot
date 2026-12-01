@@ -60,7 +60,9 @@ file.
    ```
 
 5. Open [app.blockcast.network](https://app.blockcast.network) in your browser
-   and register the node with the Hardware ID and Challenge Key.
+   and register the node with the Hardware ID and Challenge Key. The
+   registration page asks for your browser's location, and Blockcast's docs
+   say you must allow it. Blockcast receives that location.
 6. Keep the node online. Blockcast notes that rewards begin accruing after 24
    hours of uptime.
 

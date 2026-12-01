@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "いいえ。BEACON は送信のみのノードで、ネットワークのテレメトリーと到達性を報告します。第三者の Web トラフィックをあなたの IP 経由で中継することはありません。家庭のネットワークでは Blockcast の RELAY モードを絶対に有効にしないでください。"
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "ノードの Hardware ID、Challenge Key の登録、グローバル IP アドレス、そして Blockcast のコントローラーに送られる送信方向のネットワーク測定テレメトリー。"
-  source: "63f1381448da"
+  text: "ノードの Hardware ID、Challenge Key の登録、ブラウザーの位置情報（登録ページが位置情報へのアクセスを求めます）、グローバル IP アドレス、そして Blockcast のコントローラーに送られる送信方向のネットワーク測定テレメトリー。"
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "BEACON のみのモードでは低いです（送信のみで受信ポートなし）。RELAY モードはポート 53、80、443、2268 を開いて CDN トラフィックを配信するため、CashPilot は拒否します。"
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "CashPilot は SupportXMR 用のマイナーを実行しません。ご自身のマイナーをプールに接続し、CashPilot は残高を読み取るだけです。"
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Swarm は Gnosis Chain 上の分散型ストレージ兼コンテンツ配信ネットワークです。Ethereum Swarm の公式 Bee フルノードを動かし、暗号化されたチャンクを保存して、xBZZ の報酬を得るストレージ再分配ラウンドに参加します。ノードが稼げるようになる前に、Gnosis Chain の RPC エンドポイントを用意し、最低 10 xBZZ（返金不可）と少しのガス代用 xDAI をステークする必要があります。Swarm の 2026 年 7 月の State of the Network レポートでは、ステーク中の稼働ノードの平均は月 11.14 xBZZ でした（観測時の価格で月 $1 未満）。"
-  source: "4fc94f40c93d"
+  text: "Swarm は Gnosis Chain 上の分散型ストレージ兼コンテンツ配信ネットワークです。Ethereum Swarm の公式 Bee フルノードを動かし、暗号化されたチャンクを保存して、xBZZ の報酬を得るストレージ再分配ラウンドに参加します。ノードが稼げるようになる前に、Gnosis Chain の RPC エンドポイントを用意し、最低 10 xBZZ（返金不可）をステークする必要があります。ガス代として、ノードのウォレットに少しの xDAI も用意しておいてください。Swarm の 2026 年 7 月の State of the Network レポートでは、ステーク中の稼働ノードの平均は月 11.14 xBZZ でした（観測時の価格で月 $1 未満）。"
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee ストレージノード：公式 Docker イメージ、Gnosis Chain で xBZZ を獲得"
   source: "c9850d1746b0"

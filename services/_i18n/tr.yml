@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "Hayır. BEACON, ağ telemetrisi ve erişilebilirliği bildiren, yalnızca giden trafikli bir düğümdür; üçüncü tarafların web trafiğini IP'niz üzerinden yönlendirmez. Bir ev ağında Blockcast RELAY modunu asla açmayın."
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "Düğümün Hardware ID'si, Challenge Key kaydı, genel IP adresi ve Blockcast denetleyicisine gönderilen giden ağ ölçümü telemetrisi."
-  source: "63f1381448da"
+  text: "Düğümün Hardware ID'si, Challenge Key kaydı, tarayıcının konumu (kayıt sayfası konum erişimi ister), genel IP adresi ve Blockcast denetleyicisine gönderilen giden ağ ölçümü telemetrisi."
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "Yalnızca BEACON modunda düşük (yalnızca giden trafik, gelen port yok). RELAY modu 53, 80, 443 ve 2268 portlarını açar ve CDN trafiği sunar, bu yüzden CashPilot onu reddeder."
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "CashPilot, SupportXMR için madenci çalıştırmaz: kendi madencinizi havuza yönlendirirsiniz, CashPilot yalnızca bakiyeyi okur."
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Swarm, Gnosis Chain üzerinde merkeziyetsiz bir depolama ve içerik dağıtım ağıdır. Şifreli parçaları depolamak ve xBZZ ödülleri için depolama yeniden dağıtım turlarına katılmak üzere Ethereum Swarm'ın resmi Bee tam düğümünü çalıştırın. Düğüm kazanmaya başlamadan önce bir Gnosis Chain RPC uç noktası vermeniz ve en az 10 xBZZ (iade edilmez) ile gas için biraz xDAI stake etmeniz gerekir. Swarm'ın Temmuz 2026 State of the Network raporunda, stake'li etkin düğümler ayda ortalama 11.14 xBZZ kazandı (gözlenen fiyatlarla ayda $1'ın altında)."
-  source: "4fc94f40c93d"
+  text: "Swarm, Gnosis Chain üzerinde merkeziyetsiz bir depolama ve içerik dağıtım ağıdır. Şifreli parçaları depolamak ve xBZZ ödülleri için depolama yeniden dağıtım turlarına katılmak üzere Ethereum Swarm'ın resmi Bee tam düğümünü çalıştırın. Düğüm kazanmaya başlamadan önce bir Gnosis Chain RPC uç noktası vermeniz ve en az 10 xBZZ (iade edilmez) stake etmeniz gerekir. Gas ücretleri için düğümün cüzdanında biraz xDAI de bulundurun. Swarm'ın Temmuz 2026 State of the Network raporunda, stake'li etkin düğümler ayda ortalama 11.14 xBZZ kazandı (gözlenen fiyatlarla ayda $1'ın altında)."
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee depolama düğümü: resmi Docker imajı, Gnosis Chain'de xBZZ kazanın"
   source: "c9850d1746b0"

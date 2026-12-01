@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "Não. O BEACON é um nó apenas de saída que informa telemetria e alcançabilidade da rede; ele não roteia tráfego web de terceiros pelo seu IP. Nunca ative o modo RELAY do Blockcast em uma rede doméstica."
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "Hardware ID do nó, registro da Challenge Key, endereço IP público e telemetria de medições de rede de saída enviada ao controlador da Blockcast."
-  source: "63f1381448da"
+  text: "Hardware ID do nó, registro da Challenge Key, localização do navegador (a página de registro pede acesso à localização), endereço IP público e telemetria de medições de rede de saída enviada ao controlador da Blockcast."
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "Baixo no modo apenas BEACON (apenas de saída, sem portas de entrada). O modo RELAY abre as portas 53, 80, 443 e 2268 e serve tráfego de CDN, por isso o CashPilot o recusa."
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "O CashPilot não roda um minerador para o SupportXMR: você aponta o seu próprio minerador para o pool, e o CashPilot só lê o saldo."
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "O Swarm é uma rede descentralizada de armazenamento e distribuição de conteúdo na Gnosis Chain. Rode o nó completo oficial Bee do Ethereum Swarm para guardar fragmentos criptografados e participar das rodadas de redistribuição de armazenamento em troca de recompensas em xBZZ. Você precisa fornecer um endpoint RPC da Gnosis Chain e fazer stake de pelo menos 10 xBZZ (não reembolsáveis), mais um pouco de xDAI para o gas, antes que o nó possa ganhar. No relatório State of the Network do Swarm de julho de 2026, os nós ativos com stake tiveram média de 11.14 xBZZ por mês (menos de $1/mês nos preços observados)."
-  source: "4fc94f40c93d"
+  text: "O Swarm é uma rede descentralizada de armazenamento e distribuição de conteúdo na Gnosis Chain. Rode o nó completo oficial Bee do Ethereum Swarm para guardar fragmentos criptografados e participar das rodadas de redistribuição de armazenamento em troca de recompensas em xBZZ. Você precisa fornecer um endpoint RPC da Gnosis Chain e fazer stake de pelo menos 10 xBZZ (não reembolsáveis) antes que o nó possa ganhar, e manter um pouco de xDAI na carteira do nó para pagar o gas. No relatório State of the Network do Swarm de julho de 2026, os nós ativos com stake tiveram média de 11.14 xBZZ por mês (menos de $1/mês nos preços observados)."
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Nó de armazenamento Ethereum Swarm Bee: imagem Docker oficial, ganhe xBZZ na Gnosis Chain"
   source: "c9850d1746b0"
