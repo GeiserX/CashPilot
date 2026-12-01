@@ -409,6 +409,14 @@ class TestOnocoyRunsTheImageItPins:
         out = self._run_entrypoint(tmp_path, {"SERIAL_DEVICE": "/dev/ttyUSB3"}, 'printf "port=%s\\n" "$USB_PORT"\n')
         assert out.strip() == "port=ttyUSB3"
 
+    def test_the_station_credential_must_be_one_line(self):
+        import re
+
+        var = next(v for v in self._docker()["env"] if v["key"] == "ONOCOY_" + "PASSWORD")
+        assert re.fullmatch(var["pattern"], "x|y.z*w&v\\u[t]s$")
+        for value in ("first\nsecond", "first\rsecond", "one\n"):
+            assert not re.fullmatch(var["pattern"], value)
+
     # Placeholder station values, chosen to include regex and sed metacharacters.
     @pytest.mark.parametrize("value", ["opaque42", "a", "x|y.z*w&v\\u[t]s$", "redacted"])
     def test_the_container_log_never_carries_the_station_credential(self, tmp_path, value):

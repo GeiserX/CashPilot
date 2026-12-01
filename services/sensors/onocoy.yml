@@ -61,6 +61,8 @@ docker:
       label: "Mountpoint password"
       required: true
       secret: true
+      # One line: the log filter below matches the value line by line.
+      pattern: '[^\r\n]+'
       description: "The password of your station's NTRIP credentials in the onocoy console"
   ports: []
   volumes: []
