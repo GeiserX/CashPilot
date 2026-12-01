@@ -59,8 +59,9 @@ outside the compose folder: list that file, or a folder that holds it, exactly.
    `codeswhat/sockguard:2.4.10@sha256:af66f6dcab2d6c04c4a45823ea9b72549985bf1957dea3bb4382c1515ab9461e`,
    or take the compose file of this release. On Unraid, edit the
    cashpilot-socket-proxy app, set **Repository** to that line, check
-   **Allowed bind mounts** the same way, and apply; then restart the worker
-   app, and go on with step 3.
+   **Allowed bind mounts** the same way, and apply. Then, in the
+   cashpilot-worker app, set **Proxy bind mounts** to the same list and
+   apply (a restart keeps the old value), and go on with step 3.
 2. Run `docker compose up -d cashpilot-socket-proxy cashpilot-worker`, with
    the same `-f` and `--env-file` options you started CashPilot with (without
    its settings file Compose gives the proxy no entries at all). The worker
