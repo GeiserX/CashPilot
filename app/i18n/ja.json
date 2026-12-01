@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "今のまま実行を続けます。このワーカーで CASHPILOT_ISOLATION=auto を設定して再起動してから、一度再デプロイしてフェンスの内側に移してください。",
-    "source": "da632c6d2aac"
+    "text": "今のまま実行を続けます。このワーカーで CASHPILOT_ISOLATION=auto を設定し、ワーカーのコンテナを作り直してください (docker compose up -d を実行するか、そのテンプレートを適用します)。再起動だけでは古い値のままです。その後、一度再デプロイしてフェンスの内側に移してください。",
+    "source": "b0989fa0760e"
   },
   "fleet.unfenced.podman": {
     "text": "今のまま実行を続けます。Podman にはフェンスを適用できません: 分離をオンにした Docker で実行するか、独自のネットワーク (CASHPILOT_CONTAINER_NETWORK) で実行してください。",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "このワーカーで CASHPILOT_ISOLATION=auto を設定してワーカーを再起動し、{service, select, them {それら} other {{service}}} を一度再デプロイして、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",
-    "source": "58f9e13d32c3"
+    "text": "このワーカーで CASHPILOT_ISOLATION=auto を設定し、ワーカーのコンテナを作り直してください (docker compose up -d を実行するか、そのテンプレートを適用します)。再起動だけでは古い値のままです。その後、{service, select, them {それら} other {{service}}} を一度再デプロイして、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",
+    "source": "23b95a099fb9"
   },
   "reason.fence.move.on": {
     "text": "{service, select, them {それら} other {{service}}} を一度再デプロイして、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",

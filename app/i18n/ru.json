@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Он продолжает работать как есть. Задайте на этом воркере CASHPILOT_ISOLATION=auto и перезапустите его, затем один раз переразверните сервис, чтобы поместить его за барьер.",
-    "source": "da632c6d2aac"
+    "text": "Он продолжает работать как есть. Задайте на этом воркере CASHPILOT_ISOLATION=auto и пересоздайте контейнер воркера: выполните docker compose up -d или примените его шаблон. Простой перезапуск оставляет старое значение. Затем один раз переразверните сервис, чтобы поместить его за барьер.",
+    "source": "b0989fa0760e"
   },
   "fleet.unfenced.podman": {
     "text": "Он продолжает работать как есть. Для Podman нельзя поставить барьер: запускайте его в Docker с включённой изоляцией или в собственной сети (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Установите CASHPILOT_ISOLATION=auto на этом воркере и перезапустите его, затем переразверните {service, select, them {их} other {{service}}} один раз, чтобы перенести {it, select, them {их} other {его}} в мост за барьером.",
-    "source": "58f9e13d32c3"
+    "text": "Установите CASHPILOT_ISOLATION=auto на этом воркере и пересоздайте контейнер воркера: выполните docker compose up -d или примените его шаблон. Простой перезапуск оставляет старое значение. Затем переразверните {service, select, them {их} other {{service}}} один раз, чтобы перенести {it, select, them {их} other {его}} в мост за барьером.",
+    "source": "23b95a099fb9"
   },
   "reason.fence.move.on": {
     "text": "Переразверните {service, select, them {их} other {{service}}} один раз, чтобы перенести {it, select, them {их} other {его}} в мост за барьером.",

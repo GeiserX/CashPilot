@@ -1736,7 +1736,11 @@ class TestTheMoveAdvice:
             (lan_fence.MODE_ON, f"Redeploy {MYST['name']} once to move it onto the fenced bridge.", True),
             (lan_fence.MODE_OPERATOR, f"Redeploy {MYST['name']} once to move it onto your own network", True),
             (lan_fence.MODE_LEGACY, "Switch isolation on in Fleet first, then redeploy", False),
-            (lan_fence.MODE_OFF, "Set CASHPILOT_ISOLATION=auto on this worker and restart it, then redeploy", False),
+            (
+                lan_fence.MODE_OFF,
+                "Set CASHPILOT_ISOLATION=auto on this worker and recreate the worker's container",
+                False,
+            ),
             (lan_fence.MODE_UNSUPPORTED, "cannot be fenced on this worker", False),
             (None, "if isolation is not on for this worker, switch it on in Fleet first", False),
         ],

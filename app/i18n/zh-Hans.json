@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "它会按原样继续运行。请在此工作节点上设置 CASHPILOT_ISOLATION=auto 并重启，然后重新部署一次，将它移到隔离墙之后。",
-    "source": "da632c6d2aac"
+    "text": "它会按原样继续运行。请在此工作节点上设置 CASHPILOT_ISOLATION=auto，并重新创建该工作节点的容器：运行 docker compose up -d，或应用其模板。仅重启会保留旧值。然后重新部署一次，将它移到隔离墙之后。",
+    "source": "b0989fa0760e"
   },
   "fleet.unfenced.podman": {
     "text": "它会按原样继续运行。Podman 无法设置隔离墙：请在开启隔离的 Docker 上运行它，或者在你自己的网络（CASHPILOT_CONTAINER_NETWORK）上运行。",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "在此工作节点上设置 CASHPILOT_ISOLATION=auto 并重启该工作节点,然后{service, select, them {将它们重新部署一次} other {重新部署一次 {service}}},将{it, select, them {它们} other {它}}迁移到设有隔离墙的网桥上。",
-    "source": "58f9e13d32c3"
+    "text": "在此工作节点上设置 CASHPILOT_ISOLATION=auto，并重新创建该工作节点的容器：运行 docker compose up -d，或应用其模板。仅重启会保留旧值。然后{service, select, them {将它们重新部署一次} other {重新部署一次 {service}}}，将{it, select, them {它们} other {它}}迁移到设有隔离墙的网桥上。",
+    "source": "23b95a099fb9"
   },
   "reason.fence.move.on": {
     "text": "{service, select, them {将它们重新部署一次} other {重新部署一次 {service}}},将{it, select, them {它们} other {它}}迁移到设有隔离墙的网桥上。",

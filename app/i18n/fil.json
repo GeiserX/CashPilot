@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Patuloy itong tatakbo gaya ng dati. I-set ang CASHPILOT_ISOLATION=auto sa worker na ito at i-restart ito, saka i-redeploy ito nang isang beses para mailipat sa likod ng bakod.",
-    "source": "da632c6d2aac"
+    "text": "Patuloy itong tatakbo gaya ng dati. I-set ang CASHPILOT_ISOLATION=auto sa worker na ito at i-recreate ang container ng worker: patakbuhin ang docker compose up -d, o i-apply ang template nito. Ang restart lang ay nagpapanatili ng lumang value. Saka i-redeploy ito nang isang beses para mailipat sa likod ng bakod.",
+    "source": "b0989fa0760e"
   },
   "fleet.unfenced.podman": {
     "text": "Patuloy itong tatakbo gaya ng dati. Hindi malalagyan ng bakod ang Podman: patakbuhin ito sa Docker na naka-on ang isolation, o sa sarili mong network (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "I-set ang CASHPILOT_ISOLATION=auto sa worker na ito at i-restart ito, tapos {service, select, them {i-redeploy sila} other {i-redeploy ang {service}}} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",
-    "source": "58f9e13d32c3"
+    "text": "I-set ang CASHPILOT_ISOLATION=auto sa worker na ito at i-recreate ang container ng worker: patakbuhin ang docker compose up -d, o i-apply ang template nito. Ang restart lang ay nagpapanatili ng lumang value. Tapos {service, select, them {i-redeploy sila} other {i-redeploy ang {service}}} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",
+    "source": "23b95a099fb9"
   },
   "reason.fence.move.on": {
     "text": "{service, select, them {I-redeploy sila} other {I-redeploy ang {service}}} nang isang beses para ilipat {it, select, them {sila} other {ito}} sa bridge na may bakod.",

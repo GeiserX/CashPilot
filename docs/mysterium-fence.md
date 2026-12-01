@@ -72,7 +72,7 @@ node, and the message says what to do:
 | The message ends with | What to do |
 |---|---|
 | "isolation is legacy on this worker ... Switch isolation on in Fleet, then redeploy MystNodes." | On the **Fleet** page, press **Turn on isolation** for that worker. |
-| "isolation is off on this worker ... Set CASHPILOT_ISOLATION=auto on this worker and restart it, then redeploy MystNodes." | Change the worker's environment and recreate the worker. |
+| "isolation is off on this worker ... Set CASHPILOT_ISOLATION=auto on this worker and recreate the worker's container ... Then redeploy MystNodes." | Change the worker's environment and recreate the worker. |
 | "isolation is unsupported on this worker ... Run it on Docker with isolation on, or on your own network (CASHPILOT_CONTAINER_NETWORK)." | The worker runs on Podman, which CashPilot cannot fence. Move the node to a Docker host, or bring your own network and rules. |
 
 The Fleet page shows each worker's mode. [Modes](isolation.md#modes) has the

@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "यह जैसा है वैसा चलता रहता है। इस वर्कर पर CASHPILOT_ISOLATION=auto सेट करें और इसे रीस्टार्ट करें, फिर इसे सुरक्षा घेरे के पीछे ले जाने के लिए एक बार फिर से डिप्लॉय करें।",
-    "source": "da632c6d2aac"
+    "text": "यह जैसा है वैसा चलता रहता है। इस वर्कर पर CASHPILOT_ISOLATION=auto सेट करें और वर्कर का कंटेनर दोबारा बनाएँ: docker compose up -d चलाएँ, या उसका टेम्पलेट लागू करें। सिर्फ़ रीस्टार्ट करने से पुराना मान ही रहता है। फिर इसे सुरक्षा घेरे के पीछे ले जाने के लिए एक बार फिर से डिप्लॉय करें।",
+    "source": "b0989fa0760e"
   },
   "fleet.unfenced.podman": {
     "text": "यह जैसा है वैसा चलता रहता है। Podman के लिए सुरक्षा घेरा नहीं बनाया जा सकता: इसे पृथक्करण चालू करके Docker पर चलाएँ, या अपने ख़ुद के नेटवर्क (CASHPILOT_CONTAINER_NETWORK) पर।",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "इस वर्कर पर CASHPILOT_ISOLATION=auto सेट करें और वर्कर को रीस्टार्ट करें, फिर {service, select, them {उन्हें} other {{service} को}} एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",
-    "source": "58f9e13d32c3"
+    "text": "इस वर्कर पर CASHPILOT_ISOLATION=auto सेट करें और वर्कर का कंटेनर दोबारा बनाएँ: docker compose up -d चलाएँ, या उसका टेम्पलेट लागू करें। सिर्फ़ रीस्टार्ट करने से पुराना मान ही रहता है। फिर {service, select, them {उन्हें} other {{service} को}} एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",
+    "source": "23b95a099fb9"
   },
   "reason.fence.move.on": {
     "text": "{service, select, them {उन्हें} other {{service} को}} एक बार फिर से डिप्लॉय करें ताकि {it, select, them {उन्हें} other {इसे}} सुरक्षा घेरे वाले ब्रिज पर ले जाया जा सके।",

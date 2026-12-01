@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Ele continua rodando como está. Defina CASHPILOT_ISOLATION=auto neste worker e reinicie-o, depois reimplante-o uma vez para levá-lo para trás da barreira.",
-    "source": "da632c6d2aac"
+    "text": "Ele continua rodando como está. Defina CASHPILOT_ISOLATION=auto neste worker e recrie o contêiner do worker: execute docker compose up -d ou aplique o template dele. Só reiniciar mantém o valor antigo. Depois reimplante-o uma vez para levá-lo para trás da barreira.",
+    "source": "b0989fa0760e"
   },
   "fleet.unfenced.podman": {
     "text": "Ele continua rodando como está. O Podman não pode ser protegido pela barreira: execute-o no Docker com o isolamento ativado, ou na sua própria rede (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Defina CASHPILOT_ISOLATION=auto neste worker e reinicie-o; depois {service, select, them {reimplante-os} other {reimplante {service}}} uma vez para {it, select, them {movê-los} other {movê-lo}} para a bridge protegida pela barreira.",
-    "source": "58f9e13d32c3"
+    "text": "Defina CASHPILOT_ISOLATION=auto neste worker e recrie o contêiner do worker: execute docker compose up -d ou aplique o template dele. Só reiniciar mantém o valor antigo. Depois {service, select, them {reimplante-os} other {reimplante {service}}} uma vez para {it, select, them {movê-los} other {movê-lo}} para a bridge protegida pela barreira.",
+    "source": "23b95a099fb9"
   },
   "reason.fence.move.on": {
     "text": "{service, select, them {Reimplante-os} other {Reimplante {service}}} uma vez para {it, select, them {movê-los} other {movê-lo}} para a bridge protegida pela barreira.",

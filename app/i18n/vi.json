@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Nó tiếp tục chạy như hiện tại. Hãy đặt CASHPILOT_ISOLATION=auto trên worker này và khởi động lại nó, rồi triển khai lại dịch vụ một lần để chuyển nó vào sau hàng rào.",
-    "source": "da632c6d2aac"
+    "text": "Nó tiếp tục chạy như hiện tại. Hãy đặt CASHPILOT_ISOLATION=auto trên worker này và tạo lại container của worker: chạy docker compose up -d hoặc áp dụng mẫu của nó. Chỉ khởi động lại thì giá trị cũ vẫn được giữ. Sau đó triển khai lại dịch vụ một lần để chuyển nó vào sau hàng rào.",
+    "source": "b0989fa0760e"
   },
   "fleet.unfenced.podman": {
     "text": "Nó tiếp tục chạy như hiện tại. Không thể dựng hàng rào cho Podman: hãy chạy nó trên Docker với cách ly đang bật, hoặc trên mạng riêng của bạn (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Đặt CASHPILOT_ISOLATION=auto trên worker này và khởi động lại worker, rồi triển khai lại {service, select, them {chúng} other {{service}}} một lần để chuyển {it, select, them {chúng} other {nó}} sang bridge có hàng rào.",
-    "source": "58f9e13d32c3"
+    "text": "Đặt CASHPILOT_ISOLATION=auto trên worker này và tạo lại container của worker: chạy docker compose up -d hoặc áp dụng mẫu của nó. Chỉ khởi động lại thì giá trị cũ vẫn được giữ. Sau đó triển khai lại {service, select, them {chúng} other {{service}}} một lần để chuyển {it, select, them {chúng} other {nó}} sang bridge có hàng rào.",
+    "source": "23b95a099fb9"
   },
   "reason.fence.move.on": {
     "text": "Triển khai lại {service, select, them {chúng} other {{service}}} một lần để chuyển {it, select, them {chúng} other {nó}} sang bridge có hàng rào.",

@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Usługa działa dalej bez zmian. Ustaw CASHPILOT_ISOLATION=auto na tym workerze i zrestartuj go, a potem raz wdróż usługę ponownie, aby przenieść ją za barierę.",
-    "source": "da632c6d2aac"
+    "text": "Usługa działa dalej bez zmian. Ustaw CASHPILOT_ISOLATION=auto na tym workerze i odtwórz kontener workera: uruchom docker compose up -d albo zastosuj jego szablon. Sam restart zachowuje starą wartość. Potem raz wdróż usługę ponownie, aby przenieść ją za barierę.",
+    "source": "b0989fa0760e"
   },
   "fleet.unfenced.podman": {
     "text": "Usługa działa dalej bez zmian. Podman nie może zostać otoczony barierą: uruchom ją w Docker z włączoną izolacją albo we własnej sieci (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Ustaw CASHPILOT_ISOLATION=auto na tym workerze i zrestartuj go, a potem wdróż {service, select, them {je} other {{service}}} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} na most za barierą.",
-    "source": "58f9e13d32c3"
+    "text": "Ustaw CASHPILOT_ISOLATION=auto na tym workerze i odtwórz kontener workera: uruchom docker compose up -d albo zastosuj jego szablon. Sam restart zachowuje starą wartość. Potem wdróż {service, select, them {je} other {{service}}} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} na most za barierą.",
+    "source": "23b95a099fb9"
   },
   "reason.fence.move.on": {
     "text": "Wdróż {service, select, them {je} other {{service}}} ponownie jeden raz, aby {it, select, them {przenieść je} other {przenieść go}} na most za barierą.",

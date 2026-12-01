@@ -293,8 +293,9 @@ all: on Docker's default bridge every other earner could reach its WebUI and
 change its payout wallet, and nothing would keep it off your LAN. A deploy is
 refused before the running node is touched, with what to do in that mode:
 in `legacy`, switch isolation on in Fleet first, then redeploy Mysterium; in
-`off`, set `CASHPILOT_ISOLATION=auto` and restart the worker first; on Podman
-it cannot be fenced. In `on` and operator mode a redeploy alone moves it. A
+`off`, set `CASHPILOT_ISOLATION=auto` and recreate the worker's container first
+(`docker compose up -d`, or apply its template; a restart alone keeps the old
+value); on Podman it cannot be fenced. In `on` and operator mode a redeploy alone moves it. A
 fenced node already running in such a mode is stopped.
 
 **A node from 2.0.6 or earlier keeps running as it is.** A Mysterium container
