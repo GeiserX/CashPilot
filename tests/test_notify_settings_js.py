@@ -91,12 +91,17 @@ const run = new Function('document', 'api', 't', ...names,
 
   // The Settings page itself has the collectors panel: Save and Clear refresh
   // only the collectors there, through the real loadCollectors.
+  // Each action's refresh is not awaited by the action: let it finish, then count.
   el['collectors-container'] = {};
   urls.length = 0;
+  collectorDraws = 0;
+  const notifyBefore = notifyLoads;
   await run.saveCollectorCredentials();
+  await new Promise(r => setTimeout(r, 0));
+  const afterSave = collectorDraws;
   await run.clearServiceCredentials('honeygain', 'Honeygain');
   await new Promise(r => setTimeout(r, 0));
-  const onSettings = { notifyLoads, collectorDraws, urls: [...urls] };
+  const onSettings = { notifyLoads: notifyLoads - notifyBefore, draws: [afterSave, collectorDraws - afterSave], urls: [...urls] };
   delete el['collectors-container'];
 
   await run.saveNotifications();
@@ -144,7 +149,7 @@ class TestCredentialSaveKeepsUnsavedNotifications:
         on = result["onSettings"]
         # Positive control: each action ran the real loadCollectors and drew the cards.
         assert on["urls"].count("GET /api/collectors/meta") == 2, on["urls"]
-        assert on["collectorDraws"] == 2
+        assert on["draws"] == [1, 1]
         assert on["notifyLoads"] == 0
         assert not any("/api/notifications" in u for u in on["urls"])
 

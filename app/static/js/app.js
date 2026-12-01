@@ -6824,12 +6824,16 @@ const CP = (() => {
   // The rows last listed, by id, for the Change form, and the row whose Change form is open.
   let _identityRows = {};
   let _identityChangeOpen = null;
+  // Each read is numbered when it is sent; only the newest one draws or notes.
+  let _identityReads = 0;
 
   async function loadIdentities() {
     const body = document.getElementById('identities-container');
     if (!body) return;
+    const read = ++_identityReads;
     try {
       const rows = await api('/api/identities');
+      if (read !== _identityReads) return;
       // The list is drawn again when a change, a save or a forget ends: a Change
       // form opened meanwhile, and what the owner typed in it, stay.
       const open = _identityChangeOpen;
@@ -6841,6 +6845,8 @@ const CP = (() => {
       _identityChangeOpen = null;
       if (open !== null && _identityRows[open] && _identityRows[open].changeable) openIdentityChange(open, typed);
     } catch (err) {
+      // A newer read has answered or will: this failure says nothing about it.
+      if (read !== _identityReads) return;
       // A list already drawn stays, with any Change form open on it.
       if (Object.keys(_identityRows).length) {
         toast(t('app.ids.reload_failed', { error: err.message }), 'error');
