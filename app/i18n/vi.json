@@ -3184,8 +3184,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "Các giá trị này được đọc từ môi trường khi CashPilot khởi động, nên thay đổi ở đây sẽ không có hiệu lực. Hãy đặt nó trong <code>docker-compose.yml</code> của bạn (hoặc template Unraid) và khởi động lại container. Lưu sẽ ghi lại giá trị nhưng không có gì đọc lại nó — trường này được giữ để một giá trị đã lưu sẵn vẫn hiển thị thay vì biến mất.",
-    "source": "f158004af1b0"
+    "text": "Các giá trị này được đọc từ môi trường khi CashPilot khởi động, nên thay đổi ở đây sẽ không có hiệu lực. Hãy đặt nó trong <code>docker-compose.yml</code> của bạn rồi chạy <code>docker compose up -d</code>, hoặc thay đổi trong template Unraid rồi áp dụng. Cả hai cách đều tạo lại container; chỉ khởi động lại thì giá trị cũ vẫn được giữ. Lưu sẽ ghi lại giá trị nhưng không có gì đọc lại nó — trường này được giữ để một giá trị đã lưu sẵn vẫn hiển thị thay vì biến mất.",
+    "source": "921a22ea4746"
   },
   "app.env.only_unlocked": {
     "text": "Chỉ những cài đặt không bị khóa mới hiện ở đây.",
@@ -11724,8 +11724,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Các cài đặt CashPilot chỉ đọc một lần, khi khởi động. Để thay đổi, hãy đặt nó trong tệp compose hoặc mẫu Unraid của bạn, rồi khởi động lại.",
-    "source": "f2f1a2c8edea"
+    "text": "Các cài đặt CashPilot chỉ đọc một lần, khi khởi động. Để thay đổi, hãy đặt nó trong tệp compose hoặc mẫu Unraid của bạn, rồi tạo lại container: chạy docker compose up -d hoặc áp dụng mẫu. Chỉ khởi động lại thì giá trị cũ vẫn được giữ.",
+    "source": "4b5d23230931"
   },
   "settings.env.title": {
     "text": "Môi trường",

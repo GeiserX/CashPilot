@@ -3184,8 +3184,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "이 값들은 CashPilot이 시작할 때 환경에서 읽으므로, 여기에서 변경해도 적용되지 않습니다. <code>docker-compose.yml</code>(또는 Unraid 템플릿)에서 설정한 후 컨테이너를 다시 시작하십시오. 저장하면 값이 보관되지만 아무것도 그 값을 다시 읽지 않습니다 — 이미 저장된 값이 사라지지 않고 계속 보이도록 필드를 남겨 둔 것입니다.",
-    "source": "f158004af1b0"
+    "text": "이 값들은 CashPilot이 시작할 때 환경에서 읽으므로, 여기에서 변경해도 적용되지 않습니다. <code>docker-compose.yml</code>에서 설정한 후 <code>docker compose up -d</code>를 실행하거나, Unraid 템플릿에서 변경한 후 적용하십시오. 둘 다 컨테이너를 다시 만듭니다. 다시 시작만 하면 이전 값이 유지됩니다. 저장하면 값이 보관되지만 아무것도 그 값을 다시 읽지 않습니다 — 이미 저장된 값이 사라지지 않고 계속 보이도록 필드를 남겨 둔 것입니다.",
+    "source": "921a22ea4746"
   },
   "app.env.only_unlocked": {
     "text": "잠기지 않은 설정만 여기에 표시됩니다.",
@@ -11724,8 +11724,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "CashPilot이 시작할 때 한 번 읽는 설정입니다. 변경하려면 compose 파일이나 Unraid 템플릿에서 설정한 다음 다시 시작하십시오.",
-    "source": "f2f1a2c8edea"
+    "text": "CashPilot이 시작할 때 한 번 읽는 설정입니다. 변경하려면 compose 파일이나 Unraid 템플릿에서 설정한 다음 컨테이너를 다시 만드십시오: docker compose up -d를 실행하거나 템플릿을 적용하십시오. 다시 시작만 하면 이전 값이 유지됩니다.",
+    "source": "4b5d23230931"
   },
   "settings.env.title": {
     "text": "환경",

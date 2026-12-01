@@ -3184,8 +3184,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "Bunlar CashPilot başlarken ortamdan okunur, bu yüzden burada birini değiştirmek etkili olmaz. Değeri <code>docker-compose.yml</code> dosyanızda (veya Unraid şablonunda) ayarlayın ve konteyneri yeniden başlatın. Kaydetmek değeri saklar ama hiçbir şey onu geri okumaz — alan, kayıtlı mevcut bir değer kaybolmak yerine görünür kalsın diye tutulur.",
-    "source": "f158004af1b0"
+    "text": "Bunlar CashPilot başlarken ortamdan okunur, bu yüzden burada birini değiştirmek etkili olmaz. Değeri <code>docker-compose.yml</code> dosyanızda ayarlayıp <code>docker compose up -d</code> çalıştırın ya da Unraid şablonunda değiştirip şablonu uygulayın. İkisi de konteyneri yeniden oluşturur; yalnızca yeniden başlatmak eski değeri korur. Kaydetmek değeri saklar ama hiçbir şey onu geri okumaz — alan, kayıtlı mevcut bir değer kaybolmak yerine görünür kalsın diye tutulur.",
+    "source": "921a22ea4746"
   },
   "app.env.only_unlocked": {
     "text": "Burada yalnızca kilitli olmayan ayarlar görünür.",
@@ -11724,8 +11724,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Başlangıçta CashPilot tarafından bir kez okunan ayarlar. Birini değiştirmek için compose dosyanızda veya Unraid şablonunuzda ayarlayın, ardından yeniden başlatın.",
-    "source": "f2f1a2c8edea"
+    "text": "Başlangıçta CashPilot tarafından bir kez okunan ayarlar. Birini değiştirmek için compose dosyanızda veya Unraid şablonunuzda ayarlayın, ardından konteyneri yeniden oluşturun: docker compose up -d çalıştırın veya şablonu uygulayın. Yalnızca yeniden başlatmak eski değeri korur.",
+    "source": "4b5d23230931"
   },
   "settings.env.title": {
     "text": "Ortam",

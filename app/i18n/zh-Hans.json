@@ -3184,8 +3184,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "这些值在 CashPilot 启动时从环境中读取，因此在这里更改不会生效。请在你的 <code>docker-compose.yml</code>（或 Unraid 模板）中设置，然后重启容器。保存会存储该值，但不会有任何地方读取它——保留此字段只是为了让已存储的值仍然可见，而不是消失。",
-    "source": "f158004af1b0"
+    "text": "这些值在 CashPilot 启动时从环境中读取，因此在这里更改不会生效。请在你的 <code>docker-compose.yml</code> 中设置并运行 <code>docker compose up -d</code>，或在 Unraid 模板中修改并应用。两者都会重新创建容器；仅重启会保留旧值。保存会存储该值，但不会有任何地方读取它——保留此字段只是为了让已存储的值仍然可见，而不是消失。",
+    "source": "921a22ea4746"
   },
   "app.env.only_unlocked": {
     "text": "这里只显示未锁定的设置。",
@@ -11724,8 +11724,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "CashPilot 仅在启动时读取一次的设置。要更改某项，请在 compose 文件或 Unraid 模板中设置，然后重启。",
-    "source": "f2f1a2c8edea"
+    "text": "CashPilot 仅在启动时读取一次的设置。要更改某项，请在 compose 文件或 Unraid 模板中设置，然后重新创建容器：运行 docker compose up -d，或应用模板。仅重启会保留旧值。",
+    "source": "4b5d23230931"
   },
   "settings.env.title": {
     "text": "环境",
