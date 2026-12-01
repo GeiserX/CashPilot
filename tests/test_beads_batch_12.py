@@ -148,7 +148,9 @@ class TestTheSettingsPageDoesNotClaimStoredValuesApply:
         source = without_comments(english_source(APP_JS))
         assert "Stored, not applied" in source
 
-    @pytest.mark.parametrize("key", ["app.env.note_html", "settings.env.sum"])
+    @pytest.mark.parametrize(
+        "key", ["app.env.note_html", "settings.env.sum", "fleet.unfenced.off", "reason.fence.move.off"]
+    )
     def test_the_page_says_the_container_must_be_recreated(self, key):
         # A restart keeps the old environment; Compose applies a changed one
         # only when it recreates the container (docker compose up -d). Read

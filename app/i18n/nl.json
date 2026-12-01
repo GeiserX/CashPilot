@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Hij blijft draaien zoals hij is. Stel CASHPILOT_ISOLATION=auto in op deze worker en herstart hem, en rol hem daarna één keer opnieuw uit om hem achter de afscherming te zetten.",
-    "source": "da632c6d2aac"
+    "text": "Hij blijft draaien zoals hij is. Stel CASHPILOT_ISOLATION=auto in op deze worker en maak de container van de worker opnieuw aan: voer docker compose up -d uit of pas zijn template toe. Alleen herstarten houdt de oude waarde. Rol hem daarna één keer opnieuw uit om hem achter de afscherming te zetten.",
+    "source": "b0989fa0760e"
   },
   "fleet.unfenced.podman": {
     "text": "Hij blijft draaien zoals hij is. Podman kan niet worden afgeschermd: draai hem op Docker met isolatie aan, of op je eigen netwerk (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Zet CASHPILOT_ISOLATION=auto op deze worker en herstart hem; rol daarna {service, select, them {ze} other {{service}}} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",
-    "source": "58f9e13d32c3"
+    "text": "Zet CASHPILOT_ISOLATION=auto op deze worker en maak de container van de worker opnieuw aan: voer docker compose up -d uit of pas zijn template toe. Alleen herstarten houdt de oude waarde. Rol daarna {service, select, them {ze} other {{service}}} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",
+    "source": "23b95a099fb9"
   },
   "reason.fence.move.on": {
     "text": "Rol {service, select, them {ze} other {{service}}} eenmalig opnieuw uit om {it, select, them {ze} other {het}} naar de afgeschermde bridge te verplaatsen.",

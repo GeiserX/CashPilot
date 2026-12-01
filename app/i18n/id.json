@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Layanan ini tetap berjalan seperti sekarang. Atur CASHPILOT_ISOLATION=auto di worker ini lalu mulai ulang worker, kemudian terapkan ulang sekali untuk memindahkannya ke balik pagar.",
-    "source": "da632c6d2aac"
+    "text": "Layanan ini tetap berjalan seperti sekarang. Atur CASHPILOT_ISOLATION=auto di worker ini lalu buat ulang kontainer worker: jalankan docker compose up -d, atau terapkan templatenya. Memulai ulang saja tetap memakai nilai lama. Kemudian terapkan ulang sekali untuk memindahkannya ke balik pagar.",
+    "source": "b0989fa0760e"
   },
   "fleet.unfenced.podman": {
     "text": "Layanan ini tetap berjalan seperti sekarang. Podman tidak dapat dipagari: jalankan di Docker dengan isolasi aktif, atau di jaringan Anda sendiri (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Atur CASHPILOT_ISOLATION=auto di worker ini dan mulai ulang worker, lalu terapkan ulang {service, select, them {mereka} other {{service}}} sekali untuk {it, select, them {memindahkan mereka} other {memindahkannya}} ke bridge berpagar.",
-    "source": "58f9e13d32c3"
+    "text": "Atur CASHPILOT_ISOLATION=auto di worker ini lalu buat ulang kontainer worker: jalankan docker compose up -d, atau terapkan templatenya. Memulai ulang saja tetap memakai nilai lama. Kemudian terapkan ulang {service, select, them {mereka} other {{service}}} sekali untuk {it, select, them {memindahkan mereka} other {memindahkannya}} ke bridge berpagar.",
+    "source": "23b95a099fb9"
   },
   "reason.fence.move.on": {
     "text": "Terapkan ulang {service, select, them {mereka} other {{service}}} sekali untuk {it, select, them {memindahkan mereka} other {memindahkannya}} ke bridge berpagar.",
