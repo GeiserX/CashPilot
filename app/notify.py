@@ -166,7 +166,9 @@ async def send(title: str, message: str, *, kind: str = "alert", subject: str = 
     message = redact(message)
 
     delivered = 0
-    async with httpx.AsyncClient(timeout=_TIMEOUT) as client:
+    from app import http_client
+
+    async with httpx.AsyncClient(timeout=_TIMEOUT, verify=http_client.default_ssl_context()) as client:
         for target in targets:
             try:
                 if target == "ntfy":

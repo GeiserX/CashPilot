@@ -79,10 +79,14 @@ class BytelixirCollector(BaseCollector):
                     self.xsrf_token,
                     domain="dash.bytelixir.com",
                 )
+            from app import http_client
+
             self._client = httpx.AsyncClient(
                 timeout=30,
                 cookies=cookies,
                 follow_redirects=True,
+                verify=http_client.default_ssl_context(),
+                limits=http_client.COLLECTOR_LIMITS,
             )
         return self._client
 

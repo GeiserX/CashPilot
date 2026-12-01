@@ -8354,7 +8354,9 @@ async def _proxy_to_worker(
         tls["extensions"] = {"sni_hostname": urllib.parse.urlparse(worker["url"]).hostname}
 
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        from app import http_client
+
+        async with httpx.AsyncClient(timeout=timeout, verify=http_client.default_ssl_context()) as client:
             verb = method.upper()
             if verb == "GET":
                 resp = await client.get(f"{url}{path}", params=params, headers=headers, **tls)

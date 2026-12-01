@@ -1299,6 +1299,13 @@ async def _get_db() -> _BorrowedConnection:
     if needs_open:
         conn = await _open_connection()
         conn.row_factory = aiosqlite.Row
+        # Enable incremental auto-vacuum on brand-new databases before WAL
+        # writes page 1, so weekly page reclamation runs in-place without a
+        # full-DB VACUUM copy (CashPilot-y2ap).
+        async with conn.execute("PRAGMA page_count") as cur:
+            row = await cur.fetchone()
+            if row and int(row[0]) == 0:
+                await conn.execute("PRAGMA auto_vacuum=INCREMENTAL")
         await conn.execute("PRAGMA journal_mode=WAL")
         await conn.execute("PRAGMA foreign_keys=ON")
         await conn.execute("PRAGMA busy_timeout=5000")
@@ -5193,8 +5200,27 @@ async def vacuum_database() -> None:
     DB_DIR.mkdir(parents=True, exist_ok=True)
     # timeout= is the busy timeout; a PRAGMA cursor left open would itself block VACUUM.
     async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
-        await db.execute("VACUUM")
-        await db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        async with db.execute("PRAGMA auto_vacuum") as cur:
+            row = await cur.fetchone()
+            auto_vacuum_mode = int(row[0]) if row else 0
+        if auto_vacuum_mode == 2:
+            # Reclaim free pages in-place without rewriting the whole DB into a
+            # temp file + page cache (~100 MiB peak spike on a 66 MiB DB).
+            # Step the PRAGMA cursor to completion (fetchall) and close it
+            # before wal_checkpoint so all pages are freed and no lock remains.
+            async with db.execute("PRAGMA incremental_vacuum") as cur:
+                await cur.fetchall()
+            await db.commit()
+        else:
+            # Legacy DB (auto_vacuum = NONE/FULL): convert once to INCREMENTAL.
+            # Every subsequent run takes the in-place incremental path above.
+            async with db.execute("PRAGMA cache_size = -2000"):
+                pass
+            async with db.execute("PRAGMA auto_vacuum = INCREMENTAL"):
+                pass
+            await db.execute("VACUUM")
+        async with db.execute("PRAGMA wal_checkpoint(TRUNCATE)"):
+            pass
 
 
 # ---------------------------------------------------------------------------

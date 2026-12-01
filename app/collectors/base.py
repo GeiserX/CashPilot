@@ -148,7 +148,13 @@ class BaseCollector(abc.ABC):
     def _get_client(self, **kwargs: Any) -> httpx.AsyncClient:
         """Return a reusable httpx client, creating one if needed."""
         if self._client is None or self._client.is_closed:
-            defaults: dict[str, Any] = {"timeout": 30}
+            from app import http_client
+
+            defaults: dict[str, Any] = {
+                "timeout": 30,
+                "verify": http_client.default_ssl_context(),
+                "limits": http_client.COLLECTOR_LIMITS,
+            }
             defaults.update(kwargs)
             self._client = httpx.AsyncClient(**defaults)
         return self._client
