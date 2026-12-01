@@ -48,7 +48,7 @@ CashPilot passes through **only** the explicitly configured `/dev/ttyUSB<n>` or 
 If the worker runs behind the Docker socket proxy, its policy must allow serial
 receivers. The compose files of this release already do. An older install takes
 the new policy first: see
-[UPGRADING](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#after-301-take-the-new-proxy-policy-before-you-deploy-onocoy).
+[UPGRADING](https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md#after-301-take-the-new-proxy-policy-before-you-deploy-onocoy-or-a-gpu-miner).
 
 1. Open **Catalog**, filter by **Sensors**, and click **Add** on **onocoy**.
 2. Set **GNSS Receiver Serial Device** to your host device (for example `/dev/ttyACM0` or `/dev/ttyUSB0`).
