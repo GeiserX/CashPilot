@@ -937,6 +937,45 @@ class TestHostNetworkByCgroup:
         assert "cap_add" not in host and "volumes" not in host and "devices" not in host
         assert set(host) - set(net) == {"cgroupns"}
 
+    def test_proxied_host_earner_skips_cgroupns_probe_and_reports_host_network(self, monkeypatch):
+        """Behind the socket proxy (allow_host_cgroupns: false), never request cgroupns=host."""
+        monkeypatch.setattr(activity.orchestrator, "proxied", lambda: True)
+        client, window = self._host_round()
+        assert client.runs == []
+        (s,) = window["samples"]
+        assert (s["container"], s["status"], s["reason"]) == ("cashpilot-mysterium", "host_network", "")
+        assert s["out"] == [] and s["in"] == [] and s["est_max"] is None
+
+    def test_proxied_chain_ending_on_host_network_skips_cgroupns_probe(self, monkeypatch):
+        monkeypatch.setattr(activity.orchestrator, "proxied", lambda: True)
+        owner = earner("cashpilot-host", "h" * 64, mode="host", nets={})
+        joined = earner("cashpilot-joined", "j" * 64, mode=f"container:{owner.id}", nets={})
+        client = FakeClient([owner, joined])
+        window = _round(client, ["cashpilot-joined"])
+        assert client.runs == []
+        (s,) = window["samples"]
+        assert (s["container"], s["status"], s["reason"]) == ("cashpilot-joined", "host_network", "")
+
+    def test_proxied_host_round_still_drops_previous_bridge_deltas(self, monkeypatch):
+        monkeypatch.setattr(activity.orchestrator, "proxied", lambda: True)
+        mode = {"m": "bridge"}
+
+        def containers():
+            nets = {} if mode["m"] == "host" else None
+            return [earner("cashpilot-x", "x" * 64, mode=mode["m"], nets=nets)]
+
+        client = FakeClient(containers())
+        _round(client, ["cashpilot-x"], now=1_000_000.0)
+        mode["m"] = "host"
+        client.by_key.update({c.name: c for c in containers()} | {c.id: c for c in containers()})
+        host_window = _round(client, ["cashpilot-x"], now=1_000_300.0)
+        assert host_window["samples"][0]["status"] == "host_network"
+        assert len(client.runs) == 1
+        mode["m"] = "bridge"
+        client.by_key.update({c.name: c for c in containers()} | {c.id: c for c in containers()})
+        window = _round(client, ["cashpilot-x"], now=1_000_600.0)
+        assert window["samples"][0]["opens"] is None
+
 
 class TestTwoWorkersOneHost:
     def test_sweep_keeps_another_workers_live_probe_and_running_legacy_ones(self):
