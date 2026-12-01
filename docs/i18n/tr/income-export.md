@@ -1,5 +1,5 @@
 ---
-source_hash: 77a5e2988bef
+source_hash: efe066c4a6f4
 ---
 # Vergi için gelir dışa aktarımı { #income-export-for-taxes }
 
@@ -109,11 +109,11 @@ Daha önce içe aktardığınız bir ödemeyi yeniden oluşturduysanız ve Koinl
 
 Her Koinly dosyası tek bir muhasebe esası kullanır. Nakit esası dosyası ödemeleri, tahakkuk esası dosyası ise kazançları içerir. İki dosyayı aynı Koinly hesabına içe aktarmayın. Birden fazla kaynak aynı sağlayıcı hesabını okuyorsa tahakkuk esası dosyasında kazancın iki kez sayılıp sayılmadığını kontrol edin.
 
-Nakit esası dosyasını içe aktarmadan önce, Koinly'nin zaten eşitlediği cüzdanlara yapılan ödemeleri Description sütunundaki hizmet kimliğiyle bulun. Her ödemeyi eşitlenen para girişiyle eşleştirin.
+Nakit esası dosyasını içe aktarmadan önce, Koinly'nin zaten eşitlediği cüzdanlara yapılan ödemeleri Description sütunundaki hizmet kimliğiyle bulun. Her ödemeyi coin'i ve tutarı aynı olan eşitlenmiş bir para girişiyle eşleştirin. Koinly işlemi transfer olarak gösteriyorsa veya yatırılan tutar farklıysa CSV satırını saklayın ve içe aktarmadan önce kayıtları karşılaştırıp farkı giderin.
 
-CSV'de Net Worth Amount varsa bu tutarı ve para birimini eşitlenen para girişinin değeriyle karşılaştırın. Değer farklıysa veya yoksa ve CSV'deki değerlemeyi kullanmak istiyorsanız para girişinin toplam değerini CSV'de belirtilen para birimiyle girin. [Koinly'de değer belirleme](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+Eşleşen ödemenin CSV'de Net Worth Amount değeri varsa bu tutarı ve para birimini eşitlenen para girişinin değeriyle karşılaştırın. Değer farklıysa veya yoksa ve CSV'deki değerlemeyi kullanmak istiyorsanız para girişinin toplam değerini CSV'de belirtilen para birimiyle girin. [Koinly'de değer belirleme](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
-CSV'den yalnızca eşleşen satırları kaldırın. Eşleşen bir ödemeyi daha önce Koinly'ye içe aktardıysanız yinelenen CashPilot satırını Koinly'den silin. Her ödemenin bir kez sayılması için eşitlenen para girişlerini Koinly'de etiketleyin.
+Eşleşen bir satırı CSV'den kaldırmadan önce eşitlenen para girişini Koinly'de etiketleyin ve gelir olarak göründüğünü kontrol edin. Ardından CSV'den yalnızca eşleşen satırları kaldırın. Bu ödemeyi Koinly'ye daha önce içe aktardıysanız yinelenen CashPilot satırını oradan silin.
 
 Koinly, PayPal'a yapılan bir USD ödemesi gibi itibari para yatırmalarında bir etiketi reddedebilir. Bu durumda o satırı gelir olarak saymaz. Koinly'nin gelir raporunu kontrol edin ve Koinly itibari para gelirini dışarıda bırakırsa onu CashPilot CSV'den alın.
 

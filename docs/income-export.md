@@ -111,11 +111,11 @@ If you recreate a payout you already imported and its Koinly row was permanently
 
 Each Koinly file uses one accounting basis. The cash file contains payouts, and the accrual file contains earnings. Do not import both files into the same Koinly account. If several sources read the same provider account, check the accrual file for double-counted income.
 
-Before importing the cash file, use the service ID in the Description column to find payouts whose receiving wallet Koinly already syncs. Match each payout to its synced deposit.
+Before importing the cash file, use the service ID in the Description column to find payouts whose receiving wallet Koinly already syncs. Match each payout to a synced deposit of the same coin and amount. If Koinly shows a transfer or the deposited amount differs, keep the CSV row and reconcile the records before importing.
 
-If the CSV includes a Net Worth Amount, compare that amount and currency with the synced deposit's worth. If the deposit's worth differs or is missing and you want to use the CSV valuation, enter the total worth of the deposit in the currency shown in the CSV. [Set the worth in Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+If a matched payout has a Net Worth Amount in the CSV, compare that amount and currency with the synced deposit's worth. If the deposit's worth differs or is missing and you want to use the CSV valuation, enter the total worth of the deposit in the currency shown in the CSV. [Set the worth in Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
-Remove only the matched rows from the CSV. If you previously imported a matched payout into Koinly, delete the duplicate CashPilot row there. Tag the synced deposits in Koinly so each payout counts once.
+Before removing a matched row from the CSV, tag the synced deposit in Koinly and check that it appears as income. Then remove only the matched rows from the CSV. If you already imported that payout into Koinly, delete the duplicate CashPilot row there.
 
 Koinly may refuse a tag on a fiat deposit, such as a USD payout to PayPal. It then does not count that row as income. Check Koinly's income report, and take fiat income from the CashPilot CSV if Koinly leaves it out.
 

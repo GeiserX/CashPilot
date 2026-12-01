@@ -1,5 +1,5 @@
 ---
-source_hash: 77a5e2988bef
+source_hash: efe066c4a6f4
 ---
 # Export ng kita para sa buwis { #income-export-for-taxes }
 
@@ -103,11 +103,11 @@ Kung muli kang gagawa ng payout na na-import mo na at permanenteng nabura ang ro
 
 Iisang accounting basis ang ginagamit ng bawat Koinly file. Mga payout ang laman ng cash file, at mga kinita ang laman ng accrual file. Huwag i-import ang parehong file sa iisang Koinly account. Kung iisang provider account ang binabasa ng maraming source, suriin kung may kitang nabilang nang dalawang beses sa accrual file.
 
-Bago i-import ang cash file, gamitin ang service ID sa column na Description upang hanapin ang mga payout sa mga wallet na sini-sync na ng Koinly. Hanapin ang katugmang na-sync na deposito para sa bawat payout.
+Bago i-import ang cash file, gamitin ang service ID sa column na Description upang hanapin ang mga payout sa mga wallet na sini-sync na ng Koinly. Itugma ang bawat payout sa isang na-sync na deposito na may parehong coin at halaga. Kung ipinapakita ito ng Koinly bilang transfer o iba ang halagang nadeposito, panatilihin ang CSV row at ayusin ang pagkakaiba sa mga tala bago mag-import.
 
-Kung may Net Worth Amount sa CSV, ihambing ang halagang iyon at ang currency nito sa worth ng na-sync na deposito. Kung iba o walang worth ang deposito at gusto mong gamitin ang valuation sa CSV, itakda ang worth ng buong deposito sa kabuuang halagang nasa CSV gamit ang currency na nakalagay roon. [Magtakda ng worth sa Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+Kung may Net Worth Amount sa CSV para sa katugmang payout, ihambing ang halagang iyon at ang currency nito sa worth ng na-sync na deposito. Kung iba o walang worth ang deposito at gusto mong gamitin ang valuation sa CSV, itakda ang worth ng buong deposito sa kabuuang halagang nasa CSV gamit ang currency na nakalagay roon. [Magtakda ng worth sa Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
-Alisin lang sa CSV ang mga katugmang row. Kung na-import mo na ang katugmang payout sa Koinly, burahin doon ang dobleng CashPilot row. Lagyan ng tag ang mga na-sync na deposito sa Koinly para isang beses lang mabilang ang bawat payout.
+Bago alisin ang katugmang row sa CSV, lagyan ng tag ang na-sync na deposito sa Koinly at tiyaking lumalabas ito bilang kita. Pagkatapos, alisin lang ang mga katugmang row sa CSV. Kung na-import mo na ang payout sa Koinly, burahin doon ang dobleng CashPilot row.
 
 Maaaring tanggihan ng Koinly ang tag sa fiat na deposito, gaya ng USD payout sa PayPal. Hindi na nito bibilangin ang row na iyon bilang kita. Tingnan ang income report ng Koinly, at kunin ang fiat na kita mula sa CashPilot CSV kung hindi ito isinama ng Koinly.
 

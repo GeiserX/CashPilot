@@ -1,5 +1,5 @@
 ---
-source_hash: 77a5e2988bef
+source_hash: efe066c4a6f4
 ---
 # 세금 신고용 소득 내보내기 { #income-export-for-taxes }
 
@@ -103,11 +103,11 @@ Koinly는 세금 보고서 가격을 과세 연도의 거래 수에 따라 매�
 
 각 Koinly 파일은 하나의 회계 기준을 따릅니다. 현금주의 파일에는 지급 내역이, 발생주의 파일에는 수익이 들어 있습니다. 두 파일을 같은 Koinly 계정에 모두 가져오지 마세요. 여러 소스가 같은 서비스 제공업체의 계정을 읽는다면 발생주의 파일에서 수익을 두 번 집계했는지 확인하세요.
 
-현금주의 파일을 가져오기 전에 Description 열의 서비스 ID를 사용해 Koinly가 이미 동기화하는 지갑으로 들어온 지급을 찾으세요. 각 지급과 동기화된 입금이 일치하는지 확인하세요.
+현금주의 파일을 가져오기 전에 Description 열의 서비스 ID를 사용해 Koinly가 이미 동기화하는 지갑으로 들어온 지급을 찾으세요. 각 지급을 코인과 금액이 같은 동기화된 입금과 대조하세요. Koinly에서 이체로 표시되거나 입금액이 다르면 CSV 행을 남겨 두고 가져오기 전에 기록을 대조하여 차이를 확인하세요.
 
-CSV에 Net Worth Amount가 있으면 해당 금액과 통화를 동기화된 입금의 평가액과 비교하세요. 평가액이 다르거나 비어 있고 CSV의 평가액을 사용하려면 CSV에 표시된 통화로 입금 전체의 평가액을 입력하세요. [Koinly에서 평가액 설정하기](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+일치하는 지급의 CSV에 Net Worth Amount가 있으면 해당 금액과 통화를 동기화된 입금의 평가액과 비교하세요. 평가액이 다르거나 비어 있고 CSV의 평가액을 사용하려면 CSV에 표시된 통화로 입금 전체의 평가액을 입력하세요. [Koinly에서 평가액 설정하기](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
-일치하는 행만 CSV에서 제거하세요. 일치하는 지급을 이미 Koinly로 가져왔다면 Koinly에서 중복된 CashPilot 행을 삭제하세요. 각 지급을 한 번만 집계하도록 Koinly에서 동기화된 입금에 태그를 추가하세요.
+일치하는 행을 CSV에서 제거하기 전에 Koinly에서 동기화된 입금에 태그를 붙이고 수익으로 표시되는지 확인하세요. 그런 다음 일치하는 행만 CSV에서 제거하세요. 해당 지급을 이미 Koinly로 가져왔다면 중복된 CashPilot 행을 Koinly에서 삭제하세요.
 
 Koinly는 PayPal로 받은 USD 지급 같은 법정 화폐 입금에 대해 태그를 거부할 수 있습니다. 그러면 그 행을 소득으로 계산하지 않습니다. Koinly의 소득 보고서를 확인하고, Koinly가 법정 화폐 소득을 빠뜨리면 그 소득은 CashPilot CSV에서 가져오십시오.
 

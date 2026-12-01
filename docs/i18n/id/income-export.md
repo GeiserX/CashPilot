@@ -1,5 +1,5 @@
 ---
-source_hash: 77a5e2988bef
+source_hash: efe066c4a6f4
 ---
 # Ekspor penghasilan untuk pajak { #income-export-for-taxes }
 
@@ -103,11 +103,11 @@ Jika Anda membuat ulang pembayaran yang sudah diimpor dan barisnya telah dihapus
 
 Setiap berkas Koinly memakai satu basis akuntansi. Berkas basis kas berisi pembayaran, dan berkas basis akrual berisi penghasilan. Jangan impor kedua berkas ke akun Koinly yang sama. Jika beberapa sumber membaca akun penyedia yang sama, periksa apakah berkas basis akrual menghitung penghasilan dua kali.
 
-Sebelum mengimpor berkas basis kas, gunakan ID layanan di kolom Description untuk mencari pembayaran yang diterima dompet yang sudah disinkronkan Koinly. Cocokkan setiap pembayaran dengan setoran hasil sinkronisasi.
+Sebelum mengimpor berkas basis kas, gunakan ID layanan di kolom Description untuk mencari pembayaran yang diterima dompet yang sudah disinkronkan Koinly. Cocokkan setiap pembayaran dengan setoran hasil sinkronisasi yang koin dan jumlahnya sama. Jika Koinly menampilkannya sebagai transfer atau jumlah setorannya berbeda, simpan baris CSV dan cocokkan kembali catatannya sebelum mengimpor.
 
-Jika CSV memuat Net Worth Amount, bandingkan jumlah dan mata uangnya dengan nilai setoran hasil sinkronisasi. Jika nilainya berbeda atau kosong dan Anda ingin memakai valuasi dari CSV, masukkan nilai total setoran dalam mata uang yang tercantum di CSV. [Menetapkan nilai di Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+Jika CSV memuat Net Worth Amount untuk pembayaran yang cocok, bandingkan jumlah dan mata uangnya dengan nilai setoran hasil sinkronisasi. Jika nilainya berbeda atau kosong dan Anda ingin memakai valuasi dari CSV, masukkan nilai total setoran dalam mata uang yang tercantum di CSV. [Menetapkan nilai di Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
-Hapus hanya baris yang cocok dari CSV. Jika pembayaran yang cocok sudah pernah Anda impor ke Koinly, hapus baris CashPilot yang ganda di Koinly. Beri tag pada setoran hasil sinkronisasi di Koinly agar setiap pembayaran dihitung sekali.
+Sebelum menghapus baris yang cocok dari CSV, beri tag pada setoran hasil sinkronisasi di Koinly dan periksa bahwa setoran itu muncul sebagai penghasilan. Lalu hapus hanya baris yang cocok dari CSV. Jika pembayaran itu sudah Anda impor ke Koinly, hapus baris CashPilot yang ganda di sana.
 
 Koinly mungkin menolak tag pada setoran fiat, seperti pembayaran USD ke PayPal. Koinly lalu tidak menghitung baris itu sebagai penghasilan. Periksa laporan penghasilan Koinly, dan ambil penghasilan fiat dari CSV CashPilot jika Koinly tidak menyertakannya.
 
