@@ -656,7 +656,7 @@ const scenarios = {
       querySelector: () => ({ focus() {} }),
       remove() { this.isConnected = false; },
     });
-    const anchor = { insertAdjacentElement(_position, el) { holder = el; el.isConnected = true; } };
+    const anchor = { closest: () => null, insertAdjacentElement(_position, el) { holder = el; el.isConnected = true; } };
     const options = { title: 'Clear?', ok: 'Clear' };
     const confirmation = cp.inlineConfirm(anchor, options);
     holder.isConnected = false;
@@ -710,7 +710,7 @@ const scenarios = {
       querySelector: () => ({ focus() {} }),
       remove() { this.isConnected = false; },
     });
-    const anchor = { insertAdjacentElement(_position, el) { el.isConnected = true; } };
+    const anchor = { closest: () => null, insertAdjacentElement(_position, el) { el.isConnected = true; } };
     const opener1 = { isConnected: true, focused: 0, focus() { this.focused++; } };
     document.activeElement = opener1;
     const p1 = cp.inlineConfirm(anchor, { title: 'Forget?', ok: 'Forget' });

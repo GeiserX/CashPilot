@@ -87,9 +87,10 @@ const scenarios = {
       },
     };
     const MutationObserver = class { observe() {} disconnect() {} };
-    const anchor = { insertAdjacentElement(_where, el) { el.isConnected = true; } };
+    const anchor = { closest: () => null, insertAdjacentElement(_where, el) { el.isConnected = true; } };
     const inlineConfirm = new Function('document', 'window', 'MutationObserver', 'escapeHtml', 't',
       `let _closeInlineConfirm = null; ${src.slice(src.indexOf('  let _closeInlineConfirm = null;') + '  let _closeInlineConfirm = null;'.length, src.indexOf('  function inlineConfirm('))}
+       const _collectorGridObserver = null; const layoutCollectorsGrid = () => {};
        ${grab('function inlineConfirm')}; return inlineConfirm;`)(
       document, { confirm: () => true }, MutationObserver, escapeHtml, t);
     inlineConfirm(anchor, { title: 'Clear the password?', text: 'The collector stops.', ok: 'Clear' });
