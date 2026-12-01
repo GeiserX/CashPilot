@@ -8479,3 +8479,47 @@ class TestCodeRabbitRoundTwelveFollowups:
             clone = docker.named(name)
         assert replacement is not None and replacement is not tunnel and proxy_tunnel.is_isolated(replacement)
         assert proxy_tunnel._tunnel_id_of(clone) == replacement.id and clone.status == "running"
+
+
+class TestCodeRabbitRoundThirteenFollowups:
+    """Findings from the third review of 2026-12-01."""
+
+    def test_a_failed_cleanup_after_a_committed_move_never_fails_the_start(self, docker):
+        current, aside, _ = TestCodeRabbitRoundTwelveFollowups()._committed_redeploy_aside(docker)
+        with patch.object(proxy_tunnel, "_forget_created", side_effect=APIError("500 Server Error: read timed out")):
+            proxy_tunnel.start("bitping", 3, None, None)
+        clone = docker.named("cashpilot-bitping-p3")
+        assert clone is not current and clone.status == "running" and current.id not in docker.by_id
+
+    def test_a_move_with_no_redeploy_aside_does_no_redeploy_cleanup(self, docker):
+        _deploy_isolated()
+        docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None
+        with patch.object(proxy_tunnel, "_forget_carried") as forget:
+            proxy_tunnel.start("bitping", 3, None, None)
+        forget.assert_not_called()
+        assert docker.named("cashpilot-bitping-p3").status == "running"
+
+    def test_a_staged_source_that_trips_during_its_move_holds_the_copies_that_moved(self, docker):
+        for slug in ("m1", "m2", "m3"):
+            _deploy(slug)
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        _made_by_an_older_worker(old)
+        staged = TestReplacementReadiness._staged_tunnel(docker, old, final, restart_policy={"Name": "unless-stopped"})
+        for slug in ("m1", "m3"):
+            _place_in_staged(docker.named(proxy_tunnel.earner_name(slug, 3)), staged)
+        real = proxy_tunnel._clone_into
+
+        def clone_into(client, member, tunnel, **kwargs):
+            from_staged = proxy_tunnel._tunnel_id_of(member) == staged.id
+            moved = real(client, member, tunnel, **kwargs)
+            if from_staged and staged.status != "exited":
+                _tripped(staged)  # its watchdog stops it while its last copy moves
+            return moved
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into):
+            proxy_tunnel.start("m2", 3, _socks(), None)
+        for slug in ("m1", "m3"):
+            name = proxy_tunnel.earner_name(slug, 3)
+            assert name in proxy_tunnel.held() and docker.named(name).status != "running"
+        assert docker.named("cashpilot-m2-p3").status == "running"

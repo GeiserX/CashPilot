@@ -1592,8 +1592,8 @@ def _clone_into(
         if carried:
             _set_id(CREATED_MARKER, _created_key(name, carried, clone_id), False)
         raise
-    if _finish_copy_move(client, member, clone, ids):
-        _forget_carried(client, name, str(member.id))
+    if _finish_copy_move(client, member, clone, ids) and carried:
+        _forget_carried(client, name, carried, str(member.id))
     return clone
 
 
@@ -1614,11 +1614,16 @@ def _carry_redeploy(client: Any, name: str, old_id: str, new_id: str) -> str | N
     return str(leftover.id)
 
 
-def _forget_carried(client: Any, name: str, old_id: str) -> None:
-    """Drop the original's link once the original is gone; its clone's carries the redeploy now."""
-    leftover = _get(client, name + orchestrator.REPLACED_SUFFIX)
-    if leftover is not None and _get(client, old_id) is None:
-        _forget_created(name, str(leftover.id), old_id)
+def _forget_carried(client: Any, name: str, aside_id: str, old_id: str) -> None:
+    """Drop the original's link once the original is gone; its clone's carries the redeploy now.
+
+    Cleanup after the move committed: a failure is logged, never the move's
+    result. A link left names a container that is gone, which nothing reads."""
+    try:
+        if _get(client, old_id) is None:
+            _forget_created(name, aside_id, old_id)
+    except Exception as exc:  # noqa: BLE001 - the move is done
+        logger.warning("Could not drop the old redeploy record of %s: %s", name, redact(str(exc)))
 
 
 def _undo_clone(client: Any, clone: Any, member: Any, name: str, was_running: bool) -> None:
@@ -1909,8 +1914,19 @@ def _ensure_tunnel(
                         _hold_others(client, new, keep or starting)
                     _remove_original(client, current, new)
             if staged_original is not None:
+                staged_tripped = tripped(client, staged_original)
                 _hold_others_if_tripped(client, staged_original, keep or starting)
                 _move_members(client, staged_original, new, target=move_target, chosen=starting)
+                # As for current above: a trip during the move holds the copies
+                # that moved before the source goes. Unread counts as tripped.
+                try:
+                    staged_original.reload()
+                    trip = not staged_tripped and tripped(client, staged_original)
+                except (DockerException, requests.exceptions.RequestException) as exc:
+                    logger.warning("Could not read %s after the move: %s", staged_original.name, redact(str(exc)))
+                    trip = True
+                if trip:
+                    _hold_others(client, new, keep or starting)
                 _remove_original(client, staged_original, new)
         except Exception:
             try:
@@ -3930,10 +3946,11 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
             _started_or_raise(
                 holder, tunnel, _labels(holder).get(LABEL_SERVICE, ""), restart=holder.status == "running"
             )
-        _carry_redeploy(client, name, old_id, clone_id)
+        carried = _carry_redeploy(client, name, old_id, clone_id)
         if not _finish_copy_move(client, aside, holder, ids):
             return None
-        _forget_carried(client, name, old_id)
+        if carried:
+            _forget_carried(client, name, carried, old_id)
         return f"removed {aside.name}"
 
     rejected = staged if staged is not None else holder if aside is not None else None
