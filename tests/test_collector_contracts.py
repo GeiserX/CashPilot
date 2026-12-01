@@ -303,6 +303,13 @@ class TestCredentialSelfTest:
         assert records[0].levelno == logging.WARNING
         assert records[0].getMessage() == "Credential test for honeygain raised: RuntimeError: request failed with <redacted>"
 
+    def test_pattern_redaction_still_runs_after_exact_values(self, caplog):
+        with caplog.at_level(logging.INFO, logger="app.main"):
+            self._call("honeygain", raises=RuntimeError("request failed with token=abc123secret"))
+        records = [r for r in caplog.records if "Credential test for honeygain raised" in r.getMessage()]
+        assert len(records) == 1
+        assert "abc123secret" not in records[0].getMessage()
+
     def test_an_empty_exception_message_still_logs_its_type(self, caplog):
         with caplog.at_level(logging.INFO, logger="app.main"):
             self._call("honeygain", raises=RuntimeError(""))

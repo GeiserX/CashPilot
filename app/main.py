@@ -11713,9 +11713,9 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
         await _attach_node_readings(collector)
         result = await collector.collect()
     except Exception as exc:
-        detail = notify.redact(describe_exception(exc))
-        # Pattern redaction cannot know a provider's bare credential. Remove the
-        # exact values this test used too, even when the exception names no key.
+        detail = describe_exception(exc)
+        # Remove the exact values this test used before pattern redaction can
+        # rewrite part of one and hide the full value.
         values = [
             str(value)
             for arg in _COLLECTOR_ARGS.get(slug, [])
@@ -11723,6 +11723,7 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
         ]
         for value in sorted(values, key=len, reverse=True):
             detail = detail.replace(value, "<redacted>")
+        detail = notify.redact(detail)
         logger.warning("Credential test for %s raised: %s", slug, detail)
 
         # str(exc) is "" for a timeout, which classify() reads as success.
