@@ -105,7 +105,9 @@ COPY app/proxy_tunnel.py ./app/
 # probe in each earner's network namespace (docs/activity.md).
 COPY app/activity.py ./app/
 COPY app/procnet.py ./app/
-# Reads a payout address set inside a container (Mysterium, Anyone).
+# Reads a payout address set inside a container (Mysterium, Anyone) or in a
+# minted wallet keyfile (validated against onchain.address_looks_valid).
+COPY app/onchain.py ./app/
 COPY app/payout_read.py ./app/
 # Keeps a catalog seed_file wallet in the node's own volume (Sia), with the
 # BIP-39 word list it checks a pasted phrase against.

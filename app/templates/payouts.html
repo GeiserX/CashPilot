@@ -187,6 +187,15 @@
       return '<span class="payout-na">' + t('payouts.addr.internal') + '</span>';
     }
     if (model === 'minted') {
+      var mintedList = entry.addresses || [];
+      if (!mintedList.length && entry.address) mintedList = [{address: entry.address, servers: []}];
+      if (mintedList.length) {
+        return mintedList.map(function (a) {
+          var where = mintedList.length > 1 && (a.servers || []).length
+            ? ' <span class="payout-na">' + esc(a.servers.join(', ')) + '</span>' : '';
+          return '<code class="payout-address" title="' + esc(a.address) + '">' + esc(a.address) + '</code>' + where;
+        }).join('<br>');
+      }
       return '<span class="payout-na">' + t('payouts.addr.minted') + '</span>';
     }
     return '<span class="payout-na">' + t('payouts.addr.unknown') + '</span>';

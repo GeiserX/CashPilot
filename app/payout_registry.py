@@ -107,6 +107,22 @@ def _address_view(
     ``configured_address`` is the collector's ``address`` saved in Settings, read
     only for ``address_source: collector`` (a pool tracked by payout address).
     """
+    if model == "minted":
+        by_address: dict[str, list[str]] = {}
+        for server in servers:
+            if not server.get("address_read"):
+                continue
+            found = server.get("addresses") or ([server["address"]] if server.get("address") else [])
+            for address in found:
+                by_address.setdefault(address, []).append(server["name"])
+        addresses = [{"address": a, "servers": sorted(names)} for a, names in sorted(by_address.items())]
+        return {
+            "address": addresses[0]["address"] if len(addresses) == 1 else None,
+            "addresses": addresses,
+            "address_missing": False,
+            "address_unchecked": None,
+        }
+
     if model != "external":
         return {"address": None, "addresses": [], "address_missing": False, "address_unchecked": None}
 
@@ -417,8 +433,14 @@ async def registry(read_addresses: Any = None) -> dict[str, Any]:
     readable = {
         svc["slug"]
         for svc in services
-        if (svc.get("payout") or {}).get("model") == "external"
-        and isinstance((svc.get("payout") or {}).get("address_read"), dict)
+        if (
+            (svc.get("payout") or {}).get("model") == "external"
+            and isinstance((svc.get("payout") or {}).get("address_read"), dict)
+        )
+        or (
+            (svc.get("payout") or {}).get("model") == "minted"
+            and isinstance((svc.get("payout") or {}).get("address_file"), dict)
+        )
     }
     read: dict[tuple[Any, str], list[str | None]] = {}
     if read_addresses is not None:
@@ -486,6 +508,16 @@ async def registry(read_addresses: Any = None) -> dict[str, Any]:
                     server["address_read"] = True
                     server["addresses"] = found
                     server["address"] = found[0] if found else None
+        elif payout.get("model") == "minted":
+            for server in servers:
+                if server["android"]:
+                    continue
+                if (server["worker_id"], slug) in read:
+                    found = sorted({a for a in read[(server["worker_id"], slug)] if a})
+                    if found:
+                        server["address_read"] = True
+                        server["addresses"] = found
+                        server["address"] = found[0]
         deployed = bool(servers) if workers is not None else slug in recorded_slugs and slug not in tracked_only
         row = entry(
             service,
