@@ -413,5 +413,10 @@ def test_the_setup_wizard_offers_every_catalog_category():
 
     html = (Path(__file__).resolve().parent.parent / "app" / "templates" / "setup.html").read_text()
     for category in catalog._CATEGORIES:
-        assert f'<input type="checkbox" value="{category}">' in html, category
-        assert f"t('setup.category.{category}')" in html, category
+        # Each checkbox is named by its visible label, so a screen reader reads it.
+        assert (
+            f'<input type="checkbox" value="{category}" aria-labelledby="setup-cat-{category}" '
+            f'aria-describedby="setup-cat-{category}-desc">'
+        ) in html, category
+        assert f"id=\"setup-cat-{category}\">{{{{ t('setup.category.{category}') }}}}" in html, category
+        assert f"id=\"setup-cat-{category}-desc\">{{{{ t('setup.category.{category}.desc') }}}}" in html, category
