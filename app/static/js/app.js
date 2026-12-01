@@ -7888,7 +7888,7 @@ const CP = (() => {
 
   function layoutCollectorsGrid(grid) {
     const cards = Array.from(grid.children);
-    if (window.matchMedia('(max-width: 768px)').matches) {
+    if (!window.matchMedia('(min-width: 769px)').matches) {
       grid.classList.remove('is-masonry');
       grid.style.removeProperty('height');
       cards.forEach(card => card.style.removeProperty('top'));
