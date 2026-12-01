@@ -6456,6 +6456,12 @@ const CP = (() => {
   // red button and false on Cancel, Escape, redraw, or another question opening.
   let _closeInlineConfirm = null;
   let _confirmIds = 0;
+  function layoutInlineConfirm(anchor) {
+    if (_collectorGridObserver) return;
+    const grid = anchor.closest('.collectors-grid');
+    if (grid) layoutCollectorsGrid(grid);
+  }
+
   function inlineConfirm(anchor, { title, text = '', ok }) {
     const opener = document.activeElement;
     if (_closeInlineConfirm) _closeInlineConfirm(false);
@@ -6484,6 +6490,7 @@ const CP = (() => {
         holder.appendChild(cell);
       }
       at.insertAdjacentElement('afterend', holder);
+      layoutInlineConfirm(at);
       const observer = new MutationObserver(() => {
         if (!holder.isConnected) done(false);
       });
@@ -6492,6 +6499,7 @@ const CP = (() => {
         observer.disconnect();
         _closeInlineConfirm = null;
         holder.remove();
+        layoutInlineConfirm(at);
         if (!answer && opener && opener.isConnected && typeof opener.focus === 'function') opener.focus();
         resolve(answer);
       };
