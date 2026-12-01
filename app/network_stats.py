@@ -106,7 +106,9 @@ async def bitcoin(*, client: httpx.AsyncClient | None = None) -> dict[str, Any]:
     if _backoff_until.get(base, 0) > _now():
         return {"state": UNREACHABLE, "detail": t("network_stats.backing_off_after_recent_failure")}
     owns_client = client is None
-    client = client or httpx.AsyncClient(timeout=TIMEOUT)
+    from app import http_client
+
+    client = client or httpx.AsyncClient(timeout=TIMEOUT, verify=http_client.default_ssl_context())
     try:
         difficulty, reward = await _read(base, client)
     except Exception as exc:  # noqa: BLE001 - every failure means no estimate

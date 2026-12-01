@@ -192,7 +192,9 @@ def _is_ip(value: str) -> bool:
 
 
 def _client() -> httpx.AsyncClient:
-    return httpx.AsyncClient(timeout=VERIFY_TIMEOUT_SECONDS)
+    from app import http_client
+
+    return httpx.AsyncClient(timeout=VERIFY_TIMEOUT_SECONDS, verify=http_client.default_ssl_context())
 
 
 async def verify(token: str | None, remote_ip: str | None) -> Result:

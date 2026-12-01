@@ -134,7 +134,9 @@ async def refresh(*, force: bool = False) -> str | None:
         return _latest_tag
 
     try:
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT) as client:
+        from app import http_client
+
+        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT, verify=http_client.default_ssl_context()) as client:
             response = await client.get(LATEST_URL, headers={"Accept": "application/vnd.github+json"})
             response.raise_for_status()
             tag = _parse_tag(response.json())
@@ -172,7 +174,9 @@ async def refresh_android(*, force: bool = False) -> str | None:
         return _android_tag
 
     try:
-        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT) as client:
+        from app import http_client
+
+        async with httpx.AsyncClient(timeout=_HTTP_TIMEOUT, verify=http_client.default_ssl_context()) as client:
             response = await client.get(ANDROID_LATEST_URL, headers={"Accept": "application/vnd.github+json"})
             response.raise_for_status()
             tag = _parse_tag(response.json())
