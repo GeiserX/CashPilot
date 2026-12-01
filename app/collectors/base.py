@@ -154,7 +154,7 @@ class BaseCollector(abc.ABC):
                 "timeout": 30,
                 "limits": http_client.COLLECTOR_LIMITS,
             }
-            if "verify" not in kwargs:
+            if "verify" not in kwargs and "cert" not in kwargs:
                 defaults["verify"] = http_client.default_ssl_context()
             defaults.update(kwargs)
             self._client = httpx.AsyncClient(**defaults)
