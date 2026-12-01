@@ -1,5 +1,5 @@
 ---
-source_hash: d38ea604d770
+source_hash: 12efae26d8fd
 ---
 # Xuất thu nhập để khai thuế { #income-export-for-taxes }
 
@@ -99,11 +99,11 @@ Nếu khoảng ngày không chứa tháng nào đã kết thúc, CashPilot từ 
 
 File tiền mặt có một hàng cho mỗi khoản thanh toán đã được xác nhận. Các khoản thanh toán thường ít hơn nhiều so với các lần đọc, nên cơ sở tiền mặt giữ số giao dịch ở mức thấp nhất. Hãy dùng nó nếu hồ sơ khai thuế của bạn cho phép.
 
-Nếu bạn tạo lại một khoản thanh toán đã nhập, hãy giữ hoặc khôi phục hàng gốc trong Koinly nếu ngày, giờ, loại coin, số tiền và giá trị quy đổi vẫn giữ nguyên. Nếu có trường nào thay đổi, hãy kiểm tra xem khoản thanh toán đã sửa có trong bản xuất mới hay không. Sau đó, xóa vĩnh viễn hàng cũ trong Koinly trước khi nhập hàng thay thế. Nếu chỉ thay đổi giá trị quy đổi, thao tác xóa thông thường vẫn có thể chặn việc nhập hàng thay thế.
+Nếu bạn tạo lại một khoản thanh toán đã nhập và hàng tương ứng trong Koinly đã bị xóa vĩnh viễn, hãy nhập lại khoản thanh toán từ bản xuất mới. Nếu hàng gốc vẫn còn, hãy so sánh toàn bộ hai hàng, gồm cả cột Description và Tag. Nếu hai hàng khớp, hãy giữ hoặc khôi phục hàng gốc. Nếu chúng khác nhau, hãy kiểm tra xem khoản thanh toán đã sửa có trong bản xuất mới hay không. Sau đó, xóa vĩnh viễn hàng cũ trong Koinly trước khi nhập hàng thay thế. Nếu chỉ thay đổi giá trị quy đổi, thao tác xóa thông thường vẫn có thể chặn việc nhập hàng thay thế.
 
 Mỗi file Koinly dùng một cơ sở kế toán. File theo cơ sở tiền mặt chứa các khoản thanh toán, còn file theo cơ sở dồn tích chứa thu nhập. Không nhập cả hai file vào cùng một tài khoản Koinly. Nếu nhiều nguồn đọc cùng một tài khoản của nhà cung cấp, hãy kiểm tra xem file theo cơ sở dồn tích có tính trùng thu nhập không.
 
-Trước khi nhập file theo cơ sở tiền mặt, hãy dùng mã dịch vụ trong cột Description để tìm các khoản thanh toán đến ví mà Koinly đã đồng bộ. Đối chiếu từng khoản thanh toán với khoản nạp đã đồng bộ tương ứng. Chỉ xóa những hàng khớp khỏi CSV và gắn thẻ cho các khoản nạp đó trong Koinly.
+Trước khi nhập file theo cơ sở tiền mặt, hãy dùng mã dịch vụ trong cột Description để tìm các khoản thanh toán đến ví mà Koinly đã đồng bộ. Đối chiếu từng khoản thanh toán với khoản nạp đã đồng bộ tương ứng. Chỉ xóa những hàng khớp khỏi CSV. Nếu trước đây bạn đã nhập một khoản thanh toán khớp vào Koinly, hãy xóa hàng CashPilot trùng lặp trong Koinly. Gắn thẻ cho các khoản nạp đã đồng bộ trong Koinly để mỗi khoản thanh toán được tính một lần.
 
 Koinly có thể từ chối tag trên một khoản nạp bằng tiền pháp định, chẳng hạn một khoản thanh toán USD vào PayPal. Khi đó Koinly không tính hàng đó là thu nhập. Hãy kiểm tra báo cáo thu nhập của Koinly, và lấy thu nhập bằng tiền pháp định từ file CSV của CashPilot nếu Koinly bỏ sót.
 

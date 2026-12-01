@@ -1,5 +1,5 @@
 ---
-source_hash: d38ea604d770
+source_hash: 12efae26d8fd
 ---
 # Esportazione dei redditi per le tasse { #income-export-for-taxes }
 
@@ -106,11 +106,11 @@ Se l'intervallo non contiene nessun mese concluso, CashPilot rifiuta l'esportazi
 
 Il file per cassa ha una riga per ogni pagamento confermato. I pagamenti di solito sono molto meno numerosi delle letture, quindi il criterio di cassa mantiene il numero di transazioni al minimo. Usalo se la tua dichiarazione lo consente.
 
-Se ricrei un pagamento già importato, conserva o ripristina la riga originale in Koinly se data, ora, valuta, importo e valutazione sono invariati. Se uno di questi campi cambia, verifica che il nuovo file includa il pagamento sostitutivo. Poi elimina definitivamente la vecchia riga da Koinly prima di importare quella nuova. L’eliminazione normale può bloccare l’importazione se cambia solo la valutazione.
+Se ricrei un pagamento che avevi già importato e la relativa riga in Koinly è stata eliminata definitivamente, importa di nuovo il pagamento dal nuovo file. Altrimenti, confronta tutte le colonne delle due righe, incluse Description e Tag. Se le righe coincidono, conserva o ripristina quella originale. Se sono diverse, verifica che il nuovo file includa il pagamento sostitutivo. Poi elimina definitivamente la vecchia riga da Koinly prima di importare quella nuova. L’eliminazione normale può bloccare l’importazione se cambia solo la valutazione.
 
 Ogni file Koinly usa un solo criterio contabile. Il file per cassa contiene i pagamenti e quello per competenza contiene i guadagni. Non importare entrambi i file nello stesso account Koinly. Se più fonti leggono lo stesso account del fornitore, controlla che il file per competenza non conteggi due volte gli stessi guadagni.
 
-Prima di importare il file per cassa, usa l’ID del servizio nella colonna Description per trovare i pagamenti ricevuti nei portafogli che Koinly sincronizza già. Abbina ogni pagamento al deposito sincronizzato corrispondente. Rimuovi dal CSV solo le righe abbinate e assegna un tag a quei depositi in Koinly.
+Prima di importare il file per cassa, usa l’ID del servizio nella colonna Description per trovare i pagamenti ricevuti nei portafogli che Koinly sincronizza già. Abbina ogni pagamento al deposito sincronizzato corrispondente. Rimuovi dal CSV solo le righe abbinate. Se hai già importato in Koinly un pagamento abbinato, elimina da Koinly la riga duplicata di CashPilot. Assegna un tag ai depositi sincronizzati in Koinly per contare ogni pagamento una sola volta.
 
 Koinly può rifiutare un tag su un deposito in valuta fiat, come un pagamento in USD su PayPal. In quel caso non conta quella riga come reddito. Controlla il report dei redditi di Koinly e prendi i redditi in valuta fiat dal CSV di CashPilot se Koinly li esclude.
 
