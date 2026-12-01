@@ -1950,3 +1950,24 @@ class TestAProxiedRedeployOverAnUnsettledAside:
         docker = _FakeDocker(old, leftover)
         _raw_deploy(client=docker.client, old=old)
         assert leftover.removed and docker.get("cashpilot-mysterium") is docker.created
+
+    def test_a_refused_explicit_create_never_removes_another_clients_container(self, markers):
+        # start_created asks for Docker's create and start as two calls, as
+        # on_created does. A create Docker refused made nothing: a stopped
+        # container that took the name meanwhile is another client's.
+        old = _running_old()
+        old.id = "old"
+        docker = _FakeDocker(old)
+        other = _running_old("cashpilot-mysterium", status="exited")
+        other.id = "other"
+
+        def refused(client, kwargs):
+            docker.add(other)  # another client took the free name
+            raise orchestrator.APIError("500 Server Error", explanation="create refused")
+
+        with (
+            patch.object(orchestrator, "_create_container_id", refused),
+            pytest.raises(Exception, match="create refused|not replaced|put back"),
+        ):
+            _raw_deploy(client=docker.client, old=old, start_created=lambda container: None)
+        assert not other.removed and docker.get("cashpilot-mysterium") is other

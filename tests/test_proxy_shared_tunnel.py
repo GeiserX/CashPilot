@@ -7732,8 +7732,13 @@ class TestReplacementReadiness:
         proxy_tunnel._start_down_tunnel(tunnel, "3", proxy_tunnel.earner_name("m1", 3))
         assert tunnel.status == "exited" and tunnel.starts == 1
 
-    @pytest.mark.parametrize("phase", ["renamed", "started-and-ready"])
+    @pytest.mark.parametrize("phase", ["renamed", "started-and-ready", "older-worker"])
     def test_a_reboot_starts_the_tunnel_of_a_recorded_copy_move(self, docker, phase):
+        # older-worker: a record with the three IDs and no phase, as a worker
+        # before phases wrote it at the renamed step.
+        legacy = phase == "older-worker"
+        if legacy:
+            phase = "renamed"
         _deploy_isolated()
         old = docker.named(OWN_TUNNEL)
         old.attrs["HostConfig"]["Dns"] = None
@@ -7752,6 +7757,8 @@ class TestReplacementReadiness:
         replacement = docker.named(OWN_TUNNEL)
         assert docker.named(name + "-moving") is original
         assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) == {f"{name}@{original.id}@{clone.id}@{phase}"}
+        if legacy:
+            proxy_tunnel._write_names(proxy_tunnel.MOVE_MARKER, {f"{name}@{original.id}@{clone.id}"})
 
         for container in docker.by_id.values():
             container.stop()
@@ -8695,3 +8702,100 @@ class TestCodeRabbitRoundFourteenFollowups:
             proxy_tunnel.start("honeygain", 3, None, None, unless_tripped=True)
         assert "cashpilot-honeygain-p3" in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
         assert docker.named("cashpilot-honeygain-p3").status != "running"
+
+
+class TestCodeRabbitRoundFifteenFollowups:
+    """Findings from the sixth review of 2026-12-01."""
+
+    @pytest.mark.parametrize("entry", ["heartbeat", "start"])
+    def test_a_tripped_staged_tunnel_keeps_its_trip_when_the_final_name_is_free(self, docker, entry):
+        # A worker exit left m1 and m3 in the staged tunnel and no tunnel under
+        # the final name; then the staged tunnel's watchdog tripped. Finishing
+        # the change starts it again, which clears its trip exit code: the trip
+        # is recorded on its copies first, and only their owners' Starts run them.
+        for slug in ("m1", "m2", "m3"):
+            _deploy(slug)
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        staged = TestReplacementReadiness._staged_tunnel(docker, old, final)
+        for slug in ("m1", "m2", "m3"):
+            _place_in_staged(docker.named(proxy_tunnel.earner_name(slug, 3)), staged)
+        old.remove()
+        staged.attrs["Created"] = "2020-01-01T00:00:00Z"
+        _tripped(staged)
+        if entry == "heartbeat":
+            for _ in range(3):
+                _heartbeat()
+        else:
+            proxy_tunnel.start("m2", 3, None, None)  # m2's owner's Start: m2 runs, the others stay held
+            assert docker.named("cashpilot-m2-p3").status == "running"
+        for slug in ("m1", "m3"):
+            name = proxy_tunnel.earner_name(slug, 3)
+            assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+            assert docker.named(name).status != "running"
+
+    def test_a_redeploy_aside_waits_while_its_copy_is_half_moved(self, docker):
+        # The copy's redeploy went through (Docker kept the old earner aside),
+        # then a worker exit stopped its move after the original went aside
+        # and before the clone took the name. The free name is the move's to
+        # finish, never the older aside's.
+        rounds = TestCodeRabbitRoundTwelveFollowups()
+        name = rounds.NAME
+        current, aside, _ = rounds._committed_redeploy_aside(docker)
+        real_rename = FakeContainer.rename
+
+        def rename(container, new_name):
+            if new_name == name and str(container.name) == name + proxy_tunnel.STAGED_SUFFIX:
+                raise _ReplacementInterrupted
+            return real_rename(container, new_name)
+
+        with patch.object(FakeContainer, "rename", rename), pytest.raises(_ReplacementInterrupted):
+            proxy_tunnel.start("bitping", 3, None, None)
+        clone = docker.named(name + proxy_tunnel.STAGED_SUFFIX)
+        assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is current
+        just_now = datetime.now(UTC).isoformat()
+        clone.attrs["Created"] = current.attrs["Created"] = just_now
+        _heartbeat()  # the move is too young for move recovery yet
+        assert docker.named(name + orchestrator.REPLACED_SUFFIX) is aside, "the older aside never takes the name"
+        assert aside.status != "running"
+        clone.attrs["Created"] = current.attrs["Created"] = "2020-01-01T00:00:00Z"
+        for _ in range(3):
+            _heartbeat()
+        assert docker.named(name) is clone
+
+    @pytest.mark.parametrize("pending", [True, False], ids=["pending", "control-settled"])
+    def test_the_empty_original_of_a_pending_promotion_is_kept(self, docker, pending):
+        # The empty-tunnel sweep never removes the tunnel a pending promotion
+        # names: it is what the promotion goes back to. The heartbeat settles
+        # promotions before it sweeps; this holds even when that did not run.
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        staged = TestReplacementReadiness._staged_tunnel(docker, old, final)
+        _place_in_staged(docker.named("cashpilot-m1-p3"), staged)
+        if pending:
+            proxy_tunnel._record_pair(proxy_tunnel.PROMOTION_MARKER, final, str(old.id), str(staged.id))
+        proxy_tunnel._drop_empty_shared(orchestrator._get_client(), old)
+        assert (old.id in docker.by_id) is pending
+
+    def test_a_start_with_settings_recovers_a_pending_promotion_before_reclaiming_a_retired_tunnel(self, docker):
+        # A worker exit left a recorded promotion with the old tunnel already
+        # under its backup name (the final name free) and m1 in the staged
+        # tunnel, beside an older retired tunnel that still holds m2. The
+        # promotion is settled first: the retired one never takes the name.
+        _deploy("m1")
+        _deploy("m2")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        staged = TestReplacementReadiness._staged_tunnel(docker, old, final)
+        staged.start()
+        _place_in_staged(docker.named("cashpilot-m1-p3"), staged)
+        retired = docker.create(name=final + proxy_tunnel.RETIRED_SUFFIX, image=IMAGE, labels=dict(old.labels))
+        retired.files = dict(old.files)
+        _place_in_staged(docker.named("cashpilot-m2-p3"), retired)
+        proxy_tunnel._record_pair(proxy_tunnel.PROMOTION_MARKER, final, str(old.id), str(staged.id))
+        old.rename(proxy_tunnel._replacement_backup_name(final, old))
+        proxy_tunnel.start("m1", 3, _socks(), None)
+        assert docker.named(final) is staged
+        assert not proxy_tunnel._read_names(proxy_tunnel.PROMOTION_MARKER)
+        assert docker.named("cashpilot-m1-p3").status == "running"

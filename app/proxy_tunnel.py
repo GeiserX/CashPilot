@@ -2559,9 +2559,14 @@ def _finish_staged(
     _require_no_moves(client, staged, current)
     members = _members(client, current) if current is not None else []
     _check_move_targets(client, members, target)
-    if current is not None and tripped(client, staged):
-        _hold_others(client, staged, None)
-        return _undo_staged(client, staged, current, f"The new tunnel of {final} tripped its watchdog")
+    if tripped(client, staged):
+        if current is not None:
+            _hold_others(client, staged, None)
+            return _undo_staged(client, staged, current, f"The new tunnel of {final} tripped its watchdog")
+        # Nothing to go back to: it starts and proves its exit below, which
+        # clears its trip exit code. The trip is recorded on its copies first,
+        # so only their owners' Starts run them (``chosen`` is one).
+        _hold_others(client, staged, chosen)
     if _replaced_before_use(staged):
         raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_runs_worker_s", name=staged.name, final=final))
     run = getattr(staged, "status", "") == "running"
@@ -3100,6 +3105,11 @@ def _settle_replaced(client: Any, aside: Any, *, expected: str | None = None) ->
     name = aside_name.removesuffix(orchestrator.REPLACED_SUFFIX)
     if name == aside_name or not _is_aside_of(aside, name):
         return None
+    if any(_get(client, name + suffix) is not None for suffix in (STAGED_SUFFIX, MOVING_SUFFIX)):
+        # The copy is half moved (a free name is the move's to finish, never
+        # this older aside's): recover_moves settles the move first, as a
+        # deploy waits for it (_require_settled_move).
+        return None
     current = orchestrator.deploy_target(client, name)
     orchestrator.require_deploy_target(expected, current)
     if current is None:
@@ -3474,6 +3484,9 @@ def _start(
         else:
             key = slug + ISOLATED_SUFFIX if isolated else None
         final = shared_tunnel_name(proxy_id, key)
+        # A recorded promotion first, as _ensure_tunnel does: the reclaim
+        # would give the final name to a third tunnel the record cannot name.
+        _recover_tunnel_promotion(client, proxy_id, key, final)
         _reclaim_retired(client, proxy_id, key, final)
         retired = _get(client, final + RETIRED_SUFFIX)
         held_in = _get(client, name)
@@ -4025,7 +4038,12 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         if not _is_tunnel(tunnel):
             raise RecoveryConflict(t("err.proxy_tunnel.not_started_not_tunnel_proved", name=name))
         # Docker may have given the clone its name before we could record the rename.
-        if holder.id == clone_id and phase in ("created", "renamed", "started-and-ready") and tunnel.status == "exited":
+        # An empty phase is an older worker's record: its IDs alone, as below.
+        if (
+            holder.id == clone_id
+            and phase in ("", "created", "renamed", "started-and-ready")
+            and tunnel.status == "exited"
+        ):
             return tunnel, clone_id
         holder.reload()
         if phase != "started-and-ready" or holder.status != "running" or earner_action(holder, tunnel, True):
@@ -4137,6 +4155,8 @@ def _drop_empty_shared(client: Any, tunnel: Any) -> None:
             _remove_original(client, current, replacement)
         else:
             if str(current.name) == final:
+                if _promotion_pending(final):
+                    return  # what a pending promotion goes back to (_recover_tunnel_promotion)
                 # A copy move can roll back to a backup after the final name
                 # has changed hands. Keep its destination for the next try.
                 backups = client.containers.list(

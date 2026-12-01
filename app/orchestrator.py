@@ -2070,7 +2070,8 @@ def deploy_raw(
             stopped_before,
             held_before=held_before,
             created=created if created is not None or created_id is None else SimpleNamespace(id=created_id),
-            create_only=not start or conflict or on_created is not None,
+            # An explicit create (as chosen above) that raised made nothing of ours.
+            create_only=not start or conflict or on_created is not None or start_created is not None,
             gated=gated,
             joined=joined,
             outcome=undo,
