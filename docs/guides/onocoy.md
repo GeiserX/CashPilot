@@ -65,8 +65,9 @@ onocoy has validated the stream and you have registered it:
    the validation status.
 3. After validation, open the **NTRIP Credentials** tab and click **Register**
    to link the stream to your wallet.
-4. Rewards arrive in ONO with a one-day delay. Claim them with **Claim Rewards**
-   in your NTRIP server list.
+4. Rewards arrive in ONO with a one-day delay. Keep a small amount of SOL in
+   the connected wallet: onocoy needs it before you can claim. Then claim with
+   **Claim Rewards** in your NTRIP server list.
 
 ## Docker Configuration
 

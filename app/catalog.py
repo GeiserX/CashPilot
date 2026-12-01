@@ -340,7 +340,10 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
         if not isinstance(campaign_ends, str):
             errors.append(f"{path.name}: campaign_ends must be an ISO date string YYYY-MM-DD")
         else:
+            # fromisoformat also takes "20270102" and week dates; the shape comes first.
             try:
+                if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", campaign_ends):
+                    raise ValueError
                 date.fromisoformat(campaign_ends)
             except ValueError:
                 errors.append(f"{path.name}: campaign_ends {campaign_ends!r} is not a valid YYYY-MM-DD date")

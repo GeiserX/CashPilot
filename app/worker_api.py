@@ -2247,11 +2247,13 @@ def _validate_deploy_spec(spec: DeploySpec, slug: str | None = None) -> None:
                 status_code=403,
                 detail=t("worker.blocked_devices", blocked_devices=", ".join(sorted(blocked_devices))),
             )
-        if (
-            spec.instance > 1
-            and allow_serial
-            and any(_SERIAL_DEVICE_RE.fullmatch(str(d).split(":")[0]) for d in spec.devices)
-        ):
+        serial = sorted(str(d) for d in spec.devices if _SERIAL_DEVICE_RE.fullmatch(str(d).split(":")[0]))
+        if len(serial) > 1:
+            # The service reads one receiver; the deploy maps the one chosen.
+            raise HTTPException(
+                status_code=403, detail=t("worker.blocked_devices", blocked_devices=", ".join(serial[1:]))
+            )
+        if spec.instance > 1 and serial:
             # One receiver: a second copy would take part of its byte stream.
             # The UI stops at one copy first; this is the backstop.
             raise HTTPException(
