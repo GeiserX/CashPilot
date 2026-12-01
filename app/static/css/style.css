@@ -1086,21 +1086,24 @@ img { max-width: 100%; }
   margin-left: 8px;
 }
 
-.collectors-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; align-items: start; }
-.collectors-col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.collectors-col .collector-section { margin-bottom: 0; }
+.collectors-grid { display: grid; grid-template-columns: 1fr; gap: 4px; align-items: start; }
 .collectors-grid .collector-section {
   min-width: 0;
+  margin-bottom: 0;
   overflow: hidden;
 }
 .collectors-grid .collector-section .form-input {
   min-width: 0;
 }
-@media (max-width: 768px) {
-  .collectors-grid {
-    grid-template-columns: 1fr;
+@media (min-width: 769px) {
+  .collectors-grid.is-masonry { display: block; position: relative; }
+  .collectors-grid.is-masonry > .collector-section {
+    position: absolute;
+    top: 0;
+    width: calc((100% - 4px) / 2);
   }
-  .collectors-col { display: contents; }
+  .collectors-grid.is-masonry > .collector-section:nth-child(odd) { inset-inline-start: 0; }
+  .collectors-grid.is-masonry > .collector-section:nth-child(even) { inset-inline-start: calc(50% + 2px); }
 }
 
 /* Payouts awaiting an answer (dashboard).
