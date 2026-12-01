@@ -68,6 +68,19 @@ class TestCheckUrlConfirmsWithGet:
         with self._client(404, 404) as client:
             assert liveness.check_url(client, "https://p.example/gone")[0] == liveness.DEAD
 
+    def test_a_get_that_times_out_keeps_the_head_404(self):
+        # A failed confirmation must not turn a broken link inconclusive, or
+        # the weekly rollup could close its issue without a live answer.
+        import httpx
+
+        def handler(request):
+            if request.method == "GET":
+                raise httpx.ReadTimeout("slow", request=request)
+            return httpx.Response(404, request=request)
+
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            assert liveness.check_url(client, "https://p.example/gone") == (liveness.DEAD, "HTTP 404")
+
     def test_head_200_is_not_asked_again(self):
         import httpx
 
