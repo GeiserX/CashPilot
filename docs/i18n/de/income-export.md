@@ -1,5 +1,5 @@
 ---
-source_hash: cf77aa2d2ca9
+source_hash: d38ea604d770
 ---
 # Einnahmen-Export für die Steuer { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ CashPilot löscht Einnahmen-Messwerte 400 Tage nach ihrer Aufzeichnung. Es behä
 
 ## Die jährliche Erinnerung { #the-yearly-reminder }
 
-Vom 1. Dezember bis zum 31. Januar erinnert CashPilot Eigentümer daran, den Export herunterzuladen. Die Erinnerung erscheint in der Glocke des Dashboards, mit einem Link zum Export und zu dieser Seite. Deine Benachrichtigungskanäle erhalten sie einmal im Dezember und einmal im Januar, wie andere Erinnerungen zwischen 09:00 und 21:00. Sie erscheint nur, wenn die Installation in diesem Jahr Einnahmen hat: einen Messwert über null oder eine bestätigte Auszahlung.
+Vom 1. Dezember bis zum 31. Januar erinnert CashPilot Eigentümer daran, den Export herunterzuladen. Die Erinnerung erscheint in der Glocke des Dashboards mit einem Link zum Export und zu dieser Seite. Deine Benachrichtigungskanäle erhalten die Erinnerung einmal im Dezember und einmal im Januar, außerhalb der unter **Einstellungen** > **Benachrichtigungen** eingestellten Ruhezeit. Standardmäßig gilt die Ruhezeit von 21:00 bis 09:00 Uhr. Die Erinnerung erscheint nur, wenn CashPilot für das betreffende Jahr einen Messwert über null oder eine bestätigte Auszahlung erfasst hat.
 
 - **Im Dezember** weist sie darauf hin, dass das Jahr bald endet. Die meisten Länder besteuern das Kalenderjahr, darunter Spanien.
 - **Im Januar** ist das Jahr vollständig. Es ist auch der letzte Monat, in dem das ganze Jahr noch vorhanden ist: Messwerte werden nach 400 Tagen gelöscht, daher verschwinden die ersten Tage des Jahres ab Anfang Februar. Die Steuererklärung folgt oft später, in Spanien zum Beispiel von April bis Juni. Lade das Jahr also im Januar herunter und bewahre die Datei auf.
@@ -99,9 +99,11 @@ Enthält der Zeitraum keinen abgeschlossenen Monat, verweigert CashPilot den Exp
 
 Die Datei nach Zuflussprinzip hat eine Zeile für jede bestätigte Auszahlung. Auszahlungen sind meist weit seltener als Messwerte, daher hält das Zuflussprinzip die Zahl der Transaktionen am niedrigsten. Verwende es, wenn deine Steuererklärung es zulässt.
 
-Wenn du eine Auszahlung löschst, die du bereits importiert hast, und sie dann erneut hinzufügst, behalte die ursprüngliche Zeile in Koinly oder stelle sie wieder her, wenn Datum, Uhrzeit, Coin und Betrag unverändert sind. Lösche die alte Zeile nur, wenn der Ersatz eine andere Uhrzeit oder einen anderen Wert hat, damit Koinly nicht beide behält oder einen identischen Ersatz als Duplikat überspringt.
+Wenn du eine bereits importierte Auszahlung neu anlegst, behalte die ursprüngliche Zeile in Koinly oder stelle sie wieder her, sofern Datum, Uhrzeit, Währung, Betrag und Bewertung unverändert sind. Wenn sich eines dieser Felder ändert, prüfe, ob der neue Export den Ersatz enthält. Lösche dann die alte Zeile in Koinly endgültig, bevor du den Ersatz importierst. Bei einer reinen Bewertungsänderung kann einfaches Löschen den erneuten Import blockieren.
 
-Jede Koinly-Datei enthält nur eine Grundlage, daher kann ein einzelner Import dasselbe Geld nicht doppelt zählen. Importiere nicht beide Dateien in dasselbe Koinly-Konto. Wenn Koinly die Wallet, die eine Auszahlung empfängt, bereits synchronisiert, lass die Datei nach Zuflussprinzip für diesen Dienst weg: Koinly hat die Einzahlung bereits. Versieh stattdessen diese Einzahlung in Koinly mit einem Tag.
+Jede Koinly-Datei verwendet nur eine Abrechnungsgrundlage. Die Datei nach Zuflussprinzip enthält Auszahlungen, die Datei nach Entstehungsprinzip enthält Erträge. Importiere die beiden Dateien nicht in dasselbe Koinly-Konto. Wenn mehrere Quellen dasselbe Anbieterkonto auslesen, prüfe in der Datei nach Entstehungsprinzip, ob Erträge doppelt erfasst sind.
+
+Suche vor dem Import der Datei nach Zuflussprinzip anhand der Dienst-ID in der Spalte Description nach Auszahlungen an Wallets, die Koinly bereits synchronisiert. Ordne jede Auszahlung der synchronisierten Einzahlung zu. Entferne nur die zugeordneten Zeilen aus der CSV und versehe diese Einzahlungen in Koinly mit einem Tag.
 
 Koinly lehnt bei einer Fiat-Einzahlung, etwa einer USD-Auszahlung an PayPal, möglicherweise ein Tag ab. Dann zählt es diese Zeile nicht als Einnahmen. Prüfe den Einnahmenbericht von Koinly, und übernimm Fiat-Einnahmen aus der CashPilot-CSV, wenn Koinly sie weglässt.
 

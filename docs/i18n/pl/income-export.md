@@ -1,5 +1,5 @@
 ---
-source_hash: cf77aa2d2ca9
+source_hash: d38ea604d770
 ---
 # Eksport dochodów do celów podatkowych { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ CashPilot usuwa odczyty zarobków 400 dni po ich zapisaniu. Zachowuje ostatni st
 
 ## Coroczne przypomnienie { #the-yearly-reminder }
 
-Od 1 grudnia do 31 stycznia CashPilot przypomina właścicielom o pobraniu eksportu. Przypomnienie pojawia się pod dzwonkiem w panelu, z linkiem do eksportu i do tej strony. Twoje kanały powiadomień otrzymują je raz w grudniu i raz w styczniu, między 09:00 a 21:00, tak jak inne przypomnienia. Pojawia się tylko wtedy, gdy instalacja ma w danym roku dochód: odczyt powyżej zera lub potwierdzoną wypłatę.
+Od 1 grudnia do 31 stycznia CashPilot przypomina właścicielom o pobraniu eksportu. Przypomnienie pojawia się pod ikoną dzwonka na panelu, z linkami do eksportu i tej strony. Kanały powiadomień otrzymują je raz w grudniu i raz w styczniu, poza godzinami ciszy ustawionymi w **Ustawienia** > **Powiadomienia**. Domyślne godziny ciszy to od 21:00 do 09:00. Przypomnienie pojawia się tylko wtedy, gdy w danym roku CashPilot ma odczyt większy od zera lub potwierdzoną wypłatę.
 
 - **W grudniu** informuje, że rok dobiega końca. Większość krajów opodatkowuje rok kalendarzowy, w tym Hiszpania.
 - **W styczniu** rok jest kompletny. To także ostatni miesiąc, w którym cały rok jest jeszcze dostępny: odczyty są usuwane po 400 dniach, więc pierwsze dni roku zaczynają znikać na początku lutego. Zeznanie składa się często później, na przykład w Hiszpanii od kwietnia do czerwca, więc pobierz rok w styczniu i zachowaj plik.
@@ -99,9 +99,11 @@ Jeśli zakres nie zawiera żadnego zakończonego miesiąca, CashPilot odmawia ek
 
 Plik kasowy ma jeden wiersz na każdą potwierdzoną wypłatę. Wypłat jest zwykle znacznie mniej niż odczytów, więc metoda kasowa daje najmniejszą liczbę transakcji. Używaj jej, jeśli pozwala na to twoje zeznanie.
 
-Jeśli usuniesz wypłatę, którą już zaimportowałeś, a potem dodasz ją ponownie, zachowaj lub przywróć oryginalny wiersz w Koinly, jeśli jego data, godzina, coin i kwota się nie zmieniły. Usuń stary wiersz tylko wtedy, gdy zamiennik ma inną godzinę lub wartość, aby Koinly nie zachował obu ani nie pominął identycznego zamiennika jako duplikatu.
+Jeśli ponownie dodajesz zaimportowaną wcześniej wypłatę, zachowaj lub przywróć oryginalny wiersz w Koinly, jeśli data, godzina, waluta, kwota i wycena się nie zmieniły. Jeśli zmieniło się któreś z tych pól, upewnij się, że poprawiona wypłata znajduje się w nowym eksporcie. Przed jej zaimportowaniem trwale usuń stary wiersz z Koinly. Zwykłe usunięcie może zablokować import, gdy zmieniła się tylko wycena.
 
-Każdy plik Koinly zawiera tylko jedną metodę, więc jeden import nie może policzyć tych samych pieniędzy dwa razy. Nie importuj obu plików do tego samego konta Koinly. Jeśli Koinly już synchronizuje portfel, na który trafia wypłata, pomiń plik kasowy dla tej usługi: Koinly ma już tę wpłatę. Zamiast tego otaguj tę wpłatę w Koinly.
+Każdy plik Koinly korzysta z jednej metody księgowania. Plik dla metody kasowej zawiera wypłaty, a plik dla metody memoriałowej zawiera przychody. Nie importuj obu plików na to samo konto Koinly. Jeśli kilka źródeł odczytuje to samo konto u dostawcy, sprawdź, czy plik dla metody memoriałowej nie zlicza dwukrotnie tych samych przychodów.
+
+Przed importem pliku dla metody kasowej użyj identyfikatora usługi w kolumnie Description, aby znaleźć wypłaty do portfeli, które Koinly już synchronizuje. Dopasuj każdą wypłatę do zsynchronizowanej wpłaty. Usuń z pliku CSV tylko pasujące wiersze i oznacz te wpłaty w Koinly odpowiednimi tagami.
 
 Koinly może odrzucić tag przy wpłacie fiat, takiej jak wypłata w USD na PayPal. Wtedy nie liczy tego wiersza jako dochodu. Sprawdź raport dochodów w Koinly i weź dochód fiat z CashPilot CSV, jeśli Koinly go pomija.
 

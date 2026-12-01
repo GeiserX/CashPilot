@@ -1,5 +1,5 @@
 ---
-source_hash: 97a67e7252c3
+source_hash: 6846d4583c66
 ---
 # Bekleyen para: kazancınızı kaybetmeden önce hatırlatmalar { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -66,8 +66,7 @@ Zil simgesi iki tür hatırlatma gösterir:
 - **Son tarihler.** Grass talebi gibi sabit tarihli bir katalog kuralı, ilk uyarısından tarih
   geçene kadar görünür. Panoyu görebilen herkes onu görür. Oradaki **Done** (Tamamlandı),
   Money waiting (Bekleyen para) içindeki **Done** (Tamamlandı) ile aynıdır: hatırlatmayı hane
-  halkı için gizler. Money waiting (Bekleyen para) içindeki Snooze (Ertele) ve **Not for me**
-  (Bana göre değil) onu zil simgesinde de gizler.
+  halkı için gizler. Money waiting (Bekleyen para) içindeki Snooze (Ertele) ve **Mute** (Sessize al) onu zil simgesinde de gizler.
 - **Gelir dışa aktarımınız.** Yalnızca sahipler görür, çünkü dışa aktarımı yalnızca sahipler
   indirebilir. **Dismiss** (Kapat) onu bir sonraki pencereye kadar gizler.
 
@@ -140,8 +139,8 @@ görünür.
   (Ayarlar) > **Notifications** (Bildirimler) içinde değiştirmediğiniz sürece 21:00 ile 09:00
   arasıdır ([her seçeneğin ne yaptığı](configuration.md#notifications)). CashPilot, **Settings**
   (Ayarlar) içindeki ilk sahibin saat dilimini, sonra konteynerin `TZ` değerini, sonra UTC'yi
-  kullanır. Sessiz saatlerde ulaşılan bir uyarı, bunlar sona erdikten sonraki ilk kontrolde
-  gönderilir.
+  kullanır.
+  CashPilot, sessiz saatlerden sonraki ilk kontrolde hatırlatma hâlâ etkinse geçerli uyarıyı gönderir. Sessiz saatler sabit bir son tarih geçtikten sonra biterse CashPilot bekleyen bildirimi göndermeden hatırlatmayı kaldırır.
 - Aynı anda 3'ten fazla anlık bildirim gerektiğinde bunun yerine tek bir özet alırsınız. Bu,
   minimumunun üzerindeki her bakiyenin birlikte ortaya çıktığı yükseltme gününde olur.
 - Bir anlık bildirim hizmeti, ne yapılacağını, neyi kaybedeceğinizi, tarihi ve sağlayıcının

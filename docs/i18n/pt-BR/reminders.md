@@ -1,5 +1,5 @@
 ---
-source_hash: 97a67e7252c3
+source_hash: 6846d4583c66
 ---
 # Dinheiro à espera: lembretes antes de você perder ganhos { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -66,7 +66,7 @@ O sino mostra dois tipos de lembrete:
 - **Prazos.** Uma regra do catálogo com data fixa, como o resgate da Grass,
   aparece desde o primeiro aviso até a data passar. Todos que podem ver o
   painel a veem. **Done** (Concluído) ali é o mesmo que **Done** (Concluído) em Money waiting (Dinheiro à espera):
-  oculta o lembrete para a casa toda. Snooze (Adiar) e **Not for me** (Não é para mim) em Money
+  oculta o lembrete para a casa toda. Snooze (Adiar) e **Mute** (Silenciar) em Money
   waiting (Dinheiro à espera) também o ocultam no sino.
 - **A sua exportação de renda.** Só para proprietários, porque só os proprietários podem baixar a
   exportação. **Dismiss** (Dispensar) oculta o lembrete até a próxima janela.
@@ -141,8 +141,8 @@ lugar onde eles aparecem.
 - Os pushes esperam o fim do horário de silêncio, que vai das 21:00 às 09:00, a menos que
   você o altere em **Settings** (Configurações) > **Notifications** (Notificações)
   ([o que cada opção faz](configuration.md#notifications)). O CashPilot usa o fuso horário do
-  primeiro proprietário em **Settings** (Configurações), depois o `TZ` do contêiner, depois UTC. Um
-  aviso que vence durante o horário de silêncio sai na primeira verificação depois que ele termina.
+  primeiro proprietário em **Settings** (Configurações), depois o `TZ` do contêiner, depois UTC.
+  Na primeira verificação após o horário de silêncio, o CashPilot envia o aviso atual se o lembrete ainda estiver ativo. Se o horário de silêncio acabar depois que um prazo com data fixa passar, o CashPilot remove o lembrete sem enviar a notificação pendente.
 - Quando mais de 3 pushes vencem ao mesmo tempo, você recebe um único resumo. Isso
   acontece no dia em que você atualiza, quando todos os saldos acima do mínimo aparecem
   juntos.

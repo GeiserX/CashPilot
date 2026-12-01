@@ -1,5 +1,5 @@
 ---
-source_hash: 97a67e7252c3
+source_hash: 6846d4583c66
 ---
 # Soldi in attesa: promemoria prima di perdere guadagni { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -66,7 +66,7 @@ La campanella mostra due tipi di promemoria:
 - **Scadenze.** Una regola del catalogo con una data fissa, come la riscossione di Grass,
   compare dal suo primo avviso finché la data non è passata. La vede chiunque possa vedere la
   dashboard. **Done** (Fatto) lì equivale a **Done** (Fatto) in Money waiting:
-  nasconde il promemoria per tutta la famiglia. Snooze e **Not for me** (Non fa per me) in Money
+  nasconde il promemoria per tutta la famiglia. Snooze e **Mute** (Silenzia) in Money
   waiting lo nascondono anche nella campanella.
 - **Il tuo export dei redditi.** Solo per i proprietari, perché solo i proprietari possono scaricare
   l'export. **Dismiss** (Ignora) lo nasconde fino alla finestra successiva.
@@ -141,8 +141,8 @@ posto in cui compaiono.
 - Le notifiche push aspettano la fine delle ore di silenzio, che vanno dalle 21:00 alle 09:00 a meno che
   tu non le cambi in **Settings** (Impostazioni) > **Notifications** (Notifiche)
   ([cosa fa ogni scelta](configuration.md#notifications)). CashPilot usa il fuso orario del primo
-  proprietario dalle impostazioni, poi il `TZ` del container, poi UTC. Un avviso
-  raggiunto durante le ore di silenzio parte al primo controllo dopo la loro fine.
+  proprietario dalle impostazioni, poi il `TZ` del container, poi UTC.
+  Al primo controllo dopo le ore di silenzio, CashPilot invia l’avviso corrente se il promemoria è ancora attivo. Se le ore di silenzio terminano dopo la data di una scadenza fissa, CashPilot rimuove il promemoria senza inviare la notifica in sospeso.
 - Quando più di 3 notifiche push sono dovute nello stesso momento, ricevi invece un solo riepilogo. Questo
   succede il giorno in cui aggiorni, quando ogni saldo oltre il suo minimo compare
   tutto insieme.

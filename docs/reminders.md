@@ -64,7 +64,7 @@ The bell shows two kinds of reminder:
 - **Deadlines.** A catalog rule with a fixed date, such as the Grass claim,
   shows from its first warning until the date passes. Everyone who can see the
   dashboard sees it. **Done** there is the same as **Done** in Money waiting:
-  it hides the reminder for the household. Snooze and **Not for me** in Money
+  it hides the reminder for the household. **Snooze** and **Mute** in Money
   waiting hide it in the bell too.
 - **Your income export.** Owners only, because only owners can download the
   export. **Dismiss** hides it until the next window.
@@ -139,8 +139,10 @@ place they show.
 - Pushes wait for the end of quiet hours, which run from 21:00 to 09:00 unless
   you change them in **Settings** > **Notifications**
   ([what each choice does](configuration.md#notifications)). CashPilot uses the
-  first owner's timezone from Settings, then the container's `TZ`, then UTC. A
-  warning reached in quiet hours goes out at the first check after they end.
+  first owner's timezone from Settings, then the container's `TZ`, then UTC.
+  At the first check after quiet hours, CashPilot sends the current warning if
+  the reminder is still active. If quiet hours last past a fixed deadline's
+  date, CashPilot drops the reminder without sending the waiting push.
 - When more than 3 pushes are due at once, you get one summary instead. This
   happens on the day you upgrade, when every balance over its minimum shows up
   together.

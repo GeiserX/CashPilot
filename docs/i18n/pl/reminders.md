@@ -1,5 +1,5 @@
 ---
-source_hash: 97a67e7252c3
+source_hash: 6846d4583c66
 ---
 # Czekające pieniądze: przypomnienia, zanim stracisz zarobki { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -66,7 +66,7 @@ Dzwonek pokazuje dwa rodzaje przypomnień:
 - **Terminy.** Zasada z katalogu ze stałą datą, taka jak odbiór w Grass,
   jest widoczna od pierwszego ostrzeżenia, dopóki data nie minie. Widzi ją każdy, kto może oglądać
   panel. **Done** (Zrobione) tam działa tak samo jak **Done** (Zrobione) w Money waiting (Czekające pieniądze):
-  ukrywa przypomnienie dla całego gospodarstwa domowego. Snooze (Odłóż) i **Not for me** (Nie dla mnie) w Money
+  ukrywa przypomnienie dla całego gospodarstwa domowego. Snooze (Odłóż) i **Mute** (Wycisz) w Money
   waiting (Czekające pieniądze) ukrywają je też w dzwonku.
 - **Twój eksport dochodów.** Tylko dla właścicieli, ponieważ tylko właściciele mogą pobrać
   eksport. **Dismiss** (Odrzuć) ukrywa je do następnego okna.
@@ -141,8 +141,8 @@ miejscem, w którym się pojawiają.
 - Pushe czekają na koniec godzin ciszy, które trwają od 21:00 do 09:00, chyba że
   zmienisz je w **Settings** (Ustawienia) > **Notifications** (Powiadomienia)
   ([co robi każda opcja](configuration.md#notifications)). CashPilot używa strefy czasowej
-  pierwszego właściciela z **Settings** (Ustawienia), potem `TZ` kontenera, potem UTC. Ostrzeżenie,
-  którego termin przypadł w godzinach ciszy, wychodzi przy pierwszym sprawdzeniu po ich zakończeniu.
+  pierwszego właściciela z **Settings** (Ustawienia), potem `TZ` kontenera, potem UTC.
+  Podczas pierwszego sprawdzenia po zakończeniu godzin ciszy CashPilot wysyła aktualne ostrzeżenie, jeśli przypomnienie jest nadal aktywne. Jeśli godziny ciszy kończą się po upływie terminu o ustalonej dacie, CashPilot usuwa przypomnienie bez wysłania oczekującego powiadomienia push.
 - Gdy naraz należy się więcej niż 3 pushe, dostajesz zamiast nich jedno podsumowanie. Dzieje się
   tak w dniu aktualizacji, gdy wszystkie salda powyżej minimum pojawiają się
   jednocześnie.

@@ -1,5 +1,5 @@
 ---
-source_hash: 97a67e7252c3
+source_hash: 6846d4583c66
 ---
 # Geld dat wacht: herinneringen voordat je inkomsten verliest { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -66,7 +66,7 @@ De bel toont twee soorten herinneringen:
 - **Deadlines.** Een regel uit de catalogus met een vaste datum, zoals de claim van Grass,
   verschijnt vanaf de eerste waarschuwing tot de datum verstreken is. Iedereen die het
   dashboard kan zien, ziet hem. **Done** (Klaar) daar is hetzelfde als **Done** (Klaar) in Money waiting:
-  het verbergt de herinnering voor het huishouden. Snooze (Uitstellen) en **Not for me** (Niet voor mij) in Money
+  het verbergt de herinnering voor het huishouden. Snooze (Uitstellen) en **Mute** (Dempen) in Money
   waiting verbergen hem ook in de bel.
 - **Je export van inkomsten.** Alleen voor eigenaren, omdat alleen eigenaren de
   export kunnen downloaden. **Dismiss** (Negeren) verbergt hem tot de volgende periode.
@@ -141,8 +141,8 @@ plek waar ze verschijnen.
 - Pushberichten wachten tot het einde van de stille uren, die lopen van 21:00 tot 09:00 tenzij
   je ze wijzigt in **Settings** (Instellingen) > **Notifications** (Meldingen)
   ([wat elke keuze doet](configuration.md#notifications)). CashPilot gebruikt de tijdzone van de eerste eigenaar
-  uit **Settings** (Instellingen), daarna de `TZ` van de container, daarna UTC. Een waarschuwing
-  die tijdens de stille uren wordt bereikt, gaat uit bij de eerste controle nadat ze voorbij zijn.
+  uit **Settings** (Instellingen), daarna de `TZ` van de container, daarna UTC.
+  Bij de eerste controle na de stille uren verstuurt CashPilot de actuele waarschuwing als de herinnering nog actief is. Als de stille uren pas na een vaste deadline eindigen, verwijdert CashPilot de herinnering zonder het uitgestelde pushbericht te versturen.
 - Zijn er meer dan 3 pushberichten tegelijk aan de beurt, dan krijg je in plaats daarvan één samenvatting. Dit
   gebeurt op de dag dat je bijwerkt, wanneer elk saldo boven zijn minimum
   tegelijk verschijnt.

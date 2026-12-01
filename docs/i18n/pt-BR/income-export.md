@@ -1,5 +1,5 @@
 ---
-source_hash: cf77aa2d2ca9
+source_hash: d38ea604d770
 ---
 # Exportação de renda para impostos { #income-export-for-taxes }
 
@@ -17,11 +17,7 @@ O CashPilot apaga as leituras de ganhos 400 dias depois de registrá-las. Ele ma
 
 ## O lembrete anual { #the-yearly-reminder }
 
-De 1º de dezembro a 31 de janeiro, o CashPilot lembra os proprietários de baixar a
-exportação. Ele aparece no sino do painel, com um link para a exportação e para esta
-página. Seus canais de notificação o recebem uma vez em dezembro e uma vez em janeiro,
-entre 09:00 e 21:00, como os outros lembretes. Ele só aparece quando a
-instalação tem renda naquele ano: uma leitura acima de zero ou um pagamento confirmado.
+De 1º de dezembro a 31 de janeiro, o CashPilot lembra os proprietários de baixar a exportação. O lembrete aparece no sino do painel, com links para a exportação e para esta página. Seus canais de notificação o recebem uma vez em dezembro e outra em janeiro, fora do horário de silêncio definido em **Configurações** > **Notificações**. Por padrão, o horário de silêncio vai das 21:00 às 09:00. O lembrete só aparece se o CashPilot tiver uma leitura acima de zero ou um pagamento confirmado para aquele ano.
 
 - **Em dezembro** ele diz que o ano está prestes a fechar. A maioria dos países tributa o
   ano-calendário, entre eles a Espanha.
@@ -109,9 +105,11 @@ Se o intervalo não contém nenhum mês encerrado, o CashPilot recusa a exporta�
 
 O arquivo de caixa tem uma linha para cada pagamento confirmado. Os pagamentos costumam ser bem menos numerosos que as leituras, então o regime de caixa mantém o número de transações o mais baixo possível. Use-o se a sua declaração permitir.
 
-Se você excluir um pagamento que já importou e depois adicioná-lo de novo, mantenha ou restaure a linha original no Koinly se a data, o horário, a moeda e o valor dela não mudaram. Exclua a linha antiga só quando a substituta tiver outro horário ou outro valor, para que o Koinly não mantenha as duas nem ignore uma substituta idêntica como duplicata.
+Se você recriar um pagamento já importado, mantenha ou restaure a linha original no Koinly se a data, a hora, a moeda, o valor e a avaliação forem os mesmos. Se algum desses campos mudar, confirme que o pagamento corrigido aparece na nova exportação. Depois, exclua permanentemente a linha antiga do Koinly antes de importar a substituta. A exclusão comum pode bloquear a importação se apenas a avaliação mudar.
 
-Cada arquivo do Koinly contém um único regime, então uma importação não pode contar o mesmo dinheiro duas vezes. Não importe os dois arquivos na mesma conta do Koinly. Se o Koinly já sincroniza a carteira que recebe um pagamento, pule o arquivo de caixa para esse serviço: o Koinly já tem o depósito. Em vez disso, marque esse depósito com uma tag no Koinly.
+Cada arquivo do Koinly usa um regime contábil. O arquivo do regime de caixa contém pagamentos, enquanto o do regime de competência contém ganhos. Não importe os dois arquivos na mesma conta do Koinly. Se várias fontes lerem a mesma conta de um provedor, confira se o arquivo do regime de competência contabiliza algum ganho duas vezes.
+
+Antes de importar o arquivo do regime de caixa, use o ID do serviço na coluna Description para encontrar pagamentos para carteiras que o Koinly já sincroniza. Encontre o depósito sincronizado correspondente a cada pagamento. Remova do CSV apenas as linhas correspondentes e adicione uma tag a esses depósitos no Koinly.
 
 O Koinly pode recusar uma tag em um depósito em moeda fiduciária, como um pagamento em USD para o PayPal. Nesse caso, ele não conta essa linha como renda. Confira o relatório de renda do Koinly e use a renda em moeda fiduciária do CSV do CashPilot se o Koinly a deixar de fora.
 

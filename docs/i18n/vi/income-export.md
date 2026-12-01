@@ -1,5 +1,5 @@
 ---
-source_hash: cf77aa2d2ca9
+source_hash: d38ea604d770
 ---
 # Xuất thu nhập để khai thuế { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ CashPilot xóa các lần đọc thu nhập 400 ngày sau khi ghi nhận chúng.
 
 ## Lời nhắc hằng năm { #the-yearly-reminder }
 
-Từ ngày 1 tháng 12 đến ngày 31 tháng 1, CashPilot nhắc các chủ sở hữu tải bản xuất về. Lời nhắc hiện trong chuông của bảng điều khiển, kèm liên kết đến bản xuất và đến trang này. Các kênh thông báo của bạn nhận lời nhắc một lần vào tháng 12 và một lần vào tháng 1, trong khoảng 09:00 đến 21:00 như các lời nhắc khác. Lời nhắc chỉ hiện khi bản cài đặt có thu nhập trong năm đó: một lần đọc lớn hơn 0 hoặc một khoản thanh toán đã được xác nhận.
+Từ ngày 1 tháng 12 đến ngày 31 tháng 1, CashPilot nhắc chủ sở hữu tải bản xuất. Lời nhắc hiện trong chuông trên bảng điều khiển cùng liên kết đến bản xuất và trang này. Các kênh thông báo nhận lời nhắc một lần vào tháng 12 và một lần vào tháng 1, ngoài giờ yên lặng được đặt trong **Cài đặt** > **Thông báo**. Giờ yên lặng mặc định là từ 21:00 đến 09:00. Lời nhắc chỉ hiện nếu CashPilot có số liệu lớn hơn 0 hoặc có khoản thanh toán đã xác nhận cho năm đó.
 
 - **Vào tháng 12**, lời nhắc cho biết năm sắp kết thúc. Hầu hết các quốc gia đánh thuế theo năm dương lịch, trong đó có Tây Ban Nha.
 - **Vào tháng 1**, năm đã trọn vẹn. Đây cũng là tháng cuối cùng còn đủ dữ liệu của cả năm: các lần đọc bị xóa sau 400 ngày, nên những ngày đầu tiên của năm bắt đầu bị xóa từ đầu tháng 2. Việc nộp hồ sơ khai thuế thường diễn ra muộn hơn, ví dụ từ tháng 4 đến tháng 6 ở Tây Ban Nha, vì vậy hãy tải dữ liệu của năm về trong tháng 1 và giữ lại file.
@@ -99,9 +99,11 @@ Nếu khoảng ngày không chứa tháng nào đã kết thúc, CashPilot từ 
 
 File tiền mặt có một hàng cho mỗi khoản thanh toán đã được xác nhận. Các khoản thanh toán thường ít hơn nhiều so với các lần đọc, nên cơ sở tiền mặt giữ số giao dịch ở mức thấp nhất. Hãy dùng nó nếu hồ sơ khai thuế của bạn cho phép.
 
-Nếu bạn xóa một khoản thanh toán đã nhập rồi thêm lại, hãy giữ hoặc khôi phục hàng gốc trong Koinly nếu ngày, giờ, coin và số tiền của nó không đổi. Chỉ xóa hàng cũ khi hàng thay thế có thời gian hoặc giá trị khác, để Koinly không giữ cả hai hoặc bỏ qua một hàng thay thế giống hệt vì là bản trùng lặp.
+Nếu bạn tạo lại một khoản thanh toán đã nhập, hãy giữ hoặc khôi phục hàng gốc trong Koinly nếu ngày, giờ, loại coin, số tiền và giá trị quy đổi vẫn giữ nguyên. Nếu có trường nào thay đổi, hãy kiểm tra xem khoản thanh toán đã sửa có trong bản xuất mới hay không. Sau đó, xóa vĩnh viễn hàng cũ trong Koinly trước khi nhập hàng thay thế. Nếu chỉ thay đổi giá trị quy đổi, thao tác xóa thông thường vẫn có thể chặn việc nhập hàng thay thế.
 
-Mỗi file Koinly chỉ chứa một cơ sở, nên một lần nhập không thể tính cùng một khoản tiền hai lần. Không nhập cả hai file vào cùng một tài khoản Koinly. Nếu Koinly đã đồng bộ ví nhận một khoản thanh toán, hãy bỏ qua file tiền mặt cho dịch vụ đó: Koinly đã có khoản nạp đó. Thay vào đó, hãy gắn tag cho khoản nạp đó trong Koinly.
+Mỗi file Koinly dùng một cơ sở kế toán. File theo cơ sở tiền mặt chứa các khoản thanh toán, còn file theo cơ sở dồn tích chứa thu nhập. Không nhập cả hai file vào cùng một tài khoản Koinly. Nếu nhiều nguồn đọc cùng một tài khoản của nhà cung cấp, hãy kiểm tra xem file theo cơ sở dồn tích có tính trùng thu nhập không.
+
+Trước khi nhập file theo cơ sở tiền mặt, hãy dùng mã dịch vụ trong cột Description để tìm các khoản thanh toán đến ví mà Koinly đã đồng bộ. Đối chiếu từng khoản thanh toán với khoản nạp đã đồng bộ tương ứng. Chỉ xóa những hàng khớp khỏi CSV và gắn thẻ cho các khoản nạp đó trong Koinly.
 
 Koinly có thể từ chối tag trên một khoản nạp bằng tiền pháp định, chẳng hạn một khoản thanh toán USD vào PayPal. Khi đó Koinly không tính hàng đó là thu nhập. Hãy kiểm tra báo cáo thu nhập của Koinly, và lấy thu nhập bằng tiền pháp định từ file CSV của CashPilot nếu Koinly bỏ sót.
 

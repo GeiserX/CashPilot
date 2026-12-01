@@ -1,5 +1,5 @@
 ---
-source_hash: cf77aa2d2ca9
+source_hash: d38ea604d770
 ---
 # Export van inkomsten voor de belasting { #income-export-for-taxes }
 
@@ -17,11 +17,7 @@ CashPilot verwijdert metingen van inkomsten 400 dagen nadat ze zijn vastgelegd. 
 
 ## De jaarlijkse herinnering { #the-yearly-reminder }
 
-Van 1 december tot en met 31 januari herinnert CashPilot eigenaren eraan de
-export te downloaden. De herinnering verschijnt bij de bel in het dashboard, met een link naar de export en naar deze
-pagina. Je meldingskanalen krijgen hem één keer in december en één keer in januari,
-tussen 09:00 en 21:00, net als andere herinneringen. Hij verschijnt alleen als de
-installatie dat jaar inkomsten heeft: een meting boven nul of een bevestigde uitbetaling.
+Van 1 december tot en met 31 januari herinnert CashPilot eigenaars eraan de export te downloaden. De herinnering verschijnt in de bel op het dashboard, met een link naar de export en naar deze pagina. Je meldingskanalen ontvangen de herinnering eenmaal in december en eenmaal in januari, buiten de stille uren die je instelt bij **Instellingen** > **Meldingen**. De stille uren lopen standaard van 21:00 tot 09:00. De herinnering verschijnt alleen als CashPilot voor dat jaar een meting boven nul of een bevestigde uitbetaling heeft.
 
 - **In december** staat erin dat het jaar bijna wordt afgesloten. De meeste landen belasten het
   kalenderjaar, waaronder Spanje.
@@ -109,9 +105,11 @@ Bevat de periode geen afgelopen maand, dan weigert CashPilot de export en zegt h
 
 Het kasbestand heeft één rij per bevestigde uitbetaling. Er zijn meestal veel minder uitbetalingen dan metingen, dus het kasstelsel houdt het aantal transacties het laagst. Gebruik het als je aangifte dat toestaat.
 
-Verwijder je een uitbetaling die je al importeerde en voeg je haar daarna opnieuw toe, behoud of herstel dan de oorspronkelijke rij in Koinly als de datum, tijd, coin en het bedrag ongewijzigd zijn. Verwijder de oude rij alleen als de vervanging een andere tijd of waarde heeft, zodat Koinly niet beide behoudt of een identieke vervanging als duplicaat overslaat.
+Als je een eerder geïmporteerde uitbetaling opnieuw aanmaakt, bewaar of herstel je de oorspronkelijke rij in Koinly als de datum, tijd, munt, het bedrag en de waardering ongewijzigd zijn. Als een van deze velden verandert, controleer dan of de vervangende uitbetaling in de nieuwe export staat. Verwijder daarna de oude rij definitief uit Koinly voordat je de vervanging importeert. Gewoon verwijderen kan de import blokkeren als alleen de waardering verandert.
 
-Elk Koinly-bestand bevat maar één grondslag, dus één import kan hetzelfde geld niet twee keer tellen. Importeer niet beide bestanden in hetzelfde Koinly-account. Synchroniseert Koinly al de wallet die een uitbetaling ontvangt, sla dan het kasbestand voor die dienst over: Koinly heeft de storting al. Geef die storting in plaats daarvan een tag in Koinly.
+Elk Koinly-bestand gebruikt één boekhoudmethode. Het bestand op kasbasis bevat uitbetalingen en het bestand op transactiebasis bevat inkomsten. Importeer de twee bestanden niet in hetzelfde Koinly-account. Als meerdere bronnen hetzelfde account bij een aanbieder uitlezen, controleer dan of het bestand op transactiebasis inkomsten dubbel telt.
+
+Gebruik vóór het importeren van het bestand op kasbasis de dienst-ID in de kolom Description om uitbetalingen aan wallets te vinden die Koinly al synchroniseert. Koppel elke uitbetaling aan de bijbehorende gesynchroniseerde storting. Verwijder alleen de overeenkomende rijen uit het CSV-bestand en voeg in Koinly een tag toe aan die stortingen.
 
 Koinly kan een tag op een fiatstorting weigeren, zoals een uitbetaling in USD naar PayPal. Koinly telt die rij dan niet als inkomsten. Controleer het inkomstenrapport van Koinly, en haal fiatinkomsten uit de CashPilot-CSV als Koinly ze weglaat.
 
