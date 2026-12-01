@@ -139,8 +139,10 @@ def check_url(client: httpx.Client, url: str) -> tuple[str, str]:
             # Some sites redirect-loop on HEAD but serve GET fine (observed on a live
             # provider). Retry before calling a working site unreachable.
             resp = client.get(url)
-        # Some servers simply refuse HEAD; retry once with GET before judging.
-        if resp.status_code in (405, 501):
+        # A HEAD answer is trusted only when it says the page is alive. Some servers
+        # refuse HEAD (405, 501), and some answer it with 404 while GET serves the page
+        # (ocean.xyz did, and the report called it dead). Confirm anything else with GET.
+        if classify_status(resp.status_code) != OK or resp.status_code in (405, 501):
             resp = client.get(url)
         status = classify_status(resp.status_code)
         detail = f"HTTP {resp.status_code}"

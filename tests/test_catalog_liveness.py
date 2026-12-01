@@ -46,6 +46,42 @@ class TestClassifyStatus:
         assert liveness.classify_status(code) == liveness.UNREACHABLE
 
 
+class TestCheckUrlConfirmsWithGet:
+    """A HEAD answer only counts when it says alive; anything else is re-asked with GET."""
+
+    @staticmethod
+    def _client(head_code, get_code):
+        import httpx
+
+        def handler(request):
+            code = head_code if request.method == "HEAD" else get_code
+            return httpx.Response(code, request=request)
+
+        return httpx.Client(transport=httpx.MockTransport(handler))
+
+    def test_head_404_but_get_200_is_alive(self):
+        # ocean.xyz answered HEAD with 404 and GET with the page (issue #1035).
+        with self._client(404, 200) as client:
+            assert liveness.check_url(client, "https://p.example/getstarted") == (liveness.OK, "HTTP 200")
+
+    def test_404_on_both_is_still_dead(self):
+        with self._client(404, 404) as client:
+            assert liveness.check_url(client, "https://p.example/gone")[0] == liveness.DEAD
+
+    def test_head_200_is_not_asked_again(self):
+        import httpx
+
+        methods = []
+
+        def handler(request):
+            methods.append(request.method)
+            return httpx.Response(200, request=request)
+
+        with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+            assert liveness.check_url(client, "https://p.example/")[0] == liveness.OK
+        assert methods == ["HEAD"]
+
+
 class TestReferralCodeLost:
     def test_collapse_to_bare_homepage_is_lost(self):
         assert liveness.referral_code_lost("https://p.com/signup?ref=CODE", "https://p.com/")
