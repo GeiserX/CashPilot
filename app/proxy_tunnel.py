@@ -1638,10 +1638,38 @@ def _clone_into(
         _undo_clone(client, clone, member, name, was_running)
         if carried:
             _set_id(CREATED_MARKER, _created_key(name, carried, clone_id), False)
+        try:
+            # The check may have recorded the clone as the copy already.
+            _settle_undone_move(client, name, str(member.id), clone_id)
+        except Exception as exc:  # noqa: BLE001 - recover_moves settles the record (_settle_move)
+            logger.warning("Could not close the record of the undone move of %s: %s", name, redact(str(exc)))
         raise
     if finished and carried:
         _forget_carried(client, name, carried, str(member.id))
     return clone
+
+
+def _settle_undone_move(client: Any, name: str, old_id: str, clone_id: str) -> bool:
+    """Close the record of a move that was undone, and save the original as the copy again.
+
+    Only once the original holds the name and nothing else of the move is
+    left (no clone, nothing aside or staged): otherwise the record stays for
+    recover_moves. Whether it closed it."""
+    holder = _get(client, name)
+    if (
+        holder is None
+        or holder.id != old_id
+        or old_id == clone_id
+        or _get(client, clone_id) is not None
+        or _get(client, name + MOVING_SUFFIX) is not None
+        or _get(client, name + STAGED_SUFFIX) is not None
+    ):
+        return False
+    _record_container(name, old_id)
+    for key in _read_names(MOVE_MARKER):
+        if key.split("@")[:3] == [name, old_id, clone_id]:
+            _set_id(MOVE_MARKER, key, False)
+    return True
 
 
 def _carry_redeploy(client: Any, name: str, old_id: str, new_id: str) -> str | None:
@@ -4054,6 +4082,10 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
             _record_container(name, clone_id)
             _set_id(MOVE_MARKER, markers[0], False)
             return f"finished {name}"
+        if phase in ("", "created", "renamed", "started-and-ready") and _settle_undone_move(
+            client, name, old_id, clone_id
+        ):
+            return f"undid {name}"
         return None
     if (
         not old_id
@@ -4116,7 +4148,9 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         _remove_quietly(rejected, 2, volumes=False)
     if aside is not None:
         aside.rename(name)
-        _record_container(name, old_id)
+    # The original is the copy either way (the holder was checked above), and
+    # a started-and-ready record may have saved the clone's ID.
+    _record_container(name, old_id)
     _set_id(MOVE_MARKER, markers[0], False)
     return f"restored {name}" if aside is not None else f"removed {staged.name}"
 
