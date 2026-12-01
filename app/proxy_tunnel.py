@@ -1628,7 +1628,18 @@ def _clone_into(
         if carried:
             _set_id(CREATED_MARKER, _created_key(name, carried, clone_id), False)
         raise
-    if _finish_copy_move(client, member, clone, ids) and carried:
+    try:
+        finished = _finish_copy_move(client, member, clone, ids)
+    except ProxyTunnelError:
+        # The clone never proved ready, so the start failed: the stop it
+        # cleared stands again before the original comes back.
+        if holding:
+            _set_held(name, True)
+        _undo_clone(client, clone, member, name, was_running)
+        if carried:
+            _set_id(CREATED_MARKER, _created_key(name, carried, clone_id), False)
+        raise
+    if finished and carried:
         _forget_carried(client, name, carried, str(member.id))
     return clone
 
@@ -1873,7 +1884,9 @@ def _ensure_tunnel(
             staged_original = leftover
         else:
             with _swap_lock:
-                current = _finish_staged(client, leftover, current, final, target=move_target, chosen=keep or starting)
+                current = _finish_staged(
+                    client, leftover, current, final, target=move_target, chosen=starting, keep=keep or starting
+                )
                 leftover = _get(client, staged)
                 if leftover is not None and _members(client, leftover):
                     staged_original = leftover
@@ -2559,6 +2572,7 @@ def _finish_staged(
     *,
     target: _StartApproval | None = None,
     chosen: str | None = None,
+    keep: str | None = None,
 ) -> Any:
     """Finish a tunnel change a worker died in: the staged tunnel had proved its
     exit before any copy moved into it, so the copies left in ``current`` move
@@ -2569,8 +2583,10 @@ def _finish_staged(
     Refused while a copy in either tunnel is still half moved: recover_moves must
     settle it first, or its container aside would be taken for a copy.
 
-    ``chosen`` is the copy a deploy or Start is for (_hold_others_if_tripped):
-    when ``current`` tripped, every other copy in it moves across held."""
+    ``keep`` is the copy a deploy or Start is for (_hold_others_if_tripped):
+    when a tunnel tripped, every other copy in it is held. ``chosen`` is the
+    one an owner's Start is for, the only held copy that moves (_move_members):
+    a deploy replaces its copy, so moving it would start it for nothing."""
     _require_no_moves(client, staged, current)
     members = _members(client, current) if current is not None else []
     _check_move_targets(client, members, target)
@@ -2580,8 +2596,8 @@ def _finish_staged(
             return _undo_staged(client, staged, current, f"The new tunnel of {final} tripped its watchdog")
         # Nothing to go back to: it starts and proves its exit below, which
         # clears its trip exit code. The trip is recorded on its copies first,
-        # so only their owners' Starts run them (``chosen`` is one).
-        _hold_others(client, staged, chosen)
+        # so only their owners' Starts run them (``keep`` is one).
+        _hold_others(client, staged, keep)
     if _replaced_before_use(staged):
         raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_runs_worker_s", name=staged.name, final=final))
     run = getattr(staged, "status", "") == "running"
@@ -2617,7 +2633,7 @@ def _finish_staged(
             logger.warning("Could not stop or read %s: %s", current.name, redact(str(exc)))
             trip = True
         if trip:
-            _hold_others(client, current, chosen)
+            _hold_others(client, current, keep)
         _move_members(client, current, staged, target=target, chosen=chosen)
         _remove_original(client, current, staged)
     logger.info("Finished moving the copies of %s into its new tunnel", final)
@@ -3578,7 +3594,14 @@ def _start(
                 with _swap_lock:
                     _clone_into(client, earner, tunnel, target=target)
                     if source is not None:
-                        _remove_original(client, source, tunnel)
+                        try:
+                            _remove_original(client, source, tunnel)
+                        except ProxyTunnelError:
+                            raise
+                        except Exception as exc:  # noqa: BLE001 - the copy runs; the heartbeat retires the old tunnel
+                            logger.warning(
+                                "Could not remove %s after %s moved: %s", source.name, name, redact(str(exc))
+                            )
                 earner = _get(client, name)
                 if earner is None:
                     raise ProxyTunnelError(t("err.proxy_tunnel.disappeared_while_tunnel_replaced", name=name))
@@ -3642,7 +3665,14 @@ def _start(
                 with _swap_lock:
                     _clone_into(client, earner, shared, target=target)
                     if tunnel is not None:
-                        _remove_original(client, tunnel, shared)
+                        try:
+                            _remove_original(client, tunnel, shared)
+                        except ProxyTunnelError:
+                            raise
+                        except Exception as exc:  # noqa: BLE001 - the copy runs; the heartbeat retires the old tunnel
+                            logger.warning(
+                                "Could not remove %s after %s moved: %s", tunnel.name, name, redact(str(exc))
+                            )
                 earner = _get(client, name)
             if earner is None:
                 raise ProxyTunnelError(t("err.proxy_tunnel.disappeared_while_tunnel_replaced", name=name))
