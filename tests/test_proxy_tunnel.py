@@ -2377,7 +2377,7 @@ def test_replacement_removals_use_the_readiness_guard():
         index
         for index, statement in enumerate(removal.body)
         if isinstance(statement, ast.If)
-        and ast.unparse(statement.test) == "not _same_run(tunnel, run)"
+        and ast.unparse(statement.test) == "not _same_run(tunnel, run) or not _gate_serves(client, tunnel)"
         and len(statement.body) == 1
         and isinstance(statement.body[0], ast.Raise)
     )
@@ -2429,7 +2429,7 @@ def test_replacement_removals_use_the_readiness_guard():
         ("_sweep_gates", "remove", "net"),
         ("start_sidecar", "_remove_quietly", "container"),
         ("_clone_into", "remove_container", "client.api"),
-        ("_clone_into", "_remove_quietly", "clone"),
+        ("_undo_clone", "_remove_quietly", "clone"),
         ("_ensure_tunnel", "_remove_quietly", "leftover"),
         ("_ensure_tunnel", "_remove_quietly", "new"),
         ("_restore_retired", "_drop_if_empty", "tunnel"),
@@ -2464,6 +2464,7 @@ def test_replacement_removals_use_the_readiness_guard():
             "_settle_before_deploy",
             "_settle_move",
         ],
+        "_clone_into": ["_undo_clone", "_undo_clone"],
         "_ensure_tunnel": ["_finish_staged", "_in_place", "_move_members", "_move_members", "start_sidecar"],
         "_finish_staged": ["_gate_up", "_move_members", "_undo_staged", "_undo_staged"],
         "_finish_stale_staged": ["_finish_staged"],
