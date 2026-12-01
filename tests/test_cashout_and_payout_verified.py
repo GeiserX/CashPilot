@@ -226,6 +226,19 @@ class TestCheckReferralTerms:
         assert merged["https://example.com/terms"]["digest"] == "new-digest"
         assert merged["https://example.com/signup"]["digest"] == "kept-digest"
 
+    def test_a_run_without_its_baseline_says_so(self, tmp_path):
+        # The cache that carries the baseline can expire between runs: a run
+        # that finds none cannot see changes and must not read as all clear.
+        out = tmp_path / "report.md"
+        args = ["--services-dir", str(tmp_path), "--output", str(out)]
+        crt.main([*args, "--baseline", str(tmp_path / "missing.json")])
+        report = out.read_text(encoding="utf-8")
+        assert "No baseline from an earlier run" in report
+        assert "no detected removals or changes" not in report
+        (tmp_path / "baseline.json").write_text("{}", encoding="utf-8")
+        crt.main([*args, "--baseline", str(tmp_path / "baseline.json")])
+        assert "No baseline" not in out.read_text(encoding="utf-8")
+
     def test_a_services_dir_that_does_not_exist_is_an_argument_error(self, tmp_path):
         import pytest
 
