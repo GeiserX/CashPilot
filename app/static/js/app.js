@@ -8599,6 +8599,8 @@ const CP = (() => {
     const fold = details.closest('#collectors-more');
     if (fold) fold.open = true;
     details.open = true;
+    const grid = details.closest('.collectors-grid');
+    if (grid) layoutCollectorsGrid(grid);
     details.scrollIntoView({ behavior: opts.instant ? 'auto' : 'smooth', block: 'center' });
     details.classList.add('highlight-flash');
     setTimeout(() => details.classList.remove('highlight-flash'), 2000);
