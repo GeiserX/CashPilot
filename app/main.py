@@ -12802,7 +12802,7 @@ async def api_payout_balances(request: Request) -> dict[str, Any]:
     wanted = [
         row
         for row in registry["entries"]
-        if row.get("model") == "external"
+        if row.get("model") in ("external", "minted")
         and row.get("address")
         and (row.get("chain") in onchain.CHAINS or row.get("chain") in onchain.PRIVATE_CHAINS)
     ]

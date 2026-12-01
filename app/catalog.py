@@ -617,6 +617,9 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
     if "payout_verified" in data:
         errors.extend(validate_payout_verified(data["payout_verified"], path.name))
 
+    if isinstance(data.get("payout"), dict) and "address_file" in data["payout"]:
+        errors.extend(validate_payout_address_file(data, path.name))
+
     return errors
 
 
@@ -647,6 +650,90 @@ def validate_payout_verified(value: object, name: str) -> list[str]:
             f"{name}: payout_verified.method must be one of "
             f"{', '.join(sorted(PAYOUT_VERIFIED_METHODS))}, got {method!r}"
         )
+    return errors
+
+
+#: ``payout.address_file`` closed sets: narrow minted-wallet address reader.
+ADDRESS_FILE_KEYS = frozenset({"path", "format", "field"})
+ADDRESS_FILE_FORMATS = frozenset({"json"})
+
+
+def path_inside_critical_volume(path: str, critical_volumes: list[Any]) -> bool:
+    """True only when ``path`` is an absolute POSIX file strictly inside a declared critical_volume."""
+    import posixpath
+
+    if not isinstance(path, str) or not path.startswith("/") or "\x00" in path:
+        return False
+    # Reject raw traversal segments before normalization so a path like
+    # /data/wallet/../other never slips past a reader that does not normalize.
+    if ".." in path.split("/"):
+        return False
+    norm_path = posixpath.normpath(path)
+    for entry in critical_volumes or []:
+        if not isinstance(entry, dict):
+            continue
+        target = entry.get("target")
+        if not isinstance(target, str) or not target.startswith("/"):
+            continue
+        norm_target = posixpath.normpath(target)
+        prefix = "/" if norm_target == "/" else norm_target + "/"
+        if norm_path != norm_target and norm_path.startswith(prefix):
+            return True
+    return False
+
+
+def validate_payout_address_file(data: dict[str, Any], name: str) -> list[str]:
+    """Validate optional ``payout.address_file`` minted-wallet address declaration.
+
+    The path must resolve strictly inside a declared ``docker.critical_volumes``
+    target and the chain must be a known ``onchain.CHAINS`` entry so the worker
+    can validate the extracted address before returning it.
+    """
+    from app import onchain
+
+    payout = data.get("payout")
+    if not isinstance(payout, dict) or "address_file" not in payout:
+        return []
+    spec = payout["address_file"]
+    if not isinstance(spec, dict):
+        return [f"{name}: payout.address_file must be a mapping with path, format and field"]
+
+    errors: list[str] = []
+    unexpected = set(spec) - ADDRESS_FILE_KEYS
+    if unexpected:
+        errors.append(
+            f"{name}: payout.address_file only allows path, format and field, "
+            f"got: {', '.join(sorted(map(str, unexpected)))}"
+        )
+
+    file_path = spec.get("path")
+    if not isinstance(file_path, str) or not file_path.startswith("/") or ".." in file_path.split("/"):
+        errors.append(f"{name}: payout.address_file.path must be an absolute path without '..', got {file_path!r}")
+    else:
+        critical = (data.get("docker") or {}).get("critical_volumes") or []
+        if not path_inside_critical_volume(file_path, critical):
+            errors.append(
+                f"{name}: payout.address_file.path ({file_path!r}) must resolve strictly inside a declared "
+                "docker.critical_volumes target"
+            )
+
+    fmt = spec.get("format")
+    if not isinstance(fmt, str) or fmt not in ADDRESS_FILE_FORMATS:
+        errors.append(
+            f"{name}: payout.address_file.format must be one of {', '.join(sorted(ADDRESS_FILE_FORMATS))}, got {fmt!r}"
+        )
+
+    field = spec.get("field")
+    if not isinstance(field, str) or not field.strip() or any(not part for part in field.split(".")):
+        errors.append(f"{name}: payout.address_file.field must be a non-empty field name, got {field!r}")
+
+    chain = str(payout.get("chain") or "").lower()
+    if chain not in onchain.CHAINS:
+        errors.append(
+            f"{name}: payout.address_file requires payout.chain to be a known on-chain network "
+            f"({', '.join(sorted(onchain.CHAINS))}), got {payout.get('chain')!r}"
+        )
+
     return errors
 
 

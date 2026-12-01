@@ -459,6 +459,17 @@
 #     worker. Without it, or when the read fails, the payouts page says "not
 #     checked", never "not set".
 #
+#   address_file:
+#     path: /home/node/.node/wallet.json
+#     format: json
+#     field: address
+#     `minted` only. How the worker reads a minted wallet's public address from
+#     a keyfile inside a declared `docker.critical_volumes` target (a path
+#     outside `critical_volumes` is a catalog validation error). The worker
+#     reads at most a few KiB, parses `format`, extracts only `field`, and
+#     validates it against `onchain.address_looks_valid(chain, value)`. Raw
+#     file content and invalid/key-shaped values are never returned.
+#
 #   notes: "Caveats worth showing the user."
 #     e.g. URnetwork forfeits payout after 30 days with no wallet linked.
 #
