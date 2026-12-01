@@ -72,7 +72,10 @@ docker:
     - -c
     - |
       export USB_PORT="${SERIAL_DEVICE#/dev/}"
-      log="/tmp/onocoy-log.$$"
+      # A restart keeps the container's files, and this shell is always PID 1,
+      # so a FIFO left by the last run is removed first.
+      log=/tmp/onocoy-log
+      rm -f "$log"
       mkfifo -m 600 "$log" || exit 1
       # mawk, the image's awk, holds piped input until its buffer fills
       # unless told -W interactive; other awks refuse that flag.
