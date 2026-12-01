@@ -39,11 +39,12 @@ Pulling new CashPilot images leaves the old proxy running.
 
 **Check your entries first.** sockguard 2.4.10 refuses to start when an
 entry of either variable has a trailing slash, `//`, `.` or `..`, and it binds
-an entry only as itself, never a folder under it. Print both from the `.env`
-next to your compose file, or from the file you pass with `--env-file`:
+an entry only as itself, never a folder under it. Print the values Compose
+will use, with the same `-f` and `--env-file` options you started CashPilot
+with, so a shell variable that overrides the file shows too:
 
 ```sh
-grep -E '^CASHPILOT_(COMPOSE_DIR|PROXY_BIND_MOUNTS)=' .env
+docker compose config --environment | grep -E '^CASHPILOT_(COMPOSE_DIR|PROXY_BIND_MOUNTS)='
 ```
 
 Write each entry as the plain absolute path, for example
@@ -65,25 +66,24 @@ outside the compose folder: list that file, or a folder that holds it, exactly.
    `docker inspect -f '{{.Config.Image}}' cashpilot-socket-proxy`. If the proxy
    keeps restarting, `docker logs cashpilot-socket-proxy` names the entry it
    refused.
-3. A container created through the old proxy keeps its mounts. The proxy
-   labels each one it created `cashpilot.deployed-by=worker`; this lists the
-   bind sources of those only, so the proxy itself and your other containers
-   stay out of it. Redeploy or remove each one whose source is not exactly
-   one of your entries:
+3. A container created through the old proxy keeps the mounts Docker
+   resolved for it then. Neither `docker inspect` nor the host can show now
+   what a bind resolved to back then: Docker prints the source as the request
+   wrote it, and a link swapped back to a folder leaves no trace. So recreate
+   every container the worker created that binds a host path. First check
+   that no entry is a link today: `readlink -f <entry>` must print the entry
+   itself. Then list those containers (the proxy labels each one it created
+   `cashpilot.deployed-by=worker`, so the proxy itself and your other
+   containers stay out of it):
 
    ```sh
-   docker ps -aq --filter label=cashpilot.deployed-by=worker | xargs -r docker inspect --format '{{.Name}}: {{range .Mounts}}{{if eq .Type "bind"}}{{.Source}} {{end}}{{end}}'
+   docker ps -aq --filter label=cashpilot.deployed-by=worker | xargs -r docker inspect --format '{{.Name}}: {{range .Mounts}}{{if eq .Type "bind"}}{{.Source}} {{end}}{{end}}' | grep -v ': *$'
    ```
 
-   Docker prints each source as the request wrote it, so a link shows as the
-   link's own path, under one of your entries. An exact match is not enough
-   when one entry sits inside another (`/data` and `/data/child`): a
-   container that binds `/data` could have swapped `child` for a link to `/`
-   before a second container bound `/data/child`, and Docker still prints
-   `/data/child`. So also redeploy or remove each container whose source is an
-   entry inside another entry or inside your compose folder, and remove each
-   one whose source is a link on the host today (`readlink -f <source>`
-   prints another path). Then keep your entries apart, as
+   Redeploy each one from CashPilot, so it is created again through the new
+   proxy, or remove it. A redeploy whose source is not exactly one of your
+   entries is refused; remove that container. Keep your entries apart from
+   each other and from your compose folder, as
    [the security defaults](docs/security-defaults.md) say.
 
 ---

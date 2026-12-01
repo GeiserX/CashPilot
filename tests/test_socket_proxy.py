@@ -973,6 +973,10 @@ def test_two_spellings_of_one_path_keep_both_mounts_each_plain():
         "/": {"bind": "/r"},
     }
     assert orchestrator._plain_bind_sources(volumes) == ["/a:/x:rw", "/a:/y:ro", "named:/z:rw", "/:/r:rw"]
+    # Propagation and ro survive the switch to strings, as the SDK writes them.
+    assert orchestrator._plain_bind_sources(
+        {"/s": {"bind": "/x", "propagation": "rslave"}, "/s/": {"bind": "/y", "ro": True}}
+    ) == ["/s:/x:rw,rslave", "/s:/y:ro"]
     assert orchestrator._plain_bind_sources({"/b//": {"bind": "/x"}}) == {"/b": {"bind": "/x"}}
     assert orchestrator._plain_bind_sources(["/c/:/x:rw", "named:/y:ro"]) == ["/c:/x:rw", "named:/y:ro"]
     assert orchestrator._plain_bind_sources(None) is None
