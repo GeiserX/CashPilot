@@ -11,7 +11,7 @@ onocoy is a decentralized GNSS (Global Navigation Satellite System) reference st
 ## Warnings before buying hardware
 
 - **Uptime requirement:** Stations with **under 80% uptime earn nothing**. Plan for a reliable power supply, stable internet connection, and unattended restarts.
-- **Density penalty:** A **density penalty** applies when more than **3 stations** sit within **15 to 50 km** of your location. Check the onocoy explorer map before purchasing hardware.
+- **Density penalty:** A **density penalty** applies when more than **3 stations** sit within **50 km** of your location. Check the onocoy explorer map before purchasing hardware.
 - **Hardware & liquidity:** A suitable GNSS receiver and roof/clear-sky antenna typically cost **EUR 150–300**, and ONO has thin daily trading volume. CashPilot makes no earnings promise.
 - **Campaign deadline:** The European expansion campaign runs until **2027-01-02** (tracked via `campaign_ends: "2027-01-02"` in the catalog).
 

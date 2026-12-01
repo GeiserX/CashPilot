@@ -1436,14 +1436,14 @@ onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "Ang password ng NTRIP credentials ng iyong istasyon sa onocoy console"
   source: "29e2567360e7"
 onocoy.earnings.notes:
-  text: "Kumikita ng ONO token para sa GNSS correction stream. Walang kita ang mga station na mas mababa sa 80% ang uptime. May density penalty kapag higit sa 3 station ang nasa loob ng 15 hanggang 50 km. Kailangan ng hiwalay na GNSS receiver (~EUR 150-300) at antenna na kita ang langit; mababa ang araw-araw na trading volume ng ONO, kaya kalkulahin nang mabuti kung kailan babalik ang gastos sa hardware."
-  source: "168e0b52bb9b"
+  text: "Kumikita ng ONO token para sa GNSS correction stream. Walang kita ang mga station na mas mababa sa 80% ang uptime. May density penalty kapag higit sa 3 station ang nasa loob ng 50 km. Kailangan ng hiwalay na GNSS receiver (~EUR 150-300) at antenna na kita ang langit; mababa ang araw-araw na trading volume ng ONO, kaya kalkulahin nang mabuti kung kailan babalik ang gastos sa hardware."
+  source: "1c7b4d816b49"
 onocoy.payment.frequency:
   text: "Pana-panahong claim"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "Naiipon ang ONO rewards sa onocoy console at kine-claim sa isang Solana wallet. Kailangang may hindi bababa sa 80% uptime ang station para kumita, at bumababa ang rewards sa mga lugar na may higit sa 3 station sa loob ng 15 hanggang 50 km. Matatapos ang European expansion campaign sa 2027-01-02."
-  source: "1c027b51a2b0"
+  text: "Naiipon ang ONO rewards sa onocoy console at kine-claim sa isang Solana wallet. Kailangang may hindi bababa sa 80% uptime ang station para kumita, at bumababa ang rewards sa mga lugar na may higit sa 3 station sa loob ng 50 km. Matatapos ang European expansion campaign sa 2027-01-02."
+  source: "b4dcd99af5ef"
 onocoy.payout.notes:
   text: "Naiipon ang ONO token sa onocoy console at kine-claim kapag hiniling."
   source: "2ebc2053e8a4"

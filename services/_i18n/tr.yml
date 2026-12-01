@@ -1436,14 +1436,14 @@ onocoy.docker.env.ONOCOY_PASSWORD.description:
   text: "onocoy konsolundaki istasyonunuzun NTRIP kimlik bilgilerinin parolası"
   source: "29e2567360e7"
 onocoy.earnings.notes:
-  text: "GNSS düzeltme akışları için ONO token kazanır. %80'in altında çalışma süresi olan istasyonlar hiçbir şey kazanmaz. 15-50 km içinde 3'ten fazla istasyon varsa yoğunluk cezası uygulanır. Özel bir GNSS alıcısı (~150-300 EUR) ve gökyüzünü açıkça gören bir anten gerekir; ONO'nun günlük işlem hacmi düşüktür, bu yüzden donanımın kendini ne zaman amorti edeceğini dikkatle hesaplayın."
-  source: "168e0b52bb9b"
+  text: "GNSS düzeltme akışları için ONO token kazanır. %80'in altında çalışma süresi olan istasyonlar hiçbir şey kazanmaz. 50 km içinde 3'ten fazla istasyon varsa yoğunluk cezası uygulanır. Özel bir GNSS alıcısı (~150-300 EUR) ve gökyüzünü açıkça gören bir anten gerekir; ONO'nun günlük işlem hacmi düşüktür, bu yüzden donanımın kendini ne zaman amorti edeceğini dikkatle hesaplayın."
+  source: "1c7b4d816b49"
 onocoy.payment.frequency:
   text: "Dönemsel talep"
   source: "9162b0d16b40"
 onocoy.cashout.notes:
-  text: "ONO ödülleri onocoy konsolunda birikir ve bir Solana cüzdanına talep edilir. İstasyonların kazanması için en az %80 çalışma süresi gerekir; 15-50 km içinde 3'ten fazla istasyon olan bölgelerde ödüller düşer. Avrupa genişleme kampanyası 2027-01-02'de biter."
-  source: "1c027b51a2b0"
+  text: "ONO ödülleri onocoy konsolunda birikir ve bir Solana cüzdanına talep edilir. İstasyonların kazanması için en az %80 çalışma süresi gerekir; 50 km içinde 3'ten fazla istasyon olan bölgelerde ödüller düşer. Avrupa genişleme kampanyası 2027-01-02'de biter."
+  source: "b4dcd99af5ef"
 onocoy.payout.notes:
   text: "ONO token'ları onocoy konsolunda birikir ve talep üzerine alınır."
   source: "2ebc2053e8a4"
