@@ -2333,8 +2333,9 @@ def _global_references(scope):
 
 
 def _checks_successor_first(statement: ast.stmt) -> bool:
-    """A ``try`` whose first statement, unconditional, is ``remaining = _successor_ready(...)``."""
-    if not isinstance(statement, ast.Try) or not statement.body:
+    """A ``try`` whose first statement, unconditional, is ``remaining = _successor_ready(...)``,
+    and whose every handler raises, so a failed check never goes on to the removal."""
+    if not isinstance(statement, ast.Try) or not statement.body or statement.orelse or statement.finalbody:
         return False
     first = statement.body[0]
     return (
@@ -2343,22 +2344,29 @@ def _checks_successor_first(statement: ast.stmt) -> bool:
         and isinstance(first.value, ast.Call)
         and isinstance(first.value.func, ast.Name)
         and first.value.func.id == "_successor_ready"
+        and bool(statement.handlers)
+        and all(handler.body and isinstance(handler.body[-1], ast.Raise) for handler in statement.handlers)
     )
 
 
+_READY = "remaining = _successor_ready(client, original, replacement, replacing_tunnel, move)"
+
+
 @pytest.mark.parametrize(
-    ("body", "expected"),
+    ("body", "handler", "expected"),
     [
-        ("remaining = _successor_ready(client, original, replacement, replacing_tunnel, move)", True),
-        (
-            "remaining = False\nif move:\n    remaining = _successor_ready(client, original, replacement, True, move)",
-            False,
-        ),
-        ("if move:\n    remaining = _successor_ready(client, original, replacement, True, move)", False),
+        (_READY, "logger.warning('x')\nraise ProxyTunnelError('x') from exc", True),
+        ("remaining = False\nif move:\n    " + _READY, "raise", False),
+        ("if move:\n    " + _READY, "raise", False),
+        (_READY, "remaining = False", False),
+        (_READY, "logger.warning('x')", False),
     ],
 )
-def test_the_readiness_audit_requires_the_unconditional_check(body, expected):
-    source = "try:\n" + "".join(f"    {line}\n" for line in body.split("\n")) + "except OSError:\n    raise\n"
+def test_the_readiness_audit_requires_the_unconditional_check(body, handler, expected):
+    def indented(text):
+        return "".join(f"    {line}\n" for line in text.split("\n"))
+
+    source = f"try:\n{indented(body)}except OSError as exc:\n{indented(handler)}"
     assert _checks_successor_first(ast.parse(source).body[0]) is expected
 
 
