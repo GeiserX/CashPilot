@@ -162,6 +162,10 @@ class TestSensorsCategoryAndOnocoy:
 
 class TestSerialDeviceAllowlist:
     def _onocoy_spec(self, **kw):
+        # The deploy names the receiver it maps (main._build_deploy_devices).
+        serial = [str(d).split(":")[0] for d in kw.get("devices") or [] if str(d).startswith("/dev/tty")]
+        if serial and "env" not in kw:
+            kw["env"] = {"SERIAL_DEVICE": serial[0]}
         return DeploySpec(image=catalog.get_service("onocoy")["docker"]["image"], **kw)
 
     @pytest.mark.parametrize(
@@ -245,7 +249,7 @@ class TestSerialDeviceAllowlist:
             orchestrator._validate_runtime_devices([device], "onocoy", instance=2)
         assert err.value.status_code == 400
         # The first copy keeps it.
-        orchestrator._validate_runtime_devices([device], "onocoy", instance=1)
+        orchestrator._validate_runtime_devices([device], "onocoy", instance=1, env={"SERIAL_DEVICE": "/dev/ttyUSB0"})
 
     def test_one_receiver_per_service(self):
         from fastapi import HTTPException
@@ -261,14 +265,21 @@ class TestSerialDeviceAllowlist:
         assert err.value.status_code == 403
         # One receiver beside a GPU grant is still fine.
         orchestrator._validate_runtime_devices(
-            ["/dev/ttyUSB0:/dev/ttyUSB0:rw", "/dev/dri/renderD128"], "onocoy", ["/dev/dri/renderD128"]
+            ["/dev/ttyUSB0:/dev/ttyUSB0:rw", "/dev/dri/renderD128"],
+            "onocoy",
+            ["/dev/dri/renderD128"],
+            env={"SERIAL_DEVICE": "/dev/ttyUSB0"},
         )
 
     def test_orchestrator_runtime_device_guard(self):
         from app import orchestrator
 
-        orchestrator._validate_runtime_devices(["/dev/ttyUSB0:/dev/ttyUSB0:rw"], "onocoy")
-        orchestrator._validate_runtime_devices(["/dev/ttyACM0:/dev/ttyACM0:r"], "onocoy")
+        orchestrator._validate_runtime_devices(
+            ["/dev/ttyUSB0:/dev/ttyUSB0:rw"], "onocoy", env={"SERIAL_DEVICE": "/dev/ttyUSB0"}
+        )
+        orchestrator._validate_runtime_devices(
+            ["/dev/ttyACM0:/dev/ttyACM0:r"], "onocoy", env={"SERIAL_DEVICE": "/dev/ttyACM0"}
+        )
         orchestrator._validate_runtime_devices(["/dev/net/tun"], "mysterium")
         with pytest.raises(orchestrator.ContainerRuntimeError):
             orchestrator._validate_runtime_devices(["/dev/ttyUSB0/../mem"], "onocoy")
@@ -277,6 +288,47 @@ class TestSerialDeviceAllowlist:
         for bare in ("/dev/ttyACM0", "/dev/ttyUSB0:/dev/ttyUSB0", "/dev/ttyUSB0:/dev/ttyACM1:rw"):
             with pytest.raises(orchestrator.ContainerRuntimeError):
                 orchestrator._validate_runtime_devices([bare], "onocoy")
+
+
+class TestTheReceiverSettingMatchesItsMapping:
+    """SERIAL_DEVICE names the receiver the service reads; the mapping must be that one."""
+
+    def _spec(self, devices, env):
+        return DeploySpec(image=catalog.get_service("onocoy")["docker"]["image"], devices=devices, env=env)
+
+    @pytest.mark.parametrize(
+        ("devices", "env"),
+        [
+            # Another device than the one the setting names.
+            (["/dev/ttyUSB0:/dev/ttyUSB0:rw"], {"SERIAL_DEVICE": "/dev/ttyACM0"}),
+            # A setting with no device mapped.
+            ([], {"SERIAL_DEVICE": "/dev/ttyACM0"}),
+            # A device mapped with no setting.
+            (["/dev/ttyACM0:/dev/ttyACM0:rw"], {}),
+        ],
+    )
+    def test_a_mismatch_is_refused_by_the_worker_api_and_the_orchestrator(self, devices, env):
+        from fastapi import HTTPException
+
+        from app import orchestrator
+
+        with pytest.raises(HTTPException) as exc:
+            _validate_deploy_spec(self._spec(devices, env), slug="onocoy")
+        assert exc.value.status_code == 403
+        assert "SERIAL_DEVICE=" in exc.value.detail
+        with pytest.raises(orchestrator.ContainerRuntimeError) as err:
+            orchestrator._validate_runtime_devices(devices, "onocoy", env=env)
+        assert err.value.status_code == 403
+
+    def test_the_matching_receiver_passes(self):
+        from app import orchestrator
+
+        env = {"SERIAL_DEVICE": "/dev/ttyACM0"}
+        _validate_deploy_spec(self._spec(["/dev/ttyACM0:/dev/ttyACM0:rw"], env), slug="onocoy")
+        orchestrator._validate_runtime_devices(["/dev/ttyACM0:/dev/ttyACM0:rw"], "onocoy", env=env)
+
+    def test_a_service_without_the_opt_in_ignores_the_setting(self):
+        _validate_deploy_spec(DeploySpec(image="x/y:1", env={"SERIAL_DEVICE": "/dev/ttyACM0"}), slug="honeygain")
 
 
 class TestSerialDevicesPassTheSocketProxy:

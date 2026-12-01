@@ -2261,6 +2261,12 @@ def _validate_deploy_spec(spec: DeploySpec, slug: str | None = None) -> None:
                 status_code=400,
                 detail=t("api.reads_machine_s_receiver_which", name=orchestrator.service_name(slug or "")),
             )
+    if _catalog_allows_serial_devices(slug) and (
+        mismatch := orchestrator.serial_receiver_mismatch(spec.env, spec.devices)
+    ):
+        # The service reads the receiver SERIAL_DEVICE names: mapping another
+        # one, or none, deploys a service that cannot read it.
+        raise HTTPException(status_code=403, detail=t("worker.blocked_devices", blocked_devices=mismatch))
     if spec.network_mode not in _ALLOWED_NETWORK_MODES:
         raise HTTPException(
             status_code=403, detail=t("worker.network_mode_not_allowed", network_mode=spec.network_mode)
