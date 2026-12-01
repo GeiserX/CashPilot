@@ -8849,6 +8849,10 @@ class TestCodeRabbitRoundSixteenFollowups:
             proxy_tunnel.start("honeygain", 3, _socks(), None, unless_tripped=True)
         assert original.id in docker.by_id
         assert "original-removed" not in str(proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER))
+        # The Start failed, so the cap's stop stands: held, and nothing of it runs.
+        assert "cashpilot-honeygain-p3" in proxy_tunnel.held()
+        assert docker.named("cashpilot-honeygain-p3").id == original.id
+        assert all(c.status != "running" for c in docker.by_id.values() if c.name.startswith("cashpilot-honeygain-p3"))
 
     def test_a_trip_of_a_legacy_tunnel_refuses_the_caps_start_with_sent_settings(self, docker):
         # The cap held m2, still in its legacy tunnel. That tunnel trips while the
@@ -8910,3 +8914,54 @@ class TestCodeRabbitRoundSixteenFollowups:
                 proxy_tunnel._replace_failed[tid] = (at - proxy_tunnel.STAGED_STALE_SECONDS - 1, reason)
             proxy_tunnel._replace_restarting_tunnels()
         assert tried == [proxy_tunnel.tunnel_name("m2", 3), proxy_tunnel.tunnel_name("m3", 3)]
+
+    @pytest.mark.parametrize("settings", ["saved", "sent"])
+    def test_the_caps_start_succeeds_when_only_the_old_tunnels_cleanup_fails(self, docker, settings):
+        # The copy moved and runs in the new tunnel; Docker then refuses to
+        # remove the old one. The start succeeded, and the old tunnel waits.
+        _deploy("honeygain")
+        _deploy("earnfm")
+        proxy_tunnel.stop("honeygain", 3)  # the cap's stop
+        old = docker.named("cashpilot-tunnel-p3")
+        _made_by_an_older_worker(old)
+        real = proxy_tunnel._remove_original
+
+        def remove_original(client, original, replacement, **kwargs):
+            if original.id == old.id and not proxy_tunnel._members(client, original):
+                raise APIError("Docker refused the removal")
+            return real(client, original, replacement, **kwargs)
+
+        with patch.object(proxy_tunnel, "_remove_original", remove_original):
+            proxy_tunnel.start("honeygain", 3, None if settings == "saved" else _socks(), None, unless_tripped=True)
+        honeygain = docker.named("cashpilot-honeygain-p3")
+        assert honeygain.status == "running" and "cashpilot-honeygain-p3" not in proxy_tunnel.held()
+        assert proxy_tunnel._tunnel_id_of(honeygain) == docker.named("cashpilot-tunnel-p3").id != old.id
+        assert old.id in docker.by_id
+        _heartbeat()  # Docker answers again: the empty old tunnel goes
+        assert old.id not in docker.by_id
+
+    def test_a_deploy_of_a_held_copy_never_starts_it_while_finishing_a_staged_tunnel(self, docker):
+        # m1 is stopped by its owner; a worker exit left a staged tunnel with
+        # m2 in it. Deploying m1 finishes that tunnel first, which must not
+        # move m1: a move starts its clone and removes its original before the
+        # deploy has anything to show.
+        _deploy("m1")
+        _deploy("m2")
+        proxy_tunnel.stop("m1", 3)
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        staged = TestReplacementReadiness._staged_tunnel(docker, old, final)
+        staged.attrs["Created"] = "2020-01-01T00:00:00Z"
+        _place_in_staged(docker.named("cashpilot-m2-p3"), staged)
+        real = proxy_tunnel._clone_into
+        cloned = []
+
+        def clone_into(client, member, tunnel, **kwargs):
+            cloned.append(str(member.name))
+            return real(client, member, tunnel, **kwargs)
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into):
+            _deploy("m1")
+        assert "cashpilot-m1-p3" not in cloned
+        m1 = docker.named("cashpilot-m1-p3")
+        assert proxy_tunnel._tunnel_id_of(m1) == docker.named(final).id == staged.id

@@ -2332,6 +2332,36 @@ def _global_references(scope):
     return names
 
 
+def _checks_successor_first(statement: ast.stmt) -> bool:
+    """A ``try`` whose first statement, unconditional, is ``remaining = _successor_ready(...)``."""
+    if not isinstance(statement, ast.Try) or not statement.body:
+        return False
+    first = statement.body[0]
+    return (
+        isinstance(first, ast.Assign)
+        and [ast.unparse(target) for target in first.targets] == ["remaining"]
+        and isinstance(first.value, ast.Call)
+        and isinstance(first.value.func, ast.Name)
+        and first.value.func.id == "_successor_ready"
+    )
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ("remaining = _successor_ready(client, original, replacement, replacing_tunnel, move)", True),
+        (
+            "remaining = False\nif move:\n    remaining = _successor_ready(client, original, replacement, True, move)",
+            False,
+        ),
+        ("if move:\n    remaining = _successor_ready(client, original, replacement, True, move)", False),
+    ],
+)
+def test_the_readiness_audit_requires_the_unconditional_check(body, expected):
+    source = "try:\n" + "".join(f"    {line}\n" for line in body.split("\n")) + "except OSError:\n    raise\n"
+    assert _checks_successor_first(ast.parse(source).body[0]) is expected
+
+
 def test_replacement_removals_use_the_readiness_guard():
     path = Path(proxy_tunnel.__file__)
     source = path.read_text()
@@ -2384,15 +2414,7 @@ def test_replacement_removals_use_the_readiness_guard():
         and isinstance(statement.body[0], ast.Raise)
     )
     removal = module_functions["_remove_original"]
-    check_index = next(
-        index
-        for index, statement in enumerate(removal.body)
-        if isinstance(statement, ast.Try)
-        and any(
-            isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_successor_ready"
-            for node in ast.walk(ast.Module(body=statement.body, type_ignores=[]))
-        )
-    )
+    check_index = next(index for index, statement in enumerate(removal.body) if _checks_successor_first(statement))
     for statement in [*check.body[: guard_index + 1], *removal.body[: check_index + 1]]:
         for node in ast.walk(statement):
             method = _removal_method(node)
@@ -2476,7 +2498,7 @@ def test_replacement_removals_use_the_readiness_guard():
             "_settle_before_deploy",
             "_settle_move",
         ],
-        "_clone_into": ["_undo_clone", "_undo_clone"],
+        "_clone_into": ["_undo_clone", "_undo_clone", "_undo_clone"],
         "_ensure_tunnel": ["_finish_staged", "_in_place", "_move_checked", "_move_checked", "start_sidecar"],
         "_finish_staged": ["_gate_up", "_move_members", "_undo_staged", "_undo_staged"],
         "_finish_stale_staged": ["_finish_staged"],
