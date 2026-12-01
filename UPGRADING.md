@@ -112,7 +112,8 @@ fingerprint lines. Check the diff, use the new file, then run
 (on a worker-only server,
 `docker compose -f docker-compose.worker.yml up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`,
 unless you saved it as `docker-compose.yml`). Or take this release's compose
-file.
+file. On Unraid, follow the policy steps in
+[App stores](docs/app-stores.md#unraid-community-applications).
 
 ## After 3.0.1: each host folder a service binds is listed on its own
 
