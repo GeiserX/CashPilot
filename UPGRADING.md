@@ -110,8 +110,9 @@ policy is out of date.
 the policy block and its `CASHPILOT_PROXY_POLICY` fingerprint lines. If your
 file has another name, such as `docker-compose.worker.yml` on a worker-only
 server or `docker-compose.fleet.yml` on a fleet host, write that name in place
-of `docker-compose.yml` in the command. Check the diff, move
-`docker-compose.new.yml` over the file you read, then run
+of `docker-compose.yml` in the command. If the command fails or
+`docker-compose.new.yml` is empty, stop and keep your file. Otherwise check the
+diff, move `docker-compose.new.yml` over the file you read, then run
 `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`
 with the same `-f` and `--env-file` options you started CashPilot with. Without
 its settings file, Compose gives the proxy no bind-mount entries. Or take this
@@ -412,8 +413,9 @@ policy is out of date.
 the policy block and its `CASHPILOT_PROXY_POLICY` fingerprint lines. If your
 file has another name, such as `docker-compose.worker.yml` on a worker-only
 server or `docker-compose.fleet.yml` on a fleet host, write that name in place
-of `docker-compose.yml` in the command. Check the diff, move
-`docker-compose.new.yml` over the file you read, then run
+of `docker-compose.yml` in the command. If the command fails or
+`docker-compose.new.yml` is empty, stop and keep your file. Otherwise check the
+diff, move `docker-compose.new.yml` over the file you read, then run
 `docker compose up -d --force-recreate cashpilot-socket-proxy cashpilot-worker`
 with the same `-f` and `--env-file` options you started CashPilot with. Without
 its settings file, Compose gives the proxy no bind-mount entries. Or take this
