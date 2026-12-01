@@ -4733,6 +4733,11 @@ def _replace_restarting(
         _require_no_moves(client, tunnel, target)
         for member in _members(client, tunnel):
             _refuse_unmovable(member, isolated=is_isolated(target))  # before the target is started for them
+        # The source's watchdog may have stopped it before any heartbeat held its
+        # copies (_hold_tripped): they are held here, under the proxy's lock,
+        # before any is picked to move and start; only a Start's own copy moves.
+        tunnel.reload()
+        _hold_others_if_tripped(client, tunnel, chosen)
         if target.status != "running" and tripped(client, target):
             # Its watchdog stopped it: only its owner's Start runs it again
             # (_hold_tripped), so the move waits for that.

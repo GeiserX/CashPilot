@@ -8234,3 +8234,31 @@ class TestCodeRabbitRoundElevenFollowups:
         assert copies and all(c.status != "running" for c in copies)
         assert original.id in docker.by_id
         assert docker.named("cashpilot-earnfm-p3").status == "running"
+
+    @pytest.mark.parametrize("chosen", [None, "cashpilot-m1-p3"])
+    def test_a_tripped_backup_holds_its_copies_before_any_moves(self, docker, chosen):
+        _deploy("m1")
+        _deploy("m2")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        # A partial replacement: the new tunnel took the final name; the old one waits as the backup.
+        old.rename(proxy_tunnel._replacement_backup_name(final, old))
+        new = docker.create(name=final, image=IMAGE, labels=dict(old.labels))
+        new.files = dict(old.files)
+        new.start()
+        names = [proxy_tunnel.earner_name(slug, 3) for slug in ("m1", "m2")]
+        for name in names:
+            docker.named(name).stop()
+        _tripped(old)  # its watchdog stopped it; no heartbeat has seen it yet
+        assert not proxy_tunnel.held()
+
+        with proxy_tunnel._deploy_lock(3):
+            proxy_tunnel._replace_restarting(docker, old, chosen=chosen)
+        for name in names:
+            copy_ = docker.named(name)
+            if name == chosen:
+                # The owner's Start of this copy: it moves, as a Start of a tripped tunnel's copy does.
+                assert proxy_tunnel._tunnel_id_of(copy_) == new.id and name not in proxy_tunnel.held()
+            else:
+                assert proxy_tunnel._tunnel_id_of(copy_) == old.id and copy_.status != "running"
+                assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
