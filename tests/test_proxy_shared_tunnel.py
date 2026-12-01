@@ -8545,3 +8545,54 @@ class TestCodeRabbitRoundThirteenFollowups:
         assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
         assert proxy_tunnel.recover_moves(0) == ["finished cashpilot-bitping-p3"]
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+
+class TestCodeRabbitRoundFourteenFollowups:
+    """Findings from the fourth review of 2026-12-01."""
+
+    def test_a_staged_source_that_trips_while_a_later_move_fails_holds_the_copies_that_moved(self, docker):
+        # m1 moves, then the staged tunnel trips while m3's move fails: m1 already
+        # runs in the new tunnel and must be held. m4 is a peer in the current
+        # tunnel, which never tripped, so it keeps running.
+        for slug in ("m1", "m2", "m3", "m4"):
+            _deploy(slug)
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        _made_by_an_older_worker(old)
+        staged = TestReplacementReadiness._staged_tunnel(docker, old, final, restart_policy={"Name": "unless-stopped"})
+        for slug in ("m1", "m3"):
+            _place_in_staged(docker.named(proxy_tunnel.earner_name(slug, 3)), staged)
+        real = proxy_tunnel._clone_into
+
+        def clone_into(client, member, tunnel, **kwargs):
+            if str(member.name) == "cashpilot-m3-p3":
+                _tripped(staged)  # its watchdog stops it as m3's start fails
+                raise proxy_tunnel.ProxyTunnelError("m3 did not start")
+            return real(client, member, tunnel, **kwargs)
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into), pytest.raises(proxy_tunnel.ProxyTunnelError):
+            proxy_tunnel.start("m2", 3, _socks(), None)
+        m1 = docker.named("cashpilot-m1-p3")
+        assert proxy_tunnel._tunnel_id_of(m1) != staged.id, "m1 moved before the failure"
+        assert "cashpilot-m1-p3" in proxy_tunnel.held() and m1.status != "running"
+        assert "cashpilot-m4-p3" not in proxy_tunnel.held() and docker.named("cashpilot-m4-p3").status == "running"
+
+    def test_an_old_tunnel_that_trips_while_a_later_move_fails_holds_the_copies_that_moved(self, docker):
+        """The same for the current tunnel's own move."""
+        for slug in ("earnfm", "honeygain", "mysterium"):
+            _deploy(slug)
+        old = docker.named("cashpilot-tunnel-p3")
+        real = proxy_tunnel._clone_into
+
+        def clone_into(client, member, tunnel, **kwargs):
+            if str(member.name) == "cashpilot-mysterium-p3":
+                _tripped(old)
+                raise proxy_tunnel.ProxyTunnelError("mysterium did not start")
+            return real(client, member, tunnel, **kwargs)
+
+        _made_by_an_older_worker(old)
+        with patch.object(proxy_tunnel, "_clone_into", clone_into), pytest.raises(proxy_tunnel.ProxyTunnelError):
+            _deploy("earnfm")
+        honeygain = docker.named("cashpilot-honeygain-p3")
+        assert proxy_tunnel._tunnel_id_of(honeygain) != old.id, "honeygain moved before the failure"
+        assert "cashpilot-honeygain-p3" in proxy_tunnel.held() and honeygain.status != "running"

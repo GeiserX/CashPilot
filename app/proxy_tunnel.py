@@ -995,6 +995,27 @@ def _hold_others_if_tripped(client: Any, tunnel: Any | None, chosen: str | None)
     _hold_others(client, tunnel, chosen)
 
 
+def _hold_moved_if_tripped(
+    client: Any, source: Any, new: Any, tripped_before: bool, moved: list[str], keep: str | None
+) -> None:
+    """A trip of ``source`` during a move holds and stops the copies that moved
+    from it to ``new`` (but ``keep``), and no other copy there. One that cannot
+    be read counts as tripped."""
+    try:
+        source.reload()
+        trip = not tripped_before and tripped(client, source)
+    except (DockerException, requests.exceptions.RequestException) as exc:
+        logger.warning("Could not read %s after the move: %s", source.name, redact(str(exc)))
+        trip = True
+    if not trip:
+        return
+    for member in _members(client, new):
+        if str(member.name) in moved and str(member.name) != keep:
+            _hold_for_trip(str(member.name))
+            if getattr(member, "status", "") in _LIVE:
+                member.stop(timeout=orchestrator._get_stop_timeout(_labels(member).get(LABEL_SERVICE) or ""))
+
+
 def _hold_others(client: Any, tunnel: Any, chosen: str | None) -> None:
     """Hold and stop every copy in ``tunnel`` but ``chosen`` (every one when None)."""
     for member in _members(client, tunnel):
@@ -1696,9 +1717,19 @@ def _put_back(client: Any, member: Any, name: str, was_running: bool) -> None:
 
 
 def _move_members(
-    client: Any, old: Any, new: Any, *, target: _StartApproval | None = None, chosen: str | None = None
+    client: Any,
+    old: Any,
+    new: Any,
+    *,
+    target: _StartApproval | None = None,
+    chosen: str | None = None,
+    moved: list[str] | None = None,
 ) -> list[str]:
-    """Move copies that should run. A held original moves only on its own Start. Returns the names moved."""
+    """Move copies that should run. A held original moves only on its own Start.
+
+    Returns the names moved; ``moved``, when given, is filled as each move
+    completes, so the caller still knows them when a later move fails.
+    """
     stopped = held()
     members = [
         m
@@ -1706,7 +1737,8 @@ def _move_members(
         if (str(m.name) not in stopped or str(m.name) == chosen) and not _committed_leftover(client, m)
     ]
     _check_move_targets(client, members, target)
-    moved: list[str] = []
+    if moved is None:
+        moved = []
     for member in members:
         # A trip of ``old`` during the move holds the copies still in it (but
         # the Start's own) before any of them starts in ``new``.
@@ -1719,6 +1751,29 @@ def _move_members(
         _clone_into(client, member, new, target=target)
         moved.append(name)
     return moved
+
+
+def _move_checked(
+    client: Any,
+    source: Any,
+    new: Any,
+    tripped_before: bool,
+    moved: list[str],
+    keep: str | None,
+    target: _StartApproval | None,
+    chosen: str | None,
+) -> None:
+    """Move ``source``'s copies to ``new``, then hold the ones that moved if
+    ``source`` tripped meanwhile, on success and on a failed later move alike."""
+    try:
+        _move_members(client, source, new, target=target, chosen=chosen, moved=moved)
+    except Exception:
+        try:
+            _hold_moved_if_tripped(client, source, new, tripped_before, moved, keep)
+        except Exception as exc:  # noqa: BLE001 - keep the move's own error
+            logger.warning("Could not hold the copies moved from %s: %s", source.name, redact(str(exc)))
+        raise
+    _hold_moved_if_tripped(client, source, new, tripped_before, moved, keep)
 
 
 def _ensure_tunnel(
@@ -1904,40 +1959,23 @@ def _ensure_tunnel(
                         raise ProxyTunnelError(t("err.proxy_tunnel.could_not_keep_approved_container"))
                     retired = True
                     _promote_tunnel(client, new, current, final)
-                    _move_members(client, current, new, target=move_target, chosen=starting)
                     # A trip of the old tunnel during the move: the copies that
                     # moved are held before it goes, or nothing would show it.
-                    # One that cannot be read counts as tripped.
-                    try:
-                        current.reload()
-                        trip = not tripped_before and tripped(client, current)
-                    except (DockerException, requests.exceptions.RequestException) as exc:
-                        logger.warning("Could not read %s after the move: %s", current.name, redact(str(exc)))
-                        trip = True
-                    if trip:
-                        _hold_others(client, new, keep or starting)
+                    # Also when a later move fails, as the ones done stay in new.
+                    from_current: list[str] = []
+                    _move_checked(
+                        client, current, new, tripped_before, from_current, keep or starting, move_target, starting
+                    )
                     _remove_original(client, current, new)
             if staged_original is not None:
                 staged_tripped = tripped(client, staged_original)
                 _hold_others_if_tripped(client, staged_original, keep or starting)
-                from_staged = _move_members(client, staged_original, new, target=move_target, chosen=starting)
-                # As for current above: a trip during the move holds the copies
-                # that moved from it before it goes, and no other copy in
-                # ``new`` (one from current never tripped). Unread counts as tripped.
-                try:
-                    staged_original.reload()
-                    trip = not staged_tripped and tripped(client, staged_original)
-                except (DockerException, requests.exceptions.RequestException) as exc:
-                    logger.warning("Could not read %s after the move: %s", staged_original.name, redact(str(exc)))
-                    trip = True
-                if trip:
-                    for member in _members(client, new):
-                        if str(member.name) in from_staged and str(member.name) != (keep or starting):
-                            _hold_for_trip(str(member.name))
-                            if getattr(member, "status", "") in _LIVE:
-                                member.stop(
-                                    timeout=orchestrator._get_stop_timeout(_labels(member).get(LABEL_SERVICE) or "")
-                                )
+                # As for current above, and only the copies that moved from it:
+                # one from current never tripped.
+                from_staged: list[str] = []
+                _move_checked(
+                    client, staged_original, new, staged_tripped, from_staged, keep or starting, move_target, starting
+                )
                 _remove_original(client, staged_original, new)
         except Exception:
             try:
