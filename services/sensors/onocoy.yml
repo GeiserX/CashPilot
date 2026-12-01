@@ -78,9 +78,10 @@ docker:
       rm -f "$log"
       mkfifo -m 600 "$log" || exit 1
       # mawk, the image's awk, holds piped input until its buffer fills
-      # unless told -W interactive; other awks refuse that flag.
+      # unless told -W interactive. Other awks refuse that flag or warn about
+      # it, so it is passed only when awk takes it without a word.
       set --
-      awk -W interactive 'BEGIN {}' < /dev/null > /dev/null 2>&1 && set -- -W interactive
+      [ -z "$(awk -W interactive 'BEGIN {}' < /dev/null 2>&1)" ] && set -- -W interactive
       awk "$@" 'BEGIN { p = ENVIRON["ONOCOY_PASSWORD"] }
       {
         s = $0; o = ""
