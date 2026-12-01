@@ -253,7 +253,10 @@ with the copies marked as not known, which the UI never takes for gone. The new 
 current tunnel image. It proves its exit and takes the final name before
 the worker stops any copy for the move. Then each copy is recreated
 inside it under its own name, with its settings and its volumes, and starts
-again only once the new tunnel is ready. Host devices and the capabilities
+again only once the new tunnel is ready. A copy that is stopped (by you, the
+traffic cap or a watchdog trip) is not moved: it stays in the old tunnel, and
+that tunnel stays with it, until its own Start moves it. So the old tunnel can
+still be listed after a replacement that worked. Host devices and the capabilities
 that reach a tunnel's firewall (`NET_ADMIN`, `NET_RAW`, `SYS_ADMIN`) are never
 carried into a shared tunnel: a copy in one gets none, so a copy there that has
 one was not made by CashPilot. Into an

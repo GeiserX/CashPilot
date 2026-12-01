@@ -386,7 +386,7 @@ def test_an_older_workers_tunnel_is_replaced_and_its_copy_runs_only_in_the_new_p
         # No earner starts in it: Docker could start a new run between the ready read and the start.
         assert proxy_tunnel._start_in_ready_run(earner, old, "x") is False
         earner.start()  # as an older worker left it: running in a run that proved its exit
-        assert proxy_tunnel._settled_and_wanted(lab.client, old, str(PROXY_ID))
+        assert proxy_tunnel._settled(lab.client, old)
         new, _ = proxy_tunnel._replace_restarting(lab.client, lab.client.containers.get(old.id))
     with pytest.raises(docker.errors.NotFound):
         lab.client.containers.get(old.id)
