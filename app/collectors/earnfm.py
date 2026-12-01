@@ -96,16 +96,19 @@ class EarnFMCollector(BaseCollector):
             resp.raise_for_status()
             data = resp.json()
 
-            balance_data = data.get("data") or {}
-            raw = balance_data.get("totalBalance")
-            if raw is None:
+            balance_data = data.get("data") if isinstance(data, dict) else None
+            raw = balance_data.get("totalBalance") if isinstance(balance_data, dict) else None
+            if raw is None or isinstance(raw, bool):
                 return EarningsResult(
                     platform=self.platform,
                     balance=0.0,
                     error="totalBalance field missing — API shape may have changed",
                     error_kind=base.KIND_SHAPE,
                 )
-            balance = float(raw)
+            try:
+                balance = float(raw)
+            except (TypeError, ValueError) as exc:
+                raise base.ShapeError("totalBalance field invalid — API shape may have changed") from exc
 
             return EarningsResult(
                 platform=self.platform,

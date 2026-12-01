@@ -96,15 +96,18 @@ class RepocketCollector(BaseCollector):
             data = resp.json()
 
             # centsCredited is in cents
-            raw = data.get("centsCredited")
-            if raw is None:
+            raw = data.get("centsCredited") if isinstance(data, dict) else None
+            if raw is None or isinstance(raw, bool):
                 return EarningsResult(
                     platform=self.platform,
                     balance=0.0,
                     error="centsCredited field missing — API shape may have changed",
                     error_kind=base.KIND_SHAPE,
                 )
-            cents = float(raw)
+            try:
+                cents = float(raw)
+            except (TypeError, ValueError) as exc:
+                raise base.ShapeError("centsCredited field invalid — API shape may have changed") from exc
             balance_usd = round(cents / 100, 4)
 
             return EarningsResult(

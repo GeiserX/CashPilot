@@ -103,6 +103,13 @@ class EarnAppCollector(BaseCollector):
                 )
 
             data = resp.json()
+            if not isinstance(data, dict):
+                return EarningsResult(
+                    platform=self.platform,
+                    balance=0.0,
+                    error="EarnApp response is not a JSON object — API shape may have changed",
+                    error_kind=base.KIND_SHAPE,
+                )
 
             if "error" in data:
                 return EarningsResult(
@@ -113,14 +120,17 @@ class EarnAppCollector(BaseCollector):
                 )
 
             raw = data.get("balance")
-            if raw is None:
+            if raw is None or isinstance(raw, bool):
                 return EarningsResult(
                     platform=self.platform,
                     balance=0.0,
                     error="balance field missing — API shape may have changed",
                     error_kind=base.KIND_SHAPE,
                 )
-            balance = float(raw)
+            try:
+                balance = float(raw)
+            except (TypeError, ValueError) as exc:
+                raise base.ShapeError("balance field invalid — API shape may have changed") from exc
 
             return EarningsResult(
                 platform=self.platform,
