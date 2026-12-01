@@ -163,7 +163,7 @@ class TestSerialDeviceAllowlist:
         _validate_deploy_spec(self._onocoy_spec(devices=[device]), slug="onocoy")
 
     @pytest.mark.parametrize("slug", ["honeygain", "mysterium", "no-such-service"])
-    @pytest.mark.parametrize("device", ["/dev/ttyUSB0", "/dev/ttyACM0"])
+    @pytest.mark.parametrize("device", ["/dev/ttyUSB0:/dev/ttyUSB0:rw", "/dev/ttyACM0:/dev/ttyACM0:rw"])
     def test_serial_devices_refused_for_non_opted_in_services(self, slug, device):
         from fastapi import HTTPException
 
@@ -347,6 +347,13 @@ class TestOnocoyRunsTheImageItPins:
     def test_the_entrypoint_hands_the_image_the_device_name_without_dev(self, tmp_path, device, port):
         out = self._run_entrypoint(tmp_path, {"SERIAL_DEVICE": device}, 'printf "port=%s\\n" "$USB_PORT"\n')
         assert out.strip() == f"port={port}"
+
+    def test_a_restart_with_the_last_run_s_fifo_still_there_starts(self, tmp_path):
+        import os
+
+        os.mkfifo(tmp_path / "log")
+        out = self._run_entrypoint(tmp_path, {"SERIAL_DEVICE": "/dev/ttyUSB3"}, 'printf "port=%s\\n" "$USB_PORT"\n')
+        assert out.strip() == "port=ttyUSB3"
 
     # Placeholder station values, chosen to include regex and sed metacharacters.
     @pytest.mark.parametrize("value", ["opaque42", "a", "x|y.z*w&v\\u[t]s$", "redacted"])
