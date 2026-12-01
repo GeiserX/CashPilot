@@ -228,8 +228,12 @@ def check_target(
     )
 
 
-def format_report(results: list[CheckResult]) -> str:
-    """Render a concise Markdown summary."""
+def format_report(results: list[CheckResult], *, baseline_missing: bool = False) -> str:
+    """Render a concise Markdown summary.
+
+    ``baseline_missing``: a baseline was asked for but none was found, so no
+    page could be compared with an earlier run and "no changes" proves nothing.
+    """
     changed = [r for r in results if r.status == CHANGED]
     gone = [r for r in results if r.status == GONE]
     transient = [r for r in results if r.status == TRANSIENT]
@@ -242,7 +246,16 @@ def format_report(results: list[CheckResult]) -> str:
         f"**{len(gone)} gone**, **{len(transient)} transient/rate-limited**.",
         "",
     ]
-    if not changed and not gone:
+    if baseline_missing:
+        lines += [
+            "## No baseline from an earlier run",
+            "",
+            "The previous run's fingerprints were not found (first run, or the cache expired), so no page "
+            "was compared with an earlier version. A page that changed since then is not reported. "
+            "This run's fingerprints start a new baseline.",
+            "",
+        ]
+    if not changed and not gone and not baseline_missing:
         if transient:
             lines.append("No removals or changes detected, but some checks were inconclusive (see below).")
         else:
@@ -316,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
         for target in targets:
             results.append(check_target(client, target, baseline=baseline))
 
-    report = format_report(results)
+    report = format_report(results, baseline_missing=bool(args.baseline) and baseline is None)
     if args.output:
         args.output.write_text(report, encoding="utf-8")
     else:

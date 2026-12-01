@@ -6,7 +6,10 @@ name: Referral & Terms Watch
 
 on:
   schedule:
-    - cron: "23 7 * * 2" # Tuesdays, 07:23 UTC
+    # Twice a week: GitHub evicts a cache entry nobody read for 7 days, so a
+    # weekly run that starts late could find the baseline gone. The report
+    # says so when it is.
+    - cron: "23 7 * * 2,5" # Tuesdays and Fridays, 07:23 UTC
   workflow_dispatch:
 
 permissions:
