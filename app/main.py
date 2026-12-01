@@ -8356,7 +8356,7 @@ async def _proxy_to_worker(
     try:
         from app import http_client
 
-        async with httpx.AsyncClient(timeout=timeout, verify=http_client.default_ssl_context()) as client:
+        async with http_client.async_client(httpx.AsyncClient, timeout=timeout) as client:
             verb = method.upper()
             if verb == "GET":
                 resp = await client.get(f"{url}{path}", params=params, headers=headers, **tls)
