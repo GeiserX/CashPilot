@@ -6606,6 +6606,7 @@ class TestIsolatedTunnel:
         for pid in range(4, 9):
             _deploy("honeygain", proxy_id=pid)
             _made_by_an_older_worker(docker.named(f"cashpilot-tunnel-p{pid}"))
+        failing = {docker.named(f"cashpilot-tunnel-p{pid}").id for pid in range(4, 9)}
         old = self._made_by_3_2_1(docker)
         old.attrs["Created"] = "2020-01-01T00:00:00Z"
         old.stop()
@@ -6630,8 +6631,10 @@ class TestIsolatedTunnel:
         assert attempts[0][0] == old.id
         assert docker.named(OWN_TUNNEL).id != old.id
         assert docker.named("cashpilot-bitping-p3").status == "running"
-        for tid in {tid for tid, _ in attempts} - {old.id}:
+        assert {tid for tid, _ in attempts} - {old.id} == failing
+        for tid in failing:
             tried = [at for item, at in attempts if item == tid]
+            assert len(tried) >= 2, "each failing tunnel is retried"
             assert all(b - a >= proxy_tunnel.STAGED_STALE_SECONDS for a, b in itertools.pairwise(tried))
 
     @pytest.mark.parametrize("path", ["replace", "finish staged", "start"])
@@ -9028,3 +9031,52 @@ class TestCodeRabbitRoundSixteenFollowups:
         assert not records
         assert proxy_tunnel._recorded_containers()["cashpilot-honeygain-p3"] == original.id
         assert docker.named("cashpilot-honeygain-p3").id == original.id and clone_id not in docker.by_id
+
+    def test_a_watchdog_held_copy_whose_owner_start_fails_late_keeps_its_watchdog_hold(self, docker):
+        # A peer's Start already cleared the tunnel's trip exit code, so the
+        # record is the only proof of honeygain's watchdog hold. Its owner's
+        # Start fails on the clone's last read: the record must come back, or
+        # the cap could start it.
+        _deploy("honeygain")
+        _deploy("earnfm")
+        proxy_tunnel.stop("honeygain", 3)
+        proxy_tunnel._hold_for_trip("cashpilot-honeygain-p3")
+        old = docker.named("cashpilot-tunnel-p3")
+        _made_by_an_older_worker(old)
+        original = docker.named("cashpilot-honeygain-p3")
+        with (
+            patch.object(proxy_tunnel, "_remove_original", self._unreadable_successor_of(original.id)),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            proxy_tunnel.start("honeygain", 3, _socks(), None)
+        assert "cashpilot-honeygain-p3" in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        with pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("honeygain", 3, _socks(), None, unless_tripped=True)
+
+    def test_an_undone_move_keeps_its_record_until_the_original_is_saved_again(self, docker):
+        # The original holds the name again, but the disk refuses the saved ID:
+        # the record stays, so recovery tries again instead of leaving a stale ID.
+        _deploy("honeygain")
+        original = docker.named("cashpilot-honeygain-p3")
+        original.attrs["Created"] = "2020-01-01T00:00:00Z"
+        clone_id = "c" * 64
+        proxy_tunnel._record_pair(
+            proxy_tunnel.MOVE_MARKER, "cashpilot-honeygain-p3", original.id, clone_id, phase="started-and-ready"
+        )
+        proxy_tunnel._record_container("cashpilot-honeygain-p3", clone_id)
+        client = orchestrator._get_client()
+        real = proxy_tunnel._write_names
+
+        def refuse_saved_ids(path, names):
+            if path == proxy_tunnel.CONTAINER_MARKER:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real(path, names)
+
+        with patch.object(proxy_tunnel, "_write_names", refuse_saved_ids):
+            assert not proxy_tunnel._settle_undone_move(client, "cashpilot-honeygain-p3", original.id, clone_id)
+        assert [k for k in proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) if k.startswith("cashpilot-honeygain")]
+        assert proxy_tunnel._settle_undone_move(client, "cashpilot-honeygain-p3", original.id, clone_id)
+        assert proxy_tunnel._recorded_containers()["cashpilot-honeygain-p3"] == original.id
+        assert not [
+            k for k in proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) if k.startswith("cashpilot-honeygain")
+        ]

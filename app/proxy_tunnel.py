@@ -246,6 +246,12 @@ def _recorded_containers() -> dict[str, str]:
         return {}
 
 
+def _saved_container(name: str, container_id: str) -> bool:
+    """Save ``container_id`` as the copy ``name`` and read it back: whether it was saved."""
+    _record_container(name, container_id)
+    return _recorded_containers().get(name) == container_id
+
+
 def _record_container(name: str, container_id: str | None) -> None:
     """Save the container ID of ``name``, or with None drop it (the copy was removed)."""
     try:
@@ -1516,6 +1522,12 @@ def _clone_into(
     was_running = getattr(member, "status", "") in _LIVE
     # A held copy is moved only by its own Start (callers leave the others).
     holding = name in held()
+    try:
+        # Whose hold it is, for a move that fails late: a watchdog hold must
+        # come back as one, since the record may be its only proof.
+        watchdog = holding and name in tripped_copies()
+    except OSError:
+        watchdog = holding  # fail closed
     isolated = is_isolated(tunnel)
     _refuse_unmovable(member, isolated=isolated)
     staged = name + STAGED_SUFFIX
@@ -1633,7 +1645,12 @@ def _clone_into(
     except ProxyTunnelError:
         # The clone never proved ready, so the start failed: the stop it
         # cleared stands again before the original comes back.
-        if holding:
+        if watchdog:
+            try:
+                _hold_for_trip(name)
+            except ProxyTunnelError as exc:
+                logger.warning("Could not restore the watchdog hold of %s: %s", name, exc)
+        elif holding:
             _set_held(name, True)
         _undo_clone(client, clone, member, name, was_running)
         if carried:
@@ -1665,11 +1682,13 @@ def _settle_undone_move(client: Any, name: str, old_id: str, clone_id: str) -> b
         or _get(client, name + STAGED_SUFFIX) is not None
     ):
         return False
-    _record_container(name, old_id)
-    for key in _read_names(MOVE_MARKER):
-        if key.split("@")[:3] == [name, old_id, clone_id]:
-            _set_id(MOVE_MARKER, key, False)
-    return True
+    if not _saved_container(name, old_id):
+        return False  # the record stays, and recovery tries again
+    return all(
+        _set_id(MOVE_MARKER, key, False)
+        for key in _read_names(MOVE_MARKER)
+        if key.split("@")[:3] == [name, old_id, clone_id]
+    )
 
 
 def _carry_redeploy(client: Any, name: str, old_id: str, new_id: str) -> str | None:
@@ -4079,8 +4098,9 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
             and clone_id != old_id
             and _get(client, old_id) is None
         ):
-            _record_container(name, clone_id)
-            _set_id(MOVE_MARKER, markers[0], False)
+            # The record goes only once the saved ID names the clone.
+            if not _saved_container(name, clone_id) or not _set_id(MOVE_MARKER, markers[0], False):
+                return None
             return f"finished {name}"
         if phase in ("", "created", "renamed", "started-and-ready") and _settle_undone_move(
             client, name, old_id, clone_id
@@ -4149,9 +4169,11 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
     if aside is not None:
         aside.rename(name)
     # The original is the copy either way (the holder was checked above), and
-    # a started-and-ready record may have saved the clone's ID.
-    _record_container(name, old_id)
-    _set_id(MOVE_MARKER, markers[0], False)
+    # a started-and-ready record may have saved the clone's ID. The record goes
+    # only once the saved ID names the original: the next pass finishes it
+    # (_settle_undone_move).
+    if not _saved_container(name, old_id) or not _set_id(MOVE_MARKER, markers[0], False):
+        return None
     return f"restored {name}" if aside is not None else f"removed {staged.name}"
 
 
