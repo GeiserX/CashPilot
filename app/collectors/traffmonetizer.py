@@ -68,15 +68,19 @@ class TraffmonetizerCollector(BaseCollector):
             resp.raise_for_status()
             data = resp.json()
 
-            raw = data.get("data", {}).get("balance")
-            if raw is None:
+            inner = data.get("data") if isinstance(data, dict) else None
+            raw = inner.get("balance") if isinstance(inner, dict) else None
+            if raw is None or isinstance(raw, bool):
                 return EarningsResult(
                     platform=self.platform,
                     balance=0.0,
                     error="balance field missing — API shape may have changed",
                     error_kind=base.KIND_SHAPE,
                 )
-            balance = float(raw)
+            try:
+                balance = float(raw)
+            except (TypeError, ValueError) as exc:
+                raise base.ShapeError("balance field invalid — API shape may have changed") from exc
 
             return EarningsResult(
                 platform=self.platform,
