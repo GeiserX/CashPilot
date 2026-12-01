@@ -2243,15 +2243,19 @@ def _remove_original(client: Any, original: Any, replacement: Any, *, move: tupl
         replacement.reload()
         tunnel = _get(client, _tunnel_id_of(replacement))
     run = _ready_run(tunnel) if _is_tunnel(tunnel) else None
-    if run is None or (
-        not replacing_tunnel and (replacement.status != "running" or earner_action(replacement, tunnel, True))
+    if (
+        run is None
+        or not _gate_serves(client, tunnel)
+        or (not replacing_tunnel and (replacement.status != "running" or earner_action(replacement, tunnel, True)))
     ):
         raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name))
     remaining = replacing_tunnel and _members(client, original)
     if move is not None:
         _record_pair(MOVE_MARKER, *move, phase="started-and-ready")
         _record_container(move[0], move[2])
-    if not _same_run(tunnel, run):
+    # Read again after the records, right before the deletion: an isolated
+    # tunnel's /run/ready outlives its gate, so its run alone is no way out.
+    if not _same_run(tunnel, run) or not _gate_serves(client, tunnel):
         raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name))
     if remaining:
         _stop_if_unwanted(client, original)
@@ -2264,6 +2268,15 @@ def _remove_original(client: Any, original: Any, replacement: Any, *, move: tupl
             original.remove(force=True, v=False)
         _record_pair(MOVE_MARKER, *move, phase="original-removed")
     return True
+
+
+def _gate_serves(client: Any, tunnel: Any) -> bool:
+    """Whether ``tunnel`` has a way out past its firewall: always for a shared
+    one, only while its gate runs for an isolated one. Unread is down."""
+    try:
+        return not is_isolated(tunnel) or _gate_running(client, tunnel)
+    except Exception:  # noqa: BLE001 - an unreadable gate is unproven
+        return False
 
 
 def _same_run(tunnel: Any, run: str) -> bool:
