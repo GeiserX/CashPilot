@@ -8187,3 +8187,25 @@ class TestCodeRabbitRoundElevenFollowups:
             # The name was free: the original took it back at once (its old tunnel is broken, so it stays down).
             assert docker.named(NAME) is original
             assert docker.named(NAME + proxy_tunnel.MOVING_SUFFIX) is None
+
+    def test_an_original_is_kept_when_the_isolated_successors_gate_goes_down_before_the_deletion(self, docker):
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None  # made by v3.2.1: recreated once with its own resolver
+        name = "cashpilot-bitping-p3"
+        original = docker.named(name)
+        record = proxy_tunnel._record_pair
+
+        def gate_exits_after_the_record(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "started-and-ready":
+                replacement = docker.by_id[docker.named(name).attrs["HostConfig"]["NetworkMode"].split(":", 1)[1]]
+                _gate(docker, replacement).stop()
+
+        with (
+            patch.object(proxy_tunnel, "_record_pair", gate_exits_after_the_record),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="was not started"),
+        ):
+            proxy_tunnel.start("bitping", 3, None, None)
+        # Never deleted: the copy keeps its original, whatever the move record settles later.
+        assert original.id in docker.by_id
