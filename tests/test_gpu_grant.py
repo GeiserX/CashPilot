@@ -276,9 +276,12 @@ def test_an_intel_grant_merges_its_render_node_with_the_catalog_devices(tmp_path
         },
     }
     devices = [*intel["docker"]["devices"]]
+    env = {}
     if serial_devices:
         devices.append("/dev/ttyACM0:/dev/ttyACM0:rw")
-    run = _deploy("gpuminer", {"gpuminer": intel}, host=read(watchtower(tmp_path)), devices=devices)
+        # The receiver the deploy maps is the one SERIAL_DEVICE names.
+        env["SERIAL_DEVICE"] = "/dev/ttyACM0"
+    run = _deploy("gpuminer", {"gpuminer": intel}, host=read(watchtower(tmp_path)), devices=devices, env=env)
     assert run["devices"] == [*devices, "/dev/dri/renderD128:/dev/dri/renderD128:rwm"]
     assert run["device_requests"] is None
 
