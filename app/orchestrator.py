@@ -1414,11 +1414,28 @@ _SERIAL_DEVICE_RE = re.compile(r"^/dev/tty(?:USB|ACM)[0-9]$")
 _SERIAL_DEVICE_PERMS = frozenset({"r", "w"})
 
 
+def serial_receiver_mismatch(env: dict[str, str] | None, devices: list[str] | None) -> str | None:
+    """For a ``docker.serial_devices`` service: what is wrong when its mapping is not SERIAL_DEVICE.
+
+    The service reads the receiver that ``SERIAL_DEVICE`` names, and the deploy
+    maps that one device (main._build_deploy_devices). A request that maps
+    another device, maps one while naming none, or names one while mapping
+    none would deploy a service that cannot read its receiver. Returns None
+    when they agree, else the mapped devices and the setting, for the refusal.
+    """
+    chosen = str((env or {}).get("SERIAL_DEVICE") or "").strip()
+    mapped = [h for d in devices or [] if _SERIAL_DEVICE_RE.fullmatch(h := str(d).split(":")[0])]
+    if mapped == ([chosen] if chosen else []):
+        return None
+    return f"{', '.join(mapped) or '-'} (SERIAL_DEVICE={chosen or '-'})"
+
+
 def _validate_runtime_devices(
     devices: list[str],
     slug: str,
     gpu_devices: list[str] | None = None,
     instance: int = 1,
+    env: dict[str, str] | None = None,
 ) -> None:
     """Defense-in-depth device ceiling in the orchestrator before containers.run.
 
@@ -1428,6 +1445,7 @@ def _validate_runtime_devices(
     Always rejects path traversal, arbitrary host devices, and `mknod` perms. A
     serial device must keep its host path inside and spell out r/w permissions,
     and only the first copy may take one: two copies would split its stream.
+    The serial device mapped must be the one ``SERIAL_DEVICE`` in ``env`` names.
     """
     svc = (get_service(slug) if get_service else None) or {}
     docker_conf = svc.get("docker") or {}
@@ -1474,6 +1492,8 @@ def _validate_runtime_devices(
                 continue
             continue
         blocked.append(host)
+    if allow_serial and not blocked and (mismatch := serial_receiver_mismatch(env, devices)):
+        blocked.append(mismatch)
 
     if blocked:
         raise ContainerRuntimeError(
@@ -1622,8 +1642,8 @@ def deploy_raw(
         ) from None
     if gpu_kwargs["devices"]:
         devices = [*(devices or []), *gpu_kwargs["devices"]]
-    if devices:
-        _validate_runtime_devices(devices, slug, gpu_kwargs["devices"], instance)
+    if devices or env.get("SERIAL_DEVICE"):
+        _validate_runtime_devices(devices or [], slug, gpu_kwargs["devices"], instance, env)
     env.update(gpu.env_for(gpu_grant))
     # Another service's wallet or identity volume is never this container's,
     # whoever asks (the worker API checks it first; this is the backstop).
@@ -6153,7 +6173,12 @@ def _env_file_source(path: str) -> str:
     while folder not in ("", "/"):
         if folder in roots:
             return folder
-        folder = os.path.dirname(folder)
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            # A path that starts with "//" climbs to "//", whose dirname is
+            # itself: stop there instead of looping forever.
+            break
+        folder = parent
     return os.path.dirname(path)
 
 

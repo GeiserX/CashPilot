@@ -7,6 +7,9 @@ const CP = (() => {
 
   const _isOwner = window._userRole === 'owner';
   const _canWrite = _isOwner || window._userRole === 'writer';
+  // The read-only role: the server refuses it on every endpoint that does not
+  // opt it in (deps._require_auth_api), so asking those is a 403, not a failure.
+  const _isReader = window._userRole === 'reader';
 
   // -----------------------------------------------------------
   // API helper
@@ -5970,7 +5973,9 @@ const CP = (() => {
     if (!opts.poll) _healthDrawn = read;
     let rows = null;
     try {
-      const data = await api('/api/credentials/health');
+      // A reader may not see credential health: the server refuses it, so its
+      // part of the bell is empty, not unavailable on every poll.
+      const data = _isReader ? [] : await api('/api/credentials/health');
       if (Array.isArray(data)) rows = data;
     } catch (err) {
       if (read < _healthDrawn) return;

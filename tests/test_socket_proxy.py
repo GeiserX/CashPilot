@@ -1572,3 +1572,24 @@ def test_worker_startup_asks_docker_for_its_labels_off_the_event_loop(monkeypatc
     with pytest.raises(Stop):
         asyncio.run(run())
     assert calls == ["thread", "logged"]
+
+
+class TestEnvFileSource:
+    """What the update helper binds to read an env file behind the proxy."""
+
+    @pytest.fixture(autouse=True)
+    def _binds(self, monkeypatch):
+        monkeypatch.delenv("CASHPILOT_COMPOSE_DIR", raising=False)
+        monkeypatch.setenv("CASHPILOT_PROXY_BIND_MOUNTS", "/srv/cashpilot")
+
+    def test_the_nearest_listed_folder_above_the_file(self):
+        assert orchestrator._env_file_source("/srv/cashpilot/conf/station.env") == "/srv/cashpilot"
+
+    def test_an_unlisted_file_names_its_own_folder(self):
+        assert orchestrator._env_file_source("/opt/other/station.env") == "/opt/other"
+
+    @pytest.mark.timeout(5)
+    def test_a_path_starting_with_two_slashes_ends(self):
+        # dirname("//") is "//": the climb used to loop forever there, before
+        # _check_proxy_binds could refuse the path.
+        assert orchestrator._env_file_source("//secrets/station.env") == "//secrets"

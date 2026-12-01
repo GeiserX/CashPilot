@@ -117,6 +117,7 @@ const postWaits = [];
 let deferHealth = false;
 let healthAnswer = null;
 const healthWaits = [];
+let healthAsked = 0;
 async function api(url, opts = {}) {
   if (url === '/api/config' && opts.method === 'POST' && failPost) throw new Error('500');
   if (url === '/api/config' && opts.method === 'POST' && deferPost) {
@@ -144,6 +145,7 @@ async function api(url, opts = {}) {
     return JSON.parse(JSON.stringify(alertsPayload));
   }
   if (url === '/api/credentials/health') {
+    healthAsked += 1;
     if (healthAnswer) return healthAnswer();
     return deferHealth ? new Promise(r => healthWaits.push(r)) : [];
   }
@@ -176,6 +178,7 @@ const bell = cut('  let _collectorAlertRead = 0;', '  function openCollectorSect
 const credModal = cut('  let _collectorMetaCache = null;', '    openModal(\'cred-modal\');');
 const body = `
   const _isOwner = true;
+  let _isReader = false;
   const _settings = {};
   let _collectorNames = {};
   const sanitizeHint = h => h;
@@ -230,6 +233,7 @@ const body = `
   return { renderCollectors, saveCollectorCredentials, clearServiceCredentials, loadUpdateCard, selectUpdateWorker, runSelfUpdate, inlineConfirm,
     renderSettingsOverview, settingsOverview, loadCredentialHealth, loadSettings, loadCollectorAlerts, openCredentialModal,
     setDrawnRead: r => { _attentionDrawnRead = r; },
+    setReader: v => { _isReader = v; },
     advanceAttentionRead: () => ++_attentionReads,
     settings: _settings };
 `;
@@ -418,6 +422,16 @@ const scenarios = {
     const forecast = attention();
     const forecastHref = cp.settingsOverview(cp.settings).rows.find(row => row.key[0] === 'forecast').href;
     return { before, forecast, forecastHref };
+  },
+  async a_reader_session_does_not_ask_for_credential_health() {
+    // The server refuses the read-only role there (403): asking would mark
+    // the bell unavailable on every poll.
+    cp.setReader(true);
+    loadOtherChecks();
+    healthAnswer = async () => { throw new Error('403'); };
+    await cp.loadCollectorAlerts();
+    await cp.loadCollectorAlerts({ poll: true });
+    return { ...attention(), healthAsked, health: cp.settings.health };
   },
   async a_health_poll_failure_is_never_all_clear() {
     loadOtherChecks();
@@ -1128,6 +1142,13 @@ class TestTheBellPoll:
         out = _run("a_health_poll_failure_is_never_all_clear")
         assert "Some checks could not load" in out["clear"]
         assert "Alerts unavailable" in out["bell"]
+
+    def test_a_reader_session_does_not_ask_for_credential_health(self):
+        out = _run("a_reader_session_does_not_ask_for_credential_health")
+        assert out["healthAsked"] == 0
+        assert out["health"] == []
+        assert "Alerts unavailable" not in out["bell"]
+        assert "All collectors healthy" in out["bell"]
 
     def test_a_late_poll_cannot_undo_the_health_read_after_a_save(self):
         out = _run("a_save_and_a_poll_apply_the_same_health_sequence")
