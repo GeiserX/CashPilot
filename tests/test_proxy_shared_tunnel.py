@@ -8209,3 +8209,28 @@ class TestCodeRabbitRoundElevenFollowups:
             proxy_tunnel.start("bitping", 3, None, None)
         # Never deleted: the copy keeps its original, whatever the move record settles later.
         assert original.id in docker.by_id
+
+    def test_a_held_copy_whose_stop_cannot_be_cleared_never_runs_after_its_move(self, docker):
+        _deploy("honeygain")
+        _deploy("earnfm")  # the unheld peer keeps the shared tunnel up
+        proxy_tunnel.stop("honeygain", 3)
+        original = docker.named(NAME)
+        docker.broken.add(docker.named("cashpilot-tunnel-p3").id)  # replaced on the next start
+        real_set_held = proxy_tunnel._set_held
+
+        def set_held(name, on, **kwargs):
+            if name == NAME and not on:
+                raise proxy_tunnel.ProxyTunnelError("the disk refused the record")
+            return real_set_held(name, on, **kwargs)
+
+        with (
+            patch.object(proxy_tunnel, "_set_held", set_held),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="the disk refused the record"),
+        ):
+            proxy_tunnel.start("honeygain", 3, _socks(password=NEW_PASSWORD), None)
+        assert NAME in proxy_tunnel.held()
+        # Nothing of it runs while it is recorded as stopped, and its original is kept.
+        copies = [c for c in docker.by_id.values() if str(c.name).startswith(NAME)]
+        assert copies and all(c.status != "running" for c in copies)
+        assert original.id in docker.by_id
+        assert docker.named("cashpilot-earnfm-p3").status == "running"
