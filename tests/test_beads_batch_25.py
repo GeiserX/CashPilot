@@ -220,13 +220,97 @@ class TestANoticeReachesTheOutOfBandChannel:
         return record_alert, clear_alerts, send
 
     @pytest.mark.asyncio
-    async def test_a_fresh_notice_is_pushed_once(self):
+    async def test_a_single_bad_reading_does_not_push_a_notice(self):
+        """One bad reading (e.g. a stale QUIC check or one missed worker reply) must not page."""
         from app.collectors.base import EarningsResult
 
         record_alert, _, send = await self._collect(
-            EarningsResult(platform="storj", balance=1.0, warning="satellites cannot reach this node")
+            EarningsResult(platform="storj", balance=1.0, warning="QUIC is misconfigured")
         )
-        record_alert.assert_awaited_once_with("notice", "storj", "satellites cannot reach this node")
+        record_alert.assert_not_awaited()
+        assert not send.called
+
+    @pytest.mark.asyncio
+    async def test_a_single_bad_reading_that_clears_on_next_run_never_pushes(self):
+        from app import main
+        from app.collectors.base import EarningsResult
+
+        record_alert = AsyncMock(return_value=1)
+        clear_alerts = AsyncMock()
+        send = AsyncMock(return_value=1)
+        results = iter(
+            [
+                EarningsResult(platform="mysterium", balance=1.0, warning="no worker reported node 0x0000..."),
+                EarningsResult(platform="mysterium", balance=1.0),
+            ]
+        )
+
+        with (
+            patch.object(main.database, "get_deployments", AsyncMock(return_value=[{"slug": "mysterium"}])),
+            patch.object(main.database, "get_config", AsyncMock(return_value={})),
+            patch.object(main.database, "upsert_earnings", AsyncMock()),
+            patch.object(main.database, "record_alert", record_alert),
+            patch.object(main.database, "clear_alerts", clear_alerts),
+            patch.object(main.database, "list_alerts", AsyncMock(return_value=[])),
+            patch.object(main, "_detect_payout", AsyncMock(return_value=None)),
+            patch.object(main, "_flatline_check", AsyncMock(return_value=[])),
+            patch.object(main, "_pending_payout_alerts", AsyncMock(return_value=[])),
+            patch.object(main, "_collect_bounded", AsyncMock(side_effect=lambda _c: next(results))),
+            patch.object(main, "_collector_alerts", []),
+            patch.object(main.notify, "send", send),
+            patch("app.collectors.make_collectors", lambda deployments, config: [object()]),
+            patch("app.collectors._close_stale", AsyncMock()),
+            patch.object(main, "_spawn", lambda coro: spawned.append(coro)),
+        ):
+            spawned: list = []
+            await main._run_collection()
+            await main._run_collection()
+            for coro in spawned:
+                await coro
+
+        record_alert.assert_not_awaited()
+        assert not send.called
+
+    @pytest.mark.asyncio
+    async def test_a_lasting_notice_pushes_on_the_second_consecutive_run(self):
+        from app import main
+        from app.collectors.base import EarningsResult
+
+        record_alert = AsyncMock(return_value=1)
+        clear_alerts = AsyncMock()
+        send = AsyncMock(return_value=1)
+        warning = "satellites cannot reach this node"
+
+        with (
+            patch.object(main.database, "get_deployments", AsyncMock(return_value=[{"slug": "storj"}])),
+            patch.object(main.database, "get_config", AsyncMock(return_value={})),
+            patch.object(main.database, "upsert_earnings", AsyncMock()),
+            patch.object(main.database, "record_alert", record_alert),
+            patch.object(main.database, "clear_alerts", clear_alerts),
+            patch.object(main.database, "list_alerts", AsyncMock(return_value=[])),
+            patch.object(main, "_detect_payout", AsyncMock(return_value=None)),
+            patch.object(main, "_flatline_check", AsyncMock(return_value=[])),
+            patch.object(main, "_pending_payout_alerts", AsyncMock(return_value=[])),
+            patch.object(
+                main,
+                "_collect_bounded",
+                AsyncMock(return_value=EarningsResult(platform="storj", balance=1.0, warning=warning)),
+            ),
+            patch.object(main, "_collector_alerts", []),
+            patch.object(main.notify, "send", send),
+            patch("app.collectors.make_collectors", lambda deployments, config: [object()]),
+            patch("app.collectors._close_stale", AsyncMock()),
+            patch.object(main, "_spawn", lambda coro: spawned.append(coro)),
+        ):
+            spawned: list = []
+            await main._run_collection()
+            assert not spawned
+            record_alert.assert_not_awaited()
+            await main._run_collection()
+            for coro in spawned:
+                await coro
+
+        record_alert.assert_awaited_once_with("notice", "storj", warning)
         assert send.called and send.call_args.kwargs.get("kind") == "notice"
         assert "storj" in send.call_args.args[0]
 
@@ -238,7 +322,9 @@ class TestANoticeReachesTheOutOfBandChannel:
         from app.collectors.base import EarningsResult
 
         _, _, send = await self._collect(
-            EarningsResult(platform="storj", balance=1.0, warning="still unreachable"), record_returns=False
+            EarningsResult(platform="storj", balance=1.0, warning="still unreachable"),
+            prior_alerts=[{"kind": "notice", "platform": "storj", "error": "still unreachable"}],
+            record_returns=False,
         )
         assert not send.called
 
