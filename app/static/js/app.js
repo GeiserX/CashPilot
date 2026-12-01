@@ -7915,6 +7915,9 @@ const CP = (() => {
     _collectorGridObserver?.disconnect();
     container.querySelectorAll('.collectors-grid').forEach(grid => {
       layoutCollectorsGrid(grid);
+      if (!_collectorGridObserver) {
+        grid.addEventListener('toggle', () => layoutCollectorsGrid(grid), true);
+      }
       Array.from(grid.children).forEach(card => _collectorGridObserver?.observe(card));
     });
   }
