@@ -11668,7 +11668,7 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
     returned. A failed provider login frequently echoes the submitted payload.
     """
     from app import collectors
-    from app.collectors import _COLLECTOR_ARGS, COLLECTOR_MAP
+    from app.collectors import COLLECTOR_MAP
     from app.collectors.base import classify_exception, describe_exception
 
     # Owner, not merely authenticated: this fires an authenticated login to a
@@ -11713,21 +11713,11 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
         await _attach_node_readings(collector)
         result = await collector.collect()
     except Exception as exc:
-        detail = describe_exception(exc)
-        # Remove the exact values this test used before pattern redaction can
-        # rewrite part of one and hide the full value.
-        values = [
-            str(value)
-            for arg in _COLLECTOR_ARGS.get(slug, [])
-            if (value := config.get(f"{slug}_{arg.lstrip('?')}", ""))
-        ]
-        for value in sorted(values, key=len, reverse=True):
-            detail = detail.replace(value, "<redacted>")
-        detail = notify.redact(detail)
-        logger.warning("Credential test for %s raised: %s", slug, detail)
-
-        # str(exc) is "" for a timeout, which classify() reads as success.
-        return credential_test.result(credential_test.classify(describe_exception(exc), classify_exception(exc)), name)
+        outcome = credential_test.classify(describe_exception(exc), classify_exception(exc))
+        # Provider exception text can contain a credential even after redaction.
+        # The type and internal outcome are enough to explain the failed test.
+        logger.warning("Credential test for %s raised %s: %s", slug, type(exc).__name__, outcome)
+        return credential_test.result(outcome, name)
     finally:
         with contextlib.suppress(Exception):
             await collector.close()
@@ -11745,6 +11735,8 @@ async def api_test_credentials(request: Request, slug: str) -> dict[str, Any]:
     logger.warning("Credential test for %s failed: %s", slug, outcome)
     # A pool read by public payout address, whether or not CashPilot also
     # deploys its miner: there is no cookie or password to expire.
+    from app.collectors import _COLLECTOR_ARGS
+
     payout_address = "address" in _COLLECTOR_ARGS.get(slug, [])
     return credential_test.result(outcome, name, payout_address=payout_address)
 
