@@ -8262,3 +8262,44 @@ class TestCodeRabbitRoundElevenFollowups:
             else:
                 assert proxy_tunnel._tunnel_id_of(copy_) == old.id and copy_.status != "running"
                 assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+
+    def test_a_committed_redeploy_with_its_old_earner_aside_moves_out_of_an_obsolete_tunnel(self, docker):
+        _deploy_isolated()
+        name = "cashpilot-bitping-p3"
+        original = docker.named(name)
+        real_remove = FakeContainer.remove
+
+        def remove(self, force=False, v=False):
+            if self is original:
+                raise APIError("500 Server Error: removal refused")
+            return real_remove(self, force=force, v=v)
+
+        # A redeploy that went through, but Docker would not remove the old earner: it stays aside.
+        with patch.object(FakeContainer, "remove", remove):
+            proxy_tunnel.deploy(
+                "bitping",
+                3,
+                {"image": "bitping/bitping:2", "env": {"K": "bitping"}, "cap_add": ["NET_RAW"]},
+                _socks(),
+                None,
+                expected_container=original.id,
+            )
+        current = docker.named(name)
+        aside = docker.named(name + orchestrator.REPLACED_SUFFIX)
+        assert aside is original and current is not original
+        # Then the worker is upgraded with the copy down in a tunnel made by v3.2.1 (no resolver of its own).
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None
+        current.stop()
+        old.stop()
+
+        proxy_tunnel.start("bitping", 3, None, None)
+        new = docker.named(OWN_TUNNEL)
+        clone = docker.named(name)
+        assert new is not old and proxy_tunnel._tunnel_id_of(clone) == new.id and clone.status == "running"
+        assert current.id not in docker.by_id
+        # The old earner aside is kept until the copy runs in a ready tunnel, and then settled.
+        assert docker.named(name + orchestrator.REPLACED_SUFFIX) is aside
+        _heartbeat()
+        assert aside.id not in docker.by_id and docker.named(name) is clone and clone.status == "running"
+        assert not proxy_tunnel._read_names(proxy_tunnel.CREATED_MARKER)

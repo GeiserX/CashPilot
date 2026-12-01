@@ -354,6 +354,34 @@ def _require_resolved_deploy(holder: Any, aside: Any | None) -> None:
         raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_deploy_record_cannot", name=name))
 
 
+def _committed_aside(holder: Any, aside: Any) -> bool:
+    """Whether ``aside`` is the old earner of a redeploy of ``holder`` that went through.
+
+    Its IDs are recorded (CREATED_MARKER), the old earner is no longer kept as
+    the copy (_commit cleared KEPT_MARKER) and ``holder`` is no failed deploy's:
+    only Docker's refused removal left it. Raises OSError when a record cannot
+    be read."""
+    return (
+        _created_by_deploy(holder, str(aside.id))
+        and str(aside.id) not in _read_names(KEPT_MARKER)
+        and not _recorded_failed(holder)
+    )
+
+
+def _committed_leftover(client: Any, member: Any) -> bool:
+    """Whether ``member`` is the old earner a committed redeploy left aside.
+
+    It never moves: it stays where it is until _settle_replaced retires it,
+    once the copy runs in a ready tunnel. Any other aside is the copy's own
+    problem, and refuses the move (_require_settled_deploy)."""
+    name = str(member.name)
+    canonical = name.removesuffix(orchestrator.REPLACED_SUFFIX)
+    if canonical == name or not _is_aside_of(member, canonical):
+        return False
+    holder = _get(client, canonical)
+    return holder is not None and _committed_aside(holder, member)
+
+
 def _going(container: Any | None) -> bool:
     """Gone, or past return: Docker never starts or renames a container it is removing or left dead."""
     return container is None or getattr(container, "status", "") in ("removing", "dead")
@@ -1383,11 +1411,14 @@ def _require_settled_deploy(client: Any, member: Any) -> None:
     name = str(member.name)
     aside = _get(client, name + orchestrator.REPLACED_SUFFIX)
     _require_resolved_deploy(member, aside)
-    if aside is not None or _recorded_failed(member):
+    # One whose redeploy went through moves, its record with it (_clone_into),
+    # or the copy could never start again in an obsolete tunnel.
+    if _recorded_failed(member) or (aside is not None and not _committed_aside(member, aside)):
         raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_previous_deploy_has", name=name))
 
 
 def _check_move_targets(client: Any, members: list[Any], target: _StartApproval | None) -> None:
+    members = [m for m in members if not _committed_leftover(client, m)]  # never moved (_move_members)
     try:
         for member in members:
             _move_expected(client, member, target)
@@ -1448,6 +1479,10 @@ def _clone_into(
     was_running = getattr(member, "status", "") in _LIVE
     # A held copy is moved only by its own Start (callers leave the others).
     holding = name in held()
+    # The old earner a committed redeploy left aside stays where it is; its
+    # record follows the copy, so _settle_replaced retires it once the clone runs.
+    leftover = _get(client, name + orchestrator.REPLACED_SUFFIX)
+    carried = str(leftover.id) if leftover is not None and _committed_aside(member, leftover) else None
     isolated = is_isolated(tunnel)
     _refuse_unmovable(member, isolated=isolated)
     staged = name + STAGED_SUFFIX
@@ -1552,10 +1587,17 @@ def _clone_into(
             # original back, still held. Not durable is cleared, and the
             # Start reports it (_clear_held_for_start again).
             _clear_held_for_start(name)
+        if carried:
+            # Beside the original's: whichever of the two keeps the name, its record is there.
+            _set_id(CREATED_MARKER, _created_key(name, carried, clone_id), True, strict=True)
     except Exception:
         _undo_clone(client, clone, member, name, was_running)
+        if carried:
+            _set_id(CREATED_MARKER, _created_key(name, carried, clone_id), False)
         raise
     _finish_copy_move(client, member, clone, ids)
+    if carried and _get(client, str(member.id)) is None:
+        _forget_created(name, carried, str(member.id))
     return clone
 
 
@@ -1632,7 +1674,11 @@ def _move_members(
 ) -> None:
     """Move copies that should run. A held original moves only on its own Start."""
     stopped = held()
-    members = [m for m in _members(client, old) if str(m.name) not in stopped or str(m.name) == chosen]
+    members = [
+        m
+        for m in _members(client, old)
+        if (str(m.name) not in stopped or str(m.name) == chosen) and not _committed_leftover(client, m)
+    ]
     _check_move_targets(client, members, target)
     for member in members:
         _clone_into(client, member, new, target=target)
@@ -1759,7 +1805,8 @@ def _ensure_tunnel(
             # copy that can never move (_refuse_unmovable) would only have it
             # thrown away, on every try.
             for member in members:
-                _refuse_unmovable(member, isolated=isolated)
+                if not _committed_leftover(client, member):  # it stays (_move_members)
+                    _refuse_unmovable(member, isolated=isolated)
             if expected_container is None:
                 _check_move_targets(client, members, move_target)
         # Before anything changes: the replacement must carry the recorded address.
@@ -4732,7 +4779,8 @@ def _replace_restarting(
             raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_runs_worker_s", name=tunnel.name, final=final))
         _require_no_moves(client, tunnel, target)
         for member in _members(client, tunnel):
-            _refuse_unmovable(member, isolated=is_isolated(target))  # before the target is started for them
+            if not _committed_leftover(client, member):  # it stays (_move_members)
+                _refuse_unmovable(member, isolated=is_isolated(target))  # before the target is started for them
         # The source's watchdog may have stopped it before any heartbeat held its
         # copies (_hold_tripped): they are held here, under the proxy's lock,
         # before any is picked to move and start; only a Start's own copy moves.
