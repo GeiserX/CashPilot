@@ -247,8 +247,9 @@ worker cannot take it away: the socket proxy refuses a container update on
 purpose (see [security defaults](security-defaults.md)). So a shared tunnel
 that still has the policy is replaced once, by the first deploy or start
 through its proxy, or by the first heartbeat while a copy in it should run.
-The heartbeat does this in the background, so a slow replacement never
-delays the heartbeat itself. The new tunnel uses the same settings and the
+The heartbeat does this in the background. While copies move, the heartbeat
+waits up to 20 seconds to read them; if the move still runs then, it goes out
+with the copies marked as not known, which the UI never takes for gone. The new tunnel uses the same settings and the
 current tunnel image. It proves its exit and takes the final name before
 the worker stops any copy for the move. Then each copy is recreated
 inside it under its own name, with its settings and its volumes, and starts
