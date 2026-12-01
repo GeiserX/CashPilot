@@ -106,6 +106,7 @@ class StorjCollector(BaseCollector):
                     platform=self.platform,
                     balance=0.0,
                     error=f"Storagenode at {url}: {error}" if several else error,
+                    error_kind=base.classify_exception(exc),
                 )
             total += balance
             if warning:
@@ -146,7 +147,7 @@ class StorjCollector(BaseCollector):
             month = data["currentMonth"]
             known = [k for k in ("egressBandwidthPayout", "egressRepairAuditPayout", "diskSpacePayout") if k in month]
             if not known:
-                raise ValueError(
+                raise base.ShapeError(
                     "storagenode currentMonth has no known payout field "
                     f"(saw: {sorted(month)[:6]}) — the API shape may have changed"
                 )
@@ -157,7 +158,7 @@ class StorjCollector(BaseCollector):
         elif "currentMonthExpectations" in data:
             balance = data["currentMonthExpectations"] / 100.0
         else:
-            raise ValueError("Unrecognized storagenode API response shape — no known payout field found")
+            raise base.ShapeError("Unrecognized storagenode API response shape — no known payout field found")
         return round(balance, 4)
 
     async def _reachability_warning(self, client: httpx.AsyncClient, url: str) -> str | None:

@@ -98,7 +98,12 @@ class RepocketCollector(BaseCollector):
             # centsCredited is in cents
             raw = data.get("centsCredited")
             if raw is None:
-                raise ValueError("centsCredited field missing — API shape may have changed")
+                return EarningsResult(
+                    platform=self.platform,
+                    balance=0.0,
+                    error="centsCredited field missing — API shape may have changed",
+                    error_kind=base.KIND_SHAPE,
+                )
             cents = float(raw)
             balance_usd = round(cents / 100, 4)
 

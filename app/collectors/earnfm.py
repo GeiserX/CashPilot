@@ -99,7 +99,12 @@ class EarnFMCollector(BaseCollector):
             balance_data = data.get("data") or {}
             raw = balance_data.get("totalBalance")
             if raw is None:
-                raise ValueError("totalBalance field missing — API shape may have changed")
+                return EarningsResult(
+                    platform=self.platform,
+                    balance=0.0,
+                    error="totalBalance field missing — API shape may have changed",
+                    error_kind=base.KIND_SHAPE,
+                )
             balance = float(raw)
 
             return EarningsResult(

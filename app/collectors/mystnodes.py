@@ -64,7 +64,7 @@ class MystNodesCollector(BaseCollector):
         self._access_token = data.get("accessToken", "")
         self._refresh_token = data.get("refreshToken", "")
         if not self._access_token:
-            raise ValueError("No accessToken in MystNodes login response")
+            raise base.ShapeError("No accessToken in MystNodes login response")
         return self._access_token
 
     async def _refresh(self, client: httpx.AsyncClient) -> str:
