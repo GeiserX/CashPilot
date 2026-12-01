@@ -1,14 +1,14 @@
 ---
-source_hash: e99e2c0c80bb
+source_hash: f2944452f134
 ---
 # متاجر التطبيقات { #app-stores }
 
 يمكنك تثبيت CashPilot من متجر التطبيقات في عدة أنظمة للخوادم المنزلية.
 يثبّت كل إدراج لوحة التحكم (`drumsergio/cashpilot`) والعامل
 (`drumsergio/cashpilot-worker`) الذي يشغّل حاويات الخدمات ويوقفها.
-حزمتا CasaOS وRuntipi في هذا المستودع هما وحدهما اللتان تثبّتان أيضًا
-وكيل مقبس Docker من `docker-compose.yml`، لذلك لا يحمل العامل فيهما
-مقبس Docker الخام أبدًا. أما قوالب Unraid وتطبيق TrueNAS والحزمة الموجودة
+تثبّت قوالب Unraid وحزمتا CasaOS وRuntipi أيضًا
+وكيل مقبس Docker من `docker-compose.yml`، لذلك لا يحمل العامل فيها
+مقبس Docker الخام أبدًا. أما تطبيق TrueNAS والحزمة الموجودة
 في طلب السحب المفتوح لمتجر تطبيقات CasaOS فلا تزال تركّب مقبس Docker
 في العامل مباشرةً.
 
@@ -20,13 +20,95 @@ source_hash: e99e2c0c80bb
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-ابحث عن **CashPilot** في تبويب Apps وثبّت القالبين كليهما:
-`cashpilot` (لوحة التحكم) و`cashpilot-worker`. اضبط القيمة نفسها لـ
-`CASHPILOT_API_KEY` على كليهما.
+ابحث عن **CashPilot** في تبويب Apps وثبّت ثلاثة قوالب:
+`cashpilot` (لوحة التحكم) و`cashpilot-socket-proxy` و`cashpilot-worker`.
+
+أبقِ مجلد **Policy** الخاص بالوكيل على قيمته الافتراضية،
+`/mnt/user/appdata/cashpilot-socket-proxy`. تستخدم الأوامر أدناه والنظرة العامة
+للقالب وخطوات تحديث العامل كلها ذلك المجلد. وفي مجلد آخر
+لا يجد الوكيل أي سياسة ولا يقدّم أي مقبس.
+
+1. اكتب سياسة الوكيل من طرفية Unraid. الأمر موجود في النظرة العامة لقالب
+   `cashpilot-socket-proxy`. وهو يكتب
+   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` من صورة حاوية
+   العامل ويطبع بصمة السياسة. إذا فشل الأمر،
+   فتوقف هنا. بعد أن ينجح، انقل الملف إلى مكانه.
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+2. ثبّت `cashpilot-socket-proxy`. إنها الحاوية الوحيدة التي تركّب
+   `/var/run/docker.sock`، للقراءة فقط، وليس لها أي شبكة.
+3. ثبّت `cashpilot`، ثم `cashpilot-worker`. اضبط القيمة نفسها لـ
+   `CASHPILOT_API_KEY` على كليهما، وضع البصمة في الحقل
+   **Proxy policy fingerprint** الخاص بالعامل. يتشارك العامل والوكيل مجلد المضيف
+   `/var/run/cashpilot-docker`، حيث يقدّم الوكيل المقبس
+   المُرشَّح.
+
+يضع العامل افتراضيًا حاجزًا يفصل تطبيقات الربح التابعة له عن شبكتك المحلية (**LAN isolation** هو
+`auto`). اضبط **Settings**، **Docker**، **Preserve user defined networks** على
+**Yes**، وإلا فستبقى تطبيقات الربح متوقفة بعد كل إعادة تشغيل إلى أن يعيدها
+العامل.
+
+يُبقي التثبيت الذي يسبق الوكيل عامله على المقبس الخام، لأن
+Community Applications لا تغيّر أبدًا حاوية مثبّتة. لنقله:
+
+1. أوقف `cashpilot-worker`.
+2. ضع وسومًا على ما أنشأه العامل القديم، كي يظل العامل قادرًا على إدارته من خلف
+   الوكيل. يعمل هذا مرة واحدة بالمقبس الخام ثم يخرج:
+
+   ```sh
+   docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
+     --security-opt no-new-privileges:true \
+     -v '/var/run/docker.sock:/var/run/docker.sock' \
+     -v '/mnt/user/appdata/cashpilot-migrate:/state' \
+     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+   ```
+
+   يحتفظ بنسخة من كل وحدة تخزين (volume) ينقلها باسم `<volume>-pre-isolation`.
+   تحقّق من نجاحه: يجب أن يطبع `echo $?` بعده مباشرةً `0`. إذا
+   طبع أي شيء آخر، فاقرأ مخرجات الأمر، وأصلح السبب، وشغّل
+   الأمر نفسه مرة أخرى. تُسجَّل كل خطوة في المجلد `cashpilot-migrate`،
+   لذلك يُكمل التشغيل التالي ما بدأه التشغيل الفاشل. لا تثبّت
+   الوكيل إلى أن يخرج الأمر بالرمز `0`.
+
+   ثم اقرأ السطر الأخير من مخرجاته. تعني *Migration complete* أن
+   العامل يستطيع إدارة كل شيء من خلف الوكيل. وتعني *Migration done, with N
+   thing(s) left as they were* أن الأمر وجد شيئًا لم يستطع
+   نقله، مثل وحدة تخزين أو شبكة تستخدمها أيضًا حاوية لم ينشرها
+   العامل. تسمّي الأسطر التي فوقه كلًّا منها والأمر الذي
+   يحرّره. شغّل تلك الأوامر ثم الترحيل مرة أخرى، إلى أن يقول السطر الأخير
+   *Migration complete*. أي شيء تتركه على حاله يظل يعمل، لكن
+   العامل لا يستطيع إدارته من خلف الوكيل.
+3. ثبّت `cashpilot-socket-proxy` كما في الأعلى.
+4. عدّل `cashpilot-worker`: أزل المسار **Docker Socket**، وأضف
+   المسار **Filtered socket** و`DOCKER_HOST` والبصمة والمعامل الإضافي
+   `--label cashpilot.deployed-by=worker` من القالب
+   الحالي. أو أزل الحاوية وثبّت القالب مرة أخرى بالمجلد
+   **Data** نفسه.
 
 تأتي القوالب من https://github.com/GeiserX/docker-templates وتتبع
 وسم صورة الحاوية `latest`، لذلك يحصل مستخدمو Community Applications على كل إصدار
-دون تغيير في القالب.
+دون تغيير في القالب. أما سياسة الوكيل فلا تتبع الوسم. عندما
+تقول صفحة حالة العامل إن السياسة قديمة:
+
+1. شغّل أمر السياسة مرة أخرى. فهو يزيل أي ملف مرشّح من تشغيل سابق
+   قبل أن يكتب ملفًا جديدًا. إذا فشل الأمر، فتوقف هنا.
+2. قارن الملفين واقرأ ما يتغيّر:
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
+   ```
+
+3. بعد مراجعة الفروق (diff)، شغّل هذا الأمر بشكل منفصل لنقل الملف الجديد
+   إلى مكانه.
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+
+   بعد نجاح النقل، ضع البصمة الجديدة في العامل وأعد تشغيل
+   الحاويتين كلتيهما.
 
 ### TrueNAS SCALE { #truenas-scale }
 
@@ -65,9 +147,12 @@ Docker Compose 2.23، الذي يقرأ سياسة وكيل المقبس من ا
 
 الحزمة جاهزة في
 https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpilot
-لكنها ليست بعد في متجر تطبيقات Runtipi. لاستخدامها الآن، أضفها إلى متجر تطبيقات
-مخصّص تتحكم فيه، باتّباع وثائق Runtipi:
-https://runtipi.io/docs/guides/create-your-own-app-store
+لكنها ليست بعد في متجر تطبيقات Runtipi. لاستخدامها الآن، أضف متجر تطبيقات
+GeiserX في Runtipi، ضمن **Settings**، **App stores**:
+https://github.com/GeiserX/runtipi-appstore
+
+يثبّت تطبيق CashPilot فيه وكيل المقبس نفسه. ويحتفظ بأسماء الخدمات
+ومجلدات البيانات من إصداراته الأقدم، لذلك يستبدلها التحديث في مكانها.
 
 ## غير متاحة { #not-offered }
 

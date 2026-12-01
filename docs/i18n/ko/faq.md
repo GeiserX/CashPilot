@@ -1,5 +1,5 @@
 ---
-source_hash: 17b93fcb2b67
+source_hash: 19f0780235eb
 ---
 # 자주 묻는 질문 { #faq }
 
@@ -125,7 +125,7 @@ docker run --rm -v "<folder>:/data" --entrypoint python drumsergio/cashpilot:<sa
 
 **보안은 어떻습니까?**
 
-CashPilot이 배포하는 모든 서비스는 자체 컨테이너에서 실행되며, 모든 Linux 기능(capability)이 제거되고(일부 서비스는 선언한 기능만 다시 추가합니다) `--security-opt no-new-privileges`가 설정되므로, 컨테이너 안의 프로세스는 권한을 얻을 수 없습니다. 컨테이너는 서비스가 선언한 볼륨 외에는 호스트 파일 시스템을 볼 수 없습니다. 새 설치에서는 워커가 컨테이너를 LAN, 호스트, tailnet, 클라우드 메타데이터로부터 차단벽으로 막아, 컨테이너가 인터넷에만 닿고 로컬에는 닿지 않게 합니다([네트워크 격리](isolation.md)). Podman에서는 차단벽을 사용할 수 없습니다. 수익 앱은 LAN에 닿을 수 있는 Podman 기본 네트워크에서 실행되며, **Fleet** (플릿) 페이지가 그렇다고 알려 줍니다([네트워크 격리](isolation.md)에 선택지가 나와 있습니다). 1.70 이전 릴리스에서 업그레이드한 설치는 **Fleet** (플릿) 페이지에서 **Turn on isolation** (격리 켜기)을 클릭할 때까지 수익 앱을 LAN에 닿을 수 있는 Docker 기본 브리지에 둡니다. 2.0.7부터 Mysterium도 차단벽 뒤에서 실행됩니다. 2.0.6까지 배포된 노드는 재배포할 때까지 호스트 네트워크에 남습니다([Mysterium 노드를 차단벽 뒤로 옮기기](mysterium-fence.md)). 대신 직접 만든 브리지에 방화벽을 거는 방법은 [홈 네트워크 보호](home-network-security.md)에서 다룹니다. 서비스 자격 증명은 Fernet 대칭 암호화로 저장 상태에서 암호화됩니다. UI에는 Docker 접근 권한이 없습니다. 배포되는 compose 파일에서 워커는 원시 Docker 소켓을 절대 받지 않습니다. 워커는 `cashpilot-socket-proxy`를 통해 Docker에 접근하며, 이 프록시는 특권 컨테이너와 `/` 또는 소켓의 바인드를 거부하고(단, 그중 하나나 소켓보다 위의 폴더를 `CASHPILOT_PROXY_BIND_MOUNTS` 또는 `CASHPILOT_COMPOSE_DIR`에 넣은 경우는 예외입니다. 프록시는 그 값을 그대로 받아들입니다), 워커를 자신의 소유자 레이블이 붙은 컨테이너, 볼륨, 네트워크로 제한합니다([보안 기본값](security-defaults.md)). Unraid 템플릿과 TrueNAS 앱은 여전히 워커에 원시 소켓을 마운트하며, 이는 호스트의 root 권한과 같습니다([앱 스토어](app-stores.md)).
+CashPilot이 배포하는 모든 서비스는 자체 컨테이너에서 실행되며, 모든 Linux 기능(capability)이 제거되고(일부 서비스는 선언한 기능만 다시 추가합니다) `--security-opt no-new-privileges`가 설정되므로, 컨테이너 안의 프로세스는 권한을 얻을 수 없습니다. 컨테이너는 서비스가 선언한 볼륨 외에는 호스트 파일 시스템을 볼 수 없습니다. 새 설치에서는 워커가 컨테이너를 LAN, 호스트, tailnet, 클라우드 메타데이터로부터 차단벽으로 막아, 컨테이너가 인터넷에만 닿고 로컬에는 닿지 않게 합니다([네트워크 격리](isolation.md)). Podman에서는 차단벽을 사용할 수 없습니다. 수익 앱은 LAN에 닿을 수 있는 Podman 기본 네트워크에서 실행되며, **Fleet** (플릿) 페이지가 그렇다고 알려 줍니다([네트워크 격리](isolation.md)에 선택지가 나와 있습니다). 1.70 이전 릴리스에서 업그레이드한 설치는 **Fleet** (플릿) 페이지에서 **Turn on isolation** (격리 켜기)을 클릭할 때까지 수익 앱을 LAN에 닿을 수 있는 Docker 기본 브리지에 둡니다. 2.0.7부터 Mysterium도 차단벽 뒤에서 실행됩니다. 2.0.6까지 배포된 노드는 재배포할 때까지 호스트 네트워크에 남습니다([Mysterium 노드를 차단벽 뒤로 옮기기](mysterium-fence.md)). 대신 직접 만든 브리지에 방화벽을 거는 방법은 [홈 네트워크 보호](home-network-security.md)에서 다룹니다. 서비스 자격 증명은 Fernet 대칭 암호화로 저장 상태에서 암호화됩니다. UI에는 Docker 접근 권한이 없습니다. 배포되는 compose 파일에서 워커는 원시 Docker 소켓을 절대 받지 않습니다. 워커는 `cashpilot-socket-proxy`를 통해 Docker에 접근하며, 이 프록시는 특권 컨테이너와 `/` 또는 소켓의 바인드를 거부하고(단, 그중 하나나 소켓보다 위의 폴더를 `CASHPILOT_PROXY_BIND_MOUNTS` 또는 `CASHPILOT_COMPOSE_DIR`에 넣은 경우는 예외입니다. 프록시는 그 값을 그대로 받아들입니다), 워커를 자신의 소유자 레이블이 붙은 컨테이너, 볼륨, 네트워크로 제한합니다([보안 기본값](security-defaults.md)). TrueNAS 앱과, 프록시 템플릿 이전에 설치된 Unraid 워커는 여전히 워커에 원시 소켓을 마운트하며, 이는 호스트의 root 권한과 같습니다([앱 스토어](app-stores.md)).
 
 그렇더라도 완벽한 설정은 없습니다. 여전히 외부 트래픽을 사용자의 네트워크로 라우팅하는 서드파티 소프트웨어를 실행하는 것입니다. Docker 격리는 이 서비스들을 호스트에서 직접 실행하는 것보다 공격 표면을 크게 줄이지만, 모든 위험을 없애지는 못합니다. CashPilot은 전용 머신이나 VLAN에서 실행하고, Docker와 호스트 OS를 최신 상태로 유지하며, 배포하기 전에 각 서비스의 오픈 소스 코드를 검토할 것을 권장합니다.
 
@@ -159,7 +159,7 @@ CashPilot은 컨테이너 헬스를 계속 모니터링합니다. 서비스 컨�
 docker restart cashpilot-socket-proxy
 ```
 
-재시작하면 새 소켓이 바인드되고, 워커는 다음 하트비트 때 Docker를 다시 찾습니다. 워커를 재시작할 필요는 없습니다. Unraid와 TrueNAS에서는 워커가 소켓을 직접 보유하므로 워커를 재시작하십시오.
+재시작하면 새 소켓이 바인드되고, 워커는 다음 하트비트 때 Docker를 다시 찾습니다. 워커를 재시작할 필요는 없습니다. Unraid에서는 `cashpilot-socket-proxy` 컨테이너를 같은 방법으로 재시작하십시오. TrueNAS와, 프록시 템플릿 이전에 설치된 Unraid 워커에서는 워커가 소켓을 직접 보유하므로 워커를 재시작하십시오.
 
 **영구적인 해결.** 소켓 파일이 아니라 소켓의 폴더를 바인드하십시오. 폴더 바인드는 교체된 소켓을 즉시 보여 줍니다. compose 파일의 `cashpilot-socket-proxy` 서비스에서 `- /var/run/docker.sock:/var/run/docker.sock:ro` 줄을 아래 바인드로 바꾸고, 그 `environment`에 `SOCKGUARD_UPSTREAM_SOCKET` 줄을 추가하십시오:
 

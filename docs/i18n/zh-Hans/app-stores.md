@@ -1,14 +1,14 @@
 ---
-source_hash: e99e2c0c80bb
+source_hash: f2944452f134
 ---
 # 应用商店 { #app-stores }
 
 你可以从多种家庭服务器系统的应用商店安装 CashPilot。
 每个上架包都会安装仪表板（`drumsergio/cashpilot`）和工作节点
 （`drumsergio/cashpilot-worker`），工作节点负责启动和停止服务
-容器。只有本仓库中的 CasaOS 和 Runtipi 软件包还会
+容器。Unraid 模板以及 CasaOS 和 Runtipi 软件包也会
 安装 `docker-compose.yml` 中的 Docker socket 代理，所以它们的工作节点
-从不持有原始的 Docker socket。Unraid 模板、TrueNAS 应用以及
+从不持有原始的 Docker socket。TrueNAS 应用以及
 CasaOS 应用商店中尚未合并的拉取请求里的软件包，仍然直接在工作节点中挂载 Docker
 socket。
 
@@ -20,13 +20,93 @@ socket，那就相当于主机上的 root。
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-在 Apps 标签页中搜索 **CashPilot**，并安装两个模板：
-`cashpilot`（仪表板）和 `cashpilot-worker`。在两者上设置相同的
-`CASHPILOT_API_KEY`。
+在 Apps 标签页中搜索 **CashPilot**，并安装三个模板：
+`cashpilot`（仪表板）、`cashpilot-socket-proxy` 和 `cashpilot-worker`。
+
+请把代理的 **Policy** 文件夹保留为默认值
+`/mnt/user/appdata/cashpilot-socket-proxy`。下面的命令、模板的
+概述以及工作节点的更新步骤都使用该文件夹。如果换成其他文件夹，
+代理将找不到策略，也不会提供 socket。
+
+1. 在 Unraid 终端中写入代理的策略。命令位于
+   `cashpilot-socket-proxy` 模板的概述中。它会根据工作节点镜像写入
+   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new`，
+   并打印策略的指纹。如果命令失败，请在此停止。命令成功后，再把该文件移动到位。
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+2. 安装 `cashpilot-socket-proxy`。它是唯一挂载
+   `/var/run/docker.sock`（只读）的容器，并且没有网络。
+3. 安装 `cashpilot`，然后安装 `cashpilot-worker`。在两者上设置相同的
+   `CASHPILOT_API_KEY`，并把指纹填入工作节点的
+   **Proxy policy fingerprint**。工作节点和代理共享主机
+   文件夹 `/var/run/cashpilot-docker`，代理在那里提供经过过滤的
+   socket。
+
+工作节点默认用隔离墙把它的收益应用与你的 LAN 隔开（**LAN isolation** 为
+`auto`）。请把 **Settings**、**Docker**、**Preserve user defined networks** 设为
+**Yes**，否则每次重启后收益应用都会一直停止，直到工作节点把它们
+移回去。
+
+在代理出现之前完成的安装，其工作节点仍使用原始 socket，因为
+Community Applications 从不更改已安装的容器。要迁移它：
+
+1. 停止 `cashpilot-worker`。
+2. 为旧工作节点创建的内容打上标签，这样工作节点在代理之后仍能管理
+   它们。以下命令使用原始 socket 运行一次后退出：
+
+   ```sh
+   docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
+     --security-opt no-new-privileges:true \
+     -v '/var/run/docker.sock:/var/run/docker.sock' \
+     -v '/mnt/user/appdata/cashpilot-migrate:/state' \
+     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+   ```
+
+   它会为它移动的每个卷保留一份副本，名为 `<volume>-pre-isolation`。
+   检查它是否成功：紧接着运行 `echo $?`，必须打印 `0`。如果
+   打印其他内容，请阅读命令的输出，修复原因，然后再次运行
+   同一命令。每一步都记录在 `cashpilot-migrate`
+   文件夹中，所以重新运行会完成失败那次运行已开始的工作。在命令以 `0` 退出之前，
+   不要安装代理。
+
+   然后阅读其输出的最后一行。*Migration complete* 表示
+   工作节点可以在代理之后管理所有内容。*Migration done, with N
+   thing(s) left as they were* 表示命令发现了它无法
+   迁移的内容，例如某个卷或网络还被一个并非由工作节点
+   部署的容器使用。它上面的几行会列出每一项以及释放它的
+   命令。运行这些命令，再次运行迁移，直到最后一行
+   显示 *Migration complete*。保持原样的内容仍能正常工作，但
+   工作节点无法在代理之后管理它。
+3. 按上文所述安装 `cashpilot-socket-proxy`。
+4. 编辑 `cashpilot-worker`：删除 **Docker Socket** 路径，并从当前
+   模板添加 **Filtered socket** 路径、`DOCKER_HOST`、指纹以及
+   `--label cashpilot.deployed-by=worker` 额外参数。或者删除该容器，
+   并使用相同的 **Data** 文件夹重新安装模板。
 
 这些模板来自 https://github.com/GeiserX/docker-templates ，并跟随
 `latest` 镜像标签，所以 Community Applications 用户无需修改模板
-就能获得每个新版本。
+就能获得每个新版本。代理的策略不会跟随该标签。当
+工作节点的状态页显示策略已过时：
+
+1. 再次运行策略命令。它会在写入新的候选文件之前，删除之前运行
+   留下的任何候选文件。如果命令失败，请在此停止。
+2. 比较这两个文件，并阅读有哪些变化：
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
+   ```
+
+3. 审阅 diff 之后，单独运行此命令，把新文件
+   移动到位。
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+
+   移动成功后，把新指纹填入工作节点，并重启
+   这两个容器。
 
 ### TrueNAS SCALE { #truenas-scale }
 
@@ -65,9 +145,12 @@ https://github.com/GeiserX/CashPilot/releases 上的最新版本。文件中的�
 
 软件包已在
 https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpilot
-准备好，但还没有进入 Runtipi 应用商店。要现在就使用它，请按照 Runtipi 文档，
-把它添加到你自己管理的自定义应用商店：
-https://runtipi.io/docs/guides/create-your-own-app-store
+准备好，但还没有进入 Runtipi 应用商店。要现在就使用它，请在 Runtipi 的
+**Settings**、**App stores** 下添加 GeiserX 应用商店：
+https://github.com/GeiserX/runtipi-appstore
+
+其中的 CashPilot 应用会安装同样的 socket 代理。它保留了旧版本的服务名称
+和数据文件夹，所以更新会就地替换它们。
 
 ## 未提供 { #not-offered }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 93ea028380c9
+source_hash: 0b2eaf2a3227
 ---
 # Primeros pasos { #getting-started }
 
@@ -53,7 +53,7 @@ Esto arranca tres contenedores de larga duración. Antes que ellos, un contenedo
 | **cashpilot-migrate** | ninguno | Se ejecuta una vez y termina. Mueve los datos que dejó una versión anterior a volúmenes que el proxy del socket acepta, y en una instalación nueva no encuentra nada que hacer |
 | **cashpilot-ui** | 8080 | Panel web, recolección de ganancias, catálogo de servicios |
 | **cashpilot-worker** | 8081 | Agente de Docker que despliega y supervisa los contenedores de los servicios |
-| **cashpilot-socket-proxy** | ninguno | Tiene el socket de Docker en solo lectura y da al worker una copia filtrada ([Valores de seguridad por defecto](security-defaults.md)) |
+| **cashpilot-socket-proxy** | ninguno | Tiene el socket de Docker y da al worker una copia filtrada ([Valores de seguridad por defecto](security-defaults.md)) |
 
 ### 2. Abre el panel { #2-open-the-dashboard }
 
@@ -328,15 +328,15 @@ Comprueba el espacio libre del sistema de archivos que contiene el directorio qu
 
 ## Servicios compatibles { #supported-services }
 
-CashPilot es compatible con **<!-- n:live -->52<!-- /n --> servicios** activos o en beta, en cinco categorías:
+CashPilot es compatible con **<!-- n:live -->56<!-- /n --> servicios** activos o en beta, en cinco categorías:
 
 - **Compartir ancho de banda** (<!-- n:bandwidth -->19<!-- /n -->): comparte tu ancho de banda de internet para obtener ingresos pasivos
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): redes descentralizadas de infraestructura física
 - **Cómputo con GPU** (<!-- n:compute -->7<!-- /n -->): alquila tu GPU para cargas de trabajo de IA y de cómputo
 - **Almacenamiento** (<!-- n:storage -->2<!-- /n -->): comparte espacio en disco en redes de almacenamiento descentralizadas
-- **Minería** (<!-- n:mining -->9<!-- /n -->): despliega un minero o sigue un pool por su dirección de pago ([Minería](mining.md))
+- **Minería** (<!-- n:mining -->13<!-- /n -->): despliega un minero o sigue un pool por su dirección de pago ([Minería](mining.md))
 
-De ellos, **<!-- n:docker -->23<!-- /n -->** se pueden desplegar y gestionar automáticamente con Docker. El catálogo sigue los otros <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> apps de navegador o de escritorio, <!-- n:gpu -->7<!-- /n --> nodos de GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minería). CashPilot lee sus saldos cuando existe un recolector.
+De ellos, **<!-- n:docker -->27<!-- /n -->** se pueden desplegar y gestionar automáticamente con Docker. El catálogo sigue los otros <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> apps de navegador o de escritorio, <!-- n:gpu -->7<!-- /n --> nodos de GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minería). CashPilot lee sus saldos cuando existe un recolector.
 
 Consulta el catálogo completo en la sección [Guías de servicios](guides/index.md).
 

@@ -1,5 +1,5 @@
 ---
-source_hash: e99e2c0c80bb
+source_hash: f2944452f134
 ---
 
 # ร้านแอป { #app-stores }
@@ -7,9 +7,9 @@ source_hash: e99e2c0c80bb
 ติดตั้ง CashPilot ได้จากร้านแอปของระบบโฮมเซิร์ฟเวอร์หลายระบบ
 แต่ละรายการจะติดตั้งแดชบอร์ด (`drumsergio/cashpilot`) และเวิร์กเกอร์
 (`drumsergio/cashpilot-worker`) ซึ่งเริ่มและหยุดคอนเทนเนอร์ของบริการ
-มีเพียงแพ็กเกจ CasaOS และ Runtipi ในที่เก็บโค้ดนี้เท่านั้นที่ติดตั้ง
-Docker socket proxy จาก `docker-compose.yml` ด้วย เวิร์กเกอร์ของแพ็กเกจเหล่านี้จึง
-ไม่เคยถือ Docker socket ดิบ ส่วนเทมเพลต Unraid แอป TrueNAS และ
+เทมเพลต Unraid และแพ็กเกจ CasaOS และ Runtipi ก็ติดตั้ง
+Docker socket proxy จาก `docker-compose.yml` ด้วย เวิร์กเกอร์ของสิ่งเหล่านี้จึง
+ไม่เคยถือ Docker socket ดิบ ส่วนแอป TrueNAS และ
 แพ็กเกจใน pull request ที่เปิดอยู่ของร้านแอป CasaOS ยังคง mount Docker
 socket เข้าเวิร์กเกอร์โดยตรง
 
@@ -21,13 +21,95 @@ socket เอง นั่นเท่ากับเป็น root บนโฮ
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-ค้นหา **CashPilot** ในแท็บ Apps แล้วติดตั้งทั้งสองเทมเพลต:
-`cashpilot` (แดชบอร์ด) และ `cashpilot-worker` ตั้งค่า
-`CASHPILOT_API_KEY` เดียวกันทั้งสองตัว
+ค้นหา **CashPilot** ในแท็บ Apps แล้วติดตั้งสามเทมเพลต:
+`cashpilot` (แดชบอร์ด), `cashpilot-socket-proxy` และ `cashpilot-worker`
+
+ให้คงโฟลเดอร์ **Policy** ของ proxy ไว้ที่ค่าเริ่มต้น
+`/mnt/user/appdata/cashpilot-socket-proxy` คำสั่งด้านล่าง ภาพรวม (overview) ของเทมเพลต
+และขั้นตอนอัปเดตของเวิร์กเกอร์ล้วนใช้โฟลเดอร์นั้น หากใช้โฟลเดอร์อื่น
+proxy จะไม่พบนโยบายและจะไม่ให้บริการ socket เลย
+
+1. เขียนนโยบายของ proxy จากเทอร์มินัลของ Unraid คำสั่งอยู่ในภาพรวมของเทมเพลต
+   `cashpilot-socket-proxy` คำสั่งนี้เขียน
+   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` จาก
+   อิมเมจของเวิร์กเกอร์ และพิมพ์ค่า fingerprint ของนโยบายออกมา หากคำสั่งล้มเหลว
+   ให้หยุดที่นี่ เมื่อคำสั่งสำเร็จแล้ว ให้ย้ายไฟล์เข้าที่
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+2. ติดตั้ง `cashpilot-socket-proxy` นี่เป็นคอนเทนเนอร์เดียวที่ mount
+   `/var/run/docker.sock` แบบอ่านอย่างเดียว และไม่มีเครือข่าย
+3. ติดตั้ง `cashpilot` แล้วจึงติดตั้ง `cashpilot-worker` ตั้งค่า
+   `CASHPILOT_API_KEY` เดียวกันทั้งสองตัว และใส่ค่า fingerprint ลงใน
+   **Proxy policy fingerprint** ของเวิร์กเกอร์ เวิร์กเกอร์และ proxy ใช้โฟลเดอร์
+   `/var/run/cashpilot-docker` บนโฮสต์ร่วมกัน ซึ่งเป็นที่ที่ proxy ให้บริการ
+   socket ที่กรองแล้ว
+
+โดยค่าเริ่มต้น เวิร์กเกอร์จะตั้งรั้วกั้นแอปหารายได้ของตนไม่ให้เข้าถึง LAN (**LAN isolation** เป็น
+`auto`) ให้ตั้ง **Settings**, **Docker**, **Preserve user defined networks** เป็น
+**Yes** มิฉะนั้นแอปหารายได้จะหยุดทำงานหลังรีบูตทุกครั้ง จนกว่าเวิร์กเกอร์จะย้าย
+กลับมา
+
+การติดตั้งจากก่อนมี proxy จะยังให้เวิร์กเกอร์ใช้ socket ดิบ เพราะ
+Community Applications ไม่เคยเปลี่ยนคอนเทนเนอร์ที่ติดตั้งไว้แล้ว วิธีย้าย:
+
+1. หยุด `cashpilot-worker`
+2. ติดป้ายกำกับ (label) สิ่งที่เวิร์กเกอร์ตัวเก่าสร้างไว้ เพื่อให้เวิร์กเกอร์ยังจัดการสิ่งเหล่านั้นได้
+   หลัง proxy คำสั่งนี้ทำงานครั้งเดียวด้วย socket ดิบแล้วจบ:
+
+   ```sh
+   docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
+     --security-opt no-new-privileges:true \
+     -v '/var/run/docker.sock:/var/run/docker.sock' \
+     -v '/mnt/user/appdata/cashpilot-migrate:/state' \
+     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+   ```
+
+   คำสั่งนี้เก็บสำเนาของแต่ละ volume ที่ย้ายไว้เป็น `<volume>-pre-isolation`
+   ตรวจสอบว่าสำเร็จ: `echo $?` ที่รันทันทีหลังคำสั่งต้องพิมพ์ `0` หาก
+   พิมพ์ค่าอื่น ให้อ่านเอาต์พุตของคำสั่ง แก้สาเหตุ แล้วรัน
+   คำสั่งเดิมอีกครั้ง แต่ละขั้นตอนถูกบันทึกไว้ในโฟลเดอร์ `cashpilot-migrate`
+   การรันซ้ำจึงทำสิ่งที่การรันที่ล้มเหลวเริ่มไว้ต่อจนเสร็จ อย่าติดตั้ง
+   proxy จนกว่าคำสั่งจะจบด้วย `0`
+
+   จากนั้นอ่านบรรทัดสุดท้ายของเอาต์พุต *Migration complete* หมายความว่า
+   เวิร์กเกอร์จัดการทุกอย่างหลัง proxy ได้ *Migration done, with N
+   thing(s) left as they were* หมายความว่าคำสั่งพบบางอย่างที่ย้ายไม่ได้
+   เช่น volume หรือเครือข่ายที่คอนเทนเนอร์ซึ่งเวิร์กเกอร์ไม่ได้
+   ติดตั้งใช้งานก็ใช้อยู่ด้วย บรรทัดด้านบนจะระบุแต่ละรายการและคำสั่งที่
+   ปลดรายการนั้น ให้รันคำสั่งเหล่านั้นและรันการย้ายอีกครั้ง จนกว่าบรรทัดสุดท้าย
+   จะเป็น *Migration complete* สิ่งที่ปล่อยไว้ตามเดิมยังทำงานได้ แต่
+   เวิร์กเกอร์จะจัดการสิ่งนั้นหลัง proxy ไม่ได้
+3. ติดตั้ง `cashpilot-socket-proxy` ตามข้างต้น
+4. แก้ไข `cashpilot-worker`: ลบพาธ **Docker Socket** และเพิ่มพาธ
+   **Filtered socket**, `DOCKER_HOST`, ค่า fingerprint และพารามิเตอร์เพิ่มเติม
+   `--label cashpilot.deployed-by=worker` จากเทมเพลต
+   ปัจจุบัน หรือลบคอนเทนเนอร์แล้วติดตั้งเทมเพลตใหม่โดยใช้
+   โฟลเดอร์ **Data** เดิม
 
 เทมเพลตมาจาก https://github.com/GeiserX/docker-templates และใช้
 แท็กอิมเมจ `latest` ผู้ใช้ Community Applications จึงได้ทุกรุ่นใหม่
-โดยไม่ต้องเปลี่ยนเทมเพลต
+โดยไม่ต้องเปลี่ยนเทมเพลต นโยบายของ proxy ไม่ได้ตามแท็กนี้ เมื่อ
+หน้าสถานะของเวิร์กเกอร์แจ้งว่านโยบายล้าสมัย:
+
+1. รันคำสั่งนโยบายอีกครั้ง คำสั่งจะลบไฟล์ตัวเลือกจากการรันครั้งก่อน
+   ก่อนเขียนไฟล์ใหม่ หากคำสั่งล้มเหลว ให้หยุดที่นี่
+2. เปรียบเทียบสองไฟล์และอ่านว่ามีอะไรเปลี่ยน:
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
+   ```
+
+3. หลังตรวจดู diff แล้ว ให้รันคำสั่งนี้แยกต่างหากเพื่อย้ายไฟล์ใหม่
+   เข้าที่
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+
+   หลังย้ายสำเร็จ ให้ใส่ค่า fingerprint ใหม่ในเวิร์กเกอร์และรีสตาร์ต
+   คอนเทนเนอร์ทั้งสอง
 
 ### TrueNAS SCALE { #truenas-scale }
 
@@ -66,9 +148,12 @@ Docker Compose 2.23 ซึ่งอ่านนโยบายของ socket p
 
 แพ็กเกจพร้อมแล้วใน
 https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpilot
-แต่ยังไม่อยู่ในร้านแอป Runtipi หากต้องการใช้ตอนนี้ ให้เพิ่มเข้าร้านแอปแบบกำหนดเอง
-ที่ควบคุมเอง ตามเอกสารของ Runtipi:
-https://runtipi.io/docs/guides/create-your-own-app-store
+แต่ยังไม่อยู่ในร้านแอป Runtipi หากต้องการใช้ตอนนี้ ให้เพิ่มร้านแอป GeiserX
+ใน Runtipi ที่ **Settings**, **App stores**:
+https://github.com/GeiserX/runtipi-appstore
+
+แอป CashPilot ในร้านนั้นติดตั้ง socket proxy ตัวเดียวกัน และคงชื่อ service
+และโฟลเดอร์ข้อมูลของเวอร์ชันเก่าไว้ การอัปเดตจึงแทนที่ของเดิมในที่เดิม
 
 ## ไม่มีให้ติดตั้ง { #not-offered }
 

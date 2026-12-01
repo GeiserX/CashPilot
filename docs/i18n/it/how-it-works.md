@@ -1,5 +1,5 @@
 ---
-source_hash: f23c9433baba
+source_hash: 658d0230d184
 ---
 # Come funziona { #how-it-works }
 
@@ -17,7 +17,7 @@ Non esiste **nessuna modalità autonoma**. Ogni server che esegue container Dock
 ## Principi di progettazione { #design-principles }
 
 1. **Separazione delle responsabilità.** La UI si occupa di: dashboard, raccolta dei guadagni, pianificazione, autenticazione degli utenti. I worker si occupano di: ciclo di vita dei container Docker, segnalazione dell'integrità. Non si sovrappongono mai.
-2. **I worker hanno bisogno di Docker, tramite il socket proxy.** Un worker senza accesso a Docker è inutile. Con i file compose forniti non riceve mai il socket grezzo: raggiunge Docker tramite `cashpilot-socket-proxy`. Le schede di Unraid e TrueNAS montano ancora il socket grezzo ([app store](app-stores.md)). Se non ti serve la gestione di Docker, esegui solo la UI per seguire i guadagni.
+2. **I worker hanno bisogno di Docker, tramite il socket proxy.** Un worker senza accesso a Docker è inutile. Con i file compose forniti non riceve mai il socket grezzo: raggiunge Docker tramite `cashpilot-socket-proxy`. I modelli di Unraid eseguono lo stesso proxy. La scheda di TrueNAS monta ancora il socket grezzo ([app store](app-stores.md)). Se non ti serve la gestione di Docker, esegui solo la UI per seguire i guadagni.
 3. **Un'unica fonte di verità.** L'istanza della UI è l'unica che raccoglie i guadagni, conserva i dati storici e serve la dashboard. I worker non raccolgono mai guadagni.
 4. **I guadagni non vengono mai duplicati.** Poiché raccoglie solo la UI, non c'è rischio che lo stesso account venga contato due volte.
 5. **I worker sono satelliti senza stato.** Un worker sa quali container tenere in esecuzione e a quale URL della UI riferire. Salva in file locali solo il proprio id e la propria chiave di flotta (`.worker_id`, `.worker_key`; niente database, niente dati sui guadagni).

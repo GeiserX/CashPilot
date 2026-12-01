@@ -1,5 +1,5 @@
 ---
-source_hash: 545d713f3552
+source_hash: 97a67e7252c3
 ---
 # Tiền đang chờ: nhắc nhở trước khi bạn mất thu nhập { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -112,10 +112,17 @@ mới có thể thao tác với lời nhắc về thông tin đăng nhập.
   nằm trong khoảng 60 ngày khiếu nại mà hầu hết nhà cung cấp cho phép.
 - **Snooze** (Tạm hoãn) ẩn nó trong một ngày hoặc một tuần và giữ lại các thông báo đẩy của nó. Việc tạm hoãn không bao giờ
   kéo dài qua lần cảnh báo cuối cùng trước hạn chót.
-- **Not for me** (Không dành cho tôi), trong menu **More** (Thêm), tắt một lời nhắc, hoặc mọi lời nhắc
-  của một dịch vụ. Một ví dụ: Honeygain ở chế độ JumpTask, nơi số dư không đổi
-  là bình thường. Các lời nhắc đã tắt được liệt kê ở cuối bảng, với
-  **Unmute** (Bật lại).
+- **Mute** (Tắt), rồi **This reminder** (Lời nhắc này), tắt một lời nhắc. **Mute** (Tắt), rồi
+  **All** (Tất cả) và tên dịch vụ, tắt mọi lời nhắc của dịch vụ đó. Một
+  ví dụ: Honeygain ở chế độ JumpTask, nơi số dư không đổi là bình thường. Các lời nhắc
+  đã tắt được liệt kê ở cuối bảng và trong **Settings** (Cài đặt) >
+  **Notifications** (Thông báo), mỗi lời nhắc có **Unmute** (Bật lại).
+
+Trên máy tính, mọi thao tác nằm trên một dòng dưới lời nhắc. Trên điện thoại,
+**Snooze** (Tạm hoãn) và **Mute** (Tắt) được chuyển vào **More** (Thêm). Dưới lời nhắc, một liên kết nêu tên
+quy tắc của nhà cung cấp và trang web của nó, ví dụ "Claim rules on
+help.mystnodes.com, checked 24 Nov 2026" (Quy tắc nhận thưởng trên help.mystnodes.com, kiểm tra ngày 24 Nov 2026). Liên kết mở trang của chính nhà cung cấp
+có quy tắc đó, và ngày cho biết lần gần nhất chúng tôi kiểm tra nó.
 
 Cả gia đình dùng chung các lựa chọn này. Khi một người đánh dấu một lời nhắc là xong, nó
 xong với mọi người. Mỗi lựa chọn được ghi vào nhật ký kiểm tra cùng tên của
@@ -131,9 +138,11 @@ chúng hiển thị.
   30, 7 và 1 ngày trước 21 Jan 2027, ngày an toàn cuối cùng của nó, rồi vào 21 Jan, rồi
   vào 22 Jan, chính ngày đó, để báo rằng việc nhận thưởng có thể đã đóng. Một
   lời nhắc được thấy lần đầu 5 ngày trước ngày đến hạn của nó sẽ đẩy một lần, khi còn 5 ngày.
-- Thông báo đẩy chỉ được gửi trong khoảng 09:00 đến 21:00. CashPilot dùng múi giờ của
+- Thông báo đẩy chờ đến khi hết giờ yên lặng, kéo dài từ 21:00 đến 09:00 trừ khi
+  bạn thay đổi trong **Settings** (Cài đặt) > **Notifications** (Thông báo)
+  ([mỗi lựa chọn làm gì](configuration.md#notifications)). CashPilot dùng múi giờ của
   chủ sở hữu đầu tiên trong **Settings** (Cài đặt), rồi đến `TZ` của container, rồi đến UTC. Một cảnh báo
-  đến hạn trong đêm sẽ được gửi ở lần kiểm tra đầu tiên sau 09:00.
+  đến hạn trong giờ yên lặng sẽ được gửi ở lần kiểm tra đầu tiên sau khi giờ yên lặng kết thúc.
 - Khi có hơn 3 thông báo đẩy đến hạn cùng lúc, bạn nhận một bản tóm tắt thay vào đó. Điều này
   xảy ra vào ngày bạn nâng cấp, khi mọi số dư vượt mức tối thiểu cùng xuất hiện
   một lúc.

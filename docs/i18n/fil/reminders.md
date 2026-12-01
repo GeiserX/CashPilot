@@ -1,5 +1,5 @@
 ---
-source_hash: 545d713f3552
+source_hash: 97a67e7252c3
 ---
 # Perang naghihintay: mga paalala bago ka mawalan ng kita { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -110,10 +110,17 @@ ang makakakilos sa paalala sa credential.
   sa 60 araw na palugit para sa dispute na ibinibigay ng karamihan ng provider.
 - Itinatago ito ng **Snooze** (I-snooze) nang isang araw o isang linggo at pinipigil ang mga push nito. Hindi kailanman
   lumalampas ang snooze sa huling babala bago ang isang deadline.
-- Ang **Not for me** (Hindi para sa akin), sa menu na **More** (Iba pa), ay nagmu-mute ng isang paalala, o ng bawat paalala
-  ng isang serbisyo. Isang halimbawa: ang Honeygain sa JumpTask mode, kung saan normal ang
-  hindi gumagalaw na balanse. Nakalista ang mga naka-mute na paalala sa ibaba ng panel, may
-  **Unmute** (I-unmute).
+- Ang **Mute** (I-mute), pagkatapos ang **This reminder** (Ang paalalang ito), ay nagmu-mute ng isang paalala. Ang **Mute** (I-mute), pagkatapos
+  ang **All** (Lahat) at ang pangalan ng serbisyo, ay nagmu-mute ng bawat paalala ng serbisyong iyon. Isang
+  halimbawa: ang Honeygain sa JumpTask mode, kung saan normal ang hindi gumagalaw na balanse. Nakalista ang mga naka-mute na
+  paalala sa ibaba ng panel at sa **Settings** (Mga setting) >
+  **Notifications** (Mga notification), bawat isa ay may **Unmute** (I-unmute).
+
+Sa computer, nasa iisang linya sa ilalim ng paalala ang bawat aksyon. Sa telepono,
+lumilipat sa **More** (Iba pa) ang **Snooze** (I-snooze) at ang **Mute** (I-mute). Sa ilalim ng paalala, may link na nagpapangalan
+sa patakaran ng provider at sa site nito, halimbawa "Claim rules on
+help.mystnodes.com, checked 24 Nov 2026" (Mga patakaran sa pag-claim sa help.mystnodes.com, sinuri noong 24 Nob 2026). Binubuksan nito ang sariling pahina ng provider
+na may patakaran, at sinasabi ng petsa kung kailan namin ito huling sinuri.
 
 Pinagsasaluhan ng buong sambahayan ang mga pagpiling ito. Kapag minarkahan ng isang tao na tapos ang isang paalala,
 tapos na ito para sa lahat. Naitatala ang bawat pagpili sa audit log kasama ang pangalan ng
@@ -129,9 +136,11 @@ lugar kung saan sila lumalabas.
   30, 7 at 1 araw bago ang 21 Ene 2027, ang huling ligtas na araw nito, pagkatapos sa 21 Ene, pagkatapos
   sa 22 Ene, ang mismong petsa, para sabihing maaaring sarado na ang pag-claim. Ang
   paalalang unang nakita 5 araw bago ang takdang araw nito ay nagpu-push nang isang beses, na may 5 araw na natitira.
-- Lumalabas lang ang mga push sa pagitan ng 09:00 at 21:00. Ginagamit ng CashPilot ang timezone ng unang may-ari
-  mula sa **Settings** (Mga setting), pagkatapos ang `TZ` ng container, pagkatapos ang UTC. Ang babalang
-  naabot sa magdamag ay lumalabas sa unang check pagkatapos ng 09:00.
+- Naghihintay ang mga push sa pagtatapos ng quiet hours, na mula 21:00 hanggang 09:00 maliban kung
+  babaguhin mo ang mga ito sa **Settings** (Mga setting) > **Notifications** (Mga notification)
+  ([kung ano ang ginagawa ng bawat pagpili](configuration.md#notifications)). Ginagamit ng CashPilot ang
+  timezone ng unang may-ari mula sa **Settings** (Mga setting), pagkatapos ang `TZ` ng container, pagkatapos ang UTC. Ang
+  babalang naabot sa quiet hours ay lumalabas sa unang check pagkatapos matapos ang mga ito.
 - Kapag higit sa 3 push ang sabay-sabay na dapat ipadala, isang buod ang matatanggap mo sa halip. Nangyayari ito
   sa araw na nag-upgrade ka, kapag sabay-sabay na lumalabas ang bawat balanseng lampas sa minimum nito.
 - Dala ng push ang serbisyo, ang gagawin, ang mawawala sa iyo, ang petsa at ang

@@ -1,11 +1,19 @@
 ---
-source_hash: 778b8be0db67
+source_hash: cf77aa2d2ca9
 ---
 # Ekspor penghasilan untuk pajak { #income-export-for-taxes }
 
-Buka **Payouts** (Pembayaran), cari **Income for taxes** (Penghasilan untuk pajak), lalu pilih rentang tanggal dan mata uang. **This year** (Tahun ini) mencakup sampai hari ini, dan **Last year** (Tahun lalu) mencakup tahun kalender sebelumnya. Biarkan tanggal kosong untuk mengekspor riwayat yang tersedia sampai hari ini. CashPilot memakai tanggal UTC dan menyertakan kedua ujung rentang.
+Buka **Payouts** (Pembayaran), cari **Income for taxes** (Penghasilan untuk pajak), lalu pilih rentang tanggal, mata uang, dan format. **This year** (Tahun ini) mencakup sampai hari ini, dan **Last year** (Tahun lalu) mencakup tahun kalender sebelumnya. Biarkan tanggal kosong untuk mengekspor riwayat yang tersedia sampai hari ini. CashPilot memakai tanggal UTC dan menyertakan kedua ujung rentang.
 
-CashPilot menghapus pembacaan penghasilan 400 hari setelah mencatatnya. CSV memakai riwayat yang tersisa, sehingga tahun yang sudah lewat bisa saja hanya memuat sebagian penghasilan yang diperoleh atau yang masih tertahan.
+**Format** memiliki tiga pilihan:
+
+- **CashPilot CSV (all rows)** (CSV CashPilot (semua baris)). Setiap baris earned, accrued, dan pembayaran, dengan kolom-kolom di bawah.
+- **Koinly universal: payouts (cash basis)** (Koinly universal: pembayaran (basis kas)). File yang diimpor Koinly apa adanya. File ini memiliki satu baris per pembayaran yang sudah dikonfirmasi. Lihat [File Koinly](#koinly-file).
+- **Koinly universal: earnings (accrual basis)** (Koinly universal: penghasilan (basis akrual)). Format Koinly yang sama, dengan penghasilan earned dan accrued yang dijumlahkan per bulan UTC yang sudah selesai.
+
+Ekspor ini bukan nasihat pajak. Ekspor ini mencatat apa yang dilihat CashPilot. Aturan pajak di tempat Anda melapor menentukan apa yang wajib Anda laporkan dan kapan.
+
+CashPilot menghapus pembacaan penghasilan 400 hari setelah mencatatnya. CashPilot menyimpan pembacaan lama terakhir dari setiap layanan, agar dapat mengukur kenaikan berikutnya. CSV memakai riwayat yang tersisa, sehingga tahun yang sudah lewat bisa saja hanya memuat sebagian penghasilan yang diperoleh atau yang masih tertahan.
 
 ## Pengingat tahunan { #the-yearly-reminder }
 
@@ -53,6 +61,52 @@ Frankfurter mencantumkan mata uang berikut untuk ekspor. [Mata uang yang didukun
 
 Pilih USD jika mata uang Anda tidak ada di daftar itu atau Frankfurter tidak tersedia.
 
+## File Koinly { #koinly-file }
+
+Kedua format Koinly memakai template Universal Koinly. Koinly membaca kolom berdasarkan namanya. [Template Universal Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
+
+```csv
+Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
+```
+
+Contoh ini memakai jumlah rekaan.
+
+| Kolom | Yang ditulis CashPilot |
+|---|---|
+| Date | Waktu UTC dalam format YYYY-MM-DD HH:mm:ss. Pembayaran mempertahankan waktu yang tercatat. Pembayaran yang Anda masukkan secara manual bertuliskan 12:00:00. Baris penghasilan bulanan memakai hari terakhir bulannya pada pukul 00:00:00. |
+| Sent Amount, Sent Currency | Kosong. Penghasilan adalah setoran, jadi hanya sisi Received yang diisi. |
+| Received Amount, Received Currency | Jumlahnya, dan koin sebagaimana dicatat CashPilot. |
+| Fee Amount, Fee Currency | Kosong. CashPilot tidak mencatat biaya. |
+| Net Worth Amount, Net Worth Currency | Nilai dalam mata uang yang Anda pilih. Jika kurs itu tidak ada, nilainya dalam USD. Keduanya kosong jika koin tidak memiliki harga, dan Koinly lalu memakai harganya sendiri. Baris bulanan hanya memiliki nilai jika setiap pembacaan di dalamnya memiliki nilai dalam mata uang yang sama. |
+| Tag | mining untuk layanan penambangan, reward untuk layanan DePIN, dan other income untuk layanan bandwidth, penyimpanan, dan komputasi. Koinly menghitung ketiganya sebagai penghasilan. |
+| Description | CashPilot, ID layanan, dan metode pembayaran atau bulan yang dicakup baris itu, dari hari pertama sampai hari terakhirnya. |
+| TxHash | Kosong. CashPilot tidak mencatat hash transaksi. |
+
+Koinly menetapkan harga laporan pajak berdasarkan jumlah transaksi dalam satu tahun pajak: hingga 100, 1.000, 3.000, atau 10.000. [Paket pajak Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Pembacaan penghasilan masuk sekitar sekali sehari untuk setiap layanan, sehingga satu baris per pembacaan membuat 10 layanan menghasilkan sekitar 3.650 baris setahun. Karena itu, file akrual memiliki satu baris untuk setiap bulan, layanan, koin, dan jenis: sekitar 120 baris setahun untuk 10 layanan. Setiap pembacaan mendapat nilai dari harinya sendiri sebelum CashPilot menambahkannya ke bulan itu. Karena itu, jika setiap pembacaan memiliki nilai, total nilai bulan itu sama dengan di CSV CashPilot. Konsekuensinya ada pada tanggal: Koinly melihat koin masuk pada hari terakhir bulan itu. Gunakan CSV CashPilot jika Anda wajib melaporkan setiap penerimaan pada harinya sendiri.
+
+File akrual hanya memuat bulan UTC yang utuh dan sudah selesai, sehingga baris bulanan biasanya tetap sama setelah Anda mengimpornya:
+
+- Rentang disesuaikan ke batas bulan. Awal rentang mundur ke tanggal 1 bulannya, dan akhir rentang maju ke hari terakhir bulannya.
+- Bulan berjalan tidak disertakan sampai bulan itu berakhir, karena pembacaan hari ini masih berubah. Ekspor lagi setelah bulan itu berakhir untuk menambahkannya.
+- Sebuah bulan juga tidak disertakan jika penghapusan 400 hari bisa menghapus salah satu pembacaannya. **Income for taxes** (Penghasilan untuk pajak) menunjukkan bulan mana saja yang dimuat file sebelum Anda mengunduhnya.
+- Ekspor berikutnya mengulang tanggal, koin, dan jumlah setiap baris, sehingga Koinly melewatinya sebagai duplikat. [Deteksi duplikat Koinly](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) Net Worth yang kosong bisa mendapat nilai belakangan, saat CashPilot mengisi harga yang hilang. Koinly mempertahankan baris yang Anda impor pertama kali.
+- Bulan yang sudah selesai masih bisa berubah. Saat Anda memasangkan CashPilot Desktop, aplikasi itu mengirim pembacaan sebelumnya, dan CashPilot bisa mengisi harga yang hilang belakangan. Setelah Anda memasangkan klien, atau saat total suatu bulan berbeda dari Koinly, unduh dulu ekspor yang baru dan pastikan ekspor itu masih memuat bulan tersebut (bulan lama yang sudah melewati masa retensi tidak disertakan). Lalu hapus permanen baris CashPilot bulan itu di Koinly sebelum Anda mengimpor file baru. Penghapusan biasa hanya mencoret baris. Koinly lalu melewati baris yang sama di file baru sebagai duplikat, dan penghasilan itu hilang. [Koinly: menghapus dan menghapus permanen transaksi](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+
+Jika rentang tidak memuat bulan yang sudah selesai, CashPilot menolak ekspor dan menjelaskan alasannya.
+
+File kas memiliki satu baris untuk setiap pembayaran yang sudah dikonfirmasi. Jumlah pembayaran biasanya jauh lebih sedikit daripada pembacaan, sehingga basis kas menjaga jumlah transaksi tetap paling rendah. Gunakan basis ini jika pelaporan pajak Anda mengizinkannya.
+
+Jika Anda menghapus pembayaran yang sudah Anda impor lalu menambahkannya lagi, pertahankan atau pulihkan baris aslinya di Koinly jika tanggal, waktu, koin, dan jumlahnya tidak berubah. Hapus baris lama hanya jika penggantinya memiliki waktu atau nilai yang berbeda, agar Koinly tidak menyimpan keduanya atau melewati pengganti yang identik sebagai duplikat.
+
+Setiap file Koinly hanya memuat satu basis, sehingga satu impor tidak bisa menghitung uang yang sama dua kali. Jangan impor kedua file ke akun Koinly yang sama. Jika Koinly sudah menyinkronkan dompet yang menerima pembayaran, lewati file kas untuk layanan itu: Koinly sudah memiliki setoran tersebut. Sebagai gantinya, beri tag pada setoran itu di Koinly.
+
+Koinly mungkin menolak tag pada setoran fiat, seperti pembayaran USD ke PayPal. Koinly lalu tidak menghitung baris itu sebagai penghasilan. Periksa laporan penghasilan Koinly, dan ambil penghasilan fiat dari CSV CashPilot jika Koinly tidak menyertakannya.
+
+Impor file ke dompet Koinly sebagai file CSV kustom. Belum punya akun Koinly? Anda bisa mendaftar melalui [tautan referal](https://koinly.io/?via=FFF185D5) CashPilot (tidak membebani Anda biaya apa pun; Koinly membayar komisi kepada proyek ini untuk paket berbayar) atau langsung ke [koinly.io](https://koinly.io).
+
 ## Impor ke alat lain { #import-into-another-tool }
 
 Konversikan CSV ke format alat tersebut sebelum mengimpor. Pilih dulu baris untuk dasar akuntansi Anda. Lewati baris pembayaran untuk dompet yang sudah disinkronkan alat itu.
@@ -69,7 +123,7 @@ Setel Type ke Income dan Location ke external. rotki juga menerima Deposit, With
 
 ### Koinly { #koinly }
 
-Gunakan kolom wajib dari template Universal.
+Pilih format Koinly di **Format**. Lihat [File Koinly](#koinly-file). Untuk memetakan CSV CashPilot secara manual, gunakan kolom wajib dari template Universal.
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
@@ -77,7 +131,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Format Date sebagai YYYY-MM-DD HH:mm:ss dalam UTC. Isi Received Amount dari amount dan Received Currency dari coin. Biarkan kedua kolom Sent kosong. Untuk nilai yang diketahui, petakan local_value dan local_currency ke kolom opsional Net Worth Amount dan Net Worth Currency. Gunakan kolom Tag untuk mining atau reward jika sesuai. Description dan TxHash bersifat opsional. [Template Universal Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Belum punya akun Koinly? Anda bisa mendaftar di sini: https://koinly.io/?via=FFF185D5. Ini tautan referal, dan tidak membebani Anda biaya apa pun.
+Belum punya akun Koinly? Anda bisa mendaftar melalui [tautan referal](https://koinly.io/?via=FFF185D5) CashPilot (tidak membebani Anda biaya apa pun; Koinly membayar komisi kepada proyek ini untuk paket berbayar) atau langsung ke [koinly.io](https://koinly.io).
 
 ### CoinTracking { #cointracking }
 

@@ -1,11 +1,19 @@
 ---
-source_hash: 778b8be0db67
+source_hash: cf77aa2d2ca9
 ---
 # Eksport dochodów do celów podatkowych { #income-export-for-taxes }
 
-Otwórz **Payouts** (Wypłaty), znajdź **Income for taxes** (Dochody do celów podatkowych) i wybierz zakres dat oraz walutę. **This year** (Ten rok) obejmuje okres do dzisiaj, a **Last year** (Zeszły rok) poprzedni rok kalendarzowy. Zostaw daty puste, aby wyeksportować dostępną historię do dzisiaj. CashPilot używa dat UTC i uwzględnia oba końce zakresu.
+Otwórz **Payouts** (Wypłaty), znajdź **Income for taxes** (Dochody do celów podatkowych) i wybierz zakres dat, walutę i format. **This year** (Ten rok) obejmuje okres do dzisiaj, a **Last year** (Zeszły rok) poprzedni rok kalendarzowy. Zostaw daty puste, aby wyeksportować dostępną historię do dzisiaj. CashPilot używa dat UTC i uwzględnia oba końce zakresu.
 
-CashPilot usuwa odczyty zarobków 400 dni po ich zapisaniu. CSV korzysta z historii, która została, więc miniony rok może zawierać tylko część dochodu zarobionego lub naliczonego.
+**Format** (Format) ma trzy opcje:
+
+- **CashPilot CSV (all rows)** (CashPilot CSV (wszystkie wiersze)). Każdy wiersz zarobiony, naliczony i wypłaty, z kolumnami opisanymi poniżej.
+- **Koinly universal: payouts (cash basis)** (Koinly universal: wypłaty (metoda kasowa)). Plik, który Koinly importuje bez zmian. Ma jeden wiersz na każdą potwierdzoną wypłatę. Zobacz [Plik Koinly](#koinly-file).
+- **Koinly universal: earnings (accrual basis)** (Koinly universal: zarobki (metoda memoriałowa)). Ten sam format Koinly, z dochodem zarobionym i naliczonym zsumowanym dla każdego zakończonego miesiąca UTC.
+
+Ten eksport nie jest poradą podatkową. Zapisuje to, co widział CashPilot. To przepisy podatkowe w miejscu, w którym składasz zeznanie, decydują, co i kiedy musisz zgłosić.
+
+CashPilot usuwa odczyty zarobków 400 dni po ich zapisaniu. Zachowuje ostatni starszy odczyt każdej usługi, aby móc zmierzyć kolejny wzrost. CSV korzysta z historii, która została, więc miniony rok może zawierać tylko część dochodu zarobionego lub naliczonego.
 
 ## Coroczne przypomnienie { #the-yearly-reminder }
 
@@ -53,6 +61,52 @@ Frankfurter udostępnia do eksportu te waluty. [Obsługiwane waluty](https://api
 
 Wybierz USD, jeśli twojej waluty nie ma na tej liście albo Frankfurter jest niedostępny.
 
+## Plik Koinly { #koinly-file }
+
+Oba formaty Koinly używają szablonu Universal Koinly. Koinly odczytuje kolumny po nazwie. [Szablon Universal w Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
+
+```csv
+Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
+```
+
+Przykład używa zmyślonych kwot.
+
+| Kolumna | Co zapisuje CashPilot |
+|---|---|
+| Date | Czas UTC w formacie YYYY-MM-DD HH:mm:ss. Wypłata zachowuje zapisany czas. Wypłata wpisana ręcznie ma 12:00:00. Miesięczny wiersz zarobków używa ostatniego dnia swojego miesiąca o 00:00:00. |
+| Sent Amount, Sent Currency | Puste. Dochód to wpłata, więc wypełniona jest tylko strona Received. |
+| Received Amount, Received Currency | Kwota oraz coin w postaci, w jakiej zapisał go CashPilot. |
+| Fee Amount, Fee Currency | Puste. CashPilot nie zapisuje opłat. |
+| Net Worth Amount, Net Worth Currency | Wartość w wybranej walucie. Jeśli brakuje tego kursu, wartość jest w USD. Oba pola są puste, gdy coin nie miał ceny, a Koinly używa wtedy własnej ceny. Wiersz miesięczny ma wartość tylko wtedy, gdy każdy odczyt w nim ma wartość w tej samej walucie. |
+| Tag | mining dla usług kopania, reward dla usług DePIN oraz other income dla usług przepustowości, przestrzeni dyskowej i mocy obliczeniowej. Koinly liczy wszystkie trzy jako dochód. |
+| Description | CashPilot, identyfikator usługi oraz metoda wypłaty albo miesiąc, który obejmuje wiersz, od jego pierwszego do ostatniego dnia. |
+| TxHash | Puste. CashPilot nie zapisuje hashy transakcji. |
+
+Koinly wycenia raport podatkowy według liczby transakcji w roku podatkowym: do 100, 1000, 3000 lub 10 000. [Plany podatkowe Koinly](https://support.koinly.io/en/articles/9856841-tax-plans) Odczyty zarobków przychodzą mniej więcej raz dziennie dla każdej usługi, więc jeden wiersz na odczyt daje dla 10 usług około 3650 wierszy rocznie. Dlatego plik memoriałowy ma jeden wiersz na każdy miesiąc, usługę, coin i rodzaj: około 120 wierszy rocznie dla 10 usług. Każdy odczyt dostaje wartość ze swojego dnia, zanim CashPilot doda go do miesiąca. Gdy każdy odczyt ma wartość, łączna wartość miesiąca jest więc taka sama jak w CashPilot CSV. Ceną jest data: Koinly widzi, że coiny wpływają ostatniego dnia miesiąca. Użyj CashPilot CSV, jeśli musisz zgłosić każdy wpływ w jego własnym dniu.
+
+Plik memoriałowy zawiera tylko pełne, zakończone miesiące UTC, więc wiersz miesiąca zwykle nie zmienia się po imporcie:
+
+- Zakres jest dociągany do granic miesięcy. Początek przesuwa się wstecz na 1. dzień swojego miesiąca, a koniec do przodu na ostatni dzień swojego miesiąca.
+- Bieżący miesiąc jest pomijany do jego końca, bo dzisiejszy odczyt wciąż się zmienia. Po zakończeniu miesiąca wyeksportuj ponownie, aby go dodać.
+- Miesiąc jest pomijany także wtedy, gdy usuwanie po 400 dniach może usunąć jeden z jego odczytów. **Income for taxes** (Dochody do celów podatkowych) pokazuje, które miesiące zawiera plik, zanim go pobierzesz.
+- Późniejszy eksport powtarza datę, coin i kwotę każdego wiersza, więc Koinly pomija go jako duplikat. [Wykrywanie duplikatów w Koinly](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) Puste Net Worth może później dostać wartość, gdy CashPilot uzupełni brakującą cenę. Koinly zachowuje wiersz, który zaimportowałeś jako pierwszy.
+- Zakończony miesiąc wciąż może się zmienić. Gdy sparujesz CashPilot Desktop, wysyła on wcześniejsze odczyty, a CashPilot może później uzupełnić brakującą cenę. Po sparowaniu klienta albo gdy suma miesiąca różni się od tej w Koinly, najpierw pobierz nowy eksport i potwierdź, że nadal zawiera ten miesiąc (starsze miesiące poza okresem przechowywania są pomijane). Następnie trwale usuń wiersze CashPilot z tego miesiąca w Koinly, zanim zaimportujesz nowy plik. Zwykłe usunięcie tylko przekreśla wiersz. Koinly pomija wtedy ten sam wiersz w nowym pliku jako duplikat i tego dochodu brakuje. [Koinly: usuwanie i trwałe usuwanie transakcji](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+
+Jeśli zakres nie zawiera żadnego zakończonego miesiąca, CashPilot odmawia eksportu i podaje powód.
+
+Plik kasowy ma jeden wiersz na każdą potwierdzoną wypłatę. Wypłat jest zwykle znacznie mniej niż odczytów, więc metoda kasowa daje najmniejszą liczbę transakcji. Używaj jej, jeśli pozwala na to twoje zeznanie.
+
+Jeśli usuniesz wypłatę, którą już zaimportowałeś, a potem dodasz ją ponownie, zachowaj lub przywróć oryginalny wiersz w Koinly, jeśli jego data, godzina, coin i kwota się nie zmieniły. Usuń stary wiersz tylko wtedy, gdy zamiennik ma inną godzinę lub wartość, aby Koinly nie zachował obu ani nie pominął identycznego zamiennika jako duplikatu.
+
+Każdy plik Koinly zawiera tylko jedną metodę, więc jeden import nie może policzyć tych samych pieniędzy dwa razy. Nie importuj obu plików do tego samego konta Koinly. Jeśli Koinly już synchronizuje portfel, na który trafia wypłata, pomiń plik kasowy dla tej usługi: Koinly ma już tę wpłatę. Zamiast tego otaguj tę wpłatę w Koinly.
+
+Koinly może odrzucić tag przy wpłacie fiat, takiej jak wypłata w USD na PayPal. Wtedy nie liczy tego wiersza jako dochodu. Sprawdź raport dochodów w Koinly i weź dochód fiat z CashPilot CSV, jeśli Koinly go pomija.
+
+Zaimportuj plik do portfela Koinly jako własny plik CSV. Nie masz jeszcze konta Koinly? Możesz zarejestrować się przez [link polecający](https://koinly.io/?via=FFF185D5) CashPilot (nic cię to nie kosztuje; Koinly płaci projektowi prowizję od płatnych planów) albo wejść bezpośrednio na [koinly.io](https://koinly.io).
+
 ## Import do innego narzędzia { #import-into-another-tool }
 
 Przed importem przekonwertuj CSV do formatu narzędzia. Najpierw wybierz wiersze dla swojej metody ewidencji. Pomiń wiersze wypłat dla portfela, który narzędzie już synchronizuje.
@@ -69,7 +123,7 @@ Ustaw Type na Income, a Location na external. rotki przyjmuje też Deposit, With
 
 ### Koinly { #koinly }
 
-Użyj wymaganych kolumn szablonu Universal.
+Wybierz format Koinly w **Format** (Format). Zobacz [Plik Koinly](#koinly-file). Aby zamiast tego ręcznie zmapować CashPilot CSV, użyj wymaganych kolumn szablonu Universal.
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
@@ -77,7 +131,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Sformatuj Date jako YYYY-MM-DD HH:mm:ss w UTC. Ustaw Received Amount z amount, a Received Currency z coin. Oba pola Sent zostaw puste. Dla znanych wartości przypisz local_value i local_currency do opcjonalnych Net Worth Amount i Net Worth Currency. W kolumnie Tag użyj mining lub reward, gdy to pasuje. Description i TxHash są opcjonalne. [Szablon Universal w Koinly](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-Nie masz jeszcze konta Koinly? Możesz zarejestrować się tutaj: https://koinly.io/?via=FFF185D5. To link polecający i nic cię nie kosztuje.
+Nie masz jeszcze konta Koinly? Możesz zarejestrować się przez [link polecający](https://koinly.io/?via=FFF185D5) CashPilot (nic cię to nie kosztuje; Koinly płaci projektowi prowizję od płatnych planów) albo wejść bezpośrednio na [koinly.io](https://koinly.io).
 
 ### CoinTracking { #cointracking }
 

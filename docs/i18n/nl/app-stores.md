@@ -1,14 +1,14 @@
 ---
-source_hash: e99e2c0c80bb
+source_hash: f2944452f134
 ---
 # App stores { #app-stores }
 
 Je kunt CashPilot installeren vanuit de app store van verschillende thuisserversystemen.
 Elke vermelding installeert het dashboard (`drumsergio/cashpilot`) en de worker
 (`drumsergio/cashpilot-worker`), die de dienstcontainers start en stopt.
-Alleen de CasaOS- en Runtipi-pakketten in deze repository installeren ook
+De Unraid-templates en de CasaOS- en Runtipi-pakketten installeren ook
 de Docker-socket-proxy uit `docker-compose.yml`, zodat hun worker
-nooit de kale Docker-socket in handen heeft. De Unraid-templates, de TrueNAS-app en
+nooit de kale Docker-socket in handen heeft. De TrueNAS-app en
 het pakket in de openstaande pull request voor de CasaOS-app store mounten de Docker-socket
 nog steeds rechtstreeks in de worker.
 
@@ -20,13 +20,95 @@ de socket zelf vasthoudt, is dat root op de host.
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-Zoek naar **CashPilot** in het tabblad Apps en installeer beide templates:
-`cashpilot` (het dashboard) en `cashpilot-worker`. Stel op beide dezelfde
-`CASHPILOT_API_KEY` in.
+Zoek naar **CashPilot** in het tabblad Apps en installeer drie templates:
+`cashpilot` (het dashboard), `cashpilot-socket-proxy` en `cashpilot-worker`.
+
+Laat de map **Policy** van de proxy op de standaardwaarde staan,
+`/mnt/user/appdata/cashpilot-socket-proxy`. De opdrachten hieronder, het overzicht
+van het template en de updatestappen van de worker gebruiken allemaal die map. In een andere map
+vindt de proxy geen beleid en biedt hij geen socket aan.
+
+1. Schrijf het beleid van de proxy vanuit de Unraid-terminal. De opdracht staat in het
+   overzicht van het template `cashpilot-socket-proxy`. Ze schrijft
+   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` uit de
+   worker-image en toont de vingerafdruk van het beleid. Mislukt de opdracht,
+   stop dan hier. Zet het bestand op zijn plaats nadat ze is geslaagd.
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+2. Installeer `cashpilot-socket-proxy`. Het is de enige container die
+   `/var/run/docker.sock` mount, alleen-lezen, en hij heeft geen netwerk.
+3. Installeer `cashpilot`, daarna `cashpilot-worker`. Stel op beide dezelfde
+   `CASHPILOT_API_KEY` in, en zet de vingerafdruk in **Proxy policy fingerprint**
+   van de worker. De worker en de proxy delen de hostmap
+   `/var/run/cashpilot-docker`, waar de proxy de gefilterde
+   socket aanbiedt.
+
+De worker schermt zijn verdien-apps standaard af van je LAN (**LAN isolation** is
+`auto`). Zet **Settings**, **Docker**, **Preserve user defined networks** op
+**Yes**, anders blijven de verdien-apps na elke herstart uit totdat de worker
+ze terugzet.
+
+Een installatie van vóór de proxy houdt haar worker op de kale socket, omdat
+Community Applications een geïnstalleerde container nooit wijzigt. Zo zet je hem over:
+
+1. Stop `cashpilot-worker`.
+2. Label wat de oude worker heeft aangemaakt, zodat de worker het achter de proxy
+   nog kan beheren. Dit draait één keer met de kale socket en stopt dan:
+
+   ```sh
+   docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
+     --security-opt no-new-privileges:true \
+     -v '/var/run/docker.sock:/var/run/docker.sock' \
+     -v '/mnt/user/appdata/cashpilot-migrate:/state' \
+     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+   ```
+
+   Van elk volume dat de opdracht verplaatst, bewaart ze een kopie als `<volume>-pre-isolation`.
+   Controleer dat ze is geslaagd: `echo $?` direct daarna moet `0` tonen. Toont het
+   iets anders, lees dan de uitvoer van de opdracht, los de oorzaak op en voer
+   dezelfde opdracht opnieuw uit. Elke stap wordt vastgelegd in de map `cashpilot-migrate`,
+   dus een nieuwe poging maakt af wat de mislukte poging begon. Installeer
+   de proxy pas als de opdracht eindigt met `0`.
+
+   Lees daarna de laatste regel van de uitvoer. *Migration complete* betekent dat de
+   worker alles achter de proxy kan beheren. *Migration done, with N
+   thing(s) left as they were* betekent dat de opdracht iets vond dat ze niet kon
+   verplaatsen, zoals een volume of netwerk dat ook wordt gebruikt door een container die de worker niet
+   heeft uitgerold. De regels erboven noemen elk ervan en de opdracht die het
+   vrijmaakt. Voer die opdrachten en de migratie opnieuw uit, totdat de laatste regel
+   *Migration complete* zegt. Iets wat je laat zoals het was blijft werken, maar
+   de worker kan het niet achter de proxy beheren.
+3. Installeer `cashpilot-socket-proxy` zoals hierboven.
+4. Bewerk `cashpilot-worker`: verwijder het pad **Docker Socket**, en voeg het
+   pad **Filtered socket**, `DOCKER_HOST`, de vingerafdruk en de extra parameter
+   `--label cashpilot.deployed-by=worker` uit het huidige
+   template toe. Of verwijder de container en installeer het template opnieuw met
+   dezelfde map **Data**.
 
 De templates komen van https://github.com/GeiserX/docker-templates en volgen
 de image-tag `latest`, dus gebruikers van Community Applications krijgen elke release
-zonder dat het template verandert.
+zonder dat het template verandert. Het beleid van de proxy volgt de tag niet. Wanneer
+de statuspagina van de worker meldt dat het beleid verouderd is:
+
+1. Voer de beleidsopdracht opnieuw uit. Ze verwijdert elke kandidaat van een eerdere uitvoering
+   voordat ze een nieuwe schrijft. Mislukt de opdracht, stop dan hier.
+2. Vergelijk de twee bestanden en lees wat er verandert:
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
+   ```
+
+3. Voer na het bekijken van de diff deze opdracht apart uit om het nieuwe bestand
+   op zijn plaats te zetten.
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+
+   Zet na een geslaagde verplaatsing de nieuwe vingerafdruk in de worker en herstart
+   beide containers.
 
 ### TrueNAS SCALE { #truenas-scale }
 
@@ -65,9 +147,12 @@ verouderd is, importeer het bestand dan opnieuw.
 
 Het pakket staat klaar in
 https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpilot
-maar nog niet in de Runtipi-app store. Wil je het nu gebruiken, voeg het dan toe aan een eigen app
-store die jij beheert, volgens de documentatie van Runtipi:
-https://runtipi.io/docs/guides/create-your-own-app-store
+maar nog niet in de Runtipi-app store. Wil je het nu gebruiken, voeg dan de GeiserX-app
+store toe in Runtipi, onder **Settings**, **App stores**:
+https://github.com/GeiserX/runtipi-appstore
+
+De CashPilot-app daarin installeert dezelfde socket-proxy. Hij behoudt de dienstnamen
+en gegevensmappen van zijn oudere versies, dus een update vervangt ze ter plekke.
 
 ## Niet aangeboden { #not-offered }
 

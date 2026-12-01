@@ -1,5 +1,5 @@
 ---
-source_hash: 93ea028380c9
+source_hash: 0b2eaf2a3227
 ---
 # 시작하기 { #getting-started }
 
@@ -52,7 +52,7 @@ docker compose up -d
 | **cashpilot-migrate** | 없음 | 한 번 실행되고 종료됩니다. 이전 릴리스가 만든 데이터를 소켓 프록시가 허용하는 볼륨으로 옮기며, 새 설치에서는 할 일이 없습니다 |
 | **cashpilot-ui** | 8080 | 웹 대시보드, 수익 수집, 서비스 카탈로그 |
 | **cashpilot-worker** | 8081 | 서비스 컨테이너를 배포하고 모니터링하는 Docker 에이전트 |
-| **cashpilot-socket-proxy** | 없음 | Docker 소켓을 읽기 전용으로 보유하고 워커에게 필터링된 사본을 제공합니다([보안 기본값](security-defaults.md)) |
+| **cashpilot-socket-proxy** | 없음 | Docker 소켓을 보유하고 워커에게 필터링된 사본을 제공합니다([보안 기본값](security-defaults.md)) |
 
 ### 2. 대시보드 열기 { #2-open-the-dashboard }
 
@@ -324,15 +324,15 @@ Docker의 데이터 루트를 보여 줍니다. 새로 설치한 Docker Engine 2
 
 ## 지원 서비스 { #supported-services }
 
-CashPilot은 다섯 카테고리에 걸쳐 활성 또는 베타 상태인 **<!-- n:live -->52<!-- /n -->개 서비스**를 지원합니다:
+CashPilot은 다섯 카테고리에 걸쳐 활성 또는 베타 상태인 **<!-- n:live -->56<!-- /n -->개 서비스**를 지원합니다:
 
 - **대역폭 공유** (<!-- n:bandwidth -->19<!-- /n -->): 인터넷 대역폭을 공유해 패시브 인컴을 얻습니다
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): 탈중앙화 물리 인프라 네트워크
 - **GPU 컴퓨팅** (<!-- n:compute -->7<!-- /n -->): AI 및 컴퓨팅 작업에 GPU를 대여합니다
 - **스토리지** (<!-- n:storage -->2<!-- /n -->): 탈중앙화 스토리지 네트워크에 디스크 공간을 공유합니다
-- **채굴** (<!-- n:mining -->9<!-- /n -->): 채굴기를 배포하거나 지급 주소로 풀을 추적합니다([채굴](mining.md))
+- **채굴** (<!-- n:mining -->13<!-- /n -->): 채굴기를 배포하거나 지급 주소로 풀을 추적합니다([채굴](mining.md))
 
-이 중 **<!-- n:docker -->23<!-- /n -->개**는 Docker로 자동 배포하고 관리할 수 있습니다. 카탈로그는 나머지 <!-- n:tracked -->29<!-- /n -->개(<!-- n:extension -->18<!-- /n -->개 브라우저 또는 데스크톱 앱, <!-- n:gpu -->7<!-- /n -->개 GPU 노드, <!-- n:mining_pools -->4<!-- /n -->개 채굴 풀)를 추적합니다. CashPilot은 수집기가 있는 경우 그 잔액을 읽습니다.
+이 중 **<!-- n:docker -->27<!-- /n -->개**는 Docker로 자동 배포하고 관리할 수 있습니다. 카탈로그는 나머지 <!-- n:tracked -->29<!-- /n -->개(<!-- n:extension -->18<!-- /n -->개 브라우저 또는 데스크톱 앱, <!-- n:gpu -->7<!-- /n -->개 GPU 노드, <!-- n:mining_pools -->4<!-- /n -->개 채굴 풀)를 추적합니다. CashPilot은 수집기가 있는 경우 그 잔액을 읽습니다.
 
 전체 카탈로그는 [서비스 가이드](guides/index.md) 섹션에서 둘러보십시오.
 

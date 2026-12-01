@@ -1,14 +1,14 @@
 ---
-source_hash: e99e2c0c80bb
+source_hash: f2944452f134
 ---
 # App-Stores { #app-stores }
 
 Du kannst CashPilot aus dem App-Store mehrerer Heimserver-Systeme installieren.
 Jeder Eintrag installiert das Dashboard (`drumsergio/cashpilot`) und den Worker
 (`drumsergio/cashpilot-worker`), der die Container der Dienste startet und stoppt.
-Nur die Pakete für CasaOS und Runtipi in diesem Repository installieren zusätzlich
+Die Unraid-Vorlagen sowie die Pakete für CasaOS und Runtipi installieren zusätzlich
 den Docker-Socket-Proxy aus `docker-compose.yml`, sodass ihr Worker
-nie den rohen Docker-Socket hält. Die Unraid-Vorlagen, die TrueNAS-App und
+nie den rohen Docker-Socket hält. Die TrueNAS-App und
 das Paket im offenen Pull Request für den CasaOS-App-Store binden den Docker-Socket
 weiterhin direkt in den Worker ein.
 
@@ -20,13 +20,95 @@ den Socket selbst hält, ist das root auf dem Host.
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-Suche im Tab Apps nach **CashPilot** und installiere beide Vorlagen:
-`cashpilot` (das Dashboard) und `cashpilot-worker`. Setze bei beiden denselben
-`CASHPILOT_API_KEY`.
+Suche im Tab Apps nach **CashPilot** und installiere drei Vorlagen:
+`cashpilot` (das Dashboard), `cashpilot-socket-proxy` und `cashpilot-worker`.
+
+Lass den Ordner **Policy** des Proxys auf seinem Standardwert,
+`/mnt/user/appdata/cashpilot-socket-proxy`. Die Befehle unten, die Übersicht der
+Vorlage und die Update-Schritte des Workers verwenden alle diesen Ordner. In einem
+anderen Ordner findet der Proxy keine Richtlinie und bietet keinen Socket an.
+
+1. Schreibe die Richtlinie des Proxys im Unraid-Terminal. Der Befehl steht in der
+   Übersicht der Vorlage `cashpilot-socket-proxy`. Er schreibt
+   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new` aus dem
+   Image des Workers und gibt den Fingerabdruck der Richtlinie aus. Schlägt der
+   Befehl fehl, hör hier auf. Wenn er erfolgreich war, verschiebe die Datei an ihren Platz.
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+2. Installiere `cashpilot-socket-proxy`. Er ist der einzige Container, der
+   `/var/run/docker.sock` einbindet, schreibgeschützt, und er hat kein Netzwerk.
+3. Installiere `cashpilot`, dann `cashpilot-worker`. Setze bei beiden denselben
+   `CASHPILOT_API_KEY` und trage den Fingerabdruck im Feld
+   **Proxy policy fingerprint** des Workers ein. Worker und Proxy teilen sich den
+   Host-Ordner `/var/run/cashpilot-docker`, in dem der Proxy den gefilterten
+   Socket anbietet.
+
+Der Worker sperrt seine Verdienst-Apps standardmäßig von deinem LAN ab (**LAN isolation** ist
+`auto`). Setze **Settings**, **Docker**, **Preserve user defined networks** auf
+**Yes**, sonst bleiben die Verdienst-Apps nach jedem Neustart außer Betrieb, bis der Worker
+sie zurückverschiebt.
+
+Eine Installation aus der Zeit vor dem Proxy lässt ihren Worker am rohen Socket, weil
+Community Applications einen installierten Container nie ändert. So stellst du sie um:
+
+1. Stoppe `cashpilot-worker`.
+2. Versieh mit Labels, was der alte Worker angelegt hat, damit der Worker es hinter
+   dem Proxy weiter verwalten kann. Das läuft einmal mit dem rohen Socket und beendet sich:
+
+   ```sh
+   docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
+     --security-opt no-new-privileges:true \
+     -v '/var/run/docker.sock:/var/run/docker.sock' \
+     -v '/mnt/user/appdata/cashpilot-migrate:/state' \
+     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+   ```
+
+   Er behält von jedem Volume, das er verschiebt, eine Kopie als `<volume>-pre-isolation`.
+   Prüfe, ob er erfolgreich war: `echo $?` direkt danach muss `0` ausgeben. Gibt es
+   etwas anderes aus, lies die Ausgabe des Befehls, behebe die Ursache und führe
+   denselben Befehl erneut aus. Jeder Schritt wird im Ordner `cashpilot-migrate`
+   festgehalten, sodass ein erneuter Lauf zu Ende bringt, was der fehlgeschlagene
+   begonnen hat. Installiere den Proxy erst, wenn der Befehl mit `0` endet.
+
+   Lies dann die letzte Zeile seiner Ausgabe. *Migration complete* bedeutet, dass der
+   Worker alles hinter dem Proxy verwalten kann. *Migration done, with N
+   thing(s) left as they were* bedeutet, dass der Befehl etwas gefunden hat, das er nicht
+   verschieben konnte, etwa ein Volume oder Netzwerk, das auch ein Container nutzt, den
+   der Worker nicht bereitgestellt hat. Die Zeilen darüber nennen jedes davon und den
+   Befehl, der es freigibt. Führe diese Befehle und die Migration erneut aus, bis die
+   letzte Zeile *Migration complete* lautet. Was du so lässt, wie es war, läuft weiter,
+   aber der Worker kann es hinter dem Proxy nicht verwalten.
+3. Installiere `cashpilot-socket-proxy` wie oben.
+4. Bearbeite `cashpilot-worker`: Entferne den Pfad **Docker Socket** und füge aus der
+   aktuellen Vorlage den Pfad **Filtered socket**, `DOCKER_HOST`, den Fingerabdruck und
+   den zusätzlichen Parameter `--label cashpilot.deployed-by=worker` hinzu. Oder
+   entferne den Container und installiere die Vorlage erneut mit demselben
+   Ordner **Data**.
 
 Die Vorlagen stammen aus https://github.com/GeiserX/docker-templates und folgen
 dem Image-Tag `latest`, sodass Nutzer von Community Applications jedes Release
-ohne Änderung an der Vorlage bekommen.
+ohne Änderung an der Vorlage bekommen. Die Richtlinie des Proxys folgt dem Tag nicht.
+Wenn die Statusseite des Workers meldet, dass die Richtlinie veraltet ist:
+
+1. Führe den Richtlinien-Befehl erneut aus. Er entfernt jeden Kandidaten aus einem
+   früheren Lauf, bevor er einen neuen schreibt. Schlägt der Befehl fehl, hör hier auf.
+2. Vergleiche die beiden Dateien und lies, was sich ändert:
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
+   ```
+
+3. Wenn du den Diff geprüft hast, führe diesen Befehl separat aus, um die neue Datei
+   an ihren Platz zu verschieben.
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+
+   Wenn das Verschieben erfolgreich war, trage den neuen Fingerabdruck im Worker ein
+   und starte beide Container neu.
 
 ### TrueNAS SCALE { #truenas-scale }
 
@@ -66,9 +148,12 @@ veraltet ist, importiere die Datei erneut.
 
 Das Paket liegt fertig in
 https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpilot
-bereit, ist aber noch nicht im Runtipi-App-Store. Um es jetzt zu nutzen, füge es einem eigenen
-App-Store hinzu, den du kontrollierst, nach der Runtipi-Dokumentation:
-https://runtipi.io/docs/guides/create-your-own-app-store
+bereit, ist aber noch nicht im Runtipi-App-Store. Um es jetzt zu nutzen, füge in Runtipi
+unter **Settings**, **App stores** den App-Store von GeiserX hinzu:
+https://github.com/GeiserX/runtipi-appstore
+
+Seine CashPilot-App installiert denselben Socket-Proxy. Sie behält die Dienstnamen
+und Datenordner ihrer älteren Versionen, sodass ein Update sie an Ort und Stelle ersetzt.
 
 ## Nicht angeboten { #not-offered }
 

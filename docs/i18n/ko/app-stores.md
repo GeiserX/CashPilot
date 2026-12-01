@@ -1,14 +1,14 @@
 ---
-source_hash: e99e2c0c80bb
+source_hash: f2944452f134
 ---
 # 앱 스토어 { #app-stores }
 
 여러 홈 서버 시스템의 앱 스토어에서 CashPilot을 설치할 수 있습니다.
 각 등록 항목은 대시보드(`drumsergio/cashpilot`)와 워커
 (`drumsergio/cashpilot-worker`)를 설치하며, 워커는 서비스 컨테이너를
-시작하고 중지합니다. 이 저장소의 CasaOS 패키지와 Runtipi 패키지만
+시작하고 중지합니다. Unraid 템플릿과 CasaOS 패키지, Runtipi 패키지는
 `docker-compose.yml`의 Docker 소켓 프록시도 함께 설치하므로, 그 워커는
-원시 Docker 소켓을 절대 보유하지 않습니다. Unraid 템플릿, TrueNAS 앱, 그리고
+원시 Docker 소켓을 절대 보유하지 않습니다. TrueNAS 앱과
 CasaOS 앱 스토어에 열려 있는 풀 리퀘스트의 패키지는 여전히 워커에 Docker
 소켓을 직접 마운트합니다.
 
@@ -20,13 +20,93 @@ CasaOS 앱 스토어에 열려 있는 풀 리퀘스트의 패키지는 여전히
 
 ### Unraid Community Applications { #unraid-community-applications }
 
-Apps 탭에서 **CashPilot**을 검색하고 두 템플릿을 모두 설치하십시오:
-`cashpilot`(대시보드)와 `cashpilot-worker`입니다. 두 템플릿에 같은
-`CASHPILOT_API_KEY`를 설정하십시오.
+Apps 탭에서 **CashPilot**을 검색하고 세 템플릿을 설치하십시오:
+`cashpilot`(대시보드), `cashpilot-socket-proxy`, `cashpilot-worker`입니다.
+
+프록시의 **Policy** 폴더는 기본값인
+`/mnt/user/appdata/cashpilot-socket-proxy`로 두십시오. 아래 명령, 템플릿의
+개요, 워커의 업데이트 단계는 모두 그 폴더를 사용합니다. 다른 폴더에서는
+프록시가 정책을 찾지 못해 소켓을 제공하지 않습니다.
+
+1. Unraid 터미널에서 프록시의 정책을 작성하십시오. 명령은
+   `cashpilot-socket-proxy` 템플릿의 개요에 있습니다. 이 명령은 워커 이미지로부터
+   `/mnt/user/appdata/cashpilot-socket-proxy/sockguard.yaml.new`를 작성하고
+   정책의 핑거프린트를 출력합니다. 명령이 실패하면 여기서
+   멈추십시오. 성공한 후에 파일을 제자리로 옮기십시오.
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+2. `cashpilot-socket-proxy`를 설치하십시오. 이 컨테이너는
+   `/var/run/docker.sock`을 읽기 전용으로 마운트하는 유일한 컨테이너이며, 네트워크가 없습니다.
+3. `cashpilot`을 설치한 다음 `cashpilot-worker`를 설치하십시오. 두 컨테이너에 같은
+   `CASHPILOT_API_KEY`를 설정하고, 워커의
+   **Proxy policy fingerprint**에 핑거프린트를 넣으십시오. 워커와 프록시는 호스트
+   폴더 `/var/run/cashpilot-docker`를 공유하며, 프록시는 이곳에서 필터링된
+   소켓을 제공합니다.
+
+워커는 기본적으로 수익 앱을 LAN으로부터 차단벽으로 격리합니다(**LAN isolation**이
+`auto`). **Settings**, **Docker**, **Preserve user defined networks**를
+**Yes**로 설정하십시오. 그렇지 않으면 재부팅할 때마다 워커가 수익 앱을 다시 옮길 때까지
+수익 앱이 중단된 상태로 남습니다.
+
+프록시 도입 이전의 설치는 워커가 계속 원시 소켓을 사용합니다.
+Community Applications는 설치된 컨테이너를 절대 변경하지 않기 때문입니다. 옮기려면:
+
+1. `cashpilot-worker`를 중지하십시오.
+2. 이전 워커가 만든 것에 레이블을 붙여, 워커가 프록시 뒤에서도 계속 관리할 수
+   있게 하십시오. 이 명령은 원시 소켓으로 한 번 실행되고 종료됩니다:
+
+   ```sh
+   docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
+     --security-opt no-new-privileges:true \
+     -v '/var/run/docker.sock:/var/run/docker.sock' \
+     -v '/mnt/user/appdata/cashpilot-migrate:/state' \
+     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+   ```
+
+   이 명령은 옮기는 각 볼륨의 사본을 `<volume>-pre-isolation`으로 보관합니다.
+   성공했는지 확인하십시오: 바로 다음에 실행한 `echo $?`가 `0`을 출력해야 합니다. 다른 값을
+   출력하면 명령의 출력을 읽고 원인을 고친 다음 같은 명령을 다시
+   실행하십시오. 각 단계는 `cashpilot-migrate`
+   폴더에 기록되므로, 다시 실행하면 실패한 실행이 시작한 작업을 마무리합니다. 명령이
+   `0`으로 종료될 때까지 프록시를 설치하지 마십시오.
+
+   그런 다음 출력의 마지막 줄을 읽으십시오. *Migration complete*는
+   워커가 프록시 뒤에서 모든 것을 관리할 수 있다는 뜻입니다. *Migration done, with N
+   thing(s) left as they were*는 명령이 옮길 수 없는 것을 발견했다는 뜻입니다.
+   예를 들어 워커가 배포하지 않은 컨테이너도 함께 사용하는 볼륨이나 네트워크가 그렇습니다.
+   그 위의 줄들이 각 항목과 그것을 해제하는 명령을 알려 줍니다. 마지막 줄이
+   *Migration complete*가 될 때까지 그 명령들과 마이그레이션을 다시 실행하십시오.
+   그대로 둔 항목은 계속 작동하지만, 워커가 프록시 뒤에서 관리할 수는 없습니다.
+3. 위와 같이 `cashpilot-socket-proxy`를 설치하십시오.
+4. `cashpilot-worker`를 편집하십시오: **Docker Socket** 경로를 제거하고, 현재
+   템플릿에서 **Filtered socket** 경로, `DOCKER_HOST`, 핑거프린트,
+   `--label cashpilot.deployed-by=worker` 추가 매개변수를 추가하십시오. 또는
+   컨테이너를 제거하고 같은 **Data** 폴더로 템플릿을 다시 설치하십시오.
 
 템플릿은 https://github.com/GeiserX/docker-templates 에서 제공되며
 `latest` 이미지 태그를 따르므로, Community Applications 사용자는 템플릿을
-바꾸지 않아도 각 릴리스를 받습니다.
+바꾸지 않아도 각 릴리스를 받습니다. 프록시의 정책은 태그를 따르지 않습니다.
+워커의 상태 페이지에 정책이 오래되었다고 표시되면:
+
+1. 정책 명령을 다시 실행하십시오. 이 명령은 새 후보를 작성하기 전에 이전 실행에서
+   남은 후보를 모두 제거합니다. 명령이 실패하면 여기서 멈추십시오.
+2. 두 파일을 비교하고 무엇이 바뀌는지 읽으십시오:
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && diff 'sockguard.yaml' 'sockguard.yaml.new'
+   ```
+
+3. diff를 검토한 후, 이 명령을 따로 실행하여 새 파일을
+   제자리로 옮기십시오.
+
+   ```sh
+   cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
+   ```
+
+   이동이 성공하면 워커에 새 핑거프린트를 넣고 두 컨테이너를 모두
+   재시작하십시오.
 
 ### TrueNAS SCALE { #truenas-scale }
 
@@ -65,9 +145,12 @@ https://github.com/GeiserX/CashPilot/releases 의 최신 릴리스로 설정하�
 
 패키지는
 https://github.com/GeiserX/CashPilot/tree/main/contrib/app-stores/runtipi/cashpilot
-에 준비되어 있지만 아직 Runtipi 앱 스토어에는 없습니다. 지금 사용하려면 Runtipi 문서에
-따라 직접 관리하는 사용자 지정 앱 스토어에 추가하십시오:
-https://runtipi.io/docs/guides/create-your-own-app-store
+에 준비되어 있지만 아직 Runtipi 앱 스토어에는 없습니다. 지금 사용하려면 Runtipi의
+**Settings**, **App stores**에서 GeiserX 앱 스토어를 추가하십시오:
+https://github.com/GeiserX/runtipi-appstore
+
+그 스토어의 CashPilot 앱은 같은 소켓 프록시를 설치합니다. 이전 버전의 서비스 이름과
+데이터 폴더를 유지하므로, 업데이트하면 이들을 그 자리에서 교체합니다.
 
 ## 제공하지 않음 { #not-offered }
 

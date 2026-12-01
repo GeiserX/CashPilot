@@ -1,11 +1,19 @@
 ---
-source_hash: 778b8be0db67
+source_hash: cf77aa2d2ca9
 ---
 # 用于报税的收入导出 { #income-export-for-taxes }
 
-打开 **Payouts** (付款)，找到 **Income for taxes** (用于报税的收入)，然后选择日期范围和货币。**This year** (今年) 截至今天，**Last year** (去年) 涵盖上一个日历年。把日期留空，即可导出截至今天的全部可用历史。CashPilot 使用 UTC 日期，并包含范围的两端。
+打开 **Payouts** (付款)，找到 **Income for taxes** (用于报税的收入)，然后选择日期范围、货币和格式。**This year** (今年) 截至今天，**Last year** (去年) 涵盖上一个日历年。把日期留空，即可导出截至今天的全部可用历史。CashPilot 使用 UTC 日期，并包含范围的两端。
 
-CashPilot 会在记录收益读数 400 天后删除它们。CSV 使用剩下的历史，所以过去某一年可能只包含其已赚取或应计收入的一部分。
+**Format** (格式) 有三个选项：
+
+- **CashPilot CSV (all rows)** (CashPilot CSV（所有行）)。所有 earned、accrued 和 payout 行，包含下面列出的列。
+- **Koinly universal: payouts (cash basis)** (Koinly 通用：付款（收付实现制）)。Koinly 可以直接导入的文件。每笔已确认的付款占一行。参见 [Koinly 文件](#koinly-file)。
+- **Koinly universal: earnings (accrual basis)** (Koinly 通用：收益（权责发生制）)。同样的 Koinly 格式，已赚取和应计收入按已结束的 UTC 月份汇总。
+
+此导出不是税务建议。它记录的是 CashPilot 所看到的内容。你申报所在地的税务规则决定你必须申报什么以及何时申报。
+
+CashPilot 会在记录收益读数 400 天后删除它们。它会保留每个服务更早读数中的最后一条，以便计算下一次增加额。CSV 使用剩下的历史，所以过去某一年可能只包含其已赚取或应计收入的一部分。
 
 ## 年度提醒 { #the-yearly-reminder }
 
@@ -53,6 +61,52 @@ Frankfurter 为导出列出了以下货币。[支持的货币](https://api.frank
 
 如果你的货币不在该列表中，或者 Frankfurter 不可用，请选择 USD。
 
+## Koinly 文件 { #koinly-file }
+
+两种 Koinly 格式都使用 Koinly 的 Universal 模板。Koinly 按名称读取各列。[Koinly Universal 模板](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
+
+```csv
+Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
+```
+
+示例中的金额是虚构的。
+
+| 列 | CashPilot 写入的内容 |
+|---|---|
+| Date | UTC 时间，格式为 YYYY-MM-DD HH:mm:ss。付款保留其记录的时间。你手动输入的付款显示为 12:00:00。每月收益行使用该月最后一天的 00:00:00。 |
+| Sent Amount, Sent Currency | 留空。收入是一笔存入，所以只填写 Received 一侧。 |
+| Received Amount, Received Currency | 金额，以及 CashPilot 记录的币种。 |
+| Fee Amount, Fee Currency | 留空。CashPilot 不记录手续费。 |
+| Net Worth Amount, Net Worth Currency | 以你所选货币计的价值。如果缺少该汇率，价值以 USD 计。当该币种没有价格时，两者都留空，Koinly 随后会使用它自己的价格。只有当月度行中的每条读数都有以同一货币计的价值时，该行才有价值。 |
+| Tag | 挖矿服务为 mining，DePIN 服务为 reward，带宽、存储和算力服务为 other income。Koinly 把这三种都计为收入。 |
+| Description | CashPilot、服务 ID，以及付款方式或该行涵盖的月份（从第一天到最后一天）。 |
+| TxHash | 留空。CashPilot 不记录交易哈希。 |
+
+Koinly 按一个纳税年度内的交易数量为税务报告定价：最多 100、1,000、3,000 或 10,000 笔。[Koinly 税务方案](https://support.koinly.io/en/articles/9856841-tax-plans) 每个服务大约每天产生一条收益读数，所以如果每条读数占一行，10 个服务一年约有 3,650 行。因此，权责发生制文件为每个月、服务、币种和类型各生成一行：10 个服务一年约 120 行。每条读数先按其当天的价值计价，然后 CashPilot 再把它加到该月。因此，当每条读数都有价值时，该月的总价值与 CashPilot CSV 中的相同。代价是日期：Koinly 看到的是这些币在该月最后一天到账。如果你必须按每笔收款各自的日期申报，请使用 CashPilot CSV。
+
+权责发生制文件只包含完整、已结束的 UTC 月份，所以月度行在你导入后通常保持不变：
+
+- 范围会对齐到月份边界。开始日期向前移到当月 1 日，结束日期向后移到当月最后一天。
+- 当前月份在结束之前不会包含在内，因为今天的读数仍会变化。月份结束后再导出一次即可加入。
+- 如果 400 天删除可能删掉某个月的某条读数，该月也不会包含在内。**Income for taxes** (用于报税的收入) 会在你下载之前显示文件包含哪些月份。
+- 之后的导出会重复每行的日期、币种和金额，所以 Koinly 会把它当作重复项跳过。[Koinly 重复检测](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) 当 CashPilot 补填缺失的价格时，空的 Net Worth 之后可能会有值。Koinly 保留你最先导入的那一行。
+- 已结束的月份仍可能变化。当你配对 CashPilot Desktop 时，它会发送更早的读数，而且 CashPilot 之后可能补填缺失的价格。在你配对客户端之后，或当某个月的总额与 Koinly 不一致时，先下载新的导出，并确认它仍然包含该月（超出保留期的较早月份不会包含在内）。然后在导入新文件之前，在 Koinly 中永久删除该月的 CashPilot 行。普通删除只会把一行划掉。Koinly 随后会把新文件中相同的行当作重复项跳过，这部分收入就会缺失。[Koinly：删除和永久删除交易](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+
+如果范围内没有已结束的月份，CashPilot 会拒绝导出并说明原因。
+
+收付实现制文件为每笔已确认的付款生成一行。付款通常远少于读数，所以收付实现制能让交易数量保持最低。如果你的申报允许，请使用它。
+
+如果你删除了一笔已经导入的付款，然后又重新添加，只要它的日期、时间、币种和金额都没有变化，就在 Koinly 中保留或恢复原来的行。只有当替换项的时间或价值不同时才删除旧行，这样 Koinly 既不会同时保留两者，也不会把相同的替换项当作重复项跳过。
+
+每个 Koinly 文件只包含一种基础，所以一次导入不会把同一笔钱计算两次。不要把两个文件都导入同一个 Koinly 账户。如果 Koinly 已经在同步接收某笔付款的钱包，就跳过该服务的收付实现制文件：Koinly 已经有这笔存入。改为在 Koinly 中为这笔存入加标签。
+
+Koinly 可能会拒绝给法币存入加标签，例如付款到 PayPal 的 USD。这时它不会把该行计为收入。请检查 Koinly 的收入报告，如果 Koinly 漏掉了法币收入，请从 CashPilot CSV 中获取。
+
+把该文件作为自定义 CSV 文件导入 Koinly 钱包。还没有 Koinly 账户？你可以通过 CashPilot 的[推荐链接](https://koinly.io/?via=FFF185D5)注册（不会让你多花任何钱；Koinly 会就付费方案向本项目支付佣金），或直接前往 [koinly.io](https://koinly.io)。
+
 ## 导入到其他工具 { #import-into-another-tool }
 
 导入之前，请把 CSV 转换为该工具的格式。先选出适用于你的会计基础的行。对于工具已经在同步的钱包，跳过 payout 行。
@@ -69,7 +123,7 @@ Type,Location,Currency,Amount,Fee,Fee Currency,Description,Timestamp
 
 ### Koinly { #koinly }
 
-使用 Universal 模板的必填列。
+在 **Format** (格式) 中选择一种 Koinly 格式。参见 [Koinly 文件](#koinly-file)。如果要改为手动映射 CashPilot CSV，请使用 Universal 模板的必填列。
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
@@ -77,7 +131,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 把 Date 格式化为 UTC 的 YYYY-MM-DD HH:mm:ss。用 amount 填 Received Amount，用 coin 填 Received Currency。两个 Sent 字段都留空。对于已知的值，把 local_value 和 local_currency 映射到可选的 Net Worth Amount 和 Net Worth Currency。在合适的情况下，用 Tag 列标注 mining 或 reward。Description 和 TxHash 是可选的。[Koinly Universal 模板](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-还没有 Koinly 账户？你可以在这里注册：https://koinly.io/?via=FFF185D5 。这是一个推荐链接，不会让你多花任何钱。
+还没有 Koinly 账户？你可以通过 CashPilot 的[推荐链接](https://koinly.io/?via=FFF185D5)注册（不会让你多花任何钱；Koinly 会就付费方案向本项目支付佣金），或直接前往 [koinly.io](https://koinly.io)。
 
 ### CoinTracking { #cointracking }
 

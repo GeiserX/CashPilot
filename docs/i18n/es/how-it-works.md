@@ -1,5 +1,5 @@
 ---
-source_hash: f23c9433baba
+source_hash: 658d0230d184
 ---
 # Cómo funciona { #how-it-works }
 
@@ -17,7 +17,7 @@ CashPilot usa una arquitectura dividida en **UI + worker**. La UI nunca toca Doc
 ## Principios de diseño { #design-principles }
 
 1. **Separación de responsabilidades.** La UI se encarga del panel, la recolección de ganancias, la programación y la autenticación de usuarios. Los workers se encargan del ciclo de vida de los contenedores de Docker y del informe del estado de salud. Nunca se solapan.
-2. **Los workers necesitan Docker, a través del proxy del socket.** Un worker sin acceso a Docker no sirve para nada. Con los archivos compose que se distribuyen nunca recibe el socket directo: llega a Docker a través de `cashpilot-socket-proxy`. Las fichas de Unraid y TrueNAS siguen montando el socket directo ([tiendas de apps](app-stores.md)). Si no necesitas gestionar Docker, ejecuta solo la UI para seguir tus ganancias.
+2. **Los workers necesitan Docker, a través del proxy del socket.** Un worker sin acceso a Docker no sirve para nada. Con los archivos compose que se distribuyen nunca recibe el socket directo: llega a Docker a través de `cashpilot-socket-proxy`. Las plantillas de Unraid ejecutan el mismo proxy. La ficha de TrueNAS sigue montando el socket directo ([tiendas de apps](app-stores.md)). Si no necesitas gestionar Docker, ejecuta solo la UI para seguir tus ganancias.
 3. **Una única fuente de verdad.** La instancia de la UI es la única que recoge ganancias, guarda el historial y sirve el panel. Los workers nunca recogen ganancias.
 4. **Las ganancias nunca se duplican.** Como solo recoge la UI, no hay riesgo de contar dos veces la misma cuenta.
 5. **Los workers son satélites sin estado.** Un worker sabe qué contenedores mantener en marcha y la URL de la UI a la que informar. Solo guarda en archivos locales su propio id y su clave de flota (`.worker_id`, `.worker_key`; sin base de datos ni datos de ganancias).

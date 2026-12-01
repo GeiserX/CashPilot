@@ -1,5 +1,5 @@
 ---
-source_hash: f23c9433baba
+source_hash: 658d0230d184
 ---
 # Paano ito gumagana { #how-it-works }
 
@@ -17,7 +17,7 @@ Gumagamit ang CashPilot ng hinating arkitekturang **UI + Worker**. Hindi kailanm
 ## Mga prinsipyo ng disenyo { #design-principles }
 
 1. **Paghihiwalay ng mga gawain.** Hawak ng UI ang: dashboard, pagkolekta ng kita, pag-iskedyul, user auth. Hawak ng mga worker ang: lifecycle ng Docker container, pag-uulat ng kalusugan. Hindi sila kailanman nagsasapawan.
-2. **Kailangan ng mga worker ang Docker, sa pamamagitan ng socket proxy.** Walang silbi ang worker na walang access sa Docker. Sa mga kasamang compose file, hindi nito kailanman nakukuha ang hilaw na socket: naaabot nito ang Docker sa pamamagitan ng `cashpilot-socket-proxy`. Ang mga listing ng Unraid at TrueNAS ay nagma-mount pa rin ng hilaw na socket ([mga app store](app-stores.md)). Kung hindi mo kailangan ang pamamahala ng Docker, patakbuhin na lang ang UI nang mag-isa para subaybayan ang kita.
+2. **Kailangan ng mga worker ang Docker, sa pamamagitan ng socket proxy.** Walang silbi ang worker na walang access sa Docker. Sa mga kasamang compose file, hindi nito kailanman nakukuha ang hilaw na socket: naaabot nito ang Docker sa pamamagitan ng `cashpilot-socket-proxy`. Pinapatakbo rin ng mga template ng Unraid ang parehong proxy. Ang listing ng TrueNAS ay nagma-mount pa rin ng hilaw na socket ([mga app store](app-stores.md)). Kung hindi mo kailangan ang pamamahala ng Docker, patakbuhin na lang ang UI nang mag-isa para subaybayan ang kita.
 3. **Iisang pinagmumulan ng katotohanan.** Ang instance ng UI lang ang nagkokolekta ng kita, nag-iimbak ng makasaysayang data, at naghahatid ng dashboard. Hindi kailanman nagkokolekta ng kita ang mga worker.
 4. **Hindi kailanman nadodoble ang kita.** Dahil ang UI lang ang nagkokolekta, walang panganib na mabilang nang dalawang beses ang iisang account.
 5. **Mga stateless na satellite ang mga worker.** Alam ng worker kung aling mga container ang panatilihing tumatakbo at ang URL ng UI na pag-uulatan. Ang sarili lang nitong id at fleet key ang sine-save nito sa mga lokal na file (`.worker_id`, `.worker_key`; walang database, walang data ng kita).

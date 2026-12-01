@@ -1,5 +1,5 @@
 ---
-source_hash: f23c9433baba
+source_hash: 658d0230d184
 ---
 # Nasıl çalışır { #how-it-works }
 
@@ -17,7 +17,7 @@ CashPilot, ayrık bir **arayüz + worker** mimarisi kullanır. Arayüz Docker'a 
 ## Tasarım ilkeleri { #design-principles }
 
 1. **Sorumlulukların ayrılması.** Arayüzün işi: pano, kazanç toplama, zamanlama, kullanıcı kimlik doğrulaması. Worker'ların işi: Docker konteyner yaşam döngüsü, sağlık bildirimi. Bu işler hiçbir zaman çakışmaz.
-2. **Worker'ların soket proxy'si üzerinden Docker'a ihtiyacı vardır.** Docker erişimi olmayan bir worker işe yaramaz. Birlikte gelen compose dosyalarıyla worker ham soketi hiçbir zaman almaz: Docker'a `cashpilot-socket-proxy` üzerinden ulaşır. Unraid ve TrueNAS listeleri ham soketi hâlâ bağlar ([uygulama mağazaları](app-stores.md)). Docker yönetimine ihtiyacınız yoksa kazançları izlemek için yalnızca arayüzü çalıştırın.
+2. **Worker'ların soket proxy'si üzerinden Docker'a ihtiyacı vardır.** Docker erişimi olmayan bir worker işe yaramaz. Birlikte gelen compose dosyalarıyla worker ham soketi hiçbir zaman almaz: Docker'a `cashpilot-socket-proxy` üzerinden ulaşır. Unraid şablonları da aynı proxy'yi çalıştırır. TrueNAS listesi ise ham soketi hâlâ bağlar ([uygulama mağazaları](app-stores.md)). Docker yönetimine ihtiyacınız yoksa kazançları izlemek için yalnızca arayüzü çalıştırın.
 3. **Tek doğruluk kaynağı.** Kazançları toplayan, geçmiş verileri saklayan ve panoyu sunan tek şey arayüz örneğidir. Worker'lar hiçbir zaman kazanç toplamaz.
 4. **Kazançlar asla iki kez sayılmaz.** Yalnızca arayüz topladığı için aynı hesabın iki kez sayılma riski yoktur.
 5. **Worker'lar durumsuz uydulardır.** Bir worker hangi konteynerleri çalışır tutacağını ve rapor vereceği arayüzün URL'sini bilir. Yerel dosyalarda yalnızca kendi ID'sini ve filo anahtarını saklar (`.worker_id`, `.worker_key`; veritabanı yok, kazanç verisi yok).

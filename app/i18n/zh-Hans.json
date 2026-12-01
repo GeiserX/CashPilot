@@ -1168,8 +1168,8 @@
     "source": "b19fecc0cc7d"
   },
   "api.income_format_unknown": {
-    "text": "format must be one of {formats}.",
-    "source": "000000000000"
+    "text": "format 必须是 {formats} 之一。",
+    "source": "8f99baff307c"
   },
   "api.instance_must_between_1": {
     "text": "instance 必须在 1 到 {max_instances} 之间",
@@ -1236,8 +1236,8 @@
     "source": "fe807e9dfb4a"
   },
   "api.koinly_no_finished_month": {
-    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and a month is left out if the {days}-day deletion can remove one of its readings.",
-    "source": "000000000000"
+    "text": "此范围内没有可写入文件的完整且已结束的 UTC 月份。当前月份在结束前不会包含在内；如果 {days} 天删除可能移除某个月份的某条读数，该月份也不会包含在内。",
+    "source": "b825e2c32bf1"
   },
   "api.language_must_auto_one": {
     "text": "language 必须是 auto 或以下之一：{i18n}",
@@ -2672,32 +2672,32 @@
     "source": "34f1adf3b89b"
   },
   "app.credh.about_days": {
-    "text": "about {n, plural, one {# day} other {# days}}",
-    "source": "000000000000"
+    "text": "约 {n, plural, other {# 天}}",
+    "source": "834325a8acd3"
   },
   "app.credh.about_hours": {
-    "text": "about {n, plural, one {# hour} other {# hours}}",
-    "source": "000000000000"
+    "text": "约 {n, plural, other {# 小时}}",
+    "source": "8cfbf3c33dcb"
   },
   "app.credh.col.action": {
-    "text": "Action",
-    "source": "000000000000"
+    "text": "操作",
+    "source": "64cff1319d2f"
   },
   "app.credh.col.age": {
-    "text": "Age",
-    "source": "000000000000"
+    "text": "已存在时长",
+    "source": "39b7370f30a3"
   },
   "app.credh.col.lasts": {
-    "text": "Expected to last",
-    "source": "000000000000"
+    "text": "预计有效期",
+    "source": "1838cb7911bc"
   },
   "app.credh.col.login": {
-    "text": "Login",
-    "source": "000000000000"
+    "text": "登录信息",
+    "source": "9d6322c1f4d9"
   },
   "app.credh.col.status": {
-    "text": "Status",
-    "source": "000000000000"
+    "text": "状态",
+    "source": "920e413c7d41"
   },
   "app.credh.days_old": {
     "text": "已存在 {n, plural, other {# 天}}",
@@ -2708,8 +2708,8 @@
     "source": "942118e2bcb3"
   },
   "app.credh.expires_on": {
-    "text": "expires {date}",
-    "source": "000000000000"
+    "text": "{date} 过期",
+    "source": "60c4f38a0460"
   },
   "app.credh.expiring_soon": {
     "text": "即将过期",
@@ -2732,8 +2732,8 @@
     "source": "d0729c229ac7"
   },
   "app.credh.not_known": {
-    "text": "not known",
-    "source": "000000000000"
+    "text": "未知",
+    "source": "b99520f7c4ef"
   },
   "app.credh.update": {
     "text": "更新",
@@ -3144,16 +3144,16 @@
     "source": "3c1fcb4ce9fc"
   },
   "app.env.col.setting": {
-    "text": "Setting",
-    "source": "000000000000"
+    "text": "设置",
+    "source": "818cd8d91aea"
   },
   "app.env.col.source": {
-    "text": "Source",
-    "source": "000000000000"
+    "text": "来源",
+    "source": "0e570ca6fabe"
   },
   "app.env.col.value": {
-    "text": "Value",
-    "source": "000000000000"
+    "text": "值",
+    "source": "8e37953d23da"
   },
   "app.env.default": {
     "text": "默认",
@@ -3188,8 +3188,8 @@
     "source": "f158004af1b0"
   },
   "app.env.only_unlocked": {
-    "text": "Only settings that are not locked appear here.",
-    "source": "000000000000"
+    "text": "这里只显示未锁定的设置。",
+    "source": "8e6060603a6e"
   },
   "app.env.read_only": {
     "text": "只读",
@@ -3216,192 +3216,192 @@
     "source": "4f1d4676b438"
   },
   "app.env.stores_only": {
-    "text": "Stores the value only. It does not take effect.",
-    "source": "000000000000"
+    "text": "仅保存该值，不会生效。",
+    "source": "7702360ea085"
   },
   "app.error": {
     "text": "错误：{error}",
     "source": "51ac2e272de0"
   },
   "app.es.chip": {
-    "text": "{n} of {total} protected",
-    "source": "000000000000"
+    "text": "{n}/{total} 已受保护",
+    "source": "2e6dc95b274b"
   },
   "app.es.chip_none": {
-    "text": "No earners to protect",
-    "source": "000000000000"
+    "text": "没有需要保护的收益应用",
+    "source": "ad603256cbe6"
   },
   "app.es.chip_unknown": {
-    "text": "{n, plural, one {# box not counted} other {# boxes not counted}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {# 台机器未计入}}",
+    "source": "90e01054e8ba"
   },
   "app.es.col.box": {
-    "text": "Box",
-    "source": "000000000000"
+    "text": "机器",
+    "source": "512fd3c6042c"
   },
   "app.es.col.in_config": {
-    "text": "In container settings",
-    "source": "000000000000"
+    "text": "在容器设置中",
+    "source": "9d3d870589a4"
   },
   "app.es.col.in_file": {
-    "text": "In a file",
-    "source": "000000000000"
+    "text": "在文件中",
+    "source": "6926f9aaecea"
   },
   "app.es.col.mode": {
-    "text": "Passwords go in",
-    "source": "000000000000"
+    "text": "密码存放位置",
+    "source": "b152c238acd8"
   },
   "app.es.col.what": {
-    "text": "What to do",
-    "source": "000000000000"
+    "text": "要做什么",
+    "source": "f47f1edc44ed"
   },
   "app.es.do.desktop": {
-    "text": "Update CashPilot Desktop",
-    "source": "000000000000"
+    "text": "更新 CashPilot Desktop",
+    "source": "8cd91e4b89f6"
   },
   "app.es.do.desktop_env": {
-    "text": "Start CashPilot Desktop with the environment variable CASHPILOT_EARNER_SECRETS=file, then redeploy each earner",
-    "source": "000000000000"
+    "text": "使用环境变量 CASHPILOT_EARNER_SECRETS=file 启动 CashPilot Desktop，然后重新部署每个收益应用",
+    "source": "38927a7dedc3"
   },
   "app.es.do.desktop_redeploy": {
-    "text": "{n, plural, one {Redeploy # earner in CashPilot Desktop} other {Redeploy # earners in CashPilot Desktop}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {在 CashPilot Desktop 中重新部署 # 个收益应用}}",
+    "source": "cac6622b3c7c"
   },
   "app.es.do.file_on": {
-    "text": "File mode is on",
-    "source": "000000000000"
+    "text": "文件模式已开启",
+    "source": "820735d71440"
   },
   "app.es.do.image": {
-    "text": "Use the standard worker image",
-    "source": "000000000000"
+    "text": "使用标准工作节点镜像",
+    "source": "238e451550d2"
   },
   "app.es.do.nothing": {
-    "text": "Nothing to do",
-    "source": "000000000000"
+    "text": "无需操作",
+    "source": "a288a348be3e"
   },
   "app.es.do.phone": {
-    "text": "Nothing to do: a phone runs no containers",
-    "source": "000000000000"
+    "text": "无需操作：手机不运行容器",
+    "source": "46197176551e"
   },
   "app.es.do.redeploy": {
-    "text": "{n, plural, one {Redeploy # earner} other {Redeploy # earners}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {重新部署 # 个收益应用}}",
+    "source": "a74a923fde6d"
   },
   "app.es.do.turn_on": {
-    "text": "Turn on file mode",
-    "source": "000000000000"
+    "text": "开启文件模式",
+    "source": "3edc35e27aae"
   },
   "app.es.do.update_worker": {
-    "text": "Update the worker first",
-    "source": "000000000000"
+    "text": "请先更新工作节点",
+    "source": "f20fee752c02"
   },
   "app.es.done": {
-    "text": "Done",
-    "source": "000000000000"
+    "text": "完成",
+    "source": "11a6767d5674"
   },
   "app.es.go_updates": {
-    "text": "Go to updates",
-    "source": "000000000000"
+    "text": "前往更新",
+    "source": "dcf868df47bf"
   },
   "app.es.hide_steps": {
-    "text": "Hide steps",
-    "source": "000000000000"
+    "text": "隐藏步骤",
+    "source": "83ee69ff35cf"
   },
   "app.es.kind.android": {
-    "text": "Android phone",
-    "source": "000000000000"
+    "text": "Android 手机",
+    "source": "fae4ea529229"
   },
   "app.es.kind.desktop": {
     "text": "Desktop",
-    "source": "000000000000"
+    "source": "9bd88f2485ac"
   },
   "app.es.kind.docker": {
-    "text": "Docker server",
-    "source": "000000000000"
+    "text": "Docker 服务器",
+    "source": "6599e0f8d347"
   },
   "app.es.left": {
-    "text": "{n, plural, one {# earner left} other {# earners left}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {还剩 # 个收益应用}}",
+    "source": "aba6b6b3da25"
   },
   "app.es.legend_config": {
-    "text": "In container settings: {n}",
-    "source": "000000000000"
+    "text": "在容器设置中：{n}",
+    "source": "7bbd17216152"
   },
   "app.es.legend_file": {
-    "text": "In a file: {n}",
-    "source": "000000000000"
+    "text": "在文件中：{n}",
+    "source": "70fe0f21ddd7"
   },
   "app.es.legend_none": {
-    "text": "Not reported: {n, plural, one {# box} other {# boxes}}",
-    "source": "000000000000"
+    "text": "未报告：{n, plural, other {# 台机器}}",
+    "source": "5d55ea838d9a"
   },
   "app.es.load_failed": {
-    "text": "Could not load where each box keeps earner credentials: {error}",
-    "source": "000000000000"
+    "text": "无法加载每台机器存放收益应用凭据的位置：{error}",
+    "source": "0564c80f289a"
   },
   "app.es.meter_aria": {
-    "text": "{file} earners in a file, {config} in container settings",
-    "source": "000000000000"
+    "text": "{file} 个收益应用在文件中，{config} 个在容器设置中",
+    "source": "c8811ea0c1d6"
   },
   "app.es.meter_of": {
-    "text": "of {total, plural, one {# earner} other {# earners}} protected",
-    "source": "000000000000"
+    "text": "/ {total, plural, other {# 个收益应用}}已受保护",
+    "source": "2510deb4f328"
   },
   "app.es.mode.env": {
-    "text": "Container settings",
-    "source": "000000000000"
+    "text": "容器设置",
+    "source": "4175b5a497f5"
   },
   "app.es.mode.file": {
-    "text": "A file",
-    "source": "000000000000"
+    "text": "文件",
+    "source": "c7d9388ac796"
   },
   "app.es.mode.old": {
-    "text": "Too old to say",
-    "source": "000000000000"
+    "text": "版本过旧，无法判断",
+    "source": "57c8eec751b8"
   },
   "app.es.mode.phone": {
-    "text": "No containers",
-    "source": "000000000000"
+    "text": "无容器",
+    "source": "6c40cb63422b"
   },
   "app.es.mode.unavailable": {
-    "text": "Cannot use a file",
-    "source": "000000000000"
+    "text": "无法使用文件",
+    "source": "f48e855269fa"
   },
   "app.es.not_reported": {
-    "text": "not reported",
-    "source": "000000000000"
+    "text": "未报告",
+    "source": "2087cb5f8b63"
   },
   "app.es.open_dashboard": {
-    "text": "Open the dashboard",
-    "source": "000000000000"
+    "text": "打开仪表板",
+    "source": "870807eb6ceb"
   },
   "app.es.show_steps": {
-    "text": "Show steps",
-    "source": "000000000000"
+    "text": "显示步骤",
+    "source": "b3d317407b34"
   },
   "app.es.step1": {
-    "text": "Add this line to the worker's environment on {box}",
-    "source": "000000000000"
+    "text": "将此行添加到 {box} 上工作节点的环境中",
+    "source": "072a51b62a5c"
   },
   "app.es.step3": {
-    "text": "Redeploy each earner on {box}",
-    "source": "000000000000"
+    "text": "重新部署 {box} 上的每个收益应用",
+    "source": "e3fdb16fb9bc"
   },
   "app.es.step3_left": {
-    "text": "Redeploy each earner on {box}: {n} left",
-    "source": "000000000000"
+    "text": "重新部署 {box} 上的每个收益应用：还剩 {n} 个",
+    "source": "6342f02e83e5"
   },
   "app.es.step3_text": {
-    "text": "Press Redeploy on each one on the dashboard. This row counts down as you go.",
-    "source": "000000000000"
+    "text": "在仪表板上逐个点击“重新部署”。此行会随你的操作倒数。",
+    "source": "191b157cd9e7"
   },
   "app.es.steps_title": {
-    "text": "Protect the earners on {box}",
-    "source": "000000000000"
+    "text": "保护 {box} 上的收益应用",
+    "source": "650912368ca5"
   },
   "app.es.to_redeploy": {
-    "text": "{n, plural, one {# earner to redeploy after step 2} other {# earners to redeploy after step 2}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {完成第 2 步后需重新部署 # 个收益应用}}",
+    "source": "987f0a6aa92a"
   },
   "app.gpu.android": {
     "text": "Android 客户端不报告 GPU 信息",
@@ -3516,24 +3516,24 @@
     "source": "8a5c2effaf4d"
   },
   "app.ids.col.actions": {
-    "text": "Actions",
-    "source": "000000000000"
+    "text": "操作",
+    "source": "ff8059dc6752"
   },
   "app.ids.col.box": {
-    "text": "Box",
-    "source": "000000000000"
+    "text": "机器",
+    "source": "512fd3c6042c"
   },
   "app.ids.col.id": {
-    "text": "Id",
-    "source": "000000000000"
+    "text": "ID",
+    "source": "12156e921bdb"
   },
   "app.ids.col.service": {
-    "text": "Service and field",
-    "source": "000000000000"
+    "text": "服务和字段",
+    "source": "69259153a632"
   },
   "app.ids.col.state": {
-    "text": "State",
-    "source": "000000000000"
+    "text": "情况",
+    "source": "a3b50c476732"
   },
   "app.ids.copy": {
     "text": "副本",
@@ -3780,12 +3780,12 @@
     "source": "86eecaab68b8"
   },
   "app.key.remove_text": {
-    "text": "After this, CashPilot can read your credentials only with the key you keep outside the data folder. Make sure that copy is safe first.",
-    "source": "000000000000"
+    "text": "此后，CashPilot 只能使用你保存在数据文件夹之外的密钥读取你的凭据。请先确保该副本安全。",
+    "source": "53358aec8075"
   },
   "app.key.remove_title": {
-    "text": "Delete {path}?",
-    "source": "000000000000"
+    "text": "删除 {path}？",
+    "source": "a2b0d44ea3f5"
   },
   "app.key.removed": {
     "text": "数据文件夹中的副本已删除。",
@@ -3920,40 +3920,40 @@
     "source": "d47d7cb0e4f8"
   },
   "app.obl.more_for": {
-    "text": "More actions for {name}",
-    "source": "000000000000"
+    "text": "{name} 的更多操作",
+    "source": "fa2c04dbff28"
   },
   "app.obl.mute": {
-    "text": "Mute",
-    "source": "000000000000"
+    "text": "静音",
+    "source": "8dd6857baf02"
   },
   "app.obl.mute_all": {
     "text": "静音所有 {name} 提醒",
     "source": "c5ffae5513f5"
   },
   "app.obl.mute_all_short": {
-    "text": "All {name}",
-    "source": "000000000000"
+    "text": "全部 {name}",
+    "source": "d2a71dcda101"
   },
   "app.obl.mute_this": {
-    "text": "This reminder",
-    "source": "000000000000"
+    "text": "此提醒",
+    "source": "3228851930fa"
   },
   "app.obl.mute_this_long": {
-    "text": "Mute this reminder",
-    "source": "000000000000"
+    "text": "静音此提醒",
+    "source": "6bee869eb75a"
   },
   "app.obl.muted": {
     "text": "已静音。可在“待到账资金”底部取消静音。",
     "source": "327a9c487144"
   },
   "app.obl.muted_foot": {
-    "text": "Muted reminders: {list}",
-    "source": "000000000000"
+    "text": "已静音的提醒：{list}",
+    "source": "3e61b3a1c2c6"
   },
   "app.obl.new_tab": {
-    "text": "(opens in a new tab)",
-    "source": "000000000000"
+    "text": "（在新标签页中打开）",
+    "source": "1d1833565142"
   },
   "app.obl.open": {
     "text": "打开 {name}",
@@ -3972,48 +3972,48 @@
     "source": "2d9e28289fac"
   },
   "app.obl.rules.act": {
-    "text": "Rules on {host}",
-    "source": "000000000000"
+    "text": "{host} 上的规则",
+    "source": "05ca120a20d9"
   },
   "app.obl.rules.claim": {
-    "text": "Claim rules on {host}",
-    "source": "000000000000"
+    "text": "{host} 上的领取规则",
+    "source": "6465b6e47907"
   },
   "app.obl.rules.keep_active": {
-    "text": "Inactivity rules on {host}",
-    "source": "000000000000"
+    "text": "{host} 上的不活跃规则",
+    "source": "ac163c37b658"
   },
   "app.obl.rules.withdraw": {
-    "text": "Payout rules on {host}",
-    "source": "000000000000"
+    "text": "{host} 上的付款规则",
+    "source": "9df4153e39d5"
   },
   "app.obl.rules_checked": {
-    "text": "{rules}, checked {date}",
-    "source": "000000000000"
+    "text": "{rules}，检查于 {date}",
+    "source": "43e8a44d5bc9"
   },
   "app.obl.scope_short": {
-    "text": "These apply to everyone who uses this CashPilot.",
-    "source": "000000000000"
+    "text": "这些适用于使用此 CashPilot 的所有人。",
+    "source": "6fbabfb723b7"
   },
   "app.obl.snooze": {
-    "text": "Snooze",
-    "source": "000000000000"
+    "text": "推迟",
+    "source": "52102940fe58"
   },
   "app.obl.snooze_1d": {
-    "text": "1 day",
-    "source": "000000000000"
+    "text": "1 天",
+    "source": "fa665d95d29e"
   },
   "app.obl.snooze_1d_long": {
-    "text": "Snooze 1 day",
-    "source": "000000000000"
+    "text": "推迟 1 天",
+    "source": "cc809f0604c8"
   },
   "app.obl.snooze_7d": {
-    "text": "1 week",
-    "source": "000000000000"
+    "text": "1 周",
+    "source": "c8cc522340b9"
   },
   "app.obl.snooze_7d_long": {
-    "text": "Snooze 1 week",
-    "source": "000000000000"
+    "text": "推迟 1 周",
+    "source": "e9c68ba901dd"
   },
   "app.obl.snooze_day": {
     "text": "推迟一天",
@@ -4068,12 +4068,12 @@
     "source": "5b5e265f46a1"
   },
   "app.obl.too_close": {
-    "text": "Too close to snooze",
-    "source": "000000000000"
+    "text": "时间太近，无法推迟",
+    "source": "7c1af63990fc"
   },
   "app.obl.too_late": {
-    "text": "Too late to snooze",
-    "source": "000000000000"
+    "text": "为时已晚，无法推迟",
+    "source": "938a44cdf91a"
   },
   "app.obl.unknown_tag": {
     "text": "未知",
@@ -4456,8 +4456,8 @@
     "source": "9f9d70c6e9c0"
   },
   "app.route.ack.account_risk": {
-    "text": "你的 {name} 账户可能会被暂停：其条款禁止使用代理或 VPN。条款：{source}",
-    "source": "318defbc35c7"
+    "text": "你的 {name} 账户可能会被暂停：其条款限制或禁止使用代理或 VPN。条款：{source}",
+    "source": "db8a3c7695cf"
   },
   "app.route.ack.net_admin": {
     "text": "它拥有 NET_ADMIN，因此可以更改其自身命名空间的网络。CashPilot 为它提供一个独立的命名空间，其唯一出口是一个持有代理防火墙的网关。它的受限程度仍低于没有此权限的服务。",
@@ -4748,12 +4748,12 @@
     "source": "a011abb1ba21"
   },
   "app.services.locked_out_n": {
-    "text": "{n, plural, one {# worker is locked out} other {# workers are locked out}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {# 个工作节点被锁定}}",
+    "source": "37b0cbc7aa64"
   },
   "app.services.locked_out_text": {
-    "text": "CashPilot is actively refusing the shared key for {n, plural, =1 {this worker} other {these workers}} because enrollment never completed. Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then open Fleet and remove {n, plural, =1 {it} other {them}} so {n, plural, =1 {it} other {they}} can enroll again.",
-    "source": "000000000000"
+    "text": "由于接入从未完成，CashPilot 正在主动拒绝{n, plural, =1 {此工作节点} other {这些工作节点}}使用共享密钥。请将工作节点升级到 1.0.0 或更高版本。对于 Docker 工作节点，请确保 /data 可写且持久保存。然后打开机群并移除{n, plural, =1 {它} other {它们}}，以便{n, plural, =1 {它} other {它们}}可以重新接入。",
+    "source": "08eb81ec2389"
   },
   "app.services.refreshed": {
     "text": "服务已刷新",
@@ -4776,324 +4776,324 @@
     "source": "e0681c992922"
   },
   "app.set.about.behind": {
-    "text": "Newer series out",
-    "source": "000000000000"
+    "text": "已有更新的版本系列",
+    "source": "5abdffa45c9c"
   },
   "app.set.about.each": {
-    "text": "{box} up to date. See About for each box",
-    "source": "000000000000"
+    "text": "{box} 已是最新。请在“关于”中查看每台机器",
+    "source": "36b5f0421bf8"
   },
   "app.set.about.ok": {
-    "text": "{box} up to date",
-    "source": "000000000000"
+    "text": "{box} 已是最新",
+    "source": "620a9d160d30"
   },
   "app.set.about.patch": {
-    "text": "Update ready",
-    "source": "000000000000"
+    "text": "更新已就绪",
+    "source": "46570c771ff5"
   },
   "app.set.about.unknown": {
-    "text": "Latest release not known",
-    "source": "000000000000"
+    "text": "最新版本未知",
+    "source": "6f47fcb8ec6e"
   },
   "app.set.attn.clear": {
-    "text": "Nothing needs your attention.",
-    "source": "000000000000"
+    "text": "没有需要你处理的事项。",
+    "source": "fa3872aa5696"
   },
   "app.set.attn.coll_failed": {
-    "text": "{n, plural, one {# collector failed its last run} other {# collectors failed their last run}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {# 个采集器上次运行失败}}",
+    "source": "e5b776816667"
   },
   "app.set.attn.coll_failed_do": {
-    "text": "Check it",
-    "source": "000000000000"
+    "text": "检查",
+    "source": "5761bab478df"
   },
   "app.set.attn.coll_failed_why": {
-    "text": "CashPilot could not read {names}. The bell lists the errors.",
-    "source": "000000000000"
+    "text": "CashPilot 无法读取 {names}。铃铛中列出了错误。",
+    "source": "b886fc22994e"
   },
   "app.set.attn.coll_never_why": {
-    "text": "Run collection to check the saved logins.",
-    "source": "000000000000"
+    "text": "运行采集以检查已保存的登录信息。",
+    "source": "3c529d1438da"
   },
   "app.set.attn.coll_none": {
-    "text": "No collector set up yet",
-    "source": "000000000000"
+    "text": "尚未设置采集器",
+    "source": "f87be06ee3a2"
   },
   "app.set.attn.coll_none_do": {
-    "text": "Add a login",
-    "source": "000000000000"
+    "text": "添加登录信息",
+    "source": "366e8aa8a3b1"
   },
   "app.set.attn.coll_none_why": {
-    "text": "CashPilot shows earnings only for the services whose logins you add here.",
-    "source": "000000000000"
+    "text": "CashPilot 只显示你在此处添加了登录信息的服务的收益。",
+    "source": "3430891c5d70"
   },
   "app.set.attn.coll_partial": {
-    "text": "{n, plural, one {# collector misses a value} other {# collectors miss a value}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {# 个采集器缺少某个值}}",
+    "source": "c518f49a5117"
   },
   "app.set.attn.coll_partial_do": {
-    "text": "Fill it in",
-    "source": "000000000000"
+    "text": "填写",
+    "source": "d222e9749504"
   },
   "app.set.attn.coll_partial_why": {
-    "text": "CashPilot skips {names} until every required value is set.",
-    "source": "000000000000"
+    "text": "在设置好所有必填值之前，CashPilot 会跳过 {names}。",
+    "source": "48bd0b681e21"
   },
   "app.set.attn.coll_stale": {
-    "text": "Collection has stopped",
-    "source": "000000000000"
+    "text": "采集已停止",
+    "source": "4cfae4563e81"
   },
   "app.set.attn.coll_stale_do": {
-    "text": "Collect now",
-    "source": "000000000000"
+    "text": "立即采集",
+    "source": "5092e5afeeb2"
   },
   "app.set.attn.coll_stale_why": {
-    "text": "The last run is long past its schedule, so earnings are not up to date.",
-    "source": "000000000000"
+    "text": "上次运行早已超过计划时间，因此收益不是最新的。",
+    "source": "dfd7db8364f8"
   },
   "app.set.attn.disabled": {
-    "text": "{n, plural, one {# provider account is turned off} other {# provider accounts are turned off}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {# 个提供商账户已被关闭}}",
+    "source": "c883a1677bd3"
   },
   "app.set.attn.disabled_why": {
-    "text": "The provider disabled {names}. No login here fixes it.",
-    "source": "000000000000"
+    "text": "提供商已停用 {names}。在此处添加登录信息也无法解决。",
+    "source": "48268e621af2"
   },
   "app.set.attn.earners": {
-    "text": "Earner passwords are in Docker",
-    "source": "000000000000"
+    "text": "收益应用密码存储在 Docker 中",
+    "source": "a40ff25c5dfc"
   },
   "app.set.attn.earners_do": {
-    "text": "Protect them",
-    "source": "000000000000"
+    "text": "加以保护",
+    "source": "271aff2d3571"
   },
   "app.set.attn.earners_unknown": {
-    "text": "{n, plural, one {# box may keep earner passwords in Docker} other {# boxes may keep earner passwords in Docker}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {# 台机器可能将收益应用密码存储在 Docker 中}}",
+    "source": "6b6900f0b6a9"
   },
   "app.set.attn.earners_unknown_why": {
-    "text": "{boxes} {n, plural, =1 {sends} other {send}} no earner count. The Earner credentials card says what to do on each box.",
-    "source": "000000000000"
+    "text": "{boxes} {n, plural, =1 {未发送} other {均未发送}}收益应用数量。“收益应用凭据”卡片说明了在每台机器上该怎么做。",
+    "source": "0c6e34f3e75c"
   },
   "app.set.attn.earners_why": {
-    "text": "{n, plural, one {# earner} other {# earners}} on {boxes} keep their passwords in container settings.",
-    "source": "000000000000"
+    "text": "{boxes} 上的 {n, plural, other {# 个收益应用}}将密码保存在容器设置中。",
+    "source": "641e3b785b72"
   },
   "app.set.attn.elsewhere": {
-    "text": "{n, plural, one {# more alert on the dashboard} other {# more alerts on the dashboard}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {仪表板上还有 # 条警报}}",
+    "source": "63dd435100f5"
   },
   "app.set.attn.elsewhere_why": {
-    "text": "The bell lists each one with what to do. Settings cannot fix them.",
-    "source": "000000000000"
+    "text": "铃铛中列出了每条警报及处理方法。设置无法修复它们。",
+    "source": "eb29f75dae9b"
   },
   "app.set.attn.key_copy": {
-    "text": "A copy of the key is in the data folder",
-    "source": "000000000000"
+    "text": "数据文件夹中有一份密钥副本",
+    "source": "54d0c8b6abef"
   },
   "app.set.attn.key_data": {
-    "text": "Encryption key in the data folder",
-    "source": "000000000000"
+    "text": "加密密钥位于数据文件夹中",
+    "source": "8dbb63bac878"
   },
   "app.set.attn.key_do": {
-    "text": "Move the key",
-    "source": "000000000000"
+    "text": "移动密钥",
+    "source": "4f7042b14892"
   },
   "app.set.attn.key_open": {
-    "text": "Open the key card",
-    "source": "000000000000"
+    "text": "打开密钥卡片",
+    "source": "c0324fb699d8"
   },
   "app.set.attn.key_why": {
-    "text": "A copy of the data folder can decrypt every stored credential.",
-    "source": "000000000000"
+    "text": "任何人拿到数据文件夹的副本，都能解密所有已存储的凭据。",
+    "source": "4478e7b6c123"
   },
   "app.set.attn.login_do": {
-    "text": "Update it",
-    "source": "000000000000"
+    "text": "更新",
+    "source": "2f6a70864189"
   },
   "app.set.attn.login_expired": {
-    "text": "{name} login has likely expired",
-    "source": "000000000000"
+    "text": "{name} 的登录可能已过期",
+    "source": "a1dfde164cd9"
   },
   "app.set.attn.login_expired_why": {
-    "text": "CashPilot may not be reading that balance now. Save a new login.",
-    "source": "000000000000"
+    "text": "CashPilot 现在可能读取不到该余额。请保存新的登录信息。",
+    "source": "432f3d3e8b5c"
   },
   "app.set.attn.login_soon": {
-    "text": "{name} login expires soon",
-    "source": "000000000000"
+    "text": "{name} 的登录即将过期",
+    "source": "28ddc33b409f"
   },
   "app.set.attn.login_soon_date": {
-    "text": "It stops working on {date}. After that, CashPilot cannot read that balance.",
-    "source": "000000000000"
+    "text": "它可能在 {date} 前后失效。请续期，以便 CashPilot 继续读取该余额。",
+    "source": "ad4e85c389d1"
   },
   "app.set.attn.login_soon_why": {
-    "text": "It is close to its usual lifetime. Renew it before collection stops.",
-    "source": "000000000000"
+    "text": "它已接近通常的有效期。请在采集停止前续期。",
+    "source": "ebb69d512881"
   },
   "app.set.attn.old": {
-    "text": "{n, plural, one {# box is too old to report} other {# boxes are too old to report}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {# 台机器版本过旧，无法上报}}",
+    "source": "a1423ca7e72d"
   },
   "app.set.attn.old_why": {
-    "text": "Update the CashPilot worker on {boxes}.",
-    "source": "000000000000"
+    "text": "请更新 {boxes} 上的 CashPilot 工作节点。",
+    "source": "36131035f17b"
   },
   "app.set.attn.partial": {
-    "text": "Some checks could not load. Reload the page to try again.",
-    "source": "000000000000"
+    "text": "部分检查未能加载。请重新加载页面再试。",
+    "source": "d10c7e6d8f1a"
   },
   "app.set.attn.run_failed": {
-    "text": "The last collection run failed",
-    "source": "000000000000"
+    "text": "上次采集运行失败",
+    "source": "d37f18232336"
   },
   "app.set.attn.run_failed_why": {
-    "text": "No service was read in that run. The server log says why.",
-    "source": "000000000000"
+    "text": "该次运行没有读取到任何服务。原因见服务器日志。",
+    "source": "41c599909241"
   },
   "app.set.attn.update": {
-    "text": "An update is ready for {box}",
-    "source": "000000000000"
+    "text": "{box} 有可用更新",
+    "source": "7cae7df42024"
   },
   "app.set.attn.update_why": {
-    "text": "{box} runs {current}. {latest} is out.",
-    "source": "000000000000"
+    "text": "{box} 运行的是 {current}，{latest} 已发布。",
+    "source": "ad623f7ef413"
   },
   "app.set.coll.hint": {
-    "text": "Where to find these values",
-    "source": "000000000000"
+    "text": "在哪里找到这些值",
+    "source": "849c1b73474e"
   },
   "app.set.coll.last_hours": {
-    "text": "Last collection {n, plural, one {# hour} other {# hours}} ago",
-    "source": "000000000000"
+    "text": "上次采集于 {n, plural, other {# 小时}}前",
+    "source": "611fd14308b6"
   },
   "app.set.coll.last_min": {
-    "text": "Last collection {n, plural, one {# min} other {# min}} ago",
-    "source": "000000000000"
+    "text": "上次采集于 {n, plural, other {# 分钟}}前",
+    "source": "20ebf53b47d8"
   },
   "app.set.coll.last_now": {
-    "text": "Last collection less than a minute ago",
-    "source": "000000000000"
+    "text": "上次采集于不到一分钟前",
+    "source": "85f88000bd13"
   },
   "app.set.coll.never": {
-    "text": "Not collected yet",
-    "source": "000000000000"
+    "text": "尚未采集",
+    "source": "bda9882d14ca"
   },
   "app.set.coll.not_set_up": {
-    "text": "Not set up",
-    "source": "000000000000"
+    "text": "未设置",
+    "source": "94b768af7423"
   },
   "app.set.coll.save": {
-    "text": "Save {name}",
-    "source": "000000000000"
+    "text": "保存 {name}",
+    "source": "20e60888b446"
   },
   "app.set.coll.set_up": {
-    "text": "Set up",
-    "source": "000000000000"
+    "text": "设置",
+    "source": "4da10f1fbb17"
   },
   "app.set.fine.coll": {
-    "text": "{n} of {total} services set up",
-    "source": "000000000000"
+    "text": "{total} 个服务中已设置 {n} 个",
+    "source": "dc692b8acf52"
   },
   "app.set.fine.ids": {
-    "text": "{n, plural, one {# device id kept} other {# device ids kept}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {已保留 # 个设备 ID}}",
+    "source": "027c0c283cb7"
   },
   "app.set.fine.title": {
-    "text": "In order:",
-    "source": "000000000000"
+    "text": "一切正常：",
+    "source": "b3d88543b48c"
   },
   "app.set.fine.update": {
-    "text": "{box} runs {version}, the newest release",
-    "source": "000000000000"
+    "text": "{box} 运行的是最新版本 {version}",
+    "source": "c5bb4633af3a"
   },
   "app.set.idx.coll": {
-    "text": "{n} of {total} set up",
-    "source": "000000000000"
+    "text": "{total} 个中已设置 {n} 个",
+    "source": "b415a8749f47"
   },
   "app.set.idx.coll_partial": {
-    "text": "{n} incomplete",
-    "source": "000000000000"
+    "text": "{n} 个未完成",
+    "source": "f5d95c424ae1"
   },
   "app.set.idx.drafts": {
-    "text": "{n, plural, one {# saved import} other {# saved imports}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {# 个已保存的导入}}",
+    "source": "d098283c21c2"
   },
   "app.set.idx.drafts_none": {
-    "text": "Nothing imported yet",
-    "source": "000000000000"
+    "text": "尚未导入任何内容",
+    "source": "e6902b591527"
   },
   "app.set.idx.env": {
-    "text": "{n, plural, one {# variable} other {# variables}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {# 个变量}}",
+    "source": "f9d82f0c0a5c"
   },
   "app.set.idx.health": {
-    "text": "{n, plural, one {# login} other {# logins}} in date",
-    "source": "000000000000"
+    "text": "{n, plural, other {# 个登录}}在有效期内",
+    "source": "f4fbf540aab9"
   },
   "app.set.idx.health_expired": {
-    "text": "{n} likely expired",
-    "source": "000000000000"
+    "text": "{n} 个可能已过期",
+    "source": "9e3827ec5062"
   },
   "app.set.idx.health_soon": {
-    "text": "{n} expiring soon",
-    "source": "000000000000"
+    "text": "{n} 个即将过期",
+    "source": "622abb3ede73"
   },
   "app.set.idx.ids": {
-    "text": "{n} kept, {used} in use",
-    "source": "000000000000"
+    "text": "已保留 {n} 个，{used} 个正在使用",
+    "source": "28c39ab82554"
   },
   "app.set.idx.ids_none": {
-    "text": "None kept yet",
-    "source": "000000000000"
+    "text": "尚未保留任何 ID",
+    "source": "ae7f93353a8a"
   },
   "app.set.idx.nothing": {
-    "text": "Nothing to fix",
-    "source": "000000000000"
+    "text": "无需修复",
+    "source": "b4f3c1ee72c3"
   },
   "app.set.idx.partial": {
-    "text": "Some checks failed",
-    "source": "000000000000"
+    "text": "部分检查未通过",
+    "source": "28e0ce2998fb"
   },
   "app.set.idx.to_fix": {
-    "text": "{n} to fix",
-    "source": "000000000000"
+    "text": "{n} 项待修复",
+    "source": "4c50a9bcc973"
   },
   "app.set.key.copy_left": {
-    "text": "A copy is in the data folder",
-    "source": "000000000000"
+    "text": "数据文件夹中有一份副本",
+    "source": "3814a18d4dad"
   },
   "app.set.key.data": {
-    "text": "In the data folder",
-    "source": "000000000000"
+    "text": "在数据文件夹中",
+    "source": "432831d88a83"
   },
   "app.set.key.old_left": {
-    "text": "An older key file is left",
-    "source": "000000000000"
+    "text": "还留有一个旧密钥文件",
+    "source": "aaa019caa66c"
   },
   "app.set.key.outside": {
-    "text": "Key outside the data folder",
-    "source": "000000000000"
+    "text": "密钥在数据文件夹之外",
+    "source": "32daf156951d"
   },
   "app.set.key.see": {
-    "text": "See the key card",
-    "source": "000000000000"
+    "text": "查看密钥卡片",
+    "source": "44d361bedf0e"
   },
   "app.set.tag.fix": {
-    "text": "Fix",
-    "source": "000000000000"
+    "text": "修复",
+    "source": "21f1595b614f"
   },
   "app.set.tag.old": {
-    "text": "Old",
-    "source": "000000000000"
+    "text": "旧版",
+    "source": "bca97160f4e1"
   },
   "app.set.tag.soon": {
-    "text": "Soon",
-    "source": "000000000000"
+    "text": "即将",
+    "source": "cf0ee3547a4e"
   },
   "app.set.tag.start": {
-    "text": "Start",
-    "source": "000000000000"
+    "text": "启动",
+    "source": "e4bb9f1ece9a"
   },
   "app.settings.load_failed": {
     "text": "无法加载设置。你的会话可能已过期——请重新加载页面，如果要求你登录，请重新登录。",
@@ -6236,12 +6236,12 @@
     "source": "75a288c0d689"
   },
   "dashboard.waiting.scope": {
-    "text": "Done, Snooze and Mute apply to everyone who uses this CashPilot.",
-    "source": "000000000000"
+    "text": "“完成”、“稍后提醒”和“静音”对使用此 CashPilot 的所有人生效。",
+    "source": "a436348b1e60"
   },
   "dashboard.waiting.settings": {
-    "text": "Notification settings",
-    "source": "000000000000"
+    "text": "通知设置",
+    "source": "63568f0582af"
   },
   "dashboard.waiting.title": {
     "text": "待到账资金",
@@ -8540,8 +8540,8 @@
     "source": "a039dd154df9"
   },
   "fleet.flag.locked_out": {
-    "text": "LOCKED OUT",
-    "source": "000000000000"
+    "text": "已锁定",
+    "source": "e8b96c5edf52"
   },
   "fleet.flag.url_refused": {
     "text": "已拒绝明文 HTTP",
@@ -8784,12 +8784,12 @@
     "source": "7e6aaed3e951"
   },
   "fleet.locked_out_note": {
-    "text": "{w, plural, one {# worker is locked out} other {# workers are locked out}}. CashPilot is actively refusing {w, plural, =1 {its} other {their}} shared key because enrollment never completed. Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then remove {w, plural, =1 {it} other {them}} below so {w, plural, =1 {it} other {they}} can enroll again.",
-    "source": "000000000000"
+    "text": "{w, plural, other {# 个工作节点已被锁定}}。由于接入从未完成，CashPilot 正在主动拒绝{w, plural, =1 {它} other {它们}}的共享密钥。请升级到工作节点 1.0.0 或更高版本。对于 Docker 工作节点，请确保 /data 可写且是持久的。然后在下方移除{w, plural, =1 {它} other {它们}}，让{w, plural, =1 {它} other {它们}}重新接入。",
+    "source": "5b822b783b7d"
   },
   "fleet.locked_out_note_hidden": {
-    "text": "{w, plural, one {# worker is locked out} other {# workers are locked out}} ({hidden, plural, one {# container} other {# containers}} not counted above). CashPilot is actively refusing {w, plural, =1 {its} other {their}} shared key because enrollment never completed. Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then remove {w, plural, =1 {the locked-out worker} other {the locked-out workers}} below so {w, plural, =1 {it} other {they}} can enroll again.",
-    "source": "000000000000"
+    "text": "{w, plural, other {# 个工作节点已被锁定}}（{hidden, plural, other {# 个容器}}未计入上方）。由于接入从未完成，CashPilot 正在主动拒绝{w, plural, =1 {它} other {它们}}的共享密钥。请升级到工作节点 1.0.0 或更高版本。对于 Docker 工作节点，请确保 /data 可写且是持久的。然后在下方移除{w, plural, =1 {被锁定的工作节点} other {被锁定的工作节点}}，让{w, plural, =1 {它} other {它们}}重新接入。",
+    "source": "c2c84815c929"
   },
   "fleet.miner.ahead": {
     "text": "读数时间比此浏览器的时间超前",
@@ -9368,12 +9368,12 @@
     "source": "6c6ed69c8464"
   },
   "fleet.row.locked_out": {
-    "text": "locked out",
-    "source": "000000000000"
+    "text": "已锁定",
+    "source": "406ec7233dcb"
   },
   "fleet.row.locked_out_action": {
-    "text": "Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then remove it so it can enroll again.",
-    "source": "000000000000"
+    "text": "请升级到工作节点 1.0.0 或更高版本。对于 Docker 工作节点，请确保 /data 可写且是持久的。然后移除它，让它重新接入。",
+    "source": "992cd9bd9c25"
   },
   "fleet.row.none": {
     "text": "无",
@@ -9736,12 +9736,12 @@
     "source": "25e21d65cb31"
   },
   "import.apply.n": {
-    "text": "Save the {n, plural, one {# ticked service} other {# ticked services}}",
-    "source": "000000000000"
+    "text": "保存已勾选的 {n, plural, other {# 个服务}}",
+    "source": "da9d98c2a095"
   },
   "import.apply.reason": {
-    "text": "{n, plural, one {# service is not ticked: it needs a value first.} other {# services are not ticked: each needs a value first.}}",
-    "source": "000000000000"
+    "text": "{n, plural, other {# 个服务未勾选：每个都需要先填写一个值。}}",
+    "source": "524f066815f4"
   },
   "import.apply.saved": {
     "text": "已保存 {n, plural, other {# 个服务}}。",
@@ -9752,8 +9752,8 @@
     "source": "dd99b8d9426e"
   },
   "import.col.pick": {
-    "text": "Bring over",
-    "source": "000000000000"
+    "text": "迁移",
+    "source": "47c2ce885692"
   },
   "import.col.service": {
     "text": "服务",
@@ -9764,12 +9764,12 @@
     "source": "74a883a037bc"
   },
   "import.deploy.completed": {
-    "text": "Already deployed in this batch:\n{targets}",
-    "source": "000000000000"
+    "text": "本批次中已部署：\n{targets}",
+    "source": "3d7cdf4e857b"
   },
   "import.deploy.completed_target": {
-    "text": "{slug} on {worker}",
-    "source": "000000000000"
+    "text": "{worker} 上的 {slug}",
+    "source": "28033f8c565c"
   },
   "import.deploy.device_id": {
     "text": "设备 ID：{id}。",
@@ -9796,8 +9796,8 @@
     "source": "095b7787da40"
   },
   "import.drafts.deploy_all_n": {
-    "text": "Deploy all {n} to {boxes, plural, one {# box} other {# boxes}}",
-    "source": "000000000000"
+    "text": "将全部 {n} 个部署到 {boxes, plural, other {# 台机器}}",
+    "source": "d482f389083f"
   },
   "import.drafts.deploy_to": {
     "text": "部署到",
@@ -9820,8 +9820,8 @@
     "source": "afa3143bb28b"
   },
   "import.drafts.stop_html": {
-    "text": "<b>Stop the old tool on a box before you deploy there.</b> Two copies behind one connection earn as one, and a device id must not run twice.",
-    "source": "000000000000"
+    "text": "<b>在一台机器上部署之前，先停止该机器上的旧工具。</b>同一连接后的两个副本只按一个计算收益，而且一个设备 id 不能同时运行两次。",
+    "source": "664c0e52acef"
   },
   "import.err.none": {
     "text": "请添加一个文件或粘贴其内容。",
@@ -9904,8 +9904,8 @@
     "source": "6831616f63b9"
   },
   "import.pick": {
-    "text": "Bring over {name}",
-    "source": "000000000000"
+    "text": "迁移 {name}",
+    "source": "7120ebe8d3aa"
   },
   "import.preview": {
     "text": "检查会迁移哪些内容",
@@ -11040,44 +11040,44 @@
     "source": "14303aa0c4a0"
   },
   "payouts.income.format": {
-    "text": "Format",
-    "source": "000000000000"
+    "text": "格式",
+    "source": "2f343666aaa8"
   },
   "payouts.income.format_cashpilot": {
-    "text": "CashPilot CSV (all rows)",
-    "source": "000000000000"
+    "text": "CashPilot CSV（所有行）",
+    "source": "9c9d06871433"
   },
   "payouts.income.format_koinly_accrual": {
-    "text": "Koinly universal: earnings (accrual basis)",
-    "source": "000000000000"
+    "text": "Koinly 通用格式：收益（权责发生制）",
+    "source": "248b1b2e59d3"
   },
   "payouts.income.format_koinly_cash": {
-    "text": "Koinly universal: payouts (cash basis)",
-    "source": "000000000000"
+    "text": "Koinly 通用格式：付款（收付实现制）",
+    "source": "e9091960168a"
   },
   "payouts.income.koinly_left_out_open": {
-    "text": "Left out: {months} (not ended yet).",
-    "source": "000000000000"
+    "text": "未包含：{months}（尚未结束）。",
+    "source": "2de609279a8c"
   },
   "payouts.income.koinly_left_out_purged": {
-    "text": "Left out: {months} (the {days}-day deletion can remove some of their readings).",
-    "source": "000000000000"
+    "text": "未包含：{months}（{days} 天删除可能会移除其中的部分读数）。",
+    "source": "959033dd93c8"
   },
   "payouts.income.koinly_window": {
-    "text": "This file holds whole UTC months, {first} to {last}.",
-    "source": "000000000000"
+    "text": "此文件包含完整的 UTC 月份，从 {first} 到 {last}。",
+    "source": "05b9d58275be"
   },
   "payouts.income.koinly_window_empty": {
-    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and a month is left out if the {days}-day deletion can remove one of its readings.",
-    "source": "000000000000"
+    "text": "此范围内没有完整且已结束的 UTC 月份可以放入文件。当前月份在结束之前不会包含在内；如果 {days} 天删除可能会移除某个月份的任一读数，该月份也不会包含在内。",
+    "source": "b825e2c32bf1"
   },
   "payouts.income.last_year": {
     "text": "去年",
     "source": "5822754796c6"
   },
   "payouts.income.not_tax_advice_html": {
-    "text": "This export is not tax advice. Check the rules where you file. <a href=\"https://geiserx.github.io/CashPilot/income-export/#koinly-file\" target=\"_blank\" rel=\"noopener\">How the Koinly file works</a>.",
-    "source": "000000000000"
+    "text": "此导出不构成税务建议。请核对你报税所在地的规定。<a href=\"https://geiserx.github.io/CashPilot/income-export/#koinly-file\" target=\"_blank\" rel=\"noopener\">Koinly 文件的工作原理</a>。",
+    "source": "a88fa5d69269"
   },
   "payouts.income.retention": {
     "text": "较早的收益读数可能已被删除。过去某一年的数据可能不完整。",
@@ -11612,120 +11612,120 @@
     "source": "799ad0268d41"
   },
   "settings.about.learn": {
-    "text": "Learn more: what the update button does",
-    "source": "000000000000"
+    "text": "了解更多：更新按钮的作用",
+    "source": "d806e20ba8d0"
   },
   "settings.about.learn_body_html": {
-    "text": "<p>CashPilot checks GitHub for the latest release. The button runs <code>docker compose pull &amp;&amp; docker compose up -d</code> for you, from a one-shot helper container.</p><p>It installs the newest patch of the image series your compose file pins. Moving to a newer series means editing the image tags: read <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> first, then update the UI host first and every worker after it.</p><p>An install not managed by Compose gets the manual commands instead.</p>",
-    "source": "000000000000"
+    "text": "<p>CashPilot 会在 GitHub 上检查最新版本。该按钮会通过一个一次性辅助容器，替你运行 <code>docker compose pull &amp;&amp; docker compose up -d</code>。</p><p>它会安装你的 compose 文件所固定的镜像系列的最新补丁。要升级到更新的系列，需要修改镜像标签：请先阅读 <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>，然后先更新 UI 主机，再更新每个工作节点。</p><p>不由 Compose 管理的安装则会显示手动命令。</p>",
+    "source": "6c82b6c266df"
   },
   "settings.about.sum": {
-    "text": "The version each server runs, and a button that updates it for you.",
-    "source": "000000000000"
+    "text": "每台服务器运行的版本，以及一个替你更新的按钮。",
+    "source": "730a12526944"
   },
   "settings.about.title": {
     "text": "关于与更新",
     "source": "a8b2209e311f"
   },
   "settings.attn.title": {
-    "text": "Needs your attention",
-    "source": "000000000000"
+    "text": "需要你注意",
+    "source": "11de928b330a"
   },
   "settings.collection.collect_now": {
     "text": "立即采集",
     "source": "5092e5afeeb2"
   },
   "settings.collection.learn": {
-    "text": "Learn more: what gets collected, and when",
-    "source": "000000000000"
+    "text": "了解更多：采集哪些内容，以及何时采集",
+    "source": "ea1093920421"
   },
   "settings.collection.learn_body_html": {
-    "text": "<p>Only services with a built-in collector are listed. Each one reads your balance at the provider with the login you give here.</p><p>Save sends only the fields of that service. A secret you leave blank keeps its stored value.</p><p>CashPilot collects on its own, every 60 minutes unless <code>CASHPILOT_COLLECT_INTERVAL</code> says otherwise. Collect now reads every service at once, and the dashboard shows the result a moment later.</p>",
-    "source": "000000000000"
+    "text": "<p>仅列出带有内置采集器的服务。每个采集器使用你在此提供的登录信息，在提供商处读取你的余额。</p><p>“保存”只发送该服务的字段。留空的机密字段会保留已存储的值。</p><p>CashPilot 会自动采集，每 60 分钟一次，除非 <code>CASHPILOT_COLLECT_INTERVAL</code> 另有设置。“立即采集”会同时读取所有服务，仪表板稍后即会显示结果。</p>",
+    "source": "141e9c64bb49"
   },
   "settings.collection.sum": {
-    "text": "The logins CashPilot uses to read your balance at each service. You do not have to deploy a service to track it: just add your credentials.",
-    "source": "000000000000"
+    "text": "CashPilot 用来在各服务读取你余额的登录信息。无需部署服务即可追踪它：只需添加你的凭据。",
+    "source": "b25d86c9d8d2"
   },
   "settings.collection.title": {
     "text": "收益采集",
     "source": "c5a34ca9ef29"
   },
   "settings.copied": {
-    "text": "Copied",
-    "source": "000000000000"
+    "text": "已复制",
+    "source": "8d525e5f158b"
   },
   "settings.copy": {
-    "text": "Copy",
-    "source": "000000000000"
+    "text": "复制",
+    "source": "e21f935f11d7"
   },
   "settings.copy_failed": {
     "text": "无法复制。文本已选中：请手动复制。",
     "source": "2318331a3d5b"
   },
   "settings.earner_secrets.compose": {
-    "text": "Show it in a compose file",
-    "source": "000000000000"
+    "text": "在 compose 文件中显示",
+    "source": "3e1e8d5bcb5d"
   },
   "settings.earner_secrets.howto": {
-    "text": "How to turn on file mode, and how to undo it",
-    "source": "000000000000"
+    "text": "如何开启文件模式，以及如何撤销",
+    "source": "07a74ae06024"
   },
   "settings.earner_secrets.howto_lede": {
-    "text": "Do it on each box. \"Show steps\" on a row gives the same steps for that box, and ticks each one as the box reports it.",
-    "source": "000000000000"
+    "text": "在每台机器上执行。某一行上的“显示步骤”会给出该机器的相同步骤，并在机器报告完成时勾选每一步。",
+    "source": "9eb39a9ba96d"
   },
   "settings.earner_secrets.step1": {
-    "text": "Add this line to the worker's environment",
-    "source": "000000000000"
+    "text": "将此行添加到工作节点的环境中",
+    "source": "57eba232d1f0"
   },
   "settings.earner_secrets.step2": {
-    "text": "Recreate the worker container",
-    "source": "000000000000"
+    "text": "重新创建工作节点容器",
+    "source": "f61f58f121fe"
   },
   "settings.earner_secrets.step3": {
-    "text": "Redeploy each earner on that box",
-    "source": "000000000000"
+    "text": "重新部署该机器上的每个收益应用",
+    "source": "1739b383f8ac"
   },
   "settings.earner_secrets.step3_text": {
-    "text": "Press Redeploy on each one on the dashboard.",
-    "source": "000000000000"
+    "text": "在仪表板上对每个收益应用点击“重新部署”。",
+    "source": "6b573202151a"
   },
   "settings.earner_secrets.sum_html": {
-    "text": "<b>File mode:</b> each earner reads its passwords from a file.<br><b>Container settings:</b> the passwords sit in Docker, where anyone with Docker access can read them.",
-    "source": "000000000000"
+    "text": "<b>文件模式：</b>每个收益应用从文件中读取其密码。<br><b>容器设置：</b>密码存放在 Docker 中，任何有 Docker 访问权限的人都能读取。",
+    "source": "064dc21f8576"
   },
   "settings.earner_secrets.title": {
     "text": "每台机器上的收益应用凭据",
     "source": "19ab1e31b117"
   },
   "settings.earner_secrets.undo_html": {
-    "text": "<b>To undo:</b> remove the line, then do steps 2 and 3 again. The passwords go back into the container settings.",
-    "source": "000000000000"
+    "text": "<b>撤销方法：</b>删除该行，然后再次执行第 2 步和第 3 步。密码会回到容器设置中。",
+    "source": "ae02b1357053"
   },
   "settings.earner_secrets.what": {
-    "text": "What file mode protects against, and what it does not",
-    "source": "000000000000"
+    "text": "文件模式能防范什么，不能防范什么",
+    "source": "61d12c61993a"
   },
   "settings.earner_secrets.what_body_html": {
-    "text": "<p><code>docker inspect</code>, a backup of Docker's folder and any tool with the Docker socket show the container settings in plain text. File mode takes the passwords out of them.</p><p>Root on that box can still read the file. File mode is not a wall against root.</p><p>It does not cover custom services. The <a href=\"https://geiserx.github.io/CashPilot/earner-secrets/\" target=\"_blank\" rel=\"noopener noreferrer\">guide</a> lists which earners it covers.</p>",
-    "source": "000000000000"
+    "text": "<p><code>docker inspect</code>、Docker 文件夹的备份以及任何能访问 Docker 套接字的工具都会以明文显示容器设置。文件模式会把密码从中移除。</p><p>该机器上的 root 仍然可以读取该文件。文件模式无法阻挡 root。</p><p>它不涵盖自定义服务。<a href=\"https://geiserx.github.io/CashPilot/earner-secrets/\" target=\"_blank\" rel=\"noopener noreferrer\">指南</a>列出了它涵盖哪些收益应用。</p>",
+    "source": "1b141944c214"
   },
   "settings.env.learn": {
-    "text": "Learn more: which settings can never change while CashPilot runs",
-    "source": "000000000000"
+    "text": "了解更多：哪些设置在 CashPilot 运行期间永远无法更改",
+    "source": "d770cc7e8a7c"
   },
   "settings.env.learn_body_html": {
-    "text": "<p>A setting passed with Docker <code>-e</code> shows locked. Three settings cannot change at runtime at all:</p><ul><li>The session key signs the logins already in use.</li><li>The data directory is where the open database lives.</li><li>The fleet key is what enrolled workers already hold.</li></ul>",
-    "source": "000000000000"
+    "text": "<p>通过 Docker <code>-e</code> 传入的设置显示为锁定。有三项设置在运行时完全无法更改：</p><ul><li>会话密钥为已在使用的登录签名。</li><li>数据目录是已打开的数据库所在的位置。</li><li>机群密钥是已接入的工作节点已持有的密钥。</li></ul>",
+    "source": "6193411da00a"
   },
   "settings.env.store": {
-    "text": "Store a value that does not take effect",
-    "source": "000000000000"
+    "text": "存储一个不会生效的值",
+    "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Settings CashPilot reads once, when it starts. To change one, set it in your compose file or Unraid template, then restart.",
-    "source": "000000000000"
+    "text": "CashPilot 仅在启动时读取一次的设置。要更改某项，请在 compose 文件或 Unraid 模板中设置，然后重启。",
+    "source": "f2f1a2c8edea"
   },
   "settings.env.title": {
     "text": "环境",
@@ -11736,8 +11736,8 @@
     "source": "74a883a037bc"
   },
   "settings.health.sum": {
-    "text": "How long each saved login should keep working. The values are never shown here.",
-    "source": "000000000000"
+    "text": "每个已保存的登录信息应能继续使用多长时间。此处从不显示这些值。",
+    "source": "c7a67f8e70ff"
   },
   "settings.health.title": {
     "text": "凭据健康状况",
@@ -11752,100 +11752,100 @@
     "source": "f7917eced9c2"
   },
   "settings.identities.learn": {
-    "text": "Learn more: why ids are kept, and who can see them",
-    "source": "000000000000"
+    "text": "了解更多：为什么保留 ID，以及谁能看到它们",
+    "source": "5aa6c4765a82"
   },
   "settings.identities.learn_body_html": {
-    "text": "<p>An id stays here after you remove its service. Use it to find the device at the provider, or to give a new box the same id.</p><ul><li>Every Show and Copy is written to the audit log.</li><li>Passwords, keys and wallet seeds are never kept here.</li><li>Change gives a box a new id. Add an id keeps an id that CashPilot did not deploy with.</li><li>Download all asks for your password, because the file holds every id in full.</li></ul>",
-    "source": "000000000000"
+    "text": "<p>删除服务后，其 ID 仍保留在此处。可用它在提供商处找到该设备，或为新机器使用相同的 ID。</p><ul><li>每次“显示”和“复制”都会写入审计日志。</li><li>密码、密钥和钱包助记词从不保存在此处。</li><li>“更改”会为机器分配新的 ID。“添加 id”可保存一个并非由 CashPilot 部署时使用的 ID。</li><li>“全部下载”需要输入你的密码，因为该文件包含所有 ID 的完整内容。</li></ul>",
+    "source": "a5cc221bda51"
   },
   "settings.identities.sum": {
-    "text": "The device id each service was deployed with, per box. A value stays hidden until you show or copy it.",
-    "source": "000000000000"
+    "text": "每台机器上部署各服务时使用的设备 ID。值会一直隐藏，直到你显示或复制它。",
+    "source": "f501f693cad8"
   },
   "settings.identities.title": {
     "text": "设备 ID",
     "source": "50f9180d8fbd"
   },
   "settings.import.files_cf_html": {
-    "text": "<code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/cashfactory/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
-    "source": "000000000000"
+    "text": "<code>.env</code>。<a href=\"https://geiserx.github.io/CashPilot/migrate/cashfactory/\" target=\"_blank\" rel=\"noopener noreferrer\">指南</a>",
+    "source": "f7502b777fe6"
   },
   "settings.import.files_help": {
-    "text": "Which files to add, and the guide for each tool",
-    "source": "000000000000"
+    "text": "要添加哪些文件，以及各工具的指南",
+    "source": "b7590827e544"
   },
   "settings.import.files_ii_html": {
-    "text": "<code>properties.conf</code>, plus <code>earnapp.txt</code> and <code>proxyrack.txt</code> if you have them, so your linked devices come over. <a href=\"https://geiserx.github.io/CashPilot/migrate/internetincome/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
-    "source": "000000000000"
+    "text": "<code>properties.conf</code>，如有的话再加上 <code>earnapp.txt</code> 和 <code>proxyrack.txt</code>，以便迁移你已关联的设备。<a href=\"https://geiserx.github.io/CashPilot/migrate/internetincome/\" target=\"_blank\" rel=\"noopener noreferrer\">指南</a>",
+    "source": "17bd2280f4b5"
   },
   "settings.import.files_limit": {
-    "text": "(up to 4, 64 KiB in total)",
-    "source": "000000000000"
+    "text": "（最多 4 个，总计 64 KiB）",
+    "source": "9c638211faac"
   },
   "settings.import.files_m4b_html": {
-    "text": "<code>config/user-config.json</code>, or its <code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/money4band/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
-    "source": "000000000000"
+    "text": "<code>config/user-config.json</code>，或其 <code>.env</code>。<a href=\"https://geiserx.github.io/CashPilot/migrate/money4band/\" target=\"_blank\" rel=\"noopener noreferrer\">指南</a>",
+    "source": "92bf0eba2bc1"
   },
   "settings.import.learn": {
-    "text": "Learn more: what happens to your files",
-    "source": "000000000000"
+    "text": "了解更多：你的文件会被如何处理",
+    "source": "1225bc58150a"
   },
   "settings.import.learn_body_html": {
-    "text": "<p>Nothing in the files is run or fetched. CashPilot does not keep the files.</p><p>Saved imports stay here, encrypted, so you can deploy them to more boxes later.</p>",
-    "source": "000000000000"
+    "text": "<p>文件中的任何内容都不会被运行或下载。CashPilot 不会保留这些文件。</p><p>已保存的导入会加密保存在此处，以便你以后将其部署到更多机器。</p>",
+    "source": "96e09a8fe881"
   },
   "settings.import.paste": {
-    "text": "Or paste one file instead",
-    "source": "000000000000"
+    "text": "或者改为粘贴一个文件",
+    "source": "c2f729771c95"
   },
   "settings.import.step1": {
-    "text": "Add your old config",
-    "source": "000000000000"
+    "text": "添加你的旧配置",
+    "source": "0ad99e97623f"
   },
   "settings.import.step2": {
-    "text": "Pick what comes over",
-    "source": "000000000000"
+    "text": "选择要迁移的内容",
+    "source": "7cab1bba9efe"
   },
   "settings.import.step2_wait": {
-    "text": "Check your files first. Then this step lists each service CashPilot can bring over.",
-    "source": "000000000000"
+    "text": "请先检查你的文件。之后此步骤会列出 CashPilot 可以迁移的每个服务。",
+    "source": "a4a75073f3ca"
   },
   "settings.import.step3": {
-    "text": "Deploy it",
-    "source": "000000000000"
+    "text": "部署",
+    "source": "84e21996e8ac"
   },
   "settings.import.steps_aria": {
-    "text": "Import steps",
-    "source": "000000000000"
+    "text": "导入步骤",
+    "source": "d2b93e0000ef"
   },
   "settings.import.sum": {
-    "text": "Bring your services over from money4band, CashFactory or InternetIncome. CashPilot shows what it found before it saves anything.",
-    "source": "000000000000"
+    "text": "从 money4band、CashFactory 或 InternetIncome 迁移你的服务。CashPilot 会在保存任何内容之前显示它找到的内容。",
+    "source": "3bcadbc4469c"
   },
   "settings.index.aria": {
     "text": "设置分区",
     "source": "e26d51d36781"
   },
   "settings.index.earner_secrets": {
-    "text": "Earner credentials",
-    "source": "000000000000"
+    "text": "收益应用凭据",
+    "source": "8d110fb45825"
   },
   "settings.index.group.devices": {
-    "text": "Devices and backups",
-    "source": "000000000000"
+    "text": "设备与备份",
+    "source": "af8c1673a901"
   },
   "settings.index.group.earnings": {
-    "text": "Earnings",
-    "source": "000000000000"
+    "text": "收益",
+    "source": "81920761dd55"
   },
   "settings.index.group.security": {
-    "text": "Security",
-    "source": "000000000000"
+    "text": "安全",
+    "source": "8f6fb4eb7f42"
   },
   "settings.index.group.system": {
-    "text": "System",
-    "source": "000000000000"
+    "text": "系统",
+    "source": "6725e7bbcd28"
   },
   "settings.index.import": {
     "text": "从其他工具导入",
@@ -11860,12 +11860,12 @@
     "source": "ac20a57bfde0"
   },
   "settings.key.learn": {
-    "text": "Learn more: why the key's place matters",
-    "source": "000000000000"
+    "text": "了解更多：为什么密钥的存放位置很重要",
+    "source": "88e343595c8c"
   },
   "settings.key.learn_body_html": {
-    "text": "<p>On a default install the key sits in the data folder, next to the database it decrypts. Anyone with a copy of that folder can read your credentials.</p><p>Keep the key outside the folder, and a copy of the folder alone is no longer enough. <a href=\"https://geiserx.github.io/CashPilot/encryption-key/\" target=\"_blank\" rel=\"noopener noreferrer\">Read the guide</a>.</p>",
-    "source": "000000000000"
+    "text": "<p>在默认安装中，密钥位于数据文件夹中，就在它所解密的数据库旁边。任何拥有该文件夹副本的人都能读取你的凭据。</p><p>把密钥保存在该文件夹之外，仅有文件夹的副本就不再足够。<a href=\"https://geiserx.github.io/CashPilot/encryption-key/\" target=\"_blank\" rel=\"noopener noreferrer\">阅读指南</a>。</p>",
+    "source": "3738daf137cf"
   },
   "settings.key.reveal": {
     "text": "显示密钥",
@@ -11896,8 +11896,8 @@
     "source": "2fff7668adc1"
   },
   "settings.key.sum": {
-    "text": "One key decrypts every credential CashPilot stores.",
-    "source": "000000000000"
+    "text": "一个密钥即可解密 CashPilot 存储的所有凭据。",
+    "source": "1e10389dc6c8"
   },
   "settings.key.title": {
     "text": "凭据加密密钥",
@@ -11912,236 +11912,236 @@
     "source": "47d2a515ef2f"
   },
   "settings.notify.badge_for": {
-    "text": "{kind} on the bell number",
-    "source": "000000000000"
+    "text": "在铃铛数字中计入{kind}",
+    "source": "536de4786cc0"
   },
   "settings.notify.channels": {
-    "text": "Pushes go to: {list}.",
-    "source": "000000000000"
+    "text": "推送发送到：{list}。",
+    "source": "551ed605ced8"
   },
   "settings.notify.channels_how": {
-    "text": "How to set up a channel",
-    "source": "000000000000"
+    "text": "如何设置通知渠道",
+    "source": "a0d5a98925d0"
   },
   "settings.notify.col_badge": {
-    "text": "Bell number",
-    "source": "000000000000"
+    "text": "铃铛数字",
+    "source": "787bb790194f"
   },
   "settings.notify.col_kind": {
-    "text": "Kind, with an example",
-    "source": "000000000000"
+    "text": "类型及示例",
+    "source": "82611b52ccb4"
   },
   "settings.notify.col_push": {
-    "text": "Push",
-    "source": "000000000000"
+    "text": "推送",
+    "source": "731ce7ed8089"
   },
   "settings.notify.custom": {
-    "text": "Custom",
-    "source": "000000000000"
+    "text": "自定义",
+    "source": "494ca78f7374"
   },
   "settings.notify.dashboard": {
-    "text": "Dashboard",
-    "source": "000000000000"
+    "text": "仪表板",
+    "source": "67b696468610"
   },
   "settings.notify.desc": {
-    "text": "Choose what interrupts you: the number on the bell and the pushes to your phone. The bell list and the Dashboard always show every problem. These choices apply to everyone who uses this CashPilot.",
-    "source": "000000000000"
+    "text": "选择哪些内容会打扰你：铃铛上的数字和发送到手机的推送。铃铛列表和仪表板始终显示所有问题。这些选择适用于使用此 CashPilot 的所有人。",
+    "source": "db5920777918"
   },
   "settings.notify.ex.activity": {
-    "text": "An earner sent mail or probed your network",
-    "source": "000000000000"
+    "text": "某个收益应用发送了邮件或探测了你的网络",
+    "source": "c16f0d00b13f"
   },
   "settings.notify.ex.collection": {
-    "text": "A login expired, so a balance stopped updating",
-    "source": "000000000000"
+    "text": "登录已过期，因此余额停止更新",
+    "source": "2eee5cbc88ad"
   },
   "settings.notify.ex.fleet": {
-    "text": "An earner stopped, or a box lost Docker",
-    "source": "000000000000"
+    "text": "某个收益应用已停止，或某台机器失去了 Docker",
+    "source": "4a0b782bc289"
   },
   "settings.notify.ex.payouts": {
-    "text": "A balance dropped: was this a payout?",
-    "source": "000000000000"
+    "text": "余额下降了：这是一次付款吗？",
+    "source": "c09f4a617653"
   },
   "settings.notify.ex.reminders": {
-    "text": "Claim within 3 days, or the balance is lost",
-    "source": "000000000000"
+    "text": "请在 3 天内领取，否则余额将丢失",
+    "source": "95b5bd948720"
   },
   "settings.notify.ex.slowed": {
-    "text": "A balance has not moved for 2 days",
-    "source": "000000000000"
+    "text": "余额已 2 天没有变化",
+    "source": "7c27dd6e941e"
   },
   "settings.notify.kind.activity": {
-    "text": "Activity alerts (owner only)",
-    "source": "000000000000"
+    "text": "活动警报（仅限所有者）",
+    "source": "c4d844a8f04d"
   },
   "settings.notify.kind.collection": {
-    "text": "Collection problems",
-    "source": "000000000000"
+    "text": "采集问题",
+    "source": "d3c0e482a524"
   },
   "settings.notify.kind.fleet": {
-    "text": "Earners and boxes",
-    "source": "000000000000"
+    "text": "收益应用和机器",
+    "source": "923c947267db"
   },
   "settings.notify.kind.payouts": {
-    "text": "Payout questions",
-    "source": "000000000000"
+    "text": "付款疑问",
+    "source": "34a1399982f1"
   },
   "settings.notify.kind.reminders": {
-    "text": "Money waiting reminders",
-    "source": "000000000000"
+    "text": "待领款项提醒",
+    "source": "27ef90981150"
   },
   "settings.notify.kind.slowed": {
-    "text": "Earning slowed",
-    "source": "000000000000"
+    "text": "收益放缓",
+    "source": "c6fcc1b0f13a"
   },
   "settings.notify.let": {
-    "text": "During quiet hours, still push:",
-    "source": "000000000000"
+    "text": "免打扰时段内仍然推送：",
+    "source": "b50e5a3f536d"
   },
   "settings.notify.let.alerts": {
-    "text": "Every alert. Only reminders wait.",
-    "source": "000000000000"
+    "text": "所有警报。只有提醒会延后。",
+    "source": "ea48d968412c"
   },
   "settings.notify.let.none": {
-    "text": "Nothing",
-    "source": "000000000000"
+    "text": "不推送",
+    "source": "67e1bca0889b"
   },
   "settings.notify.let.urgent": {
-    "text": "Urgent problems only",
-    "source": "000000000000"
+    "text": "仅紧急问题",
+    "source": "ca441c75489a"
   },
   "settings.notify.load_failed": {
-    "text": "Could not load the notification settings: {error}",
-    "source": "000000000000"
+    "text": "无法加载通知设置：{error}",
+    "source": "ad9ac8a166f5"
   },
   "settings.notify.muted": {
-    "text": "Muted reminders",
-    "source": "000000000000"
+    "text": "已静音的提醒",
+    "source": "d4d1c4c79e45"
   },
   "settings.notify.muted_desc": {
-    "text": "A muted reminder leaves Money waiting and sends no push. Unmute works at once, without Save.",
-    "source": "000000000000"
+    "text": "已静音的提醒会从待领款项中移除，且不会发送推送。取消静音立即生效，无需保存。",
+    "source": "84ca99561a1c"
   },
   "settings.notify.muted_none": {
-    "text": "No reminder is muted.",
-    "source": "000000000000"
+    "text": "没有已静音的提醒。",
+    "source": "26d1024a2795"
   },
   "settings.notify.no_channel": {
-    "text": "No channel is set up, so no push leaves CashPilot. The bell is the only place alerts show.",
-    "source": "000000000000"
+    "text": "尚未设置任何通知渠道，因此 CashPilot 不会发出任何推送。警报只会显示在铃铛中。",
+    "source": "76b73f2461c0"
   },
   "settings.notify.preset.everything": {
-    "text": "Everything",
-    "source": "000000000000"
+    "text": "全部",
+    "source": "75304cf77db0"
   },
   "settings.notify.preset.everything_desc": {
-    "text": "Every alert and every reminder. CashPilot starts like this.",
-    "source": "000000000000"
+    "text": "所有警报和所有提醒。CashPilot 默认如此。",
+    "source": "ff7ef3aec387"
   },
   "settings.notify.preset.money": {
-    "text": "Only money",
-    "source": "000000000000"
+    "text": "仅限资金",
+    "source": "5f3bb7871b7e"
   },
   "settings.notify.preset.money_desc": {
-    "text": "Money waiting reminders and payout questions.",
-    "source": "000000000000"
+    "text": "待领款项提醒和付款疑问。",
+    "source": "8f3417929f9b"
   },
   "settings.notify.preset.nothing": {
-    "text": "Nothing",
-    "source": "000000000000"
+    "text": "全部关闭",
+    "source": "67e1bca0889b"
   },
   "settings.notify.preset.nothing_desc": {
-    "text": "No number on the bell and no pushes. You check the Dashboard.",
-    "source": "000000000000"
+    "text": "铃铛上不显示数字，也不推送。你自己查看仪表板。",
+    "source": "af1ed103d217"
   },
   "settings.notify.preset.problems": {
-    "text": "Only problems",
-    "source": "000000000000"
+    "text": "仅问题",
+    "source": "0b880deb5843"
   },
   "settings.notify.preset.problems_desc": {
-    "text": "Things that stop working: logins, earners, boxes.",
-    "source": "000000000000"
+    "text": "停止工作的东西：登录、收益应用、机器。",
+    "source": "6c523f7fcfdb"
   },
   "settings.notify.preset_hint": {
-    "text": "A preset ticks the boxes below. Nothing changes until you save.",
-    "source": "000000000000"
+    "text": "预设会勾选下面的选项。保存之前不会有任何更改。",
+    "source": "2af76afe1f86"
   },
   "settings.notify.push_for": {
-    "text": "Push {kind}",
-    "source": "000000000000"
+    "text": "推送{kind}",
+    "source": "5a575b69329b"
   },
   "settings.notify.quiet": {
-    "text": "Quiet hours",
-    "source": "000000000000"
+    "text": "免打扰时段",
+    "source": "bf0671dd69c6"
   },
   "settings.notify.quiet_days": {
-    "text": "Quiet days",
-    "source": "000000000000"
+    "text": "免打扰日",
+    "source": "eba5ab186153"
   },
   "settings.notify.quiet_end": {
-    "text": "Quiet hours end",
-    "source": "000000000000"
+    "text": "免打扰时段结束",
+    "source": "7089ffb2855e"
   },
   "settings.notify.quiet_from": {
-    "text": "from",
-    "source": "000000000000"
+    "text": "从",
+    "source": "75857a458999"
   },
   "settings.notify.quiet_hint": {
-    "text": "A day means the quiet time that starts on it. Times are in {tz}.",
-    "source": "000000000000"
+    "text": "某一天指从当天开始的免打扰时间。时间采用 {tz}。",
+    "source": "7480b6d181e9"
   },
   "settings.notify.quiet_not_now": {
-    "text": "It is not quiet now.",
-    "source": "000000000000"
+    "text": "当前不在免打扰时段。",
+    "source": "dfb21e436b49"
   },
   "settings.notify.quiet_now": {
-    "text": "It is quiet now.",
-    "source": "000000000000"
+    "text": "当前处于免打扰时段。",
+    "source": "2c27a074b6a2"
   },
   "settings.notify.quiet_on": {
-    "text": "Quiet hours on",
-    "source": "000000000000"
+    "text": "开启免打扰时段",
+    "source": "f99bb7d201bc"
   },
   "settings.notify.quiet_start": {
-    "text": "Quiet hours start",
-    "source": "000000000000"
+    "text": "免打扰时段开始",
+    "source": "4f421f3d82b9"
   },
   "settings.notify.quiet_to": {
-    "text": "to",
-    "source": "000000000000"
+    "text": "至",
+    "source": "663ea1bfffe5"
   },
   "settings.notify.save": {
-    "text": "Save notifications",
-    "source": "000000000000"
+    "text": "保存通知设置",
+    "source": "0d89e5b3af7f"
   },
   "settings.notify.save_failed": {
-    "text": "Could not save: {error}",
-    "source": "000000000000"
+    "text": "无法保存：{error}",
+    "source": "71a471a7b15e"
   },
   "settings.notify.saved": {
-    "text": "Saved at {time}. In effect now.",
-    "source": "000000000000"
+    "text": "已于 {time} 保存。现已生效。",
+    "source": "e27abfcdf60f"
   },
   "settings.notify.start_from": {
-    "text": "Start from",
-    "source": "000000000000"
+    "text": "起始预设",
+    "source": "eb3f51dc8726"
   },
   "settings.notify.title": {
-    "text": "Notifications",
-    "source": "000000000000"
+    "text": "通知",
+    "source": "788011833a5a"
   },
   "settings.notify.unsaved": {
-    "text": "Not saved yet.",
-    "source": "000000000000"
+    "text": "尚未保存。",
+    "source": "5a117c7b4e6c"
   },
   "settings.notify.urgent_means": {
-    "text": "Urgent means a login the provider refused, a disabled account, a stopped or missing earner, a box that is offline or lost Docker, or a copy that lost its proxy. Reminders go out when quiet hours end. Any other alert held back in quiet hours is not sent later, but the bell still lists it.",
-    "source": "000000000000"
+    "text": "紧急是指：提供商拒绝的登录、已停用的账户、已停止或缺失的收益应用、离线或失去 Docker 的机器，或失去代理的副本。提醒会在免打扰时段结束时发出。在免打扰时段被暂缓的其他警报之后不会再发送，但铃铛中仍会列出。",
+    "source": "cbcbed802090"
   },
   "settings.notify.what": {
-    "text": "What to tell me about",
-    "source": "000000000000"
+    "text": "要通知我的内容",
+    "source": "c3df4d2a67e7"
   },
   "settings.restore.check": {
     "text": "检查文件",
@@ -12152,28 +12152,28 @@
     "source": "af754deecdae"
   },
   "settings.restore.idx": {
-    "text": "From a .cpbackup file",
-    "source": "000000000000"
+    "text": "从 .cpbackup 文件",
+    "source": "35b437dee28c"
   },
   "settings.restore.learn": {
-    "text": "Learn more: how to replace a running identity",
-    "source": "000000000000"
+    "text": "了解更多：如何替换正在运行的身份",
+    "source": "1ef48d85d7ae"
   },
   "settings.restore.learn_body_html": {
-    "text": "<p>The file must be made with a passphrase. The box you pick must not run the service already.</p><p><b>To replace a running identity:</b> download its backup first. Then remove the service from that box on the dashboard, and say yes when it asks to delete its data. Then restore here.</p><p>Files sealed to a key, Storj and Sia use the <a href=\"https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line\" target=\"_blank\" rel=\"noopener noreferrer\">command line steps</a>.</p>",
-    "source": "000000000000"
+    "text": "<p>该文件必须使用密码短语创建。你选择的机器上不能已经运行该服务。</p><p><b>要替换正在运行的身份：</b>请先下载其备份。然后在仪表板上从该机器移除该服务，并在询问是否删除其数据时选择是。然后在这里恢复。</p><p>密封到密钥的文件、Storj 和 Sia 请使用<a href=\"https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line\" target=\"_blank\" rel=\"noopener noreferrer\">命令行步骤</a>。</p>",
+    "source": "938f682faa68"
   },
   "settings.restore.sum_html": {
-    "text": "Put a Mysterium, ProxyBase or Anyone identity back from a <code>.cpbackup</code> file. It only makes a new container. It never writes over a running one.",
-    "source": "000000000000"
+    "text": "从 <code>.cpbackup</code> 文件恢复 Mysterium、ProxyBase 或 Anyone 身份。它只会创建新容器，绝不会覆盖正在运行的容器。",
+    "source": "f92edc086b4d"
   },
   "settings.restore.title": {
     "text": "从备份恢复",
     "source": "3e44e67b6a4e"
   },
   "settings.sections": {
-    "text": "Sections",
-    "source": "000000000000"
+    "text": "分区",
+    "source": "9bae918add9a"
   },
   "settings.title": {
     "text": "设置 - CashPilot",
@@ -12572,8 +12572,8 @@
     "source": "a02ea20417c4"
   },
   "worker.proxied_copy_ack_account_risk": {
-    "text": "{slug} 的条款禁止使用代理或 VPN，并可能暂停其账户；其所有者必须先确认这一点。比此工作节点旧的仪表板无法请求这项勾选确认：请更新仪表板，然后在那里勾选。",
-    "source": "3866ed50b9a0"
+    "text": "{slug} 的条款限制或禁止使用代理或 VPN，并可能暂停其账户；其所有者必须先确认这一点。比此工作节点旧的仪表板无法请求这项勾选确认：请更新仪表板，然后在那里勾选。",
+    "source": "1e8d9c098696"
   },
   "worker.proxied_copy_ack_caps": {
     "text": "只有在其所有者确认后，代理副本才会拥有 {caps}",

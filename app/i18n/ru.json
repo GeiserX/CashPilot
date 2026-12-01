@@ -1168,8 +1168,8 @@
     "source": "b19fecc0cc7d"
   },
   "api.income_format_unknown": {
-    "text": "format must be one of {formats}.",
-    "source": "000000000000"
+    "text": "Параметр format должен быть одним из: {formats}.",
+    "source": "8f99baff307c"
   },
   "api.instance_must_between_1": {
     "text": "Номер экземпляра должен быть от 1 до {max_instances}",
@@ -1236,8 +1236,8 @@
     "source": "fe807e9dfb4a"
   },
   "api.koinly_no_finished_month": {
-    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and a month is left out if the {days}-day deletion can remove one of its readings.",
-    "source": "000000000000"
+    "text": "Ни один полный завершённый месяц (по UTC) в этом диапазоне не может попасть в файл. Текущий месяц не включается, пока не закончится, а месяц исключается, если {days}-дневное удаление может стереть одно из его показаний.",
+    "source": "b825e2c32bf1"
   },
   "api.language_must_auto_one": {
     "text": "язык должен быть auto или одним из: {i18n}",
@@ -2672,32 +2672,32 @@
     "source": "34f1adf3b89b"
   },
   "app.credh.about_days": {
-    "text": "about {n, plural, one {# day} other {# days}}",
-    "source": "000000000000"
+    "text": "около {n, plural, one {# дня} few {# дней} many {# дней} other {# дня}}",
+    "source": "834325a8acd3"
   },
   "app.credh.about_hours": {
-    "text": "about {n, plural, one {# hour} other {# hours}}",
-    "source": "000000000000"
+    "text": "около {n, plural, one {# часа} few {# часов} many {# часов} other {# часа}}",
+    "source": "8cfbf3c33dcb"
   },
   "app.credh.col.action": {
-    "text": "Action",
-    "source": "000000000000"
+    "text": "Действие",
+    "source": "64cff1319d2f"
   },
   "app.credh.col.age": {
-    "text": "Age",
-    "source": "000000000000"
+    "text": "Возраст",
+    "source": "39b7370f30a3"
   },
   "app.credh.col.lasts": {
-    "text": "Expected to last",
-    "source": "000000000000"
+    "text": "Ожидаемый срок",
+    "source": "1838cb7911bc"
   },
   "app.credh.col.login": {
-    "text": "Login",
-    "source": "000000000000"
+    "text": "Логин",
+    "source": "9d6322c1f4d9"
   },
   "app.credh.col.status": {
-    "text": "Status",
-    "source": "000000000000"
+    "text": "Состояние",
+    "source": "920e413c7d41"
   },
   "app.credh.days_old": {
     "text": "возраст: {n, plural, one {# день} few {# дня} many {# дней} other {# дня}}",
@@ -2708,8 +2708,8 @@
     "source": "942118e2bcb3"
   },
   "app.credh.expires_on": {
-    "text": "expires {date}",
-    "source": "000000000000"
+    "text": "истекает {date}",
+    "source": "60c4f38a0460"
   },
   "app.credh.expiring_soon": {
     "text": "Скоро истечёт",
@@ -2732,8 +2732,8 @@
     "source": "d0729c229ac7"
   },
   "app.credh.not_known": {
-    "text": "not known",
-    "source": "000000000000"
+    "text": "неизвестно",
+    "source": "b99520f7c4ef"
   },
   "app.credh.update": {
     "text": "Обновить",
@@ -3144,16 +3144,16 @@
     "source": "3c1fcb4ce9fc"
   },
   "app.env.col.setting": {
-    "text": "Setting",
-    "source": "000000000000"
+    "text": "Параметр",
+    "source": "818cd8d91aea"
   },
   "app.env.col.source": {
-    "text": "Source",
-    "source": "000000000000"
+    "text": "Источник",
+    "source": "0e570ca6fabe"
   },
   "app.env.col.value": {
-    "text": "Value",
-    "source": "000000000000"
+    "text": "Значение",
+    "source": "8e37953d23da"
   },
   "app.env.default": {
     "text": "По умолчанию",
@@ -3188,8 +3188,8 @@
     "source": "f158004af1b0"
   },
   "app.env.only_unlocked": {
-    "text": "Only settings that are not locked appear here.",
-    "source": "000000000000"
+    "text": "Здесь показаны только незаблокированные параметры.",
+    "source": "8e6060603a6e"
   },
   "app.env.read_only": {
     "text": "Только чтение",
@@ -3216,192 +3216,192 @@
     "source": "4f1d4676b438"
   },
   "app.env.stores_only": {
-    "text": "Stores the value only. It does not take effect.",
-    "source": "000000000000"
+    "text": "Только сохраняет значение. Оно не вступает в силу.",
+    "source": "7702360ea085"
   },
   "app.error": {
     "text": "Ошибка: {error}",
     "source": "51ac2e272de0"
   },
   "app.es.chip": {
-    "text": "{n} of {total} protected",
-    "source": "000000000000"
+    "text": "Защищено: {n} из {total}",
+    "source": "2e6dc95b274b"
   },
   "app.es.chip_none": {
-    "text": "No earners to protect",
-    "source": "000000000000"
+    "text": "Нет приложений для заработка, которые нужно защищать",
+    "source": "ad603256cbe6"
   },
   "app.es.chip_unknown": {
-    "text": "{n, plural, one {# box not counted} other {# boxes not counted}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# машина не учтена} few {# машины не учтены} many {# машин не учтено} other {# машины не учтено}}",
+    "source": "90e01054e8ba"
   },
   "app.es.col.box": {
-    "text": "Box",
-    "source": "000000000000"
+    "text": "Машина",
+    "source": "512fd3c6042c"
   },
   "app.es.col.in_config": {
-    "text": "In container settings",
-    "source": "000000000000"
+    "text": "В настройках контейнера",
+    "source": "9d3d870589a4"
   },
   "app.es.col.in_file": {
-    "text": "In a file",
-    "source": "000000000000"
+    "text": "В файле",
+    "source": "6926f9aaecea"
   },
   "app.es.col.mode": {
-    "text": "Passwords go in",
-    "source": "000000000000"
+    "text": "Где хранятся пароли",
+    "source": "b152c238acd8"
   },
   "app.es.col.what": {
-    "text": "What to do",
-    "source": "000000000000"
+    "text": "Что сделать",
+    "source": "f47f1edc44ed"
   },
   "app.es.do.desktop": {
-    "text": "Update CashPilot Desktop",
-    "source": "000000000000"
+    "text": "Обновите CashPilot Desktop",
+    "source": "8cd91e4b89f6"
   },
   "app.es.do.desktop_env": {
-    "text": "Start CashPilot Desktop with the environment variable CASHPILOT_EARNER_SECRETS=file, then redeploy each earner",
-    "source": "000000000000"
+    "text": "Запустите CashPilot Desktop с переменной окружения CASHPILOT_EARNER_SECRETS=file, затем переразверните каждое приложение для заработка",
+    "source": "38927a7dedc3"
   },
   "app.es.do.desktop_redeploy": {
-    "text": "{n, plural, one {Redeploy # earner in CashPilot Desktop} other {Redeploy # earners in CashPilot Desktop}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {Переразверните # приложение для заработка в CashPilot Desktop} few {Переразверните # приложения для заработка в CashPilot Desktop} many {Переразверните # приложений для заработка в CashPilot Desktop} other {Переразверните # приложения для заработка в CashPilot Desktop}}",
+    "source": "cac6622b3c7c"
   },
   "app.es.do.file_on": {
-    "text": "File mode is on",
-    "source": "000000000000"
+    "text": "Файловый режим включён",
+    "source": "820735d71440"
   },
   "app.es.do.image": {
-    "text": "Use the standard worker image",
-    "source": "000000000000"
+    "text": "Используйте стандартный образ воркера",
+    "source": "238e451550d2"
   },
   "app.es.do.nothing": {
-    "text": "Nothing to do",
-    "source": "000000000000"
+    "text": "Ничего делать не нужно",
+    "source": "a288a348be3e"
   },
   "app.es.do.phone": {
-    "text": "Nothing to do: a phone runs no containers",
-    "source": "000000000000"
+    "text": "Ничего делать не нужно: телефон не запускает контейнеры",
+    "source": "46197176551e"
   },
   "app.es.do.redeploy": {
-    "text": "{n, plural, one {Redeploy # earner} other {Redeploy # earners}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {Переразверните # приложение для заработка} few {Переразверните # приложения для заработка} many {Переразверните # приложений для заработка} other {Переразверните # приложения для заработка}}",
+    "source": "a74a923fde6d"
   },
   "app.es.do.turn_on": {
-    "text": "Turn on file mode",
-    "source": "000000000000"
+    "text": "Включите файловый режим",
+    "source": "3edc35e27aae"
   },
   "app.es.do.update_worker": {
-    "text": "Update the worker first",
-    "source": "000000000000"
+    "text": "Сначала обновите воркер",
+    "source": "f20fee752c02"
   },
   "app.es.done": {
-    "text": "Done",
-    "source": "000000000000"
+    "text": "Готово",
+    "source": "11a6767d5674"
   },
   "app.es.go_updates": {
-    "text": "Go to updates",
-    "source": "000000000000"
+    "text": "Перейти к обновлениям",
+    "source": "dcf868df47bf"
   },
   "app.es.hide_steps": {
-    "text": "Hide steps",
-    "source": "000000000000"
+    "text": "Скрыть шаги",
+    "source": "83ee69ff35cf"
   },
   "app.es.kind.android": {
-    "text": "Android phone",
-    "source": "000000000000"
+    "text": "Телефон Android",
+    "source": "fae4ea529229"
   },
   "app.es.kind.desktop": {
     "text": "Desktop",
-    "source": "000000000000"
+    "source": "9bd88f2485ac"
   },
   "app.es.kind.docker": {
-    "text": "Docker server",
-    "source": "000000000000"
+    "text": "Сервер Docker",
+    "source": "6599e0f8d347"
   },
   "app.es.left": {
-    "text": "{n, plural, one {# earner left} other {# earners left}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {Осталось # приложение для заработка} few {Осталось # приложения для заработка} many {Осталось # приложений для заработка} other {Осталось # приложения для заработка}}",
+    "source": "aba6b6b3da25"
   },
   "app.es.legend_config": {
-    "text": "In container settings: {n}",
-    "source": "000000000000"
+    "text": "В настройках контейнера: {n}",
+    "source": "7bbd17216152"
   },
   "app.es.legend_file": {
-    "text": "In a file: {n}",
-    "source": "000000000000"
+    "text": "В файле: {n}",
+    "source": "70fe0f21ddd7"
   },
   "app.es.legend_none": {
-    "text": "Not reported: {n, plural, one {# box} other {# boxes}}",
-    "source": "000000000000"
+    "text": "Нет сведений: {n, plural, one {# машина} few {# машины} many {# машин} other {# машины}}",
+    "source": "5d55ea838d9a"
   },
   "app.es.load_failed": {
-    "text": "Could not load where each box keeps earner credentials: {error}",
-    "source": "000000000000"
+    "text": "Не удалось загрузить, где каждая машина хранит учётные данные приложений для заработка: {error}",
+    "source": "0564c80f289a"
   },
   "app.es.meter_aria": {
-    "text": "{file} earners in a file, {config} in container settings",
-    "source": "000000000000"
+    "text": "Приложений для заработка в файле: {file}, в настройках контейнера: {config}",
+    "source": "c8811ea0c1d6"
   },
   "app.es.meter_of": {
-    "text": "of {total, plural, one {# earner} other {# earners}} protected",
-    "source": "000000000000"
+    "text": "из {total, plural, one {# приложения для заработка} few {# приложений для заработка} many {# приложений для заработка} other {# приложения для заработка}} защищено",
+    "source": "2510deb4f328"
   },
   "app.es.mode.env": {
-    "text": "Container settings",
-    "source": "000000000000"
+    "text": "Настройки контейнера",
+    "source": "4175b5a497f5"
   },
   "app.es.mode.file": {
-    "text": "A file",
-    "source": "000000000000"
+    "text": "Файл",
+    "source": "c7d9388ac796"
   },
   "app.es.mode.old": {
-    "text": "Too old to say",
-    "source": "000000000000"
+    "text": "Слишком старая версия",
+    "source": "57c8eec751b8"
   },
   "app.es.mode.phone": {
-    "text": "No containers",
-    "source": "000000000000"
+    "text": "Нет контейнеров",
+    "source": "6c40cb63422b"
   },
   "app.es.mode.unavailable": {
-    "text": "Cannot use a file",
-    "source": "000000000000"
+    "text": "Файл использовать нельзя",
+    "source": "f48e855269fa"
   },
   "app.es.not_reported": {
-    "text": "not reported",
-    "source": "000000000000"
+    "text": "нет сведений",
+    "source": "2087cb5f8b63"
   },
   "app.es.open_dashboard": {
-    "text": "Open the dashboard",
-    "source": "000000000000"
+    "text": "Открыть панель",
+    "source": "870807eb6ceb"
   },
   "app.es.show_steps": {
-    "text": "Show steps",
-    "source": "000000000000"
+    "text": "Показать шаги",
+    "source": "b3d317407b34"
   },
   "app.es.step1": {
-    "text": "Add this line to the worker's environment on {box}",
-    "source": "000000000000"
+    "text": "Добавьте эту строку в окружение воркера на {box}",
+    "source": "072a51b62a5c"
   },
   "app.es.step3": {
-    "text": "Redeploy each earner on {box}",
-    "source": "000000000000"
+    "text": "Переразверните каждое приложение для заработка на {box}",
+    "source": "e3fdb16fb9bc"
   },
   "app.es.step3_left": {
-    "text": "Redeploy each earner on {box}: {n} left",
-    "source": "000000000000"
+    "text": "Переразверните каждое приложение для заработка на {box}: осталось {n}",
+    "source": "6342f02e83e5"
   },
   "app.es.step3_text": {
-    "text": "Press Redeploy on each one on the dashboard. This row counts down as you go.",
-    "source": "000000000000"
+    "text": "Нажмите «Переразвернуть» для каждого из них на панели. Счётчик в этой строке будет уменьшаться по ходу работы.",
+    "source": "191b157cd9e7"
   },
   "app.es.steps_title": {
-    "text": "Protect the earners on {box}",
-    "source": "000000000000"
+    "text": "Защитите приложения для заработка на {box}",
+    "source": "650912368ca5"
   },
   "app.es.to_redeploy": {
-    "text": "{n, plural, one {# earner to redeploy after step 2} other {# earners to redeploy after step 2}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# приложение для заработка нужно переразвернуть после шага 2} few {# приложения для заработка нужно переразвернуть после шага 2} many {# приложений для заработка нужно переразвернуть после шага 2} other {# приложения для заработка нужно переразвернуть после шага 2}}",
+    "source": "987f0a6aa92a"
   },
   "app.gpu.android": {
     "text": "Клиент Android не сообщает сведения о GPU",
@@ -3516,24 +3516,24 @@
     "source": "8a5c2effaf4d"
   },
   "app.ids.col.actions": {
-    "text": "Actions",
-    "source": "000000000000"
+    "text": "Действия",
+    "source": "ff8059dc6752"
   },
   "app.ids.col.box": {
-    "text": "Box",
-    "source": "000000000000"
+    "text": "Машина",
+    "source": "512fd3c6042c"
   },
   "app.ids.col.id": {
-    "text": "Id",
-    "source": "000000000000"
+    "text": "ID",
+    "source": "12156e921bdb"
   },
   "app.ids.col.service": {
-    "text": "Service and field",
-    "source": "000000000000"
+    "text": "Сервис и поле",
+    "source": "69259153a632"
   },
   "app.ids.col.state": {
-    "text": "State",
-    "source": "000000000000"
+    "text": "Состояние",
+    "source": "a3b50c476732"
   },
   "app.ids.copy": {
     "text": "Копия",
@@ -3780,12 +3780,12 @@
     "source": "86eecaab68b8"
   },
   "app.key.remove_text": {
-    "text": "After this, CashPilot can read your credentials only with the key you keep outside the data folder. Make sure that copy is safe first.",
-    "source": "000000000000"
+    "text": "После этого CashPilot сможет читать ваши учётные данные только с помощью ключа, который вы храните вне папки данных. Сначала убедитесь, что эта копия в надёжном месте.",
+    "source": "53358aec8075"
   },
   "app.key.remove_title": {
-    "text": "Delete {path}?",
-    "source": "000000000000"
+    "text": "Удалить {path}?",
+    "source": "a2b0d44ea3f5"
   },
   "app.key.removed": {
     "text": "Копия в папке данных удалена.",
@@ -3920,40 +3920,40 @@
     "source": "d47d7cb0e4f8"
   },
   "app.obl.more_for": {
-    "text": "More actions for {name}",
-    "source": "000000000000"
+    "text": "Другие действия для {name}",
+    "source": "fa2c04dbff28"
   },
   "app.obl.mute": {
-    "text": "Mute",
-    "source": "000000000000"
+    "text": "Отключить",
+    "source": "8dd6857baf02"
   },
   "app.obl.mute_all": {
     "text": "Отключить все напоминания {name}",
     "source": "c5ffae5513f5"
   },
   "app.obl.mute_all_short": {
-    "text": "All {name}",
-    "source": "000000000000"
+    "text": "Все {name}",
+    "source": "d2a71dcda101"
   },
   "app.obl.mute_this": {
-    "text": "This reminder",
-    "source": "000000000000"
+    "text": "Это напоминание",
+    "source": "3228851930fa"
   },
   "app.obl.mute_this_long": {
-    "text": "Mute this reminder",
-    "source": "000000000000"
+    "text": "Отключить это напоминание",
+    "source": "6bee869eb75a"
   },
   "app.obl.muted": {
     "text": "Отключено. Включить снова можно внизу раздела «Ожидающие средства».",
     "source": "327a9c487144"
   },
   "app.obl.muted_foot": {
-    "text": "Muted reminders: {list}",
-    "source": "000000000000"
+    "text": "Отключённые напоминания: {list}",
+    "source": "3e61b3a1c2c6"
   },
   "app.obl.new_tab": {
-    "text": "(opens in a new tab)",
-    "source": "000000000000"
+    "text": "(откроется в новой вкладке)",
+    "source": "1d1833565142"
   },
   "app.obl.open": {
     "text": "Открыть {name}",
@@ -3972,48 +3972,48 @@
     "source": "2d9e28289fac"
   },
   "app.obl.rules.act": {
-    "text": "Rules on {host}",
-    "source": "000000000000"
+    "text": "Правила на {host}",
+    "source": "05ca120a20d9"
   },
   "app.obl.rules.claim": {
-    "text": "Claim rules on {host}",
-    "source": "000000000000"
+    "text": "Правила получения на {host}",
+    "source": "6465b6e47907"
   },
   "app.obl.rules.keep_active": {
-    "text": "Inactivity rules on {host}",
-    "source": "000000000000"
+    "text": "Правила неактивности на {host}",
+    "source": "ac163c37b658"
   },
   "app.obl.rules.withdraw": {
-    "text": "Payout rules on {host}",
-    "source": "000000000000"
+    "text": "Правила выплат на {host}",
+    "source": "9df4153e39d5"
   },
   "app.obl.rules_checked": {
-    "text": "{rules}, checked {date}",
-    "source": "000000000000"
+    "text": "{rules}, проверено {date}",
+    "source": "43e8a44d5bc9"
   },
   "app.obl.scope_short": {
-    "text": "These apply to everyone who uses this CashPilot.",
-    "source": "000000000000"
+    "text": "Они действуют для всех, кто пользуется этим CashPilot.",
+    "source": "6fbabfb723b7"
   },
   "app.obl.snooze": {
-    "text": "Snooze",
-    "source": "000000000000"
+    "text": "Отложить",
+    "source": "52102940fe58"
   },
   "app.obl.snooze_1d": {
-    "text": "1 day",
-    "source": "000000000000"
+    "text": "1 день",
+    "source": "fa665d95d29e"
   },
   "app.obl.snooze_1d_long": {
-    "text": "Snooze 1 day",
-    "source": "000000000000"
+    "text": "Отложить на 1 день",
+    "source": "cc809f0604c8"
   },
   "app.obl.snooze_7d": {
-    "text": "1 week",
-    "source": "000000000000"
+    "text": "1 неделя",
+    "source": "c8cc522340b9"
   },
   "app.obl.snooze_7d_long": {
-    "text": "Snooze 1 week",
-    "source": "000000000000"
+    "text": "Отложить на 1 неделю",
+    "source": "e9c68ba901dd"
   },
   "app.obl.snooze_day": {
     "text": "Отложить на день",
@@ -4068,12 +4068,12 @@
     "source": "5b5e265f46a1"
   },
   "app.obl.too_close": {
-    "text": "Too close to snooze",
-    "source": "000000000000"
+    "text": "Слишком близко, чтобы отложить",
+    "source": "7c1af63990fc"
   },
   "app.obl.too_late": {
-    "text": "Too late to snooze",
-    "source": "000000000000"
+    "text": "Слишком поздно, чтобы отложить",
+    "source": "938a44cdf91a"
   },
   "app.obl.unknown_tag": {
     "text": "Неизвестно",
@@ -4456,8 +4456,8 @@
     "source": "9f9d70c6e9c0"
   },
   "app.route.ack.account_risk": {
-    "text": "Ваш аккаунт {name} может быть приостановлен: условия сервиса запрещают прокси и VPN. Условия: {source}",
-    "source": "318defbc35c7"
+    "text": "Ваш аккаунт {name} может быть приостановлен: условия сервиса ограничивают или запрещают прокси и VPN. Условия: {source}",
+    "source": "db8a3c7695cf"
   },
   "app.route.ack.net_admin": {
     "text": "У него есть NET_ADMIN, поэтому он может менять сеть своего пространства имён. CashPilot выделяет ему собственное пространство имён, единственный выход из которого — шлюз с файрволом прокси. И всё же он изолирован слабее, чем сервис без этой возможности.",
@@ -4748,12 +4748,12 @@
     "source": "a011abb1ba21"
   },
   "app.services.locked_out_n": {
-    "text": "{n, plural, one {# worker is locked out} other {# workers are locked out}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# воркер заблокирован} few {# воркера заблокированы} many {# воркеров заблокированы} other {# воркера заблокированы}}",
+    "source": "37b0cbc7aa64"
   },
   "app.services.locked_out_text": {
-    "text": "CashPilot is actively refusing the shared key for {n, plural, =1 {this worker} other {these workers}} because enrollment never completed. Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then open Fleet and remove {n, plural, =1 {it} other {them}} so {n, plural, =1 {it} other {they}} can enroll again.",
-    "source": "000000000000"
+    "text": "CashPilot активно отклоняет общий ключ для {n, plural, =1 {этого воркера} one {этих воркеров} few {этих воркеров} many {этих воркеров} other {этих воркеров}}, потому что подключение так и не завершилось. Обновите воркер до версии 1.0.0 или новее. Для воркеров в Docker убедитесь, что /data доступен для записи и сохраняется постоянно. Затем откройте «Парк» и удалите {n, plural, =1 {его} one {их} few {их} many {их} other {их}}, чтобы {n, plural, =1 {он смог} one {они смогли} few {они смогли} many {они смогли} other {они смогли}} подключиться снова.",
+    "source": "08eb81ec2389"
   },
   "app.services.refreshed": {
     "text": "Сервисы обновлены",
@@ -4776,324 +4776,324 @@
     "source": "e0681c992922"
   },
   "app.set.about.behind": {
-    "text": "Newer series out",
-    "source": "000000000000"
+    "text": "Вышла более новая серия",
+    "source": "5abdffa45c9c"
   },
   "app.set.about.each": {
-    "text": "{box} up to date. See About for each box",
-    "source": "000000000000"
+    "text": "{box}: актуальная версия. Сведения по каждой машине — в разделе «О программе»",
+    "source": "36b5f0421bf8"
   },
   "app.set.about.ok": {
-    "text": "{box} up to date",
-    "source": "000000000000"
+    "text": "{box}: актуальная версия",
+    "source": "620a9d160d30"
   },
   "app.set.about.patch": {
-    "text": "Update ready",
-    "source": "000000000000"
+    "text": "Обновление готово",
+    "source": "46570c771ff5"
   },
   "app.set.about.unknown": {
-    "text": "Latest release not known",
-    "source": "000000000000"
+    "text": "Последний выпуск неизвестен",
+    "source": "6f47fcb8ec6e"
   },
   "app.set.attn.clear": {
-    "text": "Nothing needs your attention.",
-    "source": "000000000000"
+    "text": "Ничто не требует вашего внимания.",
+    "source": "fa3872aa5696"
   },
   "app.set.attn.coll_failed": {
-    "text": "{n, plural, one {# collector failed its last run} other {# collectors failed their last run}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# сборщик завершился ошибкой при последнем запуске} few {# сборщика завершились ошибкой при последнем запуске} many {# сборщиков завершились ошибкой при последнем запуске} other {# сборщика завершились ошибкой при последнем запуске}}",
+    "source": "e5b776816667"
   },
   "app.set.attn.coll_failed_do": {
-    "text": "Check it",
-    "source": "000000000000"
+    "text": "Проверить",
+    "source": "5761bab478df"
   },
   "app.set.attn.coll_failed_why": {
-    "text": "CashPilot could not read {names}. The bell lists the errors.",
-    "source": "000000000000"
+    "text": "CashPilot не смог прочитать {names}. Список ошибок — под колокольчиком.",
+    "source": "b886fc22994e"
   },
   "app.set.attn.coll_never_why": {
-    "text": "Run collection to check the saved logins.",
-    "source": "000000000000"
+    "text": "Запустите сбор, чтобы проверить сохранённые данные для входа.",
+    "source": "3c529d1438da"
   },
   "app.set.attn.coll_none": {
-    "text": "No collector set up yet",
-    "source": "000000000000"
+    "text": "Сборщики ещё не настроены",
+    "source": "f87be06ee3a2"
   },
   "app.set.attn.coll_none_do": {
-    "text": "Add a login",
-    "source": "000000000000"
+    "text": "Добавить данные для входа",
+    "source": "366e8aa8a3b1"
   },
   "app.set.attn.coll_none_why": {
-    "text": "CashPilot shows earnings only for the services whose logins you add here.",
-    "source": "000000000000"
+    "text": "CashPilot показывает заработок только по тем сервисам, данные для входа которых вы добавите здесь.",
+    "source": "3430891c5d70"
   },
   "app.set.attn.coll_partial": {
-    "text": "{n, plural, one {# collector misses a value} other {# collectors miss a value}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# сборщику не хватает значения} few {# сборщикам не хватает значения} many {# сборщикам не хватает значения} other {# сборщикам не хватает значения}}",
+    "source": "c518f49a5117"
   },
   "app.set.attn.coll_partial_do": {
-    "text": "Fill it in",
-    "source": "000000000000"
+    "text": "Заполнить",
+    "source": "d222e9749504"
   },
   "app.set.attn.coll_partial_why": {
-    "text": "CashPilot skips {names} until every required value is set.",
-    "source": "000000000000"
+    "text": "CashPilot пропускает {names}, пока не заданы все обязательные значения.",
+    "source": "48bd0b681e21"
   },
   "app.set.attn.coll_stale": {
-    "text": "Collection has stopped",
-    "source": "000000000000"
+    "text": "Сбор остановился",
+    "source": "4cfae4563e81"
   },
   "app.set.attn.coll_stale_do": {
-    "text": "Collect now",
-    "source": "000000000000"
+    "text": "Собрать сейчас",
+    "source": "5092e5afeeb2"
   },
   "app.set.attn.coll_stale_why": {
-    "text": "The last run is long past its schedule, so earnings are not up to date.",
-    "source": "000000000000"
+    "text": "С последнего запуска прошло гораздо больше времени, чем по расписанию, поэтому сведения о заработке устарели.",
+    "source": "dfd7db8364f8"
   },
   "app.set.attn.disabled": {
-    "text": "{n, plural, one {# provider account is turned off} other {# provider accounts are turned off}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# аккаунт провайдера отключён} few {# аккаунта провайдеров отключены} many {# аккаунтов провайдеров отключены} other {# аккаунта провайдеров отключены}}",
+    "source": "c883a1677bd3"
   },
   "app.set.attn.disabled_why": {
-    "text": "The provider disabled {names}. No login here fixes it.",
-    "source": "000000000000"
+    "text": "Провайдер отключил {names}. Данные для входа здесь этого не исправят.",
+    "source": "48268e621af2"
   },
   "app.set.attn.earners": {
-    "text": "Earner passwords are in Docker",
-    "source": "000000000000"
+    "text": "Пароли приложений для заработка хранятся в Docker",
+    "source": "a40ff25c5dfc"
   },
   "app.set.attn.earners_do": {
-    "text": "Protect them",
-    "source": "000000000000"
+    "text": "Защитить их",
+    "source": "271aff2d3571"
   },
   "app.set.attn.earners_unknown": {
-    "text": "{n, plural, one {# box may keep earner passwords in Docker} other {# boxes may keep earner passwords in Docker}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# машина может хранить пароли приложений для заработка в Docker} few {# машины могут хранить пароли приложений для заработка в Docker} many {# машин могут хранить пароли приложений для заработка в Docker} other {# машины могут хранить пароли приложений для заработка в Docker}}",
+    "source": "6b6900f0b6a9"
   },
   "app.set.attn.earners_unknown_why": {
-    "text": "{boxes} {n, plural, =1 {sends} other {send}} no earner count. The Earner credentials card says what to do on each box.",
-    "source": "000000000000"
+    "text": "{boxes} не {n, plural, =1 {сообщает} one {сообщают} few {сообщают} many {сообщают} other {сообщают}} число приложений для заработка. В карточке «Учётные данные приложений для заработка» указано, что делать на каждой машине.",
+    "source": "0c6e34f3e75c"
   },
   "app.set.attn.earners_why": {
-    "text": "{n, plural, one {# earner} other {# earners}} on {boxes} keep their passwords in container settings.",
-    "source": "000000000000"
+    "text": "На {boxes} {n, plural, one {# приложение для заработка хранит} few {# приложения для заработка хранят} many {# приложений для заработка хранят} other {# приложения для заработка хранят}} пароли в настройках контейнеров.",
+    "source": "641e3b785b72"
   },
   "app.set.attn.elsewhere": {
-    "text": "{n, plural, one {# more alert on the dashboard} other {# more alerts on the dashboard}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {Ещё # оповещение на панели} few {Ещё # оповещения на панели} many {Ещё # оповещений на панели} other {Ещё # оповещения на панели}}",
+    "source": "63dd435100f5"
   },
   "app.set.attn.elsewhere_why": {
-    "text": "The bell lists each one with what to do. Settings cannot fix them.",
-    "source": "000000000000"
+    "text": "Под колокольчиком для каждого указано, что делать. В настройках их не исправить.",
+    "source": "eb29f75dae9b"
   },
   "app.set.attn.key_copy": {
-    "text": "A copy of the key is in the data folder",
-    "source": "000000000000"
+    "text": "Копия ключа лежит в папке с данными",
+    "source": "54d0c8b6abef"
   },
   "app.set.attn.key_data": {
-    "text": "Encryption key in the data folder",
-    "source": "000000000000"
+    "text": "Ключ шифрования в папке данных",
+    "source": "8dbb63bac878"
   },
   "app.set.attn.key_do": {
-    "text": "Move the key",
-    "source": "000000000000"
+    "text": "Переместить ключ",
+    "source": "4f7042b14892"
   },
   "app.set.attn.key_open": {
-    "text": "Open the key card",
-    "source": "000000000000"
+    "text": "Открыть карточку ключа",
+    "source": "c0324fb699d8"
   },
   "app.set.attn.key_why": {
-    "text": "A copy of the data folder can decrypt every stored credential.",
-    "source": "000000000000"
+    "text": "С копией папки данных можно расшифровать все сохранённые учётные данные.",
+    "source": "4478e7b6c123"
   },
   "app.set.attn.login_do": {
-    "text": "Update it",
-    "source": "000000000000"
+    "text": "Обновить",
+    "source": "2f6a70864189"
   },
   "app.set.attn.login_expired": {
-    "text": "{name} login has likely expired",
-    "source": "000000000000"
+    "text": "Срок действия входа для {name}, вероятно, истёк",
+    "source": "a1dfde164cd9"
   },
   "app.set.attn.login_expired_why": {
-    "text": "CashPilot may not be reading that balance now. Save a new login.",
-    "source": "000000000000"
+    "text": "Возможно, CashPilot сейчас не считывает этот баланс. Сохраните новые данные для входа.",
+    "source": "432f3d3e8b5c"
   },
   "app.set.attn.login_soon": {
-    "text": "{name} login expires soon",
-    "source": "000000000000"
+    "text": "Срок действия входа для {name} скоро истекает",
+    "source": "28ddc33b409f"
   },
   "app.set.attn.login_soon_date": {
-    "text": "It stops working on {date}. After that, CashPilot cannot read that balance.",
-    "source": "000000000000"
+    "text": "Вход может перестать работать около {date}. Обновите его, чтобы CashPilot и дальше считывал этот баланс.",
+    "source": "ad4e85c389d1"
   },
   "app.set.attn.login_soon_why": {
-    "text": "It is close to its usual lifetime. Renew it before collection stops.",
-    "source": "000000000000"
+    "text": "Вход приближается к своему обычному сроку действия. Обновите его, пока сбор не остановился.",
+    "source": "ebb69d512881"
   },
   "app.set.attn.old": {
-    "text": "{n, plural, one {# box is too old to report} other {# boxes are too old to report}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# машина слишком устарела для отправки отчётов} few {# машины слишком устарели для отправки отчётов} many {# машин слишком устарели для отправки отчётов} other {# машины слишком устарели для отправки отчётов}}",
+    "source": "a1423ca7e72d"
   },
   "app.set.attn.old_why": {
-    "text": "Update the CashPilot worker on {boxes}.",
-    "source": "000000000000"
+    "text": "Обновите воркер CashPilot на {boxes}.",
+    "source": "36131035f17b"
   },
   "app.set.attn.partial": {
-    "text": "Some checks could not load. Reload the page to try again.",
-    "source": "000000000000"
+    "text": "Некоторые проверки не загрузились. Перезагрузите страницу, чтобы повторить попытку.",
+    "source": "d10c7e6d8f1a"
   },
   "app.set.attn.run_failed": {
-    "text": "The last collection run failed",
-    "source": "000000000000"
+    "text": "Последний запуск сбора завершился ошибкой",
+    "source": "d37f18232336"
   },
   "app.set.attn.run_failed_why": {
-    "text": "No service was read in that run. The server log says why.",
-    "source": "000000000000"
+    "text": "В этом запуске не был считан ни один сервис. Причина указана в логах сервера.",
+    "source": "41c599909241"
   },
   "app.set.attn.update": {
-    "text": "An update is ready for {box}",
-    "source": "000000000000"
+    "text": "Для {box} готово обновление",
+    "source": "7cae7df42024"
   },
   "app.set.attn.update_why": {
-    "text": "{box} runs {current}. {latest} is out.",
-    "source": "000000000000"
+    "text": "На {box} работает {current}. Вышла версия {latest}.",
+    "source": "ad623f7ef413"
   },
   "app.set.coll.hint": {
-    "text": "Where to find these values",
-    "source": "000000000000"
+    "text": "Где найти эти значения",
+    "source": "849c1b73474e"
   },
   "app.set.coll.last_hours": {
-    "text": "Last collection {n, plural, one {# hour} other {# hours}} ago",
-    "source": "000000000000"
+    "text": "Последний сбор {n, plural, one {# час} few {# часа} many {# часов} other {# часа}} назад",
+    "source": "611fd14308b6"
   },
   "app.set.coll.last_min": {
-    "text": "Last collection {n, plural, one {# min} other {# min}} ago",
-    "source": "000000000000"
+    "text": "Последний сбор {n, plural, one {# мин} few {# мин} many {# мин} other {# мин}} назад",
+    "source": "20ebf53b47d8"
   },
   "app.set.coll.last_now": {
-    "text": "Last collection less than a minute ago",
-    "source": "000000000000"
+    "text": "Последний сбор меньше минуты назад",
+    "source": "85f88000bd13"
   },
   "app.set.coll.never": {
-    "text": "Not collected yet",
-    "source": "000000000000"
+    "text": "Сбора ещё не было",
+    "source": "bda9882d14ca"
   },
   "app.set.coll.not_set_up": {
-    "text": "Not set up",
-    "source": "000000000000"
+    "text": "Не настроено",
+    "source": "94b768af7423"
   },
   "app.set.coll.save": {
-    "text": "Save {name}",
-    "source": "000000000000"
+    "text": "Сохранить {name}",
+    "source": "20e60888b446"
   },
   "app.set.coll.set_up": {
-    "text": "Set up",
-    "source": "000000000000"
+    "text": "Настроить",
+    "source": "4da10f1fbb17"
   },
   "app.set.fine.coll": {
-    "text": "{n} of {total} services set up",
-    "source": "000000000000"
+    "text": "Настроено сервисов: {n} из {total}",
+    "source": "dc692b8acf52"
   },
   "app.set.fine.ids": {
-    "text": "{n, plural, one {# device id kept} other {# device ids kept}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {Сохранён # ID устройства} few {Сохранено # ID устройств} many {Сохранено # ID устройств} other {Сохранено # ID устройства}}",
+    "source": "027c0c283cb7"
   },
   "app.set.fine.title": {
-    "text": "In order:",
-    "source": "000000000000"
+    "text": "Всё в порядке:",
+    "source": "b3d88543b48c"
   },
   "app.set.fine.update": {
-    "text": "{box} runs {version}, the newest release",
-    "source": "000000000000"
+    "text": "На {box} работает {version}, новейшая версия",
+    "source": "c5bb4633af3a"
   },
   "app.set.idx.coll": {
-    "text": "{n} of {total} set up",
-    "source": "000000000000"
+    "text": "Настроено: {n} из {total}",
+    "source": "b415a8749f47"
   },
   "app.set.idx.coll_partial": {
-    "text": "{n} incomplete",
-    "source": "000000000000"
+    "text": "Не завершено: {n}",
+    "source": "f5d95c424ae1"
   },
   "app.set.idx.drafts": {
-    "text": "{n, plural, one {# saved import} other {# saved imports}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# сохранённый импорт} few {# сохранённых импорта} many {# сохранённых импортов} other {# сохранённого импорта}}",
+    "source": "d098283c21c2"
   },
   "app.set.idx.drafts_none": {
-    "text": "Nothing imported yet",
-    "source": "000000000000"
+    "text": "Пока ничего не импортировано",
+    "source": "e6902b591527"
   },
   "app.set.idx.env": {
-    "text": "{n, plural, one {# variable} other {# variables}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# переменная} few {# переменные} many {# переменных} other {# переменной}}",
+    "source": "f9d82f0c0a5c"
   },
   "app.set.idx.health": {
-    "text": "{n, plural, one {# login} other {# logins}} in date",
-    "source": "000000000000"
+    "text": "{n, plural, one {# вход действителен} few {# входа действительны} many {# входов действительны} other {# входа действительны}}",
+    "source": "f4fbf540aab9"
   },
   "app.set.idx.health_expired": {
-    "text": "{n} likely expired",
-    "source": "000000000000"
+    "text": "Вероятно, истекли: {n}",
+    "source": "9e3827ec5062"
   },
   "app.set.idx.health_soon": {
-    "text": "{n} expiring soon",
-    "source": "000000000000"
+    "text": "Скоро истекают: {n}",
+    "source": "622abb3ede73"
   },
   "app.set.idx.ids": {
-    "text": "{n} kept, {used} in use",
-    "source": "000000000000"
+    "text": "Сохранено: {n}, используется: {used}",
+    "source": "28c39ab82554"
   },
   "app.set.idx.ids_none": {
-    "text": "None kept yet",
-    "source": "000000000000"
+    "text": "Пока ничего не сохранено",
+    "source": "ae7f93353a8a"
   },
   "app.set.idx.nothing": {
-    "text": "Nothing to fix",
-    "source": "000000000000"
+    "text": "Исправлять нечего",
+    "source": "b4f3c1ee72c3"
   },
   "app.set.idx.partial": {
-    "text": "Some checks failed",
-    "source": "000000000000"
+    "text": "Некоторые проверки не пройдены",
+    "source": "28e0ce2998fb"
   },
   "app.set.idx.to_fix": {
-    "text": "{n} to fix",
-    "source": "000000000000"
+    "text": "Исправить: {n}",
+    "source": "4c50a9bcc973"
   },
   "app.set.key.copy_left": {
-    "text": "A copy is in the data folder",
-    "source": "000000000000"
+    "text": "Копия лежит в папке данных",
+    "source": "3814a18d4dad"
   },
   "app.set.key.data": {
-    "text": "In the data folder",
-    "source": "000000000000"
+    "text": "В папке данных",
+    "source": "432831d88a83"
   },
   "app.set.key.old_left": {
-    "text": "An older key file is left",
-    "source": "000000000000"
+    "text": "Остался старый файл ключа",
+    "source": "aaa019caa66c"
   },
   "app.set.key.outside": {
-    "text": "Key outside the data folder",
-    "source": "000000000000"
+    "text": "Ключ вне папки данных",
+    "source": "32daf156951d"
   },
   "app.set.key.see": {
-    "text": "See the key card",
-    "source": "000000000000"
+    "text": "См. карточку ключа",
+    "source": "44d361bedf0e"
   },
   "app.set.tag.fix": {
-    "text": "Fix",
-    "source": "000000000000"
+    "text": "Исправить",
+    "source": "21f1595b614f"
   },
   "app.set.tag.old": {
-    "text": "Old",
-    "source": "000000000000"
+    "text": "Устарело",
+    "source": "bca97160f4e1"
   },
   "app.set.tag.soon": {
-    "text": "Soon",
-    "source": "000000000000"
+    "text": "Скоро",
+    "source": "cf0ee3547a4e"
   },
   "app.set.tag.start": {
-    "text": "Start",
-    "source": "000000000000"
+    "text": "Запустить",
+    "source": "e4bb9f1ece9a"
   },
   "app.settings.load_failed": {
     "text": "Не удалось загрузить настройки. Возможно, ваш сеанс истёк — перезагрузите страницу и войдите снова, если вас попросят.",
@@ -6236,12 +6236,12 @@
     "source": "75a288c0d689"
   },
   "dashboard.waiting.scope": {
-    "text": "Done, Snooze and Mute apply to everyone who uses this CashPilot.",
-    "source": "000000000000"
+    "text": "«Готово», «Отложить» и «Без звука» действуют для всех, кто пользуется этим CashPilot.",
+    "source": "a436348b1e60"
   },
   "dashboard.waiting.settings": {
-    "text": "Notification settings",
-    "source": "000000000000"
+    "text": "Настройки уведомлений",
+    "source": "63568f0582af"
   },
   "dashboard.waiting.title": {
     "text": "Ожидающие средства",
@@ -8540,8 +8540,8 @@
     "source": "a039dd154df9"
   },
   "fleet.flag.locked_out": {
-    "text": "LOCKED OUT",
-    "source": "000000000000"
+    "text": "ЗАБЛОКИРОВАН",
+    "source": "e8b96c5edf52"
   },
   "fleet.flag.url_refused": {
     "text": "обычный HTTP отклонён",
@@ -8784,12 +8784,12 @@
     "source": "7e6aaed3e951"
   },
   "fleet.locked_out_note": {
-    "text": "{w, plural, one {# worker is locked out} other {# workers are locked out}}. CashPilot is actively refusing {w, plural, =1 {its} other {their}} shared key because enrollment never completed. Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then remove {w, plural, =1 {it} other {them}} below so {w, plural, =1 {it} other {they}} can enroll again.",
-    "source": "000000000000"
+    "text": "{w, plural, one {# воркер заблокирован} few {# воркера заблокированы} many {# воркеров заблокировано} other {# воркера заблокировано}}. CashPilot намеренно отклоняет {w, plural, =1 {его} other {их}} общий ключ, потому что подключение так и не завершилось. Обновите воркер до версии 1.0.0 или новее. Для воркеров в Docker убедитесь, что /data доступен для записи и является постоянным. Затем удалите {w, plural, =1 {его} other {их}} ниже, чтобы {w, plural, =1 {он мог} other {они могли}} подключиться снова.",
+    "source": "5b822b783b7d"
   },
   "fleet.locked_out_note_hidden": {
-    "text": "{w, plural, one {# worker is locked out} other {# workers are locked out}} ({hidden, plural, one {# container} other {# containers}} not counted above). CashPilot is actively refusing {w, plural, =1 {its} other {their}} shared key because enrollment never completed. Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then remove {w, plural, =1 {the locked-out worker} other {the locked-out workers}} below so {w, plural, =1 {it} other {they}} can enroll again.",
-    "source": "000000000000"
+    "text": "{w, plural, one {# воркер заблокирован} few {# воркера заблокированы} many {# воркеров заблокировано} other {# воркера заблокировано}} ({hidden, plural, one {# контейнер не учтён} few {# контейнера не учтены} many {# контейнеров не учтены} other {# контейнера не учтены}} выше). CashPilot намеренно отклоняет {w, plural, =1 {его} other {их}} общий ключ, потому что подключение так и не завершилось. Обновите воркер до версии 1.0.0 или новее. Для воркеров в Docker убедитесь, что /data доступен для записи и является постоянным. Затем удалите {w, plural, =1 {заблокированный воркер} other {заблокированные воркеры}} ниже, чтобы {w, plural, =1 {он мог} other {они могли}} подключиться снова.",
+    "source": "c2c84815c929"
   },
   "fleet.miner.ahead": {
     "text": "Время показания опережает время этого браузера",
@@ -9368,12 +9368,12 @@
     "source": "6c6ed69c8464"
   },
   "fleet.row.locked_out": {
-    "text": "locked out",
-    "source": "000000000000"
+    "text": "заблокирован",
+    "source": "406ec7233dcb"
   },
   "fleet.row.locked_out_action": {
-    "text": "Upgrade to worker version 1.0.0 or later. For Docker workers, make sure /data is writable and persistent. Then remove it so it can enroll again.",
-    "source": "000000000000"
+    "text": "Обновите воркер до версии 1.0.0 или новее. Для воркеров в Docker убедитесь, что /data доступен для записи и является постоянным. Затем удалите его, чтобы он мог подключиться снова.",
+    "source": "992cd9bd9c25"
   },
   "fleet.row.none": {
     "text": "нет",
@@ -9736,12 +9736,12 @@
     "source": "25e21d65cb31"
   },
   "import.apply.n": {
-    "text": "Save the {n, plural, one {# ticked service} other {# ticked services}}",
-    "source": "000000000000"
+    "text": "Сохранить {n, plural, one {# отмеченный сервис} few {# отмеченных сервиса} many {# отмеченных сервисов} other {# отмеченного сервиса}}",
+    "source": "da9d98c2a095"
   },
   "import.apply.reason": {
-    "text": "{n, plural, one {# service is not ticked: it needs a value first.} other {# services are not ticked: each needs a value first.}}",
-    "source": "000000000000"
+    "text": "{n, plural, one {# сервис не отмечен: сначала для него нужно указать значение.} few {# сервиса не отмечены: для каждого сначала нужно указать значение.} many {# сервисов не отмечено: для каждого сначала нужно указать значение.} other {# сервиса не отмечено: для каждого сначала нужно указать значение.}}",
+    "source": "524f066815f4"
   },
   "import.apply.saved": {
     "text": "Сохранено: {n, plural, one {# сервис} few {# сервиса} many {# сервисов} other {# сервиса}}.",
@@ -9752,8 +9752,8 @@
     "source": "dd99b8d9426e"
   },
   "import.col.pick": {
-    "text": "Bring over",
-    "source": "000000000000"
+    "text": "Перенести",
+    "source": "47c2ce885692"
   },
   "import.col.service": {
     "text": "Сервис",
@@ -9764,12 +9764,12 @@
     "source": "74a883a037bc"
   },
   "import.deploy.completed": {
-    "text": "Already deployed in this batch:\n{targets}",
-    "source": "000000000000"
+    "text": "Уже развёрнуто в этом пакете:\n{targets}",
+    "source": "3d7cdf4e857b"
   },
   "import.deploy.completed_target": {
-    "text": "{slug} on {worker}",
-    "source": "000000000000"
+    "text": "{slug} на {worker}",
+    "source": "28033f8c565c"
   },
   "import.deploy.device_id": {
     "text": "ID устройства: {id}.",
@@ -9796,8 +9796,8 @@
     "source": "095b7787da40"
   },
   "import.drafts.deploy_all_n": {
-    "text": "Deploy all {n} to {boxes, plural, one {# box} other {# boxes}}",
-    "source": "000000000000"
+    "text": "Развернуть все {n} на {boxes, plural, one {# машине} few {# машинах} many {# машинах} other {# машинах}}",
+    "source": "d482f389083f"
   },
   "import.drafts.deploy_to": {
     "text": "Развернуть на",
@@ -9820,8 +9820,8 @@
     "source": "afa3143bb28b"
   },
   "import.drafts.stop_html": {
-    "text": "<b>Stop the old tool on a box before you deploy there.</b> Two copies behind one connection earn as one, and a device id must not run twice.",
-    "source": "000000000000"
+    "text": "<b>Остановите старый инструмент на машине, прежде чем разворачивать на ней.</b> Две копии за одним подключением зарабатывают как одна, а один ID устройства нельзя запускать дважды.",
+    "source": "664c0e52acef"
   },
   "import.err.none": {
     "text": "Добавьте файл или вставьте его содержимое.",
@@ -9904,8 +9904,8 @@
     "source": "6831616f63b9"
   },
   "import.pick": {
-    "text": "Bring over {name}",
-    "source": "000000000000"
+    "text": "Перенести {name}",
+    "source": "7120ebe8d3aa"
   },
   "import.preview": {
     "text": "Проверить, что переносится",
@@ -11040,44 +11040,44 @@
     "source": "14303aa0c4a0"
   },
   "payouts.income.format": {
-    "text": "Format",
-    "source": "000000000000"
+    "text": "Формат",
+    "source": "2f343666aaa8"
   },
   "payouts.income.format_cashpilot": {
-    "text": "CashPilot CSV (all rows)",
-    "source": "000000000000"
+    "text": "CSV CashPilot (все строки)",
+    "source": "9c9d06871433"
   },
   "payouts.income.format_koinly_accrual": {
-    "text": "Koinly universal: earnings (accrual basis)",
-    "source": "000000000000"
+    "text": "Koinly universal: заработок (метод начисления)",
+    "source": "248b1b2e59d3"
   },
   "payouts.income.format_koinly_cash": {
-    "text": "Koinly universal: payouts (cash basis)",
-    "source": "000000000000"
+    "text": "Koinly universal: выплаты (кассовый метод)",
+    "source": "e9091960168a"
   },
   "payouts.income.koinly_left_out_open": {
-    "text": "Left out: {months} (not ended yet).",
-    "source": "000000000000"
+    "text": "Не включены: {months} (ещё не закончились).",
+    "source": "2de609279a8c"
   },
   "payouts.income.koinly_left_out_purged": {
-    "text": "Left out: {months} (the {days}-day deletion can remove some of their readings).",
-    "source": "000000000000"
+    "text": "Не включены: {months} (удаление через {days} дн. может стереть часть их показаний).",
+    "source": "959033dd93c8"
   },
   "payouts.income.koinly_window": {
-    "text": "This file holds whole UTC months, {first} to {last}.",
-    "source": "000000000000"
+    "text": "Этот файл содержит полные месяцы по UTC, с {first} по {last}.",
+    "source": "05b9d58275be"
   },
   "payouts.income.koinly_window_empty": {
-    "text": "No whole, finished UTC month in this range can go in the file. The current month is left out until it ends, and a month is left out if the {days}-day deletion can remove one of its readings.",
-    "source": "000000000000"
+    "text": "Ни один полный завершённый месяц по UTC в этом диапазоне не может попасть в файл. Текущий месяц не включается, пока не закончится, а месяц не включается, если удаление через {days} дн. может стереть одно из его показаний.",
+    "source": "b825e2c32bf1"
   },
   "payouts.income.last_year": {
     "text": "Прошлый год",
     "source": "5822754796c6"
   },
   "payouts.income.not_tax_advice_html": {
-    "text": "This export is not tax advice. Check the rules where you file. <a href=\"https://geiserx.github.io/CashPilot/income-export/#koinly-file\" target=\"_blank\" rel=\"noopener\">How the Koinly file works</a>.",
-    "source": "000000000000"
+    "text": "Этот экспорт не является налоговой консультацией. Проверьте правила там, где вы подаёте декларацию. <a href=\"https://geiserx.github.io/CashPilot/income-export/#koinly-file\" target=\"_blank\" rel=\"noopener\">Как устроен файл Koinly</a>.",
+    "source": "a88fa5d69269"
   },
   "payouts.income.retention": {
     "text": "Старые показания заработка могли быть удалены. Прошлый год может быть неполным.",
@@ -11612,120 +11612,120 @@
     "source": "799ad0268d41"
   },
   "settings.about.learn": {
-    "text": "Learn more: what the update button does",
-    "source": "000000000000"
+    "text": "Подробнее: что делает кнопка обновления",
+    "source": "d806e20ba8d0"
   },
   "settings.about.learn_body_html": {
-    "text": "<p>CashPilot checks GitHub for the latest release. The button runs <code>docker compose pull &amp;&amp; docker compose up -d</code> for you, from a one-shot helper container.</p><p>It installs the newest patch of the image series your compose file pins. Moving to a newer series means editing the image tags: read <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a> first, then update the UI host first and every worker after it.</p><p>An install not managed by Compose gets the manual commands instead.</p>",
-    "source": "000000000000"
+    "text": "<p>CashPilot проверяет на GitHub последний релиз. Кнопка выполняет за вас <code>docker compose pull &amp;&amp; docker compose up -d</code> из одноразового вспомогательного контейнера.</p><p>Она устанавливает последний патч той серии образов, которую закрепляет ваш compose-файл. Чтобы перейти на более новую серию, нужно изменить теги образов: сначала прочитайте <a href=\"https://github.com/GeiserX/CashPilot/blob/main/UPGRADING.md\" target=\"_blank\" rel=\"noopener noreferrer\">UPGRADING.md</a>, затем обновите сначала хост с UI, а после него — каждый воркер.</p><p>Для установки, которой не управляет Compose, вместо этого показываются команды для ручного обновления.</p>",
+    "source": "6c82b6c266df"
   },
   "settings.about.sum": {
-    "text": "The version each server runs, and a button that updates it for you.",
-    "source": "000000000000"
+    "text": "Версия, которую запускает каждый сервер, и кнопка, которая обновит её за вас.",
+    "source": "730a12526944"
   },
   "settings.about.title": {
     "text": "О программе и обновления",
     "source": "a8b2209e311f"
   },
   "settings.attn.title": {
-    "text": "Needs your attention",
-    "source": "000000000000"
+    "text": "Требует вашего внимания",
+    "source": "11de928b330a"
   },
   "settings.collection.collect_now": {
     "text": "Собрать сейчас",
     "source": "5092e5afeeb2"
   },
   "settings.collection.learn": {
-    "text": "Learn more: what gets collected, and when",
-    "source": "000000000000"
+    "text": "Подробнее: что собирается и когда",
+    "source": "ea1093920421"
   },
   "settings.collection.learn_body_html": {
-    "text": "<p>Only services with a built-in collector are listed. Each one reads your balance at the provider with the login you give here.</p><p>Save sends only the fields of that service. A secret you leave blank keeps its stored value.</p><p>CashPilot collects on its own, every 60 minutes unless <code>CASHPILOT_COLLECT_INTERVAL</code> says otherwise. Collect now reads every service at once, and the dashboard shows the result a moment later.</p>",
-    "source": "000000000000"
+    "text": "<p>Здесь показаны только сервисы со встроенным сборщиком. Каждый из них читает ваш баланс у провайдера с помощью данных для входа, которые вы здесь указываете.</p><p>«Сохранить» отправляет только поля этого сервиса. Секрет, оставленный пустым, сохраняет прежнее значение.</p><p>CashPilot собирает данные сам, каждые 60 минут, если в <code>CASHPILOT_COLLECT_INTERVAL</code> не указано иное. «Собрать сейчас» сразу читает все сервисы, а панель покажет результат через несколько секунд.</p>",
+    "source": "141e9c64bb49"
   },
   "settings.collection.sum": {
-    "text": "The logins CashPilot uses to read your balance at each service. You do not have to deploy a service to track it: just add your credentials.",
-    "source": "000000000000"
+    "text": "Данные для входа, с помощью которых CashPilot читает ваш баланс в каждом сервисе. Чтобы отслеживать сервис, разворачивать его не нужно: просто добавьте свои учётные данные.",
+    "source": "b25d86c9d8d2"
   },
   "settings.collection.title": {
     "text": "Сбор заработка",
     "source": "c5a34ca9ef29"
   },
   "settings.copied": {
-    "text": "Copied",
-    "source": "000000000000"
+    "text": "Скопировано",
+    "source": "8d525e5f158b"
   },
   "settings.copy": {
-    "text": "Copy",
-    "source": "000000000000"
+    "text": "Копировать",
+    "source": "e21f935f11d7"
   },
   "settings.copy_failed": {
     "text": "Не удалось скопировать. Текст выделен: скопируйте его вручную.",
     "source": "2318331a3d5b"
   },
   "settings.earner_secrets.compose": {
-    "text": "Show it in a compose file",
-    "source": "000000000000"
+    "text": "Показать в compose-файле",
+    "source": "3e1e8d5bcb5d"
   },
   "settings.earner_secrets.howto": {
-    "text": "How to turn on file mode, and how to undo it",
-    "source": "000000000000"
+    "text": "Как включить файловый режим и как его отменить",
+    "source": "07a74ae06024"
   },
   "settings.earner_secrets.howto_lede": {
-    "text": "Do it on each box. \"Show steps\" on a row gives the same steps for that box, and ticks each one as the box reports it.",
-    "source": "000000000000"
+    "text": "Сделайте это на каждой машине. «Показать шаги» в строке выводит те же шаги для этой машины и отмечает каждый, когда машина о нём сообщает.",
+    "source": "9eb39a9ba96d"
   },
   "settings.earner_secrets.step1": {
-    "text": "Add this line to the worker's environment",
-    "source": "000000000000"
+    "text": "Добавьте эту строку в окружение воркера",
+    "source": "57eba232d1f0"
   },
   "settings.earner_secrets.step2": {
-    "text": "Recreate the worker container",
-    "source": "000000000000"
+    "text": "Пересоздайте контейнер воркера",
+    "source": "f61f58f121fe"
   },
   "settings.earner_secrets.step3": {
-    "text": "Redeploy each earner on that box",
-    "source": "000000000000"
+    "text": "Переразверните каждое приложение для заработка на этой машине",
+    "source": "1739b383f8ac"
   },
   "settings.earner_secrets.step3_text": {
-    "text": "Press Redeploy on each one on the dashboard.",
-    "source": "000000000000"
+    "text": "Нажмите «Переразвернуть» для каждого из них на панели.",
+    "source": "6b573202151a"
   },
   "settings.earner_secrets.sum_html": {
-    "text": "<b>File mode:</b> each earner reads its passwords from a file.<br><b>Container settings:</b> the passwords sit in Docker, where anyone with Docker access can read them.",
-    "source": "000000000000"
+    "text": "<b>Файловый режим:</b> каждое приложение для заработка читает свои пароли из файла.<br><b>Настройки контейнера:</b> пароли хранятся в Docker, где их может прочитать любой, у кого есть доступ к Docker.",
+    "source": "064dc21f8576"
   },
   "settings.earner_secrets.title": {
     "text": "Учётные данные приложений для заработка на каждой машине",
     "source": "19ab1e31b117"
   },
   "settings.earner_secrets.undo_html": {
-    "text": "<b>To undo:</b> remove the line, then do steps 2 and 3 again. The passwords go back into the container settings.",
-    "source": "000000000000"
+    "text": "<b>Чтобы отменить:</b> удалите строку, затем снова выполните шаги 2 и 3. Пароли вернутся в настройки контейнера.",
+    "source": "ae02b1357053"
   },
   "settings.earner_secrets.what": {
-    "text": "What file mode protects against, and what it does not",
-    "source": "000000000000"
+    "text": "От чего защищает файловый режим, а от чего нет",
+    "source": "61d12c61993a"
   },
   "settings.earner_secrets.what_body_html": {
-    "text": "<p><code>docker inspect</code>, a backup of Docker's folder and any tool with the Docker socket show the container settings in plain text. File mode takes the passwords out of them.</p><p>Root on that box can still read the file. File mode is not a wall against root.</p><p>It does not cover custom services. The <a href=\"https://geiserx.github.io/CashPilot/earner-secrets/\" target=\"_blank\" rel=\"noopener noreferrer\">guide</a> lists which earners it covers.</p>",
-    "source": "000000000000"
+    "text": "<p><code>docker inspect</code>, резервная копия папки Docker и любой инструмент с доступом к сокету Docker показывают настройки контейнера открытым текстом. Файловый режим убирает из них пароли.</p><p>Root на этой машине всё равно может прочитать файл. Файловый режим не защищает от root.</p><p>Он не распространяется на собственные сервисы. В <a href=\"https://geiserx.github.io/CashPilot/earner-secrets/\" target=\"_blank\" rel=\"noopener noreferrer\">руководстве</a> указано, какие приложения для заработка он охватывает.</p>",
+    "source": "1b141944c214"
   },
   "settings.env.learn": {
-    "text": "Learn more: which settings can never change while CashPilot runs",
-    "source": "000000000000"
+    "text": "Подробнее: какие настройки нельзя изменить, пока CashPilot работает",
+    "source": "d770cc7e8a7c"
   },
   "settings.env.learn_body_html": {
-    "text": "<p>A setting passed with Docker <code>-e</code> shows locked. Three settings cannot change at runtime at all:</p><ul><li>The session key signs the logins already in use.</li><li>The data directory is where the open database lives.</li><li>The fleet key is what enrolled workers already hold.</li></ul>",
-    "source": "000000000000"
+    "text": "<p>Настройка, переданная через Docker <code>-e</code>, отображается как заблокированная. Три настройки вообще нельзя изменить во время работы:</p><ul><li>Ключ сессии подписывает уже используемые входы.</li><li>В каталоге данных находится открытая база данных.</li><li>Ключ парка уже есть у подключённых воркеров.</li></ul>",
+    "source": "6193411da00a"
   },
   "settings.env.store": {
-    "text": "Store a value that does not take effect",
-    "source": "000000000000"
+    "text": "Сохранить значение, которое не вступит в силу",
+    "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Settings CashPilot reads once, when it starts. To change one, set it in your compose file or Unraid template, then restart.",
-    "source": "000000000000"
+    "text": "Настройки, которые CashPilot читает один раз, при запуске. Чтобы изменить одну из них, задайте её в compose-файле или шаблоне Unraid, затем перезапустите.",
+    "source": "f2f1a2c8edea"
   },
   "settings.env.title": {
     "text": "Окружение",
@@ -11736,8 +11736,8 @@
     "source": "74a883a037bc"
   },
   "settings.health.sum": {
-    "text": "How long each saved login should keep working. The values are never shown here.",
-    "source": "000000000000"
+    "text": "Как долго каждый сохранённый вход должен оставаться рабочим. Сами значения здесь никогда не показываются.",
+    "source": "c7a67f8e70ff"
   },
   "settings.health.title": {
     "text": "Работоспособность учётных данных",
@@ -11752,100 +11752,100 @@
     "source": "f7917eced9c2"
   },
   "settings.identities.learn": {
-    "text": "Learn more: why ids are kept, and who can see them",
-    "source": "000000000000"
+    "text": "Подробнее: зачем хранятся ID и кто может их видеть",
+    "source": "5aa6c4765a82"
   },
   "settings.identities.learn_body_html": {
-    "text": "<p>An id stays here after you remove its service. Use it to find the device at the provider, or to give a new box the same id.</p><ul><li>Every Show and Copy is written to the audit log.</li><li>Passwords, keys and wallet seeds are never kept here.</li><li>Change gives a box a new id. Add an id keeps an id that CashPilot did not deploy with.</li><li>Download all asks for your password, because the file holds every id in full.</li></ul>",
-    "source": "000000000000"
+    "text": "<p>ID остаётся здесь после удаления его сервиса. С его помощью можно найти устройство у провайдера или присвоить новой машине тот же ID.</p><ul><li>Каждое действие «Показать» и «Копировать» записывается в журнал аудита.</li><li>Пароли, ключи и сид-фразы кошельков здесь никогда не хранятся.</li><li>«Изменить» присваивает машине новый ID. «Добавить ID» сохраняет ID, с которым CashPilot не разворачивал сервис.</li><li>«Скачать все» запрашивает ваш пароль, потому что файл содержит все ID полностью.</li></ul>",
+    "source": "a5cc221bda51"
   },
   "settings.identities.sum": {
-    "text": "The device id each service was deployed with, per box. A value stays hidden until you show or copy it.",
-    "source": "000000000000"
+    "text": "ID устройства, с которым был развёрнут каждый сервис, для каждой машины. Значение скрыто, пока вы не покажете или не скопируете его.",
+    "source": "f501f693cad8"
   },
   "settings.identities.title": {
     "text": "ID устройств",
     "source": "50f9180d8fbd"
   },
   "settings.import.files_cf_html": {
-    "text": "<code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/cashfactory/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
-    "source": "000000000000"
+    "text": "<code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/cashfactory/\" target=\"_blank\" rel=\"noopener noreferrer\">Руководство</a>",
+    "source": "f7502b777fe6"
   },
   "settings.import.files_help": {
-    "text": "Which files to add, and the guide for each tool",
-    "source": "000000000000"
+    "text": "Какие файлы добавить и руководство для каждого инструмента",
+    "source": "b7590827e544"
   },
   "settings.import.files_ii_html": {
-    "text": "<code>properties.conf</code>, plus <code>earnapp.txt</code> and <code>proxyrack.txt</code> if you have them, so your linked devices come over. <a href=\"https://geiserx.github.io/CashPilot/migrate/internetincome/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
-    "source": "000000000000"
+    "text": "<code>properties.conf</code>, а также <code>earnapp.txt</code> и <code>proxyrack.txt</code>, если они у вас есть, чтобы перенести привязанные устройства. <a href=\"https://geiserx.github.io/CashPilot/migrate/internetincome/\" target=\"_blank\" rel=\"noopener noreferrer\">Руководство</a>",
+    "source": "17bd2280f4b5"
   },
   "settings.import.files_limit": {
-    "text": "(up to 4, 64 KiB in total)",
-    "source": "000000000000"
+    "text": "(до 4, всего до 64 KiB)",
+    "source": "9c638211faac"
   },
   "settings.import.files_m4b_html": {
-    "text": "<code>config/user-config.json</code>, or its <code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/money4band/\" target=\"_blank\" rel=\"noopener noreferrer\">Guide</a>",
-    "source": "000000000000"
+    "text": "<code>config/user-config.json</code> или его <code>.env</code>. <a href=\"https://geiserx.github.io/CashPilot/migrate/money4band/\" target=\"_blank\" rel=\"noopener noreferrer\">Руководство</a>",
+    "source": "92bf0eba2bc1"
   },
   "settings.import.learn": {
-    "text": "Learn more: what happens to your files",
-    "source": "000000000000"
+    "text": "Подробнее: что происходит с вашими файлами",
+    "source": "1225bc58150a"
   },
   "settings.import.learn_body_html": {
-    "text": "<p>Nothing in the files is run or fetched. CashPilot does not keep the files.</p><p>Saved imports stay here, encrypted, so you can deploy them to more boxes later.</p>",
-    "source": "000000000000"
+    "text": "<p>Ничего из файлов не запускается и не загружается. CashPilot не хранит файлы.</p><p>Сохранённые импорты остаются здесь в зашифрованном виде, чтобы позже вы могли развернуть их на других машинах.</p>",
+    "source": "96e09a8fe881"
   },
   "settings.import.paste": {
-    "text": "Or paste one file instead",
-    "source": "000000000000"
+    "text": "Или вставьте один файл",
+    "source": "c2f729771c95"
   },
   "settings.import.step1": {
-    "text": "Add your old config",
-    "source": "000000000000"
+    "text": "Добавьте старую конфигурацию",
+    "source": "0ad99e97623f"
   },
   "settings.import.step2": {
-    "text": "Pick what comes over",
-    "source": "000000000000"
+    "text": "Выберите, что перенести",
+    "source": "7cab1bba9efe"
   },
   "settings.import.step2_wait": {
-    "text": "Check your files first. Then this step lists each service CashPilot can bring over.",
-    "source": "000000000000"
+    "text": "Сначала проверьте файлы. Затем на этом шаге появится список сервисов, которые CashPilot может перенести.",
+    "source": "a4a75073f3ca"
   },
   "settings.import.step3": {
-    "text": "Deploy it",
-    "source": "000000000000"
+    "text": "Разверните",
+    "source": "84e21996e8ac"
   },
   "settings.import.steps_aria": {
-    "text": "Import steps",
-    "source": "000000000000"
+    "text": "Шаги импорта",
+    "source": "d2b93e0000ef"
   },
   "settings.import.sum": {
-    "text": "Bring your services over from money4band, CashFactory or InternetIncome. CashPilot shows what it found before it saves anything.",
-    "source": "000000000000"
+    "text": "Перенесите свои сервисы из money4band, CashFactory или InternetIncome. CashPilot покажет, что нашёл, прежде чем что-либо сохранить.",
+    "source": "3bcadbc4469c"
   },
   "settings.index.aria": {
     "text": "Разделы настроек",
     "source": "e26d51d36781"
   },
   "settings.index.earner_secrets": {
-    "text": "Earner credentials",
-    "source": "000000000000"
+    "text": "Учётные данные приложений для заработка",
+    "source": "8d110fb45825"
   },
   "settings.index.group.devices": {
-    "text": "Devices and backups",
-    "source": "000000000000"
+    "text": "Устройства и резервные копии",
+    "source": "af8c1673a901"
   },
   "settings.index.group.earnings": {
-    "text": "Earnings",
-    "source": "000000000000"
+    "text": "Заработок",
+    "source": "81920761dd55"
   },
   "settings.index.group.security": {
-    "text": "Security",
-    "source": "000000000000"
+    "text": "Безопасность",
+    "source": "8f6fb4eb7f42"
   },
   "settings.index.group.system": {
-    "text": "System",
-    "source": "000000000000"
+    "text": "Система",
+    "source": "6725e7bbcd28"
   },
   "settings.index.import": {
     "text": "Импорт из другого инструмента",
@@ -11860,12 +11860,12 @@
     "source": "ac20a57bfde0"
   },
   "settings.key.learn": {
-    "text": "Learn more: why the key's place matters",
-    "source": "000000000000"
+    "text": "Подробнее: почему важно, где хранится ключ",
+    "source": "88e343595c8c"
   },
   "settings.key.learn_body_html": {
-    "text": "<p>On a default install the key sits in the data folder, next to the database it decrypts. Anyone with a copy of that folder can read your credentials.</p><p>Keep the key outside the folder, and a copy of the folder alone is no longer enough. <a href=\"https://geiserx.github.io/CashPilot/encryption-key/\" target=\"_blank\" rel=\"noopener noreferrer\">Read the guide</a>.</p>",
-    "source": "000000000000"
+    "text": "<p>При установке по умолчанию ключ лежит в папке данных, рядом с базой данных, которую он расшифровывает. Любой, у кого есть копия этой папки, может прочитать ваши учётные данные.</p><p>Храните ключ вне этой папки, и одной копии папки уже будет недостаточно. <a href=\"https://geiserx.github.io/CashPilot/encryption-key/\" target=\"_blank\" rel=\"noopener noreferrer\">Прочитайте руководство</a>.</p>",
+    "source": "3738daf137cf"
   },
   "settings.key.reveal": {
     "text": "Показать ключ",
@@ -11896,8 +11896,8 @@
     "source": "2fff7668adc1"
   },
   "settings.key.sum": {
-    "text": "One key decrypts every credential CashPilot stores.",
-    "source": "000000000000"
+    "text": "Один ключ расшифровывает все учётные данные, которые хранит CashPilot.",
+    "source": "1e10389dc6c8"
   },
   "settings.key.title": {
     "text": "Ключ шифрования учётных данных",
@@ -11912,236 +11912,236 @@
     "source": "47d2a515ef2f"
   },
   "settings.notify.badge_for": {
-    "text": "{kind} on the bell number",
-    "source": "000000000000"
+    "text": "{kind} в числе на колокольчике",
+    "source": "536de4786cc0"
   },
   "settings.notify.channels": {
-    "text": "Pushes go to: {list}.",
-    "source": "000000000000"
+    "text": "Push-уведомления отправляются в: {list}.",
+    "source": "551ed605ced8"
   },
   "settings.notify.channels_how": {
-    "text": "How to set up a channel",
-    "source": "000000000000"
+    "text": "Как настроить канал",
+    "source": "a0d5a98925d0"
   },
   "settings.notify.col_badge": {
-    "text": "Bell number",
-    "source": "000000000000"
+    "text": "Число на колокольчике",
+    "source": "787bb790194f"
   },
   "settings.notify.col_kind": {
-    "text": "Kind, with an example",
-    "source": "000000000000"
+    "text": "Тип и пример",
+    "source": "82611b52ccb4"
   },
   "settings.notify.col_push": {
     "text": "Push",
-    "source": "000000000000"
+    "source": "731ce7ed8089"
   },
   "settings.notify.custom": {
-    "text": "Custom",
-    "source": "000000000000"
+    "text": "Свои настройки",
+    "source": "494ca78f7374"
   },
   "settings.notify.dashboard": {
-    "text": "Dashboard",
-    "source": "000000000000"
+    "text": "Панель",
+    "source": "67b696468610"
   },
   "settings.notify.desc": {
-    "text": "Choose what interrupts you: the number on the bell and the pushes to your phone. The bell list and the Dashboard always show every problem. These choices apply to everyone who uses this CashPilot.",
-    "source": "000000000000"
+    "text": "Выберите, что будет вас отвлекать: число на колокольчике и push-уведомления на телефон. Список под колокольчиком и панель всегда показывают все проблемы. Эти настройки действуют для всех, кто пользуется этим CashPilot.",
+    "source": "db5920777918"
   },
   "settings.notify.ex.activity": {
-    "text": "An earner sent mail or probed your network",
-    "source": "000000000000"
+    "text": "Приложение для заработка отправило почту или сканировало вашу сеть",
+    "source": "c16f0d00b13f"
   },
   "settings.notify.ex.collection": {
-    "text": "A login expired, so a balance stopped updating",
-    "source": "000000000000"
+    "text": "Истёк срок входа, и баланс перестал обновляться",
+    "source": "2eee5cbc88ad"
   },
   "settings.notify.ex.fleet": {
-    "text": "An earner stopped, or a box lost Docker",
-    "source": "000000000000"
+    "text": "Приложение для заработка остановилось, или на машине пропал Docker",
+    "source": "4a0b782bc289"
   },
   "settings.notify.ex.payouts": {
-    "text": "A balance dropped: was this a payout?",
-    "source": "000000000000"
+    "text": "Баланс уменьшился: это была выплата?",
+    "source": "c09f4a617653"
   },
   "settings.notify.ex.reminders": {
-    "text": "Claim within 3 days, or the balance is lost",
-    "source": "000000000000"
+    "text": "Получите в течение 3 дней, иначе баланс будет потерян",
+    "source": "95b5bd948720"
   },
   "settings.notify.ex.slowed": {
-    "text": "A balance has not moved for 2 days",
-    "source": "000000000000"
+    "text": "Баланс не менялся 2 дня",
+    "source": "7c27dd6e941e"
   },
   "settings.notify.kind.activity": {
-    "text": "Activity alerts (owner only)",
-    "source": "000000000000"
+    "text": "Оповещения об активности (только для владельца)",
+    "source": "c4d844a8f04d"
   },
   "settings.notify.kind.collection": {
-    "text": "Collection problems",
-    "source": "000000000000"
+    "text": "Проблемы со сбором данных",
+    "source": "d3c0e482a524"
   },
   "settings.notify.kind.fleet": {
-    "text": "Earners and boxes",
-    "source": "000000000000"
+    "text": "Приложения для заработка и машины",
+    "source": "923c947267db"
   },
   "settings.notify.kind.payouts": {
-    "text": "Payout questions",
-    "source": "000000000000"
+    "text": "Вопросы о выплатах",
+    "source": "34a1399982f1"
   },
   "settings.notify.kind.reminders": {
-    "text": "Money waiting reminders",
-    "source": "000000000000"
+    "text": "Напоминания «Деньги ждут»",
+    "source": "27ef90981150"
   },
   "settings.notify.kind.slowed": {
-    "text": "Earning slowed",
-    "source": "000000000000"
+    "text": "Заработок замедлился",
+    "source": "c6fcc1b0f13a"
   },
   "settings.notify.let": {
-    "text": "During quiet hours, still push:",
-    "source": "000000000000"
+    "text": "В тихие часы всё равно отправлять:",
+    "source": "b50e5a3f536d"
   },
   "settings.notify.let.alerts": {
-    "text": "Every alert. Only reminders wait.",
-    "source": "000000000000"
+    "text": "Все оповещения. Ждут только напоминания.",
+    "source": "ea48d968412c"
   },
   "settings.notify.let.none": {
-    "text": "Nothing",
-    "source": "000000000000"
+    "text": "Ничего",
+    "source": "67e1bca0889b"
   },
   "settings.notify.let.urgent": {
-    "text": "Urgent problems only",
-    "source": "000000000000"
+    "text": "Только срочные проблемы",
+    "source": "ca441c75489a"
   },
   "settings.notify.load_failed": {
-    "text": "Could not load the notification settings: {error}",
-    "source": "000000000000"
+    "text": "Не удалось загрузить настройки уведомлений: {error}",
+    "source": "ad9ac8a166f5"
   },
   "settings.notify.muted": {
-    "text": "Muted reminders",
-    "source": "000000000000"
+    "text": "Отключённые напоминания",
+    "source": "d4d1c4c79e45"
   },
   "settings.notify.muted_desc": {
-    "text": "A muted reminder leaves Money waiting and sends no push. Unmute works at once, without Save.",
-    "source": "000000000000"
+    "text": "Отключённое напоминание убирается из раздела «Деньги ждут» и не отправляет push-уведомление. Повторное включение срабатывает сразу, без сохранения.",
+    "source": "84ca99561a1c"
   },
   "settings.notify.muted_none": {
-    "text": "No reminder is muted.",
-    "source": "000000000000"
+    "text": "Ни одно напоминание не отключено.",
+    "source": "26d1024a2795"
   },
   "settings.notify.no_channel": {
-    "text": "No channel is set up, so no push leaves CashPilot. The bell is the only place alerts show.",
-    "source": "000000000000"
+    "text": "Ни один канал не настроен, поэтому CashPilot не отправляет push-уведомления. Оповещения видны только под колокольчиком.",
+    "source": "76b73f2461c0"
   },
   "settings.notify.preset.everything": {
-    "text": "Everything",
-    "source": "000000000000"
+    "text": "Всё",
+    "source": "75304cf77db0"
   },
   "settings.notify.preset.everything_desc": {
-    "text": "Every alert and every reminder. CashPilot starts like this.",
-    "source": "000000000000"
+    "text": "Все оповещения и все напоминания. Так CashPilot настроен изначально.",
+    "source": "ff7ef3aec387"
   },
   "settings.notify.preset.money": {
-    "text": "Only money",
-    "source": "000000000000"
+    "text": "Только деньги",
+    "source": "5f3bb7871b7e"
   },
   "settings.notify.preset.money_desc": {
-    "text": "Money waiting reminders and payout questions.",
-    "source": "000000000000"
+    "text": "Напоминания «Деньги ждут» и вопросы о выплатах.",
+    "source": "8f3417929f9b"
   },
   "settings.notify.preset.nothing": {
-    "text": "Nothing",
-    "source": "000000000000"
+    "text": "Ничего",
+    "source": "67e1bca0889b"
   },
   "settings.notify.preset.nothing_desc": {
-    "text": "No number on the bell and no pushes. You check the Dashboard.",
-    "source": "000000000000"
+    "text": "Без счётчика на колокольчике и без push-уведомлений. Вы сами проверяете панель.",
+    "source": "af1ed103d217"
   },
   "settings.notify.preset.problems": {
-    "text": "Only problems",
-    "source": "000000000000"
+    "text": "Только проблемы",
+    "source": "0b880deb5843"
   },
   "settings.notify.preset.problems_desc": {
-    "text": "Things that stop working: logins, earners, boxes.",
-    "source": "000000000000"
+    "text": "То, что перестаёт работать: входы, приложения для заработка, машины.",
+    "source": "6c523f7fcfdb"
   },
   "settings.notify.preset_hint": {
-    "text": "A preset ticks the boxes below. Nothing changes until you save.",
-    "source": "000000000000"
+    "text": "Шаблон расставляет отметки ниже. Ничего не изменится, пока вы не сохраните.",
+    "source": "2af76afe1f86"
   },
   "settings.notify.push_for": {
-    "text": "Push {kind}",
-    "source": "000000000000"
+    "text": "Push-уведомления: {kind}",
+    "source": "5a575b69329b"
   },
   "settings.notify.quiet": {
-    "text": "Quiet hours",
-    "source": "000000000000"
+    "text": "Тихие часы",
+    "source": "bf0671dd69c6"
   },
   "settings.notify.quiet_days": {
-    "text": "Quiet days",
-    "source": "000000000000"
+    "text": "Тихие дни",
+    "source": "eba5ab186153"
   },
   "settings.notify.quiet_end": {
-    "text": "Quiet hours end",
-    "source": "000000000000"
+    "text": "Конец тихих часов",
+    "source": "7089ffb2855e"
   },
   "settings.notify.quiet_from": {
-    "text": "from",
-    "source": "000000000000"
+    "text": "с",
+    "source": "75857a458999"
   },
   "settings.notify.quiet_hint": {
-    "text": "A day means the quiet time that starts on it. Times are in {tz}.",
-    "source": "000000000000"
+    "text": "День означает тихое время, которое начинается в этот день. Время указано по часовому поясу {tz}.",
+    "source": "7480b6d181e9"
   },
   "settings.notify.quiet_not_now": {
-    "text": "It is not quiet now.",
-    "source": "000000000000"
+    "text": "Сейчас не тихие часы.",
+    "source": "dfb21e436b49"
   },
   "settings.notify.quiet_now": {
-    "text": "It is quiet now.",
-    "source": "000000000000"
+    "text": "Сейчас тихие часы.",
+    "source": "2c27a074b6a2"
   },
   "settings.notify.quiet_on": {
-    "text": "Quiet hours on",
-    "source": "000000000000"
+    "text": "Тихие часы включены",
+    "source": "f99bb7d201bc"
   },
   "settings.notify.quiet_start": {
-    "text": "Quiet hours start",
-    "source": "000000000000"
+    "text": "Начало тихих часов",
+    "source": "4f421f3d82b9"
   },
   "settings.notify.quiet_to": {
-    "text": "to",
-    "source": "000000000000"
+    "text": "до",
+    "source": "663ea1bfffe5"
   },
   "settings.notify.save": {
-    "text": "Save notifications",
-    "source": "000000000000"
+    "text": "Сохранить уведомления",
+    "source": "0d89e5b3af7f"
   },
   "settings.notify.save_failed": {
-    "text": "Could not save: {error}",
-    "source": "000000000000"
+    "text": "Не удалось сохранить: {error}",
+    "source": "71a471a7b15e"
   },
   "settings.notify.saved": {
-    "text": "Saved at {time}. In effect now.",
-    "source": "000000000000"
+    "text": "Сохранено в {time}. Уже действует.",
+    "source": "e27abfcdf60f"
   },
   "settings.notify.start_from": {
-    "text": "Start from",
-    "source": "000000000000"
+    "text": "Начать с",
+    "source": "eb3f51dc8726"
   },
   "settings.notify.title": {
-    "text": "Notifications",
-    "source": "000000000000"
+    "text": "Уведомления",
+    "source": "788011833a5a"
   },
   "settings.notify.unsaved": {
-    "text": "Not saved yet.",
-    "source": "000000000000"
+    "text": "Ещё не сохранено.",
+    "source": "5a117c7b4e6c"
   },
   "settings.notify.urgent_means": {
-    "text": "Urgent means a login the provider refused, a disabled account, a stopped or missing earner, a box that is offline or lost Docker, or a copy that lost its proxy. Reminders go out when quiet hours end. Any other alert held back in quiet hours is not sent later, but the bell still lists it.",
-    "source": "000000000000"
+    "text": "Срочными считаются: вход, который отклонил провайдер, отключённый аккаунт, остановленное или отсутствующее приложение для заработка, машина не в сети или потерявшая Docker, а также копия, потерявшая прокси. Напоминания отправляются, когда заканчиваются тихие часы. Другие оповещения, задержанные в тихие часы, позже не отправляются, но колокольчик по-прежнему их показывает.",
+    "source": "cbcbed802090"
   },
   "settings.notify.what": {
-    "text": "What to tell me about",
-    "source": "000000000000"
+    "text": "О чём сообщать",
+    "source": "c3df4d2a67e7"
   },
   "settings.restore.check": {
     "text": "Проверить файл",
@@ -12152,28 +12152,28 @@
     "source": "af754deecdae"
   },
   "settings.restore.idx": {
-    "text": "From a .cpbackup file",
-    "source": "000000000000"
+    "text": "Из файла .cpbackup",
+    "source": "35b437dee28c"
   },
   "settings.restore.learn": {
-    "text": "Learn more: how to replace a running identity",
-    "source": "000000000000"
+    "text": "Подробнее: как заменить работающий идентификатор",
+    "source": "1ef48d85d7ae"
   },
   "settings.restore.learn_body_html": {
-    "text": "<p>The file must be made with a passphrase. The box you pick must not run the service already.</p><p><b>To replace a running identity:</b> download its backup first. Then remove the service from that box on the dashboard, and say yes when it asks to delete its data. Then restore here.</p><p>Files sealed to a key, Storj and Sia use the <a href=\"https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line\" target=\"_blank\" rel=\"noopener noreferrer\">command line steps</a>.</p>",
-    "source": "000000000000"
+    "text": "<p>Файл должен быть создан с парольной фразой. На выбранной машине этот сервис ещё не должен работать.</p><p><b>Чтобы заменить работающий идентификатор:</b> сначала скачайте его резервную копию. Затем удалите сервис с этой машины на панели и подтвердите, когда появится запрос на удаление его данных. После этого выполните восстановление здесь.</p><p>Для файлов, зашифрованных ключом, а также для Storj и Sia используйте <a href=\"https://geiserx.github.io/CashPilot/backup/#restore-a-backup-from-the-command-line\" target=\"_blank\" rel=\"noopener noreferrer\">шаги для командной строки</a>.</p>",
+    "source": "938f682faa68"
   },
   "settings.restore.sum_html": {
-    "text": "Put a Mysterium, ProxyBase or Anyone identity back from a <code>.cpbackup</code> file. It only makes a new container. It never writes over a running one.",
-    "source": "000000000000"
+    "text": "Верните идентификатор Mysterium, ProxyBase или Anyone из файла <code>.cpbackup</code>. Создаётся только новый контейнер. Работающий контейнер никогда не перезаписывается.",
+    "source": "f92edc086b4d"
   },
   "settings.restore.title": {
     "text": "Восстановить из резервной копии",
     "source": "3e44e67b6a4e"
   },
   "settings.sections": {
-    "text": "Sections",
-    "source": "000000000000"
+    "text": "Разделы",
+    "source": "9bae918add9a"
   },
   "settings.title": {
     "text": "Настройки — CashPilot",
@@ -12572,8 +12572,8 @@
     "source": "a02ea20417c4"
   },
   "worker.proxied_copy_ack_account_risk": {
-    "text": "Условия {slug} запрещают прокси и VPN и допускают приостановку аккаунта; сначала владелец аккаунта должен это подтвердить. Панель старше этого воркера не может запросить такую отметку: обновите панель, затем поставьте отметку там.",
-    "source": "3866ed50b9a0"
+    "text": "Условия {slug} ограничивают или запрещают прокси и VPN и допускают приостановку аккаунта; сначала владелец аккаунта должен это подтвердить. Панель старше этого воркера не может запросить такую отметку: обновите панель, затем поставьте отметку там.",
+    "source": "1e8d9c098696"
   },
   "worker.proxied_copy_ack_caps": {
     "text": "Копия через прокси получает {caps} только после подтверждения владельца",

@@ -1,11 +1,19 @@
 ---
-source_hash: 778b8be0db67
+source_hash: cf77aa2d2ca9
 ---
 # टैक्स के लिए आय का export { #income-export-for-taxes }
 
-**Payouts** (भुगतान) खोलें, **Income for taxes** (टैक्स के लिए आय) खोजें, और एक तारीख़ सीमा और मुद्रा चुनें। **This year** (इस साल) आज तक चलता है, और **Last year** (पिछले साल) पिछले कैलेंडर वर्ष को कवर करता है। आज तक का उपलब्ध इतिहास export करने के लिए तारीख़ें खाली छोड़ दें। CashPilot UTC तारीख़ें इस्तेमाल करता है और सीमा के दोनों सिरे शामिल करता है।
+**Payouts** (भुगतान) खोलें, **Income for taxes** (टैक्स के लिए आय) खोजें, और एक तारीख़ सीमा, एक मुद्रा और एक फ़ॉर्मेट चुनें। **This year** (इस साल) आज तक चलता है, और **Last year** (पिछले साल) पिछले कैलेंडर वर्ष को कवर करता है। आज तक का उपलब्ध इतिहास export करने के लिए तारीख़ें खाली छोड़ दें। CashPilot UTC तारीख़ें इस्तेमाल करता है और सीमा के दोनों सिरे शामिल करता है।
 
-CashPilot कमाई की रीडिंग दर्ज होने के 400 दिन बाद हटा देता है। CSV बचे हुए इतिहास का इस्तेमाल करता है, इसलिए किसी पिछले वर्ष में उसकी अर्जित या उपार्जित आय का केवल एक हिस्सा हो सकता है।
+**Format** (फ़ॉर्मेट) में तीन विकल्प हैं:
+
+- **CashPilot CSV (all rows)** (सभी पंक्तियाँ)। हर अर्जित, उपार्जित और भुगतान वाली पंक्ति, नीचे दिए कॉलमों के साथ।
+- **Koinly universal: payouts (cash basis)** (भुगतान, नकद आधार)। एक फ़ाइल जिसे Koinly बिना बदलाव के import करता है। इसमें हर पुष्ट भुगतान के लिए एक पंक्ति होती है। देखें [Koinly फ़ाइल](#koinly-file)।
+- **Koinly universal: earnings (accrual basis)** (कमाई, उपार्जन आधार)। वही Koinly फ़ॉर्मेट, जिसमें अर्जित और उपार्जित आय हर ख़त्म हो चुके UTC महीने के हिसाब से जोड़ी जाती है।
+
+यह export टैक्स सलाह नहीं है। यह वही दर्ज करता है जो CashPilot ने देखा। आप जहाँ फ़ाइल करते हैं, वहाँ के टैक्स नियम तय करते हैं कि आपको क्या और कब रिपोर्ट करना है।
+
+CashPilot कमाई की रीडिंग दर्ज होने के 400 दिन बाद हटा देता है। यह हर सेवा की आख़िरी पुरानी रीडिंग रखता है, ताकि यह अगली बढ़ोतरी माप सके। CSV बचे हुए इतिहास का इस्तेमाल करता है, इसलिए किसी पिछले वर्ष में उसकी अर्जित या उपार्जित आय का केवल एक हिस्सा हो सकता है।
 
 ## सालाना रिमाइंडर { #the-yearly-reminder }
 
@@ -53,6 +61,52 @@ Frankfurter export के लिए ये मुद्राएँ सूची
 
 अगर आपकी मुद्रा उस सूची में नहीं है या Frankfurter उपलब्ध नहीं है, तो USD चुनें।
 
+## Koinly फ़ाइल { #koinly-file }
+
+दोनों Koinly फ़ॉर्मेट Koinly का Universal template इस्तेमाल करते हैं। Koinly कॉलमों को उनके नाम से पढ़ता है। [Koinly Universal template](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
+
+```csv
+Date,Sent Amount,Sent Currency,Received Amount,Received Currency,Fee Amount,Fee Currency,Net Worth Amount,Net Worth Currency,Tag,Description,TxHash
+2025-11-17 12:00:00,,,8,MYST,,,1.84,EUR,other income,CashPilot: mysterium payout via crypto,
+2025-11-18 12:00:00,,,12.5,USD,,,11.5,EUR,other income,CashPilot: honeygain payout via paypal,
+2025-12-01 12:00:00,,,0.0001,BTC,,,,,mining,CashPilot: ocean payout via wallet,
+```
+
+उदाहरण में काल्पनिक राशियाँ हैं।
+
+| कॉलम | CashPilot क्या लिखता है |
+|---|---|
+| Date | UTC समय, YYYY-MM-DD HH:mm:ss के रूप में। भुगतान अपना दर्ज किया गया समय रखता है। जो भुगतान आपने हाथ से डाला, उसमें 12:00:00 लिखा होता है। मासिक कमाई की पंक्ति अपने महीने का आख़िरी दिन 00:00:00 पर इस्तेमाल करती है। |
+| Sent Amount, Sent Currency | खाली। आय एक जमा है, इसलिए केवल Received वाली तरफ़ भरी जाती है। |
+| Received Amount, Received Currency | राशि, और coin जैसा CashPilot ने उसे दर्ज किया। |
+| Fee Amount, Fee Currency | खाली। CashPilot शुल्क दर्ज नहीं करता। |
+| Net Worth Amount, Net Worth Currency | आपकी चुनी गई मुद्रा में मूल्य। अगर वह दर मौजूद नहीं है, तो मूल्य USD में होता है। जब coin की कोई कीमत नहीं थी, तो दोनों खाली रहते हैं, और तब Koinly अपनी कीमत इस्तेमाल करता है। मासिक पंक्ति में मूल्य केवल तब होता है जब उसकी हर रीडिंग का मूल्य एक ही मुद्रा में हो। |
+| Tag | माइनिंग सेवाओं के लिए mining, DePIN सेवाओं के लिए reward, और बैंडविड्थ, स्टोरेज और कंप्यूट सेवाओं के लिए other income। Koinly तीनों को आय गिनता है। |
+| Description | CashPilot, सेवा ID, और भुगतान का तरीका या वह महीना जिसे पंक्ति कवर करती है, उसके पहले दिन से आख़िरी दिन तक। |
+| TxHash | खाली। CashPilot transaction hash दर्ज नहीं करता। |
+
+Koinly टैक्स रिपोर्ट की कीमत एक टैक्स वर्ष में transactions की संख्या से तय करता है: 100, 1,000, 3,000 या 10,000 तक। [Koinly tax plans](https://support.koinly.io/en/articles/9856841-tax-plans) कमाई की रीडिंग हर सेवा के लिए लगभग दिन में एक बार आती हैं, इसलिए हर रीडिंग के लिए एक पंक्ति से 10 सेवाओं की साल में लगभग 3,650 पंक्तियाँ बनती हैं। इसी कारण, उपार्जन फ़ाइल में हर महीने, सेवा, coin और kind के लिए एक पंक्ति होती है: 10 सेवाओं के लिए साल में लगभग 120 पंक्तियाँ। CashPilot किसी रीडिंग को महीने में जोड़ने से पहले उसे उसके अपने दिन का मूल्य देता है। इसलिए जब हर रीडिंग का मूल्य हो, तो महीने का कुल मूल्य वही होता है जो CashPilot CSV में है। इसकी क़ीमत तारीख़ है: Koinly को coins महीने के आख़िरी दिन आते दिखते हैं। अगर आपको हर प्राप्ति उसके अपने दिन पर रिपोर्ट करनी है, तो CashPilot CSV इस्तेमाल करें।
+
+उपार्जन फ़ाइल में केवल पूरे, ख़त्म हो चुके UTC महीने होते हैं, इसलिए import करने के बाद महीने की पंक्ति आम तौर पर वैसी ही रहती है:
+
+- सीमा महीने के किनारों पर खिसक जाती है। शुरुआत पीछे खिसककर अपने महीने की 1 तारीख़ पर जाती है, और अंत आगे खिसककर अपने महीने के आख़िरी दिन पर जाता है।
+- मौजूदा महीना उसके ख़त्म होने तक छोड़ दिया जाता है, क्योंकि आज की रीडिंग अभी भी बदलती है। उसे जोड़ने के लिए महीना ख़त्म होने के बाद फिर से export करें।
+- कोई महीना तब भी छोड़ दिया जाता है जब 400 दिन बाद हटाने का नियम उसकी किसी रीडिंग को हटा सकता है। **Income for taxes** (टैक्स के लिए आय) डाउनलोड से पहले दिखाता है कि फ़ाइल में कौन-से महीने हैं।
+- बाद का export हर पंक्ति की तारीख़, coin और राशि दोहराता है, इसलिए Koinly उसे duplicate मानकर छोड़ देता है। [Koinly duplicate detection](https://support.koinly.io/en/articles/9789363-how-duplicate-detection-works-in-koinly) खाली Net Worth को बाद में मूल्य मिल सकता है, जब CashPilot कोई छूटी हुई कीमत भरता है। Koinly वह पंक्ति रखता है जो आपने पहले import की।
+- ख़त्म हो चुका महीना भी बदल सकता है। जब आप CashPilot Desktop को pair करते हैं, तो वह पहले की रीडिंग भेजता है, और CashPilot बाद में कोई छूटी हुई कीमत भर सकता है। किसी client को pair करने के बाद, या जब किसी महीने का कुल Koinly से अलग हो, पहले नया export डाउनलोड करें और पुष्टि करें कि उसमें अब भी वह महीना है (retention अवधि से पुराने महीने छोड़ दिए जाते हैं)। फिर नई फ़ाइल import करने से पहले Koinly में उस महीने की CashPilot पंक्तियाँ स्थायी रूप से हटाएँ। सामान्य delete पंक्ति को केवल काट देता है। तब Koinly नई फ़ाइल की वही पंक्ति duplicate मानकर छोड़ देता है, और वह आय गायब हो जाती है। [Koinly: deleting and permanently deleting transactions](https://support.koinly.io/en/articles/9650438-deleting-and-permanently-deleting-transactions)
+
+अगर सीमा में कोई ख़त्म हो चुका महीना नहीं है, तो CashPilot export से इनकार करता है और कारण बताता है।
+
+नकद फ़ाइल में हर पुष्ट भुगतान के लिए एक पंक्ति होती है। भुगतान आम तौर पर रीडिंग से बहुत कम होते हैं, इसलिए नकद आधार transactions की संख्या सबसे कम रखता है। अगर आपकी फ़ाइलिंग इसकी अनुमति देती है, तो इसे इस्तेमाल करें।
+
+अगर आप कोई ऐसा भुगतान हटाते हैं जिसे आप पहले ही import कर चुके हैं और फिर उसे दोबारा जोड़ते हैं, तो अगर उसकी तारीख़, समय, coin और राशि नहीं बदले हैं, Koinly में मूल पंक्ति रखें या पुनर्स्थापित करें। पुरानी पंक्ति केवल तब हटाएँ जब नई पंक्ति का समय या मूल्य अलग हो, ताकि Koinly दोनों पंक्तियाँ न रखे या एक जैसी नई पंक्ति को duplicate मानकर न छोड़े।
+
+हर Koinly फ़ाइल में केवल एक आधार होता है, इसलिए एक import एक ही पैसे को दो बार नहीं गिन सकता। दोनों फ़ाइलें एक ही Koinly खाते में import न करें। अगर Koinly पहले से उस वॉलेट को sync करता है जिसमें भुगतान आता है, तो उस सेवा के लिए नकद फ़ाइल छोड़ दें: Koinly के पास वह जमा पहले से है। इसके बजाय Koinly में उस जमा को tag करें।
+
+Koinly किसी fiat जमा पर tag से इनकार कर सकता है, जैसे PayPal पर USD भुगतान। तब वह उस पंक्ति को आय नहीं गिनता। Koinly की आय रिपोर्ट जाँचें, और अगर Koinly fiat आय छोड़ देता है, तो उसे CashPilot CSV से लें।
+
+फ़ाइल को किसी Koinly वॉलेट में custom CSV फ़ाइल के रूप में import करें। अभी तक Koinly खाता नहीं है? आप CashPilot के [रेफ़रल लिंक](https://koinly.io/?via=FFF185D5) से साइन अप कर सकते हैं (इससे आपको कोई ख़र्च नहीं होता; paid plans पर Koinly प्रोजेक्ट को कमीशन देता है) या सीधे [koinly.io](https://koinly.io) पर जा सकते हैं।
+
 ## किसी दूसरे टूल में import करें { #import-into-another-tool }
 
 import करने से पहले CSV को टूल के फ़ॉर्मेट में बदलें। पहले अपने लेखा आधार की पंक्तियाँ चुनें। उस वॉलेट की भुगतान वाली पंक्तियाँ छोड़ दें जिसे टूल पहले से sync करता है।
@@ -69,7 +123,7 @@ Type को Income और Location को external पर सेट करें
 
 ### Koinly { #koinly }
 
-Universal template के ज़रूरी कॉलम इस्तेमाल करें।
+**Format** (फ़ॉर्मेट) में कोई Koinly फ़ॉर्मेट चुनें। देखें [Koinly फ़ाइल](#koinly-file)। इसके बजाय CashPilot CSV को हाथ से मिलाने के लिए, Universal template के ज़रूरी कॉलम इस्तेमाल करें।
 
 ```csv
 Date,Sent Amount,Sent Currency,Received Amount,Received Currency
@@ -77,7 +131,7 @@ Date,Sent Amount,Sent Currency,Received Amount,Received Currency
 
 Date को UTC में YYYY-MM-DD HH:mm:ss फ़ॉर्मेट में लिखें। Received Amount को amount से और Received Currency को coin से सेट करें। दोनों Sent फ़ील्ड खाली छोड़ दें। ज्ञात मानों के लिए local_value और local_currency को वैकल्पिक Net Worth Amount और Net Worth Currency से मिलाएँ। जहाँ उचित हो, mining या reward के लिए Tag कॉलम इस्तेमाल करें। Description और TxHash वैकल्पिक हैं। [Koinly Universal template](https://support.koinly.io/en/articles/9489976-how-to-create-a-custom-csv-file-with-your-data)
 
-अभी तक Koinly खाता नहीं है? आप यहाँ साइन अप कर सकते हैं: https://koinly.io/?via=FFF185D5। यह एक रेफ़रल लिंक है, और इससे आपको कोई ख़र्च नहीं होता।
+अभी तक Koinly खाता नहीं है? आप CashPilot के [रेफ़रल लिंक](https://koinly.io/?via=FFF185D5) से साइन अप कर सकते हैं (इससे आपको कोई ख़र्च नहीं होता; paid plans पर Koinly प्रोजेक्ट को कमीशन देता है) या सीधे [koinly.io](https://koinly.io) पर जा सकते हैं।
 
 ### CoinTracking { #cointracking }
 

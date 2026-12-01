@@ -1,5 +1,5 @@
 ---
-source_hash: 545d713f3552
+source_hash: 97a67e7252c3
 ---
 # Dinero pendiente: recordatorios antes de perder ganancias { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -112,10 +112,17 @@ pueden actuar sobre un recordatorio de credenciales.
   dentro del plazo de reclamación de 60 días que dan la mayoría de los proveedores.
 - **Snooze** (Posponer) lo oculta un día o una semana y retiene sus avisos push. Posponer nunca
   pasa del último aviso antes de una fecha límite.
-- **Not for me** (No es para mí), en el menú **More**, silencia un recordatorio, o todos los recordatorios
-  de un servicio. Un ejemplo: Honeygain en modo JumpTask, donde es normal que el saldo
-  no cambie. Los recordatorios silenciados aparecen al pie del panel, con
-  **Unmute** (Reactivar).
+- **Mute** (Silenciar) y después **This reminder** (Este recordatorio) silencia un recordatorio. **Mute** y
+  después **All** (Todos) y el nombre del servicio silencia todos los recordatorios de ese servicio. Un
+  ejemplo: Honeygain en modo JumpTask, donde es normal que el saldo no cambie. Los recordatorios
+  silenciados aparecen al pie del panel y en **Settings** (Ajustes) >
+  **Notifications** (Notificaciones), cada uno con **Unmute** (Reactivar).
+
+En un ordenador, todas las acciones están en una sola línea bajo el recordatorio. En un teléfono,
+**Snooze** y **Mute** pasan a **More**. Bajo el recordatorio, un enlace nombra
+la regla del proveedor y su sitio, por ejemplo «Claim rules on
+help.mystnodes.com, checked 24 Nov 2026» (reglas para reclamar en help.mystnodes.com, comprobadas el 24 nov 2026). Abre la página del propio proveedor
+con la regla, y la fecha indica cuándo la comprobamos por última vez.
 
 Todo el hogar comparte estas decisiones. Cuando una persona marca un recordatorio como hecho,
 queda hecho para todos. Cada decisión se registra en el registro de auditoría con el nombre de
@@ -131,9 +138,11 @@ sitio donde aparecen.
   30, 7 y 1 día antes del 21 ene 2027, su último día seguro, después el 21 ene y después
   el 22 ene, la propia fecha, para decir que puede que el plazo para reclamar ya esté cerrado. Un
   recordatorio que aparece por primera vez 5 días antes de su día de vencimiento avisa una vez, con 5 días por delante.
-- Los avisos push solo salen entre las 09:00 y las 21:00. CashPilot usa la zona horaria
+- Los avisos push esperan a que terminen las horas de silencio, que van de las 21:00 a las 09:00 salvo
+  que las cambies en **Settings** > **Notifications**
+  ([qué hace cada opción](configuration.md#notifications)). CashPilot usa la zona horaria
   del primer propietario en Settings, después el `TZ` del contenedor y después UTC. Un aviso
-  que toca de madrugada sale en la primera comprobación después de las 09:00.
+  que toca durante las horas de silencio sale en la primera comprobación después de que terminen.
 - Cuando tocan más de 3 avisos push a la vez, recibes un solo resumen. Esto
   pasa el día que actualizas, cuando todos los saldos por encima de su mínimo aparecen
   juntos.

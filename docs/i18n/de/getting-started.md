@@ -1,5 +1,5 @@
 ---
-source_hash: 93ea028380c9
+source_hash: 0b2eaf2a3227
 ---
 # Erste Schritte { #getting-started }
 
@@ -53,7 +53,7 @@ Das startet drei dauerhaft laufende Container. Vor ihnen läuft bei jedem `up` e
 | **cashpilot-migrate** | keiner | Läuft einmal und beendet sich. Er verschiebt Daten, die ein älteres Release angelegt hat, auf Volumes, die der Socket-Proxy akzeptiert, und findet bei einer neuen Installation nichts zu tun |
 | **cashpilot-ui** | 8080 | Web-Dashboard, Erfassung der Einnahmen, Dienstkatalog |
 | **cashpilot-worker** | 8081 | Docker-Agent, der die Container der Dienste bereitstellt und überwacht |
-| **cashpilot-socket-proxy** | keiner | Hält den Docker-Socket schreibgeschützt und gibt dem Worker eine gefilterte Kopie ([Sicherheitsvoreinstellungen](security-defaults.md)) |
+| **cashpilot-socket-proxy** | keiner | Hält den Docker-Socket und gibt dem Worker eine gefilterte Kopie ([Sicherheitsvoreinstellungen](security-defaults.md)) |
 
 ### 2. Dashboard öffnen { #2-open-the-dashboard }
 
@@ -328,15 +328,15 @@ Prüfe den freien Platz auf dem Dateisystem, das das zutreffende Verzeichnis ent
 
 ## Unterstützte Dienste { #supported-services }
 
-CashPilot unterstützt **<!-- n:live -->52<!-- /n --> Dienste**, die aktiv oder in der Beta sind, in fünf Kategorien:
+CashPilot unterstützt **<!-- n:live -->56<!-- /n --> Dienste**, die aktiv oder in der Beta sind, in fünf Kategorien:
 
 - **Bandbreite teilen** (<!-- n:bandwidth -->19<!-- /n -->): Teile deine Internet-Bandbreite für passives Einkommen
 - **DePIN** (<!-- n:depin -->15<!-- /n -->): dezentrale physische Infrastrukturnetzwerke
 - **GPU-Rechenleistung** (<!-- n:compute -->7<!-- /n -->): Vermiete deine GPU für KI- und Rechenaufgaben
 - **Speicher** (<!-- n:storage -->2<!-- /n -->): Teile Festplattenplatz in dezentralen Speichernetzwerken
-- **Mining** (<!-- n:mining -->9<!-- /n -->): Stelle einen Miner bereit oder verfolge einen Pool anhand der Auszahlungsadresse ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->13<!-- /n -->): Stelle einen Miner bereit oder verfolge einen Pool anhand der Auszahlungsadresse ([Mining](mining.md))
 
-Davon lassen sich **<!-- n:docker -->23<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt die übrigen <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> Browser- oder Desktop-Apps, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilot liest ihr Guthaben, wo ein Collector existiert.
+Davon lassen sich **<!-- n:docker -->27<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt die übrigen <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> Browser- oder Desktop-Apps, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilot liest ihr Guthaben, wo ein Collector existiert.
 
 Den vollständigen Katalog findest du im Abschnitt [Dienst-Anleitungen](guides/index.md).
 

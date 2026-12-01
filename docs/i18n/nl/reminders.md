@@ -1,5 +1,5 @@
 ---
-source_hash: 545d713f3552
+source_hash: 97a67e7252c3
 ---
 # Geld dat wacht: herinneringen voordat je inkomsten verliest { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -112,10 +112,17 @@ kunnen iets doen met een herinnering over inloggegevens.
   binnen de bezwaartermijn van 60 dagen die de meeste aanbieders geven.
 - **Snooze** (Uitstellen) verbergt hem een dag of een week en houdt zijn pushberichten tegen. Uitstellen loopt nooit
   voorbij de laatste waarschuwing vóór een deadline.
-- **Not for me** (Niet voor mij), in het menu **More** (Meer), dempt één herinnering, of elke herinnering
-  van een dienst. Een voorbeeld: Honeygain in de JumpTask-modus, waar een gelijkblijvend saldo
-  normaal is. Gedempte herinneringen staan onderaan het paneel, met
-  **Unmute** (Dempen opheffen).
+- **Mute** (Dempen), daarna **This reminder** (Deze herinnering), dempt één herinnering. **Mute** (Dempen), daarna
+  **All** (Alle) en de naam van de dienst, dempt elke herinnering van die dienst. Een
+  voorbeeld: Honeygain in de JumpTask-modus, waar een gelijkblijvend saldo normaal is. Gedempte
+  herinneringen staan onderaan het paneel en in **Settings** (Instellingen) >
+  **Notifications** (Meldingen), elk met **Unmute** (Dempen opheffen).
+
+Op een computer staan alle acties op één regel onder de herinnering. Op een telefoon
+verhuizen **Snooze** (Uitstellen) en **Mute** (Dempen) naar **More** (Meer). Onder de herinnering noemt een link
+de regel van de aanbieder en de site ervan, bijvoorbeeld "Claimregels op
+help.mystnodes.com, gecontroleerd op 24 nov 2026". Die opent de eigen pagina van de aanbieder
+met de regel, en de datum zegt wanneer we die het laatst controleerden.
 
 Het huishouden deelt deze keuzes. Markeert één persoon een herinnering als klaar, dan is ze
 voor iedereen klaar. Elke keuze wordt in het auditlogboek vastgelegd met de naam van
@@ -131,9 +138,11 @@ plek waar ze verschijnen.
   30, 7 en 1 dag vóór 21 jan 2027, zijn laatste veilige dag, daarna op 21 jan, en daarna
   op 22 jan, de datum zelf, om te melden dat de claim misschien al gesloten is. Een
   herinnering die voor het eerst 5 dagen vóór zijn vervaldag verschijnt, pusht één keer, met nog 5 dagen te gaan.
-- Pushberichten gaan alleen tussen 09:00 en 21:00 de deur uit. CashPilot gebruikt de tijdzone van de eerste eigenaar
+- Pushberichten wachten tot het einde van de stille uren, die lopen van 21:00 tot 09:00 tenzij
+  je ze wijzigt in **Settings** (Instellingen) > **Notifications** (Meldingen)
+  ([wat elke keuze doet](configuration.md#notifications)). CashPilot gebruikt de tijdzone van de eerste eigenaar
   uit **Settings** (Instellingen), daarna de `TZ` van de container, daarna UTC. Een waarschuwing
-  die 's nachts wordt bereikt, gaat uit bij de eerste controle na 09:00.
+  die tijdens de stille uren wordt bereikt, gaat uit bij de eerste controle nadat ze voorbij zijn.
 - Zijn er meer dan 3 pushberichten tegelijk aan de beurt, dan krijg je in plaats daarvan één samenvatting. Dit
   gebeurt op de dag dat je bijwerkt, wanneer elk saldo boven zijn minimum
   tegelijk verschijnt.

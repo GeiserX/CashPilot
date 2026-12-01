@@ -1,5 +1,5 @@
 ---
-source_hash: 545d713f3552
+source_hash: 97a67e7252c3
 ---
 # Dinheiro à espera: lembretes antes de você perder ganhos { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -112,10 +112,17 @@ podem agir sobre um lembrete de credencial.
   dentro da janela de contestação de 60 dias que a maioria dos provedores oferece.
 - **Snooze** (Adiar) oculta o lembrete por um dia ou uma semana e segura os pushes dele. Um adiamento nunca
   passa do último aviso antes de um prazo.
-- **Not for me** (Não é para mim), no menu **More** (Mais), silencia um lembrete ou todos os lembretes
-  de um serviço. Um exemplo: a Honeygain no modo JumpTask, em que um saldo parado
-  é normal. Os lembretes silenciados aparecem listados no rodapé do quadro, com
-  **Unmute** (Reativar).
+- **Mute** (Silenciar) e depois **This reminder** (Este lembrete) silencia um lembrete. **Mute** (Silenciar),
+  depois **All** (Todos) e o nome do serviço, silencia todos os lembretes desse serviço. Um
+  exemplo: a Honeygain no modo JumpTask, em que um saldo parado é normal. Os lembretes
+  silenciados aparecem listados no rodapé do quadro e em **Settings** (Configurações) >
+  **Notifications** (Notificações), cada um com **Unmute** (Reativar).
+
+Em um computador, todas as ações ficam em uma única linha abaixo do lembrete. Em um celular,
+**Snooze** (Adiar) e **Mute** (Silenciar) passam para **More** (Mais). Abaixo do lembrete, um link indica
+a regra do provedor e o site dele, por exemplo "Regras de resgate em
+help.mystnodes.com, verificadas em 24 de nov. de 2026". Ele abre a página do próprio provedor
+com a regra, e a data diz quando a verificamos pela última vez.
 
 A casa toda compartilha essas escolhas. Quando uma pessoa marca um lembrete como feito, ele
 fica feito para todos. Cada escolha é registrada no log de auditoria com o nome da
@@ -131,9 +138,11 @@ lugar onde eles aparecem.
   30, 7 e 1 dia antes de 21 de jan. de 2027, o seu último dia seguro, depois em 21 de jan., depois
   em 22 de jan., a própria data, para avisar que o resgate talvez já esteja encerrado. Um
   lembrete visto pela primeira vez 5 dias antes do dia do vencimento envia um único push, com 5 dias restantes.
-- Os pushes só saem entre 09:00 e 21:00. O CashPilot usa o fuso horário do primeiro proprietário
-  em **Settings** (Configurações), depois o `TZ` do contêiner, depois UTC. Um aviso
-  que vence durante a noite sai na primeira verificação depois das 09:00.
+- Os pushes esperam o fim do horário de silêncio, que vai das 21:00 às 09:00, a menos que
+  você o altere em **Settings** (Configurações) > **Notifications** (Notificações)
+  ([o que cada opção faz](configuration.md#notifications)). O CashPilot usa o fuso horário do
+  primeiro proprietário em **Settings** (Configurações), depois o `TZ` do contêiner, depois UTC. Um
+  aviso que vence durante o horário de silêncio sai na primeira verificação depois que ele termina.
 - Quando mais de 3 pushes vencem ao mesmo tempo, você recebe um único resumo. Isso
   acontece no dia em que você atualiza, quando todos os saldos acima do mínimo aparecem
   juntos.

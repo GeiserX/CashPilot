@@ -1,5 +1,5 @@
 ---
-source_hash: f23c9433baba
+source_hash: 658d0230d184
 ---
 # Cách hoạt động { #how-it-works }
 
@@ -17,7 +17,7 @@ CashPilot **không có chế độ độc lập**. Mọi máy chủ chạy conta
 ## Nguyên tắc thiết kế { #design-principles }
 
 1. **Tách biệt trách nhiệm.** UI đảm nhận: bảng điều khiển, thu thập thu nhập, lập lịch, xác thực người dùng. Worker đảm nhận: vòng đời container Docker, báo cáo sức khỏe. Chúng không bao giờ chồng lấn.
-2. **Worker cần Docker, qua socket proxy.** Một worker không có quyền truy cập Docker thì vô dụng. Với các file compose được phát hành, nó không bao giờ nhận socket gốc: nó kết nối tới Docker qua `cashpilot-socket-proxy`. Các gói Unraid và TrueNAS vẫn mount socket gốc ([kho ứng dụng](app-stores.md)). Nếu bạn không cần quản lý Docker, chỉ cần chạy riêng UI để theo dõi thu nhập.
+2. **Worker cần Docker, qua socket proxy.** Một worker không có quyền truy cập Docker thì vô dụng. Với các file compose được phát hành, nó không bao giờ nhận socket gốc: nó kết nối tới Docker qua `cashpilot-socket-proxy`. Các template Unraid chạy cùng proxy đó. Gói TrueNAS vẫn mount socket gốc ([kho ứng dụng](app-stores.md)). Nếu bạn không cần quản lý Docker, chỉ cần chạy riêng UI để theo dõi thu nhập.
 3. **Một nguồn sự thật duy nhất.** Phiên bản UI là nơi duy nhất thu thập thu nhập, lưu dữ liệu lịch sử và phục vụ bảng điều khiển. Worker không bao giờ thu thập thu nhập.
 4. **Thu nhập không bao giờ bị trùng lặp.** Vì chỉ UI thu thập, không có nguy cơ cùng một tài khoản bị tính hai lần.
 5. **Worker là vệ tinh không trạng thái.** Một worker biết những container nào cần giữ chạy và URL của UI để báo cáo. Nó chỉ lưu id và khóa đội máy của chính nó vào các file cục bộ (`.worker_id`, `.worker_key`; không có cơ sở dữ liệu, không có dữ liệu thu nhập).

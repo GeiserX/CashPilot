@@ -1,5 +1,5 @@
 ---
-source_hash: 545d713f3552
+source_hash: 97a67e7252c3
 ---
 # Wartendes Geld: Erinnerungen, bevor du Einnahmen verlierst { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -111,10 +111,17 @@ können auf eine Erinnerung zu Zugangsdaten reagieren.
   innerhalb der 60-tägigen Reklamationsfrist, die die meisten Anbieter gewähren.
 - **Snooze** (Später erinnern) blendet sie für einen Tag oder eine Woche aus und hält ihre Push-Nachrichten zurück. Ein Snooze läuft nie
   über die letzte Warnung vor einer Frist hinaus.
-- **Not for me** (Nicht für mich) im Menü **More** (Mehr) schaltet eine Erinnerung stumm oder jede Erinnerung
-  eines Dienstes. Ein Beispiel: Honeygain im JumpTask-Modus, bei dem ein gleichbleibendes Guthaben
-  normal ist. Stummgeschaltete Erinnerungen stehen unten im Panel, mit
-  **Unmute** (Stummschaltung aufheben).
+- **Mute** (Stummschalten), dann **This reminder** (Diese Erinnerung), schaltet eine Erinnerung stumm. **Mute**, dann
+  **All** (Alle) und der Name des Dienstes, schaltet jede Erinnerung dieses Dienstes stumm. Ein
+  Beispiel: Honeygain im JumpTask-Modus, bei dem ein gleichbleibendes Guthaben normal ist. Stummgeschaltete
+  Erinnerungen stehen unten im Panel und unter **Settings** (Einstellungen) >
+  **Notifications** (Benachrichtigungen), jeweils mit **Unmute** (Stummschaltung aufheben).
+
+Auf einem Computer stehen alle Aktionen in einer Zeile unter der Erinnerung. Auf einem Telefon
+wandern **Snooze** und **Mute** in **More** (Mehr). Unter der Erinnerung nennt ein Link
+die Regel des Anbieters und ihre Website, zum Beispiel „Regeln zum Abholen auf
+help.mystnodes.com, geprüft am 24. Nov. 2026“. Er öffnet die eigene Seite des Anbieters
+mit der Regel, und das Datum sagt, wann wir sie zuletzt geprüft haben.
 
 Der Haushalt teilt diese Entscheidungen. Markiert eine Person eine Erinnerung als erledigt, ist sie
 für alle erledigt. Jede Entscheidung wird im Audit-Log mit dem Namen
@@ -130,9 +137,11 @@ Ort, an dem sie erscheinen.
   30, 7 und 1 Tag vor dem 21. Jan. 2027, seinem letzten sicheren Tag, dann am 21. Jan., dann
   am 22. Jan., dem Datum selbst, um zu sagen, dass das Abholen möglicherweise schon geschlossen ist. Eine
   Erinnerung, die zum ersten Mal 5 Tage vor ihrem Fälligkeitstag auftaucht, meldet sich einmal, mit 5 verbleibenden Tagen.
-- Push-Nachrichten gehen nur zwischen 09:00 und 21:00 raus. CashPilot verwendet die Zeitzone des ersten Eigentümers
-  aus **Settings** (Einstellungen), dann die `TZ` des Containers, dann UTC. Eine Warnung, die
-  über Nacht fällig wird, geht bei der ersten Prüfung nach 09:00 raus.
+- Push-Nachrichten warten auf das Ende der Ruhezeit, die von 21:00 bis 09:00 läuft, sofern
+  du sie nicht unter **Settings** (Einstellungen) > **Notifications** (Benachrichtigungen) änderst
+  ([was jede Option bewirkt](configuration.md#notifications)). CashPilot verwendet die
+  Zeitzone des ersten Eigentümers aus **Settings** (Einstellungen), dann die `TZ` des Containers, dann UTC. Eine
+  Warnung, die in die Ruhezeit fällt, geht bei der ersten Prüfung nach deren Ende raus.
 - Sind mehr als 3 Push-Nachrichten auf einmal fällig, bekommst du stattdessen eine Zusammenfassung. Das
   passiert am Tag deines Upgrades, wenn jedes Guthaben über seinem Minimum
   gleichzeitig auftaucht.

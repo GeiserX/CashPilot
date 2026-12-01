@@ -1,5 +1,5 @@
 ---
-source_hash: 545d713f3552
+source_hash: 97a67e7252c3
 ---
 # Uang yang menunggu: pengingat sebelum Anda kehilangan penghasilan { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -112,10 +112,17 @@ yang dapat menindaklanjuti pengingat kredensial.
   di dalam jendela sengketa 60 hari yang diberikan sebagian besar penyedia.
 - **Snooze** (Tunda) menyembunyikannya selama sehari atau seminggu dan menahan push-nya. Penundaan tidak pernah
   melewati peringatan terakhir sebelum tenggat.
-- **Not for me** (Bukan untuk saya), di menu **More** (Lainnya), membisukan satu pengingat, atau semua pengingat
-  dari satu layanan. Satu contoh: Honeygain dalam mode JumpTask, di mana saldo yang tidak bertambah
-  adalah hal normal. Pengingat yang dibisukan tercantum di bagian bawah panel, dengan
-  **Unmute** (Bunyikan lagi).
+- **Mute** (Bisukan), lalu **This reminder** (Pengingat ini), membisukan satu pengingat. **Mute** (Bisukan), lalu
+  **All** (Semua) dan nama layanan, membisukan semua pengingat dari layanan itu. Satu
+  contoh: Honeygain dalam mode JumpTask, di mana saldo yang tidak bertambah adalah hal normal. Pengingat
+  yang dibisukan tercantum di bagian bawah panel dan di **Settings** (Pengaturan) >
+  **Notifications** (Notifikasi), masing-masing dengan **Unmute** (Bunyikan lagi).
+
+Di komputer, setiap tindakan berada dalam satu baris di bawah pengingat. Di ponsel,
+**Snooze** (Tunda) dan **Mute** (Bisukan) pindah ke **More** (Lainnya). Di bawah pengingat, sebuah tautan menyebutkan
+aturan penyedia dan situsnya, misalnya "Claim rules on
+help.mystnodes.com, checked 24 Nov 2026" (Aturan klaim di help.mystnodes.com, diperiksa 24 Nov 2026). Tautan itu membuka halaman milik penyedia sendiri
+yang memuat aturan tersebut, dan tanggalnya menunjukkan kapan kami terakhir memeriksanya.
 
 Satu rumah tangga berbagi pilihan-pilihan ini. Jika satu orang menandai pengingat selesai, pengingat itu
 selesai untuk semua orang. Setiap pilihan dicatat di log audit dengan nama
@@ -131,9 +138,11 @@ tempat pengingat muncul.
   30, 7, dan 1 hari sebelum 21 Jan 2027, hari aman terakhirnya, lalu pada 21 Jan, lalu
   pada 22 Jan, tanggal itu sendiri, untuk menyatakan bahwa klaim mungkin sudah ditutup. Pengingat
   yang pertama kali terlihat 5 hari sebelum hari jatuh temponya mengirim push sekali, dengan sisa 5 hari.
-- Push hanya dikirim antara pukul 09:00 dan 21:00. CashPilot memakai zona waktu
+- Push menunggu sampai jam tenang berakhir. Jam tenang berlangsung dari pukul 21:00 hingga 09:00 kecuali
+  Anda mengubahnya di **Settings** (Pengaturan) > **Notifications** (Notifikasi)
+  ([apa fungsi setiap pilihan](configuration.md#notifications)). CashPilot memakai zona waktu
   pemilik pertama dari **Settings** (Pengaturan), lalu `TZ` milik kontainer, lalu UTC. Peringatan
-  yang jatuh pada malam hari dikirim pada pemeriksaan pertama setelah 09:00.
+  yang jatuh pada jam tenang dikirim pada pemeriksaan pertama setelah jam tenang berakhir.
 - Jika lebih dari 3 push jatuh tempo sekaligus, Anda mendapat satu ringkasan saja. Ini
   terjadi pada hari Anda memperbarui versi, saat setiap saldo yang melebihi minimumnya muncul
   bersamaan.

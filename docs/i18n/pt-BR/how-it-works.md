@@ -1,5 +1,5 @@
 ---
-source_hash: f23c9433baba
+source_hash: 658d0230d184
 ---
 # Como funciona { #how-it-works }
 
@@ -17,7 +17,7 @@ Não existe **modo autônomo**. Todo servidor que executa contêineres Docker pr
 ## Princípios de design { #design-principles }
 
 1. **Separação de responsabilidades.** A UI cuida de: painel, coleta de ganhos, agendamento, autenticação de usuários. Os workers cuidam de: ciclo de vida dos contêineres Docker, relatório de saúde. As duas funções nunca se sobrepõem.
-2. **Os workers precisam do Docker, pelo socket proxy.** Um worker sem acesso ao Docker não serve para nada. Com os arquivos compose distribuídos, ele nunca recebe o socket bruto: alcança o Docker pelo `cashpilot-socket-proxy`. As listagens do Unraid e do TrueNAS ainda montam o socket bruto ([lojas de apps](app-stores.md)). Se você não precisa gerenciar o Docker, basta rodar só a UI para acompanhar os ganhos.
+2. **Os workers precisam do Docker, pelo socket proxy.** Um worker sem acesso ao Docker não serve para nada. Com os arquivos compose distribuídos, ele nunca recebe o socket bruto: alcança o Docker pelo `cashpilot-socket-proxy`. Os templates do Unraid rodam o mesmo proxy. A listagem do TrueNAS ainda monta o socket bruto ([lojas de apps](app-stores.md)). Se você não precisa gerenciar o Docker, basta rodar só a UI para acompanhar os ganhos.
 3. **Fonte única da verdade.** A instância da UI é a única que coleta ganhos, guarda o histórico e serve o painel. Os workers nunca coletam ganhos.
 4. **Os ganhos nunca são duplicados.** Como só a UI coleta, não há risco de a mesma conta ser contada duas vezes.
 5. **Os workers são satélites sem estado.** Um worker sabe quais contêineres manter rodando e a URL da UI para a qual reportar. Ele persiste em arquivos locais apenas o próprio id e a chave da frota (`.worker_id`, `.worker_key`; sem banco de dados, sem dados de ganhos).
