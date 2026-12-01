@@ -1,5 +1,5 @@
 ---
-source_hash: 97a67e7252c3
+source_hash: 6846d4583c66
 ---
 # Perang naghihintay: mga paalala bago ka mawalan ng kita { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -66,7 +66,7 @@ Dalawang uri ng paalala ang ipinapakita ng bell:
 - **Mga deadline.** Ang patakaran ng katalogo na may nakapirming petsa, gaya ng pag-claim sa Grass,
   ay lumalabas mula sa unang babala nito hanggang lumipas ang petsa. Nakikita ito ng lahat ng nakakakita ng
   dashboard. Ang **Done** (Tapos na) doon ay katulad ng **Done** (Tapos na) sa Money waiting:
-  itinatago nito ang paalala para sa buong sambahayan. Ang Snooze at ang **Not for me** (Hindi para sa akin) sa Money
+  itinatago nito ang paalala para sa buong sambahayan. Ang Snooze at ang **Mute** (I-mute) sa Money
   waiting ay nagtatago rin nito sa bell.
 - **Ang iyong income export.** Para sa mga may-ari lang, dahil ang mga may-ari lang ang makakapag-download ng
   export. Itinatago ito ng **Dismiss** (I-dismiss) hanggang sa susunod na palugit.
@@ -139,8 +139,8 @@ lugar kung saan sila lumalabas.
 - Naghihintay ang mga push sa pagtatapos ng quiet hours, na mula 21:00 hanggang 09:00 maliban kung
   babaguhin mo ang mga ito sa **Settings** (Mga setting) > **Notifications** (Mga notification)
   ([kung ano ang ginagawa ng bawat pagpili](configuration.md#notifications)). Ginagamit ng CashPilot ang
-  timezone ng unang may-ari mula sa **Settings** (Mga setting), pagkatapos ang `TZ` ng container, pagkatapos ang UTC. Ang
-  babalang naabot sa quiet hours ay lumalabas sa unang check pagkatapos matapos ang mga ito.
+  timezone ng unang may-ari mula sa **Settings** (Mga setting), pagkatapos ang `TZ` ng container, pagkatapos ang UTC.
+  Sa unang pagsusuri pagkatapos ng quiet hours, ipapadala ng CashPilot ang kasalukuyang babala kung aktibo pa ang paalala. Kung lumipas na ang petsa ng nakatakdang deadline bago matapos ang quiet hours, aalisin ng CashPilot ang paalala nang hindi ipinapadala ang nakabinbing push.
 - Kapag higit sa 3 push ang sabay-sabay na dapat ipadala, isang buod ang matatanggap mo sa halip. Nangyayari ito
   sa araw na nag-upgrade ka, kapag sabay-sabay na lumalabas ang bawat balanseng lampas sa minimum nito.
 - Dala ng push ang serbisyo, ang gagawin, ang mawawala sa iyo, ang petsa at ang

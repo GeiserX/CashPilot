@@ -17,8 +17,9 @@ CashPilot deletes earnings readings 400 days after recording them. It keeps each
 From 1 December to 31 January, CashPilot reminds owners to download the
 export. It shows in the dashboard bell, with a link to the export and to this
 page. Your notification channels get it once in December and once in January,
-between 09:00 and 21:00 as other reminders. It shows only when the
-install has income that year: a reading above zero or a confirmed payout.
+outside the quiet hours set in **Settings** > **Notifications**. The default
+quiet hours are 21:00 to 09:00. The reminder appears only if CashPilot has a
+reading above zero or a confirmed payout for that year.
 
 - **In December** it says the year is about to close. Most countries tax the
   calendar year, Spain among them.
@@ -106,9 +107,11 @@ If the range holds no finished month, CashPilot refuses the export and says why.
 
 The cash file has one row for each confirmed payout. Payouts are usually far fewer than readings, so the cash basis keeps the transaction count lowest. Use it if your filing allows it.
 
-If you delete a payout that you already imported and then add it again, keep or restore the original row in Koinly if its date, time, coin and amount are unchanged. Delete the old row only when the replacement has a different time or value, so Koinly does not keep both or skip an identical replacement as a duplicate.
+If you recreate a payout you already imported, keep or restore the original Koinly row if its date, time, coin, amount and valuation are unchanged. If any of these fields change, confirm the replacement is in the new export. Then permanently delete the old Koinly row before importing the replacement. An ordinary delete can still block a replacement that changes only the valuation.
 
-Each Koinly file holds one basis only, so one import cannot count the same money twice. Do not import both files into the same Koinly account. If Koinly already syncs the wallet that receives a payout, skip the cash file for that service: Koinly already has the deposit. Tag that deposit in Koinly instead.
+Each Koinly file uses one accounting basis. The cash file contains payouts, and the accrual file contains earnings. Do not import both files into the same Koinly account. If several sources read the same provider account, check the accrual file for double-counted income.
+
+Before importing the cash file, use the service ID in the Description column to find payouts whose receiving wallet Koinly already syncs. Match each payout to its synced deposit. Remove only the matched rows from the CSV and tag those deposits in Koinly.
 
 Koinly may refuse a tag on a fiat deposit, such as a USD payout to PayPal. It then does not count that row as income. Check Koinly's income report, and take fiat income from the CashPilot CSV if Koinly leaves it out.
 

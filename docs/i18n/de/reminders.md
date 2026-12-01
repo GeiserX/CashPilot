@@ -1,5 +1,5 @@
 ---
-source_hash: 97a67e7252c3
+source_hash: 6846d4583c66
 ---
 # Wartendes Geld: Erinnerungen, bevor du Einnahmen verlierst { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -65,7 +65,7 @@ Die Glocke zeigt zwei Arten von Erinnerungen:
 - **Fristen.** Eine Katalogregel mit festem Datum, etwa das Abholen bei Grass,
   erscheint ab ihrer ersten Warnung, bis das Datum vorbei ist. Alle, die das
   Dashboard sehen können, sehen sie. **Done** (Erledigt) dort ist dasselbe wie **Done** in Money waiting:
-  Es blendet die Erinnerung für den Haushalt aus. Snooze und **Not for me** in Money
+  Es blendet die Erinnerung für den Haushalt aus. Snooze und **Mute** (Stummschalten) in Money
   waiting blenden sie auch in der Glocke aus.
 - **Dein Einkommensexport.** Nur für Eigentümer, weil nur Eigentümer den Export
   herunterladen können. **Dismiss** (Verwerfen) blendet ihn bis zum nächsten Zeitfenster aus.
@@ -140,8 +140,8 @@ Ort, an dem sie erscheinen.
 - Push-Nachrichten warten auf das Ende der Ruhezeit, die von 21:00 bis 09:00 läuft, sofern
   du sie nicht unter **Settings** (Einstellungen) > **Notifications** (Benachrichtigungen) änderst
   ([was jede Option bewirkt](configuration.md#notifications)). CashPilot verwendet die
-  Zeitzone des ersten Eigentümers aus **Settings** (Einstellungen), dann die `TZ` des Containers, dann UTC. Eine
-  Warnung, die in die Ruhezeit fällt, geht bei der ersten Prüfung nach deren Ende raus.
+  Zeitzone des ersten Eigentümers aus **Settings** (Einstellungen), dann die `TZ` des Containers, dann UTC.
+  Bei der ersten Prüfung nach der Ruhezeit sendet CashPilot die aktuelle Warnung, sofern die Erinnerung noch aktiv ist. Endet die Ruhezeit erst nach Ablauf einer Frist mit festem Datum, entfernt CashPilot die Erinnerung, ohne die ausstehende Push-Nachricht zu senden.
 - Sind mehr als 3 Push-Nachrichten auf einmal fällig, bekommst du stattdessen eine Zusammenfassung. Das
   passiert am Tag deines Upgrades, wenn jedes Guthaben über seinem Minimum
   gleichzeitig auftaucht.

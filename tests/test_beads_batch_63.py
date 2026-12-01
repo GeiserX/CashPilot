@@ -19,6 +19,7 @@ Two properties carry the whole design:
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -440,7 +441,7 @@ class TestTheDateIsAValidCalendarDay:
         assert resp.status_code == 422, f"{bad!r} was accepted"
         assert _rows(upsert) == []
 
-    @pytest.mark.parametrize("good", ["2026-01-01", "2024-02-29", "2026-12-31"])
+    @pytest.mark.parametrize("good", ["2026-01-01", "2024-02-29", "2025-12-31"])
     def test_a_real_day_is_accepted(self, client, good):
         """A validator that rejects everything is as useless as none at all —
         2024-02-29 exists and must survive."""
@@ -451,6 +452,35 @@ class TestTheDateIsAValidCalendarDay:
             resp = _import(client, readings=[{"slug": "grass", "balance": 1.0, "date": good}])
         assert resp.status_code == 200
         assert _rows(upsert)[0]["date"] == good
+
+    @pytest.mark.parametrize("days_ahead, status_code", [(0, 200), (1, 422)], ids=["today", "tomorrow"])
+    def test_import_accepts_dates_through_today_utc(self, client, days_ahead, status_code):
+        now = datetime(2026, 11, 20, 23, 30, tzinfo=UTC)
+        local_timezone = timezone(timedelta(hours=2))
+
+        class FrozenDatetime(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                if tz is None:
+                    return now.astimezone(local_timezone).replace(tzinfo=None)
+                return now.astimezone(tz)
+
+        day = (now.date() + timedelta(days=days_ahead)).isoformat()
+        with (
+            patch("app.main.datetime", FrozenDatetime),
+            patch("app.main._authenticate_worker_heartbeat", new_callable=AsyncMock, return_value="ok"),
+            patch("app.main.database.upsert_earnings_many", new_callable=AsyncMock, side_effect=_count) as upsert,
+        ):
+            resp = _import(client, readings=[{"slug": "grass", "balance": 1.0, "date": day}])
+
+        assert resp.status_code == status_code
+        if status_code == 422:
+            error = resp.json()["detail"][0]
+            assert error["loc"] == ["body", "readings", 0, "date"]
+            assert "date cannot be in the future" in error["msg"]
+            upsert.assert_not_awaited()
+        else:
+            assert _rows(upsert)[0]["date"] == day
 
     def test_the_date_is_refused_before_authentication_is_even_checked(self, client):
         """Body validation runs first, so a malformed date cannot be used to

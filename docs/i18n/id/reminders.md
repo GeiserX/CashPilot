@@ -1,5 +1,5 @@
 ---
-source_hash: 97a67e7252c3
+source_hash: 6846d4583c66
 ---
 # Uang yang menunggu: pengingat sebelum Anda kehilangan penghasilan { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -66,7 +66,7 @@ Ikon lonceng menampilkan dua jenis pengingat:
 - **Tenggat.** Aturan katalog dengan tanggal tetap, seperti klaim Grass,
   muncul sejak peringatan pertamanya sampai tanggal itu lewat. Semua orang yang dapat melihat
   dasbor melihatnya. **Done** (Selesai) di sana sama dengan **Done** (Selesai) di Money waiting:
-  pengingat itu disembunyikan untuk seluruh rumah tangga. Snooze (Tunda) dan **Not for me** (Bukan untuk saya) di Money
+  pengingat itu disembunyikan untuk seluruh rumah tangga. Snooze (Tunda) dan **Mute** (Bisukan) di Money
   waiting juga menyembunyikannya di ikon lonceng.
 - **Ekspor penghasilan Anda.** Hanya untuk pemilik, karena hanya pemilik yang dapat mengunduh
   ekspornya. **Dismiss** (Abaikan) menyembunyikannya sampai jendela berikutnya.
@@ -141,8 +141,8 @@ tempat pengingat muncul.
 - Push menunggu sampai jam tenang berakhir. Jam tenang berlangsung dari pukul 21:00 hingga 09:00 kecuali
   Anda mengubahnya di **Settings** (Pengaturan) > **Notifications** (Notifikasi)
   ([apa fungsi setiap pilihan](configuration.md#notifications)). CashPilot memakai zona waktu
-  pemilik pertama dari **Settings** (Pengaturan), lalu `TZ` milik kontainer, lalu UTC. Peringatan
-  yang jatuh pada jam tenang dikirim pada pemeriksaan pertama setelah jam tenang berakhir.
+  pemilik pertama dari **Settings** (Pengaturan), lalu `TZ` milik kontainer, lalu UTC.
+  Pada pemeriksaan pertama setelah jam tenang, CashPilot mengirim peringatan terbaru jika pengingat masih aktif. Jika tanggal tenggat tetap sudah lewat ketika jam tenang berakhir, CashPilot menghapus pengingat tanpa mengirim notifikasi yang tertunda.
 - Jika lebih dari 3 push jatuh tempo sekaligus, Anda mendapat satu ringkasan saja. Ini
   terjadi pada hari Anda memperbarui versi, saat setiap saldo yang melebihi minimumnya muncul
   bersamaan.

@@ -1,5 +1,5 @@
 ---
-source_hash: 97a67e7252c3
+source_hash: 6846d4583c66
 ---
 # Argent en attente : des rappels avant de perdre des gains { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -67,7 +67,7 @@ La cloche affiche deux types de rappels :
 - **Échéances.** Une règle du catalogue avec une date fixe, comme la réclamation Grass,
   apparaît dès son premier avertissement jusqu'à ce que la date soit passée. Toute personne qui
   peut voir le tableau de bord la voit. **Done** (Fait) y a le même effet que **Done** (Fait) dans
-  Money waiting : il masque le rappel pour tout le foyer. Snooze (Reporter) et **Not for me** (Pas pour moi)
+  Money waiting : il masque le rappel pour tout le foyer. Snooze (Reporter) et **Mute** (Mettre en sourdine)
   dans Money waiting le masquent aussi dans la cloche.
 - **Votre export des revenus.** Propriétaires uniquement, car seuls les propriétaires peuvent
   télécharger l'export. **Dismiss** (Ignorer) le masque jusqu'à la prochaine période.
@@ -142,8 +142,8 @@ endroit où ils apparaissent.
 - Les notifications push attendent la fin des heures calmes, qui vont de 21:00 à 09:00 sauf si
   vous les modifiez dans **Settings** (Paramètres) > **Notifications** (Notifications)
   ([ce que fait chaque choix](configuration.md#notifications)). CashPilot utilise le fuseau horaire
-  du premier propriétaire défini dans **Settings** (Paramètres), puis le `TZ` du conteneur, puis UTC. Un avertissement
-  atteint pendant les heures calmes part au premier contrôle après leur fin.
+  du premier propriétaire défini dans **Settings** (Paramètres), puis le `TZ` du conteneur, puis UTC.
+  Lors du premier contrôle après les heures calmes, CashPilot envoie l’avertissement en cours si le rappel est encore actif. Si les heures calmes se terminent après une échéance à date fixe, CashPilot retire le rappel sans envoyer la notification en attente.
 - Quand plus de 3 notifications push sont dues en même temps, vous recevez un seul résumé à la place. Cela
   arrive le jour de la mise à jour, quand tous les soldes au-dessus de leur minimum apparaissent
   ensemble.

@@ -1,5 +1,5 @@
 ---
-source_hash: 97a67e7252c3
+source_hash: 6846d4583c66
 ---
 # Tiền đang chờ: nhắc nhở trước khi bạn mất thu nhập { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -66,7 +66,7 @@ Chuông thông báo hiển thị hai loại lời nhắc:
 - **Hạn chót.** Một quy tắc trong danh mục có ngày cố định, chẳng hạn việc nhận thưởng của Grass,
   hiển thị từ lần cảnh báo đầu tiên cho đến khi ngày đó qua. Mọi người có thể xem
   bảng điều khiển đều thấy nó. **Done** (Xong) ở đó giống như **Done** (Xong) trong Money waiting (Tiền đang chờ):
-  nó ẩn lời nhắc với cả gia đình. Snooze (Tạm hoãn) và **Not for me** (Không dành cho tôi) trong Money
+  nó ẩn lời nhắc với cả gia đình. Snooze (Tạm hoãn) và **Mute** (Tắt) trong Money
   waiting (Tiền đang chờ) cũng ẩn nó trong chuông thông báo.
 - **Bản xuất thu nhập của bạn.** Chỉ dành cho chủ sở hữu, vì chỉ chủ sở hữu mới có thể tải xuống
   bản xuất. **Dismiss** (Bỏ qua) ẩn nó cho đến khoảng thời gian tiếp theo.
@@ -141,8 +141,8 @@ chúng hiển thị.
 - Thông báo đẩy chờ đến khi hết giờ yên lặng, kéo dài từ 21:00 đến 09:00 trừ khi
   bạn thay đổi trong **Settings** (Cài đặt) > **Notifications** (Thông báo)
   ([mỗi lựa chọn làm gì](configuration.md#notifications)). CashPilot dùng múi giờ của
-  chủ sở hữu đầu tiên trong **Settings** (Cài đặt), rồi đến `TZ` của container, rồi đến UTC. Một cảnh báo
-  đến hạn trong giờ yên lặng sẽ được gửi ở lần kiểm tra đầu tiên sau khi giờ yên lặng kết thúc.
+  chủ sở hữu đầu tiên trong **Settings** (Cài đặt), rồi đến `TZ` của container, rồi đến UTC.
+  Trong lần kiểm tra đầu tiên sau giờ yên lặng, CashPilot gửi cảnh báo hiện tại nếu lời nhắc vẫn còn hiệu lực. Nếu giờ yên lặng kết thúc sau ngày hết hạn cố định, CashPilot gỡ lời nhắc mà không gửi thông báo đẩy đang chờ.
 - Khi có hơn 3 thông báo đẩy đến hạn cùng lúc, bạn nhận một bản tóm tắt thay vào đó. Điều này
   xảy ra vào ngày bạn nâng cấp, khi mọi số dư vượt mức tối thiểu cùng xuất hiện
   một lúc.

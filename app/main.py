@@ -14078,9 +14078,11 @@ class EarningsReading(BaseModel):
             raise ValueError(t("api.date_must_yyyy_mm_dd"))
         # Reject 2026-02-30 and friends: the pattern above only proves shape.
         try:
-            datetime.strptime(value, "%Y-%m-%d")  # noqa: DTZ007 -- a calendar date, not an instant
+            day = datetime.strptime(value, "%Y-%m-%d").date()  # noqa: DTZ007 -- a calendar date
         except ValueError as exc:
             raise ValueError(t("api.date_must_real_calendar_date")) from exc
+        if day > datetime.now(UTC).date():
+            raise ValueError(t("api.date_cannot_future"))
         return value
 
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 97a67e7252c3
+source_hash: 6846d4583c66
 ---
 # Dinero pendiente: recordatorios antes de perder ganancias { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -66,7 +66,7 @@ La campana muestra dos tipos de recordatorio:
 - **Fechas límite.** Una regla del catálogo con fecha fija, como el plazo para reclamar de Grass,
   aparece desde su primer aviso hasta que pasa la fecha. La ve todo el que puede ver el
   panel principal. **Done** (Hecho) ahí es lo mismo que **Done** en Money waiting:
-  oculta el recordatorio para todo el hogar. Snooze (Posponer) y **Not for me** (No es para mí) en Money
+  oculta el recordatorio para todo el hogar. Snooze (Posponer) y **Mute** (Silenciar) en Money
   waiting también lo ocultan en la campana.
 - **Tu exportación de ingresos.** Solo para los propietarios, porque solo los propietarios pueden descargar la
   exportación. **Dismiss** (Descartar) lo oculta hasta el siguiente periodo.
@@ -141,8 +141,8 @@ sitio donde aparecen.
 - Los avisos push esperan a que terminen las horas de silencio, que van de las 21:00 a las 09:00 salvo
   que las cambies en **Settings** > **Notifications**
   ([qué hace cada opción](configuration.md#notifications)). CashPilot usa la zona horaria
-  del primer propietario en Settings, después el `TZ` del contenedor y después UTC. Un aviso
-  que toca durante las horas de silencio sale en la primera comprobación después de que terminen.
+  del primer propietario en Settings, después el `TZ` del contenedor y después UTC.
+  En la primera comprobación tras las horas de silencio, CashPilot envía el aviso vigente si el recordatorio sigue activo. Si las horas de silencio terminan pasada la fecha límite, CashPilot retira el recordatorio sin enviar el aviso pendiente.
 - Cuando tocan más de 3 avisos push a la vez, recibes un solo resumen. Esto
   pasa el día que actualizas, cuando todos los saldos por encima de su mínimo aparecen
   juntos.

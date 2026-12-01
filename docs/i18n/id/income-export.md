@@ -1,5 +1,5 @@
 ---
-source_hash: cf77aa2d2ca9
+source_hash: d38ea604d770
 ---
 # Ekspor penghasilan untuk pajak { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ CashPilot menghapus pembacaan penghasilan 400 hari setelah mencatatnya. CashPilo
 
 ## Pengingat tahunan { #the-yearly-reminder }
 
-Dari 1 Desember sampai 31 Januari, CashPilot mengingatkan pemilik untuk mengunduh ekspor. Pengingat ini muncul di lonceng dasbor, dengan tautan ke ekspor dan ke halaman ini. Saluran notifikasi Anda menerimanya sekali pada bulan Desember dan sekali pada bulan Januari, antara pukul 09:00 dan 21:00 seperti pengingat lainnya. Pengingat ini hanya muncul jika instalasi memiliki penghasilan pada tahun itu: pembacaan di atas nol atau pembayaran yang sudah dikonfirmasi.
+Dari 1 Desember hingga 31 Januari, CashPilot mengingatkan pemilik untuk mengunduh ekspor. Pengingat muncul di ikon lonceng dasbor dengan tautan ke ekspor dan halaman ini. Kanal notifikasi Anda menerimanya sekali pada Desember dan sekali pada Januari, di luar jam tenang yang diatur di **Pengaturan** > **Notifikasi**. Jam tenang bawaan berlangsung dari pukul 21:00 hingga 09:00. Pengingat hanya muncul jika CashPilot mencatat pembacaan di atas nol atau pembayaran yang telah dikonfirmasi untuk tahun tersebut.
 
 - **Pada bulan Desember** pengingat ini menyatakan bahwa tahun akan segera berakhir. Sebagian besar negara mengenakan pajak per tahun kalender, termasuk Spanyol.
 - **Pada bulan Januari** tahunnya sudah lengkap. Ini juga bulan terakhir saat seluruh tahun itu masih tersedia: pembacaan dihapus setelah 400 hari, sehingga hari-hari pertama tahun itu mulai terhapus pada awal Februari. Pelaporan pajak sering kali dilakukan belakangan, misalnya April sampai Juni di Spanyol, jadi unduh data tahun itu pada bulan Januari dan simpan filenya.
@@ -99,9 +99,11 @@ Jika rentang tidak memuat bulan yang sudah selesai, CashPilot menolak ekspor dan
 
 File kas memiliki satu baris untuk setiap pembayaran yang sudah dikonfirmasi. Jumlah pembayaran biasanya jauh lebih sedikit daripada pembacaan, sehingga basis kas menjaga jumlah transaksi tetap paling rendah. Gunakan basis ini jika pelaporan pajak Anda mengizinkannya.
 
-Jika Anda menghapus pembayaran yang sudah Anda impor lalu menambahkannya lagi, pertahankan atau pulihkan baris aslinya di Koinly jika tanggal, waktu, koin, dan jumlahnya tidak berubah. Hapus baris lama hanya jika penggantinya memiliki waktu atau nilai yang berbeda, agar Koinly tidak menyimpan keduanya atau melewati pengganti yang identik sebagai duplikat.
+Jika Anda membuat ulang pembayaran yang sudah diimpor, simpan atau pulihkan baris aslinya di Koinly jika tanggal, waktu, koin, jumlah, dan valuasinya tetap sama. Jika salah satu kolom itu berubah, pastikan pembayaran pengganti ada dalam ekspor baru. Lalu hapus permanen baris lama di Koinly sebelum mengimpor penggantinya. Penghapusan biasa masih bisa menghalangi impor jika hanya valuasinya yang berubah.
 
-Setiap file Koinly hanya memuat satu basis, sehingga satu impor tidak bisa menghitung uang yang sama dua kali. Jangan impor kedua file ke akun Koinly yang sama. Jika Koinly sudah menyinkronkan dompet yang menerima pembayaran, lewati file kas untuk layanan itu: Koinly sudah memiliki setoran tersebut. Sebagai gantinya, beri tag pada setoran itu di Koinly.
+Setiap berkas Koinly memakai satu basis akuntansi. Berkas basis kas berisi pembayaran, dan berkas basis akrual berisi penghasilan. Jangan impor kedua berkas ke akun Koinly yang sama. Jika beberapa sumber membaca akun penyedia yang sama, periksa apakah berkas basis akrual menghitung penghasilan dua kali.
+
+Sebelum mengimpor berkas basis kas, gunakan ID layanan di kolom Description untuk mencari pembayaran yang diterima dompet yang sudah disinkronkan Koinly. Cocokkan setiap pembayaran dengan setoran hasil sinkronisasi. Hapus hanya baris yang cocok dari CSV dan beri tag pada setoran tersebut di Koinly.
 
 Koinly mungkin menolak tag pada setoran fiat, seperti pembayaran USD ke PayPal. Koinly lalu tidak menghitung baris itu sebagai penghasilan. Periksa laporan penghasilan Koinly, dan ambil penghasilan fiat dari CSV CashPilot jika Koinly tidak menyertakannya.
 

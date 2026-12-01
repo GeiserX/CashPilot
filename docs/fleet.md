@@ -67,7 +67,7 @@ It answers:
 | `400` | `client_id` was missing or blank |
 | `401` | the key is wrong or revoked |
 | `403` | this worker is not fully enrolled yet; send a heartbeat first, then retry |
-| `422` | the body was rejected: a date that is not a real `YYYY-MM-DD` day, a non-finite `balance` or `fx_rate_usd`, or more than 2000 readings |
+| `422` | The body contains an invalid reading or more than 2000 readings. Each date must be a real `YYYY-MM-DD` day on or before today in UTC. The `balance` and any supplied `fx_rate_usd` must be finite. |
 
 Three things about it are deliberate:
 

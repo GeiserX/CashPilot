@@ -1,5 +1,5 @@
 ---
-source_hash: cf77aa2d2ca9
+source_hash: d38ea604d770
 ---
 # Vergi için gelir dışa aktarımı { #income-export-for-taxes }
 
@@ -17,11 +17,7 @@ CashPilot kazanç okumalarını kaydettikten 400 gün sonra siler. Bir sonraki a
 
 ## Yıllık hatırlatma { #the-yearly-reminder }
 
-1 Aralık'tan 31 Ocak'a kadar CashPilot, sahiplere dışa aktarımı indirmelerini
-hatırlatır. Hatırlatma pano zilinde, dışa aktarıma ve bu sayfaya giden bir
-bağlantıyla görünür. Bildirim kanallarınız bunu diğer hatırlatmalar gibi 09:00
-ile 21:00 arasında, aralıkta bir kez ve ocakta bir kez alır. Yalnızca kurulumun
-o yıl geliri varsa görünür: sıfırın üzerinde bir okuma veya onaylanmış bir ödeme.
+CashPilot, 1 Aralık ile 31 Ocak arasında sahiplerine dışa aktarma dosyasını indirmelerini hatırlatır. Hatırlatma, panodaki zil simgesinde dosyanın ve bu sayfanın bağlantılarıyla görünür. Bildirim kanallarınız hatırlatmayı aralıkta ve ocakta birer kez, **Ayarlar** > **Bildirimler** bölümünde belirlenen sessiz saatlerin dışında alır. Varsayılan sessiz saatler 21:00 ile 09:00 arasıdır. Hatırlatma yalnızca CashPilot'ta o yıl için sıfırdan büyük bir ölçüm veya onaylanmış bir ödeme varsa görünür.
 
 - **Aralıkta** yılın kapanmak üzere olduğunu söyler. İspanya dahil çoğu ülke
   takvim yılını vergilendirir.
@@ -109,9 +105,11 @@ Aralık hiç tamamlanmış ay içermiyorsa CashPilot dışa aktarımı reddeder 
 
 Nakit dosyasında onaylanmış her ödeme için bir satır bulunur. Ödemeler genellikle okumalardan çok daha azdır, bu yüzden nakit esası işlem sayısını en düşük tutar. Beyanınız izin veriyorsa bunu kullanın.
 
-Daha önce içe aktardığınız bir ödemeyi silip sonra yeniden eklerseniz, tarihi, saati, coin'i ve tutarı değişmediyse Koinly'deki özgün satırı saklayın veya geri yükleyin. Eski satırı yalnızca yerine gelen satırın saati veya değeri farklıysa silin; böylece Koinly ikisini birden saklamaz ya da aynı olan yeni satırı yinelenen kayıt olarak atlamaz.
+Daha önce içe aktardığınız bir ödemeyi yeniden oluşturursanız tarih, saat, coin, tutar ve değerleme değişmediyse Koinly'deki özgün satırı saklayın veya geri yükleyin. Bu alanlardan biri değişirse düzeltilmiş ödemenin yeni dışa aktarma dosyasında olduğunu doğrulayın. Ardından, düzeltilmiş satırı içe aktarmadan önce Koinly'deki eski satırı kalıcı olarak silin. Sadece değerleme değiştiyse normal silme işlemi içe aktarmayı engelleyebilir.
 
-Her Koinly dosyası yalnızca tek bir esas içerir, bu yüzden tek bir içe aktarım aynı parayı iki kez sayamaz. İki dosyayı aynı Koinly hesabına içe aktarmayın. Koinly bir ödemeyi alan cüzdanı zaten senkronize ediyorsa, o hizmet için nakit dosyasını atlayın: Koinly'de yatırma zaten vardır. Bunun yerine o yatırmayı Koinly'de etiketleyin.
+Her Koinly dosyası tek bir muhasebe esası kullanır. Nakit esası dosyası ödemeleri, tahakkuk esası dosyası ise kazançları içerir. İki dosyayı aynı Koinly hesabına içe aktarmayın. Birden fazla kaynak aynı sağlayıcı hesabını okuyorsa tahakkuk esası dosyasında kazancın iki kez sayılıp sayılmadığını kontrol edin.
+
+Nakit esası dosyasını içe aktarmadan önce, Koinly'nin zaten eşitlediği cüzdanlara yapılan ödemeleri Description sütunundaki hizmet kimliğiyle bulun. Her ödemeyi eşitlenen para girişiyle eşleştirin. CSV'den yalnızca eşleşen satırları kaldırın ve bu para girişlerini Koinly'de etiketleyin.
 
 Koinly, PayPal'a yapılan bir USD ödemesi gibi itibari para yatırmalarında bir etiketi reddedebilir. Bu durumda o satırı gelir olarak saymaz. Koinly'nin gelir raporunu kontrol edin ve Koinly itibari para gelirini dışarıda bırakırsa onu CashPilot CSV'den alın.
 

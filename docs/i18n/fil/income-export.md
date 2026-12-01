@@ -1,5 +1,5 @@
 ---
-source_hash: cf77aa2d2ca9
+source_hash: d38ea604d770
 ---
 # Export ng kita para sa buwis { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ Binubura ng CashPilot ang mga reading ng kita 400 araw pagkatapos itong maitala.
 
 ## Ang taunang paalala { #the-yearly-reminder }
 
-Mula 1 Disyembre hanggang 31 Enero, pinapaalalahanan ng CashPilot ang mga may-ari na i-download ang export. Lumalabas ito sa bell ng dashboard, na may link sa export at sa pahinang ito. Matatanggap ito ng iyong mga notification channel nang isang beses sa Disyembre at isang beses sa Enero, sa pagitan ng 09:00 at 21:00 gaya ng ibang mga paalala. Lumalabas lang ito kapag may kita ang install sa taong iyon: isang reading na higit sa zero o isang kumpirmadong payout.
+Mula 1 Disyembre hanggang 31 Enero, pinapaalalahanan ng CashPilot ang mga may-ari na i-download ang export. Lumalabas ang paalala sa bell ng dashboard, kasama ang mga link sa export at sa pahinang ito. Matatanggap ito ng mga channel ng notification mo nang isang beses sa Disyembre at isang beses sa Enero, sa labas ng quiet hours na itinakda sa **Settings** > **Mga notification**. Ang default na quiet hours ay mula 21:00 hanggang 09:00. Lumalabas lang ang paalala kung may reading na higit sa zero o may kumpirmadong payout ang CashPilot para sa taong iyon.
 
 - **Sa Disyembre**, sinasabi nitong malapit nang magsara ang taon. Taon sa kalendaryo ang binubuwisan ng karamihan ng mga bansa, kasama ang Spain.
 - **Sa Enero**, kumpleto na ang taon. Ito rin ang huling buwan na naririto pa ang buong taon: binubura ang mga reading pagkatapos ng 400 araw, kaya nagsisimulang mawala ang mga unang araw ng taon sa unang bahagi ng Pebrero. Kadalasang mas huli ang paghahain, halimbawa Abril hanggang Hunyo sa Spain, kaya i-download ang taon sa Enero at itago ang file.
@@ -99,9 +99,11 @@ Kung walang tapos nang buwan sa saklaw, tinatanggihan ng CashPilot ang export at
 
 May isang row ang cash file para sa bawat kumpirmadong payout. Karaniwang mas kaunti nang malaki ang mga payout kaysa sa mga reading, kaya pinakamababa ang bilang ng transaksyon sa cash basis. Gamitin ito kung pinapayagan ng iyong paghahain.
 
-Kung binura mo ang isang payout na na-import mo na at idinagdag mo itong muli, panatilihin o i-restore ang orihinal na row sa Koinly kung hindi nagbago ang petsa, oras, coin at halaga nito. Burahin lang ang lumang row kapag may ibang oras o value ang kapalit, para hindi panatilihin ng Koinly ang dalawa o laktawan ang kaparehong kapalit bilang duplicate.
+Kung muli kang gagawa ng payout na na-import mo na, panatilihin o i-restore ang orihinal na row sa Koinly kung pareho ang petsa, oras, coin, halaga at valuation. Kapag may nabago sa alinman sa mga field na ito, tiyaking kasama ang kapalit sa bagong export. Pagkatapos, permanenteng burahin ang lumang row sa Koinly bago i-import ang kapalit. Maaaring maharang pa rin ng ordinaryong pagbura ang pag-import ng kapalit kung valuation lang ang nagbago.
 
-Iisang basis lang ang laman ng bawat file para sa Koinly, kaya hindi mabibilang nang dalawang beses ng isang import ang parehong pera. Huwag i-import ang dalawang file sa iisang Koinly account. Kung sini-sync na ng Koinly ang wallet na tumatanggap ng payout, laktawan ang cash file para sa serbisyong iyon: nasa Koinly na ang deposito. Sa halip, i-tag ang depositong iyon sa Koinly.
+Iisang accounting basis ang ginagamit ng bawat Koinly file. Mga payout ang laman ng cash file, at mga kinita ang laman ng accrual file. Huwag i-import ang parehong file sa iisang Koinly account. Kung iisang provider account ang binabasa ng maraming source, suriin kung may kitang nabilang nang dalawang beses sa accrual file.
+
+Bago i-import ang cash file, gamitin ang service ID sa column na Description upang hanapin ang mga payout sa mga wallet na sini-sync na ng Koinly. Hanapin ang katugmang na-sync na deposito para sa bawat payout. Alisin lang sa CSV ang mga katugmang row at lagyan ng tag ang mga depositong iyon sa Koinly.
 
 Maaaring tanggihan ng Koinly ang tag sa fiat na deposito, gaya ng USD payout sa PayPal. Hindi na nito bibilangin ang row na iyon bilang kita. Tingnan ang income report ng Koinly, at kunin ang fiat na kita mula sa CashPilot CSV kung hindi ito isinama ng Koinly.
 

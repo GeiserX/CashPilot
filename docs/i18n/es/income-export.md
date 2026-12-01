@@ -1,5 +1,5 @@
 ---
-source_hash: cf77aa2d2ca9
+source_hash: d38ea604d770
 ---
 # Exportación de ingresos para impuestos { #income-export-for-taxes }
 
@@ -17,11 +17,7 @@ CashPilot borra las lecturas de ganancias 400 días después de registrarlas. Co
 
 ## El recordatorio anual { #the-yearly-reminder }
 
-Del 1 de diciembre al 31 de enero, CashPilot recuerda a los propietarios que descarguen la
-exportación. Aparece en la campana del panel, con un enlace a la exportación y a esta
-página. Tus canales de notificación lo reciben una vez en diciembre y otra en enero,
-entre las 09:00 y las 21:00, como los demás recordatorios. Solo aparece cuando la
-instalación tiene ingresos ese año: una lectura mayor que cero o un pago confirmado.
+Del 1 de diciembre al 31 de enero, CashPilot recuerda a los propietarios que descarguen la exportación. El recordatorio aparece en la campana del panel principal con un enlace a la exportación y otro a esta página. Tus canales de notificación lo reciben una vez en diciembre y otra en enero, fuera de las horas de silencio configuradas en **Ajustes** > **Notificaciones**. Por defecto, las horas de silencio van de las 21:00 a las 09:00. El recordatorio aparece solo si CashPilot tiene una lectura superior a cero o un pago confirmado de ese año.
 
 - **En diciembre** dice que el año está a punto de cerrarse. La mayoría de los países gravan el
   año natural, España entre ellos.
@@ -109,9 +105,11 @@ Si el rango no contiene ningún mes terminado, CashPilot rechaza la exportación
 
 El archivo de caja tiene una fila por cada pago confirmado. Los pagos suelen ser muchos menos que las lecturas, así que el criterio de caja es el que deja el número de transacciones más bajo. Úsalo si tu declaración lo permite.
 
-Si eliminas un pago que ya importaste y luego lo vuelves a añadir, conserva o restaura la fila original en Koinly si su fecha, hora, moneda e importe no han cambiado. Elimina la fila antigua solo cuando el reemplazo tenga otra hora u otro valor, para que Koinly no conserve las dos ni omita como duplicado un reemplazo idéntico.
+Si vuelves a crear un pago ya importado, conserva o restaura la fila original en Koinly si coinciden la fecha, la hora, la moneda, el importe y la valoración. Si cambia alguno de esos campos, comprueba que el pago corregido figure en la nueva exportación. A continuación, elimina de forma permanente la fila anterior de Koinly antes de importar el pago corregido. Una eliminación normal puede impedir la importación si solo cambia la valoración.
 
-Cada archivo de Koinly contiene un solo criterio, así que una importación no puede contar dos veces el mismo dinero. No importes los dos archivos en la misma cuenta de Koinly. Si Koinly ya sincroniza la billetera que recibe un pago, omite el archivo de caja para ese servicio: Koinly ya tiene el depósito. En su lugar, etiqueta ese depósito en Koinly.
+Cada archivo de Koinly usa un único criterio contable. El archivo de caja contiene los pagos y el de devengo contiene los ingresos. No importes ambos archivos en la misma cuenta de Koinly. Si varias fuentes leen la misma cuenta de un proveedor, revisa si el archivo de devengo cuenta algún ingreso dos veces.
+
+Antes de importar el archivo de caja, usa el identificador del servicio en la columna Description para localizar los pagos a billeteras que Koinly ya sincroniza. Busca el depósito sincronizado que corresponde a cada pago. Quita del CSV solo las filas que coincidan y etiqueta esos depósitos en Koinly.
 
 Koinly puede rechazar una etiqueta en un depósito fiat, como un pago en USD a PayPal. En ese caso no cuenta esa fila como ingreso. Revisa el informe de ingresos de Koinly y toma los ingresos fiat del CSV de CashPilot si Koinly los deja fuera.
 

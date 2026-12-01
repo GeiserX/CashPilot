@@ -1,5 +1,5 @@
 ---
-source_hash: cf77aa2d2ca9
+source_hash: d38ea604d770
 ---
 # Export des revenus pour les impôts { #income-export-for-taxes }
 
@@ -17,11 +17,7 @@ CashPilot supprime les relevés de gains 400 jours après leur enregistrement. I
 
 ## Le rappel annuel { #the-yearly-reminder }
 
-Du 1er décembre au 31 janvier, CashPilot rappelle aux propriétaires de télécharger
-l'export. Le rappel apparaît dans la cloche du tableau de bord, avec un lien vers l'export et vers cette
-page. Vos canaux de notification le reçoivent une fois en décembre et une fois en janvier,
-entre 09:00 et 21:00 comme les autres rappels. Il n'apparaît que si
-l'installation a des revenus cette année-là : un relevé supérieur à zéro ou un paiement confirmé.
+Du 1er décembre au 31 janvier, CashPilot rappelle aux propriétaires de télécharger l’export. Le rappel apparaît dans la cloche du tableau de bord, avec un lien vers l’export et un lien vers cette page. Vos canaux de notification le reçoivent une fois en décembre et une fois en janvier, en dehors des heures calmes définies dans **Paramètres** > **Notifications**. Par défaut, les heures calmes vont de 21:00 à 09:00. Le rappel apparaît seulement si CashPilot dispose d’un relevé supérieur à zéro ou d’un paiement confirmé pour cette année.
 
 - **En décembre**, il indique que l'année est sur le point de se clôturer. La plupart des pays imposent
   l'année civile, dont l'Espagne.
@@ -109,9 +105,11 @@ Si la période ne contient aucun mois terminé, CashPilot refuse l'export et exp
 
 Le fichier de trésorerie contient une ligne par paiement confirmé. Les paiements sont généralement bien moins nombreux que les relevés, donc la comptabilité de trésorerie garde le nombre de transactions au plus bas. Utilisez-la si votre déclaration le permet.
 
-Si vous supprimez un paiement que vous avez déjà importé puis l'ajoutez de nouveau, conservez ou restaurez la ligne d'origine dans Koinly si sa date, son heure, son coin et son montant sont inchangés. Ne supprimez l'ancienne ligne que si le remplacement a une heure ou une valeur différente, afin que Koinly ne garde pas les deux ou n'ignore pas un remplacement identique comme doublon.
+Si vous recréez un paiement déjà importé, conservez ou restaurez la ligne d’origine dans Koinly si la date, l’heure, la devise, le montant et la valorisation restent identiques. Si l’un de ces champs change, vérifiez que le paiement corrigé figure dans le nouvel export. Supprimez ensuite définitivement l’ancienne ligne dans Koinly avant d’importer le paiement corrigé. Une suppression simple peut bloquer le nouvel import si seule la valorisation change.
 
-Chaque fichier Koinly ne contient qu'une seule méthode, donc un import ne peut pas compter deux fois le même argent. N'importez pas les deux fichiers dans le même compte Koinly. Si Koinly synchronise déjà le portefeuille qui reçoit un paiement, n'utilisez pas le fichier de trésorerie pour ce service : Koinly a déjà le dépôt. Étiquetez plutôt ce dépôt dans Koinly.
+Chaque fichier Koinly suit une seule méthode comptable. Le fichier de trésorerie contient les paiements et le fichier d’engagement contient les revenus gagnés ou courus. N’importez pas les deux fichiers dans le même compte Koinly. Si plusieurs sources lisent le même compte chez un fournisseur, vérifiez que le fichier d’engagement ne comptabilise pas certains revenus deux fois.
+
+Avant d’importer le fichier de trésorerie, utilisez l’identifiant du service dans la colonne Description pour repérer les paiements reçus par les portefeuilles que Koinly synchronise déjà. Associez chaque paiement au dépôt synchronisé correspondant. Retirez uniquement les lignes correspondantes du CSV, puis ajoutez un tag à ces dépôts dans Koinly.
 
 Koinly peut refuser un tag sur un dépôt en monnaie fiat, comme un paiement en USD vers PayPal. Il ne compte alors pas cette ligne comme revenu. Vérifiez le rapport de revenus de Koinly, et reprenez les revenus en monnaie fiat du CSV CashPilot si Koinly les omet.
 
