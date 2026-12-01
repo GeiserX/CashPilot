@@ -8,7 +8,7 @@ import json
 import logging
 import re
 import urllib.parse
-from datetime import date
+from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -2374,9 +2374,12 @@ class TestReviewFollowUps:
             created = await main.api_create_proxy(_Req(_socks(cap_gb=1, reset_day=1)), {})
             return await database.get_proxy(created["id"])
 
-        proxy = _run(go)
-        assert proxy["state"]["period_start"]
-        assert not proxies.reset_due(proxy["definition"], proxy["state"], date.today())
+        today = date(2026, 11, 30)
+        with patch.object(main, "datetime") as clock:
+            clock.now.return_value = datetime(2026, 11, 30, 23, 59, tzinfo=UTC)
+            proxy = _run(go)
+        assert proxy["state"]["period_start"] == today.isoformat()
+        assert not proxies.reset_due(proxy["definition"], proxy["state"], today)
 
     def test_the_edit_route_refuses_to_move_a_stored_password(self, db):
         async def go():
