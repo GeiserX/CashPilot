@@ -2399,9 +2399,11 @@ def _ready_run(tunnel: Any) -> str | None:
     return None
 
 
-def _remove_original(client: Any, original: Any, replacement: Any, *, move: tuple[str, str, str] | None = None) -> bool:
-    """Discard a replaced container only while its successor runs in a ready tunnel."""
-    replacing_tunnel = _is_tunnel(original)
+def _successor_ready(
+    client: Any, original: Any, replacement: Any, replacing_tunnel: bool, move: tuple[str, str, str] | None
+) -> Any:
+    """Check that ``replacement`` runs in a ready tunnel, as _remove_original needs, and
+    record a move as started. Whether ``original``, a tunnel, still holds copies."""
     if replacing_tunnel:
         tunnel = replacement
     else:
@@ -2427,6 +2429,19 @@ def _remove_original(client: Any, original: Any, replacement: Any, *, move: tupl
         replacement.reload()
         if replacement.status != "running" or earner_action(replacement, tunnel, True):
             raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name))
+    return remaining
+
+
+def _remove_original(client: Any, original: Any, replacement: Any, *, move: tuple[str, str, str] | None = None) -> bool:
+    """Discard a replaced container only while its successor runs in a ready tunnel."""
+    replacing_tunnel = _is_tunnel(original)
+    try:
+        remaining = _successor_ready(client, original, replacement, replacing_tunnel, move)
+    except (DockerException, requests.exceptions.RequestException) as exc:
+        # A successor Docker cannot show never proved it is ready: the caller
+        # undoes the change as for one that exited, and never commits it.
+        logger.warning("Could not check %s before removing %s: %s", replacement.name, original.name, redact(str(exc)))
+        raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name)) from exc
     if remaining:
         _stop_if_unwanted(client, original)
         return False
@@ -3606,7 +3621,14 @@ def _start(
         if unless_tripped:
             try:
                 trip = name in tripped_copies()
-            except OSError:
+                if not trip and proxy is not None:
+                    # The copy may still be in another tunnel (a legacy one or
+                    # a backup) that tripped meanwhile; the heartbeat cannot
+                    # record that while this start holds the lock.
+                    moving = _get(client, name)
+                    if moving is not None and _tunnel_id_of(moving) != shared.id:
+                        trip = tripped(client, _get(client, _tunnel_id_of(moving)))
+            except (OSError, DockerException):
                 trip = True
             if trip:  # the tunnel tripped while it came up for the cap's start
                 raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
@@ -5063,7 +5085,8 @@ def _replace_restarting_tunnels() -> None:
 
     In the background (_replace_soon), one try per beat. Tunnels that haven't
     had a try go first, oldest first. The rest wait STAGED_STALE_SECONDS
-    after failure and retry in order of least recent attempt.
+    after failure and retry in order of least recent attempt; legacy copies
+    that wait on one shared tunnel share its wait, and take turns.
     The image pull waits REPLACE_PULL_SECONDS at most, since it holds the
     proxy's lock (a Stop waits for it): a pull past that fails the try before
     anything changed, and Docker finishes it for the next. Under the proxy's
@@ -5094,15 +5117,18 @@ def _replace_restarting_tunnels() -> None:
             del _replace_waiting[tid]
     by_name = {str(tunnel.name): tunnel for tunnel in found}
 
-    def order(tunnel: Any) -> tuple[float, float]:
-        attempted = _replace_failed.get(tunnel.id, (float("-inf"), ""))[0]
+    def order(tunnel: Any) -> tuple[float, float, float]:
+        # A legacy copy waits on its shared destination's cooldown, and among
+        # those the one tried least recently goes first, or the oldest that
+        # keeps failing would take every turn.
+        attempted = own = _replace_failed.get(tunnel.id, (float("-inf"), ""))[0]
         pid = _labels(tunnel).get(LABEL_PROXY, "")
         if _replace_failed and pid.isdigit() and not _is_shared(tunnel) and _replaced_before_use(tunnel):
             with contextlib.suppress(ProxyTunnelError):
                 destination = by_name.get(_legacy_destination_name(tunnel, int(pid)))
                 if _is_tunnel(destination, int(pid)) and _replaced_before_use(destination):
                     attempted = max(attempted, _replace_failed.get(destination.id, (float("-inf"), ""))[0])
-        return attempted, -_age_seconds(tunnel)
+        return attempted, own, -_age_seconds(tunnel)
 
     for tunnel in sorted(found, key=order):
         pid = _labels(tunnel).get(LABEL_PROXY, "")
@@ -5169,13 +5195,14 @@ def _replace_restarting_tunnels() -> None:
                 elif not _migrate_proxy(client, int(pid), [tunnel], deadline=deadline):
                     raise ProxyTunnelError(t("err.proxy_tunnel.copy_could_not_move_into"))
                 _replace_failed.pop(retry_id, None)
+                _replace_failed.pop(tunnel.id, None)
                 _replace_waiting.pop(tunnel.id, None)
             except orchestrator.DeployTargetChanged:
-                _replace_failed[retry_id] = (time.monotonic(), RECOVERY_SKIPPED)
+                _replace_failed[retry_id] = _replace_failed[tunnel.id] = (time.monotonic(), RECOVERY_SKIPPED)
                 logger.warning("%s Tunnel: %s", RECOVERY_SKIPPED, tunnel.name)
             except Exception as exc:  # noqa: BLE001 - it stays as it is, and no earner starts in it
                 reason = redact(str(exc)).strip()[:300] or type(exc).__name__
-                _replace_failed[retry_id] = (time.monotonic(), reason)
+                _replace_failed[retry_id] = _replace_failed[tunnel.id] = (time.monotonic(), reason)
                 logger.warning("Could not replace %s, %s: %s", tunnel.name, _why_replaced(tunnel), reason)
             return
         except NotFound:
