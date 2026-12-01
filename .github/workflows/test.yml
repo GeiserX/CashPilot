@@ -13,7 +13,8 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # A green run takes 25 to 30 minutes, most of it the suite under coverage.
+    # A green run takes about 17 minutes, most of it the suite under coverage; it
+    # took 37 to 44 until the socket-policy tests stopped reparsing the catalog.
     # On 2026-11-14 a hung test held runners until GitHub's six-hour default
     # and queued every other PR behind them.
     timeout-minutes: 45
