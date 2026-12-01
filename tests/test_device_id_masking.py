@@ -122,11 +122,11 @@ async def test_no_push_channel_gets_an_earnapp_id_or_claim_link(env, body_of):
 # --------------------------------------------------------------------------
 
 
-def _collect_once(slug: str, collector, device_id: str, caplog):
+def _collect_once(slug: str, collector, device_id: str, caplog, *, prior_alerts=None):
     collector.collect = AsyncMock(return_value=EarningsResult(platform=slug, balance=1.0, unlinked_devices=[device_id]))
     push = MagicMock(return_value=None)
     with (
-        patch("app.main._collector_alerts", []),
+        patch("app.main._collector_alerts", list(prior_alerts or [])),
         patch("app.main.database.get_deployments", new_callable=AsyncMock, return_value=[{"slug": slug}]),
         patch("app.main.database.get_config", new_callable=AsyncMock, return_value={}),
         patch("app.collectors.make_collectors", return_value=[collector]),
@@ -165,7 +165,13 @@ def _collect_once(slug: str, collector, device_id: str, caplog):
     ],
 )
 def test_the_loop_masks_the_id_in_every_sink_and_keeps_it_for_the_owner(slug, make, device_id, masked, url, caplog):
-    notices, stored, push = _collect_once(slug, make(), device_id, caplog)
+    notices, stored, push = _collect_once(
+        slug,
+        make(),
+        device_id,
+        caplog,
+        prior_alerts=[{"kind": "notice", "platform": slug, "error": "prior notice"}],
+    )
 
     (notice,) = notices
     # The bell text every role reads, and the read-only feed's collector_notice.

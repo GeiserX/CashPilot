@@ -2455,12 +2455,13 @@ async def _run_collection() -> None:
                                     (linked.get("device_link") or {}).get("steps") or ""
                                 ).strip()
                             alerts.append(notice)
-                            # Push out-of-band with the same once-per-window dedupe
-                            # errors get. A notice used to reach ONLY the bell,
-                            # which is read by whoever happens to open the UI — and
-                            # "nobody looked for days" is the incident this class
-                            # of warning (an unreachable storj node) comes from.
-                            if alert_id := await database.record_alert("notice", result.platform, safe_warning):
+                            # Push out-of-band only once the notice holds across
+                            # two consecutive collections: a single bad reading
+                            # (one missed worker reply or one stale QUIC check)
+                            # clears on the next run and must not page the owner.
+                            if result.platform in previously_noticing and (
+                                alert_id := await database.record_alert("notice", result.platform, safe_warning)
+                            ):
                                 _spawn(
                                     _push_alert(
                                         "notice",
