@@ -23,6 +23,7 @@ nothing else, and the operator reads the diff before using the new file.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
@@ -216,15 +217,26 @@ rules:
 
 def catalog_commands(services_dir: Path = SERVICES_DIR) -> list[list[str]]:
     """Every exec argv the worker can run, in a stable order without repeats."""
+    # Both extensions, as app/catalog.py loads both.
+    paths = sorted(
+        p for p in [*services_dir.rglob("*.yml"), *services_dir.rglob("*.yaml")] if not p.name.startswith("_")
+    )
+    # Parsing the whole catalog takes seconds, and the policy, its fingerprint and
+    # each compose block all ask for it. Keyed by every file's size and mtime, so
+    # an edited, added or removed entry is read again; a copy, so a caller cannot
+    # change what the next one gets.
+    key = tuple((str(p), st.st_size, st.st_mtime_ns) for p in paths for st in (p.stat(),))
+    return [list(argv) for argv in _catalog_commands(key)]
+
+
+@functools.lru_cache(maxsize=16)
+def _catalog_commands(files: tuple[tuple[str, int, int], ...]) -> tuple[tuple[str, ...], ...]:
     # Imported here: app.isolation_check imports the orchestrator, which imports this.
     from app.isolation_check import CHAIN_READ
 
     found: list[list[str]] = list(FIXED_COMMANDS)
-    # Both extensions, as app/catalog.py loads both.
-    for path in sorted([*services_dir.rglob("*.yml"), *services_dir.rglob("*.yaml")]):
-        if path.name.startswith("_"):
-            continue
-        svc = yaml.safe_load(path.read_text()) or {}
+    for name, _size, _mtime in files:
+        svc = yaml.safe_load(Path(name).read_text()) or {}
         collector = svc.get("collector") or {}
         payout = svc.get("payout") or {}
         for reader in (collector.get("node_read"), payout.get("address_read"), svc.get("node_read")):
@@ -237,11 +249,11 @@ def catalog_commands(services_dir: Path = SERVICES_DIR) -> list[list[str]]:
         firewall = (svc.get("docker") or {}).get("node_firewall")
         if isinstance(firewall, dict) and firewall.get("chain"):
             found.append(["sh", "-c", CHAIN_READ.format(chain=firewall["chain"])])
-    unique: list[list[str]] = []
+    unique: list[tuple[str, ...]] = []
     for argv in found:
-        if argv not in unique:
-            unique.append(argv)
-    return unique
+        if tuple(argv) not in unique:
+            unique.append(tuple(argv))
+    return tuple(unique)
 
 
 def policy(services_dir: Path = SERVICES_DIR) -> str:

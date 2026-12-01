@@ -8,6 +8,7 @@ a daemon: the policy the compose files ship, and the worker's side of it.
 
 from __future__ import annotations
 
+import functools
 import os
 import re
 import sys
@@ -50,12 +51,15 @@ def _policy_of(compose: dict) -> dict:
     return yaml.safe_load(content.replace("$$", "$"))
 
 
-def _catalog() -> list[dict]:
-    return [
+@functools.cache
+def _catalog() -> tuple[dict, ...]:
+    # Read once: parsing every entry takes seconds, and the policy checks below
+    # ask for it once per mutation and compose file. policy_problems only reads it.
+    return tuple(
         yaml.safe_load(p.read_text()) or {}
         for p in sorted((ROOT / "services").rglob("*.yml"))
         if not p.name.startswith("_")
-    ]
+    )
 
 
 def _allowed(policy: dict, method: str, path: str) -> bool:
@@ -70,7 +74,7 @@ def _allowed(policy: dict, method: str, path: str) -> bool:
     return False
 
 
-def policy_problems(policy: dict, catalog: list[dict]) -> list[str]:
+def policy_problems(policy: dict, catalog: tuple[dict, ...]) -> list[str]:
     """Everything wrong with a policy, so a mutated copy can prove each check fires."""
     problems: list[str] = []
     create = policy["request_body"]["container_create"]
