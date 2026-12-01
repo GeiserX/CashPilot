@@ -1,5 +1,5 @@
 ---
-source_hash: 12efae26d8fd
+source_hash: 77a5e2988bef
 ---
 # Eksport dochodów do celów podatkowych { #income-export-for-taxes }
 
@@ -103,7 +103,11 @@ Jeśli ponownie dodajesz zaimportowaną wcześniej wypłatę, a jej wiersz w Koi
 
 Każdy plik Koinly korzysta z jednej metody księgowania. Plik dla metody kasowej zawiera wypłaty, a plik dla metody memoriałowej zawiera przychody. Nie importuj obu plików na to samo konto Koinly. Jeśli kilka źródeł odczytuje to samo konto u dostawcy, sprawdź, czy plik dla metody memoriałowej nie zlicza dwukrotnie tych samych przychodów.
 
-Przed importem pliku dla metody kasowej użyj identyfikatora usługi w kolumnie Description, aby znaleźć wypłaty do portfeli, które Koinly już synchronizuje. Dopasuj każdą wypłatę do zsynchronizowanej wpłaty. Usuń z pliku CSV tylko pasujące wiersze. Jeśli pasująca wypłata została już zaimportowana do Koinly, usuń w Koinly zduplikowany wiersz CashPilot. Oznacz zsynchronizowane wpłaty tagami w Koinly, aby każda wypłata została policzona raz.
+Przed importem pliku dla metody kasowej użyj identyfikatora usługi w kolumnie Description, aby znaleźć wypłaty do portfeli, które Koinly już synchronizuje. Dopasuj każdą wypłatę do zsynchronizowanej wpłaty.
+
+Jeśli plik CSV zawiera Net Worth Amount, porównaj tę kwotę i jej walutę z wartością zsynchronizowanej wpłaty. Jeśli wartość jest inna lub jej brakuje i chcesz użyć wyceny z pliku CSV, wpisz łączną wartość wpłaty w walucie podanej w pliku CSV. [Ustawianie wartości w Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+
+Usuń z pliku CSV tylko pasujące wiersze. Jeśli pasująca wypłata została już zaimportowana do Koinly, usuń w Koinly zduplikowany wiersz CashPilot. Oznacz zsynchronizowane wpłaty tagami w Koinly, aby każda wypłata została policzona raz.
 
 Koinly może odrzucić tag przy wpłacie fiat, takiej jak wypłata w USD na PayPal. Wtedy nie liczy tego wiersza jako dochodu. Sprawdź raport dochodów w Koinly i weź dochód fiat z CashPilot CSV, jeśli Koinly go pomija.
 

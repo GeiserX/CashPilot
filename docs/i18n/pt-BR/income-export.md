@@ -1,5 +1,5 @@
 ---
-source_hash: 12efae26d8fd
+source_hash: 77a5e2988bef
 ---
 # Exportação de renda para impostos { #income-export-for-taxes }
 
@@ -109,7 +109,11 @@ Se você recriar um pagamento já importado e a linha tiver sido excluída perma
 
 Cada arquivo do Koinly usa um regime contábil. O arquivo do regime de caixa contém pagamentos, enquanto o do regime de competência contém ganhos. Não importe os dois arquivos na mesma conta do Koinly. Se várias fontes lerem a mesma conta de um provedor, confira se o arquivo do regime de competência contabiliza algum ganho duas vezes.
 
-Antes de importar o arquivo do regime de caixa, use o ID do serviço na coluna Description para encontrar pagamentos para carteiras que o Koinly já sincroniza. Encontre o depósito sincronizado correspondente a cada pagamento. Remova do CSV apenas as linhas correspondentes. Se você já tiver importado um pagamento correspondente para o Koinly, exclua lá a linha duplicada do CashPilot. Adicione uma tag aos depósitos sincronizados no Koinly para que cada pagamento seja contado uma vez.
+Antes de importar o arquivo do regime de caixa, use o ID do serviço na coluna Description para encontrar pagamentos para carteiras que o Koinly já sincroniza. Encontre o depósito sincronizado correspondente a cada pagamento.
+
+Se o CSV incluir um Net Worth Amount, compare esse valor e a moeda com a avaliação do depósito sincronizado. Se o valor estiver ausente ou for diferente e você quiser usar a avaliação do CSV, informe o valor total do depósito na moeda indicada no CSV. [Definir o valor no Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+
+Remova do CSV apenas as linhas correspondentes. Se você já tiver importado um pagamento correspondente para o Koinly, exclua lá a linha duplicada do CashPilot. Adicione uma tag aos depósitos sincronizados no Koinly para que cada pagamento seja contado uma vez.
 
 O Koinly pode recusar uma tag em um depósito em moeda fiduciária, como um pagamento em USD para o PayPal. Nesse caso, ele não conta essa linha como renda. Confira o relatório de renda do Koinly e use a renda em moeda fiduciária do CSV do CashPilot se o Koinly a deixar de fora.
 

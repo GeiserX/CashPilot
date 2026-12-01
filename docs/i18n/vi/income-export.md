@@ -1,5 +1,5 @@
 ---
-source_hash: 12efae26d8fd
+source_hash: 77a5e2988bef
 ---
 # Xuất thu nhập để khai thuế { #income-export-for-taxes }
 
@@ -103,7 +103,11 @@ Nếu bạn tạo lại một khoản thanh toán đã nhập và hàng tương 
 
 Mỗi file Koinly dùng một cơ sở kế toán. File theo cơ sở tiền mặt chứa các khoản thanh toán, còn file theo cơ sở dồn tích chứa thu nhập. Không nhập cả hai file vào cùng một tài khoản Koinly. Nếu nhiều nguồn đọc cùng một tài khoản của nhà cung cấp, hãy kiểm tra xem file theo cơ sở dồn tích có tính trùng thu nhập không.
 
-Trước khi nhập file theo cơ sở tiền mặt, hãy dùng mã dịch vụ trong cột Description để tìm các khoản thanh toán đến ví mà Koinly đã đồng bộ. Đối chiếu từng khoản thanh toán với khoản nạp đã đồng bộ tương ứng. Chỉ xóa những hàng khớp khỏi CSV. Nếu trước đây bạn đã nhập một khoản thanh toán khớp vào Koinly, hãy xóa hàng CashPilot trùng lặp trong Koinly. Gắn thẻ cho các khoản nạp đã đồng bộ trong Koinly để mỗi khoản thanh toán được tính một lần.
+Trước khi nhập file theo cơ sở tiền mặt, hãy dùng mã dịch vụ trong cột Description để tìm các khoản thanh toán đến ví mà Koinly đã đồng bộ. Đối chiếu từng khoản thanh toán với khoản nạp đã đồng bộ tương ứng.
+
+Nếu CSV có Net Worth Amount, hãy so sánh số tiền và loại tiền tệ đó với giá trị của khoản nạp đã đồng bộ. Nếu giá trị khác hoặc bị thiếu và bạn muốn dùng giá trị trong CSV, hãy nhập tổng giá trị của cả khoản nạp bằng loại tiền tệ ghi trong CSV. [Đặt giá trị trong Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+
+Chỉ xóa những hàng khớp khỏi CSV. Nếu trước đây bạn đã nhập một khoản thanh toán khớp vào Koinly, hãy xóa hàng CashPilot trùng lặp trong Koinly. Gắn thẻ cho các khoản nạp đã đồng bộ trong Koinly để mỗi khoản thanh toán được tính một lần.
 
 Koinly có thể từ chối tag trên một khoản nạp bằng tiền pháp định, chẳng hạn một khoản thanh toán USD vào PayPal. Khi đó Koinly không tính hàng đó là thu nhập. Hãy kiểm tra báo cáo thu nhập của Koinly, và lấy thu nhập bằng tiền pháp định từ file CSV của CashPilot nếu Koinly bỏ sót.
 

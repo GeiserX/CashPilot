@@ -1,5 +1,5 @@
 ---
-source_hash: 12efae26d8fd
+source_hash: 77a5e2988bef
 ---
 # Exportación de ingresos para impuestos { #income-export-for-taxes }
 
@@ -109,7 +109,11 @@ Si vuelves a crear un pago ya importado y su fila se eliminó de forma permanent
 
 Cada archivo de Koinly usa un único criterio contable. El archivo de caja contiene los pagos y el de devengo contiene los ingresos. No importes ambos archivos en la misma cuenta de Koinly. Si varias fuentes leen la misma cuenta de un proveedor, revisa si el archivo de devengo cuenta algún ingreso dos veces.
 
-Antes de importar el archivo de caja, usa el identificador del servicio en la columna Description para localizar los pagos a billeteras que Koinly ya sincroniza. Busca el depósito sincronizado que corresponde a cada pago. Quita del CSV solo las filas que coincidan. Si ya importaste en Koinly un pago que coincide con un depósito sincronizado, elimina en Koinly la fila duplicada de CashPilot. Etiqueta los depósitos sincronizados en Koinly para contar cada pago una sola vez.
+Antes de importar el archivo de caja, usa el identificador del servicio en la columna Description para localizar los pagos a billeteras que Koinly ya sincroniza. Busca el depósito sincronizado que corresponde a cada pago.
+
+Si el CSV incluye un Net Worth Amount, compara ese importe y su moneda con la valoración del depósito sincronizado. Si la valoración del depósito falta o es distinta y quieres usar la del CSV, introduce el valor total exportado del depósito en la moneda indicada en el CSV. [Ajustar la valoración en Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+
+Quita del CSV solo las filas que coincidan. Si ya importaste en Koinly un pago que coincide con un depósito sincronizado, elimina en Koinly la fila duplicada de CashPilot. Etiqueta los depósitos sincronizados en Koinly para contar cada pago una sola vez.
 
 Koinly puede rechazar una etiqueta en un depósito fiat, como un pago en USD a PayPal. En ese caso no cuenta esa fila como ingreso. Revisa el informe de ingresos de Koinly y toma los ingresos fiat del CSV de CashPilot si Koinly los deja fuera.
 
