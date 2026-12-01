@@ -1007,22 +1007,37 @@ def _hold_moved_if_tripped(
     except (DockerException, requests.exceptions.RequestException) as exc:
         logger.warning("Could not read %s after the move: %s", source.name, redact(str(exc)))
         trip = True
-    if not trip:
-        return
-    for member in _members(client, new):
-        if str(member.name) in moved and str(member.name) != keep:
+    if trip:
+        _hold_and_stop([m for m in _members(client, new) if str(m.name) in moved and str(m.name) != keep])
+
+
+def _hold_and_stop(members: list[Any]) -> None:
+    """Hold every one of ``members`` for a trip, then stop the ones that run.
+
+    A hold or a stop that fails never skips the others: each is tried, each
+    failure logged, and the first raised once all were. A copy whose stop
+    failed keeps its hold, so nothing starts it again but its owner."""
+    first: Exception | None = None
+    for member in members:
+        try:
             _hold_for_trip(str(member.name))
-            if getattr(member, "status", "") in _LIVE:
+        except Exception as exc:  # noqa: BLE001 - raised below, once every copy was tried
+            logger.warning("Could not hold %s after its tunnel tripped: %s", member.name, redact(str(exc)))
+            first = first or exc
+    for member in members:
+        if getattr(member, "status", "") in _LIVE:
+            try:
                 member.stop(timeout=orchestrator._get_stop_timeout(_labels(member).get(LABEL_SERVICE) or ""))
+            except Exception as exc:  # noqa: BLE001 - raised below, once every copy was tried
+                logger.warning("Could not stop %s after its tunnel tripped: %s", member.name, redact(str(exc)))
+                first = first or exc
+    if first is not None:
+        raise first
 
 
 def _hold_others(client: Any, tunnel: Any, chosen: str | None) -> None:
     """Hold and stop every copy in ``tunnel`` but ``chosen`` (every one when None)."""
-    for member in _members(client, tunnel):
-        if str(member.name) != chosen:
-            _hold_for_trip(str(member.name))
-            if getattr(member, "status", "") in _LIVE:
-                member.stop(timeout=orchestrator._get_stop_timeout(_labels(member).get(LABEL_SERVICE) or ""))
+    _hold_and_stop([m for m in _members(client, tunnel) if str(m.name) != chosen])
 
 
 def _gate_running(client: Any, tunnel: Any) -> bool:
@@ -3520,6 +3535,25 @@ def _start(
             earner = _get(client, name)
             if earner is None:
                 raise ProxyTunnelError(t("err.proxy_tunnel.disappeared_while_tunnel_replaced", name=name))
+            if unless_tripped and _tunnel_id_of(earner) != tunnel.id:
+                # The cap held its own copy, and a cap's start is nobody's
+                # Start, so the replacement left it in the old tunnel
+                # (_move_members). It moves here, as with sent settings below,
+                # once no trip holds it: a trip during the replacement did.
+                source = _get(client, _tunnel_id_of(earner))
+                try:
+                    trip = name in tripped_copies() or (source is not None and tripped(client, source))
+                except OSError:
+                    trip = True
+                if trip:
+                    raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
+                with _swap_lock:
+                    _clone_into(client, earner, tunnel, target=target)
+                    if source is not None:
+                        _remove_original(client, source, tunnel)
+                earner = _get(client, name)
+                if earner is None:
+                    raise ProxyTunnelError(t("err.proxy_tunnel.disappeared_while_tunnel_replaced", name=name))
             if _tunnel_id_of(earner) != tunnel.id:
                 # The ready run read below must be the one the earner joins.
                 raise ProxyTunnelError(t("err.proxy_tunnel.not_started_not_tunnel_proved", name=name))
@@ -4689,7 +4723,9 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
         )
         if conflict:
             out[-1]["recovery_skipped"] = conflict
-        elif sidecar is not None and (failure := _replace_failed.get(sidecar.id)) is not None:
+        elif sidecar is not None and (
+            failure := _replace_failed.get(sidecar.id) or _replace_failed.get(_replace_waiting.get(sidecar.id, ""))
+        ):
             out[-1]["recovery_skipped"] = failure[1]
         if not aside and earner is not None and (saved := recorded.get(str(earner.name))):
             out[-1]["recorded_container"] = saved
@@ -4957,6 +4993,9 @@ def _replace_restarting(
 
 #: Tunnel ID -> monotonic time and displayable reason for its last failed replacement.
 _replace_failed: dict[str, tuple[float, str]] = {}
+#: Legacy tunnel ID -> ID of the shared tunnel whose replacement its copy waits on
+#: (when every copy in that one is held), so the copy reports that attempt's failure.
+_replace_waiting: dict[str, str] = {}
 RECOVERY_SKIPPED = (
     "Recovery skipped because a container in this tunnel does not match the worker's saved ID, "
     "or the worker has no saved ID for it yet."
@@ -5030,6 +5069,9 @@ def _replace_restarting_tunnels() -> None:
     found_ids = {tunnel.id for tunnel in found}
     for tid in _replace_failed.keys() - found_ids:
         del _replace_failed[tid]
+    for tid, waited in list(_replace_waiting.items()):
+        if tid not in found_ids or waited not in found_ids:
+            del _replace_waiting[tid]
     by_name = {str(tunnel.name): tunnel for tunnel in found}
 
     def order(tunnel: Any) -> tuple[float, float]:
@@ -5096,6 +5138,7 @@ def _replace_restarting_tunnels() -> None:
                     ):
                         continue
                     retry_id = destination.id
+                    _replace_waiting[tunnel.id] = retry_id
                     failure = _replace_failed.get(retry_id)
                     if failure is not None and time.monotonic() - failure[0] < STAGED_STALE_SECONDS:
                         continue
@@ -5106,6 +5149,7 @@ def _replace_restarting_tunnels() -> None:
                 elif not _migrate_proxy(client, int(pid), [tunnel], deadline=deadline):
                     raise ProxyTunnelError(t("err.proxy_tunnel.copy_could_not_move_into"))
                 _replace_failed.pop(retry_id, None)
+                _replace_waiting.pop(tunnel.id, None)
             except orchestrator.DeployTargetChanged:
                 _replace_failed[retry_id] = (time.monotonic(), RECOVERY_SKIPPED)
                 logger.warning("%s Tunnel: %s", RECOVERY_SKIPPED, tunnel.name)

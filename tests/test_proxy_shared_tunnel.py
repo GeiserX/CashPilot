@@ -437,6 +437,7 @@ def docker(tmp_path):
         patch.dict(os.environ, {"CASHPILOT_TUNNEL_IMAGE": IMAGE}),
         patch.object(proxy_tunnel.time, "sleep", lambda _s: None),
         patch.dict(proxy_tunnel._replace_failed, clear=True),
+        patch.dict(proxy_tunnel._replace_waiting, clear=True),
     ):
         yield d
 
@@ -8596,3 +8597,101 @@ class TestCodeRabbitRoundFourteenFollowups:
         honeygain = docker.named("cashpilot-honeygain-p3")
         assert proxy_tunnel._tunnel_id_of(honeygain) != old.id, "honeygain moved before the failure"
         assert "cashpilot-honeygain-p3" in proxy_tunnel.held() and honeygain.status != "running"
+
+    def test_a_copy_that_fails_to_stop_never_leaves_the_others_running_unheld(self, docker):
+        # m1 and m3 both moved from the staged tunnel, which tripped during the
+        # last move. m1's stop fails: m3 is still held and stopped, m1 keeps its hold.
+        for slug in ("m1", "m2", "m3"):
+            _deploy(slug)
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        _made_by_an_older_worker(old)
+        staged = TestReplacementReadiness._staged_tunnel(docker, old, final, restart_policy={"Name": "unless-stopped"})
+        for slug in ("m1", "m3"):
+            _place_in_staged(docker.named(proxy_tunnel.earner_name(slug, 3)), staged)
+        real_clone, real_stop = proxy_tunnel._clone_into, FakeContainer.stop
+
+        def clone_into(client, member, tunnel, **kwargs):
+            moved = real_clone(client, member, tunnel, **kwargs)
+            if str(member.name).startswith("cashpilot-m3-p3"):
+                _tripped(staged)  # its watchdog stops it once its last copy moved
+            return moved
+
+        def stop(self, *args, **kwargs):
+            if self.name == "cashpilot-m1-p3" and proxy_tunnel._tunnel_id_of(self) != staged.id:
+                raise APIError("500 Server Error: stop timed out")
+            return real_stop(self, *args, **kwargs)
+
+        with (
+            patch.object(proxy_tunnel, "_clone_into", clone_into),
+            patch.object(FakeContainer, "stop", stop),
+            pytest.raises(APIError, match="stop timed out"),
+        ):
+            proxy_tunnel.start("m2", 3, _socks(), None)
+        m3 = docker.named("cashpilot-m3-p3")
+        assert proxy_tunnel._tunnel_id_of(m3) != staged.id, "m3 moved"
+        assert {"cashpilot-m1-p3", "cashpilot-m3-p3"} <= proxy_tunnel.held()
+        assert m3.status != "running"
+
+    def test_a_legacy_copy_waiting_on_a_held_shared_tunnel_reports_its_failed_replacement(self, docker):
+        _deploy("m1")
+        shared = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        _made_by_an_older_worker(shared)
+        shared.attrs["Created"] = "2020-01-01T00:00:00Z"
+        proxy_tunnel.stop("m1", 3)  # every copy in the shared tunnel is held
+        _made_by_an_older_worker(_legacy_pair(docker, "m2", proxy=_socks()))
+        docker.named(proxy_tunnel.earner_name("m2", 3)).stop()
+
+        def no_local_image(**kwargs):
+            raise APIError("no local image")
+
+        with (
+            patch.object(orchestrator, "_pull_until", side_effect=lambda *a: APIError("registry unavailable")),
+            patch.object(docker, "create", side_effect=no_local_image),
+        ):
+            row = next(e for e in _heartbeat() if e["slug"] == "m2")
+        assert set(proxy_tunnel._replace_failed) == {shared.id}, "the shared tunnel keeps the cooldown"
+        reason = proxy_tunnel._replace_failed[shared.id][1]
+        assert row["status"] != "running" and row.get("recovery_skipped") == reason == "no local image"
+        proxy_tunnel._replace_failed.clear()  # the next try, with the registry back
+        for _ in range(3):
+            rows = _heartbeat()
+        row = next(e for e in rows if e["slug"] == "m2")
+        assert "recovery_skipped" not in row
+        assert not proxy_tunnel._replace_waiting
+
+    @pytest.mark.parametrize("settings", ["saved", "sent"])
+    def test_the_caps_start_resumes_a_cap_held_copy_whose_tunnel_needs_replacing(self, docker, settings):
+        # The cap stopped honeygain; its shared tunnel was made by an older
+        # worker, so the start replaces it. Nothing tripped.
+        _deploy("honeygain")
+        _deploy("earnfm")
+        proxy_tunnel.stop("honeygain", 3)  # the cap's stop
+        old = docker.named("cashpilot-tunnel-p3")
+        _made_by_an_older_worker(old)
+        proxy = None if settings == "saved" else _socks()
+        proxy_tunnel.start("honeygain", 3, proxy, None, unless_tripped=True)
+        honeygain = docker.named("cashpilot-honeygain-p3")
+        assert honeygain.status == "running" and "cashpilot-honeygain-p3" not in proxy_tunnel.held()
+        assert proxy_tunnel._tunnel_id_of(honeygain) == docker.named("cashpilot-tunnel-p3").id != old.id
+
+    def test_control_a_trip_during_that_replacement_still_refuses_the_caps_start(self, docker):
+        _deploy("honeygain")
+        _deploy("earnfm")
+        proxy_tunnel.stop("honeygain", 3)  # the cap's stop
+        old = docker.named("cashpilot-tunnel-p3")
+        _made_by_an_older_worker(old)
+        real = proxy_tunnel._move_members
+
+        def move_members(client, source, *args, **kwargs):
+            if source.id == old.id and old.status == "running":
+                _tripped(old)  # its watchdog stops it while the replacement runs
+            return real(client, source, *args, **kwargs)
+
+        with (
+            patch.object(proxy_tunnel, "_move_members", move_members),
+            pytest.raises(proxy_tunnel.TunnelTripped),
+        ):
+            proxy_tunnel.start("honeygain", 3, None, None, unless_tripped=True)
+        assert "cashpilot-honeygain-p3" in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert docker.named("cashpilot-honeygain-p3").status != "running"
