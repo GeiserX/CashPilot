@@ -11607,6 +11607,10 @@
     "text": "Copy",
     "source": "000000000000"
   },
+  "settings.copy_failed": {
+    "text": "Hindi ito makopya. Naka-select ang text: kopyahin ito nang mano-mano.",
+    "source": "2318331a3d5b"
+  },
   "settings.earner_secrets.compose": {
     "text": "Show it in a compose file",
     "source": "000000000000"

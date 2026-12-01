@@ -311,5 +311,28 @@ check('a failed /api/config still loads the key and earner credential cards',
   check('a save from the form on screen closes it', box.innerHTML === '', box.innerHTML);
 }
 
+// --- a reload that fails after a list was drawn ------------------------------
+// The rows stay on screen, but the Settings overview must not count them as a
+// check that just answered: the failure is noted, as on a first load.
+{
+  const loadFn = slice('let _identityRows = {};', 'async function openIdentityForm(');
+  const body = {innerHTML: ''};
+  const notes = [];
+  const toasts = [];
+  let fail = false;
+  const {loadIdentities} = new Function('document', 'api', 'toast', 'settingsNote', 'identityRowsHtml', 'openIdentityChange', 'escapeHtml',
+    `${loadFn}; return {loadIdentities};`)(
+    {getElementById: id => (id === 'identities-container' ? body : null)},
+    async () => { if (fail) throw new Error('502'); return [{id: 1, service: 'EarnApp'}]; },
+    (msg, kind) => toasts.push(kind), (part, value) => notes.push([part, value]),
+    rows => `rows:${rows.length}`, () => {}, s => String(s));
+  await loadIdentities();
+  check('a good read is noted with its rows', JSON.stringify(notes.at(-1)) === '["identities",[{"id":1,"service":"EarnApp"}]]', JSON.stringify(notes));
+  fail = true;
+  await loadIdentities();
+  check('a failed reload keeps the rows on screen', body.innerHTML === 'rows:1' && toasts.at(-1) === 'error', body.innerHTML);
+  check('a failed reload is noted as a failed check', JSON.stringify(notes.at(-1)) === '["identities",null]', JSON.stringify(notes));
+}
+
 console.log(bad ? `\nRESULT: FAIL (${bad})` : '\nRESULT: PASS');
 process.exit(bad ? 1 : 0);

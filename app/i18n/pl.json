@@ -11607,6 +11607,10 @@
     "text": "Copy",
     "source": "000000000000"
   },
+  "settings.copy_failed": {
+    "text": "Nie udało się go skopiować. Tekst jest zaznaczony: skopiuj go ręcznie.",
+    "source": "2318331a3d5b"
+  },
   "settings.earner_secrets.compose": {
     "text": "Show it in a compose file",
     "source": "000000000000"

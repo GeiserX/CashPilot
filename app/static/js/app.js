@@ -2139,8 +2139,11 @@ const CP = (() => {
     _attentionAlertMarkup.set(list, alertItems?.map(attentionItemHtml).join('') ?? null);
     _attentionDrawnRead = Math.max(_attentionDrawnRead, alertsRead || 0);
     // A disabled account can come from either the service rows or the latest alerts.
+    // The service rows skip every other row of a disabled account; a newer alert
+    // hides the same ones here, so no Start, Redeploy or Fix credentials stays.
     const disabled = new Set(items.filter(i => i.key?.[0] === 'disabled').map(i => i.key[1]));
-    const visible = items.filter(i => !['forecast', 'instance'].includes(i.key?.[0]) || !disabled.has(i.key[1]));
+    const perAccount = ['forecast', 'instance', 'held', 'collector', 'drift', 'outdated'];
+    const visible = items.filter(i => !perAccount.includes(i.key?.[0]) || !disabled.has(i.key[1]));
     const order = { fail: 0, warn: 1, unknown: 2 };
     visible.sort((a, b) => order[a.level] - order[b.level]);
     const hash = document.location?.hash;
@@ -6379,7 +6382,14 @@ const CP = (() => {
       button.textContent = t('settings.copied');
       setTimeout(() => { button.textContent = label; }, 1500);
     } catch (err) {
-      toast(t('app.key.copy_failed'), 'warning');
+      // No clipboard outside a secure context (plain http on a LAN address).
+      // Select the whole block, line breaks kept, for a copy by hand.
+      const range = document.createRange();
+      range.selectNodeContents(pre);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      toast(t('settings.copy_failed'), 'warning');
     }
   }
 
@@ -6834,6 +6844,8 @@ const CP = (() => {
       // A list already drawn stays, with any Change form open on it.
       if (Object.keys(_identityRows).length) {
         toast(t('app.ids.reload_failed', { error: err.message }), 'error');
+        // The rows shown are the last good read: the overview must not count them as checked now.
+        settingsNote('identities', null);
         return;
       }
       body.innerHTML = `<p class="text-fail">${t('app.ids.load_failed', { error: escapeHtml(err.message) })}</p>`;
@@ -7927,8 +7939,10 @@ const CP = (() => {
       loadCredentialHealth();
     } catch (err) {
       if (read !== _collectorReads) return;
-      // Keep the cards as they are; the save itself already went through.
+      // Keep the cards as they are; the save itself already went through. The
+      // cards may now be out of date, so the overview says the check failed.
       toast(settingsLoadFailureMessage(err), 'error');
+      settingsNote('collectors', null);
     }
   }
 

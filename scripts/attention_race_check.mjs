@@ -394,6 +394,32 @@ check('a disabled account from the latest poll also suppresses Start on its inst
   !list.innerHTML.includes('data-action="startService" data-a1="iproyal"')
   && list.innerHTML.includes('data-action="startService" data-a1="another"'));
 
+// The same newer alert hides every other row the service rows skip for a
+// disabled account: a held copy's Redeploy, a collector's Fix credentials, a
+// drifted container's Redeploy and an outdated image's Open. The second
+// account keeps all four, so the rows themselves were drawn.
+run.reset();
+const actionRows = slug => ({
+  slug, name: slug, collector_disconnected: true, image_outdated: true,
+  instance_details: [
+    {node: 'nas', worker_id: 7, status: 'exited', instance: 1, can_command: true, held: 'fence missing'},
+    {node: 'nas', worker_id: 8, status: 'running', instance: 1, can_command: true, drift: ['old network'], drift_has_record: true},
+  ],
+});
+const withActions = run.services([actionRows('iproyal'), actionRows('another')], workers);
+await answer(0, {alerts: []});
+run.refreshAttentionOnAlertChange(disabled);
+await answer(0, []);
+await withActions;
+const KINDS = ['held', 'collector', 'drift', 'outdated'];
+const rowOf = (kind, slug) => list.innerHTML.includes(`data-poll-key="[&quot;${kind}&quot;,&quot;${slug}&quot;`);
+check('the second account keeps its held, collector, drift and outdated rows', KINDS.every(kind => rowOf(kind, 'another')));
+check('a disabled account from the latest poll hides its held, collector, drift and outdated rows',
+  list.innerHTML.includes('id="account-disabled-iproyal"') && !KINDS.some(kind => rowOf(kind, 'iproyal'))
+  && !list.innerHTML.includes('data-action="redeployOnWorker" data-a1="iproyal"')
+  && !list.innerHTML.includes('data-action="openCredentialModal" data-a1="iproyal"')
+  && !list.innerHTML.includes('data-action="openServiceDetail" data-a1="iproyal"'));
+
 // A bell poll saw Docker down; a newer services read found it cleared. The
 // next services read fails: the list must not bring the cleared alert back.
 {
