@@ -1,5 +1,5 @@
 ---
-source_hash: 12efae26d8fd
+source_hash: 77a5e2988bef
 ---
 # Vergi için gelir dışa aktarımı { #income-export-for-taxes }
 
@@ -109,7 +109,11 @@ Daha önce içe aktardığınız bir ödemeyi yeniden oluşturduysanız ve Koinl
 
 Her Koinly dosyası tek bir muhasebe esası kullanır. Nakit esası dosyası ödemeleri, tahakkuk esası dosyası ise kazançları içerir. İki dosyayı aynı Koinly hesabına içe aktarmayın. Birden fazla kaynak aynı sağlayıcı hesabını okuyorsa tahakkuk esası dosyasında kazancın iki kez sayılıp sayılmadığını kontrol edin.
 
-Nakit esası dosyasını içe aktarmadan önce, Koinly'nin zaten eşitlediği cüzdanlara yapılan ödemeleri Description sütunundaki hizmet kimliğiyle bulun. Her ödemeyi eşitlenen para girişiyle eşleştirin. CSV'den yalnızca eşleşen satırları kaldırın. Eşleşen bir ödemeyi daha önce Koinly'ye içe aktardıysanız yinelenen CashPilot satırını Koinly'den silin. Her ödemenin bir kez sayılması için eşitlenen para girişlerini Koinly'de etiketleyin.
+Nakit esası dosyasını içe aktarmadan önce, Koinly'nin zaten eşitlediği cüzdanlara yapılan ödemeleri Description sütunundaki hizmet kimliğiyle bulun. Her ödemeyi eşitlenen para girişiyle eşleştirin.
+
+CSV'de Net Worth Amount varsa bu tutarı ve para birimini eşitlenen para girişinin değeriyle karşılaştırın. Değer farklıysa veya yoksa ve CSV'deki değerlemeyi kullanmak istiyorsanız para girişinin toplam değerini CSV'de belirtilen para birimiyle girin. [Koinly'de değer belirleme](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+
+CSV'den yalnızca eşleşen satırları kaldırın. Eşleşen bir ödemeyi daha önce Koinly'ye içe aktardıysanız yinelenen CashPilot satırını Koinly'den silin. Her ödemenin bir kez sayılması için eşitlenen para girişlerini Koinly'de etiketleyin.
 
 Koinly, PayPal'a yapılan bir USD ödemesi gibi itibari para yatırmalarında bir etiketi reddedebilir. Bu durumda o satırı gelir olarak saymaz. Koinly'nin gelir raporunu kontrol edin ve Koinly itibari para gelirini dışarıda bırakırsa onu CashPilot CSV'den alın.
 

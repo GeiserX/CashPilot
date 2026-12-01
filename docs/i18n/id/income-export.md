@@ -1,5 +1,5 @@
 ---
-source_hash: 12efae26d8fd
+source_hash: 77a5e2988bef
 ---
 # Ekspor penghasilan untuk pajak { #income-export-for-taxes }
 
@@ -103,7 +103,11 @@ Jika Anda membuat ulang pembayaran yang sudah diimpor dan barisnya telah dihapus
 
 Setiap berkas Koinly memakai satu basis akuntansi. Berkas basis kas berisi pembayaran, dan berkas basis akrual berisi penghasilan. Jangan impor kedua berkas ke akun Koinly yang sama. Jika beberapa sumber membaca akun penyedia yang sama, periksa apakah berkas basis akrual menghitung penghasilan dua kali.
 
-Sebelum mengimpor berkas basis kas, gunakan ID layanan di kolom Description untuk mencari pembayaran yang diterima dompet yang sudah disinkronkan Koinly. Cocokkan setiap pembayaran dengan setoran hasil sinkronisasi. Hapus hanya baris yang cocok dari CSV. Jika pembayaran yang cocok sudah pernah Anda impor ke Koinly, hapus baris CashPilot yang ganda di Koinly. Beri tag pada setoran hasil sinkronisasi di Koinly agar setiap pembayaran dihitung sekali.
+Sebelum mengimpor berkas basis kas, gunakan ID layanan di kolom Description untuk mencari pembayaran yang diterima dompet yang sudah disinkronkan Koinly. Cocokkan setiap pembayaran dengan setoran hasil sinkronisasi.
+
+Jika CSV memuat Net Worth Amount, bandingkan jumlah dan mata uangnya dengan nilai setoran hasil sinkronisasi. Jika nilainya berbeda atau kosong dan Anda ingin memakai valuasi dari CSV, masukkan nilai total setoran dalam mata uang yang tercantum di CSV. [Menetapkan nilai di Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+
+Hapus hanya baris yang cocok dari CSV. Jika pembayaran yang cocok sudah pernah Anda impor ke Koinly, hapus baris CashPilot yang ganda di Koinly. Beri tag pada setoran hasil sinkronisasi di Koinly agar setiap pembayaran dihitung sekali.
 
 Koinly mungkin menolak tag pada setoran fiat, seperti pembayaran USD ke PayPal. Koinly lalu tidak menghitung baris itu sebagai penghasilan. Periksa laporan penghasilan Koinly, dan ambil penghasilan fiat dari CSV CashPilot jika Koinly tidak menyertakannya.
 

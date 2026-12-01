@@ -1,5 +1,5 @@
 ---
-source_hash: 12efae26d8fd
+source_hash: 77a5e2988bef
 ---
 # 用于报税的收入导出 { #income-export-for-taxes }
 
@@ -103,7 +103,11 @@ Koinly 按一个纳税年度内的交易数量为税务报告定价：最多 100
 
 每个 Koinly 文件采用一种会计基础。收付实现制文件包含付款，权责发生制文件包含收益。请勿将两份文件都导入同一个 Koinly 账户。如果多个来源读取了同一个服务商账户，请检查权责发生制文件是否重复计算了收益。
 
-导入收付实现制文件前，请根据 Description 列中的服务 ID 找出发往 Koinly 已同步钱包的付款。将每笔付款与对应的已同步存入记录核对。只从 CSV 中删除匹配的行。如果以前已经把匹配的付款导入 Koinly，请在 Koinly 中删除重复的 CashPilot 行。为 Koinly 中已同步的存入记录加上标签，以便每笔付款只计算一次。
+导入收付实现制文件前，请根据 Description 列中的服务 ID 找出发往 Koinly 已同步钱包的付款。将每笔付款与对应的已同步存入记录核对。
+
+如果 CSV 中有 Net Worth Amount，请将该金额和币种与已同步存入记录的估值核对。如果估值不同或缺失，而且你希望采用 CSV 中的估值，请用 CSV 指定的币种输入整笔存入的总价值。[在 Koinly 中设置估值](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+
+只从 CSV 中删除匹配的行。如果以前已经把匹配的付款导入 Koinly，请在 Koinly 中删除重复的 CashPilot 行。为 Koinly 中已同步的存入记录加上标签，以便每笔付款只计算一次。
 
 Koinly 可能会拒绝给法币存入加标签，例如付款到 PayPal 的 USD。这时它不会把该行计为收入。请检查 Koinly 的收入报告，如果 Koinly 漏掉了法币收入，请从 CashPilot CSV 中获取。
 

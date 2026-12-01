@@ -1,5 +1,5 @@
 ---
-source_hash: 12efae26d8fd
+source_hash: 77a5e2988bef
 ---
 # Esportazione dei redditi per le tasse { #income-export-for-taxes }
 
@@ -110,7 +110,11 @@ Se ricrei un pagamento che avevi già importato e la relativa riga in Koinly è 
 
 Ogni file Koinly usa un solo criterio contabile. Il file per cassa contiene i pagamenti e quello per competenza contiene i guadagni. Non importare entrambi i file nello stesso account Koinly. Se più fonti leggono lo stesso account del fornitore, controlla che il file per competenza non conteggi due volte gli stessi guadagni.
 
-Prima di importare il file per cassa, usa l’ID del servizio nella colonna Description per trovare i pagamenti ricevuti nei portafogli che Koinly sincronizza già. Abbina ogni pagamento al deposito sincronizzato corrispondente. Rimuovi dal CSV solo le righe abbinate. Se hai già importato in Koinly un pagamento abbinato, elimina da Koinly la riga duplicata di CashPilot. Assegna un tag ai depositi sincronizzati in Koinly per contare ogni pagamento una sola volta.
+Prima di importare il file per cassa, usa l’ID del servizio nella colonna Description per trovare i pagamenti ricevuti nei portafogli che Koinly sincronizza già. Abbina ogni pagamento al deposito sincronizzato corrispondente.
+
+Se il CSV riporta un Net Worth Amount, confronta l’importo e la valuta con il valore del deposito sincronizzato. Se il valore è diverso o mancante e vuoi usare quello del CSV, inserisci il valore complessivo del deposito nella valuta indicata nel CSV. [Impostare il valore in Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
+
+Rimuovi dal CSV solo le righe abbinate. Se hai già importato in Koinly un pagamento abbinato, elimina da Koinly la riga duplicata di CashPilot. Assegna un tag ai depositi sincronizzati in Koinly per contare ogni pagamento una sola volta.
 
 Koinly può rifiutare un tag su un deposito in valuta fiat, come un pagamento in USD su PayPal. In quel caso non conta quella riga come reddito. Controlla il report dei redditi di Koinly e prendi i redditi in valuta fiat dal CSV di CashPilot se Koinly li esclude.
 
