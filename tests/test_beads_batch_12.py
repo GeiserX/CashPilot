@@ -148,13 +148,21 @@ class TestTheSettingsPageDoesNotClaimStoredValuesApply:
         source = without_comments(english_source(APP_JS))
         assert "Stored, not applied" in source
 
-    def test_the_page_says_the_container_must_be_recreated(self):
+    @pytest.mark.parametrize("key", ["app.env.note_html", "settings.env.sum"])
+    def test_the_page_says_the_container_must_be_recreated(self, key):
         # A restart keeps the old environment; Compose applies a changed one
-        # only when it recreates the container (docker compose up -d).
-        source = without_comments(english_source(APP_JS))
-        assert "does not take effect" in source
-        assert "docker compose up -d" in source
-        assert "a restart alone keeps the old value" in source
+        # only when it recreates the container (docker compose up -d). Read
+        # the strings themselves, in every language, so the command cannot
+        # drop out of one while app.js still names it somewhere else.
+        import json
+
+        english = json.loads((ROOT / "app" / "i18n" / "en.json").read_text(encoding="utf-8"))[key]
+        assert "docker compose up -d" in english
+        assert "a restart alone keeps the old value" in english.lower()
+        for path in sorted((ROOT / "app" / "i18n").glob("*.json")):
+            value = json.loads(path.read_text(encoding="utf-8"))[key]
+            text = value["text"] if isinstance(value, dict) else value
+            assert "docker compose up -d" in text, path.name
 
     def test_the_template_copy_matches(self):
         html = english_source("app/templates/settings.html")
