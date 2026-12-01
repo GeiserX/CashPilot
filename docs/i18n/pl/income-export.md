@@ -1,5 +1,5 @@
 ---
-source_hash: efe066c4a6f4
+source_hash: 8dce62a2140c
 ---
 # Eksport dochodów do celów podatkowych { #income-export-for-taxes }
 
@@ -103,7 +103,7 @@ Jeśli ponownie dodajesz zaimportowaną wcześniej wypłatę, a jej wiersz w Koi
 
 Każdy plik Koinly korzysta z jednej metody księgowania. Plik dla metody kasowej zawiera wypłaty, a plik dla metody memoriałowej zawiera przychody. Nie importuj obu plików na to samo konto Koinly. Jeśli kilka źródeł odczytuje to samo konto u dostawcy, sprawdź, czy plik dla metody memoriałowej nie zlicza dwukrotnie tych samych przychodów.
 
-Przed importem pliku dla metody kasowej użyj identyfikatora usługi w kolumnie Description, aby znaleźć wypłaty do portfeli, które Koinly już synchronizuje. Dopasuj każdą wypłatę do zsynchronizowanej wpłaty w tej samej walucie i na tę samą kwotę. Jeśli Koinly pokazuje transfer lub kwota wpłaty się różni, zachowaj wiersz CSV i uzgodnij transakcje przed importem.
+Przed importem pliku dla metody kasowej użyj identyfikatora usługi w kolumnie Description, aby znaleźć wypłaty do portfeli, które Koinly już synchronizuje. Dopasuj każdą wypłatę do osobnej zsynchronizowanej wpłaty. Porównaj datę i godzinę w UTC, walutę i kwotę. Jeśli dopasowanie jest niepewne, Koinly pokazuje transfer lub kwota wpłaty się różni, zachowaj wiersz CSV i uzgodnij transakcje przed importem.
 
 Jeśli plik CSV zawiera Net Worth Amount dla pasującej wypłaty, porównaj tę kwotę i jej walutę z wartością zsynchronizowanej wpłaty. Jeśli wartość jest inna lub jej brakuje i chcesz użyć wyceny z pliku CSV, wpisz łączną wartość wpłaty w walucie podanej w pliku CSV. [Ustawianie wartości w Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 

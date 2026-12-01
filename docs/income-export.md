@@ -111,7 +111,7 @@ If you recreate a payout you already imported and its Koinly row was permanently
 
 Each Koinly file uses one accounting basis. The cash file contains payouts, and the accrual file contains earnings. Do not import both files into the same Koinly account. If several sources read the same provider account, check the accrual file for double-counted income.
 
-Before importing the cash file, use the service ID in the Description column to find payouts whose receiving wallet Koinly already syncs. Match each payout to a synced deposit of the same coin and amount. If Koinly shows a transfer or the deposited amount differs, keep the CSV row and reconcile the records before importing.
+Before importing the cash file, use the service ID in the Description column to find payouts whose receiving wallet Koinly already syncs. Match each payout to a distinct synced deposit. Compare the date and time in UTC, the coin, and the amount. If the match is uncertain, Koinly shows a transfer, or the deposited amount differs, keep the CSV row and reconcile the records before importing.
 
 If a matched payout has a Net Worth Amount in the CSV, compare that amount and currency with the synced deposit's worth. If the deposit's worth differs or is missing and you want to use the CSV valuation, enter the total worth of the deposit in the currency shown in the CSV. [Set the worth in Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 

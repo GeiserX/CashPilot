@@ -1,5 +1,5 @@
 ---
-source_hash: efe066c4a6f4
+source_hash: 8dce62a2140c
 ---
 # Exportação de renda para impostos { #income-export-for-taxes }
 
@@ -109,7 +109,7 @@ Se você recriar um pagamento já importado e a linha tiver sido excluída perma
 
 Cada arquivo do Koinly usa um regime contábil. O arquivo do regime de caixa contém pagamentos, enquanto o do regime de competência contém ganhos. Não importe os dois arquivos na mesma conta do Koinly. Se várias fontes lerem a mesma conta de um provedor, confira se o arquivo do regime de competência contabiliza algum ganho duas vezes.
 
-Antes de importar o arquivo do regime de caixa, use o ID do serviço na coluna Description para encontrar pagamentos para carteiras que o Koinly já sincroniza. Associe cada pagamento a um depósito sincronizado com a mesma moeda e o mesmo valor. Se o Koinly mostrar uma transferência ou se o valor depositado for diferente, mantenha a linha do CSV e concilie os registros antes de importar.
+Antes de importar o arquivo do regime de caixa, use o ID do serviço na coluna Description para encontrar pagamentos para carteiras que o Koinly já sincroniza. Associe cada pagamento a um depósito sincronizado distinto. Compare a data e a hora em UTC, a moeda e o valor. Se a correspondência for incerta, o Koinly mostrar uma transferência ou o valor depositado for diferente, mantenha a linha do CSV e concilie os registros antes de importar.
 
 Se o CSV incluir um Net Worth Amount para um pagamento correspondente, compare esse valor e a moeda com a avaliação do depósito sincronizado. Se o valor estiver ausente ou for diferente e você quiser usar a avaliação do CSV, informe o valor total do depósito na moeda indicada no CSV. [Definir o valor no Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 

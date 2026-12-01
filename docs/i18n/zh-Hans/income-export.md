@@ -1,5 +1,5 @@
 ---
-source_hash: efe066c4a6f4
+source_hash: 8dce62a2140c
 ---
 # 用于报税的收入导出 { #income-export-for-taxes }
 
@@ -103,7 +103,7 @@ Koinly 按一个纳税年度内的交易数量为税务报告定价：最多 100
 
 每个 Koinly 文件采用一种会计基础。收付实现制文件包含付款，权责发生制文件包含收益。请勿将两份文件都导入同一个 Koinly 账户。如果多个来源读取了同一个服务商账户，请检查权责发生制文件是否重复计算了收益。
 
-导入收付实现制文件前，请根据 Description 列中的服务 ID 找出发往 Koinly 已同步钱包的付款。将每笔付款与币种和金额相同的已同步存入记录核对。如果 Koinly 将其显示为转账，或存入金额不同，请保留 CSV 行，并在导入前核对记录、处理差异。
+导入收付实现制文件前，请根据 Description 列中的服务 ID 找出发往 Koinly 已同步钱包的付款。将每笔付款与一条独立的已同步存入记录核对。比较 UTC 日期和时间、币种及金额。如果匹配不确定、Koinly 将其显示为转账，或存入金额不同，请保留 CSV 行，并在导入前核对记录、处理差异。
 
 如果 CSV 中匹配的付款有 Net Worth Amount，请将该金额和币种与已同步存入记录的估值核对。如果估值不同或缺失，而且你希望采用 CSV 中的估值，请用 CSV 指定的币种输入整笔存入的总价值。[在 Koinly 中设置估值](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 

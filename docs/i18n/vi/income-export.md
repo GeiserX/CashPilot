@@ -1,5 +1,5 @@
 ---
-source_hash: efe066c4a6f4
+source_hash: 8dce62a2140c
 ---
 # Xuất thu nhập để khai thuế { #income-export-for-taxes }
 
@@ -103,7 +103,7 @@ Nếu bạn tạo lại một khoản thanh toán đã nhập và hàng tương 
 
 Mỗi file Koinly dùng một cơ sở kế toán. File theo cơ sở tiền mặt chứa các khoản thanh toán, còn file theo cơ sở dồn tích chứa thu nhập. Không nhập cả hai file vào cùng một tài khoản Koinly. Nếu nhiều nguồn đọc cùng một tài khoản của nhà cung cấp, hãy kiểm tra xem file theo cơ sở dồn tích có tính trùng thu nhập không.
 
-Trước khi nhập file theo cơ sở tiền mặt, hãy dùng mã dịch vụ trong cột Description để tìm các khoản thanh toán đến ví mà Koinly đã đồng bộ. Đối chiếu mỗi khoản thanh toán với một khoản nạp đã đồng bộ có cùng loại coin và số lượng. Nếu Koinly hiển thị đó là khoản chuyển hoặc số lượng nạp khác, hãy giữ hàng CSV và đối chiếu lại các giao dịch trước khi nhập.
+Trước khi nhập file theo cơ sở tiền mặt, hãy dùng mã dịch vụ trong cột Description để tìm các khoản thanh toán đến ví mà Koinly đã đồng bộ. Đối chiếu mỗi khoản thanh toán với một khoản nạp đã đồng bộ riêng. So sánh ngày và giờ theo UTC, loại coin và số lượng. Nếu chưa chắc hai giao dịch khớp nhau, Koinly hiển thị khoản chuyển hoặc số lượng nạp khác, hãy giữ hàng CSV và đối chiếu lại các giao dịch trước khi nhập.
 
 Nếu CSV có Net Worth Amount cho khoản thanh toán khớp, hãy so sánh số tiền và loại tiền tệ đó với giá trị của khoản nạp đã đồng bộ. Nếu giá trị khác hoặc bị thiếu và bạn muốn dùng giá trị trong CSV, hãy nhập tổng giá trị của cả khoản nạp bằng loại tiền tệ ghi trong CSV. [Đặt giá trị trong Koinly](https://support.koinly.io/en/articles/9490067-market-prices-for-xyz-are-missing)
 
