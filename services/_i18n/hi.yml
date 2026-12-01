@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "नहीं। BEACON केवल आउटबाउंड नोड है जो नेटवर्क टेलीमेट्री और पहुँच की रिपोर्ट करता है; यह आपके IP से किसी तीसरे पक्ष का वेब ट्रैफ़िक नहीं भेजता। घरेलू नेटवर्क पर Blockcast RELAY मोड कभी चालू न करें।"
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "नोड का Hardware ID, Challenge Key रजिस्ट्रेशन, सार्वजनिक IP पता और Blockcast के कंट्रोलर को भेजी गई आउटबाउंड नेटवर्क माप टेलीमेट्री।"
-  source: "63f1381448da"
+  text: "नोड का Hardware ID, Challenge Key रजिस्ट्रेशन, ब्राउज़र की लोकेशन (रजिस्ट्रेशन पेज लोकेशन की अनुमति माँगता है), सार्वजनिक IP पता और Blockcast के कंट्रोलर को भेजी गई आउटबाउंड नेटवर्क माप टेलीमेट्री।"
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "केवल BEACON मोड में कम (केवल आउटबाउंड, कोई इनबाउंड पोर्ट नहीं)। RELAY मोड पोर्ट 53, 80, 443 और 2268 खोलता है और CDN ट्रैफ़िक देता है, इसलिए CashPilot उसे मना करता है।"
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "CashPilot SupportXMR के लिए माइनर नहीं चलाता: आप अपना खुद का माइनर पूल की ओर पॉइंट करते हैं, और CashPilot सिर्फ़ बैलेंस पढ़ता है।"
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Swarm, Gnosis Chain पर एक विकेंद्रीकृत स्टोरेज और कंटेंट वितरण नेटवर्क है। एन्क्रिप्टेड चंक स्टोर करने और xBZZ रिवॉर्ड के लिए स्टोरेज पुनर्वितरण राउंड में भाग लेने के लिए Ethereum Swarm का आधिकारिक Bee फ़ुल नोड चलाएँ। नोड के कमाने से पहले आपको Gnosis Chain का RPC एंडपॉइंट देना होगा और कम से कम 10 xBZZ (वापस नहीं मिलते) स्टेक करने होंगे, साथ में गैस के लिए थोड़ा xDAI। Swarm की जुलाई 2026 की State of the Network रिपोर्ट में स्टेक वाले सक्रिय नोड ने औसतन हर महीने 11.14 xBZZ कमाए (देखी गई कीमतों पर $1/माह से कम)।"
-  source: "4fc94f40c93d"
+  text: "Swarm, Gnosis Chain पर एक विकेंद्रीकृत स्टोरेज और कंटेंट वितरण नेटवर्क है। एन्क्रिप्टेड चंक स्टोर करने और xBZZ रिवॉर्ड के लिए स्टोरेज पुनर्वितरण राउंड में भाग लेने के लिए Ethereum Swarm का आधिकारिक Bee फ़ुल नोड चलाएँ। नोड के कमाने से पहले आपको Gnosis Chain का RPC एंडपॉइंट देना होगा और कम से कम 10 xBZZ (वापस नहीं मिलते) स्टेक करने होंगे। गैस शुल्क के लिए नोड के वॉलेट में थोड़ा xDAI भी रखें। Swarm की जुलाई 2026 की State of the Network रिपोर्ट में स्टेक वाले सक्रिय नोड ने औसतन हर महीने 11.14 xBZZ कमाए (देखी गई कीमतों पर $1/माह से कम)।"
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee स्टोरेज नोड: आधिकारिक Docker इमेज, Gnosis Chain पर xBZZ कमाएँ"
   source: "c9850d1746b0"

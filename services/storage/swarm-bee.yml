@@ -8,8 +8,8 @@ description: >-
   Chain. Run the official Ethereum Swarm Bee full node to store encrypted
   chunks and participate in storage redistribution rounds for xBZZ rewards.
   You must supply a Gnosis Chain RPC endpoint and stake at least 10 xBZZ
-  (non-refundable) plus a small amount of xDAI for gas before the node can
-  earn. In Swarm's July 2026 State of the Network report, active staking nodes
+  (non-refundable) before the node can earn, and keep a small amount of xDAI
+  in the node's wallet for gas. In Swarm's July 2026 State of the Network report, active staking nodes
   averaged 11.14 xBZZ per month (under $1/month at observed prices).
 short_description: Ethereum Swarm Bee storage node - official Docker image, earn xBZZ on Gnosis Chain
 

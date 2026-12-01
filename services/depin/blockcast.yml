@@ -73,7 +73,8 @@ disclosure:
     reachability; it does not route third-party web traffic through your IP.
     Never enable Blockcast RELAY mode on a home network.
   data_collected: >-
-    Node Hardware ID, Challenge Key registration, public IP address, and
+    Node Hardware ID, Challenge Key registration, the browser's location (the
+    registration page asks for location access), public IP address, and
     outbound network measurement telemetry sent to Blockcast's controller.
   isp_risk: >-
     Low in BEACON-only mode (outbound-only, no inbound ports). RELAY mode opens

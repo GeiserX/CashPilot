@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "아니요. BEACON은 네트워크 텔레메트리와 도달성을 보고하는 아웃바운드 전용 노드이며, 제3자의 웹 트래픽을 사용자의 IP로 전달하지 않습니다. 가정용 네트워크에서는 Blockcast RELAY 모드를 절대 켜지 마십시오."
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "노드의 Hardware ID, Challenge Key 등록 정보, 공인 IP 주소, 그리고 Blockcast 컨트롤러로 전송되는 아웃바운드 네트워크 측정 텔레메트리."
-  source: "63f1381448da"
+  text: "노드의 Hardware ID, Challenge Key 등록 정보, 브라우저 위치(등록 페이지가 위치 접근 권한을 요청합니다), 공인 IP 주소, 그리고 Blockcast 컨트롤러로 전송되는 아웃바운드 네트워크 측정 텔레메트리."
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "BEACON 전용 모드에서는 낮습니다(아웃바운드 전용, 인바운드 포트 없음). RELAY 모드는 포트 53, 80, 443, 2268을 열고 CDN 트래픽을 제공하므로 CashPilot은 이를 거부합니다."
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "CashPilot은 SupportXMR용 채굴기를 실행하지 않습니다. 본인 채굴기가 풀을 가리키도록 설정하며, CashPilot은 잔액만 읽습니다."
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Swarm은 Gnosis Chain 위의 탈중앙화 스토리지 및 콘텐츠 배포 네트워크입니다. Ethereum Swarm의 공식 Bee 풀 노드를 실행해 암호화된 청크를 저장하고, xBZZ 보상을 받는 스토리지 재분배 라운드에 참여합니다. 노드가 수익을 내기 전에 Gnosis Chain RPC 엔드포인트를 제공하고 최소 10 xBZZ(환불 불가)와 가스비용 xDAI 약간을 스테이크해야 합니다. Swarm의 2026년 7월 State of the Network 보고서에 따르면 스테이크 중인 활성 노드는 월평균 11.14 xBZZ를 받았습니다(관측 가격 기준 월 $1 미만)."
-  source: "4fc94f40c93d"
+  text: "Swarm은 Gnosis Chain 위의 탈중앙화 스토리지 및 콘텐츠 배포 네트워크입니다. Ethereum Swarm의 공식 Bee 풀 노드를 실행해 암호화된 청크를 저장하고, xBZZ 보상을 받는 스토리지 재분배 라운드에 참여합니다. 노드가 수익을 내기 전에 Gnosis Chain RPC 엔드포인트를 제공하고 최소 10 xBZZ(환불 불가)를 스테이크해야 합니다. 가스비로 쓸 xDAI도 노드 지갑에 약간 넣어 두세요. Swarm의 2026년 7월 State of the Network 보고서에 따르면 스테이크 중인 활성 노드는 월평균 11.14 xBZZ를 받았습니다(관측 가격 기준 월 $1 미만)."
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee 스토리지 노드: 공식 Docker 이미지, Gnosis Chain에서 xBZZ 획득"
   source: "c9850d1746b0"

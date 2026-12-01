@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "Không. BEACON là nút chỉ kết nối đi ra, báo cáo dữ liệu đo và khả năng truy cập mạng; nó không chuyển lưu lượng web của bên thứ ba qua IP của bạn. Không bao giờ bật chế độ RELAY của Blockcast trên mạng gia đình."
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "Hardware ID của nút, việc đăng ký Challenge Key, địa chỉ IP công khai và dữ liệu đo mạng đi ra được gửi đến bộ điều khiển của Blockcast."
-  source: "63f1381448da"
+  text: "Hardware ID của nút, việc đăng ký Challenge Key, vị trí của trình duyệt (trang đăng ký yêu cầu quyền truy cập vị trí), địa chỉ IP công khai và dữ liệu đo mạng đi ra được gửi đến bộ điều khiển của Blockcast."
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "Thấp ở chế độ chỉ BEACON (chỉ kết nối đi ra, không có cổng vào). Chế độ RELAY mở các cổng 53, 80, 443 và 2268 và phục vụ lưu lượng CDN, nên CashPilot từ chối nó."
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "CashPilot không chạy máy đào cho SupportXMR: bạn tự trỏ máy đào của mình tới pool, và CashPilot chỉ đọc số dư."
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Swarm là mạng lưu trữ và phân phối nội dung phi tập trung trên Gnosis Chain. Chạy nút đầy đủ Bee chính thức của Ethereum Swarm để lưu các mảnh dữ liệu đã mã hóa và tham gia các vòng phân phối lại lưu trữ để nhận thưởng xBZZ. Bạn phải cung cấp endpoint RPC của Gnosis Chain và stake ít nhất 10 xBZZ (không hoàn lại) cùng một ít xDAI làm gas trước khi nút có thể kiếm tiền. Trong báo cáo State of the Network tháng 7/2026 của Swarm, các nút đang stake kiếm trung bình 11.14 xBZZ mỗi tháng (dưới $1/tháng theo giá ghi nhận)."
-  source: "4fc94f40c93d"
+  text: "Swarm là mạng lưu trữ và phân phối nội dung phi tập trung trên Gnosis Chain. Chạy nút đầy đủ Bee chính thức của Ethereum Swarm để lưu các mảnh dữ liệu đã mã hóa và tham gia các vòng phân phối lại lưu trữ để nhận thưởng xBZZ. Bạn phải cung cấp endpoint RPC của Gnosis Chain và stake ít nhất 10 xBZZ (không hoàn lại) trước khi nút có thể kiếm tiền, đồng thời giữ một ít xDAI trong ví của nút để trả phí gas. Trong báo cáo State of the Network tháng 7/2026 của Swarm, các nút đang stake kiếm trung bình 11.14 xBZZ mỗi tháng (dưới $1/tháng theo giá ghi nhận)."
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Nút lưu trữ Ethereum Swarm Bee: image Docker chính thức, kiếm xBZZ trên Gnosis Chain"
   source: "c9850d1746b0"

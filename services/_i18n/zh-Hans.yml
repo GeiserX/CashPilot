@@ -182,8 +182,8 @@ blockcast.disclosure.third_party_traffic:
   text: "否。BEACON 是仅出站的节点，只报告网络遥测和可达性；它不会通过你的 IP 转发第三方网页流量。切勿在家庭网络中开启 Blockcast RELAY 模式。"
   source: "bf2e250b93cc"
 blockcast.disclosure.data_collected:
-  text: "节点的 Hardware ID、Challenge Key 注册信息、公网 IP 地址，以及发送到 Blockcast 控制器的出站网络测量遥测。"
-  source: "63f1381448da"
+  text: "节点的 Hardware ID、Challenge Key 注册信息、浏览器位置（注册页面会请求位置访问权限）、公网 IP 地址，以及发送到 Blockcast 控制器的出站网络测量遥测。"
+  source: "5f069ec926b1"
 blockcast.disclosure.isp_risk:
   text: "在仅 BEACON 模式下较低（仅出站，无入站端口）。RELAY 模式会开放端口 53、80、443 和 2268 并提供 CDN 流量，因此 CashPilot 拒绝使用它。"
   source: "7ddb7b883bf9"
@@ -2354,8 +2354,8 @@ supportxmr.rating.cons.1.text:
   text: "CashPilot 不为 SupportXMR 运行矿机：你需要把自己的挖矿程序指向矿池，CashPilot 只读取余额。"
   source: "dfddab40ccc1"
 swarm-bee.description:
-  text: "Swarm 是 Gnosis Chain 上的去中心化存储与内容分发网络。运行 Ethereum Swarm 官方的 Bee 全节点，存储加密数据块并参与存储再分配轮次，以获得 xBZZ 奖励。节点开始赚取收益前，你必须提供 Gnosis Chain 的 RPC 端点，并质押至少 10 xBZZ（不可退还），外加少量 xDAI 作为 gas。在 Swarm 2026 年 7 月的 State of the Network 报告中，活跃的质押节点平均每月获得 11.14 xBZZ（按观察到的价格计每月不到 $1）。"
-  source: "4fc94f40c93d"
+  text: "Swarm 是 Gnosis Chain 上的去中心化存储与内容分发网络。运行 Ethereum Swarm 官方的 Bee 全节点，存储加密数据块并参与存储再分配轮次，以获得 xBZZ 奖励。节点开始赚取收益前，你必须提供 Gnosis Chain 的 RPC 端点，并质押至少 10 xBZZ（不可退还）。另外请在节点钱包中保留少量 xDAI 用于支付 gas。在 Swarm 2026 年 7 月的 State of the Network 报告中，活跃的质押节点平均每月获得 11.14 xBZZ（按观察到的价格计每月不到 $1）。"
+  source: "c4129baebce2"
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee 存储节点：官方 Docker 镜像，在 Gnosis Chain 上赚取 xBZZ"
   source: "c9850d1746b0"
