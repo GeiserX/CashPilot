@@ -184,7 +184,7 @@ CACHES_SHOWN = {
 }
 
 
-@pytest.fixture(params=["xmrig", "unmineable"])
+@pytest.fixture(params=["xmrig", "unmineable", "kryptex-xmr"])
 def cpu_miner(request):
     """Every entry that runs the CashPilot XMRig image with a CPU_PERCENT field."""
     service = catalog.get_service(request.param)
@@ -200,6 +200,7 @@ def _xmrig_args(
     machine="aarch64",
     command=("--url=pool:1", "--no-color"),
     caches=CACHES_SHOWN,
+    sysfs_cpus=None,
 ):
     """The arguments XMRig gets when the catalog's entrypoint runs the command.
 
@@ -207,12 +208,17 @@ def _xmrig_args(
     nproc fails), a stand-in ``uname -m`` that reports ``machine`` (None: it
     fails), a stand-in for the image's XMRig that prints its arguments, and a
     stand-in for ``/sys/devices/system/cpu`` that holds ``caches``: per cache
-    index, its ``level`` and ``size`` file contents (None: no such file).
+    index, its ``level`` and ``size`` file contents (None: no such file), and
+    a ``cpuN`` folder for each of ``sysfs_cpus`` CPUs (None: as many as nproc).
     """
     sysfs = tmp_path / "sysfs-cpu"
     sysfs.mkdir()
+    if sysfs_cpus is None:
+        sysfs_cpus = cpus if isinstance(cpus, int) else 0
+    for cpu in range(sysfs_cpus):
+        (sysfs / f"cpu{cpu}").mkdir()
     for index, files in caches.items():
-        (sysfs / index).mkdir(parents=True)
+        (sysfs / index).mkdir(parents=True, exist_ok=True)
         for name, value in zip(("level", "size"), files, strict=True):
             if value is not None:
                 (sysfs / index / name).write_text(f"{value}\n")
@@ -353,10 +359,27 @@ def test_on_x86_without_an_l3_of_2048k_in_sysfs_threads_is_set(cpu_miner, tmp_pa
     ],
 )
 def test_on_x86_an_l3_of_2048k_on_any_cpu_keeps_the_hint(cpu_miner, tmp_path, caches):
-    args = _xmrig_args(cpu_miner["docker"]["entrypoint"], tmp_path, "17", 8, "x86_64", caches=caches)
+    args = _xmrig_args(cpu_miner["docker"]["entrypoint"], tmp_path, "17", 12, "x86_64", caches=caches)
     assert args[:-1] == ARGS
     assert args[-1].startswith("--cpu-max-threads-hint=")
-    assert _xmrig_x86_threads(8, int(args[-1].partition("=")[2])) == 1
+    assert _xmrig_x86_threads(12, int(args[-1].partition("=")[2])) == 2
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
+@pytest.mark.parametrize(
+    ("cpu_percent", "cpus", "sysfs_cpus", "threads"), [("50", 8, 16, 4), ("17", 6, 12, 1), ("75", 4, 64, 3)]
+)
+def test_on_x86_a_hidden_cpu_sets_threads_instead_of_the_hint(
+    cpu_miner, tmp_path, cpu_percent, cpus, sysfs_cpus, threads
+):
+    """XMRig applies the hint to every CPU hwloc sees, not to nproc.
+
+    With an affinity limit, nproc 8 and 16 CPUs in sysfs, a 50% hint started
+    8 threads where the cap is 4. When the counts differ the cap comes from
+    --threads, so the total never exceeds the share of the CPUs the miner has.
+    """
+    args = _xmrig_args(cpu_miner["docker"]["entrypoint"], tmp_path, cpu_percent, cpus, "x86_64", sysfs_cpus=sysfs_cpus)
+    assert args == [*ARGS, f"--threads={threads}"]
 
 
 @pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")

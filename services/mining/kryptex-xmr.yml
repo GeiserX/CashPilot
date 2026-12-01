@@ -55,7 +55,8 @@ docker:
     --http-port=18088 --keepalive --no-color --print-time=300
   # CPU_PERCENT is a cap: that share of the container's CPU threads, rounded
   # down, at least 1. Same wrapper as xmrig.yml and unmineable.yml so the cap
-  # holds on both x86_64 and arm64.
+  # holds on both x86_64 and arm64, and when an affinity or cpuset limit
+  # leaves the container fewer CPUs than sysfs lists.
   entrypoint:
     - /bin/sh
     - -c
@@ -64,11 +65,13 @@ docker:
       n=$(nproc 2>/dev/null);
       case "$n" in ''|0*|*[!0-9]*) ;;
       *) t=$((n * CPU_PERCENT / 100)); [ "$t" -ge 1 ] || t=1;
-      c=no;
+      c=no; o=0;
+      for d in /sys/devices/system/cpu/cpu[0-9]*; do [ -d "$d" ] && o=$((o + 1)); done;
       for f in /sys/devices/system/cpu/cpu[0-9]*/cache/index[0-9]*/size; do
       read s 2>/dev/null <"$f" && read l 2>/dev/null <"${f%size}level" &&
       case "$l:$s" in 3:[1-9]*K) [ "${s%K}" -ge 2048 ] 2>/dev/null && { c=yes; break; } ;; esac;
       done;
+      [ "$o" = "$n" ] || c=no;
       case "$(uname -m 2>/dev/null):$c:$n" in
       x86_64:yes:[1-9]|x86_64:yes:[1-9][0-9]|x86_64:yes:100)
       set -- "$@" "--cpu-max-threads-hint=$(((200 * t + n) / (2 * n)))" ;;
