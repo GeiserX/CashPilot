@@ -560,11 +560,26 @@ const renderFleet = new Function('t', '_workers', 'workerName', [
 const list = {};
 const badge = {style: {}};
 const document = {getElementById: id => id === 'notify-badge' ? badge : list};
-const api = async path => path === '/api/collector-alerts' ? {alerts: [alert]} : [];
+const api = async path => path === '/api/collector-alerts' ? {alerts: [alert], collected: true} : [];
+// One function of app.js, whole: its signature line to the first line that closes it.
+const grab = sig => {
+    const rest = app.slice(app.indexOf(`  ${sig}(`));
+    return rest.slice(0, rest.indexOf('\\n  }\\n') + 4);
+};
+// The real bell: loadCollectorAlerts draws through renderCollectorAlerts and the
+// helpers it calls. What reads other parts of the page is stubbed.
 const renderBell = new Function('t', 'document', 'api', [
-    'let _attentionReads = 0; const _isOwner = true; const refreshAttentionOnAlertChange = () => {};',
+    'let _attentionReads = 0; let _collectorAlertRead = 0; let _attentionDrawnRead = 0; let _badgeOffSeen = null;',
+    'const _isOwner = true; const _canWrite = true; const _settings = {health: []};',
+    'const settingsNote = (part, value) => { _settings[part] = value; };',
+    'const loadCredentialHealth = async () => {}; const renderCredentialHealth = () => {};',
+    'const credentialForecasts = () => []; const refreshAttentionOnAlertChange = () => {};',
+    "const DOCKER_LOST_DOC = 'https://example.invalid/doc';",
     between(app, '  function escapeHtml(', '  function sanitizeHint('),
-    between(app, '  function notifyDevicesHtml(', '  function openCollectorSection('),
+    ...['function pollKey', 'function isCollectorFailure', 'function isCollectorProblem',
+        'function collectorAttention', 'function obligationDate', 'function obligationCloses',
+        'function obligationWhen', 'function notifyDevicesHtml', 'async function loadCollectorAlerts',
+        'function renderCollectorAlerts'].map(grab),
     'return loadCollectorAlerts();'
 ].join('\\n'));
 renderBell(t, document, api).then(() => console.log(JSON.stringify({
