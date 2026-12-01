@@ -3184,8 +3184,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "Binabasa ang mga ito mula sa environment kapag nagsisimula ang CashPilot, kaya walang epekto ang pagpapalit ng isa rito. I-set ito sa iyong <code>docker-compose.yml</code> (o Unraid template) at i-restart ang container. Iniimbak ng pag-save ang value pero walang bumabasa ulit nito — pinapanatili ang field para manatiling nakikita ang isang naka-imbak nang value sa halip na mawala.",
-    "source": "f158004af1b0"
+    "text": "Binabasa ang mga ito mula sa environment kapag nagsisimula ang CashPilot, kaya walang epekto ang pagpapalit ng isa rito. I-set ito sa iyong <code>docker-compose.yml</code> at patakbuhin ang <code>docker compose up -d</code>, o baguhin ito sa Unraid template at i-apply ito. Pareho nilang nire-recreate ang container; ang restart lang ay nagpapanatili ng lumang value. Iniimbak ng pag-save ang value pero walang bumabasa ulit nito — pinapanatili ang field para manatiling nakikita ang isang naka-imbak nang value sa halip na mawala.",
+    "source": "921a22ea4746"
   },
   "app.env.only_unlocked": {
     "text": "Ang mga setting lang na hindi naka-lock ang lumalabas dito.",
@@ -11724,8 +11724,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Mga setting na isang beses lang binabasa ng CashPilot, sa pagsisimula nito. Para baguhin ang isa, itakda ito sa compose file mo o sa Unraid template, saka i-restart.",
-    "source": "f2f1a2c8edea"
+    "text": "Mga setting na isang beses lang binabasa ng CashPilot, sa pagsisimula nito. Para baguhin ang isa, itakda ito sa compose file mo o sa Unraid template, saka i-recreate ang container: patakbuhin ang docker compose up -d, o i-apply ang template. Ang restart lang ay nagpapanatili ng lumang value.",
+    "source": "4b5d23230931"
   },
   "settings.env.title": {
     "text": "Environment",

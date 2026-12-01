@@ -3184,8 +3184,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "Nilai-nilai ini dibaca dari lingkungan saat CashPilot dimulai, sehingga mengubahnya di sini tidak berpengaruh. Setel di <code>docker-compose.yml</code> Anda (atau template Unraid) lalu mulai ulang kontainer. Menyimpan akan menyimpan nilainya, tetapi tidak ada yang membacanya kembali — kolom ini dipertahankan agar nilai tersimpan yang sudah ada tetap terlihat dan tidak menghilang.",
-    "source": "f158004af1b0"
+    "text": "Nilai-nilai ini dibaca dari lingkungan saat CashPilot dimulai, sehingga mengubahnya di sini tidak berpengaruh. Setel di <code>docker-compose.yml</code> Anda lalu jalankan <code>docker compose up -d</code>, atau ubah di template Unraid lalu terapkan. Keduanya membuat ulang kontainer; memulai ulang saja tetap memakai nilai lama. Menyimpan akan menyimpan nilainya, tetapi tidak ada yang membacanya kembali — kolom ini dipertahankan agar nilai tersimpan yang sudah ada tetap terlihat dan tidak menghilang.",
+    "source": "921a22ea4746"
   },
   "app.env.only_unlocked": {
     "text": "Hanya pengaturan yang tidak terkunci yang muncul di sini.",
@@ -11724,8 +11724,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Pengaturan yang dibaca CashPilot sekali, saat dimulai. Untuk mengubahnya, atur di file compose atau template Unraid Anda, lalu mulai ulang.",
-    "source": "f2f1a2c8edea"
+    "text": "Pengaturan yang dibaca CashPilot sekali, saat dimulai. Untuk mengubahnya, atur di file compose atau template Unraid Anda, lalu buat ulang kontainer: jalankan docker compose up -d, atau terapkan template. Memulai ulang saja tetap memakai nilai lama.",
+    "source": "4b5d23230931"
   },
   "settings.env.title": {
     "text": "Lingkungan",

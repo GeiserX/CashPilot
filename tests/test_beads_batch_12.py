@@ -148,10 +148,13 @@ class TestTheSettingsPageDoesNotClaimStoredValuesApply:
         source = without_comments(english_source(APP_JS))
         assert "Stored, not applied" in source
 
-    def test_the_page_says_a_restart_is_required(self):
+    def test_the_page_says_the_container_must_be_recreated(self):
+        # A restart keeps the old environment; Compose applies a changed one
+        # only when it recreates the container (docker compose up -d).
         source = without_comments(english_source(APP_JS))
         assert "does not take effect" in source
-        assert "restart the container" in source
+        assert "docker compose up -d" in source
+        assert "a restart alone keeps the old value" in source
 
     def test_the_template_copy_matches(self):
         html = english_source("app/templates/settings.html")

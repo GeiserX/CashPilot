@@ -3184,8 +3184,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "これらは CashPilot の起動時に環境から読み取られるため、ここで変更しても反映されません。<code>docker-compose.yml</code> (または Unraid のテンプレート) で設定し、コンテナを再起動してください。保存すると値は保存されますが、それを読み取るものはありません。このフィールドは、すでに保存されている値が消えずに見えるように残してあります。",
-    "source": "f158004af1b0"
+    "text": "これらは CashPilot の起動時に環境から読み取られるため、ここで変更しても反映されません。<code>docker-compose.yml</code> で設定して <code>docker compose up -d</code> を実行するか、Unraid のテンプレートで変更して適用してください。どちらもコンテナを作り直します。再起動だけでは古い値のままです。保存すると値は保存されますが、それを読み取るものはありません。このフィールドは、すでに保存されている値が消えずに見えるように残してあります。",
+    "source": "921a22ea4746"
   },
   "app.env.only_unlocked": {
     "text": "ここには、ロックされていない設定のみが表示されます。",
@@ -11724,8 +11724,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "CashPilot が起動時に一度だけ読み取る設定です。変更するには、compose ファイルまたは Unraid テンプレートで設定してから再起動してください。",
-    "source": "f2f1a2c8edea"
+    "text": "CashPilot が起動時に一度だけ読み取る設定です。変更するには、compose ファイルまたは Unraid テンプレートで設定してから、コンテナを作り直してください (docker compose up -d を実行するか、テンプレートを適用します)。再起動だけでは古い値のままです。",
+    "source": "4b5d23230931"
   },
   "settings.env.title": {
     "text": "環境",

@@ -3184,8 +3184,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "Deze worden uit de omgeving gelezen wanneer CashPilot start, dus als je er hier een wijzigt, heeft dat geen effect. Stel hem in je <code>docker-compose.yml</code> (of Unraid-sjabloon) in en herstart de container. Opslaan bewaart de waarde, maar niets leest hem terug — het veld blijft bestaan zodat een bestaande opgeslagen waarde zichtbaar blijft in plaats van te verdwijnen.",
-    "source": "f158004af1b0"
+    "text": "Deze worden uit de omgeving gelezen wanneer CashPilot start, dus als je er hier een wijzigt, heeft dat geen effect. Stel hem in je <code>docker-compose.yml</code> in en voer <code>docker compose up -d</code> uit, of wijzig hem in het Unraid-sjabloon en pas dat toe. Beide maken de container opnieuw aan; alleen herstarten houdt de oude waarde. Opslaan bewaart de waarde, maar niets leest hem terug — het veld blijft bestaan zodat een bestaande opgeslagen waarde zichtbaar blijft in plaats van te verdwijnen.",
+    "source": "921a22ea4746"
   },
   "app.env.only_unlocked": {
     "text": "Alleen instellingen die niet vergrendeld zijn, verschijnen hier.",
@@ -11724,8 +11724,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Instellingen die CashPilot één keer leest, bij het opstarten. Wil je er een wijzigen, stel hem dan in je compose-bestand of Unraid-template in en herstart daarna.",
-    "source": "f2f1a2c8edea"
+    "text": "Instellingen die CashPilot één keer leest, bij het opstarten. Wil je er een wijzigen, stel hem dan in je compose-bestand of Unraid-template in en maak de container daarna opnieuw aan: voer docker compose up -d uit of pas de template toe. Alleen herstarten houdt de oude waarde.",
+    "source": "4b5d23230931"
   },
   "settings.env.title": {
     "text": "Omgeving",

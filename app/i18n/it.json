@@ -3184,8 +3184,8 @@
     "source": "4895f73177ab"
   },
   "app.env.note_html": {
-    "text": "Questi valori vengono letti dall'ambiente all'avvio di CashPilot, quindi modificarne uno qui non ha effetto. Impostalo nel tuo <code>docker-compose.yml</code> (o nel template Unraid) e riavvia il container. Il salvataggio memorizza il valore ma nulla lo rilegge — il campo resta perché un valore già memorizzato rimanga visibile invece di sparire.",
-    "source": "f158004af1b0"
+    "text": "Questi valori vengono letti dall'ambiente all'avvio di CashPilot, quindi modificarne uno qui non ha effetto. Impostalo nel tuo <code>docker-compose.yml</code> ed esegui <code>docker compose up -d</code>, oppure cambialo nel template Unraid e applicalo. Entrambi ricreano il container; un semplice riavvio mantiene il valore precedente. Il salvataggio memorizza il valore ma nulla lo rilegge — il campo resta perché un valore già memorizzato rimanga visibile invece di sparire.",
+    "source": "921a22ea4746"
   },
   "app.env.only_unlocked": {
     "text": "Qui compaiono solo le impostazioni non bloccate.",
@@ -11724,8 +11724,8 @@
     "source": "f4203e88e4e0"
   },
   "settings.env.sum": {
-    "text": "Impostazioni che CashPilot legge una sola volta, all'avvio. Per cambiarne una, impostala nel file compose o nel template Unraid, poi riavvia.",
-    "source": "f2f1a2c8edea"
+    "text": "Impostazioni che CashPilot legge una sola volta, all'avvio. Per cambiarne una, impostala nel file compose o nel template Unraid, poi ricrea il container: esegui docker compose up -d o applica il template. Un semplice riavvio mantiene il valore precedente.",
+    "source": "4b5d23230931"
   },
   "settings.env.title": {
     "text": "Ambiente",
