@@ -8303,3 +8303,176 @@ class TestCodeRabbitRoundElevenFollowups:
         _heartbeat()
         assert aside.id not in docker.by_id and docker.named(name) is clone and clone.status == "running"
         assert not proxy_tunnel._read_names(proxy_tunnel.CREATED_MARKER)
+
+
+class TestCodeRabbitRoundTwelveFollowups:
+    """Findings from the review of 2026-12-01 on the round-eleven fixes."""
+
+    NAME = "cashpilot-bitping-p3"
+
+    def _committed_redeploy_aside(self, docker):
+        """An isolated copy whose redeploy went through while Docker kept its old earner aside,
+        then left down in a tunnel made by v3.2.1 (no resolver of its own). Returns (current, aside, old tunnel)."""
+        _deploy_isolated()
+        original = docker.named(self.NAME)
+        real_remove = FakeContainer.remove
+
+        def remove(container, force=False, v=False):
+            if container is original:
+                raise APIError("500 Server Error: removal refused")
+            return real_remove(container, force=force, v=v)
+
+        with patch.object(FakeContainer, "remove", remove):
+            proxy_tunnel.deploy(
+                "bitping",
+                3,
+                {"image": "bitping/bitping:2", "env": {"K": "bitping"}, "cap_add": ["NET_RAW"]},
+                _socks(),
+                None,
+                expected_container=original.id,
+            )
+        current = docker.named(self.NAME)
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None
+        current.stop()
+        old.stop()
+        return current, original, old
+
+    def test_a_held_copy_stays_held_when_its_redeploy_record_cannot_follow_it(self, docker):
+        current, aside, _ = self._committed_redeploy_aside(docker)
+        proxy_tunnel._set_held(self.NAME, True, strict=True)
+        real_set_id = proxy_tunnel._set_id
+
+        def set_id(path, key, on, **kwargs):
+            if path == proxy_tunnel.CREATED_MARKER and on:
+                raise proxy_tunnel.ProxyTunnelError("the disk refused the record")
+            return real_set_id(path, key, on, **kwargs)
+
+        with (
+            patch.object(proxy_tunnel, "_set_id", set_id),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="the disk refused the record"),
+        ):
+            proxy_tunnel.start("bitping", 3, None, None)
+        assert self.NAME in proxy_tunnel.held()
+        assert docker.named(self.NAME) is current and current.status != "running"
+        assert docker.named(self.NAME + orchestrator.REPLACED_SUFFIX) is aside
+
+    def test_recovery_carries_the_redeploy_record_of_a_move_the_worker_died_in(self, docker):
+        current, aside, _ = self._committed_redeploy_aside(docker)
+        with (
+            patch.object(proxy_tunnel, "_carry_redeploy", side_effect=SystemExit("worker killed")),
+            pytest.raises(SystemExit),
+        ):
+            proxy_tunnel.start("bitping", 3, None, None)
+        assert docker.named(self.NAME + proxy_tunnel.MOVING_SUFFIX) is current
+        for _ in range(4):
+            _heartbeat()
+        clone = docker.named(self.NAME)
+        assert clone is not current and clone.status == "running" and current.id not in docker.by_id
+        # The aside was retired through the record carried to the clone; nothing is left recorded.
+        assert aside.id not in docker.by_id
+        assert not proxy_tunnel._read_names(proxy_tunnel.CREATED_MARKER)
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_the_heartbeat_moves_a_committed_copy_out_of_an_obsolete_tunnel(self, docker):
+        current, aside, old = self._committed_redeploy_aside(docker)
+        for _ in range(4):
+            _heartbeat()
+        clone = docker.named(self.NAME)
+        assert clone is not current and clone.status == "running"
+        assert proxy_tunnel._tunnel_id_of(clone) == docker.named(OWN_TUNNEL).id != old.id
+        assert aside.id not in docker.by_id
+
+    def test_an_original_is_kept_when_its_clone_exits_while_the_move_is_recorded(self, docker):
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None
+        original = docker.named(self.NAME)
+        record = proxy_tunnel._record_pair
+
+        def clone_exits_after_the_record(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "started-and-ready":
+                docker.named(self.NAME).stop()
+
+        with (
+            patch.object(proxy_tunnel, "_record_pair", clone_exits_after_the_record),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="was not started"),
+        ):
+            proxy_tunnel.start("bitping", 3, None, None)
+        assert original.id in docker.by_id
+
+    def test_a_move_docker_keeps_the_original_of_is_not_reported_recovered(self, docker):
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None
+        original = docker.named(self.NAME)
+        record = proxy_tunnel._record_pair
+
+        def kill_after_record(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "started-and-ready":
+                raise SystemExit("worker killed after recording the move")
+
+        with patch.object(proxy_tunnel, "_record_pair", kill_after_record), pytest.raises(SystemExit):
+            proxy_tunnel.start("bitping", 3, None, None)
+        assert docker.named(self.NAME + proxy_tunnel.MOVING_SUFFIX) is original
+        real_remove = FakeContainer.remove
+
+        def remove(container, force=False, v=False):
+            if container is original:
+                raise APIError("500 Server Error: removal refused")
+            return real_remove(container, force=force, v=v)
+
+        with patch.object(FakeContainer, "remove", remove):
+            assert proxy_tunnel.recover_moves(0) == []
+        assert docker.named(self.NAME + proxy_tunnel.MOVING_SUFFIX) is original
+        assert proxy_tunnel.recover_moves(0) == [f"removed {self.NAME}{proxy_tunnel.MOVING_SUFFIX}"]
+
+    def test_a_backup_that_trips_during_the_move_holds_the_copies_still_in_it(self, docker):
+        _deploy("m1")
+        _deploy("m2")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        old.rename(proxy_tunnel._replacement_backup_name(final, old))
+        new = docker.create(name=final, image=IMAGE, labels=dict(old.labels))
+        new.files = dict(old.files)
+        new.start()
+        names = sorted(proxy_tunnel.earner_name(slug, 3) for slug in ("m1", "m2"))
+        record = proxy_tunnel._record_pair
+        moved = []
+
+        def trip_on_the_first_move(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "created" and not moved:
+                moved.append(ids[0])
+                _tripped(old)  # the watchdog stops the backup while the first copy moves
+
+        with patch.object(proxy_tunnel, "_record_pair", trip_on_the_first_move), proxy_tunnel._deploy_lock(3):
+            proxy_tunnel._replace_restarting(docker, old)
+        (first,) = moved
+        (second,) = [n for n in names if n != first]
+        assert proxy_tunnel._tunnel_id_of(docker.named(second)) == old.id
+        assert docker.named(second).status != "running" and second in proxy_tunnel.held()
+        assert second in proxy_tunnel.tripped_copies()
+
+    def test_a_routed_isolated_copys_staged_tunnel_is_replaced_by_an_isolated_one(self, docker):
+        earner = {"image": "mysterium/mysterium:1", "env": {"K": "m"}, "cap_add": ["NET_ADMIN"]}
+        with patch.object(proxy_tunnel.route_gate, "routed", return_value={"mysterium": 3}):
+            proxy_tunnel.deploy("mysterium", 3, earner, _socks(), None)
+            name = "cashpilot-mysterium-p3"
+            copy_ = docker.named(name)
+            tunnel = docker.by_id[proxy_tunnel._tunnel_id_of(copy_)]
+            assert proxy_tunnel.is_isolated(tunnel)
+            final = str(tunnel.name)
+            # Left staged by a worker that died, and made by v3.2.1: the only tunnel of the copy.
+            tunnel.attrs["HostConfig"]["Dns"] = None
+            tunnel.rename(final + proxy_tunnel.STAGED_SUFFIX)
+            tunnel.attrs["Created"] = "2020-01-01T00:00:00Z"
+            copy_.stop()
+            tunnel.stop()
+            proxy_tunnel.start("mysterium", 3, None, None)
+            replacement = docker.named(final)
+            clone = docker.named(name)
+        assert replacement is not None and replacement is not tunnel and proxy_tunnel.is_isolated(replacement)
+        assert proxy_tunnel._tunnel_id_of(clone) == replacement.id and clone.status == "running"

@@ -65,6 +65,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import quote, unquote
 
@@ -1479,10 +1480,6 @@ def _clone_into(
     was_running = getattr(member, "status", "") in _LIVE
     # A held copy is moved only by its own Start (callers leave the others).
     holding = name in held()
-    # The old earner a committed redeploy left aside stays where it is; its
-    # record follows the copy, so _settle_replaced retires it once the clone runs.
-    leftover = _get(client, name + orchestrator.REPLACED_SUFFIX)
-    carried = str(leftover.id) if leftover is not None and _committed_aside(member, leftover) else None
     isolated = is_isolated(tunnel)
     _refuse_unmovable(member, isolated=isolated)
     staged = name + STAGED_SUFFIX
@@ -1577,28 +1574,51 @@ def _clone_into(
     except Exception:
         _undo_clone(client, clone, member, name, was_running)
         raise
+    carried = None
     try:
         clone.rename(name)
         _record_pair(MOVE_MARKER, *ids, phase="renamed")
         _started_or_raise(clone, tunnel, service or "")
+        # Before the stop is cleared: a record that fails leaves the copy held.
+        carried = _carry_redeploy(client, name, str(member.id), clone_id)
         if holding:
             # Its stop is cleared inside the move, before the original goes: a
             # clear the disk refuses stops the clone again and puts the
             # original back, still held. Not durable is cleared, and the
             # Start reports it (_clear_held_for_start again).
             _clear_held_for_start(name)
-        if carried:
-            # Beside the original's: whichever of the two keeps the name, its record is there.
-            _set_id(CREATED_MARKER, _created_key(name, carried, clone_id), True, strict=True)
     except Exception:
         _undo_clone(client, clone, member, name, was_running)
         if carried:
             _set_id(CREATED_MARKER, _created_key(name, carried, clone_id), False)
         raise
-    _finish_copy_move(client, member, clone, ids)
-    if carried and _get(client, str(member.id)) is None:
-        _forget_created(name, carried, str(member.id))
+    if _finish_copy_move(client, member, clone, ids):
+        _forget_carried(client, name, str(member.id))
     return clone
+
+
+def _carry_redeploy(client: Any, name: str, old_id: str, new_id: str) -> str | None:
+    """Link the old earner a committed redeploy of ``name`` left aside to ``new_id``, the clone of ``old_id``.
+
+    Written beside the original's link, before the original goes: whichever
+    of the two keeps the name, _settle_replaced finds its record, and retires
+    the aside once that one runs in a ready tunnel. Returns the aside's ID, or
+    None when there is no committed redeploy to carry. ProxyTunnelError when
+    the record cannot be written."""
+    leftover = _get(client, name + orchestrator.REPLACED_SUFFIX)
+    if leftover is None or not _is_aside_of(leftover, name):
+        return None
+    if not _committed_aside(SimpleNamespace(id=old_id, name=name), leftover):
+        return None
+    _set_id(CREATED_MARKER, _created_key(name, str(leftover.id), new_id), True, strict=True)
+    return str(leftover.id)
+
+
+def _forget_carried(client: Any, name: str, old_id: str) -> None:
+    """Drop the original's link once the original is gone; its clone's carries the redeploy now."""
+    leftover = _get(client, name + orchestrator.REPLACED_SUFFIX)
+    if leftover is not None and _get(client, old_id) is None:
+        _forget_created(name, str(leftover.id), old_id)
 
 
 def _undo_clone(client: Any, clone: Any, member: Any, name: str, was_running: bool) -> None:
@@ -1616,16 +1636,17 @@ def _undo_clone(client: Any, clone: Any, member: Any, name: str, was_running: bo
     _put_back(client, member, name, was_running)
 
 
-def _finish_copy_move(client: Any, original: Any, clone: Any, ids: tuple[str, str, str]) -> None:
-    """Commit the checked start and leave the record if Docker keeps the original."""
+def _finish_copy_move(client: Any, original: Any, clone: Any, ids: tuple[str, str, str]) -> bool:
+    """Commit the checked start and leave the record if Docker keeps the original. Whether the original went."""
     try:
         _remove_original(client, original, clone, move=ids)
     except ProxyTunnelError:
         raise
     except Exception as exc:  # noqa: BLE001 - recover_moves retries the removal
         logger.warning("Could not remove %s after it moved: %s", original.name, redact(str(exc)))
-    else:
-        _set_id(MOVE_MARKER, f"{_created_key(*ids)}@original-removed", False)
+        return False
+    _set_id(MOVE_MARKER, f"{_created_key(*ids)}@original-removed", False)
+    return True
 
 
 def _refuse_unmovable(member: Any, *, isolated: bool = False) -> None:
@@ -1681,6 +1702,13 @@ def _move_members(
     ]
     _check_move_targets(client, members, target)
     for member in members:
+        # A trip of ``old`` during the move holds the copies still in it (but
+        # the Start's own) before any of them starts in ``new``.
+        with contextlib.suppress(Exception):
+            old.reload()
+        _hold_others_if_tripped(client, old, chosen)
+        if str(member.name) != chosen and str(member.name) in held():
+            continue
         _clone_into(client, member, new, target=target)
 
 
@@ -2314,6 +2342,11 @@ def _remove_original(client: Any, original: Any, replacement: Any, *, move: tupl
     # tunnel's /run/ready outlives its gate, so its run alone is no way out.
     if not _same_run(tunnel, run) or not _gate_serves(client, tunnel):
         raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name))
+    if not replacing_tunnel:
+        # And the successor itself: it may have exited while the records were written.
+        replacement.reload()
+        if replacement.status != "running" or earner_action(replacement, tunnel, True):
+            raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name))
     if remaining:
         _stop_if_unwanted(client, original)
         return False
@@ -3897,7 +3930,10 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
             _started_or_raise(
                 holder, tunnel, _labels(holder).get(LABEL_SERVICE, ""), restart=holder.status == "running"
             )
-        _finish_copy_move(client, aside, holder, ids)
+        _carry_redeploy(client, name, old_id, clone_id)
+        if not _finish_copy_move(client, aside, holder, ids):
+            return None
+        _forget_carried(client, name, old_id)
         return f"removed {aside.name}"
 
     rejected = staged if staged is not None else holder if aside is not None else None
@@ -4815,6 +4851,9 @@ def _replace_restarting(
         if (exit_info := _read_exit(target)) is None:
             raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_ready", name=tunnel.name, final=final))
         with _swap_lock:
+            # Again: the target's start and wait gave the source time to trip.
+            tunnel.reload()
+            _hold_others_if_tripped(client, tunnel, chosen)
             _move_members(client, tunnel, target, target=move_target, chosen=chosen)
             _remove_original(client, tunnel, target)
         logger.info("Moved the copies of %s into %s", tunnel.name, final)
@@ -4837,6 +4876,8 @@ def _replace_restarting(
         slug=key,
         deadline=deadline,
         move_target=move_target,
+        # A routed isolated copy's key is its slug, with no ".own" to say so.
+        isolated=is_isolated(tunnel),
         starting=chosen,
     )
     logger.info("Replaced %s, %s", tunnel.name, why)
@@ -5031,6 +5072,8 @@ def _settled(client: Any, tunnel: Any, *, require_wanted: bool = True) -> bool:
         return False
     try:
         stopped = held()
+        # The old earner a committed redeploy left aside stays behind (_move_members).
+        members = [m for m in members if not _committed_leftover(client, m)]
         if any(
             str(m.name).endswith((STAGED_SUFFIX, MOVING_SUFFIX, orchestrator.REPLACED_SUFFIX)) or _recorded_failed(m)
             for m in members
