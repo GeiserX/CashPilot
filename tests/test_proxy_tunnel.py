@@ -2372,16 +2372,28 @@ def test_replacement_removals_use_the_readiness_guard():
     ):
         removers.update(additional)
 
-    removal = module_functions["_remove_original"]
+    # _remove_original checks its replacement first (_successor_ready), and that
+    # check removes nothing before its last readiness test.
+    check = module_functions["_successor_ready"]
     guard_index = next(
         index
-        for index, statement in enumerate(removal.body)
+        for index, statement in enumerate(check.body)
         if isinstance(statement, ast.If)
         and ast.unparse(statement.test) == "not _same_run(tunnel, run) or not _gate_serves(client, tunnel)"
         and len(statement.body) == 1
         and isinstance(statement.body[0], ast.Raise)
     )
-    for statement in removal.body[: guard_index + 1]:
+    removal = module_functions["_remove_original"]
+    check_index = next(
+        index
+        for index, statement in enumerate(removal.body)
+        if isinstance(statement, ast.Try)
+        and any(
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "_successor_ready"
+            for node in ast.walk(ast.Module(body=statement.body, type_ignores=[]))
+        )
+    )
+    for statement in [*check.body[: guard_index + 1], *removal.body[: check_index + 1]]:
         for node in ast.walk(statement):
             method = _removal_method(node)
             reference = node.id if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) else None

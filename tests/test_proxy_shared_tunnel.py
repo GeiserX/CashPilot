@@ -8072,7 +8072,9 @@ class TestReplacementReadiness:
                 _heartbeat()
                 now += 60
         assert pulls == [0, 300]
-        assert set(proxy_tunnel._replace_failed) == {shared.id}
+        legacy = {docker.named(proxy_tunnel.tunnel_name(slug, 3)).id for slug in ("m2", "m3")}
+        # Held, the legacy copies drive the shared tunnel's retry and take turns.
+        assert set(proxy_tunnel._replace_failed) == ({shared.id} | legacy if held else {shared.id})
 
     @staticmethod
     def _staged_tunnel(docker, current, final, **kwargs):
@@ -8657,7 +8659,8 @@ class TestCodeRabbitRoundFourteenFollowups:
             patch.object(docker, "create", side_effect=no_local_image),
         ):
             row = next(e for e in _heartbeat() if e["slug"] == "m2")
-        assert set(proxy_tunnel._replace_failed) == {shared.id}, "the shared tunnel keeps the cooldown"
+        legacy = docker.named(proxy_tunnel.tunnel_name("m2", 3))
+        assert set(proxy_tunnel._replace_failed) == {shared.id, legacy.id}, "the shared tunnel keeps the cooldown"
         reason = proxy_tunnel._replace_failed[shared.id][1]
         assert row["status"] != "running" and row.get("recovery_skipped") == reason == "no local image"
         proxy_tunnel._replace_failed.clear()  # the next try, with the registry back
@@ -8799,3 +8802,111 @@ class TestCodeRabbitRoundFifteenFollowups:
         assert docker.named(final) is staged
         assert not proxy_tunnel._read_names(proxy_tunnel.PROMOTION_MARKER)
         assert docker.named("cashpilot-m1-p3").status == "running"
+
+
+class TestCodeRabbitRoundSixteenFollowups:
+    """Findings from the seventh review of 2026-12-01."""
+
+    @staticmethod
+    def _unreadable_successor_of(original_id):
+        """_remove_original as it is, but Docker times out on the successor's reload."""
+        real = proxy_tunnel._remove_original
+
+        def remove_original(client, original, replacement, **kwargs):
+            if original.id == original_id:
+
+                def timed_out():
+                    raise requests.exceptions.ReadTimeout("Docker did not answer")
+
+                replacement.reload = timed_out
+            return real(client, original, replacement, **kwargs)
+
+        return remove_original
+
+    def test_a_redeploy_whose_successor_docker_cannot_read_is_undone(self, docker):
+        # As a successor that exited: no proof it is ready, so the copy before it comes back.
+        _deploy("m1")
+        old = docker.named("cashpilot-m1-p3")
+        with (
+            patch.object(proxy_tunnel, "_remove_original", self._unreadable_successor_of(old.id)),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            _deploy("m1")
+        assert docker.named("cashpilot-m1-p3") is old
+
+    def test_a_copy_move_whose_clone_docker_cannot_read_is_never_committed(self, docker):
+        # The mirror: a clone Docker cannot read never counts as started, so the original stays.
+        _deploy("honeygain")
+        _deploy("earnfm")
+        proxy_tunnel.stop("honeygain", 3)  # the cap's stop
+        old = docker.named("cashpilot-tunnel-p3")
+        _made_by_an_older_worker(old)
+        original = docker.named("cashpilot-honeygain-p3")
+        with (
+            patch.object(proxy_tunnel, "_remove_original", self._unreadable_successor_of(original.id)),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            proxy_tunnel.start("honeygain", 3, _socks(), None, unless_tripped=True)
+        assert original.id in docker.by_id
+        assert "original-removed" not in str(proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER))
+
+    def test_a_trip_of_a_legacy_tunnel_refuses_the_caps_start_with_sent_settings(self, docker):
+        # The cap held m2, still in its legacy tunnel. That tunnel trips while the
+        # start prepares the shared one, and the heartbeat cannot record it while
+        # the start holds the lock: the move into the shared tunnel must not run m2.
+        _deploy("m1")
+        legacy = _legacy_pair(docker, "m2", proxy=_socks())
+        proxy_tunnel.stop("m2", 3)  # the cap's stop
+        real = proxy_tunnel._ensure_tunnel
+
+        def ensure_tunnel(*args, **kwargs):
+            result = real(*args, **kwargs)
+            _tripped(legacy)  # its watchdog stops it meanwhile
+            return result
+
+        with (
+            patch.object(proxy_tunnel, "_ensure_tunnel", ensure_tunnel),
+            pytest.raises(proxy_tunnel.TunnelTripped),
+        ):
+            proxy_tunnel.start("m2", 3, _socks(), None, unless_tripped=True)
+        assert docker.named("cashpilot-m2-p3").status != "running"
+        assert proxy_tunnel._tunnel_id_of(docker.named("cashpilot-m2-p3")) == legacy.id
+
+    def test_control_the_caps_start_still_moves_a_legacy_copy_nothing_tripped(self, docker):
+        _deploy("m1")
+        _legacy_pair(docker, "m2", proxy=_socks())
+        proxy_tunnel.stop("m2", 3)  # the cap's stop
+        proxy_tunnel.start("m2", 3, _socks(), None, unless_tripped=True)
+        m2 = docker.named("cashpilot-m2-p3")
+        assert m2.status == "running"
+        assert proxy_tunnel._tunnel_id_of(m2) == docker.named(proxy_tunnel.shared_tunnel_name(3)).id
+
+    def test_a_younger_legacy_copy_gets_a_turn_while_an_older_one_keeps_failing(self, docker):
+        # m2 and m3 are legacy copies waiting on the same held shared tunnel.
+        # m2, the older, fails its own move every time: after the cooldown m3
+        # must be tried, not m2 again.
+        _deploy("m1")
+        shared = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        _made_by_an_older_worker(shared)
+        shared.attrs["Created"] = "2020-01-01T00:00:00Z"
+        proxy_tunnel.stop("m1", 3)  # every copy in the shared tunnel is held
+        for slug, created in (("m2", "2021-01-01T00:00:00Z"), ("m3", "2022-01-01T00:00:00Z")):
+            legacy = _legacy_pair(docker, slug, proxy=_socks())
+            _made_by_an_older_worker(legacy)
+            legacy.attrs["Created"] = created
+            docker.named(proxy_tunnel.earner_name(slug, 3)).stop()
+        tried = []
+
+        def migrate_proxy(client, pid, tunnels, **kwargs):
+            tried.append(str(tunnels[0].name))
+            if tunnels[0].name == proxy_tunnel.tunnel_name("m2", 3):
+                raise proxy_tunnel.ProxyTunnelError("m2 cannot move")
+            return True
+
+        with patch.object(proxy_tunnel, "_migrate_proxy", migrate_proxy):
+            proxy_tunnel._replace_restarting_tunnels()
+            assert shared.id in proxy_tunnel._replace_failed, "the shared tunnel keeps its cooldown"
+            for tid, (at, reason) in list(proxy_tunnel._replace_failed.items()):
+                proxy_tunnel._replace_failed[tid] = (at - proxy_tunnel.STAGED_STALE_SECONDS - 1, reason)
+            proxy_tunnel._replace_restarting_tunnels()
+        assert tried == [proxy_tunnel.tunnel_name("m2", 3), proxy_tunnel.tunnel_name("m3", 3)]
