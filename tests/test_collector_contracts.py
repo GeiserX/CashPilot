@@ -257,12 +257,13 @@ class TestCredentialSelfTest:
         assert out["outcome"] == "bad_credentials"
         assert "abc123secret" not in json.dumps(out), "the response leaked the provider's raw error"
 
-    def test_a_rejected_login_logs_a_redacted_warning(self, caplog):
+    def test_a_rejected_login_logs_a_safe_warning(self, caplog):
         with caplog.at_level(logging.INFO, logger="app.main"):
-            self._call("honeygain", collect=self._result(error="401 Unauthorized: token=abc123secret"))
+            self._call("honeygain", collect=self._result(error="401 Unauthorized for token abc123secret"))
         records = [r for r in caplog.records if "Credential test for honeygain failed" in r.getMessage()]
         assert len(records) == 1
         assert records[0].levelno == logging.WARNING
+        assert "bad_credentials" in records[0].getMessage()
         assert "abc123secret" not in records[0].getMessage()
 
     def test_the_collectors_own_auth_mark_is_believed(self):
@@ -296,6 +297,13 @@ class TestCredentialSelfTest:
         assert len(records) == 1
         assert records[0].levelno == logging.WARNING
         assert "abc123secret" not in records[0].getMessage()
+
+    def test_an_empty_exception_message_still_logs_its_type(self, caplog):
+        with caplog.at_level(logging.INFO, logger="app.main"):
+            self._call("honeygain", raises=RuntimeError(""))
+        records = [r for r in caplog.records if "Credential test for honeygain raised" in r.getMessage()]
+        assert len(records) == 1
+        assert "RuntimeError" in records[0].getMessage()
 
     def test_no_response_field_can_carry_a_secret(self):
         out = self._call("honeygain", collect=self._result(balance=1.0))
