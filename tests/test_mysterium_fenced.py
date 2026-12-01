@@ -1924,3 +1924,29 @@ class TestTheGuardNeverStartsAHalfWrittenRestore:
         ):
             orchestrator._require_startable(_node(status="exited"), "mysterium")
         assert caught.value.status_code == 503
+
+
+class TestAProxiedRedeployOverAnUnsettledAside:
+    def test_it_is_refused_before_the_running_copy_stops(self, markers):
+        # The proxy caller (retire_replaced) never takes a leftover aside for its
+        # own to remove: _move_aside refuses it. That must happen before the stop.
+        old = _running_old()
+        old.id = "old"
+        leftover = _running_old("cashpilot-mysterium" + orchestrator.REPLACED_SUFFIX, status="exited")
+        leftover.id = "leftover"
+        docker = _FakeDocker(old, leftover)
+        with pytest.raises(orchestrator.ContainerRuntimeError, match="still being settled") as refused:
+            _raw_deploy(client=docker.client, old=old, retire_replaced=lambda original, replacement: None)
+        assert refused.value.status_code == 409
+        old.stop.assert_not_called()
+        assert docker.get("cashpilot-mysterium") is old and not leftover.removed
+        docker.client.containers.create.assert_not_called()
+
+    def test_a_plain_redeploy_still_removes_the_leftover(self, markers):
+        old = _running_old()
+        old.id = "old"
+        leftover = _running_old("cashpilot-mysterium" + orchestrator.REPLACED_SUFFIX, status="exited")
+        leftover.id = "leftover"
+        docker = _FakeDocker(old, leftover)
+        _raw_deploy(client=docker.client, old=old)
+        assert leftover.removed and docker.get("cashpilot-mysterium") is docker.created

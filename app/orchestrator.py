@@ -1732,6 +1732,9 @@ def deploy_raw(
             )
         if problem := _aside_taken(client, old, name, slug):
             raise ContainerRuntimeError(problem)
+        if retire_replaced is not None and _leftover_aside(client, old, name) is not None:
+            # _move_aside would refuse it only after the running copy stopped.
+            raise _aside_not_free(name)
         if replaced_identity is not None:
             replaced_identity.update(_identity_entry(old, slug))
         volumes, kept = _keep_live_mounts(old, volumes, moved_mounts, keep_targets)
@@ -2150,15 +2153,29 @@ def _prepare_wallet(
 REPLACED_SUFFIX = "-replaced"
 
 
+def _leftover_aside(client: Any, old: Any, name: str) -> Any | None:
+    """The container other than ``old`` under the name ``old`` is moved aside to, or None."""
+    try:
+        leftover = client.containers.get(f"{name}{REPLACED_SUFFIX}")
+    except NotFound:
+        return None
+    if leftover is old or getattr(leftover, "id", None) == getattr(old, "id", None):
+        return None
+    return leftover
+
+
+def _aside_not_free(name: str) -> ContainerRuntimeError:
+    return ContainerRuntimeError(f"The previous replacement of {name} is still being settled.", 409)
+
+
 def _move_aside(client: Any, old: Any, name: str, slug: str, *, require_free: bool = False) -> Any | None:
     """Rename the stopped ``old`` aside. The proxy caller settles its own leftovers first."""
     aside = f"{name}{REPLACED_SUFFIX}"
-    with contextlib.suppress(NotFound):
-        # One left by a deploy that did not finish is older than ``old``.
-        leftover = client.containers.get(aside)
-        if leftover is not old and getattr(leftover, "id", None) != getattr(old, "id", None):
-            if require_free:
-                raise ContainerRuntimeError(f"The previous replacement of {name} is still being settled.", 409)
+    # One left by a deploy that did not finish is older than ``old``.
+    if (leftover := _leftover_aside(client, old, name)) is not None:
+        if require_free:
+            raise _aside_not_free(name)
+        with contextlib.suppress(NotFound):
             _remove_container(leftover, slug)
     # A rename Docker refuses raises: the old one keeps its name and is never
     # removed before its replacement runs.
@@ -2170,11 +2187,7 @@ def _move_aside(client: Any, old: Any, name: str, slug: str, *, require_free: bo
 def _aside_taken(client: Any, old: Any, name: str, slug: str) -> str | None:
     """Why the name ``old`` would be moved aside to belongs to another container, or None."""
     aside = f"{name}{REPLACED_SUFFIX}"
-    try:
-        leftover = client.containers.get(aside)
-    except NotFound:
-        return None
-    if leftover is old or getattr(leftover, "id", None) == getattr(old, "id", None):
+    if (leftover := _leftover_aside(client, old, name)) is None:
         return None
     labels = leftover.labels if isinstance(getattr(leftover, "labels", None), dict) else {}
     if labels.get(LABEL_SERVICE) == slug and _instance_of(leftover) == _instance_of(old):
