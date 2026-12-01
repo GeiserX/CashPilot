@@ -1536,19 +1536,32 @@ def _clone_into(
             raise ProxyTunnelError(t("err.proxy_tunnel.did_not_stop_not_moved", name=name))
         member.rename(aside)
     except Exception:
-        _remove_quietly(clone, 2, volumes=False)
-        _put_back(client, member, name, was_running)
+        _undo_clone(client, clone, member, name, was_running)
         raise
     try:
         clone.rename(name)
         _record_pair(MOVE_MARKER, *ids, phase="renamed")
         _started_or_raise(clone, tunnel, service or "")
     except Exception:
-        _remove_quietly(clone, 2, volumes=False)
-        _put_back(client, member, name, was_running)
+        _undo_clone(client, clone, member, name, was_running)
         raise
     _finish_copy_move(client, member, clone, ids)
     return clone
+
+
+def _undo_clone(client: Any, clone: Any, member: Any, name: str, was_running: bool) -> None:
+    """Remove the clone of a move that failed, then give ``member`` its name back.
+
+    A removal Docker refuses neither hides why the move failed nor skips the
+    put back. While the clone still holds the name, the put back's rename is
+    refused, and the original stays aside under the move record, which
+    recover_moves settles. Once the name is free, the original takes it back.
+    """
+    try:
+        _remove_quietly(clone, 2, volumes=False)
+    except Exception as exc:  # noqa: BLE001 - the move record keeps both IDs for recover_moves
+        logger.warning("Could not remove the clone of %s after its move failed: %s", name, redact(str(exc)))
+    _put_back(client, member, name, was_running)
 
 
 def _finish_copy_move(client: Any, original: Any, clone: Any, ids: tuple[str, str, str]) -> None:
