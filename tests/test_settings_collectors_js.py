@@ -65,6 +65,7 @@ function makeContainer() {
     return [];
   };
   box.querySelector = sel => box.details.find(d => `#${d.id}` === sel) || null;
+  box.addEventListener = () => {};
   return box;
 }
 const container = makeContainer();

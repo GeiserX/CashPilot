@@ -7911,13 +7911,19 @@ const CP = (() => {
     })
     : null;
 
+  const _collectorFallbackContainers = new WeakSet();
+
   function mountCollectorsGrids(container) {
     _collectorGridObserver?.disconnect();
+    if (!_collectorGridObserver && !_collectorFallbackContainers.has(container)) {
+      container.addEventListener('toggle', event => {
+        const grid = event.target.closest?.('.collectors-grid') || event.target.querySelector?.('.collectors-grid');
+        if (grid) layoutCollectorsGrid(grid);
+      }, true);
+      _collectorFallbackContainers.add(container);
+    }
     container.querySelectorAll('.collectors-grid').forEach(grid => {
       layoutCollectorsGrid(grid);
-      if (!_collectorGridObserver) {
-        grid.addEventListener('toggle', () => layoutCollectorsGrid(grid), true);
-      }
       Array.from(grid.children).forEach(card => _collectorGridObserver?.observe(card));
     });
   }
