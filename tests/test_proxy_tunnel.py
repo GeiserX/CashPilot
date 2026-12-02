@@ -2326,30 +2326,45 @@ def _removal_method(node):
     return None
 
 
+_FUNCTION_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)
+
+
 def _own_nodes(function):
     """The nodes of ``function`` outside the functions nested in it: each node once, in its innermost function."""
     stack = list(ast.iter_child_nodes(function))
     while stack:
         node = stack.pop()
         yield node
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if not isinstance(node, _FUNCTION_SCOPES):
             stack.extend(ast.iter_child_nodes(node))
+
+
+def _function_scopes(functions, prefix=""):
+    for function in functions:
+        name = prefix + (
+            f"<lambda at {function.lineno}:{function.col_offset}>"
+            if isinstance(function, ast.Lambda)
+            else function.name
+        )
+        yield name, function
+        nested = (node for node in _own_nodes(function) if isinstance(node, _FUNCTION_SCOPES))
+        yield from _function_scopes(nested, name + ".")
 
 
 def _direct_removal_sites(functions, calls, helper_args):
     """How many times each function removes a container directly, by (function, method, target)."""
     sites = Counter()
-    for function in functions:
+    for name, function in functions:
         for node in _own_nodes(function):
             if method := _removal_method(node):
-                sites[(function.name, *method)] += 1
+                sites[(name, *method)] += 1
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in helper_args:
                 call = calls.get(node)
                 index = helper_args[node.id]
                 target = "reference"
                 if call is not None:
                     target = ast.unparse(call.args[index] if index < len(call.args) else call)
-                sites[(function.name, node.id, target)] += 1
+                sites[(name, node.id, target)] += 1
     return sites
 
 
@@ -2404,14 +2419,33 @@ def test_the_readiness_audit_requires_the_unconditional_check(body, handler, exp
         # Two identical removals in one function are two sites.
         ("def f(c):\n    _remove_quietly(c)\n    _remove_quietly(c)\n", {("f", "_remove_quietly", "c"): 2}),
         # A nested callback's removal is its own, counted once, not its parent's too.
-        ("def f(c):\n    def g():\n        _remove_quietly(c)\n    return g\n", {("g", "_remove_quietly", "c"): 1}),
+        ("def f(c):\n    def g():\n        _remove_quietly(c)\n    return g\n", {("f.g", "_remove_quietly", "c"): 1}),
+        ("def f(c):\n    return lambda: _remove_quietly(c)\n", {("f.<lambda at 2:11>", "_remove_quietly", "c"): 1}),
     ],
 )
 def test_the_readiness_audit_counts_each_direct_removal_site_once(source, expected):
     tree = ast.parse(source)
-    functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
     calls = {node.func: node for node in ast.walk(tree) if isinstance(node, ast.Call)}
-    assert _direct_removal_sites(functions, calls, {"_remove_quietly": 0}) == Counter(expected)
+    assert _direct_removal_sites(_function_scopes(tree.body), calls, {"_remove_quietly": 0}) == Counter(expected)
+
+
+@pytest.mark.parametrize("callback", ["def nested():\n    {}", "lambda: {}"])
+def test_a_nested_removal_guard_does_not_count_for_its_parent(tmp_path, monkeypatch, callback):
+    tree = ast.parse(Path(proxy_tunnel.__file__).read_text())
+    function = next(node for node in tree.body if getattr(node, "name", None) == "_finish_copy_move")
+
+    class DeferGuard(ast.NodeTransformer):
+        def visit_Expr(self, node):
+            if isinstance(node.value, ast.Call) and ast.unparse(node.value.func) == "_remove_original":
+                return ast.parse(callback.format(ast.unparse(node.value))).body[0]
+            return self.generic_visit(node)
+
+    DeferGuard().visit(function)
+    mutated = tmp_path / "proxy_tunnel.py"
+    mutated.write_text(ast.unparse(tree))
+    monkeypatch.setattr(proxy_tunnel, "__file__", str(mutated))
+    with pytest.raises(AssertionError, match="_finish_copy_move"):
+        test_replacement_removals_use_the_readiness_guard()
 
 
 def test_replacement_removals_use_the_readiness_guard():
@@ -2419,14 +2453,14 @@ def test_replacement_removals_use_the_readiness_guard():
     source = path.read_text()
     tree = ast.parse(source)
     function_types = (ast.FunctionDef, ast.AsyncFunctionDef)
-    functions = [node for node in ast.walk(tree) if isinstance(node, function_types)]
     module_functions = {node.name: node for node in tree.body if isinstance(node, function_types)}
+    functions = list(_function_scopes(module_functions.values()))
     calls = {node.func: node for node in ast.walk(tree) if isinstance(node, ast.Call)}
     helper_args = {"_remove_quietly": 0, "_drop_if_empty": 1, "_remove_anonymous_volumes": 1}
     guarded = {
-        function.name
-        for function in functions
-        for node in ast.walk(function)
+        name
+        for name, function in functions
+        for node in _own_nodes(function)
         if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id == "_remove_original"
         if node in calls
     }
@@ -2480,7 +2514,7 @@ def test_replacement_removals_use_the_readiness_guard():
         if edges:
             indirect[name] = sorted(edges)
 
-    assert guarded >= {
+    required_guards = {
         "_finish_copy_move",
         "_ensure_tunnel",
         "_keep_aside",
@@ -2494,8 +2528,9 @@ def test_replacement_removals_use_the_readiness_guard():
         "_drop_empty_shared",
         "_migrate_into",
         "_replace_restarting",
-        "retire_replaced",
+        "_deploy.retire_replaced",
     }
+    assert not (missing_guards := required_guards - guarded), f"Missing replacement removal guard: {missing_guards}"
     # Each bypass discards a failed candidate, an unused resource, or a
     # container the owner explicitly removed. Add replacement paths above.
     assert bypasses == Counter(
