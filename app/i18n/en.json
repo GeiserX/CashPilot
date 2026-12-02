@@ -1712,6 +1712,7 @@
   "err.orchestrator.no_restore_did_not_finish": "No restore of {slug} that did not finish is on this box now, so nothing was removed. Open the service again to see what runs there.",
   "err.orchestrator.not_available_worker_running_container": "{image} is not available on this worker: {pull_error}. The running container was not touched.",
   "err.orchestrator.not_deployed_running_container_not": "{slug} was not deployed: {problem} The running container was not touched.",
+  "err.orchestrator.not_downgrading_mid_change": "Not updating to {image}: that version cannot finish the copy moves and tunnel changes this worker has half done ({names}). Wait until they finish, or retry the Start or deploy that began them, then update again.",
   "err.orchestrator.not_file_archive": "{path} is not a file in the archive",
   "err.orchestrator.not_newly_created_not_written": "{name} is {status}, not newly created, so it was not written to",
   "err.orchestrator.not_replaced_identity_could_not": "{name} was not replaced: its identity could not be read from the running node, so the new one could not be checked against it. The running container was not touched. Try again in a minute. If the node is broken, stop it from the dashboard first: a stopped node is replaced without the check.",

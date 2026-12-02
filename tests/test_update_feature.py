@@ -476,6 +476,85 @@ class TestSpawnSelfUpdate:
             orchestrator.spawn_self_update()
 
 
+class TestNoDowngradeMidChange:
+    """A worker from 3.4.0 or older cannot read the records of a half-done copy
+    move or tunnel promotion, so it cannot finish one: no update to it while one
+    is recorded (CashPilot-ygnb)."""
+
+    MOVE = "cashpilot-honeygain-p3@" + "a" * 64 + "@" + "b" * 64 + "@started-and-ready"
+    PROMOTION = "cashpilot-tunnel-p3@" + "c" * 64 + "@" + "d" * 64
+
+    @staticmethod
+    def _records(tmp_path, monkeypatch, moves=(), promotions=()):
+        from app import proxy_tunnel
+
+        for attr, records in (("MOVE_MARKER", moves), ("PROMOTION_MARKER", promotions)):
+            path = tmp_path / attr.lower()
+            if records:
+                path.write_text("".join(f"{r}\n" for r in records), encoding="utf-8")
+            monkeypatch.setattr(proxy_tunnel, attr, str(path))
+
+    @staticmethod
+    def _client(image):
+        client = _fake_docker(me=_fake_container(labels=_COMPOSE_LABELS))
+        cfg = {"name": "cashpilot", "services": {"cashpilot-worker": {"image": image}}}
+        _wire_runs(client, preflight=_preflight(cfg))
+        return client
+
+    @pytest.mark.parametrize("image", ["drumsergio/cashpilot-worker:3.4.0", "ghcr.io/geiserx/cashpilot-worker:v3.2.1"])
+    def test_a_downgrade_is_refused_while_a_copy_move_is_half_done(self, tmp_path, monkeypatch, image):
+        self._records(tmp_path, monkeypatch, moves=[self.MOVE])
+        client = self._client(image)
+        with (
+            patch.object(orchestrator, "_get_client", return_value=client),
+            pytest.raises(orchestrator.SelfUpdateUnavailable, match="cashpilot-honeygain-p3") as refused,
+        ):
+            orchestrator.spawn_self_update()
+        assert image in str(refused.value)
+        assert not _updater_started(client)
+
+    def test_a_downgrade_is_refused_while_a_tunnel_promotion_is_half_done(self, tmp_path, monkeypatch):
+        self._records(tmp_path, monkeypatch, promotions=[self.PROMOTION])
+        client = self._client("drumsergio/cashpilot-worker:3.3.0")
+        with (
+            patch.object(orchestrator, "_get_client", return_value=client),
+            pytest.raises(orchestrator.SelfUpdateUnavailable, match="cashpilot-tunnel-p3"),
+        ):
+            orchestrator.spawn_self_update()
+        assert not _updater_started(client)
+
+    def test_records_that_cannot_be_read_refuse_the_downgrade(self, tmp_path, monkeypatch):
+        self._records(tmp_path, monkeypatch)
+        from app import proxy_tunnel
+
+        (tmp_path / "unreadable").mkdir()
+        monkeypatch.setattr(proxy_tunnel, "MOVE_MARKER", str(tmp_path / "unreadable"))
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        with (
+            patch.object(orchestrator, "_get_client", return_value=client),
+            pytest.raises(orchestrator.SelfUpdateUnavailable),
+        ):
+            orchestrator.spawn_self_update()
+        assert not _updater_started(client)
+
+    @pytest.mark.parametrize(
+        ("image", "recorded"),
+        [
+            ("drumsergio/cashpilot-worker:3.5.0", True),  # it reads the records
+            ("drumsergio/cashpilot-worker:3.4.1", True),
+            ("drumsergio/cashpilot-worker:latest", True),  # never older than the records
+            ("drumsergio/cashpilot-worker@sha256:" + "e" * 64, True),
+            ("drumsergio/cashpilot-worker:3.4.0", False),  # nothing half done
+        ],
+    )
+    def test_control_other_updates_go_ahead(self, tmp_path, monkeypatch, image, recorded):
+        self._records(tmp_path, monkeypatch, moves=[self.MOVE] if recorded else ())
+        client = self._client(image)
+        with patch.object(orchestrator, "_get_client", return_value=client):
+            orchestrator.spawn_self_update()
+        assert _updater_started(client)
+
+
 class TestUpdaterImage:
     """The helper image has to be on the host before the preflight starts. Behind
     the socket proxy, a create naming a missing image gets the proxy's 404

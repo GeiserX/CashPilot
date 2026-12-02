@@ -6851,6 +6851,10 @@
     "text": "{slug} não foi implantado: {problem} O contêiner em execução não foi alterado.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "Atualização para {image} não realizada: essa versão não consegue terminar as mudanças de cópias e de túnel que este worker deixou pela metade ({names}). Espere que terminem, ou repita o início ou a implantação que as começou, e depois atualize de novo.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} não é um arquivo no pacote",
     "source": "91c6f5e6c0e7"

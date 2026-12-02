@@ -6851,6 +6851,10 @@
     "text": "{slug} 未部署：{problem} 正在运行的容器未受影响。",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "未更新到 {image}：该版本无法完成此工作节点进行到一半的副本迁移和隧道变更（{names}）。请等待它们完成，或重试启动它们的启动或部署操作，然后再次更新。",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} 不是归档中的文件",
     "source": "91c6f5e6c0e7"

@@ -6241,6 +6241,37 @@ def _check_proxy_binds(working_dir: str, extra_paths: list[str]) -> None:
         )
 
 
+#: The newest release whose worker cannot read the records of a half-done copy
+#: move or tunnel promotion (proxy_tunnel.half_done_changes). Every later
+#: release is cut from a main that has them.
+LAST_RELEASE_WITHOUT_CHANGE_RECORDS = "3.4.0"
+
+
+def _refuse_downgrade_mid_change(cfg: dict[str, Any], service: str) -> None:
+    """Refuse an update to a worker that cannot finish a recorded copy move or tunnel promotion.
+
+    Such a worker reads the records as something else: it refuses the move, or
+    deletes the staged tunnel of a promotion without giving the final name back.
+    A tag that is not a release (``latest``, a digest) is never older than this
+    worker's records, so only a release at or below the last one without them
+    is refused, and only while a record exists."""
+    image = str(((cfg.get("services") or {}).get(service) or {}).get("image") or "")
+    target = _split_image(image)[1]
+    if version.release_tuple(target) is None or version.is_newer(target, LAST_RELEASE_WITHOUT_CHANGE_RECORDS):
+        return
+    from app import proxy_tunnel  # here: proxy_tunnel imports this module
+
+    try:
+        pending = proxy_tunnel.half_done_changes()
+    except OSError:
+        # Unread is not none: the records may hold one.
+        pending = [os.path.basename(proxy_tunnel.MOVE_MARKER), os.path.basename(proxy_tunnel.PROMOTION_MARKER)]
+    if pending:
+        raise SelfUpdateUnavailable(
+            t("err.orchestrator.not_downgrading_mid_change", image=image, names=", ".join(pending))
+        )
+
+
 def spawn_self_update() -> dict[str, Any]:
     """Start the one-shot updater helper and return its identity.
 
@@ -6346,6 +6377,8 @@ def spawn_self_update() -> dict[str, Any]:
 
     _ensure_updater_image(client)
     cfg = _resolve_compose_config(client, working_dir, environment, services, {**project_mount, **env_mounts})
+    if my_service:
+        _refuse_downgrade_mid_change(cfg, my_service)
     if proxied():
         refused = _proxy_compose_refusals(cfg, services)
         if refused:

@@ -187,6 +187,15 @@ def _read_names(path: str) -> set[str]:
         raise OSError(t("err.proxy_tunnel.not_text", path=os.path.basename(path), reason=exc.reason)) from None
 
 
+def half_done_changes() -> list[str]:
+    """The copies and tunnels whose move or promotion is recorded as half done.
+
+    A worker from 3.4.0 or older cannot read these records, so it cannot finish
+    them (orchestrator.spawn_self_update refuses that downgrade). Raises OSError
+    when a record cannot be read."""
+    return sorted({record.split("@", 1)[0] for path in (MOVE_MARKER, PROMOTION_MARKER) for record in _read_names(path)})
+
+
 def _write_names(path: str, names: set[str]) -> None:
     """Replace the marker at ``path`` with ``names``, on disk before it returns. Raises OSError."""
     tmp = f"{path}.tmp"

@@ -6851,6 +6851,10 @@
     "text": "لم تُنشر {slug}: {problem} لم تُمسّ الحاوية العاملة.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "لن يتم التحديث إلى {image}: لا يستطيع ذلك الإصدار إكمال نقل النسخ وتغييرات النفق التي أنجزها هذا العامل جزئيًا ({names}). انتظر حتى تكتمل، أو أعد محاولة التشغيل أو النشر الذي بدأها، ثم حدّث مرة أخرى.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} ليس ملفًا في الأرشيف",
     "source": "91c6f5e6c0e7"

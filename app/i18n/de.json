@@ -6851,6 +6851,10 @@
     "text": "{slug} wurde nicht bereitgestellt: {problem} Der laufende Container wurde nicht angetastet.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "Keine Aktualisierung auf {image}: Diese Version kann die Kopie-Umzüge und Tunnel-Änderungen nicht abschließen, die dieser Worker halb erledigt hat ({names}). Warte, bis sie fertig sind, oder wiederhole den Start oder das Deployment, das sie begonnen hat, und aktualisiere dann erneut.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} ist keine Datei im Archiv",
     "source": "91c6f5e6c0e7"

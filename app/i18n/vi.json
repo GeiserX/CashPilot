@@ -6851,6 +6851,10 @@
     "text": "{slug} chưa được triển khai: {problem} Container đang chạy không bị động đến.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "Không cập nhật lên {image}: phiên bản đó không thể hoàn tất các lần chuyển bản sao và thay đổi tunnel mà worker này đang làm dở ({names}). Hãy chờ chúng hoàn tất, hoặc thử lại lần khởi động hoặc triển khai đã bắt đầu chúng, rồi cập nhật lại.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} không phải là một file trong kho lưu trữ",
     "source": "91c6f5e6c0e7"

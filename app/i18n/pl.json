@@ -6851,6 +6851,10 @@
     "text": "Nie wdrożono {slug}: {problem} Działającego kontenera nie ruszano.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "Aktualizacja do {image} wstrzymana: ta wersja nie dokończy przenoszenia kopii i zmian tunelu, które ten worker ma w połowie ({names}). Poczekaj, aż się zakończą, albo powtórz uruchomienie lub wdrożenie, które je rozpoczęło, a potem zaktualizuj ponownie.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} nie jest plikiem w archiwum",
     "source": "91c6f5e6c0e7"

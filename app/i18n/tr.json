@@ -6851,6 +6851,10 @@
     "text": "{slug} dağıtılmadı: {problem} Çalışan konteynere dokunulmadı.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "{image} sürümüne güncellenmiyor: bu sürüm, bu worker'ın yarıda kalmış kopya taşımalarını ve tünel değişikliklerini tamamlayamaz ({names}). Bitmelerini bekleyin veya onları başlatan başlatma ya da dağıtımı yeniden deneyin, sonra tekrar güncelleyin.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} arşivde bir dosya değil",
     "source": "91c6f5e6c0e7"
