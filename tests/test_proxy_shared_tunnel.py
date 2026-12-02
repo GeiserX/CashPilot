@@ -10316,6 +10316,16 @@ class TestPromotionRecoveryFollowups:
         assert _member_ids(docker, old) == ["cashpilot-m1-p3"]
         assert not proxy_tunnel._promotion_pending(final)
 
+    def test_a_successor_a_copy_already_moved_into_keeps_the_name(self, docker):
+        # The record can outlive a failed clear while copies move on: the name
+        # goes back only while the original still holds every copy.
+        final, old, successor = self._promoted_but_not_cleared(docker)
+        _place_in_staged(docker.named("cashpilot-m1-p3"), successor)
+        with patch.object(docker, "ready", lambda c: c is not successor):
+            assert proxy_tunnel._recover_tunnel_promotion(orchestrator._get_client(), 3, None, final)
+        assert docker.named(final) is successor
+        assert _member_ids(docker, successor) == ["cashpilot-m1-p3"]
+
     def test_control_a_ready_successor_keeps_the_name(self, docker):
         final, old, successor = self._promoted_but_not_cleared(docker)
         assert proxy_tunnel._recover_tunnel_promotion(orchestrator._get_client(), 3, None, final)

@@ -2218,10 +2218,16 @@ def _recover_tunnel_promotion(client: Any, proxy_id: int, slug: str | None, fina
         ):
             raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=final))
         staged = _get(client, staged_id) if current is None or current.id == old_id else None
-        if current is not None and current.id == staged_id and not _promoted_ready(client, current):
+        if (
+            current is not None
+            and current.id == staged_id
+            and not _members(client, current)
+            and not _promoted_ready(client, current)
+        ):
             # Both renames happened, the clear did not. The successor proved its
-            # exit before them, not since: one that lost it gives the name back
-            # to the original, which still holds every copy (they move after).
+            # exit before them, not since: one that lost it, while no copy has
+            # moved into it yet, gives the name back to the original. One that
+            # holds a copy keeps the name: its own restart recovers it.
             _undo_promotion(client, current, old_id, proxy_id, slug, final)
         elif (
             _is_tunnel_for(staged, proxy_id, slug)
