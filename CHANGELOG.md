@@ -10,6 +10,193 @@ Every release, grouped by what changed. Generated from commit history.
 Releases before `1.0.0` were recorded by hand and are kept verbatim in
 [docs/changelog-0.x-handwritten.md](docs/changelog-0.x-handwritten.md).
 
+## [3.4.0] - 2026-12-01
+
+### CI
+
+- Bump the github-actions group with 6 updates (#1040)
+- Sign every image and publish :MAJOR, so users can prove an image came from this repo
+- Ship the compose files as signed release assets, so an install can prove its file is untouched
+- Stop images with a fixable critical vulnerability before they reach a release
+- Narrow Scorecard permissions and correct action tag comments
+- Upload the report even when signing the published result fails
+- Say the top level is read-only, not empty
+- Make every workflow read-only at the top level and pin every action by commit
+
+### Documentation
+
+- Say a stale proxy policy also stops GPU deploys
+- Count Blockcast BEACON among the tracked self-managed nodes
+- List Kryptex Monero in the Kryptex Pool coins table
+- Bump zensical in /docs in the docs_toolchain group (#1039)
+- Describe the density penalty as onocoy computes it, and keep Compose options in the policy step
+- Count every station within 50 km, and name the worker-only file in the policy step
+- Set the Unraid worker's bind list too, not only restart it
+- Stop the old bound containers before checking the entries
+- Recreate the worker with the proxy and catch mounts through nested entries
+- Check the migration's last line, not only its exit status
+- Say which images are signed and from when
+- Name both Telegram variables in the Notifications section
+- Check replacement coverage before permanent delete in Koinly
+- Pair Koinly referral link with a plain link
+- Say income-generator's Watchtower holds the raw socket
+- State money4band's key location fairly, and drop the last read-only socket claims
+- Name every holder of the raw Docker socket, and stop calling a read-only mount a control
+- State the limits of the cookie, cleartext, update and fence controls
+- Put security first, with a threat model and a scorecard against four rivals
+- Document the earnings collection timeout
+- Say the CashPilot column tracks the live catalog
+- Generate the roadmap's counts and stop calling a shipped item planned
+- Let the generator own the CLAUDE.md counts and drop them from the portfolio blurb
+- Replace hand-typed service counts with the catalog's real numbers
+- Tell existing users to remove VPS deployments
+- Mark Traffmonetizer as needing a residential IP in the guide index
+
+### Features
+
+- Add Kryptex Pool (Monero), Blockcast BEACON and Swarm Bee, plus a Livepeer guide
+- Add a sensors category and onocoy, with opt-in serial device passthrough
+- Add cash-out guide links, payout_verified schema, and referral terms watch
+- Keep the Unraid worker off the raw Docker socket with a socket proxy template
+- Surface fixes and imports on one page
+- Add third-party image badge, secret-handoff confirmation, and proxy-risk flags
+- Let the household choose what interrupts them, and keep reminder actions on one line
+- Import income into Koinly in one step, without a paid tier for daily readings
+- Mark services whose payouts are not verified yet
+- Add provider sign-up onboarding step and IPv6 ULA/link-local isolation check
+- Add HTTPS IP quality classification and per-account device limit warnings
+- Add disclosure blocks for top 10 services and structured incidents schema
+- Add four Kryptex Pool GPU coins
+- Add trademark policy, catalog/guide quick-wins, and plain-link option
+- Count a rented machine's monthly rent in its net profit
+- Warn in the bell before a claim closes, and each year before the tax data starts to go
+- Add IdlePay, a bandwidth earner that pays a fixed rate per GB
+
+### Fixes
+
+- Disclose Blockcast's browser location request, and keep xDAI out of the Swarm stake
+- Let a Swarm Bee node withdraw to the operator's wallet
+- Refuse a station password that spans lines in the wrapper too
+- Take the station password on one line, and stop the policy step on an empty file
+- List each serial receiver in the proxy policy, and keep onocoy off gVisor
+- Pin the worker compose file the serial-receiver policy produced
+- Let the third-party image badge wrap on a phone
+- One receiver per service, a third-party image flag and a strict campaign date
+- Carry the serial-receiver proxy policy to the Unraid worker
+- Name each category checkbox by its visible label
+- Pass -W interactive only to an awk that takes it silently
+- Let the container start again after a restart
+- Keep the station password out of the container log and the receiver on one copy
+- Stream with the variables the image reads and keep the receiver on one copy
+- Treat the serial receiver the same on every path
+- Let serial receivers through the socket proxy, and map the recorded one
+- Let only the newest identities read note the check
+- Stop the Dashboard and Settings offering fixes that cannot work
+- Pin the socket proxy template to sockguard 2.4.10 too
+- Recreate every bound container on upgrade, and keep propagation when two spellings collide
+- Pin the worker compose file with the sockguard 2.4.10 proxy line
+- Keep every mount and env file readable under sockguard 2.4.10's exact binds
+- Move the socket proxy to sockguard 2.4.10, so a bind grant cannot reach other host paths
+- Let a slow Runtipi migration finish before the proxy gives up
+- Keep the status page responsive while Docker is slow
+- Keep one Policy folder everywhere, and carry 3.0.0's unfinished migration into the Runtipi volume
+- Require review before policy promotion
+- Describe migration access and pin CashPilot 3.2.1
+- Publish proxy policy only after generation succeeds
+- Give Unraid workers their own policy steps and flag a raw socket left beside the proxy
+- Require a real cosign signature and keep the alias on the published revision
+- Keep the SRBMiner label names and earnapp's alias repair, and verify a signed tag in SECURITY.md
+- Send the tax reminder to Payouts and keep cleared fields empty
+- Let the quiet-hours times wrap as two pairs on a 320 px phone
+- Close the gaps the second review found
+- Keep focus_target on stall entries the stall check rewrites
+- Read the bell again when a newer dashboard read beats it
+- Address review edge cases in alerts, env, and collectors
+- Preserve payload.collected check in collector bell
+- Check every compose file in SHA256SUMS, and never let a pre-release or a leading-zero tag count as a release
+- Address CI failures and review findings for third-party ack and proxy flags
+- Pin speedshare and remaining active/beta catalog images by sha256 digest
+- Say which services an offline worker leaves out of the table
+- Send every draft in Deploy all to the workers ticked when it was pressed
+- Keep the update card on the worker the owner picked
+- Catalog the summary's and-separator, fix Vietnamese diacritics
+- Word the disclosure panel in the page's language
+- Give the advice's service slot the same plural select
+- Word the fence move advice in the reader's language
+- Release quiet-hours-held reminders and recheck summary prefs
+- Include bell reminders in the reminders group and quiet hours
+- Keep unsaved settings edits and the next worker push
+- Say why a month is left out of the Koinly file
+- Tell users to delete re-exported months permanently in Koinly, so income is not skipped
+- Keep each earnings series' last older reading, so the purge cannot change an exported month
+- Keep Koinly accrual rows identical across exports, so a re-import never counts a month twice
+- Reject a null payout_unverified instead of dropping the marker
+- Word the tunnel power-cut warnings in the reader's language
+- Update 19 languages to the changed English, so none shows old text
+- Pull the fence helper's image when the socket proxy says it is missing
+- Rename shadowing lambda arg and use exact href match in test
+- Lazy-load app.ipgeo and document CASHPILOT_IP_REPUTATION_URL
+- Escape empty-state worker counts and align batch 8 empty-state check
+- Show lockout recovery alongside unreachable workers
+- Surface locked-out workers instead of showing them as unreachable
+- Restore catalog locale parity for flagship disclosures
+- Bound collection runs with a timeout and escalate repeated lock skips
+- Fail closed on an empty alias digest and pin the build helpers
+- Stop the Teneo alias step when a digest lookup fails, instead of comparing two empty strings
+- Enforce tariff preconditions on config writes
+- Guard tariff clears against stale tabs
+- Mark the stale-tab notice for English fallback
+- Keep stale tabs from hiding or misreporting saved tariffs
+- Preserve rent drafts and clear stale electricity tariffs
+- Save a rent whose draft changed only its currency, and refuse a malformed price instead of clearing it
+- Store each rent with its own currency, and keep an unread rented box out of the fleet net
+- Keep a partly priced rent out of the fleet total, and let no stale tab change the rent currency
+- Warn on a deadline's last safe day
+- Drop a poll that started before Done once the reload after it is out
+- Keep drawing the bell when the server answers slower than the poll
+- Never let a reminder hide a dead scheduler, and push the due day once
+- Stop reminding about a removed service, and keep Done from coming back
+- State IdlePay's referral activation condition
+- Say a home IP is preferred, not required, where a VPS also earns
+- Label a changed reply as a shape error
+- Say a home IP is preferred, not required, where a VPS also earns
+- Fail the reading when the balance estimate is missing
+- Warn that IdlePay is not verified yet before anyone adds it
+- Make Traffmonetizer's guide say it needs a residential IP, and stop offering more IPs it forbids
+- Stop calling Traffmonetizer VPS-friendly, since its terms allow only a residential IP
+- Keep the machine name out of PR bodies
+
+### Maintenance
+
+- Ruff format the tax-export overview test
+- Format the questions comprehension the way ruff format wants
+- Wrap the long Spanish assertion the way ruff format wants
+- Regenerate catalog i18n en.yml after Honeygain referral bonus change
+- Publish a Teneo Beacon CLI startup image that downloads and verifies Teneo's own release
+
+### Packaging
+
+- Bump debian from `99c0b25` to `e67eeea` in /images/anyone-protocol (#1036)
+- Bump debian from `89c1ea9` to `8aa5a7b` in /images/earnapp (#1037)
+- Bump astral-sh/uv from 0.13.9 to 0.13.10
+- Bump debian from `a72b443` to `8aa5a7b`
+
+### Testing
+
+- Read a link's whole fragment, so a suffixed anchor fails
+- Ignore comments inside fenced code when collecting headings
+- Expect the Runtipi migration to copy 3.0.0's state folder once
+- Keep the test host's own Docker socket out of the raw-socket check
+- Run main's update-card and Deploy all checks on the new page code
+- Treat a header hidden for screen readers as hidden, like .sr-only
+- Give the credential-save harness the Settings page helpers
+- Give the bell renderer harness the drawn-read counter
+- Give the loadSettings harness its env read counter
+- Describe the 04-06 to 04-05 window case as an arbitrary range
+- Give the page check the export's format field, so the Koinly note runs there too
+- Stub the identity ledger so the file passes alone
+- Count the transactional tariff writer in the timestamp guard
+
 ## [3.3.0] - 2026-11-29
 
 ### Documentation
