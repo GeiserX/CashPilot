@@ -7343,6 +7343,10 @@
     "text": "لم يقبل Docker ملفات الإعدادات",
     "source": "6d020b815ee8"
   },
+  "err.proxy_tunnel.downgrade_running": {
+    "text": "لم يتم تغيير {name}: يجري تحديث هذا العامل إلى إصدار أقدم لا يستطيع إكمال نقل نسخة أو تغيير نفق، لذلك لن يبدأ أي منها حتى ينتهي التحديث. حاول مرة أخرى بعد ذلك.",
+    "source": "45fead436049"
+  },
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "المتوقع معرّفات Docker كاملة لكل النسخ في موافقة التشغيل.",
     "source": "c4f6013376bb"

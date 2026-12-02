@@ -7343,6 +7343,10 @@
     "text": "Docker không nhận các file thiết lập",
     "source": "6d020b815ee8"
   },
+  "err.proxy_tunnel.downgrade_running": {
+    "text": "{name} không được thay đổi: worker này đang được cập nhật lên một phiên bản cũ hơn không thể hoàn tất việc chuyển bản sao hay thay đổi tunnel, nên không việc nào bắt đầu cho đến khi cập nhật xong. Hãy thử lại khi đó.",
+    "source": "45fead436049"
+  },
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "Cần ID Docker đầy đủ của tất cả bản sao trong phê duyệt Khởi động.",
     "source": "c4f6013376bb"

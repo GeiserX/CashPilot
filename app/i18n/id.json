@@ -7343,6 +7343,10 @@
     "text": "Docker tidak menerima file pengaturan",
     "source": "6d020b815ee8"
   },
+  "err.proxy_tunnel.downgrade_running": {
+    "text": "{name} tidak diubah: worker ini sedang diperbarui ke versi lama yang tidak dapat menyelesaikan pemindahan salinan atau perubahan tunnel, jadi tidak ada yang dimulai sampai pembaruan selesai. Coba lagi setelahnya.",
+    "source": "45fead436049"
+  },
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "Diharapkan ID Docker lengkap untuk semua salinan dalam persetujuan Mulai.",
     "source": "c4f6013376bb"

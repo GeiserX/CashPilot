@@ -7343,6 +7343,10 @@
     "text": "Docker non ha accettato i file delle impostazioni",
     "source": "6d020b815ee8"
   },
+  "err.proxy_tunnel.downgrade_running": {
+    "text": "{name} non è stato modificato: questo worker si sta aggiornando a una versione precedente che non può completare uno spostamento di copia o un cambio di tunnel, quindi nessuno inizia finché l'aggiornamento non è finito. Riprova dopo.",
+    "source": "45fead436049"
+  },
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "Nell'approvazione dell'avvio erano attesi gli ID Docker completi di tutte le copie.",
     "source": "c4f6013376bb"

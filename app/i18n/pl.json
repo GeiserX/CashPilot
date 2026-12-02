@@ -7343,6 +7343,10 @@
     "text": "Docker nie przyjął plików ustawień",
     "source": "6d020b815ee8"
   },
+  "err.proxy_tunnel.downgrade_running": {
+    "text": "{name} nie został zmieniony: ten worker jest aktualizowany do starszej wersji, która nie dokończy przenoszenia kopii ani zmiany tunelu, więc żadne nie zacznie się przed końcem aktualizacji. Spróbuj ponownie potem.",
+    "source": "45fead436049"
+  },
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "Oczekiwano pełnych identyfikatorów Docker wszystkich kopii w zatwierdzeniu uruchomienia.",
     "source": "c4f6013376bb"
