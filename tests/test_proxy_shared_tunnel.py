@@ -9785,6 +9785,21 @@ class TestHeartbeatRecoveryFollowups:
         waited.assert_called_once()
         assert earner.status == "running"
 
+    def test_control_a_rollback_start_with_no_answer_still_waits(self, docker):
+        # A failed redeploy's rollback (_put_old_back) goes on to restore or
+        # clean up tunnels after this start, so it still watches the copy run.
+        _deploy("honeygain")
+        earner = docker.named(NAME)
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        earner.stop()
+        with (
+            TestCodeRabbitRoundElevenFollowups._start_answer_lost(docker, starts=True),
+            patch.object(orchestrator, "_await_start", wraps=orchestrator._await_start) as waited,
+        ):
+            proxy_tunnel._start_when_ready(earner, tunnel, "honeygain", ready=True)
+        waited.assert_called_once()
+        assert earner.status == "running"
+
     def test_a_held_peer_with_no_saved_id_never_blocks_the_heartbeat_replacement(self, docker):
         # CashPilot-41av: the heartbeat moves only the copies that should run, so
         # a held one (left in the old tunnel) is not checked as a move target, and
