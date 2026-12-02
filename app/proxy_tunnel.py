@@ -525,6 +525,15 @@ class TunnelTripped(ProxyTunnelError):
     watchdog stopped it, and only the owner's Start may run it again."""
 
 
+class _StartUnanswered(Exception):  # noqa: N818 - not an error: a start still settling
+    """A heartbeat start Docker did not answer: ``settle()`` waits for it and then
+    reads the tunnel's run again (_start_in_ready_run), under the proxy's lock."""
+
+    def __init__(self, name: str, settle: Any) -> None:
+        super().__init__(f"Docker did not answer the start of {name}")
+        self.settle = settle
+
+
 def tunnel_image() -> str:
     """The pinned tunnel image this worker uses.
 
@@ -2608,10 +2617,10 @@ def _start_in_ready_run(
     once the run it is in is ready.
 
     ``wait`` False (the heartbeat's recovery, which holds _swap_lock for every
-    proxy) never waits for a start Docker did not answer: it raises, and the
-    next beat reads the copy, its hold and its tunnel's run again under the
-    proxy's lock. Docker runs one container's operations in turn, so an owner's
-    Stop after this start is never undone by it.
+    proxy) never waits for a start Docker did not answer here: it raises
+    _StartUnanswered, whose ``settle`` does that wait and the run check after
+    it. _recover runs it in the background while still holding the proxy's
+    lock, so no tunnel restarts before the start settles.
     """
     timeout = orchestrator._get_stop_timeout(slug)
     isolated = is_isolated(tunnel)
@@ -2633,23 +2642,8 @@ def _start_in_ready_run(
     if run is None or not gate_up() or (isolated and not _same_run(tunnel, run)):
         logger.warning("The tunnel of %s is not ready; not starting it", earner.name)
         return False
-    same = False
-    began = time.monotonic()
-    try:
-        try:
-            if restart:
-                earner.restart(timeout=timeout)
-            else:
-                earner.start()
-        except Exception as exc:
-            # No answer is not a refusal (orchestrator._outcome_unknown): Docker
-            # may have started it. Watched by its own ID until it runs, and kept
-            # only when the run read again below is still this ready one. A
-            # restart is not watched: it may be read running before its stop.
-            if restart or not wait or not orchestrator._outcome_unknown(exc):
-                raise
-            orchestrator._await_start(None, str(earner.name), earner, began, exc)
-    finally:
+
+    def check() -> bool:
         same = _same_run(tunnel, run)
         if same and isolated:
             same = gate_up() and _same_run(tunnel, run)
@@ -2659,7 +2653,37 @@ def _start_in_ready_run(
                 earner.name,
             )
             earner.stop(timeout=timeout)
-    return same
+        return same
+
+    began = time.monotonic()
+    try:
+        if restart:
+            earner.restart(timeout=timeout)
+        else:
+            earner.start()
+    except Exception as exc:
+        # No answer is not a refusal (orchestrator._outcome_unknown): Docker
+        # may have started it. Watched by its own ID until it runs, and kept
+        # only when the run read again after it is still this ready one. A
+        # restart is not watched: it may be read running before its stop.
+        if restart or not orchestrator._outcome_unknown(exc):
+            check()
+            raise
+
+        def settle(cause: BaseException = exc) -> bool:
+            try:
+                orchestrator._await_start(None, str(earner.name), earner, began, cause)
+            finally:
+                same = check()
+            return same
+
+        if not wait:
+            raise _StartUnanswered(str(earner.name), settle) from exc
+        return settle()
+    except BaseException:
+        check()
+        raise
+    return check()
 
 
 def _moving(client: Any, tunnel: Any, other: Any | None = None) -> list[str]:
@@ -4633,8 +4657,32 @@ def _recover(earner: Any, sidecar: Any, slug: str, proxy_id: str, *, ready: bool
     lock = _deploy_lock(int(proxy_id)) if str(proxy_id).isdigit() else None
     if lock is not None and not lock.acquire(blocking=False):
         return
+    handed = False
     try:
         _start_when_ready(earner, sidecar, slug, ready=ready, wait=False)
+    except _StartUnanswered as pending:
+        # Waited for in the background, so status() lets go of _swap_lock; the
+        # proxy's lock goes with it until the start settles, so no tunnel
+        # restarts meanwhile and a late start never joins a run nobody proved.
+        logger.warning("%s; settling it in the background", pending)
+        try:
+            threading.Thread(
+                target=_settle_start, args=(pending, lock), name=f"settle-{earner.name}", daemon=True
+            ).start()
+            handed = True
+        except RuntimeError:  # no thread to be had: settled here, as before
+            _settle_start(pending, None)
+    finally:
+        if lock is not None and not handed:
+            lock.release()
+
+
+def _settle_start(pending: _StartUnanswered, lock: threading.Lock | None) -> None:
+    """_recover's start Docker did not answer, settled with the proxy's lock it hands over."""
+    try:
+        pending.settle()
+    except Exception as exc:  # noqa: BLE001 - the next heartbeat reads the copy again
+        logger.warning("%s, and it did not settle: %s", pending, exc)
     finally:
         if lock is not None:
             lock.release()
@@ -4647,8 +4695,8 @@ def _start_when_ready(earner: Any, sidecar: Any, slug: str, *, ready: bool, wait
     deploy's earner is removed either way; nothing is started or restarted
     unless it is True, so the earner never enters a tunnel that could leak.
     ``wait`` False is only for the heartbeat (_recover), which holds
-    _swap_lock; a failed redeploy's rollback (_put_old_back) still waits for
-    a start Docker did not answer before it goes on (_start_in_ready_run).
+    _swap_lock: a start Docker did not answer raises _StartUnanswered for it
+    to settle. A failed redeploy's rollback (_put_old_back) waits for it here.
     """
     try:
         try:
@@ -4711,6 +4759,8 @@ def _start_when_ready(earner: Any, sidecar: Any, slug: str, *, ready: bool, wait
         if _start_in_ready_run(earner, sidecar, slug, restart=action == "restart", wait=wait):
             earner.reload()
             logger.info("Started %s inside its tunnel, which is ready", earner.name)
+    except _StartUnanswered:
+        raise  # _recover settles it
     except Exception as exc:  # noqa: BLE001 - the next heartbeat tries again
         logger.warning("Could not start %s inside its tunnel: %s", earner.name, exc)
 

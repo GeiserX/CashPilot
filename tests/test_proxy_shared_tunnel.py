@@ -9753,21 +9753,73 @@ class TestCodeRabbitRoundSixteenFollowups:
 class TestHeartbeatRecoveryFollowups:
     """Beads left by PR #977 on heartbeat recovery, readiness and promotion."""
 
+    @staticmethod
+    @contextlib.contextmanager
+    def _start_settling_in_the_background(docker, *, starts: bool):
+        """A heartbeat start Docker did not answer, whose settling waits until released."""
+        release = threading.Event()
+        waiters = []
+        real_await = orchestrator._await_start
+
+        def await_start(*args):
+            waiters.append(threading.current_thread())
+            assert release.wait(10)
+            return real_await(*args)
+
+        with (
+            TestCodeRabbitRoundElevenFollowups._start_answer_lost(docker, starts=starts),
+            patch.object(orchestrator, "_await_start", await_start),
+        ):
+            yield release, waiters
+            release.set()
+            for thread in waiters:
+                thread.join(10)
+
     def test_a_heartbeat_start_with_no_answer_never_waits_under_the_swap_lock(self, docker):
         # CashPilot-m485: status() holds _swap_lock for every proxy. A recovery
-        # start Docker did not answer is logged and tried again next beat, as
-        # before; waiting for it (up to 120 s) would stall every other proxy's report.
+        # start Docker did not answer settles in the background, so the other
+        # proxies' reports never wait for it (up to 120 s).
         _deploy("honeygain")
         earner = docker.named(NAME)
         earner.stop()  # a crash: not held, so the heartbeat starts it again
-        waited = MagicMock(side_effect=AssertionError("the heartbeat waited for the start"))
+        with self._start_settling_in_the_background(docker, starts=True) as (release, waiters):
+            proxy_tunnel.status(collect_stats=False)
+            assert len(waiters) == 1 and waiters[0] is not threading.current_thread()
+            assert not proxy_tunnel._swap_lock.locked()
+            # The proxy's lock stays taken until the start settles.
+            assert proxy_tunnel._deploy_lock(3).locked()
+            release.set()
+            waiters[0].join(10)
+            assert not proxy_tunnel._deploy_lock(3).locked()
+        assert earner.status == "running"
+
+    def test_a_heartbeat_start_that_lands_after_its_tunnel_restarted_is_stopped(self, docker):
+        # The start settles after status() returned: its tunnel's run is read
+        # again once it has, so a start that joined a new run nobody proved stops.
+        _deploy("honeygain")
+        earner = docker.named(NAME)
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        earner.stop()
+        with self._start_settling_in_the_background(docker, starts=True) as (release, waiters):
+            proxy_tunnel.status(collect_stats=False)
+            tunnel.attrs["State"]["StartedAt"] = "9999-01-01T00:00:00Z"  # restarted by hand meanwhile
+            release.set()
+            waiters[0].join(10)
+        assert earner.status == "exited"
+        assert not proxy_tunnel._deploy_lock(3).locked()
+
+    def test_a_heartbeat_start_that_never_came_frees_the_proxy_for_the_next_beat(self, docker):
+        _deploy("honeygain")
+        earner = docker.named(NAME)
+        earner.stop()
         with (
-            TestCodeRabbitRoundElevenFollowups._start_answer_lost(docker, starts=False),
-            patch.object(orchestrator, "_await_start", waited),
+            patch.object(orchestrator, "START_SETTLE_SECONDS", 0),
+            self._start_settling_in_the_background(docker, starts=False) as (release, waiters),
         ):
             proxy_tunnel.status(collect_stats=False)
-        waited.assert_not_called()
-        assert earner.status == "exited"
+            release.set()
+            waiters[0].join(10)
+        assert earner.status == "exited" and not proxy_tunnel._deploy_lock(3).locked()
         # The next beat, with Docker answering again, starts it.
         proxy_tunnel.status(collect_stats=False)
         assert earner.status == "running"
