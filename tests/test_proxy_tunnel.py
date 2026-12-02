@@ -2493,6 +2493,7 @@ def test_replacement_removals_use_the_readiness_guard():
         "_start",
         "_drop_empty_shared",
         "_migrate_into",
+        "_retire_stopped_legacy",
         "_replace_restarting",
         "retire_replaced",
     }
