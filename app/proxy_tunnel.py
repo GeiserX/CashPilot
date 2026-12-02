@@ -2469,7 +2469,12 @@ def _ready_run(tunnel: Any) -> str | None:
 
 
 def _successor_ready(
-    client: Any, original: Any, replacement: Any, replacing_tunnel: bool, move: tuple[str, str, str] | None
+    client: Any,
+    original: Any,
+    replacement: Any,
+    replacing_tunnel: bool,
+    move: tuple[str, str, str] | None,
+    recovery_source_id: str,
 ) -> Any:
     """Check that ``replacement`` runs in a ready tunnel, as _remove_original needs, and
     record a move as started. Whether ``original``, a tunnel, still holds copies."""
@@ -2489,6 +2494,9 @@ def _successor_ready(
     if move is not None:
         _record_pair(MOVE_MARKER, *move, phase="started-and-ready")
         _record_container(move[0], move[2])
+        # The source can trip during the writes. Then recheck the destination,
+        # since its run or gate can change while Docker answers about the source.
+        _check_move_source(client, recovery_source_id, move[0])
     # Read again after the records, right before the deletion: an isolated
     # tunnel's /run/ready outlives its gate, so its run alone is no way out.
     if not _same_run(tunnel, run) or not _gate_serves(client, tunnel):
@@ -2506,7 +2514,9 @@ def _successor_ready(
 
 
 def _check_move_source(client: Any, source_id: str, name: str) -> None:
-    if source_id and tripped(client, _get(client, source_id)):
+    source = _get(client, source_id) if source_id else None
+    if tripped(client, source) or (is_isolated(source) and _exited_tripped(_get(client, source_id))):
+        # The isolated inner can trip while Docker answers about its gate.
         raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}")
 
 
@@ -2521,7 +2531,7 @@ def _remove_original(
     """Discard a replaced container only while its successor runs in a ready tunnel."""
     replacing_tunnel = _is_tunnel(original)
     try:
-        remaining = _successor_ready(client, original, replacement, replacing_tunnel, move)
+        remaining = _successor_ready(client, original, replacement, replacing_tunnel, move, recovery_source_id)
     except (DockerException, requests.exceptions.RequestException) as exc:
         # A successor Docker cannot show never proved it is ready: the caller
         # undoes the change as for one that exited, and never commits it.
@@ -2533,8 +2543,6 @@ def _remove_original(
     if move is None:
         _remove_quietly(original, SIDECAR_STOP_SECONDS if replacing_tunnel else 2, volumes=replacing_tunnel)
     else:
-        # The source can trip while the move records are written.
-        _check_move_source(client, recovery_source_id, move[0])
         # The clone inherits the original's volumes, including its secrets.
         with contextlib.suppress(NotFound):
             original.remove(force=True, v=False)
@@ -4062,17 +4070,20 @@ def recover_moves(
     client = orchestrator._get_client()
     if listed is None:
         listed = client.containers.list(all=True, filters={"label": [f"{LABEL_MANAGED}=true", LABEL_PROXY]})
-    committing = set()
+    recorded_moves = set()
     with contextlib.suppress(OSError):
-        committing = {
+        # A rollback can restore the original's name before saving its ID,
+        # leaving the record as the only trace of the move.
+        recorded_moves = {
             marker.split("@", 1)[0]
             for marker in _read_names(MOVE_MARKER)
-            if marker.endswith(("@started-and-ready", "@original-removed"))
+            if marker.count("@") == 2
+            or marker.endswith(("@created", "@renamed", "@started-and-ready", "@original-removed"))
         }
     names = {
         str(c.name).removesuffix(MOVING_SUFFIX).removesuffix(STAGED_SUFFIX): _labels(c).get(LABEL_PROXY, "")
         for c in listed
-        if _is_earner(c) and (str(c.name).endswith((MOVING_SUFFIX, STAGED_SUFFIX)) or str(c.name) in committing)
+        if _is_earner(c) and (str(c.name).endswith((MOVING_SUFFIX, STAGED_SUFFIX)) or str(c.name) in recorded_moves)
     }
     done = []
     for name, pid in sorted(names.items()):
@@ -4116,8 +4127,18 @@ def _hold_move_for_trip(name: str, original: Any, clone: Any | None) -> None:
             continue
         try:
             half.reload()
-            if half.status in _LIVE:
-                half.stop(timeout=timeout)
+        except NotFound:
+            continue
+        except Exception as exc:  # noqa: BLE001 - a failed inspect should not prevent the stop
+            if error is None:
+                error = exc
+            else:
+                logger.warning("Could not read %s after a watchdog trip: %s", half.name, redact(str(exc)))
+        else:
+            if half.status not in _LIVE:
+                continue
+        try:
+            half.stop(timeout=timeout)
         except NotFound:
             continue
         except Exception as exc:  # noqa: BLE001 - still attempt to stop the other half
