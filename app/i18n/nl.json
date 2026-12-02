@@ -11147,6 +11147,34 @@
     "text": " (offline)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "Om te controleren wat er op Ethereum of Polygon binnenkwam, zet je CASHPILOT_ETHERSCAN_API_KEY op je eigen Etherscan-API-sleutel.",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "nog niets ontvangen",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "Er is tot nu toe niets op dit adres binnengekomen. Dat is normaal voordat een dienst je uitbetalingsdrempel bereikt, of bij een dienst die alleen uitbetaalt als je erom vraagt.",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "ontvangsten niet gecontroleerd",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "De on-chain-kolom laat ook zien of er ooit iets op elk adres is binnengekomen. Een laag saldo bewijst niets, want je kunt het geld hebben verplaatst, dus CashPilot leest de inkomende overboekingen. Het oordeelt niet of een dienst je een uitbetaling schuldig is.",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "overboekingen zijn binnengekomen",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "Er is iets op dit adres binnengekomen. Dit laat niet zien wie het stuurde of wat het waard is.",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "Niet uitgerold",
     "source": "1815ae76cdc7"

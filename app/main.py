@@ -79,6 +79,7 @@ from app import (
     notify_prefs,
     obligations,
     onchain,
+    payout_receipts,
     payout_registry,
     payouts,
     placement,
@@ -12884,6 +12885,23 @@ async def api_payout_balances(request: Request) -> dict[str, Any]:
         "checked": sum(row["chain"] in onchain.CHAINS for row in wanted),
         "unreadable": sum(r.get("state") in (onchain.UNREACHABLE, onchain.INVALID) for r in results),
     }
+
+
+@app.get("/api/payout-receipts")
+async def api_payout_receipts(request: Request) -> dict[str, Any]:
+    """Whether anything has ever ARRIVED at each payout address (CashPilot-l09j).
+
+    OWNER-ONLY, like the registry. A separate endpoint for the same reason as
+    /api/payout-balances: these are explorer reads that can be slow, so the
+    page fills them in after the table renders.
+
+    A fact about the address, never a judgement of the service: a low balance
+    is what withdrawing looks like, and whether a payout was due needs inputs
+    CashPilot does not record yet (app/payout_reconcile.py).
+    """
+    _require_owner(request)
+    registry = await payout_registry.registry(read_addresses=_read_payout_addresses)
+    return {"receipts": await payout_receipts.for_entries(registry["entries"])}
 
 
 @app.get("/api/update-status")

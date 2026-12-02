@@ -11147,6 +11147,34 @@
     "text": " (çevrimdışı)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "Ethereum veya Polygon'da neyin ulaştığını kontrol etmek için CASHPILOT_ETHERSCAN_API_KEY değişkenine kendi Etherscan API anahtarınızı girin.",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "henüz bir şey alınmadı",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "Bu adrese şimdiye kadar hiçbir şey ulaşmadı. Bir hizmet ödeme eşiğinize ulaşmadan önce veya yalnızca siz istediğinizde ödeme yapan bir hizmette bu normaldir.",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "gelenler kontrol edilmedi",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "On-chain sütunu, her adrese hiç bir şey ulaşıp ulaşmadığını da gösterir. Düşük bir bakiye hiçbir şey kanıtlamaz, çünkü parayı taşımış olabilirsiniz; bu yüzden CashPilot gelen transferleri okur. Bir hizmetin size ödeme borcu olup olmadığına karar vermez.",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "transferler ulaştı",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "Bu adrese bir şey ulaştı. Kimin gönderdiğini ve değerini göstermez.",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "Dağıtılmamış",
     "source": "1815ae76cdc7"

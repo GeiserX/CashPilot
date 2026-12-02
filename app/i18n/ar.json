@@ -11147,6 +11147,34 @@
     "text": " (غير متصل)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "للتحقق مما وصل على Ethereum أو Polygon، اضبط CASHPILOT_ETHERSCAN_API_KEY على مفتاح API الخاص بك من Etherscan.",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "لم يصل شيء بعد",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "لم يصل شيء إلى هذا العنوان حتى الآن. هذا طبيعي قبل أن تبلغ الخدمة حد الدفع الخاص بك، أو مع خدمة لا تدفع إلا عندما تطلب ذلك.",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "لم يتم التحقق من الواردات",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "يوضح عمود on-chain أيضًا ما إذا وصل أي شيء إلى كل عنوان من قبل. الرصيد المنخفض لا يثبت شيئًا، لأنك ربما نقلت الأموال، لذا يقرأ CashPilot التحويلات الواردة. ولا يحكم على ما إذا كانت الخدمة مدينة لك بدفعة.",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "وصلت تحويلات",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "وصل شيء إلى هذا العنوان. لا يوضح هذا من أرسله ولا قيمته.",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "غير منشورة",
     "source": "1815ae76cdc7"

@@ -41,6 +41,8 @@ _ONCHAIN_ADDRESS_RE = re.compile(
     r"|(/addresses/)kaspa(?::|%3a)([a-z0-9]{61,63})(?=/balance)",
     re.IGNORECASE,
 )
+# Etherscan takes the payout address as a query parameter (app/payout_receipts.py).
+_ETHERSCAN_ADDRESS_RE = re.compile(r"\bapi\.etherscan\.io/v2/api\?[^\s\"]*?\baddress=(0x[0-9a-f]{40})\b", re.IGNORECASE)
 # 2Miners puts the ETC payout address in the account stats path.
 _TWO_MINERS_ADDRESS_RE = re.compile(r"\betc\.2miners\.com/api/accounts/(0x[0-9a-f]{40})\b", re.IGNORECASE)
 # OCEAN puts the Bitcoin payout address in its stats paths (statsnap, user_hashrate...).
@@ -63,7 +65,7 @@ _TELEGRAM_TOKEN_RE = re.compile(r"(?<!\d)\d{6,12}:[A-Za-z0-9_-]{30,}")
 _USERINFO_RE = re.compile(r"(\b[a-z][a-z0-9+.-]*://)[^/?#\s@\"]+@", re.IGNORECASE)
 
 # Values that are secret whatever they look like.
-_SECRET_ENV = ("CASHPILOT_TELEGRAM_BOT_TOKEN",)
+_SECRET_ENV = ("CASHPILOT_TELEGRAM_BOT_TOKEN", "CASHPILOT_ETHERSCAN_API_KEY")
 # URLs whose path and query are the secret (a webhook token, an ntfy topic).
 _SECRET_URL_ENV = ("CASHPILOT_NTFY_URL", "CASHPILOT_WEBHOOK_URL")
 # On-chain endpoint overrides (app/onchain.py, one per chain). A private node or
@@ -124,6 +126,8 @@ def redact(text: str) -> str:
         text = re.sub(rf"(?:kaspa(?::|%3a))?{re.escape(address)}", _REDACTED, text, flags=re.IGNORECASE)
     text = _AXEOS_REQUEST_RE.sub(rf'\1{_REDACTED}\2"', text)
     # HTTPX logs the reason phrase on the same line. It can repeat the address.
+    for address in _ETHERSCAN_ADDRESS_RE.findall(text):
+        text = re.sub(address, _REDACTED, text, flags=re.IGNORECASE)
     for address in _TWO_MINERS_ADDRESS_RE.findall(text):
         text = re.sub(address, _REDACTED, text, flags=re.IGNORECASE)
     for _, address in _UNMINEABLE_ADDRESS_RE.findall(text):

@@ -23,10 +23,23 @@ Those are different claims and only the second can support a finding. This is
 the same three-valued rule the rest of the codebase runs on -- absent is not
 zero, and it is not true either -- applied to receipts rather than to money.
 
-Reconciliation needs a real explorer API (incoming transfer history), which
-needs a key the user supplies themselves; keyless public JSON-RPC cannot answer
-it. Until then `receipts` is None everywhere and this reports NO_KEY, which is
-an honest "not checked", not a clean bill of health.
+Receipts come from ``app/payout_receipts.py``. Bitcoin is read without a key;
+Ethereum and Polygon need an Etherscan key the user supplies themselves,
+because keyless public JSON-RPC cannot list transfers. Without one,
+``receipts`` is None and this reports NO_KEY, an honest "not checked".
+
+Silence at an address means something only when a payout was DUE, and that
+needs ``PayoutTerms``: the service pays by itself, the payee's own threshold is
+known in the unit of the recorded balance, and that balance held at or above it
+for MIN_SPAN_DAYS. Without terms there is no finding.
+
+NOTHING PASSES TERMS YET, on purpose. An adversarial review found that the
+inputs CashPilot records today cannot support them: a pool's catalog minimum is
+only the lowest threshold a user may pick, a recorded series is not bound to
+the payout address it is compared against (the address can change), the daily
+upsert keeps one reading per day and loses a dip below the threshold, and one
+account can sum several nodes. Each is fixable, and each must be fixed before
+anything calls ``reconcile`` with terms.
 """
 
 from __future__ import annotations
@@ -54,6 +67,23 @@ NO_EARNINGS_CLAIMED = "no_earnings_claimed"
 RECEIPTS_SEEN = "receipts_seen"
 """Money has arrived at the address. The service is paying."""
 
+NOT_CHECKED = "not_checked"
+"""Receipts could not be read for another reason: the explorer failed, or no
+explorer can answer for this chain. Not a finding."""
+
+TERMS_UNKNOWN = "terms_unknown"
+"""We cannot tell whether a payout was due: the catalog states no minimum, the
+minimum is in another unit than the recorded balance, or the balance is the sum
+of several payees. Not a finding."""
+
+PAID_ON_REQUEST = "paid_on_request"
+"""The service pays only when the user asks, so an address that has received
+nothing says nothing about the service. Not a finding."""
+
+BELOW_MINIMUM = "below_minimum"
+"""The recorded balance has not stayed at or above the payout minimum for long
+enough, so no payout is due yet. Not a finding."""
+
 NOTHING_EVER_ARRIVED = "nothing_ever_arrived"
 """THE ONLY FINDING. Earnings rose over a sustained window and the address has
 received nothing, ever. Never emitted from a balance, and never from a
@@ -71,10 +101,27 @@ MIN_SPAN_DAYS = 7
 
 @dataclass(frozen=True)
 class Observation:
-    """One recorded earnings reading: a cumulative balance at a point in time."""
+    """One recorded earnings reading: a balance at a point in time, in ``currency``."""
 
     day: str
     amount: Decimal
+    currency: str | None = None
+
+
+@dataclass(frozen=True)
+class PayoutTerms:
+    """What the catalog says about when a service pays.
+
+    ``automatic`` is ``cashout.method == "auto"``. ``minimum`` is
+    ``cashout.min_amount`` in ``currency``; None means the catalog does not say.
+    ``single_payee`` is False when the recorded balance adds up several payees
+    (one per node), so no single payee is shown to have reached the minimum.
+    """
+
+    automatic: bool
+    minimum: Decimal | None
+    currency: str | None
+    single_payee: bool = True
 
 
 def _rose_over_window(observations: list[Observation]) -> bool:
@@ -107,11 +154,26 @@ def _span_days(observations: list[Observation]) -> int:
     return (last - first).days
 
 
+def _held_at_or_above(observations: list[Observation], minimum: Decimal) -> list[Observation]:
+    """The latest unbroken run of observations at or above ``minimum``.
+
+    A reading below the minimum ends the run: the balance dropped (a payout to
+    some other address, or a reset), or it never got there. Either way the time
+    before it says nothing about whether a payout is overdue now.
+    """
+    run: list[Observation] = []
+    for o in sorted(observations, key=lambda o: o.day):
+        run = [*run, o] if o.amount >= minimum else []
+    return run
+
+
 def reconcile(
     *,
     address: str | None,
     observations: list[Observation] | None,
     receipts: list[dict[str, Any]] | None,
+    terms: PayoutTerms | None = None,
+    unchecked: str | None = None,
 ) -> dict[str, Any]:
     """Return a verdict about whether a service has ever actually paid.
 
@@ -120,6 +182,10 @@ def reconcile(
     * ``None``  -- not checked (no key, lookup failed, chain unsupported).
     * ``[]``    -- checked, and nothing has ever arrived.
     * non-empty -- money has arrived.
+
+    ``unchecked`` says why ``receipts`` is None: ``"no_key"`` (the default)
+    or any other reason, which reports NOT_CHECKED. ``terms`` is what the
+    catalog says about when the service pays; without it there is no finding.
 
     A balance is deliberately not a parameter. There is no way to pass one in,
     which is the point: the wrong inference cannot be expressed through this
@@ -132,6 +198,8 @@ def reconcile(
     # the single most damaging confusion available here, because it turns our
     # own missing key into an accusation against the service.
     if receipts is None:
+        if unchecked not in (None, "no_key"):
+            return _verdict(NOT_CHECKED, f"Not checked: {unchecked}.")
         return _verdict(
             NO_KEY,
             "Not checked. Reading incoming transfers needs an explorer API key, "
@@ -139,12 +207,19 @@ def reconcile(
         )
 
     if receipts:
-        return _verdict(
-            RECEIPTS_SEEN,
-            f"{len(receipts)} incoming transfer(s) recorded at this address.",
-        )
+        # Says only that something arrived, not who sent it: the address may
+        # also receive money from elsewhere.
+        return _verdict(RECEIPTS_SEEN, "Incoming transfers have reached this address.")
 
     # From here on, receipts is a CONFIRMED empty list.
+    if terms is None:
+        return _verdict(TERMS_UNKNOWN, "The catalog does not say when this service pays.")
+    if not terms.automatic:
+        return _verdict(
+            PAID_ON_REQUEST,
+            "This service pays only when you ask, so an address that has received nothing says nothing about it.",
+        )
+
     obs = observations or []
     if len(obs) < MIN_OBSERVATIONS:
         return _verdict(
@@ -167,9 +242,30 @@ def reconcile(
             f"than {MIN_SPAN_DAYS} days before silence is meaningful.",
         )
 
+    # Whether a payout was ever due. Comparing a balance in MYST against a
+    # minimum in USD, or a sum of several nodes against a per-node minimum,
+    # would manufacture a debt nobody owes.
+    if (
+        terms.minimum is None
+        or not terms.single_payee
+        or not terms.currency
+        or any((o.currency or "").upper() != terms.currency.upper() for o in obs)
+    ):
+        return _verdict(TERMS_UNKNOWN, "We cannot tell whether the balance reached the payout minimum.")
+
+    held = _held_at_or_above(obs, terms.minimum)
+    held_days = _span_days(held)
+    if held_days < MIN_SPAN_DAYS:
+        return _verdict(
+            BELOW_MINIMUM,
+            f"The balance has not stayed at or above the payout minimum ({terms.minimum} {terms.currency}) "
+            f"for at least {MIN_SPAN_DAYS} days, so no payout is due yet.",
+        )
+
     return _verdict(
         NOTHING_EVER_ARRIVED,
-        f"Recorded earnings rose over {span} days, but nothing has ever arrived at this payout address.",
+        f"The balance stayed at or above the payout minimum for {held_days} days, "
+        "but nothing has ever arrived at this payout address.",
     )
 
 

@@ -11147,6 +11147,34 @@
     "text": " (ngoại tuyến)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "Để kiểm tra những gì đã đến trên Ethereum hoặc Polygon, hãy đặt CASHPILOT_ETHERSCAN_API_KEY bằng khóa API Etherscan của riêng bạn.",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "chưa nhận được gì",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "Đến nay chưa có gì đến địa chỉ này. Điều đó là bình thường trước khi dịch vụ đạt ngưỡng thanh toán của bạn, hoặc với dịch vụ chỉ trả khi bạn yêu cầu.",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "chưa kiểm tra tiền nhận",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "Cột on-chain cũng cho biết đã từng có gì đến mỗi địa chỉ hay chưa. Số dư thấp không chứng minh điều gì, vì bạn có thể đã chuyển tiền đi, nên CashPilot đọc các giao dịch chuyển đến. CashPilot không đánh giá một dịch vụ có nợ bạn khoản thanh toán hay không.",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "đã có giao dịch chuyển đến",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "Đã có thứ gì đó đến địa chỉ này. Điều này không cho biết ai đã gửi hay nó trị giá bao nhiêu.",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "Chưa triển khai",
     "source": "1815ae76cdc7"

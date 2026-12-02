@@ -8,6 +8,7 @@
 <p class="page-lede">
   {{ t('payouts.lede_html') }}
 </p>
+<p class="page-lede">{{ t('payouts.rcpt.note') }}</p>
 
 <div class="stats-grid">
   <div class="stat-card">
@@ -248,6 +249,27 @@
          + (result.private ? t('payouts.bal.private') : '&mdash;') + '</span>';
   }
 
+  // Whether anything has ever ARRIVED at the address (CashPilot-l09j). A fact
+  // about the address, never a judgement of the service: a low balance is what
+  // withdrawing looks like, and "nothing yet" may simply mean nothing is due.
+  // Shown only beside the address the answer is about.
+  //
+  // Pure, string-returning, no DOM — so the harness can run it.
+  function receiptLine(v, address) {
+    if (!v || !address || v.address !== address) return '';
+    var text, tip, cls = 'payout-receipt';
+    if (v.state === 'known' && v.arrived === true) {
+      text = t('payouts.rcpt.seen'); tip = t('payouts.rcpt.seen_tip');
+    } else if (v.state === 'known' && v.arrived === false) {
+      text = t('payouts.rcpt.none_yet'); tip = t('payouts.rcpt.none_yet_tip');
+    } else if (v.state === 'no_key') {
+      text = t('payouts.rcpt.not_checked'); tip = t('payouts.rcpt.no_key_tip'); cls += ' payout-unchecked';
+    } else {
+      text = t('payouts.rcpt.not_checked'); tip = v.detail || ''; cls += ' payout-unchecked';
+    }
+    return '<div class="' + cls + '" title="' + esc(tip) + '">' + esc(text) + '</div>';
+  }
+
   // What this service would lose, in the catalog's own words.
   //
   // Deliberately NOT a generic "this volume is important" line: the catalog
@@ -364,8 +386,8 @@
       + '<td class="p-model"><span class="badge badge-category">' + esc(Object.prototype.hasOwnProperty.call(MODEL_LABELS, entry.model) ? MODEL_LABELS[entry.model] : (entry.model || t('payouts.model.unknown'))) + '</span></td>'
       + '<td class="p-chain">' + chain + '</td>'
       + '<td class="p-addr">' + payoutAddressCell(entry) + '</td>'
-      + '<td class="p-bal payout-balance-cell" data-slug="' + esc(entry.slug) + '">'
-      + balanceCell(_balances[entry.slug]) + '</td>'
+      + '<td class="p-bal payout-balance-cell" data-slug="' + esc(entry.slug) + '" data-address="' + esc(entry.address || '') + '">'
+      + balanceCell(_balances[entry.slug]) + receiptLine(_receipts[entry.slug], entry.address) + '</td>'
       + '</tr>';
   }
 
@@ -383,6 +405,7 @@
 
   var _entries = [];
   var _balances = {};
+  var _receipts = {};
   // Whether the "Not deployed" fold was open before a filter opened it, so
   // clearing the filter puts the page back the way the user left it.
   var _restOpenBeforeFilter = null;
@@ -443,6 +466,7 @@
 
       applyFilter();
       loadBalances();
+      loadReceipts();
     } catch (err) {
       // Say the registry could not be read. Never render an empty table, which
       // would look like "no services pay you anything".
@@ -555,9 +579,26 @@
       // failure this column is built to avoid.
       return;
     }
+    fillBalanceCells();
+  }
+
+  function fillBalanceCells() {
     document.querySelectorAll('.payout-balance-cell').forEach(function (cell) {
-      cell.innerHTML = balanceCell(_balances[cell.dataset.slug]);
+      cell.innerHTML = balanceCell(_balances[cell.dataset.slug])
+        + receiptLine(_receipts[cell.dataset.slug], cell.dataset.address);
     });
+  }
+
+  // Separate from the balances: an explorer that is slow to list transfers
+  // must not hold up the balances, nor the other way round.
+  async function loadReceipts() {
+    try {
+      var data = await CP.api('/api/payout-receipts');
+      _receipts = data.receipts || {};
+    } catch (err) {
+      return;
+    }
+    fillBalanceCells();
   }
 
   async function loadIncomeCurrencies(select) {

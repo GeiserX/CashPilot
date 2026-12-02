@@ -11147,6 +11147,34 @@
     "text": " (offline)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "Para masuri ang dumating sa Ethereum o Polygon, itakda ang CASHPILOT_ETHERSCAN_API_KEY sa sarili mong Etherscan API key.",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "wala pang natatanggap",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "Wala pang dumarating sa address na ito. Normal iyan bago umabot ang isang serbisyo sa iyong payout threshold, o sa serbisyong nagbabayad lang kapag hiniling mo.",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "hindi pa nasusuri kung may natanggap",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "Ipinapakita rin ng on-chain na column kung may dumating na ba kahit kailan sa bawat address. Walang pinapatunayan ang mababang balanse, dahil baka nailipat mo na ang pera, kaya binabasa ng CashPilot ang mga papasok na transfer. Hindi nito hinuhusgahan kung may utang na payout sa iyo ang isang serbisyo.",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "may dumating na mga transfer",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "May dumating sa address na ito. Hindi nito ipinapakita kung sino ang nagpadala o kung magkano ang halaga nito.",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "Hindi naka-deploy",
     "source": "1815ae76cdc7"

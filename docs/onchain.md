@@ -23,6 +23,32 @@ still holds for you. An OCEAN payout over Lightning does not appear in the
 on-chain balance. The balance also cannot tell you which transfers came from
 your pool.
 
+## What arrived at the address
+
+Under the balance, each row also says whether anything has ever arrived at the
+address. A low balance proves nothing: it is what moving your money looks like.
+So CashPilot reads incoming transfers instead. This describes the address. It
+does not judge whether a service owes you a payout.
+
+| What you see | What it means |
+|---|---|
+| Transfers have arrived | At least one transfer of value reached the address. It does not show who sent it or what it is worth. |
+| Nothing received yet | The explorer listed the address's whole history and nothing ever came in. That is normal before a service reaches your payout threshold, or for a service that pays only when you ask. |
+| Receipts not checked | The explorer failed, the history is longer than one page, a payment is still unconfirmed, or no explorer can answer for this chain. Hover to see why. |
+
+Bitcoin answers without a key. Ethereum and Polygon need your own
+[Etherscan API key](https://etherscan.io/apis) in `CASHPILOT_ETHERSCAN_API_KEY`,
+because public RPC nodes cannot list transfers. CashPilot ships no shared key.
+Etherscan then sees which addresses you check, linked to your account.
+
+Kaspa shows only "Transfers have arrived", when the address holds a balance:
+its public explorer cannot be trusted to list an address's full history.
+Solana stays unchecked: a token payout lands in a separate token account that
+the address's own history does not list.
+
+An empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns off this check for that chain
+too.
+
 ## Choose where the lookup goes
 
 Each lookup shares your public payout address and the UI server's IP with the

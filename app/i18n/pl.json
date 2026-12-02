@@ -11147,6 +11147,34 @@
     "text": " (offline)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "Aby sprawdzić, co dotarło na Ethereum lub Polygon, ustaw CASHPILOT_ETHERSCAN_API_KEY na swój własny klucz API Etherscan.",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "jeszcze nic nie dotarło",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "Na ten adres jak dotąd nic nie dotarło. To normalne, zanim usługa osiągnie twój próg wypłaty, albo w usłudze, która wypłaca tylko na żądanie.",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "wpływy niesprawdzone",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "Kolumna on-chain pokazuje też, czy cokolwiek kiedykolwiek dotarło na każdy adres. Niskie saldo niczego nie dowodzi, bo mogłeś przenieść pieniądze, więc CashPilot odczytuje przelewy przychodzące. Nie ocenia, czy usługa jest ci winna wypłatę.",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "przelewy dotarły",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "Coś dotarło na ten adres. Nie pokazuje to, kto to wysłał ani ile to jest warte.",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "Niewdrożone",
     "source": "1815ae76cdc7"
