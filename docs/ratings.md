@@ -87,6 +87,7 @@ What a cited con or pro may rest on:
 | <a href="#golem">Golem Network</a> | D | 7 of 20 | 6 | <span class="ratings-con" title="CashPilot does not run Golem: you install the provider agent yourself, so CashPilot cannot deploy or update it for you. Golem documents running the provider in its own Docker image.">CashPilot does not run Golem: you install the provider agent yourself, so CashPilot cannot deploy or update it for you. Golem documents running the provider in its own Docker image.</span> | 2026-11-04 |
 | <a href="#kryptex-xmr">Kryptex Pool (Monero)</a> | D | 7 of 20 | 5 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-30 |
 | <a href="#kryptex-quai">Kryptex Pool (Quai)</a> | D | 7 of 20 | 5 | <span class="ratings-con" title="Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.">Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.</span> | 2026-11-29 |
+| <a href="#noderr">Noderr Micronodes</a> | D | 7 of 20 | 3 | <span class="ratings-con" title="Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.">Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.</span> | 2026-12-02 |
 | <a href="#urnetwork">URnetwork</a> | D | 7 of 20 | 4 | <span class="ratings-con" title="Unclaimed epochs expire, and the old USDC payouts were cancelled for networks with no wallet linked within 30 days.">Unclaimed epochs expire, and the old USDC payouts were cancelled for networks with no wallet linked within 30 days.</span> | 2026-11-04 |
 | <a href="#anyone-protocol">Anyone Protocol</a> | F | 6 of 20 | 5 | <span class="ratings-con" title="A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.">A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward claim is signed in your wallet.</span> | 2026-11-04 |
 | <a href="#bytelixir">Bytelixir</a> | F | 6 of 20 | 6 | <span class="ratings-con" title="Crypto only, and the minimum depends on the coin, from $5 for USDT to $250 for Bitcoin.">Crypto only, and the minimum depends on the coin, from $5 for USDT to $250 for Bitcoin.</span> | 2026-11-04 |
@@ -96,7 +97,6 @@ What a cited con or pro may rest on:
 | <a href="#kryptex-quantus">Kryptex Pool (Quantus)</a> | F | 6 of 20 | 6 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-28 |
 | <a href="#kryptex-ravencoin">Kryptex Pool (Ravencoin)</a> | F | 6 of 20 | 5 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-29 |
 | <a href="#kryptex-xelis">Kryptex Pool (Xelis)</a> | F | 6 of 20 | 5 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-29 |
-| <a href="#noderr">Noderr Micronodes</a> | F | 6 of 20 | 4 | <span class="ratings-con" title="Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.">Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.</span> | 2026-12-02 |
 | <a href="#proxybase-xyz">ProxyBase Markets</a> | F | 6 of 20 | 6 | <span class="ratings-con" title="Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.">Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.</span> | 2026-11-04 |
 | <a href="#repocket">Repocket</a> | F | 6 of 20 | 2 | <span class="ratings-con" title="Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.">Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.</span> | 2026-11-04 |
 | <a href="#bitping">Bitping</a> | F | 5 of 20 | 7 | <span class="ratings-con" title="Withdrawals are paid in Solana (SOL), to an address you type into each request.">Withdrawals are paid in Solana (SOL), to an address you type into each request.</span> | 2026-11-04 |
@@ -651,6 +651,38 @@ What a cited con or pro may rest on:
 - SRBMiner-Multi uses a published TLS endpoint to submit Quai shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
 - You can mine Quai on Kryptex Pool with a public address and no account. [Source](https://pool.kryptex.com/en/quai-kawpow), checked 2026-11-29.
 
+<a id="noderr"></a>
+
+### Noderr Micronodes
+
+**Grade D**, 7 of 20 points, 3 of 10 criteria unchecked, reviewed 2026-12-02. Setup guide: [Noderr Micronodes](guides/noderr.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet. |
+| Payout terms | Fair | Crypto only (NODR on Base), sent to the node wallet in weekly batches; no minimum published |
+| Account safety | Unknown | There is no account in the usual sense; the identity is a wallet. |
+| Fit with how CashPilot runs it | Fair | Own app or extension, CashPilot cannot deploy or update it |
+| Traffic transparency | Fair | Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked |
+| Privacy | Fair | Wallet keys stay local; wallet address and score are public on-chain; setup counts on by default |
+| Identity checks | Good | No account, the app generates a wallet |
+| Support | Unknown | No reports found. |
+| Earnings realism | Poor | Testnet NODR with no market value, up to 2.4 a day |
+| Longevity | Fair | Noderr Foundation named in the terms; still a testnet, mainnet planned for Q4 2027 |
+
+**Cons**
+
+- Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches. [Source](https://docs.noderr.xyz/node-operators/micro-nodes/), checked 2026-12-02.
+- With sharing on, other people's web traffic exits through your IP address. Noderr does not say who sends that traffic or how it checks them. [Source](https://docs.noderr.xyz/node-operators/micro-nodes/setup-and-installation), checked 2026-12-02.
+- Wallet keys stay on the device, but wallet addresses and TrustFingerprint scores are public on-chain, and the app sends anonymous setup counts unless you turn them off. [Source](https://noderr.xyz/privacy), checked 2026-12-02.
+- Still a testnet beta on Base Sepolia. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
+- CashPilot does not run Noderr: you use the provider's own app or extension, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
+- Rewards are paid only in NODR, a crypto token, sent to the node wallet on Base in weekly batches. [Source](https://docs.noderr.xyz/introduction/testnet-status), checked 2026-12-02.
+
+**Pros**
+
+- No account: the app generates a wallet on first launch. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
+
 <a id="urnetwork"></a>
 
 ### URnetwork
@@ -932,37 +964,6 @@ What a cited con or pro may rest on:
 
 - The miner sends work to the pool and does not relay anyone else's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md), checked 2026-11-29.
 - SRBMiner-Multi uses a published TLS endpoint to submit Xelis shares to Kryptex Pool. [Source](https://pool.kryptex.com/en/xel), checked 2026-11-29.
-
-<a id="noderr"></a>
-
-### Noderr Micronodes
-
-**Grade F**, 6 of 20 points, 4 of 10 criteria unchecked, reviewed 2026-12-02. Setup guide: [Noderr Micronodes](guides/noderr.md).
-
-| Criterion | Verdict | Note |
-|---|---|---|
-| Payout record | Unknown | Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet. |
-| Payout terms | Unknown | Rewards are testnet tokens during the beta; mainnet terms are not published. |
-| Account safety | Unknown | There is no account in the usual sense; the identity is a wallet. |
-| Fit with how CashPilot runs it | Fair | Own app or extension, CashPilot cannot deploy or update it |
-| Traffic transparency | Fair | Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked |
-| Privacy | Fair | Closed client; wallet keys stay local, uptime, success rate and stake go on-chain |
-| Identity checks | Good | No account, the app generates a wallet |
-| Support | Unknown | No reports found. |
-| Earnings realism | Poor | Testnet NODR with no market value, up to 2.4 a day |
-| Longevity | Fair | Still a testnet beta on Base Sepolia |
-
-**Cons**
-
-- Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches. [Source](https://micronodes.noderr.xyz/), checked 2026-12-02.
-- With sharing on, other people's web traffic exits through your IP address. Noderr does not say who sends that traffic or how it checks them. [Source](https://micronodes.noderr.xyz/), checked 2026-12-02.
-- The client is closed source. Wallet keys stay on the device, but the node's uptime, success rate and stake are public on-chain. [Source](https://micronodes.noderr.xyz/), checked 2026-12-02.
-- Still a testnet beta on Base Sepolia. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
-- CashPilot does not run Noderr: you use the provider's own app or extension, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
-
-**Pros**
-
-- No account: the app generates a wallet on first launch. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
 
 <a id="proxybase-xyz"></a>
 

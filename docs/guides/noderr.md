@@ -43,25 +43,25 @@ There is no iOS client.
 
 ## What it does with your device
 
-With sharing on, other people's web traffic goes through your node and the sites they visit see your IP address. On Android it counts against your data plan. The Android app asks for consent before it starts, and you can withdraw it in the app. The Linux installer asks the same question, and you run it again to change the answer. The provider warns that some carriers' acceptable-use policies do not allow this, so check yours.
+With sharing on, other people's web traffic goes through your node and the sites they visit see your IP address. On Android, shared traffic over mobile data counts against your data plan, and sharing the carrier connection needs a SIM with mobile data. The Android app asks for consent before it starts, and you can withdraw it in the app. The Linux installer asks the same question, and you run it again to change the answer. The provider warns that some carriers' acceptable-use policies do not allow this, so check yours.
 
 On Android you can also choose **Set up a full node**. That role runs the provider's automation tasks and needs Accessibility, Developer Options and wireless debugging. Connection sharing alone needs none of them.
 
-The provider says wallet keys stay on the device. The node's wallet address and its TrustFingerprint, built from uptime, success rate and stake, are public on-chain.
+The provider says wallet keys stay on the device. Wallet addresses and TrustFingerprint scores are public on-chain. Noderr's design builds the score from uptime, success rate and stake; its docs say the on-chain scores are still starting values. Unless you turn off **Send anonymous setup counts**, the app sends a random install ID, the platform, the app version and which setup steps worked.
 
 ## Setup
 
 1. Open [micronodes.noderr.xyz](https://micronodes.noderr.xyz/) and pick your platform. The Windows installer is `noderr-windows-micronode-setup.exe`; the browser client is on the [Chrome Web Store](https://chromewebstore.google.com/detail/noderr-micronode/mlbjidgmenkenbjinkknejaljlhmefhi).
 2. Install it. On Windows, click through the SmartScreen notice; it installs for your user only, with no admin rights. On Android, allow installs from your browser, then open the app and choose **Share its connection**. On Linux, run the one-line install command from the page as your normal user, not root.
-3. On first launch the client creates the node's wallet and mints a free soulbound Utility NFT to it. Use **Back up wallet** to save the encrypted keystore somewhere safe. The wallet is the node's identity: lose the device without a backup and the node, its reputation score and any unclaimed rewards are gone.
-4. Keep it running. On Windows leave **Keep node running** on (it is on from the first start) so it survives a reboot; on Linux the installer starts the node at boot; on Android disable battery optimisation for the app and leave the phone on mobile data.
-5. Check rewards in the client or at [dapp.noderr.xyz/nodes](https://dapp.noderr.xyz/nodes), which asks your wallet to sign a message to log in.
+3. Create or import the node wallet as your client allows. Noderr claims the free Utility NFT automatically. Back up the wallet as your platform's instructions say (on Windows and in the browser, **Back up wallet** saves an encrypted keystore). The wallet is the node's identity: lose the device without a backup and the node and its rewards are gone.
+4. Keep it running. On Windows leave **Keep node running** on (it is on from the first start) so it survives a reboot; on Linux the installer starts the node at boot; on Android disable battery optimisation for the app and, to share its carrier connection, leave mobile data on.
+5. Rewards arrive in the node wallet in weekly batches. To see your totals, connect the node wallet at [dapp.noderr.xyz/nodes](https://dapp.noderr.xyz/nodes).
 
 There is nothing to add in CashPilot. The service shows in the catalog with its signup link and no deploy button.
 
 ## Referral
 
-Noderr has no referral programme, confirmed by the project in October 2026. The link above is the plain download page.
+CashPilot uses the plain Micronodes download link without a referral code. The project confirmed in October 2026 that the download page has no invite parameter.
 
 ## Sources
 
