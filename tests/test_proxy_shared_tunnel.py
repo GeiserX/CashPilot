@@ -10285,3 +10285,131 @@ class TestReadinessFollowups:
         old = self._empty_old_tunnel(docker, tunnel)
         assert proxy_tunnel._remove_original(orchestrator._get_client(), old, tunnel) is True
         assert old.id not in docker.by_id
+
+
+class TestPromotionRecoveryFollowups:
+    """Beads left by PR #977 on recovering a tunnel promotion a worker exit interrupted."""
+
+    @staticmethod
+    def _promoted_but_not_cleared(docker):
+        """A worker exit after the successor took the final name, before the record was cleared."""
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        _made_by_an_older_worker(old)
+        successor = TestReplacementReadiness._staged_tunnel(docker, old, final)
+        successor.start()
+        proxy_tunnel._record_pair(proxy_tunnel.PROMOTION_MARKER, final, old.id, successor.id)
+        old.rename(proxy_tunnel._replacement_backup_name(final, old))
+        successor.rename(final)
+        return final, old, successor
+
+    def test_a_successor_that_is_no_longer_ready_gives_the_name_back(self, docker):
+        # CashPilot-l5bv: the record is cleared only once the successor that
+        # holds the final name is checked; one that lost its exit gives the
+        # name back to the original, which still holds every copy.
+        final, old, successor = self._promoted_but_not_cleared(docker)
+        with patch.object(docker, "ready", lambda c: c is not successor):
+            assert proxy_tunnel._recover_tunnel_promotion(orchestrator._get_client(), 3, None, final)
+        assert docker.named(final) is old
+        assert docker.named(final + proxy_tunnel.STAGED_SUFFIX) is successor
+        assert _member_ids(docker, old) == ["cashpilot-m1-p3"]
+        assert not proxy_tunnel._promotion_pending(final)
+
+    def test_control_a_ready_successor_keeps_the_name(self, docker):
+        final, old, successor = self._promoted_but_not_cleared(docker)
+        assert proxy_tunnel._recover_tunnel_promotion(orchestrator._get_client(), 3, None, final)
+        assert docker.named(final) is successor
+        assert docker.named(proxy_tunnel._replacement_backup_name(final, old)) is old
+        assert not proxy_tunnel._promotion_pending(final)
+
+    def test_a_record_whose_renames_cannot_finish_is_kept(self, docker):
+        final, old, successor = self._promoted_but_not_cleared(docker)
+        real_rename = FakeContainer.rename
+
+        def rename(self, name):
+            if self is old and name == final:
+                raise APIError("500 Server Error: rename refused")
+            return real_rename(self, name)
+
+        with (
+            patch.object(docker, "ready", lambda c: c is not successor),
+            patch.object(FakeContainer, "rename", rename),
+            pytest.raises(APIError, match="rename refused"),
+        ):
+            proxy_tunnel._recover_tunnel_promotion(orchestrator._get_client(), 3, None, final)
+        assert proxy_tunnel._promotion_pending(final)
+        assert docker.named(final) is successor  # put back as it was
+
+    @staticmethod
+    def _beats(docker, count, *, reboot=False):
+        """Heartbeats past every retry cooldown, after a reboot if asked (every container stopped)."""
+        if reboot:
+            for container in docker.by_id.values():
+                container.stop()
+        now = time.monotonic()
+        for _ in range(count):
+            with patch.object(proxy_tunnel.time, "monotonic", lambda at=now: at):
+                _heartbeat()
+            now += proxy_tunnel.STAGED_STALE_SECONDS + 1
+
+    @staticmethod
+    def _runs_in_a_current_final(docker, final, name="cashpilot-m1-p3"):
+        copy = docker.named(name)
+        tunnel = docker.by_id.get(proxy_tunnel._tunnel_id_of(copy))
+        return (
+            copy.status == "running"
+            and tunnel is not None
+            and tunnel.name == final
+            and not proxy_tunnel._replaced_before_use(tunnel)
+        )
+
+    @pytest.mark.parametrize("reboot", [False, True], ids=["daemon stays up", "reboot"])
+    @pytest.mark.parametrize("obsolete", [True, False], ids=["older worker", "current"])
+    def test_a_free_final_name_with_a_backup_holding_every_copy_recovers(self, docker, obsolete, reboot):
+        # CashPilot-t9t6 (1): already recovered (_reclaim_retired); kept as coverage.
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        if obsolete:
+            _made_by_an_older_worker(old)
+        old.rename(proxy_tunnel._replacement_backup_name(final, old))
+        self._beats(docker, 6, reboot=reboot)
+        assert self._runs_in_a_current_final(docker, final)
+
+    @pytest.mark.parametrize("reboot", [False, True], ids=["daemon stays up", "reboot"])
+    def test_a_recorded_promotion_with_the_copy_in_the_staged_tunnel_recovers(self, docker, reboot):
+        # CashPilot-t9t6 (2): already recovered (_recover_tunnel_promotion); kept as coverage.
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        _made_by_an_older_worker(old)
+        staged = TestReplacementReadiness._staged_tunnel(docker, old, final)
+        staged.attrs["Created"] = "2020-01-01T00:00:00Z"
+        staged.start()
+        earner = docker.named("cashpilot-m1-p3")
+        _place_in_staged(earner, staged)
+        earner.start()
+        proxy_tunnel._record_pair(proxy_tunnel.PROMOTION_MARKER, final, old.id, staged.id)
+        self._beats(docker, 6, reboot=reboot)
+        assert self._runs_in_a_current_final(docker, final)
+
+    @pytest.mark.parametrize("reboot", [False, True], ids=["daemon stays up", "reboot"])
+    @pytest.mark.parametrize("obsolete", [True, False], ids=["older worker", "current"])
+    def test_a_populated_backup_behind_an_empty_obsolete_final_recovers(self, docker, obsolete, reboot):
+        # CashPilot-t9t6 (3): no copy in the empty obsolete tunnel wants to run, so
+        # nothing replaced it, and the backup would not move into it: neither recovered.
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        if obsolete:
+            _made_by_an_older_worker(old)
+        old.rename(proxy_tunnel._replacement_backup_name(final, old))
+        empty = docker.create(name=final, image=IMAGE, labels=dict(old.labels))
+        empty.files = dict(old.files)
+        empty.start()
+        _made_by_an_older_worker(empty)
+        self._beats(docker, 6, reboot=reboot)
+        assert self._runs_in_a_current_final(docker, final)
+        assert empty.id not in docker.by_id
+        assert (old.id in docker.by_id) is not obsolete  # a current one keeps working under the final name
