@@ -4958,7 +4958,8 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
         if conflict:
             out[-1]["recovery_skipped"] = conflict
         elif sidecar is not None and (
-            failure := _own_replacement_failure(sidecar.id) or _replace_failed.get(_replace_waiting.get(sidecar.id, ""))
+            failure := _own_replacement_failure(sidecar.id)
+            or _own_replacement_failure(_replace_waiting.get(sidecar.id, ""))
         ):
             out[-1]["recovery_skipped"] = failure.reason
         if not aside and earner is not None and (saved := recorded.get(str(earner.name))):
