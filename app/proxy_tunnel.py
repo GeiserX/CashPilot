@@ -270,9 +270,9 @@ def _downgrade_running() -> bool | None:
         return True
     try:
         updater = orchestrator._get_client().containers.get(orchestrator.UPDATER_NAME)
-        # Not "created": one never started pulls nothing, and stays so for good
-        # (its start window covers the moment between create and start).
-        running = updater.status == "running" and (updater.labels or {}).get(orchestrator.DOWNGRADE_LABEL) == "true"
+        running = (updater.labels or {}).get(orchestrator.DOWNGRADE_LABEL) == "true" and (
+            updater.status == "running" or _start_may_follow(updater)
+        )
     except NotFound:
         running = False  # it removes itself when done (remove=True)
     except Exception as exc:  # noqa: BLE001 - unread is not "none runs"
@@ -283,6 +283,17 @@ def _downgrade_running() -> bool | None:
             if _downgrade is hold:  # not one set meanwhile
                 _downgrade = None
     return running
+
+
+def _start_may_follow(updater: Any) -> bool:
+    """Whether a "created" updater may still be started: made within the start
+    window, by Docker's own clock, so a restart of this worker does not forget
+    it. One older, or of unknown age, was never started, pulls nothing, and stays
+    "created" for good."""
+    if updater.status != "created":
+        return False
+    made = orchestrator._docker_epoch((getattr(updater, "attrs", None) or {}).get("Created"))
+    return made is not None and time.time() - made < DOWNGRADE_START_SECONDS
 
 
 def _refuse_during_downgrade(name: str) -> None:
@@ -434,11 +445,15 @@ def _created_key(name: str, previous: str, container_id: str) -> str:
 def _record_pair(path: str, name: str, previous: str, container_id: str, *, phase: str = "") -> None:
     # The first record of a tunnel promotion or copy move is refused while a
     # downgrade may run: nothing of it was changed yet. Its later records never
-    # are, or a move would stop half done. A promotion asks Docker here; a move
-    # asked before it made its clone (_clone_into), which a refusal here, if
-    # its removal failed, would leave unrecorded.
+    # are, or a move would stop half done; nor is one recovery writes again for
+    # a change already recorded. A promotion asks Docker here; a move asked
+    # before it made its clone (_clone_into), which a refusal here, if its
+    # removal failed, would leave unrecorded.
     first = path == PROMOTION_MARKER or (path == MOVE_MARKER and phase == "created")
-    if path == PROMOTION_MARKER:
+    if first:
+        with contextlib.suppress(OSError):  # unread: a first, and the write below raises
+            first = not any(line.startswith(f"{name}@") for line in _read_names(path))
+    if first and path == PROMOTION_MARKER:
         _refuse_during_downgrade(name)
     with _held_lock:
         if first and _downgrade is not None:
