@@ -2491,6 +2491,8 @@ def test_replacement_removals_use_the_readiness_guard():
         ("sweep_test_tunnels", "_remove_quietly", "container"),
         ("_settle_move", "_remove_quietly", "rejected"),
         ("_drop_empty_shared", "_drop_if_empty", "current"),
+        # An empty backup whose final tunnel went with its service.
+        ("_drop_empty_shared", "_remove_quietly", "current"),
         ("_start_when_ready", "_remove_quietly", "earner"),
         ("_status", "_remove_quietly", "container"),
         ("test", "_remove_quietly", "sidecar"),

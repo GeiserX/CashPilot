@@ -9080,3 +9080,56 @@ class TestCodeRabbitRoundSixteenFollowups:
         assert not [
             k for k in proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) if k.startswith("cashpilot-honeygain")
         ]
+
+    def test_a_ready_legacy_tunnels_settings_replace_an_obsolete_shared_tunnel_with_no_exit(self, docker):
+        # The shared tunnel an older worker made is down, and its saved settings
+        # no longer prove an exit; the legacy pair's still do. As before this
+        # change, the legacy settings make the new shared tunnel, so m2 moves.
+        _deploy("m1")
+        proxy_tunnel.stop("m1", 3)
+        shared = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        _made_by_an_older_worker(shared)
+        shared.stop()
+        _legacy_pair(docker, "m2")
+        real = proxy_tunnel.start_sidecar
+
+        def start_sidecar(client, name, slug, proxy_id, proxy, own_ip, *args, files=None, **kwargs):
+            if (files or {}).get("kind") != "tailscale":
+                raise proxy_tunnel.ProxyTunnelError("no exit on the saved settings")
+            return real(client, name, slug, proxy_id, proxy, own_ip, *args, files=files, **kwargs)
+
+        with patch.object(proxy_tunnel, "start_sidecar", start_sidecar):
+            moved = proxy_tunnel.migrate_legacy()
+        assert moved == ["cashpilot-m2-p3"]
+        new = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        assert new.files["kind"] == "tailscale"
+        m2 = docker.named("cashpilot-m2-p3")
+        assert m2.status == "running" and proxy_tunnel._tunnel_id_of(m2) == new.id
+
+    def test_control_an_obsolete_shared_tunnel_with_a_proven_exit_keeps_its_own_settings(self, docker):
+        _deploy("m1")
+        shared = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        _made_by_an_older_worker(shared)
+        kind = shared.files["kind"]
+        _legacy_pair(docker, "m2")
+        assert kind != "tailscale" and shared.status == "running"
+        assert proxy_tunnel.migrate_legacy() == ["cashpilot-m2-p3"]
+        new = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        assert new.id != shared.id and new.files["kind"] == kind
+
+    @pytest.mark.parametrize("pending", [False, True])
+    def test_an_empty_backup_goes_once_its_final_tunnel_is_gone(self, docker, pending):
+        # A worker exit left the old tunnel empty under its backup name, and the
+        # service's removal took the final tunnel. Nothing moves back into it,
+        # so it goes (with a gate and proxy session if isolated); a pending
+        # promotion keeps it, as that goes back to it (the control).
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        docker.named("cashpilot-m1-p3").remove(force=True)
+        backup = proxy_tunnel._replacement_backup_name(final, old)
+        if pending:
+            proxy_tunnel._record_pair(proxy_tunnel.PROMOTION_MARKER, final, str(old.id), "s" * 64)
+        old.rename(backup)
+        proxy_tunnel._drop_empty_shared(orchestrator._get_client(), old)
+        assert (old.id in docker.by_id) is pending

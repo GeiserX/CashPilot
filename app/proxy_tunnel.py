@@ -4258,6 +4258,11 @@ def _drop_empty_shared(client: Any, tunnel: Any) -> None:
         final = shared_tunnel_name(int(pid), key)
         if str(current.name) == _replacement_backup_name(final, current):
             replacement = _get(client, final)
+            if replacement is None and not _promotion_pending(final):
+                # Its replacement went with the service, and nothing moves back
+                # into an empty backup: it goes, with its gate if isolated.
+                _remove_quietly(current, SIDECAR_STOP_SECONDS)
+                return
             if not _is_tunnel_for(replacement, int(pid), key):
                 return
             _remove_original(client, current, replacement)
@@ -4365,22 +4370,25 @@ def _migrate_into(
             _move_expected(client, member, None)
     current = _get(client, shared_tunnel_name(proxy_id, key))
     ready = None
+    sources = [
+        tunnel_item
+        for tunnel_item in tunnels
+        if getattr(tunnel_item, "status", "") == "running" and _read_exit(tunnel_item) is not None
+    ]
     if _is_tunnel_for(current, proxy_id, key):
-        if _replaced_before_use(current):
+        proven = getattr(current, "status", "") == "running" and _read_exit(current) is not None
+        if _replaced_before_use(current) and (proven or not sources):
             # The incoming copy needs a replacement even when all the copies
-            # in the old tunnel are held. Keep the destination's saved settings.
+            # in the old tunnel are held. Keep the destination's saved settings
+            # while they prove an exit, or nothing else does. Otherwise a ready
+            # legacy tunnel's settings make the new shared tunnel below.
             if not _settled(client, current, require_wanted=False):
                 logger.info("Proxy %s's tunnel is replaced first; its other copies move on their next start", proxy_id)
                 return []
             ready = _replace_restarting(client, current, deadline=deadline)
-        elif (exit_info := _read_exit(current)) is not None:
+        elif not _replaced_before_use(current) and (exit_info := _read_exit(current)) is not None:
             ready = current, exit_info
     if ready is None:
-        sources = [
-            tunnel_item
-            for tunnel_item in tunnels
-            if getattr(tunnel_item, "status", "") == "running" and _read_exit(tunnel_item) is not None
-        ]
         if not sources:
             logger.info(
                 "Proxy %s has no running tunnel to copy settings from; its copies move on their next start", proxy_id
