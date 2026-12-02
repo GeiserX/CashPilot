@@ -125,7 +125,7 @@ rating:
     identity_checks: good
     support: unknown
     earnings_realism: poor
-    longevity: unknown
+    longevity: fair
   notes:
     payout_record: 'Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet.'
     payout_terms: Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published
@@ -136,7 +136,7 @@ rating:
     identity_checks: No account, the app generates a wallet
     support: No reports found.
     earnings_realism: Testnet NODR with no market value, up to 2.4 a day
-    longevity: Noderr Foundation is named in the terms, but we found no dated operating history; still a testnet, mainnet planned for Q4 2027
+    longevity: Noderr Foundation is named in the terms; its governance timelock on Base Sepolia dates from 13 Nov 2025; still a testnet, mainnet planned for Q4 2027
   cons:
   - text: Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and
       2.4 NODR a day per wallet, paid in batches.
