@@ -1805,8 +1805,8 @@ nodepay.short_description:
   text: "Berbagi bandwidth DePIN untuk AI - ekstensi browser"
   source: "7aa93479e001"
 noderr.cashout.notes:
-  text: "Reward terkumpul di dompet node itu sendiri dan diklaim dari aplikasi atau dApp. Selama beta, reward berupa token testnet Base Sepolia tanpa nilai pasar."
-  source: "f7a6be9551ae"
+  text: "Noderr mengirim NODR testnet langsung ke dompet node di Base Sepolia. Pembayaran dirancang berjalan setiap minggu, dengan masa tunggu 7 hari untuk pembayaran pertama dompet baru. NODR testnet tidak memiliki nilai pasar."
+  source: "e126bd251f34"
 noderr.description:
   text: "Noderr Micronodes adalah tingkat awal Noderr Protocol di Base. Ubah ponsel Android cadangan, PC Windows, Mac atau komputer Linux, atau browser Anda menjadi micronode. Micronode dapat membagikan sebagian koneksi internet Anda ke jaringan dan menghasilkan NODR. Berbagi dinonaktifkan kecuali Anda mengaktifkannya. Situs yang dikunjungi orang lain melaluinya akan melihat alamat IP Anda.\n"
   source: "dde38cd9de8a"
@@ -1814,23 +1814,23 @@ noderr.disclosure.account_rules:
   text: "Satu node per perangkat, masing-masing dengan Utility NFT soulbound sendiri; menjalankan beberapa perangkat diizinkan dan dianjurkan. Tidak ada batas per IP yang dipublikasikan. Tidak ada akun dalam arti biasa: identitasnya adalah dompet yang dibuat aplikasi saat pertama kali dijalankan."
   source: "a5eb4c84d09b"
 noderr.disclosure.data_collected:
-  text: "Penyedia menyatakan: \"Kunci dompet Anda tetap berada di perangkat dan tidak pernah dikirim ke jaringan.\" Alamat dompet node dan TrustFingerprint-nya, yang dibentuk dari waktu aktif, tingkat keberhasilan, dan stake, bersifat publik on-chain."
-  source: "6b2b9f4ae7a6"
+  text: "Penyedia menyatakan: \"Kunci dompet Anda tetap berada di perangkat dan tidak pernah dikirim ke jaringan.\" Alamat dompet dan skor TrustFingerprint bersifat publik on-chain. Desain Noderr membentuk skor dari waktu aktif, tingkat keberhasilan, dan stake; dokumentasinya menyebutkan bahwa skor on-chain masih berupa nilai awal. Kecuali Anda menonaktifkan \"Kirim jumlah penyiapan anonim\", aplikasi mengirim ID instalasi acak, platform, versi aplikasi, dan langkah penyiapan yang berhasil."
+  source: "6776a7e48ae0"
 noderr.disclosure.isp_risk:
   text: "Di Android, koneksi yang dibagikan adalah paket seluler operator: dokumen penyedia sendiri memperingatkan bahwa berbagi mungkin tidak diizinkan oleh kebijakan penggunaan wajar sebagian operator, dan lalu lintas yang dibagikan memakai kuota paket. Untuk klien desktop dan browser, penyedia tidak menyebut apa pun tentang ketentuan ISP."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "Sebagian koneksi internet perangkat. Saat berbagi aktif, lalu lintas web orang lain melewati node dan situs yang mereka kunjungi melihat alamat IP-nya. Di Android, penggunaannya memotong kuota paket data. Ponsel Android yang disiapkan sebagai full node juga menjalankan tugas otomatisasi penyedia, yang memerlukan Aksesibilitas dan debugging nirkabel."
-  source: "06518012fab0"
+  text: "Sebagian koneksi internet perangkat. Saat berbagi aktif, lalu lintas web orang lain melewati node dan situs yang mereka kunjungi melihat alamat IP-nya. Di Android, lalu lintas yang dibagikan melalui data seluler memotong kuota paket data. Ponsel Android yang disiapkan sebagai full node juga menjalankan tugas otomatisasi penyedia, yang memerlukan Aksesibilitas dan debugging nirkabel."
+  source: "c14333a5dbf9"
 noderr.disclosure.third_party_traffic:
-  text: "Ya, saat berbagi aktif. Lalu lintas web orang lain melewati node dan situs yang mereka kunjungi melihat alamat IP Anda. Di Android, aplikasi meminta persetujuan terlebih dahulu dan lalu lintas yang dibagikan menggunakan kuota data."
-  source: "62c324afa377"
+  text: "Ya, saat berbagi aktif. Lalu lintas web orang lain melewati node dan situs yang mereka kunjungi melihat alamat IP Anda. Di Android, aplikasi meminta persetujuan terlebih dahulu dan lalu lintas yang dibagikan melalui data seluler menggunakan kuota data."
+  source: "0f2f5f370988"
 noderr.earnings.notes:
   text: "Hingga 0.1 NODR untuk setiap jam node Anda online dan berbagi selama minimal 45 menit, jika dompetnya memiliki Utility NFT. Hingga 2.4 NODR per hari per dompet. Reward dibayarkan dalam batch, dan dompet baru menunggu 7 hari untuk pembayaran pertamanya. Jumlah satu batch dapat lebih kecil jika anggarannya telah tercapai."
   source: "ca8b99f6f51a"
 noderr.payment.frequency:
-  text: "Sesuai permintaan"
-  source: "be820103712e"
+  text: "Dalam batch"
+  source: "12beff868e58"
 noderr.payout.notes:
   text: "Aplikasi membuat dompet node saat pertama kali dijalankan dan mencetak Utility NFT soulbound gratis ke dompet itu. Cadangkan dompet dari aplikasi: kehilangan perangkat berarti kehilangan identitas node. Selama beta, reward berada di Base Sepolia (testnet)."
   source: "f12d6a765740"
@@ -1841,20 +1841,23 @@ noderr.rating.cons.1.text:
   text: "Saat berbagi aktif, lalu lintas web orang lain keluar melalui alamat IP Anda. Noderr tidak menjelaskan siapa yang mengirim lalu lintas itu atau bagaimana mereka diperiksa."
   source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "Klien ini closed source. Kunci dompet tetap berada di perangkat, tetapi waktu aktif, tingkat keberhasilan, dan stake node bersifat publik on-chain."
-  source: "fa69d80efa6e"
+  text: "Kunci dompet tetap berada di perangkat, tetapi alamat dompet dan skor TrustFingerprint bersifat publik on-chain, dan aplikasi mengirim jumlah penyiapan anonim kecuali Anda menonaktifkannya."
+  source: "10a36d6f7704"
 noderr.rating.cons.3.text:
   text: "Masih beta testnet di Base Sepolia."
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
   text: "CashPilot tidak menjalankan Noderr: Anda menggunakan aplikasi atau ekstensi milik penyedia sendiri, jadi CashPilot tidak dapat menerapkan atau memperbaruinya untuk Anda. Ketentuannya belum diperiksa terkait kontainer."
   source: "77c0f8f36c93"
+noderr.rating.cons.5.text:
+  text: "Reward hanya dibayarkan dalam NODR, token kripto yang dikirim ke dompet node di Base dalam batch mingguan."
+  source: "11780ba385b1"
 noderr.rating.pros.0.text:
   text: "Tanpa akun: aplikasi membuat dompet saat pertama kali dijalankan."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android berfungsi dengan Wi-Fi atau data seluler; klien lainnya tidak memublikasikan persyaratan IP."
-  source: "9b71c3db18b7"
+  text: "Android terhubung melalui Wi-Fi atau data seluler; berbagi koneksi operator memerlukan SIM dengan data seluler. Klien lainnya tidak memublikasikan persyaratan IP."
+  source: "d4ead1aff2c7"
 noderr.short_description:
   text: "Micronode Noderr: Android, Windows, Mac, Linux (termasuk Raspberry Pi), ekstensi Chrome"
   source: "4af1f130546f"

@@ -1805,8 +1805,8 @@ nodepay.short_description:
   text: "Yapay zekâ için DePIN bant genişliği paylaşımı - tarayıcı eklentisi"
   source: "7aa93479e001"
 noderr.cashout.notes:
-  text: "Ödüller düğümün kendi cüzdanında birikir ve uygulamadan veya dApp'ten talep edilir. Beta süresince bunlar piyasa değeri olmayan Base Sepolia testnet token'larıdır."
-  source: "f7a6be9551ae"
+  text: "Noderr, testnet NODR'ı doğrudan Base Sepolia'daki düğüm cüzdanına gönderir. Ödemeler haftalık yapılacak şekilde tasarlanmıştır ve yeni bir cüzdan ilk ödeme için 7 gün bekler. Testnet NODR'ın piyasa değeri yoktur."
+  source: "e126bd251f34"
 noderr.description:
   text: "Noderr Micronodes, Base üzerindeki Noderr Protocol'ün giriş seviyesidir. Yedek bir Android telefonu, Windows PC'nizi, Mac'inizi veya Linux bilgisayarınızı ya da tarayıcınızı bir micronode'a dönüştürün. Bir micronode, internet bağlantınızın bir bölümünü ağla paylaşarak NODR kazanabilir. Siz açmadıkça paylaşım kapalıdır. Başkalarının onun üzerinden ziyaret ettiği siteler IP adresinizi görür.\n"
   source: "dde38cd9de8a"
@@ -1814,23 +1814,23 @@ noderr.disclosure.account_rules:
   text: "Cihaz başına bir düğüm, her birinin kendi devredilemez (soulbound) Utility NFT'si vardır; birden fazla cihaz çalıştırmaya izin verilir ve teşvik edilir. Yayımlanmış bir IP başına sınır yoktur. Alışılmış anlamda bir hesap yoktur: kimlik, uygulamanın ilk açılışta oluşturduğu bir cüzdandır."
   source: "a5eb4c84d09b"
 noderr.disclosure.data_collected:
-  text: "Sağlayıcı şunu söylüyor: \"Cüzdan anahtarlarınız cihazınızda kalır ve asla ağa gönderilmez.\" Düğümün cüzdan adresi ve çalışma süresi, başarı oranı ve stake'ten oluşturulan TrustFingerprint'i zincir üzerinde herkese açıktır."
-  source: "6b2b9f4ae7a6"
+  text: "Sağlayıcı şunu söylüyor: \"Cüzdan anahtarlarınız cihazınızda kalır ve asla ağa gönderilmez.\" Cüzdan adresleri ve TrustFingerprint puanları zincir üzerinde herkese açıktır. Noderr'ın tasarımı puanı çalışma süresi, başarı oranı ve stake'ten oluşturur; belgeleri zincir üzerindeki puanların hâlâ başlangıç değerleri olduğunu söyler. \"Anonim kurulum sayımlarını gönder\" seçeneğini kapatmadığınız sürece uygulama rastgele bir kurulum kimliği, platform, uygulama sürümü ve hangi kurulum adımlarının başarılı olduğu bilgisini gönderir."
+  source: "6776a7e48ae0"
 noderr.disclosure.isp_risk:
   text: "Android'de paylaşılan bağlantı bir mobil operatör paketidir: sağlayıcının kendi belgeleri, bazı operatörlerin kabul edilebilir kullanım politikalarına göre paylaşıma izin verilmeyebileceği konusunda uyarır ve paylaşılan trafik paketin kotasından düşer. Masaüstü ve tarayıcı istemcileri için sağlayıcı İSS koşulları hakkında hiçbir şey söylemez."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "Cihazın internet bağlantısının bir bölümü. Paylaşım açıkken başkalarının web trafiği düğümden geçer ve ziyaret ettikleri siteler onun IP adresini görür. Android'de bu, veri paketinden düşer. Tam düğüm olarak ayarlanmış bir Android telefon ayrıca sağlayıcının otomasyon görevlerini çalıştırır; bunlar Erişilebilirlik ve kablosuz hata ayıklama gerektirir."
-  source: "06518012fab0"
+  text: "Cihazın internet bağlantısının bir bölümü. Paylaşım açıkken başkalarının web trafiği düğümden geçer ve ziyaret ettikleri siteler onun IP adresini görür. Android'de mobil veri üzerinden paylaşılan trafik veri paketinden düşer. Tam düğüm olarak ayarlanmış bir Android telefon ayrıca sağlayıcının otomasyon görevlerini çalıştırır; bunlar Erişilebilirlik ve kablosuz hata ayıklama gerektirir."
+  source: "c14333a5dbf9"
 noderr.disclosure.third_party_traffic:
-  text: "Evet, paylaşım açıkken. Başkalarının web trafiği düğümden geçer ve ziyaret ettikleri siteler IP adresinizi görür. Android'de uygulama önce onay ister ve paylaşılan trafik veri paketini kullanır."
-  source: "62c324afa377"
+  text: "Evet, paylaşım açıkken. Başkalarının web trafiği düğümden geçer ve ziyaret ettikleri siteler IP adresinizi görür. Android'de uygulama önce onay ister ve mobil veri üzerinden paylaşılan trafik veri paketini kullanır."
+  source: "0f2f5f370988"
 noderr.earnings.notes:
   text: "Düğümünüzün cüzdanında Utility NFT varsa, çevrimiçi olduğu ve en az 45 dakika paylaşım yaptığı her saat için 0.1 NODR'a kadar kazanır. Cüzdan başına günde 2.4 NODR'a kadar. Ödüller partiler hâlinde ödenir ve yeni bir cüzdan ilk ödeme için 7 gün bekler. Bütçesine ulaşılan bir partinin tutarı daha düşük olabilir."
   source: "ca8b99f6f51a"
 noderr.payment.frequency:
-  text: "Talep üzerine"
-  source: "be820103712e"
+  text: "Partiler hâlinde"
+  source: "12beff868e58"
 noderr.payout.notes:
   text: "Uygulama ilk açılışta düğüm cüzdanını oluşturur ve ona ücretsiz, devredilemez (soulbound) bir Utility NFT basar. Cüzdanı uygulamadan yedekleyin: cihazı kaybetmek düğüm kimliğini de kaybetmek demektir. Beta süresince ödüller Base Sepolia (testnet) üzerindedir."
   source: "f12d6a765740"
@@ -1841,20 +1841,23 @@ noderr.rating.cons.1.text:
   text: "Paylaşım açıkken başkalarının web trafiği sizin IP adresiniz üzerinden çıkar. Noderr, bu trafiği kimin gönderdiğini veya bu kişileri nasıl kontrol ettiğini belirtmez."
   source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "İstemci kapalı kaynaklıdır. Cüzdan anahtarları cihazda kalır, ancak düğümün çalışma süresi, başarı oranı ve stake'i zincir üzerinde herkese açıktır."
-  source: "fa69d80efa6e"
+  text: "Cüzdan anahtarları cihazda kalır, ancak cüzdan adresleri ve TrustFingerprint puanları zincir üzerinde herkese açıktır ve kapatmadığınız sürece uygulama anonim kurulum sayımları gönderir."
+  source: "10a36d6f7704"
 noderr.rating.cons.3.text:
   text: "Hâlâ Base Sepolia üzerinde bir testnet betası."
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
   text: "CashPilot, Noderr'ı çalıştırmaz: sağlayıcının kendi uygulamasını veya eklentisini kullanırsınız, bu yüzden CashPilot onu sizin için dağıtamaz veya güncelleyemez. Kullanım koşulları konteyner kullanımı açısından incelenmedi."
   source: "77c0f8f36c93"
+noderr.rating.cons.5.text:
+  text: "Ödüller yalnızca NODR ile ödenir; bu kripto token, Base'deki düğüm cüzdanına haftalık partiler hâlinde gönderilir."
+  source: "11780ba385b1"
 noderr.rating.pros.0.text:
   text: "Hesap yok: uygulama ilk açılışta bir cüzdan oluşturur."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android, Wi-Fi veya mobil veriyle çalışır; diğer istemciler herhangi bir IP gereksinimi yayımlamaz."
-  source: "9b71c3db18b7"
+  text: "Android, Wi-Fi veya mobil veriyle bağlanır; operatör bağlantısını paylaşmak için mobil verisi olan bir SIM kart gerekir. Diğer istemciler herhangi bir IP gereksinimi yayımlamaz."
+  source: "d4ead1aff2c7"
 noderr.short_description:
   text: "Noderr micronode: Android, Windows, Mac, Linux (Raspberry Pi dahil), Chrome eklentisi"
   source: "4af1f130546f"

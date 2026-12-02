@@ -1805,8 +1805,8 @@ nodepay.short_description:
   text: "Chia sẻ băng thông DePIN cho AI - tiện ích trình duyệt"
   source: "7aa93479e001"
 noderr.cashout.notes:
-  text: "Phần thưởng tích lũy vào ví riêng của nút và được nhận từ ứng dụng hoặc dApp. Trong giai đoạn beta, đó là token testnet Base Sepolia không có giá trị thị trường."
-  source: "f7a6be9551ae"
+  text: "Noderr gửi NODR testnet trực tiếp đến ví của nút trên Base Sepolia. Các khoản thanh toán được thiết kế để chạy hằng tuần, và ví mới phải chờ 7 ngày cho khoản thanh toán đầu tiên. NODR testnet không có giá trị thị trường."
+  source: "e126bd251f34"
 noderr.description:
   text: "Noderr Micronodes là hạng đầu vào của Noderr Protocol trên Base. Biến điện thoại Android không dùng đến, PC Windows, Mac hoặc máy tính Linux, hoặc trình duyệt của bạn thành một micronode. Micronode có thể chia sẻ một phần kết nối internet của bạn với mạng và kiếm NODR. Chia sẻ luôn tắt trừ khi bạn bật. Các trang mà người khác truy cập qua nó sẽ thấy địa chỉ IP của bạn.\n"
   source: "dde38cd9de8a"
@@ -1814,23 +1814,23 @@ noderr.disclosure.account_rules:
   text: "Mỗi thiết bị một nút, mỗi nút có Utility NFT soulbound riêng; chạy nhiều thiết bị được cho phép và khuyến khích. Không có giới hạn theo IP nào được công bố. Không có tài khoản theo nghĩa thông thường: danh tính là một ví do ứng dụng tạo ở lần khởi chạy đầu tiên."
   source: "a5eb4c84d09b"
 noderr.disclosure.data_collected:
-  text: "Nhà cung cấp nói: \"Khóa ví của bạn vẫn ở trên thiết bị và không bao giờ được gửi đến mạng.\" Địa chỉ ví của nút và TrustFingerprint của nó, được tạo từ thời gian hoạt động, tỷ lệ thành công và stake, đều được công khai on-chain."
-  source: "6b2b9f4ae7a6"
+  text: "Nhà cung cấp nói: \"Khóa ví của bạn vẫn ở trên thiết bị và không bao giờ được gửi đến mạng.\" Địa chỉ ví và điểm TrustFingerprint được công khai on-chain. Thiết kế của Noderr tạo điểm từ thời lượng trực tuyến, tỷ lệ thành công và stake; tài liệu của Noderr cho biết điểm on-chain vẫn là giá trị khởi đầu. Trừ khi bạn tắt \"Gửi số lượng thiết lập ẩn danh\", ứng dụng sẽ gửi ID cài đặt ngẫu nhiên, nền tảng, phiên bản ứng dụng và những bước thiết lập đã thành công."
+  source: "6776a7e48ae0"
 noderr.disclosure.isp_risk:
   text: "Trên Android, kết nối được chia sẻ là gói di động của nhà mạng: chính tài liệu của nhà cung cấp cảnh báo việc chia sẻ có thể không được phép theo chính sách sử dụng của một số nhà mạng, và lưu lượng chia sẻ dùng vào dung lượng của gói. Với client desktop và trình duyệt, nhà cung cấp không nói gì về điều khoản của ISP."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "Một phần kết nối internet của thiết bị. Khi bật chia sẻ, lưu lượng web của người khác đi qua nút và các trang họ truy cập sẽ thấy địa chỉ IP của nút. Trên Android, lưu lượng này tính vào gói dữ liệu. Điện thoại Android được thiết lập làm full node cũng chạy các tác vụ tự động hóa của nhà cung cấp, cần quyền Trợ năng và gỡ lỗi không dây."
-  source: "06518012fab0"
+  text: "Một phần kết nối internet của thiết bị. Khi bật chia sẻ, lưu lượng web của người khác đi qua nút và các trang họ truy cập sẽ thấy địa chỉ IP của nút. Trên Android, lưu lượng chia sẻ qua dữ liệu di động được tính vào gói dữ liệu. Điện thoại Android được thiết lập làm full node cũng chạy các tác vụ tự động hóa của nhà cung cấp, cần quyền Trợ năng và gỡ lỗi không dây."
+  source: "c14333a5dbf9"
 noderr.disclosure.third_party_traffic:
-  text: "Có, khi bật chia sẻ. Lưu lượng web của người khác đi qua nút và các trang họ truy cập sẽ thấy địa chỉ IP của bạn. Trên Android, ứng dụng xin sự đồng ý trước và lưu lượng chia sẻ sử dụng dung lượng của gói dữ liệu."
-  source: "62c324afa377"
+  text: "Có, khi bật chia sẻ. Lưu lượng web của người khác đi qua nút và các trang họ truy cập sẽ thấy địa chỉ IP của bạn. Trên Android, ứng dụng xin sự đồng ý trước và lưu lượng chia sẻ qua dữ liệu di động sử dụng dung lượng của gói."
+  source: "0f2f5f370988"
 noderr.earnings.notes:
   text: "Tối đa 0.1 NODR cho mỗi giờ nút của bạn trực tuyến và chia sẻ ít nhất 45 phút, nếu ví của nút có Utility NFT. Tối đa 2.4 NODR mỗi ngày cho mỗi ví. Phần thưởng được trả theo lô và ví mới phải chờ 7 ngày cho khoản thanh toán đầu tiên. Một lô có thể trả thấp hơn nếu đã đạt ngân sách của lô đó."
   source: "ca8b99f6f51a"
 noderr.payment.frequency:
-  text: "Theo yêu cầu"
-  source: "be820103712e"
+  text: "Theo lô"
+  source: "12beff868e58"
 noderr.payout.notes:
   text: "Ứng dụng tạo ví của nút ở lần khởi chạy đầu tiên và mint miễn phí một Utility NFT soulbound vào ví đó. Hãy sao lưu ví từ ứng dụng: mất thiết bị là mất danh tính của nút. Phần thưởng ở trên Base Sepolia (testnet) trong giai đoạn beta."
   source: "f12d6a765740"
@@ -1841,20 +1841,23 @@ noderr.rating.cons.1.text:
   text: "Khi bật chia sẻ, lưu lượng web của người khác đi ra qua địa chỉ IP của bạn. Noderr không cho biết ai gửi lưu lượng đó hoặc kiểm tra họ như thế nào."
   source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "Client có mã nguồn đóng. Khóa ví vẫn ở trên thiết bị, nhưng thời gian hoạt động, tỷ lệ thành công và stake của nút được công khai on-chain."
-  source: "fa69d80efa6e"
+  text: "Khóa ví vẫn ở trên thiết bị, nhưng địa chỉ ví và điểm TrustFingerprint được công khai on-chain, và ứng dụng gửi số lượng thiết lập ẩn danh trừ khi bạn tắt tính năng này."
+  source: "10a36d6f7704"
 noderr.rating.cons.3.text:
   text: "Vẫn là bản beta trên testnet Base Sepolia."
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
   text: "CashPilot không chạy Noderr: bạn dùng ứng dụng hoặc tiện ích riêng của nhà cung cấp, nên CashPilot không thể triển khai hay cập nhật nó cho bạn. Điều khoản của nó chưa được kiểm tra đối với container."
   source: "77c0f8f36c93"
+noderr.rating.cons.5.text:
+  text: "Phần thưởng chỉ được trả bằng NODR, một token tiền mã hóa được gửi đến ví của nút trên Base theo lô hằng tuần."
+  source: "11780ba385b1"
 noderr.rating.pros.0.text:
   text: "Không cần tài khoản: ứng dụng tạo một ví ở lần khởi chạy đầu tiên."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android hoạt động qua Wi-Fi hoặc dữ liệu di động; các client khác không công bố yêu cầu nào về IP."
-  source: "9b71c3db18b7"
+  text: "Android kết nối qua Wi-Fi hoặc dữ liệu di động; để chia sẻ kết nối của nhà mạng cần SIM có dữ liệu di động. Các client khác không công bố yêu cầu nào về IP."
+  source: "d4ead1aff2c7"
 noderr.short_description:
   text: "Micronode Noderr: Android, Windows, Mac, Linux (gồm Raspberry Pi), tiện ích Chrome"
   source: "4af1f130546f"

@@ -1805,8 +1805,8 @@ nodepay.short_description:
   text: "AI 向け DePIN 帯域共有 - ブラウザ拡張機能"
   source: "7aa93479e001"
 noderr.cashout.notes:
-  text: "報酬はノード自身のウォレットに貯まり、アプリまたは dApp から受け取ります。ベータ期間中は、市場価値のない Base Sepolia テストネットのトークンです。"
-  source: "f7a6be9551ae"
+  text: "Noderr は、Base Sepolia 上のノードのウォレットにテストネット NODR を直接送信します。支払いは毎週実行される設計で、新しいウォレットは初回の支払いまで 7 日間待ちます。テストネット NODR に市場価値はありません。"
+  source: "e126bd251f34"
 noderr.description:
   text: "Noderr Micronodes は、Base 上の Noderr Protocol の入門ティアです。使っていない Android スマートフォン、Windows PC、Mac や Linux マシン、またはブラウザをマイクロノードにできます。マイクロノードは、インターネット接続の一部をネットワークと共有して NODR を獲得できます。共有は自分でオンにしない限りオフです。これを経由して他の人が訪問するサイトには、あなたの IP アドレスが表示されます。\n"
   source: "dde38cd9de8a"
@@ -1814,23 +1814,23 @@ noderr.disclosure.account_rules:
   text: "1 デバイスにつき 1 ノードで、それぞれに専用の soulbound Utility NFT があります。複数のデバイスを動かすことは認められており、推奨もされています。IP ごとの上限は公開されていません。通常の意味でのアカウントはなく、識別情報はアプリが初回起動時に生成するウォレットです。"
   source: "a5eb4c84d09b"
 noderr.disclosure.data_collected:
-  text: "プロバイダーは「ウォレットのキーはデバイスに残り、ネットワークに送信されることはありません」と述べています。ノードのウォレットアドレスと、稼働時間、成功率、ステークから算出される TrustFingerprint は、オンチェーンで公開されます。"
-  source: "6b2b9f4ae7a6"
+  text: "プロバイダーは「ウォレットのキーはデバイスに残り、ネットワークに送信されることはありません」と述べています。ウォレットアドレスと TrustFingerprint スコアはオンチェーンで公開されます。Noderr の設計では、稼働時間、成功率、ステークからスコアを算出しますが、ドキュメントにはオンチェーンのスコアがまだ初期値であると記載されています。「匿名のセットアップ統計を送信」をオフにしない限り、アプリはランダムなインストール ID、プラットフォーム、アプリのバージョン、正常に完了したセットアップ手順を送信します。"
+  source: "6776a7e48ae0"
 noderr.disclosure.isp_risk:
   text: "Android で共有する回線は通信事業者のモバイルプランです。プロバイダー自身のドキュメントでも、一部の通信事業者の利用規定では共有が認められていない場合があると警告しており、共有したトラフィックはプランの容量を消費します。デスクトップとブラウザのクライアントについて、プロバイダーは ISP の規約に何も触れていません。"
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "デバイスのインターネット接続の一部です。共有がオンの場合、他の人のウェブトラフィックがノードを経由し、訪問先のサイトにはその IP アドレスが表示されます。Android ではデータプランの容量を消費します。フルノードとして設定した Android スマートフォンは、プロバイダーの自動化タスクも実行します。これにはユーザー補助機能とワイヤレスデバッグが必要です。"
-  source: "06518012fab0"
+  text: "デバイスのインターネット接続の一部です。共有がオンの場合、他の人のウェブトラフィックがノードを経由し、訪問先のサイトにはその IP アドレスが表示されます。Android では、モバイルデータ経由で共有したトラフィックがデータプランの容量にカウントされます。フルノードとして設定した Android スマートフォンは、プロバイダーの自動化タスクも実行します。これにはユーザー補助機能とワイヤレスデバッグが必要です。"
+  source: "c14333a5dbf9"
 noderr.disclosure.third_party_traffic:
-  text: "はい、共有がオンの場合です。他の人のウェブトラフィックがノードを経由し、訪問先のサイトにはあなたの IP アドレスが表示されます。Android ではアプリが事前に同意を求め、共有したトラフィックはデータプランの容量を使用します。"
-  source: "62c324afa377"
+  text: "はい、共有がオンの場合です。他の人のウェブトラフィックがノードを経由し、訪問先のサイトにはあなたの IP アドレスが表示されます。Android ではアプリが事前に同意を求め、モバイルデータ経由で共有したトラフィックはデータプランの容量を使用します。"
+  source: "0f2f5f370988"
 noderr.earnings.notes:
   text: "ノードのウォレットが Utility NFT を保有している場合、ノードがオンラインで少なくとも 45 分間共有している 1 時間ごとに最大 0.1 NODR を獲得できます。1 ウォレットにつき 1 日最大 2.4 NODR です。報酬はバッチで支払われ、新しいウォレットは初回の支払いまで 7 日間待ちます。予算に達したバッチは、支払額が少なくなる場合があります。"
   source: "ca8b99f6f51a"
 noderr.payment.frequency:
-  text: "申請時"
-  source: "be820103712e"
+  text: "バッチ払い"
+  source: "12beff868e58"
 noderr.payout.notes:
   text: "アプリは初回起動時にノードのウォレットを作成し、そこに譲渡できない(soulbound)無料の Utility NFT をミントします。アプリからウォレットをバックアップしてください。デバイスを失うと、ノードの識別情報も失われます。ベータ期間中、報酬は Base Sepolia(テストネット)上にあります。"
   source: "f12d6a765740"
@@ -1841,20 +1841,23 @@ noderr.rating.cons.1.text:
   text: "共有をオンにすると、他の人のウェブトラフィックがあなたの IP アドレスから出ていきます。Noderr は、そのトラフィックを誰が送信するのか、送信者をどう確認するのかを説明していません。"
   source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "クライアントはクローズドソースです。ウォレットのキーはデバイスに残りますが、ノードの稼働時間、成功率、ステークはオンチェーンで公開されます。"
-  source: "fa69d80efa6e"
+  text: "ウォレットのキーはデバイスに残りますが、ウォレットアドレスと TrustFingerprint スコアはオンチェーンで公開され、オフにしない限りアプリは匿名のセットアップ統計を送信します。"
+  source: "10a36d6f7704"
 noderr.rating.cons.3.text:
   text: "まだ Base Sepolia 上のテストネットのベータです。"
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
   text: "CashPilot は Noderr を実行しません。プロバイダー独自のアプリまたは拡張機能を使うため、CashPilot がデプロイや更新を代わりに行うことはできません。利用規約はコンテナについて確認していません。"
   source: "77c0f8f36c93"
+noderr.rating.cons.5.text:
+  text: "報酬は暗号資産トークンの NODR のみで支払われ、Base 上のノードのウォレットに週次バッチで送信されます。"
+  source: "11780ba385b1"
 noderr.rating.pros.0.text:
   text: "アカウントは不要です。アプリが初回起動時にウォレットを生成します。"
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android は Wi-Fi またはモバイルデータで動作します。その他のクライアントでは IP の要件は公開されていません。"
-  source: "9b71c3db18b7"
+  text: "Android は Wi-Fi またはモバイルデータで接続します。通信事業者の回線を共有するには、モバイルデータ付きの SIM が必要です。その他のクライアントでは IP の要件は公開されていません。"
+  source: "d4ead1aff2c7"
 noderr.short_description:
   text: "Noderr マイクロノード: Android、Windows、Mac、Linux(Raspberry Pi を含む)、Chrome 拡張機能"
   source: "4af1f130546f"

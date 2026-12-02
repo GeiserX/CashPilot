@@ -1805,8 +1805,8 @@ nodepay.short_description:
   text: "Udostępnianie przepustowości DePIN dla AI - rozszerzenie przeglądarki"
   source: "7aa93479e001"
 noderr.cashout.notes:
-  text: "Nagrody trafiają do własnego portfela węzła i odbiera się je z aplikacji lub dAppki. W fazie beta są to tokeny testnetu Base Sepolia bez wartości rynkowej."
-  source: "f7a6be9551ae"
+  text: "Noderr wysyła NODR z testnetu bezpośrednio do portfela węzła na Base Sepolia. Wypłaty są zaprojektowane jako cotygodniowe, a nowy portfel czeka 7 dni na pierwszą wypłatę. NODR z testnetu nie ma wartości rynkowej."
+  source: "e126bd251f34"
 noderr.description:
   text: "Noderr Micronodes to poziom wejściowy Noderr Protocol na Base. Zamień zapasowy telefon z Androidem, komputer z Windows, Maca lub Linuxa albo przeglądarkę w mikrowęzeł. Mikrowęzeł może udostępniać sieci część twojego łącza internetowego i zarabiać NODR. Udostępnianie jest wyłączone, dopóki go nie włączysz. Witryny odwiedzane przez inne osoby za jego pośrednictwem widzą twój adres IP.\n"
   source: "dde38cd9de8a"
@@ -1814,23 +1814,23 @@ noderr.disclosure.account_rules:
   text: "Jeden węzeł na urządzenie, każdy z własnym nieprzenoszalnym Utility NFT; uruchamianie kilku urządzeń jest dozwolone i zalecane. Nie opublikowano limitu na IP. Nie ma konta w zwykłym sensie: tożsamością jest portfel generowany przez aplikację przy pierwszym uruchomieniu."
   source: "a5eb4c84d09b"
 noderr.disclosure.data_collected:
-  text: "Dostawca mówi: \"Klucze portfela pozostają na twoim urządzeniu i nigdy nie są wysyłane do sieci\". Adres portfela węzła i jego TrustFingerprint, tworzony na podstawie czasu działania, wskaźnika powodzenia i stawki, są publicznie dostępne on-chain."
-  source: "6b2b9f4ae7a6"
+  text: "Dostawca mówi: \"Klucze portfela pozostają na twoim urządzeniu i nigdy nie są wysyłane do sieci\". Adresy portfeli i wyniki TrustFingerprint są publicznie dostępne on-chain. Projekt Noderr tworzy wynik na podstawie czasu działania, wskaźnika powodzenia i wysokości stawki; dokumentacja mówi, że wyniki on-chain są wciąż wartościami początkowymi. Jeśli nie wyłączysz opcji \"Wysyłaj anonimowe liczniki konfiguracji\", aplikacja wysyła losowy identyfikator instalacji, platformę, wersję aplikacji i informacje o tym, które kroki konfiguracji powiodły się."
+  source: "6776a7e48ae0"
 noderr.disclosure.isp_risk:
   text: "Na Androidzie udostępniane łącze to mobilny abonament operatora: dokumentacja samego dostawcy ostrzega, że udostępnianie może być niedozwolone w zasadach dopuszczalnego użytkowania niektórych operatorów, a udostępniany ruch zużywa limit pakietu. W przypadku klientów desktopowych i przeglądarkowych dostawca nic nie mówi o regulaminach dostawców internetu."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "Część łącza internetowego urządzenia. Gdy udostępnianie jest włączone, ruch internetowy innych osób przechodzi przez węzeł, a odwiedzane przez nie witryny widzą jego adres IP. Na Androidzie zużywa to pakiet danych. Telefon z Androidem skonfigurowany jako pełny węzeł wykonuje też zadania automatyzacji dostawcy, które wymagają ułatwień dostępu i debugowania bezprzewodowego."
-  source: "06518012fab0"
+  text: "Część łącza internetowego urządzenia. Gdy udostępnianie jest włączone, ruch internetowy innych osób przechodzi przez węzeł, a odwiedzane przez nie witryny widzą jego adres IP. Na Androidzie ruch udostępniany przez transmisję danych zużywa pakiet danych. Telefon z Androidem skonfigurowany jako pełny węzeł wykonuje też zadania automatyzacji dostawcy, które wymagają ułatwień dostępu i debugowania bezprzewodowego."
+  source: "c14333a5dbf9"
 noderr.disclosure.third_party_traffic:
-  text: "Tak, gdy udostępnianie jest włączone. Ruch internetowy innych osób przechodzi przez węzeł, a odwiedzane przez nie witryny widzą twój adres IP. Na Androidzie aplikacja najpierw prosi o zgodę, a udostępniany ruch zużywa pakiet danych."
-  source: "62c324afa377"
+  text: "Tak, gdy udostępnianie jest włączone. Ruch internetowy innych osób przechodzi przez węzeł, a odwiedzane przez nie witryny widzą twój adres IP. Na Androidzie aplikacja najpierw prosi o zgodę, a ruch udostępniany przez transmisję danych zużywa pakiet danych."
+  source: "0f2f5f370988"
 noderr.earnings.notes:
   text: "Do 0.1 NODR za każdą godzinę, w której węzeł jest online i udostępnia łącze przez co najmniej 45 minut, jeśli jego portfel posiada Utility NFT. Do 2.4 NODR dziennie na portfel. Nagrody są wypłacane partiami, a nowy portfel czeka 7 dni na pierwszą wypłatę. Wypłata w ramach partii może być niższa po osiągnięciu jej budżetu."
   source: "ca8b99f6f51a"
 noderr.payment.frequency:
-  text: "Na żądanie"
-  source: "be820103712e"
+  text: "Partiami"
+  source: "12beff868e58"
 noderr.payout.notes:
   text: "Aplikacja przy pierwszym uruchomieniu tworzy portfel węzła i wybija do niego darmowy, nieprzenoszalny (soulbound) Utility NFT. Zrób kopię zapasową portfela z aplikacji: utrata urządzenia oznacza utratę tożsamości węzła. W fazie beta nagrody są na Base Sepolia (testnet)."
   source: "f12d6a765740"
@@ -1841,20 +1841,23 @@ noderr.rating.cons.1.text:
   text: "Przy włączonym udostępnianiu ruch internetowy innych osób wychodzi przez twój adres IP. Noderr nie mówi, kto wysyła ten ruch ani jak sprawdza te osoby."
   source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "Klient ma zamknięty kod źródłowy. Klucze portfela pozostają na urządzeniu, ale czas działania, wskaźnik powodzenia i stawka węzła są publicznie dostępne on-chain."
-  source: "fa69d80efa6e"
+  text: "Klucze portfela pozostają na urządzeniu, ale adresy portfeli i wyniki TrustFingerprint są publicznie dostępne on-chain, a aplikacja wysyła anonimowe liczniki konfiguracji, jeśli ich nie wyłączysz."
+  source: "10a36d6f7704"
 noderr.rating.cons.3.text:
   text: "Wciąż beta na testnecie Base Sepolia."
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
   text: "CashPilot nie uruchamia Noderr: korzystasz z własnej aplikacji lub rozszerzenia dostawcy, więc CashPilot nie może ich za Ciebie wdrożyć ani zaktualizować. Ich regulaminu nie sprawdzono pod kątem kontenerów."
   source: "77c0f8f36c93"
+noderr.rating.cons.5.text:
+  text: "Nagrody są wypłacane tylko w NODR, tokenie kryptograficznym wysyłanym do portfela węzła na Base w cotygodniowych partiach."
+  source: "11780ba385b1"
 noderr.rating.pros.0.text:
   text: "Bez konta: aplikacja generuje portfel przy pierwszym uruchomieniu."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android działa przez Wi-Fi lub transmisję danych; pozostali klienci nie publikują wymagań dotyczących IP."
-  source: "9b71c3db18b7"
+  text: "Android łączy się przez Wi-Fi lub transmisję danych; udostępnianie łącza operatora wymaga karty SIM z transmisją danych. Pozostali klienci nie publikują wymagań dotyczących IP."
+  source: "d4ead1aff2c7"
 noderr.short_description:
   text: "Mikrowęzeł Noderr: Android, Windows, Mac, Linux (w tym Raspberry Pi), rozszerzenie Chrome"
   source: "4af1f130546f"

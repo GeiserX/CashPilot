@@ -1805,8 +1805,8 @@ nodepay.short_description:
   text: "AI용 DePIN 대역폭 공유 - 브라우저 확장 프로그램"
   source: "7aa93479e001"
 noderr.cashout.notes:
-  text: "보상은 노드 자체 지갑에 쌓이며 앱이나 dApp에서 수령합니다. 베타 기간에는 시장 가치가 없는 Base Sepolia 테스트넷 토큰입니다."
-  source: "f7a6be9551ae"
+  text: "Noderr는 테스트넷 NODR을 Base Sepolia의 노드 지갑으로 직접 전송합니다. 지급은 매주 실행되도록 설계되었으며, 새 지갑은 첫 지급까지 7일을 기다립니다. 테스트넷 NODR에는 시장 가치가 없습니다."
+  source: "e126bd251f34"
 noderr.description:
   text: "Noderr Micronodes는 Base의 Noderr Protocol 입문 등급입니다. 여분의 Android 스마트폰, Windows PC, Mac이나 Linux 컴퓨터 또는 브라우저를 마이크로노드로 만들 수 있습니다. 마이크로노드는 인터넷 연결의 일부를 네트워크와 공유하고 NODR을 얻을 수 있습니다. 직접 켜지 않는 한 공유는 꺼져 있습니다. 이를 통해 다른 사람이 방문하는 사이트에는 사용자의 IP 주소가 표시됩니다.\n"
   source: "dde38cd9de8a"
@@ -1814,23 +1814,23 @@ noderr.disclosure.account_rules:
   text: "기기당 노드 하나이며, 각 노드에 고유한 소울바운드 Utility NFT가 있습니다. 여러 기기를 실행하는 것은 허용되며 권장됩니다. IP당 제한은 공개되어 있지 않습니다. 일반적인 의미의 계정은 없습니다: 신원은 앱이 첫 실행 시 생성하는 지갑입니다."
   source: "a5eb4c84d09b"
 noderr.disclosure.data_collected:
-  text: "제공업체는 \"지갑 키는 기기에 남아 있으며 네트워크로 전송되지 않습니다\"라고 말합니다. 노드의 지갑 주소와 가동 시간, 성공률 및 스테이크로 구성된 TrustFingerprint는 온체인에 공개됩니다."
-  source: "6b2b9f4ae7a6"
+  text: "제공업체는 \"지갑 키는 기기에 남아 있으며 네트워크로 전송되지 않습니다\"라고 말합니다. 지갑 주소와 TrustFingerprint 점수는 온체인에 공개됩니다. Noderr의 설계는 가동 시간, 성공률 및 스테이크로 점수를 구성하며, 문서에는 온체인 점수가 아직 시작 값이라고 나와 있습니다. \"익명 설정 횟수 전송\"를 끄지 않으면 앱은 무작위 설치 ID, 플랫폼, 앱 버전 및 성공한 설정 단계를 전송합니다."
+  source: "6776a7e48ae0"
 noderr.disclosure.isp_risk:
   text: "Android에서 공유되는 연결은 통신사 모바일 요금제입니다: 제공업체의 문서는 일부 통신사의 이용 정책상 공유가 허용되지 않을 수 있다고 경고하며, 공유된 트래픽은 요금제 데이터에서 차감됩니다. 데스크톱 및 브라우저 클라이언트에 대해서는 제공업체가 ISP 약관에 대해 아무것도 말하지 않습니다."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "기기 인터넷 연결의 일부입니다. 공유가 켜져 있으면 다른 사람의 웹 트래픽이 노드를 통과하고 방문한 사이트에는 해당 IP 주소가 표시됩니다. Android에서는 데이터 요금제를 사용합니다. 풀 노드로 설정된 Android 휴폰은 제공업체의 자동화 작업도 실행하며, 여기에는 접근성 및 무선 디버깅 권한이 필요합니다."
-  source: "06518012fab0"
+  text: "기기 인터넷 연결의 일부입니다. 공유가 켜져 있으면 다른 사람의 웹 트래픽이 노드를 통과하고 방문한 사이트에는 해당 IP 주소가 표시됩니다. Android에서는 모바일 데이터를 통해 공유된 트래픽이 데이터 요금제에서 차감됩니다. 풀 노드로 설정된 Android 스마트폰은 제공업체의 자동화 작업도 실행하며, 여기에는 접근성 및 무선 디버깅 권한이 필요합니다."
+  source: "c14333a5dbf9"
 noderr.disclosure.third_party_traffic:
-  text: "예, 공유가 켜져 있을 때입니다. 다른 사람의 웹 트래픽이 노드를 통과하고 방문한 사이트에는 사용자의 IP 주소가 표시됩니다. Android에서는 앱이 먼저 동의를 요청하며 공유된 트래픽은 데이터 허용량을 사용합니다."
-  source: "62c324afa377"
+  text: "예, 공유가 켜져 있을 때입니다. 다른 사람의 웹 트래픽이 노드를 통과하고 방문한 사이트에는 사용자의 IP 주소가 표시됩니다. Android에서는 앱이 먼저 동의를 요청하며 모바일 데이터를 통해 공유된 트래픽은 데이터 허용량을 사용합니다."
+  source: "0f2f5f370988"
 noderr.earnings.notes:
   text: "노드 지갑이 Utility NFT를 보유한 경우, 노드가 온라인 상태에서 최소 45분 동안 공유하는 시간 1시간당 최대 0.1 NODR을 받습니다. 지갑당 하루 최대 2.4 NODR입니다. 보상은 배치로 지급되며, 새 지갑은 첫 지급까지 7일을 기다립니다. 예산에 도달한 배치는 지급액이 적을 수 있습니다."
   source: "ca8b99f6f51a"
 noderr.payment.frequency:
-  text: "요청 시"
-  source: "be820103712e"
+  text: "배치 지급"
+  source: "12beff868e58"
 noderr.payout.notes:
   text: "앱은 첫 실행 시 노드 지갑을 만들고 무료 소울바운드 Utility NFT를 그 지갑에 발행합니다. 앱에서 지갑을 백업하십시오: 기기를 잃어버리면 노드 신원도 잃습니다. 베타 기간에 보상은 Base Sepolia(테스트넷)에 있습니다."
   source: "f12d6a765740"
@@ -1841,20 +1841,23 @@ noderr.rating.cons.1.text:
   text: "공유가 켜져 있으면 다른 사람의 웹 트래픽이 사용자의 IP 주소를 통해 나갑니다. Noderr는 누가 그 트래픽을 전송하는지 또는 어떻게 확인하는지 밝히지 않습니다."
   source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "클로즈드 소스 클라이언트입니다. 지갑 키는 기기에 남아 있지만 노드의 가동 시간, 성공률 및 스테이크는 온체인에 공개됩니다."
-  source: "fa69d80efa6e"
+  text: "지갑 키는 기기에 남아 있지만 지갑 주소와 TrustFingerprint 점수는 온체인에 공개되며, 끄지 않으면 앱이 익명 설정 횟수를 전송합니다."
+  source: "10a36d6f7704"
 noderr.rating.cons.3.text:
   text: "아직 Base Sepolia의 테스트넷 베타입니다."
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
   text: "CashPilot은 Noderr를 실행하지 않습니다. 제공업체의 자체 앱이나 확장 프로그램을 사용하므로 CashPilot이 대신 배포하거나 업데이트할 수 없습니다. 컨테이너 사용에 관한 약관은 확인하지 않았습니다."
   source: "77c0f8f36c93"
+noderr.rating.cons.5.text:
+  text: "보상은 암호화폐 토큰인 NODR로만 지급되며, Base의 노드 지갑으로 주간 배치로 전송됩니다."
+  source: "11780ba385b1"
 noderr.rating.pros.0.text:
   text: "계정이 없습니다. 앱이 첫 실행 시 지갑을 생성합니다."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android는 Wi-Fi 또는 모바일 데이터로 작동합니다. 다른 클라이언트는 IP 요구 사항을 공개하지 않습니다."
-  source: "9b71c3db18b7"
+  text: "Android는 Wi-Fi 또는 모바일 데이터로 연결됩니다. 통신사 연결을 공유하려면 모바일 데이터가 있는 SIM이 필요합니다. 다른 클라이언트는 IP 요구 사항을 공개하지 않습니다."
+  source: "d4ead1aff2c7"
 noderr.short_description:
   text: "Noderr 마이크로노드: Android, Windows, Mac, Linux(Raspberry Pi 포함), Chrome 확장 프로그램"
   source: "4af1f130546f"
