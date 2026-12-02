@@ -52,10 +52,16 @@ recreates the worker with the same compose file, the same `/data` and the
 same `.env`. **We keep it
 and do not build a second updater.** Three consequences:
 
-* "Upgrade to tag X" means the newest patch of the series the compose file
-  pins (`drumsergio/cashpilot-worker:3.4`). Moving to a new series stays a
-  change the operator makes in the compose file (UPGRADING.md), so the update
-  never crosses a minor or a major version.
+* The helper applies the compose file as it is on disk and never edits it.
+  With the shipped files, "upgrade to tag X" means the newest patch of the
+  series they pin (`drumsergio/cashpilot-worker:3.4`). Moving to a new series
+  is a change the operator makes in the compose file (UPGRADING.md). If the
+  operator edits the pin or the `/data` mount first, the next update applies
+  that edit, as `docker compose up -d` by hand would. We document this rather
+  than second-guess the operator's file.
+* On a proxied install whose owner isolation hides the dashboard container,
+  the helper updates the worker only, and the card says so (this exists
+  today).
 * The order travels on the existing authenticated call from the dashboard to
   the worker. It names no image, tag or path. The worker derives all of them
   from its own container labels.
@@ -97,6 +103,14 @@ The dashboard setting is policy. The worker enforces the lock:
 * `managed`, empty or unset: the worker follows the dashboard's mode.
 * Any other value locks too, and the worker logs it, so a typo such as
   `anounce` cannot leave a GitOps server open.
+* The shipped compose files pass `CASHPILOT_UPGRADE_MODE` to the worker
+  service. A copied compose file needs the same line, and UPGRADING.md says
+  so: a value only in `.env` never reaches the container otherwise. Unraid
+  installs have no compose project, so the in-app update never runs there
+  and the template needs no variable.
+* The lock exists from the release that ships it on. An older worker ignores
+  the variable. The dashboard shows such a worker's lock as unknown (no
+  `upgrade_lock` feature), never as unlocked.
 * The worker reports the lock in its heartbeat (`system_info.upgrade_lock`,
   plus the feature `upgrade_lock`, so the dashboard can tell an old worker
   from an unlocked one). The card then shows "locked on the server" and no
@@ -121,8 +135,12 @@ newest Android tag). `/api/workers` adds, per worker:
 * `latest_version`: the newest release on that worker's track (server or
   Android). Desktop gets none, because it updates itself.
 * `update_available`: the worker's version is older than `latest_version`,
-  compared by patch (`version.is_newer`). An unknown version on either side
-  gives false.
+  compared by patch (`version.is_newer`). An unknown or malformed version on
+  either side gives false. A worker reports its version in JSON, so a number,
+  a list or non-ASCII digits such as `3.4.²` must read as unknown, never
+  raise. This is a published-release notice: a newer series is "available"
+  even though the pinned compose file cannot install it. The update card
+  keeps its own patch-level answer for what the button would do.
 * `upgrade_mode` and `upgrade_lock`.
 
 The fleet page shows "vX.Y.Z available" in the version cell next to the
@@ -193,21 +211,43 @@ a different transport, and is rejected for the same reason.
   the expiry (one hour) and, once used, the time and the client id it
   enrolled. At most 20 unused tokens may be live at once.
 * **Using one.** The worker reads `CASHPILOT_ENROLL_TOKEN`. While it has no
-  per-worker key and no `CASHPILOT_API_KEY`, its heartbeat carries the token
-  as the bearer. The dashboard treats a matching token like the shared key in
-  the enrolment step, with these limits:
-  * It enrols only a client id that has **no row yet**. A token cannot take
-    over an existing or a removed worker's identity.
-  * The claim is one atomic `UPDATE … WHERE used_at IS NULL AND revoked_at IS
-    NULL AND expires_at > now`, so the token works once.
-  * The same token, from the same client id, re-delivers the issued key while
-    that key is unconfirmed and the 24-hour confirm window is open. A worker
-    that lost the enrolment reply is not locked out. A token from another
-    client id is refused.
-  * After the worker confirms its own key, the token is never accepted again.
-* **Not a command key.** The token authenticates the heartbeat to the
-  dashboard only. The worker never accepts it on its own API, and the token
-  never gets the `fleet` role on the dashboard.
+  per-worker key, its heartbeat carries the token as the bearer, before
+  `CASHPILOT_API_KEY` or a key read from `/fleet`. The token is kept apart
+  from the worker's command credentials. `_active_key()` never returns it, so
+  the worker never accepts it on its own API, and it never keys the identity
+  digest. On the dashboard only the heartbeat route takes it.
+  Earnings import and retirement keep requiring the worker's own key, and
+  the token never gets the `fleet` role. The dashboard checks a token before
+  it needs the shared key, so a token works even on a dashboard whose shared
+  key is unset.
+* **The client id.** A token enrols only a client id of the shape a current
+  worker generates (32 lowercase hex characters, `uuid4().hex`). A name, the
+  reserved `server` id and any other legacy id are refused. That id must have
+  **no worker row** and no other token bound to it. A token cannot take over
+  an existing worker's identity.
+* **The claim.** One transaction does all of this:
+  * checks that the token is unused, unrevoked and unexpired,
+  * checks the client id as above,
+  * binds the token to the id,
+  * creates the worker row and stores the new key,
+  * writes the initial `upgrade_mode`: `managed` when the token asked for it,
+    else an explicit `announce`, so a removed worker that joins again never
+    inherits an old setting.
+
+  A second token for the same id, or a second claim of the same token, fails
+  inside that transaction.
+* **Retries.** The same token from the same client id re-delivers the issued
+  key while that key is unconfirmed and the 24-hour confirm window is open.
+  This holds after the token's one-hour expiry too. If the dashboard stopped after the
+  claim but before the key was stored, the same token and id finish the
+  enrolment. A token from another id is refused. After the worker confirms its
+  own key, the token is never accepted again.
+* **No shared key to a token worker.** Today the dashboard signs calls to a
+  worker whose key is unconfirmed with the shared fleet key. For a worker that
+  enrolled with a token, that would hand the shared key to whatever address
+  the token holder advertised. So a token-enrolled worker gets no
+  authenticated call before it confirms its key, and only its own key after.
+  The fallback to the shared key stays for shared-key enrolment only.
 * **Revoking.** The owner can revoke an unused token. Revoking a used one
   changes nothing for the worker it enrolled, and the page says so: removing
   the worker is how to cut that one off.
@@ -223,19 +263,32 @@ a different transport, and is rejected for the same reason.
 Built on the server from validated fields, and tested as such:
 
 * Name: 1 to 64 characters from `A-Z a-z 0-9 . _ -`.
-* Dashboard URL: `http` or `https`, a host, an optional port, no path, no
-  user info.
-* Server address: an IP address or a host name. The bind address
-  (`CASHPILOT_WORKER_BIND_ADDR`) is written only when the address is an IP.
-  Otherwise the block says which IP to put there.
+* Dashboard URL: `http` or `https`, a host and an optional port from 1 to
+  65535. No path, query, fragment or user info. The worker's own rule for
+  plain `http://` applies here too, and it allows plain HTTP only to a
+  private or Tailscale host. So the wizard never builds a command whose
+  worker would refuse to send its heartbeat.
+* Server address: a private, CGNAT (Tailscale) or unique-local IP address.
+  It becomes the bind address (`CASHPILOT_WORKER_BIND_ADDR`), so the worker
+  API never listens on a public address or on every interface. An optional
+  host name (a MagicDNS name, for example) can replace the IP in the
+  advertised `CASHPILOT_WORKER_URL`.
+* The commands start with `mkdir cashpilot-worker && cd cashpilot-worker`.
+  `mkdir` fails when the folder exists, so the block never overwrites an
+  install.
 * The `.env` is written through a quoted heredoc (`<<'EOF'`), so the shell
   expands nothing inside it.
-* The compose file comes from the release tag the dashboard runs
-  (`v3.4.0`), or from `main` on a development build.
-* With "Let CashPilot update this server", the block also writes
-  `CASHPILOT_COMPOSE_DIR=$PWD`. When the token is used, the dashboard sets
-  that worker's `upgrade_mode` to `managed`. Without it the worker stays in
-  `announce`.
+* With "Let CashPilot update this server", one more line appends
+  `CASHPILOT_COMPOSE_DIR` with the folder's absolute path
+  (`printf 'CASHPILOT_COMPOSE_DIR=%s\n' "$PWD" >> .env`), so `.env` holds a
+  real path and Compose interpolates nothing. When the token is claimed, the
+  dashboard sets that worker's `upgrade_mode` to `managed`.
+* The compose file comes from the release tag the dashboard runs (for
+  example `v3.5.0`), or from `main` on a development build, and is started
+  with `-f docker-compose.worker.yml`. The worker compose file and image
+  read the token variable from the release that ships this feature. A
+  dashboard of that release therefore always points at a file and an image
+  that read it.
 
 ### The wizard
 
@@ -248,8 +301,10 @@ Built on the server from validated fields, and tested as such:
 2. Run this on the server. The page shows the command block with a copy
    button, and the expiry.
 3. Waiting for the server. The page polls the token's state: waiting,
-   enrolled (key issued), confirmed. Then it reads `/api/workers` to show
-   whether the dashboard can reach the worker at its address. An expired or revoked token says
+   enrolled (key issued), confirmed. A heartbeat proves only that the worker
+   reaches the dashboard. So once the key is confirmed, the status call asks
+   the worker for `/api/status` with the worker's own key. The page then
+   shows whether the dashboard reaches the worker at its address. An expired or revoked token says
    so and offers a new command.
 
 The existing Desktop instructions and the shared key reveal stay below the
