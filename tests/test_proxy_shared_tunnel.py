@@ -8017,7 +8017,8 @@ class TestInterruptedCopyMoveRecovery:
         clone.stop()
         proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
         ready = docker.ready
-        destination.attrs["State"]["StartedAt"] = datetime.now(UTC).isoformat()
+        owner_wait = timedelta(seconds=proxy_tunnel.READY_TIMEOUT + 1)
+        destination.attrs["State"]["StartedAt"] = (datetime.now(UTC) - owner_wait).isoformat()
         with patch.object(docker, "ready", lambda container: container is not destination and ready(container)):
             assert proxy_tunnel.recover_moves(0) == []
             assert docker.named(name) is clone and original.id in docker.by_id
@@ -8028,7 +8029,7 @@ class TestInterruptedCopyMoveRecovery:
             assert docker.named(name) is clone and clone.status == "running"
             assert original.id not in docker.by_id
         else:
-            elapsed = timedelta(seconds=proxy_tunnel.READY_TIMEOUT + 1)
+            elapsed = timedelta(seconds=proxy_tunnel.STAGED_STALE_SECONDS + 1)
             destination.attrs["State"]["StartedAt"] = (datetime.now(UTC) - elapsed).isoformat()
             with patch.object(docker, "ready", lambda container: container is not destination and ready(container)):
                 assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
@@ -8044,6 +8045,18 @@ class TestInterruptedCopyMoveRecovery:
         assert proxy_tunnel.recover_moves(0) == []
         assert docker.named(name) is clone and original.id in docker.by_id
         assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_readiness_timeout_keeps_a_clone_saved_by_an_older_worker(self, docker, interrupted_move):
+        name, original, clone, _, destination = interrupted_move
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id)
+        proxy_tunnel._record_container(name, clone.id)
+        ready = docker.ready
+
+        with patch.object(docker, "ready", lambda container: container is not destination and ready(container)):
+            assert proxy_tunnel.recover_moves(0) == []
+
+        assert docker.named(name) is clone and original.id in docker.by_id
+        assert proxy_tunnel._recorded_containers()[name] == clone.id
 
     def test_recovery_restarts_a_running_inner_whose_gate_is_down(self, docker, interrupted_move):
         name, original, clone, _, destination = interrupted_move

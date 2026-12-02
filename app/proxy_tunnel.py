@@ -4245,10 +4245,16 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         if gate_down or destination.status == "exited":
             return destination, clone_id
         run = _started_at(destination)
-        if _seconds_since(run) >= READY_TIMEOUT and _ready_missing(destination):
-            # The current run had time to prove its exit. Keep a clone that
-            # already proved its start, or one with no original to restore.
-            if phase == "started-and-ready" or _going(aside) or not _same_run(destination, run):
+        # The tunnel keeps probing after the deploy's shorter readiness wait.
+        if _seconds_since(run) >= STAGED_STALE_SECONDS and _ready_missing(destination):
+            # Keep a clone that already proved its start or was saved as the
+            # copy by an older worker.
+            if (
+                phase == "started-and-ready"
+                or _going(aside)
+                or f"{name}@{clone_id}" in _read_names(CONTAINER_MARKER)
+                or not _same_run(destination, run)
+            ):
                 return None
             can_finish = False
     if can_finish:
