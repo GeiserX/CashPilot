@@ -2810,9 +2810,8 @@ const CP = (() => {
       actionBtns = `<div class="action-btns">
           ${claimBtn}
           ${settingsBtn}
-          ${_canWrite ? `
-          <button class="btn btn-primary btn-sm" data-action="openServiceDetail" data-stop="1" data-a1="${escapeHtml(svc.slug)}">${t('app.redeploy')}</button>
-          <button class="btn btn-ghost btn-sm" data-action="forgetDeployment" data-stop="1" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.forget')}</button>` : ''}
+          ${_isOwner ? `<button class="btn btn-primary btn-sm" data-action="openServiceDetail" data-stop="1" data-a1="${escapeHtml(svc.slug)}">${t('app.redeploy')}</button>` : ''}
+          ${_canWrite ? `<button class="btn btn-ghost btn-sm" data-action="forgetDeployment" data-stop="1" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.forget')}</button>` : ''}
         </div>`;
     } else {
       // Single instance — build container buttons targeting the right node
