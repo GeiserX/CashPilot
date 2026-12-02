@@ -432,13 +432,18 @@ def _created_key(name: str, previous: str, container_id: str) -> str:
 
 
 def _record_pair(path: str, name: str, previous: str, container_id: str, *, phase: str = "") -> None:
-    changes = path in (MOVE_MARKER, PROMOTION_MARKER)
-    if changes:
-        # Its first record: nothing of the move or promotion was changed yet.
+    # The first record of a tunnel promotion or copy move is refused while a
+    # downgrade may run: nothing of it was changed yet. Its later records never
+    # are, or a move would stop half done. A promotion asks Docker here; a move
+    # asked before it made its clone (_clone_into), which a refusal here, if
+    # its removal failed, would leave unrecorded.
+    first = path == PROMOTION_MARKER or (path == MOVE_MARKER and phase == "created")
+    if path == PROMOTION_MARKER:
         _refuse_during_downgrade(name)
     with _held_lock:
-        if changes and _downgrade_starting(_downgrade):
-            # Set since Docker was asked (hold_changes_for_downgrade sets it under this lock).
+        if first and _downgrade is not None:
+            # Once Docker said none runs, no hold is left (_downgrade_running):
+            # this one was set since (hold_changes_for_downgrade, under this lock).
             raise ProxyTunnelError(t("err.proxy_tunnel.downgrade_running", name=name))
         try:
             records = _read_names(path)
