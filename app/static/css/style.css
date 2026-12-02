@@ -1935,7 +1935,7 @@ a.svc-name:hover { text-decoration: underline; }
   background: none; font-size: var(--fs-2); font-weight: 400; color: var(--text-secondary); white-space: nowrap;
 }
 .badge-running, .badge-deployed { color: var(--text-primary); background: none; }
-.badge-stopped, .badge-broken, .badge-error { color: var(--error); background: none; font-weight: 600; }
+.badge-stopped, .badge-broken, .badge-error, .badge-missing { color: var(--error); background: none; font-weight: 600; }
 .badge-unknown, .badge-available, .badge-category, .badge-residential, .badge-docker { color: var(--text-muted); background: none; }
 .badge-external { color: var(--text-secondary); background: none; }
 .badge-warning { color: var(--warning); background: none; }
@@ -1952,7 +1952,7 @@ a.svc-name:hover { text-decoration: underline; }
 
 .status-dot.running { background: var(--success); }
 .status-dot.stopped { background: var(--error); }
-.status-dot.exited, .status-dot.error, .status-dot.dead { background: var(--error); }
+.status-dot.exited, .status-dot.error, .status-dot.dead, .status-dot.missing { background: var(--error); }
 .status-dot.external { background: var(--text-muted); }
 
 /* Row action icons */

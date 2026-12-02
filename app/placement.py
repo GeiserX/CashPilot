@@ -65,6 +65,30 @@ def can_see_docker(worker: dict[str, Any]) -> bool:
     return not is_android(info) and bool(info.get("docker_available", False))
 
 
+def heartbeat_partial(info: dict[str, Any]) -> bool:
+    """Whether a worker's heartbeat said it could not list everything: its
+    containers, its proxied copies, or which of those are routed services."""
+    return (
+        info.get("containers_listed") is False
+        or ("proxied" in info and info["proxied"] is None)
+        or info.get("routes_read") is False
+    )
+
+
+def fleet_inventory(workers: list[dict[str, Any]]) -> tuple[bool, list[dict[str, Any]], list[dict[str, Any]]]:
+    """Whether the fleet's online Docker workers sent a complete container inventory.
+
+    Returns ``(complete, blind, partial)``. ``complete`` is True only when at
+    least one online worker can read Docker and no online Docker host is blind
+    or sent a partial inventory (containers, proxied copies, or routes).
+    """
+    online = [w for w in workers if w.get("status") == "online"]
+    docker_online = [w for w in online if can_see_docker(w)]
+    blind = [w for w in online if is_blind(w)]
+    partial = [w for w in docker_online if heartbeat_partial(system_info(w))]
+    return bool(docker_online) and not blind and not partial, blind, partial
+
+
 def _android_status(running: Any) -> str:
     if running is None:
         return "unknown"
@@ -161,6 +185,93 @@ def _sqlite_time(value: Any) -> datetime | None:
         return None
 
 
+def assess_missing(
+    deployments: list[dict[str, Any]],
+    specs: list[dict[str, Any]],
+    workers: list[dict[str, Any]],
+) -> (
+    tuple[dict[tuple[str, Any], datetime | None], set[tuple[str, Any]], set[str], dict[str, list[dict[str, Any]]]]
+    | None
+):
+    """Read-only inventory and placement assessment shared by the dashboard and alerts.
+
+    Returns ``(candidates, held, unavailable_specs, where)`` when the fleet has
+    a complete Docker inventory, else ``None``. Never mutates alert timers.
+    """
+    complete, _, _ = fleet_inventory(workers)
+    if not complete:
+        return None
+
+    where = runs_on(workers)
+    by_id = {w.get("id"): w for w in workers}
+    candidates: dict[tuple[str, Any], datetime | None] = {}
+    held: set[tuple[str, Any]] = set()
+    unavailable_specs: set[str] = set()
+
+    # Offline Docker hosts whose last report is older than a deploy cannot have
+    # listed it yet: that deployment may be running there.
+    offline_since = [
+        _sqlite_time(w.get("last_heartbeat"))
+        for w in workers
+        if w.get("status") != "online" and not is_android(system_info(w))
+    ]
+
+    for d in deployments:
+        slug = d.get("slug")
+        if not slug or (d.get("status") or "") == "external" or slug in where:
+            continue
+        deployed_at = _sqlite_time(d.get("deployed_at"))
+        if deployed_at is not None and any(seen is not None and seen < deployed_at for seen in offline_since):
+            held.add((slug, None))
+            continue
+        candidates[(slug, None)] = deployed_at
+
+    for s in specs:
+        slug, wid = s.get("slug"), s.get("worker_id")
+        if not slug:
+            continue
+        w = by_id.get(wid)
+        if w is None:
+            unavailable_specs.add(slug)
+            continue
+        if w.get("status") != "online" or not can_see_docker(w):
+            # Cannot look right now. A verdict already reached stands until it can.
+            held.add((slug, wid))
+            unavailable_specs.add(slug)
+            continue
+        if any(r["worker_id"] == wid for r in where.get(slug, [])):
+            continue
+        candidates[(slug, wid)] = _sqlite_time(s.get("deployed_at"))
+
+    return candidates, held, unavailable_specs, where
+
+
+def missing_deployments(
+    deployments: list[dict[str, Any]],
+    specs: list[dict[str, Any]],
+    workers: list[dict[str, Any]],
+    *,
+    now: datetime,
+    grace: timedelta = MISSING_GRACE,
+) -> set[str]:
+    """Managed deployment slugs confirmed absent from a complete fleet inventory.
+
+    Read-only: never updates alert timers. Treats an unavailable recorded
+    placement or a deploy still within ``grace`` as unknown.
+    """
+    assessed = assess_missing(deployments, specs, workers)
+    if assessed is None:
+        return set()
+    candidates, _, unavailable_specs, _ = assessed
+    settling: set[str] = set()
+    for (slug, _), deployed_at in candidates.items():
+        if deployed_at is not None and now - deployed_at < grace:
+            settling.add(slug)
+    return {
+        slug for (slug, wid) in candidates if wid is None and slug not in unavailable_specs and slug not in settling
+    }
+
+
 def missing(
     deployments: list[dict[str, Any]],
     specs: list[dict[str, Any]],
@@ -186,9 +297,10 @@ def missing(
     a desktop app or a browser extension CashPilot never deployed, so a worker
     not listing it says nothing.
 
-    Returns None when the fleet cannot tell: no worker online, or an online
-    Docker host that cannot read its socket (it may be the one running it). The
-    caller then neither raises nor clears anything.
+    Returns None when the fleet cannot tell: no online Docker worker, or an
+    online Docker host that cannot read its socket or sent a partial inventory
+    (it may be the one running it). The caller then neither raises nor clears
+    anything.
 
     ``first_missing`` remembers when each (slug, worker_id or None) was first
     seen missing and is updated in place. After the call its keys are exactly
@@ -200,47 +312,11 @@ def missing(
     ``first_missing``, neither clears nor re-pushes them. A box newly missing
     beside an alerted one still waits out its own grace.
     """
-    online = [w for w in workers if w.get("status") == "online"]
-    if not online:
+    assessed = assess_missing(deployments, specs, workers)
+    if assessed is None:
         return None
-    if any(is_blind(w) for w in online):
-        return None
-
-    where = runs_on(workers)
+    candidates, held, _, where = assessed
     by_id = {w.get("id"): w for w in workers}
-    candidates: dict[tuple[str, Any], datetime | None] = {}
-    held: set[tuple[str, Any]] = set()
-
-    # Offline Docker hosts whose last report is older than a deploy cannot have
-    # listed it yet: that deployment may be running there.
-    offline_since = [
-        _sqlite_time(w.get("last_heartbeat"))
-        for w in workers
-        if w.get("status") != "online" and not is_android(system_info(w))
-    ]
-
-    for d in deployments:
-        slug = d.get("slug")
-        if not slug or (d.get("status") or "") == "external" or slug in where:
-            continue
-        deployed_at = _sqlite_time(d.get("deployed_at"))
-        if deployed_at is not None and any(seen is not None and seen < deployed_at for seen in offline_since):
-            held.add((slug, None))
-            continue
-        candidates[(slug, None)] = deployed_at
-
-    for s in specs:
-        slug, wid = s.get("slug"), s.get("worker_id")
-        w = by_id.get(wid)
-        if not slug or w is None:
-            continue
-        if w.get("status") != "online" or not can_see_docker(w):
-            # Cannot look right now. A verdict already reached stands until it can.
-            held.add((slug, wid))
-            continue
-        if any(r["worker_id"] == wid for r in where.get(slug, [])):
-            continue
-        candidates[(slug, wid)] = _sqlite_time(s.get("deployed_at"))
 
     for key in set(first_missing) - set(candidates) - held:
         first_missing.pop(key, None)

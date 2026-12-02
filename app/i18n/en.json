@@ -1287,6 +1287,7 @@
   "app.status.dead": "Dead",
   "app.status.exited": "Exited",
   "app.status.external": "External",
+  "app.status.missing": "Missing",
   "app.status.paused": "Paused",
   "app.status.removing": "Removing",
   "app.status.restarting": "Restarting",

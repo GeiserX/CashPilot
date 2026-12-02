@@ -5151,6 +5151,10 @@
     "text": "बाहरी",
     "source": "68c114ea9c8c"
   },
+  "app.status.missing": {
+    "text": "ग़ायब",
+    "source": "6be36ca49ee8"
+  },
   "app.status.paused": {
     "text": "पॉज़ किया गया",
     "source": "e159b06187d3"
