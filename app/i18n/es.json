@@ -11463,6 +11463,10 @@
     "text": "Un contenedor llamado {name} que CashPilot no creó tiene el nombre que necesita el túnel nuevo.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "Se omitió la recuperación porque un contenedor de este túnel no coincide con el ID guardado del worker, o el worker aún no tiene un ID guardado para él.",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} se inició, pero el inicio podría no sobrevivir a un corte de energía. {error}. Vuelve a iniciarlo cuando el disco esté sano.",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "Autoprueba en el host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Fuente",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Incidentes notables",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "cripto",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "Fuente",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "Incidentes notables",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "Usar enlace directo",

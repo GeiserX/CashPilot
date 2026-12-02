@@ -11463,6 +11463,10 @@
     "text": "一个名为 {name}、并非由 CashPilot 创建的容器占用了新隧道所需的名称。",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "已跳过恢复，因为此隧道中的某个容器与 worker 保存的 ID 不匹配，或 worker 尚未为其保存 ID。",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} 已启动,但此次启动可能无法在断电后保留。{error}。磁盘恢复正常后请再次启动。",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "在主机上自检",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "来源",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "重要事件",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "加密货币",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "来源",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "重要事件",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "使用普通链接",

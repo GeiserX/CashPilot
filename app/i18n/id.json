@@ -11463,6 +11463,10 @@
     "text": "Kontainer bernama {name} yang tidak dibuat oleh CashPilot memegang nama yang diperlukan terowongan baru.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "Pemulihan dilewati karena sebuah kontainer di tunnel ini tidak cocok dengan ID tersimpan milik worker, atau worker belum memiliki ID tersimpan untuknya.",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} telah dimulai, tetapi permulaannya mungkin tidak bertahan dari pemadaman listrik. {error}. Mulai lagi setelah disk sehat.",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "Uji mandiri di host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Sumber",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Insiden penting",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "kripto",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "Sumber",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "Insiden penting",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "Gunakan tautan biasa",

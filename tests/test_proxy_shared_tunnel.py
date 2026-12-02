@@ -4794,6 +4794,10 @@ class TestAnOlderWorkersTunnelReplacementFollowups:
         assert docker.tunnels() == [old]
         assert "Recovery skipped" in caplog.text
         assert entry["recovery_skipped"] == proxy_tunnel.RECOVERY_SKIPPED and "saved ID" in entry["recovery_skipped"]
+        assert entry["recovery_skipped_wire"] == {
+            "code": "reason.tunnel.recovery_skipped_target_changed",
+            "params": {},
+        }
 
     def test_worker_start_checks_the_exact_id_before_moving_a_legacy_copy(self, docker):
         _legacy_pair(docker, "honeygain", proxy=_socks())

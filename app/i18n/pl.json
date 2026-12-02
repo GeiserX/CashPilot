@@ -11463,6 +11463,10 @@
     "text": "Kontener o nazwie {name}, którego CashPilot nie utworzył, zajmuje nazwę potrzebną nowemu tunelowi.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "Pominięto odzyskiwanie, ponieważ kontener w tym tunelu nie pasuje do zapisanego ID workera lub worker nie ma jeszcze dla niego zapisanego ID.",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} został uruchomiony, ale uruchomienie może nie przetrwać odcięcia prądu. {error}. Uruchom go ponownie, gdy dysk będzie sprawny.",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "Autotest na hoście",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Źródło",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Istotne incydenty",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "krypto",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "Źródło",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "Istotne incydenty",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "Użyj zwykłego linku",

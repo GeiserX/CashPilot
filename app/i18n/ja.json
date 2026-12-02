@@ -11463,6 +11463,10 @@
     "text": "CashPilot が作成していない {name} という名前のコンテナが、新しいトンネルに必要な名前を使っています。",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "このトンネル内のコンテナが worker に保存された ID と一致しないか、worker にまだ保存された ID がないため、復旧をスキップしました。",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} は開始されましたが、開始の記録は停電に耐えられない可能性があります。{error}。ディスクが正常になったら再度開始してください。",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "ホスト上でセルフテスト",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "出典",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "主なインシデント",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "暗号資産",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "出典",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "主なインシデント",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "通常リンクを使用",

@@ -11463,6 +11463,10 @@
     "text": "CashPilot이 만들지 않은 {name}(이)라는 이름의 컨테이너가 새 터널에 필요한 이름을 차지하고 있습니다.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "이 터널의 컨테이너가 worker에 저장된 ID와 일치하지 않거나 worker에 아직 저장된 ID가 없어 복구를 건너뛰었습니다.",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name}을(를) 시작했지만 시작 기록이 정전 후에도 유지되지 않을 수 있습니다. {error}. 디스크가 정상이 되면 다시 시작하세요.",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "호스트에서 자체 테스트",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "출처",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "주요 사건",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "암호화폐",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "출처",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "주요 사건",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "일반 링크 사용",

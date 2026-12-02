@@ -11463,6 +11463,10 @@
     "text": "Een container met de naam {name} die CashPilot niet heeft aangemaakt, gebruikt de naam die de nieuwe tunnel nodig heeft.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "Herstel overgeslagen omdat een container in deze tunnel niet overeenkomt met de opgeslagen ID van de worker, of de worker er nog geen opgeslagen ID voor heeft.",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} is gestart, maar de start overleeft een stroomstoring mogelijk niet. {error}. Start de dienst opnieuw zodra de schijf weer gezond is.",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "Zelftest op de host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Bron",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Opmerkelijke incidenten",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "crypto",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "Bron",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "Opmerkelijke incidenten",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "Gebruik directe link",

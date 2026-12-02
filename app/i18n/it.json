@@ -11463,6 +11463,10 @@
     "text": "Un container chiamato {name}, non creato da CashPilot, occupa il nome di cui il nuovo tunnel ha bisogno.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "Ripristino saltato perché un container in questo tunnel non corrisponde all'ID salvato del worker, oppure il worker non ha ancora un ID salvato per esso.",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} è stato avviato, ma l'avvio potrebbe non sopravvivere a un'interruzione di corrente. {error}. Avvialo di nuovo quando il disco è di nuovo sano.",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "Autotest sull'host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Fonte",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Incidenti rilevanti",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "cripto",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "Fonte",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "Incidenti rilevanti",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "Usa link diretto",

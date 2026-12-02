@@ -11463,6 +11463,10 @@
     "text": "Hawak ng isang container na nagngangalang {name}, na hindi ginawa ng CashPilot, ang pangalang kailangan ng bagong tunnel.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "Nilaktawan ang pag-recover dahil hindi tugma ang isang container sa tunnel na ito sa naka-save na ID ng worker, o wala pang naka-save na ID ang worker para dito.",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "Naisimulan ang {name}, pero maaaring hindi mabuhay ang pagsisimula sa isang pagkawala ng kuryente. {error}. Simulan muli kapag maayos na ang disk.",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "Self-test sa host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Pinagmulan",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Mga kapansin-pansing insidente",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "crypto",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "Pinagmulan",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "Mga kapansin-pansing insidente",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "Gumamit ng plain link",

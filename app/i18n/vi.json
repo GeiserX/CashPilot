@@ -11463,6 +11463,10 @@
     "text": "Một container tên {name} không do CashPilot tạo đang giữ cái tên mà đường hầm mới cần.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "Đã bỏ qua khôi phục vì một container trong tunnel này không khớp với ID đã lưu của worker, hoặc worker chưa có ID đã lưu cho container đó.",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} đã khởi động, nhưng lệnh khởi động có thể không tồn tại sau một lần mất điện. {error}. Hãy khởi động lại khi ổ đĩa đã ổn định.",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "Tự kiểm tra trên máy chủ",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Nguồn",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Sự cố đáng chú ý",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "tiền mã hóa",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "Nguồn",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "Sự cố đáng chú ý",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "Dùng liên kết thường",

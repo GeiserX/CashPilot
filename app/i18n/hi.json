@@ -11463,6 +11463,10 @@
     "text": "{name} नाम का एक कंटेनर, जिसे CashPilot ने नहीं बनाया, वह नाम रखता है जिसकी नए टनल को ज़रूरत है।",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "रिकवरी छोड़ दी गई क्योंकि इस टनल में एक कंटेनर worker की सहेजी गई ID से मेल नहीं खाता, या worker के पास अभी तक इसके लिए कोई सहेजी गई ID नहीं है।",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} शुरू किया गया है, लेकिन यह शुरुआत बिजली कटौती में टिक नहीं पाएगी। {error}. डिस्क ठीक होने पर इसे फिर से शुरू करें।",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "होस्ट पर स्व-परीक्षण",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "स्रोत",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "उल्लेखनीय घटनाएँ",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "क्रिप्टो",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "स्रोत",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "उल्लेखनीय घटनाएँ",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "साधारण लिंक उपयोग करें",

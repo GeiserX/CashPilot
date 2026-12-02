@@ -4987,11 +4987,15 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
         )
         if conflict:
             out[-1]["recovery_skipped"] = conflict
+            if wired := wire(conflict):
+                out[-1]["recovery_skipped_wire"] = wired
         elif sidecar is not None and (
             failure := _own_replacement_failure(sidecar.id)
             or _own_replacement_failure(_replace_waiting.get(sidecar.id, ""))
         ):
             out[-1]["recovery_skipped"] = failure.reason
+            if wired := wire(failure.reason):
+                out[-1]["recovery_skipped_wire"] = wired
         if not aside and earner is not None and (saved := recorded.get(str(earner.name))):
             out[-1]["recorded_container"] = saved
         if stopped is not None and earner is not None:
@@ -5282,10 +5286,7 @@ def _own_replacement_failure(tunnel_id: str) -> _ReplacementFailure | None:
     return failure if failure is not None and failure.source_id == tunnel_id else None
 
 
-RECOVERY_SKIPPED = (
-    "Recovery skipped because a container in this tunnel does not match the worker's saved ID, "
-    "or the worker has no saved ID for it yet."
-)
+RECOVERY_SKIPPED = Reason("reason.tunnel.recovery_skipped_target_changed")
 #: Seconds an image pull under the proxy's lock waits for the tunnel image: the
 #: heartbeat's replacement (_replace_restarting_tunnels) and a start (_pull_deadline).
 REPLACE_PULL_SECONDS = 60

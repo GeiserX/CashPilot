@@ -11463,6 +11463,10 @@
     "text": "CashPilot'un oluşturmadığı {name} adlı bir konteyner, yeni tünelin ihtiyaç duyduğu adı tutuyor.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "Bu tüneldeki bir konteyner worker'ın kayıtlı kimliğiyle eşleşmediği veya worker'ın bunun için henüz kayıtlı bir kimliği olmadığı için kurtarma atlandı.",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} başlatıldı ancak başlatma bir elektrik kesintisine dayanamayabilir. {error}. Disk sağlıklı olur olmaz yeniden başlatın.",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "Ana makinede öz test",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Kaynak",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Önemli olaylar",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "kripto",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "Kaynak",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "Önemli olaylar",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "Düz bağlantı kullan",
