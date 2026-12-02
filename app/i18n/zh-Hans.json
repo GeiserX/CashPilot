@@ -1671,6 +1671,18 @@
     "text": "未知工作节点 {worker_id}",
     "source": "190b9ba9d2aa"
   },
+  "api.update_announce_only": {
+    "text": "此服务器仅通知新版本。请在“设置”的“关于与更新”中，将此服务器的“来自 CashPilot 的更新”设为“允许”，然后重试。",
+    "source": "c241c70651c1"
+  },
+  "api.update_locked_on_server": {
+    "text": "此服务器的工作节点设置了 {env}，因此不接受来自仪表板的更新。请使用你自己的流水线更新它。",
+    "source": "3ae46d3f6728"
+  },
+  "api.upgrade_mode_invalid": {
+    "text": "更新模式必须是 announce 或 managed。",
+    "source": "402013346465"
+  },
   "api.upload_larger_than_kib": {
     "text": "上传内容超过 {value} KiB。",
     "source": "b16300f2ab42"
@@ -5299,6 +5311,30 @@
     "text": "未知——检查已禁用、尚未运行，或无法访问 GitHub",
     "source": "257d5b91347a"
   },
+  "app.update.mode_announce": {
+    "text": "仅通知（默认）",
+    "source": "f628e55991dd"
+  },
+  "app.update.mode_announce_note": {
+    "text": "CashPilot 会显示此服务器的新版本，但从不更新它。选择“允许”即可从这里更新。无论哪种方式，你自己的流水线都可以继续更新它。",
+    "source": "28c5bff3be2d"
+  },
+  "app.update.mode_label": {
+    "text": "来自 CashPilot 的更新",
+    "source": "c161e26b8dc3"
+  },
+  "app.update.mode_locked": {
+    "text": "已在服务器上锁定：其工作节点设置了 CASHPILOT_UPGRADE_MODE，因此 CashPilot 在这里只通知新版本。由你自己的流水线更新它。",
+    "source": "1887fd386423"
+  },
+  "app.update.mode_managed": {
+    "text": "允许",
+    "source": "1bb201d18835"
+  },
+  "app.update.mode_save_failed": {
+    "text": "无法保存更新模式。",
+    "source": "fd0e1874d84b"
+  },
   "app.update.newest_note": {
     "text": "你使用的是已知的最新版本。此按钮仍会重新运行文档中所述的拉取操作。",
     "source": "012271abfe71"
@@ -7074,6 +7110,10 @@
   "err.orchestrator.update_helper_needs_your_compose": {
     "text": "更新助手需要你的 compose 文件夹，Docker Compose 记录的位置是 {working_dir}，而 Docker 套接字代理只允许容器绑定它已知的文件夹。如果 Compose 是在另一个容器中替你运行的（webhook、Portainer 或其他部署工具），那么该路径位于那个容器内，而不在此主机上：请改为从你的部署工具更新该堆栈。否则，请使用 docker compose pull && docker compose up -d 更新，或者将下面这一行添加到 compose 文件旁边的 .env 中，然后运行一次 docker compose up -d（这会让容器通过代理绑定该文件夹，从而削弱代理的保护）：{compose_dir_env}={working_dir}",
     "source": "b267d59bd20e"
+  },
+  "err.orchestrator.upgrade_locked": {
+    "text": "此服务器拒绝来自仪表板的更新，因为其工作节点设置了 {env}。请使用你自己的流水线更新它。要从这里更新，请设置 {env}=managed（或将其删除）并重新创建工作节点。",
+    "source": "e28db7ecf69a"
   },
   "err.orchestrator.uses_machine_s_gpu_can": {
     "text": "{slug} 使用这台机器的 GPU，只能运行一个副本。",
@@ -9718,6 +9758,22 @@
   "fleet.version.android_skew": {
     "text": "这部手机上的 CashPilot Android 版本比最新发布的版本（{ref}）旧。请从 GitHub 发行页面安装较新的 APK。",
     "source": "3df5b6ba4ba6"
+  },
+  "fleet.version.available": {
+    "text": "v{version} 可用",
+    "source": "05c3af5b9331"
+  },
+  "fleet.version.available_announce_tip": {
+    "text": "有新版本发布。CashPilot 对此服务器仅通知该版本。要从仪表板更新，请在“设置”的“关于与更新”中允许此服务器更新。",
+    "source": "525238b9f38c"
+  },
+  "fleet.version.available_locked_tip": {
+    "text": "有新版本发布。此服务器的工作节点设置了 CASHPILOT_UPGRADE_MODE，因此由你自己的流水线更新它。",
+    "source": "796a4a924d20"
+  },
+  "fleet.version.available_managed_tip": {
+    "text": "有新版本发布。请在“设置”的“关于与更新”中更新此服务器。",
+    "source": "17ce0d04b278"
   },
   "fleet.version.latest": {
     "text": "最新 v{version}",

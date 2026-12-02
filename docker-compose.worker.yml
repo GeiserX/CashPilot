@@ -157,6 +157,9 @@ services:
       # before the proxy refuses (the in-app update, a host-folder bind).
       - CASHPILOT_COMPOSE_DIR=${CASHPILOT_COMPOSE_DIR:-}
       - CASHPILOT_PROXY_BIND_MOUNTS=${CASHPILOT_PROXY_BIND_MOUNTS:-}
+      # announce: this worker refuses updates from the dashboard, whatever its
+      # per-server setting says (for a server your own pipeline updates).
+      - CASHPILOT_UPGRADE_MODE=${CASHPILOT_UPGRADE_MODE:-}
       # The URL the UI uses to reach this worker.
       - CASHPILOT_WORKER_URL=${CASHPILOT_WORKER_URL:-}
     depends_on:

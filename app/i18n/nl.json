@@ -1671,6 +1671,18 @@
     "text": "Onbekende worker {worker_id}",
     "source": "190b9ba9d2aa"
   },
+  "api.update_announce_only": {
+    "text": "Deze server kondigt alleen nieuwe releases aan. Zet in Instellingen, onder \"Over en updates\", \"Updates vanuit CashPilot\" op \"Toegestaan\" voor deze server en probeer het opnieuw.",
+    "source": "c241c70651c1"
+  },
+  "api.update_locked_on_server": {
+    "text": "De worker van deze server stelt {env} in, dus hij krijgt geen updates via het dashboard. Werk hem bij met je eigen pipeline.",
+    "source": "3ae46d3f6728"
+  },
+  "api.upgrade_mode_invalid": {
+    "text": "De updatemodus moet announce of managed zijn.",
+    "source": "402013346465"
+  },
   "api.upload_larger_than_kib": {
     "text": "De upload is groter dan {value} KiB.",
     "source": "b16300f2ab42"
@@ -5299,6 +5311,30 @@
     "text": "onbekend — controle uitgeschakeld, nog niet uitgevoerd, of GitHub onbereikbaar",
     "source": "257d5b91347a"
   },
+  "app.update.mode_announce": {
+    "text": "Alleen aankondigen (standaard)",
+    "source": "f628e55991dd"
+  },
+  "app.update.mode_announce_note": {
+    "text": "CashPilot toont nieuwe releases voor deze server en werkt hem nooit bij. Kies \"Toegestaan\" om hem hiervandaan bij te werken. Je eigen pipeline kan hem hoe dan ook blijven bijwerken.",
+    "source": "28c5bff3be2d"
+  },
+  "app.update.mode_label": {
+    "text": "Updates vanuit CashPilot",
+    "source": "c161e26b8dc3"
+  },
+  "app.update.mode_locked": {
+    "text": "Vergrendeld op de server: de worker stelt CASHPILOT_UPGRADE_MODE in, dus CashPilot kondigt hier alleen nieuwe releases aan. Je eigen pipeline werkt hem bij.",
+    "source": "1887fd386423"
+  },
+  "app.update.mode_managed": {
+    "text": "Toegestaan",
+    "source": "1bb201d18835"
+  },
+  "app.update.mode_save_failed": {
+    "text": "Kan de updatemodus niet opslaan.",
+    "source": "fd0e1874d84b"
+  },
   "app.update.newest_note": {
     "text": "Je hebt de nieuwste bekende release. De knop voert de gedocumenteerde pull toch opnieuw uit.",
     "source": "012271abfe71"
@@ -7074,6 +7110,10 @@
   "err.orchestrator.update_helper_needs_your_compose": {
     "text": "De updatehulp heeft je compose-map nodig, die Docker Compose heeft vastgelegd als {working_dir}, en de Docker-socketproxy laat containers alleen de mappen koppelen die hem zijn opgegeven. Als Compose voor jou in een andere container draait (een webhook, Portainer of een andere deployer), dan ligt dat pad in die container, niet op deze host: werk de stack dan bij vanuit je deployer. Werk anders bij met docker compose pull && docker compose up -d, of voeg deze regel toe aan de .env naast je compose-bestand en voer één keer docker compose up -d uit (daarmee mogen containers die map via de proxy koppelen, wat de proxy verzwakt): {compose_dir_env}={working_dir}",
     "source": "b267d59bd20e"
+  },
+  "err.orchestrator.upgrade_locked": {
+    "text": "Deze server weigert updates via het dashboard, omdat {env} is ingesteld op de worker. Werk hem bij met je eigen pipeline. Wil je hem hiervandaan bijwerken, zet dan {env}=managed (of verwijder het) en maak de worker opnieuw aan.",
+    "source": "e28db7ecf69a"
   },
   "err.orchestrator.uses_machine_s_gpu_can": {
     "text": "{slug} gebruikt de GPU van deze machine en kan maar één kopie draaien.",
@@ -9718,6 +9758,22 @@
   "fleet.version.android_skew": {
     "text": "Deze telefoon draait een oudere CashPilot Android-release dan de nieuwste gepubliceerde ({ref}). Installeer de nieuwere APK vanaf de releasepagina op GitHub.",
     "source": "3df5b6ba4ba6"
+  },
+  "fleet.version.available": {
+    "text": "v{version} beschikbaar",
+    "source": "05c3af5b9331"
+  },
+  "fleet.version.available_announce_tip": {
+    "text": "Er is een nieuwere release. CashPilot kondigt die voor deze server alleen aan. Wil je bijwerken via het dashboard, sta dan updates voor deze server toe in Instellingen, onder \"Over en updates\".",
+    "source": "525238b9f38c"
+  },
+  "fleet.version.available_locked_tip": {
+    "text": "Er is een nieuwere release. De worker van deze server stelt CASHPILOT_UPGRADE_MODE in, dus je eigen pipeline werkt hem bij.",
+    "source": "796a4a924d20"
+  },
+  "fleet.version.available_managed_tip": {
+    "text": "Er is een nieuwere release. Werk deze server bij in Instellingen, onder \"Over en updates\".",
+    "source": "17ce0d04b278"
   },
   "fleet.version.latest": {
     "text": "nieuwste v{version}",

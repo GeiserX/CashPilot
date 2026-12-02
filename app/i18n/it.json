@@ -1671,6 +1671,18 @@
     "text": "Worker sconosciuto {worker_id}",
     "source": "190b9ba9d2aa"
   },
+  "api.update_announce_only": {
+    "text": "Questo server annuncia soltanto le nuove release. In Impostazioni > Informazioni e aggiornamenti, imposta Aggiornamenti da CashPilot su Consentiti per questo server, poi riprova.",
+    "source": "c241c70651c1"
+  },
+  "api.update_locked_on_server": {
+    "text": "Il worker di questo server imposta {env}, quindi non accetta aggiornamenti dalla dashboard. Aggiornalo con la tua pipeline.",
+    "source": "3ae46d3f6728"
+  },
+  "api.upgrade_mode_invalid": {
+    "text": "La modalità di aggiornamento deve essere announce o managed.",
+    "source": "402013346465"
+  },
   "api.upload_larger_than_kib": {
     "text": "Il caricamento supera i {value} KiB.",
     "source": "b16300f2ab42"
@@ -5299,6 +5311,30 @@
     "text": "sconosciuta — verifica disattivata, non ancora eseguita, o GitHub irraggiungibile",
     "source": "257d5b91347a"
   },
+  "app.update.mode_announce": {
+    "text": "Solo annuncio (predefinito)",
+    "source": "f628e55991dd"
+  },
+  "app.update.mode_announce_note": {
+    "text": "CashPilot mostra le nuove release per questo server e non lo aggiorna mai. Scegli Consentiti per aggiornarlo da qui. La tua pipeline può continuare ad aggiornarlo in ogni caso.",
+    "source": "28c5bff3be2d"
+  },
+  "app.update.mode_label": {
+    "text": "Aggiornamenti da CashPilot",
+    "source": "c161e26b8dc3"
+  },
+  "app.update.mode_locked": {
+    "text": "Bloccato sul server: il suo worker imposta CASHPILOT_UPGRADE_MODE, quindi qui CashPilot annuncia soltanto le nuove release. Lo aggiorna la tua pipeline.",
+    "source": "1887fd386423"
+  },
+  "app.update.mode_managed": {
+    "text": "Consentiti",
+    "source": "1bb201d18835"
+  },
+  "app.update.mode_save_failed": {
+    "text": "Impossibile salvare la modalità di aggiornamento.",
+    "source": "fd0e1874d84b"
+  },
   "app.update.newest_note": {
     "text": "Hai la release più recente conosciuta. Il pulsante riesegue comunque il pull documentato.",
     "source": "012271abfe71"
@@ -7074,6 +7110,10 @@
   "err.orchestrator.update_helper_needs_your_compose": {
     "text": "L'helper di aggiornamento ha bisogno della tua cartella compose, che Docker Compose ha registrato come {working_dir}, e il proxy del socket Docker permette ai container di montare solo le cartelle che gli sono state indicate. Se Compose gira per te dentro un altro container (un webhook, Portainer o un altro strumento di deploy), quel percorso è dentro di esso, non su questo host: aggiorna lo stack da quello strumento. Altrimenti aggiorna con docker compose pull && docker compose up -d, oppure aggiungi questa riga al file .env accanto al tuo file compose ed esegui una volta docker compose up -d (permette ai container di montare quella cartella attraverso il proxy, il che lo indebolisce): {compose_dir_env}={working_dir}",
     "source": "b267d59bd20e"
+  },
+  "err.orchestrator.upgrade_locked": {
+    "text": "Questo server rifiuta gli aggiornamenti dalla dashboard perché {env} è impostata sul suo worker. Aggiornalo con la tua pipeline. Per aggiornarlo da qui, imposta {env}=managed (o rimuovila) e ricrea il worker.",
+    "source": "e28db7ecf69a"
   },
   "err.orchestrator.uses_machine_s_gpu_can": {
     "text": "{slug} usa la GPU di questa macchina e può eseguire una sola copia.",
@@ -9718,6 +9758,22 @@
   "fleet.version.android_skew": {
     "text": "Questo telefono ha una release di CashPilot Android più vecchia dell'ultima pubblicata ({ref}). Installa l'APK più recente dalla pagina delle release su GitHub.",
     "source": "3df5b6ba4ba6"
+  },
+  "fleet.version.available": {
+    "text": "v{version} disponibile",
+    "source": "05c3af5b9331"
+  },
+  "fleet.version.available_announce_tip": {
+    "text": "È uscita una release più recente. CashPilot la annuncia soltanto per questo server. Per aggiornare dalla dashboard, consenti gli aggiornamenti per questo server in Impostazioni > Informazioni e aggiornamenti.",
+    "source": "525238b9f38c"
+  },
+  "fleet.version.available_locked_tip": {
+    "text": "È uscita una release più recente. Il worker di questo server imposta CASHPILOT_UPGRADE_MODE, quindi lo aggiorna la tua pipeline.",
+    "source": "796a4a924d20"
+  },
+  "fleet.version.available_managed_tip": {
+    "text": "È uscita una release più recente. Aggiorna questo server in Impostazioni > Informazioni e aggiornamenti.",
+    "source": "17ce0d04b278"
   },
   "fleet.version.latest": {
     "text": "ultima v{version}",

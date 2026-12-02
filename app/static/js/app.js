@@ -7687,8 +7687,27 @@ const CP = (() => {
       <p class="form-hint">${escapeHtml(t('app.update.proxy_copy'))} ${proxyPolicyLink(fix.url)}</p>`;
     }
 
+    // Updates from CashPilot are opt-in per worker: announce-only until the
+    // owner allows them, and never while the server itself locks them out.
+    const mode = info.upgrade_mode === 'managed' ? 'managed' : 'announce';
+    if (info.upgrade_lock) {
+      html += `<p class="form-hint">${escapeHtml(t('app.update.mode_locked'))}</p>`;
+    } else {
+      html += `
+      <div class="s-toolbar"><div class="grp">
+        <label class="form-label" for="update-mode-select">${escapeHtml(t('app.update.mode_label'))}</label>
+        <select id="update-mode-select" class="form-input form-input-select">
+          <option value="announce" ${mode === 'announce' ? 'selected' : ''}>${escapeHtml(t('app.update.mode_announce'))}</option>
+          <option value="managed" ${mode === 'managed' ? 'selected' : ''}>${escapeHtml(t('app.update.mode_managed'))}</option>
+        </select>
+        <span id="update-mode-status" class="status-line"></span>
+      </div></div>`;
+    }
+
     let action;
-    if (info.updater_running) {
+    if (info.upgrade_lock || mode !== 'managed') {
+      action = info.upgrade_lock ? '' : `<p class="kv-note muted">${escapeHtml(t('app.update.mode_announce_note'))}</p>`;
+    } else if (info.updater_running) {
       action = `<p class="kv-note">${t('app.update.already_running')}</p>`;
     } else if (!info.compose_managed) {
       action = `<p class="kv-note muted">${t('app.update.not_compose_html')}</p>`;
@@ -7724,6 +7743,21 @@ const CP = (() => {
     container.innerHTML = html + action;
     const sel = container.querySelector('#update-worker-select');
     if (sel) sel.addEventListener('change', e => selectUpdateWorker(e.target));
+    const modeSel = container.querySelector('#update-mode-select');
+    if (modeSel) modeSel.addEventListener('change', e => saveUpdateMode(info.client_id, e.target));
+  }
+
+  async function saveUpdateMode(clientId, sel) {
+    if (!clientId) return;
+    const status = document.getElementById('update-mode-status');
+    sel.disabled = true;
+    try {
+      await api('/api/config', { method: 'POST', body: { data: { [`worker_${clientId}_upgrade_mode`]: sel.value } } });
+      await loadUpdateCard();
+    } catch (err) {
+      sel.disabled = false;
+      if (status) status.textContent = (err && err.message) ? err.message : t('app.update.mode_save_failed');
+    }
   }
 
   async function runSelfUpdate() {
