@@ -187,7 +187,10 @@ only the containers whose image changed. The shipped compose files set
 latest image first.
 
 **From the dashboard.** **Settings**, **About and updates** runs the same two
-commands for you from a short-lived helper container. The helper reads your
+commands for you from a short-lived helper container. Each server starts in
+**Announce only**: CashPilot shows its new releases and never updates it. Set
+**Updates from CashPilot** to **Allowed** for that server in the same card to
+get the button. The helper reads your
 compose files and the `.env` next to them (or the files you passed with
 `--env-file`), never the shell you started CashPilot from. Say you started it with `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 The update would put the dashboard back on 8080, so it stops and tells you why

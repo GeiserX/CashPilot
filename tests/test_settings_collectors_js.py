@@ -607,7 +607,7 @@ const scenarios = {
   async switching_boxes_disables_the_previous_update() {
     const questions = [];
     global.confirm = message => { questions.push(message); return true; };
-    const info = { known: true, latest: '3.1.0', current_display: 'v3.1.0' };
+    const info = { known: true, latest: '3.1.0', current_display: 'v3.1.0', upgrade_mode: 'managed' };
     const first = cp.loadUpdateCard();
     await settle();
     deferred['/api/update-info?worker_id=1']({ ...info, ui_by_hand: true });

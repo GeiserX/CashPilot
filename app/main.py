@@ -13477,6 +13477,9 @@ async def api_update_info(request: Request, worker_id: int | None = None) -> dic
     wid = await _resolve_worker_id(worker_id)
     await _refuse_desktop_update(wid)
     info = await _proxy_to_worker(wid, "GET", "/api/update/info")
+    worker = await database.get_worker(wid) or {}
+    info["upgrade_mode"] = _worker_upgrade_mode(await database.get_config() or {}, worker)
+    info["client_id"] = _worker_config_key(worker)
     check = update_check.state()
     current = version.current()
     latest = check.get("latest")
@@ -13507,7 +13510,23 @@ async def api_update(request: Request, worker_id: int | None = None) -> dict[str
     _require_owner(request)
     wid = await _resolve_worker_id(worker_id)
     await _refuse_desktop_update(wid)
+    await _refuse_unmanaged_update(wid)
     return await _proxy_to_worker(wid, "POST", "/api/update/self", timeout=120)
+
+
+async def _refuse_unmanaged_update(worker_id: int) -> None:
+    """Ask a worker to update only when the owner set it to managed.
+
+    The default is announce-only: CashPilot shows the release and leaves the
+    update to the operator. The worker's own CASHPILOT_UPGRADE_MODE lock is
+    checked on the worker too; refusing here as well saves a round trip and
+    says why in the dashboard's words.
+    """
+    worker = await database.get_worker(worker_id) or {}
+    if _worker_upgrade_mode(await database.get_config() or {}, worker) != "managed":
+        raise HTTPException(status_code=409, detail=t("api.update_announce_only"))
+    if _worker_upgrade_lock(placement.system_info(worker)):
+        raise HTTPException(status_code=409, detail=t("api.update_locked_on_server", env="CASHPILOT_UPGRADE_MODE"))
 
 
 async def _worker_is_desktop(worker_id: int) -> bool:
@@ -13692,6 +13711,39 @@ def _pair_rent_currencies(data: dict[str, str]) -> None:
             data[f"{key}_currency"] = ""
 
 
+#: Per-worker update mode (docs/research/fleet-upgrades-and-onboarding.md).
+#: "announce" (the default) shows new releases and never asks the worker to
+#: update; "managed" lets the owner run the in-app update on that worker.
+UPGRADE_MODES = ("announce", "managed")
+
+
+def _check_upgrade_modes(data: dict[str, str]) -> None:
+    """Refuse a per-worker update mode that is neither announce nor managed."""
+    for key in [k for k in data if k.startswith("worker_") and k.endswith("_upgrade_mode")]:
+        mode = data[key].strip().lower()
+        if mode not in UPGRADE_MODES:
+            raise HTTPException(status_code=400, detail=t("api.upgrade_mode_invalid"))
+        data[key] = mode
+
+
+def _worker_upgrade_mode(config: dict[str, Any], worker: dict[str, Any]) -> str:
+    """The worker's update mode: "managed" only when the owner chose it.
+
+    Keyed by client_id only, like the unmetered setting: a numeric client_id can
+    match another worker's row id, and a stray legacy key must never turn a
+    worker to managed.
+    """
+    value = str(config.get(f"worker_{_worker_config_key(worker)}_upgrade_mode") or "").strip().lower()
+    return "managed" if value == "managed" else "announce"
+
+
+def _worker_upgrade_lock(info: dict[str, Any]) -> bool | None:
+    """CASHPILOT_UPGRADE_MODE as the worker reported it; None for a worker too old to say."""
+    if "upgrade_lock" not in (info.get("features") or []):
+        return None
+    return info.get("upgrade_lock") is not False
+
+
 @app.post("/api/config")
 async def api_set_config(
     request: Request, body: ConfigUpdate, _auth: dict[str, Any] = Depends(_require_owner)
@@ -13699,6 +13751,7 @@ async def api_set_config(
     sanitized = {k: _sanitize_credential(v) for k, v in body.data.items()}
     before = await database.get_config() or {}
     _pair_rent_currencies(sanitized)
+    _check_upgrade_modes(sanitized)
     _refuse_heat_without_months(sanitized, before)
     clears_tariff = all(sanitized.get(key) == "" for key in database.TARIFF_PRICE_KEYS)
     expected = body.expected_tariff.model_dump() if body.expected_tariff is not None else None
@@ -14588,6 +14641,18 @@ async def api_list_workers(request: Request) -> list[dict[str, Any]]:
             reference = ui_version
         w["reference_version"] = reference
         w["version_skew"] = version.skewed(reference, si.get("version"))
+        # The newest release on this worker's own track, next to the skew
+        # against the UI: a worker can match the UI and still be behind.
+        if _is_phone(si):
+            latest = update_check.android_latest()
+        elif placement.is_desktop(si):
+            latest = None
+        else:
+            latest = update_check.state().get("latest")
+        w["latest_version"] = latest
+        w["update_available"] = bool(latest) and version.is_newer(latest, si.get("version"))
+        w["upgrade_mode"] = _worker_upgrade_mode(config, w)
+        w["upgrade_lock"] = _worker_upgrade_lock(si)
         # The per-machine power settings the running-costs card needs, read the
         # SAME way api_fleet_economics reads them — client_id first, row id as
         # the fallback for values written before that changed. Returning them

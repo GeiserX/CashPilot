@@ -1671,6 +1671,18 @@
     "text": "Bilinmeyen worker {worker_id}",
     "source": "190b9ba9d2aa"
   },
+  "api.update_announce_only": {
+    "text": "Bu sunucu yalnızca yeni sürümleri duyurur. Ayarlar'da, \"Hakkında ve güncellemeler\" bölümünde bu sunucu için \"CashPilot'tan güncellemeler\" seçeneğini \"İzin verildi\" yapın, sonra yeniden deneyin.",
+    "source": "c241c70651c1"
+  },
+  "api.update_locked_on_server": {
+    "text": "Bu sunucunun worker'ı {env} değerini ayarlıyor, bu yüzden panodan güncelleme almıyor. Onu kendi pipeline'ınızla güncelleyin.",
+    "source": "3ae46d3f6728"
+  },
+  "api.upgrade_mode_invalid": {
+    "text": "Güncelleme modu announce veya managed olmalıdır.",
+    "source": "402013346465"
+  },
   "api.upload_larger_than_kib": {
     "text": "Yüklenen dosya {value} KiB'den büyük.",
     "source": "b16300f2ab42"
@@ -5299,6 +5311,30 @@
     "text": "bilinmiyor — kontrol devre dışı, henüz çalışmadı veya GitHub'a ulaşılamıyor",
     "source": "257d5b91347a"
   },
+  "app.update.mode_announce": {
+    "text": "Yalnızca duyur (varsayılan)",
+    "source": "f628e55991dd"
+  },
+  "app.update.mode_announce_note": {
+    "text": "CashPilot bu sunucu için yeni sürümleri gösterir ve onu asla güncellemez. Buradan güncellemek için \"İzin verildi\" seçeneğini seçin. Kendi pipeline'ınız her iki durumda da onu güncellemeye devam edebilir.",
+    "source": "28c5bff3be2d"
+  },
+  "app.update.mode_label": {
+    "text": "CashPilot'tan güncellemeler",
+    "source": "c161e26b8dc3"
+  },
+  "app.update.mode_locked": {
+    "text": "Sunucuda kilitli: worker'ı CASHPILOT_UPGRADE_MODE değerini ayarlıyor, bu yüzden CashPilot burada yalnızca yeni sürümleri duyurur. Onu kendi pipeline'ınız günceller.",
+    "source": "1887fd386423"
+  },
+  "app.update.mode_managed": {
+    "text": "İzin verildi",
+    "source": "1bb201d18835"
+  },
+  "app.update.mode_save_failed": {
+    "text": "Güncelleme modu kaydedilemedi.",
+    "source": "fd0e1874d84b"
+  },
   "app.update.newest_note": {
     "text": "Bilinen en yeni sürümü kullanıyorsunuz. Düğme yine de belgelenen çekme işlemini yeniden çalıştırır.",
     "source": "012271abfe71"
@@ -7074,6 +7110,10 @@
   "err.orchestrator.update_helper_needs_your_compose": {
     "text": "Güncelleme yardımcısının, Docker Compose'un {working_dir} olarak kaydettiği compose klasörünüze ihtiyacı var ve Docker soket proxy'si konteynerlerin yalnızca kendisine bildirilen klasörleri bağlamasına izin veriyor. Compose sizin için başka bir konteynerin içinde çalışıyorsa (bir webhook, Portainer veya başka bir dağıtım aracı), bu yol o konteynerin içindedir, bu ana makinede değil: bunun yerine yığını dağıtım aracınızdan güncelleyin. Aksi takdirde ya docker compose pull && docker compose up -d ile güncelleyin ya da bu satırı compose dosyanızın yanındaki .env dosyasına ekleyip bir kez docker compose up -d çalıştırın (bu, konteynerlerin o klasörü proxy üzerinden bağlamasına izin verir ve proxy'yi zayıflatır): {compose_dir_env}={working_dir}",
     "source": "b267d59bd20e"
+  },
+  "err.orchestrator.upgrade_locked": {
+    "text": "Bu sunucu panodan gelen güncellemeleri reddediyor, çünkü worker'ında {env} ayarlı. Onu kendi pipeline'ınızla güncelleyin. Buradan güncellemek için {env}=managed ayarlayın (veya kaldırın) ve worker'ı yeniden oluşturun.",
+    "source": "e28db7ecf69a"
   },
   "err.orchestrator.uses_machine_s_gpu_can": {
     "text": "{slug} bu makinenin GPU'sunu kullanıyor ve yalnızca tek bir kopya çalıştırabilir.",
@@ -9718,6 +9758,22 @@
   "fleet.version.android_skew": {
     "text": "Bu telefon, yayımlanmış en yeni sürümden ({ref}) daha eski bir CashPilot Android sürümünde. Daha yeni APK'yı GitHub sürümler sayfasından kurun.",
     "source": "3df5b6ba4ba6"
+  },
+  "fleet.version.available": {
+    "text": "v{version} mevcut",
+    "source": "05c3af5b9331"
+  },
+  "fleet.version.available_announce_tip": {
+    "text": "Daha yeni bir sürüm çıktı. CashPilot bu sunucu için yalnızca onu duyurur. Panodan güncellemek için Ayarlar'da, \"Hakkında ve güncellemeler\" bölümünde bu sunucunun güncellemelerine izin verin.",
+    "source": "525238b9f38c"
+  },
+  "fleet.version.available_locked_tip": {
+    "text": "Daha yeni bir sürüm çıktı. Bu sunucunun worker'ı CASHPILOT_UPGRADE_MODE değerini ayarlıyor, bu yüzden onu kendi pipeline'ınız günceller.",
+    "source": "796a4a924d20"
+  },
+  "fleet.version.available_managed_tip": {
+    "text": "Daha yeni bir sürüm çıktı. Bu sunucuyu Ayarlar'da, \"Hakkında ve güncellemeler\" bölümünde güncelleyin.",
+    "source": "17ce0d04b278"
   },
   "fleet.version.latest": {
     "text": "en son v{version}",

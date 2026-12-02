@@ -21,6 +21,24 @@ commands, and [Backing up node identities](docs/backup.md) covers the rest.
 
 ---
 
+## After 3.4.0: updates from the dashboard are opt-in per server
+
+**Affects you if** you update CashPilot with the button in **Settings**,
+**About and updates**. Every server now starts in **Announce only**: the card
+and the Fleet page show the newest release, and the button is gone. To get it
+back for a server, pick that server in the card and set **Updates from
+CashPilot** to **Allowed**. Nothing else changes, and the update itself works
+as before.
+
+**If your own pipeline updates CashPilot**, you can now lock a server against
+dashboard updates. Add `CASHPILOT_UPGRADE_MODE=announce` to the `.env` next to
+its compose file, then run `docker compose up -d`. The shipped compose files
+pass the variable to the worker. If you keep your own copy of the compose
+file, add `- CASHPILOT_UPGRADE_MODE=${CASHPILOT_UPGRADE_MODE:-}` to the
+worker's `environment:` list, or the worker never sees it.
+
+---
+
 ## After 3.0.1: move the socket proxy to sockguard 2.4.10
 
 **Affects you if** your worker runs behind `cashpilot-socket-proxy` and you

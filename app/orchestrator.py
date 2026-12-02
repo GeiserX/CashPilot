@@ -5709,6 +5709,29 @@ class SelfUpdateUnavailable(RuntimeError):
     """This install cannot be updated by the helper; the message says what to do."""
 
 
+#: Set on the worker by an operator whose own pipeline updates CashPilot
+#: (GitOps). "announce" makes this worker refuse every update the dashboard
+#: asks for, whatever the dashboard's per-worker mode says. Unset, empty or
+#: "managed" leaves the choice to the dashboard. Any other value locks too, so
+#: a typo cannot leave the server open (docs/research/fleet-upgrades-and-onboarding.md).
+UPGRADE_MODE_ENV = "CASHPILOT_UPGRADE_MODE"
+
+
+def upgrade_locked() -> bool:
+    """Whether this worker refuses updates from the dashboard."""
+    return (os.getenv(UPGRADE_MODE_ENV) or "").strip().lower() not in ("", "managed")
+
+
+def _refuse_if_upgrade_locked() -> None:
+    if upgrade_locked():
+        value = (os.getenv(UPGRADE_MODE_ENV) or "").strip()
+        if value.lower() != "announce":
+            logger.warning(
+                "%s=%r is not announce or managed: refusing updates from the dashboard", UPGRADE_MODE_ENV, value
+            )
+        raise SelfUpdateUnavailable(t("err.orchestrator.upgrade_locked", env=UPGRADE_MODE_ENV))
+
+
 #: Seconds the socketless `docker compose config` preflight may take.
 _PREFLIGHT_TIMEOUT = 60
 
@@ -5826,6 +5849,7 @@ def _compose_project(container: Any) -> dict[str, str]:
 
 def self_update_info() -> dict[str, Any]:
     """What an update here would actually do — facts, no side effects."""
+    locked = upgrade_locked()
     client = _get_client()
     me = _self_container(client)
     info: dict[str, Any] = {
@@ -5838,6 +5862,8 @@ def self_update_info() -> dict[str, Any]:
         "docker_access": docker_access(),
         "proxy_policy_current": proxy_policy_current(),
         "proxy_policy_fix": proxy_policy_fix(),
+        # CASHPILOT_UPGRADE_MODE on this worker: the dashboard offers no update.
+        "upgrade_lock": locked,
     }
     if me is not None:
         project = _compose_project(me)
@@ -6312,8 +6338,10 @@ def spawn_self_update() -> dict[str, Any]:
 
     Raises SelfUpdateUnavailable when this install has no compose project to
     update (not deployed via Compose, or the worker cannot see itself), and
-    when an update is already running.
+    when an update is already running, and before touching Docker when the
+    operator locked this worker with CASHPILOT_UPGRADE_MODE.
     """
+    _refuse_if_upgrade_locked()
     if not _self_update_lock.acquire(blocking=False):
         raise SelfUpdateUnavailable(t("err.orchestrator.update_already_running"))
     try:
