@@ -10231,3 +10231,41 @@ class TestHeartbeatRecoveryFollowups:
         with patch.object(proxy_tunnel, "_replace_restarting", tried):
             _heartbeat()
         assert [call.args[1] for call in tried.call_args_list] == [current]
+
+
+class TestReadinessFollowups:
+    """Beads left by PR #977 on the readiness checks around starts and removals."""
+
+    @staticmethod
+    def _empty_old_tunnel(docker, tunnel):
+        labels = {k: v for k, v in tunnel.labels.items() if k != proxy_tunnel.LABEL_GATE}
+        old = docker.create(name="cashpilot-tunnel-p3-old", image=IMAGE, labels=labels)
+        old.start()
+        return old
+
+    def test_an_original_is_kept_when_the_successors_gate_exits_during_its_stop(self, docker):
+        # CashPilot-u2p0: the stop takes up to 10 s, and the readiness read before
+        # it says nothing about the gate after it: read again before the DELETE.
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        gate = _gate(docker, tunnel)
+        old = self._empty_old_tunnel(docker, tunnel)
+        real_stop = old.stop
+
+        def stop(*args, **kwargs):
+            real_stop(*args, **kwargs)
+            gate.stop()
+
+        with (
+            patch.object(old, "stop", stop),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            proxy_tunnel._remove_original(orchestrator._get_client(), old, tunnel)
+        assert old.id in docker.by_id
+
+    def test_control_an_original_goes_when_the_successors_gate_stays_up(self, docker):
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        old = self._empty_old_tunnel(docker, tunnel)
+        assert proxy_tunnel._remove_original(orchestrator._get_client(), old, tunnel) is True
+        assert old.id not in docker.by_id

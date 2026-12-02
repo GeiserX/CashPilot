@@ -17,6 +17,7 @@ import symtable
 import tarfile
 import threading
 import time
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -2325,6 +2326,33 @@ def _removal_method(node):
     return None
 
 
+def _own_nodes(function):
+    """The nodes of ``function`` outside the functions nested in it: each node once, in its innermost function."""
+    stack = list(ast.iter_child_nodes(function))
+    while stack:
+        node = stack.pop()
+        yield node
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            stack.extend(ast.iter_child_nodes(node))
+
+
+def _direct_removal_sites(functions, calls, helper_args):
+    """How many times each function removes a container directly, by (function, method, target)."""
+    sites = Counter()
+    for function in functions:
+        for node in _own_nodes(function):
+            if method := _removal_method(node):
+                sites[(function.name, *method)] += 1
+            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in helper_args:
+                call = calls.get(node)
+                index = helper_args[node.id]
+                target = "reference"
+                if call is not None:
+                    target = ast.unparse(call.args[index] if index < len(call.args) else call)
+                sites[(function.name, node.id, target)] += 1
+    return sites
+
+
 def _global_references(scope):
     names = {symbol.get_name() for symbol in scope.get_symbols() if symbol.is_global() and symbol.is_referenced()}
     for child in scope.get_children():
@@ -2370,6 +2398,22 @@ def test_the_readiness_audit_requires_the_unconditional_check(body, handler, exp
     assert _checks_successor_first(ast.parse(source).body[0]) is expected
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        # Two identical removals in one function are two sites.
+        ("def f(c):\n    _remove_quietly(c)\n    _remove_quietly(c)\n", {("f", "_remove_quietly", "c"): 2}),
+        # A nested callback's removal is its own, counted once, not its parent's too.
+        ("def f(c):\n    def g():\n        _remove_quietly(c)\n    return g\n", {("g", "_remove_quietly", "c"): 1}),
+    ],
+)
+def test_the_readiness_audit_counts_each_direct_removal_site_once(source, expected):
+    tree = ast.parse(source)
+    functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    calls = {node.func: node for node in ast.walk(tree) if isinstance(node, ast.Call)}
+    assert _direct_removal_sites(functions, calls, {"_remove_quietly": 0}) == Counter(expected)
+
+
 def test_replacement_removals_use_the_readiness_guard():
     path = Path(proxy_tunnel.__file__)
     source = path.read_text()
@@ -2378,23 +2422,17 @@ def test_replacement_removals_use_the_readiness_guard():
     functions = [node for node in ast.walk(tree) if isinstance(node, function_types)]
     module_functions = {node.name: node for node in tree.body if isinstance(node, function_types)}
     calls = {node.func: node for node in ast.walk(tree) if isinstance(node, ast.Call)}
-    bypasses = set()
-    guarded = set()
     helper_args = {"_remove_quietly": 0, "_drop_if_empty": 1, "_remove_anonymous_volumes": 1}
-    for function in functions:
-        for node in ast.walk(function):
-            if method := _removal_method(node):
-                bypasses.add((function.name, *method))
-            if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
-                if node.id == "_remove_original" and node in calls:
-                    guarded.add(function.name)
-                elif node.id in helper_args:
-                    call = calls.get(node)
-                    index = helper_args[node.id]
-                    target = "reference"
-                    if call is not None:
-                        target = ast.unparse(call.args[index] if index < len(call.args) else call)
-                    bypasses.add((function.name, node.id, target))
+    guarded = {
+        function.name
+        for function in functions
+        for node in ast.walk(function)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id == "_remove_original"
+        if node in calls
+    }
+    # Counted, each site once in its innermost function: a second identical
+    # removal in one function needs review as much as the first.
+    bypasses = _direct_removal_sites(functions, calls, helper_args)
 
     # Follow removal dependencies through module functions. Resolve global names
     # so a local variable such as `status` is not treated as a function reference.
@@ -2460,43 +2498,45 @@ def test_replacement_removals_use_the_readiness_guard():
     }
     # Each bypass discards a failed candidate, an unused resource, or a
     # container the owner explicitly removed. Add replacement paths above.
-    assert bypasses == {
-        ("_remove_quietly", "remove", "container"),
-        ("_remove_original", "_remove_quietly", "original"),
-        ("_remove_original", "remove", "original"),
-        ("_drop_gate", "remove", "gate"),
-        ("_drop_gate", "remove", "net"),
-        ("_gate_up", "remove", "old"),
-        ("_gate_up", "remove", "gate"),
-        ("_sweep_gates", "remove", "net"),
-        ("start_sidecar", "_remove_quietly", "container"),
-        ("_clone_into", "remove_container", "client.api"),
-        ("_undo_clone", "_remove_quietly", "clone"),
-        ("_ensure_tunnel", "_remove_quietly", "leftover"),
-        ("_ensure_tunnel", "_remove_quietly", "new"),
-        ("_restore_retired", "_drop_if_empty", "tunnel"),
-        ("_prove", "_remove_quietly", "sidecar"),
-        ("_drop_if_empty", "_remove_quietly", "tunnel"),
-        ("_deploy", "_drop_if_empty", "tunnel"),
-        ("_deploy", "_remove_quietly", "left"),
-        ("_deploy", "_remove_anonymous_volumes", "previous"),
-        ("_settle_replaced", "_remove_quietly", "current"),
-        ("_settle_replaced", "_remove_anonymous_volumes", "aside"),
-        ("_remove_anonymous_volumes", "remove", "client.volumes.get(name)"),
-        ("_remove", "_remove_quietly", "container"),
-        ("_remove", "_remove_quietly", "candidate"),
-        ("_remove", "_drop_if_empty", "candidate"),
-        ("remove_all", "_remove_quietly", "container"),
-        ("remove_all", "_drop_if_empty", "tunnel"),
-        ("sweep_test_tunnels", "_remove_quietly", "container"),
-        ("_settle_move", "_remove_quietly", "rejected"),
-        ("_drop_empty_shared", "_drop_if_empty", "current"),
-        # An empty backup whose final tunnel went with its service.
-        ("_drop_empty_shared", "_remove_quietly", "current"),
-        ("_start_when_ready", "_remove_quietly", "earner"),
-        ("_status", "_remove_quietly", "container"),
-        ("test", "_remove_quietly", "sidecar"),
-    }
+    assert bypasses == Counter(
+        {
+            ("_remove_quietly", "remove", "container"): 1,
+            ("_remove_original", "_remove_quietly", "original"): 1,
+            ("_remove_original", "remove", "original"): 1,
+            ("_drop_gate", "remove", "gate"): 1,
+            ("_drop_gate", "remove", "net"): 1,
+            ("_gate_up", "remove", "old"): 1,
+            ("_gate_up", "remove", "gate"): 1,
+            ("_sweep_gates", "remove", "net"): 1,
+            ("start_sidecar", "_remove_quietly", "container"): 1,
+            ("_clone_into", "remove_container", "client.api"): 1,
+            ("_undo_clone", "_remove_quietly", "clone"): 1,
+            ("_ensure_tunnel", "_remove_quietly", "leftover"): 1,
+            ("_ensure_tunnel", "_remove_quietly", "new"): 1,
+            ("_restore_retired", "_drop_if_empty", "tunnel"): 1,
+            ("_prove", "_remove_quietly", "sidecar"): 1,
+            ("_drop_if_empty", "_remove_quietly", "tunnel"): 1,
+            ("_deploy", "_drop_if_empty", "tunnel"): 2,
+            ("_deploy", "_remove_quietly", "left"): 1,
+            ("_deploy", "_remove_anonymous_volumes", "previous"): 1,
+            ("_settle_replaced", "_remove_quietly", "current"): 1,
+            ("_settle_replaced", "_remove_anonymous_volumes", "aside"): 1,
+            ("_remove_anonymous_volumes", "remove", "client.volumes.get(name)"): 1,
+            ("_remove", "_remove_quietly", "container"): 1,
+            ("_remove", "_remove_quietly", "candidate"): 1,
+            ("_remove", "_drop_if_empty", "candidate"): 1,
+            ("remove_all", "_remove_quietly", "container"): 1,
+            ("remove_all", "_drop_if_empty", "tunnel"): 1,
+            ("sweep_test_tunnels", "_remove_quietly", "container"): 2,
+            ("_settle_move", "_remove_quietly", "rejected"): 1,
+            ("_drop_empty_shared", "_drop_if_empty", "current"): 1,
+            # An empty backup whose final tunnel went with its service.
+            ("_drop_empty_shared", "_remove_quietly", "current"): 1,
+            ("_start_when_ready", "_remove_quietly", "earner"): 1,
+            ("_status", "_remove_quietly", "container"): 1,
+            ("test", "_remove_quietly", "sidecar"): 1,
+        }
+    )
     # Each call can reach an audited removal. Keep repeated calls visible so
     # a new call to an already used helper also needs review.
     assert indirect == {
