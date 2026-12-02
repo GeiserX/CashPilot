@@ -2614,6 +2614,7 @@ def test_replacement_removals_use_the_readiness_guard():
             "_ensure_tunnel",
             "_gate_up",
             "_in_place",
+            "_in_place",
             "_replace_restarting",
             "_settle_before_deploy",
             "_start_legacy",

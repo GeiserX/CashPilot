@@ -8196,6 +8196,118 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
 
 
 class TestInterruptedCopyMoveRecovery:
+    @pytest.mark.parametrize("tripped", [False, True])
+    def test_the_cap_can_restart_its_committed_clone_unless_the_watchdog_held_it(self, docker, tripped):
+        _deploy_isolated()
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None
+        with patch.object(original, "remove", side_effect=APIError("removal refused")):
+            proxy_tunnel.start("bitping", 3)
+        clone = docker.named(name)
+        proxy_tunnel.stop("bitping", 3)
+
+        if tripped:
+            _tripped(docker.named(OWN_TUNNEL))
+            with pytest.raises(proxy_tunnel.TunnelTripped):
+                proxy_tunnel.start("bitping", 3, expected_container=clone.id, unless_tripped=True)
+            assert clone.status == "exited" and name in proxy_tunnel.held()
+        else:
+            proxy_tunnel.start("bitping", 3, expected_container=clone.id, unless_tripped=True)
+            assert clone.status == "running" and name not in proxy_tunnel.held()
+            assert original.id not in docker.by_id
+        assert docker.named(name) is clone
+
+    def test_recovery_stops_a_restarted_committed_original_and_ignores_its_old_tunnel_trip(self, docker):
+        _deploy_isolated()
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        source = docker.named(OWN_TUNNEL)
+        source.attrs["HostConfig"]["Dns"] = None
+        with patch.object(original, "remove", side_effect=APIError("removal refused")):
+            proxy_tunnel.start("bitping", 3)
+        clone = docker.named(name)
+        original.status = "running"
+        _tripped(source)
+        docker.events.clear()
+
+        assert proxy_tunnel.recover_moves(0) == [f"removed {original.name}"]
+
+        assert docker.events[:2] == [("stop", original.name), ("remove", original.name)]
+        assert docker.named(name) is clone and clone.status == "running" and name not in proxy_tunnel.held()
+
+    @pytest.mark.parametrize("stop_before_heartbeat", [False, True])
+    def test_a_successful_move_stays_committed_when_docker_keeps_its_original(self, docker, stop_before_heartbeat):
+        _deploy_isolated()
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None
+
+        with patch.object(original, "remove", side_effect=APIError("removal refused")):
+            proxy_tunnel.start("bitping", 3)
+            clone = docker.named(name)
+            assert clone is not original and clone.status == "running"
+            if stop_before_heartbeat:
+                proxy_tunnel.stop("bitping", 3)
+            row = next(row for row in _heartbeat() if row["slug"] == "bitping")
+
+        assert docker.named(name) is clone
+        assert row["recorded_container"] == clone.id
+        assert row["status"] == ("exited" if stop_before_heartbeat else "running")
+        assert row["held"] is stop_before_heartbeat
+
+    def test_a_failed_commit_record_keeps_the_clone_if_the_delete_took_effect(self, docker):
+        _deploy_isolated()
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None
+        record = proxy_tunnel._record_pair
+        remove = original.remove
+
+        def remove_without_answer(**kwargs):
+            remove(**kwargs)
+            raise APIError("Docker did not answer the removal")
+
+        def record_without_commit(path, *ids, **kwargs):
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "committed":
+                raise proxy_tunnel.ProxyTunnelError("disk full")
+            return record(path, *ids, **kwargs)
+
+        with (
+            patch.object(original, "remove", remove_without_answer),
+            patch.object(proxy_tunnel, "_record_pair", record_without_commit),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="disk full"),
+        ):
+            proxy_tunnel.start("bitping", 3)
+
+        clone = docker.named(name)
+        assert original.id not in docker.by_id and clone.status == "running"
+        assert proxy_tunnel.recover_moves(0) == [f"finished {name}"]
+        assert proxy_tunnel._recorded_containers()[name] == clone.id
+
+    @pytest.mark.parametrize("send_settings", [False, True])
+    def test_only_an_owner_start_can_resume_a_held_clone_whose_original_is_dead(
+        self, docker, interrupted_move, send_settings
+    ):
+        name, original, clone, _, destination = interrupted_move
+        original.status = "dead"
+        proxy_tunnel.stop("bitping", 3)
+        starts = clone.starts
+
+        _heartbeat()
+        assert clone.status == "exited" and clone.starts == starts and name in proxy_tunnel.held()
+        with pytest.raises(proxy_tunnel.ProxyTunnelError):
+            proxy_tunnel.start("bitping", 3, expected_container=clone.id, unless_tripped=True)
+        with pytest.raises(orchestrator.DeployTargetChanged):
+            proxy_tunnel.start("bitping", 3, expected_container=original.id)
+
+        proxy_tunnel.start("bitping", 3, _socks() if send_settings else None, expected_container=clone.id)
+
+        assert docker.named(name) is clone and clone.status == "running"
+        assert destination.status == "running" and original.id not in docker.by_id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+        assert name not in proxy_tunnel.held()
+
     @pytest.fixture
     def interrupted_move(self, docker):
         _deploy_isolated()
