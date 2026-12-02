@@ -10326,6 +10326,31 @@ class TestPromotionRecoveryFollowups:
         assert docker.named(final) is successor
         assert _member_ids(docker, successor) == ["cashpilot-m1-p3"]
 
+    def test_a_successor_docker_does_not_answer_for_keeps_the_name(self, docker):
+        # An unread /run/ready is not a lost exit: the name stays where it is.
+        final, old, successor = self._promoted_but_not_cleared(docker)
+        with patch.object(successor, "exec_run", side_effect=APIError("504 Server Error: Gateway Timeout")):
+            proxy_tunnel._recover_tunnel_promotion(orchestrator._get_client(), 3, None, final)
+        assert docker.named(final) is successor
+        assert docker.named(proxy_tunnel._replacement_backup_name(final, old)) is old
+
+    def test_a_rollback_whose_record_cannot_be_cleared_says_so(self, docker):
+        final, old, successor = self._promoted_but_not_cleared(docker)
+        real_write = proxy_tunnel._write_names
+
+        def write(path, names):
+            if path == proxy_tunnel.PROMOTION_MARKER:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real_write(path, names)
+
+        with (
+            patch.object(docker, "ready", lambda c: c is not successor),
+            patch.object(proxy_tunnel, "_write_names", write),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            proxy_tunnel._recover_tunnel_promotion(orchestrator._get_client(), 3, None, final)
+        assert docker.named(final) is old and proxy_tunnel._promotion_pending(final)
+
     def test_control_a_ready_successor_keeps_the_name(self, docker):
         final, old, successor = self._promoted_but_not_cleared(docker)
         assert proxy_tunnel._recover_tunnel_promotion(orchestrator._get_client(), 3, None, final)

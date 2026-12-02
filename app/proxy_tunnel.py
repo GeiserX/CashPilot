@@ -2222,13 +2222,17 @@ def _recover_tunnel_promotion(client: Any, proxy_id: int, slug: str | None, fina
             current is not None
             and current.id == staged_id
             and not _members(client, current)
-            and not _promoted_ready(client, current)
+            and _promoted_lost_exit(client, current)
         ):
             # Both renames happened, the clear did not. The successor proved its
             # exit before them, not since: one that lost it, while no copy has
             # moved into it yet, gives the name back to the original. One that
             # holds a copy keeps the name: its own restart recovers it.
             _undo_promotion(client, current, old_id, proxy_id, slug, final)
+            # Cleared strictly: a record left behind would name a promotion
+            # that no longer stands, and the next recovery would replay it.
+            _set_id(PROMOTION_MARKER, records[0], False, strict=True)
+            return True
         elif (
             _is_tunnel_for(staged, proxy_id, slug)
             and staged.name == final + STAGED_SUFFIX
@@ -2248,12 +2252,16 @@ def _recover_tunnel_promotion(client: Any, proxy_id: int, slug: str | None, fina
     return True
 
 
-def _promoted_ready(client: Any, successor: Any) -> bool:
-    """Whether the successor that holds the final name is ready now (its gate too). Unread is not."""
-    try:
-        return _ready_run(successor) is not None and _gate_serves(client, successor)
-    except (DockerException, requests.exceptions.RequestException):
-        return False
+def _promoted_lost_exit(client: Any, successor: Any) -> bool:
+    """Whether the successor that holds the final name answered that it has no exit now.
+
+    Only a definite answer counts: it is not running, its run says /run/ready is
+    not there, or an isolated one's gate is down. A read Docker does not answer
+    raises, so the record stays and the next recovery reads it again."""
+    successor.reload()
+    if successor.status != "running" or _ready_missing(successor):
+        return True
+    return is_isolated(successor) and not _gate_running(client, successor)
 
 
 def _undo_promotion(client: Any, successor: Any, old_id: str, proxy_id: int, slug: str | None, final: str) -> None:
