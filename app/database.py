@@ -2998,6 +2998,55 @@ async def forget_deployment(slug: str) -> None:
     await remove_deployment(slug)
 
 
+async def forget_deployment_if_unchanged(
+    slug: str,
+    worker_id: int | None,
+    deployment: dict[str, Any] | None,
+    placements: dict[int, dict[str, Any]],
+    workers: list[dict[str, Any]],
+) -> bool:
+    """Forget only the deployment and inventory the caller checked."""
+    fleet_columns = ("container_id", "deployed_at", "status")
+    expected_deployment = None if deployment is None else tuple(deployment.get(key) for key in fleet_columns)
+    expected_placements = {wid: row.get("deployed_at") for wid, row in placements.items()}
+    inventory_columns = ("id", "status", "last_heartbeat", "containers", "apps", "system_info")
+    # A placement-less record can be associated with any worker, even if the
+    # caller asked to forget it on one box.
+    scope = None if not placements else worker_id
+    expected_inventory = {
+        row["id"]: tuple(row.get(key) for key in inventory_columns)
+        for row in workers
+        if scope is None or row["id"] == scope
+    }
+
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        db.row_factory = aiosqlite.Row
+        await db.execute("BEGIN IMMEDIATE")
+        cursor = await db.execute("SELECT container_id, deployed_at, status FROM deployments WHERE slug = ?", (slug,))
+        record = await cursor.fetchone()
+        if (tuple(record) if record is not None else None) != expected_deployment:
+            return False
+        cursor = await db.execute("SELECT worker_id, deployed_at FROM deployment_specs WHERE slug = ?", (slug,))
+        if dict(await cursor.fetchall()) != expected_placements:
+            return False
+        cursor = await db.execute(
+            "SELECT id, status, last_heartbeat, containers, apps, system_info FROM workers WHERE ? IS NULL OR id = ?",
+            (scope, scope),
+        )
+        if {row["id"]: tuple(row) for row in await cursor.fetchall()} != expected_inventory:
+            return False
+        cursor = await db.execute(
+            """SELECT 1 FROM proxied_copies
+               WHERE slug = ? AND removing_since IS NOT NULL AND (? IS NULL OR worker_id = ?) LIMIT 1""",
+            (slug, scope, scope),
+        )
+        if await cursor.fetchone() is not None:
+            return False
+        await _forget_deployment(db, slug, worker_id)
+        await db.commit()
+        return True
+
+
 # --- Proxies (app/proxies.py) ---
 
 

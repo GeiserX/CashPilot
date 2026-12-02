@@ -7840,13 +7840,15 @@ async def api_forget_deployment(request: Request, slug: str, worker_id: int | No
     if worker_id is not None and any(r["worker_id"] == worker_id for r in running):
         raise HTTPException(status_code=409, detail=t("api.still_runs_box_remove_there", slug=slug))
 
-    deployment = await database.get_deployment(slug) if worker_id is None or not placements else None
+    deployment = await database.get_deployment(slug)
     managed = deployment is not None and deployment.get("status") != "external"
     legacy = managed and not placements
     if legacy and running:
         names = ", ".join(r["name"] for r in running)
         raise HTTPException(status_code=409, detail=t("api.still_runs_remove_there_instead", slug=slug, names=names))
-    deployed_at = placement._sqlite_time(deployment.get("deployed_at")) if managed else None
+    deployed_at = (
+        placement._sqlite_time(deployment.get("deployed_at")) if managed and (worker_id is None or legacy) else None
+    )
     targets = placements.keys() if worker_id is None else {worker_id}
     locks = _worker_deploy_locks.get(asyncio.get_running_loop(), {})
     if any(
@@ -7879,10 +7881,8 @@ async def api_forget_deployment(request: Request, slug: str, worker_id: int | No
             for stamp in (deployed_at, placed_at)
         ):
             raise HTTPException(status_code=409, detail=t("app.attn.no_missing_check"))
-    if worker_id is None:
-        await database.forget_deployment(slug)
-    else:
-        await database.remove_deployment(slug, worker_id=worker_id)
+    if not await database.forget_deployment_if_unchanged(slug, worker_id, deployment, placements, workers):
+        raise HTTPException(status_code=409, detail=t("app.attn.no_missing_check"))
     logger.info("Forgot the %s deployment record%s", slug, "" if worker_id is None else f" on worker {worker_id}")
     still_recorded = await database.get_deployment(slug) is not None or any(
         s["slug"] == slug for s in await database.list_deployment_placements()
