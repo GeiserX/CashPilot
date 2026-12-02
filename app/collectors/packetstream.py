@@ -40,7 +40,10 @@ class PacketStreamCollector(BaseCollector):
 
             resp = await self._retry(_fetch)
 
-            if resp.status_code in (401, 403) or "/login" in str(resp.url):
+            # An expired session answers 302 -> /login. The client does not follow
+            # redirects, so the 302 itself is the signal, not the final URL.
+            to_login = resp.is_redirect and "/login" in resp.headers.get("location", "")
+            if resp.status_code in (401, 403) or to_login or "/login" in str(resp.url):
                 return EarningsResult(
                     platform=self.platform,
                     balance=0.0,
