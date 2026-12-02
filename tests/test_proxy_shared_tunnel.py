@@ -8421,6 +8421,39 @@ class TestInterruptedCopyMoveRecovery:
             assert docker.named(name) is original and clone.id not in docker.by_id
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
+    @pytest.mark.parametrize("exit_code", [1, 143, 255, proxy_tunnel.TRIP_EXIT])
+    def test_repeated_destination_exits_are_bounded_by_the_move_age(self, docker, interrupted_move, exit_code):
+        name, original, clone, _, destination = interrupted_move
+        destination.rename(OWN_TUNNEL + proxy_tunnel.STAGED_SUFFIX)
+        clone.stop()
+        now = datetime.now(UTC)
+        recent = now - timedelta(seconds=proxy_tunnel.READY_TIMEOUT + 1)
+        clone.attrs["Created"] = recent.isoformat()
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+
+        def exit_after_probe(code):
+            destination.stop()
+            destination.attrs["State"].update(StartedAt=recent.isoformat(), ExitCode=code)
+
+        for _ in range(2):
+            exit_after_probe(1)
+            assert proxy_tunnel.recover_moves(0) == []
+            assert destination.status == "running" and docker.named(name) is clone
+
+        clone.attrs["Created"] = (now - timedelta(seconds=proxy_tunnel.STAGED_STALE_SECONDS + 1)).isoformat()
+        exit_after_probe(exit_code)
+        starts = destination.starts
+
+        _heartbeat()
+
+        if exit_code in (1, proxy_tunnel.TRIP_EXIT):
+            assert destination.starts == starts and docker.named(name) is original
+            assert clone.id not in docker.by_id
+        else:
+            assert destination.starts == starts + 1 and docker.named(name) is clone
+            assert original.id in docker.by_id
+        assert (name in proxy_tunnel.tripped_copies()) is (exit_code == proxy_tunnel.TRIP_EXIT)
+
     def test_recovery_keeps_both_halves_when_destination_readiness_cannot_be_read(self, docker, interrupted_move):
         name, original, clone, _, destination = interrupted_move
         clone.stop()
