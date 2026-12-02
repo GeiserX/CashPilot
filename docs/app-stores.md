@@ -54,12 +54,14 @@ Community Applications never changes an installed container. To move it:
 2. Label what the old worker made, so the worker can still manage it behind
    the proxy. This runs once with the raw socket and exits:
 
+   Replace `X.Y.Z` with the version shown in the current worker template.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    It keeps a copy of each volume it moves as `<volume>-pre-isolation`.
@@ -84,10 +86,7 @@ Community Applications never changes an installed container. To move it:
    template. Or remove the container and install the template again with the
    same **Data** folder.
 
-The templates come from https://github.com/GeiserX/docker-templates and follow
-the `latest` image tag, so Community Applications users get each release
-without a template change. The proxy's policy does not follow the tag. When
-the worker's status page says that the policy is out of date:
+The templates at https://github.com/GeiserX/docker-templates pin the dashboard and worker to an exact release. An installed container keeps its saved image tag. To upgrade, edit **Repository** for both containers to match the current templates. Use the policy command for the target worker version before starting it. To update the policy:
 
 1. Run the policy command again. It removes any candidate from an earlier run
    before writing a new one. If the command fails, stop here.

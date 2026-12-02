@@ -57,12 +57,14 @@ Community Applications tidak pernah mengubah kontainer yang sudah terpasang. Unt
 2. Beri label pada apa yang dibuat oleh worker lama, agar worker tetap dapat mengelolanya di balik
    proxy. Perintah ini berjalan sekali dengan socket mentah lalu keluar:
 
+   Ganti `X.Y.Z` dengan versi yang tercantum pada templat worker saat ini.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    Perintah ini menyimpan salinan setiap volume yang dipindahkannya sebagai `<volume>-pre-isolation`.
@@ -87,10 +89,7 @@ Community Applications tidak pernah mengubah kontainer yang sudah terpasang. Unt
    saat ini. Atau hapus kontainernya dan pasang template itu lagi dengan
    folder **Data** yang sama.
 
-Template berasal dari https://github.com/GeiserX/docker-templates dan mengikuti
-tag image `latest`, sehingga pengguna Community Applications mendapat setiap rilis
-tanpa perubahan template. Kebijakan proxy tidak mengikuti tag tersebut. Saat
-halaman status worker mengatakan bahwa kebijakannya sudah usang:
+Templat di https://github.com/GeiserX/docker-templates menetapkan versi dasbor dan worker secara persis. Kontainer yang sudah terpasang mempertahankan tag image yang disimpan. Untuk meningkatkan versi, sesuaikan **Repository** pada kedua kontainer dengan templat saat ini. Jalankan perintah kebijakan untuk versi worker tujuan sebelum memulainya. Untuk memperbarui kebijakan:
 
 1. Jalankan perintah kebijakan lagi. Perintah itu menghapus kandidat dari percobaan sebelumnya
    sebelum menulis yang baru. Jika perintah itu gagal, berhenti di sini.

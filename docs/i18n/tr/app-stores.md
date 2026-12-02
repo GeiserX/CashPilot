@@ -55,12 +55,14 @@ kurulu bir konteyneri asla değiştirmez. Taşımak için:
 2. Eski worker'ın oluşturduklarını etiketleyin, böylece worker bunları proxy arkasında da
    yönetebilir. Bu komut ham soketle bir kez çalışır ve çıkar:
 
+   `X.Y.Z` yerine güncel worker şablonunda yazan sürümü girin.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    Komut taşıdığı her birimin bir kopyasını `<volume>-pre-isolation` olarak saklar.
@@ -84,10 +86,7 @@ kurulu bir konteyneri asla değiştirmez. Taşımak için:
    `--label cashpilot.deployed-by=worker` ek parametresini ekleyin. Ya da konteyneri
    kaldırıp şablonu aynı **Data** klasörüyle yeniden kurun.
 
-Şablonlar https://github.com/GeiserX/docker-templates adresinden gelir ve
-`latest` imaj etiketini izler, bu yüzden Community Applications kullanıcıları her sürümü
-şablon değişikliği olmadan alır. Proxy'nin politikası etiketi izlemez. Worker'ın durum
-sayfası politikanın güncel olmadığını söylediğinde:
+https://github.com/GeiserX/docker-templates adresindeki şablonlar, paneli ve worker’ı belirli bir sürüme sabitler. Kurulu kapsayıcı kayıtlı imaj etiketini korur. Yükseltmek için iki kapsayıcının **Repository** alanını güncel şablonlara göre düzenleyin. Worker’ı başlatmadan önce hedef sürümün ilke komutunu çalıştırın. İlkeyi güncellemek için:
 
 1. Politika komutunu yeniden çalıştırın. Komut, yenisini yazmadan önce önceki bir
    çalıştırmadan kalan aday dosyayı kaldırır. Komut başarısız olursa burada durun.
