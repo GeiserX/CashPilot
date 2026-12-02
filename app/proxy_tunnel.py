@@ -2218,7 +2218,12 @@ def _recover_tunnel_promotion(client: Any, proxy_id: int, slug: str | None, fina
         ):
             raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=final))
         staged = _get(client, staged_id) if current is None or current.id == old_id else None
-        if (
+        if current is not None and current.id == staged_id and not _promoted_ready(client, current):
+            # Both renames happened, the clear did not. The successor proved its
+            # exit before them, not since: one that lost it gives the name back
+            # to the original, which still holds every copy (they move after).
+            _undo_promotion(client, current, old_id, proxy_id, slug, final)
+        elif (
             _is_tunnel_for(staged, proxy_id, slug)
             and staged.name == final + STAGED_SUFFIX
             and _ready_run(staged) is not None
@@ -2235,6 +2240,35 @@ def _recover_tunnel_promotion(client: Any, proxy_id: int, slug: str | None, fina
                 raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=final))
         _set_id(PROMOTION_MARKER, records[0], False)
     return True
+
+
+def _promoted_ready(client: Any, successor: Any) -> bool:
+    """Whether the successor that holds the final name is ready now (its gate too). Unread is not."""
+    try:
+        return _ready_run(successor) is not None and _gate_serves(client, successor)
+    except (DockerException, requests.exceptions.RequestException):
+        return False
+
+
+def _undo_promotion(client: Any, successor: Any, old_id: str, proxy_id: int, slug: str | None, final: str) -> None:
+    """Give the final name back to the original by its recorded ID, the successor its staged name again.
+
+    Raises, the record kept, when that cannot finish safely: a rename Docker
+    refuses puts the successor back under the final name."""
+    original = _get(client, old_id)
+    if original is None:
+        return  # Nothing to give it back to: the successor is the only tunnel left.
+    if not _is_tunnel_for(original, proxy_id, slug) or original.name != _replacement_backup_name(final, original):
+        raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=final))
+    if _get(client, final + STAGED_SUFFIX) is not None:
+        raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=final))
+    successor.rename(final + STAGED_SUFFIX)
+    try:
+        original.rename(final)
+    except Exception:
+        _restore_tunnel_name(client, successor, final)
+        raise
+    logger.warning("%s: the replacement tunnel lost its exit before its promotion was recorded; restored", final)
 
 
 def _reclaim_retired(client: Any, proxy_id: int, slug: str | None, final: str, *, retired: Any | None = None) -> None:
@@ -5322,7 +5356,14 @@ def _replace_restarting(
         tunnel.reload()
     staged = str(tunnel.name) == final + STAGED_SUFFIX
     target = _get(client, final) if str(tunnel.name) != final else None
-    if str(tunnel.name) != final and not staged and target is None:
+    if (
+        str(tunnel.name) != final
+        and not staged
+        and (target is None or (_replaced_before_use(target) and not _members(client, target)))
+    ):
+        # A free final name, or one an empty obsolete tunnel holds: nothing in
+        # that one drives its replacement, so this one's copies take the name
+        # (_reclaim_retired), and the tunnel is replaced below as the final one.
         _reclaim_retired(client, pid, key, final, retired=tunnel)
         tunnel.reload()
         target = _get(client, final) if str(tunnel.name) != final else None
