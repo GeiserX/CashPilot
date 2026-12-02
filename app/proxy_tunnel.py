@@ -258,10 +258,9 @@ def _downgrade_running() -> bool:
             return True  # its updater may not exist yet
     try:
         updater = orchestrator._get_client().containers.get(orchestrator.UPDATER_NAME)
-        running = (
-            updater.status in ("created", "running")
-            and (updater.labels or {}).get(orchestrator.DOWNGRADE_LABEL) == "true"
-        )
+        # Not "created": one never started pulls nothing, and stays so for good
+        # (its start window covers the moment between create and start).
+        running = updater.status == "running" and (updater.labels or {}).get(orchestrator.DOWNGRADE_LABEL) == "true"
     except NotFound:
         running = False  # it removes itself when done (remove=True)
     except Exception:  # noqa: BLE001 - unread: still running if this worker started one
