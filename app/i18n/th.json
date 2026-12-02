@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "จะยังทำงานตามเดิม โปรดตั้งค่า CASHPILOT_ISOLATION=auto บนเวิร์กเกอร์นี้แล้วสร้างคอนเทนเนอร์ของเวิร์กเกอร์ใหม่ โดยรัน docker compose up -d หรือใช้เทมเพลตของมัน การรีสตาร์ตอย่างเดียวจะยังใช้ค่าเดิม จากนั้นติดตั้งใช้งานใหม่หนึ่งครั้งเพื่อย้ายไปอยู่หลังรั้วกั้น",
-    "source": "b0989fa0760e"
+    "text": "จะยังทำงานตามเดิม โปรดตั้งค่า CASHPILOT_ISOLATION=auto บนเวิร์กเกอร์นี้แล้วสร้างคอนเทนเนอร์ของเวิร์กเกอร์ใหม่ โดยรัน docker compose up -d หรือใช้เทมเพลตของมัน การรีสตาร์ตอย่างเดียวจะยังใช้ค่าเดิม บนโฮสต์ที่มีแต่เวิร์กเกอร์ ให้ระบุไฟล์ compose ของมัน: docker compose -f docker-compose.worker.yml up -d โปรดเปิดการแยกก่อน แล้วติดตั้งใช้งานใหม่หนึ่งครั้งเพื่อย้ายไปอยู่หลังรั้วกั้น",
+    "source": "618b61130f32"
   },
   "fleet.unfenced.podman": {
     "text": "จะยังทำงานตามเดิม Podman ใช้รั้วกั้นไม่ได้: โปรดรันบน Docker โดยเปิดการแยก หรือบนเครือข่ายของคุณเอง (CASHPILOT_CONTAINER_NETWORK)",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "ตั้งค่า CASHPILOT_ISOLATION=auto บนเวิร์กเกอร์นี้แล้วสร้างคอนเทนเนอร์ของเวิร์กเกอร์ใหม่ โดยรัน docker compose up -d หรือใช้เทมเพลตของมัน การรีสตาร์ตอย่างเดียวจะยังใช้ค่าเดิม แล้วติดตั้งใช้งาน {service, select, them {พวกมัน} other {{service}}} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยัง bridge ที่มีรั้วกั้น",
-    "source": "23b95a099fb9"
+    "text": "ตั้งค่า CASHPILOT_ISOLATION=auto บนเวิร์กเกอร์นี้แล้วสร้างคอนเทนเนอร์ของเวิร์กเกอร์ใหม่ โดยรัน docker compose up -d หรือใช้เทมเพลตของมัน การรีสตาร์ตอย่างเดียวจะยังใช้ค่าเดิม บนโฮสต์ที่มีแต่เวิร์กเกอร์ ให้ระบุไฟล์ compose ของมัน: docker compose -f docker-compose.worker.yml up -d เปิดการแยกในกลุ่มเครื่องก่อน แล้วติดตั้งใช้งาน {service, select, them {พวกมัน} other {{service}}} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยัง bridge ที่มีรั้วกั้น",
+    "source": "7fb78c4f494d"
   },
   "reason.fence.move.on": {
     "text": "ติดตั้งใช้งาน {service, select, them {พวกมัน} other {{service}}} ใหม่อีกครั้งเพื่อย้าย {it, select, them {พวกมัน} other {มัน}} ไปยัง bridge ที่มีรั้วกั้น",

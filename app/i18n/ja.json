@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "今のまま実行を続けます。このワーカーで CASHPILOT_ISOLATION=auto を設定し、ワーカーのコンテナを作り直してください (docker compose up -d を実行するか、そのテンプレートを適用します)。再起動だけでは古い値のままです。その後、一度再デプロイしてフェンスの内側に移してください。",
-    "source": "b0989fa0760e"
+    "text": "今のまま実行を続けます。このワーカーで CASHPILOT_ISOLATION=auto を設定し、ワーカーのコンテナを作り直してください (docker compose up -d を実行するか、そのテンプレートを適用します)。再起動だけでは古い値のままです。ワーカー専用ホストでは compose ファイルを指定してください: docker compose -f docker-compose.worker.yml up -d。先に分離をオンにしてから、一度再デプロイしてフェンスの内側に移してください。",
+    "source": "618b61130f32"
   },
   "fleet.unfenced.podman": {
     "text": "今のまま実行を続けます。Podman にはフェンスを適用できません: 分離をオンにした Docker で実行するか、独自のネットワーク (CASHPILOT_CONTAINER_NETWORK) で実行してください。",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "このワーカーで CASHPILOT_ISOLATION=auto を設定し、ワーカーのコンテナを作り直してください (docker compose up -d を実行するか、そのテンプレートを適用します)。再起動だけでは古い値のままです。その後、{service, select, them {それら} other {{service}}} を一度再デプロイして、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",
-    "source": "23b95a099fb9"
+    "text": "このワーカーで CASHPILOT_ISOLATION=auto を設定し、ワーカーのコンテナを作り直してください (docker compose up -d を実行するか、そのテンプレートを適用します)。再起動だけでは古い値のままです。ワーカー専用ホストでは compose ファイルを指定してください: docker compose -f docker-compose.worker.yml up -d。まずフリートで分離を有効にしてから、{service, select, them {それら} other {{service}}} を一度再デプロイし、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",
+    "source": "7fb78c4f494d"
   },
   "reason.fence.move.on": {
     "text": "{service, select, them {それら} other {{service}}} を一度再デプロイして、{it, select, them {それら} other {それ}} をフェンスで囲まれたブリッジに移動してください。",

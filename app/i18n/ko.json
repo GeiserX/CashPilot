@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "지금 상태로 계속 실행됩니다. 이 워커에서 CASHPILOT_ISOLATION=auto로 설정하고 워커의 컨테이너를 다시 만드십시오: docker compose up -d를 실행하거나 해당 템플릿을 적용하십시오. 다시 시작만 하면 이전 값이 유지됩니다. 그런 다음 한 번 재배포하여 차단벽 뒤로 옮기십시오.",
-    "source": "b0989fa0760e"
+    "text": "지금 상태로 계속 실행됩니다. 이 워커에서 CASHPILOT_ISOLATION=auto로 설정하고 워커의 컨테이너를 다시 만드십시오: docker compose up -d를 실행하거나 해당 템플릿을 적용하십시오. 다시 시작만 하면 이전 값이 유지됩니다. 워커 전용 호스트에서는 compose 파일을 지정하십시오: docker compose -f docker-compose.worker.yml up -d. 먼저 격리를 켠 다음 한 번 재배포하여 차단벽 뒤로 옮기십시오.",
+    "source": "618b61130f32"
   },
   "fleet.unfenced.podman": {
     "text": "지금 상태로 계속 실행됩니다. Podman에는 차단벽을 설치할 수 없습니다. 격리를 켠 Docker에서 실행하거나, 직접 만든 네트워크(CASHPILOT_CONTAINER_NETWORK)에서 실행하십시오.",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "이 워커에서 CASHPILOT_ISOLATION=auto를 설정하고 워커의 컨테이너를 다시 만드십시오: docker compose up -d를 실행하거나 해당 템플릿을 적용하십시오. 다시 시작만 하면 이전 값이 유지됩니다. 그런 다음 {service, select, them {그것들을} other {{service}을(를)}} 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 차단벽이 있는 브리지로 옮기세요.",
-    "source": "23b95a099fb9"
+    "text": "이 워커에서 CASHPILOT_ISOLATION=auto를 설정하고 워커의 컨테이너를 다시 만드십시오: docker compose up -d를 실행하거나 해당 템플릿을 적용하십시오. 다시 시작만 하면 이전 값이 유지됩니다. 워커 전용 호스트에서는 compose 파일을 지정하십시오: docker compose -f docker-compose.worker.yml up -d. 먼저 플릿에서 격리를 켠 다음 {service, select, them {그것들을} other {{service}을(를)}} 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 차단벽이 있는 브리지로 옮기세요.",
+    "source": "7fb78c4f494d"
   },
   "reason.fence.move.on": {
     "text": "{service, select, them {그것들을} other {{service}을(를)}} 한 번 재배포하여 {it, select, them {그것들} other {그것}}을(를) 차단벽이 있는 브리지로 옮기세요.",

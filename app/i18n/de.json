@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Er läuft so weiter, wie er ist. Setze CASHPILOT_ISOLATION=auto auf diesem Worker und erstelle den Container des Workers neu: Führe docker compose up -d aus oder wende seine Vorlage an. Ein Neustart allein behält den alten Wert. Stelle ihn dann einmal neu bereit, um ihn hinter die Sperre zu verschieben.",
-    "source": "b0989fa0760e"
+    "text": "Er läuft so weiter, wie er ist. Setze CASHPILOT_ISOLATION=auto auf diesem Worker und erstelle den Container des Workers neu: Führe docker compose up -d aus oder wende seine Vorlage an. Ein Neustart allein behält den alten Wert. Auf einem reinen Worker-Host gib seine Compose-Datei an: docker compose -f docker-compose.worker.yml up -d. Schalte zuerst die Isolierung ein und stelle ihn dann einmal neu bereit, um ihn hinter die Sperre zu verschieben.",
+    "source": "618b61130f32"
   },
   "fleet.unfenced.podman": {
     "text": "Er läuft so weiter, wie er ist. Podman lässt sich nicht absperren: Betreibe ihn auf Docker mit eingeschalteter Isolierung oder in deinem eigenen Netzwerk (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Setze CASHPILOT_ISOLATION=auto auf diesem Worker und erstelle den Container des Workers neu: Führe docker compose up -d aus oder wende seine Vorlage an. Ein Neustart allein behält den alten Wert. Stelle dann {service, select, them {sie} other {{service}}} einmal neu bereit, um {it, select, them {sie} other {es}} auf die abgesperrte Bridge zu verschieben.",
-    "source": "23b95a099fb9"
+    "text": "Setze CASHPILOT_ISOLATION=auto auf diesem Worker und erstelle den Container des Workers neu: Führe docker compose up -d aus oder wende seine Vorlage an. Ein Neustart allein behält den alten Wert. Auf einem reinen Worker-Host gib seine Compose-Datei an: docker compose -f docker-compose.worker.yml up -d. Schalte zuerst in der Flotte die Isolierung ein und stelle dann {service, select, them {sie} other {{service}}} einmal neu bereit, um {it, select, them {sie} other {es}} auf die abgesperrte Bridge zu verschieben.",
+    "source": "7fb78c4f494d"
   },
   "reason.fence.move.on": {
     "text": "Stelle {service, select, them {sie} other {{service}}} einmal neu bereit, um {it, select, them {sie} other {es}} auf die abgesperrte Bridge zu verschieben.",

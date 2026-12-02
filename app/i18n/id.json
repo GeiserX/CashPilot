@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Layanan ini tetap berjalan seperti sekarang. Atur CASHPILOT_ISOLATION=auto di worker ini lalu buat ulang kontainer worker: jalankan docker compose up -d, atau terapkan templatenya. Memulai ulang saja tetap memakai nilai lama. Kemudian terapkan ulang sekali untuk memindahkannya ke balik pagar.",
-    "source": "b0989fa0760e"
+    "text": "Layanan ini tetap berjalan seperti sekarang. Atur CASHPILOT_ISOLATION=auto di worker ini lalu buat ulang kontainer worker: jalankan docker compose up -d, atau terapkan templatenya. Memulai ulang saja tetap memakai nilai lama. Di host khusus worker, sebutkan file compose-nya: docker compose -f docker-compose.worker.yml up -d. Aktifkan isolasi terlebih dahulu, lalu terapkan ulang sekali untuk memindahkannya ke balik pagar.",
+    "source": "618b61130f32"
   },
   "fleet.unfenced.podman": {
     "text": "Layanan ini tetap berjalan seperti sekarang. Podman tidak dapat dipagari: jalankan di Docker dengan isolasi aktif, atau di jaringan Anda sendiri (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Atur CASHPILOT_ISOLATION=auto di worker ini lalu buat ulang kontainer worker: jalankan docker compose up -d, atau terapkan templatenya. Memulai ulang saja tetap memakai nilai lama. Kemudian terapkan ulang {service, select, them {mereka} other {{service}}} sekali untuk {it, select, them {memindahkan mereka} other {memindahkannya}} ke bridge berpagar.",
-    "source": "23b95a099fb9"
+    "text": "Atur CASHPILOT_ISOLATION=auto di worker ini lalu buat ulang kontainer worker: jalankan docker compose up -d, atau terapkan templatenya. Memulai ulang saja tetap memakai nilai lama. Di host khusus worker, sebutkan file compose-nya: docker compose -f docker-compose.worker.yml up -d. Aktifkan isolasi di armada dulu, lalu terapkan ulang {service, select, them {mereka} other {{service}}} sekali untuk {it, select, them {memindahkan mereka} other {memindahkannya}} ke bridge berpagar.",
+    "source": "7fb78c4f494d"
   },
   "reason.fence.move.on": {
     "text": "Terapkan ulang {service, select, them {mereka} other {{service}}} sekali untuk {it, select, them {memindahkan mereka} other {memindahkannya}} ke bridge berpagar.",

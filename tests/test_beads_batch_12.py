@@ -166,6 +166,33 @@ class TestTheSettingsPageDoesNotClaimStoredValuesApply:
             text = value["text"] if isinstance(value, dict) else value
             assert "docker compose up -d" in text, path.name
 
+    @pytest.mark.parametrize(
+        "off,legacy",
+        [("fleet.unfenced.off", "fleet.unfenced.legacy"), ("reason.fence.move.off", "reason.fence.move.legacy")],
+    )
+    def test_off_mode_also_says_to_switch_isolation_on(self, off, legacy):
+        # Off cleared the remembered "on", so a worker recreated with auto and
+        # earners still on the default bridge resolves to legacy (lan_fence.resolve_mode):
+        # a redeploy alone leaves them exposed. The off advice ends with the legacy
+        # step, in each language's own words for it. The fleet strings share their
+        # opening sentence, so compare what follows the common start.
+        import json
+        import os
+
+        english = json.loads((ROOT / "app" / "i18n" / "en.json").read_text(encoding="utf-8"))[off]
+        assert "switch isolation on" in english.lower()
+        assert "docker compose -f docker-compose.worker.yml up -d" in english
+        for path in sorted((ROOT / "app" / "i18n").glob("*.json")):
+            if path.stem == "en":
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+            off_text, legacy_text = data[off]["text"], data[legacy]["text"]
+            step = legacy_text[len(os.path.commonprefix([off_text, legacy_text])) :]
+            assert len(step) > 20 and off_text.endswith(step), path.name
+            # A bare docker compose up -d reads docker-compose.yml only; a
+            # worker-only host runs docker-compose.worker.yml, so name it too.
+            assert "docker compose -f docker-compose.worker.yml up -d" in off_text, path.name
+
     def test_the_template_copy_matches(self):
         html = english_source("app/templates/settings.html")
         assert "saved to the database." not in html

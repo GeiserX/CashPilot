@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Il continue de tourner tel quel. Définissez CASHPILOT_ISOLATION=auto sur ce worker et recréez le conteneur du worker : lancez docker compose up -d ou appliquez son modèle. Un simple redémarrage conserve l'ancienne valeur. Redéployez-le ensuite une fois pour le placer derrière la barrière.",
-    "source": "b0989fa0760e"
+    "text": "Il continue de tourner tel quel. Définissez CASHPILOT_ISOLATION=auto sur ce worker et recréez le conteneur du worker : lancez docker compose up -d ou appliquez son modèle. Un simple redémarrage conserve l'ancienne valeur. Sur un hôte uniquement worker, indiquez son fichier compose : docker compose -f docker-compose.worker.yml up -d. Activez d'abord l'isolement, puis redéployez-le une fois pour le placer derrière la barrière.",
+    "source": "618b61130f32"
   },
   "fleet.unfenced.podman": {
     "text": "Il continue de tourner tel quel. Podman ne peut pas être entouré d'une barrière : faites-le tourner sur Docker avec l'isolement activé, ou sur votre propre réseau (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Définissez CASHPILOT_ISOLATION=auto sur ce worker et recréez le conteneur du worker : lancez docker compose up -d ou appliquez son modèle. Un simple redémarrage conserve l'ancienne valeur. Puis {service, select, them {redéployez-les} other {redéployez {service}}} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
-    "source": "23b95a099fb9"
+    "text": "Définissez CASHPILOT_ISOLATION=auto sur ce worker et recréez le conteneur du worker : lancez docker compose up -d ou appliquez son modèle. Un simple redémarrage conserve l'ancienne valeur. Sur un hôte uniquement worker, indiquez son fichier compose : docker compose -f docker-compose.worker.yml up -d. Activez d'abord l'isolement dans le parc, puis {service, select, them {redéployez-les} other {redéployez {service}}} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
+    "source": "7fb78c4f494d"
   },
   "reason.fence.move.on": {
     "text": "{service, select, them {Redéployez-les} other {Redéployez {service}}} une fois pour {it, select, them {les déplacer} other {le déplacer}} sur le bridge protégé par la barrière.",
