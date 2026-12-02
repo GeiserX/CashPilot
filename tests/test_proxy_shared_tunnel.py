@@ -8314,10 +8314,16 @@ class TestEmptyPromotedDestination:
         assert docker.named(name) is original
 
     @pytest.mark.parametrize("failure", ["watchdog", "exited", "stop refused"])
-    def test_recovery_cleans_up_a_failed_new_gate_only_if_it_did_not_trip(self, docker, empty_promoted, failure):
+    @pytest.mark.parametrize("owner_retry", [False, True], ids=["heartbeat", "owner"])
+    def test_recovery_cleans_up_a_failed_new_gate_only_if_it_did_not_trip(
+        self, docker, empty_promoted, failure, owner_retry
+    ):
         name, original, _, destination = empty_promoted
         previous = _gate(docker, destination)
-        previous.stop()
+        if owner_retry:
+            _tripped(previous)
+        else:
+            previous.stop()
         wait = proxy_tunnel._wait_ready
 
         def stop_before_ready(container):
@@ -8332,7 +8338,11 @@ class TestEmptyPromotedDestination:
             return wait(container)
 
         with patch.object(proxy_tunnel, "_wait_ready", stop_before_ready):
-            _heartbeat()
+            if owner_retry:
+                with pytest.raises(proxy_tunnel.ProxyTunnelError):
+                    proxy_tunnel.start("bitping", 3, None, None)
+            else:
+                _heartbeat()
 
         assert destination.status == "exited" and docker.named(name) is original
         if failure == "watchdog":
