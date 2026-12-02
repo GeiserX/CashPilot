@@ -7495,6 +7495,10 @@
     "text": "알 수 없는 프록시 유형 {kind}",
     "source": "86c5df67c43f"
   },
+  "err.proxy_tunnel.update_state_unread": {
+    "text": "{name}이(가) 변경되지 않음: 이 워커가 사본 이동이나 터널 변경을 마칠 수 없는 이전 버전으로 업데이트 중인지 Docker가 응답하지 않았습니다. 잠시 후 다시 시도하세요.",
+    "source": "ac5a502e21c6"
+  },
   "err.proxy_tunnel.wait_worker_recover_previous_tunnel": {
     "text": "배포하기 전에 워커가 이전 터널 변경을 복구할 때까지 기다리십시오.",
     "source": "b026f7f78cd2"

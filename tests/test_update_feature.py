@@ -11,6 +11,7 @@ reaches the helper, it fails.
 from __future__ import annotations
 
 import os
+import time
 from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -636,9 +637,12 @@ class TestNoDowngradeMidChange:
             else APIError("bad gateway", response=MagicMock(status_code=504))
         )
 
+        failed_at = []
+
         def run(image, *args, **kwargs):
             container = made(image, *args, **kwargs)
             if kwargs.get("name") == orchestrator.UPDATER_NAME:
+                failed_at.append(time.monotonic())
                 raise error
             return container
 
@@ -648,11 +652,11 @@ class TestNoDowngradeMidChange:
             pytest.raises((requests.exceptions.RequestException, RuntimeError, orchestrator.SelfUpdateUnavailable)),
         ):
             orchestrator.spawn_self_update()
+        # Its start may still arrive: a whole start window from the lost answer.
+        since, started = proxy_tunnel._downgrade
+        assert not started and since >= failed_at[0]
         monkeypatch.setattr(proxy_tunnel, "DOWNGRADE_START_SECONDS", 0)
-        assert self._new_records(client) == [False, False]
-        unread = MagicMock()  # and Docker cannot say either: this worker started one
-        unread.containers.get.side_effect = RuntimeError("docker did not answer")
-        assert self._new_records(unread) == [False, False]
+        assert self._new_records(client) == [False, False]  # Docker holds it
 
     def test_an_updater_created_but_never_started_holds_only_its_start_window(self, tmp_path, monkeypatch):
         # The create's answer was lost, so docker-py never sent the start: it
@@ -684,10 +688,11 @@ class TestNoDowngradeMidChange:
         monkeypatch.setattr(proxy_tunnel, "_downgrade", None)  # and after a restart
         assert self._new_records(client) == [True, True]
 
-    @pytest.mark.parametrize(("ours", "held"), [(True, True), (False, False)])
-    def test_an_updater_docker_cannot_tell_holds_only_if_this_worker_started_one(
-        self, tmp_path, monkeypatch, ours, held
+    @pytest.mark.parametrize(("ours", "says"), [(True, "is being updated"), (False, "did not answer")])
+    def test_no_move_or_promotion_starts_while_docker_cannot_say_whether_an_updater_runs(
+        self, tmp_path, monkeypatch, ours, says
     ):
+        # After a restart this worker remembers nothing: an unread updater may be a downgrade.
         from app import proxy_tunnel
 
         self._records(tmp_path, monkeypatch)
@@ -698,7 +703,54 @@ class TestNoDowngradeMidChange:
         unread = MagicMock()
         unread.containers.get.side_effect = RuntimeError("docker did not answer")
         assert (proxy_tunnel._downgrade is not None) is ours
-        assert self._new_records(unread) == [not held, not held]
+        with (
+            patch.object(orchestrator, "_get_client", return_value=unread),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match=says),
+        ):
+            proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, "cashpilot-m1-p3", "a" * 64, "b" * 64)
+        assert self._new_records(unread) == [False, False]
+
+    def test_docker_is_asked_outside_the_marker_lock_and_a_hold_set_meanwhile_still_refuses(
+        self, tmp_path, monkeypatch
+    ):
+        # A slow Docker answer must not hold up every other marker write (stops
+        # record themselves under that lock), so the hold is checked again under it.
+        from docker.errors import NotFound
+
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        asked = []
+
+        def get(name):
+            asked.append(proxy_tunnel._held_lock.locked())
+            proxy_tunnel._downgrade = (time.monotonic(), False)  # a downgrade decided meanwhile
+            raise NotFound("no updater yet")
+
+        slow = MagicMock()
+        slow.containers.get.side_effect = get
+        assert self._new_records(slow) == [False, False]
+        assert asked == [False]  # the second refused by the hold alone
+
+    def test_the_hold_stands_while_the_updater_start_is_still_on_its_way(self, tmp_path, monkeypatch):
+        # create, inspect and start are three requests: together they can outlast the start window.
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        monkeypatch.setattr(proxy_tunnel, "DOWNGRADE_START_SECONDS", 0)
+        made = client.containers.run.side_effect
+        during = []
+
+        def run(image, *args, **kwargs):
+            if kwargs.get("name") == orchestrator.UPDATER_NAME:
+                during.append(self._new_records(client))  # before Docker has it
+            return made(image, *args, **kwargs)
+
+        client.containers.run.side_effect = run
+        with patch.object(orchestrator, "_get_client", return_value=client):
+            orchestrator.spawn_self_update()
+        assert during == [[False, False]]
 
     def test_a_hold_whose_updater_never_started_lapses(self, tmp_path, monkeypatch):
         from app import proxy_tunnel
@@ -823,11 +875,10 @@ class TestNoDowngradeMidChange:
             return preflight(image, *args, **kwargs)
 
         client.containers.run.side_effect = run
-        with (
-            patch.object(orchestrator, "_get_client", return_value=client),
-            pytest.raises((orchestrator.SelfUpdateUnavailable, RuntimeError)),
-        ):
+        with patch.object(orchestrator, "_get_client", return_value=client), pytest.raises(RuntimeError) as raised:
             orchestrator.spawn_self_update()
+        # 409 is the structured already-running answer; anything else the daemon's failure.
+        assert isinstance(raised.value, orchestrator.SelfUpdateUnavailable) is (status == 409)
         assert self._new_records(client) == [not held, not held]
 
     @pytest.mark.parametrize(

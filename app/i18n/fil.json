@@ -7495,6 +7495,10 @@
     "text": "Hindi kilalang uri ng proxy {kind}",
     "source": "86c5df67c43f"
   },
+  "err.proxy_tunnel.update_state_unread": {
+    "text": "Hindi binago ang {name}: hindi sumagot ang Docker kung ina-update ang worker na ito sa mas lumang bersyon na hindi matatapos ang paglipat ng kopya o pagbabago ng tunnel. Subukan ulit maya-maya.",
+    "source": "ac5a502e21c6"
+  },
   "err.proxy_tunnel.wait_worker_recover_previous_tunnel": {
     "text": "Hintaying ma-recover ng worker ang dating pagbabago sa tunnel bago mag-deploy.",
     "source": "b026f7f78cd2"

@@ -238,24 +238,36 @@ def hold_changes_for_downgrade() -> list[str]:
                 lock.release()
 
 
-def downgrade_started(started: bool) -> None:
-    """Whether the hold's updater started (Docker now holds it), or was refused (nothing to wait for)."""
+def downgrade_started(started: bool | None) -> None:
+    """Whether the hold's updater started (Docker now holds it), was refused
+    (nothing to wait for), or None: the start got no answer, so it may still
+    start, and the hold stands a start window from now."""
     global _downgrade
     with _held_lock:
-        _downgrade = (time.monotonic(), True) if started else None
+        _downgrade = None if started is False else (time.monotonic(), bool(started))
 
 
-def _downgrade_running() -> bool:
-    """Whether an update to a worker that cannot read the change records still runs. The caller holds _held_lock.
+def _downgrade_starting(hold: tuple[float, bool] | None) -> bool:
+    """Whether ``hold``'s updater may not exist yet, or its start is still on its way."""
+    if hold is None or hold[1]:
+        return False
+    return orchestrator._self_update_lock.locked() or time.monotonic() - hold[0] < DOWNGRADE_START_SECONDS
+
+
+def _downgrade_running() -> bool | None:
+    """Whether an update to a worker that cannot read the change records still
+    runs, or None when Docker cannot say.
 
     Docker is asked every time, not only while this worker holds one: the
     updater outlives a restart of this worker, and a start whose answer was
-    lost (a timeout, a gateway error) may still have made it."""
+    lost (a timeout, a gateway error) may still have made it. Asked outside
+    _held_lock, which every marker write takes: a slow answer holds up only
+    this change."""
     global _downgrade
-    if _downgrade is not None:
-        since, started = _downgrade
-        if not started and time.monotonic() - since < DOWNGRADE_START_SECONDS:
-            return True  # its updater may not exist yet
+    with _held_lock:
+        hold = _downgrade
+    if _downgrade_starting(hold):
+        return True
     try:
         updater = orchestrator._get_client().containers.get(orchestrator.UPDATER_NAME)
         # Not "created": one never started pulls nothing, and stays so for good
@@ -263,11 +275,26 @@ def _downgrade_running() -> bool:
         running = updater.status == "running" and (updater.labels or {}).get(orchestrator.DOWNGRADE_LABEL) == "true"
     except NotFound:
         running = False  # it removes itself when done (remove=True)
-    except Exception:  # noqa: BLE001 - unread: still running if this worker started one
-        return _downgrade is not None
+    except Exception as exc:  # noqa: BLE001 - unread is not "none runs"
+        logger.warning("Could not read the self-update helper's state: %s", type(exc).__name__)
+        return True if hold is not None else None
     if not running:
-        _downgrade = None
+        with _held_lock:
+            if _downgrade is hold:  # not one set meanwhile
+                _downgrade = None
     return running
+
+
+def _refuse_during_downgrade(name: str) -> None:
+    """Refuse a copy move or tunnel promotion of ``name`` while a downgrade may run.
+
+    Not under _held_lock (_downgrade_running); _record_pair checks again under
+    it for a hold set meanwhile."""
+    running = _downgrade_running()
+    if running is None:
+        raise ProxyTunnelError(t("err.proxy_tunnel.update_state_unread", name=name))
+    if running:
+        raise ProxyTunnelError(t("err.proxy_tunnel.downgrade_running", name=name))
 
 
 def _write_names(path: str, names: set[str]) -> None:
@@ -405,9 +432,13 @@ def _created_key(name: str, previous: str, container_id: str) -> str:
 
 
 def _record_pair(path: str, name: str, previous: str, container_id: str, *, phase: str = "") -> None:
+    changes = path in (MOVE_MARKER, PROMOTION_MARKER)
+    if changes:
+        # Its first record: nothing of the move or promotion was changed yet.
+        _refuse_during_downgrade(name)
     with _held_lock:
-        if path in (MOVE_MARKER, PROMOTION_MARKER) and _downgrade_running():
-            # Its first record: nothing of the move or promotion was changed yet.
+        if changes and _downgrade_starting(_downgrade):
+            # Set since Docker was asked (hold_changes_for_downgrade sets it under this lock).
             raise ProxyTunnelError(t("err.proxy_tunnel.downgrade_running", name=name))
         try:
             records = _read_names(path)
@@ -1709,6 +1740,9 @@ def _clone_into(
         restart_policy={"Name": "no"},
         **{k: v for k, v in optional.items() if v is not None},
     )
+    # Before the clone exists: one a refused record leaves behind (its
+    # removal can fail) would block this copy's next Start.
+    _refuse_during_downgrade(name)
     # The ID from Docker's create answer, recorded before the SDK's inspect:
     # one that times out leaves a clone recover_moves can identify.
     clone_id = orchestrator._create_container_id(client, run_kwargs)

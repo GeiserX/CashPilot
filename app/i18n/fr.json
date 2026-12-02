@@ -7495,6 +7495,10 @@
     "text": "Type de proxy inconnu {kind}",
     "source": "86c5df67c43f"
   },
+  "err.proxy_tunnel.update_state_unread": {
+    "text": "{name} n'a pas été modifié : Docker n'a pas répondu si ce worker est en cours de mise à jour vers une version plus ancienne qui ne peut pas terminer un déplacement de copie ni un changement de tunnel. Réessayez dans un instant.",
+    "source": "ac5a502e21c6"
+  },
   "err.proxy_tunnel.wait_worker_recover_previous_tunnel": {
     "text": "Attendez que le worker ait récupéré la modification de tunnel précédente avant de déployer.",
     "source": "b026f7f78cd2"

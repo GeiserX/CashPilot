@@ -1873,6 +1873,7 @@
   "err.proxy_tunnel.tunnel_did_not_reach_internet": "The tunnel did not reach the internet through the proxy within {timeout} s, so nothing was started behind it.",
   "err.proxy_tunnel.tunnel_gone_start_dashboard_current": "The tunnel of {name} is gone. Start it from the dashboard of a current UI, or remove the copy and add it again.",
   "err.proxy_tunnel.unknown_proxy_type": "Unknown proxy type {kind}",
+  "err.proxy_tunnel.update_state_unread": "{name} was not changed: Docker did not answer whether this worker is being updated to an older version that cannot finish a copy move or tunnel change. Try again in a moment.",
   "err.proxy_tunnel.wait_worker_recover_previous_tunnel": "Wait for the worker to recover the previous tunnel change before deploying.",
   "err.proxy_tunnel.worker_development_build_has_no": "This worker is a development build, so it has no released tunnel image to pin. Set CASHPILOT_TUNNEL_IMAGE to an exact tag or digest.",
   "err.ratings.expected_mapping": "{path}: expected a mapping",
