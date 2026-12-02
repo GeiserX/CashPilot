@@ -1954,6 +1954,7 @@ def _ensure_tunnel(
     # is for, which is no Start of the others either.
     tripped_before = tripped(client, current)
     if cap_copy is not None and tripped_before:
+        _hold_others(client, current, None)
         raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409)
     _hold_others_if_tripped(client, current, keep or starting)
     broken = False
@@ -2329,9 +2330,9 @@ def _in_place(
     # The tunnel may have tripped while the new settings were being proved.
     # The heartbeat needs the same lock, so check again before restarting it.
     if tripped(client, current):
+        _hold_others(client, current, chosen)
         if cap_copy is not None:
             raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409)
-        _hold_others(client, current, chosen)
     # Replacing the tunnel recreates every copy in it (a new device to each
     # provider), so a Docker error gets a second try first: only a container
     # Docker refuses twice is taken for broken.
@@ -2366,6 +2367,7 @@ def _in_place(
         if cap_copy is not None:
             current.reload()
             if tripped(client, current):
+                _hold_others(client, current, None)
                 raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409) from None
         try:
             if previous is not None:
