@@ -11,9 +11,8 @@ description: >
   Noderr Micronodes is the entry tier of the Noderr Protocol on Base. Turn a
   spare Android phone, your Windows PC, Mac or Linux box, or your browser into
   a micronode. A micronode can share part of your internet connection with
-  the network and earn NODR. Sharing is off unless you turn it on (the Mac
-  app 1.0.7 shares while it runs). Sites others visit through it see your IP
-  address.
+  the network and earn NODR. Sharing is off unless you turn it on. Sites
+  others visit through it see your IP address.
 short_description: "Noderr micronode: Android, Windows, Mac, Linux (incl. Raspberry Pi), Chrome extension"
 
 referral:
