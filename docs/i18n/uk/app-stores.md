@@ -57,12 +57,14 @@ Community Applications ніколи не змінює встановлений �
 2. Позначте мітками те, що створив старий воркер, щоб воркер і далі міг керувати цим
    через проксі. Ця команда запускається один раз із «сирим» сокетом і завершується:
 
+   Замініть `X.Y.Z` версією з поточного шаблону воркера.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    Вона зберігає копію кожного тома, який переносить, як `<volume>-pre-isolation`.
@@ -86,10 +88,7 @@ Community Applications ніколи не змінює встановлений �
    додатковий параметр `--label cashpilot.deployed-by=worker`. Або видаліть контейнер і встановіть шаблон знову з тією
    самою папкою **Data**.
 
-Шаблони беруться з https://github.com/GeiserX/docker-templates і стежать
-за тегом образу `latest`, тож користувачі Community Applications отримують кожен випуск
-без зміни шаблону. Політика проксі не стежить за тегом. Коли
-сторінка стану воркера повідомляє, що політика застаріла:
+Шаблони в https://github.com/GeiserX/docker-templates закріплюють точну версію панелі та воркера. Встановлений контейнер зберігає свій тег образу. Для оновлення змініть **Repository** в обох контейнерах відповідно до поточних шаблонів. Перед запуском воркера виконайте команду політики для його цільової версії. Щоб оновити політику:
 
 1. Знову виконайте команду політики. Перед записом нового кандидата вона видаляє
    кандидата з попереднього запуску. Якщо команда завершилася з помилкою, зупиніться тут.

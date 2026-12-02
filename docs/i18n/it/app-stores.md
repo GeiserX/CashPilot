@@ -57,12 +57,14 @@ Community Applications non modifica mai un container installato. Per spostarlo:
 2. Etichetta ciò che il vecchio worker ha creato, così il worker può continuare a gestirlo dietro
    il proxy. Questo comando viene eseguito una sola volta con il socket grezzo e poi termina:
 
+   Sostituisci `X.Y.Z` con la versione indicata nel modello corrente del worker.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    Conserva una copia di ogni volume che sposta come `<volume>-pre-isolation`.
@@ -86,10 +88,7 @@ Community Applications non modifica mai un container installato. Per spostarlo:
    parametro aggiuntivo `--label cashpilot.deployed-by=worker`. Oppure rimuovi il container e installa di nuovo il template con la
    stessa cartella **Data**.
 
-I template provengono da https://github.com/GeiserX/docker-templates e seguono
-il tag d'immagine `latest`, quindi gli utenti di Community Applications ricevono ogni release
-senza modifiche al template. La policy del proxy non segue il tag. Quando
-la pagina di stato del worker dice che la policy è superata:
+I modelli su https://github.com/GeiserX/docker-templates fissano una versione precisa della dashboard e del worker. Un container installato mantiene il tag immagine salvato. Per aggiornare, modifica **Repository** su entrambi i container secondo i modelli correnti. Esegui il comando della policy per la versione del worker che stai per avviare. Per aggiornare la policy:
 
 1. Esegui di nuovo il comando della policy. Rimuove ogni candidato di un'esecuzione precedente
    prima di scriverne uno nuovo. Se il comando non riesce, fermati qui.

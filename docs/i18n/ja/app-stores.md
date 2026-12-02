@@ -56,12 +56,14 @@ Community Applications はインストール済みのコンテナを変更しな
 2. 古いワーカーが作ったものにラベルを付け、プロキシ越しでもワーカーが管理できるようにします。
    これは生のソケットで 1 回だけ実行され、終了します。
 
+   `X.Y.Z` を現在のワーカーテンプレートに記載されたバージョンに置き換えます。
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    移動する各ボリュームのコピーを `<volume>-pre-isolation` として残します。
@@ -84,10 +86,7 @@ Community Applications はインストール済みのコンテナを変更しな
    `--label cashpilot.deployed-by=worker` の追加パラメーターを追加してください。
    または、コンテナを削除し、同じ **Data** フォルダーでテンプレートをもう一度インストールしてください。
 
-テンプレートの提供元は https://github.com/GeiserX/docker-templates で、
-`latest` イメージタグに従います。そのため Community Applications のユーザーは、テンプレートを変えなくても
-リリースごとに更新を受け取れます。プロキシのポリシーはタグに従いません。
-ワーカーの状態ページにポリシーが古いと表示されたら:
+https://github.com/GeiserX/docker-templates のテンプレートは、ダッシュボードとワーカーのバージョンを固定しています。インストール済みのコンテナは保存されたイメージタグを使い続けます。アップグレードするには、両方のコンテナの **Repository** を現在のテンプレートに合わせて編集してください。ワーカーを起動する前に、更新先のバージョンのポリシーコマンドを実行します。ポリシーを更新する手順：
 
 1. ポリシーのコマンドをもう一度実行します。このコマンドは、新しい候補を書き出す前に、
    以前の実行で残った候補を削除します。コマンドが失敗したら、ここで中止してください。

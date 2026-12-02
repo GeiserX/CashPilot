@@ -57,12 +57,14 @@ hindi kailanman binabago ng Community Applications ang naka-install nang contain
 2. Lagyan ng label ang ginawa ng lumang worker, para mapamahalaan pa rin ito ng worker
    sa likod ng proxy. Tumatakbo ito nang isang beses gamit ang hilaw na socket at saka lumalabas:
 
+   Palitan ang `X.Y.Z` ng bersiyong nasa kasalukuyang template ng worker.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    Nagtatabi ito ng kopya ng bawat volume na inililipat nito bilang `<volume>-pre-isolation`.
@@ -87,10 +89,7 @@ hindi kailanman binabago ng Community Applications ang naka-install nang contain
    template. O kaya, alisin ang container at i-install muli ang template gamit ang
    parehong **Data** folder.
 
-Nagmumula ang mga template sa https://github.com/GeiserX/docker-templates at sinusundan nila
-ang image tag na `latest`, kaya nakukuha ng mga gumagamit ng Community Applications ang bawat release
-nang hindi binabago ang template. Hindi sinusundan ng policy ng proxy ang tag. Kapag sinabi ng
-status page ng worker na luma na ang policy:
+Ang mga template sa https://github.com/GeiserX/docker-templates ay nagtatakda ng eksaktong bersiyon ng dashboard at worker. Pinapanatili ng naka-install na container ang image tag nito. Para mag-upgrade, itugma ang **Repository** ng dalawang container sa mga kasalukuyang template. Patakbuhin ang policy command para sa target na bersiyon ng worker bago ito simulan. Para i-update ang policy:
 
 1. Patakbuhin muli ang policy command. Inaalis nito ang anumang candidate mula sa naunang
    pagtakbo bago sumulat ng bago. Kung pumalya ang command, huminto rito.

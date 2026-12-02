@@ -57,12 +57,14 @@ Community Applications nigdy nie zmienia zainstalowanego kontenera. Aby go przen
 2. Oznacz etykietami to, co utworzył stary worker, aby worker nadal mógł tym zarządzać
    za proxy. To polecenie uruchamia się raz z surowym gniazdem i kończy działanie:
 
+   Zastąp `X.Y.Z` wersją podaną w bieżącym szablonie workera.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    Zachowuje kopię każdego przenoszonego woluminu jako `<volume>-pre-isolation`.
@@ -86,10 +88,7 @@ Community Applications nigdy nie zmienia zainstalowanego kontenera. Aby go przen
    `--label cashpilot.deployed-by=worker`. Albo usuń kontener i zainstaluj szablon
    ponownie z tym samym folderem **Data**.
 
-Szablony pochodzą z https://github.com/GeiserX/docker-templates i śledzą
-tag obrazu `latest`, więc użytkownicy Community Applications dostają każde wydanie
-bez zmiany szablonu. Polityka proxy nie śledzi tego tagu. Gdy
-strona stanu workera mówi, że polityka jest nieaktualna:
+Szablony w https://github.com/GeiserX/docker-templates wskazują dokładną wersję panelu i workera. Zainstalowany kontener zachowuje zapisany tag obrazu. Aby przeprowadzić aktualizację, zmień **Repository** w obu kontenerach zgodnie z bieżącymi szablonami. Przed uruchomieniem workera wykonaj polecenie polityki dla jego wersji docelowej. Aby zaktualizować politykę:
 
 1. Uruchom ponownie polecenie polityki. Usuwa ono kandydata z wcześniejszego uruchomienia,
    zanim zapisze nowego. Jeśli polecenie się nie powiedzie, zatrzymaj się tutaj.

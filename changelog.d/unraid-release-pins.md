@@ -1,0 +1,1 @@
+- Unraid templates pin the dashboard, worker and policy generator to the same CashPilot release.

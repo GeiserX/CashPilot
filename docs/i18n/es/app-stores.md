@@ -57,12 +57,14 @@ Community Applications nunca cambia un contenedor ya instalado. Para moverlo:
 2. Etiqueta lo que creó el worker antiguo, para que el worker pueda seguir gestionándolo detrás
    del proxy. Esto se ejecuta una vez con el socket directo y termina:
 
+   Sustituye `X.Y.Z` por la versión que aparece en la plantilla actual del trabajador.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    Guarda una copia de cada volumen que mueve como `<volume>-pre-isolation`.
@@ -87,10 +89,7 @@ Community Applications nunca cambia un contenedor ya instalado. Para moverlo:
    actual. O quita el contenedor y vuelve a instalar la plantilla con la
    misma carpeta **Data**.
 
-Las plantillas vienen de https://github.com/GeiserX/docker-templates y siguen
-la etiqueta de imagen `latest`, así que los usuarios de Community Applications reciben cada versión
-sin ningún cambio en la plantilla. La política del proxy no sigue la etiqueta. Cuando
-la página de estado del worker diga que la política está desactualizada:
+Las plantillas de https://github.com/GeiserX/docker-templates fijan una versión exacta del panel y del trabajador. Cada contenedor instalado conserva su etiqueta de imagen. Para actualizar, cambia **Repository** en ambos contenedores según las plantillas actuales. Ejecuta el comando de la política para la versión de destino del trabajador antes de iniciarlo. Para actualizar la política:
 
 1. Vuelve a ejecutar el comando de la política. Elimina cualquier candidato de una ejecución anterior
    antes de escribir uno nuevo. Si el comando falla, detente aquí.

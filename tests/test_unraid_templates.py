@@ -109,12 +109,14 @@ def test_the_template_url_is_the_docker_templates_copy_on_main(path):
 
 
 def test_the_policy_command_pulls_and_writes_beside_the_live_policy():
-    """The Overview's command is the one the worker's status page gives, on the latest tag."""
+    """The Overview uses the same worker image as the template."""
     overview = _load("cashpilot-socket-proxy.xml").findtext("Overview")
     folder = orchestrator.UNRAID_POLICY_DIR
     live = f"{folder}/sockguard.yaml"
-    assert orchestrator.unraid_policy_command("latest") in overview
-    assert "--pull always" in orchestrator.unraid_policy_command("latest")
+    tag = _load("cashpilot-worker.xml").findtext("Repository").rsplit(":", 1)[1]
+    command = orchestrator.unraid_policy_command(tag)
+    assert command in overview
+    assert "--pull always" in command
     assert f"[ -f '{live}.new' ] && [ -s '{live}.new' ] && mv -f '{live}.new' '{live}'" in overview
     assert f"diff '{live}' '{live}.new'" in overview
 

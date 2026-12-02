@@ -56,12 +56,14 @@ Community Applications 从不更改已安装的容器。要迁移它：
 2. 为旧工作节点创建的内容打上标签，这样工作节点在代理之后仍能管理
    它们。以下命令使用原始 socket 运行一次后退出：
 
+   将 `X.Y.Z` 替换为当前工作进程模板中显示的版本。
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    它会为它移动的每个卷保留一份副本，名为 `<volume>-pre-isolation`。
@@ -85,10 +87,7 @@ Community Applications 从不更改已安装的容器。要迁移它：
    `--label cashpilot.deployed-by=worker` 额外参数。或者删除该容器，
    并使用相同的 **Data** 文件夹重新安装模板。
 
-这些模板来自 https://github.com/GeiserX/docker-templates ，并跟随
-`latest` 镜像标签，所以 Community Applications 用户无需修改模板
-就能获得每个新版本。代理的策略不会跟随该标签。当
-工作节点的状态页显示策略已过时：
+https://github.com/GeiserX/docker-templates 中的模板会固定仪表板和工作进程的版本。已安装的容器会保留保存的镜像标签。升级时，请按当前模板修改两个容器的 **Repository**。启动工作进程前，请运行目标版本的策略命令。更新策略的步骤：
 
 1. 再次运行策略命令。它会在写入新的候选文件之前，删除之前运行
    留下的任何候选文件。如果命令失败，请在此停止。

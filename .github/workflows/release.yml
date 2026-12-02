@@ -703,6 +703,14 @@ jobs:
           git add docker-compose.yml docker-compose.fleet.yml docker-compose.worker.yml scripts/cashpilot-vm
           echo "Pins moved [$CURRENT] -> $SERIES"
 
+      # These pins point at exact versions, so patch releases update them too.
+      # The Community Applications repository is synced separately (unraid/README.md).
+      - name: Bump Unraid templates to this release
+        if: steps.main.outputs.deliver == 'true'
+        run: |
+          python3 .github/scripts/pin-unraid.py "$TAG"
+          git add unraid/cashpilot.xml unraid/cashpilot-worker.xml unraid/cashpilot-socket-proxy.xml
+
       # STRAIGHT TO MAIN, with a deploy key on the "Protect main" ruleset's
       # bypass list.
       #
@@ -760,7 +768,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -m "chore(release): changelog and compose pins for $TAG"
+          git commit -m "chore(release): changelog and install pins for $TAG"
 
           if [ -z "$DEPLOY_KEY" ]; then
             echo "::warning::secret RELEASE_DEPLOY_KEY is not set, so the changelog and pins for $TAG stay off main until the next release"
