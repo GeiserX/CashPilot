@@ -6548,6 +6548,52 @@ class TestIsolatedTunnel:
         assert tunnel.status == "running" and _gate(docker, tunnel).status == "running"
         assert earner.status == "running"
 
+    @pytest.mark.parametrize("failure", ["inspect", "trip"])
+    def test_cap_rollback_preserves_original_error_or_a_late_gate_trip(self, docker, failure):
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        old_auth = tunnel.files["proxy_auth"]
+        ready = proxy_tunnel._ready_with_gate
+        reload = tunnel.reload
+        stop = tunnel.stop
+        failed_gate = None
+        inspect_refused = False
+
+        def fail_new_settings(client, container):
+            nonlocal failed_gate
+            if container is tunnel and tunnel.files["proxy_auth"] != old_auth:
+                failed_gate = _gate(docker, tunnel)
+                raise proxy_tunnel.ProxyTunnelError("new settings did not become ready")
+            return ready(client, container)
+
+        def reload_after_failure():
+            nonlocal inspect_refused
+            if failure == "inspect" and failed_gate is not None and not inspect_refused:
+                inspect_refused = True
+                raise APIError("inspection refused once")
+            return reload()
+
+        def stop_after_failure(*args, **kwargs):
+            stop(*args, **kwargs)
+            if failure == "trip" and failed_gate is not None:
+                _tripped(failed_gate)
+
+        refusal = proxy_tunnel.TunnelTripped if failure == "trip" else proxy_tunnel.ProxyTunnelError
+        with (
+            patch.object(proxy_tunnel, "_ready_with_gate", fail_new_settings),
+            patch.object(tunnel, "reload", reload_after_failure),
+            patch.object(tunnel, "stop", stop_after_failure),
+            pytest.raises(refusal) as caught,
+        ):
+            proxy_tunnel.start("bitping", 3, _socks(password=NEW_PASSWORD), unless_tripped=True)
+
+        assert tunnel.files["proxy_auth"] == old_auth
+        if failure == "inspect":
+            assert str(caught.value) == "new settings did not become ready"
+        else:
+            assert _gate(docker, tunnel) is failed_gate and proxy_tunnel.tripped(docker, tunnel)
+            assert proxy_tunnel.earner_name("bitping", 3) in proxy_tunnel.tripped_copies()
+
     def test_a_failed_gate_that_cannot_be_removed_still_puts_the_old_settings_back(self, docker):
         """A removal error other than NotFound or APIError came out of _gate_up in place of its
         ProxyTunnelError, so the settings change was not rolled back."""
@@ -8406,6 +8452,44 @@ class TestEmptyPromotedDestination:
 
         with patch.object(gate, "stop", trip_during_stop), pytest.raises(proxy_tunnel.TunnelTripped):
             proxy_tunnel.start("bitping", 3, _socks(), unless_tripped=True)
+
+        assert docker.named(name) is original and destination.status == "exited"
+        assert _gate(docker, destination) is gate and proxy_tunnel.tripped(docker, destination)
+
+    def test_recovery_refuses_to_start_when_the_saved_proxy_host_cannot_be_read(self, docker, empty_promoted):
+        name, original, _, destination = empty_promoted
+        gate = _gate(docker, destination)
+        gate.stop()
+        starts = destination.starts
+        get_archive = destination.get_archive
+        reads = 0
+
+        def fail_first_host_read(path):
+            nonlocal reads
+            if path.endswith("/proxy_host"):
+                reads += 1
+                if reads == 1:
+                    raise APIError("proxy host read refused")
+            return get_archive(path)
+
+        with patch.object(destination, "get_archive", fail_first_host_read):
+            _heartbeat()
+
+        assert reads == 1 and destination.starts == starts
+        assert _gate(docker, destination) is gate and docker.named(name) is original
+
+    def test_retrying_an_inner_trip_preserves_a_gate_trip_during_stop(self, docker, empty_promoted):
+        name, original, _, destination = empty_promoted
+        _tripped(destination)
+        gate = _gate(docker, destination)
+        stop = gate.stop
+
+        def trip_during_stop(*args, **kwargs):
+            stop(*args, **kwargs)
+            _tripped(gate)
+
+        with patch.object(gate, "stop", trip_during_stop), pytest.raises(proxy_tunnel.ProxyTunnelError):
+            proxy_tunnel.start("bitping", 3, None, None)
 
         assert docker.named(name) is original and destination.status == "exited"
         assert _gate(docker, destination) is gate and proxy_tunnel.tripped(docker, destination)

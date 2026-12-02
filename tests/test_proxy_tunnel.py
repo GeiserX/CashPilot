@@ -1165,7 +1165,7 @@ class TestStartAppliesTheStoredProxy:
         tunnel = MagicMock()
         tunnel.get_archive.return_value = (iter([b""]), {})
         with (
-            patch.object(proxy_tunnel, "_read_secret_file", return_value="gw.example.net"),
+            patch.object(proxy_tunnel, "_read_secret_file_or_raise", return_value="gw.example.net"),
             patch.object(proxy_tunnel, "resolve_proxy_ip", side_effect=proxy_tunnel.ProxyTunnelError("no such host")),
             pytest.raises(proxy_tunnel.ProxyTunnelError),
         ):
