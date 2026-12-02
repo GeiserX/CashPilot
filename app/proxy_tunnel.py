@@ -1160,7 +1160,7 @@ def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False) -> None:
         try:
             if keep_trip:
                 gate.reload()
-            if not keep_trip or (gate.status not in _LIVE and not _exited_tripped(gate)):
+            if not keep_trip or not _exited_tripped(gate):
                 gate.remove(force=True, v=True)
         except NotFound:
             pass

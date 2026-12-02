@@ -8313,8 +8313,8 @@ class TestEmptyPromotedDestination:
         assert _gate(docker, destination) is gate and proxy_tunnel.tripped(docker, destination)
         assert docker.named(name) is original
 
-    @pytest.mark.parametrize("watchdog", [True, False])
-    def test_recovery_cleans_up_a_failed_new_gate_only_if_it_did_not_trip(self, docker, empty_promoted, watchdog):
+    @pytest.mark.parametrize("failure", ["watchdog", "exited", "stop refused"])
+    def test_recovery_cleans_up_a_failed_new_gate_only_if_it_did_not_trip(self, docker, empty_promoted, failure):
         name, original, _, destination = empty_promoted
         previous = _gate(docker, destination)
         previous.stop()
@@ -8322,8 +8322,11 @@ class TestEmptyPromotedDestination:
 
         def stop_before_ready(container):
             if container.name == previous.name:
-                if watchdog:
+                if failure == "watchdog":
                     _tripped(container)
+                elif failure == "stop refused":
+                    container.stop = MagicMock(side_effect=APIError("gate stop refused"))
+                    raise proxy_tunnel.ProxyTunnelError("gate did not become ready")
                 else:
                     container.stop()
             return wait(container)
@@ -8332,7 +8335,7 @@ class TestEmptyPromotedDestination:
             _heartbeat()
 
         assert destination.status == "exited" and docker.named(name) is original
-        if watchdog:
+        if failure == "watchdog":
             replacement = _gate(docker, destination)
             assert replacement is not previous and proxy_tunnel.tripped(docker, destination)
             proxy_tunnel._replace_failed.clear()
