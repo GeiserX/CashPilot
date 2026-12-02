@@ -6280,8 +6280,8 @@ def _hold_changes_for_downgrade(cfg: dict[str, Any], service: str) -> bool:
     Refused only for a tag that may name such a release (_may_predate_change_records),
     and only while one is half done. Whether the update is such a
     downgrade: then no new move or promotion starts until its updater is gone
-    (proxy_tunnel.hold_changes_for_downgrade), and the caller names that updater
-    (proxy_tunnel.downgrade_started)."""
+    (proxy_tunnel.hold_changes_for_downgrade), and the caller labels that
+    updater DOWNGRADE_LABEL and says whether it started (proxy_tunnel.downgrade_started)."""
     image = str(((cfg.get("services") or {}).get(service) or {}).get("image") or "")
     if not _may_predate_change_records(_split_image(image)[1]):
         return False
@@ -6302,6 +6302,9 @@ def _hold_changes_for_downgrade(cfg: dict[str, Any], service: str) -> bool:
 #: One self-update at a time in this worker: a second, started while the first
 #: still resolves its config, would replace the first's hold on copy moves.
 _self_update_lock = threading.Lock()
+#: On the updater of a downgrade: while it runs, no copy move or tunnel
+#: promotion starts (proxy_tunnel._downgrade_running).
+DOWNGRADE_LABEL = "cashpilot.updater.downgrade"
 
 
 def spawn_self_update() -> dict[str, Any]:
@@ -6467,7 +6470,7 @@ def _spawn_self_update() -> dict[str, Any]:
                 **env_mounts,
             },
             environment=helper_env,
-            labels={"cashpilot.updater": "true"},
+            labels={"cashpilot.updater": "true", **({DOWNGRADE_LABEL: "true"} if downgrade else {})},
             security_opt=["no-new-privileges:true"],
             detach=True,
             remove=True,
@@ -6477,13 +6480,12 @@ def _spawn_self_update() -> dict[str, Any]:
         # conflict on the fixed helper name — that is the already-running
         # answer, not an outage. Anything else from the daemon is.
         if getattr(exc, "status_code", None) == 409:
-            # The hold stays: the other updater may be a downgrade too, and
-            # the hold lapses on its own (proxy_tunnel.DOWNGRADE_START_SECONDS).
+            # The hold stays a while: the other updater may be a downgrade too.
             raise SelfUpdateUnavailable(t("err.orchestrator.update_already_running_helper_name")) from exc
-        if downgrade:
+        if downgrade and not _outcome_unknown(exc):
             from app import proxy_tunnel  # here: proxy_tunnel imports this module
 
-            proxy_tunnel.downgrade_started(None)  # no updater: nothing to wait for
+            proxy_tunnel.downgrade_started(False)  # refused: no updater to wait for
         logger.warning("Self-update helper failed to start: %s", exc)
         refusal = proxy_refusal(exc)
         if refusal:
@@ -6492,7 +6494,7 @@ def _spawn_self_update() -> dict[str, Any]:
     if downgrade:
         from app import proxy_tunnel  # here: proxy_tunnel imports this module
 
-        proxy_tunnel.downgrade_started(updater.id)
+        proxy_tunnel.downgrade_started(True)
 
     logger.info(
         "Self-update started: helper %s updating %s in %s",
