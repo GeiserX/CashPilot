@@ -1,188 +1,268 @@
-# Fleet upgrades and server onboarding — design
+# Fleet upgrades and server onboarding: design
 
-Status: **proposal** (CashPilot-t5ja). Nothing here is built yet except the
-prerequisite fix in `_find_container` (managed-label guard). This document is
-the contract the implementation will be reviewed against.
+Status: **accepted, being built** (CashPilot-t5ja). The first version of this
+page (#307) predates the in-app update (#346). This version keeps that update
+as the one upgrade mechanism and says what is built on top of it.
 
-Two chronic operational papercuts share one design surface:
+Two problems share one design surface:
 
-1. **Worker version skew.** Upgrading a worker means SSH-ing into the server
-   and editing a compose file, so fleets drift: workers a full series behind
-   their UI are the norm, not the exception. The dashboard warns about skew but
-   offers no action.
-2. **Adding a server.** Today the fleet page prints three environment variable
-   lines; everything else — writing the compose file, running it — happens over
-   SSH, by hand, from documentation.
+1. **Worker version skew.** Workers drift behind their dashboard, because
+   upgrading one means a shell on that server. The fleet page shows the skew
+   but says nothing about the newest release.
+2. **Adding a server.** The fleet page shows three `.env` lines with the shared
+   fleet key in them. Everything else (the compose file, the bind address, the
+   start) is manual work from the docs, and the shared key ends up pasted on
+   every server, for good.
 
-The design principles, in order of precedence:
+The rules, in order:
 
-* **The operator's pipeline is sovereign.** Anyone running GitOps must be able
-  to keep CashPilot strictly read-only about its own fleet. The existing update
-  banner's contract — *announce, never act* — extends per worker and stays the
-  default.
-* **No stored credentials that widen a UI compromise.** The UI already commands
-  Docker sockets on every enrolled server through the worker API. Adding SSH
-  credentials to that same box would turn "UI compromised" into "root on every
-  server, including ones with no worker". We refuse that trade.
-* **A worker's identity must survive its upgrade.** `/data` holds the
-  per-worker key and client id; losing either locks the worker out (this
-  happened in production — an image bump minted a new client id and 401'd
-  forever).
+* **The operator's pipeline wins.** An operator who deploys with GitOps must be
+  able to keep CashPilot read-only about its own containers. The guarantee
+  must live on the server itself, in addition to a setting in the dashboard.
+* **No stored server credentials.** The dashboard already commands the Docker
+  proxy of every enrolled worker. SSH credentials beside that would turn "the
+  dashboard is compromised" into "root on every server it was ever given".
+* **A worker keeps its identity through an upgrade.** `/data` holds the
+  per-worker key and the client id. Losing either locks the worker out.
 
 ---
 
-## Part A — Worker upgrades
+## Part A: worker upgrades
 
-### A per-worker `upgrade_mode`
+### What exists today
 
-A new per-worker setting, stored exactly like the existing `watts` /
-`dedicated` settings (config table, `worker_{client_id}_upgrade_mode`, written
-through the owner-gated `/api/config` path — no schema migration, survives
-re-enrolment):
+The **About and updates** card in Settings runs the documented update on one
+worker: `POST /api/update?worker_id=` on the dashboard calls the worker's
+`POST /api/update/self`. The worker starts the pinned `cashpilot-updater`
+helper, which runs `docker compose pull` and `docker compose up -d --no-deps`
+for the CashPilot services of its own compose project. Before that it checks
+four things:
+
+* Compose accepts the file.
+* No variable in the file is unset.
+* The published ports stay the same.
+* On a proxied install, `CASHPILOT_COMPOSE_DIR` names the compose folder.
+
+The worker refuses a downgrade while a copy move or a
+tunnel promotion is half done (#1077).
+
+The first version of this page asked for an upgrade "sidecar". The helper
+already is one. It is a short-lived container from a pinned image, and it
+recreates the worker with the same compose file, the same `/data` and the
+same `.env`. **We keep it
+and do not build a second updater.** Three consequences:
+
+* "Upgrade to tag X" means the newest patch of the series the compose file
+  pins (`drumsergio/cashpilot-worker:3.4`). Moving to a new series stays a
+  change the operator makes in the compose file (UPGRADING.md), so the update
+  never crosses a minor or a major version.
+* The order travels on the existing authenticated call from the dashboard to
+  the worker. It names no image, tag or path. The worker derives all of them
+  from its own container labels.
+* Health-gated rollback is **not** part of this work. `compose up -d` with a
+  broken image leaves the server reachable over its usual shell, and the
+  operator rolls back by pinning the previous patch. If we see a release break
+  workers in practice, rollback becomes its own bead.
+
+What is missing is the opt-in, and a per-worker view of the newest release.
+
+### `upgrade_mode`, per worker, in the dashboard
+
+A per-worker setting, stored like `watts` and `dedicated` (the `config` table,
+key `worker_{client_id}_upgrade_mode`, written through the owner-only
+`POST /api/config`, keyed by client id only):
 
 | Mode | Meaning |
 |---|---|
-| `announce` (**default**) | The fleet page shows "vX.Y.Z available" next to the worker. Nothing is ever done to any container. This is the GitOps mode, and it is the default precisely so that managed behaviour is always an explicit opt-in per worker. |
-| `managed` | The UI may offer (and the owner may click) "Upgrade worker to vX.Y.Z". The worker performs its own upgrade via the sidecar mechanism below. |
+| `announce` (**default**) | The fleet page and the update card show "vX.Y.Z available". The dashboard never asks this worker to update. |
+| `managed` | The update card offers **Update** for this worker, which runs the helper above. |
 
-Design detail carried over from the skew work: today the fleet page compares a
-worker to the *UI's own* version. Announce mode needs the latest *published
-release* as a second reference (already cached daily by the update check), so a
-worker can show "behind the UI" and "behind latest" independently, and an
-Android client keeps being judged against Android releases only.
+`POST /api/config` refuses any other value. `POST /api/update` refuses, with
+409 and without calling the worker, for a worker whose mode is not `managed`.
+The card shows the mode with a switch next to it, so turning a worker to
+`managed` is one owner click in the place the update happens.
 
-### Managed mode: how a worker upgrades itself
+**Existing installs.** Every worker starts in `announce` after the upgrade,
+including the ones whose owners used the **Update** button before. The card
+then shows the switch where the button was. That costs those owners one click
+per worker. We accept it, because "managed is opt-in" is the point of the mode.
 
-A container cannot recreate itself: the existing deploy path force-removes the
-old container before creating the new one, and when the old container *is* the
-worker, the process dies mid-call and nothing creates the replacement. The
-`restart: unless-stopped` policy cannot save a container that was removed
-rather than stopped.
+### `CASHPILOT_UPGRADE_MODE`, on the worker
 
-So managed mode uses a **short-lived upgrader sidecar**:
+The dashboard setting is policy. The worker enforces the lock:
 
-1. UI → worker: the upgrade order rides the **heartbeat response** — the one
-   channel a worker is already authenticated on — as
-   `{"upgrade": {"target": "v1.26.0"}}`. No new endpoint, no new credential.
-   The UI only sets this field when the worker's mode is `managed` AND the
-   owner explicitly clicked the upgrade action for that worker and version;
-   it is an order, not standing state.
-2. The worker validates the target (well-formed release tag, same MAJOR —
-   cross-major upgrades always stay manual), pulls
-   `drumsergio/cashpilot-worker:<target>` (the worker already has full image
-   pull capability), and starts the sidecar: a container from the *new* image
-   whose entrypoint is the upgrade script, labelled
-   `cashpilot.role=upgrader`, given the Docker socket and nothing else.
-3. The sidecar reads the running worker's container config (env block,
-   volumes including `/data`, name, network, port bindings — verbatim), stops
-   and removes the old worker, creates the new one from the same config with
-   the new image, waits for its `/api/health` to answer, and exits. On a
-   failed health check it recreates the worker from the previous image tag
-   (kept for exactly this purpose) so a bad release cannot strand a remote
-   server, then reports the failure in the next heartbeat.
-4. The UI shows the outcome from what it can actually observe: the next
-   heartbeat's reported version. No heartbeat within a timeout → the worker is
-   flagged unreachable with "upgrade may have failed" and the operator gets
-   the sidecar's log path.
+* `CASHPILOT_UPGRADE_MODE=announce` in the worker's environment makes
+  `/api/update/self` refuse with 409 before it touches Docker, whatever the
+  dashboard says.
+* `managed`, empty or unset: the worker follows the dashboard's mode.
+* Any other value locks too, and the worker logs it, so a typo such as
+  `anounce` cannot leave a GitOps server open.
+* The worker reports the lock in its heartbeat (`system_info.upgrade_lock`,
+  plus the feature `upgrade_lock`, so the dashboard can tell an old worker
+  from an unlocked one). The card then shows "locked on the server" and no
+  switch.
 
-Invariants the implementation must keep, each with a test:
+On a proxied install the helper also needs `CASHPILOT_COMPOSE_DIR`. That
+variable stays a separate opt-in. It decides whether the proxy lets the helper
+bind the compose folder, which has a cost of its own
+(security-defaults.md). A GitOps operator sets `CASHPILOT_UPGRADE_MODE=announce`
+and leaves `CASHPILOT_COMPOSE_DIR` unset. Either one alone stops the update.
 
-* `announce` mode provably never mutates containers — the negative control is
-  a worker in announce mode receiving a hand-crafted upgrade order and
-  refusing it (the worker checks its own mode; the UI not sending is policy,
-  the worker not obeying is enforcement).
-* The generic deploy path's refusal to mount `/var/run` stays intact. The
-  sidecar is a separate, worker-initiated code path; the UI cannot inject a
-  spec into it — it only ever names a version tag, and the tag is validated
-  against the release-tag grammar before use.
-* The upgrade never crosses a MAJOR version automatically.
-* `/data`, the container name, and the env block survive byte-for-byte; the
-  post-upgrade heartbeat must authenticate with the SAME per-worker key.
-* The `_find_container` managed-label guard (shipped ahead of this design)
-  keeps the ordinary command channel unable to touch the worker or UI
-  containers; the sidecar is the only code that may operate on the worker's
-  own container, and it does so by container id, not by slug lookup.
+**Negative control.** A test sends `/api/update/self` to a worker with the
+lock set and a Docker client that fails the test if it is called. The same
+test without the lock reaches the helper. That proves the refusal comes from
+the lock and not from a broken path.
 
-### What about the UI container itself?
+### The newest release, per worker
 
-Out of scope, deliberately. The UI hosts the upgrade orders; letting it order
-its own replacement invites the same chicken-and-egg with fewer safety nets,
-and the UI is one container on one server the operator already touches. The
-existing banner (announce-only) remains the UI's own upgrade story.
+The daily release check already caches the newest CashPilot tag (and the
+newest Android tag). `/api/workers` adds, per worker:
+
+* `latest_version`: the newest release on that worker's track (server or
+  Android). Desktop gets none, because it updates itself.
+* `update_available`: the worker's version is older than `latest_version`,
+  compared by patch (`version.is_newer`). An unknown version on either side
+  gives false.
+* `upgrade_mode` and `upgrade_lock`.
+
+The fleet page shows "vX.Y.Z available" in the version cell next to the
+existing skew warning. Skew against the dashboard and age against the newest
+release are separate facts, and the page shows both.
+
+### What about the dashboard container?
+
+Out of scope, as before. The card already updates the dashboard together with
+the worker on the same host when Compose manages both, and the banner stays
+announce-only.
 
 ---
 
-## Part B — Adding a server from the UI
+## Part B: adding a server from the dashboard
 
-### The auth options, examined honestly
+### The auth options
 
-**1. Generated bootstrap command (chosen as the default path).**
-The UI generates a complete, copy-paste `docker run` (and a compose block) for
-the new server: image pinned to the current release, `CASHPILOT_UI_URL`
-prefilled with the reachable URL, enrollment key inline, worker name chosen in
-the wizard, bind address guidance. The operator pastes it into any shell they
-already have on the target server.
+**1. A bootstrap command with a one-time enrollment token (chosen).**
+The dashboard generates the commands for the new server. They download the
+`docker-compose.worker.yml` of the release the dashboard runs, write its
+`.env` and start it. The `.env` carries a **single-use enrollment token**, not
+the shared fleet key. The operator pastes the block into a shell they already
+have on that server.
 
-* Stored credentials added to the UI: **none**.
-* New attack surface: **none** — this is the existing enrollment flow with the
-  human error removed.
-* Works everywhere Docker works, regardless of how the operator reaches the
-  server (SSH, console, Portainer, whatever).
+* Stored server credentials: **none**. The dashboard stores only a SHA-256
+  hash of each token.
+* What a leaked command gives: one enrollment, within one hour, of a new
+  worker the owner sees on the fleet page. It does not give the shared key,
+  and it does not give access to any existing worker.
+* Works wherever Docker Compose works, whatever way the operator reaches the
+  server (SSH, console, a hosting panel).
 
-The wizard then **watches enrollment live**: the moment the new worker's first
-heartbeat arrives, the wizard flips to "enrolled — key issued", using the
-enrollment state machine that already exists. The user never leaves CashPilot
-except to paste one line into a terminal they already own.
+**2. SSH from the dashboard: rejected.** We looked at three variants:
 
-**2. Scoped enrollment tokens (second phase, recommended).**
-Today the bootstrap command necessarily embeds the long-lived shared fleet
-key. A generated **single-use, expiring enrollment token** (accepted only for
-first contact, exchanged for the per-worker key exactly like the shared key is
-today) removes the last uncomfortable property: a pasted-somewhere bootstrap
-command stops being a forever-credential. The shared key then matters only as
-a break-glass.
+* a private key that the operator pastes,
+* a key pair that the dashboard generates, with the public half installed by
+  the operator,
+* a password exchanged for a key at first use.
 
-**3. SSH from the UI — considered and rejected.**
-Every variant was weighed: operator-pasted private key, UI-generated keypair
-with the public key installed by the operator, password exchanged for a key at
-first use. All of them fail the same test: the UI would hold credentials that
-grant **root on servers, beyond the worker's own API**, so a UI compromise
-escalates from "can command enrolled workers' Docker" to "owns every machine
-it was ever given". Additional costs: an SSH client stack where none exists
-today, host-key verification UX, reachability assumptions (NAT, VPNs), and a
-credential-lifecycle story (rotation, revocation, audit) that the bootstrap
-path simply does not need. If a future need arises (e.g. headless bare-metal
-provisioning), it must be a separate opt-in component with hardware-token
-gating — not a default path, and never stored alongside the fleet database.
+All of them leave the dashboard holding credentials that give
+**root on the server**, beyond what the worker API allows. A dashboard
+compromise would then own every machine it was ever given. They also need an
+SSH client stack, host-key checks, reachability through NAT and VPNs, and
+rotation and revocation, none of which the bootstrap path needs. A future need
+(for example provisioning bare metal) would be a separate opt-in component,
+never stored beside the fleet database.
 
-**4. Remote Docker socket / Docker context — rejected outright.**
-Publishing a Docker socket over TCP is the exact thing the security notes warn
-against; the worker API exists to avoid it.
+**3. Remote Docker socket or Docker context: rejected.** Publishing a Docker
+socket over TCP is what the security notes warn against. The worker API exists
+to avoid it.
 
-### The wizard, concretely
+**4. Tailscale-aware variants.** Nothing special is needed. The wizard asks
+for the address the dashboard uses to reach the server, and a Tailscale IP or
+MagicDNS name works there like a LAN one. Tailscale SSH would be option 2 with
+a different transport, and is rejected for the same reason.
 
-"Add server" on the fleet page becomes a three-step guided flow:
+### Enrollment tokens
 
-1. **Name and network** — worker name, expected network type
-   (residential/hosting, feeding the existing egress logic), reachable UI URL
-   (validated against the request's own host as a sane default).
-2. **Run this on the server** — the generated `docker run` + compose block,
-   copy buttons, with the enrollment credential shown once (masked by
-   default, reveal audit-logged like the existing key reveal).
-3. **Waiting for first heartbeat…** — live status from the enrollment state
-   machine: contact → key issued → key confirmed. Errors surface here with
-   their fix (wrong UI URL, firewalled port, clock skew), instead of the
-   current silence.
+* **Making one.** `POST /api/fleet/enrollment-tokens` (owner only) takes the
+  worker name, the dashboard URL the server should call, the server's own
+  address and whether the owner wants this server managed. It returns the
+  token once, its expiry and the finished command block. The dashboard writes
+  an audit row before it answers, and answers nothing if that write fails, as
+  the fleet key reveal does.
+* **Form.** `cpe_` plus 32 random bytes (URL-safe base64). Only
+  `sha256(token)` is stored, with the name, the creator, the creation time,
+  the expiry (one hour) and, once used, the time and the client id it
+  enrolled. At most 20 unused tokens may be live at once.
+* **Using one.** The worker reads `CASHPILOT_ENROLL_TOKEN`. While it has no
+  per-worker key and no `CASHPILOT_API_KEY`, its heartbeat carries the token
+  as the bearer. The dashboard treats a matching token like the shared key in
+  the enrolment step, with these limits:
+  * It enrols only a client id that has **no row yet**. A token cannot take
+    over an existing or a removed worker's identity.
+  * The claim is one atomic `UPDATE … WHERE used_at IS NULL AND revoked_at IS
+    NULL AND expires_at > now`, so the token works once.
+  * The same token, from the same client id, re-delivers the issued key while
+    that key is unconfirmed and the 24-hour confirm window is open. A worker
+    that lost the enrolment reply is not locked out. A token from another
+    client id is refused.
+  * After the worker confirms its own key, the token is never accepted again.
+* **Not a command key.** The token authenticates the heartbeat to the
+  dashboard only. The worker never accepts it on its own API, and the token
+  never gets the `fleet` role on the dashboard.
+* **Revoking.** The owner can revoke an unused token. Revoking a used one
+  changes nothing for the worker it enrolled, and the page says so: removing
+  the worker is how to cut that one off.
+* **When the token is spent.** A worker whose row was removed discards its key
+  after sustained 401s and tries to enrol again. With only a spent token it
+  cannot. It logs that a new token from **Add server** is needed.
+* **The shared key stays.** Workers that already hold it, Desktop, Android and
+  the app-store templates keep using it. The wizard no longer shows it. The
+  reveal stays available under the wizard for those cases.
+
+### The command block
+
+Built on the server from validated fields, and tested as such:
+
+* Name: 1 to 64 characters from `A-Z a-z 0-9 . _ -`.
+* Dashboard URL: `http` or `https`, a host, an optional port, no path, no
+  user info.
+* Server address: an IP address or a host name. The bind address
+  (`CASHPILOT_WORKER_BIND_ADDR`) is written only when the address is an IP.
+  Otherwise the block says which IP to put there.
+* The `.env` is written through a quoted heredoc (`<<'EOF'`), so the shell
+  expands nothing inside it.
+* The compose file comes from the release tag the dashboard runs
+  (`v3.4.0`), or from `main` on a development build.
+* With "Let CashPilot update this server", the block also writes
+  `CASHPILOT_COMPOSE_DIR=$PWD`. When the token is used, the dashboard sets
+  that worker's `upgrade_mode` to `managed`. Without it the worker stays in
+  `announce`.
+
+### The wizard
+
+**Add server** on the fleet page becomes three steps:
+
+1. Name and address. The owner gives the worker name and the server's
+   address. The dashboard URL is prefilled from the page, with the existing
+   loopback warning. "Let CashPilot update this server" is off by default and
+   says what it costs.
+2. Run this on the server. The page shows the command block with a copy
+   button, and the expiry.
+3. Waiting for the server. The page polls the token's state: waiting,
+   enrolled (key issued), confirmed. Then it reads `/api/workers` to show
+   whether the dashboard can reach the worker at its address. An expired or revoked token says
+   so and offers a new command.
+
+The existing Desktop instructions and the shared key reveal stay below the
+wizard.
 
 ---
 
 ## Rollout
 
-| Phase | Ships | Risk |
+| Step | Ships | Risk |
 |---|---|---|
-| 1 | Per-worker announce (latest-release reference on the fleet page), `upgrade_mode` setting, Add-server wizard with generated bootstrap + live enrollment | Low — read-only plus UI |
-| 2 | Managed self-upgrade via sidecar, rollback, health-gated | Medium — new privileged worker code path, ships behind the per-worker opt-in |
-| 3 | Scoped enrollment tokens | Low — additive auth tightening |
+| 1 | `upgrade_mode` (dashboard), `CASHPILOT_UPGRADE_MODE` (worker), newest release per worker on the fleet page and the update card | Low: a new refusal on an existing path, plus read-only fields |
+| 2 | Enrollment tokens: table, owner API, heartbeat check, worker variable | Medium: a new way to enrol, covered by the tests above |
+| 3 | The Add server wizard | Low: UI over steps 1 and 2 |
 
-Each phase is its own bead and PR; phase 2 does not start until phase 1's
-announce contract has a negative-control test in CI.
+Each step is its own pull request. All of them ship in the next release.
