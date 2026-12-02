@@ -4234,8 +4234,10 @@ def _finish_stale_staged(client: Any, staged: Any) -> str | None:
             # recover_moves settles those first, at a later heartbeat
             return Reason("reason.tunnel.half_moved", names=", ".join(sorted(half)), count=len(half))
         if _replaced_before_use(staged):
-            failure = _replace_failed.get(staged.id) or (current is not None and _replace_failed.get(current.id))
-            return failure[1] if failure else Reason("reason.tunnel.busy")
+            failure = _own_replacement_failure(staged.id) or (
+                _own_replacement_failure(current.id) if current is not None else None
+            )
+            return failure.reason if failure else Reason("reason.tunnel.busy")
         _finish_staged(client, staged, current, final)
         return None
     except Exception as exc:  # noqa: BLE001 - the next heartbeat tries again
@@ -4892,9 +4894,9 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
         if conflict:
             out[-1]["recovery_skipped"] = conflict
         elif sidecar is not None and (
-            failure := _replace_failed.get(sidecar.id) or _replace_failed.get(_replace_waiting.get(sidecar.id, ""))
+            failure := _own_replacement_failure(sidecar.id) or _replace_failed.get(_replace_waiting.get(sidecar.id, ""))
         ):
-            out[-1]["recovery_skipped"] = failure[1]
+            out[-1]["recovery_skipped"] = failure.reason
         if not aside and earner is not None and (saved := recorded.get(str(earner.name))):
             out[-1]["recorded_container"] = saved
         if stopped is not None and earner is not None:
@@ -5166,11 +5168,25 @@ def _replace_restarting(
     return replaced
 
 
-#: Tunnel ID -> monotonic time and displayable reason for its last failed replacement.
-_replace_failed: dict[str, tuple[float, str]] = {}
+@dataclass(frozen=True)
+class _ReplacementFailure:
+    attempted_at: float
+    source_id: str
+    reason: str
+
+
+#: Tunnel ID -> last failed replacement. The target keeps the shared cooldown.
+_replace_failed: dict[str, _ReplacementFailure] = {}
 #: Legacy tunnel ID -> ID of the shared tunnel whose replacement its copy waits on
 #: (when every copy in that one is held), so the copy reports that attempt's failure.
 _replace_waiting: dict[str, str] = {}
+
+
+def _own_replacement_failure(tunnel_id: str) -> _ReplacementFailure | None:
+    failure = _replace_failed.get(tunnel_id)
+    return failure if failure is not None and failure.source_id == tunnel_id else None
+
+
 RECOVERY_SKIPPED = (
     "Recovery skipped because a container in this tunnel does not match the worker's saved ID, "
     "or the worker has no saved ID for it yet."
@@ -5250,17 +5266,21 @@ def _replace_restarting_tunnels() -> None:
             del _replace_waiting[tid]
     by_name = {str(tunnel.name): tunnel for tunnel in found}
 
+    def attempted_at(tunnel: Any) -> float:
+        failure = _replace_failed.get(tunnel.id)
+        return failure.attempted_at if failure is not None else float("-inf")
+
     def order(tunnel: Any) -> tuple[float, float, float]:
         # A legacy copy waits on its shared destination's cooldown, and among
         # those the one tried least recently goes first, or the oldest that
         # keeps failing would take every turn.
-        attempted = own = _replace_failed.get(tunnel.id, (float("-inf"), ""))[0]
+        attempted = own = attempted_at(tunnel)
         pid = _labels(tunnel).get(LABEL_PROXY, "")
         if _replace_failed and pid.isdigit() and not _is_shared(tunnel) and _replaced_before_use(tunnel):
             with contextlib.suppress(ProxyTunnelError):
                 destination = by_name.get(_legacy_destination_name(tunnel, int(pid)))
                 if _is_tunnel(destination, int(pid)) and _replaced_before_use(destination):
-                    attempted = max(attempted, _replace_failed.get(destination.id, (float("-inf"), ""))[0])
+                    attempted = max(attempted, attempted_at(destination))
         return attempted, own, -_age_seconds(tunnel)
 
     for tunnel in sorted(found, key=order):
@@ -5281,7 +5301,7 @@ def _replace_restarting_tunnels() -> None:
         if staged and _age_seconds(tunnel) < STAGED_STALE_SECONDS:
             continue
         failure = _replace_failed.get(tunnel.id)
-        if failure is not None and time.monotonic() - failure[0] < STAGED_STALE_SECONDS:
+        if failure is not None and time.monotonic() - failure.attempted_at < STAGED_STALE_SECONDS:
             continue
         lock = _deploy_lock(int(pid))
         if not lock.acquire(blocking=False):
@@ -5319,7 +5339,7 @@ def _replace_restarting_tunnels() -> None:
                     retry_id = destination.id
                     _replace_waiting[tunnel.id] = retry_id
                     failure = _replace_failed.get(retry_id)
-                    if failure is not None and time.monotonic() - failure[0] < STAGED_STALE_SECONDS:
+                    if failure is not None and time.monotonic() - failure.attempted_at < STAGED_STALE_SECONDS:
                         continue
             try:
                 deadline = time.monotonic() + REPLACE_PULL_SECONDS
@@ -5331,11 +5351,15 @@ def _replace_restarting_tunnels() -> None:
                 _replace_failed.pop(tunnel.id, None)
                 _replace_waiting.pop(tunnel.id, None)
             except orchestrator.DeployTargetChanged:
-                _replace_failed[retry_id] = _replace_failed[tunnel.id] = (time.monotonic(), RECOVERY_SKIPPED)
+                _replace_failed[retry_id] = _replace_failed[tunnel.id] = _ReplacementFailure(
+                    time.monotonic(), tunnel.id, RECOVERY_SKIPPED
+                )
                 logger.warning("%s Tunnel: %s", RECOVERY_SKIPPED, tunnel.name)
             except Exception as exc:  # noqa: BLE001 - it stays as it is, and no earner starts in it
                 reason = redact(str(exc)).strip()[:300] or type(exc).__name__
-                _replace_failed[retry_id] = _replace_failed[tunnel.id] = (time.monotonic(), reason)
+                _replace_failed[retry_id] = _replace_failed[tunnel.id] = _ReplacementFailure(
+                    time.monotonic(), tunnel.id, reason
+                )
                 logger.warning("Could not replace %s, %s: %s", tunnel.name, _why_replaced(tunnel), reason)
             return
         except NotFound:
