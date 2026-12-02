@@ -1,5 +1,5 @@
 ---
-source_hash: 0b2eaf2a3227
+source_hash: eccfb62e8813
 ---
 # Bắt đầu { #getting-started }
 
@@ -95,7 +95,7 @@ Mở [http://localhost:8080](http://localhost:8080) trong trình duyệt. Vì ch
 
 ### 3. Xem danh mục dịch vụ { #3-browse-the-service-catalog }
 
-Trang **Catalog** (Danh mục) liệt kê mọi dịch vụ cùng các nền tảng, mức ước tính hằng tháng và những gì nó cần (IP dân cư, GPU). Lọc theo nhóm (**Bandwidth** (Băng thông), **DePIN** (DePIN), **Storage** (Lưu trữ), **Compute** (Điện toán), **Mining** (Đào coin)) hoặc tìm theo tên. **Add** (Thêm) mở trình hướng dẫn cài đặt cho dịch vụ đó, **Details** (Chi tiết) hiển thị mô tả, các khoản thanh toán và rủi ro khi triển khai, còn các dịch vụ không chạy trong Docker có liên kết **Visit** (Truy cập) thay thế.
+Trang **Catalog** (Danh mục) liệt kê mọi dịch vụ cùng các nền tảng, mức ước tính hằng tháng và những gì nó cần (IP dân cư, GPU). Lọc theo nhóm (**Bandwidth** (Băng thông), **DePIN** (DePIN), **Storage** (Lưu trữ), **Compute** (Điện toán), **Mining** (Đào coin), **Sensors** (Cảm biến)) hoặc tìm theo tên. **Add** (Thêm) mở trình hướng dẫn cài đặt cho dịch vụ đó, **Details** (Chi tiết) hiển thị mô tả, các khoản thanh toán và rủi ro khi triển khai, còn các dịch vụ không chạy trong Docker có liên kết **Visit** (Truy cập) thay thế.
 
 Có hai loại dịch vụ cần xem kỹ trước: các dịch vụ chỉ trả tiền sau khi bạn khóa một khoản stake token, như Anyone Protocol, Sia và Flux, và các relay công khai IP của bạn, điều có thể làm giảm số tiền các ứng dụng băng thông dân cư trả cho bạn. Xem [Kiểm tra hai điều trước khi triển khai](guides/index.md).
 
@@ -328,15 +328,16 @@ Hãy kiểm tra dung lượng trống trên hệ thống file chứa thư mục 
 
 ## Các dịch vụ được hỗ trợ { #supported-services }
 
-CashPilot hỗ trợ **<!-- n:live -->56<!-- /n --> dịch vụ** đang hoạt động hoặc ở giai đoạn beta, trong năm nhóm:
+CashPilot hỗ trợ **<!-- n:live -->60<!-- /n --> dịch vụ** đang hoạt động hoặc ở giai đoạn beta, trong sáu nhóm:
 
 - **Chia sẻ băng thông** (<!-- n:bandwidth -->19<!-- /n -->): chia sẻ băng thông internet của bạn để có thu nhập thụ động
-- **DePIN** (<!-- n:depin -->15<!-- /n -->): các mạng hạ tầng vật lý phi tập trung
+- **DePIN** (<!-- n:depin -->16<!-- /n -->): các mạng hạ tầng vật lý phi tập trung
 - **Điện toán GPU** (<!-- n:compute -->7<!-- /n -->): cho thuê GPU của bạn cho các tác vụ AI và điện toán
-- **Lưu trữ** (<!-- n:storage -->2<!-- /n -->): chia sẻ dung lượng đĩa trên các mạng lưu trữ phi tập trung
-- **Đào coin** (<!-- n:mining -->13<!-- /n -->): triển khai một trình đào hoặc theo dõi một pool theo địa chỉ nhận thanh toán ([Đào coin](mining.md))
+- **Lưu trữ** (<!-- n:storage -->3<!-- /n -->): chia sẻ dung lượng đĩa trên các mạng lưu trữ phi tập trung
+- **Đào coin** (<!-- n:mining -->14<!-- /n -->): triển khai một trình đào hoặc theo dõi một pool theo địa chỉ nhận thanh toán ([Đào coin](mining.md))
+- **Cảm biến**: truyền dữ liệu hiệu chỉnh GNSS từ một [trạm onocoy](guides/onocoy.md)
 
-Trong số đó, **<!-- n:docker -->27<!-- /n -->** có thể được triển khai và quản lý tự động qua Docker. Danh mục theo dõi <!-- n:tracked -->29<!-- /n --> dịch vụ còn lại (<!-- n:extension -->18<!-- /n --> ứng dụng trình duyệt hoặc máy tính, <!-- n:gpu -->7<!-- /n --> nút GPU, <!-- n:mining_pools -->4<!-- /n --> pool đào coin). CashPilot đọc số dư của chúng ở những nơi có bộ thu thập.
+Trong số đó, **<!-- n:docker -->30<!-- /n -->** có thể được triển khai và quản lý tự động qua Docker. Danh mục theo dõi <!-- n:tracked -->30<!-- /n --> dịch vụ còn lại (<!-- n:extension -->19<!-- /n --> tiện ích mở rộng trình duyệt, ứng dụng hoặc nút tự quản lý, <!-- n:gpu -->7<!-- /n --> nút GPU, <!-- n:mining_pools -->4<!-- /n --> pool đào coin). CashPilot đọc số dư của chúng ở những nơi có bộ thu thập.
 
 Xem toàn bộ danh mục trong mục [Hướng dẫn dịch vụ](guides/index.md).
 

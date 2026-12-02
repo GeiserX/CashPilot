@@ -1,5 +1,5 @@
 ---
-source_hash: 0b2eaf2a3227
+source_hash: eccfb62e8813
 ---
 # Aan de slag { #getting-started }
 
@@ -95,7 +95,7 @@ Ga in je browser naar [http://localhost:8080](http://localhost:8080). Omdat er n
 
 ### 3. Blader door de dienstencatalogus { #3-browse-the-service-catalog }
 
-De pagina **Catalog** (Catalogus) toont elke dienst met zijn platforms, een maandelijkse schatting en wat hij nodig heeft (residentieel IP-adres, GPU). Filter op categorie (Bandbreedte, DePIN, Opslag, Rekenkracht, Mining) of zoek op naam. **Add** (Toevoegen) opent de installatiewizard op die dienst, **Details** (Details) toont de beschrijving, de uitbetalingen en het risico van het uitrollen, en diensten die niet in Docker draaien krijgen in plaats daarvan een link **Visit** (Bezoeken).
+De pagina **Catalog** (Catalogus) toont elke dienst met zijn platforms, een maandelijkse schatting en wat hij nodig heeft (residentieel IP-adres, GPU). Filter op categorie (Bandbreedte, DePIN, Opslag, Rekenkracht, Mining, Sensoren) of zoek op naam. **Add** (Toevoegen) opent de installatiewizard op die dienst, **Details** (Details) toont de beschrijving, de uitbetalingen en het risico van het uitrollen, en diensten die niet in Docker draaien krijgen in plaats daarvan een link **Visit** (Bezoeken).
 
 Twee soorten diensten verdienen eerst een nadere blik: diensten die pas betalen nadat je een token-inzet vastzet, zoals Anyone Protocol, Sia en Flux, en relays die je IP-adres publiceren, wat kan verlagen wat residentiële bandbreedte-apps je betalen. Zie [Controleer twee dingen voordat je uitrolt](guides/index.md).
 
@@ -328,15 +328,16 @@ Controleer de vrije ruimte op het bestandssysteem dat de map bevat die van toepa
 
 ## Ondersteunde diensten { #supported-services }
 
-CashPilot ondersteunt **<!-- n:live -->56<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over vijf categorieën:
+CashPilot ondersteunt **<!-- n:live -->60<!-- /n --> diensten** die actief of in bèta zijn, verdeeld over zes categorieën:
 
 - **Bandbreedte delen** (<!-- n:bandwidth -->19<!-- /n -->): deel je internetbandbreedte voor passief inkomen
-- **DePIN** (<!-- n:depin -->15<!-- /n -->): gedecentraliseerde fysieke infrastructuurnetwerken
+- **DePIN** (<!-- n:depin -->16<!-- /n -->): gedecentraliseerde fysieke infrastructuurnetwerken
 - **GPU-rekenkracht** (<!-- n:compute -->7<!-- /n -->): verhuur je GPU voor AI- en rekenwerk
-- **Opslag** (<!-- n:storage -->2<!-- /n -->): deel schijfruimte op gedecentraliseerde opslagnetwerken
-- **Mining** (<!-- n:mining -->13<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
+- **Opslag** (<!-- n:storage -->3<!-- /n -->): deel schijfruimte op gedecentraliseerde opslagnetwerken
+- **Mining** (<!-- n:mining -->14<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
+- **Sensoren**: stream GNSS-correctiegegevens vanaf een [onocoy-station](guides/onocoy.md)
 
-Daarvan kunnen er **<!-- n:docker -->27<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt de andere <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser- of desktop-apps, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilot leest hun saldo waar een collector bestaat.
+Daarvan kunnen er **<!-- n:docker -->30<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt de andere <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browserextensies, apps of zelfbeheerde nodes, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilot leest hun saldo waar een collector bestaat.
 
 Blader door de volledige catalogus in het onderdeel [Handleidingen per dienst](guides/index.md).
 

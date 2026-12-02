@@ -1,5 +1,5 @@
 ---
-source_hash: 0b2eaf2a3227
+source_hash: eccfb62e8813
 ---
 # Pagsisimula { #getting-started }
 
@@ -95,7 +95,7 @@ Pumunta sa [http://localhost:8080](http://localhost:8080) sa iyong browser. Dahi
 
 ### 3. Tingnan ang katalogo ng serbisyo { #3-browse-the-service-catalog }
 
-Inililista ng pahinang **Catalog** (Katalogo) ang bawat serbisyo kasama ang mga platform nito, isang buwanang tantya at ang kailangan nito (residential IP, GPU). Mag-filter ayon sa kategorya (Bandwidth, DePIN, Storage, Compute, Mining) o maghanap ayon sa pangalan. Binubuksan ng **Add** (Idagdag) ang setup wizard sa serbisyong iyon, ipinapakita ng **Details** (Mga detalye) ang paglalarawan nito, mga payout at panganib sa pag-deploy, at ang mga serbisyong hindi tumatakbo sa Docker ay may link na **Visit** (Bisitahin) sa halip.
+Inililista ng pahinang **Catalog** (Katalogo) ang bawat serbisyo kasama ang mga platform nito, isang buwanang tantya at ang kailangan nito (residential IP, GPU). Mag-filter ayon sa kategorya (Bandwidth, DePIN, Storage, Compute, Mining, Sensors) o maghanap ayon sa pangalan. Binubuksan ng **Add** (Idagdag) ang setup wizard sa serbisyong iyon, ipinapakita ng **Details** (Mga detalye) ang paglalarawan nito, mga payout at panganib sa pag-deploy, at ang mga serbisyong hindi tumatakbo sa Docker ay may link na **Visit** (Bisitahin) sa halip.
 
 Dalawang uri ng serbisyo ang kailangang tingnang mabuti muna: mga serbisyong nagbabayad lang pagkatapos mong mag-lock ng token stake, gaya ng Anyone Protocol, Sia at Flux, at mga relay na naglalathala ng iyong IP, na maaaring magpababa sa ibinabayad sa iyo ng mga residential bandwidth app. Tingnan ang [Dalawang bagay na susuriin bago ka mag-deploy](guides/index.md).
 
@@ -328,15 +328,16 @@ Tingnan ang bakanteng espasyo sa filesystem na naglalaman ng directory na angkop
 
 ## Mga suportadong serbisyo { #supported-services }
 
-Sinusuportahan ng CashPilot ang **<!-- n:live -->56<!-- /n --> serbisyo** na aktibo o nasa beta, sa limang kategorya:
+Sinusuportahan ng CashPilot ang **<!-- n:live -->60<!-- /n --> serbisyo** na aktibo o nasa beta, sa anim na kategorya:
 
 - **Bandwidth Sharing** (<!-- n:bandwidth -->19<!-- /n -->): ibahagi ang iyong internet bandwidth para sa passive income
-- **DePIN** (<!-- n:depin -->15<!-- /n -->): mga decentralized physical infrastructure network
+- **DePIN** (<!-- n:depin -->16<!-- /n -->): mga decentralized physical infrastructure network
 - **GPU Compute** (<!-- n:compute -->7<!-- /n -->): paupahan ang iyong GPU para sa AI at compute na trabaho
-- **Storage** (<!-- n:storage -->2<!-- /n -->): ibahagi ang espasyo sa disk sa mga decentralized storage network
-- **Mining** (<!-- n:mining -->13<!-- /n -->): mag-deploy ng miner o subaybayan ang isang pool ayon sa payout address ([Mining](mining.md))
+- **Storage** (<!-- n:storage -->3<!-- /n -->): ibahagi ang espasyo sa disk sa mga decentralized storage network
+- **Mining** (<!-- n:mining -->14<!-- /n -->): mag-deploy ng miner o subaybayan ang isang pool ayon sa payout address ([Mining](mining.md))
+- **Sensors**: mag-stream ng GNSS correction data mula sa isang [onocoy station](guides/onocoy.md)
 
-Sa mga ito, **<!-- n:docker -->27<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan ng katalogo ang iba pang <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> browser o desktop app, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->4<!-- /n --> mining pool). Binabasa ng CashPilot ang mga balanse nila kung saan may collector.
+Sa mga ito, **<!-- n:docker -->30<!-- /n -->** ang maaaring i-deploy at pamahalaan nang awtomatiko sa pamamagitan ng Docker. Sinusubaybayan ng katalogo ang iba pang <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browser extension, app o self-managed node, <!-- n:gpu -->7<!-- /n --> GPU node, <!-- n:mining_pools -->4<!-- /n --> mining pool). Binabasa ng CashPilot ang mga balanse nila kung saan may collector.
 
 Tingnan ang buong katalogo sa seksyong [Mga gabay sa serbisyo](guides/index.md).
 
