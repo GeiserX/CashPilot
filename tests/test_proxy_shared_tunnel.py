@@ -6646,6 +6646,40 @@ class TestIsolatedTunnel:
         assert docker.named("cashpilot-bitping-p3") is None
         assert "cashpilot-bitping-p3" not in proxy_tunnel._recorded_containers()
 
+    def test_a_tunnel_that_restarted_during_earner_start_skips_the_late_gate_read(self, docker):
+        real_create = docker.create
+        real_gate_of = proxy_tunnel._gate_of
+        late_gate_reads = 0
+
+        def create_with_restart(**kwargs):
+            container = real_create(**kwargs)
+            if container.name == "cashpilot-bitping-p3":
+                start = container.start
+
+                def start_in_changed_run():
+                    start()
+                    docker.named(OWN_TUNNEL).attrs["State"]["StartedAt"] = "2026-12-02T10:00:00Z"
+
+                container.start = start_in_changed_run
+            return container
+
+        def read_gate(client, tunnel):
+            nonlocal late_gate_reads
+            earner = docker.named("cashpilot-bitping-p3")
+            if earner is not None and earner.status == "running":
+                late_gate_reads += 1
+            return real_gate_of(client, tunnel)
+
+        with (
+            patch.object(docker, "create", side_effect=create_with_restart),
+            patch.object(proxy_tunnel, "_gate_of", side_effect=read_gate),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            _deploy_isolated()
+
+        assert late_gate_reads == 0
+        assert ("stop", "cashpilot-bitping-p3") in docker.events
+
     def test_a_failed_gate_lookup_reads_as_no_exit_for_that_tunnel_only(self, docker):
         _deploy("earnfm")
         _deploy_isolated()
