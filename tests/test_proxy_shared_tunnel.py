@@ -6548,6 +6548,38 @@ class TestIsolatedTunnel:
         assert tunnel.status == "running" and _gate(docker, tunnel).status == "running"
         assert earner.status == "running"
 
+    def test_owner_rollback_keeps_the_new_gate_that_tripped(self, docker):
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        old_auth = tunnel.files["proxy_auth"]
+        wait_ready = proxy_tunnel._wait_ready
+        failed_gate = None
+
+        def trip_new_gate(container):
+            nonlocal failed_gate
+            if proxy_tunnel.LABEL_GATE_OF in container.labels and tunnel.files["proxy_auth"] != old_auth:
+                failed_gate = container
+                _tripped(container)
+                raise proxy_tunnel.ProxyTunnelError("new gate tripped")
+            return wait_ready(container)
+
+        with (
+            patch.object(proxy_tunnel, "_wait_ready", trip_new_gate),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="^new gate tripped$"),
+        ):
+            proxy_tunnel.start("bitping", 3, _socks(password=NEW_PASSWORD))
+
+        assert tunnel.files["proxy_auth"] == old_auth
+        assert tunnel.status == "exited"
+        assert failed_gate is not None and _gate(docker, tunnel) is failed_gate
+        assert proxy_tunnel.tripped(docker, tunnel)
+
+        proxy_tunnel.start("bitping", 3, _socks(password=NEW_PASSWORD))
+
+        assert tunnel.status == "running"
+        assert _gate(docker, tunnel).status == "running"
+        assert not proxy_tunnel.tripped(docker, tunnel)
+
     @pytest.mark.parametrize("failure", ["inspect", "trip"])
     def test_cap_rollback_preserves_original_error_or_a_late_gate_trip(self, docker, failure):
         _deploy_isolated()

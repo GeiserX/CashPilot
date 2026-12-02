@@ -2299,6 +2299,7 @@ def _in_place(
     same = _read_secret_file(current, "settings") == files["settings"] and (
         not files.get("own_ip") or _read_secret_file(current, "own_ip") == files["own_ip"]
     )
+    retry_gate = None
     if running and same:
         # An isolated tunnel's /run/ready outlives its gate: reused only while the gate runs.
         if not is_isolated(current) or _gate_running(client, current):
@@ -2309,6 +2310,10 @@ def _in_place(
             logger.warning("The gate of %s is down; restarting the tunnel with a new gate", current.name)
         previous = None
     elif running:
+        if cap_copy is None:
+            gate = _gate_of(client, current)
+            if gate is not None and _exited_tripped(gate):
+                retry_gate = gate.id
         _prove(client, proxy, own_ip, files, deadline=deadline)
         try:
             previous = {key: _read_secret_file_or_raise(current, key) or "" for key in SECRET_KEYS}
@@ -2345,7 +2350,7 @@ def _in_place(
             if not current.put_archive(SECRET_DIR, _secret_tar(written)):
                 raise _Broken(t("err.proxy_tunnel.docker_did_not_take_settings"))
             try:
-                _gate_up(client, current, keep_trip=cap_copy is not None)
+                _gate_up(client, current, keep_trip=cap_copy is not None or previous is not None, retry_gate=retry_gate)
             except ProxyTunnelError as exc:
                 # Not Docker refusing the tunnel: the new settings failed in the
                 # gate, so the old ones go back, as for a tunnel with no exit.
@@ -2381,7 +2386,7 @@ def _in_place(
                     _hold_others(client, current, None)
                     raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409) from None
             if previous is not None:
-                _gate_up(client, current, keep_trip=cap_copy is not None)
+                _gate_up(client, current, keep_trip=True, retry_gate=retry_gate)
                 current.start()
                 _ready_with_gate(client, current)
                 _restart_members(client, current)
