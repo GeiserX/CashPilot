@@ -2555,6 +2555,7 @@ def test_replacement_removals_use_the_readiness_guard():
         "remove": ["_remove"],
         "start": ["_start"],
         "start_sidecar": ["_drop_gate", "_gate_up"],
-        "status": ["_replace_soon", "_status"],
+        "status": ["status_with_inventory"],
+        "status_with_inventory": ["_replace_soon", "_status"],
         "test": ["start_sidecar"],
     }
