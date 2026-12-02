@@ -200,6 +200,8 @@ class FakeContainer:
         return iter([buf.getvalue()]), {}
 
     def exec_run(self, cmd, demux=False):
+        if cmd[:2] == ["test", "-e"]:
+            return (0 if cmd[2] in self.files else 1), b""
         if self.status == "running" and self.labels.get(LABEL_ROLE) == "tunnel" and self._d.ready(self):
             self._d.steps.append(("ready", self.id))
             return 0, json.dumps(EXIT).encode()
@@ -8552,6 +8554,123 @@ class TestInterruptedCopyMoveRecovery:
             assert destination.starts == starts + 1 and docker.named(name) is clone
             assert original.id in docker.by_id
         assert (name in proxy_tunnel.tripped_copies()) is (exit_code == proxy_tunnel.TRIP_EXIT)
+
+    @staticmethod
+    def _ready_goes_missing(destination, *, trips=True, exit_code=proxy_tunnel.TRIP_EXIT):
+        """A destination run past its readiness wait whose /run/ready goes missing as recovery reads it. With
+        ``trips`` cp-watch wrote /run/tripped first (the tunnel still runs). Its stop ends with ``exit_code``."""
+        elapsed = timedelta(seconds=proxy_tunnel.STAGED_STALE_SECONDS + 1)
+        destination.attrs["State"]["StartedAt"] = (datetime.now(UTC) - elapsed).isoformat()
+        exec_run, stop = destination.exec_run, destination.stop
+        seen = {"missing": False}
+
+        def ready_goes_missing(cmd, demux=False):
+            if cmd == ["cat", "/run/ready"]:
+                seen["missing"] = True
+                if trips:
+                    destination.files["/run/tripped"] = ""
+            return (1, b"") if seen["missing"] and cmd == ["cat", "/run/ready"] else exec_run(cmd, demux=demux)
+
+        def stop_ends_with(timeout=None):
+            stop(timeout=timeout)
+            destination.attrs["State"]["ExitCode"] = exit_code
+
+        return (
+            patch.object(destination, "exec_run", ready_goes_missing),
+            patch.object(destination, "stop", stop_ends_with),
+            seen,
+        )
+
+    def _settle_past_readiness(self, docker, interrupted_move, **kwargs):
+        name, original, clone, _, destination = interrupted_move
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+        reads, stops, seen = self._ready_goes_missing(destination, **kwargs)
+        with reads, stops:
+            assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+        # Control: the readiness timeout settled the move as before; the clone and its record are gone.
+        assert seen["missing"] and docker.named(name) is original and clone.id not in docker.by_id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+        assert destination.status != "running"
+        return name, original, destination
+
+    @pytest.mark.parametrize("exit_code", [proxy_tunnel.TRIP_EXIT, 137], ids=["trip-exit", "killed"])
+    def test_readiness_timeout_keeps_a_destination_trip_docker_has_not_reported_yet(
+        self, docker, interrupted_move, exit_code
+    ):
+        """cp-watch writes /run/tripped and removes /run/ready first, and only then stops the tunnel: Docker
+        reports exit 86 a few seconds later. Recovery that reads the missing /run/ready in between sees a
+        destination run that never got ready. It must learn about the trip before it drops the clone that
+        ran behind that tunnel, or the restored original runs again with no watchdog hold. A tunnel whose
+        entrypoint was killed (137) at the stop never gets to exit 86: the file it wrote is the record."""
+        name, original, destination = self._settle_past_readiness(docker, interrupted_move, exit_code=exit_code)
+
+        for _ in range(2):
+            _heartbeat()
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        assert docker.named(name) is original and original.status != "running"
+
+    @pytest.mark.parametrize("exit_code", [0, 137], ids=["clean", "killed"])
+    def test_readiness_timeout_with_no_trip_holds_no_copy(self, docker, interrupted_move, exit_code):
+        """A run that never got ready and wrote no /run/tripped is not a trip, even when its stop killed it."""
+        name, original, _ = self._settle_past_readiness(docker, interrupted_move, trips=False, exit_code=exit_code)
+
+        assert name not in proxy_tunnel.held() and name not in proxy_tunnel.tripped_copies()
+
+    def test_readiness_timeout_holds_a_copy_when_the_trip_file_cannot_be_read(self, docker, interrupted_move):
+        """Not knowing whether the tunnel tripped is not "no trip": the copy that ran behind it is held."""
+        name, original, clone, _, destination = interrupted_move
+        reads = destination.exec_run
+
+        def trip_file_unreadable(cmd, demux=False):
+            if cmd[:2] == ["test", "-e"]:
+                raise APIError("500 Server Error: exec timed out")
+            return reads(cmd, demux=demux)
+
+        with patch.object(destination, "exec_run", trip_file_unreadable):
+            self._settle_past_readiness(docker, interrupted_move, trips=False, exit_code=0)
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+
+    def test_readiness_timeout_holds_a_copy_when_the_tunnel_does_not_stop(self, docker, interrupted_move):
+        name, original, clone, _, destination = interrupted_move
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+        reads, _, _ = self._ready_goes_missing(destination, trips=False)
+
+        with reads, patch.object(destination, "stop", side_effect=APIError("500 Server Error: stop timed out")):
+            proxy_tunnel.recover_moves(0)
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+
+    def test_readiness_timeout_skips_a_run_that_is_ready_on_the_second_read(self, docker, interrupted_move):
+        """cat exits 1 for a read it could not make too: a run ready on the next read keeps its clone."""
+        name, original, clone, _, destination = interrupted_move
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+        elapsed = timedelta(seconds=proxy_tunnel.STAGED_STALE_SECONDS + 1)
+        destination.attrs["State"]["StartedAt"] = (datetime.now(UTC) - elapsed).isoformat()
+        reads, first = destination.exec_run, {"done": False}
+
+        def missing_once(cmd, demux=False):
+            if cmd == ["cat", "/run/ready"] and not first["done"]:
+                first["done"] = True
+                return 1, b""
+            return reads(cmd, demux=demux)
+
+        with patch.object(destination, "exec_run", missing_once):
+            assert proxy_tunnel.recover_moves(0) == []
+
+        assert first["done"] and destination.status == "running" and docker.named(name) is clone
+        assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_readiness_timeout_holds_no_copy_for_a_clone_that_never_started(self, docker, interrupted_move):
+        """The hold is for a copy that ran behind the tripped tunnel. A clone Docker never started did not."""
+        name, original, clone, _, destination = interrupted_move
+        clone.stop()
+        clone.status, clone.attrs["State"]["StartedAt"] = "created", ""
+
+        self._settle_past_readiness(docker, interrupted_move)
+
+        assert name not in proxy_tunnel.held() and name not in proxy_tunnel.tripped_copies()
 
     def test_recovery_keeps_both_halves_when_destination_readiness_cannot_be_read(self, docker, interrupted_move):
         name, original, clone, _, destination = interrupted_move
