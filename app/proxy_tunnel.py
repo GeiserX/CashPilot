@@ -2235,9 +2235,9 @@ def _recover_tunnel_promotion(client: Any, proxy_id: int, slug: str | None, fina
             and _ready_run(staged) is not None
         ):
             if current is not None:
-                _promote_tunnel(client, staged, current, final)
-                return True
-            staged.rename(final)
+                _promote_tunnel(client, staged, current, final)  # its own clear is not checked: the one below is
+            else:
+                staged.rename(final)
         elif current is None:
             original = _get(client, old_id)
             if _is_tunnel_for(original, proxy_id, slug) and original.name == _replacement_backup_name(final, original):
