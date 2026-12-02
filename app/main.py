@@ -4242,8 +4242,14 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             agg["best_status"] = cur
 
     deployments = await database.get_deployments()
-    placement_specs = await database.list_deployment_placements()
-    missing_slugs = placement.missing_deployments(deployments, placement_specs, workers, now=_now_utc())
+    missing_slugs: set[str] = set()
+    if any(d.get("status") != "external" and d.get("slug") not in slug_agg for d in deployments):
+        try:
+            placement_specs = await database.list_deployment_placements()
+        except Exception as exc:
+            logger.warning("Could not load deployment placements for the dashboard: %s", exc)
+        else:
+            missing_slugs = placement.missing_deployments(deployments, placement_specs, workers, now=_now_utc())
 
     result = []
     # Custom definitions, read only when a custom container is on the fleet or
