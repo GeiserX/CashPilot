@@ -47,15 +47,15 @@ With sharing on, other people's web traffic goes through your node and the sites
 
 On Android you can also choose **Set up a full node**. That role runs the provider's automation tasks and needs Accessibility, Developer Options and wireless debugging. Connection sharing alone needs none of them.
 
-The provider says wallet keys stay on the device. Wallet addresses and TrustFingerprint scores are public on-chain. Noderr's design builds the score from uptime, success rate and stake; its docs say the on-chain scores are still starting values. Unless you turn off **Send anonymous setup counts**, the app sends a random install ID, the platform, the app version and which setup steps worked.
+The provider says wallet keys stay on the device. Wallet addresses and TrustFingerprint scores are public on-chain. Noderr's design builds the score from uptime, success rate and stake; its docs say the on-chain scores are still starting values. Unless you turn off **Send anonymous setup counts**, the app sends a random install ID, the platform and the app version. It also reports sharing consent if you grant it and whether the first node registration succeeds or fails.
 
 ## Setup
 
 1. Open [micronodes.noderr.xyz](https://micronodes.noderr.xyz/) and pick your platform. The Windows installer is `noderr-windows-micronode-setup.exe`; the browser client is on the [Chrome Web Store](https://chromewebstore.google.com/detail/noderr-micronode/mlbjidgmenkenbjinkknejaljlhmefhi).
 2. Install it. On Windows, click through the SmartScreen notice; it installs for your user only, with no admin rights. On Android, allow installs from your browser, then open the app and choose **Share its connection**. On Linux, run the one-line install command from the page as your normal user, not root.
-3. Create or import the node wallet as your client allows. Noderr claims the free Utility NFT automatically. Back up the wallet as your platform's instructions say (on Windows and in the browser, **Back up wallet** saves an encrypted keystore). The wallet is the node's identity: lose the device without a backup and the node and its rewards are gone.
+3. Create or import the node wallet as your client allows. Noderr claims the free Utility NFT automatically. Back up the wallet as your platform's instructions say (on Windows, **Back up wallet** saves an encrypted keystore; in the browser, use **Back up / restore wallet**). The wallet is the node's identity: lose the device without a backup and the node and its rewards are gone.
 4. Keep it running. On Windows leave **Keep node running** on (it is on from the first start) so it survives a reboot; on Linux the installer starts the node at boot; on Android disable battery optimisation for the app and, to share its carrier connection, leave mobile data on.
-5. Rewards arrive in the node wallet in weekly batches. To see your totals, connect the node wallet at [dapp.noderr.xyz/nodes](https://dapp.noderr.xyz/nodes).
+5. Rewards arrive in the node wallet in batches designed to run weekly. To see your totals, connect the node wallet at [dapp.noderr.xyz/nodes](https://dapp.noderr.xyz/nodes).
 
 There is nothing to add in CashPilot. The service shows in the catalog with its signup link and no deploy button.
 

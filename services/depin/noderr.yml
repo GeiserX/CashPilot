@@ -50,15 +50,16 @@ disclosure:
     public on-chain. Noderr's design builds the score from uptime, success
     rate and stake; its docs say the on-chain scores are still starting
     values. Unless you turn off "Send anonymous setup counts", the app sends
-    a random install ID, the platform, the app version and which setup steps
-    worked.
+    a random install ID, the platform and the app version. It also reports
+    sharing consent if you grant it and whether the first node registration
+    succeeds or fails.
   isp_risk: >-
     On Android the shared connection is a carrier mobile plan: the provider's
     own docs warn that sharing may not be allowed under some carriers'
     acceptable-use policies, and shared traffic uses the plan's allowance. For
     the desktop and browser clients the provider says nothing about ISP terms.
   account_rules: >-
-    One node per device, each with its own soulbound Utility NFT; running
+    One node per device, each with its own Utility NFT; running
     several devices is allowed and encouraged. No per-IP limit is published.
     There is no account in the usual sense: the identity is a wallet the app
     generates on first launch.
@@ -102,13 +103,13 @@ payout:
   model: minted
   chain: base
   address_source: app
-  notes: "The app creates the node wallet on first launch and mints a free soulbound Utility NFT to it. Back up the wallet from the app: losing the device loses the node identity. Rewards are on Base Sepolia (testnet) during the beta."
+  notes: "Create or import the node wallet as your client allows. Noderr claims the free Utility NFT automatically. Keep a recoverable backup. Rewards go to the node wallet on Base Sepolia."
 
 platforms: [android, windows, macos, linux, browser-extension]
 
 collector:
   type: manual
-  notes: "No public API found. The dashboard at dapp.noderr.xyz/nodes sits behind a wallet signature."
+  notes: "Connect the node wallet in the Noderr dApp to see rewards. CashPilot does not collect Micronode balances."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
@@ -124,10 +125,10 @@ rating:
     identity_checks: good
     support: unknown
     earnings_realism: poor
-    longevity: fair
+    longevity: unknown
   notes:
     payout_record: 'Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet.'
-    payout_terms: Crypto only (NODR on Base), sent to the node wallet in weekly batches; no minimum published
+    payout_terms: Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published
     account_safety: There is no account in the usual sense; the identity is a wallet.
     terms_fit: Own app or extension, CashPilot cannot deploy or update it
     traffic_transparency: Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked
@@ -135,7 +136,7 @@ rating:
     identity_checks: No account, the app generates a wallet
     support: No reports found.
     earnings_realism: Testnet NODR with no market value, up to 2.4 a day
-    longevity: Noderr Foundation named in the terms; still a testnet, mainnet planned for Q4 2027
+    longevity: Noderr Foundation is named in the terms, but we found no dated operating history; still a testnet, mainnet planned for Q4 2027
   cons:
   - text: Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and
       2.4 NODR a day per wallet, paid in batches.
@@ -157,16 +158,16 @@ rating:
     checked_on: "2026-12-02"
   - text: Still a testnet beta on Base Sepolia.
     criterion: longevity
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://docs.noderr.xyz/introduction/testnet-status
+    checked_on: "2026-12-02"
   - text: 'CashPilot does not run Noderr: you use the provider''s own app or extension, so CashPilot cannot
       deploy or update it for you. Its terms were not checked for containers.'
     criterion: terms_fit
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml
     checked_on: "2026-11-04"
-  - text: Rewards are paid only in NODR, a crypto token, sent to the node wallet on Base in weekly
+  - text: Rewards are paid only in testnet NODR, sent directly to the node wallet on Base Sepolia in
       batches.
     criterion: payout_terms
     kind: terms
