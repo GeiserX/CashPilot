@@ -1889,17 +1889,18 @@ const CP = (() => {
     const rows = services.map((svc) => {
       const details = svc.instance_details || [];
       const external = svc.container_status === 'external';
+      const missing = svc.container_status === 'missing';
       const byBox = {};
       for (const inst of details) {
         const key = inst.worker_id != null ? String(inst.worker_id) : String(inst.node);
         (byBox[key] = byBox[key] || []).push(inst);
       }
       const states = details.map(copyState);
-      const worst = svc.container_status === 'missing'
+      const worst = missing
         ? 'fail'
         : states.reduce((w, st) => (rank[st] < rank[w] ? st : w), 'ok');
       const up = states.filter(st => st === 'ok').length;
-      return { svc, byBox, external, worst: external ? 'ext' : worst, up, total: details.length };
+      return { svc, byBox, external, missing, worst: external ? 'ext' : worst, up, total: details.length };
     });
     rows.sort((a, b) => {
       const ra = a.external ? 4 : rank[a.worst];
@@ -1916,7 +1917,8 @@ const CP = (() => {
     }).join('');
 
     const body = rows.map((r) => {
-      const name = `<th scope="row" class="pg-svc">${escapeHtml(r.svc.name)}</th>`;
+      const missingLabel = r.missing ? ` <span class="badge badge-missing">${escapeHtml(t('app.status.missing'))}</span>` : '';
+      const name = `<th scope="row" class="pg-svc">${escapeHtml(r.svc.name)}${missingLabel}</th>`;
       if (r.external) {
         return `<tr class="pg-row pg-ext">${name}<td class="pg-ext-note" colspan="${boxes.length}">${t('app.place.external')}</td><td class="pg-count">${t('app.place.ext')}</td></tr>`;
       }
@@ -1928,7 +1930,7 @@ const CP = (() => {
         const n = insts.length > 1 ? `<span class="cell-n">${insts.length}</span>` : '';
         return `<td><span class="cell cell-${st}" title="${escapeHtml(t('app.place.cell_tip', { service: r.svc.name, box: w.name, words }))}" aria-label="${escapeHtml(words)}">${n}</span></td>`;
       }).join('');
-      const countCls = r.up < r.total ? ` pg-count-${r.worst}` : '';
+      const countCls = r.missing || r.up < r.total ? ` pg-count-${r.worst}` : '';
       return `<tr class="pg-row">${name}${cells}<td class="pg-count${countCls}">${r.up}/${r.total}</td></tr>`;
     }).join('');
 

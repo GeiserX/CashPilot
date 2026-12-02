@@ -1067,22 +1067,28 @@ async def _proxied_copy_check(workers: list[dict[str, Any]] | None = None) -> No
             if entries is None:
                 unjudged.add(str(wid))
                 continue
-            if (slug, wid) not in placed and (slug, wid) not in reported:
+            entry = next(
+                (e for e in entries if e.get("proxy_id") == pid and egress.container_slug(e) == slug),
+                None,
+            )
+            routed = entry is not None and entry.get("routed") is True
+            if (slug, wid) not in placed and (slug, wid) not in reported and not routed:
                 continue
             box = str((by_id.get(wid) or {}).get("name") or wid)
             pname = str((proxy.get("definition") or {}).get("name") or f"proxy {pid}")
             svc = (catalog.get_service(slug) or {}).get("name") or slug
             earner = f"{constants.CONTAINER_PREFIX}{slug}-p{pid}"
-            entry = next(
-                (e for e in entries if e.get("proxy_id") == pid and egress.container_slug(e) == slug),
-                None,
-            )
             base = {"svc": svc, "box": box, "proxy": pname, "earner": earner, "created_at": copy.get("created_at")}
             if copy.get("stopped_by_cap"):
                 # The cap no longer holds, but the worker refused to start the copy again without approval.
                 faults[_proxied_subject(earner, wid)] = {**base, "what": "start_needs_approval"}
                 continue
             if entry is None or entry.get("status") == "missing":
+                if routed and slug in _missing_bell:
+                    scope = _missing_scope(slug)
+                    if slug in scope or (slug, None) in scope or (slug, wid) in scope:
+                        # The placement alert already covers this missing earner.
+                        continue
                 faults[_proxied_subject(earner, wid)] = {**base, "what": "copy_missing"}
                 continue
             if reason := entry.get("recovery_skipped"):
@@ -7821,32 +7827,61 @@ async def api_forget_deployment(request: Request, slug: str, worker_id: int | No
     Removing a container through a worker needs the container to exist, so a
     record whose container is already gone had no way to be dropped. This only
     touches CashPilot's records, never a worker. With ``worker_id`` it forgets
-    that box's record; without, every record of the service. Refused while a
-    box still reports the service, or while a box holding a record of it cannot
-    read Docker, so it cannot hide a running container.
+    that box's record; without, every record of the service. Refused while a box
+    still reports the service or a worker it could run on cannot confirm absence.
     """
     _require_writer(request)
+    placements = {row["worker_id"]: row for row in await database.list_deployment_placements() if row["slug"] == slug}
     workers = await database.list_workers()
     running = placement.runs_on(workers).get(slug, [])
-    recorded_on = {s["worker_id"] for s in await database.list_deployment_placements() if s["slug"] == slug}
-    targets = recorded_on if worker_id is None else {worker_id}
-    blind = [w for w in workers if w.get("id") in targets and w.get("status") == "online" and placement.is_blind(w)]
-    if blind:
-        names = ", ".join(str(w.get("name") or w.get("id")) for w in blind)
-        raise HTTPException(
-            status_code=409,
-            detail=t("api.cannot_read_docker_right_now", names=names, slug=slug),
-        )
+    if worker_id is None and running:
+        names = ", ".join(r["name"] for r in running)
+        raise HTTPException(status_code=409, detail=t("api.still_runs_remove_there_instead", slug=slug, names=names))
+    if worker_id is not None and any(r["worker_id"] == worker_id for r in running):
+        raise HTTPException(status_code=409, detail=t("api.still_runs_box_remove_there", slug=slug))
+
+    deployment = await database.get_deployment(slug) if worker_id is None or not placements else None
+    managed = deployment is not None and deployment.get("status") != "external"
+    legacy = managed and not placements
+    if legacy and running:
+        names = ", ".join(r["name"] for r in running)
+        raise HTTPException(status_code=409, detail=t("api.still_runs_remove_there_instead", slug=slug, names=names))
+    deployed_at = placement._sqlite_time(deployment.get("deployed_at")) if managed else None
+    targets = placements.keys() if worker_id is None else {worker_id}
+    locks = _worker_deploy_locks.get(asyncio.get_running_loop(), {})
+    if any(
+        locked_slug == slug and (worker_id is None or legacy or wid == worker_id) and lock.locked()
+        for (wid, locked_slug), lock in locks.items()
+    ):
+        raise HTTPException(status_code=409, detail=t("app.attn.no_missing_check"))
+    now = _now_utc()
+    cutoff = now - timedelta(seconds=constants.STALE_WORKER_SECONDS)
+    for worker in workers:
+        wid = worker.get("id")
+        if (worker_id is None or legacy or wid == worker_id) and slug in placement.fresh_routed_moves(worker, cutoff):
+            raise HTTPException(status_code=409, detail=t("app.attn.no_missing_check"))
+        if not legacy and wid not in targets:
+            continue
+        info = placement.system_info(worker)
+        if placement.is_android(info) or placement.is_desktop(info):
+            continue
+        online = worker.get("status") == "online"
+        if online and placement.is_blind(worker):
+            name = str(worker.get("name") or wid)
+            raise HTTPException(status_code=409, detail=t("api.cannot_read_docker_right_now", names=name, slug=slug))
+
+        # A box that went offline may still have confirmed absence after the
+        # deploy. An incomplete inventory or one from before a redeploy cannot.
+        seen = placement.inventory_time(worker, cutoff if online else None)
+        placed_at = placement._sqlite_time(placements.get(wid, {}).get("deployed_at"))
+        if seen is None or any(
+            stamp is not None and (seen <= stamp or now - stamp < placement.MISSING_GRACE)
+            for stamp in (deployed_at, placed_at)
+        ):
+            raise HTTPException(status_code=409, detail=t("app.attn.no_missing_check"))
     if worker_id is None:
-        if running:
-            names = ", ".join(r["name"] for r in running)
-            raise HTTPException(
-                status_code=409, detail=t("api.still_runs_remove_there_instead", slug=slug, names=names)
-            )
         await database.forget_deployment(slug)
     else:
-        if any(r["worker_id"] == worker_id for r in running):
-            raise HTTPException(status_code=409, detail=t("api.still_runs_box_remove_there", slug=slug))
         await database.remove_deployment(slug, worker_id=worker_id)
     logger.info("Forgot the %s deployment record%s", slug, "" if worker_id is None else f" on worker {worker_id}")
     still_recorded = await database.get_deployment(slug) is not None or any(

@@ -135,7 +135,7 @@ class TestAGenuineGapIsReportedOncePerChange:
 
 
 def _worker(name, *, docker, device_type=None):
-    info = {"docker_available": docker}
+    info = {"docker_available": docker, "containers_listed": True}
     if device_type:
         info["device_type"] = device_type
     return {

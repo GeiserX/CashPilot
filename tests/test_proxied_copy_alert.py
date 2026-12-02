@@ -154,6 +154,18 @@ class TestAGoneCopyIsAnAlert:
         assert not alerts.rows
 
 
+@pytest.mark.parametrize("deployment_alert", [False, True])
+def test_a_missing_routed_copy_alert_only_fills_a_gap(monkeypatch, deployment_alert):
+    bell = {"earnfm": {"everywhere": True, "boxes": []}} if deployment_alert else {}
+    monkeypatch.setattr(main, "_missing_bell", bell)
+    alerts = _Alerts([_copy("earnfm")], placements=[])
+    entry = {**_entry("earnfm", status="missing"), "routed": True}
+
+    _past_grace(alerts, [_worker([entry])])
+
+    assert list(alerts.rows) == ([] if deployment_alert else ["cashpilot-earnfm-p3@1"])
+
+
 class TestOneAlertPerTunnel:
     def test_a_missing_shared_tunnel_is_one_alert_naming_every_copy_in_it(self):
         alerts = _Alerts([_copy("earnfm"), _copy("honeygain"), _copy("repocket")])

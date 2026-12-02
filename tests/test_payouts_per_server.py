@@ -32,11 +32,19 @@ WALLET_B = "0x" + "b" * 40
 
 
 def _docker(wid, name, containers, *, status="online", docker=True):
+    info = {
+        "docker_available": docker,
+        "containers_listed": True,
+        "proxied": [],
+        "proxied_listed": True,
+        "routes_read": True,
+    }
     return {
         "id": wid,
         "name": name,
         "status": status,
-        "system_info": json.dumps({"docker_available": docker}),
+        "system_info": json.dumps(info),
+        "last_heartbeat": _sql(datetime.now(UTC)),
         "containers": json.dumps([{"slug": s, "status": st} for s, st in containers]),
         "apps": "[]",
     }
@@ -725,6 +733,7 @@ class TestForgetReviewFixes:
                 "list_deployment_placements",
                 AsyncMock(return_value=[{"slug": "earnapp", "worker_id": 2, "deployed_at": ""}]),
             ),
+            patch.object(main.database, "get_deployment", AsyncMock(return_value={"slug": "earnapp"})),
             patch.object(main.database, "forget_deployment", forget),
         ):
             resp = client.delete("/api/deployments/earnapp")
