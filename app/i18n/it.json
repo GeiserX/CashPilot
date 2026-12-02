@@ -6851,6 +6851,10 @@
     "text": "{slug} non è stato distribuito: {problem} Il container in esecuzione non è stato toccato.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "Aggiornamento a {image} non eseguito: quella versione non può completare gli spostamenti di copie e i cambi di tunnel che questo worker ha lasciato a metà ({names}). Attendi che finiscano, oppure ripeti l'avvio o il deploy che li ha iniziati, poi aggiorna di nuovo.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} non è un file nell'archivio",
     "source": "91c6f5e6c0e7"

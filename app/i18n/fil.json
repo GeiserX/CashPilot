@@ -6851,6 +6851,10 @@
     "text": "Hindi na-deploy ang {slug}: {problem} Hindi ginalaw ang tumatakbong container.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "Hindi mag-a-update sa {image}: hindi matatapos ng bersyong iyon ang mga paglipat ng kopya at pagbabago ng tunnel na kalahati pa lang ang tapos sa worker na ito ({names}). Hintaying matapos ang mga ito, o ulitin ang Start o deploy na nagsimula sa mga ito, saka mag-update muli.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "Hindi file sa archive ang {path}",
     "source": "91c6f5e6c0e7"

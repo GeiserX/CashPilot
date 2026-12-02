@@ -6851,6 +6851,10 @@
     "text": "{slug} n'a pas été déployé : {problem} Le conteneur en marche n'a pas été touché.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "Pas de mise à jour vers {image} : cette version ne peut pas terminer les déplacements de copies et changements de tunnel que ce worker a laissés à moitié faits ({names}). Attendez qu'ils se terminent, ou relancez le démarrage ou le déploiement qui les a commencés, puis mettez à jour à nouveau.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} n'est pas un fichier de l'archive",
     "source": "91c6f5e6c0e7"

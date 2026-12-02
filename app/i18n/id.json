@@ -6851,6 +6851,10 @@
     "text": "{slug} tidak diterapkan: {problem} Kontainer yang berjalan tidak disentuh.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "Tidak memperbarui ke {image}: versi itu tidak dapat menyelesaikan pemindahan salinan dan perubahan tunnel yang setengah jalan di worker ini ({names}). Tunggu sampai selesai, atau ulangi start atau deploy yang memulainya, lalu perbarui lagi.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} bukan file di dalam arsip",
     "source": "91c6f5e6c0e7"

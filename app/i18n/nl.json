@@ -6851,6 +6851,10 @@
     "text": "{slug} is niet uitgerold: {problem} De draaiende container is niet aangeraakt.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "Niet bijgewerkt naar {image}: die versie kan de verplaatsingen van kopieën en tunnelwijzigingen die deze worker half af heeft niet afmaken ({names}). Wacht tot ze klaar zijn, of herhaal de start of deploy die ze begon, en werk daarna opnieuw bij.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} is geen bestand in het archief",
     "source": "91c6f5e6c0e7"

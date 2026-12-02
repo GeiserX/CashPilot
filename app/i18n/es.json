@@ -6851,6 +6851,10 @@
     "text": "{slug} no se desplegó: {problem} No se tocó el contenedor en ejecución.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "No se actualiza a {image}: esa versión no puede terminar los traslados de copias y cambios de túnel que este worker tiene a medias ({names}). Espera a que terminen, o repite el inicio o el despliegue que los empezó, y luego actualiza de nuevo.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} no es un archivo del paquete",
     "source": "91c6f5e6c0e7"

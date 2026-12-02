@@ -6851,6 +6851,10 @@
     "text": "{slug}을(를) 배포하지 않았습니다: {problem} 실행 중인 컨테이너는 건드리지 않았습니다.",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "{image}(으)로 업데이트하지 않음: 해당 버전은 이 워커에서 절반만 진행된 사본 이동과 터널 변경({names})을 마칠 수 없습니다. 끝날 때까지 기다리거나 이를 시작한 시작 또는 배포를 다시 시도한 다음 다시 업데이트하세요.",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path}은(는) 아카이브에 있는 파일이 아닙니다",
     "source": "91c6f5e6c0e7"

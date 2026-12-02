@@ -6851,6 +6851,10 @@
     "text": "{slug} はデプロイされませんでした: {problem} 実行中のコンテナには触れていません。",
     "source": "6bf1d51f0d5b"
   },
+  "err.orchestrator.not_downgrading_mid_change": {
+    "text": "{image} には更新しません: そのバージョンでは、このワーカーで途中まで進んだコピーの移動とトンネルの変更 ({names}) を完了できません。完了するまで待つか、それを始めた起動またはデプロイをやり直してから、もう一度更新してください。",
+    "source": "79a7cf815095"
+  },
   "err.orchestrator.not_file_archive": {
     "text": "{path} はアーカイブ内のファイルではありません",
     "source": "91c6f5e6c0e7"
