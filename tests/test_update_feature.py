@@ -497,9 +497,33 @@ class TestNoDowngradeMidChange:
 
     @staticmethod
     def _client(image):
+        """The worker, its preflight, and an updater that exists, running, once it is run (``client.updater``)."""
+        from docker.errors import NotFound
+
         client = _fake_docker(me=_fake_container(labels=_COMPOSE_LABELS))
         cfg = {"name": "cashpilot", "services": {"cashpilot-worker": {"image": image}}}
-        _wire_runs(client, preflight=_preflight(cfg))
+        preflight = _preflight(cfg)
+        updater = MagicMock(id="u" * 64, status="running", labels={})
+        made = []
+        worker_get = client.containers.get.side_effect
+
+        def get(name):
+            if name in (orchestrator.UPDATER_NAME, updater.id):
+                if not made:
+                    raise NotFound("no updater")
+                return updater
+            return worker_get(name)
+
+        def run(image, *args, **kwargs):
+            if kwargs.get("name") != orchestrator.UPDATER_NAME:
+                return preflight
+            updater.labels = dict(kwargs.get("labels") or {})
+            made.append(True)
+            return updater
+
+        client.containers.get.side_effect = get
+        client.containers.run.side_effect = run
+        client.updater = updater
         return client
 
     @pytest.mark.parametrize("image", ["drumsergio/cashpilot-worker:3.4.0", "ghcr.io/geiserx/cashpilot-worker:v3.2.1"])
@@ -578,6 +602,73 @@ class TestNoDowngradeMidChange:
         gone = MagicMock()
         gone.containers.get.side_effect = NotFound("removed itself")
         assert self._new_records(gone) == [True, True]
+
+    def test_the_hold_stands_while_the_updater_runs_whatever_this_worker_remembers(self, tmp_path, monkeypatch):
+        # A compose pull can outlast the start window, and a restart of this
+        # worker forgets its hold: the labelled updater in Docker still holds.
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        with patch.object(orchestrator, "_get_client", return_value=client):
+            orchestrator.spawn_self_update()
+        monkeypatch.setattr(proxy_tunnel, "DOWNGRADE_START_SECONDS", 0)
+        assert self._new_records(client) == [False, False]
+        monkeypatch.setattr(proxy_tunnel, "_downgrade", None)  # restarted
+        assert self._new_records(client) == [False, False]
+        client.updater.status = "exited"
+        assert self._new_records(client) == [True, True]
+
+    @pytest.mark.parametrize("lost", ["timeout", "gateway"])
+    def test_an_updater_start_whose_answer_was_lost_still_holds(self, tmp_path, monkeypatch, lost):
+        # No answer is not a refusal: Docker may have made and started it.
+        import requests
+        from docker.errors import APIError
+
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        made = client.containers.run.side_effect
+        error = (
+            requests.exceptions.ReadTimeout("no answer")
+            if lost == "timeout"
+            else APIError("bad gateway", response=MagicMock(status_code=504))
+        )
+
+        def run(image, *args, **kwargs):
+            container = made(image, *args, **kwargs)
+            if kwargs.get("name") == orchestrator.UPDATER_NAME:
+                raise error
+            return container
+
+        client.containers.run.side_effect = run
+        with (
+            patch.object(orchestrator, "_get_client", return_value=client),
+            pytest.raises((requests.exceptions.RequestException, RuntimeError, orchestrator.SelfUpdateUnavailable)),
+        ):
+            orchestrator.spawn_self_update()
+        monkeypatch.setattr(proxy_tunnel, "DOWNGRADE_START_SECONDS", 0)
+        assert self._new_records(client) == [False, False]
+        unread = MagicMock()  # and Docker cannot say either: this worker started one
+        unread.containers.get.side_effect = RuntimeError("docker did not answer")
+        assert self._new_records(unread) == [False, False]
+
+    @pytest.mark.parametrize(("ours", "held"), [(True, True), (False, False)])
+    def test_an_updater_docker_cannot_tell_holds_only_if_this_worker_started_one(
+        self, tmp_path, monkeypatch, ours, held
+    ):
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        if ours:
+            with patch.object(orchestrator, "_get_client", return_value=client):
+                orchestrator.spawn_self_update()
+        unread = MagicMock()
+        unread.containers.get.side_effect = RuntimeError("docker did not answer")
+        assert (proxy_tunnel._downgrade is not None) is ours
+        assert self._new_records(unread) == [not held, not held]
 
     def test_a_hold_whose_updater_never_started_lapses(self, tmp_path, monkeypatch):
         from app import proxy_tunnel

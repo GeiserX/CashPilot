@@ -197,10 +197,12 @@ def half_done_changes() -> list[str]:
 
 
 #: An update to a worker that cannot read those records: no copy move or tunnel
-#: promotion starts while it runs. (updater container ID, or "" before it starts;
-#: monotonic time it was set), or None.
-_downgrade: tuple[str, float] | None = None
-#: How long a hold whose updater never started stands (a refused or failed start).
+#: promotion starts while it runs. (monotonic time it was set; whether its
+#: updater started), or None. Docker holds the rest: the updater carries
+#: orchestrator.DOWNGRADE_LABEL, so the hold outlives this process and a start
+#: whose answer was lost (_downgrade_running).
+_downgrade: tuple[float, bool] | None = None
+#: How long a hold stands on its own before its updater is known to exist.
 DOWNGRADE_START_SECONDS = 120
 
 
@@ -229,35 +231,41 @@ def hold_changes_for_downgrade() -> list[str]:
             with _held_lock:
                 pending = half_done_changes()
                 if not pending:
-                    _downgrade = ("", time.monotonic())
+                    _downgrade = (time.monotonic(), False)
                 return pending
         finally:
             for lock in taken:
                 lock.release()
 
 
-def downgrade_started(updater_id: str | None) -> None:
-    """The updater the hold waits for, or None to release it (the update was refused)."""
+def downgrade_started(started: bool) -> None:
+    """Whether the hold's updater started (Docker now holds it), or was refused (nothing to wait for)."""
     global _downgrade
     with _held_lock:
-        _downgrade = (updater_id, time.monotonic()) if updater_id else None
+        _downgrade = (time.monotonic(), True) if started else None
 
 
 def _downgrade_running() -> bool:
-    """Whether an update to a worker that cannot read the change records still runs. The caller holds _held_lock."""
+    """Whether an update to a worker that cannot read the change records still runs. The caller holds _held_lock.
+
+    Docker is asked every time, not only while this worker holds one: the
+    updater outlives a restart of this worker, and a start whose answer was
+    lost (a timeout, a gateway error) may still have made it."""
     global _downgrade
-    if _downgrade is None:
-        return False
-    updater_id, since = _downgrade
-    if not updater_id:
-        running = time.monotonic() - since < DOWNGRADE_START_SECONDS
-    else:
-        try:
-            running = orchestrator._get_client().containers.get(updater_id).status in ("created", "running")
-        except NotFound:
-            running = False  # it removes itself when done (remove=True)
-        except Exception:  # noqa: BLE001 - unread is still running
-            return True
+    if _downgrade is not None:
+        since, started = _downgrade
+        if not started and time.monotonic() - since < DOWNGRADE_START_SECONDS:
+            return True  # its updater may not exist yet
+    try:
+        updater = orchestrator._get_client().containers.get(orchestrator.UPDATER_NAME)
+        running = (
+            updater.status in ("created", "running")
+            and (updater.labels or {}).get(orchestrator.DOWNGRADE_LABEL) == "true"
+        )
+    except NotFound:
+        running = False  # it removes itself when done (remove=True)
+    except Exception:  # noqa: BLE001 - unread: still running if this worker started one
+        return _downgrade is not None
     if not running:
         _downgrade = None
     return running
