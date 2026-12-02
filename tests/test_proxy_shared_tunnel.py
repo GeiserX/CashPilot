@@ -5006,7 +5006,7 @@ class TestALegacyPairNeverStartsInATunnelThatRestartsByItself:
         _heartbeat()
         assert docker.named("cashpilot-earnfm-p4") is earner and earner.status == "exited"
         assert earner.starts == starts and docker.tunnels() == [legacy]
-        assert proxy_tunnel._replace_failed[legacy.id][1] == proxy_tunnel.RECOVERY_SKIPPED
+        assert proxy_tunnel._replace_failed[legacy.id].reason == proxy_tunnel.RECOVERY_SKIPPED
 
     def test_a_start_with_no_settings_refuses_a_pair_with_no_saved_id(self, docker):
         legacy = _legacy_pair(docker, "earnfm", proxy_id=4)
@@ -8756,11 +8756,13 @@ class TestCodeRabbitRoundFourteenFollowups:
             patch.object(orchestrator, "_pull_until", side_effect=lambda *a: APIError("registry unavailable")),
             patch.object(docker, "create", side_effect=no_local_image),
         ):
-            row = next(e for e in _heartbeat() if e["slug"] == "m2")
+            rows = {row["slug"]: row for row in _heartbeat()}
+        row = rows["m2"]
         legacy = docker.named(proxy_tunnel.tunnel_name("m2", 3))
         assert set(proxy_tunnel._replace_failed) == {shared.id, legacy.id}, "the shared tunnel keeps the cooldown"
-        reason = proxy_tunnel._replace_failed[shared.id][1]
+        reason = proxy_tunnel._replace_failed[shared.id].reason
         assert row["status"] != "running" and row.get("recovery_skipped") == reason == "no local image"
+        assert "recovery_skipped" not in rows["m1"]
         proxy_tunnel._replace_failed.clear()  # the next try, with the registry back
         for _ in range(3):
             rows = _heartbeat()
@@ -9008,8 +9010,12 @@ class TestCodeRabbitRoundSixteenFollowups:
         with patch.object(proxy_tunnel, "_migrate_proxy", migrate_proxy):
             proxy_tunnel._replace_restarting_tunnels()
             assert shared.id in proxy_tunnel._replace_failed, "the shared tunnel keeps its cooldown"
-            for tid, (at, reason) in list(proxy_tunnel._replace_failed.items()):
-                proxy_tunnel._replace_failed[tid] = (at - proxy_tunnel.STAGED_STALE_SECONDS - 1, reason)
+            for tid, failure in list(proxy_tunnel._replace_failed.items()):
+                proxy_tunnel._replace_failed[tid] = proxy_tunnel._ReplacementFailure(
+                    failure.attempted_at - proxy_tunnel.STAGED_STALE_SECONDS - 1,
+                    failure.source_id,
+                    failure.reason,
+                )
             proxy_tunnel._replace_restarting_tunnels()
         assert tried == [proxy_tunnel.tunnel_name("m2", 3), proxy_tunnel.tunnel_name("m3", 3)]
 
