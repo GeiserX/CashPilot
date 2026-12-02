@@ -2229,10 +2229,6 @@ def _recover_tunnel_promotion(client: Any, proxy_id: int, slug: str | None, fina
             # moved into it yet, gives the name back to the original. One that
             # holds a copy keeps the name: its own restart recovers it.
             _undo_promotion(client, current, old_id, proxy_id, slug, final)
-            # Cleared strictly: a record left behind would name a promotion
-            # that no longer stands, and the next recovery would replay it.
-            _set_id(PROMOTION_MARKER, records[0], False, strict=True)
-            return True
         elif (
             _is_tunnel_for(staged, proxy_id, slug)
             and staged.name == final + STAGED_SUFFIX
@@ -2248,7 +2244,9 @@ def _recover_tunnel_promotion(client: Any, proxy_id: int, slug: str | None, fina
                 original.rename(final)
             elif staged is not None or original is not None:
                 raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=final))
-        _set_id(PROMOTION_MARKER, records[0], False)
+        # Cleared strictly: a record left behind names a promotion that no longer
+        # stands, and the steps after this one (a reclaim) must not run on it.
+        _set_id(PROMOTION_MARKER, records[0], False, strict=True)
     return True
 
 
@@ -2259,7 +2257,10 @@ def _promoted_lost_exit(client: Any, successor: Any) -> bool:
     not there, or an isolated one's gate is down. A read Docker does not answer
     raises, so the record stays and the next recovery reads it again."""
     successor.reload()
-    if successor.status != "running" or _ready_missing(successor):
+    if successor.status != "running":
+        return True
+    code, _ = successor.exec_run(["cat", "/run/ready"], demux=False)  # not answered: raises
+    if code == 1:
         return True
     return is_isolated(successor) and not _gate_running(client, successor)
 
