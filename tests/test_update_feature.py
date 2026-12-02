@@ -654,6 +654,36 @@ class TestNoDowngradeMidChange:
         unread.containers.get.side_effect = RuntimeError("docker did not answer")
         assert self._new_records(unread) == [False, False]
 
+    def test_an_updater_created_but_never_started_holds_only_its_start_window(self, tmp_path, monkeypatch):
+        # The create's answer was lost, so docker-py never sent the start: it
+        # stays "created" for good, and pulls nothing.
+        import requests
+
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        made = client.containers.run.side_effect
+
+        def run(image, *args, **kwargs):
+            container = made(image, *args, **kwargs)
+            if kwargs.get("name") == orchestrator.UPDATER_NAME:
+                container.status = "created"
+                raise requests.exceptions.ReadTimeout("no answer to the create")
+            return container
+
+        client.containers.run.side_effect = run
+        with (
+            patch.object(orchestrator, "_get_client", return_value=client),
+            pytest.raises(requests.exceptions.RequestException),
+        ):
+            orchestrator.spawn_self_update()
+        assert self._new_records(client) == [False, False]  # it may still start
+        monkeypatch.setattr(proxy_tunnel, "DOWNGRADE_START_SECONDS", 0)
+        assert self._new_records(client) == [True, True]
+        monkeypatch.setattr(proxy_tunnel, "_downgrade", None)  # and after a restart
+        assert self._new_records(client) == [True, True]
+
     @pytest.mark.parametrize(("ours", "held"), [(True, True), (False, False)])
     def test_an_updater_docker_cannot_tell_holds_only_if_this_worker_started_one(
         self, tmp_path, monkeypatch, ours, held
