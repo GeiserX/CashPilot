@@ -1671,6 +1671,18 @@
     "text": "Worker không xác định {worker_id}",
     "source": "190b9ba9d2aa"
   },
+  "api.update_announce_only": {
+    "text": "Máy chủ này chỉ thông báo bản phát hành mới. Trong Cài đặt, Giới thiệu và cập nhật, hãy đặt Cập nhật từ CashPilot thành Cho phép cho máy chủ này, rồi thử lại.",
+    "source": "c241c70651c1"
+  },
+  "api.update_locked_on_server": {
+    "text": "Worker của máy chủ này đặt {env}, nên nó không nhận cập nhật từ bảng điều khiển. Hãy cập nhật nó bằng pipeline của riêng bạn.",
+    "source": "3ae46d3f6728"
+  },
+  "api.upgrade_mode_invalid": {
+    "text": "Chế độ cập nhật phải là announce hoặc managed.",
+    "source": "402013346465"
+  },
   "api.upload_larger_than_kib": {
     "text": "Tệp tải lên lớn hơn {value} KiB.",
     "source": "b16300f2ab42"
@@ -5299,6 +5311,30 @@
     "text": "không xác định — đã tắt kiểm tra, chưa chạy, hoặc không kết nối được GitHub",
     "source": "257d5b91347a"
   },
+  "app.update.mode_announce": {
+    "text": "Chỉ thông báo (mặc định)",
+    "source": "f628e55991dd"
+  },
+  "app.update.mode_announce_note": {
+    "text": "CashPilot hiển thị bản phát hành mới cho máy chủ này và không bao giờ cập nhật nó. Chọn Cho phép để cập nhật nó từ đây. Dù chọn gì, pipeline của riêng bạn vẫn có thể tiếp tục cập nhật nó.",
+    "source": "28c5bff3be2d"
+  },
+  "app.update.mode_label": {
+    "text": "Cập nhật từ CashPilot",
+    "source": "c161e26b8dc3"
+  },
+  "app.update.mode_locked": {
+    "text": "Bị khóa trên máy chủ: worker của nó đặt CASHPILOT_UPGRADE_MODE, nên CashPilot chỉ thông báo bản phát hành mới ở đây. Pipeline của riêng bạn sẽ cập nhật nó.",
+    "source": "1887fd386423"
+  },
+  "app.update.mode_managed": {
+    "text": "Cho phép",
+    "source": "1bb201d18835"
+  },
+  "app.update.mode_save_failed": {
+    "text": "Không thể lưu chế độ cập nhật.",
+    "source": "fd0e1874d84b"
+  },
   "app.update.newest_note": {
     "text": "Bạn đang dùng bản phát hành mới nhất đã biết. Nút này vẫn chạy lại lệnh kéo theo tài liệu.",
     "source": "012271abfe71"
@@ -7074,6 +7110,10 @@
   "err.orchestrator.update_helper_needs_your_compose": {
     "text": "Trình trợ giúp cập nhật cần thư mục compose của bạn, mà Docker Compose đã ghi là {working_dir}, và Docker socket proxy chỉ cho container bind những thư mục đã được khai báo với nó. Nếu Compose chạy bên trong một container khác cho bạn (một webhook, Portainer hoặc một công cụ triển khai khác), đường dẫn đó nằm bên trong container ấy, không phải trên máy chủ này: hãy cập nhật stack từ công cụ triển khai của bạn. Nếu không, hãy cập nhật bằng docker compose pull && docker compose up -d, hoặc thêm dòng này vào file .env cạnh file compose của bạn rồi chạy docker compose up -d một lần (dòng này cho phép container bind thư mục đó qua proxy, điều làm proxy yếu đi): {compose_dir_env}={working_dir}",
     "source": "b267d59bd20e"
+  },
+  "err.orchestrator.upgrade_locked": {
+    "text": "Máy chủ này từ chối cập nhật từ bảng điều khiển vì {env} được đặt trên worker của nó. Hãy cập nhật nó bằng pipeline của riêng bạn. Để cập nhật từ đây, hãy đặt {env}=managed (hoặc xóa nó) rồi tạo lại worker.",
+    "source": "e28db7ecf69a"
   },
   "err.orchestrator.uses_machine_s_gpu_can": {
     "text": "{slug} dùng GPU của máy này và chỉ có thể chạy một bản sao.",
@@ -9718,6 +9758,22 @@
   "fleet.version.android_skew": {
     "text": "Điện thoại này đang dùng bản phát hành CashPilot Android cũ hơn bản mới nhất đã công bố ({ref}). Hãy cài APK mới hơn từ trang phát hành trên GitHub.",
     "source": "3df5b6ba4ba6"
+  },
+  "fleet.version.available": {
+    "text": "Đã có v{version}",
+    "source": "05c3af5b9331"
+  },
+  "fleet.version.available_announce_tip": {
+    "text": "Đã có bản phát hành mới hơn. CashPilot chỉ thông báo nó cho máy chủ này. Để cập nhật từ bảng điều khiển, hãy cho phép cập nhật máy chủ này trong Cài đặt, Giới thiệu và cập nhật.",
+    "source": "525238b9f38c"
+  },
+  "fleet.version.available_locked_tip": {
+    "text": "Đã có bản phát hành mới hơn. Worker của máy chủ này đặt CASHPILOT_UPGRADE_MODE, nên pipeline của riêng bạn sẽ cập nhật nó.",
+    "source": "796a4a924d20"
+  },
+  "fleet.version.available_managed_tip": {
+    "text": "Đã có bản phát hành mới hơn. Hãy cập nhật máy chủ này trong Cài đặt, Giới thiệu và cập nhật.",
+    "source": "17ce0d04b278"
   },
   "fleet.version.latest": {
     "text": "mới nhất v{version}",

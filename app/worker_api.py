@@ -883,6 +883,7 @@ async def _send_heartbeat() -> None:
         return
     if (secure_vm := _secure_vm_info()) is not None:
         features.append("secure_vm")
+    features.append("upgrade_lock")
     payload = {
         "name": WORKER_NAME,
         "client_id": CLIENT_ID,
@@ -934,6 +935,10 @@ async def _send_heartbeat() -> None:
             # Set by the operator (app/route_gate.py): no earner runs from this
             # box's own IP, so the UI offers only routed deploys here.
             "proxied_only": route_gate.proxied_only(),
+            # CASHPILOT_UPGRADE_MODE: True when this worker refuses updates
+            # from the dashboard. The "upgrade_lock" feature tells an older
+            # worker, which sends nothing, from an unlocked one.
+            "upgrade_lock": orchestrator.upgrade_locked(),
         },
     }
     if secure_vm is not None:

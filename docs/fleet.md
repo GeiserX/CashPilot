@@ -134,7 +134,9 @@ On the main server, set `CASHPILOT_BIND_ADDR` to its LAN or Tailscale
 address ([configuration](configuration.md#compose-level)).
 `CASHPILOT_WORKER_BIND_ADDR` is this server's private or VPN address, never
 `0.0.0.0` or a public IP. To use the in-app update, also add
-`CASHPILOT_COMPOSE_DIR=$PWD`. It is opt-in because it lets containers bind the
+`CASHPILOT_COMPOSE_DIR=$PWD`, and set **Updates from CashPilot** to **Allowed**
+for this server in **Settings**, **About and updates** (every server starts in
+**Announce only**). It is opt-in because it lets containers bind the
 compose folder through the proxy, which weakens it
 ([what that costs](security-defaults.md#docker-socket-proxy)). Without it,
 update the worker with `docker compose pull && docker compose up -d`.
@@ -221,10 +223,32 @@ The **Fleet** page lists every box:
 - each worker with its system, worker version and last report, shown in red once it stops reporting;
 - its wall power draw in watts, which the [Running costs](#running-costs) block weighs against what the machine earned in the last 30 days;
 - the containers it reported or, for a phone running the [Android app](https://github.com/GeiserX/CashPilot-android), its earning apps. A box that stopped reporting keeps its last known list, greyed out;
+- the newest release on that box's own track ("v3.4.5 available") when the box runs an older one. CashPilot only announces it. Updating stays your step: in **Settings**, **About and updates** for a box set to **Allowed**, or with your own pipeline (see [Updates from the dashboard](#updates-from-the-dashboard));
 - **Check isolation** on Docker workers that support it ([what it tests](isolation-check.md)) and **Remove**;
 - **Add a box** at the bottom, with the environment variables for the next worker.
   A computer with [CashPilot Desktop](https://github.com/GeiserX/CashPilot-Desktop) joins with the same block: pick **Join my CashPilot** (on first run, or in Settings under **How this computer runs**) and paste it into **Paste from Add a box**.
   A joined Desktop shows the **Desktop** tag. You deploy services to it, and use Stop, Restart, Logs and **Stop on all servers** on its copies, as on a Docker worker, while its dashboard switch **can start and stop services on this computer** is on. The switch is on by default on a new install of Desktop 2.0, and off after an upgrade from Desktop 1.x. A Desktop takes these commands only from CashPilot 3.0 or later. CashPilot sends it only the key it gave that Desktop when it joined, never the shared key. The Desktop runs the image its own catalog pins, one copy per service, and refuses to delete data that cannot be recovered. Before a deploy, CashPilot asks the Desktop which container the deploy would replace. If a container holds the service's name, even one that no CashPilot made, CashPilot asks you before it replaces it, and the Desktop replaces only the container you approved. A Desktop without this check gets no deploy, and CashPilot asks you to update it to 2.0.0 or newer. When it sends no address to take commands at, it shows **Desktop, reports only**: with the switch off, on Windows before you allow it through Windows Firewall on its dashboard, or with no private network or Tailscale address. It reports what runs there, its buttons on the dashboard are off and say why, and you add services in its own app. A deploy asks it for one copy only; copies you add on that computer stay there. A deploy through a proxy is refused for a Desktop: add that copy in CashPilot Desktop on that computer. The update card lists Docker workers only. You update a Desktop by hand from its [releases page](https://github.com/GeiserX/CashPilot-Desktop/releases). A deploy that names no worker still goes to the one Docker worker.
+
+### Updates from the dashboard
+
+Each Docker worker has an update mode, set in **Settings**, **About and
+updates** with **Updates from CashPilot**:
+
+- **Announce only** (the default): the Fleet page and the card show the newest
+  release, and CashPilot never asks this worker to update.
+- **Allowed**: the card offers the update for this worker. It runs
+  `docker compose pull` and `docker compose up -d` from a helper container, for
+  the CashPilot services of the worker's own compose project. It applies the
+  compose file as it is on disk and never edits it. With the shipped files,
+  that is the newest patch of the series they pin.
+
+If your own pipeline (GitOps) updates a server, lock it on the server: set
+`CASHPILOT_UPGRADE_MODE=announce` in the `.env` next to its compose file and
+recreate the worker. That worker then refuses every update the dashboard asks
+for, whatever its mode says, and the card shows it as locked. Any value other
+than `announce`, `managed` or empty locks it too. The lock needs a worker that
+knows it, from the release after 3.4.0 on. An older worker ignores the
+variable.
 
 ![The Boxes table on the Fleet page: three Linux boxes reporting, one offline box with its last known containers greyed out, and an Android phone listing its earning apps](images/screenshots/fleet-phone.png)
 
@@ -339,6 +363,7 @@ Notifications fire **only the first time** a particular failure appears: a colle
 | `CASHPILOT_WORKER_URL` | No | *(auto-detected)* | URL the UI uses to reach this worker. Set explicitly for remote/cross-host workers -- auto-detection can report an unreachable address. The UI sends no command to a plain `http://` URL on a public host; see [Plain HTTP only on your own network](#plain-http-only-on-your-own-network) |
 | `CASHPILOT_PORT` | No | `8081` | Port the worker **advertises** to the UI. It does *not* change the listen port, which is fixed by the image's `CMD`; see the [configuration reference](configuration.md) |
 | `CASHPILOT_ALLOWED_VOLUME_ROOTS` | No | *(none)* | Colon-separated host directories this worker may bind-mount despite sitting under a blocked system root -- see [Volume mounts](#volume-mounts) |
+| `CASHPILOT_UPGRADE_MODE` | No | *(unset)* | `announce` makes this worker refuse every update the dashboard asks for. Unset, empty or `managed` leaves it to the server's mode in **Settings**, **About and updates**. Any other value also locks. See [Updates from the dashboard](#updates-from-the-dashboard) |
 | `CASHPILOT_PIDS_LIMIT` | No | `512` | Max processes a deployed service container may create. Raise only if a service legitimately needs more. An unparseable or non-positive value falls back to the default |
 | `CASHPILOT_WORKER_NETWORK` | No | *(detected)* | `residential` or `hosting`. Overrides the hardware-based guess -- see [Egress IP and per-IP limits](#egress-ip-and-per-ip-limits) |
 | `CASHPILOT_EGRESS_DETECT` | No | on | Set to `off` to stop this worker looking up its own public IP. The fleet then reports its exit as undetermined |

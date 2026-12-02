@@ -782,6 +782,13 @@ CASHPILOT_WORKER_NAME=server-name</code>
         const refLabel = isAndroid ? t('fleet.version.latest', { version: refVersion }) : t('fleet.version.ui', { version: refVersion });
         const why = esc(isAndroid ? t('fleet.version.android_skew', { ref }) : t('fleet.version.worker_skew', { ref }));
         version = `<span class="num${w.version_skew ? ' text-warn' : ''}"${w.version_skew ? ` title="${why}"` : ''}>v${esc(sysInfo.version)}${w.version_skew ? ` ≠ ${refLabel}` : ''}</span>`;
+        if (w.update_available && w.latest_version) {
+          // The newest release on this worker's own track. Shown, never acted on:
+          // updating is the owner's step (Settings, or their own pipeline).
+          const latest = esc(String(w.latest_version).replace(/^v/i, ''));
+          const tip = isAndroid ? '' : esc(w.upgrade_lock ? t('fleet.version.available_locked_tip') : w.upgrade_mode === 'managed' ? t('fleet.version.available_managed_tip') : t('fleet.version.available_announce_tip'));
+          version += `<div class="cell-sub"${tip ? ` title="${tip}"` : ''}>${esc(t('fleet.version.available', { version: latest }))}</div>`;
+        }
       } else {
         version = `<span class="muted" title="${t('fleet.version.unknown_tip')}">${t('fleet.version.unknown')}</span>`;
       }

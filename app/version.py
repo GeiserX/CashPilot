@@ -61,13 +61,22 @@ def series(value: str | None) -> str | None:
     """
     # removeprefix, not lstrip: lstrip("v") strips EVERY leading v, so the
     # malformed tag vv1.36.0 would read as a valid release.
-    text = (value or "").strip().removeprefix("v")
+    if not isinstance(value, str):
+        return None  # a worker's heartbeat is JSON: its version can be a number or a list
+    text = value.strip().removeprefix("v")
     if not is_release(text):
         return None
     parts = text.split(".")
-    if len(parts) < 2 or not all(p.isdigit() for p in parts[:2]):
+    if len(parts) < 2 or not all(_digits(p) for p in parts[:2]):
         return None
     return f"{parts[0]}.{parts[1]}"
+
+
+def _digits(part: str) -> bool:
+    """ASCII digits only: str.isdigit() also takes "²" and "٣", which int() then
+    refuses or reads as another number, so a worker reporting 3.4.² broke the
+    fleet list."""
+    return part.isascii() and part.isdigit()
 
 
 def release_tuple(value: str | None) -> tuple[int, ...] | None:
@@ -78,11 +87,13 @@ def release_tuple(value: str | None) -> tuple[int, ...] | None:
     against a non-release is how an update check invents an update.
     """
     # At most ONE leading v — see series().
-    text = (value or "").strip().removeprefix("v")
+    if not isinstance(value, str):
+        return None
+    text = value.strip().removeprefix("v")
     if not is_release(text):
         return None
     parts = text.split(".")
-    if not parts or not all(p.isdigit() for p in parts):
+    if not parts or not all(_digits(p) for p in parts):
         return None
     return tuple(int(p) for p in parts)
 
