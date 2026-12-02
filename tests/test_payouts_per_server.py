@@ -292,7 +292,7 @@ class TestForgettingIsTheWayOut:
         alerts.rows["bitping"] = "runs nowhere"
         main._missing_bell["bitping"] = {"kind": "missing", "platform": "bitping", "error": "x"}
         main._collector_alerts.append(main._missing_bell["bitping"])
-        forget = AsyncMock(return_value=True)
+        forget = AsyncMock(return_value=None)
         p = alerts.patches([], [])
         with (
             _as("writer"),
@@ -312,7 +312,7 @@ class TestForgettingIsTheWayOut:
         assert alerts.rows == {} and main._missing_bell == {} and main._collector_alerts == []
 
     def test_it_refuses_while_a_box_still_runs_it(self, client):
-        forget = AsyncMock(return_value=True)
+        forget = AsyncMock(return_value=None)
         with (
             _as("owner"),
             patch.object(
@@ -328,7 +328,7 @@ class TestForgettingIsTheWayOut:
         forget.assert_not_awaited()
 
     def test_one_box_forgets_only_that_box(self, client):
-        remove = AsyncMock(return_value=True)
+        remove = AsyncMock(return_value=None)
         p = _Alerts().patches([], [])
         with (
             _as("writer"),
@@ -720,7 +720,7 @@ class TestTheAlertAcrossARestart:
 @pytest.mark.usefixtures("_clean_main")
 class TestForgetReviewFixes:
     def test_refused_while_the_box_holding_the_record_cannot_read_docker(self, client):
-        forget = AsyncMock(return_value=True)
+        forget = AsyncMock(return_value=None)
         with (
             _as("writer"),
             patch.object(
@@ -755,7 +755,7 @@ class TestForgetReviewFixes:
                 "list_workers",
                 AsyncMock(return_value=[_docker(1, "charlie", []), _docker(2, "bravo", [], docker=False)]),
             ),
-            patch.object(main.database, "forget_deployment_if_unchanged", AsyncMock(return_value=True)),
+            patch.object(main.database, "forget_deployment_if_unchanged", AsyncMock(return_value=None)),
             patch.object(main.database, "get_deployment", AsyncMock(return_value=None)),
         ):
             assert client.delete("/api/deployments/bitping").status_code == 200
@@ -778,7 +778,7 @@ class TestForgetReviewFixes:
                 "list_workers",
                 AsyncMock(return_value=[_docker(1, "charlie", []), _docker(3, "blind", [], docker=False)]),
             ),
-            patch.object(main.database, "forget_deployment_if_unchanged", AsyncMock(return_value=True)),
+            patch.object(main.database, "forget_deployment_if_unchanged", AsyncMock(return_value=None)),
             patch.object(main.database, "get_deployment", AsyncMock(return_value=None)),
         ):
             resp = client.delete("/api/deployments/earnapp?worker_id=1")

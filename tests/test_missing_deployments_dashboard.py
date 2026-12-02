@@ -361,7 +361,7 @@ def test_forget_rechecks_inventory_after_the_dashboard_showed_missing(extra, sco
 
 
 def _try_forget(worker, deployment, specs, scope):
-    forget = AsyncMock(return_value=True)
+    forget = AsyncMock(return_value=None)
     with (
         patch.object(main, "_require_writer"),
         patch.object(main, "_now_utc", return_value=NOW),
@@ -408,7 +408,9 @@ def test_forget_refuses_if_a_redeploy_is_newer_than_the_last_report(scope):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("interruption", ["redeploy", "pending_proxy_removal", "heartbeat", "none"])
+@pytest.mark.parametrize(
+    "interruption", ["redeploy", "pending_proxy_removal", "routed_copy", "ordinary_copy", "heartbeat", "none"]
+)
 async def test_forget_preserves_records_when_deployment_changes_after_the_read(tmp_path, monkeypatch, interruption):
     db = main.database
     monkeypatch.setattr(db, "DB_DIR", tmp_path)
@@ -429,9 +431,10 @@ async def test_forget_preserves_records_when_deployment_changes_after_the_read(t
         await conn.execute("UPDATE workers SET last_heartbeat = ?", (worker["last_heartbeat"],))
         await conn.commit()
 
+        if interruption in {"pending_proxy_removal", "routed_copy", "ordinary_copy"}:
+            await db.save_proxied_copy(3 if interruption == "routed_copy" else 4, wid, "honeygain")
         if interruption == "pending_proxy_removal":
-            await db.save_proxied_copy(3, wid, "honeygain")
-            await db.set_proxied_copy_removing(3, wid, "honeygain", True)
+            await db.set_proxied_copy_removing(4, wid, "honeygain", True)
 
         list_workers = db.list_workers
 
@@ -446,7 +449,7 @@ async def test_forget_preserves_records_when_deployment_changes_after_the_read(t
             return workers
 
         monkeypatch.setattr(db, "list_workers", workers_after_placement_read)
-        if interruption == "none":
+        if interruption in {"none", "ordinary_copy"}:
             assert await main.api_forget_deployment(MagicMock(), "honeygain", worker_id=wid) == {"status": "forgotten"}
             assert await db.get_deployment("honeygain") is None
             assert await db.list_deployment_placements() == []
@@ -455,6 +458,10 @@ async def test_forget_preserves_records_when_deployment_changes_after_the_read(t
             await main.api_forget_deployment(MagicMock(), "honeygain", worker_id=wid)
 
         assert exc.value.status_code == 409
+        if interruption == "routed_copy":
+            assert exc.value.detail == "Remove the copies running through this proxy first"
+        if interruption == "pending_proxy_removal":
+            assert exc.value.detail.startswith("The worker has not confirmed yet.")
         assert (await db.get_deployment("honeygain"))["container_id"] == (
             "replacement-id" if interruption == "redeploy" else "old-id"
         )
@@ -463,3 +470,21 @@ async def test_forget_preserves_records_when_deployment_changes_after_the_read(t
         ]
     finally:
         await db.close_shared()
+
+
+def test_forget_preserves_a_parked_routed_copy_in_an_offline_workers_last_report():
+    slug = "honeygain"
+    deployment = {"slug": slug, "status": "running", "deployed_at": OLD}
+    specs = [{"slug": slug, "worker_id": 1, "deployed_at": OLD}]
+    worker = _worker(
+        1,
+        "alpha",
+        status="offline",
+        last_heartbeat="2026-12-01 12:00:00",
+        extra_info={"proxied": [{"slug": slug, "proxy_id": 3, "status": "exited", "routed_move": True}]},
+    )
+
+    result, forget = _try_forget(worker, deployment, specs, "worker")
+
+    assert isinstance(result, HTTPException) and result.status_code == 409
+    forget.assert_not_awaited()
