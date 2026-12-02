@@ -1811,11 +1811,11 @@ noderr.description:
   text: "Noderr Micronodes to poziom wejściowy Noderr Protocol na Base. Zamień zapasowy telefon z Androidem, komputer z Windows, Maca lub Linuxa albo przeglądarkę w mikrowęzeł. Mikrowęzeł może udostępniać sieci część twojego łącza internetowego i zarabiać NODR. Udostępnianie jest wyłączone, dopóki go nie włączysz. Witryny odwiedzane przez inne osoby za jego pośrednictwem widzą twój adres IP.\n"
   source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Jeden węzeł na urządzenie, każdy z własnym nieprzenoszalnym Utility NFT; uruchamianie kilku urządzeń jest dozwolone i zalecane. Nie opublikowano limitu na IP. Nie ma konta w zwykłym sensie: tożsamością jest portfel generowany przez aplikację przy pierwszym uruchomieniu."
-  source: "a5eb4c84d09b"
+  text: "Jeden węzeł na urządzenie, każdy z własnym Utility NFT; uruchamianie kilku urządzeń jest dozwolone i zalecane. Nie opublikowano limitu na IP. Nie ma konta w zwykłym sensie: tożsamością jest portfel generowany przez aplikację przy pierwszym uruchomieniu."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "Dostawca mówi: \"Klucze portfela pozostają na twoim urządzeniu i nigdy nie są wysyłane do sieci\". Adresy portfeli i wyniki TrustFingerprint są publicznie dostępne on-chain. Projekt Noderr tworzy wynik na podstawie czasu działania, wskaźnika powodzenia i wysokości stawki; dokumentacja mówi, że wyniki on-chain są wciąż wartościami początkowymi. Jeśli nie wyłączysz opcji \"Wysyłaj anonimowe liczniki konfiguracji\", aplikacja wysyła losowy identyfikator instalacji, platformę, wersję aplikacji i informacje o tym, które kroki konfiguracji powiodły się."
-  source: "6776a7e48ae0"
+  text: "Dostawca mówi: \"Klucze portfela pozostają na twoim urządzeniu i nigdy nie są wysyłane do sieci\". Adresy portfeli i wyniki TrustFingerprint są publicznie dostępne on-chain. Projekt Noderr tworzy wynik na podstawie czasu działania, wskaźnika powodzenia i wysokości stawki; dokumentacja mówi, że wyniki on-chain są wciąż wartościami początkowymi. Jeśli nie wyłączysz opcji \"Send anonymous setup counts\", aplikacja wysyła losowy identyfikator instalacji, platformę i wersję aplikacji. Zgłasza też zgodę na udostępnianie, jeśli ją udzielisz, oraz to, czy pierwsza rejestracja węzła powiedzie się, czy nie."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "Na Androidzie udostępniane łącze to mobilny abonament operatora: dokumentacja samego dostawcy ostrzega, że udostępnianie może być niedozwolone w zasadach dopuszczalnego użytkowania niektórych operatorów, a udostępniany ruch zużywa limit pakietu. W przypadku klientów desktopowych i przeglądarkowych dostawca nic nie mówi o regulaminach dostawców internetu."
   source: "9b1b4ea7d939"
@@ -1832,8 +1832,8 @@ noderr.payment.frequency:
   text: "Partiami"
   source: "12beff868e58"
 noderr.payout.notes:
-  text: "Aplikacja przy pierwszym uruchomieniu tworzy portfel węzła i wybija do niego darmowy, nieprzenoszalny (soulbound) Utility NFT. Zrób kopię zapasową portfela z aplikacji: utrata urządzenia oznacza utratę tożsamości węzła. W fazie beta nagrody są na Base Sepolia (testnet)."
-  source: "f12d6a765740"
+  text: "Utwórz lub zaimportuj portfel węzła w sposób dozwolony przez twojego klienta. Noderr automatycznie odbiera darmowy Utility NFT. Zachowaj kopię zapasową umożliwiającą odzyskanie portfela. Nagrody trafiają do portfela węzła na Base Sepolia."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
   text: "Nagrody to NODR z testnetu bez wartości rynkowej. Opublikowany limit to 0.1 NODR na godzinę i 2.4 NODR dziennie na portfel, wypłacane partiami."
   source: "2a77b9773f4f"
@@ -1850,8 +1850,8 @@ noderr.rating.cons.4.text:
   text: "CashPilot nie uruchamia Noderr: korzystasz z własnej aplikacji lub rozszerzenia dostawcy, więc CashPilot nie może ich za Ciebie wdrożyć ani zaktualizować. Ich regulaminu nie sprawdzono pod kątem kontenerów."
   source: "77c0f8f36c93"
 noderr.rating.cons.5.text:
-  text: "Nagrody są wypłacane tylko w NODR, tokenie kryptograficznym wysyłanym do portfela węzła na Base w cotygodniowych partiach."
-  source: "11780ba385b1"
+  text: "Nagrody są wypłacane tylko w testnet NODR i wysyłane bezpośrednio do portfela węzła na Base Sepolia partiami."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Bez konta: aplikacja generuje portfel przy pierwszym uruchomieniu."
   source: "bf85f2f80b20"

@@ -1811,11 +1811,11 @@ noderr.description:
   text: "Noderr Micronodes est le niveau d'entrée du Noderr Protocol sur Base. Transformez un téléphone Android inutilisé, votre PC Windows, Mac ou ordinateur Linux, ou votre navigateur en micronode. Un micronode peut partager une partie de votre connexion internet avec le réseau et gagner des NODR. Le partage est désactivé tant que vous ne l'activez pas. Les sites que d'autres personnes visitent par son intermédiaire voient votre adresse IP.\n"
   source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Un nœud par appareil, chacun avec son propre Utility NFT soulbound ; faire tourner plusieurs appareils est autorisé et encouragé. Aucune limite par IP n'est publiée. Il n'y a pas de compte au sens habituel : l'identité est un portefeuille que l'app génère au premier lancement."
-  source: "a5eb4c84d09b"
+  text: "Un nœud par appareil, chacun avec son propre Utility NFT ; faire tourner plusieurs appareils est autorisé et encouragé. Aucune limite par IP n'est publiée. Il n'y a pas de compte au sens habituel : l'identité est un portefeuille que l'app génère au premier lancement."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "Le fournisseur indique : \"Les clés de votre portefeuille restent sur votre appareil et ne sont jamais envoyées au réseau.\" Les adresses des portefeuilles et les scores TrustFingerprint sont publics on-chain. La conception de Noderr calcule le score à partir de la disponibilité, du taux de réussite et du stake ; sa documentation précise que les scores on-chain sont encore des valeurs initiales. Sauf si vous désactivez \"Envoyer les compteurs de configuration anonymes\", l'app envoie un identifiant d'installation aléatoire, la plateforme, la version de l'app et les étapes de configuration qui ont fonctionné."
-  source: "6776a7e48ae0"
+  text: "Le fournisseur indique : \"Les clés de votre portefeuille restent sur votre appareil et ne sont jamais envoyées au réseau.\" Les adresses des portefeuilles et les scores TrustFingerprint sont publics on-chain. La conception de Noderr calcule le score à partir de la disponibilité, du taux de réussite et du stake ; sa documentation précise que les scores on-chain sont encore des valeurs initiales. Sauf si vous désactivez \"Send anonymous setup counts\", l'app envoie un identifiant d'installation aléatoire, la plateforme et la version de l'app. Elle signale aussi le consentement au partage si vous l'accordez et si la première inscription du nœud réussit ou échoue."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "Sur Android, la connexion partagée est un forfait mobile d'opérateur : la documentation du fournisseur prévient elle-même que le partage peut ne pas être autorisé par les politiques d'utilisation acceptable de certains opérateurs, et le trafic partagé consomme le forfait. Pour les clients de bureau et de navigateur, le fournisseur ne dit rien des conditions des FAI."
   source: "9b1b4ea7d939"
@@ -1832,8 +1832,8 @@ noderr.payment.frequency:
   text: "Par lots"
   source: "12beff868e58"
 noderr.payout.notes:
-  text: "L'app crée le portefeuille du nœud au premier lancement et y frappe un Utility NFT soulbound gratuit. Sauvegardez le portefeuille depuis l'app : perdre l'appareil fait perdre l'identité du nœud. Les récompenses sont sur Base Sepolia (testnet) pendant la bêta."
-  source: "f12d6a765740"
+  text: "Créez ou importez le portefeuille du nœud selon ce que permet votre client. Noderr réclame automatiquement l'Utility NFT gratuit. Conservez une sauvegarde restaurable. Les récompenses sont envoyées au portefeuille du nœud sur Base Sepolia."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
   text: "Les récompenses sont des NODR de testnet sans valeur marchande. Le plafond publié est de 0.1 NODR par heure et 2.4 NODR par jour et par portefeuille, payés par lots."
   source: "2a77b9773f4f"
@@ -1850,8 +1850,8 @@ noderr.rating.cons.4.text:
   text: "CashPilot ne fait pas tourner Noderr : vous utilisez l'app ou l'extension du fournisseur, donc CashPilot ne peut ni la déployer ni la mettre à jour pour vous. Ses conditions n'ont pas été vérifiées pour les conteneurs."
   source: "77c0f8f36c93"
 noderr.rating.cons.5.text:
-  text: "Les récompenses sont payées uniquement en NODR, un jeton crypto, envoyé au portefeuille du nœud sur Base par lots hebdomadaires."
-  source: "11780ba385b1"
+  text: "Les récompenses sont payées uniquement en testnet NODR, envoyé directement au portefeuille du nœud sur Base Sepolia par lots."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Pas de compte : l'app génère un portefeuille au premier lancement."
   source: "bf85f2f80b20"

@@ -1811,11 +1811,11 @@ noderr.description:
   text: "Noderr Micronodes là hạng đầu vào của Noderr Protocol trên Base. Biến điện thoại Android không dùng đến, PC Windows, Mac hoặc máy tính Linux, hoặc trình duyệt của bạn thành một micronode. Micronode có thể chia sẻ một phần kết nối internet của bạn với mạng và kiếm NODR. Chia sẻ luôn tắt trừ khi bạn bật. Các trang mà người khác truy cập qua nó sẽ thấy địa chỉ IP của bạn.\n"
   source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Mỗi thiết bị một nút, mỗi nút có Utility NFT soulbound riêng; chạy nhiều thiết bị được cho phép và khuyến khích. Không có giới hạn theo IP nào được công bố. Không có tài khoản theo nghĩa thông thường: danh tính là một ví do ứng dụng tạo ở lần khởi chạy đầu tiên."
-  source: "a5eb4c84d09b"
+  text: "Mỗi thiết bị một nút, mỗi nút có Utility NFT riêng; chạy nhiều thiết bị được cho phép và khuyến khích. Không có giới hạn theo IP nào được công bố. Không có tài khoản theo nghĩa thông thường: danh tính là một ví do ứng dụng tạo ở lần khởi chạy đầu tiên."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "Nhà cung cấp nói: \"Khóa ví của bạn vẫn ở trên thiết bị và không bao giờ được gửi đến mạng.\" Địa chỉ ví và điểm TrustFingerprint được công khai on-chain. Thiết kế của Noderr tạo điểm từ thời lượng trực tuyến, tỷ lệ thành công và stake; tài liệu của Noderr cho biết điểm on-chain vẫn là giá trị khởi đầu. Trừ khi bạn tắt \"Gửi số lượng thiết lập ẩn danh\", ứng dụng sẽ gửi ID cài đặt ngẫu nhiên, nền tảng, phiên bản ứng dụng và những bước thiết lập đã thành công."
-  source: "6776a7e48ae0"
+  text: "Nhà cung cấp nói: \"Khóa ví của bạn vẫn ở trên thiết bị và không bao giờ được gửi đến mạng.\" Địa chỉ ví và điểm TrustFingerprint được công khai on-chain. Thiết kế của Noderr tạo điểm từ thời lượng trực tuyến, tỷ lệ thành công và stake; tài liệu của Noderr cho biết điểm on-chain vẫn là giá trị khởi đầu. Trừ khi bạn tắt \"Send anonymous setup counts\", ứng dụng sẽ gửi ID cài đặt ngẫu nhiên, nền tảng và phiên bản ứng dụng. Ứng dụng cũng báo cáo sự đồng ý chia sẻ nếu bạn cấp và việc đăng ký nút đầu tiên thành công hay thất bại."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "Trên Android, kết nối được chia sẻ là gói di động của nhà mạng: chính tài liệu của nhà cung cấp cảnh báo việc chia sẻ có thể không được phép theo chính sách sử dụng của một số nhà mạng, và lưu lượng chia sẻ dùng vào dung lượng của gói. Với client desktop và trình duyệt, nhà cung cấp không nói gì về điều khoản của ISP."
   source: "9b1b4ea7d939"
@@ -1832,8 +1832,8 @@ noderr.payment.frequency:
   text: "Theo lô"
   source: "12beff868e58"
 noderr.payout.notes:
-  text: "Ứng dụng tạo ví của nút ở lần khởi chạy đầu tiên và mint miễn phí một Utility NFT soulbound vào ví đó. Hãy sao lưu ví từ ứng dụng: mất thiết bị là mất danh tính của nút. Phần thưởng ở trên Base Sepolia (testnet) trong giai đoạn beta."
-  source: "f12d6a765740"
+  text: "Tạo hoặc nhập ví của nút theo khả năng client của bạn cho phép. Noderr tự động nhận Utility NFT miễn phí. Giữ bản sao lưu có thể khôi phục. Phần thưởng được chuyển đến ví của nút trên Base Sepolia."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
   text: "Phần thưởng là NODR testnet không có giá trị thị trường. Hạn mức được công bố là 0.1 NODR mỗi giờ và 2.4 NODR mỗi ngày cho mỗi ví, được trả theo lô."
   source: "2a77b9773f4f"
@@ -1850,8 +1850,8 @@ noderr.rating.cons.4.text:
   text: "CashPilot không chạy Noderr: bạn dùng ứng dụng hoặc tiện ích riêng của nhà cung cấp, nên CashPilot không thể triển khai hay cập nhật nó cho bạn. Điều khoản của nó chưa được kiểm tra đối với container."
   source: "77c0f8f36c93"
 noderr.rating.cons.5.text:
-  text: "Phần thưởng chỉ được trả bằng NODR, một token tiền mã hóa được gửi đến ví của nút trên Base theo lô hằng tuần."
-  source: "11780ba385b1"
+  text: "Phần thưởng chỉ được trả bằng testnet NODR, được gửi trực tiếp đến ví của nút trên Base Sepolia theo lô."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Không cần tài khoản: ứng dụng tạo một ví ở lần khởi chạy đầu tiên."
   source: "bf85f2f80b20"

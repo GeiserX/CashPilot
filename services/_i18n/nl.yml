@@ -1811,11 +1811,11 @@ noderr.description:
   text: "Noderr Micronodes is het instapniveau van het Noderr Protocol op Base. Maak van een reserve-Android-telefoon, je Windows-pc, Mac of Linux-computer, of je browser een micronode. Een micronode kan een deel van je internetverbinding met het netwerk delen en NODR verdienen. Delen staat uit tenzij je het inschakelt. Sites die anderen er via bezoeken, zien jouw IP-adres.\n"
   source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Eén node per apparaat, elk met een eigen soulbound Utility NFT; meerdere apparaten draaien is toegestaan en wordt aangemoedigd. Er is geen limiet per IP-adres gepubliceerd. Er is geen account in de gebruikelijke zin: de identiteit is een wallet die de app bij de eerste start aanmaakt."
-  source: "a5eb4c84d09b"
+  text: "Eén node per apparaat, elk met een eigen Utility NFT; meerdere apparaten draaien is toegestaan en wordt aangemoedigd. Er is geen limiet per IP-adres gepubliceerd. Er is geen account in de gebruikelijke zin: de identiteit is een wallet die de app bij de eerste start aanmaakt."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "De aanbieder zegt: \"Je walletsleutels blijven op je apparaat en worden nooit naar het netwerk gestuurd.\" Walletadressen en TrustFingerprint-scores zijn openbaar on-chain. Het ontwerp van Noderr stelt de score samen uit uptime, slagingspercentage en stake; volgens de documentatie zijn de on-chain scores nog startwaarden. Tenzij je \"Anonieme configuratietellers verzenden\" uitschakelt, stuurt de app een willekeurige installatie-ID, het platform, de app-versie en welke configuratiestappen zijn geslaagd."
-  source: "6776a7e48ae0"
+  text: "De aanbieder zegt: \"Je walletsleutels blijven op je apparaat en worden nooit naar het netwerk gestuurd.\" Walletadressen en TrustFingerprint-scores zijn openbaar on-chain. Het ontwerp van Noderr stelt de score samen uit uptime, slagingspercentage en stake; volgens de documentatie zijn de on-chain scores nog startwaarden. Tenzij je \"Send anonymous setup counts\" uitschakelt, stuurt de app een willekeurige installatie-ID, het platform en de app-versie. De app meldt ook je toestemming voor delen als je die geeft en of de eerste noderegistratie slaagt of mislukt."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "Op Android is de gedeelde verbinding een mobiel abonnement van een provider: de eigen documentatie van de aanbieder waarschuwt dat delen onder het beleid voor redelijk gebruik van sommige providers mogelijk niet is toegestaan, en gedeeld verkeer gaat van de bundel af. Voor de desktop- en browserclients zegt de aanbieder niets over de voorwaarden van internetproviders."
   source: "9b1b4ea7d939"
@@ -1832,8 +1832,8 @@ noderr.payment.frequency:
   text: "In batches"
   source: "12beff868e58"
 noderr.payout.notes:
-  text: "De app maakt de nodewallet aan bij de eerste start en mint er een gratis soulbound Utility NFT naartoe. Maak vanuit de app een back-up van de wallet: als je het apparaat kwijtraakt, raak je de identiteit van de node kwijt. Tijdens de bèta staan beloningen op Base Sepolia (testnet)."
-  source: "f12d6a765740"
+  text: "Maak of importeer de nodewallet zoals je client dat toestaat. Noderr claimt de gratis Utility NFT automatisch. Bewaar een herstelbare back-up. Beloningen gaan naar de nodewallet op Base Sepolia."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
   text: "Beloningen zijn testnet-NODR zonder marktwaarde. Het gepubliceerde maximum is 0.1 NODR per uur en 2.4 NODR per dag per wallet, uitbetaald in batches."
   source: "2a77b9773f4f"
@@ -1850,8 +1850,8 @@ noderr.rating.cons.4.text:
   text: "CashPilot draait Noderr niet: je gebruikt de eigen app of extensie van de aanbieder, dus CashPilot kan die niet voor je uitrollen of bijwerken. De voorwaarden zijn niet gecontroleerd op containers."
   source: "77c0f8f36c93"
 noderr.rating.cons.5.text:
-  text: "Beloningen worden alleen in NODR uitbetaald, een cryptotoken die in wekelijkse batches naar de nodewallet op Base wordt gestuurd."
-  source: "11780ba385b1"
+  text: "Beloningen worden alleen in testnet NODR uitbetaald en in batches rechtstreeks naar de nodewallet op Base Sepolia gestuurd."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Geen account: de app maakt bij de eerste start een wallet aan."
   source: "bf85f2f80b20"

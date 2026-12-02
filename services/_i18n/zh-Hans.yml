@@ -1811,11 +1811,11 @@ noderr.description:
   text: "Noderr Micronodes 是 Base 上 Noderr Protocol 的入门层级。把闲置的 Android 手机、你的 Windows 电脑、Mac 或 Linux 电脑，或者浏览器变成 micronode。micronode 可以与网络共享你的部分互联网连接并赚取 NODR。除非你主动开启，否则共享处于关闭状态。他人通过它访问的网站会看到你的 IP 地址。\n"
   source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "每台设备一个节点，每个节点有自己的灵魂绑定 Utility NFT；允许并鼓励运行多台设备。没有公布每个 IP 的上限。没有通常意义上的账户：身份是应用在首次启动时生成的一个钱包。"
-  source: "a5eb4c84d09b"
+  text: "每台设备一个节点，每个节点有自己的 Utility NFT；允许并鼓励运行多台设备。没有公布每个 IP 的上限。没有通常意义上的账户：身份是应用在首次启动时生成的一个钱包。"
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "提供商表示：“你的钱包密钥保留在你的设备上，绝不会发送到网络。”钱包地址和 TrustFingerprint 分数会在链上公开。Noderr 的设计根据在线时间、成功率和质押构建分数；其文档称链上分数仍是初始值。除非你关闭“发送匿名设置计数”，否则应用会发送随机安装 ID、平台、应用版本以及哪些设置步骤成功。"
-  source: "6776a7e48ae0"
+  text: "提供商表示：“你的钱包密钥保留在你的设备上，绝不会发送到网络。”钱包地址和 TrustFingerprint 分数会在链上公开。Noderr 的设计根据在线时间、成功率和质押构建分数；其文档称链上分数仍是初始值。除非你关闭“Send anonymous setup counts”，否则应用会发送随机安装 ID、平台和应用版本。它还会在你授予共享同意时报告该同意，以及首次节点注册成功还是失败。"
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "在 Android 上，共享的连接是运营商的移动套餐：提供商自己的文档警告说，一些运营商的可接受使用政策可能不允许共享，而且共享流量会消耗套餐额度。对于桌面和浏览器客户端，提供商没有提及网络运营商条款。"
   source: "9b1b4ea7d939"
@@ -1832,8 +1832,8 @@ noderr.payment.frequency:
   text: "分批支付"
   source: "12beff868e58"
 noderr.payout.notes:
-  text: "应用在首次启动时创建节点钱包，并向其免费铸造一个灵魂绑定（soulbound）的 Utility NFT。请在应用中备份钱包：丢失设备就会丢失节点身份。测试版期间奖励在 Base Sepolia（测试网）上。"
-  source: "f12d6a765740"
+  text: "按客户端允许的方式创建或导入节点钱包。Noderr 会自动领取免费的 Utility NFT。保留可恢复的备份。奖励会进入 Base Sepolia 上的节点钱包。"
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
   text: "奖励是没有市场价值的测试网 NODR。公布的上限为每小时 0.1 NODR、每个钱包每天 2.4 NODR，分批支付。"
   source: "2a77b9773f4f"
@@ -1850,8 +1850,8 @@ noderr.rating.cons.4.text:
   text: "CashPilot 不运行 Noderr：你需要使用提供商自己的应用或扩展，因此 CashPilot 无法替你部署或更新它。尚未核查其条款是否允许在容器中运行。"
   source: "77c0f8f36c93"
 noderr.rating.cons.5.text:
-  text: "奖励仅以加密代币 NODR 支付，按周分批发送到 Base 上的节点钱包。"
-  source: "11780ba385b1"
+  text: "奖励仅以 testnet NODR 支付，分批直接发送到 Base Sepolia 上的节点钱包。"
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "无需账户：应用在首次启动时生成一个钱包。"
   source: "bf85f2f80b20"

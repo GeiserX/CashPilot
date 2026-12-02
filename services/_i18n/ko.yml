@@ -1811,11 +1811,11 @@ noderr.description:
   text: "Noderr Micronodes는 Base의 Noderr Protocol 입문 등급입니다. 여분의 Android 스마트폰, Windows PC, Mac이나 Linux 컴퓨터 또는 브라우저를 마이크로노드로 만들 수 있습니다. 마이크로노드는 인터넷 연결의 일부를 네트워크와 공유하고 NODR을 얻을 수 있습니다. 직접 켜지 않는 한 공유는 꺼져 있습니다. 이를 통해 다른 사람이 방문하는 사이트에는 사용자의 IP 주소가 표시됩니다.\n"
   source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "기기당 노드 하나이며, 각 노드에 고유한 소울바운드 Utility NFT가 있습니다. 여러 기기를 실행하는 것은 허용되며 권장됩니다. IP당 제한은 공개되어 있지 않습니다. 일반적인 의미의 계정은 없습니다: 신원은 앱이 첫 실행 시 생성하는 지갑입니다."
-  source: "a5eb4c84d09b"
+  text: "기기당 노드 하나이며, 각 노드에 고유한 Utility NFT가 있습니다. 여러 기기를 실행하는 것은 허용되며 권장됩니다. IP당 제한은 공개되어 있지 않습니다. 일반적인 의미의 계정은 없습니다: 신원은 앱이 첫 실행 시 생성하는 지갑입니다."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "제공업체는 \"지갑 키는 기기에 남아 있으며 네트워크로 전송되지 않습니다\"라고 말합니다. 지갑 주소와 TrustFingerprint 점수는 온체인에 공개됩니다. Noderr의 설계는 가동 시간, 성공률 및 스테이크로 점수를 구성하며, 문서에는 온체인 점수가 아직 시작 값이라고 나와 있습니다. \"익명 설정 횟수 전송\"를 끄지 않으면 앱은 무작위 설치 ID, 플랫폼, 앱 버전 및 성공한 설정 단계를 전송합니다."
-  source: "6776a7e48ae0"
+  text: "제공업체는 \"지갑 키는 기기에 남아 있으며 네트워크로 전송되지 않습니다\"라고 말합니다. 지갑 주소와 TrustFingerprint 점수는 온체인에 공개됩니다. Noderr의 설계는 가동 시간, 성공률 및 스테이크로 점수를 구성하며, 문서에는 온체인 점수가 아직 시작 값이라고 나와 있습니다. \"Send anonymous setup counts\"를 끄지 않으면 앱은 무작위 설치 ID, 플랫폼 및 앱 버전을 전송합니다. 또한 공유에 동의하면 그 동의 여부와 첫 노드 등록의 성공 또는 실패 여부도 보고합니다."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "Android에서 공유되는 연결은 통신사 모바일 요금제입니다: 제공업체의 문서는 일부 통신사의 이용 정책상 공유가 허용되지 않을 수 있다고 경고하며, 공유된 트래픽은 요금제 데이터에서 차감됩니다. 데스크톱 및 브라우저 클라이언트에 대해서는 제공업체가 ISP 약관에 대해 아무것도 말하지 않습니다."
   source: "9b1b4ea7d939"
@@ -1832,8 +1832,8 @@ noderr.payment.frequency:
   text: "배치 지급"
   source: "12beff868e58"
 noderr.payout.notes:
-  text: "앱은 첫 실행 시 노드 지갑을 만들고 무료 소울바운드 Utility NFT를 그 지갑에 발행합니다. 앱에서 지갑을 백업하십시오: 기기를 잃어버리면 노드 신원도 잃습니다. 베타 기간에 보상은 Base Sepolia(테스트넷)에 있습니다."
-  source: "f12d6a765740"
+  text: "사용하는 클라이언트에서 허용하는 방식으로 노드 지갑을 만들거나 가져오세요. Noderr는 Utility NFT를 자동으로 청구하며 비용은 들지 않습니다. 복구 가능한 백업을 보관하세요. 보상은 Base Sepolia의 노드 지갑으로 전송됩니다."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
   text: "보상은 시장 가치가 없는 테스트넷 NODR입니다. 공개된 상한은 시간당 0.1 NODR, 지갑당 하루 2.4 NODR이며 배치로 지급됩니다."
   source: "2a77b9773f4f"
@@ -1850,8 +1850,8 @@ noderr.rating.cons.4.text:
   text: "CashPilot은 Noderr를 실행하지 않습니다. 제공업체의 자체 앱이나 확장 프로그램을 사용하므로 CashPilot이 대신 배포하거나 업데이트할 수 없습니다. 컨테이너 사용에 관한 약관은 확인하지 않았습니다."
   source: "77c0f8f36c93"
 noderr.rating.cons.5.text:
-  text: "보상은 암호화폐 토큰인 NODR로만 지급되며, Base의 노드 지갑으로 주간 배치로 전송됩니다."
-  source: "11780ba385b1"
+  text: "보상은 testnet NODR로만 지급되며, Base Sepolia의 노드 지갑으로 배치를 통해 직접 전송됩니다."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "계정이 없습니다. 앱이 첫 실행 시 지갑을 생성합니다."
   source: "bf85f2f80b20"

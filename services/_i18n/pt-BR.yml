@@ -1811,11 +1811,11 @@ noderr.description:
   text: "O Noderr Micronodes é o nível de entrada do Noderr Protocol na Base. Transforme um celular Android sobrando, seu PC Windows, Mac ou computador Linux, ou seu navegador em um micronode. Um micronode pode compartilhar parte da sua conexão de internet com a rede e ganhar NODR. O compartilhamento fica desativado até você ativá-lo. Os sites que outras pessoas visitam por meio dele veem seu endereço IP.\n"
   source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Um nó por dispositivo, cada um com o seu próprio Utility NFT soulbound; rodar vários dispositivos é permitido e incentivado. Nenhum limite por IP é publicado. Não há conta no sentido habitual: a identidade é uma carteira que o app gera na primeira execução."
-  source: "a5eb4c84d09b"
+  text: "Um nó por dispositivo, cada um com o seu próprio Utility NFT; rodar vários dispositivos é permitido e incentivado. Nenhum limite por IP é publicado. Não há conta no sentido habitual: a identidade é uma carteira que o app gera na primeira execução."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "O provedor afirma: \"As chaves da sua carteira permanecem no seu dispositivo e nunca são enviadas à rede.\" Endereços de carteiras e pontuações TrustFingerprint são públicos on-chain. O design do Noderr forma a pontuação com o tempo online, a taxa de sucesso e o stake; a documentação informa que as pontuações on-chain ainda são valores iniciais. A menos que você desative \"Enviar contagens anônimas de configuração\", o app envia um ID de instalação aleatório, a plataforma, a versão do app e quais etapas da configuração funcionaram."
-  source: "6776a7e48ae0"
+  text: "O provedor afirma: \"As chaves da sua carteira permanecem no seu dispositivo e nunca são enviadas à rede.\" Endereços de carteiras e pontuações TrustFingerprint são públicos on-chain. O design do Noderr forma a pontuação com o tempo online, a taxa de sucesso e o stake; a documentação informa que as pontuações on-chain ainda são valores iniciais. A menos que você desative \"Send anonymous setup counts\", o app envia um ID de instalação aleatório, a plataforma e a versão do app. Ele também informa o consentimento de compartilhamento, se você o conceder, e se o primeiro registro do nó é concluído ou falha."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "No Android, a conexão compartilhada é um plano móvel de operadora: a própria documentação do provedor avisa que o compartilhamento pode não ser permitido pelas políticas de uso aceitável de algumas operadoras, e o tráfego compartilhado consome a franquia do plano. Para os clientes de desktop e navegador, o provedor não diz nada sobre os termos dos provedores de internet."
   source: "9b1b4ea7d939"
@@ -1832,8 +1832,8 @@ noderr.payment.frequency:
   text: "Em lotes"
   source: "12beff868e58"
 noderr.payout.notes:
-  text: "O app cria a carteira do nó na primeira execução e emite para ela um Utility NFT soulbound gratuito. Faça backup da carteira pelo app: perder o dispositivo significa perder a identidade do nó. As recompensas ficam na Base Sepolia (testnet) durante o beta."
-  source: "f12d6a765740"
+  text: "Crie ou importe a carteira do nó conforme permitido pelo seu cliente. O Noderr resgata o Utility NFT gratuito automaticamente. Mantenha um backup recuperável. As recompensas vão para a carteira do nó na Base Sepolia."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
   text: "As recompensas são NODR de testnet sem valor de mercado. O limite publicado é de 0.1 NODR por hora e 2.4 NODR por dia por carteira, pagos em lotes."
   source: "2a77b9773f4f"
@@ -1850,8 +1850,8 @@ noderr.rating.cons.4.text:
   text: "O CashPilot não roda o Noderr: você usa o app ou a extensão do próprio provedor, então o CashPilot não pode implantá-los nem atualizá-los para você. Os termos dele não foram verificados quanto ao uso em contêineres."
   source: "77c0f8f36c93"
 noderr.rating.cons.5.text:
-  text: "As recompensas são pagas somente em NODR, um criptotoken enviado à carteira do nó na Base em lotes semanais."
-  source: "11780ba385b1"
+  text: "As recompensas são pagas somente em testnet NODR, enviados diretamente à carteira do nó na Base Sepolia em lotes."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Sem conta: o app gera uma carteira na primeira execução."
   source: "bf85f2f80b20"

@@ -1811,11 +1811,11 @@ noderr.description:
   text: "Noderr Micronodes es el nivel de entrada de Noderr Protocol en Base. Convierte un móvil Android que no uses, tu PC con Windows, Mac o equipo Linux, o tu navegador en un micronodo. Un micronodo puede compartir parte de tu conexión a internet con la red y ganar NODR. La compartición está desactivada salvo que la actives. Los sitios que otras personas visiten a través de él verán tu dirección IP.\n"
   source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Un nodo por dispositivo, cada uno con su propio Utility NFT soulbound; se permite y se fomenta usar varios dispositivos. No se publica ningún límite por IP. No hay una cuenta en el sentido habitual: la identidad es una billetera que la app genera en el primer arranque."
-  source: "a5eb4c84d09b"
+  text: "Un nodo por dispositivo, cada uno con su propio Utility NFT; se permite y se fomenta usar varios dispositivos. No se publica ningún límite por IP. No hay una cuenta en el sentido habitual: la identidad es una billetera que la app genera en el primer arranque."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "El proveedor dice: \"Las claves de tu billetera permanecen en tu dispositivo y nunca se envían a la red\". Las direcciones de las billeteras y las puntuaciones TrustFingerprint son públicas on-chain. El diseño de Noderr calcula la puntuación a partir del tiempo en línea, la tasa de éxito y el stake; su documentación dice que las puntuaciones on-chain todavía son valores iniciales. Salvo que desactives \"Enviar recuentos anónimos de configuración\", la app envía un identificador de instalación aleatorio, la plataforma, la versión de la app y qué pasos de configuración funcionaron."
-  source: "6776a7e48ae0"
+  text: "El proveedor dice: \"Las claves de tu billetera permanecen en tu dispositivo y nunca se envían a la red\". Las direcciones de las billeteras y las puntuaciones TrustFingerprint son públicas on-chain. El diseño de Noderr calcula la puntuación a partir del tiempo en línea, la tasa de éxito y el stake; su documentación dice que las puntuaciones on-chain todavía son valores iniciales. Salvo que desactives \"Send anonymous setup counts\", la app envía un identificador de instalación aleatorio, la plataforma y la versión de la app. También informa del consentimiento para compartir si lo concedes y de si el primer registro del nodo se completa o falla."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "En Android, la conexión compartida es una tarifa móvil de un operador: la propia documentación del proveedor advierte de que compartirla puede no estar permitido por las políticas de uso aceptable de algunos operadores, y el tráfico compartido consume los datos de la tarifa. Para los clientes de escritorio y de navegador, el proveedor no dice nada sobre las condiciones del ISP."
   source: "9b1b4ea7d939"
@@ -1832,8 +1832,8 @@ noderr.payment.frequency:
   text: "Por lotes"
   source: "12beff868e58"
 noderr.payout.notes:
-  text: "La app crea la billetera del nodo en el primer arranque y le acuña un Utility NFT soulbound gratuito. Haz una copia de seguridad de la billetera desde la app: si pierdes el dispositivo, pierdes la identidad del nodo. Durante la beta, las recompensas están en Base Sepolia (testnet)."
-  source: "f12d6a765740"
+  text: "Crea o importa la billetera del nodo según lo permita tu cliente. Noderr reclama automáticamente el Utility NFT gratuito. Guarda una copia de seguridad que puedas recuperar. Las recompensas van a la billetera del nodo en Base Sepolia."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
   text: "Las recompensas son NODR de testnet sin valor de mercado. El límite publicado es de 0.1 NODR por hora y 2.4 NODR al día por billetera, pagados por lotes."
   source: "2a77b9773f4f"
@@ -1850,8 +1850,8 @@ noderr.rating.cons.4.text:
   text: "CashPilot no ejecuta Noderr: usas la app o la extensión del propio proveedor, así que CashPilot no puede desplegarla ni actualizarla por ti. No se revisaron sus condiciones respecto a los contenedores."
   source: "77c0f8f36c93"
 noderr.rating.cons.5.text:
-  text: "Las recompensas se pagan solo en NODR, un criptotoken, que se envía a la billetera del nodo en Base en lotes semanales."
-  source: "11780ba385b1"
+  text: "Las recompensas se pagan solo en testnet NODR y se envían directamente a la billetera del nodo en Base Sepolia por lotes."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Sin cuenta: la app genera una billetera en el primer arranque."
   source: "bf85f2f80b20"

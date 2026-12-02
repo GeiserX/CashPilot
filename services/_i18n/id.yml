@@ -1811,11 +1811,11 @@ noderr.description:
   text: "Noderr Micronodes adalah tingkat awal Noderr Protocol di Base. Ubah ponsel Android cadangan, PC Windows, Mac atau komputer Linux, atau browser Anda menjadi micronode. Micronode dapat membagikan sebagian koneksi internet Anda ke jaringan dan menghasilkan NODR. Berbagi dinonaktifkan kecuali Anda mengaktifkannya. Situs yang dikunjungi orang lain melaluinya akan melihat alamat IP Anda.\n"
   source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Satu node per perangkat, masing-masing dengan Utility NFT soulbound sendiri; menjalankan beberapa perangkat diizinkan dan dianjurkan. Tidak ada batas per IP yang dipublikasikan. Tidak ada akun dalam arti biasa: identitasnya adalah dompet yang dibuat aplikasi saat pertama kali dijalankan."
-  source: "a5eb4c84d09b"
+  text: "Satu node per perangkat, masing-masing dengan Utility NFT sendiri; menjalankan beberapa perangkat diizinkan dan dianjurkan. Tidak ada batas per IP yang dipublikasikan. Tidak ada akun dalam arti biasa: identitasnya adalah dompet yang dibuat aplikasi saat pertama kali dijalankan."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "Penyedia menyatakan: \"Kunci dompet Anda tetap berada di perangkat dan tidak pernah dikirim ke jaringan.\" Alamat dompet dan skor TrustFingerprint bersifat publik on-chain. Desain Noderr membentuk skor dari waktu aktif, tingkat keberhasilan, dan stake; dokumentasinya menyebutkan bahwa skor on-chain masih berupa nilai awal. Kecuali Anda menonaktifkan \"Kirim jumlah penyiapan anonim\", aplikasi mengirim ID instalasi acak, platform, versi aplikasi, dan langkah penyiapan yang berhasil."
-  source: "6776a7e48ae0"
+  text: "Penyedia menyatakan: \"Kunci dompet Anda tetap berada di perangkat dan tidak pernah dikirim ke jaringan.\" Alamat dompet dan skor TrustFingerprint bersifat publik on-chain. Desain Noderr membentuk skor dari waktu aktif, tingkat keberhasilan, dan stake; dokumentasinya menyebutkan bahwa skor on-chain masih berupa nilai awal. Kecuali Anda menonaktifkan \"Send anonymous setup counts\", aplikasi mengirim ID instalasi acak, platform, dan versi aplikasi. Aplikasi juga melaporkan persetujuan berbagi jika Anda memberikannya serta apakah pendaftaran node pertama berhasil atau gagal."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "Di Android, koneksi yang dibagikan adalah paket seluler operator: dokumen penyedia sendiri memperingatkan bahwa berbagi mungkin tidak diizinkan oleh kebijakan penggunaan wajar sebagian operator, dan lalu lintas yang dibagikan memakai kuota paket. Untuk klien desktop dan browser, penyedia tidak menyebut apa pun tentang ketentuan ISP."
   source: "9b1b4ea7d939"
@@ -1832,8 +1832,8 @@ noderr.payment.frequency:
   text: "Dalam batch"
   source: "12beff868e58"
 noderr.payout.notes:
-  text: "Aplikasi membuat dompet node saat pertama kali dijalankan dan mencetak Utility NFT soulbound gratis ke dompet itu. Cadangkan dompet dari aplikasi: kehilangan perangkat berarti kehilangan identitas node. Selama beta, reward berada di Base Sepolia (testnet)."
-  source: "f12d6a765740"
+  text: "Buat atau impor dompet node sesuai yang diizinkan klien Anda. Noderr mengklaim Utility NFT gratis secara otomatis. Simpan cadangan yang dapat dipulihkan. Reward dikirim ke dompet node di Base Sepolia."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
   text: "Reward berupa NODR testnet tanpa nilai pasar. Batas yang dipublikasikan adalah 0.1 NODR per jam dan 2.4 NODR per hari per dompet, dibayarkan dalam batch."
   source: "2a77b9773f4f"
@@ -1850,8 +1850,8 @@ noderr.rating.cons.4.text:
   text: "CashPilot tidak menjalankan Noderr: Anda menggunakan aplikasi atau ekstensi milik penyedia sendiri, jadi CashPilot tidak dapat menerapkan atau memperbaruinya untuk Anda. Ketentuannya belum diperiksa terkait kontainer."
   source: "77c0f8f36c93"
 noderr.rating.cons.5.text:
-  text: "Reward hanya dibayarkan dalam NODR, token kripto yang dikirim ke dompet node di Base dalam batch mingguan."
-  source: "11780ba385b1"
+  text: "Reward hanya dibayarkan dalam testnet NODR, yang dikirim langsung ke dompet node di Base Sepolia dalam batch."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Tanpa akun: aplikasi membuat dompet saat pertama kali dijalankan."
   source: "bf85f2f80b20"

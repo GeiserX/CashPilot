@@ -1811,11 +1811,11 @@ noderr.description:
   text: "Noderr Micronodes, Base üzerindeki Noderr Protocol'ün giriş seviyesidir. Yedek bir Android telefonu, Windows PC'nizi, Mac'inizi veya Linux bilgisayarınızı ya da tarayıcınızı bir micronode'a dönüştürün. Bir micronode, internet bağlantınızın bir bölümünü ağla paylaşarak NODR kazanabilir. Siz açmadıkça paylaşım kapalıdır. Başkalarının onun üzerinden ziyaret ettiği siteler IP adresinizi görür.\n"
   source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Cihaz başına bir düğüm, her birinin kendi devredilemez (soulbound) Utility NFT'si vardır; birden fazla cihaz çalıştırmaya izin verilir ve teşvik edilir. Yayımlanmış bir IP başına sınır yoktur. Alışılmış anlamda bir hesap yoktur: kimlik, uygulamanın ilk açılışta oluşturduğu bir cüzdandır."
-  source: "a5eb4c84d09b"
+  text: "Cihaz başına bir düğüm, her birinin kendi Utility NFT'si vardır; birden fazla cihaz çalıştırmaya izin verilir ve teşvik edilir. Yayımlanmış bir IP başına sınır yoktur. Alışılmış anlamda bir hesap yoktur: kimlik, uygulamanın ilk açılışta oluşturduğu bir cüzdandır."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "Sağlayıcı şunu söylüyor: \"Cüzdan anahtarlarınız cihazınızda kalır ve asla ağa gönderilmez.\" Cüzdan adresleri ve TrustFingerprint puanları zincir üzerinde herkese açıktır. Noderr'ın tasarımı puanı çalışma süresi, başarı oranı ve stake'ten oluşturur; belgeleri zincir üzerindeki puanların hâlâ başlangıç değerleri olduğunu söyler. \"Anonim kurulum sayımlarını gönder\" seçeneğini kapatmadığınız sürece uygulama rastgele bir kurulum kimliği, platform, uygulama sürümü ve hangi kurulum adımlarının başarılı olduğu bilgisini gönderir."
-  source: "6776a7e48ae0"
+  text: "Sağlayıcı şunu söylüyor: \"Cüzdan anahtarlarınız cihazınızda kalır ve asla ağa gönderilmez.\" Cüzdan adresleri ve TrustFingerprint puanları zincir üzerinde herkese açıktır. Noderr'ın tasarımı puanı çalışma süresi, başarı oranı ve stake'ten oluşturur; belgeleri zincir üzerindeki puanların hâlâ başlangıç değerleri olduğunu söyler. \"Send anonymous setup counts\" seçeneğini kapatmadığınız sürece uygulama rastgele bir kurulum kimliği, platform ve uygulama sürümü gönderir. Ayrıca paylaşım onayını verirseniz bunu ve ilk düğüm kaydının başarılı veya başarısız olduğunu bildirir."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "Android'de paylaşılan bağlantı bir mobil operatör paketidir: sağlayıcının kendi belgeleri, bazı operatörlerin kabul edilebilir kullanım politikalarına göre paylaşıma izin verilmeyebileceği konusunda uyarır ve paylaşılan trafik paketin kotasından düşer. Masaüstü ve tarayıcı istemcileri için sağlayıcı İSS koşulları hakkında hiçbir şey söylemez."
   source: "9b1b4ea7d939"
@@ -1832,8 +1832,8 @@ noderr.payment.frequency:
   text: "Partiler hâlinde"
   source: "12beff868e58"
 noderr.payout.notes:
-  text: "Uygulama ilk açılışta düğüm cüzdanını oluşturur ve ona ücretsiz, devredilemez (soulbound) bir Utility NFT basar. Cüzdanı uygulamadan yedekleyin: cihazı kaybetmek düğüm kimliğini de kaybetmek demektir. Beta süresince ödüller Base Sepolia (testnet) üzerindedir."
-  source: "f12d6a765740"
+  text: "İstemcinizin izin verdiği şekilde düğüm cüzdanını oluşturun veya içe aktarın. Noderr, ücretsiz Utility NFT'yi otomatik olarak talep eder. Kurtarılabilir bir yedek saklayın. Ödüller, Base Sepolia'daki düğüm cüzdanına gider."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
   text: "Ödüller, piyasa değeri olmayan testnet NODR'dır. Yayımlanan üst sınır saatte 0.1 NODR ve cüzdan başına günde 2.4 NODR'dır; partiler hâlinde ödenir."
   source: "2a77b9773f4f"
@@ -1850,8 +1850,8 @@ noderr.rating.cons.4.text:
   text: "CashPilot, Noderr'ı çalıştırmaz: sağlayıcının kendi uygulamasını veya eklentisini kullanırsınız, bu yüzden CashPilot onu sizin için dağıtamaz veya güncelleyemez. Kullanım koşulları konteyner kullanımı açısından incelenmedi."
   source: "77c0f8f36c93"
 noderr.rating.cons.5.text:
-  text: "Ödüller yalnızca NODR ile ödenir; bu kripto token, Base'deki düğüm cüzdanına haftalık partiler hâlinde gönderilir."
-  source: "11780ba385b1"
+  text: "Ödüller yalnızca testnet NODR ile ödenir ve partiler hâlinde doğrudan Base Sepolia'daki düğüm cüzdanına gönderilir."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Hesap yok: uygulama ilk açılışta bir cüzdan oluşturur."
   source: "bf85f2f80b20"
