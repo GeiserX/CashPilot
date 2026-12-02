@@ -9133,3 +9133,49 @@ class TestCodeRabbitRoundSixteenFollowups:
         old.rename(backup)
         proxy_tunnel._drop_empty_shared(orchestrator._get_client(), old)
         assert (old.id in docker.by_id) is pending
+
+    def test_a_stale_staged_replacement_carries_the_recorded_address_when_the_final_name_is_free(self, docker):
+        # The final tunnel is gone; a stale staged tunnel an older worker made
+        # holds m1 and the box's recorded address. A Start with settings, the
+        # address unknown this time, must carry it: an empty one turns off the
+        # gate's own-address check.
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        staged = TestReplacementReadiness._staged_tunnel(docker, old, final)
+        staged.attrs["Created"] = "2020-01-01T00:00:00Z"
+        _made_by_an_older_worker(staged)
+        staged.files["own_ip"] = "203.0.113.9"
+        _place_in_staged(docker.named("cashpilot-m1-p3"), staged)
+        old.remove(force=True)
+        proxy_tunnel.start("m1", 3, _socks(), None)
+        new = docker.named(final)
+        assert new.id != staged.id and new.files["own_ip"] == "203.0.113.9"
+
+    def test_recovery_removes_a_dead_clone_that_holds_the_name_and_restores_the_original(self, docker):
+        # The clone's checked start failed and Docker left it dead under the
+        # copy's name, the original aside. The copy is not held: recovery must
+        # not try to start a dead container, but put the original back.
+        _deploy("honeygain")
+        original = docker.named("cashpilot-honeygain-p3")
+        tunnel_id = proxy_tunnel._tunnel_id_of(original)
+        original.stop()
+        original.attrs["Created"] = "2020-01-01T00:00:00Z"
+        original.rename("cashpilot-honeygain-p3" + proxy_tunnel.MOVING_SUFFIX)
+        clone = docker.create(
+            name="cashpilot-honeygain-p3",
+            image=IMAGE,
+            labels=dict(original.labels),
+            network_mode=f"container:{tunnel_id}",
+        )
+        clone.attrs["Created"] = "2020-01-01T00:00:00Z"
+        clone.status = "dead"
+        proxy_tunnel._record_pair(
+            proxy_tunnel.MOVE_MARKER, "cashpilot-honeygain-p3", original.id, clone.id, phase="renamed"
+        )
+        proxy_tunnel.recover_moves(0)
+        assert docker.named("cashpilot-honeygain-p3").id == original.id
+        assert clone.id not in docker.by_id
+        assert not [
+            k for k in proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) if k.startswith("cashpilot-honeygain")
+        ]
