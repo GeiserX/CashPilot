@@ -11463,6 +11463,10 @@
     "text": "Um contêiner chamado {name}, que o CashPilot não criou, ocupa o nome de que o novo túnel precisa.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "Recuperação ignorada porque um contêiner neste túnel não corresponde ao ID salvo do worker, ou o worker ainda não tem um ID salvo para ele.",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} foi iniciado, mas a inicialização pode não sobreviver a uma queda de energia. {error}. Inicie-o novamente quando o disco estiver saudável.",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "Autoteste no host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Fonte",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Incidentes notáveis",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "cripto",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "Fonte",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "Incidentes notáveis",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "Usar link direto",

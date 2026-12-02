@@ -23,6 +23,10 @@ ROOT = Path(__file__).resolve().parent.parent
 SPANISH = {
     "reason.spec.image": "ejecuta {image}, no la imagen que fija el catálogo",
     "reason.tunnel.busy": "Otro cambio de este proxy está en marcha en este worker.",
+    "reason.tunnel.recovery_skipped_target_changed": (
+        "Se omitió la recuperación porque un contenedor de este túnel no coincide con el ID guardado del worker, "
+        "o el worker aún no tiene un ID guardado para él."
+    ),
     "reason.identity.mismatch": "su identidad es {current}, no {expected}",
 }
 
@@ -189,6 +193,42 @@ class TestTheUIReadsIt:
 
         contextvars.Context().run(run)
         assert "Otro cambio de este proxy está en marcha en este worker." in alerts.rows["cashpilot-tunnel-p3-next@1"]
+
+    def test_a_recovery_skipped_reason_reads_in_the_owners_language(self, spanish):
+        i18n.set_background("es")
+        alerts = _Alerts([_copy("earnfm")])
+        entry = {
+            **_entry("earnfm", status="exited", tunnel="exited"),
+            "recovery_skipped": (
+                "Recovery skipped because a container in this tunnel does not match the worker's saved ID, "
+                "or the worker has no saved ID for it yet."
+            ),
+            "recovery_skipped_wire": {"code": "reason.tunnel.recovery_skipped_target_changed", "params": {}},
+        }
+
+        def run():
+            _past_grace(alerts, [_worker([entry])])
+
+        contextvars.Context().run(run)
+        msg = alerts.rows["cashpilot-earnfm-p3@1"]
+        assert "Se omitió la recuperación porque un contenedor de este túnel" in msg
+        assert "Recovery skipped because" not in msg
+        assert "saved ID" not in msg
+
+    def test_a_recovery_skipped_reason_without_wire_keeps_english_fallback(self, spanish):
+        i18n.set_background("es")
+        alerts = _Alerts([_copy("earnfm")])
+        english = "Recovery skipped because a container in this tunnel does not match the worker's saved ID."
+        entry = {
+            **_entry("earnfm", status="exited", tunnel="exited"),
+            "recovery_skipped": english,
+        }
+
+        def run():
+            _past_grace(alerts, [_worker([entry])])
+
+        contextvars.Context().run(run)
+        assert english.rstrip(".") in alerts.rows["cashpilot-earnfm-p3@1"]
 
 
 @pytest.mark.parametrize("fn", ["get_status", "get_status_light"])

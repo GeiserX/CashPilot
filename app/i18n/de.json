@@ -11463,6 +11463,10 @@
     "text": "Ein Container namens {name}, den CashPilot nicht erstellt hat, belegt den Namen, den der neue Tunnel braucht.",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "Wiederherstellung übersprungen, weil ein Container in diesem Tunnel nicht mit der gespeicherten ID des Workers übereinstimmt oder der Worker noch keine gespeicherte ID dafür hat.",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "{name} wurde gestartet, aber der Start übersteht möglicherweise keinen Stromausfall. {error}. Starte ihn erneut, sobald das Laufwerk wieder gesund ist.",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "Selbsttest auf dem Host",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "Quelle",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "Bemerkenswerte Vorfälle",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "Krypto",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "Quelle",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "Bemerkenswerte Vorfälle",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "Direkten Link nutzen",

@@ -11463,6 +11463,10 @@
     "text": "คอนเทนเนอร์ชื่อ {name} ที่ CashPilot ไม่ได้สร้าง ใช้ชื่อที่ทันเนลใหม่ต้องการอยู่",
     "source": "713d0d61b762"
   },
+  "reason.tunnel.recovery_skipped_target_changed": {
+    "text": "ข้ามการกู้คืนเนื่องจากคอนเทนเนอร์ในทันเนลนี้ไม่ตรงกับ ID ที่บันทึกไว้ของ worker หรือ worker ยังไม่มี ID ที่บันทึกไว้สำหรับคอนเทนเนอร์นี้",
+    "source": "346c1510fb91"
+  },
   "reason.tunnel.start_not_durable": {
     "text": "เริ่ม {name} แล้ว แต่การเริ่มอาจไม่รอดจากไฟดับ {error} เริ่มอีกครั้งเมื่อดิสก์กลับมาปกติ",
     "source": "915ccd75883c"
@@ -11579,6 +11583,14 @@
     "text": "การทดสอบตัวเองบนโฮสต์",
     "source": "ee157fbe84f4"
   },
+  "service_detail.incident_source": {
+    "text": "แหล่งที่มา",
+    "source": "0e570ca6fabe"
+  },
+  "service_detail.incidents_title": {
+    "text": "เหตุการณ์สำคัญ",
+    "source": "962fe93a7014"
+  },
   "service_detail.payout_method.crypto": {
     "text": "คริปโต",
     "source": "da2f073e06f7"
@@ -11594,14 +11606,6 @@
   "service_detail.payout_verified_value": {
     "text": "{quarter} ({method})",
     "source": "95c62ca3ee6e"
-  },
-  "service_detail.incident_source": {
-    "text": "แหล่งที่มา",
-    "source": "0e570ca6fabe"
-  },
-  "service_detail.incidents_title": {
-    "text": "เหตุการณ์สำคัญ",
-    "source": "962fe93a7014"
   },
   "service_detail.plain_link": {
     "text": "ใช้ลิงก์ปกติ",

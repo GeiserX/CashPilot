@@ -1117,7 +1117,7 @@ async def _proxied_copy_check(workers: list[dict[str, Any]] | None = None) -> No
                 faults[_proxied_subject(earner, wid)] = {
                     **base,
                     "what": "recovery_skipped",
-                    "reason": str(reason)[:300],
+                    "reason": str(i18n.reword(reason, entry.get("recovery_skipped_wire")) or "")[:300],
                 }
                 continue
             # A copy the owner or the cap stopped: its tunnel may be down with it.
