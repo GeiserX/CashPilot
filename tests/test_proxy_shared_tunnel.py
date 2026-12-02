@@ -3741,6 +3741,26 @@ class TestARecoveredSharedCopyIsNeverRecreated:
         assert old_tunnel.status == "exited" and docker.named(NAME) is earner
         return earner, old_tunnel
 
+    def test_cap_refuses_a_retired_tunnel_that_trips_while_it_resolves_the_destination(self, docker):
+        earner, retired = self._stopped_in_retired_tunnel(docker)
+        starts = retired.starts
+        reclaim = proxy_tunnel._reclaim_retired
+
+        def reclaim_after_the_initial_trip_check(*args, **kwargs):
+            _tripped(retired)
+            return reclaim(*args, **kwargs)
+
+        with (
+            patch.object(proxy_tunnel, "_reclaim_retired", reclaim_after_the_initial_trip_check),
+            pytest.raises(proxy_tunnel.TunnelTripped),
+        ):
+            proxy_tunnel.start("honeygain", 3, _socks(), unless_tripped=True)
+
+        assert docker.named(NAME) is earner and earner.status == "exited"
+        assert retired.starts == starts and proxy_tunnel.tripped(docker, retired)
+        proxy_tunnel.start("honeygain", 3, _socks())
+        assert docker.named(NAME) is earner and earner.status == "running"
+
     def test_a_start_after_a_password_change_runs_it_on_the_new_settings_and_own_ip(self, docker):
         """The retired tunnel takes the settings the owner sent and the box's current address, in place."""
         earner, old_tunnel = self._stopped_in_retired_tunnel(docker)
@@ -6510,12 +6530,12 @@ class TestIsolatedTunnel:
         real = proxy_tunnel._gate_up
         calls = []
 
-        def gate_up(client, t):
+        def gate_up(client, t, **options):
             if proxy_tunnel.is_isolated(t):  # not the trial tunnel the new settings are proved on
                 calls.append(t.files.get("proxy_auth"))
                 if len(calls) == 1:
                     raise proxy_tunnel.ProxyTunnelError("The gate could not start: no exit")
-            return real(client, t)
+            return real(client, t, **options)
 
         with (
             patch.object(proxy_tunnel, "_gate_up", gate_up),
@@ -8355,22 +8375,40 @@ class TestEmptyPromotedDestination:
             assert _gate(docker, destination) is None
 
     @pytest.mark.parametrize("part", ["inner", "gate"])
-    def test_only_the_owner_restarts_a_tripped_empty_promoted_destination(self, docker, empty_promoted, part):
+    @pytest.mark.parametrize("settings", [None, _socks()], ids=["saved", "sent"])
+    def test_only_the_owner_restarts_a_tripped_empty_promoted_destination(self, docker, empty_promoted, part, settings):
         name, original, _, destination = empty_promoted
         _tripped(destination if part == "inner" else _gate(docker, destination))
         starts = destination.starts
         _heartbeat()
-        with pytest.raises(proxy_tunnel.ProxyTunnelError):
-            proxy_tunnel.start("bitping", 3, None, None, unless_tripped=True)
+        refusal = proxy_tunnel.TunnelTripped if settings is not None else proxy_tunnel.ProxyTunnelError
+        with pytest.raises(refusal):
+            proxy_tunnel.start("bitping", 3, settings, None, unless_tripped=True)
         assert destination.starts == starts and proxy_tunnel.tripped(docker, destination)
         assert docker.named(name) is original
 
-        proxy_tunnel.start("bitping", 3, None, None)
+        proxy_tunnel.start("bitping", 3, settings, None)
 
         assert destination.starts == starts + 1 and not proxy_tunnel.tripped(docker, destination)
         clone = docker.named(name)
         assert clone is not original and clone.status == "running"
         assert proxy_tunnel._tunnel_id_of(clone) == destination.id
+
+    def test_cap_preserves_a_destination_gate_that_trips_during_restart(self, docker, empty_promoted):
+        name, original, _, destination = empty_promoted
+        gate = _gate(docker, destination)
+        gate.stop()
+        stop = gate.stop
+
+        def trip_during_stop(*args, **kwargs):
+            stop(*args, **kwargs)
+            _tripped(gate)
+
+        with patch.object(gate, "stop", trip_during_stop), pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("bitping", 3, _socks(), unless_tripped=True)
+
+        assert docker.named(name) is original and destination.status == "exited"
+        assert _gate(docker, destination) is gate and proxy_tunnel.tripped(docker, destination)
 
 
 class TestReplacementReadiness:

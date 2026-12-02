@@ -1873,6 +1873,7 @@ def _ensure_tunnel(
     move_target: _StartApproval | None = None,
     isolated: bool | None = None,
     starting: str | None = None,
+    cap_copy: str | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """The proxy's shared tunnel, running on the given settings and ready; with
     ``slug``, the routed service's own tunnel through the proxy instead (or a
@@ -1952,6 +1953,8 @@ def _ensure_tunnel(
     # before this tunnel runs again. ``starting`` is the copy the owner's Start
     # is for, which is no Start of the others either.
     tripped_before = tripped(client, current)
+    if cap_copy is not None and tripped_before:
+        raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409)
     _hold_others_if_tripped(client, current, keep or starting)
     broken = False
     # An older worker's tunnel, which Docker restarts on its own, is never used
@@ -1965,7 +1968,17 @@ def _ensure_tunnel(
         and is_isolated(current) == isolated
     ):
         try:
-            return _in_place(client, current, proxy, own_ip, files, secrets, deadline=deadline, chosen=keep or starting)
+            return _in_place(
+                client,
+                current,
+                proxy,
+                own_ip,
+                files,
+                secrets,
+                deadline=deadline,
+                chosen=keep or starting,
+                cap_copy=cap_copy,
+            )
         except _Broken as exc:
             # Not refused for a retired name in the way, as below: the tunnel is
             # down now and Docker cannot start it, so its earners run again only
@@ -2258,12 +2271,14 @@ def _in_place(
     *,
     deadline: float | None = None,
     chosen: str | None = None,
+    cap_copy: str | None = None,
 ) -> tuple[Any, dict[str, Any]]:
     """Bring ``current`` up on ``files`` without replacing the container. See _ensure_tunnel.
 
     Raises _Broken when Docker refuses the container itself (a daemon restart
     can leave one that cannot start), so the caller replaces it. ``chosen`` is
     the copy this deploy or Start is for (see _hold_others_if_tripped).
+    ``cap_copy`` identifies an automatic Start that must preserve a trip.
     """
     current.reload()
     running = current.status == "running"
@@ -2311,16 +2326,12 @@ def _in_place(
             # Files written under a running tunnel would be recorded as its
             # settings while it still runs on the old ones.
             raise ProxyTunnelError(t("err.proxy_tunnel.docker_did_not_stop_settings", name=current.name))
-        # A trip while the new settings were proven (_prove): this deploy holds
-        # the proxy's lock, so the heartbeat could not hold the copies
-        # (_hold_tripped), and the restart below would start them again.
-        if tripped(client, current):
-            _hold_others(client, current, chosen)
-    else:
-        # Exited after _ensure_tunnel looked and before the reload above: the
-        # same rule as there, or the start below would clear the trip's exit
-        # code with the other copies free to start again.
-        _hold_others_if_tripped(client, current, chosen)
+    # The tunnel may have tripped while the new settings were being proved.
+    # The heartbeat needs the same lock, so check again before restarting it.
+    if tripped(client, current):
+        if cap_copy is not None:
+            raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409)
+        _hold_others(client, current, chosen)
     # Replacing the tunnel recreates every copy in it (a new device to each
     # provider), so a Docker error gets a second try first: only a container
     # Docker refuses twice is taken for broken.
@@ -2332,7 +2343,7 @@ def _in_place(
             if not current.put_archive(SECRET_DIR, _secret_tar(written)):
                 raise _Broken(t("err.proxy_tunnel.docker_did_not_take_settings"))
             try:
-                _gate_up(client, current)
+                _gate_up(client, current, keep_trip=cap_copy is not None)
             except ProxyTunnelError as exc:
                 # Not Docker refusing the tunnel: the new settings failed in the
                 # gate, so the old ones go back, as for a tunnel with no exit.
@@ -2352,6 +2363,10 @@ def _in_place(
             raise gate_failed
         exit_info = _ready_with_gate(client, current)
     except ProxyTunnelError as exc:
+        if cap_copy is not None:
+            current.reload()
+            if tripped(client, current):
+                raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409) from None
         try:
             if previous is not None:
                 # Proven a moment ago, failed here: back to what ran before,
@@ -3612,6 +3627,7 @@ def _start(
     if tunnel is not None and not _is_shared(tunnel) and proxy is None:
         return _start_legacy(slug, earner, tunnel, name)
     if proxy is not None:
+        cap_copy = name if unless_tripped else None
         # A routed service keeps its own tunnel; anything else is a shared copy,
         # or one with an isolated tunnel of its own when it holds NET_ADMIN or NET_RAW.
         isolated = _member_needs_isolation(earner)
@@ -3648,7 +3664,15 @@ def _start(
             files, secrets = _tunnel_settings(proxy, own_ip, shared_label(proxy_id, key))
             try:
                 shared, exit_info = _in_place(
-                    client, retired, proxy, own_ip, files, secrets, deadline=_pull_deadline(), chosen=chosen
+                    client,
+                    retired,
+                    proxy,
+                    own_ip,
+                    files,
+                    secrets,
+                    deadline=_pull_deadline(),
+                    chosen=chosen,
+                    cap_copy=cap_copy,
                 )
             except _Broken as exc:
                 raise ProxyTunnelError(
@@ -3667,6 +3691,7 @@ def _start(
                 move_target=target,
                 isolated=isolated,
                 starting=chosen,
+                cap_copy=cap_copy,
             )
     else:
         if tunnel is None:
