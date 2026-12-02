@@ -10589,6 +10589,26 @@ class TestHeldCopyFollowups:
         assert NAME in proxy_tunnel.held()
         assert not self._running(docker, NAME) and not self._running(docker, "cashpilot-tunnel-p3")
 
+    def test_a_tunnel_lost_while_the_stop_is_cleared_keeps_the_original_held(self, docker):
+        # The last readiness read comes after the clear: the original goes only
+        # while the successor's tunnel is still ready, and otherwise comes back held.
+        original = self._held_alone_in_an_old_tunnel(docker)
+        real_clear = proxy_tunnel._clear_held_for_start
+
+        def tunnel_exits_meanwhile(name):
+            result = real_clear(name)
+            clone = docker.named(NAME)
+            docker.by_id[clone.attrs["HostConfig"]["NetworkMode"].split(":", 1)[1]].status = "exited"
+            return result
+
+        with (
+            patch.object(proxy_tunnel, "_clear_held_for_start", tunnel_exits_meanwhile),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="was not started"),
+        ):
+            proxy_tunnel.start("honeygain", 3, _socks(), None)
+        assert docker.named(NAME).id == original.id and original.status != "running"
+        assert NAME in proxy_tunnel.held()
+
     def test_a_worker_exit_before_the_stop_is_cleared_leaves_the_copy_held_and_stopped(self, docker):
         # The worker ends with the clone proved ready and the original aside,
         # its stop still recorded: recovery puts the original back, stopped.
