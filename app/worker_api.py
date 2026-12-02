@@ -861,9 +861,10 @@ async def _send_heartbeat() -> None:
     # None, not an empty list, when they could not be read: the UI alerts on a
     # copy this list leaves out, and "could not look" must not read as "gone".
     proxied: list[dict[str, Any]] | None = []
+    proxied_listed = False
     if docker_ok:
         try:
-            proxied = await asyncio.to_thread(proxy_tunnel.status)
+            proxied, proxied_listed = await asyncio.to_thread(proxy_tunnel.status_with_inventory)
         except Exception as exc:  # noqa: BLE001 - one missed reading, not a missed heartbeat
             logger.warning("Failed to read proxied copies for heartbeat: %s", exc)
             proxied = None
@@ -924,6 +925,8 @@ async def _send_heartbeat() -> None:
             # Kept out of "containers": they are on another exit IP and are not
             # copies of the service, so nothing that counts copies may see them.
             "proxied": proxied,
+            # A failed refresh can still supply traffic counters for the cap.
+            "proxied_listed": proxied_listed,
             # False when the routes could not be read: no entry above says
             # routed, so the list shows no routed service's copy 1, which
             # may still run (main.api_worker_heartbeat).

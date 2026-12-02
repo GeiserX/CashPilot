@@ -170,7 +170,7 @@ def test_a_refused_worker_still_reads_its_proxied_copies(worker_state):
         patch.object(worker_api.orchestrator, "docker_unreachable_for", return_value=None),
         patch.object(worker_api, "_detect_egress_ip", AsyncMock(return_value=None)),
         patch.object(worker_api.lan_fence, "set_egress_ip", return_value=False),
-        patch.object(worker_api.proxy_tunnel, "status", return_value=[]) as proxied,
+        patch.object(worker_api.proxy_tunnel, "status_with_inventory", return_value=([], True)) as proxied,
     ):
         asyncio.run(worker_api._send_heartbeat())
     proxied.assert_called_once()

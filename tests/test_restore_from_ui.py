@@ -2874,7 +2874,7 @@ class TestABoxWithOnlyAPartialRestore:
             patch.object(worker_api, "_check_fence", new_callable=AsyncMock),
             patch.object(worker_api, "_disk_usage", return_value=None),
             patch.object(worker_api, "_gpu_info", return_value={}),
-            patch.object(worker_api.proxy_tunnel, "status", return_value=[]),
+            patch.object(worker_api.proxy_tunnel, "status_with_inventory", return_value=([], True)),
             patch.object(worker_api.httpx, "AsyncClient", Client),
             patch.object(worker_api, "UI_URL", "http://ui:8080"),
         ):

@@ -4734,7 +4734,15 @@ def earner_action(earner: Any, sidecar: Any, ready: bool) -> str | None:
 
 
 def status(collect_stats: bool = True) -> list[dict[str, Any]]:
+    """One entry per proxied copy on this worker."""
+    return status_with_inventory(collect_stats)[0]
+
+
+def status_with_inventory(collect_stats: bool = True) -> tuple[list[dict[str, Any]], bool]:
     """One entry per proxied copy on this worker, for the heartbeat.
+
+    Also reports whether the inventory was complete. Older observations can
+    still supply traffic counters even if the final Docker list failed.
 
     Traffic is the tunnel's: the earner has no interface of its own, so its
     stats carry no network counters, and every byte it moves crosses the
@@ -4757,7 +4765,7 @@ def status(collect_stats: bool = True) -> list[dict[str, Any]]:
 STATUS_SWAP_WAIT = 20
 
 
-def _status(collect_stats: bool) -> list[dict[str, Any]]:
+def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
     try:
         client = orchestrator._get_client()
         found = client.containers.list(all=True, filters={"label": [f"{LABEL_MANAGED}=true", LABEL_PROXY]})
@@ -4802,12 +4810,14 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
                     }
             else:
                 _remove_quietly(container, SIDECAR_STOP_SECONDS)
-    # Recovery and deploys can change the earlier list. If Docker refuses the
-    # refresh, the heartbeat must report an unknown inventory.
+    # The earlier list still supplies traffic samples for the caps. Recovery
+    # and deploys can change it, so it cannot prove any copy absent.
+    listed = True
     try:
         found = client.containers.list(all=True, filters={"label": [f"{LABEL_MANAGED}=true", LABEL_PROXY]})
-    except Exception as exc:  # noqa: BLE001 - the heartbeat says it could not look
-        raise ProxyTunnelError(t("err.proxy_tunnel.could_not_list_proxied_copies", exc=redact(str(exc)))) from None
+    except Exception as exc:  # noqa: BLE001 - preserve available traffic samples
+        listed = False
+        logger.warning("Could not refresh the proxied-copy inventory: %s", redact(str(exc)))
     tunnels: dict[str, Any] = {}
     earners: list[Any] = []
     asides: dict[tuple[str, str], Any] = {}
@@ -4997,6 +5007,8 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
                 "exit_country": (exit_info or {}).get("country"),
             }
         )
+        if aside:
+            out[-1]["moving"] = True
         if conflict:
             out[-1]["recovery_skipped"] = conflict
             if wired := wire(conflict):
@@ -5018,7 +5030,7 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
             out[-1].update(orchestrator._identity_entry(earner, slug))
         if sidecar is None and earner is not None and (change := stuck.get(_tunnel_id_of(earner))):
             out[-1]["tunnel_change"] = dict(change)
-    return out
+    return out, listed
 
 
 def _hold_tripped(tunnel: Any, earner: Any | None, proxy_id: str) -> bool:

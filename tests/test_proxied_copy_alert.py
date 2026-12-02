@@ -381,7 +381,7 @@ class TestTheWorkerSaysWhenItCouldNotLook:
             patch("app.worker_api._check_fence", new_callable=AsyncMock),
             patch("app.worker_api._disk_usage", return_value=None),
             patch("app.worker_api._gpu_info", return_value={}),
-            patch("app.worker_api.proxy_tunnel.status", side_effect=RuntimeError("daemon down")),
+            patch("app.worker_api.proxy_tunnel.status_with_inventory", side_effect=RuntimeError("daemon down")),
             patch("app.worker_api.httpx.AsyncClient", Client),
             patch("app.worker_api.UI_URL", "http://ui:8080"),
         ):

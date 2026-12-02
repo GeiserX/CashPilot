@@ -2192,7 +2192,9 @@ class TestHeartbeatForTheAlert:
         ):
             _heartbeat()
 
-    def test_a_refused_inventory_refresh_is_reported_as_unknown(self, docker):
+    def test_a_refused_inventory_refresh_keeps_traffic_but_cannot_prove_absence(self, docker):
+        _deploy("honeygain")
+        tunnel = docker.named("cashpilot-tunnel-p3")
         refused = requests.Response()
         refused.status_code = 403
         real_list = docker.list
@@ -2208,9 +2210,14 @@ class TestHeartbeatForTheAlert:
 
         with (
             patch.object(docker, "list", side_effect=refuse_refresh),
-            pytest.raises(proxy_tunnel.ProxyTunnelError, match="list refused"),
+            patch.object(orchestrator, "_collect_stats_bulk", return_value={tunnel.id: (None, None, 13, 27)}),
         ):
-            proxy_tunnel._status(collect_stats=False)
+            entries, complete = proxy_tunnel._status(collect_stats=True)
+
+        assert not complete and inventories > 1
+        assert [(entry["slug"], entry["net_rx_bytes"], entry["net_tx_bytes"]) for entry in entries] == [
+            ("honeygain", 13, 27)
+        ]
 
 
 # ---------------------------------------------------------------------------
@@ -2952,6 +2959,7 @@ class TestAnAsideTheHeartbeatCannotSettle:
         with patch.object(orchestrator, "_identity_entry", return_value={"identity_digest": "d"}):
             (entry,) = _heartbeat()
         assert entry["name"] == "cashpilot-honeygain-p3" and entry["status"] == "exited"
+        assert entry["moving"] is True
         assert entry["container_id"] == earner.short_id and "identity_digest" not in entry
         assert earner.status == "exited"
 
