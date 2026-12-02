@@ -6580,6 +6580,33 @@ class TestIsolatedTunnel:
         assert _gate(docker, tunnel).status == "running"
         assert not proxy_tunnel.tripped(docker, tunnel)
 
+    @pytest.mark.parametrize("gate_trips", [True, False])
+    def test_owner_inner_start_retry_preserves_a_new_gate_trip(self, docker, gate_trips):
+        _deploy_isolated()
+        proxy_tunnel.stop("bitping", 3)
+        tunnel = docker.named(OWN_TUNNEL)
+        start = tunnel.start
+        first_gate = None
+
+        def refuse_first_start(*args, **kwargs):
+            nonlocal first_gate
+            if first_gate is None:
+                first_gate = _gate(docker, tunnel)
+                if gate_trips:
+                    _tripped(first_gate)
+                raise APIError("inner start rejected once")
+            return start(*args, **kwargs)
+
+        with patch.object(tunnel, "start", refuse_first_start):
+            if gate_trips:
+                with pytest.raises(proxy_tunnel.ProxyTunnelError, match="tripped its watchdog"):
+                    proxy_tunnel.start("bitping", 3, _socks())
+                assert tunnel.status == "exited"
+                assert _gate(docker, tunnel) is first_gate and proxy_tunnel.tripped(docker, tunnel)
+            else:
+                proxy_tunnel.start("bitping", 3, _socks())
+                assert tunnel.status == "running" and _gate(docker, tunnel).status == "running"
+
     @pytest.mark.parametrize("failure", ["inspect", "trip"])
     def test_cap_rollback_preserves_original_error_or_a_late_gate_trip(self, docker, failure):
         _deploy_isolated()
