@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 
 from app import main, placement
 
@@ -115,6 +116,37 @@ class TestFleetInventory:
         assert [w["name"] for w in blind] == ["bravo"]
         assert partial == []
 
+    @pytest.mark.parametrize("confirmed", [False, True])
+    def test_an_empty_docker_list_needs_confirmation(self, confirmed):
+        worker = _worker(1, "alpha")
+        if not confirmed:
+            info = json.loads(worker["system_info"])
+            del info["containers_listed"]
+            worker["system_info"] = json.dumps(info)
+
+        complete, blind, partial = placement.fleet_inventory([worker])
+
+        assert complete is confirmed
+        assert blind == []
+        assert partial == ([] if confirmed else [worker])
+
+    def test_a_routed_tunnel_with_no_earner_does_not_hide_a_missing_deployment(self):
+        tunnel = {"slug": "honeygain", "proxy_id": 3, "routed": True, "status": "missing"}
+        worker = _worker(1, "alpha", extra_info={"proxied": [tunnel]})
+        deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
+        specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
+        first_missing = {("honeygain", wid): NOW - timedelta(hours=1) for wid in (None, 1)}
+
+        found = placement.missing(deployments, specs, [worker], now=NOW, first_missing=first_missing)
+
+        assert found == {
+            "honeygain": {
+                "everywhere": True,
+                "boxes": [{"worker_id": 1, "name": "alpha"}],
+                "still_on": [],
+            }
+        }
+
     def test_partial_proxy_or_route_inventory_makes_inventory_incomplete(self):
         for extra in PARTIAL_INVENTORIES:
             complete, blind, partial = placement.fleet_inventory(
@@ -213,7 +245,7 @@ class TestDashboardMissingRows:
         assert {row["slug"] for row in _call_deployed([worker], deployments, specs)} == {"earnapp"}
 
     def test_unrelated_older_worker_does_not_override_the_recorded_workers_inventory(self):
-        worker = _worker(2, "bravo", extra_info={"containers_listed": None})
+        worker = _worker(2, "bravo", [{"name": "sample-unmanaged"}], extra_info={"containers_listed": None})
         deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
         specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
 
@@ -301,3 +333,80 @@ class TestDashboardMissingRows:
 
         rows = _call_deployed(workers, deployments, specs)
         assert [(row["slug"], row["container_status"]) for row in rows] == [("honeygain", "missing")]
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        *PARTIAL_INVENTORIES,
+        {"containers_listed": None},
+        {"proxied": [{"slug": "honeygain", "proxy_id": 3, "status": "exited", "routed_move": True}]},
+    ],
+)
+@pytest.mark.parametrize("scope", ["legacy", "fleet", "worker"])
+def test_forget_rechecks_inventory_after_the_dashboard_showed_missing(extra, scope):
+    deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
+    specs = [] if scope == "legacy" else [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
+    assert [row["container_status"] for row in _call_deployed([_worker(1, "alpha")], deployments, specs)] == ["missing"]
+
+    worker = _worker(1, "alpha", extra_info=extra)
+    if extra == {"containers_listed": None}:
+        info = json.loads(worker["system_info"])
+        del info["containers_listed"]
+        worker["system_info"] = json.dumps(info)
+    result, forget, remove = _try_forget(worker, deployments[0], specs, scope)
+
+    assert isinstance(result, HTTPException) and result.status_code == 409
+    forget.assert_not_awaited()
+    remove.assert_not_awaited()
+
+
+def _try_forget(worker, deployment, specs, scope):
+    forget = AsyncMock()
+    remove = AsyncMock()
+    with (
+        patch.object(main, "_require_writer"),
+        patch.object(main, "_now_utc", return_value=NOW),
+        patch.object(main, "_missing_deployment_check", AsyncMock()),
+        patch.object(main, "_drop_missing_alert", AsyncMock()),
+        patch.object(main.database, "list_workers", AsyncMock(return_value=[worker])),
+        patch.object(main.database, "list_deployment_placements", AsyncMock(return_value=specs)),
+        patch.object(main.database, "get_deployment", AsyncMock(return_value=deployment)),
+        patch.object(main.database, "forget_deployment", forget),
+        patch.object(main.database, "remove_deployment", remove),
+    ):
+        try:
+            result = asyncio.run(
+                main.api_forget_deployment(MagicMock(), deployment["slug"], worker_id=1 if scope == "worker" else None)
+            )
+        except HTTPException as exc:
+            result = exc
+    return result, forget, remove
+
+
+@pytest.mark.parametrize("scope", ["legacy", "fleet", "worker"])
+def test_forget_accepts_a_complete_last_report_from_before_the_worker_went_offline(scope):
+    deployment = {"slug": "honeygain", "status": "running", "deployed_at": OLD}
+    specs = [] if scope == "legacy" else [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
+    worker = _worker(1, "alpha", status="offline", last_heartbeat="2026-12-01 12:00:00")
+
+    result, forget, remove = _try_forget(worker, deployment, specs, scope)
+
+    assert result == {"status": "forgotten"}
+    if scope == "worker":
+        remove.assert_awaited_once_with("honeygain", worker_id=1)
+    else:
+        forget.assert_awaited_once_with("honeygain")
+
+
+@pytest.mark.parametrize("scope", ["legacy", "fleet", "worker"])
+def test_forget_refuses_if_a_redeploy_is_newer_than_the_last_report(scope):
+    deployed_at = "2026-12-02 11:59:30"
+    deployment = {"slug": "honeygain", "status": "running", "deployed_at": deployed_at}
+    specs = [] if scope == "legacy" else [{"slug": "honeygain", "worker_id": 1, "deployed_at": deployed_at}]
+
+    result, forget, remove = _try_forget(_worker(1, "alpha"), deployment, specs, scope)
+
+    assert isinstance(result, HTTPException) and result.status_code == 409
+    forget.assert_not_awaited()
+    remove.assert_not_awaited()

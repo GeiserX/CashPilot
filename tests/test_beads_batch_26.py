@@ -37,7 +37,7 @@ def _worker(*, online=True, docker=True, name="charlie", containers="[]"):
         "status": "online" if online else "offline",
         "containers": containers,
         "apps": "[]",
-        "system_info": json.dumps({"docker_available": docker}),
+        "system_info": json.dumps({"docker_available": docker, "containers_listed": True}),
         "last_heartbeat": "2026-08-04T12:00:00",
     }
 

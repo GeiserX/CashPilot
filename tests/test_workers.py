@@ -68,7 +68,7 @@ def _worker_row(
     # (worker_api.py builds it into system_info), so the DEFAULT row is one that
     # can see Docker. An empty {} now means "cannot read Docker", which is a
     # distinct and much rarer state — tests for it pass it explicitly.
-    system_info: str = '{"docker_available": true}',
+    system_info: str = '{"docker_available": true, "containers_listed": true}',
     last_heartbeat: str = "2026-04-04T12:00:00",
     registered_at: str = "2026-04-01T00:00:00",
     api_key_enc: str | None = None,
@@ -555,7 +555,11 @@ class TestHealthCheckVanishedService:
             system_info='{"docker_available": true, "routes_read": false}',
         )
         whole = _worker_row(
-            id=1, name="alpha", status="online", containers="[]", system_info='{"docker_available": true}'
+            id=1,
+            name="alpha",
+            status="online",
+            containers="[]",
+            system_info='{"docker_available": true, "containers_listed": true}',
         )
         deployments = [{"slug": "honeygain", "status": "running"}]
         with (

@@ -87,7 +87,15 @@ def fleet_inventory(workers: list[dict[str, Any]]) -> tuple[bool, list[dict[str,
     online = [w for w in workers if w.get("status") == "online"]
     docker_online = [w for w in online if can_see_docker(w)]
     blind = [w for w in online if is_blind(w)]
-    partial = [w for w in docker_online if heartbeat_partial(system_info(w))]
+    partial = []
+    for worker in docker_online:
+        info = system_info(worker)
+        containers = _json(worker.get("containers"), [])
+        # Older workers return an empty list on listing failure, too.
+        flag = info.get("containers_listed")
+        containers_complete = flag is True or (flag is None and isinstance(containers, list) and bool(containers))
+        if not containers_complete or heartbeat_partial(info):
+            partial.append(worker)
     return bool(docker_online) and not blind and not partial, blind, partial
 
 
@@ -122,7 +130,7 @@ def reported(workers: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     )
             continue
         for c in _json(w.get("containers"), []):
-            if isinstance(c, dict) and c.get("slug"):
+            if isinstance(c, dict) and c.get("slug") and c.get("status") != "missing":
                 out.append(
                     {
                         "slug": c["slug"],
@@ -136,6 +144,9 @@ def reported(workers: list[dict[str, Any]]) -> list[dict[str, Any]]:
         # A service routed through a proxy from its deploy runs as a proxied
         # copy only (app/route_gate.py); it runs on this worker all the same.
         for e in proxies.routed_entries(w):
+            # The tunnel may still exist after its earner has gone.
+            if e.get("status") == "missing":
+                continue
             out.append(
                 {
                     "slug": str(e.get("slug")),
@@ -240,6 +251,31 @@ def assess_missing(
     return candidates, held, where
 
 
+def fresh_routed_moves(worker: dict[str, Any], cutoff: datetime) -> set[str]:
+    """Deployments whose earner is parked while its proxy route changes."""
+    seen = _sqlite_time(worker.get("last_heartbeat"))
+    copies = system_info(worker).get("proxied")
+    if worker.get("status") != "online" or seen is None or seen < cutoff or not isinstance(copies, list):
+        return set()
+    return {e["slug"] for e in copies if isinstance(e, dict) and e.get("slug") and e.get("routed_move") is True}
+
+
+def inventory_time(worker: dict[str, Any], cutoff: datetime | None) -> datetime | None:
+    """Timestamp of an explicitly complete inventory, optionally requiring freshness."""
+    info = system_info(worker)
+    if (
+        (cutoff is not None and worker.get("status") != "online")
+        or info.get("docker_available") is not True
+        or info.get("containers_listed") is not True
+        or not isinstance(info.get("proxied"), list)
+        or info.get("proxied_listed") is not True
+        or info.get("routes_read") is not True
+    ):
+        return None
+    seen = _sqlite_time(worker.get("last_heartbeat"))
+    return seen if seen is not None and (cutoff is None or seen >= cutoff) else None
+
+
 def missing_deployments(
     deployments: list[dict[str, Any]],
     specs: list[dict[str, Any]],
@@ -259,7 +295,7 @@ def missing_deployments(
 
     docker_workers: set[Any] = set()
     inventory_times: dict[Any, datetime] = {}
-    present = {row["slug"] for row in reported(workers) if row["status"] != "missing"}
+    present = {row["slug"] for row in reported(workers)}
     cutoff = now - timedelta(seconds=STALE_WORKER_SECONDS)
     for worker in workers:
         info = system_info(worker)
@@ -267,26 +303,9 @@ def missing_deployments(
             continue
         wid = worker["id"]
         docker_workers.add(wid)
-        if worker.get("status") != "online":
-            continue
-        seen = _sqlite_time(worker.get("last_heartbeat"))
-        if seen is None or seen < cutoff:
-            continue
-        if isinstance(copies := info.get("proxied"), list):
-            # The copy's own tunnel can identify a routed deployment while
-            # the earner is aside and the route marker is changing.
-            present.update(
-                e["slug"] for e in copies if isinstance(e, dict) and e.get("slug") and e.get("routed_move") is True
-            )
-        if (
-            info.get("docker_available") is not True
-            or info.get("containers_listed") is not True
-            or not isinstance(copies, list)
-            or info.get("proxied_listed") is not True
-            or info.get("routes_read") is not True
-        ):
-            continue
-        inventory_times[wid] = seen
+        present.update(fresh_routed_moves(worker, cutoff))
+        if (confirmed := inventory_time(worker, cutoff)) is not None:
+            inventory_times[wid] = confirmed
 
     if not inventory_times:
         return set()
