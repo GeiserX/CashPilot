@@ -4634,18 +4634,21 @@ def _recover(earner: Any, sidecar: Any, slug: str, proxy_id: str, *, ready: bool
     if lock is not None and not lock.acquire(blocking=False):
         return
     try:
-        _start_when_ready(earner, sidecar, slug, ready=ready)
+        _start_when_ready(earner, sidecar, slug, ready=ready, wait=False)
     finally:
         if lock is not None:
             lock.release()
 
 
-def _start_when_ready(earner: Any, sidecar: Any, slug: str, *, ready: bool) -> None:
+def _start_when_ready(earner: Any, sidecar: Any, slug: str, *, ready: bool, wait: bool = True) -> None:
     """_recover's work, for a caller that holds the proxy's lock.
 
     ``ready`` is whether the caller saw ``sidecar`` write /run/ready. A failed
     deploy's earner is removed either way; nothing is started or restarted
     unless it is True, so the earner never enters a tunnel that could leak.
+    ``wait`` False is only for the heartbeat (_recover), which holds
+    _swap_lock; a failed redeploy's rollback (_put_old_back) still waits for
+    a start Docker did not answer before it goes on (_start_in_ready_run).
     """
     try:
         try:
@@ -4705,7 +4708,7 @@ def _start_when_ready(earner: Any, sidecar: Any, slug: str, *, ready: bool) -> N
             return
         if action not in ("start", "restart"):
             return
-        if _start_in_ready_run(earner, sidecar, slug, restart=action == "restart", wait=False):
+        if _start_in_ready_run(earner, sidecar, slug, restart=action == "restart", wait=wait):
             earner.reload()
             logger.info("Started %s inside its tunnel, which is ready", earner.name)
     except Exception as exc:  # noqa: BLE001 - the next heartbeat tries again
