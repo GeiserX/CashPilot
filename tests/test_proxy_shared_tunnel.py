@@ -9795,6 +9795,7 @@ class TestHeartbeatRecoveryFollowups:
             proxy_tunnel.status(collect_stats=False)
             waiters = settling()
             assert len(waiters) == 1 and waiters[0] is not threading.current_thread()
+            assert not waiters[0].daemon  # a clean shutdown waits for it, as for the heartbeat's own thread
             assert not proxy_tunnel._swap_lock.locked()
             # The proxy's lock stays taken until the start settles.
             assert proxy_tunnel._deploy_lock(3).locked()

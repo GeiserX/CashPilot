@@ -4666,8 +4666,10 @@ def _recover(earner: Any, sidecar: Any, slug: str, proxy_id: str, *, ready: bool
         # restarts meanwhile and a late start never joins a run nobody proved.
         logger.warning("%s; settling it in the background", pending)
         try:
+            # Not a daemon: a clean shutdown waits for it, as it waited for the
+            # heartbeat's own thread (asyncio.to_thread) when the wait ran there.
             threading.Thread(
-                target=_settle_start, args=(pending, lock), name=f"settle-{earner.name}", daemon=True
+                target=_settle_start, args=(pending, lock), name=f"settle-{earner.name}", daemon=False
             ).start()
             handed = True
         except RuntimeError:  # no thread to be had: settled here, as before
