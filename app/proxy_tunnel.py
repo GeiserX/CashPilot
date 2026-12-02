@@ -1735,16 +1735,20 @@ def _undo_clone(client: Any, clone: Any, member: Any, name: str, was_running: bo
     _put_back(client, member, name, was_running)
 
 
-def _finish_copy_move(client: Any, original: Any, clone: Any, ids: tuple[str, str, str]) -> bool:
+def _finish_copy_move(
+    client: Any, original: Any, clone: Any, ids: tuple[str, str, str], *, recovery_source_id: str = ""
+) -> bool:
     """Commit the checked start and leave the record if Docker keeps the original. Whether the original went."""
     try:
-        _remove_original(client, original, clone, move=ids)
+        _remove_original(client, original, clone, move=ids, recovery_source_id=recovery_source_id)
     except ProxyTunnelError:
         raise
     except Exception as exc:  # noqa: BLE001 - recover_moves retries the removal
         logger.warning("Could not remove %s after it moved: %s", original.name, redact(str(exc)))
         return False
-    _set_id(MOVE_MARKER, f"{_created_key(*ids)}@original-removed", False)
+    name, _, clone_id = ids
+    if _recorded_containers().get(name) == clone_id:
+        _set_id(MOVE_MARKER, f"{_created_key(*ids)}@original-removed", False)
     return True
 
 
@@ -2492,12 +2496,28 @@ def _successor_ready(
     if not replacing_tunnel:
         # And the successor itself: it may have exited while the records were written.
         replacement.reload()
-        if replacement.status != "running" or earner_action(replacement, tunnel, True):
+        if (
+            replacement.status != "running"
+            or earner_action(replacement, tunnel, True)
+            or not _gate_serves(client, tunnel)
+        ):
             raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name))
     return remaining
 
 
-def _remove_original(client: Any, original: Any, replacement: Any, *, move: tuple[str, str, str] | None = None) -> bool:
+def _check_move_source(client: Any, source_id: str, name: str) -> None:
+    if source_id and tripped(client, _get(client, source_id)):
+        raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}")
+
+
+def _remove_original(
+    client: Any,
+    original: Any,
+    replacement: Any,
+    *,
+    move: tuple[str, str, str] | None = None,
+    recovery_source_id: str = "",
+) -> bool:
     """Discard a replaced container only while its successor runs in a ready tunnel."""
     replacing_tunnel = _is_tunnel(original)
     try:
@@ -2513,6 +2533,8 @@ def _remove_original(client: Any, original: Any, replacement: Any, *, move: tupl
     if move is None:
         _remove_quietly(original, SIDECAR_STOP_SECONDS if replacing_tunnel else 2, volumes=replacing_tunnel)
     else:
+        # The source can trip while the move records are written.
+        _check_move_source(client, recovery_source_id, move[0])
         # The clone inherits the original's volumes, including its secrets.
         with contextlib.suppress(NotFound):
             original.remove(force=True, v=False)
@@ -4083,11 +4105,28 @@ def recover_moves(
 def _hold_move_for_trip(name: str, original: Any, clone: Any | None) -> None:
     # Status skips unfinished moves. Record the hold under the canonical name
     # and stop both halves, even when the original cannot be restored.
-    _hold_for_trip(name)
+    error: Exception | None = None
+    try:
+        _hold_for_trip(name)
+    except ProxyTunnelError as exc:
+        error = exc
     timeout = orchestrator._get_stop_timeout(_labels(original).get(LABEL_SERVICE, ""))
     for half in (clone, original):
-        if half is not None and half.status in _LIVE:
-            half.stop(timeout=timeout)
+        if half is None:
+            continue
+        try:
+            half.reload()
+            if half.status in _LIVE:
+                half.stop(timeout=timeout)
+        except NotFound:
+            continue
+        except Exception as exc:  # noqa: BLE001 - still attempt to stop the other half
+            if error is None:
+                error = exc
+            else:
+                logger.warning("Could not stop %s after a watchdog trip: %s", half.name, redact(str(exc)))
+    if error is not None:
+        raise error
 
 
 def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str] | None:
@@ -4165,10 +4204,16 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         holder, staged = staged, None
         _record_pair(MOVE_MARKER, *ids, phase="renamed")
         phase = "renamed"
-    # Fall through to restore the original when the clone is dead.
-    if holder is not None and aside is not None and wants_start and not _going(holder):
+    # Restore the original when the clone or its tunnel cannot be started.
+    can_finish = holder is not None and aside is not None and wants_start and not _going(holder)
+    if can_finish:
         if not _is_tunnel(destination):
             raise RecoveryConflict(t("err.proxy_tunnel.not_started_not_tunnel_proved", name=name))
+        obsolete = _replaced_before_use(destination)
+        if obsolete and _going(aside):
+            return None
+        can_finish = not obsolete
+    if can_finish:
         gate_down = (
             destination.status == "running" and is_isolated(destination) and not _gate_running(client, destination)
         )
@@ -4181,15 +4226,16 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
             _started_or_raise(
                 holder, destination, _labels(holder).get(LABEL_SERVICE, ""), restart=holder.status == "running"
             )
-        # The source watchdog runs independently of the proxy lock, including
-        # while the clone starts. Read the source again before retiring the copy.
-        if source is not None:
-            source.reload()
-        if tripped(client, source):
-            _hold_move_for_trip(name, aside, holder)
-        else:
+        try:
+            _check_move_source(client, source_id, name)
             carried = _carry_redeploy(client, name, old_id, clone_id)
-            if not _finish_copy_move(client, aside, holder, ids):
+            finished = _finish_copy_move(client, aside, holder, ids, recovery_source_id=source_id)
+        except TunnelTripped:
+            _hold_move_for_trip(name, aside, holder)
+            if _going(aside):
+                return None
+        else:
+            if not finished:
                 return None
             if carried:
                 _forget_carried(client, name, carried, old_id)
@@ -4200,11 +4246,8 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         _remove_quietly(rejected, 2, volumes=False)
     if aside is not None:
         aside.rename(name)
-    # The original is the copy either way (the holder was checked above), and
-    # a started-and-ready record may have saved the clone's ID. The record goes
-    # only once the saved ID names the original: the next pass finishes it
-    # (_settle_undone_move).
-    if not _saved_container(name, old_id) or not _set_id(MOVE_MARKER, markers[0], False):
+    # The move may have recorded the clone just before the source tripped.
+    if not _settle_undone_move(client, name, old_id, clone_id):
         return None
     return f"restored {name}" if aside is not None else f"removed {staged.name}"
 

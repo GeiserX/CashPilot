@@ -7575,14 +7575,14 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
                 container.stop()
         interrupt(operation, "after")
 
-    def finish_copy_move(client, member, clone, ids):
+    def finish_copy_move(client, member, clone, ids, **kwargs):
         if not armed or fault not in _POST_START_FAILURES:
-            return real_finish(client, member, clone, ids)
+            return real_finish(client, member, clone, ids, **kwargs)
         if fault == _TUNNEL_STOPS_BEFORE_GUARD:
             # The start already checked the tunnel run. Let the removal guard see it down.
             docker.by_id[proxy_tunnel._tunnel_id_of(clone)].stop()
         try:
-            real_finish(client, member, clone, ids)
+            real_finish(client, member, clone, ids, **kwargs)
         except proxy_tunnel.ProxyTunnelError as exc:
             removal_errors.append(exc)
         interrupt(step, when)
@@ -7797,6 +7797,104 @@ class TestInterruptedCopyMoveRecovery:
         assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
         assert docker.named(name) is clone and clone.status == "exited"
         assert original.id in docker.by_id and proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    @pytest.mark.parametrize("marker", ["HELD_MARKER", "TRIPPED_MARKER"])
+    def test_recovery_stops_both_halves_when_the_hold_write_fails(self, docker, interrupted_move, marker):
+        name, original, clone, source, _ = interrupted_move
+        original.status = "running"
+        _tripped(_gate(docker, source))
+        write = proxy_tunnel._write_names
+
+        def refuse_hold(path, names):
+            if path == getattr(proxy_tunnel, marker):
+                raise OSError("could not write the hold")
+            return write(path, names)
+
+        with (
+            patch.object(proxy_tunnel, "_write_names", refuse_hold),
+            proxy_tunnel._deploy_lock(3),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="could not write the hold"),
+        ):
+            proxy_tunnel._settle_move(docker, name, 0)
+        assert clone.status == original.status == "exited"
+        assert original.id in docker.by_id and clone.id in docker.by_id
+
+    def test_recovery_keeps_a_source_trip_during_the_final_record_write(self, docker, interrupted_move):
+        name, original, clone, source, _ = interrupted_move
+        record = proxy_tunnel._record_pair
+        record(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+
+        def record_as_the_source_trips(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "started-and-ready":
+                _tripped(_gate(docker, source))
+
+        with patch.object(proxy_tunnel, "_record_pair", record_as_the_source_trips):
+            _heartbeat()
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        assert docker.named(name) is original and original.status == "exited"
+        assert clone.status == "exited" and clone.id not in docker.by_id
+        assert proxy_tunnel._recorded_containers()[name] == original.id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_completed_recovery_keeps_the_move_record_if_the_clone_id_cannot_be_saved(self, docker, interrupted_move):
+        name, original, clone, _, _ = interrupted_move
+        write = proxy_tunnel._write_names
+
+        def refuse_clone_id(path, names):
+            if path == proxy_tunnel.CONTAINER_MARKER and f"{name}@{clone.id}" in names:
+                raise OSError("could not save the clone ID")
+            return write(path, names)
+
+        with patch.object(proxy_tunnel, "_write_names", refuse_clone_id):
+            proxy_tunnel.recover_moves(0)
+        assert original.id not in docker.by_id
+        assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+        assert proxy_tunnel._recorded_containers()[name] == original.id
+
+        assert proxy_tunnel.recover_moves(0) == [f"finished {name}"]
+        assert proxy_tunnel._recorded_containers()[name] == clone.id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_recovery_keeps_the_original_if_the_gate_exits_during_the_final_inspect(self, docker, interrupted_move):
+        _, original, clone, _, destination = interrupted_move
+        gate = _gate(docker, destination)
+        record = proxy_tunnel._record_pair
+        reload_clone = clone.reload
+        ready_recorded = False
+
+        def record_ready(path, *ids, **kwargs):
+            nonlocal ready_recorded
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "started-and-ready":
+                ready_recorded = True
+
+        def gate_exits_on_inspect():
+            reload_clone()
+            if ready_recorded:
+                gate.stop()
+
+        with (
+            patch.object(proxy_tunnel, "_record_pair", record_ready),
+            patch.object(clone, "reload", gate_exits_on_inspect),
+        ):
+            assert proxy_tunnel.recover_moves(0) == []
+        assert original.id in docker.by_id and gate.status == "exited"
+
+    @pytest.mark.parametrize("running", [True, False])
+    def test_recovery_restores_an_original_from_an_obsolete_destination(self, docker, interrupted_move, running):
+        name, original, clone, _, destination = interrupted_move
+        _made_by_an_older_worker(destination)
+        if not running:
+            destination.stop()
+        starts = destination.starts
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id)
+
+        assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+        assert docker.named(name) is original and clone.id not in docker.by_id
+        assert destination.starts == starts
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
     def test_recovery_restarts_a_running_inner_whose_gate_is_down(self, docker, interrupted_move):
         name, original, clone, _, destination = interrupted_move
