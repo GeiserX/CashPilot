@@ -4982,6 +4982,7 @@ def _migrate_into(
         # it stays as it is, valid and closed, and moves on its next start.
         failed = bool(((getattr(tunnel, "attrs", None) or {}).get("State") or {}).get("Error"))
         if not was_up and not failed:
+            _retire_stopped_legacy(client, tunnel, proxy_id)
             continue
         with _swap_lock:
             for member in _members(client, tunnel):
@@ -4998,6 +4999,41 @@ def _migrate_into(
             shared_tunnel_name(proxy_id, key),
         )
     return moved
+
+
+def _retire_stopped_legacy(client: Any, original: Any, proxy_id: int) -> bool:
+    """Retry a legacy tunnel retirement after its copy moved but its successor could not be rechecked."""
+    slug = _labels(original).get(LABEL_SERVICE, "")
+    if not slug or original.status != "exited" or str(original.name) != tunnel_name(slug, proxy_id):
+        return False
+    name = earner_name(slug, proxy_id)
+    try:
+        clone = _get(client, name)
+        if (
+            not _is_earner(clone)
+            or not _is_ours(clone, slug, proxy_id)
+            or (tid := _tunnel_id_of(clone)) == original.id
+            or not tid
+            or _recorded_containers().get(name) != clone.id
+            or _recorded_failed(clone)
+        ):
+            return False
+        _require_settled_move(client, name)
+        successor = _get(client, tid)
+        key = _own_key(successor)
+        if (
+            not _is_tunnel_for(successor, proxy_id, key)
+            or key not in (None, slug, slug + ISOLATED_SUFFIX)
+            or str(successor.name) != shared_tunnel_name(proxy_id, key)
+            or _ready_run(successor) is None
+            or _members(client, original)
+        ):
+            return False
+        return _remove_original(client, original, successor)
+    except (OSError, DockerException, requests.exceptions.RequestException, ProxyTunnelError) as exc:
+        # An optional cleanup must not interrupt migration of the other pairs.
+        logger.warning("Could not retire legacy tunnel %s: %s", original.name, redact(str(exc)))
+        return False
 
 
 def _started_at(container: Any) -> str:
@@ -5898,7 +5934,8 @@ def _replace_restarting_tunnels() -> None:
         backup = shared and name == _replacement_backup_name(final, tunnel)
         staged = name == final + STAGED_SUFFIX
         promoting = shared and name == final and final + STAGED_SUFFIX in by_name and _promotion_pending(final)
-        if not (_replaced_before_use(tunnel) or backup or promoting):
+        stopping_legacy = not shared and tunnel.status == "exited"
+        if not (_replaced_before_use(tunnel) or backup or promoting or stopping_legacy):
             continue
         if shared and name not in (final, final + RETIRED_SUFFIX, final + STAGED_SUFFIX) and not backup:
             continue
@@ -5912,6 +5949,8 @@ def _replace_restarting_tunnels() -> None:
             continue
         try:
             tunnel.reload()  # read under the lock, not from the listing
+            if stopping_legacy and _retire_stopped_legacy(client, tunnel, int(pid)):
+                return
             if not (_replaced_before_use(tunnel) or backup or promoting):
                 continue
             if not _settled(client, tunnel):

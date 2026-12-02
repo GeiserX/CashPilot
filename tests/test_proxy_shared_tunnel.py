@@ -1234,6 +1234,32 @@ def _legacy_pair(docker, slug, proxy_id=3, *, proxy=None, running=True):
 
 
 class TestMigration:
+    @pytest.mark.parametrize("retry", ["migration", "heartbeat"])
+    def test_a_stopped_legacy_tunnel_is_retired_when_its_successor_recovers(self, docker, retry):
+        original = _legacy_pair(docker, "honeygain")
+        name = proxy_tunnel.earner_name("honeygain", 3)
+        stop = original.stop
+
+        def stop_before_failed_read(*args, **kwargs):
+            stop(*args, **kwargs)
+            docker.ready = lambda container: False
+
+        with patch.object(original, "stop", stop_before_failed_read), patch.object(docker, "ready", docker.ready):
+            proxy_tunnel.migrate_legacy()
+
+        shared = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        clone = docker.named(name)
+        assert original.status == "exited" and original.id in docker.by_id
+        assert clone.status == "running" and proxy_tunnel._tunnel_id_of(clone) == shared.id
+
+        if retry == "migration":
+            assert proxy_tunnel.migrate_legacy() == []
+        else:
+            _heartbeat()
+
+        assert original.id not in docker.by_id
+        assert docker.named(name) is clone and clone.status == "running"
+
     def test_legacy_pairs_move_into_one_tunnel_with_the_settings_they_had(self, docker):
         for slug in ("honeygain", "earnfm", "repocket"):
             _legacy_pair(docker, slug)
