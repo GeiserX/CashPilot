@@ -4505,6 +4505,50 @@ def recover_moves(
     return done
 
 
+def _trip_file(container: Any | None) -> bool | None:
+    """Whether cp-watch wrote /run/tripped in a running ``container``: it does so
+    before it removes /run/ready and before the exit 86 Docker reports. None when
+    it cannot be read; False when the container does not run."""
+    if container is None or getattr(container, "status", "") != "running":
+        return False
+    try:
+        code, _ = container.exec_run(["test", "-e", "/run/tripped"], demux=False)
+    except (DockerException, requests.exceptions.RequestException) as exc:
+        logger.warning("Could not read the watchdog of %s: %s", container.name, redact(str(exc)))
+        return None
+    return {0: True, 1: False}.get(code)
+
+
+def _stopped_clean(client: Any, tunnel: Any) -> bool:
+    """Stop ``tunnel`` and its gate. Whether both stopped with no trip: no
+    /run/tripped in either before the stop, no exit 86 after it. A trip, a file
+    that cannot be read, a container still running or a read that fails is not
+    known to be clean."""
+    try:
+        gate = _gate_of(client, tunnel) if is_isolated(tunnel) else None
+        seen = [_trip_file(tunnel), _trip_file(gate)]
+        tunnel.stop(timeout=SIDECAR_STOP_SECONDS)
+        tunnel.reload()
+        _stop_gate(client, tunnel)
+        if gate is not None:
+            gate.reload()
+        return (
+            seen == [False, False]
+            and getattr(tunnel, "status", "") not in _LIVE
+            and getattr(gate, "status", "") not in _LIVE
+            and not tripped(client, tunnel)
+        )
+    except (DockerException, requests.exceptions.RequestException) as exc:
+        logger.warning("Could not stop or read %s: %s", tunnel.name, redact(str(exc)))
+        return False
+
+
+def _ever_started(container: Any) -> bool:
+    """Whether Docker ever started ``container`` (one never started has no StartedAt, or year 1)."""
+    started = _started_at(container)
+    return bool(started) and not started.startswith("0001-")
+
+
 def _hold_move_for_trip(name: str, original: Any, clone: Any | None) -> None:
     # Status skips unfinished moves. Record the hold under the canonical name
     # and stop both halves, even when the original cannot be restored.
@@ -4644,6 +4688,16 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 or not _same_run(destination, run)
             ):
                 return None
+            if _read_exit(destination) is not None:
+                return None  # cat exits 1 on a read it could not make too: ready on this read
+            # cp-watch writes /run/tripped and removes /run/ready before the
+            # tunnel exits 86, so a missing file may be a trip Docker has not
+            # reported yet. A run with no exit for this long holds no copy that
+            # earns: stop it and its gate (the heartbeat starts both again for
+            # the copies that should run there). A trip, or one that cannot be
+            # ruled out, holds the copy whose clone ran behind it.
+            if not _stopped_clean(client, destination) and _ever_started(holder):
+                _hold_move_for_trip(name, aside, holder)
             can_finish = False
     if can_finish:
         holder.reload()
@@ -5081,7 +5135,7 @@ def _start_when_ready(earner: Any, sidecar: Any, slug: str, *, ready: bool, wait
         if action == "stop":
             # ``ready`` False may come from a read that failed, or from a run
             # that has ended since: only the current run answering that it has
-            # no /run/ready (written once per run, never removed) stops it.
+            # no /run/ready (written once per run; only a trip or a dead watchdog removes it) stops it.
             sidecar.reload()
             run = _started_at(sidecar)
             missing = _ready_missing(sidecar)
