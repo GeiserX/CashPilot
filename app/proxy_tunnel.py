@@ -4802,8 +4802,12 @@ def _status(collect_stats: bool) -> list[dict[str, Any]]:
                     }
             else:
                 _remove_quietly(container, SIDECAR_STOP_SECONDS)
-    with contextlib.suppress(Exception):
+    # Recovery and deploys can change the earlier list. If Docker refuses the
+    # refresh, the heartbeat must report an unknown inventory.
+    try:
         found = client.containers.list(all=True, filters={"label": [f"{LABEL_MANAGED}=true", LABEL_PROXY]})
+    except Exception as exc:  # noqa: BLE001 - the heartbeat says it could not look
+        raise ProxyTunnelError(t("err.proxy_tunnel.could_not_list_proxied_copies", exc=redact(str(exc)))) from None
     tunnels: dict[str, Any] = {}
     earners: list[Any] = []
     asides: dict[tuple[str, str], Any] = {}

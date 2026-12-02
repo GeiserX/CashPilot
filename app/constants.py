@@ -91,6 +91,9 @@ START_SETTLE_SECONDS = 120
 #: out runs out after the deploy ended.
 DEPLOY_DEADLINE_SECONDS = 3600
 
+#: A Docker worker is offline after three missed heartbeats.
+STALE_WORKER_SECONDS = 180
+
 
 def drift_warnings_enabled() -> bool:
     """CASHPILOT_DRIFT_WARNINGS: off stops the worker reporting container settings

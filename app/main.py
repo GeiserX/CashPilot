@@ -3296,7 +3296,7 @@ def _collection_timeout_seconds() -> float:
     return min(600.0, interval_sec * 0.8)
 
 
-STALE_WORKER_SECONDS = 180  # Mark worker offline after 3 missed heartbeats
+STALE_WORKER_SECONDS = constants.STALE_WORKER_SECONDS
 # A phone reports from Android's WorkManager, whose shortest period is 15
 # minutes, so 180 s would show every phone offline between two reports.
 # Three missed periods, the same rule as the 60 s Docker workers.
@@ -4161,6 +4161,9 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
     # inventory check below, so the two never judge different heartbeat snapshots.
     workers = await database.list_workers()
     statuses: list[dict[str, Any]] = await _get_all_worker_containers(workers)
+    # A routed entry can describe a tunnel with no earner. Its "missing"
+    # status needs the same inventory proof as a deployment with no entry.
+    statuses = [status for status in statuses if status.get("status") != "missing"]
 
     # Get latest earnings per platform for balance display
     earnings = await database.get_earnings_summary()
