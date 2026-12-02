@@ -5296,23 +5296,32 @@ def _replace_restarting(
         tunnel.reload()
         _hold_others_if_tripped(client, tunnel, chosen)
         target.reload()
-        if tripped(client, target):
-            # After a rollback the destination can be empty. The restored
-            # copy's own Start may bring it up, since no other copy owns it.
-            if chosen is None or _members(client, target):
-                _hold_others(client, target, None)
-                raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_ready", name=tunnel.name, final=final))
+        retry_trip = tripped(client, target)
+        # An owner can retry a tripped destination once it is empty.
+        if retry_trip and (chosen is None or _members(client, target)):
+            _hold_others(client, target, None)
+            raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_ready", name=tunnel.name, final=final))
+        gate_down = (
+            target.status == "running"
+            and is_isolated(target)
+            and not _gate_running(client, target)
+            and not _members(client, target)
+        )
+        if (retry_trip or gate_down) and target.status in _LIVE:
+            # The ready file can outlive a gate. Replace it on a stopped inner.
+            target.stop(timeout=SIDECAR_STOP_SECONDS)
+            target.reload()
             if target.status in _LIVE:
-                target.stop(timeout=SIDECAR_STOP_SECONDS)
-                target.reload()
-                if target.status in _LIVE:
-                    raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_ready", name=tunnel.name, final=final))
+                raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_ready", name=tunnel.name, final=final))
         if target.status != "running":
             # Down, as when every copy in it was stopped: started on the
             # settings it holds, as a start does, since a copy moving in should
             # run. Nothing else starts it, so the move would wait for good.
             refresh_proxy_ip(target)
-            _gate_up(client, target)
+            if not retry_trip and tripped(client, target):
+                _hold_others(client, target, None)
+                raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_ready", name=tunnel.name, final=final))
+            _gate_up(client, target, keep_trip=not retry_trip)
             try:
                 target.start()
             except Exception:

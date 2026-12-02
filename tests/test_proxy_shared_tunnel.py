@@ -8263,6 +8263,75 @@ class TestInterruptedCopyMoveRecovery:
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
 
+class TestEmptyPromotedDestination:
+    @pytest.fixture
+    def empty_promoted(self, docker):
+        _deploy_isolated()
+        source = docker.named(OWN_TUNNEL)
+        source.attrs["HostConfig"]["Dns"] = None
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        with patch.object(proxy_tunnel, "_move_members", side_effect=SystemExit), pytest.raises(SystemExit):
+            proxy_tunnel.start("bitping", 3, None, None)
+        destination = docker.named(OWN_TUNNEL)
+        assert destination is not source and not proxy_tunnel._members(docker, destination)
+        assert docker.named(name) is original and proxy_tunnel._tunnel_id_of(original) == source.id
+        return name, original, source, destination
+
+    def test_heartbeat_restarts_the_empty_promoted_inner_when_its_gate_exited(self, docker, empty_promoted):
+        name, original, _, destination = empty_promoted
+        gate = _gate(docker, destination)
+        gate.stop()
+        starts = destination.starts
+        assert destination.status == "running" and gate.status == "exited"
+
+        _heartbeat()
+
+        assert destination.starts == starts + 1 and destination.status == "running"
+        assert _gate(docker, destination) is not gate
+        clone = docker.named(name)
+        assert clone is not original and clone.status == "running"
+        assert proxy_tunnel._tunnel_id_of(clone) == destination.id
+        assert not proxy_tunnel.held() and not proxy_tunnel.tripped_copies()
+
+    @pytest.mark.parametrize("during", ["inner stop", "gate stop"])
+    def test_heartbeat_preserves_a_gate_trip_during_promoted_tunnel_recovery(self, docker, empty_promoted, during):
+        name, original, _, destination = empty_promoted
+        gate = _gate(docker, destination)
+        gate.stop()
+        stopping = destination if during == "inner stop" else gate
+        stop = stopping.stop
+
+        def stop_as_the_gate_trips(*args, **kwargs):
+            stop(*args, **kwargs)
+            _tripped(gate)
+
+        with patch.object(stopping, "stop", stop_as_the_gate_trips):
+            _heartbeat()
+
+        assert destination.status == "exited"
+        assert _gate(docker, destination) is gate and proxy_tunnel.tripped(docker, destination)
+        assert docker.named(name) is original
+
+    @pytest.mark.parametrize("part", ["inner", "gate"])
+    def test_only_the_owner_restarts_a_tripped_empty_promoted_destination(self, docker, empty_promoted, part):
+        name, original, _, destination = empty_promoted
+        _tripped(destination if part == "inner" else _gate(docker, destination))
+        starts = destination.starts
+        _heartbeat()
+        with pytest.raises(proxy_tunnel.ProxyTunnelError):
+            proxy_tunnel.start("bitping", 3, None, None, unless_tripped=True)
+        assert destination.starts == starts and proxy_tunnel.tripped(docker, destination)
+        assert docker.named(name) is original
+
+        proxy_tunnel.start("bitping", 3, None, None)
+
+        assert destination.starts == starts + 1 and not proxy_tunnel.tripped(docker, destination)
+        clone = docker.named(name)
+        assert clone is not original and clone.status == "running"
+        assert proxy_tunnel._tunnel_id_of(clone) == destination.id
+
+
 class TestReplacementReadiness:
     def test_the_heartbeat_leaves_a_replacement_backup_down(self, docker):
         _deploy("m1")
