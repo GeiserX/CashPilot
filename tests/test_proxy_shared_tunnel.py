@@ -9192,6 +9192,9 @@ class TestCodeRabbitRoundSixteenFollowups:
         with patch.object(proxy_tunnel, "_migrate_proxy", migrate_proxy):
             proxy_tunnel._replace_restarting_tunnels()
             assert shared.id in proxy_tunnel._replace_failed, "the shared tunnel keeps its cooldown"
+            rows = {row["slug"]: row for row in _heartbeat()}
+            assert rows["m2"]["recovery_skipped"] == "m2 cannot move"
+            assert "recovery_skipped" not in rows["m3"]
             for tid, failure in list(proxy_tunnel._replace_failed.items()):
                 proxy_tunnel._replace_failed[tid] = proxy_tunnel._ReplacementFailure(
                     failure.attempted_at - proxy_tunnel.STAGED_STALE_SECONDS - 1,
