@@ -6535,6 +6535,43 @@ class TestIsolatedTunnel:
         assert new_gate.id != gate.id and new_gate.status == "running"
         assert ("stop", tunnel.name) in docker.events
 
+    def test_first_isolated_deploy_fails_when_gate_exits_during_start_or_await_start(self, docker):
+        from requests.exceptions import ReadTimeout
+
+        from app import orchestrator
+
+        real_create = docker.containers.create
+        real_await = orchestrator._await_start
+
+        def create_with_lost_start(*args, **kwargs):
+            container = real_create(*args, **kwargs)
+            if container.name == "cashpilot-bitping-p3":
+                orig_start = container.start
+
+                def lost_start():
+                    orig_start()
+                    raise ReadTimeout("start answer lost")
+
+                container.start = lost_start
+            return container
+
+        def await_where_gate_dies(client, name, container, began, exc):
+            tunnel = docker.named(OWN_TUNNEL)
+            gate = _gate(docker, tunnel)
+            gate.status = "exited"
+            gate.attrs["State"]["ExitCode"] = 137
+            return real_await(client, name, container, began, exc)
+
+        with (
+            patch.object(docker.containers, "create", side_effect=create_with_lost_start),
+            patch.object(orchestrator, "_await_start", side_effect=await_where_gate_dies),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            _deploy_isolated()
+
+        assert docker.named("cashpilot-bitping-p3") is None
+        assert "cashpilot-bitping-p3" not in proxy_tunnel._read_names(proxy_tunnel.NEW_MARKER)
+
     def test_a_failed_gate_lookup_reads_as_no_exit_for_that_tunnel_only(self, docker):
         _deploy("earnfm")
         _deploy_isolated()
