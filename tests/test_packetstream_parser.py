@@ -72,3 +72,23 @@ class TestPacketStreamBalanceParsing:
         r = _collect(html)
         assert r.error is not None
         assert "page structure" in r.error
+
+
+class TestPacketStreamExpiredSession:
+    def test_redirect_to_login_is_an_auth_error(self):
+        # An expired JWT answers 302 -> /login. It used to raise HTTPStatusError
+        # and alert as a crash instead of asking for a new cookie.
+        import httpx
+
+        req = httpx.Request("GET", "https://app.packetstream.io/dashboard")
+        resp = httpx.Response(302, headers={"location": "/login"}, request=req)
+        client = MagicMock()
+
+        async def _get(*a, **k):
+            return resp
+
+        client.get = _get
+        with patch("app.collectors.packetstream.httpx.AsyncClient", return_value=client):
+            r = asyncio.run(PacketStreamCollector(auth_token="expired").collect())
+        assert r.error_kind == "auth", r.error
+        assert "Authentication failed" in r.error
