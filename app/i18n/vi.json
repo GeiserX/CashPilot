@@ -7463,6 +7463,10 @@
     "text": "{name} sẽ được thay thế khi {final} chạy theo các điều kiện của worker này",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "Tunnel mới của {final} không chứng minh được lối ra, và không tunnel nào khác nhận được các bản sao của nó. Các bản sao ở nguyên chỗ cho đến khi một lần khởi động hoặc triển khai trên proxy này tạo tunnel mới cho chúng.",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "{name} đã bị chủ sở hữu hoặc giới hạn lưu lượng dừng, nên nó được giữ ở trạng thái dừng",
     "source": "cecf066f12f5"

@@ -1865,6 +1865,7 @@
   "err.proxy_tunnel.recovery_skipped_still_being_moved": "Recovery skipped. {half} {n, plural, =1 {is} other {are}} still being moved into a new tunnel.",
   "err.proxy_tunnel.replaced_once_ready": "{name} is replaced once {final} is ready",
   "err.proxy_tunnel.replaced_once_runs_worker_s": "{name} is replaced once {final} runs on this worker's terms",
+  "err.proxy_tunnel.staged_tunnel_unusable": "The new tunnel of {final} did not prove its exit, and no other tunnel can take its copies. They stay where they are until a Start or deploy on this proxy builds a new tunnel for them.",
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": "{name} was stopped by its owner or by the traffic cap, so it was left stopped",
   "err.proxy_tunnel.tailscale_proxy_needs_auth_key": "A Tailscale proxy needs an auth key and an exit node",
   "err.proxy_tunnel.tunnel_did_not_reach_internet": "The tunnel did not reach the internet through the proxy within {timeout} s, so nothing was started behind it.",

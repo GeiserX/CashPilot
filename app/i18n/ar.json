@@ -7463,6 +7463,10 @@
     "text": "تُستبدل {name} حين تعمل {final} وفق شروط هذا العامل",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "لم يُثبت النفق الجديد لـ {final} مخرجه، ولا يستطيع أي نفق آخر استقبال نسخه. تبقى النسخ في مكانها إلى أن يُنشئ تشغيل أو نشر على هذا البروكسي نفقًا جديدًا لها.",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "أوقف {name} مالكُها أو الحدُّ الأقصى لحركة المرور، لذا تُركت متوقفة",
     "source": "cecf066f12f5"

@@ -7463,6 +7463,10 @@
     "text": "{name} zostanie zastąpiony, gdy {final} będzie działać na warunkach tego workera",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "Nowy tunel {final} nie potwierdził swojego wyjścia, a żaden inny tunel nie może przyjąć jego kopii. Zostają tam, gdzie są, dopóki uruchomienie lub wdrożenie na tym proxy nie utworzy dla nich nowego tunelu.",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "{name} został zatrzymany przez właściciela lub przez limit ruchu, więc pozostał zatrzymany",
     "source": "cecf066f12f5"

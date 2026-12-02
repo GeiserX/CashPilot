@@ -10491,3 +10491,236 @@ class TestPromotionRecoveryFollowups:
         assert self._runs_in_a_current_final(docker, final)
         assert empty.id not in docker.by_id
         assert (old.id in docker.by_id) is not obsolete  # a current one keeps working under the final name
+
+
+class TestHeldCopyFollowups:
+    """Beads left by PR #977 on held copies, redeploy asides and staged copies."""
+
+    @staticmethod
+    def _moved_but_not_retired(docker):
+        """A worker exit after the last copy moved, before the old tunnel was retired."""
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        new = TestReplacementReadiness._staged_tunnel(docker, old, final)
+        new.start()
+        earner = docker.named("cashpilot-m1-p3")
+        _place_in_staged(earner, new)
+        earner.start()
+        old.rename(proxy_tunnel._replacement_backup_name(final, old))
+        new.rename(final)
+        return final, old, new
+
+    def test_an_empty_backup_stops_while_its_replacement_is_down(self, docker):
+        # CashPilot-u51d: the owner stopped the moved copy, so the replacement
+        # is down and the backup cannot be removed (never before its successor
+        # is ready); it must not keep the proxy session open meanwhile.
+        final, old, new = self._moved_but_not_retired(docker)
+        proxy_tunnel.stop("m1", 3)
+        assert new.status != "running" and old.status == "running"
+        _heartbeat()
+        assert old.id in docker.by_id and old.status != "running"
+
+    def test_control_an_empty_backup_goes_once_its_replacement_runs(self, docker):
+        final, old, new = self._moved_but_not_retired(docker)
+        _heartbeat()
+        assert old.id not in docker.by_id
+
+    def test_a_held_copy_whose_start_fails_late_stays_held_when_the_disk_refuses_writes(self, docker):
+        # CashPilot-1rv3: the stop is cleared only once the move committed, so a
+        # Start that fails on the clone's last read has no stop to put back, and
+        # a disk that refuses that write cannot leave the original unheld.
+        _deploy("honeygain")
+        _deploy("earnfm")
+        proxy_tunnel.stop("honeygain", 3)
+        old = docker.named("cashpilot-tunnel-p3")
+        _made_by_an_older_worker(old)
+        original = docker.named("cashpilot-honeygain-p3")
+        real_set_held = proxy_tunnel._set_held
+
+        def set_held(name, on, **kwargs):
+            if on and name == "cashpilot-honeygain-p3":
+                return None  # the write fails (logged), as a best-effort hold does
+            return real_set_held(name, on, **kwargs)
+
+        with (
+            patch.object(
+                proxy_tunnel,
+                "_remove_original",
+                TestCodeRabbitRoundSixteenFollowups._unreadable_successor_of(original.id),
+            ),
+            patch.object(proxy_tunnel, "_set_held", set_held),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            proxy_tunnel.start("honeygain", 3, _socks(), None)
+        assert docker.named("cashpilot-honeygain-p3").id == original.id and original.status != "running"
+        assert "cashpilot-honeygain-p3" in proxy_tunnel.held()
+
+    @staticmethod
+    def _held_alone_in_an_old_tunnel(docker):
+        """honeygain, stopped by its owner, alone in a tunnel an older worker made: its Start moves it."""
+        _deploy("honeygain")
+        proxy_tunnel.stop("honeygain", 3)
+        _made_by_an_older_worker(docker.named("cashpilot-tunnel-p3"))
+        return docker.named(NAME)
+
+    @staticmethod
+    def _running(docker, prefix):
+        return [c for c in docker.by_id.values() if str(c.name).startswith(prefix) and c.status == "running"]
+
+    def test_a_held_copy_whose_stop_cannot_be_cleared_keeps_its_original_and_no_tunnel_runs(self, docker):
+        # CashPilot-1rv3: the stop is cleared inside the move, while the original
+        # can still come back. A clear the disk refuses undoes the move: the
+        # original stays, held, and no tunnel runs for a copy that is stopped.
+        original = self._held_alone_in_an_old_tunnel(docker)
+        real_set_held = proxy_tunnel._set_held
+
+        def set_held(name, on, **kwargs):
+            if not on and name == NAME:
+                raise proxy_tunnel.ProxyTunnelError("could not record")
+            return real_set_held(name, on, **kwargs)
+
+        with (
+            patch.object(proxy_tunnel, "_set_held", set_held),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="could not record"),
+        ):
+            proxy_tunnel.start("honeygain", 3, _socks(), None)
+        assert docker.named(NAME).id == original.id and original.status != "running"
+        assert NAME in proxy_tunnel.held()
+        assert not self._running(docker, NAME) and not self._running(docker, "cashpilot-tunnel-p3")
+
+    def test_a_worker_exit_before_the_stop_is_cleared_leaves_the_copy_held_and_stopped(self, docker):
+        # The worker ends with the clone proved ready and the original aside,
+        # its stop still recorded: recovery puts the original back, stopped.
+        original = self._held_alone_in_an_old_tunnel(docker)
+        aside_then = []
+
+        def worker_dies(name):
+            aside_then.append(docker.named(NAME + proxy_tunnel.MOVING_SUFFIX) is not None)
+            raise _WorkerDied
+
+        with patch.object(proxy_tunnel, "_clear_held_for_start", worker_dies), pytest.raises(_WorkerDied):
+            proxy_tunnel.start("honeygain", 3, _socks(), None)
+        assert aside_then == [True]  # it ended mid-move, the original still there
+        _heartbeat()
+        _heartbeat()
+        assert NAME in proxy_tunnel.held()
+        assert docker.named(NAME).id == original.id and not self._running(docker, NAME)
+
+    def test_a_worker_exit_after_the_stop_is_cleared_finishes_the_move(self, docker):
+        # The worker ends after the stop was cleared, before the original went:
+        # the copy is wanted, and recovery finishes its move.
+        original = self._held_alone_in_an_old_tunnel(docker)
+        real_remove = FakeContainer.remove
+
+        def remove(self, force=False, v=False):
+            if self is original:
+                raise _WorkerDied
+            return real_remove(self, force=force, v=v)
+
+        with patch.object(FakeContainer, "remove", remove), pytest.raises(_WorkerDied):
+            proxy_tunnel.start("honeygain", 3, _socks(), None)
+        assert NAME not in proxy_tunnel.held()
+        _heartbeat()
+        _heartbeat()
+        copy = docker.named(NAME)
+        assert copy.id != original.id and copy.status == "running" and original.id not in docker.by_id
+
+    @pytest.mark.parametrize("trip", [False, True])
+    @pytest.mark.parametrize("beat_first", [False, True])
+    def test_supplied_settings_recover_a_staged_copy_neither_tunnel_can_take(self, docker, beat_first, trip):
+        # CashPilot-v9jc: the staged tunnel's own login expired, and the final
+        # one has no resolver of its own (a checked start refuses it). A Start
+        # that sends settings must build its copy a compliant tunnel from them,
+        # not undo the staged copy into the final tunnel and fail.
+        _deploy_isolated()
+        current = docker.named(OWN_TUNNEL)
+        staged = TestReplacementReadiness._staged_tunnel(docker, current, OWN_TUNNEL, dns=[proxy_tunnel.INNER_DNS])
+        staged.labels[proxy_tunnel.LABEL_GATE] = "b" * 12
+        staged.attrs["Created"] = "2020-01-01T00:00:00Z"
+        staged.files["proxy_auth"] = "expired:login@"
+        docker.broken_auth.add("expired:login@")
+        earner = docker.named("cashpilot-bitping-p3")
+        _place_in_staged(earner, staged)
+        current.attrs["HostConfig"]["Dns"] = None
+        if trip:
+            _tripped(staged)  # its watchdog stopped it: never undone into a tunnel its copy cannot start in
+        if beat_first:
+            # A heartbeat finds the change stale first, and drops the empty final tunnel.
+            current.attrs["Created"] = "2020-01-01T00:00:00Z"
+            _heartbeat()
+            assert current.id not in docker.by_id
+        proxy_tunnel.start("bitping", 3, _socks(), None)
+        new = docker.named(OWN_TUNNEL)
+        assert new.id not in (current.id, staged.id) and new.kw["dns"] == [proxy_tunnel.INNER_DNS]
+        clone = docker.named("cashpilot-bitping-p3")
+        assert proxy_tunnel._tunnel_id_of(clone) == new.id and clone.status == "running"
+
+    def test_a_staged_tunnel_no_tunnel_can_replace_leaves_no_gate_running(self, docker):
+        # Its gate holds the proxy session, never for an inner that is down.
+        _deploy_isolated()
+        current = docker.named(OWN_TUNNEL)
+        staged = TestReplacementReadiness._staged_tunnel(docker, current, OWN_TUNNEL, dns=[proxy_tunnel.INNER_DNS])
+        staged.labels[proxy_tunnel.LABEL_GATE] = "b" * 12
+        _place_in_staged(docker.named("cashpilot-bitping-p3"), staged)
+        current.attrs["HostConfig"]["Dns"] = None
+        started_gates = []
+
+        def start_refused():
+            started_gates.append(_gate(docker, staged).status)
+            raise APIError("500 Server Error: start refused")
+
+        staged.start = start_refused
+        with pytest.raises(proxy_tunnel._StagedUnusable):
+            proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL)
+        assert started_gates == ["running"]  # its gate was up when the inner failed
+        assert _gate(docker, staged).status != "running"
+
+    @staticmethod
+    def _committed_aside_left(docker):
+        """A redeploy that went through while Docker refused to remove the old earner: it stays aside."""
+        _deploy("honeygain")
+        original = docker.named(NAME)
+        real_remove = FakeContainer.remove
+
+        def remove(self, force=False, v=False):
+            if self is original:
+                raise APIError("500 Server Error: removal refused")
+            return real_remove(self, force=force, v=v)
+
+        with patch.object(FakeContainer, "remove", remove):
+            _deploy_again = proxy_tunnel.deploy(
+                "honeygain",
+                3,
+                {"image": "honeygain/client:2", "env": {"K": "v"}},
+                _socks(),
+                None,
+                expected_container=original.id,
+            )
+        assert _deploy_again and docker.named(NAME + orchestrator.REPLACED_SUFFIX) is original
+        return original
+
+    def test_a_redeploy_of_a_stopped_copy_is_not_blocked_by_a_committed_aside(self, docker):
+        # CashPilot-f5ef: the owner stopped the committed copy, so nothing proves
+        # it ready, and nothing should start it. The verified committed aside is
+        # no rollback target: it goes, and the Redeploy replaces the held copy.
+        aside = self._committed_aside_left(docker)
+        proxy_tunnel.stop("honeygain", 3)
+        current = docker.named(NAME)
+        proxy_tunnel.deploy(
+            "honeygain",
+            3,
+            {"image": "honeygain/client:3", "env": {"K": "v"}},
+            _socks(),
+            None,
+            expected_container=current.id,
+        )
+        assert aside.id not in docker.by_id
+        assert docker.named(NAME).id not in (aside.id, current.id)
+        new = docker.named(NAME)
+        assert new.status == "running" and NAME not in proxy_tunnel.held()  # a deploy runs its copy
+
+    def test_control_a_running_copy_settles_its_committed_aside_as_before(self, docker):
+        aside = self._committed_aside_left(docker)
+        _heartbeat()
+        assert aside.id not in docker.by_id and docker.named(NAME).status == "running"

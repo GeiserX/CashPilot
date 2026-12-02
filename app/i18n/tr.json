@@ -7463,6 +7463,10 @@
     "text": "{name}, {final} bu worker'ın koşullarıyla çalıştığında değiştirilir",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "{final} için yeni tünel çıkışını kanıtlayamadı ve kopyalarını başka hiçbir tünel alamıyor. Bu proxy üzerinde bir başlatma veya dağıtım onlar için yeni bir tünel oluşturana kadar oldukları yerde kalırlar.",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "{name} sahibi tarafından ya da trafik sınırı nedeniyle durduruldu, bu yüzden durdurulmuş olarak bırakıldı",
     "source": "cecf066f12f5"

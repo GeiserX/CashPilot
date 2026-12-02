@@ -7463,6 +7463,10 @@
     "text": "Papalitan ang {name} kapag tumatakbo na ang {final} ayon sa mga kondisyon ng worker na ito",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "Hindi napatunayan ng bagong tunnel ng {final} ang labasan nito, at walang ibang tunnel na makakatanggap ng mga kopya nito. Mananatili ang mga ito kung nasaan sila hanggang may Start o deploy sa proxy na ito na gagawa ng bagong tunnel para sa kanila.",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "Inihinto ang {name} ng may-ari nito o ng traffic cap, kaya hinayaan itong nakahinto",
     "source": "cecf066f12f5"

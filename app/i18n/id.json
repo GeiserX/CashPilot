@@ -7463,6 +7463,10 @@
     "text": "{name} diganti begitu {final} berjalan sesuai ketentuan worker ini",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "Tunnel baru {final} tidak membuktikan jalan keluarnya, dan tidak ada tunnel lain yang dapat menampung salinannya. Salinan tetap di tempatnya sampai start atau deploy pada proxy ini membuat tunnel baru untuknya.",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "{name} dihentikan oleh pemiliknya atau oleh batas lalu lintas, jadi dibiarkan berhenti",
     "source": "cecf066f12f5"

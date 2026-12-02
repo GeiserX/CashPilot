@@ -7463,6 +7463,10 @@
     "text": "{final}이(가) 이 워커의 조건대로 실행되면 {name}이(가) 교체됩니다",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "{final}의 새 터널이 출구를 증명하지 못했고, 다른 어떤 터널도 그 사본을 받을 수 없습니다. 이 프록시에서 시작 또는 배포가 새 터널을 만들 때까지 사본은 그대로 남습니다.",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "{name}은(는) 소유자나 트래픽 한도에 의해 중지되었으므로 중지된 상태로 두었습니다",
     "source": "cecf066f12f5"

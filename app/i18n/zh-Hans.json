@@ -7463,6 +7463,10 @@
     "text": "{final} 按此工作节点的条件运行后，{name} 将被替换",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "{final} 的新隧道未能证明其出口，也没有其他隧道可以接收其副本。在此代理上的启动或部署为它们创建新隧道之前，这些副本保持原位。",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "{name} 已被其所有者或流量上限停止，因此保持停止状态",
     "source": "cecf066f12f5"
