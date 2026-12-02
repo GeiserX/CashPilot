@@ -5377,6 +5377,62 @@ class TestRoundThreeFollowups:
         assert NAME in proxy_tunnel.held()
         assert docker.named(NAME).status != "running"
 
+    @pytest.mark.parametrize("when", ["before the clone starts", "after the clone started"])
+    def test_a_legacy_tunnel_that_trips_during_its_migration_holds_the_copy_that_moved(self, docker, when):
+        """The legacy tunnel's watchdog trips while its copy is cloned into the shared tunnel. The migration
+        started the clone unheld and then removed the tripped legacy tunnel, so the trip was lost: the copy ran on
+        in the shared tunnel and the next heartbeat saw only a healthy tunnel. The copy that moved is held and
+        stopped before the legacy tunnel goes: its trip is on the copy's record."""
+        legacy = _legacy_pair(docker, "earnfm", proxy=_socks())
+        real = proxy_tunnel._clone_into
+
+        def clone_into(*args, **kwargs):
+            if when == "before the clone starts":
+                _tripped(legacy)
+            clone = real(*args, **kwargs)
+            if when == "after the clone started":
+                _tripped(legacy)
+            return clone
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into):
+            moved = proxy_tunnel.migrate_legacy()
+        # Control: the migration itself went through, into the shared tunnel.
+        assert moved == ["cashpilot-earnfm-p3"]
+        shared = docker.named("cashpilot-tunnel-p3")
+        copy = docker.named("cashpilot-earnfm-p3")
+        assert proxy_tunnel._tunnel_id_of(copy) == shared.id
+        # The trip: the copy is held as the watchdog's and stopped, and the legacy tunnel keeps its trip.
+        assert "cashpilot-earnfm-p3" in proxy_tunnel.tripped_copies()
+        assert "cashpilot-earnfm-p3" in proxy_tunnel.held()
+        assert copy.status != "running"
+        assert docker.named("cashpilot-tunnel-earnfm-p3") is None, "removed once the trip was recorded"
+        # The next heartbeat keeps it so: only the owner's Start runs it again.
+        _heartbeat()
+        assert copy.status != "running" and "cashpilot-earnfm-p3" in proxy_tunnel.tripped_copies()
+
+    def test_a_legacy_tunnel_that_trips_holds_only_its_own_copy_not_one_from_a_healthy_tunnel(self, docker):
+        """Two legacy pairs migrate; the second one's tunnel trips while its copy moves. The copy that moved
+        from the first, healthy tunnel never lived behind the tripped one: it runs on, unheld."""
+        first = _legacy_pair(docker, "earnfm", proxy=_socks())
+        second = _legacy_pair(docker, "honeygain", proxy=_socks())
+        first.attrs["State"]["StartedAt"] = "2026-01-01T00:00:00Z"  # the second one's settings make the tunnel
+        real = proxy_tunnel._clone_into
+
+        def clone_into(client, member, tunnel, **kwargs):
+            clone = real(client, member, tunnel, **kwargs)
+            if str(member.name).startswith("cashpilot-honeygain-p3"):
+                _tripped(second)
+            return clone
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into):
+            moved = proxy_tunnel.migrate_legacy()
+        assert sorted(moved) == ["cashpilot-earnfm-p3", "cashpilot-honeygain-p3"]
+        assert "cashpilot-honeygain-p3" in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert docker.named("cashpilot-honeygain-p3").status != "running"
+        assert "cashpilot-earnfm-p3" not in proxy_tunnel.held()
+        assert docker.named("cashpilot-earnfm-p3").status == "running"
+        assert first.id not in docker.by_id or first.status != "running"
+
     def test_a_down_tunnel_under_the_name_that_never_gets_ready_goes_down_again(self, docker):
         old, current = _older_tunnel_retired_beside_a_current_one(docker)
         proxy_tunnel.stop("earnfm", 3)
@@ -7476,6 +7532,84 @@ class TestIsolatedTunnel:
         assert "cashpilot-earnfm-p3" not in proxy_tunnel.held()
         assert proxy_tunnel._tunnel_id_of(docker.named("cashpilot-earnfm-p3")) == new.id
 
+    @pytest.mark.parametrize("trip", [True, False])
+    def test_a_redeploy_past_its_deadline_after_the_old_tunnel_tripped_keeps_its_moved_copy_held(self, docker, trip):
+        """The owner redeploys earnfm. Its old tunnel is replaced and trips while the copies move; the
+        tunnel's preparation spends the deadline, so the redeploy stops before its new earner exists.
+        The moved earnfm is no Start of the owner's: it is held and stopped until a Redeploy succeeds,
+        or the copy runs on past the trip and nothing records it. Control (no trip): it runs, unheld."""
+        _deploy("earnfm")
+        _deploy("honeygain")
+        old = docker.named("cashpilot-tunnel-p3")
+        real_clone = proxy_tunnel._clone_into
+        spent = []
+
+        def clone_into(*args, **kwargs):
+            moved = real_clone(*args, **kwargs)
+            if trip and old.status == "running":
+                _tripped(old)
+            spent.append(True)  # the move took the rest of the deploy's time
+            return moved
+
+        def refuse_past(deadline, image):
+            if spent:
+                raise orchestrator._past_deadline(image)
+
+        _made_by_an_older_worker(old)
+        with (
+            patch.object(proxy_tunnel, "_clone_into", clone_into),
+            patch.object(orchestrator, "_refuse_past", refuse_past),
+            pytest.raises(orchestrator.PastDeadline),
+        ):
+            _deploy("earnfm")
+        new = docker.named("cashpilot-tunnel-p3")
+        moved = docker.named("cashpilot-earnfm-p3")
+        assert new.id != old.id and proxy_tunnel._tunnel_id_of(moved) == new.id, "replaced, and earnfm moved"
+        if not trip:
+            assert not proxy_tunnel.held()
+            assert moved.status == "running"
+            return
+        assert "cashpilot-honeygain-p3" in proxy_tunnel.held(), "the copy still in the tripped tunnel"
+        assert "cashpilot-earnfm-p3" in proxy_tunnel.held()
+        assert "cashpilot-earnfm-p3" in proxy_tunnel.tripped_copies()
+        assert moved.status != "running"
+        # The owner's next Redeploy that succeeds clears the hold.
+        _deploy("earnfm")
+        assert "cashpilot-earnfm-p3" not in proxy_tunnel.held()
+        assert "cashpilot-earnfm-p3" not in proxy_tunnel.tripped_copies()
+        assert docker.named("cashpilot-earnfm-p3").status == "running"
+
+    def test_a_redeploy_past_its_deadline_into_a_tunnel_that_tripped_before_keeps_its_copy_held(self, docker):
+        """As above, with the tunnel tripped before the Redeploy looked and no heartbeat since: the tunnel
+        starts again in place, and the Redeploy then misses its deadline. Its copy is no Start of the owner's."""
+        _deploy("earnfm")
+        _deploy("honeygain")
+        _tripped(docker.named("cashpilot-tunnel-p3"))
+        ensured = []
+        real_ensure = proxy_tunnel._ensure_tunnel
+
+        def ensure_tunnel(*args, **kwargs):
+            ensured.append(True)  # the tunnel's start took the rest of the deploy's time
+            return real_ensure(*args, **kwargs)
+
+        def refuse_past(deadline, image):
+            if ensured:
+                raise orchestrator._past_deadline(image)
+
+        with (
+            patch.object(proxy_tunnel, "_ensure_tunnel", ensure_tunnel),
+            patch.object(orchestrator, "_refuse_past", refuse_past),
+            pytest.raises(orchestrator.PastDeadline),
+        ):
+            _deploy("earnfm")
+        assert {"cashpilot-earnfm-p3", "cashpilot-honeygain-p3"} <= proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert docker.named("cashpilot-earnfm-p3").status != "running"
+        _heartbeat()
+        assert docker.named("cashpilot-earnfm-p3").status != "running"
+        _deploy("earnfm")
+        assert "cashpilot-earnfm-p3" not in proxy_tunnel.held()
+        assert docker.named("cashpilot-earnfm-p3").status == "running"
+
     def test_an_old_tunnel_that_cannot_be_read_after_the_move_holds_the_copies_that_moved(self, docker):
         """Only APIError counted as unread: a socket proxy restarted during the move let the copies run."""
         _deploy("earnfm")
@@ -7706,6 +7840,47 @@ class TestIsolatedTunnel:
         assert proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL) is current
         assert _member_ids(docker, current) == ["cashpilot-bitping-p3"]
         assert staged.id not in docker.by_id
+
+    @staticmethod
+    def _stopped_staged_isolated(docker, current):
+        """A staged isolated tunnel a worker made and proved, then died before any copy moved."""
+        staged = docker.create(
+            name=OWN_TUNNEL + "-next",
+            image=IMAGE,
+            labels={**current.labels, proxy_tunnel.LABEL_GATE: "b" * 12},
+            dns=[proxy_tunnel.INNER_DNS],
+        )
+        staged.files = dict(current.files)
+        return staged
+
+    @pytest.mark.parametrize("gate_trips", [True, False], ids=["gate-trips", "control"])
+    def test_an_old_isolated_tunnels_gate_that_trips_during_the_move_holds_the_moved_copy(self, docker, gate_trips):
+        """Finishing a staged tunnel stops the old one before it reads its last
+        watchdog state, so its inner cannot trip later. Its gate is no part of
+        that stop and keeps running: here it trips while the copy moves out. The
+        copy already runs in the new tunnel, and only its owner's Start may run
+        it again (the trip is the box's own IP, or a changed firewall)."""
+        _deploy_isolated()
+        current = docker.named(OWN_TUNNEL)
+        old_gate = _gate(docker, current)
+        staged = self._stopped_staged_isolated(docker, current)
+        real = proxy_tunnel._clone_into
+
+        def clone_into(client, member, tunnel, **kwargs):
+            moved = real(client, member, tunnel, **kwargs)
+            if gate_trips:
+                _tripped(old_gate)  # the old gate's watchdog exits 86 as the copy lands
+            return moved
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into):
+            assert proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL) is staged
+        earner = docker.named("cashpilot-bitping-p3")
+        assert staged.name == OWN_TUNNEL and _member_ids(docker, staged) == ["cashpilot-bitping-p3"]
+        if gate_trips:
+            assert earner.name in proxy_tunnel.held(), "the trip is recorded on the copy that moved"
+            assert earner.status != "running"
+        else:
+            assert not proxy_tunnel.held() and earner.status == "running"
 
     def test_the_heartbeat_waits_for_no_gate(self, docker):
         """A down isolated tunnel is started in the background: its gate's readiness wait holds no beat."""
@@ -9698,6 +9873,85 @@ class TestCodeRabbitRoundTwelveFollowups:
         assert docker.named(second).status != "running" and second in proxy_tunnel.held()
         assert second in proxy_tunnel.tripped_copies()
 
+    @pytest.mark.parametrize("chosen", [None, "cashpilot-m1-p3"])
+    def test_a_backup_that_trips_during_the_move_holds_the_copy_that_already_moved(self, docker, chosen):
+        """The backup trips while its first copy moves, after that copy's clone started in
+        the final tunnel. The next iteration holds the copy still in the backup, but the
+        one that moved first runs on in the final tunnel, unheld: a trip must hold every
+        copy that lived behind the tunnel, but the one the owner's Start is for."""
+        _deploy("m1")
+        _deploy("m2")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        old.rename(proxy_tunnel._replacement_backup_name(final, old))
+        new = docker.create(name=final, image=IMAGE, labels=dict(old.labels))
+        new.files = dict(old.files)
+        new.start()
+        real = proxy_tunnel._clone_into
+        moved = []
+
+        def clone_into(client, member, tunnel, **kwargs):
+            name = str(member.name)
+            result = real(client, member, tunnel, **kwargs)
+            if not moved:
+                moved.append(name)
+                _tripped(old)  # its watchdog stops the backup as the first copy lands in the final tunnel
+            return result
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into), proxy_tunnel._deploy_lock(3):
+            proxy_tunnel._replace_restarting(docker, old, chosen=chosen)
+        assert moved == ["cashpilot-m1-p3"]  # control: the setup moved m1 first
+        m1, m2 = docker.named("cashpilot-m1-p3"), docker.named("cashpilot-m2-p3")
+        # Control: the copy still in the backup is held, as before.
+        assert proxy_tunnel._tunnel_id_of(m2) == old.id and m2.status != "running"
+        assert "cashpilot-m2-p3" in proxy_tunnel.held()
+        assert proxy_tunnel._tunnel_id_of(m1) == new.id, "m1 moved before the trip"
+        if chosen is None:
+            assert "cashpilot-m1-p3" in proxy_tunnel.held() and "cashpilot-m1-p3" in proxy_tunnel.tripped_copies()
+            assert m1.status != "running"
+        else:
+            # The owner's Start of m1: it runs, as a Start of a tripped tunnel's copy does.
+            assert m1.status == "running" and "cashpilot-m1-p3" not in proxy_tunnel.held()
+
+    def test_the_source_a_start_checks_is_only_a_tunnel_of_its_proxy(self, docker):
+        """A Start stops and reads the tunnel its copy leaves: never another container whose namespace an
+        earner names, nor a lookup with no ID at all (a copy on Docker's bridge)."""
+        _deploy("m1")
+        earner = docker.named("cashpilot-m1-p3")
+        tunnel = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        assert proxy_tunnel._source_tunnel(docker, earner, 3) is tunnel
+        assert proxy_tunnel._source_tunnel(docker, earner, 4) is None, "another proxy's"
+        other = docker.create(name="someone-else", image=IMAGE, labels={})
+        earner.attrs["HostConfig"]["NetworkMode"] = f"container:{other.id}"
+        assert proxy_tunnel._source_tunnel(docker, earner, 3) is None
+        earner.attrs["HostConfig"]["NetworkMode"] = "bridge"
+        assert proxy_tunnel._source_tunnel(docker, earner, 3) is None
+
+    def test_a_backup_that_does_not_stop_after_its_copies_moved_holds_them(self, docker):
+        """After the moves the backup is stopped, so its watchdog state read then is its last before it goes.
+        One Docker will not stop could still trip, and its removal would take the trip with it: the copies
+        that moved from it are held first, as for a trip."""
+        _deploy("m1")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        old.rename(proxy_tunnel._replacement_backup_name(final, old))
+        new = docker.create(name=final, image=IMAGE, labels=dict(old.labels))
+        new.files = dict(old.files)
+        new.start()
+        real_stop = FakeContainer.stop
+
+        def stop(self, *args, **kwargs):
+            if self is old:
+                raise APIError("500 Server Error: stop timed out")
+            return real_stop(self, *args, **kwargs)
+
+        with patch.object(FakeContainer, "stop", stop), proxy_tunnel._deploy_lock(3):
+            proxy_tunnel._replace_restarting(docker, old)
+        m1 = docker.named("cashpilot-m1-p3")
+        assert proxy_tunnel._tunnel_id_of(m1) == new.id, "m1 moved"
+        assert "cashpilot-m1-p3" in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert m1.status != "running"
+
     def test_a_routed_isolated_copys_staged_tunnel_is_replaced_by_an_isolated_one(self, docker):
         earner = {"image": "mysterium/mysterium:1", "env": {"K": "m"}, "cap_add": ["NET_ADMIN"]}
         with patch.object(proxy_tunnel.route_gate, "routed", return_value={"mysterium": 3}):
@@ -10222,6 +10476,74 @@ class TestCodeRabbitRoundSixteenFollowups:
         m2 = docker.named("cashpilot-m2-p3")
         assert m2.status == "running"
         assert proxy_tunnel._tunnel_id_of(m2) == docker.named(proxy_tunnel.shared_tunnel_name(3)).id
+
+    @pytest.mark.parametrize("when", ["as the clone starts", "as its stop is cleared"])
+    @pytest.mark.parametrize("source", ["legacy-sent", "replaced-saved"])
+    def test_a_source_trip_during_the_caps_final_copy_move_refuses_the_start(self, docker, source, when):
+        # The cap held the copy, which is still in its old tunnel: a legacy one
+        # (the start sends settings), or the shared one an older worker made,
+        # which the start replaced, leaving the cap's held copy behind (saved
+        # settings). That tunnel runs again, and Docker refuses every stop of it.
+        # The start passed its last trip check; then the old tunnel tripped
+        # while the copy moved: as its clone started, or as the cap's stop of
+        # it was cleared, right before the original went. The cap's start is
+        # nobody's Start: the trip holds the moved copy, nothing of it runs,
+        # the start is refused, and the old tunnel keeps its trip.
+        if source == "legacy-sent":
+            _deploy("m1")
+            old = _legacy_pair(docker, "m2", proxy=_socks())
+            slug, proxy = "m2", _socks()
+        else:
+            _deploy("honeygain")
+            _deploy("earnfm")
+            old = docker.named("cashpilot-tunnel-p3")
+            _made_by_an_older_worker(old)
+            slug, proxy = "honeygain", None
+        name = proxy_tunnel.earner_name(slug, 3)
+        real_stop, real_carry, real_clear = FakeContainer.stop, proxy_tunnel._carry_redeploy, proxy_tunnel._set_held
+        seen = []
+
+        def stop(self, *args, **kwargs):
+            if self is old and self.status == "running":
+                raise APIError("500 Server Error: stop timed out")
+            return real_stop(self, *args, **kwargs)
+
+        def trip(clone_id):
+            if not seen:
+                seen.append(docker.by_id[clone_id].status if clone_id else "")
+                _tripped(old)  # its watchdog stops it as the copy moves
+
+        def carry_redeploy(client, copy, old_id, new_id):
+            if copy == name and when == "as the clone starts":
+                trip(new_id)
+            return real_carry(client, copy, old_id, new_id)
+
+        def set_held(copy, on, **kwargs):
+            if copy == name and not on and when == "as its stop is cleared":
+                trip(proxy_tunnel._recorded_containers().get(name))
+            return real_clear(copy, on, **kwargs)
+
+        proxy_tunnel.stop(slug, 3)  # the cap's stop
+        if old.status != "running":
+            old.start()  # Docker restarted it, or a person did
+        with (
+            patch.object(FakeContainer, "stop", stop),
+            patch.object(proxy_tunnel, "_carry_redeploy", carry_redeploy),
+            patch.object(proxy_tunnel, "_set_held", set_held),
+            pytest.raises(proxy_tunnel.TunnelTripped),
+        ):
+            proxy_tunnel.start(slug, 3, proxy, None, unless_tripped=True)
+        # Control: the trip came after the start's last check, with the clone running.
+        assert seen == ["running"]
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert all(c.status != "running" for c in docker.by_id.values() if str(c.name).startswith(name))
+        assert proxy_tunnel._tunnel_id_of(docker.named(name)) != old.id, "it moved, then the trip held it"
+        assert old.id in docker.by_id and proxy_tunnel.tripped(orchestrator._get_client(), old)
+        # The next heartbeat keeps it so, and the owner's Start runs it again.
+        _heartbeat()
+        assert docker.named(name).status != "running"
+        proxy_tunnel.start(slug, 3, proxy, None)
+        assert docker.named(name).status == "running" and name not in proxy_tunnel.held()
 
     def test_a_younger_legacy_copy_gets_a_turn_while_an_older_one_keeps_failing(self, docker):
         # m2 and m3 are legacy copies waiting on the same held shared tunnel.

@@ -1183,20 +1183,47 @@ def _hold_others_if_tripped(client: Any, tunnel: Any | None, chosen: str | None)
     _hold_others(client, tunnel, chosen)
 
 
-def _hold_moved_if_tripped(
-    client: Any, source: Any, new: Any, tripped_before: bool, moved: list[str], keep: str | None
-) -> None:
-    """A trip of ``source`` during a move holds and stops the copies that moved
-    from it to ``new`` (but ``keep``), and no other copy there. One that cannot
-    be read counts as tripped."""
+def _source_tripped(client: Any, source: Any) -> bool:
+    """The last watchdog state of ``source``, a tunnel copies just moved out of.
+
+    When no copy left in it should run, it is stopped first, an isolated one's
+    gate too: a stopped tunnel can trip no more, so this read is the last, and
+    its caller can remove it on this answer. One with a copy that should still
+    run (a move that failed put it back) is only read. One that cannot be
+    stopped or read counts as tripped."""
     try:
         source.reload()
-        trip = not tripped_before and tripped(client, source)
-    except (DockerException, requests.exceptions.RequestException) as exc:
-        logger.warning("Could not read %s after the move: %s", source.name, redact(str(exc)))
-        trip = True
+        stopped = held()
+        if not any(str(m.name) not in stopped and not _committed_leftover(client, m) for m in _members(client, source)):
+            # One that will not stop could still trip before its removal, which
+            # would take the trip with it: it counts as tripped, as a failed read.
+            if getattr(source, "status", "") in _LIVE:
+                with contextlib.suppress(DockerException, requests.exceptions.RequestException):
+                    source.stop(timeout=SIDECAR_STOP_SECONDS)
+            _stop_gate(client, source)
+            source.reload()
+            gate = _gate_of(client, source) if is_isolated(source) else None
+            if getattr(source, "status", "") in _LIVE or getattr(gate, "status", "") in _LIVE:
+                logger.warning("%s did not stop after its copies moved; holding them as for a trip", source.name)
+                return True
+        return tripped(client, source)
+    except Exception as exc:  # noqa: BLE001 - not known is tripped (fail closed)
+        logger.warning("Could not stop or read %s after the move: %s", source.name, redact(str(exc)))
+        return True
+
+
+def _hold_moved_if_tripped(client: Any, source: Any, new: Any, moved: list[str], exempt: str | None) -> bool:
+    """A trip of ``source``, before or during a move, holds and stops the copies
+    that moved from it to ``new``, and no other copy there. Whether it tripped.
+
+    ``exempt`` is the copy an owner's Start is for, which runs whatever tripped.
+    Never a deploy's own copy: its hold stays until the deploy succeeds (_deploy
+    clears it once its new earner runs), or a deploy that fails later would leave
+    it running past the trip. Nor the cap's, whose Start is nobody's."""
+    trip = _source_tripped(client, source)
     if trip:
-        _hold_and_stop([m for m in _members(client, new) if str(m.name) in moved and str(m.name) != keep])
+        _hold_and_stop([m for m in _members(client, new) if str(m.name) in moved and str(m.name) != exempt])
+    return trip
 
 
 def _hold_and_stop(members: list[Any]) -> None:
@@ -1995,8 +2022,11 @@ def _finish_copy_move(
         logger.warning("Could not remove %s after it moved: %s", original.name, redact(str(exc)))
         return False
     name, _, clone_id = ids
-    if _recorded_containers().get(name) == clone_id:
-        _set_id(MOVE_MARKER, f"{_created_key(*ids)}@original-removed", False)
+    try:
+        if _recorded_containers().get(name) == clone_id:
+            _set_id(MOVE_MARKER, f"{_created_key(*ids)}@original-removed", False)
+    except OSError as exc:  # the move is done; recover_moves finishes its record (_settle_move)
+        logger.warning("Could not close the move record of %s: %s", name, exc)
     return True
 
 
@@ -2049,11 +2079,14 @@ def _move_members(
     target: _StartApproval | None = None,
     chosen: str | None = None,
     moved: list[str] | None = None,
+    tried: list[str] | None = None,
 ) -> list[str]:
     """Move copies that should run. A held original moves only on its own Start.
 
     Returns the names moved; ``moved``, when given, is filled as each move
     completes, so the caller still knows them when a later move fails.
+    ``tried`` gets each name before its move starts: a move can commit and
+    still raise after (a record it could not close).
     """
     stopped = held()
     members = [
@@ -2073,6 +2106,8 @@ def _move_members(
         name = str(member.name)  # the original is renamed aside by the move
         if name != chosen and name in held():
             continue
+        if tried is not None:
+            tried.append(name)
         _clone_into(client, member, new, target=target)
         moved.append(name)
     return moved
@@ -2082,23 +2117,56 @@ def _move_checked(
     client: Any,
     source: Any,
     new: Any,
-    tripped_before: bool,
     moved: list[str],
-    keep: str | None,
+    exempt: str | None,
     target: _StartApproval | None,
     chosen: str | None,
-) -> None:
+) -> bool:
     """Move ``source``'s copies to ``new``, then hold the ones that moved if
-    ``source`` tripped meanwhile, on success and on a failed later move alike."""
+    ``source`` tripped, on success and on a failed later move alike. Every move
+    of copies out of a tunnel goes through here (or _move_copy_checked for one
+    copy), so no trip of the tunnel they leave is lost. Whether it tripped."""
+    tried: list[str] = []
     try:
-        _move_members(client, source, new, target=target, chosen=chosen, moved=moved)
+        _move_members(client, source, new, target=target, chosen=chosen, moved=moved, tried=tried)
     except Exception:
         try:
-            _hold_moved_if_tripped(client, source, new, tripped_before, moved, keep)
+            # Only the ones in ``new``: one whose move failed is back in ``source``.
+            _hold_moved_if_tripped(client, source, new, tried, exempt)
         except Exception as exc:  # noqa: BLE001 - keep the move's own error
             logger.warning("Could not hold the copies moved from %s: %s", source.name, redact(str(exc)))
         raise
-    _hold_moved_if_tripped(client, source, new, tripped_before, moved, keep)
+    return _hold_moved_if_tripped(client, source, new, moved, exempt)
+
+
+def _source_tunnel(client: Any, earner: Any, proxy_id: int) -> Any | None:
+    """The tunnel of this proxy whose namespace ``earner`` joined; None for any other container, or none."""
+    tid = _tunnel_id_of(earner)
+    source = _get(client, tid) if tid else None
+    return source if _is_tunnel(source, proxy_id) else None
+
+
+def _move_copy_checked(
+    client: Any, member: Any, source: Any | None, new: Any, *, target: _StartApproval | None, exempt: str | None
+) -> None:
+    """Move the one copy ``member`` out of ``source`` into ``new``, as _move_checked does for a group.
+
+    A trip of ``source`` holds and stops the moved copy, unless it is
+    ``exempt`` (an owner's Start), and raises TunnelTripped: the Start that
+    moved it (the cap's) is refused, and ``source`` is not removed."""
+    name = str(member.name)
+    try:
+        _clone_into(client, member, new, target=target)
+    except Exception:
+        if source is not None:
+            try:
+                # Held only if it is in ``new``: a move that failed put it back.
+                _hold_moved_if_tripped(client, source, new, [name], exempt)
+            except Exception as exc:  # noqa: BLE001 - keep the move's own error
+                logger.warning("Could not hold %s after its move: %s", name, redact(str(exc)))
+        raise
+    if source is not None and _hold_moved_if_tripped(client, source, new, [name], exempt) and name != exempt:
+        raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
 
 
 def _ensure_tunnel(
@@ -2186,7 +2254,7 @@ def _ensure_tunnel(
             with _swap_lock:
                 try:
                     current = _finish_staged(
-                        client, leftover, current, final, target=move_target, chosen=starting, keep=keep or starting
+                        client, leftover, current, final, target=move_target, chosen=starting, keep=starting
                     )
                 except _StagedUnusable:
                     # Neither tunnel can take the staged copies: both stay, and
@@ -2201,12 +2269,15 @@ def _ensure_tunnel(
     # each one (_hold_tripped), and the heartbeat may not have seen the trip
     # yet. A deploy of one copy is no Start of the others: their holds go in
     # before this tunnel runs again. ``starting`` is the copy the owner's Start
-    # is for, which is no Start of the others either.
+    # is for, which is no Start of the others either. A deploy's own copy
+    # (``keep``) is held too: no Start of the owner's runs it, and a deploy that
+    # fails later would leave it running past the trip. The deploy clears that
+    # hold once its new earner runs (_deploy).
     tripped_before = tripped(client, current)
     if cap_copy is not None and tripped_before:
         _hold_others(client, current, None)
         raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409)
-    _hold_others_if_tripped(client, current, keep or starting)
+    _hold_others_if_tripped(client, current, starting)
     broken = False
     # An older worker's tunnel, which Docker restarts on its own, is never used
     # as it is: replaced before any earner starts in it (_restarts_by_itself).
@@ -2227,7 +2298,7 @@ def _ensure_tunnel(
                 files,
                 secrets,
                 deadline=deadline,
-                chosen=keep or starting,
+                chosen=starting,
                 cap_copy=cap_copy,
             )
         except _Broken as exc:
@@ -2299,7 +2370,7 @@ def _ensure_tunnel(
                 with contextlib.suppress(APIError):
                     current.reload()
                 if not tripped_before and tripped(client, current):
-                    _hold_others(client, current, keep or starting)
+                    _hold_others(client, current, starting)
                 members = _members(client, current)
                 if expected_container is not None and any(m.id != expected_container for m in members):
                     raise ProxyTunnelError(t("err.proxy_tunnel.deploy_cannot_replace_other_containers"))
@@ -2312,23 +2383,21 @@ def _ensure_tunnel(
                         raise ProxyTunnelError(t("err.proxy_tunnel.could_not_keep_approved_container"))
                     retired = True
                     _promote_tunnel(client, new, current, final)
-                    # A trip of the old tunnel during the move: the copies that
-                    # moved are held before it goes, or nothing would show it.
-                    # Also when a later move fails, as the ones done stay in new.
+                    # A trip of the old tunnel before or during the move: the
+                    # copies that moved are held before it goes, or nothing
+                    # would show it. Also when a later move fails, as the ones
+                    # done stay in new. A deploy's own copy too (``keep``): only
+                    # an owner's Start runs a copy past a trip, and the deploy
+                    # clears that hold once its new earner runs.
                     from_current: list[str] = []
-                    _move_checked(
-                        client, current, new, tripped_before, from_current, keep or starting, move_target, starting
-                    )
+                    _move_checked(client, current, new, from_current, starting, move_target, starting)
                     _remove_original(client, current, new)
             if staged_original is not None:
-                staged_tripped = tripped(client, staged_original)
-                _hold_others_if_tripped(client, staged_original, keep or starting)
+                _hold_others_if_tripped(client, staged_original, starting)
                 # As for current above, and only the copies that moved from it:
                 # one from current never tripped.
                 from_staged: list[str] = []
-                _move_checked(
-                    client, staged_original, new, staged_tripped, from_staged, keep or starting, move_target, starting
-                )
+                _move_checked(client, staged_original, new, from_staged, starting, move_target, starting)
                 _remove_original(client, staged_original, new)
         except Exception:
             try:
@@ -3126,7 +3195,9 @@ def _finish_staged(
             trip = True
         if trip:
             _hold_others(client, current, keep)
-        _move_members(client, current, staged, target=target, chosen=chosen)
+        # An isolated tunnel's gate is no part of that stop and can still trip
+        # while the copies move: the ones that moved are held then.
+        _move_checked(client, current, staged, [], chosen, target, chosen)
         _remove_original(client, current, staged)
     logger.info("Finished moving the copies of %s into its new tunnel", final)
     return staged
@@ -3145,7 +3216,8 @@ def _undo_staged(client: Any, staged: Any, current: Any, why: str) -> Any:
     that no longer works), and a deploy's new settings are written only into
     ``current``. Moved back, every copy has an exit and a deploy can fix it."""
     try:
-        _move_members(client, staged, current)
+        # Its gate can still trip while the copies move back.
+        _move_checked(client, staged, current, [], None, None, None)
     except Exception as exc:  # noqa: BLE001 - the detail may hold the proxy's secrets
         raise ProxyTunnelError(
             t("err.proxy_tunnel.copies_could_not_move_back", why=why, name=current.name, exc=redact(str(exc)))
@@ -4112,7 +4184,7 @@ def _start(
                 # Start, so the replacement left it in the old tunnel
                 # (_move_members). It moves here, as with sent settings below,
                 # once no trip holds it: a trip during the replacement did.
-                source = _get(client, _tunnel_id_of(earner))
+                source = _source_tunnel(client, earner, proxy_id)
                 try:
                     trip = name in tripped_copies() or (source is not None and tripped(client, source))
                 except OSError:
@@ -4120,7 +4192,9 @@ def _start(
                 if trip:
                     raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
                 with _swap_lock:
-                    _clone_into(client, earner, tunnel, target=target)
+                    # And during the move: a trip of the old tunnel before it
+                    # goes holds the copy and refuses this start.
+                    _move_copy_checked(client, earner, source, tunnel, target=target, exempt=None)
                     if source is not None:
                         try:
                             _remove_original(client, source, tunnel)
@@ -4191,7 +4265,10 @@ def _start(
                 # tunnel (a routed service's in its own). A legacy tunnel goes
                 # with it.
                 with _swap_lock:
-                    _clone_into(client, earner, shared, target=target)
+                    # A trip of the tunnel it leaves, before that tunnel goes,
+                    # holds it: only its owner's Start runs it past one.
+                    source = _source_tunnel(client, earner, proxy_id)
+                    _move_copy_checked(client, earner, source, shared, target=target, exempt=chosen)
                     if tunnel is not None:
                         try:
                             _remove_original(client, tunnel, shared)
@@ -5072,10 +5149,13 @@ def _migrate_into(
             _retire_stopped_legacy(client, tunnel, proxy_id)
             continue
         with _swap_lock:
-            for member in _members(client, tunnel):
-                if str(member.name) not in held() or str(member.name) == chosen:
-                    clone = _clone_into(client, member, shared)
-                    moved.append(str(clone.name))
+            # A trip of the legacy tunnel before or during the move holds its
+            # copies: the ones still in it, and the ones that moved.
+            copies: list[str] = []
+            try:
+                _move_checked(client, tunnel, shared, copies, chosen, None, chosen)
+            finally:
+                moved += copies
             _remove_original(client, tunnel, shared)
     if moved:
         logger.info(
@@ -5914,7 +5994,9 @@ def _replace_restarting(
             # Again: the target's start and wait gave the source time to trip.
             tunnel.reload()
             _hold_others_if_tripped(client, tunnel, chosen)
-            _move_members(client, tunnel, target, target=move_target, chosen=chosen)
+            # And during the move: the copies that moved are held then, as they
+            # are out of every other tunnel (_move_checked).
+            _move_checked(client, tunnel, target, [], chosen, move_target, chosen)
             _remove_original(client, tunnel, target)
         logger.info("Moved the copies of %s into %s", tunnel.name, final)
         return target, exit_info
