@@ -2576,11 +2576,9 @@ def _successor_ready(
     replacing_tunnel: bool,
     move: tuple[str, str, str] | None,
     recovery_source_id: str,
-    clear_hold: str = "",
 ) -> Any:
     """Check that ``replacement`` runs in a ready tunnel, as _remove_original needs, and
-    record a move as started. Whether ``original``, a tunnel, still holds copies.
-    ``clear_hold``: a held copy the move starts, its stop cleared before the last read."""
+    record a move as started. Whether ``original``, a tunnel, still holds copies."""
     if replacing_tunnel:
         tunnel = replacement
     else:
@@ -2600,15 +2598,6 @@ def _successor_ready(
         # The source can trip during the writes. Then recheck the destination,
         # since its run or gate can change while Docker answers about the source.
         _check_move_source(client, recovery_source_id, move[0])
-        if clear_hold:
-            # The last point at which the original can still come back held. A
-            # clear the disk refuses raises, and so does a read below that fails:
-            # the caller puts the stop and the original back. A worker exit before
-            # the clear leaves a held copy, which recover_moves restores. One after
-            # it leaves an unheld copy, which recover_moves finishes. A clear that
-            # is not durable still counts, and the Start reports it
-            # (_clear_held_for_start again).
-            _clear_held_for_start(clear_hold)
     # Read again after the records, right before the deletion: an isolated
     # tunnel's /run/ready outlives its gate, so its run alone is no way out.
     if not _same_run(tunnel, run) or not _gate_serves(client, tunnel):
@@ -2644,12 +2633,10 @@ def _remove_original(
     """Discard a replaced container only while its successor runs in a ready tunnel.
 
     ``clear_hold`` names a held copy a move starts: its stop is cleared once the
-    successor proved ready, before the last read ahead of the original's removal."""
+    successor proved ready, right before the original goes."""
     replacing_tunnel = _is_tunnel(original)
     try:
-        remaining = _successor_ready(
-            client, original, replacement, replacing_tunnel, move, recovery_source_id, clear_hold
-        )
+        remaining = _successor_ready(client, original, replacement, replacing_tunnel, move, recovery_source_id)
     except (DockerException, requests.exceptions.RequestException) as exc:
         # A successor Docker cannot show never proved it is ready: the caller
         # undoes the change as for one that exited, and never commits it.
@@ -2675,6 +2662,19 @@ def _remove_original(
         # The forced DELETE ends one the first stop could not.
         _remove_quietly(original, stop_timeout, volumes=replacing_tunnel, stop=False)
     else:
+        if clear_hold:
+            # The last point at which the original can still come back held. A
+            # clear the disk refuses raises, and the caller puts the original
+            # back. A worker exit before the clear leaves a held copy, which
+            # recover_moves restores. One after it leaves an unheld copy, which
+            # recover_moves finishes. A clear that is not durable still counts,
+            # and the Start reports it (_clear_held_for_start again). It comes
+            # after the last read on purpose: a tunnel lost during the write is
+            # one lost just after the removal (its firewall holds the clone, and
+            # the heartbeat repairs it). Before that read, a failed read would
+            # need the stop written back, and a disk that refuses that write
+            # would leave a failed Start's copy unheld.
+            _clear_held_for_start(clear_hold)
         # The clone inherits the original's volumes, including its secrets.
         with contextlib.suppress(NotFound):
             original.remove(force=True, v=False)
