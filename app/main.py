@@ -500,34 +500,9 @@ async def _run_health_check() -> None:
             else:
                 events.append((slug, "check_down", status))
 
-        online = [w for w in workers if w.get("status") == "online"]
-        # "Missing from a heartbeat" is only evidence of being DOWN if every
-        # online worker could actually look. A worker whose Docker socket became
-        # unreadable — unmounted by a host update, permissions changed, daemon
-        # erroring — keeps heartbeating happily and reports zero containers, so
-        # this loop wrote a durable check_down for EVERY deployment every five
-        # minutes while those containers were up and earning. The user watched
-        # each service's Health column fall and its uptime read 0%, and the
-        # events kept dragging the 7-day score long after the socket was fixed.
-        #
-        # The deployments table has no worker column, so a missing container
-        # cannot be attributed to a particular host: if any online worker is
-        # blind, the container might be on that one. Unknown is not down, so
-        # nothing is recorded — the score is left untouched rather than
-        # invented.
-        # A phone has no Docker by design, so it cannot be hiding a missing
-        # container and is not blind in this sense. Counting it switched the
-        # missing-container check off for the whole fleet whenever a phone was
-        # online, and warned about it every five minutes.
-        # A paired Desktop reports its containers and sends no docker_available
-        # either; counting it as blind did the same to every fleet with one.
-        blind = [w for w in online if placement.is_blind(w)]
-        # Nor if one that can see Docker said its lists are not whole: a routed
-        # service's copy is left out of a heartbeat whose routes were not read,
-        # and may still run there.
-        partial = [w for w in online if placement.can_see_docker(w) and _heartbeat_partial(placement.system_info(w))]
+        complete, blind, partial = placement.fleet_inventory(workers)
         _report_blind_workers(blind, partial)
-        if online and not blind and not partial:
+        if complete:
             deployments = await database.get_deployments()
             for d in deployments:
                 slug = d["slug"]
@@ -546,14 +521,11 @@ async def _run_health_check() -> None:
         logger.warning("Health check skipped: %s", exc)
 
 
-def _heartbeat_partial(info: dict[str, Any]) -> bool:
-    """Whether a worker's heartbeat said it could not list everything: its
-    containers, its proxied copies, or which of those are routed services."""
-    return (
-        info.get("containers_listed") is False
-        or ("proxied" in info and info["proxied"] is None)
-        or info.get("routes_read") is False
-    )
+_heartbeat_partial = placement.heartbeat_partial
+
+
+def _now_utc() -> datetime:
+    return datetime.now(UTC)
 
 
 # The blind and the partial workers the last warning named. The health check
@@ -4185,7 +4157,10 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
     # exit IP can be a home WAN address (a Tailscale exit node), so that key
     # never sees it; a signed-in user already reads it on the workers page.
     show_route = (user or {}).get("r") != "reader"
-    statuses: list[dict[str, Any]] = await _get_all_worker_containers()
+    # One read of the workers for both real container rows and the missing-row
+    # inventory check below, so the two never judge different heartbeat snapshots.
+    workers = await database.list_workers()
+    statuses: list[dict[str, Any]] = await _get_all_worker_containers(workers)
 
     # Get latest earnings per platform for balance display
     earnings = await database.get_earnings_summary()
@@ -4266,11 +4241,15 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
         if _STATUS_PRIORITY.get(cur, 9) < _STATUS_PRIORITY.get(agg["best_status"], 9):
             agg["best_status"] = cur
 
+    deployments = await database.get_deployments()
+    placement_specs = await database.list_deployment_placements()
+    missing_slugs = placement.missing_deployments(deployments, placement_specs, workers, now=_now_utc())
+
     result = []
-    # Custom definitions, read only when a custom container is on the fleet, so
-    # a dashboard without one asks the database nothing new.
+    # Custom definitions, read only when a custom container is on the fleet or
+    # missing from it, so a dashboard without one asks the database nothing new.
     customs: dict[str, dict[str, Any]] = {}
-    if any(custom_services.is_custom_slug(slug) for slug in slug_agg):
+    if any(custom_services.is_custom_slug(slug) for slug in (*slug_agg, *missing_slugs)):
         try:
             customs = {row["slug"]: row["definition"] for row in await database.list_custom_services()}
         except Exception as exc:
@@ -4424,20 +4403,21 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
         result.append(entry)
 
     # Include external services (no Docker container, e.g. Grass, Bytelixir)
+    # and managed deployments confirmed absent from a complete fleet inventory.
     seen_slugs = {r["slug"] for r in result}
-    deployments = await database.get_deployments()
     for d in deployments:
         slug = d["slug"]
         if slug in seen_slugs:
             continue
-        if d.get("status") != "external":
+        is_external = d.get("status") == "external"
+        if not is_external and slug not in missing_slugs:
             continue
         svc = catalog.get_service(slug)
         health = health_map.get(slug, {})
         entry = {
             "slug": slug,
             "name": svc["name"] if svc else slug,
-            "container_status": "external",
+            "container_status": "external" if is_external else "missing",
             # None, not 0.0, when CashPilot has never read this service.
             #
             # A missing earnings row means "no reading", and rendering it as
@@ -4454,15 +4434,15 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             "balance": balance_map.get(slug),
             "balance_known": slug in balance_map,
             "currency": currency_map.get(slug, "USD"),
-            "cpu": "",
-            "memory": "",
-            "image": "",
+            "cpu": "" if is_external else None,
+            "memory": "" if is_external else None,
+            "image": "" if is_external else ((svc.get("docker") or {}).get("image", "") if svc else ""),
             "category": svc.get("category", "") if svc else "",
-            "health_score": None,
-            "uptime_pct": None,
-            "restarts_7d": 0,
-            "crashes_7d": 0,
-            "unstable": False,
+            "health_score": None if is_external else health.get("score"),
+            "uptime_pct": None if is_external else health.get("uptime_pct"),
+            "restarts_7d": 0 if is_external else health.get("restarts", 0),
+            "crashes_7d": 0 if is_external else health.get("crashes", 0),
+            "unstable": False if is_external else health.get("crashes", 0) >= 3,
             "instances": 0,
             "instance_details": [],
             "collector_disconnected": slug in alert_slugs and slug not in _account_disabled,
@@ -4473,6 +4453,12 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             "collector_notice": notice_map.get(slug, ""),
         }
         _apply_service_meta(entry, svc)
+        if not is_external and not svc and slug in customs:
+            definition = customs[slug]
+            entry["name"] = definition.get("name") or slug
+            entry["category"] = "custom"
+            entry["custom"] = True
+            entry["image"] = definition.get("image", "")
         result.append(entry)
 
     return result

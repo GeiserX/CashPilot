@@ -5151,6 +5151,10 @@
     "text": "Bên ngoài",
     "source": "68c114ea9c8c"
   },
+  "app.status.missing": {
+    "text": "Bị thiếu",
+    "source": "6be36ca49ee8"
+  },
   "app.status.paused": {
     "text": "Tạm dừng",
     "source": "e159b06187d3"

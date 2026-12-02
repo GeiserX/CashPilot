@@ -5151,6 +5151,10 @@
     "text": "外部",
     "source": "68c114ea9c8c"
   },
+  "app.status.missing": {
+    "text": "缺失",
+    "source": "6be36ca49ee8"
+  },
   "app.status.paused": {
     "text": "已暂停",
     "source": "e159b06187d3"

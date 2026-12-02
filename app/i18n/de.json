@@ -5151,6 +5151,10 @@
     "text": "Extern",
     "source": "68c114ea9c8c"
   },
+  "app.status.missing": {
+    "text": "Fehlt",
+    "source": "6be36ca49ee8"
+  },
   "app.status.paused": {
     "text": "Pausiert",
     "source": "e159b06187d3"

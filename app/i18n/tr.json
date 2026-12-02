@@ -5151,6 +5151,10 @@
     "text": "Harici",
     "source": "68c114ea9c8c"
   },
+  "app.status.missing": {
+    "text": "Eksik",
+    "source": "6be36ca49ee8"
+  },
   "app.status.paused": {
     "text": "Duraklatıldı",
     "source": "e159b06187d3"

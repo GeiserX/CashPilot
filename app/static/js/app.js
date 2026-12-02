@@ -247,6 +247,7 @@ const CP = (() => {
       case 'created': return t('app.status.created');
       case 'dead': return t('app.status.dead');
       case 'removing': return t('app.status.removing');
+      case 'missing': return t('app.status.missing');
       case 'unknown': return t('app.status.unknown');
       default: return capFirst(s);
     }
@@ -1411,7 +1412,7 @@ const CP = (() => {
   }
 
   function sortServices(services, breakdownMap) {
-    const statusOrder = { running: 0, external: 1, restarting: 2, paused: 3, stopped: 4, exited: 5, error: 6 };
+    const statusOrder = { running: 0, external: 1, restarting: 2, paused: 3, stopped: 4, exited: 5, error: 6, missing: 7 };
     services.sort((a, b) => {
       let va, vb;
       switch (_sortCol) {
@@ -1894,7 +1895,9 @@ const CP = (() => {
         (byBox[key] = byBox[key] || []).push(inst);
       }
       const states = details.map(copyState);
-      const worst = states.reduce((w, st) => (rank[st] < rank[w] ? st : w), 'ok');
+      const worst = svc.container_status === 'missing'
+        ? 'fail'
+        : states.reduce((w, st) => (rank[st] < rank[w] ? st : w), 'ok');
       const up = states.filter(st => st === 'ok').length;
       return { svc, byBox, external, worst: external ? 'ext' : worst, up, total: details.length };
     });
@@ -2600,6 +2603,7 @@ const CP = (() => {
 
   function renderServiceRow(svc, bk) {
     const isExternal = svc.container_status === 'external';
+    const isMissing = svc.container_status === 'missing';
     const statusClass = isExternal ? 'external' : (svc.container_status || 'stopped').toLowerCase();
     const statusLabel = isExternal ? t('app.status.external') : statusLabelOf(statusClass);
     const instances = svc.instances || 0;
@@ -2708,9 +2712,9 @@ const CP = (() => {
       balanceHtml = `${formatCurrency(displayBalance, currency)}${cashOutHtml}${ageLabel}${bonusLabel}${disconnectedLabel}`;
     }
 
-    // CPU/Memory — skip for external; show avg for multi-instance
+    // CPU/Memory — skip for external and missing; show avg for multi-instance
     let cpuStr, memStr;
-    if (isExternal) {
+    if (isExternal || isMissing) {
       cpuStr = '<span class="muted">&mdash;</span>';
       memStr = '<span class="muted">&mdash;</span>';
     } else if (svc.cpu == null || svc.memory == null) {
@@ -2802,6 +2806,14 @@ const CP = (() => {
       actionBtns = `<div class="action-btns">${claimBtn}${settingsBtn}${chevron}</div>`;
     } else if (isExternal) {
       actionBtns = `<div class="action-btns">${claimBtn}${settingsBtn}</div>`;
+    } else if (isMissing) {
+      actionBtns = `<div class="action-btns">
+          ${claimBtn}
+          ${settingsBtn}
+          ${_canWrite ? `
+          <button class="btn btn-primary btn-sm" data-action="openServiceDetail" data-stop="1" data-a1="${escapeHtml(svc.slug)}">${t('app.redeploy')}</button>
+          <button class="btn btn-ghost btn-sm" data-action="forgetDeployment" data-stop="1" data-a1="${escapeHtml(svc.slug)}">${t('app.attn.forget')}</button>` : ''}
+        </div>`;
     } else {
       // Single instance — build container buttons targeting the right node
       const inst = details[0] || {};
