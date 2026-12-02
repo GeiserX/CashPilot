@@ -1092,11 +1092,11 @@ def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False) -> None:
 
     Nothing for a tunnel that is not isolated. The tunnel must be stopped: the
     gate's address it reads (gate_ip) is written here. An ordinary startup
-    failure removes the gate and leaves the tunnel down.
+    failure removes the gate and leaves the tunnel down. A new watchdog trip
+    is retained for the heartbeat to hold its copies.
 
-    ``keep_trip`` keeps a tripped gate, including one that trips while coming
-    up. Read its exit after stopping it, so a later heartbeat can still see
-    the trip and hold its copies (_hold_tripped)."""
+    ``keep_trip`` also checks the previous gate after stopping it and keeps
+    it if the watchdog tripped."""
     tag = _labels(tunnel).get(LABEL_GATE)
     if not tag:
         return
@@ -1149,9 +1149,8 @@ def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False) -> None:
         with contextlib.suppress(Exception):
             gate.stop(timeout=SIDECAR_STOP_SECONDS)
         try:
-            if keep_trip:
-                gate.reload()
-            if not keep_trip or not _exited_tripped(gate):
+            gate.reload()
+            if not _exited_tripped(gate):
                 gate.remove(force=True, v=True)
         except NotFound:
             pass
