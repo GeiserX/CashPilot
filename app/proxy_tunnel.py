@@ -63,6 +63,7 @@ import tarfile
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -1864,7 +1865,9 @@ def _clone_into(
     try:
         # Its stop is cleared inside the move, after the clone proved ready and
         # before the original goes (_remove_original).
-        finished = _finish_copy_move(client, member, clone, ids, clear_hold=name if holding else "")
+        finished = _finish_copy_move(
+            client, member, clone, ids, clear_hold=(lambda: _clear_held_for_start(name)) if holding else None
+        )
     except _MoveCommitPending:
         # An unanswered DELETE may already have removed the original.
         raise
@@ -1969,11 +1972,11 @@ def _finish_copy_move(
     ids: tuple[str, str, str],
     *,
     recovery_source_id: str = "",
-    clear_hold: str = "",
+    clear_hold: Callable[[], _RecordNotFlushed | None] | None = None,
     committed: bool = False,
 ) -> bool:
     """Commit the checked start and leave the record if Docker keeps the original. Whether the original went.
-    ``clear_hold`` is a held copy whose Start this move is (_remove_original)."""
+    ``clear_hold`` clears a held copy when this move is its Start (_remove_original)."""
     try:
         _remove_original(
             client,
@@ -2847,13 +2850,13 @@ def _remove_original(
     *,
     move: tuple[str, str, str] | None = None,
     recovery_source_id: str = "",
-    clear_hold: str = "",
+    clear_hold: Callable[[], _RecordNotFlushed | None] | None = None,
     committed: bool = False,
 ) -> bool:
     """Discard a replaced container only while its successor runs in a ready tunnel.
 
-    ``clear_hold`` names a held copy a move starts: its stop is cleared once the
-    successor proved ready, right before the original goes."""
+    ``clear_hold`` clears the stop of a held copy once the successor proved
+    ready, right before the original goes."""
     replacing_tunnel = _is_tunnel(original)
     try:
         remaining = _successor_ready(
@@ -2896,7 +2899,7 @@ def _remove_original(
             # the heartbeat repairs it). Before that read, a failed read would
             # need the stop written back, and a disk that refuses that write
             # would leave a failed Start's copy unheld.
-            _clear_held_for_start(clear_hold)
+            clear_hold()
         # The clone inherits the original's volumes, including its secrets.
         try:
             original.remove(force=True, v=False)
@@ -4066,6 +4069,23 @@ def _start(
                 cap_copy=name if unless_tripped else None,
             )
         except _Broken as exc:
+            if move_phase == "committed":
+                # The move already proved this clone and committed it. Its
+                # old earner is no longer a rollback target, so clear the
+                # leftover before the usual broken-tunnel replacement.
+                with _swap_lock, contextlib.suppress(NotFound):
+                    move_aside.remove(force=True, v=False)
+                if _get(client, move_aside.id) is None:
+                    _settle_move(client, name, 0)
+                    return _start(
+                        slug,
+                        proxy_id,
+                        proxy,
+                        own_ip,
+                        earner.id,
+                        expected_containers=expected_containers,
+                        unless_tripped=unless_tripped,
+                    )
             raise ProxyTunnelError(
                 t("err.proxy_tunnel.docker_could_not_start_not", name=tunnel.name, exc=exc, name2=name)
             ) from None
@@ -4234,6 +4254,12 @@ def _start(
                 raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
         if move_phase is not None:
             holder_was_held = name in held()
+            not_durable = None
+
+            def clear_hold() -> None:
+                nonlocal not_durable
+                not_durable = _clear_held_for_start(name)
+
             try:
                 earner.reload()
                 if earner.status != "running" or earner_action(earner, current, True) == "restart":
@@ -4243,7 +4269,7 @@ def _start(
                     move_aside,
                     earner,
                     (name, move_aside.id, earner.id),
-                    clear_hold=name if holder_was_held else "",
+                    clear_hold=clear_hold if holder_was_held else None,
                     committed=move_phase == "committed",
                 )
             except _MoveCommitPending:
@@ -4253,7 +4279,7 @@ def _start(
                     with contextlib.suppress(Exception):
                         earner.stop(timeout=orchestrator._get_stop_timeout(slug))
                 raise
-            return _started(exit_info, name, _clear_held_for_start(name))
+            return _started(exit_info, name, not_durable)
         if proxy is not None:
             earner = _get(client, name)
             if earner is not None and _tunnel_id_of(earner) != shared.id:
@@ -5435,7 +5461,7 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
     for key, half in halves.items():
         holder = pairs.get(key, (None, None))[0]
         moving = str(half.name).endswith(MOVING_SUFFIX)
-        if moving and _committed_move(client, str(half.name).removesuffix(MOVING_SUFFIX), holder, half):
+        if moving and _committed_move(client, str(half.name).removesuffix(MOVING_SUFFIX), holder, half) == "committed":
             continue
         if moving or holder is None:
             tunnel = tunnels.get(_tunnel_id_of(half))
