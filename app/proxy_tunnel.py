@@ -2464,10 +2464,10 @@ def _restart_members(client: Any, tunnel: Any) -> None:
             logger.warning("Could not restart %s into its tunnel: %s", member.name, exc)
 
 
-def _ready_run(tunnel: Any) -> str | None:
+def _ready_run(tunnel: Any, *, check_gate: bool = True) -> str | None:
     """The current tunnel run when it can accept a copy."""
     tunnel.reload()
-    if not _replaced_before_use(tunnel) and _read_exit(tunnel) is not None:
+    if not _replaced_before_use(tunnel) and _read_exit(tunnel, check_gate=check_gate) is not None:
         return _started_at(tunnel)
     return None
 
@@ -2559,13 +2559,17 @@ def _remove_original(
     return True
 
 
-def _gate_serves(client: Any, tunnel: Any) -> bool:
+def _gate_serves(client: Any, tunnel: Any, *, retry_transient: bool = False) -> bool:
     """Whether ``tunnel`` has a way out past its firewall: always for a shared
     one, only while its gate runs for an isolated one. Unread is down."""
     try:
         return not is_isolated(tunnel) or _gate_running(client, tunnel)
-    except Exception:  # noqa: BLE001 - an unreadable gate is unproven
-        return False
+    except Exception as exc:  # noqa: BLE001 - an unreadable gate is unproven
+        if not retry_transient or not orchestrator._outcome_unknown(exc):
+            return False
+    # One lost Docker response says nothing about the gate. Bound the retry
+    # to one inspect, and stop on an observed failure or a second lost read.
+    return _gate_serves(client, tunnel)
 
 
 def _same_run(tunnel: Any, run: str) -> bool:
@@ -2595,21 +2599,23 @@ def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = 
     once the run it is in is ready.
     """
     timeout = orchestrator._get_stop_timeout(slug)
+    isolated = is_isolated(tunnel)
 
     def gate_up() -> bool:
-        if not is_isolated(tunnel):
+        if not isolated:
             return True
         try:
             resolved = client if client is not None else orchestrator._get_client()
         except Exception:  # noqa: BLE001 - an unreadable gate is unproven
             return False
-        return _gate_serves(resolved, tunnel)
+        return _gate_serves(resolved, tunnel, retry_transient=True)
 
-    run = _ready_run(tunnel)
+    # Check the gate explicitly with a retry, after reading the inner's ready file.
+    run = _ready_run(tunnel, check_gate=False)
     if _replaced_before_use(tunnel):
         logger.warning("The tunnel of %s is one %s; not starting it", earner.name, _why_replaced(tunnel))
         return False
-    if run is None or not gate_up():
+    if run is None or not gate_up() or (isolated and not _same_run(tunnel, run)):
         logger.warning("The tunnel of %s is not ready; not starting it", earner.name)
         return False
     same = False
@@ -2629,7 +2635,7 @@ def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = 
                 raise
             orchestrator._await_start(None, str(earner.name), earner, began, exc)
     finally:
-        same = _same_run(tunnel, run) and gate_up()
+        same = gate_up() and _same_run(tunnel, run)
         if not same:
             logger.warning(
                 "The tunnel of %s restarted while it started, or its gate stopped, or could not be read; stopping it",
@@ -4568,13 +4574,13 @@ def _started_at(container: Any) -> str:
     return str(state.get("StartedAt") or "")
 
 
-def _read_exit(sidecar: Any) -> dict[str, Any] | None:
+def _read_exit(sidecar: Any, *, check_gate: bool = True) -> dict[str, Any] | None:
     if sidecar.status != "running":
         return None
     try:
         # An isolated tunnel's /run/ready stays after its gate is gone: no exit
         # then, nor when the gate cannot be read.
-        if is_isolated(sidecar) and not _gate_running(orchestrator._get_client(), sidecar):
+        if check_gate and is_isolated(sidecar) and not _gate_running(orchestrator._get_client(), sidecar):
             return None
         code, out = sidecar.exec_run(["cat", "/run/ready"], demux=False)
     except Exception:  # noqa: BLE001 - unknown is the honest answer

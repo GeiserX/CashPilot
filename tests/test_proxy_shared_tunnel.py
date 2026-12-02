@@ -6574,7 +6574,77 @@ class TestIsolatedTunnel:
             _deploy_isolated()
 
         assert docker.named("cashpilot-bitping-p3") is None
+        assert docker.named(OWN_TUNNEL) is None
+        assert not docker.networks.list(filters={"label": [proxy_tunnel.LABEL_GATE_OF]})
+        assert not any(c.labels.get(proxy_tunnel.LABEL_GATE_OF) for c in docker.by_id.values())
         assert "cashpilot-bitping-p3" not in proxy_tunnel._read_names(proxy_tunnel.NEW_MARKER)
+        assert "cashpilot-bitping-p3" not in proxy_tunnel._recorded_containers()
+
+    @pytest.mark.parametrize("status", ["created", "running"])
+    def test_isolated_deploy_survives_one_gate_inspect_timeout(self, docker, status):
+        real_gate_of = proxy_tunnel._gate_of
+        timed_out = False
+
+        def slow_gate(client, tunnel):
+            nonlocal timed_out
+            earner = docker.named("cashpilot-bitping-p3")
+            if not timed_out and earner is not None and earner.status == status:
+                timed_out = True
+                raise requests.exceptions.ReadTimeout("gate inspect timed out")
+            return real_gate_of(client, tunnel)
+
+        with patch.object(proxy_tunnel, "_gate_of", side_effect=slow_gate):
+            _deploy_isolated()
+
+        assert timed_out
+        earner = docker.named("cashpilot-bitping-p3")
+        assert earner.status == "running"
+        assert proxy_tunnel._recorded_containers()[earner.name] == str(earner.id)
+
+    def test_isolated_deploy_refuses_a_gate_that_cannot_be_read_after_the_retry(self, docker):
+        real_gate_of = proxy_tunnel._gate_of
+        attempts = 0
+
+        def unreadable_gate(client, tunnel):
+            nonlocal attempts
+            earner = docker.named("cashpilot-bitping-p3")
+            if earner is not None and earner.status == "running":
+                attempts += 1
+                raise requests.exceptions.ReadTimeout("gate inspect timed out")
+            return real_gate_of(client, tunnel)
+
+        with (
+            patch.object(proxy_tunnel, "_gate_of", side_effect=unreadable_gate),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            _deploy_isolated()
+
+        assert attempts == 2
+        assert docker.named("cashpilot-bitping-p3") is None
+        assert "cashpilot-bitping-p3" not in proxy_tunnel._recorded_containers()
+
+    @pytest.mark.parametrize("status", ["created", "running"])
+    def test_gate_inspect_does_not_accept_a_different_tunnel_run(self, docker, status):
+        real_gate_of = proxy_tunnel._gate_of
+        restarted = False
+
+        def gate_during_tunnel_restart(client, tunnel):
+            nonlocal restarted
+            earner = docker.named("cashpilot-bitping-p3")
+            if not restarted and earner is not None and earner.status == status:
+                restarted = True
+                tunnel.attrs["State"]["StartedAt"] = "2026-12-02T10:00:00Z"
+            return real_gate_of(client, tunnel)
+
+        with (
+            patch.object(proxy_tunnel, "_gate_of", side_effect=gate_during_tunnel_restart),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            _deploy_isolated()
+
+        assert restarted
+        assert docker.named("cashpilot-bitping-p3") is None
+        assert "cashpilot-bitping-p3" not in proxy_tunnel._recorded_containers()
 
     def test_a_failed_gate_lookup_reads_as_no_exit_for_that_tunnel_only(self, docker):
         _deploy("earnfm")
