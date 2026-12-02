@@ -8267,6 +8267,21 @@ class TestInterruptedCopyMoveRecovery:
         assert docker.named(name) is clone and clone.status == "exited"
         assert original.id in docker.by_id and proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
+    def test_a_held_half_of_a_move_recovery_cannot_settle_is_stopped_by_the_heartbeat(self, docker, interrupted_move):
+        # A trip held the copy while its move was half done, and the stop of
+        # the clone failed. Recovery cannot settle the move (its record is in
+        # conflict), so the beat reports the original aside and never pairs the
+        # clone with its tunnel. The running clone is stopped all the same.
+        name, original, clone, _, destination = interrupted_move
+        proxy_tunnel._hold_for_trip(name)
+        assert clone.status == "running" and destination.status == "running"
+        conflict = proxy_tunnel.RecoveryConflict("the record names other containers")
+        with patch.object(proxy_tunnel, "_settle_move", side_effect=conflict):
+            _heartbeat()
+        assert clone.status != "running"
+        assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original and original.status != "running"
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+
     @pytest.mark.parametrize("marker", ["HELD_MARKER", "TRIPPED_MARKER"])
     def test_recovery_stops_both_halves_when_the_hold_write_fails(self, docker, interrupted_move, marker):
         name, original, clone, source, _ = interrupted_move
@@ -9674,6 +9689,93 @@ class TestCodeRabbitRoundFourteenFollowups:
         assert proxy_tunnel._tunnel_id_of(m3) != staged.id, "m3 moved"
         assert {"cashpilot-m1-p3", "cashpilot-m3-p3"} <= proxy_tunnel.held()
         assert m3.status != "running"
+
+    def test_a_held_copy_whose_watchdog_stop_failed_is_stopped_by_the_next_heartbeat(self, docker):
+        # As above: m1 moved out of the staged tunnel, which then tripped, and
+        # Docker refused m1's stop. m1 keeps its watchdog hold but runs on in
+        # the new shared tunnel, which never tripped, so the heartbeat's trip
+        # check (_hold_tripped) never looks at it. The next beats stop it.
+        for slug in ("m1", "m2", "m3"):
+            _deploy(slug)
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        _made_by_an_older_worker(old)
+        staged = TestReplacementReadiness._staged_tunnel(docker, old, final, restart_policy={"Name": "unless-stopped"})
+        for slug in ("m1", "m3"):
+            _place_in_staged(docker.named(proxy_tunnel.earner_name(slug, 3)), staged)
+        real_clone, real_stop = proxy_tunnel._clone_into, FakeContainer.stop
+        refuse = {"on": True}
+
+        def clone_into(client, member, tunnel, **kwargs):
+            moved = real_clone(client, member, tunnel, **kwargs)
+            if str(member.name).startswith("cashpilot-m3-p3"):
+                _tripped(staged)
+            return moved
+
+        def stop(self, *args, **kwargs):
+            if refuse["on"] and self.name == "cashpilot-m1-p3" and proxy_tunnel._tunnel_id_of(self) != staged.id:
+                raise APIError("500 Server Error: stop timed out")
+            return real_stop(self, *args, **kwargs)
+
+        with (
+            patch.object(proxy_tunnel, "_clone_into", clone_into),
+            patch.object(FakeContainer, "stop", stop),
+            pytest.raises(APIError, match="stop timed out"),
+        ):
+            proxy_tunnel.start("m2", 3, _socks(), None)
+        m1 = docker.named("cashpilot-m1-p3")
+        # Control: the failure left m1 running, held as the watchdog's, in a tunnel that runs untripped.
+        assert m1.status == "running" and "cashpilot-m1-p3" in proxy_tunnel.tripped_copies()
+        tunnel = docker.by_id[proxy_tunnel._tunnel_id_of(m1)]
+        assert tunnel.id != staged.id and tunnel.status == "running"
+        assert not proxy_tunnel.tripped(docker, tunnel)
+        refuse["on"] = False  # Docker answers again
+        for _ in range(3):
+            rows = {row["slug"]: row for row in _heartbeat()}
+        assert "cashpilot-m1-p3" in proxy_tunnel.held() and "cashpilot-m1-p3" in proxy_tunnel.tripped_copies()
+        assert docker.named("cashpilot-m1-p3").status != "running", "a watchdog-held copy never runs on"
+        assert rows["m1"]["status"] != "running" and rows["m1"]["tripped"]
+        # The owner's copy in the same tunnel is untouched, and m1's owner can still start it.
+        assert docker.named("cashpilot-m2-p3").status == "running"
+        proxy_tunnel.start("m1", 3, _socks(), None)
+        assert docker.named("cashpilot-m1-p3").status == "running"
+        assert "cashpilot-m1-p3" not in proxy_tunnel.held()
+        _heartbeat()
+        assert docker.named("cashpilot-m1-p3").status == "running"
+
+    @pytest.mark.parametrize("refused", ["HELD_MARKER", "TRIPPED_MARKER"])
+    def test_a_redeploy_whose_last_record_write_fails_is_not_stopped_by_the_heartbeat(self, docker, refused):
+        # A trip held m1; its owner redeploys it, and the new earner runs. The
+        # deploy then clears the stop and the trip record, and the disk refuses
+        # one of those writes. One record left alone never stops the new earner.
+        _deploy("m1")
+        tunnel = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        _tripped(tunnel)
+        _heartbeat()
+        assert "cashpilot-m1-p3" in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        write = proxy_tunnel._write_names
+        deployed = []
+
+        def refuse_once(path, names):
+            if deployed and path == getattr(proxy_tunnel, refused) and "cashpilot-m1-p3" not in names:
+                deployed.clear()
+                raise OSError("disk refused the write")
+            return write(path, names)
+
+        real_commit = proxy_tunnel._commit
+
+        def commit(*args, **kwargs):
+            real_commit(*args, **kwargs)
+            deployed.append(True)  # the new earner runs and is recorded: the last clears follow
+
+        with patch.object(proxy_tunnel, "_write_names", refuse_once), patch.object(proxy_tunnel, "_commit", commit):
+            _deploy("m1")
+        assert not deployed, "the write was refused"
+        m1 = docker.named("cashpilot-m1-p3")
+        assert m1.status == "running"
+        for _ in range(2):
+            _heartbeat()
+        assert docker.named("cashpilot-m1-p3").status == "running", "the owner's redeploy runs"
 
     def test_a_legacy_copy_waiting_on_a_held_shared_tunnel_reports_its_failed_replacement(self, docker):
         _deploy("m1")
