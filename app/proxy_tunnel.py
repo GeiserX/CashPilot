@@ -1091,13 +1091,12 @@ def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False) -> None:
     """Before an isolated ``tunnel`` starts: a new gate on its settings, ready, and its address in the tunnel.
 
     Nothing for a tunnel that is not isolated. The tunnel must be stopped: the
-    gate's address it reads (gate_ip) is written here. A gate that fails is
-    removed and the start fails, so the tunnel stays down with no way out.
+    gate's address it reads (gate_ip) is written here. An ordinary startup
+    failure removes the gate and leaves the tunnel down.
 
-    ``keep_trip`` (the heartbeat's start, which no owner asked for): an old gate
-    that tripped is kept, and the start fails, so the next beat sees the trip
-    and holds the copies (_hold_tripped). It is read after its stop, which keeps
-    a trip's exit code, so a trip at any moment before its removal is caught."""
+    ``keep_trip`` keeps a tripped gate, including one that trips while coming
+    up. Read its exit after stopping it, so a later heartbeat can still see
+    the trip and hold its copies (_hold_tripped)."""
     tag = _labels(tunnel).get(LABEL_GATE)
     if not tag:
         return
@@ -1150,7 +1149,10 @@ def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False) -> None:
         with contextlib.suppress(Exception):
             gate.stop(timeout=SIDECAR_STOP_SECONDS)
         try:
-            gate.remove(force=True, v=True)
+            if keep_trip:
+                gate.reload()
+            if not keep_trip or (gate.status not in _LIVE and not _exited_tripped(gate)):
+                gate.remove(force=True, v=True)
         except NotFound:
             pass
         except Exception as cleanup:  # noqa: BLE001 - the error to report is exc; a later _gate_up removes it

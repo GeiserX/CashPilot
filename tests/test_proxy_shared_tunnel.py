@@ -8313,6 +8313,34 @@ class TestEmptyPromotedDestination:
         assert _gate(docker, destination) is gate and proxy_tunnel.tripped(docker, destination)
         assert docker.named(name) is original
 
+    @pytest.mark.parametrize("watchdog", [True, False])
+    def test_recovery_cleans_up_a_failed_new_gate_only_if_it_did_not_trip(self, docker, empty_promoted, watchdog):
+        name, original, _, destination = empty_promoted
+        previous = _gate(docker, destination)
+        previous.stop()
+        wait = proxy_tunnel._wait_ready
+
+        def stop_before_ready(container):
+            if container.name == previous.name:
+                if watchdog:
+                    _tripped(container)
+                else:
+                    container.stop()
+            return wait(container)
+
+        with patch.object(proxy_tunnel, "_wait_ready", stop_before_ready):
+            _heartbeat()
+
+        assert destination.status == "exited" and docker.named(name) is original
+        if watchdog:
+            replacement = _gate(docker, destination)
+            assert replacement is not previous and proxy_tunnel.tripped(docker, destination)
+            proxy_tunnel._replace_failed.clear()
+            _heartbeat()
+            assert _gate(docker, destination) is replacement and docker.named(name) is original
+        else:
+            assert _gate(docker, destination) is None
+
     @pytest.mark.parametrize("part", ["inner", "gate"])
     def test_only_the_owner_restarts_a_tripped_empty_promoted_destination(self, docker, empty_promoted, part):
         name, original, _, destination = empty_promoted
