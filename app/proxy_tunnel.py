@@ -4630,20 +4630,27 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         gate_down = (
             destination.status == "running" and is_isolated(destination) and not _gate_running(client, destination)
         )
-        if gate_down or destination.status == "exited":
+        down = gate_down or destination.status == "exited"
+        # An ordinary failed run can exit before the next heartbeat every
+        # time. Its restart resets StartedAt, but not the age of this move.
+        # Exit 1 is the tunnel scripts' startup failure. An interrupted stop
+        # can return a signal's exit code, and watchdog exits were handled above.
+        exit_code = ((destination.attrs or {}).get("State") or {}).get("ExitCode")
+        failed_run = destination.status == "exited" and exit_code == 1 and _age_seconds(holder) >= STAGED_STALE_SECONDS
+        if down and not failed_run:
             return destination, clone_id
         run = _started_at(destination)
         # The tunnel keeps probing after the deploy's shorter readiness wait.
-        if _seconds_since(run) >= STAGED_STALE_SECONDS and _ready_missing(destination):
+        if failed_run or (_seconds_since(run) >= STAGED_STALE_SECONDS and _ready_missing(destination)):
             # Keep a clone that already proved its start or was saved as the
             # copy by an older worker.
             if (
                 phase == "started-and-ready"
                 or _going(aside)
                 or f"{name}@{clone_id}" in _read_names(CONTAINER_MARKER)
-                or not _same_run(destination, run)
+                or (not down and not _same_run(destination, run))
             ):
-                return None
+                return (destination, clone_id) if down else None
             can_finish = False
     if can_finish:
         holder.reload()
