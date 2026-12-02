@@ -7463,6 +7463,10 @@
     "text": "{name} se sustituye en cuanto {final} se ejecute en las condiciones de este worker",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "El nuevo túnel de {final} no demostró su salida, y ningún otro túnel puede recibir sus copias. Se quedan donde están hasta que un inicio o un despliegue en este proxy les cree un túnel nuevo.",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "{name} lo detuvo su propietario o el límite de tráfico, así que se dejó detenido",
     "source": "cecf066f12f5"

@@ -7463,6 +7463,10 @@
     "text": "{name} wordt vervangen zodra {final} draait op de voorwaarden van deze worker",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "De nieuwe tunnel van {final} heeft zijn uitgang niet bewezen, en geen andere tunnel kan de kopieën opnemen. Ze blijven waar ze zijn totdat een start of deploy op deze proxy een nieuwe tunnel voor ze bouwt.",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "{name} is gestopt door de eigenaar of door de verkeerslimiet, dus hij is gestopt gelaten",
     "source": "cecf066f12f5"

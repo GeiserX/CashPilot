@@ -7463,6 +7463,10 @@
     "text": "{final} がこのワーカーの条件で実行されると {name} は置き換えられます",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "{final} の新しいトンネルは出口を証明できず、そのコピーを受け入れられるトンネルも他にありません。このプロキシで起動またはデプロイが新しいトンネルを作成するまで、コピーはそのまま残ります。",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "{name} はオーナーまたは通信量の上限によって停止されたため、停止したままにしてあります",
     "source": "cecf066f12f5"

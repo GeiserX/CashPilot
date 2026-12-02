@@ -2521,6 +2521,9 @@ def test_replacement_removals_use_the_readiness_guard():
             ("_deploy", "_remove_anonymous_volumes", "previous"): 1,
             ("_settle_replaced", "_remove_quietly", "current"): 1,
             ("_settle_replaced", "_remove_anonymous_volumes", "aside"): 1,
+            # A committed redeploy's old earner, its copy held by its owner (_committed_aside).
+            ("_settle_before_deploy", "_remove_quietly", "aside"): 1,
+            ("_settle_before_deploy", "_remove_anonymous_volumes", "aside"): 1,
             ("_remove_anonymous_volumes", "remove", "client.volumes.get(name)"): 1,
             ("_remove", "_remove_quietly", "container"): 1,
             ("_remove", "_remove_quietly", "candidate"): 1,

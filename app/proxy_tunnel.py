@@ -1548,8 +1548,8 @@ def _clone_into(
     # A held copy is moved only by its own Start (callers leave the others).
     holding = name in held()
     try:
-        # Whose hold it is, for a move that fails late: a watchdog hold must
-        # come back as one, since the record may be its only proof.
+        # Whose hold it is, for a clear that only half went through (its trip
+        # record refused): a watchdog hold must come back as one.
         watchdog = holding and name in tripped_copies()
     except OSError:
         watchdog = holding  # fail closed
@@ -1654,22 +1654,19 @@ def _clone_into(
         _started_or_raise(clone, tunnel, service or "")
         # Before the stop is cleared: a record that fails leaves the copy held.
         carried = _carry_redeploy(client, name, str(member.id), clone_id)
-        if holding:
-            # Its stop is cleared inside the move, before the original goes: a
-            # clear the disk refuses stops the clone again and puts the
-            # original back, still held. Not durable is cleared, and the
-            # Start reports it (_clear_held_for_start again).
-            _clear_held_for_start(name)
     except Exception:
         _undo_clone(client, clone, member, name, was_running)
         if carried:
             _set_id(CREATED_MARKER, _created_key(name, carried, clone_id), False)
         raise
     try:
-        finished = _finish_copy_move(client, member, clone, ids)
+        # Its stop is cleared inside the move, after the clone proved ready and
+        # before the original goes (_remove_original).
+        finished = _finish_copy_move(client, member, clone, ids, clear_hold=name if holding else "")
     except ProxyTunnelError:
-        # The clone never proved ready, so the start failed: the stop it
-        # cleared stands again before the original comes back.
+        # The clone never proved ready, or its stop could not be cleared: the
+        # original comes back held. Its stop was not cleared, unless the clear
+        # failed past the marker, so this puts back at most that.
         if watchdog:
             try:
                 _hold_for_trip(name)
@@ -1761,11 +1758,20 @@ def _undo_clone(client: Any, clone: Any, member: Any, name: str, was_running: bo
 
 
 def _finish_copy_move(
-    client: Any, original: Any, clone: Any, ids: tuple[str, str, str], *, recovery_source_id: str = ""
+    client: Any,
+    original: Any,
+    clone: Any,
+    ids: tuple[str, str, str],
+    *,
+    recovery_source_id: str = "",
+    clear_hold: str = "",
 ) -> bool:
-    """Commit the checked start and leave the record if Docker keeps the original. Whether the original went."""
+    """Commit the checked start and leave the record if Docker keeps the original. Whether the original went.
+    ``clear_hold`` is a held copy whose Start this move is (_remove_original)."""
     try:
-        _remove_original(client, original, clone, move=ids, recovery_source_id=recovery_source_id)
+        _remove_original(
+            client, original, clone, move=ids, recovery_source_id=recovery_source_id, clear_hold=clear_hold
+        )
     except ProxyTunnelError:
         raise
     except Exception as exc:  # noqa: BLE001 - recover_moves retries the removal
@@ -1961,12 +1967,19 @@ def _ensure_tunnel(
             staged_original = leftover
         else:
             with _swap_lock:
-                current = _finish_staged(
-                    client, leftover, current, final, target=move_target, chosen=starting, keep=keep or starting
-                )
-                leftover = _get(client, staged)
-                if leftover is not None and _members(client, leftover):
+                try:
+                    current = _finish_staged(
+                        client, leftover, current, final, target=move_target, chosen=starting, keep=keep or starting
+                    )
+                except _StagedUnusable:
+                    # Neither tunnel can take the staged copies: both stay, and
+                    # a successor proves its exit on these settings before any moves.
+                    _check_move_targets(client, _members(client, leftover), move_target, starting)
                     staged_original = leftover
+                else:
+                    leftover = _get(client, staged)
+                    if leftover is not None and _members(client, leftover):
+                        staged_original = leftover
     # A tunnel its watchdog stopped holds its copies until their owner starts
     # each one (_hold_tripped), and the heartbeat may not have seen the trip
     # yet. A deploy of one copy is no Start of the others: their holds go in
@@ -2615,8 +2628,12 @@ def _remove_original(
     *,
     move: tuple[str, str, str] | None = None,
     recovery_source_id: str = "",
+    clear_hold: str = "",
 ) -> bool:
-    """Discard a replaced container only while its successor runs in a ready tunnel."""
+    """Discard a replaced container only while its successor runs in a ready tunnel.
+
+    ``clear_hold`` names a held copy a move starts: its stop is cleared once the
+    successor proved ready, right before the original goes."""
     replacing_tunnel = _is_tunnel(original)
     try:
         remaining = _successor_ready(client, original, replacement, replacing_tunnel, move, recovery_source_id)
@@ -2645,6 +2662,14 @@ def _remove_original(
         # The forced DELETE ends one the first stop could not.
         _remove_quietly(original, stop_timeout, volumes=replacing_tunnel, stop=False)
     else:
+        if clear_hold:
+            # The last point at which the original can still come back held. A
+            # clear the disk refuses raises, and the caller puts the original
+            # back. A worker exit before the clear leaves a held copy, which
+            # recover_moves restores. One after it leaves an unheld copy, which
+            # recover_moves finishes. A clear that is not durable still counts,
+            # and the Start reports it (_clear_held_for_start again).
+            _clear_held_for_start(clear_hold)
         # The clone inherits the original's volumes, including its secrets.
         with contextlib.suppress(NotFound):
             original.remove(force=True, v=False)
@@ -2818,12 +2843,13 @@ def _finish_staged(
     members = _members(client, current) if current is not None else []
     _check_move_targets(client, members, target, chosen)
     if tripped(client, staged):
-        if current is not None:
+        if current is not None and not _replaced_before_use(current):
             _hold_others(client, staged, None)
             return _undo_staged(client, staged, current, f"The new tunnel of {final} tripped its watchdog")
-        # Nothing to go back to: it starts and proves its exit below, which
-        # clears its trip exit code. The trip is recorded on its copies first,
-        # so only their owners' Starts run them (``keep`` is one).
+        # Nothing to go back to, or one its copies cannot start in (an older
+        # worker's): it starts and proves its exit below, which clears its trip
+        # exit code. The trip is recorded on its copies first, so only their
+        # owners' Starts run them (``keep`` is one).
         _hold_others(client, staged, keep)
     if _replaced_before_use(staged):
         raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_runs_worker_s", name=staged.name, final=final))
@@ -2837,11 +2863,28 @@ def _finish_staged(
         with contextlib.suppress(Exception):
             staged.stop(timeout=SIDECAR_STOP_SECONDS)
             staged.reload()
-        if current is None:
-            raise
+        with contextlib.suppress(Exception):
+            if staged.status not in _LIVE:
+                # Its gate must not hold the proxy session for an inner that is down.
+                _stop_gate(client, staged)
+        why = "runs but has no exit" if run else "could not start"
+        if current is None or _replaced_before_use(current):
+            # Nothing to move back to (a heartbeat drops an empty final tunnel),
+            # or its copies could not start there either: they stay where they
+            # are, for a tunnel the caller's settings prove (_ensure_tunnel).
+            if current is not None and tripped(client, staged):
+                _hold_others(client, staged, None)
+            logger.warning(
+                "The new tunnel of %s %s, and %s",
+                final,
+                why,
+                f"{current.name} is one {_why_replaced(current)}"
+                if current is not None
+                else f"no tunnel holds {final}",
+            )
+            raise _StagedUnusable(t("err.proxy_tunnel.staged_tunnel_unusable", final=final)) from None
         if tripped(client, staged):
             _hold_others(client, staged, None)
-        why = "runs but has no exit" if run else "could not start"
         return _undo_staged(client, staged, current, f"The new tunnel of {final} {why}")
     ready_run = _ready_run(staged)
     if ready_run is None:
@@ -2865,6 +2908,10 @@ def _finish_staged(
         _remove_original(client, current, staged)
     logger.info("Finished moving the copies of %s into its new tunnel", final)
     return staged
+
+
+class _StagedUnusable(ProxyTunnelError):
+    """A staged tunnel that cannot prove its exit beside a final one its copies cannot start in (_finish_staged)."""
 
 
 def _undo_staged(client: Any, staged: Any, current: Any, why: str) -> Any:
@@ -3353,8 +3400,24 @@ def _settle_before_deploy(
         failed = _aside_is_copy(current, aside)
     except OSError:
         failed = True  # not known: the copy aside is never taken for a leftover
+    if not failed and not for_start and _held_with_committed_aside(current, aside):
+        # Its owner stopped the committed copy: no start proves it ready, and
+        # none should. The records prove the redeploy went through (_commit),
+        # so the aside is no one's rollback target, and waiting for a start
+        # would refuse every Redeploy. It goes; the Redeploy replaces the held copy.
+        _remove_quietly(aside, 2, volumes=False)
+        _remove_anonymous_volumes(client, aside)
+        _forget_created(name, str(aside.id), str(current.id))
+        return
     if failed or not for_start:
         raise ProxyTunnelError(t("err.proxy_tunnel.left_docker_has_not_yet", name=name, aside_name=aside_name))
+
+
+def _held_with_committed_aside(current: Any, aside: Any) -> bool:
+    try:
+        return str(current.name) in held() and _committed_aside(current, aside)
+    except OSError:
+        return False  # not known: the aside stays, and the deploy is refused as before
 
 
 def _settle_replaced(client: Any, aside: Any, *, expected: str | None = None) -> str | None:
@@ -4532,7 +4595,13 @@ def _drop_empty_shared(client: Any, tunnel: Any) -> None:
                 return
             if not _is_tunnel_for(replacement, int(pid), key):
                 return
-            _remove_original(client, current, replacement)
+            try:
+                _remove_original(client, current, replacement)
+            except ProxyTunnelError:
+                # Kept while its replacement is not ready, but down: an empty
+                # backup and its gate must not hold the proxy session meanwhile.
+                _stop_if_unwanted(client, current)
+                raise
         else:
             if str(current.name) == final:
                 if _promotion_pending(final):

@@ -7463,6 +7463,10 @@
     "text": "{name} viene sostituito appena {final} gira alle condizioni di questo worker",
     "source": "a06b7ff0b149"
   },
+  "err.proxy_tunnel.staged_tunnel_unusable": {
+    "text": "Il nuovo tunnel di {final} non ha dimostrato la sua uscita e nessun altro tunnel può accogliere le sue copie. Restano dove sono finché un avvio o un deploy su questo proxy non crea per loro un nuovo tunnel.",
+    "source": "e56950162ce5"
+  },
   "err.proxy_tunnel.stopped_owner_traffic_cap_left": {
     "text": "{name} è stato arrestato dal suo proprietario o dal limite di traffico, quindi è stato lasciato arrestato",
     "source": "cecf066f12f5"
