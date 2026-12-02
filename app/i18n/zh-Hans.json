@@ -11147,6 +11147,34 @@
     "text": "（离线）",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "要检查 Ethereum 或 Polygon 上的到账情况，请将 CASHPILOT_ETHERSCAN_API_KEY 设置为你自己的 Etherscan API 密钥。",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "尚未收到款项",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "到目前为止，此地址还没有收到任何款项。在服务达到你的付款门槛之前，或者对于只在你申请时才付款的服务，这是正常的。",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "未检查到账记录",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "链上一栏还会显示每个地址是否曾收到过任何款项。余额低并不能说明什么，因为你可能已经把钱转走了，所以 CashPilot 读取的是转入记录。它不会判断某个服务是否欠你付款。",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "已有转账到账",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "有款项到达了此地址。这并不能说明是谁发送的，也不能说明它值多少。",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "未部署",
     "source": "1815ae76cdc7"

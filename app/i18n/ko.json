@@ -11147,6 +11147,34 @@
     "text": " (오프라인)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "Ethereum 또는 Polygon에서 도착한 내역을 확인하려면 CASHPILOT_ETHERSCAN_API_KEY를 본인의 Etherscan API 키로 설정하십시오.",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "아직 받은 것이 없습니다",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "지금까지 이 주소에 도착한 것이 없습니다. 서비스가 지급 기준액에 도달하기 전이거나 요청할 때만 지급하는 서비스라면 정상입니다.",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "수령 내역 확인 안 함",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "온체인 열은 각 주소에 지금까지 무엇이든 도착한 적이 있는지도 보여 줍니다. 잔액이 적다고 해서 증명되는 것은 없습니다. 돈을 옮겼을 수 있기 때문입니다. 그래서 CashPilot은 입금 내역을 읽습니다. 서비스가 지급할 의무가 있는지는 판단하지 않습니다.",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "입금이 도착했습니다",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "이 주소에 무언가가 도착했습니다. 누가 보냈는지, 가치가 얼마인지는 알 수 없습니다.",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "배포되지 않음",
     "source": "1815ae76cdc7"

@@ -11147,6 +11147,34 @@
     "text": " (офлайн)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "Щоб перевірити надходження в Ethereum або Polygon, вкажіть у CASHPILOT_ETHERSCAN_API_KEY свій API-ключ Etherscan.",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "поки нічого не отримано",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "На цю адресу поки нічого не надходило. Це нормально, поки сервіс не досяг вашого порогу виплати, або якщо сервіс платить лише на запит.",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "надходження не перевірено",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "Стовпець on-chain також показує, чи надходило колись щось на кожну адресу. Низький баланс нічого не доводить: ви могли перевести гроші, тому CashPilot читає вхідні перекази. Він не судить, чи винен вам сервіс виплату.",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "перекази надходили",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "На цю адресу щось надходило. Хто це надіслав і скільки це коштує, не видно.",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "Не розгорнуто",
     "source": "1815ae76cdc7"

@@ -43,11 +43,11 @@ function extract(name, source = html) {
 // Evaluate the real esc/payoutAddressCell/payoutRow together, since they call
 // one another. A stub for esc() here would let escaping break while this stayed
 // green — exactly the failure these harnesses exist to catch.
-const src = [extract('esc'), extract('payoutAddressCell'), extract('cashOutLink'), extract('balanceCell'), extract('criticalStateRow'), extract('backupBoxRow'), extract('exportForm'), extract('runsOnCell'), extract('stateCell'), extract('payoutRow')].join('\n');
+const src = [extract('esc'), extract('payoutAddressCell'), extract('cashOutLink'), extract('balanceCell'), extract('receiptLine'), extract('criticalStateRow'), extract('backupBoxRow'), extract('exportForm'), extract('runsOnCell'), extract('stateCell'), extract('payoutRow')].join('\n');
 // payoutRow reads the module-level _balances map, so give it an empty one --
 // the balance cell is exercised directly below.
-const {payoutAddressCell, payoutRow, cashOutLink, balanceCell, criticalStateRow, exportForm, runsOnCell, stateCell} = new Function(
-  `const _balances = {}; ${src}; return {payoutAddressCell, payoutRow, cashOutLink, balanceCell, criticalStateRow, exportForm, runsOnCell, stateCell};`
+const {payoutAddressCell, payoutRow, cashOutLink, balanceCell, receiptLine, criticalStateRow, exportForm, runsOnCell, stateCell} = new Function(
+  `const _balances = {}; const _receipts = {}; ${src}; return {payoutAddressCell, payoutRow, cashOutLink, balanceCell, receiptLine, criticalStateRow, exportForm, runsOnCell, stateCell};`
 )();
 
 let failures = 0;
@@ -347,6 +347,29 @@ now = '2027-01-02T00:01:00Z';
 onPreset?.({target: {closest: () => ({dataset: {incomeRange: 'last'}})}});
 check('last year fills the previous calendar year after UTC midnight', fields.start.value === '2026-01-01' && fields.end.value === '2026-12-31');
 check('last year refreshes both date limits', fields.start.max === '2027-01-02' && fields.end.max === '2027-01-02');
+
+// ---------------------------------------------------------------------------
+// Receipts (CashPilot-l09j). A fact about the address, never an accusation,
+// and only ever shown beside the address it is about.
+{
+  const A = 'bc1qexampleaddress';
+  const seen = receiptLine({state: 'known', arrived: true, address: A}, A);
+  check('a receipt says transfers have arrived', seen.includes('transfers have arrived'), seen);
+  const none = receiptLine({state: 'known', arrived: false, address: A}, A);
+  check('a complete empty history says nothing received yet', none.includes('nothing received yet') && !none.includes('payout-missing'), none);
+  const noKey = receiptLine({state: 'no_key', address: A}, A);
+  check('no key says not checked and names the variable', noKey.includes('receipts not checked') && noKey.includes('CASHPILOT_ETHERSCAN_API_KEY'), noKey);
+  for (const state of ['unreachable', 'unsupported', 'invalid', 'some_future_state']) {
+    const out = receiptLine({state, arrived: null, address: A, detail: 'x'}, A);
+    check(`receipt state ${state} reads as not checked`, out.includes('receipts not checked') && !out.includes('nothing received yet'), out);
+  }
+  check('known without a boolean is not read as nothing', !receiptLine({state: 'known', arrived: null, address: A}, A).includes('nothing received yet'));
+  check('an answer about another address is not shown', receiptLine({state: 'known', arrived: true, address: 'bc1qother'}, A) === '');
+  check('a row with no single address shows nothing', receiptLine({state: 'known', arrived: true, address: A}, null) === '');
+  check('a missing answer renders nothing', receiptLine(undefined, A) === '');
+  const hostile = receiptLine({state: 'unreachable', address: A, detail: '"><img src=x onerror=alert(1)>'}, A);
+  check('the explorer detail is escaped', !hostile.includes('<img'), hostile);
+}
 
 if (failures) {
   console.error(`\n${failures} payout-registry render check(s) failed`);

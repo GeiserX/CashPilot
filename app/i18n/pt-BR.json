@@ -11147,6 +11147,34 @@
     "text": " (offline)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "Para verificar o que chegou em Ethereum ou Polygon, defina CASHPILOT_ETHERSCAN_API_KEY com a sua própria chave de API do Etherscan.",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "nada recebido ainda",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "Nada chegou a este endereço até agora. Isso é normal antes de um serviço atingir o seu limite de pagamento, ou com um serviço que só paga quando você pede.",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "recebimentos não verificados",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "A coluna on-chain também mostra se algo já chegou a cada endereço. Um saldo baixo não prova nada, porque você pode ter movido o dinheiro, então o CashPilot lê as transferências recebidas. Ele não julga se um serviço deve um pagamento a você.",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "transferências chegaram",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "Algo chegou a este endereço. Isso não mostra quem enviou nem quanto vale.",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "Não implantados",
     "source": "1815ae76cdc7"

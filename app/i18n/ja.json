@@ -11147,6 +11147,34 @@
     "text": " (オフライン)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "Ethereum や Polygon で届いたものを確認するには、CASHPILOT_ETHERSCAN_API_KEY にご自身の Etherscan API キーを設定してください。",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "まだ何も届いていません",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "このアドレスにはまだ何も届いていません。サービスが支払いの基準額に達する前や、依頼したときだけ支払うサービスでは、これは普通のことです。",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "受取を未確認",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "オンチェーンの列には、各アドレスにこれまで何かが届いたかどうかも表示されます。残高が少なくても何の証明にもなりません。お金を移動した可能性があるためです。そのため CashPilot は入金の記録を読み取ります。サービスに支払い義務があるかどうかは判断しません。",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "入金があります",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "このアドレスに何かが届いています。誰が送ったか、どれだけの価値があるかはわかりません。",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "未デプロイ",
     "source": "1815ae76cdc7"

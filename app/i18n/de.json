@@ -11147,6 +11147,34 @@
     "text": " (offline)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.no_key_tip": {
+    "text": "Um Eingänge auf Ethereum oder Polygon zu prüfen, setze CASHPILOT_ETHERSCAN_API_KEY auf deinen eigenen Etherscan-API-Schlüssel.",
+    "source": "d812cd53095e"
+  },
+  "payouts.rcpt.none_yet": {
+    "text": "Noch nichts erhalten",
+    "source": "da85c28c24f6"
+  },
+  "payouts.rcpt.none_yet_tip": {
+    "text": "An dieser Adresse ist bisher nichts angekommen. Das ist normal, bevor ein Dienst deine Auszahlungsschwelle erreicht, oder bei einem Dienst, der nur auf Anfrage auszahlt.",
+    "source": "07f10539b92e"
+  },
+  "payouts.rcpt.not_checked": {
+    "text": "Eingänge nicht geprüft",
+    "source": "839106e49c59"
+  },
+  "payouts.rcpt.note": {
+    "text": "Die On-Chain-Spalte zeigt auch, ob jemals etwas an einer Adresse angekommen ist. Ein niedriges Guthaben beweist nichts, denn du hast das Geld vielleicht weiterbewegt. Deshalb liest CashPilot die eingehenden Überweisungen. Es beurteilt nicht, ob dir ein Dienst eine Auszahlung schuldet.",
+    "source": "766bc1634092"
+  },
+  "payouts.rcpt.seen": {
+    "text": "Überweisungen sind angekommen",
+    "source": "a2726e73e0b0"
+  },
+  "payouts.rcpt.seen_tip": {
+    "text": "An dieser Adresse ist etwas angekommen. Wer es gesendet hat und was es wert ist, zeigt das nicht.",
+    "source": "6b171c23e509"
+  },
   "payouts.rest.title": {
     "text": "Nicht bereitgestellt",
     "source": "1815ae76cdc7"
