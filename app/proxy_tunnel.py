@@ -4818,6 +4818,9 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
     except Exception as exc:  # noqa: BLE001 - preserve available traffic samples
         listed = False
         logger.warning("Could not refresh the proxied-copy inventory: %s", redact(str(exc)))
+    # Include staged tunnels here. They are left out of the status pairing
+    # below, but their service's own tunnel label still identifies its copy.
+    tunnel_owners = {c.id: _own_key(c) for c in found if _is_shared(c)}
     tunnels: dict[str, Any] = {}
     earners: list[Any] = []
     asides: dict[tuple[str, str], Any] = {}
@@ -5007,8 +5010,8 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
                 "exit_country": (exit_info or {}).get("country"),
             }
         )
-        if aside:
-            out[-1]["moving"] = True
+        if aside and tunnel_owners.get(_tunnel_id_of(earner)) == slug:
+            out[-1]["routed_move"] = True
         if conflict:
             out[-1]["recovery_skipped"] = conflict
             if wired := wire(conflict):
