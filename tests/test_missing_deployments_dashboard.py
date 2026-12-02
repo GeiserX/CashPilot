@@ -14,6 +14,8 @@ import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 from app import main, placement
 
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
@@ -31,7 +33,12 @@ def _worker(
     extra_info: dict | None = None,
     last_heartbeat: str = "2026-12-02 11:59:00",
 ) -> dict:
-    info: dict = {"docker_available": docker_available}
+    info: dict = {
+        "docker_available": docker_available,
+        "containers_listed": True,
+        "proxied": [],
+        "routes_read": True,
+    }
     if extra_info:
         info.update(extra_info)
     return {
@@ -113,7 +120,8 @@ class TestFleetInventory:
 
 class TestDashboardMissingRows:
     def test_missing_managed_deployment_renders_with_balance_and_health_and_keeps_timer_untouched(self, monkeypatch):
-        monkeypatch.setattr(main, "_deployment_first_missing", {})
+        first_seen = NOW - timedelta(hours=1)
+        monkeypatch.setattr(main, "_deployment_first_missing", {("honeygain", 1): first_seen})
         workers = [_worker(1, "alpha", [])]
         deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
         specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
@@ -132,7 +140,7 @@ class TestDashboardMissingRows:
         assert row["balance_known"] is True
         assert row["health_score"] == 78
         assert row["uptime_pct"] == 81.2
-        assert main._deployment_first_missing == {}
+        assert main._deployment_first_missing == {("honeygain", 1): first_seen}
 
     def test_container_still_reported_elsewhere_is_not_missing(self):
         workers = [
@@ -185,3 +193,58 @@ class TestDashboardMissingRows:
         specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": FRESH}]
 
         assert _call_deployed(workers, deployments, specs) == []
+
+    @pytest.mark.parametrize("field", ["containers_listed", "proxied", "routes_read"])
+    def test_older_heartbeat_cannot_prove_absence(self, field):
+        worker = _worker(1, "alpha", [{"slug": "earnapp", "name": "cashpilot-earnapp"}])
+        info = json.loads(worker["system_info"])
+        del info[field]
+        worker["system_info"] = json.dumps(info)
+        deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
+        specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
+
+        assert {row["slug"] for row in _call_deployed([worker], deployments, specs)} == {"earnapp"}
+
+    def test_stale_inventory_is_unknown_before_the_offline_sweep(self):
+        worker = _worker(1, "alpha", last_heartbeat="2026-12-02 11:56:59")
+        deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
+        specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
+
+        assert _call_deployed([worker], deployments, specs) == []
+
+    def test_legacy_deployment_could_be_on_an_offline_worker_without_a_recent_inventory(self):
+        workers = [
+            _worker(1, "alpha"),
+            _worker(2, "bravo", status="offline", last_heartbeat="2026-12-01 11:00:00"),
+        ]
+        deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
+
+        assert _call_deployed(workers, deployments) == []
+
+    @pytest.mark.parametrize("complete", [False, True])
+    def test_tunnel_without_earner_obeys_inventory_check(self, complete):
+        tunnel = {"slug": "honeygain", "proxy_id": 3, "routed": True, "status": "missing", "container_id": ""}
+        worker = _worker(1, "alpha", extra_info={"proxied": [tunnel], "containers_listed": complete})
+        deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
+        specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
+
+        rows = _call_deployed([worker], deployments, specs)
+        if complete:
+            assert [(row["container_status"], row["instances"]) for row in rows] == [("missing", 0)]
+        else:
+            assert rows == []
+
+    @pytest.mark.parametrize("suffix", ["-next", "-replaced"])
+    def test_earner_in_a_proxy_move_is_evidence_of_presence_even_without_route_marker(self, suffix):
+        copy = {
+            "slug": "honeygain",
+            "proxy_id": 3,
+            "name": f"cashpilot-honeygain-p3{suffix}",
+            "status": "exited",
+            "container_id": "earner-id",
+        }
+        worker = _worker(1, "alpha", extra_info={"proxied": [copy]})
+        deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
+        specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
+
+        assert _call_deployed([worker], deployments, specs) == []

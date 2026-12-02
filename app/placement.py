@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from app import proxies
+from app.constants import STALE_WORKER_SECONDS
 
 
 def _json(raw: Any, fallback: Any) -> Any:
@@ -189,13 +190,10 @@ def assess_missing(
     deployments: list[dict[str, Any]],
     specs: list[dict[str, Any]],
     workers: list[dict[str, Any]],
-) -> (
-    tuple[dict[tuple[str, Any], datetime | None], set[tuple[str, Any]], set[str], dict[str, list[dict[str, Any]]]]
-    | None
-):
-    """Read-only inventory and placement assessment shared by the dashboard and alerts.
+) -> tuple[dict[tuple[str, Any], datetime | None], set[tuple[str, Any]], dict[str, list[dict[str, Any]]]] | None:
+    """Read-only inventory and placement assessment for missing alerts.
 
-    Returns ``(candidates, held, unavailable_specs, where)`` when the fleet has
+    Returns ``(candidates, held, where)`` when the fleet has
     a complete Docker inventory, else ``None``. Never mutates alert timers.
     """
     complete, _, _ = fleet_inventory(workers)
@@ -206,7 +204,6 @@ def assess_missing(
     by_id = {w.get("id"): w for w in workers}
     candidates: dict[tuple[str, Any], datetime | None] = {}
     held: set[tuple[str, Any]] = set()
-    unavailable_specs: set[str] = set()
 
     # Offline Docker hosts whose last report is older than a deploy cannot have
     # listed it yet: that deployment may be running there.
@@ -228,22 +225,18 @@ def assess_missing(
 
     for s in specs:
         slug, wid = s.get("slug"), s.get("worker_id")
-        if not slug:
-            continue
         w = by_id.get(wid)
-        if w is None:
-            unavailable_specs.add(slug)
+        if not slug or w is None:
             continue
         if w.get("status") != "online" or not can_see_docker(w):
             # Cannot look right now. A verdict already reached stands until it can.
             held.add((slug, wid))
-            unavailable_specs.add(slug)
             continue
         if any(r["worker_id"] == wid for r in where.get(slug, [])):
             continue
         candidates[(slug, wid)] = _sqlite_time(s.get("deployed_at"))
 
-    return candidates, held, unavailable_specs, where
+    return candidates, held, where
 
 
 def missing_deployments(
@@ -254,22 +247,63 @@ def missing_deployments(
     now: datetime,
     grace: timedelta = MISSING_GRACE,
 ) -> set[str]:
-    """Managed deployment slugs confirmed absent from a complete fleet inventory.
+    """Managed deployment slugs with fresh, complete inventory from their workers.
 
-    Read-only: never updates alert timers. Treats an unavailable recorded
-    placement or a deploy still within ``grace`` as unknown.
+    Legacy deployments without a recorded worker need proof from every possible
+    Docker host. This check never updates alert timers.
     """
-    assessed = assess_missing(deployments, specs, workers)
-    if assessed is None:
+    docker_workers: set[Any] = set()
+    inventory_times: dict[Any, datetime] = {}
+    present = {row["slug"] for row in reported(workers) if row["status"] != "missing"}
+    cutoff = now - timedelta(seconds=STALE_WORKER_SECONDS)
+    for worker in workers:
+        info = system_info(worker)
+        if is_android(info) or is_desktop(info):
+            continue
+        wid = worker["id"]
+        docker_workers.add(wid)
+        if isinstance(copies := info.get("proxied"), list):
+            # A renamed earner can still exist while a route is changing.
+            # The route flag controls display, but is unnecessary to prove presence.
+            present.update(e["slug"] for e in copies if isinstance(e, dict) and e.get("slug") and e.get("container_id"))
+        if worker.get("status") != "online":
+            continue
+        seen = _sqlite_time(worker.get("last_heartbeat"))
+        if (
+            seen is None
+            or seen < cutoff
+            or info.get("docker_available") is not True
+            or info.get("containers_listed") is not True
+            or not isinstance(copies, list)
+            or info.get("routes_read") is not True
+        ):
+            return set()
+        inventory_times[wid] = seen
+
+    if not inventory_times:
         return set()
-    candidates, _, unavailable_specs, _ = assessed
-    settling: set[str] = set()
-    for (slug, _), deployed_at in candidates.items():
-        if deployed_at is not None and now - deployed_at < grace:
-            settling.add(slug)
-    return {
-        slug for (slug, wid) in candidates if wid is None and slug not in unavailable_specs and slug not in settling
-    }
+    placements: dict[str, list[tuple[Any, datetime | None]]] = {}
+    for spec in specs:
+        placements.setdefault(spec["slug"], []).append((spec.get("worker_id"), _sqlite_time(spec.get("deployed_at"))))
+
+    missing_slugs: set[str] = set()
+    for deployment in deployments:
+        slug = deployment.get("slug")
+        if not slug or deployment.get("status") == "external" or slug in present:
+            continue
+        deployed_at = _sqlite_time(deployment.get("deployed_at"))
+        if deployed_at is None or now - deployed_at < grace:
+            continue
+        targets = placements.get(slug) or [(wid, deployed_at) for wid in docker_workers]
+        if all(
+            placed_at is not None
+            and now - placed_at >= grace
+            and (seen := inventory_times.get(wid)) is not None
+            and seen > max(deployed_at, placed_at)
+            for wid, placed_at in targets
+        ):
+            missing_slugs.add(slug)
+    return missing_slugs
 
 
 def missing(
@@ -315,7 +349,7 @@ def missing(
     assessed = assess_missing(deployments, specs, workers)
     if assessed is None:
         return None
-    candidates, held, _, where = assessed
+    candidates, held, where = assessed
     by_id = {w.get("id"): w for w in workers}
 
     for key in set(first_missing) - set(candidates) - held:

@@ -2192,6 +2192,26 @@ class TestHeartbeatForTheAlert:
         ):
             _heartbeat()
 
+    def test_a_refused_inventory_refresh_is_reported_as_unknown(self, docker):
+        refused = requests.Response()
+        refused.status_code = 403
+        real_list = docker.list
+        inventories = 0
+
+        def refuse_refresh(all=False, filters=None):
+            nonlocal inventories
+            if (filters or {}).get("label") == [f"{LABEL_MANAGED}=true", proxy_tunnel.LABEL_PROXY]:
+                inventories += 1
+                if inventories > 1:
+                    raise APIError("list refused", response=refused, explanation="list refused")
+            return real_list(all=all, filters=filters)
+
+        with (
+            patch.object(docker, "list", side_effect=refuse_refresh),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="list refused"),
+        ):
+            proxy_tunnel._status(collect_stats=False)
+
 
 # ---------------------------------------------------------------------------
 # A tunnel change the heartbeat cannot finish is reported, not left silent
