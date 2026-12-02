@@ -9758,22 +9758,31 @@ class TestHeartbeatRecoveryFollowups:
     def _start_settling_in_the_background(docker, *, starts: bool):
         """A heartbeat start Docker did not answer, whose settling waits until released."""
         release = threading.Event()
+        entered = threading.Event()
         waiters = []
         real_await = orchestrator._await_start
 
         def await_start(*args):
             waiters.append(threading.current_thread())
+            entered.set()
             assert release.wait(10)
             return real_await(*args)
+
+        def settling():
+            assert entered.wait(10), "no start settled in the background"
+            return waiters
 
         with (
             TestCodeRabbitRoundElevenFollowups._start_answer_lost(docker, starts=starts),
             patch.object(orchestrator, "_await_start", await_start),
         ):
-            yield release, waiters
-            release.set()
-            for thread in waiters:
-                thread.join(10)
+            try:
+                yield release, settling
+            finally:
+                # Released even when the test fails, so no thread keeps the proxy's lock.
+                release.set()
+                for thread in waiters:
+                    thread.join(10)
 
     def test_a_heartbeat_start_with_no_answer_never_waits_under_the_swap_lock(self, docker):
         # CashPilot-m485: status() holds _swap_lock for every proxy. A recovery
@@ -9782,8 +9791,9 @@ class TestHeartbeatRecoveryFollowups:
         _deploy("honeygain")
         earner = docker.named(NAME)
         earner.stop()  # a crash: not held, so the heartbeat starts it again
-        with self._start_settling_in_the_background(docker, starts=True) as (release, waiters):
+        with self._start_settling_in_the_background(docker, starts=True) as (release, settling):
             proxy_tunnel.status(collect_stats=False)
+            waiters = settling()
             assert len(waiters) == 1 and waiters[0] is not threading.current_thread()
             assert not proxy_tunnel._swap_lock.locked()
             # The proxy's lock stays taken until the start settles.
@@ -9800,8 +9810,9 @@ class TestHeartbeatRecoveryFollowups:
         earner = docker.named(NAME)
         tunnel = docker.named("cashpilot-tunnel-p3")
         earner.stop()
-        with self._start_settling_in_the_background(docker, starts=True) as (release, waiters):
+        with self._start_settling_in_the_background(docker, starts=True) as (release, settling):
             proxy_tunnel.status(collect_stats=False)
+            waiters = settling()
             tunnel.attrs["State"]["StartedAt"] = "9999-01-01T00:00:00Z"  # restarted by hand meanwhile
             release.set()
             waiters[0].join(10)
@@ -9814,9 +9825,10 @@ class TestHeartbeatRecoveryFollowups:
         earner.stop()
         with (
             patch.object(orchestrator, "START_SETTLE_SECONDS", 0),
-            self._start_settling_in_the_background(docker, starts=False) as (release, waiters),
+            self._start_settling_in_the_background(docker, starts=False) as (release, settling),
         ):
             proxy_tunnel.status(collect_stats=False)
+            waiters = settling()
             release.set()
             waiters[0].join(10)
         assert earner.status == "exited" and not proxy_tunnel._deploy_lock(3).locked()
