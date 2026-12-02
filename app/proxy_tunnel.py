@@ -2635,7 +2635,9 @@ def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = 
                 raise
             orchestrator._await_start(None, str(earner.name), earner, began, exc)
     finally:
-        same = gate_up() and _same_run(tunnel, run)
+        same = _same_run(tunnel, run)
+        if same and isolated:
+            same = gate_up() and _same_run(tunnel, run)
         if not same:
             logger.warning(
                 "The tunnel of %s restarted while it started, or its gate stopped, or could not be read; stopping it",
