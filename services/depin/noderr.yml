@@ -43,7 +43,7 @@ disclosure:
     consent first and shared traffic uses the data allowance.
   data_collected: >-
     The provider says: "Your wallet keys stay on your device and are never
-    sent to the network." Nothing more specific is published.
+    sent to the network."
   isp_risk: >-
     On Android the shared connection is a carrier mobile plan: the provider's
     own docs warn that sharing may not be allowed under some carriers'
