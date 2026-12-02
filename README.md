@@ -41,13 +41,44 @@ CashPilot runs closed-source apps from third parties on your machines, so it sta
 
 ## Quick Start
 
+Use a Linux, macOS, or Windows host (amd64 or arm64) with Docker and the Compose v2 plugin, version 2.23.1 or newer. Run this command in Bash (on Windows, use WSL with Docker integration). It installs into a `cashpilot` folder in the current directory. Run one CashPilot per Docker host.
+
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/GeiserX/CashPilot/main/docker-compose.yml
-docker compose up -d
-docker compose logs cashpilot-ui | grep -i "setup token"
+bash <<'CASHPILOT_INSTALL'
+set -eu
+release=v3.4.0
+checksum=ce3fb15e9f1b199b057311d9c0be5aab0fba34066a976b49d25ec84a072a988b
+url="https://github.com/GeiserX/CashPilot/releases/download/$release/docker-compose.yml"
+
+check_compose() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        printf '%s  %s\n' "$checksum" "$1" | sha256sum -c -
+    else
+        printf '%s  %s\n' "$checksum" "$1" | shasum -a 256 -c -
+    fi
+}
+
+mkdir -p cashpilot
+cd cashpilot
+if [[ ! -e docker-compose.yml && ! -L docker-compose.yml ]]; then
+    tmp=$(mktemp -d .install.XXXXXX)
+    trap 'rm -rf "$tmp"' EXIT
+    curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
+        --location --retry 3 "$url" --output "$tmp/docker-compose.yml"
+    check_compose "$tmp/docker-compose.yml"
+    ln "$tmp/docker-compose.yml" .
+fi
+if [[ ! -f docker-compose.yml || -L docker-compose.yml ]] || ! check_compose docker-compose.yml; then
+    echo "Existing docker-compose.yml differs from the release asset. Use your existing install directory to manage updates." >&2
+    exit 1
+fi
+docker compose -f docker-compose.yml up -d
+CASHPILOT_INSTALL
 ```
 
-You need Docker with the Compose v2 plugin, version 2.23.1 or newer (`docker compose version`), on a Linux, macOS or Windows host, amd64 or arm64. Docker Desktop includes the plugin; on a bare Linux Docker Engine install it from https://docs.docker.com/compose/install/linux/, and [Getting started](https://geiserx.github.io/CashPilot/getting-started/#prerequisites) has the steps for Colima on macOS. Run one CashPilot per Docker host. Open [http://localhost:8080](http://localhost:8080): the welcome page asks for the token from that log line, creates the owner account and opens the setup wizard. Port 8080 taken? Put `CASHPILOT_UI_PORT=8088` in a `.env` file next to `docker-compose.yml` instead of editing the file (this needs the current compose file; the one from v1.61 and older hard-codes 8080). The dashboard listens on loopback only and the worker's port 8081 is never published, because either one can start containers on the host; [Getting started](https://geiserx.github.io/CashPilot/getting-started/) covers remote access, updating and pinning a version.
+The command checks the exact v3.4.0 Compose file against its published SHA-256 before Docker reads it. The file uses the CashPilot 3.4 image series, which receives 3.4 patch releases. To review the configuration first, open the [v3.4.0 release assets](https://github.com/GeiserX/CashPilot/releases/tag/v3.4.0). You can inspect the downloaded file with `docker compose config` and verify its provenance with `gh attestation verify docker-compose.yml -R GeiserX/CashPilot`.
+
+Open [http://localhost:8080](http://localhost:8080). Get the one-time token from `cd cashpilot && docker compose logs cashpilot-ui` and enter it on the welcome page to create your owner account. If port 8080 is already in use, add `CASHPILOT_UI_PORT=8088` to `cashpilot/.env` and rerun the command. The dashboard listens on loopback and the worker port is private. See [Getting started](https://geiserx.github.io/CashPilot/getting-started/) for Compose setup, remote access and updates.
 
 ## Supported Services
 

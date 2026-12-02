@@ -1,0 +1,1 @@
+- Install CashPilot with one Docker command that verifies the released Compose file before starting it.

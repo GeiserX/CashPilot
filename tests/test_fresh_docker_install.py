@@ -1,0 +1,75 @@
+"""Exercise the documented command without starting a Docker daemon."""
+
+import hashlib
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+
+README = Path(__file__).resolve().parents[1] / "README.md"
+COMPOSE = "services: {}\n"
+
+
+@pytest.fixture
+def installer(tmp_path):
+    readme = README.read_text(encoding="utf-8")
+    match = re.search(r"^bash <<'CASHPILOT_INSTALL'\n(.*?)^CASHPILOT_INSTALL$", readme, re.M | re.S)
+    assert match, "the README must show the complete fresh-install command"
+    script = match[1]
+    digest = hashlib.sha256(COMPOSE.encode()).hexdigest()
+    script, replacements = re.subn(r"(?m)^checksum=[a-f0-9]{64}$", f"checksum={digest}", script)
+    assert replacements == 1, "the Compose asset must have an embedded SHA-256"
+
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    for name, content in {
+        "curl": 'printf "%s" "$COMPOSE_FIXTURE" > "${@: -1}"',
+        "docker": 'printf "%s\\n" "$*" >> "$INSTALL_LOG"',
+    }.items():
+        executable = tools / name
+        executable.write_text(f"#!/usr/bin/env bash\n{content}\n", encoding="utf-8")
+        executable.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tools}:{os.environ['PATH']}",
+        "COMPOSE_FIXTURE": COMPOSE,
+        "INSTALL_LOG": str(tmp_path / "docker-invocations"),
+    }
+
+    def run(**overrides):
+        return subprocess.run(
+            ["bash", "-c", script], cwd=tmp_path, env={**env, **overrides}, capture_output=True, check=False
+        )
+
+    return run
+
+
+def test_fresh_install_can_be_rerun_without_fetching_or_overwriting_compose(installer, tmp_path):
+    assert installer().returncode == 0
+    compose = tmp_path / "cashpilot" / "docker-compose.yml"
+    inode = compose.stat().st_ino
+    assert installer(COMPOSE_FIXTURE="corrupt download").returncode == 0
+    assert compose.read_text(encoding="utf-8") == COMPOSE
+    assert compose.stat().st_ino == inode
+    assert (tmp_path / "docker-invocations").read_text().splitlines() == [
+        "compose -f docker-compose.yml up -d",
+        "compose -f docker-compose.yml up -d",
+    ]
+
+
+def test_bad_download_never_reaches_docker_or_leaves_a_compose_file(installer, tmp_path):
+    assert installer(COMPOSE_FIXTURE="corrupt download").returncode != 0
+    assert not list((tmp_path / "cashpilot").iterdir())
+    assert not (tmp_path / "docker-invocations").exists()
+
+
+def test_existing_compose_is_preserved_and_never_run_if_it_differs(installer, tmp_path):
+    directory = tmp_path / "cashpilot"
+    directory.mkdir()
+    compose = directory / "docker-compose.yml"
+    compose.write_text("existing bespoke file", encoding="utf-8")
+    assert installer().returncode != 0
+    assert compose.read_text(encoding="utf-8") == "existing bespoke file"
+    assert not (tmp_path / "docker-invocations").exists()
