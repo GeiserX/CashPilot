@@ -96,7 +96,7 @@ What a cited con or pro may rest on:
 | <a href="#kryptex-quantus">Kryptex Pool (Quantus)</a> | F | 6 of 20 | 6 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-28 |
 | <a href="#kryptex-ravencoin">Kryptex Pool (Ravencoin)</a> | F | 6 of 20 | 5 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-29 |
 | <a href="#kryptex-xelis">Kryptex Pool (Xelis)</a> | F | 6 of 20 | 5 | <span class="ratings-con" title="Kryptex can suspend inactive accounts at six months and delete them at one year.">Kryptex can suspend inactive accounts at six months and delete them at one year.</span> | 2026-11-29 |
-| <a href="#noderr">Noderr Micronodes</a> | F | 6 of 20 | 4 | <span class="ratings-con" title="Node rewards are unfunded testnet tokens with no market value, and none have been paid; the 5 to 10% APY on its site is a design target.">Node rewards are unfunded testnet tokens with no market value, and none have been paid; the 5 to 10% APY on its site is a design target.</span> | 2026-11-04 |
+| <a href="#noderr">Noderr Micronodes</a> | F | 6 of 20 | 4 | <span class="ratings-con" title="Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.">Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches.</span> | 2026-12-02 |
 | <a href="#proxybase-xyz">ProxyBase Markets</a> | F | 6 of 20 | 6 | <span class="ratings-con" title="Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.">Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.</span> | 2026-11-04 |
 | <a href="#repocket">Repocket</a> | F | 6 of 20 | 2 | <span class="ratings-con" title="Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.">Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support cited irregular bandwidth earnings. The page rates Repocket 2.7 and notes it has not replied to negative reviews.</span> | 2026-11-04 |
 | <a href="#bitping">Bitping</a> | F | 5 of 20 | 7 | <span class="ratings-con" title="Withdrawals are paid in Solana (SOL), to an address you type into each request.">Withdrawals are paid in Solana (SOL), to an address you type into each request.</span> | 2026-11-04 |
@@ -937,28 +937,29 @@ What a cited con or pro may rest on:
 
 ### Noderr Micronodes
 
-**Grade F**, 6 of 20 points, 4 of 10 criteria unchecked, reviewed 2026-11-04. Setup guide: [Noderr Micronodes](guides/noderr.md).
+**Grade F**, 6 of 20 points, 4 of 10 criteria unchecked, reviewed 2026-12-02. Setup guide: [Noderr Micronodes](guides/noderr.md).
 
 | Criterion | Verdict | Note |
 |---|---|---|
-| Payout record | Unknown | Testnet beta: no rewards have been paid yet. |
-| Payout terms | Unknown | Rewards are testnet tokens during the beta; mainnet terms are not published. |
+| Payout record | Unknown | Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet. |
+| Payout terms | Fair | Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published |
 | Account safety | Unknown | There is no account in the usual sense; the identity is a wallet. |
 | Fit with how CashPilot runs it | Fair | Own app or extension, CashPilot cannot deploy or update it |
-| Traffic transparency | Fair | Automation tasks, unclear if they carry others' traffic |
-| Privacy | Fair | Says tasks are anonymised and sandboxed, no more detail |
+| Traffic transparency | Fair | Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked |
+| Privacy | Fair | Wallet keys stay local; wallet address and score are public on-chain; setup counts on by default |
 | Identity checks | Good | No account, the app generates a wallet |
 | Support | Unknown | No reports found. |
-| Earnings realism | Poor | Unfunded testnet tokens with no market value, none paid |
-| Longevity | Fair | Still a testnet beta on Base Sepolia |
+| Earnings realism | Poor | Testnet NODR with no market value, up to 2.4 a day |
+| Longevity | Unknown | Noderr Foundation is named in the terms, but we found no dated operating history; still a testnet, mainnet planned for Q4 2027 |
 
 **Cons**
 
-- Node rewards are unfunded testnet tokens with no market value, and none have been paid; the 5 to 10% APY on its site is a design target. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
-- For the desktop and browser clients Noderr describes automation tasks and does not say whether they carry other people's traffic. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
-- The provider says tasks are anonymised and sandboxed but publishes nothing more specific. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
-- Still a testnet beta on Base Sepolia. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
+- Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4 NODR a day per wallet, paid in batches. [Source](https://docs.noderr.xyz/node-operators/micro-nodes/), checked 2026-12-02.
+- With sharing on, other people's web traffic exits through your IP address. Noderr does not say who sends that traffic or how it checks them. [Source](https://docs.noderr.xyz/node-operators/micro-nodes/setup-and-installation), checked 2026-12-02.
+- Wallet keys stay on the device, but wallet addresses and TrustFingerprint scores are public on-chain, and the app sends anonymous setup counts unless you turn them off. [Source](https://noderr.xyz/privacy), checked 2026-12-02.
+- Still a testnet beta on Base Sepolia. [Source](https://docs.noderr.xyz/introduction/testnet-status), checked 2026-12-02.
 - CashPilot does not run Noderr: you use the provider's own app or extension, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml), checked 2026-11-04.
+- Rewards are paid only in testnet NODR, sent directly to the node wallet on Base Sepolia in batches. [Source](https://docs.noderr.xyz/introduction/testnet-status), checked 2026-12-02.
 
 **Pros**
 

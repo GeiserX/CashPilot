@@ -1805,59 +1805,62 @@ nodepay.short_description:
   text: "Partage de bande passante DePIN pour l'IA - extension de navigateur"
   source: "7aa93479e001"
 noderr.cashout.notes:
-  text: "Les récompenses s'accumulent sur le portefeuille propre du nœud et se réclament depuis l'app ou la dApp. Pendant la bêta, ce sont des jetons du testnet Base Sepolia sans valeur marchande."
-  source: "f7a6be9551ae"
+  text: "Noderr envoie des NODR de testnet directement au portefeuille du nœud sur Base Sepolia. Les paiements sont conçus pour être hebdomadaires, avec un délai de 7 jours avant le premier paiement d'un nouveau portefeuille. Les NODR de testnet n'ont aucune valeur marchande."
+  source: "e126bd251f34"
 noderr.description:
-  text: "Noderr Micronodes est le niveau d'entrée gratuit du Noderr Protocol, un projet DeFi sur Base L2. Un micronode est un petit agent sur un téléphone Android inutilisé, un PC Windows, un Mac ou un navigateur Chromium. Sur Android, il partage la connexion mobile du téléphone : du trafic Noderr d'autres personnes sort par l'IP de l'opérateur du téléphone, il faut donc une SIM avec des données mobiles. Sur un PC ou dans le navigateur, il exécute des tâches d'automatisation pour le protocole avec la puissance de calcul disponible. Les récompenses sont prévues en NODR, ajustées selon un score on-chain de disponibilité et de fiabilité, mais le réseau est sur le testnet Base Sepolia pendant sa bêta : les récompenses des nœuds ne sont pas financées et aucune n'a encore été payée.\n"
-  source: "47989c8074a3"
+  text: "Noderr Micronodes est le niveau d'entrée du Noderr Protocol sur Base. Transformez un téléphone Android inutilisé, votre PC Windows, Mac ou ordinateur Linux, ou votre navigateur en micronode. Un micronode peut partager une partie de votre connexion internet avec le réseau et gagner des NODR. Le partage est désactivé tant que vous ne l'activez pas. Les sites que d'autres personnes visitent par son intermédiaire voient votre adresse IP.\n"
+  source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Un nœud par appareil, chacun avec son propre Utility NFT soulbound ; faire tourner plusieurs appareils est autorisé et encouragé. Aucune limite par IP n'est publiée. Il n'y a pas de compte au sens habituel : l'identité est un portefeuille que l'app génère au premier lancement."
-  source: "a5eb4c84d09b"
+  text: "Un nœud par appareil, chacun avec son propre Utility NFT ; faire tourner plusieurs appareils est autorisé et encouragé. Aucune limite par IP n'est publiée. Il n'y a pas de compte au sens habituel : l'identité est un portefeuille que l'app génère au premier lancement."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "L'adresse du portefeuille du nœud ainsi que ses chiffres de disponibilité et de tâches terminées sont inscrits on-chain sous forme de score de réputation (le TrustFingerprint). Le fournisseur indique que les tâches sont anonymisées, exécutées dans un bac à sable, et que les clés du portefeuille ne quittent jamais l'appareil. Rien de plus précis n'est publié."
-  source: "1e3b0b7fb15d"
+  text: "Le fournisseur indique : \"Les clés de votre portefeuille restent sur votre appareil et ne sont jamais envoyées au réseau.\" Les adresses des portefeuilles et les scores TrustFingerprint sont publics on-chain. La conception de Noderr calcule le score à partir de la disponibilité, du taux de réussite et du stake ; sa documentation précise que les scores on-chain sont encore des valeurs initiales. Sauf si vous désactivez \"Send anonymous setup counts\", l'app envoie un identifiant d'installation aléatoire, la plateforme et la version de l'app. Elle signale aussi le consentement au partage si vous l'accordez et si la première inscription du nœud réussit ou échoue."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "Sur Android, la connexion partagée est un forfait mobile d'opérateur : la documentation du fournisseur prévient elle-même que le partage peut ne pas être autorisé par les politiques d'utilisation acceptable de certains opérateurs, et le trafic partagé consomme le forfait. Pour les clients de bureau et de navigateur, le fournisseur ne dit rien des conditions des FAI."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "Dépend de l'appareil. Un téléphone Android vend sa connexion mobile : du trafic Noderr d'autres personnes sort par l'adresse IP de l'opérateur du téléphone et est décompté de son forfait de données. Un PC Windows, un Mac ou un navigateur vend de la puissance de calcul disponible pour ce que le fournisseur appelle des tâches d'automatisation de réseaux sociaux et de contenu."
-  source: "52166304a81f"
+  text: "Une partie de la connexion internet de l'appareil. Lorsque le partage est activé, le trafic web d'autres personnes passe par le nœud et les sites visités voient son adresse IP. Sur Android, le trafic partagé via les données mobiles est décompté du forfait. Un téléphone Android configuré comme nœud complet exécute aussi les tâches d'automatisation du fournisseur, qui nécessitent l'accessibilité et le débogage sans fil."
+  source: "c14333a5dbf9"
 noderr.disclosure.third_party_traffic:
-  text: "Oui. Sur Android, du trafic Noderr d'autres personnes sort par l'adresse IP mobile de votre téléphone ; l'app demande un consentement enregistré avant de démarrer et vous pouvez arrêter le partage depuis le même écran. Pour les clients Windows, Mac et navigateur, le fournisseur décrit des tâches d'automatisation sans dire si elles transportent du trafic pour d'autres personnes."
-  source: "3b72c625497c"
+  text: "Oui, lorsque le partage est activé. Le trafic web d'autres personnes passe par le nœud et les sites qu'elles visitent voient votre adresse IP. Sur Android, l'app demande d'abord votre consentement et le trafic partagé via les données mobiles consomme les données de votre forfait mobile."
+  source: "0f2f5f370988"
 noderr.earnings.notes:
-  text: "Bêta sur testnet : les récompenses des nœuds ne sont pas financées et aucune n'a encore été payée. L'APY de 5-10 % affiché sur le site est un objectif de conception. À revoir quand le réseau quittera Base Sepolia."
-  source: "83c78063f5b8"
+  text: "Jusqu'à 0.1 NODR par heure pendant laquelle votre nœud est en ligne et partage sa connexion pendant au moins 45 minutes sur cette heure, si son portefeuille détient l'Utility NFT. Jusqu'à 2.4 NODR par jour et par portefeuille. Les récompenses sont payées par lots, et un nouveau portefeuille attend 7 jours avant son premier paiement. Un lot peut être réduit si son budget est atteint."
+  source: "ca8b99f6f51a"
 noderr.payment.frequency:
-  text: "Sur demande"
-  source: "be820103712e"
+  text: "Par lots"
+  source: "12beff868e58"
 noderr.payout.notes:
-  text: "L'app crée le portefeuille du nœud au premier lancement et y frappe un Utility NFT soulbound gratuit. Sauvegardez le portefeuille depuis l'app : perdre l'appareil fait perdre l'identité du nœud. Les récompenses sont sur Base Sepolia (testnet) pendant la bêta."
-  source: "f12d6a765740"
+  text: "Créez ou importez le portefeuille du nœud selon ce que permet votre client. Noderr réclame automatiquement l'Utility NFT gratuit. Conservez une sauvegarde restaurable. Les récompenses sont envoyées au portefeuille du nœud sur Base Sepolia."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
-  text: "Les récompenses des nœuds sont des jetons de testnet non financés, sans valeur marchande, et aucune n'a été payée ; l'APY de 5 à 10 % affiché sur son site est un objectif de conception."
-  source: "88ac818edde1"
+  text: "Les récompenses sont des NODR de testnet sans valeur marchande. Le plafond publié est de 0.1 NODR par heure et 2.4 NODR par jour et par portefeuille, payés par lots."
+  source: "2a77b9773f4f"
 noderr.rating.cons.1.text:
-  text: "Pour les clients de bureau et de navigateur, Noderr décrit des tâches d'automatisation sans dire si elles transportent le trafic d'autres personnes."
-  source: "1baf89e17ec3"
+  text: "Lorsque le partage est activé, le trafic web d'autres personnes sort par votre adresse IP. Noderr ne précise pas qui envoie ce trafic ni comment ces personnes sont vérifiées."
+  source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "Le fournisseur indique que les tâches sont anonymisées et isolées dans un bac à sable, mais ne publie rien de plus précis."
-  source: "27ee8e7619b9"
+  text: "Les clés du portefeuille restent sur l'appareil, mais les adresses des portefeuilles et les scores TrustFingerprint sont publics on-chain, et l'app envoie des compteurs de configuration anonymes sauf si vous les désactivez."
+  source: "10a36d6f7704"
 noderr.rating.cons.3.text:
   text: "Toujours une bêta sur le testnet Base Sepolia."
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
   text: "CashPilot ne fait pas tourner Noderr : vous utilisez l'app ou l'extension du fournisseur, donc CashPilot ne peut ni la déployer ni la mettre à jour pour vous. Ses conditions n'ont pas été vérifiées pour les conteneurs."
   source: "77c0f8f36c93"
+noderr.rating.cons.5.text:
+  text: "Les récompenses sont payées uniquement en testnet NODR, envoyé directement au portefeuille du nœud sur Base Sepolia par lots."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Pas de compte : l'app génère un portefeuille au premier lancement."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android nécessite une SIM avec des données mobiles ; les clients de bureau et de navigateur n'indiquent aucune exigence d'IP."
-  source: "f822611224eb"
+  text: "Android se connecte en Wi-Fi ou avec les données mobiles ; partager la connexion de l'opérateur nécessite une SIM avec des données mobiles. Les autres clients ne publient aucune exigence d'IP."
+  source: "d4ead1aff2c7"
 noderr.short_description:
-  text: "Micronode gratuit (partage de connexion Android, Windows, Mac, navigateur) - testnet, récompenses non financées pour l'instant"
-  source: "0bce4476102f"
+  text: "Micronode Noderr : Android, Windows, Mac, Linux (dont Raspberry Pi), extension Chrome"
+  source: "4af1f130546f"
 nodle.cashout.notes:
   text: "Les NODL se trouvent dans le portefeuille de l'app sur ZKsync Era ; consultez-les dans l'app ou sur un explorateur de blocs ZKsync Era. Nodle a quitté sa parachain Polkadot, et le pont Polkadot vers ZKsync a fermé le 31 décembre 2025 : les NODL encore du côté Polkadot ne peuvent donc plus passer sur ZKsync."
   source: "cd2b7f7914f7"

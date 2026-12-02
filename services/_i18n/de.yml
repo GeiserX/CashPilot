@@ -1805,59 +1805,62 @@ nodepay.short_description:
   text: "DePIN-Bandbreite teilen für KI - Browsererweiterung"
   source: "7aa93479e001"
 noderr.cashout.notes:
-  text: "Belohnungen sammeln sich in der eigenen Wallet des Nodes und werden in der App oder der dApp abgeholt. Während der Beta sind es Base-Sepolia-Testnet-Token ohne Marktwert."
-  source: "f7a6be9551ae"
+  text: "Noderr sendet Testnet-NODR direkt an die Node-Wallet auf Base Sepolia. Auszahlungen sind wöchentlich geplant, wobei eine neue Wallet 7 Tage auf ihre erste Auszahlung wartet. Testnet-NODR hat keinen Marktwert."
+  source: "e126bd251f34"
 noderr.description:
-  text: "Noderr Micronodes ist die kostenlose Einstiegsstufe des Noderr Protocol, eines DeFi-Projekts auf Base L2. Ein Micronode ist ein kleiner Agent auf einem ungenutzten Android-Handy, einem Windows-PC, einem Mac oder in einem Chromium-Browser. Auf Android teilt er die Mobilfunkverbindung des Handys: Anderer Noderr-Datenverkehr verlässt das Netz über die Mobilfunk-IP des Handys, daher braucht er eine SIM-Karte mit mobilen Daten. Auf einem PC oder im Browser führt er mit ungenutzter Rechenleistung Automatisierungsaufgaben für das Protokoll aus. Belohnungen sollen in NODR ausgezahlt werden, gewichtet nach einem On-Chain-Wert für Betriebszeit und Zuverlässigkeit, aber das Netzwerk läuft während seiner Beta im Base-Sepolia-Testnet: Node-Belohnungen sind nicht finanziert, und bisher wurde nichts ausgezahlt.\n"
-  source: "47989c8074a3"
+  text: "Noderr Micronodes ist die Einstiegsstufe des Noderr Protocol auf Base. Verwandle ein ungenutztes Android-Handy, deinen Windows-PC, Mac oder Linux-Rechner oder deinen Browser in einen Micronode. Ein Micronode kann einen Teil deiner Internetverbindung mit dem Netzwerk teilen und NODR verdienen. Das Teilen ist ausgeschaltet, bis du es aktivierst. Websites, die andere darüber besuchen, sehen deine IP-Adresse.\n"
+  source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Ein Node pro Gerät, jeder mit seinem eigenen soulbound Utility NFT; mehrere Geräte zu betreiben ist erlaubt und erwünscht. Es ist kein Limit pro IP veröffentlicht. Es gibt kein Konto im üblichen Sinn: Die Identität ist eine Wallet, die die App beim ersten Start erzeugt."
-  source: "a5eb4c84d09b"
+  text: "Ein Node pro Gerät, jeder mit seinem eigenen Utility NFT; mehrere Geräte zu betreiben ist erlaubt und erwünscht. Es ist kein Limit pro IP veröffentlicht. Es gibt kein Konto im üblichen Sinn: Die Identität ist eine Wallet, die die App beim ersten Start erzeugt."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "Die Wallet-Adresse des Nodes sowie seine Zahlen zu Betriebszeit und erledigten Aufgaben werden als Reputationswert (der TrustFingerprint) on-chain gespeichert. Laut Anbieter werden Aufgaben anonymisiert und in einer Sandbox ausgeführt, und die Wallet-Schlüssel verlassen nie das Gerät. Genaueres ist nicht veröffentlicht."
-  source: "1e3b0b7fb15d"
+  text: "Der Anbieter sagt: \"Deine Wallet-Schlüssel bleiben auf deinem Gerät und werden niemals an das Netzwerk gesendet.\" Wallet-Adressen und TrustFingerprint-Werte sind öffentlich on-chain. Im Design von Noderr wird der Wert aus Betriebszeit, Erfolgsquote und Stake gebildet; laut Dokumentation sind die On-Chain-Werte noch Startwerte. Sofern du \"Send anonymous setup counts\" nicht deaktivierst, sendet die App eine zufällige Installations-ID, die Plattform und die App-Version. Sie meldet außerdem die Zustimmung zum Teilen, sofern du sie erteilst, und ob die erste Node-Registrierung erfolgreich ist oder fehlschlägt."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "Auf Android ist die geteilte Verbindung ein Mobilfunktarif: Die eigene Dokumentation des Anbieters warnt, dass das Teilen nach den Nutzungsrichtlinien mancher Mobilfunkanbieter nicht erlaubt sein könnte, und geteilter Datenverkehr verbraucht das Datenvolumen des Tarifs. Für die Desktop- und Browser-Clients sagt der Anbieter nichts zu den Bedingungen der Internetanbieter."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "Hängt vom Gerät ab. Ein Android-Handy verkauft seine Mobilfunkverbindung: Anderer Noderr-Datenverkehr verlässt das Netz über die Mobilfunk-IP-Adresse des Handys und wird auf das Datenvolumen angerechnet. Ein Windows-PC, ein Mac oder ein Browser verkauft ungenutzte Rechenleistung für das, was der Anbieter Automatisierungsaufgaben für soziale Medien und Inhalte nennt."
-  source: "52166304a81f"
+  text: "Einen Teil der Internetverbindung des Geräts. Wenn das Teilen aktiv ist, läuft der Webverkehr anderer Personen über den Node, und die besuchten Websites sehen seine IP-Adresse. Auf Android wird geteilter Datenverkehr über mobile Daten auf das Datenvolumen angerechnet. Ein als Full Node eingerichtetes Android-Handy führt außerdem Automatisierungsaufgaben des Anbieters aus, die Bedienungshilfen und kabelloses Debugging benötigen."
+  source: "c14333a5dbf9"
 noderr.disclosure.third_party_traffic:
-  text: "Ja. Auf Android verlässt anderer Noderr-Datenverkehr das Netz über die mobile IP-Adresse deines Handys; die App fragt vor dem Start nach einer aufgezeichneten Zustimmung, und du kannst das Teilen auf demselben Bildschirm beenden. Für die Windows-, Mac- und Browser-Clients beschreibt der Anbieter Automatisierungsaufgaben und sagt nicht, ob dabei Datenverkehr für andere Personen übertragen wird."
-  source: "3b72c625497c"
+  text: "Ja, wenn das Teilen aktiv ist. Der Webverkehr anderer Personen läuft über den Node, und die besuchten Websites sehen deine IP-Adresse. Auf Android holt die App zuerst deine Zustimmung ein, und geteilter Datenverkehr über mobile Daten verbraucht das Datenvolumen."
+  source: "0f2f5f370988"
 noderr.earnings.notes:
-  text: "Testnet-Beta: Node-Belohnungen sind nicht finanziert, und bisher wurde nichts ausgezahlt. Die 5-10% APY auf der Website sind ein Planungsziel. Erneut prüfen, wenn das Netzwerk Base Sepolia verlässt."
-  source: "83c78063f5b8"
+  text: "Bis zu 0.1 NODR für jede Stunde, in der dein Node online ist und mindestens 45 Minuten lang teilt, sofern seine Wallet das Utility NFT besitzt. Bis zu 2.4 NODR pro Tag und Wallet. Belohnungen werden in Batches ausgezahlt, und eine neue Wallet wartet 7 Tage auf ihre erste Auszahlung. Ein Batch kann geringer ausfallen, wenn sein Budget erreicht ist."
+  source: "ca8b99f6f51a"
 noderr.payment.frequency:
-  text: "Auf Anfrage"
-  source: "be820103712e"
+  text: "In Batches"
+  source: "12beff868e58"
 noderr.payout.notes:
-  text: "Die App erstellt die Node-Wallet beim ersten Start und prägt dafür ein kostenloses, nicht übertragbares (soulbound) Utility NFT. Sichere die Wallet aus der App heraus: Wenn du das Gerät verlierst, verlierst du die Node-Identität. Während der Beta liegen die Belohnungen auf Base Sepolia (Testnet)."
-  source: "f12d6a765740"
+  text: "Erstelle oder importiere die Node-Wallet, je nachdem, was dein Client erlaubt. Noderr fordert das kostenlose Utility NFT automatisch an. Bewahre ein wiederherstellbares Backup auf. Belohnungen gehen an die Node-Wallet auf Base Sepolia."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
-  text: "Node-Belohnungen sind nicht finanzierte Testnet-Token ohne Marktwert, und es wurde nichts ausgezahlt; die 5 bis 10% APY auf der Website sind ein Planungsziel."
-  source: "88ac818edde1"
+  text: "Belohnungen sind Testnet-NODR ohne Marktwert. Die veröffentlichte Obergrenze beträgt 0.1 NODR pro Stunde und 2.4 NODR pro Tag und Wallet, ausgezahlt in Batches."
+  source: "2a77b9773f4f"
 noderr.rating.cons.1.text:
-  text: "Für die Desktop- und Browser-Clients beschreibt Noderr Automatisierungsaufgaben und sagt nicht, ob dabei Datenverkehr anderer Personen übertragen wird."
-  source: "1baf89e17ec3"
+  text: "Bei aktivem Teilen wird der Webverkehr anderer Personen über deine IP-Adresse ins Internet geleitet. Noderr sagt nicht, wer diesen Verkehr sendet oder wie diese Personen geprüft werden."
+  source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "Laut Anbieter werden Aufgaben anonymisiert und in einer Sandbox ausgeführt, aber er veröffentlicht nichts Genaueres."
-  source: "27ee8e7619b9"
+  text: "Wallet-Schlüssel bleiben auf dem Gerät, aber Wallet-Adressen und TrustFingerprint-Werte sind öffentlich on-chain, und die App sendet anonyme Einrichtungszähler, sofern du sie nicht deaktivierst."
+  source: "10a36d6f7704"
 noderr.rating.cons.3.text:
   text: "Noch eine Testnet-Beta auf Base Sepolia."
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
   text: "CashPilot betreibt Noderr nicht: Du verwendest die eigene App oder Erweiterung des Anbieters, daher kann CashPilot sie nicht für dich bereitstellen oder aktualisieren. Die Nutzungsbedingungen wurden nicht auf Container geprüft."
   source: "77c0f8f36c93"
+noderr.rating.cons.5.text:
+  text: "Belohnungen werden nur in testnet NODR ausgezahlt und in Batches direkt an die Node-Wallet auf Base Sepolia gesendet."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Kein Konto: Die App erzeugt beim ersten Start eine Wallet."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android braucht eine SIM-Karte mit mobilen Daten; für die Desktop- und Browser-Clients ist keine IP-Anforderung veröffentlicht."
-  source: "f822611224eb"
+  text: "Android verbindet sich über WLAN oder mobile Daten; um die Mobilfunkverbindung zu teilen, braucht es eine SIM-Karte mit mobilen Daten. Für die anderen Clients ist keine IP-Anforderung veröffentlicht."
+  source: "d4ead1aff2c7"
 noderr.short_description:
-  text: "Kostenloser Micronode (Android-Verbindung teilen, Windows, Mac, Browser) - Testnet, Belohnungen bisher nicht finanziert"
-  source: "0bce4476102f"
+  text: "Noderr-Micronode: Android, Windows, Mac, Linux (inkl. Raspberry Pi), Chrome-Erweiterung"
+  source: "4af1f130546f"
 nodle.cashout.notes:
   text: "NODL liegt in der eigenen Wallet der App auf ZKsync Era; prüfe es in der App oder in einem Block-Explorer für ZKsync Era. Nodle hat seine Polkadot-Parachain verlassen, und die Bridge von Polkadot zu ZKsync wurde am 31. Dezember 2025 geschlossen, sodass NODL, das noch auf der Polkadot-Seite liegt, nicht mehr zu ZKsync übertragen werden kann."
   source: "cd2b7f7914f7"

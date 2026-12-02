@@ -4,19 +4,16 @@ category: depin
 status: beta
 # Listed on request of the project (issue #409). Link-only: CashPilot does not
 # deploy, run or collect anything for it. Everything below comes from
-# micronodes.noderr.xyz and docs.noderr.xyz as read on 2026-10-07.
+# micronodes.noderr.xyz and docs.noderr.xyz as read on 2026-10-07, updated
+# from micronodes.noderr.xyz as read on 2026-12-02.
 website: https://micronodes.noderr.xyz
 description: >
-  Noderr Micronodes is the free entry tier of the Noderr Protocol, a DeFi
-  project on Base L2. A micronode is a small agent on a spare Android phone,
-  a Windows PC, a Mac or a Chromium browser. On Android it shares the phone's
-  mobile connection: other Noderr traffic exits through the phone's carrier
-  IP, so it needs a SIM with mobile data. On a PC or in the browser it runs
-  automation tasks for the protocol with spare compute. Rewards are designed
-  to be paid in NODR, scaled by an on-chain uptime and reliability score, but
-  the network is on the Base Sepolia testnet during its beta: node rewards
-  are unfunded and none have been paid yet.
-short_description: Free micronode (Android connection sharing, Windows, Mac, browser) - testnet, rewards unfunded so far
+  Noderr Micronodes is the entry tier of the Noderr Protocol on Base. Turn a
+  spare Android phone, your Windows PC, Mac or Linux box, or your browser into
+  a micronode. A micronode can share part of your internet connection with
+  the network and earn NODR. Sharing is off unless you turn it on. Sites
+  others visit through it see your IP address.
+short_description: "Noderr micronode: Android, Windows, Mac, Linux (incl. Raspberry Pi), Chrome extension"
 
 referral:
   signup_url: "https://micronodes.noderr.xyz/"
@@ -37,87 +34,90 @@ docker:
 
 disclosure:
   sells: >-
-    Depends on the device. An Android phone sells its mobile connection: other
-    Noderr traffic exits through the phone's carrier IP address and counts
-    against its data plan. A Windows PC, a Mac or a browser sells spare compute
-    for what the provider calls social media and content automation tasks.
+    Part of the device's internet connection. When sharing is on, other
+    people's web traffic goes through the node and the sites they visit see
+    its IP address. On Android, shared traffic over mobile data counts against
+    the data plan. An Android
+    phone set up as a full node also runs the provider's automation tasks,
+    which need Accessibility and wireless debugging.
   third_party_traffic: >-
-    Yes. On Android, other Noderr traffic exits through your phone's mobile IP
-    address; the app asks for a recorded consent before it starts and you can
-    stop sharing from the same screen. For the Windows, Mac and browser
-    clients the provider describes automation tasks and does not say whether
-    those carry traffic for other people.
+    Yes, when sharing is on. Other people's web traffic goes through the node
+    and the sites they visit see your IP address. On Android the app asks for
+    consent first, and shared traffic over mobile data uses the data allowance.
   data_collected: >-
-    The node's wallet address and its uptime and task-completion figures go
-    on-chain as a reputation score (the TrustFingerprint). The provider says
-    tasks are anonymised, run in a sandbox and that wallet keys never leave
-    the device. Nothing more specific is published.
+    The provider says: "Your wallet keys stay on your device and are never
+    sent to the network." Wallet addresses and TrustFingerprint scores are
+    public on-chain. Noderr's design builds the score from uptime, success
+    rate and stake; its docs say the on-chain scores are still starting
+    values. Unless you turn off "Send anonymous setup counts", the app sends
+    a random install ID, the platform and the app version. It also reports
+    sharing consent if you grant it and whether the first node registration
+    succeeds or fails.
   isp_risk: >-
     On Android the shared connection is a carrier mobile plan: the provider's
     own docs warn that sharing may not be allowed under some carriers'
     acceptable-use policies, and shared traffic uses the plan's allowance. For
     the desktop and browser clients the provider says nothing about ISP terms.
   account_rules: >-
-    One node per device, each with its own soulbound Utility NFT; running
+    One node per device, each with its own Utility NFT; running
     several devices is allowed and encouraged. No per-IP limit is published.
     There is no account in the usual sense: the identity is a wallet the app
     generates on first launch.
 
 requirements:
-  # Android: a SIM with mobile data is required (Wi-Fi alone shares nothing).
+  # Android can connect over Wi-Fi or mobile data. Carrier sharing needs a SIM
+  # with mobile data.
   # Desktop and browser: the provider publishes no IP requirement, so neither
   # residential_ip nor vps_ip is asserted here.
   devices_per_account: 0
   min_bandwidth: ""
   gpu: false
   min_storage: ""
-  note: "Android needs a SIM with mobile data; the desktop and browser clients publish no IP requirement."
+  note: "Android connects over Wi-Fi or mobile data; sharing its carrier connection needs a SIM with mobile data. The other clients publish no IP requirement."
 
 payment:
   methods: [crypto]
   crypto_token: NODR
   minimum_payout: ""
   currency: NODR
-  frequency: "On request"
+  frequency: "In batches"
 
 earnings:
-  # Not an estimate: the provider's own docs state that node rewards are
-  # unfunded on testnet and none have been paid (2026-10-07). The 5-10% APY
-  # the site mentions is a design target, not observed earnings.
+  # No estimate. Reward rule as published on micronodes.noderr.xyz (2026-12-02).
   monthly_low: 0
   monthly_high: 0
   currency: USD
   per: "device"
-  notes: "Testnet beta: node rewards are unfunded and none have been paid yet. The 5-10% APY on the site is a design target. Revisit when the network leaves Base Sepolia."
+  notes: "Up to 0.1 NODR for each hour your node is online and sharing for at least 45 minutes, if its wallet holds the Utility NFT. Up to 2.4 NODR a day per wallet. Rewards are paid out in batches, and a new wallet waits 7 days for its first payout. A batch can be lower if its budget is reached."
 
 cashout:
-  method: manual
+  method: auto
   dashboard_url: "https://dapp.noderr.xyz/nodes"
   # Undocumented: the provider publishes no minimum. NOT 0, which would mean
   # "no minimum, cash out anything".
   min_amount: null
   currency: NODR
-  notes: "Rewards accrue to the node's own wallet and are claimed from the app or the dApp. During the beta they are Base Sepolia testnet tokens with no market value."
+  notes: "Noderr sends testnet NODR directly to the node wallet on Base Sepolia. Payouts are designed to run weekly, with a 7-day wait for a new wallet's first payout. Testnet NODR has no market value."
 
 payout:
   model: minted
   chain: base
   address_source: app
-  notes: "The app creates the node wallet on first launch and mints a free soulbound Utility NFT to it. Back up the wallet from the app: losing the device loses the node identity. Rewards are on Base Sepolia (testnet) during the beta."
+  notes: "Create or import the node wallet as your client allows. Noderr claims the free Utility NFT automatically. Keep a recoverable backup. Rewards go to the node wallet on Base Sepolia."
 
-platforms: [android, windows, macos, browser-extension]
+platforms: [android, windows, macos, linux, browser-extension]
 
 collector:
   type: manual
-  notes: "No public API found. The dashboard at dapp.noderr.xyz/nodes sits behind a wallet signature. Nothing to collect while rewards are unfunded on testnet."
+  notes: "Connect the node wallet in the Noderr dApp to see rewards. CashPilot does not collect Micronode balances."
 
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-02"
   verdicts:
     payout_record: unknown
-    payout_terms: unknown
+    payout_terms: fair
     account_safety: unknown
     terms_fit: fair
     traffic_transparency: fair
@@ -125,47 +125,54 @@ rating:
     identity_checks: good
     support: unknown
     earnings_realism: poor
-    longevity: fair
+    longevity: unknown
   notes:
-    payout_record: 'Testnet beta: no rewards have been paid yet.'
-    payout_terms: Rewards are testnet tokens during the beta; mainnet terms are not published.
+    payout_record: 'Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet.'
+    payout_terms: Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published
     account_safety: There is no account in the usual sense; the identity is a wallet.
     terms_fit: Own app or extension, CashPilot cannot deploy or update it
-    traffic_transparency: Automation tasks, unclear if they carry others' traffic
-    privacy: Says tasks are anonymised and sandboxed, no more detail
+    traffic_transparency: Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked
+    privacy: Wallet keys stay local; wallet address and score are public on-chain; setup counts on by default
     identity_checks: No account, the app generates a wallet
     support: No reports found.
-    earnings_realism: Unfunded testnet tokens with no market value, none paid
-    longevity: Still a testnet beta on Base Sepolia
+    earnings_realism: Testnet NODR with no market value, up to 2.4 a day
+    longevity: Noderr Foundation is named in the terms, but we found no dated operating history; still a testnet, mainnet planned for Q4 2027
   cons:
-  - text: Node rewards are unfunded testnet tokens with no market value, and none have been paid; the
-      5 to 10% APY on its site is a design target.
+  - text: Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and
+      2.4 NODR a day per wallet, paid in batches.
     criterion: earnings_realism
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml
-    checked_on: "2026-11-04"
-  - text: For the desktop and browser clients Noderr describes automation tasks and does not say whether
-      they carry other people's traffic.
+    kind: terms
+    source: https://docs.noderr.xyz/node-operators/micro-nodes/
+    checked_on: "2026-12-02"
+  - text: With sharing on, other people's web traffic exits through your IP address. Noderr does not
+      say who sends that traffic or how it checks them.
     criterion: traffic_transparency
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml
-    checked_on: "2026-11-04"
-  - text: The provider says tasks are anonymised and sandboxed but publishes nothing more specific.
+    kind: terms
+    source: https://docs.noderr.xyz/node-operators/micro-nodes/setup-and-installation
+    checked_on: "2026-12-02"
+  - text: Wallet keys stay on the device, but wallet addresses and TrustFingerprint scores are public
+      on-chain, and the app sends anonymous setup counts unless you turn them off.
     criterion: privacy
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://noderr.xyz/privacy
+    checked_on: "2026-12-02"
   - text: Still a testnet beta on Base Sepolia.
     criterion: longevity
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://docs.noderr.xyz/introduction/testnet-status
+    checked_on: "2026-12-02"
   - text: 'CashPilot does not run Noderr: you use the provider''s own app or extension, so CashPilot cannot
       deploy or update it for you. Its terms were not checked for containers.'
     criterion: terms_fit
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml
     checked_on: "2026-11-04"
+  - text: Rewards are paid only in testnet NODR, sent directly to the node wallet on Base Sepolia in
+      batches.
+    criterion: payout_terms
+    kind: terms
+    source: https://docs.noderr.xyz/introduction/testnet-status
+    checked_on: "2026-12-02"
   pros:
   - text: 'No account: the app generates a wallet on first launch.'
     criterion: identity_checks

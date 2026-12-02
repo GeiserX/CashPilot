@@ -1805,59 +1805,62 @@ nodepay.short_description:
   text: "DePIN bandwidth sharing para sa AI - browser extension"
   source: "7aa93479e001"
 noderr.cashout.notes:
-  text: "Naiipon ang mga reward sa sariling wallet ng node at kini-claim mula sa app o sa dApp. Habang beta, Base Sepolia testnet token ang mga ito na walang halaga sa merkado."
-  source: "f7a6be9551ae"
+  text: "Direktang ipinapadala ng Noderr ang testnet NODR sa node wallet sa Base Sepolia. Dinisenyo ang mga payout para tumakbo lingguhan, na may 7 araw na paghihintay bago ang unang payout ng bagong wallet. Walang halaga sa merkado ang testnet NODR."
+  source: "e126bd251f34"
 noderr.description:
-  text: "Ang Noderr Micronodes ay ang libreng entry tier ng Noderr Protocol, isang DeFi project sa Base L2. Ang micronode ay isang maliit na agent sa isang ekstrang Android phone, Windows PC, Mac o Chromium browser. Sa Android, shine-share nito ang mobile connection ng telepono: lumalabas ang ibang Noderr traffic sa carrier IP ng telepono, kaya kailangan nito ng SIM na may mobile data. Sa PC o sa browser, nagpapatakbo ito ng mga automation task para sa protocol gamit ang ekstrang compute. Dinisenyo ang mga reward para bayaran sa NODR, ayon sa on-chain na score ng uptime at pagiging maaasahan, pero nasa Base Sepolia testnet ang network habang beta pa ito: walang pondo ang mga node reward at wala pang naibabayad.\n"
-  source: "47989c8074a3"
+  text: "Ang Noderr Micronodes ay ang entry tier ng Noderr Protocol sa Base. Gawing micronode ang isang ekstrang Android phone, ang Windows PC, Mac o Linux box mo, o ang browser mo. Maaaring mag-share ang micronode ng bahagi ng internet connection mo sa network at kumita ng NODR. Naka-off ang sharing hanggang hindi mo ito io-on. Makikita ng mga site na dinadalaw ng iba sa pamamagitan nito ang IP address mo.\n"
+  source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Isang node kada device, bawat isa ay may sariling soulbound na Utility NFT; pinapayagan at hinihikayat ang pagpapatakbo ng maraming device. Walang inilathalang limitasyon kada IP. Walang account sa karaniwang kahulugan: ang identity ay isang wallet na ginagawa ng app sa unang launch."
-  source: "a5eb4c84d09b"
+  text: "Isang node kada device, bawat isa ay may sariling Utility NFT; pinapayagan at hinihikayat ang pagpapatakbo ng maraming device. Walang inilathalang limitasyon kada IP. Walang account sa karaniwang kahulugan: ang identity ay isang wallet na ginagawa ng app sa unang launch."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "Napupunta on-chain ang wallet address ng node at ang mga numero ng uptime at natapos na task nito bilang reputation score (ang TrustFingerprint). Sinasabi ng provider na anonymised ang mga task, tumatakbo sa sandbox at hindi kailanman umaalis sa device ang wallet key. Wala nang mas tiyak na inilathala."
-  source: "1e3b0b7fb15d"
+  text: "Sinasabi ng provider: \"Nanatili sa device mo ang mga wallet key at hindi kailanman ipinapadala sa network.\" Pampubliko on-chain ang mga wallet address at TrustFingerprint score. Binubuo ng disenyo ng Noderr ang score mula sa uptime, success rate at stake; sinasabi ng docs nito na starting value pa rin ang mga on-chain score. Maliban kung io-off mo ang \"Send anonymous setup counts\", nagpapadala ang app ng random install ID, platform at app version. Iniulat din nito ang sharing consent kapag ibinigay mo ito at kung nagtagumpay o nabigo ang unang node registration."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "Sa Android, carrier mobile plan ang shine-share na koneksyon: nagbababala mismo ang docs ng provider na maaaring hindi pinapayagan ang pag-share sa ilalim ng acceptable-use policy ng ilang carrier, at ginagamit ng shine-share na traffic ang allowance ng plan. Para sa desktop at browser client, walang sinasabi ang provider tungkol sa mga termino ng ISP."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "Nakadepende sa device. Ibinebenta ng Android phone ang mobile connection nito: lumalabas ang ibang Noderr traffic sa carrier IP address ng telepono at binabawas ito sa data plan nito. Ibinebenta ng Windows PC, Mac o browser ang ekstrang compute para sa tinatawag ng provider na social media at content automation task."
-  source: "52166304a81f"
+  text: "Bahagi ng internet connection ng device. Kapag naka-on ang sharing, dumadaan sa node ang web traffic ng ibang tao at nakikita ng mga site na dinadalaw nila ang IP address nito. Sa Android, binabawas sa data allowance ang shared traffic sa mobile data. Nagpapatakbo rin ang Android phone na naka-setup bilang full node ng mga automation task ng provider, na nangangailangan ng Accessibility at wireless debugging."
+  source: "c14333a5dbf9"
 noderr.disclosure.third_party_traffic:
-  text: "Oo. Sa Android, lumalabas ang ibang Noderr traffic sa mobile IP address ng telepono mo; humihingi ang app ng consent na nire-record bago ito magsimula at puwede mong itigil ang pag-share mula sa parehong screen. Para sa Windows, Mac at browser client, mga automation task ang inilalarawan ng provider at hindi nito sinasabi kung nagdadala ang mga iyon ng traffic para sa ibang tao."
-  source: "3b72c625497c"
+  text: "Oo, kapag naka-on ang sharing. Dumadaan sa node ang web traffic ng ibang tao at nakikita ng mga site na dinadalaw nila ang IP address mo. Sa Android, humihingi muna ang app ng consent at gumagamit ng data allowance ang shared traffic sa mobile data."
+  source: "0f2f5f370988"
 noderr.earnings.notes:
-  text: "Testnet beta: walang pondo ang mga node reward at wala pang naibabayad. Ang 5-10% APY sa site ay target ng disenyo. Balikan kapag umalis na ang network sa Base Sepolia."
-  source: "83c78063f5b8"
+  text: "Hanggang 0.1 NODR kada oras na online at nagsha-share ang node mo nang hindi bababa sa 45 minuto, kung may Utility NFT ang wallet nito. Hanggang 2.4 NODR kada araw bawat wallet. Binabayaran ang mga reward nang batch-batch, at naghihintay ng 7 araw ang bagong wallet bago ang unang payout. Maaaring mas mababa ang isang batch kapag naabot na ang budget nito."
+  source: "ca8b99f6f51a"
 noderr.payment.frequency:
-  text: "Kapag hiniling"
-  source: "be820103712e"
+  text: "Nang batch-batch"
+  source: "12beff868e58"
 noderr.payout.notes:
-  text: "Ginagawa ng app ang node wallet sa unang launch at nagmi-mint dito ng libreng soulbound na Utility NFT. I-backup ang wallet mula sa app: kapag nawala ang device, mawawala ang identity ng node. Nasa Base Sepolia (testnet) ang mga reward habang beta."
-  source: "f12d6a765740"
+  text: "Gumawa o mag-import ng node wallet ayon sa pinapayagan ng client mo. Awtomatikong kini-claim ng Noderr ang libreng Utility NFT. Magpanatili ng backup na magagamit sa pag-recover. Napupunta ang mga reward sa node wallet sa Base Sepolia."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
-  text: "Walang pondong testnet token ang mga node reward na walang halaga sa merkado, at wala pang naibabayad; ang 5 hanggang 10% APY sa site nito ay target ng disenyo."
-  source: "88ac818edde1"
+  text: "Testnet NODR ang mga reward na walang halaga sa merkado. Ang inilathalang cap ay 0.1 NODR kada oras at 2.4 NODR kada araw bawat wallet, na binabayaran nang batch-batch."
+  source: "2a77b9773f4f"
 noderr.rating.cons.1.text:
-  text: "Para sa desktop at browser client, mga automation task ang inilalarawan ng Noderr at hindi nito sinasabi kung nagdadala ang mga ito ng traffic ng ibang tao."
-  source: "1baf89e17ec3"
+  text: "Kapag naka-on ang sharing, lumalabas ang web traffic ng ibang tao sa pamamagitan ng IP address mo. Hindi sinasabi ng Noderr kung sino ang nagpapadala ng traffic na iyon o kung paano sila sinusuri."
+  source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "Sinasabi ng provider na anonymised at naka-sandbox ang mga task pero wala nang mas tiyak na inilalathala."
-  source: "27ee8e7619b9"
+  text: "Nanatili sa device ang mga wallet key, pero pampubliko on-chain ang mga wallet address at TrustFingerprint score, at nagpapadala ang app ng anonymous setup count maliban kung io-off mo ito."
+  source: "10a36d6f7704"
 noderr.rating.cons.3.text:
   text: "Testnet beta pa rin sa Base Sepolia."
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
   text: "Hindi pinapatakbo ng CashPilot ang Noderr: ginagamit mo ang sariling app o extension ng provider, kaya hindi ito kayang i-deploy o i-update ng CashPilot para sa iyo. Hindi nasuri ang mga termino nito para sa mga container."
   source: "77c0f8f36c93"
+noderr.rating.cons.5.text:
+  text: "testnet NODR lang ang binabayad na reward, na direktang ipinapadala sa node wallet sa Base Sepolia nang batch-batch."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Walang account: gumagawa ang app ng wallet sa unang launch."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Kailangan ng Android ng SIM na may mobile data; walang inilathalang IP requirement para sa desktop at browser client."
-  source: "f822611224eb"
+  text: "Kumokonekta ang Android sa Wi-Fi o mobile data; ang pag-share ng carrier connection ay kailangan ng SIM na may mobile data. Walang inilalathalang IP requirement ang ibang client."
+  source: "d4ead1aff2c7"
 noderr.short_description:
-  text: "Libreng micronode (Android connection sharing, Windows, Mac, browser) - testnet, walang pondo pa ang mga reward"
-  source: "0bce4476102f"
+  text: "Noderr micronode: Android, Windows, Mac, Linux (kabilang ang Raspberry Pi), Chrome extension"
+  source: "4af1f130546f"
 nodle.cashout.notes:
   text: "Nasa sariling wallet ng app sa ZKsync Era ang NODL; tingnan ito sa app o sa isang ZKsync Era block explorer. Umalis ang Nodle sa Polkadot parachain nito, at nagsara ang Polkadot-to-ZKsync bridge noong 31 Disyembre 2025, kaya hindi na maililipat sa ZKsync ang NODL na nasa panig pa ng Polkadot."
   source: "cd2b7f7914f7"

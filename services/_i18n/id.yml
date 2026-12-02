@@ -1805,59 +1805,62 @@ nodepay.short_description:
   text: "Berbagi bandwidth DePIN untuk AI - ekstensi browser"
   source: "7aa93479e001"
 noderr.cashout.notes:
-  text: "Reward terkumpul di dompet node itu sendiri dan diklaim dari aplikasi atau dApp. Selama beta, reward berupa token testnet Base Sepolia tanpa nilai pasar."
-  source: "f7a6be9551ae"
+  text: "Noderr mengirim NODR testnet langsung ke dompet node di Base Sepolia. Pembayaran dirancang berjalan setiap minggu, dengan masa tunggu 7 hari untuk pembayaran pertama dompet baru. NODR testnet tidak memiliki nilai pasar."
+  source: "e126bd251f34"
 noderr.description:
-  text: "Noderr Micronodes adalah tingkat awal gratis dari Noderr Protocol, proyek DeFi di Base L2. Micronode adalah agen kecil di ponsel Android cadangan, PC Windows, Mac, atau browser Chromium. Di Android, ia membagikan koneksi seluler ponsel: lalu lintas Noderr lain keluar melalui IP operator seluler ponsel, sehingga memerlukan SIM dengan data seluler. Di PC atau browser, ia menjalankan tugas otomatisasi untuk protokol dengan daya komputasi cadangan. Reward dirancang untuk dibayar dalam NODR, disesuaikan dengan skor waktu aktif dan keandalan on-chain, tetapi selama beta jaringan berada di testnet Base Sepolia: reward node belum didanai dan belum ada yang dibayarkan.\n"
-  source: "47989c8074a3"
+  text: "Noderr Micronodes adalah tingkat awal Noderr Protocol di Base. Ubah ponsel Android cadangan, PC Windows, Mac atau komputer Linux, atau browser Anda menjadi micronode. Micronode dapat membagikan sebagian koneksi internet Anda ke jaringan dan menghasilkan NODR. Berbagi dinonaktifkan kecuali Anda mengaktifkannya. Situs yang dikunjungi orang lain melaluinya akan melihat alamat IP Anda.\n"
+  source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "Satu node per perangkat, masing-masing dengan Utility NFT soulbound sendiri; menjalankan beberapa perangkat diizinkan dan dianjurkan. Tidak ada batas per IP yang dipublikasikan. Tidak ada akun dalam arti biasa: identitasnya adalah dompet yang dibuat aplikasi saat pertama kali dijalankan."
-  source: "a5eb4c84d09b"
+  text: "Satu node per perangkat, masing-masing dengan Utility NFT sendiri; menjalankan beberapa perangkat diizinkan dan dianjurkan. Tidak ada batas per IP yang dipublikasikan. Tidak ada akun dalam arti biasa: identitasnya adalah dompet yang dibuat aplikasi saat pertama kali dijalankan."
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "Alamat dompet node beserta angka waktu aktif dan penyelesaian tugasnya dicatat on-chain sebagai skor reputasi (TrustFingerprint). Penyedia menyatakan bahwa tugas dianonimkan, dijalankan di sandbox, dan kunci dompet tidak pernah meninggalkan perangkat. Tidak ada yang lebih spesifik yang dipublikasikan."
-  source: "1e3b0b7fb15d"
+  text: "Penyedia menyatakan: \"Kunci dompet Anda tetap berada di perangkat dan tidak pernah dikirim ke jaringan.\" Alamat dompet dan skor TrustFingerprint bersifat publik on-chain. Desain Noderr membentuk skor dari waktu aktif, tingkat keberhasilan, dan stake; dokumentasinya menyebutkan bahwa skor on-chain masih berupa nilai awal. Kecuali Anda menonaktifkan \"Send anonymous setup counts\", aplikasi mengirim ID instalasi acak, platform, dan versi aplikasi. Aplikasi juga melaporkan persetujuan berbagi jika Anda memberikannya serta apakah pendaftaran node pertama berhasil atau gagal."
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "Di Android, koneksi yang dibagikan adalah paket seluler operator: dokumen penyedia sendiri memperingatkan bahwa berbagi mungkin tidak diizinkan oleh kebijakan penggunaan wajar sebagian operator, dan lalu lintas yang dibagikan memakai kuota paket. Untuk klien desktop dan browser, penyedia tidak menyebut apa pun tentang ketentuan ISP."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "Bergantung pada perangkat. Ponsel Android menjual koneksi selulernya: lalu lintas Noderr lain keluar melalui alamat IP operator seluler ponsel dan memotong kuota paket datanya. PC Windows, Mac, atau browser menjual daya komputasi cadangan untuk apa yang disebut penyedia sebagai tugas otomatisasi media sosial dan konten."
-  source: "52166304a81f"
+  text: "Sebagian koneksi internet perangkat. Saat berbagi aktif, lalu lintas web orang lain melewati node dan situs yang mereka kunjungi melihat alamat IP-nya. Di Android, lalu lintas yang dibagikan melalui data seluler memotong kuota paket data. Ponsel Android yang disiapkan sebagai full node juga menjalankan tugas otomatisasi penyedia, yang memerlukan Aksesibilitas dan debugging nirkabel."
+  source: "c14333a5dbf9"
 noderr.disclosure.third_party_traffic:
-  text: "Ya. Di Android, lalu lintas Noderr lain keluar melalui alamat IP seluler ponsel Anda; aplikasi meminta persetujuan yang direkam sebelum mulai, dan Anda dapat berhenti berbagi dari layar yang sama. Untuk klien Windows, Mac, dan browser, penyedia menjelaskan tugas otomatisasi dan tidak menyebutkan apakah tugas itu membawa lalu lintas orang lain."
-  source: "3b72c625497c"
+  text: "Ya, saat berbagi aktif. Lalu lintas web orang lain melewati node dan situs yang mereka kunjungi melihat alamat IP Anda. Di Android, aplikasi meminta persetujuan terlebih dahulu dan lalu lintas yang dibagikan melalui data seluler menggunakan kuota data."
+  source: "0f2f5f370988"
 noderr.earnings.notes:
-  text: "Beta testnet: reward node belum didanai dan belum ada yang dibayarkan. APY 5-10% di situs adalah target rancangan. Tinjau lagi saat jaringan keluar dari Base Sepolia."
-  source: "83c78063f5b8"
+  text: "Hingga 0.1 NODR untuk setiap jam node Anda online dan berbagi selama minimal 45 menit, jika dompetnya memiliki Utility NFT. Hingga 2.4 NODR per hari per dompet. Reward dibayarkan dalam batch, dan dompet baru menunggu 7 hari untuk pembayaran pertamanya. Jumlah satu batch dapat lebih kecil jika anggarannya telah tercapai."
+  source: "ca8b99f6f51a"
 noderr.payment.frequency:
-  text: "Sesuai permintaan"
-  source: "be820103712e"
+  text: "Dalam batch"
+  source: "12beff868e58"
 noderr.payout.notes:
-  text: "Aplikasi membuat dompet node saat pertama kali dijalankan dan mencetak Utility NFT soulbound gratis ke dompet itu. Cadangkan dompet dari aplikasi: kehilangan perangkat berarti kehilangan identitas node. Selama beta, reward berada di Base Sepolia (testnet)."
-  source: "f12d6a765740"
+  text: "Buat atau impor dompet node sesuai yang diizinkan klien Anda. Noderr mengklaim Utility NFT gratis secara otomatis. Simpan cadangan yang dapat dipulihkan. Reward dikirim ke dompet node di Base Sepolia."
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
-  text: "Reward node berupa token testnet yang belum didanai tanpa nilai pasar, dan belum ada yang dibayarkan; APY 5 hingga 10% di situsnya adalah target rancangan."
-  source: "88ac818edde1"
+  text: "Reward berupa NODR testnet tanpa nilai pasar. Batas yang dipublikasikan adalah 0.1 NODR per jam dan 2.4 NODR per hari per dompet, dibayarkan dalam batch."
+  source: "2a77b9773f4f"
 noderr.rating.cons.1.text:
-  text: "Untuk klien desktop dan browser, Noderr menjelaskan tugas otomatisasi dan tidak menyebutkan apakah tugas itu membawa lalu lintas orang lain."
-  source: "1baf89e17ec3"
+  text: "Saat berbagi aktif, lalu lintas web orang lain keluar melalui alamat IP Anda. Noderr tidak menjelaskan siapa yang mengirim lalu lintas itu atau bagaimana mereka diperiksa."
+  source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "Penyedia menyatakan bahwa tugas dianonimkan dan dijalankan di sandbox, tetapi tidak memublikasikan hal yang lebih spesifik."
-  source: "27ee8e7619b9"
+  text: "Kunci dompet tetap berada di perangkat, tetapi alamat dompet dan skor TrustFingerprint bersifat publik on-chain, dan aplikasi mengirim jumlah penyiapan anonim kecuali Anda menonaktifkannya."
+  source: "10a36d6f7704"
 noderr.rating.cons.3.text:
   text: "Masih beta testnet di Base Sepolia."
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
   text: "CashPilot tidak menjalankan Noderr: Anda menggunakan aplikasi atau ekstensi milik penyedia sendiri, jadi CashPilot tidak dapat menerapkan atau memperbaruinya untuk Anda. Ketentuannya belum diperiksa terkait kontainer."
   source: "77c0f8f36c93"
+noderr.rating.cons.5.text:
+  text: "Reward hanya dibayarkan dalam testnet NODR, yang dikirim langsung ke dompet node di Base Sepolia dalam batch."
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "Tanpa akun: aplikasi membuat dompet saat pertama kali dijalankan."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android memerlukan SIM dengan data seluler; klien desktop dan browser tidak memublikasikan persyaratan IP."
-  source: "f822611224eb"
+  text: "Android terhubung melalui Wi-Fi atau data seluler; berbagi koneksi operator memerlukan SIM dengan data seluler. Klien lainnya tidak memublikasikan persyaratan IP."
+  source: "d4ead1aff2c7"
 noderr.short_description:
-  text: "Micronode gratis (berbagi koneksi Android, Windows, Mac, browser) - testnet, reward belum didanai"
-  source: "0bce4476102f"
+  text: "Micronode Noderr: Android, Windows, Mac, Linux (termasuk Raspberry Pi), ekstensi Chrome"
+  source: "4af1f130546f"
 nodle.cashout.notes:
   text: "NODL berada di dompet aplikasi itu sendiri di ZKsync Era; periksa di aplikasi atau di block explorer ZKsync Era. Nodle meninggalkan parachain Polkadot-nya, dan jembatan Polkadot-ke-ZKsync ditutup pada 31 Desember 2025, sehingga NODL yang masih berada di sisi Polkadot tidak dapat lagi dipindahkan ke ZKsync."
   source: "cd2b7f7914f7"

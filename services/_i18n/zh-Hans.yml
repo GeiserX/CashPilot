@@ -1805,59 +1805,62 @@ nodepay.short_description:
   text: "面向 AI 的 DePIN 带宽共享 - 浏览器扩展"
   source: "7aa93479e001"
 noderr.cashout.notes:
-  text: "奖励累积在节点自己的钱包中，通过应用或 dApp 领取。测试版期间，它们是没有市场价值的 Base Sepolia 测试网代币。"
-  source: "f7a6be9551ae"
+  text: "Noderr 将测试网 NODR 直接发送到 Base Sepolia 上的节点钱包。付款按设计每周执行，新钱包需要等待 7 天才能收到第一笔付款。测试网 NODR 没有市场价值。"
+  source: "e126bd251f34"
 noderr.description:
-  text: "Noderr Micronodes 是 Noderr Protocol 的免费入门层级，Noderr Protocol 是 Base L2 上的一个 DeFi 项目。micronode 是运行在闲置 Android 手机、Windows 电脑、Mac 或 Chromium 浏览器上的小型代理程序。在 Android 上，它共享手机的移动网络：其他 Noderr 流量通过手机的运营商 IP 发出，因此需要一张开通移动数据的 SIM 卡。在电脑或浏览器中，它利用闲置算力为协议执行自动化任务。按设计，奖励以 NODR 支付，并根据链上的在线时间和可靠性评分计算，但测试版期间网络运行在 Base Sepolia 测试网上：节点奖励没有资金来源，至今尚未支付任何奖励。\n"
-  source: "47989c8074a3"
+  text: "Noderr Micronodes 是 Base 上 Noderr Protocol 的入门层级。把闲置的 Android 手机、你的 Windows 电脑、Mac 或 Linux 电脑，或者浏览器变成 micronode。micronode 可以与网络共享你的部分互联网连接并赚取 NODR。除非你主动开启，否则共享处于关闭状态。他人通过它访问的网站会看到你的 IP 地址。\n"
+  source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
-  text: "每台设备一个节点，每个节点有自己的灵魂绑定 Utility NFT；允许并鼓励运行多台设备。没有公布每个 IP 的上限。没有通常意义上的账户：身份是应用在首次启动时生成的一个钱包。"
-  source: "a5eb4c84d09b"
+  text: "每台设备一个节点，每个节点有自己的 Utility NFT；允许并鼓励运行多台设备。没有公布每个 IP 的上限。没有通常意义上的账户：身份是应用在首次启动时生成的一个钱包。"
+  source: "3180116d68ce"
 noderr.disclosure.data_collected:
-  text: "节点的钱包地址及其在线时间和任务完成数据会作为信誉评分（TrustFingerprint）上链。提供商说任务经过匿名化、在沙箱中运行，并且钱包密钥从不离开设备。没有公布更具体的信息。"
-  source: "1e3b0b7fb15d"
+  text: "提供商表示：“你的钱包密钥保留在你的设备上，绝不会发送到网络。”钱包地址和 TrustFingerprint 分数会在链上公开。Noderr 的设计根据在线时间、成功率和质押构建分数；其文档称链上分数仍是初始值。除非你关闭“Send anonymous setup counts”，否则应用会发送随机安装 ID、平台和应用版本。它还会在你授予共享同意时报告该同意，以及首次节点注册成功还是失败。"
+  source: "b970b1b9ab58"
 noderr.disclosure.isp_risk:
   text: "在 Android 上，共享的连接是运营商的移动套餐：提供商自己的文档警告说，一些运营商的可接受使用政策可能不允许共享，而且共享流量会消耗套餐额度。对于桌面和浏览器客户端，提供商没有提及网络运营商条款。"
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "取决于设备。Android 手机出售的是其移动网络：其他 Noderr 流量通过手机的运营商 IP 地址发出，并计入其流量套餐。Windows 电脑、Mac 或浏览器出售的是闲置算力，用于提供商所称的社交媒体和内容自动化任务。"
-  source: "52166304a81f"
+  text: "设备的部分互联网连接。开启共享后，他人的网页流量会经过节点，他们访问的网站会看到该节点的 IP 地址。在 Android 上，通过移动数据共享的流量会计入流量套餐。设置为完整节点的 Android 手机还会运行提供商的自动化任务，这些任务需要无障碍权限和无线调试。"
+  source: "c14333a5dbf9"
 noderr.disclosure.third_party_traffic:
-  text: "是。在 Android 上，其他 Noderr 流量通过你手机的移动 IP 地址发出；应用在开始前会征求一份有记录的同意，你也可以在同一界面停止共享。对于 Windows、Mac 和浏览器客户端，提供商描述的是自动化任务，没有说明这些任务是否承载他人的流量。"
-  source: "3b72c625497c"
+  text: "是，开启共享后如此。他人的网页流量会经过节点，他们访问的网站会看到你的 IP 地址。在 Android 上，应用会先征得同意，通过移动数据共享的流量会消耗套餐额度。"
+  source: "0f2f5f370988"
 noderr.earnings.notes:
-  text: "测试网测试版：节点奖励没有资金来源，至今尚未支付任何奖励。网站上的 5-10% APY 是设计目标。等网络离开 Base Sepolia 后再评估。"
-  source: "83c78063f5b8"
+  text: "如果节点钱包持有 Utility NFT，节点在线并共享至少 45 分钟的每小时最多可获得 0.1 NODR。每个钱包每天最多 2.4 NODR。奖励分批支付，新钱包需要等待 7 天才能收到第一笔付款。如果某批次的预算已达到上限，该批次的支付金额可能较低。"
+  source: "ca8b99f6f51a"
 noderr.payment.frequency:
-  text: "按需申请"
-  source: "be820103712e"
+  text: "分批支付"
+  source: "12beff868e58"
 noderr.payout.notes:
-  text: "应用在首次启动时创建节点钱包，并向其免费铸造一个灵魂绑定（soulbound）的 Utility NFT。请在应用中备份钱包：丢失设备就会丢失节点身份。测试版期间奖励在 Base Sepolia（测试网）上。"
-  source: "f12d6a765740"
+  text: "按客户端允许的方式创建或导入节点钱包。Noderr 会自动领取免费的 Utility NFT。保留可恢复的备份。奖励会进入 Base Sepolia 上的节点钱包。"
+  source: "9451d530feb6"
 noderr.rating.cons.0.text:
-  text: "节点奖励是没有资金来源、没有市场价值的测试网代币，且至今尚未支付；网站上的 5 到 10% APY 是设计目标。"
-  source: "88ac818edde1"
+  text: "奖励是没有市场价值的测试网 NODR。公布的上限为每小时 0.1 NODR、每个钱包每天 2.4 NODR，分批支付。"
+  source: "2a77b9773f4f"
 noderr.rating.cons.1.text:
-  text: "对于桌面和浏览器客户端，Noderr 描述的是自动化任务，没有说明它们是否承载他人的流量。"
-  source: "1baf89e17ec3"
+  text: "开启共享后，他人的网页流量会通过你的 IP 地址发出。Noderr 没有说明谁发送这些流量，也没有说明如何核查这些人。"
+  source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "提供商说任务经过匿名化并在沙箱中运行，但没有公布更具体的信息。"
-  source: "27ee8e7619b9"
+  text: "钱包密钥保留在设备上，但钱包地址和 TrustFingerprint 分数会在链上公开，而且除非你关闭，应用会发送匿名设置计数。"
+  source: "10a36d6f7704"
 noderr.rating.cons.3.text:
   text: "仍是 Base Sepolia 上的测试网测试版。"
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
   text: "CashPilot 不运行 Noderr：你需要使用提供商自己的应用或扩展，因此 CashPilot 无法替你部署或更新它。尚未核查其条款是否允许在容器中运行。"
   source: "77c0f8f36c93"
+noderr.rating.cons.5.text:
+  text: "奖励仅以 testnet NODR 支付，分批直接发送到 Base Sepolia 上的节点钱包。"
+  source: "46885abb6180"
 noderr.rating.pros.0.text:
   text: "无需账户：应用在首次启动时生成一个钱包。"
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android 需要一张开通移动数据的 SIM 卡；桌面和浏览器客户端没有公布 IP 要求。"
-  source: "f822611224eb"
+  text: "Android 可通过 Wi-Fi 或移动数据连接；共享运营商连接需要一张开通移动数据的 SIM 卡。其他客户端没有公布 IP 要求。"
+  source: "d4ead1aff2c7"
 noderr.short_description:
-  text: "免费 micronode（Android 共享网络、Windows、Mac、浏览器）- 测试网，奖励至今无资金来源"
-  source: "0bce4476102f"
+  text: "Noderr micronode：Android、Windows、Mac、Linux（包括 Raspberry Pi）、Chrome 扩展"
+  source: "4af1f130546f"
 nodle.cashout.notes:
   text: "NODL 存放在应用自带的 ZKsync Era 钱包中；可在应用内或 ZKsync Era 区块浏览器上查看。Nodle 已离开其 Polkadot 平行链，Polkadot 到 ZKsync 的跨链桥已于 2025 年 12 月 31 日关闭，因此仍在 Polkadot 一侧的 NODL 已无法再转到 ZKsync。"
   source: "cd2b7f7914f7"
