@@ -905,10 +905,13 @@ def _is_ip(value: Any) -> bool:
 SIDECAR_STOP_SECONDS = 10
 
 
-def _remove_quietly(container: Any, stop_timeout: int = SIDECAR_STOP_SECONDS, *, volumes: bool = True) -> None:
+def _remove_quietly(
+    container: Any, stop_timeout: int = SIDECAR_STOP_SECONDS, *, volumes: bool = True, stop: bool = True
+) -> None:
     # A failed stop is no reason to keep the container; the removal is what matters.
-    with contextlib.suppress(Exception):
-        container.stop(timeout=stop_timeout)
+    if stop:
+        with contextlib.suppress(Exception):
+            container.stop(timeout=stop_timeout)
     secrets_volume = secret_env.volume_of(container)
     with contextlib.suppress(NotFound):
         container.remove(force=True, v=volumes)
@@ -2573,7 +2576,9 @@ def _remove_original(
                 return False  # a copy is in it again: never removed with it
         except (DockerException, requests.exceptions.RequestException) as exc:
             raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name)) from exc
-        _remove_quietly(original, stop_timeout, volumes=replacing_tunnel)
+        # No second stop: one that took seconds would reopen the gap read above.
+        # The forced DELETE ends one the first stop could not.
+        _remove_quietly(original, stop_timeout, volumes=replacing_tunnel, stop=False)
     else:
         # The clone inherits the original's volumes, including its secrets.
         with contextlib.suppress(NotFound):
