@@ -436,6 +436,7 @@ def docker(tmp_path):
         patch.object(proxy_tunnel, "PROMOTION_MARKER", str(tmp_path / ".proxied_tunnel_promotions")),
         patch.dict(os.environ, {"CASHPILOT_TUNNEL_IMAGE": IMAGE}),
         patch.object(proxy_tunnel.time, "sleep", lambda _s: None),
+        patch.dict(proxy_tunnel._failed_gates, clear=True),
         patch.dict(proxy_tunnel._replace_failed, clear=True),
         patch.dict(proxy_tunnel._replace_waiting, clear=True),
     ):
@@ -6384,6 +6385,63 @@ def _tripped(container):
 
 
 class TestIsolatedTunnel:
+    @pytest.mark.parametrize("inspect_refused", [False, True])
+    @pytest.mark.parametrize("trips_before_retry", [False, True])
+    def test_heartbeat_retries_a_failed_gates_stop_before_removing_it(
+        self, docker, inspect_refused, trips_before_retry
+    ):
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        proxy_tunnel.stop("bitping", 3)
+        previous = _gate(docker, tunnel)
+        failed = []
+
+        def refuse_readiness(gate):
+            failed.append(gate)
+            gate.stop = MagicMock(side_effect=APIError("stop refused"))
+            if inspect_refused:
+                gate.reload = MagicMock(side_effect=APIError("inspect refused"))
+            raise proxy_tunnel.ProxyTunnelError("gate did not become ready")
+
+        with (
+            patch.object(proxy_tunnel, "_wait_ready", refuse_readiness),
+            proxy_tunnel._deploy_lock(3),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="gate did not become ready"),
+        ):
+            proxy_tunnel._gate_up(docker, tunnel, keep_trip=True)
+        (gate,) = failed
+        assert gate is not previous and _gate(docker, tunnel) is gate and gate.status == "running"
+        gate.stop = FakeContainer.stop.__get__(gate)
+        gate.reload = FakeContainer.reload.__get__(gate)
+        if trips_before_retry:
+            _tripped(gate)
+
+        _heartbeat()
+
+        if trips_before_retry:
+            assert _gate(docker, tunnel) is gate and proxy_tunnel.tripped(docker, tunnel)
+        else:
+            assert _gate(docker, tunnel) is None and gate.status == "exited"
+        assert docker.named("cashpilot-bitping-p3").status == "exited"
+        assert tunnel.id not in proxy_tunnel._failed_gates
+
+    def test_a_refused_gate_cleanup_does_not_block_replacing_its_tunnel(self, docker):
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        tunnel.attrs["HostConfig"]["Dns"] = None
+        tunnel.stop()
+        gate = _gate(docker, tunnel)
+        proxy_tunnel._failed_gates[tunnel.id] = gate.id
+
+        with (
+            patch.object(gate, "reload", side_effect=APIError("gate inspect refused")),
+            patch.object(proxy_tunnel, "_replace_restarting") as replace,
+        ):
+            proxy_tunnel._replace_restarting_tunnels()
+
+        assert proxy_tunnel._failed_gates[tunnel.id] == gate.id
+        assert replace.call_args.args == (docker, tunnel)
+
     def test_a_copy_with_net_raw_gets_a_tunnel_of_its_own_behind_a_gate(self, docker):
         _deploy_isolated()
         tunnel = docker.named(OWN_TUNNEL)
@@ -8554,6 +8612,9 @@ class TestEmptyPromotedDestination:
             proxy_tunnel._replace_failed.clear()
             _heartbeat()
             assert _gate(docker, destination) is replacement and docker.named(name) is original
+        elif failure == "stop refused":
+            gate = _gate(docker, destination)
+            assert gate.status == "running" and proxy_tunnel._failed_gates[destination.id] == gate.id
         else:
             assert _gate(docker, destination) is None
 

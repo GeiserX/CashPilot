@@ -1265,6 +1265,57 @@ def _gate_network(client: Any, tag: str) -> Any:
     return net
 
 
+# A failed new gate whose stop could not be confirmed, keyed by its inner ID.
+_failed_gates: dict[str, str] = {}
+
+
+def _retire_failed_gate(gate: Any) -> bool:
+    """Stop a failed gate and remove it only once Docker confirms an ordinary exit."""
+    with contextlib.suppress(Exception):
+        gate.stop(timeout=SIDECAR_STOP_SECONDS)
+    try:
+        gate.reload()
+        exit_code = ((gate.attrs or {}).get("State") or {}).get("ExitCode")
+        if gate.status in ("exited", "dead") and exit_code == TRIP_EXIT:
+            return True  # leave the watchdog evidence for its inner
+        if gate.status not in ("created", "exited", "dead"):
+            return False  # it can still trip while it runs
+        gate.remove(v=True)
+    except NotFound:
+        pass
+    return True
+
+
+def _retry_failed_gate(client: Any, tunnel: Any, gate_id: str) -> None:
+    try:
+        gate = _get(client, gate_id)
+        tag = _labels(tunnel).get(LABEL_GATE)
+        if gate is None or _labels(gate).get(LABEL_GATE_OF) != tag or _retire_failed_gate(gate):
+            _failed_gates.pop(tunnel.id, None)
+    except (DockerException, requests.exceptions.RequestException) as exc:
+        logger.warning("Could not retire the failed gate for %s: %s", tunnel.name, type(exc).__name__)
+
+
+def _retry_failed_gates(client: Any, tunnels: list[Any], found_ids: set[str]) -> None:
+    for tid in _failed_gates.keys() - found_ids:
+        # An orphaned gate and network are handled by _sweep_gates.
+        with contextlib.suppress(DockerException, requests.exceptions.RequestException):
+            if _get(client, tid) is None:
+                _failed_gates.pop(tid, None)
+    for tunnel in tunnels:
+        pid = _labels(tunnel).get(LABEL_PROXY, "")
+        if tunnel.id not in _failed_gates or not pid.isdigit():
+            continue
+        lock = _deploy_lock(int(pid))
+        if not lock.acquire(blocking=False):
+            continue
+        try:
+            if gate_id := _failed_gates.get(tunnel.id):
+                _retry_failed_gate(client, tunnel, gate_id)
+        finally:
+            lock.release()
+
+
 def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False, retry_gate: str | None = None) -> None:
     """Before an isolated ``tunnel`` starts: a new gate on its settings, ready, and its address in the tunnel.
 
@@ -1325,15 +1376,12 @@ def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False, retry_gate: s
         if not tunnel.put_archive(SECRET_DIR, _secret_tar({"gate_ip": address})):
             raise ProxyTunnelError(t("err.proxy_tunnel.could_not_hand_gate_address"))
     except Exception as exc:
-        with contextlib.suppress(Exception):
-            gate.stop(timeout=SIDECAR_STOP_SECONDS)
         try:
-            gate.reload()
-            if not _exited_tripped(gate):
-                gate.remove(force=True, v=True)
-        except NotFound:
-            pass
-        except Exception as cleanup:  # noqa: BLE001 - the error to report is exc; a later _gate_up removes it
+            if not _retire_failed_gate(gate):
+                _failed_gates[tunnel.id] = gate.id
+                logger.warning("Could not confirm %s stopped; will retry", gate_name(tag))
+        except Exception as cleanup:  # noqa: BLE001 - the next heartbeat retries the cleanup
+            _failed_gates[tunnel.id] = gate.id
             logger.warning("Could not remove the gate %s: %s", gate_name(tag), redact(str(cleanup), secrets))
         if isinstance(exc, ProxyTunnelError):
             raise ProxyTunnelError(redact(str(exc), secrets), exc.status_code) from None
@@ -5806,6 +5854,8 @@ def _replace_restarting_tunnels() -> None:
     except Exception:  # noqa: BLE001 - _status reports a listing that fails
         return
     found_ids = {tunnel.id for tunnel in found}
+    if _failed_gates:
+        _retry_failed_gates(client, found, found_ids)
     for tid in _replace_failed.keys() - found_ids:
         del _replace_failed[tid]
     for tid, waited in list(_replace_waiting.items()):
