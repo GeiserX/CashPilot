@@ -2561,7 +2561,19 @@ def _remove_original(
         _stop_if_unwanted(client, original)
         return False
     if move is None:
-        _remove_quietly(original, SIDECAR_STOP_SECONDS if replacing_tunnel else 2, volumes=replacing_tunnel)
+        stop_timeout = SIDECAR_STOP_SECONDS if replacing_tunnel else 2
+        with contextlib.suppress(Exception):
+            original.stop(timeout=stop_timeout)
+        # The stop takes seconds, and the read above says nothing about the
+        # successor (or an isolated tunnel's gate) after it: read again before
+        # the DELETE. A failed read keeps the original, stopped (an empty
+        # tunnel, or an earner its caller puts back).
+        try:
+            if _successor_ready(client, original, replacement, replacing_tunnel, None, ""):
+                return False  # a copy is in it again: never removed with it
+        except (DockerException, requests.exceptions.RequestException) as exc:
+            raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name)) from exc
+        _remove_quietly(original, stop_timeout, volumes=replacing_tunnel)
     else:
         # The clone inherits the original's volumes, including its secrets.
         with contextlib.suppress(NotFound):
