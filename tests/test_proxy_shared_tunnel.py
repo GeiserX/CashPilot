@@ -1718,6 +1718,37 @@ class TestEditsAndMovesSecondReview:
         assert asked.call_count == 1
         assert docker.named("cashpilot-honeygain-p3") is clone
 
+    @pytest.mark.parametrize("left", ["backup", "staged"])
+    def test_a_replacement_left_unfinished_refuses_a_downgrade(self, docker, left):
+        # Promoted with copies still in the old tunnel (or moved into a staged
+        # one): no record and no lock say so, and 3.4.0 cannot finish it.
+        _deploy("honeygain")
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        with patch.object(proxy_tunnel, "_downgrade", None):
+            assert proxy_tunnel.hold_changes_for_downgrade() == []  # control: a finished one holds
+            proxy_tunnel.downgrade_started(False)
+            tunnel.rename(
+                proxy_tunnel._replacement_backup_name(final, tunnel)
+                if left == "backup"
+                else final + proxy_tunnel.STAGED_SUFFIX
+            )
+            assert proxy_tunnel.hold_changes_for_downgrade() == [final]
+            assert proxy_tunnel._downgrade is None
+            # Control: the same name with no copies left in it is nothing half done.
+            earner = docker.named("cashpilot-honeygain-p3")
+            earner.attrs["HostConfig"]["NetworkMode"] = "container:" + "0" * 64
+            assert proxy_tunnel.hold_changes_for_downgrade() == []
+            proxy_tunnel.downgrade_started(False)
+
+    def test_tunnels_docker_cannot_list_refuse_a_downgrade(self, docker):
+        with (
+            patch.object(proxy_tunnel, "_downgrade", None),
+            patch.object(docker.containers, "list", side_effect=RuntimeError("docker did not answer")),
+        ):
+            assert proxy_tunnel.hold_changes_for_downgrade()
+            assert proxy_tunnel._downgrade is None
+
     def test_a_copy_that_does_not_stop_is_not_moved(self, docker):
         _deploy("honeygain")
         tunnel = docker.named("cashpilot-tunnel-p3")
