@@ -3442,6 +3442,10 @@ def _deploy(
     # reboot, where one started while the owner or the cap stopped it earns
     # past the stop. A failure here is logged; the deploy is done.
     if was_held:
+        # The trip record first: a stop and a trip both still recorded have the
+        # heartbeat stop the new earner (_stop_watchdog_held), so one write the
+        # disk refuses here must never leave both.
+        _clear_trip_record(name)
         _set_held(name, False)
     if not first and stale_new:
         # Names the old earner, which is gone: one left behind names nothing.
@@ -5324,6 +5328,10 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
                 _stop_gateless(sidecar, key[1])
         except Exception as exc:  # noqa: BLE001 - the next beat looks again
             logger.warning("Could not check the watchdog of %s: %s", sidecar.name, redact(str(exc)))
+    # A copy a trip held that still runs (its stop failed): stopped, whatever
+    # its tunnel and whatever the checks above did, a half of a move too.
+    if watchdog_held:
+        _stop_watchdog_held(client, [c for c in found if _is_earner(c)], watchdog_held)
     _sweep_gates(client)
     # Which copies the owner or the cap stopped, so the UI can tell them from
     # ones that died. Unreadable: not said, and the UI alerts on what is gone only.
@@ -5492,6 +5500,50 @@ def _hold_tripped(tunnel: Any, earner: Any | None, proxy_id: str) -> bool:
         return True
     finally:
         lock.release()
+
+
+def _watchdog_name(container: Any) -> str:
+    """The copy ``container`` is, or is a half or an aside of."""
+    name = str(container.name)
+    for suffix in (STAGED_SUFFIX, MOVING_SUFFIX, orchestrator.REPLACED_SUFFIX):
+        name = name.removesuffix(suffix)
+    return name
+
+
+def _stop_watchdog_held(client: Any, earners: list[Any], watchdog_held: set[str]) -> None:
+    """Stop every container of a copy a tunnel trip held that still runs. Under each proxy's lock.
+
+    _hold_and_stop records every hold before it stops anything, so a stop
+    Docker refused leaves the copy held but running, in a tunnel that may
+    never trip again, where nothing else looks at it. Both records are read
+    again under the lock: an owner's Start or deploy that cleared them first
+    keeps its copy running. A lock someone holds, a record that cannot be read
+    or a stop that fails leaves it to the next beat."""
+    by_proxy: dict[str, list[Any]] = {}
+    for earner in earners:
+        if getattr(earner, "status", "") in _LIVE and _watchdog_name(earner) in watchdog_held:
+            by_proxy.setdefault(_labels(earner).get(LABEL_PROXY, ""), []).append(earner)
+    for proxy_id, running in by_proxy.items():
+        lock = _deploy_lock(int(proxy_id)) if proxy_id.isdigit() else None
+        if lock is None or not lock.acquire(blocking=False):
+            continue
+        try:
+            for earner in running:
+                name = _watchdog_name(earner)
+                try:
+                    earner.reload()
+                    if earner.status not in _LIVE or name not in tripped_copies() or name not in held():
+                        continue
+                    logger.warning("%s runs though the watchdog of its tunnel held it; stopping it", earner.name)
+                    earner.stop(timeout=orchestrator._get_stop_timeout(_labels(earner).get(LABEL_SERVICE) or ""))
+                    # docker-py keeps the status it read until a reload: this beat reports it too.
+                    earner.reload()
+                except NotFound:
+                    continue
+                except Exception as exc:  # noqa: BLE001 - the next beat tries again
+                    logger.warning("Could not stop %s, held by a trip: %s", earner.name, redact(str(exc)))
+        finally:
+            lock.release()
 
 
 def _stop_gate(client: Any, tunnel: Any, *, strict: bool = False) -> None:
