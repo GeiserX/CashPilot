@@ -489,11 +489,15 @@ def _set_held(name: str, on: bool, *, strict: bool = False, rewrite: bool = Fals
 def _age_seconds(container: Any) -> float:
     """Seconds since the container was created; 0 when Docker does not say."""
     raw = str((getattr(container, "attrs", None) or {}).get("Created") or "")
+    return _seconds_since(raw)
+
+
+def _seconds_since(raw: str) -> float:
     try:
-        created = datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", raw).replace("Z", "+00:00"))
-    except ValueError:
+        timestamp = datetime.fromisoformat(re.sub(r"(\.\d{6})\d+", r"\1", raw).replace("Z", "+00:00"))
+        return (datetime.now(UTC) - timestamp).total_seconds()
+    except (TypeError, ValueError):
         return 0.0
-    return (datetime.now(UTC) - created).total_seconds()
 
 
 class ProxyTunnelError(RuntimeError):
@@ -4240,6 +4244,14 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         )
         if gate_down or destination.status == "exited":
             return destination, clone_id
+        run = _started_at(destination)
+        if _seconds_since(run) >= READY_TIMEOUT and _ready_missing(destination):
+            # The current run had time to prove its exit. Keep a clone that
+            # already proved its start, or one with no original to restore.
+            if phase == "started-and-ready" or _going(aside) or not _same_run(destination, run):
+                return None
+            can_finish = False
+    if can_finish:
         holder.reload()
         if phase != "started-and-ready" or holder.status != "running" or earner_action(holder, destination, True):
             # A worker can exit after starting the clone but before recording readiness.
@@ -5497,9 +5509,10 @@ def _start_down_tunnel(tunnel: Any, proxy_id: str, name: str, *, move_clone_id: 
         clone = None
         if move_clone_id is not None:
             clone = _get(client, name)
+            # A recorded move can own a staged destination. It needs a ready
+            # run before the move can settle and the staged tunnel can promote.
             if (
                 not _is_shared(tunnel, int(proxy_id))
-                or str(tunnel.name).endswith(STAGED_SUFFIX)
                 or getattr(clone, "id", None) != move_clone_id
                 or _tunnel_id_of(clone) != tunnel.id
             ):

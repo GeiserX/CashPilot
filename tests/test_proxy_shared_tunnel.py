@@ -7980,6 +7980,71 @@ class TestInterruptedCopyMoveRecovery:
         assert proxy_tunnel._recorded_containers()[name] == original.id
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
+    @pytest.mark.parametrize("phase", ["created", "renamed"])
+    def test_recovery_finds_a_retained_record_after_a_rollback_removed_the_clone(self, docker, phase):
+        _deploy("m1")
+        name = proxy_tunnel.earner_name("m1", 3)
+        original = docker.named(name)
+        proxy_tunnel._record_container(name, None)
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, "f" * 64, phase=phase)
+
+        assert proxy_tunnel.recover_moves(0) == [f"undid {name}"]
+        assert proxy_tunnel._recorded_containers()[name] == original.id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    @pytest.mark.parametrize("phase", ["", "renamed"], ids=["legacy", "renamed"])
+    def test_recovery_restarts_the_staged_destination_of_a_renamed_clone(self, docker, interrupted_move, phase):
+        name, original, clone, _, destination = interrupted_move
+        destination.rename(OWN_TUNNEL + proxy_tunnel.STAGED_SUFFIX)
+        clone.stop()
+        destination.stop()
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase=phase)
+
+        assert proxy_tunnel.recover_moves(0) == []
+        assert destination.status == "running" and original.id in docker.by_id
+        assert clone.status == "exited"
+
+        _heartbeat()
+
+        assert docker.named(OWN_TUNNEL) is destination
+        assert docker.named(name) is clone and clone.status == "running"
+        assert original.id not in docker.by_id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    @pytest.mark.parametrize("eventually_ready", [False, True])
+    def test_recovery_gives_a_destination_time_to_prove_its_new_run(self, docker, interrupted_move, eventually_ready):
+        name, original, clone, _, destination = interrupted_move
+        clone.stop()
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+        ready = docker.ready
+        destination.attrs["State"]["StartedAt"] = datetime.now(UTC).isoformat()
+        with patch.object(docker, "ready", lambda container: container is not destination and ready(container)):
+            assert proxy_tunnel.recover_moves(0) == []
+            assert docker.named(name) is clone and original.id in docker.by_id
+
+        if eventually_ready:
+            with patch(f"{__name__}._now", lambda: datetime.now(UTC).isoformat()):
+                assert proxy_tunnel.recover_moves(0) == [f"removed {name}{proxy_tunnel.MOVING_SUFFIX}"]
+            assert docker.named(name) is clone and clone.status == "running"
+            assert original.id not in docker.by_id
+        else:
+            elapsed = timedelta(seconds=proxy_tunnel.READY_TIMEOUT + 1)
+            destination.attrs["State"]["StartedAt"] = (datetime.now(UTC) - elapsed).isoformat()
+            with patch.object(docker, "ready", lambda container: container is not destination and ready(container)):
+                assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+            assert docker.named(name) is original and clone.id not in docker.by_id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_recovery_keeps_both_halves_when_destination_readiness_cannot_be_read(self, docker, interrupted_move):
+        name, original, clone, _, destination = interrupted_move
+        clone.stop()
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+        _tunnel_exec_fails(destination)
+
+        assert proxy_tunnel.recover_moves(0) == []
+        assert docker.named(name) is clone and original.id in docker.by_id
+        assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
     def test_recovery_restarts_a_running_inner_whose_gate_is_down(self, docker, interrupted_move):
         name, original, clone, _, destination = interrupted_move
         old_gate = _gate(docker, destination)
@@ -8055,16 +8120,20 @@ class TestReplacementReadiness:
             _heartbeat()
         assert replacement.starts == starts and original.id in docker.by_id
         real_ready = docker.ready
-        with patch.object(docker, "ready", lambda container: container is not replacement and real_ready(container)):
-            for attempt in range(1, 4):
-                for container in docker.by_id.values():
-                    container.stop()
-                for _ in range(3):
-                    _heartbeat()
-                assert replacement.starts == starts + attempt
-                assert clone.status != "running" and original.id in docker.by_id
-        for _ in range(4):
-            _heartbeat()
+        # Each reboot starts a fresh run inside the readiness window.
+        with patch(f"{__name__}._now", lambda: datetime.now(UTC).isoformat()):
+            with patch.object(
+                docker, "ready", lambda container: container is not replacement and real_ready(container)
+            ):
+                for attempt in range(1, 4):
+                    for container in docker.by_id.values():
+                        container.stop()
+                    for _ in range(3):
+                        _heartbeat()
+                    assert replacement.starts == starts + attempt
+                    assert clone.status != "running" and original.id in docker.by_id
+            for _ in range(4):
+                _heartbeat()
         assert replacement.starts == starts + 3
         assert docker.named(name) is clone and clone.status == "running"
         assert original.id not in docker.by_id
