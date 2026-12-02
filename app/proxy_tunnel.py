@@ -1978,8 +1978,10 @@ def _ensure_tunnel(
                 _check_move_targets(client, members, move_target)
         # Before anything changes: the replacement must carry the recorded address.
         files = _carry_own_ip(current, files, replacing=True, broken=broken)
-    elif staged_original is not None:
-        # The final name is free: the stale staged tunnel holds the recorded address.
+    if staged_original is not None:
+        # The stale staged tunnel may hold the recorded address the final one
+        # lacks, or is the only tunnel left (its name free). A Start's own
+        # address and one carried above still come first.
         files = _carry_own_ip(staged_original, files, replacing=True)
     # Left by a deploy that died midway, on this name only if it is ours. A young
     # one can belong to a deploy another worker on this daemon is running.

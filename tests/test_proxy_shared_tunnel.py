@@ -9179,3 +9179,22 @@ class TestCodeRabbitRoundSixteenFollowups:
         assert not [
             k for k in proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) if k.startswith("cashpilot-honeygain")
         ]
+
+    def test_a_replacement_carries_the_staged_address_when_the_final_tunnel_has_none(self, docker):
+        # The final tunnel an older worker made has no recorded address; the
+        # stale staged one beside it does. A Start with settings, the address
+        # unknown this time, must carry the staged one.
+        _deploy("m1")
+        _deploy("m2")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        current = docker.named(final)
+        _made_by_an_older_worker(current)
+        current.files["own_ip"] = ""
+        staged = TestReplacementReadiness._staged_tunnel(docker, current, final)
+        staged.attrs["Created"] = "2020-01-01T00:00:00Z"
+        _made_by_an_older_worker(staged)
+        staged.files["own_ip"] = "203.0.113.9"
+        _place_in_staged(docker.named("cashpilot-m2-p3"), staged)
+        proxy_tunnel.start("m1", 3, _socks(), None)
+        new = docker.named(final)
+        assert new.id not in (current.id, staged.id) and new.files["own_ip"] == "203.0.113.9"
