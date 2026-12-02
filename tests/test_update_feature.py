@@ -739,6 +739,41 @@ class TestNoDowngradeMidChange:
         assert self._new_records(slow) == [False, False]
         assert asked == [False]  # the second refused by the hold alone
 
+    @pytest.mark.parametrize(("age", "held"), [(5, True), (600, False)])
+    def test_a_created_updater_holds_after_a_restart_only_while_its_start_may_follow(
+        self, tmp_path, monkeypatch, age, held
+    ):
+        # The previous worker made it and sent its start, then restarted: Docker's
+        # own creation time says whether that start may still arrive.
+        from datetime import UTC, datetime, timedelta
+
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        with patch.object(orchestrator, "_get_client", return_value=client):
+            orchestrator.spawn_self_update()
+        monkeypatch.setattr(proxy_tunnel, "_downgrade", None)  # restarted
+        client.updater.status = "created"
+        made = datetime.now(UTC) - timedelta(seconds=age)
+        client.updater.attrs = {"Created": made.strftime("%Y-%m-%dT%H:%M:%S.%f") + "123Z"}
+        assert self._new_records(client) == [not held, not held]
+
+    def test_recovery_writing_a_recorded_change_again_is_never_refused(self, tmp_path, monkeypatch):
+        # The change is already half done: refusing its record only keeps it so.
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch, promotions=[self.PROMOTION])
+        monkeypatch.setattr(proxy_tunnel, "_downgrade", (time.monotonic(), False))
+        unread = MagicMock()
+        unread.containers.get.side_effect = RuntimeError("docker did not answer")
+        name = self.PROMOTION.split("@", 1)[0]
+        with patch.object(orchestrator, "_get_client", return_value=unread):
+            proxy_tunnel._record_pair(proxy_tunnel.PROMOTION_MARKER, name, "e" * 64, "f" * 64)
+            with pytest.raises(proxy_tunnel.ProxyTunnelError):  # control: a new one still is
+                proxy_tunnel._record_pair(proxy_tunnel.PROMOTION_MARKER, "cashpilot-tunnel-p4", "e" * 64, "f" * 64)
+        assert proxy_tunnel.half_done_changes() == [name]
+
     def test_a_moves_later_records_are_never_refused(self, tmp_path, monkeypatch):
         # Past its first record a move has changed the copy: refusing it then
         # would leave it half done, the very state the hold guards against.
