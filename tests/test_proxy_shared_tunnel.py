@@ -10589,25 +10589,49 @@ class TestHeldCopyFollowups:
         assert NAME in proxy_tunnel.held()
         assert not self._running(docker, NAME) and not self._running(docker, "cashpilot-tunnel-p3")
 
-    def test_a_tunnel_lost_while_the_stop_is_cleared_keeps_the_original_held(self, docker):
-        # The last readiness read comes after the clear: the original goes only
-        # while the successor's tunnel is still ready, and otherwise comes back held.
+    def test_a_tunnel_lost_while_the_stop_is_cleared_still_commits_the_start(self, docker):
+        # The clear comes after the last readiness read: a tunnel lost during the
+        # write is one lost just after the removal, which the heartbeat repairs.
+        # No stop has to be written back, so no refused write leaves a failed
+        # Start's copy unheld.
         original = self._held_alone_in_an_old_tunnel(docker)
         real_clear = proxy_tunnel._clear_held_for_start
+        restores = []
+        real_set_held = proxy_tunnel._set_held
 
-        def tunnel_exits_meanwhile(name):
+        def set_held(name, on, **kwargs):
+            if on and name == NAME:
+                restores.append(name)
+            return real_set_held(name, on, **kwargs)
+
+        lost = []
+
+        def tunnel_blips_meanwhile(name):
+            # Down during the write, back by the time the original goes.
             result = real_clear(name)
-            clone = docker.named(NAME)
-            docker.by_id[clone.attrs["HostConfig"]["NetworkMode"].split(":", 1)[1]].status = "exited"
+            if name == NAME and docker.named(NAME + proxy_tunnel.MOVING_SUFFIX) is not None:
+                clone = docker.named(NAME)
+                lost.append(docker.by_id[clone.attrs["HostConfig"]["NetworkMode"].split(":", 1)[1]])
+                lost[-1].status = "exited"
             return result
 
+        real_remove = FakeContainer.remove
+
+        def remove(self, force=False, v=False):
+            if self is original:
+                for tunnel in lost:
+                    tunnel.status = "running"
+            return real_remove(self, force=force, v=v)
+
         with (
-            patch.object(proxy_tunnel, "_clear_held_for_start", tunnel_exits_meanwhile),
-            pytest.raises(proxy_tunnel.ProxyTunnelError, match="was not started"),
+            patch.object(proxy_tunnel, "_clear_held_for_start", tunnel_blips_meanwhile),
+            patch.object(proxy_tunnel, "_set_held", set_held),
+            patch.object(FakeContainer, "remove", remove),
         ):
             proxy_tunnel.start("honeygain", 3, _socks(), None)
-        assert docker.named(NAME).id == original.id and original.status != "running"
-        assert NAME in proxy_tunnel.held()
+        assert len(lost) == 1 and restores == [] and NAME not in proxy_tunnel.held()
+        assert docker.named(NAME).id != original.id and original.id not in docker.by_id
+        assert docker.named(NAME).status == "running"
 
     def test_a_worker_exit_before_the_stop_is_cleared_leaves_the_copy_held_and_stopped(self, docker):
         # The worker ends with the clone proved ready and the original aside,
