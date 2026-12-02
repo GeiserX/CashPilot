@@ -7495,6 +7495,10 @@
     "text": "نوع بروكسي غير معروف: {kind}",
     "source": "86c5df67c43f"
   },
+  "err.proxy_tunnel.update_state_unread": {
+    "text": "لم يتم تغيير {name}: لم يُجب Docker عمّا إذا كان هذا العامل يجري تحديثه إلى إصدار أقدم لا يستطيع إكمال نقل نسخة أو تغيير نفق. حاول مرة أخرى بعد قليل.",
+    "source": "ac5a502e21c6"
+  },
   "err.proxy_tunnel.wait_worker_recover_previous_tunnel": {
     "text": "انتظر حتى يسترد العامل تغيير النفق السابق قبل النشر.",
     "source": "b026f7f78cd2"

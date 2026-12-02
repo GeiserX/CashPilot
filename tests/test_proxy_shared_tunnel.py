@@ -1689,6 +1689,24 @@ class TestEditsAndMovesSecondReview:
             proxy_tunnel._clone_into(docker, old, tunnel)
         assert docker.named(old.name) is old and old.status == "running"
 
+    def test_no_clone_is_made_while_a_downgrade_runs(self, docker):
+        # A clone a refused move record leaves behind, if its removal fails,
+        # would block this copy's next Start: none is made at all.
+        _deploy("honeygain")
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        member = docker.named("cashpilot-honeygain-p3")
+        created = []
+        create = orchestrator._create_container_id
+        with (
+            # patch.object, not monkeypatch: the docker fixture patches it too, and ends first.
+            patch.object(orchestrator, "_create_container_id", lambda *a, **k: created.append(1) or create(*a, **k)),
+            patch.object(proxy_tunnel, "_downgrade", (time.monotonic(), False)),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="older version"),
+        ):
+            proxy_tunnel._clone_into(docker, member, tunnel)
+        assert created == []
+        assert docker.named("cashpilot-honeygain-p3") is member and member.status == "running"
+
     def test_a_copy_that_does_not_stop_is_not_moved(self, docker):
         _deploy("honeygain")
         tunnel = docker.named("cashpilot-tunnel-p3")

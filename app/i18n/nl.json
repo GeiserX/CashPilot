@@ -7495,6 +7495,10 @@
     "text": "Onbekend proxytype {kind}",
     "source": "86c5df67c43f"
   },
+  "err.proxy_tunnel.update_state_unread": {
+    "text": "{name} is niet gewijzigd: Docker heeft niet geantwoord of deze worker wordt bijgewerkt naar een oudere versie die een verplaatsing van een kopie of een tunnelwijziging niet kan afmaken. Probeer het zo opnieuw.",
+    "source": "ac5a502e21c6"
+  },
   "err.proxy_tunnel.wait_worker_recover_previous_tunnel": {
     "text": "Wacht tot de worker de vorige tunnelwijziging heeft hersteld voordat je uitrolt.",
     "source": "b026f7f78cd2"

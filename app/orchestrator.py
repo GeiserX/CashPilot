@@ -6482,15 +6482,22 @@ def _spawn_self_update() -> dict[str, Any]:
         if getattr(exc, "status_code", None) == 409:
             # The hold stays a while: the other updater may be a downgrade too.
             raise SelfUpdateUnavailable(t("err.orchestrator.update_already_running_helper_name")) from exc
-        if downgrade and not _outcome_unknown(exc):
+        if downgrade:
             from app import proxy_tunnel  # here: proxy_tunnel imports this module
 
-            proxy_tunnel.downgrade_started(False)  # refused: no updater to wait for
+            # Refused: no updater to wait for. No answer: it may still start.
+            proxy_tunnel.downgrade_started(None if _outcome_unknown(exc) else False)
         logger.warning("Self-update helper failed to start: %s", exc)
         refusal = proxy_refusal(exc)
         if refusal:
             raise SelfUpdateUnavailable(t("err.orchestrator.not_updating_2", refusal=refusal)) from exc
         raise RuntimeError(t("err.orchestrator.docker_refused_start_update_helper")) from exc
+    except Exception as exc:
+        if downgrade and _outcome_unknown(exc):
+            from app import proxy_tunnel  # here: proxy_tunnel imports this module
+
+            proxy_tunnel.downgrade_started(None)  # no answer: it may still start
+        raise
     if downgrade:
         from app import proxy_tunnel  # here: proxy_tunnel imports this module
 

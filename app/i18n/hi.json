@@ -7495,6 +7495,10 @@
     "text": "अज्ञात प्रॉक्सी प्रकार {kind}",
     "source": "86c5df67c43f"
   },
+  "err.proxy_tunnel.update_state_unread": {
+    "text": "{name} नहीं बदला गया: Docker ने जवाब नहीं दिया कि क्या यह वर्कर एक पुराने वर्शन पर अपडेट हो रहा है जो कॉपी मूव या टनल बदलाव पूरा नहीं कर सकता। थोड़ी देर में फिर से कोशिश करें।",
+    "source": "ac5a502e21c6"
+  },
   "err.proxy_tunnel.wait_worker_recover_previous_tunnel": {
     "text": "डिप्लॉय करने से पहले वर्कर के पिछले टनल बदलाव को रिकवर करने का इंतज़ार करें।",
     "source": "b026f7f78cd2"

@@ -7495,6 +7495,10 @@
     "text": "Bilinmeyen proxy türü {kind}",
     "source": "86c5df67c43f"
   },
+  "err.proxy_tunnel.update_state_unread": {
+    "text": "{name} değiştirilmedi: Docker, bu worker'ın bir kopya taşımasını veya tünel değişikliğini tamamlayamayan daha eski bir sürüme güncellenip güncellenmediğini yanıtlamadı. Birazdan tekrar deneyin.",
+    "source": "ac5a502e21c6"
+  },
   "err.proxy_tunnel.wait_worker_recover_previous_tunnel": {
     "text": "Dağıtmadan önce worker'ın önceki tünel değişikliğini kurtarmasını bekleyin.",
     "source": "b026f7f78cd2"

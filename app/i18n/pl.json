@@ -7495,6 +7495,10 @@
     "text": "Nieznany typ proxy {kind}",
     "source": "86c5df67c43f"
   },
+  "err.proxy_tunnel.update_state_unread": {
+    "text": "{name} nie został zmieniony: Docker nie odpowiedział, czy ten worker jest aktualizowany do starszej wersji, która nie dokończy przenoszenia kopii ani zmiany tunelu. Spróbuj ponownie za chwilę.",
+    "source": "ac5a502e21c6"
+  },
   "err.proxy_tunnel.wait_worker_recover_previous_tunnel": {
     "text": "Przed wdrożeniem poczekaj, aż worker odzyska poprzednią zmianę tunelu.",
     "source": "b026f7f78cd2"
