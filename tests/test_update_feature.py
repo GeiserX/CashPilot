@@ -568,11 +568,18 @@ class TestNoDowngradeMidChange:
         """A copy move and a tunnel promotion starting now: whether each could record itself."""
         from app import proxy_tunnel
 
+        def move():  # as _clone_into: asked before the clone, then its first record
+            proxy_tunnel._refuse_during_downgrade("cashpilot-m1-p3")
+            proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, "cashpilot-m1-p3", "a" * 64, "b" * 64, phase="created")
+
+        def promotion():
+            proxy_tunnel._record_pair(proxy_tunnel.PROMOTION_MARKER, "t-p3", "a" * 64, "b" * 64)
+
         started = []
         with patch.object(orchestrator, "_get_client", return_value=client):
-            for path, name in ((proxy_tunnel.MOVE_MARKER, "cashpilot-m1-p3"), (proxy_tunnel.PROMOTION_MARKER, "t-p3")):
+            for change in (move, promotion):
                 try:
-                    proxy_tunnel._record_pair(path, name, "a" * 64, "b" * 64)
+                    change()
                 except proxy_tunnel.ProxyTunnelError as exc:
                     assert "older version" in str(exc)
                     started.append(False)
@@ -707,7 +714,7 @@ class TestNoDowngradeMidChange:
             patch.object(orchestrator, "_get_client", return_value=unread),
             pytest.raises(proxy_tunnel.ProxyTunnelError, match=says),
         ):
-            proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, "cashpilot-m1-p3", "a" * 64, "b" * 64)
+            proxy_tunnel._record_pair(proxy_tunnel.PROMOTION_MARKER, "t-p3", "a" * 64, "b" * 64)
         assert self._new_records(unread) == [False, False]
 
     def test_docker_is_asked_outside_the_marker_lock_and_a_hold_set_meanwhile_still_refuses(
@@ -731,6 +738,20 @@ class TestNoDowngradeMidChange:
         slow.containers.get.side_effect = get
         assert self._new_records(slow) == [False, False]
         assert asked == [False]  # the second refused by the hold alone
+
+    def test_a_moves_later_records_are_never_refused(self, tmp_path, monkeypatch):
+        # Past its first record a move has changed the copy: refusing it then
+        # would leave it half done, the very state the hold guards against.
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        monkeypatch.setattr(proxy_tunnel, "_downgrade", (time.monotonic(), False))
+        unread = MagicMock()
+        unread.containers.get.side_effect = RuntimeError("docker did not answer")
+        with patch.object(orchestrator, "_get_client", return_value=unread):
+            for phase in ("renamed", "started-and-ready", "original-removed"):
+                proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, "cashpilot-m1-p3", "a" * 64, "b" * 64, phase=phase)
+        assert proxy_tunnel.half_done_changes() == ["cashpilot-m1-p3"]
 
     def test_the_hold_stands_while_the_updater_start_is_still_on_its_way(self, tmp_path, monkeypatch):
         # create, inspect and start are three requests: together they can outlast the start window.

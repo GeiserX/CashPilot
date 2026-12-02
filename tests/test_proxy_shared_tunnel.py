@@ -1707,6 +1707,17 @@ class TestEditsAndMovesSecondReview:
         assert created == []
         assert docker.named("cashpilot-honeygain-p3") is member and member.status == "running"
 
+    def test_a_clone_is_not_stranded_by_docker_failing_after_it_was_made(self, docker):
+        # Asked once, before the clone: a lookup that fails at the record, with a
+        # removal that fails too, would leave a -next clone no record names.
+        _deploy("honeygain")
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        member = docker.named("cashpilot-honeygain-p3")
+        with patch.object(proxy_tunnel, "_downgrade_running", side_effect=[False, None]) as asked:
+            clone = proxy_tunnel._clone_into(docker, member, tunnel)
+        assert asked.call_count == 1
+        assert docker.named("cashpilot-honeygain-p3") is clone
+
     def test_a_copy_that_does_not_stop_is_not_moved(self, docker):
         _deploy("honeygain")
         tunnel = docker.named("cashpilot-tunnel-p3")
