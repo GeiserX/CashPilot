@@ -354,16 +354,14 @@ def test_forget_rechecks_inventory_after_the_dashboard_showed_missing(extra, sco
         info = json.loads(worker["system_info"])
         del info["containers_listed"]
         worker["system_info"] = json.dumps(info)
-    result, forget, remove = _try_forget(worker, deployments[0], specs, scope)
+    result, forget = _try_forget(worker, deployments[0], specs, scope)
 
     assert isinstance(result, HTTPException) and result.status_code == 409
     forget.assert_not_awaited()
-    remove.assert_not_awaited()
 
 
 def _try_forget(worker, deployment, specs, scope):
-    forget = AsyncMock()
-    remove = AsyncMock()
+    forget = AsyncMock(return_value=True)
     with (
         patch.object(main, "_require_writer"),
         patch.object(main, "_now_utc", return_value=NOW),
@@ -372,8 +370,7 @@ def _try_forget(worker, deployment, specs, scope):
         patch.object(main.database, "list_workers", AsyncMock(return_value=[worker])),
         patch.object(main.database, "list_deployment_placements", AsyncMock(return_value=specs)),
         patch.object(main.database, "get_deployment", AsyncMock(return_value=deployment)),
-        patch.object(main.database, "forget_deployment", forget),
-        patch.object(main.database, "remove_deployment", remove),
+        patch.object(main.database, "forget_deployment_if_unchanged", forget),
     ):
         try:
             result = asyncio.run(
@@ -381,7 +378,7 @@ def _try_forget(worker, deployment, specs, scope):
             )
         except HTTPException as exc:
             result = exc
-    return result, forget, remove
+    return result, forget
 
 
 @pytest.mark.parametrize("scope", ["legacy", "fleet", "worker"])
@@ -390,13 +387,12 @@ def test_forget_accepts_a_complete_last_report_from_before_the_worker_went_offli
     specs = [] if scope == "legacy" else [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
     worker = _worker(1, "alpha", status="offline", last_heartbeat="2026-12-01 12:00:00")
 
-    result, forget, remove = _try_forget(worker, deployment, specs, scope)
+    result, forget = _try_forget(worker, deployment, specs, scope)
 
     assert result == {"status": "forgotten"}
-    if scope == "worker":
-        remove.assert_awaited_once_with("honeygain", worker_id=1)
-    else:
-        forget.assert_awaited_once_with("honeygain")
+    forget.assert_awaited_once_with(
+        "honeygain", 1 if scope == "worker" else None, deployment, {row["worker_id"]: row for row in specs}, [worker]
+    )
 
 
 @pytest.mark.parametrize("scope", ["legacy", "fleet", "worker"])
@@ -405,8 +401,65 @@ def test_forget_refuses_if_a_redeploy_is_newer_than_the_last_report(scope):
     deployment = {"slug": "honeygain", "status": "running", "deployed_at": deployed_at}
     specs = [] if scope == "legacy" else [{"slug": "honeygain", "worker_id": 1, "deployed_at": deployed_at}]
 
-    result, forget, remove = _try_forget(_worker(1, "alpha"), deployment, specs, scope)
+    result, forget = _try_forget(_worker(1, "alpha"), deployment, specs, scope)
 
     assert isinstance(result, HTTPException) and result.status_code == 409
     forget.assert_not_awaited()
-    remove.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("interruption", ["redeploy", "pending_proxy_removal", "heartbeat", "none"])
+async def test_forget_preserves_records_when_deployment_changes_after_the_read(tmp_path, monkeypatch, interruption):
+    db = main.database
+    monkeypatch.setattr(db, "DB_DIR", tmp_path)
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "cashpilot.db")
+    monkeypatch.setattr(main, "_require_writer", lambda request: None)
+    monkeypatch.setattr(main, "_now_utc", lambda: NOW)
+    monkeypatch.setattr(main, "_missing_deployment_check", AsyncMock())
+    monkeypatch.setattr(main, "_drop_missing_alert", AsyncMock())
+
+    try:
+        await db.init_db()
+        worker = _worker(1, "alpha")
+        wid = await db.upsert_worker("alpha", "alpha", system_info=worker["system_info"])
+        await db.save_deployment("honeygain", "old-id", spec={"route": {"proxy_id": 3}}, worker_id=wid)
+        conn = await db._get_db()
+        await conn.execute("UPDATE deployments SET deployed_at = ?", (OLD,))
+        await conn.execute("UPDATE deployment_specs SET deployed_at = ?", (OLD,))
+        await conn.execute("UPDATE workers SET last_heartbeat = ?", (worker["last_heartbeat"],))
+        await conn.commit()
+
+        if interruption == "pending_proxy_removal":
+            await db.save_proxied_copy(3, wid, "honeygain")
+            await db.set_proxied_copy_removing(3, wid, "honeygain", True)
+
+        list_workers = db.list_workers
+
+        async def workers_after_placement_read():
+            workers = await list_workers()
+            if interruption == "redeploy":
+                await db.save_deployment("honeygain", "replacement-id", spec={}, worker_id=wid)
+            if interruption == "heartbeat":
+                await db.upsert_worker(
+                    "alpha", "alpha", system_info='{"docker_available": true, "containers_listed": false}'
+                )
+            return workers
+
+        monkeypatch.setattr(db, "list_workers", workers_after_placement_read)
+        if interruption == "none":
+            assert await main.api_forget_deployment(MagicMock(), "honeygain", worker_id=wid) == {"status": "forgotten"}
+            assert await db.get_deployment("honeygain") is None
+            assert await db.list_deployment_placements() == []
+            return
+        with pytest.raises(HTTPException) as exc:
+            await main.api_forget_deployment(MagicMock(), "honeygain", worker_id=wid)
+
+        assert exc.value.status_code == 409
+        assert (await db.get_deployment("honeygain"))["container_id"] == (
+            "replacement-id" if interruption == "redeploy" else "old-id"
+        )
+        assert [(row["slug"], row["worker_id"]) for row in await db.list_deployment_placements()] == [
+            ("honeygain", wid)
+        ]
+    finally:
+        await db.close_shared()
