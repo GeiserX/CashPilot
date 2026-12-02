@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Ele continua rodando como está. Defina CASHPILOT_ISOLATION=auto neste worker e recrie o contêiner do worker: execute docker compose up -d ou aplique o template dele. Só reiniciar mantém o valor antigo. Depois reimplante-o uma vez para levá-lo para trás da barreira.",
-    "source": "b0989fa0760e"
+    "text": "Ele continua rodando como está. Defina CASHPILOT_ISOLATION=auto neste worker e recrie o contêiner do worker: execute docker compose up -d ou aplique o template dele. Só reiniciar mantém o valor antigo. Em um host só de worker, informe o arquivo compose dele: docker compose -f docker-compose.worker.yml up -d. Ative o isolamento primeiro e depois reimplante-o uma vez para levá-lo para trás da barreira.",
+    "source": "618b61130f32"
   },
   "fleet.unfenced.podman": {
     "text": "Ele continua rodando como está. O Podman não pode ser protegido pela barreira: execute-o no Docker com o isolamento ativado, ou na sua própria rede (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Defina CASHPILOT_ISOLATION=auto neste worker e recrie o contêiner do worker: execute docker compose up -d ou aplique o template dele. Só reiniciar mantém o valor antigo. Depois {service, select, them {reimplante-os} other {reimplante {service}}} uma vez para {it, select, them {movê-los} other {movê-lo}} para a bridge protegida pela barreira.",
-    "source": "23b95a099fb9"
+    "text": "Defina CASHPILOT_ISOLATION=auto neste worker e recrie o contêiner do worker: execute docker compose up -d ou aplique o template dele. Só reiniciar mantém o valor antigo. Em um host só de worker, informe o arquivo compose dele: docker compose -f docker-compose.worker.yml up -d. Ative o isolamento na frota primeiro e depois {service, select, them {reimplante-os} other {reimplante {service}}} uma vez para {it, select, them {movê-los} other {movê-lo}} para a bridge protegida pela barreira.",
+    "source": "7fb78c4f494d"
   },
   "reason.fence.move.on": {
     "text": "{service, select, them {Reimplante-os} other {Reimplante {service}}} uma vez para {it, select, them {movê-los} other {movê-lo}} para a bridge protegida pela barreira.",

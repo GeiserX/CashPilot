@@ -1815,8 +1815,10 @@ def enable() -> dict[str, Any]:
         )
     if setting() == "off":
         raise IsolationConflict(
-            "This worker has CASHPILOT_ISOLATION=off. Remove that setting and recreate the worker's container to "
-            "turn isolation on: run docker compose up -d, or apply its template. A restart alone keeps the old value."
+            "This worker has CASHPILOT_ISOLATION=off. Remove that setting and recreate the worker's container: "
+            "run docker compose up -d, or apply its template. A restart alone keeps the old value. "
+            "On a worker-only host, name its compose file: docker compose -f docker-compose.worker.yml up -d. "
+            "Then turn isolation on again."
         )
     client = orch._get_client()
     if is_podman(client):

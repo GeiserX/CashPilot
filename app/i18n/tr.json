@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Olduğu gibi çalışmaya devam eder. Bu worker'da CASHPILOT_ISOLATION=auto ayarlayıp worker'ın konteynerini yeniden oluşturun: docker compose up -d çalıştırın veya şablonunu uygulayın. Yalnızca yeniden başlatmak eski değeri korur. Sonra bariyerin arkasına taşımak için bir kez yeniden dağıtın.",
-    "source": "b0989fa0760e"
+    "text": "Olduğu gibi çalışmaya devam eder. Bu worker'da CASHPILOT_ISOLATION=auto ayarlayıp worker'ın konteynerini yeniden oluşturun: docker compose up -d çalıştırın veya şablonunu uygulayın. Yalnızca yeniden başlatmak eski değeri korur. Yalnızca worker çalışan bir sunucuda compose dosyasını belirtin: docker compose -f docker-compose.worker.yml up -d. Önce yalıtımı açın, sonra bariyerin arkasına taşımak için bir kez yeniden dağıtın.",
+    "source": "618b61130f32"
   },
   "fleet.unfenced.podman": {
     "text": "Olduğu gibi çalışmaya devam eder. Podman bariyerle çevrilemez: onu yalıtım açıkken Docker üzerinde ya da kendi ağınızda (CASHPILOT_CONTAINER_NETWORK) çalıştırın.",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Bu worker'da CASHPILOT_ISOLATION=auto ayarlayıp worker'ın konteynerini yeniden oluşturun: docker compose up -d çalıştırın veya şablonunu uygulayın. Yalnızca yeniden başlatmak eski değeri korur. Sonra {service, select, them {onları} other {{service} öğesini}} {it, select, them {onları} other {onu}} bariyerli köprüye taşımak için bir kez yeniden dağıtın.",
-    "source": "23b95a099fb9"
+    "text": "Bu worker'da CASHPILOT_ISOLATION=auto ayarlayıp worker'ın konteynerini yeniden oluşturun: docker compose up -d çalıştırın veya şablonunu uygulayın. Yalnızca yeniden başlatmak eski değeri korur. Yalnızca worker çalışan bir sunucuda compose dosyasını belirtin: docker compose -f docker-compose.worker.yml up -d. Önce Filo'da yalıtımı açın, sonra {service, select, them {onları} other {{service} öğesini}} {it, select, them {onları} other {onu}} bariyerli köprüye taşımak için bir kez yeniden dağıtın.",
+    "source": "7fb78c4f494d"
   },
   "reason.fence.move.on": {
     "text": "{service, select, them {Onları} other {{service} öğesini}} {it, select, them {onları} other {onu}} bariyerli köprüye taşımak için bir kez yeniden dağıtın.",

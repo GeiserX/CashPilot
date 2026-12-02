@@ -656,8 +656,9 @@ class TestMoveAdvice:
         )
         assert str(lan_fence.move_advice(lan_fence.MODE_OFF, "Mysterium")) == (
             "Set CASHPILOT_ISOLATION=auto on this worker and recreate the worker's container: run "
-            "docker compose up -d, or apply its template. A restart alone keeps the old value. Then "
-            "redeploy Mysterium once to move it onto the fenced bridge."
+            "docker compose up -d, or apply its template. A restart alone keeps the old value. On a "
+            "worker-only host, name its compose file: docker compose -f docker-compose.worker.yml up -d. "
+            "Then switch isolation on in Fleet and redeploy Mysterium once to move it onto the fenced bridge."
         )
         assert str(lan_fence.move_advice(None, "Mysterium")) == (
             "Redeploy Mysterium once to move it onto the fenced bridge; if isolation is not on for this "

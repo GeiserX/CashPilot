@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "Він працює як є. Задайте на цьому воркері CASHPILOT_ISOLATION=auto і створіть контейнер воркера заново: виконайте docker compose up -d або застосуйте його шаблон. Простий перезапуск залишає старе значення. Потім один раз перерозгорніть сервіс, щоб перемістити його за бар'єр.",
-    "source": "b0989fa0760e"
+    "text": "Він працює як є. Задайте на цьому воркері CASHPILOT_ISOLATION=auto і створіть контейнер воркера заново: виконайте docker compose up -d або застосуйте його шаблон. Простий перезапуск залишає старе значення. На хості лише з воркером вкажіть його файл compose: docker compose -f docker-compose.worker.yml up -d. Спершу ввімкніть ізоляцію, а потім один раз перерозгорніть його, щоб перемістити за бар'єр.",
+    "source": "618b61130f32"
   },
   "fleet.unfenced.podman": {
     "text": "Він працює як є. Для Podman бар'єр встановити неможливо: запустіть його в Docker з увімкненою ізоляцією або у власній мережі (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "Установіть CASHPILOT_ISOLATION=auto на цьому воркері та створіть контейнер воркера заново: виконайте docker compose up -d або застосуйте його шаблон. Простий перезапуск залишає старе значення. Потім перерозгорніть {service, select, them {їх} other {{service}}} один раз, щоб перенести {it, select, them {їх} other {його}} на міст за бар'єром.",
-    "source": "23b95a099fb9"
+    "text": "Установіть CASHPILOT_ISOLATION=auto на цьому воркері та створіть контейнер воркера заново: виконайте docker compose up -d або застосуйте його шаблон. Простий перезапуск залишає старе значення. На хості лише з воркером вкажіть його файл compose: docker compose -f docker-compose.worker.yml up -d. Спершу ввімкніть ізоляцію в парку, потім перерозгорніть {service, select, them {їх} other {{service}}} один раз, щоб перенести {it, select, them {їх} other {його}} на міст за бар'єром.",
+    "source": "7fb78c4f494d"
   },
   "reason.fence.move.on": {
     "text": "Перерозгорніть {service, select, them {їх} other {{service}}} один раз, щоб перенести {it, select, them {їх} other {його}} на міст за бар'єром.",

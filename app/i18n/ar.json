@@ -9492,8 +9492,8 @@
     "source": "8a8844dca8e8"
   },
   "fleet.unfenced.off": {
-    "text": "تظل تعمل كما هي. اضبط CASHPILOT_ISOLATION=auto على هذا العامل وأعد إنشاء حاوية العامل: شغّل docker compose up -d، أو طبّق قالبه. إعادة التشغيل وحدها تُبقي القيمة القديمة. ثم أعد نشرها مرة واحدة لنقلها خلف الحاجز.",
-    "source": "b0989fa0760e"
+    "text": "تظل تعمل كما هي. اضبط CASHPILOT_ISOLATION=auto على هذا العامل وأعد إنشاء حاوية العامل: شغّل docker compose up -d، أو طبّق قالبه. إعادة التشغيل وحدها تُبقي القيمة القديمة. على مضيف للعامل فقط، سمِّ ملف compose الخاص به: docker compose -f docker-compose.worker.yml up -d. فعّل العزل أولًا، ثم أعد نشرها مرة واحدة لنقلها خلف الحاجز.",
+    "source": "618b61130f32"
   },
   "fleet.unfenced.podman": {
     "text": "تظل تعمل كما هي. لا يمكن وضع حاجز لـ Podman: شغّلها على Docker مع تفعيل العزل، أو على شبكتك الخاصة (CASHPILOT_CONTAINER_NETWORK).",
@@ -11348,8 +11348,8 @@
     "source": "f1e389178e81"
   },
   "reason.fence.move.off": {
-    "text": "عيّن CASHPILOT_ISOLATION=auto على هذا العامل وأعد إنشاء حاوية العامل: شغّل docker compose up -d، أو طبّق قالبه. إعادة التشغيل وحدها تُبقي القيمة القديمة. ثم {service, select, them {أعد نشرهم} other {أعد نشر {service}}} مرة واحدة {it, select, them {لنقلهم} other {لنقله}} إلى الجسر المحمي بالحاجز.",
-    "source": "23b95a099fb9"
+    "text": "عيّن CASHPILOT_ISOLATION=auto على هذا العامل وأعد إنشاء حاوية العامل: شغّل docker compose up -d، أو طبّق قالبه. إعادة التشغيل وحدها تُبقي القيمة القديمة. على مضيف للعامل فقط، سمِّ ملف compose الخاص به: docker compose -f docker-compose.worker.yml up -d. فعّل العزل في الأسطول أولًا، ثم {service, select, them {أعد نشرهم} other {أعد نشر {service}}} مرة واحدة {it, select, them {لنقلهم} other {لنقله}} إلى الجسر المحمي بالحاجز.",
+    "source": "7fb78c4f494d"
   },
   "reason.fence.move.on": {
     "text": "{service, select, them {أعد نشرهم} other {أعد نشر {service}}} مرة واحدة {it, select, them {لنقلهم} other {لنقله}} إلى الجسر المحمي بالحاجز.",
