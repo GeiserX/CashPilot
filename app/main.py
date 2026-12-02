@@ -7860,7 +7860,7 @@ async def api_forget_deployment(request: Request, slug: str, worker_id: int | No
     cutoff = now - timedelta(seconds=constants.STALE_WORKER_SECONDS)
     for worker in workers:
         wid = worker.get("id")
-        if (worker_id is None or legacy or wid == worker_id) and slug in placement.fresh_routed_moves(worker, cutoff):
+        if (worker_id is None or legacy or wid == worker_id) and slug in placement.routed_moves(worker):
             raise HTTPException(status_code=409, detail=t("app.attn.no_missing_check"))
         if not legacy and wid not in targets:
             continue
@@ -7881,8 +7881,14 @@ async def api_forget_deployment(request: Request, slug: str, worker_id: int | No
             for stamp in (deployed_at, placed_at)
         ):
             raise HTTPException(status_code=409, detail=t("app.attn.no_missing_check"))
-    if not await database.forget_deployment_if_unchanged(slug, worker_id, deployment, placements, workers):
-        raise HTTPException(status_code=409, detail=t("app.attn.no_missing_check"))
+    conflict = await database.forget_deployment_if_unchanged(slug, worker_id, deployment, placements, workers)
+    if conflict is not None:
+        message = {
+            "changed": "app.attn.no_missing_check",
+            "pending_proxy_removal": "api.worker_has_not_confirmed_yet",
+            "routed_copy": "api.remove_copies_running_through_proxy",
+        }[conflict]
+        raise HTTPException(status_code=409, detail=t(message))
     logger.info("Forgot the %s deployment record%s", slug, "" if worker_id is None else f" on worker {worker_id}")
     still_recorded = await database.get_deployment(slug) is not None or any(
         s["slug"] == slug for s in await database.list_deployment_placements()

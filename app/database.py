@@ -21,7 +21,7 @@ from collections.abc import AsyncIterator, Collection, Iterator, Mapping, Sequen
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import aiosqlite
 
@@ -3004,9 +3004,11 @@ async def forget_deployment_if_unchanged(
     deployment: dict[str, Any] | None,
     placements: dict[int, dict[str, Any]],
     workers: list[dict[str, Any]],
-) -> bool:
-    """Forget only the deployment and inventory the caller checked."""
-    fleet_columns = ("container_id", "deployed_at", "status")
+) -> Literal["changed", "pending_proxy_removal", "routed_copy"] | None:
+    """Forget the deployment the caller checked, or return the reason to keep it."""
+    from app.proxies import route_of
+
+    fleet_columns = ("container_id", "deployed_at", "status", "spec_encrypted")
     expected_deployment = None if deployment is None else tuple(deployment.get(key) for key in fleet_columns)
     expected_placements = {wid: row.get("deployed_at") for wid, row in placements.items()}
     inventory_columns = ("id", "status", "last_heartbeat", "containers", "apps", "system_info")
@@ -3022,29 +3024,43 @@ async def forget_deployment_if_unchanged(
     async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
         db.row_factory = aiosqlite.Row
         await db.execute("BEGIN IMMEDIATE")
-        cursor = await db.execute("SELECT container_id, deployed_at, status FROM deployments WHERE slug = ?", (slug,))
+        cursor = await db.execute(
+            "SELECT container_id, deployed_at, status, spec_encrypted FROM deployments WHERE slug = ?", (slug,)
+        )
         record = await cursor.fetchone()
         if (tuple(record) if record is not None else None) != expected_deployment:
-            return False
-        cursor = await db.execute("SELECT worker_id, deployed_at FROM deployment_specs WHERE slug = ?", (slug,))
-        if dict(await cursor.fetchall()) != expected_placements:
-            return False
+            return "changed"
+        cursor = await db.execute(
+            "SELECT worker_id, deployed_at, spec_encrypted FROM deployment_specs WHERE slug = ?", (slug,)
+        )
+        specs = {row["worker_id"]: row for row in await cursor.fetchall()}
+        if {wid: row["deployed_at"] for wid, row in specs.items()} != expected_placements:
+            return "changed"
         cursor = await db.execute(
             "SELECT id, status, last_heartbeat, containers, apps, system_info FROM workers WHERE ? IS NULL OR id = ?",
             (scope, scope),
         )
         if {row["id"]: tuple(row) for row in await cursor.fetchall()} != expected_inventory:
-            return False
+            return "changed"
         cursor = await db.execute(
-            """SELECT 1 FROM proxied_copies
-               WHERE slug = ? AND removing_since IS NOT NULL AND (? IS NULL OR worker_id = ?) LIMIT 1""",
+            """SELECT proxy_id, worker_id, removing_since FROM proxied_copies
+               WHERE slug = ? AND (? IS NULL OR worker_id = ?)""",
             (slug, scope, scope),
         )
-        if await cursor.fetchone() is not None:
-            return False
+        for copy in await cursor.fetchall():
+            # A registered copy still owns its routed deployment, even
+            # while the earner is missing. Proxy removal clears that record.
+            if copy["removing_since"] is not None:
+                return "pending_proxy_removal"
+            spec_row = specs.get(copy["worker_id"]) if specs else record
+            if (
+                spec_row is not None
+                and route_of(_decode_spec(spec_row["spec_encrypted"] or "", slug)) == copy["proxy_id"]
+            ):
+                return "routed_copy"
         await _forget_deployment(db, slug, worker_id)
         await db.commit()
-        return True
+        return None
 
 
 # --- Proxies (app/proxies.py) ---

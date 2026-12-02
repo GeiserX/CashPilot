@@ -251,11 +251,14 @@ def assess_missing(
     return candidates, held, where
 
 
-def fresh_routed_moves(worker: dict[str, Any], cutoff: datetime) -> set[str]:
+def routed_moves(worker: dict[str, Any], cutoff: datetime | None = None) -> set[str]:
     """Deployments whose earner is parked while its proxy route changes."""
-    seen = _sqlite_time(worker.get("last_heartbeat"))
+    if cutoff is not None:
+        seen = _sqlite_time(worker.get("last_heartbeat"))
+        if worker.get("status") != "online" or seen is None or seen < cutoff:
+            return set()
     copies = system_info(worker).get("proxied")
-    if worker.get("status") != "online" or seen is None or seen < cutoff or not isinstance(copies, list):
+    if not isinstance(copies, list):
         return set()
     return {e["slug"] for e in copies if isinstance(e, dict) and e.get("slug") and e.get("routed_move") is True}
 
@@ -303,7 +306,7 @@ def missing_deployments(
             continue
         wid = worker["id"]
         docker_workers.add(wid)
-        present.update(fresh_routed_moves(worker, cutoff))
+        present.update(routed_moves(worker, cutoff))
         if (confirmed := inventory_time(worker, cutoff)) is not None:
             inventory_times[wid] = confirmed
 
