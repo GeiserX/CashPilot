@@ -10376,6 +10376,24 @@ class TestPromotionRecoveryFollowups:
             proxy_tunnel._recover_tunnel_promotion(orchestrator._get_client(), 3, None, final)
         assert proxy_tunnel._promotion_pending(final)
 
+    def test_a_replayed_promotion_whose_record_cannot_be_cleared_says_so(self, docker):
+        final, old, successor = self._promoted_but_not_cleared(docker)
+        successor.rename(final + proxy_tunnel.STAGED_SUFFIX)
+        old.rename(final)  # interrupted before the renames: the ready successor is promoted again
+        real_write = proxy_tunnel._write_names
+
+        def write(path, names):
+            if path == proxy_tunnel.PROMOTION_MARKER and not any(n.startswith(f"{final}@") for n in names):
+                raise OSError(errno.ENOSPC, "No space left on device")  # only the clear fails
+            return real_write(path, names)
+
+        with (
+            patch.object(proxy_tunnel, "_write_names", write),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            proxy_tunnel._recover_tunnel_promotion(orchestrator._get_client(), 3, None, final)
+        assert docker.named(final) is successor and proxy_tunnel._promotion_pending(final)
+
     def test_control_a_ready_successor_keeps_the_name(self, docker):
         final, old, successor = self._promoted_but_not_cleared(docker)
         assert proxy_tunnel._recover_tunnel_promotion(orchestrator._get_client(), 3, None, final)
