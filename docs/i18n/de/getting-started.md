@@ -1,5 +1,5 @@
 ---
-source_hash: 0b2eaf2a3227
+source_hash: eccfb62e8813
 ---
 # Erste Schritte { #getting-started }
 
@@ -95,7 +95,7 @@ Das startet drei dauerhaft laufende Container. Vor ihnen läuft bei jedem `up` e
 
 ### 3. Dienstkatalog durchsehen { #3-browse-the-service-catalog }
 
-Die Seite **Catalog** (Katalog) listet jeden Dienst mit seinen Plattformen, einer monatlichen Schätzung und dem, was er braucht (Residential-IP, GPU). Filtere nach Kategorie (Bandwidth, DePIN, Storage, Compute, Mining) oder suche nach Namen. **Add** (Hinzufügen) öffnet den Einrichtungsassistenten für diesen Dienst, **Details** (Details) zeigt seine Beschreibung, seine Auszahlungen und das Risiko der Bereitstellung, und Dienste, die nicht in Docker laufen, bekommen stattdessen einen Link **Visit** (Besuchen).
+Die Seite **Catalog** (Katalog) listet jeden Dienst mit seinen Plattformen, einer monatlichen Schätzung und dem, was er braucht (Residential-IP, GPU). Filtere nach Kategorie (Bandwidth, DePIN, Storage, Compute, Mining, Sensors) oder suche nach Namen. **Add** (Hinzufügen) öffnet den Einrichtungsassistenten für diesen Dienst, **Details** (Details) zeigt seine Beschreibung, seine Auszahlungen und das Risiko der Bereitstellung, und Dienste, die nicht in Docker laufen, bekommen stattdessen einen Link **Visit** (Besuchen).
 
 Zwei Arten von Diensten solltest du dir vorher genauer ansehen: Dienste, die erst zahlen, wenn du einen Token-Stake hinterlegst, etwa Anyone Protocol, Sia und Flux, und Relays, die deine IP veröffentlichen, was die Zahlungen von Bandbreiten-Apps für Residential-IPs senken kann. Siehe [Zwei Dinge vor dem Bereitstellen prüfen](guides/index.md).
 
@@ -328,15 +328,16 @@ Prüfe den freien Platz auf dem Dateisystem, das das zutreffende Verzeichnis ent
 
 ## Unterstützte Dienste { #supported-services }
 
-CashPilot unterstützt **<!-- n:live -->56<!-- /n --> Dienste**, die aktiv oder in der Beta sind, in fünf Kategorien:
+CashPilot unterstützt **<!-- n:live -->60<!-- /n --> Dienste**, die aktiv oder in der Beta sind, in sechs Kategorien:
 
 - **Bandbreite teilen** (<!-- n:bandwidth -->19<!-- /n -->): Teile deine Internet-Bandbreite für passives Einkommen
-- **DePIN** (<!-- n:depin -->15<!-- /n -->): dezentrale physische Infrastrukturnetzwerke
+- **DePIN** (<!-- n:depin -->16<!-- /n -->): dezentrale physische Infrastrukturnetzwerke
 - **GPU-Rechenleistung** (<!-- n:compute -->7<!-- /n -->): Vermiete deine GPU für KI- und Rechenaufgaben
-- **Speicher** (<!-- n:storage -->2<!-- /n -->): Teile Festplattenplatz in dezentralen Speichernetzwerken
-- **Mining** (<!-- n:mining -->13<!-- /n -->): Stelle einen Miner bereit oder verfolge einen Pool anhand der Auszahlungsadresse ([Mining](mining.md))
+- **Speicher** (<!-- n:storage -->3<!-- /n -->): Teile Festplattenplatz in dezentralen Speichernetzwerken
+- **Mining** (<!-- n:mining -->14<!-- /n -->): Stelle einen Miner bereit oder verfolge einen Pool anhand der Auszahlungsadresse ([Mining](mining.md))
+- **Sensoren**: Streame GNSS-Korrekturdaten von einer [onocoy-Station](guides/onocoy.md)
 
-Davon lassen sich **<!-- n:docker -->27<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt die übrigen <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> Browser- oder Desktop-Apps, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilot liest ihr Guthaben, wo ein Collector existiert.
+Davon lassen sich **<!-- n:docker -->30<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt die übrigen <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> Browser-Erweiterungen, Apps oder selbst verwaltete Nodes, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilot liest ihr Guthaben, wo ein Collector existiert.
 
 Den vollständigen Katalog findest du im Abschnitt [Dienst-Anleitungen](guides/index.md).
 

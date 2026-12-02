@@ -1,5 +1,5 @@
 ---
-source_hash: 0b2eaf2a3227
+source_hash: eccfb62e8813
 ---
 # Pierwsze kroki { #getting-started }
 
@@ -95,7 +95,7 @@ Otwórz w przeglądarce [http://localhost:8080](http://localhost:8080). Poniewa�
 
 ### 3. Przejrzyj katalog usług { #3-browse-the-service-catalog }
 
-Strona **Catalog** (Katalog) wymienia każdą usługę z jej platformami, miesięcznym szacunkiem i wymaganiami (IP domowy, GPU). Filtruj według kategorii (przepustowość, DePIN, przestrzeń dyskowa, moc obliczeniowa, kopanie) albo szukaj po nazwie. **Add** (Dodaj) otwiera kreator konfiguracji dla tej usługi, **Details** (Szczegóły) pokazuje jej opis, wypłaty i ryzyko wdrożenia, a usługi, które nie działają w Dockerze, mają zamiast tego link **Visit** (Odwiedź).
+Strona **Catalog** (Katalog) wymienia każdą usługę z jej platformami, miesięcznym szacunkiem i wymaganiami (IP domowy, GPU). Filtruj według kategorii (przepustowość, DePIN, przestrzeń dyskowa, moc obliczeniowa, kopanie, czujniki) albo szukaj po nazwie. **Add** (Dodaj) otwiera kreator konfiguracji dla tej usługi, **Details** (Szczegóły) pokazuje jej opis, wypłaty i ryzyko wdrożenia, a usługi, które nie działają w Dockerze, mają zamiast tego link **Visit** (Odwiedź).
 
 Dwa rodzaje usług wymagają najpierw bliższego przyjrzenia się: usługi, które płacą dopiero po zablokowaniu stawki w tokenach, takie jak Anyone Protocol, Sia i Flux, oraz przekaźniki, które publikują twój IP, co może obniżyć to, ile płacą ci aplikacje za przepustowość z IP domowego. Zobacz [Sprawdź dwie rzeczy przed wdrożeniem](guides/index.md).
 
@@ -328,15 +328,16 @@ Sprawdź wolne miejsce w systemie plików, na którym leży właściwy katalog.
 
 ## Obsługiwane usługi { #supported-services }
 
-CashPilot obsługuje **<!-- n:live -->52<!-- /n --> usługi**, aktywne lub w wersji beta, w pięciu kategoriach:
+CashPilot obsługuje **<!-- n:live -->60<!-- /n --> usług**, aktywnych lub w wersji beta, w sześciu kategoriach:
 
 - **Udostępnianie przepustowości** (<!-- n:bandwidth -->19<!-- /n -->): udostępniaj przepustowość swojego internetu, aby uzyskać dochód pasywny
-- **DePIN** (<!-- n:depin -->15<!-- /n -->): zdecentralizowane sieci infrastruktury fizycznej
+- **DePIN** (<!-- n:depin -->16<!-- /n -->): zdecentralizowane sieci infrastruktury fizycznej
 - **Moc obliczeniowa GPU** (<!-- n:compute -->7<!-- /n -->): wynajmuj swoje GPU do zadań AI i obliczeniowych
-- **Przestrzeń dyskowa** (<!-- n:storage -->2<!-- /n -->): udostępniaj miejsce na dysku w zdecentralizowanych sieciach przechowywania
-- **Kopanie** (<!-- n:mining -->9<!-- /n -->): wdróż koparkę albo śledź pulę po adresie wypłat ([Kopanie](mining.md))
+- **Przestrzeń dyskowa** (<!-- n:storage -->3<!-- /n -->): udostępniaj miejsce na dysku w zdecentralizowanych sieciach przechowywania
+- **Kopanie** (<!-- n:mining -->14<!-- /n -->): wdróż koparkę albo śledź pulę po adresie wypłat ([Kopanie](mining.md))
+- **Czujniki**: przesyłaj dane korekcyjne GNSS ze [stacji onocoy](guides/onocoy.md)
 
-Spośród nich **<!-- n:docker -->23<!-- /n -->** można wdrażać i zarządzać nimi automatycznie przez Dockera. Katalog śledzi pozostałe <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> aplikacji przeglądarkowych lub desktopowych, <!-- n:gpu -->7<!-- /n --> węzłów GPU, <!-- n:mining_pools -->4<!-- /n --> pule wydobywcze). CashPilot odczytuje ich salda tam, gdzie istnieje kolektor.
+Spośród nich **<!-- n:docker -->30<!-- /n -->** można wdrażać i zarządzać nimi automatycznie przez Dockera. Katalog śledzi pozostałe <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> rozszerzeń przeglądarki, aplikacji lub samodzielnie zarządzanych węzłów, <!-- n:gpu -->7<!-- /n --> węzłów GPU, <!-- n:mining_pools -->4<!-- /n --> pule wydobywcze). CashPilot odczytuje ich salda tam, gdzie istnieje kolektor.
 
 Pełny katalog przejrzysz w sekcji [Przewodniki po usługach](guides/index.md).
 

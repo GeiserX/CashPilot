@@ -1,5 +1,5 @@
 ---
-source_hash: 0b2eaf2a3227
+source_hash: eccfb62e8813
 ---
 # Başlarken { #getting-started }
 
@@ -95,7 +95,7 @@ Tarayıcınızda [http://localhost:8080](http://localhost:8080) adresine gidin. 
 
 ### 3. Hizmet kataloğuna göz atın { #3-browse-the-service-catalog }
 
-**Catalog** (Katalog) sayfası her hizmeti platformları, aylık bir tahmin ve gereksinimleriyle (ev IP'si, GPU) listeler. Kategoriye göre (Bandwidth, DePIN, Storage, Compute, Mining) filtreleyin veya ada göre arayın. **Add** (Ekle) o hizmette kurulum sihirbazını açar, **Details** (Ayrıntılar) hizmetin açıklamasını, ödemelerini ve dağıtım riskini gösterir; Docker'da çalışmayan hizmetlerde bunun yerine bir **Visit** (Ziyaret et) bağlantısı bulunur.
+**Catalog** (Katalog) sayfası her hizmeti platformları, aylık bir tahmin ve gereksinimleriyle (ev IP'si, GPU) listeler. Kategoriye göre (Bandwidth, DePIN, Storage, Compute, Mining, Sensors) filtreleyin veya ada göre arayın. **Add** (Ekle) o hizmette kurulum sihirbazını açar, **Details** (Ayrıntılar) hizmetin açıklamasını, ödemelerini ve dağıtım riskini gösterir; Docker'da çalışmayan hizmetlerde bunun yerine bir **Visit** (Ziyaret et) bağlantısı bulunur.
 
 İki tür hizmete önce daha yakından bakmak gerekir: Anyone Protocol, Sia ve Flux gibi yalnızca bir token stake'i kilitledikten sonra ödeme yapan hizmetler ve IP'nizi yayımlayan, ev bant genişliği uygulamalarının size ödediği tutarı düşürebilecek relay'ler. [Dağıtmadan önce iki şeyi kontrol edin](guides/index.md) bölümüne bakın.
 
@@ -328,15 +328,16 @@ Geçerli olan dizini barındıran dosya sistemindeki boş alanı kontrol edin.
 
 ## Desteklenen hizmetler { #supported-services }
 
-CashPilot, beş kategoride etkin veya beta durumundaki **<!-- n:live -->56<!-- /n --> hizmeti** destekler:
+CashPilot, altı kategoride etkin veya beta durumundaki **<!-- n:live -->60<!-- /n --> hizmeti** destekler:
 
 - **Bant genişliği paylaşımı** (<!-- n:bandwidth -->19<!-- /n -->): pasif gelir için internet bant genişliğinizi paylaşın
-- **DePIN** (<!-- n:depin -->15<!-- /n -->): merkeziyetsiz fiziksel altyapı ağları
+- **DePIN** (<!-- n:depin -->16<!-- /n -->): merkeziyetsiz fiziksel altyapı ağları
 - **GPU işlem gücü** (<!-- n:compute -->7<!-- /n -->): GPU'nuzu yapay zeka ve işlem yükleri için kiraya verin
-- **Depolama** (<!-- n:storage -->2<!-- /n -->): merkeziyetsiz depolama ağlarında disk alanı paylaşın
-- **Madencilik** (<!-- n:mining -->13<!-- /n -->): bir madenci dağıtın veya bir havuzu ödeme adresine göre izleyin ([Madencilik](mining.md))
+- **Depolama** (<!-- n:storage -->3<!-- /n -->): merkeziyetsiz depolama ağlarında disk alanı paylaşın
+- **Madencilik** (<!-- n:mining -->14<!-- /n -->): bir madenci dağıtın veya bir havuzu ödeme adresine göre izleyin ([Madencilik](mining.md))
+- **Sensörler**: bir [onocoy istasyonundan](guides/onocoy.md) GNSS düzeltme verisi aktarın
 
-Bunlardan **<!-- n:docker -->27<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog diğer <!-- n:tracked -->29<!-- /n --> hizmeti de izler (<!-- n:extension -->18<!-- /n --> tarayıcı veya masaüstü uygulaması, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilot, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur.
+Bunlardan **<!-- n:docker -->30<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog diğer <!-- n:tracked -->30<!-- /n --> hizmeti de izler (<!-- n:extension -->19<!-- /n --> tarayıcı uzantısı, uygulama veya kendi yönettiğiniz düğüm, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilot, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur.
 
 Kataloğun tamamına [Hizmet rehberleri](guides/index.md) bölümünden göz atın.
 

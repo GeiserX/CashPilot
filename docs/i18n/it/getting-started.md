@@ -1,5 +1,5 @@
 ---
-source_hash: 0b2eaf2a3227
+source_hash: eccfb62e8813
 ---
 # Primi passi { #getting-started }
 
@@ -95,7 +95,7 @@ Apri [http://localhost:8080](http://localhost:8080) nel browser. Poiché non esi
 
 ### 3. Sfoglia il catalogo dei servizi { #3-browse-the-service-catalog }
 
-La pagina **Catalog** (Catalogo) elenca ogni servizio con le sue piattaforme, una stima mensile e ciò che richiede (IP residenziale, GPU). Filtra per categoria (Banda, DePIN, Archiviazione, Calcolo, Mining) o cerca per nome. **Add** (Aggiungi) apre la procedura guidata su quel servizio, **Details** (Dettagli) mostra la descrizione, i pagamenti e il rischio di distribuzione, e i servizi che non girano in Docker hanno invece un link **Visit** (Visita).
+La pagina **Catalog** (Catalogo) elenca ogni servizio con le sue piattaforme, una stima mensile e ciò che richiede (IP residenziale, GPU). Filtra per categoria (Banda, DePIN, Archiviazione, Calcolo, Mining, Sensori) o cerca per nome. **Add** (Aggiungi) apre la procedura guidata su quel servizio, **Details** (Dettagli) mostra la descrizione, i pagamenti e il rischio di distribuzione, e i servizi che non girano in Docker hanno invece un link **Visit** (Visita).
 
 Due tipi di servizio vanno guardati con più attenzione prima: i servizi che pagano solo dopo che hai bloccato uno stake di token, come Anyone Protocol, Sia e Flux, e i relay che pubblicano il tuo IP, il che può ridurre quanto ti pagano le app di banda residenziale. Leggi [Controlla due cose prima di distribuire](guides/index.md).
 
@@ -328,15 +328,16 @@ Controlla lo spazio libero sul filesystem che contiene la directory che ti rigua
 
 ## Servizi supportati { #supported-services }
 
-CashPilot supporta **<!-- n:live -->56<!-- /n --> servizi** attivi o in beta, in cinque categorie:
+CashPilot supporta **<!-- n:live -->60<!-- /n --> servizi** attivi o in beta, in sei categorie:
 
 - **Condivisione di banda** (<!-- n:bandwidth -->19<!-- /n -->): condividi la banda della tua connessione internet per un reddito passivo
-- **DePIN** (<!-- n:depin -->15<!-- /n -->): reti decentralizzate di infrastrutture fisiche
+- **DePIN** (<!-- n:depin -->16<!-- /n -->): reti decentralizzate di infrastrutture fisiche
 - **Calcolo su GPU** (<!-- n:compute -->7<!-- /n -->): noleggia la tua GPU per carichi di lavoro di IA e di calcolo
-- **Archiviazione** (<!-- n:storage -->2<!-- /n -->): condividi spazio su disco su reti di archiviazione decentralizzate
-- **Mining** (<!-- n:mining -->13<!-- /n -->): distribuisci un miner o segui un pool tramite l'indirizzo di pagamento ([Mining](mining.md))
+- **Archiviazione** (<!-- n:storage -->3<!-- /n -->): condividi spazio su disco su reti di archiviazione decentralizzate
+- **Mining** (<!-- n:mining -->14<!-- /n -->): distribuisci un miner o segui un pool tramite l'indirizzo di pagamento ([Mining](mining.md))
+- **Sensori**: trasmetti dati di correzione GNSS da una [stazione onocoy](guides/onocoy.md)
 
-Di questi, **<!-- n:docker -->27<!-- /n -->** si possono distribuire e gestire automaticamente tramite Docker. Il catalogo segue gli altri <!-- n:tracked -->29<!-- /n --> (<!-- n:extension -->18<!-- /n --> app per browser o desktop, <!-- n:gpu -->7<!-- /n --> nodi GPU, <!-- n:mining_pools -->4<!-- /n --> pool di mining). CashPilot legge i loro saldi dove esiste un collettore.
+Di questi, **<!-- n:docker -->30<!-- /n -->** si possono distribuire e gestire automaticamente tramite Docker. Il catalogo segue gli altri <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> estensioni per browser, app o nodi autogestiti, <!-- n:gpu -->7<!-- /n --> nodi GPU, <!-- n:mining_pools -->4<!-- /n --> pool di mining). CashPilot legge i loro saldi dove esiste un collettore.
 
 Sfoglia il catalogo completo nella sezione [Guide dei servizi](guides/index.md).
 

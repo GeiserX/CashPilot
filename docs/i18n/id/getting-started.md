@@ -1,5 +1,5 @@
 ---
-source_hash: 0b2eaf2a3227
+source_hash: eccfb62e8813
 ---
 # Memulai { #getting-started }
 
@@ -95,7 +95,7 @@ Buka [http://localhost:8080](http://localhost:8080) di browser Anda. Karena belu
 
 ### 3. Jelajahi katalog layanan { #3-browse-the-service-catalog }
 
-Halaman **Catalog** (Katalog) menampilkan setiap layanan beserta platformnya, perkiraan bulanan, dan apa yang dibutuhkannya (IP residensial, GPU). Filter menurut kategori (Bandwidth, DePIN, Penyimpanan, Komputasi, Penambangan) atau cari berdasarkan nama. **Add** (Tambah) membuka wizard penyiapan untuk layanan itu, **Details** (Detail) menampilkan deskripsi, pembayaran, dan risiko penerapannya, dan layanan yang tidak berjalan di Docker mendapat tautan **Visit** (Kunjungi) sebagai gantinya.
+Halaman **Catalog** (Katalog) menampilkan setiap layanan beserta platformnya, perkiraan bulanan, dan apa yang dibutuhkannya (IP residensial, GPU). Filter menurut kategori (Bandwidth, DePIN, Penyimpanan, Komputasi, Penambangan, Sensor) atau cari berdasarkan nama. **Add** (Tambah) membuka wizard penyiapan untuk layanan itu, **Details** (Detail) menampilkan deskripsi, pembayaran, dan risiko penerapannya, dan layanan yang tidak berjalan di Docker mendapat tautan **Visit** (Kunjungi) sebagai gantinya.
 
 Dua jenis layanan perlu diperiksa lebih teliti terlebih dahulu: layanan yang baru membayar setelah Anda mengunci stake token, seperti Anyone Protocol, Sia, dan Flux, serta relay yang memublikasikan IP Anda, yang bisa menurunkan bayaran dari aplikasi bandwidth residensial. Lihat [Periksa dua hal sebelum Anda menerapkan](guides/index.md).
 
@@ -328,15 +328,16 @@ Periksa ruang kosong pada sistem file yang menyimpan direktori yang berlaku.
 
 ## Layanan yang didukung { #supported-services }
 
-CashPilot mendukung **<!-- n:live -->56<!-- /n --> layanan** yang aktif atau dalam beta, dalam lima kategori:
+CashPilot mendukung **<!-- n:live -->60<!-- /n --> layanan** yang aktif atau dalam beta, dalam enam kategori:
 
 - **Berbagi bandwidth** (<!-- n:bandwidth -->19<!-- /n -->): bagikan bandwidth internet Anda untuk penghasilan pasif
-- **DePIN** (<!-- n:depin -->15<!-- /n -->): jaringan infrastruktur fisik terdesentralisasi
+- **DePIN** (<!-- n:depin -->16<!-- /n -->): jaringan infrastruktur fisik terdesentralisasi
 - **Komputasi GPU** (<!-- n:compute -->7<!-- /n -->): sewakan GPU Anda untuk beban kerja AI dan komputasi
-- **Penyimpanan** (<!-- n:storage -->2<!-- /n -->): bagikan ruang disk di jaringan penyimpanan terdesentralisasi
-- **Penambangan** (<!-- n:mining -->13<!-- /n -->): terapkan penambang atau lacak pool berdasarkan alamat pembayaran ([Penambangan](mining.md))
+- **Penyimpanan** (<!-- n:storage -->3<!-- /n -->): bagikan ruang disk di jaringan penyimpanan terdesentralisasi
+- **Penambangan** (<!-- n:mining -->14<!-- /n -->): terapkan penambang atau lacak pool berdasarkan alamat pembayaran ([Penambangan](mining.md))
+- **Sensor**: alirkan data koreksi GNSS dari [stasiun onocoy](guides/onocoy.md)
 
-Dari jumlah itu, **<!-- n:docker -->27<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog melacak <!-- n:tracked -->29<!-- /n --> sisanya (<!-- n:extension -->18<!-- /n --> aplikasi browser atau desktop, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilot membaca saldonya jika kolektor untuknya tersedia.
+Dari jumlah itu, **<!-- n:docker -->30<!-- /n -->** dapat diterapkan dan dikelola otomatis melalui Docker. Katalog melacak <!-- n:tracked -->30<!-- /n --> sisanya (<!-- n:extension -->19<!-- /n --> ekstensi browser, aplikasi, atau node yang dikelola sendiri, <!-- n:gpu -->7<!-- /n --> node GPU, <!-- n:mining_pools -->4<!-- /n --> pool penambangan). CashPilot membaca saldonya jika kolektor untuknya tersedia.
 
 Jelajahi katalog lengkap di bagian [Panduan layanan](guides/index.md).
 
