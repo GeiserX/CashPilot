@@ -1007,7 +1007,7 @@ def _proxied_reportable(worker: dict[str, Any] | None) -> list[dict[str, Any]] |
     if not isinstance(features, list) or "proxy_tunnel" not in features:
         return None
     entries = info.get("proxied")
-    if not isinstance(entries, list):
+    if not isinstance(entries, list) or info.get("proxied_listed") is False:
         return None
     return [e for e in entries if isinstance(e, dict)]
 

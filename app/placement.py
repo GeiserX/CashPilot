@@ -71,6 +71,7 @@ def heartbeat_partial(info: dict[str, Any]) -> bool:
     containers, its proxied copies, or which of those are routed services."""
     return (
         info.get("containers_listed") is False
+        or info.get("proxied_listed") is False
         or ("proxied" in info and info["proxied"] is None)
         or info.get("routes_read") is False
     )
@@ -252,6 +253,10 @@ def missing_deployments(
     Legacy deployments without a recorded worker need proof from every possible
     Docker host. This check never updates alert timers.
     """
+    complete, _, _ = fleet_inventory(workers)
+    if not complete:
+        return set()
+
     docker_workers: set[Any] = set()
     inventory_times: dict[Any, datetime] = {}
     present = {row["slug"] for row in reported(workers) if row["status"] != "missing"}
@@ -263,9 +268,11 @@ def missing_deployments(
         wid = worker["id"]
         docker_workers.add(wid)
         if isinstance(copies := info.get("proxied"), list):
-            # A renamed earner can still exist while a route is changing.
-            # The route flag controls display, but is unnecessary to prove presence.
-            present.update(e["slug"] for e in copies if isinstance(e, dict) and e.get("slug") and e.get("container_id"))
+            # The worker reports aside and staged earners under their usual
+            # name. Hold the verdict while such a copy is moving.
+            present.update(
+                e["slug"] for e in copies if isinstance(e, dict) and e.get("slug") and e.get("moving") is True
+            )
         if worker.get("status") != "online":
             continue
         seen = _sqlite_time(worker.get("last_heartbeat"))
@@ -275,9 +282,10 @@ def missing_deployments(
             or info.get("docker_available") is not True
             or info.get("containers_listed") is not True
             or not isinstance(copies, list)
+            or info.get("proxied_listed") is not True
             or info.get("routes_read") is not True
         ):
-            return set()
+            continue
         inventory_times[wid] = seen
 
     if not inventory_times:

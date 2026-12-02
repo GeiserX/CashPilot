@@ -21,6 +21,12 @@ from app import main, placement
 NOW = datetime(2026, 12, 2, 12, 0, tzinfo=UTC)
 OLD = "2026-11-01 00:00:00"
 FRESH = (NOW - timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
+PARTIAL_INVENTORIES = (
+    {"containers_listed": False},
+    {"proxied": None},
+    {"proxied_listed": False},
+    {"routes_read": False},
+)
 
 
 def _worker(
@@ -37,6 +43,7 @@ def _worker(
         "docker_available": docker_available,
         "containers_listed": True,
         "proxied": [],
+        "proxied_listed": True,
         "routes_read": True,
     }
     if extra_info:
@@ -109,7 +116,7 @@ class TestFleetInventory:
         assert partial == []
 
     def test_partial_proxy_or_route_inventory_makes_inventory_incomplete(self):
-        for extra in ({"containers_listed": False}, {"proxied": None}, {"routes_read": False}):
+        for extra in PARTIAL_INVENTORIES:
             complete, blind, partial = placement.fleet_inventory(
                 [_worker(1, "alpha"), _worker(2, "bravo", extra_info=extra)]
             )
@@ -173,7 +180,7 @@ class TestDashboardMissingRows:
         deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
         specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
 
-        for extra in ({"containers_listed": False}, {"proxied": None}, {"routes_read": False}):
+        for extra in PARTIAL_INVENTORIES:
             workers = [_worker(1, "alpha", [], extra_info=extra)]
             assert _call_deployed(workers, deployments, specs) == [], extra
 
@@ -194,7 +201,7 @@ class TestDashboardMissingRows:
 
         assert _call_deployed(workers, deployments, specs) == []
 
-    @pytest.mark.parametrize("field", ["containers_listed", "proxied", "routes_read"])
+    @pytest.mark.parametrize("field", ["containers_listed", "proxied", "proxied_listed", "routes_read"])
     def test_older_heartbeat_cannot_prove_absence(self, field):
         worker = _worker(1, "alpha", [{"slug": "earnapp", "name": "cashpilot-earnapp"}])
         info = json.loads(worker["system_info"])
@@ -204,6 +211,14 @@ class TestDashboardMissingRows:
         specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
 
         assert {row["slug"] for row in _call_deployed([worker], deployments, specs)} == {"earnapp"}
+
+    def test_unrelated_older_worker_does_not_override_the_recorded_workers_inventory(self):
+        worker = _worker(2, "bravo", extra_info={"containers_listed": None})
+        deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
+        specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
+
+        rows = _call_deployed([_worker(1, "alpha"), worker], deployments, specs)
+        assert [(row["slug"], row["container_status"]) for row in rows] == [("honeygain", "missing")]
 
     def test_stale_inventory_is_unknown_before_the_offline_sweep(self):
         worker = _worker(1, "alpha", last_heartbeat="2026-12-02 11:56:59")
@@ -242,9 +257,25 @@ class TestDashboardMissingRows:
             "name": f"cashpilot-honeygain-p3{suffix}",
             "status": "exited",
             "container_id": "earner-id",
+            "moving": True,
         }
         worker = _worker(1, "alpha", extra_info={"proxied": [copy]})
         deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
         specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
 
         assert _call_deployed([worker], deployments, specs) == []
+
+    def test_a_separate_proxied_copy_does_not_hide_a_missing_direct_deployment(self):
+        copy = {
+            "slug": "honeygain",
+            "proxy_id": 3,
+            "name": "cashpilot-honeygain-p3",
+            "status": "running",
+            "container_id": "earner-id",
+        }
+        worker = _worker(1, "alpha", extra_info={"proxied": [copy]})
+        deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
+        specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
+
+        rows = _call_deployed([worker], deployments, specs)
+        assert [(row["slug"], row["container_status"]) for row in rows] == [("honeygain", "missing")]

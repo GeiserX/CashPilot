@@ -1124,7 +1124,8 @@ class TestTheHeartbeat:
         assert "routed" not in entries[0]
 
     @pytest.mark.parametrize("readable", [False, True], ids=["unreadable", "readable-control"])
-    def test_the_worker_says_whether_it_read_its_routes(self, marker, readable):
+    @pytest.mark.parametrize("complete", [False, True], ids=["partial-inventory", "complete-inventory"])
+    def test_the_worker_reports_inventory_completeness_alongside_proxy_entries(self, marker, readable, complete):
         if readable:
             route_gate.mark("honeygain", 3)
         else:
@@ -1140,12 +1141,17 @@ class TestTheHeartbeat:
             patch.object(worker_api.orchestrator, "get_status", return_value=[]),
             patch.object(worker_api.orchestrator, "status_listed", return_value=True),
             patch.object(worker_api.orchestrator, "docker_available", return_value=True),
-            patch.object(worker_api.proxy_tunnel, "status", return_value=[{"slug": "honeygain", "proxy_id": 3}]),
+            patch.object(
+                worker_api.proxy_tunnel,
+                "status_with_inventory",
+                return_value=([{"slug": "honeygain", "proxy_id": 3}], complete),
+            ),
             patch.object(worker_api, "_detect_egress_ip", AsyncMock(return_value=None)),
             patch.object(worker_api.httpx, "AsyncClient", return_value=client),
         ):
             asyncio.run(worker_api._send_heartbeat())
         info = client.post.await_args.kwargs["json"]["system_info"]
+        assert info["proxied_listed"] is complete
         assert info["routes_read"] is readable
         assert info["proxied"][0].get("routed") is (True if readable else None)
 
