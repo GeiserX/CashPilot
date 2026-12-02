@@ -7343,6 +7343,10 @@
     "text": "Docker n'a pas accepté les fichiers de paramètres",
     "source": "6d020b815ee8"
   },
+  "err.proxy_tunnel.downgrade_running": {
+    "text": "{name} n'a pas été modifié : ce worker est en cours de mise à jour vers une version plus ancienne qui ne peut pas terminer un déplacement de copie ni un changement de tunnel, donc aucun ne commence avant la fin de la mise à jour. Réessayez ensuite.",
+    "source": "45fead436049"
+  },
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "Des identifiants Docker complets étaient attendus pour toutes les copies dans l'approbation de démarrage.",
     "source": "c4f6013376bb"

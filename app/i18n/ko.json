@@ -7343,6 +7343,10 @@
     "text": "Docker가 설정 파일을 받아들이지 않았습니다",
     "source": "6d020b815ee8"
   },
+  "err.proxy_tunnel.downgrade_running": {
+    "text": "{name}이(가) 변경되지 않음: 이 워커는 사본 이동이나 터널 변경을 마칠 수 없는 이전 버전으로 업데이트 중이므로, 업데이트가 끝날 때까지 어느 것도 시작하지 않습니다. 그때 다시 시도하세요.",
+    "source": "45fead436049"
+  },
   "err.proxy_tunnel.expected_full_docker_ids_all": {
     "text": "시작 승인에는 모든 사본의 전체 Docker ID가 필요합니다.",
     "source": "c4f6013376bb"

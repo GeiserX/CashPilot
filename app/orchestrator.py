@@ -6247,29 +6247,34 @@ def _check_proxy_binds(working_dir: str, extra_paths: list[str]) -> None:
 LAST_RELEASE_WITHOUT_CHANGE_RECORDS = "3.4.0"
 
 
-def _refuse_downgrade_mid_change(cfg: dict[str, Any], service: str) -> None:
+def _hold_changes_for_downgrade(cfg: dict[str, Any], service: str) -> bool:
     """Refuse an update to a worker that cannot finish a recorded copy move or tunnel promotion.
 
     Such a worker reads the records as something else: it refuses the move, or
     deletes the staged tunnel of a promotion without giving the final name back.
     A tag that is not a release (``latest``, a digest) is never older than this
     worker's records, so only a release at or below the last one without them
-    is refused, and only while a record exists."""
+    is refused, and only while a record exists. Whether the update is such a
+    downgrade: then no new move or promotion starts until its updater is gone
+    (proxy_tunnel.hold_changes_for_downgrade), and the caller names that updater
+    (proxy_tunnel.downgrade_started)."""
     image = str(((cfg.get("services") or {}).get(service) or {}).get("image") or "")
     target = _split_image(image)[1]
     if version.release_tuple(target) is None or version.is_newer(target, LAST_RELEASE_WITHOUT_CHANGE_RECORDS):
-        return
+        return False
     from app import proxy_tunnel  # here: proxy_tunnel imports this module
 
     try:
-        pending = proxy_tunnel.half_done_changes()
+        pending = proxy_tunnel.hold_changes_for_downgrade()
     except OSError:
         # Unread is not none: the records may hold one.
         pending = [os.path.basename(proxy_tunnel.MOVE_MARKER), os.path.basename(proxy_tunnel.PROMOTION_MARKER)]
     if pending:
+        proxy_tunnel.downgrade_started(None)
         raise SelfUpdateUnavailable(
             t("err.orchestrator.not_downgrading_mid_change", image=image, names=", ".join(pending))
         )
+    return True
 
 
 def spawn_self_update() -> dict[str, Any]:
@@ -6377,8 +6382,6 @@ def spawn_self_update() -> dict[str, Any]:
 
     _ensure_updater_image(client)
     cfg = _resolve_compose_config(client, working_dir, environment, services, {**project_mount, **env_mounts})
-    if my_service:
-        _refuse_downgrade_mid_change(cfg, my_service)
     if proxied():
         refused = _proxy_compose_refusals(cfg, services)
         if refused:
@@ -6415,6 +6418,7 @@ def spawn_self_update() -> dict[str, Any]:
     else:
         docker_mount = {"/var/run/docker.sock": {"bind": "/var/run/docker.sock", "mode": "rw"}}
         helper_env = environment
+    downgrade = bool(my_service) and _hold_changes_for_downgrade(cfg, my_service)
     try:
         updater = client.containers.run(
             UPDATER_IMAGE,
@@ -6443,6 +6447,10 @@ def spawn_self_update() -> dict[str, Any]:
         if refusal:
             raise SelfUpdateUnavailable(t("err.orchestrator.not_updating_2", refusal=refusal)) from exc
         raise RuntimeError(t("err.orchestrator.docker_refused_start_update_helper")) from exc
+    if downgrade:
+        from app import proxy_tunnel  # here: proxy_tunnel imports this module
+
+        proxy_tunnel.downgrade_started(updater.id)
 
     logger.info(
         "Self-update started: helper %s updating %s in %s",

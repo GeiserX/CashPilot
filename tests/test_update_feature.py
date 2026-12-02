@@ -493,6 +493,7 @@ class TestNoDowngradeMidChange:
             if records:
                 path.write_text("".join(f"{r}\n" for r in records), encoding="utf-8")
             monkeypatch.setattr(proxy_tunnel, attr, str(path))
+        monkeypatch.setattr(proxy_tunnel, "_downgrade", None)  # a hold never outlives its test
 
     @staticmethod
     def _client(image):
@@ -536,6 +537,84 @@ class TestNoDowngradeMidChange:
         ):
             orchestrator.spawn_self_update()
         assert not _updater_started(client)
+
+    @staticmethod
+    def _new_records(client):
+        """A copy move and a tunnel promotion starting now: whether each could record itself."""
+        from app import proxy_tunnel
+
+        started = []
+        with patch.object(orchestrator, "_get_client", return_value=client):
+            for path, name in ((proxy_tunnel.MOVE_MARKER, "cashpilot-m1-p3"), (proxy_tunnel.PROMOTION_MARKER, "t-p3")):
+                try:
+                    proxy_tunnel._record_pair(path, name, "a" * 64, "b" * 64)
+                except proxy_tunnel.ProxyTunnelError as exc:
+                    assert "older version" in str(exc)
+                    started.append(False)
+                else:
+                    started.append(True)
+        return started
+
+    def test_no_move_or_promotion_starts_while_the_downgrade_runs(self, tmp_path, monkeypatch):
+        # Between the read and the worker's replacement, a Start or deploy could
+        # record a new one the older worker then cannot finish.
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        with patch.object(orchestrator, "_get_client", return_value=client):
+            orchestrator.spawn_self_update()
+        assert _updater_started(client)
+        assert self._new_records(client) == [False, False]  # the updater still runs
+        assert proxy_tunnel.half_done_changes() == []
+
+    def test_the_hold_ends_once_the_updater_is_gone(self, tmp_path, monkeypatch):
+        from docker.errors import NotFound
+
+        self._records(tmp_path, monkeypatch)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        with patch.object(orchestrator, "_get_client", return_value=client):
+            orchestrator.spawn_self_update()
+        gone = MagicMock()
+        gone.containers.get.side_effect = NotFound("removed itself")
+        assert self._new_records(gone) == [True, True]
+
+    def test_a_hold_whose_updater_never_started_lapses(self, tmp_path, monkeypatch):
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        preflight = client.containers.run.side_effect
+
+        def run(image, *args, **kwargs):
+            if kwargs.get("name") == orchestrator.UPDATER_NAME:
+                raise RuntimeError("the updater never started")
+            return preflight(image, *args, **kwargs)
+
+        client.containers.run.side_effect = run
+        with patch.object(orchestrator, "_get_client", return_value=client), pytest.raises(RuntimeError):
+            orchestrator.spawn_self_update()
+        assert self._new_records(client) == [False, False]  # held, for a while
+        monkeypatch.setattr(proxy_tunnel, "DOWNGRADE_START_SECONDS", 0)
+        assert self._new_records(client) == [True, True]
+
+    @pytest.mark.parametrize("image", ["drumsergio/cashpilot-worker:3.5.0", "drumsergio/cashpilot-worker:latest"])
+    def test_control_an_update_that_can_finish_them_holds_nothing(self, tmp_path, monkeypatch, image):
+        self._records(tmp_path, monkeypatch)
+        client = self._client(image)
+        with patch.object(orchestrator, "_get_client", return_value=client):
+            orchestrator.spawn_self_update()
+        assert self._new_records(client) == [True, True]
+
+    def test_control_a_refused_downgrade_holds_nothing(self, tmp_path, monkeypatch):
+        self._records(tmp_path, monkeypatch, moves=[self.MOVE])
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        with (
+            patch.object(orchestrator, "_get_client", return_value=client),
+            pytest.raises(orchestrator.SelfUpdateUnavailable),
+        ):
+            orchestrator.spawn_self_update()
+        assert self._new_records(client) == [True, True]
 
     @pytest.mark.parametrize(
         ("image", "recorded"),

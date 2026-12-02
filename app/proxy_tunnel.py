@@ -196,6 +196,53 @@ def half_done_changes() -> list[str]:
     return sorted({record.split("@", 1)[0] for path in (MOVE_MARKER, PROMOTION_MARKER) for record in _read_names(path)})
 
 
+#: An update to a worker that cannot read those records: no copy move or tunnel
+#: promotion starts while it runs. (updater container ID, or "" before it starts;
+#: monotonic time it was set), or None.
+_downgrade: tuple[str, float] | None = None
+#: How long a hold whose updater never started stands (a refused or failed start).
+DOWNGRADE_START_SECONDS = 120
+
+
+def hold_changes_for_downgrade() -> list[str]:
+    """Stop new copy moves and tunnel promotions, and return the ones already half done.
+
+    Under the lock every record is written with (_record_pair), so none starts
+    between this read and the hold. Raises OSError when a record cannot be read;
+    the caller releases the hold when it refuses the update."""
+    global _downgrade
+    with _held_lock:
+        _downgrade = ("", time.monotonic())
+        return half_done_changes()
+
+
+def downgrade_started(updater_id: str | None) -> None:
+    """The updater the hold waits for, or None to release it (the update was refused)."""
+    global _downgrade
+    with _held_lock:
+        _downgrade = (updater_id, time.monotonic()) if updater_id else None
+
+
+def _downgrade_running() -> bool:
+    """Whether an update to a worker that cannot read the change records still runs. The caller holds _held_lock."""
+    global _downgrade
+    if _downgrade is None:
+        return False
+    updater_id, since = _downgrade
+    if not updater_id:
+        running = time.monotonic() - since < DOWNGRADE_START_SECONDS
+    else:
+        try:
+            running = orchestrator._get_client().containers.get(updater_id).status in ("created", "running")
+        except NotFound:
+            running = False  # it removes itself when done (remove=True)
+        except Exception:  # noqa: BLE001 - unread is still running
+            return True
+    if not running:
+        _downgrade = None
+    return running
+
+
 def _write_names(path: str, names: set[str]) -> None:
     """Replace the marker at ``path`` with ``names``, on disk before it returns. Raises OSError."""
     tmp = f"{path}.tmp"
@@ -332,6 +379,9 @@ def _created_key(name: str, previous: str, container_id: str) -> str:
 
 def _record_pair(path: str, name: str, previous: str, container_id: str, *, phase: str = "") -> None:
     with _held_lock:
+        if path in (MOVE_MARKER, PROMOTION_MARKER) and _downgrade_running():
+            # Its first record: nothing of the move or promotion was changed yet.
+            raise ProxyTunnelError(t("err.proxy_tunnel.downgrade_running", name=name))
         try:
             records = _read_names(path)
             records = {line for line in records if not line.startswith(f"{name}@")}
