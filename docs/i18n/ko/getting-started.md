@@ -38,10 +38,7 @@ source_hash: eccfb62e8813
 
 ### 1. compose 파일을 받아 실행하기 { #1-fetch-the-compose-file-and-launch }
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/GeiserX/CashPilot/main/docker-compose.yml
-docker compose up -d
-```
+Bash에서 [파일을 검증하는 Docker 설치 명령](https://github.com/GeiserX/CashPilot#quick-start)을 실행하세요. 이 명령은 `cashpilot` 폴더를 만들고 앱을 시작합니다. 이후 Compose 명령은 이 폴더에서 실행하세요.
 
 이 명령은 장기 실행 컨테이너 세 개를 시작합니다. 그 전에 일회성
 `cashpilot-migrate`가 `up`할 때마다 실행되고 코드 0으로 종료되므로,

@@ -39,10 +39,7 @@ source_hash: eccfb62e8813
 
 ### 1. Tải file compose và khởi chạy { #1-fetch-the-compose-file-and-launch }
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/GeiserX/CashPilot/main/docker-compose.yml
-docker compose up -d
-```
+Chạy [lệnh cài đặt Docker có xác minh tệp](https://github.com/GeiserX/CashPilot#quick-start) trong Bash. Lệnh tạo thư mục `cashpilot` và khởi động ứng dụng. Chạy các lệnh Compose sau đó từ thư mục này.
 
 Lệnh này khởi động ba container chạy lâu dài. Trước chúng, container chạy một lần
 `cashpilot-migrate` chạy và thoát với mã 0 ở mỗi lần `up`, nên

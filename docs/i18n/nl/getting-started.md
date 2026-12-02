@@ -39,10 +39,7 @@ source_hash: eccfb62e8813
 
 ### 1. Haal het compose-bestand op en start { #1-fetch-the-compose-file-and-launch }
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/GeiserX/CashPilot/main/docker-compose.yml
-docker compose up -d
-```
+Voer de [Docker-installatieopdracht met verificatie](https://github.com/GeiserX/CashPilot#quick-start) uit in Bash. De opdracht maakt de map `cashpilot` en start de app. Voer latere Compose-opdrachten vanuit die map uit.
 
 Dit start drie containers die blijven draaien. Daarvoor draait een eenmalige
 `cashpilot-migrate`, die bij elke `up` stopt met code 0, dus
