@@ -2572,7 +2572,7 @@ def _same_run(tunnel: Any, run: str) -> bool:
         return False
 
 
-def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = False) -> bool:
+def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = False, client: Any = None) -> bool:
     """Start (or restart) ``earner`` in ``tunnel``'s current run, only when that run is ready. Returns whether it did.
 
     Every earner start goes through here under the proxy's lock. This
@@ -2585,16 +2585,27 @@ def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = 
     one, which the worker cannot take away, so nothing is started in it: a
     shared one is replaced first (_replace_restarting) and a legacy pair moves
     into the shared tunnel (_migrate_proxy), and the earner starts there. The
-    run is still read again after every start (a person may start a tunnel by
-    hand), and when it changed, or that read fails, the earner is stopped
-    again, and the heartbeat starts it once the run it is in is ready.
+    run and isolated gate are still read again after every start (a person may
+    start a tunnel by hand, or a gate may exit while the start is awaited), and
+    when either fails, the earner is stopped again, and the heartbeat starts it
+    once the run it is in is ready.
     """
     timeout = orchestrator._get_stop_timeout(slug)
+
+    def gate_up() -> bool:
+        if not is_isolated(tunnel):
+            return True
+        try:
+            resolved = client if client is not None else orchestrator._get_client()
+        except Exception:  # noqa: BLE001 - an unreadable gate is unproven
+            return False
+        return _gate_serves(resolved, tunnel)
+
     run = _ready_run(tunnel)
     if _replaced_before_use(tunnel):
         logger.warning("The tunnel of %s is one %s; not starting it", earner.name, _why_replaced(tunnel))
         return False
-    if run is None:
+    if run is None or not gate_up():
         logger.warning("The tunnel of %s is not ready; not starting it", earner.name)
         return False
     same = False
@@ -2614,10 +2625,11 @@ def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = 
                 raise
             orchestrator._await_start(None, str(earner.name), earner, began, exc)
     finally:
-        same = _same_run(tunnel, run)
+        same = _same_run(tunnel, run) and gate_up()
         if not same:
             logger.warning(
-                "The tunnel of %s restarted while it started, or could not be read; stopping it", earner.name
+                "The tunnel of %s restarted while it started, or its gate stopped, or could not be read; stopping it",
+                earner.name,
             )
             earner.stop(timeout=timeout)
     return same
@@ -2986,7 +2998,7 @@ def _deploy(
         _record_created(name, previous_id, container_id)
 
     def start_created(container: Any) -> None:
-        _started_or_raise(container, tunnel, slug)
+        _started_or_raise(container, tunnel, slug, client=client)
 
     def retire_replaced(original: Any, replacement: Any) -> None:
         try:
@@ -3812,9 +3824,9 @@ def _stop_if_unwanted(client: Any, tunnel: Any) -> None:
             _stop_gate(client, tunnel)
 
 
-def _started_or_raise(earner: Any, tunnel: Any, slug: str, *, restart: bool = False) -> None:
+def _started_or_raise(earner: Any, tunnel: Any, slug: str, *, restart: bool = False, client: Any = None) -> None:
     """_start_in_ready_run for a start the owner asked for: one it did not do is an error, never a success."""
-    if not _start_in_ready_run(earner, tunnel, slug, restart=restart):
+    if not _start_in_ready_run(earner, tunnel, slug, restart=restart, client=client):
         raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=earner.name))
 
 
