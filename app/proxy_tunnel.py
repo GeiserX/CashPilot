@@ -206,15 +206,40 @@ _downgrade: tuple[float, bool] | None = None
 DOWNGRADE_START_SECONDS = 120
 
 
+def _unfinished_replacements() -> list[str]:
+    """Shared tunnels a replacement left with copies under a name before 3.4.0
+    did not use: its backup name (promoted, copies not all moved yet) or its
+    staged one. No record says so, and the heartbeat of this worker finishes
+    them (_replace_restarting_tunnels); a worker from 3.4.0 or older does not.
+    Docker not answering is not "none": then every shared tunnel is named."""
+    try:
+        client = orchestrator._get_client()
+        found = client.containers.list(all=True, filters={"label": [f"{LABEL_MANAGED}=true"]})
+        names = set()
+        for tunnel in found:
+            pid = _labels(tunnel).get(LABEL_PROXY, "")
+            if not pid.isdigit() or not _is_shared(tunnel, int(pid)):
+                continue
+            final = shared_tunnel_name(int(pid), _own_key(tunnel))
+            name = str(tunnel.name)
+            if name in (_replacement_backup_name(final, tunnel), final + STAGED_SUFFIX) and _members(client, tunnel):
+                names.add(final)
+        return sorted(names)
+    except Exception as exc:  # noqa: BLE001 - unread is not "none"
+        logger.warning("Could not list the shared tunnels: %s", type(exc).__name__)
+        return [f"{TUNNEL_PREFIX}p*"]
+
+
 def hold_changes_for_downgrade() -> list[str]:
     """Stop new copy moves and tunnel promotions, unless one is half done: then name them, and hold nothing.
 
-    Half done is a recorded one, or any change running now on a proxy: it holds
-    the proxy's lock, and may be between two records (a tunnel promoted, its
-    copies not moved yet). So the hold is set only while no change runs, and a
-    change that starts after it is refused at its first record, before it
-    moved anything (_record_pair). Raises OSError when a record cannot be read,
-    and holds nothing then either."""
+    Half done is a recorded one, any change running now on a proxy (it holds
+    the proxy's lock, and may be between two records: a tunnel promoted, its
+    copies not moved yet), or one such a change left unfinished
+    (_unfinished_replacements). So the hold is set only while no change runs,
+    and a change that starts after it is refused at its first record, before
+    it moved anything (_record_pair). Raises OSError when a record cannot be
+    read, and holds nothing then either."""
     global _downgrade
     taken: list[threading.Lock] = []
     # The guard too: a proxy's first change cannot make its lock meanwhile.
@@ -228,6 +253,10 @@ def hold_changes_for_downgrade() -> list[str]:
                     busy.append(shared_tunnel_name(pid))
             if busy:
                 return busy
+            # Under every proxy's lock: no change can leave one meanwhile.
+            unfinished = _unfinished_replacements()
+            if unfinished:
+                return unfinished
             with _held_lock:
                 pending = half_done_changes()
                 if not pending:
