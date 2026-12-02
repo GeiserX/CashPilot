@@ -305,6 +305,10 @@ class TestTheReceiverSettingMatchesItsMapping:
             ([], {"SERIAL_DEVICE": "/dev/ttyACM0"}),
             # A device mapped with no setting.
             (["/dev/ttyACM0:/dev/ttyACM0:rw"], {}),
+            # Leading or trailing whitespace would stay in the container env.
+            (["/dev/ttyACM0:/dev/ttyACM0:rw"], {"SERIAL_DEVICE": " /dev/ttyACM0"}),
+            (["/dev/ttyACM0:/dev/ttyACM0:rw"], {"SERIAL_DEVICE": "/dev/ttyACM0 "}),
+            ([], {"SERIAL_DEVICE": "   "}),
         ],
     )
     def test_a_mismatch_is_refused_by_the_worker_api_and_the_orchestrator(self, devices, env):

@@ -1423,11 +1423,12 @@ def serial_receiver_mismatch(env: dict[str, str] | None, devices: list[str] | No
     none would deploy a service that cannot read its receiver. Returns None
     when they agree, else the mapped devices and the setting, for the refusal.
     """
-    chosen = str((env or {}).get("SERIAL_DEVICE") or "").strip()
+    raw = str((env or {}).get("SERIAL_DEVICE") or "")
+    chosen = raw.strip()
     mapped = [h for d in devices or [] if _SERIAL_DEVICE_RE.fullmatch(h := str(d).split(":")[0])]
-    if mapped == ([chosen] if chosen else []):
+    if raw == chosen and mapped == ([chosen] if chosen else []):
         return None
-    return f"{', '.join(mapped) or '-'} (SERIAL_DEVICE={chosen or '-'})"
+    return f"{', '.join(mapped) or '-'} (SERIAL_DEVICE={raw or '-'})"
 
 
 def _validate_runtime_devices(
