@@ -1808,26 +1808,26 @@ noderr.cashout.notes:
   text: "As recompensas se acumulam na carteira do próprio nó e são resgatadas pelo app ou pelo dApp. Durante o beta, elas são tokens da testnet Base Sepolia, sem valor de mercado."
   source: "f7a6be9551ae"
 noderr.description:
-  text: "O Noderr Micronodes é o nível de entrada gratuito do Noderr Protocol, um projeto DeFi na Base L2. Um micronode é um pequeno agente em um celular Android sobrando, um PC Windows, um Mac ou um navegador Chromium. No Android, ele compartilha a conexão móvel do celular: outro tráfego do Noderr sai pelo IP da operadora do celular, então é preciso um chip (SIM) com dados móveis. Em um PC ou no navegador, ele executa tarefas de automação para o protocolo com a capacidade de computação que sobra. As recompensas foram pensadas para ser pagas em NODR, de acordo com uma pontuação on-chain de tempo online e confiabilidade, mas a rede está na testnet Base Sepolia durante o beta: as recompensas dos nós não têm fundos e nenhuma foi paga até agora.\n"
-  source: "47989c8074a3"
+  text: "O Noderr Micronodes é o nível de entrada do Noderr Protocol na Base. Transforme um celular Android sobrando, seu PC Windows, Mac ou computador Linux, ou seu navegador em um micronode. Um micronode pode compartilhar parte da sua conexão de internet com a rede e ganhar NODR. O compartilhamento fica desativado até você ativá-lo. Os sites que outras pessoas visitam por meio dele veem seu endereço IP.\n"
+  source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
   text: "Um nó por dispositivo, cada um com o seu próprio Utility NFT soulbound; rodar vários dispositivos é permitido e incentivado. Nenhum limite por IP é publicado. Não há conta no sentido habitual: a identidade é uma carteira que o app gera na primeira execução."
   source: "a5eb4c84d09b"
 noderr.disclosure.data_collected:
-  text: "O endereço da carteira do nó e os números de tempo online e de tarefas concluídas vão para a blockchain como uma pontuação de reputação (o TrustFingerprint). O provedor diz que as tarefas são anonimizadas, rodam em sandbox e que as chaves da carteira nunca saem do dispositivo. Nada mais específico é publicado."
-  source: "1e3b0b7fb15d"
+  text: "O provedor afirma: \"As chaves da sua carteira permanecem no seu dispositivo e nunca são enviadas à rede.\" O endereço da carteira do nó e seu TrustFingerprint, formado pelo tempo online, taxa de sucesso e stake, são públicos on-chain."
+  source: "6b2b9f4ae7a6"
 noderr.disclosure.isp_risk:
   text: "No Android, a conexão compartilhada é um plano móvel de operadora: a própria documentação do provedor avisa que o compartilhamento pode não ser permitido pelas políticas de uso aceitável de algumas operadoras, e o tráfego compartilhado consome a franquia do plano. Para os clientes de desktop e navegador, o provedor não diz nada sobre os termos dos provedores de internet."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "Depende do dispositivo. Um celular Android vende a sua conexão móvel: outro tráfego do Noderr sai pelo endereço IP da operadora do celular e consome a franquia do plano de dados. Um PC Windows, um Mac ou um navegador vende capacidade de computação ociosa para o que o provedor chama de tarefas de automação de redes sociais e de conteúdo."
-  source: "52166304a81f"
+  text: "Parte da conexão de internet do dispositivo. Com o compartilhamento ativado, o tráfego web de outras pessoas passa pelo nó e os sites que elas visitam veem seu endereço IP. No Android, isso consome o plano de dados. Um celular Android configurado como nó completo também executa as tarefas de automação do provedor, que precisam de Acessibilidade e depuração sem fio."
+  source: "06518012fab0"
 noderr.disclosure.third_party_traffic:
-  text: "Sim. No Android, outro tráfego do Noderr sai pelo endereço IP móvel do seu celular; o app pede um consentimento registrado antes de começar, e você pode parar de compartilhar na mesma tela. Para os clientes Windows, Mac e navegador, o provedor descreve tarefas de automação e não diz se elas transportam tráfego de outras pessoas."
-  source: "3b72c625497c"
+  text: "Sim, quando o compartilhamento está ativado. O tráfego web de outras pessoas passa pelo nó e os sites que elas visitam veem seu endereço IP. No Android, o app pede consentimento primeiro, e o tráfego compartilhado consome a franquia de dados."
+  source: "62c324afa377"
 noderr.earnings.notes:
-  text: "Beta em testnet: as recompensas dos nós não têm fundos e nenhuma foi paga até agora. O APY de 5-10% no site é uma meta de projeto. Reavaliar quando a rede sair da Base Sepolia."
-  source: "83c78063f5b8"
+  text: "Até 0.1 NODR por cada hora em que seu nó estiver online e compartilhando por pelo menos 45 minutos, se a carteira dele tiver o Utility NFT. Até 2.4 NODR por dia por carteira. As recompensas são pagas em lotes, e uma carteira nova espera 7 dias pelo primeiro pagamento. Um lote pode ter valor menor se seu orçamento for atingido."
+  source: "ca8b99f6f51a"
 noderr.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
@@ -1835,14 +1835,14 @@ noderr.payout.notes:
   text: "O app cria a carteira do nó na primeira execução e emite para ela um Utility NFT soulbound gratuito. Faça backup da carteira pelo app: perder o dispositivo significa perder a identidade do nó. As recompensas ficam na Base Sepolia (testnet) durante o beta."
   source: "f12d6a765740"
 noderr.rating.cons.0.text:
-  text: "As recompensas dos nós são tokens de testnet sem fundos e sem valor de mercado, e nenhuma foi paga; o APY de 5 a 10% no site é uma meta de projeto."
-  source: "88ac818edde1"
+  text: "As recompensas são NODR de testnet sem valor de mercado. O limite publicado é de 0.1 NODR por hora e 2.4 NODR por dia por carteira, pagos em lotes."
+  source: "2a77b9773f4f"
 noderr.rating.cons.1.text:
-  text: "Para os clientes de desktop e navegador, o Noderr descreve tarefas de automação e não diz se elas transportam tráfego de outras pessoas."
-  source: "1baf89e17ec3"
+  text: "Com o compartilhamento ativado, o tráfego web de outras pessoas sai pelo seu endereço IP. O Noderr não informa quem envia esse tráfego nem como essas pessoas são verificadas."
+  source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "O provedor diz que as tarefas são anonimizadas e rodam em sandbox, mas não publica nada mais específico."
-  source: "27ee8e7619b9"
+  text: "O cliente é de código fechado. As chaves da carteira permanecem no dispositivo, mas o tempo online, a taxa de sucesso e o stake do nó são públicos on-chain."
+  source: "fa69d80efa6e"
 noderr.rating.cons.3.text:
   text: "Ainda é um beta em testnet na Base Sepolia."
   source: "72109abffaf2"
@@ -1853,11 +1853,11 @@ noderr.rating.pros.0.text:
   text: "Sem conta: o app gera uma carteira na primeira execução."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "O Android precisa de um chip (SIM) com dados móveis; os clientes para desktop e navegador não publicam nenhum requisito de IP."
-  source: "f822611224eb"
+  text: "O Android funciona com Wi-Fi ou dados móveis; os outros clientes não publicam nenhum requisito de IP."
+  source: "9b71c3db18b7"
 noderr.short_description:
-  text: "Micronode gratuito (compartilhamento de conexão no Android, Windows, Mac, navegador) - testnet, recompensas sem fundos até agora"
-  source: "0bce4476102f"
+  text: "Micronode Noderr: Android, Windows, Mac, Linux (incl. Raspberry Pi), extensão do Chrome"
+  source: "4af1f130546f"
 nodle.cashout.notes:
   text: "O NODL fica na carteira do próprio app, na ZKsync Era; confira no app ou em um explorador de blocos da ZKsync Era. A Nodle saiu da sua parachain na Polkadot, e a bridge de Polkadot para ZKsync foi fechada em 31 de dezembro de 2025, então os NODL que ainda estão do lado da Polkadot não podem mais ir para a ZKsync."
   source: "cd2b7f7914f7"

@@ -1808,26 +1808,26 @@ noderr.cashout.notes:
   text: "Beloningen worden opgebouwd in de eigen wallet van de node en worden geclaimd vanuit de app of de dApp. Tijdens de bèta zijn het Base Sepolia-testnettokens zonder marktwaarde."
   source: "f7a6be9551ae"
 noderr.description:
-  text: "Noderr Micronodes is het gratis instapniveau van het Noderr Protocol, een DeFi-project op Base L2. Een micronode is een kleine agent op een reserve-Android-telefoon, een Windows-pc, een Mac of een Chromium-browser. Op Android deelt hij de mobiele verbinding van de telefoon: ander Noderr-verkeer gaat naar buiten via het IP-adres van de provider van de telefoon, dus er is een simkaart met mobiele data nodig. Op een pc of in de browser voert hij met ongebruikte rekenkracht automatiseringstaken uit voor het protocol. Beloningen zijn bedoeld om in NODR te worden betaald, afhankelijk van een on-chain score voor uptime en betrouwbaarheid, maar tijdens de bèta draait het netwerk op het Base Sepolia-testnet: noderewards zijn niet gefinancierd en er is nog niets uitbetaald.\n"
-  source: "47989c8074a3"
+  text: "Noderr Micronodes is het instapniveau van het Noderr Protocol op Base. Maak van een reserve-Android-telefoon, je Windows-pc, Mac of Linux-computer, of je browser een micronode. Een micronode kan een deel van je internetverbinding met het netwerk delen en NODR verdienen. Delen staat uit tenzij je het inschakelt. Sites die anderen er via bezoeken, zien jouw IP-adres.\n"
+  source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
   text: "Eén node per apparaat, elk met een eigen soulbound Utility NFT; meerdere apparaten draaien is toegestaan en wordt aangemoedigd. Er is geen limiet per IP-adres gepubliceerd. Er is geen account in de gebruikelijke zin: de identiteit is een wallet die de app bij de eerste start aanmaakt."
   source: "a5eb4c84d09b"
 noderr.disclosure.data_collected:
-  text: "Het walletadres van de node en de cijfers over uptime en voltooide taken komen on-chain als reputatiescore (de TrustFingerprint). Volgens de aanbieder worden taken geanonimiseerd, in een sandbox uitgevoerd en verlaten walletsleutels het apparaat nooit. Meer specifieke informatie is niet gepubliceerd."
-  source: "1e3b0b7fb15d"
+  text: "De aanbieder zegt: \"Je walletsleutels blijven op je apparaat en worden nooit naar het netwerk gestuurd.\" Het walletadres van de node en zijn TrustFingerprint, samengesteld uit uptime, slagingspercentage en stake, zijn openbaar on-chain."
+  source: "6b2b9f4ae7a6"
 noderr.disclosure.isp_risk:
   text: "Op Android is de gedeelde verbinding een mobiel abonnement van een provider: de eigen documentatie van de aanbieder waarschuwt dat delen onder het beleid voor redelijk gebruik van sommige providers mogelijk niet is toegestaan, en gedeeld verkeer gaat van de bundel af. Voor de desktop- en browserclients zegt de aanbieder niets over de voorwaarden van internetproviders."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "Hangt af van het apparaat. Een Android-telefoon verkoopt zijn mobiele verbinding: ander Noderr-verkeer gaat naar buiten via het IP-adres van de provider van de telefoon en telt mee voor de databundel. Een Windows-pc, een Mac of een browser verkoopt ongebruikte rekenkracht voor wat de aanbieder automatiseringstaken voor sociale media en content noemt."
-  source: "52166304a81f"
+  text: "Een deel van de internetverbinding van het apparaat. Als delen is ingeschakeld, loopt webverkeer van andere mensen via de node en zien de sites die zij bezoeken het IP-adres ervan. Op Android gaat dit van de databundel af. Een Android-telefoon die als full node is ingesteld, voert ook automatiseringstaken van de aanbieder uit, waarvoor Toegankelijkheid en draadloze foutopsporing nodig zijn."
+  source: "06518012fab0"
 noderr.disclosure.third_party_traffic:
-  text: "Ja. Op Android gaat ander Noderr-verkeer naar buiten via het mobiele IP-adres van je telefoon; de app vraagt om vastgelegde toestemming voordat het begint, en je kunt het delen op hetzelfde scherm stoppen. Voor de Windows-, Mac- en browserclients beschrijft de aanbieder automatiseringstaken en zegt niet of die verkeer voor andere mensen doorgeven."
-  source: "3b72c625497c"
+  text: "Ja, als delen is ingeschakeld. Webverkeer van andere mensen loopt via de node en de sites die zij bezoeken zien jouw IP-adres. Op Android vraagt de app eerst om toestemming en gebruikt gedeeld verkeer de databundel."
+  source: "62c324afa377"
 noderr.earnings.notes:
-  text: "Testnet-bèta: noderewards zijn niet gefinancierd en er is nog niets uitbetaald. De APY van 5-10% op de site is een ontwerpdoel. Opnieuw bekijken wanneer het netwerk Base Sepolia verlaat."
-  source: "83c78063f5b8"
+  text: "Tot 0.1 NODR voor elk uur dat je node online is en minstens 45 minuten deelt, als zijn wallet de Utility NFT bezit. Tot 2.4 NODR per dag per wallet. Beloningen worden in batches uitbetaald en een nieuwe wallet wacht 7 dagen op de eerste uitbetaling. Een batch kan lager uitvallen als het budget ervan is bereikt."
+  source: "ca8b99f6f51a"
 noderr.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
@@ -1835,14 +1835,14 @@ noderr.payout.notes:
   text: "De app maakt de nodewallet aan bij de eerste start en mint er een gratis soulbound Utility NFT naartoe. Maak vanuit de app een back-up van de wallet: als je het apparaat kwijtraakt, raak je de identiteit van de node kwijt. Tijdens de bèta staan beloningen op Base Sepolia (testnet)."
   source: "f12d6a765740"
 noderr.rating.cons.0.text:
-  text: "Noderewards zijn niet-gefinancierde testnettokens zonder marktwaarde, en er is nog niets uitbetaald; de APY van 5 tot 10% op de site is een ontwerpdoel."
-  source: "88ac818edde1"
+  text: "Beloningen zijn testnet-NODR zonder marktwaarde. Het gepubliceerde maximum is 0.1 NODR per uur en 2.4 NODR per dag per wallet, uitbetaald in batches."
+  source: "2a77b9773f4f"
 noderr.rating.cons.1.text:
-  text: "Voor de desktop- en browserclients beschrijft Noderr automatiseringstaken en zegt het niet of die verkeer van andere mensen doorgeven."
-  source: "1baf89e17ec3"
+  text: "Als delen is ingeschakeld, verlaat webverkeer van andere mensen het netwerk via jouw IP-adres. Noderr zegt niet wie dat verkeer verstuurt of hoe die personen worden gecontroleerd."
+  source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "Volgens de aanbieder worden taken geanonimiseerd en in een sandbox uitgevoerd, maar meer specifieke informatie publiceert hij niet."
-  source: "27ee8e7619b9"
+  text: "De client is closed source. Walletsleutels blijven op het apparaat, maar de uptime, het slagingspercentage en de stake van de node zijn openbaar on-chain."
+  source: "fa69d80efa6e"
 noderr.rating.cons.3.text:
   text: "Nog steeds een testnet-bèta op Base Sepolia."
   source: "72109abffaf2"
@@ -1853,11 +1853,11 @@ noderr.rating.pros.0.text:
   text: "Geen account: de app maakt bij de eerste start een wallet aan."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android vereist een simkaart met mobiele data; voor de desktop- en browserclients is geen IP-vereiste gepubliceerd."
-  source: "f822611224eb"
+  text: "Android werkt via wifi of mobiele data; de andere clients publiceren geen IP-vereiste."
+  source: "9b71c3db18b7"
 noderr.short_description:
-  text: "Gratis micronode (verbinding delen op Android, Windows, Mac, browser) - testnet, beloningen tot nu toe niet gefinancierd"
-  source: "0bce4476102f"
+  text: "Noderr-micronode: Android, Windows, Mac, Linux (incl. Raspberry Pi), Chrome-extensie"
+  source: "4af1f130546f"
 nodle.cashout.notes:
   text: "NODL staat in de eigen wallet van de app op ZKsync Era; controleer het in de app of in een blockexplorer voor ZKsync Era. Nodle heeft zijn Polkadot-parachain verlaten en de bridge van Polkadot naar ZKsync is op 31 december 2025 gesloten, dus NODL die nog aan de Polkadot-kant staat, kan niet meer naar ZKsync."
   source: "cd2b7f7914f7"

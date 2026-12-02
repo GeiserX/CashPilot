@@ -1808,26 +1808,26 @@ noderr.cashout.notes:
   text: "Phần thưởng tích lũy vào ví riêng của nút và được nhận từ ứng dụng hoặc dApp. Trong giai đoạn beta, đó là token testnet Base Sepolia không có giá trị thị trường."
   source: "f7a6be9551ae"
 noderr.description:
-  text: "Noderr Micronodes là hạng miễn phí đầu vào của Noderr Protocol, một dự án DeFi trên Base L2. Một micronode là một agent nhỏ chạy trên điện thoại Android không dùng đến, PC Windows, Mac hoặc trình duyệt Chromium. Trên Android, nó chia sẻ kết nối di động của điện thoại: lưu lượng Noderr khác đi ra qua IP nhà mạng của điện thoại, nên cần SIM có dữ liệu di động. Trên PC hoặc trong trình duyệt, nó chạy các tác vụ tự động hóa cho giao thức bằng sức mạnh tính toán còn dư. Phần thưởng được thiết kế để trả bằng NODR, điều chỉnh theo điểm thời gian hoạt động và độ tin cậy on-chain, nhưng mạng đang ở testnet Base Sepolia trong giai đoạn beta: phần thưởng cho nút chưa được cấp vốn và chưa có khoản nào được trả.\n"
-  source: "47989c8074a3"
+  text: "Noderr Micronodes là hạng đầu vào của Noderr Protocol trên Base. Biến điện thoại Android không dùng đến, PC Windows, Mac hoặc máy tính Linux, hoặc trình duyệt của bạn thành một micronode. Micronode có thể chia sẻ một phần kết nối internet của bạn với mạng và kiếm NODR. Chia sẻ luôn tắt trừ khi bạn bật. Các trang mà người khác truy cập qua nó sẽ thấy địa chỉ IP của bạn.\n"
+  source: "dde38cd9de8a"
 noderr.disclosure.account_rules:
   text: "Mỗi thiết bị một nút, mỗi nút có Utility NFT soulbound riêng; chạy nhiều thiết bị được cho phép và khuyến khích. Không có giới hạn theo IP nào được công bố. Không có tài khoản theo nghĩa thông thường: danh tính là một ví do ứng dụng tạo ở lần khởi chạy đầu tiên."
   source: "a5eb4c84d09b"
 noderr.disclosure.data_collected:
-  text: "Địa chỉ ví của nút cùng số liệu thời gian hoạt động và tác vụ đã hoàn thành được ghi on-chain dưới dạng điểm uy tín (TrustFingerprint). Nhà cung cấp nói các tác vụ được ẩn danh, chạy trong sandbox và khóa ví không bao giờ rời khỏi thiết bị. Không có thông tin cụ thể hơn được công bố."
-  source: "1e3b0b7fb15d"
+  text: "Nhà cung cấp nói: \"Khóa ví của bạn vẫn ở trên thiết bị và không bao giờ được gửi đến mạng.\" Địa chỉ ví của nút và TrustFingerprint của nó, được tạo từ thời gian hoạt động, tỷ lệ thành công và stake, đều được công khai on-chain."
+  source: "6b2b9f4ae7a6"
 noderr.disclosure.isp_risk:
   text: "Trên Android, kết nối được chia sẻ là gói di động của nhà mạng: chính tài liệu của nhà cung cấp cảnh báo việc chia sẻ có thể không được phép theo chính sách sử dụng của một số nhà mạng, và lưu lượng chia sẻ dùng vào dung lượng của gói. Với client desktop và trình duyệt, nhà cung cấp không nói gì về điều khoản của ISP."
   source: "9b1b4ea7d939"
 noderr.disclosure.sells:
-  text: "Tùy thiết bị. Điện thoại Android bán kết nối di động của nó: lưu lượng Noderr khác đi ra qua địa chỉ IP nhà mạng của điện thoại và bị trừ vào gói dữ liệu. PC Windows, Mac hoặc trình duyệt bán sức mạnh tính toán còn dư cho thứ mà nhà cung cấp gọi là tác vụ tự động hóa mạng xã hội và nội dung."
-  source: "52166304a81f"
+  text: "Một phần kết nối internet của thiết bị. Khi bật chia sẻ, lưu lượng web của người khác đi qua nút và các trang họ truy cập sẽ thấy địa chỉ IP của nút. Trên Android, lưu lượng này tính vào gói dữ liệu. Điện thoại Android được thiết lập làm full node cũng chạy các tác vụ tự động hóa của nhà cung cấp, cần quyền Trợ năng và gỡ lỗi không dây."
+  source: "06518012fab0"
 noderr.disclosure.third_party_traffic:
-  text: "Có. Trên Android, lưu lượng Noderr khác đi ra qua địa chỉ IP di động của điện thoại; ứng dụng yêu cầu bạn đồng ý (có ghi lại) trước khi bắt đầu và bạn có thể dừng chia sẻ ngay trên màn hình đó. Với client Windows, Mac và trình duyệt, nhà cung cấp mô tả các tác vụ tự động hóa và không nói chúng có chuyển lưu lượng cho người khác hay không."
-  source: "3b72c625497c"
+  text: "Có, khi bật chia sẻ. Lưu lượng web của người khác đi qua nút và các trang họ truy cập sẽ thấy địa chỉ IP của bạn. Trên Android, ứng dụng xin sự đồng ý trước và lưu lượng chia sẻ sử dụng dung lượng của gói dữ liệu."
+  source: "62c324afa377"
 noderr.earnings.notes:
-  text: "Beta trên testnet: phần thưởng cho nút chưa được cấp vốn và chưa có khoản nào được trả. Mức APY 5-10% trên website là mục tiêu thiết kế. Hãy xem lại khi mạng rời Base Sepolia."
-  source: "83c78063f5b8"
+  text: "Tối đa 0.1 NODR cho mỗi giờ nút của bạn trực tuyến và chia sẻ ít nhất 45 phút, nếu ví của nút có Utility NFT. Tối đa 2.4 NODR mỗi ngày cho mỗi ví. Phần thưởng được trả theo lô và ví mới phải chờ 7 ngày cho khoản thanh toán đầu tiên. Một lô có thể trả thấp hơn nếu đã đạt ngân sách của lô đó."
+  source: "ca8b99f6f51a"
 noderr.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
@@ -1835,14 +1835,14 @@ noderr.payout.notes:
   text: "Ứng dụng tạo ví của nút ở lần khởi chạy đầu tiên và mint miễn phí một Utility NFT soulbound vào ví đó. Hãy sao lưu ví từ ứng dụng: mất thiết bị là mất danh tính của nút. Phần thưởng ở trên Base Sepolia (testnet) trong giai đoạn beta."
   source: "f12d6a765740"
 noderr.rating.cons.0.text:
-  text: "Phần thưởng cho nút là token testnet chưa được cấp vốn, không có giá trị thị trường, và chưa có khoản nào được trả; mức APY 5 đến 10% trên website là mục tiêu thiết kế."
-  source: "88ac818edde1"
+  text: "Phần thưởng là NODR testnet không có giá trị thị trường. Hạn mức được công bố là 0.1 NODR mỗi giờ và 2.4 NODR mỗi ngày cho mỗi ví, được trả theo lô."
+  source: "2a77b9773f4f"
 noderr.rating.cons.1.text:
-  text: "Với client desktop và trình duyệt, Noderr mô tả các tác vụ tự động hóa và không nói chúng có chuyển lưu lượng của người khác hay không."
-  source: "1baf89e17ec3"
+  text: "Khi bật chia sẻ, lưu lượng web của người khác đi ra qua địa chỉ IP của bạn. Noderr không cho biết ai gửi lưu lượng đó hoặc kiểm tra họ như thế nào."
+  source: "240074368a59"
 noderr.rating.cons.2.text:
-  text: "Nhà cung cấp nói các tác vụ được ẩn danh và chạy trong sandbox nhưng không công bố gì cụ thể hơn."
-  source: "27ee8e7619b9"
+  text: "Client có mã nguồn đóng. Khóa ví vẫn ở trên thiết bị, nhưng thời gian hoạt động, tỷ lệ thành công và stake của nút được công khai on-chain."
+  source: "fa69d80efa6e"
 noderr.rating.cons.3.text:
   text: "Vẫn là bản beta trên testnet Base Sepolia."
   source: "72109abffaf2"
@@ -1853,11 +1853,11 @@ noderr.rating.pros.0.text:
   text: "Không cần tài khoản: ứng dụng tạo một ví ở lần khởi chạy đầu tiên."
   source: "bf85f2f80b20"
 noderr.requirements.note:
-  text: "Android cần SIM có dữ liệu di động; client desktop và trình duyệt không công bố yêu cầu nào về IP."
-  source: "f822611224eb"
+  text: "Android hoạt động qua Wi-Fi hoặc dữ liệu di động; các client khác không công bố yêu cầu nào về IP."
+  source: "9b71c3db18b7"
 noderr.short_description:
-  text: "Micronode miễn phí (chia sẻ kết nối Android, Windows, Mac, trình duyệt) - testnet, phần thưởng hiện chưa được cấp vốn"
-  source: "0bce4476102f"
+  text: "Micronode Noderr: Android, Windows, Mac, Linux (gồm Raspberry Pi), tiện ích Chrome"
+  source: "4af1f130546f"
 nodle.cashout.notes:
   text: "NODL nằm trong ví riêng của ứng dụng trên ZKsync Era; hãy kiểm tra trong ứng dụng hoặc trên một block explorer của ZKsync Era. Nodle đã rời parachain Polkadot, và cầu nối Polkadot sang ZKsync đã đóng vào ngày 31 tháng 12 năm 2025, nên NODL còn ở phía Polkadot không thể chuyển sang ZKsync nữa."
   source: "cd2b7f7914f7"
