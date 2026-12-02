@@ -2391,8 +2391,6 @@ def _in_place(
                         current.reload()
                     _hold_others_if_tripped(client, current, chosen)
                 current.put_archive(SECRET_DIR, _secret_tar(previous))
-            elif cap_copy is not None:
-                current.stop(timeout=SIDECAR_STOP_SECONDS)
             if cap_copy is not None:
                 current.reload()
                 if tripped(client, current):
@@ -2405,8 +2403,7 @@ def _in_place(
                 _restart_members(client, current)
             elif not running:
                 # Release the proxy session or tailnet device with the tunnel.
-                if cap_copy is None:
-                    current.stop(timeout=SIDECAR_STOP_SECONDS)
+                current.stop(timeout=SIDECAR_STOP_SECONDS)
                 _stop_gate(client, current)
             else:
                 # Keep the gate only if another copy should run.

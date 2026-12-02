@@ -7713,6 +7713,24 @@ class TestTheCapNeverStartsATrippedCopy:
         assert reply.status_code == 200, reply.text
         assert docker.named("cashpilot-honeygain-p3").status == "running"
 
+    def test_a_failed_cap_restart_on_unchanged_settings_leaves_the_tunnel_for_an_unheld_peer(self, docker):
+        _deploy("honeygain")
+        _deploy("earnfm")
+        proxy_tunnel.stop("honeygain", 3)
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        ready = proxy_tunnel._ready_with_gate
+
+        def refuse_readiness(client, container):
+            if container is tunnel:
+                raise proxy_tunnel.ProxyTunnelError("readiness unavailable")
+            return ready(client, container)
+
+        with patch.object(proxy_tunnel, "_ready_with_gate", refuse_readiness):
+            reply = self._start_checked({"proxy": _socks(), "unless_tripped": True})
+
+        assert reply.status_code != 200 and tunnel.status == "running"
+        assert "cashpilot-earnfm-p3" not in proxy_tunnel.tripped_copies()
+
     @pytest.mark.parametrize("by_cap", [True, False], ids=["cap", "control-owner"])
     def test_a_trip_while_the_start_proves_new_settings_refuses_only_the_caps_start(self, docker, by_cap):
         """The trip was checked once, before the proof: the cap's start then ran its copy in the restarted tunnel."""
