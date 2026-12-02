@@ -57,12 +57,14 @@ Community Applications không bao giờ thay đổi một container đã cài. �
 2. Gắn nhãn những gì worker cũ đã tạo, để worker vẫn quản lý được chúng phía sau
    proxy. Lệnh này chạy một lần với socket gốc rồi thoát:
 
+   Thay `X.Y.Z` bằng phiên bản trong mẫu worker hiện tại.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    Nó giữ một bản sao của mỗi volume mà nó di chuyển dưới tên `<volume>-pre-isolation`.
@@ -87,10 +89,7 @@ Community Applications không bao giờ thay đổi một container đã cài. �
    hiện tại. Hoặc xóa container và cài lại template với
    cùng thư mục **Data**.
 
-Các template đến từ https://github.com/GeiserX/docker-templates và theo
-tag image `latest`, nên người dùng Community Applications nhận mỗi bản phát hành
-mà không cần thay đổi template. Chính sách của proxy không theo tag. Khi
-trang trạng thái của worker báo chính sách đã lỗi thời:
+Các mẫu tại https://github.com/GeiserX/docker-templates cố định phiên bản của bảng điều khiển và worker. Container đã cài giữ nguyên thẻ image đã lưu. Để nâng cấp, sửa **Repository** của cả hai container theo mẫu hiện tại. Chạy lệnh chính sách cho phiên bản worker đích trước khi khởi động worker. Để cập nhật chính sách:
 
 1. Chạy lại lệnh chính sách. Nó xóa mọi bản ứng viên từ lần chạy trước
    trước khi ghi bản mới. Nếu lệnh thất bại, hãy dừng ở đây.

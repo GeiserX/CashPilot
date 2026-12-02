@@ -58,12 +58,14 @@ Community Applications ไม่เคยเปลี่ยนคอนเทน
 2. ติดป้ายกำกับ (label) สิ่งที่เวิร์กเกอร์ตัวเก่าสร้างไว้ เพื่อให้เวิร์กเกอร์ยังจัดการสิ่งเหล่านั้นได้
    หลัง proxy คำสั่งนี้ทำงานครั้งเดียวด้วย socket ดิบแล้วจบ:
 
+   แทนที่ `X.Y.Z` ด้วยเวอร์ชันที่แสดงในเทมเพลต worker ปัจจุบัน
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    คำสั่งนี้เก็บสำเนาของแต่ละ volume ที่ย้ายไว้เป็น `<volume>-pre-isolation`
@@ -88,10 +90,7 @@ Community Applications ไม่เคยเปลี่ยนคอนเทน
    ปัจจุบัน หรือลบคอนเทนเนอร์แล้วติดตั้งเทมเพลตใหม่โดยใช้
    โฟลเดอร์ **Data** เดิม
 
-เทมเพลตมาจาก https://github.com/GeiserX/docker-templates และใช้
-แท็กอิมเมจ `latest` ผู้ใช้ Community Applications จึงได้ทุกรุ่นใหม่
-โดยไม่ต้องเปลี่ยนเทมเพลต นโยบายของ proxy ไม่ได้ตามแท็กนี้ เมื่อ
-หน้าสถานะของเวิร์กเกอร์แจ้งว่านโยบายล้าสมัย:
+เทมเพลตใน https://github.com/GeiserX/docker-templates ระบุเวอร์ชันที่แน่นอนของแดชบอร์ดและ worker คอนเทนเนอร์ที่ติดตั้งแล้วจะใช้แท็กอิมเมจที่บันทึกไว้ หากต้องการอัปเกรด ให้แก้ไข **Repository** ของทั้งสองคอนเทนเนอร์ให้ตรงกับเทมเพลตปัจจุบัน เรียกใช้คำสั่งนโยบายสำหรับเวอร์ชันเป้าหมายของ worker ก่อนเริ่มทำงาน วิธีอัปเดตนโยบาย:
 
 1. รันคำสั่งนโยบายอีกครั้ง คำสั่งจะลบไฟล์ตัวเลือกจากการรันครั้งก่อน
    ก่อนเขียนไฟล์ใหม่ หากคำสั่งล้มเหลว ให้หยุดที่นี่

@@ -57,12 +57,14 @@ Community Applications किसी इंस्टॉल किए हुए �
 2. पुराने वर्कर ने जो बनाया है उस पर label लगाएँ, ताकि वर्कर proxy के पीछे से भी
    उसे संभाल सके। यह सीधे socket के साथ एक बार चलता है और बंद हो जाता है:
 
+   `X.Y.Z` की जगह मौजूदा वर्कर टेम्पलेट में दिया गया वर्ज़न लिखें।
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    यह जिस भी volume को ले जाता है, उसकी एक कॉपी `<volume>-pre-isolation` के रूप में रखता है।
@@ -86,10 +88,7 @@ Community Applications किसी इंस्टॉल किए हुए �
    `--label cashpilot.deployed-by=worker` extra parameter जोड़ें। या कंटेनर हटाकर
    उसी **Data** फ़ोल्डर के साथ टेम्पलेट फिर से इंस्टॉल करें।
 
-टेम्पलेट https://github.com/GeiserX/docker-templates से आते हैं और
-`latest` इमेज टैग का पालन करते हैं, इसलिए Community Applications के उपयोगकर्ताओं को हर रिलीज़
-टेम्पलेट बदले बिना मिलती है। proxy की policy टैग का पालन नहीं करती। जब
-वर्कर का स्थिति पेज कहे कि policy पुरानी है:
+https://github.com/GeiserX/docker-templates के टेम्पलेट डैशबोर्ड और वर्कर का सटीक वर्ज़न तय करते हैं। इंस्टॉल किया हुआ कंटेनर अपना सहेजा हुआ इमेज टैग रखता है। अपग्रेड के लिए दोनों कंटेनरों में **Repository** को मौजूदा टेम्पलेट के अनुसार बदलें। वर्कर शुरू करने से पहले उसके लक्ष्य वर्ज़न के लिए नीति कमांड चलाएँ। नीति अपडेट करने के लिए:
 
 1. policy वाला आदेश फिर से चलाएँ। यह नया candidate लिखने से पहले पिछले रन का कोई भी
    candidate हटा देता है। अगर आदेश विफल हो, तो यहीं रुक जाएँ।

@@ -57,12 +57,14 @@ Community Applications ne modifie jamais un conteneur installé. Pour la migrer 
 2. Étiquetez ce que l'ancien worker a créé, afin que le worker puisse encore le gérer derrière
    le proxy. Ceci s'exécute une seule fois avec le socket brut, puis se termine :
 
+   Remplacez `X.Y.Z` par la version indiquée dans le modèle actuel du worker.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    Elle conserve une copie de chaque volume qu'elle déplace sous le nom `<volume>-pre-isolation`.
@@ -87,10 +89,7 @@ Community Applications ne modifie jamais un conteneur installé. Pour la migrer 
    actuel. Ou supprimez le conteneur et réinstallez le modèle avec le
    même dossier **Data**.
 
-Les modèles viennent de https://github.com/GeiserX/docker-templates et suivent
-le tag d'image `latest`, donc les utilisateurs de Community Applications reçoivent chaque version
-sans changement de modèle. La politique du proxy ne suit pas le tag. Quand
-la page d'état du worker indique que la politique n'est plus à jour :
+Les modèles de https://github.com/GeiserX/docker-templates fixent une version précise du tableau de bord et du worker. Un conteneur installé conserve son tag d’image enregistré. Pour mettre à niveau, modifiez **Repository** pour les deux conteneurs selon les modèles actuels. Exécutez la commande de stratégie pour la version cible du worker avant de le démarrer. Pour mettre à jour la stratégie :
 
 1. Relancez la commande de politique. Elle supprime tout fichier candidat d'une exécution précédente
    avant d'en écrire un nouveau. Si la commande échoue, arrêtez-vous ici.

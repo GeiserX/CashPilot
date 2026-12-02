@@ -57,12 +57,14 @@ Community Applications een geïnstalleerde container nooit wijzigt. Zo zet je he
 2. Label wat de oude worker heeft aangemaakt, zodat de worker het achter de proxy
    nog kan beheren. Dit draait één keer met de kale socket en stopt dan:
 
+   Vervang `X.Y.Z` door de versie uit de huidige worker-template.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    Van elk volume dat de opdracht verplaatst, bewaart ze een kopie als `<volume>-pre-isolation`.
@@ -87,10 +89,7 @@ Community Applications een geïnstalleerde container nooit wijzigt. Zo zet je he
    template toe. Of verwijder de container en installeer het template opnieuw met
    dezelfde map **Data**.
 
-De templates komen van https://github.com/GeiserX/docker-templates en volgen
-de image-tag `latest`, dus gebruikers van Community Applications krijgen elke release
-zonder dat het template verandert. Het beleid van de proxy volgt de tag niet. Wanneer
-de statuspagina van de worker meldt dat het beleid verouderd is:
+De templates op https://github.com/GeiserX/docker-templates leggen een exacte versie voor het dashboard en de worker vast. Een geïnstalleerde container behoudt zijn opgeslagen image-tag. Wijzig voor een upgrade **Repository** voor beide containers volgens de actuele templates. Voer vóór het starten van de worker de beleidsopdracht voor de doelversie uit. Zo werk je het beleid bij:
 
 1. Voer de beleidsopdracht opnieuw uit. Ze verwijdert elke kandidaat van een eerdere uitvoering
    voordat ze een nieuwe schrijft. Mislukt de opdracht, stop dan hier.

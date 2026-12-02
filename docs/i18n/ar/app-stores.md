@@ -57,12 +57,14 @@ Community Applications لا تغيّر أبدًا حاوية مثبّتة. لن�
 2. ضع وسومًا على ما أنشأه العامل القديم، كي يظل العامل قادرًا على إدارته من خلف
    الوكيل. يعمل هذا مرة واحدة بالمقبس الخام ثم يخرج:
 
+   استبدل `X.Y.Z` بالإصدار الظاهر في قالب العامل الحالي.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    يحتفظ بنسخة من كل وحدة تخزين (volume) ينقلها باسم `<volume>-pre-isolation`.
@@ -87,10 +89,7 @@ Community Applications لا تغيّر أبدًا حاوية مثبّتة. لن�
    الحالي. أو أزل الحاوية وثبّت القالب مرة أخرى بالمجلد
    **Data** نفسه.
 
-تأتي القوالب من https://github.com/GeiserX/docker-templates وتتبع
-وسم صورة الحاوية `latest`، لذلك يحصل مستخدمو Community Applications على كل إصدار
-دون تغيير في القالب. أما سياسة الوكيل فلا تتبع الوسم. عندما
-تقول صفحة حالة العامل إن السياسة قديمة:
+تحدد القوالب في https://github.com/GeiserX/docker-templates إصدارًا دقيقًا للوحة التحكم والعامل. تحتفظ الحاوية المثبّتة بوسم صورتها المحفوظ. للترقية، عدّل **Repository** للحاويتين ليتطابق مع القوالب الحالية. استخدم أمر السياسة لإصدار العامل المستهدف قبل تشغيله. لتحديث السياسة:
 
 1. شغّل أمر السياسة مرة أخرى. فهو يزيل أي ملف مرشّح من تشغيل سابق
    قبل أن يكتب ملفًا جديدًا. إذا فشل الأمر، فتوقف هنا.

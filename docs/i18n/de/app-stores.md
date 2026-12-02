@@ -57,12 +57,14 @@ Community Applications einen installierten Container nie ändert. So stellst du 
 2. Versieh mit Labels, was der alte Worker angelegt hat, damit der Worker es hinter
    dem Proxy weiter verwalten kann. Das läuft einmal mit dem rohen Socket und beendet sich:
 
+   Ersetze `X.Y.Z` durch die Version aus der aktuellen Worker-Vorlage.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    Er behält von jedem Volume, das er verschiebt, eine Kopie als `<volume>-pre-isolation`.
@@ -87,10 +89,7 @@ Community Applications einen installierten Container nie ändert. So stellst du 
    entferne den Container und installiere die Vorlage erneut mit demselben
    Ordner **Data**.
 
-Die Vorlagen stammen aus https://github.com/GeiserX/docker-templates und folgen
-dem Image-Tag `latest`, sodass Nutzer von Community Applications jedes Release
-ohne Änderung an der Vorlage bekommen. Die Richtlinie des Proxys folgt dem Tag nicht.
-Wenn die Statusseite des Workers meldet, dass die Richtlinie veraltet ist:
+Die Vorlagen unter https://github.com/GeiserX/docker-templates legen eine genaue Version für Dashboard und Worker fest. Installierte Container behalten ihren gespeicherten Image-Tag. Bearbeite zum Upgrade **Repository** bei beiden Containern entsprechend den aktuellen Vorlagen. Führe vor dem Start des Workers den Richtlinienbefehl für seine Zielversion aus. So aktualisierst du die Richtlinie:
 
 1. Führe den Richtlinien-Befehl erneut aus. Er entfernt jeden Kandidaten aus einem
    früheren Lauf, bevor er einen neuen schreibt. Schlägt der Befehl fehl, hör hier auf.

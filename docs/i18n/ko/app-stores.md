@@ -57,12 +57,14 @@ Community Applications는 설치된 컨테이너를 절대 변경하지 않기 �
 2. 이전 워커가 만든 것에 레이블을 붙여, 워커가 프록시 뒤에서도 계속 관리할 수
    있게 하십시오. 이 명령은 원시 소켓으로 한 번 실행되고 종료됩니다:
 
+   `X.Y.Z`를 현재 워커 템플릿의 버전으로 바꾸세요.
+
    ```sh
    docker run --rm --pull always --network none --user 0:0 --cap-drop ALL \
      --security-opt no-new-privileges:true \
      -v '/var/run/docker.sock:/var/run/docker.sock' \
      -v '/mnt/user/appdata/cashpilot-migrate:/state' \
-     --entrypoint python drumsergio/cashpilot-worker:latest -m app.owner_migrate
+     --entrypoint python drumsergio/cashpilot-worker:X.Y.Z -m app.owner_migrate
    ```
 
    이 명령은 옮기는 각 볼륨의 사본을 `<volume>-pre-isolation`으로 보관합니다.
@@ -85,10 +87,7 @@ Community Applications는 설치된 컨테이너를 절대 변경하지 않기 �
    `--label cashpilot.deployed-by=worker` 추가 매개변수를 추가하십시오. 또는
    컨테이너를 제거하고 같은 **Data** 폴더로 템플릿을 다시 설치하십시오.
 
-템플릿은 https://github.com/GeiserX/docker-templates 에서 제공되며
-`latest` 이미지 태그를 따르므로, Community Applications 사용자는 템플릿을
-바꾸지 않아도 각 릴리스를 받습니다. 프록시의 정책은 태그를 따르지 않습니다.
-워커의 상태 페이지에 정책이 오래되었다고 표시되면:
+https://github.com/GeiserX/docker-templates의 템플릿은 대시보드와 워커의 버전을 고정합니다. 설치된 컨테이너는 저장된 이미지 태그를 유지합니다. 업그레이드하려면 두 컨테이너의 **Repository**를 현재 템플릿에 맞게 수정하세요. 워커를 시작하기 전에 대상 버전용 정책 명령을 실행하세요. 정책을 업데이트하는 방법:
 
 1. 정책 명령을 다시 실행하십시오. 이 명령은 새 후보를 작성하기 전에 이전 실행에서
    남은 후보를 모두 제거합니다. 명령이 실패하면 여기서 멈추십시오.
