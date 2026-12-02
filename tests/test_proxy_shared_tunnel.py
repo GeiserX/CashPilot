@@ -9748,3 +9748,97 @@ class TestCodeRabbitRoundSixteenFollowups:
         proxy_tunnel.start("m1", 3, _socks(), None)
         new = docker.named(final)
         assert new.id not in (current.id, staged.id) and new.files["own_ip"] == "203.0.113.9"
+
+
+class TestHeartbeatRecoveryFollowups:
+    """Beads left by PR #977 on heartbeat recovery, readiness and promotion."""
+
+    def test_a_heartbeat_start_with_no_answer_never_waits_under_the_swap_lock(self, docker):
+        # CashPilot-m485: status() holds _swap_lock for every proxy. A recovery
+        # start Docker did not answer is logged and tried again next beat, as
+        # before; waiting for it (up to 120 s) would stall every other proxy's report.
+        _deploy("honeygain")
+        earner = docker.named(NAME)
+        earner.stop()  # a crash: not held, so the heartbeat starts it again
+        waited = MagicMock(side_effect=AssertionError("the heartbeat waited for the start"))
+        with (
+            TestCodeRabbitRoundElevenFollowups._start_answer_lost(docker, starts=False),
+            patch.object(orchestrator, "_await_start", waited),
+        ):
+            proxy_tunnel.status(collect_stats=False)
+        waited.assert_not_called()
+        assert earner.status == "exited"
+        # The next beat, with Docker answering again, starts it.
+        proxy_tunnel.status(collect_stats=False)
+        assert earner.status == "running"
+
+    def test_control_an_owners_start_with_no_answer_still_waits(self, docker):
+        _deploy("honeygain")
+        earner = docker.named(NAME)
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        earner.stop()
+        with (
+            TestCodeRabbitRoundElevenFollowups._start_answer_lost(docker, starts=True),
+            patch.object(orchestrator, "_await_start", wraps=orchestrator._await_start) as waited,
+        ):
+            assert proxy_tunnel._start_in_ready_run(earner, tunnel, "honeygain") is True
+        waited.assert_called_once()
+        assert earner.status == "running"
+
+    def test_a_held_peer_with_no_saved_id_never_blocks_the_heartbeat_replacement(self, docker):
+        # CashPilot-41av: the heartbeat moves only the copies that should run, so
+        # a held one (left in the old tunnel) is not checked as a move target, and
+        # its missing saved ID must not keep the wanted copy from moving.
+        _deploy("honeygain")
+        _deploy("earnfm")
+        proxy_tunnel.stop("earnfm", 3)
+        old = docker.named("cashpilot-tunnel-p3")
+        _made_by_an_older_worker(old)
+        proxy_tunnel._forget_container("cashpilot-earnfm-p3")
+        _heartbeat()
+        new = docker.named("cashpilot-tunnel-p3")
+        assert new.id != old.id
+        assert _member_ids(docker, new) == [NAME] and docker.named(NAME).status == "running"
+        assert _member_ids(docker, old) == ["cashpilot-earnfm-p3"]
+        assert proxy_tunnel.held() == {"cashpilot-earnfm-p3"}
+
+    def test_control_a_wanted_copy_with_no_saved_id_still_blocks_it(self, docker):
+        _deploy("honeygain")
+        old = docker.named("cashpilot-tunnel-p3")
+        _made_by_an_older_worker(old)
+        proxy_tunnel._forget_container(NAME)
+        _heartbeat()
+        assert docker.named("cashpilot-tunnel-p3") is old
+        assert _member_ids(docker, old) == [NAME]
+
+    @staticmethod
+    def _obsolete_final_and_staged(docker):
+        _deploy("m1")
+        _deploy("m2")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        current = docker.named(final)
+        _made_by_an_older_worker(current)
+        staged = TestReplacementReadiness._staged_tunnel(docker, current, final)
+        staged.attrs["Created"] = "2020-01-01T00:00:00Z"
+        _made_by_an_older_worker(staged)
+        _place_in_staged(docker.named("cashpilot-m2-p3"), staged)
+        return current, staged
+
+    def test_a_staged_tunnel_drives_the_retry_when_the_final_runs_with_no_exit(self, docker):
+        # CashPilot-7pir: the final tunnel runs with no exit, so it never drives
+        # the retry; the staged one must not defer to it, or neither recovers.
+        current, staged = self._obsolete_final_and_staged(docker)
+        tried = MagicMock()
+        with (
+            patch.object(docker, "ready", lambda c: c is not current),
+            patch.object(proxy_tunnel, "_replace_restarting", tried),
+        ):
+            _heartbeat()
+        assert [call.args[1] for call in tried.call_args_list] == [staged]
+
+    def test_control_a_staged_tunnel_defers_to_a_final_that_drives_the_retry(self, docker):
+        current, staged = self._obsolete_final_and_staged(docker)
+        tried = MagicMock()
+        with patch.object(proxy_tunnel, "_replace_restarting", tried):
+            _heartbeat()
+        assert [call.args[1] for call in tried.call_args_list] == [current]

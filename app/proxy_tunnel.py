@@ -1464,8 +1464,15 @@ def _require_settled_deploy(client: Any, member: Any) -> None:
         raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_previous_deploy_has", name=name))
 
 
-def _check_move_targets(client: Any, members: list[Any], target: _StartApproval | None) -> None:
+def _check_move_targets(
+    client: Any, members: list[Any], target: _StartApproval | None, chosen: str | None = None
+) -> None:
     members = [m for m in members if not _committed_leftover(client, m)]  # never moved (_move_members)
+    if target is None:
+        # No Start approves a group: only the copies _move_members moves are
+        # checked, so a held one (it stays, but for ``chosen``) never blocks the rest.
+        stopped = held()
+        members = [m for m in members if str(m.name) not in stopped or str(m.name) == chosen]
     try:
         for member in members:
             _move_expected(client, member, target)
@@ -1817,7 +1824,7 @@ def _move_members(
         for m in _members(client, old)
         if (str(m.name) not in stopped or str(m.name) == chosen) and not _committed_leftover(client, m)
     ]
-    _check_move_targets(client, members, target)
+    _check_move_targets(client, members, target, chosen)
     if moved is None:
         moved = []
     for member in members:
@@ -1935,7 +1942,7 @@ def _ensure_tunnel(
             raise ProxyTunnelError(t("err.proxy_tunnel.wait_worker_recover_previous_tunnel"))
         if _replaced_before_use(leftover):
             _require_no_moves(client, leftover, current)
-            _check_move_targets(client, _members(client, leftover), move_target)
+            _check_move_targets(client, _members(client, leftover), move_target, starting)
             staged_original = leftover
         else:
             with _swap_lock:
@@ -1983,7 +1990,7 @@ def _ensure_tunnel(
                 if not _committed_leftover(client, member):  # it stays (_move_members)
                     _refuse_unmovable(member, isolated=isolated)
             if expected_container is None:
-                _check_move_targets(client, members, move_target)
+                _check_move_targets(client, members, move_target, starting)
         # Before anything changes: the replacement must carry the recorded address.
         files = _carry_own_ip(current, files, replacing=True, broken=broken)
     if staged_original is not None:
@@ -2580,7 +2587,9 @@ def _same_run(tunnel: Any, run: str) -> bool:
         return False
 
 
-def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = False, client: Any = None) -> bool:
+def _start_in_ready_run(
+    earner: Any, tunnel: Any, slug: str, *, restart: bool = False, client: Any = None, wait: bool = True
+) -> bool:
     """Start (or restart) ``earner`` in ``tunnel``'s current run, only when that run is ready. Returns whether it did.
 
     Every earner start goes through here under the proxy's lock. This
@@ -2597,6 +2606,12 @@ def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = 
     start a tunnel by hand, or a gate may exit while the start is awaited), and
     when either fails, the earner is stopped again, and the heartbeat starts it
     once the run it is in is ready.
+
+    ``wait`` False (the heartbeat's recovery, which holds _swap_lock for every
+    proxy) never waits for a start Docker did not answer: it raises, and the
+    next beat reads the copy, its hold and its tunnel's run again under the
+    proxy's lock. Docker runs one container's operations in turn, so an owner's
+    Stop after this start is never undone by it.
     """
     timeout = orchestrator._get_stop_timeout(slug)
     isolated = is_isolated(tunnel)
@@ -2631,7 +2646,7 @@ def _start_in_ready_run(earner: Any, tunnel: Any, slug: str, *, restart: bool = 
             # may have started it. Watched by its own ID until it runs, and kept
             # only when the run read again below is still this ready one. A
             # restart is not watched: it may be read running before its stop.
-            if restart or not orchestrator._outcome_unknown(exc):
+            if restart or not wait or not orchestrator._outcome_unknown(exc):
                 raise
             orchestrator._await_start(None, str(earner.name), earner, began, exc)
     finally:
@@ -2695,7 +2710,7 @@ def _finish_staged(
     a deploy replaces its copy, so moving it would start it for nothing."""
     _require_no_moves(client, staged, current)
     members = _members(client, current) if current is not None else []
-    _check_move_targets(client, members, target)
+    _check_move_targets(client, members, target, chosen)
     if tripped(client, staged):
         if current is not None:
             _hold_others(client, staged, None)
@@ -4690,7 +4705,7 @@ def _start_when_ready(earner: Any, sidecar: Any, slug: str, *, ready: bool) -> N
             return
         if action not in ("start", "restart"):
             return
-        if _start_in_ready_run(earner, sidecar, slug, restart=action == "restart"):
+        if _start_in_ready_run(earner, sidecar, slug, restart=action == "restart", wait=False):
             earner.reload()
             logger.info("Started %s inside its tunnel, which is ready", earner.name)
     except Exception as exc:  # noqa: BLE001 - the next heartbeat tries again
@@ -5201,7 +5216,7 @@ def _replace_restarting(
     ``deadline`` bounds the image pull (start_sidecar). The caller holds the
     proxy's lock, never _swap_lock."""
     why = _why_replaced(tunnel)
-    _check_move_targets(client, _members(client, tunnel), move_target)
+    _check_move_targets(client, _members(client, tunnel), move_target, chosen)
     pid = int(_labels(tunnel).get(LABEL_PROXY, ""))
     key = _own_key(tunnel)
     final = shared_tunnel_name(pid, key)
@@ -5441,8 +5456,15 @@ def _replace_restarting_tunnels() -> None:
                 continue
             current = _get(client, final)
             # An obsolete final tunnel and its staged replacement are one change.
-            # The final tunnel owns the retry while it still has wanted copies.
-            if staged and current is not None and _replaced_before_use(current) and _settled(client, current):
+            # The final tunnel owns the retry while it still has wanted copies,
+            # unless it runs with no exit: it skips then (below), and this one drives it.
+            if (
+                staged
+                and current is not None
+                and _replaced_before_use(current)
+                and _settled(client, current)
+                and (current.status != "running" or _read_exit(current) is not None)
+            ):
                 continue
             ready = tunnel.status == "running" and _read_exit(tunnel) is not None
             if tunnel.status == "running" and not ready and not (backup or staged or promoting):
