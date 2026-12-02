@@ -706,7 +706,7 @@ def refresh_proxy_ip(container: Any) -> None:
 
     A host that no longer resolves stops the start: the old address may belong
     to someone else by now, and cp-tunnel would hand it the proxy login."""
-    host = _read_secret_file(container, "proxy_host")
+    host = _read_secret_file_or_raise(container, "proxy_host")
     if not host:
         return
     fresh = resolve_proxy_ip(host)
@@ -1087,7 +1087,7 @@ def _gate_network(client: Any, tag: str) -> Any:
     return net
 
 
-def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False) -> None:
+def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False, retry_gate: str | None = None) -> None:
     """Before an isolated ``tunnel`` starts: a new gate on its settings, ready, and its address in the tunnel.
 
     Nothing for a tunnel that is not isolated. The tunnel must be stopped: the
@@ -1095,8 +1095,9 @@ def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False) -> None:
     failure removes the gate and leaves the tunnel down. A new watchdog trip
     is retained for the heartbeat to hold its copies.
 
-    ``keep_trip`` also checks the previous gate after stopping it and keeps
-    it if the watchdog tripped."""
+    ``keep_trip`` checks the previous gate after stopping it and keeps it
+    if the watchdog tripped. An owner retry may replace the specific gate
+    identified by ``retry_gate`` whose trip the worker has already seen."""
     tag = _labels(tunnel).get(LABEL_GATE)
     if not tag:
         return
@@ -1113,7 +1114,7 @@ def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False) -> None:
             if _labels(old).get(LABEL_GATE_OF) != tag:
                 raise ProxyTunnelError(t("err.proxy_tunnel.container_named_cashpilot_did_not", final=gate_name(tag)))
             old.stop(timeout=SIDECAR_STOP_SECONDS)
-            if keep_trip:
+            if keep_trip and old.id != retry_gate:
                 old.reload()
                 if _exited_tripped(old):
                     raise ProxyTunnelError(
@@ -2364,40 +2365,38 @@ def _in_place(
             raise gate_failed
         exit_info = _ready_with_gate(client, current)
     except ProxyTunnelError as exc:
-        if cap_copy is not None:
-            current.reload()
-            if tripped(client, current):
-                _hold_others(client, current, None)
-                raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409) from None
         try:
             if previous is not None:
-                # Proven a moment ago, failed here: back to what ran before,
-                # and its copies back inside it. A trip while the new settings
-                # came up (still under the proxy's lock, so the heartbeat could
-                # not hold the copies) holds them first: the restart below then
-                # leaves them stopped. Read after the stop, as above: a trip up
-                # to the stop keeps its exit status, and none can land after it.
+                # Restore the prior settings even if the cap cannot confirm
+                # the watchdog state and has to leave the tunnel stopped.
                 current.stop(timeout=SIDECAR_STOP_SECONDS)
-                with contextlib.suppress(APIError):
-                    current.reload()
-                if tripped(client, current):
-                    _hold_others(client, current, chosen)
+                if cap_copy is None:
+                    with contextlib.suppress(APIError):
+                        current.reload()
+                    _hold_others_if_tripped(client, current, chosen)
                 current.put_archive(SECRET_DIR, _secret_tar(previous))
-                _gate_up(client, current)
+            elif cap_copy is not None:
+                current.stop(timeout=SIDECAR_STOP_SECONDS)
+            if cap_copy is not None:
+                current.reload()
+                if tripped(client, current):
+                    _hold_others(client, current, None)
+                    raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409) from None
+            if previous is not None:
+                _gate_up(client, current, keep_trip=cap_copy is not None)
                 current.start()
                 _ready_with_gate(client, current)
                 _restart_members(client, current)
             elif not running:
-                # Down, not leaking: its earners have no way out. Stopped so it
-                # does not hold a tailnet device or a proxy session for nothing,
-                # and its gate with it.
-                current.stop(timeout=SIDECAR_STOP_SECONDS)
+                # Release the proxy session or tailnet device with the tunnel.
+                if cap_copy is None:
+                    current.stop(timeout=SIDECAR_STOP_SECONDS)
                 _stop_gate(client, current)
             else:
-                # It ran before this restart (with no exit, or its gate down),
-                # and the restart brought a new gate up: down with it unless a
-                # copy in it should run, for which the heartbeat tries again.
+                # Keep the gate only if another copy should run.
                 _stop_if_unwanted(client, current)
+        except TunnelTripped:
+            raise
         except Exception as undo:  # noqa: BLE001 - the tunnel stays down, failing closed
             logger.warning("Could not put the old settings back into %s: %s", current.name, redact(str(undo), secrets))
         raise ProxyTunnelError(redact(str(exc), secrets), exc.status_code) from None
@@ -5254,7 +5253,10 @@ def _replace_restarting(
         tunnel.reload()
         _hold_others_if_tripped(client, tunnel, chosen)
         target.reload()
-        retry_trip = tripped(client, target)
+        retry_inner = _exited_tripped(target)
+        gate = _gate_of(client, target)
+        retry_gate = gate.id if gate is not None and _exited_tripped(gate) else None
+        retry_trip = retry_inner or retry_gate is not None
         # An owner can retry a tripped destination once it is empty.
         if retry_trip and (chosen is None or _members(client, target)):
             _hold_others(client, target, None)
@@ -5276,10 +5278,10 @@ def _replace_restarting(
             # settings it holds, as a start does, since a copy moving in should
             # run. Nothing else starts it, so the move would wait for good.
             refresh_proxy_ip(target)
-            if not retry_trip and tripped(client, target):
+            if (not retry_inner and _exited_tripped(target)) or (not retry_trip and tripped(client, target)):
                 _hold_others(client, target, None)
                 raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_ready", name=tunnel.name, final=final))
-            _gate_up(client, target, keep_trip=not retry_trip)
+            _gate_up(client, target, keep_trip=True, retry_gate=retry_gate)
             try:
                 target.start()
             except Exception:
