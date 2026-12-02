@@ -4,11 +4,13 @@ import hashlib
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
-README = Path(__file__).resolve().parents[1] / "README.md"
+ROOT = Path(__file__).resolve().parents[1]
+README = ROOT / "README.md"
 COMPOSE = "services: {}\n"
 
 
@@ -54,8 +56,8 @@ def test_fresh_install_can_be_rerun_without_fetching_or_overwriting_compose(inst
     assert compose.read_text(encoding="utf-8") == COMPOSE
     assert compose.stat().st_ino == inode
     assert (tmp_path / "docker-invocations").read_text().splitlines() == [
-        "compose -f docker-compose.yml up -d",
-        "compose -f docker-compose.yml up -d",
+        "compose -f docker-compose.yml up -d --pull missing",
+        "compose -f docker-compose.yml up -d --pull missing",
     ]
 
 
@@ -73,3 +75,19 @@ def test_existing_compose_is_preserved_and_never_run_if_it_differs(installer, tm
     assert installer().returncode != 0
     assert compose.read_text(encoding="utf-8") == "existing bespoke file"
     assert not (tmp_path / "docker-invocations").exists()
+
+
+def test_release_moves_the_installer_to_the_asset_it_published(tmp_path):
+    readme = tmp_path / "README.md"
+    readme.write_bytes(README.read_bytes())
+    asset = tmp_path / "docker-compose.yml"
+    asset.write_text(COMPOSE, encoding="utf-8")
+    script = ROOT / ".github" / "scripts" / "pin-install-readme.py"
+    args = [sys.executable, script, "v9.8.7", asset, readme]
+    subprocess.run(args, check=True)
+
+    digest = hashlib.sha256(COMPOSE.encode()).hexdigest()
+    expected = readme.read_text(encoding="utf-8")
+    assert f"release=v9.8.7\nchecksum={digest}\n" in expected
+    subprocess.run(args, check=True)
+    assert readme.read_text(encoding="utf-8") == expected

@@ -39,10 +39,7 @@ source_hash: eccfb62e8813
 
 ### 1. Compose-Datei holen und starten { #1-fetch-the-compose-file-and-launch }
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/GeiserX/CashPilot/main/docker-compose.yml
-docker compose up -d
-```
+Führe den [geprüften Docker-Installationsbefehl](https://github.com/GeiserX/CashPilot#quick-start) in Bash aus. Er legt den Ordner `cashpilot` an und startet die App. Führe weitere Compose-Befehle in diesem Ordner aus.
 
 Das startet drei dauerhaft laufende Container. Vor ihnen läuft bei jedem `up` ein einmaliger
 `cashpilot-migrate` und beendet sich mit Code 0, daher zeigt

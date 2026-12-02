@@ -38,10 +38,7 @@ source_hash: eccfb62e8813
 
 ### 1. اجلب ملف compose وشغّله { #1-fetch-the-compose-file-and-launch }
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/GeiserX/CashPilot/main/docker-compose.yml
-docker compose up -d
-```
+شغّل [أمر تثبيت Docker الذي يتحقق من الملف](https://github.com/GeiserX/CashPilot#quick-start) في Bash. ينشئ مجلد `cashpilot` ويشغّل التطبيق. نفّذ أوامر Compose اللاحقة من ذلك المجلد.
 
 يشغّل هذا ثلاث حاويات تعمل باستمرار. وقبلها تعمل الحاوية `cashpilot-migrate`
 مرة واحدة وتخرج برمز 0 في كل `up`، لذلك يعرضها

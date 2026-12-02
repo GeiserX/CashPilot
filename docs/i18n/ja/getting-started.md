@@ -39,10 +39,7 @@ source_hash: eccfb62e8813
 
 ### 1. compose ファイルを取得して起動する { #1-fetch-the-compose-file-and-launch }
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/GeiserX/CashPilot/main/docker-compose.yml
-docker compose up -d
-```
+Bash で[ファイルを検証する Docker インストールコマンド](https://github.com/GeiserX/CashPilot#quick-start)を実行します。コマンドは `cashpilot` フォルダーを作成してアプリを起動します。以降の Compose コマンドはそのフォルダーで実行します。
 
 これで常駐するコンテナが 3 つ起動します。その前に、1 回だけ動く
 `cashpilot-migrate` が `up` のたびに実行され、コード 0 で終了します。そのため

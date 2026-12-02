@@ -40,10 +40,7 @@ source_hash: eccfb62e8813
 
 ### 1. ดาวน์โหลดไฟล์ compose แล้วเริ่มระบบ { #1-fetch-the-compose-file-and-launch }
 
-```bash
-curl -fsSLO https://raw.githubusercontent.com/GeiserX/CashPilot/main/docker-compose.yml
-docker compose up -d
-```
+เรียกใช้ [คำสั่งติดตั้ง Docker ที่ตรวจสอบไฟล์](https://github.com/GeiserX/CashPilot#quick-start) ใน Bash คำสั่งนี้จะสร้างโฟลเดอร์ `cashpilot` และเริ่มแอป จากนั้นให้เรียกใช้คำสั่ง Compose จากโฟลเดอร์นี้
 
 คำสั่งนี้เริ่มคอนเทนเนอร์ที่ทำงานต่อเนื่องสามตัว ก่อนหน้านั้น
 `cashpilot-migrate` ซึ่งทำงานครั้งเดียวจะรันแล้วจบด้วยรหัส 0 ทุกครั้งที่ `up`
