@@ -10263,6 +10263,22 @@ class TestReadinessFollowups:
             proxy_tunnel._remove_original(orchestrator._get_client(), old, tunnel)
         assert old.id in docker.by_id
 
+    def test_an_original_whose_stop_failed_is_never_stopped_again_after_the_check(self, docker):
+        # The first stop fails, so the original still runs: a second stop before
+        # the DELETE would take seconds the check made after the first one never saw.
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        old = self._empty_old_tunnel(docker, tunnel)
+        stops = []
+
+        def stop(*args, **kwargs):
+            stops.append(1)
+            raise APIError("500 Server Error: stop timed out")
+
+        with patch.object(old, "stop", stop):
+            assert proxy_tunnel._remove_original(orchestrator._get_client(), old, tunnel) is True
+        assert len(stops) == 1 and old.id not in docker.by_id
+
     def test_control_an_original_goes_when_the_successors_gate_stays_up(self, docker):
         _deploy_isolated()
         tunnel = docker.named(OWN_TUNNEL)
