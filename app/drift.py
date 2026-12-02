@@ -239,16 +239,30 @@ def container_drift(
     want_devices = {_device_target(d) for d in docker_conf.get("devices") or []} - {""}
     have_devices = set(shape.get("devices") or [])
     # A serial receiver (docker.serial_devices) is the one the deployment record
-    # names in SERIAL_DEVICE, as main._build_deploy_devices maps it. With no
-    # record, which receiver it should be is the record's to decide, so an exact
-    # /dev/ttyUSB<n> or /dev/ttyACM<n> is left unjudged.
+    # names in SERIAL_DEVICE (or the catalog default when the record omits the
+    # key, matching main._merge_recorded_spec), as main._build_deploy_devices
+    # maps it. With no record, which receiver it should be is the record's to
+    # decide, so an exact /dev/ttyUSB<n> or /dev/ttyACM<n> is left unjudged.
     serial_devices: set[str] = set()
     if docker_conf.get("serial_devices") is True:
-        chosen = str(((recorded or {}).get("env") or {}).get("SERIAL_DEVICE") or "").strip()
         if recorded is None:
             serial_devices = {d for d in have_devices if catalog.SERIAL_DEVICE_RE.fullmatch(d)}
-        elif catalog.SERIAL_DEVICE_RE.fullmatch(chosen):
-            want_devices = want_devices | {chosen}
+        else:
+            rec_env = recorded.get("env") if isinstance(recorded.get("env"), dict) else {}
+            if "SERIAL_DEVICE" in rec_env:
+                raw_serial = rec_env.get("SERIAL_DEVICE")
+            else:
+                raw_serial = next(
+                    (
+                        v.get("default")
+                        for v in docker_conf.get("env") or []
+                        if isinstance(v, dict) and v.get("key") == "SERIAL_DEVICE"
+                    ),
+                    "",
+                )
+            chosen = str(raw_serial or "").strip()
+            if catalog.SERIAL_DEVICE_RE.fullmatch(chosen):
+                want_devices = want_devices | {chosen}
     if missing := want_devices - have_devices:
         found.append(f"missing device {_names(missing)}, which the catalog now passes in")
     grant = gpu.spec_of(svc)

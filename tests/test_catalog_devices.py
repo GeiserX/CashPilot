@@ -525,6 +525,19 @@ class TestDriftKnowsTheReceiver:
     def test_with_no_record_the_receiver_is_left_unjudged(self):
         assert self._device_findings(None) == []
 
+    def test_a_record_without_serial_device_falls_back_to_the_catalog_default(self):
+        default_shape = {**self.SHAPE, "devices": ["/dev/ttyACM0"]}
+        assert self._device_findings({"env": {}}, shape=default_shape) == []
+        assert self._device_findings({}, shape=default_shape) == []
+        found = self._device_findings({"env": {}})
+        assert any("/dev/ttyUSB1" in f for f in found)
+        assert any("/dev/ttyACM0" in f for f in found)
+
+    def test_a_record_with_empty_serial_device_does_not_fall_back_to_default(self):
+        default_shape = {**self.SHAPE, "devices": ["/dev/ttyACM0"]}
+        found = self._device_findings({"env": {"SERIAL_DEVICE": ""}}, shape=default_shape)
+        assert any("/dev/ttyACM0" in f for f in found)
+
     def test_a_service_without_the_flag_still_flags_a_serial_device(self):
         from app import drift
 
