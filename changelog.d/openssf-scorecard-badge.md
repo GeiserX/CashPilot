@@ -1,0 +1,1 @@
+- The README links to the published OpenSSF Scorecard results.
