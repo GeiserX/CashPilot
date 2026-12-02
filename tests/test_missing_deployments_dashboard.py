@@ -258,6 +258,7 @@ class TestDashboardMissingRows:
             "status": "exited",
             "container_id": "earner-id",
             "moving": True,
+            "routed_move": True,
         }
         worker = _worker(1, "alpha", extra_info={"proxied": [copy]})
         deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
@@ -265,17 +266,38 @@ class TestDashboardMissingRows:
 
         assert _call_deployed([worker], deployments, specs) == []
 
-    def test_a_separate_proxied_copy_does_not_hide_a_missing_direct_deployment(self):
+    @pytest.mark.parametrize("moving", [False, True])
+    def test_a_separate_proxied_copy_does_not_hide_a_missing_direct_deployment(self, moving):
         copy = {
             "slug": "honeygain",
             "proxy_id": 3,
             "name": "cashpilot-honeygain-p3",
             "status": "running",
             "container_id": "earner-id",
+            "moving": moving,
         }
         worker = _worker(1, "alpha", extra_info={"proxied": [copy]})
         deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
         specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
 
         rows = _call_deployed([worker], deployments, specs)
+        assert [(row["slug"], row["container_status"]) for row in rows] == [("honeygain", "missing")]
+
+    def test_an_offline_workers_old_move_does_not_hide_another_workers_missing_deployment(self):
+        copy = {
+            "slug": "honeygain",
+            "proxy_id": 3,
+            "status": "exited",
+            "container_id": "earner-id",
+            "moving": True,
+            "routed_move": True,
+        }
+        workers = [
+            _worker(1, "alpha"),
+            _worker(2, "bravo", status="offline", extra_info={"proxied": [copy]}),
+        ]
+        deployments = [{"slug": "honeygain", "status": "running", "deployed_at": OLD}]
+        specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
+
+        rows = _call_deployed(workers, deployments, specs)
         assert [(row["slug"], row["container_status"]) for row in rows] == [("honeygain", "missing")]

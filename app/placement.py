@@ -267,19 +267,19 @@ def missing_deployments(
             continue
         wid = worker["id"]
         docker_workers.add(wid)
-        if isinstance(copies := info.get("proxied"), list):
-            # The worker reports aside and staged earners under their usual
-            # name. Hold the verdict while such a copy is moving.
-            present.update(
-                e["slug"] for e in copies if isinstance(e, dict) and e.get("slug") and e.get("moving") is True
-            )
         if worker.get("status") != "online":
             continue
         seen = _sqlite_time(worker.get("last_heartbeat"))
+        if seen is None or seen < cutoff:
+            continue
+        if isinstance(copies := info.get("proxied"), list):
+            # The copy's own tunnel can identify a routed deployment while
+            # the earner is aside and the route marker is changing.
+            present.update(
+                e["slug"] for e in copies if isinstance(e, dict) and e.get("slug") and e.get("routed_move") is True
+            )
         if (
-            seen is None
-            or seen < cutoff
-            or info.get("docker_available") is not True
+            info.get("docker_available") is not True
             or info.get("containers_listed") is not True
             or not isinstance(copies, list)
             or info.get("proxied_listed") is not True

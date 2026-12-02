@@ -2959,9 +2959,18 @@ class TestAnAsideTheHeartbeatCannotSettle:
         with patch.object(orchestrator, "_identity_entry", return_value={"identity_digest": "d"}):
             (entry,) = _heartbeat()
         assert entry["name"] == "cashpilot-honeygain-p3" and entry["status"] == "exited"
-        assert entry["moving"] is True
+        assert "routed_move" not in entry
         assert entry["container_id"] == earner.short_id and "identity_digest" not in entry
         assert earner.status == "exited"
+
+    def test_the_tunnel_identifies_a_routed_earner_when_the_route_marker_is_gone(self, docker):
+        with patch.object(proxy_tunnel.route_gate, "routed", return_value={"honeygain": 3}):
+            earner = _aside_that_cannot_be_settled(docker)
+
+        (entry,) = _heartbeat()
+
+        assert entry["container_id"] == earner.short_id
+        assert entry["routed_move"] is True
 
     def test_control_a_settled_aside_is_listed_with_its_digest(self, docker):
         earner = _left_aside(docker)
