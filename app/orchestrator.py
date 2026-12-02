@@ -6247,20 +6247,43 @@ def _check_proxy_binds(working_dir: str, extra_paths: list[str]) -> None:
 LAST_RELEASE_WITHOUT_CHANGE_RECORDS = "3.4.0"
 
 
+def _may_predate_change_records(tag: str) -> bool:
+    """Whether the worker image ``tag`` may be a release without the change records.
+
+    An exact release is judged by its number. An alias (``3``, ``3.4``) pulls
+    the newest release of its series: one above LAST_RELEASE_WITHOUT_CHANGE_RECORDS
+    is newer, and one that holds it is newer only when it holds this worker's own
+    newer release too. A tag that names no release (``latest``, a manual build)
+    or a digest alone cannot be judged before the pull, so it goes ahead."""
+    wanted = version.release_tuple(tag)
+    last = version.release_tuple(LAST_RELEASE_WITHOUT_CHANGE_RECORDS) or ()
+    if wanted is None:
+        return False
+    if len(wanted) >= len(last):
+        return not version.is_newer(tag, LAST_RELEASE_WITHOUT_CHANGE_RECORDS)
+    series = last[: len(wanted)]
+    if wanted != series:
+        return wanted < series
+    own = version.release_tuple(version.current())
+    return not (
+        own is not None
+        and own[: len(wanted)] == wanted
+        and version.is_newer(version.current(), LAST_RELEASE_WITHOUT_CHANGE_RECORDS)
+    )
+
+
 def _hold_changes_for_downgrade(cfg: dict[str, Any], service: str) -> bool:
     """Refuse an update to a worker that cannot finish a recorded copy move or tunnel promotion.
 
     Such a worker reads the records as something else: it refuses the move, or
     deletes the staged tunnel of a promotion without giving the final name back.
-    A tag that is not a release (``latest``, a digest) is never older than this
-    worker's records, so only a release at or below the last one without them
-    is refused, and only while a record exists. Whether the update is such a
+    Refused only for a tag that may name such a release (_may_predate_change_records),
+    and only while one is half done. Whether the update is such a
     downgrade: then no new move or promotion starts until its updater is gone
     (proxy_tunnel.hold_changes_for_downgrade), and the caller names that updater
     (proxy_tunnel.downgrade_started)."""
     image = str(((cfg.get("services") or {}).get(service) or {}).get("image") or "")
-    target = _split_image(image)[1]
-    if version.release_tuple(target) is None or version.is_newer(target, LAST_RELEASE_WITHOUT_CHANGE_RECORDS):
+    if not _may_predate_change_records(_split_image(image)[1]):
         return False
     from app import proxy_tunnel  # here: proxy_tunnel imports this module
 
@@ -6270,11 +6293,15 @@ def _hold_changes_for_downgrade(cfg: dict[str, Any], service: str) -> bool:
         # Unread is not none: the records may hold one.
         pending = [os.path.basename(proxy_tunnel.MOVE_MARKER), os.path.basename(proxy_tunnel.PROMOTION_MARKER)]
     if pending:
-        proxy_tunnel.downgrade_started(None)
         raise SelfUpdateUnavailable(
             t("err.orchestrator.not_downgrading_mid_change", image=image, names=", ".join(pending))
         )
     return True
+
+
+#: One self-update at a time in this worker: a second, started while the first
+#: still resolves its config, would replace the first's hold on copy moves.
+_self_update_lock = threading.Lock()
 
 
 def spawn_self_update() -> dict[str, Any]:
@@ -6284,6 +6311,15 @@ def spawn_self_update() -> dict[str, Any]:
     update (not deployed via Compose, or the worker cannot see itself), and
     when an update is already running.
     """
+    if not _self_update_lock.acquire(blocking=False):
+        raise SelfUpdateUnavailable(t("err.orchestrator.update_already_running"))
+    try:
+        return _spawn_self_update()
+    finally:
+        _self_update_lock.release()
+
+
+def _spawn_self_update() -> dict[str, Any]:
     client = _get_client()
     me = _self_container(client)
     if me is None:
@@ -6441,7 +6477,13 @@ def spawn_self_update() -> dict[str, Any]:
         # conflict on the fixed helper name — that is the already-running
         # answer, not an outage. Anything else from the daemon is.
         if getattr(exc, "status_code", None) == 409:
+            # The hold stays: the other updater may be a downgrade too, and
+            # the hold lapses on its own (proxy_tunnel.DOWNGRADE_START_SECONDS).
             raise SelfUpdateUnavailable(t("err.orchestrator.update_already_running_helper_name")) from exc
+        if downgrade:
+            from app import proxy_tunnel  # here: proxy_tunnel imports this module
+
+            proxy_tunnel.downgrade_started(None)  # no updater: nothing to wait for
         logger.warning("Self-update helper failed to start: %s", exc)
         refusal = proxy_refusal(exc)
         if refusal:
