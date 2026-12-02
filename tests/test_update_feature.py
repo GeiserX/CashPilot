@@ -633,6 +633,108 @@ class TestNoDowngradeMidChange:
             orchestrator.spawn_self_update()
         assert _updater_started(client)
 
+    def test_a_downgrade_is_refused_while_a_change_runs_between_two_records(self, tmp_path, monkeypatch):
+        # A tunnel replacement clears its promotion record before it moves the
+        # copies: no record then, but the change still runs under its proxy's lock.
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        monkeypatch.setattr(proxy_tunnel, "_deploy_locks", {})
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        lock = proxy_tunnel._deploy_lock(3)
+        lock.acquire()
+        try:
+            with (
+                patch.object(orchestrator, "_get_client", return_value=client),
+                pytest.raises(orchestrator.SelfUpdateUnavailable, match=proxy_tunnel.shared_tunnel_name(3)),
+            ):
+                orchestrator.spawn_self_update()
+            assert not _updater_started(client)
+            assert self._new_records(client) == [True, True]  # and it may finish
+        finally:
+            lock.release()
+
+    def test_control_an_idle_proxy_does_not_refuse_the_downgrade(self, tmp_path, monkeypatch):
+        from app import proxy_tunnel
+
+        self._records(tmp_path, monkeypatch)
+        monkeypatch.setattr(proxy_tunnel, "_deploy_locks", {})
+        proxy_tunnel._deploy_lock(3)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        with patch.object(orchestrator, "_get_client", return_value=client):
+            orchestrator.spawn_self_update()
+        assert _updater_started(client)
+        assert proxy_tunnel._deploy_lock(3).acquire(blocking=False)  # given back
+
+    def test_a_second_update_waits_for_the_first(self, tmp_path, monkeypatch):
+        # Two at once would each set the hold, and the first's could be released.
+        self._records(tmp_path, monkeypatch)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        orchestrator._self_update_lock.acquire()
+        try:
+            with (
+                patch.object(orchestrator, "_get_client", return_value=client),
+                pytest.raises(orchestrator.SelfUpdateUnavailable),
+            ):
+                orchestrator.spawn_self_update()
+        finally:
+            orchestrator._self_update_lock.release()
+        assert not _updater_started(client)
+        with patch.object(orchestrator, "_get_client", return_value=client):
+            orchestrator.spawn_self_update()  # and goes ahead once it is over
+        assert _updater_started(client)
+
+    @pytest.mark.parametrize(("status", "held"), [(409, True), (500, False)])
+    def test_an_updater_docker_refused_keeps_the_hold_only_for_another_update(
+        self, tmp_path, monkeypatch, status, held
+    ):
+        # 409: another updater, maybe a downgrade too, has the name. Anything
+        # else: no updater runs, so nothing to wait for.
+        from docker.errors import APIError
+
+        self._records(tmp_path, monkeypatch)
+        client = self._client("drumsergio/cashpilot-worker:3.4.0")
+        preflight = client.containers.run.side_effect
+
+        def run(image, *args, **kwargs):
+            if kwargs.get("name") == orchestrator.UPDATER_NAME:
+                raise APIError("refused", response=MagicMock(status_code=status))
+            return preflight(image, *args, **kwargs)
+
+        client.containers.run.side_effect = run
+        with (
+            patch.object(orchestrator, "_get_client", return_value=client),
+            pytest.raises((orchestrator.SelfUpdateUnavailable, RuntimeError)),
+        ):
+            orchestrator.spawn_self_update()
+        assert self._new_records(client) == [not held, not held]
+
+    @pytest.mark.parametrize(
+        ("tag", "running", "refused"),
+        [
+            ("3", "3.5.0", False),  # the newest 3.x is at least the running 3.5.0
+            ("3.4", "3.4.2", False),
+            ("4", "3.4.0", False),
+            ("3.5", "unknown", False),
+            ("3", "3.4.0", True),  # the newest 3.x may be 3.4.0 or older
+            ("3.4", "3.5.0", True),  # the newest 3.4.x may be 3.4.0
+            ("3", "unknown", True),
+            ("2", "3.5.0", True),
+            ("3.3", "3.5.0", True),
+        ],
+    )
+    def test_a_series_tag_is_judged_by_the_release_it_may_pull(self, tmp_path, monkeypatch, tag, running, refused):
+        self._records(tmp_path, monkeypatch, moves=[self.MOVE])
+        monkeypatch.setenv("CASHPILOT_VERSION", running)
+        client = self._client(f"drumsergio/cashpilot-worker:{tag}")
+        with patch.object(orchestrator, "_get_client", return_value=client):
+            if refused:
+                with pytest.raises(orchestrator.SelfUpdateUnavailable, match="cashpilot-honeygain-p3"):
+                    orchestrator.spawn_self_update()
+            else:
+                orchestrator.spawn_self_update()
+        assert _updater_started(client) is not refused
+
 
 class TestUpdaterImage:
     """The helper image has to be on the host before the preflight starts. Behind

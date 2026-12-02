@@ -205,15 +205,35 @@ DOWNGRADE_START_SECONDS = 120
 
 
 def hold_changes_for_downgrade() -> list[str]:
-    """Stop new copy moves and tunnel promotions, and return the ones already half done.
+    """Stop new copy moves and tunnel promotions, unless one is half done: then name them, and hold nothing.
 
-    Under the lock every record is written with (_record_pair), so none starts
-    between this read and the hold. Raises OSError when a record cannot be read;
-    the caller releases the hold when it refuses the update."""
+    Half done is a recorded one, or any change running now on a proxy: it holds
+    the proxy's lock, and may be between two records (a tunnel promoted, its
+    copies not moved yet). So the hold is set only while no change runs, and a
+    change that starts after it is refused at its first record, before it
+    moved anything (_record_pair). Raises OSError when a record cannot be read,
+    and holds nothing then either."""
     global _downgrade
-    with _held_lock:
-        _downgrade = ("", time.monotonic())
-        return half_done_changes()
+    taken: list[threading.Lock] = []
+    # The guard too: a proxy's first change cannot make its lock meanwhile.
+    with _deploy_locks_guard:
+        try:
+            busy = []
+            for pid, lock in sorted(_deploy_locks.items()):
+                if lock.acquire(blocking=False):
+                    taken.append(lock)
+                else:
+                    busy.append(shared_tunnel_name(pid))
+            if busy:
+                return busy
+            with _held_lock:
+                pending = half_done_changes()
+                if not pending:
+                    _downgrade = ("", time.monotonic())
+                return pending
+        finally:
+            for lock in taken:
+                lock.release()
 
 
 def downgrade_started(updater_id: str | None) -> None:
