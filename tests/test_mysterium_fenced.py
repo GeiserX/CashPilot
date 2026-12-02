@@ -1926,6 +1926,15 @@ class TestTheGuardNeverStartsAHalfWrittenRestore:
         assert caught.value.status_code == 503
 
 
+def _creates_in(docker):
+    """_create_container_id against a _FakeDocker: the create, then Docker's ID."""
+
+    def create(client, kwargs):
+        return docker.create(**kwargs).id
+
+    return create
+
+
 class TestAProxiedRedeployOverAnUnsettledAside:
     def test_it_is_refused_before_the_running_copy_stops(self, markers):
         # The proxy caller (retire_replaced) never takes a leftover aside for its
@@ -1950,6 +1959,45 @@ class TestAProxiedRedeployOverAnUnsettledAside:
         docker = _FakeDocker(old, leftover)
         _raw_deploy(client=docker.client, old=old)
         assert leftover.removed and docker.get("cashpilot-mysterium") is docker.created
+
+    @pytest.mark.parametrize("callback", ["start_created", "retire_replaced"])
+    def test_a_callers_refusal_keeps_its_own_status(self, markers, callback):
+        # The proxy caller's readiness refusal (ProxyTunnelError, 409) from either
+        # callback is rolled back like any failure, and answers with its own status
+        # and words, never as a container that could not be created (500).
+        from app.proxy_tunnel import ProxyTunnelError
+
+        old = _running_old()
+        old.id = "old"
+        docker = _FakeDocker(old)
+
+        def refuse(*_args):
+            raise ProxyTunnelError("the tunnel is not ready", 409)
+
+        with (
+            patch.object(orchestrator, "_create_container_id", _creates_in(docker)),
+            pytest.raises(orchestrator.ContainerRuntimeError) as refused,
+        ):
+            _raw_deploy(client=docker.client, old=old, **{callback: refuse})
+        assert refused.value.status_code == 409
+        assert str(refused.value).startswith("the tunnel is not ready ")
+        assert "could not be created" not in str(refused.value)
+        assert docker.get("cashpilot-mysterium") is old and docker.created.removed
+
+    def test_control_an_unexpected_callback_error_stays_a_500(self, markers):
+        old = _running_old()
+        old.id = "old"
+        docker = _FakeDocker(old)
+
+        def boom(_container):
+            raise RuntimeError("boom")
+
+        with (
+            patch.object(orchestrator, "_create_container_id", _creates_in(docker)),
+            pytest.raises(orchestrator.ContainerRuntimeError, match="could not be created: boom") as failed,
+        ):
+            _raw_deploy(client=docker.client, old=old, start_created=boom)
+        assert failed.value.status_code == 500
 
     def test_a_refused_explicit_create_never_removes_another_clients_container(self, markers):
         # start_created asks for Docker's create and start as two calls, as

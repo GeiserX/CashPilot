@@ -2790,6 +2790,10 @@ def _deploy_failure(exc: BaseException, restored: str, slug: str = "") -> Contai
         return ImageUpdateFailed(f"{exc} {restored}", exc.status_code, verified=exc.verified, restored=exc.restored)
     if isinstance(exc, ContainerRuntimeError):
         return ContainerRuntimeError(f"{exc} {restored}", exc.status_code)
+    if isinstance(exc, RuntimeError) and isinstance(status := getattr(exc, "status_code", None), int):
+        # A caller's refusal from start_created or retire_replaced (the proxy
+        # caller's ProxyTunnelError) says its own status, as it does elsewhere.
+        return ContainerRuntimeError(f"{exc} {restored}", status)
     refusal = proxy_refusal(exc) if isinstance(exc, APIError) else None
     if refusal:
         if "device" in refusal and proxy_policy_current() is False and (fix := proxy_policy_fix()):
