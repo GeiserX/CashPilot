@@ -1399,7 +1399,12 @@ async def close_shared() -> None:
     _shared_closes[id(loop)] = _shared_closes.get(id(loop), 0) + 1
     if not pending:
         if conn is not None:
-            await conn.close()
+            raw = conn._connection
+            try:
+                await conn.close()
+            finally:
+                if raw is not None:
+                    _stale_after_rollback.discard(id(raw))
         return
     _logger.warning(
         "Closing the database with %d earnings import(s) still writing after %g s; what they had not "
@@ -1412,7 +1417,11 @@ async def close_shared() -> None:
         # give up. The one writing cannot be stopped: sqlite3's interrupt does
         # not end a busy wait. The close queues behind its statement, so it is
         # not waited for here; SQLite rolls back whatever is not committed.
+        raw = conn._connection
         closing = asyncio.ensure_future(conn.close())
+        if raw is not None:
+            key = id(raw)
+            closing.add_done_callback(lambda _closing: _stale_after_rollback.discard(key))
         _late_closes.add(closing)
         closing.add_done_callback(_late_closes.discard)
         closing.add_done_callback(_report_late_close)
@@ -2707,20 +2716,12 @@ async def save_deployment(
         try:
             spec_encrypted = encrypt_value(json.dumps(spec, sort_keys=True))
         except (TypeError, ValueError):
-            # A deploy must not fail because the bookkeeping did. Degrade to
-            # today's behaviour - no record, so the next redeploy rebuilds from
-            # the catalog - but say so loudly, because that redeploy is then the
-            # one that can silently change the container.
+            # The upsert keeps any existing spec when this save has none.
             _logger.error(
-                "Could not serialise the deployed spec for %s; it will NOT be recorded, "
-                "so a later redeploy will fall back to the catalog",
+                "Could not serialise the deployed spec for %s; keeping any previously recorded spec",
                 slug,
                 exc_info=True,
             )
-    else:
-        existing = await get_deployment(slug)
-        if existing:
-            spec_encrypted = existing.get("spec_encrypted") or ""
 
     seed_key = None
     if spec_encrypted and spec is not None and worker_id is not None:
@@ -2735,9 +2736,15 @@ async def save_deployment(
             await _keep_legacy_fleet_wallet(db, slug, seed_key, worker_id)
         await db.execute(
             """
-            INSERT OR REPLACE INTO deployments
+            INSERT INTO deployments
                 (slug, container_id, env_vars_encrypted, spec_encrypted, deployed_at, status)
             VALUES (?, ?, ?, ?, datetime('now'), ?)
+            ON CONFLICT(slug) DO UPDATE SET
+                container_id = excluded.container_id,
+                env_vars_encrypted = excluded.env_vars_encrypted,
+                spec_encrypted = COALESCE(NULLIF(excluded.spec_encrypted, ''), deployments.spec_encrypted),
+                deployed_at = excluded.deployed_at,
+                status = excluded.status
             """,
             (slug, container_id, env_vars_encrypted, spec_encrypted, status),
         )

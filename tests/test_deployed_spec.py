@@ -89,6 +89,59 @@ class TestSpecPersistence:
 
         assert asyncio.run(run()) is None
 
+    @pytest.mark.asyncio
+    async def test_a_tracking_save_preserves_a_spec_written_while_it_was_waiting(self, db, monkeypatch):
+        read_before_deploy = asyncio.Event()
+        deploy_finished = asyncio.Event()
+        track = None
+        reading_tracking = False
+        get_deployment = database.get_deployment
+        get_db = database._get_db
+
+        async def pause_tracking():
+            read_before_deploy.set()
+            await deploy_finished.wait()
+
+        async def delayed_get_deployment(slug):
+            nonlocal reading_tracking
+            if asyncio.current_task() is not track:
+                return await get_deployment(slug)
+            reading_tracking = True
+            try:
+                row = await get_deployment(slug)
+            finally:
+                reading_tracking = False
+            await pause_tracking()
+            return row
+
+        async def delayed_get_db():
+            if asyncio.current_task() is track and not reading_tracking and not read_before_deploy.is_set():
+                await pause_tracking()
+            return await get_db()
+
+        monkeypatch.setattr(database, "get_deployment", delayed_get_deployment)
+        monkeypatch.setattr(database, "_get_db", delayed_get_db)
+        spec = {"image": "saved-image"}
+        track = asyncio.create_task(database.save_deployment("svc", "tracked", status="external"))
+        try:
+            await asyncio.wait_for(read_before_deploy.wait(), timeout=5)
+            await database.save_deployment("svc", "deployed", spec=spec)
+        finally:
+            deploy_finished.set()
+            await track
+
+        assert await database.get_deployment_spec("svc") == spec
+        assert (await get_deployment("svc"))["status"] == "external"
+
+    @pytest.mark.asyncio
+    async def test_a_spec_that_cannot_be_serialized_preserves_the_existing_record(self, db):
+        spec = {"image": "saved-image"}
+        await database.save_deployment("svc", "old", spec=spec)
+        await database.save_deployment("svc", "new", spec={"env": {"INVALID": {"a", "b"}}})
+
+        assert await database.get_deployment_spec("svc") == spec
+        assert (await database.get_deployment("svc"))["container_id"] == "new"
+
     def test_undecryptable_spec_reads_as_none_rather_than_half_a_spec(self, db):
         """A key mismatch must fall back to the catalog, not deploy a corrupt spec."""
 
