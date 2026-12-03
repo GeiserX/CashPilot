@@ -398,7 +398,9 @@ def _sync_folder(path: str) -> None:
             )
     finally:
         if folder is not None:
-            os.close(folder)
+            # A close error (EINTR) after the fsync undoes no flush, and the fd is gone either way.
+            with contextlib.suppress(OSError):
+                os.close(folder)
 
 
 def _recorded_containers() -> dict[str, str]:
@@ -543,6 +545,25 @@ def _record_unrecorded_trips() -> set[str]:
     return recorded
 
 
+def _drop_cleared_trips() -> None:
+    """Drop the trip records whose hold was cleared: a Start or deploy that
+    cleared the stop but not the record (logged, _clear_trip_record) left the
+    cap refusing a copy its owner runs. A hold always goes on disk before its
+    trip record (_hold_for_trip, _record_unrecorded_trips), so one without its
+    hold, on disk or in memory, holds nothing. A failure waits for the next beat."""
+    with _held_lock:
+        try:
+            trips = _read_names(TRIPPED_MARKER)
+            if not trips:
+                return
+            holds = {name.removesuffix(_WATCHDOG_CLEAR_SUFFIX) for name in _read_names(HELD_MARKER)}
+            kept = trips & (holds | _trips_unrecorded)
+            if kept != trips:
+                _write_names(TRIPPED_MARKER, kept)
+        except OSError as exc:
+            logger.warning("Could not drop the cleared watchdog holds: %s", exc)
+
+
 def _created_key(name: str, previous: str, container_id: str) -> str:
     return f"{name}@{previous}@{container_id}"
 
@@ -603,6 +624,9 @@ def _move_ids_are_absent(client: Any, old_id: str, clone_id: str) -> bool:
 
 
 def _forget_removed_copy(name: str) -> None:
+    with _held_lock:
+        # Gone: no beat writes its trip hold back, whatever the disk does below.
+        _trips_unrecorded.discard(name)
     _set_held(name, False)
     _forget_container(name)
     with _held_lock:
@@ -6297,6 +6321,7 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
     # down otherwise is stopped, so the heartbeat starts both again together.
     trips: set[str] = set()
     recorded = _record_unrecorded_trips()
+    _drop_cleared_trips()
     # Memory first: a trip record the disk cannot read hides none kept there.
     watchdog_held: set[str] = set(_trips_unrecorded)
     with contextlib.suppress(OSError):
@@ -6541,9 +6566,15 @@ def _stop_watchdog_held(client: Any, earners: list[Any], watchdog_held: set[str]
             for earner in running:
                 name = _watchdog_name(earner)
                 try:
-                    earner.reload()
-                    if earner.status not in _LIVE:
+                    try:
+                        earner.reload()
+                    except NotFound:
                         continue
+                    except Exception as exc:  # noqa: BLE001 - the listing said it runs: stopped by its ID
+                        logger.warning("Could not read %s, held by a trip: %s", earner.name, redact(str(exc)))
+                    else:
+                        if earner.status not in _LIVE:
+                            continue
                     try:
                         trip = _trip_held(name)
                     except OSError:
