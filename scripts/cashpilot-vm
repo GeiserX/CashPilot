@@ -447,37 +447,57 @@ render_ns_rules() {
 # Everything in the namespace that decides where a packet from the guest can
 # go, in a stable form. The tap's up/down flag and its kernel routes are left
 # out: they are what the guard switches.
+# Each read is checked before its output is used: a read that fails fails
+# the fingerprint, so it never compares equal to a golden copy made from the
+# same failure. IPv6 rules and the sysctls are read as before: IPv6 is off
+# in the namespace, and a sysctl that cannot be read prints "missing".
 ns_fingerprint() {
+  local out k
   {
     echo "## links"
-    nsx ip -o link show | awk '{sub(/@.*/, "", $2); sub(/:$/, "", $2); print $2}' | sort
+    out=$(nsx ip -o link show) || return 1
+    lines_of "$out" | awk '{sub(/@.*/, "", $2); sub(/:$/, "", $2); print $2}' | sort
     echo "## addresses"
-    nsx ip -o addr show | awk '{print $2, $3, $4}' | sort
+    out=$(nsx ip -o addr show) || return 1
+    lines_of "$out" | awk '{print $2, $3, $4}' | sort
     echo "## rules"
-    nsx ip -4 rule show
+    out=$(nsx ip -4 rule show) || return 1
+    lines_of "$out"
     nsx ip -6 rule show 2>/dev/null || true
     echo "## routes"
-    nsx ip -4 route show table all | { grep -v -e "dev $TAP proto kernel" -e "^local $TAP_GW dev $TAP" -e "^broadcast .* dev $TAP" || true; } | sort
+    out=$(nsx ip -4 route show table all) || return 1
+    lines_of "$out" | { grep -v -e "dev $TAP proto kernel" -e "^local $TAP_GW dev $TAP" -e "^broadcast .* dev $TAP" || true; } | sort
     echo "## sysctl"
     for k in net.ipv4.ip_forward net.ipv6.conf.all.disable_ipv6 net.ipv6.conf.default.disable_ipv6 \
       "net.ipv6.conf.$TAP.disable_ipv6" "net.ipv6.conf.$VETH_NS.disable_ipv6"; do
       printf '%s=%s\n' "$k" "$(nsx sysctl -n "$k" 2>/dev/null || echo missing)"
     done
-    ns_filter_sections "$NS"
+    ns_filter_sections "$NS" || return 1
   } 2>&1
 }
 
+# $1 as lines, and nothing at all for an empty $1.
+lines_of() { [ -z "$1" ] || printf '%s\n' "$1"; }
+
 # The packet filter part of the fingerprint, of namespace $1, counters
-# stripped: iptables-save, ip6tables-save and the nft ruleset.
+# stripped: iptables-save, ip6tables-save and the nft ruleset. Fails when a
+# save that is installed fails: with its output gone, a scratch and a live
+# save that failed alike would read the same.
 ns_filter_sections() {
+  local out
   {
     echo "## iptables"
-    ip netns exec "$1" iptables-save | { grep -v -e '^#' || true; } | sed -E 's/\[[0-9]+:[0-9]+\]//'
+    out=$(ip netns exec "$1" iptables-save) || return 1
+    lines_of "$out" | { grep -v -e '^#' || true; } | sed -E 's/\[[0-9]+:[0-9]+\]//'
     echo "## ip6tables"
-    ip netns exec "$1" ip6tables-save 2>/dev/null | grep -v -e '^#' | sed -E 's/\[[0-9]+:[0-9]+\]//' || true
+    if has ip6tables-save; then
+      out=$(ip netns exec "$1" ip6tables-save 2>/dev/null) || return 1
+      lines_of "$out" | { grep -v -e '^#' || true; } | sed -E 's/\[[0-9]+:[0-9]+\]//'
+    fi
     if has nft; then
       echo "## nft"
-      ip netns exec "$1" nft -s list ruleset 2>/dev/null || true
+      out=$(ip netns exec "$1" nft -s list ruleset 2>/dev/null) || return 1
+      lines_of "$out"
     fi
   } 2>&1
 }
@@ -789,7 +809,8 @@ ns_base_ok() {
     [ "$(ns_base "$live")" = "$(ns_base "$(cat "$golden")")" ]
     return
   fi
-  up=$(nsx ip -o link show up | awk '{sub(/@.*/, "", $2); sub(/:$/, "", $2); print $2}')
+  up=$(nsx ip -o link show up) || return 1
+  up=$(lines_of "$up" | awk '{sub(/@.*/, "", $2); sub(/:$/, "", $2); print $2}')
   for l in $(fp_section "$live" links); do
     case " lo $TAP $VETH_NS " in *" $l "*) continue ;; esac
     case " $NS_FALLBACK_LINKS " in *" $l "*) ;; *) return 1 ;; esac
@@ -1460,7 +1481,11 @@ guard_check() {
   fi
   host_rules_ensure || host_rules=failed
   if is_desktop; then
-    r=$(net_conflict "$NET_BASE")
+    if ! r=$(net_conflict "$NET_BASE"); then
+      guard_cut "this computer's routes could not be read" || { guard_fail "could not cut the guest"; return 1; }
+      guard_fail "this computer's routes could not be read, so no overlap with the guest's network can be ruled out; the guest stays cut off"
+      return 1
+    fi
     if [ -n "$r" ]; then
       guard_cut "the route $r overlaps the guest's network" || { guard_fail "could not cut the guest"; return 1; }
       guard_fail "the route $r on this computer overlaps the guest's network $NET_BASE.0/29; the guest stays cut off"
@@ -1493,8 +1518,7 @@ guard_check() {
       guard_fail "the fence could not be written"
       return 1
     fi
-    live=$(ns_fingerprint)
-    if ! expected=$(ns_filter_matches "$desired") || ! ns_base_ok "$live"; then
+    if ! live=$(ns_fingerprint) || ! expected=$(ns_filter_matches "$desired") || ! ns_base_ok "$live"; then
       rm -f "$STATE/fence.rules.new"
       guard_fail "the fence did not read back as written"
       return 1
@@ -1524,8 +1548,8 @@ guard_check() {
     log "$reason; connected"
   else
     golden=$(cat "$STATE/fence.golden")
-    live=$(ns_fingerprint)
-    if fp_same "$live" "$golden"; then
+    # A fingerprint that could not be read is drift, never a match.
+    if live=$(ns_fingerprint) && fp_same "$live" "$golden"; then
       r=0
       if guest_held_down; then
         guard_raise || r=$?
@@ -1550,8 +1574,7 @@ guard_check() {
         guard_fail "the host's forwarding or NAT rules could not be put back, so the guest is cut off"
         return 1
       fi
-      live=$(ns_fingerprint)
-      if fp_same "$live" "$golden"; then
+      if live=$(ns_fingerprint) && fp_same "$live" "$golden"; then
         [ "$was" = down ] || record_cut "drift; the fence was written back and checked exactly"
         guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }
         r=0; guard_raise || r=$?
@@ -2380,22 +2403,24 @@ kvm_usable() {
 # does not: Desktop's client is bound to the veth, and the guest's side of the
 # path is checked before first boot. An equal or longer prefix does. The
 # routes of this computer's own veth are the guest's, so the guard can ask too.
+# Fails when the routes cannot be read.
 net_conflict() {
-  local r
+  local r routes
+  routes=$(ip -4 route show table all) || return 1
   while read -r r _; do
     case "$r" in default) continue ;; */*) ;; *) r="$r/32" ;; esac
     if [ "${r#*/}" -ge 29 ] && cidr_overlap "$r" "$1.0/29"; then
       echo "$r"
       return 0
     fi
-  done < <(ip -4 route show table all | awk -v veth="$VETH_HOST" '
+  done < <(awk -v veth="$VETH_HOST" '
     {for (i = 2; i < NF; i++) if ($i == "dev" && $(i + 1) == veth) next}
     # A throw sends the lookup on to the next table, and the next hops of a
     # multipath route sit on lines of their own: neither takes an address.
     $1 ~ /^(throw|nexthop|anycast|multicast|nat)$/ {next}
     # A typed route names its type first; a blackhole takes the guest too.
     $1 ~ /^(local|broadcast|unreachable|blackhole|prohibit)$/ {print $2; next}
-    {print $1}')
+    {print $1}' <<<"$routes")
   return 0
 }
 
@@ -2405,7 +2430,7 @@ desktop_pick_net() {
   local b r taken=() bases=(10.213.0 10.214.0 10.215.0)
   [ "$1" = 1 ] && bases=("$NET_BASE")
   for b in "${bases[@]}"; do
-    r=$(net_conflict "$b")
+    r=$(net_conflict "$b") || die "this computer's routes could not be read"
     if [ -z "$r" ]; then
       NET_BASE=$b
       derive_net
@@ -3579,7 +3604,8 @@ cmd_verify() {
       die "the guard could not check the fence after the red run; it writes it back within a minute (see: cashpilot-vm status)"
     fi
     trap - EXIT
-    if ! fp_same "$(ns_fingerprint)" "$(cat "$STATE/fence.golden" 2>/dev/null)" ||
+    local live
+    if ! live=$(ns_fingerprint) || ! fp_same "$live" "$(cat "$STATE/fence.golden" 2>/dev/null)" ||
       ! red_rule_gone -S CPVM-IN || ! tap_up ||
       { is_desktop && { ! red_rule_gone -S CPVM-FWD || ! red_rule_gone -t nat -S CPVM-POST; }; }; then
       die "the fence is not back after the red run; the guard writes it back within a minute (see: cashpilot-vm status)"
