@@ -252,10 +252,21 @@ a different transport, and is rejected for the same reason.
   the worker is how to cut that one off.
 * **When the token is spent.** A worker whose row was removed discards its key
   after sustained 401s and tries to enrol again. With only a spent token it
-  cannot. It logs that a new token from **Add server** is needed.
+  cannot. It logs that a new token from **Add a box** is needed.
 * **The shared key stays.** Workers that already hold it, Desktop, Android and
-  the app-store templates keep using it. The wizard no longer shows it. The
-  reveal stays available under the wizard for those cases.
+  the app-store templates keep using it. Its block and its reveal stay in
+  **Add a box**, next to the wizard, for those cases.
+* **Plain HTTP on a private network.** The worker sends its heartbeat over
+  plain `http://` only to a private or Tailscale address. The token rides
+  that heartbeat as the bearer. Tailscale encrypts the traffic, and a plain
+  LAN does not. Someone who can read the LAN sees the token and the client
+  id. Until the worker confirms its key, that person could use the retry rule
+  to fetch the key. This is an accepted risk, and no larger than today's. The
+  same reader already sees the shared key, which enrols any number of
+  workers, and every per-worker key, which travels the same way. The token
+  narrows it: one use, one hour, one client id, and the 24-hour confirm
+  window. The answer for an untrusted LAN is the same as today: an
+  `https://` dashboard URL or Tailscale.
 
 ### The command block
 
@@ -267,14 +278,16 @@ Built on the server from validated fields, and tested as such:
   plain `http://` applies here too, and it allows plain HTTP only to a
   private or Tailscale host. So the wizard never builds a command whose
   worker would refuse to send its heartbeat.
-* Server address: a private, CGNAT (Tailscale) or unique-local IP address.
+* Server address: a private or CGNAT (Tailscale) IPv4 address. IPv4,
+  because the compose file writes it as `ADDR:8081:8081`.
   It becomes the bind address (`CASHPILOT_WORKER_BIND_ADDR`), so the worker
   API never listens on a public address or on every interface. An optional
   host name (a MagicDNS name, for example) can replace the IP in the
   advertised `CASHPILOT_WORKER_URL`.
-* The commands start with `mkdir cashpilot-worker && cd cashpilot-worker`.
-  `mkdir` fails when the folder exists, so the block never overwrites an
-  install.
+* The block is one subshell that starts with `set -e`, so the first failed
+  step stops the rest and an error never closes the owner's shell. Then
+  `mkdir cashpilot-worker` without `-p`: it fails when the folder exists, so
+  the block never writes a `.env` over an install.
 * The `.env` is written through a quoted heredoc (`<<'EOF'`), so the shell
   expands nothing inside it.
 * With "Let CashPilot update this server", one more line appends
@@ -291,7 +304,7 @@ Built on the server from validated fields, and tested as such:
 
 ### The wizard
 
-**Add server** on the fleet page becomes three steps:
+**Add a box** on the fleet page gets a panel with three steps:
 
 1. Name and address. The owner gives the worker name and the server's
    address. The dashboard URL is prefilled from the page, with the existing
@@ -317,6 +330,6 @@ wizard.
 |---|---|---|
 | 1 | `upgrade_mode` (dashboard), `CASHPILOT_UPGRADE_MODE` (worker), newest release per worker on the fleet page and the update card | Low: a new refusal on an existing path, plus read-only fields |
 | 2 | Enrollment tokens: table, owner API, heartbeat check, worker variable | Medium: a new way to enrol, covered by the tests above |
-| 3 | The Add server wizard | Low: UI over steps 1 and 2 |
+| 3 | The wizard in Add a box | Low: UI over steps 1 and 2 |
 
 Each step is its own pull request. All of them ship in the next release.
