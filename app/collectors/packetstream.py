@@ -23,7 +23,7 @@ API_BASE = "https://app.packetstream.io"
 
 
 _SCRIPT_TYPES = {"", "module", "application/javascript", "text/javascript", "application/ecmascript", "text/ecmascript"}
-_SCRIPT_PREFIX = re.compile(r"\s+|//[^\r\n]*|/\*(?:[^*]|\*(?!/))*\*/")
+_JS_SPACE_OR_COMMENT = re.compile(r"\s+|//[^\r\n]*|/\*(?:[^*]|\*(?!/))*\*/")
 _USER_DATA = re.compile(r"window\.userData\s*=\s*(?=\{)")
 
 
@@ -72,6 +72,12 @@ class _AccountScripts(HTMLParser):
             self._current = None
 
 
+def _skip_space_and_comments(script: str, start: int = 0) -> int:
+    while prefix := _JS_SPACE_OR_COMMENT.match(script, start):
+        start = prefix.end()
+    return start
+
+
 def _legacy_balance(html: str) -> float | None:
     if html.lstrip().startswith("window.userData"):
         scripts = [html]
@@ -83,16 +89,16 @@ def _legacy_balance(html: str) -> float | None:
 
     for script in scripts:
         # The legacy layout starts its account-data script with the assignment.
-        # Eat whitespace and comments individually, so neither can be searched
-        # again for a balance if the statement does not match.
-        start = 0
-        while prefix := _SCRIPT_PREFIX.match(script, start):
-            start = prefix.end()
-        match = _USER_DATA.match(script, start)
+        match = _USER_DATA.match(script, _skip_space_and_comments(script))
         if not match:
             continue
         try:
-            user_data, _ = json.JSONDecoder().raw_decode(script, match.end())
+            user_data, end = json.JSONDecoder().raw_decode(script, match.end())
+            end = _skip_space_and_comments(script, end)
+            # The object has to be the whole assigned value. A following
+            # operator could change the result of the JavaScript expression.
+            if end < len(script) and script[end] != ";":
+                continue
             raw = user_data.get("balance")
             if isinstance(raw, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", raw):
                 raw = float(raw)
