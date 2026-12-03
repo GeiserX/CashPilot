@@ -69,6 +69,13 @@ def without_comments(text: str) -> str:
     return "\n".join(re.sub(r"(^|\s)//.*$", "", line) for line in text.splitlines())
 
 
+def test_display_currency_change_refreshes_the_dashboard_payout_queue():
+    source = js_function("initTopbarCurrency")
+    handler = source.split("select.addEventListener('change'", 1)[1]
+    dashboard = handler.split("document.body.dataset.page === 'dashboard'", 1)[1].split("}", 1)[0]
+    assert "loadPayoutQueue();" in dashboard
+
+
 def frontend_text() -> str:
     return "\n".join(p.read_text(encoding="utf-8") for p in [*JS, *TEMPLATES])
 
