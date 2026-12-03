@@ -1362,6 +1362,13 @@ async def close_shared() -> None:
         loop = asyncio.get_running_loop()
     except RuntimeError:
         return
+    # An earnings import whose request was cancelled is still writing here.
+    # aiosqlite would queue the close between its statement and its commit,
+    # and the close drops the uncommitted rows. Each write is bounded by the
+    # busy timeout, so this wait is too.
+    writes = [w for w in _earnings_writes if w.get_loop() is loop]
+    if writes:
+        await asyncio.wait(writes)
     conn = _shared_conns.pop(id(loop), None)
     if conn is not None:
         await conn.close()
@@ -1884,6 +1891,63 @@ async def upsert_earnings(
         await db.close()
 
 
+#: Earnings imports still writing. The event loop keeps only a weak reference
+#: to a task, and a request cancelled while waiting no longer holds one, so
+#: this does; ``close_shared`` also waits for them before it closes.
+_earnings_writes: set[asyncio.Task[None]] = set()
+
+
+async def _write_earnings(rows: list[tuple[Any, ...]]) -> None:
+    """The write of :func:`upsert_earnings_many`: one statement, one commit."""
+    db = await _get_db()
+    try:
+        try:
+            await db.executemany(
+                """
+                INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd, source)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(platform, source, date) DO UPDATE SET
+                    balance = excluded.balance,
+                    currency = excluded.currency,
+                    -- The kept rate must be for the same unit (see upsert_earnings).
+                    fx_rate_usd = CASE
+                        WHEN earnings.currency IS excluded.currency
+                        THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd)
+                        ELSE excluded.fx_rate_usd END,
+                    -- An imported balance carries no address and no low, so a
+                    -- day it overwrites no longer proves anything about either.
+                    payout_address = CASE WHEN earnings.payout_address IS NULL THEN NULL ELSE '' END,
+                    daily_low = NULL,
+                    created_at = datetime('now')
+                WHERE earnings.balance != excluded.balance
+                   OR earnings.fx_rate_usd IS NULL
+                   OR earnings.currency IS NOT excluded.currency
+                """,
+                rows,
+            )
+            await db.commit()
+        except Exception:
+            # ROLL BACK, do not merely propagate. The connection is SHARED and
+            # outlives the request, so an abandoned transaction keeps SQLite's
+            # write lock and every later write on this loop -- including this
+            # server's own collector -- blocks until it times out. Measured: the
+            # next write took twelve seconds before this was added.
+            with contextlib.suppress(Exception):
+                await db.rollback()
+            raise
+    finally:
+        await db.close()
+
+
+def _report_abandoned_earnings_write(write: asyncio.Task[None]) -> None:
+    """Log the failure of an import write whose request was cancelled."""
+    if write.cancelled():
+        return
+    exc = write.exception()
+    if exc is not None:
+        _logger.warning("An earnings import whose request was cancelled failed; none of it was saved: %r", exc)
+
+
 async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
     """Upsert many readings in ONE transaction. Returns how many were written.
 
@@ -1924,44 +1988,24 @@ async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
         # the write lock to do nothing would still block the collector.
         return 0
 
-    db = await _get_db()
+    # The write runs as its own task, and this request only waits for it. A
+    # cancelled request (the fleet port's drain, uvicorn's shutdown) used to
+    # stop waiting part-way: the executemany() still ran on the connection's
+    # thread, the commit was never queued, and the import sat uncommitted on
+    # the SHARED connection, holding the write lock until some other task's
+    # commit saved it. Rolling it back instead could undo another task's write
+    # still uncommitted there. So the write is never interrupted: it commits
+    # (or fails and rolls back) as if the request were still waiting. The
+    # import is idempotent, and a box that got no answer sends it again.
+    write = asyncio.create_task(_write_earnings(rows))
+    _earnings_writes.add(write)
+    write.add_done_callback(_earnings_writes.discard)
     try:
-        try:
-            await db.executemany(
-                """
-                INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd, source)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(platform, source, date) DO UPDATE SET
-                    balance = excluded.balance,
-                    currency = excluded.currency,
-                    -- The kept rate must be for the same unit (see upsert_earnings).
-                    fx_rate_usd = CASE
-                        WHEN earnings.currency IS excluded.currency
-                        THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd)
-                        ELSE excluded.fx_rate_usd END,
-                    -- An imported balance carries no address and no low, so a
-                    -- day it overwrites no longer proves anything about either.
-                    payout_address = CASE WHEN earnings.payout_address IS NULL THEN NULL ELSE '' END,
-                    daily_low = NULL,
-                    created_at = datetime('now')
-                WHERE earnings.balance != excluded.balance
-                   OR earnings.fx_rate_usd IS NULL
-                   OR earnings.currency IS NOT excluded.currency
-                """,
-                rows,
-            )
-            await db.commit()
-        except Exception:
-            # ROLL BACK, do not merely propagate. The connection is SHARED and
-            # outlives the request, so an abandoned transaction keeps SQLite's
-            # write lock and every later write on this loop -- including this
-            # server's own collector -- blocks until it times out. Measured: the
-            # next write took twelve seconds before this was added.
-            with contextlib.suppress(Exception):
-                await db.rollback()
-            raise
-    finally:
-        await db.close()
+        await asyncio.shield(write)
+    except asyncio.CancelledError:
+        # Nobody awaits the write now, so its failure is reported here.
+        write.add_done_callback(_report_abandoned_earnings_write)
+        raise
     return len(rows)
 
 
