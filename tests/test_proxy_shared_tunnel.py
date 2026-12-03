@@ -7060,11 +7060,42 @@ class TestIsolatedTunnel:
         with (
             patch.object(tunnel, "start", timed_out_start),
             patch.object(tunnel, "reload", inspect),
-            pytest.raises(proxy_tunnel.ProxyTunnelError, match="start reply timed out"),
+            pytest.raises(proxy_tunnel.TunnelTripped),
         ):
             proxy_tunnel.start("bitping", 3, _socks())
 
         assert docker.named(OWN_TUNNEL) is tunnel
+        assert tunnel.status == "exited"
+        assert proxy_tunnel.earner_name("bitping", 3) in proxy_tunnel.tripped_copies()
+
+    def test_cap_keeps_its_hold_when_members_cannot_be_listed_after_a_trip(self, docker):
+        _deploy_isolated()
+        proxy_tunnel.stop("bitping", 3)
+        tunnel = docker.named(OWN_TUNNEL)
+        name = proxy_tunnel.earner_name("bitping", 3)
+        real_start, real_members = tunnel.start, proxy_tunnel._members
+        attempted = False
+
+        def start_then_trip():
+            nonlocal attempted
+            real_start()
+            attempted = True
+            _tripped(tunnel)
+            raise requests.exceptions.ReadTimeout("start outcome lost")
+
+        def members(client, current):
+            if attempted and current is tunnel:
+                raise APIError("could not list copies")
+            return real_members(client, current)
+
+        with (
+            patch.object(tunnel, "start", start_then_trip),
+            patch.object(proxy_tunnel, "_members", members),
+            pytest.raises(proxy_tunnel.TunnelTripped),
+        ):
+            proxy_tunnel.start("bitping", 3, _socks(), unless_tripped=True)
+
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
 
     def test_cap_retry_holds_when_the_new_gate_cannot_be_read(self, docker):
         _deploy_isolated()
