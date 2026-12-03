@@ -694,7 +694,7 @@ class TestPageRoutes:
             resp = client.get("/fleet")
         assert resp.status_code == 200
         page = resp.text
-        assert "The fleet port 8443 did not open: [Errno 98] Address already in use." in page
+        assert "The fleet port 8443 is closed: [Errno 98] Address already in use." in page
         assert "report over TLS" not in page
         assert 'id="fleet-port-note"' not in page
         block = page.split('<code id="worker-env">', 1)[1].split("</code>", 1)[0]
@@ -716,7 +716,7 @@ class TestPageRoutes:
         assert resp.status_code == 200
         note = resp.text.split('id="fleet-port-problem">', 1)[1].split("</p>", 1)[0]
         assert "  " not in note
-        assert "The fleet port did not open: CASHPILOT_FLEET_PORT must be a port number or off" in note
+        assert "The fleet port is closed: CASHPILOT_FLEET_PORT must be a port number or off" in note
 
     @pytest.mark.parametrize(
         ("state", "fleet_lines"),

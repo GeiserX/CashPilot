@@ -8820,8 +8820,8 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "Filo portu {port} açılmadı: {error}. Makineler pano portu üzerinden rapor vermeye devam ediyor.",
-    "source": "d8a9687b4db0"
+    "text": "Filo portu {port} kapalı: {error}. Makineler pano portu üzerinden rapor vermeye devam ediyor.",
+    "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
     "text": "Filo portu kapalı: diğer kullanıcılar {path} anahtar dosyasını okuyabiliyor ({error}) ve CashPilot onu gizli yapamıyor. Dosyada chmod 600 çalıştırın veya chown ile CashPilot'un çalıştığı kullanıcıya verin, ardından CashPilot'u yeniden başlatın. CashPilot bu dosyayı asla değiştirmez. Pano çalışmaya devam eder.",

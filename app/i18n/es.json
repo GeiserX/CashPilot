@@ -8820,8 +8820,8 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "El puerto de la flota {port} no se abrió: {error}. Los equipos siguen informando por el puerto del panel.",
-    "source": "d8a9687b4db0"
+    "text": "El puerto de la flota {port} está cerrado: {error}. Los equipos siguen informando por el puerto del panel.",
+    "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
     "text": "El puerto de la flota está cerrado: otros usuarios pueden leer su archivo de clave {path} ({error}) y CashPilot no puede hacerlo privado. Ejecuta chmod 600 sobre el archivo, o cámbiale el propietario con chown al usuario con el que se ejecuta CashPilot, y reinicia CashPilot. CashPilot nunca reemplaza este archivo. El panel sigue funcionando.",

@@ -8820,8 +8820,8 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "플릿 포트 {port}이(가) 열리지 않았습니다: {error}. 머신은 계속 대시보드 포트로 보고합니다.",
-    "source": "d8a9687b4db0"
+    "text": "플릿 포트 {port}이(가) 닫혀 있습니다: {error}. 머신은 계속 대시보드 포트로 보고합니다.",
+    "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
     "text": "플릿 포트가 닫혀 있습니다: 다른 사용자가 키 파일 {path}을(를) 읽을 수 있으며({error}), CashPilot이 이를 비공개로 만들 수 없습니다. 파일에 chmod 600을 실행하거나 chown으로 CashPilot을 실행하는 사용자에게 소유권을 넘긴 후 CashPilot을 다시 시작하십시오. CashPilot은 이 파일을 절대 바꾸지 않습니다. 대시보드는 계속 작동합니다.",

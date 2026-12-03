@@ -8820,8 +8820,8 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "De vlootpoort {port} ging niet open: {error}. Machines blijven rapporteren via de dashboardpoort.",
-    "source": "d8a9687b4db0"
+    "text": "De vlootpoort {port} is dicht: {error}. Machines blijven rapporteren via de dashboardpoort.",
+    "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
     "text": "De vlootpoort is dicht: andere gebruikers kunnen zijn sleutelbestand {path} lezen ({error}) en CashPilot kan het niet privé maken. Voer chmod 600 uit op het bestand, of geef het met chown aan de gebruiker waaronder CashPilot draait, en herstart CashPilot. CashPilot vervangt dit bestand nooit. Het dashboard blijft werken.",

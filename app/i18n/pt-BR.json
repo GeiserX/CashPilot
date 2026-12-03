@@ -8820,8 +8820,8 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "A porta da frota {port} não abriu: {error}. As máquinas continuam se reportando pela porta do painel.",
-    "source": "d8a9687b4db0"
+    "text": "A porta da frota {port} está fechada: {error}. As máquinas continuam se reportando pela porta do painel.",
+    "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
     "text": "A porta da frota está fechada: outros usuários podem ler seu arquivo de chave {path} ({error}), e o CashPilot não consegue torná-lo privado. Execute chmod 600 no arquivo, ou passe-o com chown para o usuário com que o CashPilot roda, e reinicie o CashPilot. O CashPilot nunca substitui este arquivo. O painel continua funcionando.",
