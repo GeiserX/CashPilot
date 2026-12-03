@@ -325,6 +325,7 @@ class TestPacketStreamDeep:
         "html",
         [
             'window.userData = {"balance": 2.50}',
+            '<script>window.userData = {"balance": 2.50} /* account data */; openDashboard();</script>',
             '<script>/* account data */ window.userData = {"balance": 2.50}; openDashboard();</script>',
             '<script type="text/plain">window.userData = {"balance": 99};</script>'
             '<script src="/dashboard.js">window.userData = {"balance": 99};</script>'
@@ -355,6 +356,8 @@ class TestPacketStreamDeep:
         "html",
         [
             'window.userData = {"id": 1}',
+            '<script>window.userData = {"balance": 99} && {"balance": 2.50};</script>',
+            '<script>window.userData = {"balance": 99} /* continuation */ .balance;</script>',
             '<script>const promo = {"balance": 75};</script>',
             'window.userData = {"balance": null}',
             'window.userData = {"balance": true}',
