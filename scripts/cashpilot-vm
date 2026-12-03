@@ -678,7 +678,10 @@ guest_in_ns() {
 
 # Stops the guest whatever its link says: through systemd, which then does
 # not restart it, or with a kill on Unraid. Under systemd the marker tells the
-# guard to start the guest again once the fence checks out.
+# guard to start the guest again once the fence checks out. The kill comes
+# first there too: the unit's own stop asks the guest to power off over ssh
+# and waits a minute before any signal, and this is a cut of a guest whose
+# link is not proven down. The stop right after it cancels the restart.
 guest_halt() {
   local pid
   if is_unraid; then
@@ -686,6 +689,7 @@ guest_halt() {
     sleep 1
   else
     mkdir -p "$RUN_DIR" && : >"$RUN_DIR/halted" || true
+    systemctl kill -s KILL cashpilot-vm.service >/dev/null 2>&1 || true
     systemctl stop cashpilot-vm.service >/dev/null 2>&1 || true
   fi
 }

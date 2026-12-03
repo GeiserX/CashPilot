@@ -3347,6 +3347,8 @@ echo "rc=$rc"; cat "$CALLS"; head -1 "$RUN_DIR/guard.state" 2>/dev/null || true;
 def test_a_cut_is_reported_only_once_the_guest_is_proven_gone(mainpid, rc):
     # ip netns exec fails: the tap's state cannot be read, so it is never
     # taken for down. The guest is stopped, and cut only once it is gone.
+    # Its QEMU is killed first: the unit's graceful stop asks the guest
+    # over ssh and waits a minute before any signal, with the link unproven.
     out = _run(
         """
 is_unraid() { return 1; }  # a systemd host, even on an Unraid test runner
@@ -3360,6 +3362,7 @@ tap_state; rc=0; link_cut || rc=$?; echo "rc=$rc"; cat "$CALLS"
     assert out.splitlines() == [
         "unreadable",
         f"rc={rc}",
+        "systemctl kill -s KILL cashpilot-vm.service",
         "systemctl stop cashpilot-vm.service",
         "systemctl show -p MainPID --value cashpilot-vm.service",
     ]
@@ -3381,6 +3384,7 @@ guard_pass; echo "pass 1" >>"$CALLS"; guard_pass; echo "pass 2" >>"$CALLS"; cat 
 """
     )
     assert out.splitlines() == [
+        "systemctl kill -s KILL cashpilot-vm.service",
         "systemctl stop cashpilot-vm.service",
         "systemctl show -p MainPID --value cashpilot-vm.service",
         "halted=yes",
