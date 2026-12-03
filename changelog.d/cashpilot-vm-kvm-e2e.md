@@ -1,0 +1,1 @@
+- A KVM end-to-end workflow installs the Secure VM in Desktop mode on a real runner, checks each layer of its fence with a positive control, and runs two broken renders that must each fail the step for the layer they take out.
