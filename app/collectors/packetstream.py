@@ -30,6 +30,19 @@ _USER_DATA = re.compile(r"window\.userData\s*=\s*(?=\{)")
 class _AccountScripts(HTMLParser):
     """Collect executable inline scripts. HTML comments and data blocks do not qualify."""
 
+    # Older supported Python versions only treat script and style as raw text.
+    CDATA_CONTENT_ELEMENTS = (
+        *HTMLParser.CDATA_CONTENT_ELEMENTS,
+        "iframe",
+        "noembed",
+        "noframes",
+        "noscript",
+        "plaintext",
+        "textarea",
+        "title",
+        "xmp",
+    )
+
     def __init__(self) -> None:
         super().__init__()
         self.scripts: list[str] = []
@@ -37,12 +50,14 @@ class _AccountScripts(HTMLParser):
         self._inert: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in {"template", "noscript"}:
+        if tag in {"template", "plaintext"}:
             self._inert.append(tag)
         if tag != "script" or self._inert or any(key == "src" for key, _ in attrs):
             return
-        script_type = next((value or "" for key, value in attrs if key == "type"), "")
-        if script_type.strip().lower() in _SCRIPT_TYPES:
+        script_type = next((value or "" for key, value in attrs if key == "type"), "").strip().lower()
+        if script_type != "module" and any(key == "nomodule" for key, _ in attrs):
+            return
+        if script_type in _SCRIPT_TYPES:
             self._current = []
 
     def handle_data(self, data: str) -> None:
@@ -50,7 +65,7 @@ class _AccountScripts(HTMLParser):
             self._current.append(data)
 
     def handle_endtag(self, tag: str) -> None:
-        if self._inert and self._inert[-1] == tag:
+        if tag == "template" and self._inert and self._inert[-1] == tag:
             self._inert.pop()
         if tag == "script" and self._current is not None:
             self.scripts.append("".join(self._current))

@@ -80,6 +80,15 @@ class TestBitcoin:
         r = await _read("bitcoin", BTC, _esplora(_stats(0, 0), _stats(1, 5000)))
         assert r["state"] == rc.UNREACHABLE and r["arrived"] is None
 
+    async def test_an_incomplete_fresh_read_preserves_the_cached_answer(self):
+        cached = await _read("bitcoin", BTC, _esplora(_stats(0, 0)))
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_esplora(_stats(0, 0), _stats(1, 1000)))) as client:
+            fresh = await rc.receipts("bitcoin", BTC, client=client, fresh=True)
+            next_read = await rc.receipts("bitcoin", BTC, client=client)
+        assert cached["arrived"] is False
+        assert fresh["state"] == rc.UNREACHABLE and fresh["reason"] == "incomplete"
+        assert next_read == cached
+
     @pytest.mark.parametrize(
         "stats",
         [
