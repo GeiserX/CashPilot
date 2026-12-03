@@ -1,5 +1,5 @@
 ---
-source_hash: d88e40f8d9a6
+source_hash: 47c31afd6ef6
 ---
 # 链上付款余额 { #on-chain-payout-balances }
 
@@ -25,6 +25,39 @@ Kaspa 的公共端点只报告一个余额。它不单独提供待确认
 仍为你保留的金额。通过 Lightning 进行的 OCEAN 付款不会出现在
 链上余额中。余额也无法告诉你哪些转账来自
 你的矿池。
+
+## 地址收到了什么 { #what-arrived-at-the-address }
+
+在余额下方，每一行还会说明该地址是否曾经收到过任何转入。
+余额低并不能证明什么：你把资金转走后，看起来就是这样。
+因此 CashPilot 改为读取转入的转账。这描述的是该地址。
+它并不判断某个服务是否欠你一笔付款。
+
+| 你看到的内容 | 含义 |
+|---|---|
+| **Transfers have arrived** (已有转入) | 至少有一笔有价值的转账到达了该地址。它不显示是谁发送的，也不显示价值多少。 |
+| **Nothing received yet** (尚未收到转入) | 区块浏览器列出了该地址的完整历史，其中从未有任何转入。在服务达到你的最低付款额之前，或者对于只在你提出请求时才付款的服务，这很正常。 |
+| **Receipts not checked** (未检查收款) | 区块浏览器出错、历史超过一页、某笔付款仍未确认，或者没有区块浏览器能为该链提供答案。把鼠标悬停在上面可以查看原因。 |
+
+Bitcoin 无需密钥即可查询。Ethereum 和 Polygon 需要你自己的
+[Etherscan API 密钥](https://etherscan.io/apis)，设置在 `CASHPILOT_ETHERSCAN_API_KEY` 中，
+因为公共 RPC 节点无法列出转账。CashPilot 不附带共享密钥。
+这样一来，Etherscan 会看到你检查了哪些地址，并与你的账户关联。
+
+在 Ethereum 和 Polygon 上，CashPilot 会读取 Etherscan 为该地址保存的每一份列表：
+代币转账（ERC-20、ERC-721 和 ERC-1155）、普通交易和内部
+交易、区块奖励，以及在 Ethereum 上的叔块奖励和验证者
+提款。从该地址转给其自身的转账不计入。有一种入账
+没有任何区块浏览器会列出：代币合约可能在创建过程中把代币发给某个地址，
+而不留下转账记录。没有任何服务以这种方式付款。
+
+Kaspa 只在地址持有余额时显示 **Transfers have arrived** (已有转入)：
+它的公共区块浏览器无法可靠地列出某个地址的完整历史。
+Solana 保持未检查状态：代币付款会落入一个单独的代币账户，
+而该地址自己的历史不会列出这个账户。
+
+把 `CASHPILOT_ONCHAIN_URL_<CHAIN>` 设为空值，也会关闭该链的
+这项检查。
 
 ## 选择查询发往何处 { #choose-where-the-lookup-goes }
 

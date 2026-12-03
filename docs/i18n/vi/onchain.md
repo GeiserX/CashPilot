@@ -1,5 +1,5 @@
 ---
-source_hash: d88e40f8d9a6
+source_hash: 47c31afd6ef6
 ---
 # Số dư thanh toán on-chain { #on-chain-payout-balances }
 
@@ -25,6 +25,39 @@ các khoản chuyển từ nguồn khác. Số dư chưa thanh toán của pool 
 vẫn đang giữ cho bạn. Một khoản thanh toán OCEAN qua Lightning không xuất hiện trong
 số dư on-chain. Số dư cũng không cho bạn biết khoản chuyển nào đến từ
 pool của bạn.
+
+## Những gì đã đến địa chỉ { #what-arrived-at-the-address }
+
+Bên dưới số dư, mỗi hàng còn cho biết đã từng có gì đến địa chỉ hay chưa.
+Số dư thấp không chứng minh điều gì: việc chuyển tiền của bạn đi trông đúng như vậy.
+Vì thế CashPilot đọc các khoản chuyển đến thay vào đó. Thông tin này mô tả địa chỉ.
+Nó không đánh giá liệu một dịch vụ có nợ bạn một khoản thanh toán hay không.
+
+| Những gì bạn thấy | Ý nghĩa |
+|---|---|
+| **Transfers have arrived** (Đã có khoản chuyển đến) | Ít nhất một khoản chuyển có giá trị đã đến địa chỉ. Nó không cho biết ai đã gửi hay khoản đó trị giá bao nhiêu. |
+| **Nothing received yet** (Chưa nhận được gì) | Trình khám phá đã liệt kê toàn bộ lịch sử của địa chỉ và chưa từng có gì đến. Điều đó là bình thường trước khi một dịch vụ đạt mức thanh toán tối thiểu của bạn, hoặc với một dịch vụ chỉ thanh toán khi bạn yêu cầu. |
+| **Receipts not checked** (Chưa kiểm tra khoản nhận) | Trình khám phá bị lỗi, lịch sử dài hơn một trang, một khoản thanh toán vẫn chưa được xác nhận, hoặc không có trình khám phá nào trả lời được cho chuỗi này. Di chuột lên để xem lý do. |
+
+Bitcoin trả lời mà không cần khóa. Ethereum và Polygon cần
+[khóa API Etherscan](https://etherscan.io/apis) của riêng bạn trong `CASHPILOT_ETHERSCAN_API_KEY`,
+vì các nút RPC công khai không thể liệt kê các khoản chuyển. CashPilot không kèm khóa dùng chung nào.
+Khi đó Etherscan sẽ thấy những địa chỉ bạn kiểm tra, gắn với tài khoản của bạn.
+
+Trên Ethereum và Polygon, CashPilot đọc mọi danh sách mà Etherscan lưu cho
+địa chỉ: các khoản chuyển token (ERC-20, ERC-721 và ERC-1155), giao dịch thường và
+giao dịch nội bộ, phần thưởng khối và, trên Ethereum, phần thưởng uncle và các khoản rút
+của validator. Một khoản chuyển từ địa chỉ đến chính nó không được tính. Có một khoản ghi có
+mà không trình khám phá nào liệt kê: một hợp đồng token có thể cấp token cho một địa chỉ
+trong lúc hợp đồng đang được tạo, mà không có bản ghi chuyển khoản. Không dịch vụ nào thanh toán theo cách đó.
+
+Kaspa chỉ hiển thị "Transfers have arrived" (Đã có khoản chuyển đến), khi địa chỉ có số dư:
+trình khám phá công khai của nó không đáng tin cậy để liệt kê toàn bộ lịch sử của một địa chỉ.
+Solana vẫn không được kiểm tra: một khoản thanh toán bằng token rơi vào một tài khoản token riêng
+mà lịch sử của chính địa chỉ không liệt kê.
+
+Một `CASHPILOT_ONCHAIN_URL_<CHAIN>` rỗng cũng tắt việc kiểm tra này cho
+chuỗi đó.
 
 ## Chọn nơi gửi yêu cầu tra cứu { #choose-where-the-lookup-goes }
 
