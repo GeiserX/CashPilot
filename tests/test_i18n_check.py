@@ -722,13 +722,24 @@ def test_nightly_sync_writes_the_locale_named_keys_it_plans(tmp_path, monkeypatc
     monkeypatch.setattr(sys, "path", sys.path.copy())
     sync = runpy.run_path(str(ROOT / "scripts" / "i18n-sync" / "sync.py"))
     write(tmp_path / "en.json", '{"en": {"title": "Hello"}}')
-    target = write(tmp_path / "es.json", "{}")
+    target = write(tmp_path / "es.json", '{"es": {"title": {"text": "Buenos días", "source": "0123456789ab"}}}')
     surface = sync["Surface"]("test locale", "json", "", "en.json", "es.json")
     (work,) = sync["plan_surface"](tmp_path, surface)
-    assert work.keys == ["en.title"]
-    work.result = {"en.title": "Hola"}
+    assert work.extra == []
+    assert work.keys == ["title"]
+    assert work.target.entries == {"title": "Buenos días"}
+    work.result = {"title": "Hola"}
     assert sync["write_work"](tmp_path, work) == {target}
-    assert json.loads(target.read_text()) == {"en": {"title": {"text": "Hola", "source": ic.source_hash("Hello")}}}
+    assert json.loads(target.read_text()) == {"es": {"title": {"text": "Hola", "source": ic.source_hash("Hello")}}}
+
+
+def test_nightly_web_sync_checks_the_same_flat_keys_as_catalog_ci(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    sync = runpy.run_path(str(ROOT / "scripts" / "i18n-sync" / "sync.py"))
+    surface = sync["REPOS"]["CashPilot"]["surfaces"][0]
+    write(tmp_path / "app/i18n/en.json", '{"es.title": "Hello"}')
+    write(tmp_path / "app/i18n/es.json", '{"es": {"title": "Hola"}}')
+    assert "nested key" in sync["gate"](tmp_path, surface)[0]
 
 
 @pytest.mark.parametrize(
@@ -748,6 +759,7 @@ def test_nightly_sync_writes_the_locale_named_keys_it_plans(tmp_path, monkeypatc
         ("50% done", "50 % hecho", 0),
         ("100%<br/>", "100%<br/>", 0),
         ("100%<b>done</b>", "100%<b>listo</b>", 0),
+        ("100% <b>done</b>", "100% <b>listo</b>", 0),
         ('100%<a href="x">done</a>', '100%<a href="y">listo</a>', 1),
         ("100%&lt;br/&gt;", "100%&lt;br/&gt;", 0),
         ("%1$s", "%&lt;s %1$s", 1),

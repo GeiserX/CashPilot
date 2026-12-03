@@ -125,6 +125,7 @@ class Surface:
     hashes_dir: str | None = None
     ignore: tuple[str, ...] = ()
     rules: str = ""
+    flat_json: bool = False
 
     def rules_text(self) -> str:
         return SURFACE_RULES[self.rules or self.fmt]
@@ -139,6 +140,7 @@ REPOS: dict[str, dict] = {
                 "the web UI of CashPilot, a self-hosted app that runs passive-income earner containers",
                 "app/i18n/en.json",
                 "app/i18n/*.json",
+                flat_json=True,
             ),
             Surface(
                 "service catalog",
@@ -429,11 +431,26 @@ class Target:
     sidecar: pathlib.Path | None
 
 
+def json_roots(path: pathlib.Path, surface: Surface) -> tuple[dict, dict]:
+    tree, _, _ = ic._parse_json(path, flat=surface.flat_json)
+    root = tree if surface.flat_json else ic._drop_locale_root(tree, ic.locale_of(path, "json"))
+    return tree, root
+
+
+def load_entries(path: pathlib.Path, surface: Surface) -> tuple[dict, dict | None]:
+    if surface.fmt != "json" or surface.flat_json:
+        return ic.load(path, surface.fmt, False, flat_json=surface.flat_json)
+    _, root = json_roots(path, surface)
+    entries, hashes = {}, {}
+    ic._flatten(root, None, entries, path, hashes)
+    return entries, hashes or None
+
+
 def load_surface(clone: pathlib.Path, s: Surface) -> tuple[dict, list[Target]]:
     src_path = clone / s.source
     if not src_path.exists():
         return {}, []
-    source = ic._drop_ignored(ic.load(src_path, s.fmt, False)[0], list(s.ignore))
+    source = ic._drop_ignored(load_entries(src_path, s)[0], list(s.ignore))
     targets = []
     for path in sorted(clone.glob(s.targets)):
         if path.resolve() == src_path.resolve() or (s.fmt == "textdir") != path.is_dir():
@@ -442,7 +459,7 @@ def load_surface(clone: pathlib.Path, s: Surface) -> tuple[dict, list[Target]]:
         code = lang_code(locale)
         if code is None:
             continue
-        entries, inline = ic.load(path, s.fmt, False)
+        entries, inline = load_entries(path, s)
         entries = ic._drop_ignored(entries, list(s.ignore))
         sidecar = clone / s.hashes_dir / f"{locale}.json" if s.hashes_dir else None
         hashes = ic._load_sidecar(sidecar) if sidecar else inline
@@ -475,7 +492,7 @@ def old_english(clone: pathlib.Path, s: Surface, wanted: dict[str, str]) -> dict
             f = pathlib.Path(tmp) / pathlib.Path(s.source).name
             f.write_text(p, encoding="utf-8")
             try:
-                entries = ic.load(f, s.fmt, False)[0]
+                entries = load_entries(f, s)[0]
             except (ic.ParseError, ValueError):
                 continue
             for key, h in wanted.items():
@@ -625,7 +642,7 @@ def plan_surface(clone: pathlib.Path, s: Surface) -> list[Work]:
 
 def translate_work(clone: pathlib.Path, w: Work, claude: Claude) -> None:
     s, t = w.surface, w.target
-    source = ic._drop_ignored(ic.load(clone / s.source, s.fmt, False)[0], list(s.ignore))
+    source = ic._drop_ignored(load_entries(clone / s.source, s)[0], list(s.ignore))
     en_order = list(source)
     wanted = {k: t.hashes[k] for k in w.stale if t.hashes and t.hashes.get(k)}
     old = old_english(clone, s, wanted)
@@ -707,14 +724,14 @@ def translate_work(clone: pathlib.Path, w: Work, claude: Claude) -> None:
 def write_work(clone: pathlib.Path, w: Work) -> set[pathlib.Path]:
     """Write a locale's translations and hashes. Returns the files it changed."""
     s, t = w.surface, w.target
-    source = ic._drop_ignored(ic.load(clone / s.source, s.fmt, False)[0], list(s.ignore))
+    source = ic._drop_ignored(load_entries(clone / s.source, s)[0], list(s.ignore))
     hashes = dict(t.hashes or {})
     for key in w.unstamped:
         hashes[key] = ic.source_hash(source[key])
     changed: set[pathlib.Path] = set()
     if s.fmt == "json":
-        root, _, _ = ic._parse_json(t.path)
-        en_root, _, _ = ic._parse_json(clone / s.source)
+        tree, root = json_roots(t.path, s)
+        _, en_root = json_roots(clone / s.source, s)
         en_paths = json_paths(en_root)
         tgt_paths = json_paths(root)
         inline = t.sidecar is None
@@ -729,7 +746,7 @@ def write_work(clone: pathlib.Path, w: Work) -> set[pathlib.Path]:
             h = ic.source_hash(source[key])
             json_put(root, en_root, en_paths[key], {"text": text, "source": h} if inline else text)
             hashes[key] = h
-        new = json.dumps(root, ensure_ascii=False, indent=2) + "\n"
+        new = json.dumps(tree, ensure_ascii=False, indent=2) + "\n"
         if new != t.path.read_text(encoding="utf-8"):
             t.path.write_text(new, encoding="utf-8")
             changed.add(t.path)
