@@ -159,9 +159,20 @@ Set `OUT` to the backup directory first. The `OUT` from the Backup steps exists
 only in the shell that ran them. A relative or an absolute path both work.
 
 The restore checks that `cashpilot.db` and `.fernet_key` are both in the backup
-before it stops the UI or changes anything. It copies the files into the volume
-under temporary names, and puts them in place only when every copy worked. If
-any step fails, the UI does not start.
+before it stops the UI or changes anything. It copies the files into a
+temporary folder in the volume, and puts them in place only when every copy
+worked. If any step fails, the UI does not start.
+
+Only one restore runs at a time. While one runs, the volume holds a
+`/data/.restore.lock` folder, and a second restore stops with "Another restore
+is running" before it changes anything. A restore that was killed (for example
+with `docker kill`) can leave that folder behind. If no other restore runs,
+delete it, then restore again:
+
+```bash
+docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint rmdir \
+  "$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)" /data/.restore.lock
+```
 
 If the key lives outside the data folder, the backup holds no `.fernet_key`.
 In the block below, delete `&& test -s "$BACKUP/.fernet_key"` from the first
@@ -185,25 +196,34 @@ docker compose stop cashpilot-ui &&
 docker run --rm --volumes-from cashpilot-ui -v "$BACKUP":/backup:ro \
   --user 0 --entrypoint sh "$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)" -c '
   set -e
-  # Copy under temporary names first. A failed copy leaves the volume as it was.
-  # Temporary files an interrupted earlier restore left are not from this backup.
-  staged="/data/cashpilot.db.restore /data/.fernet_key.restore /data/.secret_key.restore /data/.identity_key.restore"
-  rm -f $staged
-  trap "rm -f $staged" EXIT
-  cp /backup/cashpilot.db /data/cashpilot.db.restore
-  cp /backup/.fernet_key  /data/.fernet_key.restore
+  # One restore at a time: two at once would mix their files. A second
+  # restore stops here and changes nothing.
+  if ! mkdir /data/.restore.lock 2>/dev/null; then
+    echo "Another restore is running: /data/.restore.lock exists. If no other restore runs, delete that folder and restore again." >&2
+    exit 1
+  fi
+  stage=
+  cleanup() { if [ -n "$stage" ]; then rm -rf "$stage"; fi; rmdir /data/.restore.lock; }
+  trap cleanup EXIT
+  # Files an interrupted earlier restore left are not from this backup.
+  rm -rf /data/.restore-staging.*
+  rm -f /data/cashpilot.db.restore /data/.fernet_key.restore /data/.secret_key.restore /data/.identity_key.restore
+  # Copy into a folder of this run first. A failed copy leaves the volume as it was.
+  stage="$(mktemp -d /data/.restore-staging.XXXXXX)"
+  cp /backup/cashpilot.db "$stage/cashpilot.db"
+  cp /backup/.fernet_key  "$stage/.fernet_key"
   # Optional: absent whenever CASHPILOT_SECRET_KEY is set.
-  secret=; if [ -f /backup/.secret_key ]; then cp /backup/.secret_key /data/.secret_key.restore; secret=1; fi
+  if [ -f /backup/.secret_key ]; then cp /backup/.secret_key "$stage/.secret_key"; fi
   # Optional: absent in a backup from before the fleet port, or with it off.
-  identity=; if [ -f /backup/.identity_key ]; then cp /backup/.identity_key /data/.identity_key.restore; identity=1; fi
+  if [ -f /backup/.identity_key ]; then cp /backup/.identity_key "$stage/.identity_key"; fi
   # A database log left by the install you replace would be replayed over the backup.
   rm -f /data/cashpilot.db-wal /data/cashpilot.db-shm
-  mv /data/cashpilot.db.restore /data/cashpilot.db
-  mv /data/.fernet_key.restore /data/.fernet_key
-  # Put in place only what this run copied.
-  if [ -n "$secret" ]; then mv /data/.secret_key.restore /data/.secret_key; fi
+  mv "$stage/cashpilot.db" /data/cashpilot.db
+  mv "$stage/.fernet_key" /data/.fernet_key
+  # The folder holds only what this run copied.
+  if [ -f "$stage/.secret_key" ]; then mv "$stage/.secret_key" /data/.secret_key; fi
   # The fleet certificate is made again at start, signed by the restored key.
-  if [ -n "$identity" ]; then mv /data/.identity_key.restore /data/.identity_key; fi
+  if [ -f "$stage/.identity_key" ]; then mv "$stage/.identity_key" /data/.identity_key; fi
   # Only if the backup may have leaked, or the session key was rotated after it:
   # rm -f /data/.secret_key
   chmod 600 /data/.*_key
