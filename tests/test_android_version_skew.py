@@ -126,6 +126,8 @@ class TestTheFetchNeverRaises:
         assert update_check._parse_tag({"tag_name": "nightly"}) is None
         assert update_check._parse_tag({"tag_name": "v0.3.0"}) == "v0.3.0"
         assert update_check._parse_tag({"tag_name": "v0.3.\u00b2"}) is None
+        assert update_check._parse_tag({"tag_name": "v0.03.0"}) is None
+        assert update_check._parse_tag({"tag_name": 0.3}) is None
 
 
 class TestTheFetchSucceeds:
