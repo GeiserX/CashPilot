@@ -2269,6 +2269,16 @@ pkgs_absent() {
 
 firewalld_has_veth() { grep -qw "$VETH_HOST" <<<"$(firewalld_saved_trusted || true)"; }
 
+# The install lock. A Desktop install takes it before its first write and
+# holds it to its end; remove takes it before it reads any state. So remove
+# never takes a live install for one that stopped and deletes what it is
+# still using, and an install never starts under a remove. Neither waits:
+# the kernel frees it the moment its holder dies. On fd 6, which the
+# install closes for the package manager, so a daemon it starts never keeps it.
+install_lock() {
+  exec 6>"$RUN_DIR.install.lock" && flock -n 6
+}
+
 # The first thing a Desktop install writes, before any package or file it may
 # have to take back. From here on Undo works: the folder, this script at $BIN,
 # the wrapper, and install.json with how the host was before.
@@ -3020,6 +3030,7 @@ EOF
   local api_key
   if is_desktop; then
     # From here on Undo works. Root makes the worker's key, so none is asked for.
+    install_lock || die "another install or a remove is still running; nothing was changed"
     desktop_persist_first
     api_key=$(desktop_make_key)
     install_step key
@@ -3045,7 +3056,7 @@ EOF
     # pkg_install dies on a failure, which can come after the package manager
     # added some: the ledger takes what is here before install stops.
     local rc=0
-    (pkg_install) || rc=$?
+    (pkg_install) 6>&- || rc=$?
     for p in "${absent[@]}"; do if pkg_present "$p"; then added+=("$p"); fi; done
     L_PKGS="${added[*]}"
     if [ "$rc" != 0 ]; then
@@ -3058,7 +3069,7 @@ EOF
   else
     pkg_install
   fi
-  netfilter_modules
+  netfilter_modules 6>&-
   if is_desktop && ! id "$SVC_USER" >/dev/null 2>&1; then user_existed=0; fi
   ensure_user
   if is_desktop; then
@@ -3726,6 +3737,8 @@ cmd_remove() {
   rm -f "$STATUS_DIR/remove.json"
   # With --json, stdout carries the result alone; every message goes to stderr.
   if [ "$json" = 1 ]; then exec 3>&1 1>&2; fi
+  # Before anything is read: an install that is still running holds it.
+  install_lock || die "an install is still running; nothing was changed. Run remove again once it has ended"
   local installed=0 have_ij=0 had_rules=0 had_fw=0 entry table chain hook
   REMOVED=() LEFT=""
   # A remove that stopped half way left its config as a marker, so this run
