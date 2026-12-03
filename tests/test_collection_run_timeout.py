@@ -213,7 +213,7 @@ class TestCollectionAfterRestart:
                 await shared.rollback()
 
     @pytest.mark.asyncio
-    async def test_an_alert_read_error_still_falls_back_to_earnings(self, monkeypatch):
+    async def test_an_alert_read_error_still_falls_back_to_earnings(self, monkeypatch, _isolated_collection_state):
         monkeypatch.setattr(main, "_collection_has_run", False)
         monkeypatch.setattr(main.database, "list_alerts", AsyncMock(side_effect=RuntimeError("alerts unavailable")))
         monkeypatch.setattr(main.database, "last_collection_attempt", AsyncMock(return_value=None))
@@ -222,6 +222,22 @@ class TestCollectionAfterRestart:
         await main._warm_collector_alerts()
 
         assert main._collection_has_run is True
+        assert any(a["platform"] == "alerts" and "restore" in a["error"] for a in main._collector_alerts)
+
+    @pytest.mark.asyncio
+    async def test_failed_attempt_is_restored_alongside_a_payout(self, monkeypatch, _isolated_collection_state):
+        monkeypatch.setattr(main, "_collection_has_run", False)
+        monkeypatch.setattr(
+            main.database,
+            "list_alerts",
+            AsyncMock(return_value=[{"kind": "payout", "subject": "grass", "message": "Pay"}]),
+        )
+        monkeypatch.setattr(main.database, "last_collection_attempt", AsyncMock(return_value=False))
+
+        await main._warm_collector_alerts()
+
+        assert main._collection_has_run is True
+        assert {a["platform"] for a in main._collector_alerts} >= {"grass", "collection"}
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("failed", [False, True])
