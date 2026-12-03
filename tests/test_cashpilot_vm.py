@@ -412,6 +412,9 @@ def test_selftest_passes_only_on_explicit_blocks():
     # The fence drops silently, so a refusal came from past it.
     rc, lines = _selftest("192.168.1.1 53 refused\\n192.168.1.20 22 blocked\\n", live)
     assert rc == 1 and "FAIL  lan-gateway 192.168.1.1:53 answered the guest (refused)" in lines
+    # A local error holds no leak, but it still fails.
+    rc, lines = _selftest("192.168.1.1 53 error:Network_is_unreachable\\n192.168.1.20 22 blocked\\n", live)
+    assert rc == 1 and "FAIL  lan-gateway 192.168.1.1:53 answered the guest (error:Network_is_unreachable)" in lines
 
 
 def test_a_block_without_a_live_control_proves_nothing():
@@ -1700,6 +1703,8 @@ CONF_DIR=$T/conf; CONF=$T/conf/config; NETNS_ETC=$T/netns
 STATE=$T/state/cashpilot-vm; mkdir -p "$STATE" "$RUN_DIR"
 NET_BASE=10.213.0; derive_net
 pgrep() { return 1; }
+# A netwatch run publishes its count, as on a running install.
+echo "ab 0" >"$RUN_DIR/net.events"
 """
     clean = {k: v for k, v in os.environ.items() if k not in ("CASHPILOT_API_KEY", "SUDO_UID")}
     with tempfile.TemporaryDirectory() as tmp:
@@ -3170,9 +3175,7 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["reason"])' "
 """
     )
     assert _ok(_desktop(body, change)).splitlines() == [
-        # Nothing to cut on the saved network, but a pass renders again.
-        "same=1 gen=0",
-        "systemctl start --no-block cashpilot-vm-guard.service",
+        "same=0 gen=0",
         "link_cut",
         # The cut, published as it is made, then net-changed's own reason.
         "write_status gen=1",
@@ -3180,7 +3183,7 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["reason"])' "
         "systemctl start --no-block cashpilot-vm-guard.service",
         "failed|the network changed; the guard checks the new network|",
         "the network changed",
-        "again=1 gen=1",
+        "again=0 gen=1",
     ]
 
 
@@ -3571,7 +3574,7 @@ HOW=$1; is_unraid() { return 1; }; log() { :; }; need_root() { :; }; load_conf()
 systemctl() { echo "systemctl $*" >>"$T/calls"; [ "$1" = show ] && echo 0; return 0; }
 guest_stop() { :; }; link_cut() { : >"$RUN_DIR/halted"; }; write_status() { :; }
 if [ "$HOW" = server-stop ]; then DESKTOP=0; main stop; else : >"$RUN_DIR/halted"; desktop_stop; fi
-: >"$T/calls"; guest_restart_if_halted; cat "$T/calls"; ls "$RUN_DIR" | { grep -vx link.lock || true; }
+: >"$T/calls"; guest_restart_if_halted; cat "$T/calls"; ls "$RUN_DIR" | { grep -vxe link.lock -e net.events || true; }
 """
     assert _ok(_desktop(body, how)).split() == []
 
@@ -3812,7 +3815,7 @@ rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"
 @needs_flock
 def test_the_netwatch_unit_checks_once_per_burst_of_changes():
     body = r"""
-load_conf() { :; }
+load_conf() { :; }; systemctl() { :; }
 ip() { echo "ip $*" >"$T/args"; printf '%s\n' "10.0.0.0/8 dev tun0" "Deleted 10.0.0.0/8 dev tun0" "192.0.2.7 dev eth0"; }
 cmd_net_changed() { echo checked >>"$T/checks"; }
 cmd_netwatch; cat "$T/args"; wc -l <"$T/checks"
@@ -3825,16 +3828,15 @@ def test_netwatch_counts_every_event_and_checks_during_a_burst_that_never_pauses
     # check must still run while they keep coming, and every event moves the
     # count a guard pass notes.
     body = r"""
-load_conf() { :; }
+load_conf() { :; }; systemctl() { :; }
 ip() { local i; for i in $(seq 1 40); do echo "192.0.2.$i dev eth0"; sleep 0.05; done; }
-cmd_net_changed() { net_events_read >>"$T/checks"; }
-cmd_netwatch; tr '\n' ' ' <"$T/checks"; echo; net_events_read
+cmd_net_changed() { net_events_read | cut -d' ' -f2 >>"$T/checks"; }
+cmd_netwatch; tr '\n' ' ' <"$T/checks"; echo; net_events_read | cut -d' ' -f2
 """
     checks, total = _ok(_desktop(body)).splitlines()
     seen = [int(n) for n in checks.split()]
-    # At most 11 events (the first and 10 drained) before the first check.
-    assert seen[0] <= 11 and len(seen) >= 4, seen
-    assert seen == sorted(set(seen)) and seen[-1] == 40 and total == "40", (seen, total)
+    # A check at least each 11 events (the first and 10 drained).
+    assert len(seen) >= 4 and seen == sorted(seen) and seen[-1] == 40 and total == "40", (seen, total)
 
 
 _READBACK = r"""
@@ -4787,7 +4789,7 @@ def test_the_units_carry_the_proof_and_desktop_modes_network_watcher(desktop):
 DESKTOP=$1; mkdir -p "$T/units"; is_unraid() { return 1; }
 systemctl() { echo "systemctl $*" >>"$T/calls"; }
 eval "$(declare -f svc_install | sed "s|/etc/systemd/system|$T/units|g")"
-svc_install; ls "$T/units" | tr '\n' ' '; echo; grep -h '^\(ExecStart\|Type\|TimeoutStartSec\|Restart\)=' "$T"/units/cashpilot-vm-{proof,netwatch}.service 2>/dev/null || true
+svc_install; ls "$T/units" | tr '\n' ' '; echo; grep -h '^\(ExecStart\|ExecStopPost\|Type\|TimeoutStartSec\|Restart\)=' "$T"/units/cashpilot-vm-{proof,netwatch}.service 2>/dev/null || true
 # Desktop mode enables them after the path check, from SVC_UNITS.
 grep enable "$T/calls" || echo "deferred: ${SVC_UNITS[*]}"
 """
@@ -4799,8 +4801,9 @@ grep enable "$T/calls" || echo "deferred: ${SVC_UNITS[*]}"
     # Desktop mode's proof is capped; a server's self-test never was.
     want = ["Type=oneshot", f"ExecStart={bin_} proof", "TimeoutStartSec=" + ("120" if desktop else "infinity")]
     if desktop:
-        want += [f"ExecStart={bin_} netwatch", "Restart=always"]
-    assert out[1:-1] == want
+        # A watcher that stops, however it stops, takes its count away.
+        want += [f"ExecStart={bin_} netwatch", "ExecStopPost=-/bin/rm -f @RUN_DIR@/net.events", "Restart=always"]
+    assert [re.sub(r"-f /\S+/run/net", "-f @RUN_DIR@/net", ln) for ln in out[1:-1]] == want
     assert out[-1].endswith("cashpilot-vm-guard.timer" + (" cashpilot-vm-netwatch.service" if desktop else ""))
     assert out[-1].startswith("deferred: " if desktop else "systemctl enable -q ")
 
@@ -4955,6 +4958,7 @@ T=$(mktemp -d); export T
 DESKTOP=$MODE
 printf '%s\n' "$STUBS" >"$T/stubs.sh"; source "$T/stubs.sh"
 mkdir -p "$RUN_DIR" "$STATE" "$STATUS_DIR" "$DESKTOP_DIR"
+echo "ab 0" >"$RUN_DIR/net.events"
 mkfifo "$T/a.fifo" "$T/main.fifo"
 # Held open both ways, so no open of either fifo ever waits for the other side.
 exec 4<>"$T/main.fifo" 5<>"$T/a.fifo"
@@ -5063,7 +5067,7 @@ cat >>"$T/stubs.sh" <<'STUB'
 path_inputs() { echo A; }; systemctl() { :; }; write_status() { :; }
 STUB
 source "$T/stubs.sh"
-child 'GEN_EXPECT=3; PASS_EVENTS=0; PASS_INPUTS=A
+child 'GEN_EXPECT=3; PASS_EVENTS="ab 0"; PASS_INPUTS=A
 eval "real_$(declare -f guest_held_down)"
 guest_held_down() {
   local r=0; real_guest_held_down || r=$?
@@ -5100,7 +5104,7 @@ path_inputs() { cat "$T/net"; }; systemctl() { :; }; write_status() { :; }; cana
 STUB
 source "$T/stubs.sh"
 start_raise() {
-  child 'GEN_EXPECT=3; PASS_EVENTS=0; PASS_INPUTS=A
+  child 'GEN_EXPECT=3; PASS_EVENTS="ab 0"; PASS_INPUTS=A
 eval "real_$(declare -f guest_held_down)"
 guest_held_down() {
   local r=0; real_guest_held_down || r=$?
@@ -5292,7 +5296,7 @@ def test_a_proof_drops_its_result_across_a_cut_without_the_lock_and_a_raise_on_a
         + r"""
 echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"; echo A >"$RUN_DIR/path.inputs"; echo A >"$T/net"
 selftest_once() {
-  child 'GEN_EXPECT=3; PASS_EVENTS=0; PASS_INPUTS=A; link_lock; echo held >"$T/main.fifo"; read -r -t 60 _ <"$T/a.fifo"; guard_raise; echo raised >"$T/main.fifo"' &
+  child 'GEN_EXPECT=3; PASS_EVENTS="ab 0"; PASS_INPUTS=A; link_lock; echo held >"$T/main.fifo"; read -r -t 60 _ <"$T/a.fifo"; guard_raise; echo raised >"$T/main.fifo"' &
   P=$!
   read -r -t 30 msg <&4; [ "$msg" = held ]
   echo B >"$T/net"
@@ -5599,7 +5603,7 @@ def test_a_network_event_during_a_pass_makes_it_render_again_even_when_the_netwo
 EVENT=$1; path_inputs() { echo p; }
 render_ns_rules() {
   echo render >>"$CALLS"
-  if [ "$EVENT" = yes ] && [ ! -e "$T/flapped" ]; then touch "$T/flapped"; echo 1 >"$RUN_DIR/net.events"; fi
+  if [ "$EVENT" = yes ] && [ ! -e "$T/flapped" ]; then touch "$T/flapped"; echo "ab 1" >"$RUN_DIR/net.events"; fi
   echo rules
 }
 guard_pass; cat "$CALLS"
@@ -5652,3 +5656,92 @@ done
         "probe error:Network_is_unreachable",
         "verify error:Network_is_unreachable",
     ], out
+
+
+def test_netwatch_counts_events_while_net_changed_waits():
+    # net-changed can wait for the fence lock. The events that come during
+    # that wait must be counted when they come, not after it.
+    body = r"""
+load_conf() { :; }; systemctl() { :; }
+ip() { local i; for i in 1 2 3 4; do echo "192.0.2.$i dev eth0"; sleep 0.5; done; }
+cmd_net_changed() { [ -e "$T/once" ] && return 0; touch "$T/once"; sleep 2; net_events_read | cut -d' ' -f2; }
+cmd_netwatch
+"""
+    assert _ok(_desktop(body)).split() == ["4"]
+
+
+def test_each_netwatch_run_publishes_a_count_of_its_own_and_starts_a_pass():
+    body = r"""
+load_conf() { :; }; systemctl() { echo "systemctl $*" >>"$T/calls"; }; ip() { :; }
+cmd_netwatch; a=$(net_events_read); cmd_netwatch; b=$(net_events_read)
+[ "${a##* }" = 0 ] && [ "${b##* }" = 0 ] && [ "${a% *}" != "${b% *}" ] && echo FRESH
+sort -u "$T/calls"
+"""
+    assert _ok(_desktop(body)).splitlines() == ["FRESH", "systemctl start --no-block cashpilot-vm-guard.service"]
+
+
+def test_a_count_netwatch_cannot_write_is_taken_away_and_the_link_set_down():
+    # A count left as it was would read as a quiet network.
+    body = r"""
+load_conf() { :; }; systemctl() { :; }; warn() { :; }
+nsx() { echo "nsx $*" >>"$T/calls"; }
+ip() { echo "192.0.2.1 dev eth0"; sleep 1; echo "192.0.2.2 dev eth0"; }
+cmd_net_changed() { :; }
+mv() { if [ -e "$T/published" ]; then return 1; fi; touch "$T/published"; command mv "$@"; }
+rc=0; (cmd_netwatch) || rc=$?
+echo "rc=$rc count=[$(net_events_read)]"; cat "$T/calls"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    # It ends with a failure, and systemd starts a run with a new identity.
+    assert out == ["rc=1 count=[]", "nsx ip link set cpvm-tap down"], out
+
+
+def test_no_pass_connects_the_guest_while_no_netwatch_counts_events():
+    # Without a count, a change of network that came and went during the
+    # render would go unseen: the guest stays cut off and the page says why.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+touch "$T/up"; rm -f "$RUN_DIR/net.events"; path_inputs() { echo p; }
+rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"; sed -n 2p "$RUN_DIR/guard.state"
+"""
+    )
+    out = _ok(_desktop(body)).splitlines()
+    assert out[:2] == ["rc=1", "cut"], out
+    assert out[-1].startswith("the network watcher is not running"), out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU stat")
+def test_an_egress_lookup_made_while_the_network_changed_is_not_reused():
+    # The lookup goes out on a network that comes and goes during it: its
+    # answer is cached under the inputs read before it, so the event count it
+    # noted must keep the next render from taking it.
+    out = _run(
+        "T=$(mktemp -d)\n"
+        + _NET_FILES
+        + r"""
+getent() { :; }; mkdir -p "$RUN_DIR"; echo "ab 0" >"$RUN_DIR/net.events"
+nsx() {
+  [ "$1" = curl ] || return 0
+  echo lookup >>"$T/lookups"
+  [ -e "$T/flapped" ] || { touch "$T/flapped"; echo "ab 1" >"$RUN_DIR/net.events"; }
+  echo 198.51.100.9
+}
+for i in 1 2 3; do orig_egress_ip >/dev/null; done; wc -l <"$T/lookups"
+"""
+    )
+    # The first lookup saw an event, so the second is made again; the third reuses it.
+    assert out.split() == ["2"]
+
+
+@pytest.mark.parametrize(("state", "want"), [("0", "read"), ("252", "offline"), ("1", "unreadable"), ("none", "")])
+def test_firewalld_trusted_reads_as_absent_only_from_a_daemon_known_to_be_stopped(state, want):
+    body = r"""
+STATE_RC=$1
+has() { case $1 in firewall-cmd) [ "$STATE_RC" != none ] ;; firewall-offline-cmd) true ;; *) command -v "$1" >/dev/null ;; esac; }
+firewall-cmd() { if [ "$1" = --state ]; then return "$STATE_RC"; fi; echo read; }
+firewall-offline-cmd() { echo offline; }
+if out=$(firewalld_saved_trusted); then sort -u <<<"$out" | head -1; else echo unreadable; fi
+"""
+    got = _ok(_desktop(body, state)).strip()
+    assert got == (want if state != "none" else "offline"), got
