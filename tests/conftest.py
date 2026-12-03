@@ -21,8 +21,9 @@ os.environ.setdefault("CASHPILOT_DATA_DIR", tempfile.mkdtemp(prefix="cashpilot-t
 os.environ.setdefault("CASHPILOT_ISOLATION", "off")
 # The many tests that enter the real lifespan must not each open the TLS fleet
 # port (app/fleet_tls.py) on the machine running the suite; tests/test_fleet_tls.py
-# opens it on purpose, on an ephemeral loopback port.
-os.environ.setdefault("CASHPILOT_FLEET_PORT", "off")
+# opens it on purpose, on an ephemeral loopback port. Set, not defaulted: a value
+# inherited from the shell would otherwise bind a real port in every such test.
+os.environ["CASHPILOT_FLEET_PORT"] = "off"
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
