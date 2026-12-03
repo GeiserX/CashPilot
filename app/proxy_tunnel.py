@@ -1610,7 +1610,9 @@ def _retry_failed_gates(client: Any, tunnels: list[Any], found_ids: set[str]) ->
             lock.release()
 
 
-def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False, retry_gate: str | None = None) -> None:
+def _gate_up(
+    client: Any, tunnel: Any, *, keep_trip: bool = False, retry_gate: str | None = None, cap_copy: str | None = None
+) -> None:
     """Before an isolated ``tunnel`` starts: a new gate on its settings, ready, and its address in the tunnel.
 
     Nothing for a tunnel that is not isolated. The tunnel must be stopped: the
@@ -1636,9 +1638,21 @@ def _gate_up(client: Any, tunnel: Any, *, keep_trip: bool = False, retry_gate: s
         if old is not None:
             if _labels(old).get(LABEL_GATE_OF) != tag:
                 raise ProxyTunnelError(t("err.proxy_tunnel.container_named_cashpilot_did_not", final=gate_name(tag)))
-            old.stop(timeout=SIDECAR_STOP_SECONDS)
-            if keep_trip and old.id != retry_gate:
-                old.reload()
+            preserve_trip = keep_trip and old.id != retry_gate
+            try:
+                old.stop(timeout=SIDECAR_STOP_SECONDS)
+                if preserve_trip:
+                    old.reload()
+            except (DockerException, requests.exceptions.RequestException):
+                if cap_copy is None:
+                    raise
+                _hold_copies_and_stop_gate(client, tunnel, cap_copy)
+                raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409) from None
+            if preserve_trip:
+                if cap_copy is not None and (_exited_tripped(old) or _exited_killed(old) or old.status in _LIVE):
+                    # A killed gate took its /run with it. Keep the gate and hold the copy.
+                    _hold_copies_and_stop_gate(client, tunnel, cap_copy)
+                    raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409)
                 if _exited_tripped(old):
                     raise ProxyTunnelError(
                         t("err.proxy_tunnel.gate_could_not_start", detail=f"{old.name} tripped its watchdog")
@@ -3163,7 +3177,7 @@ def _in_place(
             time.sleep(2)
             continue
         try:
-            _gate_up(client, current, keep_trip=True, retry_gate=retry_gate)
+            _gate_up(client, current, keep_trip=True, retry_gate=retry_gate, cap_copy=cap_copy)
         except ProxyTunnelError as exc:
             # The new gate failed. Restore settings without replacing the tunnel.
             start_failure = exc
@@ -3224,7 +3238,7 @@ def _in_place(
                     _hold_copies_and_stop_gate(client, current, cap_copy)
                     raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409) from None
             if previous is not None:
-                _gate_up(client, current, keep_trip=True, retry_gate=retry_gate)
+                _gate_up(client, current, keep_trip=True, retry_gate=retry_gate, cap_copy=cap_copy)
                 current.start()
                 _ready_with_gate(client, current)
                 _restart_members(client, current)
