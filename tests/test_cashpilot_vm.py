@@ -3396,6 +3396,25 @@ guard_pass; echo "pass 1" >>"$CALLS"; guard_pass; echo "pass 2" >>"$CALLS"; cat 
     ]
 
 
+@pytest.mark.parametrize("entry", ["stop", "net-down", "guard", "guard-no-namespace"])
+def test_a_config_that_cannot_be_read_still_lowers_the_link(entry):
+    # The config is gone or unreadable (Unraid's flash dropped out). The
+    # namespace and the tap have fixed names, so stop, net-down and the
+    # guard still lower the link before they give up. With no namespace at
+    # all (nothing installed), the guard touches nothing.
+    body = r"""
+ENTRY=$1; need_root() { :; }; load_conf() { return 1; }; log() { :; }; warn() { :; }
+ns_exists() { [ "$ENTRY" != guard-no-namespace ]; }
+nsx() { echo "nsx $*"; }
+case "$ENTRY" in
+  guard*) guard_pass ;;
+  *) (main "$ENTRY") || true ;;
+esac
+"""
+    out = _ok(_desktop(body, entry)).splitlines()
+    assert out == ([] if entry == "guard-no-namespace" else ["nsx ip link set cpvm-tap down"]), out
+
+
 @needs_flock
 def test_a_server_stop_holds_its_cut_through_the_wait_for_the_guest():
     # Server mode has no Stop marker: a guard pass during the wait for the
