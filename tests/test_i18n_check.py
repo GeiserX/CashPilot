@@ -793,6 +793,18 @@ def test_nightly_web_sync_checks_the_same_flat_keys_as_catalog_ci(tmp_path, monk
         ("%1$s %&lt;s &gt; &lt;/b&gt;", "%1$s %&lt;d &gt; &lt;/b&gt;", 1),
         ('100%<a href="x">done</a>', '100%<a href="y">listo</a>', 1),
         ("100%&lt;br/&gt;", "100%&lt;br/&gt;", 0),
+        ("<b>100%&lt;br/&gt;</b>", "<b>100%&lt;br/&gt;</b>", 0),
+        ("<b>100%&lt;br/&gt;</b>", "<b>100%</b>", 1),
+        (
+            '<b>100%&lt;a href="/x?a=b&gt;c"&gt;Link&lt;/a&gt;</b>',
+            '<b>100%&lt;a href="/x?a=b&gt;d"&gt;Enlace&lt;/a&gt;</b>',
+            1,
+        ),
+        (
+            '<b>100%&lt;a href="/x?a=b&lt;c"&gt;Link&lt;/a&gt;</b>',
+            '<b>100%&lt;a href="/x?a=b&lt;c"&gt;Enlace&lt;/a&gt;</b>',
+            0,
+        ),
         ("%1$s", "%&lt;s %1$s", 1),
     ],
 )
