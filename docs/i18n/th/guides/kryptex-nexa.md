@@ -1,11 +1,11 @@
 ---
-source_hash: 263590d1f592
+source_hash: c3acbc6b116c
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[สร้างบัญชี Kryptex](https://pool.kryptex.com/?ref=2444cca8). ใช้ชื่อผู้ใช้สำหรับขุดจาก Pool Workers ลิงก์สมัครเป็นลิงก์แนะนำ
+[สร้างบัญชี Kryptex](https://pool.kryptex.com/?ref=2444cca8). ใช้ชื่อผู้ใช้สำหรับขุดจาก Profile ลิงก์สมัครเป็นลิงก์แนะนำ
 
-เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Nexa ป้อนยอดคงเหลือจาก Kryptex ด้วยตนเอง
+เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Nexa ตรวจสอบยอดคงเหลือในแดชบอร์ด Kryptex
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ source_hash: 263590d1f592
 
 ```sh
 ./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [ตรวจสอบส่วนแบ่งที่พูลยอมรับบนหน้าพูล](https://pool.kryptex.com/nexa)

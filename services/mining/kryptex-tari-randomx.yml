@@ -22,7 +22,7 @@ docker:
   - key: KRYPTEX_USERNAME
     label: Kryptex mining username
     required: true
-    pattern: '[A-Za-z0-9_+%.@\-]{1,254}'
+    pattern: '[Kk][Rr][Xx][A-Za-z0-9]{1,64}'
   - key: WORKER_NAME
     label: Worker name
     required: true
@@ -76,7 +76,7 @@ requirements:
 mining:
   dev_fee_percent: 1
   dev_fee_source: https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h
-  pool_fee_note: Miner fee 1%. Kryptex Pool fee 1% (PROP).
+  pool_fee_note: Miner fee 1%. Kryptex Pool fee 2% (PROP).
 payment:
   methods:
   - crypto

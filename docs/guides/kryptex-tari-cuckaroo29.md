@@ -1,8 +1,8 @@
 # Kryptex Pool (Tari Cuckaroo29)
 
-[Create a Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Use your mining username from Pool Workers. The signup link is a referral link.
+[Create a Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Use your mining username from Profile. The signup link is a referral link.
 
-Run lolMiner on your GPU to mine Tari Cuckaroo29. Enter the balance from Kryptex manually.
+Run lolMiner on your GPU to mine Tari Cuckaroo29. Check your balance in the Kryptex dashboard.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -10,11 +10,11 @@ Run lolMiner on your GPU to mine Tari Cuckaroo29. Enter the balance from Kryptex
 
 ```sh
 ./lolMiner --algo CR29 --pool xtm-c29.kryptex.network:8040 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Check the pool page for accepted shares.](https://pool.kryptex.com/xtm-c29)
 
 - Miner fee 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
-- Kryptex Pool fee 1% (PROP). Native coin payout minimum 200 XTM.
+- Kryptex Pool fee 2% (PROP). Native coin payout minimum 200 XTM.
 - [Kryptex account withdrawals](https://www.kryptex.com/en/fees). 0.00001 BTC via Lightning (other methods vary).

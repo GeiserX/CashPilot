@@ -1115,8 +1115,8 @@ iproyal.short_description:
   text: "Bandbreedte delen - tot $3 bonus op je eerste uitbetalingen"
   source: "20091c7b26ed"
 kryptex-conflux.description:
-  text: "Start lolMiner op je GPU om Conflux te minen. Vul het saldo van Kryptex handmatig in."
-  source: "c060b5a9b2f7"
+  text: "Start lolMiner op je GPU om Conflux te minen. Bekijk je saldo in het Kryptex-dashboard."
+  source: "be4e58506f6a"
 kryptex-conflux.mining.pool_fee_note:
   text: "Minerkosten 2%. Kryptex-poolkosten 1% (PPS+)."
   source: "938b926dbe45"
@@ -1214,8 +1214,8 @@ kryptex-ergo.short_description:
   text: "Mine Ergo op een NVIDIA-GPU en krijg tegoed in Bitcoin op je account"
   source: "2b692992d0f5"
 kryptex-nexa.description:
-  text: "Start lolMiner op je GPU om Nexa te minen. Vul het saldo van Kryptex handmatig in."
-  source: "cc4854073cb0"
+  text: "Start lolMiner op je GPU om Nexa te minen. Bekijk je saldo in het Kryptex-dashboard."
+  source: "a570972c3570"
 kryptex-nexa.mining.pool_fee_note:
   text: "Minerkosten 2%. Kryptex-poolkosten 3% (PPS+)."
   source: "5bf3c1d9f9d8"
@@ -1541,11 +1541,11 @@ kryptex-ravencoin.short_description:
   text: "Mine Ravencoin op een NVIDIA-GPU en krijg tegoed in Bitcoin op je account"
   source: "09d3359cae26"
 kryptex-tari-cuckaroo29.description:
-  text: "Start lolMiner op je GPU om Tari Cuckaroo29 te minen. Vul het saldo van Kryptex handmatig in."
-  source: "4bd86f174675"
+  text: "Start lolMiner op je GPU om Tari Cuckaroo29 te minen. Bekijk je saldo in het Kryptex-dashboard."
+  source: "4195d37ea343"
 kryptex-tari-cuckaroo29.mining.pool_fee_note:
-  text: "Minerkosten 2%. Kryptex-poolkosten 1% (PROP)."
-  source: "3a0d389c4aca"
+  text: "Minerkosten 2%. Kryptex-poolkosten 2% (PROP)."
+  source: "a33ac9d7e343"
 kryptex-tari-cuckaroo29.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"
@@ -1574,8 +1574,8 @@ kryptex-tari-randomx.docker.env.WORKER_NAME.label:
   text: "Workernaam"
   source: "73f1a739a9a5"
 kryptex-tari-randomx.mining.pool_fee_note:
-  text: "Minerkosten 1%. Kryptex-poolkosten 1% (PROP)."
-  source: "129da34a76ed"
+  text: "Minerkosten 1%. Kryptex-poolkosten 2% (PROP)."
+  source: "df21faa72d0f"
 kryptex-tari-randomx.payment.frequency:
   text: "Op aanvraag"
   source: "be820103712e"

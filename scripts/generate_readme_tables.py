@@ -129,6 +129,7 @@ def counts() -> dict[str, int]:
     status = [str(s.get("status")) for s in every]
     mining = _selected(MINING)
     hosted_miners = sum(_is_dockerable(s) for s in mining)
+    tracked_pools = sum(not _is_dockerable(s) and (s.get("collector") or {}).get("type") == "api" for s in mining)
     out = {
         "catalogued": len(every),
         "live": len(live),
@@ -138,7 +139,7 @@ def counts() -> dict[str, int]:
         "docker": len(_selected(DOCKER)) + hosted_miners,
         "extension": len(_selected(EXTENSION)),
         "gpu": len(_selected(GPU)),
-        "mining_pools": len(mining) - hosted_miners,
+        "mining_pools": tracked_pools,
         "collectors": len(COLLECTOR_MAP),
     }
     out["tracked"] = out["extension"] + out["gpu"] + out["mining_pools"]

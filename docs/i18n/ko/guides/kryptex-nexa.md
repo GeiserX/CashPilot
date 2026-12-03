@@ -1,11 +1,11 @@
 ---
-source_hash: 263590d1f592
+source_hash: c3acbc6b116c
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[Kryptex 계정 만들기](https://pool.kryptex.com/?ref=2444cca8). Pool Workers의 채굴 사용자 이름을 사용하세요. 가입 링크는 추천 링크입니다.
+[Kryptex 계정 만들기](https://pool.kryptex.com/?ref=2444cca8). Profile의 채굴 사용자 이름을 사용하세요. 가입 링크는 추천 링크입니다.
 
-GPU에서 lolMiner를 실행해 Nexa을 채굴하세요. Kryptex 잔액을 직접 입력하세요.
+GPU에서 lolMiner를 실행해 Nexa을 채굴하세요. Kryptex 대시보드에서 잔액을 확인하세요.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ GPU에서 lolMiner를 실행해 Nexa을 채굴하세요. Kryptex 잔액을 직�
 
 ```sh
 ./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [풀 페이지에서 승인된 작업을 확인하세요.](https://pool.kryptex.com/nexa)

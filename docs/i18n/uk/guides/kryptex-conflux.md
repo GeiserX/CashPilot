@@ -1,11 +1,11 @@
 ---
-source_hash: c2c0ac63e1b7
+source_hash: 3a0b6f1db8c7
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
-[Створіть обліковий запис Kryptex](https://pool.kryptex.com/?ref=2444cca8). Використайте ім’я майнера з розділу Pool Workers. Посилання для реєстрації є реферальним.
+[Створіть обліковий запис Kryptex](https://pool.kryptex.com/?ref=2444cca8). Використайте ім’я майнера з розділу Profile. Посилання для реєстрації є реферальним.
 
-Запустіть lolMiner на GPU, щоб майнити Conflux. Введіть баланс Kryptex вручну.
+Запустіть lolMiner на GPU, щоб майнити Conflux. Перевірте баланс у панелі Kryptex.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ source_hash: c2c0ac63e1b7
 
 ```sh
 ./lolMiner --algo OCTOPUS --pool cfx.kryptex.network:8027 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Перевірте прийняті шари на сторінці пулу.](https://pool.kryptex.com/cfx)

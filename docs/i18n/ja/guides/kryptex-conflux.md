@@ -1,11 +1,11 @@
 ---
-source_hash: c2c0ac63e1b7
+source_hash: 3a0b6f1db8c7
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
-[Kryptex アカウントを作成](https://pool.kryptex.com/?ref=2444cca8). Pool Workers に表示されるマイニングユーザー名を使います。登録リンクは紹介リンクです。
+[Kryptex アカウントを作成](https://pool.kryptex.com/?ref=2444cca8). Profile に表示されるマイニングユーザー名を使います。登録リンクは紹介リンクです。
 
-GPU で lolMiner を実行して Conflux をマイニングします。 Kryptex の残高を手動で入力します。
+GPU で lolMiner を実行して Conflux をマイニングします。 Kryptex のダッシュボードで残高を確認します。
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ GPU で lolMiner を実行して Conflux をマイニングします。 Kryptex 
 
 ```sh
 ./lolMiner --algo OCTOPUS --pool cfx.kryptex.network:8027 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [プールのページで受理されたシェアを確認します。](https://pool.kryptex.com/cfx)

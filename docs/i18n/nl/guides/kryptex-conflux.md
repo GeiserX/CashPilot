@@ -1,11 +1,11 @@
 ---
-source_hash: c2c0ac63e1b7
+source_hash: 3a0b6f1db8c7
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
-[Maak een Kryptex-account](https://pool.kryptex.com/?ref=2444cca8). Gebruik je mijnbouwgebruikersnaam uit Pool Workers. De aanmeldlink is een doorverwijslink.
+[Maak een Kryptex-account](https://pool.kryptex.com/?ref=2444cca8). Gebruik je mijnbouwgebruikersnaam uit Profile. De aanmeldlink is een doorverwijslink.
 
-Start lolMiner op je GPU om Conflux te minen. Vul het saldo van Kryptex handmatig in.
+Start lolMiner op je GPU om Conflux te minen. Bekijk je saldo in het Kryptex-dashboard.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ Start lolMiner op je GPU om Conflux te minen. Vul het saldo van Kryptex handmati
 
 ```sh
 ./lolMiner --algo OCTOPUS --pool cfx.kryptex.network:8027 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Controleer de geaccepteerde shares op de poolpagina.](https://pool.kryptex.com/cfx)

@@ -1,11 +1,11 @@
 ---
-source_hash: 970641c9638a
+source_hash: 058e72bfaaff
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
-[Создайте аккаунт Kryptex](https://pool.kryptex.com/?ref=2444cca8). Используйте имя майнера из раздела Pool Workers. Ссылка регистрации реферальная.
+[Создайте аккаунт Kryptex](https://pool.kryptex.com/?ref=2444cca8). Используйте имя майнера из раздела Profile. Ссылка регистрации реферальная.
 
-Запустите lolMiner на GPU, чтобы майнить Tari Cuckaroo29. Введите баланс Kryptex вручную.
+Запустите lolMiner на GPU, чтобы майнить Tari Cuckaroo29. Проверьте баланс в панели Kryptex.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,11 +13,11 @@ source_hash: 970641c9638a
 
 ```sh
 ./lolMiner --algo CR29 --pool xtm-c29.kryptex.network:8040 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Проверьте принятые шары на странице пула.](https://pool.kryptex.com/xtm-c29)
 
 - Комиссия майнера 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
-- Комиссия пула Kryptex 1% (PROP). Минимальная выплата в исходной монете 200 XTM.
+- Комиссия пула Kryptex 2% (PROP). Минимальная выплата в исходной монете 200 XTM.
 - [Вывод из аккаунта Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC через Lightning (у других способов по-разному).

@@ -1,11 +1,11 @@
 ---
-source_hash: c2c0ac63e1b7
+source_hash: 3a0b6f1db8c7
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
-[创建 Kryptex 账户](https://pool.kryptex.com/?ref=2444cca8). 使用 Pool Workers 中的挖矿用户名。注册链接为推荐链接。
+[创建 Kryptex 账户](https://pool.kryptex.com/?ref=2444cca8). 使用 Profile 中的挖矿用户名。注册链接为推荐链接。
 
-在 GPU 上运行 lolMiner 来挖掘 Conflux。 手动输入 Kryptex 余额。
+在 GPU 上运行 lolMiner 来挖掘 Conflux。 请在 Kryptex 仪表板中查看余额。
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ source_hash: c2c0ac63e1b7
 
 ```sh
 ./lolMiner --algo OCTOPUS --pool cfx.kryptex.network:8027 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [在矿池页面确认已接受的份额。](https://pool.kryptex.com/cfx)

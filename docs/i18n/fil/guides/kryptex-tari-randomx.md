@@ -1,9 +1,9 @@
 ---
-source_hash: 3ad2d91b38e1
+source_hash: 7202a601964b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
-[Gumawa ng Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Gamitin ang mining username sa Pool Workers. Referral link ang link sa pagpaparehistro.
+[Gumawa ng Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Gamitin ang mining username sa Profile. Referral link ang link sa pagpaparehistro.
 
 Patakbuhin ang XMRig sa iyong CPU para magmina ng Tari RandomX.
 
@@ -12,5 +12,5 @@ Sa CashPilot, buksan ang Catalog, piliin ang Mining at pagkatapos ang Kryptex Po
 [Tingnan ang mga tinanggap na share sa pool page.](https://pool.kryptex.com/xtm-rx)
 
 - Bayad sa miner 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
-- Bayad sa Kryptex Pool 1% (PROP). Minimum na payout sa katutubong coin 200 XTM.
+- Bayad sa Kryptex Pool 2% (PROP). Minimum na payout sa katutubong coin 200 XTM.
 - [Mga withdrawal mula sa Kryptex account](https://www.kryptex.com/en/fees). 0.00001 BTC sa Lightning (iba-iba sa ibang paraan).
