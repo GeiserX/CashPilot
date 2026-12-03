@@ -28,8 +28,8 @@ def current() -> str:
     return (os.getenv("CASHPILOT_VERSION") or "").strip() or UNKNOWN
 
 
-def display() -> str:
-    """How the running version should be shown to a person.
+def display(value: str | None = None) -> str:
+    """How the running version, or a version a worker reported, reads to a person.
 
     A real release reads ``v1.11.34``; anything else reads ``dev``. The ``v`` is
     added HERE rather than in a template so no caller has to remember it, and so
@@ -39,7 +39,7 @@ def display() -> str:
     roughly 150 releases while the correct value sat unread in CASHPILOT_VERSION.
     Never fabricate a number: a build that does not know its version says so.
     """
-    value = current()
+    value = current() if value is None else (value.strip() or UNKNOWN)
     # `series()` is the strict check: it requires MAJOR.MINOR of digits, so an
     # arbitrary string gets shown as-is rather than dressed up. is_release()
     # alone was too permissive -- it accepts anything not on its exclusion list,

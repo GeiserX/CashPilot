@@ -13518,14 +13518,18 @@ async def api_update_info(request: Request, worker_id: int | None = None) -> dic
     worker = await database.get_worker(wid) or {}
     info["upgrade_mode"] = _worker_upgrade_mode(await database.get_config() or {}, worker)
     info["client_id"] = _upgrade_mode_id(worker)
-    check = update_check.state()
-    current = version.current()
+    # The card describes the WORKER: its own heartbeat says which image it runs.
+    # The dashboard's version is the wrong answer whenever the two differ, which
+    # is exactly when an update matters. A worker that never said stays "dev".
+    reported = placement.system_info(worker).get("version")
+    current = reported.strip() if isinstance(reported, str) and reported.strip() else version.UNKNOWN
+    check = update_check.state(current)
     latest = check.get("latest")
     same_series = version.series(latest) is not None and version.series(latest) == version.series(current)
     info.update(
         {
             "current": current,
-            "current_display": version.display(),
+            "current_display": version.display(current),
             "latest": latest,
             "known": check.get("known", False),
             "behind": check.get("behind", False),
