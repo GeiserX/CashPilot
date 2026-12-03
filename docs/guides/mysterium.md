@@ -92,7 +92,11 @@ node deployed through 2.0.6? Follow
 Give that machine a fixed LAN address (a DHCP reservation), or the rule points
 at the wrong host after a lease change. UPnP does not work: the node sits behind
 the LAN fence, which drops the router, so it cannot ask the router for a
-forward. Forward the range by hand. DMZ is the last resort.
+forward. Forward the range by hand. DMZ is a last resort. A router DMZ sends
+all remaining inbound traffic to the node host, which can expose other services
+on that machine to the internet. Use DMZ only on a dedicated host with no other
+listening services or with a host firewall that blocks inbound traffic outside
+the node’s UDP range.
 
 The node runs on CashPilot's fenced bridge, and the worker publishes the range
 1:1 on the machine (`23000/udp` to `23000/udp`, and so on), so the forward on

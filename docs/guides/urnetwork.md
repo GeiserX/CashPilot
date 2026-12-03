@@ -56,7 +56,7 @@ Since 2026-10-06 URnetwork pays providers in SN25α, the token of Bittensor subn
 2. Set your Bittensor coldkey there. You prove you own it by signing a message with Talisman, TAO.com or a WalletConnect wallet such as Nova.
 3. Claim each finalized epoch. The claim goes to a contract on Bittensor's EVM side, so you need a small amount of TAO on an EVM key for gas. The SN25α lands on your coldkey.
 
-Claims expire, so don't leave them. Earnings from before 2026-10-06 go out as one final USDC payout.
+Claims expire, so don't leave them. URnetwork paid pre-switch earnings in one final USDC payout to networks that linked a payout wallet within 30 days. It canceled those payouts for networks that missed the deadline.
 
 > **Deployed URnetwork before and it never earned anything?** CashPilot releases before this fix asked for a `UR_AUTH_TOKEN` variable that the provider binary has never read, so the container simply ran unauthenticated (issue #344). Upgrade CashPilot, then **Deploy** URnetwork again from the catalog with your email and password.
 
