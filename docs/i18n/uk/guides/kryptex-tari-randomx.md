@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ source_hash: 7202a601964b
 
 - Комісія майнера 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Комісія пулу Kryptex 2% (PROP). Мінімальна виплата у видобутій монеті 200 XTM.
-- [Виведення з облікового запису Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC через Lightning (в інших способів по-різному).
+- [Виведення з облікового запису Kryptex](https://www.kryptex.com/en/fees). Для Lightning комісія за виведення становить 2%, а мінімальна сума — 0.00001 BTC. Умови інших способів відрізняються.

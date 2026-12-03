@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ Sa CashPilot, buksan ang Catalog, piliin ang Mining at pagkatapos ang Kryptex Po
 
 - Bayad sa miner 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Bayad sa Kryptex Pool 2% (PROP). Minimum na payout sa katutubong coin 200 XTM.
-- [Mga withdrawal mula sa Kryptex account](https://www.kryptex.com/en/fees). 0.00001 BTC sa Lightning (iba-iba sa ibang paraan).
+- [Mga withdrawal mula sa Kryptex account](https://www.kryptex.com/en/fees). Sa Lightning, 2% ang bayad at 0.00001 BTC ang pinakamababang halaga ng pag-withdraw. Iba-iba ang singil sa ibang paraan.

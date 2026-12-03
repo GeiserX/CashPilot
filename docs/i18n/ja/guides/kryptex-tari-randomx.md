@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ CashPilot のカタログで「マイニング」、「Kryptex Pool (Tari Random
 
 - マイナー手数料 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex Pool の手数料 2% (PROP). 元の通貨での最低支払額 200 XTM.
-- [Kryptex アカウントからの出金](https://www.kryptex.com/en/fees). Lightning で 0.00001 BTC（ほかの方法は異なります）.
+- [Kryptex アカウントからの出金](https://www.kryptex.com/en/fees). Lightning の出金手数料は 2%、最低出金額は 0.00001 BTC です。他の方法では条件が異なります。

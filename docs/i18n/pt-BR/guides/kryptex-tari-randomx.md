@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ No CashPilot, abra o catálogo, selecione Mineração e escolha Kryptex Pool (Ta
 
 - Taxa do minerador 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Taxa do pool Kryptex 2% (PROP). Pagamento mínimo na moeda nativa 200 XTM.
-- [Saques da conta Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC via Lightning (outros métodos variam).
+- [Saques da conta Kryptex](https://www.kryptex.com/en/fees). Na rede Lightning, a taxa de saque é de 2% e o mínimo é de 0.00001 BTC. As condições variam nos outros métodos.
