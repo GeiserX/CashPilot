@@ -260,9 +260,7 @@ class TestConfig:
             await database.upsert_earnings("repocket", 8, "USD", date="2026-01-03", source="desktop")
             conn = await database._get_db()
             try:
-                await conn.execute(
-                    "UPDATE config SET updated_at = '2026-01-02 00:00:00' WHERE key = 'repocket_email'"
-                )
+                await conn.execute("UPDATE config SET updated_at = '2026-01-02 00:00:00' WHERE key = 'repocket_email'")
                 await conn.execute("UPDATE earnings SET created_at = date || ' 12:00:00'")
                 await conn.commit()
             finally:
@@ -279,6 +277,29 @@ class TestConfig:
             finally:
                 await conn.close()
             assert await database.get_latest_balance("repocket", "USD", account_key="repocket_email") == 3
+
+        asyncio.run(run())
+
+    def test_repocket_account_observation_is_independent_of_balance_changes(self, db):
+        async def run():
+            current = "current@example.test"
+            old = "previous@example.test"
+            await database.set_config("repocket_email", current)
+            await database.upsert_earnings("repocket", 3, "USD", fx_rate_usd=1)
+            conn = await database._get_db()
+            try:
+                await conn.execute("UPDATE config SET updated_at = '2026-01-02 00:00:00' WHERE key = 'repocket_email'")
+                await conn.execute("UPDATE earnings SET created_at = '2026-01-01 00:00:00'")
+                await conn.commit()
+            finally:
+                await conn.close()
+            await database.upsert_earnings("repocket", 8, "USD", fx_rate_usd=1, repocket_email=old)
+            assert await database.get_latest_balance("repocket", "USD") == 3
+            assert await database.record_probable_payout("repocket", 5, "USD", repocket_email=old) is None
+            assert await database.get_payouts("repocket") == []
+            await database.upsert_earnings("repocket", 3, "USD", fx_rate_usd=1, repocket_email=current)
+            assert await database.get_latest_balance("repocket", "USD", account_key="repocket_email") == 3
+            assert await database.record_probable_payout("repocket", 3, "USD", repocket_email=current) is not None
 
         asyncio.run(run())
 
