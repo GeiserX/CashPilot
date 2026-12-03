@@ -2397,6 +2397,44 @@ guest_qemu_pids() { echo 4242; }
     assert "HAVE wrapper" in lines and "HAVE bin" in lines, lines
 
 
+@pytest.mark.parametrize("case", ["none", "firewalld-unreadable", "legacy-backend", "folder-stays"])
+def test_undo_keeps_its_commands_until_every_cleanup_reads_back(case):
+    # firewalld-unreadable: the trusted zone cannot be read, which is no
+    # proof the interface left it. legacy-backend: iptables now selects nft,
+    # and the rules sit in the legacy tables, which iptables-save does not
+    # show. folder-stays: $DESKTOP_DIR, the ledger, could not be deleted.
+    # Each leaves something, so the wrapper and $BIN stay for the next Undo.
+    r = _remove_run(
+        _DESKTOP_INSTALLED
+        + r"""
+CASE=$1
+case "$CASE" in
+  firewalld-unreadable)
+    eval "stub_$(declare -f firewall-cmd)"
+    firewall-cmd() { case "$*" in *--list-interfaces*) return 1 ;; esac; stub_firewall-cmd "$@"; } ;;
+  legacy-backend)
+    has() { [ "$1" = firewall-cmd ] || [ "$1" = iptables-save ] || [ "$1" = iptables-legacy-save ]; }
+    iptables-legacy-save() { printf '%s\n' '*filter' ':CPVM-FWD - [0:0]' COMMIT; } ;;
+  folder-stays)
+    rm() { [ "$*" != "-rf $DESKTOP_DIR" ] || return 1; command rm "$@"; } ;;
+esac
+""".replace("CASE=$1", f"CASE={case}")
+    )
+    lines = r["lines"]
+    want = {
+        "none": [],
+        "firewalld-unreadable": ["firewalld trusted interface (it could not be read)"],
+        "legacy-backend": ["host firewall rules"],
+        "folder-stays": ["folder <T>/desktop"],
+    }[case]
+    left = [re.sub(r"^folder /\S+/desktop$", "folder <T>/desktop", item) for item in r["json"]["left"]]
+    assert left == want, r["json"]
+    if case == "none":
+        assert "RC=0" in lines and "HAVE wrapper" not in lines, lines
+    else:
+        assert "RC=1" in lines and "HAVE wrapper" in lines and "HAVE bin" in lines, lines
+
+
 def test_undo_of_an_install_that_stopped_before_iptables_was_installed_finishes():
     # Install wrote install.json, then stopped before pkg_install put iptables
     # on the host: no host rule of ours can exist, so Undo must not keep its

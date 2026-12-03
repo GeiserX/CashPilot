@@ -1132,16 +1132,36 @@ host_rules_remove() {
 # The host's firewall reads back, and none of our rules or chains is in it.
 host_rules_gone() {
   local rules
-  has iptables-save && rules=$(iptables-save 2>/dev/null) || return 1
+  rules=$(host_rules_saved) || return 1
   ! grep -q -e CPVM -e "$TAG" <<<"$rules"
 }
 
-# The trusted zone's saved interfaces, with firewalld running or not.
+# Every iptables backend's save that is installed: the one iptables selects
+# now and, where present, the legacy and nft ones, since a backend switch
+# after the install leaves the rules in the tables of the other. Fails when
+# any of them fails, or when none is installed.
+host_rules_saved() {
+  local s out any=0
+  for s in iptables-save iptables-legacy-save iptables-nft-save; do
+    has "$s" || continue
+    any=1
+    out=$("$s" 2>/dev/null) || return 1
+    printf '%s\n' "$out"
+  done
+  [ "$any" = 1 ]
+}
+
+# The trusted zone's interfaces, with firewalld running (its runtime and its
+# permanent configuration) or not (the permanent one). Fails when a read
+# fails: an unreadable zone is no proof the interface is not in it.
 firewalld_saved_trusted() {
+  local rt pm
   if has firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
-    firewall-cmd --permanent --zone=trusted --list-interfaces 2>/dev/null
+    rt=$(firewall-cmd --zone=trusted --list-interfaces 2>/dev/null) || return 1
+    pm=$(firewall-cmd --permanent --zone=trusted --list-interfaces 2>/dev/null) || return 1
+    printf '%s\n%s\n' "$rt" "$pm"
   elif has firewall-offline-cmd; then
-    firewall-offline-cmd --zone=trusted --list-interfaces 2>/dev/null
+    firewall-offline-cmd --zone=trusted --list-interfaces 2>/dev/null || return 1
   fi
 }
 
@@ -3793,10 +3813,10 @@ leftovers() {
   # the ledger proves that host firewall setup never started (an install that
   # stopped before then). Otherwise its rules can outlive the package, and
   # nothing here can read them.
-  local rules
+  local rules fw
   if ! has iptables-save; then
     [ "$HOST_FW_NEVER_STARTED" = 1 ] || left+=("host firewall rules (they could not be read)")
-  elif ! rules=$(iptables-save 2>/dev/null); then
+  elif ! rules=$(host_rules_saved); then
     left+=("host firewall rules (they could not be read)")
   elif grep -q -e CPVM -e "$TAG" <<<"$rules"; then
     left+=("host firewall rules")
@@ -3830,8 +3850,12 @@ leftovers() {
     [ -e "$UNRAID_CRON" ] && left+=("file $UNRAID_CRON")
     [ -e /usr/local/emhttp/plugins/cashpilot-vm ] && left+=("event hooks")
   fi
-  if grep -qw "$VETH_HOST" <<<"$(firewalld_saved_trusted || true)"; then
-    if ! is_desktop || [ "$(json_bool "$L_FIREWALLD_BEFORE")" != true ]; then left+=("firewalld trusted interface"); fi
+  if ! is_desktop || [ "$(json_bool "$L_FIREWALLD_BEFORE")" != true ]; then
+    if ! fw=$(firewalld_saved_trusted); then
+      left+=("firewalld trusted interface (it could not be read)")
+    elif grep -qw "$VETH_HOST" <<<"$fw"; then
+      left+=("firewalld trusted interface")
+    fi
   fi
   printf '%s\n' "${left[@]}"
 }
@@ -4082,11 +4106,19 @@ cmd_remove() {
   left=$(leftovers)
   LEFT=$left
   if is_desktop; then
-    # The entry points of the next Undo go last, and only with nothing left.
+    # The entry points of the next Undo go last, and only with nothing left:
+    # the ledger first, and the commands only once it is gone, so a folder
+    # that will not go keeps a way to run Undo again.
     if [ -z "$left" ]; then
-      rm -f "$WRAPPER" "$BIN"
-      rm -rf "$DESKTOP_DIR"
-      REMOVED+=("file $WRAPPER" "file $BIN" "folder $DESKTOP_DIR")
+      if rm -rf "$DESKTOP_DIR" && [ ! -e "$DESKTOP_DIR" ]; then
+        REMOVED+=("folder $DESKTOP_DIR")
+        rm -f "$WRAPPER" "$BIN"
+        [ -e "$WRAPPER" ] || REMOVED+=("file $WRAPPER")
+        [ -e "$BIN" ] || REMOVED+=("file $BIN")
+      else
+        left="folder $DESKTOP_DIR"
+        LEFT=$left
+      fi
     fi
     desktop_remove_result "$json"
   fi
