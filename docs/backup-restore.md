@@ -216,7 +216,7 @@ docker compose create
   docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c '
     if err="$(mkdir /data/.restore.lock 2>&1)"; then exit 0; fi
     if [ -d /data/.restore.lock ]; then
-      echo "Another restore is running: /data/.restore.lock exists. If no other restore runs, delete that folder and restore again." >&2
+      echo "Another restore is running: /data/.restore.lock exists. If no other restore runs, remove the copy container (docker rm -f cashpilot-restore-copy) and that folder, then restore again." >&2
     else
       echo "Could not take the restore lock /data/.restore.lock: $err" >&2
     fi
