@@ -488,8 +488,17 @@ ns_exists() { [ -e "/run/netns/$NS" ]; }
 ns_inode() { stat -L -c %i "/run/netns/$NS" 2>/dev/null; }
 
 # The namespace, the veth pair and the tap. The tap is created down; only the
-# guard brings it up.
+# guard brings it up. It may lower a tap that was up, so it moves the cut
+# count before and after, as link_cut does.
 net_up() {
+  local rc=0
+  cut_count_bump
+  net_up_steps || rc=$?
+  cut_count_bump
+  return "$rc"
+}
+
+net_up_steps() {
   # Each step is checked by hand: the guard calls this with errexit off.
   if ! ns_exists; then
     ip netns add "$NS" || return 1
@@ -532,12 +541,26 @@ ns_ready() {
 # stops the guest, and then only a guest that is gone counts as cut. A guest
 # that can be neither cut off nor stopped fails this.
 link_cut() {
-  # Every cut counts, so a server proof can tell a cut and repair that left
-  # the tap and the fence as they were from no cut at all. Best effort.
+  local rc=0
+  cut_count_bump
+  link_cut_once || rc=$?
+  cut_count_bump
+  return "$rc"
+}
+
+# Every event that lowers or may lower the tap moves the cut count before it
+# starts and again once it is over. A server proof notes the count before its
+# first tap read and after its last one, so a cut and repair that left the tap
+# and the fence as they were reads as a moved count, never as no cut at all.
+# No lock: the probes never wait on it. Best effort.
+cut_count_bump() {
   local n=0
   read -r n 2>/dev/null <"$RUN_DIR/cut.count" || true
   [[ "$n" =~ ^[0-9]+$ ]] || n=0
-  echo $((n + 1)) 2>/dev/null >"$RUN_DIR/cut.count" || true
+  { echo $((n + 1)) >"$RUN_DIR/cut.count.$$" && mv -f "$RUN_DIR/cut.count.$$" "$RUN_DIR/cut.count"; } 2>/dev/null || true
+}
+
+link_cut_once() {
   nsx ip link set "$TAP" down 2>/dev/null || true
   if [ "$(tap_state)" = down ] && guest_in_ns; then return 0; fi
   log "the guest's link did not read down in the fence's namespace, so the guest is stopped"
@@ -1430,9 +1453,11 @@ cmd_proof() {
 # Server mode: the self-test the UI asked for, saved into the guest.
 proof_server() {
   local rc=0 fence cut0
+  # The count first, then the tap: a cut that lowers the tap after this read
+  # moves the count again once it is over, so the end sees it.
+  cut0=$(cat "$RUN_DIR/cut.count" 2>/dev/null || true)
   tap_up || return 0
   fence=$(cat "$STATE/fence.rules" "$STATE/fence.golden" 2>/dev/null || true)
-  cut0=$(cat "$RUN_DIR/cut.count" 2>/dev/null || true)
   selftest_once quiet || rc=1
   # The guard does not wait for the probes. A pass that cut the guest (even
   # one that raised it again over the same fence) or rewrote the fence

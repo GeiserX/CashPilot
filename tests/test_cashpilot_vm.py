@@ -3372,6 +3372,61 @@ proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GA
         assert out.splitlines() == ["RUNS-NEXT-PASS"]
 
 
+@pytest.mark.parametrize("event", ["link_cut", "net_up"])
+def test_every_event_that_lowers_the_tap_moves_the_cut_count_before_and_after(event):
+    # A proof samples the count and the tap at each end. A count that moved
+    # only before the tap went down (link_cut), or not at all (net_up), reads
+    # the same at a proof's end as at a start taken just before the lower.
+    out = _run(
+        """
+EVENT=$1; T=$(mktemp -d); RUN_DIR=$T/run; mkdir -p "$RUN_DIR"; log() { :; }; warn() { :; }
+count() { cat "$RUN_DIR/cut.count" 2>/dev/null || echo none; }
+nsx() {
+  case "$*" in
+    "ip link set cpvm-tap down") count >"$T/at-lower"; touch "$T/down" ;;
+    "ip -o link show cpvm-tap") if [ -e "$T/down" ]; then echo "5: cpvm-tap: <BROADCAST>"; else echo "5: cpvm-tap: <BROADCAST,UP>"; fi ;;
+  esac
+  return 0
+}
+guest_in_ns() { :; }; ns_exists() { :; }; sysctl() { :; }; ip() { :; }; host_rules_ensure() { :; }
+ns_inode() { echo 4026532111; }
+count >"$T/before"
+"$EVENT"
+echo "$(cat "$T/before") $(cat "$T/at-lower") $(count)"
+""",
+        event,
+    )
+    before, at_lower, after = out.split()
+    assert before != at_lower, out
+    assert at_lower != after, out
+
+
+def test_a_server_selftest_that_saw_the_tap_up_just_before_a_cut_is_run_again():
+    # The tap reads up, then a cut lowers it before the proof notes the count:
+    # the probes start with the tap down and end after the repair raised it.
+    # The count noted before the first tap read is what shows that cut.
+    out = _run(
+        """
+CALLS=$(mktemp); T=$(mktemp -d); RUN_DIR=$T/run; mkdir -p "$RUN_DIR"; log() { :; }
+echo 1 >"$RUN_DIR/selftest.last"; echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"
+nsx() {
+  case "$*" in
+    *"link set"*" down") touch "$T/down" ;;
+    *"link set"*" up") rm -f "$T/down" ;;
+    *"link show"*) if [ -e "$T/down" ]; then echo "5: cpvm-tap: <BROADCAST>"; else echo "5: cpvm-tap: <BROADCAST,UP>"; fi ;;
+  esac
+}
+guest_in_ns() { :; }
+eval "orig_$(declare -f tap_up)"
+tap_up() { orig_tap_up || return 1; [ -e "$T/once" ] || { touch "$T/once"; link_cut; }; return 0; }
+selftest_once() { guard_connect; SELFTEST_LINES="ok x"; }
+save_selftest() { echo "saved $1" >>"$CALLS"; }
+proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GAP || echo RUNS-NEXT-PASS
+"""
+    )
+    assert out.splitlines() == ["RUNS-NEXT-PASS"]
+
+
 def test_a_dropped_server_selftest_keeps_the_uis_request_while_the_tap_is_down():
     # The guard cut the guest during the probes and the tap is still down, so
     # nothing can be written into the guest. The request must still be there
