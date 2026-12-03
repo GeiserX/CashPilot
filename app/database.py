@@ -2712,11 +2712,13 @@ async def save_deployment(
     erase the deployment's memory of itself.
     """
     spec_encrypted = ""
+    spec_unserializable = False
     if spec is not None:
         try:
             spec_encrypted = encrypt_value(json.dumps(spec, sort_keys=True))
         except (TypeError, ValueError):
-            # The upsert keeps any existing spec when this save has none.
+            # Keep a prior spec with the container and environment it describes.
+            spec_unserializable = True
             _logger.error(
                 "Could not serialise the deployed spec for %s; keeping any previously recorded spec",
                 slug,
@@ -2745,8 +2747,9 @@ async def save_deployment(
                 spec_encrypted = COALESCE(NULLIF(excluded.spec_encrypted, ''), deployments.spec_encrypted),
                 deployed_at = excluded.deployed_at,
                 status = excluded.status
+            WHERE NOT ? OR COALESCE(deployments.spec_encrypted, '') = ''
             """,
-            (slug, container_id, env_vars_encrypted, spec_encrypted, status),
+            (slug, container_id, env_vars_encrypted, spec_encrypted, status, spec_unserializable),
         )
         # Deployed or re-added again: a removal recorded earlier no longer holds.
         await db.execute("DELETE FROM config WHERE key = ?", (_removed_key(slug),))

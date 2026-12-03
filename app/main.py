@@ -8694,6 +8694,9 @@ async def _proxy_worker_command(
         # holds it through its check period, so one sent during it waits for all of it first.
         timeout += _deploy_timeout(slug) + _image_update_wait(slug, image_updates.SETTLE_SECONDS)
     if command == "remove":
+        if catalog.fence_gated(catalog.get_service(slug)):
+            # The worker bounds its wait for the fence lock just as it bounds Stop.
+            timeout += _deploy_timeout(slug) + _image_update_wait(slug, image_updates.SETTLE_SECONDS)
         try:
             copies = sum(
                 c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies()
@@ -15838,7 +15841,7 @@ async def _worker_command(request: Request, worker_id: int, body: WorkerCommand)
             worker_id,
             body.slug,
             1,
-            lambda: _proxy_to_worker(worker_id, "DELETE", f"/api/containers/{body.slug}"),
+            lambda: _proxy_worker_command(worker_id, "remove", body.slug),
             lambda pid: _remove_routed(worker_id, body.slug),
         )
     else:
