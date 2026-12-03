@@ -1,5 +1,5 @@
 ---
-source_hash: 1c2fe4bff8cc
+source_hash: c41fd5b98ccd
 ---
 # البدء { #getting-started }
 
@@ -194,6 +194,8 @@ docker compose up -d
 `--env-file`)، ولا تقرأ أبدًا الصدفة التي شغّلت منها CashPilot. لنفترض أنك شغّلته بالأمر `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 سيعيد التحديث لوحة التحكم إلى 8080، لذلك يتوقف ويخبرك بالسبب
 بدلًا من ذلك. ضع تلك القيمة في `.env` وسيعمل الزر.
+
+يبدأ كل خادم على **Announce only** (الإعلان فقط): يعرض CashPilot إصداراته الجديدة ولا يحدّثه أبدًا. اضبط **Updates from CashPilot** (التحديثات من CashPilot) على **Allowed** (مسموح) لذلك الخادم في البطاقة نفسها ليظهر الزر.
 
 !!! note "**لا** تحتاج إلى إعادة البناء"
     يشحن CashPilot صور حاويات جاهزة متعددة المعماريات على Docker Hub
