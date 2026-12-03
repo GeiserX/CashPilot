@@ -167,7 +167,9 @@ async def for_entries(
             logger.warning("Could not judge the payouts of %s: %s", slug, type(exc).__name__)
             continue
         if fresher is not None:
-            receipts[slug] = fresher
+            # Shaped like payout_receipts.for_entries: the page shows an answer
+            # only beside the address it is about.
+            receipts[slug] = {**fresher, "address": entry.get("address")}
         if found:
             out[slug] = found
     return out

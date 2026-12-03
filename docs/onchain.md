@@ -76,11 +76,14 @@ four of these are true:
   shows no new earnings, so CashPilot cannot tell whether a payout is due.
 
 CashPilot counts back from the newest reading. A day with no reading, a reading
-for another address, or a reading in another currency ends the count, and
-nothing before that point matters. Only this server's own readings count:
+for another address, a reading in another currency, or a drop in the balance
+ends the count, and nothing before that point matters. The balance only grows
+until money leaves, so after a drop the week starts again. Only this server's own readings count:
 balances imported from workers do not. Readings from before CashPilot recorded
 the address and the day's lowest balance do not count either, so the warning
-can appear only after a week of new readings.
+can appear only after a week of new readings. The same holds after you run an
+older CashPilot on the same data and then upgrade again: the older version does
+not keep these records, so CashPilot forgets them and starts the week again.
 
 Just before it shows the warning, CashPilot asks the explorer again and skips
 its cache. A payout that arrived a few minutes ago removes the warning at once,

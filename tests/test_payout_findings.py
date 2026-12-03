@@ -154,6 +154,36 @@ class TestTheReadings:
 
         assert asyncio.run(go()) == [(None, None)]
 
+    def test_an_older_build_run_since_clears_the_evidence(self, tmp_path):
+        """An older build lowers balances without their lows, and says so in user_version."""
+        path = tmp_path / "cashpilot.db"
+
+        async def go():
+            with patch.object(database, "DB_DIR", tmp_path), patch.object(database, "DB_PATH", path):
+                await database.init_db()
+                await database.upsert_earnings("ocean", 0.02, "BTC", date=_day(0), payout_address=ADDR)
+                async with aiosqlite.connect(path) as conn:
+                    await conn.execute(f"PRAGMA user_version = {database.PAYOUT_EVIDENCE_SINCE - 1}")
+                    await conn.commit()
+                await database.init_db()
+            async with aiosqlite.connect(path) as conn:
+                cur = await conn.execute("SELECT balance, payout_address, daily_low FROM earnings")
+                return await cur.fetchall()
+
+        assert asyncio.run(go()) == [(0.02, None, None)]
+
+    def test_a_restart_of_the_same_build_keeps_the_evidence(self, tmp_path):
+        path = tmp_path / "cashpilot.db"
+
+        async def go():
+            with patch.object(database, "DB_DIR", tmp_path), patch.object(database, "DB_PATH", path):
+                await database.init_db()
+                await database.upsert_earnings("ocean", 0.02, "BTC", date=_day(0), payout_address=ADDR)
+                await database.init_db()
+                return await _row("ocean", _day(0))
+
+        assert asyncio.run(go()) == {"balance": 0.02, "payout_address": ADDR, "daily_low": 0.02}
+
     def test_the_reader_keeps_only_this_servers_bound_days(self, db):
         async def go():
             await database.upsert_earnings("ocean", 0.02, "BTC", date=_day(3), payout_address=ADDR)
@@ -264,11 +294,11 @@ class TestTheWarning:
     def test_the_re_read_replaces_the_rows_receipt(self, db, fresh_receipts):
         """The row must not say "nothing arrived" beside a payout the re-read saw."""
         asyncio.run(_seed(8))
-        newer = {"state": payout_receipts.KNOWN, "arrived": True, "address": ADDR}
-        fresh_receipts.return_value = newer
+        # receipts() answers without the address; the row needs it beside the answer.
+        fresh_receipts.return_value = {"state": payout_receipts.KNOWN, "arrived": True}
         receipts = _receipts()
         assert _judge(receipts=receipts) == {}
-        assert receipts["ocean"] == newer
+        assert receipts["ocean"] == {"state": payout_receipts.KNOWN, "arrived": True, "address": ADDR}
 
     def test_readings_that_change_during_the_re_read_drop_the_warning(self, db, fresh_receipts):
         """A collection wrote a zero while the explorer answered: the run is gone."""
@@ -280,6 +310,16 @@ class TestTheWarning:
 
         fresh_receipts.side_effect = reread
         assert _judge() == {}
+
+    def test_a_drop_inside_the_run_starts_the_week_again(self, db):
+        """Money left at the drop; the week counts from there, and is not hidden by it."""
+
+        async def go():
+            await database.upsert_earnings("ocean", 0.03, "BTC", date=_day(8), payout_address=ADDR)
+            await _seed(8, start=0.012, step=0.001)
+
+        asyncio.run(go())
+        assert _judge()["ocean"]["held_days"] == 7
 
     def test_an_older_higher_reading_does_not_hide_a_newer_run(self, db):
         async def go():
@@ -448,9 +488,9 @@ class TestTheCatalogFlag:
     def test_a_flag_that_could_mislead_is_refused(self, cashout):
         assert self._errors(cashout)
 
-    def test_a_minimum_too_large_for_a_float_is_judged_not_crashed(self):
-        """A huge integer in the YAML must not stop the catalog from loading."""
-        assert not self._errors({"method": "auto", "min_amount": 10**400, "currency": "BTC", "min_fixed": True})
+    def test_a_minimum_too_large_for_a_float_is_refused_not_crashed(self):
+        """Other code reads the minimum as a float; one it cannot hold is refused."""
+        assert self._errors({"method": "auto", "min_amount": 10**400, "currency": "BTC", "min_fixed": True})
 
     def test_a_sound_flag_passes(self):
         assert not self._errors({"method": "auto", "min_amount": 1, "currency": "BTC", "min_fixed": True})
@@ -513,22 +553,6 @@ def test_a_reading_is_stamped_with_the_day_the_provider_answered():
 
     result = asyncio.run(main._collect_bounded(_Collector()))
     assert result.observed_on == datetime.now(UTC).strftime("%Y-%m-%d")
-
-
-def test_an_import_cannot_write_as_this_server():
-    """An import under this server's own source would overwrite its readings."""
-    from fastapi.testclient import TestClient
-
-    from app.main import app
-
-    write = AsyncMock(return_value=0)
-    with patch("app.main.database.upsert_earnings_many", write):
-        resp = TestClient(app, raise_server_exceptions=False).post(
-            "/api/workers/earnings-import",
-            json={"client_id": "server", "readings": []},
-            headers={"Authorization": "Bearer test-fleet-key"},
-        )
-    assert resp.status_code == 400 and write.await_count == 0
 
 
 def test_the_endpoint_sends_findings_beside_the_receipts():

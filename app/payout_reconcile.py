@@ -162,6 +162,9 @@ def _held_above(observations: list[Observation], minimum: Decimal, currency: str
     ends it too: nobody saw the balance that day, so it may have dropped. So
     does a reading in another unit than ``currency``: it cannot be compared.
 
+    A drop ends it as well, even above the minimum: the balance only grows
+    until something is paid out, so a drop means money left.
+
     Everything before the run is ignored, so an older reading, however high or
     in whatever unit, cannot hide or make a run.
     """
@@ -177,7 +180,7 @@ def _held_above(observations: list[Observation], minimum: Decimal, currency: str
                 gap = (date.fromisoformat(o.day) - date.fromisoformat(run[-1].day)).days
             except ValueError:
                 gap = None
-            if gap != 1:
+            if gap != 1 or o.amount < run[-1].amount:
                 run = []
         run = [*run, o]
     return run
