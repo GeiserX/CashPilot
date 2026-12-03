@@ -4893,6 +4893,15 @@ async def record_alert(
         await db.close()
 
 
+async def alert_push_pending(alert_id: int) -> bool:
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT 1 FROM alerts WHERE id = ? AND push_pending = 1", (alert_id,))
+        return await cursor.fetchone() is not None
+    finally:
+        await db.close()
+
+
 async def acknowledge_alert_push(alert_id: int) -> None:
     """Complete the push while keeping the evidence row available after restart."""
     db = await _get_db()
