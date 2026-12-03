@@ -4499,6 +4499,10 @@
     "text": "Quelle: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.risk.unavailable": {
+    "text": "Die Bereitstellungsrisiken konnten nicht geprüft werden",
+    "source": "dae49b003177"
+  },
   "app.route.ack.account_risk": {
     "text": "Dein {name}-Konto könnte gesperrt werden: Die Nutzungsbedingungen von {name} beschränken oder verbieten einen Proxy oder ein VPN. Die Bedingungen: {source}",
     "source": "db8a3c7695cf"

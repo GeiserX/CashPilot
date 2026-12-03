@@ -4499,6 +4499,10 @@
     "text": "출처: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.risk.unavailable": {
+    "text": "배포 위험을 확인할 수 없습니다",
+    "source": "dae49b003177"
+  },
   "app.route.ack.account_risk": {
     "text": "{name} 계정이 정지될 수 있습니다. 해당 약관은 프록시나 VPN을 제한하거나 금지합니다. 약관: {source}",
     "source": "db8a3c7695cf"

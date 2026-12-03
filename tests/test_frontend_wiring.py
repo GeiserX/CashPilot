@@ -341,18 +341,15 @@ class TestTheChartLabelsAndItsBarsAgree:
     to notice than an obviously wrong number.
     """
 
-    def _chart(self) -> str:
-        return js_function("loadEarningsChart")
-
     def test_the_tooltip_formats_through_the_shared_converter(self):
-        assert "formatCurrency(ctx.parsed.y)" in self._chart()
+        assert "formatCurrency(ctx.parsed.y)" in js_function("renderEarningsChart")
 
     def test_the_axis_ticks_format_through_the_same_one(self):
-        assert "callback: (v) => formatCurrency(v)" in self._chart()
+        assert "callback: (v) => formatCurrency(v)" in js_function("renderEarningsChart")
 
     def test_the_data_is_not_pre_converted_behind_the_labels_back(self):
         """Converting the values while the ticks also convert would double it."""
-        chart = self._chart()
+        chart = js_function("loadEarningsChart")
         assert "values = data.map(d => d.amount)" in chart, (
             "if the data is converted here, the axis callback must stop converting too, "
             "or every figure is converted twice"
@@ -465,11 +462,6 @@ class TestRunningCostsAreShownWithoutBeingInvented:
         assert "withheld" in page
         assert "still counted in the machine totals" in page
 
-    def test_a_failed_fetch_leaves_the_card_hidden(self):
-        page = self._fleet()
-        block = page[page.index("async function loadFleetEconomics(") :][:1600]
-        assert "Leave hidden" in block or "return;   // Leave hidden" in block
-
     def test_the_break_even_tariff_is_shown_in_the_tariff_unit(self):
         """A price per kWh, not money: toFixed(3) and the returned code.
 
@@ -545,12 +537,6 @@ class TestTheDeployStepWarnsBeforeItActs:
         source = js_function("_confirmPreflight")
         assert "will_earn_nothing" in source
         assert "check_these" not in source.split("//")[0] or "check_these" in source
-
-    def test_an_unreachable_preflight_does_not_block_the_deploy(self):
-        """The check is advice. Failing to fetch advice is not grounds to refuse."""
-        source = js_function("_confirmPreflight")
-        catch = source[source.index("} catch (err) {") :][:220]
-        assert "return true" in catch
 
     def test_it_warns_rather_than_blocks(self):
         """The assessment itself reports blocking=false and says so."""

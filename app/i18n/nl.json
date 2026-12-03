@@ -4499,6 +4499,10 @@
     "text": "Bron: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.risk.unavailable": {
+    "text": "De risico’s van de implementatie konden niet worden gecontroleerd",
+    "source": "dae49b003177"
+  },
   "app.route.ack.account_risk": {
     "text": "Je {name}-account kan worden geschorst: de voorwaarden beperken of verbieden een proxy of VPN. De voorwaarden: {source}",
     "source": "db8a3c7695cf"

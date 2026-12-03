@@ -4499,6 +4499,10 @@
     "text": "Джерело: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.risk.unavailable": {
+    "text": "Не вдалося перевірити ризики розгортання",
+    "source": "dae49b003177"
+  },
   "app.route.ack.account_risk": {
     "text": "Ваш акаунт {name} можуть призупинити: умови сервісу обмежують або забороняють проксі чи VPN. Умови: {source}",
     "source": "db8a3c7695cf"
