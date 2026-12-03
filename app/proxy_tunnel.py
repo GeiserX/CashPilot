@@ -3052,7 +3052,7 @@ def _successor_ready(
         _record_container(move[0], move[2])
         # The source can trip during the writes. Then recheck the destination,
         # since its run or gate can change while Docker answers about the source.
-        _check_move_source(client, recovery_source_id, move[0])
+        _check_move_tunnel_trip(client, recovery_source_id, move[0])
     # Read again after the records, right before the deletion: an isolated
     # tunnel's /run/ready outlives its gate, so its run alone is no way out.
     if not _same_run(tunnel, run) or not _gate_serves(client, tunnel):
@@ -3069,9 +3069,9 @@ def _successor_ready(
     return remaining
 
 
-def _check_move_source(client: Any, source_id: str, name: str) -> None:
-    source = _get(client, source_id) if source_id else None
-    if tripped(client, source) or (is_isolated(source) and _exited_tripped(_get(client, source_id))):
+def _check_move_tunnel_trip(client: Any, tunnel_id: str, name: str) -> None:
+    tunnel = _get(client, tunnel_id) if tunnel_id else None
+    if tripped(client, tunnel) or (is_isolated(tunnel) and _exited_tripped(_get(client, tunnel_id))):
         # The isolated inner can trip while Docker answers about its gate.
         raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}")
 
@@ -3162,6 +3162,12 @@ def _remove_original(
                 except ProxyTunnelError as pending:
                     raise _MoveCommitPending(str(exc), exc.status_code) from pending
                 if cap_hold:
+                    # Rollback can remove the destination and its trip evidence.
+                    # Keep the pending hold until a trip is ruled out or saved.
+                    try:
+                        _check_move_tunnel_trip(client, _tunnel_id_of(replacement), move[0])
+                    except (DockerException, requests.exceptions.RequestException):
+                        raise TunnelTripped(f"{move[0]}: {t('fleet.copy.tripped')}", 409) from None
                     _set_id(HELD_MARKER, pending_check, False)
             raise
         # The clone inherits the original's volumes, including its secrets.
@@ -3182,7 +3188,7 @@ def _remove_original(
         if recovery_source_id:
             source_tripped = False
             try:
-                _check_move_source(client, recovery_source_id, move[0])
+                _check_move_tunnel_trip(client, recovery_source_id, move[0])
             except TunnelTripped:
                 source_tripped = True
             except (DockerException, requests.exceptions.RequestException) as exc:
@@ -5336,7 +5342,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 holder, destination, _labels(holder).get(LABEL_SERVICE, ""), restart=holder.status == "running"
             )
         try:
-            _check_move_source(client, recovery_source_id, name)
+            _check_move_tunnel_trip(client, recovery_source_id, name)
             carried = _carry_redeploy(client, name, old_id, clone_id)
             finished = _finish_copy_move(
                 client, aside, holder, ids, recovery_source_id=recovery_source_id, committed=phase == "committed"
