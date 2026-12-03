@@ -8836,8 +8836,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "Wenn Port <code>{port}</code> veröffentlicht ist, können Rechner und Handys auch über TLS dorthin melden und dort diesen Schlüssel prüfen, sodass sich kein anderer Rechner als diese UI ausgeben kann.",
-    "source": "b6b82d75537c"
+    "text": "Wenn Port <code>{port}</code> veröffentlicht ist, können Rechner und Handys dorthin über TLS melden, sobald sie das unterstützen. Dieser Schlüssel wird angezeigt, damit sie ihn dann prüfen können. Bis dahin hindert er keinen anderen Rechner daran, sich als diese UI auszugeben.",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "Der Flotten-Port ist aus (CASHPILOT_FLEET_PORT=off).",

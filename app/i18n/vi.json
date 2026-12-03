@@ -8836,8 +8836,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "Nếu cổng <code>{port}</code> được công bố, máy và điện thoại cũng có thể báo cáo qua TLS trên cổng đó và kiểm tra khóa này tại đó, nên không máy nào khác có thể giả làm UI này.",
-    "source": "b6b82d75537c"
+    "text": "Nếu cổng <code>{port}</code> được công bố, máy và điện thoại có thể báo cáo qua TLS trên cổng đó khi chúng hỗ trợ. Khóa này được hiển thị để chúng kiểm tra khi đó. Cho đến lúc ấy, nó không ngăn máy khác giả làm UI này.",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "Cổng đội máy đang tắt (CASHPILOT_FLEET_PORT=off).",

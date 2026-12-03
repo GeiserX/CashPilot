@@ -8836,8 +8836,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "Se a porta <code>{port}</code> estiver publicada, máquinas e celulares também podem se reportar por TLS nela e conferir esta chave lá, assim nenhuma outra máquina consegue se passar por esta UI.",
-    "source": "b6b82d75537c"
+    "text": "Se a porta <code>{port}</code> estiver publicada, máquinas e celulares poderão se reportar por TLS nela quando tiverem suporte. Esta chave aparece para que a confiram então. Até lá, ela não impede que outra máquina se passe por esta UI.",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "A porta da frota está desligada (CASHPILOT_FLEET_PORT=off).",

@@ -8836,8 +8836,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "ポート <code>{port}</code> が公開されていれば、マシンやスマートフォンはそこで TLS 経由でも報告でき、このキーを確認できます。そのため、他のマシンがこの UI になりすますことはできません。",
-    "source": "b6b82d75537c"
+    "text": "ポート <code>{port}</code> が公開されていれば、マシンやスマートフォンは対応後にそこで TLS 経由で報告できます。このキーは、そのときに確認できるよう表示されています。対応するまでは、他のマシンがこの UI になりすますことは防げません。",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "フリートポートはオフです (CASHPILOT_FLEET_PORT=off)。",
