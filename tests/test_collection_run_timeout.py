@@ -8,6 +8,7 @@ with a routine INFO log.
 import asyncio
 import logging
 import os
+from contextlib import ExitStack
 from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
@@ -183,6 +184,44 @@ class TestCollectionRunTimeout:
         assert not main._collection_lock.locked()
         assert metrics._metrics["collection_timeouts_total"]._value.get() == 1
         assert any(a.get("platform") == "collection" for a in main._collector_alerts)
+
+
+class TestCollectionAfterRestart:
+    @pytest.mark.asyncio
+    async def test_an_alert_read_error_still_falls_back_to_earnings(self, monkeypatch):
+        monkeypatch.setattr(main, "_collection_has_run", False)
+        monkeypatch.setattr(main.database, "list_alerts", AsyncMock(side_effect=RuntimeError("alerts unavailable")))
+        monkeypatch.setattr(main.database, "get_config", AsyncMock(return_value=None))
+        monkeypatch.setattr(main.database, "get_earnings_summary", AsyncMock(return_value=[{"platform": "example"}]))
+
+        await main._warm_collector_alerts()
+
+        assert main._collection_has_run is True
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("failed", [False, True])
+    async def test_an_attempt_without_any_durable_alerts_or_earnings_is_restored(
+        self, failed, _isolated_collection_state, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(main.database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(main.database, "DB_PATH", tmp_path / "cashpilot.db")
+        monkeypatch.setattr(main, "_collection_has_run", False)
+        await main.database.init_db()
+        with ExitStack() as stack:
+            for context in _common_patches([]):
+                stack.enter_context(context)
+            main.database.get_deployments.return_value = []
+            if failed:
+                main.database.get_deployments.side_effect = RuntimeError("collection failed")
+            await main._run_collection()
+        assert main._collection_has_run is True
+        assert not await main.database.list_alerts()
+        assert not await main.database.get_earnings_summary()
+
+        main._collection_has_run = False
+        await main._warm_collector_alerts()
+
+        assert main._collection_has_run is True
 
 
 class TestRepeatedLockSkips:
