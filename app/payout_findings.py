@@ -73,9 +73,12 @@ def _observations(rows: list[dict[str, Any]], address: str) -> list[payout_recon
 
     Walked back from the newest day: the first day that is not such a reading
     ends the stretch, however good the days before it look. So does a day
-    whose stored low and last balance contradict each other.
+    whose stored low and last balance contradict each other, and a drop
+    between one day's last reading and the next day's low: the balance only
+    grows until money leaves, so the week starts after such a drop.
     """
     out: list[payout_reconcile.Observation] = []
+    newer_low: Decimal | None = None
     for row in sorted(rows, key=lambda r: str(r.get("date")), reverse=True):
         if row.get("payout_address") != address or row.get("daily_low") is None:
             break
@@ -89,6 +92,9 @@ def _observations(rows: list[dict[str, Any]], address: str) -> list[payout_recon
         # without updating its low, so the low is not known.
         if not amount.is_finite() or not last.is_finite() or last < amount:
             break
+        if newer_low is not None and newer_low < last:
+            break
+        newer_low = amount
         out.append(payout_reconcile.Observation(day=str(row["date"]), amount=amount, currency=row.get("currency")))
     return out[::-1]
 
