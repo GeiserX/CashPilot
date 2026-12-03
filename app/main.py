@@ -12919,7 +12919,9 @@ async def api_payout_receipts(request: Request) -> dict[str, Any]:
     _require_owner(request)
     registry = await payout_registry.registry(read_addresses=_read_payout_addresses)
     receipts = await payout_receipts.for_entries(registry["entries"])
-    return {"receipts": receipts, "findings": await payout_findings.for_entries(registry["entries"], receipts)}
+    # Before the receipts are sent: a re-read made for a warning replaces them.
+    findings = await payout_findings.for_entries(registry["entries"], receipts)
+    return {"receipts": receipts, "findings": findings}
 
 
 @app.get("/api/update-status")

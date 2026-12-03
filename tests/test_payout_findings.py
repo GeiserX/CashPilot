@@ -176,6 +176,38 @@ class TestTheReadings:
 
         assert asyncio.run(go())["payout_address"] == ""
 
+    def test_a_new_unit_does_not_keep_the_old_units_rate(self, db):
+        """10 XMR priced at a DOGE rate would be a wrong value, not a missing one."""
+
+        async def go():
+            await database.upsert_earnings("ocean", 10, "DOGE", date=_day(0), fx_rate_usd=0.15)
+            await database.upsert_earnings("ocean", 10, "XMR", date=_day(0))
+            await database.upsert_earnings("ocean", 3, "DOGE", date=_day(1), fx_rate_usd=0.15)
+            await database.upsert_earnings_many(
+                [{"platform": "ocean", "balance": 3, "currency": "XMR", "date": _day(1), "source": "server"}]
+            )
+            conn = await database._get_db()
+            try:
+                cur = await conn.execute("SELECT date, currency, fx_rate_usd FROM earnings ORDER BY date")
+                return [tuple(r) for r in await cur.fetchall()]
+            finally:
+                await conn.close()
+
+        assert asyncio.run(go()) == [(_day(1), "XMR", None), (_day(0), "XMR", None)]
+
+    def test_the_same_unit_keeps_its_rate_when_a_lookup_fails(self, db):
+        async def go():
+            await database.upsert_earnings("ocean", 10, "BTC", date=_day(0), fx_rate_usd=90000.0)
+            await database.upsert_earnings("ocean", 11, "BTC", date=_day(0))
+            conn = await database._get_db()
+            try:
+                cur = await conn.execute("SELECT fx_rate_usd FROM earnings")
+                return (await cur.fetchone())[0]
+            finally:
+                await conn.close()
+
+        assert asyncio.run(go()) == 90000.0
+
     def test_an_imported_balance_clears_the_days_evidence(self, db):
         async def go():
             await database.upsert_earnings("ocean", 0.012, "BTC", date=_day(0), payout_address=ADDR)
@@ -228,6 +260,34 @@ class TestTheWarning:
         fresh_receipts.return_value = {"state": payout_receipts.KNOWN, "arrived": True}
         assert _judge() == {}
         assert fresh_receipts.await_args.kwargs == {"fresh": True}
+
+    def test_the_re_read_replaces_the_rows_receipt(self, db, fresh_receipts):
+        """The row must not say "nothing arrived" beside a payout the re-read saw."""
+        asyncio.run(_seed(8))
+        newer = {"state": payout_receipts.KNOWN, "arrived": True, "address": ADDR}
+        fresh_receipts.return_value = newer
+        receipts = _receipts()
+        assert _judge(receipts=receipts) == {}
+        assert receipts["ocean"] == newer
+
+    def test_readings_that_change_during_the_re_read_drop_the_warning(self, db, fresh_receipts):
+        """A collection wrote a zero while the explorer answered: the run is gone."""
+        asyncio.run(_seed(8))
+
+        async def reread(*args, **kwargs):
+            await database.upsert_earnings("ocean", 0.0, "BTC", date=_day(0), payout_address=ADDR)
+            return {"state": payout_receipts.KNOWN, "arrived": False}
+
+        fresh_receipts.side_effect = reread
+        assert _judge() == {}
+
+    def test_an_older_higher_reading_does_not_hide_a_newer_run(self, db):
+        async def go():
+            await database.upsert_earnings("ocean", 0.5, "BTC", date=_day(12), payout_address=ADDR)
+            await _seed(8)
+
+        asyncio.run(go())
+        assert list(_judge()) == ["ocean"]
 
     def test_a_re_read_that_cannot_tell_removes_the_warning(self, db, fresh_receipts):
         asyncio.run(_seed(8))
@@ -344,7 +404,8 @@ class TestTheWarning:
 
         with patch.object(payout_findings.database, "get_server_daily_lows", flaky):
             out = _judge(entries=[broken, ENTRY], receipts=receipts)
-        assert asked == ["broken", "ocean"] and list(out) == ["ocean"]
+        # "ocean" twice: once to judge, once to check nothing moved during the re-read.
+        assert asked == ["broken", "ocean", "ocean"] and list(out) == ["ocean"]
 
 
 class TestTheCatalogFlag:
@@ -371,6 +432,10 @@ class TestTheCatalogFlag:
     )
     def test_a_flag_that_could_mislead_is_refused(self, cashout):
         assert self._errors(cashout)
+
+    def test_a_minimum_too_large_for_a_float_is_judged_not_crashed(self):
+        """A huge integer in the YAML must not stop the catalog from loading."""
+        assert not self._errors({"method": "auto", "min_amount": 10**400, "currency": "BTC", "min_fixed": True})
 
     def test_a_sound_flag_passes(self):
         assert not self._errors({"method": "auto", "min_amount": 1, "currency": "BTC", "min_fixed": True})
@@ -469,3 +534,25 @@ def test_the_endpoint_sends_findings_beside_the_receipts():
         resp = TestClient(app, raise_server_exceptions=False).get("/api/payout-receipts")
     assert resp.json() == {"receipts": answer, "findings": found}
     assert judge.await_args.args == (entries, answer)
+
+
+def test_the_endpoint_sends_the_re_read_receipts():
+    """A re-read made for a warning is newer than the first answer: it is the one sent."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    newer = {"state": payout_receipts.KNOWN, "arrived": True, "address": ADDR}
+
+    async def judge(entries, receipts):
+        receipts["ocean"] = newer
+        return {}
+
+    with (
+        patch("app.main.auth.get_current_user", return_value={"u": "o", "r": "owner"}),
+        patch("app.main.payout_registry.registry", AsyncMock(return_value={"entries": [ENTRY], "summary": {}})),
+        patch("app.main.payout_receipts.for_entries", AsyncMock(return_value=_receipts())),
+        patch("app.main.payout_findings.for_entries", judge),
+    ):
+        resp = TestClient(app, raise_server_exceptions=False).get("/api/payout-receipts")
+    assert resp.json() == {"receipts": {"ocean": newer}, "findings": {}}

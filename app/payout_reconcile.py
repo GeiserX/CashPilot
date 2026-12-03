@@ -68,7 +68,10 @@ INSUFFICIENT_HISTORY = "insufficient_history"
 """Too few earnings observations to say anything. Not a finding."""
 
 NO_EARNINGS_CLAIMED = "no_earnings_claimed"
-"""Recorded earnings never rose, so there is nothing to reconcile."""
+"""The balance stayed above the minimum but did not grow while it did, so
+nothing new was earned there: the service may not have had a chance to pay (a
+pool pays when it finds a block, and the balance grows when it does). Not a
+finding."""
 
 RECEIPTS_SEEN = "receipts_seen"
 """Money has arrived at the address. The service is paying."""
@@ -85,11 +88,6 @@ of several payees. Not a finding."""
 PAID_ON_REQUEST = "paid_on_request"
 """The service pays only when the user asks, so an address that has received
 nothing says nothing about the service. Not a finding."""
-
-NO_PAYOUT_CHANCE = "no_payout_chance"
-"""The balance stayed above the minimum but did not grow while it did, so the
-service may not have had a chance to pay (a pool pays when it finds a block,
-and the balance grows when it does). Not a finding."""
 
 BELOW_MINIMUM = "below_minimum"
 """The recorded balance has not stayed above the payout minimum for long
@@ -135,19 +133,6 @@ class PayoutTerms:
     single_payee: bool = True
 
 
-def _rose_over_window(observations: list[Observation]) -> bool:
-    """True when recorded earnings genuinely increased across the window.
-
-    Uses first vs last rather than any-increase: a single blip that reverted
-    is not a sustained claim of accrual, and reconciling against it would
-    manufacture findings out of noise.
-    """
-    if len(observations) < MIN_OBSERVATIONS:
-        return False
-    ordered = sorted(observations, key=lambda o: o.day)
-    return ordered[-1].amount > ordered[0].amount
-
-
 def _span_days(observations: list[Observation]) -> int:
     """Calendar span between the first and last observation, in whole days."""
     if len(observations) < 2:
@@ -165,8 +150,8 @@ def _span_days(observations: list[Observation]) -> int:
     return (last - first).days
 
 
-def _held_above(observations: list[Observation], minimum: Decimal) -> list[Observation]:
-    """The latest unbroken run of observations strictly above ``minimum``.
+def _held_above(observations: list[Observation], minimum: Decimal, currency: str) -> list[Observation]:
+    """The latest unbroken run of daily observations strictly above ``minimum``.
 
     Strictly: a pool pays once the balance passes its threshold, so a balance
     sitting exactly on it may not be due.
@@ -174,13 +159,17 @@ def _held_above(observations: list[Observation], minimum: Decimal) -> list[Obser
     A reading below the minimum ends the run: the balance dropped (a payout to
     some other address, or a reset), or it never got there. Either way the time
     before it says nothing about whether a payout is overdue now. A missing day
-    ends it too: nobody saw the balance that day, so it may have dropped.
+    ends it too: nobody saw the balance that day, so it may have dropped. So
+    does a reading in another unit than ``currency``: it cannot be compared.
+
+    Everything before the run is ignored, so an older reading, however high or
+    in whatever unit, cannot hide or make a run.
     """
     from datetime import date
 
     run: list[Observation] = []
     for o in sorted(observations, key=lambda o: o.day):
-        if o.amount <= minimum:
+        if (o.currency or "").upper() != currency.upper() or o.amount <= minimum:
             run = []
             continue
         if run:
@@ -255,32 +244,28 @@ def reconcile(
             "are needed before silence at the address means anything.",
         )
 
-    if not _rose_over_window(obs):
-        return _verdict(
-            NO_EARNINGS_CLAIMED,
-            "Recorded earnings did not rise over this window, so there is nothing to reconcile.",
-        )
-
     span = _span_days(obs)
     if span < MIN_SPAN_DAYS:
         return _verdict(
             INSUFFICIENT_HISTORY,
-            f"Earnings rose, but only over {span} day(s); a service needs longer "
+            f"Readings cover only {span} day(s); a service needs longer "
             f"than {MIN_SPAN_DAYS} days before silence is meaningful.",
         )
 
     # Whether a payout was ever due. Comparing a balance in MYST against a
     # minimum in USD, or a sum of several nodes against a per-node minimum,
-    # would manufacture a debt nobody owes.
+    # would manufacture a debt nobody owes. Only the newest reading's unit
+    # decides here: an older reading in another unit only ends the run.
+    newest = max(obs, key=lambda o: o.day)
     if (
         terms.minimum is None
         or not terms.single_payee
         or not terms.currency
-        or any((o.currency or "").upper() != terms.currency.upper() for o in obs)
+        or (newest.currency or "").upper() != terms.currency.upper()
     ):
         return _verdict(TERMS_UNKNOWN, "We cannot tell whether the balance reached the payout minimum.")
 
-    held = _held_above(obs, terms.minimum)
+    held = _held_above(obs, terms.minimum, terms.currency)
     held_days = _span_days(held)
     if held_days < MIN_SPAN_DAYS:
         return _verdict(
@@ -295,7 +280,7 @@ def reconcile(
     # stretch with no block, when the pool had no chance to pay.
     if held[-1].amount <= held[0].amount:
         return _verdict(
-            NO_PAYOUT_CHANCE,
+            NO_EARNINGS_CLAIMED,
             "The balance stayed above the payout minimum but did not grow, so the service may not "
             "have had a chance to pay yet.",
         )

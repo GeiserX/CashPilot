@@ -643,6 +643,12 @@
     if (mine !== _receiptsRequest) return;
     if (!data) {
       if (failed) failed.style.display = '';
+      // A warning stands only on the newest check. Keep the receipts, which
+      // are facts, but take the warnings down until a check succeeds again.
+      if (Object.keys(_findings).length) {
+        _findings = {};
+        fillBalanceCells();
+      }
       return;
     }
     _receipts = data.receipts || {};
