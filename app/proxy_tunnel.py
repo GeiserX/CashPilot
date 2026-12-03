@@ -1391,7 +1391,7 @@ def _hold_others_if_tripped(client: Any, tunnel: Any | None, chosen: str | None)
     _hold_others(client, tunnel, chosen)
 
 
-def _source_tripped(client: Any, source: Any) -> bool:
+def _source_tripped(client: Any, source: Any, *, live_gate_id: str | None = None) -> bool:
     """The last watchdog state of ``source``, a tunnel copies just moved out of.
 
     When no copy left in it should run, it is stopped first, an isolated one's
@@ -1407,6 +1407,8 @@ def _source_tripped(client: Any, source: Any) -> bool:
         # Each read of the gate counts: a trip one read shows is kept when the
         # gate is gone by the next.
         gate = _gate_of(client, source) if isolated else None
+        if live_gate_id is not None and getattr(gate, "id", None) != live_gate_id:
+            return True  # the gate seen before stopping the inner never showed a clean exit
         ran = getattr(source, "status", "") in _LIVE
         # Read each sidecar before any stop of ours: one that has to kill it
         # leaves no exit 86, so only its own read that found no /run/tripped
@@ -1479,7 +1481,9 @@ def _held_by_watchdog(name: str) -> bool:
         return True
 
 
-def _hold_moved_if_tripped(client: Any, source: Any, new: Any, moved: list[str], exempt: str | None) -> bool:
+def _hold_moved_if_tripped(
+    client: Any, source: Any, new: Any, moved: list[str], exempt: str | None, *, live_gate_id: str | None = None
+) -> bool:
     """A trip of ``source``, before or during a move, holds and stops the copies
     that moved from it to ``new``, and no other copy there. Whether it tripped.
 
@@ -1487,7 +1491,7 @@ def _hold_moved_if_tripped(client: Any, source: Any, new: Any, moved: list[str],
     Never a deploy's own copy: its hold stays until the deploy succeeds (_deploy
     clears it once its new earner runs), or a deploy that fails later would leave
     it running past the trip. Nor the cap's, whose Start is nobody's."""
-    trip = _source_tripped(client, source)
+    trip = _source_tripped(client, source, live_gate_id=live_gate_id)
     if trip:
         _hold_and_stop([m for m in _members(client, new) if str(m.name) in moved and str(m.name) != exempt])
     return trip
@@ -1561,6 +1565,8 @@ def _gate_network(client: Any, tag: str) -> Any:
 
 # A failed new gate whose stop could not be confirmed, keyed by its inner ID.
 _failed_gates: dict[str, str] = {}
+# Gates whose stop failed after a watchdog hold. Retry the stop without removing the gate.
+_pending_gate_stops: dict[str, str] = {}
 
 
 def _retire_failed_gate(gate: Any) -> bool:
@@ -1591,19 +1597,23 @@ def _retry_failed_gate(client: Any, tunnel: Any, gate_id: str) -> None:
 
 
 def _retry_failed_gates(client: Any, tunnels: list[Any], found_ids: set[str]) -> None:
-    for tid in _failed_gates.keys() - found_ids:
+    pending = _failed_gates.keys() | _pending_gate_stops.keys()
+    for tid in pending - found_ids:
         # An orphaned gate and network are handled by _sweep_gates.
         with contextlib.suppress(DockerException, requests.exceptions.RequestException):
             if _get(client, tid) is None:
                 _failed_gates.pop(tid, None)
+                _pending_gate_stops.pop(tid, None)
     for tunnel in tunnels:
         pid = _labels(tunnel).get(LABEL_PROXY, "")
-        if tunnel.id not in _failed_gates or not pid.isdigit():
+        if tunnel.id not in pending or not pid.isdigit():
             continue
         lock = _deploy_lock(int(pid))
         if not lock.acquire(blocking=False):
             continue
         try:
+            if gate_id := _pending_gate_stops.get(tunnel.id):
+                _retry_watchdog_gate_stop(client, tunnel, gate_id)
             if gate_id := _failed_gates.get(tunnel.id):
                 _retry_failed_gate(client, tunnel, gate_id)
         finally:
@@ -2044,6 +2054,7 @@ def _clone_into(
     cap_start: bool = False,
     source: Any | None = None,
     chosen: str | None = None,
+    live_gate_id: str | None = None,
 ) -> Any | None:
     """Recreate ``member`` inside ``tunnel``'s namespace, from what Docker recorded.
 
@@ -2187,7 +2198,7 @@ def _clone_into(
         if source is not None and (name != chosen or cap_start):
             # The original's stop may have taken long enough for the source to trip.
             held_during_move = True  # leave the original stopped if the hold read fails
-            source_trip = _trip_seen(client, source, source=True) is not False
+            source_trip = _trip_seen(client, source, source=True, live_gate_id=live_gate_id) is not False
             if source_trip:
                 if cap_start:
                     raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
@@ -2525,6 +2536,7 @@ def _move_members(
     moved: list[str] | None = None,
     tried: list[str] | None = None,
     cap_copy: str | None = None,
+    live_gate_id: str | None = None,
 ) -> list[str]:
     """Move copies that should run. A held original moves only on its own Start.
 
@@ -2553,7 +2565,16 @@ def _move_members(
             continue
         if tried is not None:
             tried.append(name)
-        clone = _clone_into(client, member, new, target=target, cap_start=name == cap_copy, source=old, chosen=chosen)
+        clone = _clone_into(
+            client,
+            member,
+            new,
+            target=target,
+            cap_start=name == cap_copy,
+            source=old,
+            chosen=chosen,
+            live_gate_id=live_gate_id,
+        )
         if clone is not None:
             moved.append(name)
     return moved
@@ -2569,6 +2590,7 @@ def _move_checked(
     chosen: str | None,
     *,
     cap_copy: str | None = None,
+    live_gate_id: str | None = None,
 ) -> bool:
     """Move ``source``'s copies to ``new``, then hold the ones that moved if
     ``source`` tripped, on success and on a failed later move alike. Every move
@@ -2576,15 +2598,25 @@ def _move_checked(
     copy), so no trip of the tunnel they leave is lost. Whether it tripped."""
     tried: list[str] = []
     try:
-        _move_members(client, source, new, target=target, chosen=chosen, moved=moved, tried=tried, cap_copy=cap_copy)
+        _move_members(
+            client,
+            source,
+            new,
+            target=target,
+            chosen=chosen,
+            moved=moved,
+            tried=tried,
+            cap_copy=cap_copy,
+            live_gate_id=live_gate_id,
+        )
     except Exception:
         try:
             # Only the ones in ``new``: one whose move failed is back in ``source``.
-            _hold_moved_if_tripped(client, source, new, tried, exempt)
+            _hold_moved_if_tripped(client, source, new, tried, exempt, live_gate_id=live_gate_id)
         except Exception as exc:  # noqa: BLE001 - keep the move's own error
             logger.warning("Could not hold the copies moved from %s: %s", source.name, redact(str(exc)))
         raise
-    return _hold_moved_if_tripped(client, source, new, moved, exempt)
+    return _hold_moved_if_tripped(client, source, new, moved, exempt, live_gate_id=live_gate_id)
 
 
 def _source_tunnel(client: Any, earner: Any, proxy_id: int) -> Any | None:
@@ -3274,8 +3306,31 @@ def _hold_copies_and_stop_gate(client: Any, tunnel: Any, known_copy: str | None)
         _hold_and_stop(members)
     except Exception as exc:  # noqa: BLE001 - the heartbeat retries failed holds and stops
         logger.warning("Could not hold every copy of %s after a watchdog trip: %s", tunnel.name, redact(str(exc)))
-    with contextlib.suppress(DockerException, requests.exceptions.RequestException):
-        _stop_gate(client, tunnel)
+    try:
+        gate = _gate_of(client, tunnel)
+        if gate is not None:
+            _retry_watchdog_gate_stop(client, tunnel, gate.id)
+    except (DockerException, requests.exceptions.RequestException) as exc:
+        logger.warning("Could not identify the gate of %s after a watchdog trip: %s", tunnel.name, redact(str(exc)))
+
+
+def _retry_watchdog_gate_stop(client: Any, tunnel: Any, gate_id: str) -> None:
+    """Under the proxy lock, stop only the gate of the failed run and retain its evidence."""
+    if _failed_gates.get(tunnel.id) == gate_id:
+        _failed_gates.pop(tunnel.id)
+    try:
+        gate = _gate_of(client, tunnel)
+        if gate is not None and gate.id == gate_id and gate.status in (*_LIVE, "paused"):
+            gate.stop(timeout=SIDECAR_STOP_SECONDS)
+            gate.reload()
+            if gate.status not in ("created", "exited", "dead"):
+                _pending_gate_stops[tunnel.id] = gate_id
+                return
+    except (DockerException, requests.exceptions.RequestException) as exc:
+        _pending_gate_stops[tunnel.id] = gate_id
+        logger.warning("Could not stop the gate of %s after a watchdog trip: %s", tunnel.name, redact(str(exc)))
+    else:
+        _pending_gate_stops.pop(tunnel.id, None)
 
 
 def _carry_own_ip(
@@ -3776,10 +3831,25 @@ def _finish_staged(
             raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=staged.name))
         # A proven, promoted run now exists. Stop the old tunnel before
         # reading its final watchdog state so a late trip cannot be lost.
+        live_gate_id = None
         try:
+            gate = _gate_of(client, current)
+            trip = _exited_tripped(gate) or _exited_killed(gate)
+            if gate is not None and gate.status not in ("created", "exited", "dead"):
+                live_gate_id = gate.id
             current.stop(timeout=SIDECAR_STOP_SECONDS)
             current.reload()
-            trip = tripped(client, current)
+            gate = _gate_of(client, current)
+            trip = (
+                trip
+                or _exited_tripped(current)
+                or _exited_tripped(gate)
+                or _exited_killed(current)
+                or _exited_killed(gate)
+                or (live_gate_id is not None and getattr(gate, "id", None) != live_gate_id)
+            )
+            if gate is not None and gate.status in ("created", "exited", "dead") and not trip:
+                live_gate_id = None  # this gate already showed a clean stop
         except (DockerException, requests.exceptions.RequestException) as exc:
             logger.warning("Could not stop or read %s: %s", current.name, redact(str(exc)))
             trip = True
@@ -3787,7 +3857,7 @@ def _finish_staged(
             _hold_others(client, current, keep)
         # An isolated tunnel's gate is no part of that stop and can still trip
         # while the copies move: the ones that moved are held then.
-        _move_checked(client, current, staged, [], chosen, target, chosen)
+        _move_checked(client, current, staged, [], chosen, target, chosen, live_gate_id=live_gate_id)
         _remove_original(client, current, staged)
     logger.info("Finished moving the copies of %s into its new tunnel", final)
     return staged
@@ -5430,7 +5500,9 @@ def _trip_file(container: Any | None) -> bool | None:
     return {0: True, 1: False}.get(code)
 
 
-def _trip_seen(client: Any, tunnel: Any | None, *, source: bool = False) -> bool | None:
+def _trip_seen(
+    client: Any, tunnel: Any | None, *, source: bool = False, after_stop: bool = False, live_gate_id: str | None = None
+) -> bool | None:
     """Whether ``tunnel`` or its gate tripped: an exit 86, or /run/tripped, which
     cp-watch writes before that exit. False only when every sign was read;
     None when a trip cannot be ruled out, as for a tunnel that is gone."""
@@ -5449,7 +5521,9 @@ def _trip_seen(client: Any, tunnel: Any | None, *, source: bool = False) -> bool
         return None
 
     def unknown() -> bool:
-        if source and _exited_killed(tunnel):
+        if (source or after_stop) and _exited_killed(tunnel):
+            return True
+        if live_gate_id is not None and getattr(gate, "id", None) != live_gate_id:
             return True
         if source and not source_was_running and gate is None and tunnel.status in ("exited", "dead"):
             return False  # a source already stopped cleanly may have retired its gate
@@ -5652,6 +5726,11 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=name))
 
     ids = (name, old_id, clone_id)
+    clone = holder if holder is not None and aside is not None else staged
+    # The record already proves the trip. Persist its hold and stop both halves
+    # even when Docker will not let this pass inspect either tunnel.
+    if aside is not None and phase == "tripped":
+        _hold_owed(name, aside, clone, ids, phase)
     source_id = _tunnel_id_of(aside)
     recovery_source_id = "" if phase == "committed" else source_id
     source_error: Exception | None = None
@@ -5663,7 +5742,6 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
             # never before a known trip of the destination is held (below).
             source_error = exc
         source = None
-    clone = holder if holder is not None and aside is not None else staged
     destination_id = _tunnel_id_of(clone)
     destination = _get(client, destination_id) if destination_id else None
     # A clone Docker never started ran behind no destination.
@@ -5681,17 +5759,16 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 destination_tripped = attempt == 1
     # The destination first: a source Docker cannot read never keeps a known
     # trip of it from its hold.
-    # A move whose record says a hold is owed ("tripped") is held below whatever the source says.
+    # A move whose record says a hold is owed ("tripped") was held above.
     if source_error is not None and not (aside is not None and (destination_tripped or phase == "tripped")):
         # A trip the destination wrote but Docker has not reported yet counts too.
         if not clone_started or _trip_seen(client, destination) is not True:
             raise source_error
         destination_tripped = True
-    # A hold the move record owes ("tripped": a live move or an earlier pass
-    # found a trip and could not write it, _undo_after_a_trip) comes before
-    # any read of the source that can fail.
-    if aside is not None and (
-        destination_tripped or phase == "tripped" or (recovery_source_id and tripped(client, source))
+    if (
+        aside is not None
+        and phase != "tripped"
+        and (destination_tripped or (recovery_source_id and tripped(client, source)))
     ):
         # One Docker will not stop is removed below once held (a committed one is kept).
         _hold_owed(name, aside, clone, ids, phase)
@@ -5725,7 +5802,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                     inspect_trip = False
                 if not _stop_if_unwanted(client, destination, confirm=True):
                     return None
-                if inspect_trip and _trip_seen(client, destination) is not False:
+                if inspect_trip and _trip_seen(client, destination, after_stop=True) is not False:
                     _hold_owed(name, aside, clone, ids, phase)
             return f"removed {aside.name}" if _retire_committed_move_original(client, name, aside) else None
         return None
@@ -5752,6 +5829,8 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         phase = "renamed"
     # Restore the original when the clone or its tunnel cannot be started.
     can_finish = holder is not None and aside is not None and wants_start and not _going(holder) and phase != "tripped"
+    if can_finish and destination is None and destination_id and not clone_started and phase != "committed":
+        can_finish = False  # the clone never ran, so the missing tunnel owes no trip hold
     # Set when this pass read the destination clean before its own stop: a
     # gate that stop killed is no trip then (_stop_and_read_trip).
     destination_clean = False
@@ -7216,7 +7295,7 @@ def _replace_restarting_tunnels() -> None:
     except Exception:  # noqa: BLE001 - _status reports a listing that fails
         return
     found_ids = {tunnel.id for tunnel in found}
-    if _failed_gates:
+    if _failed_gates or _pending_gate_stops:
         _retry_failed_gates(client, found, found_ids)
     for tid in _replace_failed.keys() - found_ids:
         del _replace_failed[tid]
