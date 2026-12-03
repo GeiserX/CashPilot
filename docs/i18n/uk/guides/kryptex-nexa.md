@@ -1,11 +1,11 @@
 ---
-source_hash: 263590d1f592
+source_hash: c3acbc6b116c
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[Створіть обліковий запис Kryptex](https://pool.kryptex.com/?ref=2444cca8). Використайте ім’я майнера з розділу Pool Workers. Посилання для реєстрації є реферальним.
+[Створіть обліковий запис Kryptex](https://pool.kryptex.com/?ref=2444cca8). Використайте ім’я майнера з розділу Profile. Посилання для реєстрації є реферальним.
 
-Запустіть lolMiner на GPU, щоб майнити Nexa. Введіть баланс Kryptex вручну.
+Запустіть lolMiner на GPU, щоб майнити Nexa. Перевірте баланс у панелі Kryptex.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ source_hash: 263590d1f592
 
 ```sh
 ./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Перевірте прийняті шари на сторінці пулу.](https://pool.kryptex.com/nexa)

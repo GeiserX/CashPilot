@@ -1115,8 +1115,8 @@ iproyal.short_description:
   text: "Berbagi bandwidth - bonus hingga $3 untuk pembayaran pertama Anda"
   source: "20091c7b26ed"
 kryptex-conflux.description:
-  text: "Jalankan lolMiner pada GPU Anda untuk menambang Conflux. Masukkan saldo Kryptex secara manual."
-  source: "c060b5a9b2f7"
+  text: "Jalankan lolMiner pada GPU Anda untuk menambang Conflux. Periksa saldo Anda di dasbor Kryptex."
+  source: "be4e58506f6a"
 kryptex-conflux.mining.pool_fee_note:
   text: "Biaya penambang 2%. Biaya pool Kryptex 1% (PPS+)."
   source: "938b926dbe45"
@@ -1214,8 +1214,8 @@ kryptex-ergo.short_description:
   text: "Tambang Ergo di GPU NVIDIA dan dapatkan kredit akun dalam Bitcoin"
   source: "2b692992d0f5"
 kryptex-nexa.description:
-  text: "Jalankan lolMiner pada GPU Anda untuk menambang Nexa. Masukkan saldo Kryptex secara manual."
-  source: "cc4854073cb0"
+  text: "Jalankan lolMiner pada GPU Anda untuk menambang Nexa. Periksa saldo Anda di dasbor Kryptex."
+  source: "a570972c3570"
 kryptex-nexa.mining.pool_fee_note:
   text: "Biaya penambang 2%. Biaya pool Kryptex 3% (PPS+)."
   source: "5bf3c1d9f9d8"
@@ -1541,11 +1541,11 @@ kryptex-ravencoin.short_description:
   text: "Tambang Ravencoin di GPU NVIDIA dan dapatkan kredit akun dalam Bitcoin"
   source: "09d3359cae26"
 kryptex-tari-cuckaroo29.description:
-  text: "Jalankan lolMiner pada GPU Anda untuk menambang Tari Cuckaroo29. Masukkan saldo Kryptex secara manual."
-  source: "4bd86f174675"
+  text: "Jalankan lolMiner pada GPU Anda untuk menambang Tari Cuckaroo29. Periksa saldo Anda di dasbor Kryptex."
+  source: "4195d37ea343"
 kryptex-tari-cuckaroo29.mining.pool_fee_note:
-  text: "Biaya penambang 2%. Biaya pool Kryptex 1% (PROP)."
-  source: "3a0d389c4aca"
+  text: "Biaya penambang 2%. Biaya pool Kryptex 2% (PROP)."
+  source: "a33ac9d7e343"
 kryptex-tari-cuckaroo29.payment.frequency:
   text: "Atas permintaan"
   source: "be820103712e"
@@ -1574,8 +1574,8 @@ kryptex-tari-randomx.docker.env.WORKER_NAME.label:
   text: "Nama worker"
   source: "73f1a739a9a5"
 kryptex-tari-randomx.mining.pool_fee_note:
-  text: "Biaya penambang 1%. Biaya pool Kryptex 1% (PROP)."
-  source: "129da34a76ed"
+  text: "Biaya penambang 1%. Biaya pool Kryptex 2% (PROP)."
+  source: "df21faa72d0f"
 kryptex-tari-randomx.payment.frequency:
   text: "Atas permintaan"
   source: "be820103712e"

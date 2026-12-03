@@ -1,7 +1,7 @@
 # CLAUDE.md — CashPilot
 
 ## Overview
-Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->31<!-- /n --> services, and tracks <!-- n:tracked -->33<!-- /n --> more (browser extensions, desktop apps, self-managed nodes, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->21<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
+Self-hosted passive income platform with a web UI that guides setup, deploys Docker containers for <!-- n:docker -->31<!-- /n --> services, and tracks <!-- n:tracked -->30<!-- /n --> more (browser extensions, desktop apps, self-managed nodes, GPU compute and mining pools) across bandwidth sharing, DePIN, storage, compute and mining. Collectors read the balances of <!-- n:collectors -->21<!-- /n --> providers into one earnings history. `scripts/generate_readme_tables.py` writes every count marked `<!-- n:... -->` in this file, and its `--check` fails when one is stale.
 
 ## Tech Stack
 

@@ -1,11 +1,11 @@
 ---
-source_hash: c2c0ac63e1b7
+source_hash: 3a0b6f1db8c7
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
-[Tạo tài khoản Kryptex](https://pool.kryptex.com/?ref=2444cca8). Dùng tên người dùng đào coin trong Pool Workers. Liên kết đăng ký là liên kết giới thiệu.
+[Tạo tài khoản Kryptex](https://pool.kryptex.com/?ref=2444cca8). Dùng tên người dùng đào coin trong Profile. Liên kết đăng ký là liên kết giới thiệu.
 
-Chạy lolMiner trên GPU để đào Conflux. Nhập thủ công số dư Kryptex.
+Chạy lolMiner trên GPU để đào Conflux. Kiểm tra số dư trên bảng điều khiển Kryptex.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ Chạy lolMiner trên GPU để đào Conflux. Nhập thủ công số dư Krypt
 
 ```sh
 ./lolMiner --algo OCTOPUS --pool cfx.kryptex.network:8027 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Kiểm tra phần việc được chấp nhận trên trang nhóm đào.](https://pool.kryptex.com/cfx)

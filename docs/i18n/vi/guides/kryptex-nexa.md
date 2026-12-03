@@ -1,11 +1,11 @@
 ---
-source_hash: 263590d1f592
+source_hash: c3acbc6b116c
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[Tạo tài khoản Kryptex](https://pool.kryptex.com/?ref=2444cca8). Dùng tên người dùng đào coin trong Pool Workers. Liên kết đăng ký là liên kết giới thiệu.
+[Tạo tài khoản Kryptex](https://pool.kryptex.com/?ref=2444cca8). Dùng tên người dùng đào coin trong Profile. Liên kết đăng ký là liên kết giới thiệu.
 
-Chạy lolMiner trên GPU để đào Nexa. Nhập thủ công số dư Kryptex.
+Chạy lolMiner trên GPU để đào Nexa. Kiểm tra số dư trên bảng điều khiển Kryptex.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ Chạy lolMiner trên GPU để đào Nexa. Nhập thủ công số dư Kryptex.
 
 ```sh
 ./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Kiểm tra phần việc được chấp nhận trên trang nhóm đào.](https://pool.kryptex.com/nexa)

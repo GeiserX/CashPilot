@@ -3,7 +3,7 @@ slug: kryptex-tari-cuckaroo29
 category: mining
 status: beta
 website: https://pool.kryptex.com/xtm-c29
-description: Run lolMiner on your own GPU to mine Tari Cuckaroo29. Enter the balance from Kryptex manually.
+description: Run lolMiner on your own GPU to mine Tari Cuckaroo29. Check your balance in the Kryptex dashboard.
 referral:
   signup_url: https://pool.kryptex.com/?ref=2444cca8
   code: 2444cca8
@@ -18,7 +18,7 @@ requirements:
 mining:
   dev_fee_percent: 2
   dev_fee_source: https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a
-  pool_fee_note: Miner fee 2%. Kryptex Pool fee 1% (PROP).
+  pool_fee_note: Miner fee 2%. Kryptex Pool fee 2% (PROP).
 payment:
   methods:
   - crypto

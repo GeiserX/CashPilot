@@ -1115,8 +1115,8 @@ iproyal.short_description:
   text: "Compartilhamento de banda - bônus de até $3 nos seus primeiros pagamentos"
   source: "20091c7b26ed"
 kryptex-conflux.description:
-  text: "Execute lolMiner na sua GPU para minerar Conflux. Informe manualmente o saldo da Kryptex."
-  source: "c060b5a9b2f7"
+  text: "Execute lolMiner na sua GPU para minerar Conflux. Confira seu saldo no painel da Kryptex."
+  source: "be4e58506f6a"
 kryptex-conflux.mining.pool_fee_note:
   text: "Taxa do minerador 2%. Taxa do pool Kryptex 1% (PPS+)."
   source: "938b926dbe45"
@@ -1214,8 +1214,8 @@ kryptex-ergo.short_description:
   text: "Minere Ergo em uma GPU NVIDIA e receba crédito na conta em Bitcoin"
   source: "2b692992d0f5"
 kryptex-nexa.description:
-  text: "Execute lolMiner na sua GPU para minerar Nexa. Informe manualmente o saldo da Kryptex."
-  source: "cc4854073cb0"
+  text: "Execute lolMiner na sua GPU para minerar Nexa. Confira seu saldo no painel da Kryptex."
+  source: "a570972c3570"
 kryptex-nexa.mining.pool_fee_note:
   text: "Taxa do minerador 2%. Taxa do pool Kryptex 3% (PPS+)."
   source: "5bf3c1d9f9d8"
@@ -1541,11 +1541,11 @@ kryptex-ravencoin.short_description:
   text: "Minere Ravencoin em uma GPU NVIDIA e receba crédito na conta em Bitcoin"
   source: "09d3359cae26"
 kryptex-tari-cuckaroo29.description:
-  text: "Execute lolMiner na sua GPU para minerar Tari Cuckaroo29. Informe manualmente o saldo da Kryptex."
-  source: "4bd86f174675"
+  text: "Execute lolMiner na sua GPU para minerar Tari Cuckaroo29. Confira seu saldo no painel da Kryptex."
+  source: "4195d37ea343"
 kryptex-tari-cuckaroo29.mining.pool_fee_note:
-  text: "Taxa do minerador 2%. Taxa do pool Kryptex 1% (PROP)."
-  source: "3a0d389c4aca"
+  text: "Taxa do minerador 2%. Taxa do pool Kryptex 2% (PROP)."
+  source: "a33ac9d7e343"
 kryptex-tari-cuckaroo29.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"
@@ -1574,8 +1574,8 @@ kryptex-tari-randomx.docker.env.WORKER_NAME.label:
   text: "Nome do worker"
   source: "73f1a739a9a5"
 kryptex-tari-randomx.mining.pool_fee_note:
-  text: "Taxa do minerador 1%. Taxa do pool Kryptex 1% (PROP)."
-  source: "129da34a76ed"
+  text: "Taxa do minerador 1%. Taxa do pool Kryptex 2% (PROP)."
+  source: "df21faa72d0f"
 kryptex-tari-randomx.payment.frequency:
   text: "Sob solicitação"
   source: "be820103712e"

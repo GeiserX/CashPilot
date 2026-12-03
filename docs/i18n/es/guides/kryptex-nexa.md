@@ -1,11 +1,11 @@
 ---
-source_hash: 263590d1f592
+source_hash: c3acbc6b116c
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[Crea una cuenta de Kryptex](https://pool.kryptex.com/?ref=2444cca8). Usa tu usuario de minería de Pool Workers. El enlace de registro es de referido.
+[Crea una cuenta de Kryptex](https://pool.kryptex.com/?ref=2444cca8). Usa tu usuario de minería de Profile. El enlace de registro es de referido.
 
-Ejecuta lolMiner en tu GPU para minar Nexa. Introduce el saldo de Kryptex manualmente.
+Ejecuta lolMiner en tu GPU para minar Nexa. Consulta tu saldo en el panel de Kryptex.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ Ejecuta lolMiner en tu GPU para minar Nexa. Introduce el saldo de Kryptex manual
 
 ```sh
 ./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Consulta las participaciones aceptadas en la página del pool.](https://pool.kryptex.com/nexa)

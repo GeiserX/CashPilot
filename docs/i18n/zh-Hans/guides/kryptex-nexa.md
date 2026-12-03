@@ -1,11 +1,11 @@
 ---
-source_hash: 263590d1f592
+source_hash: c3acbc6b116c
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[创建 Kryptex 账户](https://pool.kryptex.com/?ref=2444cca8). 使用 Pool Workers 中的挖矿用户名。注册链接为推荐链接。
+[创建 Kryptex 账户](https://pool.kryptex.com/?ref=2444cca8). 使用 Profile 中的挖矿用户名。注册链接为推荐链接。
 
-在 GPU 上运行 lolMiner 来挖掘 Nexa。 手动输入 Kryptex 余额。
+在 GPU 上运行 lolMiner 来挖掘 Nexa。 请在 Kryptex 仪表板中查看余额。
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ source_hash: 263590d1f592
 
 ```sh
 ./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [在矿池页面确认已接受的份额。](https://pool.kryptex.com/nexa)

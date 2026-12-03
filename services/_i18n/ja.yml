@@ -1115,8 +1115,8 @@ iproyal.short_description:
   text: "帯域共有 - 最初の支払いで最大 $3 のボーナス"
   source: "20091c7b26ed"
 kryptex-conflux.description:
-  text: "GPU で lolMiner を実行して Conflux をマイニングします。 Kryptex の残高を手動で入力します。"
-  source: "c060b5a9b2f7"
+  text: "GPU で lolMiner を実行して Conflux をマイニングします。 Kryptex のダッシュボードで残高を確認します。"
+  source: "be4e58506f6a"
 kryptex-conflux.mining.pool_fee_note:
   text: "マイナー手数料 2%. Kryptex Pool の手数料 1% (PPS+)."
   source: "938b926dbe45"
@@ -1214,8 +1214,8 @@ kryptex-ergo.short_description:
   text: "NVIDIA GPU で Ergo をマイニングし、Bitcoin でアカウント残高を受け取る"
   source: "2b692992d0f5"
 kryptex-nexa.description:
-  text: "GPU で lolMiner を実行して Nexa をマイニングします。 Kryptex の残高を手動で入力します。"
-  source: "cc4854073cb0"
+  text: "GPU で lolMiner を実行して Nexa をマイニングします。 Kryptex のダッシュボードで残高を確認します。"
+  source: "a570972c3570"
 kryptex-nexa.mining.pool_fee_note:
   text: "マイナー手数料 2%. Kryptex Pool の手数料 3% (PPS+)."
   source: "5bf3c1d9f9d8"
@@ -1541,11 +1541,11 @@ kryptex-ravencoin.short_description:
   text: "NVIDIA GPU で Ravencoin をマイニングし、Bitcoin でアカウント残高を受け取る"
   source: "09d3359cae26"
 kryptex-tari-cuckaroo29.description:
-  text: "GPU で lolMiner を実行して Tari Cuckaroo29 をマイニングします。 Kryptex の残高を手動で入力します。"
-  source: "4bd86f174675"
+  text: "GPU で lolMiner を実行して Tari Cuckaroo29 をマイニングします。 Kryptex のダッシュボードで残高を確認します。"
+  source: "4195d37ea343"
 kryptex-tari-cuckaroo29.mining.pool_fee_note:
-  text: "マイナー手数料 2%. Kryptex Pool の手数料 1% (PROP)."
-  source: "3a0d389c4aca"
+  text: "マイナー手数料 2%. Kryptex Pool の手数料 2% (PROP)."
+  source: "a33ac9d7e343"
 kryptex-tari-cuckaroo29.payment.frequency:
   text: "申請時"
   source: "be820103712e"
@@ -1574,8 +1574,8 @@ kryptex-tari-randomx.docker.env.WORKER_NAME.label:
   text: "ワーカー名"
   source: "73f1a739a9a5"
 kryptex-tari-randomx.mining.pool_fee_note:
-  text: "マイナー手数料 1%. Kryptex Pool の手数料 1% (PROP)."
-  source: "129da34a76ed"
+  text: "マイナー手数料 1%. Kryptex Pool の手数料 2% (PROP)."
+  source: "df21faa72d0f"
 kryptex-tari-randomx.payment.frequency:
   text: "申請時"
   source: "be820103712e"

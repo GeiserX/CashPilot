@@ -1115,8 +1115,8 @@ iproyal.short_description:
   text: "Chia sẻ băng thông - thưởng tới $3 cho các khoản thanh toán đầu tiên"
   source: "20091c7b26ed"
 kryptex-conflux.description:
-  text: "Chạy lolMiner trên GPU để đào Conflux. Nhập thủ công số dư Kryptex."
-  source: "c060b5a9b2f7"
+  text: "Chạy lolMiner trên GPU để đào Conflux. Kiểm tra số dư trên bảng điều khiển Kryptex."
+  source: "be4e58506f6a"
 kryptex-conflux.mining.pool_fee_note:
   text: "Phí phần mềm đào 2%. Phí nhóm đào Kryptex 1% (PPS+)."
   source: "938b926dbe45"
@@ -1214,8 +1214,8 @@ kryptex-ergo.short_description:
   text: "Đào Ergo trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
   source: "2b692992d0f5"
 kryptex-nexa.description:
-  text: "Chạy lolMiner trên GPU để đào Nexa. Nhập thủ công số dư Kryptex."
-  source: "cc4854073cb0"
+  text: "Chạy lolMiner trên GPU để đào Nexa. Kiểm tra số dư trên bảng điều khiển Kryptex."
+  source: "a570972c3570"
 kryptex-nexa.mining.pool_fee_note:
   text: "Phí phần mềm đào 2%. Phí nhóm đào Kryptex 3% (PPS+)."
   source: "5bf3c1d9f9d8"
@@ -1541,11 +1541,11 @@ kryptex-ravencoin.short_description:
   text: "Đào Ravencoin trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
   source: "09d3359cae26"
 kryptex-tari-cuckaroo29.description:
-  text: "Chạy lolMiner trên GPU để đào Tari Cuckaroo29. Nhập thủ công số dư Kryptex."
-  source: "4bd86f174675"
+  text: "Chạy lolMiner trên GPU để đào Tari Cuckaroo29. Kiểm tra số dư trên bảng điều khiển Kryptex."
+  source: "4195d37ea343"
 kryptex-tari-cuckaroo29.mining.pool_fee_note:
-  text: "Phí phần mềm đào 2%. Phí nhóm đào Kryptex 1% (PROP)."
-  source: "3a0d389c4aca"
+  text: "Phí phần mềm đào 2%. Phí nhóm đào Kryptex 2% (PROP)."
+  source: "a33ac9d7e343"
 kryptex-tari-cuckaroo29.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"
@@ -1574,8 +1574,8 @@ kryptex-tari-randomx.docker.env.WORKER_NAME.label:
   text: "Tên worker"
   source: "73f1a739a9a5"
 kryptex-tari-randomx.mining.pool_fee_note:
-  text: "Phí phần mềm đào 1%. Phí nhóm đào Kryptex 1% (PROP)."
-  source: "129da34a76ed"
+  text: "Phí phần mềm đào 1%. Phí nhóm đào Kryptex 2% (PROP)."
+  source: "df21faa72d0f"
 kryptex-tari-randomx.payment.frequency:
   text: "Theo yêu cầu"
   source: "be820103712e"

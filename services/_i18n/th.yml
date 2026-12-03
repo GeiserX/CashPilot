@@ -1115,8 +1115,8 @@ iproyal.short_description:
   text: "แชร์แบนด์วิดท์ - โบนัสสูงสุด $3 ในการจ่ายเงินครั้งแรกๆ"
   source: "20091c7b26ed"
 kryptex-conflux.description:
-  text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Conflux ป้อนยอดคงเหลือจาก Kryptex ด้วยตนเอง"
-  source: "c060b5a9b2f7"
+  text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Conflux ตรวจสอบยอดคงเหลือในแดชบอร์ด Kryptex"
+  source: "be4e58506f6a"
 kryptex-conflux.mining.pool_fee_note:
   text: "ค่าธรรมเนียมโปรแกรมขุด 2%. ค่าธรรมเนียมพูล Kryptex 1% (PPS+)."
   source: "938b926dbe45"
@@ -1214,8 +1214,8 @@ kryptex-ergo.short_description:
   text: "ขุด Ergo บน GPU NVIDIA และรับเครดิตในบัญชีเป็น Bitcoin"
   source: "2b692992d0f5"
 kryptex-nexa.description:
-  text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Nexa ป้อนยอดคงเหลือจาก Kryptex ด้วยตนเอง"
-  source: "cc4854073cb0"
+  text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Nexa ตรวจสอบยอดคงเหลือในแดชบอร์ด Kryptex"
+  source: "a570972c3570"
 kryptex-nexa.mining.pool_fee_note:
   text: "ค่าธรรมเนียมโปรแกรมขุด 2%. ค่าธรรมเนียมพูล Kryptex 3% (PPS+)."
   source: "5bf3c1d9f9d8"
@@ -1541,11 +1541,11 @@ kryptex-ravencoin.short_description:
   text: "ขุด Ravencoin บน GPU NVIDIA และรับเครดิตในบัญชีเป็น Bitcoin"
   source: "09d3359cae26"
 kryptex-tari-cuckaroo29.description:
-  text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Tari Cuckaroo29 ป้อนยอดคงเหลือจาก Kryptex ด้วยตนเอง"
-  source: "4bd86f174675"
+  text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Tari Cuckaroo29 ตรวจสอบยอดคงเหลือในแดชบอร์ด Kryptex"
+  source: "4195d37ea343"
 kryptex-tari-cuckaroo29.mining.pool_fee_note:
-  text: "ค่าธรรมเนียมโปรแกรมขุด 2%. ค่าธรรมเนียมพูล Kryptex 1% (PROP)."
-  source: "3a0d389c4aca"
+  text: "ค่าธรรมเนียมโปรแกรมขุด 2%. ค่าธรรมเนียมพูล Kryptex 2% (PROP)."
+  source: "a33ac9d7e343"
 kryptex-tari-cuckaroo29.payment.frequency:
   text: "เมื่อขอ"
   source: "be820103712e"
@@ -1574,8 +1574,8 @@ kryptex-tari-randomx.docker.env.WORKER_NAME.label:
   text: "ชื่อเวิร์กเกอร์"
   source: "73f1a739a9a5"
 kryptex-tari-randomx.mining.pool_fee_note:
-  text: "ค่าธรรมเนียมโปรแกรมขุด 1%. ค่าธรรมเนียมพูล Kryptex 1% (PROP)."
-  source: "129da34a76ed"
+  text: "ค่าธรรมเนียมโปรแกรมขุด 1%. ค่าธรรมเนียมพูล Kryptex 2% (PROP)."
+  source: "df21faa72d0f"
 kryptex-tari-randomx.payment.frequency:
   text: "เมื่อขอ"
   source: "be820103712e"

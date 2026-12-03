@@ -1115,8 +1115,8 @@ iproyal.short_description:
   text: "बैंडविड्थ शेयरिंग - आपके पहले भुगतानों पर $3 तक बोनस"
   source: "20091c7b26ed"
 kryptex-conflux.description:
-  text: "Conflux माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex का बैलेंस मैन्युअल रूप से दर्ज करें।"
-  source: "c060b5a9b2f7"
+  text: "Conflux माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।"
+  source: "be4e58506f6a"
 kryptex-conflux.mining.pool_fee_note:
   text: "माइनर शुल्क 2%. Kryptex पूल शुल्क 1% (PPS+)."
   source: "938b926dbe45"
@@ -1214,8 +1214,8 @@ kryptex-ergo.short_description:
   text: "NVIDIA GPU पर Ergo माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
   source: "2b692992d0f5"
 kryptex-nexa.description:
-  text: "Nexa माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex का बैलेंस मैन्युअल रूप से दर्ज करें।"
-  source: "cc4854073cb0"
+  text: "Nexa माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।"
+  source: "a570972c3570"
 kryptex-nexa.mining.pool_fee_note:
   text: "माइनर शुल्क 2%. Kryptex पूल शुल्क 3% (PPS+)."
   source: "5bf3c1d9f9d8"
@@ -1541,11 +1541,11 @@ kryptex-ravencoin.short_description:
   text: "NVIDIA GPU पर Ravencoin माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
   source: "09d3359cae26"
 kryptex-tari-cuckaroo29.description:
-  text: "Tari Cuckaroo29 माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex का बैलेंस मैन्युअल रूप से दर्ज करें।"
-  source: "4bd86f174675"
+  text: "Tari Cuckaroo29 माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।"
+  source: "4195d37ea343"
 kryptex-tari-cuckaroo29.mining.pool_fee_note:
-  text: "माइनर शुल्क 2%. Kryptex पूल शुल्क 1% (PROP)."
-  source: "3a0d389c4aca"
+  text: "माइनर शुल्क 2%. Kryptex पूल शुल्क 2% (PROP)."
+  source: "a33ac9d7e343"
 kryptex-tari-cuckaroo29.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"
@@ -1574,8 +1574,8 @@ kryptex-tari-randomx.docker.env.WORKER_NAME.label:
   text: "वर्कर का नाम"
   source: "73f1a739a9a5"
 kryptex-tari-randomx.mining.pool_fee_note:
-  text: "माइनर शुल्क 1%. Kryptex पूल शुल्क 1% (PROP)."
-  source: "129da34a76ed"
+  text: "माइनर शुल्क 1%. Kryptex पूल शुल्क 2% (PROP)."
+  source: "df21faa72d0f"
 kryptex-tari-randomx.payment.frequency:
   text: "अनुरोध पर"
   source: "be820103712e"

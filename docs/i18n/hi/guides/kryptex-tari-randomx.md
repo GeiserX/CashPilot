@@ -1,9 +1,9 @@
 ---
-source_hash: 3ad2d91b38e1
+source_hash: 7202a601964b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
-[Kryptex खाता बनाएँ](https://pool.kryptex.com/?ref=2444cca8). Pool Workers से अपना माइनिंग यूज़रनेम लें। साइनअप लिंक एक रेफ़रल लिंक है।
+[Kryptex खाता बनाएँ](https://pool.kryptex.com/?ref=2444cca8). Profile से अपना माइनिंग यूज़रनेम लें। साइनअप लिंक एक रेफ़रल लिंक है।
 
 Tari RandomX माइन करने के लिए अपने CPU पर XMRig चलाएँ।
 
@@ -12,5 +12,5 @@ CashPilot में कैटलॉग खोलें, माइनिंग �
 [पूल पेज पर स्वीकार किए गए शेयर देखें।](https://pool.kryptex.com/xtm-rx)
 
 - माइनर शुल्क 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
-- Kryptex पूल शुल्क 1% (PROP). मूल कॉइन में न्यूनतम भुगतान 200 XTM.
+- Kryptex पूल शुल्क 2% (PROP). मूल कॉइन में न्यूनतम भुगतान 200 XTM.
 - [Kryptex खाते से निकासी](https://www.kryptex.com/en/fees). Lightning से 0.00001 BTC (अन्य तरीके अलग-अलग).

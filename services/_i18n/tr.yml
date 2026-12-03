@@ -1115,8 +1115,8 @@ iproyal.short_description:
   text: "Bant genişliği paylaşımı - ilk ödemelerinizde $3'a kadar bonus"
   source: "20091c7b26ed"
 kryptex-conflux.description:
-  text: "Conflux madenciliği için GPU üzerinde lolMiner çalıştırın. Kryptex bakiyesini elle girin."
-  source: "c060b5a9b2f7"
+  text: "Conflux madenciliği için GPU üzerinde lolMiner çalıştırın. Bakiyenizi Kryptex panelinden kontrol edin."
+  source: "be4e58506f6a"
 kryptex-conflux.mining.pool_fee_note:
   text: "Madenci ücreti 2%. Kryptex havuz ücreti 1% (PPS+)."
   source: "938b926dbe45"
@@ -1214,8 +1214,8 @@ kryptex-ergo.short_description:
   text: "NVIDIA GPU ile Ergo kazın, hesabınıza Bitcoin olarak bakiye alın"
   source: "2b692992d0f5"
 kryptex-nexa.description:
-  text: "Nexa madenciliği için GPU üzerinde lolMiner çalıştırın. Kryptex bakiyesini elle girin."
-  source: "cc4854073cb0"
+  text: "Nexa madenciliği için GPU üzerinde lolMiner çalıştırın. Bakiyenizi Kryptex panelinden kontrol edin."
+  source: "a570972c3570"
 kryptex-nexa.mining.pool_fee_note:
   text: "Madenci ücreti 2%. Kryptex havuz ücreti 3% (PPS+)."
   source: "5bf3c1d9f9d8"
@@ -1541,11 +1541,11 @@ kryptex-ravencoin.short_description:
   text: "NVIDIA GPU ile Ravencoin kazın, hesabınıza Bitcoin olarak bakiye alın"
   source: "09d3359cae26"
 kryptex-tari-cuckaroo29.description:
-  text: "Tari Cuckaroo29 madenciliği için GPU üzerinde lolMiner çalıştırın. Kryptex bakiyesini elle girin."
-  source: "4bd86f174675"
+  text: "Tari Cuckaroo29 madenciliği için GPU üzerinde lolMiner çalıştırın. Bakiyenizi Kryptex panelinden kontrol edin."
+  source: "4195d37ea343"
 kryptex-tari-cuckaroo29.mining.pool_fee_note:
-  text: "Madenci ücreti 2%. Kryptex havuz ücreti 1% (PROP)."
-  source: "3a0d389c4aca"
+  text: "Madenci ücreti 2%. Kryptex havuz ücreti 2% (PROP)."
+  source: "a33ac9d7e343"
 kryptex-tari-cuckaroo29.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"
@@ -1574,8 +1574,8 @@ kryptex-tari-randomx.docker.env.WORKER_NAME.label:
   text: "Worker adı"
   source: "73f1a739a9a5"
 kryptex-tari-randomx.mining.pool_fee_note:
-  text: "Madenci ücreti 1%. Kryptex havuz ücreti 1% (PROP)."
-  source: "129da34a76ed"
+  text: "Madenci ücreti 1%. Kryptex havuz ücreti 2% (PROP)."
+  source: "df21faa72d0f"
 kryptex-tari-randomx.payment.frequency:
   text: "Talep üzerine"
   source: "be820103712e"

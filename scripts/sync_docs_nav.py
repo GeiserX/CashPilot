@@ -79,6 +79,7 @@ def load_services() -> list[dict]:
                 "status": (data.get("status") or "").strip(),
                 "requirements": data.get("requirements") or {},
                 "payment": data.get("payment") or {},
+                "collector_type": (data.get("collector") or {}).get("type"),
                 "dockerised": bool((data.get("docker") or {}).get("image", "").strip()),
                 "serial_devices": (data.get("docker") or {}).get("serial_devices") is True,
             }
@@ -166,7 +167,12 @@ def render_index(services: list[dict]) -> str:
         ]
         for svc in items:
             payout = str(svc["payment"].get("minimum_payout") or "—").strip() or "—"
-            runs = "Docker" if svc["dockerised"] else "Tracked pool" if key == "mining" else "App only"
+            if svc["dockerised"]:
+                runs = "Docker"
+            elif key == "mining":
+                runs = "Tracked pool" if svc["collector_type"] == "api" else "External miner"
+            else:
+                runs = "App only"
             status = svc["status"] or "—"
             out.append(f"| [{svc['name']}]({svc['slug']}.md) | {needs(svc)} | {runs} | {payout} | {status} |")
         out.append("")

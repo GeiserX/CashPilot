@@ -331,7 +331,7 @@ CashPilot supports **<!-- n:live -->64<!-- /n --> services** that are active or 
 - **Mining** (<!-- n:mining -->18<!-- /n -->): deploy a miner or track a pool by payout address ([Mining](mining.md))
 - **Sensors**: stream GNSS correction data from an [onocoy station](guides/onocoy.md)
 
-Of these, **<!-- n:docker -->31<!-- /n -->** can be deployed and managed automatically via Docker. The catalog tracks the other <!-- n:tracked -->33<!-- /n --> (<!-- n:extension -->19<!-- /n --> browser extensions, apps, or self-managed nodes, <!-- n:gpu -->7<!-- /n --> GPU nodes, <!-- n:mining_pools -->7<!-- /n --> mining pools). CashPilot reads their balances where a collector exists.
+Of these, **<!-- n:docker -->31<!-- /n -->** can be deployed and managed automatically via Docker. The catalog tracks the other <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browser extensions, apps, or self-managed nodes, <!-- n:gpu -->7<!-- /n --> GPU nodes, <!-- n:mining_pools -->4<!-- /n --> mining pools). CashPilot reads their balances where a collector exists.
 
 Browse the full catalog in the [Service Guides](guides/index.md) section.
 
