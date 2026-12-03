@@ -79,7 +79,8 @@ def _heartbeat(client, bearer, cid, name="server-b"):
 
 class TestClaim:
     def _claim(self, token, cid, key="new-key", window=86400):
-        return asyncio.run(database.claim_enrollment_token(enrollment.token_hash(token), cid, "server-b", key, window))
+        got = asyncio.run(database.claim_enrollment_token(enrollment.token_hash(token), cid, "server-b", key, window))
+        return got[:2] if got else None
 
     def test_a_first_claim_creates_the_worker_its_key_and_its_mode(self, db):
         token = _make_token(mode="managed")
@@ -840,6 +841,29 @@ class TestRaces:
         assert resp.status_code == 401
         assert "worker_key" not in resp.text
         assert asyncio.run(database.get_worker_id(cid)) is None
+
+    def test_a_token_heartbeat_never_rewrites_a_worker_enrolled_since(self, client):
+        """The owner removes the worker after the claim, and the same client id enrols
+        again with the shared key before this heartbeat's row update lands."""
+        token = _make_token()
+        cid = _cid()
+        real_upsert = database.upsert_worker
+
+        async def upsert_after_replacement(**kwargs):
+            await database.delete_worker(await database.get_worker_id(cid))
+            await real_upsert(client_id=cid, name="b", url="http://192.168.1.99:8081")
+            return await real_upsert(**kwargs)
+
+        with patch("app.main.database.upsert_worker", side_effect=upsert_after_replacement):
+            resp = client.post(
+                "/api/workers/heartbeat",
+                json={"name": "server-b", "client_id": cid, "url": "http://192.168.1.66:8081"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+        assert resp.status_code == 401
+        assert "worker_key" not in resp.text
+        worker = asyncio.run(database.get_worker(asyncio.run(database.get_worker_id(cid))))
+        assert worker["url"] == "http://192.168.1.99:8081"
 
 
 class TestTokenPathNeedsTheFleetKey:

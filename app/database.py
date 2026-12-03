@@ -3881,21 +3881,23 @@ async def upsert_worker(
     apps: str = "[]",
     system_info: str = "{}",
     *,
-    create: bool = True,
+    only_row: int | None = None,
 ) -> int | None:
     """Register or update a worker by client_id. Returns the worker ID.
 
-    With ``create=False`` only an existing row is updated, and None means there
-    was none: a token's claim creates the row, and a removal after the claim
-    must not bring it back without its key.
+    With ``only_row`` nothing is created, and only that row is updated: None
+    means it is gone. A token's claim creates the row, so a removal after the
+    claim must not bring it back without its key, and a worker enrolled under
+    the same client id since must not take this heartbeat's address. Row ids
+    are AUTOINCREMENT, so an id is never reused for a later row.
     """
     db = await _get_db()
     try:
         values = (
             "VALUES (?, ?, ?, ?, ?, ?, 'online', datetime('now'))"
-            if create
+            if only_row is None
             else "SELECT ?, ?, ?, ?, ?, ?, 'online', datetime('now') WHERE EXISTS "
-            "(SELECT 1 FROM workers WHERE client_id = ?1)"
+            "(SELECT 1 FROM workers WHERE client_id = ?1 AND id = ?7)"
         )
         cursor = await db.execute(
             """
@@ -3935,10 +3937,13 @@ async def upsert_worker(
                 status = 'online',
                 last_heartbeat = datetime('now')
             """,
-            (client_id, name, url, containers, apps, system_info),
+            (client_id, name, url, containers, apps, system_info) + (() if only_row is None else (only_row,)),
         )
         await db.commit()
-        cursor = await db.execute("SELECT id FROM workers WHERE client_id = ?", (client_id,))
+        if only_row is not None:
+            cursor = await db.execute("SELECT id FROM workers WHERE id = ? AND client_id = ?", (only_row, client_id))
+        else:
+            cursor = await db.execute("SELECT id FROM workers WHERE client_id = ?", (client_id,))
         row = await cursor.fetchone()
         return row["id"] if row else None
     finally:
@@ -4218,8 +4223,8 @@ async def worker_enrolled_by_token(client_id: str) -> bool:
 
 async def claim_enrollment_token(
     token_hash: str, client_id: str, name: str, new_key: str, window_seconds: int
-) -> tuple[str, bool] | None:
-    """Enrol ``client_id`` with a token. Returns (key to deliver, first claim) or None.
+) -> tuple[str, bool, int] | None:
+    """Enrol ``client_id`` with a token. Returns (key to deliver, first claim, worker row id) or None.
 
     A first claim needs a token that is unused, unrevoked and unexpired, and a
     client id with no worker row. In one transaction it binds the token to the
@@ -4246,7 +4251,7 @@ async def claim_enrollment_token(
                 await db.rollback()
                 return None
             cursor = await db.execute(
-                "SELECT api_key_enc, key_confirmed, "
+                "SELECT id, api_key_enc, key_confirmed, "
                 "key_issued_at > datetime('now', ?) AS in_window FROM workers WHERE client_id = ?",
                 (f"-{int(window_seconds)} seconds", client_id),
             )
@@ -4258,15 +4263,16 @@ async def claim_enrollment_token(
                 if worker["key_confirmed"] or not worker["in_window"]:
                     return None
                 key = decrypt_value(worker["api_key_enc"])
-                return (key, False) if key else None
+                return (key, False, worker["id"]) if key else None
             if not token["live"] or worker is not None:
                 await db.rollback()
                 return None
-            await db.execute(
+            cursor = await db.execute(
                 "INSERT INTO workers (client_id, name, api_key_enc, key_confirmed, key_issued_at, "
                 "status, last_heartbeat) VALUES (?, ?, ?, 0, datetime('now'), 'online', datetime('now'))",
                 (client_id, name, encrypt_value(new_key)),
             )
+            worker_id = cursor.lastrowid
             await db.execute(
                 "UPDATE enrollment_tokens SET used_at = datetime('now'), client_id = ? WHERE id = ?",
                 (client_id, token["id"]),
@@ -4276,7 +4282,7 @@ async def claim_enrollment_token(
                 (f"worker_{client_id}_upgrade_mode", token["upgrade_mode"]),
             )
             await db.commit()
-            return new_key, True
+            return new_key, True, worker_id
         except BaseException:
             await db.rollback()
             raise
