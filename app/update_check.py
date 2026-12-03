@@ -128,7 +128,9 @@ def _parse_tag(payload: Any) -> str | None:
     # The whole tag must have the release shape, not only a readable
     # MAJOR.MINOR: "v1.36.²" told a 1.35 install it was behind, "v1.35.1.1"
     # offered it a patch, and "v0.03.0" flagged a phone on 0.3.0 as skewed.
-    return tag if _RELEASE_TAG.fullmatch(tag) else None
+    # And the comparators must be able to read it: they refuse a part past
+    # nine digits, so such a tag would be cached yet compare as nothing.
+    return tag if _RELEASE_TAG.fullmatch(tag) and version.release_tuple(tag) is not None else None
 
 
 async def refresh(*, force: bool = False) -> str | None:
