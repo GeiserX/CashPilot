@@ -5,12 +5,12 @@ status: active
 priority: 3
 website: https://bytebenefit.io
 description: >
-  Bytebenefit is a bandwidth-sharing service that pays through PayPal and Stripe.
+  Bytebenefit is a bandwidth-sharing service that pays through PayPal and cryptocurrency.
   No official Docker image; the Windows desktop app and Android app are the
   clients. The service lives at bytebenefit.io -- the old bytebenefit.com domain
   was dropped and is parked on a marketplace, which is why it was once marked
   dead here.
-short_description: Bandwidth sharing - PayPal/Stripe payouts, desktop/Android app
+short_description: Bandwidth sharing - PayPal/crypto payouts, desktop/Android app
 
 referral:
   signup_url: "https://bytebenefit.io/invited?ref=Brl4z3"
@@ -35,8 +35,8 @@ requirements:
   min_storage: ""
 
 payment:
-  methods: [paypal]
-  minimum_payout: "$5"
+  methods: [paypal, crypto]
+  minimum_payout: "$3"
   currency: USD
   frequency: "On request"
 
@@ -50,7 +50,7 @@ earnings:
 cashout:
   method: redirect
   dashboard_url: "https://dashboard.bytebenefit.io"
-  min_amount: 5.0
+  min_amount: 3.0
   currency: USD
 
 platforms: [windows, android]
@@ -82,8 +82,8 @@ rating:
     payout_record: Trustpilot has four reviews. Two say the PayPal and Stripe payout pages return a 404
       and the money never arrived, and one says it was paid. Two matching reports is under our threshold
       for a pattern, so we could not grade it either way.
-    payout_terms: The catalog records a $5 minimum paid by PayPal, but two reviewers say the PayPal and
-      Stripe payout pages return a 404, so we cannot say the route works.
+    payout_terms: The provider currently advertises PayPal and crypto withdrawals from $3.
+      Actual options and thresholds are shown in the account dashboard.
     account_safety: No reports either way.
     terms_fit: Own app only, CashPilot cannot deploy or update it
     traffic_transparency: Serves Infatica's clients, who are not named

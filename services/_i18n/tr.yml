@@ -218,8 +218,8 @@ blockcast.short_description:
   text: "Yalnızca giden trafikli DePIN beacon düğümü (yalnızca puan, kendin yönetirsin; RELAY yok)"
   source: "279a5545f4bc"
 bytebenefit.description:
-  text: "Bytebenefit, PayPal ve Stripe üzerinden ödeme yapan bir bant genişliği paylaşım hizmetidir. Resmi bir Docker imajı yoktur; istemciler Windows masaüstü uygulaması ve Android uygulamasıdır. Hizmet bytebenefit.io adresindedir -- eski bytebenefit.com alan adı bırakıldı ve bir alan adı pazarında park edildi; bu yüzden burada bir zamanlar ölü olarak işaretlenmişti.\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit, PayPal ve kripto para üzerinden ödeme yapan bir bant genişliği paylaşım hizmetidir. Resmi bir Docker imajı yoktur; istemciler Windows masaüstü uygulaması ve Android uygulamasıdır. Hizmet bytebenefit.io adresindedir -- eski bytebenefit.com alan adı bırakıldı ve bir alan adı pazarında park edildi; bu yüzden burada bir zamanlar ölü olarak işaretlenmişti.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Docker imajı yoktur. Yalnızca Windows masaüstü ve Android uygulamaları."
   source: "981d492a84fb"
@@ -245,8 +245,8 @@ bytebenefit.referral.bonus.referrer:
   text: "Referans trafiği kazancının %20'si"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Bant genişliği paylaşımı - PayPal/Stripe ödemeleri, masaüstü/Android uygulaması"
-  source: "db7c950262ba"
+  text: "Bant genişliği paylaşımı - PayPal/kripto para ödemeleri, masaüstü/Android uygulaması"
+  source: "dac3dc1a1dfa"
 bytelixir.cashout.notes:
   text: "Yalnızca kripto. Minimum tutar coin'e bağlıdır: USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250. Adresi her talepte yazarsınız. Talepler mesai saatlerinde, 24 saat içinde işlenir."
   source: "41145f17bdd1"

@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: e05cd9ae5031
 ---
 # Primi passi { #getting-started }
 
@@ -253,9 +253,9 @@ e nient'altro. Non può elencare le immagini dell'host né eliminarne una. Un wo
 potesse farlo vedrebbe ed eliminerebbe anche le immagini di ogni altro programma sull'host.
 Vedi [cosa rifiuta il proxy](security-defaults.md#docker-socket-proxy).
 
-**Passaggio 1: rimuovi le immagini orfane.** Un'immagine orfana non ha tag e nessun
-container la usa, né in esecuzione né fermo. Un aggiornamento su un tag mobile come
-`X.Y` (una serie come quella che fissano i file compose), `latest` o un digest lascia indietro esattamente queste:
+**Passaggio 1: rimuovi le immagini orfane.** Un’immagine orfana non ha tag e nessun
+container, in esecuzione o arrestato, la usa. Aggiornare un tag mobile come `X.Y` o
+`latest` può lasciare immagini orfane.
 
 ```bash
 docker image prune
@@ -267,8 +267,9 @@ la versione esatta prima di aggiornare (la mostra il fondo della barra laterale)
 puoi scaricare di nuovo `drumsergio/cashpilot:<X.Y.Z>`. Oppure fissa il file compose a
 un tag esatto `X.Y.Z`; allora la vecchia immagine tiene il suo tag e vale il passaggio 2.
 
-Docker chiede conferma prima di eliminare. In una voce cron, aggiungi `--force` per saltare la
-domanda. Non cambia nient'altro:
+Il comando rimuove le immagini orfane nell’intero host Docker, comprese quelle di altri
+carichi di lavoro. Esaminale con `docker image ls --filter dangling=true` prima di
+pianificare la pulizia. In cron, `--force` salta la conferma.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -291,9 +292,9 @@ fissate:
 | `drumsergio/cashpilot-earnapp` | La voce del catalogo di EarnApp |
 | `drumsergio/cashpilot-anyone` | La voce del catalogo di Anyone Protocol |
 
-Lo stesso vale per l'immagine di un servizio che hai rimosso: il suo tag resta finché non
-la rimuovi. Un'immagine del catalogo fissata per digest, come MystNodes o ProxyBase,
-perde il suo tag quando una più recente la sostituisce, quindi la copre già il passaggio 1.
+Un’immagine precedente fissata per digest può diventare orfana nell’archivio classico.
+L’archivio containerd può mantenere il vecchio riferimento. Cercalo con `docker image ls --digests`, verifica che nessun container lo usi e rimuovi quel riferimento con
+`docker image rm repo@sha256:<old-digest>`.
 
 Per prima cosa elenca i tag che nessun container usa. Questo esempio è per l'immagine del worker.
 Per un altro repository della tabella, cambia `repo`:
@@ -304,17 +305,17 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
+Riesegui il comando `used=` subito prima di rimuovere ogni tag. Ometti `-f` e conserva
+l’immagine se Docker segnala un conflitto. Docker può rimuovere un tag anche se un
+container usa l’immagine, purché rimanga un altro riferimento. Conserva il tag attuale
+e quello precedente per tornare indietro.
+
 Poi rimuovi ogni vecchio tag per nome, uno alla volta:
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+docker image rm "$repo:$old_tag"
 ```
-
-Non aggiungere `-f`. Senza, Docker rifiuta di rimuovere un'immagine che un
-container usa ancora, in esecuzione o fermo, e stampa
-`conflict: unable to delete`. Quando lo vedi, tieni l'immagine. Tieni il tag
-che usi e il tag che usavi prima, così puoi ancora tornare indietro di una versione.
-Rimuovi solo i tag più vecchi di questi due.
 
 La colonna **Host disk** (Disco dell'host) della dashboard mostra lo spazio libero sul filesystem che
 contiene la `/data` del worker. Le immagini di solito stanno sullo stesso filesystem, sotto

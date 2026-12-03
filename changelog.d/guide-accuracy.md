@@ -1,0 +1,2 @@
+- Clarify payout warning dates, Docker image cleanup, and the steps to enroll CashPilot Desktop.
+- Update ByteBenefit’s payout methods and minimum to match its published terms.

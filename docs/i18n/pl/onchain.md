@@ -1,5 +1,5 @@
 ---
-source_hash: 41541ead8b16
+source_hash: b0d5b699815b
 ---
 # Salda wypłat on-chain { #on-chain-payout-balances }
 
@@ -71,7 +71,7 @@ gdy spełnione są wszystkie cztery poniższe warunki:
   minimum z katalogu, choć nic nie jest należne.
 - Na adres wypłat nigdy nic nie dotarło, a eksplorator wylistował całą
   jego historię.
-- Przez co najmniej 7 pełnych dni, aż do najnowszego odczytu, najniższe saldo,
+- Przez co najmniej 7 dni kalendarzowych (UTC), aż do najnowszego odczytu, najniższe saldo,
   jakie CashPilot odczytał każdego dnia, było powyżej tego minimum. To 8 dziennych odczytów
   z rzędu: pierwszy rozpoczyna liczenie. Dzień dokładnie na poziomie minimum się nie
   liczy. Najnowszy odczyt musi pochodzić z dzisiaj lub z wczoraj.

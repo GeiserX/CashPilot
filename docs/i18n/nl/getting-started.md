@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: e05cd9ae5031
 ---
 # Aan de slag { #getting-started }
 
@@ -253,9 +253,9 @@ en niets anders. Hij kan de images van de host niet opsommen en er geen verwijde
 dat wel kon, zou ook de images van elk ander programma op de host zien en verwijderen.
 Zie [wat de proxy weigert](security-defaults.md#docker-socket-proxy).
 
-**Stap 1: verwijder zwevende images.** Een zwevende (dangling) image heeft geen tag en geen
-container gebruikt hem, draaiend of gestopt. Een update via een meebewegende tag zoals
-`X.Y` (een reeks zoals die welke de compose-bestanden pinnen), `latest` of een digest laat precies deze achter:
+**Stap 1: verwijder zwevende images.** Een zwevende image heeft geen tag en wordt door
+geen enkele draaiende of gestopte container gebruikt. Een update via een veranderlijke
+tag zoals `X.Y` of `latest` kan zulke images achterlaten.
 
 ```bash
 docker image prune
@@ -267,8 +267,9 @@ dan de exacte versie voordat je bijwerkt (onderaan de zijbalk staat hij), zodat
 je `drumsergio/cashpilot:<X.Y.Z>` opnieuw kunt ophalen. Of pin het compose-bestand op
 een exacte tag `X.Y.Z`; dan houdt de oude image zijn tag en geldt stap 2.
 
-Docker vraagt het voordat het verwijdert. Voeg in een cron-regel `--force` toe om de
-vraag over te slaan. Het verandert verder niets:
+De opdracht verwijdert zwevende images op de hele Docker-host, ook die van andere
+toepassingen. Bekijk ze eerst met `docker image ls --filter dangling=true`. In cron
+slaat `--force` de bevestiging over.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -291,9 +292,10 @@ gepind:
 | `drumsergio/cashpilot-earnapp` | De catalogusvermelding van EarnApp |
 | `drumsergio/cashpilot-anyone` | De catalogusvermelding van Anyone Protocol |
 
-Hetzelfde geldt voor de image van een dienst die je verwijderde: zijn tag blijft tot je
-hem verwijdert. Een catalogusimage die op digest is gepind, zoals MystNodes of ProxyBase,
-verliest zijn tag wanneer een nieuwere hem vervangt, dus stap 1 dekt die al.
+Een oude image die op een digest is vastgezet, kan zwevend worden in de klassieke
+imageopslag. De containerd-imageopslag kan de oude referentie bewaren. Zoek die met
+`docker image ls --digests`, controleer of geen container ze gebruikt en verwijder die
+specifieke referentie met `docker image rm repo@sha256:<old-digest>`.
 
 Toon eerst de tags die geen container gebruikt. Dit voorbeeld is voor de worker-image.
 Verander `repo` voor een andere repository uit de tabel:
@@ -304,17 +306,17 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
+Voer de opdracht `used=` opnieuw uit vlak voordat je een tag verwijdert. Laat `-f` weg
+en bewaar de image als Docker een conflict meldt. Docker kan een tag verwijderen
+terwijl een container de image gebruikt als er een andere referentie overblijft. Bewaar
+de huidige en vorige tag voor een rollback.
+
 Verwijder daarna elke oude tag op naam, één voor één:
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+docker image rm "$repo:$old_tag"
 ```
-
-Voeg `-f` niet toe. Zonder die optie weigert Docker een image te verwijderen die een
-container nog gebruikt, draaiend of gestopt, en toont het
-`conflict: unable to delete`. Zie je dat, houd de image dan. Houd de tag
-die je draait en de tag die je daarvoor draaide, zodat je nog één versie terug kunt.
-Verwijder alleen tags die ouder zijn dan die twee.
 
 De kolom **Host disk** (Hostschijf) van het dashboard toont de vrije ruimte op het bestandssysteem dat
 de `/data` van de worker bevat. Images staan meestal op hetzelfde bestandssysteem, onder

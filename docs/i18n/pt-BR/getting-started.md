@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: e05cd9ae5031
 ---
 # Primeiros passos { #getting-started }
 
@@ -254,8 +254,8 @@ conseguisse também veria e apagaria as imagens de todos os outros programas do 
 Veja [o que o proxy recusa](security-defaults.md#docker-socket-proxy).
 
 **Passo 1: remova as imagens dangling.** Uma imagem dangling não tem tag e nenhum
-contêiner a usa, esteja ele rodando ou parado. Uma atualização sobre uma tag móvel como
-`X.Y` (uma série como a que os arquivos compose fixam), `latest` ou um digest deixa exatamente essas para trás:
+contêiner a usa, esteja ele em execução ou parado. Atualizar uma tag móvel como `X.Y`
+ou `latest` pode deixar imagens assim.
 
 ```bash
 docker image prune
@@ -267,8 +267,9 @@ a versão exata antes de atualizar (o rodapé da barra lateral a mostra), para
 poder baixar `drumsergio/cashpilot:<X.Y.Z>` de novo. Ou fixe o arquivo compose em
 uma tag exata `X.Y.Z`; aí a imagem antiga mantém a tag e o passo 2 se aplica.
 
-O Docker pergunta antes de apagar. Em uma entrada do cron, adicione `--force` para pular a
-pergunta. Isso não muda mais nada:
+O comando remove imagens dangling em todo o host Docker, incluindo as de outras
+aplicações. Confira a lista com `docker image ls --filter dangling=true` antes de
+agendar a limpeza. No cron, `--force` pula a confirmação.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -291,9 +292,9 @@ fixadas:
 | `drumsergio/cashpilot-earnapp` | A entrada do EarnApp no catálogo |
 | `drumsergio/cashpilot-anyone` | A entrada do Anyone Protocol no catálogo |
 
-O mesmo vale para a imagem de um serviço que você removeu: a tag dela fica até você
-removê-la. Uma imagem do catálogo fixada por digest, como MystNodes ou ProxyBase,
-perde a tag quando uma mais nova a substitui, então o passo 1 já cobre esse caso.
+Uma imagem antiga fixada por digest pode ficar dangling no armazenamento clássico. O
+armazenamento do containerd pode manter a referência antiga. Localize-a com `docker image ls --digests`, verifique se nenhum contêiner a usa e remova essa referência com
+`docker image rm repo@sha256:<old-digest>`.
 
 Primeiro liste as tags que nenhum contêiner usa. Este exemplo é para a imagem do worker.
 Para outro repositório da tabela, mude `repo`:
@@ -304,17 +305,17 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
+Execute o comando `used=` novamente logo antes de remover cada tag. Deixe `-f` de fora
+e preserve a imagem se o Docker indicar um conflito. O Docker pode remover uma tag
+mesmo com um contêiner usando a imagem se restar outra referência. Guarde a tag atual e
+a anterior para voltar de versão.
+
 Depois remova cada tag antiga pelo nome, uma de cada vez:
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+docker image rm "$repo:$old_tag"
 ```
-
-Não adicione `-f`. Sem ele, o Docker se recusa a remover uma imagem que um
-contêiner ainda usa, rodando ou parado, e imprime
-`conflict: unable to delete`. Quando você vir isso, mantenha a imagem. Mantenha a tag
-que você roda e a tag que rodava antes dela, para ainda poder voltar uma versão.
-Remova apenas as tags mais antigas que essas duas.
 
 A coluna **Host disk** (Disco do host) do painel mostra o espaço livre no sistema de arquivos que
 contém o `/data` do worker. As imagens costumam ficar no mesmo sistema de arquivos, sob a

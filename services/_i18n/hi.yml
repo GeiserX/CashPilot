@@ -218,8 +218,8 @@ blockcast.short_description:
   text: "केवल आउटबाउंड DePIN बीकन नोड (केवल पॉइंट, खुद प्रबंधित; RELAY नहीं)"
   source: "279a5545f4bc"
 bytebenefit.description:
-  text: "Bytebenefit एक बैंडविड्थ शेयरिंग सेवा है जो PayPal और Stripe से भुगतान करती है। कोई आधिकारिक Docker इमेज नहीं है; Windows डेस्कटॉप ऐप और Android ऐप ही क्लाइंट हैं। यह सेवा bytebenefit.io पर है -- पुराना bytebenefit.com डोमेन छोड़ दिया गया था और एक मार्केटप्लेस पर पार्क है, इसी वजह से इसे कभी यहाँ बंद के रूप में चिह्नित किया गया था।\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit एक बैंडविड्थ शेयरिंग सेवा है जो PayPal और क्रिप्टोकरेंसी से भुगतान करती है। कोई आधिकारिक Docker इमेज नहीं है; Windows डेस्कटॉप ऐप और Android ऐप ही क्लाइंट हैं। यह सेवा bytebenefit.io पर है -- पुराना bytebenefit.com डोमेन छोड़ दिया गया था और एक मार्केटप्लेस पर पार्क है, इसी वजह से इसे कभी यहाँ बंद के रूप में चिह्नित किया गया था।\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "कोई Docker इमेज उपलब्ध नहीं। सिर्फ़ Windows डेस्कटॉप और Android ऐप।"
   source: "981d492a84fb"
@@ -245,8 +245,8 @@ bytebenefit.referral.bonus.referrer:
   text: "रेफ़रल ट्रैफ़िक की कमाई का 20%"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "बैंडविड्थ शेयरिंग - PayPal/Stripe भुगतान, डेस्कटॉप/Android ऐप"
-  source: "db7c950262ba"
+  text: "बैंडविड्थ शेयरिंग - PayPal/क्रिप्टोकरेंसी भुगतान, डेस्कटॉप/Android ऐप"
+  source: "dac3dc1a1dfa"
 bytelixir.cashout.notes:
   text: "सिर्फ़ क्रिप्टो। न्यूनतम राशि कॉइन पर निर्भर करती है: USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250। हर अनुरोध में आप पता टाइप करते हैं। अनुरोध कामकाजी घंटों में, 24 घंटे के भीतर निपटाए जाते हैं।"
   source: "41145f17bdd1"

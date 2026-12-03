@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: e05cd9ae5031
 ---
 # Erste Schritte { #getting-started }
 
@@ -253,9 +253,9 @@ sonst nichts. Er kann die Images des Hosts weder auflisten noch eines löschen. 
 könnte, würde auch die Images jedes anderen Programms auf dem Host sehen und löschen.
 Siehe [was der Proxy ablehnt](security-defaults.md#docker-socket-proxy).
 
-**Schritt 1: Dangling Images entfernen.** Ein Dangling Image hat kein Tag, und kein
-Container verwendet es, weder laufend noch gestoppt. Ein Update über ein bewegliches Tag wie
-`X.Y` (eine Reihe wie die, die die Compose-Dateien festlegen), `latest` oder einen Digest hinterlässt genau diese:
+**Schritt 1: Dangling Images entfernen.** Ein Dangling Image hat kein Tag und wird von
+keinem laufenden oder gestoppten Container verwendet. Ein Update über ein bewegliches
+Tag wie `X.Y` oder `latest` kann solche Images hinterlassen.
 
 ```bash
 docker image prune
@@ -267,8 +267,9 @@ vor dem Update die genaue Version (unten in der Seitenleiste steht sie), damit
 du `drumsergio/cashpilot:<X.Y.Z>` erneut laden kannst. Oder lege die Compose-Datei auf
 ein genaues Tag `X.Y.Z` fest; dann behält das alte Image sein Tag, und Schritt 2 gilt.
 
-Docker fragt nach, bevor es löscht. In einem Cron-Eintrag fügst du `--force` hinzu, um die
-Frage zu überspringen. Sonst ändert es nichts:
+Der Befehl entfernt Dangling Images auf dem gesamten Docker-Host, auch die anderer
+Anwendungen. Prüfe sie vorab mit `docker image ls --filter dangling=true`. Im
+Cron-Eintrag überspringt `--force` die Rückfrage.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -291,9 +292,10 @@ festgelegt:
 | `drumsergio/cashpilot-earnapp` | Der Katalogeintrag von EarnApp |
 | `drumsergio/cashpilot-anyone` | Der Katalogeintrag von Anyone Protocol |
 
-Dasselbe gilt für das Image eines Dienstes, den du entfernt hast: Sein Tag bleibt, bis du
-es entfernst. Ein Katalog-Image, das per Digest festgelegt ist, etwa bei MystNodes oder ProxyBase,
-verliert sein Tag, wenn ein neueres es ersetzt, daher deckt Schritt 1 es bereits ab.
+Ein per Digest gepinntes Image kann im klassischen Image-Speicher zu einem Dangling
+Image werden. Der containerd-Image-Speicher kann die alte Referenz behalten. Zeige sie
+mit `docker image ls --digests` an. Wenn kein Container sie verwendet, entferne sie
+gezielt mit `docker image rm repo@sha256:<old-digest>`.
 
 Liste zuerst die Tags auf, die kein Container verwendet. Dieses Beispiel gilt für das Worker-Image.
 Für ein anderes Repository aus der Tabelle änderst du `repo`:
@@ -304,17 +306,17 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
+Führe `used=` unmittelbar vor dem Entfernen jedes Tags erneut aus. Lass `-f` weg und
+behalte das Image bei einem Konflikt. Docker kann ein Tag entfernen, während ein
+Container das Image verwendet, wenn eine andere Referenz bestehen bleibt. Behalte für
+die Rückkehr das aktuelle und das vorherige Tag.
+
 Entferne dann jedes alte Tag einzeln anhand seines Namens:
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+docker image rm "$repo:$old_tag"
 ```
-
-Füge kein `-f` hinzu. Ohne diese Option weigert sich Docker, ein Image zu entfernen, das ein
-Container noch verwendet, laufend oder gestoppt, und gibt
-`conflict: unable to delete` aus. Wenn du das siehst, behalte das Image. Behalte das Tag,
-das du verwendest, und das Tag davor, damit du immer noch eine Version zurückgehen kannst.
-Entferne nur Tags, die älter als diese beiden sind.
 
 Die Spalte **Host disk** (Host-Speicher) im Dashboard zeigt den freien Platz auf dem Dateisystem, das
 das `/data` des Workers enthält. Images liegen meist auf demselben Dateisystem, unter

@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: e05cd9ae5031
 ---
 # Pagsisimula { #getting-started }
 
@@ -253,9 +253,9 @@ at wala nang iba. Hindi nito kayang ilista ang mga image ng host o magbura ng is
 kayang gawin iyon ay makikita at mabubura rin ang mga image ng bawat iba pang program sa host.
 Tingnan ang [ano ang tinatanggihan ng proxy](security-defaults.md#docker-socket-proxy).
 
-**Hakbang 1: alisin ang mga dangling image.** Ang dangling image ay walang tag at walang
-container na gumagamit nito, tumatakbo man o nakahinto. Ang update sa isang gumagalaw na tag gaya ng
-`X.Y` (isang serye gaya ng pini-pin ng mga compose file), `latest` o isang digest ay nag-iiwan ng mismong mga ito:
+**Hakbang 1: alisin ang mga dangling image.** Ang dangling image ay walang tag at hindi
+ginagamit ng anumang container, tumatakbo man o nakahinto. Maaaring maiwan ito matapos
+mag-update sa tag na gumagalaw gaya ng `X.Y` o `latest`.
 
 ```bash
 docker image prune
@@ -267,8 +267,9 @@ ang eksaktong bersyon bago ka mag-update (ipinapakita ito sa ibaba ng sidebar), 
 makuha mo ulit ang `drumsergio/cashpilot:<X.Y.Z>`. O i-pin ang compose file sa
 eksaktong tag na `X.Y.Z`; sa ganoon, nananatili ang tag ng lumang image at hakbang 2 ang angkop.
 
-Nagtatanong ang Docker bago ito magbura. Sa isang cron entry, idagdag ang `--force` para laktawan ang
-tanong. Wala itong ibang binabago:
+Inaalis nito ang mga dangling image sa buong Docker host, kabilang ang sa ibang
+workload. Suriin muna ang mga ito gamit ang `docker image ls --filter dangling=true`.
+Nilalaktawan ng `--force` ang kumpirmasyon sa cron.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -291,9 +292,10 @@ na ito:
 | `drumsergio/cashpilot-earnapp` | Ang entry ng EarnApp sa katalogo |
 | `drumsergio/cashpilot-anyone` | Ang entry ng Anyone Protocol sa katalogo |
 
-Ganoon din ang image ng serbisyong inalis mo: nananatili ang tag nito hanggang sa
-alisin mo ito. Ang image sa katalogo na naka-pin ayon sa digest, gaya ng MystNodes o ProxyBase,
-ay nawawalan ng tag kapag pinalitan ito ng mas bago, kaya sakop na ito ng hakbang 1.
+Maaaring maging dangling ang lumang image na naka-pin sa digest sa classic image store.
+Maaaring panatilihin ng containerd image store ang lumang reference. Hanapin ito gamit
+ang `docker image ls --digests`, tiyaking walang container na gumagamit nito, at alisin
+ang mismong reference gamit ang `docker image rm repo@sha256:<old-digest>`.
 
 Ilista muna ang mga tag na hindi ginagamit ng kahit anong container. Para sa image ng worker ang halimbawang ito.
 Para sa ibang repository mula sa talahanayan, palitan ang `repo`:
@@ -304,17 +306,17 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
+Patakbuhin ulit ang `used=` command bago alisin ang bawat tag. Huwag lagyan ng `-f` at
+panatilihin ang image kapag nag-ulat ang Docker ng conflict. Maaaring maalis ang tag
+habang ginagamit ang image kung may isa pang reference. Panatilihin ang kasalukuyan at
+dating tag para makabalik.
+
 Pagkatapos, alisin ang bawat lumang tag ayon sa pangalan, isa-isa:
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+docker image rm "$repo:$old_tag"
 ```
-
-Huwag idagdag ang `-f`. Kung wala ito, tumatanggi ang Docker na alisin ang image na
-ginagamit pa ng isang container, tumatakbo man o nakahinto, at ipinapakita nito ang
-`conflict: unable to delete`. Kapag nakita mo iyon, panatilihin ang image. Panatilihin ang tag
-na pinapatakbo mo at ang tag na pinatakbo mo bago nito, para makabalik ka pa rin ng isang bersyon.
-Ang mga tag lang na mas luma kaysa sa dalawang iyon ang alisin.
 
 Ipinapakita ng column na **Host disk** (Disk ng host) sa dashboard ang bakanteng espasyo sa filesystem na
 naglalaman ng `/data` ng worker. Kadalasang nasa parehong filesystem ang mga image, sa ilalim ng

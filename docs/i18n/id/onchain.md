@@ -1,5 +1,5 @@
 ---
-source_hash: 41541ead8b16
+source_hash: b0d5b699815b
 ---
 # Saldo pembayaran on-chain { #on-chain-payout-balances }
 
@@ -71,7 +71,7 @@ keempat hal berikut benar:
   minimum katalog sementara tidak ada yang jatuh tempo.
 - Belum pernah ada yang masuk ke alamat pembayaran, dan explorer mencantumkan
   seluruh riwayatnya.
-- Selama setidaknya 7 hari penuh, hingga pembacaan terbaru, saldo terendah yang
+- Selama setidaknya 7 hari kalender (UTC), hingga pembacaan terbaru, saldo terendah yang
   dibaca CashPilot setiap hari berada di atas minimum itu. Itu berarti 8 pembacaan harian
   berturut-turut: pembacaan pertama memulai hitungan. Hari yang tepat berada di minimum tidak
   dihitung. Pembacaan terbaru harus berasal dari hari ini atau kemarin.

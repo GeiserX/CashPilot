@@ -1,5 +1,5 @@
 ---
-source_hash: 41541ead8b16
+source_hash: b0d5b699815b
 ---
 # Saldos de pagamento on-chain { #on-chain-payout-balances }
 
@@ -71,7 +71,7 @@ estas quatro condições são verdadeiras:
   mínimo do catálogo sem que nada seja devido.
 - Nada jamais chegou ao endereço de pagamento, e o explorador listou todo o
   histórico dele.
-- Por pelo menos 7 dias completos, até a leitura mais recente, o menor saldo que
+- Por pelo menos 7 dias corridos no calendário UTC, até a leitura mais recente, o menor saldo que
   o CashPilot leu em cada dia ficou acima desse mínimo. São 8 leituras diárias
   seguidas: a primeira inicia a contagem. Um dia exatamente no mínimo não
   conta. A leitura mais recente precisa ser de hoje ou de ontem.

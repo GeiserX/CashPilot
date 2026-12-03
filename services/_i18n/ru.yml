@@ -218,8 +218,8 @@ blockcast.short_description:
   text: "DePIN-узел beacon только с исходящим трафиком (только баллы, самостоятельное управление; без RELAY)"
   source: "279a5545f4bc"
 bytebenefit.description:
-  text: "Bytebenefit — сервис обмена трафиком с выплатами через PayPal и Stripe. Официального Docker-образа нет; клиентами служат десктопное приложение для Windows и приложение для Android. Сервис работает на bytebenefit.io — старый домен bytebenefit.com заброшен и выставлен на продажу на торговой площадке, поэтому когда-то он был отмечен здесь как неработающий.\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit — сервис обмена трафиком с выплатами через PayPal и криптовалюты. Официального Docker-образа нет; клиентами служат десктопное приложение для Windows и приложение для Android. Сервис работает на bytebenefit.io — старый домен bytebenefit.com заброшен и выставлен на продажу на торговой площадке, поэтому когда-то он был отмечен здесь как неработающий.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Docker-образа нет. Только десктопное приложение для Windows и приложение для Android."
   source: "981d492a84fb"
@@ -245,8 +245,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% заработка с трафика рефералов"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Обмен трафиком — выплаты через PayPal/Stripe, приложение для ПК/Android"
-  source: "db7c950262ba"
+  text: "Обмен трафиком — выплаты через PayPal/криптовалюты, приложение для ПК/Android"
+  source: "dac3dc1a1dfa"
 bytelixir.cashout.notes:
   text: "Только криптовалюта. Минимум зависит от монеты: USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250. Адрес вы вводите в каждом запросе. Запросы обрабатываются в рабочее время, в течение 24 часов."
   source: "41145f17bdd1"

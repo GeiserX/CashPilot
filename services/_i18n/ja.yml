@@ -218,8 +218,8 @@ blockcast.short_description:
   text: "送信のみの DePIN ビーコンノード（ポイントのみ、自己管理、RELAY なし）"
   source: "279a5545f4bc"
 bytebenefit.description:
-  text: "Bytebenefit は、PayPal と Stripe で支払う帯域共有サービスです。公式の Docker イメージはなく、クライアントは Windows のデスクトップアプリと Android アプリです。サービスは bytebenefit.io で運営されています。旧ドメインの bytebenefit.com は手放され、マーケットプレイスでパーキングされています。そのため、以前ここでは終了扱いになっていました。\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit は、PayPal と 暗号資産 で支払う帯域共有サービスです。公式の Docker イメージはなく、クライアントは Windows のデスクトップアプリと Android アプリです。サービスは bytebenefit.io で運営されています。旧ドメインの bytebenefit.com は手放され、マーケットプレイスでパーキングされています。そのため、以前ここでは終了扱いになっていました。\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Docker イメージはありません。Windows のデスクトップアプリと Android アプリのみです。"
   source: "981d492a84fb"
@@ -245,8 +245,8 @@ bytebenefit.referral.bonus.referrer:
   text: "紹介した人のトラフィック収益の 20%"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "帯域共有 - PayPal/Stripe で支払い、デスクトップ/Android アプリ"
-  source: "db7c950262ba"
+  text: "帯域共有 - PayPal/暗号資産 で支払い、デスクトップ/Android アプリ"
+  source: "dac3dc1a1dfa"
 bytelixir.cashout.notes:
   text: "暗号資産のみです。最低額はコインによって異なります: USDT $5、USDC $5、TON $8、LTC $10、ETH $40、BTC $250。申請のたびにアドレスを入力します。申請は営業時間内に、24 時間以内に処理されます。"
   source: "41145f17bdd1"

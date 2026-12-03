@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: e05cd9ae5031
 ---
 # Bắt đầu { #getting-started }
 
@@ -253,9 +253,9 @@ ngoài ra không gì khác. Nó không thể liệt kê image của máy chủ h
 làm được điều đó cũng sẽ thấy và xóa được image của mọi chương trình khác trên máy chủ.
 Xem [những gì proxy từ chối](security-defaults.md#docker-socket-proxy).
 
-**Bước 1: xóa các image lơ lửng (dangling).** Một image lơ lửng không có tag và không
-container nào dùng nó, dù đang chạy hay đã dừng. Một lần cập nhật qua tag di động như
-`X.Y` (một dòng phiên bản như dòng mà các file compose ghim), `latest` hoặc một digest để lại chính những image này:
+**Bước 1: xóa các image lơ lửng (dangling).** Image lơ lửng không có tag và không được
+container nào sử dụng, dù đang chạy hay đã dừng. Khi cập nhật qua một tag thay đổi như
+`X.Y` hoặc `latest`, các image này có thể còn lại.
 
 ```bash
 docker image prune
@@ -267,8 +267,9 @@ lại phiên bản chính xác trước khi cập nhật (chân thanh bên hiể
 bạn có thể kéo lại `drumsergio/cashpilot:<X.Y.Z>`. Hoặc ghim file compose vào
 một tag `X.Y.Z` chính xác; khi đó image cũ giữ tag của nó và áp dụng bước 2.
 
-Docker sẽ hỏi trước khi xóa. Trong một mục cron, hãy thêm `--force` để bỏ qua
-câu hỏi. Nó không thay đổi gì khác:
+Lệnh này xóa các image lơ lửng trên toàn bộ máy chủ Docker, kể cả image của ứng dụng
+khác. Hãy xem danh sách bằng `docker image ls --filter dangling=true` trước khi lên
+lịch dọn dẹp. Trong cron, `--force` bỏ qua bước xác nhận.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -291,9 +292,9 @@ sau khi bạn chuyển sang phiên bản mới hơn, nên `prune` bỏ qua nó. 
 | `drumsergio/cashpilot-earnapp` | Mục EarnApp trong danh mục |
 | `drumsergio/cashpilot-anyone` | Mục Anyone Protocol trong danh mục |
 
-Điều tương tự áp dụng cho image của một dịch vụ bạn đã gỡ: tag của nó còn đó cho đến khi bạn
-xóa nó. Một image trong danh mục được ghim theo digest, như MystNodes hoặc ProxyBase,
-mất tag khi một image mới hơn thay thế nó, nên bước 1 đã bao gồm nó.
+Image cũ được ghim theo digest có thể trở thành image lơ lửng trong kho image cổ điển.
+Kho image containerd có thể giữ lại tham chiếu cũ. Tìm tham chiếu bằng `docker image ls --digests`, kiểm tra rằng không có container nào dùng nó, rồi xóa đúng tham chiếu đó
+bằng `docker image rm repo@sha256:<old-digest>`.
 
 Trước tiên hãy liệt kê các tag mà không container nào dùng. Ví dụ này dành cho image worker.
 Với một kho khác trong bảng, hãy đổi `repo`:
@@ -304,17 +305,16 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
+Chạy lại lệnh `used=` ngay trước khi xóa từng tag. Bỏ qua `-f` và giữ image nếu Docker
+báo xung đột. Docker có thể xóa tag trong khi container vẫn dùng image nếu còn tham
+chiếu khác. Giữ tag hiện tại và tag trước đó để có thể quay lại.
+
 Sau đó xóa từng tag cũ theo tên, mỗi lần một tag:
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+docker image rm "$repo:$old_tag"
 ```
-
-Đừng thêm `-f`. Không có nó, Docker từ chối xóa một image mà
-container vẫn đang dùng, dù đang chạy hay đã dừng, và in ra
-`conflict: unable to delete`. Khi thấy thông báo đó, hãy giữ image lại. Hãy giữ tag
-bạn đang chạy và tag bạn đã chạy trước đó, để bạn vẫn có thể lùi lại một phiên bản.
-Chỉ xóa các tag cũ hơn hai tag đó.
 
 Cột **Host disk** (Đĩa máy chủ) của bảng điều khiển hiển thị dung lượng trống trên hệ thống file
 chứa `/data` của worker. Image thường nằm trên cùng hệ thống file đó, dưới
