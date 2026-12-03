@@ -12,6 +12,8 @@ import asyncio
 import logging
 import os
 import sqlite3
+import threading
+from typing import Any
 from unittest.mock import patch
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
@@ -253,3 +255,236 @@ class TestTheAiosqliteInternalsTheGuardUses:
             assert (await cursor.fetchone())[0] == 7, f"{where}: Cursor(conn, sqlite3_cursor) no longer works"
 
         asyncio.run(run())
+
+
+@pytest.fixture
+def fresh_db(tmp_path):
+    """Like ``db_dir``, but the test makes the schema on its own loop.
+
+    ``db_dir`` runs ``init_db`` on a loop of its own, whose shared connection
+    can stay open beside the test's. Production has one shared connection, and
+    under load the second one made a few writes fail as locked.
+    """
+    with (
+        patch.object(database, "DB_DIR", tmp_path),
+        patch.object(database, "DB_PATH", tmp_path / "cashpilot.db"),
+    ):
+        yield tmp_path
+
+
+def _run_on_a_fresh_db(body: Any) -> None:
+    async def run() -> None:
+        await database.init_db()
+        await body()
+
+    asyncio.run(run())
+
+
+def _rows(n: int = 50) -> list[dict[str, Any]]:
+    return [
+        {"platform": f"p{i}", "balance": i, "currency": "USD", "date": "2026-01-01", "source": "box"} for i in range(n)
+    ]
+
+
+async def _hold_the_shared_connection(release: threading.Event) -> Any:
+    """Hold the shared connection's thread until ``release`` is set.
+
+    Everything queued on the connection meanwhile waits behind the hold, in
+    order. Returns the task to await once released.
+    """
+    shared = await database._get_db()
+    conn = object.__getattribute__(shared, "_conn")
+    held = threading.Event()
+
+    def hold() -> None:
+        held.set()
+        release.wait(10)
+
+    blocker = asyncio.ensure_future(conn._execute(hold))
+    for _ in range(500):
+        if held.is_set():
+            break
+        await asyncio.sleep(0.01)
+    assert held.is_set(), "the shared connection's thread never picked up the hold"
+    return blocker
+
+
+def _committed_earnings() -> int:
+    """Earnings rows another connection can see, that is, committed ones."""
+    other = _other_connection()
+    try:
+        return other.execute("SELECT COUNT(*) FROM earnings").fetchone()[0]
+    finally:
+        other.close()
+
+
+async def _until_committed(n: int, seconds: float = 5.0) -> int:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + seconds
+    seen = _committed_earnings()
+    while seen < n and loop.time() < deadline:
+        await asyncio.sleep(0.02)
+        seen = _committed_earnings()
+    return seen
+
+
+def _assert_no_lock_is_held() -> None:
+    other = _other_connection()
+    try:
+        other.execute("BEGIN IMMEDIATE")  # raises "database is locked" if a transaction kept the lock
+        other.execute("ROLLBACK")
+    finally:
+        other.close()
+
+
+async def _cancel_while_queued(importing: Any) -> None:
+    for _ in range(20):
+        await asyncio.sleep(0)
+    assert not importing.done(), "the import finished while the connection was held; the test proves nothing"
+    importing.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(importing, 5)
+
+
+class TestACancelledImportStillWritesEverything:
+    """The fleet port's drain and uvicorn's shutdown cancel requests. An
+    earnings import cancelled while its executemany() is queued on the shared
+    connection used to leave the rows uncommitted there, holding the write
+    lock until another task's commit saved them. Rolling back on cancel could
+    undo another task's write instead. The write now finishes as if the
+    request were still waiting."""
+
+    def test_a_cancelled_import_commits_all_its_rows_and_keeps_no_lock(self, fresh_db):
+        async def run() -> None:
+            release = threading.Event()
+            blocker = await _hold_the_shared_connection(release)
+            importing = asyncio.ensure_future(database.upsert_earnings_many(_rows()))
+            await _cancel_while_queued(importing)
+            release.set()
+            await asyncio.wait_for(blocker, 10)
+            assert await _until_committed(50) == 50, "the cancelled import's rows were not committed"
+            _assert_no_lock_is_held()
+
+        _run_on_a_fresh_db(run)
+
+    def test_a_cancelled_import_leaves_another_tasks_write_in_place(self, fresh_db):
+        """A rollback on cancel landed between another task's INSERT and its
+        COMMIT: that task returned success and its row was gone."""
+
+        async def run() -> None:
+            release = threading.Event()
+            blocker = await _hold_the_shared_connection(release)
+            importing = asyncio.ensure_future(database.upsert_earnings_many(_rows()))
+            writing = asyncio.ensure_future(database.set_config("other_task", "x"))
+            await _cancel_while_queued(importing)
+            assert not writing.done()
+            release.set()
+            await asyncio.wait_for(writing, 10)
+            await asyncio.wait_for(blocker, 10)
+            assert await _until_committed(50) == 50, "the cancelled import's rows were not committed"
+            assert await database.get_config("other_task") == "x", "the import undid another task's write"
+            _assert_no_lock_is_held()
+
+        _run_on_a_fresh_db(run)
+
+    def test_closing_the_shared_connection_waits_for_a_cancelled_import(self, fresh_db, caplog):
+        """The lifespan closes the shared connection after the fleet port's
+        drain. aiosqlite queues the close behind the import's statement but
+        before its commit, and a close drops uncommitted rows."""
+        failures: list[dict[str, Any]] = []
+
+        async def run() -> None:
+            asyncio.get_running_loop().set_exception_handler(lambda _loop, context: failures.append(context))
+            release = threading.Event()
+            blocker = await _hold_the_shared_connection(release)
+            importing = asyncio.ensure_future(database.upsert_earnings_many(_rows()))
+            await _cancel_while_queued(importing)
+            closing = asyncio.ensure_future(database.close_shared())
+            for _ in range(20):
+                await asyncio.sleep(0)
+            release.set()
+            await asyncio.wait_for(closing, 10)
+            await asyncio.wait_for(blocker, 10)
+            assert not database._earnings_writes, "close_shared returned with an import still writing"
+
+        with caplog.at_level(logging.WARNING, logger="app.database"):
+            _run_on_a_fresh_db(run)
+        assert _committed_earnings() == 50, "closing the connection dropped the cancelled import"
+        _assert_no_lock_is_held()
+        assert not failures, failures
+        assert not [r for r in caplog.records if "earnings import" in r.getMessage()]
+
+    def test_a_failed_cancelled_import_is_reported_and_rolled_back(self, fresh_db, caplog):
+        """Nobody awaits the write of a cancelled request, so its failure is logged."""
+
+        async def run() -> None:
+            release = threading.Event()
+            blocker = await _hold_the_shared_connection(release)
+            bad = [*_rows(3), {"platform": None, "balance": 1, "date": "2026-01-01", "source": "box"}]
+            importing = asyncio.ensure_future(database.upsert_earnings_many(bad))
+            await _cancel_while_queued(importing)
+            release.set()
+            await asyncio.wait_for(blocker, 10)
+            for _ in range(500):
+                if not database._earnings_writes:
+                    break
+                await asyncio.sleep(0.01)
+            assert not database._earnings_writes
+            await asyncio.sleep(0)  # the report runs right after
+
+        with caplog.at_level(logging.WARNING, logger="app.database"):
+            _run_on_a_fresh_db(run)
+        assert _committed_earnings() == 0, "a failed import was half applied"
+        _assert_no_lock_is_held()
+        assert any("earnings import" in r.getMessage() for r in caplog.records)
+
+
+class TestImportsDoNotLockOutTheSharedConnection:
+    def test_concurrent_imports_cause_no_locked_errors(self, fresh_db):
+        """An import that commits from another connection makes the shared
+        connection's open read snapshots stale, and its next write fails at
+        once with SQLITE_BUSY_SNAPSHOT. Measured on an own connection for the
+        import: 120 to 138 such failures in 8 s with 6 import loops.
+        """
+
+        async def run() -> None:
+            locked: list[str] = []
+            done: dict[str, int] = {"import": 0, "config": 0, "worker": 0}
+            loop = asyncio.get_running_loop()
+            stop_at = loop.time() + 3
+
+            async def repeat(kind: str, write: Any) -> None:
+                i = 0
+                while loop.time() < stop_at:
+                    i += 1
+                    try:
+                        await write(i)
+                        done[kind] += 1
+                    except sqlite3.OperationalError as exc:
+                        if "locked" not in str(exc):
+                            raise
+                        locked.append(f"{kind}: {exc}")
+                    await asyncio.sleep(0)
+
+            def importer(box: int) -> Any:
+                async def write(i: int) -> None:
+                    rows = [{**r, "balance": r["balance"] + i, "source": f"box{box}"} for r in _rows(200)]
+                    await database.upsert_earnings_many(rows)
+
+                return write
+
+            async def config(i: int) -> None:
+                await database.set_config("load", str(i))
+
+            async def worker(i: int) -> None:
+                await database.upsert_worker("load-box", name=f"box {i}")
+
+            await asyncio.gather(
+                *(repeat("import", importer(b)) for b in range(6)),
+                repeat("config", config),
+                repeat("worker", worker),
+            )
+            assert all(done.values()), f"a loop never wrote, so the count proves nothing: {done}"
+            assert not locked, f"{len(locked)} 'database is locked' failures, first: {locked[0]}"
+
+        _run_on_a_fresh_db(run)
