@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import signal
 import sys
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
@@ -63,3 +64,27 @@ def test_the_demo_announces_only_companions_that_started(monkeypatch, tmp_path, 
     for child in children:
         child.terminate.assert_called_once()
         child.wait.assert_called_once()
+
+
+def test_termination_while_starting_a_companion_reaps_it(monkeypatch, tmp_path):
+    data_dir = tmp_path / "demo"
+    monkeypatch.setattr(sys, "argv", [demo.__file__, str(data_dir), "--serve", "8100"])
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setattr(demo, "_prepare_env", Mock())
+    monkeypatch.setattr(demo, "seed", AsyncMock())
+    child = Mock()
+    original_handler = signal.getsignal(signal.SIGTERM)
+
+    def launch(command):
+        handler = signal.getsignal(signal.SIGTERM)
+        assert callable(handler)
+        handler(signal.SIGTERM, None)
+        return child
+
+    monkeypatch.setattr("subprocess.Popen", launch)
+    with pytest.raises(SystemExit) as exc:
+        demo.main_cli()
+    assert exc.value.code == 128 + signal.SIGTERM
+    child.terminate.assert_called_once()
+    child.wait.assert_called_once()
+    assert signal.getsignal(signal.SIGTERM) == original_handler
