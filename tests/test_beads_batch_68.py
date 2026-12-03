@@ -109,6 +109,7 @@ class TestItStaysSilentWhenItDoesNotKnow:
             "v1.36",
             "1.36.0",
             " ",
+            "v1.1000000000.0",
         ],
     )
     def test_a_tag_with_a_part_that_is_not_a_number_is_rejected(self, tag):
