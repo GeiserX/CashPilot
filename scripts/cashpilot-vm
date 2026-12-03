@@ -4265,12 +4265,14 @@ main() {
       need_root; load_conf || exit 0
       # A guest this stop takes down stays down: the guard restarts only one
       # it stopped itself.
-      # The link goes down before the wait for the guest's shutdown.
+      # The link goes down before the wait for the guest's shutdown. Server
+      # mode has no Stop marker, so its cut and lock are held through that
+      # wait: a guard pass meanwhile cannot raise the link.
       if is_desktop; then
         desktop_stop
       else
         nsx ip link set "$TAP" down 2>/dev/null || true
-        guest_stop; link_cut; rm -f "$RUN_DIR/halted"
+        link_cut; guest_stop; link_unlock; rm -f "$RUN_DIR/halted"
       fi
       ;;
     unraid-boot) need_root; unraid_boot ;;
