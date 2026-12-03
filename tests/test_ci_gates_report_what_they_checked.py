@@ -75,6 +75,19 @@ class TestTheNightlyLiveCheckAdmitsWhenItCheckedNothing:
     def _text(self):
         return (WORKFLOWS / "collector-live-check.yml").read_text(encoding="utf-8")
 
+    def test_it_uses_the_same_python_as_the_release_gate(self):
+        (live,) = (
+            step["with"]["python-version"]
+            for step in _steps(_wf("collector-live-check.yml")["jobs"]["live"])
+            if step.get("uses", "").startswith("actions/setup-python@")
+        )
+        (release,) = (
+            step["with"]["python-version"]
+            for step in _steps(_wf("release.yml")["jobs"]["ci"])
+            if step.get("uses", "").startswith("actions/setup-python@")
+        )
+        assert live == release
+
     def test_no_test_currently_carries_the_live_marker(self):
         """The premise. If this ever fails, the job started doing real work."""
         # Excludes THIS file, which necessarily names the marker in order to
@@ -203,6 +216,17 @@ class TestTheNightlyLiveCheckAdmitsWhenItCheckedNothing:
                     f"the reporter resolves {step.get('uses')!r}; it needs no action at all, and "
                     f"an unresolvable one there would silence the alarm exactly as the original bug did"
                 )
+
+
+def test_codecov_uploads_the_report_generated_by_pytest():
+    (step,) = (
+        step
+        for step in _steps(_wf("test.yml")["jobs"]["test"])
+        if step.get("uses", "").startswith("codecov/codecov-action@")
+    )
+    assert step["with"]["files"] == "./coverage.xml"
+    assert "file" not in step["with"]
+    assert step["with"]["disable_search"] is True
 
 
 class TestTheTagVerifierCanTellApartMissingAndUnreachable:
