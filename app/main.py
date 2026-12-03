@@ -13615,7 +13615,9 @@ async def api_env_info(request: Request) -> list[dict[str, Any]]:
     ]
     result = []
     for key, label, secret, read_only, default, desc in env_defs:
-        raw = os.getenv(key, "")
+        # The fleet key goes through the one reader every other path uses, so a
+        # key of spaces reads as unset here too.
+        raw = fleet_key.env_key() if key == "CASHPILOT_API_KEY" else os.getenv(key, "")
         entry: dict[str, Any] = {
             "key": key,
             "label": label,
