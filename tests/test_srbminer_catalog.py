@@ -29,7 +29,7 @@ def _pattern(service, key):
 def _args(service, **env):
     values = {field["key"]: str(field.get("default", "")) for field in service["docker"]["env"]}
     values.update(env)
-    return orchestrator._catalog_command_tokens(service["docker"]["command"], values)
+    return orchestrator.catalog_command_tokens(service["docker"]["command"], values)
 
 
 def test_entry_is_a_beta_nvidia_miner_on_the_published_image(srb):
