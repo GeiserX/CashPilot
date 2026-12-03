@@ -2892,6 +2892,7 @@ guard_pass; cat "$CALLS"
     assert _ok(_desktop(body, marker)).split() == (["connect"] if marker == "none" else ["cut"])
 
 
+@needs_flock
 def test_start_takes_back_a_leaks_hold():
     body = r"""
 need_root() { :; }; load_conf() { :; }; systemctl() { :; }; guard_pass() { :; }; write_status() { :; }
@@ -3409,6 +3410,7 @@ rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="reads /proc/uptime")
+@needs_flock
 @pytest.mark.parametrize("works", [True, False])
 def test_the_status_carries_the_guests_own_internet_check(works):
     body = r"""
