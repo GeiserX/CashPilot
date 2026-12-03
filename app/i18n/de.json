@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Die On-Chain-Spalte zeigt auch, ob jemals etwas an einer Adresse angekommen ist. Ein niedriges Guthaben beweist nichts, denn du hast das Geld vielleicht weiterbewegt. Deshalb liest CashPilot die eingehenden Überweisungen. Es beurteilt nicht, ob dir ein Dienst eine Auszahlung schuldet.",
-    "source": "766bc1634092"
+    "text": "Die On-Chain-Spalte zeigt auch, ob jemals etwas an einer Adresse angekommen ist. Ein niedriges Guthaben beweist nichts, denn du hast das Geld vielleicht weiterbewegt. Deshalb liest CashPilot die eingehenden Überweisungen. Es zeigt nur dann an, dass eine Auszahlung überfällig scheint, wenn ein Dienst von selbst ab einem Minimum auszahlt, das du nicht ändern kannst, und das Guthaben eine Woche lang auf oder über diesem Minimum lag, ohne dass je etwas angekommen ist.",
+    "source": "36dd13465f91"
   },
   "payouts.rcpt.seen": {
     "text": "Überweisungen sind angekommen",

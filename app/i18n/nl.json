@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "De on-chain-kolom laat ook zien of er ooit iets op elk adres is binnengekomen. Een laag saldo bewijst niets, want je kunt het geld hebben verplaatst, dus CashPilot leest de inkomende overboekingen. Het oordeelt niet of een dienst je een uitbetaling schuldig is.",
-    "source": "766bc1634092"
+    "text": "De on-chain-kolom laat ook zien of er ooit iets op elk adres is binnengekomen. Een laag saldo bewijst niets, want je kunt het geld hebben verplaatst, dus CashPilot leest de inkomende overboekingen. Het meldt alleen dat een uitbetaling achterstallig lijkt bij een dienst die vanzelf uitbetaalt bij een minimum dat je niet kunt wijzigen, nadat het saldo een week op of boven dat minimum heeft gestaan en er nog nooit iets is binnengekomen.",
+    "source": "36dd13465f91"
   },
   "payouts.rcpt.seen": {
     "text": "overboekingen zijn binnengekomen",

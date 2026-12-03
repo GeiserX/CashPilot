@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "On-chain sütunu, her adrese hiç bir şey ulaşıp ulaşmadığını da gösterir. Düşük bir bakiye hiçbir şey kanıtlamaz, çünkü parayı taşımış olabilirsiniz; bu yüzden CashPilot gelen transferleri okur. Bir hizmetin size ödeme borcu olup olmadığına karar vermez.",
-    "source": "766bc1634092"
+    "text": "On-chain sütunu, her adrese hiç bir şey ulaşıp ulaşmadığını da gösterir. Düşük bir bakiye hiçbir şey kanıtlamaz, çünkü parayı taşımış olabilirsiniz; bu yüzden CashPilot gelen transferleri okur. Ödemenin gecikmiş göründüğünü yalnızca değiştiremeyeceğiniz bir eşikte kendiliğinden ödeme yapan bir hizmet için söyler; bunun için bakiyenin bir hafta boyunca bu eşikte veya üzerinde kalmış olması ve şimdiye kadar hiçbir şeyin ulaşmamış olması gerekir.",
+    "source": "36dd13465f91"
   },
   "payouts.rcpt.seen": {
     "text": "transferler ulaştı",

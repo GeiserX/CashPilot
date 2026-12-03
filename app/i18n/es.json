@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "La columna on-chain también indica si alguna vez llegó algo a cada dirección. Un saldo bajo no demuestra nada, porque puedes haber movido el dinero, así que CashPilot lee las transferencias entrantes. No juzga si un servicio te debe un pago.",
-    "source": "766bc1634092"
+    "text": "La columna on-chain también indica si alguna vez llegó algo a cada dirección. Un saldo bajo no demuestra nada, porque puedes haber movido el dinero, así que CashPilot lee las transferencias entrantes. Solo indica que un pago parece atrasado en un servicio que paga por sí solo a partir de un mínimo que no puedes cambiar, cuando el saldo lleva una semana igual o por encima de ese mínimo y nunca ha llegado nada.",
+    "source": "36dd13465f91"
   },
   "payouts.rcpt.seen": {
     "text": "han llegado transferencias",

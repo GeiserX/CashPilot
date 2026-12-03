@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Ipinapakita rin ng on-chain na column kung may dumating na ba kahit kailan sa bawat address. Walang pinapatunayan ang mababang balanse, dahil baka nailipat mo na ang pera, kaya binabasa ng CashPilot ang mga papasok na transfer. Hindi nito hinuhusgahan kung may utang na payout sa iyo ang isang serbisyo.",
-    "source": "766bc1634092"
+    "text": "Ipinapakita rin ng on-chain na column kung may dumating na ba kahit kailan sa bawat address. Walang pinapatunayan ang mababang balanse, dahil baka nailipat mo na ang pera, kaya binabasa ng CashPilot ang mga papasok na transfer. Sinasabi lang nito na mukhang huli na ang payout para sa serbisyong kusang nagbabayad pagkaabot ng minimum na hindi mo mababago, matapos manatili ang balance sa o lampas sa minimum na iyon nang isang linggo at wala pang kahit anong dumating.",
+    "source": "36dd13465f91"
   },
   "payouts.rcpt.seen": {
     "text": "may dumating na mga transfer",
