@@ -5719,7 +5719,7 @@ UPGRADE_MODE_ENV = "CASHPILOT_UPGRADE_MODE"
 
 def upgrade_locked() -> bool:
     """Whether this worker refuses updates from the dashboard."""
-    raw = os.getenv(UPGRADE_MODE_ENV)
+    raw = os.getenv("CASHPILOT_UPGRADE_MODE")
     if raw is None or raw == "":
         return False
     # Only managed, in any case and with stray spaces around it, unlocks. A value
@@ -5729,7 +5729,7 @@ def upgrade_locked() -> bool:
 
 def _refuse_if_upgrade_locked() -> None:
     if upgrade_locked():
-        value = (os.getenv(UPGRADE_MODE_ENV) or "").strip()
+        value = (os.getenv("CASHPILOT_UPGRADE_MODE") or "").strip()
         if value.lower() != "announce":
             logger.warning(
                 "%s=%r is not announce or managed: refusing updates from the dashboard", UPGRADE_MODE_ENV, value
