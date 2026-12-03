@@ -5477,6 +5477,19 @@ def _hold_move_for_trip(name: str, original: Any, clone: Any | None, *, strict_s
         raise error
 
 
+def _hold_owed(name: str, original: Any, clone: Any | None, ids: tuple[str, str, str], phase: str) -> None:
+    """Recovery's hold for a trip (_hold_move_for_trip; a committed clone's stop
+    error counts). One the disk refuses is kept in the move record ("tripped")
+    for the next pass, as a live move's is (_undo_after_a_trip), then raised."""
+    try:
+        _hold_move_for_trip(name, original, clone, strict_stop=phase == "committed")
+    except ProxyTunnelError:
+        if phase != "committed":
+            with contextlib.suppress(ProxyTunnelError):
+                _record_pair(MOVE_MARKER, *ids, phase="tripped")
+        raise
+
+
 def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str] | None:
     """Settle a copy move or return the tunnel and clone ID to start recovery after releasing the proxy lock."""
     holder = _get(client, name)
@@ -5571,15 +5584,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         destination_tripped or phase == "tripped" or (recovery_source_id and tripped(client, source))
     ):
         # One Docker will not stop is removed below once held (a committed one is kept).
-        try:
-            _hold_move_for_trip(name, aside, clone, strict_stop=phase == "committed")
-        except ProxyTunnelError:
-            # The hold is not on disk: the move record keeps the trip for the
-            # next pass, as a live move's does (_undo_after_a_trip).
-            if phase != "committed":
-                with contextlib.suppress(ProxyTunnelError):
-                    _record_pair(MOVE_MARKER, *ids, phase="tripped")
-            raise
+        _hold_owed(name, aside, clone, ids, phase)
     wants_start = name not in held()
     if phase == "committed" and aside.status not in ("exited", "dead", "removing"):
         # The original was stopped before commit. If it came back, stop that
@@ -5793,12 +5798,12 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         # Docker cannot confirm stopped is not ruled out). A hold that cannot
         # be written raises, and nothing goes this pass; a stop Docker refuses
         # once it is written does not, and the removal kills the clone.
-        _hold_move_for_trip(name, aside, rejected, strict_stop=False)
+        _hold_owed(name, aside, rejected, ids, phase)
     elif aside is not None and recovery_source_id and _trip_seen(client, source) is True:
         # The source can trip after the first read of this pass (a start
         # Docker refused in between), /run/tripped before any exit: the
         # original ran behind it.
-        _hold_move_for_trip(name, aside, rejected, strict_stop=False)
+        _hold_owed(name, aside, rejected, ids, phase)
     if aside is not None:
         # The original must still be there to put back before its clone goes:
         # one gone or being removed meanwhile leaves the held clone for the next pass.
