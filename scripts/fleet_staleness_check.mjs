@@ -441,6 +441,29 @@ check('a failed refresh leaves a new heat draft visible',
   heatDraft.display() === '' && heatDraft.form().fields['.heat-cop'].value === '5',
   'the failed refresh hid the unsaved COP');
 
+const staleHeat = heatFixture();
+await staleHeat.refresh();
+const staleCop = staleHeat.form().fields['.heat-cop'];
+let finishStaleRefresh;
+staleHeat.holdNextEconomics(new Promise(resolve => { finishStaleRefresh = resolve; }));
+const staleRefresh = staleHeat.refresh();
+staleCop.value = '4';
+let finishStaleSave;
+staleHeat.holdSave(new Promise(resolve => { finishStaleSave = resolve; }));
+const staleSave = staleHeat.submit();
+staleCop.value = '5';
+finishStaleSave({});
+await staleSave;
+staleCop.value = '4';
+finishStaleRefresh({machines: [{
+  kind: 'machine', machine: 'Rig', heat_prefix: 'worker_rig',
+  heat_settings: {heat: 'heat_pump', heat_cop: '3', heat_months: '11,12'},
+}]});
+await staleRefresh;
+check('a refresh requested before a heat save cannot restore the old COP',
+  staleHeat.form().fields['.heat-cop'].value === '4',
+  'the old request reset the saved COP');
+
 const fresh = heatFixture({row: {heat: null, heat_credit: undefined,
   heat_settings: {heat: '', heat_cop: '', heat_price: '', heat_months: ''}, break_even_tariff_heating: null}});
 await fresh.refresh();
