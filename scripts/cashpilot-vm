@@ -535,6 +535,12 @@ ns_ready() {
 # stops the guest, and then only a guest that is gone counts as cut. A guest
 # that can be neither cut off nor stopped fails this.
 link_cut() {
+  # Every cut counts, so a server proof can tell a cut and repair that left
+  # the tap and the fence as they were from no cut at all. Best effort.
+  local n=0
+  read -r n 2>/dev/null <"$RUN_DIR/cut.count" || true
+  [[ "$n" =~ ^[0-9]+$ ]] || n=0
+  echo $((n + 1)) 2>/dev/null >"$RUN_DIR/cut.count" || true
   nsx ip link set "$TAP" down 2>/dev/null || true
   if [ "$(tap_state)" = down ] && guest_in_ns; then return 0; fi
   log "the guest's link did not read down in the fence's namespace, so the guest is stopped"
@@ -1420,14 +1426,17 @@ cmd_proof() {
 
 # Server mode: the self-test the UI asked for, saved into the guest.
 proof_server() {
-  local rc=0 fence
+  local rc=0 fence cut0
   tap_up || return 0
   fence=$(cat "$STATE/fence.rules" "$STATE/fence.golden" 2>/dev/null || true)
+  cut0=$(cat "$RUN_DIR/cut.count" 2>/dev/null || true)
   selftest_once quiet || rc=1
-  # The guard does not wait for the probes. A pass that cut the guest or
-  # rewrote the fence meanwhile leaves a result about neither fence, so it is
-  # dropped, and the request goes back for the next pass.
-  if ! tap_up || [ "$(cat "$STATE/fence.rules" "$STATE/fence.golden" 2>/dev/null || true)" != "$fence" ]; then
+  # The guard does not wait for the probes. A pass that cut the guest (even
+  # one that raised it again over the same fence) or rewrote the fence
+  # meanwhile leaves a result about neither fence, so it is dropped, and the
+  # request goes back for the next pass.
+  if ! tap_up || [ "$(cat "$RUN_DIR/cut.count" 2>/dev/null || true)" != "$cut0" ] ||
+    [ "$(cat "$STATE/fence.rules" "$STATE/fence.golden" 2>/dev/null || true)" != "$fence" ]; then
     log "self-test from the UI: the fence changed while it ran, so its result is dropped and it runs again"
     rm -f "$RUN_DIR/selftest.last"
     GUEST_SSH_TIMEOUT=15 guest_ssh "sudo touch /run/cashpilot-vm-ask/selftest" 2>/dev/null || true

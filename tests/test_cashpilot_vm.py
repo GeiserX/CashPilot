@@ -3134,6 +3134,39 @@ proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GA
         assert out.splitlines() == ["guest sudo touch /run/cashpilot-vm-ask/selftest", "RUNS-NEXT-PASS"]
 
 
+@pytest.mark.parametrize("change", ["none", "cut-and-repair"])
+def test_a_server_selftest_across_a_cut_and_repair_is_run_again_not_saved(change):
+    # A guard pass that finds drift cuts the guest, writes the same fence back
+    # and raises the link while the probes run: the files and the tap read the
+    # same at both ends, but the result is about neither fence.
+    out = _run(
+        """
+CHANGE=$1; CALLS=$(mktemp); RUN_DIR=$(mktemp -d); log() { :; }; echo 1 >"$RUN_DIR/selftest.last"
+echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"
+nsx() {
+  case "$*" in
+    *"link set"*" down") touch "$RUN_DIR/down" ;;
+    *"link set"*" up") rm -f "$RUN_DIR/down" ;;
+    *"link show"*) if [ -e "$RUN_DIR/down" ]; then echo "5: cpvm-tap: <BROADCAST> mtu 1500"; else echo "5: cpvm-tap: <BROADCAST,UP> mtu 1500"; fi ;;
+  esac
+}
+guest_in_ns() { :; }
+selftest_once() {
+  if [ "$CHANGE" = cut-and-repair ]; then link_cut; guard_connect; fi
+  SELFTEST_LINES="ok x"
+}
+save_selftest() { echo "saved $1" >>"$CALLS"; }
+guest_ssh() { echo "guest $1" >>"$CALLS"; }
+proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GAP || echo RUNS-NEXT-PASS
+""",
+        change,
+    )
+    if change == "none":
+        assert out.splitlines() == ["saved 0", "WAITS-THE-GAP"]
+    else:
+        assert out.splitlines() == ["guest sudo touch /run/cashpilot-vm-ask/selftest", "RUNS-NEXT-PASS"]
+
+
 @pytest.mark.parametrize("desktop", [True, False])
 def test_the_units_carry_the_proof_and_desktop_modes_network_watcher(desktop):
     body = r"""
