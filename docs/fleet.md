@@ -258,9 +258,14 @@ The UI listens on a second port for boxes, the fleet port (`CASHPILOT_FLEET_PORT
 
 - **The UI's key.** At first start the UI makes its own Ed25519 key in `/data/.identity_key`. The Fleet page shows its id under **Add a box**, and the block you copy there carries it as `CASHPILOT_UI_KEY`, next to `CASHPILOT_UI_FLEET_URL=https://<this host>:8443`. A box or a phone that knows this id can check it on the fleet port, so no other machine can pose as your UI. The certificate is self-signed on purpose: the id is the check, not a certificate authority.
 - **Back up the key file.** Keep `/data/.identity_key` with your other UI backups ([Backing up and restoring](backup-restore.md)). A UI restored with it keeps its id. A UI without it makes a new id, and every box that checks the id must be given the new one.
-- **A broken key file closes the fleet port only.** If `/data/.identity_key` exists but is not a valid key, the log names the file, the Fleet page says why, and CashPilot never replaces the file by itself. Restore it, or delete it and restart for a new id. The dashboard and `8080` keep working.
+- **A broken key file closes the fleet port only.** If `/data/.identity_key` exists but is not a valid key, the log names the file, the Fleet page says why, and CashPilot never replaces the file by itself. Restore it, or delete it and restart for a new id. A key file CashPilot cannot read (wrong owner or mode) closes the port the same way: fix its owner or mode and restart. The dashboard and `8080` keep working.
 - **Behind a reverse proxy, pass the port through as TCP.** A proxy that ends TLS on the fleet port replaces the UI's certificate with its own, and a box that checks the id then refuses it. Use TCP passthrough (Caddy's layer4, nginx `stream`, Traefik TCP routers), or let boxes reach the port directly.
 - **Publishing it.** The compose files publish it next to `8080` on `CASHPILOT_BIND_ADDR`. `CASHPILOT_FLEET_PORT` moves it and is the same number on the host and in the container. Outside Docker, `CASHPILOT_FLEET_PORT=off` keeps it closed.
+- **An install updated in place does not publish it yet.** The update keeps your own compose file, and a compose file from before this release has no `8443` line. To open the port, add this line under `ports:` of the UI service, next to the `8080` line, then run `docker compose up -d`:
+
+    ```yaml
+    - "${CASHPILOT_BIND_ADDR:-127.0.0.1}:${CASHPILOT_FLEET_PORT:-8443}:${CASHPILOT_FLEET_PORT:-8443}"
+    ```
 
 Port `8080` keeps answering the two box routes too, so workers and phones that use `CASHPILOT_UI_URL` work as before. The design and what comes next are in [Fleet transport](fleet-transport.md).
 
