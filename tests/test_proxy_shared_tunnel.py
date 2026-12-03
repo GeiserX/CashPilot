@@ -8607,6 +8607,12 @@ class TestInterruptedCopyMoveRecovery:
 
         assert all(cid not in docker.by_id for cid in (original.id, clone.id))
         assert name not in proxy_tunnel.held()
+        assert pending not in proxy_tunnel._read_names(proxy_tunnel.HELD_MARKER)
+        assert name in proxy_tunnel.half_done_changes()
+
+        proxy_tunnel.remove_all("bitping")
+
+        assert name not in proxy_tunnel.tripped_copies()
         assert name not in proxy_tunnel.half_done_changes()
 
     def test_retry_keeps_the_watchdog_reason_until_the_pending_clear_is_durable(self, docker, committed_clone):
@@ -8863,6 +8869,26 @@ class TestInterruptedCopyMoveRecovery:
 
         assert original.id not in docker.by_id and destination.id not in docker.by_id
         assert docker.named(name).status == "running"
+
+    def test_start_uses_the_committed_id_saved_by_retirement(self, docker, committed_clone):
+        name, original, _, destination = committed_clone
+        destination.attrs["HostConfig"]["Dns"] = None
+        proxy_tunnel._record_container(name, original.id)
+
+        assert proxy_tunnel.start("bitping", 3, _socks())["exit"] == EXIT
+
+        assert original.id not in docker.by_id and destination.id not in docker.by_id
+        assert docker.named(name).status == "running"
+
+    def test_recovery_releases_a_committed_clone_for_obsolete_tunnel_replacement(self, docker, committed_clone):
+        name, original, clone, destination = committed_clone
+        destination.attrs["HostConfig"]["Dns"] = None
+
+        assert proxy_tunnel.recover_moves(0) == [f"removed {original.name}"]
+
+        assert original.id not in docker.by_id and docker.named(name) is clone
+        assert proxy_tunnel._recorded_containers()[name] == clone.id
+        assert name not in proxy_tunnel.half_done_changes()
 
     @pytest.mark.parametrize("failure", ["broken", "missing", "obsolete"])
     def test_start_replaces_the_broken_tunnel_of_a_committed_clone(self, docker, detection_off, failure):
@@ -9122,6 +9148,31 @@ class TestInterruptedCopyMoveRecovery:
         assert docker.named(name) is (original if cap_start else clone)
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
+    def test_a_refused_commit_write_does_not_turn_a_cap_hold_into_a_trip(self, docker):
+        _deploy_isolated()
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        proxy_tunnel.stop("bitping", 3)
+        docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None
+        record = proxy_tunnel._record_pair
+
+        def refuse_commit(path, *ids, **kwargs):
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "committed":
+                raise proxy_tunnel.ProxyTunnelError("commit record unwritable")
+            return record(path, *ids, **kwargs)
+
+        with (
+            patch.object(proxy_tunnel, "_record_pair", refuse_commit),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="commit record unwritable"),
+        ):
+            proxy_tunnel.start("bitping", 3, unless_tripped=True)
+
+        proxy_tunnel.recover_moves(0)
+
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held() and name not in proxy_tunnel.tripped_copies()
+        assert proxy_tunnel.start("bitping", 3, unless_tripped=True)["exit"] == EXIT
+
     @pytest.mark.parametrize("send_settings", [False, True])
     def test_only_an_owner_start_can_resume_a_held_clone_whose_original_is_dead(
         self, docker, interrupted_move, send_settings
@@ -9249,6 +9300,21 @@ class TestInterruptedCopyMoveRecovery:
 
         assert original.id not in docker.by_id and docker.named(name) is clone
         assert clone.status == "exited" and name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+
+    def test_recovery_checks_the_destination_again_after_writing_the_commit(self, docker, interrupted_move):
+        name, original, clone, _, destination = interrupted_move
+        record = proxy_tunnel._record_pair
+
+        def record_as_gate_stops(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "committed":
+                _gate(docker, destination).stop()
+
+        with patch.object(proxy_tunnel, "_record_pair", record_as_gate_stops):
+            assert proxy_tunnel.recover_moves(0) == []
+
+        assert original.id in docker.by_id and docker.named(name) is clone
+        assert proxy_tunnel._move_record(name)[-1] == "started-and-ready"
 
     def test_recovery_stops_the_clone_if_the_original_cannot_be_restored_after_a_trip(self, docker, interrupted_move):
         name, original, clone, source, _ = interrupted_move

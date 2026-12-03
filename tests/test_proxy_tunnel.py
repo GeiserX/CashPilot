@@ -2560,7 +2560,7 @@ def test_replacement_removals_use_the_readiness_guard():
             # A committed redeploy's old earner, its copy held by its owner (_committed_aside).
             ("_settle_before_deploy", "_remove_quietly", "aside"): 1,
             ("_settle_before_deploy", "_remove_anonymous_volumes", "aside"): 1,
-            # A committed copy whose destination needs a new tunnel on Start.
+            # A committed copy whose destination needs a new tunnel or whose hold keeps it stopped.
             ("_retire_committed_move_original", "remove", "original"): 1,
             ("_remove_anonymous_volumes", "remove", "client.volumes.get(name)"): 1,
             ("_remove", "_remove_quietly", "container"): 1,
@@ -2611,7 +2611,7 @@ def test_replacement_removals_use_the_readiness_guard():
         "_retry_failed_gate": ["_retire_failed_gate"],
         "_retry_failed_gates": ["_retry_failed_gate"],
         "_settle_before_deploy": ["_settle_replaced"],
-        "_settle_move": ["_retire_committed_move_original"],
+        "_settle_move": ["_retire_committed_move_original", "_retire_committed_move_original"],
         "_settle_replaced_unless_busy": ["_settle_replaced"],
         "_start": [
             "_ensure_tunnel",
