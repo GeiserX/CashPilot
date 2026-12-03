@@ -10,6 +10,7 @@ import json
 import logging
 import math
 import re
+from html.parser import HTMLParser
 
 import httpx
 
@@ -21,21 +22,58 @@ logger = logging.getLogger(__name__)
 API_BASE = "https://app.packetstream.io"
 
 
-# The legacy layout starts an inline script with its account data assignment.
-# Ignore commented-out HTML and require that statement after leading JS comments.
-_SCRIPT_BODIES = re.compile(
-    r"<!--.*?(?:-->|$)|<script(?=[\t\n\f\r />])[^>]*>(?P<body>.*?)</script(?=[\t\n\f\r />])[^>]*>",
-    re.DOTALL | re.IGNORECASE,
-)
-_USER_DATA = re.compile(r"(?:\s|//[^\r\n]*(?:\r\n?|\n|$)|/\*(?:[^*]|\*(?!/))*\*/)*window\.userData\s*=\s*(?=\{)")
+_SCRIPT_TYPES = {"", "module", "application/javascript", "text/javascript", "application/ecmascript", "text/ecmascript"}
+_SCRIPT_PREFIX = re.compile(r"\s+|//[^\r\n]*|/\*(?:[^*]|\*(?!/))*\*/")
+_USER_DATA = re.compile(r"window\.userData\s*=\s*(?=\{)")
+
+
+class _AccountScripts(HTMLParser):
+    """Collect executable inline scripts. HTML comments and data blocks do not qualify."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.scripts: list[str] = []
+        self._current: list[str] | None = None
+        self._inert: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in {"template", "noscript"}:
+            self._inert.append(tag)
+        if tag != "script" or self._inert or any(key == "src" for key, _ in attrs):
+            return
+        script_type = next((value or "" for key, value in attrs if key == "type"), "")
+        if script_type.strip().lower() in _SCRIPT_TYPES:
+            self._current = []
+
+    def handle_data(self, data: str) -> None:
+        if self._current is not None:
+            self._current.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._inert and self._inert[-1] == tag:
+            self._inert.pop()
+        if tag == "script" and self._current is not None:
+            self.scripts.append("".join(self._current))
+            self._current = None
 
 
 def _legacy_balance(html: str) -> float | None:
-    scripts = [body for m in _SCRIPT_BODIES.finditer(html) if (body := m.group("body")) is not None]
-    if not scripts and html.lstrip().startswith("window.userData"):
+    if html.lstrip().startswith("window.userData"):
         scripts = [html]
+    else:
+        parser = _AccountScripts()
+        parser.feed(html)
+        parser.close()
+        scripts = parser.scripts
+
     for script in scripts:
-        match = _USER_DATA.match(script)
+        # The legacy layout starts its account-data script with the assignment.
+        # Eat whitespace and comments individually, so neither can be searched
+        # again for a balance if the statement does not match.
+        start = 0
+        while prefix := _SCRIPT_PREFIX.match(script, start):
+            start = prefix.end()
+        match = _USER_DATA.match(script, start)
         if not match:
             continue
         try:

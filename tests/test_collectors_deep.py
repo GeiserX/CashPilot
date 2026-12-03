@@ -326,6 +326,9 @@ class TestPacketStreamDeep:
         [
             'window.userData = {"balance": 2.50}',
             '<script>/* account data */ window.userData = {"balance": 2.50}; openDashboard();</script>',
+            '<script type="text/plain">window.userData = {"balance": 99};</script>'
+            '<script src="/dashboard.js">window.userData = {"balance": 99};</script>'
+            '<script type="module">window.userData = {"balance": 2.50};</script>',
         ],
     )
     def test_collect_json_pattern(self, html):
