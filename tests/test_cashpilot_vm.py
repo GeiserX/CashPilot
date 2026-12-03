@@ -2277,6 +2277,26 @@ host_rules_ensure; cat "$CALLS"
 
 
 @needs_flock
+def test_a_network_change_just_before_the_guard_reads_it_still_cuts_and_moves_gen():
+    # The change lands before the pass reads the path inputs, and netwatch's
+    # net-changed (0.3 s later) runs after the pass saved them, so it finds
+    # nothing to do. The pass itself must cut before its render (the egress
+    # lookup) and move gen, or the guest stays up on the new network and an
+    # old proof stays current.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+touch "$T/up"; systemctl() { :; }
+echo old >"$T/net"; path_inputs() { cat "$T/net"; }; path_inputs >"$RUN_DIR/path.inputs"
+guest_in_ns() { echo new >"$T/net"; }
+render_ns_rules() { echo "render tap=$(tap_state)" >>"$CALLS"; cmd_net_changed >/dev/null; echo rules; }
+rc=0; guard_pass || rc=$?; echo "rc=$rc gen=$(gen_read)"; cat "$CALLS"
+"""
+    )
+    assert _ok(_desktop(body)).splitlines() == ["rc=0 gen=1", "cut", "render tap=down", "connect"]
+
+
+@needs_flock
 def test_a_drift_repair_does_not_raise_the_link_over_host_rules_that_failed():
     # The repair's net_up puts the host's rules back but only warns when that
     # fails; the link must not come up over a CPVM-FWD left flushed or partial.

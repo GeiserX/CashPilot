@@ -1148,12 +1148,21 @@ guard_check() {
   # host's rules go in first. Server mode decides its state on them at the
   # end of the pass, as before.
   HOST_RULES_CHANGED=0
-  host_rules_ensure || host_rules=failed
   if is_desktop; then
     mkdir -p "$RUN_DIR"
-    # What net-changed compares the live network with.
+    # What net-changed compares the live network with, read before anything
+    # is derived from the network. A change net-changed has not handled yet
+    # (it waits for the burst to end, and then finds this copy current) is
+    # handled here as net-changed would: cut, and gen moves.
     inputs=$(path_inputs 2>/dev/null) || inputs=unreadable
+    if [ -f "$RUN_DIR/path.inputs" ] && [ "$inputs" != "$(cat "$RUN_DIR/path.inputs" 2>/dev/null || true)" ]; then
+      guard_cut "the network changed" || { guard_fail "could not cut the guest"; return 1; }
+      guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }
+    fi
     printf '%s\n' "$inputs" >"$RUN_DIR/path.inputs.tmp" && mv -f "$RUN_DIR/path.inputs.tmp" "$RUN_DIR/path.inputs"
+  fi
+  host_rules_ensure || host_rules=failed
+  if is_desktop; then
     r=$(net_conflict "$NET_BASE")
     if [ -n "$r" ]; then
       guard_cut "the route $r overlaps the guest's network" || { guard_fail "could not cut the guest"; return 1; }
