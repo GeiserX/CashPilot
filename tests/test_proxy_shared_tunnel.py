@@ -7097,6 +7097,36 @@ class TestIsolatedTunnel:
 
         assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
 
+    def test_cap_retry_keeps_a_gate_killed_after_its_last_clean_read(self, docker):
+        _deploy_isolated()
+        proxy_tunnel.stop("bitping", 3)
+        tunnel = docker.named(OWN_TUNNEL)
+        previous = _gate(docker, tunnel)
+        rejected = []
+        start = tunnel.start
+
+        def refuse_first_start():
+            if rejected:
+                return start()
+            gate = _gate(docker, tunnel)
+            assert gate is not previous and gate.status == "running"
+            rejected.append(gate)
+            stop = gate.stop
+
+            def killed_during_stop(timeout=None):
+                stop(timeout=timeout)
+                gate.attrs["State"]["ExitCode"] = 137
+
+            gate.stop = killed_during_stop
+            raise APIError("Docker refused the start")
+
+        with patch.object(tunnel, "start", refuse_first_start), pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("bitping", 3, _socks(), unless_tripped=True)
+
+        name = proxy_tunnel.earner_name("bitping", 3)
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert _gate(docker, tunnel) is rejected[0]
+
     def test_cap_retry_holds_when_the_new_gate_cannot_be_read(self, docker):
         _deploy_isolated()
         proxy_tunnel.stop("bitping", 3)
