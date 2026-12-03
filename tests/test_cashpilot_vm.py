@@ -8,6 +8,7 @@ guest that cannot reach the LAN, red then green) is in docs/secure-vm.md.
 from __future__ import annotations
 
 import hashlib
+import ipaddress
 import json
 import os
 import re
@@ -106,6 +107,26 @@ def test_image_and_gvisor_are_pinned_by_full_checksums():
 
 def _forward_rules(rules: str) -> list[str]:
     return [line for line in rules.splitlines() if line.startswith("-A FORWARD")]
+
+
+def _new_connection_verdict(rules: str, dst: str, dport: str = "443") -> str:
+    """What FORWARD does with the first packet of a TCP connection the guest
+    opens to dst: its rules in order, then its policy. A rule with a
+    conntrack match never matches that packet: it is NEW, and nothing
+    rewrote it."""
+    addr = ipaddress.ip_address(dst)
+    packet = {"-i": "cpvm-tap", "-o": "cpvm-ns", "-p": "tcp", "--dport": dport}
+    for rule in _forward_rules(rules):
+        words = rule.split()
+        opts = dict(zip(words[2::2], words[3::2], strict=False))
+        if "--ctstate" in opts or "--ctdir" in opts:
+            continue
+        if any(k in opts and opts[k] != v for k, v in packet.items()):
+            continue
+        if "-d" in opts and addr not in ipaddress.ip_network(opts["-d"]):
+            continue
+        return opts["-j"]
+    return re.search(r"^:FORWARD (\S+)", rules, re.M).group(1)
 
 
 def test_fence_drops_everything_private_and_the_hosts_own_addresses():
@@ -1308,8 +1329,11 @@ def test_a_public_prefix_a_policy_rule_names_is_dropped(desktop, gw, rule, dropp
     # the same route with no rule naming the prefix stays open.
     routes = f"default via {gw} dev eth0 table 100" if rule else f"192.0.2.0/24 via {gw} dev eth0"
     rules = _render(_POLICY_STUB + "render_ns_rules", desktop, EXTRA_ROUTES=routes, TO_RULE="1" if rule else "")
-    drop = "-A FORWARD -i cpvm-tap -d 192.0.2.0/24 -m comment --comment cpvm:connected-192.0.2.0/24 -j DROP"
-    assert (drop in rules) is dropped
+    # What FORWARD does with a new connection into the prefix, by its rules
+    # in order: a drop that came after the internet's accept would never act.
+    assert _new_connection_verdict(rules, "192.0.2.77") == ("DROP" if dropped else "ACCEPT")
+    # The control: a public address outside every drop.
+    assert _new_connection_verdict(rules, "8.8.8.8") == "ACCEPT"
 
 
 @pytest.mark.parametrize("desktop", [False, True])
