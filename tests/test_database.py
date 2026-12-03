@@ -33,6 +33,18 @@ def db(db_dir):
 
 
 class TestInitDb:
+    @pytest.mark.asyncio
+    async def test_closing_the_shared_connection_forgets_its_rollback_marker(self, db):
+        await database.connect_shared()
+        conn = database._shared_conns[id(asyncio.get_running_loop())]
+        key = id(conn._conn)
+        database._stale_after_rollback.add(key)
+        try:
+            await database.close_shared()
+            assert key not in database._stale_after_rollback
+        finally:
+            database._stale_after_rollback.discard(key)
+
     def test_creates_tables(self, db):
         async def check():
             conn = await database._get_db()
