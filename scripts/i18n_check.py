@@ -716,14 +716,15 @@ _JAVA_PRINTF = re.compile(
     r"(?:(\d+)\$)?((?:[-#+0,(< ]|&lt;)*)(\d+)?(?:\.(\d+))?"
     r"([bBhHsScCdoxXeEfgGaA%n]|[tT][HIklMSLNpzZsQBbhAaCYyjmdeRTrDFc])"
 )
-# Preserve an opening tag after a literal percent (100%<br /> or 100% <b>),
-# and <b > when a matching </b> follows. Otherwise, recognize a relative
-# conversion before a trailing ">" can make it look like a tag (%<s >).
+_JAVA_TAG_NAME = re.compile(r"[A-Za-z][\w:.-]*")
+# Preserve an opening tag after a literal percent (100%<br /> or 100% <b>).
+# Otherwise, recognize a relative conversion before a trailing ">" can
+# make it look like a tag (%<s >).
 _JAVA_PRINTF_OR_TAG = re.compile(
-    r"(?!% ?<(?:[A-Za-z][\w:.-]*(?:>|[ \t]*/>|[ \t]+[^\s<>/=]+\s*=)"
-    r"|(?P<paired>[A-Za-z][\w:.-]*)[ \t]+>(?s:.*?)</(?P=paired)[ \t]*>))"
+    rf"(?!% ?<{_JAVA_TAG_NAME.pattern}(?:>|[ \t]*/>|[ \t]+[^\s<>/=]+\s*=))"
     rf"{_JAVA_PRINTF.pattern}|{_TAG.pattern}"
 )
+_JAVA_SPACED_TAG = re.compile(rf"% ?(?P<opening><{_JAVA_TAG_NAME.pattern})[ \t\r\n\f]+>")
 _PY_NAMED = re.compile(r"%\(([A-Za-z_][A-Za-z0-9_]*)\)[-#+0 ]*\d*(?:\.\d+)?([sdfiuxXeEgGoc])")
 _ICU_COMPLEX = re.compile(r"\{\s*[\w.\-]+\s*,\s*(plural|selectordinal|select)\s*,")
 
@@ -867,6 +868,40 @@ def _icu_argument(s: str, i: int, out: set, depth: int, pick: dict | None = None
     raise IcuError(f"bad argument {name!r}")
 
 
+def _normalize_paired_java_tags(text: str) -> str:
+    """Make a spaced opening tag unambiguous when it has a closing tag."""
+    candidates = {match.start("opening") for match in _JAVA_SPACED_TAG.finditer(text)}
+    if not candidates:
+        return text
+
+    paired: set[int] = set()
+    openings: dict[str, int] = {}
+    ambiguous: dict[str, list[int]] = {}
+    for tag in _TAG.finditer(text):
+        # Pair full names, including the namespace in an Android <xliff:g> tag.
+        full_name = _JAVA_TAG_NAME.match(text, tag.start("tag"))
+        assert full_name is not None
+        name = full_name.group().lower()
+        if tag.group("closing"):
+            # Leave the closer of an ordinary <b> available to that tag.
+            # In <b>%s %<b > text</b>, %<b is a relative conversion.
+            if openings.get(name, 0):
+                openings[name] -= 1
+            elif pending := ambiguous.get(name):
+                paired.add(pending.pop())
+        elif tag.start() in candidates:
+            ambiguous.setdefault(name, []).append(tag.start())
+        elif not tag.group().endswith("/>"):
+            openings[name] = openings.get(name, 0) + 1
+
+    return _JAVA_SPACED_TAG.sub(
+        lambda match: (
+            text[match.start() : match.end("opening")] + ">" if match.start("opening") in paired else match.group()
+        ),
+        text,
+    )
+
+
 def placeholders(text: str, *, java_printf: bool = False) -> frozenset:
     """The placeholder signature of one string."""
     out: set = set()
@@ -906,6 +941,8 @@ def placeholders(text: str, *, java_printf: bool = False) -> frozenset:
     # The markers use \x02 and \x03, so the text's own copies of those
     # characters become U+FFFD first: only the markers below hold them.
     text = text.replace("\x02", "�").replace("\x03", "�")
+    if java_printf:
+        text = _normalize_paired_java_tags(text)
     text = (_JAVA_PRINTF_OR_TAG if java_printf else _TAG).sub(tag, text)
     body = _SHELL.sub(lambda m: mark(("shell", m.group(1))), text)
     # In an ICU plural or select, "{{" is a branch opening on an argument
