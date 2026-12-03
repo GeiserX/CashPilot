@@ -1540,6 +1540,7 @@ def _docker_alert_text(name: str, worker: dict[str, Any], since: datetime) -> tu
 _account_disabled_pushes: set[int] = set()
 
 
+@i18n.owner_text
 async def _push_account_disabled_alert(kind: str, subject: str, title: str, message: str, alert_id: int) -> None:
     if alert_id in _account_disabled_pushes:
         return
