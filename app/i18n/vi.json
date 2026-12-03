@@ -11147,6 +11147,10 @@
     "text": " (ngoại tuyến)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.failed": {
+    "text": "Không thể kiểm tra tiền nhận.",
+    "source": "eff1ba767738"
+  },
   "payouts.rcpt.no_key_tip": {
     "text": "Để kiểm tra những gì đã đến trên Ethereum hoặc Polygon, hãy đặt CASHPILOT_ETHERSCAN_API_KEY bằng khóa API Etherscan của riêng bạn.",
     "source": "d812cd53095e"
@@ -11174,6 +11178,54 @@
   "payouts.rcpt.seen_tip": {
     "text": "Đã có thứ gì đó đến địa chỉ này. Điều này không cho biết ai đã gửi hay nó trị giá bao nhiêu.",
     "source": "6b171c23e509"
+  },
+  "payouts.rcpt.why.chain_off": {
+    "text": "Kiểm tra on-chain cho chuỗi này đã bị tắt trên máy chủ này.",
+    "source": "875847149664"
+  },
+  "payouts.rcpt.why.ethereum_classic": {
+    "text": "Không có trình khám phá nào mà CashPilot dùng được có liệt kê các giao dịch chuyển Ethereum Classic.",
+    "source": "5ccfadb3401b"
+  },
+  "payouts.rcpt.why.explorer_failed": {
+    "text": "Không đọc được trình khám phá. CashPilot sẽ thử lại sau vài phút.",
+    "source": "62cee2d1aa56"
+  },
+  "payouts.rcpt.why.incomplete": {
+    "text": "Lịch sử quá dài để đọc hết, hoặc một khoản thanh toán vẫn đang chờ xử lý, nên CashPilot chưa thể xác định.",
+    "source": "9f4bc18cf15e"
+  },
+  "payouts.rcpt.why.invalid_address": {
+    "text": "Địa chỉ này không hợp lệ cho chuỗi của nó.",
+    "source": "593d81f98886"
+  },
+  "payouts.rcpt.why.kaspa_history": {
+    "text": "Trình khám phá của Kaspa không thể liệt kê toàn bộ lịch sử của một địa chỉ. Chỉ có số dư lớn hơn 0 mới cho thấy đã có thứ gì đó đến.",
+    "source": "99656c2f3c08"
+  },
+  "payouts.rcpt.why.key_refused": {
+    "text": "Etherscan đã từ chối khóa trong CASHPILOT_ETHERSCAN_API_KEY.",
+    "source": "122653671924"
+  },
+  "payouts.rcpt.why.monero": {
+    "text": "Giao dịch chuyển Monero được thiết kế để riêng tư, nên không ai có thể liệt kê chúng.",
+    "source": "f027c5fff132"
+  },
+  "payouts.rcpt.why.no_explorer": {
+    "text": "Chưa có trình khám phá nào được thiết lập cho chuỗi này.",
+    "source": "7b0c287d0f31"
+  },
+  "payouts.rcpt.why.rate_limited": {
+    "text": "Trình khám phá đang giới hạn yêu cầu. CashPilot sẽ thử lại sau vài phút.",
+    "source": "7be832b7a9f6"
+  },
+  "payouts.rcpt.why.solana": {
+    "text": "Khoản thanh toán token Solana được chuyển vào một tài khoản token không có trong lịch sử của địa chỉ này.",
+    "source": "7e547864890e"
+  },
+  "payouts.rcpt.why.unknown": {
+    "text": "CashPilot không xác định được đã có gì đến địa chỉ này hay chưa.",
+    "source": "09e1e77ae0a9"
   },
   "payouts.rest.title": {
     "text": "Chưa triển khai",

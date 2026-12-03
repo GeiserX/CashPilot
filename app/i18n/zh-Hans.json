@@ -11147,6 +11147,10 @@
     "text": "（离线）",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.failed": {
+    "text": "无法检查到账记录。",
+    "source": "eff1ba767738"
+  },
   "payouts.rcpt.no_key_tip": {
     "text": "要检查 Ethereum 或 Polygon 上的到账情况，请将 CASHPILOT_ETHERSCAN_API_KEY 设置为你自己的 Etherscan API 密钥。",
     "source": "d812cd53095e"
@@ -11174,6 +11178,54 @@
   "payouts.rcpt.seen_tip": {
     "text": "有款项到达了此地址。这并不能说明是谁发送的，也不能说明它值多少。",
     "source": "6b171c23e509"
+  },
+  "payouts.rcpt.why.chain_off": {
+    "text": "此服务器已关闭对此链的链上检查。",
+    "source": "875847149664"
+  },
+  "payouts.rcpt.why.ethereum_classic": {
+    "text": "CashPilot 可用的区块浏览器都不列出 Ethereum Classic 的转账。",
+    "source": "5ccfadb3401b"
+  },
+  "payouts.rcpt.why.explorer_failed": {
+    "text": "无法读取区块浏览器。CashPilot 会在几分钟后重试。",
+    "source": "62cee2d1aa56"
+  },
+  "payouts.rcpt.why.incomplete": {
+    "text": "历史记录太长，无法完整读取，或者还有一笔付款仍在处理中，所以 CashPilot 暂时无法判断。",
+    "source": "9f4bc18cf15e"
+  },
+  "payouts.rcpt.why.invalid_address": {
+    "text": "此地址对其所在的链无效。",
+    "source": "593d81f98886"
+  },
+  "payouts.rcpt.why.kaspa_history": {
+    "text": "Kaspa 的区块浏览器无法列出一个地址的完整历史记录。只有余额大于零才能说明曾有款项到账。",
+    "source": "99656c2f3c08"
+  },
+  "payouts.rcpt.why.key_refused": {
+    "text": "Etherscan 拒绝了 CASHPILOT_ETHERSCAN_API_KEY 中的密钥。",
+    "source": "122653671924"
+  },
+  "payouts.rcpt.why.monero": {
+    "text": "Monero 的转账在设计上就是私密的，所以任何人都无法列出。",
+    "source": "f027c5fff132"
+  },
+  "payouts.rcpt.why.no_explorer": {
+    "text": "此链未设置区块浏览器。",
+    "source": "7b0c287d0f31"
+  },
+  "payouts.rcpt.why.rate_limited": {
+    "text": "区块浏览器正在限制请求。CashPilot 会在几分钟后重试。",
+    "source": "7be832b7a9f6"
+  },
+  "payouts.rcpt.why.solana": {
+    "text": "Solana 代币付款会进入一个代币账户，而此地址的历史记录不会列出该账户。",
+    "source": "7e547864890e"
+  },
+  "payouts.rcpt.why.unknown": {
+    "text": "CashPilot 无法判断此地址是否收到过任何款项。",
+    "source": "09e1e77ae0a9"
   },
   "payouts.rest.title": {
     "text": "未部署",

@@ -11147,6 +11147,10 @@
     "text": " (офлайн)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.failed": {
+    "text": "Не вдалося перевірити надходження.",
+    "source": "eff1ba767738"
+  },
   "payouts.rcpt.no_key_tip": {
     "text": "Щоб перевірити надходження в Ethereum або Polygon, вкажіть у CASHPILOT_ETHERSCAN_API_KEY свій API-ключ Etherscan.",
     "source": "d812cd53095e"
@@ -11174,6 +11178,54 @@
   "payouts.rcpt.seen_tip": {
     "text": "На цю адресу щось надходило. Хто це надіслав і скільки це коштує, не видно.",
     "source": "6b171c23e509"
+  },
+  "payouts.rcpt.why.chain_off": {
+    "text": "Перевірки on-chain для цього блокчейну вимкнено на цьому сервері.",
+    "source": "875847149664"
+  },
+  "payouts.rcpt.why.ethereum_classic": {
+    "text": "Жоден оглядач блоків, доступний для CashPilot, не показує перекази в мережі Ethereum Classic.",
+    "source": "5ccfadb3401b"
+  },
+  "payouts.rcpt.why.explorer_failed": {
+    "text": "Не вдалося прочитати дані оглядача блоків. CashPilot спробує знову за кілька хвилин.",
+    "source": "62cee2d1aa56"
+  },
+  "payouts.rcpt.why.incomplete": {
+    "text": "Історія надто довга, щоб прочитати її повністю, або платіж ще очікує підтвердження, тому CashPilot поки не може сказати.",
+    "source": "9f4bc18cf15e"
+  },
+  "payouts.rcpt.why.invalid_address": {
+    "text": "Ця адреса недійсна для свого блокчейну.",
+    "source": "593d81f98886"
+  },
+  "payouts.rcpt.why.kaspa_history": {
+    "text": "Оглядач блоків мережі Kaspa не може показати повну історію адреси. Лише баланс понад нуль показує, що щось надійшло.",
+    "source": "99656c2f3c08"
+  },
+  "payouts.rcpt.why.key_refused": {
+    "text": "Etherscan відхилив ключ із CASHPILOT_ETHERSCAN_API_KEY.",
+    "source": "122653671924"
+  },
+  "payouts.rcpt.why.monero": {
+    "text": "Перекази в мережі Monero приватні за задумом, тому ніхто не може їх показати.",
+    "source": "f027c5fff132"
+  },
+  "payouts.rcpt.why.no_explorer": {
+    "text": "Для цього блокчейну не налаштовано оглядач блоків.",
+    "source": "7b0c287d0f31"
+  },
+  "payouts.rcpt.why.rate_limited": {
+    "text": "Оглядач блоків обмежує кількість запитів. CashPilot спробує знову за кілька хвилин.",
+    "source": "7be832b7a9f6"
+  },
+  "payouts.rcpt.why.solana": {
+    "text": "Виплата токенами в мережі Solana надходить на токен-рахунок, якого немає в історії цієї адреси.",
+    "source": "7e547864890e"
+  },
+  "payouts.rcpt.why.unknown": {
+    "text": "CashPilot не зміг визначити, чи надходило щось на цю адресу.",
+    "source": "09e1e77ae0a9"
   },
   "payouts.rest.title": {
     "text": "Не розгорнуто",

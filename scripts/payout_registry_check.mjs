@@ -43,7 +43,7 @@ function extract(name, source = html) {
 // Evaluate the real esc/payoutAddressCell/payoutRow together, since they call
 // one another. A stub for esc() here would let escaping break while this stayed
 // green — exactly the failure these harnesses exist to catch.
-const src = [extract('esc'), extract('payoutAddressCell'), extract('cashOutLink'), extract('balanceCell'), extract('receiptLine'), extract('criticalStateRow'), extract('backupBoxRow'), extract('exportForm'), extract('runsOnCell'), extract('stateCell'), extract('payoutRow')].join('\n');
+const src = [extract('esc'), extract('payoutAddressCell'), extract('cashOutLink'), extract('balanceCell'), extract('receiptLine'), extract('receiptWhy'), extract('criticalStateRow'), extract('backupBoxRow'), extract('exportForm'), extract('runsOnCell'), extract('stateCell'), extract('payoutRow')].join('\n');
 // payoutRow reads the module-level _balances map, so give it an empty one --
 // the balance cell is exercised directly below.
 const {payoutAddressCell, payoutRow, cashOutLink, balanceCell, receiptLine, criticalStateRow, exportForm, runsOnCell, stateCell} = new Function(
@@ -367,8 +367,62 @@ check('last year refreshes both date limits', fields.start.max === '2027-01-02' 
   check('an answer about another address is not shown', receiptLine({state: 'known', arrived: true, address: 'bc1qother'}, A) === '');
   check('a row with no single address shows nothing', receiptLine({state: 'known', arrived: true, address: A}, null) === '');
   check('a missing answer renders nothing', receiptLine(undefined, A) === '');
-  const hostile = receiptLine({state: 'unreachable', address: A, detail: '"><img src=x onerror=alert(1)>'}, A);
-  check('the explorer detail is escaped', !hostile.includes('<img'), hostile);
+  const hostile = receiptLine({state: 'unreachable', address: A, detail: '"><img src=x onerror=alert(1)>', reason: '"><img src=x>'}, A);
+  check('a hostile detail or reason never reaches the page', !hostile.includes('<img') && !hostile.includes('onerror'), hostile);
+  const why = receiptLine({state: 'unreachable', address: A, detail: 'English only', reason: 'rate_limited'}, A);
+  check('the reason is shown from the translations, not the English detail', why.includes(t('payouts.rcpt.why.rate_limited')) && !why.includes('English only'), why);
+  // The fallback is checked against the English text itself, not through the
+  // same lookup the page uses, so a lookup that returns its raw key fails here.
+  const UNKNOWN = 'CashPilot could not tell whether anything arrived at this address.';
+  for (const reason of [undefined, null, 'some_future_reason', 'toString', '__proto__', {toString: null}, ['rate_limited'], 42]) {
+    let out;
+    try {
+      out = receiptLine({state: 'unreachable', address: A, reason}, A);
+    } catch (err) {
+      out = `threw ${err}`;
+    }
+    check(`an unknown reason (${typeof reason === 'object' ? JSON.stringify(reason) : reason}) reads as could not tell`, out.includes(UNKNOWN), out);
+  }
+  // A translation with an apostrophe must reach the title attribute escaped.
+  const kaspa = receiptLine({state: 'unreachable', address: A, reason: 'kaspa_history'}, A);
+  check('a reason text with a quote is escaped in the tooltip', kaspa.includes('Kaspa&#39;s explorer') && !kaspa.includes("Kaspa's"), kaspa);
+}
+
+// The receipts request: failure shows a notice with Retry, success hides it,
+// and an older request that ends late changes nothing.
+{
+  const notice = {style: {display: 'none'}};
+  let filled = 0;
+  const pending = [];
+  const ctx = {
+    document: {getElementById: (id) => (id === 'payout-receipts-failed' ? notice : null)},
+    CP: {api: () => new Promise((resolve, reject) => pending.push({resolve, reject}))},
+    fillBalanceCells: () => { filled++; },
+    _receipts: {},
+  };
+  const page = (() => {
+    const pre = html.slice(html.indexOf('var _receiptsRequest'), html.indexOf('async function loadReceipts'));
+    return runInNewContext(`(function () { var _receipts = {}; ${pre} async ${extract("loadReceipts")} return {loadReceipts, get receipts() { return _receipts; }}; })()`, ctx);
+  })();
+  const settle = () => new Promise((r) => setImmediate(r));
+
+  let p = page.loadReceipts(); pending.shift().reject(new Error('down')); await p; await settle();
+  check('a failed receipts request shows the notice', notice.style.display === '', JSON.stringify(notice));
+  p = page.loadReceipts(); pending.shift().reject(new Error('down')); await p; await settle();
+  check('a second failure keeps the notice', notice.style.display === '');
+  p = page.loadReceipts(); pending.shift().resolve({receipts: {x: {state: 'known'}}}); await p; await settle();
+  check('a later success hides the notice and fills the rows', notice.style.display === 'none' && filled === 1 && 'x' in page.receipts);
+
+  const older = page.loadReceipts();
+  const newer = page.loadReceipts();
+  const [first, second] = [pending.shift(), pending.shift()];
+  second.resolve({receipts: {y: {state: 'known'}}}); await newer; await settle();
+  first.reject(new Error('late')); await older; await settle();
+  check('an older request that fails late does not bring the notice back', notice.style.display === 'none', JSON.stringify(notice));
+  check('the newer answer stays', 'y' in page.receipts && filled === 2);
+
+  const retry = html.match(/getElementById\('payout-receipts-retry'\)[\s\S]{0,120}addEventListener\('click', loadReceipts\)/);
+  check('the Retry button runs the receipts request again', Boolean(retry));
 }
 
 if (failures) {

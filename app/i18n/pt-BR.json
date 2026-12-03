@@ -11147,6 +11147,10 @@
     "text": " (offline)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.failed": {
+    "text": "Não foi possível verificar os recebimentos.",
+    "source": "eff1ba767738"
+  },
   "payouts.rcpt.no_key_tip": {
     "text": "Para verificar o que chegou em Ethereum ou Polygon, defina CASHPILOT_ETHERSCAN_API_KEY com a sua própria chave de API do Etherscan.",
     "source": "d812cd53095e"
@@ -11174,6 +11178,54 @@
   "payouts.rcpt.seen_tip": {
     "text": "Algo chegou a este endereço. Isso não mostra quem enviou nem quanto vale.",
     "source": "6b171c23e509"
+  },
+  "payouts.rcpt.why.chain_off": {
+    "text": "As verificações on-chain desta blockchain estão desativadas neste servidor.",
+    "source": "875847149664"
+  },
+  "payouts.rcpt.why.ethereum_classic": {
+    "text": "Nenhum explorador que o CashPilot possa usar lista as transferências de Ethereum Classic.",
+    "source": "5ccfadb3401b"
+  },
+  "payouts.rcpt.why.explorer_failed": {
+    "text": "Não foi possível ler o explorador. O CashPilot tenta de novo em alguns minutos.",
+    "source": "62cee2d1aa56"
+  },
+  "payouts.rcpt.why.incomplete": {
+    "text": "O histórico é longo demais para ler por inteiro, ou um pagamento ainda está pendente, então o CashPilot ainda não consegue saber.",
+    "source": "9f4bc18cf15e"
+  },
+  "payouts.rcpt.why.invalid_address": {
+    "text": "Este endereço não é válido para a sua blockchain.",
+    "source": "593d81f98886"
+  },
+  "payouts.rcpt.why.kaspa_history": {
+    "text": "O explorador da Kaspa não consegue listar o histórico completo de um endereço. Só um saldo acima de zero mostra que algo chegou.",
+    "source": "99656c2f3c08"
+  },
+  "payouts.rcpt.why.key_refused": {
+    "text": "O Etherscan recusou a chave em CASHPILOT_ETHERSCAN_API_KEY.",
+    "source": "122653671924"
+  },
+  "payouts.rcpt.why.monero": {
+    "text": "As transferências de Monero são privadas por design, então ninguém consegue listá-las.",
+    "source": "f027c5fff132"
+  },
+  "payouts.rcpt.why.no_explorer": {
+    "text": "Nenhum explorador está configurado para esta blockchain.",
+    "source": "7b0c287d0f31"
+  },
+  "payouts.rcpt.why.rate_limited": {
+    "text": "O explorador está limitando as solicitações. O CashPilot tenta de novo em alguns minutos.",
+    "source": "7be832b7a9f6"
+  },
+  "payouts.rcpt.why.solana": {
+    "text": "Um pagamento em token na Solana cai em uma conta de token que o histórico deste endereço não lista.",
+    "source": "7e547864890e"
+  },
+  "payouts.rcpt.why.unknown": {
+    "text": "O CashPilot não conseguiu saber se algo chegou a este endereço.",
+    "source": "09e1e77ae0a9"
   },
   "payouts.rest.title": {
     "text": "Não implantados",
