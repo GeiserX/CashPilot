@@ -20,7 +20,6 @@ import math
 import os
 import re
 import secrets
-import shlex
 import socket
 import time
 import urllib.parse
@@ -5242,7 +5241,7 @@ def _instance_spec(spec: dict[str, Any], instance: int, docker_conf: dict[str, A
     # A command that carries a device name (Traffmonetizer's --device-name) is
     # filled again from this copy's env, or every copy registers as the first.
     if spec.get("command") and docker_conf.get("command"):
-        copy["command"] = _filled_command(docker_conf["command"], env)
+        copy["command"] = orchestrator.filled_catalog_command(docker_conf["command"], env)
     elif spec.get("command"):
         copy["command"] = rename(spec["command"])
     return copy
@@ -5278,13 +5277,6 @@ async def api_deploy(
 #: See api_deploy and api_delete_custom_service.
 _custom_deploying: collections.Counter[str] = collections.Counter()
 _custom_deleting: collections.Counter[str] = collections.Counter()
-
-
-def _filled_command(template: str | None, env: dict[str, Any]) -> str | None:
-    """Fill a command template and quote each argument for Docker's string API."""
-    if not template or "${" not in template:
-        return template or None
-    return shlex.join(orchestrator.catalog_command_tokens(template, env))
 
 
 async def _deploy(
@@ -5609,14 +5601,20 @@ async def _deploy(
         spec = await _fence_gated_spec(spec, docker_conf, merged_env, worker_id, slug, divergence, custom_image)
 
     if raw_command:
-        spec["command"] = _filled_command(raw_command, merged_env)
+        spec["command"] = orchestrator.filled_catalog_command(raw_command, merged_env)
     else:
         spec.pop("command", None)
     if is_custom:
         # What the worker labels the container with, so it reads as user-supplied
         # wherever it shows up. _instance_spec carries it to every copy.
         spec["labels"] = {constants.LABEL_CUSTOM: "true"}
-    elif recorded and "command" in recorded and recorded.get("command") != _filled_command(raw_command, recorded_env):
+    elif (
+        recorded
+        and "command" in recorded
+        and not drift.same_docker_command(
+            recorded.get("command"), orchestrator.filled_catalog_command(raw_command, recorded_env)
+        )
+    ):
         # Only a catalog command that changed since the last deploy. Compared
         # with the current template filled from the RECORDED env, so a value on
         # the command line that changed on purpose (a device name, a retyped
