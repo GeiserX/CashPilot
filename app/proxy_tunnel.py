@@ -5344,7 +5344,8 @@ def _stop_and_read_trip(client: Any, tunnel: Any, seen: list[bool | None]) -> bo
         _stop_gate(client, tunnel)
         if gate is not None:
             gate.reload()
-        if tripped_before or tripped(client, tunnel):
+        # The gate read before the stop counts too: it can be gone by tripped()'s own lookup.
+        if tripped_before or tripped(client, tunnel) or _exited_tripped(gate):
             return True
         # Stopped as far as Docker says: an exit to show. A paused one is not,
         # and an isolated one's gate that is gone never showed how it stopped.
