@@ -659,19 +659,19 @@ def dashboard_host(argv: list[str] | None = None) -> str:
     The image starts uvicorn with ``--host 0.0.0.0`` (Dockerfile CMD), and the
     compose files choose the host side with ``CASHPILOT_BIND_ADDR`` for both
     ports. Outside Docker this reads the same ``--host`` (or ``UVICORN_HOST``),
-    and falls back to uvicorn's own default, loopback. The last ``--host``
-    wins, in either form, as on uvicorn's own command line.
+    and falls back to uvicorn's own default, loopback.
+
+    The command line is parsed by uvicorn's own click command, so the answer
+    is what uvicorn bound: the last ``--host`` wins in either form, and a
+    ``--host=...`` that is the value of another option (``--app-dir
+    --host=0.0.0.0``) is not taken as a host. Resilient parsing never prints
+    or exits; an option left without its value is ignored.
     """
+    from uvicorn.main import main as uvicorn_command
+
     args = sys.argv if argv is None else argv
-    value: str | None = None
-    for i, arg in enumerate(args):
-        if arg == "--host" and i + 1 < len(args):
-            value = args[i + 1]
-        elif arg.startswith("--host="):
-            value = arg.split("=", 1)[1]
-    if value is not None:
-        return value
-    return os.getenv("UVICORN_HOST", "").strip() or "127.0.0.1"
+    ctx = uvicorn_command.make_context("uvicorn", list(args[1:]), resilient_parsing=True)
+    return ctx.params["host"]
 
 
 def dashboard_port(argv: list[str] | None = None) -> int | None:
