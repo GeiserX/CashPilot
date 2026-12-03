@@ -144,6 +144,9 @@ LOG_TAG=cashpilot-vm
 say() { printf '%s\n' "$*"; }
 warn() { printf 'cashpilot-vm: %s\n' "$*" >&2; }
 die() { printf 'cashpilot-vm: %s\n' "$*" >&2; exit 1; }
+# Leading and trailing whitespace only: a key of spaces is no key, the same rule
+# as fleet_key.env_key() in the app.
+trim() { local v="$1"; v="${v#"${v%%[![:space:]]*}"}"; printf '%s' "${v%"${v##*[![:space:]]}"}"; }
 log() {
   # The guard's log: the journal on systemd hosts, syslog on Unraid.
   if command -v logger >/dev/null 2>&1; then logger -t "$LOG_TAG" -- "$*" || true; fi
@@ -1454,11 +1457,13 @@ EOF
     read -r -p "Continue? [y/N] " answer </dev/tty
     [[ "$answer" =~ ^[Yy] ]] || die "nothing was changed"
   fi
-  local api_key="${CASHPILOT_API_KEY:-}"
+  local api_key
+  api_key=$(trim "${CASHPILOT_API_KEY:-}")
   if [ -z "$api_key" ]; then
     [ -r /dev/tty ] || die "set CASHPILOT_API_KEY or run this from a terminal"
     read -r -s -p "Paste your fleet key (the CASHPILOT_API_KEY your workers use): " api_key </dev/tty
     echo
+    api_key=$(trim "$api_key")
   fi
   [ ${#api_key} -ge 16 ] || die "that key is too short"
   [[ "$api_key" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || die "that key has characters a fleet key does not have"

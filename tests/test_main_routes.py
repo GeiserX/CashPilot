@@ -1906,6 +1906,13 @@ class TestApiEnvInfo:
             resp = client.get("/api/env-info")
             assert resp.status_code == 403
 
+    def test_a_blank_api_key_is_not_set_via_env(self, client):
+        with _auth_owner(), patch.dict(os.environ, {"CASHPILOT_API_KEY": "   "}, clear=False):
+            rows = {e["key"]: e for e in client.get("/api/env-info").json()}
+        fleet = rows["CASHPILOT_API_KEY"]
+        assert fleet["set_via_env"] is False
+        assert fleet["is_set"] is False
+
     def test_api_env_info_no_secret_value(self, client):
         """Secret rows must drop 'value' and expose 'is_set' instead."""
         with (

@@ -980,3 +980,12 @@ echo "locked=$GUARD_LOCKED"; grep -c probes "$CALLS" || true
         "yes" if locked else "no",
     )
     assert out.split() == (["locked=1", "1"] if locked else ["locked=0", "0"])
+
+
+@pytest.mark.parametrize(
+    ("raw", "trimmed"),
+    [("   ", ""), ("\t\n", ""), ("  key-123  ", "key-123"), ("key-123", "key-123"), ("", "")],
+)
+def test_trim_matches_the_apps_fleet_key_rule(raw, trimmed):
+    # A CASHPILOT_API_KEY of spaces must count as unset, so install asks for it.
+    assert _run('printf "[%s]" "$(trim "$1")"', raw) == f"[{trimmed}]"
