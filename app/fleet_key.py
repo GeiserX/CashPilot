@@ -41,6 +41,16 @@ _reported_failure: tuple[Path, str] | None = None
 _reported_read_failure: tuple[Path, str] | None = None
 
 
+def env_key() -> str:
+    """CASHPILOT_API_KEY as configured, or "" when it is unset or only blank.
+
+    A value of spaces is a mistake in a compose file, never a key: treating it
+    as set made the UI and the worker agree on a key of whitespace and skipped
+    the shared key file. Every reader of the variable goes through here.
+    """
+    return os.getenv("CASHPILOT_API_KEY", "").strip()
+
+
 def resolve_fleet_key() -> str:
     """Resolve the fleet API key.
 
@@ -53,7 +63,7 @@ def resolve_fleet_key() -> str:
     workers long after the cause was gone. Only the LOG is suppressed.
     """
     global _resolved, _reported_failure, _reported_read_failure
-    key = os.getenv("CASHPILOT_API_KEY", "")
+    key = env_key()
     if key:
         return key
 

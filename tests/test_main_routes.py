@@ -2283,6 +2283,15 @@ class TestApiFleet:
             assert "api_key" not in data
             assert "source" in data
 
+    def test_a_blank_env_key_does_not_report_env_as_the_source(self, client):
+        with (
+            _auth_owner(),
+            patch("app.main.FLEET_API_KEY", "file-key"),
+            patch.dict(os.environ, {"CASHPILOT_API_KEY": "   "}),
+        ):
+            data = client.get("/api/fleet/api-key").json()
+        assert data["source"] == "file"
+
     def test_api_fleet_api_key_non_owner(self, client):
         with _auth_viewer():
             resp = client.get("/api/fleet/api-key")

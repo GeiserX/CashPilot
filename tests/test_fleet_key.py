@@ -32,6 +32,19 @@ class TestResolveFleetKey:
         # No file should have been created
         assert not (fleet_dir / ".fleet_key").exists()
 
+    @pytest.mark.parametrize("blank", [" ", "   ", "\t", " \n "])
+    def test_a_blank_env_var_is_not_a_key(self, fleet_dir: Path, blank: str):
+        """A CASHPILOT_API_KEY of only whitespace falls through to the shared key file."""
+        (fleet_dir / ".fleet_key").write_text("existing-shared-key")
+        with patch.dict(os.environ, {"CASHPILOT_API_KEY": blank}):
+            assert fleet_key.env_key() == ""
+            assert fleet_key.resolve_fleet_key() == "existing-shared-key"
+
+    def test_the_env_key_is_stripped(self, fleet_dir: Path):
+        """Stray spaces around a pasted key are not part of the key."""
+        with patch.dict(os.environ, {"CASHPILOT_API_KEY": "  env-key-123\n"}):
+            assert fleet_key.resolve_fleet_key() == "env-key-123"
+
     def test_reads_existing_key_file(self, fleet_dir: Path):
         """If the key file already exists, read it."""
         key_file = fleet_dir / ".fleet_key"
