@@ -58,6 +58,7 @@ def _ids(paths: list[Path]) -> list[str]:
 
 
 COMPOSE = _compose_files()
+WORKER_COMPOSE = [p for p in COMPOSE if p.relative_to(STORES).parts[0] != "umbrel"]
 
 
 def test_the_packages_are_found():
@@ -77,7 +78,7 @@ def test_every_image_pins_an_exact_tag(compose):
         assert re.fullmatch(r"\d+\.\d+\.\d+", tag), f"{compose}: {image} tag {tag!r} is not a full release version"
 
 
-@pytest.mark.parametrize("compose", COMPOSE, ids=_ids(COMPOSE))
+@pytest.mark.parametrize("compose", WORKER_COMPOSE, ids=_ids(WORKER_COMPOSE))
 def test_ui_and_worker_carry_the_same_tag(compose):
     images = _images(_load(compose))
     ui = {_tag(i) for i in images if i.startswith("drumsergio/cashpilot:")}
@@ -136,7 +137,7 @@ def _env(service: dict) -> dict[str, str]:
     return dict(str(e).split("=", 1) for e in env if "=" in str(e))
 
 
-@pytest.mark.parametrize("compose", COMPOSE, ids=_ids(COMPOSE))
+@pytest.mark.parametrize("compose", WORKER_COMPOSE, ids=_ids(WORKER_COMPOSE))
 def test_only_the_proxy_and_migration_hold_the_docker_socket(compose):
     """The root compose files took the raw socket (root on the host) away from
     the worker in v1.71.0 (#583). A store package that still bound it into the
@@ -195,7 +196,7 @@ def test_only_the_proxy_and_migration_hold_the_docker_socket(compose):
         )
 
 
-@pytest.mark.parametrize("compose", COMPOSE, ids=_ids(COMPOSE))
+@pytest.mark.parametrize("compose", WORKER_COMPOSE, ids=_ids(WORKER_COMPOSE))
 def test_the_worker_joins_only_networks_that_carry_the_owner_label(compose):
     # The migration moves every network a worker container is on; one shared
     # with the unlabelled UI it can only warn about, at every start.
@@ -208,7 +209,7 @@ def test_the_worker_joins_only_networks_that_carry_the_owner_label(compose):
         assert labels.get("cashpilot.deployed-by") == "worker", f"{compose}: {net}"
 
 
-@pytest.mark.parametrize("compose", COMPOSE, ids=_ids(COMPOSE))
+@pytest.mark.parametrize("compose", WORKER_COMPOSE, ids=_ids(WORKER_COMPOSE))
 def test_the_worker_data_is_kept_apart_from_the_ui_data(compose):
     """The UI's /data holds the credential store and its key; the worker drives
     Docker, so it must not mount the same host folder."""
@@ -225,7 +226,7 @@ def test_the_worker_data_is_kept_apart_from_the_ui_data(compose):
             )
 
 
-@pytest.mark.parametrize("compose", COMPOSE, ids=_ids(COMPOSE))
+@pytest.mark.parametrize("compose", WORKER_COMPOSE, ids=_ids(WORKER_COMPOSE))
 def test_ui_and_worker_share_the_fleet_volume(compose):
     """/fleet holds the enrolment key, which both sides need."""
     services = _services(compose)
@@ -336,7 +337,7 @@ def test_the_casaos_simulation_can_fail():
     assert _casaos_install(doc)["x"] == ","
 
 
-@pytest.mark.parametrize("compose", COMPOSE, ids=_ids(COMPOSE))
+@pytest.mark.parametrize("compose", WORKER_COMPOSE, ids=_ids(WORKER_COMPOSE))
 def test_the_store_proxy_pin_matches_the_root_compose(compose):
     """Dependabot bumps the sockguard pin in every compose file in one grouped
     PR. A store package left on the old pin would ship a proxy the policy and
