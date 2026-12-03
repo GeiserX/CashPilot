@@ -1395,6 +1395,12 @@ guard_raise() {
   local rc=0
   link_lock || return 1
   if is_desktop && ! guard_pass_current; then return 2; fi
+  # A raise after any cut voids the last proof: gen moves, so a proof made
+  # before the cut (a lookup that failed and came back with the same IP, a
+  # repair that changed nothing) never counts again.
+  if is_desktop && ! guest_held_down && [ "$(tap_state)" != up ]; then
+    guard_gen_own || return 1
+  fi
   guard_connect || rc=1
   if [ "$rc" = 0 ] && is_desktop && ! guest_held_down && ! guard_pass_current; then
     link_cut || return 1
@@ -1581,7 +1587,6 @@ guard_check() {
       guard_fail "the host's forwarding or NAT rules could not be put back, so the guest is cut off"
       return 1
     fi
-    guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }
     r=0; guard_raise || r=$?
     case "$r" in 0) ;; 2) return 2 ;; *) guard_fail "the guest's link would not come up"; return 1 ;; esac
     log "$reason; connected"
@@ -1615,7 +1620,6 @@ guard_check() {
       fi
       if live=$(ns_fingerprint) && fp_same "$live" "$golden"; then
         [ "$was" = down ] || record_cut "drift; the fence was written back and checked exactly"
-        guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }
         r=0; guard_raise || r=$?
         case "$r" in 0) ;; 2) return 2 ;; *) guard_fail "the guest's link would not come up"; return 1 ;; esac
         reason="drift repaired"
@@ -3559,6 +3563,15 @@ selftest_if_asked() {
   proof_start
 }
 
+# verify's hold of the proof lock (fd 7), kept to its end.
+PROOF_LOCKED=0
+proof_lock_verify() {
+  [ "$PROOF_LOCKED" = 1 ] && return 0
+  exec 7>"$RUN_DIR/proof.lock"
+  flock -w 130 7 || die "a proof still runs after 130 s; try again in a minute"
+  PROOF_LOCKED=1
+}
+
 # A host chain that reads back without the red run's rule. A read that fails
 # (the xtables lock timed out) is no proof that the rule is gone.
 # Desktop mode, after verify's probes: a forbidden target that answered the
@@ -3610,8 +3623,7 @@ cmd_verify() {
     # next guard pass finds the hold abandoned and repairs the fence.
     verify_lock
     # And no proof probes the open fence: one that runs now ends first.
-    exec 7>"$RUN_DIR/proof.lock"
-    flock -w 130 7 || die "a proof still runs after 130 s; try again in a minute"
+    proof_lock_verify
     echo "$$ $(date +%s)" >"$RUN_DIR/hold"
     trap 'rm -f "$RUN_DIR/hold"; guard_pass >/dev/null || true' EXIT
     # Opening the fence is a change of it: under the fence lock, let go once
@@ -3669,20 +3681,29 @@ cmd_verify() {
     if [ "$json" = 1 ]; then exec 1>&3 3>&-; fi
   fi
   verify_lock
+  # As a proof does: the proof lock, so the automatic proof's probes and
+  # writes never run alongside these, and the cut count, gen and the tap
+  # before and after the probes, so a result across a cut is never saved.
+  proof_lock_verify
+  local rc=0 snap0 snap1 label=loud
+  [ "$json" = 0 ] || label=quiet
+  snap0=$(fence_snapshot) || die "the fence is being changed right now, so nothing was probed; try again in a minute"
+  selftest_once "$label" || rc=1
+  verify_leak
+  snap1=$(fence_snapshot) || snap1=changed
+  if [ "$snap1" != "$snap0" ]; then
+    rc=1
+    SELFTEST_LINES+="FAIL  the guest's link was cut or the fence changed while the probes ran, so they prove nothing; run verify again"$'\n'
+    [ "$json" = 1 ] || say "FAIL  the guest's link was cut or the fence changed while the probes ran, so they prove nothing; run verify again"
+  elif ! save_selftest "$rc"; then
+    warn "the result could not be written into the guest, so the UI does not show it yet"
+  fi
   if [ "$json" = 1 ]; then
-    local rc=0
-    selftest_once quiet || rc=1
-    verify_leak
-    save_selftest "$rc" || warn "the result could not be written into the guest, so the UI does not show it yet"
     # A red run that proved nothing fails the whole check, even after a green run.
     [ "$red_failed" = 0 ] || rc=1
     printf '{"ok": %s, "checked_at": %s, "lines": %s}\n' "$([ $rc = 0 ] && echo true || echo false)" "$(date +%s)" "$(json_str "$SELFTEST_LINES")"
     return $rc
   fi
-  local rc=0
-  selftest_once loud || rc=1
-  verify_leak
-  save_selftest "$rc" || warn "the result could not be written into the guest, so the UI does not show it yet"
   if [ $rc = 0 ]; then say "GREEN: the UI and the internet answered, and every address it probed on the host, the LAN and the tailnet stayed blocked."; else say "RED: see the FAIL lines above."; fi
   if [ "$red_failed" = 1 ]; then
     say "FAILED: the red run did not prove that the probes see an open fence."
