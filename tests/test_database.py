@@ -251,6 +251,35 @@ class TestConfig:
 
         asyncio.run(run())
 
+    def test_repocket_payout_baseline_requires_a_current_account_reading(self, db):
+        async def run():
+            await database.set_config("repocket_email", "other@example.test")
+            await database.upsert_earnings("repocket", 6, "USD", date="2026-01-01")
+            await database.upsert_earnings("repocket", 8, "USD", date="2026-01-03", source="desktop")
+            conn = await database._get_db()
+            try:
+                await conn.execute(
+                    "UPDATE config SET updated_at = '2026-01-02 00:00:00' WHERE key = 'repocket_email'"
+                )
+                await conn.execute("UPDATE earnings SET created_at = date || ' 12:00:00'")
+                await conn.commit()
+            finally:
+                await conn.close()
+            assert await database.get_latest_balance("repocket", "USD", account_key="repocket_email") is None
+            await database.upsert_earnings("repocket", 3, "USD", date="2026-01-02")
+            assert await database.get_latest_balance("repocket", "USD", account_key="repocket_email") == 3
+            await database.delete_config_keys(["repocket_email"])
+            assert await database.get_latest_balance("repocket", "USD", account_key="repocket_email") is None
+            conn = await database._get_db()
+            try:
+                await conn.execute("INSERT INTO config (key, value) VALUES ('repocket_email', 'legacy@example.test')")
+                await conn.commit()
+            finally:
+                await conn.close()
+            assert await database.get_latest_balance("repocket", "USD", account_key="repocket_email") == 3
+
+        asyncio.run(run())
+
     def test_repocket_email_timestamp_tracks_account_changes(self, db):
         async def run():
             email = "first@example.test"

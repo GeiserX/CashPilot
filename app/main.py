@@ -1593,7 +1593,12 @@ async def _detect_payout(result: Any) -> dict[str, str] | None:
     """
     try:
         # Another currency means the user switched coins: no drop to compare.
-        previous = await database.get_latest_balance(result.platform, result.currency)
+        # Repocket's payout tier belongs to the account. A balance read before
+        # the email changed cannot support a payout on the new account.
+        if result.platform == "repocket":
+            previous = await database.get_latest_balance(result.platform, result.currency, account_key="repocket_email")
+        else:
+            previous = await database.get_latest_balance(result.platform, result.currency)
         if previous is None:
             return None
         try:

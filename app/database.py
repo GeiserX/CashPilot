@@ -6121,7 +6121,9 @@ async def get_node_totals() -> dict[str, dict[str, Any]]:
         await db.close()
 
 
-async def get_latest_balance(platform: str, currency: str | None = None) -> float | None:
+async def get_latest_balance(
+    platform: str, currency: str | None = None, *, account_key: str | None = None
+) -> float | None:
     """The most recent recorded balance for a platform, or None if never seen.
 
     None matters: a first-ever reading has nothing to compare against, and
@@ -6131,12 +6133,23 @@ async def get_latest_balance(platform: str, currency: str | None = None) -> floa
 
     With ``currency``, a latest reading in another currency is also None: a
     multi-coin pool whose user switched coins has nothing comparable either.
+
+    With ``account_key``, only server readings from after the account setting
+    changed qualify. Older settings without a timestamp retain their baseline.
     """
     db = await _get_db()
     try:
         cursor = await db.execute(
-            "SELECT balance, currency FROM earnings WHERE platform = ? ORDER BY date DESC, id DESC LIMIT 1",
-            (platform,),
+            """
+            SELECT balance, currency FROM earnings WHERE platform = ?
+            AND (? IS NULL OR (
+                source = 'server' AND created_at > (
+                    SELECT COALESCE(updated_at, '') FROM config WHERE key = ? AND value <> ''
+                )
+            ))
+            ORDER BY date DESC, id DESC LIMIT 1
+            """,
+            (platform, account_key, account_key),
         )
         row = await cursor.fetchone()
         if row is None:
