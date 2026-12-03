@@ -1136,20 +1136,28 @@ def test_many_processes_starting_at_once_end_with_one_identity_and_one_pair(tmp_
     for round_no in range(10):
         folder = tmp_path / f"round-{round_no}"
         folder.mkdir()
-        procs = [
-            subprocess.Popen(
-                [sys.executable, str(script), str(folder), str(i), root],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-            )
-            for i in range(5)
-        ]
-        deadline = time.monotonic() + 60
-        while len(list(folder.glob("ready-*"))) < len(procs) and time.monotonic() < deadline:
-            time.sleep(0.01)
-        (folder / "go").touch()
-        outs = [p.communicate(timeout=60)[0].strip() for p in procs]
+        procs: list[subprocess.Popen] = []
+        try:
+            for i in range(5):
+                procs.append(
+                    subprocess.Popen(
+                        [sys.executable, str(script), str(folder), str(i), root],
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.STDOUT,
+                        text=True,
+                    )
+                )
+            deadline = time.monotonic() + 60
+            while len(list(folder.glob("ready-*"))) < len(procs) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            (folder / "go").touch()
+            outs = [p.communicate(timeout=60)[0].strip() for p in procs]
+        finally:
+            # A child that hangs or a failed start must not outlive the test.
+            for p in procs:
+                if p.poll() is None:
+                    p.kill()
+                p.communicate()
         assert all(o.startswith("OK ") for o in outs), outs
         ids = {o.split()[1] for o in outs}
         assert len(ids) == 1, f"round {round_no}: {len(ids)} identities were handed out"
