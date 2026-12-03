@@ -4057,6 +4057,14 @@ async def delete_worker(worker_id: int) -> None:
             "WHERE worker_id = ? AND status = 'active'",
             (worker_id,),
         )
+        # A token that enrolled it no longer speaks for its client id: the same box
+        # may come back with the shared key or a new token, and the old token must
+        # neither refuse that enrolment nor fetch its key.
+        await db.execute(
+            "UPDATE enrollment_tokens SET client_id = NULL "
+            "WHERE client_id = (SELECT client_id FROM workers WHERE id = ?)",
+            (worker_id,),
+        )
         await db.execute("DELETE FROM workers WHERE id = ?", (worker_id,))
         # Its proxied copies go with it; a row left behind could never be removed
         # through a worker that no longer exists, and would block deleting its proxy.

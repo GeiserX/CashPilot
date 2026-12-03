@@ -163,7 +163,13 @@ its setup command holds no key that lasts. Set `CASHPILOT_ENROLL_TOKEN` in its
 - The dashboard never sends the shared key to a server a token enrolled. Until
   the server's first heartbeat with its own key, commands to it wait.
 - The owner can revoke a token nobody has used. To undo an enrolment, remove
-  the server on the fleet page.
+  the server on the fleet page. That also frees the old token's hold on the
+  server's client id.
+- If the dashboard loses the stored key of a server a token enrolled (a new
+  encryption key, a restore), the shared key cannot enrol that server again.
+  Remove it and add it with a new token.
+- The dashboard makes no token while it has no fleet key, because every
+  heartbeat after the first needs it.
 
 The server's update mode is part of the token: **Announce only** or
 **Allowed**, written for that server when it enrols

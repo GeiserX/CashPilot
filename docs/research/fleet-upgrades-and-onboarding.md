@@ -240,13 +240,20 @@ a different transport, and is rejected for the same reason.
   This holds after the token's one-hour expiry too. If the dashboard stopped after the
   claim but before the key was stored, the same token and id finish the
   enrolment. A token from another id is refused. After the worker confirms its
-  own key, the token is never accepted again.
+  own key, the token is never accepted again. Removing the worker unbinds its
+  token, so the old token never reaches a later enrolment of the same id, and
+  that later enrolment may use the shared key again.
 * **No shared key to a token worker.** Today the dashboard signs calls to a
   worker whose key is unconfirmed with the shared fleet key. For a worker that
   enrolled with a token, that would hand the shared key to whatever address
   the token holder advertised. So a token-enrolled worker gets no
   authenticated call before it confirms its key, and only its own key after.
-  The fallback to the shared key stays for shared-key enrolment only.
+  The fallback to the shared key stays for shared-key enrolment only. If the
+  dashboard loses a token worker's stored key (a new encryption key, a
+  restore), the shared key cannot enrol that id again either. The owner
+  removes the worker and adds it with a new token.
+* **No fleet key, no token.** Every heartbeat after the claim needs the
+  dashboard's fleet key, so the dashboard refuses to make a token without one.
 * **Revoking.** The owner can revoke an unused token. Revoking a used one
   changes nothing for the worker it enrolled, and the page says so: removing
   the worker is how to cut that one off.
@@ -277,15 +284,22 @@ Built on the server from validated fields, and tested as such:
   65535. No path, query, fragment or user info. The worker's own rule for
   plain `http://` applies here too, and it allows plain HTTP only to a
   private or Tailscale host. So the wizard never builds a command whose
-  worker would refuse to send its heartbeat.
-* Server address: a private or CGNAT (Tailscale) IPv4 address. IPv4,
-  because the compose file writes it as `ADDR:8081:8081`.
+  worker would refuse to send its heartbeat. The host is never the new server
+  itself, in any spelling: `localhost`, `127.0.0.1`, `0.0.0.0`, `::`, or a
+  number a URL parser reads as an address (`127.1`, `2130706433`, `0x7f.1`).
+* Server address: an IPv4 address in the networks the dashboard sends its
+  key to over plain HTTP: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and
+  Tailscale's `100.64.0.0/10`. IPv4, because the compose file writes it as
+  `ADDR:8081:8081`.
   It becomes the bind address (`CASHPILOT_WORKER_BIND_ADDR`), so the worker
   API never listens on a public address or on every interface. An optional
   host name (a MagicDNS name, for example) can replace the IP in the
   advertised `CASHPILOT_WORKER_URL`.
 * The block is one subshell that starts with `set -e`, so the first failed
-  step stops the rest and an error never closes the owner's shell. Then
+  step stops the rest and an error never closes the owner's shell. The block
+  stops when a `cashpilot-worker` container already runs on the server.
+  Compose names the project after the folder, so an install in another
+  `cashpilot-worker` folder would be recreated with the new `.env`. Then
   `mkdir cashpilot-worker` without `-p`: it fails when the folder exists, so
   the block never writes a `.env` over an install.
 * The `.env` is written through a quoted heredoc (`<<'EOF'`), so the shell
@@ -293,7 +307,9 @@ Built on the server from validated fields, and tested as such:
 * With "Let CashPilot update this server", one more line appends
   `CASHPILOT_COMPOSE_DIR` with the folder's absolute path
   (`printf 'CASHPILOT_COMPOSE_DIR=%s\n' "$PWD" >> .env`), so `.env` holds a
-  real path and Compose interpolates nothing. When the token is claimed, the
+  real path. The value is unquoted, so Compose would read `$`, `#`, spaces and
+  quotes in it. The block first stops when the path holds anything other than
+  letters, digits and `/ . _ -`, so Compose interpolates nothing. When the token is claimed, the
   dashboard sets that worker's `upgrade_mode` to `managed`.
 * The compose file comes from the release tag the dashboard runs (for
   example `v3.5.0`), or from `main` on a development build, and is started

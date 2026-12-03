@@ -468,6 +468,16 @@ class TestFields:
             "http://192.168.1.10:8080$(id)",
             "http://192.168.1.10 :8080",
             "https://exa'mple.com",
+            # The new server itself, spelled so that it does not look like loopback.
+            "https://0.0.0.0",
+            "https://[::]",
+            "https://[::ffff:127.0.0.1]",
+            "https://[::ffff:0.0.0.0]",
+            "https://0",
+            "https://127.1",
+            "https://2130706433",
+            "https://0x7f.1",
+            "https://0.1.2.3",
         ],
     )
     def test_bad_dashboard_addresses(self, raw):
@@ -479,7 +489,24 @@ class TestFields:
         assert enrollment.check_bind_ip(raw) == raw
 
     @pytest.mark.parametrize(
-        "raw", ["", "0.0.0.0", "127.0.0.1", "8.8.8.8", "169.254.1.1", "224.0.0.1", "fd00::1", "192.168.1.20:8081"]
+        "raw",
+        [
+            "",
+            "0.0.0.0",
+            "127.0.0.1",
+            "8.8.8.8",
+            "169.254.1.1",
+            "224.0.0.1",
+            "fd00::1",
+            "192.168.1.20:8081",
+            # Python calls these private, but the dashboard never sends its key to
+            # them over plain http, so a worker there could never take a command.
+            "198.18.0.5",
+            "192.0.2.10",
+            "198.51.100.7",
+            "203.0.113.4",
+            "0.0.0.1",
+        ],
     )
     def test_bad_bind_addresses(self, raw):
         with pytest.raises(enrollment.InvalidField):
@@ -578,3 +605,146 @@ class TestWorker:
         )
         assert out.returncode == 0, out.stderr[-2000:]
         assert out.stdout.strip().endswith("''")
+
+
+# ---------------------------------------------------------------------------
+# Found by review: removal, a lost key, the command on a real shell
+# ---------------------------------------------------------------------------
+
+
+def _drop_key(cid):
+    import sqlite3
+
+    con = sqlite3.connect(database.DB_PATH)
+    con.execute("UPDATE workers SET api_key_enc = NULL WHERE client_id = ?", (cid,))
+    con.commit()
+    con.close()
+
+
+class TestAfterRemoval:
+    def _token_worker_removed(self, client):
+        token = _make_token()
+        cid = _cid()
+        key = _heartbeat(client, token, cid).json()["worker_key"]
+        assert _heartbeat(client, key, cid).status_code == 200
+        asyncio.run(database.delete_worker(asyncio.run(database.get_worker_id(cid))))
+        return token, cid
+
+    def test_a_removed_token_worker_rejoins_with_the_shared_key_and_can_retry(self, client):
+        """Same box, same client id, now set up with the shared key; its first reply is lost."""
+        _, cid = self._token_worker_removed(client)
+        first = _heartbeat(client, FLEET, cid)
+        assert first.status_code == 200
+        retry = _heartbeat(client, FLEET, cid)
+        assert retry.status_code == 200, retry.text
+        assert retry.json()["worker_key"] == first.json()["worker_key"]
+
+    def test_the_old_token_never_returns_the_key_of_a_later_enrolment(self, client):
+        token, cid = self._token_worker_removed(client)
+        later = _heartbeat(client, FLEET, cid).json()["worker_key"]
+        resp = _heartbeat(client, token, cid)
+        assert resp.status_code == 401
+        assert later not in resp.text
+
+
+class TestLostKey:
+    def test_the_shared_key_cannot_enrol_a_token_worker_whose_key_is_gone(self, client):
+        """The dashboard can lose a stored key, for example after a new encryption key."""
+        token = _make_token()
+        cid = _cid()
+        key = _heartbeat(client, token, cid).json()["worker_key"]
+        assert _heartbeat(client, key, cid).status_code == 200
+        _drop_key(cid)
+        resp = _heartbeat(client, FLEET, cid)
+        assert resp.status_code == 401
+        assert "worker_key" not in resp.text
+
+    def test_control_a_shared_key_worker_whose_key_is_gone_enrols_again(self, client):
+        cid = _cid()
+        key = _heartbeat(client, FLEET, cid).json()["worker_key"]
+        assert _heartbeat(client, key, cid).status_code == 200
+        _drop_key(cid)
+        assert _heartbeat(client, FLEET, cid).json()["worker_key"]
+
+
+class TestNoFleetKey:
+    def test_no_token_while_the_dashboard_has_no_fleet_key(self, client):
+        """Without a fleet key every later heartbeat fails, so the token would be spent for nothing."""
+        with patch("app.main._require_owner", return_value=OWNER), patch("app.main.FLEET_API_KEY", ""):
+            resp = client.post(
+                "/api/fleet/enrollment-tokens",
+                json={"name": "server-b", "ui_url": "http://192.168.1.10:8080", "address": "192.168.1.20"},
+            )
+        assert resp.status_code == 503
+        assert asyncio.run(database.list_enrollment_tokens()) == []
+
+
+_STUBS = {
+    "curl": "#!/bin/sh\necho 'services: {}' > docker-compose.worker.yml\n",
+    "docker": (
+        '#!/bin/sh\nif [ "$1 $2" = "container inspect" ]; then exit "${WORKER_RUNS:-1}"; fi\necho "$*" >> "$CALLS"\n'
+    ),
+}
+
+
+def _run(tmp_path, folder, *, managed=False, worker_runs=False):
+    import os
+    import shutil
+    import subprocess
+
+    bash = shutil.which("bash")
+    if not bash:
+        pytest.skip("bash is not installed")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    for name, body in _STUBS.items():
+        (bin_dir / name).write_text(body)
+        (bin_dir / name).chmod(0o755)
+    where = tmp_path / folder
+    where.mkdir()
+    cmd = enrollment.build_command(
+        token=enrollment.new_token(),
+        name="server-b",
+        ui_url="http://192.168.1.10:8080",
+        bind_ip="192.168.1.20",
+        worker_host="192.168.1.20",
+        managed=managed,
+        ref="main",
+    )
+    calls = tmp_path / "calls"
+    env = {
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "CALLS": str(calls),
+        "WORKER_RUNS": "0" if worker_runs else "1",
+    }
+    proc = subprocess.run([bash, "-c", cmd], cwd=where, env=env, capture_output=True, text=True, timeout=30)
+    started = calls.read_text() if calls.exists() else ""
+    return proc, where / "cashpilot-worker", started
+
+
+class TestTheCommandOnAShell:
+    def test_control_it_installs_in_a_plain_folder(self, tmp_path):
+        proc, made, started = _run(tmp_path, "srv", managed=True)
+        assert proc.returncode == 0, proc.stderr
+        assert "compose -f docker-compose.worker.yml up -d" in started
+        assert f"CASHPILOT_COMPOSE_DIR={made}\n" in (made / ".env").read_text()
+
+    def test_it_stops_when_a_worker_already_runs_on_the_server(self, tmp_path):
+        """Compose names the project after the folder, so another cashpilot-worker
+        folder would recreate the running worker with this new .env."""
+        proc, made, started = _run(tmp_path, "srv", worker_runs=True)
+        assert proc.returncode != 0
+        assert not made.exists()
+        assert started == ""
+
+    @pytest.mark.parametrize("folder", ["box$HOME", "my #2", "a b", "x,y", "q'uote"])
+    def test_managed_stops_in_a_folder_the_env_file_would_misread(self, tmp_path, folder):
+        proc, made, started = _run(tmp_path, folder, managed=True)
+        assert proc.returncode != 0
+        assert started == ""
+        assert not (made / ".env").exists()
+
+    def test_announce_does_not_care_about_the_folder(self, tmp_path):
+        proc, _, started = _run(tmp_path, "my #2")
+        assert proc.returncode == 0, proc.stderr
+        assert "up -d" in started
