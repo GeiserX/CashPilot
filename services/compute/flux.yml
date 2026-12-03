@@ -11,6 +11,9 @@ short_description: Decentralized compute - requires FLUX token stake
 
 referral:
   signup_url: "https://runonflux.io"
+  # Checked 2026-12-03: no referral code in the runonflux.com or cloud.runonflux.com
+  # signup. The FluxAI affiliate pays on paid FluxAI users, not on FluxNodes.
+  program: false
 
 docker:
   image: ""

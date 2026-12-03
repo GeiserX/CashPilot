@@ -16,7 +16,9 @@ short_description: Outbound-only DePIN beacon node (points only, self-managed; n
 
 referral:
   signup_url: "https://app.blockcast.network"
-  # The signup form accepts referral codes. Current programme terms are unverified.
+  # Checked 2026-12-03: the programme exists. The portal reads ?referral-code=<code> and
+  # each account has a code to copy. Set program: true together with the code once an
+  # account exists (strict mode fails on a programme without a code). Terms are unverified.
 
 docker:
   image: ""

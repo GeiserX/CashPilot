@@ -11,6 +11,9 @@ short_description: Decentralized GPU network for AI - NVIDIA GPU required
 
 referral:
   signup_url: "https://io.net"
+  # Checked 2026-12-03: io.net/referral answers 404 and the worker signup reads no
+  # referral code. The 2024 Ignition campaign has ended.
+  program: false
 
 docker:
   image: ""

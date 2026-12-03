@@ -2,7 +2,7 @@
 
 > **Category:** GPU Compute | **Status:** Active
 >
-> **Website:** [https://nosana.io](https://nosana.io)
+> **Website:** [https://nosana.com](https://nosana.com)
 
 ## Description
 
@@ -34,7 +34,7 @@ Nosana is a decentralized GPU compute marketplace built on Solana. It connects G
 
 ### 1. Create an account
 
-Sign up at [Nosana](https://nosana.io).
+Sign up at [Nosana](https://nosana.com).
 
 ### 2. Run it outside CashPilot
 
