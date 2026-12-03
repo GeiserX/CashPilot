@@ -1951,19 +1951,12 @@ async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
                 rows,
             )
             await db.commit()
-        except BaseException:
+        except Exception:
             # ROLL BACK, do not merely propagate. The connection is SHARED and
             # outlives the request, so an abandoned transaction keeps SQLite's
             # write lock and every later write on this loop -- including this
             # server's own collector -- blocks until it times out. Measured: the
             # next write took twelve seconds before this was added.
-            #
-            # BaseException, because a cancelled request (the fleet port's
-            # drain, a shutdown) is the same case: the executemany() it stopped
-            # waiting for still runs on the connection's thread, and the next
-            # commit from any task would save the import the client never got
-            # an answer for. The rollback is queued behind it on that one
-            # thread, so it undoes it even when this await is cancelled too.
             with contextlib.suppress(Exception):
                 await db.rollback()
             raise
