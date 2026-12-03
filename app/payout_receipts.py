@@ -145,9 +145,9 @@ REASONS = frozenset(
 
 _EVM_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
 
-# (chain, address, endpoint) -> (expires_at, result)
-# Each entry keeps its answer's expiry and the end of any incomplete refresh cooldown.
+# (chain, address, endpoint) -> (answer expiry, result, refresh cooldown).
 _cache: dict[tuple[str, str, str], tuple[float, dict[str, Any], float]] = {}
+_refreshing: set[tuple[str, str, str]] = set()
 # (endpoint, chain) -> (time until which we do not retry it, the reason it failed).
 _backoff_until: dict[tuple[str, str], tuple[float, str]] = {}
 _host_lock: dict[str, asyncio.Lock] = {}
@@ -487,12 +487,14 @@ async def receipts(
     cache_key = (slug, address, resolved)
     hit = _cache.get(cache_key)
     now = _now()
-    if hit and hit[0] > now:
-        _, answer, retry_after = hit
-        if not fresh:
+    if hit:
+        expires, answer, retry_after = hit
+        if not fresh and expires > now:
             return dict(answer)
         if retry_after > now:
             return _incomplete_receipt(slug, host)
+    if cache_key in _refreshing:
+        return _incomplete_receipt(slug, host)
     try:
         _raise_if_backing_off((resolved, slug))
     except ExplorerError as exc:
@@ -505,6 +507,7 @@ async def receipts(
         except Exception as exc:  # noqa: BLE001 - e.g. a proxy setting httpx cannot use
             logger.warning("Could not set up the %s explorer client: %s", slug, type(exc).__name__)
             return _result(UNREACHABLE, slug, detail=NO_ANSWER, reason="explorer_failed")
+    _refreshing.add(cache_key)
     try:
         if spec.kind == "esplora":
             arrived = await _esplora(client, resolved, address)
@@ -524,12 +527,15 @@ async def receipts(
         logger.warning("Could not read %s receipts: %s", slug, type(exc).__name__)
         return _result(UNREACHABLE, slug, detail=NOT_READABLE, reason="explorer_failed")
     finally:
-        if owns_client:
-            await _close(client)
+        try:
+            if owns_client:
+                await _close(client)
+        finally:
+            _refreshing.discard(cache_key)
 
     out = _incomplete_receipt(slug, host) if arrived is None else _result(KNOWN, slug, arrived=arrived, source=host)
     now = _now()
-    for stale in [k for k, (expires, _, _) in _cache.items() if expires <= now]:
+    for stale in [k for k, (expires, _, retry_after) in _cache.items() if max(expires, retry_after) <= now]:
         del _cache[stale]
     # An incomplete refresh cannot replace a still-valid answer. Return the
     # incomplete result to the caller so it suppresses any overdue warning.
@@ -584,6 +590,7 @@ async def _close(client: httpx.AsyncClient) -> None:
 def reset_state() -> None:
     """Clear the cache, backoff and pacing. For tests."""
     _cache.clear()
+    _refreshing.clear()
     _backoff_until.clear()
     _host_lock.clear()
     _host_last.clear()

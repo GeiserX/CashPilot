@@ -23,7 +23,7 @@ API_BASE = "https://app.packetstream.io"
 
 
 _SCRIPT_TYPES = {"", "module", "application/javascript", "text/javascript", "application/ecmascript", "text/ecmascript"}
-_JS_SPACE_OR_COMMENT = re.compile(r"\s+|//[^\r\n]*|/\*(?:[^*]|\*(?!/))*\*/")
+_JS_SPACE_OR_COMMENT = re.compile(r"\s+|//[^\r\n\u2028\u2029]*|/\*(?:[^*]|\*(?!/))*\*/")
 _USER_DATA = re.compile(r"window\.userData\s*=\s*(?=\{)")
 
 
