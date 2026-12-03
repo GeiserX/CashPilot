@@ -101,7 +101,7 @@ write_files:
       systemctl restart docker
       cd /opt/cashpilot
       retry curl -fsSL -o docker-compose.worker.yml https://raw.githubusercontent.com/GeiserX/CashPilot/v1.2.3/docker-compose.worker.yml
-      echo "6ae26a280f0de9fd69160e7f448bbf583f2c07933d3c3cb03397b92d7f69769c  docker-compose.worker.yml" | sha256sum -c --quiet -
+      echo "d06c8f3b0b697f34226fe8f37298ffed9c06df2dafbe333651532739182c5360  docker-compose.worker.yml" | sha256sum -c --quiet -
       mkdir -p /run/cashpilot-vm
       if docker compose version >/dev/null 2>&1; then dc="docker compose"; else dc=docker-compose; fi
       retry $dc -f docker-compose.worker.yml -f docker-compose.override.yml pull -q
@@ -237,7 +237,7 @@ write_files:
       systemctl restart docker
       cd /opt/cashpilot
       retry curl -fsSL -o docker-compose.worker.yml https://raw.githubusercontent.com/GeiserX/CashPilot/v1.2.3/docker-compose.worker.yml
-      echo "6ae26a280f0de9fd69160e7f448bbf583f2c07933d3c3cb03397b92d7f69769c  docker-compose.worker.yml" | sha256sum -c --quiet -
+      echo "d06c8f3b0b697f34226fe8f37298ffed9c06df2dafbe333651532739182c5360  docker-compose.worker.yml" | sha256sum -c --quiet -
       mkdir -p /run/cashpilot-vm
       if docker compose version >/dev/null 2>&1; then dc="docker compose"; else dc=docker-compose; fi
       retry $dc -f docker-compose.worker.yml -f docker-compose.override.yml pull -q
