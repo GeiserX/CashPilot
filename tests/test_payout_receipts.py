@@ -80,6 +80,56 @@ class TestBitcoin:
         r = await _read("bitcoin", BTC, _esplora(_stats(0, 0), _stats(1, 5000)))
         assert r["state"] == rc.UNREACHABLE and r["arrived"] is None
 
+    async def test_an_incomplete_fresh_read_preserves_the_cached_answer(self, monkeypatch):
+        clock = [1000.0]
+        monkeypatch.setattr(rc, "_now", lambda: clock[0])
+        cached = await _read("bitcoin", BTC, _esplora(_stats(0, 0)))
+        clock[0] += rc.NEGATIVE_TTL - 1
+        responses = iter((_esplora(_stats(0, 0), _stats(1, 1000)), _esplora(_stats(1, 1000))))
+
+        def explorer(request):
+            return next(responses)(request)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(explorer)) as client:
+            fresh = await rc.receipts("bitcoin", BTC, client=client, fresh=True)
+            next_read = await rc.receipts("bitcoin", BTC, client=client)
+            retry = await rc.receipts("bitcoin", BTC, client=client, fresh=True)
+            clock[0] += 2
+            after_expiry = await rc.receipts("bitcoin", BTC, client=client)
+            clock[0] += 60
+            after_cooldown = await rc.receipts("bitcoin", BTC, client=client, fresh=True)
+        assert cached["arrived"] is False
+        assert fresh["state"] == rc.UNREACHABLE and fresh["reason"] == "incomplete"
+        assert next_read == cached
+        assert retry == fresh
+        assert after_expiry == fresh
+        assert after_cooldown["arrived"] is True
+
+    async def test_simultaneous_fresh_reads_do_not_duplicate_a_request(self):
+        await _read("bitcoin", BTC, _esplora(_stats(0, 0)))
+        started, release = asyncio.Event(), asyncio.Event()
+        calls = 0
+
+        async def explorer(request):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                started.set()
+                await release.wait()
+                return _esplora(_stats(1, 1000))(request)
+            return _esplora(_stats(0, 0))(request)
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(explorer)) as client:
+            first = asyncio.create_task(rc.receipts("bitcoin", BTC, client=client, fresh=True))
+            await started.wait()
+            try:
+                concurrent = await rc.receipts("bitcoin", BTC, client=client, fresh=True)
+            finally:
+                release.set()
+            assert (await first)["arrived"] is True
+        assert concurrent["state"] == rc.UNREACHABLE
+        assert calls == 1
+
     @pytest.mark.parametrize(
         "stats",
         [

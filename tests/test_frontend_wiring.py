@@ -19,6 +19,8 @@ failing TODO. It locks in what has been done so it cannot silently rot.
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -67,6 +69,17 @@ def without_comments(text: str) -> str:
     text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
     text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
     return "\n".join(re.sub(r"(^|\s)//.*$", "", line) for line in text.splitlines())
+
+
+def test_display_currency_change_refreshes_the_dashboard_payout_queue():
+    source = js_function("initTopbarCurrency")
+    handler = source.split("select.addEventListener('change'", 1)[1]
+    dashboard = handler.split("document.body.dataset.page === 'dashboard'", 1)[1].split("}", 1)[0]
+    assert "refreshPayoutQueueCurrency();" in dashboard
+    assert "loadPayoutQueue()" not in dashboard
+    refresh = js_function("refreshPayoutQueueCurrency")
+    assert ".payout-queue-detail" in refresh
+    assert "list.innerHTML" not in refresh
 
 
 def frontend_text() -> str:
@@ -131,7 +144,7 @@ class TestTheAmountShownIsTheOneTheProviderPaid:
     """
 
     def _queue_source(self) -> str:
-        return js_function("loadPayoutQueue")
+        return js_function("payoutQueueDetail")
 
     def test_the_native_amount_leads(self):
         source = self._queue_source()
@@ -191,6 +204,40 @@ class TestRejectionAsksFirst:
 
 
 class TestAFailedLookupDoesNotHideThePrompt:
+    def test_a_failed_read_is_visible_while_a_newer_read_is_pending(self):
+        if not shutil.which("node"):
+            pytest.skip("Node is needed to run the payout queue loader")
+        source = english_source("app/static/js/app.js")
+        loader_state = source[source.index("  let _pendingPayouts") : source.index("  async function loadPayoutQueue")]
+        harness = """
+const card = { style: {} };
+const document = { getElementById: () => card };
+const _attentionCount = { payoutsUnknown: false };
+const updateAttentionSummary = () => {};
+const calls = [];
+const api = () => new Promise((resolve, reject) => calls.push({ resolve, reject }));
+"""
+        check = """
+(async () => {
+    const older = loadPayoutQueue();
+    const newer = loadPayoutQueue();
+    calls[0].reject(new Error('test read failed'));
+    await older;
+    if (!_attentionCount.payoutsUnknown) throw new Error('The failed read was hidden');
+    calls[1].resolve({ probable: [] });
+    await newer;
+    if (_attentionCount.payoutsUnknown) throw new Error('The successful read did not clear the warning');
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+        result = subprocess.run(
+            ["node", "-e", harness + loader_state + "async " + js_function("loadPayoutQueue") + check],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+
     def test_an_api_error_leaves_the_card_alone(self):
         """Unknown is not "nothing pending".
 
@@ -312,7 +359,7 @@ class TestAConvertedFigureIsNeverFabricated:
 
 class TestTheApproximationIsSuppressedWhenNothingWasConverted:
     def test_the_decision_uses_the_effective_currency(self):
-        assert "effectiveDisplayCurrency(nativeCurrency) !== nativeCurrency" in js_function("loadPayoutQueue")
+        assert "effectiveDisplayCurrency(nativeCurrency) !== nativeCurrency" in js_function("payoutQueueDetail")
 
     def test_the_effective_currency_accounts_for_a_missing_fiat_rate(self):
         """A GBP preference with no GBP rate resolves to USD, not GBP."""

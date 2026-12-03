@@ -260,8 +260,8 @@ Improvements worth making:
 - Show credential age and expected lifetime in the interface.
 - Distinguish "your credential expired" from "the provider changed their page" in
   alerts, since they need different actions from the user.
-- Prefer stable anchors when scraping, and keep older patterns as fallbacks so a
-  redesign degrades rather than breaks.
+- Keep a fallback only if it identifies the account balance unambiguously.
+  Report a collector error when no verified pattern matches.
 
 **For.** Directly addresses the most common support burden. Cheap.
 

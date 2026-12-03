@@ -5,6 +5,8 @@ import asyncio
 import os
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
 
 
@@ -319,10 +321,28 @@ class TestGrassDeep:
 
 
 class TestPacketStreamDeep:
-    def test_collect_json_pattern(self):
+    @pytest.mark.parametrize(
+        "html",
+        [
+            'window.userData = {"balance": 2.50}',
+            '<script>// account data\u2028window.userData = {"balance": 2.50};</script>',
+            '<script>// account data\u2029window.userData = {"balance": 2.50};</script>',
+            '<script>window.userData = {"balance": 2.50} /* account data */; openDashboard();</script>',
+            '<script>/* account data */ window.userData = {"balance": 2.50}; openDashboard();</script>',
+            '<script type="text/plain">window.userData = {"balance": 99};</script>'
+            '<script src="/dashboard.js">window.userData = {"balance": 99};</script>'
+            '<script type="module">window.userData = {"balance": 2.50};</script>',
+            '<script nomodule>window.userData = {"balance": 99};</script>'
+            '<script type="module" nomodule>window.userData = {"balance": 2.50};</script>',
+            '<textarea><script>window.userData = {"balance": 99};</script></textarea>'
+            '<script>window.userData = {"balance": 2.50};</script>',
+            '<iframe><script>window.userData = {"balance": 99};</script></iframe>'
+            '<script>window.userData = {"balance": 2.50};</script>',
+        ],
+    )
+    def test_collect_json_pattern(self, html):
         from app.collectors.packetstream import PacketStreamCollector
 
-        html = 'window.userData = {"balance": 2.50}'
         resp = _mock_response(200, url="https://app.packetstream.io/dashboard")
         resp.text = html
         client = _make_async_client()
@@ -334,20 +354,43 @@ class TestPacketStreamDeep:
         assert result.error is None
         assert result.balance == 2.50
 
-    def test_collect_bare_json_pattern(self):
+    @pytest.mark.parametrize(
+        "html",
+        [
+            'window.userData = {"id": 1}',
+            '<script>window.userData = {"balance": 99} && {"balance": 2.50};</script>',
+            '<script>window.userData = {"balance": 99} /* continuation */ .balance;</script>',
+            '<script>const promo = {"balance": 75};</script>',
+            'window.userData = {"balance": null}',
+            'window.userData = {"balance": true}',
+            'window.userData = {"balance": "NaN"}',
+            'window.userData = {"balance": -5}',
+            'window.userData = {"balance": "1_000"}',
+            """var s = 'window.userData = {"balance": 99}'""",
+            """<script>var s = ' window.userData = {"balance": 99}';</script>""",
+            '<script>// window.userData = {"balance": 99}</script>',
+            '<script>/* first */ const text = "*/ window.userData = {\\"balance\\": 99}";</script>',
+            '<script>/* window.userData = {"balance": 99} */</script>',
+            '<p>window.userData = {"balance": 99}</p>',
+            '<!--<script>window.userData = {"balance": 99};</script>-->',
+            '<script>const pattern = /window.userData = {"balance": 99}/;</script>',
+            '<script>let unrelated = true;</script	 unused><p>window.userData = {"balance": 99};</p><script></script>',
+            '<script>$window.userData = {"balance": 99};</script>',
+            '<script>class Other { #window; init() { this.#window.userData = {"balance": 99}; } }</script>',
+        ],
+    )
+    def test_only_collects_balance_from_a_verified_field(self, html):
+        from app.collectors.base import KIND_SHAPE
         from app.collectors.packetstream import PacketStreamCollector
 
-        html = '{"something": true, "balance": 1.75, "more": false}'
-        resp = _mock_response(200, url="https://app.packetstream.io/dashboard")
-        resp.text = html
+        resp = _mock_response(200, text=html, url="https://app.packetstream.io/dashboard")
         client = _make_async_client()
         client.get.return_value = resp
 
         with patch("app.collectors.packetstream.httpx.AsyncClient", return_value=client):
             c = PacketStreamCollector(auth_token="jwt")
             result = asyncio.run(c.collect())
-        assert result.error is None
-        assert result.balance == 1.75
+        assert result.error_kind == KIND_SHAPE
 
     def test_collect_unparseable_html(self):
         from app.collectors.packetstream import PacketStreamCollector

@@ -782,6 +782,7 @@ const CP = (() => {
   // balance drop was recorded as a PROBABLE payout, and without an answer it
   // never counts toward lifetime earnings. So a real payout quietly looked like
   // a loss, which is the opposite of what the feature is for.
+  let _pendingPayouts = [];
   async function loadPayoutQueue() {
     const card = document.getElementById('payout-queue-card');
     const list = document.getElementById('payout-queue-list');
@@ -799,6 +800,7 @@ const CP = (() => {
       return;
     }
 
+    _pendingPayouts = pending;
     _attentionCount.payoutsUnknown = false;
     _attentionCount.payouts = pending.length;
     updateAttentionSummary(null, null);
@@ -809,30 +811,11 @@ const CP = (() => {
     }
 
     card.style.display = '';
-    list.innerHTML = pending.map(p => {
-      // The NATIVE amount leads, because it is what the provider actually paid
-      // and it is what the user will see on the provider's own page when they
-      // go to check. Everywhere else on the dashboard the display currency is
-      // the right answer; here it is a converted approximation of a specific
-      // real transaction, so it is shown second and marked as approximate.
-      // A browser check caught this: a 24.90 USD payout rendered as "£18.55",
-      // which is not a figure the user can match against anything.
-      const nativeCurrency = p.currency || 'USD';
-      const native = `${formatAmount(p.amount, nativeCurrency)} ${nativeCurrency}`;
-      // Compare CURRENCY CODES, not the formatted strings. formatCurrency
-      // returns "$24.90" via Intl while `native` is "24.90 USD", so a string
-      // comparison finds them different for a USD payout on a USD dashboard
-      // and renders "24.90 USD (≈ $24.90)" — the duplication this is meant to
-      // suppress. The codes are the thing that actually decides whether a
-      // conversion happened.
-      const approx = effectiveDisplayCurrency(nativeCurrency) !== nativeCurrency
-        ? ` <span class="muted">(≈ ${escapeHtml(formatCurrency(p.amount, nativeCurrency))})</span>`
-        : '';
-      return `
+    list.innerHTML = pending.map(p => `
         <div class="payout-queue-item attn-row attn-ask" data-payout-id="${escapeHtml(String(p.id))}">
           <span class="attn-tag">${t('app.payq.tag')}</span>
           <span class="attn-what payout-queue-platform">${escapeHtml(p.platform || '')}</span>
-          <span class="attn-why payout-queue-detail">${p.detected_at ? t('app.payq.dropped_on', { amount: escapeHtml(native), approx, day: escapeHtml(String(p.detected_at).slice(0, 10)) }) : t('app.payq.dropped', { amount: escapeHtml(native), approx })}</span>
+          <span class="attn-why payout-queue-detail">${payoutQueueDetail(p)}</span>
           <span class="attn-actions payout-queue-actions">
             ${_canWrite ? `
             <button class="btn btn-primary btn-sm" data-action="confirmPayout" data-a1="${escapeHtml(String(p.id))}" data-a2="${escapeHtml(p.platform || '')}">${t('app.payq.yes')}</button>
@@ -840,8 +823,39 @@ const CP = (() => {
             ` : `<span class="muted">${t('app.payq.writer_needed')}</span>`}
           </span>
         </div>
-      `;
-    }).join('');
+      `
+    ).join('');
+  }
+
+  function payoutQueueDetail(p) {
+    // The NATIVE amount leads, because it is what the provider actually paid
+    // and it is what the user will see on the provider's own page when they
+    // go to check. Everywhere else on the dashboard the display currency is
+    // the right answer; here it is a converted approximation of a specific
+    // real transaction, so it is shown second and marked as approximate.
+    // A browser check caught this: a 24.90 USD payout rendered as "£18.55",
+    // which is not a figure the user can match against anything.
+    const nativeCurrency = p.currency || 'USD';
+    const native = `${formatAmount(p.amount, nativeCurrency)} ${nativeCurrency}`;
+    // Compare CURRENCY CODES, not the formatted strings. formatCurrency
+    // returns "$24.90" via Intl while `native` is "24.90 USD", so a string
+    // comparison finds them different for a USD payout on a USD dashboard
+    // and renders "24.90 USD (≈ $24.90)" — the duplication this is meant to
+    // suppress. The codes are the thing that actually decides whether a
+    // conversion happened.
+    const approx = effectiveDisplayCurrency(nativeCurrency) !== nativeCurrency
+      ? ` <span class="muted">(≈ ${escapeHtml(formatCurrency(p.amount, nativeCurrency))})</span>`
+      : '';
+    return p.detected_at ? t('app.payq.dropped_on', { amount: escapeHtml(native), approx, day: escapeHtml(String(p.detected_at).slice(0, 10)) }) : t('app.payq.dropped', { amount: escapeHtml(native), approx });
+  }
+
+  function refreshPayoutQueueCurrency() {
+    // Update the amount beside each question without replacing its buttons.
+    for (const payout of _pendingPayouts) {
+      const id = CSS.escape(String(payout.id));
+      const detail = document.querySelector(`#payout-queue-list [data-payout-id="${id}"] .payout-queue-detail`);
+      if (detail) detail.innerHTML = payoutQueueDetail(payout);
+    }
   }
 
   // Money waiting (/api/obligations, docs/reminders.md): deadlines before a
@@ -8836,6 +8850,7 @@ const CP = (() => {
         loadDashboardStats();
         loadServicesTable();
         loadUsagePanel();
+        refreshPayoutQueueCurrency();
       }
       // The catalog's estimates are drawn in the display currency too.
       if (document.body.dataset.page === 'catalog') filterCatalog();
