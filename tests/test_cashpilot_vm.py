@@ -1458,6 +1458,8 @@ host_rules_ensure; grep -o 'CPVM-[A-Z]*' "$CALLS" | tr '\n' ' '
 def test_desktop_mode_closes_an_open_forward_policy_before_turning_forwarding_on(desktop, forward, policy, closes):
     body = r"""
 FWD=$2; POLICY=$3; CALLS=$(mktemp); has() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }; guard_cut() { :; }
+# The install's folder, where the ledger's mark goes before the policy changes.
+DESKTOP_DIR=$(mktemp -d)
 sysctl() { if [ "$*" = "-n net.ipv4.ip_forward" ]; then echo "$FWD"; else echo "sysctl $*" >>"$CALLS"; fi; }
 iptables() {
   case " $* " in
@@ -2400,23 +2402,39 @@ def test_remove_keeps_the_user_and_firewalld_entry_that_were_there_before():
         assert any(gone in item for item in r["json"]["removed"]), gone
 
 
-def test_remove_undoes_what_its_install_did_and_keeps_forwarding():
+_BOTH = "sudo sysctl -w net.ipv4.ip_forward=0 && sudo iptables -P FORWARD ACCEPT"
+
+
+@pytest.mark.parametrize(
+    ("ledger", "undo"),
+    [
+        ("L_FORWARD_POLICY_SET=true", _BOTH),
+        # A run that died just after it closed the policy, before install.json
+        # was written again: the mark it made first still says so.
+        ('L_FORWARD_POLICY_SET=false; touch "$DESKTOP_DIR/forward_policy_set"', _BOTH),
+        # The policy was closed already: forwarding alone.
+        ("L_FORWARD_POLICY_SET=false", "sudo sysctl -w net.ipv4.ip_forward=0"),
+    ],
+    ids=["policy-set", "policy-set-mark-only", "forwarding-only"],
+)
+def test_remove_undoes_what_its_install_did_and_keeps_forwarding(ledger, undo):
+    # Forwarding and the policy DROP go back together or not at all: the
+    # policy reopened with forwarding still on makes this computer route
+    # for anything on its network.
     r = _remove_run(
         _DESKTOP_INSTALLED.replace(
             "write_install_json",
-            "L_USER_CREATED=true L_FIREWALLD_BEFORE=false L_IP_FORWARD_WAS=0 L_FORWARD_POLICY_SET=true "
+            f"L_USER_CREATED=true L_FIREWALLD_BEFORE=false L_IP_FORWARD_WAS=0 {ledger}; "
             'L_PKG_MANAGER=apt L_PKGS="qemu-utils mtools"; touch "$T/fw"; write_install_json',
         )
     )
     lines = r["lines"]
     assert "CALL userdel cashpilot-vm" in lines
     assert any("remove-interface=cpvm-host" in ln for ln in lines)
-    kept = {k["undo"] for k in r["json"]["kept"]}
-    assert kept == {
-        "sudo sysctl -w net.ipv4.ip_forward=0",
-        "sudo iptables -P FORWARD ACCEPT",
-        "sudo apt-get remove qemu-utils mtools",
-    }
+    kept = {k["undo"]: k["what"] for k in r["json"]["kept"]}
+    assert set(kept) == {undo, "sudo apt-get remove qemu-utils mtools"}
+    if undo == _BOTH:
+        assert "together" in kept[undo], kept
     assert r["json"]["left"] == []
 
 
@@ -2739,7 +2757,7 @@ def test_desktop_host_setup_with_forwarding_off_changes_nothing_before_a_proven_
     # and then the chains go in. As in the kernel, the guest has no path (so
     # its chains cannot be written) until forwarding is on.
     body = r"""
-CASE=$1; CALLS=$T/calls; : >"$CALLS"; log() { :; }; has() { return 1; }
+CASE=$1; CALLS=$T/calls; : >"$CALLS"; log() { :; }; has() { return 1; }; mkdir -p "$DESKTOP_DIR"
 guest_path() { [ -e "$T/forwarding" ] && echo "eth0 192.168.1.1"; }
 sysctl() {
   case "$*" in
@@ -2777,6 +2795,49 @@ rc=0; host_rules_ensure || rc=$?; echo "rc=$rc"; cat "$CALLS"
         assert policy < forwarding < out.index("iptables -w 10 -t filter -N CPVM-FWD"), out
     elif case == "cut-unproven":
         assert out == ["rc=1", "halt"]
+    else:
+        assert out == ["rc=1"]
+
+
+@pytest.mark.parametrize("ledger", ["writable", "unwritable"])
+def test_desktop_records_the_forward_policy_in_the_ledger_before_it_closes_it(ledger):
+    # Forwarding is off and the FORWARD policy is open, so Desktop closes the
+    # policy before it turns forwarding on. Undo reads the ledger, so the
+    # change is in it before the policy moves: a run that dies right after
+    # the change must not leave it unreported. install.json still says false
+    # here, as a run that died before its next write leaves it. A ledger that
+    # cannot be written leaves the policy and forwarding as they were.
+    body = r"""
+LEDGER=$1; CALLS=$T/calls; : >"$CALLS"; log() { :; }; has() { return 1; }
+guest_path() { [ -e "$T/forwarding" ] && echo "eth0 192.168.1.1"; }
+sysctl() {
+  case "$*" in
+    "-n net.ipv4.ip_forward") [ -e "$T/forwarding" ] && echo 1 || echo 0 ;;
+    "-qw net.ipv4.ip_forward=1") echo "sysctl $*" >>"$CALLS"; touch "$T/forwarding" ;;
+  esac
+}
+nsx() { [ "$*" != "ip -o link show cpvm-tap" ] || echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500"; }
+guest_in_ns() { :; }
+OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=installing L_FORWARD_POLICY_SET=false
+mkdir -p "$DESKTOP_DIR"; write_install_json; IJ=$DESKTOP_DIR/install.json
+[ "$LEDGER" = writable ] || DESKTOP_DIR=$T/gone
+iptables() {
+  local chain=${*: -1}
+  case " $* " in
+    *" -P FORWARD DROP "*) echo "policy closed, ledger=$( (ij_load "$IJ"; echo "$L_FORWARD_POLICY_SET") )" >>"$CALLS" ;;
+    *" -N "*) touch "$T/made-$chain" ;;
+    *" -D "*) return 1 ;;
+    " -w 10 -S FORWARD ") echo "-P FORWARD ACCEPT" ;;
+    *" -S CPVM-"*) [ -e "$T/made-$chain" ] || return 1; echo "-N $chain" ;;
+    *" -S "*) echo "-P $chain ACCEPT" ;;
+  esac
+  return 0
+}
+rc=0; host_rules_ensure || rc=$?; echo "rc=$rc"; cat "$CALLS"
+"""
+    out = _ok(_desktop(body, ledger)).splitlines()
+    if ledger == "writable":
+        assert out == ["rc=0", "policy closed, ledger=true", "sysctl -qw net.ipv4.ip_forward=1"]
     else:
         assert out == ["rc=1"]
 

@@ -975,6 +975,7 @@ host_rules_ensure_desktop() {
   guard_cut "the host's rules were rewritten" || return 1
   if [ "$fwd" = 0 ]; then
     if [ "$policy" = "-P FORWARD ACCEPT" ]; then
+      forward_policy_mark || return 1
       iptables -w 10 -P FORWARD DROP || return 1
       FORWARD_POLICY_SET=1
     fi
@@ -1002,6 +1003,16 @@ host_rules_ensure_desktop() {
   HOST_RULES_CHANGED=1
   log "host side: forwarding, NAT or the worker port put back"
   return 0
+}
+
+# The ledger's mark for the FORWARD policy, made before the policy changes,
+# so a run that dies right after the change still leaves it for Undo. A file
+# beside install.json: the guard closes the policy too (after a reboot turned
+# forwarding off), and only the install writes install.json. A mark that
+# cannot be made leaves the policy, and forwarding, as they are.
+forward_policy_mark() {
+  : >"$DESKTOP_DIR/forward_policy_set" || return 1
+  L_FORWARD_POLICY_SET=true
 }
 
 # For host_rules_ensure_desktop: wants[i] goes from what chain i holds to
@@ -2161,6 +2172,7 @@ ij_load() {
   L_IP_FORWARD_WAS=$(ij_get ip_forward_was "$f") L_FORWARD_POLICY_SET=$(ij_get forward_policy_set "$f")
   L_FIREWALLD_BEFORE=$(ij_get firewalld_trusted_before "$f") L_USER_CREATED=$(ij_get user_created "$f")
   L_HOST_FW_STARTED=$(ij_get host_firewall_started "$f")
+  [ ! -e "${f%/*}/forward_policy_set" ] || L_FORWARD_POLICY_SET=true
   [[ "$NET_BASE" =~ ^10\.[0-9]{1,3}\.[0-9]{1,2}$ ]] || NET_BASE=10.213.0
   return 0
 }
@@ -3677,16 +3689,19 @@ leftovers() {
 # Desktop mode: what the install changed and remove keeps, from the ledger,
 # each with the command that undoes it by hand. Forwarding stays on, because
 # Docker or a VPN set up later may rely on it, and a DROP policy is the safe
-# state. One JSON object per line.
+# state. The policy was closed only to turn forwarding on, so the two go back
+# together, forwarding off first: the policy reopened with forwarding still
+# on would make this computer route for anything on its network. One JSON
+# object per line.
 desktop_kept() {
   local pkgs undo=""
-  if [ "$L_IP_FORWARD_WAS" = 0 ]; then
+  if [ "$(json_bool "$L_FORWARD_POLICY_SET")" = true ]; then
+    printf '{"what": %s, "undo": %s}\n' \
+      "$(json_str "IPv4 forwarding and the FORWARD policy DROP, which the Secure VM set together: undo them together, forwarding off first, or this computer routes for its network")" \
+      "$(json_str "sudo sysctl -w net.ipv4.ip_forward=0 && sudo iptables -P FORWARD ACCEPT")"
+  elif [ "$L_IP_FORWARD_WAS" = 0 ]; then
     printf '{"what": %s, "undo": %s}\n' "$(json_str "IPv4 forwarding, which the install turned on")" \
       "$(json_str "sudo sysctl -w net.ipv4.ip_forward=0")"
-  fi
-  if [ "$(json_bool "$L_FORWARD_POLICY_SET")" = true ]; then
-    printf '{"what": %s, "undo": %s}\n' "$(json_str "the FORWARD policy DROP, which the install set before it turned forwarding on")" \
-      "$(json_str "sudo iptables -P FORWARD ACCEPT")"
   fi
   pkgs=$(printf '%s' "$L_PKGS" | tr -s ' ')
   pkgs=${pkgs# }; pkgs=${pkgs% }
