@@ -1206,9 +1206,19 @@ def _source_tripped(client: Any, source: Any) -> bool:
             if getattr(source, "status", "") in _LIVE or getattr(gate, "status", "") in _LIVE:
                 logger.warning("%s did not stop after its copies moved; holding them as for a trip", source.name)
                 return True
+        else:
+            source.reload()  # its state now, not as it was before the members were read
         return tripped(client, source)
     except Exception as exc:  # noqa: BLE001 - not known is tripped (fail closed)
         logger.warning("Could not stop or read %s after the move: %s", source.name, redact(str(exc)))
+        return True
+
+
+def _held_by_watchdog(name: str) -> bool:
+    """Whether a trip holds ``name``. Not known counts as held (fail closed)."""
+    try:
+        return name in tripped_copies()
+    except OSError:
         return True
 
 
@@ -4093,7 +4103,7 @@ def _start(
     # nobody's Start, so such a trip holds its copy too, and it is refused below.
     chosen: str | None = None if unless_tripped else name
     if tunnel is not None and not _is_shared(tunnel) and proxy is None:
-        return _start_legacy(slug, earner, tunnel, name)
+        return _start_legacy(slug, earner, tunnel, name, cap=unless_tripped)
     if proxy is not None:
         cap_copy = name if unless_tripped else None
         # A routed service keeps its own tunnel; anything else is a shared copy,
@@ -4341,8 +4351,11 @@ def _started_or_raise(earner: Any, tunnel: Any, slug: str, *, restart: bool = Fa
         raise ProxyTunnelError(t("err.proxy_tunnel.not_started_tunnel_not_ready", name=earner.name))
 
 
-def _start_legacy(slug: str, earner: Any, sidecar: Any, name: str) -> dict[str, Any]:
+def _start_legacy(slug: str, earner: Any, sidecar: Any, name: str, *, cap: bool = False) -> dict[str, Any]:
     """A pair from an older worker, started by a UI that sends no settings.
+
+    The ``cap``'s start is nobody's Start: a trip of the old tunnel while its
+    copy moves holds that copy too, and the start is refused.
 
     Its tunnel has Docker's restart policy, so no earner starts in it
     (_start_in_ready_run): it is started for its settings, and the pair moves
@@ -4359,7 +4372,9 @@ def _start_legacy(slug: str, earner: Any, sidecar: Any, name: str) -> dict[str, 
         moved = _restarts_by_itself(sidecar)
         if moved:
             proxy_id = int(_labels(sidecar).get(LABEL_PROXY, ""))
-            _migrate_proxy(client, proxy_id, [sidecar], deadline=_pull_deadline(), chosen=name)
+            _migrate_proxy(client, proxy_id, [sidecar], deadline=_pull_deadline(), chosen=name, cap=cap)
+            if cap and _held_by_watchdog(name):
+                raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
             earner = _get(client, name)
             sidecar = _tunnel_of(client, earner, slug, proxy_id)
             if earner is None or not _is_shared(sidecar):
@@ -5067,7 +5082,13 @@ def migrate_legacy() -> list[str]:
 
 
 def _migrate_proxy(
-    client: Any, proxy_id: int, tunnels: list[Any], *, deadline: float | None = None, chosen: str | None = None
+    client: Any,
+    proxy_id: int,
+    tunnels: list[Any],
+    *,
+    deadline: float | None = None,
+    chosen: str | None = None,
+    cap: bool = False,
 ) -> list[str]:
     """Move the legacy pairs ``tunnels`` of the proxy into its shared tunnel. ``deadline`` bounds the image pull.
 
@@ -5080,7 +5101,7 @@ def _migrate_proxy(
         groups.setdefault(slug if _routed_here(slug, proxy_id) else None, []).append(tunnel)
     moved: list[str] = []
     for key, group in groups.items():
-        moved += _migrate_into(client, proxy_id, group, key, deadline=deadline, chosen=chosen)
+        moved += _migrate_into(client, proxy_id, group, key, deadline=deadline, chosen=chosen, cap=cap)
     return moved
 
 
@@ -5092,8 +5113,12 @@ def _migrate_into(
     *,
     deadline: float | None = None,
     chosen: str | None = None,
+    cap: bool = False,
 ) -> list[str]:
-    """Move the legacy pairs ``tunnels`` into the proxy's shared tunnel, or with ``key`` that routed service's own."""
+    """Move the legacy pairs ``tunnels`` into the proxy's shared tunnel, or with ``key`` that routed service's own.
+
+    ``chosen`` moves even while held; a trip spares it only when its owner's
+    Start made the move, not the ``cap``'s."""
     for tunnel in tunnels:
         for member in _members(client, tunnel):
             _move_expected(client, member, None)
@@ -5153,7 +5178,7 @@ def _migrate_into(
             # copies: the ones still in it, and the ones that moved.
             copies: list[str] = []
             try:
-                _move_checked(client, tunnel, shared, copies, chosen, None, chosen)
+                _move_checked(client, tunnel, shared, copies, None if cap else chosen, None, chosen)
             finally:
                 moved += copies
             _remove_original(client, tunnel, shared)

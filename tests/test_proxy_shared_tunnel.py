@@ -5410,6 +5410,55 @@ class TestRoundThreeFollowups:
         _heartbeat()
         assert copy.status != "running" and "cashpilot-earnfm-p3" in proxy_tunnel.tripped_copies()
 
+    @pytest.mark.parametrize("cap", [True, False], ids=["cap", "owner"])
+    def test_a_legacy_tunnel_that_trips_while_a_start_moves_its_copy_spares_only_the_owners_start(self, docker, cap):
+        """A start with no settings moves a legacy copy into the shared tunnel. The legacy tunnel trips during
+        the clone. The owner's Start runs the copy anyway, as a Start of a tripped tunnel's copy does. The
+        cap's start is nobody's Start: the copy is held as the watchdog's, stays stopped and the start is
+        refused."""
+        _deploy("m1")
+        legacy = _legacy_pair(docker, "m2", proxy=_socks())
+        _made_by_an_older_worker(legacy)
+        proxy_tunnel.stop("m2", 3)  # the cap's stop, or the owner's
+        real = proxy_tunnel._clone_into
+
+        def clone_into(*args, **kwargs):
+            clone = real(*args, **kwargs)
+            _tripped(legacy)
+            return clone
+
+        refused = pytest.raises(proxy_tunnel.TunnelTripped) if cap else contextlib.nullcontext()
+        with (
+            patch.object(proxy_tunnel, "_clone_into", clone_into),
+            patch.object(proxy_tunnel, "refresh_proxy_ip"),
+            refused,
+        ):
+            proxy_tunnel.start("m2", 3, None, None, unless_tripped=cap)
+        m2 = docker.named("cashpilot-m2-p3")
+        # Control: the copy moved into the shared tunnel either way.
+        assert proxy_tunnel._tunnel_id_of(m2) == docker.named(proxy_tunnel.shared_tunnel_name(3)).id
+        if cap:
+            assert m2.status != "running"
+            assert "cashpilot-m2-p3" in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        else:
+            assert m2.status == "running" and "cashpilot-m2-p3" not in proxy_tunnel.held()
+
+    def test_the_last_trip_read_of_a_source_that_keeps_a_copy_is_fresh(self, docker):
+        """A copy that should still run stays in the source, so the source is only read. A trip that lands
+        while its members are read must show: the source object is reloaded right before the read."""
+        _deploy("m1")
+        tunnel = docker.named(proxy_tunnel.shared_tunnel_name(3))
+        stale = copy.copy(tunnel)  # as docker-py keeps it: status cached until reload
+        members = proxy_tunnel._members
+
+        def trip_while_members_are_read(client, source):
+            found = members(client, tunnel)
+            _tripped(tunnel)
+            return found
+
+        with patch.object(proxy_tunnel, "_members", trip_while_members_are_read):
+            assert proxy_tunnel._source_tripped(docker, stale)
+
     def test_a_legacy_tunnel_that_trips_holds_only_its_own_copy_not_one_from_a_healthy_tunnel(self, docker):
         """Two legacy pairs migrate; the second one's tunnel trips while its copy moves. The copy that moved
         from the first, healthy tunnel never lived behind the tripped one: it runs on, unheld."""
