@@ -2237,7 +2237,15 @@ ip() {
         (r"*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/9 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", False),
         # A policy differs.
         (r"*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", False),
+        # iptables-legacy: an admin's `iptables -t mangle -S` left an empty
+        # mangle table, printed first, in the order the namespace used it.
+        (r"*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\nCOMMIT\n*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", True),
+        # The control: a mangle table that holds a rule still counts.
+        (r"*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n-A PREROUTING -j MARK --set-xmark 0x1/0xffffffff\nCOMMIT\n*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", False),
+        # And so does one with a policy that is not ACCEPT.
+        (r"*raw\n:PREROUTING DROP [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", False),
     ],
+    ids=["counters", "match-differs", "policy-differs", "legacy-empty-mangle-first", "mangle-with-a-rule", "raw-with-drop-policy"],
 )
 def test_the_fence_reads_back_rule_by_rule_against_iptables_own_save(live, ok):
     out = _run(
@@ -2273,6 +2281,29 @@ ns_filter_matches "$RENDER" >/dev/null && echo MATCH || echo DIFF; cat "$CALLS"
         "ip netns add cashpilot-vm-check",
         "ip netns del cashpilot-vm-check",
     ]
+
+
+@pytest.mark.parametrize(("extra", "cut"), [(":OUTPUT ACCEPT ", False), ("-A OUTPUT -j ACCEPT", True)])
+def test_a_legacy_table_order_or_an_empty_table_is_not_drift(extra, cut):
+    # The golden copy holds nat before filter. The live save, on
+    # iptables-legacy, lists filter first and an empty raw table that someone
+    # touched. Neither moves a packet, so the guest stays connected; a raw
+    # table with a rule in it is drift.
+    out = _run(
+        r"""
+EXTRA=$1; GUARD_LOCKED=1; load_conf() { :; }; CONF=$(mktemp); RUN_DIR=$(mktemp -d); log() { :; }
+ns_ready() { :; }; guest_in_ns() { :; }; host_rules_ensure() { :; }; tap_up() { :; }; net_up() { :; }
+link_cut() { echo CUT; }; link_connect() { :; }; apply_ns_rules() { :; }
+render_ns_rules() { echo rules; }; echo rules >"$STATE/fence.rules"
+printf '## links\nlo\n## iptables\n*nat\n:PREROUTING ACCEPT \nCOMMIT\n*filter\n:FORWARD DROP \nCOMMIT\n## ip6tables\n' >"$STATE/fence.golden"
+ns_fingerprint() {
+  printf '## links\nlo\n## iptables\n*filter\n:FORWARD DROP \nCOMMIT\n*raw\n:PREROUTING ACCEPT \n%s\nCOMMIT\n*nat\n:PREROUTING ACCEPT \nCOMMIT\n## ip6tables\n' "$EXTRA"
+}
+guard_pass 2>/dev/null || true
+""",
+        extra,
+    )
+    assert ("CUT" in out) is cut
 
 
 def test_the_golden_copy_holds_iptables_own_reading_never_the_live_one():

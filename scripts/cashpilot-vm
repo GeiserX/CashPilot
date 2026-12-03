@@ -628,9 +628,35 @@ ns_filter_matches() {
   local want live
   want=$(ns_expected_filter "$1") || return 1
   live=$(ns_filter_sections "$NS") || return 1
-  [ "$live" = "$want" ] || return 1
+  fp_same "$live" "$want" || return 1
   printf '%s\n' "$want"
 }
+
+# A fingerprint in the form it is compared in. In its iptables and ip6tables
+# sections each table is one block, sorted by name, and a table with nothing
+# in it (only built-in chains on ACCEPT, no rule) is left out. iptables-legacy
+# prints its tables in the order the namespace first used them, and keeps a
+# table once anything touched it (an admin's `iptables -t mangle -S`), so
+# the same rules can read back in another order or with an empty table more.
+# Neither lets a packet through. A table that holds anything still counts.
+fp_norm() {
+  awk '
+    function flush(   i, j, t) {
+      for (i = 2; i <= n; i++) { t = b[i]; for (j = i - 1; j >= 1 && b[j] > t; j--) b[j + 1] = b[j]; b[j + 1] = t }
+      for (i = 1; i <= n; i++) printf "%s", b[i]
+      n = 0
+    }
+    /^## / { if (sect) flush(); sect = ($0 == "## iptables" || $0 == "## ip6tables"); blk = ""; print; next }
+    !sect { print; next }
+    /^\*/ { blk = $0 "\n"; empty = 1; next }
+    blk != "" && $0 == "COMMIT" { if (!empty) b[++n] = blk $0 "\n"; blk = ""; next }
+    blk != "" { blk = blk $0 "\n"; if ($0 !~ /^:[^ ]+ ACCEPT *$/) empty = 0; next }
+    { print }
+    END { if (sect) flush() }
+  '
+}
+
+fp_same() { [ "$(fp_norm <<<"$1")" = "$(fp_norm <<<"$2")" ]; }
 
 # The part of the fingerprint outside the packet filter: links, addresses,
 # rules, routes and sysctls.
@@ -1157,7 +1183,7 @@ guard_check() {
   else
     golden=$(cat "$STATE/fence.golden")
     live=$(ns_fingerprint)
-    if [ "$live" = "$golden" ]; then
+    if fp_same "$live" "$golden"; then
       r=0
       if guest_held_down; then
         guard_raise || r=$?
@@ -1175,7 +1201,7 @@ guard_check() {
       apply_ns_rules "$STATE/fence.rules" || true
       net_up
       live=$(ns_fingerprint)
-      if [ "$live" = "$golden" ]; then
+      if fp_same "$live" "$golden"; then
         [ "$was" = down ] || record_cut "drift; the fence was written back and checked exactly"
         guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }
         r=0; guard_raise || r=$?
@@ -1468,7 +1494,7 @@ guest_run() {
   # come up over an open link the fence does not cover: an up tap needs an
   # exact match with the golden copy, or it goes down first, and the guard
   # connects it after its next check.
-  if tap_up && [ "$(ns_fingerprint)" != "$(cat "$STATE/fence.golden" 2>/dev/null)" ]; then
+  if tap_up && ! fp_same "$(ns_fingerprint)" "$(cat "$STATE/fence.golden" 2>/dev/null)"; then
     link_cut || die "the guest's link did not go down, so the guest is not started"
   fi
   # The console log is for first-boot problems; keep it small.
@@ -2957,7 +2983,7 @@ cmd_verify() {
       die "the guard could not check the fence after the red run; it writes it back within a minute (see: cashpilot-vm status)"
     fi
     trap - EXIT
-    if [ "$(ns_fingerprint)" != "$(cat "$STATE/fence.golden" 2>/dev/null)" ] ||
+    if ! fp_same "$(ns_fingerprint)" "$(cat "$STATE/fence.golden" 2>/dev/null)" ||
       iptables -w -S CPVM-IN | grep -q cpvm:red-test || ! tap_up ||
       { is_desktop && iptables -w -S CPVM-FWD | grep -q cpvm:red-test; }; then
       die "the fence is not back after the red run; the guard writes it back within a minute (see: cashpilot-vm status)"
