@@ -1391,6 +1391,43 @@ class TestUiUpdateRoutes:
         assert body["behind"] is True
         assert body["patch_available"] is False
 
+    @pytest.mark.parametrize("latest", ["v1.35.5", "v1.36.0"])
+    def test_a_malformed_worker_version_is_not_judged(self, latest):
+        # "1.35.²" has a readable series but no patch number. The card must not
+        # call it up to date, nor behind: the comparison is unknown.
+        with (
+            _auth_owner(),
+            patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
+            patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value={"compose_managed": True}),
+            patch("app.update_check._latest_tag", latest),
+            patch(
+                "app.main.database.get_worker",
+                new_callable=AsyncMock,
+                return_value={"id": 1, "client_id": "1", "system_info": {"version": "1.35.\u00b2"}},
+            ),
+        ):
+            body = _ui_client().get("/api/update-info").json()
+        assert body["current"] == "1.35.\u00b2"
+        assert body["known"] is False
+        assert body["behind"] is False
+        assert body["patch_available"] is False
+
+    def test_a_worker_version_with_a_v_is_shown_once(self):
+        with (
+            _auth_owner(),
+            patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
+            patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value={"compose_managed": True}),
+            patch("app.update_check._latest_tag", "v1.35.5"),
+            patch(
+                "app.main.database.get_worker",
+                new_callable=AsyncMock,
+                return_value={"id": 1, "client_id": "1", "system_info": '{"version": "  v1.35.1  "}'},
+            ),
+        ):
+            body = _ui_client().get("/api/update-info").json()
+        assert body["current_display"] == "v1.35.1"
+        assert body["patch_available"] is True
+
     def test_a_worker_that_reported_no_version_reads_dev(self):
         with (
             _auth_owner(),

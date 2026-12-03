@@ -45,7 +45,8 @@ def display(value: str | None = None) -> str:
     # alone was too permissive -- it accepts anything not on its exclusion list,
     # so CASHPILOT_VERSION=not-a-release rendered as "vnot-a-release", which is
     # exactly the fabrication this function exists to prevent.
-    return f"v{value}" if series(value) else value
+    # A worker may report its version with the v already on it.
+    return f"v{value.removeprefix('v')}" if series(value) else value
 
 
 def is_release(value: str | None = None) -> bool:

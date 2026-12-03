@@ -13523,9 +13523,12 @@ async def api_update_info(request: Request, worker_id: int | None = None) -> dic
     # is exactly when an update matters. A worker that never said stays "dev".
     reported = placement.system_info(worker).get("version")
     current = reported.strip() if isinstance(reported, str) and reported.strip() else version.UNKNOWN
-    check = update_check.state(current)
+    # Only a clean release is compared: "1.35.²" has a readable series but no
+    # patch, and judging it would claim "up to date" or "behind" with no basis.
+    judged = current if version.release_tuple(current) is not None else version.UNKNOWN
+    check = update_check.state(judged)
     latest = check.get("latest")
-    same_series = version.series(latest) is not None and version.series(latest) == version.series(current)
+    same_series = version.series(latest) is not None and version.series(latest) == version.series(judged)
     info.update(
         {
             "current": current,
@@ -13535,7 +13538,7 @@ async def api_update_info(request: Request, worker_id: int | None = None) -> dic
             "behind": check.get("behind", False),
             # True only when the documented `compose pull` would actually land a
             # newer image on a series-pinned install.
-            "patch_available": same_series and version.is_newer(latest, current),
+            "patch_available": same_series and version.is_newer(latest, judged),
         }
     )
     return info
