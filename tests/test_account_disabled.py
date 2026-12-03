@@ -271,7 +271,8 @@ class _Alerts:
 
     def run(self, statuses, *, health_check=False, clear=None):
         def spawn(coro):
-            self.pushed.append(coro.cr_frame.f_locals["kind"])
+            local = coro.cr_frame.f_locals  # an @i18n.owner_text wrapper holds the call in args
+            self.pushed.append(local["kind"] if "kind" in local else local["args"][0])
             coro.close()
 
         with (
@@ -835,7 +836,8 @@ def _collect(
         return await alerts.record(kind, subject, message, **kw)
 
     def spawn(coro):
-        alerts.pushed.append(coro.cr_frame.f_locals.get("kind") if coro.cr_frame else "push")
+        local = coro.cr_frame.f_locals if coro.cr_frame else {}
+        alerts.pushed.append(local.get("kind") or (local.get("args") or ["push"])[0])
         coro.close()
 
     async def run():
