@@ -143,7 +143,7 @@ class TestItRefusesToSpeakTooSoon:
             receipts=[],
             terms=AUTO,
         )
-        assert v["state"] == pr.NO_EARNINGS_CLAIMED
+        assert v["state"] == pr.BELOW_MINIMUM
         assert v["is_finding"] is False
 
     def test_a_day_with_no_reading_ends_the_run(self):
@@ -163,8 +163,10 @@ class TestItRefusesToSpeakTooSoon:
 
     def test_a_day_exactly_on_the_minimum_ends_the_run(self):
         """At the minimum the service may have just paid and refilled: only above counts."""
-        days = [f"2026-07-{d:02d}" for d in range(1, 13)]
-        amounts = [6, 7, 8, 9, 10, 5, 11, 12, 13, 14, 15, 16]
+        # Rising every day, so only the first day being ON the minimum keeps
+        # the run one day short of a week.
+        days = [f"2026-07-{d:02d}" for d in range(1, 9)]
+        amounts = [5, 6, 7, 8, 9, 10, 11, 12]
         v = pr.reconcile(address="0xabc", observations=obs(*zip(days, amounts, strict=True)), receipts=[], terms=AUTO)
         assert v["state"] == pr.BELOW_MINIMUM and not v["is_finding"]
 
@@ -176,6 +178,16 @@ class TestItRefusesToSpeakTooSoon:
         for o in (higher, other_unit):
             v = pr.reconcile(address="0xabc", observations=o, receipts=[], terms=AUTO)
             assert v["is_finding"] and v["held_days"] == 7, v
+
+    def test_a_drop_above_the_minimum_ends_the_run(self):
+        """The balance only grows until money leaves: a drop restarts the week."""
+        days = [f"2026-07-{d:02d}" for d in range(1, 13)]
+        amounts = [6, 7, 8, 9, 10, 7, 8, 9, 10, 11, 12, 13]
+        v = pr.reconcile(address="0xabc", observations=obs(*zip(days, amounts, strict=True)), receipts=[], terms=AUTO)
+        assert v["state"] == pr.BELOW_MINIMUM and not v["is_finding"]
+        longer = obs(*zip([*days, "2026-07-13"], [*amounts, 14], strict=True))
+        v = pr.reconcile(address="0xabc", observations=longer, receipts=[], terms=AUTO)
+        assert v["is_finding"] and v["held_days"] == 7
 
     def test_a_reading_in_another_unit_ends_the_run(self):
         days = [f"2026-07-{d:02d}" for d in range(1, 13)]

@@ -1483,6 +1483,11 @@ async def _encrypt_legacy_plaintext_credentials(db: Any) -> int:
 #: to do. The guards are idempotent and cheap; the version is for the operator.
 SCHEMA_VERSION = 21
 
+#: The first version that keeps each day's payout address and low (CashPilot-ftrt).
+#: An older build updates a day's balance without its low, so a database that
+#: has the columns but says an older version was run by such a build since.
+PAYOUT_EVIDENCE_SINCE = 21
+
 
 async def init_db() -> None:
     """Create tables if they don't exist."""
@@ -1650,6 +1655,7 @@ async def init_db() -> None:
             await db.execute("ALTER TABLE earnings ADD COLUMN earned REAL")
         # NULL for both is the truthful backfill: no earlier reading recorded
         # its address or the day's low (CashPilot-ftrt).
+        had_payout_evidence = {"payout_address", "daily_low"} <= set(earnings_cols)
         if "payout_address" not in earnings_cols:
             applied.append("earnings.payout_address")
             await db.execute("ALTER TABLE earnings ADD COLUMN payout_address TEXT")
@@ -1747,6 +1753,15 @@ async def init_db() -> None:
         cursor = await db.execute("PRAGMA user_version")
         row = await cursor.fetchone()
         previous = int(row[0]) if row else 0
+        if had_payout_evidence and previous < PAYOUT_EVIDENCE_SINCE:
+            # An older build ran on this database after a newer one: the lows
+            # and addresses it left are not to be trusted. Unknown again, and a
+            # week of new readings rebuilds them.
+            await db.execute(
+                "UPDATE earnings SET payout_address = NULL, daily_low = NULL "
+                "WHERE payout_address IS NOT NULL OR daily_low IS NOT NULL"
+            )
+            applied.append("earnings payout evidence reset after an older build")
         if previous != SCHEMA_VERSION:
             # A literal: PRAGMA does not accept a bound parameter here. Safe
             # because the value is this module's own int constant.

@@ -14305,10 +14305,6 @@ async def api_worker_earnings_import(request: Request, body: EarningsImport) -> 
     cid = (body.client_id or "").strip()
     if not cid:
         raise HTTPException(status_code=400, detail=t("api.client_id_required"))
-    if cid == "server":
-        # The source of this server's own readings. An import under it would
-        # overwrite them, and with them the payout evidence they carry.
-        raise HTTPException(status_code=400, detail=t("api.client_id_required"))
 
     state = await _authenticate_worker_heartbeat(request, cid)
     # Only a CONFIRMED worker may import. "enroll" and "reissue" both mean the

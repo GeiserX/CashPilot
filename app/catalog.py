@@ -299,6 +299,17 @@ def mining_facts(service: dict[str, Any]) -> dict[str, Any] | None:
     return {**mining, "payout_model": model} if model else dict(mining)
 
 
+def _finite_positive(value: Any) -> bool:
+    """A real number above zero that a float can hold (other code reads it as one)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        number = float(value)
+    except OverflowError:
+        return False
+    return math.isfinite(number) and number > 0
+
+
 def _validate(data: dict[str, Any], path: Path) -> list[str]:
     """Return a list of validation errors (empty = OK).
 
@@ -341,10 +352,7 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
             errors.append(f"{path.name}: cashout.min_fixed must be a boolean")
         elif fixed and (
             cashout.get("method") != "auto"
-            or isinstance(minimum, bool)
-            or not isinstance(minimum, (int, float))
-            or (isinstance(minimum, float) and not math.isfinite(minimum))
-            or minimum <= 0
+            or not _finite_positive(minimum)
             or not str(cashout.get("currency") or "").strip()
         ):
             errors.append(f"{path.name}: cashout.min_fixed needs method auto, a positive min_amount and its currency")
