@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import time
@@ -150,13 +151,27 @@ docker() {{
 #: backup, writes $PAUSE_DIR/reached, and goes on once $PAUSE_DIR/go exists.
 #: PAUSE_AT=after-stop or before-up stops the same way around those compose
 #: steps, FAIL_AT=stop or up makes that step fail, and every compose step is
-#: written to $CALLS.
+#: written to $CALLS, with "rm <name>" for each ``docker rm`` and
+#: "release-lock" for the run that lets the lock go.
+#: With FAKE_STATE set, the copy (the run that mounts the backup) runs as a
+#: child of this client, the way the container outlives a killed ``docker
+#: run``: the client's pid goes to $FAKE_STATE/client.pid and the copy's to
+#: $FAKE_STATE/container-<its --name, or copy>.pid, which ``docker rm -f``
+#: kills. A lock released while the copy runs adds "copy-running-at-release".
 FAKE_DOCKER_BIN = r"""#!/usr/bin/env bash
 pause() { : > "$PAUSE_DIR/reached"; while [ ! -e "$PAUSE_DIR/go" ]; do sleep 0.05; done; }
+log() { if [ -n "$CALLS" ]; then echo "$1" >> "$CALLS"; fi; }
+alive() { [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null; }
 case "$1" in
   inspect) echo cashpilot-image; exit 0;;
   run)
     script="${@: -1}"
+    case "$script" in *"rmdir /data/.restore.lock"*)
+      log release-lock
+      for f in "$FAKE_STATE"/container-*.pid; do
+        if [ -n "$FAKE_STATE" ] && alive "$f"; then log copy-running-at-release; fi
+      done;;
+    esac
     script="${script//\/backup/$FAKE_BACKUP}"
     script="${script//\/data/$FAKE_DATA}"
     hook=
@@ -164,8 +179,34 @@ case "$1" in
       hook='cp() { command cp "$@" || return; case "$1" in */"$PAUSE_AFTER")
         : > "$PAUSE_DIR/reached"; while [ ! -e "$PAUSE_DIR/go" ]; do sleep 0.05; done;; esac; }'
     fi
+    name=copy
+    prev=
+    for arg in "$@"; do if [ "$prev" = --name ]; then name="$arg"; fi; prev="$arg"; done
+    case "$*" in *":/backup:ro"*)
+      if [ -n "$FAKE_STATE" ]; then
+        echo "$$" > "$FAKE_STATE/client.pid"
+        sh -c "stat() { echo 0:0; }; chown() { :; }; $hook
+$script" &
+        echo "$!" > "$FAKE_STATE/container-$name.pid"
+        wait "$!"
+        exit "$?"
+      fi;;
+    esac
     exec sh -c "stat() { echo 0:0; }; chown() { :; }; $hook
 $script";;
+  rm)
+    name="${@: -1}"
+    log "rm $name"
+    f="$FAKE_STATE/container-$name.pid"
+    if [ -n "$FAKE_STATE" ] && alive "$f"; then
+      pid="$(cat "$f")"
+      pkill -9 -P "$pid"
+      kill -9 "$pid"
+      while kill -0 "$pid" 2>/dev/null; do sleep 0.05; done
+      exit 0
+    fi
+    echo "Error response from daemon: No such container: $name" >&2
+    exit 1;;
   compose)
     if [ -n "$CALLS" ]; then echo "$2" >> "$CALLS"; fi
     if [ "$PAUSE_AT" = "before-$2" ]; then pause; fi
@@ -330,6 +371,70 @@ def test_a_second_restore_while_one_runs_changes_nothing(tmp_path, first_waits):
     assert "compose up ran" in a_out, a_err
     assert not (data / ".restore.lock").exists(), "the lock outlived the restore"
     assert not [p.name for p in data.iterdir() if "restore" in p.name]
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="the stand-in for docker needs bash")
+@pytest.mark.parametrize("shell", ["sh", "bash", "dash", "zsh"])
+def test_a_killed_copy_client_cannot_leave_the_copy_running_without_the_lock(tmp_path, shell):
+    """Ctrl-C or a closed terminal can kill the attached ``docker run`` and leave its container copying.
+
+    The trap then let the lock go while the copy still ran, and a second
+    restore could interleave with it. The trap now removes the copy first.
+    """
+    if shutil.which(shell) is None:
+        pytest.skip(f"needs {shell}")
+    backup = _backup_without_fleet_key(tmp_path)
+    data = tmp_path / "vol"
+    data.mkdir()
+    (data / "cashpilot.db").write_text("old db")
+    state = tmp_path / "state"
+    state.mkdir()
+    pause = tmp_path / "pause"
+    pause.mkdir()
+    calls = tmp_path / "calls"
+    env = _restore_env(
+        tmp_path,
+        backup,
+        data,
+        PAUSE_DIR=str(pause),
+        PAUSE_AFTER=".fernet_key",
+        FAKE_STATE=str(state),
+        CALLS=str(calls),
+    )
+    with (tmp_path / "out").open("w") as out:
+        # zsh -f: no startup files, which could put the real docker first on PATH.
+        argv = [shell, "-f", "-c"] if shell == "zsh" else [shell, "-c"]
+        restore = subprocess.Popen([*argv, _restore_block()], cwd=tmp_path, env=env, stdout=out, stderr=out)
+    copy = None
+    try:
+        assert _wait_for(pause / "reached", restore), (tmp_path / "out").read_text()
+        (container,) = state.glob("container-*.pid")
+        copy = int(container.read_text())
+        os.kill(int((state / "client.pid").read_text()), signal.SIGKILL)
+        restore.wait(timeout=15)
+        steps = calls.read_text().splitlines()
+        assert "release-lock" in steps, (steps, (tmp_path / "out").read_text())
+        assert "copy-running-at-release" not in steps, f"the lock was let go while the copy ran: {steps}"
+        assert "rm cashpilot-restore-copy" in steps, f"the trap never removed the copy: {steps}"
+        assert steps.index("rm cashpilot-restore-copy") < steps.index("release-lock"), steps
+        assert not _alive(copy), "the copy outlived the restore"
+        assert not (data / ".restore.lock").exists(), "the lock outlived the restore"
+        assert "up" not in steps
+    finally:
+        (pause / "go").touch()
+        if restore.poll() is None:
+            restore.kill()
+            restore.wait()
+        if copy is not None and _alive(copy):
+            os.kill(copy, signal.SIGKILL)
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
