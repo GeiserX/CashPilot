@@ -89,14 +89,17 @@ LOCK_POLL = 0.05
 #: still in the app (an earnings import still writing) before it cancels them.
 #: ``stop()`` waits for this drain, so the lifespan never closes the database
 #: under a request that is still running.
-DRAIN_TIMEOUT = 5.0
+DRAIN_TIMEOUT = 2.0
 #: How long the drain then waits for the cancelled requests to finish their
 #: own cleanup before it gives up on them with a warning.
-CANCEL_TIMEOUT = 2.0
+CANCEL_TIMEOUT = 1.0
 #: How long ``stop()`` waits for the fleet server to shut down before it
 #: cancels it. The drain is still waited for, within its own bounds, so
-#: ``stop()`` takes at most STOP_TIMEOUT + DRAIN_TIMEOUT + CANCEL_TIMEOUT.
-STOP_TIMEOUT = 10.0
+#: ``stop()`` takes at most STOP_TIMEOUT + DRAIN_TIMEOUT + CANCEL_TIMEOUT:
+#: 8 s. Keep it there. Docker kills the container 10 s after it asks it to
+#: stop (no stop_grace_period in the compose files), and the lifespan still
+#: closes the scheduler and the database after this.
+STOP_TIMEOUT = 5.0
 
 #: Directory fsync errors that only mean "this filesystem does not do that".
 _FSYNC_UNSUPPORTED = frozenset({errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP})

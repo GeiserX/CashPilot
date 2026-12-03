@@ -1749,6 +1749,17 @@ async def test_stop_running_out_of_time_on_a_plain_stop_still_drains(tmp_path, m
         await fl.stop()
 
 
+def test_a_full_stop_fits_well_inside_dockers_stop_grace():
+    """stop() takes at most STOP_TIMEOUT + DRAIN_TIMEOUT + CANCEL_TIMEOUT.
+
+    Docker kills the container 10 s after it asks it to stop (the compose files
+    set no stop_grace_period), and the lifespan still closes the scheduler and
+    the database after stop(). At 17 s the kill came first.
+    """
+    total = fleet_tls.STOP_TIMEOUT + fleet_tls.DRAIN_TIMEOUT + fleet_tls.CANCEL_TIMEOUT
+    assert total <= 8, f"stop() can take {total} s"
+
+
 #: How a client sees a connection the server closed: EOF (recv() returns b""),
 #: a reset, or a TLS stream cut without close_notify. A timeout is none of these.
 _CLOSED_BY_THE_SERVER = (
