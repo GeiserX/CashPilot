@@ -14145,8 +14145,12 @@ async def _earnings_for_worker(body: WorkerHeartbeat, days: int = 30) -> dict[st
     if not slugs:
         return None
 
+    # A platform gets a 0.0 start as soon as it has a reading in the window, so
+    # one reading alone, or readings that cannot be priced, would come back as
+    # 0.0. Only a priced delta measures anything; the rest is unknown.
+    measured: set[str] = set()
     try:
-        earned = await database.get_earned_by_platform(days)
+        earned = await database.get_earned_by_platform(days, measured=measured)
         workers = await database.list_workers()
     except Exception as exc:  # noqa: BLE001 - a heartbeat must never fail on this
         logger.warning("Could not attach earnings to the heartbeat response: %s", exc)
@@ -14166,10 +14170,11 @@ async def _earnings_for_worker(body: WorkerHeartbeat, days: int = 30) -> dict[st
 
     platforms = []
     for slug in sorted(slugs):
-        # A platform with no reading is UNKNOWN, not zero. Absent from `earned`
-        # means nothing has ever been collected for it -- most often no collector
-        # exists, or its credentials were never entered.
-        value = earned.get(slug)
+        # A platform with no measurement is UNKNOWN, not zero. Absent from
+        # `measured` means no priced delta in the window: nothing collected at
+        # all (no collector, or no credentials), a single reading, or readings
+        # with no rate.
+        value = earned.get(slug) if slug in measured else None
         platforms.append(
             {
                 "slug": slug,
