@@ -40,10 +40,11 @@ class TestResolveFleetKey:
             assert fleet_key.env_key() == ""
             assert fleet_key.resolve_fleet_key() == "existing-shared-key"
 
-    def test_the_env_key_is_stripped(self, fleet_dir: Path):
-        """Stray spaces around a pasted key are not part of the key."""
-        with patch.dict(os.environ, {"CASHPILOT_API_KEY": "  env-key-123\n"}):
-            assert fleet_key.resolve_fleet_key() == "env-key-123"
+    def test_a_real_key_is_used_exactly_as_configured(self, fleet_dir: Path):
+        """Only a blank value is dropped. A UI and a worker on different releases
+        must still agree on any other value, spaces included."""
+        with patch.dict(os.environ, {"CASHPILOT_API_KEY": " env-key-123"}):
+            assert fleet_key.resolve_fleet_key() == " env-key-123"
 
     def test_reads_existing_key_file(self, fleet_dir: Path):
         """If the key file already exists, read it."""
