@@ -2338,6 +2338,25 @@ class TestAStuckTunnelChangeIsReported:
         _place_in_staged(docker.named("cashpilot-m1-p3"), staged)
         return current, staged
 
+    def test_a_copy_whose_move_fails_runs_again_in_the_new_tunnel_on_the_next_beat(self, docker):
+        """The old tunnel is stopped (and its watchdog read) before its copies move, so a move that fails leaves
+        m2 down behind it. That is by design: a source left running while copies move can trip between a move
+        and its record. The cost is bounded: the next beat finishes the change and m2 runs in the new tunnel."""
+        current, staged = self._half_done(docker)
+        with (
+            patch.object(proxy_tunnel, "_started_or_raise", side_effect=proxy_tunnel.ProxyTunnelError("no start")),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            proxy_tunnel._finish_staged(docker, staged, current, "cashpilot-tunnel-p3")
+        assert current.status == "exited" and docker.named("cashpilot-m2-p3").status != "running"
+
+        _heartbeat()
+
+        final = docker.named("cashpilot-tunnel-p3")
+        assert final is staged and current.id not in docker.by_id
+        assert _member_ids(docker, final) == ["cashpilot-m1-p3", "cashpilot-m2-p3"]
+        assert docker.named("cashpilot-m2-p3").status == "running" and not proxy_tunnel.held()
+
     def test_a_staged_tunnel_with_no_exit_is_reported_with_the_error(self, docker):
         current, staged = self._half_done(docker, auth="u1:dead@")
         docker.broken_auth.add("u1:dead@")
