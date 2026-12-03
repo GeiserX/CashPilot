@@ -2202,6 +2202,12 @@ def _undo_after_a_trip(
         _hold_for_trip(name)
     except ProxyTunnelError as exc:
         logger.warning("Could not record the watchdog hold of %s; recovery settles its move: %s", name, exc)
+        # The move record says the hold is owed, so recovery holds the copy
+        # before anything else and never starts the clone again, even once
+        # the trip it read is gone. A record the disk refuses too leaves the
+        # clone stopped until a pass can write one of them.
+        with contextlib.suppress(ProxyTunnelError):
+            _record_pair(MOVE_MARKER, *ids, phase="tripped")
         error.__cause__ = cause
         return error
     _undo_clone(client, clone, member, name, False)
@@ -5156,9 +5162,9 @@ def _trip_file(container: Any | None) -> bool | None:
 def _trip_seen(client: Any, tunnel: Any | None) -> bool | None:
     """Whether ``tunnel`` or its gate tripped: an exit 86, or /run/tripped, which
     cp-watch writes before that exit. False only when every sign was read;
-    None when a trip cannot be ruled out."""
+    None when a trip cannot be ruled out, as for a tunnel that is gone."""
     if tunnel is None:
-        return False
+        return None
     try:
         tunnel.reload()
         gate = _gate_of(client, tunnel) if is_isolated(tunnel) else None
@@ -5310,7 +5316,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
             if not _saved_container(name, clone_id) or not _set_id(MOVE_MARKER, marker, False):
                 return None
             return f"finished {name}"
-        if phase in ("", "created", "renamed", "started-and-ready") and _settle_undone_move(
+        if phase in ("", "created", "renamed", "started-and-ready", "tripped") and _settle_undone_move(
             client, name, old_id, clone_id
         ):
             return f"undid {name}"
@@ -5319,7 +5325,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         not old_id
         or not clone_id
         or old_id == clone_id
-        or phase not in ("", "created", "renamed", "started-and-ready", "committed")
+        or phase not in ("", "created", "renamed", "started-and-ready", "committed", "tripped")
         or (phase == "committed" and (staged is not None or holder is None or aside is None))
         or (aside is not None and aside.id != old_id)
         or (staged is not None and staged.id != clone_id)
@@ -5344,6 +5350,9 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         or (clone is not None and _ever_started(clone) and tripped(client, destination))
     ):
         # A clone Docker never started ran behind no destination.
+        _hold_move_for_trip(name, aside, clone)
+    elif phase == "tripped" and aside is not None:
+        # A live move found a trip and could not write the hold (_undo_after_a_trip).
         _hold_move_for_trip(name, aside, clone)
     wants_start = name not in held()
     if phase == "committed" and aside.status not in ("exited", "dead", "removing"):
@@ -5398,7 +5407,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         _record_pair(MOVE_MARKER, *ids, phase="renamed")
         phase = "renamed"
     # Restore the original when the clone or its tunnel cannot be started.
-    can_finish = holder is not None and aside is not None and wants_start and not _going(holder)
+    can_finish = holder is not None and aside is not None and wants_start and not _going(holder) and phase != "tripped"
     if can_finish:
         if not _is_tunnel(destination):
             raise RecoveryConflict(t("err.proxy_tunnel.not_started_not_tunnel_proved", name=name))
@@ -5424,7 +5433,15 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         exit_code = ((destination.attrs or {}).get("State") or {}).get("ExitCode")
         failed_run = destination.status == "exited" and exit_code == 1 and _age_seconds(holder) >= STAGED_STALE_SECONDS
         if down and not failed_run:
-            return destination, clone_id
+            if not _ever_started(holder) or _trip_seen(client, destination) is False:
+                return destination, clone_id
+            # A trip of the run the clone ran in is not ruled out (a gate that
+            # is gone took its /run/tripped): held and undone below, never
+            # restarted with a new gate. A committed move is held here.
+            if phase == "committed":
+                _hold_move_for_trip(name, aside, holder)
+            can_finish = False
+    if can_finish:
         run = _started_at(destination)
         # The tunnel keeps probing after the deploy's shorter readiness wait.
         if failed_run or (_seconds_since(run) >= STAGED_STALE_SECONDS and _ready_missing(destination)):
@@ -5459,7 +5476,10 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
             can_finish = False
     if can_finish and _ever_started(holder) and _trip_seen(client, destination) is True:
         # The clone ran behind a trip cp-watch wrote but Docker has not
-        # reported yet: never started again, but held and undone below.
+        # reported yet: never started again, but held and undone below. A
+        # committed move is not undone here: held now, settled by the trip.
+        if phase == "committed":
+            _hold_move_for_trip(name, aside, holder)
         can_finish = False
     if can_finish:
         holder.reload()

@@ -10222,6 +10222,56 @@ class TestInterruptedCopyMoveRecovery:
         with pytest.raises(proxy_tunnel.TunnelTripped):
             proxy_tunnel.start("bitping", 3, None, None, unless_tripped=True)
 
+    def test_a_hold_the_live_move_could_not_write_is_owed_by_its_move_record(self, docker):
+        """The hold of a copy whose clone ran behind a trip fails to write. The move record says so: recovery
+        holds the copy first and never starts the clone, even once the trip it read is gone (here the gate's
+        /run/tripped, as after a worker restart that took the hold kept in memory, if any, with it)."""
+        name, original, clone = self._gate_trip_with_a_refused_hold(docker)
+        assert [r.rsplit("@", 1)[-1] for r in proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)] == ["tripped"]
+        destination = docker.by_id[proxy_tunnel._tunnel_id_of(clone)]
+        _gate(docker, destination).files.pop("/run/tripped")
+        getattr(proxy_tunnel, "_trips_unrecorded", set()).clear()
+        starts = clone.starts
+
+        proxy_tunnel.recover_moves(0)
+
+        assert clone.starts == starts and docker.named(name) is original and original.status != "running"
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_recovery_holds_a_copy_whose_destination_is_gone(self, docker, interrupted_move):
+        """A clone that ran in a tunnel Docker no longer has: whether that tunnel tripped is not known."""
+        name, original, clone, _, destination = interrupted_move
+        proxy_tunnel._set_held(name, True, strict=True)
+        gate = _gate(docker, destination)
+        destination.remove(force=True)
+        gate.remove(force=True)
+
+        proxy_tunnel.recover_moves(0)
+
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+
+    def test_recovery_never_restarts_a_clone_whose_gate_is_gone(self, docker, interrupted_move):
+        """The destination runs but its gate is gone, with its /run/tripped: restarting both with a new gate
+        would run the clone again behind a trip nobody ruled out. The copy is held and the move undone."""
+        name, original, clone, _, destination = interrupted_move
+        _gate(docker, destination).remove(force=True)
+        starts = clone.starts
+
+        proxy_tunnel.recover_moves(0)
+
+        assert clone.starts == starts
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+
+    def test_a_committed_move_whose_destination_tripped_is_held_in_the_same_pass(self, docker, interrupted_move):
+        name, original, clone, _, destination = interrupted_move
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="committed")
+        destination.files["/run/tripped"] = ""
+
+        proxy_tunnel.recover_moves(0)
+
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+
     def test_readiness_timeout_holds_a_copy_when_the_tunnel_does_not_stop(self, docker, interrupted_move):
         name, original, clone, _, destination = interrupted_move
         proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
