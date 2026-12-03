@@ -2,7 +2,7 @@
 
 import asyncio
 import os
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
 
@@ -593,8 +593,10 @@ class TestAlerts:
 
     def test_account_disabled_dedupe_preserves_the_latest_evidence_source(self, db):
         async def run():
-            assert await database.record_alert("account_disabled", "iproyal", "refused", category="log")
+            alert_id = await database.record_alert("account_disabled", "iproyal", "refused", category="log")
+            assert alert_id is not None
             assert (await database.list_alerts())[0]["category"] == "log"
+            await database.acknowledge_alert_push(alert_id)
             assert await database.record_alert("account_disabled", "iproyal", "refused", category="collector") is None
             assert (await database.list_alerts())[0]["category"] == "collector"
 
@@ -602,12 +604,25 @@ class TestAlerts:
 
     def test_failed_delivery_leaves_a_refusal_refreshed_by_another_source(self, db):
         async def run():
+            from app import main, notify
+
             row_id = await database.record_alert("account_disabled", "iproyal", "refused", category="log")
             assert row_id is not None
-            assert await database.record_alert("account_disabled", "iproyal", "refused", category="collector") is None
-            assert not await database.delete_alert(row_id, expected_category="log")
+            retry_id = await database.record_alert("account_disabled", "iproyal", "refused", category="collector")
+            assert retry_id == row_id
+            with (
+                patch.object(main.notify_prefs, "should_push", return_value=True),
+                patch.object(notify, "is_enabled", return_value=True),
+                patch.object(notify, "send", new=AsyncMock(side_effect=[0, 1])) as send,
+            ):
+                await main._push_account_disabled_alert("account_disabled", "iproyal", "Refused", "refused", row_id)
+                assert (await database.list_alerts())[0]["category"] == "collector"
+                retry_id = await database.record_alert("account_disabled", "iproyal", "refused", category="collector")
+                assert retry_id == row_id
+                await main._push_account_disabled_alert("account_disabled", "iproyal", "Refused", "refused", retry_id)
+                assert send.await_count == 2
             assert (await database.list_alerts())[0]["category"] == "collector"
-            assert await database.delete_alert(row_id, expected_category="collector")
+            assert await database.record_alert("account_disabled", "iproyal", "refused", category="collector") is None
 
         asyncio.run(run())
 

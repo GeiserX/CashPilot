@@ -808,7 +808,7 @@ async def _account_disabled_evidence(statuses: list[dict[str, Any]]) -> tuple[di
         elif status.get("status") not in ("missing", "unknown"):
             observed.add(slug)
     for slug, refused_at in _disabled_by_logs.items():
-        if slug in refusals or slug not in observed:
+        if slug not in observed or (slug in refusals and refused_at is not None):
             refusals.setdefault(slug, set()).add(refused_at)
 
     collected_ok = _collected_ok_last_run
@@ -875,13 +875,8 @@ async def _account_disabled_check(statuses: list[dict[str, Any]]) -> set[str]:
             if alert_id:
                 name = (catalog.get_service(slug) or {}).get("name") or slug
                 _spawn(
-                    _push_alert(
-                        "account_disabled",
-                        slug,
-                        t("alert.title.account_disabled", name=name),
-                        message,
-                        alert_id,
-                        expected_category=source,
+                    _push_account_disabled_alert(
+                        "account_disabled", slug, t("alert.title.account_disabled", name=name), message, alert_id
                     )
                 )
         _collector_alerts = _with_account_disabled(_collector_alerts)
@@ -1542,6 +1537,20 @@ def _docker_alert_text(name: str, worker: dict[str, Any], since: datetime) -> tu
     )
 
 
+_account_disabled_pushes: set[int] = set()
+
+
+async def _push_account_disabled_alert(kind: str, subject: str, title: str, message: str, alert_id: int) -> None:
+    if alert_id in _account_disabled_pushes:
+        return
+    _account_disabled_pushes.add(alert_id)
+    try:
+        if await _push_alert(kind, subject, title, message, alert_id):
+            await database.acknowledge_alert_push(alert_id)
+    finally:
+        _account_disabled_pushes.discard(alert_id)
+
+
 async def _push_alert(
     kind: str,
     subject: str,
@@ -1551,12 +1560,12 @@ async def _push_alert(
     *,
     urgent: bool | None = None,
     local: datetime | None = None,
-    expected_category: str | None = None,
 ) -> bool:
     """Push an alert out-of-band, and make a total delivery failure retryable.
 
-    Returns whether the alert's row still stands: False when nothing took the
-    push and the row was deleted, so the next cycle pushes it again.
+    Return False when the next cycle should try the push again. Most kinds
+    re-arm by deleting their dedupe row. Account-disabled alerts retain their
+    evidence row and keep its delivery pending until acknowledged.
 
     Settings > Notifications decides first (app/notify_prefs.py). A push the
     household turned off, or one quiet hours hold back, is dropped and its row
@@ -1607,6 +1616,9 @@ async def _push_alert(
         return True
     metrics.record_notify_delivery(bool(delivered))
     if not delivered:
+        if kind == "account_disabled":
+            logger.warning("No notification target accepted the account-disabled alert for %s; will retry", subject)
+            return False
         # The worker push floor is armed at spawn time, before the outcome is
         # known — a TOTAL delivery failure must release it, or the un-dedupe
         # retry below would be suppressed for the whole floor window and the
@@ -1614,10 +1626,7 @@ async def _push_alert(
         if kind == "worker":
             _worker_last_offline_push.pop(subject, None)
         try:
-            if expected_category is None:
-                undeduped = await database.delete_alert(alert_id)
-            else:
-                undeduped = await database.delete_alert(alert_id, expected_category=expected_category)
+            undeduped = await database.delete_alert(alert_id)
         except Exception as exc:  # noqa: BLE001
             undeduped = False
             logger.warning("Could not un-dedupe alert %s after failed delivery: %s", alert_id, exc)
