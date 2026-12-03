@@ -36,7 +36,7 @@ Setup and configuration for every service CashPilot supports.
 
 | Service | Needs | Runs as | Minimum payout | Status |
 |---|---|---|---|---|
-| [Bitping](bitping.md) | — | Docker | $0.05 | active |
+| [Bitping](bitping.md) | — | Docker | > $0.05 | active |
 | [Bytebenefit](bytebenefit.md) | Residential IP | App only | $5 | active |
 | [Bytelixir](bytelixir.md) | Residential IP | App only | $5 | active |
 | [earn.cc](earncc.md) | Residential IP | App only | — | dead |

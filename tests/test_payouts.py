@@ -688,3 +688,20 @@ class TestElapsedDaysEdgeCases:
 
         days = payouts._elapsed_days(self._points("2026-01-11", "2026-01-01"))
         assert days is None or days > 0
+
+
+def test_repocket_payout_detection_uses_the_lowest_possible_threshold():
+    from app.catalog import get_service
+
+    service = get_service("repocket")
+    assert payouts.detect(3.0, 0, service, "USD")["amount"] == 3.0
+    assert payouts.detect(1.99, 0, service, "USD") is None
+
+
+def test_bitping_projection_applies_the_exclusive_minimum_without_missing_probable_payouts():
+    from app.catalog import get_service
+
+    service = get_service("bitping")
+    assert payouts.detect(0.0501, 0.0001, service, "USD") is not None
+    assert payouts.detect(1.0, 0, service, "USD", threshold=1.0) is not None
+    assert payouts.project(0.05, service, [], "USD")["state"] != payouts.REACHED

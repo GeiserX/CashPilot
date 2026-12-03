@@ -11143,6 +11143,10 @@
     "text": "Prüfung nicht möglich",
     "source": "4e3b4a681be3"
   },
+  "payouts.balance_must_exceed": {
+    "text": "Das Guthaben muss über {threshold} liegen.",
+    "source": "e54dbb5b2d46"
+  },
   "payouts.col.address": {
     "text": "Adresse",
     "source": "56ef8f20955f"

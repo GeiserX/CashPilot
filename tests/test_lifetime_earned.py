@@ -36,6 +36,40 @@ def test_a_recorded_cash_out_is_confirmed_and_counts(db):
     assert asyncio.run(database.get_confirmed_payout_totals()) == {"earnapp": 37.54}
 
 
+@pytest.mark.parametrize("has_points", [False, True])
+def test_grass_stage_2_manual_payout_uses_usdc(db, has_points):
+    if has_points:
+        asyncio.run(database.upsert_earnings("grass", 200.0, "GRASS"))
+    assert _add(platform="grass", amount=5)["currency"] == "USDC"
+    assert _add(platform="grass", amount=10, currency="GRASS")["currency"] == "GRASS"
+
+
+def test_grass_payout_progress_keeps_tokens_and_points_apart(db):
+    asyncio.run(database.upsert_earnings("grass", 200.0, "GRASS"))
+    _add(platform="grass", amount=5, currency="USDC")
+    _add(platform="grass", amount=10, currency="GRASS")
+    with (
+        patch.object(main, "_require_auth_api"),
+        patch.object(main, "_node_totals", AsyncMock(return_value={})),
+    ):
+        progress = asyncio.run(main.api_payout_progress(MagicMock(), "grass"))
+    assert progress["current_balance"] == 200.0
+    assert progress["record_currency"] == "USDC"
+    assert progress["lifetime_earned"] is None
+    assert progress["confirmed_payout_count"] == 2
+
+
+def test_sentinel_payouts_use_the_new_ticker(db):
+    asyncio.run(database.add_manual_payout("sentinel-dvpn", 12, "DVPN", None))
+    asyncio.run(database.add_manual_payout("sentinel-dvpn", 6, "USD", 1.0))
+    asyncio.run(database.add_manual_payout("earnapp", 9, "DVPN", None))
+    asyncio.run(database.init_db())
+    payouts = {p["amount"]: p["currency"] for p in asyncio.run(database.get_payouts())}
+    assert payouts == {12: "P2P", 6: "USD", 9: "DVPN"}
+    assert _add(platform="sentinel-dvpn", amount=5)["currency"] == "P2P"
+    assert _add(platform="sentinel-dvpn", amount=7, currency="DVPN")["currency"] == "P2P"
+
+
 def test_the_summary_adds_payouts_to_the_balance_total(db):
     asyncio.run(database.add_manual_payout("earnapp", 37.54, "USD", 1.0, "PayPal"))
     with (

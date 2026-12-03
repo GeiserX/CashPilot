@@ -11143,6 +11143,10 @@
     "text": "確認できませんでした",
     "source": "4e3b4a681be3"
   },
+  "payouts.balance_must_exceed": {
+    "text": "残高が{threshold}を超える必要があります。",
+    "source": "e54dbb5b2d46"
+  },
   "payouts.col.address": {
     "text": "アドレス",
     "source": "56ef8f20955f"

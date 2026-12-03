@@ -677,8 +677,8 @@ grass.collector.credential_hint:
   text: "<a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a> にログインし、F12 → Application → Local Storage を開いて、<b>accessToken</b> の値をコピーしてください。"
   source: "67fc88ee45fb"
 grass.description:
-  text: "Grass は、使っていない帯域を AI の学習データ用に売れる分散型ネットワークです。ブラウザ拡張機能とデスクトップアプリとして動作し、ウェブスクレイピングのリクエストをあなたの回線経由で送り、構造化データセットを構築します。8.5M+ のユーザーを抱え、最大級の DePIN 帯域ネットワークの 1 つです。Solana ブロックチェーン上の GRASS トークンを獲得します。\n"
-  source: "046951d812f9"
+  text: "Grass は、使っていない帯域を AI の学習データ用に売れる分散型ネットワークです。ブラウザ拡張機能とデスクトップアプリとして動作し、ウェブスクレイピングのリクエストをあなたの回線経由で送り、構造化データセットを構築します。8.5M+ のユーザーを抱え、最大級の DePIN 帯域ネットワークの 1 つです。以前の報酬はGRASSで配布されました。ステージ2の報酬はUSDCで支払われます。\n"
+  source: 70d92221781b
 grass.disclosure.account_rules:
   text: "住宅用 IP のみです。Grass は報酬を随時の出金ではなく、エポック単位の定期的なエアドロップで配布します。受け取られていない Stage 2 の割り当ては 2027 年 1 月 22 日に失効します。"
   source: "a6b71e4a7bb6"
@@ -701,8 +701,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "アクセストークン"
   source: "f9db72ced1ee"
 grass.earnings.notes:
-  text: "エアドロップで GRASS トークンに換えられる Grass Points を獲得します。実際の USD 価値はトークン価格によって決まります。ブラウザ拡張機能またはデスクトップアプリが必要です。"
-  source: "da61137319f8"
+  text: "定期的に配布される報酬の配分はGrassポイントで決まります。ブラウザー拡張機能またはアプリでポイントを獲得できます。"
+  source: 66ac1fbd78c3
 grass.obligations.claim-stage2-usdc.how:
   text: "Stage 2 で使ったアカウントで app.grass.io にサインインし、Grass Wallet を有効にして、Allocation タブを開いて確定します。受け取りは app.grass.io でのみ行ってください。Stage 2 のポイントがない場合は、このリマインダーをミュートしてください。"
   source: "f8719e8c31fc"
@@ -716,8 +716,8 @@ grass.payment.frequency:
   text: "エポックごとのエアドロップ"
   source: "4feb7a217efd"
 grass.payout.notes:
-  text: "ポイントが貯まります。GRASS は定期的なエアドロップの際に Grass のダッシュボードから受け取ります。"
-  source: "14879f750890"
+  text: "ポイントがたまります。ステージ2のUSDCはGrassダッシュボードから請求してください。以前の報酬はGRASSで配布されました。"
+  source: 268aa09a937a
 grass.rating.cons.0.text:
   text: "報酬はエアドロップのシーズンでしか届きません。長期のノード運営者は、シーズン 2 の見込み額を 1 桁から 2 桁前半のドルと報告しています。"
   source: "ebf2e9c97963"
@@ -737,8 +737,8 @@ grass.referral.bonus.referrer:
   text: "直接紹介した人の稼働ポイントの 20%、2 段目は 10%、3 段目は 5%"
   source: "6f5f70c2d5cd"
 grass.short_description:
-  text: "AI データ向けの DePIN 帯域共有 - GRASS トークンを獲得"
-  source: "75e8627ac8ff"
+  text: "AIデータ向けのDePIN帯域幅共有"
+  source: b3aaf4cfb5aa
 helium.description:
   text: "Helium は定評のある分散型ワイヤレスネットワークです。当初は LoRaWAN ホットスポットでしたが、現在は 5G にも広がっています。専用のハードウェア($500+)が必要です。HNT/MOBILE トークンを獲得します。ROI は大きく下がっており、一般的には $4-8/月です。\n"
   source: "18a56f04dce4"

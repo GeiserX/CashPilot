@@ -11143,6 +11143,10 @@
     "text": "확인할 수 없음",
     "source": "4e3b4a681be3"
   },
+  "payouts.balance_must_exceed": {
+    "text": "잔액이 {threshold}보다 커야 합니다.",
+    "source": "e54dbb5b2d46"
+  },
   "payouts.col.address": {
     "text": "주소",
     "source": "56ef8f20955f"

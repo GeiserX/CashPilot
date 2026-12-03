@@ -2785,6 +2785,7 @@
   "payouts.bal.private": "private chain",
   "payouts.bal.read_from": "Read from {source}",
   "payouts.bal.unreachable": "could not check",
+  "payouts.balance_must_exceed": "The balance must exceed {threshold}.",
   "payouts.col.address": "Address",
   "payouts.col.chain": "Chain",
   "payouts.col.model": "Payout model",

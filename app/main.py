@@ -10829,23 +10829,14 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
         slug = row["platform"]
         svc = catalog.get_service(slug)
         cashout = (svc.get("cashout", {}) if svc else {}) or {}
-        # Three-valued, matching payouts.min_payout: a positive number is a
-        # real minimum, 0 is a documented "no minimum", and None means nobody
-        # published one. float(..., 0) collapsed the last two, so 21 services
-        # with no published minimum reported the user as eligible to cash out
-        # any balance above zero.
-        raw_min = cashout.get("min_amount")
-        try:
-            min_amount = float(raw_min) if raw_min is not None else None
-        except (TypeError, ValueError):
-            min_amount = None
+        after_first = cashout.get("min_after_first") is not None and bool(
+            await database.get_payouts(slug, confirmed_only=True)
+        )
+        min_amount = payouts.min_payout(svc, after_first=after_first)
         balance = float(row["balance"])
-        # The minimum in the same unit as this balance. The catalog declares it
-        # in whatever the provider cashes out in, which for Storj (USD balance,
-        # STORJ minimum) and anyone-protocol is not what the collector reports —
-        # so `balance >= min_amount` was comparing two different currencies at
-        # 1:1, and told the user they were eligible when they were not.
-        comparable_min = payouts.min_payout_in(svc, row.get("currency"))
+        eligible, comparable_min = payouts.cashout_eligibility(
+            balance, svc, row.get("currency"), after_first=after_first
+        )
         prev_balance = float(row.get("prev_balance", 0))
         delta = balance - prev_balance
 
@@ -10868,22 +10859,9 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
             "last_updated": row["date"],
             "delta": round(delta, 12),
             "cashout": {
-                # None, not True, when the minimum is unknown. Claiming
-                # eligibility we cannot establish sends the user to a withdrawal
-                # page that will refuse them.
-                # False and None mean different things here, and the existing
-                # tests were right to insist on the distinction:
-                #   no cashout section  -> False. There is no withdrawal route
-                #                          at all; that is a real answer.
-                #   route but no known  -> None. We cannot say, and claiming
-                #   minimum                eligibility would send the user to a
-                #                          page that refuses them.
-                "eligible": (
-                    False
-                    if not cashout
-                    else (None if comparable_min is None else (balance > 0 and balance >= comparable_min))
-                ),
+                "eligible": eligible,
                 "min_amount": min_amount,
+                "min_amount_exclusive": cashout.get("min_exclusive") is True,
                 # The threshold in the same unit as the balance above, or None
                 # when the two cannot be reconciled. Eligibility is decided on
                 # this one; min_amount stays as the catalog declares it so the
@@ -10892,7 +10870,7 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
                 "min_amount_currency": payouts.min_payout_currency(svc),
                 "method": cashout.get("method", "redirect"),
                 "dashboard_url": cashout.get("dashboard_url", ""),
-                "notes": cashout.get("notes", ""),
+                "notes": catalog.translate(f"{slug}.cashout.notes", cashout.get("notes", ""), i18n.current()),
             },
         }
         result.append(entry)
@@ -12034,7 +12012,7 @@ class ManualPayout(BaseModel):
 
     platform: str = Field(min_length=1, max_length=64)
     amount: float = Field(gt=0, allow_inf_nan=False)
-    #: Defaults to the unit the service's balance is recorded in.
+    #: Defaults to the catalog's payout unit when specified for manual records, then to the balance unit.
     currency: str | None = Field(default=None, max_length=12)
     method: str = Field(default="", max_length=40)
     #: YYYY-MM-DD; defaults to today.
@@ -12061,16 +12039,18 @@ class ManualPayout(BaseModel):
 async def api_add_payout(request: Request, body: ManualPayout) -> dict[str, Any]:
     """Record a cash-out CashPilot did not detect, so lifetime earnings keep it."""
     _require_writer(request)
-    if not catalog.get_service(body.platform):
+    service = catalog.get_service(body.platform)
+    if not service:
         raise HTTPException(status_code=404, detail=t("api.unknown_service_2", platform=body.platform))
     currency = (body.currency or "").strip().upper()
+    declared = payouts.min_payout_currency(service)
     if not currency:
-        history = await database.get_balance_history(body.platform, days=3650)
-        currency = (
-            (history[-1].get("currency") if history else None)
-            or ((catalog.get_service(body.platform) or {}).get("cashout") or {}).get("currency")
-            or "USD"
-        )
+        if (service.get("cashout") or {}).get("prefer_payout_currency"):
+            currency = declared
+        if not currency:
+            history = await database.get_balance_history(body.platform, days=3650)
+            currency = (history[-1].get("currency") if history else None) or declared or "USD"
+    currency = payouts.payout_currency(service, currency)
     fx = 1.0 if currency == "USD" else exchange_rates.to_usd(1.0, currency)
     if currency != "USD" and body.date and body.date != datetime.now(UTC).date().isoformat():
         # Only today's quote exists. A past cash-out priced at it would be restated
@@ -12245,10 +12225,20 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
     # leaves the declared minimum alone.
     balance_currency = (history[-1].get("currency") if history else None) or None
     confirmed = await database.get_payouts(platform=slug, confirmed_only=True)
+    after_first = bool(confirmed)
+    cashout = service.get("cashout") or {}
+    declared_currency = payouts.min_payout_currency(service)
+    record_currency = declared_currency if cashout.get("prefer_payout_currency") else None
     if balance_currency:
-        # A multi-coin pool after a coin switch: payouts in the old coin are
-        # not this balance's unit, so they cannot be added to it.
-        confirmed = [p for p in confirmed if (p.get("currency") or "USD").upper() == balance_currency.upper()]
+        balance_currency = payouts.payout_currency(service, balance_currency)
+    separate_payout_unit = bool(record_currency and balance_currency != record_currency)
+    comparable_payouts = confirmed
+    if balance_currency and not separate_payout_unit:
+        comparable_payouts = [
+            p
+            for p in confirmed
+            if payouts.payout_currency(service, p.get("currency") or "USD").upper() == balance_currency.upper()
+        ]
     # A provider read node by node reports its own lifetime, settlements
     # included (issue #488); balance plus confirmed payouts would miss every
     # settlement, since none is ever asked about.
@@ -12256,7 +12246,11 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
 
     known = balance is not None
     current = float(balance or 0.0)
-    lifetime = payouts.lifetime_earned(current, confirmed) if (known or confirmed) else None
+    lifetime = None
+    # Providers such as Grass may collect points under a historical token
+    # ticker. Their signed-off cash-outs each keep their own currency.
+    if not separate_payout_unit and (known or comparable_payouts):
+        lifetime = payouts.lifetime_earned(current, comparable_payouts)
     # The card renders every figure here in ONE unit and asks the user to compare
     # them against the provider's minimum. The balance is in whatever the
     # collector reports and the minimum in whatever the provider cashes out in;
@@ -12264,15 +12258,16 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
     # $3.50 and "0.50 to go" counted down to a threshold in another unit.
     # Expressing the minimum in the BALANCE's unit keeps the comparison honest
     # and leaves the balance itself untouched.
-    minimum = payouts.min_payout_in(service, balance_currency)
-    declared_currency = payouts.min_payout_currency(service)
+    minimum = payouts.min_payout_in(service, balance_currency, after_first=after_first)
     comparable = minimum is not None or payouts.min_payout(service) is None
     return {
         "slug": slug,
         "current_balance": round(current, 12) if known else None,
         # What the numbers above are actually in, so nothing has to assume.
         "balance_currency": balance_currency,
+        "record_currency": record_currency,
         "min_amount": minimum,
+        "min_amount_exclusive": cashout.get("min_exclusive") is True,
         # Falls back to the DECLARED unit when nothing has been collected: with
         # no balance currency, min_payout_in returns the catalog figure at face
         # value, and labelling that with None leaves the consumer holding a
@@ -12291,7 +12286,7 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
         # looked at. Confirmed payouts are still a real lower bound, so they
         # keep a figure.
         "lifetime_earned": node_total["lifetime"] if node_total else lifetime,
-        "confirmed_payout_count": len(confirmed),
+        "confirmed_payout_count": len(comparable_payouts),
         "balance_known": known,
         # Projection stays. payouts.project already returns an explicit
         # NOT_ENOUGH_DATA state, which is a more useful answer than null — it
@@ -12299,7 +12294,7 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
         # null-check onto every caller. The misleading part was never this
         # field; it was the card rendering a 0%-of-minimum bar from it, which
         # is fixed where the card is drawn.
-        "projection": payouts.project(current, service, history, balance_currency),
+        "projection": payouts.project(current, service, history, balance_currency, after_first=after_first),
     }
 
 

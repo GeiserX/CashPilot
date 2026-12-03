@@ -11143,6 +11143,10 @@
     "text": "ตรวจสอบไม่ได้",
     "source": "4e3b4a681be3"
   },
+  "payouts.balance_must_exceed": {
+    "text": "ยอดคงเหลือต้องมากกว่า {threshold}",
+    "source": "e54dbb5b2d46"
+  },
   "payouts.col.address": {
     "text": "ที่อยู่",
     "source": "56ef8f20955f"
