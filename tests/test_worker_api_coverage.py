@@ -474,6 +474,21 @@ class TestRemoveEndpoint:
             resp = _client().delete("/api/containers/x", headers=_auth())
         assert resp.status_code == 404
 
+    def test_failed_proxied_cleanup_without_a_primary_is_retryable(self):
+        from app import orchestrator
+
+        with (
+            patch(
+                "app.worker_api.orchestrator.remove_service", side_effect=orchestrator.ContainerNotFoundError("gone")
+            ),
+            patch("app.worker_api.orchestrator.copy_identity_digests", return_value={}),
+            patch("app.worker_api.orchestrator.remove_extra_instances", return_value=[]),
+            patch("app.worker_api.proxy_tunnel.remove_all", side_effect=RuntimeError("copy stop failed")),
+        ):
+            resp = _client().delete("/api/containers/honeygain", headers=_auth())
+        assert resp.status_code == 503, resp.text
+        assert resp.json()["detail"] == "copy stop failed"
+
     def test_remove_docker_unavailable_returns_503(self):
         with patch("app.worker_api.orchestrator.remove_service", side_effect=RuntimeError("no docker")):
             resp = _client().delete("/api/containers/honeygain", headers=_auth())
