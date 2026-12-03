@@ -268,9 +268,7 @@ def _wait_for(path: Path, proc: subprocess.Popen | None = None, timeout: float =
 
 def _volume(data: Path) -> dict[str, str | None]:
     """Every entry in the volume, with its content (None for a folder)."""
-    return {
-        str(p.relative_to(data)): (p.read_text() if p.is_file() else None) for p in sorted(data.rglob("*"))
-    }
+    return {str(p.relative_to(data)): (p.read_text() if p.is_file() else None) for p in sorted(data.rglob("*"))}
 
 
 @pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
