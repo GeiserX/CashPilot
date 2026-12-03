@@ -2779,6 +2779,32 @@ host_rules_ensure; cat "$CALLS"
 
 
 @needs_flock
+@pytest.mark.parametrize("cut", ["fails", "dies"])
+def test_net_changed_saves_the_new_path_inputs_only_after_a_proven_cut(cut):
+    # netwatch sees a new network with the guest connected, and its cut fails,
+    # or the run dies before the cut is done. path.inputs must still name the
+    # old network, so the next guard pass sees the change and cuts. With the
+    # new inputs saved first, that pass finds them matching, and a path change
+    # that leaves the rendered rules and the fingerprint as they were keeps
+    # the guest up on the new network.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+CUT=$1; touch "$T/up"; systemctl() { :; }
+echo old >"$T/net"; path_inputs() { cat "$T/net"; }; path_inputs >"$RUN_DIR/path.inputs"
+echo new >"$T/net"
+eval "good_$(declare -f link_cut)"
+if [ "$CUT" = fails ]; then link_cut() { return 1; }; else link_cut() { exit 9; }; fi
+( cmd_net_changed ) >/dev/null 2>&1 || true
+echo "saved=$(cat "$RUN_DIR/path.inputs")"
+eval "$(declare -f good_link_cut | sed '1s/^good_//')"
+: >"$CALLS"; rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"
+"""
+    )
+    assert _ok(_desktop(body, cut)).splitlines() == ["saved=old", "rc=0", "cut", "connect"]
+
+
+@needs_flock
 def test_a_network_change_just_before_the_guard_reads_it_still_cuts_and_moves_gen():
     # The change lands before the pass reads the path inputs, and netwatch's
     # net-changed (0.3 s later) runs after the pass saved them, so it finds
