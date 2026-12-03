@@ -525,12 +525,24 @@ link_cut() {
   return 1
 }
 
+# The guest's QEMU processes: named after the guest, and running a QEMU. The
+# name alone is not enough: an admin's `watch pgrep -af process=cashpilot-vm`
+# or `ps | grep` carries it in the host's namespace, and so does `ip netns
+# exec` in the moment before it enters the guest's namespace.
+guest_qemu_pids() {
+  local pid exe
+  for pid in $(pgrep -f 'process=cashpilot-vm' 2>/dev/null || true); do
+    exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
+    case "${exe##*/}" in qemu-*) echo "$pid" ;; esac
+  done
+}
+
 # Every QEMU of the guest runs in the namespace net_up recorded. True with no
 # guest at all, false when either side cannot be read.
 guest_in_ns() {
   local pid want have
   read -r want 2>/dev/null <"$RUN_DIR/ns.inode" || want=""
-  for pid in $(pgrep -f 'process=cashpilot-vm' 2>/dev/null || true); do
+  for pid in $(guest_qemu_pids); do
     [ -n "$want" ] || return 1
     have=$(readlink "/proc/$pid/ns/net" 2>/dev/null) || return 1
     [ "$have" = "net:[$want]" ] || return 1
@@ -539,22 +551,36 @@ guest_in_ns() {
 }
 
 # Stops the guest whatever its link says: through systemd, which then does
-# not restart it, or with a kill on Unraid.
+# not restart it, or with a kill on Unraid. Under systemd the marker tells the
+# guard to start the guest again once the fence checks out.
 guest_halt() {
   local pid
   if is_unraid; then
-    for pid in $(pgrep -f 'process=cashpilot-vm' 2>/dev/null || true); do kill -9 "$pid" 2>/dev/null || true; done
+    for pid in $(guest_qemu_pids); do kill -9 "$pid" 2>/dev/null || true; done
     sleep 1
   else
+    mkdir -p "$RUN_DIR" && : >"$RUN_DIR/halted" || true
     systemctl stop cashpilot-vm.service >/dev/null 2>&1 || true
   fi
+}
+
+# The way back from guest_halt, after a pass that found the fence as it
+# should be: the guard starts the guest it stopped, as systemd restarted a
+# killed one before. guest_run never brings it up over a link the fence does
+# not cover. A guest that `stop` or Desktop's Stop took down stays down.
+guest_restart_if_halted() {
+  [ -e "$RUN_DIR/halted" ] || return 0
+  if is_desktop && [ -e "$STATE/stopped" ]; then rm -f "$RUN_DIR/halted"; return 0; fi
+  systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1 || return 0
+  rm -f "$RUN_DIR/halted"
+  log "the guard had stopped the guest to cut it off; the fence checks out, so the guest starts again"
 }
 
 guest_gone() {
   if ! is_unraid; then
     [ "$(systemctl show -p MainPID --value cashpilot-vm.service 2>/dev/null)" = 0 ] || return 1
   fi
-  ! pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1
+  [ -z "$(guest_qemu_pids)" ]
 }
 
 link_connect() {
@@ -1172,6 +1198,7 @@ guard_check() {
     write_guard_state ok "$reason"
     write_status || warn "the status for Desktop could not be written"
     link_unlock
+    guest_restart_if_halted
     return 0
   fi
   # The host's rules carry the guest's traffic and the worker port; they are
@@ -1187,6 +1214,9 @@ guard_check() {
     rc=1
   fi
   [ -s "$STATE/provisioned" ] && push_state_to_guest
+  # The fence matched, whatever the host's rules did: they never let the
+  # guest onto the LAN, so a guest the guard stopped comes back now.
+  guest_restart_if_halted
   return "$rc"
 }
 
@@ -3283,7 +3313,7 @@ main() {
       guard_pass || warn "the fence is not checked yet; the guest starts cut off and the guard tries again every 60 s"
       write_status || warn "the status for Desktop could not be written"
       ;;
-    net-down) need_root; load_conf || exit 0; link_cut ;;
+    net-down) need_root; load_conf || exit 0; link_cut; rm -f "$RUN_DIR/halted" ;;
     run) need_root; guest_run "$@" ;;
     shutdown) need_root; load_conf || exit 0; guest_stop ;;
     start)
@@ -3292,7 +3322,9 @@ main() {
       ;;
     stop)
       need_root; load_conf || exit 0
-      if is_desktop; then desktop_stop; else guest_stop; link_cut; fi
+      # A guest this stop takes down stays down: the guard restarts only one
+      # it stopped itself.
+      if is_desktop; then desktop_stop; else guest_stop; link_cut; rm -f "$RUN_DIR/halted"; fi
       ;;
     unraid-boot) need_root; unraid_boot ;;
     render) load_conf || die "not installed"; render_ns_rules ;;

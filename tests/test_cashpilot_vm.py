@@ -2060,6 +2060,70 @@ tap_state; rc=0; link_cut || rc=$?; echo "rc=$rc"; cat "$CALLS"
     ]
 
 
+def test_a_guest_the_guard_stopped_starts_again_once_the_fence_checks_out():
+    # Server mode, systemd: a cut that could not be proven stops the unit, and
+    # a stop is never restarted by systemd. The first pass that finds the fence
+    # matching starts it again, once; before, Restart=on-failure did after a kill.
+    out = _run(
+        """
+CALLS=$(mktemp); GUARD_LOCKED=1; load_conf() { :; }; CONF=$(mktemp); RUN_DIR=$(mktemp -d); log() { :; }
+is_unraid() { return 1; }; nsx() { return 1; }; pgrep() { return 1; }
+systemctl() { echo "systemctl $*" >>"$CALLS"; [ "$1" = show ] && echo 0; return 0; }
+link_cut >/dev/null; echo "halted=$([ -e "$RUN_DIR/halted" ] && echo yes || echo no)" >>"$CALLS"
+ns_ready() { :; }; guest_in_ns() { :; }; host_rules_ensure() { :; }; link_connect() { :; }; tap_up() { :; }
+render_ns_rules() { echo rules; }; echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"; ns_fingerprint() { echo g; }
+guard_pass; echo "pass 1" >>"$CALLS"; guard_pass; echo "pass 2" >>"$CALLS"; cat "$CALLS"
+"""
+    )
+    assert out.splitlines() == [
+        "systemctl stop cashpilot-vm.service",
+        "systemctl show -p MainPID --value cashpilot-vm.service",
+        "halted=yes",
+        "systemctl start --no-block cashpilot-vm.service",
+        "pass 1",
+        "pass 2",
+    ]
+
+
+@pytest.mark.parametrize("how", ["server-stop", "desktop-stop"])
+def test_a_guest_the_user_stopped_is_not_started_by_the_guard(how):
+    # `cashpilot-vm stop` (its link_cut may have halted the guest too) and
+    # Desktop's Stop leave the guest down: no marker survives them.
+    body = r"""
+HOW=$1; is_unraid() { return 1; }; log() { :; }; need_root() { :; }; load_conf() { :; }
+systemctl() { echo "systemctl $*" >>"$T/calls"; [ "$1" = show ] && echo 0; return 0; }
+guest_stop() { :; }; link_cut() { : >"$RUN_DIR/halted"; }; write_status() { :; }
+if [ "$HOW" = server-stop ]; then DESKTOP=0; main stop; else : >"$RUN_DIR/halted"; desktop_stop; fi
+: >"$T/calls"; guest_restart_if_halted; cat "$T/calls"; ls "$RUN_DIR"
+"""
+    assert _ok(_desktop(body, how)).split() == []
+
+
+def test_a_process_that_only_names_the_guest_is_not_taken_for_its_qemu():
+    # 4242 is the guest's QEMU, in the fence's namespace. 5151 is an admin's
+    # `watch pgrep -af process=cashpilot-vm` in the host's namespace: its
+    # command line matches, its program is not QEMU. It must neither make the
+    # guard stop the guest nor make a stopped guest look alive.
+    out = _run(
+        """
+RUN_DIR=$(mktemp -d); echo 4026532111 >"$RUN_DIR/ns.inode"
+pgrep() { [ -n "${GUEST_UP:-}" ] && echo 4242; echo 5151; }
+readlink() {
+  case "$1" in
+    /proc/4242/ns/net) echo "net:[4026532111]" ;; /proc/4242/exe) echo "/usr/bin/qemu-system-x86_64 (deleted)" ;;
+    /proc/5151/ns/net) echo "net:[4026531840]" ;; /proc/5151/exe) echo /usr/bin/watch ;;
+    *) return 1 ;;
+  esac
+}
+systemctl() { echo 0; }; is_unraid() { return 1; }
+GUEST_UP=1; guest_in_ns && echo IN-NS || echo OUTSIDE
+guest_gone && echo GONE || echo RUNNING
+GUEST_UP=; guest_gone && echo GONE || echo RUNNING
+"""
+    )
+    assert out.splitlines() == ["IN-NS", "RUNNING", "GONE"]
+
+
 @pytest.mark.parametrize(("qemu_ns", "stopped"), [("4026532111", False), ("4026532222", True)])
 def test_a_guest_in_another_namespace_is_not_cut_by_its_tap(qemu_ns, stopped):
     # The handle was deleted and made again while QEMU kept the old
@@ -2069,7 +2133,7 @@ def test_a_guest_in_another_namespace_is_not_cut_by_its_tap(qemu_ns, stopped):
 QEMU_NS=$1; T=$(mktemp -d); RUN_DIR=$T; log() { :; }; echo 4026532111 >"$RUN_DIR/ns.inode"
 nsx() { [ "$*" = "ip -o link show cpvm-tap" ] && echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500 state DOWN"; return 0; }
 pgrep() { [ -e "$T/stopped" ] && return 1; echo 4242; }
-readlink() { [ "$1" = /proc/4242/ns/net ] && echo "net:[$QEMU_NS]"; }
+readlink() { case "$1" in /proc/4242/ns/net) echo "net:[$QEMU_NS]" ;; /proc/4242/exe) echo /usr/bin/qemu-system-x86_64 ;; *) return 1 ;; esac; }
 systemctl() { case "$1" in stop) touch "$T/stopped" ;; show) echo 0 ;; esac; }
 rc=0; link_cut || rc=$?; echo "rc=$rc"; [ -e "$T/stopped" ] && echo STOPPED || echo RUNNING
 """,
