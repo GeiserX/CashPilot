@@ -253,3 +253,63 @@ class TestTheAiosqliteInternalsTheGuardUses:
             assert (await cursor.fetchone())[0] == 7, f"{where}: Cursor(conn, sqlite3_cursor) no longer works"
 
         asyncio.run(run())
+
+
+class TestACancelledImportLeavesNothingOpen:
+    def test_an_import_cancelled_mid_executemany_is_rolled_back(self, db_dir):
+        """The fleet port's drain or a shutdown cancels an earnings import while
+        its executemany() is queued on the connection's thread. The statement
+        still runs there. Without a rollback its transaction stayed open: the
+        next commit on the shared connection saved the import the client never
+        got an answer for, and meanwhile no other connection could write."""
+        import threading
+
+        async def run() -> None:
+            shared = await database._get_db()
+            conn = object.__getattribute__(shared, "_conn")
+            traced: list[str] = []
+            await conn._execute(conn._conn.set_trace_callback, traced.append)
+            # Hold the connection's thread, so the import's executemany() is
+            # still queued when the import is cancelled.
+            held, release = threading.Event(), threading.Event()
+
+            def hold() -> None:
+                held.set()
+                release.wait(10)
+
+            blocker = asyncio.ensure_future(conn._execute(hold))
+            while not held.is_set():
+                await asyncio.sleep(0.01)
+            rows = [
+                {"platform": f"p{i}", "balance": i, "currency": "USD", "date": "2026-01-01", "source": "server"}
+                for i in range(50)
+            ]
+            importing = asyncio.ensure_future(database.upsert_earnings_many(rows))
+            for _ in range(20):
+                await asyncio.sleep(0)
+            assert not importing.done()
+            importing.cancel()
+            for _ in range(20):
+                await asyncio.sleep(0)
+            release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(importing, 10)
+            await blocker
+            # Queued after everything the import queued: once it answers, they all ran.
+            await shared.execute("SELECT 1")
+            assert any("INSERT INTO earnings" in s for s in traced), (
+                "the import's executemany never ran; the test proves nothing"
+            )
+            await conn._execute(conn._conn.set_trace_callback, None)
+
+            other = sqlite3.connect(str(database.DB_PATH), isolation_level=None, timeout=0)
+            try:
+                other.execute("BEGIN IMMEDIATE")  # raises "database is locked" if the import kept the lock
+                other.execute("ROLLBACK")
+            finally:
+                other.close()
+            await database.set_config("later", "1")  # a later commit on the same connection
+            cursor = await shared.execute("SELECT COUNT(*) FROM earnings")
+            assert (await cursor.fetchone())[0] == 0, "a later commit saved the cancelled import"
+
+        asyncio.run(run())
