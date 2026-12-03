@@ -1470,7 +1470,13 @@ proof_server() {
     rm -f "$RUN_DIR/selftest.last"
     return 0
   fi
-  save_selftest "$rc"
+  # The request goes only once the guest has the result: the worker reports
+  # nothing it never got, and the next pass runs it again.
+  if ! save_selftest "$rc"; then
+    log "self-test from the UI: its result could not be written into the guest, so it runs again"
+    rm -f "$RUN_DIR/selftest.last"
+    return 0
+  fi
   rm -f "$RUN_DIR/selftest.pending"
   if [ "$rc" = 0 ]; then log "self-test from the UI: green"; else log "self-test from the UI: RED: $(grep '^FAIL' <<<"$SELFTEST_LINES" | head -3 | tr '\n' ' ')"; fi
 }
@@ -3050,7 +3056,7 @@ guest_layers() {
 }
 
 # The last self-test, for the UI: written into the guest, where the worker
-# reports it with its heartbeat.
+# reports it with its heartbeat. Fails when the guest did not take it.
 save_selftest() {
   local rc=$1 line failed=""
   while IFS= read -r line; do
@@ -3063,7 +3069,7 @@ save_selftest() {
   # Desktop mode writes nothing into the guest.
   is_desktop && return 0
   guest_ssh "sudo mkdir -p /run/cashpilot-vm && sudo tee /run/cashpilot-vm/selftest.json >/dev/null" \
-    <"$RUN_DIR/selftest.json" 2>/dev/null || true
+    <"$RUN_DIR/selftest.json" 2>/dev/null
 }
 
 # The UI asks through the guest's worker, which can only leave a file in the
@@ -3172,7 +3178,7 @@ cmd_verify() {
   if [ "$json" = 1 ]; then
     local rc=0
     selftest_once quiet || rc=1
-    save_selftest "$rc"
+    save_selftest "$rc" || warn "the result could not be written into the guest, so the UI does not show it yet"
     # A red run that proved nothing fails the whole check, even after a green run.
     [ "$red_failed" = 0 ] || rc=1
     printf '{"ok": %s, "checked_at": %s, "lines": %s}\n' "$([ $rc = 0 ] && echo true || echo false)" "$(date +%s)" "$(json_str "$SELFTEST_LINES")"
@@ -3180,7 +3186,7 @@ cmd_verify() {
   fi
   local rc=0
   selftest_once loud || rc=1
-  save_selftest "$rc"
+  save_selftest "$rc" || warn "the result could not be written into the guest, so the UI does not show it yet"
   if [ $rc = 0 ]; then say "GREEN: the UI and the internet answered, and every address it probed on the host, the LAN and the tailnet stayed blocked."; else say "RED: see the FAIL lines above."; fi
   if [ "$red_failed" = 1 ]; then
     say "FAILED: the red run did not prove that the probes see an open fence."

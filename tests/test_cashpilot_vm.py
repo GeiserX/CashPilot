@@ -3427,6 +3427,31 @@ proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GA
     assert out.splitlines() == ["RUNS-NEXT-PASS"]
 
 
+def test_a_server_selftest_the_guest_never_got_keeps_the_uis_request():
+    # The write into the guest fails after the last tap check: the worker
+    # never sees the result, so the request stays and the next pass retries.
+    out = _run(
+        """
+CALLS=$(mktemp); RUN_DIR=$(mktemp -d); log() { :; }; FAIL_SAVE=1
+echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"; : >"$RUN_DIR/selftest.pending"
+tap_up() { :; }; selftest_once() { SELFTEST_LINES="ok x"; }
+guest_ssh() { cat >/dev/null; echo "guest-write fail=$FAIL_SAVE" >>"$CALLS"; [ "$FAIL_SAVE" = 0 ]; }
+rc=0; save_selftest 0 || rc=$?; echo "save rc=$rc"
+proof_server; [ -e "$RUN_DIR/selftest.pending" ] && echo PENDING || echo DONE
+FAIL_SAVE=0; proof_server; [ -e "$RUN_DIR/selftest.pending" ] && echo PENDING || echo DONE
+cat "$CALLS"
+"""
+    )
+    assert out.splitlines() == [
+        "save rc=1",
+        "PENDING",
+        "DONE",
+        "guest-write fail=1",
+        "guest-write fail=1",
+        "guest-write fail=0",
+    ]
+
+
 def test_a_dropped_server_selftest_keeps_the_uis_request_while_the_tap_is_down():
     # The guard cut the guest during the probes and the tap is still down, so
     # nothing can be written into the guest. The request must still be there
