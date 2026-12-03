@@ -1545,7 +1545,8 @@ async def _push_account_disabled_alert(kind: str, subject: str, title: str, mess
         return
     _account_disabled_pushes.add(alert_id)
     try:
-        if await _push_alert(kind, subject, title, message, alert_id):
+        # The dedupe refresh may have returned an ID read before acknowledgement.
+        if await database.alert_push_pending(alert_id) and await _push_alert(kind, subject, title, message, alert_id):
             await database.acknowledge_alert_push(alert_id)
     finally:
         _account_disabled_pushes.discard(alert_id)
