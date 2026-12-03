@@ -95,7 +95,14 @@ def _observations(rows: list[dict[str, Any]], address: str) -> list[payout_recon
         if newer_low is not None and newer_low < last:
             break
         newer_low = amount
-        out.append(payout_reconcile.Observation(day=str(row["date"]), amount=amount, currency=row.get("currency")))
+        out.append(
+            payout_reconcile.Observation(
+                day=str(row["date"]),
+                amount=amount,
+                currency=row.get("currency"),
+                closing_amount=last,
+            )
+        )
     return out[::-1]
 
 

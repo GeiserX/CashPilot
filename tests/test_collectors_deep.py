@@ -5,6 +5,8 @@ import asyncio
 import os
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
 
 
@@ -334,20 +336,31 @@ class TestPacketStreamDeep:
         assert result.error is None
         assert result.balance == 2.50
 
-    def test_collect_bare_json_pattern(self):
+    @pytest.mark.parametrize(
+        "html",
+        [
+            'window.userData = {"id": 1}',
+            '<script>const promo = {"balance": 75};</script>',
+            'window.userData = {"balance": null}',
+            'window.userData = {"balance": true}',
+            'window.userData = {"balance": "NaN"}',
+            'window.userData = {"balance": -5}',
+            'window.userData = {"balance": "1_000"}',
+            """var s = 'window.userData = {"balance": 99}'""",
+        ],
+    )
+    def test_only_collects_balance_from_a_verified_field(self, html):
+        from app.collectors.base import KIND_SHAPE
         from app.collectors.packetstream import PacketStreamCollector
 
-        html = '{"something": true, "balance": 1.75, "more": false}'
-        resp = _mock_response(200, url="https://app.packetstream.io/dashboard")
-        resp.text = html
+        resp = _mock_response(200, text=html, url="https://app.packetstream.io/dashboard")
         client = _make_async_client()
         client.get.return_value = resp
 
         with patch("app.collectors.packetstream.httpx.AsyncClient", return_value=client):
             c = PacketStreamCollector(auth_token="jwt")
             result = asyncio.run(c.collect())
-        assert result.error is None
-        assert result.balance == 1.75
+        assert result.error_kind == KIND_SHAPE
 
     def test_collect_unparseable_html(self):
         from app.collectors.packetstream import PacketStreamCollector

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
 
 import httpx
@@ -88,24 +89,18 @@ class PacketStreamCollector(BaseCollector):
 
             # Pattern 3: window.userData JSON (legacy)
             if not parsed:
-                match = re.search(
-                    r"window\.userData\s*=\s*(\{[^}]+\})",
-                    html,
-                )
+                match = re.search(r"(?<![\w.'\"\x60])window\.userData\s*=\s*(?=\{)", html)
                 if match:
                     try:
-                        user_data = json.loads(match.group(1))
-                        balance = float(user_data.get("balance", 0))
-                        parsed = True
-                    except (json.JSONDecodeError, ValueError):
+                        user_data, _ = json.JSONDecoder().raw_decode(html, match.end())
+                        raw = user_data.get("balance")
+                        if isinstance(raw, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", raw):
+                            raw = float(raw)
+                        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                            balance = float(raw)
+                            parsed = math.isfinite(balance) and balance >= 0
+                    except (ValueError, OverflowError):
                         pass
-
-            # Pattern 4: bare "balance" key in JSON
-            if not parsed:
-                match = re.search(r'"balance"\s*:\s*([\d.]+)', html)
-                if match:
-                    balance = float(match.group(1))
-                    parsed = True
 
             if not parsed:
                 return EarningsResult(

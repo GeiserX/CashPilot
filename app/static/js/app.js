@@ -791,15 +791,18 @@ const CP = (() => {
   // balance drop was recorded as a PROBABLE payout, and without an answer it
   // never counts toward lifetime earnings. So a real payout quietly looked like
   // a loss, which is the opposite of what the feature is for.
+  let _payoutQueueRequest = 0;
   async function loadPayoutQueue() {
     const card = document.getElementById('payout-queue-card');
     const list = document.getElementById('payout-queue-list');
     if (!card || !list) return;
 
+    const request = ++_payoutQueueRequest;
     let pending;
     try {
       pending = (await api('/api/earnings/payouts')).probable || [];
     } catch (err) {
+      if (request !== _payoutQueueRequest) return;
       // Unknown is not "nothing pending". Leave whatever is on screen rather
       // than hiding a question the user still owes an answer to.
       console.warn('Could not load pending payouts:', err);
@@ -808,6 +811,7 @@ const CP = (() => {
       return;
     }
 
+    if (request !== _payoutQueueRequest) return;
     _attentionCount.payoutsUnknown = false;
     _attentionCount.payouts = pending.length;
     updateAttentionSummary(null, null);
@@ -8856,6 +8860,7 @@ const CP = (() => {
         loadDashboardStats();
         loadServicesTable();
         loadUsagePanel();
+        loadPayoutQueue();
       }
       // The catalog's estimates are drawn in the display currency too.
       if (document.body.dataset.page === 'catalog') filterCatalog();

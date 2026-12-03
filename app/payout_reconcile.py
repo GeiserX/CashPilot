@@ -42,8 +42,8 @@ inputs could accuse a service that paid, and each has its answer there:
 * a recorded series was not bound to the address it is compared against: only
   readings stored with that very address count (``earnings.payout_address``);
 * the daily upsert kept one reading a day and lost a dip below the minimum:
-  observations are each day's lowest reading (``earnings.daily_low``), and a
-  day with no reading ends the run;
+  the minimum and continuity checks use each day's low (``earnings.daily_low``),
+  growth uses the newest day's last balance, and a missing day ends the run;
 * one account can sum several nodes against a per-node minimum: a provider
   read node by node is never a single payee.
 """
@@ -115,6 +115,7 @@ class Observation:
     day: str
     amount: Decimal
     currency: str | None = None
+    closing_amount: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -281,7 +282,10 @@ def reconcile(
     # when it finds a block and pays in that same block, so growth inside the
     # run means a block passed while a payout was due. A flat run may be a
     # stretch with no block, when the pool had no chance to pay.
-    if held[-1].amount <= held[0].amount:
+    closing_amount = held[-1].closing_amount
+    if closing_amount is None:
+        closing_amount = held[-1].amount
+    if closing_amount <= held[0].amount:
         return _verdict(
             NO_EARNINGS_CLAIMED,
             "The balance stayed above the payout minimum but did not grow, so the service may not "
