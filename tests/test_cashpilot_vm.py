@@ -4805,6 +4805,34 @@ cat "$T/at-grant"
 
 
 @needs_flock
+@pytest.mark.parametrize("finder", ["proof", "proof-marker-unwritable", "verify"])
+def test_a_confirmed_leak_takes_the_link_down_before_its_marker_and_holds_it(finder):
+    # A proof or a plain Desktop verify sees a forbidden target answer the
+    # guest. The tap goes down first, whatever happens next: a marker that
+    # cannot be written (a full or read-only disk) must not stop the cut,
+    # and the hold then lives under /run, so no guard pass raises it again.
+    body = r"""
+FINDER=$1; echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { :; }; canary_stop() { :; }; systemctl() { :; }; guest_pid() { echo 1; }; save_selftest() { :; }
+selftest_once() { SELFTEST_LINES="FAIL  192.168.1.10:22 answered the guest"$'\n'; return 1; }
+STUB
+source "$T/stubs.sh"
+# A marker that cannot be written: its folder is gone.
+[ "$FINDER" != proof-marker-unwritable ] || ln -s "$T/gone/leak" "$STATE/leak"
+# Each runs in a process of its own under errexit, as the units run it.
+case "$FINDER" in
+  proof*) child proof_desktop >/dev/null 2>&1 || true ;;
+  verify) child cmd_verify >/dev/null 2>&1 || true ;;
+esac
+[ -e "$T/down" ] && echo DOWN || echo UP
+guest_held_down && echo HELD || echo NOT-HELD
+"""
+    out = _two_process(body, True, finder).splitlines()
+    assert out == ["DOWN", "HELD"], out
+
+
+@needs_flock
 @pytest.mark.parametrize("change", ["none", "cut-during-save"])
 def test_a_server_selftest_saved_across_a_cut_keeps_the_uis_request(change):
     # The result goes into the guest over ssh after the fence lock is let go.
