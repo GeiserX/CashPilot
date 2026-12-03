@@ -1861,12 +1861,14 @@ async def _warm_collector_alerts() -> None:
     Without this, a restart clears the bell while the collector is still broken, and
     the operator is told everything is fine until the next hourly run.
     """
-    global _collector_alerts
+    global _collector_alerts, _collection_has_run
+    alert_read_failed = False
     try:
         stored = await database.list_alerts(limit=100)
     except Exception as exc:
         logger.warning("Could not restore persisted alerts: %s", exc)
         stored = []
+        alert_read_failed = True
     # Newest-first, keeping only the most recent row per subject: a normal run puts
     # exactly one entry per failing platform in this list, and the restored bell must
     # look the same rather than showing one row per historical message.
@@ -1934,6 +1936,8 @@ async def _warm_collector_alerts() -> None:
     # cap still holds; the alerts table only says it once did.
     restored.extend(await _proxy_cap_alerts())
     _collector_alerts = _with_account_disabled(restored)
+    if alert_read_failed:
+        _collector_alerts.append({"platform": "alerts", "error": "Could not restore saved alerts. See server logs."})
     # The collection rebuild re-adds _missing_bell, not the restored list, so a
     # restored missing alert goes there too, with no scope: until the next
     # health check names its boxes, the bell offers no Forget for it.
@@ -1954,10 +1958,6 @@ async def _warm_collector_alerts() -> None:
             (_proxied_bell if e["kind"] == "proxied" else _stall_bell).setdefault(subject, e)
     # Keep the bell's checked state across restarts, including runs with no
     # earnings or alerts. Older databases can still infer it from either.
-    global _collection_has_run
-    if restored:
-        _collection_has_run = True
-        return
     try:
         last_attempt = await database.last_collection_attempt()
         if last_attempt is not None:
@@ -1967,6 +1967,9 @@ async def _warm_collector_alerts() -> None:
             return
     except Exception as exc:  # noqa: BLE001 - fall back to earnings
         logger.warning("Could not restore the last collection attempt: %s", exc)
+    if restored:
+        _collection_has_run = True
+        return
     try:
         _collection_has_run = bool(await database.get_earnings_summary())
     except Exception as exc:  # noqa: BLE001 - a warm-up must not block startup
