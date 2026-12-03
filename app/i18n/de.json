@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} ist beigetreten, hat seinen eigenen Schlüssel aber nie benutzt, und die 24 Stunden dafür sind vorbei. Prüfe, ob sein /data beschreibbar und dauerhaft ist, entferne ihn dann auf der Flottenseite und erstelle einen neuen Befehl.",
-    "source": "92efe6026828"
+    "text": "{name} ist beigetreten, hat seinen eigenen Schlüssel aber nie benutzt, und die 24 Stunden dafür sind vorbei. Prüfe, ob sein /data beschreibbar und dauerhaft ist, entferne ihn dann auf der Flottenseite und erstelle einen neuen Befehl. Trage das neue Token in CASHPILOT_ENROLL_TOKEN in der .env des Servers ein und führe dort docker compose up -d aus.",
+    "source": "2f367b0413d2"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} ist beigetreten und hat einen eigenen Schlüssel. Warte auf seinen ersten Heartbeat mit diesem Schlüssel…",
@@ -8508,8 +8508,8 @@
     "source": "99a1e5d07198"
   },
   "fleet.enroll.status.removed": {
-    "text": "Der Server, den dieses Token hinzugefügt hat, wurde entfernt. Um ihn wieder hinzuzufügen, erstelle einen neuen Befehl.",
-    "source": "ca3563f79932"
+    "text": "Der Server, den dieses Token hinzugefügt hat, wurde entfernt. Um ihn wieder hinzuzufügen, erstelle einen neuen Befehl. Auf einem Server, auf dem der Worker noch läuft, trage das neue Token in CASHPILOT_ENROLL_TOKEN in seiner .env ein und führe dort docker compose up -d aus.",
+    "source": "e95efbdd4d1b"
   },
   "fleet.enroll.status.revoked": {
     "text": "Token widerrufen. Der Befehl funktioniert nicht mehr.",

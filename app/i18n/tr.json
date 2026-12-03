@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} katıldı ama kendi anahtarını hiç kullanmadı ve bunun için 24 saati doldu. /data klasörünün yazılabilir ve kalıcı olduğunu denetleyin, sonra filo sayfasında kaldırıp yeni bir komut oluşturun.",
-    "source": "92efe6026828"
+    "text": "{name} katıldı ama kendi anahtarını hiç kullanmadı ve bunun için 24 saati doldu. /data klasörünün yazılabilir ve kalıcı olduğunu denetleyin, sonra filo sayfasında kaldırıp yeni bir komut oluşturun. Yeni belirteci sunucunun .env dosyasındaki CASHPILOT_ENROLL_TOKEN değerine yazın ve orada docker compose up -d çalıştırın.",
+    "source": "2f367b0413d2"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} katıldı ve kendi anahtarına sahip. O anahtarla ilk heartbeat'i bekleniyor…",
@@ -8508,8 +8508,8 @@
     "source": "99a1e5d07198"
   },
   "fleet.enroll.status.removed": {
-    "text": "Bu belirtecin eklediği sunucu kaldırıldı. Yeniden eklemek için yeni bir komut oluşturun.",
-    "source": "ca3563f79932"
+    "text": "Bu belirtecin eklediği sunucu kaldırıldı. Yeniden eklemek için yeni bir komut oluşturun. Worker'ın hâlâ çalıştığı bir sunucuda yeni belirteci .env dosyasındaki CASHPILOT_ENROLL_TOKEN değerine yazın ve orada docker compose up -d çalıştırın.",
+    "source": "e95efbdd4d1b"
   },
   "fleet.enroll.status.revoked": {
     "text": "Belirteç iptal edildi. Komut artık çalışmıyor.",

@@ -165,7 +165,8 @@ box** and fill in **New server, with a one-time token**:
 
 **Make the command** shows a block to paste into a shell on the new server, in
 the folder that should hold CashPilot. It creates a `cashpilot-worker` folder,
-downloads the worker compose file of this dashboard's release, writes the
+downloads the worker compose file of this dashboard's release (of `main` for
+a development build), writes the
 `.env` with the token and starts the worker. It stops before it changes
 anything when a `cashpilot-worker` container already runs on that server. The
 panel then follows the new server: its first heartbeat, its first heartbeat
