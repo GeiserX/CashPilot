@@ -10,6 +10,7 @@ nothing is destroyed when the guard fires.
 from __future__ import annotations
 
 import os
+from threading import Lock
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 # Must be set before app.worker_api is imported: with no key configured the
@@ -183,6 +184,20 @@ class TestRemoveGuard:
             orchestrator.remove_service("storj")
 
         container.remove.assert_not_called()
+
+    def test_the_fence_guard_cannot_start_the_container_during_removal(self):
+        container = _container([])
+        lock = Lock()
+        held_during = []
+        container.stop.side_effect = lambda **kwargs: held_during.append(lock.locked())
+        container.remove.side_effect = lambda: held_during.append(lock.locked())
+        with (
+            patch.object(orchestrator, "_find_container", return_value=container),
+            patch.object(orchestrator, "GATED_DEPLOY_LOCK", lock),
+        ):
+            orchestrator.remove_service("mysterium")
+
+        assert held_during == [True, True]
 
 
 class TestCatalogRobustness:
