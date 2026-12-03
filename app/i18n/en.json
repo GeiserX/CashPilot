@@ -1124,6 +1124,7 @@
   "app.risk.pool_external": "The pool holds rewards until its payout threshold. CashPilot lists tracked pool balances as accrued. Payouts arrive in your wallet.",
   "app.risk.pool_internal": "The pool keeps your balance in its account until you request a withdrawal. Check the balance on the pool dashboard.",
   "app.risk.source": "Source: {source}",
+  "app.risk.unavailable": "Could not check deployment risks",
   "app.route.ack.account_risk": "Your {name} account may be suspended: its terms restrict or forbid a proxy or VPN. The terms: {source}",
   "app.route.ack.net_admin": "It holds NET_ADMIN, so it can change the network of its own namespace. CashPilot gives it a namespace of its own whose only way out is a gate that holds the proxy's firewall. It is still less contained than a service without it.",
   "app.route.ack.net_raw": "It holds NET_RAW, so it can send raw packets. They reach only its gate, but it is less contained than a service without it.",

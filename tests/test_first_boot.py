@@ -29,6 +29,14 @@ ONBOARDING = ROOT / "app" / "templates" / "onboarding.html"
 
 
 class TestTheOwnerAccountCanBeCreatedFromTheDefaultLandingPage:
+    def test_the_visible_brand_has_no_duplicated_accessible_name(self):
+        brand = re.search(r'<span class="topbar-brand">(.*?)</span>', ONBOARDING.read_text(), re.S)
+        assert brand
+        svg, visible = brand.group(1).split("</svg>", 1)
+        assert 'aria-hidden="true"' in svg
+        assert 'role="img"' not in svg and "aria-label=" not in svg
+        assert visible.strip() == "CashPilot"
+
     def test_the_form_asks_for_the_setup_token(self):
         html = english_source(ONBOARDING)
         assert 'id="setup_token"' in html, "the page a fresh install lands on cannot create an account"

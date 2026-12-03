@@ -448,7 +448,8 @@ CASHPILOT_WORKER_NAME=server-name</code>
       ]);
     } catch (err) {
       console.warn('Could not load running costs:', err);
-      return;   // Leave hidden; unknown is not "free".
+      if (request === fleetEconomicsRequest && !editing()) card.style.display = 'none';
+      return;
     }
     if (request !== fleetEconomicsRequest || editing()) return;
 
