@@ -1746,6 +1746,17 @@ async def init_db() -> None:
             applied.append("users.password_changed_at")
             await db.execute("ALTER TABLE users ADD COLUMN password_changed_at REAL DEFAULT 0")
 
+        # A renamed token keeps its amounts and historical exchange rates.
+        for service in catalog.get_services():
+            cashout = service.get("cashout") or {}
+            for alias in cashout.get("currency_aliases") or ():
+                cursor = await db.execute(
+                    "UPDATE payouts SET currency = ? WHERE platform = ? AND UPPER(currency) = ?",
+                    (cashout["currency"], service["slug"], alias),
+                )
+                if cursor.rowcount:
+                    applied.append(f"{service['slug']} payout ticker {alias} -> {cashout['currency']}")
+
         # The version the database CLAIMED before this boot. 0 on anything
         # written before this was introduced, including a fully up-to-date one --
         # so the first upgrade reports "was 0" and that is honest rather than
