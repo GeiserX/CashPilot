@@ -69,38 +69,66 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: unknown
+    payout_terms: fair
     account_safety: unknown
     terms_fit: fair
-    traffic_transparency: unknown
+    traffic_transparency: fair
     privacy: unknown
     identity_checks: unknown
     support: unknown
     earnings_realism: poor
-    longevity: unknown
+    longevity: good
   notes:
-    payout_record: We found no recent pattern of reports either way.
-    payout_terms: Not documented on pages we read.
-    account_safety: No reports found.
-    terms_fit: Own router hardware, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
-    privacy: Not reviewed.
-    identity_checks: Not documented.
-    support: No pattern found.
+    payout_record: The hardware wallet documentation describes daily DPR deposits. We did not find first-hand
+      evidence or a repeated user pattern of deposits arriving as expected.
+    payout_terms: Deeper Connect earns DPR tokens. Converting them to cash requires an exchange.
+    account_safety: The device terms permit account closure. We did not find what happens to unpaid rewards
+      or a repeated pattern of cash-out bans.
+    terms_fit: CashPilot does not run Deeper Network. Use a Deeper Connect device.
+    traffic_transparency: Deeper Network says other users can use your connection. The terms do not explain
+      how those users are screened.
+    privacy: The device terms and security FAQ describe no central traffic logs and separate local logs.
+      We did not confirm exactly what the mining client sends.
+    identity_checks: The wallet documentation explains DPR transfers. It does not establish what identity
+      checks are required for hardware mining or first cash-out.
+    support: Trustpilot reviews describe both helpful support and unanswered requests. We did not establish
+      a current pattern of unanswered tickets.
     earnings_realism: Paid in DPR, tied to a slow-growing credit score
-    longevity: Not checked on a primary source.
+    longevity: Deeper Network continued to report work on its hardware and rewards in late 2026.
   cons:
   - text: Mining rewards are in DPR and depend on a credit score that grows slowly or by staking DPR.
     criterion: earnings_realism
     kind: terms
     source: https://deeper-network-inc.gitbook.io/deeper-connect-knowledge-base/faq/mining
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Deeper Network: you use the provider''s own router hardware, so CashPilot
-      cannot deploy or update it for you. Its terms were not checked for containers.'
+  - text: Deeper Connect earns DPR tokens. Converting them to cash requires an exchange.
+    criterion: payout_terms
+    kind: terms
+    source: https://deeper-network-inc.gitbook.io/deeper-connect-knowledge-base/faq/atomos/bandwidth-sharing
+    checked_on: "2026-12-03"
+  - text: Deeper Network says other users can use your connection. The terms do not explain how those
+      users are screened.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://shop.deeper.network/pages/terms-of-service
+    checked_on: "2026-12-03"
+  - text: Deeper Network's device terms do not address running its mining software on a server or in a
+      container.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/deeper-network.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://shop.deeper.network/pages/terms-of-service
+    checked_on: "2026-12-03"
+  pros:
+  - text: Deeper Network Inc. was founded in 2018 and released the Deeper Connect Lite in 2019.
+    criterion: longevity
+    kind: terms
+    source: https://deeper.io/pages/aboutus
+    checked_on: "2026-12-03"
+  - text: Deeper Network continued to report work on its hardware and rewards in late 2026.
+    criterion: longevity
+    kind: terms
+    source: https://shop.deeper.network/blogs/newsletters/deeper-network-bi-monthly-newsletter-2026-9-01-2026-10-31
+    checked_on: "2026-12-03"

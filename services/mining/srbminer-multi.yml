@@ -127,7 +127,7 @@ disclosure:
   account_rules: Most pools identify you by your public payout address.
 
 rating:
-  reviewed_on: "2026-11-26"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
@@ -136,49 +136,58 @@ rating:
     traffic_transparency: good
     privacy: fair
     identity_checks: good
-    support: unknown
+    support: fair
     earnings_realism: fair
     longevity: unknown
   notes:
-    payout_record: The pool pays the wallet. We have not run the miner on a GPU or seen a payout yet.
+    payout_record: We checked the miner's documentation and the HeroMiners Pearl pool guide. We have no
+      verified payout for this setup.
     payout_terms: The pool sets its payout threshold and fee. The miner keeps a share of hashing time.
-    account_safety: Pool restrictions vary. We did not review account enforcement across pools.
-    terms_fit: CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS.
+    account_safety: We checked the miner's licence and the Pearl pool guide. The pool handles payments
+      and we did not verify a pattern of balance forfeiture.
+    terms_fit: CashPilot runs the upstream miner release in its own container. The miner licence leaves
+      container use unaddressed.
     traffic_transparency: The miner submits work to the pool over an outbound connection.
     privacy: The miner is closed source. The pool sees your payout address, worker name and IP address.
     identity_checks: HeroMiners lets a miner connect with a public Pearl address.
-    support: We did not test support for the miner or the pools.
+    support: The developer directs users to its Discord and BitcoinTalk thread.
     earnings_realism: Pearl is a new coin. Its price, difficulty and your power price decide the result.
-    longevity: Pearl launched in 2026. We did not review its long-term prospects.
+    longevity: The upstream project has a public release history, but we could not verify a legal entity
+      behind it.
   cons:
-    - text: The miner keeps 2% of hashing time on Pearl and 0.85% on Zano and Ravencoin.
-      criterion: payout_terms
-      kind: terms
-      source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
-      checked_on: "2026-11-26"
-    - text: Some hosting providers prohibit cryptocurrency mining.
-      criterion: terms_fit
-      kind: terms
-      source: https://www.hetzner.com/legal/cloud-server/
-      checked_on: "2026-11-26"
-    - text: The miner is closed source, so nobody outside its developer can audit what it runs.
-      criterion: privacy
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
-      checked_on: "2026-11-26"
-    - text: The GPU's electricity can cost more than the coins earned, and Pearl's price moves fast.
-      criterion: earnings_realism
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/srbminer-multi.md
-      checked_on: "2026-11-26"
+  - text: The miner keeps 2% of hashing time on Pearl and 0.85% on Zano and Ravencoin.
+    criterion: payout_terms
+    kind: terms
+    source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
+    checked_on: "2026-11-26"
+  - text: The miner is closed source, so nobody outside its developer can audit what it runs.
+    criterion: privacy
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+    checked_on: "2026-11-26"
+  - text: The GPU's electricity can cost more than the coins earned, and Pearl's price moves fast.
+    criterion: earnings_realism
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/srbminer-multi.md
+    checked_on: "2026-11-26"
+  - text: The developer lists Discord and BitcoinTalk as its support channels.
+    criterion: support
+    kind: terms
+    source: https://raw.githubusercontent.com/doktor83/SRBMiner-Multi/3.9.0/README.md
+    checked_on: "2026-12-03"
+  - text: The licence does not address containers. It limits mining to systems you are authorized to use.
+    criterion: terms_fit
+    kind: terms
+    source: https://raw.githubusercontent.com/doktor83/SRBMiner-Multi/3.9.0/README.md
+    checked_on: "2026-12-03"
   pros:
-    - text: The miner sends work to the pool and does not relay anyone else's traffic.
-      criterion: traffic_transparency
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
-      checked_on: "2026-11-26"
-    - text: You can mine Pearl on HeroMiners with a public address and no account.
-      criterion: identity_checks
-      kind: terms
-      source: https://pearl.herominers.com/how-to-mine-pearl-prl/
-      checked_on: "2026-11-26"
+  - text: The miner sends work to the pool and does not relay anyone else's traffic.
+    criterion: traffic_transparency
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+    checked_on: "2026-11-26"
+  - text: You can mine Pearl on HeroMiners with a public address and no account.
+    criterion: identity_checks
+    kind: terms
+    source: https://pearl.herominers.com/how-to-mine-pearl-prl/
+    checked_on: "2026-11-26"

@@ -109,73 +109,98 @@ disclosure:
   account_rules: You mine to a public Quai address. No Kryptex account is needed.
 
 rating:
-  reviewed_on: "2026-11-29"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: fair
+    payout_terms: poor
     account_safety: unknown
     terms_fit: fair
     traffic_transparency: good
     privacy: fair
     identity_checks: good
-    support: unknown
+    support: good
     earnings_realism: unknown
-    longevity: unknown
+    longevity: good
   notes:
-    payout_record: Kryptex pays the wallet. We have not run the miner on a GPU or seen a payout yet.
-    payout_terms: Kryptex pays from 100 QUAI after the coins confirm. The miner keeps 0.85% of hashing time.
-    account_safety: There is no account. We did not review how Kryptex treats wallet-only miners.
+    payout_record: We checked Kryptex Pool’s payout guide and public reports. They did not establish a
+      pattern of on-time payouts.
+    payout_terms: Quai pays only to a Quai wallet after confirmation. A wallet with no mining activity
+      for 90 days loses unpaid earnings.
+    account_safety: Quai uses direct wallet payouts. We checked the inactive-wallet policy and public
+      reviews for how the pool handles restrictions at cash-out.
     terms_fit: CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS.
     traffic_transparency: Kryptex documents the TLS endpoint where SRBMiner-Multi submits Quai shares.
     privacy: The miner is closed source. Kryptex sees your Quai address, worker name and IP address.
     identity_checks: Kryptex Pool accepts a public Quai address with no account.
-    support: Kryptex lists support channels. Response times remain unverified.
-    earnings_realism: We have not measured Quai earnings. Its price, difficulty and your power price decide the result.
-    longevity: Quai launched in 2025. We did not review its long-term prospects.
+    support: Kryptex Pool offers direct support. It answered our message the same day.
+    earnings_realism: We checked Kryptex's Quai mining and revenue figures. We did not find measured home
+      earnings to compare with its calculator.
+    longevity: Kryptex Pool has operated under its current brand since opening direct access in 2022.
   cons:
-    - text: Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.
-      criterion: payout_terms
-      kind: terms
-      source: https://pool.kryptex.com/en/quai-kawpow
-      checked_on: "2026-11-29"
-    - text: Quai blocks take about two weeks to confirm, and Kryptex pays only confirmed coins.
-      criterion: payout_terms
-      kind: terms
-      source: https://pool.kryptex.com/en/quai-kawpow
-      checked_on: "2026-11-29"
-    - text: Kryptex keeps 1% of Quai rewards as its pool fee.
-      criterion: payout_terms
-      kind: terms
-      source: https://pool.kryptex.com/en/quai-kawpow
-      checked_on: "2026-11-29"
-    - text: SRBMiner-Multi keeps 0.85% of hashing time on Quai as its miner fee.
-      criterion: payout_terms
-      kind: terms
-      source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
-      checked_on: "2026-11-29"
-    - text: The miner is closed source, so nobody outside its developer can audit what it runs.
-      criterion: privacy
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
-      checked_on: "2026-11-29"
-    - text: Some hosting providers prohibit cryptocurrency mining.
-      criterion: terms_fit
-      kind: terms
-      source: https://www.hetzner.com/legal/cloud-server/
-      checked_on: "2026-11-29"
+  - text: Kryptex does not convert Quai to Bitcoin yet, so you need a Quai wallet.
+    criterion: payout_terms
+    kind: terms
+    source: https://pool.kryptex.com/en/quai-kawpow
+    checked_on: "2026-11-29"
+  - text: Quai blocks take about two weeks to confirm, and Kryptex pays only confirmed coins.
+    criterion: payout_terms
+    kind: terms
+    source: https://pool.kryptex.com/en/quai-kawpow
+    checked_on: "2026-11-29"
+  - text: Kryptex keeps 1% of Quai rewards as its pool fee.
+    criterion: payout_terms
+    kind: terms
+    source: https://pool.kryptex.com/en/quai-kawpow
+    checked_on: "2026-11-29"
+  - text: SRBMiner-Multi keeps 0.85% of hashing time on Quai as its miner fee.
+    criterion: payout_terms
+    kind: terms
+    source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
+    checked_on: "2026-11-29"
+  - text: Kryptex resets unpaid direct-wallet earnings after 90 days without mining to that wallet.
+    criterion: payout_terms
+    kind: terms
+    source: https://pool.kryptex.com/articles/how-long-pool-keep-coins-en
+    checked_on: "2026-12-03"
+  - text: The miner is closed source, so nobody outside its developer can audit what it runs.
+    criterion: privacy
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+    checked_on: "2026-11-29"
+  - text: Some hosting providers prohibit cryptocurrency mining.
+    criterion: terms_fit
+    kind: terms
+    source: https://www.hetzner.com/legal/cloud-server/
+    checked_on: "2026-11-29"
   pros:
-    - text: The miner sends work to the pool and does not relay anyone else's traffic.
-      criterion: traffic_transparency
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
-      checked_on: "2026-11-29"
-    - text: SRBMiner-Multi uses a published TLS endpoint to submit Quai shares to Kryptex Pool.
-      criterion: traffic_transparency
-      kind: terms
-      source: https://pool.kryptex.com/en/quai-kawpow
-      checked_on: "2026-11-29"
-    - text: You can mine Quai on Kryptex Pool with a public address and no account.
-      criterion: identity_checks
-      kind: terms
-      source: https://pool.kryptex.com/en/quai-kawpow
-      checked_on: "2026-11-29"
+  - text: The miner sends work to the pool and does not relay anyone else's traffic.
+    criterion: traffic_transparency
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+    checked_on: "2026-11-29"
+  - text: SRBMiner-Multi uses a published TLS endpoint to submit Quai shares to Kryptex Pool.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://pool.kryptex.com/en/quai-kawpow
+    checked_on: "2026-11-29"
+  - text: You can mine Quai on Kryptex Pool with a public address and no account.
+    criterion: identity_checks
+    kind: terms
+    source: https://pool.kryptex.com/en/quai-kawpow
+    checked_on: "2026-11-29"
+  - text: Kryptex Pool answered our support message in about five hours.
+    criterion: support
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a
+      U.S. trademark filing.
+    criterion: longevity
+    kind: press
+    source: https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3
+    checked_on: "2026-12-03"
+  - text: Kryptex opened its mining pools for direct access in August 2022.
+    criterion: longevity
+    kind: terms
+    source: https://www.kryptex.com/en/news/kryptex-pool-en
+    checked_on: "2026-12-03"

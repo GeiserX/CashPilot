@@ -73,30 +73,35 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: unknown
+    payout_terms: fair
     account_safety: unknown
     terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
-    identity_checks: unknown
+    traffic_transparency: fair
+    privacy: fair
+    identity_checks: good
     support: unknown
     earnings_realism: poor
-    longevity: unknown
+    longevity: fair
   notes:
-    payout_record: Two App Store reviewers report they cannot bridge or send NODL after the move to
-      zkSync; two is below our user-reports threshold and we found no second source.
-    payout_terms: Not documented on pages we read.
+    payout_record: App Store reports describe trouble bridging tokens already credited on Polkadot. We
+      found no repeated pattern of delayed or missing payouts under the current ZKsync system.
+    payout_terms: Crypto only (NODL on ZKsync Era); the claim fee is paid in available NODL; no minimum
+      published
     account_safety: No reports found.
-    terms_fit: Own phone app, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
-    privacy: The app uses Bluetooth in the background; we did not review its privacy policy.
-    identity_checks: Not documented.
-    support: Reviewers report unanswered messages; we could not confirm a pattern.
+    terms_fit: CashPilot does not run Nodle; you use its own phone app. Its EULA says nothing about servers
+      or containers.
+    traffic_transparency: Names the uses (asset tags, fleets, logistics) in general terms; no customer
+      checks described
+    privacy: A privacy policy covers it; it collects location, IP and MAC address
+    identity_checks: Nodle documents a wallet-only setup for app rewards.
+    support: Nodle staff replies on the App Store point users to email support. We did not verify a pattern
+      of ticket response times.
     earnings_realism: One reviewer earned about $3 over three to four years
-    longevity: Not checked on a primary source.
+    longevity: Nodle International is named in the EULA. Its network relaunched on ZKsync after running
+      on Polkadot.
   cons:
   - text: One reviewer reports about $3 earned over three to four years; others report daily earnings
       falling sharply.
@@ -104,9 +109,37 @@ rating:
     kind: user_reports
     source: https://www.appbrain.com/app/nodle-cash-simple-earning-app/io.nodle.cash
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Nodle: you use the provider''s own phone app, so CashPilot cannot deploy
-      or update it for you. Its terms were not checked for containers.'
+  - text: Rewards are NODL tokens only. Claiming pending rewards needs a little available NODL to pay
+      the fee.
+    criterion: payout_terms
+    kind: terms
+    source: https://paragraph.com/@nodle/crypto-101-or-e3-gas-fees-blobs-and-layers
+    checked_on: "2026-12-03"
+  - text: Nodle names the kinds of customers that use phone sightings, such as asset tracking and fleet
+      recovery. It does not say how it checks them.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.nodle.com/
+    checked_on: "2026-12-03"
+  - text: Its privacy policy says the app collects location data with timestamps and your device's IP
+      and MAC addresses.
+    criterion: privacy
+    kind: terms
+    source: https://www.nodle.com/privacy
+    checked_on: "2026-12-03"
+  - text: Nodle moved its network and token to ZKsync and ended support for its former Polkadot chain.
+    criterion: longevity
+    kind: terms
+    source: https://paragraph.com/@nodle/nodle-bids-farewell-to-polkadot
+    checked_on: "2026-12-03"
+  - text: Its terms say nothing about running it on a server or in a container.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/nodle.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://www.nodle.com/eula
+    checked_on: "2026-12-03"
+  pros:
+  - text: The app’s reward setup requires creating a wallet. The documented flow lists no identity check.
+    criterion: identity_checks
+    kind: terms
+    source: https://docs.nodle.com/nodle-app
+    checked_on: "2026-12-03"

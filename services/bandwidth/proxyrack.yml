@@ -201,38 +201,67 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: unknown
+    payout_terms: poor
     account_safety: fair
     terms_fit: good
-    traffic_transparency: unknown
+    traffic_transparency: good
     privacy: unknown
-    identity_checks: unknown
+    identity_checks: fair
     support: unknown
     earnings_realism: unknown
-    longevity: unknown
+    longevity: good
   notes:
-    payout_record: ProxyRack's Trustpilot reviews are mostly from proxy buyers; one peer reports payouts
-      within three days and warns against deleting devices while a payout is pending. Not enough to judge.
-    payout_terms: Third-party reviews disagree on the minimum ($5 or $20) and the help page did not load
-      for us.
-    account_safety: Removing a device takes its earnings off your account
+    payout_record: We checked the Peer help, peer-specific reviews and a GitHub payout thread. One peer
+      reported a late payout. Reports about the proxy sales business do not establish the Peer Program’s
+      payout record.
+    payout_terms: Peer Program rules let ProxyRack keep accrued earnings for device-limit or account-rule
+      violations.
+    account_safety: ProxyRack can suspend or terminate a Peer Program account and keep accrued earnings
+      for policy violations.
     terms_fit: Own Docker image, proxyrack/pop, datacentre IPs accepted
-    traffic_transparency: We could not load the peer program's terms.
-    privacy: The client is closed source; we could not load the privacy terms.
-    identity_checks: Not documented on pages we could load.
-    support: No peer-program pattern found.
-    earnings_realism: Not measured.
-    longevity: We could not confirm the legal entity on a page that loaded.
+    traffic_transparency: ProxyRack describes buyer uses, identity checks and restrictions on abusive
+      traffic.
+    privacy: We checked the website privacy policy and the Peer help. The policy covers the website, and
+      the help does not list what data the Peer client collects.
+    identity_checks: Tremendous fulfills Peer Program payouts. Its PayPal option in India requires account
+      verification.
+    support: We checked Peer reviews and a GitHub payout discussion. We found too few independent reports
+      of replies or unanswered tickets.
+    earnings_realism: The Peer help publishes per-gigabyte rates and says demand varies. We found no typical
+      earnings for a home connection.
+    longevity: Secure Privacy Group Limited runs ProxyRack, which dates its proxy service to 2014.
   cons:
+  - text: ProxyRack can withhold accrued Peer Program earnings if you break its device-limit or single-account
+      rules.
+    criterion: payout_terms
+    kind: terms
+    source: https://help.proxyrack.com/en/articles/13830908-device-limit-single-account-policy
+    checked_on: "2026-12-03"
   - text: ProxyRack's help centre says removing a device takes that device's earnings off your account,
       and they come back only if the same device is added again.
     criterion: account_safety
     kind: terms
     source: https://help.proxyrack.com/en/articles/6532814-my-earnings-were-removed
     checked_on: "2026-11-04"
+  - text: ProxyRack can suspend or end a Peer Program account and keep accrued earnings for device-limit
+      or account-rule violations.
+    criterion: account_safety
+    kind: terms
+    source: https://help.proxyrack.com/en/articles/13830908-device-limit-single-account-policy
+    checked_on: "2026-12-03"
+  - text: ProxyRack pays through Tremendous.
+    criterion: identity_checks
+    kind: terms
+    source: https://help.proxyrack.com/en/articles/9722403-what-is-the-payout-rate-for-the-peer-program
+    checked_on: "2026-12-03"
+  - text: Tremendous requires PayPal account verification for PayPal payouts in India.
+    criterion: identity_checks
+    kind: terms
+    source: https://help.tremendous.com/hc/en-us/articles/42059631516947-Reward-options-in-India
+    checked_on: "2026-12-03"
   pros:
   - text: ProxyRack publishes its own Docker image, proxyrack/pop, and accepts datacentre IPs at a lower
       rate.
@@ -240,3 +269,24 @@ rating:
     kind: terms
     source: https://hub.docker.com/r/proxyrack/pop
     checked_on: "2026-11-04"
+  - text: ProxyRack markets residential connections for web scraping, search analysis and ad verification.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.proxyrack.com/
+    checked_on: "2026-12-03"
+  - text: ProxyRack says it verifies customer identities and monitors for misuse. It forbids trying stolen
+      login details.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://help.proxyrack.com/en/articles/11325454-committed-to-ethical-and-secure-proxy-services
+    checked_on: "2026-12-03"
+  - text: ProxyRack’s terms name Secure Privacy Group Limited as the company behind the service.
+    criterion: longevity
+    kind: terms
+    source: https://www.proxyrack.com/terms-of-use/
+    checked_on: "2026-12-03"
+  - text: ProxyRack says it has run proxy networks since 2014.
+    criterion: longevity
+    kind: terms
+    source: https://www.proxyrack.com/about/
+    checked_on: "2026-12-03"

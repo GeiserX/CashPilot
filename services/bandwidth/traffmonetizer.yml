@@ -127,31 +127,32 @@ disclosure:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: poor
     payout_terms: fair
-    account_safety: unknown
+    account_safety: fair
     terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
+    traffic_transparency: good
+    privacy: fair
     identity_checks: good
     support: poor
     earnings_realism: fair
     longevity: unknown
   notes:
-    payout_record: Trustpilot 1.9, payouts pending for weeks or missing
+    payout_record: We received our USDT payout. Users have reported withdrawals that did not arrive.
     payout_terms: Crypto, or bank wire from $1,000, PayPal gone
-    account_safety: We found no repeated reports of banned accounts and could not read the current terms
-      on suspension.
+    account_safety: The terms permit suspension and forfeit of accrued earnings.
     terms_fit: Terms allow only a residential IP and forbid servers, VPNs and proxies
-    traffic_transparency: We could not find a page that says who buys the traffic or how buyers are checked.
-    privacy: The client is closed source; we did not review the privacy policy in depth.
+    traffic_transparency: TraffMonetizer names marketing and advertising buyers and says it checks buyers
+      and destinations before allowing traffic.
+    privacy: The privacy policy lists device data and analytics and says customers may receive location
+      and network information.
     identity_checks: Only a crypto address confirmed by email
     support: Live chat and email not answering, sometimes for weeks
     earnings_realism: Four reviewers from 2023 to 2025 report very slow earnings
-    longevity: A third-party summary names Bytemarket OU in Estonia as the operator; we could not confirm
-      it on Traffmonetizer's own pages.
+    longevity: The official site names Bytemarket OÜ. Estonia's business register dates it to November
+      2021. We could not establish an uninterrupted operating history.
   cons:
   - text: Trustpilot rates it 1.9; reviewers from 2023 to November 2026 report payouts pending for weeks,
       or marked completed with no matching transaction.
@@ -169,18 +170,29 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/traffmonetizer.yml
     checked_on: "2026-11-04"
-  - text: Traffmonetizer's terms allow only a residential IP and forbid servers, VPNs and proxies, so a
-      machine on a hosting connection breaks them.
-    criterion: terms_fit
-    kind: terms
-    source: https://traffmonetizer.io/terms-of-service
-    checked_on: "2026-11-29"
-  - text: Four Trustpilot reviewers from 2023 to 2025 report very slow earnings, such as one cent a
-      day across four devices, or almost two years to reach $10.
+  - text: Four Trustpilot reviewers from 2023 to 2025 report very slow earnings, such as one cent a day
+      across four devices, or almost two years to reach $10.
     criterion: earnings_realism
     kind: user_reports
     source: https://www.trustpilot.com/review/traffmonetizer.com
     checked_on: "2026-11-04"
+  - text: The terms let Traffmonetizer suspend accounts and cancel accrued earnings if it suspects the
+      account information is inaccurate.
+    criterion: account_safety
+    kind: terms
+    source: https://traffmonetizer.io/terms-of-service/
+    checked_on: "2026-12-03"
+  - text: The privacy policy lists device model, charging state, location and app analytics.
+    criterion: privacy
+    kind: terms
+    source: https://traffmonetizer.io/privacy-policy/
+    checked_on: "2026-12-03"
+  - text: Traffmonetizer's terms allow only a residential IP and forbid servers, VPNs and proxies, so
+      a machine on a hosting connection breaks them.
+    criterion: terms_fit
+    kind: terms
+    source: https://traffmonetizer.io/terms-of-service
+    checked_on: "2026-11-29"
   pros:
   - text: A payout needs only a saved crypto address confirmed by email; the dashboard may ask for a messenger
       contact.
@@ -193,3 +205,14 @@ rating:
     kind: terms
     source: https://hub.docker.com/r/traffmonetizer/cli_v2
     checked_on: "2026-11-04"
+  - text: Our USDT payout arrived on Arbitrum about two and a half days after we requested it.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: TraffMonetizer says it verifies marketing and advertising customers before granting access.
+      Its compliance team approves destinations before routing traffic.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://traffmonetizer.io/
+    checked_on: "2026-12-03"

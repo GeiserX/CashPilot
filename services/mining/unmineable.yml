@@ -181,58 +181,81 @@ disclosure:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-26"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: fair
+    payout_terms: poor
     account_safety: unknown
     terms_fit: fair
     traffic_transparency: good
     privacy: fair
-    identity_checks: good
+    identity_checks: fair
     support: unknown
     earnings_realism: fair
     longevity: unknown
   notes:
-    payout_record: We tested pool shares and read the balance. We did not verify a payout.
-    payout_terms: Paid in the coin you choose once its threshold is reached, after a 0.75% platform fee with the referral code.
-    account_safety: We did not review how unMineable handles disputes or withheld balances.
-    terms_fit: CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS.
+    payout_record: Trustpilot has both reports of payments arriving and older missing-payment reports.
+      We did not find a consistent current pattern for the address-based pool.
+    payout_terms: The coin’s threshold still applies. The terms allow unMineable to clear rewards after
+      six months without a new credit.
+    account_safety: The terms permit account suspensions and payout reviews. We did not find terms or
+      repeated reports showing what happens to earned funds after a ban.
+    terms_fit: CashPilot runs XMRig on Linux. unMineable’s Linux setup guide lists XMRig as supported.
     traffic_transparency: The miner submits shares to unMineable over one outbound connection.
-    privacy: The miner is open source. Address stats are public on unmineable.com by design.
-    identity_checks: unMineable lets a worker mine to a public address without an account.
-    support: We did not test unMineable's support.
+    privacy: XMRig is open source. The pool’s published policy covers mining records, monitoring, and
+      site analytics.
+    identity_checks: Address-based mining is available. Payouts can require additional checks under the
+      platform terms.
+    support: The support site lists a direct channel and Trustpilot shows public replies. We found too
+      few current reports about actual ticket response times.
     earnings_realism: Hashrate, electricity prices and unMineable's conversion rate vary.
-    longevity: We did not review unMineable's long-term operation.
+    longevity: The pool has published guides since 2022. Its platform terms name the brand without identifying
+      a legal entity.
   cons:
-    - text: unMineable keeps a 0.75% platform fee with the referral code and pays only from each coin's threshold.
-      criterion: payout_terms
-      kind: terms
-      source: https://unmineable.com/referrals
-      checked_on: "2026-11-26"
-    - text: Some hosting providers prohibit cryptocurrency mining.
-      criterion: terms_fit
-      kind: terms
-      source: https://www.hetzner.com/legal/cloud-server/
-      checked_on: "2026-11-26"
-    - text: The extra electricity can cost more than the coins earned.
-      criterion: earnings_realism
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/unmineable.md
-      checked_on: "2026-11-26"
-    - text: Address stats, including the balance, are public to anyone who knows the address.
-      criterion: privacy
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/unmineable.md
-      checked_on: "2026-11-26"
+  - text: Unclaimed rewards can be forfeited after six months without a mining or referral reward.
+    criterion: payout_terms
+    kind: terms
+    source: https://unmineable.com/support/article/term-and-conditions-platform-usage
+    checked_on: "2026-12-03"
+  - text: unMineable reserves the right to change payout thresholds and other withdrawal limits.
+    criterion: payout_terms
+    kind: terms
+    source: https://unmineable.com/support/article/term-and-conditions-platform-usage
+    checked_on: "2026-12-03"
+  - text: The extra electricity can cost more than the coins earned.
+    criterion: earnings_realism
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/unmineable.md
+    checked_on: "2026-11-26"
+  - text: Address stats, including the balance, are public to anyone who knows the address.
+    criterion: privacy
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/unmineable.md
+    checked_on: "2026-11-26"
+  - text: The privacy policy describes activity logs, analytics, and worker and reward records.
+    criterion: privacy
+    kind: terms
+    source: https://unmineable.com/support/article/privacy-policy
+    checked_on: "2026-12-03"
+  - text: An ordinary mining setup uses a payout address. The terms allow extra identity verification
+      before payout.
+    criterion: identity_checks
+    kind: terms
+    source: https://unmineable.com/support/article/term-and-conditions-platform-usage
+    checked_on: "2026-12-03"
+  - text: unMineable’s terms leave container use unspecified.
+    criterion: terms_fit
+    kind: terms
+    source: https://unmineable.com/support/article/term-and-conditions-platform-usage
+    checked_on: "2026-12-03"
   pros:
-    - text: The miner sends hashes to the pool and does not relay anyone else's traffic.
-      criterion: traffic_transparency
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md
-      checked_on: "2026-11-26"
-    - text: You can mine to a public address in the coin you choose without creating an account.
-      criterion: identity_checks
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/unmineable.md
-      checked_on: "2026-11-26"
+  - text: The miner sends hashes to the pool and does not relay anyone else's traffic.
+    criterion: traffic_transparency
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md
+    checked_on: "2026-11-26"
+  - text: You can mine to a public address in the coin you choose without creating an account.
+    criterion: identity_checks
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/unmineable.md
+    checked_on: "2026-11-26"

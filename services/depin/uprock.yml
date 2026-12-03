@@ -64,43 +64,69 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
     account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
+    terms_fit: poor
+    traffic_transparency: good
+    privacy: fair
     identity_checks: unknown
     support: unknown
-    earnings_realism: poor
+    earnings_realism: fair
     longevity: unknown
   notes:
-    payout_record: We found no recent pattern of reports either way.
+    payout_record: We checked UpRock’s withdrawal guide and public reports. We found no consistent evidence
+      of current payout timing.
     payout_terms: UPT tokens to a Solana wallet only, 250 UPT minimum
-    account_safety: No reports found.
-    terms_fit: Own app or extension, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
-    privacy: Not reviewed.
-    identity_checks: Not documented.
-    support: One Google Play review reports an unanswered ticket; one is not a pattern.
-    earnings_realism: Paid in UPT tokens, value reported very low
-    longevity: We did not confirm the company behind UpRock.
+    account_safety: UpRock describes when it can suspend accounts. We could not verify what happens to
+      unpaid earnings after a ban.
+    terms_fit: CashPilot does not run UpRock’s residential app. UpRock also offers a separate headless
+      client for servers.
+    traffic_transparency: UpRock names business customers and tells them how it checks some requests.
+    privacy: The privacy policy lists activity logs, device details and location.
+    identity_checks: The withdrawal guide describes a wallet, authenticator and confirmation code. It
+      gives no general policy on document checks.
+    support: We checked the help centre and app reviews. We found no pattern of response times.
+    earnings_realism: The base rate depends on geography and connection quality. The UPT token is traded.
+    longevity: UpRock names Desert Core SRL in its terms. We could verify the token’s 2024 launch but
+      not when that company began running the app.
   cons:
+  - text: UpRock bars servers and virtual machines from earning the app’s residential base rate.
+    criterion: terms_fit
+    kind: terms
+    source: https://help.uprock.com/en/articles/5220025-how-to-increase-earn-rateupt-earned
+    checked_on: "2026-12-03"
   - text: UpRock's help centre says withdrawals are UPT tokens to a Solana wallet, with a 250 UPT minimum.
     criterion: payout_terms
     kind: terms
     source: https://help.uprock.com/en/articles/2057635-security-and-user-asset-protection-2fa-and-withdrawals
     checked_on: "2026-11-06"
-  - text: Rewards are UPT tokens; reviewers and a third-party review say their value is very low.
+  - text: UpRock’s privacy policy covers usage logs, device identifiers and precise location depending
+      on settings.
+    criterion: privacy
+    kind: terms
+    source: https://uprock.ai/privacy-policy
+    checked_on: "2026-12-03"
+  - text: UpRock says the app’s base rate can be low and varies with the device’s location and connection.
     criterion: earnings_realism
-    kind: press
-    source: https://paidfromsurveys.com/uprock-ai-earnings-review
-    checked_on: "2026-11-04"
-  - text: 'CashPilot does not run UpRock: you use the provider''s own app or extension, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/uprock.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://help.uprock.com/en/articles/5220025-how-to-increase-earn-rateupt-earned
+    checked_on: "2026-12-03"
+  pros:
+  - text: UpRock identifies business customers that use spare bandwidth for monitoring and web data collection.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://help.uprock.com/en/articles/5220025-how-to-increase-earn-rateupt-earned
+    checked_on: "2026-12-03"
+  - text: UpRock says it can verify customers and ask them to prove their right to scrape data.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://uprock.ai/terms-of-use
+    checked_on: "2026-12-03"
+  - text: UpRock’s acceptable use policy bars abusive traffic and lists uses it can investigate.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://uprock.ai/acceptable-use-policy
+    checked_on: "2026-12-03"

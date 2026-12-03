@@ -65,29 +65,32 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
     account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
+    terms_fit: good
+    traffic_transparency: fair
     privacy: good
-    identity_checks: unknown
+    identity_checks: good
     support: unknown
     earnings_realism: fair
-    longevity: unknown
+    longevity: fair
   notes:
-    payout_record: Rewards are paid per block on-chain; we have no node of our own to report.
+    payout_record: Flux publishes its on-chain reward schedule. We found too few reports to verify whether
+      eligible nodes are consistently paid on time.
     payout_terms: Smallest node tier locks 1,000 FLUX as collateral
-    account_safety: Nodes that fail Flux benchmarks stop earning; we found no pattern of disputes.
-    terms_fit: Own node software, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
+    account_safety: Flux documents automatic deactivation for nodes below the availability or performance
+      threshold. We did not establish how often it happens.
+    terms_fit: CashPilot does not run Flux. Operators set up their own FluxNode.
+    traffic_transparency: Flux describes what customers deploy. We found no published description of screening
+      customers.
     privacy: Open-source daemon (MIT)
-    identity_checks: Not documented.
+    identity_checks: The FluxNode setup uses a Flux wallet and node credentials.
     support: No pattern found.
     earnings_realism: Block reward drops 10% a year, small tiers weak in dollars
-    longevity: Not checked on a primary source.
+    longevity: The project started as Zel and rebranded to Flux in 2021.
   cons:
   - text: The smallest node tier needs 1,000 FLUX locked as collateral.
     criterion: payout_terms
@@ -100,15 +103,31 @@ rating:
     kind: press
     source: https://www.depinrun.com/guides/fluxnode-operator-guide
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Flux: you use the provider''s own node software, so CashPilot cannot deploy
-      or update it for you. Its terms were not checked for containers.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/compute/flux.yml
-    checked_on: "2026-11-04"
+  - text: Flux says developers and businesses deploy applications to FluxNodes. We found no description
+      of how it screens customers.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://docs.runonflux.com/fluxcloud/introduction/
+    checked_on: "2026-12-03"
+  - text: Zel rebranded to Flux in 2021.
+    criterion: longevity
+    kind: terms
+    source: https://shop.runonflux.com/pages/our-story
+    checked_on: "2026-12-03"
   pros:
   - text: The Flux daemon is open source under the MIT licence.
     criterion: privacy
     kind: terms
     source: https://github.com/RunOnFlux/fluxd
     checked_on: "2026-11-04"
+  - text: Flux documents running a FluxNode on physical hardware or a virtual server.
+    criterion: terms_fit
+    kind: terms
+    source: https://docs.runonflux.com/fluxnodes/arcaneos-fluxnode/how-to-install-arcane-os/
+    checked_on: "2026-12-03"
+  - text: The documented self-hosted setup uses a wallet and node credentials without a separate identity
+      check.
+    criterion: identity_checks
+    kind: terms
+    source: https://docs.runonflux.com/fluxnodes/arcaneos-fluxnode/step-by-step-guide/configure-your-fluxnode/
+    checked_on: "2026-12-03"

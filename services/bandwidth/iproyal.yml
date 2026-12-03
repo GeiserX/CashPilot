@@ -154,42 +154,54 @@ disclosure:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
-    payout_record: unknown
+    payout_record: fair
     payout_terms: fair
     account_safety: fair
     terms_fit: poor
     traffic_transparency: fair
-    privacy: unknown
+    privacy: fair
     identity_checks: fair
-    support: unknown
+    support: fair
     earnings_realism: unknown
-    longevity: fair
+    longevity: poor
   notes:
-    payout_record: Trustpilot withholds the rating of pawns.app for a breach of its guidelines and says
-      it removed fake reviews, so its payout reviews cannot be taken at face value. We have not yet published
-      a completed payout of our own.
+    payout_record: The first request was held during an erroneous account closure. A replacement request
+      paid after appeal.
     payout_terms: PayPal 4% fee via Tremendous, payouts reviewed up to 72 hours
-    account_safety: One Trustpilot reviewer says an account was blocked during a withdrawal after a phone
-      number was mistyped; we could not confirm a wider pattern on the page.
+    account_safety: The terms allow loss of earnings. Pawns.app disabled our account at payout and restored
+      it on appeal.
     terms_fit: No servers, VPNs or proxies, one device per IP
     traffic_transparency: Business clients route traffic, you cannot see which
-    privacy: The client is closed source; we did not review the privacy policy in depth.
+    privacy: The policy lists device identifiers, location, security logs and sharing activity.
     identity_checks: SMS phone check first, email code every payout
-    support: No repeated support complaint found and no ticket of our own.
-    earnings_realism: We have not measured Pawns earnings per IP against a provider figure.
-    longevity: Pawns.App Ltd, incorporated in England and Wales on 28 October 2024
+    support: Our appeal first received a reply after four weeks and three messages.
+    earnings_realism: We checked Pawns.app's current product information and terms. The company says it
+      discontinued bandwidth sharing in 2026, and we could not verify typical earnings from the older
+      feature.
+    longevity: Pawns.app says it discontinued its bandwidth-sharing program in 2026.
   cons:
-  - text: The terms say an account can be blocked without prior notice for abuse of withdrawal conditions
-      or multiple accounts, and its earnings may then not be paid out.
-    criterion: account_safety
+  - text: The privacy policy names the operator, Pawns.App Ltd (company 16043795 in England and Wales),
+      which Companies House shows was incorporated on 28 October 2024, under three years ago.
+    criterion: longevity
     kind: terms
-    source: https://pawns.app/terms-of-use/
-    checked_on: "2026-11-04"
+    source: https://pawns.app/privacy-policy/
+    checked_on: "2026-11-06"
+  - text: Pawns.app says it discontinued bandwidth sharing in 2026.
+    criterion: longevity
+    kind: terms
+    source: https://pawns.app/llm-info/
+    checked_on: "2026-12-03"
   - text: The terms say Pawns does not allow any servers, VPNs or proxy services for traffic sharing,
       and only one device per IP.
     criterion: terms_fit
+    kind: terms
+    source: https://pawns.app/terms-of-use/
+    checked_on: "2026-11-04"
+  - text: The terms say an account can be blocked without prior notice for abuse of withdrawal conditions
+      or multiple accounts, and its earnings may then not be paid out.
+    criterion: account_safety
     kind: terms
     source: https://pawns.app/terms-of-use/
     checked_on: "2026-11-04"
@@ -204,21 +216,42 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/iproyal.yml
     checked_on: "2026-11-04"
-  - text: The privacy policy names the operator, Pawns.App Ltd (company 16043795 in England and Wales),
-      which Companies House shows was incorporated on 28 October 2024, under three years ago.
-    criterion: longevity
-    kind: terms
-    source: https://pawns.app/privacy-policy/
-    checked_on: "2026-11-06"
   - text: The terms say Pawns and its business clients route traffic through your device, and that you
       cannot identify which client uses it.
     criterion: traffic_transparency
     kind: terms
     source: https://pawns.app/terms-of-use/
     checked_on: "2026-11-04"
+  - text: We waited about four weeks to be paid after Pawns.app disabled our account by mistake.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: Pawns.app disabled our account seven hours after we requested a payout. It later said the closure
+      was a mistake.
+    criterion: account_safety
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: The privacy policy lists approximate location, device identifiers, security logs and usage metrics
+      for traffic sharing where it is available.
+    criterion: privacy
+    kind: terms
+    source: https://pawns.app/privacy-policy/
+    checked_on: "2026-12-03"
+  - text: Pawns.app answered our appeal after four weeks and three messages.
+    criterion: support
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
   pros:
   - text: A $5 minimum, with gift cards at no fee.
     criterion: payout_terms
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/iproyal.yml
     checked_on: "2026-11-04"
+  - text: Our second PayPal payout arrived about 20 hours after we requested it.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"

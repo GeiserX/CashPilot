@@ -72,32 +72,71 @@ disclosure:
   account_rules: "The pool uses your payout address in place of an account."
 
 rating:
-  reviewed_on: "2026-11-25"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
-    account_safety: unknown
-    terms_fit: unknown
-    traffic_transparency: unknown
-    privacy: unknown
-    identity_checks: unknown
+    account_safety: fair
+    terms_fit: fair
+    traffic_transparency: good
+    privacy: good
+    identity_checks: good
     support: unknown
     earnings_realism: unknown
     longevity: unknown
   notes:
-    payout_record: "The pool API lists payments. No wallet receipt was checked."
-    payout_terms: "HeroMiners lists a 0.9% pool fee, an hourly payment interval, and a minimum threshold of 1 KAS."
-    account_safety: "The pool uses payout addresses for its stats. The review did not check reports of withheld balances."
-    terms_fit: "The pool's Start page lists supported miners. Its terms were not reviewed."
-    traffic_transparency: "The pool's Start page lists mining servers. The connection was not inspected."
-    privacy: "The pool's stats are public. Its data retention practices were not checked."
-    identity_checks: "The pool asks for a payout address to show stats. Identity rules for payouts were not checked."
-    support: "The pool links to support channels. No support request was tested."
-    earnings_realism: "The pool displays estimates. No estimate was compared with a payout."
-    longevity: "The pool API answered during the check. Its operating history was not verified."
+    payout_record: The pool publishes a payout schedule. We found dated reports of delays but too few
+      current, specific Kaspa receipts or failures to establish a pattern.
+    payout_terms: HeroMiners lists a 0.9% pool fee, an hourly payment interval, and a minimum threshold
+      of 1 KAS.
+    account_safety: The terms define ways to release pool-hopping and botnet holds. For other abuse, release
+      is at the pool’s discretion.
+    terms_fit: You run the miner and CashPilot tracks it. The pool documents conditions for using rented
+      GPU fleets.
+    traffic_transparency: HeroMiners describes how its mining pool uses and verifies work. Its terms set
+      rules against pool hopping and botnet mining.
+    privacy: The published policy identifies mining and browser data and optional alert identifiers. It
+      requires no personal identity information.
+    identity_checks: The pool sends mining rewards directly to the configured payout address.
+    support: HeroMiners documents Discord, Telegram, and a ticket workflow. We found no reliable recent
+      record of how quickly it answers tickets.
+    earnings_realism: The pool documents its rewards and estimator. We found no reliable measured comparison
+      at a stated hashrate and power cost.
+    longevity: The project site dates back several years. Its public terms and About page do not name
+      the legal entity operating the pool.
   cons:
-  - text: "The pool charges a 0.9% fee and holds payouts until your threshold is reached."
+  - text: The pool charges a 0.9% fee and holds payouts until your threshold is reached.
     criterion: payout_terms
     kind: terms
     source: https://kaspa.herominers.com/api/stats
     checked_on: "2026-11-25"
+  - text: If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and
+      botnet procedures, the pool decides whether and when to pay.
+    criterion: account_safety
+    kind: terms
+    source: https://herominers.com/terms/
+    checked_on: "2026-12-03"
+  - text: HeroMiners can hold payouts when large groups of rented miners connect directly. It documents
+      using a mining proxy for those groups.
+    criterion: terms_fit
+    kind: terms
+    source: https://herominers.com/terms/
+    checked_on: "2026-12-03"
+  pros:
+  - text: The pool combines your work with other miners’ to find blocks and checks every submitted share.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://herominers.com/about/
+    checked_on: "2026-12-03"
+  - text: The policy lists the technical mining data the pool needs. It describes alerts as optional and
+      says it does not sell or rent user data.
+    criterion: privacy
+    kind: terms
+    source: https://herominers.com/privacy/
+    checked_on: "2026-12-03"
+  - text: A payout address is enough to mine and receive payments. HeroMiners requires no account or identity
+      check.
+    criterion: identity_checks
+    kind: terms
+    source: https://herominers.com/about/
+    checked_on: "2026-12-03"

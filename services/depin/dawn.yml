@@ -67,45 +67,79 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: poor
-    account_safety: unknown
+    account_safety: fair
     terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
+    traffic_transparency: fair
+    privacy: fair
     identity_checks: unknown
     support: unknown
     earnings_realism: poor
-    longevity: unknown
+    longevity: fair
   notes:
-    payout_record: No token has been paid out yet.
-    payout_terms: Earns points, no token distribution confirmed by October 2026
-    account_safety: No reports found.
-    terms_fit: Browser extension, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
-    privacy: Not reviewed.
-    identity_checks: Not documented.
-    support: No pattern found.
-    earnings_realism: Points have no settled value until a token launches
-    longevity: DAWN is built by Andrena, a named and funded US company; we did not confirm how long it
-      has run.
+    payout_record: Dawn's validator documentation and rewards terms do not establish that validator points
+      have been paid out.
+    payout_terms: Validator rewards are points with no guaranteed redemption.
+    account_safety: We did not establish a pattern of account closures with rewards withheld.
+    terms_fit: CashPilot does not run Dawn. Use the browser extension.
+    traffic_transparency: Dawn says the extension tests its network operators' connectivity. It does not
+      explain how it screens those operators.
+    privacy: Dawn's privacy policy lists device, logging and network usage data.
+    identity_checks: Dawn's general terms describe feature-specific verification. We did not find a published
+      validator cash-out process to check.
+    support: The Chrome Web Store listing and public reviews did not establish how often Dawn answers
+      tickets.
+    earnings_realism: Validator points have no settled monetary value.
+    longevity: Dawn launched the validator extension in August 2024, less than three years ago.
   cons:
-  - text: The extension earns points; no token distribution to node operators had been confirmed by October
-      2026.
+  - text: Dawn's terms give validator points no guaranteed path to redemption or a token distribution.
     criterion: payout_terms
-    kind: press
-    source: https://www.airdropmeta.com/projects/dawn-internet
-    checked_on: "2026-11-04"
-  - text: Points have no settled value until a token launches and its conversion is announced.
+    kind: terms
+    source: https://infrastructure.finance/terms
+    checked_on: "2026-12-03"
+  - text: Dawn's validator points have no settled monetary value.
     criterion: earnings_realism
-    kind: press
-    source: https://airdropbuzz.com/airdrop/dawn-airdrop-guide
-    checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Dawn: you use the provider''s own browser extension, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
+    kind: terms
+    source: https://infrastructure.finance/terms
+    checked_on: "2026-12-03"
+  - text: Dawn can end rewards participation without settling what is outstanding if it considers the
+      user's conduct inappropriate.
+    criterion: account_safety
+    kind: terms
+    source: https://infrastructure.finance/terms
+    checked_on: "2026-12-03"
+  - text: Dawn says the extension tests its network operators' connectivity. It does not explain how it
+      screens those operators.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://infrastructure.finance/blog-posts/introducing-the-dawn-validator-extension
+    checked_on: "2026-12-03"
+  - text: Dawn's extension handles identifying information, authentication data and location.
+    criterion: privacy
+    kind: terms
+    source: https://chromewebstore.google.com/detail/dawn-validator-chrome-ext/fpdkjdnhkakefebpekbdhillbhonfjjp
+    checked_on: "2026-12-03"
+  - text: Dawn's privacy policy lists device, logging and network usage data.
+    criterion: privacy
+    kind: terms
+    source: https://infrastructure.finance/privacy
+    checked_on: "2026-12-03"
+  - text: Dawn launched the validator extension in August 2024, less than three years ago.
+    criterion: longevity
+    kind: terms
+    source: https://infrastructure.finance/blog-posts/introducing-the-dawn-validator-extension
+    checked_on: "2026-12-03"
+  - text: Dawn's terms do not address running the extension on a server or in a container.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/dawn.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://infrastructure.finance/terms
+    checked_on: "2026-12-03"
+  pros:
+  - text: The extension's developer is Andrena, Inc.
+    criterion: longevity
+    kind: terms
+    source: https://chromewebstore.google.com/detail/dawn-validator-chrome-ext/fpdkjdnhkakefebpekbdhillbhonfjjp
+    checked_on: "2026-12-03"

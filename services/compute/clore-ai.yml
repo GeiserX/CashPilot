@@ -89,12 +89,12 @@ disclosure:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-27"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
     account_safety: fair
-    terms_fit: fair
+    terms_fit: good
     traffic_transparency: fair
     privacy: unknown
     identity_checks: fair
@@ -102,15 +102,17 @@ rating:
     earnings_realism: fair
     longevity: poor
   notes:
-    payout_record: We found no host payout reports either way and have not cashed out ourselves.
+    payout_record: We checked Clore’s host fee guide and user reports. The reports we found concerned
+      deposits or staking, with too little evidence about withdrawals of host earnings.
     payout_terms: Crypto only, low minimums, an extra 15% fee on non-CLORE rentals
     account_safety: Sole-discretion termination; forfeiture on prohibited use; no pattern of reports found
-    terms_fit: Own hosting agent on your GPU machine, not run by CashPilot
+    terms_fit: CashPilot does not run Clore.ai. Install Clore’s hosting agent on your GPU server.
     traffic_transparency: Forbidden uses listed; how renters are checked is not described
-    privacy: The installer is public on GitLab; we did not check whether the hosting agent itself is open
-      source or what it reports.
+    privacy: Clore’s public agent repository describes hardware monitoring. We could not verify an open-source
+      licence or a complete list of data the agent collects.
     identity_checks: No KYC for basic use; identity checks possible for large withdrawals
-    support: No ticket experience of our own and no pattern of reports found.
+    support: Clore offers direct and community support. The user reports we checked did not establish
+      a pattern for host tickets.
     earnings_realism: Earns only while rented; Clore publishes ceilings, not averages
     longevity: No named legal entity in the terms or privacy policy
   cons:
@@ -120,14 +122,14 @@ rating:
     kind: terms
     source: https://docs.clore.ai/legal/terms-of-service
     checked_on: "2026-11-27"
-  - text: Clore may suspend or close an account at its sole discretion, and a prohibited use can lead to
-      forfeiture of funds.
+  - text: Clore may suspend or close an account at its sole discretion, and a prohibited use can lead
+      to forfeiture of funds.
     criterion: account_safety
     kind: terms
     source: https://docs.clore.ai/legal/terms-of-service
     checked_on: "2026-11-27"
-  - text: Payouts are crypto only (CLORE, BTC, USDT or USDC), and Clore takes an extra 15% of a rental the
-      renter pays in BTC, USDT or USDC, unless the host locks CLORE to cut it.
+  - text: Payouts are crypto only (CLORE, BTC, USDT or USDC), and Clore takes an extra 15% of a rental
+      the renter pays in BTC, USDT or USDC, unless the host locks CLORE to cut it.
     criterion: payout_terms
     kind: terms
     source: https://docs.clore.ai/for-hosts/host-fees
@@ -150,12 +152,6 @@ rating:
     kind: terms
     source: https://docs.clore.ai/legal/terms-of-service
     checked_on: "2026-11-27"
-  - text: 'CashPilot does not run Clore.ai: you install Clore''s hosting agent on your own GPU machine (Ubuntu
-      22.04 or newer, or HiveOS), so CashPilot cannot deploy or update it for you.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/compute/clore-ai.yml
-    checked_on: "2026-11-27"
   pros:
   - text: Clore keeps 5% of an on-demand rental (1.25% on spot) when the renter pays in CLORE, with no
       extra fee.
@@ -163,3 +159,8 @@ rating:
     kind: terms
     source: https://docs.clore.ai/for-hosts/host-fees
     checked_on: "2026-11-27"
+  - text: Clore documents installing its hosting agent on an Ubuntu GPU server.
+    criterion: terms_fit
+    kind: terms
+    source: https://docs.clore.ai/for-hosts/installing-clore-hosting/installing-clore-hosting-ubuntu.md
+    checked_on: "2026-12-03"

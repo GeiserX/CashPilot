@@ -68,37 +68,49 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: unknown
+    payout_terms: fair
     account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
+    terms_fit: good
+    traffic_transparency: fair
     privacy: good
     identity_checks: good
     support: unknown
     earnings_realism: unknown
-    longevity: good
+    longevity: fair
   notes:
     payout_record: Payments are on-chain per task; we have no provider of our own to report.
-    payout_terms: Payments are in GLM on Polygon; we did not find fees worth grading.
+    payout_terms: Golem jobs pay in GLM on Polygon or Ethereum.
     account_safety: There is no account to ban.
-    terms_fit: You install the agent yourself, CashPilot cannot update it
-    traffic_transparency: Requestors run tasks on your machine; we did not find how they are checked.
+    terms_fit: CashPilot does not run Golem. Operators set up their own provider node.
+    traffic_transparency: Golem explains how customers send workloads to providers. The public network
+      is open to anyone.
     privacy: Open-source provider agent, yagna (GPL-3.0)
     identity_checks: No account, just a payout wallet
-    support: No pattern found.
-    earnings_realism: Paid in GLM, a traded token. We found no source that compares what Golem
-      suggests a provider earns with what providers report.
-    longevity: Golem Factory GmbH in Zug, network running for about ten years
+    support: Golem offers community and direct support. We did not verify how consistently it answers
+      provider questions.
+    earnings_realism: Golem publishes provider earnings and a guide to setting prices. We did not verify
+      typical earnings for a home node.
+    longevity: Golem Factory GmbH operates the network. Golem relaunched it as Yagna in 2021 and migrated
+      its token.
   cons:
-  - text: 'CashPilot does not run Golem: you install the provider agent yourself, so CashPilot cannot deploy
-      or update it for you. Golem documents running the provider in its own Docker image.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/compute/golem.yml
-    checked_on: "2026-11-04"
+  - text: Golem pays only in GLM. It documents payments on Polygon and Ethereum.
+    criterion: payout_terms
+    kind: terms
+    source: https://docs.golem.network/docs/golem/payments
+    checked_on: "2026-12-03"
+  - text: Customers submit workloads to a public network that anyone can join.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://docs.golem.network/docs/providers/understanding-logs
+    checked_on: "2026-12-03"
+  - text: Golem retired its legacy Clay platform and moved to a new mainnet with a new token.
+    criterion: longevity
+    kind: terms
+    source: https://blog.golem.network/gnt-migration-announcement-november-19th-2020-4pm-cet/
+    checked_on: "2026-12-03"
   pros:
   - text: The provider agent, yagna, is open source under the GPL-3.0.
     criterion: privacy
@@ -120,3 +132,8 @@ rating:
     kind: terms
     source: https://www.golem.network/privacy
     checked_on: "2026-11-06"
+  - text: Golem recommends Docker for running a provider and publishes its own provider image.
+    criterion: terms_fit
+    kind: terms
+    source: https://docs.golem.network/docs/providers/provider-installation
+    checked_on: "2026-12-03"

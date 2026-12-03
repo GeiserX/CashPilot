@@ -65,28 +65,32 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
     account_safety: unknown
     terms_fit: fair
-    traffic_transparency: unknown
+    traffic_transparency: fair
     privacy: unknown
     identity_checks: unknown
     support: unknown
     earnings_realism: poor
     longevity: fair
   notes:
-    payout_record: We found no documented pattern of late or withheld supplier payouts.
+    payout_record: The rewards guide describes withdrawals. We found too few matching reports to verify
+      whether suppliers are paid on time.
     payout_terms: Paid in IO token, payout model changed in 2026
-    account_safety: io.net removed virtual GPU workers from rewards in 2024; we found no pattern affecting
-      real hardware.
-    terms_fit: Own worker software, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
+    account_safety: The support centre lists reasons workers can be blocked. We did not verify how blocks
+      affect rewards already earned.
+    terms_fit: CashPilot does not run io.net. Operators install the IO Worker launcher.
+    traffic_transparency: io.net describes customers and workloads. We found no published explanation
+      of how it checks customers.
     privacy: Not reviewed.
-    identity_checks: Not documented.
-    support: No pattern found.
+    identity_checks: io.net lists the wallet requirements. We did not verify which identity checks apply
+      to worker payouts.
+    support: io.net accepts worker support tickets. We did not find enough reports to verify response
+      times.
     earnings_realism: Rewards came from emissions, GPUs sit idle most of the time
     longevity: About 1.8 million fake GPUs in April 2024, CEO stepped down
   cons:
@@ -107,9 +111,14 @@ rating:
     kind: press
     source: https://www.theblock.co/news/defi/2024-04-28-solana-based-depin-io-net-ceo-claims-network-was-attacked-in-detailed-postmortem-291315
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run io.net: you use the provider''s own worker software, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
+  - text: io.net says customers run AI and machine-learning workloads. We found no description of how
+      it screens customers.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://io.net/docs/guides/faq
+    checked_on: "2026-12-03"
+  - text: io.net requires its containers to run separately from other Docker projects.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/compute/ionet.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://support.io.net/en/support/solutions/articles/156000093905-io-worker-automatically-deleting-docker-containers
+    checked_on: "2026-12-03"

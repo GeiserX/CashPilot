@@ -43,6 +43,21 @@
 2miners-etc.short_description:
   text: "Ethereum Classic माइनिंग पूल, आपके भुगतान पते से ट्रैक किया जाता है"
   source: "9a19622426b4"
+2miners-etc.rating.cons.1.text:
+  text: "The pool may keep unpaid rewards after 90 days without significant mining."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.2.text:
+  text: "The pool explains how it turns submitted work into block rewards. It gives little detail on the checks applied to individual shares."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.3.text:
+  text: "The pool collects mining and browser activity. Its privacy policy allows third-party analytics."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.4.text:
+  text: "The pool terms do not address running mining software in a container."
+  source: "e3b0c44298fc"
+2miners-etc.rating.pros.0.text:
+  text: "Mining and payouts use a wallet address. The pool requires no registration, phone number, or identity document."
+  source: "e3b0c44298fc"
 anyone-protocol.collector.credential_hint:
   text: "कॉमा से अलग किए गए रिले फ़िंगरप्रिंट। कोई ऑनलाइन डैशबोर्ड इन्हें नहीं दिखाता। CashPilot जो रिले चलाता है, उसके लिए उसे चला रहे होस्ट पर <b>docker exec cashpilot-anyone-protocol cat /var/lib/anon/fingerprint</b> चलाएँ। हार्डवेयर रिले के लिए उसका Relay Control Panel <b>http://relayup.local</b> पर खोलें और Home पेज पर Fingerprint पढ़ें।\n"
   source: "ffa5be0d4953"
@@ -100,6 +115,18 @@ anyone-protocol.requirements.min_bandwidth:
 anyone-protocol.short_description:
   text: "विकेंद्रीकृत ओनियन रूटिंग - इनाम वाले Tor रिले नोड"
   source: "08395b97ce31"
+anyone-protocol.rating.cons.3.text:
+  text: "Anyone distributed a second catch-up airdrop for relay rewards."
+  source: "e3b0c44298fc"
+anyone-protocol.rating.cons.4.text:
+  text: "Anyone later reported a backlog of reward claims after redeploying its dashboard."
+  source: "e3b0c44298fc"
+anyone-protocol.rating.cons.5.text:
+  text: "रिले की पहचान, IP और अपटाइम नेटवर्क डायरेक्टरी में प्रकाशित होते हैं, और आपकी सेट की गई कोई भी ContactInfo हमेशा के लिए सार्वजनिक रहती है।"
+  source: "adb751a90cda"
+anyone-protocol.rating.pros.3.text:
+  text: "The terms name the Foundation for Anyone as the operator."
+  source: "e3b0c44298fc"
 bitping.cashout.notes:
   text: "नोड की कमाई nodes.bitping.com पर रहती है; app.bitping.com API ग्राहकों का डैशबोर्ड है। निकासी सिर्फ़ SOL में होती है: बिना भुगतान वाला बैलेंस $0.05 से ज़्यादा होते ही अनुरोध में Solana पता टाइप करें, जिसे 24 घंटे के भीतर प्रोसेस किया जाता है। नए या खाली Solana वॉलेट में नेटवर्क के न्यूनतम रेंट के लिए पहले लगभग 0.001 SOL होना चाहिए।"
   source: "fdc63e6d572b"
@@ -169,6 +196,21 @@ bitping.rating.pros.1.text:
 bitping.short_description:
   text: "बैंडविड्थ शेयरिंग - विकेंद्रीकृत नेटवर्क मॉनिटरिंग, VPS पर काम करता है"
   source: "9ed1674242c5"
+bitping.rating.cons.2.text:
+  text: "Bitping can forfeit earnings left unclaimed for more than a year after giving at least 30 days’ notice."
+  source: "e3b0c44298fc"
+bitping.rating.cons.3.text:
+  text: "Bitping collects node location, bandwidth and hardware details. It can retrieve diagnostic logs remotely."
+  source: "e3b0c44298fc"
+bitping.rating.cons.4.text:
+  text: "UptimeSV rebranded to Bitping in 2020."
+  source: "e3b0c44298fc"
+bitping.rating.pros.2.text:
+  text: "Bitping markets its network to development and IT teams for services such as uptime monitoring and browser testing."
+  source: "e3b0c44298fc"
+bitping.rating.pros.3.text:
+  text: "Bitping can verify new or high-volume customers’ identities or businesses. Its terms prohibit spam, phishing and unauthorized testing."
+  source: "e3b0c44298fc"
 blockcast.cashout.notes:
   text: "Blockcast BEACON अभी केवल पॉइंट कमाता है। उसके दस्तावेज़ कहते हैं \"Earning and Tracking Rewards: Coming Soon\" और कोई टोकन लॉन्च नहीं हुआ है।"
   source: "97cebd9c3e44"
@@ -217,6 +259,9 @@ blockcast.requirements.note:
 blockcast.short_description:
   text: "केवल आउटबाउंड DePIN बीकन नोड (केवल पॉइंट, खुद प्रबंधित; RELAY नहीं)"
   source: "279a5545f4bc"
+blockcast.rating.pros.0.text:
+  text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
+  source: "e3b0c44298fc"
 bytebenefit.description:
   text: "Bytebenefit एक बैंडविड्थ शेयरिंग सेवा है जो PayPal और Stripe से भुगतान करती है। कोई आधिकारिक Docker इमेज नहीं है; Windows डेस्कटॉप ऐप और Android ऐप ही क्लाइंट हैं। यह सेवा bytebenefit.io पर है -- पुराना bytebenefit.com डोमेन छोड़ दिया गया था और एक मार्केटप्लेस पर पार्क है, इसी वजह से इसे कभी यहाँ बंद के रूप में चिह्नित किया गया था।\n"
   source: "bd969b0c277e"
@@ -230,14 +275,11 @@ bytebenefit.payout.notes:
   text: "अभी तय नहीं: CashPilot ने अभी तक यह नहीं जाँचा है कि यह सेवा आपकी कमाई कहाँ रखती है।"
   source: "8d61a71de590"
 bytebenefit.rating.cons.0.text:
-  text: "ऐप की Google Play लिस्टिंग कहती है कि आपका ट्रैफ़िक Infatica के ग्राहकों के वेब-इंटेलिजेंस अनुरोधों के काम आता है, पर यह नहीं बताती कि वे कौन हैं या उनकी जाँच कैसे होती है।"
-  source: "2d17935e1e6c"
+  text: "Android ऐप 17 महीने बाद अप्रैल 2026 में Google Play से हट गया।"
+  source: "1dc7dddf70fe"
 bytebenefit.rating.cons.1.text:
   text: "Android ऐप 17 महीने बाद अप्रैल 2026 में Google Play से हट गया।"
   source: "1dc7dddf70fe"
-bytebenefit.rating.cons.2.text:
-  text: "CashPilot ByteBenefit नहीं चलाता: आप प्रदाता का अपना ऐप इस्तेमाल करते हैं, इसलिए CashPilot इसे आपके लिए डिप्लॉय या अपडेट नहीं कर सकता। कंटेनरों के लिए इसकी शर्तें जाँची नहीं गईं।"
-  source: "550e4508aba2"
 bytebenefit.referral.bonus.referee:
   text: "$1 (10,000 Coins) स्वागत बोनस"
   source: "e51d68265bf4"
@@ -247,6 +289,18 @@ bytebenefit.referral.bonus.referrer:
 bytebenefit.short_description:
   text: "बैंडविड्थ शेयरिंग - PayPal/Stripe भुगतान, डेस्कटॉप/Android ऐप"
   source: "db7c950262ba"
+bytebenefit.rating.pros.0.text:
+  text: "ByteBenefit lists a minimum payout of 3 Coins."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.1.text:
+  text: "Infatica checks its proxy buyers’ identities and business use before granting access."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.2.text:
+  text: "Infatica names permitted uses including market research and brand protection. Its published rules bar fraud and unauthorized access."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.3.text:
+  text: "ByteBenefit names Saler Pte. Ltd. as its operator."
+  source: "e3b0c44298fc"
 bytelixir.cashout.notes:
   text: "सिर्फ़ क्रिप्टो। न्यूनतम राशि कॉइन पर निर्भर करती है: USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250। हर अनुरोध में आप पता टाइप करते हैं। अनुरोध कामकाजी घंटों में, 24 घंटे के भीतर निपटाए जाते हैं।"
   source: "41145f17bdd1"
@@ -319,6 +373,27 @@ bytelixir.referral.bonus.referrer:
 bytelixir.short_description:
   text: "बैंडविड्थ शेयरिंग - सिर्फ़ Windows + Android"
   source: "071f817595d7"
+bytelixir.rating.cons.2.text:
+  text: "सिर्फ़ क्रिप्टो, और न्यूनतम राशि कॉइन पर निर्भर करती है, USDT के लिए $5 से लेकर Bitcoin के लिए $250 तक।"
+  source: "d63d0b15c13d"
+bytelixir.rating.cons.3.text:
+  text: "The app license allows ByteLixir to delete an account and its earned credits if it reasonably believes the rules were breached."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.4.text:
+  text: "ByteLixir keeps login history and traffic records for two years after account closure."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.5.text:
+  text: "ByteLixir verifies a mobile phone number for every withdrawal and requires identity checks for larger withdrawals."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.6.text:
+  text: "ByteLixir reports modest monthly earnings per device. Local demand can leave an online device earning nothing."
+  source: "e3b0c44298fc"
+bytelixir.rating.pros.2.text:
+  text: "ByteLixir names BTLX as its operator in Singapore."
+  source: "e3b0c44298fc"
+bytelixir.rating.pros.3.text:
+  text: "ByteLixir documented its live Android and Windows earning app in April 2023."
+  source: "e3b0c44298fc"
 clore-ai.cashout.notes:
   text: "Account > Billing से अपने खुद के वॉलेट में निकालें: CLORE (ERC-20, न्यूनतम 200, शुल्क लगभग $0.50), BTC (न्यूनतम 0.0001, शुल्क 0.00005 BTC) या Ethereum या BNB Chain पर USDT/USDC (न्यूनतम $10, शुल्क $1)।"
   source: "7b54a2467799"
@@ -370,9 +445,6 @@ clore-ai.rating.cons.4.text:
 clore-ai.rating.cons.5.text:
   text: "किराएदार आपकी मशीन पर कोई भी सार्वजनिक Docker इमेज चलाते हैं। शर्तों में मना किए गए इस्तेमाल लिखे हैं (मैलवेयर, DDoS, CSAM और अन्य), लेकिन हमें इसका कोई विवरण नहीं मिला कि किराएदारों की जाँच कैसे होती है।"
   source: "a6bf958765ab"
-clore-ai.rating.cons.6.text:
-  text: "CashPilot Clore.ai नहीं चलाता: आप Clore का होस्टिंग एजेंट अपनी खुद की GPU मशीन पर इंस्टॉल करते हैं (Ubuntu 22.04 या नया, या HiveOS), इसलिए CashPilot इसे आपके लिए डिप्लॉय या अपडेट नहीं कर सकता।"
-  source: "705e4c68172b"
 clore-ai.rating.pros.0.text:
   text: "जब किराएदार CLORE में भुगतान करता है, तो Clore ऑन-डिमांड किराए का 5% (स्पॉट पर 1.25%) रखता है, बिना किसी अतिरिक्त शुल्क के।"
   source: "699adf0a2179"
@@ -388,6 +460,9 @@ clore-ai.requirements.min_storage:
 clore-ai.short_description:
   text: "GPU मार्केटप्लेस - NVIDIA GPU किराए पर दें, भुगतान CLORE, BTC या USD स्टेबलकॉइन में"
   source: "a124538d51cc"
+clore-ai.rating.pros.1.text:
+  text: "Clore documents installing its hosting agent on an Ubuntu GPU server."
+  source: "e3b0c44298fc"
 dawn.cashout.notes:
   text: "एक्सटेंशन काम करता है पर अधूरा है। Black Box हार्डवेयर की घोषणा हुई है। आगे देखें।"
   source: "45ccbe07d490"
@@ -415,6 +490,24 @@ dawn.rating.cons.2.text:
 dawn.short_description:
   text: "DePIN वैलिडेटर - ब्राउज़र एक्सटेंशन DAWN पॉइंट कमाता है"
   source: "3cf2793b3b2a"
+dawn.rating.cons.3.text:
+  text: "Dawn says the extension tests its network operators' connectivity. It does not explain how it screens those operators."
+  source: "e3b0c44298fc"
+dawn.rating.cons.4.text:
+  text: "Dawn's extension handles identifying information, authentication data and location."
+  source: "e3b0c44298fc"
+dawn.rating.cons.5.text:
+  text: "Dawn's privacy policy lists device, logging and network usage data."
+  source: "e3b0c44298fc"
+dawn.rating.cons.6.text:
+  text: "Dawn launched the validator extension in August 2024, less than three years ago."
+  source: "e3b0c44298fc"
+dawn.rating.cons.7.text:
+  text: "Dawn's terms do not address running the extension on a server or in a container."
+  source: "e3b0c44298fc"
+dawn.rating.pros.0.text:
+  text: "The extension's developer is Andrena, Inc."
+  source: "e3b0c44298fc"
 deeper-network.description:
   text: "Deeper Network एक विकेंद्रीकृत VPN और web3 इंफ्रास्ट्रक्चर प्रोजेक्ट है। मुख्य रूप से इसके लिए मालिकाना Deeper Connect हार्डवेयर डिवाइस चाहिए। Moken इससे जुड़ा माइनिंग/स्टेकिंग प्लेटफ़ॉर्म है। सिर्फ़ सॉफ़्टवेयर से नहीं चलता।\n"
   source: "12f422cc2aa8"
@@ -442,6 +535,18 @@ deeper-network.referral.bonus.referrer:
 deeper-network.short_description:
   text: "विकेंद्रीकृत VPN - मालिकाना हार्डवेयर डिवाइस ज़रूरी"
   source: "c1e7f82b138f"
+deeper-network.rating.cons.2.text:
+  text: "Deeper Network says other users can use your connection. The terms do not explain how those users are screened."
+  source: "e3b0c44298fc"
+deeper-network.rating.cons.3.text:
+  text: "Deeper Network's device terms do not address running its mining software on a server or in a container."
+  source: "e3b0c44298fc"
+deeper-network.rating.pros.0.text:
+  text: "Deeper Network Inc. was founded in 2018 and released the Deeper Connect Lite in 2019."
+  source: "e3b0c44298fc"
+deeper-network.rating.pros.1.text:
+  text: "Deeper Network continued to report work on its hardware and rewards in late 2026."
+  source: "e3b0c44298fc"
 earnapp.cashout.notes:
   text: "एक बार ऑटो-रिडीम चालू करें और बैलेंस तरीके की न्यूनतम राशि तक पहुँचते ही EarnApp खुद भुगतान करता है: PayPal $10, Wise $10, Amazon $50। PayPal भुगतान Bright Data Ltd. की ओर से आते हैं। अक्टूबर 2026 में एक PayPal भुगतान रिडीम किए गए बैलेंस से लगभग 2% कम आया।"
   source: "a409f6b02e58"
@@ -494,11 +599,11 @@ earnapp.rating.cons.1.text:
   text: "वही सहायता लेख कहता है कि इस तरह चलता पाया गया खाता बिना सूचना के बंद कर दिया जाता है और उसके बाकी भुगतान रद्द कर दिए जाते हैं।"
   source: "a800fa42ea79"
 earnapp.rating.pros.0.text:
-  text: "हमारा PayPal भुगतान अक्टूबर 2026 में आया, रिडीम किए गए बैलेंस से लगभग 2% कम।"
-  source: "8f3b4f399fe9"
-earnapp.rating.pros.1.text:
   text: "PayPal और Wise के लिए न्यूनतम $10, और ऑटो-रिडीम जो खुद भुगतान कर देता है।"
   source: "9c8d5c20bc05"
+earnapp.rating.pros.1.text:
+  text: "EarnApp, Bright Data का है, और इसके PayPal भुगतान एक नामित कंपनी Bright Data Ltd. की ओर से आते हैं।"
+  source: "ead3e8e87bba"
 earnapp.rating.pros.2.text:
   text: "EarnApp, Bright Data का है, और इसके PayPal भुगतान एक नामित कंपनी Bright Data Ltd. की ओर से आते हैं।"
   source: "ead3e8e87bba"
@@ -508,6 +613,30 @@ earnapp.referral.bonus.referrer:
 earnapp.short_description:
   text: "बैंडविड्थ शेयरिंग - Bright Data समर्थित"
   source: "1b9f049172c9"
+earnapp.rating.cons.2.text:
+  text: "EarnApp’s privacy policy covers device usage, billing information and possible identity documents."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.3.text:
+  text: "PayPal may ask for proof of identity and address if it limits the account."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.4.text:
+  text: "EarnApp took eight days to answer our October support ticket."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.5.text:
+  text: "Earnings depend on demand in your country, and some days may earn nothing."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.6.text:
+  text: "EarnApp publishes a low monthly ceiling that varies by country and requires demand for your connection."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.3.text:
+  text: "EarnApp names banks, universities and e-commerce platforms among buyers accessing public web data."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.4.text:
+  text: "Bright Data checks buyers by video, reviews intended use and names prohibited uses."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.5.text:
+  text: "The terms explain that devices can also support managed compute work, including AI inference."
+  source: "e3b0c44298fc"
 earnfm.cashout.notes:
   text: "न्यूनतम $15। तरीके: BEP20 या Polygon पर USDT ($1 शुल्क) या TRC20 ($3 शुल्क), PayPal, $15 से Amazon या Starbucks गिफ़्ट कार्ड, या $1,000 से बैंक वायर, ट्रांसफ़र शुल्क काटकर। पहले भुगतान से पहले आप एक बिलिंग प्रोफ़ाइल (कानूनी नाम और पता) भरते हैं, जो भुगतान रसीदों के लिए इस्तेमाल होती है।"
   source: "3df5624c8702"
@@ -568,6 +697,21 @@ earnfm.referral.bonus.referrer:
 earnfm.short_description:
   text: "बैंडविड्थ शेयरिंग - ईमेल/पासवर्ड प्रमाणीकरण, हल्का क्लाइंट"
   source: "d74693321b51"
+earnfm.rating.cons.3.text:
+  text: "Earn.fm requires at least $15 before a withdrawal. PayPal payouts are redeemed through Tremendous."
+  source: "e3b0c44298fc"
+earnfm.rating.cons.4.text:
+  text: "Earn.fm says data scientists use the bandwidth. It does not explain who qualifies for access."
+  source: "e3b0c44298fc"
+earnfm.rating.cons.5.text:
+  text: "Earn.fm’s iOS privacy disclosure says the app may collect contact details and diagnostics. The developer may use contact data for marketing."
+  source: "e3b0c44298fc"
+earnfm.rating.pros.1.text:
+  text: "Several Earn.fm users report receiving their payouts, including two who reported their first withdrawal in 2026."
+  source: "e3b0c44298fc"
+earnfm.rating.pros.2.text:
+  text: "TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023."
+  source: "e3b0c44298fc"
 ebesucher.cashout.notes:
   text: "PayPal या बैंक ट्रांसफ़र से यूरो में भुगतान।"
   source: "abf928e1d583"
@@ -587,17 +731,41 @@ ebesucher.rating.cons.0.text:
   text: "CashPilot eBesucher नहीं चलाता: यह एक ब्राउज़र एक्सटेंशन है, इसलिए CashPilot इसे आपके लिए डिप्लॉय या अपडेट नहीं कर सकता। कंटेनरों के लिए इसकी शर्तें जाँची नहीं गईं।"
   source: "5dd331c10c14"
 ebesucher.rating.pros.0.text:
-  text: "PayPal या SEPA से 2 यूरो से भुगतान, कम से कम हर हफ़्ते, बिना शुल्क के।"
-  source: "8513a736559f"
-ebesucher.rating.pros.1.text:
   text: "eBesucher 2002 से चल रहा है।"
   source: "8cd95da74eec"
+ebesucher.rating.pros.1.text:
+  text: "इम्प्रिंट में ऑपरेटर का नाम TurboAd GmbH है, जो Berlin-Charlottenburg में पंजीकृत है (HRB 160730 B)।"
+  source: "84cbddd4330b"
 ebesucher.rating.pros.2.text:
   text: "इम्प्रिंट में ऑपरेटर का नाम TurboAd GmbH है, जो Berlin-Charlottenburg में पंजीकृत है (HRB 160730 B)।"
   source: "84cbddd4330b"
 ebesucher.short_description:
   text: "ट्रैफ़िक एक्सचेंज सर्फ़बार - ब्राउज़र एक्सटेंशन"
   source: "a1396a23b7e4"
+ebesucher.rating.cons.1.text:
+  text: "eBesucher forbids running the Surfbar on a virtual server. It must stay visible on a connected monitor."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.2.text:
+  text: "eBesucher can suspend an account without notice and keep its earnings for repeated rule violations."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.3.text:
+  text: "eBesucher collects account information. For optional Tasks it records search terms and visits to the advertiser’s pages."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.4.text:
+  text: "eBesucher may check your phone number with a one-time text message."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.5.text:
+  text: "eBesucher’s payout help says restricted PayPal accounts reject incoming payments."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.3.text:
+  text: "PayPal withdrawals start at €2. The payout FAQ lists no fee for PayPal or SEPA."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.4.text:
+  text: "The Surfbar shows ads from site owners and other members. eBesucher reviews each campaign before it runs."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.5.text:
+  text: "The Surfbar rules exclude illegal content, malware, and sites that interfere with it."
+  source: "e3b0c44298fc"
 flux.description:
   text: "Flux एक विश्व स्तर पर फैला हुआ कंप्यूट इंफ्रास्ट्रक्चर है। नोड ऑपरेटर FLUX टोकन स्टेक करते हैं और सर्वर संसाधन देते हैं। तीन स्तर: Cumulus (1,000 FLUX), Nimbus (12,500 FLUX), Stratus (40,000 FLUX)। आधिकारिक Docker इमेज उपलब्ध हैं।\n"
   source: "02dfc13a22fc"
@@ -631,6 +799,15 @@ flux.requirements.min_storage:
 flux.short_description:
   text: "विकेंद्रीकृत कंप्यूट - FLUX टोकन स्टेक ज़रूरी"
   source: "ba2bca8449db"
+flux.rating.cons.3.text:
+  text: "Zel rebranded to Flux in 2021."
+  source: "e3b0c44298fc"
+flux.rating.pros.1.text:
+  text: "Flux documents running a FluxNode on physical hardware or a virtual server."
+  source: "e3b0c44298fc"
+flux.rating.pros.2.text:
+  text: "The documented self-hosted setup uses a wallet and node credentials without a separate identity check."
+  source: "e3b0c44298fc"
 golem.cashout.notes:
   text: "GLM टोकन कमाए जाते हैं। प्रदाता सेटअप में भुगतान वॉलेट कॉन्फ़िगर करें।"
   source: "b796f82bcc3a"
@@ -670,6 +847,15 @@ golem.requirements.min_storage:
 golem.short_description:
   text: "विकेंद्रीकृत कंप्यूट मार्केटप्लेस - Yagna एजेंट से GLM टोकन"
   source: "88f817c25848"
+golem.rating.cons.1.text:
+  text: "Customers submit workloads to a public network that anyone can join."
+  source: "e3b0c44298fc"
+golem.rating.cons.2.text:
+  text: "Golem retired its legacy Clay platform and moved to a new mainnet with a new token."
+  source: "e3b0c44298fc"
+golem.rating.pros.4.text:
+  text: "Golem recommends Docker for running a provider and publishes its own provider image."
+  source: "e3b0c44298fc"
 grass.cashout.notes:
   text: "इनाम समय-समय पर होने वाले वितरण के रूप में आते हैं जिन्हें Grass डैशबोर्ड पर क्लेम किया जाता है। Stage 2 वितरण (अक्टूबर 2024 से जून 2026 तक की गतिविधि) का भुगतान USDC में होता है: इसे ज़्यादा से ज़्यादा 22 जनवरी 2027 तक app.grass.io/dashboard पर क्लेम करें, या उससे पहले, अगर सारे आवंटन पहले ही क्लेम हो जाएँ। बिना क्लेम किए इनाम Grass रख लेता है।"
   source: "b46ff0a210b4"
@@ -722,8 +908,8 @@ grass.rating.cons.0.text:
   text: "इनाम सिर्फ़ एयरड्रॉप सीज़न के ज़रिए आते हैं। लंबे समय से नोड चला रहे ऑपरेटरों ने सीज़न 2 का अनुमान कुछ डॉलर से लेकर कम दहाई वाले डॉलर तक बताया।"
   source: "ebf2e9c97963"
 grass.rating.cons.1.text:
-  text: "ज़्यादा से ज़्यादा 22 जनवरी 2027 तक क्लेम न किए गए सीज़न 2 इनाम हमेशा के लिए खो जाते हैं।"
-  source: "2498f2f59530"
+  text: "पहले एयरड्रॉप पर प्रति पॉइंट छोटे इनाम को लेकर विरोध हुआ, जो बीस लाख से ज़्यादा उपयोगकर्ताओं में बँट गए।"
+  source: "9ff2dd4985d5"
 grass.rating.cons.2.text:
   text: "पहले एयरड्रॉप पर प्रति पॉइंट छोटे इनाम को लेकर विरोध हुआ, जो बीस लाख से ज़्यादा उपयोगकर्ताओं में बँट गए।"
   source: "9ff2dd4985d5"
@@ -739,6 +925,27 @@ grass.referral.bonus.referrer:
 grass.short_description:
   text: "एआई डेटा के लिए DePIN बैंडविड्थ साझाकरण"
   source: b3aaf4cfb5aa
+grass.rating.cons.4.text:
+  text: "Grass's terms say users may lose earned rewards when an account is suspended or deleted."
+  source: "e3b0c44298fc"
+grass.rating.cons.5.text:
+  text: "Grass's privacy policy allows collection of account data, device identifiers, usage details and crash analytics."
+  source: "e3b0c44298fc"
+grass.rating.cons.6.text:
+  text: "Grass previously operated under the name GetGrass."
+  source: "e3b0c44298fc"
+grass.rating.cons.7.text:
+  text: "Grass's general terms do not address running its app in a container or on a server."
+  source: "e3b0c44298fc"
+grass.rating.pros.1.text:
+  text: "Grass verifies business customers and reviews their proposed uses before granting access."
+  source: "e3b0c44298fc"
+grass.rating.pros.2.text:
+  text: "Grass's network policy limits traffic to approved uses and bans unlawful activity."
+  source: "e3b0c44298fc"
+grass.rating.pros.3.text:
+  text: "Grass OpCo Ltd. is the app's named legal entity."
+  source: "e3b0c44298fc"
 helium.description:
   text: "Helium एक स्थापित विकेंद्रीकृत वायरलेस नेटवर्क है। शुरुआत में LoRaWAN हॉटस्पॉट, अब 5G तक फैला हुआ। समर्पित हार्डवेयर ($500+) ज़रूरी है। HNT/MOBILE टोकन कमाता है। ROI काफ़ी गिर गया है - आमतौर पर $4-8/माह।\n"
   source: "18a56f04dce4"
@@ -766,6 +973,12 @@ helium.rating.pros.0.text:
 helium.short_description:
   text: "विकेंद्रीकृत वायरलेस नेटवर्क - हार्डवेयर ज़रूरी, HNT टोकन"
   source: "d0736e0a0920"
+helium.rating.cons.3.text:
+  text: "Helium network rewards are paid in HNT on Solana."
+  source: "e3b0c44298fc"
+helium.rating.pros.1.text:
+  text: "Helium publishes a server setup for running multiple LoRaWAN gateways as reward-earning hotspots."
+  source: "e3b0c44298fc"
 herominers-kas.cashout.notes:
   text: "आपकी चुनी हुई सीमा तक पहुँचते ही HeroMiners आपके पते पर अपने-आप भुगतान करता है। सबसे कम सीमा 1 KAS है।\n"
   source: "ec7d597521ec"
@@ -805,6 +1018,21 @@ herominers-kas.requirements.note:
 herominers-kas.short_description:
   text: "Kaspa माइनिंग पूल, आपके भुगतान पते से ट्रैक किया जाता है"
   source: "92c5784dcf30"
+herominers-kas.rating.cons.1.text:
+  text: "If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and botnet procedures, the pool decides whether and when to pay."
+  source: "e3b0c44298fc"
+herominers-kas.rating.cons.2.text:
+  text: "HeroMiners can hold payouts when large groups of rented miners connect directly. It documents using a mining proxy for those groups."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.0.text:
+  text: "The pool combines your work with other miners’ to find blocks and checks every submitted share."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.1.text:
+  text: "The policy lists the technical mining data the pool needs. It describes alerts as optional and says it does not sell or rent user data."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.2.text:
+  text: "A payout address is enough to mine and receive payments. HeroMiners requires no account or identity check."
+  source: "e3b0c44298fc"
 honeygain.cashout.notes:
   text: "न्यूनतम $20 (20,000 क्रेडिट)। दो विकल्प: Tipalti के ज़रिए PayPal, लगभग 15% शुल्क, या बिना शुल्क JumpTask क्रेडिट, जो JumpTask वॉलेट में दिए जाते हैं। अनुरोध के लिए ईमेल से भेजा गया 6 अंकों का कोड चाहिए। पहला PayPal भुगतान तब तक \"waiting for details\" में रहता है जब तक आप उनके ईमेल किए लिंक से Tipalti पर पंजीकरण नहीं करते। वह लिंक सिर्फ़ एक बार काम करता है, इसलिए इसे तब खोलें जब आप एक ही बार में पूरा कर सकें और आपका फ़ोन पास हो: पासवर्ड सेट करने के बाद, Tipalti आपसे SMS से मोबाइल नंबर की पुष्टि करवाता है (कोड कुछ ही मिनटों में समाप्त हो जाते हैं), फिर आपका नाम, पता, देश और जन्म तिथि, और आपका PayPal पता माँगता है। Tipalti हर भुगतान पर $2.02 लेता है; उसके 1.9-3% मुद्रा रूपांतरण शुल्क से बचने के लिए USD चुनें। भुगतान 2 कार्यदिवसों के भीतर आता है। अनुरोध करते ही बैलेंस आपके खाते से निकल जाता है, भले ही भुगतान Tipalti का इंतज़ार कर रहा हो। बाद में हर Tipalti लॉगिन पर नया SMS कोड भेजा जाता है, जब तक आप डिवाइस को 30 दिनों तक याद रखने के विकल्प पर टिक न करें। अक्टूबर 2026 में Tipalti ने स्पेन के एक प्राप्तकर्ता से टैक्स फ़ॉर्म नहीं माँगा।"
   source: "553463d96535"
@@ -884,8 +1112,8 @@ honeygain.rating.cons.3.text:
   text: "पहले PayPal भुगतान से पहले, Tipalti आपसे SMS से मोबाइल नंबर की पुष्टि करवाता है और आपका नाम, पता और जन्म तिथि माँगता है।"
   source: "10ee30dd6977"
 honeygain.rating.cons.4.text:
-  text: "शर्तें कहती हैं कि व्यावसायिक ग्राहक ट्रैफ़िक का इस्तेमाल सार्वजनिक रूप से उपलब्ध वेब डेटा जुटाने के लिए करते हैं, पर किसी ग्राहक का नाम नहीं बतातीं, और आप नहीं जान सकते कि कौन सा ग्राहक आपका कनेक्शन इस्तेमाल करता है।"
-  source: "afddb18119bc"
+  text: "कम कमाई वाली समीक्षाओं पर Honeygain के अपने जवाब कहते हैं कि कमाई नेटवर्क की माँग और लोकेशन पर निर्भर करती है; समीक्षक बताते हैं कि $20 न्यूनतम तक पहुँचने में बहुत लंबा समय लगा।"
+  source: "634fb331e65b"
 honeygain.rating.cons.5.text:
   text: "कम कमाई वाली समीक्षाओं पर Honeygain के अपने जवाब कहते हैं कि कमाई नेटवर्क की माँग और लोकेशन पर निर्भर करती है; समीक्षक बताते हैं कि $20 न्यूनतम तक पहुँचने में बहुत लंबा समय लगा।"
   source: "634fb331e65b"
@@ -907,6 +1135,21 @@ honeygain.referral.bonus.referrer:
 honeygain.short_description:
   text: "बैंडविड्थ शेयरिंग - सबसे स्थापित प्लेटफ़ॉर्म"
   source: "c0542c471f29"
+honeygain.rating.cons.6.text:
+  text: "The help centre warns that support replies take four to five business days during high demand."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.3.text:
+  text: "Both of our PayPal payouts arrived in about one day through Tipalti."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.4.text:
+  text: "Honeygain says PayPal payouts usually take two to three business days after Tipalti registration."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.5.text:
+  text: "Honeygain's terms name market research, brand protection and web analytics companies as buyers."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.6.text:
+  text: "Honeygain says it asks businesses how they will use the traffic before granting access. It requires lawful use."
+  source: "e3b0c44298fc"
 idlepay.cashout.notes:
   text: "TRC-20, BEP-20 या Solana पर USDT, $10 से। पहले भुगतान पता जोड़ें: IdlePay एक घंटे तक मान्य पुष्टि लिंक ईमेल करता है, और नया या बदला हुआ पता जोड़ने के बाद हर निकासी 48 घंटे के लिए रुक जाती है। हर अनुरोध की समीक्षा करके उसे हाथ से भेजा जाता है, एक समय में एक ही खुला अनुरोध। नेटवर्क शुल्क राशि में से कटता है; IdlePay अपना कोई शुल्क नहीं लेता। पहचान सत्यापन कभी भी माँगा जा सकता है, उदाहरण के लिए जब अब तक के कुल भुगतान डैशबोर्ड में दिखाई गई सीमा पार कर जाएँ।"
   source: "ccb66c34b004"
@@ -959,17 +1202,17 @@ idlepay.rating.cons.1.text:
   text: "शर्तें IdlePay को यह अधिकार देती हैं कि पहचान दस्तावेज़ या प्राधिकरण पत्र झूठे होने पर वह खाता बंद कर दे और उसकी कमाई ज़ब्त कर ले, और उस कमाई को वापस ले ले जिसे वह नियमों के उल्लंघन से बनी मानता है।"
   source: "fd36efe82cfc"
 idlepay.rating.cons.2.text:
+  text: "शर्तें IdlePay को यह अधिकार देती हैं कि पहचान दस्तावेज़ या प्राधिकरण पत्र झूठे होने पर वह खाता बंद कर दे और उसकी कमाई ज़ब्त कर ले, और उस कमाई को वापस ले ले जिसे वह नियमों के उल्लंघन से बनी मानता है।"
+  source: "fd36efe82cfc"
+idlepay.rating.cons.3.text:
   text: "शर्तें IdlePay को किसी भी समय सरकारी पहचान पत्र, सेल्फ़ी या लाइवनेस जाँच और पते का प्रमाण माँगने देती हैं, उदाहरण के लिए अब तक के कुल भुगतान एक सीमा पार करने पर निकासी से पहले, और यह पूरा होने तक निकासी रोकने देती हैं।"
   source: "7a69cfcfb91b"
-idlepay.rating.cons.3.text:
+idlepay.rating.cons.4.text:
   text: "Bandwidth Sharing Agreement ग्राहकों के प्रकार बताता है (वेब डेटा संग्रह, कीमत और विज्ञापन सत्यापन, टेस्टिंग) और कहता है कि उनकी जाँच की जाती है, लेकिन न उनकी सूची देता है न यह बताता है कि उनकी जाँच कैसे होती है।"
   source: "1a47e4b01ff9"
-idlepay.rating.cons.4.text:
+idlepay.rating.cons.5.text:
   text: "क्लाइंट सिर्फ़ बाइनरी के रूप में प्रकाशित है, और गोपनीयता नीति कहती है कि IdlePay हर कनेक्शन का गंतव्य होस्ट और पोर्ट, बाइट और समय रिकॉर्ड करता है।"
   source: "dd3614085e07"
-idlepay.rating.cons.5.text:
-  text: "शर्तों में ऑपरेटर का नाम है: Proxiware LLC, एक Delaware कंपनी, लेकिन कोई पता या कंपनी का इतिहास नहीं दिया गया।"
-  source: "9598271fb43c"
 idlepay.rating.cons.6.text:
   text: "idlepay.io डोमेन 30 मई 2025 को पंजीकृत हुआ था, इसलिए यह सेवा दो साल से कम पुरानी है।"
   source: "b8ec11b5c0cf"
@@ -977,8 +1220,8 @@ idlepay.rating.pros.0.text:
   text: "IdlePay तय वर्ज़न टैग वाली अपनी खुद की मल्टी-आर्क Docker इमेज प्रकाशित करता है, और इसके नियम कहते हैं कि डेटासेंटर पतों का उनकी अपनी दर पर स्वागत है।"
   source: "a72623dde137"
 idlepay.rating.pros.1.text:
-  text: "IdlePay अपना कोई निकासी शुल्क नहीं लेता; राशि में से सिर्फ़ नेटवर्क शुल्क कटता है।"
-  source: "65e06a311fed"
+  text: "शेयरिंग समझौता कहता है कि आपका लोकल नेटवर्क, निजी पता रेंज, खुद होस्ट और आउटगोइंग मेल पोर्ट हमेशा ब्लॉक रहते हैं, IdlePay के सर्वरों पर और फिर से ऐप में भी।"
+  source: "9e59b413c0ad"
 idlepay.rating.pros.2.text:
   text: "शेयरिंग समझौता कहता है कि आपका लोकल नेटवर्क, निजी पता रेंज, खुद होस्ट और आउटगोइंग मेल पोर्ट हमेशा ब्लॉक रहते हैं, IdlePay के सर्वरों पर और फिर से ऐप में भी।"
   source: "9e59b413c0ad"
@@ -1021,6 +1264,9 @@ ionet.rating.cons.3.text:
 ionet.short_description:
   text: "AI के लिए विकेंद्रीकृत GPU नेटवर्क - NVIDIA GPU ज़रूरी"
   source: "fe3c9f266aaf"
+ionet.rating.cons.4.text:
+  text: "io.net requires its containers to run separately from other Docker projects."
+  source: "e3b0c44298fc"
 iproyal.cashout.notes:
   text: "न्यूनतम $5। पहले अपना देश चुनें; तरीके उसी पर निर्भर करते हैं। स्पेन से (अक्टूबर 2026): PayPal 4%, न्यूनतम शुल्क $0.25, Tremendous के ज़रिए भुगतान, जो एक लिंक ईमेल करता है जहाँ आप अपना नाम और PayPal पता डालते हैं; USDT (BEP20, ERC20, TRC20) या USDC (BEP20, ERC20), $1 नेटवर्क शुल्क के साथ; Bitcoin, न्यूनतम शुल्क $2; गिफ़्ट कार्ड बिना शुल्क। पहले भुगतान के लिए आपके फ़ोन नंबर की एक बार SMS जाँच ज़रूरी है: Withdraw इसे खोलता है, और नंबर देश कोड के साथ डाला जाता है। इसके बाद हर भुगतान आपके खाते के ईमेल पर भेजा गया कोड माँगता है और भेजे जाने से पहले 72 घंटे तक उसकी समीक्षा होती है।"
   source: "0430fae34eb5"
@@ -1085,23 +1331,23 @@ iproyal.payout.notes:
   text: "बैलेंस IPRoyal Pawns के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "e11da90d5216"
 iproyal.rating.cons.0.text:
-  text: "शर्तें कहती हैं कि निकासी की शर्तों के दुरुपयोग या कई खातों के लिए खाता बिना पूर्व सूचना के ब्लॉक किया जा सकता है, और तब उसकी कमाई का भुगतान शायद न हो।"
-  source: "85027b205641"
+  text: "प्राइवेसी नीति में ऑपरेटर का नाम Pawns.App Ltd है (इंग्लैंड और वेल्स में कंपनी 16043795), जो Companies House के अनुसार 28 अक्टूबर 2024 को निगमित हुई, यानी तीन साल से कम समय पहले।"
+  source: "a7fcb7aea980"
 iproyal.rating.cons.1.text:
   text: "शर्तें कहती हैं कि Pawns ट्रैफ़िक शेयरिंग के लिए किसी सर्वर, VPN या प्रॉक्सी सेवा की अनुमति नहीं देता, और प्रति IP सिर्फ़ एक डिवाइस।"
   source: "449c1cdf793f"
 iproyal.rating.cons.2.text:
+  text: "शर्तें कहती हैं कि Pawns ट्रैफ़िक शेयरिंग के लिए किसी सर्वर, VPN या प्रॉक्सी सेवा की अनुमति नहीं देता, और प्रति IP सिर्फ़ एक डिवाइस।"
+  source: "449c1cdf793f"
+iproyal.rating.cons.3.text:
+  text: "शर्तें कहती हैं कि निकासी की शर्तों के दुरुपयोग या कई खातों के लिए खाता बिना पूर्व सूचना के ब्लॉक किया जा सकता है, और तब उसकी कमाई का भुगतान शायद न हो।"
+  source: "85027b205641"
+iproyal.rating.cons.4.text:
   text: "Tremendous के ज़रिए PayPal का शुल्क 4% (कम से कम $0.25) है, और हर भुगतान की 72 घंटे तक समीक्षा होती है।"
   source: "56449f2db6ce"
-iproyal.rating.cons.3.text:
+iproyal.rating.cons.5.text:
   text: "पहले भुगतान के लिए आपके फ़ोन नंबर की SMS जाँच, और हर भुगतान के लिए ईमेल से भेजा गया कोड ज़रूरी है।"
   source: "862333dc3a50"
-iproyal.rating.cons.4.text:
-  text: "प्राइवेसी नीति में ऑपरेटर का नाम Pawns.App Ltd है (इंग्लैंड और वेल्स में कंपनी 16043795), जो Companies House के अनुसार 28 अक्टूबर 2024 को निगमित हुई, यानी तीन साल से कम समय पहले।"
-  source: "a7fcb7aea980"
-iproyal.rating.cons.5.text:
-  text: "शर्तें कहती हैं कि Pawns और उसके व्यावसायिक ग्राहक आपके डिवाइस से ट्रैफ़िक भेजते हैं, और आप यह नहीं पहचान सकते कि कौन सा ग्राहक इसका इस्तेमाल करता है।"
-  source: "ca979ac10720"
 iproyal.rating.pros.0.text:
   text: "न्यूनतम $5, गिफ़्ट कार्ड पर कोई शुल्क नहीं।"
   source: "0fa4f89bbd63"
@@ -1114,6 +1360,24 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "बैंडविड्थ शेयरिंग - आपके पहले भुगतानों पर $3 तक बोनस"
   source: "20091c7b26ed"
+iproyal.rating.cons.10.text:
+  text: "Pawns.app answered our appeal after four weeks and three messages."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.6.text:
+  text: "शर्तें कहती हैं कि Pawns और उसके व्यावसायिक ग्राहक आपके डिवाइस से ट्रैफ़िक भेजते हैं, और आप यह नहीं पहचान सकते कि कौन सा ग्राहक इसका इस्तेमाल करता है।"
+  source: "ca979ac10720"
+iproyal.rating.cons.7.text:
+  text: "We waited about four weeks to be paid after Pawns.app disabled our account by mistake."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.8.text:
+  text: "Pawns.app disabled our account seven hours after we requested a payout. It later said the closure was a mistake."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.9.text:
+  text: "The privacy policy lists approximate location, device identifiers, security logs and usage metrics for traffic sharing where it is available."
+  source: "e3b0c44298fc"
+iproyal.rating.pros.1.text:
+  text: "Our second PayPal payout arrived about 20 hours after we requested it."
+  source: "e3b0c44298fc"
 kryptex-conflux.description:
   text: "Conflux माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।"
   source: "be4e58506f6a"
@@ -1213,6 +1477,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "NVIDIA GPU पर Ergo माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
   source: "2b692992d0f5"
+kryptex-ergo.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-nexa.description:
   text: "Nexa माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।"
   source: "a570972c3570"
@@ -1300,6 +1579,27 @@ kryptex-pearl.requirements.note:
 kryptex-pearl.short_description:
   text: "NVIDIA GPU पर Pearl माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
   source: "b0398c2b2485"
+kryptex-pearl.rating.cons.2.text:
+  text: "KRig publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.cons.3.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-quai.cashout.notes:
   text: "आपका बैलेंस 100 QUAI होने पर Kryptex आपके Quai पते पर भुगतान करता है। Quai ब्लॉक की पुष्टि में लगभग दो हफ़्ते लगते हैं, और पूल केवल पुष्ट सिक्कों का भुगतान करता है।"
   source: "7315c59a8702"
@@ -1358,8 +1658,8 @@ kryptex-quai.rating.cons.4.text:
   text: "माइनर क्लोज़्ड सोर्स है, इसलिए इसके डेवलपर के अलावा कोई ऑडिट नहीं कर सकता कि यह क्या चलाता है।"
   source: "b2aef0ab418e"
 kryptex-quai.rating.cons.5.text:
-  text: "कुछ होस्टिंग प्रदाता क्रिप्टोकरेंसी माइनिंग मना करते हैं।"
-  source: "75c328007375"
+  text: "माइनर क्लोज़्ड सोर्स है, इसलिए इसके डेवलपर के अलावा कोई ऑडिट नहीं कर सकता कि यह क्या चलाता है।"
+  source: "b2aef0ab418e"
 kryptex-quai.rating.pros.0.text:
   text: "माइनर पूल को काम भेजता है और किसी और का ट्रैफ़िक रिले नहीं करता।"
   source: "148c3c69025e"
@@ -1381,6 +1681,18 @@ kryptex-quai.requirements.note:
 kryptex-quai.short_description:
   text: "NVIDIA GPU पर Quai माइन करें, भुगतान आपके Quai वॉलेट में"
   source: "2f0f0e5d77ce"
+kryptex-quai.rating.cons.6.text:
+  text: "कुछ होस्टिंग प्रदाता क्रिप्टोकरेंसी माइनिंग मना करते हैं।"
+  source: "75c328007375"
+kryptex-quai.rating.pros.3.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-quai.rating.pros.4.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-quai.rating.pros.5.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-quantus.cashout.notes:
   text: "Kryptex Quantus इनाम को BTC में बदलता है और बैलेंस आपके खाते में रखता है। Kryptex पर निकासी का अनुरोध करें। हर तरीके की अपनी न्यूनतम राशि और शुल्क है। Bitcoin Lightning के लिए न्यूनतम 0.00001 BTC है।"
   source: "6d3ed7bc8bcf"
@@ -1456,6 +1768,27 @@ kryptex-quantus.requirements.note:
 kryptex-quantus.short_description:
   text: "NVIDIA GPU पर Quantus माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
   source: "b81016071a4c"
+kryptex-quantus.rating.cons.3.text:
+  text: "KRig publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-ravencoin.cashout.notes:
   text: "Kryptex Ravencoin इनाम को BTC में बदलता है और बैलेंस आपके खाते में रखता है। Kryptex पर निकासी का अनुरोध करें। हर तरीके की अपनी न्यूनतम राशि और शुल्क है। Bitcoin Lightning के लिए न्यूनतम 0.00001 BTC है।"
   source: "587778878378"
@@ -1540,6 +1873,21 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "NVIDIA GPU पर Ravencoin माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
   source: "09d3359cae26"
+kryptex-ravencoin.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-tari-cuckaroo29.description:
   text: "Tari Cuckaroo29 माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।"
   source: "4195d37ea343"
@@ -1588,6 +1936,36 @@ kryptex-tari-randomx.referral.bonus.referrer:
 kryptex-tari-randomx.requirements.hosting_note:
   text: "यह मशीन होस्टिंग कनेक्शन दिखाती है। माइनिंग से पहले अपने प्रदाता की शर्तें देखें। Hetzner Cloud समेत कुछ प्रदाता इसे मना करते हैं। लाभ के अनुमान पर भरोसा करने से पहले अपनी असली बिजली लागत जाँचें।"
   source: "8896f33e3cc8"
+kryptex-tari-randomx.rating.cons.0.text:
+  text: "Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.3.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.0.text:
+  text: "XMRig is open source, so anyone can review the miner CashPilot runs."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.1.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.2.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.3.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.4.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.5.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-xelis.cashout.notes:
   text: "Kryptex Xelis इनाम को BTC में बदलता है और बैलेंस आपके खाते में रखता है। Kryptex पर निकासी का अनुरोध करें। हर तरीके की अपनी न्यूनतम राशि और शुल्क है। Bitcoin Lightning के लिए न्यूनतम 0.00001 BTC है।"
   source: "81501f8ec9b8"
@@ -1672,6 +2050,21 @@ kryptex-xelis.requirements.note:
 kryptex-xelis.short_description:
   text: "NVIDIA GPU पर Xelis माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
   source: "81a212d8759e"
+kryptex-xelis.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-xmr.cashout.notes:
   text: "अपने Kryptex ईमेल से माइनिंग करने पर रिवॉर्ड आपके Kryptex खाते में जमा होते हैं। Lightning से BTC का न्यूनतम 0.00001 BTC है। ऑन-चेन BTC, USDT और गिफ़्ट कार्ड के अपने शुल्क और न्यूनतम हैं। पूल से सीधे XMR भुगतान 0.01 XMR से शुरू होते हैं।"
   source: "f23be06b6c1f"
@@ -1750,6 +2143,24 @@ kryptex-xmr.requirements.hosting_note:
 kryptex-xmr.short_description:
   text: "Kryptex Pool की ओर सेट XMRig से अपने CPU पर Monero माइन करें"
   source: "cd1de529ff59"
+kryptex-xmr.rating.pros.2.text:
+  text: "XMRig is open source, so anyone can review the miner CashPilot runs."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.3.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.4.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.5.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.6.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.7.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 mysterium.cashout.notes:
   text: "दबाने के लिए कोई बटन नहीं। हर नोड के पास 5 MYST बिना सेटल किए होते ही वह Polygon पर खुद सेटल करता है, और लगभग 21% शुल्क में जाता है (20% Hermes शुल्क और थोड़ा ट्रांज़ैक्शन शुल्क), इसलिए हर सेटलमेंट पर लगभग 3.9 MYST beneficiary वॉलेट तक पहुँचते हैं। हर नोड का TequilAPI अपने सेटलमेंट /transactor/settle/history पर दिखाता है। MystNodes पर \"total earnings\" का आँकड़ा सिर्फ़ पिछले 30 दिनों का है; यह न बैलेंस है और न जीवन भर का कुल। MystNodes इनाम कार्यक्रम से मिले बोनस MYST अपने-आप सेटल नहीं होते: इन्हें Rewards पेज पर क्लेम करें, MystNodes सहायता केंद्र के अनुसार वितरण के 30 दिनों के भीतर।"
   source: "35e2f300cdf3"
@@ -1855,6 +2266,9 @@ mysterium.referral.bonus.referrer:
 mysterium.short_description:
   text: "विकेंद्रीकृत VPN नोड - ब्लॉकचेन-आधारित, VPS पर काम करता है"
   source: "ad1413ac81fa"
+mysterium.rating.pros.5.text:
+  text: "One of our nodes completed eight automatic settlements from September through November 2026, with no failures."
+  source: "e3b0c44298fc"
 nodepay.cashout.notes:
   text: "पॉइंट-आधारित सिस्टम। जो उपयोगकर्ता Nodepay की पात्रता जाँच पास करते हैं, उनके पॉइंट NC टोकन में बदलते हैं, जो जनवरी 2025 में लॉन्च हुआ।"
   source: "2ecac5788681"
@@ -1874,14 +2288,23 @@ nodepay.rating.cons.0.text:
   text: "अपने पहले सीज़न की समीक्षा में Nodepay ने 3,00,000 से ज़्यादा खाते हटा दिए जिन्हें उसने बॉट माना, और 17 अरब पॉइंट रद्द कर दिए।"
   source: "d97fddce3502"
 nodepay.rating.cons.1.text:
-  text: "इनाम NC टोकन में बदले जाने वाले पॉइंट हैं, इसलिए उनका मूल्य टोकन पर टिका है।"
-  source: "6c1338a876e7"
+  text: "अपने पहले सीज़न की समीक्षा में Nodepay ने 3,00,000 से ज़्यादा खाते हटा दिए जिन्हें उसने बॉट माना, और 17 अरब पॉइंट रद्द कर दिए।"
+  source: "d97fddce3502"
 nodepay.rating.cons.2.text:
   text: "Nodepay V2 को वेब, Android या iOS पर इस्तेमाल करें। CashPilot, Nodepay को डिप्लॉय या अपडेट नहीं कर सकता। हमने कंटेनर में इस्तेमाल के लिए इसकी शर्तों की जाँच नहीं की है।"
   source: "32acc18cdebf"
 nodepay.short_description:
   text: "AI के लिए DePIN बैंडविड्थ शेयरिंग - ब्राउज़र एक्सटेंशन"
   source: "7aa93479e001"
+nodepay.rating.cons.3.text:
+  text: "Signal rewards convert to NC after monthly activity and verification checks. Cashing out uses a Solana wallet."
+  source: "e3b0c44298fc"
+nodepay.rating.cons.4.text:
+  text: "Nodepay relaunched with a market-signals platform and new ways to earn."
+  source: "e3b0c44298fc"
+nodepay.rating.cons.5.text:
+  text: "We could not find terms that address servers or containers."
+  source: "e3b0c44298fc"
 noderr.cashout.notes:
   text: "Noderr, Base Sepolia पर नोड वॉलेट में सीधे टेस्टनेट NODR भेजता है। भुगतान साप्ताहिक चलने के लिए बनाए गए हैं, और नए वॉलेट के पहले भुगतान में 7 दिन की प्रतीक्षा है। टेस्टनेट NODR का कोई बाज़ार मूल्य नहीं है।"
   source: "e126bd251f34"
@@ -1925,9 +2348,6 @@ noderr.rating.cons.3.text:
   text: "अभी भी Base Sepolia पर टेस्टनेट बीटा है।"
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
-  text: "CashPilot Noderr नहीं चलाता: आप प्रदाता का अपना ऐप या एक्सटेंशन इस्तेमाल करते हैं, इसलिए CashPilot इसे आपके लिए डिप्लॉय या अपडेट नहीं कर सकता। कंटेनरों के लिए इसकी शर्तें जाँची नहीं गईं।"
-  source: "77c0f8f36c93"
-noderr.rating.cons.5.text:
   text: "इनाम केवल testnet NODR में दिए जाते हैं, जो Base Sepolia पर नोड वॉलेट में सीधे बैच में भेजे जाते हैं।"
   source: "46885abb6180"
 noderr.rating.pros.0.text:
@@ -1939,6 +2359,9 @@ noderr.requirements.note:
 noderr.short_description:
   text: "Noderr माइक्रोनोड: Android, Windows, Mac, Linux (Raspberry Pi समेत), Chrome एक्सटेंशन"
   source: "4af1f130546f"
+noderr.rating.pros.1.text:
+  text: "Noderr's Linux micronode is built for PCs and servers and runs headless."
+  source: "e3b0c44298fc"
 nodle.cashout.notes:
   text: "NODL, ZKsync Era पर ऐप के अपने वॉलेट में रहता है; इसे ऐप में या ZKsync Era ब्लॉक एक्सप्लोरर पर जाँचें। Nodle ने अपना Polkadot पैराचेन छोड़ दिया, और Polkadot-से-ZKsync ब्रिज 31 दिसंबर 2025 को बंद हो गया, इसलिए जो NODL अब भी Polkadot की तरफ़ है, वह अब ZKsync पर नहीं जा सकता।"
   source: "cd2b7f7914f7"
@@ -1966,6 +2389,21 @@ nodle.referral.bonus.referrer:
 nodle.short_description:
   text: "Bluetooth IoT रिले - मोबाइल ऐप, NODL टोकन इनाम"
   source: "23e023813fc6"
+nodle.rating.cons.2.text:
+  text: "Nodle names the kinds of customers that use phone sightings, such as asset tracking and fleet recovery. It does not say how it checks them."
+  source: "e3b0c44298fc"
+nodle.rating.cons.3.text:
+  text: "Its privacy policy says the app collects location data with timestamps and your device's IP and MAC addresses."
+  source: "e3b0c44298fc"
+nodle.rating.cons.4.text:
+  text: "Nodle moved its network and token to ZKsync and ended support for its former Polkadot chain."
+  source: "e3b0c44298fc"
+nodle.rating.cons.5.text:
+  text: "Its terms say nothing about running it on a server or in a container."
+  source: "e3b0c44298fc"
+nodle.rating.pros.0.text:
+  text: "The app’s reward setup requires creating a wallet. The documented flow lists no identity check."
+  source: "e3b0c44298fc"
 nosana.cashout.notes:
   text: "Solana पर NOS टोकन कमाए जाते हैं। भुगतान कॉन्फ़िगर किए गए वॉलेट में।"
   source: "ac23db0b1896"
@@ -1999,6 +2437,18 @@ nosana.requirements.min_storage:
 nosana.short_description:
   text: "Solana पर GPU कंप्यूट - NOS टोकन, RTX 3060 ~$0.048/घंटा"
   source: "317724b762f3"
+nosana.rating.cons.3.text:
+  text: "Nosana directs hosts to its Discord for tickets about claims and staking."
+  source: "e3b0c44298fc"
+nosana.rating.cons.4.text:
+  text: "Nosana opened its public GPU marketplace in January 2025."
+  source: "e3b0c44298fc"
+nosana.rating.pros.0.text:
+  text: "Nosana documents a container image for the standalone GPU node."
+  source: "e3b0c44298fc"
+nosana.rating.pros.1.text:
+  text: "Nosana describes Solana wallet payments and says it does not currently verify identities."
+  source: "e3b0c44298fc"
 ocean.cashout.notes:
   text: "आपका बिना भुगतान वाला बैलेंस सीमा तक पहुँचते ही OCEAN आपके पते पर ऑन-चेन भुगतान करता है। Lightning भुगतान (वैकल्पिक, BOLT12) CashPilot नहीं पहचानता।"
   source: "2d0f3e2d7422"
@@ -2050,6 +2500,21 @@ ocean.requirements.note:
 ocean.short_description:
   text: "Bitcoin माइनिंग पूल, आपके भुगतान पते से ट्रैक किया जाता है"
   source: "7fb9a12a78b2"
+ocean.rating.cons.3.text:
+  text: "Bitcoin Ocean, LLC launched OCEAN in 2023 as the successor to the earlier Eligius pool."
+  source: "e3b0c44298fc"
+ocean.rating.pros.1.text:
+  text: "OCEAN documents running its DATUM Gateway in Docker. The gateway still needs a Bitcoin node and separate mining hardware."
+  source: "e3b0c44298fc"
+ocean.rating.pros.2.text:
+  text: "OCEAN pools miners’ work to find Bitcoin blocks. Its technical documentation explains how valid shares count toward rewards."
+  source: "e3b0c44298fc"
+ocean.rating.pros.3.text:
+  text: "OCEAN publishes its DATUM Gateway source."
+  source: "e3b0c44298fc"
+ocean.rating.pros.4.text:
+  text: "OCEAN’s terms list the connection and mining records it collects. They say it uses no external analytics provider that independently retains this activity."
+  source: "e3b0c44298fc"
 onocoy.cashout.notes:
   text: "ONO रिवॉर्ड onocoy कंसोल में जमा होते हैं और Solana वॉलेट में क्लेम किए जाते हैं। कमाने के लिए स्टेशन का अपटाइम कम से कम 80% होना चाहिए, और 50 km के भीतर दूसरे ऑपरेटरों के स्टेशन वाले इलाकों में रिवॉर्ड घट सकते हैं। यूरोपीय विस्तार अभियान 2027-01-02 को ख़त्म होता है।"
   source: "fcb718bd3d8e"
@@ -2114,14 +2579,14 @@ onocoy.rating.cons.1.text:
   text: "onocoy कहता है कि धोखाधड़ी वाली करेक्शन स्ट्रीम पर वह खाते बैन करता है और बिना क्लेम किए रिवॉर्ड ज़ब्त करता है।"
   source: "2c2067879d44"
 onocoy.rating.cons.2.text:
-  text: "प्रदाता चाहता है कि स्ट्रीम उसके तकनीकी मानकों पर खरी उतरें। उसकी डेटा-प्रावधान शर्तों में कंटेनर की बात नहीं है।"
-  source: "d3e3c18bb762"
-onocoy.rating.cons.3.text:
   text: "onocoy अपने करेक्शन डेटा के उपयोग के रूप में निर्माण, सटीक खेती और सर्वेक्षण बताता है। सेवा की घोषणा यह नहीं बताती कि ख़रीदारों की जाँच कैसे होती है।"
   source: "c1439d89b333"
-onocoy.rating.cons.4.text:
+onocoy.rating.cons.3.text:
   text: "बेस रिवॉर्ड सिग्नल की गुणवत्ता, अपटाइम और आसपास के स्टेशनों के घनत्व पर निर्भर करते हैं।"
   source: "9fa319919779"
+onocoy.rating.cons.4.text:
+  text: "प्रदाता चाहता है कि स्ट्रीम उसके तकनीकी मानकों पर खरी उतरें। उसकी डेटा-प्रावधान शर्तों में कंटेनर की बात नहीं है।"
+  source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
   text: "CashPilot जो RTKLIB रैपर इस्तेमाल करता है, वह अपना Dockerfile और रिसीवर डेटा आगे भेजने वाली स्क्रिप्ट प्रकाशित करता है।"
   source: "b141ae8912fc"
@@ -2177,20 +2642,20 @@ packetstream.payout.notes:
   text: "बैलेंस PacketStream के पास रहता है; अनुरोध पर निकाला जाता है।"
   source: "cf5fc7ddda3b"
 packetstream.rating.cons.0.text:
-  text: "2025 और 2026 में Trustpilot समीक्षक बताते हैं कि भुगतान देर से आए या आए ही नहीं, और एक पुराने उपयोगकर्ता का कहना है कि भुगतान धीमे हुए और फिर बंद हो गए; 2026 में कुछ दूसरे बताते हैं कि उन्हें भुगतान मिला।"
-  source: "2d4eefe9c2a2"
-packetstream.rating.cons.1.text:
-  text: "सिर्फ़ PayPal, 3% निकासी शुल्क के साथ; जिन देशों में PayPal सेवा नहीं देता, वहाँ के उपयोगकर्ताओं के पास कोई दूसरा तरीका नहीं।"
-  source: "f31b2ebf4935"
-packetstream.rating.cons.2.text:
-  text: "शर्तें PacketStream को ऐसी कमाई रोकने, वापस लेने या अमान्य करने की छूट देती हैं जिसे वह धोखाधड़ी, हेरफेर या प्रतिबंधित गतिविधि से जोड़ता है।"
-  source: "f9be9a406341"
-packetstream.rating.cons.3.text:
-  text: "शर्तें कहती हैं कि प्रॉक्सी ग्राहक और खुद PacketStream आपके कनेक्शन से ट्रैफ़िक भेजते हैं; उनमें आम खरीदारों की किसी जाँच का ज़िक्र नहीं है।"
-  source: "fd4707690d2b"
-packetstream.rating.cons.4.text:
   text: "Trustpilot बताता है कि PacketStream ने नकारात्मक समीक्षाओं का जवाब नहीं दिया है; समीक्षक बताते हैं कि ईमेल का जवाब नहीं मिला।"
   source: "4885bceb8df9"
+packetstream.rating.cons.1.text:
+  text: "2025 और 2026 में Trustpilot समीक्षक बताते हैं कि भुगतान देर से आए या आए ही नहीं, और एक पुराने उपयोगकर्ता का कहना है कि भुगतान धीमे हुए और फिर बंद हो गए; 2026 में कुछ दूसरे बताते हैं कि उन्हें भुगतान मिला।"
+  source: "2d4eefe9c2a2"
+packetstream.rating.cons.2.text:
+  text: "सिर्फ़ PayPal, 3% निकासी शुल्क के साथ; जिन देशों में PayPal सेवा नहीं देता, वहाँ के उपयोगकर्ताओं के पास कोई दूसरा तरीका नहीं।"
+  source: "f31b2ebf4935"
+packetstream.rating.cons.3.text:
+  text: "शर्तें PacketStream को ऐसी कमाई रोकने, वापस लेने या अमान्य करने की छूट देती हैं जिसे वह धोखाधड़ी, हेरफेर या प्रतिबंधित गतिविधि से जोड़ता है।"
+  source: "f9be9a406341"
+packetstream.rating.cons.4.text:
+  text: "शर्तें कहती हैं कि प्रॉक्सी ग्राहक और खुद PacketStream आपके कनेक्शन से ट्रैफ़िक भेजते हैं; उनमें आम खरीदारों की किसी जाँच का ज़िक्र नहीं है।"
+  source: "fd4707690d2b"
 packetstream.rating.pros.0.text:
   text: "PacketStream अपनी खुद की Docker इमेज packetstream/psclient प्रकाशित करता है।"
   source: "b358af0b3419"
@@ -2215,6 +2680,18 @@ packetstream.referral.bonus.referrer:
 packetstream.short_description:
   text: "बैंडविड्थ शेयरिंग - सरल CID-आधारित सेटअप"
   source: "583d6cb0e210"
+packetstream.rating.cons.5.text:
+  text: "The Packeter policy lists device details, approximate location, connection status, traffic volume and diagnostics."
+  source: "e3b0c44298fc"
+packetstream.rating.cons.6.text:
+  text: "Three users report slow earnings. One says it took nearly a year to reach the payout minimum with the app running around the clock."
+  source: "e3b0c44298fc"
+packetstream.rating.pros.5.text:
+  text: "Our PayPal payout arrived about 15 hours after we requested it."
+  source: "e3b0c44298fc"
+packetstream.rating.pros.6.text:
+  text: "PacketStream answered our support ticket in about five hours."
+  source: "e3b0c44298fc"
 passiveapp.description:
   text: "PassiveApp एक DePIN प्लेटफ़ॉर्म है जो आपको इस्तेमाल न हुई बैंडविड्थ और कंप्यूटिंग संसाधन शेयर करके क्रिप्टो और PayPal इनाम कमाने देता है। व्यवहार में सिर्फ़ Windows: विक्रेता के अपने डाउनलोड पेज पर Android, iOS और Linux कम से कम फ़रवरी 2025 से बिना बदले \"coming soon\" लिखे हैं, और कोई macOS संस्करण नहीं है — जबकि उसी साइट की मार्केटिंग सामग्री ज़्यादा प्लेटफ़ॉर्म समर्थन का दावा करती है। कोई Docker इमेज नहीं।\n"
   source: "e0f069b6b6e0"
@@ -2239,6 +2716,24 @@ passiveapp.referral.bonus.referrer:
 passiveapp.short_description:
   text: "DePIN बैंडविड्थ/कंप्यूट - सिर्फ़ Windows, क्रिप्टो और PayPal भुगतान"
   source: "e23871afdcd9"
+passiveapp.rating.cons.1.text:
+  text: "The terms name PassiveApp.com as the contracting party and give no legal company name."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.2.text:
+  text: "Passive App can cancel accrued earnings if it suspends or closes an account over information it considers inaccurate, outdated or incomplete."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.3.text:
+  text: "Passive App lists price monitoring and market research as customer uses. It says it vets companies and gives no details about the checks."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.4.text:
+  text: "PassiveApp collects device details, approximate location, payout information and app analytics."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.5.text:
+  text: "Passive App and its payment processors may ask for personal information or documents before releasing a payout."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.6.text:
+  text: "The terms require a device you own and give no guidance on servers or containers."
+  source: "e3b0c44298fc"
 proxybase-xyz.cashout.notes:
   text: "<code>proxybase-cli seller payout create</code> से कमाई लॉक करें, जो Tempo Chain (Tempo MPP) पर USDC के रूप में मिलती है। भुगतान किसी भी ऐसे EVM पते पर होता है जिसकी कुंजी आपके पास हो (Tempo एक EVM चेन है), कुछ साइन नहीं करना पड़ता; USDC देखने के लिए वॉलेट में Tempo नेटवर्क जोड़ें। अगर वॉलेट फिर भी इसे न दिखाए, तो Tempo USDC टोकन हाथ से जोड़ना होगा: Proxybase का दिया कॉन्ट्रैक्ट पता डालकर उसे इम्पोर्ट करें, और बैलेंस पर भरोसा करने से पहले वह पता जाँच लें।"
   source: "c3daffcb3fa4"
@@ -2302,9 +2797,15 @@ proxybase-xyz.referral.bonus.referrer:
 proxybase-xyz.short_description:
   text: "proxybase.xyz - AI एजेंटों के लिए SOCKS5 मार्केटप्लेस, USDC भुगतान। एक वॉलेट बनाता है जिसकी कुंजी की इकलौती कॉपी उसके वॉल्यूम में रहती है"
   source: "818327893d5b"
+proxybase-xyz.rating.pros.2.text:
+  text: "The official CLI that sells bandwidth has publicly inspectable source code."
+  source: "e3b0c44298fc"
+proxybase-xyz.rating.pros.3.text:
+  text: "The seller CLI declares the MIT license."
+  source: "e3b0c44298fc"
 proxybase.cashout.notes:
-  text: "साइट $0.20 न्यूनतम बताती है, और अक्टूबर 2026 में $1 से कम का एक अनुरोध सफल रहा। हर अनुरोध पूरा बैलेंस निकालता है, Polygon पर USDC, POL या Litecoin के रूप में, उस पते पर जो आप टाइप करते हैं। नेटवर्क शुल्क ProxyBase देता है।"
-  source: "940e2e26e26b"
+  text: "The site lists a $0.20 minimum. A request always withdraws the full balance, as USDC on Polygon, POL or Litecoin, to an address you type in. ProxyBase covers the network fee."
+  source: "e3b0c44298fc"
 proxybase.description:
   text: "ProxyBase एक बैंडविड्थ शेयरिंग प्लेटफ़ॉर्म है जो उपयोगकर्ताओं को उनका इस्तेमाल न हुआ इंटरनेट कनेक्शन शेयर करने के लिए क्रिप्टोकरेंसी में भुगतान करता है। आप पीयर क्लाइंट को अपने डैशबोर्ड के Access Token से प्रमाणित करते हैं। आवासीय IP सबसे ज़्यादा कमाते हैं, लेकिन डेटासेंटर IP भी समर्थित हैं। आधिकारिक मल्टी-आर्क Docker इमेज (amd64/arm64/armv7)।\n"
   source: "7a558682be11"
@@ -2333,26 +2834,35 @@ proxybase.payout.notes:
   text: "कमाई उस ProxyBase खाते में जमा होती है जिसका Access Token है, और अनुरोध पर डैशबोर्ड से निकाली जाती है। पीयर क्लाइंट कोई वॉलेट नहीं रखता और कंटेनर कोई स्थिति नहीं रखता -- docker.volumes खाली है। इसे proxybase-xyz (ProxyBase Markets, वही संगठन) से न मिलाएँ, जो सच में एक लोकल वॉलेट बनाता है और उसे एक ज़रूरी वॉल्यूम घोषित करता है।"
   source: "3b630846bb51"
 proxybase.rating.cons.0.text:
-  text: "खुद ProxyBase ने अगस्त 2025 में लिखा कि यह नया है और अभी अधिकतम कमाई की जगह नहीं है।"
-  source: "9f5177f749d7"
-proxybase.rating.cons.1.text:
   text: "ProxyBase ने 2026 में पीयर क्लाइंट बदला और पुराना बैकएंड बंद कर दिया, इसलिए पुरानी इमेज वाले कंटेनर चलते रहे पर कमाई बंद हो गई।"
   source: "452b38e35357"
+proxybase.rating.cons.1.text:
+  text: "सिर्फ़ क्रिप्टो, Polygon पर USDC, POL या Litecoin के रूप में, कोई फ़िएट तरीका नहीं। न्यूनतम $0.20 है और नेटवर्क शुल्क ProxyBase देता है।"
+  source: "2f15ff41b14c"
 proxybase.rating.cons.2.text:
   text: "सिर्फ़ क्रिप्टो, Polygon पर USDC, POL या Litecoin के रूप में, कोई फ़िएट तरीका नहीं। न्यूनतम $0.20 है और नेटवर्क शुल्क ProxyBase देता है।"
   source: "2f15ff41b14c"
 proxybase.rating.pros.0.text:
-  text: "अक्टूबर 2026 में हमारी $1 से कम की निकासी सफल रही।"
-  source: "00e8781a2252"
-proxybase.rating.pros.1.text:
   text: "निकासी के लिए बस अनुरोध में टाइप किया गया एक पता चाहिए।"
   source: "985d03ae1755"
+proxybase.rating.pros.1.text:
+  text: "ProxyBase अपनी खुद की पीयर क्लाइंट इमेज प्रकाशित करता है और डेटासेंटर IP का समर्थन करता है।"
+  source: "cf916eded5f1"
 proxybase.rating.pros.2.text:
   text: "ProxyBase अपनी खुद की पीयर क्लाइंट इमेज प्रकाशित करता है और डेटासेंटर IP का समर्थन करता है।"
   source: "cf916eded5f1"
 proxybase.short_description:
   text: "proxybase.org - बैंडविड्थ शेयरिंग, क्रिप्टो भुगतान, Access Token प्रमाणीकरण। कोई वॉलेट नहीं बनाया जाता"
   source: "5224bb16fee4"
+proxybase.rating.cons.3.text:
+  text: "ProxyBase says it vets business buyers but gives no details on how it does so."
+  source: "e3b0c44298fc"
+proxybase.rating.cons.4.text:
+  text: "ProxyBase pays less for datacenter traffic. Local demand determines how much you can share."
+  source: "e3b0c44298fc"
+proxybase.rating.pros.3.text:
+  text: "The Peer privacy policy limits device metrics to app version, uptime and total bandwidth shared."
+  source: "e3b0c44298fc"
 proxylite.description:
   text: "ProxyLite सत्यापित संगठनों के साथ बैंडविड्थ शेयर करके आपके इंटरनेट ट्रैफ़िक से कमाई कराता है। आवासीय और VPS/डेटासेंटर दोनों कनेक्शन पर काम करता है। सरल सेटअप, जिसमें डैशबोर्ड से सिर्फ़ एक यूज़र ID चाहिए। जीवन भर 15% का अच्छा रेफ़रल कमीशन देता है।\n"
   source: "9d0fe8c60b32"
@@ -2386,6 +2896,21 @@ proxylite.referral.bonus.referrer:
 proxylite.short_description:
   text: "बैंडविड्थ शेयरिंग - जीवन भर 15% रेफ़रल, VPS पर काम करता है"
   source: "25e7184f582e"
+proxylite.rating.cons.1.text:
+  text: "ProxyLite’s app agreement allows it to block accounts without explanation and keep dashboard funds if it ends the agreement over a violation."
+  source: "e3b0c44298fc"
+proxylite.rating.cons.2.text:
+  text: "ProxyLite says companies use the network for surveys. It does not say how it checks those companies."
+  source: "e3b0c44298fc"
+proxylite.rating.cons.3.text:
+  text: "ProxyLite’s mobile app policy allows it to collect traffic logs, device identifiers and account details such as date of birth."
+  source: "e3b0c44298fc"
+proxylite.rating.pros.2.text:
+  text: "ProxyLite names registered sole proprietor Ilya Petrov as its operator. The terms date to 2022."
+  source: "e3b0c44298fc"
+proxylite.rating.pros.3.text:
+  text: "ProxyLite’s website dates the service to 2021."
+  source: "e3b0c44298fc"
 proxyrack.cashout.notes:
   text: "डैशबोर्ड पर भुगतान का अनुरोध करें। ProxyRack 72 घंटों के भीतर इसकी समीक्षा करता है, फिर Tremendous आपको एक इनाम ईमेल करता है जिसे PayPal, गिफ़्ट कार्ड या वायर ट्रांसफ़र के रूप में रिडीम किया जा सकता है। कोई क्रिप्टो विकल्प नहीं है।"
   source: "6201d57f50be"
@@ -2443,6 +2968,30 @@ proxyrack.requirements.note:
 proxyrack.short_description:
   text: "बैंडविड्थ शेयरिंग - हर डिवाइस का UUID, VPS पर काम करता है"
   source: "7c899dc1ba2d"
+proxyrack.rating.cons.1.text:
+  text: "ProxyRack का सहायता केंद्र कहता है कि किसी डिवाइस को हटाने से उस डिवाइस की कमाई आपके खाते से हट जाती है, और वह तभी वापस आती है जब वही डिवाइस फिर से जोड़ा जाए।"
+  source: "72de83fdde0e"
+proxyrack.rating.cons.2.text:
+  text: "ProxyRack can suspend or end a Peer Program account and keep accrued earnings for device-limit or account-rule violations."
+  source: "e3b0c44298fc"
+proxyrack.rating.cons.3.text:
+  text: "ProxyRack pays through Tremendous."
+  source: "e3b0c44298fc"
+proxyrack.rating.cons.4.text:
+  text: "Tremendous requires PayPal account verification for PayPal payouts in India."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.1.text:
+  text: "ProxyRack markets residential connections for web scraping, search analysis and ad verification."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.2.text:
+  text: "ProxyRack says it verifies customer identities and monitors for misuse. It forbids trying stolen login details."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.3.text:
+  text: "ProxyRack’s terms name Secure Privacy Group Limited as the company behind the service."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.4.text:
+  text: "ProxyRack says it has run proxy networks since 2014."
+  source: "e3b0c44298fc"
 repocket.cashout.notes:
   text: "Repocket हर खाते के लिए न्यूनतम राशि तय करता है: अक्टूबर 2026 में पहले भुगतान से पहले $4 और उसके बाद $2, जो पहले विज्ञापित $20 से काफ़ी कम है। तरीके: Tremendous (आपके ईमेल पर) या Polygon पर USDT। हर अनुरोध की पुष्टि 2 घंटे के भीतर ईमेल किए गए लिंक से होती है, और एक समय में सिर्फ़ एक अनुरोध लंबित रह सकता है। अक्टूबर 2026 में Repocket ने एक Tremendous अनुरोध \"Please, message support\" कहकर अस्वीकार कर दिया, जबकि Polygon पर USDT सफल रहा।"
   source: "4257bc89db22"
@@ -2519,8 +3068,8 @@ repocket.rating.cons.5.text:
   text: "शर्तें कहती हैं कि Repocket और उसके साझेदार नेटवर्क क्षमता का इस्तेमाल करते हैं, पर यह नहीं बतातीं कि साझेदार कौन हैं या उनकी जाँच कैसे होती है।"
   source: "914de00dcae8"
 repocket.rating.cons.6.text:
-  text: "Trustpilot बताता है कि Repocket ने नकारात्मक समीक्षाओं का जवाब नहीं दिया है, और समीक्षक कहते हैं कि संदेशों को अनदेखा किया जाता है।"
-  source: "d0919ce86cd1"
+  text: "मौजूदा शर्तों में सिंगापुर की Repocket Pte. Ltd. का नाम है; पुरानी शर्तों में किसी कंपनी का नाम नहीं था।"
+  source: "c5446659b3fd"
 repocket.rating.cons.7.text:
   text: "मौजूदा शर्तों में सिंगापुर की Repocket Pte. Ltd. का नाम है; पुरानी शर्तों में किसी कंपनी का नाम नहीं था।"
   source: "c5446659b3fd"
@@ -2542,6 +3091,12 @@ repocket.requirements.note:
 repocket.short_description:
   text: "बैंडविड्थ शेयरिंग - अधिकतम 5 डिवाइस, API कुंजी प्रमाणीकरण"
   source: "5851a7eb5769"
+repocket.rating.cons.8.text:
+  text: "Users report waiting weeks for a reply about a withdrawal or getting no reply to their messages."
+  source: "e3b0c44298fc"
+repocket.rating.pros.2.text:
+  text: "Our USDT payout arrived on Polygon about 12 days after we requested it."
+  source: "e3b0c44298fc"
 salad.cashout.notes:
   text: "Salad स्टोरफ़्रंट से PayPal या गिफ़्ट कार्ड।"
   source: "5128232e4f57"
@@ -2578,6 +3133,30 @@ salad.rating.pros.0.text:
 salad.short_description:
   text: "AI के लिए GPU शेयरिंग - सिर्फ़ Windows, गिफ़्ट कार्ड या नकद भुगतान"
   source: "4665796e0965"
+salad.rating.cons.1.text:
+  text: "Unredeemed Salad rewards expire after 12 months without signing in or running the app."
+  source: "e3b0c44298fc"
+salad.rating.cons.2.text:
+  text: "Salad blocks redemptions when an account is suspended or terminated."
+  source: "e3b0c44298fc"
+salad.rating.cons.3.text:
+  text: "Salad relays video for streaming platforms. Its bandwidth guide does not explain how it screens those buyers."
+  source: "e3b0c44298fc"
+salad.rating.cons.4.text:
+  text: "Salad collects a persistent device identifier, hardware details, workloads, and performance data."
+  source: "e3b0c44298fc"
+salad.rating.cons.5.text:
+  text: "Salad can require a mobile number or text verification before redemption."
+  source: "e3b0c44298fc"
+salad.rating.cons.6.text:
+  text: "Salad says GPU earnings depend on job demand and bandwidth earnings vary with region."
+  source: "e3b0c44298fc"
+salad.rating.cons.7.text:
+  text: "Salad says low-end graphics cards can earn very little."
+  source: "e3b0c44298fc"
+salad.rating.pros.1.text:
+  text: "Salad Technologies has operated since 2018 and launched its managed compute service in 2022."
+  source: "e3b0c44298fc"
 sentinel-dvpn.description:
   text: "Sentinel विकेंद्रीकृत VPN के लिए एक Layer 1 Cosmos ब्लॉकचेन है। नोड ऑपरेटर लचीली कीमत (प्रति-GB या प्रति घंटा) पर VPN उपयोगकर्ताओं को बैंडविड्थ बेचते हैं। आधिकारिक Docker डिप्लॉयमेंट गाइड उपलब्ध है। सक्रिय समुदाय वाला लंबे समय से चल रहा प्रोजेक्ट।\n"
   source: "579e4912549d"
@@ -2608,6 +3187,15 @@ sentinel-dvpn.requirements.min_bandwidth:
 sentinel-dvpn.short_description:
   text: "Cosmos पर विकेंद्रीकृत VPN - नोड ऑपरेटर बैंडविड्थ बेचते हैं"
   source: "d67d845ed44c"
+sentinel-dvpn.rating.cons.3.text:
+  text: "Sentinel directs node operators to community groups on Telegram and Discord for help."
+  source: "e3b0c44298fc"
+sentinel-dvpn.rating.pros.1.text:
+  text: "Sentinel publishes an official Docker image for its dVPN node."
+  source: "e3b0c44298fc"
+sentinel-dvpn.rating.pros.2.text:
+  text: "Sentinel’s documented node setup uses a locally generated or imported key for on-chain payments."
+  source: "e3b0c44298fc"
 sia-hostd.cashout.notes:
   text: "कमाई होस्ट के अपने Siacoin वॉलेट (सीड से नियंत्रित) में जमा होती है। किसी एक्सचेंज पर SC बदलें और वहीं से बैंक/कार्ड में निकालें; प्रदाता की तरफ़ से कोई भुगतान अनुरोध नहीं होता।\n"
   source: "d7cd78aecc51"
@@ -2731,6 +3319,24 @@ spide.requirements.note:
 spide.short_description:
   text: "बैंडविड्थ शेयरिंग - मशीन ID आधारित"
   source: "d991c5cf3130"
+spide.rating.cons.1.text:
+  text: "Spide’s terms identify the operator only as Spide.network."
+  source: "e3b0c44298fc"
+spide.rating.cons.2.text:
+  text: "Spide’s terms prohibit using its app on servers or with VPNs or proxies."
+  source: "e3b0c44298fc"
+spide.rating.cons.3.text:
+  text: "Spide can close an account and cancel accrued earnings if it believes the account details are inaccurate or incomplete."
+  source: "e3b0c44298fc"
+spide.rating.cons.4.text:
+  text: "Spide names uses such as market research and brand protection. Its terms do not explain how it vets those buyers."
+  source: "e3b0c44298fc"
+spide.rating.cons.5.text:
+  text: "Spide collects your device model, approximate location, charging state, and app usage analytics."
+  source: "e3b0c44298fc"
+spide.rating.cons.6.text:
+  text: "Spide and its payment processors can ask for more personal information when you cash out."
+  source: "e3b0c44298fc"
 srbminer-multi.cashout.notes:
   text: "आपका बैलेंस आपकी सीमा तक पहुँचने पर पूल आपके पते पर भुगतान करता है। भुगतान होने तक बैलेंस पूल के पास रहता है।"
   source: "8e034725e268"
@@ -2792,11 +3398,11 @@ srbminer-multi.rating.cons.0.text:
   text: "माइनर Pearl पर हैशिंग समय का 2% और Zano और Ravencoin पर 0.85% रखता है।"
   source: "2472255145fc"
 srbminer-multi.rating.cons.1.text:
-  text: "कुछ होस्टिंग प्रदाता क्रिप्टोकरेंसी माइनिंग मना करते हैं।"
-  source: "75c328007375"
-srbminer-multi.rating.cons.2.text:
   text: "माइनर क्लोज़्ड सोर्स है, इसलिए इसके डेवलपर के अलावा कोई ऑडिट नहीं कर सकता कि यह क्या चलाता है।"
   source: "b2aef0ab418e"
+srbminer-multi.rating.cons.2.text:
+  text: "GPU की बिजली की लागत कमाए गए कॉइन से ज़्यादा हो सकती है, और Pearl की कीमत तेज़ी से बदलती है।"
+  source: "5a93bbb42b19"
 srbminer-multi.rating.cons.3.text:
   text: "GPU की बिजली की लागत कमाए गए कॉइन से ज़्यादा हो सकती है, और Pearl की कीमत तेज़ी से बदलती है।"
   source: "5a93bbb42b19"
@@ -2815,6 +3421,9 @@ srbminer-multi.requirements.note:
 srbminer-multi.short_description:
   text: "NVIDIA GPU पर Pearl और दूसरे GPU कॉइन माइन करें"
   source: "21ebe0c11493"
+srbminer-multi.rating.cons.4.text:
+  text: "The licence does not address containers. It limits mining to systems you are authorized to use."
+  source: "e3b0c44298fc"
 storj.cashout.notes:
   text: "Ethereum mainnet पर USDC में हर महीने भुगतान, जब वॉलेट बैलेंस मौजूदा ट्रांज़ैक्शन शुल्क का कम से कम चार गुना हो; छोटे बैलेंस अगले महीने में जुड़ जाते हैं। सितंबर 2026 के भुगतान तक STORJ टोकन में। डैशबोर्ड पोर्ट 14002 पर।"
   source: "6208f04947d2"
@@ -2903,11 +3512,11 @@ storj.rating.cons.0.text:
   text: "CoinDesk ने 27 जुलाई 2026 को बताया कि Storj Labs ने Chapter 11 दिवालियापन सुरक्षा के लिए आवेदन किया है।"
   source: "64be355f8a0c"
 storj.rating.cons.1.text:
-  text: "आवेदन से पहले के नोड ऑपरेटरों के भुगतान दिवालियापन दावों की प्रक्रिया में चले गए।"
-  source: "57fc1c448578"
-storj.rating.cons.2.text:
   text: "नए नोड की कमाई का पहले नौ महीनों में 75%, फिर 50%, फिर 25% रोका जाता है; आधा 16वें महीने में लौटता है और बाकी सिर्फ़ ग्रेसफ़ुल एग्ज़िट पर।"
   source: "73c15c028e81"
+storj.rating.cons.2.text:
+  text: "ग्राहक एन्क्रिप्ट की गई फ़ाइलों के टुकड़े रखते हैं और कोई आपके IP से ट्रैफ़िक नहीं भेजता, लेकिन हमें यह नहीं मिला कि Storj कहाँ बताता है कि ग्राहक कौन हैं या उनकी जाँच कैसे होती है।"
+  source: "7dec7f83c580"
 storj.rating.cons.3.text:
   text: "ग्राहक एन्क्रिप्ट की गई फ़ाइलों के टुकड़े रखते हैं और कोई आपके IP से ट्रैफ़िक नहीं भेजता, लेकिन हमें यह नहीं मिला कि Storj कहाँ बताता है कि ग्राहक कौन हैं या उनकी जाँच कैसे होती है।"
   source: "7dec7f83c580"
@@ -2920,9 +3529,6 @@ storj.rating.pros.1.text:
 storj.rating.pros.2.text:
   text: "कोई खाता नहीं: एक वॉलेट पता और ऑपरेटर सूचनाओं के लिए एक ईमेल।"
   source: "223370a666dc"
-storj.rating.pros.3.text:
-  text: "आवेदन के बाद भी सक्रिय नोड को भुगतान मिलता रहा।"
-  source: "4fe86a05f5b4"
 storj.requirements.min_bandwidth:
   text: "5 Mbps अपलोड"
   source: "0ad43a8f48e5"
@@ -2935,6 +3541,15 @@ storj.requirements.note:
 storj.short_description:
   text: "विकेंद्रीकृत स्टोरेज नोड - $1.35/TB स्टोरेज + $1/TB egress"
   source: "c68d5964b002"
+storj.rating.cons.4.text:
+  text: "Some node operators must submit a W-8 tax form before receiving payouts."
+  source: "e3b0c44298fc"
+storj.rating.cons.5.text:
+  text: "Storj said in November that July operator payments were still held pending a bankruptcy court decision."
+  source: "e3b0c44298fc"
+storj.rating.cons.6.text:
+  text: "Storj's operator terms allow only one node per public internet address."
+  source: "e3b0c44298fc"
 supportxmr.cashout.notes:
   text: "बैलेंस आपकी सीमा (डिफ़ॉल्ट रूप से 0.1 XMR) तक पहुँचते ही SupportXMR आपके पते पर भुगतान करता है। इसकी साइट पर आप 0.01 XMR से तुरंत भुगतान का अनुरोध भी कर सकते हैं, 0.001 XMR शुल्क पर।"
   source: "f3c8eaa23884"
@@ -2980,6 +3595,12 @@ supportxmr.requirements.note:
 supportxmr.short_description:
   text: "Monero माइनिंग पूल, आपके भुगतान पते से ट्रैक किया जाता है"
   source: "9addded0c933"
+supportxmr.rating.cons.2.text:
+  text: "We could not find SupportXMR terms that address servers or containers."
+  source: "e3b0c44298fc"
+supportxmr.rating.pros.0.text:
+  text: "SupportXMR’s setup asks for a Monero payout address as the mining username."
+  source: "e3b0c44298fc"
 swarm-bee.cashout.notes:
   text: "रिवॉर्ड Gnosis Chain पर xBZZ में आपके नोड के पते और चेकबुक में जमा होते हैं। SSH टनल पर लोकल Bee HTTP API से निकालें और Gnosis-संगत प्लेटफ़ॉर्म पर स्वैप करें या बेचें।"
   source: "2a62326d31c7"
@@ -3077,8 +3698,8 @@ swarm-bee.rating.cons.1.text:
   text: "लॉक होने के बाद 10 xBZZ स्टेक निकाला नहीं जा सकता, और प्रोटोकॉल उल्लंघन रिवॉर्ड फ़्रीज़ या कम कर सकते हैं।"
   source: "7dde48c65b88"
 swarm-bee.rating.cons.2.text:
-  text: "जुलाई 2026 में स्टेक वाले सक्रिय नोड ने औसतन हर महीने 11.14 xBZZ कमाए, जो देखी गई कीमतों पर $1/माह से कम है।"
-  source: "eac6428c7f6b"
+  text: "Swarm पर कोई भी बिना अनुमति अपलोड कर सकता है; नोड अपलोड करने वालों की जाँच किए बिना एन्क्रिप्टेड चंक स्टोर करते हैं।"
+  source: "230a0412e3df"
 swarm-bee.rating.cons.3.text:
   text: "Swarm पर कोई भी बिना अनुमति अपलोड कर सकता है; नोड अपलोड करने वालों की जाँच किए बिना एन्क्रिप्टेड चंक स्टोर करते हैं।"
   source: "230a0412e3df"
@@ -3103,6 +3724,9 @@ swarm-bee.requirements.note:
 swarm-bee.short_description:
   text: "Ethereum Swarm Bee स्टोरेज नोड: आधिकारिक Docker इमेज, Gnosis Chain पर xBZZ कमाएँ"
   source: "c9850d1746b0"
+swarm-bee.rating.cons.4.text:
+  text: "Fewer than half of active staking nodes won a reward in November 2026, according to Swarm's report."
+  source: "e3b0c44298fc"
 teneo.cashout.notes:
   text: "Beacon Drop इनाम USDC में उस वॉलेट में दिए जाते हैं जिसे आप Expedition Hub में बाइंड करते हैं। Hub दिखाता है कि वॉलेट बाइंड करने के लिए आपके पास कितने दिन हैं; अगर समय पर कोई वॉलेट बाइंड न हो, तो इनाम ज़ब्त हो जाता है।"
   source: "4edbb3f949fe"
@@ -3128,8 +3752,8 @@ teneo.rating.cons.2.text:
   text: "2026 की दूसरी तिमाही का पहले का लक्ष्य बीत जाने के बाद, नवंबर 2026 तक $TENEO की लॉन्च तारीख, आवंटन या क्लेम प्रक्रिया की पुष्टि नहीं हुई थी।"
   source: "77717754fe10"
 teneo.rating.cons.3.text:
-  text: "CashPilot Teneo नहीं चलाता: आप प्रदाता का अपना Beacon ऐप इंस्टॉल करते हैं, इसलिए CashPilot इसे आपके लिए डिप्लॉय या अपडेट नहीं कर सकता। कंटेनरों के लिए इसकी शर्तें जाँची नहीं गईं।"
-  source: "e13c3bdfca7b"
+  text: "Teneo कहता है कि ट्रैफ़िक जाँचे गए व्यावसायिक ग्राहकों से आता है और वह निजी पते और दुरुपयोग वाले पोर्ट ब्लॉक करता है, पर यह नहीं बताता कि वह उन ग्राहकों की जाँच कैसे करता है।"
+  source: "b3d1634ab7a1"
 teneo.rating.cons.4.text:
   text: "Teneo कहता है कि ट्रैफ़िक जाँचे गए व्यावसायिक ग्राहकों से आता है और वह निजी पते और दुरुपयोग वाले पोर्ट ब्लॉक करता है, पर यह नहीं बताता कि वह उन ग्राहकों की जाँच कैसे करता है।"
   source: "b3d1634ab7a1"
@@ -3145,6 +3769,18 @@ teneo.requirements.note:
 teneo.short_description:
   text: "DePIN बैंडविड्थ ऐप (Beacon) - सीज़नल USDC ड्रॉ के लिए Fragments, रेफ़रल लिंक से +100 Fragments"
   source: "611b2fe95a62"
+teneo.rating.cons.5.text:
+  text: "The ELOOP Foundation operates Teneo Beacon."
+  source: "e3b0c44298fc"
+teneo.rating.cons.6.text:
+  text: "Teneo introduced Beacon in June 2026 as the successor to its original browser-extension Community Node."
+  source: "e3b0c44298fc"
+teneo.rating.cons.7.text:
+  text: "The Beacon help page sends operators to Discord and the FAQ."
+  source: "e3b0c44298fc"
+teneo.rating.cons.8.text:
+  text: "Only one Beacon earns per internet connection. Teneo limits which datacenter hosting providers can earn and pays those at half the Fragment rate."
+  source: "e3b0c44298fc"
 theta-edge.description:
   text: "Theta Network एक स्थापित विकेंद्रीकृत वीडियो डिलीवरी और AI कंप्यूट नेटवर्क है (2018 से)। उपयोगकर्ता Edge Nodes चलाते हैं जो बैंडविड्थ, स्टोरेज और कंप्यूट शक्ति शेयर करते हैं। बड़ी कंटेंट साझेदारियाँ। TFUEL टोकन कमाता है।\n"
   source: "6d74a9520fd5"
@@ -3163,6 +3799,24 @@ theta-edge.rating.cons.0.text:
 theta-edge.short_description:
   text: "विकेंद्रीकृत CDN + AI कंप्यूट - TFUEL इनाम, स्थापित प्रोजेक्ट"
   source: "aa7432c1c003"
+theta-edge.rating.cons.1.text:
+  text: "Theta describes video relaying, transcoding and rendering jobs. The Edge Node release gives no details about screening the buyers of that work."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.0.text:
+  text: "Theta Labs publishes an official Docker image for running Edge Node on Linux."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.1.text:
+  text: "Theta’s setup and wallet documentation show how node operators send TFUEL to another wallet."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.2.text:
+  text: "Theta Labs published Edge Node v3.0.6 in 2021."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.3.text:
+  text: "Theta Labs, Inc. is the named company behind Theta’s edge computing technology."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.4.text:
+  text: "Theta Labs moved the same Edge Node client out of beta in 2026."
+  source: "e3b0c44298fc"
 titan.description:
   text: "Titan Network एक DePIN प्लेटफ़ॉर्म है जो TNT टोकन इनाम के बदले आपका IP पता, स्टोरेज और बैंडविड्थ शेयर करता है। Windows, Mac और Android पर उपलब्ध। नोड एक विकेंद्रीकृत CDN और स्टोरेज लेयर में योगदान देते हैं। शेयर किए गए संसाधनों और भौगोलिक लोकेशन के अनुसार आम कमाई $5-30/माह होती है।\n"
   source: "0025b1c985a4"
@@ -3187,6 +3841,27 @@ titan.requirements.min_storage:
 titan.short_description:
   text: "DePIN, IP, स्टोरेज, बैंडविड्थ शेयरिंग - $5-30/माह"
   source: "799e68401067"
+titan.rating.cons.2.text:
+  text: "Titan documents withdrawals in TNT to compatible crypto wallets."
+  source: "e3b0c44298fc"
+titan.rating.cons.3.text:
+  text: "Titan can close accounts and keep accrued unpaid or locked rewards."
+  source: "e3b0c44298fc"
+titan.rating.cons.4.text:
+  text: "Titan lists enterprise uses such as content delivery and web data collection. Its terms leave general buyer checks unexplained."
+  source: "e3b0c44298fc"
+titan.rating.cons.5.text:
+  text: "Titan’s app privacy notice covers device details, location, diagnostics and network activity."
+  source: "e3b0c44298fc"
+titan.rating.pros.0.text:
+  text: "Titan’s terms list servers among the devices on which its software can run."
+  source: "e3b0c44298fc"
+titan.rating.pros.1.text:
+  text: "Titan traces the project to 2021, when it began building a Filecoin retrieval and delivery layer."
+  source: "e3b0c44298fc"
+titan.rating.pros.2.text:
+  text: "Titan’s terms identify Titan Network as a company incorporated in the Cayman Islands."
+  source: "e3b0c44298fc"
 traffmonetizer.cashout.notes:
   text: "न्यूनतम $10। PayPal अब उपलब्ध नहीं है। पहले प्रोफ़ाइल में एक भुगतान तरीका सहेजें: Solana या TON पर USDT (सबसे कम शुल्क), Arbitrum (कम शुल्क) या Tron TRC20 (ज़्यादा नेटवर्क शुल्क), या $1,000 से बैंक ट्रांसफ़र। आपका सहेजा पहला पता तुरंत लागू होता है; बाद में इसे बदलने के लिए ईमेल पुष्टि ज़रूरी है। पहली निकासी से पहले डैशबोर्ड किसी मैसेंजर संपर्क (WhatsApp, Telegram या Skype) की माँग कर सकता है। अनुरोध पूरे डॉलर में भुगतान करता है और सेंट बैलेंस में रह जाते हैं।"
   source: "0bf13220a706"
@@ -3242,8 +3917,8 @@ traffmonetizer.rating.cons.2.text:
   text: "सिर्फ़ क्रिप्टो या $1,000 से बैंक वायर; PayPal बंद हो गया, और अनुरोध सिर्फ़ पूरे डॉलर में भुगतान करता है।"
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Traffmonetizer की शर्तें सिर्फ़ आवासीय IP की अनुमति देती हैं और सर्वर, VPN और प्रॉक्सी मना करती हैं, इसलिए होस्टिंग कनेक्शन पर कोई मशीन उनका उल्लंघन करती है।"
-  source: "d858b41e4c11"
+  text: "2023 से 2025 तक के चार Trustpilot समीक्षक बहुत धीमी कमाई बताते हैं, जैसे चार डिवाइस पर एक सेंट प्रति दिन, या $10 तक पहुँचने में लगभग दो साल।"
+  source: "16701da2a495"
 traffmonetizer.rating.cons.4.text:
   text: "2023 से 2025 तक के चार Trustpilot समीक्षक बहुत धीमी कमाई बताते हैं, जैसे चार डिवाइस पर एक सेंट प्रति दिन, या $10 तक पहुँचने में लगभग दो साल।"
   source: "16701da2a495"
@@ -3262,6 +3937,18 @@ traffmonetizer.requirements.note:
 traffmonetizer.short_description:
   text: "बैंडविड्थ शेयरिंग - सिर्फ़ आवासीय IP, टोकन-आधारित प्रमाणीकरण"
   source: "5c10c688195c"
+traffmonetizer.rating.cons.5.text:
+  text: "The privacy policy lists device model, charging state, location and app analytics."
+  source: "e3b0c44298fc"
+traffmonetizer.rating.cons.6.text:
+  text: "Traffmonetizer की शर्तें सिर्फ़ आवासीय IP की अनुमति देती हैं और सर्वर, VPN और प्रॉक्सी मना करती हैं, इसलिए होस्टिंग कनेक्शन पर कोई मशीन उनका उल्लंघन करती है।"
+  source: "d858b41e4c11"
+traffmonetizer.rating.pros.2.text:
+  text: "Our USDT payout arrived on Arbitrum about two and a half days after we requested it."
+  source: "e3b0c44298fc"
+traffmonetizer.rating.pros.3.text:
+  text: "TraffMonetizer says it verifies marketing and advertising customers before granting access. Its compliance team approves destinations before routing traffic."
+  source: "e3b0c44298fc"
 unmineable.cashout.notes:
   text: "आपका बैलेंस कॉइन की भुगतान सीमा तक पहुँचते ही unMineable आपके पते पर भुगतान करता है। सीमाएँ कॉइन और नेटवर्क के अनुसार अलग हैं; CashPilot वही सीमा पढ़ता है जो unMineable आपके पते के लिए बताता है।"
   source: "119caa81a181"
@@ -3352,6 +4039,15 @@ unmineable.requirements.hosting_note:
 unmineable.short_description:
   text: "अपने CPU से माइन करें और अपनी पसंद के कॉइन में भुगतान पाएँ"
   source: "03bd0d4f2004"
+unmineable.rating.cons.4.text:
+  text: "The privacy policy describes activity logs, analytics, and worker and reward records."
+  source: "e3b0c44298fc"
+unmineable.rating.cons.5.text:
+  text: "An ordinary mining setup uses a payout address. The terms allow extra identity verification before payout."
+  source: "e3b0c44298fc"
+unmineable.rating.cons.6.text:
+  text: "unMineable’s terms leave container use unspecified."
+  source: "e3b0c44298fc"
 uprock.cashout.notes:
   text: "UPT टोकन, 250 UPT से Solana वॉलेट में निकाले जाते हैं, टू-फ़ैक्टर प्रमाणीकरण चालू होने पर। निकासी शुल्क लगता है।"
   source: "9a70ab978908"
@@ -3374,14 +4070,26 @@ uprock.rating.cons.0.text:
   text: "UpRock का सहायता केंद्र कहता है कि निकासी UPT टोकन में Solana वॉलेट में होती है, न्यूनतम 250 UPT।"
   source: "0e76003a78e8"
 uprock.rating.cons.1.text:
-  text: "इनाम UPT टोकन हैं; समीक्षक और एक तीसरे पक्ष की समीक्षा कहते हैं कि उनका मूल्य बहुत कम है।"
-  source: "15e178a37580"
+  text: "UpRock का सहायता केंद्र कहता है कि निकासी UPT टोकन में Solana वॉलेट में होती है, न्यूनतम 250 UPT।"
+  source: "0e76003a78e8"
 uprock.rating.cons.2.text:
   text: "CashPilot UpRock नहीं चलाता: आप प्रदाता का अपना ऐप या एक्सटेंशन इस्तेमाल करते हैं, इसलिए CashPilot इसे आपके लिए डिप्लॉय या अपडेट नहीं कर सकता। कंटेनरों के लिए इसकी शर्तें जाँची नहीं गईं।"
   source: "51f68f082425"
 uprock.short_description:
   text: "DePIN इंटरनेट शेयरिंग - क्रिप्टो भुगतान, मुख्य रूप से ब्राउज़र एक्सटेंशन"
   source: "8a2d46191a56"
+uprock.rating.cons.3.text:
+  text: "UpRock says the app’s base rate can be low and varies with the device’s location and connection."
+  source: "e3b0c44298fc"
+uprock.rating.pros.0.text:
+  text: "UpRock identifies business customers that use spare bandwidth for monitoring and web data collection."
+  source: "e3b0c44298fc"
+uprock.rating.pros.1.text:
+  text: "UpRock says it can verify customers and ask them to prove their right to scrape data."
+  source: "e3b0c44298fc"
+uprock.rating.pros.2.text:
+  text: "UpRock’s acceptable use policy bars abusive traffic and lists uses it can investigate."
+  source: "e3b0c44298fc"
 urnetwork.description:
   text: "URnetwork एक विकेंद्रीकृत VPN और बैंडविड्थ शेयरिंग नेटवर्क है। आप कम्युनिटी प्रदाता के रूप में बैंडविड्थ देकर कमाते हैं। प्रदाता बाइनरी आपके खाते के ईमेल और पासवर्ड से खुद प्रमाणीकरण करती है (इसका auth-provide सबकमांड) और मिलने वाला सेशन JWT डेटा वॉल्यूम में सहेजती है। BringYour, Inc. की आधिकारिक Docker इमेज।\n"
   source: "b2d9fdade2ff"
@@ -3407,8 +4115,8 @@ urnetwork.payout.notes:
   text: "ur.io/app/account/earnings पर एक Bittensor coldkey सेट करें (Talisman, TAO.com या किसी WalletConnect वॉलेट से साइन करके), फिर हर अंतिम रूप लिए एपॉक को क्लेम करें। क्लेम का गैस शुल्क एक EVM गैस कुंजी से TAO में दिया जाता है। बिना क्लेम किए एपॉक समाप्त हो जाते हैं, और 30 दिनों के भीतर कोई वॉलेट लिंक न होने पर पुराने USDC भुगतान रद्द कर दिए गए थे।"
   source: "3b2d56971147"
 urnetwork.rating.cons.0.text:
-  text: "बिना क्लेम किए एपॉक समाप्त हो जाते हैं, और जिन नेटवर्क में 30 दिनों के भीतर कोई वॉलेट लिंक नहीं हुआ, उनके पुराने USDC भुगतान रद्द कर दिए गए।"
-  source: "8df4496c47ef"
+  text: "URnetwork पहले BringYour था; इसके संग्रहित व्हाइटपेपर में पुराना नाम है।"
+  source: "117e18fed61e"
 urnetwork.rating.cons.1.text:
   text: "अक्टूबर 2026 से इनाम SN25α में दिए जाते हैं, जो एक Bittensor subnet टोकन है, और हर क्लेम पर TAO में गैस खर्च होती है।"
   source: "f335a63825dc"
@@ -3433,6 +4141,12 @@ urnetwork.referral.bonus.referrer:
 urnetwork.short_description:
   text: "विकेंद्रीकृत VPN/बैंडविड्थ - ईमेल+पासवर्ड प्रमाणीकरण, वॉल्यूम में JWT सेशन"
   source: "ee8666358a75"
+urnetwork.rating.pros.3.text:
+  text: "Settlement v2 credits do not expire. URnetwork pays the network fee when it claims on your behalf."
+  source: "e3b0c44298fc"
+urnetwork.rating.pros.4.text:
+  text: "URnetwork pays the network fee when it claims settlement v2 rewards on your behalf."
+  source: "e3b0c44298fc"
 vast-ai.cashout.notes:
   text: "कमाई Vast.ai बैलेंस में जमा होती है। Wise, PayPal या Stripe से निकालें।"
   source: "4fd2a1b89e19"
@@ -3478,6 +4192,24 @@ vast-ai.requirements.min_storage:
 vast-ai.short_description:
   text: "GPU मार्केटप्लेस - अपनी कीमत खुद तय करें, RTX 3090 ~$0.20-0.40/घंटा"
   source: "74bf0bdf465f"
+vast-ai.rating.cons.2.text:
+  text: "Vast.ai’s marketplace privacy policy lists broad contact, demographic, and payment data collection."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.3.text:
+  text: "Vast.ai’s publicly filed hosting agreement does not give hosts access to the host software source code."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.4.text:
+  text: "Vast.ai requires a verified account with a payout provider that can receive business payments."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.5.text:
+  text: "Vast.ai sends hosts to other operators on Discord for machine setup and troubleshooting."
+  source: "e3b0c44298fc"
+vast-ai.rating.pros.2.text:
+  text: "Vast.ai documents hosting from a Linux server."
+  source: "e3b0c44298fc"
+vast-ai.rating.pros.3.text:
+  text: "Vast.ai incorporated in 2016 and launched the marketplace in 2018."
+  source: "e3b0c44298fc"
 wipter.cashout.notes:
   text: "Wipter का कोई वेब डैशबोर्ड नहीं है। Wipter का डेस्कटॉप या फ़ोन ऐप खोलें, साइन इन करें, और बैलेंस $20 तक पहुँचने पर वहीं भुगतान का अनुरोध करें। Wipter सिर्फ़ BNB Smart Chain (BEP20) पर USDT में भुगतान करता है, उस वॉलेट में जो आप ऐप के Payments सेक्शन में सेट करते हैं; कोई PayPal विकल्प नहीं है।"
   source: "80cc5b3e017b"
@@ -3505,6 +4237,30 @@ wipter.referral.bonus.referrer:
 wipter.short_description:
   text: "बैंडविड्थ शेयरिंग - $1/GB तक का दावा, न्यूनतम भुगतान $20"
   source: "01d7d7fa2c7d"
+wipter.rating.cons.1.text:
+  text: "Wipter forfeits unrequested earnings and earnings below the minimum when an account closes."
+  source: "e3b0c44298fc"
+wipter.rating.cons.2.text:
+  text: "Wipter can terminate an account for suspected violations and keep its unpaid earnings."
+  source: "e3b0c44298fc"
+wipter.rating.cons.3.text:
+  text: "Wipter lists uses such as website testing and gives no details on how it checks traffic buyers."
+  source: "e3b0c44298fc"
+wipter.rating.cons.4.text:
+  text: "Wipter’s app terms let it audit internet traffic. Its privacy policy lists location, device details and activity for its website."
+  source: "e3b0c44298fc"
+wipter.rating.cons.5.text:
+  text: "Wipter says earnings depend on traffic, connection quality and location. Rates vary and earnings are not guaranteed."
+  source: "e3b0c44298fc"
+wipter.rating.cons.6.text:
+  text: "Wipter’s desktop sharing service was described as new in 2024."
+  source: "e3b0c44298fc"
+wipter.rating.cons.7.text:
+  text: "The terms name ByteCrafted LLC as Wipter’s operator."
+  source: "e3b0c44298fc"
+wipter.rating.cons.8.text:
+  text: "Wipter’s terms leave container use unaddressed."
+  source: "e3b0c44298fc"
 xmrig.cashout.notes:
   text: "आपका बैलेंस आपकी सीमा तक पहुँचने पर पूल आपके Monero पते पर भुगतान करता है। भुगतान होने तक बैलेंस पूल के पास रहता है।"
   source: "50ba1d778c7d"
@@ -3557,11 +4313,11 @@ xmrig.rating.cons.0.text:
   text: "भुगतान के लिए इतना XMR चाहिए कि आपकी पूल सीमा पूरी हो।"
   source: "4c765903b56d"
 xmrig.rating.cons.1.text:
-  text: "कुछ होस्टिंग प्रदाता क्रिप्टोकरेंसी माइनिंग मना करते हैं।"
-  source: "75c328007375"
-xmrig.rating.cons.2.text:
   text: "अतिरिक्त बिजली की लागत कमाए गए XMR से ज़्यादा हो सकती है।"
   source: "e2c2f6aed230"
+xmrig.rating.cons.2.text:
+  text: "कुछ होस्टिंग प्रदाता क्रिप्टोकरेंसी माइनिंग मना करते हैं।"
+  source: "75c328007375"
 xmrig.rating.pros.0.text:
   text: "माइनर पूल को हैश भेजता है और किसी और का ट्रैफ़िक रिले नहीं करता।"
   source: "342d4fa7dcfd"
@@ -3580,9 +4336,99 @@ xmrig.short_description:
 kryptex-conflux.rating.cons.0.text:
   text: माइनर को CashPilot के बाहर सेट अप करें और चलाएँ।
   source: b01c87234b98
+kryptex-conflux.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.3.text:
+  text: "Rigel publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-nexa.rating.cons.0.text:
   text: माइनर को CashPilot के बाहर सेट अप करें और चलाएँ।
   source: b01c87234b98
+kryptex-nexa.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.3.text:
+  text: "Rigel publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-tari-cuckaroo29.rating.cons.0.text:
   text: माइनर को CashPilot के बाहर सेट अप करें और चलाएँ।
   source: b01c87234b98
+kryptex-tari-cuckaroo29.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.3.text:
+  text: "lolMiner publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"

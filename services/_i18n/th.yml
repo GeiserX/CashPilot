@@ -43,6 +43,21 @@
 2miners-etc.short_description:
   text: "พูลขุด Ethereum Classic ติดตามด้วยที่อยู่รับเงิน"
   source: "9a19622426b4"
+2miners-etc.rating.cons.1.text:
+  text: "The pool may keep unpaid rewards after 90 days without significant mining."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.2.text:
+  text: "The pool explains how it turns submitted work into block rewards. It gives little detail on the checks applied to individual shares."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.3.text:
+  text: "The pool collects mining and browser activity. Its privacy policy allows third-party analytics."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.4.text:
+  text: "The pool terms do not address running mining software in a container."
+  source: "e3b0c44298fc"
+2miners-etc.rating.pros.0.text:
+  text: "Mining and payouts use a wallet address. The pool requires no registration, phone number, or identity document."
+  source: "e3b0c44298fc"
 anyone-protocol.collector.credential_hint:
   text: "ลายนิ้วมือ (fingerprint) ของรีเลย์ คั่นด้วยเครื่องหมายจุลภาค ไม่มีแดชบอร์ดออนไลน์ใดแสดงค่านี้ สำหรับรีเลย์ที่ CashPilot เรียกใช้ ให้รัน <b>docker exec cashpilot-anyone-protocol cat /var/lib/anon/fingerprint</b> บนเครื่องที่เรียกใช้รีเลย์นั้น สำหรับรีเลย์แบบฮาร์ดแวร์ ให้เปิด Relay Control Panel ที่ <b>http://relayup.local</b> แล้วอ่านค่า Fingerprint ในหน้า Home\n"
   source: "ffa5be0d4953"
@@ -100,6 +115,18 @@ anyone-protocol.requirements.min_bandwidth:
 anyone-protocol.short_description:
   text: "การกำหนดเส้นทางแบบหัวหอมแบบกระจายศูนย์ - โหนดรีเลย์ Tor ที่มีสิ่งจูงใจ"
   source: "08395b97ce31"
+anyone-protocol.rating.cons.3.text:
+  text: "Anyone distributed a second catch-up airdrop for relay rewards."
+  source: "e3b0c44298fc"
+anyone-protocol.rating.cons.4.text:
+  text: "Anyone later reported a backlog of reward claims after redeploying its dashboard."
+  source: "e3b0c44298fc"
+anyone-protocol.rating.cons.5.text:
+  text: "ข้อมูลระบุตัวตน IP และเวลาที่ออนไลน์ของรีเลย์ถูกเผยแพร่ในไดเรกทอรีของเครือข่าย และ ContactInfo ที่ตั้งไว้จะเป็นสาธารณะตลอดไป"
+  source: "adb751a90cda"
+anyone-protocol.rating.pros.3.text:
+  text: "The terms name the Foundation for Anyone as the operator."
+  source: "e3b0c44298fc"
 bitping.cashout.notes:
   text: "รายได้ของโหนดอยู่ที่ nodes.bitping.com ส่วน app.bitping.com เป็นแดชบอร์ดสำหรับลูกค้า API ถอนได้เป็น SOL เท่านั้น เมื่อยอดคงเหลือที่ยังไม่ได้จ่ายเกิน $0.05 ให้พิมพ์ที่อยู่ Solana ลงในคำขอ ซึ่งจะดำเนินการภายใน 24 ชั่วโมง กระเป๋าเงิน Solana ใหม่หรือว่างเปล่าต้องมี SOL ประมาณ 0.001 SOL ก่อน เพื่อให้ถึงค่าเช่าขั้นต่ำของเครือข่าย"
   source: "fdc63e6d572b"
@@ -169,6 +196,21 @@ bitping.rating.pros.1.text:
 bitping.short_description:
   text: "แชร์แบนด์วิดท์ - ตรวจสอบเครือข่ายแบบกระจายศูนย์ ใช้บน VPS ได้"
   source: "9ed1674242c5"
+bitping.rating.cons.2.text:
+  text: "Bitping can forfeit earnings left unclaimed for more than a year after giving at least 30 days’ notice."
+  source: "e3b0c44298fc"
+bitping.rating.cons.3.text:
+  text: "Bitping collects node location, bandwidth and hardware details. It can retrieve diagnostic logs remotely."
+  source: "e3b0c44298fc"
+bitping.rating.cons.4.text:
+  text: "UptimeSV rebranded to Bitping in 2020."
+  source: "e3b0c44298fc"
+bitping.rating.pros.2.text:
+  text: "Bitping markets its network to development and IT teams for services such as uptime monitoring and browser testing."
+  source: "e3b0c44298fc"
+bitping.rating.pros.3.text:
+  text: "Bitping can verify new or high-volume customers’ identities or businesses. Its terms prohibit spam, phishing and unauthorized testing."
+  source: "e3b0c44298fc"
 blockcast.cashout.notes:
   text: "ขณะนี้ Blockcast BEACON ได้เพียงคะแนน เอกสารระบุว่า \"Earning and Tracking Rewards: Coming Soon\" และยังไม่มีโทเคนเปิดตัว"
   source: "97cebd9c3e44"
@@ -217,6 +259,9 @@ blockcast.requirements.note:
 blockcast.short_description:
   text: "โหนด beacon แบบ DePIN ขาออกเท่านั้น (ได้คะแนนเท่านั้น จัดการเอง ไม่มี RELAY)"
   source: "279a5545f4bc"
+blockcast.rating.pros.0.text:
+  text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
+  source: "e3b0c44298fc"
 bytebenefit.description:
   text: "Bytebenefit เป็นบริการแชร์แบนด์วิดท์ที่จ่ายเงินผ่าน PayPal และ Stripe ไม่มีอิมเมจ Docker อย่างเป็นทางการ ไคลเอนต์คือแอปเดสก์ท็อป Windows และแอป Android บริการอยู่ที่ bytebenefit.io -- โดเมนเก่า bytebenefit.com ถูกทิ้งและถูกพักไว้ในตลาดซื้อขายโดเมน จึงเคยถูกทำเครื่องหมายว่าเลิกให้บริการไว้ที่นี่\n"
   source: "bd969b0c277e"
@@ -230,14 +275,11 @@ bytebenefit.payout.notes:
   text: "ยังไม่ได้ระบุ: CashPilot ยังไม่ได้ตรวจสอบว่าบริการนี้เก็บรายได้ของคุณไว้ที่ใด"
   source: "8d61a71de590"
 bytebenefit.rating.cons.0.text:
-  text: "หน้าแอปบน Google Play ระบุว่าทราฟฟิกจะใช้รองรับคำขอข่าวกรองเว็บของลูกค้า Infatica โดยไม่บอกว่าลูกค้าเหล่านั้นเป็นใครหรือตรวจสอบอย่างไร"
-  source: "2d17935e1e6c"
+  text: "แอป Android ถูกนำออกจาก Google Play ในเดือนเมษายน 2026 หลังจากอยู่มา 17 เดือน"
+  source: "1dc7dddf70fe"
 bytebenefit.rating.cons.1.text:
   text: "แอป Android ถูกนำออกจาก Google Play ในเดือนเมษายน 2026 หลังจากอยู่มา 17 เดือน"
   source: "1dc7dddf70fe"
-bytebenefit.rating.cons.2.text:
-  text: "CashPilot ไม่ได้เรียกใช้ ByteBenefit ต้องใช้แอปของผู้ให้บริการเอง CashPilot จึงติดตั้งใช้งานหรืออัปเดตให้ไม่ได้ ยังไม่ได้ตรวจสอบข้อกำหนดเรื่องคอนเทนเนอร์"
-  source: "550e4508aba2"
 bytebenefit.referral.bonus.referee:
   text: "โบนัสต้อนรับ $1 (10,000 Coins)"
   source: "e51d68265bf4"
@@ -247,6 +289,18 @@ bytebenefit.referral.bonus.referrer:
 bytebenefit.short_description:
   text: "แชร์แบนด์วิดท์ - จ่ายผ่าน PayPal/Stripe แอปเดสก์ท็อป/Android"
   source: "db7c950262ba"
+bytebenefit.rating.pros.0.text:
+  text: "ByteBenefit lists a minimum payout of 3 Coins."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.1.text:
+  text: "Infatica checks its proxy buyers’ identities and business use before granting access."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.2.text:
+  text: "Infatica names permitted uses including market research and brand protection. Its published rules bar fraud and unauthorized access."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.3.text:
+  text: "ByteBenefit names Saler Pte. Ltd. as its operator."
+  source: "e3b0c44298fc"
 bytelixir.cashout.notes:
   text: "คริปโตเท่านั้น ยอดขั้นต่ำขึ้นอยู่กับเหรียญ: USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250 พิมพ์ที่อยู่ในคำขอแต่ละครั้ง คำขอจะดำเนินการในเวลาทำการ ภายใน 24 ชั่วโมง"
   source: "41145f17bdd1"
@@ -319,6 +373,27 @@ bytelixir.referral.bonus.referrer:
 bytelixir.short_description:
   text: "แชร์แบนด์วิดท์ - Windows + Android เท่านั้น"
   source: "071f817595d7"
+bytelixir.rating.cons.2.text:
+  text: "คริปโตเท่านั้น และยอดขั้นต่ำขึ้นอยู่กับเหรียญ ตั้งแต่ $5 สำหรับ USDT ถึง $250 สำหรับ Bitcoin"
+  source: "d63d0b15c13d"
+bytelixir.rating.cons.3.text:
+  text: "The app license allows ByteLixir to delete an account and its earned credits if it reasonably believes the rules were breached."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.4.text:
+  text: "ByteLixir keeps login history and traffic records for two years after account closure."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.5.text:
+  text: "ByteLixir verifies a mobile phone number for every withdrawal and requires identity checks for larger withdrawals."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.6.text:
+  text: "ByteLixir reports modest monthly earnings per device. Local demand can leave an online device earning nothing."
+  source: "e3b0c44298fc"
+bytelixir.rating.pros.2.text:
+  text: "ByteLixir names BTLX as its operator in Singapore."
+  source: "e3b0c44298fc"
+bytelixir.rating.pros.3.text:
+  text: "ByteLixir documented its live Android and Windows earning app in April 2023."
+  source: "e3b0c44298fc"
 clore-ai.cashout.notes:
   text: "ถอนจาก Account > Billing ไปยังกระเป๋าเงินของตนเอง: CLORE (ERC-20 ขั้นต่ำ 200 ค่าธรรมเนียมประมาณ $0.50), BTC (ขั้นต่ำ 0.0001 ค่าธรรมเนียม 0.00005 BTC) หรือ USDT/USDC บน Ethereum หรือ BNB Chain (ขั้นต่ำ $10 ค่าธรรมเนียม $1)"
   source: "7b54a2467799"
@@ -370,9 +445,6 @@ clore-ai.rating.cons.4.text:
 clore-ai.rating.cons.5.text:
   text: "ผู้เช่าเรียกใช้อิมเมจ Docker สาธารณะใดก็ได้บนเครื่องนี้ ข้อกำหนดระบุการใช้งานที่ต้องห้าม (มัลแวร์, DDoS, CSAM และอื่นๆ) แต่เราไม่พบคำอธิบายว่าตรวจสอบผู้เช่าอย่างไร"
   source: "a6bf958765ab"
-clore-ai.rating.cons.6.text:
-  text: "CashPilot ไม่ได้เรียกใช้ Clore.ai ต้องติดตั้งเอเจนต์โฮสต์ของ Clore บนเครื่อง GPU ของตนเอง (Ubuntu 22.04 ขึ้นไป หรือ HiveOS) CashPilot จึงติดตั้งใช้งานหรืออัปเดตให้ไม่ได้"
-  source: "705e4c68172b"
 clore-ai.rating.pros.0.text:
   text: "Clore หัก 5% จากการเช่าแบบ on-demand (1.25% สำหรับ spot) เมื่อผู้เช่าจ่ายเป็น CLORE โดยไม่มีค่าธรรมเนียมเพิ่ม"
   source: "699adf0a2179"
@@ -388,6 +460,9 @@ clore-ai.requirements.min_storage:
 clore-ai.short_description:
   text: "ตลาด GPU - ปล่อยเช่า GPU NVIDIA รับเงินเป็น CLORE, BTC หรือ stablecoin สกุล USD"
   source: "a124538d51cc"
+clore-ai.rating.pros.1.text:
+  text: "Clore documents installing its hosting agent on an Ubuntu GPU server."
+  source: "e3b0c44298fc"
 dawn.cashout.notes:
   text: "ส่วนขยายใช้งานได้แต่ยังไม่สมบูรณ์ มีการประกาศฮาร์ดแวร์ Black Box แล้ว ให้ตรวจสอบอีกครั้งในภายหลัง"
   source: "45ccbe07d490"
@@ -415,6 +490,24 @@ dawn.rating.cons.2.text:
 dawn.short_description:
   text: "ผู้ตรวจสอบ DePIN - ส่วนขยายเบราว์เซอร์ได้รับคะแนน DAWN"
   source: "3cf2793b3b2a"
+dawn.rating.cons.3.text:
+  text: "Dawn says the extension tests its network operators' connectivity. It does not explain how it screens those operators."
+  source: "e3b0c44298fc"
+dawn.rating.cons.4.text:
+  text: "Dawn's extension handles identifying information, authentication data and location."
+  source: "e3b0c44298fc"
+dawn.rating.cons.5.text:
+  text: "Dawn's privacy policy lists device, logging and network usage data."
+  source: "e3b0c44298fc"
+dawn.rating.cons.6.text:
+  text: "Dawn launched the validator extension in August 2024, less than three years ago."
+  source: "e3b0c44298fc"
+dawn.rating.cons.7.text:
+  text: "Dawn's terms do not address running the extension on a server or in a container."
+  source: "e3b0c44298fc"
+dawn.rating.pros.0.text:
+  text: "The extension's developer is Andrena, Inc."
+  source: "e3b0c44298fc"
 deeper-network.description:
   text: "Deeper Network เป็นโครงการ VPN และโครงสร้างพื้นฐาน web3 แบบกระจายศูนย์ ส่วนใหญ่ต้องใช้อุปกรณ์ฮาร์ดแวร์เฉพาะ Deeper Connect ส่วน Moken เป็นแพลตฟอร์มขุด/สเตกที่เกี่ยวข้อง ใช้ซอฟต์แวร์อย่างเดียวไม่ได้\n"
   source: "12f422cc2aa8"
@@ -442,6 +535,18 @@ deeper-network.referral.bonus.referrer:
 deeper-network.short_description:
   text: "VPN แบบกระจายศูนย์ - ต้องใช้อุปกรณ์ฮาร์ดแวร์เฉพาะ"
   source: "c1e7f82b138f"
+deeper-network.rating.cons.2.text:
+  text: "Deeper Network says other users can use your connection. The terms do not explain how those users are screened."
+  source: "e3b0c44298fc"
+deeper-network.rating.cons.3.text:
+  text: "Deeper Network's device terms do not address running its mining software on a server or in a container."
+  source: "e3b0c44298fc"
+deeper-network.rating.pros.0.text:
+  text: "Deeper Network Inc. was founded in 2018 and released the Deeper Connect Lite in 2019."
+  source: "e3b0c44298fc"
+deeper-network.rating.pros.1.text:
+  text: "Deeper Network continued to report work on its hardware and rewards in late 2026."
+  source: "e3b0c44298fc"
 earnapp.cashout.notes:
   text: "เปิดการแลกอัตโนมัติครั้งเดียว แล้ว EarnApp จะจ่ายเองทุกครั้งที่ยอดคงเหลือถึงขั้นต่ำของช่องทางนั้น: PayPal $10, Wise $10, Amazon $50 เงินทาง PayPal จะมาจาก Bright Data Ltd. ในเดือนตุลาคม 2026 มีการจ่ายทาง PayPal ที่ได้น้อยกว่ายอดที่แลกประมาณ 2%"
   source: "a409f6b02e58"
@@ -494,11 +599,11 @@ earnapp.rating.cons.1.text:
   text: "บทความช่วยเหลือเดียวกันระบุว่าบัญชีที่ตรวจพบว่าทำงานแบบนั้นจะถูกยกเลิกโดยไม่แจ้งล่วงหน้า และการจ่ายเงินที่รอดำเนินการจะถูกยกเลิก"
   source: "a800fa42ea79"
 earnapp.rating.pros.0.text:
-  text: "การจ่ายเงินทาง PayPal ของเรามาถึงในเดือนตุลาคม 2026 น้อยกว่ายอดที่แลกประมาณ 2%"
-  source: "8f3b4f399fe9"
-earnapp.rating.pros.1.text:
   text: "ขั้นต่ำ $10 สำหรับ PayPal และ Wise พร้อมการแลกอัตโนมัติที่จ่ายเงินเอง"
   source: "9c8d5c20bc05"
+earnapp.rating.pros.1.text:
+  text: "EarnApp เป็นของ Bright Data และเงินทาง PayPal มาจาก Bright Data Ltd. ซึ่งเป็นบริษัทที่ระบุชื่อชัดเจน"
+  source: "ead3e8e87bba"
 earnapp.rating.pros.2.text:
   text: "EarnApp เป็นของ Bright Data และเงินทาง PayPal มาจาก Bright Data Ltd. ซึ่งเป็นบริษัทที่ระบุชื่อชัดเจน"
   source: "ead3e8e87bba"
@@ -508,6 +613,30 @@ earnapp.referral.bonus.referrer:
 earnapp.short_description:
   text: "แชร์แบนด์วิดท์ - สนับสนุนโดย Bright Data"
   source: "1b9f049172c9"
+earnapp.rating.cons.2.text:
+  text: "EarnApp’s privacy policy covers device usage, billing information and possible identity documents."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.3.text:
+  text: "PayPal may ask for proof of identity and address if it limits the account."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.4.text:
+  text: "EarnApp took eight days to answer our October support ticket."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.5.text:
+  text: "Earnings depend on demand in your country, and some days may earn nothing."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.6.text:
+  text: "EarnApp publishes a low monthly ceiling that varies by country and requires demand for your connection."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.3.text:
+  text: "EarnApp names banks, universities and e-commerce platforms among buyers accessing public web data."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.4.text:
+  text: "Bright Data checks buyers by video, reviews intended use and names prohibited uses."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.5.text:
+  text: "The terms explain that devices can also support managed compute work, including AI inference."
+  source: "e3b0c44298fc"
 earnfm.cashout.notes:
   text: "ขั้นต่ำ $15 ช่องทาง: USDT บน BEP20 หรือ Polygon (ค่าธรรมเนียม $1) หรือ TRC20 (ค่าธรรมเนียม $3), PayPal, บัตรของขวัญ Amazon หรือ Starbucks ตั้งแต่ $15 หรือโอนเงินผ่านธนาคารตั้งแต่ $1,000 โดยหักค่าธรรมเนียมการโอน ก่อนการจ่ายเงินครั้งแรกต้องกรอกโปรไฟล์การเรียกเก็บเงิน (ชื่อตามกฎหมายและที่อยู่) ซึ่งใช้ออกใบเสร็จการจ่ายเงิน"
   source: "3df5624c8702"
@@ -568,6 +697,21 @@ earnfm.referral.bonus.referrer:
 earnfm.short_description:
   text: "แชร์แบนด์วิดท์ - ยืนยันตัวตนด้วยอีเมล/รหัสผ่าน ไคลเอนต์ขนาดเล็ก"
   source: "d74693321b51"
+earnfm.rating.cons.3.text:
+  text: "Earn.fm requires at least $15 before a withdrawal. PayPal payouts are redeemed through Tremendous."
+  source: "e3b0c44298fc"
+earnfm.rating.cons.4.text:
+  text: "Earn.fm says data scientists use the bandwidth. It does not explain who qualifies for access."
+  source: "e3b0c44298fc"
+earnfm.rating.cons.5.text:
+  text: "Earn.fm’s iOS privacy disclosure says the app may collect contact details and diagnostics. The developer may use contact data for marketing."
+  source: "e3b0c44298fc"
+earnfm.rating.pros.1.text:
+  text: "Several Earn.fm users report receiving their payouts, including two who reported their first withdrawal in 2026."
+  source: "e3b0c44298fc"
+earnfm.rating.pros.2.text:
+  text: "TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023."
+  source: "e3b0c44298fc"
 ebesucher.cashout.notes:
   text: "จ่ายเป็นยูโรผ่าน PayPal หรือโอนผ่านธนาคาร"
   source: "abf928e1d583"
@@ -587,17 +731,41 @@ ebesucher.rating.cons.0.text:
   text: "CashPilot ไม่ได้เรียกใช้ eBesucher เพราะเป็นส่วนขยายเบราว์เซอร์ CashPilot จึงติดตั้งใช้งานหรืออัปเดตให้ไม่ได้ ยังไม่ได้ตรวจสอบข้อกำหนดเรื่องคอนเทนเนอร์"
   source: "5dd331c10c14"
 ebesucher.rating.pros.0.text:
-  text: "จ่ายเงินตั้งแต่ 2 ยูโรผ่าน PayPal หรือ SEPA อย่างน้อยสัปดาห์ละครั้ง ไม่มีค่าธรรมเนียม"
-  source: "8513a736559f"
-ebesucher.rating.pros.1.text:
   text: "eBesucher ดำเนินการมาตั้งแต่ปี 2002"
   source: "8cd95da74eec"
+ebesucher.rating.pros.1.text:
+  text: "ข้อมูลผู้ให้บริการระบุผู้ดำเนินการคือ TurboAd GmbH จดทะเบียนที่ Berlin-Charlottenburg (HRB 160730 B)"
+  source: "84cbddd4330b"
 ebesucher.rating.pros.2.text:
   text: "ข้อมูลผู้ให้บริการระบุผู้ดำเนินการคือ TurboAd GmbH จดทะเบียนที่ Berlin-Charlottenburg (HRB 160730 B)"
   source: "84cbddd4330b"
 ebesucher.short_description:
   text: "surfbar แลกเปลี่ยนทราฟฟิก - ส่วนขยายเบราว์เซอร์"
   source: "a1396a23b7e4"
+ebesucher.rating.cons.1.text:
+  text: "eBesucher forbids running the Surfbar on a virtual server. It must stay visible on a connected monitor."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.2.text:
+  text: "eBesucher can suspend an account without notice and keep its earnings for repeated rule violations."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.3.text:
+  text: "eBesucher collects account information. For optional Tasks it records search terms and visits to the advertiser’s pages."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.4.text:
+  text: "eBesucher may check your phone number with a one-time text message."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.5.text:
+  text: "eBesucher’s payout help says restricted PayPal accounts reject incoming payments."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.3.text:
+  text: "PayPal withdrawals start at €2. The payout FAQ lists no fee for PayPal or SEPA."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.4.text:
+  text: "The Surfbar shows ads from site owners and other members. eBesucher reviews each campaign before it runs."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.5.text:
+  text: "The Surfbar rules exclude illegal content, malware, and sites that interfere with it."
+  source: "e3b0c44298fc"
 flux.description:
   text: "Flux เป็นโครงสร้างพื้นฐานการประมวลผลที่กระจายอยู่ทั่วโลก ผู้ดูแลโหนดสเตกโทเค็น FLUX และให้ทรัพยากรเซิร์ฟเวอร์ มีสามระดับ: Cumulus (1,000 FLUX), Nimbus (12,500 FLUX), Stratus (40,000 FLUX) มีอิมเมจ Docker อย่างเป็นทางการ\n"
   source: "02dfc13a22fc"
@@ -631,6 +799,15 @@ flux.requirements.min_storage:
 flux.short_description:
   text: "การประมวลผลแบบกระจายศูนย์ - ต้องสเตกโทเค็น FLUX"
   source: "ba2bca8449db"
+flux.rating.cons.3.text:
+  text: "Zel rebranded to Flux in 2021."
+  source: "e3b0c44298fc"
+flux.rating.pros.1.text:
+  text: "Flux documents running a FluxNode on physical hardware or a virtual server."
+  source: "e3b0c44298fc"
+flux.rating.pros.2.text:
+  text: "The documented self-hosted setup uses a wallet and node credentials without a separate identity check."
+  source: "e3b0c44298fc"
 golem.cashout.notes:
   text: "ได้รับโทเค็น GLM ตั้งค่ากระเป๋าเงินรับเงินในการตั้งค่าผู้ให้บริการ"
   source: "b796f82bcc3a"
@@ -670,6 +847,15 @@ golem.requirements.min_storage:
 golem.short_description:
   text: "ตลาดการประมวลผลแบบกระจายศูนย์ - โทเค็น GLM ผ่านเอเจนต์ Yagna"
   source: "88f817c25848"
+golem.rating.cons.1.text:
+  text: "Customers submit workloads to a public network that anyone can join."
+  source: "e3b0c44298fc"
+golem.rating.cons.2.text:
+  text: "Golem retired its legacy Clay platform and moved to a new mainnet with a new token."
+  source: "e3b0c44298fc"
+golem.rating.pros.4.text:
+  text: "Golem recommends Docker for running a provider and publishes its own provider image."
+  source: "e3b0c44298fc"
 grass.cashout.notes:
   text: "รางวัลมาในรูปการแจกเป็นระยะที่ต้องเคลมบนแดชบอร์ด Grass การแจกของ Stage 2 (กิจกรรมตั้งแต่ตุลาคม 2024 ถึงมิถุนายน 2026) จ่ายเป็น USDC ให้เคลมที่ app.grass.io/dashboard ไม่เกินวันที่ 22 มกราคม 2027 หรือเร็วกว่านั้นหากมีการเคลมส่วนแบ่งครบทั้งหมดก่อน Grass จะเก็บรางวัลที่ไม่ได้เคลมไว้"
   source: "b46ff0a210b4"
@@ -722,8 +908,8 @@ grass.rating.cons.0.text:
   text: "รางวัลมาเฉพาะช่วงฤดูกาลแอร์ดรอป ผู้ดูแลโหนดที่ใช้งานมานานรายงานว่าประมาณการของฤดูกาล 2 อยู่ที่หลักหน่วยถึงหลักสิบต้นๆ ดอลลาร์"
   source: "ebf2e9c97963"
 grass.rating.cons.1.text:
-  text: "รางวัลฤดูกาล 2 ที่ยังไม่ได้เคลมเมื่อสิ้นวันที่ 22 มกราคม 2027 จะหายไปถาวร"
-  source: "2498f2f59530"
+  text: "แอร์ดรอปครั้งแรกถูกวิจารณ์อย่างหนักเรื่องรางวัลต่อคะแนนที่น้อย ซึ่งถูกเฉลี่ยให้ผู้ใช้มากกว่าสองล้านราย"
+  source: "9ff2dd4985d5"
 grass.rating.cons.2.text:
   text: "แอร์ดรอปครั้งแรกถูกวิจารณ์อย่างหนักเรื่องรางวัลต่อคะแนนที่น้อย ซึ่งถูกเฉลี่ยให้ผู้ใช้มากกว่าสองล้านราย"
   source: "9ff2dd4985d5"
@@ -739,6 +925,27 @@ grass.referral.bonus.referrer:
 grass.short_description:
   text: "แชร์แบนด์วิดท์ผ่าน DePIN เพื่อใช้กับข้อมูล AI"
   source: b3aaf4cfb5aa
+grass.rating.cons.4.text:
+  text: "Grass's terms say users may lose earned rewards when an account is suspended or deleted."
+  source: "e3b0c44298fc"
+grass.rating.cons.5.text:
+  text: "Grass's privacy policy allows collection of account data, device identifiers, usage details and crash analytics."
+  source: "e3b0c44298fc"
+grass.rating.cons.6.text:
+  text: "Grass previously operated under the name GetGrass."
+  source: "e3b0c44298fc"
+grass.rating.cons.7.text:
+  text: "Grass's general terms do not address running its app in a container or on a server."
+  source: "e3b0c44298fc"
+grass.rating.pros.1.text:
+  text: "Grass verifies business customers and reviews their proposed uses before granting access."
+  source: "e3b0c44298fc"
+grass.rating.pros.2.text:
+  text: "Grass's network policy limits traffic to approved uses and bans unlawful activity."
+  source: "e3b0c44298fc"
+grass.rating.pros.3.text:
+  text: "Grass OpCo Ltd. is the app's named legal entity."
+  source: "e3b0c44298fc"
 helium.description:
   text: "Helium เป็นเครือข่ายไร้สายแบบกระจายศูนย์ที่มีมานาน เริ่มจากฮอตสปอต LoRaWAN และขยายไปสู่ 5G แล้ว ต้องใช้ฮาร์ดแวร์เฉพาะ ($500+) ได้รับโทเค็น HNT/MOBILE ผลตอบแทนการลงทุนลดลงมาก โดยทั่วไปอยู่ที่ $4-8/เดือน\n"
   source: "18a56f04dce4"
@@ -766,6 +973,12 @@ helium.rating.pros.0.text:
 helium.short_description:
   text: "เครือข่ายไร้สายแบบกระจายศูนย์ - ต้องใช้ฮาร์ดแวร์ โทเค็น HNT"
   source: "d0736e0a0920"
+helium.rating.cons.3.text:
+  text: "Helium network rewards are paid in HNT on Solana."
+  source: "e3b0c44298fc"
+helium.rating.pros.1.text:
+  text: "Helium publishes a server setup for running multiple LoRaWAN gateways as reward-earning hotspots."
+  source: "e3b0c44298fc"
 herominers-kas.cashout.notes:
   text: "HeroMiners จ่ายเงินเข้าที่อยู่โดยอัตโนมัติเมื่อถึงเกณฑ์ที่เลือกไว้ เกณฑ์ต่ำสุดคือ 1 KAS\n"
   source: "ec7d597521ec"
@@ -805,6 +1018,21 @@ herominers-kas.requirements.note:
 herominers-kas.short_description:
   text: "พูลขุด Kaspa ติดตามด้วยที่อยู่รับเงิน"
   source: "92c5784dcf30"
+herominers-kas.rating.cons.1.text:
+  text: "If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and botnet procedures, the pool decides whether and when to pay."
+  source: "e3b0c44298fc"
+herominers-kas.rating.cons.2.text:
+  text: "HeroMiners can hold payouts when large groups of rented miners connect directly. It documents using a mining proxy for those groups."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.0.text:
+  text: "The pool combines your work with other miners’ to find blocks and checks every submitted share."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.1.text:
+  text: "The policy lists the technical mining data the pool needs. It describes alerts as optional and says it does not sell or rent user data."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.2.text:
+  text: "A payout address is enough to mine and receive payments. HeroMiners requires no account or identity check."
+  source: "e3b0c44298fc"
 honeygain.cashout.notes:
   text: "ขั้นต่ำ $20 (20,000 เครดิต) มีสองตัวเลือก: PayPal ผ่าน Tipalti ค่าธรรมเนียมประมาณ 15% หรือเครดิต JumpTask ไม่มีค่าธรรมเนียม จ่ายเข้ากระเป๋าเงิน JumpTask คำขอแต่ละครั้งต้องใช้รหัส 6 หลักที่ส่งทางอีเมล การจ่ายทาง PayPal ครั้งแรกจะค้างอยู่ที่ \"waiting for details\" จนกว่าจะลงทะเบียนกับ Tipalti จากลิงก์ที่ส่งมาทางอีเมล ลิงก์นั้นใช้ได้เพียงครั้งเดียว จึงควรเปิดเมื่อทำให้เสร็จได้ในครั้งเดียวและมีโทรศัพท์อยู่ใกล้มือ หลังตั้งรหัสผ่าน Tipalti จะให้ยืนยันหมายเลขโทรศัพท์มือถือทาง SMS (รหัสหมดอายุภายในไม่กี่นาที) แล้วขอชื่อ ที่อยู่ ประเทศ วันเกิด และที่อยู่ PayPal Tipalti เก็บค่าธรรมเนียม $2.02 ต่อการจ่ายหนึ่งครั้ง เลือก USD เพื่อเลี่ยงค่าธรรมเนียมแปลงสกุลเงิน 1.9-3% เงินจะเข้าภายใน 2 วันทำการ ยอดคงเหลือจะถูกตัดออกจากบัญชีทันทีที่ส่งคำขอ แม้การจ่ายเงินยังรอ Tipalti อยู่ การเข้าสู่ระบบ Tipalti ครั้งต่อไปแต่ละครั้งจะส่งรหัส SMS ใหม่ เว้นแต่จะติ๊กตัวเลือกให้จดจำอุปกรณ์ไว้ 30 วัน ในเดือนตุลาคม 2026 Tipalti ไม่ได้ขอแบบฟอร์มภาษีจากผู้รับเงินในสเปน"
   source: "553463d96535"
@@ -884,8 +1112,8 @@ honeygain.rating.cons.3.text:
   text: "ก่อนการจ่ายทาง PayPal ครั้งแรก Tipalti จะให้ยืนยันหมายเลขโทรศัพท์มือถือทาง SMS และให้ข้อมูลชื่อ ที่อยู่ และวันเกิด"
   source: "10ee30dd6977"
 honeygain.rating.cons.4.text:
-  text: "ข้อกำหนดระบุว่าลูกค้าธุรกิจใช้ทราฟฟิกเพื่อเก็บข้อมูลเว็บที่เปิดเผยต่อสาธารณะ แต่ไม่ได้ระบุชื่อลูกค้า และไม่มีทางรู้ว่าลูกค้ารายใดใช้การเชื่อมต่อนี้"
-  source: "afddb18119bc"
+  text: "คำตอบของ Honeygain ต่อรีวิวเรื่องรายได้ต่ำระบุว่ารายได้ขึ้นอยู่กับความต้องการของเครือข่ายและตำแหน่งที่ตั้ง ผู้รีวิวแจ้งว่าใช้เวลานานมากกว่าจะถึงขั้นต่ำ $20"
+  source: "634fb331e65b"
 honeygain.rating.cons.5.text:
   text: "คำตอบของ Honeygain ต่อรีวิวเรื่องรายได้ต่ำระบุว่ารายได้ขึ้นอยู่กับความต้องการของเครือข่ายและตำแหน่งที่ตั้ง ผู้รีวิวแจ้งว่าใช้เวลานานมากกว่าจะถึงขั้นต่ำ $20"
   source: "634fb331e65b"
@@ -907,6 +1135,21 @@ honeygain.referral.bonus.referrer:
 honeygain.short_description:
   text: "แชร์แบนด์วิดท์ - แพลตฟอร์มที่มีมานานที่สุด"
   source: "c0542c471f29"
+honeygain.rating.cons.6.text:
+  text: "The help centre warns that support replies take four to five business days during high demand."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.3.text:
+  text: "Both of our PayPal payouts arrived in about one day through Tipalti."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.4.text:
+  text: "Honeygain says PayPal payouts usually take two to three business days after Tipalti registration."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.5.text:
+  text: "Honeygain's terms name market research, brand protection and web analytics companies as buyers."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.6.text:
+  text: "Honeygain says it asks businesses how they will use the traffic before granting access. It requires lawful use."
+  source: "e3b0c44298fc"
 idlepay.cashout.notes:
   text: "USDT บน TRC-20, BEP-20 หรือ Solana ตั้งแต่ $10 ให้เพิ่มที่อยู่รับเงินก่อน: IdlePay จะส่งลิงก์ยืนยันทางอีเมลซึ่งใช้ได้หนึ่งชั่วโมง และหลังจากเพิ่มหรือเปลี่ยนที่อยู่ การถอนเงินทุกครั้งจะถูกระงับเป็นเวลา 48 ชั่วโมง แต่ละคำขอจะถูกตรวจสอบและส่งด้วยมือ โดยเปิดคำขอได้ครั้งละหนึ่งรายการ ค่าธรรมเนียมเครือข่ายจะหักจากจำนวนเงิน IdlePay ไม่เรียกเก็บค่าธรรมเนียมของตนเอง อาจมีการขอยืนยันตัวตนได้ทุกเมื่อ เช่น เมื่อยอดการจ่ายเงินสะสมทั้งหมดเกินเกณฑ์ที่แสดงในแดชบอร์ด"
   source: "ccb66c34b004"
@@ -959,17 +1202,17 @@ idlepay.rating.cons.1.text:
   text: "ข้อกำหนดให้สิทธิ์ IdlePay ปิดบัญชีและริบรายได้ของบัญชีเมื่อเอกสารยืนยันตัวตนหรือหนังสือมอบอำนาจ (Letter of Authorization) เป็นเท็จ และเรียกคืนรายได้ที่ IdlePay เห็นว่าเกิดจากการละเมิดข้อกำหนด"
   source: "fd36efe82cfc"
 idlepay.rating.cons.2.text:
+  text: "ข้อกำหนดให้สิทธิ์ IdlePay ปิดบัญชีและริบรายได้ของบัญชีเมื่อเอกสารยืนยันตัวตนหรือหนังสือมอบอำนาจ (Letter of Authorization) เป็นเท็จ และเรียกคืนรายได้ที่ IdlePay เห็นว่าเกิดจากการละเมิดข้อกำหนด"
+  source: "fd36efe82cfc"
+idlepay.rating.cons.3.text:
   text: "ข้อกำหนดให้สิทธิ์ IdlePay ขอบัตรประจำตัวที่ออกโดยรัฐ เซลฟี่หรือการตรวจสอบว่าเป็นบุคคลจริง และหลักฐานที่อยู่ได้ทุกเมื่อ เช่น ก่อนการถอนเงินเมื่อยอดการจ่ายเงินสะสมเกินเกณฑ์ และระงับการถอนเงินจนกว่าจะดำเนินการเสร็จ"
   source: "7a69cfcfb91b"
-idlepay.rating.cons.3.text:
+idlepay.rating.cons.4.text:
   text: "Bandwidth Sharing Agreement ระบุประเภทของลูกค้า (การเก็บรวบรวมข้อมูลเว็บ การตรวจสอบราคาและโฆษณา การทดสอบ) และระบุว่าลูกค้าผ่านการคัดกรองแล้ว แต่ไม่ได้ระบุรายชื่อหรือวิธีตรวจสอบ"
   source: "1a47e4b01ff9"
-idlepay.rating.cons.4.text:
+idlepay.rating.cons.5.text:
   text: "ไคลเอนต์เผยแพร่เป็นไบนารีเท่านั้น และนโยบายความเป็นส่วนตัวระบุว่า IdlePay บันทึกโฮสต์และพอร์ตปลายทาง จำนวนไบต์ และเวลาของแต่ละการเชื่อมต่อ"
   source: "dd3614085e07"
-idlepay.rating.cons.5.text:
-  text: "ข้อกำหนดระบุผู้ดำเนินการคือ Proxiware LLC บริษัทในรัฐ Delaware แต่ไม่ได้ให้ที่อยู่หรือประวัติบริษัท"
-  source: "9598271fb43c"
 idlepay.rating.cons.6.text:
   text: "โดเมน idlepay.io จดทะเบียนเมื่อวันที่ 30 พฤษภาคม 2025 บริการนี้จึงมีอายุไม่ถึงสองปี"
   source: "b8ec11b5c0cf"
@@ -977,8 +1220,8 @@ idlepay.rating.pros.0.text:
   text: "IdlePay เผยแพร่อิมเมจ Docker แบบหลายสถาปัตยกรรมของตนเองพร้อมแท็กเวอร์ชันที่ตายตัว และกฎของ IdlePay ระบุว่ายินดีรับที่อยู่ของศูนย์ข้อมูลในอัตราเฉพาะของที่อยู่ประเภทนั้น"
   source: "a72623dde137"
 idlepay.rating.pros.1.text:
-  text: "IdlePay ไม่เรียกเก็บค่าธรรมเนียมการถอนของตนเอง มีเพียงค่าธรรมเนียมเครือข่ายที่หักจากจำนวนเงิน"
-  source: "65e06a311fed"
+  text: "ข้อตกลงการแชร์ระบุว่าเครือข่ายภายใน ช่วงที่อยู่ส่วนตัว ตัวโฮสต์เอง และพอร์ตส่งอีเมลขาออก จะถูกบล็อกเสมอ ทั้งบนเซิร์ฟเวอร์ของ IdlePay และในแอปอีกชั้นหนึ่ง"
+  source: "9e59b413c0ad"
 idlepay.rating.pros.2.text:
   text: "ข้อตกลงการแชร์ระบุว่าเครือข่ายภายใน ช่วงที่อยู่ส่วนตัว ตัวโฮสต์เอง และพอร์ตส่งอีเมลขาออก จะถูกบล็อกเสมอ ทั้งบนเซิร์ฟเวอร์ของ IdlePay และในแอปอีกชั้นหนึ่ง"
   source: "9e59b413c0ad"
@@ -1021,6 +1264,9 @@ ionet.rating.cons.3.text:
 ionet.short_description:
   text: "เครือข่าย GPU แบบกระจายศูนย์สำหรับ AI - ต้องใช้ GPU NVIDIA"
   source: "fe3c9f266aaf"
+ionet.rating.cons.4.text:
+  text: "io.net requires its containers to run separately from other Docker projects."
+  source: "e3b0c44298fc"
 iproyal.cashout.notes:
   text: "ขั้นต่ำ $5 เลือกประเทศก่อน เพราะช่องทางขึ้นอยู่กับประเทศ จากสเปน (ตุลาคม 2026): PayPal 4% ค่าธรรมเนียมขั้นต่ำ $0.25 จ่ายผ่าน Tremendous ซึ่งจะส่งลิงก์ทางอีเมลให้ป้อนชื่อและที่อยู่ PayPal; USDT (BEP20, ERC20, TRC20) หรือ USDC (BEP20, ERC20) ค่าธรรมเนียมเครือข่าย $1; Bitcoin ค่าธรรมเนียมขั้นต่ำ $2; บัตรของขวัญไม่มีค่าธรรมเนียม การจ่ายเงินครั้งแรกต้องยืนยันหมายเลขโทรศัพท์ทาง SMS หนึ่งครั้ง โดย Withdraw จะเปิดขั้นตอนนี้ และต้องใส่หมายเลขพร้อมรหัสประเทศ หลังจากนั้นการจ่ายเงินทุกครั้งจะขอรหัสที่ส่งไปยังอีเมลของบัญชี และจะถูกตรวจสอบนานสูงสุด 72 ชั่วโมงก่อนส่ง"
   source: "0430fae34eb5"
@@ -1085,23 +1331,23 @@ iproyal.payout.notes:
   text: "IPRoyal Pawns เก็บยอดคงเหลือไว้ ถอนได้เมื่อร้องขอ"
   source: "e11da90d5216"
 iproyal.rating.cons.0.text:
-  text: "ข้อกำหนดระบุว่าบัญชีอาจถูกบล็อกโดยไม่แจ้งล่วงหน้าหากใช้เงื่อนไขการถอนในทางที่ผิดหรือมีหลายบัญชี และรายได้อาจไม่ได้รับการจ่าย"
-  source: "85027b205641"
+  text: "นโยบายความเป็นส่วนตัวระบุผู้ดำเนินการคือ Pawns.App Ltd (บริษัทเลขที่ 16043795 ในอังกฤษและเวลส์) ซึ่ง Companies House แสดงว่าจดทะเบียนเมื่อวันที่ 28 ตุลาคม 2024 ไม่ถึงสามปีมาแล้ว"
+  source: "a7fcb7aea980"
 iproyal.rating.cons.1.text:
   text: "ข้อกำหนดระบุว่า Pawns ไม่อนุญาตให้ใช้เซิร์ฟเวอร์ VPN หรือบริการพร็อกซีใดๆ ในการแชร์ทราฟฟิก และอนุญาตเพียงหนึ่งอุปกรณ์ต่อ IP"
   source: "449c1cdf793f"
 iproyal.rating.cons.2.text:
+  text: "ข้อกำหนดระบุว่า Pawns ไม่อนุญาตให้ใช้เซิร์ฟเวอร์ VPN หรือบริการพร็อกซีใดๆ ในการแชร์ทราฟฟิก และอนุญาตเพียงหนึ่งอุปกรณ์ต่อ IP"
+  source: "449c1cdf793f"
+iproyal.rating.cons.3.text:
+  text: "ข้อกำหนดระบุว่าบัญชีอาจถูกบล็อกโดยไม่แจ้งล่วงหน้าหากใช้เงื่อนไขการถอนในทางที่ผิดหรือมีหลายบัญชี และรายได้อาจไม่ได้รับการจ่าย"
+  source: "85027b205641"
+iproyal.rating.cons.4.text:
   text: "PayPal มีค่าใช้จ่าย 4% (อย่างน้อย $0.25) ผ่าน Tremendous และการจ่ายเงินทุกครั้งจะถูกตรวจสอบนานสูงสุด 72 ชั่วโมง"
   source: "56449f2db6ce"
-iproyal.rating.cons.3.text:
+iproyal.rating.cons.5.text:
   text: "การจ่ายเงินครั้งแรกต้องยืนยันหมายเลขโทรศัพท์ทาง SMS และทุกครั้งต้องใช้รหัสที่ส่งทางอีเมล"
   source: "862333dc3a50"
-iproyal.rating.cons.4.text:
-  text: "นโยบายความเป็นส่วนตัวระบุผู้ดำเนินการคือ Pawns.App Ltd (บริษัทเลขที่ 16043795 ในอังกฤษและเวลส์) ซึ่ง Companies House แสดงว่าจดทะเบียนเมื่อวันที่ 28 ตุลาคม 2024 ไม่ถึงสามปีมาแล้ว"
-  source: "a7fcb7aea980"
-iproyal.rating.cons.5.text:
-  text: "ข้อกำหนดระบุว่า Pawns และลูกค้าธุรกิจส่งทราฟฟิกผ่านอุปกรณ์นี้ และไม่สามารถระบุได้ว่าลูกค้ารายใดใช้งาน"
-  source: "ca979ac10720"
 iproyal.rating.pros.0.text:
   text: "ขั้นต่ำ $5 และบัตรของขวัญไม่มีค่าธรรมเนียม"
   source: "0fa4f89bbd63"
@@ -1114,6 +1360,24 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "แชร์แบนด์วิดท์ - โบนัสสูงสุด $3 ในการจ่ายเงินครั้งแรกๆ"
   source: "20091c7b26ed"
+iproyal.rating.cons.10.text:
+  text: "Pawns.app answered our appeal after four weeks and three messages."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.6.text:
+  text: "ข้อกำหนดระบุว่า Pawns และลูกค้าธุรกิจส่งทราฟฟิกผ่านอุปกรณ์นี้ และไม่สามารถระบุได้ว่าลูกค้ารายใดใช้งาน"
+  source: "ca979ac10720"
+iproyal.rating.cons.7.text:
+  text: "We waited about four weeks to be paid after Pawns.app disabled our account by mistake."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.8.text:
+  text: "Pawns.app disabled our account seven hours after we requested a payout. It later said the closure was a mistake."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.9.text:
+  text: "The privacy policy lists approximate location, device identifiers, security logs and usage metrics for traffic sharing where it is available."
+  source: "e3b0c44298fc"
+iproyal.rating.pros.1.text:
+  text: "Our second PayPal payout arrived about 20 hours after we requested it."
+  source: "e3b0c44298fc"
 kryptex-conflux.description:
   text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Conflux ตรวจสอบยอดคงเหลือในแดชบอร์ด Kryptex"
   source: "be4e58506f6a"
@@ -1213,6 +1477,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "ขุด Ergo บน GPU NVIDIA และรับเครดิตในบัญชีเป็น Bitcoin"
   source: "2b692992d0f5"
+kryptex-ergo.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-nexa.description:
   text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Nexa ตรวจสอบยอดคงเหลือในแดชบอร์ด Kryptex"
   source: "a570972c3570"
@@ -1300,6 +1579,27 @@ kryptex-pearl.requirements.note:
 kryptex-pearl.short_description:
   text: "ขุด Pearl บน GPU NVIDIA และรับเครดิตในบัญชีเป็น Bitcoin"
   source: "b0398c2b2485"
+kryptex-pearl.rating.cons.2.text:
+  text: "KRig publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.cons.3.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-quai.cashout.notes:
   text: "Kryptex จะจ่ายเข้าที่อยู่ Quai ของคุณเมื่อยอดคงเหลือถึง 100 QUAI บล็อก Quai ใช้เวลายืนยันประมาณสองสัปดาห์ และพูลจ่ายเฉพาะเหรียญที่ยืนยันแล้ว"
   source: "7315c59a8702"
@@ -1358,8 +1658,8 @@ kryptex-quai.rating.cons.4.text:
   text: "เครื่องขุดเป็นซอฟต์แวร์ปิดซอร์ส ไม่มีใครนอกจากผู้พัฒนาตรวจสอบได้ว่ารันอะไรอยู่"
   source: "b2aef0ab418e"
 kryptex-quai.rating.cons.5.text:
-  text: "ผู้ให้บริการโฮสติ้งบางรายห้ามการขุดคริปโต"
-  source: "75c328007375"
+  text: "เครื่องขุดเป็นซอฟต์แวร์ปิดซอร์ส ไม่มีใครนอกจากผู้พัฒนาตรวจสอบได้ว่ารันอะไรอยู่"
+  source: "b2aef0ab418e"
 kryptex-quai.rating.pros.0.text:
   text: "เครื่องขุดส่งงานไปยังพูลและไม่ได้ส่งต่อทราฟฟิกของผู้อื่น"
   source: "148c3c69025e"
@@ -1381,6 +1681,18 @@ kryptex-quai.requirements.note:
 kryptex-quai.short_description:
   text: "ขุด Quai บน GPU NVIDIA และรับเงินเข้ากระเป๋า Quai ของคุณ"
   source: "2f0f0e5d77ce"
+kryptex-quai.rating.cons.6.text:
+  text: "ผู้ให้บริการโฮสติ้งบางรายห้ามการขุดคริปโต"
+  source: "75c328007375"
+kryptex-quai.rating.pros.3.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-quai.rating.pros.4.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-quai.rating.pros.5.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-quantus.cashout.notes:
   text: "Kryptex แปลงรางวัล Quantus เป็น BTC และเก็บยอดคงเหลือไว้ในบัญชี ขอถอนได้ที่ Kryptex แต่ละช่องทางมียอดขั้นต่ำและค่าธรรมเนียมของตนเอง ขั้นต่ำสำหรับ Bitcoin Lightning คือ 0.00001 BTC"
   source: "6d3ed7bc8bcf"
@@ -1456,6 +1768,27 @@ kryptex-quantus.requirements.note:
 kryptex-quantus.short_description:
   text: "ขุด Quantus บน GPU NVIDIA และรับเครดิตในบัญชีเป็น Bitcoin"
   source: "b81016071a4c"
+kryptex-quantus.rating.cons.3.text:
+  text: "KRig publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-ravencoin.cashout.notes:
   text: "Kryptex แปลงรางวัล Ravencoin เป็น BTC และเก็บยอดคงเหลือไว้ในบัญชี ขอถอนได้ที่ Kryptex แต่ละช่องทางมียอดขั้นต่ำและค่าธรรมเนียมของตนเอง ขั้นต่ำสำหรับ Bitcoin Lightning คือ 0.00001 BTC"
   source: "587778878378"
@@ -1540,6 +1873,21 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "ขุด Ravencoin บน GPU NVIDIA และรับเครดิตในบัญชีเป็น Bitcoin"
   source: "09d3359cae26"
+kryptex-ravencoin.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-tari-cuckaroo29.description:
   text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Tari Cuckaroo29 ตรวจสอบยอดคงเหลือในแดชบอร์ด Kryptex"
   source: "4195d37ea343"
@@ -1588,6 +1936,36 @@ kryptex-tari-randomx.referral.bonus.referrer:
 kryptex-tari-randomx.requirements.hosting_note:
   text: "เครื่องนี้รายงานว่าใช้การเชื่อมต่อโฮสติ้ง ตรวจสอบเงื่อนไขของผู้ให้บริการก่อนขุด ผู้ให้บริการบางราย รวมถึง Hetzner Cloud ห้ามการขุด ตรวจสอบค่าไฟจริงก่อนเชื่อประมาณการกำไร"
   source: "8896f33e3cc8"
+kryptex-tari-randomx.rating.cons.0.text:
+  text: "Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.3.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.0.text:
+  text: "XMRig is open source, so anyone can review the miner CashPilot runs."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.1.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.2.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.3.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.4.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.5.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-xelis.cashout.notes:
   text: "Kryptex แปลงรางวัล Xelis เป็น BTC และเก็บยอดคงเหลือไว้ในบัญชี ขอถอนได้ที่ Kryptex แต่ละช่องทางมียอดขั้นต่ำและค่าธรรมเนียมของตนเอง ขั้นต่ำสำหรับ Bitcoin Lightning คือ 0.00001 BTC"
   source: "81501f8ec9b8"
@@ -1672,6 +2050,21 @@ kryptex-xelis.requirements.note:
 kryptex-xelis.short_description:
   text: "ขุด Xelis บน GPU NVIDIA และรับเครดิตในบัญชีเป็น Bitcoin"
   source: "81a212d8759e"
+kryptex-xelis.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-xmr.cashout.notes:
   text: "เมื่อขุดด้วยอีเมล Kryptex รางวัลจะสะสมในบัญชี Kryptex ขั้นต่ำ BTC ผ่าน Lightning คือ 0.00001 BTC ส่วน BTC บนเชน, USDT และบัตรของขวัญมีค่าธรรมเนียมและขั้นต่ำของตัวเอง การจ่าย XMR โดยตรงจากพูลเริ่มที่ 0.01 XMR"
   source: "f23be06b6c1f"
@@ -1750,6 +2143,24 @@ kryptex-xmr.requirements.hosting_note:
 kryptex-xmr.short_description:
   text: "ขุด Monero บน CPU ด้วย XMRig ที่ชี้ไปยัง Kryptex Pool"
   source: "cd1de529ff59"
+kryptex-xmr.rating.pros.2.text:
+  text: "XMRig is open source, so anyone can review the miner CashPilot runs."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.3.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.4.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.5.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.6.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.7.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 mysterium.cashout.notes:
   text: "ไม่มีปุ่มให้กด แต่ละโหนดจะชำระบน Polygon เองเมื่อมี MYST ที่ยังไม่ได้ชำระครบ 5 MYST และประมาณ 21% จะเสียไปกับค่าธรรมเนียม (ค่าธรรมเนียม Hermes 20% บวกค่าธรรมเนียมธุรกรรมเล็กน้อย) ในการชำระแต่ละครั้งจึงมีประมาณ 3.9 MYST เข้ากระเป๋าเงินผู้รับประโยชน์ TequilAPI ของแต่ละโหนดแสดงรายการชำระที่ /transactor/settle/history ตัวเลข \"total earnings\" บน MystNodes ครอบคลุมเฉพาะ 30 วันล่าสุด ไม่ใช่ยอดคงเหลือหรือยอดรวมตลอดอายุ MYST โบนัสจากโปรแกรมรางวัลของ MystNodes จะไม่ชำระเอง ต้องเคลมที่หน้า Rewards ภายใน 30 วันหลังการแจก ตามศูนย์ช่วยเหลือของ MystNodes"
   source: "35e2f300cdf3"
@@ -1855,6 +2266,9 @@ mysterium.referral.bonus.referrer:
 mysterium.short_description:
   text: "โหนด VPN แบบกระจายศูนย์ - ใช้บล็อกเชน ใช้บน VPS ได้"
   source: "ad1413ac81fa"
+mysterium.rating.pros.5.text:
+  text: "One of our nodes completed eight automatic settlements from September through November 2026, with no failures."
+  source: "e3b0c44298fc"
 nodepay.cashout.notes:
   text: "ระบบคะแนน คะแนนของผู้ใช้ที่ผ่านการตรวจสอบสิทธิ์ของ Nodepay จะแปลงเป็นโทเค็น NC ซึ่งเปิดตัวในเดือนมกราคม 2025"
   source: "2ecac5788681"
@@ -1874,14 +2288,23 @@ nodepay.rating.cons.0.text:
   text: "ในการทบทวนฤดูกาลแรก Nodepay ลบบัญชีที่ตัดสินว่าเป็นบอทมากกว่า 300,000 บัญชี และยกเลิกคะแนน 17 พันล้านคะแนน"
   source: "d97fddce3502"
 nodepay.rating.cons.1.text:
-  text: "รางวัลเป็นคะแนนที่แปลงเป็นโทเค็น NC มูลค่าจึงขึ้นอยู่กับโทเค็น"
-  source: "6c1338a876e7"
+  text: "ในการทบทวนฤดูกาลแรก Nodepay ลบบัญชีที่ตัดสินว่าเป็นบอทมากกว่า 300,000 บัญชี และยกเลิกคะแนน 17 พันล้านคะแนน"
+  source: "d97fddce3502"
 nodepay.rating.cons.2.text:
   text: "ใช้ Nodepay V2 บนเว็บ, Android หรือ iOS CashPilot ไม่สามารถปรับใช้หรืออัปเดต Nodepay ได้ เราไม่ได้ตรวจสอบข้อกำหนดการใช้งานในคอนเทนเนอร์"
   source: "32acc18cdebf"
 nodepay.short_description:
   text: "แชร์แบนด์วิดท์ DePIN สำหรับ AI - ส่วนขยายเบราว์เซอร์"
   source: "7aa93479e001"
+nodepay.rating.cons.3.text:
+  text: "Signal rewards convert to NC after monthly activity and verification checks. Cashing out uses a Solana wallet."
+  source: "e3b0c44298fc"
+nodepay.rating.cons.4.text:
+  text: "Nodepay relaunched with a market-signals platform and new ways to earn."
+  source: "e3b0c44298fc"
+nodepay.rating.cons.5.text:
+  text: "We could not find terms that address servers or containers."
+  source: "e3b0c44298fc"
 noderr.cashout.notes:
   text: "Noderr ส่ง NODR บนเทสต์เน็ตโดยตรงไปยังกระเป๋าเงินของโหนดบน Base Sepolia การจ่ายออกแบบให้ทำทุกสัปดาห์ โดยกระเป๋าเงินใหม่ต้องรอ 7 วันสำหรับการจ่ายครั้งแรก NODR บนเทสต์เน็ตไม่มีมูลค่าในตลาด"
   source: "e126bd251f34"
@@ -1925,9 +2348,6 @@ noderr.rating.cons.3.text:
   text: "ยังเป็นเบต้าบนเทสต์เน็ต Base Sepolia"
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
-  text: "CashPilot ไม่ได้เรียกใช้ Noderr ต้องใช้แอปหรือส่วนขยายของผู้ให้บริการเอง CashPilot จึงติดตั้งใช้งานหรืออัปเดตให้ไม่ได้ ยังไม่ได้ตรวจสอบข้อกำหนดเรื่องคอนเทนเนอร์"
-  source: "77c0f8f36c93"
-noderr.rating.cons.5.text:
   text: "รางวัลจ่ายเฉพาะใน testnet NODR ซึ่งส่งโดยตรงไปยังกระเป๋าเงินของโหนดบน Base Sepolia เป็นกลุ่ม"
   source: "46885abb6180"
 noderr.rating.pros.0.text:
@@ -1939,6 +2359,9 @@ noderr.requirements.note:
 noderr.short_description:
   text: "ไมโครโหนด Noderr: Android, Windows, Mac, Linux (รวม Raspberry Pi), ส่วนขยาย Chrome"
   source: "4af1f130546f"
+noderr.rating.pros.1.text:
+  text: "Noderr's Linux micronode is built for PCs and servers and runs headless."
+  source: "e3b0c44298fc"
 nodle.cashout.notes:
   text: "NODL อยู่ในกระเป๋าเงินของแอปบน ZKsync Era ตรวจสอบได้ในแอปหรือใน block explorer ของ ZKsync Era Nodle ออกจาก parachain บน Polkadot แล้ว และบริดจ์จาก Polkadot ไป ZKsync ปิดเมื่อวันที่ 31 ธันวาคม 2025 NODL ที่ยังอยู่ฝั่ง Polkadot จึงย้ายไป ZKsync ไม่ได้อีกต่อไป"
   source: "cd2b7f7914f7"
@@ -1966,6 +2389,21 @@ nodle.referral.bonus.referrer:
 nodle.short_description:
   text: "ส่งต่อข้อมูล IoT ผ่าน Bluetooth - แอปมือถือ รางวัลเป็นโทเค็น NODL"
   source: "23e023813fc6"
+nodle.rating.cons.2.text:
+  text: "Nodle names the kinds of customers that use phone sightings, such as asset tracking and fleet recovery. It does not say how it checks them."
+  source: "e3b0c44298fc"
+nodle.rating.cons.3.text:
+  text: "Its privacy policy says the app collects location data with timestamps and your device's IP and MAC addresses."
+  source: "e3b0c44298fc"
+nodle.rating.cons.4.text:
+  text: "Nodle moved its network and token to ZKsync and ended support for its former Polkadot chain."
+  source: "e3b0c44298fc"
+nodle.rating.cons.5.text:
+  text: "Its terms say nothing about running it on a server or in a container."
+  source: "e3b0c44298fc"
+nodle.rating.pros.0.text:
+  text: "The app’s reward setup requires creating a wallet. The documented flow lists no identity check."
+  source: "e3b0c44298fc"
 nosana.cashout.notes:
   text: "ได้รับโทเค็น NOS บน Solana จ่ายเข้ากระเป๋าเงินที่ตั้งค่าไว้"
   source: "ac23db0b1896"
@@ -1999,6 +2437,18 @@ nosana.requirements.min_storage:
 nosana.short_description:
   text: "การประมวลผล GPU บน Solana - โทเค็น NOS, RTX 3060 ~$0.048/ชม."
   source: "317724b762f3"
+nosana.rating.cons.3.text:
+  text: "Nosana directs hosts to its Discord for tickets about claims and staking."
+  source: "e3b0c44298fc"
+nosana.rating.cons.4.text:
+  text: "Nosana opened its public GPU marketplace in January 2025."
+  source: "e3b0c44298fc"
+nosana.rating.pros.0.text:
+  text: "Nosana documents a container image for the standalone GPU node."
+  source: "e3b0c44298fc"
+nosana.rating.pros.1.text:
+  text: "Nosana describes Solana wallet payments and says it does not currently verify identities."
+  source: "e3b0c44298fc"
 ocean.cashout.notes:
   text: "OCEAN จ่ายบนเชนเข้าที่อยู่เมื่อยอดคงเหลือที่ยังไม่ได้จ่ายถึงเกณฑ์ CashPilot ตรวจไม่พบการจ่ายผ่าน Lightning (เลือกเปิดเอง, BOLT12)"
   source: "2d0f3e2d7422"
@@ -2050,6 +2500,21 @@ ocean.requirements.note:
 ocean.short_description:
   text: "พูลขุด Bitcoin ติดตามด้วยที่อยู่รับเงิน"
   source: "7fb9a12a78b2"
+ocean.rating.cons.3.text:
+  text: "Bitcoin Ocean, LLC launched OCEAN in 2023 as the successor to the earlier Eligius pool."
+  source: "e3b0c44298fc"
+ocean.rating.pros.1.text:
+  text: "OCEAN documents running its DATUM Gateway in Docker. The gateway still needs a Bitcoin node and separate mining hardware."
+  source: "e3b0c44298fc"
+ocean.rating.pros.2.text:
+  text: "OCEAN pools miners’ work to find Bitcoin blocks. Its technical documentation explains how valid shares count toward rewards."
+  source: "e3b0c44298fc"
+ocean.rating.pros.3.text:
+  text: "OCEAN publishes its DATUM Gateway source."
+  source: "e3b0c44298fc"
+ocean.rating.pros.4.text:
+  text: "OCEAN’s terms list the connection and mining records it collects. They say it uses no external analytics provider that independently retains this activity."
+  source: "e3b0c44298fc"
 onocoy.cashout.notes:
   text: "รางวัล ONO สะสมในคอนโซล onocoy และเคลมเข้ากระเป๋าเงิน Solana สถานีต้องออนไลน์อย่างน้อย 80% จึงจะมีรายได้ และรางวัลอาจลดลงในพื้นที่ที่มีสถานีของผู้ให้บริการรายอื่นในระยะ 50 กม. แคมเปญขยายยุโรปสิ้นสุดวันที่ 2027-01-02"
   source: "fcb718bd3d8e"
@@ -2114,14 +2579,14 @@ onocoy.rating.cons.1.text:
   text: "onocoy ระบุว่าจะแบนบัญชีและยึดรางวัลที่ยังไม่ได้เคลมหากพบสตรีมแก้ไขที่ฉ้อโกง"
   source: "2c2067879d44"
 onocoy.rating.cons.2.text:
-  text: "ผู้ให้บริการกำหนดให้สตรีมต้องเป็นไปตามข้อกำหนดทางเทคนิค ข้อกำหนดการให้ข้อมูลไม่ได้พูดถึงคอนเทนเนอร์"
-  source: "d3e3c18bb762"
-onocoy.rating.cons.3.text:
   text: "onocoy ระบุการก่อสร้าง เกษตรแม่นยำ และการสำรวจเป็นการใช้งานข้อมูลแก้ไข ประกาศบริการไม่ได้อธิบายวิธีตรวจสอบผู้ซื้อ"
   source: "c1439d89b333"
-onocoy.rating.cons.4.text:
+onocoy.rating.cons.3.text:
   text: "รางวัลพื้นฐานขึ้นกับคุณภาพสัญญาณ เวลาออนไลน์ และความหนาแน่นของสถานีใกล้เคียง"
   source: "9fa319919779"
+onocoy.rating.cons.4.text:
+  text: "ผู้ให้บริการกำหนดให้สตรีมต้องเป็นไปตามข้อกำหนดทางเทคนิค ข้อกำหนดการให้ข้อมูลไม่ได้พูดถึงคอนเทนเนอร์"
+  source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
   text: "wrapper ของ RTKLIB ที่ CashPilot ใช้เผยแพร่ Dockerfile และสคริปต์ที่ส่งต่อข้อมูลจากเครื่องรับ"
   source: "b141ae8912fc"
@@ -2177,20 +2642,20 @@ packetstream.payout.notes:
   text: "PacketStream เก็บยอดคงเหลือไว้ ถอนได้เมื่อร้องขอ"
   source: "cf5fc7ddda3b"
 packetstream.rating.cons.0.text:
-  text: "ผู้รีวิวบน Trustpilot ในปี 2025 และ 2026 รายงานว่าเงินมาช้าหรือไม่มาเลย และผู้ใช้ระยะยาวรายหนึ่งบอกว่าการจ่ายเงินช้าลงแล้วหยุดไป ส่วนรายอื่นในปี 2026 รายงานว่าได้รับเงิน"
-  source: "2d4eefe9c2a2"
-packetstream.rating.cons.1.text:
-  text: "PayPal เท่านั้น ค่าธรรมเนียมการถอน 3% ผู้ใช้ในประเทศที่ PayPal ไม่ให้บริการไม่มีช่องทางอื่น"
-  source: "f31b2ebf4935"
-packetstream.rating.cons.2.text:
-  text: "ข้อกำหนดให้ PacketStream ระงับ ย้อนกลับ หรือทำให้รายได้ที่เชื่อมโยงกับการฉ้อโกง การบิดเบือน หรือกิจกรรมต้องห้ามเป็นโมฆะได้"
-  source: "f9be9a406341"
-packetstream.rating.cons.3.text:
-  text: "ข้อกำหนดระบุว่าลูกค้าพร็อกซีและ PacketStream เองส่งทราฟฟิกผ่านการเชื่อมต่อนี้ โดยไม่ได้อธิบายการตรวจสอบผู้ซื้อทั่วไป"
-  source: "fd4707690d2b"
-packetstream.rating.cons.4.text:
   text: "Trustpilot ระบุว่า PacketStream ไม่ได้ตอบรีวิวเชิงลบ ผู้รีวิวรายงานว่าอีเมลไม่ได้รับคำตอบ"
   source: "4885bceb8df9"
+packetstream.rating.cons.1.text:
+  text: "ผู้รีวิวบน Trustpilot ในปี 2025 และ 2026 รายงานว่าเงินมาช้าหรือไม่มาเลย และผู้ใช้ระยะยาวรายหนึ่งบอกว่าการจ่ายเงินช้าลงแล้วหยุดไป ส่วนรายอื่นในปี 2026 รายงานว่าได้รับเงิน"
+  source: "2d4eefe9c2a2"
+packetstream.rating.cons.2.text:
+  text: "PayPal เท่านั้น ค่าธรรมเนียมการถอน 3% ผู้ใช้ในประเทศที่ PayPal ไม่ให้บริการไม่มีช่องทางอื่น"
+  source: "f31b2ebf4935"
+packetstream.rating.cons.3.text:
+  text: "ข้อกำหนดให้ PacketStream ระงับ ย้อนกลับ หรือทำให้รายได้ที่เชื่อมโยงกับการฉ้อโกง การบิดเบือน หรือกิจกรรมต้องห้ามเป็นโมฆะได้"
+  source: "f9be9a406341"
+packetstream.rating.cons.4.text:
+  text: "ข้อกำหนดระบุว่าลูกค้าพร็อกซีและ PacketStream เองส่งทราฟฟิกผ่านการเชื่อมต่อนี้ โดยไม่ได้อธิบายการตรวจสอบผู้ซื้อทั่วไป"
+  source: "fd4707690d2b"
 packetstream.rating.pros.0.text:
   text: "PacketStream เผยแพร่อิมเมจ Docker ของตนเอง คือ packetstream/psclient"
   source: "b358af0b3419"
@@ -2215,6 +2680,18 @@ packetstream.referral.bonus.referrer:
 packetstream.short_description:
   text: "แชร์แบนด์วิดท์ - ตั้งค่าง่ายด้วย CID"
   source: "583d6cb0e210"
+packetstream.rating.cons.5.text:
+  text: "The Packeter policy lists device details, approximate location, connection status, traffic volume and diagnostics."
+  source: "e3b0c44298fc"
+packetstream.rating.cons.6.text:
+  text: "Three users report slow earnings. One says it took nearly a year to reach the payout minimum with the app running around the clock."
+  source: "e3b0c44298fc"
+packetstream.rating.pros.5.text:
+  text: "Our PayPal payout arrived about 15 hours after we requested it."
+  source: "e3b0c44298fc"
+packetstream.rating.pros.6.text:
+  text: "PacketStream answered our support ticket in about five hours."
+  source: "e3b0c44298fc"
 passiveapp.description:
   text: "PassiveApp เป็นแพลตฟอร์ม DePIN ที่ให้รับรางวัลเป็นคริปโตและ PayPal จากการแชร์แบนด์วิดท์และทรัพยากรประมวลผลที่ไม่ได้ใช้ ในทางปฏิบัติใช้ได้เฉพาะ Windows: หน้าดาวน์โหลดของผู้จำหน่ายเองแสดง Android, iOS และ Linux เป็น \"coming soon\" โดยไม่เปลี่ยนแปลงมาตั้งแต่อย่างน้อยกุมภาพันธ์ 2025 และไม่มีเวอร์ชัน macOS — แม้ข้อความโฆษณาบนเว็บไซต์เดียวกันจะอ้างว่ารองรับมากกว่านั้น ไม่มีอิมเมจ Docker\n"
   source: "e0f069b6b6e0"
@@ -2239,6 +2716,24 @@ passiveapp.referral.bonus.referrer:
 passiveapp.short_description:
   text: "แบนด์วิดท์/การประมวลผล DePIN - Windows เท่านั้น จ่ายเป็นคริปโตและ PayPal"
   source: "e23871afdcd9"
+passiveapp.rating.cons.1.text:
+  text: "The terms name PassiveApp.com as the contracting party and give no legal company name."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.2.text:
+  text: "Passive App can cancel accrued earnings if it suspends or closes an account over information it considers inaccurate, outdated or incomplete."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.3.text:
+  text: "Passive App lists price monitoring and market research as customer uses. It says it vets companies and gives no details about the checks."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.4.text:
+  text: "PassiveApp collects device details, approximate location, payout information and app analytics."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.5.text:
+  text: "Passive App and its payment processors may ask for personal information or documents before releasing a payout."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.6.text:
+  text: "The terms require a device you own and give no guidance on servers or containers."
+  source: "e3b0c44298fc"
 proxybase-xyz.cashout.notes:
   text: "ล็อกรายได้ด้วย <code>proxybase-cli seller payout create</code> และรับเป็น USDC บน Tempo Chain (Tempo MPP) จ่ายเข้าที่อยู่ EVM ใดก็ได้ที่ถือคีย์อยู่ (Tempo เป็นเชน EVM) โดยไม่ต้องลงนามอะไร เพิ่มเครือข่าย Tempo ลงในกระเป๋าเงินเพื่อดู USDC หากกระเป๋าเงินยังไม่แสดง ต้องเพิ่มโทเค็น USDC ของ Tempo เอง โดยนำเข้าด้วยที่อยู่สัญญาที่ Proxybase ให้มา และตรวจสอบที่อยู่นั้นก่อนเชื่อถือยอดคงเหลือ"
   source: "c3daffcb3fa4"
@@ -2302,9 +2797,15 @@ proxybase-xyz.referral.bonus.referrer:
 proxybase-xyz.short_description:
   text: "proxybase.xyz - ตลาด SOCKS5 สำหรับเอเจนต์ AI จ่ายเป็น USDC สร้างกระเป๋าเงินที่วอลุ่มเก็บสำเนาคีย์เพียงชุดเดียว"
   source: "818327893d5b"
+proxybase-xyz.rating.pros.2.text:
+  text: "The official CLI that sells bandwidth has publicly inspectable source code."
+  source: "e3b0c44298fc"
+proxybase-xyz.rating.pros.3.text:
+  text: "The seller CLI declares the MIT license."
+  source: "e3b0c44298fc"
 proxybase.cashout.notes:
-  text: "เว็บไซต์ระบุขั้นต่ำ $0.20 และคำขอที่ต่ำกว่า $1 ได้รับเงินจริงในเดือนตุลาคม 2026 คำขอจะถอนยอดคงเหลือทั้งหมดเสมอ เป็น USDC บน Polygon, POL หรือ Litecoin ไปยังที่อยู่ที่พิมพ์ลงไป ProxyBase เป็นผู้ออกค่าธรรมเนียมเครือข่าย"
-  source: "940e2e26e26b"
+  text: "The site lists a $0.20 minimum. A request always withdraws the full balance, as USDC on Polygon, POL or Litecoin, to an address you type in. ProxyBase covers the network fee."
+  source: "e3b0c44298fc"
 proxybase.description:
   text: "ProxyBase เป็นแพลตฟอร์มแชร์แบนด์วิดท์ที่จ่ายเงินเป็นคริปโตให้ผู้ใช้สำหรับการแชร์การเชื่อมต่ออินเทอร์เน็ตที่ไม่ได้ใช้ ไคลเอนต์เพียร์ยืนยันตัวตนด้วย Access Token จากแดชบอร์ด IP ที่อยู่อาศัยได้มากที่สุด แต่ก็รองรับ IP ศูนย์ข้อมูลด้วย มีอิมเมจ Docker อย่างเป็นทางการแบบหลายสถาปัตยกรรม (amd64/arm64/armv7)\n"
   source: "7a558682be11"
@@ -2333,26 +2834,35 @@ proxybase.payout.notes:
   text: "รายได้สะสมเข้าบัญชี ProxyBase ที่ Access Token นั้นเป็นของ และถอนจากแดชบอร์ดเมื่อร้องขอ ไคลเอนต์เพียร์ไม่มีกระเป๋าเงิน และคอนเทนเนอร์ไม่เก็บสถานะใดๆ -- docker.volumes ว่างเปล่า อย่าสับสนกับ proxybase-xyz (ProxyBase Markets องค์กรเดียวกัน) ซึ่งสร้างกระเป๋าเงินในเครื่องจริงและประกาศเป็นวอลุ่มสำคัญ"
   source: "3b630846bb51"
 proxybase.rating.cons.0.text:
-  text: "ProxyBase เองเขียนไว้ในเดือนสิงหาคม 2025 ว่ายังใหม่และยังไม่ใช่ที่ที่จะได้รายได้สูงสุด"
-  source: "9f5177f749d7"
-proxybase.rating.cons.1.text:
   text: "ProxyBase เปลี่ยนไคลเอนต์เพียร์ในปี 2026 และปิดแบ็กเอนด์เดิม คอนเทนเนอร์ที่ใช้อิมเมจเก่าจึงยังทำงานอยู่แต่หยุดมีรายได้"
   source: "452b38e35357"
+proxybase.rating.cons.1.text:
+  text: "คริปโตเท่านั้น เป็น USDC บน Polygon, POL หรือ Litecoin ไม่มีช่องทางเงินตราทั่วไป ขั้นต่ำ $0.20 และ ProxyBase จ่ายค่าธรรมเนียมเครือข่ายให้"
+  source: "2f15ff41b14c"
 proxybase.rating.cons.2.text:
   text: "คริปโตเท่านั้น เป็น USDC บน Polygon, POL หรือ Litecoin ไม่มีช่องทางเงินตราทั่วไป ขั้นต่ำ $0.20 และ ProxyBase จ่ายค่าธรรมเนียมเครือข่ายให้"
   source: "2f15ff41b14c"
 proxybase.rating.pros.0.text:
-  text: "การถอนที่ต่ำกว่า $1 ของเราได้รับเงินจริงในเดือนตุลาคม 2026"
-  source: "00e8781a2252"
-proxybase.rating.pros.1.text:
   text: "การถอนต้องการเพียงที่อยู่ที่พิมพ์ลงในคำขอ"
   source: "985d03ae1755"
+proxybase.rating.pros.1.text:
+  text: "ProxyBase เผยแพร่อิมเมจไคลเอนต์เพียร์ของตนเองและรองรับ IP ศูนย์ข้อมูล"
+  source: "cf916eded5f1"
 proxybase.rating.pros.2.text:
   text: "ProxyBase เผยแพร่อิมเมจไคลเอนต์เพียร์ของตนเองและรองรับ IP ศูนย์ข้อมูล"
   source: "cf916eded5f1"
 proxybase.short_description:
   text: "proxybase.org - แชร์แบนด์วิดท์ จ่ายเป็นคริปโต ยืนยันตัวตนด้วย Access Token ไม่มีการสร้างกระเป๋าเงิน"
   source: "5224bb16fee4"
+proxybase.rating.cons.3.text:
+  text: "ProxyBase says it vets business buyers but gives no details on how it does so."
+  source: "e3b0c44298fc"
+proxybase.rating.cons.4.text:
+  text: "ProxyBase pays less for datacenter traffic. Local demand determines how much you can share."
+  source: "e3b0c44298fc"
+proxybase.rating.pros.3.text:
+  text: "The Peer privacy policy limits device metrics to app version, uptime and total bandwidth shared."
+  source: "e3b0c44298fc"
 proxylite.description:
   text: "ProxyLite สร้างรายได้จากทราฟฟิกอินเทอร์เน็ตโดยแชร์แบนด์วิดท์กับองค์กรที่ผ่านการตรวจสอบ ใช้ได้ทั้งการเชื่อมต่อแบบที่อยู่อาศัยและ VPS/ศูนย์ข้อมูล ตั้งค่าง่าย ต้องการเพียง ID ผู้ใช้จากแดชบอร์ด มีค่าคอมมิชชันการแนะนำตลอดชีพ 15%\n"
   source: "9d0fe8c60b32"
@@ -2386,6 +2896,21 @@ proxylite.referral.bonus.referrer:
 proxylite.short_description:
   text: "แชร์แบนด์วิดท์ - ค่าแนะนำตลอดชีพ 15% ใช้บน VPS ได้"
   source: "25e7184f582e"
+proxylite.rating.cons.1.text:
+  text: "ProxyLite’s app agreement allows it to block accounts without explanation and keep dashboard funds if it ends the agreement over a violation."
+  source: "e3b0c44298fc"
+proxylite.rating.cons.2.text:
+  text: "ProxyLite says companies use the network for surveys. It does not say how it checks those companies."
+  source: "e3b0c44298fc"
+proxylite.rating.cons.3.text:
+  text: "ProxyLite’s mobile app policy allows it to collect traffic logs, device identifiers and account details such as date of birth."
+  source: "e3b0c44298fc"
+proxylite.rating.pros.2.text:
+  text: "ProxyLite names registered sole proprietor Ilya Petrov as its operator. The terms date to 2022."
+  source: "e3b0c44298fc"
+proxylite.rating.pros.3.text:
+  text: "ProxyLite’s website dates the service to 2021."
+  source: "e3b0c44298fc"
 proxyrack.cashout.notes:
   text: "ขอจ่ายเงินบนแดชบอร์ด ProxyRack จะตรวจสอบภายใน 72 ชั่วโมง จากนั้น Tremendous จะส่งรางวัลทางอีเมลเพื่อแลกเป็น PayPal บัตรของขวัญ หรือการโอนผ่านธนาคาร ไม่มีตัวเลือกคริปโต"
   source: "6201d57f50be"
@@ -2443,6 +2968,30 @@ proxyrack.requirements.note:
 proxyrack.short_description:
   text: "แชร์แบนด์วิดท์ - UUID ต่ออุปกรณ์ ใช้บน VPS ได้"
   source: "7c899dc1ba2d"
+proxyrack.rating.cons.1.text:
+  text: "ศูนย์ช่วยเหลือของ ProxyRack ระบุว่าการลบอุปกรณ์จะนำรายได้ของอุปกรณ์นั้นออกจากบัญชี และจะกลับมาเฉพาะเมื่อเพิ่มอุปกรณ์เดิมกลับเข้าไป"
+  source: "72de83fdde0e"
+proxyrack.rating.cons.2.text:
+  text: "ProxyRack can suspend or end a Peer Program account and keep accrued earnings for device-limit or account-rule violations."
+  source: "e3b0c44298fc"
+proxyrack.rating.cons.3.text:
+  text: "ProxyRack pays through Tremendous."
+  source: "e3b0c44298fc"
+proxyrack.rating.cons.4.text:
+  text: "Tremendous requires PayPal account verification for PayPal payouts in India."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.1.text:
+  text: "ProxyRack markets residential connections for web scraping, search analysis and ad verification."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.2.text:
+  text: "ProxyRack says it verifies customer identities and monitors for misuse. It forbids trying stolen login details."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.3.text:
+  text: "ProxyRack’s terms name Secure Privacy Group Limited as the company behind the service."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.4.text:
+  text: "ProxyRack says it has run proxy networks since 2014."
+  source: "e3b0c44298fc"
 repocket.cashout.notes:
   text: "Repocket กำหนดขั้นต่ำต่อบัญชี: $4 ก่อนการจ่ายเงินครั้งแรก และ $2 หลังจากนั้น ณ เดือนตุลาคม 2026 ต่ำกว่า $20 ที่เคยประกาศไว้มาก ช่องทาง: Tremendous (ส่งไปยังอีเมล) หรือ USDT บน Polygon คำขอแต่ละครั้งต้องยืนยันจากลิงก์ที่ส่งทางอีเมลภายใน 2 ชั่วโมง และมีคำขอที่รอดำเนินการได้ครั้งละหนึ่งรายการเท่านั้น ในเดือนตุลาคม 2026 Repocket ปฏิเสธคำขอทาง Tremendous ด้วยข้อความ \"Please, message support\" ขณะที่ USDT บน Polygon ได้รับเงิน"
   source: "4257bc89db22"
@@ -2519,8 +3068,8 @@ repocket.rating.cons.5.text:
   text: "ข้อกำหนดระบุว่า Repocket และพันธมิตรใช้ความจุของเครือข่าย แต่ไม่ได้บอกว่าพันธมิตรเป็นใครหรือตรวจสอบอย่างไร"
   source: "914de00dcae8"
 repocket.rating.cons.6.text:
-  text: "Trustpilot ระบุว่า Repocket ไม่ได้ตอบรีวิวเชิงลบ และผู้รีวิวบอกว่าข้อความถูกเพิกเฉย"
-  source: "d0919ce86cd1"
+  text: "ข้อกำหนดปัจจุบันระบุชื่อ Repocket Pte. Ltd. ในสิงคโปร์ ข้อกำหนดฉบับเก่าไม่ได้ระบุชื่อบริษัท"
+  source: "c5446659b3fd"
 repocket.rating.cons.7.text:
   text: "ข้อกำหนดปัจจุบันระบุชื่อ Repocket Pte. Ltd. ในสิงคโปร์ ข้อกำหนดฉบับเก่าไม่ได้ระบุชื่อบริษัท"
   source: "c5446659b3fd"
@@ -2542,6 +3091,12 @@ repocket.requirements.note:
 repocket.short_description:
   text: "แชร์แบนด์วิดท์ - สูงสุด 5 อุปกรณ์ ยืนยันตัวตนด้วยคีย์ API"
   source: "5851a7eb5769"
+repocket.rating.cons.8.text:
+  text: "Users report waiting weeks for a reply about a withdrawal or getting no reply to their messages."
+  source: "e3b0c44298fc"
+repocket.rating.pros.2.text:
+  text: "Our USDT payout arrived on Polygon about 12 days after we requested it."
+  source: "e3b0c44298fc"
 salad.cashout.notes:
   text: "PayPal หรือบัตรของขวัญผ่านหน้าร้าน Salad"
   source: "5128232e4f57"
@@ -2578,6 +3133,30 @@ salad.rating.pros.0.text:
 salad.short_description:
   text: "แชร์ GPU สำหรับ AI - Windows เท่านั้น จ่ายเป็นบัตรของขวัญหรือเงินสด"
   source: "4665796e0965"
+salad.rating.cons.1.text:
+  text: "Unredeemed Salad rewards expire after 12 months without signing in or running the app."
+  source: "e3b0c44298fc"
+salad.rating.cons.2.text:
+  text: "Salad blocks redemptions when an account is suspended or terminated."
+  source: "e3b0c44298fc"
+salad.rating.cons.3.text:
+  text: "Salad relays video for streaming platforms. Its bandwidth guide does not explain how it screens those buyers."
+  source: "e3b0c44298fc"
+salad.rating.cons.4.text:
+  text: "Salad collects a persistent device identifier, hardware details, workloads, and performance data."
+  source: "e3b0c44298fc"
+salad.rating.cons.5.text:
+  text: "Salad can require a mobile number or text verification before redemption."
+  source: "e3b0c44298fc"
+salad.rating.cons.6.text:
+  text: "Salad says GPU earnings depend on job demand and bandwidth earnings vary with region."
+  source: "e3b0c44298fc"
+salad.rating.cons.7.text:
+  text: "Salad says low-end graphics cards can earn very little."
+  source: "e3b0c44298fc"
+salad.rating.pros.1.text:
+  text: "Salad Technologies has operated since 2018 and launched its managed compute service in 2022."
+  source: "e3b0c44298fc"
 sentinel-dvpn.description:
   text: "Sentinel เป็นบล็อกเชน Layer 1 บน Cosmos สำหรับ VPN แบบกระจายศูนย์ ผู้ดูแลโหนดขายแบนด์วิดท์ให้ผู้ใช้ VPN ด้วยราคาที่ยืดหยุ่น (ต่อ GB หรือรายชั่วโมง) มีคู่มือการติดตั้งใช้งานด้วย Docker อย่างเป็นทางการ เป็นโครงการที่ดำเนินมานานและมีชุมชนที่ยังเคลื่อนไหวอยู่\n"
   source: "579e4912549d"
@@ -2608,6 +3187,15 @@ sentinel-dvpn.requirements.min_bandwidth:
 sentinel-dvpn.short_description:
   text: "VPN แบบกระจายศูนย์บน Cosmos - ผู้ดูแลโหนดขายแบนด์วิดท์"
   source: "d67d845ed44c"
+sentinel-dvpn.rating.cons.3.text:
+  text: "Sentinel directs node operators to community groups on Telegram and Discord for help."
+  source: "e3b0c44298fc"
+sentinel-dvpn.rating.pros.1.text:
+  text: "Sentinel publishes an official Docker image for its dVPN node."
+  source: "e3b0c44298fc"
+sentinel-dvpn.rating.pros.2.text:
+  text: "Sentinel’s documented node setup uses a locally generated or imported key for on-chain payments."
+  source: "e3b0c44298fc"
 sia-hostd.cashout.notes:
   text: "รายได้สะสมในกระเป๋าเงิน Siacoin ของโฮสต์เอง (ควบคุมด้วยวลีกู้คืน) แปลง SC บนกระดานเทรดแล้วถอนเข้าบัญชีธนาคาร/บัตรจากที่นั่น ไม่มีการขอจ่ายเงินจากฝั่งผู้ให้บริการ\n"
   source: "d7cd78aecc51"
@@ -2731,6 +3319,24 @@ spide.requirements.note:
 spide.short_description:
   text: "แชร์แบนด์วิดท์ - อิงตาม machine ID"
   source: "d991c5cf3130"
+spide.rating.cons.1.text:
+  text: "Spide’s terms identify the operator only as Spide.network."
+  source: "e3b0c44298fc"
+spide.rating.cons.2.text:
+  text: "Spide’s terms prohibit using its app on servers or with VPNs or proxies."
+  source: "e3b0c44298fc"
+spide.rating.cons.3.text:
+  text: "Spide can close an account and cancel accrued earnings if it believes the account details are inaccurate or incomplete."
+  source: "e3b0c44298fc"
+spide.rating.cons.4.text:
+  text: "Spide names uses such as market research and brand protection. Its terms do not explain how it vets those buyers."
+  source: "e3b0c44298fc"
+spide.rating.cons.5.text:
+  text: "Spide collects your device model, approximate location, charging state, and app usage analytics."
+  source: "e3b0c44298fc"
+spide.rating.cons.6.text:
+  text: "Spide and its payment processors can ask for more personal information when you cash out."
+  source: "e3b0c44298fc"
 srbminer-multi.cashout.notes:
   text: "พูลจ่ายเงินเข้าที่อยู่เมื่อยอดคงเหลือถึงเกณฑ์ พูลจะเก็บยอดคงเหลือไว้จนกว่าจะจ่าย"
   source: "8e034725e268"
@@ -2792,11 +3398,11 @@ srbminer-multi.rating.cons.0.text:
   text: "เครื่องขุดเก็บ 2% ของเวลาแฮชบน Pearl และ 0.85% บน Zano และ Ravencoin"
   source: "2472255145fc"
 srbminer-multi.rating.cons.1.text:
-  text: "ผู้ให้บริการโฮสติ้งบางรายห้ามการขุดคริปโต"
-  source: "75c328007375"
-srbminer-multi.rating.cons.2.text:
   text: "เครื่องขุดเป็นซอฟต์แวร์ปิดซอร์ส ไม่มีใครนอกจากผู้พัฒนาตรวจสอบได้ว่ารันอะไรอยู่"
   source: "b2aef0ab418e"
+srbminer-multi.rating.cons.2.text:
+  text: "ค่าไฟของ GPU อาจสูงกว่ามูลค่าเหรียญที่ได้ และราคา Pearl เปลี่ยนแปลงเร็ว"
+  source: "5a93bbb42b19"
 srbminer-multi.rating.cons.3.text:
   text: "ค่าไฟของ GPU อาจสูงกว่ามูลค่าเหรียญที่ได้ และราคา Pearl เปลี่ยนแปลงเร็ว"
   source: "5a93bbb42b19"
@@ -2815,6 +3421,9 @@ srbminer-multi.requirements.note:
 srbminer-multi.short_description:
   text: "ขุด Pearl และเหรียญ GPU อื่นๆ บน GPU NVIDIA"
   source: "21ebe0c11493"
+srbminer-multi.rating.cons.4.text:
+  text: "The licence does not address containers. It limits mining to systems you are authorized to use."
+  source: "e3b0c44298fc"
 storj.cashout.notes:
   text: "จ่ายรายเดือนเป็น USDC บน Ethereum mainnet เมื่อยอดคงเหลือในกระเป๋าเงินอย่างน้อยสี่เท่าของค่าธรรมเนียมธุรกรรมขณะนั้น ยอดที่น้อยกว่าจะยกไปเดือนถัดไป เป็นโทเค็น STORJ จนถึงการจ่ายเงินเดือนกันยายน 2026 แดชบอร์ดอยู่ที่พอร์ต 14002"
   source: "6208f04947d2"
@@ -2903,11 +3512,11 @@ storj.rating.cons.0.text:
   text: "CoinDesk รายงานเมื่อวันที่ 27 กรกฎาคม 2026 ว่า Storj Labs ยื่นขอความคุ้มครองการล้มละลายตาม Chapter 11"
   source: "64be355f8a0c"
 storj.rating.cons.1.text:
-  text: "เงินที่ค้างจ่ายให้ผู้ดูแลโหนดก่อนการยื่นเข้าสู่กระบวนการยื่นคำร้องในคดีล้มละลาย"
-  source: "57fc1c448578"
-storj.rating.cons.2.text:
   text: "โหนดใหม่ถูกหักรายได้ไว้ 75% จากนั้น 50% แล้ว 25% ในเก้าเดือนแรก ครึ่งหนึ่งจะคืนในเดือนที่ 16 และส่วนที่เหลือจะคืนเฉพาะเมื่อออกจากเครือข่ายอย่างถูกวิธี"
   source: "73c15c028e81"
+storj.rating.cons.2.text:
+  text: "ลูกค้าเก็บชิ้นส่วนไฟล์ที่เข้ารหัสไว้ และไม่มีใครส่งทราฟฟิกผ่าน IP นี้ แต่เราไม่พบว่า Storj ระบุไว้ที่ใดว่าลูกค้าเป็นใครหรือตรวจสอบอย่างไร"
+  source: "7dec7f83c580"
 storj.rating.cons.3.text:
   text: "ลูกค้าเก็บชิ้นส่วนไฟล์ที่เข้ารหัสไว้ และไม่มีใครส่งทราฟฟิกผ่าน IP นี้ แต่เราไม่พบว่า Storj ระบุไว้ที่ใดว่าลูกค้าเป็นใครหรือตรวจสอบอย่างไร"
   source: "7dec7f83c580"
@@ -2920,9 +3529,6 @@ storj.rating.pros.1.text:
 storj.rating.pros.2.text:
   text: "ไม่มีบัญชี ใช้เพียงที่อยู่กระเป๋าเงินและอีเมลสำหรับการแจ้งเตือนผู้ดูแล"
   source: "223370a666dc"
-storj.rating.pros.3.text:
-  text: "โหนดที่ใช้งานอยู่ยังได้รับเงินต่อหลังการยื่น"
-  source: "4fe86a05f5b4"
 storj.requirements.min_bandwidth:
   text: "อัปโหลด 5 Mbps"
   source: "0ad43a8f48e5"
@@ -2935,6 +3541,15 @@ storj.requirements.note:
 storj.short_description:
   text: "โหนดพื้นที่จัดเก็บแบบกระจายศูนย์ - $1.35/TB ที่จัดเก็บ + $1/TB ขาออก"
   source: "c68d5964b002"
+storj.rating.cons.4.text:
+  text: "Some node operators must submit a W-8 tax form before receiving payouts."
+  source: "e3b0c44298fc"
+storj.rating.cons.5.text:
+  text: "Storj said in November that July operator payments were still held pending a bankruptcy court decision."
+  source: "e3b0c44298fc"
+storj.rating.cons.6.text:
+  text: "Storj's operator terms allow only one node per public internet address."
+  source: "e3b0c44298fc"
 supportxmr.cashout.notes:
   text: "SupportXMR จ่ายเงินเข้าที่อยู่เมื่อยอดคงเหลือถึงเกณฑ์ (ค่าเริ่มต้น 0.1 XMR) บนเว็บไซต์ยังขอจ่ายเงินทันทีได้ตั้งแต่ 0.01 XMR โดยมีค่าธรรมเนียม 0.001 XMR"
   source: "f3c8eaa23884"
@@ -2980,6 +3595,12 @@ supportxmr.requirements.note:
 supportxmr.short_description:
   text: "พูลขุด Monero ติดตามด้วยที่อยู่รับเงิน"
   source: "9addded0c933"
+supportxmr.rating.cons.2.text:
+  text: "We could not find SupportXMR terms that address servers or containers."
+  source: "e3b0c44298fc"
+supportxmr.rating.pros.0.text:
+  text: "SupportXMR’s setup asks for a Monero payout address as the mining username."
+  source: "e3b0c44298fc"
 swarm-bee.cashout.notes:
   text: "รางวัลสะสมเป็น xBZZ บน Gnosis Chain ที่ที่อยู่และ chequebook ของโหนด ถอนผ่าน HTTP API ของ Bee ในเครื่องทางอุโมงค์ SSH แล้วแลกหรือขายบนแพลตฟอร์มที่รองรับ Gnosis"
   source: "2a62326d31c7"
@@ -3077,8 +3698,8 @@ swarm-bee.rating.cons.1.text:
   text: "ถอนสเตก 10 xBZZ ไม่ได้หลังล็อกแล้ว และการละเมิดโปรโตคอลอาจทำให้รางวัลถูกแช่แข็งหรือตัดลด"
   source: "7dde48c65b88"
 swarm-bee.rating.cons.2.text:
-  text: "โหนดที่วางสเตกและทำงานอยู่ได้เฉลี่ย 11.14 xBZZ ต่อเดือนในกรกฎาคม 2026 ต่ำกว่า $1/เดือนตามราคาที่สังเกตได้"
-  source: "eac6428c7f6b"
+  text: "ใคร ๆ ก็อัปโหลดขึ้น Swarm ได้โดยไม่ต้องขออนุญาต โหนดจัดเก็บชิ้นข้อมูลที่เข้ารหัสโดยไม่ตรวจสอบผู้อัปโหลด"
+  source: "230a0412e3df"
 swarm-bee.rating.cons.3.text:
   text: "ใคร ๆ ก็อัปโหลดขึ้น Swarm ได้โดยไม่ต้องขออนุญาต โหนดจัดเก็บชิ้นข้อมูลที่เข้ารหัสโดยไม่ตรวจสอบผู้อัปโหลด"
   source: "230a0412e3df"
@@ -3103,6 +3724,9 @@ swarm-bee.requirements.note:
 swarm-bee.short_description:
   text: "โหนดพื้นที่จัดเก็บ Ethereum Swarm Bee: อิมเมจ Docker ทางการ รับ xBZZ บน Gnosis Chain"
   source: "c9850d1746b0"
+swarm-bee.rating.cons.4.text:
+  text: "Fewer than half of active staking nodes won a reward in November 2026, according to Swarm's report."
+  source: "e3b0c44298fc"
 teneo.cashout.notes:
   text: "รางวัล Beacon Drop จ่ายเป็น USDC เข้ากระเป๋าเงินที่ผูกไว้ใน Expedition Hub โดย Hub จะแสดงจำนวนวันที่เหลือสำหรับผูกกระเป๋าเงิน รางวัลที่ไม่ได้ผูกกระเป๋าเงินทันเวลาจะถูกริบ"
   source: "4edbb3f949fe"
@@ -3128,8 +3752,8 @@ teneo.rating.cons.2.text:
   text: "จนถึงเดือนพฤศจิกายน 2026 ยังไม่มีการยืนยันวันเปิดตัว การจัดสรร หรือขั้นตอนการเคลม $TENEO หลังจากเป้าหมายเดิมในไตรมาสที่สองของปี 2026 ผ่านไปแล้ว"
   source: "77717754fe10"
 teneo.rating.cons.3.text:
-  text: "CashPilot ไม่ได้เรียกใช้ Teneo ต้องติดตั้งแอป Beacon ของผู้ให้บริการเอง CashPilot จึงติดตั้งใช้งานหรืออัปเดตให้ไม่ได้ ยังไม่ได้ตรวจสอบข้อกำหนดเรื่องคอนเทนเนอร์"
-  source: "e13c3bdfca7b"
+  text: "Teneo ระบุว่าทราฟฟิกมาจากลูกค้าธุรกิจที่ผ่านการตรวจสอบ และบล็อกที่อยู่ส่วนตัวและพอร์ตที่เสี่ยงต่อการใช้งานในทางที่ผิด แต่ไม่ได้บอกว่าตรวจสอบลูกค้าเหล่านั้นอย่างไร"
+  source: "b3d1634ab7a1"
 teneo.rating.cons.4.text:
   text: "Teneo ระบุว่าทราฟฟิกมาจากลูกค้าธุรกิจที่ผ่านการตรวจสอบ และบล็อกที่อยู่ส่วนตัวและพอร์ตที่เสี่ยงต่อการใช้งานในทางที่ผิด แต่ไม่ได้บอกว่าตรวจสอบลูกค้าเหล่านั้นอย่างไร"
   source: "b3d1634ab7a1"
@@ -3145,6 +3769,18 @@ teneo.requirements.note:
 teneo.short_description:
   text: "แอปแบนด์วิดท์ DePIN (Beacon) - Fragments สำหรับจับรางวัล USDC ประจำฤดูกาล +100 Fragments เมื่อใช้ลิงก์แนะนำ"
   source: "611b2fe95a62"
+teneo.rating.cons.5.text:
+  text: "The ELOOP Foundation operates Teneo Beacon."
+  source: "e3b0c44298fc"
+teneo.rating.cons.6.text:
+  text: "Teneo introduced Beacon in June 2026 as the successor to its original browser-extension Community Node."
+  source: "e3b0c44298fc"
+teneo.rating.cons.7.text:
+  text: "The Beacon help page sends operators to Discord and the FAQ."
+  source: "e3b0c44298fc"
+teneo.rating.cons.8.text:
+  text: "Only one Beacon earns per internet connection. Teneo limits which datacenter hosting providers can earn and pays those at half the Fragment rate."
+  source: "e3b0c44298fc"
 theta-edge.description:
   text: "Theta Network เป็นเครือข่ายส่งวิดีโอและประมวลผล AI แบบกระจายศูนย์ที่มีมานาน (ตั้งแต่ปี 2018) ผู้ใช้เรียกใช้ Edge Node ที่แชร์แบนด์วิดท์ พื้นที่จัดเก็บ และพลังประมวลผล มีพันธมิตรด้านเนื้อหารายใหญ่ ได้รับโทเค็น TFUEL\n"
   source: "6d74a9520fd5"
@@ -3163,6 +3799,24 @@ theta-edge.rating.cons.0.text:
 theta-edge.short_description:
   text: "CDN แบบกระจายศูนย์ + การประมวลผล AI - รางวัล TFUEL โครงการที่มีมานาน"
   source: "aa7432c1c003"
+theta-edge.rating.cons.1.text:
+  text: "Theta describes video relaying, transcoding and rendering jobs. The Edge Node release gives no details about screening the buyers of that work."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.0.text:
+  text: "Theta Labs publishes an official Docker image for running Edge Node on Linux."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.1.text:
+  text: "Theta’s setup and wallet documentation show how node operators send TFUEL to another wallet."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.2.text:
+  text: "Theta Labs published Edge Node v3.0.6 in 2021."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.3.text:
+  text: "Theta Labs, Inc. is the named company behind Theta’s edge computing technology."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.4.text:
+  text: "Theta Labs moved the same Edge Node client out of beta in 2026."
+  source: "e3b0c44298fc"
 titan.description:
   text: "Titan Network เป็นแพลตฟอร์ม DePIN ที่แชร์ที่อยู่ IP พื้นที่จัดเก็บ และแบนด์วิดท์ เพื่อแลกกับรางวัลเป็นโทเค็น TNT มีให้ใช้บน Windows, Mac และ Android โหนดมีส่วนร่วมใน CDN และชั้นพื้นที่จัดเก็บแบบกระจายศูนย์ รายได้ทั่วไปอยู่ที่ $5-30/เดือน ขึ้นอยู่กับทรัพยากรที่แชร์และตำแหน่งทางภูมิศาสตร์\n"
   source: "0025b1c985a4"
@@ -3187,6 +3841,27 @@ titan.requirements.min_storage:
 titan.short_description:
   text: "DePIN แชร์ IP พื้นที่จัดเก็บ แบนด์วิดท์ - $5-30/เดือน"
   source: "799e68401067"
+titan.rating.cons.2.text:
+  text: "Titan documents withdrawals in TNT to compatible crypto wallets."
+  source: "e3b0c44298fc"
+titan.rating.cons.3.text:
+  text: "Titan can close accounts and keep accrued unpaid or locked rewards."
+  source: "e3b0c44298fc"
+titan.rating.cons.4.text:
+  text: "Titan lists enterprise uses such as content delivery and web data collection. Its terms leave general buyer checks unexplained."
+  source: "e3b0c44298fc"
+titan.rating.cons.5.text:
+  text: "Titan’s app privacy notice covers device details, location, diagnostics and network activity."
+  source: "e3b0c44298fc"
+titan.rating.pros.0.text:
+  text: "Titan’s terms list servers among the devices on which its software can run."
+  source: "e3b0c44298fc"
+titan.rating.pros.1.text:
+  text: "Titan traces the project to 2021, when it began building a Filecoin retrieval and delivery layer."
+  source: "e3b0c44298fc"
+titan.rating.pros.2.text:
+  text: "Titan’s terms identify Titan Network as a company incorporated in the Cayman Islands."
+  source: "e3b0c44298fc"
 traffmonetizer.cashout.notes:
   text: "ขั้นต่ำ $10 ไม่มี PayPal อีกต่อไป ให้บันทึกช่องทางรับเงินหนึ่งช่องทางในโปรไฟล์ก่อน: USDT บน Solana หรือ TON (ค่าธรรมเนียมต่ำสุด), Arbitrum (ค่าธรรมเนียมต่ำ) หรือ Tron TRC20 (ค่าธรรมเนียมเครือข่ายสูง) หรือโอนผ่านธนาคารตั้งแต่ $1,000 ที่อยู่แรกที่บันทึกจะมีผลทันที การเปลี่ยนภายหลังต้องยืนยันทางอีเมล แดชบอร์ดอาจขอช่องทางติดต่อทางแอปแชต (WhatsApp, Telegram หรือ Skype) ก่อนการถอนครั้งแรก คำขอจะจ่ายเป็นจำนวนดอลลาร์เต็ม ส่วนเศษเซนต์จะคงอยู่ในยอดคงเหลือ"
   source: "0bf13220a706"
@@ -3242,8 +3917,8 @@ traffmonetizer.rating.cons.2.text:
   text: "คริปโตหรือการโอนผ่านธนาคารตั้งแต่ $1,000 เท่านั้น ไม่มี PayPal แล้ว และคำขอจ่ายเป็นจำนวนดอลลาร์เต็มเท่านั้น"
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "ข้อกำหนดของ Traffmonetizer อนุญาตเฉพาะ IP ที่อยู่อาศัย และห้ามใช้เซิร์ฟเวอร์ VPN และพร็อกซี เครื่องที่อยู่บนการเชื่อมต่อแบบโฮสติ้งจึงละเมิดข้อกำหนด"
-  source: "d858b41e4c11"
+  text: "ผู้รีวิวบน Trustpilot สี่รายตั้งแต่ปี 2023 ถึง 2025 รายงานว่ารายได้ช้ามาก เช่น หนึ่งเซนต์ต่อวันจากสี่อุปกรณ์ หรือเกือบสองปีกว่าจะถึง $10"
+  source: "16701da2a495"
 traffmonetizer.rating.cons.4.text:
   text: "ผู้รีวิวบน Trustpilot สี่รายตั้งแต่ปี 2023 ถึง 2025 รายงานว่ารายได้ช้ามาก เช่น หนึ่งเซนต์ต่อวันจากสี่อุปกรณ์ หรือเกือบสองปีกว่าจะถึง $10"
   source: "16701da2a495"
@@ -3262,6 +3937,18 @@ traffmonetizer.requirements.note:
 traffmonetizer.short_description:
   text: "แชร์แบนด์วิดท์ - เฉพาะ IP ที่อยู่อาศัย ยืนยันตัวตนด้วยโทเค็น"
   source: "5c10c688195c"
+traffmonetizer.rating.cons.5.text:
+  text: "The privacy policy lists device model, charging state, location and app analytics."
+  source: "e3b0c44298fc"
+traffmonetizer.rating.cons.6.text:
+  text: "ข้อกำหนดของ Traffmonetizer อนุญาตเฉพาะ IP ที่อยู่อาศัย และห้ามใช้เซิร์ฟเวอร์ VPN และพร็อกซี เครื่องที่อยู่บนการเชื่อมต่อแบบโฮสติ้งจึงละเมิดข้อกำหนด"
+  source: "d858b41e4c11"
+traffmonetizer.rating.pros.2.text:
+  text: "Our USDT payout arrived on Arbitrum about two and a half days after we requested it."
+  source: "e3b0c44298fc"
+traffmonetizer.rating.pros.3.text:
+  text: "TraffMonetizer says it verifies marketing and advertising customers before granting access. Its compliance team approves destinations before routing traffic."
+  source: "e3b0c44298fc"
 unmineable.cashout.notes:
   text: "unMineable จ่ายเงินเข้าที่อยู่เมื่อยอดคงเหลือถึงเกณฑ์การจ่ายเงินของเหรียญ เกณฑ์แตกต่างกันตามเหรียญและเครือข่าย CashPilot จะอ่านเกณฑ์ที่ unMineable รายงานสำหรับที่อยู่นี้"
   source: "119caa81a181"
@@ -3352,6 +4039,15 @@ unmineable.requirements.hosting_note:
 unmineable.short_description:
   text: "ขุดด้วย CPU และรับเงินเป็นเหรียญที่เลือก"
   source: "03bd0d4f2004"
+unmineable.rating.cons.4.text:
+  text: "The privacy policy describes activity logs, analytics, and worker and reward records."
+  source: "e3b0c44298fc"
+unmineable.rating.cons.5.text:
+  text: "An ordinary mining setup uses a payout address. The terms allow extra identity verification before payout."
+  source: "e3b0c44298fc"
+unmineable.rating.cons.6.text:
+  text: "unMineable’s terms leave container use unspecified."
+  source: "e3b0c44298fc"
 uprock.cashout.notes:
   text: "โทเค็น UPT ถอนเข้ากระเป๋าเงิน Solana ได้ตั้งแต่ 250 UPT โดยต้องเปิดการยืนยันตัวตนสองขั้นตอน มีค่าธรรมเนียมการถอน"
   source: "9a70ab978908"
@@ -3374,14 +4070,26 @@ uprock.rating.cons.0.text:
   text: "ศูนย์ช่วยเหลือของ UpRock ระบุว่าการถอนเป็นโทเค็น UPT เข้ากระเป๋าเงิน Solana ขั้นต่ำ 250 UPT"
   source: "0e76003a78e8"
 uprock.rating.cons.1.text:
-  text: "รางวัลเป็นโทเค็น UPT ผู้รีวิวและรีวิวจากบุคคลที่สามระบุว่ามีมูลค่าต่ำมาก"
-  source: "15e178a37580"
+  text: "ศูนย์ช่วยเหลือของ UpRock ระบุว่าการถอนเป็นโทเค็น UPT เข้ากระเป๋าเงิน Solana ขั้นต่ำ 250 UPT"
+  source: "0e76003a78e8"
 uprock.rating.cons.2.text:
   text: "CashPilot ไม่ได้เรียกใช้ UpRock ต้องใช้แอปหรือส่วนขยายของผู้ให้บริการเอง CashPilot จึงติดตั้งใช้งานหรืออัปเดตให้ไม่ได้ ยังไม่ได้ตรวจสอบข้อกำหนดเรื่องคอนเทนเนอร์"
   source: "51f68f082425"
 uprock.short_description:
   text: "แชร์อินเทอร์เน็ต DePIN - จ่ายเป็นคริปโต ส่วนขยายเบราว์เซอร์เป็นหลัก"
   source: "8a2d46191a56"
+uprock.rating.cons.3.text:
+  text: "UpRock says the app’s base rate can be low and varies with the device’s location and connection."
+  source: "e3b0c44298fc"
+uprock.rating.pros.0.text:
+  text: "UpRock identifies business customers that use spare bandwidth for monitoring and web data collection."
+  source: "e3b0c44298fc"
+uprock.rating.pros.1.text:
+  text: "UpRock says it can verify customers and ask them to prove their right to scrape data."
+  source: "e3b0c44298fc"
+uprock.rating.pros.2.text:
+  text: "UpRock’s acceptable use policy bars abusive traffic and lists uses it can investigate."
+  source: "e3b0c44298fc"
 urnetwork.description:
   text: "URnetwork เป็นเครือข่าย VPN และแชร์แบนด์วิดท์แบบกระจายศูนย์ สร้างรายได้จากการให้แบนด์วิดท์ในฐานะผู้ให้บริการในชุมชน ไบนารีของผู้ให้บริการยืนยันตัวตนด้วยอีเมลและรหัสผ่านบัญชี (คำสั่งย่อย auth-provide) และเก็บ JWT ของเซสชันที่ได้ไว้ในวอลุ่มข้อมูล อิมเมจ Docker อย่างเป็นทางการจาก BringYour, Inc.\n"
   source: "b2d9fdade2ff"
@@ -3407,8 +4115,8 @@ urnetwork.payout.notes:
   text: "ตั้ง coldkey ของ Bittensor ที่ ur.io/app/account/earnings (ลงนามด้วย Talisman, TAO.com หรือกระเป๋าเงิน WalletConnect) แล้วเคลมแต่ละรอบ Epoch ที่สิ้นสุดแล้ว การเคลมจ่ายค่าแก๊สเป็น TAO จากคีย์แก๊ส EVM รอบ Epoch ที่ไม่ได้เคลมจะหมดอายุ และการจ่ายเงิน USDC แบบเดิมถูกยกเลิกเมื่อไม่ได้ผูกกระเป๋าเงินภายใน 30 วัน"
   source: "3b2d56971147"
 urnetwork.rating.cons.0.text:
-  text: "รอบ Epoch ที่ไม่ได้เคลมจะหมดอายุ และการจ่ายเงิน USDC แบบเดิมถูกยกเลิกสำหรับเครือข่ายที่ไม่ได้ผูกกระเป๋าเงินภายใน 30 วัน"
-  source: "8df4496c47ef"
+  text: "URnetwork เดิมชื่อ BringYour เอกสาร whitepaper ที่เก็บถาวรไว้ยังใช้ชื่อเดิม"
+  source: "117e18fed61e"
 urnetwork.rating.cons.1.text:
   text: "ตั้งแต่ตุลาคม 2026 รางวัลจ่ายเป็น SN25α ซึ่งเป็นโทเค็นของ subnet บน Bittensor และการเคลมแต่ละครั้งเสียค่าแก๊สเป็น TAO"
   source: "f335a63825dc"
@@ -3433,6 +4141,12 @@ urnetwork.referral.bonus.referrer:
 urnetwork.short_description:
   text: "VPN/แบนด์วิดท์แบบกระจายศูนย์ - ยืนยันตัวตนด้วยอีเมล+รหัสผ่าน เซสชัน JWT ในวอลุ่ม"
   source: "ee8666358a75"
+urnetwork.rating.pros.3.text:
+  text: "Settlement v2 credits do not expire. URnetwork pays the network fee when it claims on your behalf."
+  source: "e3b0c44298fc"
+urnetwork.rating.pros.4.text:
+  text: "URnetwork pays the network fee when it claims settlement v2 rewards on your behalf."
+  source: "e3b0c44298fc"
 vast-ai.cashout.notes:
   text: "รายได้สะสมในยอดคงเหลือ Vast.ai ถอนผ่าน Wise, PayPal หรือ Stripe"
   source: "4fd2a1b89e19"
@@ -3478,6 +4192,24 @@ vast-ai.requirements.min_storage:
 vast-ai.short_description:
   text: "ตลาด GPU - ตั้งราคาเอง, RTX 3090 ~$0.20-0.40/ชม."
   source: "74bf0bdf465f"
+vast-ai.rating.cons.2.text:
+  text: "Vast.ai’s marketplace privacy policy lists broad contact, demographic, and payment data collection."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.3.text:
+  text: "Vast.ai’s publicly filed hosting agreement does not give hosts access to the host software source code."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.4.text:
+  text: "Vast.ai requires a verified account with a payout provider that can receive business payments."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.5.text:
+  text: "Vast.ai sends hosts to other operators on Discord for machine setup and troubleshooting."
+  source: "e3b0c44298fc"
+vast-ai.rating.pros.2.text:
+  text: "Vast.ai documents hosting from a Linux server."
+  source: "e3b0c44298fc"
+vast-ai.rating.pros.3.text:
+  text: "Vast.ai incorporated in 2016 and launched the marketplace in 2018."
+  source: "e3b0c44298fc"
 wipter.cashout.notes:
   text: "Wipter ไม่มีแดชบอร์ดเว็บ เปิดแอป Wipter บนเดสก์ท็อปหรือโทรศัพท์ เข้าสู่ระบบ และขอจ่ายเงินในแอปเมื่อยอดคงเหลือถึง $20 Wipter จ่ายเป็น USDT บน BNB Smart Chain (BEP20) เท่านั้น เข้ากระเป๋าเงินที่ตั้งไว้ในส่วน Payments ของแอป ไม่มีตัวเลือก PayPal"
   source: "80cc5b3e017b"
@@ -3505,6 +4237,30 @@ wipter.referral.bonus.referrer:
 wipter.short_description:
   text: "แชร์แบนด์วิดท์ - อ้างว่าได้สูงสุด $1/GB จ่ายขั้นต่ำ $20"
   source: "01d7d7fa2c7d"
+wipter.rating.cons.1.text:
+  text: "Wipter forfeits unrequested earnings and earnings below the minimum when an account closes."
+  source: "e3b0c44298fc"
+wipter.rating.cons.2.text:
+  text: "Wipter can terminate an account for suspected violations and keep its unpaid earnings."
+  source: "e3b0c44298fc"
+wipter.rating.cons.3.text:
+  text: "Wipter lists uses such as website testing and gives no details on how it checks traffic buyers."
+  source: "e3b0c44298fc"
+wipter.rating.cons.4.text:
+  text: "Wipter’s app terms let it audit internet traffic. Its privacy policy lists location, device details and activity for its website."
+  source: "e3b0c44298fc"
+wipter.rating.cons.5.text:
+  text: "Wipter says earnings depend on traffic, connection quality and location. Rates vary and earnings are not guaranteed."
+  source: "e3b0c44298fc"
+wipter.rating.cons.6.text:
+  text: "Wipter’s desktop sharing service was described as new in 2024."
+  source: "e3b0c44298fc"
+wipter.rating.cons.7.text:
+  text: "The terms name ByteCrafted LLC as Wipter’s operator."
+  source: "e3b0c44298fc"
+wipter.rating.cons.8.text:
+  text: "Wipter’s terms leave container use unaddressed."
+  source: "e3b0c44298fc"
 xmrig.cashout.notes:
   text: "พูลจ่ายเงินเข้าที่อยู่ Monero เมื่อยอดคงเหลือถึงเกณฑ์ พูลจะเก็บยอดคงเหลือไว้จนกว่าจะจ่าย"
   source: "50ba1d778c7d"
@@ -3557,11 +4313,11 @@ xmrig.rating.cons.0.text:
   text: "การจ่ายเงินต้องมี XMR มากพอให้ถึงเกณฑ์ของพูล"
   source: "4c765903b56d"
 xmrig.rating.cons.1.text:
-  text: "ผู้ให้บริการโฮสติ้งบางรายห้ามการขุดคริปโต"
-  source: "75c328007375"
-xmrig.rating.cons.2.text:
   text: "ค่าไฟที่เพิ่มขึ้นอาจสูงกว่ามูลค่า XMR ที่ได้"
   source: "e2c2f6aed230"
+xmrig.rating.cons.2.text:
+  text: "ผู้ให้บริการโฮสติ้งบางรายห้ามการขุดคริปโต"
+  source: "75c328007375"
 xmrig.rating.pros.0.text:
   text: "เครื่องขุดส่งแฮชไปยังพูลและไม่ได้ส่งต่อทราฟฟิกของผู้อื่น"
   source: "342d4fa7dcfd"
@@ -3580,9 +4336,99 @@ xmrig.short_description:
 kryptex-conflux.rating.cons.0.text:
   text: คุณตั้งค่าและเรียกใช้โปรแกรมขุดภายนอก CashPilot
   source: b01c87234b98
+kryptex-conflux.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.3.text:
+  text: "Rigel publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-nexa.rating.cons.0.text:
   text: คุณตั้งค่าและเรียกใช้โปรแกรมขุดภายนอก CashPilot
   source: b01c87234b98
+kryptex-nexa.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.3.text:
+  text: "Rigel publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-tari-cuckaroo29.rating.cons.0.text:
   text: คุณตั้งค่าและเรียกใช้โปรแกรมขุดภายนอก CashPilot
   source: b01c87234b98
+kryptex-tari-cuckaroo29.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.3.text:
+  text: "lolMiner publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"

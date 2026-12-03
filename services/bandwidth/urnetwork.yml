@@ -96,48 +96,54 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: poor
+    payout_terms: fair
     account_safety: unknown
     terms_fit: good
-    traffic_transparency: unknown
+    traffic_transparency: fair
     privacy: good
     identity_checks: good
     support: unknown
-    earnings_realism: poor
+    earnings_realism: unknown
     longevity: fair
   notes:
-    payout_record: The payout system changed in October 2026; we have no completed claim of our own to
-      report.
-    payout_terms: Unclaimed epochs expire, unlinked USDC payouts cancelled
-    account_safety: No reports found.
+    payout_record: We checked the current Bittensor settlement documentation and public payout discussions.
+      The reports we found describe the old USDC system, and we found no repeated payout reports for settlement
+      v2.
+    payout_terms: Provider rewards are crypto only. Settlement v2 credit does not expire, and URnetwork
+      can pay the claim fee.
+    account_safety: We checked URnetwork’s account terms and payout documentation. We found no rule or
+      repeated reports on how a ban affects provider rewards.
     terms_fit: Own Docker image, works on VPS and residential connections
-    traffic_transparency: We did not find how buyers of the traffic are checked.
+    traffic_transparency: The network carries traffic for members and documents exit filtering. We did
+      not find how it vets users before they join.
     privacy: Provider client source code is published
     identity_checks: A claim needs only a Bittensor wallet you control
-    support: URnetwork's support answered our email about the new payout page; one ticket is not a record.
-    earnings_realism: "Paid in SN25\u03B1 subnet token, each claim costs TAO gas"
+    support: URnetwork replied to our payout-page question. We checked its help documentation and public
+      discussions but found too few other reports to judge its response record.
+    earnings_realism: SN25α has a quoted market price. We checked the settlement documentation and subnet
+      market data but found no typical earnings for one home connection.
     longevity: Formerly BringYour, the whitepaper carries the old name
   cons:
-  - text: Unclaimed epochs expire, and the old USDC payouts were cancelled for networks with no wallet
-      linked within 30 days.
-    criterion: payout_terms
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/urnetwork.yml
-    checked_on: "2026-11-04"
-  - text: Since October 2026 rewards are paid in SN25α, a Bittensor subnet token, and each claim costs
-      gas in TAO.
-    criterion: earnings_realism
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/urnetwork.yml
-    checked_on: "2026-11-04"
   - text: URnetwork was formerly BringYour; its archived whitepaper carries the old name.
     criterion: longevity
     kind: terms
     source: https://docs.ur.io/archive/whitepaper
     checked_on: "2026-11-04"
+  - text: URnetwork settles current provider rewards in a Bittensor token. Receiving it requires a Bittensor
+      wallet.
+    criterion: payout_terms
+    kind: terms
+    source: https://ur.io/docs/integrate-provider
+    checked_on: "2026-12-03"
+  - text: URnetwork identifies who can use the connection and describes traffic filters. It does not describe
+      vetting users before granting access.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://ur.io/docs/overview
+    checked_on: "2026-12-03"
   pros:
   - text: URnetwork publishes the source code of its provider client.
     criterion: privacy
@@ -155,3 +161,13 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/urnetwork.yml
     checked_on: "2026-11-04"
+  - text: Settlement v2 credits do not expire. URnetwork pays the network fee when it claims on your behalf.
+    criterion: payout_terms
+    kind: terms
+    source: https://ur.io/docs/api/other
+    checked_on: "2026-12-03"
+  - text: URnetwork pays the network fee when it claims settlement v2 rewards on your behalf.
+    criterion: earnings_realism
+    kind: terms
+    source: https://ur.io/docs/api/other
+    checked_on: "2026-12-03"

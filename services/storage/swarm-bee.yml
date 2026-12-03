@@ -177,7 +177,7 @@ disclosure:
     or slashed stakes occur on protocol violations.
 
 rating:
-  reviewed_on: "2026-11-30"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
@@ -186,59 +186,70 @@ rating:
     traffic_transparency: fair
     privacy: good
     identity_checks: good
-    support: unknown
+    support: fair
     earnings_realism: fair
     longevity: good
   notes:
-    payout_record: Rewards are settled on Gnosis Chain; we have not run our own staking node to report payouts.
-    payout_terms: Pays xBZZ on Gnosis Chain; you swap and off-ramp yourself, and the 10 xBZZ stake is non-refundable.
-    account_safety: Permissionless protocol, but the 10 xBZZ stake is non-refundable and can be frozen/slashed on misbehavior.
+    payout_record: Swarm reports network-wide staking payouts. We checked the November report and payout
+      docs but could not verify our own receipt or a pattern in individual payout experiences.
+    payout_terms: Pays xBZZ on Gnosis Chain; you swap and off-ramp yourself, and the 10 xBZZ stake is
+      non-refundable.
+    account_safety: Permissionless protocol, but the 10 xBZZ stake is non-refundable and can be frozen/slashed
+      on misbehavior.
     terms_fit: Ethereum Swarm publishes official multi-arch Docker images for Bee.
-    traffic_transparency: Encrypted chunk storage with no IP proxying, though uploaders are permissionless and unvetted.
+    traffic_transparency: Encrypted chunk storage with no IP proxying, though uploaders are permissionless
+      and unvetted.
     privacy: Bee is open source under the BSD-3-Clause licence.
     identity_checks: Permissionless node; no signup, account, or KYC required.
-    support: Community channels exist; we have not tested response times.
-    earnings_realism: July 2026 average was 11.14 xBZZ per active staking node, under $1/month.
+    support: Swarm directs node operators to community support on Discord.
+    earnings_realism: The November report counts 1,843 winning nodes out of 4,079 active staking nodes.
     longevity: Ethereum Swarm has developed Bee in the open since 2020.
   cons:
-    - text: Requires a non-refundable 10 xBZZ stake plus xDAI gas on Gnosis Chain, and pays in xBZZ only.
-      criterion: payout_terms
-      kind: terms
-      source: https://docs.ethswarm.org/docs/bee/working-with-bee/staking
-      checked_on: "2026-11-30"
-    - text: The 10 xBZZ stake cannot be withdrawn once locked, and protocol violations can freeze or slash rewards.
-      criterion: account_safety
-      kind: terms
-      source: https://docs.ethswarm.org/docs/bee/working-with-bee/staking
-      checked_on: "2026-11-30"
-    - text: Active staking nodes averaged 11.14 xBZZ per month in July 2026, under $1/month at observed prices.
-      criterion: earnings_realism
-      kind: terms
-      source: https://www.ethswarm.org/blog/2026/swarm-state-of-the-network-july-2026/
-      checked_on: "2026-11-30"
-    - text: Uploaders on Swarm are permissionless; nodes store encrypted chunks without uploader vetting.
-      criterion: traffic_transparency
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/services/storage/swarm-bee.yml
-      checked_on: "2026-11-30"
+  - text: Requires a non-refundable 10 xBZZ stake plus xDAI gas on Gnosis Chain, and pays in xBZZ only.
+    criterion: payout_terms
+    kind: terms
+    source: https://docs.ethswarm.org/docs/bee/working-with-bee/staking
+    checked_on: "2026-11-30"
+  - text: The 10 xBZZ stake cannot be withdrawn once locked, and protocol violations can freeze or slash
+      rewards.
+    criterion: account_safety
+    kind: terms
+    source: https://docs.ethswarm.org/docs/bee/working-with-bee/staking
+    checked_on: "2026-11-30"
+  - text: Uploaders on Swarm are permissionless; nodes store encrypted chunks without uploader vetting.
+    criterion: traffic_transparency
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/storage/swarm-bee.yml
+    checked_on: "2026-11-30"
+  - text: Swarm directs Bee node troubleshooting to the community Discord.
+    criterion: support
+    kind: terms
+    source: https://docs.ethswarm.org/docs/bee/working-with-bee/staking/
+    checked_on: "2026-12-03"
+  - text: Fewer than half of active staking nodes won a reward in November 2026, according to Swarm's
+      report.
+    criterion: earnings_realism
+    kind: terms
+    source: https://www.ethswarm.org/blog/2026/swarm-state-of-the-network-november-2026/
+    checked_on: "2026-12-03"
   pros:
-    - text: Ethereum Swarm publishes official multi-arch Docker images (amd64, arm64, arm/v7) for Bee.
-      criterion: terms_fit
-      kind: terms
-      source: https://hub.docker.com/r/ethersphere/bee
-      checked_on: "2026-11-30"
-    - text: Bee is open source under the BSD-3-Clause licence.
-      criterion: privacy
-      kind: terms
-      source: https://github.com/ethersphere/bee
-      checked_on: "2026-11-30"
-    - text: Permissionless node with no signup, account, or identity checks.
-      criterion: identity_checks
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/services/storage/swarm-bee.yml
-      checked_on: "2026-11-30"
-    - text: Developed in the open by the Swarm Foundation since 2020.
-      criterion: longevity
-      kind: terms
-      source: https://github.com/ethersphere/bee
-      checked_on: "2026-11-30"
+  - text: Ethereum Swarm publishes official multi-arch Docker images (amd64, arm64, arm/v7) for Bee.
+    criterion: terms_fit
+    kind: terms
+    source: https://hub.docker.com/r/ethersphere/bee
+    checked_on: "2026-11-30"
+  - text: Bee is open source under the BSD-3-Clause licence.
+    criterion: privacy
+    kind: terms
+    source: https://github.com/ethersphere/bee
+    checked_on: "2026-11-30"
+  - text: Permissionless node with no signup, account, or identity checks.
+    criterion: identity_checks
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/services/storage/swarm-bee.yml
+    checked_on: "2026-11-30"
+  - text: Developed in the open by the Swarm Foundation since 2020.
+    criterion: longevity
+    kind: terms
+    source: https://github.com/ethersphere/bee
+    checked_on: "2026-11-30"

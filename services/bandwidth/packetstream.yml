@@ -126,31 +126,39 @@ disclosure:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: fair
     payout_terms: fair
     account_safety: fair
     terms_fit: good
     traffic_transparency: fair
-    privacy: unknown
+    privacy: fair
     identity_checks: good
     support: poor
-    earnings_realism: unknown
+    earnings_realism: fair
     longevity: good
   notes:
-    payout_record: Late or missing payouts reported in 2025 and 2026, others paid
+    payout_record: We received our PayPal payout the same day. Several other users reported delayed or
+      missing payouts.
     payout_terms: PayPal only, 3% cashout fee
     account_safety: Earnings tied to fraud can be withheld or reversed
     terms_fit: Own Docker image, packetstream/psclient
     traffic_transparency: Proxy customers route traffic, no vetting described
-    privacy: The client is closed source; we did not review the privacy policy in depth.
+    privacy: The Packeter privacy policy lists operating, device and network data.
     identity_checks: No identity check, a PayPal address is enough
-    support: No replies to negative reviews, unanswered emails
-    earnings_realism: Two Trustpilot reviewers report close to a year to reach the $5 minimum; two is
-      below our user-reports threshold and we found no second source.
+    support: Our ticket was answered in about five hours. Other users report unanswered messages about
+      withdrawals.
+    earnings_realism: Earnings depend on traffic routed through the connection. Several users report slow
+      earnings.
     longevity: Named company under California law, running since 2018
   cons:
+  - text: Trustpilot notes PacketStream has not replied to negative reviews; reviewers report unanswered
+      emails.
+    criterion: support
+    kind: user_reports
+    source: https://www.trustpilot.com/review/packetstream.io
+    checked_on: "2026-11-04"
   - text: Trustpilot reviewers in 2025 and 2026 report payouts arriving late or not at all, and one long-time
       user says payouts slowed and then stopped; others in 2026 report being paid.
     criterion: payout_record
@@ -174,12 +182,18 @@ rating:
     kind: terms
     source: https://packetstream.io/terms-of-service/
     checked_on: "2026-11-04"
-  - text: Trustpilot notes PacketStream has not replied to negative reviews; reviewers report unanswered
-      emails.
-    criterion: support
+  - text: The Packeter policy lists device details, approximate location, connection status, traffic volume
+      and diagnostics.
+    criterion: privacy
+    kind: terms
+    source: https://packetstream.io/privacy-policy/
+    checked_on: "2026-12-03"
+  - text: Three users report slow earnings. One says it took nearly a year to reach the payout minimum
+      with the app running around the clock.
+    criterion: earnings_realism
     kind: user_reports
     source: https://www.trustpilot.com/review/packetstream.io
-    checked_on: "2026-11-04"
+    checked_on: "2026-12-03"
   pros:
   - text: PacketStream publishes its own Docker image, packetstream/psclient.
     criterion: terms_fit
@@ -206,3 +220,13 @@ rating:
     kind: press
     source: https://proxyway.com/reviews/packetstream-proxies
     checked_on: "2026-11-04"
+  - text: Our PayPal payout arrived about 15 hours after we requested it.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: PacketStream answered our support ticket in about five hours.
+    criterion: support
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"

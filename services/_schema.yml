@@ -314,11 +314,11 @@
 #   one at least one pro. requirements.container_prohibited: true requires
 #   terms_fit: poor. A user_reports item must show a pattern: at least three
 #   reviewers or posters describing the same specific problem, or two backed by
-#   an independent second source. Never a single complaint, and fewer than that
-#   is an unknown verdict with a note. A provider CashPilot does not run at all
-#   (an app, extension or device the user sets up) is terms_fit: fair. A fact from our own payouts goes
-#   into the provider's guide first, so the source is a public page with no
-#   account details. Thin evidence is an unknown verdict, never a padded one.
+#   an independent second source. Fewer than that leaves an unknown verdict with
+#   a note. Grade terms_fit on what the provider allows. If the user sets up the
+#   provider's own app, extension or device, explain that in the terms_fit note.
+#   Cite docs/research/our-payouts.md for first-hand payout and support evidence.
+#   Thin evidence is an unknown verdict with a note about the search.
 
 # device_link: (optional) for a device id the user must add to their account by hand,
 #   or the node earns for nobody (EarnApp, ProxyRack). Shown right after a

@@ -138,9 +138,9 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
-    payout_record: unknown
+    payout_record: fair
     payout_terms: poor
     account_safety: unknown
     terms_fit: good
@@ -149,18 +149,22 @@ rating:
     identity_checks: good
     support: unknown
     earnings_realism: unknown
-    longevity: unknown
+    longevity: fair
   notes:
-    payout_record: We have not published a reward claim of our own and found no pattern of reports.
+    payout_record: Anyone reported distributing delayed relay rewards. It later reported a separate claim
+      backlog.
     payout_terms: Earns nothing without 100 ANYONE locked for 180 days
-    account_safety: There is no account to ban.
+    account_safety: The protocol uses relay identities. We found too little evidence about what happens
+      to earned rewards if a relay is removed.
     terms_fit: CashPilot builds its own image from published relay software
     traffic_transparency: Relays other people's traffic unvetted, exits draw abuse
     privacy: Open-source fork of Tor, under Tor's licence
     identity_checks: No account to sign up for, only a wallet
-    support: No pattern found.
-    earnings_realism: Not measured.
-    longevity: Not checked on a primary source.
+    support: Anyone lists Discord, Telegram, and email tickets. We found too little evidence on how quickly
+      they are answered.
+    earnings_realism: Anyone documents how it calculates relay rewards. We found no comparable reports
+      of one home relay’s earnings.
+    longevity: The Foundation for Anyone operates the protocol. The project rebranded from ATOR in 2024.
   cons:
   - text: A relay earns nothing unless 100 ANYONE is locked for it for at least 180 days, and each reward
       claim is signed in your wallet.
@@ -174,6 +178,21 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/anyone-protocol.yml
     checked_on: "2026-11-04"
+  - text: The project rebranded from ATOR to Anyone in 2024.
+    criterion: longevity
+    kind: terms
+    source: https://docs.anyone.io/resources/roadmap
+    checked_on: "2026-12-03"
+  - text: Anyone distributed a second catch-up airdrop for relay rewards.
+    criterion: payout_record
+    kind: terms
+    source: https://t.me/anyonedevelopment/242?embed=1
+    checked_on: "2026-12-03"
+  - text: Anyone later reported a backlog of reward claims after redeploying its dashboard.
+    criterion: payout_record
+    kind: terms
+    source: https://t.me/anyonedevelopment/258?embed=1
+    checked_on: "2026-12-03"
   - text: The relay's identity, IP and uptime are published to the network directory, and any ContactInfo
       you set is public for good.
     criterion: privacy
@@ -196,3 +215,8 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/anyone-protocol.yml
     checked_on: "2026-11-04"
+  - text: The terms name the Foundation for Anyone as the operator.
+    criterion: longevity
+    kind: terms
+    source: https://www.anyone.io/terms
+    checked_on: "2026-12-03"

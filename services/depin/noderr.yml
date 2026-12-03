@@ -114,12 +114,12 @@ collector:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-12-02"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
     account_safety: unknown
-    terms_fit: fair
+    terms_fit: good
     traffic_transparency: fair
     privacy: fair
     identity_checks: good
@@ -127,25 +127,31 @@ rating:
     earnings_realism: poor
     longevity: fair
   notes:
-    payout_record: 'Testnet beta: the provider says rewards are paid in batches; we have no payout reports yet.'
-    payout_terms: Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed to run weekly; no minimum published
+    payout_record: 'Testnet beta: the provider says rewards are paid in batches; we have no payout reports
+      yet.'
+    payout_terms: Crypto only (testnet NODR on Base Sepolia), sent to the node wallet in batches designed
+      to run weekly; no minimum published
     account_safety: There is no account in the usual sense; the identity is a wallet.
-    terms_fit: Own app or extension, CashPilot cannot deploy or update it
-    traffic_transparency: Says others' web traffic exits through your IP when sharing is on, not who sends it or how they are checked
-    privacy: Wallet keys stay local; wallet address and score are public on-chain; setup counts on by default
+    terms_fit: CashPilot does not run Noderr; you use its own app, extension or Linux installer. Noderr
+      says the Linux node runs on servers, headless.
+    traffic_transparency: Says others' web traffic exits through your IP when sharing is on, not who sends
+      it or how they are checked
+    privacy: Wallet keys stay local; wallet address and score are public on-chain; setup counts on by
+      default
     identity_checks: No account, the app generates a wallet
     support: No reports found.
     earnings_realism: Testnet NODR with no market value, up to 2.4 a day
-    longevity: Noderr Foundation is named in the terms; its governance timelock on Base Sepolia dates from 13 Nov 2025; still a testnet, mainnet planned for Q4 2027
+    longevity: Noderr Foundation is named in the terms; its governance timelock on Base Sepolia dates
+      from 13 Nov 2025; still a testnet, mainnet planned for Q4 2027
   cons:
-  - text: Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and
-      2.4 NODR a day per wallet, paid in batches.
+  - text: Rewards are testnet NODR with no market value. The published cap is 0.1 NODR an hour and 2.4
+      NODR a day per wallet, paid in batches.
     criterion: earnings_realism
     kind: terms
     source: https://docs.noderr.xyz/node-operators/micro-nodes/
     checked_on: "2026-12-02"
-  - text: With sharing on, other people's web traffic exits through your IP address. Noderr does not
-      say who sends that traffic or how it checks them.
+  - text: With sharing on, other people's web traffic exits through your IP address. Noderr does not say
+      who sends that traffic or how it checks them.
     criterion: traffic_transparency
     kind: terms
     source: https://docs.noderr.xyz/node-operators/micro-nodes/setup-and-installation
@@ -161,14 +167,7 @@ rating:
     kind: terms
     source: https://docs.noderr.xyz/introduction/testnet-status
     checked_on: "2026-12-02"
-  - text: 'CashPilot does not run Noderr: you use the provider''s own app or extension, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml
-    checked_on: "2026-11-04"
-  - text: Rewards are paid only in testnet NODR, sent directly to the node wallet on Base Sepolia in
-      batches.
+  - text: Rewards are paid only in testnet NODR, sent directly to the node wallet on Base Sepolia in batches.
     criterion: payout_terms
     kind: terms
     source: https://docs.noderr.xyz/introduction/testnet-status
@@ -179,3 +178,8 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/noderr.yml
     checked_on: "2026-11-04"
+  - text: Noderr's Linux micronode is built for PCs and servers and runs headless.
+    criterion: terms_fit
+    kind: terms
+    source: https://micronodes.noderr.xyz/
+    checked_on: "2026-12-03"

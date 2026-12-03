@@ -102,32 +102,34 @@ disclosure:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
-    payout_record: unknown
+    payout_record: good
     payout_terms: fair
     account_safety: unknown
     terms_fit: good
-    traffic_transparency: unknown
-    privacy: unknown
+    traffic_transparency: fair
+    privacy: fair
     identity_checks: fair
     support: fair
     earnings_realism: unknown
-    longevity: unknown
+    longevity: good
   notes:
-    payout_record: Two Trustpilot reviewers report a late or missing payout and others report fast
-      payouts; neither side reaches our user-reports threshold.
-    payout_terms: $15 minimum, $1 to $3 USDT fee, bank wire from $1,000
-    account_safety: One Trustpilot reviewer alleges bans for criticism; one report is not a pattern.
+    payout_record: Multiple reviewers report receiving payouts, including in 2026. We found isolated reports
+      of a late or missing payout.
+    payout_terms: The minimum withdrawal is $15. Earn.fm’s help describes redeeming approved payouts through
+      Tremendous.
+    account_safety: We checked Earn.fm’s suspension guide, terms and reviewer reports. We found no rule
+      on what happens to earned funds after a ban or repeated reports of confiscation.
     terms_fit: Own Docker image, earnfm/earnfm-client
-    traffic_transparency: Earn.fm's terms page leads to the business terms of InfiniteProxies; we found
-      no page that says how buyers are vetted.
-    privacy: The client is closed source. One reviewer says a deleted account stayed in the database;
-      one report is not a pattern.
+    traffic_transparency: Earn.fm says data scientists use the bandwidth. The help page does not explain
+      how it checks who can buy access.
+    privacy: Earn.fm’s iOS privacy disclosure lists contact details and diagnostics.
     identity_checks: Billing profile with legal name and address first
     support: Reviewers report email and Discord support not answering
-    earnings_realism: Not measured.
-    longevity: We could not find the legal entity behind Earn.fm on its own pages.
+    earnings_realism: Earn.fm’s help says earnings depend on demand in your region. App-store reviews
+      differ, and we found no measured range for a typical home connection.
+    longevity: TeraShift GmbH has published Earn.fm since 2023.
   cons:
   - text: A $15 minimum, a $1 to $3 fee on USDT, and a bank wire only from $1,000.
     criterion: payout_terms
@@ -145,9 +147,36 @@ rating:
     kind: user_reports
     source: https://www.trustpilot.com/review/earn.fm
     checked_on: "2026-11-04"
+  - text: Earn.fm requires at least $15 before a withdrawal. PayPal payouts are redeemed through Tremendous.
+    criterion: payout_terms
+    kind: terms
+    source: https://help.earn.fm/portal/en/kb/articles/what-do-i-do-if-i-did-not-receive-my-payout
+    checked_on: "2026-12-03"
+  - text: Earn.fm says data scientists use the bandwidth. It does not explain who qualifies for access.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://help.earn.fm/portal/en/kb/articles/is-earnfm-secure
+    checked_on: "2026-12-03"
+  - text: Earn.fm’s iOS privacy disclosure says the app may collect contact details and diagnostics. The
+      developer may use contact data for marketing.
+    criterion: privacy
+    kind: terms
+    source: https://apps.apple.com/us/app/earnfm/id6459364793
+    checked_on: "2026-12-03"
   pros:
   - text: Earn.fm publishes its own Docker image, earnfm/earnfm-client.
     criterion: terms_fit
     kind: terms
     source: https://hub.docker.com/r/earnfm/earnfm-client
     checked_on: "2026-11-04"
+  - text: Several Earn.fm users report receiving their payouts, including two who reported their first
+      withdrawal in 2026.
+    criterion: payout_record
+    kind: user_reports
+    source: https://www.trustpilot.com/review/earn.fm
+    checked_on: "2026-12-03"
+  - text: TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023.
+    criterion: longevity
+    kind: terms
+    source: https://apps.apple.com/us/app/earnfm/id6459364793
+    checked_on: "2026-12-03"

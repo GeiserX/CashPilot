@@ -59,30 +59,33 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: unknown
-    account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
+    payout_terms: poor
+    account_safety: fair
+    terms_fit: good
+    traffic_transparency: fair
+    privacy: fair
     identity_checks: unknown
     support: unknown
     earnings_realism: poor
-    longevity: unknown
+    longevity: good
   notes:
-    payout_record: We found no pattern of user reports either way.
-    payout_terms: Earlier reward rules locked 40% of daily rewards; those rules are marked replaced and
-      we did not find the current ones.
-    account_safety: No reports found.
-    terms_fit: Own app or extension, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
-    privacy: Not reviewed.
-    identity_checks: Not documented.
-    support: No pattern found.
+    payout_record: We checked Titan’s reward guide and looked for confirmed withdrawals. We found no pattern
+      of timely or missed payments.
+    payout_terms: Titan lists token withdrawals to compatible wallets. Its terms also allow unpaid rewards
+      to be forfeited.
+    account_safety: Titan can keep unpaid or locked rewards when it terminates an account.
+    terms_fit: CashPilot does not run Titan. Set up the official app or node yourself.
+    traffic_transparency: Titan’s whitepaper describes checks for distributed crawler applications. The
+      published general buyer checks are incomplete.
+    privacy: Titan’s app privacy notice lists hardware details, location, usage and network activity.
+    identity_checks: Titan’s terms permit risk-based identity checks. We could not verify what a standard
+      withdrawal requires.
+    support: Titan lists community and direct support channels. We found no pattern of response times.
     earnings_realism: Galileo testnet nodes earned TNT4 only by completing assigned tasks.
-    longevity: We did not confirm the company behind Titan.
+    longevity: Titan dates its project to 2021 and names the Cayman Islands operator in its terms.
   cons:
   - text: >-
       Titan's Galileo testnet paid node rewards in TNT4. An online node earned
@@ -91,9 +94,45 @@ rating:
     kind: terms
     source: https://titannet.gitbook.io/titan-network-en/galileo-testnet/f.a.q./how-to-increase-node-rewards
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Titan: you use the provider''s own app or extension, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
+  - text: Titan’s terms let it keep accrued unpaid rewards when it closes an account.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.titannet.io/titan_terms_of_use.html
+    checked_on: "2026-12-03"
+  - text: Titan documents withdrawals in TNT to compatible crypto wallets.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.titannet.io/earn
+    checked_on: "2026-12-03"
+  - text: Titan can close accounts and keep accrued unpaid or locked rewards.
+    criterion: account_safety
+    kind: terms
+    source: https://www.titannet.io/titan_terms_of_use.html
+    checked_on: "2026-12-03"
+  - text: Titan lists enterprise uses such as content delivery and web data collection. Its terms leave
+      general buyer checks unexplained.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.titannet.io/titan_terms_of_use.html
+    checked_on: "2026-12-03"
+  - text: Titan’s app privacy notice covers device details, location, diagnostics and network activity.
+    criterion: privacy
+    kind: terms
+    source: https://www.titannet.io/titan_privacy_notice.html
+    checked_on: "2026-12-03"
+  pros:
+  - text: Titan’s terms list servers among the devices on which its software can run.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/titan.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://www.titannet.io/titan_terms_of_use.html
+    checked_on: "2026-12-03"
+  - text: Titan traces the project to 2021, when it began building a Filecoin retrieval and delivery layer.
+    criterion: longevity
+    kind: terms
+    source: https://titannet.gitbook.io/titan-network-en
+    checked_on: "2026-12-03"
+  - text: Titan’s terms identify Titan Network as a company incorporated in the Cayman Islands.
+    criterion: longevity
+    kind: terms
+    source: https://www.titannet.io/titan_terms_of_use.html
+    checked_on: "2026-12-03"

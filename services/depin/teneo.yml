@@ -79,32 +79,37 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-27"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: poor
     account_safety: unknown
     terms_fit: fair
     traffic_transparency: fair
-    privacy: unknown
+    privacy: fair
     identity_checks: unknown
-    support: unknown
+    support: fair
     earnings_realism: poor
-    longevity: unknown
+    longevity: fair
   notes:
-    payout_record: We found no independent reports of Beacon Drop payouts and have none of our own.
+    payout_record: Teneo describes seasonal prizes. We found too few independent payout reports to assess
+      payment timing.
     payout_terms: USDC only as seasonal draw prizes; points become non-transferable $AGENTIC
-    account_safety: No reports found.
-    terms_fit: Native app, CashPilot cannot deploy or update it
+    account_safety: The terms allow Teneo to suspend access. We found no terms or recurring reports about
+      whether confirmed prizes are kept after suspension.
+    terms_fit: CashPilot does not run Teneo. Use the Beacon app or the Beacon CLI.
     traffic_transparency: Vetted business customers, vetting not described
-    privacy: Not reviewed.
-    identity_checks: Not documented.
-    support: No pattern found.
+    privacy: Teneo describes collecting connection and device data, including metadata from jobs run by
+      the background browser.
+    identity_checks: The Beacon page documents a wallet for prizes. We did not verify what personal information
+      each winner must provide.
+    support: The Beacon help page sends operators to Discord and the FAQ.
     earnings_realism: No $TENEO launch date confirmed, Q2 2026 target passed
-    longevity: We did not confirm the company behind Teneo.
+    longevity: Teneo introduced Beacon in June 2026 as the successor to its original browser-extension
+      Community Node.
   cons:
-  - text: The Beacon's Fragments pay USDC only as prizes in seasonal draws, so running it does not
-      earn a set amount.
+  - text: The Beacon's Fragments pay USDC only as prizes in seasonal draws, so running it does not earn
+      a set amount.
     criterion: payout_terms
     kind: terms
     source: https://teneo-protocol.ai/beacon
@@ -121,15 +126,37 @@ rating:
     kind: press
     source: https://blog.mexc.com/crypto-knowledge/teneo-airdrop-guide/
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Teneo: you install the provider''s own Beacon app, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/teneo.yml
-    checked_on: "2026-11-27"
   - text: Teneo says the traffic comes from vetted business customers and blocks private addresses and
       abuse-prone ports, but does not say how it vets those customers.
     criterion: traffic_transparency
     kind: terms
     source: https://teneo-protocol.ai/beacon
     checked_on: "2026-11-27"
+  - text: Teneo describes collecting connection and device data, including metadata from jobs run by the
+      background browser.
+    criterion: privacy
+    kind: terms
+    source: https://legal.teneo.pro/privacy
+    checked_on: "2026-12-03"
+  - text: The ELOOP Foundation operates Teneo Beacon.
+    criterion: longevity
+    kind: terms
+    source: https://legal.teneo.pro/terms
+    checked_on: "2026-12-03"
+  - text: Teneo introduced Beacon in June 2026 as the successor to its original browser-extension Community
+      Node.
+    criterion: longevity
+    kind: terms
+    source: https://teneo-protocol.ai/blog/from-community-node-1-to-community-node-2-beacon
+    checked_on: "2026-12-03"
+  - text: The Beacon help page sends operators to Discord and the FAQ.
+    criterion: support
+    kind: terms
+    source: https://teneo-protocol.ai/beacon
+    checked_on: "2026-12-03"
+  - text: Only one Beacon earns per internet connection. Teneo limits which datacenter hosting providers
+      can earn and pays those at half the Fragment rate.
+    criterion: terms_fit
+    kind: terms
+    source: https://teneo-protocol.ai/beacon/cli
+    checked_on: "2026-12-03"

@@ -64,35 +64,71 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: unknown
+    payout_terms: fair
     account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
+    terms_fit: good
+    traffic_transparency: fair
     privacy: unknown
-    identity_checks: unknown
+    identity_checks: good
     support: unknown
     earnings_realism: unknown
-    longevity: unknown
+    longevity: good
   notes:
-    payout_record: We found no pattern of reports either way.
-    payout_terms: Elite edge nodes need at least 10,000 TFUEL staked; we did not find the full payout
-      terms.
-    account_safety: No reports found.
-    terms_fit: Own desktop app, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
-    privacy: Not reviewed.
-    identity_checks: Not documented.
-    support: No pattern found.
-    earnings_realism: The only estimate we found is one forum post, below our user-reports threshold,
-      and Theta's own pages give no per-node figure.
-    longevity: Not checked on a primary source.
+    payout_record: Theta documents monthly distributions. We found beta-era reports of delayed or partial
+      transfers, but not enough current reports to grade the production client.
+    payout_terms: Standard node work earns TFUEL. Staking is optional and applies to Elite nodes.
+    account_safety: We checked the Edge Node setup and searched operator reports. We found no clear current
+      evidence about account closures and unpaid earnings.
+    terms_fit: CashPilot does not run Theta Edge Node. Theta Labs offers its own desktop app and Linux
+      container.
+    traffic_transparency: Theta describes video relaying, transcoding and rendering jobs. The Edge Node
+      release gives no details about screening the buyers of that work.
+    privacy: Theta documents its local wallet. We did not find a data policy specific to Edge Node or
+      published source for the client.
+    identity_checks: Theta’s setup and wallet documentation show how node operators send TFUEL to another
+      wallet.
+    support: Theta has a support form. We found too few reports to assess response times.
+    earnings_realism: We checked the Edge Node job and reward documentation. One forum report fell below
+      the evidence threshold, and we found no representative comparison for a home node.
+    longevity: Theta Labs moved the same Edge Node client out of beta in 2026.
   cons:
-  - text: 'CashPilot does not run Theta Edge: you use the provider''s own desktop app, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
+  - text: Theta pays Edge Node operators in TFUEL.
+    criterion: payout_terms
+    kind: terms
+    source: https://blog.thetatoken.org/theta-edge-node-enters-full-release/
+    checked_on: "2026-12-03"
+  - text: Theta describes video relaying, transcoding and rendering jobs. The Edge Node release gives
+      no details about screening the buyers of that work.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://blog.thetatoken.org/theta-edge-node-enters-full-release/
+    checked_on: "2026-12-03"
+  pros:
+  - text: Theta Labs publishes an official Docker image for running Edge Node on Linux.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/theta-edge.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://docs.thetatoken.org/docs/theta-edge-node-run-with-docker
+    checked_on: "2026-12-03"
+  - text: Theta’s setup and wallet documentation show how node operators send TFUEL to another wallet.
+    criterion: identity_checks
+    kind: terms
+    source: https://blog.thetatoken.org/theta-elite-edge-node-v3-0-6-released-to-enable-mainnet-3-0-features/
+    checked_on: "2026-12-03"
+  - text: Theta Labs published Edge Node v3.0.6 in 2021.
+    criterion: longevity
+    kind: terms
+    source: https://blog.thetatoken.org/theta-elite-edge-node-v3-0-6-released-to-enable-mainnet-3-0-features/
+    checked_on: "2026-12-03"
+  - text: Theta Labs, Inc. is the named company behind Theta’s edge computing technology.
+    criterion: longevity
+    kind: press
+    source: https://patents.google.com/patent/US20220156776A1/en
+    checked_on: "2026-12-03"
+  - text: Theta Labs moved the same Edge Node client out of beta in 2026.
+    criterion: longevity
+    kind: terms
+    source: https://blog.thetatoken.org/theta-edge-node-enters-full-release/
+    checked_on: "2026-12-03"

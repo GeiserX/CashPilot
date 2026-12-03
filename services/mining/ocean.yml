@@ -96,29 +96,35 @@ disclosure:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-25"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
-    account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
+    account_safety: fair
+    terms_fit: good
+    traffic_transparency: good
+    privacy: good
     identity_checks: good
     support: unknown
     earnings_realism: unknown
-    longevity: unknown
+    longevity: fair
   notes:
-    payout_terms: Bitcoin only, a 2% fee, and 0.01048576 BTC before an on-chain payout. Lightning payouts are opt-in.
-    terms_fit: CashPilot runs nothing for OCEAN; it reads the balance of a miner you run yourself.
+    payout_record: OCEAN’s published payment rules and public block data do not establish whether miners
+      routinely get paid on time.
+    payout_terms: Bitcoin only, a 2% fee, and 0.01048576 BTC before an on-chain payout. Lightning payouts
+      are opt-in.
+    account_safety: The pool uses payout addresses and reserves a right to redistribute rewards tied to
+      a termination reason.
+    terms_fit: CashPilot reads OCEAN balances. You run the miner yourself.
+    traffic_transparency: OCEAN lists prohibited uses in its terms and documents how it accepts and counts
+      work.
+    privacy: The gateway is open source. The pool describes mining and connection logs in its terms.
     identity_checks: OCEAN needs only the Bitcoin address it pays. There is no account.
-    payout_record: We saw one on-chain payout to one address on mempool.space, which is not a record. No user reports were reviewed.
-    account_safety: There is no account to ban; we found no reports of withheld balances either way.
-    traffic_transparency: A pool sells no traffic; it turns your hashrate into Bitcoin blocks. Not reviewed beyond that.
-    privacy: Not reviewed. Address stats are public on ocean.xyz by design.
-    support: Not reviewed.
-    earnings_realism: Earnings follow your own hashrate and the pool's luck. We did not compare OCEAN's estimates with real payouts.
-    longevity: OCEAN's documentation dates from November 2023. We did not check its legal entity.
+    support: OCEAN lists a direct contact address. We found no matching reports about ticket responses
+      and did not open a ticket.
+    earnings_realism: The pool documents how it weights submitted work. We found no comparison of an earnings
+      projection with an observed payout at the same hashrate.
+    longevity: OCEAN has a named operator and succeeded Eligius, which operated from 2011 to 2017.
   cons:
   - text: Paid in Bitcoin only, and nothing is paid on-chain until your balance reaches 0.01048576 BTC.
     criterion: payout_terms
@@ -130,14 +136,42 @@ rating:
     kind: terms
     source: https://ocean.xyz/
     checked_on: "2026-11-25"
-  - text: 'CashPilot does not run a miner for OCEAN: you point your own hardware at the pool, and CashPilot only reads the balance.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/mining/ocean.yml
-    checked_on: "2026-11-25"
+  - text: OCEAN can withhold expected rewards tied to conduct that led it to terminate a miner’s access.
+    criterion: account_safety
+    kind: terms
+    source: https://ocean.xyz/docs/terms
+    checked_on: "2026-12-03"
+  - text: Bitcoin Ocean, LLC launched OCEAN in 2023 as the successor to the earlier Eligius pool.
+    criterion: longevity
+    kind: press
+    source: https://www.prnewswire.com/news-releases/ocean-innovates-bitcoin-miners-offered-first-ever-choice-in-block-template-construction--883090941.html
+    checked_on: "2026-12-03"
   pros:
   - text: No account and no identity check. OCEAN asks only for the Bitcoin address it pays.
     criterion: identity_checks
     kind: terms
     source: https://ocean.xyz/
     checked_on: "2026-11-25"
+  - text: OCEAN documents running its DATUM Gateway in Docker. The gateway still needs a Bitcoin node
+      and separate mining hardware.
+    criterion: terms_fit
+    kind: terms
+    source: https://github.com/OCEAN-xyz/datum_gateway/blob/master/doc/INSTALL.md
+    checked_on: "2026-12-03"
+  - text: OCEAN pools miners’ work to find Bitcoin blocks. Its technical documentation explains how valid
+      shares count toward rewards.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://ocean.xyz/docs/tides
+    checked_on: "2026-12-03"
+  - text: OCEAN publishes its DATUM Gateway source.
+    criterion: privacy
+    kind: terms
+    source: https://github.com/OCEAN-xyz/datum_gateway
+    checked_on: "2026-12-03"
+  - text: OCEAN’s terms list the connection and mining records it collects. They say it uses no external
+      analytics provider that independently retains this activity.
+    criterion: privacy
+    kind: terms
+    source: https://ocean.xyz/docs/terms
+    checked_on: "2026-12-03"

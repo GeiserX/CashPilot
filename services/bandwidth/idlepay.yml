@@ -127,10 +127,10 @@ collector:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-28"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: fair
+    payout_terms: poor
     account_safety: fair
     terms_fit: good
     traffic_transparency: fair
@@ -140,60 +140,60 @@ rating:
     earnings_realism: unknown
     longevity: fair
   notes:
-    payout_record: "No payout of our own yet, and we found no independent report of a payout arriving or failing."
-    payout_terms: Crypto only, $10 minimum, each payout reviewed by hand
+    payout_record: We checked IdlePay’s payout docs and looked for user reports. We found no independently
+      verified payout.
+    payout_terms: IdlePay pays in USDT. Its processor deducts a fee that varies by network.
     account_safety: The terms let IdlePay keep the balance in some breaches
     terms_fit: Official Docker image, datacenter addresses accepted
     traffic_transparency: Names the uses, not how customers are vetted
     privacy: Closed-source client, destination metadata collected
     identity_checks: ID and selfie may be asked at any time
-    support: "No ticket experience of our own and no repeated reports either way."
-    earnings_realism: "The per-GB rate is published, but we have not yet measured what one home IP earns."
-    longevity: Proxiware LLC named, domain registered in May 2025
+    support: IdlePay provides tickets in its dashboard. We found no pattern of ticket outcomes.
+    earnings_realism: IdlePay publishes per-GB rates. We found no measured earnings from one home connection
+      to compare.
+    longevity: The current terms name IdlePay LLC. Its domain was registered in May 2025.
   cons:
-  - text: Payouts are in USDT only, from $10, and each request is reviewed and sent by hand. After a new
-      payout address is confirmed, every withdrawal pauses for 48 hours.
+  - text: IdlePay pays only in USDT. The typical TRC-20 fee takes 30% of the $10 minimum withdrawal.
     criterion: payout_terms
     kind: terms
     source: https://idlepay.io/docs/payouts
-    checked_on: "2026-11-28"
-  - text: The terms let IdlePay close the account and forfeit its earnings when identity documents or a
-      Letter of Authorization are false, and reverse earnings it judges were produced in breach.
+    checked_on: "2026-12-03"
+  - text: IdlePay reviews each payout manually. Confirming a new payout address pauses withdrawals for
+      48 hours.
+    criterion: payout_terms
+    kind: terms
+    source: https://idlepay.io/docs/payouts
+    checked_on: "2026-12-03"
+  - text: The terms let IdlePay close the account and forfeit its earnings when identity documents or
+      a Letter of Authorization are false, and reverse earnings it judges were produced in breach.
     criterion: account_safety
     kind: terms
     source: https://idlepay.io/terms
     checked_on: "2026-11-28"
-  - text: The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address at
-      any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause
-      withdrawals until it is done.
+  - text: The terms let IdlePay ask for a government ID, a selfie or liveness check and proof of address
+      at any time, for example before a withdrawal once lifetime payouts pass a threshold, and pause withdrawals
+      until it is done.
     criterion: identity_checks
     kind: terms
     source: https://idlepay.io/terms
     checked_on: "2026-11-28"
-  - text: The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and ad
-      verification, testing) and says they are vetted, but does not list them or say how they are
-      checked.
+  - text: The Bandwidth Sharing Agreement names the kinds of customers (web data collection, price and
+      ad verification, testing) and says they are vetted, but does not list them or say how they are checked.
     criterion: traffic_transparency
     kind: terms
     source: https://idlepay.io/sharing-agreement
     checked_on: "2026-11-28"
-  - text: The client is published as binaries only, and the privacy policy says IdlePay records each
-      connection's destination host and port, bytes and times.
+  - text: The client is published as binaries only, and the privacy policy says IdlePay records each connection's
+      destination host and port, bytes and times.
     criterion: privacy
     kind: terms
     source: https://idlepay.io/privacy
     checked_on: "2026-11-28"
-  - text: The terms name the operator, Proxiware LLC, a Delaware company, but give no address or
-      company history.
-    criterion: longevity
-    kind: terms
-    source: https://idlepay.io/terms
-    checked_on: "2026-11-28"
-  - text: The idlepay.io domain was registered on 30 May 2025, so the service is under two years old.
+  - text: The current IdlePay domain was registered in May 2025.
     criterion: longevity
     kind: press
     source: https://rdap.identitydigital.services/rdap/domain/idlepay.io
-    checked_on: "2026-11-28"
+    checked_on: "2026-12-03"
   pros:
   - text: IdlePay publishes its own multi-arch Docker image with fixed version tags, and its rules say
       datacenter addresses are welcome at their own rate.
@@ -201,14 +201,14 @@ rating:
     kind: terms
     source: https://idlepay.io/docs/docker
     checked_on: "2026-11-28"
-  - text: IdlePay charges no withdrawal fee of its own; only the network fee comes out of the amount.
-    criterion: payout_terms
-    kind: terms
-    source: https://idlepay.io/docs/payouts
-    checked_on: "2026-11-28"
-  - text: The sharing agreement says your local network, private address ranges, the host itself and
-      outgoing mail ports are always blocked, on IdlePay's servers and again in the app.
+  - text: The sharing agreement says your local network, private address ranges, the host itself and outgoing
+      mail ports are always blocked, on IdlePay's servers and again in the app.
     criterion: traffic_transparency
     kind: terms
     source: https://idlepay.io/sharing-agreement
     checked_on: "2026-11-28"
+  - text: IdlePay’s terms identify its operator as IdlePay LLC, a Wyoming company.
+    criterion: longevity
+    kind: terms
+    source: https://idlepay.io/terms
+    checked_on: "2026-12-03"

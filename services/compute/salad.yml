@@ -82,44 +82,85 @@ obligations:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: good
-    payout_terms: unknown
-    account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
-    identity_checks: unknown
+    payout_terms: fair
+    account_safety: fair
+    terms_fit: poor
+    traffic_transparency: fair
+    privacy: fair
+    identity_checks: fair
     support: unknown
-    earnings_realism: unknown
-    longevity: unknown
+    earnings_realism: fair
+    longevity: good
   notes:
     payout_record: Late-2026 reviews report quick PayPal cash-outs, one failed
-    payout_terms: Rewards go through Salad's own storefront to PayPal or gift cards, with no crypto. Trustpilot's
-      summary mentions regional payment problems, and two reviewers describe two different ones; that is
-      below our user-reports threshold.
-    account_safety: No pattern found.
-    terms_fit: Own desktop app, CashPilot cannot deploy or update it
-    traffic_transparency: Salad rents your GPU to its cloud customers; we did not find how they are checked.
-    privacy: Not reviewed.
-    identity_checks: Not documented on pages we read.
-    support: No pattern found.
-    earnings_realism: Trustpilot's own summary says some reviewers find earnings low, and one October 2026
-      reviewer says an RTX 3090 barely covered its electricity. That is one site, below our user-reports
-      threshold, and we found no second source.
-    longevity: Not checked on a primary source.
+    payout_terms: PayPal is available through Tremendous in supported countries.
+    account_safety: Salad blocks redemptions when an account is suspended or terminated.
+    terms_fit: Run Salad’s desktop app separately. CashPilot can collect its earnings.
+    traffic_transparency: Salad relays video for streaming platforms. Its bandwidth guide does not explain
+      how it screens those buyers.
+    privacy: Salad collects a persistent device identifier, hardware details, workloads, and performance
+      data.
+    identity_checks: Salad can require a mobile number or text verification before redemption.
+    support: We checked Trustpilot and community reports. Some users describe helpful replies and others
+      dispute how cases were handled, with too little evidence to grade the response record.
+    earnings_realism: Salad says low-end graphics cards can earn very little.
+    longevity: Salad Technologies has operated since 2018 and launched its managed compute service in
+      2022.
   cons:
-  - text: 'CashPilot does not run Salad: you use the provider''s own desktop app, so CashPilot cannot deploy
-      or update it for you. Its terms were not checked for containers.'
+  - text: Salad requires written permission to run its earning app in a virtual machine or emulator.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/compute/salad.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://salad.com/terms/chefs/
+    checked_on: "2026-12-03"
+  - text: Unredeemed Salad rewards expire after 12 months without signing in or running the app.
+    criterion: payout_terms
+    kind: terms
+    source: https://support.salad.com/faq/your-account/salad-balance-expiration/
+    checked_on: "2026-12-03"
+  - text: Salad blocks redemptions when an account is suspended or terminated.
+    criterion: account_safety
+    kind: terms
+    source: https://salad.com/terms/chefs/
+    checked_on: "2026-12-03"
+  - text: Salad relays video for streaming platforms. Its bandwidth guide does not explain how it screens
+      those buyers.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://support.salad.com/faq/jobs/what-is-bandwidth-sharing/
+    checked_on: "2026-12-03"
+  - text: Salad collects a persistent device identifier, hardware details, workloads, and performance
+      data.
+    criterion: privacy
+    kind: terms
+    source: https://salad.com/privacy/
+    checked_on: "2026-12-03"
+  - text: Salad can require a mobile number or text verification before redemption.
+    criterion: identity_checks
+    kind: terms
+    source: https://salad.com/terms/chefs/
+    checked_on: "2026-12-03"
+  - text: Salad says GPU earnings depend on job demand and bandwidth earnings vary with region.
+    criterion: earnings_realism
+    kind: terms
+    source: https://support.salad.com/faq/jobs/how-much-can-i-earn-with-salad/
+    checked_on: "2026-12-03"
+  - text: Salad says low-end graphics cards can earn very little.
+    criterion: earnings_realism
+    kind: terms
+    source: https://support.salad.com/faq/about-salad/whats-the-catch/
+    checked_on: "2026-12-03"
   pros:
-  - text: Several Trustpilot reviewers in October and November 2026 report PayPal cash-outs arriving
-      quickly, some more than once; one reviewer in the same period says repeated cash-out attempts failed.
+  - text: Several Trustpilot reviewers in October and November 2026 report PayPal cash-outs arriving quickly,
+      some more than once; one reviewer in the same period says repeated cash-out attempts failed.
     criterion: payout_record
     kind: user_reports
     source: https://www.trustpilot.com/review/salad.com
     checked_on: "2026-11-04"
+  - text: Salad Technologies has operated since 2018 and launched its managed compute service in 2022.
+    criterion: longevity
+    kind: terms
+    source: https://salad.com/about/
+    checked_on: "2026-12-03"
