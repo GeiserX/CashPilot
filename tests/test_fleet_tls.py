@@ -11,7 +11,7 @@ import http.client
 import json
 import logging
 import os
-import select
+import selectors
 import socket
 import ssl
 import stat
@@ -1103,9 +1103,37 @@ sys.stdin.read()  # hold the lock until the test closes stdin or kills this proc
 
 
 def _read_line_within(stream, timeout: float) -> str | None:
-    """One line from a child's pipe, or None when none comes within ``timeout`` seconds."""
-    ready, _, _ = select.select([stream], [], [], timeout)
+    """One line from a child's pipe, or None when none comes within ``timeout`` seconds.
+
+    A selector, not select.select(), which refuses file descriptors of 1024 and
+    up (FD_SETSIZE), and a long run with a raised ``ulimit -n`` gets there.
+    """
+    with selectors.DefaultSelector() as sel:
+        sel.register(stream, selectors.EVENT_READ)
+        ready = sel.select(timeout)
     return stream.readline().strip() if ready else None
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX pipes and rlimits")
+def test_the_timed_line_read_works_on_a_file_descriptor_past_1024():
+    import resource
+
+    high = 1100
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if hard != resource.RLIM_INFINITY and hard <= high:
+        pytest.skip(f"the hard open-file limit {hard} is too low for fd {high}")
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, high + 1), hard))
+    r, w = os.pipe()
+    try:
+        os.dup2(r, high)
+        with open(high, encoding="utf-8") as stream:
+            assert _read_line_within(stream, 0.1) is None
+            os.write(w, b"held\n")
+            assert _read_line_within(stream, 5) == "held"
+    finally:
+        os.close(r)
+        os.close(w)
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="flock is POSIX")
