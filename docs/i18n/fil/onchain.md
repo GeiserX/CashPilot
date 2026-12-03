@@ -1,5 +1,5 @@
 ---
-source_hash: d88e40f8d9a6
+source_hash: 47c31afd6ef6
 ---
 # Mga on-chain na balanse ng payout { #on-chain-payout-balances }
 
@@ -24,6 +24,39 @@ Ipinapakita ng on-chain column ang balanse sa address sa mismong sandaling ito. 
 mga transfer mula sa ibang pinagmulan. Ipinapakita ng unpaid balance ng pool kung ano pa ang hawak ng pool
 para sa iyo. Hindi lumalabas sa on-chain na balanse ang OCEAN payout sa pamamagitan ng Lightning. Hindi rin
 masasabi ng balanse kung aling mga transfer ang nagmula sa iyong pool.
+
+## Ano ang dumating sa address { #what-arrived-at-the-address }
+
+Sa ilalim ng balanse, sinasabi rin ng bawat row kung may anumang dumating na kailanman sa
+address. Walang pinatutunayan ang mababang balanse: ganoon talaga ang itsura kapag inililipat mo ang iyong pera.
+Kaya binabasa ng CashPilot ang mga papasok na transfer sa halip. Inilalarawan nito ang address. Hindi
+nito hinuhusgahan kung may utang na payout sa iyo ang isang serbisyo.
+
+| Ang nakikita mo | Ang ibig sabihin |
+|---|---|
+| **Transfers have arrived** (May mga dumating na transfer) | Hindi bababa sa isang transfer na may halaga ang nakarating sa address. Hindi nito ipinapakita kung sino ang nagpadala nito o kung magkano ang halaga nito. |
+| **Nothing received yet** (Wala pang natatanggap) | Inilista ng explorer ang buong history ng address at wala kailanmang pumasok. Normal iyon bago maabot ng isang serbisyo ang iyong payout threshold, o para sa serbisyong nagbabayad lang kapag humiling ka. |
+| **Receipts not checked** (Hindi natingnan ang mga natanggap) | Pumalya ang explorer, mas mahaba sa isang pahina ang history, hindi pa kumpirmado ang isang bayad, o walang explorer na makakasagot para sa chain na ito. Itapat ang cursor para makita kung bakit. |
+
+Sumasagot ang Bitcoin nang walang key. Kailangan ng Ethereum at Polygon ang sarili mong
+[Etherscan API key](https://etherscan.io/apis) sa `CASHPILOT_ETHERSCAN_API_KEY`,
+dahil hindi kayang ilista ng mga pampublikong RPC node ang mga transfer. Walang kasamang shared key ang CashPilot.
+Makikita noon ng Etherscan kung aling mga address ang tinitingnan mo, na naka-link sa iyong account.
+
+Sa Ethereum at Polygon, binabasa ng CashPilot ang bawat listahang iniingatan ng Etherscan para sa
+address: mga token transfer (ERC-20, ERC-721 at ERC-1155), mga karaniwan at internal na
+transaksyon, mga block reward at, sa Ethereum, mga uncle reward at mga validator
+withdrawal. Hindi binibilang ang transfer mula sa address papunta sa sarili nito. May isang credit
+na walang explorer na naglilista: maaaring magbigay ang isang token contract ng mga token sa isang address habang
+ginagawa pa ang contract, nang walang record ng transfer. Walang serbisyong nagbabayad sa ganoong paraan.
+
+Ipinapakita lang ng Kaspa ang "Transfers have arrived" (May mga dumating na transfer), kapag may hawak na balanse ang address:
+hindi mapagkakatiwalaan ang pampublikong explorer nito na ilista ang buong history ng isang address.
+Nananatiling hindi natitingnan ang Solana: napupunta ang token payout sa isang hiwalay na token account na
+hindi inililista ng sariling history ng address.
+
+Ino-off din ng walang lamang `CASHPILOT_ONCHAIN_URL_<CHAIN>` ang pagsusuring ito para sa chain na
+iyon.
 
 ## Piliin kung saan pupunta ang lookup { #choose-where-the-lookup-goes }
 

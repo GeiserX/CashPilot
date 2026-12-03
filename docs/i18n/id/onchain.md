@@ -1,5 +1,5 @@
 ---
-source_hash: d88e40f8d9a6
+source_hash: 47c31afd6ef6
 ---
 # Saldo pembayaran on-chain { #on-chain-payout-balances }
 
@@ -25,6 +25,39 @@ transfer dari sumber lain. Saldo belum dibayar milik pool menunjukkan apa yang m
 ditahan pool untuk Anda. Pembayaran OCEAN melalui Lightning tidak muncul di
 saldo on-chain. Saldo itu juga tidak dapat memberi tahu Anda transfer mana yang berasal dari
 pool Anda.
+
+## Apa yang sudah masuk ke alamat itu { #what-arrived-at-the-address }
+
+Di bawah saldo, setiap baris juga menyatakan apakah pernah ada sesuatu yang masuk ke
+alamat itu. Saldo yang rendah tidak membuktikan apa pun: begitulah tampilannya saat Anda memindahkan uang Anda.
+Karena itu CashPilot membaca transfer masuk sebagai gantinya. Ini menggambarkan alamatnya. Ini
+tidak menilai apakah sebuah layanan berutang pembayaran kepada Anda.
+
+| Yang Anda lihat | Artinya |
+|---|---|
+| **Transfers have arrived** (Transfer sudah masuk) | Setidaknya satu transfer bernilai telah sampai ke alamat itu. Ini tidak menunjukkan siapa pengirimnya atau berapa nilainya. |
+| **Nothing received yet** (Belum ada yang diterima) | Explorer mencantumkan seluruh riwayat alamat itu dan tidak pernah ada yang masuk. Itu normal sebelum sebuah layanan mencapai ambang pembayaran Anda, atau untuk layanan yang hanya membayar saat Anda memintanya. |
+| **Receipts not checked** (Penerimaan tidak diperiksa) | Explorer gagal, riwayatnya lebih panjang dari satu halaman, sebuah pembayaran masih belum dikonfirmasi, atau tidak ada explorer yang dapat menjawab untuk chain ini. Arahkan kursor untuk melihat alasannya. |
+
+Bitcoin menjawab tanpa kunci. Ethereum dan Polygon memerlukan
+[kunci API Etherscan](https://etherscan.io/apis) milik Anda sendiri di `CASHPILOT_ETHERSCAN_API_KEY`,
+karena node RPC publik tidak dapat mencantumkan transfer. CashPilot tidak menyertakan kunci bersama.
+Etherscan kemudian melihat alamat mana yang Anda periksa, terkait dengan akun Anda.
+
+Di Ethereum dan Polygon, CashPilot membaca setiap daftar yang disimpan Etherscan untuk
+alamat itu: transfer token (ERC-20, ERC-721, dan ERC-1155), transaksi biasa dan internal,
+imbalan blok, serta, di Ethereum, imbalan uncle dan penarikan validator.
+Transfer dari alamat itu ke dirinya sendiri tidak dihitung. Ada satu kredit yang
+tidak dicantumkan explorer mana pun: kontrak token dapat memberikan token ke sebuah alamat saat
+kontrak itu sedang dibuat, tanpa catatan transfer. Tidak ada layanan yang membayar dengan cara itu.
+
+Kaspa hanya menampilkan "Transfers have arrived" (Transfer sudah masuk), saat alamat itu memiliki saldo:
+explorer publiknya tidak dapat diandalkan untuk mencantumkan riwayat lengkap sebuah alamat.
+Solana tetap tidak diperiksa: pembayaran token masuk ke akun token terpisah yang
+tidak tercantum dalam riwayat alamat itu sendiri.
+
+`CASHPILOT_ONCHAIN_URL_<CHAIN>` yang kosong juga mematikan pemeriksaan ini untuk chain
+tersebut.
 
 ## Pilih ke mana pencarian dikirim { #choose-where-the-lookup-goes }
 

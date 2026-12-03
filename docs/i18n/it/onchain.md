@@ -1,5 +1,5 @@
 ---
-source_hash: d88e40f8d9a6
+source_hash: 47c31afd6ef6
 ---
 # Saldi di pagamento on-chain { #on-chain-payout-balances }
 
@@ -25,6 +25,39 @@ trasferimenti da altre fonti. Il saldo non pagato del pool mostra ciò che il po
 tiene ancora per te. Un pagamento di OCEAN tramite Lightning non compare nel
 saldo on-chain. Il saldo inoltre non può dirti quali trasferimenti sono arrivati dal
 tuo pool.
+
+## Cosa è arrivato all'indirizzo { #what-arrived-at-the-address }
+
+Sotto il saldo, ogni riga indica anche se all'indirizzo è mai arrivato qualcosa.
+Un saldo basso non prova nulla: è proprio l'aspetto che ha un indirizzo da cui sposti il tuo denaro.
+Per questo CashPilot legge invece i trasferimenti in entrata. Questo descrive l'indirizzo.
+Non giudica se un servizio ti deve un pagamento.
+
+| Cosa vedi | Cosa significa |
+|---|---|
+| Trasferimenti arrivati | Almeno un trasferimento di valore ha raggiunto l'indirizzo. Non mostra chi lo ha inviato né quanto vale. |
+| Ancora nulla ricevuto | L'explorer ha elencato l'intera cronologia dell'indirizzo e non è mai arrivato nulla. È normale prima che un servizio raggiunga la tua soglia di pagamento, o per un servizio che paga solo quando lo chiedi. |
+| Entrate non verificate | L'explorer non ha risposto, la cronologia è più lunga di una pagina, un pagamento non è ancora confermato, oppure nessun explorer può rispondere per questa catena. Passa il puntatore per vedere il motivo. |
+
+Bitcoin risponde senza una chiave. Ethereum e Polygon richiedono una tua
+[chiave API di Etherscan](https://etherscan.io/apis) in `CASHPILOT_ETHERSCAN_API_KEY`,
+perché i nodi RPC pubblici non possono elencare i trasferimenti. CashPilot non fornisce alcuna chiave condivisa.
+Etherscan vede quindi quali indirizzi controlli, collegati al tuo account.
+
+Su Ethereum e Polygon, CashPilot legge ogni elenco che Etherscan tiene per
+l'indirizzo: trasferimenti di token (ERC-20, ERC-721 ed ERC-1155), transazioni semplici
+e interne, ricompense dei blocchi e, su Ethereum, ricompense degli uncle e prelievi
+dei validatori. Un trasferimento dall'indirizzo a sé stesso non conta. C'è un accredito
+che nessun explorer elenca: un contratto di token può assegnare token a un indirizzo mentre il
+contratto viene creato, senza un record di trasferimento. Nessun servizio paga in questo modo.
+
+Kaspa mostra solo "Trasferimenti arrivati", quando l'indirizzo ha un saldo:
+del suo explorer pubblico non ci si può fidare per elencare l'intera cronologia di un indirizzo.
+Solana resta non verificata: un pagamento in token arriva in un account token separato che
+la cronologia dell'indirizzo stesso non elenca.
+
+Un `CASHPILOT_ONCHAIN_URL_<CHAIN>` vuoto disattiva anche questa verifica per quella
+catena.
 
 ## Scegli dove va la ricerca { #choose-where-the-lookup-goes }
 

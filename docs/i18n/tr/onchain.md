@@ -1,5 +1,5 @@
 ---
-source_hash: d88e40f8d9a6
+source_hash: 47c31afd6ef6
 ---
 # Zincir üstü ödeme bakiyeleri { #on-chain-payout-balances }
 
@@ -24,6 +24,37 @@ Zincir üstü sütunu, adresteki bakiyeyi şu anki haliyle gösterir. Başka kay
 gelen transferleri de içerebilir. Havuzun ödenmemiş bakiyesi, havuzun sizin için hâlâ
 tuttuğu tutarı gösterir. Lightning üzerinden yapılan bir OCEAN ödemesi zincir üstü
 bakiyede görünmez. Bakiye ayrıca hangi transferlerin havuzunuzdan geldiğini söyleyemez.
+
+## Adrese ne ulaştı { #what-arrived-at-the-address }
+
+Bakiyenin altında her satır, adrese şimdiye kadar herhangi bir şey ulaşıp ulaşmadığını da
+söyler. Düşük bir bakiye hiçbir şey kanıtlamaz: paranızı taşımak tam da böyle görünür.
+Bu yüzden CashPilot bunun yerine gelen transferleri okur. Bu, adresi tanımlar. Bir hizmetin
+size ödeme borçlu olup olmadığına karar vermez.
+
+| Gördüğünüz | Anlamı |
+|---|---|
+| Transferler ulaştı | Adrese en az bir değerli transfer ulaştı. Kimin gönderdiğini veya değerinin ne olduğunu göstermez. |
+| Henüz bir şey alınmadı | Gezgin adresin tüm geçmişini listeledi ve hiçbir zaman bir şey gelmedi. Bu, bir hizmet ödeme eşiğinize ulaşmadan önce ya da yalnızca siz istediğinizde ödeme yapan bir hizmet için normaldir. |
+| Gelenler kontrol edilmedi | Gezgin başarısız oldu, geçmiş bir sayfadan uzun, bir ödeme hâlâ onaylanmamış ya da bu zincir için yanıt verebilecek bir gezgin yok. Nedenini görmek için imleci üzerine getirin. |
+
+Bitcoin bir anahtar olmadan yanıt verir. Ethereum ve Polygon, `CASHPILOT_ETHERSCAN_API_KEY`
+içinde kendi [Etherscan API anahtarınızı](https://etherscan.io/apis) gerektirir, çünkü
+herkese açık RPC düğümleri transferleri listeleyemez. CashPilot paylaşılan bir anahtarla
+gelmez. Bu durumda Etherscan, hangi adresleri kontrol ettiğinizi hesabınıza bağlı olarak görür.
+
+Ethereum ve Polygon'da CashPilot, Etherscan'in adres için tuttuğu her listeyi okur: token
+transferleri (ERC-20, ERC-721 ve ERC-1155), düz ve dahili işlemler, blok ödülleri ve
+Ethereum'da ayrıca uncle ödülleri ve doğrulayıcı çekimleri. Adresten kendisine yapılan bir
+transfer sayılmaz. Hiçbir gezginin listelemediği bir alacak vardır: bir token sözleşmesi,
+sözleşme oluşturulurken bir adrese transfer kaydı olmadan token verebilir. Hiçbir hizmet bu
+şekilde ödeme yapmaz.
+
+Kaspa, adreste bir bakiye olduğunda yalnızca "Transferler ulaştı" gösterir: herkese açık
+gezginine bir adresin tüm geçmişini listeleme konusunda güvenilemez. Solana kontrol edilmeden
+kalır: bir token ödemesi, adresin kendi geçmişinin listelemediği ayrı bir token hesabına düşer.
+
+Boş bir `CASHPILOT_ONCHAIN_URL_<CHAIN>`, o zincir için bu kontrolü de kapatır.
 
 ## Sorgunun nereye gideceğini seçin { #choose-where-the-lookup-goes }
 

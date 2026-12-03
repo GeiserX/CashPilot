@@ -1,5 +1,5 @@
 ---
-source_hash: d88e40f8d9a6
+source_hash: 47c31afd6ef6
 ---
 # On-Chain-Guthaben von Auszahlungsadressen { #on-chain-payout-balances }
 
@@ -25,6 +25,39 @@ Die On-Chain-Spalte zeigt das Guthaben der Adresse genau jetzt. Es kann
 noch für dich hält. Eine OCEAN-Auszahlung über Lightning erscheint nicht im
 On-Chain-Guthaben. Das Guthaben kann dir auch nicht sagen, welche Überweisungen von
 deinem Pool kamen.
+
+## Was an der Adresse eingegangen ist { #what-arrived-at-the-address }
+
+Unter dem Guthaben zeigt jede Zeile außerdem, ob jemals etwas an der
+Adresse eingegangen ist. Ein niedriges Guthaben beweist nichts: Genau so sieht es aus, wenn du dein Geld weiterbewegst.
+Deshalb liest CashPilot stattdessen die eingehenden Überweisungen. Das beschreibt die Adresse. Es
+beurteilt nicht, ob ein Dienst dir eine Auszahlung schuldet.
+
+| Was du siehst | Was es bedeutet |
+|---|---|
+| Transfers have arrived (Überweisungen eingegangen) | Mindestens eine Überweisung mit Wert hat die Adresse erreicht. Das zeigt nicht, wer sie geschickt hat oder was sie wert ist. |
+| Nothing received yet (Noch nichts empfangen) | Der Explorer hat die gesamte Historie der Adresse aufgelistet, und es ist nie etwas eingegangen. Das ist normal, bevor ein Dienst deine Mindestauszahlung erreicht, oder bei einem Dienst, der nur auf deine Anforderung hin auszahlt. |
+| Receipts not checked (Eingänge nicht geprüft) | Der Explorer ist fehlgeschlagen, die Historie ist länger als eine Seite, eine Zahlung ist noch unbestätigt, oder kein Explorer kann für diese Chain antworten. Fahre mit der Maus darüber, um den Grund zu sehen. |
+
+Bitcoin antwortet ohne Schlüssel. Ethereum und Polygon brauchen deinen eigenen
+[Etherscan-API-Schlüssel](https://etherscan.io/apis) in `CASHPILOT_ETHERSCAN_API_KEY`,
+weil öffentliche RPC-Nodes keine Überweisungen auflisten können. CashPilot liefert keinen gemeinsamen Schlüssel mit.
+Etherscan sieht dann, welche Adressen du prüfst, verknüpft mit deinem Konto.
+
+Auf Ethereum und Polygon liest CashPilot jede Liste, die Etherscan für die
+Adresse führt: Token-Überweisungen (ERC-20, ERC-721 und ERC-1155), normale und interne
+Transaktionen, Block-Belohnungen und, auf Ethereum, Uncle-Belohnungen und Validator-Abhebungen.
+Eine Überweisung von der Adresse an sich selbst zählt nicht. Eine Gutschrift
+listet kein Explorer: Ein Token-Contract kann einer Adresse Tokens geben, während der
+Contract erstellt wird, ohne Überweisungsdatensatz. Kein Dienst zahlt auf diese Weise.
+
+Kaspa zeigt nur "Transfers have arrived", wenn die Adresse ein Guthaben hält:
+Seinem öffentlichen Explorer kann man nicht zutrauen, die vollständige Historie einer Adresse aufzulisten.
+Solana bleibt ungeprüft: Eine Token-Auszahlung landet in einem separaten Token-Konto, das
+die eigene Historie der Adresse nicht auflistet.
+
+Ein leeres `CASHPILOT_ONCHAIN_URL_<CHAIN>` schaltet auch diese Prüfung für diese Chain
+aus.
 
 ## Wähle, wohin die Abfrage geht { #choose-where-the-lookup-goes }
 

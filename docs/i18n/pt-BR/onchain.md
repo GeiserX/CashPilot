@@ -1,5 +1,5 @@
 ---
-source_hash: d88e40f8d9a6
+source_hash: 47c31afd6ef6
 ---
 # Saldos de pagamento on-chain { #on-chain-payout-balances }
 
@@ -25,6 +25,39 @@ transferências de outras origens. O saldo não pago do pool mostra o que o pool
 ainda guarda para você. Um pagamento do OCEAN pela Lightning não aparece no
 saldo on-chain. O saldo também não consegue dizer quais transferências vieram do
 seu pool.
+
+## O que chegou ao endereço { #what-arrived-at-the-address }
+
+Abaixo do saldo, cada linha também informa se algo já chegou ao endereço.
+Um saldo baixo não prova nada: é exatamente assim que fica quando você movimenta o seu dinheiro.
+Por isso, o CashPilot lê as transferências recebidas. Isso descreve o endereço.
+Não avalia se um serviço deve um pagamento a você.
+
+| O que você vê | O que significa |
+|---|---|
+| **Transfers have arrived** (Transferências recebidas) | Pelo menos uma transferência de valor chegou ao endereço. Isso não mostra quem a enviou nem quanto ela vale. |
+| **Nothing received yet** (Nada recebido ainda) | O explorador listou todo o histórico do endereço e nada jamais chegou. Isso é normal antes de um serviço atingir o seu limite de pagamento, ou para um serviço que só paga quando você solicita. |
+| **Receipts not checked** (Recebimentos não verificados) | O explorador falhou, o histórico tem mais de uma página, um pagamento ainda não está confirmado ou nenhum explorador consegue responder por essa blockchain. Passe o mouse para ver o motivo. |
+
+O Bitcoin responde sem chave. Ethereum e Polygon precisam da sua própria
+[chave de API do Etherscan](https://etherscan.io/apis) em `CASHPILOT_ETHERSCAN_API_KEY`,
+porque nós RPC públicos não conseguem listar transferências. O CashPilot não inclui nenhuma chave compartilhada.
+O Etherscan passa então a ver quais endereços você consulta, vinculados à sua conta.
+
+No Ethereum e no Polygon, o CashPilot lê todas as listas que o Etherscan mantém para o
+endereço: transferências de tokens (ERC-20, ERC-721 e ERC-1155), transações comuns e
+internas, recompensas de bloco e, no Ethereum, recompensas de uncle e saques de
+validadores. Uma transferência do endereço para ele mesmo não conta. Há um crédito
+que nenhum explorador lista: um contrato de token pode dar tokens a um endereço enquanto o
+contrato está sendo criado, sem registro de transferência. Nenhum serviço paga dessa forma.
+
+O Kaspa mostra apenas "Transfers have arrived" (Transferências recebidas), quando o endereço tem saldo:
+não dá para confiar que o explorador público dele liste o histórico completo de um endereço.
+O Solana fica sem verificação: um pagamento em token cai em uma conta de token separada que
+o histórico do próprio endereço não lista.
+
+Um `CASHPILOT_ONCHAIN_URL_<CHAIN>` vazio também desativa esta verificação para essa
+blockchain.
 
 ## Escolha para onde vai a consulta { #choose-where-the-lookup-goes }
 

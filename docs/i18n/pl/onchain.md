@@ -1,5 +1,5 @@
 ---
-source_hash: d88e40f8d9a6
+source_hash: 47c31afd6ef6
 ---
 # Salda wypłat on-chain { #on-chain-payout-balances }
 
@@ -25,6 +25,39 @@ przelewy z innych źródeł. Niewypłacone saldo puli pokazuje, co pula
 wciąż trzyma dla ciebie. Wypłata OCEAN przez Lightning nie pojawia się w
 saldzie on-chain. Saldo nie powie ci też, które przelewy przyszły z
 twojej puli.
+
+## Co dotarło na adres { #what-arrived-at-the-address }
+
+Pod saldem każdy wiersz mówi też, czy na adres kiedykolwiek cokolwiek dotarło.
+Niskie saldo niczego nie dowodzi: tak właśnie wygląda przenoszenie twoich pieniędzy.
+Dlatego CashPilot zamiast tego odczytuje przychodzące przelewy. To opisuje adres.
+Nie rozstrzyga, czy usługa jest ci winna wypłatę.
+
+| Co widzisz | Co to oznacza |
+|---|---|
+| **Transfers have arrived** (Przelewy dotarły) | Co najmniej jeden przelew o jakiejś wartości dotarł na adres. Nie pokazuje, kto go wysłał ani ile jest wart. |
+| **Nothing received yet** (Jeszcze nic nie otrzymano) | Eksplorator wylistował całą historię adresu i nic nigdy nie wpłynęło. To normalne, zanim usługa osiągnie twój próg wypłaty, albo w przypadku usługi, która płaci tylko na twoje żądanie. |
+| **Receipts not checked** (Wpływy niesprawdzone) | Eksplorator zawiódł, historia jest dłuższa niż jedna strona, płatność jest wciąż niepotwierdzona albo żaden eksplorator nie może odpowiedzieć dla tego łańcucha. Najedź kursorem, aby zobaczyć dlaczego. |
+
+Bitcoin odpowiada bez klucza. Ethereum i Polygon wymagają twojego własnego
+[klucza API Etherscan](https://etherscan.io/apis) w `CASHPILOT_ETHERSCAN_API_KEY`,
+ponieważ publiczne węzły RPC nie potrafią wylistować przelewów. CashPilot nie dostarcza wspólnego klucza.
+Etherscan widzi wtedy, które adresy sprawdzasz, w powiązaniu z twoim kontem.
+
+W Ethereum i Polygonie CashPilot odczytuje każdą listę, którą Etherscan prowadzi dla
+adresu: transfery tokenów (ERC-20, ERC-721 i ERC-1155), zwykłe i wewnętrzne
+transakcje, nagrody za blok oraz, w Ethereum, nagrody za bloki wujków (uncle) i wypłaty
+środków walidatorów. Przelew z adresu na ten sam adres się nie liczy. Jednego uznania
+nie wylistuje żaden eksplorator: kontrakt tokena może przyznać tokeny adresowi podczas
+tworzenia kontraktu, bez zapisu przelewu. Żadna usługa nie płaci w ten sposób.
+
+Kaspa pokazuje tylko **Transfers have arrived** (Przelewy dotarły), gdy adres ma saldo:
+jej publicznemu eksploratorowi nie można ufać, że wylistuje pełną historię adresu.
+Solana pozostaje niesprawdzona: wypłata w tokenach trafia na osobne konto tokenów,
+którego własna historia adresu nie wylistowuje.
+
+Pusta zmienna `CASHPILOT_ONCHAIN_URL_<CHAIN>` wyłącza też to sprawdzanie dla tego
+łańcucha.
 
 ## Wybierz, dokąd trafia zapytanie { #choose-where-the-lookup-goes }
 
