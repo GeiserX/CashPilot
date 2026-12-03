@@ -38,11 +38,18 @@ def _hb(apps=(), containers=()):
     )
 
 
-async def _earnings(body, *, earned, workers):
+async def _earnings(body, *, earned, workers, measured=None):
+    """``measured`` defaults to every platform in ``earned``: each has a priced delta."""
     from app import main
 
+    async def fake_earned(days=30, measured=None, covered_days=None):
+        if measured is not None:
+            measured.update(earned if measured_platforms is None else measured_platforms)
+        return earned
+
+    measured_platforms = measured
     with (
-        patch.object(main.database, "get_earned_by_platform", AsyncMock(return_value=earned)),
+        patch.object(main.database, "get_earned_by_platform", AsyncMock(side_effect=fake_earned)),
         patch.object(main.database, "list_workers", AsyncMock(return_value=workers)),
     ):
         return await main._earnings_for_worker(body)
@@ -103,6 +110,19 @@ class TestAbsentIsNeverZero:
         assert result["total_usd"] is None
 
     @pytest.mark.asyncio
+    async def test_a_platform_with_no_priced_delta_is_null_not_zero(self):
+        """CashPilot-lrr4: the per-platform sum starts each platform at 0.0."""
+        result = await _earnings(
+            _hb(apps=["grass", "titan"]),
+            earned={"grass": 2.0, "titan": 0.0},
+            workers=[_worker(["grass", "titan"])],
+            measured={"grass"},
+        )
+        assert [p["usd"] for p in result["platforms"]] == [2.0, None]
+        assert result["platforms_without_readings"] == ["titan"]
+        assert result["total_usd"] == pytest.approx(2.0)
+
+    @pytest.mark.asyncio
     async def test_the_total_skips_unknowns_rather_than_zeroing_them(self):
         result = await _earnings(
             _hb(apps=["grass", "titan"]), earned={"grass": 4.0}, workers=[_worker(["grass", "titan"])]
@@ -161,3 +181,52 @@ class TestItFailsQuietlyAndHonestly:
         result = await _earnings(_hb(apps=["grass"]), earned={"grass": 1.0}, workers=[_worker(["grass"])])
         assert result["window_days"] == 30
         assert result["currency"] == "USD"
+
+
+class TestAgainstTheRealDatabase:
+    """CashPilot-lrr4 end to end: what the readings in the window measure."""
+
+    @pytest.fixture
+    def db(self, tmp_path):
+        import asyncio
+
+        from app import database
+
+        with patch.object(database, "DB_DIR", tmp_path), patch.object(database, "DB_PATH", tmp_path / "cashpilot.db"):
+            asyncio.run(database.init_db())
+            yield database
+
+    @staticmethod
+    def _day(offset):
+        from datetime import UTC, datetime, timedelta
+
+        return (datetime.now(UTC) - timedelta(days=offset)).strftime("%Y-%m-%d")
+
+    async def _usd(self, slug):
+        from app import main
+
+        result = await main._earnings_for_worker(_hb(apps=[slug]))
+        return result["platforms"][0]["usd"]
+
+    @pytest.mark.asyncio
+    async def test_a_single_reading_is_null(self, db):
+        await db.upsert_earnings("honeygain", 12.0, "USD", date=self._day(2))
+        assert await self._usd("honeygain") is None
+
+    @pytest.mark.asyncio
+    async def test_readings_with_no_rate_are_null(self, db):
+        await db.upsert_earnings("mysterium", 100.0, "MYST", date=self._day(3))
+        await db.upsert_earnings("mysterium", 110.0, "MYST", date=self._day(2))
+        assert await self._usd("mysterium") is None
+
+    @pytest.mark.asyncio
+    async def test_two_priced_readings_with_no_change_are_a_measured_zero(self, db):
+        await db.upsert_earnings("honeygain", 12.0, "USD", date=self._day(3))
+        await db.upsert_earnings("honeygain", 12.0, "USD", date=self._day(2))
+        assert await self._usd("honeygain") == 0.0
+
+    @pytest.mark.asyncio
+    async def test_two_priced_readings_carry_the_difference(self, db):
+        await db.upsert_earnings("honeygain", 12.0, "USD", date=self._day(3))
+        await db.upsert_earnings("honeygain", 12.5, "USD", date=self._day(2))
+        assert await self._usd("honeygain") == pytest.approx(0.5)
