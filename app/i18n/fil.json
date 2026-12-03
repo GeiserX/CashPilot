@@ -5320,8 +5320,8 @@
     "source": "c161e26b8dc3"
   },
   "app.update.mode_locked": {
-    "text": "Naka-lock sa server: itinatakda ng worker nito ang CASHPILOT_UPGRADE_MODE, kaya nag-aanunsyo lang dito ang CashPilot ng mga bagong release. Ang sarili mong pipeline ang nag-a-update nito.",
-    "source": "1887fd386423"
+    "text": "Naka-lock sa server: itinatakda ng worker nito ang CASHPILOT_UPGRADE_MODE, kaya nag-aanunsyo lang dito ang CashPilot ng mga bagong release. I-update ito sa labas ng CashPilot.",
+    "source": "09dd4b13ce3f"
   },
   "app.update.mode_managed": {
     "text": "Pinapayagan",
@@ -9764,8 +9764,8 @@
     "source": "525238b9f38c"
   },
   "fleet.version.available_locked_tip": {
-    "text": "May mas bagong release na. Itinatakda ng worker ng server na ito ang CASHPILOT_UPGRADE_MODE, kaya ang sarili mong pipeline ang nag-a-update nito.",
-    "source": "796a4a924d20"
+    "text": "May mas bagong release na. Itinatakda ng worker ng server na ito ang CASHPILOT_UPGRADE_MODE, kaya i-update ito sa labas ng CashPilot.",
+    "source": "80e4acbe24fe"
   },
   "fleet.version.available_managed_tip": {
     "text": "May mas bagong release na. I-update ang server na ito sa Settings, Tungkol at mga update.",

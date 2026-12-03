@@ -5320,8 +5320,8 @@
     "source": "c161e26b8dc3"
   },
   "app.update.mode_locked": {
-    "text": "Bị khóa trên máy chủ: worker của nó đặt CASHPILOT_UPGRADE_MODE, nên CashPilot chỉ thông báo bản phát hành mới ở đây. Pipeline của riêng bạn sẽ cập nhật nó.",
-    "source": "1887fd386423"
+    "text": "Bị khóa trên máy chủ: worker của nó đặt CASHPILOT_UPGRADE_MODE, nên CashPilot chỉ thông báo bản phát hành mới ở đây. Hãy cập nhật nó bên ngoài CashPilot.",
+    "source": "09dd4b13ce3f"
   },
   "app.update.mode_managed": {
     "text": "Cho phép",
@@ -9764,8 +9764,8 @@
     "source": "525238b9f38c"
   },
   "fleet.version.available_locked_tip": {
-    "text": "Đã có bản phát hành mới hơn. Worker của máy chủ này đặt CASHPILOT_UPGRADE_MODE, nên pipeline của riêng bạn sẽ cập nhật nó.",
-    "source": "796a4a924d20"
+    "text": "Đã có bản phát hành mới hơn. Worker của máy chủ này đặt CASHPILOT_UPGRADE_MODE, nên hãy cập nhật nó bên ngoài CashPilot.",
+    "source": "80e4acbe24fe"
   },
   "fleet.version.available_managed_tip": {
     "text": "Đã có bản phát hành mới hơn. Hãy cập nhật máy chủ này trong Cài đặt, Giới thiệu và cập nhật.",

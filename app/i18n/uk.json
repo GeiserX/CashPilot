@@ -5320,8 +5320,8 @@
     "source": "c161e26b8dc3"
   },
   "app.update.mode_locked": {
-    "text": "Заблоковано на сервері: його воркер задає CASHPILOT_UPGRADE_MODE, тому CashPilot тут лише сповіщає про нові випуски. Оновлює його ваш власний конвеєр.",
-    "source": "1887fd386423"
+    "text": "Заблоковано на сервері: його воркер задає CASHPILOT_UPGRADE_MODE, тому CashPilot тут лише сповіщає про нові випуски. Оновлюйте його поза CashPilot.",
+    "source": "09dd4b13ce3f"
   },
   "app.update.mode_managed": {
     "text": "Дозволено",
@@ -9764,8 +9764,8 @@
     "source": "525238b9f38c"
   },
   "fleet.version.available_locked_tip": {
-    "text": "Вийшов новіший випуск. Воркер цього сервера задає CASHPILOT_UPGRADE_MODE, тому оновлює його ваш власний конвеєр.",
-    "source": "796a4a924d20"
+    "text": "Вийшов новіший випуск. Воркер цього сервера задає CASHPILOT_UPGRADE_MODE, тому оновлюйте його поза CashPilot.",
+    "source": "80e4acbe24fe"
   },
   "fleet.version.available_managed_tip": {
     "text": "Вийшов новіший випуск. Оновіть цей сервер у розділі «Налаштування», «Про програму й оновлення».",

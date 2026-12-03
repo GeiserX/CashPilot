@@ -93,37 +93,38 @@ const src = require('fs').readFileSync(process.argv[process.argv.length - 2], 'u
 const from = src.indexOf('  async function saveUpdateMode(');
 const to = src.indexOf('\n  }\n', from) + 4;
 if (from < 0 || to <= from) { console.log(JSON.stringify({ error: 'block moved' })); process.exit(0); }
-const otherBoxPicked = process.argv[process.argv.length - 1] === '1';
+const [outcome, picked] = process.argv[process.argv.length - 1].split(':');
+const otherBoxPicked = picked === '1';
 const button = { disabled: false };
 const status = { textContent: '' };
 const sel = { value: 'managed', disabled: false };
-const state = { reads: 0 };
+const state = { reads: 0, loads: 0 };
 const helpers = {
   document: { getElementById: id => ({ 'update-run': button, 'update-mode-status': status })[id] || null },
   t: globalThis.t,
   api: async () => {
     // The owner picks another box while the save is on its way: that starts a read.
     if (otherBoxPicked) state.reads += 1;
-    throw new Error('save refused');
+    if (outcome === 'fail') throw new Error('save refused');
   },
-  loadUpdateCard: async () => {},
+  loadUpdateCard: async () => { state.loads += 1; },
   state,
 };
 const fn = new Function(...Object.keys(helpers), `
   ${src.slice(from, to).replaceAll('_updateCardReads', 'state.reads')}
   return saveUpdateMode;`)(...Object.values(helpers));
 fn('c1', sel, 'announce').then(() => console.log(JSON.stringify({
-  button: button.disabled, select: sel.disabled, value: sel.value, status: status.textContent,
+  button: button.disabled, select: sel.disabled, value: sel.value, status: status.textContent, loads: state.loads,
 })));
 """
 
 
-def _save(other_box_picked: bool) -> dict:
+def _save(other_box_picked: bool, outcome: str = "fail") -> dict:
     node = shutil.which("node")
     if not node:
         pytest.skip("node is not installed")
     out = subprocess.run(
-        [node, *NODE_T, "-e", _SAVE_HARNESS, str(APP_JS), "1" if other_box_picked else "0"],
+        [node, *NODE_T, "-e", _SAVE_HARNESS, str(APP_JS), f"{outcome}:{1 if other_box_picked else 0}"],
         capture_output=True,
         text=True,
         check=True,
@@ -135,7 +136,7 @@ def _save(other_box_picked: bool) -> dict:
 
 
 def test_a_failed_save_gives_the_controls_back():
-    assert _save(False) == {"button": False, "select": False, "value": "announce", "status": "save refused"}
+    assert _save(False) == {"button": False, "select": False, "value": "announce", "status": "save refused", "loads": 0}
 
 
 def test_a_failed_save_after_another_box_was_picked_leaves_its_button_off():
@@ -143,3 +144,14 @@ def test_a_failed_save_after_another_box_was_picked_leaves_its_button_off():
     result = _save(True)
     assert result["button"] is True
     assert result["select"] is True
+
+
+def test_a_saved_mode_reloads_the_card():
+    assert _save(False, "ok")["loads"] == 1
+
+
+def test_a_save_that_lands_after_another_box_was_picked_does_not_reload_the_card():
+    """The newer read renders the box now picked. A reload from here would read that
+    box's stored mode while its own save may still be on its way, and switch its
+    controls back on mid-save."""
+    assert _save(True, "ok")["loads"] == 0

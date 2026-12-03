@@ -5320,8 +5320,8 @@
     "source": "c161e26b8dc3"
   },
   "app.update.mode_locked": {
-    "text": "Bloqueado no servidor: o worker dele define CASHPILOT_UPGRADE_MODE, então aqui o CashPilot só anuncia as novas versões. O seu próprio pipeline o atualiza.",
-    "source": "1887fd386423"
+    "text": "Bloqueado no servidor: o worker dele define CASHPILOT_UPGRADE_MODE, então aqui o CashPilot só anuncia as novas versões. Atualize-o fora do CashPilot.",
+    "source": "09dd4b13ce3f"
   },
   "app.update.mode_managed": {
     "text": "Permitidas",
@@ -9764,8 +9764,8 @@
     "source": "525238b9f38c"
   },
   "fleet.version.available_locked_tip": {
-    "text": "Há uma versão mais nova. O worker deste servidor define CASHPILOT_UPGRADE_MODE, então o seu próprio pipeline o atualiza.",
-    "source": "796a4a924d20"
+    "text": "Há uma versão mais nova. O worker deste servidor define CASHPILOT_UPGRADE_MODE, então atualize-o fora do CashPilot.",
+    "source": "80e4acbe24fe"
   },
   "fleet.version.available_managed_tip": {
     "text": "Há uma versão mais nova. Atualize este servidor em Configurações > Sobre e atualizações.",

@@ -7761,6 +7761,9 @@ const CP = (() => {
     const read = _updateCardReads;
     try {
       await api('/api/config', { method: 'POST', body: { data: { [`worker_${clientId}_upgrade_mode`]: sel.value } } });
+      // The newer read renders the box now picked. Reloading from here would
+      // switch that box's controls back on while its own save may still run.
+      if (read !== _updateCardReads) return;
       await loadUpdateCard();
     } catch (err) {
       if (read !== _updateCardReads) return;

@@ -5320,8 +5320,8 @@
     "source": "c161e26b8dc3"
   },
   "app.update.mode_locked": {
-    "text": "सर्वर पर लॉक: इसका वर्कर CASHPILOT_UPGRADE_MODE सेट करता है, इसलिए CashPilot यहाँ सिर्फ़ नई रिलीज़ की सूचना देता है। आपकी अपनी पाइपलाइन इसे अपडेट करती है।",
-    "source": "1887fd386423"
+    "text": "सर्वर पर लॉक: इसका वर्कर CASHPILOT_UPGRADE_MODE सेट करता है, इसलिए CashPilot यहाँ सिर्फ़ नई रिलीज़ की सूचना देता है। इसे CashPilot के बाहर अपडेट करें।",
+    "source": "09dd4b13ce3f"
   },
   "app.update.mode_managed": {
     "text": "अनुमति है",
@@ -9764,8 +9764,8 @@
     "source": "525238b9f38c"
   },
   "fleet.version.available_locked_tip": {
-    "text": "एक नई रिलीज़ आई है। इस सर्वर का वर्कर CASHPILOT_UPGRADE_MODE सेट करता है, इसलिए आपकी अपनी पाइपलाइन इसे अपडेट करती है।",
-    "source": "796a4a924d20"
+    "text": "एक नई रिलीज़ आई है। इस सर्वर का वर्कर CASHPILOT_UPGRADE_MODE सेट करता है, इसलिए इसे CashPilot के बाहर अपडेट करें।",
+    "source": "80e4acbe24fe"
   },
   "fleet.version.available_managed_tip": {
     "text": "एक नई रिलीज़ आई है। इस सर्वर को सेटिंग्स, परिचय और अपडेट में अपडेट करें।",

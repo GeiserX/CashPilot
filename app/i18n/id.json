@@ -5320,8 +5320,8 @@
     "source": "c161e26b8dc3"
   },
   "app.update.mode_locked": {
-    "text": "Terkunci di server: worker-nya menyetel CASHPILOT_UPGRADE_MODE, jadi CashPilot hanya mengumumkan rilis baru di sini. Pipeline Anda sendiri yang memperbaruinya.",
-    "source": "1887fd386423"
+    "text": "Terkunci di server: worker-nya menyetel CASHPILOT_UPGRADE_MODE, jadi CashPilot hanya mengumumkan rilis baru di sini. Perbarui di luar CashPilot.",
+    "source": "09dd4b13ce3f"
   },
   "app.update.mode_managed": {
     "text": "Diizinkan",
@@ -9764,8 +9764,8 @@
     "source": "525238b9f38c"
   },
   "fleet.version.available_locked_tip": {
-    "text": "Ada rilis yang lebih baru. Worker server ini menyetel CASHPILOT_UPGRADE_MODE, jadi pipeline Anda sendiri yang memperbaruinya.",
-    "source": "796a4a924d20"
+    "text": "Ada rilis yang lebih baru. Worker server ini menyetel CASHPILOT_UPGRADE_MODE, jadi perbarui di luar CashPilot.",
+    "source": "80e4acbe24fe"
   },
   "fleet.version.available_managed_tip": {
     "text": "Ada rilis yang lebih baru. Perbarui server ini di Pengaturan, Tentang dan pembaruan.",
