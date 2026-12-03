@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} a rejoint la flotte mais n'a jamais utilisé sa propre clé, et ses 24 heures pour le faire sont écoulées. Vérifiez que son /data est accessible en écriture et persistant, puis retirez-le sur la page de la flotte et créez une nouvelle commande.",
-    "source": "92efe6026828"
+    "text": "{name} a rejoint la flotte mais n'a jamais utilisé sa propre clé, et ses 24 heures pour le faire sont écoulées. Vérifiez que son /data est accessible en écriture et persistant, puis retirez-le sur la page de la flotte et créez une nouvelle commande. Mettez le nouveau jeton dans CASHPILOT_ENROLL_TOKEN du .env du serveur et lancez docker compose up -d sur place.",
+    "source": "2f367b0413d2"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} a rejoint la flotte et a sa propre clé. En attente de son premier battement de cœur avec cette clé…",
@@ -8508,8 +8508,8 @@
     "source": "99a1e5d07198"
   },
   "fleet.enroll.status.removed": {
-    "text": "Le serveur ajouté par ce jeton a été retiré. Pour l'ajouter de nouveau, créez une nouvelle commande.",
-    "source": "ca3563f79932"
+    "text": "Le serveur ajouté par ce jeton a été retiré. Pour l'ajouter de nouveau, créez une nouvelle commande. Sur un serveur où le worker tourne encore, mettez le nouveau jeton dans CASHPILOT_ENROLL_TOKEN de son .env et lancez docker compose up -d sur place.",
+    "source": "e95efbdd4d1b"
   },
   "fleet.enroll.status.revoked": {
     "text": "Jeton révoqué. La commande ne fonctionne plus.",

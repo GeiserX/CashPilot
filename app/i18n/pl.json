@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} dołączył, ale nigdy nie użył własnego klucza, a jego 24 godziny na to minęły. Sprawdź, czy jego /data jest zapisywalny i trwały, a potem usuń go na stronie floty i utwórz nowe polecenie.",
-    "source": "92efe6026828"
+    "text": "{name} dołączył, ale nigdy nie użył własnego klucza, a jego 24 godziny na to minęły. Sprawdź, czy jego /data jest zapisywalny i trwały, a potem usuń go na stronie floty i utwórz nowe polecenie. Wpisz nowy token do CASHPILOT_ENROLL_TOKEN w .env serwera i uruchom tam docker compose up -d.",
+    "source": "2f367b0413d2"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} dołączył i ma własny klucz. Czekam na jego pierwszy heartbeat z tym kluczem…",
@@ -8508,8 +8508,8 @@
     "source": "99a1e5d07198"
   },
   "fleet.enroll.status.removed": {
-    "text": "Serwer dodany tym tokenem został usunięty. Aby dodać go ponownie, utwórz nowe polecenie.",
-    "source": "ca3563f79932"
+    "text": "Serwer dodany tym tokenem został usunięty. Aby dodać go ponownie, utwórz nowe polecenie. Na serwerze, na którym worker nadal działa, wpisz nowy token do CASHPILOT_ENROLL_TOKEN w jego .env i uruchom tam docker compose up -d.",
+    "source": "e95efbdd4d1b"
   },
   "fleet.enroll.status.revoked": {
     "text": "Token unieważniony. Polecenie już nie działa.",

@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} se unió pero nunca usó su propia clave, y sus 24 horas para hacerlo terminaron. Comprueba que su /data se pueda escribir y sea persistente, luego quítalo en la página de la flota y crea un comando nuevo.",
-    "source": "92efe6026828"
+    "text": "{name} se unió pero nunca usó su propia clave, y sus 24 horas para hacerlo terminaron. Comprueba que su /data se pueda escribir y sea persistente, luego quítalo en la página de la flota y crea un comando nuevo. Pon el token nuevo en CASHPILOT_ENROLL_TOKEN en el .env del servidor y ejecuta docker compose up -d allí.",
+    "source": "2f367b0413d2"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} se ha unido y tiene su propia clave. Esperando su primer latido con esa clave…",
@@ -8508,8 +8508,8 @@
     "source": "99a1e5d07198"
   },
   "fleet.enroll.status.removed": {
-    "text": "Se quitó el servidor que añadió este token. Para volver a añadirlo, crea un comando nuevo.",
-    "source": "ca3563f79932"
+    "text": "Se quitó el servidor que añadió este token. Para volver a añadirlo, crea un comando nuevo. En un servidor donde el worker sigue en marcha, pon el token nuevo en CASHPILOT_ENROLL_TOKEN en su .env y ejecuta docker compose up -d allí.",
+    "source": "e95efbdd4d1b"
   },
   "fleet.enroll.status.revoked": {
     "text": "Token revocado. El comando ya no funciona.",

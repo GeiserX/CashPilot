@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} đã tham gia nhưng chưa bao giờ dùng khóa riêng của mình, và 24 giờ dành cho việc đó đã hết. Hãy kiểm tra /data của nó có ghi được và lưu lâu dài không, rồi xóa nó trên trang đội máy và tạo lệnh mới.",
-    "source": "92efe6026828"
+    "text": "{name} đã tham gia nhưng chưa bao giờ dùng khóa riêng của mình, và 24 giờ dành cho việc đó đã hết. Hãy kiểm tra /data của nó có ghi được và lưu lâu dài không, rồi xóa nó trên trang đội máy và tạo lệnh mới. Đặt token mới vào CASHPILOT_ENROLL_TOKEN trong tệp .env của máy chủ và chạy docker compose up -d tại đó.",
+    "source": "2f367b0413d2"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} đã tham gia và có khóa riêng. Đang chờ nhịp tim đầu tiên của nó với khóa đó…",
@@ -8508,8 +8508,8 @@
     "source": "99a1e5d07198"
   },
   "fleet.enroll.status.removed": {
-    "text": "Máy chủ mà mã này đã thêm đã bị gỡ. Để thêm lại, hãy tạo lệnh mới.",
-    "source": "ca3563f79932"
+    "text": "Máy chủ mà token này đã thêm đã bị xóa. Để thêm lại, hãy tạo lệnh mới. Trên máy chủ mà worker vẫn đang chạy, hãy đặt token mới vào CASHPILOT_ENROLL_TOKEN trong tệp .env của nó và chạy docker compose up -d tại đó.",
+    "source": "e95efbdd4d1b"
   },
   "fleet.enroll.status.revoked": {
     "text": "Đã thu hồi mã. Lệnh không còn hoạt động.",

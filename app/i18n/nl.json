@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} is toegevoegd maar heeft zijn eigen sleutel nooit gebruikt, en de 24 uur daarvoor zijn voorbij. Controleer of zijn /data beschrijfbaar en blijvend is, verwijder hem dan op de vlootpagina en maak een nieuwe opdracht.",
-    "source": "92efe6026828"
+    "text": "{name} is toegevoegd maar heeft zijn eigen sleutel nooit gebruikt, en de 24 uur daarvoor zijn voorbij. Controleer of zijn /data beschrijfbaar en blijvend is, verwijder hem dan op de vlootpagina en maak een nieuwe opdracht. Zet het nieuwe token in CASHPILOT_ENROLL_TOKEN in de .env van de server en voer daar docker compose up -d uit.",
+    "source": "2f367b0413d2"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} is toegevoegd en heeft een eigen sleutel. Wachten op zijn eerste heartbeat met die sleutel…",
@@ -8508,8 +8508,8 @@
     "source": "99a1e5d07198"
   },
   "fleet.enroll.status.removed": {
-    "text": "De server die dit token toevoegde, is verwijderd. Maak een nieuwe opdracht om hem weer toe te voegen.",
-    "source": "ca3563f79932"
+    "text": "De server die dit token heeft toegevoegd, is verwijderd. Maak een nieuwe opdracht om hem opnieuw toe te voegen. Op een server waar de worker nog draait, zet je het nieuwe token in CASHPILOT_ENROLL_TOKEN in zijn .env en voer je daar docker compose up -d uit.",
+    "source": "e95efbdd4d1b"
   },
   "fleet.enroll.status.revoked": {
     "text": "Token ingetrokken. De opdracht werkt niet meer.",

@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} は参加しましたが、自分のキーを一度も使わず、そのための 24 時間が過ぎました。/data が書き込み可能で永続的か確認してから、フリートページで削除し、新しいコマンドを作成してください。",
-    "source": "92efe6026828"
+    "text": "{name} は参加しましたが、自分のキーを一度も使わず、そのための 24 時間が過ぎました。/data が書き込み可能で永続的か確認してから、フリートページで削除し、新しいコマンドを作成してください。新しいトークンをサーバーの .env の CASHPILOT_ENROLL_TOKEN に入れ、そこで docker compose up -d を実行してください。",
+    "source": "2f367b0413d2"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} が参加し、自分のキーを受け取りました。そのキーでの最初のハートビートを待っています…",
@@ -8508,8 +8508,8 @@
     "source": "99a1e5d07198"
   },
   "fleet.enroll.status.removed": {
-    "text": "このトークンで追加したサーバーは削除されました。もう一度追加するには、新しいコマンドを作成してください。",
-    "source": "ca3563f79932"
+    "text": "このトークンで追加したサーバーは削除されました。もう一度追加するには、新しいコマンドを作成してください。ワーカーがまだ動いているサーバーでは、新しいトークンを .env の CASHPILOT_ENROLL_TOKEN に入れ、そこで docker compose up -d を実行してください。",
+    "source": "e95efbdd4d1b"
   },
   "fleet.enroll.status.revoked": {
     "text": "トークンを取り消しました。コマンドはもう使えません。",

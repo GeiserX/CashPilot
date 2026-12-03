@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} sudah bergabung tetapi tidak pernah memakai kuncinya sendiri, dan waktu 24 jamnya untuk itu sudah habis. Pastikan /data miliknya bisa ditulis dan persisten, lalu hapus di halaman armada dan buat perintah baru.",
-    "source": "92efe6026828"
+    "text": "{name} sudah bergabung tetapi tidak pernah memakai kuncinya sendiri, dan waktu 24 jamnya untuk itu sudah habis. Pastikan /data miliknya bisa ditulis dan persisten, lalu hapus di halaman armada dan buat perintah baru. Masukkan token baru ke CASHPILOT_ENROLL_TOKEN di .env server lalu jalankan docker compose up -d di sana.",
+    "source": "2f367b0413d2"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} sudah bergabung dan punya kunci sendiri. Menunggu heartbeat pertamanya dengan kunci itu…",
@@ -8508,8 +8508,8 @@
     "source": "99a1e5d07198"
   },
   "fleet.enroll.status.removed": {
-    "text": "Server yang ditambahkan token ini sudah dihapus. Untuk menambahkannya lagi, buat perintah baru.",
-    "source": "ca3563f79932"
+    "text": "Server yang ditambahkan token ini sudah dihapus. Untuk menambahkannya lagi, buat perintah baru. Di server yang worker-nya masih berjalan, masukkan token baru ke CASHPILOT_ENROLL_TOKEN di .env-nya lalu jalankan docker compose up -d di sana.",
+    "source": "e95efbdd4d1b"
   },
   "fleet.enroll.status.revoked": {
     "text": "Token dicabut. Perintah tidak berfungsi lagi.",

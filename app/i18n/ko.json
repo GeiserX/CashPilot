@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name}이(가) 참여했지만 자신의 키를 한 번도 사용하지 않았고, 이를 위한 24시간이 지났습니다. /data가 쓰기 가능하고 영구적인지 확인한 다음 플릿 페이지에서 제거하고 새 명령을 만드세요.",
-    "source": "92efe6026828"
+    "text": "{name}이(가) 참여했지만 자신의 키를 한 번도 사용하지 않았고, 이를 위한 24시간이 지났습니다. /data가 쓰기 가능하고 영구적인지 확인한 다음 플릿 페이지에서 제거하고 새 명령을 만드세요. 새 토큰을 서버 .env의 CASHPILOT_ENROLL_TOKEN에 넣고 그곳에서 docker compose up -d를 실행하세요.",
+    "source": "2f367b0413d2"
   },
   "fleet.enroll.status.joined": {
     "text": "{name}이(가) 합류했고 자체 키를 받았습니다. 그 키로 보내는 첫 하트비트를 기다리는 중…",
@@ -8508,8 +8508,8 @@
     "source": "99a1e5d07198"
   },
   "fleet.enroll.status.removed": {
-    "text": "이 토큰으로 추가한 서버가 제거되었습니다. 다시 추가하려면 새 명령을 만드세요.",
-    "source": "ca3563f79932"
+    "text": "이 토큰으로 추가한 서버가 제거되었습니다. 다시 추가하려면 새 명령을 만드세요. 워커가 아직 실행 중인 서버에서는 새 토큰을 .env의 CASHPILOT_ENROLL_TOKEN에 넣고 그곳에서 docker compose up -d를 실행하세요.",
+    "source": "e95efbdd4d1b"
   },
   "fleet.enroll.status.revoked": {
     "text": "토큰이 취소되었습니다. 명령은 더 이상 작동하지 않습니다.",

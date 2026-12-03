@@ -233,3 +233,12 @@ def test_a_failed_revoke_of_the_previous_token_is_still_reported():
     assert result["revokeHidden"] is False
     assert result["revokeDisabled"] is False
     assert result["status"] == "fleet.enroll.status.waiting"
+
+
+@pytest.mark.parametrize("key", ["fleet.enroll.status.removed", "fleet.enroll.status.incomplete"])
+def test_a_server_that_still_runs_the_worker_is_told_how_to_rejoin(key):
+    """A new setup command stops on a server where a worker already runs, so the
+    message names the step that works there: the new token in its .env."""
+    en = json.loads((FLEET_HTML.parents[1] / "i18n" / "en.json").read_text(encoding="utf-8"))
+    assert "CASHPILOT_ENROLL_TOKEN" in en[key]
+    assert "docker compose up -d" in en[key]
