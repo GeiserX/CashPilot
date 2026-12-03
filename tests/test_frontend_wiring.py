@@ -73,7 +73,11 @@ def test_display_currency_change_refreshes_the_dashboard_payout_queue():
     source = js_function("initTopbarCurrency")
     handler = source.split("select.addEventListener('change'", 1)[1]
     dashboard = handler.split("document.body.dataset.page === 'dashboard'", 1)[1].split("}", 1)[0]
-    assert "loadPayoutQueue();" in dashboard
+    assert "refreshPayoutQueueCurrency();" in dashboard
+    assert "loadPayoutQueue()" not in dashboard
+    refresh = js_function("refreshPayoutQueueCurrency")
+    assert ".payout-queue-detail" in refresh
+    assert "list.innerHTML" not in refresh
 
 
 def frontend_text() -> str:
@@ -138,7 +142,7 @@ class TestTheAmountShownIsTheOneTheProviderPaid:
     """
 
     def _queue_source(self) -> str:
-        return js_function("loadPayoutQueue")
+        return js_function("payoutQueueDetail")
 
     def test_the_native_amount_leads(self):
         source = self._queue_source()
@@ -319,7 +323,7 @@ class TestAConvertedFigureIsNeverFabricated:
 
 class TestTheApproximationIsSuppressedWhenNothingWasConverted:
     def test_the_decision_uses_the_effective_currency(self):
-        assert "effectiveDisplayCurrency(nativeCurrency) !== nativeCurrency" in js_function("loadPayoutQueue")
+        assert "effectiveDisplayCurrency(nativeCurrency) !== nativeCurrency" in js_function("payoutQueueDetail")
 
     def test_the_effective_currency_accounts_for_a_missing_fiat_rate(self):
         """A GBP preference with no GBP rate resolves to USD, not GBP."""
