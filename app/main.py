@@ -14438,8 +14438,9 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         only_new=state == "enroll" and matched_row is None,
     )
     if worker_id is None:
-        refused = "api.enroll_token_refused" if state == "token" else "api.invalid_missing_per_worker_key"
-        raise HTTPException(status_code=401, detail=t(refused))
+        if state == "token":
+            raise HTTPException(status_code=401, detail=t("api.enroll_token_refused"))
+        raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
     metrics.record_heartbeat(body.name)
     # Hourly CPU, memory and traffic per container for the dashboard's usage
     # graphs. Never allowed to reject a heartbeat: losing one sample costs a
