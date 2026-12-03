@@ -7038,6 +7038,56 @@ class TestIsolatedTunnel:
         assert tunnel.starts == first + 1
         assert docker.named("cashpilot-bitping-p3").status == "running"
 
+    def test_lost_start_reply_keeps_the_gate_when_start_lands_after_the_first_inspect(self, docker):
+        _deploy_isolated()
+        proxy_tunnel.stop("bitping", 3)
+        tunnel = docker.named(OWN_TUNNEL)
+        start, reload = tunnel.start, tunnel.reload
+        gate = None
+        reads_after_timeout = 0
+
+        def start_without_reply():
+            nonlocal gate
+            assert gate is None, "a delayed Docker start must not be retried"
+            gate = _gate(docker, tunnel)
+            raise requests.exceptions.ReadTimeout("start reply lost")
+
+        def inspect():
+            nonlocal reads_after_timeout
+            if gate is not None:
+                reads_after_timeout += 1
+                if reads_after_timeout == 2:
+                    start()
+            reload()
+
+        with patch.object(tunnel, "start", start_without_reply), patch.object(tunnel, "reload", inspect):
+            proxy_tunnel.start("bitping", 3, _socks())
+
+        assert gate is not None and _gate(docker, tunnel) is gate
+        assert tunnel.status == "running" and docker.named("cashpilot-bitping-p3").status == "running"
+
+    def test_lost_start_reply_with_a_killed_inner_holds_the_caps_copy(self, docker):
+        _deploy_isolated()
+        proxy_tunnel.stop("bitping", 3)
+        tunnel = docker.named(OWN_TUNNEL)
+        start = tunnel.start
+        before = tunnel.starts
+        name = "cashpilot-bitping-p3"
+
+        def killed_start():
+            start()
+            if tunnel.starts == before + 1:
+                tunnel.stop()
+                tunnel.attrs["State"]["ExitCode"] = 137
+                raise requests.exceptions.ReadTimeout("start reply lost")
+
+        with patch.object(tunnel, "start", killed_start), pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("bitping", 3, _socks(), unless_tripped=True)
+
+        assert tunnel.starts == before + 1
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert docker.named(name).status == "exited"
+
     def test_owner_start_with_unreadable_outcome_keeps_the_original_tunnel(self, docker):
         _deploy_isolated()
         proxy_tunnel.stop("bitping", 3)
@@ -14367,6 +14417,81 @@ class TestHeldCopyFollowups:
             proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL)
         assert started_gates == ["running"]  # its gate was up when the inner failed
         assert _gate(docker, staged).status != "running"
+
+    @pytest.mark.parametrize("watchdog_trip", [False, True])
+    def test_staged_readiness_failure_checks_the_new_inner_before_stopping_it(self, docker, watchdog_trip):
+        _deploy_isolated()
+        current = docker.named(OWN_TUNNEL)
+        staged = TestReplacementReadiness._staged_tunnel(docker, current, OWN_TUNNEL, dns=[proxy_tunnel.INNER_DNS])
+        staged.labels[proxy_tunnel.LABEL_GATE] = "b" * 12
+        current.attrs["HostConfig"]["Dns"] = None
+        copy = docker.named("cashpilot-bitping-p3")
+        _place_in_staged(copy, staged)
+        stop = staged.stop
+        real_ready = proxy_tunnel._ready_with_gate
+
+        def fail_readiness(client, tunnel):
+            if tunnel is not staged:
+                return real_ready(client, tunnel)
+            assert staged.status == "running"
+            if watchdog_trip:
+                staged.files["/run/tripped"] = ""
+            raise proxy_tunnel.ProxyTunnelError("staged tunnel did not become ready")
+
+        def stop_inner(timeout=None):
+            stop(timeout=timeout)
+            if watchdog_trip:
+                staged.files.pop("/run/tripped", None)
+                staged.attrs["State"]["ExitCode"] = 137
+
+        with (
+            patch.object(proxy_tunnel, "_ready_with_gate", fail_readiness),
+            patch.object(staged, "stop", stop_inner),
+            pytest.raises(proxy_tunnel._StagedUnusable),
+        ):
+            proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL)
+
+        assert _gate(docker, staged).status == "exited"
+        assert (copy.name in proxy_tunnel.tripped_copies()) is watchdog_trip
+
+    def test_watchdog_cleanup_stops_the_gate_when_the_member_list_fails(self, docker):
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        gate = _gate(docker, tunnel)
+        name = "cashpilot-bitping-p3"
+        with (
+            patch.object(proxy_tunnel, "_members", side_effect=APIError("member listing failed")),
+            proxy_tunnel._deploy_lock(3),
+        ):
+            proxy_tunnel._hold_copies_and_stop_gate(docker, tunnel, name)
+
+        assert gate.status == "exited" and name in proxy_tunnel.tripped_copies()
+
+    @pytest.mark.parametrize("replacement", [False, True], ids=["retry", "new-gate"])
+    def test_watchdog_cleanup_retries_a_gate_docker_could_not_identify(self, docker, replacement):
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        gate = _gate(docker, tunnel)
+        name = "cashpilot-bitping-p3"
+        with (
+            patch.object(
+                proxy_tunnel, "_gate_of", side_effect=requests.exceptions.ReadTimeout("gate lookup timed out")
+            ),
+            proxy_tunnel._deploy_lock(3),
+        ):
+            proxy_tunnel._hold_copies_and_stop_gate(docker, tunnel, name)
+            tunnel.stop()
+        assert gate.status == "running" and name in proxy_tunnel.tripped_copies()
+
+        if replacement:
+            with proxy_tunnel._deploy_lock(3):
+                proxy_tunnel._gate_up(docker, tunnel)
+            gate = _gate(docker, tunnel)
+        _heartbeat()
+
+        assert _gate(docker, tunnel) is gate
+        assert gate.status == ("running" if replacement else "exited")
+        assert tunnel.id not in proxy_tunnel._pending_gate_stops
 
     @pytest.mark.parametrize("replacement", [False, True], ids=["retry", "new-gate"])
     def test_a_refused_watchdog_gate_stop_is_retried_without_removing_the_gate(self, docker, replacement):
