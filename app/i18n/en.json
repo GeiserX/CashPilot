@@ -418,7 +418,6 @@
   "api.unknown_tool": "Unknown tool.",
   "api.unknown_worker": "Unknown worker {worker_id}",
   "api.update_announce_only": "This server only announces new releases. In Settings, About and updates, set Updates from CashPilot to Allowed for it, then try again.",
-  "api.update_locked_on_server": "This server's worker sets {env}, so it takes no updates from the dashboard. Update it with your own pipeline.",
   "api.upgrade_mode_invalid": "The update mode must be announce or managed.",
   "api.upload_larger_than_kib": "The upload is larger than {value} KiB.",
   "api.uploaded_file_changed_disk_choose": "The uploaded file changed on disk. Choose it again.",

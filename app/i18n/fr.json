@@ -1675,10 +1675,6 @@
     "text": "Ce serveur ne fait qu'annoncer les nouvelles versions. Dans Paramètres > À propos et mises à jour, réglez Mises à jour par CashPilot sur Autorisées pour ce serveur, puis réessayez.",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "Le worker de ce serveur définit {env} : il n'accepte donc aucune mise à jour depuis le tableau de bord. Mettez-le à jour avec votre propre pipeline.",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "Le mode de mise à jour doit être announce ou managed.",
     "source": "402013346465"

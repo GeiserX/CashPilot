@@ -5719,7 +5719,12 @@ UPGRADE_MODE_ENV = "CASHPILOT_UPGRADE_MODE"
 
 def upgrade_locked() -> bool:
     """Whether this worker refuses updates from the dashboard."""
-    return (os.getenv(UPGRADE_MODE_ENV) or "").strip().lower() not in ("", "managed")
+    raw = os.getenv(UPGRADE_MODE_ENV)
+    if raw is None or raw == "":
+        return False
+    # Only managed, in any case and with stray spaces around it, unlocks. A value
+    # of spaces alone is something the operator wrote, so it locks.
+    return raw.strip().lower() != "managed"
 
 
 def _refuse_if_upgrade_locked() -> None:

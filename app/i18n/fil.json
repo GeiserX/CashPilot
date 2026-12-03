@@ -1675,10 +1675,6 @@
     "text": "Nag-aanunsyo lang ng mga bagong release ang server na ito. Sa Settings, Tungkol at mga update, itakda sa Pinapayagan ang Mga update mula sa CashPilot para dito, saka subukan ulit.",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "Itinatakda ng worker ng server na ito ang {env}, kaya hindi ito tumatanggap ng update mula sa dashboard. I-update ito gamit ang sarili mong pipeline.",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "Dapat announce o managed ang mode ng update.",
     "source": "402013346465"

@@ -1675,10 +1675,6 @@
     "text": "Deze server kondigt alleen nieuwe releases aan. Zet in Instellingen, onder \"Over en updates\", \"Updates vanuit CashPilot\" op \"Toegestaan\" voor deze server en probeer het opnieuw.",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "De worker van deze server stelt {env} in, dus hij krijgt geen updates via het dashboard. Werk hem bij met je eigen pipeline.",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "De updatemodus moet announce of managed zijn.",
     "source": "402013346465"

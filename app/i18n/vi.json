@@ -1675,10 +1675,6 @@
     "text": "Máy chủ này chỉ thông báo bản phát hành mới. Trong Cài đặt, Giới thiệu và cập nhật, hãy đặt Cập nhật từ CashPilot thành Cho phép cho máy chủ này, rồi thử lại.",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "Worker của máy chủ này đặt {env}, nên nó không nhận cập nhật từ bảng điều khiển. Hãy cập nhật nó bằng pipeline của riêng bạn.",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "Chế độ cập nhật phải là announce hoặc managed.",
     "source": "402013346465"

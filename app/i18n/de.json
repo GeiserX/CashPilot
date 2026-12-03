@@ -1675,10 +1675,6 @@
     "text": "Dieser Server kündigt neue Versionen nur an. Stelle unter Einstellungen > Info und Updates für ihn Updates durch CashPilot auf Erlaubt und versuche es dann erneut.",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "Der Worker dieses Servers setzt {env}, daher nimmt er keine Updates vom Dashboard an. Aktualisiere ihn mit deiner eigenen Pipeline.",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "Der Update-Modus muss announce oder managed sein.",
     "source": "402013346465"

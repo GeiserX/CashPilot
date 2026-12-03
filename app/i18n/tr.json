@@ -1675,10 +1675,6 @@
     "text": "Bu sunucu yalnızca yeni sürümleri duyurur. Ayarlar'da, \"Hakkında ve güncellemeler\" bölümünde bu sunucu için \"CashPilot'tan güncellemeler\" seçeneğini \"İzin verildi\" yapın, sonra yeniden deneyin.",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "Bu sunucunun worker'ı {env} değerini ayarlıyor, bu yüzden panodan güncelleme almıyor. Onu kendi pipeline'ınızla güncelleyin.",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "Güncelleme modu announce veya managed olmalıdır.",
     "source": "402013346465"
