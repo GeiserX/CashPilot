@@ -622,13 +622,19 @@ class TestWorker:
         monkeypatch.setattr(w, "_worker_key", None)
         assert w._active_key() == ""
 
-    def test_a_token_worker_makes_up_no_shared_key(self, tmp_path):
-        """Without a shared key in the env, the worker must not invent one in its container."""
+    @pytest.mark.parametrize("shared", [None, "   "])
+    def test_a_token_worker_makes_up_no_shared_key(self, tmp_path, shared):
+        """Without a shared key in the env, the worker must not invent one in its container.
+
+        A key of only spaces is no key: it must not switch the token path off.
+        """
         import subprocess
         import sys
 
         env = {**os.environ, "CASHPILOT_ENROLL_TOKEN": "cpe_tok", "CASHPILOT_DATA_DIR": str(tmp_path)}
         env.pop("CASHPILOT_API_KEY", None)
+        if shared is not None:
+            env["CASHPILOT_API_KEY"] = shared
         code = (
             "from unittest.mock import patch\n"
             "with patch('app.fleet_key.resolve_fleet_key', side_effect=AssertionError('resolved')):\n"

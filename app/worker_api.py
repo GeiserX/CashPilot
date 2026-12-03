@@ -103,7 +103,7 @@ ENROLL_TOKEN = os.getenv("CASHPILOT_ENROLL_TOKEN", "").strip()
 # A worker set up with a token has no shared key. Without this, the key file
 # fallback would make one up in the container: a key nobody else holds, which
 # the worker would still accept from the UI while its own key is pending.
-API_KEY: str = "" if ENROLL_TOKEN and not os.getenv("CASHPILOT_API_KEY") else fleet_key.resolve_fleet_key()
+API_KEY: str = "" if ENROLL_TOKEN and not fleet_key.env_key() else fleet_key.resolve_fleet_key()
 if not API_KEY and not ENROLL_TOKEN:
     logger.warning("Could not resolve fleet API key — set CASHPILOT_API_KEY or mount a shared /fleet volume")
 WORKER_NAME = os.getenv("CASHPILOT_WORKER_NAME", socket.gethostname())

@@ -15799,7 +15799,7 @@ async def api_fleet_api_key(request: Request) -> dict[str, Any]:
     Never returns the key value — use POST /api/fleet/api-key/reveal for that.
     """
     _require_owner(request)
-    source = "env" if os.getenv("CASHPILOT_API_KEY") else ("file" if FLEET_API_KEY else "none")
+    source = "env" if fleet_key.env_key() else ("file" if FLEET_API_KEY else "none")
     return {"is_set": bool(FLEET_API_KEY), "source": source}
 
 
