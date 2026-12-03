@@ -2110,7 +2110,7 @@ grep -v '^seed ' "$LOG"
         "wait tap_up",
         "wait first_boot_over",
         "wait worker_status_ok",
-        "guard_pass",
+        "wait guard_pass",
         # One proof before the install calls itself ready.
         "systemctl start cashpilot-vm-proof.service",
     ]
@@ -2131,6 +2131,39 @@ grep -v '^seed ' "$LOG"
     }
     config = (tmp_path / "config").read_text()
     assert "DESKTOP=1\n" in config and f"OWNER_UID={owner}\n" in config
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+@pytest.mark.parametrize("case", ["guard-fails", "leak", "ok"])
+def test_a_desktop_install_is_ready_only_once_the_guard_passed_and_the_proof_found_no_leak(tmp_path, case):
+    # The worker answered, and then the guard cut the guest (the network
+    # changed, a route overlaps) and kept it cut, or the first proof found a
+    # leak and holds the guest down. The install must not say ready, or that
+    # Desktop reaches the worker. The control: both pass.
+    owner = str(os.getuid() or 65534)
+    body = (
+        _INSTALL_STUBS
+        + r"""
+CASE=$4
+# One try of each wait: a guard failure that lasts outlives any bounded wait.
+wait_for() { local what=$2; shift 2; echo "wait $1" >>"$LOG"; "$@" >/dev/null 2>&1 || die "timed out waiting for $what"; }
+tap_up() { :; }; first_boot_over() { :; }; worker_status_ok() { :; }
+guard_pass() { echo guard_pass >>"$LOG"; [ "$CASE" != guard-fails ]; }
+systemctl() {
+  echo "systemctl $*" >>"$LOG"
+  if [ "$*" = "start cashpilot-vm-proof.service" ] && [ "$CASE" = leak ]; then touch "$STATE/leak"; fi
+  return 0
+}
+rc=0; ( cmd_install --desktop --owner "$OWNER" --ref 0123456789abcdef0123456789abcdef01234567 --yes ) >"$T/out" 2>&1 || rc=$?
+echo "rc=$rc phase=$(ij_str phase "$DESKTOP_DIR/install.json")"
+grep -c 'reaches its worker' "$T/out" || true
+"""
+    )
+    out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), case, detached=True)).splitlines()
+    if case == "ok":
+        assert out == ["rc=0 phase=ready", "1"]
+    else:
+        assert out == ["rc=1 phase=installing", "0"]
 
 
 _HEX = "0123456789abcdef0123456789abcdef01234567"
