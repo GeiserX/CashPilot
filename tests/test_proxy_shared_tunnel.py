@@ -11339,6 +11339,30 @@ class TestCodeRabbitRoundFourteenFollowups:
             _heartbeat()
         assert written and docker.named("cashpilot-m1-p3").status != "running"
 
+    def test_a_recorded_trip_whose_stop_docker_refused_is_retried_from_memory(self, docker):
+        """A beat writes m1's records, and Docker refuses its stop again. Later the trip record cannot be read:
+        the retry does not depend on it, and once Docker answers, m1 stops."""
+        refuse = self._m1_held_with_its_trip_unrecorded(docker)
+        refuse["stop"] = False
+        m1 = docker.named("cashpilot-m1-p3")
+        with patch.object(m1, "stop", side_effect=APIError("500 Server Error: stop timed out")):
+            _heartbeat()  # records written, stop refused again
+        assert "cashpilot-m1-p3" in proxy_tunnel._read_names(proxy_tunnel.TRIPPED_MARKER)
+        assert m1.status == "running"
+        read = proxy_tunnel._read_names
+
+        def trips_unreadable(path):
+            if path == proxy_tunnel.TRIPPED_MARKER:
+                raise OSError("not text")
+            return read(path)
+
+        with patch.object(proxy_tunnel, "_read_names", trips_unreadable):
+            _heartbeat()
+        assert docker.named("cashpilot-m1-p3").status != "running"
+        _heartbeat()
+        assert not proxy_tunnel._trips_unrecorded  # on disk and stopped: memory let it go
+        assert "cashpilot-m1-p3" in proxy_tunnel.tripped_copies()
+
     def test_a_new_trip_stops_its_copy_when_the_stop_record_cannot_be_read(self, docker):
         _deploy("m1")
         m1, tunnel = docker.named("cashpilot-m1-p3"), docker.named("cashpilot-tunnel-p3")
