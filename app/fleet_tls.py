@@ -653,14 +653,18 @@ def dashboard_host(argv: list[str] | None = None) -> str:
     The image starts uvicorn with ``--host 0.0.0.0`` (Dockerfile CMD), and the
     compose files choose the host side with ``CASHPILOT_BIND_ADDR`` for both
     ports. Outside Docker this reads the same ``--host`` (or ``UVICORN_HOST``),
-    and falls back to uvicorn's own default, loopback.
+    and falls back to uvicorn's own default, loopback. The last ``--host``
+    wins, in either form, as on uvicorn's own command line.
     """
     args = sys.argv if argv is None else argv
+    value: str | None = None
     for i, arg in enumerate(args):
         if arg == "--host" and i + 1 < len(args):
-            return args[i + 1]
-        if arg.startswith("--host="):
-            return arg.split("=", 1)[1]
+            value = args[i + 1]
+        elif arg.startswith("--host="):
+            value = arg.split("=", 1)[1]
+    if value is not None:
+        return value
     return os.getenv("UVICORN_HOST", "").strip() or "127.0.0.1"
 
 
