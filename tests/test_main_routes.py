@@ -13,12 +13,13 @@ import subprocess
 from contextlib import asynccontextmanager
 from html.parser import HTMLParser
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
 
 import httpx
 import pytest
+from fastapi import Request
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -37,6 +38,11 @@ app.router.lifespan_context = _noop_lifespan
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _set_session_cookie(response, token, request):  # noqa: ARG001 - matches the patched call
+    assert isinstance(request, Request)
+    return response
 
 
 def _owner_user():
@@ -371,7 +377,7 @@ class TestLoginRoute:
             patch("app.main.database.get_user_by_username", new_callable=AsyncMock, return_value=user),
             patch("app.main.auth.verify_password", return_value=True),
             patch("app.main.auth.create_session_token", return_value="tok"),
-            patch("app.main.auth.set_session_cookie", side_effect=lambda r, t, req=None: r),
+            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie),
         ):
             resp = client.post("/login", data={"username": "admin", "password": "pass"}, follow_redirects=False)
             assert resp.status_code == 303
@@ -425,7 +431,7 @@ class TestRegisterRoute:
             patch("app.main.database.create_first_owner", new_callable=AsyncMock, return_value=1),
             patch("app.main.database.delete_config_keys", new_callable=AsyncMock),
             patch("app.main.auth.create_session_token", return_value="tok"),
-            patch("app.main.auth.set_session_cookie", side_effect=lambda r, t, req=None: r),
+            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie),
         ):
             resp = client.post(
                 "/register",
@@ -472,7 +478,7 @@ class TestRegisterRoute:
             patch("app.main.database.create_first_owner", new_callable=AsyncMock, return_value=1),
             patch("app.main.database.delete_config_keys", new_callable=AsyncMock) as del_keys,
             patch("app.main.auth.create_session_token", return_value="tok"),
-            patch("app.main.auth.set_session_cookie", side_effect=lambda r, t, req=None: r),
+            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie),
         ):
             resp = client.post(
                 "/register",
@@ -1608,10 +1614,15 @@ class TestApiUsers:
             _auth_owner(),
             patch("app.main.database.get_user_by_id", new_callable=AsyncMock, return_value=user),
             patch("app.main.database.update_user_role", new_callable=AsyncMock),
-            patch("app.main.database.revoke_user_sessions", new_callable=AsyncMock),
+            patch("app.main.database.revoke_user_sessions", new_callable=AsyncMock) as revoke,
+            patch("app.main.auth.set_user_pwd_epoch") as set_epoch,
         ):
             resp = client.patch("/api/users/2", json={"role": "writer"})
             assert resp.status_code == 200
+            revoke.assert_awaited_once_with(2, ANY)
+            revoked_at = revoke.await_args.args[1]
+            assert isinstance(revoked_at, float) and revoked_at > 0
+            set_epoch.assert_called_once_with(2, revoked_at)
 
     def test_api_update_user_invalid_role(self, client):
         with _auth_owner():
@@ -1652,10 +1663,15 @@ class TestApiUsers:
             _auth_owner(),
             patch("app.main.database.get_user_by_id", new_callable=AsyncMock, return_value=user),
             patch("app.main.database.delete_user", new_callable=AsyncMock),
-            patch("app.main.database.revoke_user_sessions", new_callable=AsyncMock),
+            patch("app.main.database.revoke_user_sessions", new_callable=AsyncMock) as revoke,
+            patch("app.main.auth.set_user_pwd_epoch") as set_epoch,
         ):
             resp = client.delete("/api/users/2")
             assert resp.status_code == 200
+            revoke.assert_awaited_once_with(2, ANY)
+            revoked_at = revoke.await_args.args[1]
+            assert isinstance(revoked_at, float) and revoked_at > 0
+            set_epoch.assert_called_once_with(2, revoked_at)
 
     def test_api_delete_user_self(self, client):
         with _auth_owner():
@@ -1693,7 +1709,7 @@ class TestChangeOwnPassword:
             patch("app.main.database.update_user_password", new_callable=AsyncMock) as mock_upd,
             patch("app.main.auth.set_user_pwd_epoch") as mock_epoch,
             patch("app.main.auth.create_session_token", return_value="tok"),
-            patch("app.main.auth.set_session_cookie", side_effect=lambda r, t, req=None: r),
+            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie),
         ):
             resp = client.post(
                 "/api/users/me/password",
@@ -1722,7 +1738,7 @@ class TestChangeOwnPassword:
             patch("app.main.database.update_user_password", new_callable=AsyncMock),
             patch("app.main.auth.set_user_pwd_epoch"),
             patch("app.main.auth.create_session_token", return_value="fresh-tok") as mock_tok,
-            patch("app.main.auth.set_session_cookie", side_effect=lambda r, t, req=None: r) as mock_cookie,
+            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie) as mock_cookie,
         ):
             resp = client.post(
                 "/api/users/me/password",

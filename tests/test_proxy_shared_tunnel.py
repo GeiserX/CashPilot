@@ -70,7 +70,7 @@ def _volume_binds(volumes):
 class FakeContainer:
     def __init__(self, docker: FakeDocker, name: str, kw: dict[str, Any]):
         self._d = docker
-        self.id = f"{next(docker.ids):064x}"
+        self.id = f"{next(docker.ids):012x}" + "0" * 52
         self.short_id = self.id[:12]
         self.name = name
         self.status = "created"

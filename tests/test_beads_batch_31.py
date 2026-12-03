@@ -73,6 +73,37 @@ class TestTheEnumerationSeesTheWholeApp:
         assert direct <= union, f"the union lost routes app.routes had: {sorted(direct - union)}"
 
 
+def _direct_route_accesses(source):
+    import ast
+
+    nodes = list(ast.walk(ast.parse(source)))
+    app_names = {"app"}
+    for node in nodes:
+        if isinstance(node, ast.ImportFrom) and node.module == "app.main" and node.level == 0:
+            app_names.update(alias.asname or alias.name for alias in node.names if alias.name == "app")
+    return [
+        node.lineno
+        for node in nodes
+        if isinstance(node, ast.Attribute)
+        and node.attr == "routes"
+        and (
+            (isinstance(node.value, ast.Name) and node.value.id in app_names)
+            or (isinstance(node.value, ast.Attribute) and node.value.attr == "app")
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from app.main import app as application\napplication.routes",
+        "import app.main as main_module\nmain_module.app.routes",
+    ],
+)
+def test_the_direct_routes_guard_detects_aliases(source):
+    assert _direct_route_accesses(source) == [2]
+
+
 class TestEverySweepUsesIt:
     """A fourth copy of the workaround is the thing to prevent."""
 
@@ -91,20 +122,9 @@ class TestEverySweepUsesIt:
         `__import__("app.main").app.routes` sail straight past. Matching any
         mention then flagged the DOCSTRINGS that explain why the helper exists.
 
-        An attribute access is the thing that actually matters, and it is what
-        the parser can see: prose cannot trip it and no spelling can hide from
-        it.
+        Attribute access on the app or its imported alias is what matters.
         """
-        import ast
-
-        tree = ast.parse((TESTS / filename).read_text(encoding="utf-8"))
-        offenders = [
-            node.lineno
-            for node in ast.walk(tree)
-            if isinstance(node, ast.Attribute)
-            and node.attr == "routes"
-            and getattr(node.value, "id", getattr(node.value, "attr", None)) == "app"
-        ]
+        offenders = _direct_route_accesses((TESTS / filename).read_text(encoding="utf-8"))
         assert not offenders, (
             f"{filename} ({self.SWEEPS[filename]}) reaches for app.routes at line(s) {offenders}, "
             "which is incomplete on Starlette 1.3 — use tests/route_enumeration.py"

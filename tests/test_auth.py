@@ -159,10 +159,6 @@ class TestRequireRole:
         assert require_role({"r": "fleet"}, "fleet") is True
         assert require_role({"r": "fleet"}, "writer", "fleet") is True
 
-    def test_fleet_does_not_satisfy_fleet_directly(self):
-        # fleet role only has the implicit writer grant, not self-match unless listed
-        assert require_role({"r": "fleet"}, "fleet") is True
-
     def test_writer_does_not_satisfy_fleet(self):
         assert require_role({"r": "writer"}, "fleet") is False
 

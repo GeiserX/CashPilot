@@ -543,8 +543,13 @@ class TestTheDeployStepWarnsBeforeItActs:
     def test_only_serious_findings_interrupt(self):
         """Advisory notes on every deploy would train people to click through."""
         source = js_function("_confirmPreflight")
-        assert "will_earn_nothing" in source
-        assert "check_these" not in source.split("//")[0] or "check_these" in source
+        predicate = re.search(r"\.filter\(f\s*=>\s*([^\n]+)\)", source)
+        assert predicate, "expected a finding filter before the confirmation"
+        assert {clause.strip() for clause in predicate[1].split("||")} == {
+            "f.verdict === 'will_earn_nothing'",
+            "f.kind === 'hosting_note'",
+            "a.blocking",
+        }
 
     def test_an_unreachable_preflight_does_not_block_the_deploy(self):
         """The check is advice. Failing to fetch advice is not grounds to refuse."""
