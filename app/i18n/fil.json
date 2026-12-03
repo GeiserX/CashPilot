@@ -5308,8 +5308,8 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "Hindi pinamamahalaan ng Docker Compose ang install na ito, kaya hindi kayang i-update ng CashPilot ang sarili nito. Mag-update nang mano-mano: kunin ang mga bagong image, pagkatapos ay gawin muli ang mga container na <code>cashpilot-ui</code> at <code>cashpilot-worker</code> sa paraang ginawa mo ang mga ito.",
-    "source": "c3d6b2c799b5"
+    "text": "Hindi pinamamahalaan ng Docker Compose ang install na ito, kaya hindi kayang i-update ng CashPilot ang sarili nito. Mag-update nang mano-mano: kunin ang mga bagong image, pagkatapos ay gawin muli ang mga container na <code>cashpilot-ui</code> at <code>cashpilot-worker</code> sa paraang ginawa mo ang mga ito. Kung nakapirmi ang mga image tag ng install, itakda ang mga bagong tag bago muling gawin ang mga container.",
+    "source": "ac863f02a9f4"
   },
   "app.update.patch_note": {
     "text": "Ini-install ang pinakabagong patch ng seryeng pinin mo at ginagawa muli ang mga container ng CashPilot.",

@@ -1,5 +1,5 @@
 ---
-source_hash: 59a4d7e24ce7
+source_hash: dd77ca73eb9b
 ---
 # 앱 스토어 { #app-stores }
 
