@@ -3938,6 +3938,32 @@ guard_pass; cat "$CALLS"
 
 
 @needs_flock
+@pytest.mark.parametrize("disk", ["writable", "unwritable"])
+def test_a_stop_whose_marker_the_disk_refuses_is_held_under_run_until_start(disk):
+    # Stop's marker cannot be written to the disk (full, read-only). The
+    # guard must still keep the link down while the unit stops and after,
+    # and must not start a guest it had halted; Start takes the hold back.
+    body = r"""
+DISK=$1; log() { :; }; warn() { :; }; guest_in_ns() { :; }; write_status() { :; }; guard_pass() { :; }
+systemctl() { echo "systemctl $*" >>"$T/calls"; }
+nsx() {
+  case "$*" in
+    "ip link set cpvm-tap down") touch "$T/down" ;;
+    "ip -o link show cpvm-tap") if [ -e "$T/down" ]; then echo "5: cpvm-tap: <BROADCAST>"; else echo "5: cpvm-tap: <BROADCAST,UP>"; fi ;;
+  esac
+  return 0
+}
+[ "$DISK" = writable ] || ln -s "$T/gone/stopped" "$STATE/stopped"
+rc=0; desktop_stop 2>/dev/null || rc=$?; echo "stop rc=$rc"
+guest_held_down && echo HELD || echo NOT-HELD
+touch "$RUN_DIR/halted"; : >"$T/calls"; guest_restart_if_halted; grep -c start "$T/calls" || true
+desktop_start >/dev/null 2>&1 || true
+guest_held_down && echo HELD || echo NOT-HELD
+"""
+    assert _ok(_desktop(body, disk)).splitlines() == ["stop rc=0", "HELD", "0", "NOT-HELD"]
+
+
+@needs_flock
 def test_start_takes_back_a_leaks_hold():
     body = r"""
 need_root() { :; }; load_conf() { :; }; systemctl() { :; }; guard_pass() { :; }; write_status() { :; }
