@@ -11,6 +11,8 @@ import os
 from contextlib import ExitStack
 from unittest.mock import AsyncMock, patch
 
+import aiosqlite
+
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
 
 import pytest  # noqa: E402
@@ -187,6 +189,29 @@ class TestCollectionRunTimeout:
 
 
 class TestCollectionAfterRestart:
+    @pytest.mark.asyncio
+    async def test_a_locked_attempt_stamp_leaves_the_shared_connection_writable(
+        self, _isolated_collection_state, monkeypatch, tmp_path
+    ):
+        db_path = tmp_path / "cashpilot.db"
+        monkeypatch.setattr(main.database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(main.database, "DB_PATH", db_path)
+        await main.database.init_db()
+        shared = await main.database._get_db()
+        monkeypatch.setattr(main.database, "get_deployments", AsyncMock(side_effect=RuntimeError("collection failed")))
+
+        async with aiosqlite.connect(db_path) as writer:
+            await writer.execute("BEGIN IMMEDIATE")
+            await main._run_collection()
+            await writer.rollback()
+            try:
+                # Drain any operation from the timed-out stamp before checking locks.
+                async with shared.execute("SELECT 1") as cursor:
+                    await cursor.fetchone()
+                assert not shared.in_transaction
+            finally:
+                await shared.rollback()
+
     @pytest.mark.asyncio
     async def test_an_alert_read_error_still_falls_back_to_earnings(self, monkeypatch):
         monkeypatch.setattr(main, "_collection_has_run", False)

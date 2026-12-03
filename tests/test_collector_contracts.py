@@ -379,6 +379,7 @@ class TestCredentialSelfTest:
         monkeypatch.setattr(main, "_require_owner", lambda request: None)
         monkeypatch.setattr(main.database, "get_config", AsyncMock(return_value=config))
         result = await main.api_test_credentials(MagicMock(), "honeygain")
+        collectors.make_collectors([{"slug": "honeygain"}], config)
 
         assert "fake-test-password" not in caplog.text
         assert "ValueError" in caplog.text

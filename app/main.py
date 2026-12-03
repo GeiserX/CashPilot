@@ -125,7 +125,6 @@ _activity_bell: list[dict[str, str]] = []
 # collectors healthy" (CashPilot-tb5). Restored on startup from durable state so
 # a restart does not reset the claim to "never ran" while data exists.
 _collection_has_run: bool = False
-_LAST_COLLECTION_ATTEMPT = "_last_collection_attempt"
 # Monotonic time the collection machinery last COMPLETED a run (success or
 # failure — this measures aliveness, not outcome; the success timestamp is a
 # metric). Initialized to process start so boot gets a grace window, exactly
@@ -2122,7 +2121,7 @@ async def _warm_collector_alerts() -> None:
         _collection_has_run = True
         return
     try:
-        last_attempt = await database.get_config(_LAST_COLLECTION_ATTEMPT)
+        last_attempt = await database.get_config(database.LAST_COLLECTION_ATTEMPT)
         if isinstance(last_attempt, str) and last_attempt:
             _collection_has_run = True
             return
@@ -2830,9 +2829,7 @@ async def _run_collection() -> None:
             # used to disguise as routine.
             _last_collection_finished = time.monotonic()
         try:
-            # The bookkeeping must also release the lock when the DB stalls.
-            async with asyncio.timeout(1):
-                await database.set_config(_LAST_COLLECTION_ATTEMPT, datetime.now(UTC).isoformat())
+            await database.record_collection_attempt()
         except Exception as exc:  # noqa: BLE001 - the in-memory result still stands
             logger.warning("Could not save the last collection attempt: %s", type(exc).__name__)
 

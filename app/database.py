@@ -2597,6 +2597,16 @@ async def list_image_updates(limit: int = 200) -> list[dict[str, Any]]:
 
 TARIFF_PRICE_KEYS = ("power_price_per_kwh", "electricity_price_per_kwh")
 TARIFF_CONFIG_KEYS = (*TARIFF_PRICE_KEYS, "power_currency")
+LAST_COLLECTION_ATTEMPT = "_last_collection_attempt"
+
+
+async def record_collection_attempt() -> None:
+    """Persist the bell's last check without leaving a transaction on cancellation."""
+    async with aiosqlite.connect(str(DB_PATH), timeout=1, isolation_level=None) as db:
+        await db.execute(
+            "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, datetime('now'), datetime('now'))",
+            (LAST_COLLECTION_ATTEMPT,),
+        )
 
 
 async def get_config(key: str | None = None) -> dict[str, str] | str | None:
