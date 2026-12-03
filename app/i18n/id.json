@@ -11228,8 +11228,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Kolom on-chain juga menunjukkan apakah ada sesuatu yang pernah masuk ke setiap alamat. Saldo yang rendah tidak membuktikan apa pun, karena Anda mungkin sudah memindahkan uangnya, jadi CashPilot membaca transfer masuk. CashPilot tidak menilai apakah sebuah layanan berutang pembayaran kepada Anda.",
-    "source": "766bc1634092"
+    "text": "Kolom on-chain juga menunjukkan apakah ada sesuatu yang pernah masuk ke setiap alamat. Saldo yang rendah tidak membuktikan apa pun, karena Anda mungkin sudah memindahkan uangnya, jadi CashPilot membaca transfer masuk. CashPilot menyatakan pembayaran tampaknya terlambat hanya untuk layanan yang membayar secara otomatis pada batas minimum yang tidak dapat Anda ubah, setelah saldo berada pada atau di atas batas itu selama seminggu dan belum pernah ada yang masuk.",
+    "source": "36dd13465f91"
   },
   "payouts.rcpt.seen": {
     "text": "transfer sudah masuk",

@@ -11228,8 +11228,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Cột on-chain cũng cho biết đã từng có gì đến mỗi địa chỉ hay chưa. Số dư thấp không chứng minh điều gì, vì bạn có thể đã chuyển tiền đi, nên CashPilot đọc các giao dịch chuyển đến. CashPilot không đánh giá một dịch vụ có nợ bạn khoản thanh toán hay không.",
-    "source": "766bc1634092"
+    "text": "Cột on-chain cũng cho biết đã từng có gì đến mỗi địa chỉ hay chưa. Số dư thấp không chứng minh điều gì, vì bạn có thể đã chuyển tiền đi, nên CashPilot đọc các giao dịch chuyển đến. CashPilot chỉ báo khoản thanh toán có vẻ bị trễ đối với dịch vụ tự thanh toán khi đạt một ngưỡng mà bạn không thể thay đổi, sau khi số dư đã ở mức bằng hoặc cao hơn ngưỡng đó trong một tuần và chưa từng có gì đến.",
+    "source": "36dd13465f91"
   },
   "payouts.rcpt.seen": {
     "text": "đã có giao dịch chuyển đến",

@@ -11228,8 +11228,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Kolumna on-chain pokazuje też, czy cokolwiek kiedykolwiek dotarło na każdy adres. Niskie saldo niczego nie dowodzi, bo mogłeś przenieść pieniądze, więc CashPilot odczytuje przelewy przychodzące. Nie ocenia, czy usługa jest ci winna wypłatę.",
-    "source": "766bc1634092"
+    "text": "Kolumna on-chain pokazuje też, czy cokolwiek kiedykolwiek dotarło na każdy adres. Niskie saldo niczego nie dowodzi, bo mogłeś przenieść pieniądze, więc CashPilot odczytuje przelewy przychodzące. Informuje, że wypłata wygląda na opóźnioną, tylko w przypadku usługi, która sama wypłaca środki po osiągnięciu minimum, którego nie możesz zmienić, i tylko wtedy, gdy saldo przez tydzień utrzymywało się na poziomie tego minimum lub wyżej, a nic nigdy nie dotarło.",
+    "source": "36dd13465f91"
   },
   "payouts.rcpt.seen": {
     "text": "przelewy dotarły",

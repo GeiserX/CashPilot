@@ -11228,8 +11228,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "La colonne on-chain indique aussi si quelque chose est déjà arrivé à chaque adresse. Un solde faible ne prouve rien, car vous avez pu déplacer l'argent : CashPilot lit donc les transferts entrants. Il ne juge pas si un service vous doit un paiement.",
-    "source": "766bc1634092"
+    "text": "La colonne on-chain indique aussi si quelque chose est déjà arrivé à chaque adresse. Un solde faible ne prouve rien, car vous avez pu déplacer l'argent : CashPilot lit donc les transferts entrants. Il indique qu'un paiement semble en retard uniquement pour un service qui paie automatiquement à partir d'un minimum que vous ne pouvez pas modifier, lorsque le solde est resté égal ou supérieur à ce minimum pendant une semaine et que rien n'est jamais arrivé.",
+    "source": "36dd13465f91"
   },
   "payouts.rcpt.seen": {
     "text": "des transferts sont arrivés",
