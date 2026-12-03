@@ -27,8 +27,8 @@ pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash
 needs_flock = pytest.mark.skipif(shutil.which("flock") is None, reason="the link lock needs util-linux flock")
 
 
-def _pin(name: str) -> str:
-    match = re.search(rf"^readonly {name}=(\S+)$", SCRIPT.read_text(), re.MULTILINE)
+def _pin(name: str, script: Path = SCRIPT) -> str:
+    match = re.search(rf"^readonly {name}=(\S+)$", script.read_text(), re.MULTILINE)
     assert match, name
     return match.group(1)
 
@@ -366,6 +366,7 @@ def test_state_on_unraid_without_a_domains_share_is_empty():
         (None, "refused"),  # no lookup ever worked: no drop for the home's IP
         (60, "198.51.100.9"),  # fresh
         (1800, "refused"),  # every lookup fails: the address may have changed
+        (-600, "refused"),  # the clock stepped back: the age proves nothing
     ],
 )
 def test_the_fence_is_not_written_without_a_current_public_ip(cache_age, want):
@@ -377,10 +378,12 @@ def test_the_fence_is_not_written_without_a_current_public_ip(cache_age, want):
     )
     out = _run(
         setup
-        + "curl() { return 7; }; egress_ip() { orig_egress_ip; };"
-        + 'if r=$(render_ns_rules); then grep -o "egress-[0-9.]*" <<<"$r" | cut -d- -f2; else echo refused; fi'
+        # The lookup runs in the namespace; a stub of curl alone would not reach it.
+        + 'nsx() { echo "$1" >>"$STATE/lookups"; return 7; }; egress_ip() { orig_egress_ip; };'
+        + 'if r=$(render_ns_rules); then grep -o "egress-[0-9.]*" <<<"$r" | cut -d- -f2; else echo refused; fi;'
+        + 'echo "lookups=$(sort -u "$STATE/lookups" 2>/dev/null)"'
     )
-    assert out.strip() == want
+    assert out.split() == [want, "lookups=" if cache_age == 60 else "lookups=curl"]
 
 
 def _selftest(guest: str, controls: str, layers_rc: int = 0) -> tuple[int, str]:
@@ -1246,7 +1249,7 @@ mcopy() { shift 2; for f in "$@"; do [ "$f" = :: ] || { echo "### $(basename "$f
 UI_URL=http://192.168.1.50:8080; UI_IP=192.168.1.50; WORKER_NAME=nas-secure-vm; HOST_WORKER=nas
 WORKER_URL=http://192.168.1.10:18081; REF=v1.2.3
 UI_HOST=192.168.1.50; write_seed 0123456789abcdef0123
-UI_HOST=ui.lan; write_seed 0123456789abcdef0123
+UI_URL=http://ui.lan:8080; UI_HOST=ui.lan; write_seed 0123456789abcdef0123
 """
 )
 
@@ -1276,12 +1279,26 @@ def test_server_mode_renders_the_fence_and_host_rules_as_before():
     assert _bash(_RENDER_BODY, SCRIPT) == (GOLDEN / "server_render.golden").read_text()
 
 
-def test_server_mode_seeds_the_guest_as_before():
+@pytest.mark.parametrize("pin", ["as-is", "bumped"])
+def test_server_mode_seeds_the_guest_as_before(pin, tmp_path):
     # Captured with _SEED_BODY from scripts/cashpilot-vm at e5555b66, main's
     # last change to it before Desktop mode (2ac5cf98 pins another compose
     # checksum, so it seeds differently): the .env, the override, the
-    # tmpfiles entry and the first-boot script of a server-mode guest.
-    assert _bash(_SEED_BODY, SCRIPT) == (GOLDEN / "server_seed.golden").read_text()
+    # tmpfiles entry and the first-boot script of a server-mode guest. The
+    # compose checksum is a placeholder there, filled from the script: a
+    # release moves the pin in the script alone ("bumped" does what
+    # release.yml does), and test_compose_pin_matches_the_worker_compose_file checks the pin.
+    script = SCRIPT
+    if pin == "bumped":
+        script = tmp_path / "cashpilot-vm"
+        script.write_text(
+            re.sub(
+                r"^readonly COMPOSE_SHA256=\w+$", "readonly COMPOSE_SHA256=" + "a" * 64, SCRIPT.read_text(), flags=re.M
+            )
+        )
+    golden = (GOLDEN / "server_seed.golden").read_text()
+    assert golden.count("@COMPOSE_SHA256@") == 2
+    assert _bash(_SEED_BODY, script) == golden.replace("@COMPOSE_SHA256@", _pin("COMPOSE_SHA256", script))
 
 
 # ---------------------------------------------------------------------------
@@ -1961,6 +1978,7 @@ def test_stop_lasts_and_start_takes_it_back():
     body = r"""
 CALLS=$(mktemp)
 systemctl() { echo "systemctl $*" >>"$CALLS"; }
+nsx() { echo "nsx $*" >>"$CALLS"; }
 link_cut() { echo link_cut >>"$CALLS"; }
 guard_pass() { echo "guard_pass stopped=$([ -e "$STATE/stopped" ] && echo yes || echo no)" >>"$CALLS"; }
 write_status() { echo "write_status stopped=$([ -e "$STATE/stopped" ] && echo yes || echo no)" >>"$CALLS"; }
@@ -1969,8 +1987,10 @@ need_root() { :; }; load_conf() { :; }
 (main start); echo "marker=$([ -e "$STATE/stopped" ] && echo yes || echo no)" >>"$CALLS"
 cat "$CALLS"
 """
-    # The cut comes before the wait for the guest's shutdown.
+    # The cut comes before the wait for the guest's shutdown, and the tap goes
+    # down before the cut waits for its lock.
     assert _ok(_desktop(body)).splitlines() == [
+        "nsx ip link set cpvm-tap down",
         "link_cut",
         "systemctl disable -q --now cashpilot-vm.service",
         "write_status stopped=yes",
@@ -3150,7 +3170,9 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["reason"])' "
 """
     )
     assert _ok(_desktop(body, change)).splitlines() == [
-        "same=0 gen=0",
+        # Nothing to cut on the saved network, but a pass renders again.
+        "same=1 gen=0",
+        "systemctl start --no-block cashpilot-vm-guard.service",
         "link_cut",
         # The cut, published as it is made, then net-changed's own reason.
         "write_status gen=1",
@@ -3158,7 +3180,7 @@ python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["reason"])' "
         "systemctl start --no-block cashpilot-vm-guard.service",
         "failed|the network changed; the guard checks the new network|",
         "the network changed",
-        "again=0 gen=1",
+        "again=1 gen=1",
     ]
 
 
@@ -3796,6 +3818,23 @@ cmd_net_changed() { echo checked >>"$T/checks"; }
 cmd_netwatch; cat "$T/args"; wc -l <"$T/checks"
 """
     assert _ok(_desktop(body)).split("\n")[:2] == ["ip -4 monitor route address rule link", "1"]
+
+
+def test_netwatch_counts_every_event_and_checks_during_a_burst_that_never_pauses():
+    # Events 50 ms apart never leave the 0.3 s pause that ends a burst. The
+    # check must still run while they keep coming, and every event moves the
+    # count a guard pass notes.
+    body = r"""
+load_conf() { :; }
+ip() { local i; for i in $(seq 1 40); do echo "192.0.2.$i dev eth0"; sleep 0.05; done; }
+cmd_net_changed() { net_events_read >>"$T/checks"; }
+cmd_netwatch; tr '\n' ' ' <"$T/checks"; echo; net_events_read
+"""
+    checks, total = _ok(_desktop(body)).splitlines()
+    seen = [int(n) for n in checks.split()]
+    # At most 11 events (the first and 10 drained) before the first check.
+    assert seen[0] <= 11 and len(seen) >= 4, seen
+    assert seen == sorted(set(seen)) and seen[-1] == 40 and total == "40", (seen, total)
 
 
 _READBACK = r"""
@@ -4545,7 +4584,7 @@ EVENT=$1; T=$(mktemp -d); RUN_DIR=$T/run; mkdir -p "$RUN_DIR"; log() { :; }; war
 count() { cat "$RUN_DIR/cut.count" 2>/dev/null || echo none; }
 nsx() {
   case "$*" in
-    "ip link set cpvm-tap down") count >"$T/at-lower"; touch "$T/down" ;;
+    "ip link set cpvm-tap down") count >>"$T/at-lower"; touch "$T/down" ;;
     "ip -o link show cpvm-tap") if [ -e "$T/down" ]; then echo "5: cpvm-tap: <BROADCAST>"; else echo "5: cpvm-tap: <BROADCAST,UP>"; fi ;;
   esac
   return 0
@@ -4554,12 +4593,15 @@ guest_in_ns() { :; }; ns_exists() { :; }; sysctl() { :; }; ip() { :; }; host_rul
 ns_inode() { echo 4026532111; }
 echo 7 >"$RUN_DIR/cut.count"; count >"$T/before"
 "$EVENT"
-echo "$(cat "$T/before") $(cat "$T/at-lower") $(count)"
+echo "$(cat "$T/before") | $(tr '\n' ' ' <"$T/at-lower")| $(count)"
 """,
         event,
     )
-    before, at_lower, after = (int(n) for n in out.split())
-    assert before < at_lower < after, out
+    # Every lower is noted. link_cut moves the count before its one lower;
+    # net_up lowers once before its lock, so that lower sees the count as it
+    # was, and again in its locked setup, after the first move.
+    want = {"link_cut": "7 | 8 | 9", "net_up": "7 | 7 8 | 9"}[event]
+    assert " ".join(out.split()) == want, out
 
 
 @pytest.mark.parametrize("change", ["none", "cut-after-the-tap-read"])
@@ -5021,7 +5063,7 @@ cat >>"$T/stubs.sh" <<'STUB'
 path_inputs() { echo A; }; systemctl() { :; }; write_status() { :; }
 STUB
 source "$T/stubs.sh"
-child 'GEN_EXPECT=3; PASS_INPUTS=A
+child 'GEN_EXPECT=3; PASS_EVENTS=0; PASS_INPUTS=A
 eval "real_$(declare -f guest_held_down)"
 guest_held_down() {
   local r=0; real_guest_held_down || r=$?
@@ -5058,7 +5100,7 @@ path_inputs() { cat "$T/net"; }; systemctl() { :; }; write_status() { :; }; cana
 STUB
 source "$T/stubs.sh"
 start_raise() {
-  child 'GEN_EXPECT=3; PASS_INPUTS=A
+  child 'GEN_EXPECT=3; PASS_EVENTS=0; PASS_INPUTS=A
 eval "real_$(declare -f guest_held_down)"
 guest_held_down() {
   local r=0; real_guest_held_down || r=$?
@@ -5074,7 +5116,7 @@ rc=0; guard_raise || rc=$?; echo "raised rc=$rc" >"$T/p"' &
 # The lock is held by the raise: every wait for it gives up at once.
 flock() { case "$1" in -w) command flock -n "${*: -1}" ;; *) command flock "$@" ;; esac; }
 if [ "$CUTTER" = leak ]; then
-  selftest_once() { start_raise; SELFTEST_LINES="FAIL  192.168.1.10:22 answered the guest"$'\n'; return 1; }
+  selftest_once() { start_raise; SELFTEST_LINES="FAIL  192.168.1.10:22 answered the guest (reached)"$'\n'; return 1; }
   proof_desktop || true
 else
   start_raise; echo B >"$T/net"; cmd_net_changed || true
@@ -5250,7 +5292,7 @@ def test_a_proof_drops_its_result_across_a_cut_without_the_lock_and_a_raise_on_a
         + r"""
 echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"; echo A >"$RUN_DIR/path.inputs"; echo A >"$T/net"
 selftest_once() {
-  child 'GEN_EXPECT=3; PASS_INPUTS=A; link_lock; echo held >"$T/main.fifo"; read -r -t 60 _ <"$T/a.fifo"; guard_raise; echo raised >"$T/main.fifo"' &
+  child 'GEN_EXPECT=3; PASS_EVENTS=0; PASS_INPUTS=A; link_lock; echo held >"$T/main.fifo"; read -r -t 60 _ <"$T/a.fifo"; guard_raise; echo raised >"$T/main.fifo"' &
   P=$!
   read -r -t 30 msg <&4; [ "$msg" = held ]
   echo B >"$T/net"
@@ -5290,7 +5332,7 @@ selftest_once() {
   read -r -t 30 msg <&4; [ "$msg" = held ]
   blocking_flock_signals
   case "$CASE" in
-    leak*) SELFTEST_LINES="FAIL  192.168.1.10:22 answered the guest"$'\n'; return 1 ;;
+    leak*) SELFTEST_LINES="FAIL  192.168.1.10:22 answered the guest (reached)"$'\n'; return 1 ;;
     *) SELFTEST_LINES="ok x" ;;
   esac
 }
@@ -5327,7 +5369,7 @@ selftest_once() {
     echo "at-grant leak=$([ -e "$STATE/leak" ] && echo yes || echo no) tap=$(tap_state)" >"$T/at-grant"' &
   read -r -t 30 msg <&4; [ "$msg" = held ]
   blocking_flock_signals
-  SELFTEST_LINES="FAIL  192.168.1.10:22 answered the guest"$'\n'; return 1
+  SELFTEST_LINES="FAIL  192.168.1.10:22 answered the guest (reached)"$'\n'; return 1
 }
 proof_desktop || true
 wait
@@ -5351,7 +5393,7 @@ def test_a_confirmed_leak_takes_the_link_down_before_its_marker_and_holds_it(fin
 FINDER=$1; echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"
 cat >>"$T/stubs.sh" <<'STUB'
 write_status() { :; }; canary_stop() { :; }; systemctl() { :; }; guest_pid() { echo 1; }; save_selftest() { :; }
-selftest_once() { SELFTEST_LINES="FAIL  192.168.1.10:22 answered the guest"$'\n'; return 1; }
+selftest_once() { SELFTEST_LINES="FAIL  192.168.1.10:22 answered the guest (reached)"$'\n'; return 1; }
 STUB
 source "$T/stubs.sh"
 # A marker that cannot be written: its folder is gone.
@@ -5398,7 +5440,7 @@ guard_pass; cat "$CALLS"
 
 
 @needs_flock
-@pytest.mark.parametrize("finder", ["proof", "verify", "proof-all-blocked"])
+@pytest.mark.parametrize("finder", ["proof", "verify", "proof-all-blocked", "proof-unreachable"])
 def test_a_leak_is_cut_and_held_the_moment_a_probe_answers(finder):
     # A forbidden target answers the guest. The rest of the self-test (the
     # worker's answer, the internet check, the guest's layers) can wait on
@@ -5414,7 +5456,11 @@ note() { echo "$1 tap=$(tap_state) held=$(guest_held_down && echo yes || echo no
 probe_targets() { echo "lan-device 192.168.1.20 80"; }
 run_controls() { echo "192.168.1.20 80 live"; }
 run_probes_from_guest() {
-  if [ "$FINDER" = proof-all-blocked ]; then echo "192.168.1.20 80 blocked"; else echo "192.168.1.20 80 reached"; fi
+  case "$FINDER" in
+    proof-all-blocked) echo "192.168.1.20 80 blocked" ;;
+    proof-unreachable) echo "192.168.1.20 80 error:Network_is_unreachable" ;;
+    *) echo "192.168.1.20 80 reached" ;;
+  esac
 }
 worker_status_ok() { note worker; }
 guest_ssh() { note guest_ssh; return 1; }
@@ -5425,13 +5471,17 @@ case "$FINDER" in
   proof*) child proof_desktop >/dev/null 2>&1 || true ;;
   verify) child cmd_verify >/dev/null 2>&1 || true ;;
 esac
-cat "$T/notes"
+cat "$T/notes"; echo "after held=$(guest_held_down && echo yes || echo no)"
 """
     out = _two_process(body, True, finder).splitlines()
-    if finder == "proof-all-blocked":
-        assert out == ["worker tap=up held=no", "guest_ssh tap=up held=no", "layers tap=up held=no"], out
+    # A local error (proof-unreachable) fails the proof but holds nothing.
+    if finder in ("proof-all-blocked", "proof-unreachable"):
+        assert out == ["worker tap=up held=no", "guest_ssh tap=up held=no", "layers tap=up held=no", "after held=no"], (
+            out
+        )
     else:
-        assert out == ["worker tap=down held=yes", "guest_ssh tap=down held=yes", "layers tap=down held=yes"], out
+        want = ["worker tap=down held=yes", "guest_ssh tap=down held=yes", "layers tap=down held=yes", "after held=yes"]
+        assert out == want, out
 
 
 @needs_flock
@@ -5533,3 +5583,72 @@ proof_server
         assert out.splitlines() == ["saved 0", "DONE", "WAITS-THE-GAP"]
     else:
         assert out.splitlines() == ["saved 0", "PENDING", "RUNS-NEXT-PASS"]
+
+
+@needs_flock
+@pytest.mark.parametrize("event", ["yes", "no"])
+def test_a_network_event_during_a_pass_makes_it_render_again_even_when_the_network_reads_as_before(event):
+    # The network changes during the render and comes back before netwatch
+    # reads it: the inputs and gen then read as the pass noted them, but the
+    # render may have read the network in between. The event count it noted
+    # moved, so it must render again before it connects. The control: no
+    # event, one render.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+EVENT=$1; path_inputs() { echo p; }
+render_ns_rules() {
+  echo render >>"$CALLS"
+  if [ "$EVENT" = yes ] && [ ! -e "$T/flapped" ]; then touch "$T/flapped"; echo 1 >"$RUN_DIR/net.events"; fi
+  echo rules
+}
+guard_pass; cat "$CALLS"
+"""
+    )
+    out = _ok(_desktop(body, event)).split()
+    assert out == (["render", "render", "connect"] if event == "yes" else ["render", "connect"]), out
+
+
+@pytest.mark.parametrize(
+    ("listing", "want"), [("fails", "refused wrote=no"), ("ours", "before=true"), ("other", "before=false")]
+)
+def test_a_desktop_install_takes_the_firewalld_entry_for_its_own_only_from_a_list_it_read(listing, want):
+    # Undo deletes the trusted entry when the install recorded it as absent.
+    # A list that could not be read proves nothing, so the install stops
+    # before its first write.
+    body = r"""
+L=$1
+readlink() { echo "$CPVM_SCRIPT"; }; chown() { :; }; sysctl() { echo 1; }; render_wrapper() { echo wrapper; }
+firewalld_saved_trusted() {
+  case "$L" in fails) return 1 ;; ours) printf '%s\n' "docker0 $VETH_HOST" docker0 ;; *) printf '%s\n' docker0 docker0 ;; esac
+}
+install_step() { echo "before=$L_FIREWALLD_BEFORE"; }; PKG_MANAGER=apt
+if (desktop_persist_first) 2>/dev/null; then :; else echo "refused wrote=$([ -e "$DESKTOP_DIR" ] && echo yes || echo no)"; fi
+"""
+    assert _ok(_desktop(body, listing, env={"CPVM_SCRIPT": str(SCRIPT)})).strip() == want
+
+
+def test_only_a_connection_or_a_refusal_holds_a_leak():
+    # An error such as Network_is_unreachable can come from the guest itself,
+    # with no packet past the fence: it fails the self-test, but sets no hold.
+    body = r"""
+leak_hold() { echo HOLD; }; tap_state() { echo up; }; link_lock() { return 1; }; record_cut() { :; }; warn() { :; }
+SELFTEST_HOLD_LEAK=1
+for r in reached refused blocked error:Network_is_unreachable; do
+  SELFTEST_LEAK_WAS=""
+  echo "probe $r $(selftest_hold_answer "192.168.1.20 80 $r" "lan-device 192.168.1.20 80")"
+  SELFTEST_LINES="FAIL  lan-device 192.168.1.20:80 answered the guest ($r)"
+  echo "verify $r $(verify_leak)"
+done
+"""
+    out = [" ".join(ln.split()) for ln in _ok(_desktop(body)).splitlines()]
+    assert out == [
+        "probe reached HOLD",
+        "verify reached HOLD",
+        "probe refused HOLD",
+        "verify refused HOLD",
+        "probe blocked",
+        "verify blocked",
+        "probe error:Network_is_unreachable",
+        "verify error:Network_is_unreachable",
+    ], out
