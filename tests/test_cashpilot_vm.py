@@ -3454,13 +3454,27 @@ def test_a_network_change_after_the_raise_is_caught_before_the_pass_says_ok():
         _GUARD_DESKTOP
         + r"""
 touch "$T/up"; path_inputs() { echo same; }
-guard_earners() { [ -e "$T/once" ] || { touch "$T/once"; gen_bump; echo "net-changed" >>"$CALLS"; }; }
+# net-changed as it really moves gen: under the fence lock. Each call notes
+# the gen it sees, so the second pass shows in the output.
+guard_earners() {
+  echo "earners gen=$(gen_read)" >>"$CALLS"
+  [ ! -e "$T/once" ] || return 0
+  touch "$T/once"
+  { link_lock && gen_bump && link_unlock; } || { echo "gen_bump failed" >>"$CALLS"; return 0; }
+  echo "net-changed" >>"$CALLS"
+}
 write_guard_state() { echo "state $1" >>"$CALLS"; }
 rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"
 """
     )
     # The first pass ends with no ok, and the second one, on the new gen, says it.
-    assert _ok(_desktop(body)).splitlines() == ["rc=0", "net-changed", "state ok"]
+    assert _ok(_desktop(body)).splitlines() == [
+        "rc=0",
+        "earners gen=0",
+        "net-changed",
+        "earners gen=1",
+        "state ok",
+    ]
 
 
 @needs_flock
