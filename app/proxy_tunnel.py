@@ -1208,7 +1208,13 @@ def _source_tripped(client: Any, source: Any) -> bool:
                 return True
         else:
             source.reload()  # its state now, not as it was before the members were read
-        return tripped(client, source)
+        if tripped(client, source):
+            return True
+        # The isolated inner can trip while Docker answers about its gate.
+        if is_isolated(source):
+            source.reload()
+            return _exited_tripped(source)
+        return False
     except Exception as exc:  # noqa: BLE001 - not known is tripped (fail closed)
         logger.warning("Could not stop or read %s after the move: %s", source.name, redact(str(exc)))
         return True
