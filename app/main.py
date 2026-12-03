@@ -80,6 +80,7 @@ from app import (
     notify_prefs,
     obligations,
     onchain,
+    orchestrator,
     payout_findings,
     payout_receipts,
     payout_registry,
@@ -4871,14 +4872,8 @@ def scaling_limit(svc: dict[str, Any]) -> tuple[int, str]:
         return 1, t("api.keeps_data_volume_host_directory", name=name)
     if docker_conf.get("ports"):
         return 1, t("api.publishes_port_host_which_two", name=name)
-    link = svc.get("device_link")
-    if isinstance(link, dict) and link.get("id_env"):
-        # Copies get the same env, so they would all report one device id.
-        label = next(
-            (v.get("label") or link["id_env"] for v in docker_conf.get("env", []) if v.get("key") == link["id_env"]),
-            link["id_env"],
-        )
-        return 1, t("api.knows_each_device_which_two", name=name, label=label)
+    if reason := orchestrator.device_link_limit_reason(svc):
+        return 1, reason
     return MAX_INSTANCES, ""
 
 
@@ -5012,7 +5007,7 @@ def _instance_spec(spec: dict[str, Any], instance: int, docker_conf: dict[str, A
     # A command that carries a device name (Traffmonetizer's --device-name) is
     # filled again from this copy's env, or every copy registers as the first.
     if spec.get("command") and docker_conf.get("command"):
-        copy["command"] = re.sub(r"\$\{(\w+)\}", lambda m: env.get(m.group(1), m.group(0)), docker_conf["command"])
+        copy["command"] = orchestrator.filled_catalog_command(docker_conf["command"], env)
     elif spec.get("command"):
         copy["command"] = rename(spec["command"])
     return copy
@@ -5050,13 +5045,6 @@ _custom_deploying: collections.Counter[str] = collections.Counter()
 _custom_deleting: collections.Counter[str] = collections.Counter()
 
 
-def _filled_command(template: str | None, env: dict[str, Any]) -> str | None:
-    """The catalog's command template with each ``${VAR}`` taken from ``env`` (an unknown one is left as written)."""
-    if not template:
-        return None
-    return re.sub(r"\$\{(\w+)\}", lambda m: str(env.get(m.group(1), m.group(0))), template)
-
-
 async def _deploy(
     slug: str,
     body: DeployRequest,
@@ -5078,7 +5066,6 @@ async def _deploy(
     # list, and FastAPI validates the response against this annotation AFTER
     # the deploy has run and persisted — a stricter type turns the successful
     # deployments that had something to report into 500s.
-    worker_id = await _resolve_worker_id(worker_id)
     svc = checked_svc or catalog.get_service(slug) or await _custom_service(slug, reveal=True)
     if not svc:
         raise HTTPException(status_code=404, detail=t("api.service_not_found", slug=slug))
@@ -5101,6 +5088,7 @@ async def _deploy(
             detail=t("api.service_no_longer_available_deployment", slug=slug, status=status),
         )
 
+    worker_id = await _resolve_worker_id(worker_id)
     docker_conf = svc.get("docker", {})
     image = docker_conf.get("image")
     if not image:
@@ -5315,6 +5303,12 @@ async def _deploy(
     # to it always reaches the redeploy instead of losing to the record.
     if recorded and not is_custom:
         spec, divergence = _merge_recorded_spec(spec, recorded, typed_env, keys_by_target)
+        # Old or imported records may have a blank port range. Use the default
+        # for both the command and the published ports in that case.
+        for var in docker_conf.get("env", []):
+            key = var["key"]
+            if var.get("port_range") and var.get("default") and not str(spec["env"].get(key, "")).strip():
+                spec["env"][key] = env[key]
         # The record can bring back another SERIAL_DEVICE than the form's
         # default: map the device the merged env names, not the default.
         spec["devices"] = _build_deploy_devices(docker_conf, spec.get("env") or {})
@@ -5373,14 +5367,25 @@ async def _deploy(
         spec = await _fence_gated_spec(spec, docker_conf, merged_env, worker_id, slug, divergence, custom_image)
 
     if raw_command:
-        spec["command"] = _filled_command(raw_command, merged_env)
+        try:
+            spec["command"] = orchestrator.filled_catalog_command(raw_command, merged_env)
+        except ValueError:
+            raise HTTPException(
+                status_code=400, detail=t("api.invalid_value", invalid=t("app.custom.command"))
+            ) from None
     else:
         spec.pop("command", None)
     if is_custom:
         # What the worker labels the container with, so it reads as user-supplied
         # wherever it shows up. _instance_spec carries it to every copy.
         spec["labels"] = {constants.LABEL_CUSTOM: "true"}
-    elif recorded and "command" in recorded and recorded.get("command") != _filled_command(raw_command, recorded_env):
+    elif (
+        recorded
+        and "command" in recorded
+        and not drift.same_docker_command(
+            recorded.get("command"), orchestrator.filled_catalog_command(raw_command, recorded_env)
+        )
+    ):
         # Only a catalog command that changed since the last deploy. Compared
         # with the current template filled from the RECORDED env, so a value on
         # the command line that changed on purpose (a device name, a retyped

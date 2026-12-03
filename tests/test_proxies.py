@@ -7,6 +7,7 @@ import contextlib
 import json
 import logging
 import re
+import shlex
 import urllib.parse
 from datetime import UTC, date, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -306,6 +307,15 @@ class TestEarner:
         recorded = {"image": "x/x:1", "env": {}, "volumes": {"/a": {"bind": "/b", "mode": "rw"}}}
         with pytest.raises(ValueError, match="host"):
             proxies.earner_spec(recorded, {}, 4)
+
+    def test_a_copy_keeps_the_credential_as_one_command_argument(self):
+        password = "fake 'quoted' token"
+        template = "run --token=${TOKEN}"
+        recorded = {"env": {"TOKEN": password}, "command": shlex.join(["run", f"--token={password}"])}
+
+        spec = proxies.earner_spec(recorded, {"command": template}, 4)
+
+        assert shlex.split(spec["command"]) == ["run", f"--token={password}"]
 
     def test_the_copy_reports_its_own_device_id_not_the_original(self):
         original = "AB" * 32  # ProxyRack's own generator writes 64 uppercase hex

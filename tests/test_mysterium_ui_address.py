@@ -150,7 +150,7 @@ def test_anything_but_addresses_is_refused_before_a_deploy(client, value):
 def test_the_compose_rendering_stays_on_loopback():
     """Mysterium has no Compose export (it is fence-gated); the rendering is kept for a ui_port service."""
     service = compose_generator._service_to_compose(catalog.get_service("mysterium"), None, None, None)
-    assert service["command"] == COMMAND
+    assert service["command"] == COMMAND.split()
     assert "127.0.0.1:4449:4449" in service["ports"]
     assert "network_mode" not in service
 
