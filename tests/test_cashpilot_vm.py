@@ -1021,7 +1021,9 @@ broadcast 192.168.1.255 dev eth0 table local proto kernel scope link src 192.168
 local 203.0.113.9 dev eth1 table local proto kernel scope host src 203.0.113.9
 X
       ;;
-    "-4 route get 1.1.1.1 from 10.213.0.6 iif cpvm-host") printf '%s\n' "${GUEST_PATH_OUT-1.1.1.1 from 10.213.0.6 via 192.168.1.1 dev eth0}" "    cache iif cpvm-host" ;;
+    "-4 route get 1.1.1.1 from 10.213.0.6 iif cpvm-host")
+      [ "${GUEST_PATH_OUT-}" = fail ] && { echo "RTNETLINK answers: Network is unreachable" >&2; return 2; }
+      printf '%s\n' "${GUEST_PATH_OUT-1.1.1.1 from 10.213.0.6 via 192.168.1.1 dev eth0}" "    cache iif cpvm-host" ;;
     "-4 route show default table main") echo "default via 192.168.1.1 dev eth0 proto dhcp src 192.168.1.10 metric 100" ;;
     *) echo "unexpected: ip $*" >&2; return 1 ;;
   esac
@@ -1094,3 +1096,782 @@ def test_server_mode_seeds_the_guest_as_before():
     # Captured the same way with _SEED_BODY: the .env, the override, the
     # tmpfiles entry and the first-boot script of a server-mode guest.
     assert _bash(_SEED_BODY, SCRIPT) == (GOLDEN / "server_seed.golden").read_text()
+
+
+# ---------------------------------------------------------------------------
+# Desktop mode (install --desktop): CashPilot Desktop calls the guest's worker
+# directly, and nothing in the guest calls out to this computer.
+# ---------------------------------------------------------------------------
+
+_DESKTOP_RENDER = (
+    r"""
+set -euo pipefail
+source "$1"; shift
+DESKTOP=$1; shift
+NET_BASE=10.213.0; derive_net
+STATE=$(mktemp -d)/cashpilot-vm; mkdir -p "$STATE"
+egress_ip() { echo 198.51.100.7; }
+UI_IP=192.168.1.50; UI_PORT=8080; HOST_PORT=18081
+"""
+    + _IP_STUB
+)
+
+
+def _render(body: str, desktop: bool, **env: str) -> str:
+    return _bash(_DESKTOP_RENDER + body, SCRIPT, "1" if desktop else "0", env=env)
+
+
+def test_desktop_fence_translates_only_host_connections_and_has_no_ui_hole():
+    # Desktop mode has no UI, so it renders with no UI address or port at all.
+    rules = _render("unset UI_IP UI_PORT HOST_PORT; render_ns_rules", True)
+    assert "cpvm:ui" not in rules
+    dnat = [ln for ln in rules.splitlines() if "cpvm:worker-dnat" in ln]
+    assert dnat == [
+        "-A PREROUTING -s 10.213.0.5/32 -i cpvm-ns -d 10.213.0.6/32 -p tcp -m tcp --dport 8081"
+        " -m comment --comment cpvm:worker-dnat -j DNAT --to-destination 10.213.0.2:8081"
+    ]
+    # With no UI accept, the host's veth address meets the 10/8 drop like the LAN.
+    fwd = _forward_rules(rules)
+    names = [re.search(r"cpvm:(\S+)", r).group(1) for r in fwd]
+    assert names[:3] == ["reply", "worker-in", "this-net"]
+    assert names[-1] == "internet"
+    # The control: server mode keeps both, on the same render.
+    server = _render("render_ns_rules", False)
+    assert "cpvm:ui" in server
+    assert "-A PREROUTING -i cpvm-ns -d 10.213.0.6/32" in server
+
+
+@pytest.mark.parametrize("desktop", [False, True])
+def test_a_public_route_in_another_table_is_dropped_unless_it_is_the_guests_path(desktop):
+    # A VPN's table or a second router can carry public space off the guest's
+    # path, in either mode. A route through the path itself stays open.
+    routes = "198.51.100.0/24 dev wg0 table 51820\n192.0.2.0/24 via 192.168.1.1 dev eth0 proto static"
+    rules = _render("render_ns_rules", desktop, EXTRA_ROUTES=routes)
+    assert "-A FORWARD -i cpvm-tap -d 198.51.100.0/24 -m comment --comment cpvm:connected-198.51.100.0/24 -j DROP" in rules
+    assert "192.0.2.0/24" not in rules
+    # With no path at all, every public route is dropped, the path's one included.
+    rules = _render("render_ns_rules", desktop, EXTRA_ROUTES=routes, GUEST_PATH_OUT="fail")
+    assert "cpvm:connected-192.0.2.0/24 -j DROP" in rules
+
+
+def test_a_multipath_public_route_is_dropped():
+    # Its next hops sit on the lines below it, so it never looks like the
+    # path, not even when no path is known and both sides are empty.
+    routes = "192.0.2.0/24 proto static\n\tnexthop via 192.168.1.1 dev eth0 weight 1\n\tnexthop via 192.168.1.2 dev eth0 weight 1"
+    rules = _render("render_ns_rules", True, EXTRA_ROUTES=routes, GUEST_PATH_OUT="fail")
+    assert "cpvm:connected-192.0.2.0/24 -j DROP" in rules
+    assert "nexthop" not in rules
+
+
+_HOST_CHAINS_BODY = r"""
+for entry in "${HOST_CHAINS_DESKTOP[@]}"; do
+  read -r table chain hook <<<"$entry"
+  echo "# $table $chain $hook"
+  host_chain_rules "$table-$chain"
+done
+"""
+
+
+def test_desktop_host_chains_forward_the_guest_only_out_its_uplink():
+    out = _render(_HOST_CHAINS_BODY, True)
+    tag = "-m comment --comment cashpilot-vm"
+    assert out.splitlines() == [
+        "# nat CPVM-POST POSTROUTING",
+        f"-A CPVM-POST -s 10.213.0.4/30 -o eth0 {tag} -j MASQUERADE",
+        "# filter CPVM-FWD FORWARD",
+        f"-A CPVM-FWD -i cpvm-host -m conntrack --ctstate DNAT {tag} -j DROP",
+        f"-A CPVM-FWD -i cpvm-host -o eth0 {tag} -j ACCEPT",
+        f"-A CPVM-FWD -o cpvm-host -m conntrack --ctstate RELATED,ESTABLISHED {tag} -j ACCEPT",
+        f"-A CPVM-FWD -i cpvm-host {tag} -j DROP",
+        f"-A CPVM-FWD -o cpvm-host {tag} -j DROP",
+        "# filter CPVM-IN INPUT",
+        f"-A CPVM-IN -i cpvm-host -m conntrack --ctstate RELATED,ESTABLISHED {tag} -j ACCEPT",
+        f"-A CPVM-IN -i cpvm-host {tag} -j DROP",
+    ]
+    # A full-tunnel VPN is the path: the guest's traffic goes out the tunnel.
+    out = _render(_HOST_CHAINS_BODY, True, GUEST_PATH_OUT="1.1.1.1 from 10.213.0.6 dev wg0 table 51820")
+    assert "-A CPVM-FWD -i cpvm-host -o wg0 -m comment --comment cashpilot-vm -j ACCEPT" in out
+    # No path: no chain is written, so the guest stays offline.
+    out = _render('host_chain_rules filter-CPVM-FWD && echo WROTE || echo REFUSED', True, GUEST_PATH_OUT="fail")
+    assert out.strip() == "REFUSED"
+
+
+def test_desktop_mode_puts_in_no_port_forward_on_the_host():
+    # No CPVM-PRE or CPVM-OUT: a LAN peer that dials this computer's address
+    # never reaches the worker. The control: server mode puts in all five.
+    body = r"""
+CALLS=$(mktemp); sysctl() { echo 1; }; has() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }
+iptables() { case " $* " in *" -D "*) return 1 ;; *" -N "*) echo "$*" >>"$CALLS" ;; esac; return 0; }
+host_rules_ensure; grep -o 'CPVM-[A-Z]*' "$CALLS" | tr '\n' ' '
+"""
+    assert _render(body, True).split() == ["CPVM-POST", "CPVM-FWD", "CPVM-IN"]
+    assert _render(body, False).split() == ["CPVM-POST", "CPVM-PRE", "CPVM-OUT", "CPVM-FWD", "CPVM-IN"]
+
+
+@pytest.mark.parametrize(
+    ("desktop", "forward", "policy", "closes"),
+    [
+        (True, "0", "ACCEPT", True),  # a laptop with no Docker: close the policy first
+        (True, "0", "DROP", False),  # closed already
+        (True, "1", "ACCEPT", False),  # forwarding on already: someone else's choice
+        (False, "0", "ACCEPT", False),  # server mode does as it did
+    ],
+)
+def test_desktop_mode_closes_an_open_forward_policy_before_turning_forwarding_on(desktop, forward, policy, closes):
+    body = r"""
+FWD=$2; POLICY=$3; CALLS=$(mktemp); has() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }
+sysctl() { if [ "$*" = "-n net.ipv4.ip_forward" ]; then echo "$FWD"; else echo "sysctl $*" >>"$CALLS"; fi; }
+iptables() {
+  case " $* " in
+    *" -D "*) return 1 ;;
+    " -w -S FORWARD ") echo "-P FORWARD $POLICY" ;;
+    *" -P "*) echo "iptables $*" >>"$CALLS" ;;
+  esac
+  return 0
+}
+host_rules_ensure; echo "SET=$FORWARD_POLICY_SET"; cat "$CALLS"
+"""
+    out = _bash(_DESKTOP_RENDER + body, SCRIPT, "1" if desktop else "0", "x", forward, policy).splitlines()
+    want = ["SET=1", "iptables -w -P FORWARD DROP", "sysctl -qw net.ipv4.ip_forward=1"] if closes else ["SET=0"]
+    if not closes and forward == "0":
+        want = ["SET=0", "sysctl -qw net.ipv4.ip_forward=1"]
+    assert out == want
+
+
+def _desktop_seed(tmp_path: Path) -> dict:
+    out = tmp_path / "seed"
+    out.mkdir()
+    body = """
+OUT=$1
+DESKTOP=1; WORKER_NAME=desktop-secure-vm; HOST_WORKER=desktop; REF=0123456789abcdef0123456789abcdef01234567
+unset UI_IP UI_PORT
+mkdir -p "$STATE/ssh"
+printf 'ssh-ed25519 AAAAhostkey h\\n' >"$STATE/ssh/id_ed25519.pub"
+printf 'KEY\\n' >"$STATE/ssh/guest_host_ed25519"; printf 'ssh-ed25519 AAAAguestkey g\\n' >"$STATE/ssh/guest_host_ed25519.pub"
+mkfs.vfat() { touch "${@: -2:1}"; }; chown() { :; }
+mcopy() { shift 2; for f in "$@"; do [ "$f" = :: ] || cp "$f" "$OUT"/; done; }
+write_seed Abc_def-0123456789Abc_def-0123456789Abc_def
+"""
+    _run(body, str(out))
+    import yaml
+
+    text = (out / "user-data").read_text()
+    data = yaml.safe_load(text.split("\n", 1)[1])
+    return {"text": text, "files": {f["path"]: f["content"] for f in data["write_files"]}}
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_the_desktop_seed_runs_the_worker_without_a_ui_on_one_pinned_image(tmp_path):
+    import yaml
+
+    seed = _desktop_seed(tmp_path)
+    files = seed["files"]
+    env = dict(line.split("=", 1) for line in files["/opt/cashpilot/.env"].split())
+    # The generated key, and nothing that points at a UI or the host.
+    assert env == {
+        "CASHPILOT_API_KEY": "Abc_def-0123456789Abc_def-0123456789Abc_def",
+        "CASHPILOT_WORKER_NAME": "desktop-secure-vm",
+        "CASHPILOT_WORKER_BIND_ADDR": "0.0.0.0",
+        "CASHPILOT_COMPOSE_DIR": "/opt/cashpilot",
+    }
+    override = yaml.safe_load(files["/opt/cashpilot/docker-compose.override.yml"])["services"]
+    image = _pin("WORKER_IMAGE").strip('"')
+    for name in ("cashpilot-migrate", "cashpilot-worker"):
+        assert override[name]["image"] == image
+        assert override[name]["pull_policy"] == "missing"
+    # Empty, not missing: the base file turns a missing or empty value into
+    # http://server-a:8080, and the worker would send its key there.
+    worker_env = override["cashpilot-worker"]["environment"]
+    assert "CASHPILOT_UI_URL=" in worker_env
+    assert not any(e.startswith("CASHPILOT_SECURE_VM_OF") for e in worker_env)
+    assert "volumes" not in override["cashpilot-worker"]
+    # The bind, the tmpfiles entry and the provisioner's lines for them go
+    # together: the provisioner runs under set -e.
+    assert "/etc/tmpfiles.d/cashpilot-vm.conf" not in files
+    for gone in ("cashpilot-vm-ask", "/run/cashpilot-vm", "CASHPILOT_PROXY_BIND_MOUNTS", "systemd-tmpfiles"):
+        assert gone not in seed["text"], gone
+    provision = files["/usr/local/sbin/cashpilot-vm-provision"]
+    check = subprocess.run(["bash", "-n"], input=provision, capture_output=True, text=True, check=False)
+    assert check.returncode == 0, check.stderr
+    assert "0123456789abcdef0123456789abcdef01234567/docker-compose.worker.yml" in provision
+
+
+def test_the_desktop_worker_image_is_pinned_by_digest():
+    assert re.fullmatch(r'"drumsergio/cashpilot-worker:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}"', _pin("WORKER_IMAGE"))
+
+
+def _desktop(body: str, *args: str, env: dict | None = None, detached: bool = False) -> subprocess.CompletedProcess:
+    """Source the script in Desktop mode with every root path under a temp folder."""
+    prelude = """
+set -euo pipefail
+source "$1"; shift
+T=$(mktemp -d)
+DESKTOP=1; OWNER_UID=$(id -u)
+DESKTOP_DIR=$T/desktop; WRAPPER=$T/wrapper; BIN=$T/bin; RUN_DIR=$T/run; STATUS_DIR=$T/status
+CONF_DIR=$T/conf; CONF=$T/conf/config; NETNS_ETC=$T/netns
+STATE=$T/state/cashpilot-vm; mkdir -p "$STATE" "$RUN_DIR"
+NET_BASE=10.213.0; derive_net
+"""
+    clean = {k: v for k, v in os.environ.items() if k not in ("CASHPILOT_API_KEY", "SUDO_UID")}
+    with tempfile.TemporaryDirectory() as tmp:
+        return subprocess.run(
+            ["bash", "-c", prelude + body, "bash", str(SCRIPT), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**clean, "TMPDIR": tmp, **(env or {})},
+            stdin=subprocess.DEVNULL,
+            start_new_session=detached,
+        )
+
+
+def _ok(proc: subprocess.CompletedProcess) -> str:
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    return proc.stdout
+
+
+@pytest.mark.parametrize(
+    ("routes", "want"),
+    [
+        ("", "10.213.0"),
+        # Covers the whole /29 with a shorter prefix: an office VPN's 10/8.
+        ("10.0.0.0/8 dev tun0 proto static", "10.213.0"),
+        ("10.213.0.0/24 dev eth5 proto kernel scope link", "10.213.0"),
+        # Overlaps with a longer prefix: the next base.
+        ("10.213.0.4/30 dev vnet0 proto kernel scope link", "10.214.0"),
+        ("local 10.213.0.1 dev vnet0 table local proto kernel scope host", "10.214.0"),
+        ("10.213.0.0/29 dev vnet0\n10.214.0.6 dev vnet1", "10.215.0"),
+    ],
+)
+def test_desktop_mode_takes_the_first_free_guest_network(routes, want):
+    body = 'ip() { [ "$*" = "-4 route show table all" ] && printf "%b\\n" "$ROUTES"; true; }; desktop_pick_net 0; echo "$NET_BASE $VN_IP"'
+    assert _ok(_desktop(body, env={"ROUTES": routes})).split() == [want, f"{want}.6"]
+
+
+def test_desktop_mode_refuses_when_every_guest_network_is_taken_and_names_the_routes():
+    routes = "10.213.0.4/30 dev vnet0\n10.214.0.0/29 dev vnet1\n10.215.0.3 dev vnet2"
+    body = 'ip() { [ "$*" = "-4 route show table all" ] && printf "%b\\n" "$ROUTES"; true; }; desktop_pick_net 0'
+    proc = _desktop(body, env={"ROUTES": routes})
+    assert proc.returncode == 1
+    for route in ("10.213.0.4/30", "10.214.0.0/29", "10.215.0.3/32"):
+        assert route in proc.stderr
+
+
+@pytest.mark.parametrize(("rc", "ok"), [(124, True), (1, False)])
+def test_desktop_mode_checks_that_qemu_can_use_kvm(rc, ok):
+    body = """
+CALLS=$(mktemp); RC=$1
+qemu_bin() { echo /usr/bin/qemu-system-x86_64; }
+timeout() { echo "$*" >"$CALLS"; [ "$RC" = 124 ] || echo "Could not access KVM kernel module: Permission denied" >&2; return "$RC"; }
+kvm_usable; cat "$CALLS"
+"""
+    proc = _desktop(body, str(rc))
+    if ok:
+        assert _ok(proc).strip() == (
+            "5 /usr/bin/qemu-system-x86_64 -machine none,accel=kvm -nodefaults -display none -S -monitor none -serial none"
+        )
+    else:
+        assert proc.returncode == 1
+        assert "Could not access KVM kernel module: Permission denied" in proc.stderr
+
+
+def test_the_wrapper_takes_one_word_and_fixed_arguments():
+    body = r"""
+printf '#!/bin/sh\necho "ARGS $*"\n' >"$BIN"; chmod 755 "$BIN"
+render_wrapper >"$T/w"; mkdir -p "$DESKTOP_DIR"
+run() { local rc=0; sh "$T/w" "$@" || rc=$?; echo "rc=$rc"; }
+run start; run stop; run remove
+run verify --prove-red; run remove extra; run; run install; run verify; run "start stop"
+rmdir "$DESKTOP_DIR"; run start
+"""
+    assert _ok(_desktop(body)).splitlines() == [
+        "ARGS start",
+        "rc=0",
+        "ARGS stop",
+        "rc=0",
+        "ARGS remove --yes --json",
+        "rc=0",
+        "rc=2",
+        "rc=2",
+        "rc=2",
+        "rc=2",
+        "rc=2",
+        "rc=2",
+        "rc=3",
+    ]
+
+
+def test_install_json_is_valid_json_that_the_script_reads_back(tmp_path):
+    body = """
+mkdir -p "$DESKTOP_DIR"
+INSTALL_ID=0123456789abcdef0123456789abcdef OWNER_UID=1000 INSTALL_PHASE=installing INSTALL_STEP=packages
+INSTALL_PID=4242 BOOT_ID=b-1 SCRIPT_SHA=abc VM_RAM_MB=2048 VM_CPUS=2 VM_DISK_GB=20 NET_BASE=10.214.0
+L_PKG_MANAGER=apt L_PKGS="qemu-utils mtools" L_KMOD="" L_IP_FORWARD_WAS=0 L_FORWARD_POLICY_SET=true
+L_FIREWALLD_BEFORE=false L_USER_CREATED=true
+write_install_json
+cp "$DESKTOP_DIR/install.json" "$1"; stat -c %a "$DESKTOP_DIR/install.json" 2>/dev/null || stat -f %Lp "$DESKTOP_DIR/install.json"
+INSTALL_ID="" NET_BASE="" L_PKGS="" L_USER_CREATED=""
+ij_load "$DESKTOP_DIR/install.json"
+echo "$INSTALL_ID|$NET_BASE|$L_PKGS|$L_USER_CREATED|$L_IP_FORWARD_WAS|$INSTALL_PHASE"
+"""
+    out = _ok(_desktop(body, str(tmp_path / "install.json"))).splitlines()
+    assert out[0] == "644"
+    assert out[1] == "0123456789abcdef0123456789abcdef|10.214.0|qemu-utils mtools|true|0|installing"
+    data = json.loads((tmp_path / "install.json").read_text())
+    assert data["worker_url"] == "http://10.214.0.6:8081"
+    assert data["owner_uid"] == 1000 and data["phase"] == "installing" and data["step"] == "packages"
+    assert data["ledger"] == {
+        "pkg_manager": "apt",
+        "pkgs": ["qemu-utils", "mtools"],
+        "kernel_modules_extra": "",
+        "ip_forward_was": 0,
+        "forward_policy_set": True,
+        "firewalld_trusted_before": False,
+        "user_created": True,
+    }
+
+
+def test_the_status_file_is_readable_by_all_under_umask_077():
+    # umask 077 makes $RUN_DIR untraversable for Desktop. A status folder left
+    # 0700 must be opened up too.
+    body = r"""
+mkdir -p "$DESKTOP_DIR"; (umask 077; mkdir "$STATUS_DIR")
+tap_state() { echo up; }; guest_pid() { echo 1; }; guest_path() { echo "eth0 192.168.1.1"; }
+host_addrs() { printf '%s\n' 192.168.1.10 100.101.102.103; }
+ip() { echo "default via 192.168.1.1 dev eth0 proto dhcp"; }
+write_guard_state ok "drift repaired"; echo ok >"$RUN_DIR/host_rules"; echo 7 >"$RUN_DIR/gen"
+echo '{"checked_at": 1, "gen": 7, "ok": true, "leak": false, "lines": []}' >"$RUN_DIR/proof.json"
+touch "$STATE/stopped"
+write_status
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+echo "$(mode "$STATUS_DIR") $(mode "$STATUS_DIR/status.json")"
+cat "$STATUS_DIR/status.json"
+"""
+    out = _ok(_desktop(body)).splitlines()
+    assert out[0].split() == ["755", "644"], out[0]
+    status = json.loads("\n".join(out[1:]))
+    assert status["schema"] == 1 and status["gen"] == 7
+    assert status["guard"] == {"state": "ok", "reason": "drift repaired"}
+    assert status["tap"] == "up" and status["guest"] == "running" and status["stopped"] is True
+    assert status["host_rules"] == "ok"
+    assert status["path"] == {
+        "uplink": "eth0",
+        "gateway": "192.168.1.1",
+        "main_default": {"dev": "eth0", "gateway": "192.168.1.1"},
+        "addrs": ["192.168.1.10", "100.101.102.103"],
+    }
+    assert status["proof"]["gen"] == 7 and status["cuts"] == [] and status["last_cut"] is None
+    assert isinstance(status["checked_at"], int)
+
+
+@pytest.mark.parametrize("desktop", [True, False])
+def test_every_guard_pass_writes_the_status_in_desktop_mode_only(desktop):
+    body = r"""
+DESKTOP=$1; load_conf() { :; }; GUARD_LOCKED=1; CONF=$(mktemp); log() { :; }; warn() { :; }
+tap_state() { echo down; }; guest_pid() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }; host_addrs() { :; }; ip() { :; }
+# A pass that fails early, then one that ends on a match.
+ns_ready() { return 1; }; net_up() { return 1; }; link_cut() { :; }
+guard_pass || true
+python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["guard"]["state"])' "$STATUS_DIR/status.json" 2>/dev/null || echo none
+rm -rf "$STATUS_DIR"
+ns_ready() { :; }; render_ns_rules() { echo rules; }; echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"
+ns_fingerprint() { echo g; }; tap_up() { :; }; host_rules_ensure() { :; }; push_state_to_guest() { echo PUSHED; }
+echo yes >"$STATE/provisioned"
+guard_pass
+python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["guard"]["state"])' "$STATUS_DIR/status.json" 2>/dev/null || echo none
+"""
+    out = _ok(_desktop(body, "1" if desktop else "0")).split()
+    # Desktop mode writes nothing into the guest; server mode still does.
+    assert out == (["failed", "ok"] if desktop else ["none", "PUSHED", "none"])
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_the_guard_keeps_a_stopped_guest_down(stopped):
+    body = r"""
+STOPPED=$1; CALLS=$(mktemp)
+load_conf() { :; }; GUARD_LOCKED=1; CONF=$(mktemp); log() { :; }; write_status() { :; }
+[ "$STOPPED" = yes ] && touch "$STATE/stopped"
+ns_ready() { :; }; render_ns_rules() { echo rules; }; echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"
+ns_fingerprint() { echo g; }; host_rules_ensure() { :; }
+tap_up() { return 1; }
+link_cut() { echo cut >>"$CALLS"; }; link_connect() { echo connect >>"$CALLS"; }
+guard_pass; cat "$CALLS"
+"""
+    out = _ok(_desktop(body, "yes" if stopped else "no")).split()
+    assert out == (["cut"] if stopped else ["connect"])
+
+
+def test_stop_lasts_and_start_takes_it_back():
+    body = r"""
+CALLS=$(mktemp)
+systemctl() { echo "systemctl $*" >>"$CALLS"; }
+link_cut() { echo link_cut >>"$CALLS"; }
+guard_pass() { echo "guard_pass stopped=$([ -e "$STATE/stopped" ] && echo yes || echo no)" >>"$CALLS"; }
+write_status() { echo "write_status stopped=$([ -e "$STATE/stopped" ] && echo yes || echo no)" >>"$CALLS"; }
+need_root() { :; }; load_conf() { :; }
+(main stop); echo "marker=$([ -e "$STATE/stopped" ] && echo yes || echo no)" >>"$CALLS"
+(main start); echo "marker=$([ -e "$STATE/stopped" ] && echo yes || echo no)" >>"$CALLS"
+cat "$CALLS"
+"""
+    assert _ok(_desktop(body)).splitlines() == [
+        "systemctl disable -q --now cashpilot-vm.service",
+        "link_cut",
+        "write_status stopped=yes",
+        "marker=yes",
+        "systemctl enable -q --now cashpilot-vm.service",
+        "guard_pass stopped=no",
+        "write_status stopped=no",
+        "marker=no",
+    ]
+
+
+@pytest.mark.parametrize("step", ["route", "dns", "https", "none"])
+def test_the_guests_path_is_checked_before_its_first_boot(step):
+    body = r"""
+STEP=$1; CALLS=$(mktemp)
+guest_path() { [ "$STEP" != route ] && echo "eth0 192.168.1.1"; }
+render_ns_rules() { echo rules; }; apply_ns_rules() { echo apply >>"$CALLS"; }; link_cut() { echo cut >>"$CALLS"; }
+nsx() {
+  echo "nsx $*" >>"$CALLS"
+  case "$1" in getent) [ "$STEP" != dns ] ;; curl) [ "$STEP" != https ] ;; esac
+}
+desktop_netns_resolv
+(desktop_path_check) 2>"$T/err" && echo RC=0 || echo RC=1
+cat "$CALLS"; cat "$NETNS_ETC/cashpilot-vm/resolv.conf"; cat "$T/err"
+"""
+    out = _ok(_desktop(body, step))
+    lines = out.splitlines()
+    if step == "none":
+        assert lines[:5] == [
+            "RC=0",
+            "apply",
+            "cut",
+            "nsx getent ahostsv4 deb.debian.org",
+            "nsx curl -q -fsS --noproxy * --max-time 10 -o /dev/null https://deb.debian.org/",
+        ]
+        # The guest's own resolvers, for the namespace.
+        assert lines[5:7] == ["nameserver 1.1.1.1", "nameserver 9.9.9.9"]
+    else:
+        assert lines[0] == "RC=1"
+        assert "a firewall or VPN on this computer blocks the VM's internet" in out
+        assert {"route": "no forwarding path", "dns": "does not resolve", "https": "HTTPS request"}[step] in out
+        if step == "route":
+            assert "nsx" not in out
+
+
+def test_the_install_gate_asks_the_worker_with_desktops_key_and_path():
+    body = r"""
+mkdir -p "$DESKTOP_DIR"; printf '%s' "$KEY" >"$DESKTOP_DIR/worker.key"
+curl() { printf '%s\n' "$*" >"$T/argv"; cat >"$T/stdin"; printf '%s' "$BODY"; }
+BODY='{"client_id": "c-1", "docker_available": true}'; worker_status_ok && echo ANSWERS
+BODY='{"detail": "Invalid API key"}'; worker_status_ok || echo REFUSED
+cat "$T/argv" "$T/stdin"
+"""
+    key = "Abc_def-0123456789Abc_def-0123456789Abc_def"
+    out = _ok(_desktop(body, env={"KEY": key})).splitlines()
+    assert out[:2] == ["ANSWERS", "REFUSED"]
+    argv, header = out[2], out[3]
+    # Never in argv, where any local user can read it.
+    assert key not in argv
+    assert argv.startswith("-q -K - --noproxy * --interface cpvm-host ")
+    assert argv.endswith("http://10.213.0.6:8081/api/status")
+    assert header == f'header = "Authorization: Bearer {key}"'
+
+
+_INSTALL_STUBS = r"""
+OWNER=$1; SCRIPT_FILE=$2; LOG=$T/calls; : >"$LOG"
+DESKTOP=0; OWNER_UID=""
+uname() { echo x86_64; }; is_unraid() { return 1; }; has() { :; }; load_conf() { return 1; }
+eval "$(declare -f preflight | sed 's|/dev/kvm|/dev/null|')"
+getent() { [ "$1 $2" = "passwd $OWNER" ]; }
+readlink() { echo "$SCRIPT_FILE"; }
+check_resources() { :; }; netfilter_plan() { MODS_MISSING=(); }
+# A bundle picked because one tool was missing: curl was here already.
+pkg_plan() { PKGS=(qemu-utils curl); PKG_MANAGER=apt; }
+HAVE=" curl "; pkg_present() { [[ "$HAVE" == *" $1 "* ]]; }
+pkg_install() { HAVE=" curl qemu-utils "; echo pkg_install >>"$LOG"; }
+ip() { [ "$*" = "-4 route show table all" ] && echo "default via 192.168.1.1 dev eth0"; true; }
+sysctl() { echo 0; }; firewalld_saved_trusted() { :; }
+kvm_usable() { echo kvm_usable >>"$LOG"; }; netfilter_modules() { :; }
+id() { if [ "${1:-}" = cashpilot-vm ]; then [ -e "$T/user" ]; else command id "$@"; fi; }
+ensure_user() { touch "$T/user"; }
+download_image() { mkdir -p "$STATE/image"; BASE_IMAGE=$STATE/image/base.qcow2; touch "$BASE_IMAGE"; }
+qemu-img() { :; }; ssh-keygen() { touch "${@: -1}" "${@: -1}.pub"; }
+write_seed() { echo "seed $1" >>"$LOG"; }
+chown() { case "$1" in cashpilot-vm | 0:0) return 0 ;; esac; command chown "$@"; }
+chgrp() { return 1; }
+svc_install() { echo svc_install >>"$LOG"; }
+desktop_netns_resolv() { echo netns_resolv >>"$LOG"; }
+net_up() { echo net_up >>"$LOG"; FORWARD_POLICY_SET=1; }
+desktop_path_check() { echo path_check >>"$LOG"; }
+svc_start() { echo svc_start >>"$LOG"; }
+wait_for() { shift 2; echo "wait $1" >>"$LOG"; }
+guest_ssh() { :; }; guard_pass() { echo guard_pass >>"$LOG"; }; cmd_status() { :; }
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+def test_a_desktop_install_runs_without_a_terminal(tmp_path):
+    # The exact argv Desktop prints, run with no controlling terminal and
+    # stdin from /dev/null: it must never reach a prompt.
+    owner = str(os.getuid() or 65534)
+    body = (
+        _INSTALL_STUBS
+        + r"""
+cmd_install --desktop --owner "$OWNER" --ref 0123456789abcdef0123456789abcdef01234567 --yes >/dev/null
+cp "$DESKTOP_DIR/install.json" "$3/install.json"; cp "$CONF" "$3/config"
+key=$(cat "$DESKTOP_DIR/worker.key")
+echo "key=${#key} $(stat -c '%a %u' "$DESKTOP_DIR/worker.key")"
+echo "dir=$(stat -c '%a' "$DESKTOP_DIR") wrapper=$(stat -c '%a' "$WRAPPER") bin=$([ -x "$BIN" ] && echo yes)"
+grep -q "^seed $key\$" "$LOG" && echo "seed has the key"
+grep -v '^seed ' "$LOG"
+"""
+    )
+    proc = _desktop(body, owner, str(SCRIPT), str(tmp_path), detached=True)
+    out = _ok(proc).splitlines()
+    assert out[0] == f"key=43 400 {owner}"
+    assert out[1] == "dir=755 wrapper=755 bin=yes"
+    assert out[2] == "seed has the key"
+    # The order that matters: packages, then KVM, then the path check before the first boot.
+    assert out[3:] == [
+        "pkg_install",
+        "kvm_usable",
+        "svc_install",
+        "netns_resolv",
+        "net_up",
+        "path_check",
+        "svc_start",
+        "wait tap_up",
+        "wait first_boot_over",
+        "wait worker_status_ok",
+        "guard_pass",
+    ]
+    data = json.loads((tmp_path / "install.json").read_text())
+    assert data["phase"] == "ready" and data["step"] == "ready"
+    assert data["owner_uid"] == int(owner) and data["net_base"] == "10.213.0"
+    assert re.fullmatch(r"[0-9a-f]{32}", data["install_id"]) and re.fullmatch(r"[0-9a-f]{64}", data["script_sha"])
+    # Only what the install added, and the host as it was before.
+    assert data["ledger"] == {
+        "pkg_manager": "apt",
+        "pkgs": ["qemu-utils"],
+        "kernel_modules_extra": "",
+        "ip_forward_was": 0,
+        "forward_policy_set": True,
+        "firewalld_trusted_before": False,
+        "user_created": True,
+    }
+    config = (tmp_path / "config").read_text()
+    assert "DESKTOP=1\n" in config and f"OWNER_UID={owner}\n" in config
+
+
+_HEX = "0123456789abcdef0123456789abcdef01234567"
+_DESKTOP_ARGS = ["--desktop", "--owner", "1000", "--ref", _HEX, "--yes"]
+
+
+@pytest.mark.parametrize(
+    ("args", "sudo_uid", "error"),
+    [
+        ([*_DESKTOP_ARGS, "--ui", "http://192.168.1.50:8080"], "", "--desktop takes no --ui"),
+        ([*_DESKTOP_ARGS, "--port", "18081"], "", "--desktop takes no --port"),
+        ([*_DESKTOP_ARGS, "--worker-url", "http://192.168.1.10:18081"], "", "--desktop takes no --worker-url"),
+        ([*_DESKTOP_ARGS, "--host-worker", "nas"], "", "--desktop takes no --host-worker"),
+        (_DESKTOP_ARGS[:-1], "", "--desktop needs --yes"),
+        (["--desktop", "--owner", "1000", "--ref", "main", "--yes"], "", "40-hex commit"),
+        (["--desktop", "--owner", "0", "--ref", _HEX, "--yes"], "", "not root's"),
+        (["--desktop", "--owner", "4242", "--ref", _HEX, "--yes"], "", "no user on this computer has uid 4242"),
+        (_DESKTOP_ARGS, "1001", "is not the user who ran sudo"),
+        (["--ui", "http://192.168.1.50:8080", "--owner", "1000"], "", "--owner goes with --desktop"),
+    ],
+)
+def test_desktop_install_refuses_what_it_cannot_honour(args, sudo_uid, error):
+    body = r"""
+[ -z "$SUDO_UID" ] && unset SUDO_UID
+getent() { [ "$2" = 1000 ]; }; preflight() { echo PREFLIGHT; }; is_unraid() { return 1; }
+(cmd_install "$@") 2>&1 || true
+"""
+    proc = _desktop(body, *args, env={"SUDO_UID": sudo_uid})
+    assert error in proc.stdout, proc.stdout + proc.stderr
+    assert "PREFLIGHT" not in proc.stdout
+
+
+# Every host fact remove reads, as a file under $T. Sourced after the script,
+# by the test body and by the stand-in for $BIN that the wrapper execs.
+_REMOVE_STUBS = r"""
+DESKTOP_DIR=$T/desktop; WRAPPER=$T/wrapper; BIN=$T/bin; RUN_DIR=$T/run; STATUS_DIR=$T/status
+CONF_DIR=$T/conf; CONF=$T/conf/config; NETNS_ETC=$T/netns
+need_root() { :; }; flock() { :; }; is_unraid() { return 1; }
+call() { echo "$*" >>"$T/calls"; }
+systemctl() { call "systemctl $*"; }
+guest_pid() { return 1; }; guest_stop() { :; }; pkill() { :; }; pgrep() { return 1; }
+iptables() { case " $* " in *" -D "* | *" -X "*) return 1 ;; esac; return 0; }
+iptables-save() { :; }; ip() { return 1; }; semanage() { :; }
+has() { [ "$1" = firewall-cmd ]; }
+firewall-cmd() {
+  case "$*" in
+    --state) return 0 ;;
+    *--list-interfaces*) if [ -e "$T/fw" ]; then echo cpvm-host; fi ;;
+    *--remove-interface*) call "firewall-cmd $*"; rm -f "$T/fw" ;;
+  esac
+  return 0
+}
+id() { if [ "${1:-}" = cashpilot-vm ]; then [ -e "$T/user" ]; else command id "$@"; fi; }
+userdel() { call "userdel $*"; rm -f "$T/user"; }
+# A unit that cannot be deleted stays while $T/stuck exists.
+svc_remove() { local u; for u in "$T"/units/*; do [ -e "$T/stuck" ] || rm -f "$u"; done; }
+eval "$(declare -f leftovers | sed "s|/etc/systemd/system|$T/units|")"
+"""
+
+# A finished Desktop install: config, install.json with its ledger, the
+# disk, the key, a unit, the netns folder, the wrapper and $BIN.
+_DESKTOP_INSTALLED = r"""
+mkdir -p "$T/units" "$T/conf" "$DESKTOP_DIR" "$NETNS_ETC/cashpilot-vm" "$T/state/cashpilot-vm"
+STATE=$T/state/cashpilot-vm
+touch "$T/units/cashpilot-vm.service" "$WRAPPER" "$BIN" "$T/user"
+printf secret >"$DESKTOP_DIR/worker.key"
+DESKTOP=1 OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=ready INSTALL_STEP=ready
+VM_RAM_MB=2048 VM_CPUS=2 VM_DISK_GB=20 NET_BASE=10.213.0 REF=x
+write_install_json
+CPVM_HOME=$STATE write_conf >"$CONF"
+# remove finds the mode by itself
+DESKTOP=0 L_PKGS="" L_USER_CREATED="" L_FIREWALLD_BEFORE="" L_IP_FORWARD_WAS=""
+"""
+
+
+def _remove_run(setup: str, after: str = "", **env: str) -> dict:
+    body = (
+        'T=$(mktemp -d); STUBS=$T/stubs.sh; printf "%s" "$REMOVE_STUBS" >"$STUBS"; source "$STUBS"\n'
+        + setup
+        + r"""
+rc=0; (cmd_remove --yes --json) >"$T/out" 2>"$T/err" || rc=$?
+echo "RC=$rc"; echo "OUT=$(cat "$T/out")"
+for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR" "$DESKTOP_DIR/worker.key" "$NETNS_ETC/cashpilot-vm" "$STATUS_DIR/remove.json"; do
+  [ -e "$f" ] && echo "HAVE ${f#$T/}"
+done
+[ -f "$DESKTOP_DIR/install.json" ] && echo "PHASE=$(ij_str phase "$DESKTOP_DIR/install.json")"
+[ -f "$T/calls" ] && sed 's/^/CALL /' "$T/calls"
+"""
+        + after
+        + "\ntrue\n"
+    )
+    out = _ok(_desktop(body, env={"REMOVE_STUBS": _REMOVE_STUBS, **env}))
+    lines = out.splitlines()
+    first = json.loads(next(ln[4:] for ln in lines if ln.startswith("OUT=")))
+    return {"lines": lines, "json": first}
+
+
+def test_remove_keeps_the_user_and_firewalld_entry_that_were_there_before():
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace(
+            "write_install_json",
+            "L_USER_CREATED=false L_FIREWALLD_BEFORE=true L_IP_FORWARD_WAS=1; touch \"$T/fw\"; write_install_json",
+        )
+    )
+    lines = r["lines"]
+    assert "RC=0" in lines
+    # Neither is deleted, and neither counts as left over.
+    assert not any(ln.startswith("CALL userdel") or "remove-interface" in ln for ln in lines), lines
+    assert r["json"]["left"] == []
+    # Forwarding was on before: nothing to keep.
+    assert r["json"]["kept"] == []
+    # With nothing left, the entry points of the next Undo go last.
+    assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
+    for gone in ("the worker key", "netns/cashpilot-vm", "state/cashpilot-vm", "the guest and its units"):
+        assert any(gone in item for item in r["json"]["removed"]), gone
+
+
+def test_remove_undoes_what_its_install_did_and_keeps_forwarding():
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace(
+            "write_install_json",
+            'L_USER_CREATED=true L_FIREWALLD_BEFORE=false L_IP_FORWARD_WAS=0 L_FORWARD_POLICY_SET=true '
+            'L_PKG_MANAGER=apt L_PKGS="qemu-utils mtools"; touch "$T/fw"; write_install_json',
+        )
+    )
+    lines = r["lines"]
+    assert "CALL userdel cashpilot-vm" in lines
+    assert any("remove-interface=cpvm-host" in ln for ln in lines)
+    kept = {k["undo"] for k in r["json"]["kept"]}
+    assert kept == {
+        "sudo sysctl -w net.ipv4.ip_forward=0",
+        "sudo iptables -P FORWARD ACCEPT",
+        "sudo apt-get remove qemu-utils mtools",
+    }
+    assert r["json"]["left"] == []
+
+
+def test_a_remove_that_leaves_something_keeps_the_way_back_and_a_second_run_finishes():
+    r = _remove_run(
+        'touch "$T/stuck"\n'
+        + _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json"),
+        after=r"""
+rm -f "$T/stuck" "$T/calls" "$T/out"
+rc=0; (cmd_remove --yes --json) >"$T/out" 2>"$T/err" || rc=$?
+echo "RC2=$rc"; echo "OUT2=$(cat "$T/out")"
+for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR"; do [ -e "$f" ] && echo "HAVE2 ${f#$T/}"; done
+[ -f "$T/calls" ] && sed 's/^/CALL2 /' "$T/calls"
+""",
+    )
+    lines = r["lines"]
+    assert "RC=1" in lines
+    assert r["json"]["left"] == ["unit cashpilot-vm.service"]
+    # The disk is gone and no guest runs, so Desktop's gate opens, but the
+    # wrapper, $BIN and the folder stay for the next Undo.
+    assert "PHASE=removed" in lines
+    assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(lines)
+    # The second run has no config, and reads the ledger from install.json:
+    # the user that was there before still stays.
+    second = json.loads(next(ln[5:] for ln in lines if ln.startswith("OUT2=")))
+    assert "RC2=0" in lines and second["left"] == []
+    assert not any(ln.startswith("HAVE2") or ln.startswith("CALL2 userdel") for ln in lines), lines
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the stand-in for $BIN needs bash 4 at /usr/bin/env bash")
+def test_a_half_finished_install_is_removed_through_the_wrapper():
+    # It stopped after install.json and before the config: the wrapper still
+    # reaches remove, which reads all it needs from install.json.
+    body = r"""
+T=$(mktemp -d); printf "%s" "$REMOVE_STUBS" >"$T/stubs.sh"; source "$T/stubs.sh"
+mkdir -p "$T/units" "$DESKTOP_DIR" "$T/state/cashpilot-vm"; STATE=$T/state/cashpilot-vm
+DESKTOP=1 OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=installing INSTALL_STEP=packages NET_BASE=10.214.0
+L_USER_CREATED=false; write_install_json
+printf '#!/usr/bin/env bash\nset -euo pipefail\nsource %q\nT=%q; source "$T/stubs.sh"; STATE=%q\nmain "$@"\n' "$SCRIPT_FILE" "$T" "$STATE" >"$BIN"
+chmod 755 "$BIN"; render_wrapper >"$WRAPPER"
+rc=0; sh "$WRAPPER" remove >"$T/out" 2>"$T/err" || rc=$?
+echo "RC=$rc"; cat "$T/out"
+for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR" "$STATE"; do [ -e "$f" ] && echo "HAVE ${f#$T/}"; done
+true
+"""
+    out = _ok(_desktop(body, env={"REMOVE_STUBS": _REMOVE_STUBS, "SCRIPT_FILE": str(SCRIPT)})).splitlines()
+    assert out[0] == "RC=0", out
+    result = json.loads(out[1])
+    assert result["left"] == [] and "folder" in " ".join(result["removed"])
+    assert out[2:] == []
+
+
+def test_with_no_install_json_remove_deletes_only_what_came_before_it():
+    r = _remove_run(
+        'mkdir -p "$DESKTOP_DIR" "$T/units"; touch "$WRAPPER" "$BIN" "$T/user" "$T/fw"\n'
+    )
+    lines = r["lines"]
+    assert "RC=0" in lines
+    assert [item.rsplit("/", 1)[-1] for item in r["json"]["removed"]] == ["wrapper", "bin", "desktop"]
+    assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
+    assert not any(ln.startswith("CALL") for ln in lines), lines
+
+
+def test_server_mode_remove_still_takes_the_user_and_the_trusted_entry():
+    # The control for the ledger tests: a server install keeps today's remove.
+    body = r"""
+T=$(mktemp -d); printf "%s" "$REMOVE_STUBS" >"$T/stubs.sh"; source "$T/stubs.sh"
+mkdir -p "$T/units" "$T/conf" "$T/state/cashpilot-vm"; STATE=$T/state/cashpilot-vm
+touch "$BIN" "$T/user" "$T/fw"
+DESKTOP=0; CPVM_HOME=$STATE WORKER_NAME=w write_conf >"$CONF"
+rc=0; (cmd_remove --yes) >/dev/null 2>&1 || rc=$?
+echo "RC=$rc"; sed 's/^/CALL /' "$T/calls"; [ -e "$BIN" ] && echo HAVE-BIN; [ -e "$STATUS_DIR" ] && echo HAVE-STATUS
+true
+"""
+    out = _ok(_desktop(body, env={"REMOVE_STUBS": _REMOVE_STUBS})).splitlines()
+    assert out[0] == "RC=0"
+    assert "CALL userdel cashpilot-vm" in out
+    assert any("remove-interface=cpvm-host" in ln for ln in out)
+    assert "HAVE-BIN" not in out and "HAVE-STATUS" not in out
