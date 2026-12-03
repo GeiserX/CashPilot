@@ -1252,7 +1252,9 @@ def test_server_mode_renders_the_fence_and_host_rules_as_before():
 
 
 def test_server_mode_seeds_the_guest_as_before():
-    # Captured the same way with _SEED_BODY: the .env, the override, the
+    # Captured with _SEED_BODY from scripts/cashpilot-vm at e5555b66, main's
+    # last change to it before Desktop mode (2ac5cf98 pins another compose
+    # checksum, so it seeds differently): the .env, the override, the
     # tmpfiles entry and the first-boot script of a server-mode guest.
     assert _bash(_SEED_BODY, SCRIPT) == (GOLDEN / "server_seed.golden").read_text()
 
