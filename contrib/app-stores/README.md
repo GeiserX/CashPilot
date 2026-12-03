@@ -8,6 +8,7 @@ nothing here triggers a release.
 |---|---|---|
 | `casaos/CashPilot/` | CasaOS app store | `Apps/CashPilot/` in https://github.com/IceWhaleTech/CasaOS-AppStore |
 | `runtipi/cashpilot/` | Runtipi app store | `apps/cashpilot/` in https://github.com/runtipi/runtipi-appstore |
+| `umbrel/cashpilot/` | Umbrel app store | `cashpilot/` in https://github.com/getumbrel/umbrel-apps |
 
 Unraid Community Applications and the TrueNAS community train are not here:
 the Unraid templates live in `unraid/` and, byte for byte, in
@@ -15,7 +16,7 @@ GeiserX/docker-templates under `drumsergio/`, and the
 TrueNAS app is maintained in https://github.com/truenas/apps under
 `ix-dev/community/cashpilot`.
 
-## Rules for these packages
+## Packages with local workers
 
 - Pin an exact release tag, such as `1.72.1`, never `latest`. The stores'
   own update bots bump an exact tag; a floating tag leaves users unable to tell
@@ -52,3 +53,16 @@ holds the Runtipi file to the same proxy rules as the shipped compose files.
 4. Run `uv run python scripts/socket_proxy_policy.py --check`, then
    `uv run pytest tests/test_app_store_templates.py tests/test_socket_proxy.py`.
 5. Copy the folder into your fork of the store and open the pull request there.
+
+## Umbrel package
+
+The app gateway serves the CashPilot dashboard. Install workers on separate
+Linux machines or VMs using the [fleet guide](../../docs/fleet.md). The gateway
+forwards the worker heartbeat to CashPilot, which authenticates it with the
+fleet enrollment key. Find that key on the dashboard Fleet page.
+
+When refreshing the package, update the manifest and the dashboard image
+together. Use the release's multi-platform digest. Test new installs,
+restarts, upgrades, and removal in a disposable Umbrel environment. Verify
+an external worker can enroll and that the dashboard and worker keep their
+state in their respective installations.

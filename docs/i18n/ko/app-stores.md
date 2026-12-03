@@ -1,5 +1,5 @@
 ---
-source_hash: f2944452f134
+source_hash: d7f4fb04628e
 ---
 # 앱 스토어 { #app-stores }
 
@@ -152,11 +152,9 @@ https://github.com/GeiserX/runtipi-appstore
 그 스토어의 CashPilot 앱은 같은 소켓 프록시를 설치합니다. 이전 버전의 서비스 이름과
 데이터 폴더를 유지하므로, 업데이트하면 이들을 그 자리에서 교체합니다.
 
-## 제공하지 않음 { #not-offered }
+### Umbrel { #umbrel }
 
-Umbrel 앱은 호스트 소켓이 아니라 Docker-in-Docker 컨테이너를 통해 Docker에
-접근하므로, Umbrel에는 다른 워커 설계가 필요합니다. 아직 이를 테스트하지 않았으므로
-Umbrel 패키지는 아직 없습니다.
+Umbrel용 CashPilot 패키지는 Umbrel 앱 게이트웨이를 통해 대시보드를 설치합니다. 처음 열 때 Umbrel에 표시되는 비밀번호를 CashPilot 설정 토큰으로 사용하세요. CashPilot 소유자 비밀번호를 직접 정하세요. 서비스를 실행하려면 플릿 페이지에서 별도의 Linux 시스템 또는 가상 머신의 워커를 연결하세요.
 
 그 밖의 시스템에서는 [시작하기](getting-started.md)에 나온 대로 저장소의
 `docker-compose.yml`을 사용하십시오.

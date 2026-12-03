@@ -1,5 +1,5 @@
 ---
-source_hash: f2944452f134
+source_hash: d7f4fb04628e
 ---
 # App stores { #app-stores }
 
@@ -154,11 +154,9 @@ https://github.com/GeiserX/runtipi-appstore
 De CashPilot-app daarin installeert dezelfde socket-proxy. Hij behoudt de dienstnamen
 en gegevensmappen van zijn oudere versies, dus een update vervangt ze ter plekke.
 
-## Niet aangeboden { #not-offered }
+### Umbrel { #umbrel }
 
-Umbrel vereist een ander workerontwerp, omdat Umbrel-apps Docker bereiken
-via een Docker-in-Docker-container en niet via de socket van de host. Dat hebben we niet
-getest, dus er is nog geen Umbrel-pakket.
+Het CashPilot-pakket voor Umbrel installeert het dashboard via de appgateway van Umbrel. Gebruik bij de eerste start het wachtwoord dat Umbrel toont als CashPilot-installatietoken. Kies een eigen eigenaarswachtwoord voor CashPilot. Verbind vanuit de Fleet-pagina een worker op een aparte Linux-computer of virtuele machine om services uit te voeren.
 
 Gebruik voor elk ander systeem `docker-compose.yml` uit de repository, zoals in
 [Aan de slag](getting-started.md).
