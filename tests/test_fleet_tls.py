@@ -1884,6 +1884,39 @@ async def test_overlapping_stops_all_wait_for_the_one_stop(monkeypatch):
         await asyncio.gather(fl.task, *([fl.drain] if fl.drain else []), return_exceptions=True)
 
 
+@pytest.mark.asyncio
+async def test_a_stop_after_one_that_ran_out_of_its_budget_waits_for_the_drain(monkeypatch):
+    """A later stop() used to raise CancelledError to a caller nobody cancelled.
+
+    The first stop() cancelled the serving task and ran out of its budget
+    while the task still waited for its drain. The second stop() awaited that
+    task, which then ended cancelled, and the cancel reached the caller.
+    """
+    monkeypatch.setattr(fleet_tls, "STOP_TIMEOUT", 0.2)
+    monkeypatch.setattr(fleet_tls, "DRAIN_TIMEOUT", 0.1)
+    monkeypatch.setattr(fleet_tls, "CANCEL_TIMEOUT", 0.1)
+    release = asyncio.Event()
+    fl = _stubborn_listener(release, 0.1)
+    loop = asyncio.get_running_loop()
+    drained_when: list[bool] = []
+
+    async def stop() -> None:
+        await fl.stop()
+        drained_when.append(fl.drain is not None and fl.drain.done())
+
+    try:
+        await asyncio.wait_for(fl.stop(), 10)
+        assert fl.task.cancelling() and not fl.task.done(), "the first stop() did not cancel the serving task"
+        assert fl.drain is not None and not fl.drain.done(), "the first stop() kept to its budget; nothing measured"
+        loop.call_later(0.05, release.set)
+        results = await asyncio.wait_for(asyncio.gather(stop(), return_exceptions=True), 10)
+        assert results == [None], f"the second stop() failed: {results!r}"
+        assert drained_when == [True], "the second stop() returned before the drain ended"
+    finally:
+        release.set()
+        await asyncio.gather(fl.task, *([fl.drain] if fl.drain else []), return_exceptions=True)
+
+
 #: How a client sees a connection the server closed: EOF (recv() returns b""),
 #: a reset, or a TLS stream cut without close_notify. A timeout is none of these.
 _CLOSED_BY_THE_SERVER = (

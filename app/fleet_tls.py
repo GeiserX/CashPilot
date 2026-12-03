@@ -1169,9 +1169,11 @@ class FleetListener:
             self.stopping = True
             self._close_app()
             self.server.should_exit = True
-            try:
-                await asyncio.wait_for(asyncio.shield(self.task), timeout=STOP_TIMEOUT)
-            except TimeoutError:
+            # asyncio.wait, not wait_for: a stop() after one that ran out of
+            # its budget finds the serving task already cancelled, and
+            # wait_for would raise its CancelledError to this caller.
+            done, _pending = await asyncio.wait([self.task], timeout=STOP_TIMEOUT)
+            if not done:
                 self.task.cancel()
                 # The serving task may take its time to end after the cancel;
                 # stop() still keeps to its budget.
