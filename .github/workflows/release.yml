@@ -614,6 +614,16 @@ jobs:
           git checkout -B release-main FETCH_HEAD
           echo "deliver=true" >> "$GITHUB_OUTPUT"
 
+      - name: Refresh the README installer
+        if: steps.main.outputs.deliver == 'true'
+        run: |
+          # Patch releases also publish a new asset and checksum.
+          if python3 .github/scripts/pin-install-readme.py "$TAG" "$RUNNER_TEMP/assets/docker-compose.yml" README.md; then
+            git add README.md
+          else
+            echo "::warning::could not refresh the README installer for $TAG"
+          fi
+
       # The example compose files pin the major.minor series, and nothing moved
       # them. So every minor release left docker-compose.yml and
       # docker-compose.fleet.yml a series behind, and
@@ -629,14 +639,6 @@ jobs:
         if: steps.main.outputs.deliver == 'true'
         run: |
           set -euo pipefail
-          # Update the installer on patch releases too. Its checksum covers the
-          # published asset, which was rendered and verified before this step.
-          if python3 .github/scripts/pin-install-readme.py "$TAG" "$RUNNER_TEMP/assets/docker-compose.yml" README.md; then
-            git add README.md
-          else
-            echo "::warning::could not refresh the README installer for $TAG"
-          fi
-
           SERIES="${TAG#v}"; SERIES="${SERIES%.*}"   # v1.16.2 -> 1.16
 
           # Read the pins from BOTH files, and tolerate finding none.
