@@ -91,7 +91,9 @@ def check_ui_url(raw: str) -> str:
     loopback address, which on the new server is that server.
     """
     raw = (raw or "").strip().rstrip("/")
-    if not raw or any(c.isspace() or c in "'\"`$\\" for c in raw):
+    # "%" opens an IPv6 zone, which names an interface of the host that parses
+    # it, so it means nothing on the new server and carries free text.
+    if not raw or any(c.isspace() or not c.isprintable() or c in "'\"`$\\%" for c in raw):
         raise InvalidField("ui_url")
     try:
         parts = urlsplit(raw)
