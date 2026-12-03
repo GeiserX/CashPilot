@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
@@ -593,12 +594,25 @@ class TestAlerts:
 
     def test_account_disabled_dedupe_preserves_the_latest_evidence_source(self, db):
         async def run():
-            alert_id = await database.record_alert("account_disabled", "iproyal", "refused", category="log")
+            first = datetime(2026, 11, 2, 10, tzinfo=UTC)
+            newest = datetime(2026, 11, 2, 11, tzinfo=UTC)
+            alert_id = await database.record_alert(
+                "account_disabled", "iproyal", "refused", category="log", refused_at=first
+            )
             assert alert_id is not None
-            assert (await database.list_alerts())[0]["category"] == "log"
+            [row] = await database.list_alerts()
+            assert row["category"] == "log"
+            assert row["refused_at"] == first.isoformat()
             await database.acknowledge_alert_push(alert_id)
+            assert (
+                await database.record_alert("account_disabled", "iproyal", "refused", category="log", refused_at=newest)
+                is None
+            )
+            assert (await database.list_alerts())[0]["refused_at"] == newest.isoformat()
             assert await database.record_alert("account_disabled", "iproyal", "refused", category="collector") is None
-            assert (await database.list_alerts())[0]["category"] == "collector"
+            [row] = await database.list_alerts()
+            assert row["category"] == "collector"
+            assert row["refused_at"] is None
 
         asyncio.run(run())
 
