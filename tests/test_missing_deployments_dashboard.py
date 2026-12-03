@@ -354,20 +354,20 @@ def test_forget_rechecks_inventory_after_the_dashboard_showed_missing(extra, sco
         info = json.loads(worker["system_info"])
         del info["containers_listed"]
         worker["system_info"] = json.dumps(info)
-    result, forget = _try_forget(worker, deployments[0], specs, scope)
+    result, forget = _try_forget([worker], deployments[0], specs, scope)
 
     assert isinstance(result, HTTPException) and result.status_code == 409
     forget.assert_not_awaited()
 
 
-def _try_forget(worker, deployment, specs, scope):
+def _try_forget(workers, deployment, specs, scope):
     forget = AsyncMock(return_value=None)
     with (
         patch.object(main, "_require_writer"),
         patch.object(main, "_now_utc", return_value=NOW),
         patch.object(main, "_missing_deployment_check", AsyncMock()),
         patch.object(main, "_drop_missing_alert", AsyncMock()),
-        patch.object(main.database, "list_workers", AsyncMock(return_value=[worker])),
+        patch.object(main.database, "list_workers", AsyncMock(return_value=workers)),
         patch.object(main.database, "list_deployment_placements", AsyncMock(return_value=specs)),
         patch.object(main.database, "get_deployment", AsyncMock(return_value=deployment)),
         patch.object(main.database, "forget_deployment_if_unchanged", forget),
@@ -387,7 +387,7 @@ def test_forget_accepts_a_complete_last_report_from_before_the_worker_went_offli
     specs = [] if scope == "legacy" else [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
     worker = _worker(1, "alpha", status="offline", last_heartbeat="2026-12-01 12:00:00")
 
-    result, forget = _try_forget(worker, deployment, specs, scope)
+    result, forget = _try_forget([worker], deployment, specs, scope)
 
     assert result == {"status": "forgotten"}
     forget.assert_awaited_once_with(
@@ -401,7 +401,7 @@ def test_forget_refuses_if_a_redeploy_is_newer_than_the_last_report(scope):
     deployment = {"slug": "honeygain", "status": "running", "deployed_at": deployed_at}
     specs = [] if scope == "legacy" else [{"slug": "honeygain", "worker_id": 1, "deployed_at": deployed_at}]
 
-    result, forget = _try_forget(_worker(1, "alpha"), deployment, specs, scope)
+    result, forget = _try_forget([_worker(1, "alpha")], deployment, specs, scope)
 
     assert isinstance(result, HTTPException) and result.status_code == 409
     forget.assert_not_awaited()
@@ -484,7 +484,26 @@ def test_forget_preserves_a_parked_routed_copy_in_an_offline_workers_last_report
         extra_info={"proxied": [{"slug": slug, "proxy_id": 3, "status": "exited", "routed_move": True}]},
     )
 
-    result, forget = _try_forget(worker, deployment, specs, "worker")
+    result, forget = _try_forget([worker], deployment, specs, "worker")
 
     assert isinstance(result, HTTPException) and result.status_code == 409
     forget.assert_not_awaited()
+
+
+@pytest.mark.parametrize("fleet_wide", [False, True])
+def test_fleet_forget_rechecks_another_workers_inventory(fleet_wide):
+    deployment = {"slug": "honeygain", "status": "running", "deployed_at": OLD}
+    specs = [{"slug": "honeygain", "worker_id": 1, "deployed_at": OLD}]
+    worker = _worker(1, "alpha")
+    assert [row["container_status"] for row in _call_deployed([worker, _worker(2, "bravo")], [deployment], specs)] == [
+        "missing"
+    ]
+    workers = [worker, _worker(2, "bravo", extra_info={"containers_listed": None})]
+    result, forget = _try_forget(workers, deployment, specs, "fleet" if fleet_wide else "worker")
+
+    if fleet_wide:
+        assert isinstance(result, HTTPException) and result.status_code == 409
+        forget.assert_not_awaited()
+    else:
+        assert result == {"status": "forgotten"}
+        forget.assert_awaited_once_with("honeygain", 1, deployment, {1: specs[0]}, workers)
