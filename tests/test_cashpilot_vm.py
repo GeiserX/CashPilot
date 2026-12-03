@@ -3205,7 +3205,7 @@ proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GA
     if change == "none":
         assert out.splitlines() == ["saved 0", "WAITS-THE-GAP"]
     else:
-        assert out.splitlines() == ["guest sudo touch /run/cashpilot-vm-ask/selftest", "RUNS-NEXT-PASS"]
+        assert out.splitlines() == ["RUNS-NEXT-PASS"]
 
 
 @pytest.mark.parametrize("change", ["none", "cut-and-repair"])
@@ -3238,7 +3238,42 @@ proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GA
     if change == "none":
         assert out.splitlines() == ["saved 0", "WAITS-THE-GAP"]
     else:
-        assert out.splitlines() == ["guest sudo touch /run/cashpilot-vm-ask/selftest", "RUNS-NEXT-PASS"]
+        assert out.splitlines() == ["RUNS-NEXT-PASS"]
+
+
+def test_a_dropped_server_selftest_keeps_the_uis_request_while_the_tap_is_down():
+    # The guard cut the guest during the probes and the tap is still down, so
+    # nothing can be written into the guest. The request must still be there
+    # for the first pass after the link is back, without the UI asking again.
+    out = _run(
+        """
+CALLS=$(mktemp); RUN_DIR=$(mktemp -d); log() { :; }; GUARD_LOCKED=1
+load_conf() { :; }; echo provisioned >"$STATE/provisioned"
+echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"
+ASKED=$(mktemp); echo asked >"$ASKED"
+tap_up() { [ ! -e "$RUN_DIR/down" ]; }
+guest_ssh() {
+  tap_up || return 255
+  case "$1" in
+    "test -e "*) [ -s "$ASKED" ] ;;
+    "sudo rm -f "*) : >"$ASKED" ;;
+    "sudo touch "*) echo asked >"$ASKED" ;;
+  esac
+}
+proof_start() { echo started >>"$CALLS"; }
+save_selftest() { echo "saved $1" >>"$CALLS"; }
+selftest_once() { touch "$RUN_DIR/down"; echo 1 >"$RUN_DIR/cut.count"; SELFTEST_LINES="ok x"; }
+selftest_if_asked
+proof_server
+rm -f "$RUN_DIR/down"
+selftest_if_asked
+selftest_once() { SELFTEST_LINES="ok x"; }
+proof_server
+cat "$CALLS"
+[ -e "$RUN_DIR/selftest.pending" ] && echo PENDING || echo DONE
+"""
+    )
+    assert out.splitlines() == ["started", "started", "saved 0", "DONE"]
 
 
 @pytest.mark.parametrize("desktop", [True, False])

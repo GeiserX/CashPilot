@@ -1437,16 +1437,17 @@ proof_server() {
   selftest_once quiet || rc=1
   # The guard does not wait for the probes. A pass that cut the guest (even
   # one that raised it again over the same fence) or rewrote the fence
-  # meanwhile leaves a result about neither fence, so it is dropped, and the
-  # request goes back for the next pass.
+  # meanwhile leaves a result about neither fence, so it is dropped. The
+  # request stays pending on the host (the guest may be cut off now), and
+  # the next pass runs it.
   if ! tap_up || [ "$(cat "$RUN_DIR/cut.count" 2>/dev/null || true)" != "$cut0" ] ||
     [ "$(cat "$STATE/fence.rules" "$STATE/fence.golden" 2>/dev/null || true)" != "$fence" ]; then
     log "self-test from the UI: the fence changed while it ran, so its result is dropped and it runs again"
     rm -f "$RUN_DIR/selftest.last"
-    GUEST_SSH_TIMEOUT=15 guest_ssh "sudo touch /run/cashpilot-vm-ask/selftest" 2>/dev/null || true
     return 0
   fi
   save_selftest "$rc"
+  rm -f "$RUN_DIR/selftest.pending"
   if [ "$rc" = 0 ]; then log "self-test from the UI: green"; else log "self-test from the UI: RED: $(grep '^FAIL' <<<"$SELFTEST_LINES" | head -3 | tr '\n' ' ')"; fi
 }
 
@@ -3025,12 +3026,17 @@ selftest_if_asked() {
   # A Desktop-mode guest has no folder to ask in.
   ! is_desktop || return 0
   [ -s "$STATE/provisioned" ] && [ ! -f "$RUN_DIR/hold" ] && tap_up || return 0
-  GUEST_SSH_TIMEOUT=15 guest_ssh "test -e /run/cashpilot-vm-ask/selftest" 2>/dev/null || return 0
+  # A request taken from the guest stays pending here until proof_server
+  # saves its result, so a run that was dropped or never started keeps it.
+  if [ ! -e "$RUN_DIR/selftest.pending" ]; then
+    GUEST_SSH_TIMEOUT=15 guest_ssh "test -e /run/cashpilot-vm-ask/selftest" 2>/dev/null || return 0
+  fi
   # Within 5 minutes of the last test the request stays where it is, so the
   # first pass after the gap runs it.
   now=$(date +%s)
   [ -f "$RUN_DIR/selftest.last" ] && read -r last <"$RUN_DIR/selftest.last" || true
   [ $((now - last)) -ge 300 ] || return 0
+  : >"$RUN_DIR/selftest.pending" || return 0
   GUEST_SSH_TIMEOUT=15 guest_ssh "sudo rm -f /run/cashpilot-vm-ask/selftest" 2>/dev/null || true
   echo "$now" >"$RUN_DIR/selftest.last"
   # The probes run in the proof unit, under its own lock: drift checks never
