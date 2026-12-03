@@ -677,8 +677,8 @@ grass.collector.credential_hint:
   text: "Đăng nhập tại <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, nhấn F12 → Application → Local Storage, sao chép giá trị <b>accessToken</b>."
   source: "67fc88ee45fb"
 grass.description:
-  text: "Grass là một mạng phi tập trung cho phép bạn bán băng thông chưa dùng để làm dữ liệu huấn luyện AI. Nó hoạt động dưới dạng tiện ích trình duyệt và ứng dụng desktop, định tuyến các yêu cầu thu thập dữ liệu web qua kết nối của bạn để xây dựng bộ dữ liệu có cấu trúc. Với hơn 8.5M người dùng, đây là một trong những mạng băng thông DePIN lớn nhất. Kiếm token GRASS trên blockchain Solana.\n"
-  source: "046951d812f9"
+  text: "Grass là một mạng phi tập trung cho phép bạn bán băng thông chưa dùng để làm dữ liệu huấn luyện AI. Nó hoạt động dưới dạng tiện ích trình duyệt và ứng dụng desktop, định tuyến các yêu cầu thu thập dữ liệu web qua kết nối của bạn để xây dựng bộ dữ liệu có cấu trúc. Với hơn 8.5M người dùng, đây là một trong những mạng băng thông DePIN lớn nhất. Các đợt phân phối trước trả bằng GRASS. Giai đoạn 2 trả thưởng bằng USDC.\n"
+  source: 70d92221781b
 grass.disclosure.account_rules:
   text: "Chỉ IP dân cư; Grass phân phát phần thưởng qua các đợt airdrop định kỳ theo epoch thay vì cho rút tiền liên tục, và các phần phân bổ Stage 2 chưa được nhận sẽ hết hạn vào ngày 22 tháng 1 năm 2027."
   source: "a6b71e4a7bb6"
@@ -701,8 +701,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Token truy cập"
   source: "f9db72ced1ee"
 grass.earnings.notes:
-  text: "Kiếm Grass Points quy đổi được sang token GRASS qua các đợt airdrop. Giá trị USD thực tế phụ thuộc vào giá token. Cần tiện ích trình duyệt hoặc ứng dụng desktop."
-  source: "da61137319f8"
+  text: "Điểm Grass quyết định phần thưởng của bạn trong mỗi đợt phân phối. Kiếm điểm bằng tiện ích trình duyệt hoặc ứng dụng."
+  source: 66ac1fbd78c3
 grass.obligations.claim-stage2-usdc.how:
   text: "Đăng nhập app.grass.io bằng tài khoản bạn đã dùng trong Stage 2, kích hoạt Grass Wallet, mở tab Allocation và xác nhận. Chỉ nhận trên app.grass.io. Không có điểm Stage 2? Hãy tắt nhắc nhở này."
   source: "f8719e8c31fc"
@@ -716,8 +716,8 @@ grass.payment.frequency:
   text: "Airdrop theo epoch"
   source: "4feb7a217efd"
 grass.payout.notes:
-  text: "Tích lũy ĐIỂM; GRASS được nhận từ bảng điều khiển Grass trong các đợt airdrop định kỳ."
-  source: "14879f750890"
+  text: "Điểm được tích lũy. Nhận USDC cho giai đoạn 2 trên bảng điều khiển Grass. Các đợt phân phối trước trả bằng GRASS."
+  source: 268aa09a937a
 grass.rating.cons.0.text:
   text: "Phần thưởng chỉ đến qua các mùa airdrop. Những người vận hành nút lâu năm cho biết ước tính mùa 2 chỉ ở mức vài đô la đến vài chục đô la."
   source: "ebf2e9c97963"
@@ -737,8 +737,8 @@ grass.referral.bonus.referrer:
   text: "20% điểm thời gian hoạt động của người được giới thiệu trực tiếp, 10% ở cấp thứ hai, 5% ở cấp thứ ba"
   source: "6f5f70c2d5cd"
 grass.short_description:
-  text: "Chia sẻ băng thông DePIN cho dữ liệu AI - kiếm token GRASS"
-  source: "75e8627ac8ff"
+  text: "Chia sẻ băng thông qua DePIN để cung cấp dữ liệu AI"
+  source: b3aaf4cfb5aa
 helium.description:
   text: "Helium là một mạng không dây phi tập trung đã có tên tuổi. Ban đầu là các hotspot LoRaWAN, nay mở rộng sang 5G. Cần phần cứng chuyên dụng ($500+). Kiếm token HNT/MOBILE. Tỷ suất hoàn vốn đã giảm mạnh - thường $4-8/tháng.\n"
   source: "18a56f04dce4"

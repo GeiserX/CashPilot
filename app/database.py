@@ -21,7 +21,7 @@ from collections.abc import AsyncIterator, Collection, Iterator, Mapping, Sequen
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 import aiosqlite
 
@@ -1789,6 +1789,22 @@ async def init_db() -> None:
 # --- Earnings ---
 
 
+class PayoutAccount(NamedTuple):
+    key: str
+    value: str
+    updated_at: str | None
+
+
+async def payout_account(key: str) -> PayoutAccount | None:
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT value, updated_at FROM config WHERE key = ?", (key,))
+        row = await cursor.fetchone()
+        return PayoutAccount(key, row["value"], row["updated_at"]) if row else None
+    finally:
+        await db.close()
+
+
 async def upsert_earnings(
     platform: str,
     balance: float,
@@ -1798,6 +1814,8 @@ async def upsert_earnings(
     source: str = "server",
     earned: float | None = None,
     payout_address: str | None = None,
+    *,
+    account: PayoutAccount | None = None,
 ) -> None:
     """Insert or update an earnings record for a platform + source + date.
 
@@ -1819,6 +1837,9 @@ async def upsert_earnings(
     a client pushes its history -- while one machine reporting a platform twice
     for a day still upserts. Without this parameter the schema would accept a
     source but nothing could ever write one, so a client's series could not exist.
+
+    An account-scoped collector supplies the settings snapshot used for the
+    read. Discard a result if the account changed before the write.
     """
     date = date or datetime.now(UTC).strftime("%Y-%m-%d")
     db = await _get_db()
@@ -1829,8 +1850,12 @@ async def upsert_earnings(
         await db.execute(
             """
             INSERT INTO earnings
-                (platform, balance, currency, date, fx_rate_usd, source, earned, payout_address, daily_low)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (platform, balance, currency, date, fx_rate_usd, source, earned, payout_address, daily_low, created_at)
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                CASE WHEN ? IS NULL THEN datetime('now') ELSE strftime('%Y-%m-%d %H:%M:%f', 'now') END
+            WHERE ? IS NULL OR EXISTS (
+                SELECT 1 FROM config WHERE key = ? AND value = ? AND updated_at IS ?
+            )
             ON CONFLICT(platform, source, date) DO UPDATE SET
                 balance = excluded.balance,
                 currency = excluded.currency,
@@ -1860,7 +1885,7 @@ async def upsert_earnings(
                     WHEN earnings.currency IS excluded.currency
                     THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd)
                     ELSE excluded.fx_rate_usd END,
-                created_at = datetime('now')
+                created_at = excluded.created_at
             -- The balance guard preserves created_at when nothing changed, but it also
             -- meant a row already stored with a NULL rate (written pre-upgrade, or when
             -- the rate was briefly unavailable) could never be back-filled: for a
@@ -1876,8 +1901,27 @@ async def upsert_earnings(
                -- unit, still unbinds the day.
                OR (earnings.payout_address IS NOT excluded.payout_address AND earnings.payout_address IS NOT '')
                OR earnings.currency IS NOT excluded.currency
+               -- Observe an unchanged balance after an account switch as well.
+               OR (? IS NOT NULL AND earnings.created_at <= (
+                   SELECT updated_at FROM config WHERE key = ?
+               ))
             """,
-            (platform, balance, currency, date, fx_rate_usd, source, earned, payout_address, balance),
+            (
+                platform,
+                balance,
+                currency,
+                date,
+                fx_rate_usd,
+                source,
+                earned,
+                payout_address,
+                balance,
+                account.key if account else None,
+                account.key if account else None,
+                *(account or (None, None, None)),
+                account.key if account else None,
+                account.key if account else None,
+            ),
         )
         await db.commit()
     finally:
@@ -2478,15 +2522,30 @@ async def get_config_masked() -> dict[str, Any]:
         await db.close()
 
 
+# Preserve the timestamp on an unchanged account email. It is the lower
+# bound for observations attributed to an account with a repeat payout tier.
+_UPSERT_CONFIG = """
+    INSERT INTO config (key, value, updated_at) VALUES (
+        ?, ?, CASE WHEN ? THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END
+    )
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    WHERE NOT ?
+       OR config.value IS NOT excluded.value
+       OR config.updated_at IS NULL
+"""
+
+
+def _config_write_values(key: str, value: str) -> tuple[str, str, bool, bool]:
+    stored = encrypt_value(value) if _is_secret_key(key) else value
+    scoped = key.endswith("_email") and catalog.payout_account_key(key.removesuffix("_email")) == key
+    return key, stored, scoped, scoped
+
+
 async def set_config(key: str, value: str) -> None:
     """Upsert a config key-value pair. Secrets are encrypted at rest."""
-    stored = encrypt_value(value) if _is_secret_key(key) else value
     db = await _get_db()
     try:
-        await db.execute(
-            "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))",
-            (key, stored),
-        )
+        await db.execute(_UPSERT_CONFIG, _config_write_values(key, value))
         await db.commit()
     finally:
         await db.close()
@@ -2494,11 +2553,11 @@ async def set_config(key: str, value: str) -> None:
 
 async def set_config_bulk(data: dict[str, str]) -> None:
     """Upsert multiple config entries at once. Secrets are encrypted at rest."""
-    pairs = [(k, encrypt_value(v) if _is_secret_key(k) else v) for k, v in data.items()]
+    pairs = [_config_write_values(key, value) for key, value in data.items()]
     db = await _get_db()
     try:
         await db.executemany(
-            "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))",
+            _UPSERT_CONFIG,
             pairs,
         )
         await db.commit()
@@ -2512,7 +2571,7 @@ async def set_tariff_config(data: dict[str, str], expected: dict[str, str] | Non
     A matching precondition allows the update. A mismatch leaves every key
     untouched. Report a clear only if the update removes the resolved price.
     """
-    pairs = [(k, encrypt_value(v) if _is_secret_key(k) else v) for k, v in data.items()]
+    pairs = [_config_write_values(key, value) for key, value in data.items()]
     DB_DIR.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
         await db.execute("BEGIN IMMEDIATE")
@@ -2528,7 +2587,7 @@ async def set_tariff_config(data: dict[str, str], expected: dict[str, str] | Non
                 await db.rollback()
                 return {"status": "conflict", "power_price_per_kwh": price, "power_currency": currency}
             await db.executemany(
-                "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))",
+                _UPSERT_CONFIG,
                 pairs,
             )
             await db.commit()
@@ -5648,34 +5707,52 @@ async def record_probable_payout(
     amount: float,
     currency: str = "USD",
     fx_rate_usd: float | None = None,
+    *,
+    account: PayoutAccount | None = None,
 ) -> int | None:
     """Record a balance drop that LOOKS like a payout, unconfirmed.
 
     Returns the row id, or None when an unconfirmed one is already pending for
     this platform. Without that guard every collection cycle would file another
     copy of the same drop, and the user would face a growing pile of duplicate
-    prompts for one event.
+    prompts for one event. An account change also skips the insert.
     """
     db = await _get_db()
     try:
         cursor = await db.execute(
-            "SELECT id FROM payouts WHERE platform = ? AND confirmed = 0 LIMIT 1",
-            (platform,),
-        )
-        if await cursor.fetchone():
-            return None
-        cursor = await db.execute(
-            "INSERT INTO payouts (platform, amount, currency, fx_rate_usd) VALUES (?, ?, ?, ?)",
-            (platform, float(amount), currency, fx_rate_usd),
+            """
+            INSERT INTO payouts (platform, amount, currency, fx_rate_usd, detected_at)
+            SELECT ?, ?, ?, ?,
+                CASE WHEN ? IS NULL THEN datetime('now') ELSE strftime('%Y-%m-%d %H:%M:%f', 'now') END
+            WHERE (? IS NULL OR EXISTS (
+                SELECT 1 FROM config WHERE key = ? AND value = ? AND updated_at IS ?
+            ))
+            AND NOT EXISTS (SELECT 1 FROM payouts WHERE platform = ? AND confirmed = 0)
+            """,
+            (
+                platform,
+                float(amount),
+                currency,
+                fx_rate_usd,
+                account.key if account else None,
+                account.key if account else None,
+                *(account or (None, None, None)),
+                platform,
+            ),
         )
         await db.commit()
-        return cursor.lastrowid
+        return cursor.lastrowid if cursor.rowcount else None
     finally:
         await db.close()
 
 
 async def withdraw_recovered_payout(
-    platform: str, regained: float, within_hours: int = 24, currency: str | None = None
+    platform: str,
+    regained: float,
+    within_hours: int = 24,
+    currency: str | None = None,
+    *,
+    account: PayoutAccount | None = None,
 ) -> bool:
     """Delete a recent unconfirmed payout guess, and its alert, once the money came back.
 
@@ -5695,6 +5772,7 @@ async def withdraw_recovered_payout(
 
     With ``currency``, only a question in that currency can be withdrawn: on a
     multi-coin pool a rise of 500 SHIB says nothing about a 0.03 XMR payout.
+    With ``account``, only a question from the current account can be withdrawn.
     """
     query = (
         "DELETE FROM payouts WHERE platform = ? AND confirmed = 0 AND amount <= ? AND detected_at >= datetime('now', ?)"
@@ -5703,6 +5781,13 @@ async def withdraw_recovered_payout(
     if currency is not None:
         query += " AND UPPER(COALESCE(currency, 'USD')) = UPPER(?)"
         params.append(currency or "USD")
+    if account is not None:
+        query += """
+            AND detected_at > (
+                SELECT COALESCE(updated_at, '') FROM config WHERE key = ? AND value = ? AND updated_at IS ?
+            )
+        """
+        params.extend(account)
     DB_DIR.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
         await db.execute("BEGIN IMMEDIATE")
@@ -6110,7 +6195,9 @@ async def get_node_totals() -> dict[str, dict[str, Any]]:
         await db.close()
 
 
-async def get_latest_balance(platform: str, currency: str | None = None) -> float | None:
+async def get_latest_balance(
+    platform: str, currency: str | None = None, *, account_key: str | None = None
+) -> float | None:
     """The most recent recorded balance for a platform, or None if never seen.
 
     None matters: a first-ever reading has nothing to compare against, and
@@ -6120,12 +6207,23 @@ async def get_latest_balance(platform: str, currency: str | None = None) -> floa
 
     With ``currency``, a latest reading in another currency is also None: a
     multi-coin pool whose user switched coins has nothing comparable either.
+
+    With ``account_key``, only server readings from after the account setting
+    changed qualify. Older settings without a timestamp retain their baseline.
     """
     db = await _get_db()
     try:
         cursor = await db.execute(
-            "SELECT balance, currency FROM earnings WHERE platform = ? ORDER BY date DESC, id DESC LIMIT 1",
-            (platform,),
+            """
+            SELECT balance, currency FROM earnings WHERE platform = ?
+            AND (? IS NULL OR (
+                source = 'server' AND created_at > (
+                    SELECT COALESCE(updated_at, '') FROM config WHERE key = ? AND value <> ''
+                )
+            ))
+            ORDER BY date DESC, id DESC LIMIT 1
+            """,
+            (platform, account_key, account_key),
         )
         row = await cursor.fetchone()
         if row is None:

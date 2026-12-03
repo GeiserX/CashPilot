@@ -69,7 +69,7 @@ requirements:
 payment:
   methods: [crypto]
   crypto_token: SOL
-  minimum_payout: "$0.05"
+  minimum_payout: "> $0.05"
   currency: USD
   frequency: "On request"
 
@@ -84,6 +84,7 @@ cashout:
   method: redirect
   dashboard_url: "https://nodes.bitping.com/dashboard"
   min_amount: 0.05
+  min_exclusive: true
   currency: USD
   notes: >-
     Node earnings live on nodes.bitping.com; app.bitping.com is the API

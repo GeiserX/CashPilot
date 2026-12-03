@@ -1093,9 +1093,10 @@ const CP = (() => {
     if (typeof remaining === 'number') {
       const threshold = balance + remaining;
       const pct = threshold > 0 ? Math.max(0, Math.min(100, (balance / threshold) * 100)) : 100;
+      const minimumLabel = (data.min_amount_exclusive ? '> ' : '') + formatAmount(threshold, data.balance_currency || card.dataset.currency);
       bar = `
         <div class="payout-progress-track" role="img"
-             aria-label="${escapeHtml(t('app.progress.bar_aria', { pct: pct.toFixed(0), min: formatAmount(threshold, data.balance_currency || card.dataset.currency) }))}">
+             aria-label="${escapeHtml(t('app.progress.bar_aria', { pct: pct.toFixed(0), min: minimumLabel }))}">
           <div class="payout-progress-fill" style="width:${pct.toFixed(1)}%;"></div>
         </div>`;
     }
@@ -1142,11 +1143,13 @@ const CP = (() => {
     const payoutList = confirmed === null
       ? `<p class="form-hint text-warn">${t('app.cashout.load_failed')}</p>`
       : (payoutRows ? `<ul class="payout-list">${payoutRows}</ul>` : '');
+    const recordCurrency = data.record_currency;
     const recordForm = (_canWrite ? `
       <details class="payout-record">
         <summary>${t('app.cashout.record')}</summary>
         <form id="record-payout-form" class="payout-record-form">
-          <input class="form-input form-input-price" name="amount" type="number" step="any" min="0" required placeholder="${unit ? escapeHtml(t('app.cashout.amount_unit', { unit })) : t('app.cashout.amount')}">
+          <input class="form-input form-input-price" name="amount" type="number" step="any" min="0" required placeholder="${unit && !recordCurrency ? escapeHtml(t('app.cashout.amount_unit', { unit })) : t('app.cashout.amount')}">
+          ${recordCurrency ? `<input class="form-input" name="currency" type="text" maxlength="12" value="${escapeHtml(recordCurrency)}" aria-label="${escapeHtml(t('payouts.income.currency'))}" required>` : ''}
           <input class="form-input" name="method" type="text" maxlength="40" placeholder="${t('app.cashout.method')}">
           <input class="form-input" name="date" type="date">
           <button type="submit" class="btn btn-primary btn-sm">${t('app.save')}</button>
@@ -1164,11 +1167,11 @@ const CP = (() => {
           <div class="detail-label">${t('app.progress.balance_now')}</div>
           <div class="detail-value">${data.balance_known ? escapeHtml(money(balance)) : `<span class="muted">${t('app.progress.not_collected')}</span>`}</div>
         </div>
-        <div class="detail-item">
+        ${data.lifetime_earned == null ? '' : `<div class="detail-item">
           <div class="detail-label">${t('app.progress.earned_total')}</div>
-          <div class="detail-value">${data.balance_known || paid ? escapeHtml(money(data.lifetime_earned || 0)) : `<span class="muted">${t('app.progress.not_collected')}</span>`}</div>
+          <div class="detail-value">${escapeHtml(money(data.lifetime_earned))}</div>
           ${paid ? `<div class="detail-sub">${t('app.progress.includes_paid', { n: paid })}</div>` : ''}
-        </div>
+        </div>`}
       </div>
       ${bar}
       <p class="sd-note">${escapeHtml(projection.summary || '')}</p>
@@ -1186,7 +1189,13 @@ const CP = (() => {
         try {
           const out = await api('/api/earnings/payouts', {
             method: 'POST',
-            body: { platform: slug, amount: Number(fd.get('amount')), method: String(fd.get('method') || ''), date: String(fd.get('date') || '') || null },
+            body: {
+              platform: slug,
+              amount: Number(fd.get('amount')),
+              currency: fd.get('currency') || null,
+              method: String(fd.get('method') || ''),
+              date: fd.get('date') || null,
+            },
           });
           toast(out.priced === false ? t('app.cashout.recorded_unpriced') : t('app.cashout.recorded'), 'success');
           await Promise.all([loadPayoutProgress(), loadDashboardStats()]);
@@ -3408,26 +3417,29 @@ const CP = (() => {
       const stateClass = eligibilityUnknown ? 'claim-unknown' : eligible ? 'claim-ok' : 'claim-warn';
       const statusText = eligibilityUnknown
         ? `<span class="claim-state ${stateClass}">${t('app.claim.cannot_tell')}</span>
-           <p class="claim-why">
+           ${comparable ? '' : `<p class="claim-why">
              ${t('app.claim.cannot_compare', { min: escapeHtml(String(co.min_amount_currency || t('app.claim.another_currency'))), currency: escapeHtml(String(currency)) })}
-           </p>`
+           </p>`}`
         : eligible
         ? `<span class="claim-state ${stateClass}">${t('app.claim.eligible')}</span>`
         : `<span class="claim-state ${stateClass}">${t('app.claim.below')}</span>`;
 
       const pctToMin = comparable && minAmount > 0 ? Math.min(100, (svc.balance / minAmount) * 100) : 0;
       const remaining = comparable ? Math.max(0, minAmount - svc.balance) : 0;
+      const minimumLabel = co.min_amount_exclusive
+        ? `&gt; ${escapeHtml(formatAmount(minAmount, currency))} ${escapeHtml(currency)}`
+        : formatCurrency(minAmount, currency);
 
-      const progressSection = comparable && minAmount > 0 ? `
+      const progressSection = comparable && minAmount > 0 && !eligibilityUnknown ? `
         <div class="claim-progress">
           <div class="claim-figures">
             <span>${t('app.claim.balance_html', { amount: formatCurrency(svc.balance, currency) })}</span>
-            <span>${t('app.claim.minimum_html', { amount: formatCurrency(minAmount, currency) })}</span>
+            <span>${t('app.claim.minimum_html', { amount: minimumLabel })}</span>
           </div>
-          <div class="payout-progress payout-progress-lg">
+          ${co.min_amount_exclusive && !eligible && remaining === 0 ? '' : `<div class="payout-progress payout-progress-lg">
             <div class="payout-progress-bar ${eligible ? 'eligible' : ''}" style="width:${pctToMin.toFixed(0)}%"></div>
-          </div>
-          ${!eligible ? `<p class="claim-why">${t('app.claim.remaining', { amount: formatCurrency(remaining, currency) })}</p>` : ''}
+          </div>`}
+          ${eligible === false && remaining > 0 ? `<p class="claim-why">${t('app.claim.remaining', { amount: formatCurrency(remaining, currency) })}</p>` : ''}
         </div>` : '';
 
       const notesSection = co.notes

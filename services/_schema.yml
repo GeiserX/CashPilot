@@ -408,6 +408,10 @@
 #     - auto: payouts happen automatically; no user action needed
 #   dashboard_url: "https://service.com/dashboard/earnings"
 #   min_amount: 20 (numeric, derived from payment.minimum_payout)
+#   min_after_first: 10 (optional, lower minimum after the first payout)
+#   min_exclusive: true (optional, balance must exceed the stated minimum)
+#   prefer_payout_currency: true (optional, default manual records to cashout.currency)
+#   currency_aliases: [OLD] (optional, retired tickers for this same asset)
 #   min_fixed: true (optional) -- min_amount is the payee's own threshold, one
 #     the user cannot change, not the lowest of a choice. Only then can the
 #     Payouts page call a payout overdue (app/payout_findings.py). Needs
