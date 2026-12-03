@@ -1,5 +1,5 @@
 ---
-source_hash: 840c3dd7c7d4
+source_hash: 9a66af04ce36
 ---
 # Lojas de apps { #app-stores }
 
@@ -90,7 +90,7 @@ Community Applications nunca altera um contêiner instalado. Para migrá-la:
    mesma pasta **Data**.
    Defina **Repository** com a mesma versão `X.Y.Z` usada na política.
 
-Os modelos em https://github.com/GeiserX/docker-templates fixam uma versão exata do painel e do worker. Os contêineres instalados mantêm as tags de imagem salvas. Para atualizar, pare primeiro o worker e obtenha no modelo atual do proxy o comando da política para a versão de destino.
+Os modelos em https://github.com/GeiserX/CashPilot/tree/main/unraid fixam uma versão exata do painel e do worker. Os contêineres instalados mantêm as tags de imagem salvas. Para atualizar, pare primeiro o worker e obtenha no modelo atual do proxy o comando da política para a versão de destino.
 
 1. Rode o comando da política de novo. Ele remove qualquer candidato de uma execução anterior
    antes de escrever um novo. Se o comando falhar, pare aqui.

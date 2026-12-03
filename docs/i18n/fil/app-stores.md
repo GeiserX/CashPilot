@@ -1,5 +1,5 @@
 ---
-source_hash: 840c3dd7c7d4
+source_hash: 9a66af04ce36
 ---
 # Mga app store { #app-stores }
 
@@ -90,7 +90,7 @@ hindi kailanman binabago ng Community Applications ang naka-install nang contain
    parehong **Data** folder.
    Itakda ang **Repository** sa bersiyong `X.Y.Z` na ginamit sa policy.
 
-Naka-pin sa eksaktong release ang dashboard at worker sa mga template sa https://github.com/GeiserX/docker-templates. Pinapanatili ng mga naka-install na container ang kanilang image tag. Para mag-upgrade, ihinto muna ang worker at kunin ang policy command para sa target na bersiyon sa kasalukuyang proxy template.
+Naka-pin sa eksaktong release ang dashboard at worker sa mga template sa https://github.com/GeiserX/CashPilot/tree/main/unraid. Pinapanatili ng mga naka-install na container ang kanilang image tag. Para mag-upgrade, ihinto muna ang worker at kunin ang policy command para sa target na bersiyon sa kasalukuyang proxy template.
 
 1. Patakbuhin muli ang policy command. Inaalis nito ang anumang candidate mula sa naunang
    pagtakbo bago sumulat ng bago. Kung pumalya ang command, huminto rito.

@@ -1,5 +1,5 @@
 ---
-source_hash: 840c3dd7c7d4
+source_hash: 9a66af04ce36
 ---
 # 应用商店 { #app-stores }
 
@@ -88,7 +88,7 @@ Community Applications 从不更改已安装的容器。要迁移它：
    并使用相同的 **Data** 文件夹重新安装模板。
    将 **Repository** 设置为生成策略时使用的同一 `X.Y.Z` 版本。
 
-https://github.com/GeiserX/docker-templates 中的模板会将仪表板和工作进程固定在特定版本。已安装的容器会保留原有镜像标签。升级时，先停止工作进程，再从当前代理模板中获取目标版本的策略命令。
+https://github.com/GeiserX/CashPilot/tree/main/unraid 中的模板会将仪表板和工作进程固定在特定版本。已安装的容器会保留原有镜像标签。升级时，先停止工作进程，再从当前代理模板中获取目标版本的策略命令。
 
 1. 再次运行策略命令。它会在写入新的候选文件之前，删除之前运行
    留下的任何候选文件。如果命令失败，请在此停止。

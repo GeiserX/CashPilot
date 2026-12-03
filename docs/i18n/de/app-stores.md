@@ -1,5 +1,5 @@
 ---
-source_hash: 840c3dd7c7d4
+source_hash: 9a66af04ce36
 ---
 # App-Stores { #app-stores }
 
@@ -90,7 +90,7 @@ Community Applications einen installierten Container nie ändert. So stellst du 
    Ordner **Data**.
    Setze **Repository** auf dieselbe Version `X.Y.Z` wie die Richtlinie.
 
-Die Vorlagen unter https://github.com/GeiserX/docker-templates legen eine genaue Version für Dashboard und Worker fest. Installierte Container behalten ihre gespeicherten Image-Tags. Halte beim Upgrade zuerst den Worker an und hole den Richtlinienbefehl für seine Zielversion aus der aktuellen Proxy-Vorlage.
+Die Vorlagen unter https://github.com/GeiserX/CashPilot/tree/main/unraid legen eine genaue Version für Dashboard und Worker fest. Installierte Container behalten ihre gespeicherten Image-Tags. Halte beim Upgrade zuerst den Worker an und hole den Richtlinienbefehl für seine Zielversion aus der aktuellen Proxy-Vorlage.
 
 1. Führe den Richtlinien-Befehl erneut aus. Er entfernt jeden Kandidaten aus einem
    früheren Lauf, bevor er einen neuen schreibt. Schlägt der Befehl fehl, hör hier auf.
