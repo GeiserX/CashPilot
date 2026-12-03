@@ -2038,7 +2038,9 @@ def _clone_into(
             member,
             clone,
             ids,
-            recovery_source_id=_tunnel_id_of(member) if target and target.selected == name and target.unless_tripped else "",
+            recovery_source_id=_tunnel_id_of(member)
+            if target and target.selected == name and target.unless_tripped
+            else "",
             clear_hold=(clear_hold or partial(_clear_held_for_start, name, strict_trip=True)) if holding else None,
         )
     except _MoveCommittedTrip:
@@ -4911,8 +4913,9 @@ def remove_all(slug: str) -> list[str]:
         recorded = {entry.partition("@")[0] for entry in _read_names(MOVE_MARKER)}
     for name in sorted(recorded):
         if match := re.fullmatch(rf"{re.escape(CONTAINER_PREFIX + slug)}-p([0-9]+)", name):
-            with _deploy_lock(int(match[1])), contextlib.suppress(
-                OSError, DockerException, requests.exceptions.RequestException, RecoveryConflict
+            with (
+                _deploy_lock(int(match[1])),
+                contextlib.suppress(OSError, DockerException, requests.exceptions.RequestException, RecoveryConflict),
             ):
                 _, old_id, clone_id, _ = _move_record(name)
                 if _move_ids_are_absent(client, old_id, clone_id) and not any(
@@ -5129,12 +5132,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
     if any(c is not None and _age_seconds(c) < min_age for c in (holder, staged)):
         return None
     marker, old_id, clone_id, phase = _move_record(name)
-    if (
-        holder is None
-        and aside is None
-        and staged is None
-        and _move_ids_are_absent(client, old_id, clone_id)
-    ):
+    if holder is None and aside is None and staged is None and _move_ids_are_absent(client, old_id, clone_id):
         # An explicit removal clears the saved ID and hold first. Missing
         # Docker containers alone are insufficient evidence to clear either.
         if (
@@ -5200,7 +5198,11 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         aside.reload()
         if aside.status not in ("exited", "dead", "removing"):
             return None
-    if phase == "committed" and _is_tunnel(source) and _labels(source).get(LABEL_PROXY) == _labels(aside).get(LABEL_PROXY):
+    if (
+        phase == "committed"
+        and _is_tunnel(source)
+        and _labels(source).get(LABEL_PROXY) == _labels(aside).get(LABEL_PROXY)
+    ):
         _stop_if_unwanted(client, source, retired_member=aside.id)
     if aside is not None and not wants_start and (phase == "committed" or _going(aside)):
         if clone is not None:
