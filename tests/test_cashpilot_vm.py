@@ -2449,6 +2449,20 @@ done
     return {"lines": lines, "json": first}
 
 
+def test_undo_lowers_the_link_before_it_waits_for_the_guard_lock():
+    # A guard pass or red test can hold the guard lock for up to 60 s. Desktop
+    # mode has no retire step that needs the link, so it goes down first.
+    r = _remove_run(
+        _DESKTOP_INSTALLED
+        + r"""
+nsx() { call "nsx $*"; }
+flock() { [ "$1" != -w ] || call "flock $*"; }
+"""
+    )
+    calls = [ln[5:] for ln in r["lines"] if ln.startswith("CALL ")]
+    assert calls.index("nsx ip link set cpvm-tap down") < calls.index("flock -w 60 9"), calls
+
+
 def test_undo_lowers_the_link_first_and_keeps_the_fence_of_a_guest_it_cannot_cut():
     # The guest's unit would not stop and its QEMU is still there, with a
     # link that cannot be read. Undo lowers the link before it waits for any

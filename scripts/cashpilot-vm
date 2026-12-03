@@ -4062,6 +4062,9 @@ cmd_remove() {
   # from putting the host rules back while they go. Such a pass finds the
   # config gone once it gets the lock. Without the lock nothing is changed,
   # so a second run can do the whole job.
+  # A cut is never behind a wait: Desktop mode has no retire step that needs
+  # the link, so it goes down before the wait for the guard lock.
+  if is_desktop; then nsx ip link set "$TAP" down 2>/dev/null || true; fi
   mkdir -p "$RUN_DIR"
   exec 9>"$RUN_DIR.lock"
   flock -w 60 9 || die "a guard pass or red test still holds its lock after 60 s; nothing was changed, so run remove again"
