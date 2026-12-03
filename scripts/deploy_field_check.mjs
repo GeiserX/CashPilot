@@ -5,6 +5,7 @@
 import './i18n_stub.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
 
 const src = readFileSync('app/static/js/app.js', 'utf8');
 const escapeHtml = value => String(value).replaceAll('&', '&amp;').replaceAll('"', '&quot;');
@@ -44,6 +45,19 @@ assert.match(internalBody.innerHTML, /keeps your balance in its account until yo
 assert.doesNotMatch(internalBody.innerHTML, /Payouts arrive in your wallet/);
 console.log('A pool that holds the balance does not promise wallet payouts.');
 
+const failedRisk = new Function('api', 'escapeHtml', 'console',
+  `${grab('fillDeployRisk')}\nreturn fillDeployRisk;`)(
+  async () => { throw new Error('unavailable'); }, escapeHtml, {warn() {}},
+);
+const failedBody = {innerHTML: ''};
+const failedCard = {dataset: {slug: 'sample'}, style: {display: 'none'}, querySelector: () => failedBody};
+test('a failed risk request leaves a visible warning', async () => {
+  await failedRisk(failedCard);
+  assert.equal(failedCard.style.display, '');
+  assert.match(failedBody.innerHTML, /deploy-risk-unknown/);
+  assert.match(failedBody.innerHTML, /Could not check deployment risks/);
+});
+
 const warnings = [];
 const confirmPreflight = new Function(
   'api', '_instancesFor', 'window', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
@@ -60,6 +74,59 @@ assert.equal(warnings.length, 1);
 assert.match(warnings[0], /Check your hosting terms/);
 assert.doesNotMatch(warnings[0], /Routine advice/);
 console.log('The deploy confirmation shows the hosting terms and lets the user proceed.');
+
+const partialWarnings = [];
+const requested = [];
+const confirmPartialPreflight = new Function(
+  'api', '_instancesFor', 'window', 'console', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
+)(
+  async path => {
+    const params = new URL(path, 'https://example.com').searchParams;
+    requested.push(params);
+    if (params.get('worker_id') === '1') throw new Error('unavailable');
+    return {findings: [{verdict: 'will_earn_nothing', message: 'Box 2 would earn nothing.'}]};
+  },
+  (_slug, id) => id === 2 ? 3 : undefined,
+  {confirm: text => { partialWarnings.push(text); return false; }},
+  {warn() {}},
+);
+test('a warning from the available box reaches the user', async () => {
+  assert.equal(await confirmPartialPreflight('sample', [1, 2]), false);
+  assert.match(partialWarnings[0], /Box 2 would earn nothing/);
+  assert.deepEqual(requested.map(params => params.get('planned')), ['1,2', '1,2']);
+  assert.equal(requested[1].get('instances'), '3');
+  assert.equal(await confirmPartialPreflight('sample', [1]), true, 'total preflight outage keeps the advisory flow');
+  assert.equal(await confirmPartialPreflight('sample', []), true, 'no boxes means no warnings');
+  assert.equal(partialWarnings.length, 1);
+});
+
+test('a pending preflight request cannot stall the other findings', async () => {
+  const notices = [];
+  const assess = new Function(
+    'api', '_instancesFor', 'window', 'console', 'AbortSignal',
+    `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
+  )(
+    async (path, {signal} = {}) => {
+      const id = new URL(path, 'https://example.com').searchParams.get('worker_id');
+      if (id === '1') throw new Error('unavailable');
+      if (id === '2') return {findings: [{verdict: 'will_earn_nothing', message: 'Box 2 would earn nothing.'}]};
+      return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+    },
+    () => undefined,
+    {confirm: text => { notices.push(text); return false; }},
+    {warn() {}},
+    {timeout: ms => {
+      assert.equal(ms, 5000);
+      const controller = new AbortController();
+      queueMicrotask(() => controller.abort());
+      return controller.signal;
+    }},
+  );
+  const pending = assess('sample', [1, 2, 3]);
+  const result = await Promise.race([pending, new Promise(resolve => setImmediate(() => resolve('stalled')))]);
+  assert.equal(result, false);
+  assert.match(notices[0], /Box 2 would earn nothing/);
+});
 
 // A secret field with a pattern renders the pattern and asks the browser for
 // a new secret, never a saved one; a plain field renders neither.

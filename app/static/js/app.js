@@ -731,12 +731,21 @@ const CP = (() => {
   // The charts read their colours from the theme once, when built, so a theme
   // switch rebuilds them from the last payload.
   new MutationObserver(() => {
-    if (!usageCharts.cpu) return;
-    for (const key of Object.keys(usageCharts)) {
-      if (usageCharts[key]) usageCharts[key].destroy();
-      delete usageCharts[key];
+    if (usageCharts.cpu) {
+      for (const key of Object.keys(usageCharts)) {
+        if (usageCharts[key]) usageCharts[key].destroy();
+        delete usageCharts[key];
+      }
+      if (usageLastData) renderUsage(usageLastData);
     }
-    if (usageLastData) renderUsage(usageLastData);
+    if (earningsChart) {
+      const canvas = earningsChart.canvas;
+      const labels = earningsChart.data.labels;
+      const values = earningsChart.data.datasets[0].data;
+      earningsChart.destroy();
+      earningsChart = null;
+      renderEarningsChart(canvas, labels, values);
+    }
   }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 
   function setUsageDays(days) {
@@ -1236,6 +1245,11 @@ const CP = (() => {
       risk = await api(`/api/services/${encodeURIComponent(slug)}/deploy-risk`);
     } catch (err) {
       console.warn('Could not load deploy risk:', err);
+      body.innerHTML = `
+        <div class="deploy-risk-block deploy-risk-unknown">
+          <div class="deploy-risk-headline">${escapeHtml(t('app.risk.unavailable'))}</div>
+        </div>`;
+      card.style.display = '';
       return;
     }
 
@@ -1908,12 +1922,9 @@ const CP = (() => {
       return ra - rb || String(a.svc.name).localeCompare(String(b.svc.name));
     });
 
-    // Cut long device names here, not with text-overflow: WebKit drops the
-    // ellipsis on vertical text. The full name stays in the header title.
-    const shortBox = (n) => { const s = String(n); return s.length > 14 ? `${s.slice(0, 13).trimEnd()}\u2026` : s; };
     const head = boxes.map((w) => {
       const online = w.status === 'online';
-      return `<th class="pg-box${online ? '' : ' pg-box-off'}" scope="col" title="${escapeHtml(w.name)}: ${online ? t('app.place.online') : t('app.place.not_reporting')}"><span class="pg-box-name">${escapeHtml(shortBox(w.name))}</span></th>`;
+      return `<th class="pg-box${online ? '' : ' pg-box-off'}" scope="col" title="${escapeHtml(w.name)}: ${online ? t('app.place.online') : t('app.place.not_reporting')}"><span class="pg-box-name">${escapeHtml(w.name)}</span></th>`;
     }).join('');
 
     const body = rows.map((r) => {
@@ -3010,6 +3021,16 @@ const CP = (() => {
       return;
     }
 
+    // Tick labels are measured once; measuring with the fallback font and
+    // drawing with the webfont clipped the y axis.
+    if (document.fonts && document.fonts.ready) {
+      try { await document.fonts.ready; } catch (err) { /* draw with whatever loaded */ }
+    }
+    if (earningsChart) return;
+    renderEarningsChart(ctx, labels, values);
+  }
+
+  function renderEarningsChart(ctx, labels, values) {
     const cs = getComputedStyle(document.documentElement);
     const textMuted = cs.getPropertyValue('--text-muted').trim();
     const fontMono = cs.getPropertyValue('--font-mono').trim();
@@ -3018,13 +3039,6 @@ const CP = (() => {
     const bgSecondary = cs.getPropertyValue('--bg-secondary').trim();
     const borderColor = cs.getPropertyValue('--border-color').trim();
     const accent = cs.getPropertyValue('--chart-bar').trim() || cs.getPropertyValue('--accent').trim();
-
-    // Tick labels are measured once; measuring with the fallback font and
-    // drawing with the webfont clipped the y axis.
-    if (document.fonts && document.fonts.ready) {
-      try { await document.fonts.ready; } catch (err) { /* draw with whatever loaded */ }
-    }
-    if (earningsChart) return;
     earningsChart = new Chart(ctx, {
       type: 'bar',
       data: {
@@ -4407,33 +4421,31 @@ const CP = (() => {
   // blocking a deploy the user asked for. Silence here means "no opinion", not
   // "no risk", which is why nothing is displayed in that case either.
   async function _confirmPreflight(slug, workerIds) {
-    let assessments;
-    try {
-      // Every worker in THIS deploy is passed along, so each assessment can see
-      // the others. Asking per worker in isolation meant two machines behind one
-      // connection warned about nothing — neither had the service yet, so
-      // neither counted against the other (CashPilot-3tr).
-      const planned = workerIds.join(',');
-      // The copies asked of each worker: without it, a worker that already runs
-      // the service is replaced, which is no second device.
-      assessments = await Promise.all(
-        workerIds.map(id => {
-          const n = _instancesFor(slug, id);
-          const copies = n === undefined ? '' : `&instances=${encodeURIComponent(n)}`;
-          return api(
-            `/api/services/${slug}/preflight?worker_id=${encodeURIComponent(id)}&planned=${encodeURIComponent(planned)}${copies}`
-          );
-        })
-      );
-    } catch (err) {
-      console.warn('Preflight unavailable, proceeding:', err);
-      return true;
-    }
+    // Each assessment sees the whole deployment, including workers that
+    // share an exit and would not count against each other if checked alone.
+    const planned = workerIds.join(',');
+    const assessments = await Promise.allSettled(
+      workerIds.map(async id => {
+        // Without the copy count, preflight treats an existing copy as a replacement.
+        const n = _instancesFor(slug, id);
+        const copies = n === undefined ? '' : `&instances=${encodeURIComponent(n)}`;
+        // Advice is optional, so an unresponsive request must have a deadline.
+        return api(
+          `/api/services/${slug}/preflight?worker_id=${encodeURIComponent(id)}&planned=${encodeURIComponent(planned)}${copies}`,
+          {signal: AbortSignal.timeout(5000)},
+        );
+      })
+    );
 
     // Show the hosting terms when the selected box reports a hosting exit.
     // Keep routine advice out of the confirmation.
     const serious = [];
-    assessments.forEach((a, i) => {
+    assessments.forEach((result, i) => {
+      if (result.status === 'rejected') {
+        console.warn('Preflight unavailable for worker:', workerIds[i], result.reason);
+        return;
+      }
+      const a = result.value;
       (a && a.findings ? a.findings : [])
         .filter(f => f.verdict === 'will_earn_nothing' || f.kind === 'hosting_note' || a.blocking)
         .forEach(f => serious.push({worker: workerIds[i], message: f.message}));
@@ -8758,9 +8770,12 @@ const CP = (() => {
     });
   }
 
+  let themeSave = Promise.resolve();
+
   function chooseTheme(theme) {
     applyTheme(theme);
-    api('/api/preferences', { method: 'POST', body: { theme } })
+    // Persist in selection order, even if an earlier request is slow.
+    themeSave = themeSave.then(() => api('/api/preferences', { method: 'POST', body: { theme } }))
       .catch(err => toast(t('app.theme.not_saved', { error: err.message }), 'error'));
   }
 

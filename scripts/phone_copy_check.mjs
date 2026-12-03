@@ -82,6 +82,10 @@ const cell = name => (grid.innerHTML.split('<tr').find(r => r.includes(`>${name}
 check('placement: a stopped app reads as not running on the phone', /app not running on the phone/.test(cell('Grass')));
 check('placement: an unknown app is neither red nor amber', /cell-unknown/.test(cell('Wipter')) && !/cell-fail|cell-warn/.test(cell('Wipter')));
 check('placement: no phone cell says stopped or unknown bare', !/: stopped"|: unknown"/.test(grid.innerHTML));
+const names = ['Example Phone Model (a17c) & spare', 'Example Phone Model (b20d)'];
+run.renderPlacement(services, names.map((name, i) => ({id: 5 + i, name, status: 'online'})));
+check('placement: long names with a shared prefix are visible in full',
+  names.every(name => grid.innerHTML.includes(`class="pg-box-name">${escapeHtml(name)}</span>`)));
 
 // An offline phone's apps may still run; it has no containers.
 await run.renderAttention([], [{id: 5, name: 'OPPO', status: 'offline', system_info: {os: 'Android'}}]);

@@ -4499,6 +4499,10 @@
     "text": "Fonte: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.risk.unavailable": {
+    "text": "Não foi possível verificar os riscos da implantação",
+    "source": "dae49b003177"
+  },
   "app.route.ack.account_risk": {
     "text": "Sua conta em {name} pode ser suspensa: os termos do serviço restringem ou proíbem proxy ou VPN. Os termos: {source}",
     "source": "db8a3c7695cf"

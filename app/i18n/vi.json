@@ -4499,6 +4499,10 @@
     "text": "Nguồn: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.risk.unavailable": {
+    "text": "Không thể kiểm tra rủi ro khi triển khai",
+    "source": "dae49b003177"
+  },
   "app.route.ack.account_risk": {
     "text": "Tài khoản {name} của bạn có thể bị đình chỉ: điều khoản của dịch vụ này hạn chế hoặc cấm dùng proxy hoặc VPN. Điều khoản: {source}",
     "source": "db8a3c7695cf"
