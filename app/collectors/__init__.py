@@ -271,7 +271,7 @@ def make_collectors(
             collectors.append(instance)
             logger.debug("Created collector for %s", slug)
         except Exception as exc:
-            logger.error("Failed to create collector for %s: %s", slug, exc)
+            logger.warning("Failed to create collector for %s: %s", slug, type(exc).__name__)
 
     # Evict collectors for slugs no longer deployed
     for slug in list(_cached_collectors.keys()):
@@ -308,10 +308,11 @@ def fully_configured_slugs(config: dict[str, str]) -> set[str]:
     return configured
 
 
-def build_one(slug: str, config: dict[str, str]) -> tuple[Any | None, list[str]]:
+def build_one(slug: str, config: dict[str, str]) -> tuple[Any | None, list[str] | None]:
     """Build a single, UNCACHED collector for an on-demand credential test.
 
-    Returns ``(collector, missing_config_keys)``. Uncached on purpose: the test
+    Returns ``(collector, missing_config_keys)``, or ``(None, None)`` when
+    construction failed. Uncached on purpose: the test
     button exists to check credentials the user just changed, and handing back a
     cached instance built from the previous values would validate the wrong
     thing and report success for a credential that no longer exists.
@@ -323,23 +324,14 @@ def build_one(slug: str, config: dict[str, str]) -> tuple[Any | None, list[str]]
     if cls is None:
         return None, []
 
-    kwargs: dict[str, str] = {}
-    missing: list[str] = []
-    for arg in _COLLECTOR_ARGS.get(slug, []):
-        optional = arg.startswith("?")
-        name = arg.lstrip("?")
-        value = config.get(f"{slug}_{name}", "")
-        if value:
-            kwargs[name] = value
-        elif not optional:
-            missing.append(f"{slug}_{name}")
+    kwargs, missing = _collector_kwargs(slug, config)
     if missing:
         return None, missing
     try:
         return cls(**kwargs), []
     except Exception as exc:
-        logger.error("Could not construct collector for %s: %s", slug, exc)
-        return None, []
+        logger.warning("Could not construct collector for %s: %s", slug, type(exc).__name__)
+        return None, None
 
 
 async def close_all_collectors() -> None:

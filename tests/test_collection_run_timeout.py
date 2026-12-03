@@ -8,7 +8,10 @@ with a routine INFO log.
 import asyncio
 import logging
 import os
+from contextlib import ExitStack
 from unittest.mock import AsyncMock, patch
+
+import aiosqlite
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
 
@@ -183,6 +186,113 @@ class TestCollectionRunTimeout:
         assert not main._collection_lock.locked()
         assert metrics._metrics["collection_timeouts_total"]._value.get() == 1
         assert any(a.get("platform") == "collection" for a in main._collector_alerts)
+
+
+class TestCollectionAfterRestart:
+    @pytest.mark.asyncio
+    async def test_a_locked_attempt_stamp_leaves_the_shared_connection_writable(
+        self, _isolated_collection_state, monkeypatch, tmp_path
+    ):
+        db_path = tmp_path / "cashpilot.db"
+        monkeypatch.setattr(main.database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(main.database, "DB_PATH", db_path)
+        await main.database.init_db()
+        shared = await main.database._get_db()
+        monkeypatch.setattr(main.database, "get_deployments", AsyncMock(side_effect=RuntimeError("collection failed")))
+
+        async with aiosqlite.connect(db_path) as writer:
+            await writer.execute("BEGIN IMMEDIATE")
+            await main._run_collection()
+            await writer.rollback()
+            try:
+                # Drain any operation from the timed-out stamp before checking locks.
+                async with shared.execute("SELECT 1") as cursor:
+                    await cursor.fetchone()
+                assert not shared.in_transaction
+            finally:
+                await shared.rollback()
+
+    @pytest.mark.asyncio
+    async def test_an_alert_read_error_still_falls_back_to_earnings(self, monkeypatch, _isolated_collection_state):
+        monkeypatch.setattr(main, "_collection_has_run", False)
+        monkeypatch.setattr(main.database, "list_alerts", AsyncMock(side_effect=RuntimeError("alerts unavailable")))
+        monkeypatch.setattr(main.database, "last_collection_attempt", AsyncMock(return_value=None))
+        monkeypatch.setattr(main.database, "get_earnings_summary", AsyncMock(return_value=[{"platform": "example"}]))
+
+        await main._warm_collector_alerts()
+
+        assert main._collection_has_run is True
+        assert any(a["platform"] == "alerts" and "restore" in a["error"] for a in main._collector_alerts)
+
+    @pytest.mark.asyncio
+    async def test_failed_attempt_is_restored_alongside_a_payout(self, monkeypatch, _isolated_collection_state):
+        monkeypatch.setattr(main, "_collection_has_run", False)
+        monkeypatch.setattr(
+            main.database,
+            "list_alerts",
+            AsyncMock(return_value=[{"kind": "payout", "subject": "grass", "message": "Pay"}]),
+        )
+        monkeypatch.setattr(main.database, "last_collection_attempt", AsyncMock(return_value=False))
+
+        await main._warm_collector_alerts()
+
+        assert main._collection_has_run is True
+        assert {a["platform"] for a in main._collector_alerts} >= {"grass", "collection"}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("failed", [False, True])
+    async def test_an_attempt_without_any_durable_alerts_or_earnings_is_restored(
+        self, failed, _isolated_collection_state, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(main.database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(main.database, "DB_PATH", tmp_path / "cashpilot.db")
+        monkeypatch.setattr(main, "_collection_has_run", False)
+        await main.database.init_db()
+        with ExitStack() as stack:
+            for context in _common_patches([]):
+                stack.enter_context(context)
+            main.database.get_deployments.return_value = []
+            if failed:
+                main.database.get_deployments.side_effect = RuntimeError("collection failed")
+            await main._run_collection()
+        assert main._collection_has_run is True
+        assert not await main.database.list_alerts()
+        assert not await main.database.get_earnings_summary()
+
+        main._collection_has_run = False
+        await main._warm_collector_alerts()
+
+        assert main._collection_has_run is True
+        assert any(alert["platform"] == "collection" for alert in main._collector_alerts) is failed
+
+    @pytest.mark.asyncio
+    async def test_a_cancelled_collection_restores_an_unsuccessful_attempt(
+        self, _isolated_collection_state, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(main.database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(main.database, "DB_PATH", tmp_path / "cashpilot.db")
+        await main.database.init_db()
+        with (
+            patch.object(main.database, "get_deployments", AsyncMock(side_effect=asyncio.CancelledError)),
+            pytest.raises(asyncio.CancelledError),
+        ):
+            await main._run_collection()
+        main._collection_has_run = False
+        await main._warm_collector_alerts()
+        assert main._collection_has_run is True
+        assert any(alert["platform"] == "collection" for alert in main._collector_alerts)
+
+    @pytest.mark.asyncio
+    async def test_a_settings_write_cannot_invent_a_collection_attempt(
+        self, _isolated_collection_state, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(main.database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(main.database, "DB_PATH", tmp_path / "cashpilot.db")
+        monkeypatch.setattr(main, "_collection_has_run", False)
+        await main.database.init_db()
+        await main.database.set_config("_last_collection_attempt", "2026-12-03 10:00:00")
+        await main._warm_collector_alerts()
+        assert main._collection_has_run is False
 
 
 class TestRepeatedLockSkips:

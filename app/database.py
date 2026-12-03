@@ -629,6 +629,12 @@ CREATE TABLE IF NOT EXISTS config (
     updated_at TEXT
 );
 
+-- Internal outcome, independent of owner-writable settings.
+CREATE TABLE IF NOT EXISTS collection_status (
+    id        INTEGER PRIMARY KEY CHECK (id = 1),
+    succeeded INTEGER NOT NULL CHECK (succeeded IN (0, 1))
+);
+
 -- spec_encrypted holds the FULL resolved container spec as it was actually
 -- deployed (image, env, volumes, ports, command, resources), Fernet-encrypted
 -- because env carries credentials. Without it a redeploy has to rebuild the
@@ -2431,6 +2437,25 @@ async def list_image_updates(limit: int = 200) -> list[dict[str, Any]]:
 
 TARIFF_PRICE_KEYS = ("power_price_per_kwh", "electricity_price_per_kwh")
 TARIFF_CONFIG_KEYS = (*TARIFF_PRICE_KEYS, "power_currency")
+
+
+async def record_collection_attempt(succeeded: bool) -> None:
+    """Persist the bell's last check without leaving a transaction on cancellation."""
+    async with aiosqlite.connect(str(DB_PATH), timeout=1, isolation_level=None) as db:
+        await db.execute(
+            "INSERT OR REPLACE INTO collection_status (id, succeeded) VALUES (1, ?)",
+            (succeeded,),
+        )
+
+
+async def last_collection_attempt() -> bool | None:
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT succeeded FROM collection_status WHERE id = 1")
+        row = await cursor.fetchone()
+        return bool(row["succeeded"]) if row is not None else None
+    finally:
+        await db.close()
 
 
 async def get_config(key: str | None = None) -> dict[str, str] | str | None:
