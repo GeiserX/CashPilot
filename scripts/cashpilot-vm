@@ -2733,12 +2733,17 @@ netfilter_modules() {
   if has dnf && ! is_unraid; then
     local had=1 rc=0
     is_desktop && ! rpm -q --quiet "kernel-modules-extra-$(uname -r)" 2>/dev/null && had=0
+    # Desktop mode's ledger names it before dnf runs, so a run killed during
+    # the install still leaves it for Undo, which lists it only when it is
+    # here. A dnf that added nothing takes it out again.
+    if [ "$had" = 0 ]; then
+      L_KMOD="kernel-modules-extra-$(uname -r)"
+      write_install_json || die "could not write $DESKTOP_DIR/install.json"
+    fi
     say "Installing the running kernel's netfilter modules (kernel-modules-extra-$(uname -r))..."
     dnf install -y -q "kernel-modules-extra-$(uname -r)" >/dev/null 2>&1 || rc=$?
-    # Desktop mode's ledger, saved before a failure here or below stops the
-    # install: remove lists it, with the command to take it out.
-    if [ "$had" = 0 ] && rpm -q --quiet "kernel-modules-extra-$(uname -r)" 2>/dev/null; then
-      L_KMOD="kernel-modules-extra-$(uname -r)"
+    if [ "$had" = 0 ] && ! rpm -q --quiet "kernel-modules-extra-$(uname -r)" 2>/dev/null; then
+      L_KMOD=""
       write_install_json || die "could not write $DESKTOP_DIR/install.json"
     fi
     [ "$rc" = 0 ] ||
@@ -3253,13 +3258,18 @@ EOF
   [[ "$api_key" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || die "that key has characters a fleet key does not have"
 
   say "Setting up..."
-  local absent=() p added=() user_existed=1
+  local absent=() p added=()
   # The ledger names only the packages this install added: PKGS is a bundle,
   # picked when any one tool is missing, so it can name some already here.
   if is_desktop; then
     mapfile -t absent < <(pkgs_absent)
-    # pkg_install dies on a failure, which can come after the package manager
-    # added some: the ledger takes what is here before install stops.
+    # The ledger names the change before it is made: a run killed during the
+    # package install still leaves the packages it may have added, and Undo
+    # lists only those that are here. pkg_install dies on a failure, which
+    # can come after the package manager added some: the ledger takes what
+    # is here before install stops.
+    L_PKGS="${absent[*]}"
+    write_install_json || die "could not write $DESKTOP_DIR/install.json"
     local rc=0
     (pkg_install) 6>&- || rc=$?
     for p in "${absent[@]}"; do if pkg_present "$p"; then added+=("$p"); fi; done
@@ -3275,10 +3285,13 @@ EOF
     pkg_install
   fi
   netfilter_modules 6>&-
-  if is_desktop && ! id "$SVC_USER" >/dev/null 2>&1; then user_existed=0; fi
+  # The same for the user: Undo deletes it only when it is there.
+  if is_desktop && ! id "$SVC_USER" >/dev/null 2>&1; then
+    L_USER_CREATED=true
+    write_install_json || die "could not write $DESKTOP_DIR/install.json"
+  fi
   ensure_user
   if is_desktop; then
-    [ "$user_existed" = 1 ] || L_USER_CREATED=true
     install_step image
   fi
   mkdir -p "$STATE" "$CONF_DIR" "$STATE/ssh" "$RUN_DIR"
@@ -3979,8 +3992,11 @@ desktop_kept() {
     printf '{"what": %s, "undo": %s}\n' "$(json_str "IPv4 forwarding, which the install turned on")" \
       "$(json_str "sudo sysctl -w net.ipv4.ip_forward=0")"
   fi
-  pkgs=$(printf '%s' "$L_PKGS" | tr -s ' ')
-  pkgs=${pkgs# }; pkgs=${pkgs% }
+  # The ledger names each package before it is added: only those still
+  # here are listed.
+  local p here=() PKG_MANAGER=$L_PKG_MANAGER
+  for p in $L_PKGS; do if pkg_present "$p"; then here+=("$p"); fi; done
+  pkgs="${here[*]}"
   if [ -n "$pkgs" ]; then
     case "$L_PKG_MANAGER" in
       apt) undo="sudo apt-get remove $pkgs" ;;
@@ -3989,7 +4005,7 @@ desktop_kept() {
     esac
     printf '{"what": %s, "undo": %s}\n' "$(json_str "packages the install added: $pkgs")" "$(json_str "$undo")"
   fi
-  if [ -n "$L_KMOD" ]; then
+  if [ -n "$L_KMOD" ] && rpm -q --quiet "$L_KMOD" 2>/dev/null; then
     printf '{"what": %s, "undo": %s}\n' "$(json_str "$L_KMOD, which the install added for the fence's netfilter modules")" \
       "$(json_str "sudo dnf remove $L_KMOD")"
   fi

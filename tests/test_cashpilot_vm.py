@@ -2214,6 +2214,66 @@ cp "$DESKTOP_DIR/install.json" "$3/install.json"
         assert ledger["kernel_modules_extra"] == "kernel-modules-extra-x86_64"
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+@pytest.mark.parametrize("crash", ["pkg_install", "ensure_user", "dnf"])
+def test_a_desktop_install_killed_right_after_a_change_has_it_in_the_ledger(tmp_path, crash):
+    # The install is killed (SIGKILL, a closed terminal) right after the
+    # package manager added a package, useradd made the user or dnf added
+    # kernel-modules-extra, before any later write. Undo reads only the
+    # ledger, so each must be in it before the change is made.
+    owner = str(os.getuid() or 65534)
+    body = (
+        'eval "orig_$(declare -f netfilter_modules)"\n'
+        + _INSTALL_STUBS
+        + r"""
+CRASH=$4
+die_now() { kill -9 "$(cat "$T/pid")"; sleep 5; }
+case "$CRASH" in
+  pkg_install) pkg_install() { echo " curl qemu-utils " >"$T/have"; die_now; } ;;
+  ensure_user) ensure_user() { touch "$T/user"; die_now; } ;;
+  dnf)
+    netfilter_modules() { orig_netfilter_modules; }
+    modprobe() { return 1; }; rpm() { [ -e "$T/kmod" ]; }; dnf() { touch "$T/kmod"; die_now; } ;;
+esac
+( echo "$BASHPID" >"$T/pid"; cmd_install --desktop --owner "$OWNER" --ref 0123456789abcdef0123456789abcdef01234567 --yes >/dev/null 2>&1 ) && echo INSTALLED
+cp "$DESKTOP_DIR/install.json" "$3/install.json"
+"""
+    )
+    out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), crash, detached=True)).splitlines()
+    assert out == []
+    ledger = json.loads((tmp_path / "install.json").read_text())["ledger"]
+    if crash == "pkg_install":
+        assert ledger["pkgs"] == ["qemu-utils"], ledger
+    elif crash == "ensure_user":
+        assert ledger["user_created"] is True, ledger
+    else:
+        assert ledger["kernel_modules_extra"] == "kernel-modules-extra-x86_64", ledger
+
+
+@pytest.mark.parametrize("gone", ["none", "mtools", "kmod"])
+def test_undo_lists_only_the_packages_of_the_ledger_that_are_still_here(gone):
+    # The ledger names a change before it is made, so an install killed
+    # before the package manager ran names packages it never added. Undo's
+    # list of what it keeps, with its commands, names only what is here.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace(
+            "write_install_json",
+            "L_USER_CREATED=false L_IP_FORWARD_WAS=1 L_PKG_MANAGER=apt "
+            'L_PKGS="qemu-utils mtools" L_KMOD=kernel-modules-extra-x86_64; write_install_json',
+        )
+        + r"""
+pkg_present() { [ "$1" != "$GONE" ]; }; rpm() { [ "$GONE" != kmod ]; }
+""".replace("$GONE", gone)
+    )
+    kept = sorted(k["undo"] for k in r["json"]["kept"])
+    want = {
+        "none": ["sudo apt-get remove qemu-utils mtools", "sudo dnf remove kernel-modules-extra-x86_64"],
+        "mtools": ["sudo apt-get remove qemu-utils", "sudo dnf remove kernel-modules-extra-x86_64"],
+        "kmod": ["sudo apt-get remove qemu-utils mtools"],
+    }[gone]
+    assert kept == want, r["json"]
+
+
 @pytest.mark.parametrize(
     ("status", "present"),
     [
@@ -2405,6 +2465,8 @@ firewall-cmd() {
 }
 id() { if [ "${1:-}" = cashpilot-vm ]; then [ -e "$T/user" ]; else command id "$@"; fi; }
 userdel() { call "userdel $*"; rm -f "$T/user"; }
+# The ledger's packages are all still here.
+pkg_present() { :; }; rpm() { :; }
 # A unit that cannot be deleted stays while $T/stuck exists.
 svc_remove() { local u; for u in "$T"/units/*; do [ -e "$T/stuck" ] || rm -f "$u"; done; }
 eval "$(declare -f leftovers | sed "s|/etc/systemd/system|$T/units|")"
