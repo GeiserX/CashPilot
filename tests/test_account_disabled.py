@@ -251,6 +251,7 @@ class _Alerts:
         self.pushed: list[str] = []
         self.cleared: list[tuple[str, str]] = []
         self.config: dict[str, str] = {}
+        self.refusals: dict[tuple[str, str], str | None] = {}
 
     async def get_config(self, key=None):
         return self.config.get(key) if key else dict(self.config)
@@ -258,8 +259,9 @@ class _Alerts:
     async def set_config(self, key, value):
         self.config[key] = value
 
-    async def record(self, kind, subject, message, *, category=None, **_):
+    async def record(self, kind, subject, message, *, category=None, refused_at=None, **_):
         self.categories[kind, subject] = category
+        self.refusals[kind, subject] = refused_at.isoformat() if category == "log" and refused_at else None
         if (kind, subject) in self.rows:
             return None
         self.rows[(kind, subject)] = message
@@ -267,6 +269,7 @@ class _Alerts:
 
     async def clear(self, kind=None, subject=None):
         self.rows.pop((kind, subject), None)
+        self.refusals.pop((kind, subject), None)
         self.cleared.append((kind, subject))
 
     def run(self, statuses, *, health_check=False, clear=None):
@@ -304,11 +307,18 @@ class _Alerts:
     def restore(self):
         self.restart_ui()
         rows = [
-            {"kind": kind, "subject": slug, "message": message, "category": self.categories[kind, slug]}
+            {
+                "kind": kind,
+                "subject": slug,
+                "message": message,
+                "category": self.categories[kind, slug],
+                "refused_at": self.refusals[kind, slug],
+            }
             for (kind, slug), message in self.rows.items()
         ]
         with (
             patch.object(main.database, "list_alerts", AsyncMock(return_value=rows)),
+            patch.object(main.database, "get_config", self.get_config),
             patch.object(main, "_proxy_cap_alerts", AsyncMock(return_value=[])),
         ):
             asyncio.run(main._warm_collector_alerts())
@@ -325,6 +335,7 @@ class _Alerts:
         main._account_disabled_clear_failed.clear()
         main._collector_says_disabled.clear()
         main._disabled_by_logs.clear()
+        main._account_disabled_renewing.clear()
         main._restored_account_disabled.clear()
         main._collected_ok_last_run = set()
 
@@ -336,6 +347,7 @@ def _clean_state(monkeypatch):
     monkeypatch.setattr(main, "_account_disabled_clear_failed", set())
     monkeypatch.setattr(main, "_collector_says_disabled", set())
     monkeypatch.setattr(main, "_disabled_by_logs", {})
+    monkeypatch.setattr(main, "_account_disabled_renewing", set())
     monkeypatch.setattr(main, "_restored_account_disabled", set())
     monkeypatch.setattr(main, "_collected_ok_last_run", set())
     monkeypatch.setattr(main, "_container_first_seen_down", {})
@@ -539,9 +551,61 @@ class TestTheWayOut:
         alerts.run(_UP)
         assert ("account_disabled", "iproyal") not in alerts.rows
 
+    @pytest.mark.parametrize("other_copies", [[], [_status("bravo", 2, status="exited")]])
+    def test_a_missed_heartbeat_keeps_a_renewing_refusal_after_a_balance_read(self, other_copies):
+        """A box that misses heartbeats mid-loop is not a recovery; its return must not push again."""
+
+        def looping(at):
+            return [_status("alpha", 1, fatal_at=at.strftime("%Y-%m-%dT%H:%M:%S.%fZ"))]
+
+        now = datetime.now(UTC)
+        alerts = _Alerts()
+        alerts.run(looping(now - timedelta(seconds=10)))
+        alerts.balance_read(now)
+        main._collected_ok_last_run = {"iproyal"}
+        alerts.run(looping(now - timedelta(seconds=5)))
+        assert "iproyal" in main._account_disabled
+        alerts.run(other_copies)
+        assert ("account_disabled", "iproyal") not in alerts.cleared
+        alerts.run(looping(now + timedelta(seconds=5)))
+        assert alerts.pushed == ["account_disabled"]
+        # The box comes back up for good: that is the recovery.
+        alerts.run([_status("alpha", 1, status="running", fatal=None)])
+        assert "iproyal" not in main._account_disabled
+
+    def test_a_restart_keeps_the_latest_known_refusal_time(self):
+        alerts = _Alerts()
+        alerts.balance_read(datetime(2026, 11, 2, 9, 0, tzinfo=UTC))
+        main._collected_ok_last_run = {"iproyal"}
+        alerts.run([_status("alpha", 1, status="exited", fatal_at="2026-11-02T10:00:00Z")])
+        assert ("account_disabled", "iproyal") in alerts.rows
+        alerts.restore()
+        alerts.run([_status("bravo", 2, status="exited", fatal_at="2026-11-02T08:00:00Z")])
+        assert ("account_disabled", "iproyal") in alerts.rows
+        assert alerts.pushed == ["account_disabled"]
+        alerts.run(_UP)
+        assert ("account_disabled", "iproyal") not in alerts.rows
+        # Recovery forgets the time, so a later untimed episode cannot inherit it.
+        alerts.run([_status("alpha", 1, status="exited", fatal_at=None)])
+        assert alerts.refusals["account_disabled", "iproyal"] is None
+
+    def test_a_failed_refusal_time_write_is_retried_for_the_same_refusal(self):
+        alerts = _Alerts()
+        alerts.balance_read(datetime(2026, 11, 2, 9, 0, tzinfo=UTC))
+        alerts.run([_status("bravo", 2, status="exited", fatal_at=None)])
+        known_refusal = [_status("alpha", 1, status="exited", fatal_at="2026-11-02T10:00:00Z")]
+        record = alerts.record
+        alerts.record = AsyncMock(side_effect=RuntimeError("database locked"))
+        alerts.run(known_refusal)
+        alerts.record = record
+        alerts.run(known_refusal)
+        alerts.restore()
+        alerts.run([_status("bravo", 2, status="exited", fatal_at="2026-11-02T08:00:00Z")])
+        assert ("account_disabled", "iproyal") in alerts.rows
+
     def test_a_restored_untimed_refusal_does_not_override_a_known_old_refusal(self):
         alerts = _Alerts()
-        alerts.run(THREE_BOXES)
+        alerts.run([_status("alpha", 1, status="exited", fatal_at=None)])
         alerts.balance_read(datetime(2026, 11, 2, 9, 0, tzinfo=UTC))
         alerts.restore()
         alerts.run([_status("alpha", 1, status="exited", fatal_at="2026-11-02T08:00:00Z")])

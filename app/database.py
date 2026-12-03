@@ -788,6 +788,7 @@ CREATE TABLE IF NOT EXISTS alerts (
     -- "will self-heal" (CashPilot-5bdm).
     category   TEXT,
     push_pending INTEGER NOT NULL DEFAULT 0,
+    refused_at TEXT,
     created_at TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -1707,6 +1708,9 @@ async def init_db() -> None:
         if "push_pending" not in alerts_cols:
             applied.append("alerts.push_pending")
             await db.execute("ALTER TABLE alerts ADD COLUMN push_pending INTEGER NOT NULL DEFAULT 0")
+        if "refused_at" not in alerts_cols:
+            applied.append("alerts.refused_at")
+            await db.execute("ALTER TABLE alerts ADD COLUMN refused_at TEXT")
 
         cursor = await db.execute("PRAGMA table_info(deployments)")
         deployment_cols = {row["name"] for row in await cursor.fetchall()}
@@ -4822,6 +4826,7 @@ async def record_alert(
     message: str,
     *,
     category: str | None = None,
+    refused_at: datetime | None = None,
     cooldown_hours: int = ALERT_COOLDOWN_HOURS,
 ) -> int | None:
     """Persist an alert and return its id when the caller should notify.
@@ -4831,7 +4836,9 @@ async def record_alert(
     fresh failure can insert a newer row while the push was in flight —
     clearing by (kind, subject) would take the newer row's dedupe with it.
     Deduped calls return None. Account-disabled evidence survives failed
-    delivery and returns the same id for retry until acknowledged.
+    delivery and returns the same id for retry until acknowledged. The last
+    known log refusal time belongs to the alert row so clearing the alert
+    also clears its evidence.
 
     Suppression is by TIME WINDOW per kind+subject, not by message equality. Message
     equality alone is not enough: several collectors alternate between two error
@@ -4851,6 +4858,7 @@ async def record_alert(
     allowed_categories = ("collector", "log") if kind == "account_disabled" else ("auth", "transient", "shape")
     if category is not None and category not in allowed_categories:
         category = None
+    log_refusal = refused_at.isoformat() if kind == "account_disabled" and category == "log" and refused_at else None
     db = await _get_db()
     try:
         cursor = await db.execute(
@@ -4868,24 +4876,24 @@ async def record_alert(
             # that will never actually heal.
             await db.execute(
                 """
-                UPDATE alerts SET category = ?, message = ?,
+                UPDATE alerts SET category = ?, message = ?, refused_at = ?,
                     created_at = CASE
                         WHEN kind = 'account_disabled' AND category IS NOT ? AND ? = 'collector'
                         THEN strftime('%Y-%m-%d %H:%M:%f', 'now')
                         ELSE created_at END
                 WHERE id = ?
                 """,
-                (category, message, category, category, row["id"]),
+                (category, message, log_refusal, category, category, row["id"]),
             )
             await db.commit()
             return row["id"] if row["push_pending"] else None
         cursor = await db.execute(
             """
-            INSERT INTO alerts (kind, subject, message, category, push_pending, created_at)
-            VALUES (?, ?, ?, ?, ?, CASE WHEN ? = 'account_disabled'
+            INSERT INTO alerts (kind, subject, message, category, push_pending, refused_at, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? = 'account_disabled'
                 THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END)
             """,
-            (kind, subject, message, category, int(kind == "account_disabled"), kind),
+            (kind, subject, message, category, int(kind == "account_disabled"), log_refusal, kind),
         )
         await db.commit()
         return cursor.lastrowid
@@ -4932,7 +4940,7 @@ async def list_alerts(limit: int = 50) -> list[dict[str, Any]]:
     db = await _get_db()
     try:
         cursor = await db.execute(
-            "SELECT kind, subject, message, category, created_at FROM alerts ORDER BY id DESC LIMIT ?",
+            "SELECT kind, subject, message, category, refused_at, created_at FROM alerts ORDER BY id DESC LIMIT ?",
             (limit,),
         )
         return [dict(row) for row in await cursor.fetchall()]
