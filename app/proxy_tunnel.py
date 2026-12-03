@@ -155,6 +155,13 @@ _held_lock = threading.Lock()
 #: clears its trip exit code; this record stays until the copy's own Start or
 #: deploy clears its hold (_set_held), so the cap never starts it (_start).
 TRIPPED_MARKER = os.path.join(os.getenv("CASHPILOT_DATA_DIR", "/data"), ".proxied_tripped")
+#: Trip holds the disk refused to record, the stop (HELD_MARKER) or the trip
+#: (TRIPPED_MARKER), in _hold_for_trip. Kept here until a beat writes both
+#: (_record_unrecorded_trips), and they count as both meanwhile (held(),
+#: tripped_copies()): the heartbeat stops them, and the cap never starts them.
+#: A clear of the hold drops them (_clear_trip_record). Memory only, as the
+#: disk just refused it: a worker restart before a beat writes it loses it.
+_trips_unrecorded: set[str] = set()
 # A Start keeps the watchdog reason in the held record until clearing both markers.
 # A cap move keeps it there while it verifies that the source did not trip.
 _WATCHDOG_CLEAR_SUFFIX = "@clearing-watchdog-hold"
@@ -440,8 +447,12 @@ def _flush_unchanged(path: str) -> None:
 
 def held() -> set[str]:
     """The earners recorded as stopped, including pending watchdog checks. Raises OSError when the marker exists
-    but cannot be read: an empty answer then would restart every stopped copy."""
-    return {name.removesuffix(_WATCHDOG_CLEAR_SUFFIX) for name in _read_names(HELD_MARKER)}
+    but cannot be read: an empty answer then would restart every stopped copy.
+
+    A trip hold the disk has not taken yet (_trips_unrecorded) counts too, read
+    first: a beat writes it to disk before it drops it from memory."""
+    unrecorded = set(_trips_unrecorded)
+    return {name.removesuffix(_WATCHDOG_CLEAR_SUFFIX) for name in _read_names(HELD_MARKER)} | unrecorded
 
 
 def _watchdog_clears() -> set[str]:
@@ -453,14 +464,15 @@ def _watchdog_clears() -> set[str]:
 
 
 def tripped_copies() -> set[str]:
-    """The earners a tunnel watchdog trip held (TRIPPED_MARKER). Raises OSError as held() does."""
+    """The earners a tunnel watchdog trip held (TRIPPED_MARKER, or _trips_unrecorded). Raises OSError as held() does."""
     with _held_lock:
-        return _read_names(TRIPPED_MARKER) | _watchdog_clears()
+        return _read_names(TRIPPED_MARKER) | _watchdog_clears() | _trips_unrecorded
 
 
 def _clear_trip_record(name: str, *, strict: bool = False) -> None:
     """Drop ``name`` from TRIPPED_MARKER once its hold is cleared: the copy's own Start,
     deploy or removal. One left behind only keeps the cap from starting it (fail closed)."""
+    _trips_unrecorded.discard(name)
     try:
         if name in (trips := _read_names(TRIPPED_MARKER)):
             _write_names(TRIPPED_MARKER, trips - {name})
@@ -472,7 +484,13 @@ def _clear_trip_record(name: str, *, strict: bool = False) -> None:
 
 def _hold_for_trip(name: str) -> None:
     """Hold ``name`` for a trip of its tunnel: stopped, and recorded as the watchdog's, both strict."""
-    _set_held(name, True, strict=True)
+    try:
+        _set_held(name, True, strict=True)
+    except ProxyTunnelError:
+        with _held_lock:
+            # Kept in memory: the beats write both records and stop it (_record_unrecorded_trips).
+            _trips_unrecorded.add(name)
+        raise
     with _held_lock:
         try:
             names = _read_names(TRIPPED_MARKER)
@@ -483,9 +501,38 @@ def _hold_for_trip(name: str) -> None:
             if pending in stops:
                 _write_names(HELD_MARKER, stops - {pending})
         except OSError as exc:
+            # Held, but maybe nothing on disk says by a trip: a beat writes it (_record_unrecorded_trips).
+            _trips_unrecorded.add(name)
             raise ProxyTunnelError(
                 t("err.proxy_tunnel.could_not_record_left", name=name, stopped="yes", exc=exc)
             ) from None
+
+
+def _trip_held(name: str) -> bool:
+    """Whether a trip holds ``name``: memory first, so a record the disk cannot
+    read hides no trip kept there. Raises OSError as tripped_copies() does."""
+    return name in _trips_unrecorded or name in tripped_copies()
+
+
+def _record_unrecorded_trips() -> None:
+    """Write the holds and trip records _hold_for_trip could not (_trips_unrecorded). A failure waits for the next beat."""
+    with _held_lock:
+        for name in sorted(_trips_unrecorded):
+            try:
+                stopped = _read_names(HELD_MARKER)
+                if name in stopped:
+                    _flush_unchanged(HELD_MARKER)
+                else:
+                    _write_names(HELD_MARKER, stopped | {name})
+                names = _read_names(TRIPPED_MARKER)
+                if name in names:
+                    _flush_unchanged(TRIPPED_MARKER)
+                else:
+                    _write_names(TRIPPED_MARKER, names | {name})
+            except OSError as exc:
+                logger.warning("Could not record the watchdog hold of %s: %s", name, exc)
+            else:
+                _trips_unrecorded.discard(name)
 
 
 def _created_key(name: str, previous: str, container_id: str) -> str:
@@ -746,6 +793,11 @@ def _set_held(name: str, on: bool, *, strict: bool = False, rewrite: bool = Fals
             if flush_trip is not None:
                 raise flush_trip
         except OSError as exc:
+            if not on and isinstance(exc, _NotFlushed):
+                # The stop is cleared on disk, only not flushed yet, and the
+                # Start goes on (_clear_held_for_start): a trip kept in memory
+                # goes with it, or a beat would write it back and stop the copy.
+                _trips_unrecorded.discard(name)
             if strict:
                 stopped = "yes" if on else "no"
                 if isinstance(exc, _NotFlushed):
@@ -6236,9 +6288,13 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
     # them again until their owner does. An isolated tunnel whose gate went
     # down otherwise is stopped, so the heartbeat starts both again together.
     trips: set[str] = set()
-    watchdog_held: set[str] = set()
+    pending = set(_trips_unrecorded)
+    _record_unrecorded_trips()
+    # Memory first: a trip record the disk cannot read hides none kept there,
+    # nor one this beat just wrote to disk and dropped from memory.
+    watchdog_held: set[str] = pending | _trips_unrecorded
     with contextlib.suppress(OSError):
-        watchdog_held = tripped_copies()
+        watchdog_held |= tripped_copies()
     for key, (earner, sidecar) in pairs.items():
         if sidecar is None or key in unproven:
             continue
@@ -6411,8 +6467,18 @@ def _hold_tripped(tunnel: Any, earner: Any | None, proxy_id: str) -> bool:
             name = str(earner.name)
             # Recorded as the watchdog's even when already held: the cap's or the
             # owner's stop may have written that hold, and only this one keeps the cap off.
-            was_held = name in held()
-            _hold_for_trip(name)
+            try:
+                was_held = name in held()
+            except OSError:
+                was_held = True  # only what the log says
+            try:
+                _hold_for_trip(name)
+            except ProxyTunnelError:
+                # Kept in memory (_trips_unrecorded): it still stops now.
+                earner.reload()
+                if earner.status in _LIVE:
+                    earner.stop(timeout=orchestrator._get_stop_timeout(_labels(earner).get(LABEL_SERVICE) or ""))
+                raise
             if not was_held:
                 logger.warning(
                     "%s was stopped: the watchdog of its tunnel %s tripped (its firewall changed, or traffic left "
@@ -6465,8 +6531,16 @@ def _stop_watchdog_held(client: Any, earners: list[Any], watchdog_held: set[str]
                 name = _watchdog_name(earner)
                 try:
                     earner.reload()
-                    if earner.status not in _LIVE or name not in tripped_copies() or name not in held():
+                    if earner.status not in _LIVE:
                         continue
+                    try:
+                        trip = _trip_held(name)
+                    except OSError:
+                        trip = True  # it was this beat: a clear needs the record read
+                    if not trip:
+                        continue
+                    if name not in _trips_unrecorded and name not in held():
+                        continue  # its owner's Start cleared the stop
                     logger.warning("%s runs though the watchdog of its tunnel held it; stopping it", earner.name)
                     earner.stop(timeout=orchestrator._get_stop_timeout(_labels(earner).get(LABEL_SERVICE) or ""))
                     # docker-py keeps the status it read until a reload: this beat reports it too.

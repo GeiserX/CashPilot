@@ -418,6 +418,8 @@ def _fake_deploy_raw(docker: FakeDocker):
 def docker(tmp_path):
     d = FakeDocker()
     real_wait = proxy_tunnel._wait_ready
+    # No trip record a test before left unwritten (a patch would pass Python's limit of nested blocks below).
+    proxy_tunnel._trips_unrecorded.clear()
     with (
         # A tunnel with no exit is given up on in a fraction of a second here.
         patch.object(proxy_tunnel, "_wait_ready", lambda c, timeout=0.3: real_wait(c, timeout)),
@@ -11577,6 +11579,194 @@ class TestCodeRabbitRoundFourteenFollowups:
         assert docker.named("cashpilot-m1-p3").status == "running"
         assert "cashpilot-m1-p3" not in proxy_tunnel.held()
         _heartbeat()
+        assert docker.named("cashpilot-m1-p3").status == "running"
+
+    @staticmethod
+    def _m1_held_with_its_trip_unrecorded(docker, marker=None):
+        """m1 and m3 sit in a staged tunnel; m2's Start finishes it. The staged
+        tunnel trips while m3 moves, after m1 moved. The disk refuses m1's trip
+        record once (``marker``: TRIPPED_MARKER, or HELD_MARKER for its hold,
+        written first) and Docker refuses m1's stop: m1 runs, with no trip
+        record on disk, in a tunnel that never tripped. Returns the switch that
+        lets Docker stop m1 again."""
+        marker = marker or proxy_tunnel.TRIPPED_MARKER
+        for slug in ("m1", "m2", "m3"):
+            _deploy(slug)
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        _made_by_an_older_worker(old)
+        staged = TestReplacementReadiness._staged_tunnel(docker, old, final, restart_policy={"Name": "unless-stopped"})
+        for slug in ("m1", "m3"):
+            _place_in_staged(docker.named(proxy_tunnel.earner_name(slug, 3)), staged)
+        real_clone, real_stop, write = proxy_tunnel._clone_into, FakeContainer.stop, proxy_tunnel._write_names
+        refuse = {"stop": True, "record": True}
+
+        def clone_into(client, member, tunnel, **kwargs):
+            moved = real_clone(client, member, tunnel, **kwargs)
+            if str(member.name).startswith("cashpilot-m3-p3"):
+                _tripped(staged)
+            return moved
+
+        def stop(self, *args, **kwargs):
+            if refuse["stop"] and self.name == "cashpilot-m1-p3" and proxy_tunnel._tunnel_id_of(self) != staged.id:
+                raise APIError("500 Server Error: stop timed out")
+            return real_stop(self, *args, **kwargs)
+
+        def refuse_once(path, names):
+            if refuse["record"] and path == marker and "cashpilot-m1-p3" in names:
+                refuse["record"] = False
+                raise OSError("disk refused the write")
+            return write(path, names)
+
+        with (
+            patch.object(proxy_tunnel, "_clone_into", clone_into),
+            patch.object(FakeContainer, "stop", stop),
+            patch.object(proxy_tunnel, "_write_names", refuse_once),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            proxy_tunnel.start("m2", 3, _socks(), None)
+        m1 = docker.named("cashpilot-m1-p3")
+        # Control: m1 runs, held, with no trip record, in a tunnel that runs untripped.
+        assert not refuse["record"], "the trip record was refused"
+        assert m1.status == "running"
+        on_disk = proxy_tunnel._read_names(proxy_tunnel.HELD_MARKER)
+        assert ("cashpilot-m1-p3" in on_disk) is (marker == proxy_tunnel.TRIPPED_MARKER)
+        assert "cashpilot-m1-p3" in proxy_tunnel.held()  # memory counts
+        assert "cashpilot-m1-p3" not in proxy_tunnel._read_names(proxy_tunnel.TRIPPED_MARKER)
+        tunnel = docker.by_id[proxy_tunnel._tunnel_id_of(m1)]
+        assert tunnel.id != staged.id and not proxy_tunnel.tripped(docker, tunnel)
+        return refuse
+
+    @pytest.mark.parametrize("marker", ["TRIPPED_MARKER", "HELD_MARKER"], ids=["trip-record", "hold"])
+    def test_a_trip_hold_whose_record_and_stop_both_failed_is_stopped_and_recorded_later(self, docker, marker):
+        # Nothing on disk says a trip holds m1 (nor, for "hold", that it is
+        # stopped at all). The next beats still stop it and write both records,
+        # so the cap never starts it.
+        refuse = self._m1_held_with_its_trip_unrecorded(docker, getattr(proxy_tunnel, marker))
+        refuse["stop"] = False  # Docker and the disk answer again
+        for _ in range(3):
+            rows = {row["slug"]: row for row in _heartbeat()}
+        assert docker.named("cashpilot-m1-p3").status != "running", "a watchdog-held copy never runs on"
+        assert "cashpilot-m1-p3" in proxy_tunnel._read_names(proxy_tunnel.TRIPPED_MARKER), "recorded on a later beat"
+        assert "cashpilot-m1-p3" in proxy_tunnel.held()
+        assert rows["m1"]["tripped"] and docker.named("cashpilot-m2-p3").status == "running"
+        with pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("m1", 3, _socks(), None, unless_tripped=True)
+        # Its owner's Start runs it, and no beat stops it again.
+        proxy_tunnel.start("m1", 3, _socks(), None)
+        _heartbeat()
+        assert docker.named("cashpilot-m1-p3").status == "running"
+        assert "cashpilot-m1-p3" not in proxy_tunnel.held() | proxy_tunnel.tripped_copies()
+
+    def test_a_trip_record_the_disk_cannot_read_hides_no_trip_kept_in_memory(self, docker):
+        refuse = self._m1_held_with_its_trip_unrecorded(docker)
+        refuse["stop"] = False
+        read = proxy_tunnel._read_names
+
+        def unreadable_trips(path):
+            if path == proxy_tunnel.TRIPPED_MARKER:
+                raise OSError("not text")
+            return read(path)
+
+        with patch.object(proxy_tunnel, "_read_names", unreadable_trips):
+            for _ in range(3):
+                rows = {row["slug"]: row for row in _heartbeat()}
+        assert docker.named("cashpilot-m1-p3").status != "running", "a watchdog-held copy never runs on"
+        assert rows["m1"]["tripped"]
+
+    def test_a_trip_hold_the_disk_never_takes_keeps_the_copy_stopped(self, docker):
+        """The disk refuses m1's hold on every write: memory is its only record, and every beat and the cap read it."""
+        refuse = self._m1_held_with_its_trip_unrecorded(docker, proxy_tunnel.HELD_MARKER)
+        refuse["stop"] = False
+        write = proxy_tunnel._write_names
+
+        def never_held(path, names):
+            if path == proxy_tunnel.HELD_MARKER and "cashpilot-m1-p3" in names:
+                raise OSError("disk refused the write")
+            return write(path, names)
+
+        with patch.object(proxy_tunnel, "_write_names", never_held):
+            for _ in range(3):
+                _heartbeat()
+                assert docker.named("cashpilot-m1-p3").status != "running"
+            with pytest.raises(proxy_tunnel.TunnelTripped):
+                proxy_tunnel.start("m1", 3, _socks(), None, unless_tripped=True)
+            proxy_tunnel.start("m2", 3, _socks(), None, unless_tripped=True)  # a sibling
+            _heartbeat()
+        assert docker.named("cashpilot-m1-p3").status != "running"
+
+    def test_an_owner_redeploy_clears_a_trip_hold_kept_in_memory(self, docker):
+        refuse = self._m1_held_with_its_trip_unrecorded(docker, proxy_tunnel.HELD_MARKER)
+        refuse["stop"] = False
+        _deploy("m1")
+        for _ in range(2):
+            _heartbeat()
+        assert docker.named("cashpilot-m1-p3").status == "running"
+        assert "cashpilot-m1-p3" not in proxy_tunnel.held() | proxy_tunnel.tripped_copies()
+
+    def test_a_trip_record_unreadable_right_after_a_beat_writes_it_still_stops_the_copy(self, docker):
+        refuse = self._m1_held_with_its_trip_unrecorded(docker)
+        refuse["stop"] = False
+        read, write, written = proxy_tunnel._read_names, proxy_tunnel._write_names, []
+
+        def written_then_unreadable(path, names):
+            result = write(path, names)
+            if path == proxy_tunnel.TRIPPED_MARKER and "cashpilot-m1-p3" in names:
+                written.append(path)
+            return result
+
+        def unreadable_once_written(path):
+            if path == proxy_tunnel.TRIPPED_MARKER and written:
+                raise OSError("not text")
+            return read(path)
+
+        with (
+            patch.object(proxy_tunnel, "_write_names", written_then_unreadable),
+            patch.object(proxy_tunnel, "_read_names", unreadable_once_written),
+        ):
+            _heartbeat()
+        assert written and docker.named("cashpilot-m1-p3").status != "running"
+
+    def test_a_new_trip_stops_its_copy_when_the_stop_record_cannot_be_read(self, docker):
+        _deploy("m1")
+        m1, tunnel = docker.named("cashpilot-m1-p3"), docker.named("cashpilot-tunnel-p3")
+        _tripped(tunnel)
+        read = proxy_tunnel._read_names
+
+        def held_unreadable(path):
+            if path == proxy_tunnel.HELD_MARKER:
+                raise OSError(13, "Permission denied")
+            return read(path)
+
+        with patch.object(proxy_tunnel, "_read_names", held_unreadable):
+            _heartbeat()
+        assert m1.status != "running"
+        assert "cashpilot-m1-p3" in proxy_tunnel.tripped_copies()
+        with pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("m1", 3, _socks(), None, unless_tripped=True)
+
+    def test_an_owner_start_whose_cleared_stop_is_not_flushed_drops_the_trip_too(self, docker):
+        # The owner's Start clears m1's stop; the file is replaced but its folder
+        # not flushed, and the Start goes on. Its trip hold, kept in memory, goes
+        # too: no later beat writes it, and the cap may start m1 after its stop.
+        refuse = self._m1_held_with_its_trip_unrecorded(docker)
+        refuse["stop"] = False
+        sync, failed = proxy_tunnel._sync_folder, []
+
+        def not_flushed_once(path):
+            if path == proxy_tunnel.HELD_MARKER and not failed:
+                failed.append(path)
+                raise proxy_tunnel._NotFlushed(errno.EIO, "folder not flushed")
+            return sync(path)
+
+        with patch.object(proxy_tunnel, "_sync_folder", not_flushed_once):
+            proxy_tunnel.start("m1", 3, _socks(), None)
+        assert failed and docker.named("cashpilot-m1-p3").status == "running"
+        _heartbeat()
+        assert docker.named("cashpilot-m1-p3").status == "running"
+        assert "cashpilot-m1-p3" not in proxy_tunnel.tripped_copies()
+        proxy_tunnel.stop("m1", 3)  # the cap's stop
+        proxy_tunnel.start("m1", 3, _socks(), None, unless_tripped=True)
         assert docker.named("cashpilot-m1-p3").status == "running"
 
     @pytest.mark.parametrize("refused", ["HELD_MARKER", "TRIPPED_MARKER"])
