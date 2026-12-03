@@ -460,11 +460,14 @@ class TestCredentialHintLinksCannotBeUsedForTabnabbing:
         """If a hint ever uses target without the sanitiser seeing it, this fails."""
         import re
 
+        anchors_checked = 0
         for path in SERVICES.rglob("*.yml"):
             if any(part.startswith("_") for part in path.relative_to(SERVICES).parts):
                 continue
-            text = path.read_text(encoding="utf-8")
-            for hint in re.findall(r"credential_hint: \"(.*)\"", text):
-                for anchor in re.findall(r"<a [^>]*>", hint):
-                    if "target=" in anchor:
-                        assert "href=" in anchor, f"{path.name}: target without href in {anchor}"
+            service = yaml.safe_load(path.read_text(encoding="utf-8"))
+            hint = (service.get("collector") or {}).get("credential_hint") or ""
+            for anchor in re.findall(r"<a\s[^>]*>", hint):
+                anchors_checked += 1
+                if "target=" in anchor:
+                    assert "href=" in anchor, f"{path.name}: target without href in {anchor}"
+        assert anchors_checked > 0, "no credential hint anchors were checked"

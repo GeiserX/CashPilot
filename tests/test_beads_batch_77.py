@@ -22,6 +22,8 @@ committed, so a guard that blocked on those would be turned off within a day.
 
 from __future__ import annotations
 
+import subprocess
+
 import pytest
 
 from tests import conftest as ct
@@ -35,14 +37,12 @@ def fake_git(monkeypatch):
     logic under test — which is where the bugs live — instead of testing git.
     """
 
-    def install(status: str, with_history: set[str]):
+    def install(untracked: list[str], with_history: set[str]):
         def _fake(*args: str):
-            if args[0] == "status":
-                return status
-            if args[0] == "rev-list":
-                path = args[-1]
-                return "9490fc3\n" if path in with_history else ""
-            return ""
+            if args == ("ls-files", "--others", "--exclude-standard", "-z"):
+                return "\0".join([*untracked, ""])
+            assert args[:2] == ("--literal-pathspecs", "rev-list")
+            return "9490fc3\n" if args[-1] in with_history else ""
 
         monkeypatch.setattr(ct, "_git", _fake)
 
@@ -51,43 +51,55 @@ def fake_git(monkeypatch):
 
 class TestWhatCountsAsAStray:
     def test_an_untracked_file_with_history_is_a_stray(self, fake_git):
-        fake_git("?? app/federation.py\n", {"app/federation.py"})
+        fake_git(["app/federation.py"], {"app/federation.py"})
         assert ct.find_stray_files() == ["app/federation.py"]
 
     def test_an_untracked_file_with_NO_history_is_ordinary_new_work(self, fake_git):
         """The case that decides whether anyone leaves this guard enabled: a new
         test file is untracked until it is committed."""
-        fake_git("?? tests/test_brand_new.py\n", set())
-        assert ct.find_stray_files() == []
-
-    def test_a_modified_tracked_file_is_not_a_stray(self, fake_git):
-        """Only '??' lines. A modified file is your own work in progress."""
-        fake_git(" M app/main.py\n", {"app/main.py"})
-        assert ct.find_stray_files() == []
-
-    def test_a_staged_file_is_not_a_stray(self, fake_git):
-        fake_git("A  app/new_thing.py\n", {"app/new_thing.py"})
+        fake_git(["tests/test_brand_new.py"], set())
         assert ct.find_stray_files() == []
 
     @pytest.mark.parametrize("path", ["NOTES.md", "docs/scratch.md", ".env.local"])
     def test_files_outside_the_result_bearing_dirs_are_ignored(self, fake_git, path):
         """A stray note cannot change what the suite measures."""
-        fake_git(f"?? {path}\n", {path})
+        fake_git([path], {path})
         assert ct.find_stray_files() == []
 
     @pytest.mark.parametrize("path", ["app/x.py", "tests/x.py", "scripts/x.mjs", "services/bandwidth/x.yml"])
     def test_every_result_bearing_directory_is_covered(self, fake_git, path):
-        fake_git(f"?? {path}\n", {path})
+        fake_git([path], {path})
         assert ct.find_stray_files() == [path]
 
-    def test_a_quoted_path_is_unquoted(self, fake_git):
-        """git quotes paths containing spaces; an un-stripped quote would never
-        match the history lookup and the stray would slip through."""
-        fake_git('?? "app/with space.py"\n', {"app/with space.py"})
-        assert ct.find_stray_files() == ["app/with space.py"]
+    def test_git_paths_are_checked_literally(self, monkeypatch, tmp_path):
+        def git(*args):
+            subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+
+        git("init")
+        git("config", "user.name", "Test User")
+        git("config", "user.email", "test@example.test")
+        git("config", "commit.gpgsign", "false")
+        git("commit", "--allow-empty", "-m", "Start")
+        paths = ["app/with space.py", "app/ü.py", 'app/with\t"tab".py', "app/[literal].py"]
+        (tmp_path / "app").mkdir()
+        for path in paths:
+            (tmp_path / path).touch()
+        (tmp_path / "app/a.py").touch()
+        git("add", "app")
+        git("commit", "-m", "Record files on the other branch")
+        git("branch", "other")
+        git("checkout", "--detach", "HEAD^")
+        (tmp_path / "app").mkdir(exist_ok=True)
+        for path in paths:
+            (tmp_path / path).touch()
+        # This new file would match committed app/a.py as a glob.
+        (tmp_path / "app/[ab].py").touch()
+        monkeypatch.setattr(ct, "PROJECT_ROOT", tmp_path)
+
+        assert set(ct.find_stray_files()) == set(paths)
 
     def test_several_strays_are_all_reported(self, fake_git):
-        fake_git("?? app/a.py\n?? tests/b.py\n?? NOTES.md\n", {"app/a.py", "tests/b.py", "NOTES.md"})
+        fake_git(["app/a.py", "tests/b.py", "NOTES.md"], {"app/a.py", "tests/b.py", "NOTES.md"})
         assert ct.find_stray_files() == ["app/a.py", "tests/b.py"]
 
 
@@ -101,9 +113,20 @@ class TestTheGuardNeverBlocksTheSuiteByAccident:
     def test_a_clean_tree_yields_nothing(self, fake_git):
         """CONTROL. If find_stray_files() always returned [], every assertion in
         the class above would pass for the wrong reason."""
-        fake_git("", set())
+        fake_git([], set())
         assert ct.find_stray_files() == []
 
     def test_control_the_detector_can_actually_return_something(self, fake_git):
-        fake_git("?? app/federation.py\n", {"app/federation.py"})
+        fake_git(["app/federation.py"], {"app/federation.py"})
         assert ct.find_stray_files(), "the detector never fires; the clean-tree test proves nothing"
+
+
+@pytest.mark.parametrize("override", ["0", "false", "1"])
+def test_only_the_documented_override_allows_a_stray(monkeypatch, override):
+    monkeypatch.setenv("CASHPILOT_ALLOW_STRAY_FILES", override)
+    monkeypatch.setattr(ct, "find_stray_files", lambda: ["app/stray.py"])
+    if override == "1":
+        ct.pytest_sessionstart(None)
+    else:
+        with pytest.raises(pytest.UsageError, match="app/stray.py"):
+            ct.pytest_sessionstart(None)

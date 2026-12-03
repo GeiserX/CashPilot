@@ -28,6 +28,7 @@ from __future__ import annotations
 import ast
 import os
 import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -47,6 +48,33 @@ def worker_copied_modules() -> list[str]:
     """The app modules Dockerfile.worker actually COPYs, as the workflow reads them."""
     text = DOCKERFILE_WORKER.read_text(encoding="utf-8")
     return sorted(set(re.findall(r"^COPY[^#\n]*?app/([a-z_]+\.py)", text, re.M)))
+
+
+def _copied_app_import_roots(dockerfile: str) -> set[str]:
+    roots = set()
+    for line in dockerfile.splitlines():
+        if not line.startswith("COPY "):
+            continue
+        # Only source operands can supply importable code. A package can be
+        # copied as a directory or by explicitly copying its __init__.py.
+        for source in shlex.split(line, comments=True)[1:-1]:
+            match = re.fullmatch(r"(?:\./)?app/([a-z_][a-z_0-9]*)(?:\.py|/(?:__init__\.py)?)", source)
+            if match:
+                roots.add(match[1])
+    return roots
+
+
+@pytest.mark.parametrize(
+    ("instruction", "expected"),
+    [
+        ("COPY app/i18n/__init__.py app/i18n/*.json ./app/i18n/", {"i18n"}),
+        ("COPY app/i18n/ ./app/i18n/", {"i18n"}),
+        ("COPY app/i18n/*.json ./app/i18n/", set()),
+        ("COPY app/constants.py ./app/i18n/", {"constants"}),
+    ],
+)
+def test_worker_copy_sources_supply_importable_code(instruction, expected):
+    assert _copied_app_import_roots(instruction) == expected
 
 
 class TestTheUiBuildCoversEveryModule:
@@ -95,16 +123,19 @@ class TestTheWorkerBuildMatchesItsDockerfile:
         machine rather than a build failure here.
         """
         source = (ROOT / "app" / "worker_api.py").read_text(encoding="utf-8")
-        # Parsed, not matched line by line: once the list is long enough ruff
-        # wraps it in parentheses over several lines.
-        imported = {
-            alias.name
-            for node in ast.walk(ast.parse(source))
-            if isinstance(node, ast.ImportFrom) and node.module == "app"
-            for alias in node.names
-        }
-        copied = {m[:-3] for m in worker_copied_modules()}
-        missing = {n for n in imported if n and not n.startswith("_")} - copied
+        imported = set()
+        for node in ast.walk(ast.parse(source)):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name.split(".")[1] for alias in node.names if alias.name.startswith("app."))
+            elif isinstance(node, ast.ImportFrom):
+                if (node.level == 0 and node.module == "app") or (node.level == 1 and node.module is None):
+                    imported.update(alias.name for alias in node.names)
+                elif node.level == 0 and node.module and node.module.startswith("app."):
+                    imported.add(node.module.split(".")[1])
+                elif node.level == 1 and node.module:
+                    imported.add(node.module.split(".")[0])
+        copied = _copied_app_import_roots(DOCKERFILE_WORKER.read_text(encoding="utf-8"))
+        missing = imported - copied
         assert not missing, f"worker_api imports modules the worker image does not contain: {sorted(missing)}"
 
 
