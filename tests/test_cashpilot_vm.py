@@ -1162,7 +1162,9 @@ def test_a_public_route_in_another_table_is_dropped_unless_it_is_the_guests_path
     # path, in either mode. A route through the path itself stays open.
     routes = "198.51.100.0/24 dev wg0 table 51820\n192.0.2.0/24 via 192.168.1.1 dev eth0 proto static"
     rules = _render("render_ns_rules", desktop, EXTRA_ROUTES=routes)
-    assert "-A FORWARD -i cpvm-tap -d 198.51.100.0/24 -m comment --comment cpvm:connected-198.51.100.0/24 -j DROP" in rules
+    assert (
+        "-A FORWARD -i cpvm-tap -d 198.51.100.0/24 -m comment --comment cpvm:connected-198.51.100.0/24 -j DROP" in rules
+    )
     assert "192.0.2.0/24" not in rules
     # With no path at all, every public route is dropped, the path's one included.
     rules = _render("render_ns_rules", desktop, EXTRA_ROUTES=routes, GUEST_PATH_OUT="fail")
@@ -1183,7 +1185,9 @@ def test_a_public_subnet_connected_on_the_uplink_is_dropped(desktop, path):
     # The neighbours there are dropped whether or not the path names a gateway
     # (default dev eth0, a point-to-point link), as server mode always did.
     rules = _render("render_ns_rules", desktop, GUEST_PATH_OUT=path)
-    assert "-A FORWARD -i cpvm-tap -d 203.0.113.0/24 -m comment --comment cpvm:connected-203.0.113.0/24 -j DROP" in rules
+    assert (
+        "-A FORWARD -i cpvm-tap -d 203.0.113.0/24 -m comment --comment cpvm:connected-203.0.113.0/24 -j DROP" in rules
+    )
 
 
 def test_a_multipath_public_route_is_dropped():
@@ -1224,7 +1228,7 @@ def test_desktop_host_chains_forward_the_guest_only_out_its_uplink():
     out = _render(_HOST_CHAINS_BODY, True, GUEST_PATH_OUT="1.1.1.1 from 10.213.0.6 dev wg0 table 51820")
     assert "-A CPVM-FWD -i cpvm-host -o wg0 -m comment --comment cashpilot-vm -j ACCEPT" in out
     # No path: no chain is written, so the guest stays offline.
-    out = _render('host_chain_rules filter-CPVM-FWD && echo WROTE || echo REFUSED', True, GUEST_PATH_OUT="fail")
+    out = _render("host_chain_rules filter-CPVM-FWD && echo WROTE || echo REFUSED", True, GUEST_PATH_OUT="fail")
     assert out.strip() == "REFUSED"
 
 
@@ -1858,7 +1862,7 @@ def test_remove_keeps_the_user_and_firewalld_entry_that_were_there_before():
     r = _remove_run(
         _DESKTOP_INSTALLED.replace(
             "write_install_json",
-            "L_USER_CREATED=false L_FIREWALLD_BEFORE=true L_IP_FORWARD_WAS=1; touch \"$T/fw\"; write_install_json",
+            'L_USER_CREATED=false L_FIREWALLD_BEFORE=true L_IP_FORWARD_WAS=1; touch "$T/fw"; write_install_json',
         )
     )
     lines = r["lines"]
@@ -1878,7 +1882,7 @@ def test_remove_undoes_what_its_install_did_and_keeps_forwarding():
     r = _remove_run(
         _DESKTOP_INSTALLED.replace(
             "write_install_json",
-            'L_USER_CREATED=true L_FIREWALLD_BEFORE=false L_IP_FORWARD_WAS=0 L_FORWARD_POLICY_SET=true '
+            "L_USER_CREATED=true L_FIREWALLD_BEFORE=false L_IP_FORWARD_WAS=0 L_FORWARD_POLICY_SET=true "
             'L_PKG_MANAGER=apt L_PKGS="qemu-utils mtools"; touch "$T/fw"; write_install_json',
         )
     )
@@ -1897,7 +1901,9 @@ def test_remove_undoes_what_its_install_did_and_keeps_forwarding():
 def test_a_remove_that_leaves_something_keeps_the_way_back_and_a_second_run_finishes():
     r = _remove_run(
         'touch "$T/stuck"\n'
-        + _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json"),
+        + _DESKTOP_INSTALLED.replace(
+            "write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json"
+        ),
         after=r"""
 rm -f "$T/stuck" "$T/calls" "$T/out"
 rc=0; (cmd_remove --yes --json) >"$T/out" 2>"$T/err" || rc=$?
@@ -2000,9 +2006,7 @@ true
 
 
 def test_with_no_install_json_remove_deletes_only_what_came_before_it():
-    r = _remove_run(
-        'mkdir -p "$DESKTOP_DIR" "$T/units"; touch "$WRAPPER" "$BIN" "$T/user" "$T/fw"\n'
-    )
+    r = _remove_run('mkdir -p "$DESKTOP_DIR" "$T/units"; touch "$WRAPPER" "$BIN" "$T/user" "$T/fw"\n')
     lines = r["lines"]
     assert "RC=0" in lines
     assert [item.rsplit("/", 1)[-1] for item in r["json"]["removed"]] == ["wrapper", "bin", "desktop"]
@@ -2351,20 +2355,45 @@ ip() {
     ("live", "ok"),
     [
         # The control: iptables' own reading, with live counters, matches.
-        (r"*filter\n:INPUT ACCEPT [9:9]\n:FORWARD DROP [12:3456]\n:OUTPUT ACCEPT [1:2]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", True),
+        (
+            r"*filter\n:INPUT ACCEPT [9:9]\n:FORWARD DROP [12:3456]\n:OUTPUT ACCEPT [1:2]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT",
+            True,
+        ),
         # One match differs; the comment and the rule count are the same.
-        (r"*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/9 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", False),
+        (
+            r"*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/9 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT",
+            False,
+        ),
         # A policy differs.
-        (r"*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", False),
+        (
+            r"*filter\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT",
+            False,
+        ),
         # iptables-legacy: an admin's `iptables -t mangle -S` left an empty
         # mangle table, printed first, in the order the namespace used it.
-        (r"*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\nCOMMIT\n*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", True),
+        (
+            r"*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\nCOMMIT\n*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT",
+            True,
+        ),
         # The control: a mangle table that holds a rule still counts.
-        (r"*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n-A PREROUTING -j MARK --set-xmark 0x1/0xffffffff\nCOMMIT\n*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", False),
+        (
+            r"*mangle\n:PREROUTING ACCEPT [0:0]\n:INPUT ACCEPT [0:0]\n:FORWARD ACCEPT [0:0]\n:OUTPUT ACCEPT [0:0]\n:POSTROUTING ACCEPT [0:0]\n-A PREROUTING -j MARK --set-xmark 0x1/0xffffffff\nCOMMIT\n*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT",
+            False,
+        ),
         # And so does one with a policy that is not ACCEPT.
-        (r"*raw\n:PREROUTING DROP [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT", False),
+        (
+            r"*raw\n:PREROUTING DROP [0:0]\n:OUTPUT ACCEPT [0:0]\nCOMMIT\n*filter\n:INPUT ACCEPT [0:0]\n:FORWARD DROP [0:0]\n:OUTPUT ACCEPT [0:0]\n-A FORWARD -d 10.0.0.0/8 -i cpvm-tap -m comment --comment cpvm:rfc1918-10 -j DROP\nCOMMIT",
+            False,
+        ),
     ],
-    ids=["counters", "match-differs", "policy-differs", "legacy-empty-mangle-first", "mangle-with-a-rule", "raw-with-drop-policy"],
+    ids=[
+        "counters",
+        "match-differs",
+        "policy-differs",
+        "legacy-empty-mangle-first",
+        "mangle-with-a-rule",
+        "raw-with-drop-policy",
+    ],
 )
 def test_the_fence_reads_back_rule_by_rule_against_iptables_own_save(live, ok):
     out = _run(
@@ -2515,14 +2544,14 @@ touch "$T/vpn"; rc=0; guard_pass || rc=$?; echo "then rc=$rc"; cat "$CALLS"; sed
     ("setup", "due"),
     [
         ("", True),  # never proven
-        ('proof 3 true 0', False),
-        ('proof 2 true 0', True),  # another gen
-        ('proof 3 false 100', False),  # failed, retried after 5 minutes
-        ('proof 3 false 400', True),
-        ('proof 3 true 21700', True),  # older than 6 h
-        ('proof 2 true 0; attempt 100 3', False),  # timed out for this gen: wait
-        ('proof 2 true 0; attempt 400 3', True),
-        ('proof 2 true 0; attempt 100 2', True),  # dropped for an old gen
+        ("proof 3 true 0", False),
+        ("proof 2 true 0", True),  # another gen
+        ("proof 3 false 100", False),  # failed, retried after 5 minutes
+        ("proof 3 false 400", True),
+        ("proof 3 true 21700", True),  # older than 6 h
+        ("proof 2 true 0; attempt 100 3", False),  # timed out for this gen: wait
+        ("proof 2 true 0; attempt 400 3", True),
+        ("proof 2 true 0; attempt 100 2", True),  # dropped for an old gen
     ],
 )
 def test_when_the_guard_starts_a_proof(setup, due):
