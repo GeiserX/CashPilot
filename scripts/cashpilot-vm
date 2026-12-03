@@ -730,12 +730,17 @@ tap_state() {
 guest_held_down() { is_desktop && { [ -e "$STATE/stopped" ] || [ -e "$STATE/leak" ]; }; }
 
 # The guard's way to raise the link: down instead while the guest is held down.
+# The raise is the last step, and the hold is read again right after it,
+# before the caller lets the fence lock go: a cutter that marks the hold and
+# lowers the tap without the lock (it gave up waiting for it) may have done
+# both between the first look and the raise.
 guard_connect() {
   if guest_held_down; then
     link_cut
     return
   fi
-  link_connect
+  link_connect || return 1
+  if guest_held_down; then link_cut; fi
 }
 
 apply_ns_rules() {
@@ -1359,18 +1364,30 @@ PASS_INPUTS=""
 # change that net-changed could not act on while this pass held the lock is
 # caught here. 2: render again rather than connect over rules made for an
 # old network.
+#
+# The same look comes again right after the raise, before the lock goes: a
+# network change whose net-changed lowered the tap without the lock and gave
+# up waiting for it leaves only the new network to see. On a change the link
+# goes down again, and the pass renders again with the lock still held.
 guard_raise() {
-  local rc=0 now
+  local rc=0
   link_lock || return 1
-  if is_desktop; then
-    now=$(path_inputs 2>/dev/null) || now=unreadable
-    if [ "$(gen_read)" != "$GEN_EXPECT" ] || [ "$now" = unreadable ] || [ "$now" != "$PASS_INPUTS" ]; then
-      return 2
-    fi
-  fi
+  if is_desktop && ! guard_pass_current; then return 2; fi
   guard_connect || rc=1
+  if [ "$rc" = 0 ] && is_desktop && ! guest_held_down && ! guard_pass_current; then
+    link_cut || return 1
+    return 2
+  fi
   link_unlock
   return "$rc"
+}
+
+# gen holds what this pass noted plus its own increments, and the network
+# reads as the one it checked.
+guard_pass_current() {
+  local now
+  now=$(path_inputs 2>/dev/null) || return 1
+  [ "$(gen_read)" = "$GEN_EXPECT" ] && [ "$now" = "$PASS_INPUTS" ]
 }
 
 # Desktop mode: each cut of a connected guest, with its reason, for the page.

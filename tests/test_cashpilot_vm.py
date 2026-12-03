@@ -3370,7 +3370,8 @@ def test_a_network_change_that_moves_no_gen_is_caught_before_the_pass_says_ok(ca
     # path.inputs alone; an ok then leaves the guest offline until the next
     # timer pass. change-before-the-connect: the network changed between the
     # raise's own look and the connect, and net-changed never got the lock;
-    # an ok then leaves the tap up on a fence made for the old network.
+    # an ok then leaves the tap up on a fence made for the old network; the
+    # raise's second look, before it lets the lock go, takes it down at once.
     body = (
         _GUARD_DESKTOP
         + r"""
@@ -3386,8 +3387,8 @@ rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"
 """
     )
     out = _ok(_desktop(body, case)).splitlines()
-    lockless = ["lockless cut"] if case == "cut-after-the-raise" else []
-    assert out == ["rc=0", "connect", *lockless, "cut", "connect", "state ok", "UP", "checked B"], out
+    first = ["lockless cut", "cut"] if case == "cut-after-the-raise" else ["cut", "cut"]
+    assert out == ["rc=0", "connect", *first, "connect", "state ok", "UP", "checked B"], out
 
 
 @needs_flock
@@ -4519,7 +4520,9 @@ child 'GEN_EXPECT=3; PASS_INPUTS=A
 eval "real_$(declare -f guest_held_down)"
 guest_held_down() {
   local r=0; real_guest_held_down || r=$?
-  echo "read held=$r" >"$T/main.fifo"; read -r -t 30 _ <"$T/a.fifo" || true
+  if [ ! -e "$T/paused" ]; then
+    touch "$T/paused"; echo "read held=$r" >"$T/main.fifo"; read -r -t 30 _ <"$T/a.fifo" || true
+  fi
   return "$r"
 }
 rc=0; guard_raise || rc=$?; echo "raised rc=$rc" >"$T/p"' &
@@ -4532,6 +4535,51 @@ echo go >&5; wait "$P"; cat "$T/p"
 """
     out = _two_process(body, desktop=True).splitlines()
     assert out == ["read held=1", "stop rc=0", "raised rc=0", "DOWN"], out
+
+
+@needs_flock
+@pytest.mark.parametrize("cutter", ["leak", "network"])
+def test_a_raise_under_way_cannot_undo_a_cut_whose_maker_timed_out_on_the_lock(cutter):
+    # A guard pass holds the fence lock, has read that the guest is not held
+    # down and the network is the one it checked, and is about to raise the
+    # link. Meanwhile a proof finds a leak (or the network changes): it marks
+    # the hold, lowers the tap without the lock and gives up waiting for it.
+    # The raise then must not stand: it is checked again right after it,
+    # before the lock is let go, and the link goes back down.
+    body = r"""
+CUTTER=$1; echo 3 >"$RUN_DIR/gen"; echo 5 >"$RUN_DIR/cut.count"; echo A >"$T/net"; echo A >"$RUN_DIR/path.inputs"
+cat >>"$T/stubs.sh" <<'STUB'
+path_inputs() { cat "$T/net"; }; systemctl() { :; }; write_status() { :; }; canary_stop() { :; }
+STUB
+source "$T/stubs.sh"
+start_raise() {
+  child 'GEN_EXPECT=3; PASS_INPUTS=A
+eval "real_$(declare -f guest_held_down)"
+guest_held_down() {
+  local r=0; real_guest_held_down || r=$?
+  if [ ! -e "$T/paused" ]; then
+    touch "$T/paused"; echo "read held=$r" >"$T/main.fifo"; read -r -t 30 _ <"$T/a.fifo" || true
+  fi
+  return "$r"
+}
+rc=0; guard_raise || rc=$?; echo "raised rc=$rc" >"$T/p"' &
+  P=$!
+  read -r -t 30 msg <&4; echo "$msg"
+}
+# The lock is held by the raise: every wait for it gives up at once.
+flock() { case "$1" in -w) command flock -n "${*: -1}" ;; *) command flock "$@" ;; esac; }
+if [ "$CUTTER" = leak ]; then
+  selftest_once() { start_raise; SELFTEST_LINES="FAIL  192.168.1.10:22 answered the guest"$'\n'; return 1; }
+  proof_desktop || true
+else
+  start_raise; echo B >"$T/net"; cmd_net_changed || true
+fi
+echo go >&5; wait "$P"; cat "$T/p"
+[ -e "$T/down" ] && echo DOWN || echo UP
+"""
+    out = _two_process(body, True, cutter).splitlines()
+    rc = "0" if cutter == "leak" else "2"
+    assert out == ["read held=1", f"raised rc={rc}", "DOWN"], out
 
 
 @needs_flock
