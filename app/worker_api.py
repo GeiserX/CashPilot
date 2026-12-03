@@ -3511,8 +3511,11 @@ async def api_remove_container(
             )
         if proxied:
             result["proxied"] = proxied
-        if missing_primary is not None and not (extras or proxied or result.get("proxied_error")):
-            raise missing_primary
+        if missing_primary is not None:
+            if error := result.get("proxied_error"):
+                raise HTTPException(status_code=503, detail=error)
+            if not (extras or proxied):
+                raise missing_primary
         await asyncio.to_thread(lan_fence.refresh_outside)
         return {"status": "removed", **result}
     except orchestrator.CriticalVolumeError as exc:
