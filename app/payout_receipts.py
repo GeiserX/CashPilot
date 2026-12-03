@@ -83,12 +83,19 @@ ETHERSCAN_ACTIONS = {
         "txlist",
         "txlistinternal",
         "getminedblocks",
+        # Before the Merge an uncle was credited too, and Etherscan lists
+        # those separately.
+        "getminedblocks/uncles",
         "txsBeaconWithdrawal",
     ),
     "polygon": ("tokentx", "tokennfttx", "token1155tx", "txlist", "txlistinternal", "getminedblocks"),
 }
-#: Parameters one action needs beyond the shared ones.
-_ACTION_PARAMS = {"getminedblocks": {"blocktype": "blocks"}}
+#: Parameters one list needs beyond the shared ones. A list is named
+#: ``<action>`` or ``<action>/<variant>`` when one action serves two lists.
+_ACTION_PARAMS = {
+    "getminedblocks": {"blocktype": "blocks"},
+    "getminedblocks/uncles": {"blocktype": "uncles"},
+}
 #: Internal transaction types that move value to ``to``. A delegatecall,
 #: staticcall or callcode runs code in another context and credits nothing.
 _VALUE_TRACES = {"call", "create", "create2", "suicide", "selfdestruct"}
@@ -333,7 +340,8 @@ async def _etherscan(client: httpx.AsyncClient, chain: str, address: str, key: s
     host = httpx.URL(ETHERSCAN_URL).host
     complete = True
     failure: ExplorerError | None = None
-    for action in ETHERSCAN_ACTIONS[chain]:
+    for listed in ETHERSCAN_ACTIONS[chain]:
+        action = listed.split("/")[0]
         try:
             payload = await _paced(
                 client,
@@ -348,7 +356,7 @@ async def _etherscan(client: httpx.AsyncClient, chain: str, address: str, key: s
                 offset=PAGE,
                 sort="asc",
                 apikey=key,
-                **_ACTION_PARAMS.get(action, {}),
+                **_ACTION_PARAMS.get(listed, {}),
             )
             if not isinstance(payload, dict):
                 raise ExplorerError(NOT_READABLE)

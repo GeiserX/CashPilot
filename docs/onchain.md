@@ -43,10 +43,10 @@ Etherscan then sees which addresses you check, linked to your account.
 
 On Ethereum and Polygon, CashPilot reads every list Etherscan keeps for the
 address: token transfers (ERC-20, ERC-721 and ERC-1155), plain and internal
-transactions, block rewards and, on Ethereum, validator withdrawals. A transfer
-from the address to itself does not count. One credit no explorer lists: a
-token contract may give tokens to an address while the contract is being
-created, without a transfer record. No service pays that way.
+transactions, block rewards and, on Ethereum, uncle rewards and validator
+withdrawals. A transfer from the address to itself does not count. One credit
+no explorer lists: a token contract may give tokens to an address while the
+contract is being created, without a transfer record. No service pays that way.
 
 Kaspa shows only "Transfers have arrived", when the address holds a balance:
 its public explorer cannot be trusted to list an address's full history.
