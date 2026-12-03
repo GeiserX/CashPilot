@@ -100,6 +100,34 @@ test('a warning from the available box reaches the user', async () => {
   assert.equal(partialWarnings.length, 1);
 });
 
+test('a pending preflight request cannot stall the other findings', async () => {
+  const notices = [];
+  const assess = new Function(
+    'api', '_instancesFor', 'window', 'console', 'AbortSignal',
+    `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
+  )(
+    async (path, {signal} = {}) => {
+      const id = new URL(path, 'https://example.com').searchParams.get('worker_id');
+      if (id === '1') throw new Error('unavailable');
+      if (id === '2') return {findings: [{verdict: 'will_earn_nothing', message: 'Box 2 would earn nothing.'}]};
+      return new Promise((_, reject) => signal?.addEventListener('abort', () => reject(signal.reason)));
+    },
+    () => undefined,
+    {confirm: text => { notices.push(text); return false; }},
+    {warn() {}},
+    {timeout: ms => {
+      assert.equal(ms, 5000);
+      const controller = new AbortController();
+      queueMicrotask(() => controller.abort());
+      return controller.signal;
+    }},
+  );
+  const pending = assess('sample', [1, 2, 3]);
+  const result = await Promise.race([pending, new Promise(resolve => setImmediate(() => resolve('stalled')))]);
+  assert.equal(result, false);
+  assert.match(notices[0], /Box 2 would earn nothing/);
+});
+
 // A secret field with a pattern renders the pattern and asks the browser for
 // a new secret, never a saved one; a plain field renders neither.
 const render = new Function(

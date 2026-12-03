@@ -434,9 +434,9 @@ CASHPILOT_WORKER_NAME=server-name</code>
         && (input.value !== input.defaultValue || input.form.matches(':focus-within')
             || input.form.querySelector('button').disabled)
     ) || Array.from(body.querySelectorAll('.heat-form')).some(form =>
-      form.dataset.prefix !== savedDevice
-        && (heatState(form) !== form.dataset.initial || form.matches(':focus-within')
-            || form.querySelector('button').disabled)
+      heatState(form) !== form.dataset.initial
+        || (form.dataset.prefix !== savedDevice
+            && (form.matches(':focus-within') || form.querySelector('button').disabled))
     );
     if (editing()) return;
     const request = ++fleetEconomicsRequest;
@@ -1636,6 +1636,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       return;
     }
     const prefix = form.dataset.prefix;
+    const submittedState = heatState(form);
     save.disabled = true;
     try {
       await CP.api('/api/config', { method: 'POST', body: { data: {
@@ -1644,6 +1645,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
         [`${prefix}_heat_price`]: price,
         [`${prefix}_heat_months`]: months.join(','),
       } } });
+      form.dataset.initial = submittedState;
       CP.toast(t('fleet.heat.saved'), 'success');
       await loadFleetEconomics(prefix);
     } catch (err) {

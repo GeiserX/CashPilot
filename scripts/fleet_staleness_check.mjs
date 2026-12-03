@@ -298,6 +298,7 @@ check('a worker with no configuration has no miner panel', renderMiners(onlineBo
 function heatFixture({owner = true, row = {}, net = {services: []}, econ = {}} = {}) {
   const posts = [], toasts = [], handlers = {};
   let markup = '', renders = 0, form = null;
+  let pendingSave, pendingEconomics;
   const card = {style: {}};
   const quality = {textContent: ''};
   const build = value => {
@@ -334,8 +335,14 @@ function heatFixture({owner = true, row = {}, net = {services: []}, econ = {}} =
   const document = {getElementById: id => ({'fleet-economics-card': card, 'fleet-economics-body': body,
     'fleet-economics-quality': quality}[id])};
   const api = async (path, options) => {
-    if (path === '/api/config') { posts.push(options.body.data); return {}; }
+    if (path === '/api/config') {
+      posts.push(options.body.data);
+      return pendingSave ?? {};
+    }
     if (path === '/api/fleet/economics') {
+      const pending = pendingEconomics;
+      pendingEconomics = null;
+      if (pending) return pending;
       return {...econ, tariff_currency: 'EUR', tariff_price_per_kwh: 0.25, machines: [{
         kind: 'machine', machine: 'Rig', summary: 'Rig earns.', monthly_gross: 1, monthly_cost: 2,
         monthly_net: 0.5, heat_credit: 1.5, heat: {source: 'heat_pump', months: [11, 12], cop: 3},
@@ -354,6 +361,9 @@ function heatFixture({owner = true, row = {}, net = {services: []}, econ = {}} =
     refresh, posts, toasts, markup: () => markup, renders: () => renders, form: () => form, quality: () => quality.textContent,
     submit: () => handlers.submit({target: form, preventDefault() {}}),
     change: target => handlers.change({target}),
+    display: () => card.style.display,
+    holdSave(promise) { pendingSave = promise; },
+    holdNextEconomics(promise) { pendingEconomics = promise; },
   };
 }
 
@@ -394,6 +404,42 @@ check('Save posts the heat keys under the row prefix', JSON.stringify(heat.posts
   worker_rig_heat: 'resistive', worker_rig_heat_cop: '3', worker_rig_heat_price: '', worker_rig_heat_months: '6,7',
 }), JSON.stringify(heat.posts));
 check('a saved heat form re-renders', heat.renders() > rendersBefore + 1, 'the refresh after Save was held');
+
+const savedHeat = heatFixture();
+await savedHeat.refresh();
+savedHeat.form().fields['.heat-cop'].value = '4';
+savedHeat.holdNextEconomics(Promise.reject(new Error('refresh after heat save failed')));
+await savedHeat.submit();
+await savedHeat.refresh();
+check('a saved heat form allows running costs to recover after a failed refresh',
+  savedHeat.display() === '', 'the old baseline still blocks the refresh');
+
+const heatDraft = heatFixture();
+await heatDraft.refresh();
+const cop = heatDraft.form().fields['.heat-cop'];
+cop.value = '4';
+let finishHeatSave;
+heatDraft.holdSave(new Promise(resolve => { finishHeatSave = resolve; }));
+const heatSave = heatDraft.submit();
+cop.value = '5';
+finishHeatSave({});
+await heatSave;
+check('a draft typed during a heat save stays visible',
+  heatDraft.display() === '' && heatDraft.form().fields['.heat-cop'].value === '5',
+  'the save refresh replaced the unsaved COP');
+check('the heat baseline records the submitted COP',
+  heatDraft.form().dataset.initial === 'heat_pump|4||11,12', heatDraft.form().dataset.initial);
+
+let failHeatRefresh;
+cop.value = '4';
+heatDraft.holdNextEconomics(new Promise((_, reject) => { failHeatRefresh = reject; }));
+const refreshingHeat = heatDraft.refresh();
+cop.value = '5';
+failHeatRefresh(new Error('refresh failed after a new heat draft'));
+await refreshingHeat;
+check('a failed refresh leaves a new heat draft visible',
+  heatDraft.display() === '' && heatDraft.form().fields['.heat-cop'].value === '5',
+  'the failed refresh hid the unsaved COP');
 
 const fresh = heatFixture({row: {heat: null, heat_credit: undefined,
   heat_settings: {heat: '', heat_cop: '', heat_price: '', heat_months: ''}, break_even_tariff_heating: null}});
