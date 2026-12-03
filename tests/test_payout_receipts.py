@@ -466,6 +466,29 @@ class TestEvm:
         backed_off = await _read("polygon", EVM, _etherscan({}))
         assert backed_off["reason"] == reason, "the back-off keeps the reason it started with"
 
+    @pytest.mark.parametrize("refusal", ["Max calls per sec rate limit reached", "Invalid API Key (#err2)"])
+    async def test_a_key_wide_refusal_stops_the_other_lists(self, refusal):
+        """The other lists would be refused too; asking them only spends quota,
+        and a later answer must not hide the refusal before the back-off starts."""
+        h = _etherscan({"tokentx": {"status": "0", "message": "NOTOK", "result": refusal}, "txlist": _rows(_tx())})
+        r = await _read("ethereum", EVM, h)
+        assert r["state"] == rc.UNREACHABLE and r["reason"] in ("rate_limited", "key_refused")
+        assert [action for action, _ in h.seen] == ["tokentx"]
+
+    async def test_a_rate_limit_on_one_chain_pauses_the_other(self):
+        """One key serves both chains, so its limit holds on both."""
+        limited = {"status": "0", "message": "NOTOK", "result": "Max calls per sec rate limit reached"}
+        await _read("ethereum", EVM, _etherscan({"tokentx": limited}))
+        h = _etherscan({})
+        r = await _read("polygon", EVM, h)
+        assert r["reason"] == "rate_limited"
+        assert h.seen == []
+
+    async def test_a_plain_failure_on_one_chain_leaves_the_other_alone(self):
+        await _read("ethereum", EVM, _etherscan({"tokentx": {"status": "0", "message": "NOTOK", "result": []}}))
+        r = await _read("polygon", EVM, _etherscan({"txlist": _rows(_tx())}))
+        assert r["arrived"] is True
+
     async def test_a_skipped_lookup_does_not_extend_the_back_off(self, monkeypatch):
         clock = [1000.0]
         monkeypatch.setattr(rc, "_now", lambda: clock[0])

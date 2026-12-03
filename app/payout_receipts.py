@@ -102,6 +102,8 @@ _VALUE_TRACES = {"call", "create", "create2", "suicide", "selfdestruct"}
 _NO_VALUE_TRACES = {"delegatecall", "staticcall", "callcode"}
 #: The only two "nothing here" answers Etherscan gives, with an empty list.
 ETHERSCAN_EMPTY = {"No transactions found", "No records found"}
+# Etherscan answers these for the whole key, whichever list or chain is asked.
+_KEY_WIDE = frozenset({"rate_limited", "key_refused"})
 #: Rows per page. A full page with no incoming row is "could not tell".
 PAGE = 100
 #: Seconds between two Etherscan requests: the free tier allows a few per second.
@@ -386,6 +388,10 @@ async def _etherscan(client: httpx.AsyncClient, chain: str, address: str, key: s
             failure = failure or exc
             break
         except ExplorerError as exc:
+            if exc.reason in _KEY_WIDE:
+                # Every other list would get the same answer and spend more of the key's quota.
+                failure = exc
+                break
             # Keep reading the other lists: one of them may still show a receipt.
             failure = failure or exc
         except (TypeError, ValueError, KeyError, AttributeError, RecursionError):
@@ -473,8 +479,11 @@ async def receipts(chain: str, address: str, *, client: httpx.AsyncClient | None
             arrived = await _etherscan(client, slug, address, key)
     except ExplorerError as exc:
         if not isinstance(exc, BackingOff):
-            # A skipped request keeps the running back-off as it is.
-            _backoff_until[(resolved, slug)] = (_now() + BACKOFF, exc.reason)
+            # A skipped request keeps the running back-off as it is. A rate limit
+            # or a refused key covers the key on every chain, not just this one.
+            paused = ETHERSCAN_CHAIN_IDS if spec.kind == "evm" and exc.reason in _KEY_WIDE else (slug,)
+            for chain in paused:
+                _backoff_until[(resolved, chain)] = (_now() + BACKOFF, exc.reason)
         logger.warning("Could not read %s receipts: %s", slug, exc)
         return _result(UNREACHABLE, slug, detail=str(exc), reason=exc.reason)
     except Exception as exc:  # noqa: BLE001 - every failure means "could not tell"
