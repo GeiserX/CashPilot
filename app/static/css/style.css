@@ -1880,6 +1880,21 @@ section { margin-bottom: 28px; }
 .placement-table .pg-ext-note { text-align: left; color: var(--text-muted); font-size: var(--fs-2); }
 .placement-table tbody tr:hover { background: var(--bg-hover); }
 
+/* Allocate box columns before their names wrap in a narrow dashboard panel. */
+.placement .table-scroll { container-type: inline-size; }
+@container (max-width: 500px) {
+  .placement-table { table-layout: fixed; }
+  .placement-table th, .placement-table td { padding-inline: 2px; }
+  .placement-table thead .pg-svc { width: 30%; }
+  .placement-table .pg-count { width: 12%; padding-inline-end: 4px; overflow-wrap: anywhere; }
+  .placement-table .pg-box-name {
+    display: block;
+    writing-mode: horizontal-tb;
+    transform: none;
+    max-inline-size: none;
+  }
+}
+
 .tab-strip { display: inline-flex; border: 1px solid var(--border-light); border-radius: 2px; background: none; padding: 0; gap: 0; }
 
 .tab-btn + .tab-btn { border-left: 1px solid var(--border-light); }
