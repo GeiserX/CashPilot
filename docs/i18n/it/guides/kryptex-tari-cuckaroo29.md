@@ -1,5 +1,5 @@
 ---
-source_hash: ebbc3c74b397
+source_hash: 484da1db5c1a
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -8,6 +8,8 @@ source_hash: ebbc3c74b397
 Esegui lolMiner sulla tua GPU per minare Tari Cuckaroo29. Controlla il saldo nella dashboard di Kryptex.
 
 [lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
+
+Scarica l’archivio e apri un terminale nella cartella in cui lo hai salvato.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

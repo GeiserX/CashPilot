@@ -1,5 +1,5 @@
 ---
-source_hash: 09160efbdb11
+source_hash: b7ad84271127
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -8,6 +8,8 @@ source_hash: 09160efbdb11
 Conflux माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।
 
 [lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
+
+आर्काइव डाउनलोड करें और जिस फ़ोल्डर में उसे सहेजा है, वहीं टर्मिनल खोलें।
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&
