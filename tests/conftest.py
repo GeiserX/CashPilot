@@ -156,7 +156,10 @@ def _no_token_enrollments(request):
         return
     from unittest.mock import AsyncMock, patch
 
-    with patch("app.database.worker_enrolled_by_token", new_callable=AsyncMock, return_value=False):
+    with (
+        patch("app.database.worker_enrolled_by_token", new_callable=AsyncMock, return_value=False),
+        patch("app.database.shared_key_may_sign", new_callable=AsyncMock, return_value=True),
+    ):
         yield
 
 

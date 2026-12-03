@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "Usa da 1 a 64 lettere, cifre, punti, trattini o trattini bassi per il nome.",
-    "source": "f837dbdfe94a"
+    "text": "Usa da 1 a 64 lettere latine (A–Z), cifre, punti, trattini o trattini bassi per il nome.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "Inserisci l'indirizzo della dashboard con http:// o https://, l'host e una porta facoltativa, senza percorso. L'http non cifrato funziona solo con un indirizzo privato. Localhost viene rifiutato, perché sul nuovo server indica quel server stesso.",

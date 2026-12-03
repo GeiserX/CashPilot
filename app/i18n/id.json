@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "Gunakan 1 sampai 64 huruf, angka, titik, tanda hubung, atau garis bawah untuk nama.",
-    "source": "f837dbdfe94a"
+    "text": "Gunakan 1 sampai 64 huruf Latin (A–Z), angka, titik, tanda hubung, atau garis bawah untuk nama.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "Masukkan alamat dasbor dengan http:// atau https://, host, dan port opsional, tanpa path. http tanpa enkripsi hanya berfungsi dengan alamat privat. Localhost ditolak, karena di server baru ia berarti server itu sendiri.",

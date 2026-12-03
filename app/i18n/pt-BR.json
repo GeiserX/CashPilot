@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "Use de 1 a 64 letras, dígitos, pontos, hifens ou sublinhados no nome.",
-    "source": "f837dbdfe94a"
+    "text": "Use de 1 a 64 letras latinas (A–Z), dígitos, pontos, hifens ou sublinhados no nome.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "Digite o endereço do painel com http:// ou https://, o host e uma porta opcional, sem caminho. O http sem criptografia só funciona com um endereço privado. Localhost é recusado, porque no novo servidor ele aponta para esse próprio servidor.",

@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "Gumamit ng 1 hanggang 64 na titik, numero, tuldok, gitling o underscore para sa pangalan.",
-    "source": "f837dbdfe94a"
+    "text": "Gumamit ng 1 hanggang 64 na Latin na titik (A–Z), numero, tuldok, gitling o underscore para sa pangalan.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "Ilagay ang address ng dashboard gamit ang http:// o https://, ang host at opsyonal na port, nang walang path. Gumagana lang ang hindi naka-encrypt na http sa pribadong address. Tinatanggihan ang localhost, dahil sa bagong server ay tumutukoy ito sa server na iyon mismo.",

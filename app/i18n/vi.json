@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "Tên phải gồm từ 1 đến 64 chữ cái, chữ số, dấu chấm, dấu gạch nối hoặc dấu gạch dưới.",
-    "source": "f837dbdfe94a"
+    "text": "Tên phải gồm từ 1 đến 64 chữ cái Latin (A–Z), chữ số, dấu chấm, dấu gạch nối hoặc dấu gạch dưới.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "Nhập địa chỉ bảng điều khiển với http:// hoặc https://, tên máy và cổng tùy chọn, không có đường dẫn. http không mã hóa chỉ dùng được với địa chỉ riêng. Localhost bị từ chối, vì trên máy chủ mới nó chỉ chính máy chủ đó.",

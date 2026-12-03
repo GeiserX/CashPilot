@@ -362,8 +362,9 @@ A worker still receives the logins of the services you deploy to it, so a
 compromised worker leaks those, but not the rest. That holds only while
 `CASHPILOT_ADMIN_API_KEY` differs from `CASHPILOT_API_KEY`: every worker host
 set up with the shared key holds it, and the same value would give it the
-owner role. A server added with a one-time token never holds the shared key
-([how](fleet.md#add-a-server-with-a-one-time-token)). A worker
+owner role. A server added with a one-time token and no `CASHPILOT_API_KEY`
+never holds the shared key ([how](fleet.md#add-a-server-with-a-one-time-token)).
+Set both, and the server keeps the shared key too. A worker
 that has not enrolled yet, that has just enrolled and waits for the UI to
 confirm its own key, or that lost its own key, still accepts the shared key,
 so until then a compromised worker that can reach it can stop or remove its

@@ -1116,9 +1116,11 @@ async def _send_heartbeat() -> None:
                         "Rejected %d times using the enrollment token in CASHPILOT_ENROLL_TOKEN. "
                         "A token enrols one new server, once, within an hour of being made, and "
                         "this one has expired, was revoked, or has already enrolled a server. In the "
-                        "fleet dashboard use Add a box to make a new token, put it in "
-                        "CASHPILOT_ENROLL_TOKEN and restart this container. If this server was "
-                        "enrolled before, remove it in the fleet dashboard first.",
+                        "fleet dashboard use Add a box to make a new token and put it in "
+                        "CASHPILOT_ENROLL_TOKEN in this server's .env. Then run docker compose up -d "
+                        "with the same -f options in that folder: it recreates the worker with the new "
+                        "value, which a restart does not. If this server was enrolled before, remove "
+                        "it in the fleet dashboard first.",
                         _consecutive_auth_failures,
                     )
                 else:

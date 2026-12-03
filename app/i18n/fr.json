@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "Utilisez de 1 à 64 lettres, chiffres, points, tirets ou tirets bas pour le nom.",
-    "source": "f837dbdfe94a"
+    "text": "Utilisez de 1 à 64 lettres latines (A–Z), chiffres, points, tirets ou tirets bas pour le nom.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "Saisissez l'adresse du tableau de bord avec http:// ou https://, l'hôte et un port facultatif, sans chemin. Le http non chiffré ne fonctionne qu'avec une adresse privée. Localhost est refusé, car sur le nouveau serveur il désigne ce serveur lui-même.",

@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "Gebruik voor de naam 1 tot 64 letters, cijfers, punten, koppeltekens of underscores.",
-    "source": "f837dbdfe94a"
+    "text": "Gebruik voor de naam 1 tot 64 Latijnse letters (A–Z), cijfers, punten, koppeltekens of underscores.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "Voer het dashboardadres in met http:// of https://, de host en een optionele poort, zonder pad. Onversleuteld http werkt alleen met een privéadres. Localhost wordt geweigerd, omdat het op de nieuwe server die server zelf betekent.",

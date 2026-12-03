@@ -176,8 +176,11 @@ The server's update mode is part of the token: **Announce only** or
 ([updates from the dashboard](#updates-from-the-dashboard)).
 
 A token can expire, be revoked or be used by another server. A worker that
-holds such a token logs how to recover: make a new token, put it in
-`CASHPILOT_ENROLL_TOKEN` and restart the container.
+holds such a token logs how to recover: make a new token and put it in
+`CASHPILOT_ENROLL_TOKEN` in the server's `.env`. Then run
+`docker compose -f docker-compose.worker.yml up -d` in that folder, with the
+same `-f` options you started it with. That recreates the worker with the new
+value. A plain restart keeps the old one.
 
 ## Why the UI and worker have separate data directories
 

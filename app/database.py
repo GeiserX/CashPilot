@@ -3880,14 +3880,29 @@ async def upsert_worker(
     containers: str = "[]",
     apps: str = "[]",
     system_info: str = "{}",
-) -> int:
-    """Register or update a worker by client_id. Returns the worker ID."""
+    *,
+    create: bool = True,
+) -> int | None:
+    """Register or update a worker by client_id. Returns the worker ID.
+
+    With ``create=False`` only an existing row is updated, and None means there
+    was none: a token's claim creates the row, and a removal after the claim
+    must not bring it back without its key.
+    """
     db = await _get_db()
     try:
+        values = (
+            "VALUES (?, ?, ?, ?, ?, ?, 'online', datetime('now'))"
+            if create
+            else "SELECT ?, ?, ?, ?, ?, ?, 'online', datetime('now') WHERE EXISTS "
+            "(SELECT 1 FROM workers WHERE client_id = ?1)"
+        )
         cursor = await db.execute(
             """
             INSERT INTO workers (client_id, name, url, containers, apps, system_info, status, last_heartbeat)
-            VALUES (?, ?, ?, ?, ?, ?, 'online', datetime('now'))
+            """
+            + values
+            + """
             ON CONFLICT(client_id) DO UPDATE SET
                 -- Never replace a name we already have with a Docker container ID.
                 --
@@ -3925,7 +3940,7 @@ async def upsert_worker(
         await db.commit()
         cursor = await db.execute("SELECT id FROM workers WHERE client_id = ?", (client_id,))
         row = await cursor.fetchone()
-        return row["id"]
+        return row["id"] if row else None
     finally:
         await db.close()
 
@@ -4040,38 +4055,20 @@ async def mark_worker_offline_if_unchanged(worker_id: int, expected_heartbeat: s
 
 
 async def delete_worker(worker_id: int) -> None:
-    db = await _get_db()
-    try:
-        # The device ids it ran with become retired, not stuck as "in use" on a
-        # box that is gone: they stay in the list and the deploy form offers
-        # them for the replacement box (issue #740). A deploy record from before
-        # the ledger is kept as retired first, as a removal does: its own, or the
-        # fleet-wide row of one from before per-worker records, if this box runs it.
-        cursor = await db.execute(
-            "SELECT slug FROM deployment_specs WHERE worker_id = ? UNION SELECT slug FROM deployments", (worker_id,)
-        )
-        for (slug,) in await cursor.fetchall():
-            await _retire_identities(db, slug, worker_id)
-        await db.execute(
-            "UPDATE device_identities SET status = 'retired', retired_at = datetime('now') "
-            "WHERE worker_id = ? AND status = 'active'",
-            (worker_id,),
-        )
-        # A token that enrolled it no longer speaks for its client id: the same box
-        # may come back with the shared key or a new token, and the old token must
-        # neither refuse that enrolment nor fetch its key.
-        await db.execute(
-            "UPDATE enrollment_tokens SET client_id = NULL "
-            "WHERE client_id = (SELECT client_id FROM workers WHERE id = ?)",
-            (worker_id,),
-        )
-        await db.execute("DELETE FROM workers WHERE id = ?", (worker_id,))
-        # Its proxied copies go with it; a row left behind could never be removed
-        # through a worker that no longer exists, and would block deleting its proxy.
-        await db.execute("DELETE FROM proxied_copies WHERE worker_id = ?", (worker_id,))
-        await db.commit()
-    finally:
-        await db.close()
+    # Own connection and BEGIN IMMEDIATE: the retirements, the token unbind and
+    # the deletes land together or not at all. On the shared connection a
+    # cancelled removal left its writes pending for the next commit, which could
+    # unbind a token from a worker that was never removed.
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        db.row_factory = aiosqlite.Row
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            await _delete_worker_rows(db, worker_id)
+            await db.commit()
+        except BaseException:
+            await db.rollback()
+            raise
     # Its Activity history goes with it (own connection, secure_delete), so a
     # removed box leaves none of its traffic behind. A failure here must not
     # undo the removal; the raw addresses still expire within a day.
@@ -4079,6 +4076,35 @@ async def delete_worker(worker_id: int) -> None:
         await delete_activity(worker_id)
     except Exception as exc:  # noqa: BLE001
         _logger.warning("Could not delete the Activity rows of worker %s: %s", worker_id, type(exc).__name__)
+
+
+async def _delete_worker_rows(db: aiosqlite.Connection, worker_id: int) -> None:
+    # The device ids it ran with become retired, not stuck as "in use" on a
+    # box that is gone: they stay in the list and the deploy form offers
+    # them for the replacement box (issue #740). A deploy record from before
+    # the ledger is kept as retired first, as a removal does: its own, or the
+    # fleet-wide row of one from before per-worker records, if this box runs it.
+    cursor = await db.execute(
+        "SELECT slug FROM deployment_specs WHERE worker_id = ? UNION SELECT slug FROM deployments", (worker_id,)
+    )
+    for (slug,) in await cursor.fetchall():
+        await _retire_identities(db, slug, worker_id)
+    await db.execute(
+        "UPDATE device_identities SET status = 'retired', retired_at = datetime('now') "
+        "WHERE worker_id = ? AND status = 'active'",
+        (worker_id,),
+    )
+    # A token that enrolled it no longer speaks for its client id: the same box
+    # may come back with the shared key or a new token, and the old token must
+    # neither refuse that enrolment nor fetch its key.
+    await db.execute(
+        "UPDATE enrollment_tokens SET client_id = NULL WHERE client_id = (SELECT client_id FROM workers WHERE id = ?)",
+        (worker_id,),
+    )
+    await db.execute("DELETE FROM workers WHERE id = ?", (worker_id,))
+    # Its proxied copies go with it; a row left behind could never be removed
+    # through a worker that no longer exists, and would block deleting its proxy.
+    await db.execute("DELETE FROM proxied_copies WHERE worker_id = ?", (worker_id,))
 
 
 # --- One-time enrollment tokens (app/enrollment.py) ---
@@ -4155,6 +4181,27 @@ async def revoke_enrollment_token(token_id: int) -> bool:
         )
         await db.commit()
         return bool(cursor.rowcount)
+    finally:
+        await db.close()
+
+
+async def shared_key_may_sign(worker_id: int, client_id: str) -> bool:
+    """Whether the dashboard may sign a call to this worker with the shared key.
+
+    Only while this very row exists and no token enrolled its client id. One
+    query, so a removal (which unbinds the token and deletes the row together)
+    is seen whole: a command that read the worker before it was removed is
+    refused, not sent with the shared key.
+    """
+    db = await _get_db()
+    try:
+        cursor = await db.execute(
+            "SELECT EXISTS (SELECT 1 FROM workers WHERE id = ? AND client_id = ?) "
+            "AND NOT EXISTS (SELECT 1 FROM enrollment_tokens WHERE client_id = ?)",
+            (worker_id, client_id, client_id),
+        )
+        row = await cursor.fetchone()
+        return bool(row and row[0])
     finally:
         await db.close()
 
