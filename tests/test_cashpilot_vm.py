@@ -2079,9 +2079,16 @@ def test_a_desktop_install_runs_without_a_terminal(tmp_path):
     # The exact argv Desktop prints, run with no controlling terminal and
     # stdin from /dev/null: it must never reach a prompt.
     owner = str(os.getuid() or 65534)
+    # The real unit writer, into the test's folder, so the boot enable names
+    # the units it wrote.
     body = (
-        _INSTALL_STUBS
+        r"""
+mkdir -p "$T/units"
+eval "$(declare -f svc_install | sed "s|/etc/systemd/system|$T/units|g; 1s/^svc_install/real_svc_install/")"
+"""
+        + _INSTALL_STUBS
         + r"""
+svc_install() { echo svc_install >>"$LOG"; real_svc_install; }
 cmd_install --desktop --owner "$OWNER" --ref 0123456789abcdef0123456789abcdef01234567 --yes >/dev/null
 cp "$DESKTOP_DIR/install.json" "$3/install.json"; cp "$CONF" "$3/config"
 key=$(cat "$DESKTOP_DIR/worker.key")
@@ -2101,11 +2108,14 @@ grep -v '^seed ' "$LOG"
         "pkg_install",
         "kvm_usable",
         "svc_install",
+        "systemctl daemon-reload",
         "netns_resolv",
         "net_up",
         "path_check",
-        # Enabled for boot only once the path checked out.
-        "systemctl enable -q",
+        # Enabled for boot only once the path checked out: the network, the
+        # guest, the guard's timer and the network watcher.
+        "systemctl enable -q cashpilot-vm-net.service cashpilot-vm.service cashpilot-vm-guard.timer"
+        " cashpilot-vm-netwatch.service",
         "svc_start",
         "wait tap_up",
         "wait first_boot_over",
