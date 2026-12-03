@@ -12730,6 +12730,36 @@ class TestReadinessFollowups:
         assert old.id not in docker.by_id
 
 
+class TestPausedFollowups:
+    """A move starts a clone only once Docker shows its original down."""
+
+    def test_a_paused_copy_docker_does_not_stop_is_not_moved(self, docker):
+        """Docker leaves a paused copy paused. Unpaused later, it would run beside its clone."""
+        _deploy("honeygain")
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        member = docker.named("cashpilot-honeygain-p3")
+        member.status = "paused"  # the fake's stop leaves it paused, as Docker can when the stop fails
+        started_before = list(docker.steps)
+        with pytest.raises(proxy_tunnel.ProxyTunnelError, match="did not stop"):
+            proxy_tunnel._clone_into(docker, member, tunnel)
+        # No clone ran, not even briefly before being removed again.
+        assert [s for s in docker.steps[len(started_before) :] if s[0] == "start"] == []
+        assert docker.named("cashpilot-honeygain-p3") is member and member.status == "paused"
+        assert not [c.name for c in docker.by_id.values() if c.name.endswith(("-next", "-moving"))]
+        assert [
+            c for c in docker.by_id.values() if proxy_tunnel._labels(c).get(proxy_tunnel.LABEL_SERVICE) == "honeygain"
+        ] == [member]
+
+    def test_control_a_stopped_copy_still_moves(self, docker):
+        """An original Docker shows exited is proof enough: its clone takes the name."""
+        _deploy("honeygain")
+        tunnel = docker.named("cashpilot-tunnel-p3")
+        member = docker.named("cashpilot-honeygain-p3")
+        member.stop()
+        clone = proxy_tunnel._clone_into(docker, member, tunnel)
+        assert docker.named("cashpilot-honeygain-p3") is clone and member.id not in docker.by_id
+
+
 class TestPromotionRecoveryFollowups:
     """Beads left by PR #977 on recovering a tunnel promotion a worker exit interrupted."""
 
