@@ -28,6 +28,7 @@ PUBLISHERS = (
     ("earnapp-image", "publish"),
     ("krig-image", "publish"),
     ("srbminer-multi-image", "publish"),
+    ("teneo-beacon-image", "publish"),
     ("xmrig-image", "manifest"),
 )
 BUILD_JOBS = (
@@ -213,7 +214,7 @@ esac
     assert out.read_text() == f"digest={A}\n"
 
 
-@pytest.mark.parametrize("workflow", ["krig-image", "srbminer-multi-image"])
+@pytest.mark.parametrize("workflow", ["krig-image", "srbminer-multi-image", "teneo-beacon-image"])
 def test_the_published_image_carries_the_labels_the_workflow_reads_back(workflow):
     """The input check and the alias step read labels off the published image.
     The digest build must write those same label names, or an unchanged run
@@ -239,6 +240,7 @@ def test_earnapp_still_repairs_a_version_alias_left_behind():
 ALIAS_STEPS = (
     ("krig-image", "publish", "Publish the version alias"),
     ("srbminer-multi-image", "publish", "Publish the version alias"),
+    ("teneo-beacon-image", "publish", "Publish the version alias"),
     ("xmrig-image", "manifest", "Point the version alias at the newest published revision"),
 )
 
@@ -305,7 +307,7 @@ def test_security_md_checks_one_digest_with_both_tools():
 
 
 #: Publishes an image but does not sign it yet. SECURITY.md must say so.
-UNSIGNED_PUBLISHERS = {"teneo-beacon-image": "drumsergio/cashpilot-teneo-beacon"}
+UNSIGNED_PUBLISHERS = {}
 
 
 def test_every_image_publisher_signs_or_security_md_says_it_does_not():
