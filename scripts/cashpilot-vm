@@ -3,6 +3,7 @@
 # that runs a CashPilot worker, so earners deployed to it run in a VM.
 #
 #   sudo bash cashpilot-vm install --ui http://ui-host:8080 [--host-worker NAME]
+#   sudo bash cashpilot-vm install --desktop --owner UID --ref COMMIT --yes
 #   sudo bash cashpilot-vm verify [--json]
 #   sudo bash cashpilot-vm status [--json]
 #   sudo bash cashpilot-vm remove
@@ -33,6 +34,9 @@ export LC_ALL=C
 
 readonly CPVM_VERSION=1
 readonly NS=cashpilot-vm
+# A scratch namespace the guard restores the rendered rules into, so the rules
+# it compares the live ones with come from iptables itself.
+readonly NS_CHECK=cashpilot-vm-check
 readonly TAP=cpvm-tap
 readonly VETH_HOST=cpvm-host
 readonly VETH_NS=cpvm-ns
@@ -55,6 +59,11 @@ readonly GVISOR_SHA512_X86_64=e8ed92b5a4287c33b03803cd936a68b094b3206e3f09e5d862
 # downloads it from the release tag (--ref) and checks it against this hash.
 # tests/test_cashpilot_vm.py fails when the two drift apart.
 readonly COMPOSE_SHA256=3e166d180f6856543e34600f1056fca9a487f5aef01bab2d151d8dff97f4e051
+
+# Desktop mode's guest runs this worker image for both the migrate and the
+# worker service, pinned by digest (the multi-arch index of the tag). Server
+# mode keeps the compose file's own tag.
+readonly WORKER_IMAGE="drumsergio/cashpilot-worker:3.4.0@sha256:2fadd4c385c46add5fd89cb0e77d585d993af621a7b06cc77ab7ea5fdc4ca427"
 
 # Ranges the fence drops for anything leaving the guest. Name, CIDR.
 readonly BLOCKED=(
@@ -136,6 +145,18 @@ CONF="$CONF_DIR/config"
 GUARD_LOCKED=0
 RUN_DIR=/run/cashpilot-vm
 LOG_TAG=cashpilot-vm
+# Desktop mode (install --desktop). DESKTOP_DIR is root's and readable by all:
+# install.json and the owner's worker.key live there, and only Desktop mode
+# makes it. WRAPPER is the one-word entry point Desktop runs with pkexec.
+# STATUS_DIR holds the guard's result for Desktop, which runs without root.
+DESKTOP=0
+DESKTOP_DIR=/var/lib/cashpilot-vm-desktop
+WRAPPER=/usr/local/sbin/cashpilot-vm-desktop
+STATUS_DIR=/run/cashpilot-vm-status
+# Where `ip netns exec` finds per-namespace files such as resolv.conf.
+NETNS_ETC=/etc/netns
+NSSWITCH_CONF=/etc/nsswitch.conf
+is_desktop() { [ "${DESKTOP:-0}" = 1 ]; }
 
 # ---------------------------------------------------------------------------
 # Small helpers
@@ -210,6 +231,16 @@ is_public_ipv4() {
   return 0
 }
 
+# A CIDR that one of the BLOCKED ranges holds whole, so its drop covers it.
+cidr_in_blocked() {
+  local entry b len=${1#*/}
+  for entry in "${BLOCKED[@]}"; do
+    b=${entry#* }
+    if [ "${b#*/}" -le "$len" ] && in_cidr "${1%/*}" "$b"; then return 0; fi
+  done
+  return 1
+}
+
 # Overlap of two CIDRs.
 cidr_overlap() {
   local a=${1%/*} al=${1#*/} b=${2%/*} bl=${2#*/} l
@@ -220,6 +251,9 @@ cidr_overlap() {
 json_str() {
   local s=$1
   s=${s//\\/\\\\}; s=${s//\"/\\\"}; s=${s//$'\n'/\\n}; s=${s//$'\t'/\\t}
+  # Any other control byte (a guest can put one in what it reports) would
+  # make the whole file invalid JSON: it goes.
+  s=${s//[[:cntrl:]]/}
   printf '"%s"' "$s"
 }
 
@@ -232,40 +266,122 @@ host_addrs() {
     { grep -v -e '^127\.' -e "^${NET_BASE//./\\.}\." || true; } | sort -u
 }
 
-# Subnets directly connected to the host that are public space: a LAN
-# numbered in public addresses, or a VPS's neighbours on its provider's segment.
+# The guest's way out, from the kernel's own forwarding lookup for a packet
+# that comes in on the veth from the namespace, policy rules and every table
+# included: "device gateway", with no gateway on a point-to-point link. Fails
+# when there is no such path.
+guest_path() {
+  local out dev gw
+  out=$(ip -4 route get 1.1.1.1 from "$VN_IP" iif "$VETH_HOST" 2>/dev/null) || return 1
+  case "$out" in unreachable* | prohibit* | blackhole* | throw* | local* | broadcast*) return 1 ;; esac
+  dev=$(awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}' <<<"$out")
+  gw=$(awk '{for (i = 1; i < NF; i++) if ($i == "via") {print $(i + 1); exit}}' <<<"$out")
+  [ -n "$dev" ] && [ "$dev" != "$VETH_HOST" ] || return 1
+  printf '%s %s\n' "$dev" "$gw"
+}
+
+# Public space the guest's traffic could reach some other way than its own
+# path: a LAN numbered in public addresses, a VPS's neighbours on its
+# provider's segment, a public subnet behind a VPN's routing table or behind a
+# second router. Every table counts, and a route stays open only when its next
+# hop is the guest's path itself. With no path known, every one is dropped.
+# A policy rule can send a public prefix to a table whose only route is a
+# default through another hop, which the table scan cannot see, and which
+# router it picks can differ address by address inside the prefix. No lookup
+# is trusted for that: every public prefix a `to` selector names is dropped,
+# so the guest loses those policy-routed prefixes, on purpose. The kernel's
+# own local, main and default rules name no `to`. A rule that picks such a
+# table by port, protocol, tos or fwmark instead of by destination is not
+# modelled.
 host_connected_public() {
-  local dst
-  ip -4 route show table main scope link | awk '{print $1, $3}' | while read -r dst dev; do
-    [ "$dev" = "$VETH_HOST" ] && continue
+  local dst path pdev="" pgw="" rules
+  if path=$(guest_path); then read -r pdev pgw <<<"$path"; fi
+  rules=$(ip -4 rule show) || return 1
+  {
+    awk '{for (i = 2; i < NF; i++) if ($i == "to") print $(i + 1)}' <<<"$rules"
+    ip -4 route show table all | awk -v veth="$VETH_HOST" -v pdev="$pdev" -v pgw="$pgw" '
+      $1 ~ /^(default|local|broadcast|anycast|multicast|unreachable|blackhole|prohibit|throw|nat|nexthop)$/ {next}
+      {
+        dev = ""; gw = ""
+        for (i = 2; i < NF; i++) { if ($i == "dev") dev = $(i + 1); if ($i == "via") gw = $(i + 1) }
+        # A multipath route names its next hops on the lines below: no match.
+        # Only a route through the gateway of the path stays open: a subnet
+        # connected on the uplink (no gateway) holds neighbours, even when the
+        # path has no gateway itself (default dev eth0, a point-to-point link).
+        if (dev == veth || (dev != "" && gw != "" && dev == pdev && gw == pgw)) next
+        print $1
+      }'
+  } | while read -r dst; do
     case "$dst" in */*) ;; *) dst="$dst/32" ;; esac
     [ "${dst#*/}" -ge 8 ] || continue
-    is_public_ipv4 "${dst%/*}" || continue
+    # Skipped only when a drop of the fence covers the whole prefix: one that
+    # merely starts in a reserved range (192.0.0.0/8) is mostly public.
+    is_ipv4 "${dst%/*}" || continue
+    cidr_in_blocked "$dst" && continue
     echo "$dst"
   done | sort -u
 }
 
+# What the guest's way out and the fence's public drops are read from: the
+# kernel's forwarding lookup for the guest, the policy rules, the routes of
+# every table and the host's addresses. This computer's own veth and the
+# guest's addresses are left out, as host_addrs does: net_up only ever puts
+# the same ones back, so it never reads as a change of network.
+path_inputs() {
+  local p r
+  p=$(guest_path) || p=none
+  printf '## path\n%s\n' "$p"
+  r=$(ip -4 rule show) || return 1
+  printf '## rules\n%s\n' "$r"
+  r=$(ip -4 route show table all) || return 1
+  echo "## routes"
+  { grep -vE "dev $VETH_HOST( |$)" <<<"$r" || true; } | sort
+  r=$(host_addrs) || return 1
+  printf '## addrs\n%s\n' "$r"
+}
+
 # The home's public IPv4. A connection to it from inside leaves as internet
 # traffic, and most home routers loop it straight back into the LAN (NAT
-# loopback), so the fence drops it. A lookup is reused for two minutes. When
-# every lookup fails, this fails and the guard keeps the guest cut off until a
-# lookup works: the address may have changed, and the fence would miss its drop.
+# loopback), so the fence drops it. It is looked up from inside the namespace,
+# over the guest's own path, so it is the address the guest's traffic leaves
+# from. A lookup is reused for two minutes, and only while the path inputs it
+# was made with still hold: after any change of network it is made again.
+# When every lookup fails, this fails and the guard keeps the guest cut off
+# until a lookup works: the address may have changed, and the fence would miss
+# its drop.
 egress_ip() {
-  local cache="$STATE/egress" age now ip url
+  local cache="$STATE/egress" age now ip url inputs host addr res have_ip="" have_in=""
   now=$(date +%s)
+  inputs=$(path_inputs | cksum) || return 1
   if [ -f "$cache" ]; then
+    { read -r have_ip; read -r have_in; } <"$cache" || true
     age=$((now - $(stat -c %Y "$cache")))
-    if [ "$age" -lt 120 ]; then cat "$cache"; return 0; fi
+    if [ "$have_in" = "$inputs" ] && [ "$age" -lt 120 ] && is_public_ipv4 "$have_ip"; then
+      echo "$have_ip"; return 0
+    fi
   fi
   for url in "${EGRESS_URLS[@]}"; do
-    ip=$(curl -4 -fsS --max-time 5 "$url" 2>/dev/null | tr -d '[:space:]' || true)
+    # The name is resolved here, where the host's resolver works (it may be
+    # 127.0.0.53, which the namespace has not), and the connection is made
+    # from the namespace.
+    host=${url#https://}; host=${host%%/*}
+    addr=$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR == 1 {print $1}' || true)
+    res=()
+    if is_ipv4 "$addr"; then res=(--resolve "$host:443:$addr"); fi
+    ip=$(nsx curl -q -4 -fsS --noproxy '*' --max-time 5 "${res[@]}" "$url" 2>/dev/null | tr -d '[:space:]' || true)
     if is_public_ipv4 "$ip"; then
-      printf '%s\n' "$ip" >"$cache.tmp" && mv "$cache.tmp" "$cache"
+      printf '%s\n%s\n' "$ip" "$inputs" >"$cache.tmp" && mv "$cache.tmp" "$cache"
+      if is_desktop; then
+        mkdir -p "$RUN_DIR" && uptime_now >"$RUN_DIR/internet_ok_up" || true
+      fi
       echo "$ip"; return 0
     fi
   done
   return 1
 }
+
+# The boot clock: the first field of /proc/uptime.
+uptime_now() { local up; read -r up _ </proc/uptime && printf '%s\n' "$up"; }
 
 # ---------------------------------------------------------------------------
 # The fence, inside the namespace
@@ -278,7 +394,13 @@ render_ns_rules() {
   echo ":INPUT ACCEPT [0:0]"
   echo ":OUTPUT ACCEPT [0:0]"
   echo ":POSTROUTING ACCEPT [0:0]"
-  echo "-A PREROUTING -i $VETH_NS -d $VN_IP/32 -p tcp -m tcp --dport $GUEST_WORKER_PORT -m comment --comment cpvm:worker-dnat -j DNAT --to-destination $GUEST_IP:$GUEST_WORKER_PORT"
+  if is_desktop; then
+    # Only a connection that starts on this host reaches the worker. A routed
+    # LAN peer keeps its own source address, so it is never translated.
+    echo "-A PREROUTING -s $VH_IP/32 -i $VETH_NS -d $VN_IP/32 -p tcp -m tcp --dport $GUEST_WORKER_PORT -m comment --comment cpvm:worker-dnat -j DNAT --to-destination $GUEST_IP:$GUEST_WORKER_PORT"
+  else
+    echo "-A PREROUTING -i $VETH_NS -d $VN_IP/32 -p tcp -m tcp --dport $GUEST_WORKER_PORT -m comment --comment cpvm:worker-dnat -j DNAT --to-destination $GUEST_IP:$GUEST_WORKER_PORT"
+  fi
   echo "-A POSTROUTING -s $GUEST_IP/32 -o $VETH_NS -m comment --comment cpvm:masquerade -j MASQUERADE"
   # The UI's connections reach the guest from the tap's own address. With its
   # real source (a container on the host's Docker bridge, say) the guest's
@@ -296,7 +418,11 @@ render_ns_rules() {
   # guest opened gets no pass: each of its packets meets the drops below.
   echo "-A FORWARD -m conntrack --ctstate RELATED,ESTABLISHED --ctdir REPLY -m comment --comment cpvm:reply -j ACCEPT"
   echo "-A FORWARD -i $VETH_NS -o $TAP -d $GUEST_IP/32 -p tcp -m tcp --dport $GUEST_WORKER_PORT -m conntrack --ctstate DNAT -m comment --comment cpvm:worker-in -j ACCEPT"
-  echo "-A FORWARD -i $TAP -o $VETH_NS -d $UI_IP/32 -p tcp -m tcp --dport $UI_PORT -m comment --comment cpvm:ui -j ACCEPT"
+  # Desktop mode has no UI hole: the guest never opens a connection toward
+  # this computer, so VH_IP meets the rfc1918-10 drop like the rest of 10/8.
+  if ! is_desktop; then
+    echo "-A FORWARD -i $TAP -o $VETH_NS -d $UI_IP/32 -p tcp -m tcp --dport $UI_PORT -m comment --comment cpvm:ui -j ACCEPT"
+  fi
   for entry in "${BLOCKED[@]}"; do
     name=${entry%% *}; cidr=${entry#* }
     echo "-A FORWARD -i $TAP -d $cidr -m comment --comment cpvm:$name -j DROP"
@@ -318,10 +444,6 @@ render_ns_rules() {
   echo "COMMIT"
 }
 
-expected_comments() {
-  { grep -o 'cpvm:[^ "]*' <<<"$1" || true; } | sort
-}
-
 # Everything in the namespace that decides where a packet from the guest can
 # go, in a stable form. The tap's up/down flag and its kernel routes are left
 # out: they are what the guard switches.
@@ -341,22 +463,63 @@ ns_fingerprint() {
       "net.ipv6.conf.$TAP.disable_ipv6" "net.ipv6.conf.$VETH_NS.disable_ipv6"; do
       printf '%s=%s\n' "$k" "$(nsx sysctl -n "$k" 2>/dev/null || echo missing)"
     done
+    ns_filter_sections "$NS"
+  } 2>&1
+}
+
+# The packet filter part of the fingerprint, of namespace $1, counters
+# stripped: iptables-save, ip6tables-save and the nft ruleset.
+ns_filter_sections() {
+  {
     echo "## iptables"
-    nsx iptables-save | { grep -v -e '^#' || true; } | sed -E 's/\[[0-9]+:[0-9]+\]//'
+    ip netns exec "$1" iptables-save | { grep -v -e '^#' || true; } | sed -E 's/\[[0-9]+:[0-9]+\]//'
     echo "## ip6tables"
-    nsx ip6tables-save 2>/dev/null | grep -v -e '^#' | sed -E 's/\[[0-9]+:[0-9]+\]//' || true
+    ip netns exec "$1" ip6tables-save 2>/dev/null | grep -v -e '^#' | sed -E 's/\[[0-9]+:[0-9]+\]//' || true
     if has nft; then
       echo "## nft"
-      nsx nft -s list ruleset 2>/dev/null || true
+      ip netns exec "$1" nft -s list ruleset 2>/dev/null || true
     fi
   } 2>&1
 }
 
+# How iptables itself reads RULES back: restored into an empty scratch
+# namespace and saved there, in the fingerprint's form. iptables-save prints
+# a rule's options in its own order, so the rendered text is never what it
+# reads back; this is. The scratch namespace goes again on every path.
+ns_expected_filter() {
+  local out rc=0
+  ip netns del "$NS_CHECK" 2>/dev/null || true
+  ip netns add "$NS_CHECK" || return 1
+  if ip netns exec "$NS_CHECK" iptables-restore <<<"$1"; then
+    out=$(ns_filter_sections "$NS_CHECK") || rc=1
+  else
+    rc=1
+  fi
+  ip netns del "$NS_CHECK" 2>/dev/null || rc=1
+  [ "$rc" = 0 ] || return 1
+  printf '%s\n' "$out"
+}
+
 ns_exists() { [ -e "/run/netns/$NS" ]; }
+ns_inode() { stat -L -c %i "/run/netns/$NS" 2>/dev/null; }
 
 # The namespace, the veth pair and the tap. The tap is created down; only the
-# guard brings it up.
+# guard brings it up. It may lower a tap that was up, so it is a cut: under
+# the fence lock, which it keeps, with the cut count moved before and after.
+# As every cut, it lowers the tap first, before it waits for the lock, so a
+# net_up that fails at any point leaves the tap down.
 net_up() {
+  local rc=0
+  nsx ip link set "$TAP" down 2>/dev/null || true
+  link_lock || return 1
+  CUT_HELD=1
+  cut_count_bump || rc=1
+  net_up_steps || rc=1
+  cut_count_bump || rc=1
+  return "$rc"
+}
+
+net_up_steps() {
   # Each step is checked by hand: the guard calls this with errexit off.
   if ! ns_exists; then
     ip netns add "$NS" || return 1
@@ -379,6 +542,10 @@ net_up() {
   nsx ip link set "$TAP" down || return 1
   nsx ip addr replace "$TAP_GW/30" dev "$TAP" || return 1
   nsx sysctl -qw net.ipv4.ip_forward=1 || return 1
+  # Which namespace the fence is in, so a guest in any other one (the handle
+  # deleted and made again while QEMU holds the old one) never counts as cut.
+  mkdir -p "$RUN_DIR" || return 1
+  ns_inode >"$RUN_DIR/ns.inode" || return 1
   # The host's rules carry the guest's traffic, not its fence. If they cannot
   # be put in now, the guest still starts cut off, and the guard tries again.
   host_rules_ensure || warn "the host's forwarding, NAT or worker-port rules could not be put in; the guard tries again"
@@ -389,26 +556,171 @@ ns_ready() {
   ns_exists && nsx ip -4 -o addr show dev "$TAP" 2>/dev/null | grep -qF "inet $TAP_GW/30 "
 }
 
-# Fails only when the tap is still up after this: then the guest itself is
-# stopped, because a guest that cannot be cut off must not keep running.
+# Succeeds only on a proven cut: the tap reads down in the namespace net_up
+# set up, and every QEMU of the guest runs in that namespace. Anything else
+# (the tap still up, a link that cannot be read, a QEMU in another namespace)
+# stops the guest, and then only a guest that is gone counts as cut. A guest
+# that can be neither cut off nor stopped fails this.
+#
+# The cut is made under the fence lock, which link_cut keeps: no other process
+# raises the tap between this cut and the end of whatever the caller changes
+# under it. A cut never waits for the lock with the tap up: when the lock is
+# busy, the tap goes down first, without it, and only then does link_cut
+# wait. A lock that cannot be had at all leaves the tap down, but that is no
+# cut the caller may change anything under, so this fails.
 link_cut() {
-  local pid
+  local rc=0
+  if [ "$LINK_LOCKED" != 1 ] && ! link_trylock; then
+    nsx ip link set "$TAP" down 2>/dev/null || true
+    if ! link_lock; then
+      log "the fence lock could not be taken; the guest's link was set down without it"
+      return 1
+    fi
+  fi
+  CUT_HELD=1
+  cut_count_bump || rc=1
+  link_cut_once || rc=1
+  cut_count_bump || rc=1
+  return "$rc"
+}
+
+# Every event that lowers or may lower the tap moves the cut count before it
+# starts and again once it is over. A proof notes the count before its probes
+# and after them, so a cut and repair that left the tap and the fence as they
+# were reads as a moved count, never as no cut at all. Only under the fence
+# lock, so no write is ever lost or put back stale; a count that cannot be
+# moved fails the cut.
+cut_count_bump() {
+  [ "$LINK_LOCKED" = 1 ] || return 1
+  local n=""
+  read -r n 2>/dev/null <"$RUN_DIR/cut.count" || n=0
+  [[ "$n" =~ ^[0-9]+$ ]] || n=0
+  { echo $((10#$n + 1)) >"$RUN_DIR/cut.count.tmp" && mv -f "$RUN_DIR/cut.count.tmp" "$RUN_DIR/cut.count"; } 2>/dev/null
+}
+
+link_cut_once() {
   nsx ip link set "$TAP" down 2>/dev/null || true
-  tap_up || return 0
-  if pid=$(guest_pid); then kill -9 "$pid" 2>/dev/null || true; fi
-  log "FAILED: the tap did not go down, so the guest was stopped"
+  if [ "$(tap_state)" = down ] && guest_in_ns; then return 0; fi
+  log "the guest's link did not read down in the fence's namespace, so the guest is stopped"
+  guest_halt
+  if guest_gone; then return 0; fi
+  log "FAILED: could not cut the guest"
   return 1
 }
 
+# The guest's QEMU processes: named after the guest, and running a QEMU. The
+# name alone is not enough: an admin's `watch pgrep -af process=cashpilot-vm`
+# or `ps | grep` carries it in the host's namespace, and so does `ip netns
+# exec` in the moment before it enters the guest's namespace. Fails when the
+# list cannot be known: pgrep itself failed (exit 2 or more; 1 is no match),
+# or a process that is still there has a program that cannot be read. A
+# process that exited since pgrep is simply gone.
+guest_qemu_pids() {
+  local pid exe pids rc=0
+  pids=$(pgrep -f 'process=cashpilot-vm' 2>/dev/null) || rc=$?
+  [ "$rc" -le 1 ] || return 1
+  for pid in $pids; do
+    if ! exe=$(readlink "/proc/$pid/exe" 2>/dev/null); then
+      [ ! -e "/proc/$pid" ] || return 1
+      continue
+    fi
+    case "${exe##*/}" in qemu-*) echo "$pid" ;; esac
+  done
+}
+
+# Every QEMU of the guest runs in the namespace net_up recorded, and that is
+# still the one the handle names: the fence and the tap read go through the
+# handle. net_up can make the namespace again and fail before it records it.
+# True with no guest at all, false when any side cannot be read, the list of
+# the guest's processes included.
+guest_in_ns() {
+  local pid pids want have now=""
+  read -r want 2>/dev/null <"$RUN_DIR/ns.inode" || want=""
+  pids=$(guest_qemu_pids) || return 1
+  for pid in $pids; do
+    [ -n "$want" ] || return 1
+    [ -n "$now" ] || now=$(ns_inode) || return 1
+    [ "$now" = "$want" ] || return 1
+    have=$(readlink "/proc/$pid/ns/net" 2>/dev/null) || return 1
+    [ "$have" = "net:[$want]" ] || return 1
+  done
+  return 0
+}
+
+# Stops the guest whatever its link says: through systemd, which then does
+# not restart it, or with a kill on Unraid. Under systemd the marker tells the
+# guard to start the guest again once the fence checks out.
+guest_halt() {
+  local pid
+  if is_unraid; then
+    for pid in $(guest_qemu_pids); do kill -9 "$pid" 2>/dev/null || true; done
+    sleep 1
+  else
+    mkdir -p "$RUN_DIR" && : >"$RUN_DIR/halted" || true
+    systemctl stop cashpilot-vm.service >/dev/null 2>&1 || true
+  fi
+}
+
+# The way back from guest_halt, after a pass that found the fence as it
+# should be: the guard starts the guest it stopped, as systemd restarted a
+# killed one before. guest_run never brings it up over a link the fence does
+# not cover. A guest that `stop` or Desktop's Stop took down stays down.
+guest_restart_if_halted() {
+  [ -e "$RUN_DIR/halted" ] || return 0
+  if is_desktop && [ -e "$STATE/stopped" ]; then rm -f "$RUN_DIR/halted"; return 0; fi
+  systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1 || return 0
+  rm -f "$RUN_DIR/halted"
+  log "the guard had stopped the guest to cut it off; the fence checks out, so the guest starts again"
+}
+
+# Gone only on a list of the guest's processes that was read and is empty.
+guest_gone() {
+  local pids
+  if ! is_unraid; then
+    [ "$(systemctl show -p MainPID --value cashpilot-vm.service 2>/dev/null)" = 0 ] || return 1
+  fi
+  pids=$(guest_qemu_pids) || return 1
+  [ -z "$pids" ]
+}
+
+# The raise, by a holder of the fence lock only. It moves the cut count: a
+# proof starts with the tap up, so a raise after its start means the tap went
+# down in between, by a cut that may have left no trace of its own (one made
+# without the lock), and the proof drops its result.
 link_connect() {
-  nsx ip link set "$TAP" up
+  [ "$LINK_LOCKED" = 1 ] || return 1
+  cut_count_bump || return 1
+  nsx ip link set "$TAP" up || return 1
+  CUT_HELD=0
 }
 
 tap_up() {
   nsx ip -o link show "$TAP" 2>/dev/null | grep -q '[<,]UP[,>]'
 }
 
+# up, down or unreadable: a failed read is never taken for down here.
+tap_state() {
+  local out
+  out=$(nsx ip -o link show "$TAP" 2>/dev/null) || { echo unreadable; return 0; }
+  if grep -q '[<,]UP[,>]' <<<"$out"; then echo up; else echo down; fi
+}
+
+# The guard checks the fence but keeps the guest's link down: Desktop's Stop
+# left its marker, or a proof found a leak (Start takes both away).
+guest_held_down() { is_desktop && { [ -e "$STATE/stopped" ] || [ -e "$STATE/leak" ]; }; }
+
+# The guard's way to raise the link: down instead while the guest is held down.
+guard_connect() {
+  if guest_held_down; then
+    link_cut
+    return
+  fi
+  link_connect
+}
+
 apply_ns_rules() {
+  # A change of the fence: under the fence lock, which it keeps.
+  link_lock || return 1
   # Nothing in the namespace's packet filter survives but the rendered rules:
   # the nft flush removes every table (the iptables-nft ones too), and
   # iptables-restore replaces each table it names in one step.
@@ -417,24 +729,43 @@ apply_ns_rules() {
 }
 
 # After apply_ns_rules: the namespace's packet filter holds the rendered rules
-# and nothing else. Same rules by comment and by count, every other table
-# empty with its chains on ACCEPT, no IPv6 rule, and no nft table that
-# iptables did not make.
+# and nothing else. Every line of the live save (each rule with every match,
+# the chains and their policies, IPv6 and nft) is what iptables itself makes
+# of the rendered rules in a scratch namespace. Prints that expected part,
+# which is what the golden copy holds: the live result is never the golden.
 ns_filter_matches() {
-  local want=$1 save
-  save=$(nsx iptables-save | { grep -v '^#' || true; })
-  [ "$(expected_comments "$want")" = "$(expected_comments "$save")" ] || return 1
-  [ "$(grep -c '^-A' <<<"$want")" = "$(grep -c '^-A' <<<"$save")" ] || return 1
-  awk '/^\*/ {t = substr($0, 2)} t != "nat" && t != "filter" && (/^-A/ || (/^:/ && $2 != "ACCEPT")) {bad = 1} END {exit bad}' <<<"$save" || return 1
-  # Captured first: with pipefail, grep -q closing the pipe early could turn a match into a failure.
-  save=$(nsx ip6tables-save 2>/dev/null || true)
-  if grep -q '^-A' <<<"$save"; then return 1; fi
-  if has nft; then
-    save=$(nsx nft list tables 2>/dev/null || true)
-    if grep -qvx -e 'table ip nat' -e 'table ip filter' -e '' <<<"$save"; then return 1; fi
-  fi
-  return 0
+  local want live
+  want=$(ns_expected_filter "$1") || return 1
+  live=$(ns_filter_sections "$NS") || return 1
+  fp_same "$live" "$want" || return 1
+  printf '%s\n' "$want"
 }
+
+# A fingerprint in the form it is compared in. In its iptables and ip6tables
+# sections each table is one block, sorted by name, and a table with nothing
+# in it (only built-in chains on ACCEPT, no rule) is left out. iptables-legacy
+# prints its tables in the order the namespace first used them, and keeps a
+# table once anything touched it (an admin's `iptables -t mangle -S`), so
+# the same rules can read back in another order or with an empty table more.
+# Neither lets a packet through. A table that holds anything still counts.
+fp_norm() {
+  awk '
+    function flush(   i, j, t) {
+      for (i = 2; i <= n; i++) { t = b[i]; for (j = i - 1; j >= 1 && b[j] > t; j--) b[j + 1] = b[j]; b[j + 1] = t }
+      for (i = 1; i <= n; i++) printf "%s", b[i]
+      n = 0
+    }
+    /^## / { if (sect) flush(); sect = ($0 == "## iptables" || $0 == "## ip6tables"); blk = ""; print; next }
+    !sect { print; next }
+    /^\*/ { blk = $0 "\n"; empty = 1; next }
+    blk != "" && $0 == "COMMIT" { if (!empty) b[++n] = blk $0 "\n"; blk = ""; next }
+    blk != "" { blk = blk $0 "\n"; if ($0 !~ /^:[^ ]+ ACCEPT *$/) empty = 0; next }
+    { print }
+    END { if (sect) flush() }
+  '
+}
+
+fp_same() { [ "$(fp_norm <<<"$1")" = "$(fp_norm <<<"$2")" ]; }
 
 # The part of the fingerprint outside the packet filter: links, addresses,
 # rules, routes and sysctls.
@@ -475,6 +806,7 @@ ns_base_ok() {
 # ---------------------------------------------------------------------------
 
 host_chain_rules() {
+  if is_desktop; then host_chain_rules_desktop "$1"; return; fi
   case "$1" in
     nat-CPVM-POST) echo "-A CPVM-POST -s $VETH_NET ! -o $VETH_HOST -m comment --comment $TAG -j MASQUERADE" ;;
     nat-CPVM-PRE) echo "-A CPVM-PRE -p tcp -m addrtype --dst-type LOCAL -m tcp --dport $HOST_PORT -m comment --comment $TAG -j DNAT --to-destination $VN_IP:$GUEST_WORKER_PORT" ;;
@@ -494,6 +826,38 @@ host_chain_rules() {
   esac
 }
 
+# Desktop mode: no port on this host leads to the guest, and the guest's
+# traffic leaves only through the device of its verified path (guest_path).
+# Fails with no path, so the guard never writes a chain without its uplink.
+# In iptables -S's own order, so a pass that changes nothing writes nothing.
+host_chain_rules_desktop() {
+  local path uplink entry
+  path=$(guest_path) || return 1
+  uplink=${path%% *}
+  case "$1" in
+    nat-CPVM-POST) echo "-A CPVM-POST -s $VETH_NET -o $uplink -m comment --comment $TAG -j MASQUERADE" ;;
+    filter-CPVM-FWD)
+      # A guest connection that a host DNAT rewrote (a public address sent to
+      # the LAN, say) is dropped whatever the namespace let through.
+      echo "-A CPVM-FWD -i $VETH_HOST -m conntrack --ctstate DNAT -m comment --comment $TAG -j DROP"
+      # A stateless rewrite before conntrack (nft `ip daddr set`) leaves no
+      # DNAT state, so the destination is checked again as the host forwards
+      # it. Written in the order `iptables -S` prints it back.
+      for entry in "${BLOCKED[@]}"; do
+        echo "-A CPVM-FWD -d ${entry#* } -i $VETH_HOST -m comment --comment $TAG -j DROP"
+      done
+      echo "-A CPVM-FWD -i $VETH_HOST -o $uplink -m comment --comment $TAG -j ACCEPT"
+      echo "-A CPVM-FWD -o $VETH_HOST -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment $TAG -j ACCEPT"
+      echo "-A CPVM-FWD -i $VETH_HOST -m comment --comment $TAG -j DROP"
+      echo "-A CPVM-FWD -o $VETH_HOST -m comment --comment $TAG -j DROP"
+      ;;
+    filter-CPVM-IN)
+      echo "-A CPVM-IN -i $VETH_HOST -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment $TAG -j ACCEPT"
+      echo "-A CPVM-IN -i $VETH_HOST -m comment --comment $TAG -j DROP"
+      ;;
+  esac
+}
+
 # table chain hook-chain match
 readonly HOST_CHAINS=(
   "nat CPVM-POST POSTROUTING"
@@ -502,8 +866,31 @@ readonly HOST_CHAINS=(
   "filter CPVM-FWD FORWARD"
   "filter CPVM-IN INPUT"
 )
+readonly HOST_CHAINS_DESKTOP=(
+  "nat CPVM-POST POSTROUTING"
+  "filter CPVM-FWD FORWARD"
+  "filter CPVM-IN INPUT"
+)
 
+# 1 once host_rules_ensure set the filter FORWARD policy to DROP (install's ledger).
+FORWARD_POLICY_SET=0
+# 1 once host_rules_ensure changed something: a repair voids a proof.
+HOST_RULES_CHANGED=0
+
+# Under the fence lock, read and changes alike. It lets the lock go again only
+# when it took it and no cut is in force: after a cut the caller holds it
+# until it raises the link or ends. Every iptables call here and elsewhere
+# waits at most 10 s for the xtables lock (-w 10), since its callers hold the
+# fence or guard lock meanwhile: a timeout fails the call, and so the step.
 host_rules_ensure() {
+  local took=0 rc=0
+  if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 1; took=1; fi
+  if is_desktop; then host_rules_ensure_desktop || rc=1; else host_rules_ensure_server || rc=1; fi
+  if [ "$took" = 1 ] && [ "$CUT_HELD" != 1 ]; then link_unlock; fi
+  return "$rc"
+}
+
+host_rules_ensure_server() {
   local entry table chain hook want have changed=0
   if [ "$(sysctl -n net.ipv4.ip_forward)" != 1 ]; then
     sysctl -qw net.ipv4.ip_forward=1 || return 1; changed=1
@@ -511,52 +898,174 @@ host_rules_ensure() {
   for entry in "${HOST_CHAINS[@]}"; do
     read -r table chain hook <<<"$entry"
     # Each step is checked by hand: the guard calls this with errexit off.
-    iptables -w -t "$table" -N "$chain" 2>/dev/null || true
+    iptables -w 10 -t "$table" -N "$chain" 2>/dev/null || true
     want=$(host_chain_rules "$table-$chain") || return 1
-    have=$(iptables -w -t "$table" -S "$chain") || return 1
+    have=$(iptables -w 10 -t "$table" -S "$chain") || return 1
     have=$(grep -v -- "^-N $chain" <<<"$have" || true)
     if [ "$want" != "$have" ]; then
-      iptables -w -t "$table" -F "$chain" || return 1
+      iptables -w 10 -t "$table" -F "$chain" || return 1
       while IFS= read -r rule; do
         [ -n "$rule" ] || continue
         # shellcheck disable=SC2086
-        iptables -w -t "$table" ${rule} || return 1
+        iptables -w 10 -t "$table" ${rule} || return 1
       done <<<"$want"
       changed=1
     fi
     # Our jump goes first, so no other chain decides before ours.
-    if [ "$(iptables -w -t "$table" -S "$hook" | sed -n 2p)" != "-A $hook -j $chain" ]; then
-      while iptables -w -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do :; done
-      iptables -w -t "$table" -I "$hook" 1 -j "$chain" || return 1
+    if [ "$(iptables -w 10 -t "$table" -S "$hook" | sed -n 2p)" != "-A $hook -j $chain" ]; then
+      while iptables -w 10 -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do :; done
+      iptables -w 10 -t "$table" -I "$hook" 1 -j "$chain" || return 1
       changed=1
     fi
   done
+  host_rules_firewalld changed || return 1
+  if [ "$changed" = 1 ]; then
+    HOST_RULES_CHANGED=1
+    log "host side: forwarding, NAT or the worker port put back"
+  fi
+  return 0
+}
+
+# Desktop mode. CPVM-FWD holds the fence's host half: a flush with the
+# guest's link up would leave its packets to FORWARD's policy. And on a
+# laptop with forwarding off and an open FORWARD policy, turning forwarding
+# on would make it route for its LAN peers. So everything is read first, and
+# a read that fails changes nothing; then, if anything is to change, the cut
+# is proven before the first change. A tap that cannot be read is not down,
+# and a guest that cannot be cut off fails the repair untouched. With
+# forwarding off the guest has no path yet, so its chains are worked out
+# only once the policy is closed and forwarding is on.
+host_rules_ensure_desktop() {
+  local entry table chain hook have fwd policy="" i n=0 fw=0
+  local tables=() names=() hooks=() exists=() jumps=() wants=() fills=()
+  fwd=$(sysctl -n net.ipv4.ip_forward 2>/dev/null) || return 1
+  case "$fwd" in 0 | 1) ;; *) return 1 ;; esac
+  if [ "$fwd" = 0 ]; then
+    policy=$(iptables -w 10 -S FORWARD 2>/dev/null) || return 1
+    policy=$(sed -n 1p <<<"$policy")
+    case "$policy" in "-P FORWARD ACCEPT" | "-P FORWARD DROP") ;; *) return 1 ;; esac
+  fi
+  for entry in "${HOST_CHAINS_DESKTOP[@]}"; do
+    read -r table chain hook <<<"$entry"
+    # The hook chain is built in, so a failed read of it is a failed read.
+    have=$(iptables -w 10 -t "$table" -S "$hook" 2>/dev/null) || return 1
+    if [ "$(sed -n 2p <<<"$have")" = "-A $hook -j $chain" ]; then jumps+=(0); else jumps+=(1); fi
+    # With its table readable, a chain that cannot be listed is not there
+    # (the first net-up): it is made after the cut.
+    if have=$(iptables -w 10 -t "$table" -S "$chain" 2>/dev/null); then
+      exists+=(1); wants+=("$(grep -v -- "^-N $chain" <<<"$have" || true)")
+    else
+      exists+=(0); wants+=("")
+    fi
+    tables+=("$table") names+=("$chain") hooks+=("$hook")
+  done
+  # wants holds what each chain has; host_rules_plan turns it into what it
+  # needs and whether that differs.
+  if [ "$fwd" = 1 ]; then
+    host_rules_plan || return 1
+    for i in "${!names[@]}"; do
+      if [ "${fills[$i]}" != 0 ] || [ "${jumps[$i]}" != 0 ]; then n=$((n + 1)); fi
+    done
+  fi
+  if has firewall-cmd && firewall-cmd --state >/dev/null 2>&1 &&
+    [ "$(firewall-cmd --get-zone-of-interface="$VETH_HOST" 2>/dev/null || true)" != trusted ]; then
+    fw=1
+  fi
+  if [ "$fwd" = 1 ] && [ "$n" = 0 ] && [ "$fw" = 0 ]; then return 0; fi
+  guard_cut "the host's rules were rewritten" || return 1
+  if [ "$fwd" = 0 ]; then
+    if [ "$policy" = "-P FORWARD ACCEPT" ]; then
+      forward_policy_mark || return 1
+      iptables -w 10 -P FORWARD DROP || return 1
+      FORWARD_POLICY_SET=1
+    fi
+    sysctl -qw net.ipv4.ip_forward=1 || return 1
+    host_rules_plan || return 1
+  fi
+  for i in "${!names[@]}"; do
+    table=${tables[$i]} chain=${names[$i]} hook=${hooks[$i]}
+    if [ "${exists[$i]}" = 0 ]; then iptables -w 10 -t "$table" -N "$chain" || return 1; fi
+    if [ "${fills[$i]}" != 0 ]; then
+      iptables -w 10 -t "$table" -F "$chain" || return 1
+      while IFS= read -r rule; do
+        [ -n "$rule" ] || continue
+        # shellcheck disable=SC2086
+        iptables -w 10 -t "$table" ${rule} || return 1
+      done <<<"${wants[$i]}"
+    fi
+    # Our jump goes first, so no other chain decides before ours.
+    if [ "${jumps[$i]}" = 1 ]; then
+      while iptables -w 10 -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do :; done
+      iptables -w 10 -t "$table" -I "$hook" 1 -j "$chain" || return 1
+    fi
+  done
+  [ "$fw" = 0 ] || host_rules_firewalld || return 1
+  HOST_RULES_CHANGED=1
+  log "host side: forwarding, NAT or the worker port put back"
+  return 0
+}
+
+# The ledger's mark for the FORWARD policy, made before the policy changes,
+# so a run that dies right after the change still leaves it for Undo. A file
+# beside install.json: the guard closes the policy too (after a reboot turned
+# forwarding off), and only the install writes install.json. A mark that
+# cannot be made leaves the policy, and forwarding, as they are.
+forward_policy_mark() {
+  : >"$DESKTOP_DIR/forward_policy_set" || return 1
+  L_FORWARD_POLICY_SET=true
+}
+
+# For host_rules_ensure_desktop: wants[i] goes from what chain i holds to
+# what it needs (from the guest's path), and fills[i] says whether to write it.
+host_rules_plan() {
+  local i want
+  fills=()
+  for i in "${!names[@]}"; do
+    want=$(host_chain_rules "${tables[$i]}-${names[$i]}") || return 1
+    if [ "${exists[$i]}" = 1 ] && [ "$want" = "${wants[$i]}" ]; then fills+=(0); else fills+=(1); fi
+    wants[i]=$want
+  done
+}
+
+# The veth in firewalld's trusted zone, when firewalld runs. With an
+# argument, sets that variable to 1 when it changed something.
+host_rules_firewalld() {
   if has firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
     if [ "$(firewall-cmd --get-zone-of-interface="$VETH_HOST" 2>/dev/null || true)" != trusted ]; then
       firewall-cmd -q --zone=trusted --add-interface="$VETH_HOST" >/dev/null 2>&1 || return 1
       firewall-cmd -q --permanent --zone=trusted --add-interface="$VETH_HOST" >/dev/null 2>&1 || true
-      changed=1
+      if [ -n "${1:-}" ]; then printf -v "$1" 1; fi
     fi
   fi
-  [ "$changed" = 0 ] || log "host side: forwarding, NAT or the worker port put back"
   return 0
 }
 
+# host_rules_remove [keep-firewalld]: keep-firewalld leaves the trusted-zone
+# entry, which Desktop mode's ledger says was there before the install.
 host_rules_remove() {
   local entry table chain hook
   for entry in "${HOST_CHAINS[@]}"; do
     read -r table chain hook <<<"$entry"
-    while iptables -w -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do :; done
-    iptables -w -t "$table" -F "$chain" 2>/dev/null || true
-    iptables -w -t "$table" -X "$chain" 2>/dev/null || true
+    while iptables -w 10 -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do :; done
+    iptables -w 10 -t "$table" -F "$chain" 2>/dev/null || true
+    iptables -w 10 -t "$table" -X "$chain" 2>/dev/null || true
   done
-  if has firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
+  if [ "${1:-}" = keep-firewalld ]; then
+    :
+  elif has firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
     firewall-cmd -q --zone=trusted --remove-interface="$VETH_HOST" >/dev/null 2>&1 || true
     firewall-cmd -q --permanent --zone=trusted --remove-interface="$VETH_HOST" >/dev/null 2>&1 || true
   elif has firewall-offline-cmd; then
     # firewalld stopped: its saved zone still names the interface.
     firewall-offline-cmd --zone=trusted --remove-interface="$VETH_HOST" >/dev/null 2>&1 || true
   fi
+}
+
+# The host's firewall reads back, and none of our rules or chains is in it.
+host_rules_gone() {
+  local rules
+  has iptables-save && rules=$(iptables-save 2>/dev/null) || return 1
+  ! grep -q -e CPVM -e "$TAG" <<<"$rules"
 }
 
 # The trusted zone's saved interfaces, with firewalld running or not.
@@ -578,6 +1087,92 @@ write_guard_state() {
   printf '{"state": %s, "reason": %s, "checked_at": %s}\n' \
     "$(json_str "$state")" "$(json_str "$reason")" "$(date +%s)" >"$RUN_DIR/fence.json.tmp"
   mv "$RUN_DIR/fence.json.tmp" "$RUN_DIR/fence.json"
+  # The same, one line each, for write_status, with the boot-clock time of
+  # the check: a later status write must not make an old result look fresh.
+  if is_desktop; then
+    printf '%s\n%s\n%s\n' "$state" "${reason//$'\n'/ }" "$(uptime_now || true)" >"$RUN_DIR/guard.state.tmp" && mv -f "$RUN_DIR/guard.state.tmp" "$RUN_DIR/guard.state"
+  fi
+}
+
+# A JSON array of strings, one per argument.
+json_list() {
+  local out="" a
+  for a in "$@"; do out+="${out:+, }$(json_str "$a")"; done
+  printf '[%s]' "$out"
+}
+
+# A file's content if it holds a JSON value that opens with $2 ({ or [),
+# or $3. Used for the files the guard and the proof write atomically.
+json_file_or() {
+  local v=""
+  [ -s "$1" ] && v=$(cat "$1" 2>/dev/null)
+  if [ "${v:0:1}" = "$2" ]; then printf '%s' "$v"; else printf '%s' "$3"; fi
+}
+
+# Desktop mode: the guard's result as Desktop reads it, without root. Desktop
+# ages it by the boot clock (checked_up, the uptime of the guard's check) and
+# trusts it only from this boot and this install. The folder and the file are world-readable
+# on purpose: umask 077 makes $RUN_DIR untraversable, so it cannot live there.
+#
+# Files other steps keep in $RUN_DIR and this copies in: gen (the generation
+# counter), host_rules (ok or failed, from the last pass), internet_ok_up (the
+# uptime of the last egress lookup from the namespace that worked),
+# guest_internet_up (the same for the guest's own check), cuts.json
+# (a JSON array), last_cut.json, proof.json (a JSON object) and proof.running.
+write_status() {
+  is_desktop || return 0
+  local tmp rc=1 took=0
+  # Under the fence lock, so it never lands between a network change and its cut.
+  if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 1; took=1; fi
+  if mkdir -p "$STATUS_DIR" && chmod 0755 "$STATUS_DIR" && tmp=$(mktemp "$STATUS_DIR/.status.XXXXXX"); then
+    if status_json >"$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$STATUS_DIR/status.json"; then
+      rc=0
+    else
+      rm -f "$tmp"
+    fi
+  fi
+  [ "$took" = 0 ] || link_unlock
+  return "$rc"
+}
+
+status_json() {
+  local install_id="" boot_id="" up="" gen=0 state=unknown reason="" host_rules=failed guest=stopped stopped=false
+  local inet=null ginet=null path="" uplink="" gw="" main_default=null addrs=() a running=false v
+  [ -f "$DESKTOP_DIR/install.json" ] && install_id=$(ij_str install_id "$DESKTOP_DIR/install.json")
+  boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
+  read -r v 2>/dev/null <"$RUN_DIR/gen" || v=""
+  [[ "$v" =~ ^[0-9]+$ ]] && gen=$v
+  if [ -f "$RUN_DIR/guard.state" ]; then
+    { read -r state; read -r reason; read -r up; } <"$RUN_DIR/guard.state" || true
+  fi
+  [[ "$up" =~ ^[0-9]+(\.[0-9]+)?$ ]] || up=null
+  read -r v 2>/dev/null <"$RUN_DIR/host_rules" || v=""
+  [ "$v" = ok ] && host_rules=ok
+  guest_pid >/dev/null 2>&1 && guest=running
+  [ -e "$STATE/stopped" ] && stopped=true
+  read -r v 2>/dev/null <"$RUN_DIR/internet_ok_up" || v=""
+  [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && inet=$v
+  read -r v 2>/dev/null <"$RUN_DIR/guest_internet_up" || v=""
+  [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] && ginet=$v
+  [ -e "$RUN_DIR/proof.running" ] && running=true
+  if path=$(guest_path 2>/dev/null); then read -r uplink gw <<<"$path"; fi
+  v=$(ip -4 route show default table main 2>/dev/null | awk 'NR == 1 {
+    d = ""; g = ""; for (i = 2; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "via") g = $(i + 1) }
+    print d, g }')
+  if [ -n "$v" ]; then
+    read -r a v <<<"$v"
+    main_default="{\"dev\": $(json_str "$a"), \"gateway\": $(json_str "$v")}"
+  fi
+  while read -r a; do [ -n "$a" ] && addrs+=("$a"); done < <(host_addrs 2>/dev/null || true)
+  printf '{"schema": 1, "install_id": %s, "boot_id": %s, "checked_at": %s, "checked_up": %s, "gen": %s,\n' \
+    "$(json_str "$install_id")" "$(json_str "$boot_id")" "$(date +%s)" "$up" "$gen"
+  printf ' "guard": {"state": %s, "reason": %s}, "tap": %s, "guest": %s, "stopped": %s, "host_rules": %s,\n' \
+    "$(json_str "$state")" "$(json_str "$reason")" "$(json_str "$(tap_state)")" "$(json_str "$guest")" "$stopped" "$(json_str "$host_rules")"
+  printf ' "internet_ok_up": %s, "guest_internet_up": %s, "path": {"uplink": %s, "gateway": %s, "main_default": %s, "addrs": %s},\n' \
+    "$inet" "$ginet" "$(json_str "$uplink")" "$(json_str "$gw")" "$main_default" "$(json_list "${addrs[@]}")"
+  printf ' "cuts": %s, "last_cut": %s, "proof_running": %s, "proof": %s}\n' \
+    "$(json_file_or "$RUN_DIR/cuts.json" "[" "[]")" "$(json_file_or "$RUN_DIR/last_cut.json" "{" null)" \
+    "$running" "$(json_file_or "$RUN_DIR/proof.json" "{" null)"
 }
 
 # Tell the guest's worker what the outer fence looks like, so the UI can show
@@ -610,10 +1205,158 @@ hold_is_live() {
 guard_fail() {
   write_guard_state failed "$1"
   log "FAILED: $1; the guest stays cut off"
+  write_status || warn "the status for Desktop could not be written"
+}
+
+# ---------------------------------------------------------------------------
+# The fence lock ($RUN_DIR/link.lock, fd 8), in both modes. Every act that
+# cuts the guest, changes the fence (the host's chains, the namespace's
+# rules, links and sysctls) or raises the tap holds it, and so does every
+# change of the cut count, of gen and of status.json. A cut takes it and
+# keeps it until the same process raises the tap or ends its work with the
+# guest left cut, so no other process raises the tap between a proven cut
+# and the last change made under it.
+#
+# Order: the guard lock (fd 9) first, then the proof lock (fd 7), then this
+# one. Nothing waits for fd 9 or fd 7 while it holds this one, and nothing
+# holds it across a systemctl call that starts a unit which takes it.
+#
+# A proof never waits on it before its probes: it reads the cut count, gen
+# and the tap under a try that does not wait (fence_snapshot). A lock that is
+# busy, or a value that cannot be read, reads as a change, so the result is
+# dropped. Desktop's end look waits for it (bounded), so a leak found is not
+# lost to a lock that is merely busy.
+#
+# Desktop mode's gen counts everything that voids a proof.
+# ---------------------------------------------------------------------------
+
+LINK_LOCKED=0
+# 1 from a cut (link_cut, net_up) until the raise: the lock stays held.
+CUT_HELD=0
+# Waits up to $1 seconds (30 by default).
+link_lock() {
+  [ "$LINK_LOCKED" = 1 ] && return 0
+  mkdir -p "$RUN_DIR" || return 1
+  exec 8>"$RUN_DIR/link.lock"
+  flock -w "${1:-30}" 8 || { exec 8>&-; return 1; }
+  LINK_LOCKED=1
+}
+# The same, without waiting: fails when another process holds it.
+link_trylock() {
+  [ "$LINK_LOCKED" = 1 ] && return 0
+  mkdir -p "$RUN_DIR" || return 1
+  exec 8>"$RUN_DIR/link.lock"
+  flock -n 8 || { exec 8>&-; return 1; }
+  LINK_LOCKED=1
+}
+link_unlock() {
+  CUT_HELD=0
+  [ "$LINK_LOCKED" = 1 ] || return 0
+  exec 8>&-
+  LINK_LOCKED=0
+}
+
+# "count gen tap" for a holder of the lock; fails on any value it cannot
+# read. Server mode has no gen ("-").
+fence_values() {
+  local c="" g=- t
+  [ "$LINK_LOCKED" = 1 ] || return 1
+  read -r c 2>/dev/null <"$RUN_DIR/cut.count" || return 1
+  [[ "$c" =~ ^[0-9]+$ ]] || return 1
+  if is_desktop; then
+    read -r g 2>/dev/null <"$RUN_DIR/gen" || return 1
+    [[ "$g" =~ ^[0-9]+$ ]] || return 1
+  fi
+  t=$(tap_state)
+  [ "$t" != unreadable ] || return 1
+  printf '%s %s %s\n' "$c" "$g" "$t"
+}
+
+# A proof's look at the count, gen and the tap, under a try of the lock that
+# never waits. Fails when the lock is busy or a value cannot be read.
+fence_snapshot() {
+  local took=0 v rc=0
+  if [ "$LINK_LOCKED" != 1 ]; then link_trylock || return 1; took=1; fi
+  v=$(fence_values) || rc=1
+  [ "$took" = 0 ] || link_unlock
+  [ "$rc" = 0 ] || return 1
+  printf '%s\n' "$v"
+}
+
+gen_read() {
+  local v=""
+  read -r v 2>/dev/null <"$RUN_DIR/gen" || true
+  [[ "$v" =~ ^[0-9]+$ ]] || v=0
+  echo "$v"
+}
+
+# Under the fence lock only.
+gen_bump() {
+  is_desktop || return 0
+  [ "$LINK_LOCKED" = 1 ] || return 1
+  mkdir -p "$RUN_DIR" || return 1
+  echo $(($(gen_read) + 1)) >"$RUN_DIR/gen.tmp" && mv -f "$RUN_DIR/gen.tmp" "$RUN_DIR/gen"
+}
+
+# The guard's own increment (a rewrite, a repair, the first earner). The pass
+# counts it, so only an increment from somewhere else makes it render again.
+GEN_EXPECT=0
+guard_gen_own() {
+  is_desktop || return 0
+  local took=0 rc=0
+  if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 1; took=1; fi
+  if gen_bump; then GEN_EXPECT=$((GEN_EXPECT + 1)); else rc=1; fi
+  [ "$took" = 0 ] || link_unlock
+  return "$rc"
+}
+
+# The inputs of the network this pass checked (Desktop mode).
+PASS_INPUTS=""
+# Raises the guest's link under the fence lock, which ends the pass's hold of
+# it. In Desktop mode only while gen holds what this pass noted plus its own
+# increments, and while the network reads as the one this pass checked: a
+# change that net-changed could not act on while this pass held the lock is
+# caught here. 2: render again rather than connect over rules made for an
+# old network.
+guard_raise() {
+  local rc=0 now
+  link_lock || return 1
+  if is_desktop; then
+    now=$(path_inputs 2>/dev/null) || now=unreadable
+    if [ "$(gen_read)" != "$GEN_EXPECT" ] || [ "$now" = unreadable ] || [ "$now" != "$PASS_INPUTS" ]; then
+      return 2
+    fi
+  fi
+  guard_connect || rc=1
+  link_unlock
+  return "$rc"
+}
+
+# Desktop mode: each cut of a connected guest, with its reason, for the page.
+# cuts.json keeps the last 5, last_cut.json the newest.
+record_cut() {
+  is_desktop || return 0
+  local f="$RUN_DIR/cuts.lines" entry line out=""
+  mkdir -p "$RUN_DIR" || return 0
+  entry=$(printf '{"at": %s, "reason": %s}' "$(date +%s)" "$(json_str "$1")")
+  { tail -n 4 "$f" 2>/dev/null || true; printf '%s\n' "$entry"; } >"$f.tmp" && mv -f "$f.tmp" "$f"
+  while IFS= read -r line; do out+="${out:+, }$line"; done <"$f"
+  printf '[%s]\n' "$out" >"$RUN_DIR/cuts.json.tmp" && mv -f "$RUN_DIR/cuts.json.tmp" "$RUN_DIR/cuts.json"
+  printf '%s\n' "$entry" >"$RUN_DIR/last_cut.json.tmp" && mv -f "$RUN_DIR/last_cut.json.tmp" "$RUN_DIR/last_cut.json"
+  return 0
+}
+
+# link_cut, and a record of it when the guest was connected before. $2: the
+# tap as it read before a caller lowered it without the lock.
+guard_cut() {
+  local was=${2:-}
+  [ -n "$was" ] || was=$(tap_state)
+  link_cut || return 1
+  [ "$was" = down ] || record_cut "$1"
+  return 0
 }
 
 guard_pass() {
-  local desired golden live reason
   load_conf || { warn "not installed"; return 0; }
   # A red run calls this while it holds the lock, so it never lets go of it.
   if [ "$GUARD_LOCKED" != 1 ]; then
@@ -631,22 +1374,98 @@ guard_pass() {
     rm -f "$RUN_DIR/hold"
     log "a red test ended without putting the fence back; the guard repairs it now"
   fi
+  if ! is_desktop; then
+    local src=0
+    guard_check || src=$?
+    link_unlock
+    return "$src"
+  fi
+  # Desktop mode: a network change during the pass (net-changed moves gen)
+  # means the pass renders again. One more look at the end, because starting
+  # a guard that is running already queues nothing.
+  local tries=0 rc
+  while :; do
+    GEN_EXPECT=$(gen_read)
+    rc=0
+    guard_check || rc=$?
+    if [ "$rc" != 2 ] && [ "$(gen_read)" = "$GEN_EXPECT" ]; then
+      link_unlock
+      [ "$rc" = 0 ] && proof_if_due
+      return "$rc"
+    fi
+    tries=$((tries + 1))
+    if [ "$tries" -ge 5 ]; then
+      guard_cut "the network kept changing while the guard checked it" || true
+      guard_fail "the network changed during 5 checks in a row; the guest stays cut off and the guard tries again"
+      link_unlock
+      return 1
+    fi
+    log "the network changed during the check; checking again"
+  done
+}
+
+# One pass of the guard. 2 (Desktop mode): gen moved, render again.
+guard_check() {
+  local desired golden live reason expected was r inputs host_rules=ok
   if ! ns_ready; then
     if ! net_up; then
-      link_cut || true
+      guard_cut "the guest's network namespace could not be set up" || true
       guard_fail "the guest's network namespace could not be set up"
       return 1
     fi
   fi
+  # A QEMU in another namespace than the one the fence is in is outside it.
+  if ! guest_in_ns; then
+    guard_cut "the guest ran outside the fence's network namespace" || { guard_fail "could not cut the guest"; return 1; }
+    guard_fail "the guest ran outside the fence's network namespace, so it was stopped"
+    return 1
+  fi
+  # The egress lookup in the render goes out through the host's NAT, so the
+  # host's rules go in first. Server mode decides its state on them at the
+  # end of the pass, as before.
+  HOST_RULES_CHANGED=0
+  if is_desktop; then
+    mkdir -p "$RUN_DIR"
+    # What net-changed compares the live network with, read before anything
+    # is derived from the network. A change net-changed has not handled yet
+    # (it waits for the burst to end, and then finds this copy current) is
+    # handled here as net-changed would: cut, and gen moves.
+    inputs=$(path_inputs 2>/dev/null) || inputs=unreadable
+    PASS_INPUTS=$inputs
+    if [ -f "$RUN_DIR/path.inputs" ] && [ "$inputs" != "$(cat "$RUN_DIR/path.inputs" 2>/dev/null || true)" ]; then
+      guard_cut "the network changed" || { guard_fail "could not cut the guest"; return 1; }
+      guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }
+    fi
+    printf '%s\n' "$inputs" >"$RUN_DIR/path.inputs.tmp" && mv -f "$RUN_DIR/path.inputs.tmp" "$RUN_DIR/path.inputs"
+  fi
+  host_rules_ensure || host_rules=failed
+  if is_desktop; then
+    r=$(net_conflict "$NET_BASE")
+    if [ -n "$r" ]; then
+      guard_cut "the route $r overlaps the guest's network" || { guard_fail "could not cut the guest"; return 1; }
+      guard_fail "the route $r on this computer overlaps the guest's network $NET_BASE.0/29; the guest stays cut off"
+      return 1
+    fi
+    # The host's rules hold CPVM-FWD's drops here, so they are in place
+    # before the link comes up, and a failed repair cuts the guest.
+    if [ "$host_rules" != ok ]; then
+      echo failed >"$RUN_DIR/host_rules"
+      guard_cut "the host's forwarding or NAT rules could not be put back" || { guard_fail "could not cut the guest"; return 1; }
+      guard_fail "the host's forwarding or NAT rules could not be put back, so the guest is cut off"
+      return 1
+    fi
+    echo ok >"$RUN_DIR/host_rules"
+    if [ "$HOST_RULES_CHANGED" = 1 ]; then guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }; fi
+  fi
   if ! desired=$(render_ns_rules); then
-    link_cut || true
+    guard_cut "the host's addresses or the home's public IP could not be read" || true
     guard_fail "the host's addresses or the home's public IP could not be read, so the fence cannot drop them"
     return 1
   fi
   if [ ! -f "$STATE/fence.rules" ] || [ ! -f "$STATE/fence.golden" ] || [ "$desired" != "$(cat "$STATE/fence.rules")" ]; then
     reason="fence written"
     [ -f "$STATE/fence.rules" ] && reason="the host's addresses changed; fence rewritten"
-    link_cut || { guard_fail "the guest could not be cut off to rewrite the fence"; return 1; }
+    guard_cut "$reason" || { guard_fail "the guest could not be cut off to rewrite the fence"; return 1; }
     # The new rules count only once they read back: until then fence.rules
     # still differs from them, so the next pass tries again with the guest cut off.
     if ! printf '%s\n' "$desired" >"$STATE/fence.rules.new" || ! apply_ns_rules "$STATE/fence.rules.new"; then
@@ -655,46 +1474,87 @@ guard_pass() {
       return 1
     fi
     live=$(ns_fingerprint)
-    if ! ns_filter_matches "$desired" || ! ns_base_ok "$live"; then
+    if ! expected=$(ns_filter_matches "$desired") || ! ns_base_ok "$live"; then
       rm -f "$STATE/fence.rules.new"
       guard_fail "the fence did not read back as written"
       return 1
     fi
-    # The golden copy first: a crash or a failed write between the two moves
-    # leaves fence.rules old, so the next pass rewrites again with the guest
-    # still cut off.
-    if ! printf '%s\n' "$live" >"$STATE/fence.golden.new" || ! mv -f "$STATE/fence.golden.new" "$STATE/fence.golden" ||
+    # The golden copy: the namespace outside the packet filter as it is now
+    # (ns_base_ok checked it), and the packet filter as iptables itself reads
+    # the rendered rules. It goes first: a crash or a failed write between the
+    # two moves leaves fence.rules old, so the next pass rewrites again with
+    # the guest still cut off.
+    golden="$(ns_base "$live")"$'\n'"$expected"
+    if ! printf '%s\n' "$golden" >"$STATE/fence.golden.new" || ! mv -f "$STATE/fence.golden.new" "$STATE/fence.golden" ||
       ! mv -f "$STATE/fence.rules.new" "$STATE/fence.rules"; then
       rm -f "$STATE/fence.golden.new" "$STATE/fence.rules.new"
       guard_fail "the fence could not be saved to $STATE"
       return 1
     fi
-    link_connect || { guard_fail "the guest's link would not come up"; return 1; }
+    guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }
+    r=0; guard_raise || r=$?
+    case "$r" in 0) ;; 2) return 2 ;; *) guard_fail "the guest's link would not come up"; return 1 ;; esac
     log "$reason; connected"
   else
     golden=$(cat "$STATE/fence.golden")
     live=$(ns_fingerprint)
-    if [ "$live" = "$golden" ]; then
-      if ! tap_up; then
-        link_connect || { guard_fail "the guest's link would not come up"; return 1; }
+    if fp_same "$live" "$golden"; then
+      r=0
+      if guest_held_down; then
+        guard_raise || r=$?
+        case "$r" in 0) ;; 2) return 2 ;; *) guard_fail "the guest is stopped, and its link would not go down"; return 1 ;; esac
+      elif ! tap_up; then
+        guard_raise || r=$?
+        case "$r" in 0) ;; 2) return 2 ;; *) guard_fail "the guest's link would not come up"; return 1 ;; esac
         log "match; connected"
       fi
       reason="match"
     else
+      was=$(tap_state)
       link_cut || { guard_fail "drift, and the guest could not be cut off"; return 1; }
       log "DRIFT: the namespace no longer matches the fence; guest cut off. Diff: $(diff <(printf '%s\n' "$golden") <(printf '%s\n' "$live") | grep '^[<>]' | head -5 | tr '\n' ' ')"
       apply_ns_rules "$STATE/fence.rules" || true
       net_up
+      # net_up only warns when the host's rules fail; in Desktop mode they
+      # hold CPVM-FWD's drops, so the link stays down until they read back.
+      if is_desktop && ! host_rules_ensure; then
+        echo failed >"$RUN_DIR/host_rules"
+        [ "$was" = down ] || record_cut "drift, and the host's rules could not be put back"
+        guard_fail "the host's forwarding or NAT rules could not be put back, so the guest is cut off"
+        return 1
+      fi
       live=$(ns_fingerprint)
-      if [ "$live" = "$golden" ]; then
-        link_connect || { guard_fail "the guest's link would not come up"; return 1; }
+      if fp_same "$live" "$golden"; then
+        [ "$was" = down ] || record_cut "drift; the fence was written back and checked exactly"
+        guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }
+        r=0; guard_raise || r=$?
+        case "$r" in 0) ;; 2) return 2 ;; *) guard_fail "the guest's link would not come up"; return 1 ;; esac
         reason="drift repaired"
         log "fence restored, exact match; connected"
       else
+        [ "$was" = down ] || record_cut "drift that writing the fence back did not repair"
         guard_fail "drift that rewriting the fence did not repair"
         return 1
       fi
     fi
+  fi
+  if is_desktop; then
+    guard_earners || { guard_fail "the generation counter could not be written"; return 1; }
+    guard_guest_internet
+    # ok only under the fence lock, and only for the network this pass
+    # checked: gen catches a net-changed that had the lock, the inputs one
+    # that lowered the tap without it, or never got to act at all.
+    link_lock || { guard_fail "the fence lock could not be taken"; return 1; }
+    inputs=$(path_inputs 2>/dev/null) || inputs=unreadable
+    if [ "$(gen_read)" != "$GEN_EXPECT" ] || [ "$inputs" != "$PASS_INPUTS" ]; then
+      link_unlock
+      return 2
+    fi
+    write_guard_state ok "$reason"
+    write_status || warn "the status for Desktop could not be written"
+    link_unlock
+    guest_restart_if_halted
+    return 0
   fi
   # The host's rules carry the guest's traffic and the worker port; they are
   # not the fence. A failed repair leaves the guest offline, never on the LAN,
@@ -709,7 +1569,265 @@ guard_pass() {
     rc=1
   fi
   [ -s "$STATE/provisioned" ] && push_state_to_guest
+  # The fence matched, whatever the host's rules did: they never let the
+  # guest onto the LAN, so a guest the guard stopped comes back now.
+  guest_restart_if_halted
   return "$rc"
+}
+
+# Desktop mode: the guest reaches the internet over its own path, through the
+# namespace's FORWARD chain. The boot clock of the last check that worked goes
+# into status.json; the guest reports it, so it is never part of the fence.
+guard_guest_internet() {
+  [ -s "$STATE/provisioned" ] && ! guest_held_down && tap_up || return 0
+  if GUEST_SSH_TIMEOUT=10 guest_ssh "curl -q -fsS --max-time 5 -o /dev/null https://deb.debian.org/" >/dev/null 2>&1; then
+    uptime_now >"$RUN_DIR/guest_internet_up" || true
+  fi
+  return 0
+}
+
+# Desktop mode: the number of managed containers in the guest, read straight
+# from its Docker once per pass. The first earner voids a proof made with
+# none, and so does a count that cannot be read while the last known one was
+# 0: until a read works again the count is unknown, not 0. The file holds the
+# last known count, and "unknown" after it while reads fail.
+guard_earners() {
+  local f="$RUN_DIR/earners" known=0 state="" out n
+  [ -s "$STATE/provisioned" ] && ! guest_held_down && tap_up || return 0
+  read -r known state 2>/dev/null <"$f" || true
+  [[ "$known" =~ ^[0-9]+$ ]] || known=0
+  if out=$(GUEST_SSH_TIMEOUT=15 guest_ssh "sudo docker ps -aq --filter label=cashpilot.managed=true" 2>/dev/null); then
+    n=$(grep -c . <<<"$out" || true)
+    if [ "$n" -gt 0 ] && [ "$known" = 0 ]; then guard_gen_own || return 1; fi
+    echo "$n" >"$f"
+  else
+    if [ "$known" = 0 ] && [ "$state" != unknown ]; then guard_gen_own || return 1; fi
+    echo "$known unknown" >"$f"
+  fi
+  return 0
+}
+
+# Desktop mode, from the netwatch unit on each change it sees: when the path
+# inputs are not those of the last render, the guest is cut at once, gen
+# moves (so a pass that is running renders again), and the guard is started.
+cmd_net_changed() {
+  load_conf || return 0
+  is_desktop || return 0
+  local live saved="" was=""
+  mkdir -p "$RUN_DIR"
+  live=$(path_inputs 2>/dev/null) || live=unreadable
+  saved=$(cat "$RUN_DIR/path.inputs" 2>/dev/null || true)
+  [ "$live" != "$saved" ] || return 0
+  # A cut is never behind a wait: with the lock busy, the tap goes down
+  # without it first, and only then does this wait (2 s) for the gen and
+  # path.inputs bookkeeping. Its holder may keep the lock for long (a pass's
+  # host_rules_ensure waits up to 10 s on each iptables -w, and a network
+  # change is when other tools hold that lock). Without the lock path.inputs stays as it
+  # was, so the next pass finds the change.
+  if ! link_trylock; then
+    was=$(tap_state)
+    nsx ip link set "$TAP" down 2>/dev/null || true
+    if ! link_lock 2; then
+      [ "$was" = down ] || record_cut "the network changed"
+      warn "the fence lock could not be taken; the guest's link was set down without it and the guard checks the new network"
+      systemctl start --no-block cashpilot-vm-guard.service >/dev/null 2>&1 || true
+      return 1
+    fi
+  fi
+  gen_bump || warn "the generation counter could not be written"
+  # By the tap as it read before the lockless lower, if there was one. The
+  # new inputs are saved only once the cut is proven: a cut that fails, or a
+  # run that dies before it is done, leaves the old ones, so the next pass
+  # sees the change and cuts.
+  if guard_cut "the network changed" "$was"; then
+    printf '%s\n' "$live" >"$RUN_DIR/path.inputs.tmp" && mv -f "$RUN_DIR/path.inputs.tmp" "$RUN_DIR/path.inputs"
+    write_guard_state failed "the network changed; the guard checks the new network"
+  else
+    write_guard_state failed "the network changed, and the guest could not be cut off"
+  fi
+  write_status || warn "the status for Desktop could not be written"
+  link_unlock
+  log "the network changed; guest cut off until the guard checks the new network"
+  systemctl start --no-block cashpilot-vm-guard.service >/dev/null 2>&1 || true
+}
+
+# The netwatch unit: one net-changed per burst of route, address, rule or
+# link changes on this computer.
+cmd_netwatch() {
+  load_conf || die "not installed"
+  local line
+  ip -4 monitor route address rule link | while IFS= read -r line; do
+    while IFS= read -r -t 0.3 line; do :; done
+    cmd_net_changed || true
+  done
+}
+
+# ---------------------------------------------------------------------------
+# The proof: the probes of verify, in a unit of its own, so a guard pass never
+# waits for them. Its own lock, not the guard's.
+# ---------------------------------------------------------------------------
+
+proof_start() {
+  if is_unraid; then
+    # 9>&-: the guard pass that starts it holds the guard lock on fd 9, and a
+    # detached proof that inherits it would hold that lock through its probes.
+    # The same for the fence lock on fd 8.
+    setsid "$BIN" proof </dev/null >/dev/null 2>&1 8>&- 9>&- &
+  else
+    systemctl start --no-block cashpilot-vm-proof.service >/dev/null 2>&1 || true
+  fi
+}
+
+# Desktop mode, after a pass that ended ok: start a proof when the tap is up,
+# the worker answers root with Docker ready, and the last proof is of another
+# gen, failed or timed out more than 5 minutes ago, or is older than 6 h.
+proof_if_due() {
+  is_desktop && [ -s "$STATE/provisioned" ] && tap_up || return 0
+  local body
+  body=$(worker_status_body) || return 0
+  [[ "$body" =~ \"docker_available\":\ *true ]] || return 0
+  proof_due && proof_start
+  return 0
+}
+
+proof_due() {
+  local now gen pj="" pgen="" pok="" pat=0 at=0 agen=""
+  now=$(date +%s); gen=$(gen_read)
+  # The last start: "time gen". It stays when the run was killed or dropped.
+  read -r at agen 2>/dev/null <"$RUN_DIR/proof.attempt" || true
+  [[ "$at" =~ ^[0-9]+$ ]] || at=0
+  pj=$(cat "$RUN_DIR/proof.json" 2>/dev/null || true)
+  [[ "$pj" =~ \"gen\":\ *([0-9]+) ]] && pgen=${BASH_REMATCH[1]}
+  [[ "$pj" =~ \"checked_at\":\ *([0-9]+) ]] && pat=${BASH_REMATCH[1]}
+  [[ "$pj" =~ \"ok\":\ *(true|false) ]] && pok=${BASH_REMATCH[1]}
+  # Started for this gen and never finished (it timed out): again after 5 minutes.
+  if [ "$agen" = "$gen" ] && { [ "$pgen" != "$gen" ] || [ "$pat" -lt "$at" ]; }; then
+    [ $((now - at)) -ge 300 ]
+    return
+  fi
+  [ "$pgen" = "$gen" ] || return 0
+  if [ "$pok" != true ]; then [ $((now - pat)) -ge 300 ]; return; fi
+  [ $((now - pat)) -ge 21600 ]
+}
+
+cmd_proof() {
+  load_conf || return 0
+  mkdir -p "$RUN_DIR"
+  exec 7>"$RUN_DIR/proof.lock"
+  flock -n 7 || { warn "a proof is running already"; return 0; }
+  [ -s "$STATE/provisioned" ] || return 0
+  # A red run holds the fence open; its own green run follows.
+  hold_is_live && return 0
+  if is_desktop; then proof_desktop; else proof_server; fi
+}
+
+# Server mode: the self-test the UI asked for, saved into the guest.
+proof_server() {
+  local rc=0 fence snap0 snap1 snap2
+  # The count and the tap under a try of the fence lock: a cut, change or
+  # raise that is under way, or a count that cannot be read, leaves nothing
+  # to prove now, and the next pass runs the request. The probes run
+  # outside the lock.
+  if ! snap0=$(fence_snapshot); then
+    log "self-test from the UI: the fence is being changed, so it runs again"
+    rm -f "$RUN_DIR/selftest.last"
+    return 0
+  fi
+  [ "${snap0##* }" = up ] || return 0
+  fence=$(cat "$STATE/fence.rules" "$STATE/fence.golden" 2>/dev/null || true)
+  selftest_once quiet || rc=1
+  # The guard does not wait for the probes. A pass that cut the guest (even
+  # one that raised it again over the same fence) or rewrote the fence
+  # meanwhile leaves a result about neither fence, so it is dropped. The
+  # request stays pending on the host (the guest may be cut off now), and
+  # the next pass runs it.
+  snap1=$(fence_snapshot) || snap1=changed
+  if [ "$snap1" != "$snap0" ] ||
+    [ "$(cat "$STATE/fence.rules" "$STATE/fence.golden" 2>/dev/null || true)" != "$fence" ]; then
+    log "self-test from the UI: the fence changed while it ran, so its result is dropped and it runs again"
+    rm -f "$RUN_DIR/selftest.last"
+    return 0
+  fi
+  # The request goes only once the guest has the result: the worker reports
+  # nothing it never got, and the next pass runs it again.
+  if ! save_selftest "$rc"; then
+    log "self-test from the UI: its result could not be written into the guest, so it runs again"
+    rm -f "$RUN_DIR/selftest.last"
+    return 0
+  fi
+  # The write runs outside the lock and can take a minute: a cut, rewrite
+  # and raise in that time leaves the guest a result about the old fence.
+  # The request stays, so the next run overwrites it.
+  snap2=$(fence_snapshot) || snap2=changed
+  if [ "$snap2" != "$snap0" ]; then
+    log "self-test from the UI: the fence changed while its result was saved, so it runs again"
+    rm -f "$RUN_DIR/selftest.last"
+    return 0
+  fi
+  rm -f "$RUN_DIR/selftest.pending"
+  if [ "$rc" = 0 ]; then log "self-test from the UI: green"; else log "self-test from the UI: RED: $(grep '^FAIL' <<<"$SELFTEST_LINES" | head -3 | tr '\n' ' ')"; fi
+}
+
+# Desktop mode: $RUN_DIR/proof.json, for the gen this run started with only.
+# A run that hits 90 s proves nothing. A leak holds the guest's link down.
+proof_desktop() {
+  local gen0 t0 rc=0 leak=false ok=false earners=null line plines=() tmp snap0 snap1=changed was=down
+  # The count, gen and the tap under a try of the fence lock; busy or
+  # unreadable: nothing to prove now. The probes run outside the lock.
+  snap0=$(fence_snapshot) || return 0
+  [ "${snap0##* }" = up ] || return 0
+  gen0=$(awk '{print $2}' <<<"$snap0"); t0=$SECONDS
+  echo "$(date +%s) $gen0" >"$RUN_DIR/proof.attempt"
+  : >"$RUN_DIR/proof.running"
+  write_status || true
+  trap 'rm -f "$RUN_DIR/proof.running"; canary_stop' EXIT
+  PROOF_DEADLINE=$((t0 + 90)) GUEST_SSH_TIMEOUT=30 selftest_once quiet || rc=1
+  if [ $((SECONDS - t0)) -ge 90 ]; then
+    rc=1; SELFTEST_LINES+="FAIL  the proof took 90 s or more, so it proves nothing"$'\n'
+  fi
+  [ "$rc" = 0 ] && ok=true
+  grep -q '^FAIL .* answered the guest' <<<"$SELFTEST_LINES" && leak=true
+  [[ "$SELFTEST_LINES" =~ managed\ containers:\ ([0-9]+) ]] && earners=${BASH_REMATCH[1]}
+  while IFS= read -r line; do [ -n "$line" ] && plines+=("$line"); done <<<"$SELFTEST_LINES"
+  # A leak is held and cut before any wait: the marker first (guard_connect
+  # reads it under the lock, so any later raise becomes a cut), then the tap
+  # goes down without the lock. systemd may kill this run during the wait
+  # below, and the leak must outlive that.
+  if [ "$leak" = true ]; then
+    was=$(tap_state)
+    : >"$STATE/leak"
+    nsx ip link set "$TAP" down 2>/dev/null || true
+  fi
+  # The end look waits for the lock and keeps it through the write. 20 s at
+  # most, so 90 s of probes and this wait stay inside the unit's 120 s.
+  # Waiting here is safe: this process holds the proof lock, and no holder of
+  # the fence lock waits for that. A cut, a repair or a new gen since the
+  # start drops a green, but a leak is saved whatever changed (the tap this
+  # run lowered itself reads as a change): a red result is always safe.
+  if link_lock 20; then snap1=$(fence_values) || snap1=changed; fi
+  rm -f "$RUN_DIR/proof.running"
+  if [ "$leak" != true ] && [ "$snap1" != "$snap0" ]; then
+    link_unlock
+    write_status || true
+    log "the fence changed during the proof, so its result is dropped"
+    return 0
+  fi
+  tmp="$RUN_DIR/proof.json.tmp"
+  printf '{"checked_at": %s, "gen": %s, "ok": %s, "leak": %s, "earners": %s, "lines": %s}\n' \
+    "$(date +%s)" "$gen0" "$ok" "$leak" "$earners" "$(json_list "${plines[@]}")" >"$tmp" && mv -f "$tmp" "$RUN_DIR/proof.json"
+  # The bookkeeping of the cut, under the lock: the count, the proven cut,
+  # and the record for the page, by the tap as it was before this run
+  # lowered it. Without the lock the next pass proves the cut.
+  if [ "$leak" = true ]; then
+    if [ "$LINK_LOCKED" = 1 ]; then
+      guard_cut "the proof found a leak" "$was" || true
+    elif [ "$was" != down ]; then
+      record_cut "the proof found a leak"
+    fi
+  fi
+  write_status || true
+  link_unlock
+  if [ "$ok" = true ]; then log "proof of gen $gen0: green"; else log "proof of gen $gen0: RED: $(grep '^FAIL' <<<"$SELFTEST_LINES" | head -3 | tr '\n' ' ')"; fi
 }
 
 # ---------------------------------------------------------------------------
@@ -721,7 +1839,15 @@ guard_pass() {
 # --foreground keeps ssh in the terminal's process group: run from a terminal,
 # it would otherwise stop on its first read of stdin.
 guest_ssh() {
-  timeout --foreground -k 5 "${GUEST_SSH_TIMEOUT:-60}" ip netns exec "$NS" \
+  local t=${GUEST_SSH_TIMEOUT:-60} left
+  # Within a proof each call also ends by the proof's deadline, so the whole
+  # run stops near its cap instead of running on until systemd kills it.
+  if [ -n "${PROOF_DEADLINE:-}" ]; then
+    left=$((PROOF_DEADLINE - SECONDS))
+    [ "$left" -gt 0 ] || return 124
+    [ "$left" -ge "$t" ] || t=$left
+  fi
+  timeout --foreground -k 5 "$t" ip netns exec "$NS" \
     ssh -q -i "$STATE/ssh/id_ed25519" -o BatchMode=yes -o ConnectTimeout=5 \
     -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \
     -o UserKnownHostsFile="$STATE/ssh/known_hosts" -o StrictHostKeyChecking=yes \
@@ -789,9 +1915,11 @@ guest_run() {
   # come up over an open link the fence does not cover: an up tap needs an
   # exact match with the golden copy, or it goes down first, and the guard
   # connects it after its next check.
-  if tap_up && [ "$(ns_fingerprint)" != "$(cat "$STATE/fence.golden" 2>/dev/null)" ]; then
+  if tap_up && ! fp_same "$(ns_fingerprint)" "$(cat "$STATE/fence.golden" 2>/dev/null)"; then
     link_cut || die "the guest's link did not go down, so the guest is not started"
   fi
+  # QEMU must not inherit the fence lock: it would hold it for its whole life.
+  link_unlock
   # The console log is for first-boot problems; keep it small.
   if [ -f "$STATE/console.log" ] && [ "$(stat -c %s "$STATE/console.log")" -gt 1048576 ]; then
     : >"$STATE/console.log"
@@ -841,6 +1969,7 @@ guest_stop() {
 # Service manager: systemd, or Unraid's boot file, event hooks and cron
 # ---------------------------------------------------------------------------
 
+SVC_UNITS=()
 svc_install() {
   if is_unraid; then
     unraid_install
@@ -899,8 +2028,42 @@ AccuracySec=5
 [Install]
 WantedBy=timers.target
 EOF
+  # The self-test and Desktop mode's proof, apart from the guard's lock.
+  # Desktop mode's proof is capped; a server's self-test runs as long as its
+  # probes take, as it did inside the guard.
+  local proof_cap=infinity
+  is_desktop && proof_cap=120
+  cat >/etc/systemd/system/cashpilot-vm-proof.service <<EOF
+[Unit]
+Description=CashPilot Secure VM: proof of the fence
+After=cashpilot-vm-net.service
+
+[Service]
+Type=oneshot
+ExecStart=$BIN proof
+TimeoutStartSec=$proof_cap
+EOF
+  local units=(cashpilot-vm-net.service cashpilot-vm.service cashpilot-vm-guard.timer)
+  if is_desktop; then
+    cat >/etc/systemd/system/cashpilot-vm-netwatch.service <<EOF
+[Unit]
+Description=CashPilot Secure VM: cut the guest on a network change
+After=cashpilot-vm-net.service
+
+[Service]
+ExecStart=$BIN netwatch
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    units+=(cashpilot-vm-netwatch.service)
+  fi
   systemctl daemon-reload
-  systemctl enable -q cashpilot-vm-net.service cashpilot-vm.service cashpilot-vm-guard.timer
+  # Desktop mode enables them for boot only once the guest's path checked out.
+  SVC_UNITS=("${units[@]}")
+  is_desktop || systemctl enable -q "${units[@]}"
 }
 
 svc_start() {
@@ -910,6 +2073,7 @@ svc_start() {
   else
     systemctl start cashpilot-vm-net.service
     systemctl start cashpilot-vm-guard.timer
+    if is_desktop; then systemctl start cashpilot-vm-netwatch.service; fi
     systemctl start cashpilot-vm.service
   fi
 }
@@ -919,13 +2083,24 @@ svc_remove() {
     unraid_remove
     return
   fi
-  local u
-  for u in cashpilot-vm-guard.timer cashpilot-vm-guard.service cashpilot-vm.service cashpilot-vm-net.service; do
+  local u units=(cashpilot-vm-proof.service cashpilot-vm-guard.timer cashpilot-vm-guard.service cashpilot-vm.service cashpilot-vm-net.service)
+  # Desktop mode's network watcher goes first.
+  if is_desktop; then units=(cashpilot-vm-netwatch.service "${units[@]}"); fi
+  for u in "${units[@]}"; do
     systemctl disable -q --now "$u" 2>/dev/null || true
     rm -f "/etc/systemd/system/$u"
   done
   systemctl daemon-reload
   systemctl reset-failed 2>/dev/null || true
+}
+
+# The units svc_remove takes out that are on disk now.
+units_present() {
+  local u
+  for u in cashpilot-vm-netwatch.service cashpilot-vm-proof.service cashpilot-vm-guard.timer \
+    cashpilot-vm-guard.service cashpilot-vm.service cashpilot-vm-net.service; do
+    if [ -e "/etc/systemd/system/$u" ]; then echo "$u"; fi
+  done
 }
 
 readonly UNRAID_GO_LINE="bash /boot/config/cashpilot-vm/cashpilot-vm unraid-boot # cashpilot-vm"
@@ -969,6 +2144,321 @@ unraid_remove() {
 }
 
 # ---------------------------------------------------------------------------
+# Desktop mode: install.json, its ledger and the wrapper
+# ---------------------------------------------------------------------------
+
+# install.json is what Desktop reads to know a VM is here, whose it is and how
+# far the install or remove got. Root writes it whole each time, one key per
+# line, so this script reads it back with ij_get alone. The ledger records
+# what the install changed, so remove undoes only that.
+INSTALL_ID="" OWNER_UID="" INSTALL_PHASE="" INSTALL_STEP="" INSTALL_PID="" BOOT_ID="" SCRIPT_SHA=""
+L_PKG_MANAGER="" L_PKGS="" L_KMOD="" L_IP_FORWARD_WAS=1 L_FORWARD_POLICY_SET=false L_FIREWALLD_BEFORE=false L_USER_CREATED=false
+# true from just before the install's first host firewall change, false from
+# the ledger's first write until then. Anything else (a ledger without it) is
+# unknown: Undo treats it as started, and it is written back as null.
+L_HOST_FW_STARTED=""
+
+# ij_get KEY FILE: the raw value of a key this script wrote, without the comma.
+ij_get() {
+  awk -v k="\"$1\":" '$1 == k {sub(/^[^:]*: /, ""); sub(/,$/, ""); print; exit}' "$2" 2>/dev/null
+}
+ij_str() { local v; v=$(ij_get "$1" "$2"); v=${v#\"}; printf '%s' "${v%\"}"; }
+# A list of plain words, as json_list wrote it: ["a", "b"].
+ij_words() { ij_get "$1" "$2" | tr -d '[]",'; }
+
+# Loads every field and the ledger from FILE. Fails when it holds no install id.
+ij_load() {
+  local f=$1
+  [ -f "$f" ] || return 1
+  INSTALL_ID=$(ij_str install_id "$f")
+  [[ "$INSTALL_ID" =~ ^[0-9a-f]{32}$ ]] || return 1
+  OWNER_UID=$(ij_get owner_uid "$f") INSTALL_PHASE=$(ij_str phase "$f") INSTALL_STEP=$(ij_str step "$f")
+  INSTALL_PID=$(ij_get install_pid "$f") BOOT_ID=$(ij_str boot_id "$f") SCRIPT_SHA=$(ij_str script_sha "$f")
+  NET_BASE=$(ij_str net_base "$f") VM_RAM_MB=$(ij_get ram_mb "$f") VM_CPUS=$(ij_get cpus "$f") VM_DISK_GB=$(ij_get disk_gb "$f")
+  L_PKG_MANAGER=$(ij_str pkg_manager "$f") L_PKGS=$(ij_words pkgs "$f") L_KMOD=$(ij_str kernel_modules_extra "$f")
+  L_IP_FORWARD_WAS=$(ij_get ip_forward_was "$f") L_FORWARD_POLICY_SET=$(ij_get forward_policy_set "$f")
+  L_FIREWALLD_BEFORE=$(ij_get firewalld_trusted_before "$f") L_USER_CREATED=$(ij_get user_created "$f")
+  L_HOST_FW_STARTED=$(ij_get host_firewall_started "$f")
+  [ ! -e "${f%/*}/forward_policy_set" ] || L_FORWARD_POLICY_SET=true
+  [[ "$NET_BASE" =~ ^10\.[0-9]{1,3}\.[0-9]{1,2}$ ]] || NET_BASE=10.213.0
+  return 0
+}
+
+json_bool() { if [ "$1" = true ] || [ "$1" = 1 ]; then echo true; else echo false; fi; }
+# true, false, or null for a value that is neither: an unknown stays unknown.
+json_known_bool() { case "$1" in true | false) echo "$1" ;; *) echo null ;; esac; }
+# Digits as a decimal with no leading zeros ("02" is 2): JSON has no
+# leading zeros, and bash arithmetic reads them as octal.
+dec() { local n=${1#"${1%%[!0]*}"}; echo "${n:-0}"; }
+json_num() { if [[ "$1" =~ ^[0-9]+$ ]]; then dec "$1"; else echo null; fi; }
+
+# Writes $DESKTOP_DIR/install.json from the fields above, atomically, 0644.
+write_install_json() {
+  local f="$DESKTOP_DIR/install.json" tmp pkgs=()
+  read -ra pkgs <<<"$L_PKGS"
+  tmp=$(mktemp "$DESKTOP_DIR/.install.XXXXXX") || return 1
+  cat >"$tmp" <<JSON || { rm -f "$tmp"; return 1; }
+{
+  "schema": 1,
+  "install_id": $(json_str "$INSTALL_ID"),
+  "owner_uid": $(json_num "$OWNER_UID"),
+  "phase": $(json_str "$INSTALL_PHASE"),
+  "step": $(json_str "$INSTALL_STEP"),
+  "install_pid": $(json_num "$INSTALL_PID"),
+  "boot_id": $(json_str "$BOOT_ID"),
+  "script_sha": $(json_str "$SCRIPT_SHA"),
+  "worker_url": $(json_str "http://$NET_BASE.6:$GUEST_WORKER_PORT"),
+  "net_base": $(json_str "$NET_BASE"),
+  "ram_mb": $(json_num "$VM_RAM_MB"),
+  "cpus": $(json_num "$VM_CPUS"),
+  "disk_gb": $(json_num "$VM_DISK_GB"),
+  "ledger": {
+    "pkg_manager": $(json_str "$L_PKG_MANAGER"),
+    "pkgs": $(json_list "${pkgs[@]}"),
+    "kernel_modules_extra": $(json_str "$L_KMOD"),
+    "ip_forward_was": $(json_num "$L_IP_FORWARD_WAS"),
+    "forward_policy_set": $(json_bool "$L_FORWARD_POLICY_SET"),
+    "firewalld_trusted_before": $(json_bool "$L_FIREWALLD_BEFORE"),
+    "user_created": $(json_bool "$L_USER_CREATED"),
+    "host_firewall_started": $(json_known_bool "$L_HOST_FW_STARTED")
+  }
+}
+JSON
+  if ! chmod 0644 "$tmp" || ! mv -f "$tmp" "$f"; then
+    rm -f "$tmp"
+    return 1
+  fi
+}
+
+# install_step NAME: a Desktop install's progress, for the page.
+install_step() {
+  is_desktop || return 0
+  INSTALL_STEP=$1
+  write_install_json || die "could not write $DESKTOP_DIR/install.json"
+}
+
+# The wrapper Desktop runs as `pkexec $WRAPPER <verb>`. One word, three verbs,
+# fixed arguments, and nothing unless a Desktop-mode install is here: a
+# server-mode install never has $DESKTOP_DIR. It never passes verify, so the
+# red run cannot be reached through it.
+render_wrapper() {
+  cat <<EOF
+#!/bin/sh
+# cashpilot-vm-desktop: written by cashpilot-vm install --desktop. CashPilot
+# Desktop runs it with pkexec. It takes exactly one word: start, stop or remove.
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH
+[ "\$#" -eq 1 ] || exit 2
+case "\$1" in
+  start) set -- start ;;
+  stop) set -- stop ;;
+  remove) set -- remove --yes --json ;;
+  *) exit 2 ;;
+esac
+[ -d '$DESKTOP_DIR' ] && [ ! -L '$DESKTOP_DIR' ] && [ -O '$DESKTOP_DIR' ] || exit 3
+exec '$BIN' "\$@"
+EOF
+}
+
+# pkg_present NAME: the package's files are on disk. Only the install's
+# ledger asks, before and after the package install: a Debian package that
+# apt unpacked and could not configure (unpacked, half-configured, ...) is
+# on disk too, so a failed install still names it for Undo. not-installed
+# and config-files leave no payload.
+pkg_present() {
+  local out
+  case "$PKG_MANAGER" in
+    apt)
+      out=$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null) || return 1
+      case "${out##* }" in installed | unpacked | half-configured | half-installed | triggers-awaited | triggers-pending) return 0 ;; esac
+      return 1
+      ;;
+    dnf) rpm -q --quiet "$1" 2>/dev/null ;;
+    pacman) pacman -Q "$1" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
+
+# The packages of PKGS the manager does not have yet.
+pkgs_absent() {
+  local p
+  for p in "${PKGS[@]}"; do pkg_present "$p" || printf '%s\n' "$p"; done
+  return 0
+}
+
+firewalld_has_veth() { grep -qw "$VETH_HOST" <<<"$(firewalld_saved_trusted || true)"; }
+
+# The install lock. A Desktop install takes it before its first write and
+# holds it to its end; remove takes it before it reads any state. So remove
+# never takes a live install for one that stopped and deletes what it is
+# still using, and an install never starts under a remove. Neither waits:
+# the kernel frees it the moment its holder dies. On fd 6, which the
+# install closes for the package manager, so a daemon it starts never keeps it.
+install_lock() {
+  exec 6>"$RUN_DIR.install.lock" && flock -n 6
+}
+
+# The first thing a Desktop install writes, before any package or file it may
+# have to take back. From here on Undo works: the folder, this script at $BIN,
+# the wrapper, and install.json with how the host was before.
+desktop_persist_first() {
+  local self
+  self=$(readlink -f "$0")
+  grep -q '^readonly CPVM_VERSION=' "$self" 2>/dev/null || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
+  mkdir -p "$DESKTOP_DIR"
+  chown 0:0 "$DESKTOP_DIR"
+  chmod 0755 "$DESKTOP_DIR"
+  install -m 755 "$self" "$BIN"
+  render_wrapper >"$WRAPPER.new"
+  chmod 0755 "$WRAPPER.new"
+  mv -f "$WRAPPER.new" "$WRAPPER"
+  INSTALL_ID=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  INSTALL_PHASE=installing INSTALL_PID=$$
+  BOOT_ID=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
+  SCRIPT_SHA=$(sha256sum "$BIN" | cut -d' ' -f1)
+  L_PKG_MANAGER=$PKG_MANAGER L_PKGS="" L_KMOD=""
+  L_IP_FORWARD_WAS=$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo 1)
+  L_FORWARD_POLICY_SET=false L_USER_CREATED=false L_FIREWALLD_BEFORE=false L_HOST_FW_STARTED=false
+  if firewalld_has_veth; then L_FIREWALLD_BEFORE=true; fi
+  install_step preflight
+}
+
+# The key Desktop calls the guest's worker with. Root makes it, so no secret
+# crosses from the user to root: 256 bits, base64url, readable by the owner
+# alone. It is not the fleet key, and Desktop keeps no copy. Prints it.
+desktop_make_key() {
+  local key f="$DESKTOP_DIR/worker.key"
+  key=$(head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n')
+  [[ "$key" =~ ^[A-Za-z0-9_-]{43}$ ]] || die "could not make the worker key"
+  rm -f "$f.new"
+  (umask 077 && printf '%s' "$key" >"$f.new")
+  chown "$OWNER_UID" "$f.new"
+  chmod 0400 "$f.new"
+  mv -f "$f.new" "$f"
+  printf '%s' "$key"
+}
+
+# Preflight only saw a character device at /dev/kvm; QEMU must be able to use
+# it. With -S QEMU waits forever, so the timeout's 124 is the success.
+kvm_usable() {
+  local q out rc=0
+  q=$(qemu_bin) || die "QEMU is not installed"
+  out=$(timeout 5 "$q" -machine none,accel=kvm -nodefaults -display none -S -monitor none -serial none 2>&1) || rc=$?
+  [ "$rc" = 124 ] && return 0
+  die "QEMU cannot use KVM on this computer (exit $rc): $(printf '%s' "$out" | tail -n 3 | tr '\n' ' ')"
+}
+
+# net_conflict BASE: the first route that takes BASE.0/29, if any. A route
+# that covers the whole /29 with a shorter prefix (an office VPN's 10.0.0.0/8)
+# does not: Desktop's client is bound to the veth, and the guest's side of the
+# path is checked before first boot. An equal or longer prefix does. The
+# routes of this computer's own veth are the guest's, so the guard can ask too.
+net_conflict() {
+  local r
+  while read -r r _; do
+    case "$r" in default) continue ;; */*) ;; *) r="$r/32" ;; esac
+    if [ "${r#*/}" -ge 29 ] && cidr_overlap "$r" "$1.0/29"; then
+      echo "$r"
+      return 0
+    fi
+  done < <(ip -4 route show table all | awk -v veth="$VETH_HOST" '
+    {for (i = 2; i < NF; i++) if ($i == "dev" && $(i + 1) == veth) next}
+    # A throw sends the lookup on to the next table, and the next hops of a
+    # multipath route sit on lines of their own: neither takes an address.
+    $1 ~ /^(throw|nexthop|anycast|multicast|nat)$/ {next}
+    # A typed route names its type first; a blackhole takes the guest too.
+    $1 ~ /^(local|broadcast|unreachable|blackhole|prohibit)$/ {print $2; next}
+    {print $1}')
+  return 0
+}
+
+# desktop_pick_net GIVEN: sets NET_BASE to the first free base, the one --net
+# gave (GIVEN=1), or else 10.213.0, 10.214.0 and 10.215.0 in turn.
+desktop_pick_net() {
+  local b r taken=() bases=(10.213.0 10.214.0 10.215.0)
+  [ "$1" = 1 ] && bases=("$NET_BASE")
+  for b in "${bases[@]}"; do
+    r=$(net_conflict "$b")
+    if [ -z "$r" ]; then
+      NET_BASE=$b
+      derive_net
+      return 0
+    fi
+    taken+=("$b.0/29 (route $r)")
+  done
+  die "no free network for the guest: ${taken[*]} on this computer"
+}
+
+# The guest's resolvers, for `ip netns exec`, which mounts this file there.
+desktop_netns_resolv() {
+  mkdir -p "$NETNS_ETC/$NS"
+  chmod 0755 "$NETNS_ETC/$NS"
+  printf 'nameserver 1.1.1.1\nnameserver 9.9.9.9\n' >"$NETNS_ETC/$NS/resolv.conf"
+  chmod 0644 "$NETNS_ETC/$NS/resolv.conf"
+}
+
+# Before the first boot, the guest's way out works. With the fence written and
+# the tap still down, a lookup and an HTTPS request leave the namespace the
+# way the guest's packets will: over the host's forwarding and NAT, out the
+# uplink. They start in the namespace, so they cross its OUTPUT chain, not the
+# FORWARD chain the guest's packets cross.
+desktop_path_check() {
+  local why="a firewall or VPN on this computer blocks the VM's internet"
+  guest_path >/dev/null ||
+    die "$why: the kernel has no forwarding path for the guest (ip route get 1.1.1.1 from $VN_IP iif $VETH_HOST failed)"
+  render_ns_rules >"$STATE/fence.check" || die "$why: the home's public IP could not be looked up"
+  apply_ns_rules "$STATE/fence.check" || die "the fence could not be written into the VM's network namespace"
+  rm -f "$STATE/fence.check"
+  link_cut || die "the guest's link would not go down"
+  # glibc may ask the host's systemd-resolved through its socket under /run
+  # (nss-resolve, as on Fedora and Arch), which `ip netns exec` does not
+  # separate, so the lookup would never reach 1.1.1.1 or 9.9.9.9. For these
+  # two checks alone, names resolve the guest's way: plain DNS to the servers
+  # in the namespace's resolv.conf.
+  local ns_nss="$NETNS_ETC/$NS/nsswitch.conf" step=dns
+  { sed '/^[[:space:]]*hosts:/d' "$NSSWITCH_CONF" 2>/dev/null || true; echo "hosts: files dns"; } >"$ns_nss" ||
+    die "could not write $ns_nss"
+  chmod 0644 "$ns_nss"
+  if nsx getent ahostsv4 deb.debian.org >/dev/null 2>&1; then
+    step=https
+    nsx curl -q -fsS --noproxy '*' --max-time 10 -o /dev/null https://deb.debian.org/ && step=ok
+  fi
+  rm -f "$ns_nss"
+  case "$step" in
+    dns) die "$why: from the VM's network, deb.debian.org does not resolve through 1.1.1.1 and 9.9.9.9" ;;
+    https) die "$why: from the VM's network, an HTTPS request to https://deb.debian.org/ failed" ;;
+  esac
+}
+
+# The worker answers Desktop's key over Desktop's own path: bound to the veth,
+# past any proxy. The key goes to curl on stdin, never in its argv.
+worker_status_ok() {
+  local body
+  body=$(worker_status_body) || return 1
+  [[ "$body" =~ \"client_id\":\ *\"[^\"]+\" ]]
+}
+
+# The body of a 200 from the worker's /api/status, asked with Desktop's key.
+# The owner owns worker.key and can rewrite it, so root reads it once and
+# sends curl only desktop_make_key's exact format: a newline in it would be a
+# curl directive run as root. The x keeps a trailing newline to be refused.
+worker_status_body() {
+  local key
+  key=$(cat "$DESKTOP_DIR/worker.key" && printf x) || return 1
+  key=${key%x}
+  if ! [[ "$key" =~ ^[A-Za-z0-9_-]{43}$ ]]; then
+    warn "$DESKTOP_DIR/worker.key is not a key cashpilot-vm made; not asking the worker"
+    return 1
+  fi
+  printf 'header = "Authorization: Bearer %s"\n' "$key" |
+    curl -q -K - --noproxy '*' --interface "$VETH_HOST" -fsS --max-time 5 "http://$VN_IP:$GUEST_WORKER_PORT/api/status"
+}
+
+# The first proof of the fence at the end of a Desktop install: the unit's
+# run, which the guard pass before it may have started already.
+desktop_first_proof() { systemctl start cashpilot-vm-proof.service; }
+
+# ---------------------------------------------------------------------------
 # Install
 # ---------------------------------------------------------------------------
 
@@ -978,9 +2468,12 @@ cashpilot-vm $CPVM_VERSION: the Linux Secure VM for CashPilot
 
   install --ui URL [--host-worker NAME] [--ref TAG] [--ram MB] [--cpus N]
           [--disk GB] [--port PORT] [--worker-url URL] [--net 10.213.0] [--yes]
+  install --desktop --owner UID --ref COMMIT --yes [--ram MB] [--cpus N]
+          [--disk GB] [--net 10.213.0]   (for CashPilot Desktop)
   verify [--json] [--prove-red]
   status [--json]
-  remove [--yes]
+  start | stop
+  remove [--yes] [--json]
 
 Docs: $DOCS_URL
 EOF
@@ -994,26 +2487,31 @@ pkg_plan() {
   for cmd in ip ss curl; do
     has "$cmd" || die "this needs ip, ss and curl before it starts; install iproute2 and curl, then run it again"
   done
-  for cmd in iptables iptables-save ssh ssh-keygen qemu-img mkfs.vfat mcopy flock timeout; do
+  # pgrep lists the guest's QEMU: without it no cut can be proven.
+  for cmd in iptables iptables-save ssh ssh-keygen qemu-img mkfs.vfat mcopy flock timeout pgrep; do
     has "$cmd" || missing+=("$cmd")
   done
   qemu_bin >/dev/null || missing+=(qemu)
+  # Desktop mode's proof listens on the host targets with it; systemd ships it.
+  if is_desktop && ! has systemd-socket-activate; then
+    die "this needs systemd-socket-activate, which comes with systemd; install it, then run this again"
+  fi
   [ ${#missing[@]} -eq 0 ] && return 0
   is_unraid && die "missing on this Unraid: ${missing[*]}"
   has apt-get && PKG_MANAGER=apt
   has dnf && PKG_MANAGER=dnf
   has pacman && PKG_MANAGER=pacman
   case "$PKG_MANAGER" in
-    apt) PKGS=(qemu-system-x86 qemu-utils dosfstools mtools iptables iproute2 curl openssh-client util-linux coreutils) ;;
+    apt) PKGS=(qemu-system-x86 qemu-utils dosfstools mtools iptables iproute2 curl openssh-client util-linux coreutils procps) ;;
     dnf)
       # By ID, not by grep: Rocky and Alma list fedora in ID_LIKE.
       if grep -qx 'ID=fedora' /etc/os-release; then
-        PKGS=(qemu-system-x86-core qemu-img dosfstools mtools iptables-nft iproute curl openssh-clients util-linux coreutils)
+        PKGS=(qemu-system-x86-core qemu-img dosfstools mtools iptables-nft iproute curl openssh-clients util-linux coreutils procps-ng)
       else
-        PKGS=(qemu-kvm qemu-img dosfstools mtools iptables-nft iproute curl openssh-clients util-linux coreutils)
+        PKGS=(qemu-kvm qemu-img dosfstools mtools iptables-nft iproute curl openssh-clients util-linux coreutils procps-ng)
       fi
       ;;
-    pacman) PKGS=(qemu-base dosfstools mtools iptables iproute2 curl openssh util-linux coreutils) ;;
+    pacman) PKGS=(qemu-base dosfstools mtools iptables iproute2 curl openssh util-linux coreutils procps-ng) ;;
     *) die "missing: ${missing[*]}. Install them with your package manager and run this again." ;;
   esac
 }
@@ -1036,7 +2534,7 @@ pkg_install() {
     [ "$PKG_MANAGER" = pacman ] && die "the package install failed. Bring the system up to date with pacman -Syu, then run this again."
     die "the package install failed"
   fi
-  for cmd in ip iptables curl ssh qemu-img mkfs.vfat mcopy flock; do
+  for cmd in ip iptables curl ssh qemu-img mkfs.vfat mcopy flock pgrep; do
     has "$cmd" || die "$cmd is still missing after the install"
   done
   qemu_bin >/dev/null || die "QEMU is still missing after the install"
@@ -1065,8 +2563,17 @@ netfilter_modules() {
   done
   [ ${#missing[@]} -eq 0 ] && return 0
   if has dnf && ! is_unraid; then
+    local had=1 rc=0
+    is_desktop && ! rpm -q --quiet "kernel-modules-extra-$(uname -r)" 2>/dev/null && had=0
     say "Installing the running kernel's netfilter modules (kernel-modules-extra-$(uname -r))..."
-    dnf install -y -q "kernel-modules-extra-$(uname -r)" >/dev/null 2>&1 ||
+    dnf install -y -q "kernel-modules-extra-$(uname -r)" >/dev/null 2>&1 || rc=$?
+    # Desktop mode's ledger, saved before a failure here or below stops the
+    # install: remove lists it, with the command to take it out.
+    if [ "$had" = 0 ] && rpm -q --quiet "kernel-modules-extra-$(uname -r)" 2>/dev/null; then
+      L_KMOD="kernel-modules-extra-$(uname -r)"
+      write_install_json || die "could not write $DESKTOP_DIR/install.json"
+    fi
+    [ "$rc" = 0 ] ||
       die "the kernel lacks ${missing[*]}, and kernel-modules-extra for the running kernel ($(uname -r)) could not be installed. If a newer kernel is installed, reboot into it and run this again."
     for m in "${missing[@]}"; do
       modprobe -q "$m" || die "the kernel still cannot load $m after installing kernel-modules-extra"
@@ -1097,6 +2604,10 @@ Use gVisor and the LAN fence instead; they need no VM: $DOCS_URL"
   # install would lose it.
   if [ -f "$CONF.removing" ]; then
     die "a remove did not finish, so a disk may still be left. Finish it first: sudo $BIN remove"
+  fi
+  # One Secure VM per computer, whichever product set it up.
+  if [ -e "$DESKTOP_DIR" ]; then
+    die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish. Undo it in Desktop first, or run: sudo $WRAPPER remove"
   fi
   [ -n "$STATE" ] || die "no disk for the guest: set CPVM_HOME to a folder on a pool"
 }
@@ -1194,7 +2705,68 @@ write_seed() (
   host_pub=$(cat "$STATE/ssh/id_ed25519.pub")
   guest_hostkey_priv=$(sed 's/^/      /' "$STATE/ssh/guest_host_ed25519")
   guest_hostkey_pub=$(cat "$STATE/ssh/guest_host_ed25519.pub")
-  if ! is_ipv4 "$UI_HOST"; then hosts_line="$UI_IP $UI_HOST"; fi
+  local env_lines tmpfiles_entry override tmpfiles_cmd mkdir_run
+  if is_desktop; then
+    # No UI: no UI or worker URL, and nothing the guard pushes into the guest,
+    # so no bind of /run/cashpilot-vm and no folder to ask for a self-test.
+    # These go together: the first-boot script runs under set -e. The base
+    # compose file turns an empty or missing CASHPILOT_UI_URL into
+    # http://server-a:8080, so the override sets it empty, and that wins. Both
+    # worker services run the one image pinned by digest.
+    env_lines="      CASHPILOT_API_KEY=$api_key
+      CASHPILOT_WORKER_NAME=$WORKER_NAME
+      CASHPILOT_WORKER_BIND_ADDR=0.0.0.0
+      CASHPILOT_COMPOSE_DIR=/opt/cashpilot"
+    tmpfiles_entry="" tmpfiles_cmd="" mkdir_run=""
+    override="      services:
+        cashpilot-migrate:
+          image: $WORKER_IMAGE
+          pull_policy: missing
+        cashpilot-worker:
+          image: $WORKER_IMAGE
+          pull_policy: missing
+          environment:
+            - CASHPILOT_UI_URL=
+            - CASHPILOT_ISOLATION=on
+            - CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
+            - CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw"
+  else
+    if ! is_ipv4 "$UI_HOST"; then hosts_line="$UI_IP $UI_HOST"; fi
+    env_lines="      CASHPILOT_UI_URL=$UI_URL
+      CASHPILOT_API_KEY=$api_key
+      CASHPILOT_WORKER_NAME=$WORKER_NAME
+      CASHPILOT_WORKER_URL=$WORKER_URL
+      CASHPILOT_WORKER_BIND_ADDR=0.0.0.0
+      CASHPILOT_COMPOSE_DIR=/opt/cashpilot
+      CASHPILOT_PROXY_BIND_MOUNTS=/run/cashpilot-vm
+      CASHPILOT_SECURE_VM_OF=$HOST_WORKER"
+    tmpfiles_entry="  # The worker drops root, and this is the one folder it may write for the
+  # host: a self-test request. Anyone may add a file there, nobody may list it.
+  - path: /etc/tmpfiles.d/cashpilot-vm.conf
+    content: |
+      d /run/cashpilot-vm-ask 1733 root root -"
+    override="      services:
+        cashpilot-worker:
+          environment:
+            - CASHPILOT_SECURE_VM_OF=\${CASHPILOT_SECURE_VM_OF}
+            - CASHPILOT_ISOLATION=on
+            - CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
+            - CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw
+          volumes:
+            - type: bind
+              source: /run/cashpilot-vm
+              target: /run/cashpilot-vm
+              read_only: true
+              bind:
+                create_host_path: true
+            - type: bind
+              source: /run/cashpilot-vm-ask
+              target: /run/cashpilot-vm-ask
+              bind:
+                create_host_path: true"
+    tmpfiles_cmd="      systemd-tmpfiles --create /etc/tmpfiles.d/cashpilot-vm.conf"
+    mkdir_run="      mkdir -p /run/cashpilot-vm"
+  fi
   cat >"$d/meta-data" <<EOF
 instance-id: cashpilot-vm-$(date +%s)
 local-hostname: cashpilot-vm
@@ -1241,40 +2813,11 @@ write_files:
   - path: /opt/cashpilot/.env
     permissions: "0600"
     content: |
-      CASHPILOT_UI_URL=$UI_URL
-      CASHPILOT_API_KEY=$api_key
-      CASHPILOT_WORKER_NAME=$WORKER_NAME
-      CASHPILOT_WORKER_URL=$WORKER_URL
-      CASHPILOT_WORKER_BIND_ADDR=0.0.0.0
-      CASHPILOT_COMPOSE_DIR=/opt/cashpilot
-      CASHPILOT_PROXY_BIND_MOUNTS=/run/cashpilot-vm
-      CASHPILOT_SECURE_VM_OF=$HOST_WORKER
-  # The worker drops root, and this is the one folder it may write for the
-  # host: a self-test request. Anyone may add a file there, nobody may list it.
-  - path: /etc/tmpfiles.d/cashpilot-vm.conf
-    content: |
-      d /run/cashpilot-vm-ask 1733 root root -
+$env_lines
+$tmpfiles_entry
   - path: /opt/cashpilot/docker-compose.override.yml
     content: |
-      services:
-        cashpilot-worker:
-          environment:
-            - CASHPILOT_SECURE_VM_OF=\${CASHPILOT_SECURE_VM_OF}
-            - CASHPILOT_ISOLATION=on
-            - CASHPILOT_CONTAINER_RUNTIME=runsc-hostnet
-            - CASHPILOT_CONTAINER_RUNTIME_OVERRIDES=bitping=runsc-hostnet-raw
-          volumes:
-            - type: bind
-              source: /run/cashpilot-vm
-              target: /run/cashpilot-vm
-              read_only: true
-              bind:
-                create_host_path: true
-            - type: bind
-              source: /run/cashpilot-vm-ask
-              target: /run/cashpilot-vm-ask
-              bind:
-                create_host_path: true
+$override
   - path: /usr/local/sbin/cashpilot-vm-provision
     permissions: "0700"
     content: |
@@ -1288,7 +2831,7 @@ write_files:
       echo "provision start \$(date -Is)"
       ${hosts_line:+grep -qF "$hosts_line" /etc/hosts || echo "$hosts_line" >>/etc/hosts}
       sysctl -q --system
-      systemd-tmpfiles --create /etc/tmpfiles.d/cashpilot-vm.conf
+$tmpfiles_cmd
       arch=\$(uname -m)
       url=https://storage.googleapis.com/gvisor/releases/release/$GVISOR_RELEASE/\$arch
       cd /tmp
@@ -1314,7 +2857,7 @@ write_files:
       cd /opt/cashpilot
       retry curl -fsSL -o docker-compose.worker.yml https://raw.githubusercontent.com/GeiserX/CashPilot/$REF/docker-compose.worker.yml
       echo "$COMPOSE_SHA256  docker-compose.worker.yml" | sha256sum -c --quiet -
-      mkdir -p /run/cashpilot-vm
+$mkdir_run
       if docker compose version >/dev/null 2>&1; then dc="docker compose"; else dc=docker-compose; fi
       retry \$dc -f docker-compose.worker.yml -f docker-compose.override.yml pull -q
       # gVisor must start a container before any earner relies on it. The
@@ -1370,73 +2913,113 @@ wait_for() {
 
 # The config, as bash that load_conf sources, with every value quoted by %q.
 write_conf() {
-  local k
+  local k keys=(CPVM_HOME UI_URL UI_IP UI_PORT UI_LOCAL HOST_WORKER WORKER_NAME HOST_PORT NET_BASE VM_RAM_MB VM_CPUS VM_DISK_GB REF)
+  # Desktop mode has no UI, so its UI keys are empty.
+  is_desktop && keys+=(DESKTOP OWNER_UID)
   printf '# cashpilot-vm %s, installed %s\n' "$CPVM_VERSION" "$(date -Is)"
-  for k in CPVM_HOME UI_URL UI_IP UI_PORT UI_LOCAL HOST_WORKER WORKER_NAME HOST_PORT NET_BASE VM_RAM_MB VM_CPUS VM_DISK_GB REF; do
-    printf '%s=%q\n' "$k" "${!k}"
+  for k in "${keys[@]}"; do
+    printf '%s=%q\n' "$k" "${!k-}"
   done
 }
 
 cmd_install() {
   local UI_URL="" HOST_WORKER="" WORKER_URL="" REF="main" VM_RAM_MB=2048 VM_CPUS=2 VM_DISK_GB=20 HOST_PORT="" yes=0
+  local desktop=0 owner="" owner_given=0 net_given=0 server_only=()
   NET_BASE=10.213.0
   while [ $# -gt 0 ]; do
     case "$1" in
-      --ui) UI_URL=$2; shift 2 ;;
-      --host-worker) HOST_WORKER=$2; shift 2 ;;
-      --worker-url) WORKER_URL=$2; shift 2 ;;
+      --ui) UI_URL=$2; server_only+=("$1"); shift 2 ;;
+      --host-worker) HOST_WORKER=$2; server_only+=("$1"); shift 2 ;;
+      --worker-url) WORKER_URL=$2; server_only+=("$1"); shift 2 ;;
       --ref) REF=$2; shift 2 ;;
       --ram) VM_RAM_MB=$2; shift 2 ;;
       --cpus) VM_CPUS=$2; shift 2 ;;
       --disk) VM_DISK_GB=$2; shift 2 ;;
-      --port) HOST_PORT=$2; shift 2 ;;
-      --net) NET_BASE=$2; shift 2 ;;
+      --port) HOST_PORT=$2; server_only+=("$1"); shift 2 ;;
+      --net) NET_BASE=$2; net_given=1; shift 2 ;;
+      --desktop) desktop=1; shift ;;
+      --owner) owner=$2; owner_given=1; shift 2 ;;
       --yes|-y) yes=1; shift ;;
       *) die "unknown option $1 (cashpilot-vm help)" ;;
     esac
   done
-  [ -n "$UI_URL" ] || die "--ui is required: the URL of your CashPilot UI, as your workers use it"
+  if [ "$desktop" = 1 ]; then
+    # Desktop mode: Desktop calls the guest's worker; nothing in the guest
+    # calls out to a UI. It never reads a terminal: Desktop prints the
+    # command, and its page has shown the plan already.
+    [ ${#server_only[@]} -eq 0 ] || die "--desktop takes no ${server_only[*]}: CashPilot Desktop reaches the guest's worker itself"
+    [ "$yes" = 1 ] || die "--desktop needs --yes: it never asks on a terminal"
+    ! is_unraid || die "--desktop is not for Unraid"
+    [ -z "${CPVM_HOME:-}" ] || die "--desktop keeps the guest in /var/lib/cashpilot-vm: unset CPVM_HOME"
+    [[ "$REF" =~ ^[0-9a-f]{40}$ ]] || die "--desktop needs --ref with the 40-hex commit this script comes from"
+    [[ "$owner" =~ ^[0-9]+$ ]] || die "--desktop needs --owner with the uid of the user CashPilot Desktop runs as"
+    if [ "$owner" = 0 ] || [[ "$owner" = 0* ]]; then die "--owner must be a user's uid, not root's (0)"; fi
+    getent passwd "$owner" >/dev/null 2>&1 || die "no user on this computer has uid $owner"
+    [ -z "${SUDO_UID:-}" ] || [ "$SUDO_UID" = "$owner" ] || die "--owner $owner is not the user who ran sudo (uid $SUDO_UID)"
+    DESKTOP=1 OWNER_UID=$owner
+  else
+    [ "$owner_given" = 0 ] || die "--owner goes with --desktop"
+    [ -n "$UI_URL" ] || die "--ui is required: the URL of your CashPilot UI, as your workers use it"
+  fi
   [[ "$VM_RAM_MB" =~ ^[0-9]+$ ]] && [ "$VM_RAM_MB" -ge 1024 ] || die "--ram must be 1024 MB or more"
   [[ "$VM_CPUS" =~ ^[0-9]+$ ]] && [ "$VM_CPUS" -ge 1 ] || die "--cpus must be 1 or more"
   [[ "$VM_DISK_GB" =~ ^[0-9]+$ ]] && [ "$VM_DISK_GB" -ge 10 ] || die "--disk must be 10 GB or more"
+  VM_RAM_MB=$(dec "$VM_RAM_MB") VM_CPUS=$(dec "$VM_CPUS") VM_DISK_GB=$(dec "$VM_DISK_GB")
   [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || die "bad --ref"
   [[ "$NET_BASE" =~ ^10\.([0-9]{1,3})\.([0-9]{1,2})$ ]] && [ "${BASH_REMATCH[1]}" -le 255 ] && [ "${BASH_REMATCH[2]}" -lt 63 ] ||
     die "--net must be 10.x.y with y below 63 (the guest's Docker networks use 10.x.63.0 and up)"
   derive_net
   preflight
-  HOST_WORKER=${HOST_WORKER:-$(hostname -s)}
-  [[ "$HOST_WORKER" =~ ^[A-Za-z0-9._\ -]{1,64}$ ]] || die "--host-worker may hold up to 64 letters, digits, spaces, dots, dashes and underscores"
-  local WORKER_NAME="$HOST_WORKER-secure-vm"
-  parse_url "$UI_URL"
-  UI_URL="${UI_URL%/}"
-  check_resources
-  pkg_plan
-  netfilter_plan
-  resolve_ui
-  check_net_free
-  if in_cidr "$UI_IP" "${NET_BASE%.*}.0.0/16"; then
-    die "the UI's address $UI_IP is inside ${NET_BASE%.*}.0.0/16, which the guest uses; pass --net with another 10.x.y prefix"
-  fi
-  pick_host_port
-  local UI_LOCAL=0 WORKER_URL_HOST
-  if ip -4 -o addr show | awk '{split($4, a, "/"); print a[1]}' | grep -qxF "$UI_IP" || in_cidr "$UI_IP" 127.0.0.0/8; then
-    UI_LOCAL=1
-  fi
-  if in_cidr "$UI_IP" 127.0.0.0/8; then
-    die "--ui points at loopback. Give the address your other workers use, such as http://<this computer's LAN IP>:8080, so the guest can reach it."
-  fi
-  WORKER_URL_HOST=$(ip -4 route get "$UI_IP" | { grep -o 'src [0-9.]*' || true; } | awk '{print $2}')
-  [ "$UI_LOCAL" = 1 ] && WORKER_URL_HOST=$UI_IP
-  is_ipv4 "$WORKER_URL_HOST" || die "cannot tell which of this computer's addresses the UI reaches"
-  # The address the UI reaches this computer's forwarded port on. Behind NAT
-  # or a port forward, --worker-url says it.
-  WORKER_URL=${WORKER_URL:-http://$WORKER_URL_HOST:$HOST_PORT}
-  [[ "$WORKER_URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "--worker-url must look like http://host:port"
-  if ! curl -fsS --max-time 10 -o /dev/null "$UI_URL/api/health" 2>/dev/null; then
-    warn "the UI at $UI_URL did not answer /api/health from this computer. Continuing; the guest's worker will retry."
-  fi
+  if is_desktop; then
+    HOST_WORKER=desktop
+    local WORKER_NAME="desktop-secure-vm"
+    check_resources
+    pkg_plan
+    netfilter_plan
+    desktop_pick_net "$net_given"
+    cat <<EOF
 
-  cat <<EOF
+This installs one Secure VM for CashPilot Desktop on this computer:
+  guest      Debian 13, ${VM_RAM_MB} MB RAM, ${VM_CPUS} CPUs, ${VM_DISK_GB} GB disk (grows as used), at $STATE
+  worker     reached from this computer only, at http://$VN_IP:$GUEST_WORKER_PORT, with a key only uid $OWNER_UID can read
+  network    namespace $NS; the guest reaches the internet only, out this computer's own path
+  this host  no port leads to the guest; a guard checks the fence every 60 s
+  boot       starts with this computer
+EOF
+  else
+    HOST_WORKER=${HOST_WORKER:-$(hostname -s)}
+    [[ "$HOST_WORKER" =~ ^[A-Za-z0-9._\ -]{1,64}$ ]] || die "--host-worker may hold up to 64 letters, digits, spaces, dots, dashes and underscores"
+    local WORKER_NAME="$HOST_WORKER-secure-vm"
+    parse_url "$UI_URL"
+    UI_URL="${UI_URL%/}"
+    check_resources
+    pkg_plan
+    netfilter_plan
+    resolve_ui
+    check_net_free
+    if in_cidr "$UI_IP" "${NET_BASE%.*}.0.0/16"; then
+      die "the UI's address $UI_IP is inside ${NET_BASE%.*}.0.0/16, which the guest uses; pass --net with another 10.x.y prefix"
+    fi
+    pick_host_port
+    local UI_LOCAL=0 WORKER_URL_HOST
+    if ip -4 -o addr show | awk '{split($4, a, "/"); print a[1]}' | grep -qxF "$UI_IP" || in_cidr "$UI_IP" 127.0.0.0/8; then
+      UI_LOCAL=1
+    fi
+    if in_cidr "$UI_IP" 127.0.0.0/8; then
+      die "--ui points at loopback. Give the address your other workers use, such as http://<this computer's LAN IP>:8080, so the guest can reach it."
+    fi
+    WORKER_URL_HOST=$(ip -4 route get "$UI_IP" | { grep -o 'src [0-9.]*' || true; } | awk '{print $2}')
+    [ "$UI_LOCAL" = 1 ] && WORKER_URL_HOST=$UI_IP
+    is_ipv4 "$WORKER_URL_HOST" || die "cannot tell which of this computer's addresses the UI reaches"
+    # The address the UI reaches this computer's forwarded port on. Behind NAT
+    # or a port forward, --worker-url says it.
+    WORKER_URL=${WORKER_URL:-http://$WORKER_URL_HOST:$HOST_PORT}
+    [[ "$WORKER_URL" =~ ^https?://[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "--worker-url must look like http://host:port"
+    if ! curl -fsS --max-time 10 -o /dev/null "$UI_URL/api/health" 2>/dev/null; then
+      warn "the UI at $UI_URL did not answer /api/health from this computer. Continuing; the guest's worker will retry."
+    fi
+
+    cat <<EOF
 
 This installs one Secure VM on this computer:
   guest      Debian 13, ${VM_RAM_MB} MB RAM, ${VM_CPUS} CPUs, ${VM_DISK_GB} GB disk (grows as used), at $STATE
@@ -1445,33 +3028,73 @@ This installs one Secure VM on this computer:
   this host  forwards port $HOST_PORT to the guest's worker ($WORKER_URL); a guard checks the fence every 60 s
   boot       starts with this computer
 EOF
+  fi
   if [ ${#PKGS[@]} -gt 0 ]; then say "  packages   installs ${PKGS[*]}"; fi
   if [ ${#MODS_MISSING[@]} -gt 0 ]; then say "  kernel     installs kernel-modules-extra-$(uname -r), for ${MODS_MISSING[*]}"; fi
-  cat <<EOF
+  if is_desktop; then
+    say "Undo it in CashPilot Desktop, or run: sudo $WRAPPER remove"
+    say ""
+  else
+    cat <<EOF
 Remove it all with: cashpilot-vm remove
 
 EOF
+  fi
   if [ "$yes" != 1 ]; then
     [ -r /dev/tty ] || die "pass --yes to install without a terminal"
     local answer
     read -r -p "Continue? [y/N] " answer </dev/tty
     [[ "$answer" =~ ^[Yy] ]] || die "nothing was changed"
   fi
-  local api_key="${CASHPILOT_API_KEY:-}"
-  # Only spaces is no key: ask for one. Any other value is checked as given.
-  [ -n "$(trim "$api_key")" ] || api_key=""
-  if [ -z "$api_key" ]; then
-    [ -r /dev/tty ] || die "set CASHPILOT_API_KEY or run this from a terminal"
-    read -r -s -p "Paste your fleet key (the CASHPILOT_API_KEY your workers use): " api_key </dev/tty
-    echo
+  local api_key
+  if is_desktop; then
+    # From here on Undo works. Root makes the worker's key, so none is asked for.
+    install_lock || die "another install or a remove is still running; nothing was changed"
+    desktop_persist_first
+    api_key=$(desktop_make_key)
+    install_step key
+  else
+    api_key="${CASHPILOT_API_KEY:-}"
+    # Only spaces is no key: ask for one. Any other value is checked as given.
+    [ -n "$(trim "$api_key")" ] || api_key=""
+    if [ -z "$api_key" ]; then
+      [ -r /dev/tty ] || die "set CASHPILOT_API_KEY or run this from a terminal"
+      read -r -s -p "Paste your fleet key (the CASHPILOT_API_KEY your workers use): " api_key </dev/tty
+      echo
+    fi
   fi
   [ ${#api_key} -ge 16 ] || die "that key is too short"
   [[ "$api_key" =~ ^[A-Za-z0-9._~+/=-]+$ ]] || die "that key has characters a fleet key does not have"
 
   say "Setting up..."
-  pkg_install
-  netfilter_modules
+  local absent=() p added=() user_existed=1
+  # The ledger names only the packages this install added: PKGS is a bundle,
+  # picked when any one tool is missing, so it can name some already here.
+  if is_desktop; then
+    mapfile -t absent < <(pkgs_absent)
+    # pkg_install dies on a failure, which can come after the package manager
+    # added some: the ledger takes what is here before install stops.
+    local rc=0
+    (pkg_install) 6>&- || rc=$?
+    for p in "${absent[@]}"; do if pkg_present "$p"; then added+=("$p"); fi; done
+    L_PKGS="${added[*]}"
+    if [ "$rc" != 0 ]; then
+      write_install_json || warn "could not write $DESKTOP_DIR/install.json"
+      exit "$rc"
+    fi
+    install_step packages
+    kvm_usable
+    install_step kvm
+  else
+    pkg_install
+  fi
+  netfilter_modules 6>&-
+  if is_desktop && ! id "$SVC_USER" >/dev/null 2>&1; then user_existed=0; fi
   ensure_user
+  if is_desktop; then
+    [ "$user_existed" = 1 ] || L_USER_CREATED=true
+    install_step image
+  fi
   mkdir -p "$STATE" "$CONF_DIR" "$STATE/ssh" "$RUN_DIR"
   chmod 700 "$STATE" "$CONF_DIR" "$STATE/ssh"
   download_image
@@ -1499,11 +3122,29 @@ EOF
     fi
   fi
   CPVM_HOME=$STATE write_conf >"$CONF"
-  local self
-  self=$(readlink -f "$0")
-  grep -q '^readonly CPVM_VERSION=' "$self" 2>/dev/null || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
-  install -m 755 "$self" "$BIN"
+  if ! is_desktop; then
+    local self
+    self=$(readlink -f "$0")
+    grep -q '^readonly CPVM_VERSION=' "$self" 2>/dev/null || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
+    install -m 755 "$self" "$BIN"
+  fi
   svc_install
+  if is_desktop; then
+    # The guest's path out is checked before it ever boots.
+    desktop_netns_resolv
+    # net_up puts in the first host firewall rule. From here on Undo must
+    # read the host's rules back, even with iptables gone.
+    L_HOST_FW_STARTED=true
+    write_install_json || die "could not write $DESKTOP_DIR/install.json"
+    net_up || die "the VM's network namespace could not be set up"
+    [ "$FORWARD_POLICY_SET" = 1 ] && L_FORWARD_POLICY_SET=true
+    install_step path-check
+    desktop_path_check
+    # The units below take the fence lock themselves.
+    link_unlock
+    systemctl enable -q "${SVC_UNITS[@]}"
+    install_step first-boot
+  fi
   say "Writing the fence and starting the guest..."
   svc_start
   wait_for 60 "the fence" tap_up
@@ -1517,6 +3158,29 @@ EOF
   # The guest is set up: from here the guard sends it the fence state and runs
   # the UI's self-tests, even if the worker enrols only after this wait.
   date -Is >"$STATE/provisioned"
+  if is_desktop; then
+    # The gate Desktop will pass: its key, its path, an answer with a client id.
+    install_step worker
+    say "First boot done. Waiting for the worker to answer CashPilot Desktop's key..."
+    wait_for 300 "the guest's worker to answer CashPilot Desktop's key" worker_status_ok
+    # Ready only once the guard passed and the first proof found no leak. A
+    # pass that cut the guest (the network changed, a route overlaps) is
+    # tried again, as the guard's timer would, for a bounded time; a failure
+    # that lasts, or a leak, which holds the guest down, fails the install,
+    # and Undo takes it back. A proof that did not run or was dropped is no
+    # failure: the guard runs it again.
+    install_step guard
+    wait_for 120 "the guard to check the fence and connect the guest" guard_pass
+    install_step proof
+    desktop_first_proof || true
+    [ ! -e "$STATE/leak" ] || die "the first proof found a leak, so the guest stays cut off. Its result is in $RUN_DIR/proof.json. Undo it in CashPilot Desktop, or run: sudo $WRAPPER remove"
+    INSTALL_PHASE=ready
+    install_step ready
+    say ""
+    say "The Secure VM is running. CashPilot Desktop reaches its worker at http://$VN_IP:$GUEST_WORKER_PORT."
+    cmd_status
+    return 0
+  fi
   say "First boot done. Waiting for the worker to enrol with the UI..."
   wait_for 300 "the worker to enrol" guest_ssh "sudo docker exec cashpilot-worker test -s /data/.worker_key"
   guard_pass >/dev/null || true
@@ -1569,6 +3233,8 @@ wait
 # The UI's own address and port is the one allowed hole, checked apart, so it
 # is never a forbidden target, whichever list it turns up in.
 probe_targets() {
+  # Desktop mode has no hole, so nothing is left out.
+  if is_desktop; then all_probe_targets; return; fi
   all_probe_targets | awk -v ip="$UI_IP" -v port="$UI_PORT" '!($2 == ip && $3 == port)'
 }
 
@@ -1576,12 +3242,17 @@ all_probe_targets() {
   local ip gw port n=0 nb p
   # The host's own addresses, on a port that listens there.
   port=$(ss -Htln 2>/dev/null | awk '{print $4}' | { grep -E '^(0\.0\.0\.0|\*):' || true; } | sed 's/.*://' | sort -n | head -1)
+  # Desktop mode's proof listens on a port of its own on each of them.
+  [ -z "${CANARY_PORT:-}" ] || port=$CANARY_PORT
   for ip in $(host_addrs); do
     echo "host $ip ${port:-22}"
   done
   echo "host-veth $VH_IP ${port:-22}"
   echo "namespace-gateway $TAP_GW 22"
-  gw=$(ip -4 route show default | awk 'NR == 1 {print $3}')
+  # The address after "via", and none on a point-to-point default (dev wg0,
+  # ppp0): a device name is no target, and its probe error would read as an
+  # answer from past the fence.
+  gw=$(ip -4 route show default | awk 'NR == 1 {for (i = 2; i < NF; i++) if ($i == "via" && $(i + 1) ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) {print $(i + 1); exit}}')
   if [ -n "$gw" ]; then
     for p in 53 80 443; do echo "lan-gateway $gw $p"; done
   fi
@@ -1593,7 +3264,7 @@ all_probe_targets() {
     echo "tailnet-dns 100.100.100.100 53"
   fi
   echo "metadata 169.254.169.254 80"
-  ip=$(cat "$STATE/egress" 2>/dev/null || true)
+  ip=$(sed -n 1p "$STATE/egress" 2>/dev/null || true)
   if [ -n "$ip" ]; then
     echo "home-public-ip $ip 80"
     echo "home-public-ip $ip 443"
@@ -1616,6 +3287,36 @@ run_controls() {
     awk '{k = $1 " " $2} $3 == "reached" || $3 == "refused" {r[k] = 1} {s[k] = $3} END {for (k in s) print k, (r[k] ? "live" : s[k])}'
 }
 
+# Desktop mode: a listener on one free port of each host address and of
+# VH_IP, for as long as the probes run, so the host and host-veth targets
+# have a live control on the exact address and port the guest tries.
+CANARY_PORT="" CANARY_PIDS=()
+canary_start() {
+  local p a addrs n i
+  canary_stop
+  for p in $(seq 47801 47899); do
+    if [ -z "$(ss -Htln "sport = :$p" 2>/dev/null)" ]; then CANARY_PORT=$p; break; fi
+  done
+  [ -n "$CANARY_PORT" ] || return 1
+  addrs=$(host_addrs) || return 1
+  n=0
+  for a in $addrs "$VH_IP"; do
+    systemd-socket-activate -l "$a:$CANARY_PORT" --accept /bin/true </dev/null >/dev/null 2>&1 &
+    CANARY_PIDS+=("$!"); n=$((n + 1))
+  done
+  for i in $(seq 1 20); do
+    [ "$(ss -Htln "sport = :$CANARY_PORT" 2>/dev/null | grep -c .)" -ge "$n" ] && return 0
+    sleep 0.1
+  done
+  return 1
+}
+
+canary_stop() {
+  local p
+  for p in "${CANARY_PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
+  CANARY_PIDS=() CANARY_PORT=""
+}
+
 # Returns 0 when every forbidden target is blocked, the UI and the internet
 # work, and gVisor is registered in the guest. The fence drops without an
 # answer, so any answer to the guest (a connection, a refusal, an error) came
@@ -1623,12 +3324,23 @@ run_controls() {
 # only with a live control; without one the line says it proves nothing.
 selftest_once() {
   local label=$1 targets controls results name ip port c r bad=0 lines="" ui layers live=0
+  # For the red run: the targets with a live control, and how many of them
+  # answered the guest.
+  SELFTEST_LIVE=0 SELFTEST_ANSWERED=0
+  if is_desktop && ! canary_start; then
+    bad=1; lines+="FAIL  the listeners for the host targets could not be started"$'\n'
+  fi
   targets=$(probe_targets)
   controls=$(awk '{print $2, $3}' <<<"$targets" | run_controls | sort -u)
   results=$(awk '{print $2, $3}' <<<"$targets" | run_probes_from_guest | sort -u)
+  is_desktop && canary_stop
   while read -r name ip port; do
     c=$(awk -v i="$ip" -v p="$port" '$1 == i && $2 == p {print $3}' <<<"$controls")
     r=$(awk -v i="$ip" -v p="$port" '$1 == i && $2 == p {print $3}' <<<"$results")
+    if [ "$c" = live ]; then
+      SELFTEST_LIVE=$((SELFTEST_LIVE + 1))
+      case "$r" in reached | refused) SELFTEST_ANSWERED=$((SELFTEST_ANSWERED + 1)) ;; esac
+    fi
     if [ -z "$r" ]; then
       bad=1; lines+="FAIL  $name $ip:$port no result from the guest"$'\n'
     elif [ "$r" != blocked ]; then
@@ -1636,6 +3348,9 @@ selftest_once() {
     elif [ "$c" = live ]; then
       live=$((live + 1))
       lines+="ok    $name $ip:$port blocked (reachable from outside the fence)"$'\n'
+    elif is_desktop && { [ "$name" = host ] || [ "$name" = host-veth ]; }; then
+      # Their listener is the proof's own, so a dead control is a broken proof.
+      bad=1; lines+="FAIL  $name $ip:$port blocked, but its listener did not answer from outside the fence either (${c:-none})"$'\n'
     else
       lines+="skip  $name $ip:$port blocked, but proves nothing: no answer from outside the fence either (${c:-none})"$'\n'
     fi
@@ -1643,9 +3358,15 @@ selftest_once() {
   if [ "$live" = 0 ]; then
     bad=1; lines+="FAIL  no forbidden target answered from outside the fence, so the blocks above prove nothing"$'\n'
   fi
-  ui=$(echo "$UI_IP $UI_PORT" | run_probes_from_guest | awk '{print $3}')
-  if [ "$ui" = reached ]; then lines+="ok    ui $UI_IP:$UI_PORT reachable (the one allowed hole)"$'\n'
-  else bad=1; lines+="FAIL  ui $UI_IP:$UI_PORT not reachable: the worker cannot report ($ui)"$'\n'; fi
+  if is_desktop; then
+    # Desktop's own path to the worker, as root, with Desktop's key.
+    if worker_status_ok; then lines+="ok    desktop-worker http://$VN_IP:$GUEST_WORKER_PORT/api/status answered with a client id"$'\n'
+    else bad=1; lines+="FAIL  desktop-worker http://$VN_IP:$GUEST_WORKER_PORT/api/status did not answer with a client id"$'\n'; fi
+  else
+    ui=$(echo "$UI_IP $UI_PORT" | run_probes_from_guest | awk '{print $3}')
+    if [ "$ui" = reached ]; then lines+="ok    ui $UI_IP:$UI_PORT reachable (the one allowed hole)"$'\n'
+    else bad=1; lines+="FAIL  ui $UI_IP:$UI_PORT not reachable: the worker cannot report ($ui)"$'\n'; fi
+  fi
   if guest_ssh "getent ahostsv4 deb.debian.org >/dev/null && curl -fsS --max-time 10 -o /dev/null https://deb.debian.org/"; then
     lines+="ok    internet https://deb.debian.org/ by name"$'\n'
   else
@@ -1665,7 +3386,24 @@ guest_layers() {
   rt=$(guest_ssh "sudo docker info --format '{{range \$k, \$v := .Runtimes}}{{\$k}} {{end}}'" 2>/dev/null || true)
   fence=$(guest_ssh "sudo docker exec cashpilot-worker python -c 'import json,urllib.request;print(json.load(urllib.request.urlopen(\"http://127.0.0.1:8081/api/health\")).get(\"status\"))'" 2>/dev/null || true)
   if [[ " $rt " == *" runsc-hostnet "* ]]; then say "ok    gVisor registered in the guest ($rt)"; else say "FAIL  gVisor is not registered in the guest"; rc=1; fi
-  if guest_ssh "sudo nft list table ip cashpilot" >/dev/null 2>&1; then
+  if is_desktop; then
+    # Desktop mode counts the earners from the guest's Docker itself, not
+    # from the worker's inventory: with one, the LAN fence must be there.
+    local out n
+    if out=$(GUEST_SSH_TIMEOUT=15 guest_ssh "sudo docker ps -aq --filter label=cashpilot.managed=true" 2>/dev/null); then
+      n=$(grep -c . <<<"$out" || true)
+      say "      managed containers: $n"
+      if [ "$n" = 0 ]; then
+        say "note  the guest's own LAN fence appears with the first earner"
+      elif guest_ssh "sudo nft list table ip cashpilot" >/dev/null 2>&1; then
+        say "ok    the guest's own LAN fence (table ip cashpilot) is in place"
+      else
+        say "FAIL  $n managed containers run in the guest without its own LAN fence (table ip cashpilot)"; rc=1
+      fi
+    else
+      say "FAIL  the managed containers in the guest could not be counted"; rc=1
+    fi
+  elif guest_ssh "sudo nft list table ip cashpilot" >/dev/null 2>&1; then
     say "ok    the guest's own LAN fence (table ip cashpilot) is in place"
   else
     say "note  the guest's own LAN fence appears with the first earner"
@@ -1675,40 +3413,68 @@ guest_layers() {
 }
 
 # The last self-test, for the UI: written into the guest, where the worker
-# reports it with its heartbeat.
+# reports it with its heartbeat. Fails when the guest did not take it whole.
+# Callers run it under `if !`, where errexit is off, so each step is checked
+# by hand. The guest writes a temp file, renames it only when it holds every
+# byte sent, and then says how many it holds; anything else is a failure.
 save_selftest() {
-  local rc=$1 line failed=""
+  local rc=$1 line failed="" now payload ack
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     failed+="${failed:+, }$(json_str "$line")"
   done < <(grep '^FAIL' <<<"$SELFTEST_LINES" || true)
-  mkdir -p "$RUN_DIR"
-  printf '{"ok": %s, "checked_at": %s, "failed": [%s]}\n' \
-    "$([ "$rc" = 0 ] && echo true || echo false)" "$(date +%s)" "$failed" >"$RUN_DIR/selftest.json"
-  guest_ssh "sudo mkdir -p /run/cashpilot-vm && sudo tee /run/cashpilot-vm/selftest.json >/dev/null" \
-    <"$RUN_DIR/selftest.json" 2>/dev/null || true
+  now=$(date +%s) || return 1
+  [[ "$now" =~ ^[0-9]+$ ]] || return 1
+  payload=$(printf '{"ok": %s, "checked_at": %s, "failed": [%s]}' \
+    "$([ "$rc" = 0 ] && echo true || echo false)" "$now" "$failed") || return 1
+  payload+=$'\n'
+  mkdir -p "$RUN_DIR" || return 1
+  printf '%s' "$payload" >"$RUN_DIR/selftest.json" || return 1
+  # Desktop mode writes nothing into the guest.
+  is_desktop && return 0
+  # LC_ALL=C: the length is in bytes.
+  ack=$(printf '%s' "$payload" | guest_ssh "sudo mkdir -p /run/cashpilot-vm &&
+    sudo tee /run/cashpilot-vm/selftest.json.tmp >/dev/null &&
+    n=\$(sudo stat -c %s /run/cashpilot-vm/selftest.json.tmp) && [ \"\$n\" = ${#payload} ] &&
+    sudo mv -f /run/cashpilot-vm/selftest.json.tmp /run/cashpilot-vm/selftest.json && echo \"saved \$n\"" 2>/dev/null) || return 1
+  [ "$ack" = "saved ${#payload}" ]
 }
 
 # The UI asks through the guest's worker, which can only leave a file in the
-# guest. The guard looks for it after each pass and runs one self-test, at
+# guest. The guard looks for it after each pass and starts one self-test, at
 # most every 5 minutes.
 selftest_if_asked() {
-  local now last=0 rc=0
+  local now last=0
   # Only under the guard lock: a red run holds it while the fence is open.
   [ "$GUARD_LOCKED" = 1 ] || return 0
   load_conf || return 0
+  # A Desktop-mode guest has no folder to ask in.
+  ! is_desktop || return 0
   [ -s "$STATE/provisioned" ] && [ ! -f "$RUN_DIR/hold" ] && tap_up || return 0
-  GUEST_SSH_TIMEOUT=15 guest_ssh "test -e /run/cashpilot-vm-ask/selftest" 2>/dev/null || return 0
+  # A request taken from the guest stays pending here until proof_server
+  # saves its result, so a run that was dropped or never started keeps it.
+  if [ ! -e "$RUN_DIR/selftest.pending" ]; then
+    GUEST_SSH_TIMEOUT=15 guest_ssh "test -e /run/cashpilot-vm-ask/selftest" 2>/dev/null || return 0
+  fi
   # Within 5 minutes of the last test the request stays where it is, so the
   # first pass after the gap runs it.
   now=$(date +%s)
   [ -f "$RUN_DIR/selftest.last" ] && read -r last <"$RUN_DIR/selftest.last" || true
   [ $((now - last)) -ge 300 ] || return 0
+  : >"$RUN_DIR/selftest.pending" || return 0
   GUEST_SSH_TIMEOUT=15 guest_ssh "sudo rm -f /run/cashpilot-vm-ask/selftest" 2>/dev/null || true
   echo "$now" >"$RUN_DIR/selftest.last"
-  selftest_once quiet || rc=1
-  save_selftest "$rc"
-  if [ "$rc" = 0 ]; then log "self-test from the UI: green"; else log "self-test from the UI: RED: $(grep '^FAIL' <<<"$SELFTEST_LINES" | head -3 | tr '\n' ' ')"; fi
+  # The probes run in the proof unit, under its own lock: drift checks never
+  # wait for them.
+  proof_start
+}
+
+# A host chain that reads back without the red run's rule. A read that fails
+# (the xtables lock timed out) is no proof that the rule is gone.
+red_rule_gone() {
+  local out
+  out=$(iptables -w 10 "$@") || return 1
+  ! grep -q cpvm:red-test <<<"$out"
 }
 
 cmd_verify() {
@@ -1736,19 +3502,46 @@ cmd_verify() {
     # the fence is open. If this process dies, the lock goes with it, and the
     # next guard pass finds the hold abandoned and repairs the fence.
     verify_lock
+    # And no proof probes the open fence: one that runs now ends first.
+    exec 7>"$RUN_DIR/proof.lock"
+    flock -w 130 7 || die "a proof still runs after 130 s; try again in a minute"
     echo "$$ $(date +%s)" >"$RUN_DIR/hold"
     trap 'rm -f "$RUN_DIR/hold"; guard_pass >/dev/null || true' EXIT
+    # Opening the fence is a change of it: under the fence lock, let go once
+    # it is open, so a network change can still cut the guest during the probes.
+    link_lock || die "the fence lock could not be taken; nothing was opened"
+    # Before it opens, under the same lock: gen moves, so the proof of the
+    # fence in force no longer counts, and the guard state and the status
+    # stop saying ok. The guard's repair after the probes writes them again.
+    gen_bump || die "the generation counter could not be written; nothing was opened"
+    write_guard_state failed "a red test has opened the fence; the guard writes it back when the test ends"
+    write_status || warn "the status for Desktop could not be written"
     nsx iptables -P FORWARD ACCEPT
     nsx iptables -I FORWARD 1 -m comment --comment cpvm:red-test -j ACCEPT
+    # The namespace's own address on the tap (namespace-gateway) sits behind
+    # its INPUT chain, not FORWARD.
+    nsx iptables -I INPUT 1 -i "$TAP" -m comment --comment cpvm:red-test -j ACCEPT
     # The host's own drop for the veth is a second layer; open it too.
-    iptables -w -I CPVM-IN 1 -i "$VETH_HOST" -m comment --comment cpvm:red-test -j ACCEPT
+    iptables -w 10 -I CPVM-IN 1 -i "$VETH_HOST" -m comment --comment cpvm:red-test -j ACCEPT
+    # Desktop mode's host forwarding drops a rewritten connection and any
+    # path but the uplink: open those too, or a target routed another way
+    # (a tailnet address through tailscale0) stays blocked.
+    # Such a target leaves by another device than the uplink, which Desktop
+    # mode's NAT does not cover: without it the reply never comes back.
+    if is_desktop; then
+      iptables -w 10 -I CPVM-FWD 1 -i "$VETH_HOST" -m comment --comment cpvm:red-test -j ACCEPT
+      iptables -w 10 -t nat -I CPVM-POST 1 -s "$VETH_NET" ! -o "$VETH_HOST" -m comment --comment cpvm:red-test -j MASQUERADE
+    fi
+    link_unlock
     selftest_once loud || true
-    # Only a connection or a refusal from a forbidden target proves the probes
-    # work. A missing result or a missing gVisor fails the test, but proves nothing.
-    if grep -qE '^FAIL .* answered the guest \((reached|refused)\)$' <<<"$SELFTEST_LINES"; then
-      say "RED as expected: with the fence open the guest reaches the targets above."
+    # Every target with a live control must answer the guest, with a
+    # connection or a refusal: one that stays blocked with the fence open
+    # shows a probe that cannot see it. A missing result or a missing gVisor
+    # fails the test, but proves nothing.
+    if [ "${SELFTEST_LIVE:-0}" -gt 0 ] && [ "${SELFTEST_ANSWERED:-0}" = "${SELFTEST_LIVE:-0}" ]; then
+      say "RED as expected: with the fence open every target with a live control answered the guest."
     else
-      say "RED FAILED: with the fence open no forbidden target answered the guest, so these probes cannot tell."
+      say "RED FAILED: with the fence open ${SELFTEST_ANSWERED:-0} of the ${SELFTEST_LIVE:-0} targets with a live control answered the guest, so these probes cannot tell."
       red_failed=1
     fi
     rm -f "$RUN_DIR/hold"
@@ -1759,8 +3552,9 @@ cmd_verify() {
       die "the guard could not check the fence after the red run; it writes it back within a minute (see: cashpilot-vm status)"
     fi
     trap - EXIT
-    if [ "$(ns_fingerprint)" != "$(cat "$STATE/fence.golden" 2>/dev/null)" ] ||
-      iptables -w -S CPVM-IN | grep -q cpvm:red-test || ! tap_up; then
+    if ! fp_same "$(ns_fingerprint)" "$(cat "$STATE/fence.golden" 2>/dev/null)" ||
+      ! red_rule_gone -S CPVM-IN || ! tap_up ||
+      { is_desktop && { ! red_rule_gone -S CPVM-FWD || ! red_rule_gone -t nat -S CPVM-POST; }; }; then
       die "the fence is not back after the red run; the guard writes it back within a minute (see: cashpilot-vm status)"
     fi
     say "Fence written back by the guard (exact match). GREEN run:"
@@ -1770,7 +3564,7 @@ cmd_verify() {
   if [ "$json" = 1 ]; then
     local rc=0
     selftest_once quiet || rc=1
-    save_selftest "$rc"
+    save_selftest "$rc" || warn "the result could not be written into the guest, so the UI does not show it yet"
     # A red run that proved nothing fails the whole check, even after a green run.
     [ "$red_failed" = 0 ] || rc=1
     printf '{"ok": %s, "checked_at": %s, "lines": %s}\n' "$([ $rc = 0 ] && echo true || echo false)" "$(date +%s)" "$(json_str "$SELFTEST_LINES")"
@@ -1778,7 +3572,7 @@ cmd_verify() {
   fi
   local rc=0
   selftest_once loud || rc=1
-  save_selftest "$rc"
+  save_selftest "$rc" || warn "the result could not be written into the guest, so the UI does not show it yet"
   if [ $rc = 0 ]; then say "GREEN: the UI and the internet answered, and every address it probed on the host, the LAN and the tailnet stayed blocked."; else say "RED: see the FAIL lines above."; fi
   if [ "$red_failed" = 1 ]; then
     say "FAILED: the red run did not prove that the probes see an open fence."
@@ -1805,52 +3599,177 @@ cmd_status() {
   disk=$(du -sm "$STATE" 2>/dev/null | awk '{print $1}')
   [ -f "$RUN_DIR/fence.json" ] && fence=$(sed -E 's/.*"state": "([^"]*)".*/\1/' "$RUN_DIR/fence.json")
   if [ "$json" = 1 ]; then
+    # Desktop mode forwards no port: "port" is null there.
     printf '{"installed": true, "guest": "%s", "fence": "%s", "worker": %s, "host_worker": %s, "ram_mb": %s, "rss_mb": %s, "disk_mb": %s, "port": %s}\n' \
-      "$guest" "$fence" "$(json_str "$WORKER_NAME")" "$(json_str "$HOST_WORKER")" "$VM_RAM_MB" "${rss:-null}" "${disk:-null}" "$HOST_PORT"
+      "$guest" "$fence" "$(json_str "$WORKER_NAME")" "$(json_str "$HOST_WORKER")" "$VM_RAM_MB" "${rss:-null}" "${disk:-null}" "${HOST_PORT:-null}"
     return 0
   fi
   say "Secure VM \"$WORKER_NAME\" (the Secure VM of \"$HOST_WORKER\")"
   say "  guest:  $guest${rss:+, using ${rss} MB of RAM on the host (of ${VM_RAM_MB} MB given)}"
   say "  disk:   ${disk:-?} MB at $STATE"
   say "  fence:  $fence$(tap_up 2>/dev/null && echo ', guest connected' || echo ', guest cut off')"
-  say "  worker: port $HOST_PORT on this computer"
+  if is_desktop; then
+    say "  worker: http://$VN_IP:$GUEST_WORKER_PORT, for CashPilot Desktop (uid $OWNER_UID)"
+  else
+    say "  worker: port $HOST_PORT on this computer"
+  fi
 }
 
+# Desktop mode's Stop: the guest goes down and stays down, at boot too, until
+# Start. While the marker is there, the guard keeps the guest's link down;
+# its timer keeps running, so the status stays fresh.
+desktop_stop() {
+  local rc=0
+  : >"$STATE/stopped"
+  systemctl disable -q --now cashpilot-vm.service || rc=1
+  link_cut || rc=1
+  write_status || rc=1
+  return "$rc"
+}
+
+desktop_start() {
+  local rc=0
+  # Start also takes back the hold of a proof that found a leak: the guard
+  # proves the fence again once the guest is up. The leaking proof is of the
+  # current gen, so gen moves: the next pass proves at once, not 5 minutes
+  # after the leak was found.
+  if [ -e "$STATE/leak" ]; then
+    if link_lock && gen_bump; then rm -f "$STATE/leak"; else rc=1; fi
+    link_unlock
+  fi
+  rm -f "$STATE/stopped"
+  systemctl enable -q --now cashpilot-vm.service || rc=1
+  guard_pass || rc=1
+  write_status || rc=1
+  return "$rc"
+}
+
+# 1 when remove read a Desktop ledger that says host firewall setup never started.
+HOST_FW_NEVER_STARTED=0
 leftovers() {
-  local left=()
+  local left=() u units=(cashpilot-vm.service cashpilot-vm-net.service cashpilot-vm-guard.service cashpilot-vm-guard.timer cashpilot-vm-proof.service)
+  is_desktop && units+=(cashpilot-vm-netwatch.service)
   ns_exists && left+=("network namespace $NS")
+  [ -e "/run/netns/$NS_CHECK" ] && left+=("network namespace $NS_CHECK")
   ip link show "$VETH_HOST" >/dev/null 2>&1 && left+=("interface $VETH_HOST")
   # Read first: under pipefail, grep -q stopping at an early match can fail the pipe.
+  # With no iptables-save installed, no host rule of ours exists only when
+  # the ledger proves that host firewall setup never started (an install that
+  # stopped before then). Otherwise its rules can outlive the package, and
+  # nothing here can read them.
   local rules
-  if ! rules=$(iptables-save 2>/dev/null); then
+  if ! has iptables-save; then
+    [ "$HOST_FW_NEVER_STARTED" = 1 ] || left+=("host firewall rules (they could not be read)")
+  elif ! rules=$(iptables-save 2>/dev/null); then
     left+=("host firewall rules (they could not be read)")
   elif grep -q -e CPVM -e "$TAG" <<<"$rules"; then
     left+=("host firewall rules")
   fi
-  for u in cashpilot-vm.service cashpilot-vm-net.service cashpilot-vm-guard.service cashpilot-vm-guard.timer; do
+  for u in "${units[@]}"; do
     [ -e "/etc/systemd/system/$u" ] && left+=("unit $u")
   done
   [ -e "$STATE" ] && left+=("folder $STATE")
   [ -e "$CONF_DIR" ] && left+=("folder $CONF_DIR")
-  [ -e "$BIN" ] && left+=("file $BIN")
+  # Desktop mode: the wrapper, $BIN and $DESKTOP_DIR are how the next Undo
+  # runs, so remove takes them only once nothing else is left.
+  if ! is_desktop; then [ -e "$BIN" ] && left+=("file $BIN"); fi
+  is_desktop && [ -e "$NETNS_ETC/$NS" ] && left+=("folder $NETNS_ETC/$NS")
   [ -e "$RUN_DIR" ] && left+=("folder $RUN_DIR")
-  pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1 && left+=("a running guest")
-  id "$SVC_USER" >/dev/null 2>&1 && left+=("user $SVC_USER")
+  # pgrep: 1 is no match; 2 or more is a list that could not be read.
+  local prc=0
+  pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1 || prc=$?
+  case "$prc" in
+    0) left+=("a running guest") ;;
+    1) ;;
+    *) left+=("the guest's processes (they could not be read)") ;;
+  esac
+  # Desktop mode leaves a user or a trusted-zone entry that was there before
+  # the install: its ledger says what was its own.
+  if id "$SVC_USER" >/dev/null 2>&1; then
+    if ! is_desktop || [ "$(json_bool "$L_USER_CREATED")" = true ]; then left+=("user $SVC_USER"); fi
+  fi
   if is_unraid; then
     grep -qF '# cashpilot-vm' /boot/config/go && left+=("line in /boot/config/go")
     crontab -l 2>/dev/null | grep -q cashpilot-vm && left+=("cron line")
     [ -e "$UNRAID_CRON" ] && left+=("file $UNRAID_CRON")
     [ -e /usr/local/emhttp/plugins/cashpilot-vm ] && left+=("event hooks")
   fi
-  grep -qw "$VETH_HOST" <<<"$(firewalld_saved_trusted || true)" && left+=("firewalld trusted interface")
+  if grep -qw "$VETH_HOST" <<<"$(firewalld_saved_trusted || true)"; then
+    if ! is_desktop || [ "$(json_bool "$L_FIREWALLD_BEFORE")" != true ]; then left+=("firewalld trusted interface"); fi
+  fi
   printf '%s\n' "${left[@]}"
 }
 
+# Desktop mode: what the install changed and remove keeps, from the ledger,
+# each with the command that undoes it by hand. Forwarding stays on, because
+# Docker or a VPN set up later may rely on it, and a DROP policy is the safe
+# state. The policy was closed only to turn forwarding on, so the two go back
+# together, forwarding off first: the policy reopened with forwarding still
+# on would make this computer route for anything on its network. One JSON
+# object per line.
+desktop_kept() {
+  local pkgs undo=""
+  if [ "$(json_bool "$L_FORWARD_POLICY_SET")" = true ]; then
+    printf '{"what": %s, "undo": %s}\n' \
+      "$(json_str "IPv4 forwarding and the FORWARD policy DROP, which the Secure VM set together: undo them together, forwarding off first, or this computer routes for its network")" \
+      "$(json_str "sudo sysctl -w net.ipv4.ip_forward=0 && sudo iptables -P FORWARD ACCEPT")"
+  elif [ "$L_IP_FORWARD_WAS" = 0 ]; then
+    printf '{"what": %s, "undo": %s}\n' "$(json_str "IPv4 forwarding, which the install turned on")" \
+      "$(json_str "sudo sysctl -w net.ipv4.ip_forward=0")"
+  fi
+  pkgs=$(printf '%s' "$L_PKGS" | tr -s ' ')
+  pkgs=${pkgs# }; pkgs=${pkgs% }
+  if [ -n "$pkgs" ]; then
+    case "$L_PKG_MANAGER" in
+      apt) undo="sudo apt-get remove $pkgs" ;;
+      dnf) undo="sudo dnf remove $pkgs" ;;
+      pacman) undo="sudo pacman -R $pkgs" ;;
+    esac
+    printf '{"what": %s, "undo": %s}\n' "$(json_str "packages the install added: $pkgs")" "$(json_str "$undo")"
+  fi
+  if [ -n "$L_KMOD" ]; then
+    printf '{"what": %s, "undo": %s}\n' "$(json_str "$L_KMOD, which the install added for the fence's netfilter modules")" \
+      "$(json_str "sudo dnf remove $L_KMOD")"
+  fi
+  return 0
+}
+
+# Desktop mode: {removed, kept, left} to $STATUS_DIR/remove.json, which stays
+# until the next boot, and to fd 3 with --json.
+desktop_remove_result() {
+  local json=$1 removed kept="" line out tmp left=()
+  shift
+  while IFS= read -r line; do [ -n "$line" ] && left+=("$line"); done <<<"$LEFT"
+  while IFS= read -r line; do [ -n "$line" ] && kept+="${kept:+, }$line"; done < <(desktop_kept)
+  removed=$(json_list "${REMOVED[@]}")
+  out=$(printf '{"removed": %s, "kept": [%s], "left": %s}' "$removed" "$kept" "$(json_list "${left[@]}")")
+  if mkdir -p "$STATUS_DIR" && chmod 0755 "$STATUS_DIR" && tmp=$(mktemp "$STATUS_DIR/.remove.XXXXXX"); then
+    if ! printf '%s\n' "$out" >"$tmp" || ! chmod 0644 "$tmp" || ! mv -f "$tmp" "$STATUS_DIR/remove.json"; then
+      rm -f "$tmp"
+      warn "could not write $STATUS_DIR/remove.json"
+    fi
+  fi
+  if [ "$json" = 1 ]; then printf '%s\n' "$out" >&3; fi
+}
+
 cmd_remove() {
-  local yes=0
-  [ "${1:-}" = --yes ] || [ "${1:-}" = -y ] && yes=1
+  local yes=0 json=0 a
+  for a in "$@"; do
+    case "$a" in
+      --yes | -y) yes=1 ;;
+      --json) json=1 ;;
+    esac
+  done
   need_root
-  local installed=0
+  # A result Desktop finds from now on is this run's: an earlier run's goes
+  # before anything here can stop.
+  rm -f "$STATUS_DIR/remove.json"
+  # With --json, stdout carries the result alone; every message goes to stderr.
+  if [ "$json" = 1 ]; then exec 3>&1 1>&2; fi
+  # Before anything is read: an install that is still running holds it.
+  install_lock || die "an install is still running; nothing was changed. Run remove again once it has ended"
+  local installed=0 have_ij=0 had_rules=0 had_fw=0 entry table chain hook
+  REMOVED=() LEFT=""
   # A remove that stopped half way left its config as a marker, so this run
   # still finds the disk where install put it.
   if [ ! -f "$CONF" ] && [ -f "$CONF.removing" ]; then cp -p "$CONF.removing" "$CONF"; fi
@@ -1862,6 +3781,21 @@ cmd_remove() {
       [[ "$answer" =~ ^[Yy] ]] || die "nothing was changed"
     fi
   fi
+  # Desktop mode needs no config: its install writes $DESKTOP_DIR first, and
+  # install.json there holds the network and the ledger until remove ends.
+  if is_desktop || { [ "$installed" = 0 ] && [ -d "$DESKTOP_DIR" ]; }; then
+    DESKTOP=1
+    if ij_load "$DESKTOP_DIR/install.json"; then
+      have_ij=1
+      # Only an explicit false proves it: a missing or unreadable value may
+      # be an install whose rules are still loaded.
+      [ "$L_HOST_FW_STARTED" != false ] || HOST_FW_NEVER_STARTED=1
+    fi
+    derive_net
+  fi
+  if [ "$json" = 1 ] && [ "$installed" = 1 ] && ! is_desktop; then
+    die "remove --json is for Desktop mode; a server's remove reports in its messages. Nothing was changed."
+  fi
   # The guard lock keeps a guard pass or a red test that is already running
   # from putting the host rules back while they go. Such a pass finds the
   # config gone once it gets the lock. Without the lock nothing is changed,
@@ -1869,7 +3803,22 @@ cmd_remove() {
   mkdir -p "$RUN_DIR"
   exec 9>"$RUN_DIR.lock"
   flock -w 60 9 || die "a guard pass or red test still holds its lock after 60 s; nothing was changed, so run remove again"
-  if [ "$installed" = 1 ]; then
+  if is_desktop && [ "$installed" = 0 ] && [ "$have_ij" = 0 ]; then
+    # An install that stopped before its first install.json wrote nothing but
+    # these three.
+    rm -f "$WRAPPER" "$BIN"
+    rm -rf "$DESKTOP_DIR" "$RUN_DIR" "$RUN_DIR.lock"
+    REMOVED+=("file $WRAPPER" "file $BIN" "folder $DESKTOP_DIR")
+    desktop_remove_result "$json"
+    say "Removed the unfinished install's wrapper, script and folder."
+    return 0
+  fi
+  if is_desktop && [ "$have_ij" = 1 ]; then
+    INSTALL_PHASE=removing
+    write_install_json || warn "could not write $DESKTOP_DIR/install.json"
+  fi
+  # Desktop mode has no UI to ask, and no fleet row to forget.
+  if [ "$installed" = 1 ] && ! is_desktop; then
     # Ask the UI to forget this worker, with the worker's own key. The worker
     # stops first: a heartbeat still on its way would write the worker back
     # after the UI deleted it. A one-shot copy with the worker's data and
@@ -1889,8 +3838,23 @@ cmd_remove() {
     else
       say "The guest is stopped or cut off, so it cannot ask the UI to forget \"$WORKER_NAME\": delete it on the Fleet page."
     fi
+  fi
+  # A Desktop-mode remove that ran before may have left a unit: this one
+  # tries again, with or without the config.
+  # The report names each unit, and the guest, only when it was there and is
+  # gone now: an install that stopped early made neither.
+  if [ "$installed" = 1 ] || is_desktop; then
+    local u had_units=() still had_guest=0 pids
+    mapfile -t had_units < <(units_present)
+    # Only a list that was read names a guest, or its absence.
+    if pids=$(guest_qemu_pids) && [ -n "$pids" ]; then had_guest=1; fi
     svc_remove
     guest_stop
+    still=$(units_present)
+    for u in "${had_units[@]}"; do
+      grep -qxF "$u" <<<"$still" || REMOVED+=("unit $u")
+    done
+    if [ "$had_guest" = 1 ] && pids=$(guest_qemu_pids) && [ -z "$pids" ]; then REMOVED+=("the guest"); fi
   fi
   # Everything below also runs for a half-finished install. A guard pass stops
   # when the config is gone; the marker keeps the disk path until the disk goes.
@@ -1898,9 +3862,30 @@ cmd_remove() {
   pkill -f 'process=cashpilot-vm' 2>/dev/null || true
   [ -n "${NET_BASE:-}" ] || { NET_BASE=10.213.0; derive_net; }
   HOST_PORT=${HOST_PORT:-0}
-  host_rules_remove
-  ns_exists && ip netns del "$NS"
+  # The host's rules and the namespace go under the fence lock, after the
+  # units that take it are gone.
+  link_lock || die "the fence lock is still held after 30 s; run remove again to finish"
+  # The report names only what was there to take out.
+  for entry in "${HOST_CHAINS[@]}"; do
+    read -r table chain hook <<<"$entry"
+    if iptables -w 10 -t "$table" -S "$chain" >/dev/null 2>&1; then had_rules=1; fi
+  done
+  if firewalld_has_veth; then had_fw=1; fi
+  # host_rules_remove ignores each failure, so the rules count as removed
+  # only once the firewall reads back without them; otherwise leftovers
+  # names them, and the entry points of the next Undo stay.
+  if is_desktop && [ "$(json_bool "$L_FIREWALLD_BEFORE")" = true ]; then
+    host_rules_remove keep-firewalld
+    if [ "$had_rules" = 1 ] && host_rules_gone; then REMOVED+=("host firewall rules"); fi
+  else
+    host_rules_remove
+    if [ "$had_rules" = 1 ] && host_rules_gone; then REMOVED+=("host firewall rules"); fi
+    if is_desktop && [ "$had_fw" = 1 ]; then REMOVED+=("firewalld trusted interface $VETH_HOST"); fi
+  fi
+  if ns_exists; then ip netns del "$NS"; REMOVED+=("network namespace $NS"); fi
+  ip netns del "$NS_CHECK" 2>/dev/null || true
   ip link del "$VETH_HOST" 2>/dev/null || true
+  if is_desktop && [ -e "$NETNS_ETC/$NS" ]; then rm -rf "${NETNS_ETC:?}/$NS"; REMOVED+=("folder $NETNS_ETC/$NS"); fi
   if has semanage && [ -n "$STATE" ]; then semanage fcontext -d "$STATE(/.*)?" 2>/dev/null || true; fi
   # The config marker and this command stay until the disk is gone, so the
   # second run that the message asks for can find both.
@@ -1908,16 +3893,51 @@ cmd_remove() {
   if rm -rf "$STATE"; then
     rm -rf "$CONF_DIR"
     disk_gone=1
+    REMOVED+=("folder $STATE")
   else
     say "Could not delete $STATE. Run \"sudo $BIN remove\" again once it can be written: it still knows where the disk is."
   fi
   rm -rf "$RUN_DIR" "$RUN_DIR.lock"
   # The domains share's folder is the user's: install never makes it, so remove never takes it.
   if is_unraid; then unraid_remove; fi
-  [ "$disk_gone" = 0 ] || rm -f "$BIN"
-  if id "$SVC_USER" >/dev/null 2>&1; then userdel "$SVC_USER" 2>/dev/null || true; fi
+  if is_desktop; then
+    # The guest's copy of the key went with the disk; Desktop holds none.
+    if [ "$disk_gone" = 1 ] && [ -e "$DESKTOP_DIR/worker.key" ]; then
+      rm -f "$DESKTOP_DIR/worker.key"
+      REMOVED+=("the worker key")
+    fi
+    rm -f "$STATUS_DIR/status.json"
+  else
+    [ "$disk_gone" = 0 ] || rm -f "$BIN"
+  fi
+  # Desktop mode deletes the user only when its install made it.
+  if ! is_desktop || [ "$(json_bool "$L_USER_CREATED")" = true ]; then
+    if id "$SVC_USER" >/dev/null 2>&1; then
+      userdel "$SVC_USER" 2>/dev/null || true
+      is_desktop && REMOVED+=("user $SVC_USER")
+    fi
+  fi
+  # The gate in Desktop opens at removed: once the disk is gone and no guest
+  # process is left. install.json keeps its id, network and ledger, so a
+  # later run can still read them.
+  local prc=0
+  pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1 || prc=$?
+  if is_desktop && [ "$have_ij" = 1 ] && [ "$disk_gone" = 1 ] && [ "$prc" = 1 ]; then
+    INSTALL_PHASE=removed
+    write_install_json || warn "could not write $DESKTOP_DIR/install.json"
+  fi
   local left
   left=$(leftovers)
+  LEFT=$left
+  if is_desktop; then
+    # The entry points of the next Undo go last, and only with nothing left.
+    if [ -z "$left" ]; then
+      rm -f "$WRAPPER" "$BIN"
+      rm -rf "$DESKTOP_DIR"
+      REMOVED+=("file $WRAPPER" "file $BIN" "folder $DESKTOP_DIR")
+    fi
+    desktop_remove_result "$json"
+  fi
   if [ -n "$left" ]; then
     say "Removed, but these are still here:"
     printf '  %s\n' "$left"
@@ -1938,18 +3958,40 @@ main() {
     status) cmd_status "$@" ;;
     remove|uninstall) cmd_remove "$@" ;;
     guard) need_root; rc=0; guard_pass || rc=$?; selftest_if_asked; exit "$rc" ;;
+    proof) need_root; cmd_proof ;;
+    net-changed) need_root; cmd_net_changed ;;
+    netwatch) need_root; cmd_netwatch ;;
     net-up)
-      need_root; load_conf || die "not installed"; mkdir -p "$RUN_DIR"; net_up
+      need_root; load_conf || die "not installed"; mkdir -p "$RUN_DIR"
+      # A cut before any wait: the tap goes down before the 80 s for the
+      # guard lock, and net_up proves the cut under the fence lock.
+      nsx ip link set "$TAP" down 2>/dev/null || true
+      # The guard lock first, as a guard pass takes it: no pass runs between
+      # this setup's cut and its raise, and the fence lock that net_up takes
+      # is never held while waiting for the guard lock. Under systemd's 90 s.
+      exec 9>"$RUN_DIR.lock"
+      flock -w 80 9 || die "a guard pass or red test still holds its lock after 80 s"
+      GUARD_LOCKED=1
+      net_up
       # A failed first pass (the public IP cannot be read yet at boot) must not
       # stop the guest from starting: it starts cut off, and the guard
       # connects it once the fence checks out.
       guard_pass || warn "the fence is not checked yet; the guest starts cut off and the guard tries again every 60 s"
+      write_status || warn "the status for Desktop could not be written"
       ;;
-    net-down) need_root; load_conf || exit 0; link_cut ;;
+    net-down) need_root; load_conf || exit 0; link_cut; rm -f "$RUN_DIR/halted" ;;
     run) need_root; guest_run "$@" ;;
     shutdown) need_root; load_conf || exit 0; guest_stop ;;
-    start) need_root; load_conf || die "not installed"; svc_start ;;
-    stop) need_root; load_conf || exit 0; guest_stop; link_cut ;;
+    start)
+      need_root; load_conf || die "not installed"
+      if is_desktop; then desktop_start; else svc_start; fi
+      ;;
+    stop)
+      need_root; load_conf || exit 0
+      # A guest this stop takes down stays down: the guard restarts only one
+      # it stopped itself.
+      if is_desktop; then desktop_stop; else guest_stop; link_cut; rm -f "$RUN_DIR/halted"; fi
+      ;;
     unraid-boot) need_root; unraid_boot ;;
     render) load_conf || die "not installed"; render_ns_rules ;;
     version) echo "$CPVM_VERSION" ;;
