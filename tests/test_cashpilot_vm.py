@@ -4428,6 +4428,33 @@ proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GA
         assert out.splitlines() == ["cut after the tap read", "probes", "RUNS-NEXT-PASS"]
 
 
+@pytest.mark.parametrize("change", ["none", "cut-during-the-save"])
+def test_a_server_selftest_saved_across_a_cut_is_taken_back_from_the_guest(change):
+    # The guest took the result, but a cut came while it was written: the
+    # worker would report a result about the old fence as the current one
+    # until the next run. It is taken back, and the request stays.
+    out = _run(
+        """
+CHANGE=$1; CALLS=$(mktemp); T=$(mktemp -d); RUN_DIR=$T/run; mkdir -p "$RUN_DIR"; log() { :; }
+echo 1 >"$RUN_DIR/selftest.last"; echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"
+echo 0 >"$RUN_DIR/cut.count"; tap_state() { echo up; }
+selftest_once() { SELFTEST_LINES="ok x"; }
+save_selftest() {
+  echo "saved $1" >>"$CALLS"; echo saved >"$RUN_DIR/selftest.json"
+  if [ "$CHANGE" != none ]; then link_lock && cut_count_bump && link_unlock; fi
+}
+guest_ssh() { echo "guest $*" >>"$CALLS"; }
+proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.json" ] && echo HOST-COPY
+[ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GAP || echo RUNS-NEXT-PASS
+""",
+        change,
+    )
+    if change == "none":
+        assert out.splitlines() == ["saved 0", "HOST-COPY", "WAITS-THE-GAP"]
+    else:
+        assert out.splitlines() == ["saved 0", "guest sudo rm -f /run/cashpilot-vm/selftest.json", "RUNS-NEXT-PASS"]
+
+
 def test_a_server_selftest_the_guest_never_got_keeps_the_uis_request():
     # The write into the guest fails after the last tap check: the worker
     # never sees the result, so the request stays and the next pass retries.
