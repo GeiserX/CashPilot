@@ -88,3 +88,30 @@ def test_termination_while_starting_a_companion_reaps_it(monkeypatch, tmp_path):
     child.terminate.assert_called_once()
     child.wait.assert_called_once()
     assert signal.getsignal(signal.SIGTERM) == original_handler
+
+
+def test_a_second_termination_during_unwind_allows_cleanup(monkeypatch, tmp_path):
+    monkeypatch.setattr(sys, "argv", [demo.__file__, str(tmp_path / "demo"), "--serve", "8100"])
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    monkeypatch.setattr(demo, "_prepare_env", Mock())
+    monkeypatch.setattr(demo, "seed", AsyncMock())
+    children = [Mock(), Mock()]
+    monkeypatch.setattr("subprocess.Popen", Mock(side_effect=children))
+    second_returned = False
+
+    def wait(*args):
+        nonlocal second_returned
+        handler = signal.getsignal(signal.SIGTERM)
+        try:
+            handler(signal.SIGTERM, None)
+        finally:
+            handler(signal.SIGTERM, None)
+            second_returned = True
+
+    monkeypatch.setattr(demo, "_wait_for_companion", wait)
+    with pytest.raises(SystemExit):
+        demo.main_cli()
+    assert second_returned
+    for child in children:
+        child.terminate.assert_called_once()
+        child.wait.assert_called_once()

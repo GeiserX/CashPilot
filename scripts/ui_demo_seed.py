@@ -523,9 +523,10 @@ def main_cli() -> None:
             terminated = False
 
             def handle_termination(signum, _frame):
-                nonlocal terminated
+                nonlocal starting, terminated
                 terminated = True
                 if not starting:
+                    starting = True  # defer any further signals before unwinding into cleanup
                     raise SystemExit(128 + signum)
 
             previous_handler = signal.signal(signal.SIGTERM, handle_termination)
