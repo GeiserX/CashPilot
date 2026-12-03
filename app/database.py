@@ -1798,6 +1798,8 @@ async def upsert_earnings(
     source: str = "server",
     earned: float | None = None,
     payout_address: str | None = None,
+    *,
+    repocket_email: str | None = None,
 ) -> None:
     """Insert or update an earnings record for a platform + source + date.
 
@@ -1819,6 +1821,9 @@ async def upsert_earnings(
     a client pushes its history -- while one machine reporting a platform twice
     for a day still upserts. Without this parameter the schema would accept a
     source but nothing could ever write one, so a client's series could not exist.
+
+    The Repocket collector supplies the email it used. Discard a result if
+    that account changed before the write.
     """
     date = date or datetime.now(UTC).strftime("%Y-%m-%d")
     db = await _get_db()
@@ -1830,7 +1835,8 @@ async def upsert_earnings(
             """
             INSERT INTO earnings
                 (platform, balance, currency, date, fx_rate_usd, source, earned, payout_address, daily_low)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+            WHERE ? IS NULL OR ? = (SELECT value FROM config WHERE key = 'repocket_email')
             ON CONFLICT(platform, source, date) DO UPDATE SET
                 balance = excluded.balance,
                 currency = excluded.currency,
@@ -1876,8 +1882,25 @@ async def upsert_earnings(
                -- unit, still unbinds the day.
                OR (earnings.payout_address IS NOT excluded.payout_address AND earnings.payout_address IS NOT '')
                OR earnings.currency IS NOT excluded.currency
+               -- Observe an unchanged balance after an account switch as well.
+               OR (? IS NOT NULL AND earnings.created_at <= (
+                   SELECT updated_at FROM config WHERE key = 'repocket_email'
+               ))
             """,
-            (platform, balance, currency, date, fx_rate_usd, source, earned, payout_address, balance),
+            (
+                platform,
+                balance,
+                currency,
+                date,
+                fx_rate_usd,
+                source,
+                earned,
+                payout_address,
+                balance,
+                repocket_email,
+                repocket_email,
+                repocket_email,
+            ),
         )
         await db.commit()
     finally:
@@ -5659,28 +5682,29 @@ async def record_probable_payout(
     amount: float,
     currency: str = "USD",
     fx_rate_usd: float | None = None,
+    *,
+    repocket_email: str | None = None,
 ) -> int | None:
     """Record a balance drop that LOOKS like a payout, unconfirmed.
 
     Returns the row id, or None when an unconfirmed one is already pending for
     this platform. Without that guard every collection cycle would file another
     copy of the same drop, and the user would face a growing pile of duplicate
-    prompts for one event.
+    prompts for one event. A changed Repocket account also skips the insert.
     """
     db = await _get_db()
     try:
         cursor = await db.execute(
-            "SELECT id FROM payouts WHERE platform = ? AND confirmed = 0 LIMIT 1",
-            (platform,),
-        )
-        if await cursor.fetchone():
-            return None
-        cursor = await db.execute(
-            "INSERT INTO payouts (platform, amount, currency, fx_rate_usd) VALUES (?, ?, ?, ?)",
-            (platform, float(amount), currency, fx_rate_usd),
+            """
+            INSERT INTO payouts (platform, amount, currency, fx_rate_usd)
+            SELECT ?, ?, ?, ?
+            WHERE (? IS NULL OR ? = (SELECT value FROM config WHERE key = 'repocket_email'))
+            AND NOT EXISTS (SELECT 1 FROM payouts WHERE platform = ? AND confirmed = 0)
+            """,
+            (platform, float(amount), currency, fx_rate_usd, repocket_email, repocket_email, platform),
         )
         await db.commit()
-        return cursor.lastrowid
+        return cursor.lastrowid if cursor.rowcount else None
     finally:
         await db.close()
 
