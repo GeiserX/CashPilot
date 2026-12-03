@@ -5,8 +5,27 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+import uvicorn
 
 from scripts import ui_demo_seed as demo
+
+
+def test_failed_main_demo_startup_exits_nonzero(monkeypatch, tmp_path):
+    from app import collectors, exchange_rates, main, update_check
+
+    with monkeypatch.context() as isolated:
+        for module, names in (
+            (collectors, ["build_one"]),
+            (exchange_rates, ["refresh"]),
+            (main, ["_run_collection", "_check_stale_workers"]),
+            (update_check, ["refresh", "refresh_android"]),
+        ):
+            for name in names:
+                isolated.setattr(module, name, getattr(module, name))
+        isolated.setattr(uvicorn.Server, "run", lambda self: None)
+        with pytest.raises(SystemExit) as exc:
+            demo.serve(8100, tmp_path)
+    assert exc.value.code != 0
 
 
 @pytest.mark.parametrize("failed_companion", [None, 8101, 8102])
