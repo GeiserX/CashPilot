@@ -56,7 +56,10 @@ def test_gpu_catalog_entries_do_not_offer_an_unverified_docker_image(slug):
     guide = ROOT / "docs" / "guides" / f"{slug}.md"
     text = guide.read_text(encoding="utf-8")
     assert "--user MINING_USERNAME/Worker1" in text
-    assert "`MINING_USERNAME`" in text.split("```sh", 1)[0]
+    instructions = text.split("```sh", 1)[0]
+    assert "`MINING_USERNAME`" in instructions
+    for allowed in ("32", "`A-Z`", "`a-z`", "`0-9`"):
+        assert allowed in instructions
     verification = text.index("sha256sum -c -")
     unpack = text.index("tar -xzf lolMiner_v1.98a_Lin64.tar.gz")
     enter_directory = text.index("cd 1.98a")

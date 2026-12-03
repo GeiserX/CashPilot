@@ -1,5 +1,5 @@
 ---
-source_hash: 4b028f0d0b99
+source_hash: b5f0580df069
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
@@ -13,7 +13,7 @@ GPU で lolMiner を実行して Nexa をマイニングします。 Kryptex の
 
 アーカイブをダウンロードし、保存先のフォルダでターミナルを開きます。
 
-`MINING_USERNAME` をプロフィールのマイニングユーザー名に、`Worker1` をマイニング機器の名前に置き換えます。
+`MINING_USERNAME` をプロフィールのマイニングユーザー名に、`Worker1` をマイニング機器の名前に置き換えます。 機器の名前には `A-Z`、`a-z`、`0-9` の文字を1〜32文字使います。
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

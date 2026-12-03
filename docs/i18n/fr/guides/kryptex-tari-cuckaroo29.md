@@ -1,5 +1,5 @@
 ---
-source_hash: 324731b74179
+source_hash: 30ef1bb808ef
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -13,7 +13,7 @@ Lancez lolMiner sur votre GPU pour miner Tari Cuckaroo29. Consultez votre solde 
 
 Téléchargez l’archive, puis ouvrez un terminal dans le dossier où vous l’avez enregistrée.
 
-Remplacez `MINING_USERNAME` par le nom de minage de votre profil et `Worker1` par un nom pour votre machine.
+Remplacez `MINING_USERNAME` par le nom de minage de votre profil et `Worker1` par un nom pour votre machine. Utilisez de 1 à 32 caractères parmi `A-Z`, `a-z` ou `0-9` pour le nom de la machine.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

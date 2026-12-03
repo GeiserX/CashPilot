@@ -1,5 +1,5 @@
 ---
-source_hash: 324731b74179
+source_hash: 30ef1bb808ef
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -13,7 +13,7 @@ source_hash: 324731b74179
 
 下载压缩包，然后在保存压缩包的目录中打开终端。
 
-将 `MINING_USERNAME` 替换为个人资料中的挖矿用户名，将 `Worker1` 替换为矿机名称。
+将 `MINING_USERNAME` 替换为个人资料中的挖矿用户名，将 `Worker1` 替换为矿机名称。 矿机名称使用 1 到 32 个 `A-Z`、`a-z` 或 `0-9` 字符。
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

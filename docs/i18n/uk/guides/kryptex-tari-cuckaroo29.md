@@ -1,5 +1,5 @@
 ---
-source_hash: 324731b74179
+source_hash: 30ef1bb808ef
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -13,7 +13,7 @@ source_hash: 324731b74179
 
 Завантажте архів і відкрийте термінал у папці, де його збережено.
 
-Замініть `MINING_USERNAME` ім’ям майнера з профілю, а `Worker1` — назвою своєї установки.
+Замініть `MINING_USERNAME` ім’ям майнера з профілю, а `Worker1` — назвою своєї установки. Для назви установки використовуйте від 1 до 32 символів із діапазонів `A-Z`, `a-z` і `0-9`.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

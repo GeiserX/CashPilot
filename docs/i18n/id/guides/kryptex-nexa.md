@@ -1,5 +1,5 @@
 ---
-source_hash: 4b028f0d0b99
+source_hash: b5f0580df069
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
@@ -13,7 +13,7 @@ Jalankan lolMiner pada GPU Anda untuk menambang Nexa. Periksa saldo Anda di dasb
 
 Unduh arsip lalu buka terminal di folder tempat Anda menyimpannya.
 
-Ganti `MINING_USERNAME` dengan nama pengguna penambangan dari profil Anda dan `Worker1` dengan nama rig Anda.
+Ganti `MINING_USERNAME` dengan nama pengguna penambangan dari profil Anda dan `Worker1` dengan nama rig Anda. Gunakan 1 hingga 32 karakter dari `A-Z`, `a-z`, atau `0-9` untuk nama rig.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

@@ -1,5 +1,5 @@
 ---
-source_hash: 71f6fb035861
+source_hash: fa55f7b41828
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -13,7 +13,7 @@ Chạy lolMiner trên GPU để đào Conflux. Kiểm tra số dư trên bảng 
 
 Tải tệp nén xuống và mở cửa sổ lệnh trong thư mục đã lưu tệp.
 
-Thay `MINING_USERNAME` bằng tên người dùng đào coin trong hồ sơ và `Worker1` bằng tên máy đào của bạn.
+Thay `MINING_USERNAME` bằng tên người dùng đào coin trong hồ sơ và `Worker1` bằng tên máy đào của bạn. Tên máy đào dùng từ 1 đến 32 ký tự thuộc `A-Z`, `a-z` hoặc `0-9`.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&
