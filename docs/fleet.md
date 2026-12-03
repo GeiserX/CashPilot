@@ -171,8 +171,10 @@ anything when a `cashpilot-worker` container already runs on that server. The
 panel then follows the new server: its first heartbeat, its first heartbeat
 with its own key, and whether this dashboard reaches it on port 8081.
 **Revoke the token** in the panel cancels it while nobody has used it. The panel
-shows one token at a time: a token you leave behind, by reloading the page or
-with **Another server**, stops working when its hour ends.
+shows one token at a time. If you leave a token behind, by reloading the page
+or with **Another server**, and no server uses it, it stops working when its
+hour ends. A server that used it can still fetch its key again with it, as the
+list below says.
 
 To set a server up by hand instead, put `CASHPILOT_ENROLL_TOKEN` in its `.env`
 and leave `CASHPILOT_API_KEY` out.
