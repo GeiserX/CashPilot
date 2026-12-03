@@ -14070,6 +14070,10 @@ async def _authenticate_worker_heartbeat(request: Request, cid: str) -> str:
     shared_ok = bool(token) and hmac.compare_digest(token.encode(), FLEET_API_KEY.encode())
     if key is None:
         if shared_ok:
+            if cid and await database.worker_enrolled_by_token(cid):
+                # Its stored key is gone (a new encryption key, a restore). The
+                # shared key never belonged to it, so it cannot mint a new one.
+                raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
             return "enroll"
         raise HTTPException(status_code=401, detail=t("api.invalid_api_key"))
     if token and hmac.compare_digest(token.encode(), key.encode()):
@@ -15810,6 +15814,9 @@ async def api_create_enrollment_token(request: Request, body: EnrollmentTokenCre
     reply goes out only after an audit row records who made it.
     """
     user = _require_owner(request)
+    if not FLEET_API_KEY:
+        # Every heartbeat after the first needs it, so the token would be spent for nothing.
+        raise HTTPException(status_code=503, detail=t("api.fleet_key_not_configured_set"))
     if body.upgrade_mode not in UPGRADE_MODES:
         raise HTTPException(status_code=400, detail=t("api.upgrade_mode_invalid"))
     try:

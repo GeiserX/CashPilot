@@ -44,7 +44,11 @@ _NAME = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _HOSTNAME = re.compile(
     r"(?=.{1,253}$)([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"
 )
-_CGNAT = ipaddress.ip_network("100.64.0.0/10")
+#: The last label of a name that a URL parser or inet_aton reads as IPv4:
+#: 127.1, 2130706433, 0x7f.1 and 0 are all addresses, not names.
+_NUMERIC_LABEL = re.compile(r"0x[0-9a-f]*|[0-9]+")
+#: 0.0.0.0/8 reaches this host on Linux.
+_THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
 
 
 class InvalidField(ValueError):
@@ -126,9 +130,12 @@ def check_bind_ip(raw: str) -> str:
     ip = _ip((raw or "").strip())
     if not isinstance(ip, ipaddress.IPv4Address):
         raise InvalidField("address")
+    # The networks the dashboard sends its key to over plain http (10/8,
+    # 172.16/12, 192.168/16, 100.64/10). Python's is_private also covers
+    # documentation and benchmark ranges, where the worker could never take a command.
     if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_reserved or ip.is_link_local:
         raise InvalidField("address")
-    if not (ip.is_private or ip in _CGNAT):
+    if not cleartext.cleartext_allowed(str(ip)):
         raise InvalidField("address")
     return str(ip)
 
@@ -162,8 +169,9 @@ def build_command(
     """The block the owner pastes on the new server. Every value is pre-checked.
 
     A subshell with ``set -e``: one failed step stops the rest, and an error
-    never closes the owner's own shell. ``mkdir`` without ``-p`` refuses an
-    existing folder, so the block never overwrites an install.
+    never closes the owner's own shell. The block stops when a worker container
+    already runs on the server, and ``mkdir`` without ``-p`` refuses an existing
+    folder, so it never overwrites an install.
     """
     if not looks_like_token(token) or not re.fullmatch(r"[A-Za-z0-9_-]+", token):
         raise InvalidField("token")
@@ -179,6 +187,21 @@ def build_command(
     lines = [
         "(",
         "set -e",
+        # Compose names the project after the folder, so a worker installed in
+        # another cashpilot-worker folder would be recreated with this .env.
+        "if docker container inspect cashpilot-worker >/dev/null 2>&1; then",
+        "  echo 'CashPilot: a worker already runs on this server.' >&2; exit 1",
+        "fi",
+    ]
+    if managed:
+        # The .env line below is unquoted, so $, #, spaces, commas and quotes
+        # in the path would change its meaning. Stop before anything is written.
+        lines += [
+            'case "$PWD" in *[!A-Za-z0-9/._-]*)',
+            "  echo 'CashPilot: run this in a folder whose path has only letters, digits and / . _ -' >&2; exit 1;;",
+            "esac",
+        ]
+    lines += [
         "mkdir cashpilot-worker",
         "cd cashpilot-worker",
         f"curl -fsSLO {RAW_BASE}/{ref}/docker-compose.worker.yml",
@@ -200,5 +223,13 @@ def _ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
 
 
 def _loopback(host: str) -> bool:
+    """Whether ``host`` is, or may be, the server the command runs on, in any spelling."""
+    host = host.lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
     ip = _ip(host)
-    return host.lower() == "localhost" or host.lower().endswith(".localhost") or (ip is not None and ip.is_loopback)
+    if ip is None:
+        return bool(_NUMERIC_LABEL.fullmatch(host.rsplit(".", 1)[-1]))
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback or ip.is_unspecified or (ip.version == 4 and ip in _THIS_NETWORK)
