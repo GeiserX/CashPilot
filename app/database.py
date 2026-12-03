@@ -6132,8 +6132,9 @@ async def get_balance_history(platform: str, days: int = 30) -> list[dict[str, A
 
 
 async def get_server_daily_lows(platform: str, days: int = 90) -> list[dict[str, Any]]:
-    """Oldest-first days this server read ``platform``: each day's low, unit and
-    the payout address it was read for (None unknown, '' more than one).
+    """Oldest-first days this server read ``platform``: each day's low, last
+    balance, unit and the payout address it was read for (None unknown, '' more
+    than one).
 
     Every day, bound or not, so a caller can see that a newer day breaks a run
     (CashPilot-ftrt). A client's pushed history is not this server's reading.
@@ -6141,7 +6142,7 @@ async def get_server_daily_lows(platform: str, days: int = 90) -> list[dict[str,
     db = await _get_db()
     try:
         cursor = await db.execute(
-            "SELECT date, daily_low, currency, payout_address FROM earnings "
+            "SELECT date, daily_low, balance, currency, payout_address FROM earnings "
             "WHERE platform = ? AND source = 'server' AND date >= date('now', ?) ORDER BY date ASC",
             (platform, f"-{int(days)} days"),
         )

@@ -72,7 +72,8 @@ def _observations(rows: list[dict[str, Any]], address: str) -> list[payout_recon
     """The newest unbroken stretch of days read for ``address`` with a known low.
 
     Walked back from the newest day: the first day that is not such a reading
-    ends the stretch, however good the days before it look.
+    ends the stretch, however good the days before it look. So does a day
+    whose stored low and last balance contradict each other.
     """
     out: list[payout_reconcile.Observation] = []
     for row in sorted(rows, key=lambda r: str(r.get("date")), reverse=True):
@@ -80,9 +81,13 @@ def _observations(rows: list[dict[str, Any]], address: str) -> list[payout_recon
             break
         try:
             amount = Decimal(str(row["daily_low"]))
+            last = Decimal(str(row["balance"]))
         except (InvalidOperation, KeyError, TypeError):
             break
-        if not amount.is_finite():
+        # A day's last balance below its own low cannot come from this
+        # writer: an older CashPilot (after a downgrade) wrote that day
+        # without updating its low, so the low is not known.
+        if not amount.is_finite() or not last.is_finite() or last < amount:
             break
         out.append(payout_reconcile.Observation(day=str(row["date"]), amount=amount, currency=row.get("currency")))
     return out[::-1]
