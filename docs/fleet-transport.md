@@ -1,6 +1,29 @@
 # Fleet transport: pinned keys, then iroh
 
-Status: design spec, 2026-11-27. It covers steps 2 and 3 of the fleet security plan. Step 1 shipped first, in [#870](https://github.com/GeiserX/CashPilot/pull/870): no box sends its key over plain `http://` to a public host ([the rule](fleet.md#plain-http-only-on-your-own-network)).
+Status: design spec, 2026-11-27. It covers steps 2 and 3 of the fleet security plan. Step 1 shipped first, in [#870](https://github.com/GeiserX/CashPilot/pull/870): no box sends its key over plain `http://` to a public host ([the rule](fleet.md#plain-http-only-on-your-own-network)). Step 2 ships in two parts: step 2a below, then step 2b, which is the rest of step 2 on this page.
+
+## Step 2a: what ships first
+
+Step 2a is server authentication only. It is a minor release, and no box is paired again.
+
+- The UI makes its identity key and its TLS leaf (sections 3 and 4) and opens the fleet port, `8443` (section 2). The port speaks TLS 1.3 only, sends `[leaf, identity certificate]`, issues no session tickets (section 5.1) and serves only the two box routes. Every other path gets `404`.
+- The fleet port asks no client for a certificate, so the UI pins no box yet. No box or phone checks the UI's endpoint id in step 2a either: the clients learn the checks of section 5.2 in step 2b, and the Android app in its own release. Until then the fleet port does not stop another machine posing as the UI.
+- The bearer works exactly as today, on both ports: a box's own key, or the shared key to enrol.
+- Port `8080` keeps answering the two box routes as before, until step 2b.
+- The heartbeat reply does not change. Enrolment with pins (section 7.2, steps 3 to 7), re-pair windows, the `409` and `426` rules, section 8 and the box side of section 3 wait for step 2b. iroh is step 3.
+- The Fleet page shows the UI's endpoint id: the short form, and the full id to copy. The block under **Add a box** adds two lines and keeps the old ones:
+
+    ```text
+    CASHPILOT_UI_URL=http://192.168.1.10:8080
+    CASHPILOT_UI_KEY=5a2fe1db0c4e7304ea22ec6fa22b1b4b9ed2c1f0a3b4c5d6e7f8091a2b3cb223
+    CASHPILOT_UI_FLEET_URL=https://192.168.1.10:8443
+    CASHPILOT_API_KEY=<the shared enrolment key>
+    CASHPILOT_WORKER_NAME=server-name
+    ```
+
+    Current workers and Desktop skip the two new lines. A client that pins reads `CASHPILOT_UI_FLEET_URL`, until step 2b moves `CASHPILOT_UI_URL` itself to `https://` (section 7.1).
+- A key file that does not parse closes the fleet port only (section 3.3). The dashboard runs, and the Fleet page says why. `CASHPILOT_FLEET_PORT=off` keeps the port closed.
+- The Android app will send `client_id` = its random install id, from its next release on ([CashPilot-android#148](https://github.com/GeiserX/CashPilot-android/pull/148)). A phone that reported before then keeps its old display name for that one server.
 
 This page is the single source for the three stacks: the Docker worker and the web UI (Python), CashPilot Desktop (Go) and the Android app (Kotlin). Where it says "must", every stack does exactly that. Where a stack differs, the stack is named.
 
@@ -8,7 +31,7 @@ This page is the single source for the three stacks: the Docker worker and the w
 
 Today the fleet key travels over plain HTTP on the LAN. Anyone who can read the LAN can read a box's key, and that key deploys containers on the box.
 
-After step 2:
+After step 2b:
 
 - Each box and the UI hold an Ed25519 key. A box's identity is its public key.
 - Pairing a box pins keys in both directions: the UI records the box's key, and the box records the UI's key.
@@ -29,7 +52,7 @@ After step 3, the same key is also the box's iroh endpoint id. The UI, Docker wo
 
 The browser link does not change. A browser cannot pin a key. The dashboard stays on `8080` behind the login, and a user who wants it remote keeps a reverse proxy or a VPN. For that reason the boxes get their own port on the UI, `8443`. A browser never sees the self-signed certificate.
 
-The box-facing routes on the UI are `POST /api/workers/heartbeat` and `POST /api/workers/earnings-import`. The fleet port serves only these two routes and answers `404` to every other path. After step 2 the dashboard port answers both routes with `426` and the re-pair message in section 8.1.
+The box-facing routes on the UI are `POST /api/workers/heartbeat` and `POST /api/workers/earnings-import`. The fleet port serves only these two routes and answers `404` to every other path. After step 2b the dashboard port answers both routes with `426` and the re-pair message in section 8.1. In step 2a it still serves them.
 
 A Desktop in hub mode plays the UI's part for the boxes that report to it. Everything this page says about the UI as a server also applies to the hub.
 
@@ -72,6 +95,7 @@ File rules:
   - Chain files hold PEM certificates in the order of section 4.3.
 - Permissions:
   - Key files are mode `0600` and belong to the user the app runs as (`cashpilot` in the images).
+  - A key file that others can read (a restore with a loose mode) is set to `0600` when it loads. When the app cannot do that, because the file belongs to another user: the identity key stops the fleet link, with a message to `chmod 600` or `chown` it; the leaf key is made again.
   - Chain files and certificate files are `0644`.
 - Location:
   - On Docker, the files live in the container's own `/data`, never in the shared `/fleet` volume. The UI and a worker beside it already have separate `/data` folders.
@@ -79,12 +103,13 @@ File rules:
 - Writing:
   - Write to a temporary file in the same folder, `fsync` it, then rename it into place.
   - Create the temporary file with `O_EXCL`, so two starts cannot both write one.
+  - Hold an exclusive lock (`flock` on `.fleet_tls.lock`, mode `0600`, in the same folder) from loading or making the identity key until the TLS context has loaded the leaf. Two starts on one folder then never both publish an identity key or mix two leaves. When the lock file cannot be made (a read-only folder), the stack only reads files and publishes a new identity key by hard link, which never replaces one. On a filesystem without hard links, only a start that holds the lock publishes one: it creates the file with `O_EXCL` and writes it in place, which never replaces one either. A start waits at most 5 seconds for a lock another process holds. Past that, the fleet port stays closed and says to stop the other CashPilot on that folder: it never goes on without the lock.
 - A broken key file:
   - A key file that exists but does not parse stops the fleet link.
   - The log names the file and says to restore it or delete it. Deleting it means pairing again.
   - The stack never replaces the file by itself.
 - The leaf key:
-  - The TLS leaf key and its chain are made again, both together, whenever either file is missing or the pair does not match. The pair does not match when the chain's identity certificate lacks the current identity key, or its leaf certificate lacks the leaf key. So a new identity key always gets a new leaf, and a start that stopped between the two writes repairs itself.
+  - The TLS leaf key and its chain are made again, both together, whenever either file is missing or the pair does not match. The pair does not match when the chain's identity certificate lacks the current identity key, its leaf certificate lacks the leaf key, or the chain fails the checks of section 5.2. So a new identity key always gets a new leaf, and a start that stopped between the two writes repairs itself.
   - The leaf is signed by the identity key, so a new leaf needs no new pairing.
 - Encryption at rest:
   - The UI and worker files are not encrypted at rest.
@@ -275,7 +300,7 @@ Desktop and Android hold the same values in their own settings, filled from the 
 
 ### 7.1 The paste block
 
-The UI's Fleet page, under Add a box, copies this block. Desktop's hub snippets use the same block with the Desktop's own id.
+From step 2b, the UI's Fleet page, under Add a box, copies this block. Desktop's hub snippets use the same block with the Desktop's own id. Step 2a copies the block shown in [Step 2a](#step-2a-what-ships-first).
 
 ```text
 CASHPILOT_UI_URL=https://192.168.1.10:8443
@@ -331,7 +356,7 @@ The UI refuses these, each with a message the box logs and shows:
 
 ## 8. Pairing again
 
-There is no silent migration. Every box is paired again once, when step 2 ships, and that release is a major version.
+There is no silent migration. Every box is paired again once, when step 2b ships, and that release is a major version. Step 2a needs no pairing.
 
 ### 8.1 The upgrade
 

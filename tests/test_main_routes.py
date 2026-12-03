@@ -658,6 +658,106 @@ class TestPageRoutes:
         assert "<strong>Join my CashPilot</strong>" in resp.text
         assert "<strong>Paste from Add a box</strong>" in resp.text
 
+    def test_fleet_page_shows_the_ui_fleet_key(self, client):
+        """The whole page renders with the key, in Add a box and in the copy script."""
+        eid = "93ee8aeabc" + "b" * 54
+        status = {"state": "running", "endpoint_id": eid, "short": eid[:10], "port": 8443}
+        with _auth_owner(), patch("app.fleet_tls.status", return_value=status):
+            resp = client.get("/fleet")
+        assert resp.status_code == 200
+        assert f"CASHPILOT_UI_KEY={eid}" in resp.text
+        assert f'const _uiKey = "{eid}";' in resp.text
+        assert "const _fleetOpen = true;" in resp.text
+        assert "CASHPILOT_UI_FLEET_URL=" in resp.text
+        assert 'id="fleet-port-note"' in resp.text
+
+    def test_fleet_page_says_why_the_fleet_port_is_closed(self, client):
+        status = {"state": "broken_key", "path": "/data/.identity_key", "short": None, "port": 8443}
+        with _auth_owner(), patch("app.fleet_tls.status", return_value=status):
+            resp = client.get("/fleet")
+        assert resp.status_code == 200
+        assert "<code>/data/.identity_key</code> is not a valid key" in resp.text
+        assert "CASHPILOT_UI_KEY=" not in resp.text.split("<script")[0]
+        assert 'const _uiKey = "";' in resp.text
+
+    def test_fleet_page_does_not_offer_a_fleet_port_that_failed_to_open(self, client):
+        """listener_failed: the key may show, but no TLS note and no fleet lines anywhere."""
+        eid = "77aa11bbcc" + "d" * 54
+        status = {
+            "state": "listener_failed",
+            "endpoint_id": eid,
+            "short": eid[:10],
+            "port": 8443,
+            "error": "[Errno 98] Address already in use",
+        }
+        with _auth_owner(), patch("app.fleet_tls.status", return_value=status):
+            resp = client.get("/fleet")
+        assert resp.status_code == 200
+        page = resp.text
+        assert "The fleet port 8443 is closed: [Errno 98] Address already in use." in page
+        assert "report over TLS" not in page
+        assert 'id="fleet-port-note"' not in page
+        block = page.split('<code id="worker-env">', 1)[1].split("</code>", 1)[0]
+        assert "CASHPILOT_UI_KEY" not in block and "CASHPILOT_UI_FLEET_URL" not in block
+        assert 'id="env-fleet-url"' not in page
+        # The copy script builds the same block: it must leave the fleet lines out too.
+        assert "const _fleetOpen = false;" in page
+        assert "const fleetLines = _fleetOpen && _uiKey ?" in page
+
+    def test_fleet_page_names_an_invalid_fleet_port_setting_cleanly(self, client):
+        """An invalid CASHPILOT_FLEET_PORT has no port number: no double space where it would go."""
+        status = {
+            "state": "listener_failed",
+            "port": None,
+            "error": "CASHPILOT_FLEET_PORT must be a port number or off, not 'abc'",
+        }
+        with _auth_owner(), patch("app.fleet_tls.status", return_value=status):
+            resp = client.get("/fleet")
+        assert resp.status_code == 200
+        note = resp.text.split('id="fleet-port-problem">', 1)[1].split("</p>", 1)[0]
+        assert "  " not in note
+        assert "The fleet port is closed: CASHPILOT_FLEET_PORT must be a port number or off" in note
+
+    @pytest.mark.parametrize(
+        ("state", "fleet_lines"),
+        [("running", True), ("listener_failed", False)],
+    )
+    def test_the_copy_button_builds_the_block_the_page_shows(self, client, state, fleet_lines):
+        """Run the rendered page's real copyWorkerEnv in node, open and closed fleet port."""
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        eid = "4c1d" + "e" * 60
+        status = {"state": state, "endpoint_id": eid, "short": eid[:10], "port": 9443, "error": "busy"}
+        with _auth_owner(), patch("app.fleet_tls.status", return_value=status):
+            page = client.get("/fleet").text
+        start = page.index("  const _uiKey = ")
+        consts = page[start : page.index("\n", page.index("  const _fleetUrl = ", start))]
+        fn_start = page.index("  window.copyWorkerEnv = async function()")
+        fn = page[fn_start : page.index("\n  };\n", fn_start) + 5]
+        script = (
+            "const window = {location: {hostname: 'ui.lan'}};\n"
+            "const _loopback = false;\n" + consts + "\nlet _apiKey = '', _apiKeyNote = '', copied = null;\n"
+            "async function fetchApiKey() { _apiKey = 'k-123'; }\n"
+            "const document = {getElementById: () => ({textContent: 'http://ui.lan:8080'})};\n"
+            "const navigator = {clipboard: {writeText: async (text) => { copied = text; }}};\n"
+            "const CP = {toast() {}};\n"
+            "const t = (k) => k;\n"
+            "function showWorkerEnvFallback() {}\n"
+            + fn
+            + "\nwindow.copyWorkerEnv().then(() => process.stdout.write(JSON.stringify(copied)));\n"
+        )
+        out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True, timeout=30)
+        copied = json.loads(out.stdout).split("\n")
+        expected = ["CASHPILOT_UI_URL=http://ui.lan:8080"]
+        if fleet_lines:
+            expected += [f"CASHPILOT_UI_KEY={eid}", "CASHPILOT_UI_FLEET_URL=https://ui.lan:9443"]
+        expected += ["CASHPILOT_API_KEY=k-123", "CASHPILOT_WORKER_NAME=server-name"]
+        assert copied == expected
+        # The block shown on the page carries the same keys in the same order.
+        block = page.split('<code id="worker-env">', 1)[1].split("</code>", 1)[0]
+        assert [line.split("=", 1)[0] for line in block.splitlines()] == [line.split("=", 1)[0] for line in copied]
+
     def test_fleet_no_auth(self, client):
         with _no_auth():
             resp = client.get("/fleet", follow_redirects=False)

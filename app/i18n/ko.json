@@ -8807,6 +8807,42 @@
     "text": "작동 방식",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "플릿 포트가 닫혀 있습니다: <code>{path}</code>은(는) 유효한 키가 아닙니다. 백업에서 복원하거나, 삭제한 후 CashPilot을 다시 시작해 새 키를 만드십시오. 새 키를 쓰면 이 UI의 키를 확인하는 모든 머신과 휴대폰에 새 키를 알려 주어야 합니다. 대시보드는 계속 작동합니다.",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "키 복사",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "이 UI의 키:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "플릿 포트 {port}이(가) 닫혀 있습니다: {error}. 머신은 계속 대시보드 포트로 보고합니다.",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "플릿 포트가 닫혀 있습니다: 다른 사용자가 키 파일 {path}을(를) 읽을 수 있으며({error}), CashPilot이 이를 비공개로 만들 수 없습니다. 파일에 chmod 600을 실행하거나 chown으로 CashPilot을 실행하는 사용자에게 소유권을 넘긴 후 CashPilot을 다시 시작하십시오. CashPilot은 이 파일을 절대 바꾸지 않습니다. 대시보드는 계속 작동합니다.",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "포트 <code>{port}</code>가 공개되어 있으면 머신과 휴대폰은 지원이 추가된 뒤 그곳에서 TLS로 보고할 수 있습니다. 이 키는 그때 확인할 수 있도록 표시됩니다. 그 전까지는 다른 머신이 이 UI로 가장하는 것을 막지 못합니다.",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "플릿 포트가 꺼져 있습니다(CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "플릿 포트가 닫혀 있습니다: CashPilot이 키 파일 {path}을(를) 읽을 수 없습니다({error}). 파일의 소유자나 권한을 고친 후 CashPilot을 다시 시작하십시오. CashPilot은 이 파일을 절대 바꾸지 않습니다. 대시보드는 계속 작동합니다.",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "플릿 포트가 닫혀 있습니다: CashPilot이 {path}에 키를 쓰지 못했습니다({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "프로브",
     "source": "2f50953c9504"

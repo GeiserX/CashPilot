@@ -8807,6 +8807,42 @@
     "text": "Cara kerjanya",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Port armada ditutup: <code>{path}</code> bukan kunci yang valid. Pulihkan dari cadangan Anda, atau hapus lalu mulai ulang CashPilot untuk membuat kunci baru. Dengan kunci baru, setiap mesin atau ponsel yang memeriksa kunci UI ini harus diberi kunci yang baru. Dasbor tetap berjalan.",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "Salin kunci",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Kunci UI ini:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Port armada {port} ditutup: {error}. Mesin tetap melapor lewat port dasbor.",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "Port armada ditutup: pengguna lain dapat membaca file kuncinya {path} ({error}), dan CashPilot tidak dapat menjadikannya privat. Jalankan chmod 600 pada file itu, atau chown ke pengguna yang menjalankan CashPilot, lalu mulai ulang CashPilot. CashPilot tidak pernah mengganti file ini. Dasbor tetap berjalan.",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "Jika port <code>{port}</code> dipublikasikan, mesin dan ponsel dapat melapor lewat TLS di sana setelah mendukungnya. Kunci ini ditampilkan agar mereka dapat memeriksanya saat itu. Sampai saat itu, kunci ini tidak mencegah mesin lain menyamar sebagai UI ini.",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "Port armada dimatikan (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "Port armada ditutup: CashPilot tidak dapat membaca file kuncinya {path} ({error}). Perbaiki pemilik atau izin file itu, lalu mulai ulang CashPilot. CashPilot tidak pernah mengganti file ini. Dasbor tetap berjalan.",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Port armada ditutup: CashPilot tidak dapat menulis kuncinya di {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "sebuah probe",
     "source": "2f50953c9504"

@@ -8807,6 +8807,42 @@
     "text": "Comment ça marche",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Le port du parc est fermé : <code>{path}</code> n'est pas une clé valide. Restaurez-la depuis votre sauvegarde, ou supprimez-la et redémarrez CashPilot pour créer une nouvelle clé. Avec une nouvelle clé, chaque machine ou téléphone qui vérifie la clé de cette interface doit recevoir la nouvelle. Le tableau de bord continue de fonctionner.",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "Copier la clé",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Clé de cette interface :",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Le port du parc {port} est fermé : {error}. Les machines continuent de se signaler sur le port du tableau de bord.",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "Le port du parc est fermé : d'autres utilisateurs peuvent lire son fichier de clé {path} ({error}), et CashPilot ne peut pas le rendre privé. Lancez chmod 600 sur le fichier, ou attribuez-le avec chown à l'utilisateur sous lequel CashPilot tourne, puis redémarrez CashPilot. CashPilot ne remplace jamais ce fichier. Le tableau de bord continue de fonctionner.",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "Si le port <code>{port}</code> est publié, les machines et les téléphones pourront s'y signaler en TLS dès qu'ils le prendront en charge. Cette clé est affichée pour qu'ils la vérifient alors. D'ici là, elle n'empêche pas une autre machine de se faire passer pour cette interface.",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "Le port du parc est désactivé (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "Le port du parc est fermé : CashPilot ne peut pas lire son fichier de clé {path} ({error}). Corrigez le propriétaire ou les droits du fichier, puis redémarrez CashPilot. CashPilot ne remplace jamais ce fichier. Le tableau de bord continue de fonctionner.",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Le port du parc est fermé : CashPilot n'a pas pu écrire sa clé dans {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "une sonde",
     "source": "2f50953c9504"

@@ -8807,6 +8807,42 @@
     "text": "Cómo funciona",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "El puerto de la flota está cerrado: <code>{path}</code> no es una clave válida. Restáurala desde tu copia de seguridad, o bórrala y reinicia CashPilot para crear una clave nueva. Con una clave nueva, hay que dar la clave nueva a cada equipo o teléfono que compruebe la clave de esta UI. El panel sigue funcionando.",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "Copiar clave",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Clave de esta UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "El puerto de la flota {port} está cerrado: {error}. Los equipos siguen informando por el puerto del panel.",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "El puerto de la flota está cerrado: otros usuarios pueden leer su archivo de clave {path} ({error}) y CashPilot no puede hacerlo privado. Ejecuta chmod 600 sobre el archivo, o cámbiale el propietario con chown al usuario con el que se ejecuta CashPilot, y reinicia CashPilot. CashPilot nunca reemplaza este archivo. El panel sigue funcionando.",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "Si el puerto <code>{port}</code> está publicado, los equipos y los teléfonos podrán informar por TLS en él cuando lo admitan. Esta clave se muestra para que entonces la comprueben. Hasta que lo hagan, no impide que otra máquina se haga pasar por esta UI.",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "El puerto de la flota está desactivado (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "El puerto de la flota está cerrado: CashPilot no puede leer su archivo de clave {path} ({error}). Corrige el propietario o los permisos del archivo y reinicia CashPilot. CashPilot nunca reemplaza este archivo. El panel sigue funcionando.",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "El puerto de la flota está cerrado: CashPilot no pudo escribir su clave en {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "una sonda",
     "source": "2f50953c9504"

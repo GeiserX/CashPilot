@@ -8807,6 +8807,42 @@
     "text": "仕組み",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "フリートポートは閉じています: <code>{path}</code> は有効なキーではありません。バックアップから復元するか、削除して CashPilot を再起動し、新しいキーを作成してください。新しいキーにすると、この UI のキーを確認するすべてのマシンとスマートフォンに新しいキーを渡す必要があります。ダッシュボードは引き続き動作します。",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "キーをコピー",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "この UI のキー:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "フリートポート {port} は閉じています: {error}。マシンは引き続きダッシュボードのポートで報告します。",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "フリートポートは閉じています: 他のユーザーがキーファイル {path} を読み取れる状態で ({error})、CashPilot はこれを非公開にできません。ファイルに chmod 600 を実行するか、chown で CashPilot の実行ユーザーの所有にしてから、CashPilot を再起動してください。CashPilot がこのファイルを置き換えることはありません。ダッシュボードは引き続き動作します。",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "ポート <code>{port}</code> が公開されていれば、マシンやスマートフォンは対応後にそこで TLS 経由で報告できます。このキーは、そのときに確認できるよう表示されています。対応するまでは、他のマシンがこの UI になりすますことは防げません。",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "フリートポートはオフです (CASHPILOT_FLEET_PORT=off)。",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "フリートポートは閉じています: CashPilot はキーファイル {path} を読み取れません ({error})。ファイルの所有者または権限を直して、CashPilot を再起動してください。CashPilot がこのファイルを置き換えることはありません。ダッシュボードは引き続き動作します。",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "フリートポートは閉じています: CashPilot は {path} にキーを書き込めませんでした ({error})。",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "プローブ",
     "source": "2f50953c9504"

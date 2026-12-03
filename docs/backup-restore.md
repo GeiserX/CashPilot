@@ -29,11 +29,18 @@ The UI's `/data` volume (`cashpilot_data` in the shipped compose files):
 | `cashpilot.db` | SQLite: earnings history, deployments, workers, users, settings | you lose your history |
 | `.fernet_key` | Encrypts every stored credential, at rest | **every credential is permanently unreadable** |
 | `.secret_key` | Signs login sessions | everyone is logged out once; nothing else |
+| `.identity_key` | The UI's own fleet key: its id is what boxes and phones will check on the [fleet port](fleet.md#the-fleet-port) once they support it | the UI gets a new id, and every box or phone that checks it must be given the new one |
+| `.tls_key`, `.tls_chain.pem` | The fleet port's certificate, signed by `.identity_key` | nothing: the UI makes them again at start |
+
+A UI restored with its `.identity_key` keeps its id, so no box has to be paired
+again. `.identity_key` is not there when the fleet port has been off
+(`CASHPILOT_FLEET_PORT=off`) since the first start, and that is fine. Setting
+`off` later leaves an existing key in place, and the backup keeps copying it.
 
 `.secret_key` **may not exist**, and that is normal. It is only written when
 `CASHPILOT_SECRET_KEY` is unset; set the variable and the file is never
-created. Verified on a live install: `/data` held `.fernet_key` and nothing
-else.
+created. Verified on a live install: `/data` held `.fernet_key` and no
+`.secret_key`.
 
 `.secret_key` and `.fernet_key` are **different keys with different jobs**, and
 they are easy to confuse because both are set by an environment variable with a
@@ -72,8 +79,12 @@ OUT="cashpilot-backup-$(date +%Y%m%d)"
 # and docker cp cannot read it. SQLite copies it consistently, without stopping
 # the container. Then THE key: without it the database is half a backup.
 # The session key is only present if CASHPILOT_SECRET_KEY is unset, so its
-# absence is fine. umask 077 makes every file and the directory private to
-# you from the start. The subshell keeps that umask out of your shell.
+# absence is fine. The fleet key keeps the UI's id for the boxes that check
+# it: it is absent only if the fleet port was off from the first start. The
+# container answers yes or no. Any other answer (docker exec failed), or a key
+# that is there but cannot be copied, stops the backup, so the old one stays.
+# umask 077 makes every file and the directory private to you from the start.
+# The subshell keeps that umask out of your shell.
 ( umask 077 &&
 rm -rf "$OUT.part" && mkdir -p "$OUT.part" &&
 docker exec cashpilot-ui python -c \
@@ -82,6 +93,13 @@ docker exec cashpilot-ui python -c \
 docker cp cashpilot-ui:/data/.fernet_key "$OUT.part/.fernet_key" &&
 { docker cp cashpilot-ui:/data/.secret_key "$OUT.part/.secret_key" 2>/dev/null \
   || echo "no .secret_key (CASHPILOT_SECRET_KEY is set in the environment), fine"; } &&
+{ FLEET_KEY="$(docker exec cashpilot-ui sh -c \
+    'if [ -e /data/.identity_key ]; then echo yes; else echo no; fi')" &&
+  case "$FLEET_KEY" in
+    yes) docker cp cashpilot-ui:/data/.identity_key "$OUT.part/.identity_key" ;;
+    no) echo "no .identity_key (the fleet port was always off), fine" ;;
+    *) echo "could not check the container for .identity_key; the last backup is kept" >&2; false ;;
+  esac; } &&
 rm -rf "$OUT" && mv "$OUT.part" "$OUT" ) &&
 chmod 700 "$OUT" && chmod 600 "$OUT"/cashpilot.db "$OUT"/.*key &&
 ls -la "$OUT"
@@ -141,9 +159,22 @@ Set `OUT` to the backup directory first. The `OUT` from the Backup steps exists
 only in the shell that ran them. A relative or an absolute path both work.
 
 The restore checks that `cashpilot.db` and `.fernet_key` are both in the backup
-before it stops the UI or changes anything. It copies the files into the volume
-under temporary names, and puts them in place only when every copy worked. If
-any step fails, the UI does not start.
+before it stops the UI or changes anything. It copies the files into a
+temporary folder in the volume, and puts them in place only when every copy
+worked. If any step fails, the UI does not start.
+
+Only one restore runs at a time. While one runs, the volume holds a
+`/data/.restore.lock` folder, and a second restore stops with "Another restore
+is running" before it changes anything. The lock is let go just before the UI
+starts again, so start a second restore only after the first one's UI is up
+again. A restore that was killed (for example
+with `docker kill`) can leave that folder behind. If no other restore runs,
+delete it, then restore again:
+
+```bash
+docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint rmdir \
+  "$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)" /data/.restore.lock
+```
 
 If the key lives outside the data folder, the backup holds no `.fernet_key`.
 In the block below, delete `&& test -s "$BACKUP/.fernet_key"` from the first
@@ -159,7 +190,7 @@ before. The key never enters `/data`.
 # container to exist. Skip this if CashPilot is already installed.
 docker compose create
 
-# Put all three files back TOGETHER, into the volume the UI really mounts.
+# Put the files back TOGETHER, into the volume the UI really mounts.
 BACKUP="$(cd "${OUT:?set OUT to the backup directory}" && pwd)" &&
 { test -s "$BACKUP/cashpilot.db" && test -s "$BACKUP/.fernet_key" ||
   { echo "cashpilot.db or .fernet_key is missing from the backup; nothing changed" >&2; false; }; } &&
@@ -167,17 +198,34 @@ docker compose stop cashpilot-ui &&
 docker run --rm --volumes-from cashpilot-ui -v "$BACKUP":/backup:ro \
   --user 0 --entrypoint sh "$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)" -c '
   set -e
-  # Copy under temporary names first. A failed copy leaves the volume as it was.
-  trap "rm -f /data/cashpilot.db.restore /data/.fernet_key.restore /data/.secret_key.restore" EXIT
-  cp /backup/cashpilot.db /data/cashpilot.db.restore
-  cp /backup/.fernet_key  /data/.fernet_key.restore
+  # One restore at a time: two at once would mix their files. A second
+  # restore stops here and changes nothing.
+  if ! mkdir /data/.restore.lock 2>/dev/null; then
+    echo "Another restore is running: /data/.restore.lock exists. If no other restore runs, delete that folder and restore again." >&2
+    exit 1
+  fi
+  stage=
+  cleanup() { if [ -n "$stage" ]; then rm -rf "$stage"; fi; rmdir /data/.restore.lock; }
+  trap cleanup EXIT
+  # Files an interrupted earlier restore left are not from this backup.
+  rm -rf /data/.restore-staging.*
+  rm -f /data/cashpilot.db.restore /data/.fernet_key.restore /data/.secret_key.restore /data/.identity_key.restore
+  # Copy into a folder of this run first. A failed copy leaves the volume as it was.
+  stage="$(mktemp -d /data/.restore-staging.XXXXXX)"
+  cp /backup/cashpilot.db "$stage/cashpilot.db"
+  cp /backup/.fernet_key  "$stage/.fernet_key"
   # Optional: absent whenever CASHPILOT_SECRET_KEY is set.
-  if [ -f /backup/.secret_key ]; then cp /backup/.secret_key /data/.secret_key.restore; fi
+  if [ -f /backup/.secret_key ]; then cp /backup/.secret_key "$stage/.secret_key"; fi
+  # Optional: absent in a backup from before the fleet port, or with it off.
+  if [ -f /backup/.identity_key ]; then cp /backup/.identity_key "$stage/.identity_key"; fi
   # A database log left by the install you replace would be replayed over the backup.
   rm -f /data/cashpilot.db-wal /data/cashpilot.db-shm
-  mv /data/cashpilot.db.restore /data/cashpilot.db
-  mv /data/.fernet_key.restore /data/.fernet_key
-  if [ -f /data/.secret_key.restore ]; then mv /data/.secret_key.restore /data/.secret_key; fi
+  mv "$stage/cashpilot.db" /data/cashpilot.db
+  mv "$stage/.fernet_key" /data/.fernet_key
+  # The folder holds only what this run copied.
+  if [ -f "$stage/.secret_key" ]; then mv "$stage/.secret_key" /data/.secret_key; fi
+  # The fleet certificate is made again at start, signed by the restored key.
+  if [ -f "$stage/.identity_key" ]; then mv "$stage/.identity_key" /data/.identity_key; fi
   # Only if the backup may have leaked, or the session key was rotated after it:
   # rm -f /data/.secret_key
   chmod 600 /data/.*_key

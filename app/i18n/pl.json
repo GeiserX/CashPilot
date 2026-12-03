@@ -8807,6 +8807,42 @@
     "text": "Jak to działa",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Port floty jest zamknięty: <code>{path}</code> nie jest prawidłowym kluczem. Przywróć go z kopii zapasowej albo usuń go i uruchom ponownie CashPilot, aby utworzyć nowy klucz. Z nowym kluczem każda maszyna lub telefon, które sprawdzają klucz tego UI, muszą dostać nowy klucz. Panel działa dalej.",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "Kopiuj klucz",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Klucz tego UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Port floty {port} jest zamknięty: {error}. Maszyny nadal raportują przez port panelu.",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "Port floty jest zamknięty: inni użytkownicy mogą odczytać jego plik klucza {path} ({error}), a CashPilot nie może uczynić go prywatnym. Wykonaj chmod 600 na tym pliku albo przekaż go poleceniem chown użytkownikowi, jako który działa CashPilot, i uruchom ponownie CashPilot. CashPilot nigdy nie zastępuje tego pliku. Panel działa dalej.",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "Jeśli port <code>{port}</code> jest opublikowany, maszyny i telefony będą mogły raportować na nim przez TLS, gdy zaczną to obsługiwać. Ten klucz jest pokazany, aby mogły go wtedy sprawdzać. Do tego czasu nie powstrzymuje on innej maszyny przed podszyciem się pod to UI.",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "Port floty jest wyłączony (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "Port floty jest zamknięty: CashPilot nie może odczytać swojego pliku klucza {path} ({error}). Popraw właściciela lub uprawnienia pliku i uruchom ponownie CashPilot. CashPilot nigdy nie zastępuje tego pliku. Panel działa dalej.",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Port floty jest zamknięty: CashPilot nie mógł zapisać swojego klucza w {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "sondy",
     "source": "2f50953c9504"

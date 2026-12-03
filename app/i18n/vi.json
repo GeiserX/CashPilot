@@ -8807,6 +8807,42 @@
     "text": "Cách hoạt động",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Cổng đội máy đã đóng: <code>{path}</code> không phải là khóa hợp lệ. Hãy khôi phục nó từ bản sao lưu của bạn, hoặc xóa nó rồi khởi động lại CashPilot để tạo khóa mới. Với khóa mới, mọi máy hoặc điện thoại kiểm tra khóa của UI này đều phải được cấp khóa mới. Bảng điều khiển vẫn hoạt động.",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "Sao chép khóa",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Khóa của UI này:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Cổng đội máy {port} đã đóng: {error}. Các máy vẫn báo cáo qua cổng bảng điều khiển.",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "Cổng đội máy đã đóng: người dùng khác đọc được tệp khóa {path} của nó ({error}), và CashPilot không thể đặt nó thành riêng tư. Hãy chạy chmod 600 cho tệp, hoặc dùng chown giao tệp cho người dùng mà CashPilot chạy dưới tên, rồi khởi động lại CashPilot. CashPilot không bao giờ thay thế tệp này. Bảng điều khiển vẫn hoạt động.",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "Nếu cổng <code>{port}</code> được công bố, máy và điện thoại có thể báo cáo qua TLS trên cổng đó khi chúng hỗ trợ. Khóa này được hiển thị để chúng kiểm tra khi đó. Cho đến lúc ấy, nó không ngăn máy khác giả làm UI này.",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "Cổng đội máy đang tắt (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "Cổng đội máy đã đóng: CashPilot không đọc được tệp khóa {path} của nó ({error}). Hãy sửa chủ sở hữu hoặc quyền của tệp rồi khởi động lại CashPilot. CashPilot không bao giờ thay thế tệp này. Bảng điều khiển vẫn hoạt động.",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Cổng đội máy đã đóng: CashPilot không ghi được khóa của nó vào {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "một đầu dò",
     "source": "2f50953c9504"

@@ -26,13 +26,20 @@ services:
     # Host port 8080 already taken? Set CASHPILOT_UI_PORT=8088 (and CASHPILOT_BIND_ADDR)
     # in a .env file next to this compose file, not on the command line. The in-app
     # update reads .env and never sees your shell. The container port stays 8080.
+    # The fleet port: the two box routes over TLS 1.3, under this UI's own key,
+    # which boxes and phones will check once they support it
+    # (docs/fleet.md#the-fleet-port). CASHPILOT_FLEET_PORT in .env moves it; it
+    # is the same number on the host and in the container, so the Fleet page
+    # shows the right one.
     ports:
       - "${CASHPILOT_BIND_ADDR:-127.0.0.1}:${CASHPILOT_UI_PORT:-8080}:8080"
+      - "${CASHPILOT_BIND_ADDR:-127.0.0.1}:${CASHPILOT_FLEET_PORT:-8443}:${CASHPILOT_FLEET_PORT:-8443}"
     volumes:
       - cashpilot_data:/data
       - cashpilot_fleet_owned:/fleet
     environment:
       - TZ=${TZ:-UTC}
+      - CASHPILOT_FLEET_PORT=${CASHPILOT_FLEET_PORT:-8443}
       - CASHPILOT_SECRET_KEY=${CASHPILOT_SECRET_KEY:-}
       # Optional: only needed to RESTORE credentials onto a fresh volume.
       # An existing /data/.fernet_key always wins, so setting this is safe.

@@ -8807,6 +8807,42 @@
     "text": "यह कैसे काम करता है",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "फ़्लीट पोर्ट बंद है: <code>{path}</code> मान्य कुंजी नहीं है। इसे अपने बैकअप से वापस लाएँ, या इसे हटाकर नई कुंजी बनाने के लिए CashPilot को फिर से शुरू करें। नई कुंजी के साथ, इस UI की कुंजी जाँचने वाली हर मशीन या फ़ोन को नई कुंजी देनी होगी। डैशबोर्ड चलता रहता है।",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "कुंजी कॉपी करें",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "इस UI की कुंजी:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "फ़्लीट पोर्ट {port} बंद है: {error}। मशीनें डैशबोर्ड पोर्ट पर रिपोर्ट करती रहेंगी।",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "फ़्लीट पोर्ट बंद है: दूसरे उपयोगकर्ता इसकी कुंजी फ़ाइल {path} पढ़ सकते हैं ({error}), और CashPilot इसे निजी नहीं बना सकता। फ़ाइल पर chmod 600 चलाएँ, या chown से इसे उस उपयोगकर्ता को सौंपें जिसके रूप में CashPilot चलता है, और CashPilot को फिर से शुरू करें। CashPilot इस फ़ाइल को कभी नहीं बदलता। डैशबोर्ड चलता रहता है।",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "अगर पोर्ट <code>{port}</code> प्रकाशित है, तो मशीनें और फ़ोन इसका समर्थन मिलने पर उस पर TLS के ज़रिए रिपोर्ट कर सकेंगे। यह कुंजी इसलिए दिखाई गई है ताकि वे तब इसे जाँच सकें। तब तक यह किसी दूसरी मशीन को इस UI होने का दिखावा करने से नहीं रोकती।",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "फ़्लीट पोर्ट बंद है (CASHPILOT_FLEET_PORT=off)।",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "फ़्लीट पोर्ट बंद है: CashPilot अपनी कुंजी फ़ाइल {path} नहीं पढ़ सकता ({error})। फ़ाइल का स्वामी या अनुमतियाँ ठीक करें और CashPilot को फिर से शुरू करें। CashPilot इस फ़ाइल को कभी नहीं बदलता। डैशबोर्ड चलता रहता है।",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "फ़्लीट पोर्ट बंद है: CashPilot अपनी कुंजी {path} में नहीं लिख सका ({error})।",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "एक प्रोब",
     "source": "2f50953c9504"

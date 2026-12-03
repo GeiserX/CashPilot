@@ -8807,6 +8807,42 @@
     "text": "工作原理",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "机群端口已关闭：<code>{path}</code> 不是有效的密钥。请从备份中恢复它，或者删除它并重启 CashPilot 以生成新密钥。使用新密钥后，必须把新密钥交给每台核对此 UI 密钥的机器或手机。仪表盘仍在运行。",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "复制密钥",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "此 UI 的密钥：",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "机群端口 {port} 已关闭：{error}。机器会继续通过仪表盘端口报告。",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "机群端口已关闭：其他用户可以读取其密钥文件 {path}（{error}），而 CashPilot 无法将其设为私有。请对该文件运行 chmod 600，或用 chown 将其交给运行 CashPilot 的用户，然后重启 CashPilot。CashPilot 从不替换此文件。仪表盘仍在运行。",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "如果已发布端口 <code>{port}</code>，机器和手机在支持后可以通过 TLS 在该端口上报告。显示这个密钥是为了让它们届时核对。在此之前，它无法阻止其他机器冒充此 UI。",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "机群端口已关闭（CASHPILOT_FLEET_PORT=off）。",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "机群端口已关闭：CashPilot 无法读取其密钥文件 {path}（{error}）。请修正该文件的所有者或权限，然后重启 CashPilot。CashPilot 从不替换此文件。仪表盘仍在运行。",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "机群端口已关闭：CashPilot 无法将其密钥写入 {path}（{error}）。",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "一个探测程序",
     "source": "2f50953c9504"

@@ -8807,6 +8807,42 @@
     "text": "كيف يعمل",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "منفذ الأسطول مغلق: <code>{path}</code> ليس مفتاحًا صالحًا. استعده من نسختك الاحتياطية، أو احذفه وأعد تشغيل CashPilot لإنشاء مفتاح جديد. مع مفتاح جديد، يجب إعطاء المفتاح الجديد لكل آلة أو هاتف يتحقق من مفتاح هذه الواجهة. تبقى لوحة التحكم تعمل.",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "نسخ المفتاح",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "مفتاح هذه الواجهة:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "منفذ الأسطول {port} مغلق: {error}. تواصل الآلات الإبلاغ عبر منفذ لوحة التحكم.",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "منفذ الأسطول مغلق: يستطيع مستخدمون آخرون قراءة ملف مفتاحه {path} ({error})، ولا يستطيع CashPilot جعله خاصًا. نفّذ chmod 600 على الملف، أو انقل ملكيته بـ chown إلى المستخدم الذي يعمل به CashPilot، ثم أعد تشغيل CashPilot. لا يستبدل CashPilot هذا الملف أبدًا. تبقى لوحة التحكم تعمل.",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "إذا كان المنفذ <code>{port}</code> منشورًا، يمكن للآلات والهواتف الإبلاغ عبر TLS عليه عندما تدعم ذلك. يُعرض هذا المفتاح لتتحقق منه حينها. وإلى أن تفعل ذلك، لا يمنع أي آلة أخرى من انتحال صفة هذه الواجهة.",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "منفذ الأسطول متوقف (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "منفذ الأسطول مغلق: لا يستطيع CashPilot قراءة ملف مفتاحه {path} ({error}). صحّح مالك الملف أو أذوناته وأعد تشغيل CashPilot. لا يستبدل CashPilot هذا الملف أبدًا. تبقى لوحة التحكم تعمل.",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "منفذ الأسطول مغلق: تعذّر على CashPilot كتابة مفتاحه في {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "مسبار",
     "source": "2f50953c9504"

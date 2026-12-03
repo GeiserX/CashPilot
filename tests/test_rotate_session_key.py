@@ -305,8 +305,8 @@ class TestDocs:
         # Before the commands: a reader who runs them first has already put the
         # leaked key back and started the UI with it.
         assert "rotate-session-key" in restore
-        # Copy, then drop the key, then start: dropped earlier, the copy brings it back.
-        copy = restore.index("cp /backup/.secret_key /data/.secret_key")
+        # Put in place, then drop the key, then start: dropped earlier, the restore brings it back.
+        copy = restore.index('mv "$stage/.secret_key" /data/.secret_key')
         drop = restore.index("rm -f /data/.secret_key")
         start = restore.index("\ndocker compose up -d\n")
         assert copy < drop < start

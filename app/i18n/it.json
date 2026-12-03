@@ -8807,6 +8807,42 @@
     "text": "Come funziona",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "La porta della flotta è chiusa: <code>{path}</code> non è una chiave valida. Ripristinala dal tuo backup, oppure eliminala e riavvia CashPilot per creare una nuova chiave. Con una nuova chiave, ogni macchina o telefono che verifica la chiave di questa UI deve ricevere quella nuova. La dashboard continua a funzionare.",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "Copia chiave",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Chiave di questa UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "La porta della flotta {port} è chiusa: {error}. Le macchine continuano a inviare i dati sulla porta della dashboard.",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "La porta della flotta è chiusa: altri utenti possono leggere il suo file di chiave {path} ({error}) e CashPilot non riesce a renderlo privato. Esegui chmod 600 sul file, oppure assegnalo con chown all'utente con cui gira CashPilot, e riavvia CashPilot. CashPilot non sostituisce mai questo file. La dashboard continua a funzionare.",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "Se la porta <code>{port}</code> è pubblicata, le macchine e i telefoni potranno inviare i dati via TLS su di essa quando lo supporteranno. Questa chiave è mostrata perché possano verificarla allora. Fino ad allora, non impedisce a un'altra macchina di fingersi questa UI.",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "La porta della flotta è disattivata (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "La porta della flotta è chiusa: CashPilot non riesce a leggere il suo file di chiave {path} ({error}). Correggi il proprietario o i permessi del file e riavvia CashPilot. CashPilot non sostituisce mai questo file. La dashboard continua a funzionare.",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "La porta della flotta è chiusa: CashPilot non è riuscito a scrivere la sua chiave in {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "una sonda",
     "source": "2f50953c9504"

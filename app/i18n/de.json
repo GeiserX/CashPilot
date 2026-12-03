@@ -8807,6 +8807,42 @@
     "text": "So funktioniert es",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Der Flotten-Port ist geschlossen: <code>{path}</code> ist kein gültiger Schlüssel. Stelle ihn aus deinem Backup wieder her, oder lösche ihn und starte CashPilot neu, um einen neuen Schlüssel zu erzeugen. Mit einem neuen Schlüssel muss jeder Rechner und jedes Handy, das den Schlüssel dieser UI prüft, den neuen bekommen. Das Dashboard läuft weiter.",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "Schlüssel kopieren",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Schlüssel dieser UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Der Flotten-Port {port} ist geschlossen: {error}. Die Rechner melden weiter über den Dashboard-Port.",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "Der Flotten-Port ist geschlossen: Andere Benutzer können seine Schlüsseldatei {path} lesen ({error}), und CashPilot kann sie nicht privat machen. Führe chmod 600 auf der Datei aus oder übertrage sie mit chown an den Benutzer, unter dem CashPilot läuft, und starte CashPilot neu. CashPilot ersetzt diese Datei nie. Das Dashboard läuft weiter.",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "Wenn Port <code>{port}</code> veröffentlicht ist, können Rechner und Handys dorthin über TLS melden, sobald sie das unterstützen. Dieser Schlüssel wird angezeigt, damit sie ihn dann prüfen können. Bis dahin hindert er keinen anderen Rechner daran, sich als diese UI auszugeben.",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "Der Flotten-Port ist aus (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "Der Flotten-Port ist geschlossen: CashPilot kann seine Schlüsseldatei {path} nicht lesen ({error}). Korrigiere Besitzer oder Rechte der Datei und starte CashPilot neu. CashPilot ersetzt diese Datei nie. Das Dashboard läuft weiter.",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Der Flotten-Port ist geschlossen: CashPilot konnte seinen Schlüssel nicht in {path} schreiben ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "einer Prüfung",
     "source": "2f50953c9504"

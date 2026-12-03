@@ -8807,6 +8807,42 @@
     "text": "Como funciona",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "A porta da frota está fechada: <code>{path}</code> não é uma chave válida. Restaure-a do seu backup, ou apague-a e reinicie o CashPilot para criar uma chave nova. Com uma chave nova, cada máquina ou celular que confere a chave desta UI precisa receber a nova. O painel continua funcionando.",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "Copiar chave",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Chave desta UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "A porta da frota {port} está fechada: {error}. As máquinas continuam se reportando pela porta do painel.",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "A porta da frota está fechada: outros usuários podem ler seu arquivo de chave {path} ({error}), e o CashPilot não consegue torná-lo privado. Execute chmod 600 no arquivo, ou passe-o com chown para o usuário com que o CashPilot roda, e reinicie o CashPilot. O CashPilot nunca substitui este arquivo. O painel continua funcionando.",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "Se a porta <code>{port}</code> estiver publicada, máquinas e celulares poderão se reportar por TLS nela quando tiverem suporte. Esta chave aparece para que a confiram então. Até lá, ela não impede que outra máquina se passe por esta UI.",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "A porta da frota está desligada (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "A porta da frota está fechada: o CashPilot não consegue ler seu arquivo de chave {path} ({error}). Corrija o dono ou as permissões do arquivo e reinicie o CashPilot. O CashPilot nunca substitui este arquivo. O painel continua funcionando.",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "A porta da frota está fechada: o CashPilot não conseguiu gravar sua chave em {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "uma sonda",
     "source": "2f50953c9504"

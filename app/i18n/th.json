@@ -8807,6 +8807,42 @@
     "text": "วิธีการทำงาน",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "พอร์ตกลุ่มเครื่องปิดอยู่: <code>{path}</code> ไม่ใช่คีย์ที่ถูกต้อง กู้คืนจากข้อมูลสำรอง หรือลบออกแล้วรีสตาร์ต CashPilot เพื่อสร้างคีย์ใหม่ เมื่อใช้คีย์ใหม่ ต้องให้คีย์ใหม่แก่ทุกเครื่องหรือโทรศัพท์ที่ตรวจสอบคีย์ของ UI นี้ แดชบอร์ดยังทำงานต่อ",
+    "source": "1c8ffc9ffa6b"
+  },
+  "fleet.identity.copy": {
+    "text": "คัดลอกคีย์",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "คีย์ของ UI นี้:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "พอร์ตกลุ่มเครื่อง {port} ปิดอยู่: {error} เครื่องต่างๆ ยังรายงานผ่านพอร์ตแดชบอร์ดต่อไป",
+    "source": "5abd2d3350ae"
+  },
+  "fleet.identity.loose_key": {
+    "text": "พอร์ตกลุ่มเครื่องปิดอยู่: ผู้ใช้อื่นอ่านไฟล์คีย์ {path} ได้ ({error}) และ CashPilot ทำให้เป็นส่วนตัวไม่ได้ ให้รัน chmod 600 กับไฟล์ หรือใช้ chown โอนไฟล์ให้ผู้ใช้ที่ CashPilot ทำงานอยู่ แล้วรีสตาร์ต CashPilot CashPilot ไม่แทนที่ไฟล์นี้เลย แดชบอร์ดยังทำงานต่อ",
+    "source": "32e507376ef9"
+  },
+  "fleet.identity.note_html": {
+    "text": "หากเผยแพร่พอร์ต <code>{port}</code> ไว้ เครื่องและโทรศัพท์จะรายงานผ่าน TLS ที่พอร์ตนั้นได้เมื่อรองรับแล้ว คีย์นี้แสดงไว้เพื่อให้ตรวจสอบได้ในตอนนั้น จนกว่าจะถึงตอนนั้น คีย์นี้ยังไม่กันเครื่องอื่นไม่ให้ปลอมตัวเป็น UI นี้",
+    "source": "7e48313eac82"
+  },
+  "fleet.identity.off": {
+    "text": "พอร์ตกลุ่มเครื่องปิดใช้งานอยู่ (CASHPILOT_FLEET_PORT=off)",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "พอร์ตกลุ่มเครื่องปิดอยู่: CashPilot อ่านไฟล์คีย์ {path} ไม่ได้ ({error}) แก้เจ้าของหรือสิทธิ์ของไฟล์ แล้วรีสตาร์ต CashPilot CashPilot ไม่แทนที่ไฟล์นี้เลย แดชบอร์ดยังทำงานต่อ",
+    "source": "0ae6304873a4"
+  },
+  "fleet.identity.unwritable": {
+    "text": "พอร์ตกลุ่มเครื่องปิดอยู่: CashPilot เขียนคีย์ลงใน {path} ไม่ได้ ({error})",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "โพรบ",
     "source": "2f50953c9504"
