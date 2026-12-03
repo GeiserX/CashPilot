@@ -1,5 +1,5 @@
 ---
-source_hash: dd77ca73eb9b
+source_hash: 840c3dd7c7d4
 ---
 # Sklepy z aplikacjami { #app-stores }
 
@@ -87,8 +87,9 @@ Community Applications nigdy nie zmienia zainstalowanego kontenera. Aby go przen
    szablonu ścieżkę **Filtered socket**, `DOCKER_HOST`, odcisk oraz dodatkowy parametr
    `--label cashpilot.deployed-by=worker`. Albo usuń kontener i zainstaluj szablon
    ponownie z tym samym folderem **Data**.
+   Ustaw **Repository** na wersję `X.Y.Z` użytą do wygenerowania reguł.
 
-Szablony w https://github.com/GeiserX/docker-templates wskazują dokładną wersję panelu i workera. Zainstalowany kontener zachowuje zapisany tag obrazu. Aby przeprowadzić aktualizację, zmień **Repository** w obu kontenerach zgodnie z bieżącymi szablonami. Przed uruchomieniem workera wykonaj polecenie polityki dla jego wersji docelowej. Aby zaktualizować politykę:
+Szablony w https://github.com/GeiserX/docker-templates przypinają panel i worker do konkretnego wydania. Zainstalowane kontenery zachowują tagi obrazów. Aby zaktualizować aplikację, najpierw zatrzymaj worker i pobierz z bieżącego szablonu proxy polecenie tworzące reguły dla wersji docelowej.
 
 1. Uruchom ponownie polecenie polityki. Usuwa ono kandydata z wcześniejszego uruchomienia,
    zanim zapisze nowego. Jeśli polecenie się nie powiedzie, zatrzymaj się tutaj.
@@ -105,8 +106,7 @@ Szablony w https://github.com/GeiserX/docker-templates wskazują dokładną wers
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Gdy przeniesienie się powiedzie, wpisz nowy odcisk w workerze i uruchom ponownie
-   oba kontenery.
+   Po aktywowaniu reguł uruchom ponownie `cashpilot-socket-proxy`. Wprowadź razem dwie zmiany w kontenerze workera. Ustaw **Repository** na wersję docelową, a **Proxy policy fingerprint** na nowy odcisk. Ustaw **Repository** panelu na tę samą wersję.
 
 ### TrueNAS SCALE { #truenas-scale }
 

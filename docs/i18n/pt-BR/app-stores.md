@@ -1,5 +1,5 @@
 ---
-source_hash: dd77ca73eb9b
+source_hash: 840c3dd7c7d4
 ---
 # Lojas de apps { #app-stores }
 
@@ -88,8 +88,9 @@ Community Applications nunca altera um contêiner instalado. Para migrá-la:
    `--label cashpilot.deployed-by=worker` do template
    atual. Ou remova o contêiner e instale o template de novo com a
    mesma pasta **Data**.
+   Defina **Repository** com a mesma versão `X.Y.Z` usada na política.
 
-Os modelos em https://github.com/GeiserX/docker-templates fixam uma versão exata do painel e do worker. Um contêiner instalado mantém a tag de imagem salva. Para atualizar, edite **Repository** nos dois contêineres conforme os modelos atuais. Execute o comando da política para a versão de destino do worker antes de iniciá-lo. Para atualizar a política:
+Os modelos em https://github.com/GeiserX/docker-templates fixam uma versão exata do painel e do worker. Os contêineres instalados mantêm as tags de imagem salvas. Para atualizar, pare primeiro o worker e obtenha no modelo atual do proxy o comando da política para a versão de destino.
 
 1. Rode o comando da política de novo. Ele remove qualquer candidato de uma execução anterior
    antes de escrever um novo. Se o comando falhar, pare aqui.
@@ -106,8 +107,7 @@ Os modelos em https://github.com/GeiserX/docker-templates fixam uma versão exat
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Depois que a movimentação der certo, coloque a nova impressão digital no worker e reinicie
-   os dois contêineres.
+   Depois de ativar a política, reinicie `cashpilot-socket-proxy`. Em uma única edição do worker, ajuste **Repository** para a versão de destino e **Proxy policy fingerprint** para a nova impressão digital. Configure **Repository** do painel com a mesma versão.
 
 ### TrueNAS SCALE { #truenas-scale }
 

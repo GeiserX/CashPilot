@@ -1,5 +1,5 @@
 ---
-source_hash: dd77ca73eb9b
+source_hash: 840c3dd7c7d4
 ---
 # App store { #app-stores }
 
@@ -87,8 +87,9 @@ Community Applications non modifica mai un container installato. Per spostarlo:
    template attuale, il percorso **Filtered socket**, `DOCKER_HOST`, l'impronta e il
    parametro aggiuntivo `--label cashpilot.deployed-by=worker`. Oppure rimuovi il container e installa di nuovo il template con la
    stessa cartella **Data**.
+   Imposta **Repository** sulla stessa versione `X.Y.Z` usata per la policy.
 
-I modelli su https://github.com/GeiserX/docker-templates fissano una versione precisa della dashboard e del worker. Un container installato mantiene il tag immagine salvato. Per aggiornare, modifica **Repository** su entrambi i container secondo i modelli correnti. Esegui il comando della policy per la versione del worker che stai per avviare. Per aggiornare la policy:
+I modelli in https://github.com/GeiserX/docker-templates fissano una versione precisa per dashboard e worker. I container installati conservano i propri tag. Per aggiornare, arresta prima il worker e prendi dal modello corrente del proxy il comando della policy per la versione di destinazione.
 
 1. Esegui di nuovo il comando della policy. Rimuove ogni candidato di un'esecuzione precedente
    prima di scriverne uno nuovo. Se il comando non riesce, fermati qui.
@@ -105,8 +106,7 @@ I modelli su https://github.com/GeiserX/docker-templates fissano una versione pr
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Dopo che lo spostamento è riuscito, inserisci la nuova impronta nel worker e riavvia
-   entrambi i container.
+   Dopo aver attivato la policy, riavvia `cashpilot-socket-proxy`. Modifica il worker una volta sola, impostando **Repository** sulla versione di destinazione e **Proxy policy fingerprint** sulla nuova impronta. Imposta **Repository** della dashboard sulla stessa versione.
 
 ### TrueNAS SCALE { #truenas-scale }
 

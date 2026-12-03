@@ -1,5 +1,5 @@
 ---
-source_hash: dd77ca73eb9b
+source_hash: 840c3dd7c7d4
 ---
 # Kho ứng dụng { #app-stores }
 
@@ -88,8 +88,9 @@ Community Applications không bao giờ thay đổi một container đã cài. �
    `--label cashpilot.deployed-by=worker` từ template
    hiện tại. Hoặc xóa container và cài lại template với
    cùng thư mục **Data**.
+   Đặt **Repository** thành phiên bản `X.Y.Z` đã dùng để tạo chính sách.
 
-Các mẫu tại https://github.com/GeiserX/docker-templates cố định phiên bản của bảng điều khiển và worker. Container đã cài giữ nguyên thẻ image đã lưu. Để nâng cấp, sửa **Repository** của cả hai container theo mẫu hiện tại. Chạy lệnh chính sách cho phiên bản worker đích trước khi khởi động worker. Để cập nhật chính sách:
+Các mẫu tại https://github.com/GeiserX/docker-templates cố định phiên bản của bảng điều khiển và worker. Container đã cài giữ nguyên thẻ image. Để nâng cấp, hãy dừng worker trước rồi lấy lệnh chính sách cho phiên bản đích từ mẫu proxy hiện tại.
 
 1. Chạy lại lệnh chính sách. Nó xóa mọi bản ứng viên từ lần chạy trước
    trước khi ghi bản mới. Nếu lệnh thất bại, hãy dừng ở đây.
@@ -106,8 +107,7 @@ Các mẫu tại https://github.com/GeiserX/docker-templates cố định phiên
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Sau khi việc chuyển file thành công, hãy điền dấu vân tay mới vào worker và khởi động lại
-   cả hai container.
+   Sau khi kích hoạt chính sách, khởi động lại `cashpilot-socket-proxy`. Trong một lần chỉnh sửa worker, đặt **Repository** thành phiên bản đích và **Proxy policy fingerprint** thành dấu vân tay mới. Đặt **Repository** của bảng điều khiển thành cùng phiên bản.
 
 ### TrueNAS SCALE { #truenas-scale }
 
