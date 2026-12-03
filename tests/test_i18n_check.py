@@ -9,6 +9,7 @@ catalog _i18n format the same way.
 import importlib.util
 import json
 import pathlib
+import runpy
 import subprocess
 import sys
 
@@ -707,6 +708,29 @@ def test_json_locale_named_keys_keep_their_paths_when_stamped(tmp_path):
     assert code == 0, out
 
 
+def test_flat_json_rejects_nested_lookalikes(tmp_path):
+    en = write(tmp_path / "en.json", '{"es.title": "Hello"}')
+    es = write(tmp_path / "es.json", '{"es": {"title": "Hola"}}')
+    code, out = run(en, es, "--flat-json")
+    assert code == 2 and "nested key" in out
+    write(es, '{"es.title": "Hola"}')
+    code, out = run(en, es, "--flat-json")
+    assert code == 0, out
+
+
+def test_nightly_sync_writes_the_locale_named_keys_it_plans(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    sync = runpy.run_path(str(ROOT / "scripts" / "i18n-sync" / "sync.py"))
+    write(tmp_path / "en.json", '{"en": {"title": "Hello"}}')
+    target = write(tmp_path / "es.json", "{}")
+    surface = sync["Surface"]("test locale", "json", "", "en.json", "es.json")
+    (work,) = sync["plan_surface"](tmp_path, surface)
+    assert work.keys == ["en.title"]
+    work.result = {"en.title": "Hola"}
+    assert sync["write_work"](tmp_path, work) == {target}
+    assert json.loads(target.read_text()) == {"en": {"title": {"text": "Hola", "source": ic.source_hash("Hello")}}}
+
+
 @pytest.mark.parametrize(
     ("source", "target", "expected"),
     [
@@ -717,6 +741,10 @@ def test_json_locale_named_keys_keep_their_paths_when_stamped(tmp_path):
         ("%2$tY %&lt;tm", "%2$tY %2$td", 1),
         ("%1$s <b>%&lt;s</b>", "%1$s <b>%&lt;d</b>", 1),
         ("%2$s %5%%s %&lt;d", "%2$s %1$s %1$d", 0),
+        ("%2$s % d %&lt;x", "%2$s %2$x", 1),
+        ("%2$s % d %&lt;x", "%2$s %1$d %1$x", 0),
+        ("%2$s % 04d %&lt;x", "%2$s %1$d %1$x", 0),
+        ("50% %s", "%1$s 50 %", 0),
         ("50% done", "50 % hecho", 0),
         ("100%<br/>", "100%<br/>", 0),
         ("100%<b>done</b>", "100%<b>listo</b>", 0),

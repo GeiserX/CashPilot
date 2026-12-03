@@ -503,11 +503,6 @@ def json_paths(node: dict, segs: tuple = (), out: dict | None = None) -> dict[st
     return out
 
 
-def json_root(path: pathlib.Path) -> tuple[dict, dict]:
-    tree = json.loads(path.read_text(encoding="utf-8"))
-    return tree, ic._drop_locale_root(tree, ic.locale_of(path, "json"))
-
-
 def json_put(root: dict, en_root: dict, path: tuple, value) -> None:
     """Set one leaf, creating the objects on its path in the English order."""
     node, en = root, en_root
@@ -712,8 +707,8 @@ def write_work(clone: pathlib.Path, w: Work) -> set[pathlib.Path]:
         hashes[key] = ic.source_hash(source[key])
     changed: set[pathlib.Path] = set()
     if s.fmt == "json":
-        tree, root = json_root(t.path)
-        _, en_root = json_root(clone / s.source)
+        root, _, _ = ic._parse_json(t.path)
+        en_root, _, _ = ic._parse_json(clone / s.source)
         en_paths = json_paths(en_root)
         tgt_paths = json_paths(root)
         inline = t.sidecar is None
@@ -728,7 +723,7 @@ def write_work(clone: pathlib.Path, w: Work) -> set[pathlib.Path]:
             h = ic.source_hash(source[key])
             json_put(root, en_root, en_paths[key], {"text": text, "source": h} if inline else text)
             hashes[key] = h
-        new = json.dumps(tree, ensure_ascii=False, indent=2) + "\n"
+        new = json.dumps(root, ensure_ascii=False, indent=2) + "\n"
         if new != t.path.read_text(encoding="utf-8"):
             t.path.write_text(new, encoding="utf-8")
             changed.add(t.path)
