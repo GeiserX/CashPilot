@@ -85,6 +85,12 @@ STARTUP_TIMEOUT = 5.0
 LOCK_TIMEOUT = 5.0
 LOCK_POLL = 0.05
 
+#: How long a fleet server whose loop failed waits for requests already in the
+#: app (an earnings import still writing) before it cancels them. Shorter than
+#: the 10 s ``stop()`` waits, so the lifespan never closes the database under
+#: a request that is still running.
+FAILED_DRAIN_TIMEOUT = 5.0
+
 #: Directory fsync errors that only mean "this filesystem does not do that".
 _FSYNC_UNSUPPORTED = frozenset({errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP})
 
@@ -1029,11 +1035,30 @@ class FleetListener:
         if self.fleet_app is not None:
             self.fleet_app.closed = True
 
+    async def _drain_requests(self) -> None:
+        """Wait for requests already in the app, then cancel the ones still running.
+
+        uvicorn does this in its own shutdown, which a failed main loop never
+        reaches. The app gate is closed first, so nothing new starts meanwhile.
+        """
+        state = getattr(self.server, "server_state", None)
+        running = [task for task in list(getattr(state, "tasks", None) or []) if not task.done()]
+        if not running:
+            return
+        _done, pending = await asyncio.wait(running, timeout=FAILED_DRAIN_TIMEOUT)
+        if pending:
+            logger.warning("Cancelling %d fleet request(s) still running after the fleet port stopped.", len(pending))
+            for task in pending:
+                task.cancel()
+            await asyncio.wait(pending, timeout=1)
+
     async def _serve(self, sock: socket.socket, eid: str) -> None:
         """Run the fleet server. This task owns the status from "running" on."""
+        failed = False
         try:
             await self.server.serve(sockets=[sock])
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - uvicorn exits the process on startup errors
+            failed = True
             _set_status(state="listener_failed", port=self.port, error=str(exc) or type(exc).__name__, endpoint_id=eid)
             logger.error("The fleet port stopped: %s. The dashboard keeps working on its own port.", exc)
         finally:
@@ -1071,6 +1096,10 @@ class FleetListener:
             for connection in list(getattr(state, "connections", None) or []):
                 with contextlib.suppress(Exception):
                     connection.shutdown()
+            # Nor does it wait for the requests still in the app: stop() would
+            # return and the lifespan close the database under them.
+            if failed:
+                await self._drain_requests()
 
     async def stop(self) -> None:
         if self.server is None or self.task is None or self.task.done():
