@@ -3656,7 +3656,8 @@ async def lifespan(app: FastAPI):
     # The fleet port (docs/fleet-transport.md, step 2a): the two box routes over
     # TLS 1.3 with this UI's own key, beside the dashboard. It never raises: a
     # broken key file or a busy port closes that port only, and the Fleet page
-    # says why.
+    # says why. Its blocking setup runs in a thread, and the wait is bounded
+    # (fleet_tls.SETUP_TIMEOUT, STARTUP_TIMEOUT), so the dashboard always starts.
     fleet_listener = fleet_tls.FleetListener(app)
     await fleet_listener.start()
     logger.info("CashPilot UI started (container ops via workers)")

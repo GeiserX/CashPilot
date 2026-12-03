@@ -8823,6 +8823,10 @@
     "text": "フリートポート {port} を開けませんでした: {error}。マシンは引き続きダッシュボードのポートで報告します。",
     "source": "d8a9687b4db0"
   },
+  "fleet.identity.loose_key": {
+    "text": "フリートポートは閉じています: 他のユーザーがキーファイル {path} を読み取れる状態で ({error})、CashPilot はこれを非公開にできません。ファイルに chmod 600 を実行するか、chown で CashPilot の実行ユーザーの所有にしてから、CashPilot を再起動してください。CashPilot がこのファイルを置き換えることはありません。ダッシュボードは引き続き動作します。",
+    "source": "32e507376ef9"
+  },
   "fleet.identity.note_html": {
     "text": "ポート <code>{port}</code> が公開されていれば、マシンやスマートフォンはそこで TLS 経由でも報告でき、このキーを確認できます。そのため、他のマシンがこの UI になりすますことはできません。",
     "source": "b6b82d75537c"
