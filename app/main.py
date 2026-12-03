@@ -1959,9 +1959,11 @@ async def _warm_collector_alerts() -> None:
         _collection_has_run = True
         return
     try:
-        last_attempt = await database.get_config(database.LAST_COLLECTION_ATTEMPT)
-        if isinstance(last_attempt, str) and last_attempt:
+        last_attempt = await database.last_collection_attempt()
+        if last_attempt is not None:
             _collection_has_run = True
+            if not last_attempt:
+                _set_collection_bell_alert("Collection run failed — see server logs")
             return
     except Exception as exc:  # noqa: BLE001 - fall back to earnings
         logger.warning("Could not restore the last collection attempt: %s", exc)
@@ -2630,10 +2632,10 @@ async def _run_collection() -> None:
             # the age keeps growing through exactly the failure the skip line
             # used to disguise as routine.
             _last_collection_finished = time.monotonic()
-        try:
-            await database.record_collection_attempt()
-        except Exception as exc:  # noqa: BLE001 - the in-memory result still stands
-            logger.warning("Could not save the last collection attempt: %s", type(exc).__name__)
+            try:
+                await database.record_collection_attempt(success)
+            except Exception as exc:  # noqa: BLE001 - the in-memory result still stands
+                logger.warning("Could not save the last collection attempt: %s", type(exc).__name__)
 
 
 # ---------------------------------------------------------------------------
