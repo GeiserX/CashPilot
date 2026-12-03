@@ -8389,6 +8389,18 @@ class TestInterruptedCopyMoveRecovery:
         assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
         assert name in proxy_tunnel.half_done_changes()
 
+    def test_bulk_remove_retries_cleanup_after_both_move_containers_are_gone(self, docker, committed_clone):
+        name, original, clone, _ = committed_clone
+        proxy_tunnel._hold_for_trip(name)
+        original.remove()
+        clone.remove()  # the first removal stopped before updating its markers
+
+        proxy_tunnel.remove_all("bitping")
+
+        assert name not in proxy_tunnel.held() and name not in proxy_tunnel.tripped_copies()
+        assert name not in proxy_tunnel._recorded_containers()
+        assert name not in proxy_tunnel.half_done_changes()
+
     def test_recovery_stops_a_held_pending_clone_whose_original_is_dead(self, docker, interrupted_move):
         name, original, clone, _, _ = interrupted_move
         original.status = "dead"
@@ -8627,7 +8639,10 @@ class TestInterruptedCopyMoveRecovery:
         assert row["held"] is stop_before_heartbeat
 
     @pytest.mark.parametrize("cap_start", [False, True])
-    def test_a_lost_delete_reply_can_still_finish_once_docker_confirms_the_removal(self, docker, caplog, cap_start):
+    @pytest.mark.parametrize("delete_lands_late", [False, True])
+    def test_a_lost_delete_reply_can_still_finish_once_docker_confirms_the_removal(
+        self, docker, caplog, cap_start, delete_lands_late
+    ):
         _deploy_isolated()
         name = proxy_tunnel.earner_name("bitping", 3)
         original = docker.named(name)
@@ -8638,7 +8653,8 @@ class TestInterruptedCopyMoveRecovery:
         remove = original.remove
 
         def remove_without_answer(**kwargs):
-            remove(**kwargs)
+            if not delete_lands_late:
+                remove(**kwargs)
             raise APIError("Docker did not answer the removal")
 
         def record_without_removal(path, *ids, **kwargs):
@@ -8653,17 +8669,22 @@ class TestInterruptedCopyMoveRecovery:
             assert proxy_tunnel.start("bitping", 3, unless_tripped=cap_start)["exit"] == EXIT
 
         clone = docker.named(name)
+        if delete_lands_late:
+            assert original.id in docker.by_id and proxy_tunnel._move_record(name)[-1] == "committed"
+            remove()
         assert original.id not in docker.by_id and clone.status == "running"
         assert "Docker did not answer the removal" in caplog.text
         assert proxy_tunnel.recover_moves(0) == [f"finished {name}"]
         assert name not in proxy_tunnel.half_done_changes()
         assert proxy_tunnel._recorded_containers()[name] == clone.id
 
-    def test_a_cap_start_without_a_commit_record_keeps_both_copies_stopped(self, docker):
+    @pytest.mark.parametrize("cap_start", [False, True])
+    def test_a_start_without_a_commit_record_leaves_the_original_recoverable(self, docker, cap_start):
         _deploy_isolated()
         name = proxy_tunnel.earner_name("bitping", 3)
         original = docker.named(name)
-        proxy_tunnel.stop("bitping", 3)
+        if cap_start:
+            proxy_tunnel.stop("bitping", 3)
         docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None
         record = proxy_tunnel._record_pair
 
@@ -8676,10 +8697,17 @@ class TestInterruptedCopyMoveRecovery:
             patch.object(proxy_tunnel, "_record_pair", refuse_commit),
             pytest.raises(proxy_tunnel.ProxyTunnelError, match="commit record unwritable"),
         ):
-            proxy_tunnel.start("bitping", 3, unless_tripped=True)
+            proxy_tunnel.start("bitping", 3, unless_tripped=cap_start)
 
         assert original.id in docker.by_id and original.status == "exited"
-        assert docker.named(name).status == "exited" and name in proxy_tunnel.held()
+        clone = docker.named(name)
+        assert clone.status == ("exited" if cap_start else "running")
+        assert (name in proxy_tunnel.held()) is cap_start
+        assert proxy_tunnel._move_record(name)[-1] == "started-and-ready"
+
+        proxy_tunnel.recover_moves(0)
+        assert docker.named(name) is (original if cap_start else clone)
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
     @pytest.mark.parametrize("send_settings", [False, True])
     def test_only_an_owner_start_can_resume_a_held_clone_whose_original_is_dead(

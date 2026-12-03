@@ -531,6 +531,16 @@ def _move_record(name: str) -> tuple[str, str, str, str]:
     return markers[0], old_id, clone_id, phases[0] if phases else ""
 
 
+def _move_ids_are_absent(client: Any, old_id: str, clone_id: str) -> bool:
+    return (
+        old_id != clone_id
+        and bool(re.fullmatch(r"[0-9a-f]{64}", old_id))
+        and bool(re.fullmatch(r"[0-9a-f]{64}", clone_id))
+        and _get(client, old_id) is None
+        and _get(client, clone_id) is None
+    )
+
+
 def _forget_removed_moves(names: set[str]) -> None:
     if not names:
         return
@@ -4748,6 +4758,22 @@ def remove_all(slug: str) -> list[str]:
                     tunnel = _get(client, tid)
                     if _is_shared(tunnel, int(pid)):
                         removed += _drop_if_empty(client, tunnel)
+    # A previous removal may have deleted both halves before clearing their
+    # markers. This explicit removal can revisit those names without a Docker list entry.
+    recorded = set()
+    with contextlib.suppress(OSError):
+        recorded = {entry.partition("@")[0] for entry in _read_names(MOVE_MARKER)}
+    for name in sorted(recorded):
+        if match := re.fullmatch(rf"{re.escape(CONTAINER_PREFIX + slug)}-p([0-9]+)", name):
+            with _deploy_lock(int(match[1])), contextlib.suppress(
+                OSError, DockerException, requests.exceptions.RequestException, RecoveryConflict
+            ):
+                _, old_id, clone_id, _ = _move_record(name)
+                if _move_ids_are_absent(client, old_id, clone_id) and not any(
+                    _get(client, name + suffix) is not None
+                    for suffix in ("", MOVING_SUFFIX, STAGED_SUFFIX, orchestrator.REPLACED_SUFFIX)
+                ):
+                    removed += _remove(slug, int(match[1]))
     if left:
         # Said out loud, so the UI keeps the records of copies that still exist.
         raise ProxyTunnelError(t("err.proxy_tunnel.docker_did_not_remove", left=", ".join(left)), status_code=409)
@@ -4899,11 +4925,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         holder is None
         and aside is None
         and staged is None
-        and old_id != clone_id
-        and re.fullmatch(r"[0-9a-f]{64}", old_id)
-        and re.fullmatch(r"[0-9a-f]{64}", clone_id)
-        and _get(client, old_id) is None
-        and _get(client, clone_id) is None
+        and _move_ids_are_absent(client, old_id, clone_id)
     ):
         # An explicit removal clears the saved ID and hold first. Missing
         # Docker containers alone are insufficient evidence to clear either.
