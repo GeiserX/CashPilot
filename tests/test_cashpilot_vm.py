@@ -4256,14 +4256,18 @@ echo "$(cat "$T/before") $(cat "$T/at-lower") $(count)"
     assert before < at_lower < after, out
 
 
-def test_a_server_selftest_that_saw_the_tap_up_just_before_a_cut_is_run_again():
-    # The tap reads up, then a cut lowers it before the proof notes the count:
-    # the probes start with the tap down and end after the repair raised it.
-    # The count noted before the first tap read is what shows that cut.
+@pytest.mark.parametrize("change", ["none", "cut-after-the-tap-read"])
+def test_a_server_selftest_that_saw_the_tap_up_just_before_a_cut_is_run_again(change):
+    # The proof reads the count, then the tap (up), and a cut lowers it right
+    # after: the probes start with the tap down and end after the repair
+    # raised it again. The tap reads up at both ends, so only the count
+    # noted before the tap read shows that cut. The count is seeded, so the
+    # snapshot is taken and the probes run; "none" is the control that saves.
     out = _run(
         """
-CALLS=$(mktemp); T=$(mktemp -d); RUN_DIR=$T/run; mkdir -p "$RUN_DIR"; log() { :; }
+CHANGE=$1; CALLS=$(mktemp); T=$(mktemp -d); RUN_DIR=$T/run; mkdir -p "$RUN_DIR"; log() { :; }
 echo 1 >"$RUN_DIR/selftest.last"; echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"
+echo 0 >"$RUN_DIR/cut.count"
 nsx() {
   case "$*" in
     *"link set"*" down") touch "$T/down" ;;
@@ -4272,14 +4276,27 @@ nsx() {
   esac
 }
 guest_in_ns() { :; }
-eval "orig_$(declare -f tap_up)"
-tap_up() { orig_tap_up || return 1; [ -e "$T/once" ] || { touch "$T/once"; link_cut; }; return 0; }
-selftest_once() { guard_connect; SELFTEST_LINES="ok x"; }
+eval "orig_$(declare -f tap_state)"
+tap_state() {
+  orig_tap_state
+  if [ "$CHANGE" != none ] && [ ! -e "$T/once" ]; then
+    touch "$T/once"; echo "cut after the tap read" >>"$CALLS"; link_cut >/dev/null
+  fi
+}
+selftest_once() {
+  echo probes >>"$CALLS"
+  if [ "$CHANGE" != none ]; then link_lock && guard_connect && link_unlock; fi
+  SELFTEST_LINES="ok x"
+}
 save_selftest() { echo "saved $1" >>"$CALLS"; }
 proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GAP || echo RUNS-NEXT-PASS
-"""
+""",
+        change,
     )
-    assert out.splitlines() == ["RUNS-NEXT-PASS"]
+    if change == "none":
+        assert out.splitlines() == ["probes", "saved 0", "WAITS-THE-GAP"]
+    else:
+        assert out.splitlines() == ["cut after the tap read", "probes", "RUNS-NEXT-PASS"]
 
 
 def test_a_server_selftest_the_guest_never_got_keeps_the_uis_request():
