@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ Dans CashPilot, ouvrez le catalogue, sélectionnez Minage puis Kryptex Pool (Tar
 
 - Frais du mineur 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Frais du pool Kryptex 2% (PROP). Paiement minimum dans la devise d’origine 200 XTM.
-- [Retraits du compte Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC via Lightning (les autres méthodes varient).
+- [Retraits du compte Kryptex](https://www.kryptex.com/en/fees). Sur Lightning, les frais sont de 2 % et le retrait minimum est de 0.00001 BTC. Les autres méthodes varient.

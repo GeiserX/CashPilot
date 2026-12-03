@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ source_hash: 7202a601964b
 
 - رسوم برنامج التعدين 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - رسوم مجمّع Kryptex 2% (PROP). الحد الأدنى للدفع بالعملة الأصلية 200 XTM.
-- [السحب من حساب Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC عبر Lightning (تختلف الطرق الأخرى).
+- [السحب من حساب Kryptex](https://www.kryptex.com/en/fees). للتحويل عبر Lightning، الرسوم 2% والحد الأدنى للسحب 0.00001 BTC. تختلف الطرق الأخرى.

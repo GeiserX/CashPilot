@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ W CashPilot otwórz katalog, wybierz Wydobycie, a następnie Kryptex Pool (Tari 
 
 - Opłata programu wydobywczego 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Opłata puli Kryptex 2% (PROP). Minimalna wypłata w wydobywanej monecie 200 XTM.
-- [Wypłaty z konta Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC przez Lightning (inne metody się różnią).
+- [Wypłaty z konta Kryptex](https://www.kryptex.com/en/fees). W sieci Lightning opłata za wypłatę wynosi 2%, a minimum to 0.00001 BTC. Inne metody mają inne warunki.

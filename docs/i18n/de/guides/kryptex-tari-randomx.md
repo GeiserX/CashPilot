@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ Starte XMRig auf deiner CPU, um Tari RandomX zu minen.
 
 - Miner-Gebühr 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex-Poolgebühr 2% (PROP). Mindestauszahlung in der ursprünglichen Währung 200 XTM.
-- [Auszahlungen vom Kryptex-Konto](https://www.kryptex.com/en/fees). 0.00001 BTC per Lightning (andere Methoden variieren).
+- [Auszahlungen vom Kryptex-Konto](https://www.kryptex.com/en/fees). Bei Lightning beträgt die Gebühr 2 % und der Mindestauszahlungsbetrag 0.00001 BTC. Andere Methoden können abweichen.

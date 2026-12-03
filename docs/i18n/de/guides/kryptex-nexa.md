@@ -1,5 +1,5 @@
 ---
-source_hash: c3acbc6b116c
+source_hash: 0aee7774e406
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
@@ -7,17 +7,18 @@ source_hash: c3acbc6b116c
 
 Starte lolMiner auf deiner GPU, um Nexa zu minen. Prüfe dein Guthaben im Kryptex-Dashboard.
 
-[ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
-
-`0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270`
+[lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 ```sh
-./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
-  --tls on --user MINING_USERNAME/Worker1
+printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&
+  tar -xzf lolMiner_v1.98a_Lin64.tar.gz &&
+  cd 1.98a &&
+  ./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
+    --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Prüfe die akzeptierten Shares auf der Pool-Seite.](https://pool.kryptex.com/nexa)
 
 - Miner-Gebühr 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Kryptex-Poolgebühr 3% (PPS+). Mindestauszahlung in der ursprünglichen Währung 20000 NEXA.
-- [Auszahlungen vom Kryptex-Konto](https://www.kryptex.com/en/fees). 0.00001 BTC per Lightning (andere Methoden variieren).
+- [Auszahlungen vom Kryptex-Konto](https://www.kryptex.com/en/fees). Bei Lightning beträgt die Gebühr 2 % und der Mindestauszahlungsbetrag 0.00001 BTC. Andere Methoden können abweichen.

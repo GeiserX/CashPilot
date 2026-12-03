@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ In CashPilot apri il catalogo, seleziona Mining e poi Kryptex Pool (Tari RandomX
 
 - Commissione del miner 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Commissione del pool Kryptex 2% (PROP). Pagamento minimo nella valuta nativa 200 XTM.
-- [Prelievi dall’account Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC via Lightning (gli altri metodi variano).
+- [Prelievi dall’account Kryptex](https://www.kryptex.com/en/fees). Su Lightning la commissione è del 2% e il prelievo minimo è di 0.00001 BTC. Le condizioni variano per gli altri metodi.

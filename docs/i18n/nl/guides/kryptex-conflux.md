@@ -1,5 +1,5 @@
 ---
-source_hash: 3a0b6f1db8c7
+source_hash: 09160efbdb11
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -7,17 +7,18 @@ source_hash: 3a0b6f1db8c7
 
 Start lolMiner op je GPU om Conflux te minen. Bekijk je saldo in het Kryptex-dashboard.
 
-[ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
-
-`0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270`
+[lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 ```sh
-./lolMiner --algo OCTOPUS --pool cfx.kryptex.network:8027 \
-  --tls on --user MINING_USERNAME/Worker1
+printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&
+  tar -xzf lolMiner_v1.98a_Lin64.tar.gz &&
+  cd 1.98a &&
+  ./lolMiner --algo OCTOPUS --pool cfx.kryptex.network:8027 \
+    --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Controleer de geaccepteerde shares op de poolpagina.](https://pool.kryptex.com/cfx)
 
 - Minerkosten 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Kryptex-poolkosten 1% (PPS+). Minimale uitbetaling in de oorspronkelijke munt 1 CFX.
-- [Opnames uit het Kryptex-account](https://www.kryptex.com/en/fees). 0.00001 BTC via Lightning (andere methoden verschillen).
+- [Opnames uit het Kryptex-account](https://www.kryptex.com/en/fees). Via Lightning bedragen de opnamekosten 2% en is de minimumopname 0.00001 BTC. Bij andere methoden gelden andere voorwaarden.

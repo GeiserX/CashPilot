@@ -47,7 +47,13 @@ def test_gpu_catalog_entries_do_not_offer_an_unverified_docker_image(slug):
     assert entry["requirements"]["gpu"] is True
     assert entry["collector"]["type"] == "manual"
     guide = ROOT / "docs" / "guides" / f"{slug}.md"
-    assert "--user MINING_USERNAME/Worker1" in guide.read_text(encoding="utf-8")
+    text = guide.read_text(encoding="utf-8")
+    assert "--user MINING_USERNAME/Worker1" in text
+    verification = text.index("sha256sum -c -")
+    unpack = text.index("tar -xzf lolMiner_v1.98a_Lin64.tar.gz")
+    enter_directory = text.index("cd 1.98a")
+    run = text.index("./lolMiner --algo")
+    assert verification < unpack < enter_directory < run
 
 
 @pytest.mark.parametrize("username", ["krxExample123", "KRXExample123", "krxExample123.worker", "examplewallet123"])

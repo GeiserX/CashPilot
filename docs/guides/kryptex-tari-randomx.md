@@ -10,4 +10,4 @@ In CashPilot, open Catalog, select Mining, then choose Kryptex Pool (Tari Random
 
 - Miner fee 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex Pool fee 2% (PROP). Native coin payout minimum 200 XTM.
-- [Kryptex account withdrawals](https://www.kryptex.com/en/fees). 0.00001 BTC via Lightning (other methods vary).
+- [Kryptex account withdrawals](https://www.kryptex.com/en/fees). Lightning has a 2% withdrawal fee and a 0.00001 BTC minimum. Other methods vary.
