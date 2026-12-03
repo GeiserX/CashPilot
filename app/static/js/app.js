@@ -785,6 +785,7 @@ const CP = (() => {
   let _pendingPayouts = [];
   let _payoutQueueRequest = 0;
   let _renderedPayoutQueueRequest = 0;
+  let _settledPayoutQueueRequest = 0;
   async function loadPayoutQueue() {
     const card = document.getElementById('payout-queue-card');
     const list = document.getElementById('payout-queue-list');
@@ -795,7 +796,8 @@ const CP = (() => {
     try {
       pending = (await api('/api/earnings/payouts')).probable || [];
     } catch (err) {
-      if (request !== _payoutQueueRequest) return;
+      if (request < _settledPayoutQueueRequest) return;
+      _settledPayoutQueueRequest = request;
       // Unknown is not "nothing pending". Leave whatever is on screen rather
       // than hiding a question the user still owes an answer to.
       console.warn('Could not load pending payouts:', err);
@@ -807,7 +809,10 @@ const CP = (() => {
     if (request < _renderedPayoutQueueRequest) return;
     _renderedPayoutQueueRequest = request;
     _pendingPayouts = pending;
-    if (request === _payoutQueueRequest) _attentionCount.payoutsUnknown = false;
+    if (request >= _settledPayoutQueueRequest) {
+      _settledPayoutQueueRequest = request;
+      _attentionCount.payoutsUnknown = false;
+    }
     _attentionCount.payouts = pending.length;
     updateAttentionSummary(null, null);
     if (!pending.length) {
