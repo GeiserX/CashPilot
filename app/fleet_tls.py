@@ -1011,6 +1011,11 @@ class FleetListener:
                     logger.error("The fleet port stopped. The dashboard keeps working on its own port.")
             for server in getattr(self.server, "servers", None) or []:
                 server.close()
+                # A connection still in its TLS handshake is not in uvicorn's
+                # connections below yet: it could finish the handshake later
+                # and reach the app. Close every accepted transport (3.13+).
+                if hasattr(server, "close_clients"):
+                    server.close_clients()
             with contextlib.suppress(OSError):
                 sock.close()
             # uvicorn closes open connections only in its own shutdown, which a

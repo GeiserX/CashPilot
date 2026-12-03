@@ -1342,6 +1342,60 @@ async def test_a_failed_serve_loop_closes_open_keep_alive_connections(tmp_path, 
         await fl.stop()
 
 
+@pytest.mark.skipif(not hasattr(asyncio.Server, "close_clients"), reason="asyncio.Server.close_clients needs 3.13+")
+@pytest.mark.asyncio
+async def test_a_failed_serve_loop_closes_connections_still_in_their_handshake(tmp_path, monkeypatch):
+    """A connection accepted before the failure, whose ClientHello comes after it, must not reach the app."""
+    import uvicorn
+
+    calls: list[str] = []
+
+    async def app(scope, receive, send):
+        calls.append(scope["path"])
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-length", b"2")]})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    gate = asyncio.Event()
+
+    async def main_loop(self):
+        await gate.wait()
+        raise RuntimeError("main loop died")
+
+    monkeypatch.setattr(uvicorn.Server, "main_loop", main_loop)
+    fl = fleet_tls.FleetListener(app, host="127.0.0.1", port=0, folder=tmp_path)
+    await fl.start()
+    assert fleet_tls.status()["state"] == "running"
+    raw = socket.create_connection(("127.0.0.1", fl.bound_port), timeout=5)  # no ClientHello yet
+    try:
+        clients = lambda: sum(len(getattr(server, "_clients", None) or ()) for server in fl.server.servers)  # noqa: E731
+        for _ in range(200):  # let the loop accept it
+            if clients():
+                break
+            await asyncio.sleep(0.01)
+        assert clients() == 1, "the server never accepted the connection"
+        gate.set()
+        await asyncio.wait_for(asyncio.gather(fl.task, return_exceptions=True), 10)
+        _assert_not_offered()
+
+        def handshake_then_post():
+            with fleet_tls.pinning_client_context().wrap_socket(raw, server_hostname="127.0.0.1") as tls:
+                tls.sendall(
+                    b"POST /api/workers/heartbeat HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+                    b"Content-Length: 2\r\n\r\n{}"
+                )
+                return tls.recv(1024)
+
+        try:
+            answer = await asyncio.to_thread(handshake_then_post)
+        except (OSError, ssl.SSLError):
+            answer = b""
+        assert not answer.startswith(b"HTTP/1.1 200"), answer
+        assert calls == [], "a connection accepted before the failure reached the app"
+    finally:
+        raw.close()
+        await fl.stop()
+
+
 @pytest.mark.asyncio
 async def test_a_server_that_cannot_be_built_closes_its_socket(tmp_path, monkeypatch):
     """The socket is bound before the uvicorn server exists: a failure there must not keep the port."""
