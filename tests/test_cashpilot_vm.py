@@ -1914,6 +1914,62 @@ for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR"; do [ -e "$f" ] && echo "HAVE2 ${f#$T/
     assert not any(ln.startswith("HAVE2") or ln.startswith("CALL2 userdel") for ln in lines), lines
 
 
+def test_remove_never_reports_removed_while_a_guest_process_is_left():
+    # The disk goes, but a QEMU of the guest still runs: Desktop's gate must
+    # stay shut, or the earners start on the host while their VM copies run.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace("write_install_json", "L_USER_CREATED=false L_IP_FORWARD_WAS=1; write_install_json")
+        + "pgrep() { echo 4242; }\n"
+    )
+    lines = r["lines"]
+    assert "RC=1" in lines
+    assert "PHASE=removing" in lines
+    assert "a running guest" in r["json"]["left"]
+    assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(lines)
+
+
+@pytest.mark.parametrize("fw", [True, False])
+def test_remove_reports_only_what_was_there_to_take_out(fw):
+    # No firewalld entry and no host chain: neither is reported as removed.
+    # The control (fw): both were there, and both are reported.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace(
+            "write_install_json",
+            ('touch "$T/fw"; ' if fw else "")
+            + "L_USER_CREATED=false L_FIREWALLD_BEFORE=false L_IP_FORWARD_WAS=1; write_install_json",
+        )
+        + ("" if fw else 'iptables() { case " $* " in *" -S "* | *" -D "* | *" -X "*) return 1 ;; esac; return 0; }\n')
+    )
+    removed = r["json"]["removed"]
+    assert ("firewalld trusted interface cpvm-host" in removed) is fw
+    assert ("host firewall rules" in removed) is fw
+
+
+def test_an_earlier_removes_result_is_gone_before_this_run_can_stop():
+    # The second Undo dies on the guard's lock: Desktop must not read the
+    # first run's remove.json as this run's.
+    body = r"""
+T=$(mktemp -d); printf "%s" "$REMOVE_STUBS" >"$T/stubs.sh"; source "$T/stubs.sh"
+mkdir -p "$STATUS_DIR" "$DESKTOP_DIR"; echo '{"removed": [], "kept": [], "left": ["unit x"]}' >"$STATUS_DIR/remove.json"
+flock() { return 1; }
+rc=0; (cmd_remove --yes --json) >/dev/null 2>&1 || rc=$?
+echo "RC=$rc"; [ -e "$STATUS_DIR/remove.json" ] && echo STALE-RESULT || echo NO-RESULT
+"""
+    assert _ok(_desktop(body, env={"REMOVE_STUBS": _REMOVE_STUBS})).split() == ["RC=1", "NO-RESULT"]
+
+
+def test_a_server_remove_refuses_json_it_would_never_print():
+    body = r"""
+T=$(mktemp -d); printf "%s" "$REMOVE_STUBS" >"$T/stubs.sh"; source "$T/stubs.sh"
+mkdir -p "$T/units" "$T/conf" "$T/state/cashpilot-vm"; STATE=$T/state/cashpilot-vm
+touch "$BIN" "$T/user"
+DESKTOP=0; CPVM_HOME=$STATE WORKER_NAME=w write_conf >"$CONF"
+rc=0; (cmd_remove --yes --json) >"$T/out" 2>"$T/err" || rc=$?
+echo "RC=$rc"; [ -e "$CONF" ] && echo STILL-INSTALLED; grep -c 'Desktop mode' "$T/err"
+"""
+    assert _ok(_desktop(body, env={"REMOVE_STUBS": _REMOVE_STUBS})).split() == ["RC=1", "STILL-INSTALLED", "1"]
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="the stand-in for $BIN needs bash 4 at /usr/bin/env bash")
 def test_a_half_finished_install_is_removed_through_the_wrapper():
     # It stopped after install.json and before the config: the wrapper still

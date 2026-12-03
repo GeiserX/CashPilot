@@ -3222,9 +3222,12 @@ cmd_remove() {
     esac
   done
   need_root
+  # A result Desktop finds from now on is this run's: an earlier run's goes
+  # before anything here can stop.
+  rm -f "$STATUS_DIR/remove.json"
   # With --json, stdout carries the result alone; every message goes to stderr.
   if [ "$json" = 1 ]; then exec 3>&1 1>&2; fi
-  local installed=0 have_ij=0
+  local installed=0 have_ij=0 had_rules=0 had_fw=0 entry table chain hook
   REMOVED=() LEFT=""
   # A remove that stopped half way left its config as a marker, so this run
   # still finds the disk where install put it.
@@ -3243,6 +3246,9 @@ cmd_remove() {
     DESKTOP=1
     if ij_load "$DESKTOP_DIR/install.json"; then have_ij=1; fi
     derive_net
+  fi
+  if [ "$json" = 1 ] && [ "$installed" = 1 ] && ! is_desktop; then
+    die "remove --json is for Desktop mode; a server's remove reports in its messages. Nothing was changed."
   fi
   # The guard lock keeps a guard pass or a red test that is already running
   # from putting the host rules back while they go. Such a pass finds the
@@ -3300,13 +3306,19 @@ cmd_remove() {
   pkill -f 'process=cashpilot-vm' 2>/dev/null || true
   [ -n "${NET_BASE:-}" ] || { NET_BASE=10.213.0; derive_net; }
   HOST_PORT=${HOST_PORT:-0}
+  # The report names only what was there to take out.
+  for entry in "${HOST_CHAINS[@]}"; do
+    read -r table chain hook <<<"$entry"
+    if iptables -w -t "$table" -S "$chain" >/dev/null 2>&1; then had_rules=1; fi
+  done
+  if firewalld_has_veth; then had_fw=1; fi
   if is_desktop && [ "$(json_bool "$L_FIREWALLD_BEFORE")" = true ]; then
     host_rules_remove keep-firewalld
-    REMOVED+=("host firewall rules")
+    [ "$had_rules" = 0 ] || REMOVED+=("host firewall rules")
   else
     host_rules_remove
-    REMOVED+=("host firewall rules")
-    is_desktop && REMOVED+=("firewalld trusted interface $VETH_HOST")
+    [ "$had_rules" = 0 ] || REMOVED+=("host firewall rules")
+    if is_desktop && [ "$had_fw" = 1 ]; then REMOVED+=("firewalld trusted interface $VETH_HOST"); fi
   fi
   if ns_exists; then ip netns del "$NS"; REMOVED+=("network namespace $NS"); fi
   ip netns del "$NS_CHECK" 2>/dev/null || true
