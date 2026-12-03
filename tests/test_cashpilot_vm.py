@@ -3396,6 +3396,27 @@ guard_pass; echo "pass 1" >>"$CALLS"; guard_pass; echo "pass 2" >>"$CALLS"; cat 
     ]
 
 
+@needs_flock
+def test_a_server_stop_holds_its_cut_through_the_wait_for_the_guest():
+    # Server mode has no Stop marker: a guard pass during the wait for the
+    # guest's shutdown (up to 70 s) would find the tap down and the fence
+    # matching, and raise it. The cut is made and its lock held before the
+    # wait, so such a raise waits for the lock and fails.
+    body = r"""
+log() { :; }; need_root() { :; }; load_conf() { :; }; is_unraid() { return 1; }; guest_in_ns() { :; }
+nsx() {
+  case "$*" in
+    "ip link set cpvm-tap down") touch "$T/down" ;;
+    "ip -o link show cpvm-tap") if [ -e "$T/down" ]; then echo "5: cpvm-tap: <BROADCAST>"; else echo "5: cpvm-tap: <BROADCAST,UP>"; fi ;;
+  esac
+  return 0
+}
+guest_stop() { echo "guest_stop locked=$LINK_LOCKED tap=$(tap_state)"; }
+DESKTOP=0; main stop; echo "after locked=$LINK_LOCKED"
+"""
+    assert _ok(_desktop(body)).splitlines() == ["guest_stop locked=1 tap=down", "after locked=0"]
+
+
 @pytest.mark.parametrize("how", ["server-stop", "desktop-stop"])
 def test_a_guest_the_user_stopped_is_not_started_by_the_guard(how):
     # `cashpilot-vm stop` (its link_cut may have halted the guest too) and
@@ -4919,10 +4940,12 @@ echo go >&5; wait "$P"; cat "$T/p"
 
 @needs_flock
 @pytest.mark.parametrize("mode", ["desktop", "server"])
-def test_stop_lowers_the_link_before_it_waits_for_the_guest_and_waits_without_the_lock(mode):
+def test_stop_lowers_the_link_before_it_waits_for_the_guest(mode):
     # Stopping the guest waits for its shutdown, which can wait on guest ssh
-    # for a minute and more. The link goes down before that wait, and the
-    # wait runs without the fence lock, which the unit's stop handlers take.
+    # for a minute and more. The link goes down before that wait. Desktop's
+    # wait runs without the fence lock, which the unit's stop handlers take;
+    # its Stop marker keeps the guard from raising the link. Server mode has
+    # no marker and calls no unit, so it holds the cut's lock through it.
     body = r"""
 echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"
 cat >>"$T/stubs.sh" <<'STUB'
@@ -4940,8 +4963,10 @@ child 'guest_in_ns() { :; }; main stop' >/dev/null 2>&1 || echo FAILED
 cat "$T/log"; [ -e "$T/down" ] && echo DOWN || echo UP
 """
     out = _two_process(body, mode == "desktop").splitlines()
-    first = "systemctl disable -q --now cashpilot-vm.service" if mode == "desktop" else "guest_stop"
-    assert out == [f"{first} tap=down lock=free", "DOWN"], out
+    if mode == "desktop":
+        assert out == ["systemctl disable -q --now cashpilot-vm.service tap=down lock=free", "DOWN"], out
+    else:
+        assert out == ["guest_stop tap=down lock=held", "DOWN"], out
 
 
 @needs_flock
