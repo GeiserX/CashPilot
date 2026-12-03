@@ -8263,6 +8263,10 @@
     "text": "Biểu giá của bạn, như ghi trên hóa đơn. Các số liệu bên dưới được quy đổi sang USD.",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "Không thể tải chi phí vận hành. Các số liệu sẽ trở lại ở lần làm mới tiếp theo.",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "Giá điện mỗi kWh",
     "source": "d329e6fcb482"

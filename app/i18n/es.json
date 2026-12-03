@@ -8263,6 +8263,10 @@
     "text": "Tu tarifa, tal como aparece en tu factura. Las cifras de abajo se convierten a USD.",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "No se pudieron cargar los costes de funcionamiento. Las cifras volverán en la próxima actualización.",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "Precio de la electricidad por kWh",
     "source": "d329e6fcb482"

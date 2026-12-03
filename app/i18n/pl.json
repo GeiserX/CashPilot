@@ -8263,6 +8263,10 @@
     "text": "Twoja taryfa, tak jak widnieje na rachunku. Poniższe kwoty są przeliczane na USD.",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "Nie udało się wczytać kosztów działania. Liczby wrócą przy następnym odświeżeniu.",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "Cena prądu za kWh",
     "source": "d329e6fcb482"

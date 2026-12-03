@@ -8263,6 +8263,10 @@
     "text": "請求書に記載されている料金単価です。以下の数値は USD に換算されます。",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "稼働コストを読み込めませんでした。次回の更新で数値が戻ります。",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "kWh あたりの電気料金",
     "source": "d329e6fcb482"

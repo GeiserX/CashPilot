@@ -8263,6 +8263,10 @@
     "text": "Je tarief, zoals het op je rekening staat. De bedragen hieronder zijn omgerekend naar USD.",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "De bedrijfskosten konden niet worden geladen. De cijfers komen terug bij de volgende verversing.",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "Stroomprijs per kWh",
     "source": "d329e6fcb482"

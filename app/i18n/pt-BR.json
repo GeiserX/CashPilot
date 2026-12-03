@@ -8263,6 +8263,10 @@
     "text": "Sua tarifa, como aparece na sua conta de luz. Os valores abaixo são convertidos para USD.",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "Não foi possível carregar os custos de operação. Os números voltarão na próxima atualização.",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "Preço da eletricidade por kWh",
     "source": "d329e6fcb482"

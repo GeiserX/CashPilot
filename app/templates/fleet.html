@@ -448,7 +448,12 @@ CASHPILOT_WORKER_NAME=server-name</code>
       ]);
     } catch (err) {
       console.warn('Could not load running costs:', err);
-      if (request === fleetEconomicsRequest && !editing()) card.style.display = 'none';
+      // Drop only the stale figures: the tariff controls, and any draft in
+      // them, stay where the user left them.
+      if (request === fleetEconomicsRequest && !editing()) {
+        body.innerHTML = `<p class="muted">${t('fleet.costs.load_failed')}</p>`;
+        if (quality) quality.textContent = '';
+      }
       return;
     }
     if (request !== fleetEconomicsRequest || editing()) return;
