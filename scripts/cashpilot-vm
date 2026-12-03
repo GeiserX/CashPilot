@@ -3990,9 +3990,11 @@ cmd_remove() {
   mkdir -p "$RUN_DIR"
   exec 9>"$RUN_DIR.lock"
   flock -w 60 9 || die "a guard pass or red test still holds its lock after 60 s; nothing was changed, so run remove again"
-  if is_desktop && [ "$installed" = 0 ] && [ "$have_ij" = 0 ]; then
+  if is_desktop && [ "$installed" = 0 ] && [ "$have_ij" = 0 ] && [ ! -e "$DESKTOP_DIR/install.json" ]; then
     # An install that stopped before its first install.json wrote nothing but
-    # these three.
+    # these three. One that is there but cannot be read may come from an
+    # install that went much further: the whole remove below runs, and the
+    # three stay unless nothing else is left.
     rm -f "$WRAPPER" "$BIN"
     rm -rf "$DESKTOP_DIR" "$RUN_DIR" "$RUN_DIR.lock"
     REMOVED+=("file $WRAPPER" "file $BIN" "folder $DESKTOP_DIR")
