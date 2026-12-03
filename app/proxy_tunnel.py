@@ -5564,7 +5564,12 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         if aside is None or clone is None or not _ever_started(clone) or _trip_seen(client, destination) is not True:
             raise source_error
         destination_tripped = True
-    if aside is not None and (destination_tripped or (recovery_source_id and tripped(client, source))):
+    # A hold the move record owes ("tripped": a live move or an earlier pass
+    # found a trip and could not write it, _undo_after_a_trip) comes before
+    # any read of the source that can fail.
+    if aside is not None and (
+        destination_tripped or phase == "tripped" or (recovery_source_id and tripped(client, source))
+    ):
         # One Docker will not stop is removed below once held (a committed one is kept).
         try:
             _hold_move_for_trip(name, aside, clone, strict_stop=phase == "committed")
@@ -5575,9 +5580,6 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 with contextlib.suppress(ProxyTunnelError):
                     _record_pair(MOVE_MARKER, *ids, phase="tripped")
             raise
-    elif phase == "tripped" and aside is not None:
-        # A live move found a trip and could not write the hold (_undo_after_a_trip).
-        _hold_move_for_trip(name, aside, clone, strict_stop=False)
     wants_start = name not in held()
     if phase == "committed" and aside.status not in ("exited", "dead", "removing"):
         # The original was stopped before commit. If it came back, stop that
