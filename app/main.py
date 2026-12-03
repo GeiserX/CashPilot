@@ -8732,7 +8732,7 @@ async def _proxy_worker_command(
             logger.warning("Could not count proxied copies before removing %s: %s", slug, type(exc).__name__)
         else:
             # The worker also stops each proxied copy and its tunnel in sequence.
-            timeout += 2 * constants.SIDECAR_STOP_SECONDS * copies
+            timeout += (_catalog_stop_timeout(slug) + constants.SIDECAR_STOP_SECONDS) * copies
         return await _proxy_to_worker(
             worker_id, "DELETE", f"/api/containers/{slug}", params=params, timeout=timeout, headers=headers
         )

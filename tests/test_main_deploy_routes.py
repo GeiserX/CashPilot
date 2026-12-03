@@ -1977,10 +1977,14 @@ class TestWorkerCommand:
             health_evt.assert_awaited_once()
 
     def test_command_remove(self, client):
+        from app import main
+
         worker, mock_client = self._setup()
+        copies = [{"worker_id": 1, "slug": "honeygain"}] * 2 + [{"worker_id": 2, "slug": "honeygain"}]
         with (
             _auth_writer(),
             patch("app.main.database.get_worker", new_callable=AsyncMock, return_value=worker),
+            patch("app.main.database.list_proxied_copies", new_callable=AsyncMock, return_value=copies),
             patch("app.main.database.remove_deployment", new_callable=AsyncMock) as rm_dep,
             patch("app.main.database.delete_proxied_copies_of", new_callable=AsyncMock) as rm_copies,
             patch("app.main.database.record_health_event", new_callable=AsyncMock) as health_evt,
@@ -1995,7 +1999,8 @@ class TestWorkerCommand:
                 },
             )
             assert resp.status_code == 200
-            assert transport.call_args.kwargs["timeout"] > 30
+            stop = main._catalog_stop_timeout("honeygain")
+            assert transport.call_args.kwargs["timeout"] == 30 + stop + 2 * (stop + main.constants.SIDECAR_STOP_SECONDS)
             # A remove via the command route must clean up the deployments row,
             # and, as in _svc_remove, the records of the proxied copies the worker removed.
             rm_dep.assert_awaited_once()
