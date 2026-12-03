@@ -1932,8 +1932,10 @@ CASHPILOT_WORKER_NAME=server-name</code>
       }
       if (!w) { status(t('fleet.enroll.status.waiting')); timer = setTimeout(poll, 5000); return; }
       if (w.enrollment === 'incomplete') {
-        // Past the confirm window: it stays this way until the owner acts.
+        // Past the confirm window. A server that was off can still confirm the
+        // key it saved, so keep checking, less often.
         status(t('fleet.enroll.status.incomplete', { name: w.name }), 'warn');
+        timer = setTimeout(poll, 60000);
         return;
       }
       if (w.enrollment !== 'confirmed') {

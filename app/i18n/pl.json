@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} dołączył, ale nigdy nie użył własnego klucza, a jego 24 godziny na to minęły. Sprawdź, czy jego /data jest zapisywalny i trwały, a potem usuń go na stronie floty i utwórz nowe polecenie. Wpisz nowy token do CASHPILOT_ENROLL_TOKEN w .env serwera i uruchom tam docker compose up -d.",
-    "source": "2f367b0413d2"
+    "text": "{name} nie użył własnego klucza przez 24 godziny od dołączenia. Jeśli był wyłączony, dokończy to po ponownym uruchomieniu. Jeśli działa, sprawdź, czy jego /data jest zapisywalny i trwały, a potem usuń go na stronie floty i utwórz nowe polecenie. Wpisz nowy token do CASHPILOT_ENROLL_TOKEN w .env serwera i uruchom tam docker compose up -d.",
+    "source": "7bc417a07a8e"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} dołączył i ma własny klucz. Czekam na jego pierwszy heartbeat z tym kluczem…",

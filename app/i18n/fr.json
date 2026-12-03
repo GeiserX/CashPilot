@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} a rejoint la flotte mais n'a jamais utilisé sa propre clé, et ses 24 heures pour le faire sont écoulées. Vérifiez que son /data est accessible en écriture et persistant, puis retirez-le sur la page de la flotte et créez une nouvelle commande. Mettez le nouveau jeton dans CASHPILOT_ENROLL_TOKEN du .env du serveur et lancez docker compose up -d sur place.",
-    "source": "2f367b0413d2"
+    "text": "{name} n'a pas utilisé sa propre clé dans les 24 heures qui ont suivi son arrivée. S'il était éteint, il termine à son retour. S'il tourne, vérifiez que son /data est accessible en écriture et persistant, puis retirez-le sur la page de la flotte et créez une nouvelle commande. Mettez le nouveau jeton dans CASHPILOT_ENROLL_TOKEN du .env du serveur et lancez docker compose up -d sur place.",
+    "source": "7bc417a07a8e"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} a rejoint la flotte et a sa propre clé. En attente de son premier battement de cœur avec cette clé…",
