@@ -46,9 +46,12 @@ def env_key() -> str:
 
     A value of spaces is a mistake in a compose file, never a key: treating it
     as set made the UI and the worker agree on a key of whitespace and skipped
-    the shared key file. Every reader of the variable goes through here.
+    the shared key file. Any other value is returned exactly as configured, so
+    a UI and a worker on different releases still agree on it. Every reader of
+    the variable goes through here.
     """
-    return os.getenv("CASHPILOT_API_KEY", "").strip()
+    raw = os.getenv("CASHPILOT_API_KEY", "")
+    return raw if raw.strip() else ""
 
 
 def resolve_fleet_key() -> str:
