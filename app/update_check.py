@@ -204,13 +204,17 @@ def android_latest() -> str | None:
     return _android_tag
 
 
-def state() -> dict[str, Any]:
+def state(running: str | None = None) -> dict[str, Any]:
     """What the UI needs to decide whether to say anything.
+
+    ``running`` is the version to judge, the dashboard's own by default. The
+    update card passes the version the worker reported, because that is the
+    image an update would replace.
 
     ``known`` is the honest three-valued part: False means we do not know, which
     is NOT the same as "up to date" and must not be rendered as reassurance.
     """
-    running = version.current()
+    running = version.current() if running is None else running
     running_series = version.series(running)
     latest_series = version.series(_latest_tag)
 

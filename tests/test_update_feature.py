@@ -1299,7 +1299,11 @@ class TestUiUpdateRoutes:
             patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
             patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value=dict(worker_facts)),
             patch("app.main.update_check.state", return_value={"known": True, "latest": "v1.35.2", "behind": False}),
-            patch("app.main.version.current", return_value="1.35.0"),
+            patch(
+                "app.main.database.get_worker",
+                new_callable=AsyncMock,
+                return_value={"id": 1, "client_id": "1", "system_info": {"version": "1.35.0"}},
+            ),
         ):
             resp = _ui_client().get("/api/update-info")
         assert resp.status_code == 200
@@ -1318,7 +1322,11 @@ class TestUiUpdateRoutes:
             patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
             patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value={"compose_managed": True}),
             patch("app.main.update_check.state", return_value={"known": True, "latest": "v1.36.0", "behind": True}),
-            patch("app.main.version.current", return_value="1.35.1"),
+            patch(
+                "app.main.database.get_worker",
+                new_callable=AsyncMock,
+                return_value={"id": 1, "client_id": "1", "system_info": {"version": "1.35.1"}},
+            ),
         ):
             resp = _ui_client().get("/api/update-info")
         body = resp.json()
@@ -1331,10 +1339,71 @@ class TestUiUpdateRoutes:
             patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
             patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value={"compose_managed": True}),
             patch("app.main.update_check.state", return_value={"known": False, "latest": None, "behind": False}),
-            patch("app.main.version.current", return_value="1.35.1"),
+            patch(
+                "app.main.database.get_worker",
+                new_callable=AsyncMock,
+                return_value={"id": 1, "client_id": "1", "system_info": {"version": "1.35.1"}},
+            ),
         ):
             resp = _ui_client().get("/api/update-info")
         body = resp.json()
+        assert body["patch_available"] is False
+        assert body["known"] is False
+
+    def test_running_version_is_the_workers_not_the_dashboards(self):
+        # The dashboard runs 1.35.5 and the worker still runs 1.35.1. The card
+        # describes the worker, so it must say 1.35.1 and offer the patch.
+        with (
+            _auth_owner(),
+            patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
+            patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value={"compose_managed": True}),
+            patch("app.main.version.current", return_value="1.35.5"),
+            patch("app.update_check.version.current", return_value="1.35.5"),
+            patch("app.update_check._latest_tag", "v1.35.5"),
+            patch(
+                "app.main.database.get_worker",
+                new_callable=AsyncMock,
+                return_value={"id": 1, "client_id": "1", "system_info": {"version": "1.35.1"}},
+            ),
+        ):
+            body = _ui_client().get("/api/update-info").json()
+        assert body["current"] == "1.35.1"
+        assert body["current_display"] == "v1.35.1"
+        assert body["patch_available"] is True
+        assert body["known"] is True
+
+    def test_a_worker_on_an_older_series_is_behind_even_when_the_dashboard_is_not(self):
+        with (
+            _auth_owner(),
+            patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
+            patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value={"compose_managed": True}),
+            patch("app.main.version.current", return_value="1.36.0"),
+            patch("app.update_check.version.current", return_value="1.36.0"),
+            patch("app.update_check._latest_tag", "v1.36.0"),
+            patch(
+                "app.main.database.get_worker",
+                new_callable=AsyncMock,
+                return_value={"id": 1, "client_id": "1", "system_info": {"version": "1.35.4"}},
+            ),
+        ):
+            body = _ui_client().get("/api/update-info").json()
+        assert body["current"] == "1.35.4"
+        assert body["behind"] is True
+        assert body["patch_available"] is False
+
+    def test_a_worker_that_reported_no_version_reads_dev(self):
+        with (
+            _auth_owner(),
+            patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
+            patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value={"compose_managed": True}),
+            patch("app.main.version.current", return_value="1.35.5"),
+            patch("app.update_check.version.current", return_value="1.35.5"),
+            patch("app.update_check._latest_tag", "v1.35.5"),
+        ):
+            body = _ui_client().get("/api/update-info").json()
+        # Never borrow the dashboard's number for a worker that did not say.
+        assert body["current"] == "dev"
+        assert body["current_display"] == "dev"
         assert body["patch_available"] is False
         assert body["known"] is False
 
