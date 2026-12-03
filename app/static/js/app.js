@@ -4429,8 +4429,10 @@ const CP = (() => {
         // Without the copy count, preflight treats an existing copy as a replacement.
         const n = _instancesFor(slug, id);
         const copies = n === undefined ? '' : `&instances=${encodeURIComponent(n)}`;
+        // Advice is optional, so an unresponsive request must have a deadline.
         return api(
-          `/api/services/${slug}/preflight?worker_id=${encodeURIComponent(id)}&planned=${encodeURIComponent(planned)}${copies}`
+          `/api/services/${slug}/preflight?worker_id=${encodeURIComponent(id)}&planned=${encodeURIComponent(planned)}${copies}`,
+          {signal: AbortSignal.timeout(5000)},
         );
       })
     );
