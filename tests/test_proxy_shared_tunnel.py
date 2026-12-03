@@ -420,6 +420,7 @@ def docker(tmp_path):
     real_wait = proxy_tunnel._wait_ready
     # No trip record a test before left unwritten (a patch would pass Python's limit of nested blocks below).
     proxy_tunnel._trips_unrecorded.clear()
+    proxy_tunnel._pending_gate_stops.clear()
     getattr(proxy_tunnel, "_unread_trip_passes", {}).clear()
     with (
         # A tunnel with no exit is given up on in a fraction of a second here.
@@ -9802,6 +9803,35 @@ class TestInterruptedCopyMoveRecovery:
         assert clone.status == original.status == "exited"
         assert original.id in docker.by_id and clone.id in docker.by_id
 
+    def test_recorded_trip_is_held_when_destination_inspection_fails(self, docker, interrupted_move):
+        name, original, clone, _, destination = interrupted_move
+        original.status = "running"
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="tripped")
+        get = proxy_tunnel._get
+
+        def unreadable(client, container):
+            if container == destination.id:
+                raise APIError("destination inspect failed")
+            return get(client, container)
+
+        with patch.object(proxy_tunnel, "_get", unreadable):
+            assert proxy_tunnel.recover_moves(0) == []
+
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert original.status == clone.status == "exited"
+        assert proxy_tunnel._move_record(name)[-1] == "tripped"
+
+    def test_recovers_an_unstarted_clone_with_a_missing_destination(self, docker, interrupted_move):
+        name, original, clone, _, destination = interrupted_move
+        clone.status = "created"
+        clone.attrs["State"]["StartedAt"] = "0001-01-01T00:00:00Z"
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+        destination.remove(force=True)
+
+        assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+        assert docker.named(name) is original and clone.id not in docker.by_id
+        assert name not in proxy_tunnel.held() | proxy_tunnel.tripped_copies()
+
     def test_recovery_keeps_a_source_trip_during_the_final_record_write(self, docker, interrupted_move):
         name, original, clone, source, _ = interrupted_move
         record = proxy_tunnel._record_pair
@@ -10656,6 +10686,24 @@ class TestInterruptedCopyMoveRecovery:
         assert docker.named(name) is clone and clone.status == "exited"
         assert original.id not in docker.by_id and gate.status == "exited"
         assert (name in proxy_tunnel.tripped_copies()) == (trip != "clean")
+
+    @pytest.mark.parametrize("exit_code", [0, 137], ids=["clean", "killed"])
+    def test_held_committed_move_checks_inner_exit_after_stop(self, docker, interrupted_move, exit_code):
+        name, original, clone, _, destination = interrupted_move
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="committed")
+        proxy_tunnel._set_held(name, True, strict=True)
+        destination.labels.pop(proxy_tunnel.LABEL_GATE)
+        stop = destination.stop
+
+        def stop_inner(timeout=None):
+            stop(timeout=timeout)
+            destination.attrs["State"]["ExitCode"] = exit_code
+
+        with patch.object(destination, "stop", stop_inner):
+            assert proxy_tunnel.recover_moves(0) == [f"removed {name}{proxy_tunnel.MOVING_SUFFIX}"]
+
+        assert docker.named(name) is clone and original.id not in docker.by_id
+        assert (name in proxy_tunnel.tripped_copies()) is bool(exit_code)
 
     def test_tripped_record_retries_saving_the_restored_original(self, docker):
         name, original, clone = self._gate_trip_with_a_refused_hold(docker)
@@ -14319,6 +14367,80 @@ class TestHeldCopyFollowups:
             proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL)
         assert started_gates == ["running"]  # its gate was up when the inner failed
         assert _gate(docker, staged).status != "running"
+
+    @pytest.mark.parametrize("replacement", [False, True], ids=["retry", "new-gate"])
+    def test_a_refused_watchdog_gate_stop_is_retried_without_removing_the_gate(self, docker, replacement):
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        gate = _gate(docker, tunnel)
+        name = "cashpilot-bitping-p3"
+        with (
+            patch.object(gate, "stop", side_effect=APIError("gate stop refused")),
+            proxy_tunnel._deploy_lock(3),
+        ):
+            proxy_tunnel._hold_copies_and_stop_gate(docker, tunnel, name)
+            tunnel.stop()
+        assert gate.status == "running" and name in proxy_tunnel.tripped_copies()
+
+        if replacement:
+            gate.remove(force=True)
+            proxy_tunnel._gate_up(docker, tunnel)
+            gate = _gate(docker, tunnel)
+        else:
+            gate.stop = lambda **_: _tripped(gate)
+
+        _heartbeat()
+
+        assert _gate(docker, tunnel) is gate
+        assert gate.status == ("running" if replacement else "exited")
+        assert proxy_tunnel._exited_tripped(gate) is not replacement
+        assert tunnel.id not in proxy_tunnel._pending_gate_stops
+
+    @pytest.mark.parametrize("when", ["inner-stop", "already-tripped", "member-stop", "after-move", "after-clean-stop"])
+    def test_staged_move_keeps_old_gate_observation(self, docker, when):
+        _deploy_isolated()
+        current = docker.named(OWN_TUNNEL)
+        gate = _gate(docker, current)
+        staged = TestReplacementReadiness._staged_tunnel(docker, current, OWN_TUNNEL, dns=[proxy_tunnel.INNER_DNS])
+        staged.labels[proxy_tunnel.LABEL_GATE] = "b" * 12
+        stop = current.stop
+        clone_into = proxy_tunnel._clone_into
+        original = docker.named("cashpilot-bitping-p3")
+        stop_original = original.stop
+        if when == "already-tripped":
+            _tripped(gate)
+
+        def stop_inner(timeout=None):
+            stop(timeout=timeout)
+            if when in ("inner-stop", "already-tripped"):
+                gate.remove(force=True)
+            elif when == "after-clean-stop":
+                gate.stop()
+
+        def stop_member(timeout=None):
+            stop_original(timeout=timeout)
+            if when == "member-stop" and gate.id in docker.by_id:
+                gate.remove(force=True)
+
+        def move_then_lose_gate(*args, **kwargs):
+            clone = clone_into(*args, **kwargs)
+            if gate.id in docker.by_id:
+                gate.remove(force=True)
+            return clone
+
+        with (
+            patch.object(current, "stop", stop_inner),
+            patch.object(original, "stop", stop_member),
+            patch.object(proxy_tunnel, "_clone_into", move_then_lose_gate),
+            proxy_tunnel._deploy_lock(3),
+        ):
+            proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL)
+
+        copy = docker.named("cashpilot-bitping-p3")
+        assert (copy.name in proxy_tunnel.tripped_copies()) is (when != "after-clean-stop")
+        assert (copy.status == "running") is (when == "after-clean-stop")
+        if when in ("inner-stop", "already-tripped", "member-stop"):
+            assert copy is original
 
     @staticmethod
     def _committed_aside_left(docker):
