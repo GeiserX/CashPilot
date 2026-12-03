@@ -1474,6 +1474,94 @@ async def test_a_failed_serve_loop_cancels_a_request_that_outlives_the_drain(tmp
     assert seen == ["cancelled"], "stop() returned while a fleet request was still in the app"
 
 
+async def _start_with_a_request_in_the_app(tmp_path, monkeypatch, app):
+    """A fleet listener whose main loop fails when the returned gate is set, with one request inside ``app``."""
+    import uvicorn
+
+    gate = asyncio.Event()
+
+    async def main_loop(self):
+        await gate.wait()
+        raise RuntimeError("main loop died")
+
+    monkeypatch.setattr(uvicorn.Server, "main_loop", main_loop)
+    fl = fleet_tls.FleetListener(app, host="127.0.0.1", port=0, folder=tmp_path)
+    await fl.start()
+    conn = http.client.HTTPSConnection(
+        "127.0.0.1", fl.bound_port, context=fleet_tls.pinning_client_context(), timeout=5
+    )
+
+    def post():
+        conn.request("POST", "/api/workers/heartbeat", body=b"{}", headers={"Content-Type": "application/json"})
+        return conn.getresponse().read()
+
+    client = asyncio.ensure_future(asyncio.to_thread(post))
+    return fl, gate, conn, client
+
+
+@pytest.mark.asyncio
+async def test_a_request_slow_to_clean_up_after_its_cancel_is_named_in_a_warning(tmp_path, monkeypatch, caplog):
+    """The wait after the cancel is bounded too, and stop() says it left a request still running."""
+    monkeypatch.setattr(fleet_tls, "FAILED_DRAIN_TIMEOUT", 0.2)
+    monkeypatch.setattr(fleet_tls, "FAILED_CANCEL_TIMEOUT", 0.2, raising=False)
+    entered = asyncio.Event()
+    cleanup = asyncio.Event()
+    seen: list[str] = []
+
+    async def app(scope, receive, send):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            seen.append("cancelled")
+            await cleanup.wait()  # a rollback that takes longer than the grace
+            seen.append("cleaned up")
+            raise
+
+    fl, gate, conn, client = await _start_with_a_request_in_the_app(tmp_path, monkeypatch, app)
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        caplog.set_level(logging.WARNING, logger=fleet_tls.logger.name)
+        gate.set()
+        await asyncio.wait_for(asyncio.gather(fl.task, return_exceptions=True), 5)
+        await asyncio.wait_for(fl.stop(), 5)
+        assert seen == ["cancelled"]
+        assert "1 fleet request(s) still running 0.2 s after being cancelled" in caplog.text, caplog.text
+    finally:
+        cleanup.set()
+        conn.close()
+        await asyncio.gather(client, return_exceptions=True)
+        await fl.stop()
+
+
+@pytest.mark.asyncio
+async def test_stop_running_out_of_time_still_lets_the_drain_cancel_the_request(tmp_path, monkeypatch):
+    """The loop fails while stop() waits; stop()'s own timeout comes in the middle of the drain."""
+    monkeypatch.setattr(fleet_tls, "FAILED_DRAIN_TIMEOUT", 0.6)
+    monkeypatch.setattr(fleet_tls, "STOP_TIMEOUT", 0.3, raising=False)
+    entered = asyncio.Event()
+    seen: list[str] = []
+
+    async def app(scope, receive, send):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            seen.append("cancelled")
+            raise
+
+    fl, gate, conn, client = await _start_with_a_request_in_the_app(tmp_path, monkeypatch, app)
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        asyncio.get_running_loop().call_later(0.1, gate.set)  # fails while stop() waits
+        await asyncio.wait_for(fl.stop(), 5)
+        assert seen == ["cancelled"], "stop() returned while a fleet request was still in the app"
+    finally:
+        conn.close()
+        await asyncio.gather(client, return_exceptions=True)
+        await fl.stop()
+
+
 def _loop_factories() -> list:
     """Every event loop the fleet server may run on: asyncio, and uvloop, which uvicorn picks when installed."""
     factories = [pytest.param(asyncio.new_event_loop, id="asyncio")]
