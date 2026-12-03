@@ -581,7 +581,7 @@ ANSWERED=$1; N=0
 need_root() { :; }; load_conf() { :; }; guest_pid() { echo 1; }; tap_up() { :; }
 nsx() { :; }; iptables() { :; }; flock() { :; }; guard_pass() { GUARD_LOCKED=1; }; save_selftest() { :; }
 ns_fingerprint() { echo golden; }; echo golden >"$STATE/fence.golden"
-RUN_DIR=$(mktemp -d)
+RUN_DIR=$(mktemp -d); echo 1 >"$RUN_DIR/cut.count"
 selftest_once() {
   N=$((N + 1))
   if [ "$N" = 1 ] && [ "$ANSWERED" = yes ]; then
@@ -630,7 +630,7 @@ guard_pass() {
     *) GUARD_LOCKED=1 ;;
   esac
 }
-RUN_DIR=$(mktemp -d); echo golden >"$STATE/fence.golden"
+RUN_DIR=$(mktemp -d); echo 1 >"$RUN_DIR/cut.count"; echo golden >"$STATE/fence.golden"
 N=0; tap_up() { N=$((N + 1)); [ "$LEFT" != cut ] || [ "$N" = 1 ]; }
 ns_fingerprint() { if [ "$LEFT" = drift ]; then echo open; else echo golden; fi; }
 iptables() {
@@ -878,7 +878,7 @@ def test_a_plain_verify_holds_the_guard_lock_through_its_probes(json_out):
         """
 JSON=$1; CALLS=$(mktemp)
 need_root() { :; }; load_conf() { :; }; guest_pid() { echo 1; }; tap_up() { :; }; save_selftest() { :; }
-RUN_DIR=$(mktemp -d)
+RUN_DIR=$(mktemp -d); echo 1 >"$RUN_DIR/cut.count"; tap_state() { echo up; }
 flock() { echo "flock $*" >>"$CALLS"; }
 selftest_once() { echo "probes locked=$GUARD_LOCKED" >>"$CALLS"; SELFTEST_LINES=ok; }
 if [ "$JSON" = yes ]; then cmd_verify --json >/dev/null; else cmd_verify >/dev/null; fi
@@ -886,7 +886,9 @@ cat "$CALLS"
 """,
         "yes" if json_out else "no",
     )
-    assert out.splitlines() == ["flock -w 50 9", "probes locked=1"]
+    # The guard lock, the proof lock, and a look at the cut count before
+    # and after the probes, under tries of the fence lock.
+    assert out.splitlines() == ["flock -w 50 9", "flock -w 130 7", "flock -n 8", "probes locked=1", "flock -n 8"]
 
 
 def test_a_selftest_with_no_live_control_is_not_green():
@@ -938,12 +940,17 @@ def test_the_red_run_voids_the_proof_and_the_guards_ok_before_it_opens_the_fence
     body = r"""
 need_root() { :; }; load_conf() { :; }; guest_pid() { echo 1; }; tap_up() { :; }; save_selftest() { :; }
 guard_pass() { GUARD_LOCKED=1; }; echo golden >"$STATE/fence.golden"; ns_fingerprint() { echo golden; }
-echo 3 >"$RUN_DIR/gen"; CALLS=$T/calls
+echo 3 >"$RUN_DIR/gen"; echo 1 >"$RUN_DIR/cut.count"; CALLS=$T/calls
 nsx() { echo "open locked=$LINK_LOCKED" >>"$CALLS"; }
 iptables() { case "$*" in *" -I "*) echo "open locked=$LINK_LOCKED" >>"$CALLS" ;; esac; }
 write_guard_state() { echo "guard $1 locked=$LINK_LOCKED gen=$(gen_read)" >>"$CALLS"; }
 write_status() { echo "status locked=$LINK_LOCKED gen=$(gen_read)" >>"$CALLS"; }
-selftest_once() { SELFTEST_LINES="FAIL lan 192.168.1.1:80 answered the guest (reached)"; SELFTEST_LIVE=1 SELFTEST_ANSWERED=1; }
+# Only the red run's probes, with the fence open, are answered.
+N=0
+selftest_once() {
+  N=$((N + 1)); SELFTEST_LIVE=1 SELFTEST_ANSWERED=1
+  if [ "$N" = 1 ]; then SELFTEST_LINES="FAIL lan 192.168.1.1:80 answered the guest (reached)"; else SELFTEST_LINES="ok lan"; fi
+}
 (cmd_verify --prove-red) >/dev/null 2>&1 || echo FAILED
 sed '/^open/q' "$CALLS"
 """
@@ -961,6 +968,7 @@ def test_the_red_run_never_lets_go_of_the_lock_while_the_fence_is_open():
 CALLS=$(mktemp)
 need_root() { :; }; load_conf() { :; }; guest_pid() { echo 1; }; nsx() { :; }; tap_up() { :; }
 save_selftest() { :; }; iptables() { :; }; RUN_DIR=$(mktemp -d); echo golden >"$STATE/fence.golden"
+echo 1 >"$RUN_DIR/cut.count"
 ns_fingerprint() { echo golden; }
 flock() { echo "flock $*" >>"$CALLS"; }
 guard_pass() { echo "guard_pass locked=$GUARD_LOCKED" >>"$CALLS"; }
@@ -980,7 +988,10 @@ cat "$CALLS"
         "flock -w 30 8",
         "probes locked=1",
         "guard_pass locked=1",
+        # The green run looks at the cut count before and after its probes.
+        "flock -n 8",
         "probes locked=1",
+        "flock -n 8",
         "RC=0",
     ]
 
@@ -3071,7 +3082,8 @@ render_ns_rules() { echo "render tap=$(tap_state)" >>"$CALLS"; cmd_net_changed >
 rc=0; guard_pass || rc=$?; echo "rc=$rc gen=$(gen_read)"; cat "$CALLS"
 """
     )
-    assert _ok(_desktop(body)).splitlines() == ["rc=0 gen=1", "cut", "render tap=down", "connect"]
+    # gen moves twice: at the cut, and at the raise that follows a cut.
+    assert _ok(_desktop(body)).splitlines() == ["rc=0 gen=2", "cut", "render tap=down", "connect"]
 
 
 @needs_flock
@@ -3337,7 +3349,8 @@ rc=0; guard_pass || rc=$?; echo "rc=$rc gen=$(gen_read)"; cat "$CALLS"
     )
     out = _ok(_desktop(body, str(changes))).splitlines()
     if changes == 1:
-        assert out == ["rc=0 gen=1", "render 1", "cut", "render 2", "connect"]
+        # gen moves at the cut and again at the raise after it.
+        assert out == ["rc=0 gen=2", "render 1", "cut", "render 2", "connect"]
     else:
         # It renders again up to 5 times, then fails with the guest cut off.
         assert out[0] == "rc=1 gen=5"
@@ -3949,7 +3962,7 @@ probe_targets | cut -d' ' -f1 | sort -u | tr '\n' ' '
 _RED_RUN = r"""
 MODE=$1; RED=$2; DESKTOP=$MODE; UI_IP=192.168.1.50; UI_PORT=8080; CALLS=$T/calls; : >"$CALLS"
 need_root() { :; }; load_conf() { :; }; guest_pid() { echo 1; }; tap_up() { :; }; flock() { :; }; save_selftest() { :; }
-ns_fingerprint() { echo golden; }; echo golden >"$STATE/fence.golden"
+ns_fingerprint() { echo golden; }; echo golden >"$STATE/fence.golden"; echo 1 >"$RUN_DIR/cut.count"
 nsx() { echo "nsx $*" >>"$CALLS"; }
 iptables() { echo "iptables $*" >>"$CALLS"; }
 guard_pass() { touch "$T/repaired"; GUARD_LOCKED=1; }
@@ -4830,6 +4843,71 @@ guest_held_down && echo HELD || echo NOT-HELD
 """
     out = _two_process(body, True, finder).splitlines()
     assert out == ["DOWN", "HELD"], out
+
+
+@needs_flock
+@pytest.mark.parametrize("tap", ["down", "up"])
+def test_a_raise_after_a_cut_voids_the_last_proof(tap):
+    # A failed egress lookup cut the guest; the lookup works again with the
+    # same IP, so the fence matches and the guard raises the link. Without a
+    # new gen, the green proof made before the cut is current again. The
+    # control: a match with the link still up leaves gen alone.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+TAP_WAS=$1; echo 4 >"$RUN_DIR/gen"; path_inputs() { echo p; }
+[ "$TAP_WAS" = down ] || touch "$T/up"
+guard_pass; cat "$CALLS"; echo "gen=$(gen_read)"
+"""
+    )
+    out = _ok(_desktop(body, tap)).splitlines()
+    assert out == (["connect", "gen=5"] if tap == "down" else ["gen=4"]), out
+
+
+@needs_flock
+@pytest.mark.parametrize("case", ["none", "cut-during-probes"])
+def test_a_plain_verify_saves_no_green_across_a_cut(case):
+    # A cut and raise while verify's probes run leaves a result about
+    # neither link: it is not saved, and verify fails.
+    body = r"""
+CASE=$1; echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { :; }; canary_stop() { :; }; systemctl() { :; }; guest_pid() { echo 1; }; path_inputs() { echo A; }
+save_selftest() { echo SAVED >>"$T/log"; }
+STUB
+source "$T/stubs.sh"
+guest_in_ns() { :; }
+selftest_once() {
+  if [ "$CASE" = cut-during-probes ]; then link_cut; link_connect; link_unlock; fi
+  SELFTEST_LINES="ok x"$'\n'
+}
+rc=0; (cmd_verify --json) >/dev/null 2>&1 || rc=$?; cat "$T/log" 2>/dev/null || true; echo "rc=$rc"
+"""
+    out = _two_process(body, True, case).splitlines()
+    assert out == (["SAVED", "rc=0"] if case == "none" else ["rc=1"]), out
+
+
+@needs_flock
+def test_a_plain_verify_waits_for_a_running_proof_before_it_probes():
+    # The automatic proof writes its result outside the guard lock, so a
+    # plain verify that probes and saves alongside it races its writes.
+    body = r"""
+echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { :; }; canary_stop() { :; }; systemctl() { :; }; guest_pid() { echo 1; }; save_selftest() { :; }
+STUB
+source "$T/stubs.sh"
+child 'exec 7>"$RUN_DIR/proof.lock"; command flock 7; echo held >"$T/main.fifo"
+  read -r -t 30 _ <"$T/a.fifo" || true; echo "proof ended" >>"$T/log"' &
+P=$!
+read -r -t 30 msg <&4; [ "$msg" = held ]
+blocking_flock_signals
+selftest_once() { echo probed >>"$T/log"; SELFTEST_LINES="ok x"$'\n'; }
+(cmd_verify --json) >/dev/null 2>&1 || true
+wait "$P"; cat "$T/log"
+"""
+    out = _two_process(body, True).splitlines()
+    assert out == ["proof ended", "probed"], out
 
 
 @needs_flock
