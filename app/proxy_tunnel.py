@@ -689,9 +689,12 @@ def _set_held(name: str, on: bool, *, strict: bool = False, rewrite: bool = Fals
                 # If this worker dies after clearing the trip marker, the held
                 # record still says who stopped the copy. Its final write
                 # clears that reason and the hold together.
-                if pending not in names and name in _read_names(TRIPPED_MARKER):
+                if name in _read_names(TRIPPED_MARKER):
                     try:
-                        _write_names(HELD_MARKER, names | {pending})
+                        if pending in names:
+                            _flush_unchanged(HELD_MARKER)
+                        else:
+                            _write_names(HELD_MARKER, names | {pending})
                     except _NotFlushed as exc:
                         raise OSError(str(exc)) from exc  # the clear has not started
                     names.add(pending)
