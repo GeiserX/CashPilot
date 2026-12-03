@@ -221,6 +221,8 @@ def _parse_scalar(raw: str, lineno: int) -> str:
             raise ParseError(f"line {lineno}: text after a quoted scalar: {rest.strip()!r}")
         return value
     value = _strip_comment(raw)
+    if value == "-" or value.startswith(("- ", "-\t")):
+        raise ParseError(f"line {lineno}: sequences are not supported in locale files")
     if value[:1] in ("[", "{", "&", "*", "!", "|", ">", "@", "`"):
         raise ParseError(f"line {lineno}: unsupported YAML construct {value[:1]!r}")
     if ": " in value or value.endswith(":"):
@@ -230,12 +232,16 @@ def _parse_scalar(raw: str, lineno: int) -> str:
     return value
 
 
-def _split_key(line: str, lineno: int) -> tuple[str, str]:
+def _split_key(line: str, lineno: int, *, catalog: bool) -> tuple[str, str]:
     """Split 'key: rest' (key plain or quoted); return (key, rest after the colon)."""
     if line.startswith('"') or line.startswith("'"):
         key, rest = (_parse_double if line[0] == '"' else _parse_single)(line, lineno)
+        # The catalog's PyYAML loader rejects tabs at this separator.
+        rest = rest.lstrip(" " if catalog else " \t")
         if not rest.startswith(":"):
             raise ParseError(f"line {lineno}: expected ':' after the quoted key")
+        if rest[1:2] not in ("", " ", "\t"):
+            raise ParseError(f"line {lineno}: expected separation whitespace after ':'")
         return key, rest[1:]
     if line[:1] in ("[", "{", "&", "*", "!", "?", "|", ">", "@", "`", "%"):
         raise ParseError(f"line {lineno}: unsupported YAML construct {line[:1]!r} in a key")
@@ -245,7 +251,7 @@ def _split_key(line: str, lineno: int) -> tuple[str, str]:
     return m.group(1), line[m.end() :]
 
 
-def parse_yaml(text: str) -> dict:
+def parse_yaml(text: str, *, catalog: bool = False) -> dict:
     """Parse the locale-file YAML subset into nested dicts of strings."""
     # Split on \n only: str.splitlines() also breaks at characters that can
     # sit inside a quoted value.
@@ -286,7 +292,7 @@ def parse_yaml(text: str) -> dict:
                 raise ParseError(f"line {lineno}: the document must start at column 0")
             stack[-1] = (0, root)
         parent = stack[-1][1]
-        key, rest = _split_key(stripped, lineno)
+        key, rest = _split_key(stripped, lineno, catalog=catalog)
         if key in parent:
             raise ParseError(f"line {lineno}: duplicate key {key!r}")
         rest_value = _strip_comment(rest).strip()
@@ -396,17 +402,17 @@ def _is_inline(node) -> bool:
     )
 
 
-def _flatten(node, prefix: str, out: dict, path: pathlib.Path, hashes: dict | None = None) -> None:
+def _flatten(node, prefix: str | None, out: dict, path: pathlib.Path, hashes: dict) -> None:
     if prefix in out:
         raise ParseError(f"{path}: {prefix}: the same key is written twice (a dotted key and a nested one)")
-    if prefix == "" and _is_inline(node):
-        raise ParseError(f"{path}: the whole file is one {{text, source}} entry, not a locale file")
-    if _is_inline(node) and hashes is not None:
+    if _is_inline(node):
+        if prefix is None:
+            raise ParseError(f"{path}: the whole file is one {{text, source}} entry, not a locale file")
         out[prefix] = node["text"]
         hashes[prefix] = node["source"]
     elif isinstance(node, dict):
         for k, v in node.items():
-            _flatten(v, f"{prefix}.{k}" if prefix else str(k), out, path, hashes)
+            _flatten(v, f"{prefix}.{k}" if prefix is not None else k, out, path, hashes)
     elif isinstance(node, str):
         out[prefix] = node
     elif isinstance(node, bool) or node is None:
@@ -459,7 +465,25 @@ def _no_duplicates(pairs: list) -> dict:
     return out
 
 
-def _parse_json(path: pathlib.Path, raw: str | None = None) -> tuple[dict, dict, dict]:
+def _check_json_unicode(tree, path: pathlib.Path) -> None:
+    nodes = [tree]
+    while nodes:
+        node = nodes.pop()
+        if isinstance(node, dict):
+            nodes.extend(node)
+            nodes.extend(node.values())
+        elif isinstance(node, list):
+            nodes.extend(node)
+        elif isinstance(node, str):
+            try:
+                node.encode("utf-8")
+            except UnicodeEncodeError as e:
+                raise ParseError(f"{path}: JSON contains a lone Unicode surrogate") from e
+
+
+def _parse_json(
+    path: pathlib.Path, raw: str | None = None, *, flat: bool = False, locale_root: bool = True
+) -> tuple[dict, dict, dict]:
     """Parse path, or raw text already read from it: (tree, flat texts, inline hashes)."""
     try:
         if raw is None:
@@ -469,14 +493,20 @@ def _parse_json(path: pathlib.Path, raw: str | None = None) -> tuple[dict, dict,
         raise ParseError(f"{path}: {e}") from e
     if not isinstance(tree, dict):
         raise ParseError(f"{path}: the top level must be an object")
+    _check_json_unicode(tree, path)
+    if flat:
+        for key, value in tree.items():
+            if isinstance(value, dict) and not _is_inline(value):
+                raise ParseError(f"{path}: nested key {key!r}; use literal top-level message keys")
     out: dict = {}
     hashes: dict = {}
-    _flatten(_drop_locale_root(tree, locale_of(path, "json")), "", out, path, hashes)
+    root = _drop_locale_root(tree, locale_of(path, "json")) if locale_root and not flat else tree
+    _flatten(root, None, out, path, hashes)
     return tree, out, hashes
 
 
-def load_json(path: pathlib.Path) -> tuple[dict, dict]:
-    _, out, hashes = _parse_json(path)
+def load_json(path: pathlib.Path, *, flat: bool = False) -> tuple[dict, dict]:
+    _, out, hashes = _parse_json(path, flat=flat)
     return out, hashes
 
 
@@ -487,13 +517,13 @@ def load_yaml(path: pathlib.Path) -> tuple[dict, dict]:
         raise ParseError(f"{path}: {e}") from e
     out: dict = {}
     hashes: dict = {}
-    _flatten(_drop_locale_root(tree, locale_of(path, "yaml")), "", out, path, hashes)
+    _flatten(_drop_locale_root(tree, locale_of(path, "yaml")), None, out, path, hashes)
     return out, hashes
 
 
 def load_catalog(path: pathlib.Path) -> tuple[dict, dict]:
     try:
-        tree = parse_yaml(path.read_text(encoding="utf-8"))
+        tree = parse_yaml(path.read_text(encoding="utf-8"), catalog=True)
     except ParseError as e:
         raise ParseError(f"{path}: {e}") from e
     entries: dict = {}
@@ -625,13 +655,13 @@ def detect_format(path: pathlib.Path) -> str:
     raise ParseError(f"{path}: cannot tell the format from the extension; pass --format")
 
 
-def load(path: pathlib.Path, fmt: str, i18next: bool) -> tuple[dict, dict | None]:
+def load(path: pathlib.Path, fmt: str, i18next: bool, *, flat_json: bool = False) -> tuple[dict, dict | None]:
     """Return (entries, inline hashes or None)."""
     if fmt == "auto":
         fmt = detect_format(path)
     hashes = None
     if fmt == "json":
-        entries, hashes = load_json(path)
+        entries, hashes = load_json(path, flat=flat_json)
         hashes = hashes or None
     elif fmt == "yaml":
         entries, hashes = load_yaml(path)
@@ -645,24 +675,29 @@ def load(path: pathlib.Path, fmt: str, i18next: bool) -> tuple[dict, dict | None
     else:
         raise ParseError(f"unknown format {fmt!r}")
     if i18next:
-        entries = group_i18next_plurals(entries)
-        if hashes:
-            # A family is current only when every form carries the same hash;
-            # a form without one, or forms stamped against different English,
-            # make the family stale.
-            families: dict = {}
-            for base, forms in entries.items():
-                if not isinstance(forms, dict):
-                    continue
-                found = {hashes.get(f"{base}_{q}") for q in forms}
-                if found != {None}:
-                    families[base] = found.pop() if len(found) == 1 else "mixed"
-            for base, forms in entries.items():
-                if isinstance(forms, dict):
-                    for q in forms:
-                        hashes.pop(f"{base}_{q}", None)
-            hashes.update(families)
+        entries = _group_i18next_with_hashes(entries, hashes)
     return entries, hashes
+
+
+def _group_i18next_with_hashes(entries: dict, hashes: dict | None) -> dict:
+    entries = group_i18next_plurals(entries)
+    if hashes:
+        # A family is current only when every form carries the same hash;
+        # a form without one, or forms stamped against different English,
+        # make the family stale.
+        families: dict = {}
+        for base, forms in entries.items():
+            if not isinstance(forms, dict):
+                continue
+            found = {hashes.get(f"{base}_{q}") for q in forms}
+            if found != {None}:
+                families[base] = found.pop() if len(found) == 1 else "mixed"
+        for base, forms in entries.items():
+            if isinstance(forms, dict):
+                for q in forms:
+                    hashes.pop(f"{base}_{q}", None)
+        hashes.update(families)
+    return entries
 
 
 # ---------------------------------------------------------------------------
@@ -670,10 +705,24 @@ def load(path: pathlib.Path, fmt: str, i18next: bool) -> tuple[dict, dict | None
 
 _SHELL = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _MUSTACHE = re.compile(r"\{\{\s*([^{}]+?)\s*\}\}")
-_TAG = re.compile(r"<(/?)([a-zA-Z][a-zA-Z0-9]*)\b([^<>]*?)/?>")
+_TAG = re.compile(r"<(?P<closing>/?)(?P<tag>[a-zA-Z][a-zA-Z0-9]*)\b(?P<attrs>[^<>]*?)/?>")
 _HREF = re.compile(r"""(?<![\w-])href\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 _ATTR_VALUE = re.compile(r"""=\s*(?:"([^"]*)"|'([^']*)')""")
 _PRINTF = re.compile(r"%(?:(\d+)\$)?([-#+0,(]*)(\d+|\*)?(?:\.(\d+|\*))?([sdfiuxXeEgGoc@])")
+_JAVA_PRINTF = re.compile(
+    # An unindexed space flag must introduce a numeric conversion or more
+    # format syntax. Keep percentages in prose such as "50% done" literal.
+    r"%(?! (?![-#+0,(<\d.]|&lt;|[doxXeEfgGaA](?![^\W\d_])))"
+    r"(?:(\d+)\$)?((?:[-#+0,(< ]|&lt;)*)(\d+)?(?:\.(\d+))?"
+    r"([bBhHsScCdoxXeEfgGaA%n]|[tT][HIklMSLNpzZsQBbhAaCYyjmdeRTrDFc])"
+)
+# Preserve an opening tag after a literal percent (100%<br /> or 100% <b>).
+# Otherwise, recognize a relative conversion before a trailing ">" can
+# make it look like a tag (%<s >).
+_JAVA_PRINTF_OR_TAG = re.compile(
+    r"(?!% ?<[A-Za-z][\w:.-]*(?:>|[ \t]*/>|[ \t]+[^\s<>/=]+\s*=))"
+    rf"{_JAVA_PRINTF.pattern}|{_TAG.pattern}"
+)
 _PY_NAMED = re.compile(r"%\(([A-Za-z_][A-Za-z0-9_]*)\)[-#+0 ]*\d*(?:\.\d+)?([sdfiuxXeEgGoc])")
 _ICU_COMPLEX = re.compile(r"\{\s*[\w.\-]+\s*,\s*(plural|selectordinal|select)\s*,")
 
@@ -817,7 +866,7 @@ def _icu_argument(s: str, i: int, out: set, depth: int, pick: dict | None = None
     raise IcuError(f"bad argument {name!r}")
 
 
-def placeholders(text: str) -> frozenset:
+def placeholders(text: str, *, java_printf: bool = False) -> frozenset:
     """The placeholder signature of one string."""
     out: set = set()
 
@@ -837,9 +886,12 @@ def placeholders(text: str) -> frozenset:
         return "".join(f"\x02{len(marks) - len(tokens) + n}\x03" for n in range(len(tokens)))
 
     def tag(m: re.Match) -> str:
-        href = _HREF.search(m.group(3))
+        if m.group("tag") is None:
+            return m.group()  # a Java conversion, parsed below
+        attrs = m.group("attrs")
+        href = _HREF.search(attrs)
         dest = (href.group(1) or href.group(2)) if href else ""
-        here = mark(("tag", m.group(1) + m.group(2).lower(), dest))
+        here = mark(("tag", m.group("closing") + m.group("tag").lower(), dest))
         if href and not icu:
             # links to A, A, B differ from links to A, B, B
             links[dest] = links.get(dest, 0) + 1
@@ -847,46 +899,55 @@ def placeholders(text: str) -> frozenset:
         # A placeholder in another attribute (title="{name}") still counts: the
         # tag becomes its attribute values, unquoted and in place, so implicit
         # printf positions keep their order.
-        values = [a or b for a, b in _ATTR_VALUE.findall(_HREF.sub("", m.group(3)))]
+        values = [a or b for a, b in _ATTR_VALUE.findall(_HREF.sub("", attrs))]
         return here + (" " + " ".join(values) + " " if values else "")
 
     # The markers use \x02 and \x03, so the text's own copies of those
     # characters become U+FFFD first: only the markers below hold them.
     text = text.replace("\x02", "�").replace("\x03", "�")
-    text = _TAG.sub(tag, text)
+    text = (_JAVA_PRINTF_OR_TAG if java_printf else _TAG).sub(tag, text)
     body = _SHELL.sub(lambda m: mark(("shell", m.group(1))), text)
     # In an ICU plural or select, "{{" is a branch opening on an argument
     # ("other {{who} has #}"), not a mustache placeholder.
     if not _ICU_COMPLEX.search(body):
         body = _MUSTACHE.sub(lambda m: mark(("mustache", m.group(1))), body)
-    body = body.replace("%%", "")  # a literal percent sign, never a conversion
 
     def py(m: re.Match) -> str:
         conv = m.group(2)
         return mark(("py", m.group(1), "s" if conv == "s" else ("d" if conv in "diu" else conv)))
 
-    body = _PY_NAMED.sub(py, body)
+    if not java_printf:
+        body = _PY_NAMED.sub(py, body.replace("%%", ""))
     # Unindexed conversions take the next argument in turn, and a "*" width or
     # precision takes one too (an integer); %2$s does not move that counter.
     implicit = 0
+    previous = None
 
     def printf(m: re.Match) -> str:
-        nonlocal implicit
+        nonlocal implicit, previous
+        conv = m.group(5)
+        if conv in ("%", "n"):
+            return m.group()
         found = []
         for star in (m.group(3), m.group(4)):
             if star == "*":
                 implicit += 1
                 found.append(("printf", implicit, "d"))
-        conv = m.group(5)
-        if m.group(1):
+        flags = m.group(2)
+        if "<" in flags or "&lt;" in flags:  # nested XML text is serialized with escapes
+            if previous is None:
+                return mark(("printf-no-previous",))
+            pos = previous
+        elif m.group(1):
             pos = int(m.group(1))
         else:
             implicit += 1
             pos = implicit
+        previous = pos
         found.append(("printf", pos, "s" if conv in "s@" else ("d" if conv in "diu" else conv)))
         return mark(*found)
 
-    body = _PRINTF.sub(printf, body)
+    body = (_JAVA_PRINTF if java_printf else _PRINTF).sub(printf, body)
     if "{" in body or "}" in body:
         try:
             _icu_scan(body, 0, None, out, 0, None, marks)
@@ -927,7 +988,7 @@ def placeholders(text: str) -> frozenset:
 _SELECT_META = ("select", "select-branch", "too-many-selects")
 
 
-def signature(value: str | dict) -> frozenset:
+def signature(value: str | dict, *, java_printf: bool = False) -> frozenset:
     """The placeholder signature of a string, or of a plural's forms together.
 
     A plural compares the union of its forms, because a language may drop a
@@ -937,8 +998,8 @@ def signature(value: str | dict) -> frozenset:
     keyword adds what its "other" branch renders.
     """
     if not isinstance(value, dict):
-        return placeholders(value)
-    sigs = [placeholders(form) for form in value.values()]
+        return placeholders(value, java_printf=java_printf)
+    sigs = [placeholders(form, java_printf=java_printf) for form in value.values()]
     if len(sigs) == 1:
         return sigs[0]
     sig: set = {t for s in sigs for t in s if t[0] not in _SELECT_META}
@@ -1035,7 +1096,9 @@ def _without_extra_counts(source: frozenset, target: frozenset) -> set:
     return out
 
 
-def check_target(source: dict, target: dict, hashes: dict | None) -> dict:
+def check_target(
+    source: dict, target: dict, hashes: dict | None, *, source_java: bool = False, target_java: bool = False
+) -> dict:
     """Compare one target with the source. Returns lists of findings by kind."""
     found: dict[str, list] = {k: [] for k in ("missing", "placeholder", "extra", "stale", "unstamped")}
     for key, src in source.items():
@@ -1054,13 +1117,17 @@ def check_target(source: dict, target: dict, hashes: dict | None) -> dict:
             # A form given as "" would show nothing for its counts.
             empty = sorted(q for q, v in tgt.items() if not (v or "").strip())
             found["placeholder"].append((key, f"empty plural form {', '.join(empty)}"))
-        s_sig, t_sig = signature(src), signature(tgt)
+        s_sig = signature(src, java_printf=source_java)
+        t_sig = signature(tgt, java_printf=target_java)
         if ("broken-braces",) in t_sig:
             # Reported even when the English is broken the same way.
             found["placeholder"].append((key, "unbalanced or malformed braces"))
             continue
         if ("too-many-selects",) in s_sig | t_sig:
             found["placeholder"].append((key, f"more than {_SELECT_COMBOS} select combinations; split the message"))
+            continue
+        if ("printf-no-previous",) in t_sig:
+            found["placeholder"].append((key, "a relative printf conversion has no previous argument"))
             continue
         no_other = sorted(t[1] for t in t_sig if t[0] == "no-other")
         if no_other:
@@ -1092,6 +1159,7 @@ def _load_sidecar(path: pathlib.Path | None) -> dict | None:
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
         raise ParseError(f"{path}: expected a JSON object of key -> hash strings")
+    _check_json_unicode(data, path)
     return data
 
 
@@ -1119,7 +1187,9 @@ def _leading_comments(path: pathlib.Path) -> str:
     return "\n".join(head) + "\n" if head else ""
 
 
-def write_json_inline(path: pathlib.Path, hashes: dict, checked: tuple[dict, dict]) -> None:
+def write_json_inline(
+    path: pathlib.Path, hashes: dict, checked: tuple[dict, dict], *, flat: bool = False, locale_root: bool = True
+) -> None:
     """Rewrite a JSON locale file with every hashed leaf as {"text", "source"}.
 
     `checked` is (texts, inline hashes) as the check read them; a file that
@@ -1129,14 +1199,13 @@ def write_json_inline(path: pathlib.Path, hashes: dict, checked: tuple[dict, dic
     """
     changed = ParseError(f"{path}: the file changed while it was being checked; run again")
     raw = path.read_text(encoding="utf-8")
-    tree, texts, inline = _parse_json(path, raw)
+    tree, texts, inline = _parse_json(path, raw, flat=flat, locale_root=locale_root)
     if (texts, inline) != checked:
         raise changed
-    root = _drop_locale_root(tree, locale_of(path, "json"))
 
-    def walk(node: dict, prefix: str) -> None:
+    def walk(node: dict, prefix: str | None) -> None:
         for k, v in node.items():
-            key = f"{prefix}.{k}" if prefix else k
+            key = f"{prefix}.{k}" if prefix is not None else k
             if isinstance(v, (str, int, float)) and not isinstance(v, bool) and key in hashes:
                 node[k] = {"text": str(v), "source": hashes[key]}
             elif _is_inline(v) and key in hashes:
@@ -1144,7 +1213,8 @@ def write_json_inline(path: pathlib.Path, hashes: dict, checked: tuple[dict, dic
             elif isinstance(v, dict) and not _is_inline(v):
                 walk(v, key)
 
-    walk(root, "")
+    root = _drop_locale_root(tree, locale_of(path, "json")) if locale_root and not flat else tree
+    walk(root, None)
     _write_atomic(path, json.dumps(tree, ensure_ascii=False, indent=2) + "\n", raw)
 
 
@@ -1158,6 +1228,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("targets", type=pathlib.Path, nargs="+", help="translated locale files")
     ap.add_argument("--format", default="auto", choices=["auto", "json", "yaml", "android", "catalog", "textdir"])
     ap.add_argument("--hashes-dir", type=pathlib.Path, help="directory of <locale>.json source-hash sidecars")
+    ap.add_argument("--flat-json", action="store_true", help="require JSON message keys at the top level")
     ap.add_argument("--i18next-plurals", action="store_true", help="group key_one/key_other... families")
     ap.add_argument("--ignore", action="append", default=[], metavar="GLOB", help="skip source keys matching GLOB")
     ap.add_argument("--strict", action="store_true", help="extra, stale and unstamped keys fail too")
@@ -1173,8 +1244,24 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     try:
-        source, _ = load(args.source, args.format, args.i18next_plurals)
+        source_format = detect_format(args.source) if args.format == "auto" else args.format
+        source_root = None
+        rooted_source = None
+        if source_format == "json":
+            tree, source, _ = _parse_json(args.source, flat=args.flat_json)
+            if not args.flat_json and _drop_locale_root(tree, locale_of(args.source, "json")) is not tree:
+                (source_root,) = tree
+                rooted_source = {}
+                _flatten(tree, None, rooted_source, args.source, {})
+            if args.i18next_plurals:
+                source = group_i18next_plurals(source)
+                if rooted_source is not None:
+                    rooted_source = group_i18next_plurals(rooted_source)
+        else:
+            source, _ = load(args.source, source_format, args.i18next_plurals)
         source = _drop_ignored(source, args.ignore)
+        if rooted_source is not None:
+            rooted_source = _drop_ignored(rooted_source, args.ignore)
     except (ParseError, OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -1190,7 +1277,23 @@ def main(argv: list[str] | None = None) -> int:
             # Read before the parse: a write later refuses any change since.
             # Only the catalog writer needs it; XML keeps its own encoding declaration.
             raw = path.read_text(encoding="utf-8") if fmt == "catalog" and path.is_file() else None
-            whole, inline = load(path, fmt, args.i18next_plurals)
+            compared_source = source
+            json_locale_root = source_format != "json" or source_root is not None
+            if fmt == "json":
+                tree, whole, inline = _parse_json(path, flat=args.flat_json, locale_root=json_locale_root)
+                # A root shared by differently named locales is a message path.
+                if (
+                    rooted_source is not None
+                    and source_root is not None
+                    and _drop_locale_root(tree, source_root) is not tree
+                    and _drop_locale_root(tree, locale_of(path, "json")) is tree
+                ):
+                    compared_source = rooted_source
+                if args.i18next_plurals:
+                    whole = _group_i18next_with_hashes(whole, inline)
+                inline = inline or None
+            else:
+                whole, inline = load(path, fmt, args.i18next_plurals)
             snapshot = (dict(whole), dict(inline or {}))
             # Ignored keys leave the comparison, never the file a stamp rewrites.
             target = _drop_ignored(whole, args.ignore)
@@ -1221,9 +1324,13 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             # A key that fails the check keeps its old hash, so a stale
             # translation that is still wrong stays marked stale.
-            failing = check_target(source, target, None)
+            failing = check_target(
+                compared_source, target, None, source_java=source_format == "android", target_java=fmt == "android"
+            )
             bad = {k for kind in ("missing", "placeholder") for k, _ in failing[kind]}
-            n = stamp(source, {k: v for k, v in target.items() if k not in bad}, hashes, args.restamp, args.stamp)
+            n = stamp(
+                compared_source, {k: v for k, v in target.items() if k not in bad}, hashes, args.restamp, args.stamp
+            )
             if n:
                 try:
                     if fmt == "catalog":
@@ -1232,7 +1339,7 @@ def main(argv: list[str] | None = None) -> int:
                         sidecar.parent.mkdir(parents=True, exist_ok=True)
                         _write_atomic(sidecar, json.dumps(hashes, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
                     else:
-                        write_json_inline(path, hashes, snapshot)
+                        write_json_inline(path, hashes, snapshot, flat=args.flat_json, locale_root=json_locale_root)
                 except (OSError, ParseError) as e:
                     print(
                         f"error: writing the hashes for {path} failed: {e}. Earlier targets stay stamped.",
@@ -1241,7 +1348,9 @@ def main(argv: list[str] | None = None) -> int:
                     return 2
                 print(f"{path}: stamped {n} key(s)")
 
-        found = check_target(source, target, hashes)
+        found = check_target(
+            compared_source, target, hashes, source_java=source_format == "android", target_java=fmt == "android"
+        )
         counts = ", ".join(f"{len(v)} {k}" for k, v in found.items() if v) or "ok"
         print(f"{path}: {counts}")
         for kind, items in found.items():

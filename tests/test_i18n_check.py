@@ -9,6 +9,7 @@ catalog _i18n format the same way.
 import importlib.util
 import json
 import pathlib
+import runpy
 import subprocess
 import sys
 
@@ -151,6 +152,22 @@ def test_plural_needs_other_even_when_source_and_target_agree(tmp_path):
 # --- Formats ----------------------------------------------------------------------
 
 
+def test_wrapped_json_preserves_existing_sidecar_and_inline_stamps(tmp_path):
+    en = write(tmp_path / "en.json", '{"en": {"menu": {"title": "Hello"}}}')
+    es = write(tmp_path / "es.json", '{"es": {"menu": {"title": "Hola"}}}')
+    hashes = {"menu.title": ic.source_hash("Hello")}
+    sidecar = write(tmp_path / "hashes" / "es.json", json.dumps(hashes))
+
+    code, out = run(en, es, "--hashes-dir", sidecar.parent, "--strict", "--stamp")
+    assert code == 0, out
+    assert json.loads(sidecar.read_text()) == hashes
+
+    code, out = run(en, es, "--strict", "--stamp")
+    assert code == 0, out
+    assert json.loads(es.read_text())["es"]["menu"]["title"] == {"text": "Hola", "source": hashes["menu.title"]}
+    assert ic.load_json(es) == ({"menu.title": "Hola"}, hashes)
+
+
 def test_yaml_nested_and_rails_root(tmp_path):
     en = write(tmp_path / "en.yml", "en:\n  menu:\n    fleet: Fleet\n    help: 'Open {page}'\n")
     de = write(tmp_path / "de.yml", 'de:\n  menu:\n    fleet: Flotte\n    help: "Öffne {page}"\n')
@@ -233,16 +250,27 @@ def test_locale_from_dir_when_stem_is_not_a_tag(tmp_path):
         "key.with.dots: \"value with # hash\"\nother: 'single # hash'\n",
         'iproyal.env.IPROYAL_EMAIL.description:\n  text: "Correo"\n  source: "0123456789ab"\n',
         '---\na: "日本語 العربية"\n',
+        "\" menu: title \" : Hola\n'other: title' : Adiós\n",
+        'bare: -Hola\nquoted: "- Hola"\n',
     ],
 )
 def test_yaml_subset_matches_pyyaml(doc):
     assert ic.parse_yaml(doc) == yaml.safe_load(doc)
 
 
+def test_tabs_after_quoted_yaml_keys_are_separators():
+    assert ic.parse_yaml('" menu: title " \t: Hola\n') == {" menu: title ": "Hola"}
+
+
 @pytest.mark.parametrize(
     "doc",
     [
         "a:\n  - one\n  - two\n",
+        "a: - Hola\n",
+        "a: -\tHola\n",
+        "a: - # comment\n",
+        '"a" :b\n',
+        '"a":b\n',
         "a: [one, two]\n",
         "a: {b: c}\n",
         "a: &anchor x\n",
@@ -632,6 +660,132 @@ def test_root_level_inline_entry_is_refused(tmp_path):
     es = write(tmp_path / "es.json", json.dumps({"text": "Hola", "source": ""}))
     code, out = run(en, es, "--stamp")
     assert code == 2 and "one {text, source} entry" in out
+
+
+def test_an_empty_json_key_can_be_checked_after_stamping(tmp_path):
+    en = write(tmp_path / "en.json", '{"": "Hello"}')
+    es = write(tmp_path / "es.json", '{"": "Hola"}')
+    code, out = run(en, es, "--stamp", "--strict")
+    assert code == 0 and "stamped 1 key(s)" in out
+    assert json.loads(es.read_text(encoding="utf-8"))[""]["text"] == "Hola"
+    code, out = run(en, es, "--strict")
+    assert code == 0, out
+
+
+@pytest.mark.parametrize(
+    ("filename", "invalid"),
+    [
+        ("en.json", r'{"title": "\uD800"}'),
+        ("es.json", r'{"title": {"text": "\uDC00", "source": ""}}'),
+        ("es.json", r'{"\uD800": "Hola"}'),
+    ],
+)
+def test_a_lone_json_surrogate_is_a_file_error(tmp_path, filename, invalid):
+    en = write(tmp_path / "en.json", '{"title": "Hello"}')
+    es = write(tmp_path / "es.json", '{"title": "Hola"}')
+    path = write(tmp_path / filename, invalid)
+    code, out = run(en, es, "--stamp")
+    assert code == 2 and str(path) in out and "surrogate" in out
+    assert "Traceback" not in out
+    assert path.read_text(encoding="utf-8") == invalid
+
+
+def test_a_lone_json_surrogate_in_a_hash_sidecar_is_a_file_error(tmp_path):
+    en = write(tmp_path / "en.json", '{"title": "Hello"}')
+    es = write(tmp_path / "es.json", '{"title": "Hola"}')
+    sidecar = write(tmp_path / "hashes" / "es.json", r'{"\ud800": "0123456789ab"}')
+    code, out = run(en, es, "--hashes-dir", sidecar.parent, "--stamp")
+    assert code == 2 and str(sidecar) in out and "surrogate" in out
+    assert "Traceback" not in out
+
+
+def test_catalog_quoted_key_separation_matches_the_app_loader(tmp_path):
+    en = write(tmp_path / "_i18n" / "en.yml", "title: Hello\n")
+    es = write(tmp_path / "_i18n" / "es.yml", '"title"\t: Hola\n')
+    with pytest.raises(yaml.YAMLError):
+        yaml.safe_load(es.read_text(encoding="utf-8"))
+    code, out = run(en, es)
+    assert code == 2, out
+
+
+def test_json_locale_named_keys_keep_their_paths_when_stamped(tmp_path):
+    en = write(tmp_path / "en.json", r'{"en": {"title": "Hello \ud83d\ude00"}}')
+    es = write(tmp_path / "es.json", r'{"en": {"title": "Hola \ud83d\ude00"}}')
+    code, out = run(en, es, "--stamp", "--strict")
+    assert code == 0 and "stamped 1 key(s)" in out
+
+    # A target can also have a root key matching its own filename.
+    main = write(tmp_path / "en" / "strings.json", r'{"es": {"title": "Hello \ud83d\ude00"}}')
+    es = write(es, r'{"es": {"title": "Hola \ud83d\ude00"}}')
+    code, out = run(main, es, "--stamp", "--strict")
+    assert code == 0 and "stamped 1 key(s)" in out
+    assert json.loads(es.read_text(encoding="utf-8"))["es"]["title"]["text"] == "Hola 😀"
+    code, out = run(main, es, "--strict")
+    assert code == 0, out
+
+
+def test_flat_json_rejects_nested_lookalikes(tmp_path):
+    en = write(tmp_path / "en.json", '{"es.title": "Hello"}')
+    es = write(tmp_path / "es.json", '{"es": {"title": "Hola"}}')
+    code, out = run(en, es, "--flat-json")
+    assert code == 2 and "nested key" in out
+    write(es, '{"es.title": "Hola"}')
+    code, out = run(en, es, "--flat-json")
+    assert code == 0, out
+
+
+def test_nightly_sync_writes_the_locale_named_keys_it_plans(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    sync = runpy.run_path(str(ROOT / "scripts" / "i18n-sync" / "sync.py"))
+    write(tmp_path / "en.json", '{"en": {"title": "Hello"}}')
+    target = write(tmp_path / "es.json", '{"es": {"title": {"text": "Buenos días", "source": "0123456789ab"}}}')
+    surface = sync["Surface"]("test locale", "json", "", "en.json", "es.json")
+    (work,) = sync["plan_surface"](tmp_path, surface)
+    assert work.extra == []
+    assert work.keys == ["title"]
+    assert work.target.entries == {"title": "Buenos días"}
+    work.result = {"title": "Hola"}
+    assert sync["write_work"](tmp_path, work) == {target}
+    assert json.loads(target.read_text()) == {"es": {"title": {"text": "Hola", "source": ic.source_hash("Hello")}}}
+
+
+def test_nightly_web_sync_checks_the_same_flat_keys_as_catalog_ci(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "path", sys.path.copy())
+    sync = runpy.run_path(str(ROOT / "scripts" / "i18n-sync" / "sync.py"))
+    surface = sync["REPOS"]["CashPilot"]["surfaces"][0]
+    write(tmp_path / "app/i18n/en.json", '{"es.title": "Hello"}')
+    write(tmp_path / "app/i18n/es.json", '{"es": {"title": "Hola"}}')
+    assert "nested key" in sync["gate"](tmp_path, surface)[0]
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "expected"),
+    [
+        ("%1$s (%&lt;s)", "%1$s (%&lt;d)", 1),
+        ("%2$s %s %&lt;d %s", "%2$s %1$s %1$d %2$s", 0),
+        ("%2$s %s %&lt;d %s", "%2$s %1$s %2$d %2$s", 1),
+        ("%1$s %&lt;d &gt;", "%1$s %1$d &gt;", 0),
+        ("%2$tY %&lt;tm", "%2$tY %2$td", 1),
+        ("%1$s <b>%&lt;s</b>", "%1$s <b>%&lt;d</b>", 1),
+        ("%2$s %5%%s %&lt;d", "%2$s %1$s %1$d", 0),
+        ("%2$s % d %&lt;x", "%2$s %2$x", 1),
+        ("%2$s % d %&lt;x", "%2$s %1$d %1$x", 0),
+        ("%2$s % 04d %&lt;x", "%2$s %1$d %1$x", 0),
+        ("50% %s", "%1$s 50 %", 0),
+        ("50% done", "50 % hecho", 0),
+        ("100%<br/>", "100%<br/>", 0),
+        ("100%<b>done</b>", "100%<b>listo</b>", 0),
+        ("100% <b>done</b>", "100% <b>listo</b>", 0),
+        ('100%<a href="x">done</a>', '100%<a href="y">listo</a>', 1),
+        ("100%&lt;br/&gt;", "100%&lt;br/&gt;", 0),
+        ("%1$s", "%&lt;s %1$s", 1),
+    ],
+)
+def test_android_printf_relative_conversion(tmp_path, source, target, expected):
+    en = write(tmp_path / "values" / "strings.xml", f'<resources><string name="a">{source}</string></resources>')
+    es = write(tmp_path / "values-es" / "strings.xml", f'<resources><string name="a">{target}</string></resources>')
+    code, out = run(en, es)
+    assert code == expected, out
 
 
 def test_a_file_changed_between_check_and_stamp_is_not_written(tmp_path):
