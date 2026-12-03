@@ -3483,6 +3483,93 @@ cat "$CALLS"; [ "$(cat "$T/restored")" = "$RENDER" ] && echo RESTORED-THE-RENDER
     assert lines[-3:] == ["ip netns add cashpilot-vm-check", "ip netns del cashpilot-vm-check", "RESTORED-THE-RENDER"]
 
 
+@pytest.mark.parametrize("failing", ["none", "iptables-save", "ip6tables-save", "nft -s", "ip -o link show"])
+def test_a_firewall_read_that_fails_never_reads_back_as_a_match(failing):
+    # The same read fails in the scratch namespace and in the live one. With
+    # its output taken as it came, both reduce to the same headings, which
+    # match: the guard would save that as golden and raise the link.
+    out = _run(
+        _READBACK
+        + r"""
+FAILING=$1; LIVE=$CHECKED
+has() { :; }
+ip() {
+  case "$*" in
+    *"$FAILING"*) echo "cannot read" >&2; return 1 ;;
+    "netns add cashpilot-vm-check" | "netns del cashpilot-vm-check") : ;;
+    *iptables-restore) cat >/dev/null ;;
+    *" iptables-save") printf '%b\n' "# Generated" "$CHECKED" ;;
+    *" ip6tables-save") printf '%s\n' '*filter' ':INPUT ACCEPT [0:0]' COMMIT ;;
+    *" nft -s list ruleset") echo "table ip x {}" ;;
+    *" ip -o link show") echo "1: lo: <LOOPBACK,UP> mtu 65536" ;;
+    *" ip -o addr show") echo "1: lo inet 127.0.0.1/8 scope host lo" ;;
+    *" rule show") echo "0: from all lookup local" ;;
+    *" route show table all") echo "local 127.0.0.1 dev lo table local" ;;
+    *" sysctl -n "*) echo 1 ;;
+    *) return 1 ;;
+  esac
+}
+ns_filter_matches "$RENDER" >/dev/null && echo MATCH || echo DIFF
+ns_fingerprint >/dev/null && echo FINGERPRINT || echo NO-FINGERPRINT
+""",
+        failing,
+    )
+    if failing == "none":
+        assert out.splitlines() == ["MATCH", "FINGERPRINT"]
+    elif failing == "ip -o link show":
+        assert out.splitlines() == ["MATCH", "NO-FINGERPRINT"]
+    else:
+        assert out.splitlines() == ["DIFF", "NO-FINGERPRINT"]
+
+
+@pytest.mark.parametrize("failing", ["none", "-4 -o addr show", "-4 route show table all"])
+def test_a_host_read_that_fails_fails_the_render_and_the_overlap_check(failing):
+    # The host's addresses and its routes feed the fence's drops and the
+    # overlap check. Piped straight into a filter, a failed read reads as
+    # none: a fence with drops missing, a network with no overlap.
+    body = r"""
+FAILING=$1
+eval "stub_$(declare -f ip)"
+ip() { [ "$*" != "$FAILING" ] || return 1; stub_ip "$@"; }
+render_ns_rules >/dev/null && echo RENDERED || echo NO-RENDER
+net_conflict 10.213.0 >/dev/null && echo CHECKED || echo NOT-CHECKED
+"""
+    out = _bash(_DESKTOP_RENDER + body, SCRIPT, "1", failing)
+    if failing == "none":
+        assert out.splitlines() == ["RENDERED", "CHECKED"]
+    elif failing == "-4 -o addr show":
+        assert out.splitlines() == ["NO-RENDER", "CHECKED"]
+    else:
+        assert out.splitlines() == ["NO-RENDER", "NOT-CHECKED"]
+
+
+def test_the_guard_cuts_when_the_routes_for_the_overlap_check_cannot_be_read():
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+touch "$T/up"; path_inputs() { echo p; }; net_conflict() { return 1; }
+rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"; [ -e "$T/up" ] && echo UP || echo DOWN
+"""
+    )
+    assert _ok(_desktop(body)).splitlines() == ["rc=1", "cut", "DOWN"]
+
+
+def test_a_fingerprint_that_could_not_be_read_is_never_a_match():
+    # The live fingerprint fails but prints what the golden copy holds (a
+    # golden saved from the same failed reads). The guard must not take it
+    # for a match and raise the link.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+path_inputs() { echo p; }; net_up() { :; }; apply_ns_rules() { :; }
+ns_fingerprint() { echo g; return 1; }
+rc=0; guard_pass || rc=$?; echo "rc=$rc"; cat "$CALLS"; [ -e "$T/up" ] && echo UP || echo DOWN
+"""
+    )
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["rc=1", "cut", "DOWN"], out
+
+
 def test_a_render_iptables_cannot_restore_never_reads_back():
     out = _run(
         _READBACK
