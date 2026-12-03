@@ -229,14 +229,40 @@ def _fsync_dir(folder: Path) -> None:
         os.close(dfd)
 
 
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:  # os.write may write less than it was given
+        view = view[os.write(fd, view) :]
+
+
+def _create_exclusive(path: Path, data: bytes, mode: int) -> bool:
+    """Create ``path`` with O_EXCL and write ``data`` into it. False when any file is already there."""
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
+    except FileExistsError:
+        return False
+    try:
+        os.fchmod(fd, mode)
+        _write_all(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return True
+
+
 def _write_new(path: Path, data: bytes, mode: int, *, replace: bool, locked: bool = True) -> bool:
     """Write ``data`` to ``path`` through an O_EXCL temporary file, fsync, then rename.
 
     With ``replace=False`` an existing ``path`` is never touched: the file is
     linked into place, which fails if another start got there first, and the
-    function returns False so the caller loads the winner's file. On a
-    filesystem without hard links it falls back to check-then-rename, which is
-    only safe under the folder lock: with ``locked=False`` it refuses instead.
+    function returns False so the caller loads the winner's file. When the
+    link fails for another reason (a filesystem without hard links), the final
+    name is created with O_EXCL and written in place, which also fails if any
+    file is there, so it never replaces one either. A reader could see that
+    file before it is whole, so only a start holding the folder lock does
+    this (every locked reader waits for it); with ``locked=False`` it refuses.
+    A crash during that write leaves a key that does not parse, which no start
+    ever used: it closes the fleet port as a broken key, and deleting it is safe.
     """
     folder = path.parent
     tmp = folder / f"{path.name}.{secrets.token_hex(6)}.tmp"
@@ -244,9 +270,7 @@ def _write_new(path: Path, data: bytes, mode: int, *, replace: bool, locked: boo
     try:
         try:
             os.fchmod(fd, mode)  # the umask (077 in the image) must not narrow 0644
-            view = memoryview(data)
-            while view:  # os.write may write less than it was given
-                view = view[os.write(fd, view) :]
+            _write_all(fd, data)
             os.fsync(fd)
         finally:
             os.close(fd)
@@ -260,13 +284,11 @@ def _write_new(path: Path, data: bytes, mode: int, *, replace: bool, locked: boo
             except FileExistsError:
                 won = False
             except OSError:
-                # A filesystem without hard links: rename, still never over a
-                # file. The folder lock makes the check and the rename one step.
+                # No hard links here. Never check-then-rename: rename replaces
+                # a key another start may have published in between.
                 if not locked:
                     raise
-                won = not path.exists()
-                if won:
-                    os.rename(tmp, path)
+                won = _create_exclusive(path, data, mode)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
@@ -913,19 +935,27 @@ class FleetListener:
         eid = identity.endpoint_id
         self.bound_port = sock.getsockname()[1]
 
-        import uvicorn
+        try:
+            import uvicorn
 
-        config = uvicorn.Config(
-            FleetApp(self.app),
-            lifespan="off",
-            log_config=None,  # the dashboard's uvicorn configured logging; leave it be
-            http=_quiet_http_protocol(),
-            ssl_context_factory=lambda _config, _default: ctx,
-            timeout_graceful_shutdown=5,
-        )
-        self.server = _make_server_class()(config)
-        self.server.on_started = lambda: self._on_started(host, eid)
-        self.task = asyncio.create_task(self._serve(sock, eid), name="fleet-port")
+            config = uvicorn.Config(
+                FleetApp(self.app),
+                lifespan="off",
+                log_config=None,  # the dashboard's uvicorn configured logging; leave it be
+                http=_quiet_http_protocol(),
+                ssl_context_factory=lambda _config, _default: ctx,
+                timeout_graceful_shutdown=5,
+            )
+            self.server = _make_server_class()(config)
+            self.server.on_started = lambda: self._on_started(host, eid)
+            self.task = asyncio.create_task(self._serve(sock, eid), name="fleet-port")
+        except BaseException:
+            # The socket is bound and no serving task owns it yet: close it
+            # here, or the port stays taken with nothing serving it.
+            self.server = None
+            with contextlib.suppress(OSError):
+                sock.close()
+            raise
         loop = asyncio.get_running_loop()
         deadline = loop.time() + STARTUP_TIMEOUT
         while not (self.server.started or self.task.done()) and loop.time() < deadline:
@@ -974,6 +1004,14 @@ class FleetListener:
                 server.close()
             with contextlib.suppress(OSError):
                 sock.close()
+            # uvicorn closes open connections only in its own shutdown, which a
+            # failed or cancelled main loop never reaches. A keep-alive
+            # connection would then still reach the app after the Fleet page
+            # says the port is closed. Shut them down the way uvicorn does.
+            state = getattr(self.server, "server_state", None)
+            for connection in list(getattr(state, "connections", None) or []):
+                with contextlib.suppress(Exception):
+                    connection.shutdown()
 
     async def stop(self) -> None:
         if self.server is None or self.task is None or self.task.done():
