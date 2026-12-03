@@ -439,9 +439,9 @@ def _flush_unchanged(path: str) -> None:
 
 
 def held() -> set[str]:
-    """The earners recorded as stopped. Raises OSError when the marker exists
+    """The earners recorded as stopped, including pending watchdog checks. Raises OSError when the marker exists
     but cannot be read: an empty answer then would restart every stopped copy."""
-    return {name for name in _read_names(HELD_MARKER) if not name.endswith(_WATCHDOG_CLEAR_SUFFIX)}
+    return {name.removesuffix(_WATCHDOG_CLEAR_SUFFIX) for name in _read_names(HELD_MARKER)}
 
 
 def _watchdog_clears() -> set[str]:
@@ -3079,7 +3079,7 @@ def _check_move_tunnel_trip(client: Any, tunnel_id: str, name: str, *, check_run
     if not trip and check_running and _is_tunnel(tunnel):
         gate = _gate_of(client, tunnel) if is_isolated(tunnel) else None
         # The watchdog writes its marker before Docker reports the exit.
-        trip = any(_trip_file(container) is not False for container in (tunnel, gate))
+        trip = _exited_tripped(gate) or any(_trip_file(container) is not False for container in (tunnel, gate))
     if trip:
         raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}")
 
@@ -4323,8 +4323,13 @@ def _start(
     not_durable = None
     hold_cleared = False
 
-    def clear_start_hold(*, for_move: bool = False) -> _RecordNotFlushed | None:
+    def clear_start_hold(*, for_move: bool = False, cap_tunnel_id: str = "") -> _RecordNotFlushed | None:
         nonlocal not_durable, hold_cleared
+        if cap_tunnel_id:
+            try:
+                _check_move_tunnel_trip(client, cap_tunnel_id, name, check_running=True)
+            except (DockerException, requests.exceptions.RequestException):
+                raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409) from None
         not_durable = _clear_held_for_start(name, strict_trip=True) if for_move else _clear_held_for_start(name)
         hold_cleared = True
         return not_durable
@@ -4601,6 +4606,11 @@ def _start(
             watchdog = holder_was_held
             with contextlib.suppress(OSError):
                 watchdog = holder_was_held and name in tripped_copies()
+            clear_resume_hold = (
+                partial(clear_start_hold, for_move=True, cap_tunnel_id=current.id)
+                if unless_tripped
+                else clear_move_hold
+            )
             try:
                 earner.reload()
                 if earner.status != "running" or earner_action(earner, current, True) == "restart":
@@ -4610,7 +4620,7 @@ def _start(
                     move_aside,
                     earner,
                     (name, move_aside.id, earner.id),
-                    clear_hold=clear_move_hold,
+                    clear_hold=clear_resume_hold,
                     committed=move_phase == "committed",
                 )
             except (
@@ -4618,8 +4628,9 @@ def _start(
                 DockerException,
                 requests.exceptions.RequestException,
                 orchestrator.ContainerRuntimeError,
-            ):
-                if holder_was_held:
+            ) as exc:
+                watchdog = watchdog or (unless_tripped and isinstance(exc, TunnelTripped))
+                if holder_was_held or watchdog:
                     _restore_start_hold(name, watchdog)
                     with contextlib.suppress(Exception):
                         earner.stop(timeout=orchestrator._get_stop_timeout(slug))

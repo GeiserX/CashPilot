@@ -8465,6 +8465,26 @@ class TestInterruptedCopyMoveRecovery:
         assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
         assert clone.status == "exited" and original.id in docker.by_id
 
+    def test_a_running_gate_trip_blocks_cap_resume_of_a_committed_clone(self, docker, committed_clone):
+        name, original, clone, _ = committed_clone
+        proxy_tunnel.stop("bitping", 3)
+        start = proxy_tunnel._started_or_raise
+
+        def start_as_the_gate_trips(earner, tunnel, *args, **kwargs):
+            result = start(earner, tunnel, *args, **kwargs)
+            if earner is clone:
+                _gate(docker, tunnel).files["/run/tripped"] = ""
+            return result
+
+        with (
+            patch.object(proxy_tunnel, "_started_or_raise", start_as_the_gate_trips),
+            pytest.raises(proxy_tunnel.TunnelTripped),
+        ):
+            proxy_tunnel.start("bitping", 3, expected_container=clone.id, unless_tripped=True)
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        assert clone.status == "exited" and original.id in docker.by_id
+
     def test_an_unanswered_restart_leaves_the_committed_clone_held_and_stopped(self, docker, committed_clone):
         name, original, clone, _ = committed_clone
         proxy_tunnel.stop("bitping", 3)
@@ -9350,15 +9370,34 @@ class TestInterruptedCopyMoveRecovery:
         assert original.id not in docker.by_id and not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
     @pytest.mark.parametrize("hold_write_fails", [False, True])
+    @pytest.mark.parametrize("second_gate_read", [False, True])
     def test_recovery_holds_the_clone_when_the_source_trips_during_successful_delete(
-        self, docker, interrupted_move, hold_write_fails
+        self, docker, interrupted_move, hold_write_fails, second_gate_read
     ):
         name, original, clone, source, _ = interrupted_move
         remove = original.remove
+        gate_of = proxy_tunnel._gate_of
+        deleted = False
+        samples = 0
 
         def remove_as_source_trips(**kwargs):
-            _tripped(_gate(docker, source))
+            nonlocal deleted
+            gate = _gate(docker, source)
+            if second_gate_read:
+                gate.status = "running"
+            else:
+                _tripped(gate)
             remove(**kwargs)
+            deleted = True
+
+        def read_gate(client, tunnel):
+            nonlocal samples
+            gate = gate_of(client, tunnel)
+            if second_gate_read and deleted and tunnel is source:
+                samples += 1
+                if samples == 2:
+                    _tripped(gate)
+            return gate
 
         hold_write = patch.object(
             proxy_tunnel, "_hold_for_trip", side_effect=proxy_tunnel.ProxyTunnelError("read only")
@@ -9366,10 +9405,12 @@ class TestInterruptedCopyMoveRecovery:
         with (
             patch.object(original, "remove", remove_as_source_trips),
             hold_write if hold_write_fails else contextlib.nullcontext(),
+            patch.object(proxy_tunnel, "_gate_of", read_gate),
         ):
             proxy_tunnel.recover_moves(0)
-
-        assert name in proxy_tunnel.tripped_copies()
+            assert name in proxy_tunnel.tripped_copies()
+            _heartbeat()
+            assert clone.status == "exited"
         _heartbeat()
 
         assert original.id not in docker.by_id and docker.named(name) is clone
@@ -9389,6 +9430,23 @@ class TestInterruptedCopyMoveRecovery:
 
         assert original.id in docker.by_id and docker.named(name) is clone
         assert proxy_tunnel._move_record(name)[-1] == "started-and-ready"
+
+    def test_a_pending_source_check_stops_a_young_clone_after_worker_exit(self, docker, interrupted_move):
+        name, original, clone, _, _ = interrupted_move
+        clone.attrs["Created"] = datetime.now(UTC).isoformat()
+        remove = original.remove
+
+        def remove_as_worker_exits(**kwargs):
+            remove(**kwargs)
+            raise SystemExit("worker stopped after DELETE")
+
+        with patch.object(original, "remove", remove_as_worker_exits), pytest.raises(SystemExit):
+            proxy_tunnel.recover_moves(0)
+
+        assert clone.status == "running" and name in proxy_tunnel.tripped_copies()
+        _heartbeat()
+
+        assert clone.status == "exited" and name in proxy_tunnel.held()
 
     def test_recovery_stops_the_clone_if_the_original_cannot_be_restored_after_a_trip(self, docker, interrupted_move):
         name, original, clone, source, _ = interrupted_move
