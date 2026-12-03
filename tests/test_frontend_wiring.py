@@ -19,6 +19,8 @@ failing TODO. It locks in what has been done so it cannot silently rot.
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -202,6 +204,40 @@ class TestRejectionAsksFirst:
 
 
 class TestAFailedLookupDoesNotHideThePrompt:
+    def test_a_failed_read_is_visible_while_a_newer_read_is_pending(self):
+        if not shutil.which("node"):
+            pytest.skip("Node is needed to run the payout queue loader")
+        source = english_source("app/static/js/app.js")
+        loader_state = source[source.index("  let _pendingPayouts") : source.index("  async function loadPayoutQueue")]
+        harness = """
+const card = { style: {} };
+const document = { getElementById: () => card };
+const _attentionCount = { payoutsUnknown: false };
+const updateAttentionSummary = () => {};
+const calls = [];
+const api = () => new Promise((resolve, reject) => calls.push({ resolve, reject }));
+"""
+        check = """
+(async () => {
+    const older = loadPayoutQueue();
+    const newer = loadPayoutQueue();
+    calls[0].reject(new Error('test read failed'));
+    await older;
+    if (!_attentionCount.payoutsUnknown) throw new Error('The failed read was hidden');
+    calls[1].resolve({ probable: [] });
+    await newer;
+    if (_attentionCount.payoutsUnknown) throw new Error('The successful read did not clear the warning');
+})().catch(error => { console.error(error); process.exitCode = 1; });
+"""
+        result = subprocess.run(
+            ["node", "-e", harness + loader_state + "async " + js_function("loadPayoutQueue") + check],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+
     def test_an_api_error_leaves_the_card_alone(self):
         """Unknown is not "nothing pending".
 
