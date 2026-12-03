@@ -1,0 +1,2 @@
+- `cashpilot-vm` gains a Desktop mode (`install --desktop --owner UID`) for CashPilot Desktop on Linux: the guest has no path to the host or the LAN, Desktop calls its worker, and root writes a status file the user can read.
+- The Secure VM's fence is checked more strictly in both modes: public routes in every routing table are dropped, a cut is only reported once the tap is proven down, the fence is read back rule by rule, and the red proof needs every live target to answer.
