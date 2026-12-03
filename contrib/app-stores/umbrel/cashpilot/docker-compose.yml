@@ -29,10 +29,13 @@ services:
         from app import database
 
         async def seed_setup():
-            database.verify_encryption_key_matches()
-            await database.init_db()
-            if not await database.has_any_users() and not await database.get_config("_setup_token"):
-                await database.set_config("_setup_token", os.environ["CASHPILOT_UMBREL_SETUP_TOKEN"])
+            try:
+                database.verify_encryption_key_matches()
+                await database.init_db()
+                if not await database.has_any_users() and not await database.get_config("_setup_token"):
+                    await database.set_config("_setup_token", os.environ["CASHPILOT_UMBREL_SETUP_TOKEN"])
+            finally:
+                await database.close_shared()
 
         asyncio.run(seed_setup())
         PY
