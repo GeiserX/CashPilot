@@ -1,5 +1,5 @@
 ---
-source_hash: 550812e807d7
+source_hash: 056353e756b1
 ---
 # Memulai { #getting-started }
 
@@ -295,7 +295,8 @@ penyimpanan image klasik. Penyimpanan containerd dapat mempertahankan referensi 
 Cari dengan `docker image ls --digests`, pastikan tidak ada kontainer yang
 menggunakannya, lalu hapus referensi tersebut dengan `docker image rm repo@sha256:<old-digest>`.
 
-Pertama, tampilkan tag yang tidak dipakai kontainer mana pun. Contoh ini untuk image worker.
+Simpan tag saat ini dan sebelumnya untuk pemulihan.
+Tampilkan tag yang tidak dipakai kontainer mana pun. Contoh ini untuk image worker.
 Untuk repositori lain dari tabel, ubah `repo`:
 
 ```bash
@@ -316,8 +317,7 @@ fi
 
 Jangan gunakan
 `-f` dan simpan image jika Docker melaporkan konflik. Docker dapat menghapus tag meski
-kontainer masih memakai image jika masih ada referensi lain. Simpan tag saat ini dan
-sebelumnya untuk pemulihan.
+kontainer masih memakai image jika masih ada referensi lain. Jika Anda membuat ulang kontainer dengan tag yang telah dihapus, Anda mungkin perlu mengunduh ulang image.
 
 Kolom **Host disk** (Disk host) di dasbor menampilkan ruang kosong pada sistem file yang
 menyimpan `/data` milik worker. Image biasanya berada di sistem file yang sama, di bawah

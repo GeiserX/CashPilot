@@ -297,7 +297,8 @@ you switch digests. Find it with `docker image ls --digests` and, after
 checking that no container uses it, remove the exact reference with
 `docker image rm repo@sha256:<old-digest>`.
 
-First list the tags no container uses. This example is for the worker image.
+Keep the tag you run now and the tag you ran before it so you can roll back.
+List the tags no container uses. This example is for the worker image.
 For another repository from the table, change `repo`:
 
 ```bash
@@ -319,7 +320,7 @@ fi
 Leave off `-f` and keep the image if Docker reports a conflict. Docker can
 remove a tag while a container still uses the image if another reference
 keeps the image data. Recreating that container by the removed tag may then
-require a pull. Keep the current and previous tags so you can roll back.
+require a pull.
 
 The dashboard's **Host disk** column shows free space on the filesystem that
 holds the worker's `/data`. Images usually sit on the same filesystem, under

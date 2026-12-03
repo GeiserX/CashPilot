@@ -1,5 +1,5 @@
 ---
-source_hash: 550812e807d7
+source_hash: 056353e756b1
 ---
 # Premiers pas { #getting-started }
 
@@ -295,7 +295,8 @@ orpheline. Le magasin containerd peut conserver l’ancienne référence. Repér
 `docker image ls --digests`, vérifiez qu’aucun conteneur ne l’utilise, puis supprimez
 cette référence avec `docker image rm repo@sha256:<old-digest>`.
 
-Listez d'abord les tags qu'aucun conteneur n'utilise. Cet exemple porte sur l'image du worker.
+Gardez le tag actuel et le précédent pour pouvoir revenir en arrière.
+Listez les tags qu'aucun conteneur n'utilise. Cet exemple porte sur l'image du worker.
 Pour un autre dépôt du tableau, changez `repo` :
 
 ```bash
@@ -316,8 +317,7 @@ fi
 
 Omettez `-f` et gardez
 l’image si Docker signale un conflit. Docker peut retirer un tag même si un conteneur
-utilise l’image, tant qu’une autre référence subsiste. Gardez le tag actuel et le
-précédent pour pouvoir revenir en arrière.
+utilise l’image, tant qu’une autre référence subsiste. Si vous recréez le conteneur avec le tag supprimé, vous devrez peut-être télécharger de nouveau l’image.
 
 La colonne **Host disk** (Disque de l'hôte) du tableau de bord affiche l'espace libre du système de fichiers qui
 contient le `/data` du worker. Les images se trouvent en général sur le même système de fichiers, sous

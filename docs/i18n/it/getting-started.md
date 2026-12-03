@@ -1,5 +1,5 @@
 ---
-source_hash: 550812e807d7
+source_hash: 056353e756b1
 ---
 # Primi passi { #getting-started }
 
@@ -294,7 +294,8 @@ Un’immagine precedente fissata per digest può diventare orfana nell’archivi
 L’archivio containerd può mantenere il vecchio riferimento. Cercalo con `docker image ls --digests`, verifica che nessun container lo usi e rimuovi quel riferimento con
 `docker image rm repo@sha256:<old-digest>`.
 
-Per prima cosa elenca i tag che nessun container usa. Questo esempio è per l'immagine del worker.
+Conserva il tag attuale e quello precedente per tornare indietro.
+Elenca i tag che nessun container usa. Questo esempio è per l'immagine del worker.
 Per un altro repository della tabella, cambia `repo`:
 
 ```bash
@@ -315,8 +316,7 @@ fi
 
 Ometti `-f` e conserva
 l’immagine se Docker segnala un conflitto. Docker può rimuovere un tag anche se un
-container usa l’immagine, purché rimanga un altro riferimento. Conserva il tag attuale
-e quello precedente per tornare indietro.
+container usa l’immagine, purché rimanga un altro riferimento. Se ricrei il container con il tag rimosso, potresti dover scaricare di nuovo l’immagine.
 
 La colonna **Host disk** (Disco dell'host) della dashboard mostra lo spazio libero sul filesystem che
 contiene la `/data` del worker. Le immagini di solito stanno sullo stesso filesystem, sotto

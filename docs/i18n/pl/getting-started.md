@@ -1,5 +1,5 @@
 ---
-source_hash: 550812e807d7
+source_hash: 056353e756b1
 ---
 # Pierwsze kroki { #getting-started }
 
@@ -293,7 +293,8 @@ Stary obraz przypięty do skrótu może stać się wiszący w klasycznym magazyn
 Magazyn containerd może zachować starą referencję. Znajdź ją za pomocą `docker image ls --digests`, sprawdź, czy żaden kontener jej nie używa, i usuń konkretną referencję
 poleceniem `docker image rm repo@sha256:<old-digest>`.
 
-Najpierw wylistuj tagi, których nie używa żaden kontener. Ten przykład dotyczy obrazu workera.
+Zachowaj obecny i poprzedni tag, by móc przywrócić poprzednią wersję.
+Wylistuj tagi, których nie używa żaden kontener. Ten przykład dotyczy obrazu workera.
 Dla innego repozytorium z tabeli zmień `repo`:
 
 ```bash
@@ -314,8 +315,7 @@ fi
 
 Pomiń
 `-f` i zachowaj obraz, jeśli Docker zgłosi konflikt. Docker może usunąć tag, gdy
-kontener używa obrazu, jeśli pozostaje inna referencja. Zachowaj obecny i poprzedni
-tag, by móc przywrócić poprzednią wersję.
+kontener używa obrazu, jeśli pozostaje inna referencja. Odtworzenie kontenera z usuniętym tagiem może wymagać ponownego pobrania obrazu.
 
 Kolumna **Host disk** (Dysk hosta) w panelu pokazuje wolne miejsce w systemie plików, na którym
 leży `/data` workera. Obrazy zwykle leżą w tym samym systemie plików, w katalogu
