@@ -531,6 +531,19 @@ def _move_record(name: str) -> tuple[str, str, str, str]:
     return markers[0], old_id, clone_id, phases[0] if phases else ""
 
 
+def _forget_removed_moves(names: set[str]) -> None:
+    if not names:
+        return
+    with _held_lock:
+        try:
+            records = _read_names(MOVE_MARKER)
+            kept = {record for record in records if record.partition("@")[0] not in names}
+            if kept != records:
+                _write_names(MOVE_MARKER, kept)
+        except OSError as exc:
+            logger.warning("Could not clear removed copy moves: %s", exc)
+
+
 def _committed_move(client: Any, name: str, clone: Any, original: Any) -> str | None:
     """The phase of a named, verified clone whose original can no longer be the copy."""
     if clone is None or original is None or original.status not in ("exited", "dead", "removing"):
@@ -684,7 +697,7 @@ def _set_held(name: str, on: bool, *, strict: bool = False, rewrite: bool = Fals
             names = _read_names(HELD_MARKER)
             pending = name + _WATCHDOG_CLEAR_SUFFIX
             flush_trip = None
-            clear_trip_first = not on and name in names and (strict_trip or pending in names)
+            clear_trip_first = not on and strict and name in names and (strict_trip or pending in names)
             if clear_trip_first:
                 # If this worker dies after clearing the trip marker, the held
                 # record still says who stopped the copy. Its final write
@@ -4654,6 +4667,9 @@ def _remove(slug: str, proxy_id: int, *, drop_shared: bool = True) -> list[str]:
         if container is not None:
             _remove_quietly(container, orchestrator._get_stop_timeout(slug))
             removed.append(container.name)
+    _set_held(name, False)
+    _forget_removed_moves({name})
+    _forget_container(name)
     # A legacy tunnel of this copy, even when the earner was already moved out.
     legacy = _get(client, tunnel_name(slug, proxy_id))
     for candidate in {
@@ -4664,8 +4680,6 @@ def _remove(slug: str, proxy_id: int, *, drop_shared: bool = True) -> list[str]:
             removed.append(candidate.name)
         elif drop_shared and _is_shared(candidate, proxy_id):
             removed += _drop_if_empty(client, candidate)
-    _set_held(name, False)
-    _forget_container(name)
     return removed
 
 
@@ -4707,15 +4721,17 @@ def remove_all(slug: str) -> list[str]:
                 except NotFound:
                     removed.append(container.name)
                     if _is_earner(container):
-                        _set_held(str(container.name), False)
                         gone.add(canonical(container))
                 else:
                     left.append(container.name)
                     if _is_earner(container):
                         kept.add(canonical(container))
             # Only once no container of that copy is left: a survivor keeps its record.
-            for name in sorted(gone - kept):
+            finished = gone - kept
+            for name in sorted(finished):
+                _set_held(name, False)
                 _forget_container(name)
+            _forget_removed_moves(finished)
             if pid.isdigit():
                 for tid in sorted(shared_ids):
                     tunnel = _get(client, tid)
@@ -4922,6 +4938,8 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 holder.reload()
             if holder.status not in ("created", "exited", "dead", "removing"):
                 return None
+            if _is_tunnel(destination) and _labels(destination).get(LABEL_PROXY) == _labels(holder).get(LABEL_PROXY):
+                _stop_if_unwanted(client, destination)
             return f"removed {aside.name}" if _retire_committed_move_original(client, name, aside) else None
         if _going(aside):
             return None
