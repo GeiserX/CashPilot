@@ -1,5 +1,5 @@
 ---
-source_hash: f2944452f134
+source_hash: d7f4fb04628e
 ---
 # Toko aplikasi { #app-stores }
 
@@ -154,11 +154,9 @@ https://github.com/GeiserX/runtipi-appstore
 Aplikasi CashPilot di sana memasang socket proxy yang sama. Aplikasi itu mempertahankan nama layanan
 dan folder data dari versi-versi lamanya, sehingga pembaruan menggantikannya di tempat.
 
-## Tidak ditawarkan { #not-offered }
+### Umbrel { #umbrel }
 
-Umbrel memerlukan desain worker yang berbeda, karena aplikasi Umbrel menjangkau Docker
-melalui kontainer Docker-in-Docker, bukan socket host. Kami belum
-mengujinya, jadi belum ada paket Umbrel.
+Paket CashPilot untuk Umbrel memasang dasbor melalui gateway aplikasi Umbrel. Saat pertama membukanya, gunakan kata sandi yang ditampilkan Umbrel sebagai token penyiapan CashPilot. Pilih kata sandi pemilik CashPilot Anda sendiri. Untuk menjalankan layanan, hubungkan worker pada mesin Linux terpisah atau mesin virtual dari halaman Armada.
 
 Untuk sistem lain apa pun, gunakan `docker-compose.yml` dari repositori, seperti di
 [Memulai](getting-started.md).

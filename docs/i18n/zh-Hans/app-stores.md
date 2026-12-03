@@ -1,5 +1,5 @@
 ---
-source_hash: f2944452f134
+source_hash: d7f4fb04628e
 ---
 # 应用商店 { #app-stores }
 
@@ -152,11 +152,9 @@ https://github.com/GeiserX/runtipi-appstore
 其中的 CashPilot 应用会安装同样的 socket 代理。它保留了旧版本的服务名称
 和数据文件夹，所以更新会就地替换它们。
 
-## 未提供 { #not-offered }
+### Umbrel { #umbrel }
 
-Umbrel 需要不同的工作节点设计，因为 Umbrel 应用是通过一个
-Docker-in-Docker 容器访问 Docker，而不是通过主机 socket。我们还没有
-测试过，所以目前没有 Umbrel 软件包。
+CashPilot 的 Umbrel 软件包通过 Umbrel 应用网关安装仪表板。首次打开时，请使用 Umbrel 显示的密码作为 CashPilot 设置令牌，然后设置自己的 CashPilot 所有者密码。若要运行服务，请从设备群页面连接独立 Linux 机器或虚拟机上的工作进程。
 
 对于其他任何系统，请使用仓库中的 `docker-compose.yml`，做法见
 [快速入门](getting-started.md)。

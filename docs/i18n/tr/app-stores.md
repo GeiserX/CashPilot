@@ -1,5 +1,5 @@
 ---
-source_hash: f2944452f134
+source_hash: d7f4fb04628e
 ---
 # Uygulama mağazaları { #app-stores }
 
@@ -151,11 +151,9 @@ https://github.com/GeiserX/runtipi-appstore
 Oradaki CashPilot uygulaması aynı soket proxy'sini kurar. Eski sürümlerinin hizmet adlarını
 ve veri klasörlerini korur, bu yüzden bir güncelleme onları yerinde değiştirir.
 
-## Sunulmayanlar { #not-offered }
+### Umbrel { #umbrel }
 
-Umbrel farklı bir worker tasarımı gerektirir, çünkü Umbrel uygulamaları Docker'a ana makine
-soketi yerine Docker-in-Docker konteyneri üzerinden ulaşır. Bunu test etmedik,
-bu yüzden henüz bir Umbrel paketi yok.
+Umbrel için CashPilot paketi paneli Umbrel’in uygulama ağ geçidi üzerinden kurar. İlk açılışta Umbrel’in gösterdiği parolayı CashPilot kurulum anahtarı olarak kullanın. Kendi CashPilot sahip parolanızı belirleyin. Hizmetleri çalıştırmak için Filo sayfasından ayrı bir Linux makinesindeki veya sanal makinedeki worker’ı bağlayın.
 
 Diğer tüm sistemlerde, [Başlarken](getting-started.md) sayfasında anlatıldığı gibi depodaki
 `docker-compose.yml` dosyasını kullanın.

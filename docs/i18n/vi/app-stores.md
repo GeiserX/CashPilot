@@ -1,5 +1,5 @@
 ---
-source_hash: f2944452f134
+source_hash: d7f4fb04628e
 ---
 # Kho ứng dụng { #app-stores }
 
@@ -154,11 +154,9 @@ https://github.com/GeiserX/runtipi-appstore
 Ứng dụng CashPilot trong kho đó cài cùng socket proxy này. Nó giữ tên dịch vụ
 và thư mục dữ liệu của các phiên bản cũ, nên một bản cập nhật sẽ thay thế chúng tại chỗ.
 
-## Không cung cấp { #not-offered }
+### Umbrel { #umbrel }
 
-Umbrel cần một thiết kế worker khác, vì các ứng dụng Umbrel kết nối tới Docker
-qua một container Docker-in-Docker thay vì socket của máy chủ. Chúng tôi chưa
-thử nghiệm điều đó, nên hiện chưa có gói Umbrel.
+Gói CashPilot cho Umbrel cài đặt bảng điều khiển qua cổng ứng dụng Umbrel. Khi mở lần đầu, dùng mật khẩu Umbrel hiển thị làm mã thiết lập CashPilot. Chọn mật khẩu chủ sở hữu CashPilot của riêng bạn. Để chạy dịch vụ, kết nối một worker trên máy Linux hoặc máy ảo riêng từ trang Đội máy.
 
 Với bất kỳ hệ thống nào khác, hãy dùng `docker-compose.yml` từ kho mã, như trong
 [Bắt đầu](getting-started.md).

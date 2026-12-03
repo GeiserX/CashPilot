@@ -1,5 +1,5 @@
 ---
-source_hash: f2944452f134
+source_hash: d7f4fb04628e
 ---
 # Mga app store { #app-stores }
 
@@ -155,11 +155,9 @@ Ini-install ng CashPilot app nito ang parehong socket proxy. Pinapanatili nito a
 ng serbisyo at mga data folder ng mga mas lumang bersyon nito, kaya pinapalitan ng isang update
 ang mga iyon sa kanilang lugar.
 
-## Hindi inaalok { #not-offered }
+### Umbrel { #umbrel }
 
-Kailangan ng Umbrel ng ibang disenyo ng worker, dahil naaabot ng mga Umbrel app ang Docker
-sa pamamagitan ng isang Docker-in-Docker container sa halip na ang socket ng host. Hindi pa namin
-iyon nasusubukan, kaya wala pang package para sa Umbrel.
+Ini-install ng CashPilot package para sa Umbrel ang dashboard sa pamamagitan ng app gateway ng Umbrel. Sa unang pagbukas, gamitin ang password na ipinapakita ng Umbrel bilang setup token ng CashPilot. Pumili ng sariling password para sa CashPilot owner. Para magpatakbo ng mga serbisyo, kumonekta sa worker na nasa hiwalay na Linux machine o virtual machine mula sa Fleet page.
 
 Para sa kahit anong ibang system, gamitin ang `docker-compose.yml` mula sa repository, gaya ng nasa
 [Pagsisimula](getting-started.md).
