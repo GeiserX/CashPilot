@@ -1023,6 +1023,49 @@ def test_the_no_link_fallback_never_replaces_a_key_published_meanwhile(tmp_path,
     assert not list(tmp_path.glob("*.tmp"))
 
 
+def test_a_failed_in_place_write_leaves_no_partial_key(tmp_path, monkeypatch):
+    """No hard links, and the disk fills while the key is written in place.
+
+    The partial file must go again: left behind, it would not parse, and every
+    later start would close the fleet port as a broken key.
+    """
+    key = tmp_path / ".identity_key"
+    real_open, real_write = os.open, os.write
+    in_place: set[int] = set()
+    wrote: list[int] = []
+
+    def no_links(*_a, **_k):
+        raise PermissionError(1, "Operation not permitted")
+
+    def open_(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        if Path(path) == key and flags & os.O_EXCL:
+            in_place.add(fd)
+        return fd
+
+    def write(fd, data):
+        if fd not in in_place:
+            return real_write(fd, data)
+        if not wrote:  # some bytes land, then the disk is full
+            wrote.append(real_write(fd, bytes(data[:7])))
+            return wrote[0]
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(fleet_tls.os, "link", no_links)
+    monkeypatch.setattr(fleet_tls.os, "open", open_)
+    monkeypatch.setattr(fleet_tls.os, "write", write)
+    with pytest.raises(OSError) as exc_info:
+        fleet_tls.load_identity(tmp_path)
+    monkeypatch.undo()
+    assert exc_info.value.errno == errno.ENOSPC
+    assert wrote == [7], "the in-place write never started"
+    assert not key.exists(), "a partial key was left behind"
+    assert not list(tmp_path.glob("*.tmp"))
+    # The next start makes a whole key, and keeps it.
+    made = fleet_tls.load_identity(tmp_path)
+    assert fleet_tls.load_identity(tmp_path).endpoint_id == made.endpoint_id
+
+
 _LOCK_HOLDER = r"""
 import fcntl, os, sys
 fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)
