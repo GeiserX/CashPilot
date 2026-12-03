@@ -1163,6 +1163,23 @@ def test_a_public_route_in_another_table_is_dropped_unless_it_is_the_guests_path
     assert "cpvm:connected-192.0.2.0/24 -j DROP" in rules
 
 
+@pytest.mark.parametrize("desktop", [False, True])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "1.1.1.1 from 10.213.0.6 via 203.0.113.1 dev eth1",
+        "1.1.1.1 from 10.213.0.6 dev eth1",
+    ],
+    ids=["path-with-gateway", "path-without-gateway"],
+)
+def test_a_public_subnet_connected_on_the_uplink_is_dropped(desktop, path):
+    # A VPS: its public /24 is connected on the device the guest leaves by.
+    # The neighbours there are dropped whether or not the path names a gateway
+    # (default dev eth0, a point-to-point link), as server mode always did.
+    rules = _render("render_ns_rules", desktop, GUEST_PATH_OUT=path)
+    assert "-A FORWARD -i cpvm-tap -d 203.0.113.0/24 -m comment --comment cpvm:connected-203.0.113.0/24 -j DROP" in rules
+
+
 def test_a_multipath_public_route_is_dropped():
     # Its next hops sit on the lines below it, so it never looks like the
     # path, not even when no path is known and both sides are empty.

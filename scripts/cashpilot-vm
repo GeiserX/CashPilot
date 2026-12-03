@@ -277,7 +277,10 @@ host_connected_public() {
       dev = ""; gw = ""
       for (i = 2; i < NF; i++) { if ($i == "dev") dev = $(i + 1); if ($i == "via") gw = $(i + 1) }
       # A multipath route names its next hops on the lines below: no match.
-      if (dev == veth || (dev != "" && dev == pdev && gw == pgw)) next
+      # Only a route through the gateway of the path stays open: a subnet
+      # connected on the uplink (no gateway) holds neighbours, even when the
+      # path has no gateway itself (default dev eth0, a point-to-point link).
+      if (dev == veth || (dev != "" && gw != "" && dev == pdev && gw == pgw)) next
       print $1
     }' | while read -r dst; do
     case "$dst" in */*) ;; *) dst="$dst/32" ;; esac
