@@ -8402,6 +8402,21 @@ class TestInterruptedCopyMoveRecovery:
         assert source.status == "exited"
         assert clone.status == "running" and name not in proxy_tunnel.held()
 
+    def test_committed_recovery_can_retire_the_original_when_its_old_tunnel_cannot_be_read(self, docker, committed_clone):
+        name, original, clone, _ = committed_clone
+        source_id = proxy_tunnel._tunnel_id_of(original)
+        get = proxy_tunnel._get
+
+        def unavailable_source(client, key):
+            if key == source_id:
+                raise APIError("source tunnel unavailable")
+            return get(client, key)
+
+        with patch.object(proxy_tunnel, "_get", unavailable_source):
+            assert proxy_tunnel.recover_moves(0) == [f"removed {original.name}"]
+
+        assert docker.named(name) is clone and clone.status == "running"
+
     def test_a_first_move_keeps_the_hold_when_the_watchdog_reason_cannot_clear(self, docker):
         _deploy_isolated()
         name = proxy_tunnel.earner_name("bitping", 3)
@@ -8446,11 +8461,11 @@ class TestInterruptedCopyMoveRecovery:
         clear = proxy_tunnel._clear_held_for_start
         clears = []
 
-        def clear_once(held_name):
+        def clear_once(held_name, **kwargs):
             if clears:
                 raise proxy_tunnel.ProxyTunnelError("second clear failed")
             clears.append(held_name)
-            clear(held_name)
+            clear(held_name, **kwargs)
             return proxy_tunnel._RecordNotFlushed("hold clear could not be flushed")
 
         with patch.object(proxy_tunnel, "_clear_held_for_start", clear_once):
@@ -11382,9 +11397,9 @@ class TestHeldCopyFollowups:
 
         lost = []
 
-        def tunnel_blips_meanwhile(name):
+        def tunnel_blips_meanwhile(name, **kwargs):
             # Down during the write, back by the time the original goes.
-            result = real_clear(name)
+            result = real_clear(name, **kwargs)
             if name == NAME and docker.named(NAME + proxy_tunnel.MOVING_SUFFIX) is not None:
                 clone = docker.named(NAME)
                 lost.append(docker.by_id[clone.attrs["HostConfig"]["NetworkMode"].split(":", 1)[1]])
@@ -11415,7 +11430,7 @@ class TestHeldCopyFollowups:
         original = self._held_alone_in_an_old_tunnel(docker)
         aside_then = []
 
-        def worker_dies(name):
+        def worker_dies(name, **_kwargs):
             aside_then.append(docker.named(NAME + proxy_tunnel.MOVING_SUFFIX) is not None)
             raise _WorkerDied
 
