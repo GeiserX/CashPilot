@@ -3961,6 +3961,8 @@ def test_every_event_that_lowers_the_tap_moves_the_cut_count_before_and_after(ev
     # A proof samples the count and the tap at each end. A count that moved
     # only before the tap went down (link_cut), or not at all (net_up), reads
     # the same at a proof's end as at a start taken just before the lower.
+    # The count is seeded, so a count that went up and back (7, 8, 7) is
+    # caught: it must rise at the lower and again by the end.
     out = _run(
         """
 EVENT=$1; T=$(mktemp -d); RUN_DIR=$T/run; mkdir -p "$RUN_DIR"; log() { :; }; warn() { :; }
@@ -3974,15 +3976,14 @@ nsx() {
 }
 guest_in_ns() { :; }; ns_exists() { :; }; sysctl() { :; }; ip() { :; }; host_rules_ensure() { :; }
 ns_inode() { echo 4026532111; }
-count >"$T/before"
+echo 7 >"$RUN_DIR/cut.count"; count >"$T/before"
 "$EVENT"
 echo "$(cat "$T/before") $(cat "$T/at-lower") $(count)"
 """,
         event,
     )
-    before, at_lower, after = out.split()
-    assert before != at_lower, out
-    assert at_lower != after, out
+    before, at_lower, after = (int(n) for n in out.split())
+    assert before < at_lower < after, out
 
 
 def test_a_server_selftest_that_saw_the_tap_up_just_before_a_cut_is_run_again():
