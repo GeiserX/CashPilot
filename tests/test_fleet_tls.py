@@ -11,6 +11,7 @@ import http.client
 import json
 import logging
 import os
+import select
 import socket
 import ssl
 import stat
@@ -1084,6 +1085,12 @@ sys.stdin.read()  # hold the lock until the test closes stdin or kills this proc
 """
 
 
+def _read_line_within(stream, timeout: float) -> str | None:
+    """One line from a child's pipe, or None when none comes within ``timeout`` seconds."""
+    ready, _, _ = select.select([stream], [], [], timeout)
+    return stream.readline().strip() if ready else None
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="flock is POSIX")
 @pytest.mark.asyncio
 async def test_a_lock_another_process_holds_closes_the_port_in_bounded_time(tmp_path, monkeypatch, caplog):
@@ -1093,7 +1100,7 @@ async def test_a_lock_another_process_holds_closes_the_port_in_bounded_time(tmp_
         [sys.executable, "-c", _LOCK_HOLDER, str(lock)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
     )
     try:
-        assert holder.stdout.readline().strip() == "held"
+        assert _read_line_within(holder.stdout, 10) == "held", "the lock holder never said it holds the lock"
         monkeypatch.setattr(fleet_tls, "LOCK_TIMEOUT", 0.3, raising=False)
         monkeypatch.setattr(fleet_tls, "SETUP_TIMEOUT", 3.0)
         fl = fleet_tls.FleetListener(object(), host="127.0.0.1", port=0, folder=tmp_path)
