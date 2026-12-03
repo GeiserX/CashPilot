@@ -78,9 +78,9 @@ SETUP_TIMEOUT = 10.0
 STARTUP_TIMEOUT = 5.0
 
 #: How long a start waits for the folder lock while another process holds it.
-#: Shorter than SETUP_TIMEOUT, so a stuck holder ends as its own clear failure,
-#: and the setup thread always ends: Python joins executor threads at exit, so
-#: a thread blocked in flock forever would keep the process from exiting.
+#: Shorter than SETUP_TIMEOUT, so a stuck holder ends as its own clear failure
+#: that names the lock and the fix, after a short wait, instead of using the
+#: whole setup timeout and reporting only that the setup was slow.
 LOCK_TIMEOUT = 5.0
 LOCK_POLL = 0.05
 
@@ -176,8 +176,8 @@ def _folder_lock(folder: Path) -> Iterator[OSError | None]:
     that error instead and holds nothing: the caller may then only read files
     and publish an identity through a hard link, which never replaces a file.
     When another process holds the lock for longer than ``LOCK_TIMEOUT``, it
-    raises ``FolderLockBusy``: waiting without a bound would keep the setup
-    thread, and so the process, alive for as long as the holder is stuck.
+    raises ``FolderLockBusy``, so the fleet port closes with a message that
+    names the lock, instead of the setup timing out with no cause.
     flock belongs to the open file, so two opens contend even in one process.
     """
     fd: int | None = None
