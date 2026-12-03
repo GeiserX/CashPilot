@@ -65,7 +65,10 @@ def test_sentinel_payouts_use_the_new_ticker(db):
     asyncio.run(database.add_manual_payout("earnapp", 9, "DVPN", None))
     asyncio.run(database.init_db())
     payouts = {p["amount"]: p["currency"] for p in asyncio.run(database.get_payouts())}
-    assert payouts == {12: "P2P", 6: "USD", 9: "DVPN"}
+    assert payouts == {12: "DVPN", 6: "USD", 9: "DVPN"}
+    with patch.object(main, "_require_auth_api"):
+        displayed = asyncio.run(main.api_payouts(MagicMock(), "sentinel-dvpn"))
+    assert {p["amount"]: p["currency"] for p in displayed["confirmed"]} == {12: "P2P", 6: "USD"}
     assert _add(platform="sentinel-dvpn", amount=5)["currency"] == "P2P"
     assert _add(platform="sentinel-dvpn", amount=7, currency="DVPN")["currency"] == "P2P"
 
