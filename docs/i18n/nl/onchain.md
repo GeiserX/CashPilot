@@ -1,5 +1,5 @@
 ---
-source_hash: d88e40f8d9a6
+source_hash: 47c31afd6ef6
 ---
 # On-chain saldi van uitbetalingen { #on-chain-payout-balances }
 
@@ -25,6 +25,39 @@ overboekingen uit andere bronnen in zitten. Het onbetaalde saldo van de pool too
 nog voor je vasthoudt. Een OCEAN-uitbetaling via Lightning verschijnt niet in het
 on-chain saldo. Het saldo kan je ook niet vertellen welke overboekingen van
 je pool kwamen.
+
+## Wat er op het adres is binnengekomen { #what-arrived-at-the-address }
+
+Onder het saldo staat bij elke rij ook of er ooit iets op het adres is
+binnengekomen. Een laag saldo bewijst niets: zo ziet het eruit als je je geld verplaatst.
+Daarom leest CashPilot in plaats daarvan de inkomende overboekingen. Dit beschrijft het adres.
+Het oordeelt niet of een dienst je een uitbetaling verschuldigd is.
+
+| Wat je ziet | Wat het betekent |
+|---|---|
+| **Transfers have arrived** (Overboekingen binnengekomen) | Minstens één overboeking met waarde heeft het adres bereikt. Het toont niet wie die stuurde of wat die waard is. |
+| **Nothing received yet** (Nog niets ontvangen) | De explorer gaf de hele geschiedenis van het adres weer en er kwam nooit iets binnen. Dat is normaal voordat een dienst je minimale uitbetaling bereikt, of bij een dienst die alleen uitbetaalt als je erom vraagt. |
+| **Receipts not checked** (Ontvangsten niet gecontroleerd) | De explorer faalde, de geschiedenis is langer dan één pagina, een betaling is nog onbevestigd, of geen enkele explorer kan antwoorden voor deze chain. Beweeg de muis erover om te zien waarom. |
+
+Bitcoin antwoordt zonder sleutel. Ethereum en Polygon hebben je eigen
+[Etherscan-API-sleutel](https://etherscan.io/apis) nodig in `CASHPILOT_ETHERSCAN_API_KEY`,
+omdat openbare RPC-nodes geen overboekingen kunnen opsommen. CashPilot levert geen gedeelde sleutel mee.
+Etherscan ziet dan welke adressen je controleert, gekoppeld aan je account.
+
+Op Ethereum en Polygon leest CashPilot elke lijst die Etherscan voor het
+adres bijhoudt: tokenoverboekingen (ERC-20, ERC-721 en ERC-1155), gewone en interne
+transacties, blokbeloningen en, op Ethereum, uncle-beloningen en validator-opnames.
+Een overboeking van het adres naar zichzelf telt niet. Eén bijschrijving staat in
+geen enkele explorer: een tokencontract kan tokens aan een adres geven terwijl het
+contract wordt aangemaakt, zonder overboekingsrecord. Geen enkele dienst betaalt op die manier.
+
+Kaspa toont alleen "Transfers have arrived" (Overboekingen binnengekomen), als het adres een saldo heeft:
+de openbare explorer ervan is niet betrouwbaar genoeg om de volledige geschiedenis van een adres te geven.
+Solana blijft ongecontroleerd: een tokenuitbetaling komt terecht in een apart tokenaccount dat
+niet in de eigen geschiedenis van het adres staat.
+
+Een lege `CASHPILOT_ONCHAIN_URL_<CHAIN>` zet deze controle voor die chain
+ook uit.
 
 ## Kies waar het opzoeken heen gaat { #choose-where-the-lookup-goes }
 

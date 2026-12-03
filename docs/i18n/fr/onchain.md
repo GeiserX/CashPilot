@@ -1,5 +1,5 @@
 ---
-source_hash: d88e40f8d9a6
+source_hash: 47c31afd6ef6
 ---
 # Soldes de paiement on-chain { #on-chain-payout-balances }
 
@@ -25,6 +25,39 @@ des transferts venant d'autres sources. Le solde impayé du pool indique ce que 
 détient encore pour vous. Un paiement OCEAN via Lightning n'apparaît pas dans le
 solde on-chain. Le solde ne permet pas non plus de savoir quels transferts viennent de
 votre pool.
+
+## Ce qui est arrivé à l'adresse { #what-arrived-at-the-address }
+
+Sous le solde, chaque ligne indique aussi si quelque chose est déjà arrivé à
+l'adresse. Un solde faible ne prouve rien : c'est exactement ce que donne le fait de déplacer votre argent.
+CashPilot lit donc plutôt les transferts entrants. Cela décrit l'adresse. Cela
+ne juge pas si un service vous doit un paiement.
+
+| Ce que vous voyez | Ce que cela signifie |
+|---|---|
+| **Transfers have arrived** (Des transferts sont arrivés) | Au moins un transfert de valeur a atteint l'adresse. Cela n'indique ni qui l'a envoyé ni ce qu'il vaut. |
+| **Nothing received yet** (Rien reçu pour l'instant) | L'explorateur a listé tout l'historique de l'adresse et rien n'est jamais arrivé. C'est normal avant qu'un service atteigne votre seuil de paiement, ou pour un service qui ne paie que sur demande. |
+| **Receipts not checked** (Réceptions non vérifiées) | L'explorateur a échoué, l'historique dépasse une page, un paiement n'est pas encore confirmé, ou aucun explorateur ne peut répondre pour cette chaîne. Survolez pour voir pourquoi. |
+
+Bitcoin répond sans clé. Ethereum et Polygon nécessitent votre propre
+[clé d'API Etherscan](https://etherscan.io/apis) dans `CASHPILOT_ETHERSCAN_API_KEY`,
+car les nœuds RPC publics ne peuvent pas lister les transferts. CashPilot ne fournit aucune clé partagée.
+Etherscan voit alors quelles adresses vous vérifiez, reliées à votre compte.
+
+Sur Ethereum et Polygon, CashPilot lit toutes les listes qu'Etherscan tient pour
+l'adresse : transferts de jetons (ERC-20, ERC-721 et ERC-1155), transactions simples et internes,
+récompenses de bloc et, sur Ethereum, récompenses d'oncle et retraits de
+validateur. Un transfert de l'adresse vers elle-même ne compte pas. Un crédit
+n'est listé par aucun explorateur : un contrat de jeton peut donner des jetons à une adresse pendant
+la création du contrat, sans enregistrement de transfert. Aucun service ne paie de cette façon.
+
+Kaspa n'affiche que **Transfers have arrived** (Des transferts sont arrivés), lorsque l'adresse détient un solde :
+on ne peut pas compter sur son explorateur public pour lister l'historique complet d'une adresse.
+Solana reste non vérifié : un paiement en jetons arrive sur un compte de jetons distinct que
+l'historique propre de l'adresse ne liste pas.
+
+Une variable `CASHPILOT_ONCHAIN_URL_<CHAIN>` vide désactive aussi cette vérification pour cette
+chaîne.
 
 ## Choisir où part la consultation { #choose-where-the-lookup-goes }
 
