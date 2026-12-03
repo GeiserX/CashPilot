@@ -2780,6 +2780,33 @@ def test_remove_reports_only_what_was_there_to_take_out(fw):
     assert ("host firewall rules" in removed) is fw
 
 
+@pytest.mark.parametrize("stays", ["none", "firewalld", "user"])
+def test_undo_reports_the_trusted_zone_entry_and_the_user_removed_only_once_they_are_gone(stays):
+    # firewalld refuses to take the interface out of the trusted zone, or
+    # userdel fails: each was there before, but is not gone now. Undo must
+    # list it as left, never as removed too. The control (none): both go.
+    r = _remove_run(
+        _DESKTOP_INSTALLED.replace(
+            "write_install_json",
+            'touch "$T/fw"; L_USER_CREATED=true L_FIREWALLD_BEFORE=false L_IP_FORWARD_WAS=1; write_install_json',
+        )
+        + r"""
+STAYS=%s
+if [ "$STAYS" = firewalld ]; then
+  eval "stub_$(declare -f firewall-cmd)"
+  firewall-cmd() { case "$*" in *--remove-interface*) call "firewall-cmd $*"; return 1 ;; esac; stub_firewall-cmd "$@"; }
+fi
+if [ "$STAYS" = user ]; then userdel() { call "userdel $*"; return 1; }; fi
+""".replace("STAYS=%s", f"STAYS={stays}")
+    )
+    removed, left = r["json"]["removed"], r["json"]["left"]
+    fw, user = "firewalld trusted interface cpvm-host", "user cashpilot-vm"
+    assert (fw in removed) is (stays != "firewalld"), r["json"]
+    assert (user in removed) is (stays != "user"), r["json"]
+    assert ("firewalld trusted interface" in left) is (stays == "firewalld"), r["json"]
+    assert (user in left) is (stays == "user"), r["json"]
+
+
 @pytest.mark.parametrize("save", ["still-there", "unreadable"])
 def test_remove_reports_host_rules_removed_only_once_they_read_back_gone(save):
     # The chains were there, and deleting them failed (the xtables lock timed
