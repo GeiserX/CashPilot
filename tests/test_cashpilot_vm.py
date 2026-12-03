@@ -1780,6 +1780,37 @@ cat "$T/argv" "$T/stdin"
     assert header == f'header = "Authorization: Bearer {key}"'
 
 
+_KEY = "Abc_def-0123456789Abc_def-0123456789Abc_def"
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        # The Desktop owner owns worker.key: a newline and a curl directive
+        # would run as root in curl's config.
+        _KEY + '\nurl = "file:///etc/shadow"',
+        _KEY + "\n",
+        _KEY[:-1],
+        _KEY + "A",
+        _KEY[:-1] + "=",
+    ],
+)
+def test_root_sends_curl_only_a_key_in_the_installers_format(content):
+    body = r"""
+mkdir -p "$DESKTOP_DIR"; printf '%s' "$CONTENT" >"$DESKTOP_DIR/worker.key"
+curl() { cat >>"$T/curl"; printf '%s' '{"client_id": "c-1", "docker_available": true}'; }
+if worker_status_ok; then echo ANSWERS; else echo REFUSED; fi
+if [ -e "$T/curl" ]; then echo CURL; cat "$T/curl"; else echo NO-CURL; fi
+"""
+    proc = _desktop(body, env={"CONTENT": content})
+    out = _ok(proc).splitlines()
+    assert out == ["REFUSED", "NO-CURL"], out
+    assert "worker.key" in proc.stderr
+    # The control: the installer's own format reaches curl, on stdin only.
+    out = _ok(_desktop(body, env={"CONTENT": _KEY})).splitlines()
+    assert out == ["ANSWERS", "CURL", f'header = "Authorization: Bearer {_KEY}"'], out
+
+
 _INSTALL_STUBS = r"""
 OWNER=$1; SCRIPT_FILE=$2; LOG=$T/calls; : >"$LOG"
 DESKTOP=0; OWNER_UID=""

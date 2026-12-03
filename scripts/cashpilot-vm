@@ -2052,9 +2052,17 @@ worker_status_ok() {
 }
 
 # The body of a 200 from the worker's /api/status, asked with Desktop's key.
+# The owner owns worker.key and can rewrite it, so root reads it once and
+# sends curl only desktop_make_key's exact format: a newline in it would be a
+# curl directive run as root. The x keeps a trailing newline to be refused.
 worker_status_body() {
   local key
-  key=$(cat "$DESKTOP_DIR/worker.key") || return 1
+  key=$(cat "$DESKTOP_DIR/worker.key" && printf x) || return 1
+  key=${key%x}
+  if ! [[ "$key" =~ ^[A-Za-z0-9_-]{43}$ ]]; then
+    warn "$DESKTOP_DIR/worker.key is not a key cashpilot-vm made; not asking the worker"
+    return 1
+  fi
   printf 'header = "Authorization: Bearer %s"\n' "$key" |
     curl -q -K - --noproxy '*' --interface "$VETH_HOST" -fsS --max-time 5 "http://$VN_IP:$GUEST_WORKER_PORT/api/status"
 }
