@@ -7756,10 +7756,14 @@ const CP = (() => {
     const button = document.getElementById('update-run');
     sel.disabled = true;
     if (button) button.disabled = true;
+    // Another box picked while this save runs starts a new read. The controls on
+    // screen then belong to this box, and the read replaces them: they stay off.
+    const read = _updateCardReads;
     try {
       await api('/api/config', { method: 'POST', body: { data: { [`worker_${clientId}_upgrade_mode`]: sel.value } } });
       await loadUpdateCard();
     } catch (err) {
+      if (read !== _updateCardReads) return;
       // Show what is stored, not what was asked for.
       sel.value = saved;
       sel.disabled = false;
