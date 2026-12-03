@@ -32,7 +32,9 @@ as before.
 
 **If your own pipeline updates CashPilot**, you can now lock a server against
 dashboard updates. Add `CASHPILOT_UPGRADE_MODE=announce` to the `.env` next to
-its compose file, then run `docker compose up -d`. The shipped compose files
+its compose file. Then run `docker compose up -d` with the same `-f` options
+you started it with (`-f docker-compose.worker.yml` on a worker-only server).
+The shipped compose files
 pass the variable to the worker. If you keep your own copy of the compose
 file, add `- CASHPILOT_UPGRADE_MODE=${CASHPILOT_UPGRADE_MODE:-}` to the
 worker's `environment:` list, or the worker never sees it.
