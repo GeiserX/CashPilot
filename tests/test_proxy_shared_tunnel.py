@@ -5459,6 +5459,25 @@ class TestRoundThreeFollowups:
         with patch.object(proxy_tunnel, "_members", trip_while_members_are_read):
             assert proxy_tunnel._source_tripped(docker, stale)
 
+    def test_the_last_trip_read_of_an_isolated_source_sees_an_inner_trip_during_the_gate_read(self, docker):
+        """tripped() reads the inner, then looks the gate up. An inner trip while Docker answers about the gate
+        must show: the inner is read again after the gate."""
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        stale = copy.copy(tunnel)
+        gate_of = proxy_tunnel._gate_of
+
+        def trip_while_the_gate_is_read(client, source):
+            gate = gate_of(client, source)
+            _tripped(tunnel)
+            return gate
+
+        with (
+            patch.object(proxy_tunnel, "held", return_value=set()),
+            patch.object(proxy_tunnel, "_gate_of", trip_while_the_gate_is_read),
+        ):
+            assert proxy_tunnel._source_tripped(docker, stale)
+
     def test_a_legacy_tunnel_that_trips_holds_only_its_own_copy_not_one_from_a_healthy_tunnel(self, docker):
         """Two legacy pairs migrate; the second one's tunnel trips while its copy moves. The copy that moved
         from the first, healthy tunnel never lived behind the tripped one: it runs on, unheld."""
