@@ -75,7 +75,7 @@ class TestWhatCountsAsAStray:
         def git(*args):
             subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
 
-        git("init")
+        git("init", "-b", "stray-test-base")
         git("config", "user.name", "Test User")
         git("config", "user.email", "test@example.test")
         git("config", "commit.gpgsign", "false")
