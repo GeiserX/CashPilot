@@ -10,7 +10,7 @@ nothing is destroyed when the guard fires.
 from __future__ import annotations
 
 import os
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 # Must be set before app.worker_api is imported: with no key configured the
 # worker refuses every request, so this module would otherwise pass only when
@@ -61,6 +61,11 @@ class TestCatalogDeclaration:
 
 
 class TestRemoveGuard:
+    @pytest.fixture(autouse=True)
+    def _no_unfinished_restore(self, monkeypatch):
+        monkeypatch.setattr(orchestrator, "_restore_helper", lambda slug: None)
+        monkeypatch.setattr(orchestrator, "restore_marks", lambda: {})
+
     def test_critical_volume_delete_is_refused(self):
         container = _container([_volume_mount("storj-identity", "/app/identity")])
         with (
@@ -84,6 +89,7 @@ class TestRemoveGuard:
             orchestrator.remove_service("storj", delete_volumes=True)
 
         container.remove.assert_not_called()
+        container.stop.assert_not_called()
         # The refusal reads each volume (critical_set names when it was made); it removes none.
         client.volumes.get.return_value.remove.assert_not_called()
         client.volumes.remove.assert_not_called()
@@ -164,8 +170,19 @@ class TestRemoveGuard:
         with patch.object(orchestrator, "_find_container", return_value=container):
             result = orchestrator.remove_service("storj", delete_volumes=False)
 
-        container.remove.assert_called_once()
+        assert container.method_calls[:2] == [call.stop(timeout=300), call.remove()]
         assert result["deleted_volumes"] == []
+
+    def test_failed_stop_leaves_the_container_in_place(self):
+        container = _container([_volume_mount("storj-identity", "/app/identity")])
+        container.stop.side_effect = orchestrator.APIError("stop failed")
+        with (
+            patch.object(orchestrator, "_find_container", return_value=container),
+            pytest.raises(orchestrator.APIError, match="stop failed"),
+        ):
+            orchestrator.remove_service("storj")
+
+        container.remove.assert_not_called()
 
 
 class TestCatalogRobustness:
