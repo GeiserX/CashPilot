@@ -538,6 +538,14 @@ class TestTheWayOut:
         alerts.run(_UP)
         assert ("account_disabled", "iproyal") not in alerts.rows
 
+    def test_a_restored_untimed_refusal_does_not_override_a_known_old_refusal(self):
+        alerts = _Alerts()
+        alerts.run(THREE_BOXES)
+        alerts.balance_read(datetime(2026, 11, 2, 9, 0, tzinfo=UTC))
+        alerts.restore()
+        alerts.run([_status("alpha", 1, status="exited", fatal_at="2026-11-02T08:00:00Z")])
+        assert ("account_disabled", "iproyal") not in alerts.rows
+
     def test_a_failed_balance_stamp_write_does_not_hide_a_newer_refusal(self):
         alerts = _Alerts()
         read_at = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
