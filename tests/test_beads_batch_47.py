@@ -129,9 +129,9 @@ class TestTheHeartbeatGuardEnforcesIt:
             for patcher in (
                 patch("app.main.FLEET_API_KEY", "test-fleet-key"),
                 patch(
-                    "app.main.database.get_worker_key_state",
+                    "app.main.database.get_worker_auth_state",
                     new_callable=AsyncMock,
-                    return_value=("existing-key", False),
+                    return_value=(1, "existing-key", False),
                 ),
                 patch("app.main.database.get_worker_key", new_callable=AsyncMock, return_value="existing-key"),
                 patch(
@@ -183,9 +183,9 @@ class TestTheHeartbeatGuardEnforcesIt:
         with (
             patch("app.main.FLEET_API_KEY", "test-fleet-key"),
             patch(
-                "app.main.database.get_worker_key_state",
+                "app.main.database.get_worker_auth_state",
                 new_callable=AsyncMock,
-                return_value=("own-key", True),
+                return_value=(1, "own-key", True),
             ),
             patch("app.main.database.confirm_worker_key", new_callable=AsyncMock),
             patch("app.main.database.upsert_worker", new_callable=AsyncMock, return_value=1),
@@ -202,7 +202,7 @@ class TestTheHeartbeatGuardEnforcesIt:
         """Nothing about this may block a genuinely new worker."""
         with (
             patch("app.main.FLEET_API_KEY", "test-fleet-key"),
-            patch("app.main.database.get_worker_key_state", new_callable=AsyncMock, return_value=(None, False)),
+            patch("app.main.database.get_worker_auth_state", new_callable=AsyncMock, return_value=(None, None, False)),
             patch("app.main.database.set_worker_key", new_callable=AsyncMock),
             patch("app.main.database.upsert_worker", new_callable=AsyncMock, return_value=1),
         ):

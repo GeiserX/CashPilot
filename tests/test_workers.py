@@ -415,9 +415,9 @@ class TestStaleWorkerPurge:
         with (
             patch.object(main, "FLEET_API_KEY", FLEET_KEY),
             patch(
-                "app.main.database.get_worker_key_state",
+                "app.main.database.get_worker_auth_state",
                 new_callable=AsyncMock,
-                return_value=(worker_key, True),
+                return_value=(1, worker_key, True),
             ),
         ):
             state = _run(_authenticate_worker_heartbeat(_request(worker_key), "srv-1"))

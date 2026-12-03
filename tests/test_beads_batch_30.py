@@ -36,7 +36,7 @@ async def _log_for_undecryptable_key(caplog):
         def __getitem__(self, key):
             return dict.__getitem__(self, key)
 
-    row = _Row({"api_key_enc": "enc:not-a-real-token", "key_confirmed": 1})
+    row = _Row({"id": 1, "api_key_enc": "enc:not-a-real-token", "key_confirmed": 1})
 
     class _Cursor:
         async def fetchone(self):

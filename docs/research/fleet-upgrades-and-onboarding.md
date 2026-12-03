@@ -243,6 +243,11 @@ a different transport, and is rejected for the same reason.
   own key, the token is never accepted again. Removing the worker unbinds its
   token, so the old token never reaches a later enrolment of the same id, and
   that later enrolment may use the shared key again.
+* **One row per heartbeat.** A heartbeat writes only to the worker row its
+  token or key was checked against, and a first contact only creates a row.
+  If the owner removes the worker and the same id enrols again while a
+  heartbeat runs, that heartbeat gets a 401. It never changes the new row's
+  address or key, and never confirms its key.
 * **No shared key to a token worker.** Today the dashboard signs calls to a
   worker whose key is unconfirmed with the shared fleet key. For a worker that
   enrolled with a token, that would hand the shared key to whatever address
