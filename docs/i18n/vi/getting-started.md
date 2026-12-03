@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # Bắt đầu { #getting-started }
 
@@ -253,9 +253,7 @@ ngoài ra không gì khác. Nó không thể liệt kê image của máy chủ h
 làm được điều đó cũng sẽ thấy và xóa được image của mọi chương trình khác trên máy chủ.
 Xem [những gì proxy từ chối](security-defaults.md#docker-socket-proxy).
 
-**Bước 1: xóa các image lơ lửng (dangling).** Image lơ lửng không có tag và không được
-container nào sử dụng, dù đang chạy hay đã dừng. Khi cập nhật qua một tag thay đổi như
-`X.Y` hoặc `latest`, các image này có thể còn lại.
+**Bước 1: xóa các image lơ lửng (dangling).** Image lơ lửng không có tag. `docker image prune` giữ lại các image mà container đang chạy hoặc đã dừng đang sử dụng. Khi cập nhật qua một tag thay đổi như `X.Y` hoặc `latest`, các image lơ lửng có thể còn lại.
 
 ```bash
 docker image prune
@@ -305,16 +303,19 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Chạy lại lệnh `used=` ngay trước khi xóa từng tag. Bỏ qua `-f` và giữ image nếu Docker
-báo xung đột. Docker có thể xóa tag trong khi container vẫn dùng image nếu còn tham
-chiếu khác. Giữ tag hiện tại và tag trước đó để có thể quay lại.
-
-Sau đó xóa từng tag cũ theo tên, mỗi lần một tag:
+Kiểm tra xem container nào sử dụng image ngay trước khi xóa tag. Lệnh chỉ xóa tag nếu Docker không tìm thấy container nào sử dụng image đó:
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+Bỏ qua `-f` và giữ image nếu Docker
+báo xung đột. Docker có thể xóa tag trong khi container vẫn dùng image nếu còn tham
+chiếu khác. Giữ tag hiện tại và tag trước đó để có thể quay lại.
 
 Cột **Host disk** (Đĩa máy chủ) của bảng điều khiển hiển thị dung lượng trống trên hệ thống file
 chứa `/data` của worker. Image thường nằm trên cùng hệ thống file đó, dưới

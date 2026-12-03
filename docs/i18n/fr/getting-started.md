@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # Premiers pas { #getting-started }
 
@@ -253,9 +253,7 @@ et rien d'autre. Il ne peut ni lister les images de l'hôte ni en supprimer une.
 le pourrait verrait et supprimerait aussi les images de tous les autres programmes de l'hôte.
 Consultez [ce que le proxy refuse](security-defaults.md#docker-socket-proxy).
 
-**Étape 1 : supprimer les images orphelines (dangling).** Une image orpheline n’a pas
-de tag et aucun conteneur, actif ou arrêté, ne l’utilise. La mise à jour d’un tag
-mobile comme `X.Y` ou `latest` peut laisser de telles images.
+**Étape 1 : supprimer les images orphelines (dangling).** Une image orpheline n’a pas de tag. La commande `docker image prune` conserve les images utilisées par un conteneur, actif ou arrêté. Une mise à jour via un tag mobile comme `X.Y` ou `latest` peut laisser des images orphelines.
 
 ```bash
 docker image prune
@@ -306,17 +304,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Relancez la commande `used=` juste avant de retirer chaque tag. Omettez `-f` et gardez
-l’image si Docker signale un conflit. Docker peut retirer un tag même si un conteneur
-utilise l’image, tant qu’une autre référence subsiste. Gardez le tag actuel et le
-précédent pour pouvoir revenir en arrière.
-
-Supprimez ensuite chaque ancien tag par son nom, un à la fois :
+Vérifiez si un conteneur utilise l’image juste avant de supprimer le tag. La commande supprime le tag uniquement si Docker ne trouve aucun conteneur qui utilise l’image :
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+Omettez `-f` et gardez
+l’image si Docker signale un conflit. Docker peut retirer un tag même si un conteneur
+utilise l’image, tant qu’une autre référence subsiste. Gardez le tag actuel et le
+précédent pour pouvoir revenir en arrière.
 
 La colonne **Host disk** (Disque de l'hôte) du tableau de bord affiche l'espace libre du système de fichiers qui
 contient le `/data` du worker. Les images se trouvent en général sur le même système de fichiers, sous

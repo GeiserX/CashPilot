@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # Pagsisimula { #getting-started }
 
@@ -253,9 +253,7 @@ at wala nang iba. Hindi nito kayang ilista ang mga image ng host o magbura ng is
 kayang gawin iyon ay makikita at mabubura rin ang mga image ng bawat iba pang program sa host.
 Tingnan ang [ano ang tinatanggihan ng proxy](security-defaults.md#docker-socket-proxy).
 
-**Hakbang 1: alisin ang mga dangling image.** Ang dangling image ay walang tag at hindi
-ginagamit ng anumang container, tumatakbo man o nakahinto. Maaaring maiwan ito matapos
-mag-update sa tag na gumagalaw gaya ng `X.Y` o `latest`.
+**Hakbang 1: alisin ang mga dangling image.** Walang tag ang dangling image. Pinapanatili ng `docker image prune` ang mga image na ginagamit ng tumatakbo o nakahintong container. Maaaring may maiwang dangling image kapag nag-update ka gamit ang gumagalaw na tag gaya ng `X.Y` o `latest`.
 
 ```bash
 docker image prune
@@ -306,17 +304,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Patakbuhin ulit ang `used=` command bago alisin ang bawat tag. Huwag lagyan ng `-f` at
-panatilihin ang image kapag nag-ulat ang Docker ng conflict. Maaaring maalis ang tag
-habang ginagamit ang image kung may isa pang reference. Panatilihin ang kasalukuyan at
-dating tag para makabalik.
-
-Pagkatapos, alisin ang bawat lumang tag ayon sa pangalan, isa-isa:
+Tingnan kung may gumagamit ng image bago alisin ang tag. Inaalis lang ng utos ang tag kapag walang nahanap na container ang Docker na gumagamit ng image:
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+Huwag lagyan ng `-f` at
+panatilihin ang image kapag nag-ulat ang Docker ng conflict. Maaaring maalis ang tag
+habang ginagamit ang image kung may isa pang reference. Panatilihin ang kasalukuyan at
+dating tag para makabalik.
 
 Ipinapakita ng column na **Host disk** (Disk ng host) sa dashboard ang bakanteng espasyo sa filesystem na
 naglalaman ng `/data` ng worker. Kadalasang nasa parehong filesystem ang mga image, sa ilalim ng

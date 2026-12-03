@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # Pierwsze kroki { #getting-started }
 
@@ -253,9 +253,7 @@ i nic więcej. Worker nie może wylistować obrazów hosta ani żadnego usunąć
 by to potrafił, widziałby i usuwał też obrazy każdego innego programu na hoście.
 Zobacz [co odrzuca proxy](security-defaults.md#docker-socket-proxy).
 
-**Krok 1: usuń wiszące obrazy.** Wiszący obraz nie ma tagu i nie jest używany przez
-żaden kontener, działający ani zatrzymany. Aktualizacja za pomocą zmiennego tagu,
-takiego jak `X.Y` lub `latest`, może pozostawić takie obrazy.
+**Krok 1: usuń wiszące obrazy.** Wiszący obraz nie ma tagu. Polecenie `docker image prune` zachowuje obrazy używane przez uruchomione lub zatrzymane kontenery. Aktualizacja za pomocą zmiennego tagu, np. `X.Y` lub `latest`, może pozostawić wiszące obrazy.
 
 ```bash
 docker image prune
@@ -304,17 +302,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Uruchom ponownie polecenie `used=` bezpośrednio przed usunięciem każdego tagu. Pomiń
-`-f` i zachowaj obraz, jeśli Docker zgłosi konflikt. Docker może usunąć tag, gdy
-kontener używa obrazu, jeśli pozostaje inna referencja. Zachowaj obecny i poprzedni
-tag, by móc przywrócić poprzednią wersję.
-
-Potem usuwaj każdy stary tag po nazwie, po jednym:
+Tuż przed usunięciem tagu sprawdź, czy jakiś kontener używa obrazu. Polecenie usuwa tag tylko wtedy, gdy Docker nie znajdzie kontenera korzystającego z tego obrazu:
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+Pomiń
+`-f` i zachowaj obraz, jeśli Docker zgłosi konflikt. Docker może usunąć tag, gdy
+kontener używa obrazu, jeśli pozostaje inna referencja. Zachowaj obecny i poprzedni
+tag, by móc przywrócić poprzednią wersję.
 
 Kolumna **Host disk** (Dysk hosta) w panelu pokazuje wolne miejsce w systemie plików, na którym
 leży `/data` workera. Obrazy zwykle leżą w tym samym systemie plików, w katalogu

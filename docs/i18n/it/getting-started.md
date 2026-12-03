@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # Primi passi { #getting-started }
 
@@ -253,9 +253,7 @@ e nient'altro. Non può elencare le immagini dell'host né eliminarne una. Un wo
 potesse farlo vedrebbe ed eliminerebbe anche le immagini di ogni altro programma sull'host.
 Vedi [cosa rifiuta il proxy](security-defaults.md#docker-socket-proxy).
 
-**Passaggio 1: rimuovi le immagini orfane.** Un’immagine orfana non ha tag e nessun
-container, in esecuzione o arrestato, la usa. Aggiornare un tag mobile come `X.Y` o
-`latest` può lasciare immagini orfane.
+**Passaggio 1: rimuovi le immagini orfane.** Un’immagine orfana non ha tag. `docker image prune` conserva le immagini usate da container in esecuzione o arrestati. Un aggiornamento tramite un tag mobile come `X.Y` o `latest` può lasciare immagini orfane.
 
 ```bash
 docker image prune
@@ -305,17 +303,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Riesegui il comando `used=` subito prima di rimuovere ogni tag. Ometti `-f` e conserva
-l’immagine se Docker segnala un conflitto. Docker può rimuovere un tag anche se un
-container usa l’immagine, purché rimanga un altro riferimento. Conserva il tag attuale
-e quello precedente per tornare indietro.
-
-Poi rimuovi ogni vecchio tag per nome, uno alla volta:
+Subito prima di rimuovere il tag, verifica se un container usa l’immagine. Il comando rimuove il tag solo se Docker non trova container che usano quell’immagine:
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+Ometti `-f` e conserva
+l’immagine se Docker segnala un conflitto. Docker può rimuovere un tag anche se un
+container usa l’immagine, purché rimanga un altro riferimento. Conserva il tag attuale
+e quello precedente per tornare indietro.
 
 La colonna **Host disk** (Disco dell'host) della dashboard mostra lo spazio libero sul filesystem che
 contiene la `/data` del worker. Le immagini di solito stanno sullo stesso filesystem, sotto

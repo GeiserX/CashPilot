@@ -251,10 +251,7 @@ and nothing else. It cannot list the host's images or delete one. A worker that
 could would also see and delete the images of every other program on the host.
 See [what the proxy refuses](security-defaults.md#docker-socket-proxy).
 
-**Step 1: remove dangling images.** A dangling image has no tag and no
-container uses it, running or stopped. An update over a moving tag such as
-`X.Y` (a series such as the one the compose files pin) or `latest` can leave
-these behind.
+**Step 1: remove dangling images.** A dangling image has no tag. Docker keeps images used by running or stopped containers when you run `docker image prune`. Updating a moving tag such as `X.Y` or `latest` can leave dangling images behind.
 
 ```bash
 docker image prune
@@ -309,12 +306,14 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Run the `used=` command again immediately before removing each old tag.
-If the tag is still unused, remove it by name.
+Check for containers that use the image immediately before removing each old tag. This command removes the tag only if Docker finds no containers using the image.
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
 
 Leave off `-f` and keep the image if Docker reports a conflict. Docker can
