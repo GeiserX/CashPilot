@@ -4941,8 +4941,13 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
 
     ids = (name, old_id, clone_id)
     source_id = _tunnel_id_of(aside)
-    source = _get(client, source_id) if source_id else None
     recovery_source_id = "" if phase == "committed" else source_id
+    try:
+        source = _get(client, source_id) if source_id else None
+    except (DockerException, requests.exceptions.RequestException):
+        if recovery_source_id:
+            raise  # a pending move still needs to check the source for a trip
+        source = None
     clone = holder if holder is not None and aside is not None else staged
     destination_id = _tunnel_id_of(clone)
     destination = _get(client, destination_id) if destination_id else None
