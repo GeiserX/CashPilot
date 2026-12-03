@@ -126,7 +126,7 @@ class TestItRefusesToSpeakTooSoon:
     def test_flat_earnings_are_nothing_to_reconcile(self):
         v = pr.reconcile(
             address="0xabc",
-            observations=obs(("2026-07-01", 4), ("2026-07-10", 4), ("2026-07-20", 4)),
+            observations=obs(*[(f"2026-07-{d:02d}", 6) for d in range(1, 11)]),
             receipts=[],
             terms=AUTO,
         )
@@ -137,7 +137,9 @@ class TestItRefusesToSpeakTooSoon:
         """Ends where it started: no accrual was actually claimed."""
         v = pr.reconcile(
             address="0xabc",
-            observations=obs(("2026-07-01", 5), ("2026-07-10", 9), ("2026-07-20", 5)),
+            observations=obs(
+                *zip([f"2026-07-{d:02d}" for d in range(1, 11)], [6, 7, 8, 9, 9, 8, 7, 6, 6, 6], strict=True)
+            ),
             receipts=[],
             terms=AUTO,
         )
@@ -164,6 +166,22 @@ class TestItRefusesToSpeakTooSoon:
         days = [f"2026-07-{d:02d}" for d in range(1, 13)]
         amounts = [6, 7, 8, 9, 10, 5, 11, 12, 13, 14, 15, 16]
         v = pr.reconcile(address="0xabc", observations=obs(*zip(days, amounts, strict=True)), receipts=[], terms=AUTO)
+        assert v["state"] == pr.BELOW_MINIMUM and not v["is_finding"]
+
+    def test_older_readings_before_a_gap_do_not_judge_the_newest_run(self):
+        """An older, higher reading or one in another unit says nothing about now."""
+        run = [(f"2026-07-{d:02d}", 6 + d) for d in range(10, 18)]
+        higher = obs(("2026-07-01", 99), *run)
+        other_unit = [pr.Observation(day="2026-07-01", amount=Decimal("1"), currency="USD"), *obs(*run)]
+        for o in (higher, other_unit):
+            v = pr.reconcile(address="0xabc", observations=o, receipts=[], terms=AUTO)
+            assert v["is_finding"] and v["held_days"] == 7, v
+
+    def test_a_reading_in_another_unit_ends_the_run(self):
+        days = [f"2026-07-{d:02d}" for d in range(1, 13)]
+        o = obs(*[(d, 6 + i) for i, d in enumerate(days)])
+        o[5] = pr.Observation(day=o[5].day, amount=o[5].amount, currency="USD")
+        v = pr.reconcile(address="0xabc", observations=o, receipts=[], terms=AUTO)
         assert v["state"] == pr.BELOW_MINIMUM and not v["is_finding"]
 
     def test_unparseable_days_refuse_rather_than_assume(self):

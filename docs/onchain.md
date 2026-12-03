@@ -68,20 +68,25 @@ four of these are true:
   catalog's minimum while nothing is due.
 - Nothing has ever arrived at the payout address, and the explorer listed its
   whole history.
-- For at least 7 days in a row, up to the newest reading, the lowest balance
-  CashPilot read each day was above that minimum. A day exactly on the minimum
-  does not count. The newest reading must be from today or yesterday.
+- For at least 7 full days, up to the newest reading, the lowest balance
+  CashPilot read each day was above that minimum. That is 8 daily readings in a
+  row: the first one starts the count. A day exactly on the minimum does not
+  count. The newest reading must be from today or yesterday.
 - The balance grew during those days. A balance that only stays where it is
   shows no new earnings, so CashPilot cannot tell whether a payout is due.
 
 CashPilot counts back from the newest reading. A day with no reading, a reading
-for another address, or a reading in another currency ends the count. Only this
-server's own readings count: balances imported from workers do not. Readings
-from before CashPilot recorded the address and the day's lowest balance do not
-count either, so the warning can appear only after a week of new readings.
+for another address, or a reading in another currency ends the count, and
+nothing before that point matters. Only this server's own readings count:
+balances imported from workers do not. Readings from before CashPilot recorded
+the address and the day's lowest balance do not count either, so the warning
+can appear only after a week of new readings.
 
 Just before it shows the warning, CashPilot asks the explorer again and skips
-its cache. A payout that arrived a few minutes ago removes the warning at once.
+its cache. A payout that arrived a few minutes ago removes the warning at once,
+and the row shows that newer answer. If a new reading lands while the explorer
+answers, CashPilot drops the warning until the next check. If the page cannot
+refresh the receipts, it takes any warning down until a check succeeds.
 
 The warning does not apply if you have a custom payout agreement with the
 service, or if it pays you over Lightning: the explorer sees neither. Otherwise

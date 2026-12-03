@@ -1811,7 +1811,12 @@ async def upsert_earnings(
                 -- cycle (provider outage after a restart cleared the cache) the new
                 -- value is NULL, and overwriting a known-good rate with it would
                 -- destroy the very data this column exists to preserve.
-                fx_rate_usd = COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd),
+                -- Only for the same unit: a rate for another coin would price
+                -- this balance wrongly, and no rate is the honest answer.
+                fx_rate_usd = CASE
+                    WHEN earnings.currency IS excluded.currency
+                    THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd)
+                    ELSE excluded.fx_rate_usd END,
                 created_at = datetime('now')
             -- The balance guard preserves created_at when nothing changed, but it also
             -- meant a row already stored with a NULL rate (written pre-upgrade, or when
@@ -1886,7 +1891,11 @@ async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
                 ON CONFLICT(platform, source, date) DO UPDATE SET
                     balance = excluded.balance,
                     currency = excluded.currency,
-                    fx_rate_usd = COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd),
+                    -- The kept rate must be for the same unit (see upsert_earnings).
+                    fx_rate_usd = CASE
+                        WHEN earnings.currency IS excluded.currency
+                        THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd)
+                        ELSE excluded.fx_rate_usd END,
                     -- An imported balance carries no address and no low, so a
                     -- day it overwrites no longer proves anything about either.
                     payout_address = CASE WHEN earnings.payout_address IS NULL THEN NULL ELSE '' END,

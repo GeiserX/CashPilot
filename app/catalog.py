@@ -343,7 +343,7 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
             cashout.get("method") != "auto"
             or isinstance(minimum, bool)
             or not isinstance(minimum, (int, float))
-            or not math.isfinite(minimum)
+            or (isinstance(minimum, float) and not math.isfinite(minimum))
             or minimum <= 0
             or not str(cashout.get("currency") or "").strip()
         ):

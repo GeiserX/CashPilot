@@ -432,6 +432,9 @@ check('last year refreshes both date limits', fields.start.max === '2027-01-02' 
   p = page.loadReceipts(); pending.shift().resolve({receipts: {x: {state: 'known'}}, findings: {x: {held_days: 8}}}); await p; await settle();
   check('a later success hides the notice and fills the rows', notice.style.display === 'none' && filled === 1 && 'x' in page.receipts);
   check('the warnings arrive with the receipts', 'x' in page.findings);
+  p = page.loadReceipts(); pending.shift().reject(new Error('down')); await p; await settle();
+  check('a failed refresh takes the warnings down and redraws', Object.keys(page.findings).length === 0 && 'x' in page.receipts && filled === 2);
+  p = page.loadReceipts(); pending.shift().resolve({receipts: {x: {state: 'known'}}, findings: {}}); await p; await settle();
 
   const older = page.loadReceipts();
   const newer = page.loadReceipts();
@@ -439,7 +442,7 @@ check('last year refreshes both date limits', fields.start.max === '2027-01-02' 
   second.resolve({receipts: {y: {state: 'known'}}}); await newer; await settle();
   first.reject(new Error('late')); await older; await settle();
   check('an older request that fails late does not bring the notice back', notice.style.display === 'none', JSON.stringify(notice));
-  check('the newer answer stays', 'y' in page.receipts && filled === 2);
+  check('the newer answer stays', 'y' in page.receipts && filled === 4);
 
   const retry = html.match(/getElementById\('payout-receipts-retry'\)[\s\S]{0,120}addEventListener\('click', loadReceipts\)/);
   check('the Retry button runs the receipts request again', Boolean(retry));

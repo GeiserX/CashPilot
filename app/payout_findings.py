@@ -15,7 +15,10 @@ only gathers inputs that are sound, and refuses everything else:
 * the newest reading must be from today or yesterday, so the warning describes
   now, not a past the service may have settled since;
 * just before it is shown, the address is read again past the cache: a payout
-  that arrived minutes ago must not leave the warning up.
+  that arrived minutes ago must not leave the warning up. That newer answer
+  replaces the row's receipt, so the row never says "nothing arrived" beside a
+  payout the re-read saw. If a collection changed the readings meanwhile, the
+  warning is dropped: it would stand on readings that are no longer there.
 
 When any input is missing, there is no warning: never a guess.
 """
@@ -99,35 +102,43 @@ def _recent(day: str | None, today: date) -> bool:
     return today - timedelta(days=1) <= newest <= today
 
 
-async def finding(entry: dict[str, Any], receipt: dict[str, Any] | None, today: date) -> dict[str, Any] | None:
-    """The overdue warning for one registry row, or None."""
+async def finding(
+    entry: dict[str, Any], receipt: dict[str, Any] | None, today: date
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """(the overdue warning for one registry row or None, the fresher receipt or None).
+
+    The fresher receipt is the re-read made just before a warning; when there
+    is one, it is newer than ``receipt`` and must replace it.
+    """
     address, chain = entry.get("address"), entry.get("chain")
     if not address or not chain or not receipt:
-        return None
+        return None, None
     # Only a confirmed "nothing ever arrived", about this very address.
     if receipt.get("address") != address or receipt.get("state") != payout_receipts.KNOWN:
-        return None
+        return None, None
     if receipt.get("arrived") is not False:
-        return None
+        return None, None
     terms = terms_for(catalog.get_service(entry.get("slug") or ""))
     if terms is None:
-        return None
+        return None, None
     rows = await database.get_server_daily_lows(entry["slug"], days=HISTORY_DAYS)
     observations = _observations(rows, payout_receipts.normalise(chain, address))
     if not observations or not _recent(_newest_day(rows), today):
-        return None
+        return None, None
     verdict = payout_reconcile.reconcile(address=address, observations=observations, receipts=[], terms=terms)
     if not verdict["is_finding"]:
-        return None
+        return None, None
     again = await payout_receipts.receipts(chain, address, fresh=True)
     if again.get("state") != payout_receipts.KNOWN or again.get("arrived") is not False:
-        return None
+        return None, again
+    if await database.get_server_daily_lows(entry["slug"], days=HISTORY_DAYS) != rows:
+        return None, again
     return {
         "address": address,
         "held_days": verdict["held_days"],
         "minimum": str(terms.minimum),
         "currency": terms.currency,
-    }
+    }, again
 
 
 async def for_entries(
@@ -135,7 +146,9 @@ async def for_entries(
 ) -> dict[str, dict[str, Any]]:
     """slug -> the overdue warning, only for the rows that have one.
 
-    A failure here loses the warnings, never the receipts beside them.
+    Also writes each re-read made on the way into ``receipts``, so the caller
+    sends the newest answer for every row. A failure here loses the warnings,
+    never the receipts beside them.
     """
     today = today or datetime.now(UTC).date()
     out: dict[str, dict[str, Any]] = {}
@@ -144,10 +157,12 @@ async def for_entries(
         if not slug:
             continue
         try:
-            found = await finding(entry, receipts.get(slug), today)
+            found, fresher = await finding(entry, receipts.get(slug), today)
         except Exception as exc:  # noqa: BLE001 - no warning is the safe answer
             logger.warning("Could not judge the payouts of %s: %s", slug, type(exc).__name__)
             continue
+        if fresher is not None:
+            receipts[slug] = fresher
         if found:
             out[slug] = found
     return out
