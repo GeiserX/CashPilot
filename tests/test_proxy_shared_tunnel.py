@@ -9173,6 +9173,40 @@ class TestInterruptedCopyMoveRecovery:
         assert name in proxy_tunnel.held() and name not in proxy_tunnel.tripped_copies()
         assert proxy_tunnel.start("bitping", 3, unless_tripped=True)["exit"] == EXIT
 
+    @pytest.mark.parametrize("hold_write_fails", [False, True])
+    def test_a_destination_trip_during_the_commit_write_keeps_the_cap_held(self, docker, hold_write_fails):
+        _deploy_isolated()
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        proxy_tunnel.stop("bitping", 3)
+        docker.named(OWN_TUNNEL).remove()
+        record = proxy_tunnel._record_pair
+
+        def record_as_destination_trips(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "committed":
+                destination = docker.by_id[proxy_tunnel._tunnel_id_of(docker.named(name))]
+                _tripped(_gate(docker, destination))
+
+        hold_write = patch.object(
+            proxy_tunnel, "_hold_for_trip", side_effect=proxy_tunnel.ProxyTunnelError("read only")
+        )
+        expected = proxy_tunnel.ProxyTunnelError if hold_write_fails else proxy_tunnel.TunnelTripped
+        with (
+            patch.object(proxy_tunnel, "_record_pair", record_as_destination_trips),
+            hold_write if hold_write_fails else contextlib.nullcontext(),
+            pytest.raises(expected),
+        ):
+            proxy_tunnel.start("bitping", 3, _socks(), unless_tripped=True)
+
+        assert name in proxy_tunnel.tripped_copies()
+        proxy_tunnel.recover_moves(0)
+
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        with pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("bitping", 3, _socks(), unless_tripped=True)
+
     @pytest.mark.parametrize("send_settings", [False, True])
     def test_only_an_owner_start_can_resume_a_held_clone_whose_original_is_dead(
         self, docker, interrupted_move, send_settings
