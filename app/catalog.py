@@ -331,6 +331,22 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
     if category is not None and category not in _CATEGORIES:
         errors.append(f"{path.name}: invalid category {category!r} (expected one of {sorted(_CATEGORIES)})")
 
+    cashout = data.get("cashout")
+    if isinstance(cashout, dict) and "min_fixed" in cashout:
+        # It lets the Payouts page say a payout is overdue, so it must be
+        # exactly true and stand beside an automatic payout with a real minimum.
+        fixed, minimum = cashout["min_fixed"], cashout.get("min_amount")
+        if not isinstance(fixed, bool):
+            errors.append(f"{path.name}: cashout.min_fixed must be a boolean")
+        elif fixed and (
+            cashout.get("method") != "auto"
+            or isinstance(minimum, bool)
+            or not isinstance(minimum, (int, float))
+            or minimum <= 0
+            or not str(cashout.get("currency") or "").strip()
+        ):
+            errors.append(f"{path.name}: cashout.min_fixed needs method auto, a positive min_amount and its currency")
+
     status = data.get("status")
     if status is not None and status not in _VALID_STATUSES:
         errors.append(f"{path.name}: invalid status {status!r} (expected one of {sorted(_VALID_STATUSES)})")

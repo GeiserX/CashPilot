@@ -274,6 +274,23 @@
     return '<div class="' + cls + '" title="' + esc(tip) + '">' + esc(text) + '</div>';
   }
 
+  // The one judgement the page makes (CashPilot-ftrt): the balance has stayed at
+  // or above a payout minimum the user cannot change, for days up to now, and
+  // nothing ever arrived at the address. The server sends it only when every
+  // input is sound; anything else shows nothing here.
+  //
+  // Pure, string-returning, no DOM — so the harness can run it.
+  function findingLine(f, address) {
+    if (!f || !address || f.address !== address) return '';
+    var days = f.held_days;
+    if (typeof days !== 'number' || !isFinite(days) || days < 1) return '';
+    var tip = t('payouts.finding.overdue_tip', {
+      days: Math.floor(days), minimum: String(f.minimum || ''), currency: String(f.currency || '')
+    });
+    return '<div class="payout-missing payout-overdue" title="' + esc(tip) + '">'
+      + esc(t('payouts.finding.overdue', { days: Math.floor(days) })) + '</div>';
+  }
+
   // Why an address could not be checked, in the page's language. The server
   // sends a code; its English `detail` is for the API and the logs. A code this
   // page does not know reads as a plain "could not tell".
@@ -402,7 +419,8 @@
       + '<td class="p-chain">' + chain + '</td>'
       + '<td class="p-addr">' + payoutAddressCell(entry) + '</td>'
       + '<td class="p-bal payout-balance-cell" data-slug="' + esc(entry.slug) + '" data-address="' + esc(entry.address || '') + '">'
-      + balanceCell(_balances[entry.slug]) + receiptLine(_receipts[entry.slug], entry.address) + '</td>'
+      + balanceCell(_balances[entry.slug]) + receiptLine(_receipts[entry.slug], entry.address)
+      + findingLine(_findings[entry.slug], entry.address) + '</td>'
       + '</tr>';
   }
 
@@ -421,6 +439,7 @@
   var _entries = [];
   var _balances = {};
   var _receipts = {};
+  var _findings = {};
   // Whether the "Not deployed" fold was open before a filter opened it, so
   // clearing the filter puts the page back the way the user left it.
   var _restOpenBeforeFilter = null;
@@ -600,7 +619,8 @@
   function fillBalanceCells() {
     document.querySelectorAll('.payout-balance-cell').forEach(function (cell) {
       cell.innerHTML = balanceCell(_balances[cell.dataset.slug])
-        + receiptLine(_receipts[cell.dataset.slug], cell.dataset.address);
+        + receiptLine(_receipts[cell.dataset.slug], cell.dataset.address)
+        + findingLine(_findings[cell.dataset.slug], cell.dataset.address);
     });
   }
 
@@ -626,6 +646,7 @@
       return;
     }
     _receipts = data.receipts || {};
+    _findings = data.findings || {};
     if (failed) failed.style.display = 'none';
     fillBalanceCells();
   }

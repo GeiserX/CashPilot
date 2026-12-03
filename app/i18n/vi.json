@@ -11119,6 +11119,14 @@
     "text": "Lọc theo tên, chuỗi hoặc địa chỉ",
     "source": "0eb1651709bf"
   },
+  "payouts.finding.overdue": {
+    "text": "khoản thanh toán có vẻ bị trễ ({days, plural, other {# ngày}})",
+    "source": "fbcea3f3f868"
+  },
+  "payouts.finding.overdue_tip": {
+    "text": "Số dư đã ở mức bằng hoặc cao hơn ngưỡng thanh toán {minimum} {currency} trong {days, plural, other {# ngày}} tính đến hôm nay, và chưa từng có gì đến địa chỉ này. Dịch vụ này tự thanh toán khi số dư đạt ngưỡng đó và bạn không thể thay đổi điều này, nên lẽ ra đã phải có một khoản thanh toán. Hãy kiểm tra bảng điều khiển của dịch vụ.",
+    "source": "e67d85937de0"
+  },
   "payouts.go_but_has_earned_nothing": {
     "text": "Còn {remaining} nữa, nhưng gần đây dịch vụ này không kiếm được gì, nên với tốc độ hiện tại nó sẽ không bao giờ đạt tới.",
     "source": "4c2f6fe98fbc"

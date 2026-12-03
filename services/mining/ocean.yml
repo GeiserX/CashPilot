@@ -45,8 +45,11 @@ payment:
 cashout:
   method: auto
   dashboard_url: "https://ocean.xyz/stats"
-  # The pool's smallest on-chain threshold, so a payout above it is always seen.
+  # OCEAN's one on-chain threshold. Users cannot set another, so a balance
+  # above it is a payout due (https://ocean.xyz FAQ, checked 2026-12-03).
   min_amount: 0.01048576
+  # The minimum above is the payee's own threshold, not the lowest of a choice.
+  min_fixed: true
   currency: BTC
   notes: >-
     OCEAN pays on-chain to your address once your unpaid balance reaches the

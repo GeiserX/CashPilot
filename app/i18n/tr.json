@@ -11119,6 +11119,14 @@
     "text": "Ada, zincire veya adrese göre filtrele",
     "source": "0eb1651709bf"
   },
+  "payouts.finding.overdue": {
+    "text": "ödeme gecikmiş görünüyor ({days, plural, one {# gün} other {# gün}})",
+    "source": "fbcea3f3f868"
+  },
+  "payouts.finding.overdue_tip": {
+    "text": "Bakiye bugüne kadar {days, plural, one {# gün} other {# gün}} boyunca {minimum} {currency} ödeme eşiğinde veya üzerinde kaldı ve bu adrese şimdiye kadar hiçbir şey ulaşmadı. Bu hizmet, bakiye bu eşiğe ulaştığında kendiliğinden ödeme yapar ve bunu değiştiremezsiniz, bu yüzden bir ödemenin yapılmış olması gerekiyordu. Hizmetin kontrol panelini kontrol edin.",
+    "source": "e67d85937de0"
+  },
   "payouts.go_but_has_earned_nothing": {
     "text": "{remaining} kaldı, ancak bu son zamanlarda hiçbir şey kazanmadı, bu yüzden mevcut hızla oraya hiç ulaşamayacak.",
     "source": "4c2f6fe98fbc"

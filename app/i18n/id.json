@@ -11119,6 +11119,14 @@
     "text": "Saring menurut nama, chain, atau alamat",
     "source": "0eb1651709bf"
   },
+  "payouts.finding.overdue": {
+    "text": "pembayaran tampaknya terlambat ({days, plural, other {# hari}})",
+    "source": "fbcea3f3f868"
+  },
+  "payouts.finding.overdue_tip": {
+    "text": "Saldo sudah berada pada atau di atas batas minimum pembayaran {minimum} {currency} selama {days, plural, other {# hari}} hingga hari ini, dan belum pernah ada yang masuk ke alamat ini. Layanan ini membayar secara otomatis begitu saldo mencapai batas minimum itu, dan Anda tidak dapat mengubahnya, jadi seharusnya pembayaran sudah dilakukan. Periksa dasbor layanan tersebut.",
+    "source": "e67d85937de0"
+  },
   "payouts.go_but_has_earned_nothing": {
     "text": "Kurang {remaining} lagi, tetapi layanan ini belum menghasilkan apa pun akhir-akhir ini, jadi dengan laju saat ini layanan ini sama sekali tidak akan mencapainya.",
     "source": "4c2f6fe98fbc"

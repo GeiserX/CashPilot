@@ -630,10 +630,11 @@ class TestEndpoint:
             patch("app.main.auth.get_current_user", return_value={"u": "o", "r": "owner"}),
             patch("app.main.payout_registry.registry", AsyncMock(return_value={"entries": [], "summary": {}})),
             patch("app.main.payout_receipts.for_entries", AsyncMock(return_value=answer)),
+            patch("app.main.payout_findings.for_entries", AsyncMock(return_value={})),
         ):
             resp = self._client().get("/api/payout-receipts")
         assert resp.status_code == 200
-        assert resp.json() == {"receipts": answer}
+        assert resp.json() == {"receipts": answer, "findings": {}}
 
 
 def test_the_etherscan_key_and_address_never_reach_a_log_line(monkeypatch):

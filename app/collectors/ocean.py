@@ -107,6 +107,8 @@ class OceanCollector(BaseCollector):
                 currency="BTC",
                 warning=_warning(result),
                 hashrate=_hashrate(result),
+                # OCEAN pays the address the miner logs in with, the one read here.
+                payout_address=self.address,
             )
         except Exception as exc:
             base.log_failure(logger, "OCEAN", exc)

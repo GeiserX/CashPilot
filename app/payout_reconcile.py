@@ -33,13 +33,19 @@ needs ``PayoutTerms``: the service pays by itself, the payee's own threshold is
 known in the unit of the recorded balance, and that balance held at or above it
 for MIN_SPAN_DAYS. Without terms there is no finding.
 
-NOTHING PASSES TERMS YET, on purpose. An adversarial review found that the
-inputs CashPilot records today cannot support them: a pool's catalog minimum is
-only the lowest threshold a user may pick, a recorded series is not bound to
-the payout address it is compared against (the address can change), the daily
-upsert keeps one reading per day and loses a dip below the threshold, and one
-account can sum several nodes. Each is fixable, and each must be fixed before
-anything calls ``reconcile`` with terms.
+Terms come only from ``app/payout_findings.py``, and only where each input is
+sound (CashPilot-ftrt). An adversarial review found four ways the recorded
+inputs could accuse a service that paid, and each has its answer there:
+
+* a pool's catalog minimum is often only the lowest threshold a user may pick:
+  terms need ``cashout.min_fixed``, a minimum nobody can change;
+* a recorded series was not bound to the address it is compared against: only
+  readings stored with that very address count (``earnings.payout_address``);
+* the daily upsert kept one reading a day and lost a dip below the minimum:
+  observations are each day's lowest reading (``earnings.daily_low``), and a
+  day with no reading ends the run;
+* one account can sum several nodes against a per-node minimum: a provider
+  read node by node is never a single payee.
 """
 
 from __future__ import annotations
@@ -159,11 +165,24 @@ def _held_at_or_above(observations: list[Observation], minimum: Decimal) -> list
 
     A reading below the minimum ends the run: the balance dropped (a payout to
     some other address, or a reset), or it never got there. Either way the time
-    before it says nothing about whether a payout is overdue now.
+    before it says nothing about whether a payout is overdue now. A missing day
+    ends it too: nobody saw the balance that day, so it may have dropped.
     """
+    from datetime import date
+
     run: list[Observation] = []
     for o in sorted(observations, key=lambda o: o.day):
-        run = [*run, o] if o.amount >= minimum else []
+        if o.amount < minimum:
+            run = []
+            continue
+        if run:
+            try:
+                gap = (date.fromisoformat(o.day) - date.fromisoformat(run[-1].day)).days
+            except ValueError:
+                gap = None
+            if gap != 1:
+                run = []
+        run = [*run, o]
     return run
 
 
@@ -266,10 +285,11 @@ def reconcile(
         NOTHING_EVER_ARRIVED,
         f"The balance stayed at or above the payout minimum for {held_days} days, "
         "but nothing has ever arrived at this payout address.",
+        held_days=held_days,
     )
 
 
-def _verdict(state: str, detail: str) -> dict[str, Any]:
+def _verdict(state: str, detail: str, **extra: Any) -> dict[str, Any]:
     """Shape every result identically, and mark which one is a finding.
 
     `is_finding` is computed here rather than by each caller so that a new
@@ -279,4 +299,5 @@ def _verdict(state: str, detail: str) -> dict[str, Any]:
         "state": state,
         "detail": detail,
         "is_finding": state == NOTHING_EVER_ARRIVED,
+        **extra,
     }

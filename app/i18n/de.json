@@ -11119,6 +11119,14 @@
     "text": "Nach Name, Chain oder Adresse filtern",
     "source": "0eb1651709bf"
   },
+  "payouts.finding.overdue": {
+    "text": "Auszahlung scheint überfällig ({days, plural, one {# Tag} other {# Tage}})",
+    "source": "fbcea3f3f868"
+  },
+  "payouts.finding.overdue_tip": {
+    "text": "Das Guthaben liegt bis heute seit {days, plural, one {# Tag} other {# Tagen}} auf oder über dem Auszahlungsminimum von {minimum} {currency}, und an dieser Adresse ist noch nie etwas angekommen. Dieser Dienst zahlt von selbst aus, sobald das Guthaben dieses Minimum erreicht, und du kannst das nicht ändern. Eine Auszahlung wäre also fällig gewesen. Sieh im Dashboard des Dienstes nach.",
+    "source": "e67d85937de0"
+  },
   "payouts.go_but_has_earned_nothing": {
     "text": "Es fehlen noch {remaining}, aber zuletzt wurde hier nichts verdient, daher wird die Schwelle beim aktuellen Tempo nie erreicht.",
     "source": "4c2f6fe98fbc"
