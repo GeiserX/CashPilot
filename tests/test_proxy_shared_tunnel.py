@@ -5400,11 +5400,7 @@ class TestRoundThreeFollowups:
         assert docker.named(NAME).status != "running"
 
     @pytest.mark.parametrize("when", ["before the clone starts", "after the clone started"])
-    def test_a_legacy_tunnel_that_trips_during_its_migration_holds_the_copy_that_moved(self, docker, when):
-        """The legacy tunnel's watchdog trips while its copy is cloned into the shared tunnel. The migration
-        started the clone unheld and then removed the tripped legacy tunnel, so the trip was lost: the copy ran on
-        in the shared tunnel and the next heartbeat saw only a healthy tunnel. The copy that moved is held and
-        stopped before the legacy tunnel goes: its trip is on the copy's record."""
+    def test_a_legacy_tunnel_that_trips_during_migration_holds_its_copy(self, docker, when):
         legacy = _legacy_pair(docker, "earnfm", proxy=_socks())
         real = proxy_tunnel._clone_into
 
@@ -5418,16 +5414,18 @@ class TestRoundThreeFollowups:
 
         with patch.object(proxy_tunnel, "_clone_into", clone_into):
             moved = proxy_tunnel.migrate_legacy()
-        # Control: the migration itself went through, into the shared tunnel.
-        assert moved == ["cashpilot-earnfm-p3"]
-        shared = docker.named("cashpilot-tunnel-p3")
         copy = docker.named("cashpilot-earnfm-p3")
-        assert proxy_tunnel._tunnel_id_of(copy) == shared.id
-        # The trip: the copy is held as the watchdog's and stopped, and the legacy tunnel keeps its trip.
+        if when == "before the clone starts":
+            assert moved == []
+            assert proxy_tunnel._tunnel_id_of(copy) == legacy.id
+            assert legacy.id in docker.by_id
+        else:
+            assert moved == [copy.name]
+            assert proxy_tunnel._tunnel_id_of(copy) == docker.named("cashpilot-tunnel-p3").id
+            assert legacy.id not in docker.by_id
         assert "cashpilot-earnfm-p3" in proxy_tunnel.tripped_copies()
         assert "cashpilot-earnfm-p3" in proxy_tunnel.held()
         assert copy.status != "running"
-        assert docker.named("cashpilot-tunnel-earnfm-p3") is None, "removed once the trip was recorded"
         # The next heartbeat keeps it so: only the owner's Start runs it again.
         _heartbeat()
         assert copy.status != "running" and "cashpilot-earnfm-p3" in proxy_tunnel.tripped_copies()
@@ -5464,6 +5462,31 @@ class TestRoundThreeFollowups:
             assert "cashpilot-m2-p3" in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
         else:
             assert m2.status == "running" and "cashpilot-m2-p3" not in proxy_tunnel.held()
+
+    def test_cap_migration_refuses_to_start_the_clone_after_the_legacy_source_trips(self, docker):
+        _deploy("m1")
+        legacy = _legacy_pair(docker, "m2", proxy=_socks())
+        _made_by_an_older_worker(legacy)
+        proxy_tunnel.stop("m2", 3)
+        name = proxy_tunnel.earner_name("m2", 3)
+        original = docker.named(name)
+        stop = original.stop
+
+        def trip_during_stop(timeout=None):
+            _tripped(legacy)
+            stop(timeout=timeout)
+
+        with (
+            patch.object(original, "stop", trip_during_stop),
+            patch.object(proxy_tunnel, "refresh_proxy_ip"),
+            patch.object(proxy_tunnel, "_started_or_raise", wraps=proxy_tunnel._started_or_raise) as starts,
+            pytest.raises(proxy_tunnel.TunnelTripped),
+        ):
+            proxy_tunnel.start("m2", 3, None, None, unless_tripped=True)
+
+        assert not starts.called
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
 
     def test_the_last_trip_read_of_a_source_that_keeps_a_copy_is_fresh(self, docker):
         """A copy that should still run stays in the source, so the source is only read. A trip that lands
@@ -6945,6 +6968,88 @@ class TestIsolatedTunnel:
             assert _gate(docker, tunnel) is failed_gate and proxy_tunnel.tripped(docker, tunnel)
             assert proxy_tunnel.earner_name("bitping", 3) in proxy_tunnel.tripped_copies()
 
+    @pytest.mark.parametrize(
+        ("cap", "outcome"), [(True, "trip"), (False, "trip"), (True, "clean"), (False, "clean"), (True, "unreadable")]
+    )
+    def test_inner_start_that_ran_after_timeout_is_not_retried(self, docker, cap, outcome):
+        _deploy_isolated()
+        proxy_tunnel.stop("bitping", 3)
+        tunnel = docker.named(OWN_TUNNEL)
+        name = proxy_tunnel.earner_name("bitping", 3)
+        start = tunnel.start
+        reload = tunnel.reload
+        first = tunnel.starts + 1
+        refuse_inspect = False
+
+        def start_with_late_reply():
+            start()
+            if tunnel.starts == first:
+                raise APIError("Docker start reply timed out")
+
+        def before_retry(seconds):
+            nonlocal refuse_inspect
+            if seconds == 2:
+                if outcome == "trip":
+                    assert _gate(docker, tunnel).status == "running"
+                    _tripped(tunnel)
+                refuse_inspect = outcome == "unreadable"
+
+        def inspect():
+            nonlocal refuse_inspect
+            if refuse_inspect:
+                refuse_inspect = False
+                raise APIError("Docker inspect reply timed out")
+            reload()
+
+        with (
+            patch.object(tunnel, "start", start_with_late_reply),
+            patch.object(tunnel, "reload", inspect),
+            patch.object(proxy_tunnel.time, "sleep", before_retry),
+        ):
+            if outcome != "clean":
+                with pytest.raises(proxy_tunnel.TunnelTripped):
+                    proxy_tunnel.start("bitping", 3, _socks(), unless_tripped=cap)
+            else:
+                proxy_tunnel.start("bitping", 3, _socks(), unless_tripped=cap)
+
+        assert tunnel.starts == first
+        assert (name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()) == (outcome != "clean")
+        assert docker.named(name).status == ("running" if outcome == "clean" else "exited")
+
+    @pytest.mark.parametrize("hold_error", [False, True], ids=["hold-recorded", "hold-write-error"])
+    def test_inner_trip_during_cap_readiness_stops_the_gate(self, docker, hold_error):
+        _deploy_isolated()
+        proxy_tunnel.stop("bitping", 3)
+        tunnel = docker.named(OWN_TUNNEL)
+        name = proxy_tunnel.earner_name("bitping", 3)
+        ready = proxy_tunnel._ready_with_gate
+        gate = None
+        hold_copy = proxy_tunnel._hold_for_trip
+
+        def hold_with_possible_error(copy):
+            hold_copy(copy)
+            if hold_error:
+                raise proxy_tunnel.ProxyTunnelError("could not flush the hold directory")
+
+        def trip_during_readiness(client, current):
+            nonlocal gate
+            if current is tunnel:
+                gate = _gate(docker, current)
+                assert gate.status == "running"
+                _tripped(current)
+                raise proxy_tunnel.ProxyTunnelError("inner did not become ready")
+            return ready(client, current)
+
+        with (
+            patch.object(proxy_tunnel, "_ready_with_gate", trip_during_readiness),
+            patch.object(proxy_tunnel, "_hold_for_trip", hold_with_possible_error),
+            pytest.raises(proxy_tunnel.TunnelTripped),
+        ):
+            proxy_tunnel.start("bitping", 3, _socks(), unless_tripped=True)
+
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert gate is _gate(docker, tunnel) and gate.status == "exited"
+
     def test_a_failed_gate_that_cannot_be_removed_still_puts_the_old_settings_back(self, docker):
         """A removal error other than NotFound or APIError came out of _gate_up in place of its
         ProxyTunnelError, so the settings change was not rolled back."""
@@ -7708,9 +7813,12 @@ class TestIsolatedTunnel:
         real_clone, real_reload = proxy_tunnel._clone_into, old.reload
         moved = []
 
-        def clone_into(*args, **kwargs):
-            moved.append(real_clone(*args, **kwargs))
-            return moved[-1]
+        def clone_into(client, member, tunnel, **kwargs):
+            name = str(member.name)
+            clone = real_clone(client, member, tunnel, **kwargs)
+            if name == "cashpilot-honeygain-p3":
+                moved.append(clone)
+            return clone
 
         def reload():
             if moved:
@@ -7912,8 +8020,9 @@ class TestIsolatedTunnel:
         assert staged.id in docker.by_id and earner is moved
         assert docker.named(proxy_tunnel.gate_name("b" * 12)) is None, "no new gate was made for it"
 
-    def test_a_staged_isolated_tunnel_whose_gate_is_down_is_not_promoted(self, docker):
-        """A worker died mid-move; the staged inner still runs with its old /run/ready, but its gate is gone."""
+    @pytest.mark.parametrize("status", ["running", "exited"])
+    def test_a_staged_isolated_tunnel_whose_gate_is_down_is_not_promoted(self, docker, status):
+        """A running source with a lost gate is held. A cleanly stopped source can move after a failed gate start."""
         _deploy_isolated()
         current = docker.named(OWN_TUNNEL)
         staged = docker.create(
@@ -7923,13 +8032,21 @@ class TestIsolatedTunnel:
             dns=[proxy_tunnel.INNER_DNS],
         )
         staged.files = dict(current.files)
-        staged.status = "running"
-        moved = docker.named("cashpilot-bitping-p3")
+        staged.status = status
+        staged.attrs["State"]["ExitCode"] = 0
+        name = proxy_tunnel.earner_name("bitping", 3)
+        moved = docker.named(name)
         _place_in_staged(moved, staged)
-        moved.status = "running"
-        assert proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL) is current
-        assert _member_ids(docker, current) == ["cashpilot-bitping-p3"]
-        assert staged.id not in docker.by_id
+        moved.status = status
+        with patch.object(proxy_tunnel, "_gate_up", side_effect=proxy_tunnel.ProxyTunnelError("gate failed to start")):
+            assert proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL) is current
+        if status == "exited":
+            assert _member_ids(docker, current) == [name]
+            assert staged.id not in docker.by_id and name not in proxy_tunnel.held()
+        else:
+            assert _member_ids(docker, current) == []
+            assert staged.id in docker.by_id and docker.named(name) is moved
+            assert moved.status == "exited" and name in proxy_tunnel.tripped_copies()
 
     @staticmethod
     def _stopped_staged_isolated(docker, current):
@@ -10093,7 +10210,9 @@ class TestInterruptedCopyMoveRecovery:
     def _live_move(self, docker, *, cap=True, trip="file", fail="readiness"):
         """A start that moves bitping 3 to a new tunnel and fails after its clone started there. ``trip`` is the
         sign the new tunnel shows of a trip ("file": cp-watch wrote /run/tripped, no exit 86 yet; "unreadable":
-        that file cannot be read; "stop": written while the clone stops; "none"). ``fail`` is where the move
+        that file cannot be read; "stop": written while the clone stops; "stop-refused": written during
+        the second stop after Docker refuses the first; "stop-reply-lost": clean when Docker stops the clone
+        but cannot reply; "none"). ``fail`` is where the move
         fails: "readiness" (its last check) or "start" (the clone's start). The copy's name, its original and
         the error raised."""
         _deploy_isolated()
@@ -10117,10 +10236,17 @@ class TestInterruptedCopyMoveRecovery:
                     return reads(cmd, demux=demux)
 
                 destination.exec_run = unreadable
-            elif trip == "stop":
+            elif trip in ("stop", "stop-refused", "stop-reply-lost"):
                 stop = clone.stop
+                refuse_first = iter([trip == "stop-refused"])
 
                 def trips_while_stopping(*args, **kwargs):
+                    if trip == "stop-reply-lost":
+                        stop(*args, **kwargs)
+                        raise APIError("Docker stop reply timed out")
+                    if next(refuse_first, False):
+                        assert clone.status == "running"
+                        raise APIError("Docker refused the first stop")
                     destination.files["/run/tripped"] = ""
                     return stop(*args, **kwargs)
 
@@ -10173,13 +10299,21 @@ class TestInterruptedCopyMoveRecovery:
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
     @pytest.mark.parametrize("fail", ["readiness", "start"])
-    def test_a_live_move_undone_with_no_trip_leaves_no_move_record(self, docker, fail):
-        name, original, error = self._live_move(docker, trip="none", fail=fail)
+    @pytest.mark.parametrize("trip", ["none", "stop-reply-lost"])
+    def test_a_live_move_undone_with_no_trip_leaves_no_move_record(self, docker, fail, trip):
+        name, original, error = self._live_move(docker, trip=trip, fail=fail)
 
         assert not isinstance(error, proxy_tunnel.TunnelTripped)
         assert docker.named(name) is original
         assert name not in proxy_tunnel.tripped_copies()
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_live_rollback_holds_the_copy_when_docker_refuses_the_first_stop(self, docker):
+        name, original, error = self._live_move(docker, trip="stop-refused", fail="start")
+
+        assert isinstance(error, proxy_tunnel.TunnelTripped)
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
 
     @pytest.mark.parametrize("fail", ["readiness", "start"])
     def test_a_live_move_whose_trip_hold_cannot_be_written_is_left_for_recovery(self, docker, fail):
@@ -10319,17 +10453,80 @@ class TestInterruptedCopyMoveRecovery:
         assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
-    def test_recovery_holds_a_copy_whose_destination_is_gone(self, docker, interrupted_move):
+    @pytest.mark.parametrize("state", ["held", "renamed", "committed"])
+    def test_recovery_holds_a_copy_whose_destination_is_gone(self, docker, interrupted_move, state):
         """A clone that ran in a tunnel Docker no longer has: whether that tunnel tripped is not known."""
         name, original, clone, _, destination = interrupted_move
-        proxy_tunnel._set_held(name, True, strict=True)
+        if state == "held":
+            proxy_tunnel._set_held(name, True, strict=True)
+        else:
+            proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase=state)
         gate = _gate(docker, destination)
         destination.remove(force=True)
         gate.remove(force=True)
 
-        proxy_tunnel.recover_moves(0)
+        recovered = proxy_tunnel.recover_moves(0)
 
         assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        if state == "committed":
+            assert recovered == [f"removed {name}{proxy_tunnel.MOVING_SUFFIX}"]
+            assert docker.named(name) is clone and clone.status == "exited"
+            assert original.id not in docker.by_id
+        else:
+            assert recovered == [f"restored {name}"]
+            assert docker.named(name) is original and original.status == "exited"
+            assert clone.id not in docker.by_id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_existing_invalid_destination_still_conflicts(self, docker, interrupted_move):
+        name, original, clone, _, destination = interrupted_move
+        del destination.labels[LABEL_ROLE]
+        conflicts = {}
+
+        assert proxy_tunnel.recover_moves(0, conflicts=conflicts) == []
+
+        assert name in conflicts
+        assert docker.named(name) is clone
+        assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original
+        assert name not in proxy_tunnel.held()
+
+    @pytest.mark.parametrize("trip", ["file", "unreadable", "clean"])
+    def test_held_committed_move_checks_gate_before_retiring_original(self, docker, interrupted_move, trip):
+        name, original, clone, _, destination = interrupted_move
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="committed")
+        proxy_tunnel._set_held(name, True, strict=True)
+        gate = _gate(docker, destination)
+        stop = gate.stop
+        if trip == "file":
+            gate.files["/run/tripped"] = ""
+        elif trip == "unreadable":
+            gate.exec_run = MagicMock(side_effect=APIError("could not read the watchdog file"))
+
+        def stop_gate(timeout=None):
+            if trip != "clean":
+                assert name in proxy_tunnel.tripped_copies(), "record the trip before losing the file"
+                gate.files.pop("/run/tripped", None)
+                gate.attrs["State"]["ExitCode"] = 137
+            stop(timeout=timeout)
+
+        with patch.object(gate, "stop", stop_gate):
+            assert proxy_tunnel.recover_moves(0) == [f"removed {name}{proxy_tunnel.MOVING_SUFFIX}"]
+
+        assert docker.named(name) is clone and clone.status == "exited"
+        assert original.id not in docker.by_id and gate.status == "exited"
+        assert (name in proxy_tunnel.tripped_copies()) == (trip != "clean")
+
+    def test_tripped_record_retries_saving_the_restored_original(self, docker):
+        name, original, clone = self._gate_trip_with_a_refused_hold(docker)
+
+        with patch.object(proxy_tunnel, "_saved_container", return_value=False):
+            assert proxy_tunnel.recover_moves(0) == []
+        assert docker.named(name) is original and clone.id not in docker.by_id
+        assert proxy_tunnel._move_record(name)[-1] == "tripped"
+
+        assert proxy_tunnel.recover_moves(0) == [f"undid {name}"]
+        assert proxy_tunnel._recorded_containers()[name] == original.id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
     def test_recovery_never_restarts_a_clone_whose_gate_is_gone(self, docker, interrupted_move):
         """The destination runs but its gate is gone, with its /run/tripped: restarting both with a new gate
@@ -11354,6 +11551,63 @@ class TestCodeRabbitRoundTwelveFollowups:
         assert docker.named(second).status != "running" and second in proxy_tunnel.held()
         assert second in proxy_tunnel.tripped_copies()
 
+    @pytest.mark.parametrize(
+        ("trip", "settle_error"),
+        [("exit", False), ("file", False), ("unreadable", False), ("hold", False), ("file", True)],
+    )
+    def test_an_unselected_clone_never_starts_when_its_source_trips_during_stop(self, docker, trip, settle_error):
+        _deploy("m1")
+        _deploy("m2")
+        final = proxy_tunnel.shared_tunnel_name(3)
+        old = docker.named(final)
+        old.rename(proxy_tunnel._replacement_backup_name(final, old))
+        new = docker.create(name=final, image=IMAGE, labels=dict(old.labels))
+        new.files = dict(old.files)
+        new.start()
+        name, chosen = "cashpilot-m1-p3", "cashpilot-m2-p3"
+        original = docker.named(name)
+        stop, read, start = original.stop, old.exec_run, FakeContainer.start
+        settle = proxy_tunnel._settle_undone_move
+        peer_starts = []
+
+        def stop_original(timeout=None):
+            if trip == "exit":
+                _tripped(old)
+            elif trip == "file":
+                old.files["/run/tripped"] = ""
+            elif trip == "unreadable":
+                old.exec_run = MagicMock(side_effect=APIError("could not read the watchdog file"))
+            else:
+                proxy_tunnel._set_held(name, True, strict=True)
+            stop(timeout=timeout)
+
+        def record_start(container):
+            if container.name == name:
+                peer_starts.append(container.id)
+            return start(container)
+
+        def settle_record(client, copy, *args):
+            if settle_error and copy == name:
+                raise APIError("Docker timed out reading the restored original")
+            return settle(client, copy, *args)
+
+        with (
+            patch.object(original, "stop", stop_original),
+            patch.object(old, "exec_run", read),
+            patch.object(FakeContainer, "start", record_start),
+            patch.object(proxy_tunnel, "_settle_undone_move", settle_record),
+            proxy_tunnel._deploy_lock(3),
+        ):
+            proxy_tunnel._replace_restarting(docker, old, chosen=chosen)
+
+        assert not peer_starts
+        assert docker.named(chosen).status == "running"
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held()
+        assert (name in proxy_tunnel.tripped_copies()) == (trip != "hold")
+        if settle_error:
+            assert proxy_tunnel.recover_moves(0) == [f"undid {name}"]
+
     @pytest.mark.parametrize("chosen", [None, "cashpilot-m1-p3"])
     def test_a_backup_that_trips_during_the_move_holds_the_copy_that_already_moved(self, docker, chosen):
         """The backup trips while its first copy moves, after that copy's clone started in
@@ -12363,13 +12617,13 @@ class TestCodeRabbitRoundSixteenFollowups:
 
         def remove_original(client, original_, replacement, **kwargs):
             if original_.id == original.id:
-                reads = iter([replacement.reload])
+                reload = replacement.reload
+                timeouts = iter([False, True])
 
                 def second_read_times_out():
-                    read = next(reads, None)
-                    if read is None:
+                    if next(timeouts, False):
                         raise requests.exceptions.ReadTimeout("Docker did not answer")
-                    return read()
+                    return reload()
 
                 replacement.reload = second_read_times_out
             return real(client, original_, replacement, **kwargs)
@@ -14171,13 +14425,13 @@ class TestGateFollowups:
         _deploy_isolated()
         old = docker.named(OWN_TUNNEL)
         old.attrs["HostConfig"]["Dns"] = None  # made by v3.2.1: replaced
-        old.files["/run/tripped"] = ""
         real, reads = proxy_tunnel._clone_into, old.exec_run
         moved = False
 
         def clone_into(client, member, tunnel, **kwargs):
             nonlocal moved
             out = real(client, member, tunnel, **kwargs)
+            old.files["/run/tripped"] = ""
             moved = True
             return out
 

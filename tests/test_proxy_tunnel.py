@@ -2592,7 +2592,14 @@ def test_replacement_removals_use_the_readiness_guard():
             "_settle_before_deploy",
             "_settle_move",
         ],
-        "_clone_into": ["_undo_after_a_trip", "_undo_after_a_trip", "_undo_clone", "_undo_clone", "_undo_clone"],
+        "_clone_into": [
+            "_undo_after_a_trip",
+            "_undo_after_a_trip",
+            "_undo_clone",
+            "_undo_clone",
+            "_undo_clone",  # the hold check discards the clone before it starts
+            "_undo_clone",
+        ],
         "_ensure_tunnel": ["_finish_staged", "_in_place", "_move_checked", "_move_checked", "start_sidecar"],
         "_finish_staged": ["_gate_up", "_move_checked", "_undo_staged", "_undo_staged"],
         "_finish_stale_staged": ["_finish_staged"],
