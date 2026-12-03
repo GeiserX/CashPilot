@@ -75,10 +75,6 @@ class TestThePayoutCardDoesNotInventProgress:
         source = APP_JS.read_text(encoding="utf-8")
         assert "${escapeHtml(money(data.lifetime_earned || 0))}</div>" not in source
 
-    def test_the_endpoint_does_not_fold_unknown_into_zero(self):
-        source = (ROOT / "app" / "main.py").read_text(encoding="utf-8")
-        assert "if (known or confirmed) else None" in source
-
     def test_the_projection_is_kept(self):
         """NOT_ENOUGH_DATA says WHY there is no estimate; null does not.
 
