@@ -1121,18 +1121,24 @@ class FleetListener:
                 await asyncio.shield(self.drain)
 
     async def stop(self) -> None:
-        if self.server is None or self.task is None or self.task.done():
+        """Stop the fleet server, then wait for a drain of its requests still running.
+
+        Every wait is shielded: a caller that times out or is cancelled while
+        waiting here cancels neither the server task nor the drain, and a
+        later ``stop()`` waits again for a drain still running.
+        """
+        if self.server is None or self.task is None:
             return
-        self.stopping = True
-        self._close_app()
-        self.server.should_exit = True
-        try:
-            await asyncio.wait_for(asyncio.shield(self.task), timeout=STOP_TIMEOUT)
-        except TimeoutError:
-            self.task.cancel()
-            with contextlib.suppress(BaseException):
-                await self.task
+        if not self.task.done():
+            self.stopping = True
+            self._close_app()
+            self.server.should_exit = True
+            try:
+                await asyncio.wait_for(asyncio.shield(self.task), timeout=STOP_TIMEOUT)
+            except TimeoutError:
+                self.task.cancel()
+                await asyncio.wait([self.task])
         if self.drain is not None:
             # Bounded by FAILED_DRAIN_TIMEOUT and FAILED_CANCEL_TIMEOUT.
             with contextlib.suppress(Exception):
-                await self.drain
+                await asyncio.shield(self.drain)

@@ -1625,6 +1625,41 @@ async def test_stop_running_out_of_time_still_lets_the_drain_cancel_the_request(
         await fl.stop()
 
 
+@pytest.mark.asyncio
+async def test_a_caller_that_gives_up_on_stop_leaves_the_drain_running(tmp_path, monkeypatch):
+    """A stop() cut short by its caller must not cancel the drain, and a second stop() waits for it."""
+    monkeypatch.setattr(fleet_tls, "FAILED_DRAIN_TIMEOUT", 1.0)
+    monkeypatch.setattr(fleet_tls, "STOP_TIMEOUT", 0.3)
+    entered = asyncio.Event()
+    seen: list[str] = []
+
+    async def app(scope, receive, send):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            seen.append("cancelled")
+            raise
+
+    fl, gate, conn, client = await _start_with_a_request_in_the_app(tmp_path, monkeypatch, app)
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        asyncio.get_running_loop().call_later(0.1, gate.set)  # fails while stop() waits
+        # The caller gives up after STOP_TIMEOUT, while the drain still waits for the request.
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(fl.stop(), 0.5)
+        assert fl.task.done()
+        assert seen == [], "the drain ended before the caller gave up; the test proves nothing"
+        assert fl.drain is not None and not fl.drain.done(), "the caller's timeout cancelled the drain"
+        await asyncio.wait_for(fl.stop(), 5)
+        assert seen == ["cancelled"], "the second stop() returned while a fleet request was still in the app"
+        assert fl.drain.done() and not fl.drain.cancelled()
+    finally:
+        conn.close()
+        await asyncio.gather(client, return_exceptions=True)
+        await fl.stop()
+
+
 def _loop_factories() -> list:
     """Every event loop the fleet server may run on: asyncio, and uvloop, which uvicorn picks when installed."""
     factories = [pytest.param(asyncio.new_event_loop, id="asyncio")]
