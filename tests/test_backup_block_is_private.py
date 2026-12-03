@@ -466,3 +466,26 @@ def test_the_backup_block_works_pasted_into_zsh(tmp_path):
     (out,) = made
     assert sorted(os.listdir(out)) == [".fernet_key", ".identity_key", ".secret_key", "cashpilot.db"], result.stderr
     assert (out / "cashpilot.db").read_text() == "db"
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root can write a read-only folder")
+def test_a_lock_that_cannot_be_taken_says_why(tmp_path):
+    """Only an existing lock means another restore runs. Any other failure is
+    named as what it is, with the error, and the restore still stops."""
+    backup = _backup_without_fleet_key(tmp_path)
+    data = tmp_path / "vol"
+    data.mkdir()
+    (data / "cashpilot.db").write_text("old db")
+    calls = tmp_path / "calls"
+    data.chmod(0o555)
+    try:
+        result = _run_restore(tmp_path, backup, data, CALLS=str(calls))
+    finally:
+        data.chmod(0o755)
+    assert "Another restore is running" not in result.stderr, result.stderr
+    assert "Could not take the restore lock" in result.stderr, result.stderr
+    assert "ermission denied" in result.stderr, result.stderr
+    steps = calls.read_text().split() if calls.exists() else []
+    assert "stop" not in steps and "up" not in steps, f"the restore went on: {steps}"
+    assert (data / "cashpilot.db").read_text() == "old db"
