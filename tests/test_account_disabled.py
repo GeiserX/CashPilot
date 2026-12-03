@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import time
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -247,6 +247,7 @@ class _Alerts:
 
     def __init__(self):
         self.rows: dict[tuple[str, str], str] = {}
+        self.categories: dict[tuple[str, str], str | None] = {}
         self.pushed: list[str] = []
         self.cleared: list[tuple[str, str]] = []
         self.config: dict[str, str] = {}
@@ -257,7 +258,8 @@ class _Alerts:
     async def set_config(self, key, value):
         self.config[key] = value
 
-    async def record(self, kind, subject, message, **_):
+    async def record(self, kind, subject, message, *, category=None, **_):
+        self.categories[kind, subject] = category
         if (kind, subject) in self.rows:
             return None
         self.rows[(kind, subject)] = message
@@ -267,42 +269,74 @@ class _Alerts:
         self.rows.pop((kind, subject), None)
         self.cleared.append((kind, subject))
 
-    def run(self, statuses):
+    def run(self, statuses, *, health_check=False, clear=None):
         def spawn(coro):
+            self.pushed.append(coro.cr_frame.f_locals["kind"])
             coro.close()
-            self.pushed.append("push")
 
         with (
             patch.object(main.database, "record_alert", self.record),
-            patch.object(main.database, "clear_alerts", self.clear),
+            patch.object(main.database, "clear_alerts", clear or self.clear),
             patch.object(main.database, "get_config", self.get_config),
             patch.object(main.database, "set_config", self.set_config),
             patch.object(main, "_spawn", spawn),
         ):
-            asyncio.run(main._account_disabled_check(statuses))
+            if health_check:
+                with (
+                    patch.object(main.database, "list_workers", AsyncMock(return_value=[])),
+                    patch.object(main.database, "record_health_events", AsyncMock()),
+                    patch.object(main.database, "get_alert_subjects", side_effect=self.subjects),
+                    patch.object(main.database, "get_last_lifecycle_event", AsyncMock(return_value=None)),
+                    patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=statuses)),
+                    patch.object(main, "_missing_deployment_check", AsyncMock()),
+                    patch.object(main, "_proxied_copy_check", AsyncMock()),
+                    patch.object(main, "_traffic_stall_check", AsyncMock()),
+                    patch.object(main, "_worker_docker_check", AsyncMock()),
+                ):
+                    asyncio.run(main._run_health_check())
+            else:
+                asyncio.run(main._account_disabled_check(statuses))
+
+    async def subjects(self, kind):
+        return {subject for alert_kind, subject in self.rows if alert_kind == kind}
+
+    def restore(self):
+        self.restart_ui()
+        rows = [
+            {"kind": kind, "subject": slug, "message": message, "category": self.categories[kind, slug]}
+            for (kind, slug), message in self.rows.items()
+        ]
+        with (
+            patch.object(main.database, "list_alerts", AsyncMock(return_value=rows)),
+            patch.object(main, "_proxy_cap_alerts", AsyncMock(return_value=[])),
+        ):
+            asyncio.run(main._warm_collector_alerts())
 
     def balance_read(self, at):
         """The collector read a balance at ``at``."""
-        with (
-            patch.object(main.database, "set_config", self.set_config),
-            patch.object(main, "datetime", SimpleNamespace(now=lambda tz=None: at)),
-        ):
-            asyncio.run(main._record_balance_reads({"iproyal", "honeygain"}))
+        with patch.object(main.database, "set_config", self.set_config):
+            asyncio.run(main._record_balance_reads({"iproyal": at, "honeygain": at}))
 
     def restart_ui(self):
         """What a UI restart forgets: everything in memory. The tables stay."""
         main._account_disabled.clear()
+        main._account_disabled_clear_failed.clear()
         main._collector_says_disabled.clear()
         main._disabled_by_logs.clear()
+        main._restored_account_disabled.clear()
         main._collected_ok_last_run = set()
 
 
 @pytest.fixture(autouse=True)
 def _clean_state(monkeypatch):
     monkeypatch.setattr(main, "_account_disabled", {})
+    monkeypatch.setattr(main, "_account_disabled_clear_failed", set())
     monkeypatch.setattr(main, "_collector_says_disabled", set())
-    monkeypatch.setattr(main, "_disabled_by_logs", set())
+    monkeypatch.setattr(main, "_disabled_by_logs", {})
+    monkeypatch.setattr(main, "_restored_account_disabled", set())
     monkeypatch.setattr(main, "_collected_ok_last_run", set())
+    monkeypatch.setattr(main, "_container_first_seen_down", {})
+    monkeypatch.setattr(main, "_container_down_bell", {})
     monkeypatch.setattr(
         main,
         "_collector_alerts",
@@ -323,7 +357,7 @@ class TestOneAlert:
         alerts.run(THREE_BOXES)
         alerts.run(THREE_BOXES)
         assert list(alerts.rows) == [("account_disabled", "iproyal")]
-        assert alerts.pushed == ["push"]
+        assert alerts.pushed == ["account_disabled"]
         assert "IPRoyal Pawns has disabled this account" in alerts.rows[("account_disabled", "iproyal")]
 
     def test_the_bell_names_the_cause_instead_of_the_symptoms(self):
@@ -362,6 +396,38 @@ class TestOneAlert:
             asyncio.run(main._container_down_check([exited]))
         record.assert_not_called()
 
+    @pytest.mark.parametrize("source", ["log", "collector", "external", "stale_log"])
+    def test_health_check_uses_the_service_level_decision(self, source):
+        alerts = _Alerts()
+        down = {**_status("alpha", 1, status="exited", fatal=None), "finished_at": "2026-10-01T00:00:00Z"}
+        alerts.run([down], health_check=True)
+        assert set(alerts.rows) == {("container", "iproyal")}
+        statuses = [down]
+        if source == "collector":
+            main._collector_says_disabled = {"iproyal"}
+        else:
+            fatal = _status("bravo", 2)
+            if source == "external":
+                fatal["deployed_by"] = "external"
+            if source == "stale_log":
+                alerts.balance_read(datetime(2026, 11, 2, 9, 0, tzinfo=UTC))
+            statuses.append(fatal)
+
+        alerts.run(statuses, health_check=True)
+        if source in ("log", "collector"):
+            assert set(alerts.rows) == {("account_disabled", "iproyal")}
+            assert alerts.pushed == ["container", "account_disabled"]
+        else:
+            assert set(alerts.rows) == {("container", "iproyal")}
+            assert alerts.pushed == ["container"]
+
+    def test_a_fatal_copy_and_a_down_copy_send_only_one_push(self):
+        alerts = _Alerts()
+        down = {**_status("alpha", 1, status="exited", fatal=None), "finished_at": "2026-10-01T00:00:00Z"}
+        alerts.run([down, _status("bravo", 2)], health_check=True)
+        assert set(alerts.rows) == {("account_disabled", "iproyal")}
+        assert alerts.pushed == ["account_disabled"]
+
 
 class TestTheWayOut:
     def test_the_container_staying_up_clears_it(self):
@@ -384,7 +450,18 @@ class TestTheWayOut:
         alerts.run(THREE_BOXES)
         alerts.run([])
         assert "iproyal" in main._account_disabled
-        assert alerts.pushed == ["push"]
+        assert alerts.pushed == ["account_disabled"]
+
+    def test_a_partial_heartbeat_keeps_only_missing_managed_evidence(self):
+        alerts = _Alerts()
+        alerts.run(THREE_BOXES)
+        alerts.run([{"slug": "honeygain", "status": "running"}])
+        assert "iproyal" in main._account_disabled
+        alerts.run([{**_status("alpha", 1, status="running", fatal=None), "deployed_by": "external"}])
+        assert "iproyal" in main._account_disabled
+        alerts.run(_UP)
+        assert "iproyal" not in main._account_disabled
+        assert alerts.pushed == ["account_disabled"]
 
     def test_a_crash_loop_seen_mid_run_is_not_a_recovery(self):
         """Finding: a heartbeat in the second pawns-cli runs looked like recovery, cleared, and pushed again.
@@ -409,7 +486,7 @@ class TestTheWayOut:
         alerts = _Alerts()
         for status, up_for in [("restarting", 30), ("running", 0.8), ("restarting", 5), ("running", 1.5)]:
             alerts.run(heartbeat(status, up_for))
-        assert alerts.pushed == ["push"]
+        assert alerts.pushed == ["account_disabled"]
         assert ("account_disabled", "iproyal") not in alerts.cleared
         assert "iproyal" in main._account_disabled
         # The real way out still works: up for minutes, no log read, cleared.
@@ -421,7 +498,7 @@ class TestTheWayOut:
         alerts = _Alerts()
         stopped = [_status(n, w, status="exited", fatal_at="2026-10-31T10:00:00Z") for n, w in (("a", 1), ("b", 2))]
         alerts.run(stopped)
-        assert alerts.pushed == ["push"]
+        assert alerts.pushed == ["account_disabled"]
         # The account is restored; the next collection reads a balance.
         alerts.balance_read(datetime(2026, 11, 2, 9, 0, tzinfo=UTC))
         main._collected_ok_last_run = {"iproyal"}
@@ -434,17 +511,20 @@ class TestTheWayOut:
         alerts.restart_ui()
         alerts.run(stopped)
         assert "iproyal" not in main._account_disabled
-        assert alerts.pushed == ["push"]
+        assert alerts.pushed == ["account_disabled"]
         assert ("account_disabled", "iproyal") not in alerts.rows
 
-    def test_a_refusal_after_the_last_balance_read_still_counts(self):
+    @pytest.mark.parametrize("restart", [False, True])
+    def test_a_refusal_after_the_last_balance_read_still_counts(self, restart):
         """Control: the stamp only hides refusals older than it."""
         alerts = _Alerts()
         alerts.balance_read(datetime(2026, 11, 2, 9, 0, tzinfo=UTC))
-        alerts.restart_ui()
+        main._collected_ok_last_run = {"iproyal"}
+        if restart:
+            alerts.restart_ui()
         alerts.run([_status("a", 1, status="exited", fatal_at="2026-11-03T00:00:00Z")])
         assert "iproyal" in main._account_disabled
-        assert alerts.pushed == ["push"]
+        assert alerts.pushed == ["account_disabled"]
 
     def test_only_services_that_declare_the_signal_get_a_stamp(self):
         alerts = _Alerts()
@@ -474,11 +554,35 @@ class TestTheWayOut:
         alerts.run(THREE_BOXES)
         alerts.run([_status("charlie", 1, status="running", fatal=None)])
         alerts.run(THREE_BOXES)
-        assert alerts.pushed == ["push", "push"]
+        assert alerts.pushed == ["account_disabled", "account_disabled"]
+
+    def test_a_failed_clear_retries_before_the_next_episode(self):
+        alerts = _Alerts()
+        alerts.run(THREE_BOXES)
+        alerts.run(_UP, clear=AsyncMock(side_effect=RuntimeError("database locked")))
+        assert "iproyal" in main._account_disabled
+        assert ("account_disabled", "iproyal") in alerts.rows
+        alerts.run(_UP)
+        assert ("account_disabled", "iproyal") not in alerts.rows
+        alerts.run(THREE_BOXES)
+        assert alerts.pushed == ["account_disabled", "account_disabled"]
+
+    def test_a_failed_clear_keeps_the_bell_in_sync_until_the_retry(self):
+        alerts = _Alerts()
+        alerts.run(THREE_BOXES)
+        down = {**_status("alpha", 1, status="exited", fatal=None), "finished_at": "2026-10-01T00:00:00Z"}
+        alerts.run([down], health_check=True, clear=AsyncMock(side_effect=RuntimeError("database locked")))
+        assert {alert["kind"] for alert in main._collector_alerts if alert["platform"] == "iproyal"} == {
+            "account_disabled"
+        }
+        assert alerts.pushed == ["account_disabled"]
+        row = _deployed(main._collector_alerts, main._account_disabled, [down])
+        assert row["account_disabled"] is True
+        alerts.run([down], health_check=True)
+        assert set(alerts.rows) == {("container", "iproyal")}
 
 
-def _deployed(collector_alerts, account_disabled):
-    containers = [{"slug": "iproyal", "name": "cashpilot-iproyal", "status": "restarting", "fatal": "account_disabled"}]
+def _deployed(collector_alerts, account_disabled, containers, read_at=None):
     worker = {
         "id": 1,
         "name": "charlie",
@@ -505,7 +609,7 @@ def _deployed(collector_alerts, account_disabled):
         patch("app.main.database.get_health_scores", new_callable=AsyncMock, return_value=[]),
         patch("app.main.database.get_deployments", new_callable=AsyncMock, return_value=[]),
         patch("app.main.database.get_custom_images", new_callable=AsyncMock, return_value={}),
-        patch("app.main.database.get_config", new_callable=AsyncMock, return_value={}),
+        patch("app.main.database.get_config", AsyncMock(side_effect=lambda key=None: read_at if key else {})),
         TestClient(main.app, raise_server_exceptions=False) as client,
     ):
         resp = client.get("/api/services/deployed")
@@ -518,6 +622,7 @@ class TestDashboardRow:
         row = _deployed(
             [{"kind": "collector", "platform": "iproyal", "error": "rate-limited"}],
             {"iproyal": "disabled"},
+            [_status("alpha", 1)],
         )
         assert row["account_disabled"] is True
         assert row["collector_disconnected"] is False
@@ -525,9 +630,22 @@ class TestDashboardRow:
         assert row["instance_details"][0]["fatal"] == "account_disabled"
 
     def test_the_control_a_plain_collector_failure_still_asks_for_credentials(self):
-        row = _deployed([{"kind": "collector", "platform": "iproyal", "error": "Login failed"}], {})
+        row = _deployed([{"kind": "collector", "platform": "iproyal", "error": "Login failed"}], {}, _UP)
         assert row["account_disabled"] is False
         assert row["collector_disconnected"] is True
+
+    @pytest.mark.parametrize("fatal_at, disabled", [("2026-11-02T09:00:00.5Z", True), ("2026-11-02T08:00:00Z", False)])
+    def test_a_fresh_managed_refusal_uses_the_balance_timestamp(self, fatal_at, disabled):
+        main._collected_ok_last_run = {"iproyal"}
+        row = _deployed(
+            [{"kind": "collector", "platform": "iproyal", "error": "rate-limited"}],
+            {},
+            [_status("alpha", 1, fatal_at=fatal_at)],
+            read_at="2026-11-02T09:00:00.100000+00:00",
+        )
+        assert row["account_disabled"] is disabled
+        assert row["collector_disconnected"] is (not disabled)
+        assert main._account_disabled == {}
 
 
 # --------------------------------------------------------------------------
@@ -634,13 +752,17 @@ class TestAttentionList:
 # --------------------------------------------------------------------------
 
 
-def _collect(error: str | None, alerts: _Alerts, fleet: list[dict], deployed=("iproyal",)) -> list[tuple]:
+def _collect(
+    error: str | None, alerts: _Alerts, fleet: list[dict], deployed=("iproyal",), *, observed_at=None
+) -> list[tuple]:
     """Run _run_collection once with one Pawns result; return every record_alert call."""
     result = (
         EarningsResult(platform="iproyal", balance=0.0, error=error)
         if error
         else EarningsResult(platform="iproyal", balance=1.5)
     )
+    if observed_at is not None:
+        result.observed_at = observed_at
     calls: list[tuple] = []
 
     async def record(kind, subject, message, **kw):
@@ -667,7 +789,10 @@ def _collect(error: str | None, alerts: _Alerts, fleet: list[dict], deployed=("i
             patch.object(main, "_get_all_worker_containers", AsyncMock(return_value=fleet)),
             patch.object(main, "_collect_bounded", AsyncMock(return_value=result)),
             # A removed service has no deployment, so no collector runs for it.
-            patch("app.collectors.make_collectors", lambda deployments, config: [object()] if deployments else []),
+            patch(
+                "app.collectors.make_collectors",
+                lambda deployments, config: [SimpleNamespace(platform="iproyal")] if deployments else [],
+            ),
             patch("app.collectors._close_stale", AsyncMock()),
             patch.object(main, "_spawn", spawn),
         ):
@@ -682,6 +807,72 @@ _UP = [_status("charlie", 1, status="running", fatal=None)]
 
 
 class TestCollectorSaysDisabled:
+    def test_a_balance_read_does_not_rearm_an_active_crash_loop(self, monkeypatch):
+        alerts = _Alerts()
+        first = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
+        alerts.run([_status("alpha", 1, fatal_at=first.isoformat())])
+        for hour in (1, 2):
+            balance_at = first + timedelta(hours=hour)
+            monkeypatch.setattr(main, "_now_utc", lambda at=balance_at: at)
+            before = _status("alpha", 1, fatal_at=(balance_at - timedelta(seconds=30)).isoformat())
+            _collect(None, alerts, [before], observed_at=balance_at)
+            after = _status("alpha", 1, fatal_at=(balance_at + timedelta(seconds=30)).isoformat())
+            alerts.run([after])
+        assert alerts.pushed == ["account_disabled"]
+        alerts.run(_UP)
+        assert ("account_disabled", "iproyal") not in alerts.rows
+
+    def test_a_restored_log_refusal_can_recover_with_a_broken_collector(self):
+        alerts = _Alerts()
+        alerts.run(THREE_BOXES)
+        alerts.restore()
+        alerts.run(_UP)
+        assert ("account_disabled", "iproyal") not in alerts.rows
+        _collect("Login failed: wrong password", alerts, _UP)
+        assert alerts.pushed == ["account_disabled", "collector"]
+
+    def test_a_refusal_after_the_balance_but_before_collection_ends_still_counts(self):
+        alerts = _Alerts()
+        _collect(
+            None,
+            alerts,
+            [_status("alpha", 1, fatal_at="2026-11-02T09:10:00Z")],
+            observed_at=datetime(2026, 11, 2, 9, 0, tzinfo=UTC),
+        )
+        assert set(alerts.rows) == {("account_disabled", "iproyal")}
+        assert alerts.pushed == ["account_disabled"]
+
+    def test_a_restored_collector_refusal_survives_until_the_collector_can_confirm(self):
+        alerts = _Alerts()
+        _collect("IPRoyal Pawns: account disabled", alerts, _UP)
+        alerts.restore()
+        alerts.run(_UP)
+        assert ("account_disabled", "iproyal") in alerts.rows
+        _collect("Pawns rate-limited the login (429 Too Many Requests)", alerts, _UP)
+        _collect("IPRoyal Pawns: account disabled", alerts, _UP)
+        assert alerts.pushed == ["account_disabled"]
+        _collect(None, alerts, _UP)
+        assert ("account_disabled", "iproyal") not in alerts.rows
+
+    def test_a_balance_retires_cached_log_evidence_while_workers_are_offline(self):
+        alerts = _Alerts()
+        alerts.run(THREE_BOXES)
+        _collect(None, alerts, [])
+        assert ("account_disabled", "iproyal") not in alerts.rows
+        _collect("Pawns rate-limited the login (429 Too Many Requests)", alerts, [])
+        assert ("account_disabled", "iproyal") not in alerts.rows
+        assert alerts.pushed.count("account_disabled") == 1
+
+    @pytest.mark.parametrize("restart", [False, True])
+    def test_removing_the_deployment_also_prunes_retained_heartbeat_evidence(self, restart):
+        alerts = _Alerts()
+        alerts.run(THREE_BOXES)
+        if restart:
+            alerts.restore()
+        _collect(None, alerts, [], deployed=())
+        assert ("account_disabled", "iproyal") not in alerts.rows
+        assert "iproyal" not in main._account_disabled
+
     def test_a_later_rate_limit_keeps_it_disabled(self):
         """Pawns answers 429 after the first refusal; that says nothing new."""
         alerts = _Alerts()
