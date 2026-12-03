@@ -718,6 +718,37 @@ probe_targets
     assert "lan-device 192.168.1.60 443" in out
 
 
+@pytest.mark.parametrize(
+    ("route", "gw"),
+    [
+        ("default dev wg0 scope link", None),
+        ("default nhid 12 via 192.168.1.1 dev eth0 proto dhcp", "192.168.1.1"),
+        ("default via 192.168.1.1 dev eth0", "192.168.1.1"),
+    ],
+)
+def test_the_lan_gateway_target_is_the_address_after_via_or_none(route, gw):
+    # A point-to-point default (a full-tunnel VPN, PPPoE) has no gateway. Its
+    # device name is no address: the guest's probe fails locally with an error,
+    # the proof reads that as an answer and holds the guest down as a leak.
+    out = _run(
+        """
+ROUTE=$1; ss() { :; }
+ip() {
+  case "$*" in
+    "-4 route show default") echo "$ROUTE" ;;
+    *) return 1 ;;
+  esac
+}
+probe_targets | grep '^lan-gateway ' || true
+""",
+        route,
+    )
+    if gw is None:
+        assert out == ""
+    else:
+        assert out.splitlines() == [f"lan-gateway {gw} {p}" for p in (53, 80, 443)]
+
+
 @pytest.mark.parametrize("step", ["tap-gateway", "veth", "none"])
 def test_net_up_fails_when_any_step_fails_and_the_guard_then_stops(step):
     # The guard calls net_up with errexit off, so the last command's status is
