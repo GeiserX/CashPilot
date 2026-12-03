@@ -8503,6 +8503,10 @@
     "text": "{name} filonuzda ve bu pano ona ulaşıyor.",
     "source": "99a1e5d07198"
   },
+  "fleet.enroll.status.removed": {
+    "text": "Bu belirtecin eklediği sunucu kaldırıldı. Yeniden eklemek için yeni bir komut oluşturun.",
+    "source": "ca3563f79932"
+  },
   "fleet.enroll.status.revoked": {
     "text": "Belirteç iptal edildi. Komut artık çalışmıyor.",
     "source": "abfe40d66833"

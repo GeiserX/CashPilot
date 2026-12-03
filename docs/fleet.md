@@ -166,9 +166,13 @@ box** and fill in **New server, with a one-time token**:
 **Make the command** shows a block to paste into a shell on the new server, in
 the folder that should hold CashPilot. It creates a `cashpilot-worker` folder,
 downloads the worker compose file of this dashboard's release, writes the
-`.env` with the token and starts the worker. The panel then follows the new
-server: its first heartbeat, its first heartbeat with its own key, and
-whether this dashboard reaches it on port 8081.
+`.env` with the token and starts the worker. It stops before it changes
+anything when a `cashpilot-worker` container already runs on that server. The
+panel then follows the new server: its first heartbeat, its first heartbeat
+with its own key, and whether this dashboard reaches it on port 8081.
+**Revoke the token** in the panel cancels it while nobody has used it. The panel
+shows one token at a time: a token you leave behind, by reloading the page or
+with **Another server**, stops working when its hour ends.
 
 To set a server up by hand instead, put `CASHPILOT_ENROLL_TOKEN` in its `.env`
 and leave `CASHPILOT_API_KEY` out.

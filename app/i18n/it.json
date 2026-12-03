@@ -8503,6 +8503,10 @@
     "text": "{name} è nella tua flotta e questa dashboard lo raggiunge.",
     "source": "99a1e5d07198"
   },
+  "fleet.enroll.status.removed": {
+    "text": "Il server aggiunto da questo token è stato rimosso. Per aggiungerlo di nuovo, crea un nuovo comando.",
+    "source": "ca3563f79932"
+  },
   "fleet.enroll.status.revoked": {
     "text": "Token revocato. Il comando non funziona più.",
     "source": "abfe40d66833"

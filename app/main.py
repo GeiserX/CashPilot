@@ -15942,6 +15942,11 @@ async def api_get_enrollment_token(request: Request, token_id: int, probe: bool 
                     view["worker"]["url"] = worker.get("url") or ""
                     detail = exc.detail.get("message") if isinstance(exc.detail, dict) else exc.detail
                     view["worker"]["error"] = str(detail or exc.status_code)
+                except ValueError:
+                    # A 200 that is not JSON: something other than a worker answers there.
+                    view["worker"]["reachable"] = False
+                    view["worker"]["url"] = worker.get("url") or ""
+                    view["worker"]["error"] = t("api.worker_communication_failed")
     return view
 
 

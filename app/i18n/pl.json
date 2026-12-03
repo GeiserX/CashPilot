@@ -8503,6 +8503,10 @@
     "text": "{name} jest w twojej flocie, a ten panel go osiąga.",
     "source": "99a1e5d07198"
   },
+  "fleet.enroll.status.removed": {
+    "text": "Serwer dodany tym tokenem został usunięty. Aby dodać go ponownie, utwórz nowe polecenie.",
+    "source": "ca3563f79932"
+  },
   "fleet.enroll.status.revoked": {
     "text": "Token unieważniony. Polecenie już nie działa.",
     "source": "abfe40d66833"

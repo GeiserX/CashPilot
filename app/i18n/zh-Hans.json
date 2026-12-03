@@ -8503,6 +8503,10 @@
     "text": "{name} 已在你的机群中，此仪表盘可以访问它。",
     "source": "99a1e5d07198"
   },
+  "fleet.enroll.status.removed": {
+    "text": "此令牌添加的服务器已被移除。如需重新添加，请生成新命令。",
+    "source": "ca3563f79932"
+  },
   "fleet.enroll.status.revoked": {
     "text": "令牌已撤销。该命令不再有效。",
     "source": "abfe40d66833"

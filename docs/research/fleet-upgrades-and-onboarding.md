@@ -343,7 +343,9 @@ Built on the server from validated fields, and tested as such:
    reaches the dashboard. So once the key is confirmed, the status call asks
    the worker for `/api/status` with the worker's own key. The page then
    shows whether the dashboard reaches the worker at its address. An expired or revoked token says
-   so and offers a new command.
+   so and offers a new command, and so does a used token whose worker was
+   removed. The panel holds one token, and a reply for an earlier token is
+   dropped.
 
 The existing Desktop instructions and the shared key reveal stay below the
 wizard.

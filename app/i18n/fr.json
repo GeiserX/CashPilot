@@ -8503,6 +8503,10 @@
     "text": "{name} fait partie de votre flotte, et ce tableau de bord le joint.",
     "source": "99a1e5d07198"
   },
+  "fleet.enroll.status.removed": {
+    "text": "Le serveur ajouté par ce jeton a été retiré. Pour l'ajouter de nouveau, créez une nouvelle commande.",
+    "source": "ca3563f79932"
+  },
   "fleet.enroll.status.revoked": {
     "text": "Jeton révoqué. La commande ne fonctionne plus.",
     "source": "abfe40d66833"

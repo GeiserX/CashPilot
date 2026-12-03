@@ -8503,6 +8503,10 @@
     "text": "{name} ada di armada Anda, dan dasbor ini menjangkaunya.",
     "source": "99a1e5d07198"
   },
+  "fleet.enroll.status.removed": {
+    "text": "Server yang ditambahkan token ini sudah dihapus. Untuk menambahkannya lagi, buat perintah baru.",
+    "source": "ca3563f79932"
+  },
   "fleet.enroll.status.revoked": {
     "text": "Token dicabut. Perintah tidak berfungsi lagi.",
     "source": "abfe40d66833"
