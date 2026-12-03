@@ -378,7 +378,10 @@ class TestTheWarning:
     def test_a_re_read_that_cannot_tell_removes_the_warning(self, db, fresh_receipts):
         asyncio.run(_seed(8))
         fresh_receipts.return_value = {"state": "unreachable", "arrived": None}
-        assert _judge() == {}
+        receipts = _receipts()
+        assert _judge(receipts=receipts) == {}
+        # A failure is not newer knowledge: the cached answer stays on the row.
+        assert receipts == _receipts()
 
     def test_six_days_is_not_yet_a_week(self, db):
         asyncio.run(_seed(7))
