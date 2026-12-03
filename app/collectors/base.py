@@ -6,6 +6,7 @@ import abc
 import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, TypeVar
 
 import httpx
@@ -68,6 +69,8 @@ class EarningsResult:
     # when its answer carries one. Only feeds the expected-earnings estimate on
     # the Fleet page; None means the pool did not say, never 0 H/s.
     hashrate: float | None = None
+    # When this collector returned, before the rest of the collection finished.
+    observed_at: datetime | None = None
 
     def __post_init__(self) -> None:
         # An empty error is falsy, so the collection loop would store the 0.0

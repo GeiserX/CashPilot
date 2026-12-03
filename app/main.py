@@ -479,8 +479,11 @@ async def _run_health_check() -> None:
         # One read of the workers for both the statuses and the completeness
         # checks below: a heartbeat landing between two reads would pair an
         # older, partial list with a newer, complete flag.
-        workers = await database.list_workers()
-        statuses = await _get_all_worker_containers(workers)
+        async with _account_disabled_lock:
+            workers = await database.list_workers()
+            statuses = await _get_all_worker_containers(workers)
+            disabled = await _account_disabled_check(statuses)
+            await _container_down_check(statuses, disabled)
         # Aggregate: slug -> best status (running wins)
         slug_best: dict[str, str] = {}
         for s in statuses:
@@ -514,8 +517,6 @@ async def _run_health_check() -> None:
                 events.append((slug, "check_down", "missing from heartbeat"))
 
         await database.record_health_events(events)
-        await _container_down_check(statuses)
-        await _account_disabled_check(statuses)
         await _missing_deployment_check(workers)
         await _proxied_copy_check(workers)
         await _traffic_stall_check(workers, statuses)
@@ -590,18 +591,18 @@ def _docker_time(value: Any) -> datetime | None:
     if not isinstance(value, str) or len(value) < 19:
         return None
     try:
-        return datetime.fromisoformat(value[:19]).replace(tzinfo=UTC)
+        timestamp = datetime.fromisoformat(value)
+        return timestamp if timestamp.tzinfo else timestamp.replace(tzinfo=UTC)
     except ValueError:
         return None
 
 
 @i18n.owner_text
-async def _container_down_check(statuses: list[dict[str, Any]]) -> None:
+async def _container_down_check(statuses: list[dict[str, Any]], account_disabled: Collection[str] = ()) -> None:
     """Alert when a CashPilot-managed container has stayed exited past the grace period.
 
-    The health check already wrote check_down for such a container every five
-    minutes, and nothing read it: three urnetwork containers exited cleanly
-    with restart policy "no" and sat down for two days with no alert. One alert
+    A check_down event alone does not alert the owner. An exited container can
+    stay down with no restart policy until somebody starts it again. One alert
     per service, cleared when no managed copy of it is down any more. A stop or
     removal the user made from CashPilot keeps a copy quiet for as long as it is
     the latest action CashPilot sent for that service to that worker. Never raises.
@@ -635,6 +636,8 @@ async def _container_down_check(statuses: list[dict[str, Any]]) -> None:
         # Services whose every down copy was stopped or removed from CashPilot.
         stopped_here: set[str] = set()
         for slug, copies in down.items():
+            if slug in account_disabled:
+                continue
             stopped_on: set[tuple[Any, int]] = set()
             for wid, copy in {(c.get("_worker_id"), _copy_number(c)) for c in copies}:
                 if copy is None:
@@ -656,9 +659,11 @@ async def _container_down_check(statuses: list[dict[str, Any]]) -> None:
         # went down.
         listed = {s.get("slug") for s in statuses}
         for slug in await database.get_alert_subjects("container"):
-            if slug in down and slug not in stopped_here:
+            if slug in account_disabled:
+                cause = "has an account-disabled alert"
+            elif slug in down and slug not in stopped_here:
                 continue
-            if slug in stopped_here:
+            elif slug in stopped_here:
                 cause = "was stopped or removed from CashPilot"
             elif slug in listed:
                 cause = "is running again"
@@ -723,12 +728,16 @@ def _container_down_message(slug: str, copies: list[dict[str, Any]]) -> str:
 # Services whose provider has disabled the account: slug -> the message shown.
 # One alert per service, whatever number of boxes crash-loop on it.
 _account_disabled: dict[str, str] = {}
+_account_disabled_lock = asyncio.Lock()
+_account_disabled_clear_failed: set[str] = set()
 # Platforms whose collector said, on its last run, that the account is disabled.
 _collector_says_disabled: set[str] = set()
-# Platforms the containers' logs said were disabled on the last check that had
-# heartbeat data. Kept apart so a check without data keeps only what the logs
-# said, not a collector-only entry the collection loop has since dropped.
-_disabled_by_logs: set[str] = set()
+# Latest refusal from a managed copy, retained across missing heartbeats for
+# that service. Old workers can report a refusal without its timestamp.
+_disabled_by_logs: dict[str, datetime | None] = {}
+# Restored rows do not say which source raised them. Keep them while a
+# configured collector has yet to give a conclusive result.
+_restored_account_disabled: set[str] = set()
 # Platforms whose collector read a balance on its last run. A balance read means
 # the account works again, whatever an old container log still says.
 _collected_ok_last_run: set[str] = set()
@@ -759,67 +768,100 @@ def _declares_account_disabled(slug: str) -> bool:
     )
 
 
-async def _record_balance_reads(collected_ok: set[str]) -> None:
+async def _record_balance_reads(balance_reads: dict[str, datetime]) -> None:
     """Remember when a balance was read, for the services whose refusal the worker can report."""
-    now = datetime.now(UTC).isoformat()
-    for slug in sorted(collected_ok):
+    for slug, read_at in balance_reads.items():
         if _declares_account_disabled(slug):
             try:
-                await database.set_config(_BALANCE_READ_KEY + slug, now)
+                await database.set_config(_BALANCE_READ_KEY + slug, read_at.isoformat())
             except Exception as exc:  # noqa: BLE001 - losing the stamp only keeps an alert up
                 logger.warning("Could not record the %s balance read: %s", slug, exc)
 
 
 async def _balance_read_at(slug: str) -> datetime | None:
     try:
-        raw = await database.get_config(_BALANCE_READ_KEY + slug)
-        return datetime.fromisoformat(raw) if isinstance(raw, str) and raw else None
+        return _docker_time(await database.get_config(_BALANCE_READ_KEY + slug))
     except Exception:  # noqa: BLE001 - unknown means no read to compare against
         return None
 
 
+async def _account_disabled_evidence(statuses: list[dict[str, Any]]) -> tuple[dict[str, datetime | None], set[str]]:
+    """Evaluate the current snapshot without changing alert state."""
+    observed: set[str] = set()
+    refusals: dict[str, set[datetime | None]] = {}
+    renewing: set[str] = set()
+    recent = _now_utc() - timedelta(seconds=constants.STALE_WORKER_SECONDS)
+    for status in statuses:
+        if status.get("deployed_by") == "external" or status.get("_is_android"):
+            continue
+        slug = status["slug"]
+        if status.get("fatal") == catalog.ACCOUNT_DISABLED:
+            refused_at = _docker_time(status.get("fatal_at"))
+            refusals.setdefault(slug, set()).add(refused_at)
+            if refused_at is not None and refused_at >= recent and status.get("status") in ("running", "restarting"):
+                renewing.add(slug)
+            observed.add(slug)
+        elif status.get("status") not in ("missing", "unknown"):
+            observed.add(slug)
+    for slug in _disabled_by_logs.keys() - observed:
+        refusals[slug] = {_disabled_by_logs[slug]}
+
+    collected_ok = _collected_ok_last_run
+    already_alerting = _account_disabled.keys() - _account_disabled_clear_failed
+    from_other_sources = _collector_says_disabled | (_restored_account_disabled - collected_ok)
+    from_logs: dict[str, datetime | None] = {}
+    for slug, times in refusals.items():
+        latest = max((at for at in times if at is not None), default=None)
+        read_at = await _balance_read_at(slug) if latest is not None else None
+        if latest is not None and read_at is not None and latest > read_at:
+            from_logs[slug] = latest
+        elif slug in renewing and slug in already_alerting:
+            # An active loop can report another refusal by the next heartbeat.
+            # Keep the existing row while it is still renewing its refusal.
+            from_logs[slug] = latest
+        elif slug not in collected_ok:
+            if latest is not None and read_at is None:
+                from_logs[slug] = latest
+            elif None in times:
+                from_logs[slug] = None
+    return from_logs, from_logs.keys() | from_other_sources
+
+
 @i18n.owner_text
-async def _account_disabled_check(statuses: list[dict[str, Any]]) -> None:
+async def _account_disabled_check(statuses: list[dict[str, Any]]) -> set[str]:
     """Raise one alert per service whose provider disabled the account; clear it when the account is back.
 
     Two sources say so: a worker that matched an account_disabled health signal
     in a crash-looping or stopped container, and a collector whose login was
-    refused as a disabled account. A balance read beats any refusal from a run
-    that ended before it, also across restarts. Never stops or removes
-    anything. Never raises.
+    refused as a disabled account. A balance read supersedes older refusals
+    once the container stops reporting fresh refusals. Never raises.
     """
     global _collector_alerts, _disabled_by_logs
+    disabled = set(_account_disabled)
     try:
-        if statuses:
-            from_logs: set[str] = set()
-            read_at: dict[str, datetime | None] = {}
-            for s in statuses:
-                if s.get("fatal") != catalog.ACCOUNT_DISABLED:
-                    continue
-                slug = s["slug"]
-                if slug not in read_at:
-                    read_at[slug] = await _balance_read_at(slug)
-                refused_at = _docker_time(s.get("fatal_at"))
-                if read_at[slug] and refused_at and refused_at <= read_at[slug]:
-                    continue
-                from_logs.add(slug)
-        else:
-            # No heartbeat data at all says nothing about the containers: keep
-            # what they said last.
-            from_logs = set(_disabled_by_logs)
-        _disabled_by_logs = set(from_logs)
-        from_logs -= _collected_ok_last_run
-        disabled = from_logs | _collector_says_disabled
-        for slug in list(_account_disabled):
-            if slug not in disabled:
-                _account_disabled.pop(slug)
+        _disabled_by_logs, disabled = await _account_disabled_evidence(statuses)
+        for slug in (_account_disabled.keys() - disabled) | _account_disabled_clear_failed:
+            try:
                 await database.clear_alerts("account_disabled", slug)
-                logger.info("%s: the provider no longer refuses the account; cleared its alert", slug)
-        for slug in sorted(disabled):
+            except Exception as exc:  # noqa: BLE001 - retain the entry so the next check can retry
+                _account_disabled_clear_failed.add(slug)
+                logger.warning("Could not clear the %s account-disabled alert: %s", slug, exc)
+            else:
+                _account_disabled.pop(slug)
+                _account_disabled_clear_failed.discard(slug)
+                logger.info("%s: cleared the previous account-disabled alert", slug)
+        for slug in sorted(disabled - _account_disabled_clear_failed):
             message = _account_disabled_message(slug)
             _account_disabled[slug] = message
+            # Store which source must show recovery after a restart. Legacy
+            # rows have no source and stay pending until collection resolves it.
+            source = None
+            if slug in _collector_says_disabled:
+                source = "collector"
+            elif slug not in _restored_account_disabled:
+                source = "log"
             if alert_id := await database.record_alert(
-                "account_disabled", slug, message, cooldown_hours=_ACCOUNT_DISABLED_COOLDOWN_HOURS
+                "account_disabled", slug, message, category=source, cooldown_hours=_ACCOUNT_DISABLED_COOLDOWN_HOURS
             ):
                 name = (catalog.get_service(slug) or {}).get("name") or slug
                 _spawn(
@@ -830,6 +872,7 @@ async def _account_disabled_check(statuses: list[dict[str, Any]]) -> None:
         _collector_alerts = _with_account_disabled(_collector_alerts)
     except Exception as exc:  # noqa: BLE001 - a diagnostic must not break the health check
         logger.warning("Account-disabled check failed: %s", exc)
+    return disabled | _account_disabled_clear_failed
 
 
 def _with_account_disabled(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1704,7 +1747,9 @@ async def _collect_bounded(collector) -> Any:
             # The UTC day the provider answered, not the day the run gets to
             # writing it: a reading taken at 23:59 belongs to that day.
             with contextlib.suppress(AttributeError, TypeError):
-                result.observed_on = datetime.now(UTC).strftime("%Y-%m-%d")
+                observed_at = datetime.now(UTC)
+                result.observed_on = observed_at.strftime("%Y-%m-%d")
+                result.observed_at = observed_at
             return result
         except Exception as exc:
             collectors_base.log_failure(logger, collector.platform or type(collector).__name__, exc)
@@ -1926,10 +1971,14 @@ async def _warm_collector_alerts() -> None:
                 e["platform"] = names.get(e["platform"], e["platform"])
     for e in restored:
         if e["kind"] == "account_disabled":
-            _account_disabled.setdefault(e["platform"], e["error"])
-            # Which source raised it is not stored; until a heartbeat says,
-            # treat it as the logs' so a check without data keeps it.
-            _disabled_by_logs.add(e["platform"])
+            slug = e["platform"]
+            _account_disabled.setdefault(slug, e["error"])
+            if e.get("category") == "collector":
+                _collector_says_disabled.add(slug)
+            elif e.get("category") == "log":
+                _disabled_by_logs.setdefault(slug, None)
+            else:
+                _restored_account_disabled.add(slug)
     # A capped proxy is restored from the proxies table, which says whether the
     # cap still holds; the alerts table only says it once did.
     restored.extend(await _proxy_cap_alerts())
@@ -2361,7 +2410,7 @@ async def _run_collection() -> None:
                 # recovery, and conflating the two would clear the wrong kind.
                 previously_noticing = {a["platform"] for a in _collector_alerts if a.get("kind") == "notice"}
                 platforms_ok = 0
-                collected_ok: set[str] = set()
+                balance_reads: dict[str, datetime] = {}
                 disabled_now: set[str] = set()
                 unlinked_ok: set[str] = set()
                 for result in results:
@@ -2515,7 +2564,7 @@ async def _run_collection() -> None:
                         else:
                             _pool_hashrate.pop(result.platform, None)
                         platforms_ok += 1
-                        collected_ok.add(result.platform)
+                        balance_reads[result.platform] = getattr(result, "observed_at", None) or datetime.now(UTC)
                         if getattr(result, "unlinked_devices", None):
                             unlinked_ok.add(result.platform)
                         if result.platform in previously_alerting:
@@ -2541,21 +2590,32 @@ async def _run_collection() -> None:
                 # none of the NTFY/WEBHOOK/TELEGRAM variables), so the only place the
                 # user would ever see it was the one place it never went. The bell
                 # said "All collectors healthy".
-                try:
-                    fleet = await _get_all_worker_containers()
-                except Exception as exc:  # noqa: BLE001 - unknown fleet: hold the heads-up back
-                    logger.warning("Could not read the fleet for the flatline check: %s", exc)
-                    fleet = []
-                alerts.extend(await _flatline_check(collected_ok, deployments, fleet, unlinked=unlinked_ok))
-                _collected_ok_last_run = collected_ok
-                await _record_balance_reads(collected_ok)
+                collected_ok = set(balance_reads)
                 # Sticky until a balance is read: a disabled account's later logins
                 # often come back as a rate limit, which says nothing new. A service
                 # the user removed has no collector to read that balance, so it
                 # leaves here instead, or its bell entry stayed until a restart.
-                deployed = {d.get("slug") for d in deployments}
-                _collector_says_disabled = ((_collector_says_disabled | disabled_now) - collected_ok) & deployed
-                await _account_disabled_check(fleet)
+                async with _account_disabled_lock:
+                    try:
+                        fleet = await _get_all_worker_containers()
+                    except Exception as exc:  # noqa: BLE001 - preserve evidence when fleet data is unavailable
+                        logger.warning("Could not read the fleet for collection alerts: %s", exc)
+                        fleet = []
+                    await _record_balance_reads(balance_reads)
+                    _collected_ok_last_run = collected_ok
+                    deployed = {d["slug"] for d in deployments}
+                    _collector_says_disabled = ((_collector_says_disabled | disabled_now) - collected_ok) & deployed
+                    for slug in _disabled_by_logs.keys() - deployed:
+                        del _disabled_by_logs[slug]
+                    _restored_account_disabled.intersection_update(deployed)
+                    _restored_account_disabled.difference_update(collected_ok, _collector_says_disabled)
+                    collector_slugs = {getattr(c, "platform", "") for c in collectors}
+                    for slug in _restored_account_disabled - collector_slugs:
+                        # With no collector configured, a managed heartbeat can settle it.
+                        _disabled_by_logs.setdefault(slug, None)
+                        _restored_account_disabled.remove(slug)
+                    await _account_disabled_check(fleet)
+                alerts.extend(await _flatline_check(collected_ok, deployments, fleet, unlinked=unlinked_ok))
                 # Offline workers re-derived every rebuild, or the hourly wholesale
                 # replacement of this list would silently un-report a dead machine.
                 alerts.extend(await _offline_worker_alerts())
@@ -4180,6 +4240,8 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
     # A routed entry can describe a tunnel with no earner. Its "missing"
     # status needs the same inventory proof as a deployment with no entry.
     statuses = [status for status in statuses if status.get("status") != "missing"]
+    _, account_disabled = await _account_disabled_evidence(statuses)
+    account_disabled |= _account_disabled_clear_failed
 
     # Get latest earnings per platform for balance display
     earnings = await database.get_earnings_summary()
@@ -4394,11 +4456,11 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             "unstable": health.get("crashes", 0) >= 3,
             "instances": len(agg["instances"]),
             "instance_details": instance_details,
-            "collector_disconnected": slug in alert_slugs and slug not in _account_disabled,
+            "collector_disconnected": slug in alert_slugs and slug not in account_disabled,
             "collector_needs_setup": slug not in alert_slugs and _collector_needs_setup(slug, config),
             # The provider turned the account off: one cause for every box and
             # for the missing balance, shown as itself (_account_disabled_check).
-            "account_disabled": slug in _account_disabled,
+            "account_disabled": slug in account_disabled,
             "collector_notice": notice_map.get(slug, ""),
             # True when the running container's image no longer matches the catalog
             # (provider migrated / re-pinned) — the dashboard prompts a re-deploy so a
@@ -4470,11 +4532,11 @@ async def api_services_deployed(request: Request) -> list[dict[str, Any]]:
             "unstable": False if is_external else health.get("crashes", 0) >= 3,
             "instances": 0,
             "instance_details": [],
-            "collector_disconnected": slug in alert_slugs and slug not in _account_disabled,
+            "collector_disconnected": slug in alert_slugs and slug not in account_disabled,
             "collector_needs_setup": slug not in alert_slugs and _collector_needs_setup(slug, config),
             # The provider turned the account off: one cause for every box and
             # for the missing balance, shown as itself (_account_disabled_check).
-            "account_disabled": slug in _account_disabled,
+            "account_disabled": slug in account_disabled,
             "collector_notice": notice_map.get(slug, ""),
         }
         _apply_service_meta(entry, svc)

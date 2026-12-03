@@ -533,11 +533,11 @@ def _stop_facts(container: Any) -> dict[str, Any]:
     return facts
 
 
-# The fatal-pattern check reads the last 20 log records of the run and judges
-# their last 4 KB. Docker has no byte limit on a log read, so a record can be
-# up to 16 KB and the read up to 320 KB; the time window (since/until
-# StartedAt) keeps it to one run. The provider's refusal is the last thing the
-# client prints before it exits, so it is inside the 4 KB.
+# The fatal-pattern check reads up to 20 log records and searches their last
+# 4 KB. Docker has no byte limit on a log read, so a record can be up to 16 KB
+# and the read up to 320 KB. For a stopped or restarting copy, StartedAt is
+# the lower bound when available. For a running copy, it is the upper bound,
+# so the tail can include more than one prior run.
 _FATAL_LOG_LINES = 20
 _FATAL_LOG_CHARS = 4096
 
@@ -583,21 +583,19 @@ def _docker_epoch(value: Any) -> float | None:
 
 
 def _fatal_entry(container: Any, slug: str) -> dict[str, Any]:
-    """``{"fatal": "account_disabled", "fatal_at": <FinishedAt>}`` when the last finished run was refused.
+    """``{"fatal": "account_disabled", "fatal_at": <FinishedAt>}`` when the log tail shows a refusal.
 
     Only for a service whose catalog entry declares an account_disabled
     ``docker.health_signals`` entry, so a healthy fleet costs no log read.
 
-    - Restarting, exited or dead: the log of the last run only (since its
-      StartedAt), so an earlier run's refusal is not judged as this one.
-    - Running for under two minutes: the log before this start, that is the
-      previous run. A crash loop is "running" for about a second per minute,
-      and that second is not a recovery.
+    - Restarting, exited or dead: the tail since StartedAt, when available.
+    - Running for under two minutes: the tail before this start, which can
+      include more than one prior run. A crash loop is "running" for about a
+      second per minute, and that second is not a recovery.
     - Running longer: nothing to say, no log read.
 
-    ``fatal_at`` is when the refused run ended, so the UI can tell a refusal
-    that came before a balance read (stale) from one after it. Never raises:
-    a log that cannot be read says nothing.
+    ``fatal_at`` is when Docker says the last run ended. The UI compares it
+    with the balance read. Never raises if the log cannot be read.
     """
     status = getattr(container, "status", "")
     if status not in ("running", "restarting", "exited", "dead") or not get_service:
