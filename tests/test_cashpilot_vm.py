@@ -2505,6 +2505,35 @@ read -r _ g <"$RUN_DIR/proof.attempt"; echo "attempt=$g"
         assert out[1:] == ["attempt=4", "HELD", "cut the proof found a leak"]
 
 
+def test_a_proof_stops_its_guest_calls_at_its_90_second_deadline():
+    # Each call to the guest ends by the deadline, and none starts after it,
+    # so slow calls cannot carry the run on to systemd's kill at 120 s.
+    out = _run(
+        r"""
+timeout() { echo "timeout $4"; }
+PROOF_DEADLINE=$((SECONDS + 7)) GUEST_SSH_TIMEOUT=30 guest_ssh true
+PROOF_DEADLINE=$((SECONDS + 70)) GUEST_SSH_TIMEOUT=30 guest_ssh true
+rc=0; PROOF_DEADLINE=$((SECONDS - 1)) guest_ssh true || rc=$?; echo "past rc=$rc"
+GUEST_SSH_TIMEOUT=30 guest_ssh true
+"""
+    )
+    first, *rest = out.splitlines()
+    assert first in ("timeout 7", "timeout 6")
+    assert rest == ["timeout 30", "past rc=124", "timeout 30"]
+
+
+def test_the_proof_runs_its_probes_under_its_deadline():
+    body = (
+        _PROOF
+        + r"""
+selftest_once() { SELFTEST_LINES=$LINES; echo "left=$((PROOF_DEADLINE - SECONDS))" >"$T/deadline"; }
+(proof_desktop); cat "$T/deadline"
+"""
+    )
+    out = _ok(_desktop(body, env={"LINES": "ok    x\n", "MOVE": "no", "RC": "0"})).split()
+    assert out[-1] in ("left=90", "left=89")
+
+
 def test_a_proof_that_hits_90_seconds_proves_nothing():
     body = (
         _PROOF

@@ -1400,7 +1400,7 @@ proof_desktop() {
   : >"$RUN_DIR/proof.running"
   write_status || true
   trap 'rm -f "$RUN_DIR/proof.running"; canary_stop' EXIT
-  GUEST_SSH_TIMEOUT=30 selftest_once quiet || rc=1
+  PROOF_DEADLINE=$((t0 + 90)) GUEST_SSH_TIMEOUT=30 selftest_once quiet || rc=1
   if [ $((SECONDS - t0)) -ge 90 ]; then
     rc=1; SELFTEST_LINES+="FAIL  the proof took 90 s or more, so it proves nothing"$'\n'
   fi
@@ -1437,7 +1437,15 @@ proof_desktop() {
 # --foreground keeps ssh in the terminal's process group: run from a terminal,
 # it would otherwise stop on its first read of stdin.
 guest_ssh() {
-  timeout --foreground -k 5 "${GUEST_SSH_TIMEOUT:-60}" ip netns exec "$NS" \
+  local t=${GUEST_SSH_TIMEOUT:-60} left
+  # Within a proof each call also ends by the proof's deadline, so the whole
+  # run stops near its cap instead of running on until systemd kills it.
+  if [ -n "${PROOF_DEADLINE:-}" ]; then
+    left=$((PROOF_DEADLINE - SECONDS))
+    [ "$left" -gt 0 ] || return 124
+    [ "$left" -ge "$t" ] || t=$left
+  fi
+  timeout --foreground -k 5 "$t" ip netns exec "$NS" \
     ssh -q -i "$STATE/ssh/id_ed25519" -o BatchMode=yes -o ConnectTimeout=5 \
     -o ServerAliveInterval=5 -o ServerAliveCountMax=2 \
     -o UserKnownHostsFile="$STATE/ssh/known_hosts" -o StrictHostKeyChecking=yes \
