@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # Erste Schritte { #getting-started }
 
@@ -253,9 +253,7 @@ sonst nichts. Er kann die Images des Hosts weder auflisten noch eines löschen. 
 könnte, würde auch die Images jedes anderen Programms auf dem Host sehen und löschen.
 Siehe [was der Proxy ablehnt](security-defaults.md#docker-socket-proxy).
 
-**Schritt 1: Dangling Images entfernen.** Ein Dangling Image hat kein Tag und wird von
-keinem laufenden oder gestoppten Container verwendet. Ein Update über ein bewegliches
-Tag wie `X.Y` oder `latest` kann solche Images hinterlassen.
+**Schritt 1: Dangling Images entfernen.** Ein Dangling Image hat kein Tag. `docker image prune` behält Images, die ein laufender oder gestoppter Container verwendet. Bei einem Update über ein bewegliches Tag wie `X.Y` oder `latest` können Dangling Images zurückbleiben.
 
 ```bash
 docker image prune
@@ -306,17 +304,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Führe `used=` unmittelbar vor dem Entfernen jedes Tags erneut aus. Lass `-f` weg und
-behalte das Image bei einem Konflikt. Docker kann ein Tag entfernen, während ein
-Container das Image verwendet, wenn eine andere Referenz bestehen bleibt. Behalte für
-die Rückkehr das aktuelle und das vorherige Tag.
-
-Entferne dann jedes alte Tag einzeln anhand seines Namens:
+Prüfe unmittelbar vor dem Entfernen, ob ein Container das Image verwendet. Der Befehl entfernt das Tag nur, wenn Docker keine solchen Container findet:
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+Lass `-f` weg und
+behalte das Image bei einem Konflikt. Docker kann ein Tag entfernen, während ein
+Container das Image verwendet, wenn eine andere Referenz bestehen bleibt. Behalte für
+die Rückkehr das aktuelle und das vorherige Tag.
 
 Die Spalte **Host disk** (Host-Speicher) im Dashboard zeigt den freien Platz auf dem Dateisystem, das
 das `/data` des Workers enthält. Images liegen meist auf demselben Dateisystem, unter
