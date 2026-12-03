@@ -59,7 +59,7 @@ defensible on its own; together they are impossible to guess.
 | `CASHPILOT_ACTIVITY_ASN_URL` | iptoasn.com's `ip2asn-combined.tsv.gz` | Where the [Activity](activity.md) page's network and country table is downloaded from, weekly while a box has Activity on. Empty disables the download; networks and countries then read as unknown unless you place `/data/ipgeo.sqlite` by hand. | - |
 | `CASHPILOT_IP_REPUTATION_URL` | `https://api.ipapi.is/?q={ip}` | HTTPS URL template used by the UI to classify worker and proxy egress IPs (residential, hosting/datacenter, or proxy/VPN) with a 6-hour in-memory cache. Must use `https://`; set empty to disable remote lookups and fall back to local signals. | - |
 | `CASHPILOT_ONCHAIN_URL_<CHAIN>` | Chain's public explorer or RPC | Base URL for a [Payouts lookup](onchain.md). Set an empty value in the UI container to turn off the chain. | - |
-| `CASHPILOT_ETHERSCAN_API_KEY` | unset | Your own Etherscan API key. With it, [Payouts](onchain.md#what-arrived-at-the-address) checks whether anything ever arrived at an Ethereum or Polygon payout address. Without it, those addresses say "receipts not checked". The key never appears in logs. | - |
+| `CASHPILOT_ETHERSCAN_API_KEY` | unset | Your own Etherscan API key. With it, [Payouts](onchain.md) checks whether anything ever arrived at an Ethereum or Polygon payout address. Without it, those addresses say "receipts not checked". The key never appears in logs. | - |
 
 ## Worker
 
