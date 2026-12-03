@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import time
 from typing import Any
 
@@ -107,6 +108,11 @@ def enabled() -> bool:
     return os.getenv("CASHPILOT_UPDATE_CHECK", "").strip().lower() not in {"0", "off", "false", "no"}
 
 
+#: The one tag shape both release workflows publish: vMAJOR.MINOR.PATCH, ASCII
+#: digits, no leading zeros. Anything else from the feed is not a release.
+_RELEASE_TAG = re.compile(r"v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
+
+
 def _parse_tag(payload: Any) -> str | None:
     """The tag name from a releases payload, or None if it is not one.
 
@@ -115,10 +121,14 @@ def _parse_tag(payload: Any) -> str | None:
     """
     if not isinstance(payload, dict):
         return None
-    tag = str(payload.get("tag_name") or "").strip()
-    # Every part must be a number, not only MAJOR.MINOR: "v1.36.²" has a
-    # readable series, and accepting it told a worker on 1.35 it was behind.
-    return tag if version.series(tag) and version.release_tuple(tag) is not None else None
+    tag = payload.get("tag_name")
+    if not isinstance(tag, str):
+        return None  # a number such as 1.36 is not a tag, even once made a string
+    tag = tag.strip()
+    # The whole tag must have the release shape, not only a readable
+    # MAJOR.MINOR: "v1.36.²" told a 1.35 install it was behind, "v1.35.1.1"
+    # offered it a patch, and "v0.03.0" flagged a phone on 0.3.0 as skewed.
+    return tag if _RELEASE_TAG.fullmatch(tag) else None
 
 
 async def refresh(*, force: bool = False) -> str | None:
