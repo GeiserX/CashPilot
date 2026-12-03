@@ -1,5 +1,5 @@
 ---
-source_hash: dceacdca0ffe
+source_hash: 628d6341873a
 ---
 # Exportación de ingresos para impuestos { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ CashPilot borra las lecturas de ganancias 400 días después de registrarlas. Co
 
 ## El recordatorio anual { #the-yearly-reminder }
 
-Del 1 al 31 de enero, CashPilot recuerda a los propietarios que descarguen la exportación de ingresos del año natural anterior. El recordatorio aparece en la campana del panel principal si CashPilot tiene una lectura superior a cero o un pago confirmado de ese año. Incluye un enlace a la exportación y otro a esta página. Tus canales de notificación lo reciben una vez en enero, fuera de las horas de silencio configuradas en **Ajustes** > **Notificaciones**. Por defecto, las horas de silencio van de las 21:00 a las 09:00.
+Del 1 al 31 de enero, CashPilot recuerda a los propietarios que descarguen la exportación de ingresos del año natural anterior. El recordatorio aparece en la campana del panel principal si CashPilot tiene una lectura superior a cero o un pago confirmado de ese año. Incluye un enlace a la exportación y otro a esta página. CashPilot envía como máximo una notificación en enero, fuera de las horas de silencio configuradas en **Ajustes** > **Notificaciones**. Por defecto, las horas de silencio van de las 21:00 a las 09:00. Si la notificación sigue pendiente al comenzar febrero, caduca.
 
 En enero, el año anterior ya ha terminado y sus lecturas siguen dentro del periodo de conservación de 400 días. CashPilot empieza a borrar las lecturas más antiguas a principios de febrero. Descarga la exportación en enero y guarda el archivo para cuando presentes la declaración de impuestos.
 

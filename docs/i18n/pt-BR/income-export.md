@@ -1,5 +1,5 @@
 ---
-source_hash: dceacdca0ffe
+source_hash: 628d6341873a
 ---
 # Exportação de renda para impostos { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ O CashPilot apaga as leituras de ganhos 400 dias depois de registrá-las. Ele ma
 
 ## O lembrete anual { #the-yearly-reminder }
 
-De 1º a 31 de janeiro, o CashPilot lembra os proprietários de baixar a exportação de renda do ano civil anterior. O lembrete aparece no sino do painel se o CashPilot tiver uma leitura acima de zero ou um pagamento confirmado para aquele ano. Ele inclui links para a exportação e para esta página. Seus canais de notificação recebem o lembrete uma vez em janeiro, fora do horário de silêncio definido em **Configurações** > **Notificações**. O horário de silêncio padrão vai das 21h às 9h.
+De 1º a 31 de janeiro, o CashPilot lembra os proprietários de baixar a exportação de renda do ano civil anterior. O lembrete aparece no sino do painel se o CashPilot tiver uma leitura acima de zero ou um pagamento confirmado para aquele ano. Ele inclui links para a exportação e para esta página. O CashPilot envia no máximo uma notificação em janeiro, fora do horário de silêncio definido em **Configurações** > **Notificações**. O horário de silêncio padrão vai das 21h às 9h. Uma notificação que ainda estiver pendente no início de fevereiro expira.
 
 Em janeiro, o ano anterior já terminou e as leituras ainda estão dentro do período de retenção de 400 dias. O CashPilot começa a apagar as leituras mais antigas no início de fevereiro. Baixe a exportação em janeiro e guarde o arquivo para a declaração de imposto de renda.
 

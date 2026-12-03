@@ -1,5 +1,5 @@
 ---
-source_hash: dceacdca0ffe
+source_hash: 628d6341873a
 ---
 # Vergi için gelir dışa aktarımı { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ CashPilot kazanç okumalarını kaydettikten 400 gün sonra siler. Bir sonraki a
 
 ## Yıllık hatırlatma { #the-yearly-reminder }
 
-CashPilot, 1-31 Ocak tarihleri arasında sahiplere önceki takvim yılının gelir dışa aktarımını indirmelerini hatırlatır. CashPilot’ta o yıla ait sıfırdan büyük bir okuma veya onaylanmış bir ödeme varsa hatırlatma panodaki zil simgesinde görünür. Hatırlatmada dışa aktarıma ve bu sayfaya giden bağlantılar bulunur. Bildirim kanallarınız hatırlatmayı Ocak ayında bir kez, **Ayarlar** > **Bildirimler** bölümünde belirlenen sessiz saatlerin dışında alır. Varsayılan sessiz saatler 21.00 ile 09.00 arasıdır.
+CashPilot, 1-31 Ocak tarihleri arasında sahiplere önceki takvim yılının gelir dışa aktarımını indirmelerini hatırlatır. CashPilot’ta o yıla ait sıfırdan büyük bir okuma veya onaylanmış bir ödeme varsa hatırlatma panodaki zil simgesinde görünür. Hatırlatmada dışa aktarıma ve bu sayfaya giden bağlantılar bulunur. CashPilot, Ocak ayında **Ayarlar** > **Bildirimler** bölümünde belirlenen sessiz saatlerin dışında en fazla bir bildirim gönderir. Varsayılan sessiz saatler 21.00 ile 09.00 arasıdır. Şubat ayı başladığında hâlâ bekleyen bildirim zaman aşımına uğrar.
 
 Ocak ayında önceki yıl tamamlanmıştır ve o yıla ait okumalar hâlâ 400 günlük saklama süresi içindedir. CashPilot en eski okumaları Şubat ayının başında silmeye başlar. Dışa aktarımı Ocak ayında indirin ve vergi beyannameniz için dosyayı saklayın.
 

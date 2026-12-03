@@ -1,5 +1,5 @@
 ---
-source_hash: dceacdca0ffe
+source_hash: 628d6341873a
 ---
 # Export ng kita para sa buwis { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ Binubura ng CashPilot ang mga reading ng kita 400 araw pagkatapos itong maitala.
 
 ## Ang taunang paalala { #the-yearly-reminder }
 
-Mula 1 hanggang 31 Enero, pinapaalalahanan ng CashPilot ang mga may-ari na i-download ang income export ng nakaraang taon sa kalendaryo. Lumalabas ang paalala sa kampana ng dashboard kung may reading na higit sa zero o kumpirmadong payout ang CashPilot para sa taong iyon. May link ito sa export at sa pahinang ito. Minsan lang itong matatanggap ng mga channel ng notification sa Enero, sa labas ng quiet hours na itinakda sa **Settings** > **Notifications**. Ang default na quiet hours ay 21:00 hanggang 09:00.
+Mula 1 hanggang 31 Enero, pinapaalalahanan ng CashPilot ang mga may-ari na i-download ang income export ng nakaraang taon sa kalendaryo. Lumalabas ang paalala sa kampana ng dashboard kung may reading na higit sa zero o kumpirmadong payout ang CashPilot para sa taong iyon. May link ito sa export at sa pahinang ito. Magpapadala ang CashPilot ng hanggang isang notification sa Enero, sa labas ng quiet hours na itinakda sa **Settings** > **Notifications**. Ang default na quiet hours ay 21:00 hanggang 09:00. Mag-e-expire ang notification kung nakabinbin pa ito sa simula ng Pebrero.
 
 Sa Enero, tapos na ang nakaraang taon at nasa loob pa ng 400 araw na retention period ang mga reading nito. Sinisimulang burahin ng CashPilot ang mga pinakalumang reading sa unang bahagi ng Pebrero. I-download ang export sa Enero at itago ang file para sa paghahain ng buwis.
 

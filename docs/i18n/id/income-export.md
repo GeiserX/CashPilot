@@ -1,5 +1,5 @@
 ---
-source_hash: dceacdca0ffe
+source_hash: 628d6341873a
 ---
 # Ekspor penghasilan untuk pajak { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ CashPilot menghapus pembacaan penghasilan 400 hari setelah mencatatnya. CashPilo
 
 ## Pengingat tahunan { #the-yearly-reminder }
 
-Dari 1 hingga 31 Januari, CashPilot mengingatkan pemilik untuk mengunduh ekspor penghasilan tahun kalender sebelumnya. Pengingat muncul di lonceng dasbor jika CashPilot memiliki pembacaan di atas nol atau pembayaran terkonfirmasi untuk tahun itu. Pengingat berisi tautan ke ekspor dan halaman ini. Kanal notifikasi Anda menerima pengingat satu kali pada Januari, di luar jam tenang yang diatur di **Pengaturan** > **Notifikasi**. Jam tenang bawaan adalah pukul 21:00 hingga 09:00.
+Dari 1 hingga 31 Januari, CashPilot mengingatkan pemilik untuk mengunduh ekspor penghasilan tahun kalender sebelumnya. Pengingat muncul di lonceng dasbor jika CashPilot memiliki pembacaan di atas nol atau pembayaran terkonfirmasi untuk tahun itu. Pengingat berisi tautan ke ekspor dan halaman ini. CashPilot mengirim paling banyak satu notifikasi pada Januari, di luar jam tenang yang diatur di **Pengaturan** > **Notifikasi**. Jam tenang bawaan adalah pukul 21:00 hingga 09:00. Notifikasi yang masih tertunda saat Februari dimulai akan kedaluwarsa.
 
 Pada Januari, tahun sebelumnya sudah berakhir dan pembacaannya masih dalam masa penyimpanan 400 hari. CashPilot mulai menghapus pembacaan paling awal pada awal Februari. Unduh ekspor pada Januari dan simpan filenya untuk pelaporan pajak.
 

@@ -1,5 +1,5 @@
 ---
-source_hash: dceacdca0ffe
+source_hash: 628d6341873a
 ---
 # Eksport dochodów do celów podatkowych { #income-export-for-taxes }
 
@@ -17,9 +17,9 @@ CashPilot usuwa odczyty zarobków 400 dni po ich zapisaniu. Zachowuje ostatni st
 
 ## Coroczne przypomnienie { #the-yearly-reminder }
 
-Od 1 do 31 stycznia CashPilot przypomina właścicielom o pobraniu eksportu dochodów za poprzedni rok kalendarzowy. Przypomnienie pojawia się pod ikoną dzwonka na pulpicie, jeśli CashPilot ma odczyt powyżej zera lub potwierdzoną wypłatę z tego roku. Zawiera odsyłacze do eksportu i do tej strony. Twoje kanały powiadomień otrzymają przypomnienie raz w styczniu, poza godzinami ciszy określonymi w sekcji **Ustawienia** > **Powiadomienia**. Domyślnie godziny ciszy trwają od 21:00 do 09:00.
+Od 1 do 31 stycznia CashPilot przypomina właścicielom o pobraniu eksportu dochodów za poprzedni rok kalendarzowy. Przypomnienie pojawia się pod ikoną dzwonka na pulpicie, jeśli CashPilot ma odczyt powyżej zera lub potwierdzoną wypłatę z poprzedniego roku. Zawiera odsyłacze do eksportu i do tej strony. CashPilot wysyła w styczniu najwyżej jedno powiadomienie, poza godzinami ciszy określonymi w sekcji **Ustawienia** > **Powiadomienia**. Domyślnie godziny ciszy trwają od 21:00 do 09:00. Powiadomienie, które nadal oczekuje na wysłanie na początku lutego, wygasa.
 
-W styczniu poprzedni rok już się zakończył, a odczyty z tego roku nadal mieszczą się w 400-dniowym okresie przechowywania. Na początku lutego CashPilot zaczyna usuwać najstarsze odczyty. Pobierz eksport w styczniu i zachowaj plik do rozliczenia podatków.
+W styczniu poprzedni rok już się zakończył, a odczyty z poprzedniego roku nadal mieszczą się w 400-dniowym okresie przechowywania. Na początku lutego CashPilot zaczyna usuwać najstarsze odczyty. Pobierz eksport w styczniu i zachowaj plik do rozliczenia podatków.
 
 **Dismiss** (Odrzuć) ukrywa przypomnienie do następnego stycznia.
 
