@@ -1933,9 +1933,7 @@ async def upsert_earnings(
 _earnings_writes: set[asyncio.Task[None]] = set()
 
 
-async def _write_earnings(
-    rows: list[tuple[Any, ...]], earlier: Collection[asyncio.Task[None]], conn: Any
-) -> None:
+async def _write_earnings(rows: list[tuple[Any, ...]], earlier: Collection[asyncio.Task[None]], conn: Any) -> None:
     """The write of :func:`upsert_earnings_many`: one statement, one commit.
 
     It runs after the imports ``earlier`` on this loop. Queued together on the
