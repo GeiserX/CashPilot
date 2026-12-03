@@ -4499,6 +4499,10 @@
     "text": "Kaynak: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.risk.unavailable": {
+    "text": "Dağıtım riskleri kontrol edilemedi",
+    "source": "dae49b003177"
+  },
   "app.route.ack.account_risk": {
     "text": "{name} hesabınız askıya alınabilir: koşulları proxy veya VPN kullanımını kısıtlıyor ya da yasaklıyor. Koşullar: {source}",
     "source": "db8a3c7695cf"

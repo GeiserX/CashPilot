@@ -166,7 +166,7 @@ const buildEconomics = new Function(
 );
 
 function deviceFixture() {
-  let stored = '10', markup = '', editor, submit, pendingNet;
+  let stored = '10', markup = '', editor, submit, pendingNet, pendingEconomics;
   const card = {style: {}};
   const body = {
     querySelectorAll: selector => selector === '.power-device-watts' && editor ? [editor] : [],
@@ -192,6 +192,9 @@ function deviceFixture() {
       return {};
     }
     if (path === '/api/fleet/economics') {
+      const pending = pendingEconomics;
+      pendingEconomics = null;
+      if (pending) return pending;
       return {
         machines: [{kind: 'device', slug: 'ocean', machine: 'OCEAN', watts: stored, gross_basis: 'accrued'}],
         lan_miners: [{watts: 2.65}],
@@ -204,9 +207,11 @@ function deviceFixture() {
   const refresh = buildEconomics(document, {api, formatCurrency: String, toast() {}}, String, true);
   return {
     refresh, editor: () => editor, markup: () => markup, setStored: value => { stored = value; },
+    display: () => card.style.display,
     stored: () => stored,
     submit: () => submit({target: editor.form, preventDefault() {}}),
     holdNextNet(promise) { pendingNet = promise; },
+    holdNextEconomics(promise) { pendingEconomics = promise; },
   };
 }
 
@@ -238,6 +243,35 @@ check('the gross tooltip describes period accruals', racing.markup().includes('A
 check('miner watts suggest a starting point without filling the wall draw',
   racing.markup().includes('Use the miner readings above as a starting point') && racing.editor().value === '25',
   racing.markup());
+
+const costs = deviceFixture();
+await costs.refresh();
+let rejectOld;
+costs.holdNextEconomics(new Promise((_, reject) => { rejectOld = reject; }));
+const oldCosts = costs.refresh();
+await costs.refresh();
+rejectOld(new Error('old costs request failed'));
+await oldCosts;
+check('a failed older request leaves newer running costs visible', costs.display() === '', costs.display());
+
+let rejectEdit;
+costs.holdNextEconomics(new Promise((_, reject) => { rejectEdit = reject; }));
+const costsDuringEdit = costs.refresh();
+costs.editor().value = '25';
+rejectEdit(new Error('costs request failed during an edit'));
+await costsDuringEdit;
+check('a failed request leaves an active running-cost edit visible',
+  costs.display() === '' && costs.editor().value === '25', costs.display());
+
+costs.editor().value = costs.editor().defaultValue;
+let rejectLatest;
+costs.holdNextEconomics(new Promise((_, reject) => { rejectLatest = reject; }));
+const latestCosts = costs.refresh();
+rejectLatest(new Error('latest costs request failed'));
+await latestCosts;
+check('the latest failed request hides stale running costs', costs.display() === 'none', costs.display());
+await costs.refresh();
+check('a successful retry shows running costs again', costs.display() === '', costs.display());
 
 const renderMiners = new Function('esc', 'brk', extract('renderMiners') + '; return renderMiners;')(esc, esc);
 const miner = {

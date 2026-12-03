@@ -1,0 +1,1 @@
+- Keep deploy warnings visible, hide unavailable running costs, refresh earnings chart colors on theme changes, save theme choices in order, and make placement and onboarding labels easier to read.

@@ -17,6 +17,7 @@
 // Exits non-zero on any mismatch.
 import './i18n_stub.mjs';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
 
 const SPEC = JSON.parse(readFileSync('app/themes.json', 'utf8'));
 const IDS = SPEC.themes.map(t => t.id);
@@ -25,16 +26,6 @@ const DEFAULT = SPEC.default;
 const CONFIG = {default: DEFAULT, ids: IDS};
 
 const src = readFileSync('app/static/js/app.js', 'utf8');
-const grab = name => {
-  const i = src.indexOf(`function ${name}(`);
-  if (i < 0) {
-    console.error(`FAIL: ${name} is not defined in app/static/js/app.js`);
-    process.exit(1);
-  }
-  const rest = src.slice(i);
-  const end = rest.search(/\n  (?:async )?function [A-Za-z_]/);
-  return rest.slice(0, end > 0 ? end : 3000);
-};
 
 let bad = 0;
 const check = (label, cond, detail) => {
@@ -72,7 +63,7 @@ function makeEnv(stored, {blocked = false} = {}) {
   return {store, attrs, buttons, posts, gets, localStorage, document, api, window};
 }
 
-const fns = ['themeConfig', 'currentTheme', 'applyTheme', 'chooseTheme', 'initThemePicker'].map(grab).join('\n');
+const fns = src.slice(src.indexOf('  function themeConfig('), src.indexOf('  function initAvatarDropdown('));
 // window.CP_THEMES is what the pre-paint script leaves behind on every page.
 const load = (env, fromPrePaint = false) => {
   if (!fromPrePaint) env.window.CP_THEMES = CONFIG;
@@ -150,6 +141,7 @@ for (const tpl of ['base.html', 'auth.html', 'onboarding.html']) {
     load(env, true).initThemePicker();
     env.buttons.find(b => b.dataset.themeChoice === 'warm').listeners.click();
   } catch (e) { threw = e.message; }
+  await Promise.resolve();
   const pressed = env.buttons.filter(b => b.attrs['aria-pressed'] === 'true').map(b => b.dataset.themeChoice);
   check('blocked storage: the picker still switches and saves',
     threw === null && env.attrs['data-theme'] === 'warm' && pressed.join() === 'warm' && env.posts.length === 1 && env.posts[0].theme === 'warm',
@@ -204,6 +196,7 @@ for (const [from, to] of IDS.flatMap(a => IDS.filter(b => b !== a).map(b => [a, 
   const pressed = () => env.buttons.filter(b => b.attrs['aria-pressed'] === 'true').map(b => b.dataset.themeChoice);
   check(`${from}: its button starts pressed`, pressed().join() === from, pressed());
   env.buttons.find(b => b.dataset.themeChoice === to).listeners.click();
+  await Promise.resolve();
   check(`${from} -> ${to}: page, key, pressed button and saved value follow`,
     env.attrs['data-theme'] === to && env.store.get('cp-theme') === to && pressed().join() === to
       && env.posts.length === 1 && env.posts[0].theme === to,
@@ -219,6 +212,85 @@ for (const [from, to] of IDS.flatMap(a => IDS.filter(b => b !== a).map(b => [a, 
   await new Promise(r => setTimeout(r, 0));
   check('the picker never reads the theme back from the server', env.gets.length === 0, JSON.stringify(env.gets));
   check('so a click during page load stays', env.attrs['data-theme'] === 'classic', env.attrs['data-theme']);
+}
+
+{
+  const env = makeEnv('dark');
+  const requests = [];
+  let saved;
+  env.api = (_path, {body}) => new Promise((resolve, reject) => {
+    requests.push({
+      theme: body.theme,
+      finish: () => { saved = body.theme; resolve(); },
+      reject,
+    });
+  });
+  load(env).initThemePicker();
+  env.buttons.find(b => b.dataset.themeChoice === 'light').listeners.click();
+  await Promise.resolve();
+  env.buttons.find(b => b.dataset.themeChoice === 'classic').listeners.click();
+  await Promise.resolve();
+  check('a second theme paints while the first save is pending', env.attrs['data-theme'] === 'classic', env.attrs);
+  check('the second save waits for the first save', requests.map(r => r.theme).join() === 'light', requests.map(r => r.theme));
+  // Settle the second POST first if the picker let it start early.
+  const prematureSave = requests[1];
+  prematureSave?.finish();
+  requests[0].finish();
+  await new Promise(resolve => setImmediate(resolve));
+  if (!prematureSave) requests[1]?.finish();
+  check('the last choice is the last one saved', saved === 'classic', saved);
+
+  env.buttons.find(b => b.dataset.themeChoice === 'light').listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  env.buttons.find(b => b.dataset.themeChoice === 'dark').listeners.click();
+  requests[2].reject(new Error('save failed'));
+  await new Promise(resolve => setImmediate(resolve));
+  requests[3]?.finish();
+  check('a failed save does not stop the next selection from saving', saved === 'dark', saved);
+}
+
+{
+  let theme = 'classic';
+  let chart;
+  let reads = 0;
+  const observers = [];
+  const canvas = {};
+  const document = {
+    documentElement: {},
+    getElementById: id => id === 'earnings-chart' ? canvas : null,
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  class Chart {
+    constructor(canvas, {data, options}) { Object.assign(this, {canvas, data, options}); chart = this; }
+    destroy() {}
+    update() {}
+  }
+  const cp = runInNewContext(`${src}\nCP;`, {
+    document, window: {}, Chart, t,
+    MutationObserver: class {
+      constructor(callback) { observers.push(callback); }
+      observe() {}
+    },
+    getComputedStyle: () => ({getPropertyValue: key => `${theme}${key}`}),
+    fetch: async () => {
+      reads++;
+      return {ok: true, json: async () => [{date: '2026-12-01', amount: 12}]};
+    },
+  });
+  await cp.loadEarningsChart('7');
+  check('chart uses the original theme colors', chart.data.datasets[0].backgroundColor === 'classic--chart-bar', chart.data);
+  theme = 'light';
+  observers.forEach(callback => callback());
+  check('changing themes recolors the chart bars, hover, axes and tooltip',
+    chart.data.datasets[0].backgroundColor === 'light--chart-bar'
+      && chart.data.datasets[0].hoverBackgroundColor === 'light--text-primary'
+      && chart.options.scales.y.grid.color === 'light--border-color'
+      && chart.options.plugins.tooltip.backgroundColor === 'light--bg-secondary',
+    {bars: chart.data.datasets[0].backgroundColor, tooltip: chart.options.plugins.tooltip.backgroundColor});
+  check('the theme change keeps the plotted earnings without another fetch',
+    chart.data.labels.join() === '2026-12-01' && chart.data.datasets[0].data.join() === '12' && reads === 1,
+    {data: chart.data, reads});
 }
 
 if (bad) {
