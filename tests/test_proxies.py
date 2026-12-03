@@ -1543,6 +1543,16 @@ class TestStorageAndRoutes:
             in_rebuild = asyncio.Event()
             release = asyncio.Event()
 
+            add_waiting = asyncio.Event()
+            real_lock = main._proxy_copy_lock
+
+            def copy_lock(proxy_id, worker_id, slug):
+                lock = real_lock(proxy_id, worker_id, slug)
+                if in_rebuild.is_set():
+                    assert lock.locked(), "the rebuild must still hold the copy lock"
+                    add_waiting.set()
+                return lock
+
             async def worker_call(worker_id, method, path, definition, *, json=None, timeout=30):
                 running.append(json["earner"]["env"]["DEVICE"])
                 if json.get("only_if_running"):
@@ -1566,6 +1576,7 @@ class TestStorageAndRoutes:
                 patch.object(main.database, "get_deployment_spec", new_callable=AsyncMock, return_value=old),
                 patch.object(main.database, "list_workers", new_callable=AsyncMock, return_value=[]),
                 patch.object(main, "_proxy_worker_call", side_effect=worker_call),
+                patch.object(main, "_proxy_copy_lock", side_effect=copy_lock),
             ):
                 tasks = [
                     asyncio.create_task(
@@ -1587,11 +1598,7 @@ class TestStorageAndRoutes:
                         )
                     )
                     tasks.append(add)
-                    # Let the add run as far as it can while the rebuild is still on the worker.
-                    for _ in range(50):
-                        if add.done():
-                            break
-                        await asyncio.sleep(0.01)
+                    await _within(add_waiting.wait(), "the add to request the copy lock")
                     release.set()
                     await _within(asyncio.gather(*tasks), "the rebuild and the add to finish")
                 finally:
@@ -1635,6 +1642,16 @@ class TestStorageAndRoutes:
             add_settled = asyncio.Event()
             real_settle = database.settle_proxied_copy_rename_pending
 
+            add_waiting = asyncio.Event()
+            real_lock = main._proxy_copy_lock
+
+            def copy_lock(proxy_id, worker_id, slug):
+                lock = real_lock(proxy_id, worker_id, slug)
+                if in_rebuild.is_set():
+                    assert lock.locked(), "the rebuild must still hold the copy lock"
+                    add_waiting.set()
+                return lock
+
             async def worker_call(worker_id, method, path, definition, *, json=None, timeout=30):
                 running.append(json["earner"]["env"]["DEVICE"])
                 if json.get("only_if_running"):
@@ -1669,6 +1686,7 @@ class TestStorageAndRoutes:
                 patch.object(main.database, "list_workers", new_callable=AsyncMock, return_value=[]),
                 patch.object(main.database, "settle_proxied_copy_rename_pending", side_effect=settle),
                 patch.object(main, "_proxy_worker_call", side_effect=worker_call),
+                patch.object(main, "_proxy_copy_lock", side_effect=copy_lock),
             ):
                 tasks = [
                     asyncio.create_task(
@@ -1691,8 +1709,7 @@ class TestStorageAndRoutes:
                             )
                         )
                     )
-                    for _ in range(20):
-                        await asyncio.sleep(0)
+                    await _within(add_waiting.wait(), "the add to request the copy lock")
                     release.set()
                     await _within(asyncio.gather(*tasks), "the rebuild and the add to finish")
                 finally:

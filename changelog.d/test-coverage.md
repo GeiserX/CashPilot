@@ -1,0 +1,1 @@
+- Strengthen regression tests for sessions, worker behavior, and test isolation.

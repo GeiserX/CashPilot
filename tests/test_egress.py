@@ -349,11 +349,17 @@ class TestResidentialOnlyOnAHostedMachine:
         assert len([f for f in out["findings"] if "residential" in f["message"].lower()]) == 1
 
 
+class _UnexpectedEgressLookup(BaseException):
+    """Escape the detector's production error handling when no lookup is expected."""
+
+
 class _FakeStream:
     """Stands in for httpx's streaming response so no test touches the network."""
 
-    def __init__(self, body=b"", status=200, exc=None):
+    def __init__(self, body=b"", status=200, exc=None, *, chunk_size=None):
         self.body, self.status_code, self.exc = body, status, exc
+        self.chunk_size = chunk_size
+        self.chunks_read = 0
 
     async def __aenter__(self):
         if self.exc:
@@ -364,7 +370,10 @@ class _FakeStream:
         return False
 
     async def aiter_bytes(self):
-        yield self.body
+        size = self.chunk_size or len(self.body) or 1
+        for offset in range(0, len(self.body), size):
+            self.chunks_read += 1
+            yield self.body[offset : offset + size]
 
 
 class _FakeClient:
@@ -401,7 +410,7 @@ def no_network(monkeypatch):
         monkeypatch.setattr(worker_api.httpx, "AsyncClient", lambda **kw: _FakeClient(resp, seen))
         return seen
 
-    install(_FakeStream(exc=AssertionError("a test tried to reach the network")))
+    install(_FakeStream(exc=_UnexpectedEgressLookup("a test tried to reach the network")))
     return install, seen
 
 
@@ -494,12 +503,17 @@ class TestWorkerSideDetection:
         assert await worker_api._detect_egress_ip() is None
 
     @pytest.mark.asyncio
-    async def test_an_oversized_body_cannot_exhaust_memory(self, monkeypatch, no_network):
+    async def test_an_oversized_body_cannot_exhaust_memory(self, no_network):
         from app import worker_api
 
+        cap = worker_api._EGRESS_MAX_BYTES
+        chunk_size = 64
+        stream = _FakeStream(b"x" * (cap * 2), chunk_size=chunk_size)
         install, _ = no_network
-        install(_FakeStream(b"81.61.1.9" + b"x" * 10_000_000))
-        assert await worker_api._detect_egress_ip() is None, "truncated garbage is not an IP"
+        install(stream)
+
+        assert await worker_api._fetch_egress_ip("https://example.test/ip") is None
+        assert stream.chunks_read == (cap + chunk_size - 1) // chunk_size
 
     @pytest.mark.asyncio
     async def test_a_stalled_endpoint_cannot_hang_the_heartbeat(self, monkeypatch, no_network):
