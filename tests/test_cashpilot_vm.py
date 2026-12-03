@@ -2127,6 +2127,42 @@ systemctl() { echo "systemctl $*" >>"$LOG"; }
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+@pytest.mark.parametrize("first", ["none", "finished", "configured", "removing"])
+def test_a_second_desktop_install_checks_again_under_the_install_lock(tmp_path, first):
+    # Two installs pass preflight; the first takes the lock, finishes and
+    # lets it go before the second takes it. The second must find the first
+    # under the lock and change nothing: not its ledger, not its worker key.
+    owner = str(os.getuid() or 65534)
+    body = (
+        _INSTALL_STUBS
+        + r"""
+FIRST=$4
+eval "real_$(declare -f install_lock)"
+install_lock() {
+  case "$FIRST" in
+    finished) mkdir -p "$DESKTOP_DIR"; printf first-key >"$DESKTOP_DIR/worker.key" ;;
+    configured) load_conf() { :; } ;;
+    removing) mkdir -p "$CONF_DIR"; : >"$CONF.removing" ;;
+  esac
+  real_install_lock
+}
+rc=0; ( cmd_install --desktop --owner "$OWNER" --ref 0123456789abcdef0123456789abcdef01234567 --yes >/dev/null 2>"$T/err" ) || rc=$?
+echo "rc=$rc"; grep -c pkg_install "$LOG" || true
+[ -e "$DESKTOP_DIR/install.json" ] && echo LEDGER-WRITTEN
+[ -e "$DESKTOP_DIR/worker.key" ] && echo "key=$(cat "$DESKTOP_DIR/worker.key")"
+true
+"""
+    )
+    out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), first, detached=True)).splitlines()
+    if first == "none":
+        assert out[:3] == ["rc=0", "1", "LEDGER-WRITTEN"], out
+    elif first == "finished":
+        assert out == ["rc=1", "0", "key=first-key"], out
+    else:
+        assert out == ["rc=1", "0"], out
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
 def test_a_desktop_install_whose_path_check_fails_enables_nothing_for_boot(tmp_path):
     # The path is checked before the guest ever boots. Units enabled before
     # that check would boot a failed install's guest on every restart.
