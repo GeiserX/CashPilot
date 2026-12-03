@@ -11759,10 +11759,6 @@
     "text": "Vergileriniz için {year} gelir dökümünüzü 1 Şubat'tan önce indirin. Bundan sonra CashPilot {year} yılının ilk okumalarını silmeye başlar.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "{year} yılı 31 Aralık'ta sona eriyor. Ocak ayında vergileriniz için bu yılın gelir dökümünü indirin. CashPilot, {year} yılının ilk okumalarını Şubat ayında silmeye başlar.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: {year} gelir dökümünüzü indirin",
     "source": "a3f767b6ece8"

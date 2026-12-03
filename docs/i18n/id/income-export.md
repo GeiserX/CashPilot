@@ -1,5 +1,5 @@
 ---
-source_hash: 8dce62a2140c
+source_hash: dceacdca0ffe
 ---
 # Ekspor penghasilan untuk pajak { #income-export-for-taxes }
 
@@ -17,12 +17,11 @@ CashPilot menghapus pembacaan penghasilan 400 hari setelah mencatatnya. CashPilo
 
 ## Pengingat tahunan { #the-yearly-reminder }
 
-Dari 1 Desember hingga 31 Januari, CashPilot mengingatkan pemilik untuk mengunduh ekspor. Pengingat muncul di ikon lonceng dasbor dengan tautan ke ekspor dan halaman ini. Kanal notifikasi Anda menerimanya sekali pada Desember dan sekali pada Januari, di luar jam tenang yang diatur di **Pengaturan** > **Notifikasi**. Jam tenang bawaan berlangsung dari pukul 21:00 hingga 09:00. Pengingat hanya muncul jika CashPilot mencatat pembacaan di atas nol atau pembayaran yang telah dikonfirmasi untuk tahun tersebut.
+Dari 1 hingga 31 Januari, CashPilot mengingatkan pemilik untuk mengunduh ekspor penghasilan tahun kalender sebelumnya. Pengingat muncul di lonceng dasbor jika CashPilot memiliki pembacaan di atas nol atau pembayaran terkonfirmasi untuk tahun itu. Pengingat berisi tautan ke ekspor dan halaman ini. Kanal notifikasi Anda menerima pengingat satu kali pada Januari, di luar jam tenang yang diatur di **Pengaturan** > **Notifikasi**. Jam tenang bawaan adalah pukul 21:00 hingga 09:00.
 
-- **Pada bulan Desember** pengingat ini menyatakan bahwa tahun akan segera berakhir. Sebagian besar negara mengenakan pajak per tahun kalender, termasuk Spanyol.
-- **Pada bulan Januari** tahunnya sudah lengkap. Ini juga bulan terakhir saat seluruh tahun itu masih tersedia: pembacaan dihapus setelah 400 hari, sehingga hari-hari pertama tahun itu mulai terhapus pada awal Februari. Pelaporan pajak sering kali dilakukan belakangan, misalnya April sampai Juni di Spanyol, jadi unduh data tahun itu pada bulan Januari dan simpan filenya.
+Pada Januari, tahun sebelumnya sudah berakhir dan pembacaannya masih dalam masa penyimpanan 400 hari. CashPilot mulai menghapus pembacaan paling awal pada awal Februari. Unduh ekspor pada Januari dan simpan filenya untuk pelaporan pajak.
 
-**Dismiss** (Abaikan) pada bulan Desember menyembunyikannya sampai 1 Januari, saat pengingat ini muncul sekali lagi untuk tahun yang sudah lengkap. **Dismiss** (Abaikan) pada bulan Januari menyembunyikannya sampai bulan Desember berikutnya.
+**Dismiss** (Abaikan) menyembunyikan pengingat sampai Januari berikutnya.
 
 ## Pilih dasar akuntansi { #choose-an-accounting-basis }
 

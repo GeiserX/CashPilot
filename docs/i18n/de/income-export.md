@@ -1,5 +1,5 @@
 ---
-source_hash: 8dce62a2140c
+source_hash: dceacdca0ffe
 ---
 # Einnahmen-Export für die Steuer { #income-export-for-taxes }
 
@@ -17,12 +17,11 @@ CashPilot löscht Einnahmen-Messwerte 400 Tage nach ihrer Aufzeichnung. Es behä
 
 ## Die jährliche Erinnerung { #the-yearly-reminder }
 
-Vom 1. Dezember bis zum 31. Januar erinnert CashPilot Eigentümer daran, den Export herunterzuladen. Die Erinnerung erscheint in der Glocke des Dashboards mit einem Link zum Export und zu dieser Seite. Deine Benachrichtigungskanäle erhalten die Erinnerung einmal im Dezember und einmal im Januar, außerhalb der unter **Einstellungen** > **Benachrichtigungen** eingestellten Ruhezeit. Standardmäßig gilt die Ruhezeit von 21:00 bis 09:00 Uhr. Die Erinnerung erscheint nur, wenn CashPilot für das betreffende Jahr einen Messwert über null oder eine bestätigte Auszahlung erfasst hat.
+Vom 1. bis 31. Januar erinnert CashPilot Eigentümer daran, den Einkommensexport für das vorherige Kalenderjahr herunterzuladen. Die Erinnerung erscheint in der Glocke auf dem Dashboard, wenn CashPilot für dieses Jahr einen Messwert über null oder eine bestätigte Auszahlung gespeichert hat. Sie verlinkt auf den Export und auf diese Seite. Deine Benachrichtigungskanäle erhalten die Erinnerung einmal im Januar außerhalb der Ruhezeiten unter **Einstellungen** > **Benachrichtigungen**. Standardmäßig gelten Ruhezeiten von 21:00 bis 09:00 Uhr.
 
-- **Im Dezember** weist sie darauf hin, dass das Jahr bald endet. Die meisten Länder besteuern das Kalenderjahr, darunter Spanien.
-- **Im Januar** ist das Jahr vollständig. Es ist auch der letzte Monat, in dem das ganze Jahr noch vorhanden ist: Messwerte werden nach 400 Tagen gelöscht, daher verschwinden die ersten Tage des Jahres ab Anfang Februar. Die Steuererklärung folgt oft später, in Spanien zum Beispiel von April bis Juni. Lade das Jahr also im Januar herunter und bewahre die Datei auf.
+Im Januar ist das Vorjahr abgeschlossen und seine Messwerte liegen noch innerhalb der Aufbewahrungsfrist von 400 Tagen. Anfang Februar beginnt CashPilot, die ältesten Messwerte zu löschen. Lade den Export im Januar herunter und bewahre die Datei für deine Steuererklärung auf.
 
-**Dismiss** (Ausblenden) im Dezember blendet sie bis zum 1. Januar aus, dann erscheint sie noch einmal für das vollständige Jahr. **Dismiss** (Ausblenden) im Januar blendet sie bis zum nächsten Dezember aus.
+**Dismiss** (Verwerfen) blendet die Erinnerung bis zum nächsten Januar aus.
 
 ## Wähle eine Buchungsgrundlage { #choose-an-accounting-basis }
 

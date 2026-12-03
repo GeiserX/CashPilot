@@ -11759,10 +11759,6 @@
     "text": "请在 2 月 1 日之前下载你的 {year} 年收入导出文件以用于报税。此后，CashPilot 将开始删除 {year} 年最早的读数。",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "{year} 年将于 12 月 31 日结束。请在 1 月下载该年的收入导出文件以用于报税。CashPilot 将于 2 月开始删除 {year} 年最早的读数。",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot：下载你的 {year} 年收入导出文件",
     "source": "a3f767b6ece8"

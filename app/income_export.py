@@ -60,31 +60,19 @@ _TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}")
 _CHUNK_ROWS = 500
 
 #: The yearly reminder to download the export (docs/income-export.md) runs
-#: from 1 December to 31 January. Most countries, Spain among them, tax the
-#: calendar year. December says the year is about to close. January is when
-#: the year is complete, and the last month it is whole here: CashPilot deletes
-#: readings after database.RETENTION_DAYS days, so the first days of a year
-#: start to go in early February. Filing comes later (April to June in Spain),
-#: too late to export the whole year.
+#: from 1 to 31 January for the previous calendar year. CashPilot deletes
+#: readings after database.RETENTION_DAYS days, so the first readings of
+#: that year start to go in early February. A dismissal lasts until next January.
 TAX_REMINDER_KEY = "tax_export_reminder_done"
 
 
-def tax_reminder(today: date, done_on: date | None) -> tuple[int, str] | None:
-    """``(tax year, phase)`` when the reminder shows today, else None.
-
-    The phase is ``closing`` in December and ``closed`` in January. Dismissing
-    it in December hides it until 1 January, when the year is complete and it
-    shows once more; dismissing it in January hides it until next December.
-    """
-    if today.month == 12:
-        year, phase, opened = today.year, "closing", date(today.year, 12, 1)
-    elif today.month == 1:
-        year, phase, opened = today.year - 1, "closed", date(today.year, 1, 1)
-    else:
+def tax_reminder(today: date, done_on: date | None) -> int | None:
+    """The previous calendar year during its undismissed January reminder."""
+    if today.month != 1:
         return None
-    if done_on is not None and done_on >= opened:
+    if done_on is not None and done_on >= date(today.year, 1, 1):
         return None
-    return year, phase
+    return today.year - 1
 
 
 @dataclass(frozen=True)

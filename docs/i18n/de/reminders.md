@@ -1,5 +1,5 @@
 ---
-source_hash: 6846d4583c66
+source_hash: abde8791195b
 ---
 # Wartendes Geld: Erinnerungen, bevor du Einnahmen verlierst { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -46,10 +46,8 @@ Erinnerungen zu Zugangsdaten von der API, genau wie bei der Prüfung der Zugangs
 Zugangsdaten, die der Anbieter abgelehnt hat, stehen bereits in der Glocke und wurden bereits per Push gemeldet,
 daher kommt keine weitere Push-Nachricht.
 
-**Dein jährlicher Einkommensexport.** Vom 1. Dezember bis 31. Januar bekommen Eigentümer einer
-Installation mit Einkommen in diesem Jahr eine Erinnerung, den Einkommensexport für
-ihre Steuern herunterzuladen. [Einkommensexport für die Steuer](income-export.md#the-yearly-reminder)
-erklärt, warum sie in diesem Zeitraum läuft.
+**Dein jährlicher Einkommensexport.** Vom 1. bis 31. Januar erhalten Eigentümer eine Erinnerung, den Einkommensexport für das vorherige Kalenderjahr herunterzuladen, wenn CashPilot für dieses Jahr Einkommen erfasst hat.
+[Einkommensexport für die Steuer](income-export.md#the-yearly-reminder) erklärt, wann du ihn herunterladen solltest.
 
 ## Welche Dienste es abdeckt { #which-services-it-covers }
 
@@ -68,7 +66,7 @@ Die Glocke zeigt zwei Arten von Erinnerungen:
   Es blendet die Erinnerung für den Haushalt aus. Snooze und **Mute** (Stummschalten) in Money
   waiting blenden sie auch in der Glocke aus.
 - **Dein Einkommensexport.** Nur für Eigentümer, weil nur Eigentümer den Export
-  herunterladen können. **Dismiss** (Verwerfen) blendet ihn bis zum nächsten Zeitfenster aus.
+  herunterladen können. **Dismiss** (Verwerfen) blendet ihn bis zum nächsten Januar aus.
 
 Aktivitätsfristen, monatliche Zeitfenster und Auszahlungen bleiben nur in Money waiting. Sie
 sind für jede Installation anders und kommen oft wieder, daher würden sie die

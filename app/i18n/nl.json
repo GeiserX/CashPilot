@@ -11759,10 +11759,6 @@
     "text": "Download vóór 1 februari je inkomstenexport van {year} voor je belastingen. Daarna begint CashPilot de eerste metingen van {year} te verwijderen.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "{year} eindigt op 31 december. Download in januari de inkomstenexport ervan voor je belastingen. In februari begint CashPilot de eerste metingen van {year} te verwijderen.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: download je inkomstenexport van {year}",
     "source": "a3f767b6ece8"

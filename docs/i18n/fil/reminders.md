@@ -1,5 +1,5 @@
 ---
-source_hash: 6846d4583c66
+source_hash: abde8791195b
 ---
 # Perang naghihintay: mga paalala bago ka mawalan ng kita { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -47,10 +47,8 @@ ng mga paalala sa credential mula sa API, gaya ng credential health check.
 Ang credential na tinanggihan ng provider ay nasa bell na at na-push na,
 kaya hindi na ito muling nagpu-push.
 
-**Ang iyong taunang income export.** Mula 1 Disyembre hanggang 31 Enero, nakakatanggap ang mga may-ari ng
-install na may kita sa taong iyon ng paalala na i-download ang income export para sa
-kanilang buwis. Ipinapaliwanag ng [Income export para sa buwis](income-export.md#the-yearly-reminder)
-kung bakit ito tumatakbo sa panahong iyon.
+**Ang iyong taunang income export.** Mula 1 hanggang 31 Enero, nakakatanggap ang mga may-ari ng paalala na i-download ang income export ng nakaraang taon sa kalendaryo kung may naitalang kita ang CashPilot para sa taong iyon.
+Ipinapaliwanag ng [Income export para sa buwis](income-export.md#the-yearly-reminder) kung kailan ito ida-download.
 
 ## Aling mga serbisyo ang sakop nito { #which-services-it-covers }
 
@@ -69,7 +67,7 @@ Dalawang uri ng paalala ang ipinapakita ng bell:
   itinatago nito ang paalala para sa buong sambahayan. Ang Snooze at ang **Mute** (I-mute) sa Money
   waiting ay nagtatago rin nito sa bell.
 - **Ang iyong income export.** Para sa mga may-ari lang, dahil ang mga may-ari lang ang makakapag-download ng
-  export. Itinatago ito ng **Dismiss** (I-dismiss) hanggang sa susunod na palugit.
+  export. Itinatago ito ng **Dismiss** (I-dismiss) hanggang sa susunod na Enero.
 
 Sa Money waiting lang nananatili ang mga orasan ng aktibidad, ang mga buwanang palugit at ang cash-out. Iba-iba
 ang mga ito sa bawat install at madalas bumalik, kaya mapupuno nila ang

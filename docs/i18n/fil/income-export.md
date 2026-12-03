@@ -1,5 +1,5 @@
 ---
-source_hash: 8dce62a2140c
+source_hash: dceacdca0ffe
 ---
 # Export ng kita para sa buwis { #income-export-for-taxes }
 
@@ -17,12 +17,11 @@ Binubura ng CashPilot ang mga reading ng kita 400 araw pagkatapos itong maitala.
 
 ## Ang taunang paalala { #the-yearly-reminder }
 
-Mula 1 Disyembre hanggang 31 Enero, pinapaalalahanan ng CashPilot ang mga may-ari na i-download ang export. Lumalabas ang paalala sa bell ng dashboard, kasama ang mga link sa export at sa pahinang ito. Matatanggap ito ng mga channel ng notification mo nang isang beses sa Disyembre at isang beses sa Enero, sa labas ng quiet hours na itinakda sa **Settings** > **Mga notification**. Ang default na quiet hours ay mula 21:00 hanggang 09:00. Lumalabas lang ang paalala kung may reading na higit sa zero o may kumpirmadong payout ang CashPilot para sa taong iyon.
+Mula 1 hanggang 31 Enero, pinapaalalahanan ng CashPilot ang mga may-ari na i-download ang income export ng nakaraang taon sa kalendaryo. Lumalabas ang paalala sa kampana ng dashboard kung may reading na higit sa zero o kumpirmadong payout ang CashPilot para sa taong iyon. May link ito sa export at sa pahinang ito. Minsan lang itong matatanggap ng mga channel ng notification sa Enero, sa labas ng quiet hours na itinakda sa **Settings** > **Notifications**. Ang default na quiet hours ay 21:00 hanggang 09:00.
 
-- **Sa Disyembre**, sinasabi nitong malapit nang magsara ang taon. Taon sa kalendaryo ang binubuwisan ng karamihan ng mga bansa, kasama ang Spain.
-- **Sa Enero**, kumpleto na ang taon. Ito rin ang huling buwan na naririto pa ang buong taon: binubura ang mga reading pagkatapos ng 400 araw, kaya nagsisimulang mawala ang mga unang araw ng taon sa unang bahagi ng Pebrero. Kadalasang mas huli ang paghahain, halimbawa Abril hanggang Hunyo sa Spain, kaya i-download ang taon sa Enero at itago ang file.
+Sa Enero, tapos na ang nakaraang taon at nasa loob pa ng 400 araw na retention period ang mga reading nito. Sinisimulang burahin ng CashPilot ang mga pinakalumang reading sa unang bahagi ng Pebrero. I-download ang export sa Enero at itago ang file para sa paghahain ng buwis.
 
-Ang **Dismiss** (Balewalain) sa Disyembre ay nagtatago rito hanggang 1 Enero, kung kailan lalabas itong muli nang isang beses para sa kumpletong taon. Ang **Dismiss** sa Enero ay nagtatago rito hanggang sa susunod na Disyembre.
+Itinatago ng **Dismiss** (I-dismiss) ang paalala hanggang sa susunod na Enero.
 
 ## Pumili ng accounting basis { #choose-an-accounting-basis }
 

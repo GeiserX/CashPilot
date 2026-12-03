@@ -1,5 +1,5 @@
 ---
-source_hash: 8dce62a2140c
+source_hash: dceacdca0ffe
 ---
 # Xuất thu nhập để khai thuế { #income-export-for-taxes }
 
@@ -17,12 +17,11 @@ CashPilot xóa các lần đọc thu nhập 400 ngày sau khi ghi nhận chúng.
 
 ## Lời nhắc hằng năm { #the-yearly-reminder }
 
-Từ ngày 1 tháng 12 đến ngày 31 tháng 1, CashPilot nhắc chủ sở hữu tải bản xuất. Lời nhắc hiện trong chuông trên bảng điều khiển cùng liên kết đến bản xuất và trang này. Các kênh thông báo nhận lời nhắc một lần vào tháng 12 và một lần vào tháng 1, ngoài giờ yên lặng được đặt trong **Cài đặt** > **Thông báo**. Giờ yên lặng mặc định là từ 21:00 đến 09:00. Lời nhắc chỉ hiện nếu CashPilot có số liệu lớn hơn 0 hoặc có khoản thanh toán đã xác nhận cho năm đó.
+Từ ngày 1 đến ngày 31 tháng 1, CashPilot nhắc chủ sở hữu tải xuống bản xuất thu nhập của năm dương lịch trước. Lời nhắc xuất hiện trong biểu tượng chuông trên bảng điều khiển nếu CashPilot có số liệu lớn hơn 0 hoặc khoản chi trả đã xác nhận cho năm đó. Lời nhắc có liên kết tới bản xuất và trang này. Các kênh thông báo của bạn nhận lời nhắc một lần trong tháng 1, ngoài khung giờ yên lặng đã đặt trong **Cài đặt** > **Thông báo**. Khung giờ yên lặng mặc định là từ 21:00 đến 09:00.
 
-- **Vào tháng 12**, lời nhắc cho biết năm sắp kết thúc. Hầu hết các quốc gia đánh thuế theo năm dương lịch, trong đó có Tây Ban Nha.
-- **Vào tháng 1**, năm đã trọn vẹn. Đây cũng là tháng cuối cùng còn đủ dữ liệu của cả năm: các lần đọc bị xóa sau 400 ngày, nên những ngày đầu tiên của năm bắt đầu bị xóa từ đầu tháng 2. Việc nộp hồ sơ khai thuế thường diễn ra muộn hơn, ví dụ từ tháng 4 đến tháng 6 ở Tây Ban Nha, vì vậy hãy tải dữ liệu của năm về trong tháng 1 và giữ lại file.
+Vào tháng 1, năm trước đã kết thúc và số liệu của năm đó vẫn nằm trong thời hạn lưu giữ 400 ngày. CashPilot bắt đầu xóa các số liệu cũ nhất vào đầu tháng 2. Hãy tải bản xuất xuống trong tháng 1 và giữ tệp để khai thuế.
 
-**Dismiss** (Bỏ qua) vào tháng 12 sẽ ẩn lời nhắc đến ngày 1 tháng 1, khi nó hiện thêm một lần nữa cho cả năm đã trọn vẹn. **Dismiss** (Bỏ qua) vào tháng 1 sẽ ẩn lời nhắc đến tháng 12 năm sau.
+**Dismiss** (Bỏ qua) ẩn lời nhắc cho đến tháng 1 năm sau.
 
 ## Chọn cơ sở kế toán { #choose-an-accounting-basis }
 

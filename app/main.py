@@ -11005,18 +11005,16 @@ TAX_EXPORT_PAGE = "/payouts#income-export-title"
 TAX_EXPORT_DOC = "https://geiserx.github.io/CashPilot/income-export/"
 
 
-async def _tax_reminder(today: date) -> tuple[int, str] | None:
-    """``(year, phase)`` of the yearly income-export reminder, for an install with income that year."""
+async def _tax_reminder(today: date) -> int | None:
+    """The tax year of the active reminder if the install had income that year."""
     done_on = obligations.as_date(await database.get_config(income_export.TAX_REMINDER_KEY))
-    found = income_export.tax_reminder(today, done_on)
-    if found is None or not await database.has_income_in_year(found[0]):
+    year = income_export.tax_reminder(today, done_on)
+    if year is None or not await database.has_income_in_year(year):
         return None
-    return found
+    return year
 
 
-def _tax_reminder_text(year: int, phase: str) -> str:
-    if phase == "closing":
-        return t("reminders.tax.closing", year=year)
+def _tax_reminder_text(year: int) -> str:
     return t("reminders.tax.closed", year=year)
 
 
@@ -11059,16 +11057,15 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
                     "can_done": item.can_done,
                 }
             )
-    if owner and (tax := await _tax_reminder(today)) is not None:
-        year, phase = tax
+    if owner and (year := await _tax_reminder(today)) is not None:
         entries.append(
             {
                 "kind": "reminder",
                 "category": "tax_export",
                 "platform": t("payouts.income.title"),
-                "error": _tax_reminder_text(year, phase),
+                "error": _tax_reminder_text(year),
                 "year": year,
-                "phase": phase,
+                "phase": "closed",
                 "url": TAX_EXPORT_PAGE,
                 "doc": TAX_EXPORT_DOC,
             }
@@ -11078,13 +11075,13 @@ async def _reminder_bell(owner: bool) -> list[dict[str, Any]]:
 
 @i18n.owner_text
 async def _push_tax_reminder(now: datetime) -> None:
-    """One push per phase of the yearly income-export reminder, through the alert pipeline."""
-    tax = await _tax_reminder(now.date())
-    if tax is None:
+    """One push per tax year, through the alert pipeline."""
+    year = await _tax_reminder(now.date())
+    if year is None:
         return
-    year, phase = tax
-    subject = f"tax-export:{year}:{phase}"
-    body = f"{_tax_reminder_text(year, phase)}\n{TAX_EXPORT_DOC}"
+    # Keep the January alert subject so upgrades do not resend a recorded push.
+    subject = f"tax-export:{year}:closed"
+    body = f"{_tax_reminder_text(year)}\n{TAX_EXPORT_DOC}"
     alert_id = await database.record_alert("reminder", subject, body, cooldown_hours=_FLATLINE_COOLDOWN_HOURS)
     if alert_id:
         await _push_alert("reminder", subject, t("reminders.tax.push_title", year=year), body, alert_id, local=now)
@@ -11092,7 +11089,7 @@ async def _push_tax_reminder(now: datetime) -> None:
 
 @app.post("/api/reminders/tax-export/done")
 async def api_tax_reminder_done(request: Request) -> dict[str, Any]:
-    """Hide the yearly income-export reminder (income_export.tax_reminder says until when)."""
+    """Dismiss the income-export reminder for this January."""
     user = _require_owner(request)
     today = (await _obligations_now()).date().isoformat()
     await database.set_config(income_export.TAX_REMINDER_KEY, today)

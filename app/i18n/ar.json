@@ -11759,10 +11759,6 @@
     "text": "نزّل تصدير دخل عام {year} لأغراض الضرائب قبل 1 فبراير. بعد ذلك، يبدأ CashPilot بحذف أولى قراءات عام {year}.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "ينتهي عام {year} في 31 ديسمبر. في يناير، نزّل تصدير دخله لأغراض الضرائب. يبدأ CashPilot بحذف أولى قراءات عام {year} في فبراير.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: نزّل تصدير دخل عام {year}",
     "source": "a3f767b6ece8"

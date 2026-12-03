@@ -1,5 +1,5 @@
 ---
-source_hash: 8dce62a2140c
+source_hash: dceacdca0ffe
 ---
 # Export van inkomsten voor de belasting { #income-export-for-taxes }
 
@@ -17,18 +17,11 @@ CashPilot verwijdert metingen van inkomsten 400 dagen nadat ze zijn vastgelegd. 
 
 ## De jaarlijkse herinnering { #the-yearly-reminder }
 
-Van 1 december tot en met 31 januari herinnert CashPilot eigenaars eraan de export te downloaden. De herinnering verschijnt in de bel op het dashboard, met een link naar de export en naar deze pagina. Je meldingskanalen ontvangen de herinnering eenmaal in december en eenmaal in januari, buiten de stille uren die je instelt bij **Instellingen** > **Meldingen**. De stille uren lopen standaard van 21:00 tot 09:00. De herinnering verschijnt alleen als CashPilot voor dat jaar een meting boven nul of een bevestigde uitbetaling heeft.
+Van 1 tot en met 31 januari herinnert CashPilot eigenaren eraan de export van inkomsten voor het vorige kalenderjaar te downloaden. De herinnering verschijnt bij de bel op het dashboard als CashPilot voor dat jaar een meting boven nul of een bevestigde uitbetaling heeft. De melding bevat links naar de export en deze pagina. Je meldingskanalen ontvangen de herinnering één keer in januari, buiten de stille uren die zijn ingesteld onder **Instellingen** > **Meldingen**. De standaard stille uren zijn van 21.00 tot 09.00 uur.
 
-- **In december** staat erin dat het jaar bijna wordt afgesloten. De meeste landen belasten het
-  kalenderjaar, waaronder Spanje.
-- **In januari** is het jaar compleet. Het is ook de laatste maand waarin het hele
-  jaar er nog is: metingen worden na 400 dagen verwijderd, dus de eerste dagen van
-  het jaar beginnen begin februari te verdwijnen. De aangifte komt vaak later,
-  bijvoorbeeld van april tot juni in Spanje, dus download het jaar in januari en bewaar het
-  bestand.
+In januari is het vorige jaar voorbij en vallen de metingen voor dat jaar nog binnen de bewaartermijn van 400 dagen. Begin februari begint CashPilot de oudste metingen te verwijderen. Download de export in januari en bewaar het bestand voor je belastingaangifte.
 
-**Dismiss** (Negeren) in december verbergt hem tot 1 januari, waarna hij nog één keer verschijnt voor
-het complete jaar. **Dismiss** (Negeren) in januari verbergt hem tot volgend jaar december.
+**Dismiss** (Negeren) verbergt de herinnering tot januari volgend jaar.
 
 ## Kies een boekhoudgrondslag { #choose-an-accounting-basis }
 

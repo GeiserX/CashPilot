@@ -1,5 +1,5 @@
 ---
-source_hash: 6846d4583c66
+source_hash: abde8791195b
 ---
 # Uang yang menunggu: pengingat sebelum Anda kehilangan penghasilan { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -47,10 +47,8 @@ pengingat kredensial dari API, sama seperti pemeriksaan kesehatan kredensial.
 Kredensial yang ditolak penyedia sudah ada di ikon lonceng dan sudah dikirim sebagai push,
 sehingga tidak dikirim lagi.
 
-**Ekspor penghasilan tahunan Anda.** Dari 1 Desember hingga 31 Januari, pemilik
-instalasi yang memiliki penghasilan pada tahun itu mendapat pengingat untuk mengunduh ekspor penghasilan
-untuk pajak mereka. [Ekspor penghasilan untuk pajak](income-export.md#the-yearly-reminder)
-menjelaskan mengapa pengingat ini berjalan pada periode itu.
+**Ekspor penghasilan tahunan Anda.** Dari 1 hingga 31 Januari, pemilik mendapat pengingat untuk mengunduh ekspor penghasilan tahun kalender sebelumnya jika CashPilot mencatat penghasilan untuk tahun itu.
+[Ekspor penghasilan untuk pajak](income-export.md#the-yearly-reminder) menjelaskan kapan harus mengunduhnya.
 
 ## Layanan mana yang dicakup { #which-services-it-covers }
 
@@ -69,7 +67,7 @@ Ikon lonceng menampilkan dua jenis pengingat:
   pengingat itu disembunyikan untuk seluruh rumah tangga. Snooze (Tunda) dan **Mute** (Bisukan) di Money
   waiting juga menyembunyikannya di ikon lonceng.
 - **Ekspor penghasilan Anda.** Hanya untuk pemilik, karena hanya pemilik yang dapat mengunduh
-  ekspornya. **Dismiss** (Abaikan) menyembunyikannya sampai jendela berikutnya.
+  ekspornya. **Dismiss** (Abaikan) menyembunyikannya sampai Januari berikutnya.
 
 Hitungan waktu aktivitas, jendela bulanan, dan tarik dana tetap hanya ada di Money waiting. Semuanya
 berbeda untuk setiap instalasi dan sering muncul kembali, sehingga akan memenuhi

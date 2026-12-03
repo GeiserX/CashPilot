@@ -1,5 +1,5 @@
 ---
-source_hash: 8dce62a2140c
+source_hash: dceacdca0ffe
 ---
 # Exportação de renda para impostos { #income-export-for-taxes }
 
@@ -17,18 +17,11 @@ O CashPilot apaga as leituras de ganhos 400 dias depois de registrá-las. Ele ma
 
 ## O lembrete anual { #the-yearly-reminder }
 
-De 1º de dezembro a 31 de janeiro, o CashPilot lembra os proprietários de baixar a exportação. O lembrete aparece no sino do painel, com links para a exportação e para esta página. Seus canais de notificação o recebem uma vez em dezembro e outra em janeiro, fora do horário de silêncio definido em **Configurações** > **Notificações**. Por padrão, o horário de silêncio vai das 21:00 às 09:00. O lembrete só aparece se o CashPilot tiver uma leitura acima de zero ou um pagamento confirmado para aquele ano.
+De 1º a 31 de janeiro, o CashPilot lembra os proprietários de baixar a exportação de renda do ano civil anterior. O lembrete aparece no sino do painel se o CashPilot tiver uma leitura acima de zero ou um pagamento confirmado para aquele ano. Ele inclui links para a exportação e para esta página. Seus canais de notificação recebem o lembrete uma vez em janeiro, fora do horário de silêncio definido em **Configurações** > **Notificações**. O horário de silêncio padrão vai das 21h às 9h.
 
-- **Em dezembro** ele diz que o ano está prestes a fechar. A maioria dos países tributa o
-  ano-calendário, entre eles a Espanha.
-- **Em janeiro** o ano está completo. Também é o último mês em que o ano inteiro
-  ainda está aqui: as leituras são apagadas depois de 400 dias, então os primeiros dias do
-  ano começam a sumir no início de fevereiro. A declaração costuma vir depois, por
-  exemplo de abril a junho na Espanha, então baixe o ano em janeiro e guarde o
-  arquivo.
+Em janeiro, o ano anterior já terminou e as leituras ainda estão dentro do período de retenção de 400 dias. O CashPilot começa a apagar as leituras mais antigas no início de fevereiro. Baixe a exportação em janeiro e guarde o arquivo para a declaração de imposto de renda.
 
-**Dismiss** (Dispensar) em dezembro o oculta até 1º de janeiro, quando ele aparece mais uma vez para
-o ano completo. **Dismiss** (Dispensar) em janeiro o oculta até o próximo dezembro.
+**Dismiss** (Dispensar) oculta o lembrete até janeiro do ano seguinte.
 
 ## Escolha um regime contábil { #choose-an-accounting-basis }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 6846d4583c66
+source_hash: abde8791195b
 ---
 # Bekleyen para: kazancınızı kaybetmeden önce hatırlatmalar { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -46,10 +46,8 @@ bilgisi hatırlatmalarını yalnızca sahipler alır; kimlik bilgisi sağlık ko
 Sağlayıcının reddettiği bir kimlik bilgisi zaten zil simgesindedir ve bildirimi zaten gönderilmiştir,
 bu yüzden yeniden bildirim gönderilmez.
 
-**Yıllık gelir dışa aktarımınız.** 1 Aralık ile 31 Ocak arasında, o yıl geliri olan bir kurulumun
-sahipleri, vergileri için gelir dışa aktarımını indirmelerini hatırlatan bir hatırlatma alır.
-[Vergiler için gelir dışa aktarımı](income-export.md#the-yearly-reminder) bunun neden o dönemde
-çalıştığını açıklar.
+**Yıllık gelir dışa aktarımınız.** CashPilot önceki takvim yılı için gelir kaydettiyse sahipler 1-31 Ocak tarihleri arasında o yılın gelir dışa aktarımını indirmelerini isteyen bir hatırlatma alır.
+[Vergiler için gelir dışa aktarımı](income-export.md#the-yearly-reminder) ne zaman indirmeniz gerektiğini açıklar.
 
 ## Hangi hizmetleri kapsar { #which-services-it-covers }
 
@@ -68,7 +66,7 @@ Zil simgesi iki tür hatırlatma gösterir:
   Money waiting (Bekleyen para) içindeki **Done** (Tamamlandı) ile aynıdır: hatırlatmayı hane
   halkı için gizler. Money waiting (Bekleyen para) içindeki Snooze (Ertele) ve **Mute** (Sessize al) onu zil simgesinde de gizler.
 - **Gelir dışa aktarımınız.** Yalnızca sahipler görür, çünkü dışa aktarımı yalnızca sahipler
-  indirebilir. **Dismiss** (Kapat) onu bir sonraki pencereye kadar gizler.
+  indirebilir. **Dismiss** (Kapat) onu sonraki yılın Ocak ayına kadar gizler.
 
 Etkinlik sayaçları, aylık pencereler ve para çekme yalnızca Money waiting (Bekleyen para) içinde
 kalır. Bunlar her kurulum için farklıdır ve sık sık geri gelir, bu yüzden zil simgesini

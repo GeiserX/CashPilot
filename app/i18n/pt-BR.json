@@ -11759,10 +11759,6 @@
     "text": "Baixe a exportação de renda de {year} para seus impostos antes de 1º de fevereiro. Depois disso, o CashPilot começa a excluir as primeiras leituras de {year}.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "{year} termina em 31 de dezembro. Em janeiro, baixe a exportação de renda desse ano para seus impostos. O CashPilot começa a excluir as primeiras leituras de {year} em fevereiro.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: baixe sua exportação de renda de {year}",
     "source": "a3f767b6ece8"

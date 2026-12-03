@@ -11759,10 +11759,6 @@
     "text": "2 月 1 日までに、税務用に {year} 年の収入エクスポートをダウンロードしてください。それ以降、CashPilot は {year} 年の最初の読み取り値から削除し始めます。",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "{year} 年は 12 月 31 日で終わります。1 月に、税務用にその年の収入エクスポートをダウンロードしてください。CashPilot は 2 月に {year} 年の最初の読み取り値から削除し始めます。",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: {year} 年の収入エクスポートをダウンロードしてください",
     "source": "a3f767b6ece8"

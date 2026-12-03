@@ -11759,10 +11759,6 @@
     "text": "Unduh ekspor penghasilan {year} Anda untuk pajak sebelum 1 Februari. Setelah itu, CashPilot mulai menghapus pembacaan pertama dari {year}.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "{year} berakhir pada 31 Desember. Pada bulan Januari, unduh ekspor penghasilannya untuk pajak Anda. CashPilot mulai menghapus pembacaan pertama dari {year} pada bulan Februari.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: unduh ekspor penghasilan {year} Anda",
     "source": "a3f767b6ece8"

@@ -11759,10 +11759,6 @@
     "text": "Lade deinen Einkommensexport für {year} für deine Steuern vor dem 1. Februar herunter. Danach beginnt CashPilot, die ersten Messwerte von {year} zu löschen.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "{year} endet am 31. Dezember. Lade im Januar den Einkommensexport dafür für deine Steuern herunter. Im Februar beginnt CashPilot, die ersten Messwerte von {year} zu löschen.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: Lade deinen Einkommensexport für {year} herunter",
     "source": "a3f767b6ece8"

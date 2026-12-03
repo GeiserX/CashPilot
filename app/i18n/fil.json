@@ -11759,10 +11759,6 @@
     "text": "I-download ang {year} income export mo para sa iyong buwis bago ang 1 Pebrero. Pagkatapos noon, sisimulan ng CashPilot na burahin ang mga unang reading ng {year}.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "Magtatapos ang {year} sa 31 Disyembre. Sa Enero, i-download ang income export nito para sa iyong buwis. Sisimulan ng CashPilot na burahin ang mga unang reading ng {year} sa Pebrero.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: i-download ang {year} income export mo",
     "source": "a3f767b6ece8"

@@ -1,5 +1,5 @@
 ---
-source_hash: 8dce62a2140c
+source_hash: dceacdca0ffe
 ---
 # Vergi için gelir dışa aktarımı { #income-export-for-taxes }
 
@@ -17,18 +17,11 @@ CashPilot kazanç okumalarını kaydettikten 400 gün sonra siler. Bir sonraki a
 
 ## Yıllık hatırlatma { #the-yearly-reminder }
 
-CashPilot, 1 Aralık ile 31 Ocak arasında sahiplerine dışa aktarma dosyasını indirmelerini hatırlatır. Hatırlatma, panodaki zil simgesinde dosyanın ve bu sayfanın bağlantılarıyla görünür. Bildirim kanallarınız hatırlatmayı aralıkta ve ocakta birer kez, **Ayarlar** > **Bildirimler** bölümünde belirlenen sessiz saatlerin dışında alır. Varsayılan sessiz saatler 21:00 ile 09:00 arasıdır. Hatırlatma yalnızca CashPilot'ta o yıl için sıfırdan büyük bir ölçüm veya onaylanmış bir ödeme varsa görünür.
+CashPilot, 1-31 Ocak tarihleri arasında sahiplere önceki takvim yılının gelir dışa aktarımını indirmelerini hatırlatır. CashPilot’ta o yıla ait sıfırdan büyük bir okuma veya onaylanmış bir ödeme varsa hatırlatma panodaki zil simgesinde görünür. Hatırlatmada dışa aktarıma ve bu sayfaya giden bağlantılar bulunur. Bildirim kanallarınız hatırlatmayı Ocak ayında bir kez, **Ayarlar** > **Bildirimler** bölümünde belirlenen sessiz saatlerin dışında alır. Varsayılan sessiz saatler 21.00 ile 09.00 arasıdır.
 
-- **Aralıkta** yılın kapanmak üzere olduğunu söyler. İspanya dahil çoğu ülke
-  takvim yılını vergilendirir.
-- **Ocakta** yıl tamamlanmıştır. Bu aynı zamanda yılın tamamının hâlâ burada
-  olduğu son aydır: okumalar 400 gün sonra silinir, bu yüzden yılın ilk günleri
-  şubat başında gitmeye başlar. Beyan genellikle daha sonra yapılır, örneğin
-  İspanya'da nisan–haziran arasında; bu yüzden yılı ocakta indirin ve dosyayı
-  saklayın.
+Ocak ayında önceki yıl tamamlanmıştır ve o yıla ait okumalar hâlâ 400 günlük saklama süresi içindedir. CashPilot en eski okumaları Şubat ayının başında silmeye başlar. Dışa aktarımı Ocak ayında indirin ve vergi beyannameniz için dosyayı saklayın.
 
-Aralıkta **Dismiss** (Kapat), hatırlatmayı 1 Ocak'a kadar gizler; o tarihte tam
-yıl için bir kez daha görünür. Ocakta **Dismiss** (Kapat), hatırlatmayı bir sonraki aralığa kadar gizler.
+**Dismiss** (Kapat), hatırlatmayı sonraki yılın Ocak ayına kadar gizler.
 
 ## Bir muhasebe esası seçin { #choose-an-accounting-basis }
 

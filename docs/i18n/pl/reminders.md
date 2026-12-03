@@ -1,5 +1,5 @@
 ---
-source_hash: 6846d4583c66
+source_hash: abde8791195b
 ---
 # Czekające pieniądze: przypomnienia, zanim stracisz zarobki { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -47,10 +47,8 @@ z API dostają tylko właściciele, tak samo jak przy kontroli kondycji danych l
 Dane logowania odrzucone przez dostawcę są już w dzwonku i już wysłane jako push,
 więc nie są wysyłane ponownie.
 
-**Twój roczny eksport dochodów.** Od 1 grudnia do 31 stycznia właściciele
-instalacji, która miała w danym roku dochód, dostają przypomnienie o pobraniu eksportu dochodów
-do rozliczenia podatków. [Eksport dochodów do podatków](income-export.md#the-yearly-reminder)
-wyjaśnia, dlaczego działa właśnie wtedy.
+**Twój roczny eksport dochodów.** Od 1 do 31 stycznia właściciele otrzymują przypomnienie o pobraniu eksportu dochodów za poprzedni rok kalendarzowy, jeśli CashPilot zarejestrował dochód za ten rok.
+[Eksport dochodów do podatków](income-export.md#the-yearly-reminder) wyjaśnia, kiedy go pobrać.
 
 ## Których usług dotyczy { #which-services-it-covers }
 
@@ -69,7 +67,7 @@ Dzwonek pokazuje dwa rodzaje przypomnień:
   ukrywa przypomnienie dla całego gospodarstwa domowego. Snooze (Odłóż) i **Mute** (Wycisz) w Money
   waiting (Czekające pieniądze) ukrywają je też w dzwonku.
 - **Twój eksport dochodów.** Tylko dla właścicieli, ponieważ tylko właściciele mogą pobrać
-  eksport. **Dismiss** (Odrzuć) ukrywa je do następnego okna.
+  eksport. **Dismiss** (Odrzuć) ukrywa je do następnego stycznia.
 
 Zegary aktywności, miesięczne okna i wypłaty zostają tylko w Money waiting (Czekające pieniądze). Są
 inne dla każdej instalacji i często wracają, więc zapełniłyby
