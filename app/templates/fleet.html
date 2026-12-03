@@ -1646,6 +1646,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
         [`${prefix}_heat_months`]: months.join(','),
       } } });
       form.dataset.initial = submittedState;
+      fleetEconomicsRequest++;
       CP.toast(t('fleet.heat.saved'), 'success');
       await loadFleetEconomics(prefix);
     } catch (err) {
