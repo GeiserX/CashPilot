@@ -31,7 +31,7 @@ import re
 import shlex
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 import yaml
@@ -55,12 +55,33 @@ def _copied_app_import_roots(dockerfile: str) -> set[str]:
     for line in dockerfile.splitlines():
         if not line.startswith("COPY "):
             continue
-        # Only source operands can supply importable code. A package can be
-        # copied as a directory or by explicitly copying its __init__.py.
-        for source in shlex.split(line, comments=True)[1:-1]:
-            match = re.fullmatch(r"(?:\./)?app/([a-z_][a-z_0-9]*)(?:\.py|/(?:__init__\.py)?)", source)
-            if match:
-                roots.add(match[1])
+        operands = shlex.split(line, comments=True)[1:]
+        sources, destination = operands[:-1], operands[-1]
+        if any(option.startswith("--from=") for option in sources):
+            continue  # This check follows copies from the repository into the worker.
+        folder = PurePosixPath(destination)
+        for operand in sources:
+            if operand.startswith("--"):
+                continue
+            source = ROOT / operand
+            if source.is_dir():
+                # Docker copies a directory's contents into the destination.
+                paths = (
+                    folder / path.relative_to(source) for path in (*source.glob("*.py"), *source.glob("*/__init__.py"))
+                )
+            else:
+                copied = folder / source.name if destination.endswith("/") else folder
+                paths = (copied,)
+            for path in paths:
+                if (
+                    path.parent == PurePosixPath("app")
+                    and path.suffix == ".py"
+                    and path.stem.isidentifier()
+                    and path.stem != "__init__"
+                ):
+                    roots.add(path.stem)
+                elif path.name == "__init__.py" and path.parent.parent == PurePosixPath("app"):
+                    roots.add(path.parent.name)
     return roots
 
 
@@ -70,7 +91,11 @@ def _copied_app_import_roots(dockerfile: str) -> set[str]:
         ("COPY app/i18n/__init__.py app/i18n/*.json ./app/i18n/", {"i18n"}),
         ("COPY app/i18n/ ./app/i18n/", {"i18n"}),
         ("COPY app/i18n/*.json ./app/i18n/", set()),
-        ("COPY app/constants.py ./app/i18n/", {"constants"}),
+        ("COPY app/constants.py ./app/i18n/", set()),
+        ("COPY app/constants.py ./app/", {"constants"}),
+        ("COPY app/constants.py ./app/renamed.py", {"renamed"}),
+        ("COPY app/i18n/ ./app/messages/", {"messages"}),
+        ("COPY app/i18n/ ./app/", set()),
     ],
 )
 def test_worker_copy_sources_supply_importable_code(instruction, expected):
