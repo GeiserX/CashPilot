@@ -321,6 +321,17 @@ class TestTheWarning:
         asyncio.run(go())
         assert _judge()["ocean"]["held_days"] == 7
 
+    def test_a_drop_overnight_starts_the_week_again(self, db):
+        """Yesterday ended at 0.030; today's readings start lower: money left in between."""
+
+        async def go():
+            await _seed(8, newest=1)
+            await database.upsert_earnings("ocean", 0.030, "BTC", date=_day(1), payout_address=ADDR)
+            await database.upsert_earnings("ocean", 0.020, "BTC", date=_day(0), payout_address=ADDR)
+
+        asyncio.run(go())
+        assert _judge() == {}
+
     def test_an_older_higher_reading_does_not_hide_a_newer_run(self, db):
         async def go():
             await database.upsert_earnings("ocean", 0.5, "BTC", date=_day(12), payout_address=ADDR)
