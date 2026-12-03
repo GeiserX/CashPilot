@@ -1106,6 +1106,9 @@ SAVE=$1
 ns_exists() { return 1; }; ip() { return 1; }; pgrep() { return 1; }; id() { return 1; }; is_unraid() { return 1; }
 firewalld_saved_trusted() { :; }
 STATE=/nonexistent/cashpilot-vm; CONF_DIR=/nonexistent/conf; BIN=/nonexistent/bin; RUN_DIR=/nonexistent/run
+# Only the stub below exists: a runner with the real legacy or nft tools
+# installed would read them too, and as non-root that read fails.
+has() { case $1 in iptables-legacy-save | iptables-nft-save) return 1 ;; esac; command -v "$1" >/dev/null 2>&1; }
 iptables-save() {
   [ "$SAVE" = fails ] && return 1
   echo "-A FORWARD -j CPVM-FWD"; awk 'BEGIN { for (i = 0; i < 200000; i++) print "-A INPUT -j ACCEPT" }'
