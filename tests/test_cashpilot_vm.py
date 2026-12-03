@@ -1589,6 +1589,22 @@ cat "$STATUS_DIR/status.json"
 
 
 @needs_flock
+def test_a_status_write_after_the_guard_keeps_the_guards_own_check_time():
+    # A proof or Start writes status.json after the guard's pass. Desktop ages
+    # the guard's ok by checked_up, so it must stay the time of the check, not
+    # of the write: a dead guard's ok goes stale at 150 s.
+    body = r"""
+tap_state() { echo up; }; guest_pid() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }; ip() { :; }; host_addrs() { :; }
+uptime_now() { echo 100.00; }; write_guard_state ok match
+uptime_now() { echo 220.00; }; write_status
+cat "$STATUS_DIR/status.json"
+"""
+    status = json.loads(_ok(_desktop(body)))
+    assert status["guard"]["state"] == "ok"
+    assert status["checked_up"] == 100.0
+
+
+@needs_flock
 @pytest.mark.parametrize("desktop", [True, False])
 def test_every_guard_pass_writes_the_status_in_desktop_mode_only(desktop):
     body = r"""
@@ -2197,7 +2213,7 @@ case "$CHANGE" in
   rule) printf '100:\tfrom all lookup 52\n' >"$T/rule" ;;
   addr) echo 100.101.102.103 >>"$T/addrs" ;;
 esac
-cmd_net_changed; cat "$CALLS"; tr '\n' '|' <"$RUN_DIR/guard.state"; echo
+cmd_net_changed; cat "$CALLS"; sed -n 1,2p "$RUN_DIR/guard.state" | tr '\n' '|'; echo
 python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[0]["reason"])' "$RUN_DIR/cuts.json"
 # The next line from the monitor with no further change does nothing.
 : >"$CALLS"; cmd_net_changed; echo "again=$(wc -l <"$CALLS") gen=$(gen_read)"

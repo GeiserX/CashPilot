@@ -881,9 +881,10 @@ write_guard_state() {
   printf '{"state": %s, "reason": %s, "checked_at": %s}\n' \
     "$(json_str "$state")" "$(json_str "$reason")" "$(date +%s)" >"$RUN_DIR/fence.json.tmp"
   mv "$RUN_DIR/fence.json.tmp" "$RUN_DIR/fence.json"
-  # The same, one line each, for write_status.
+  # The same, one line each, for write_status, with the boot-clock time of
+  # the check: a later status write must not make an old result look fresh.
   if is_desktop; then
-    printf '%s\n%s\n' "$state" "${reason//$'\n'/ }" >"$RUN_DIR/guard.state.tmp" && mv -f "$RUN_DIR/guard.state.tmp" "$RUN_DIR/guard.state"
+    printf '%s\n%s\n%s\n' "$state" "${reason//$'\n'/ }" "$(uptime_now || true)" >"$RUN_DIR/guard.state.tmp" && mv -f "$RUN_DIR/guard.state.tmp" "$RUN_DIR/guard.state"
   fi
 }
 
@@ -903,8 +904,8 @@ json_file_or() {
 }
 
 # Desktop mode: the guard's result as Desktop reads it, without root. Desktop
-# ages it by the boot clock (checked_up, from /proc/uptime) and trusts it only
-# from this boot and this install. The folder and the file are world-readable
+# ages it by the boot clock (checked_up, the uptime of the guard's check) and
+# trusts it only from this boot and this install. The folder and the file are world-readable
 # on purpose: umask 077 makes $RUN_DIR untraversable, so it cannot live there.
 #
 # Files other steps keep in $RUN_DIR and this copies in: gen (the generation
@@ -933,13 +934,12 @@ status_json() {
   local inet=null ginet=null path="" uplink="" gw="" main_default=null addrs=() a running=false v
   [ -f "$DESKTOP_DIR/install.json" ] && install_id=$(ij_str install_id "$DESKTOP_DIR/install.json")
   boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)
-  read -r up _ 2>/dev/null </proc/uptime || up=""
-  [[ "$up" =~ ^[0-9]+(\.[0-9]+)?$ ]] || up=null
   read -r v 2>/dev/null <"$RUN_DIR/gen" || v=""
   [[ "$v" =~ ^[0-9]+$ ]] && gen=$v
   if [ -f "$RUN_DIR/guard.state" ]; then
-    { read -r state; read -r reason; } <"$RUN_DIR/guard.state" || true
+    { read -r state; read -r reason; read -r up; } <"$RUN_DIR/guard.state" || true
   fi
+  [[ "$up" =~ ^[0-9]+(\.[0-9]+)?$ ]] || up=null
   read -r v 2>/dev/null <"$RUN_DIR/host_rules" || v=""
   [ "$v" = ok ] && host_rules=ok
   guest_pid >/dev/null 2>&1 && guest=running
