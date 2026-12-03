@@ -90,7 +90,7 @@ jobs:
       # stale translation only warns: the UI shows its English until the next
       # translation pass.
       - name: Web UI translations cover every English message
-        run: python scripts/i18n_check.py app/i18n/en.json app/i18n/*.json
+        run: python scripts/i18n_check.py --flat-json app/i18n/en.json app/i18n/*.json
 
       - name: README service lists and doc counts match the catalog
         run: python scripts/generate_readme_tables.py --check
