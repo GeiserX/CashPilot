@@ -2000,6 +2000,7 @@ cat "$CALLS"
         "systemctl disable -q --now cashpilot-vm.service",
         "write_status stopped=yes",
         "marker=yes",
+        "systemctl start cashpilot-vm-netwatch.service",
         "systemctl enable -q --now cashpilot-vm.service",
         "guard_pass stopped=no",
         "write_status stopped=no",
@@ -5476,16 +5477,17 @@ case "$FINDER" in
   verify) child cmd_verify >/dev/null 2>&1 || true ;;
 esac
 cat "$T/notes"; echo "after held=$(guest_held_down && echo yes || echo no)"
+echo "leak=$({ grep -o '"leak": [a-z]*' "$RUN_DIR/proof.json" 2>/dev/null || echo "x none"; } | cut -d' ' -f2)"
 """
     out = _two_process(body, True, finder).splitlines()
-    # A local error (proof-unreachable) fails the proof but holds nothing.
+    # A local error (proof-unreachable) fails the proof but holds nothing, and
+    # the saved proof does not call it a leak. verify saves no proof.
+    leak = {"proof": "true", "verify": "none", "proof-all-blocked": "false", "proof-unreachable": "false"}[finder]
     if finder in ("proof-all-blocked", "proof-unreachable"):
-        assert out == ["worker tap=up held=no", "guest_ssh tap=up held=no", "layers tap=up held=no", "after held=no"], (
-            out
-        )
+        want = ["worker tap=up held=no", "guest_ssh tap=up held=no", "layers tap=up held=no", "after held=no"]
     else:
         want = ["worker tap=down held=yes", "guest_ssh tap=down held=yes", "layers tap=down held=yes", "after held=yes"]
-        assert out == want, out
+    assert out == [*want, f"leak={leak}"], out
 
 
 @needs_flock
@@ -5681,19 +5683,20 @@ sort -u "$T/calls"
 
 
 def test_a_count_netwatch_cannot_write_is_taken_away_and_the_link_set_down():
-    # A count left as it was would read as a quiet network.
+    # A count left as it was would read as a quiet network. The run ends at
+    # once, so systemd starts one with a new identity: a monitor that stays
+    # quiet after the failed write must not keep it alive.
     body = r"""
 load_conf() { :; }; systemctl() { :; }; warn() { :; }
 nsx() { echo "nsx $*" >>"$T/calls"; }
-ip() { echo "192.0.2.1 dev eth0"; sleep 1; echo "192.0.2.2 dev eth0"; }
+mkdir -p "$T/bin"; printf '#!/bin/sh\necho "192.0.2.1 dev eth0"\nsleep 30\n' >"$T/bin/ip"; command chmod +x "$T/bin/ip"; PATH=$T/bin:$PATH
 cmd_net_changed() { :; }
 mv() { if [ -e "$T/published" ]; then return 1; fi; touch "$T/published"; command mv "$@"; }
-rc=0; (cmd_netwatch) || rc=$?
-echo "rc=$rc count=[$(net_events_read)]"; cat "$T/calls"
+t0=$SECONDS; rc=0; cmd_netwatch || rc=$?
+echo "rc=$rc count=[$(net_events_read)] quick=$([ $((SECONDS - t0)) -lt 10 ] && echo yes || echo no)"; cat "$T/calls"
 """
     out = _ok(_desktop(body)).splitlines()
-    # It ends with a failure, and systemd starts a run with a new identity.
-    assert out == ["rc=1 count=[]", "nsx ip link set cpvm-tap down"], out
+    assert out == ["rc=1 count=[] quick=yes", "nsx ip link set cpvm-tap down"], out
 
 
 def test_no_pass_connects_the_guest_while_no_netwatch_counts_events():
@@ -5734,12 +5737,16 @@ for i in 1 2 3; do orig_egress_ip >/dev/null; done; wc -l <"$T/lookups"
     assert out.split() == ["2"]
 
 
-@pytest.mark.parametrize(("state", "want"), [("0", "read"), ("252", "offline"), ("1", "unreadable"), ("none", "")])
+@pytest.mark.parametrize(
+    ("state", "want"), [("0", "read"), ("252", "offline"), ("252-up", "unreadable"), ("1", "unreadable"), ("none", "")]
+)
 def test_firewalld_trusted_reads_as_absent_only_from_a_daemon_known_to_be_stopped(state, want):
     body = r"""
 STATE_RC=$1
 has() { case $1 in firewall-cmd) [ "$STATE_RC" != none ] ;; firewall-offline-cmd) true ;; *) command -v "$1" >/dev/null ;; esac; }
-firewall-cmd() { if [ "$1" = --state ]; then return "$STATE_RC"; fi; echo read; }
+# 252-up: firewall-cmd says "not running", but systemd says the daemon runs.
+systemctl() { [ "$STATE_RC" = 252-up ] && [ "$1" = is-active ]; }
+firewall-cmd() { if [ "$1" = --state ]; then return "${STATE_RC%-up}"; fi; echo read; }
 firewall-offline-cmd() { echo offline; }
 if out=$(firewalld_saved_trusted); then sort -u <<<"$out" | head -1; else echo unreadable; fi
 """

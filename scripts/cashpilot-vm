@@ -1201,7 +1201,8 @@ firewalld_saved_trusted() {
     rt=$(firewall-cmd --zone=trusted --list-interfaces 2>/dev/null) || return 1
     pm=$(firewall-cmd --permanent --zone=trusted --list-interfaces 2>/dev/null) || return 1
     printf '%s\n%s\n' "$rt" "$pm"
-  elif [ "$st" != 252 ]; then
+  elif [ "$st" != 252 ] || systemctl is-active --quiet firewalld.service 2>/dev/null; then
+    # 252 also comes from a daemon that runs but did not answer on D-Bus.
     return 1
   elif has firewall-offline-cmd; then
     firewall-offline-cmd --zone=trusted --list-interfaces 2>/dev/null || return 1
@@ -1854,15 +1855,17 @@ cmd_net_changed() {
 # second runs one net-changed per burst, and at least one each 10 events of a
 # burst that never pauses for 0.3 s. Each run publishes its count after an
 # identity of its own, so a count from an earlier run never matches.
-NET_ID="" NET_EVENTS=0
+NET_ID="" NET_EVENTS=0 NET_PARENT=""
 net_events_publish() {
   { mkdir -p "$RUN_DIR" && printf '%s %s\n' "$NET_ID" "$NET_EVENTS" >"$RUN_DIR/net.events.tmp" &&
     mv -f "$RUN_DIR/net.events.tmp" "$RUN_DIR/net.events"; } 2>/dev/null && return 0
   # A count left as it was would read as a quiet network: take it away, cut,
-  # and end, so systemd starts a run with a new identity.
+  # and end, so systemd starts a run with a new identity. The monitor goes
+  # too: a quiet one would keep the run alive until its next event.
   rm -f "$RUN_DIR/net.events"
   nsx ip link set "$TAP" down 2>/dev/null || true
   warn "the network event count could not be written; the guest's link was set down"
+  [ -z "$NET_PARENT" ] || pkill -P "$NET_PARENT" -x ip 2>/dev/null || true
   return 1
 }
 cmd_netwatch() {
@@ -1873,10 +1876,13 @@ cmd_netwatch() {
   net_events_publish || exit 1
   # A pass that ran before this watcher could not connect the guest.
   systemctl start --no-block cashpilot-vm-guard.service >/dev/null 2>&1 || true
+  # One byte per event to the second stage: the pipe holds some 64,000 events
+  # before a long wait of net-changed could hold the first stage back.
+  NET_PARENT=$BASHPID
   ip -4 monitor route address rule link | while IFS= read -r line; do
     NET_EVENTS=$((NET_EVENTS + 1))
     net_events_publish || exit 1
-    echo "$line"
+    echo
   done | while IFS= read -r line; do
     n=0
     while [ "$n" -lt 10 ] && IFS= read -r -t 0.3 line; do n=$((n + 1)); done
@@ -3979,6 +3985,8 @@ desktop_start() {
     link_unlock
   fi
   rm -f "$STATE/stopped" "$RUN_DIR/stopped"
+  # No pass connects the guest without the watcher; once it counts, it starts one.
+  systemctl start cashpilot-vm-netwatch.service || rc=1
   systemctl enable -q --now cashpilot-vm.service || rc=1
   guard_pass || rc=1
   write_status || rc=1
