@@ -8723,6 +8723,34 @@
     "text": "วิธีการทำงาน",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "พอร์ตกลุ่มเครื่องปิดอยู่: <code>{path}</code> ไม่ใช่คีย์ที่ถูกต้อง กู้คืนจากข้อมูลสำรอง หรือลบออกแล้วรีสตาร์ต CashPilot เพื่อสร้างคีย์ใหม่ เมื่อใช้คีย์ใหม่ ทุกเครื่องต้องจับคู่ใหม่ แดชบอร์ดยังทำงานต่อ",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "คัดลอกคีย์",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "คีย์ของ UI นี้:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "พอร์ตกลุ่มเครื่อง {port} ไม่เปิด: {error} เครื่องต่างๆ ยังรายงานผ่านพอร์ตแดชบอร์ดต่อไป",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "เครื่องและโทรศัพท์สามารถรายงานผ่าน TLS ที่พอร์ต <code>{port}</code> และตรวจสอบคีย์นี้ที่นั่นได้ด้วย จึงไม่มีเครื่องอื่นปลอมตัวเป็น UI นี้ได้",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "พอร์ตกลุ่มเครื่องปิดใช้งานอยู่ (CASHPILOT_FLEET_PORT=off)",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "พอร์ตกลุ่มเครื่องปิดอยู่: CashPilot เขียนคีย์ลงใน {path} ไม่ได้ ({error})",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "โพรบ",
     "source": "2f50953c9504"

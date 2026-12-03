@@ -658,6 +658,26 @@ class TestPageRoutes:
         assert "<strong>Join my CashPilot</strong>" in resp.text
         assert "<strong>Paste from Add a box</strong>" in resp.text
 
+    def test_fleet_page_shows_the_ui_fleet_key(self, client):
+        """The whole page renders with the key, in Add a box and in the copy script."""
+        eid = "93ee8aeabc" + "b" * 54
+        status = {"state": "running", "endpoint_id": eid, "short": eid[:10], "port": 8443}
+        with _auth_owner(), patch("app.fleet_tls.status", return_value=status):
+            resp = client.get("/fleet")
+        assert resp.status_code == 200
+        assert f"CASHPILOT_UI_KEY={eid}" in resp.text
+        assert f'const _uiKey = "{eid}";' in resp.text
+        assert "CASHPILOT_UI_FLEET_URL=" in resp.text
+
+    def test_fleet_page_says_why_the_fleet_port_is_closed(self, client):
+        status = {"state": "broken_key", "path": "/data/.identity_key", "short": None, "port": 8443}
+        with _auth_owner(), patch("app.fleet_tls.status", return_value=status):
+            resp = client.get("/fleet")
+        assert resp.status_code == 200
+        assert "<code>/data/.identity_key</code> is not a valid key" in resp.text
+        assert "CASHPILOT_UI_KEY=" not in resp.text.split("<script")[0]
+        assert 'const _uiKey = "";' in resp.text
+
     def test_fleet_no_auth(self, client):
         with _no_auth():
             resp = client.get("/fleet", follow_redirects=False)

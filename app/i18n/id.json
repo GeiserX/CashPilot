@@ -8723,6 +8723,34 @@
     "text": "Cara kerjanya",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Port armada ditutup: <code>{path}</code> bukan kunci yang valid. Pulihkan dari cadangan Anda, atau hapus lalu mulai ulang CashPilot untuk membuat kunci baru. Dengan kunci baru, setiap mesin dipasangkan lagi. Dasbor tetap berjalan.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "Salin kunci",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Kunci UI ini:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Port armada {port} tidak terbuka: {error}. Mesin tetap melapor lewat port dasbor.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "Mesin dan ponsel juga dapat melapor lewat TLS di port <code>{port}</code> dan memeriksa kunci ini di sana, sehingga tidak ada mesin lain yang dapat menyamar sebagai UI ini.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "Port armada dimatikan (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Port armada ditutup: CashPilot tidak dapat menulis kuncinya di {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "sebuah probe",
     "source": "2f50953c9504"

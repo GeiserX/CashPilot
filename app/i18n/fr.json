@@ -8723,6 +8723,34 @@
     "text": "Comment ça marche",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Le port du parc est fermé : <code>{path}</code> n'est pas une clé valide. Restaurez-la depuis votre sauvegarde, ou supprimez-la et redémarrez CashPilot pour créer une nouvelle clé. Avec une nouvelle clé, chaque machine doit être appairée de nouveau. Le tableau de bord continue de fonctionner.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "Copier la clé",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Clé de cette interface :",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Le port du parc {port} ne s'est pas ouvert : {error}. Les machines continuent de se signaler sur le port du tableau de bord.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "Les machines et les téléphones peuvent aussi se signaler en TLS sur le port <code>{port}</code> et y vérifier cette clé, ainsi aucune autre machine ne peut se faire passer pour cette interface.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "Le port du parc est désactivé (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Le port du parc est fermé : CashPilot n'a pas pu écrire sa clé dans {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "une sonde",
     "source": "2f50953c9504"

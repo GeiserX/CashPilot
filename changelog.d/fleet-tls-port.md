@@ -1,0 +1,1 @@
+- The UI now has its own fleet key and a TLS 1.3 fleet port, 8443, for the two box routes. The Fleet page shows the key and adds it to the Add a box block, so boxes and phones can check they talk to your UI. Port 8080 works as before, and no box needs pairing again.

@@ -8723,6 +8723,34 @@
     "text": "Nasıl çalışır",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Filo portu kapalı: <code>{path}</code> geçerli bir anahtar değil. Yedeğinizden geri yükleyin ya da silip yeni bir anahtar oluşturmak için CashPilot'u yeniden başlatın. Yeni anahtarla her makinenin yeniden eşleşmesi gerekir. Pano çalışmaya devam eder.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "Anahtarı kopyala",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Bu arayüzün anahtarı:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Filo portu {port} açılmadı: {error}. Makineler pano portu üzerinden rapor vermeye devam ediyor.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "Makineler ve telefonlar <code>{port}</code> portunda TLS üzerinden de rapor verebilir ve bu anahtarı orada kontrol edebilir; böylece başka hiçbir makine bu arayüz gibi davranamaz.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "Filo portu kapalı (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Filo portu kapalı: CashPilot anahtarını {path} içine yazamadı ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "bir yoklama",
     "source": "2f50953c9504"
