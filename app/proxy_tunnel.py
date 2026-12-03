@@ -3149,49 +3149,58 @@ def _in_place(
     # provider), so a Docker error gets a second try first: only a container
     # Docker refuses twice is taken for broken.
     start_failure: ProxyTunnelError | None = None
-    before_start = _started_at(current)
     for attempt in (1, 2):
-        if attempt == 2:
-            try:
-                current.reload()
-            except (DockerException, requests.exceptions.RequestException) as exc:
-                if cap_copy is None:
-                    raise _Broken(redact(str(exc), secrets)) from None
-                _hold_copies_and_stop_gate(client, current)
-                start_failure = TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409)
-                break
-            # A timed-out start may have started a new run that tripped during the delay.
-            # An owner retry can still start a run whose old trip it already acknowledged.
-            started = _started_at(current) != before_start
-            verdict = _trip_seen(client, current) if started or cap_copy is not None else False
-            if verdict is True or (started and verdict is None):
-                _hold_copies_and_stop_gate(client, current)
-                name = cap_copy or chosen or current.name
-                start_failure = TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
-                break
-            if started:
-                break  # let readiness decide the result of the run Docker already started
+        before_start = _started_at(current)
         try:
             # An own_ip _carry_own_ip left out could not be read: its file stays as it is.
             written = {key: files.get(key, "") for key in SECRET_KEYS if key != "own_ip" or "own_ip" in files}
             if not current.put_archive(SECRET_DIR, _secret_tar(written)):
                 raise _Broken(t("err.proxy_tunnel.docker_did_not_take_settings"))
-            try:
-                _gate_up(client, current, keep_trip=True, retry_gate=retry_gate)
-            except ProxyTunnelError as exc:
-                # Not Docker refusing the tunnel: the new settings failed in the
-                # gate, so the old ones go back, as for a tunnel with no exit.
-                start_failure = exc
-                break
-            current.start()
-            break
         except (APIError, _Broken) as exc:
             if attempt == 2:
                 raise _Broken(redact(str(exc), secrets)) from None
-            logger.warning(
-                "Docker refused the tunnel %s once (%s); trying again", current.name, redact(str(exc), secrets)
-            )
+            logger.warning("Could not write settings for %s: %s", current.name, redact(str(exc), secrets))
             time.sleep(2)
+            continue
+        try:
+            _gate_up(client, current, keep_trip=True, retry_gate=retry_gate)
+        except ProxyTunnelError as exc:
+            # The new gate failed. Restore settings without replacing the tunnel.
+            start_failure = exc
+            break
+
+        try:
+            current.start()
+        except (DockerException, requests.exceptions.RequestException) as exc:
+            detail = redact(str(exc), secrets)
+            if attempt == 1:
+                logger.warning("Docker did not confirm starting %s: %s", current.name, detail)
+                time.sleep(2)
+            try:
+                current.reload()
+            except (DockerException, requests.exceptions.RequestException):
+                if cap_copy is not None:
+                    _hold_copies_and_stop_gate(client, current)
+                    start_failure = TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409)
+                else:
+                    start_failure = ProxyTunnelError(detail)
+                break
+            started = _started_at(current) != before_start
+            verdict = _trip_seen(client, current) if started or cap_copy is not None else False
+            if verdict is True or (verdict is None and (started or cap_copy is not None)):
+                _hold_copies_and_stop_gate(client, current)
+                name = cap_copy or chosen or current.name
+                start_failure = TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
+                break
+            if started and current.status == "running":
+                break  # readiness checks the run that Docker already started
+            if attempt == 2:
+                if not started and isinstance(exc, APIError):
+                    raise _Broken(detail) from None
+                start_failure = ProxyTunnelError(detail)
+                break
+        else:
+            break
     try:
         if start_failure is not None:
             raise start_failure
@@ -3720,12 +3729,12 @@ def _finish_staged(
                 # Its gate must not hold the proxy session for an inner that is down.
                 _stop_gate(client, staged)
         why = "runs but has no exit" if run else "could not start"
+        if staged_trip or tripped(client, staged):
+            _hold_others(client, staged, None)
         if current is None or _replaced_before_use(current):
             # Nothing to move back to (a heartbeat drops an empty final tunnel),
             # or its copies could not start there either: they stay where they
             # are, for a tunnel the caller's settings prove (_ensure_tunnel).
-            if current is not None and (staged_trip or tripped(client, staged)):
-                _hold_others(client, staged, None)
             logger.warning(
                 "The new tunnel of %s %s, and %s",
                 final,
@@ -3735,8 +3744,6 @@ def _finish_staged(
                 else f"no tunnel holds {final}",
             )
             raise _StagedUnusable(t("err.proxy_tunnel.staged_tunnel_unusable", final=final)) from None
-        if staged_trip or tripped(client, staged):
-            _hold_others(client, staged, None)
         return _undo_staged(client, staged, current, f"The new tunnel of {final} {why}")
     ready_run = _ready_run(staged)
     if ready_run is None:
@@ -5690,10 +5697,14 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 return None
         if phase == "committed":
             if _is_tunnel(destination) and _labels(destination).get(LABEL_PROXY) == _labels(holder).get(LABEL_PROXY):
-                if clone_started and not destination_tripped and _trip_seen(client, destination) is not False:
+                inspect_trip = clone_started and not destination_tripped
+                if inspect_trip and _trip_seen(client, destination) is not False:
                     _hold_owed(name, aside, clone, ids, phase)
+                    inspect_trip = False
                 if not _stop_if_unwanted(client, destination, confirm=True):
                     return None
+                if inspect_trip and _trip_seen(client, destination) is not False:
+                    _hold_owed(name, aside, clone, ids, phase)
             return f"removed {aside.name}" if _retire_committed_move_original(client, name, aside) else None
         return None
     if (
