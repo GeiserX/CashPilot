@@ -7890,11 +7890,11 @@ async def api_forget_deployment(request: Request, slug: str, worker_id: int | No
     conflict = await database.forget_deployment_if_unchanged(slug, worker_id, deployment, placements, workers)
     if conflict is not None:
         message = {
-            "changed": "app.attn.no_missing_check",
-            "pending_proxy_removal": "api.worker_has_not_confirmed_yet",
-            "routed_copy": "api.remove_copies_running_through_proxy",
+            "changed": t("app.attn.no_missing_check"),
+            "pending_proxy_removal": t("api.worker_has_not_confirmed_yet"),
+            "routed_copy": t("api.remove_copies_running_through_proxy"),
         }[conflict]
-        raise HTTPException(status_code=409, detail=t(message))
+        raise HTTPException(status_code=409, detail=message)
     logger.info("Forgot the %s deployment record%s", slug, "" if worker_id is None else f" on worker {worker_id}")
     still_recorded = await database.get_deployment(slug) is not None or any(
         s["slug"] == slug for s in await database.list_deployment_placements()
