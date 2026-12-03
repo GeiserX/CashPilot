@@ -79,6 +79,7 @@ from app import (
     notify_prefs,
     obligations,
     onchain,
+    payout_findings,
     payout_receipts,
     payout_registry,
     payouts,
@@ -2499,6 +2500,7 @@ async def _run_collection() -> None:
                             # was actually worth.
                             fx_rate_usd=exchange_rates.to_usd(1.0, result.currency),
                             earned=earned,
+                            payout_address=getattr(result, "payout_address", None),
                         )
                         logger.info("Collected %s: %.4f %s", result.platform, result.balance, result.currency)
                         if getattr(result, "hashrate", None) is not None:
@@ -12889,19 +12891,22 @@ async def api_payout_balances(request: Request) -> dict[str, Any]:
 
 @app.get("/api/payout-receipts")
 async def api_payout_receipts(request: Request) -> dict[str, Any]:
-    """Whether anything has ever ARRIVED at each payout address (CashPilot-l09j).
+    """Whether anything has ever ARRIVED at each payout address (CashPilot-l09j),
+    and the one warning those facts can support: a payout that looks overdue
+    (CashPilot-ftrt).
 
     OWNER-ONLY, like the registry. A separate endpoint for the same reason as
     /api/payout-balances: these are explorer reads that can be slow, so the
     page fills them in after the table renders.
 
-    A fact about the address, never a judgement of the service: a low balance
-    is what withdrawing looks like, and whether a payout was due needs inputs
-    CashPilot does not record yet (app/payout_reconcile.py).
+    ``receipts`` are facts about each address, never a judgement of the
+    service: a low balance is what withdrawing looks like. ``findings`` holds
+    only the rows where every input of app/payout_findings.py is sound.
     """
     _require_owner(request)
     registry = await payout_registry.registry(read_addresses=_read_payout_addresses)
-    return {"receipts": await payout_receipts.for_entries(registry["entries"])}
+    receipts = await payout_receipts.for_entries(registry["entries"])
+    return {"receipts": receipts, "findings": await payout_findings.for_entries(registry["entries"], receipts)}
 
 
 @app.get("/api/update-status")

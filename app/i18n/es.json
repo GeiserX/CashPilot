@@ -11083,6 +11083,14 @@
     "text": "Filtrar por nombre, cadena o dirección",
     "source": "0eb1651709bf"
   },
+  "payouts.finding.overdue": {
+    "text": "el pago parece atrasado ({days, plural, one {# día} other {# días}})",
+    "source": "fbcea3f3f868"
+  },
+  "payouts.finding.overdue_tip": {
+    "text": "Hasta hoy, el saldo lleva {days, plural, one {# día} other {# días}} igual o por encima del mínimo de pago de {minimum} {currency}, y nunca ha llegado nada a esta dirección. Este servicio paga por sí solo cuando el saldo alcanza ese mínimo, y no puedes cambiarlo, así que ya debería haber llegado un pago. Revisa el panel del servicio.",
+    "source": "e67d85937de0"
+  },
   "payouts.go_but_has_earned_nothing": {
     "text": "Faltan {remaining}, pero no ha ganado nada últimamente, así que al ritmo actual no llegará nunca.",
     "source": "4c2f6fe98fbc"

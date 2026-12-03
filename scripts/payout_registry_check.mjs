@@ -43,11 +43,11 @@ function extract(name, source = html) {
 // Evaluate the real esc/payoutAddressCell/payoutRow together, since they call
 // one another. A stub for esc() here would let escaping break while this stayed
 // green — exactly the failure these harnesses exist to catch.
-const src = [extract('esc'), extract('payoutAddressCell'), extract('cashOutLink'), extract('balanceCell'), extract('receiptLine'), extract('receiptWhy'), extract('criticalStateRow'), extract('backupBoxRow'), extract('exportForm'), extract('runsOnCell'), extract('stateCell'), extract('payoutRow')].join('\n');
+const src = [extract('esc'), extract('payoutAddressCell'), extract('cashOutLink'), extract('balanceCell'), extract('receiptLine'), extract('receiptWhy'), extract('findingLine'), extract('criticalStateRow'), extract('backupBoxRow'), extract('exportForm'), extract('runsOnCell'), extract('stateCell'), extract('payoutRow')].join('\n');
 // payoutRow reads the module-level _balances map, so give it an empty one --
 // the balance cell is exercised directly below.
-const {payoutAddressCell, payoutRow, cashOutLink, balanceCell, receiptLine, criticalStateRow, exportForm, runsOnCell, stateCell} = new Function(
-  `const _balances = {}; const _receipts = {}; ${src}; return {payoutAddressCell, payoutRow, cashOutLink, balanceCell, receiptLine, criticalStateRow, exportForm, runsOnCell, stateCell};`
+const {payoutAddressCell, payoutRow, cashOutLink, balanceCell, receiptLine, findingLine, criticalStateRow, exportForm, runsOnCell, stateCell} = new Function(
+  `const _balances = {}; const _receipts = {}; const _findings = {}; ${src}; return {payoutAddressCell, payoutRow, cashOutLink, balanceCell, receiptLine, findingLine, criticalStateRow, exportForm, runsOnCell, stateCell};`
 )();
 
 let failures = 0;
@@ -388,6 +388,25 @@ check('last year refreshes both date limits', fields.start.max === '2027-01-02' 
   check('a reason text with a quote is escaped in the tooltip', kaspa.includes('Kaspa&#39;s explorer') && !kaspa.includes("Kaspa's"), kaspa);
 }
 
+// The overdue warning (CashPilot-ftrt): the one judgement the page makes, shown
+// only beside its own address and only with a real number of days.
+{
+  const A = 'bc1qexampleaddress';
+  const f = {address: A, held_days: 9, minimum: '0.01048576', currency: 'BTC'};
+  const out = findingLine(f, A);
+  check('an overdue payout is shown as a warning with its days', out.includes('payout looks overdue (9 days)') && out.includes('payout-missing'), out);
+  check('the tooltip names the minimum, the unit and the days', out.includes('0.01048576 BTC payout minimum for 9 days'), out);
+  check('one day reads in the singular', findingLine({...f, held_days: 1}, A).includes('(1 day)'));
+  check('a warning about another address is not shown', findingLine({...f, address: 'bc1qother'}, A) === '');
+  check('a row with no single address shows no warning', findingLine(f, null) === '');
+  check('no warning renders nothing', findingLine(undefined, A) === '');
+  for (const days of [0, -3, NaN, Infinity, '9', null, undefined]) {
+    check(`held_days ${String(days)} shows no warning`, findingLine({...f, held_days: days}, A) === '');
+  }
+  const hostile = findingLine({...f, minimum: '"><img src=x onerror=alert(1)>', currency: '<b>x</b>'}, A);
+  check('a hostile minimum or unit never reaches the page', !hostile.includes('<img') && !hostile.includes('<b>'), hostile);
+}
+
 // The receipts request: failure shows a notice with Retry, success hides it,
 // and an older request that ends late changes nothing.
 {
@@ -402,7 +421,7 @@ check('last year refreshes both date limits', fields.start.max === '2027-01-02' 
   };
   const page = (() => {
     const pre = html.slice(html.indexOf('var _receiptsRequest'), html.indexOf('async function loadReceipts'));
-    return runInNewContext(`(function () { var _receipts = {}; ${pre} async ${extract("loadReceipts")} return {loadReceipts, get receipts() { return _receipts; }}; })()`, ctx);
+    return runInNewContext(`(function () { var _receipts = {}; var _findings = {}; ${pre} async ${extract("loadReceipts")} return {loadReceipts, get receipts() { return _receipts; }, get findings() { return _findings; }}; })()`, ctx);
   })();
   const settle = () => new Promise((r) => setImmediate(r));
 
@@ -410,8 +429,9 @@ check('last year refreshes both date limits', fields.start.max === '2027-01-02' 
   check('a failed receipts request shows the notice', notice.style.display === '', JSON.stringify(notice));
   p = page.loadReceipts(); pending.shift().reject(new Error('down')); await p; await settle();
   check('a second failure keeps the notice', notice.style.display === '');
-  p = page.loadReceipts(); pending.shift().resolve({receipts: {x: {state: 'known'}}}); await p; await settle();
+  p = page.loadReceipts(); pending.shift().resolve({receipts: {x: {state: 'known'}}, findings: {x: {held_days: 8}}}); await p; await settle();
   check('a later success hides the notice and fills the rows', notice.style.display === 'none' && filled === 1 && 'x' in page.receipts);
+  check('the warnings arrive with the receipts', 'x' in page.findings);
 
   const older = page.loadReceipts();
   const newer = page.loadReceipts();

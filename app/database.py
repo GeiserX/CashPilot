@@ -561,7 +561,17 @@ CREATE TABLE IF NOT EXISTS earnings (
     -- CashPilot first read each node. Earned figures difference THIS when two
     -- consecutive readings both carry it, so a settlement is not a drop. NULL
     -- for every other provider, and for rows written before it existed.
-    earned     REAL
+    earned     REAL,
+    -- The payout address this reading was taken for, when the collector reads
+    -- the balance BY that address (a pool keyed by your payout address). NULL
+    -- when the collector does not know it, and '' when the address changed
+    -- during the day, so the day's readings belong to no single address.
+    payout_address TEXT,
+    -- The lowest balance read during the day. The row keeps only the LAST
+    -- reading, which would hide a payout that dropped the balance and a
+    -- refill the same day. NULL when the day's earlier readings are unknown
+    -- (rows written before this column existed).
+    daily_low  REAL
 );
 -- Each node's own figures, for a provider read node by node (issue #488).
 -- Kept per node so a node that one collection could not read still counts
@@ -1448,7 +1458,7 @@ async def _encrypt_legacy_plaintext_credentials(db: Any) -> int:
 #: missing a column -- an interrupted upgrade, a restored backup, a hand-edited
 #: file -- could never be repaired, because the gate would say there was nothing
 #: to do. The guards are idempotent and cheap; the version is for the operator.
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 
 async def init_db() -> None:
@@ -1615,6 +1625,14 @@ async def init_db() -> None:
         if "earned" not in earnings_cols:
             applied.append("earnings.earned")
             await db.execute("ALTER TABLE earnings ADD COLUMN earned REAL")
+        # NULL for both is the truthful backfill: no earlier reading recorded
+        # its address or the day's low (CashPilot-ftrt).
+        if "payout_address" not in earnings_cols:
+            applied.append("earnings.payout_address")
+            await db.execute("ALTER TABLE earnings ADD COLUMN payout_address TEXT")
+        if "daily_low" not in earnings_cols:
+            applied.append("earnings.daily_low")
+            await db.execute("ALTER TABLE earnings ADD COLUMN daily_low REAL")
         # Unconditional, and only AFTER the column is guaranteed to exist. This
         # is the ONLY place the index is created, so a fresh install and an
         # upgraded volume take the same path -- declaring it in _SCHEMA instead
@@ -1740,8 +1758,14 @@ async def upsert_earnings(
     fx_rate_usd: float | None = None,
     source: str = "server",
     earned: float | None = None,
+    payout_address: str | None = None,
 ) -> None:
     """Insert or update an earnings record for a platform + source + date.
+
+    ``payout_address`` is the address the balance was read for, when the
+    collector reads it by that address; None otherwise. A day that saw two
+    addresses keeps '' instead, so it binds to neither. ``daily_low`` keeps the
+    day's lowest reading, so a dip between two readings is not lost.
 
     ``earned`` is the running total of a provider read node by node (see the
     column in the schema); None for every other provider.
@@ -1765,12 +1789,22 @@ async def upsert_earnings(
         # WHERE guard preserves created_at when the balance is unchanged.
         await db.execute(
             """
-            INSERT INTO earnings (platform, balance, currency, date, fx_rate_usd, source, earned)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO earnings
+                (platform, balance, currency, date, fx_rate_usd, source, earned, payout_address, daily_low)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(platform, source, date) DO UPDATE SET
                 balance = excluded.balance,
                 currency = excluded.currency,
                 earned = excluded.earned,
+                -- A day read for two addresses belongs to neither.
+                payout_address = CASE
+                    WHEN earnings.payout_address IS excluded.payout_address THEN earnings.payout_address
+                    ELSE '' END,
+                -- A row from before this column has an unknown low for the
+                -- day, and it stays unknown: the earlier readings are gone.
+                daily_low = CASE
+                    WHEN earnings.daily_low IS NULL THEN NULL
+                    ELSE MIN(earnings.daily_low, excluded.balance) END,
                 -- COALESCE, not a plain assignment: if the rate lookup failed this
                 -- cycle (provider outage after a restart cleared the cache) the new
                 -- value is NULL, and overwriting a known-good rate with it would
@@ -1788,8 +1822,10 @@ async def upsert_earnings(
                -- running total moved, and the first reading of the day after
                -- an upgrade must gain its running total.
                OR earnings.earned IS NOT excluded.earned
+               -- The same balance read for another address still unbinds the day.
+               OR (earnings.payout_address IS NOT excluded.payout_address AND earnings.payout_address IS NOT '')
             """,
-            (platform, balance, currency, date, fx_rate_usd, source, earned),
+            (platform, balance, currency, date, fx_rate_usd, source, earned, payout_address, balance),
         )
         await db.commit()
     finally:
@@ -5795,6 +5831,26 @@ async def get_balance_history(platform: str, days: int = 30) -> list[dict[str, A
             "SELECT date, balance, currency, fx_rate_usd, earned FROM earnings "
             "WHERE platform = ? AND date >= date('now', ?) ORDER BY date ASC",
             (platform, f"-{int(days)} days"),
+        )
+        return [dict(r) for r in await cursor.fetchall()]
+    finally:
+        await db.close()
+
+
+async def get_bound_daily_lows(platform: str, payout_address: str, days: int = 90) -> list[dict[str, Any]]:
+    """Oldest-first daily lows this server read for ``payout_address`` itself.
+
+    Only rows that carry their own day's low and were read for exactly this
+    address count: a legacy row, a client's pushed history or a day that saw
+    two addresses says nothing about this one (CashPilot-ftrt).
+    """
+    db = await _get_db()
+    try:
+        cursor = await db.execute(
+            "SELECT date, daily_low, currency FROM earnings "
+            "WHERE platform = ? AND source = 'server' AND payout_address = ? "
+            "AND daily_low IS NOT NULL AND date >= date('now', ?) ORDER BY date ASC",
+            (platform, payout_address, f"-{int(days)} days"),
         )
         return [dict(r) for r in await cursor.fetchall()]
     finally:

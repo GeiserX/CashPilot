@@ -11083,6 +11083,14 @@
     "text": "Filtrar por nome, blockchain ou endereço",
     "source": "0eb1651709bf"
   },
+  "payouts.finding.overdue": {
+    "text": "pagamento parece atrasado ({days, plural, one {# dia} other {# dias}})",
+    "source": "fbcea3f3f868"
+  },
+  "payouts.finding.overdue_tip": {
+    "text": "O saldo ficou igual ou acima do mínimo de pagamento de {minimum} {currency} por {days, plural, one {# dia} other {# dias}} até hoje, e nunca chegou nada a este endereço. Este serviço paga automaticamente quando o saldo atinge esse mínimo, e você não pode mudar isso, então um pagamento já deveria ter sido feito. Verifique o painel do serviço.",
+    "source": "e67d85937de0"
+  },
   "payouts.go_but_has_earned_nothing": {
     "text": "Faltam {remaining}, mas isto não ganhou nada recentemente, então no ritmo atual nunca vai chegar lá.",
     "source": "4c2f6fe98fbc"

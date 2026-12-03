@@ -11083,6 +11083,14 @@
     "text": "이름, 체인 또는 주소로 필터",
     "source": "0eb1651709bf"
   },
+  "payouts.finding.overdue": {
+    "text": "지급이 늦어지는 것 같습니다 ({days, plural, other {#일}})",
+    "source": "fbcea3f3f868"
+  },
+  "payouts.finding.overdue_tip": {
+    "text": "오늘까지 {days, plural, other {#일}} 동안 잔액이 지급 최소 금액인 {minimum} {currency} 이상으로 유지되었지만, 이 주소에는 아무것도 도착한 적이 없습니다. 이 서비스는 잔액이 그 최소 금액에 도달하면 자동으로 지급하며 이 설정은 변경할 수 없으므로, 지급이 이루어졌어야 합니다. 서비스 대시보드를 확인하세요.",
+    "source": "e67d85937de0"
+  },
   "payouts.go_but_has_earned_nothing": {
     "text": "{remaining} 남았지만 최근 수익이 없으므로, 현재 속도로는 전혀 도달하지 못합니다.",
     "source": "4c2f6fe98fbc"

@@ -11083,6 +11083,14 @@
     "text": "按名称、链或地址筛选",
     "source": "0eb1651709bf"
   },
+  "payouts.finding.overdue": {
+    "text": "付款似乎已逾期（{days, plural, other {# 天}}）",
+    "source": "fbcea3f3f868"
+  },
+  "payouts.finding.overdue_tip": {
+    "text": "截至今天，余额已连续 {days, plural, other {# 天}}达到或超过 {minimum} {currency} 的付款门槛，但此地址从未收到任何款项。此服务会在余额达到该门槛时自动付款，且你无法更改这一点，因此本应已经付款。请查看该服务的控制面板。",
+    "source": "e67d85937de0"
+  },
   "payouts.go_but_has_earned_nothing": {
     "text": "还差 {remaining}，但它最近没有任何收益，因此按当前速度根本无法达到。",
     "source": "4c2f6fe98fbc"

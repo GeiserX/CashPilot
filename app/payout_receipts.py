@@ -14,8 +14,8 @@ no incoming transfer is "could not tell", because the next page might hold one.
 
 This reports a fact about the address and judges no service. Whether a payout
 was DUE (an automatic payer, a balance held above the payee's own threshold,
-history that belongs to this address) needs inputs CashPilot does not record
-yet; ``app/payout_reconcile.py`` refuses to accuse without them.
+history that belongs to this address) is ``app/payout_findings.py``'s question,
+and it answers only where every one of those inputs is sound.
 
 Where the answer comes from:
 
@@ -402,6 +402,18 @@ async def _etherscan(client: httpx.AsyncClient, chain: str, address: str, key: s
     return False if complete else None
 
 
+def normalise(chain: str, address: str) -> str:
+    """The one spelling of ``address`` on ``chain``: trimmed, and an EVM or
+    bech32 address in lower case. Base58 is case-sensitive and stays as typed."""
+    text = (address or "").strip()
+    spec = onchain.CHAINS.get((chain or "").lower())
+    if spec is None:
+        return text
+    if spec.kind == "evm" or (spec.hrp and text.lower().startswith(f"{spec.hrp}1")):
+        return text.lower()
+    return text
+
+
 async def receipts(chain: str, address: str, *, client: httpx.AsyncClient | None = None) -> dict[str, Any]:
     """Whether anything ever arrived at ``address`` on ``chain``, or why we cannot tell."""
     slug = (chain or "").lower()
@@ -419,9 +431,7 @@ async def receipts(chain: str, address: str, *, client: httpx.AsyncClient | None
     if url is None:
         # The operator turned this chain off; that covers receipts too.
         return _result(UNSUPPORTED, slug, detail=why_not, reason="chain_off")
-    address = address.strip()
-    if spec.kind == "evm" or (spec.hrp and address.lower().startswith(f"{spec.hrp}1")):
-        address = address.lower()
+    address = normalise(slug, address)
     if spec.kind == "evm" and int(address, 16) == 0:
         # The zero address is where tokens are burned: nobody's payout address.
         return _result(

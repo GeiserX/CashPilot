@@ -11083,6 +11083,14 @@
     "text": "Filtrer par nom, chaîne ou adresse",
     "source": "0eb1651709bf"
   },
+  "payouts.finding.overdue": {
+    "text": "le paiement semble en retard ({days, plural, one {# jour} other {# jours}})",
+    "source": "fbcea3f3f868"
+  },
+  "payouts.finding.overdue_tip": {
+    "text": "Depuis {days, plural, one {# jour} other {# jours}} et jusqu'à aujourd'hui, le solde est resté égal ou supérieur au minimum de paiement de {minimum} {currency}, et rien n'est jamais arrivé à cette adresse. Ce service paie automatiquement dès que le solde atteint ce minimum, que vous ne pouvez pas modifier : un paiement était donc dû. Vérifiez le tableau de bord du service.",
+    "source": "e67d85937de0"
+  },
   "payouts.go_but_has_earned_nothing": {
     "text": "Encore {remaining} à gagner, mais ce service n'a rien gagné récemment : au rythme actuel, il n'y arrivera donc jamais.",
     "source": "4c2f6fe98fbc"

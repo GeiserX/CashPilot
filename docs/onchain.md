@@ -27,8 +27,9 @@ your pool.
 
 Under the balance, each row also says whether anything has ever arrived at the
 address. A low balance proves nothing: it is what moving your money looks like.
-So CashPilot reads incoming transfers instead. This describes the address. It
-does not judge whether a service owes you a payout.
+So CashPilot reads incoming transfers instead. This describes the address.
+Only in one case does the page go further and say a payout looks overdue (see
+below).
 
 | What you see | What it means |
 |---|---|
@@ -55,6 +56,29 @@ the address's own history does not list.
 
 An empty `CASHPILOT_ONCHAIN_URL_<CHAIN>` turns off this check for that chain
 too.
+
+### When a payout looks overdue
+
+A row can also say **payout looks overdue**. CashPilot shows this only when all
+three of these are true:
+
+- The service pays by itself once your balance reaches a minimum, and you
+  cannot change that minimum. Today only OCEAN is such a service. A pool where
+  you pick your own threshold never shows this warning: its balance can stay
+  above the catalog's minimum while nothing is due.
+- Nothing has ever arrived at the payout address, and the explorer listed its
+  whole history.
+- For at least 7 days in a row, up to today or yesterday, the lowest balance
+  CashPilot read each day was at or above that minimum. CashPilot read each of
+  those balances for this same address.
+
+A day with no reading, or a reading for another address, starts the count
+again. Readings from before CashPilot recorded the address and the day's lowest
+balance do not count, so the warning can appear only after a week of new
+readings.
+
+The warning means a payout was due and has not arrived. Check the service's
+dashboard.
 
 ## Choose where the lookup goes
 
