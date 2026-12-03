@@ -4351,6 +4351,37 @@ echo "COUNT=$(cat "$RUN_DIR/cut.count")"
 
 
 @needs_flock
+def test_a_stop_cannot_be_undone_by_a_guard_raise_already_under_way():
+    # A guard pass has read that the guest is not held down and is about to
+    # raise the link when Desktop's Stop writes its marker and cuts. The
+    # raise holds the fence lock from that read to the raise, and the Stop's
+    # cut waits for the lock, so the cut comes last and the link stays down.
+    body = r"""
+echo 3 >"$RUN_DIR/gen"; echo 5 >"$RUN_DIR/cut.count"; touch "$T/down"
+cat >>"$T/stubs.sh" <<'STUB'
+path_inputs() { echo A; }; systemctl() { :; }; write_status() { :; }
+STUB
+source "$T/stubs.sh"
+child 'GEN_EXPECT=3; PASS_INPUTS=A
+eval "real_$(declare -f guest_held_down)"
+guest_held_down() {
+  local r=0; real_guest_held_down || r=$?
+  echo "read held=$r" >"$T/main.fifo"; read -r -t 30 _ <"$T/a.fifo" || true
+  return "$r"
+}
+rc=0; guard_raise || rc=$?; echo "raised rc=$rc" >"$T/p"' &
+P=$!
+read -r -t 30 msg <&4; echo "$msg"
+blocking_flock_signals
+rc=0; desktop_stop || rc=$?; echo "stop rc=$rc"
+echo go >&5; wait "$P"; cat "$T/p"
+[ -e "$T/down" ] && echo DOWN || echo UP
+"""
+    out = _two_process(body, desktop=True).splitlines()
+    assert out == ["read held=1", "stop rc=0", "raised rc=0", "DOWN"], out
+
+
+@needs_flock
 def test_a_guard_cannot_raise_the_link_while_net_up_repairs_the_host_rules_under_its_cut():
     # net-up proves a cut and stalls before it flushes CPVM-FWD. A guard pass
     # that runs meanwhile does its own repair and raises the link. When net-up
