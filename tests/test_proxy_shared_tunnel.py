@@ -13332,15 +13332,17 @@ class TestLivenessFollowups:
         assert docker.named(name) is original and original.status == "exited"
         assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
 
-    @pytest.mark.parametrize("sign", ["exit 86", "trip file"])
+    @pytest.mark.parametrize("sign", ["exit 86", "trip file", "tripped record"])
     def test_a_destination_trip_is_held_when_the_source_tunnel_cannot_be_read(self, docker, interrupted_move, sign):
         """Docker cannot look up the source tunnel, every pass, but the destination shows its trip (its exit 86,
         or /run/tripped before that exit): held."""
         name, original, clone, source, destination = interrupted_move
         if sign == "exit 86":
             _tripped(_gate(docker, destination))
-        else:
+        elif sign == "trip file":
             _gate(docker, destination).files["/run/tripped"] = ""
+        else:  # an earlier pass could not write the hold, only the move record
+            proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="tripped")
         get = docker.get
 
         def refuse_the_source(key):

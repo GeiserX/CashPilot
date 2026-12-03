@@ -5453,7 +5453,8 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 destination_tripped = attempt == 1
     # The destination first: a source Docker cannot read never keeps a known
     # trip of it from its hold.
-    if source_error is not None and not (aside is not None and destination_tripped):
+    # A move whose record says a hold is owed ("tripped") is held below whatever the source says.
+    if source_error is not None and not (aside is not None and (destination_tripped or phase == "tripped")):
         # A trip the destination wrote but Docker has not reported yet counts too.
         if aside is None or clone is None or not _ever_started(clone) or _trip_seen(client, destination) is not True:
             raise source_error
