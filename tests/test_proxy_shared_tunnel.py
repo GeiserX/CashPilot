@@ -9322,6 +9322,34 @@ class TestInterruptedCopyMoveRecovery:
         assert docker.named(name).status == "running"
         assert name not in proxy_tunnel.held() and name not in proxy_tunnel.tripped_copies()
 
+    @pytest.mark.parametrize("tripped_part", ["inner", "gate"])
+    def test_a_source_trip_never_undoes_a_start_whose_original_docker_kept(self, docker, tripped_part):
+        # The owner's Start moved the copy and reported it started; only the
+        # original's removal was refused. A later trip of the old tunnel never
+        # undoes that Start: the clone stays the copy and the original goes.
+        # The clone runs behind another tunnel, checked before the commit, so
+        # the trip holds it no more than after a removal that went through.
+        _deploy_isolated()
+        source = docker.named(OWN_TUNNEL)
+        source.attrs["HostConfig"]["Dns"] = None
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        _refuse_removal(original, times=1)
+        proxy_tunnel.start("bitping", 3, None, None)
+        clone = docker.named(name)
+        assert clone is not original and clone.status == "running"
+        assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original
+        _tripped(source if tripped_part == "inner" else _gate(docker, source))
+
+        for _ in range(2):
+            _heartbeat()
+
+        assert docker.named(name) is clone and original.id not in docker.by_id
+        assert proxy_tunnel._recorded_containers()[name] == clone.id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+        assert clone.status == "running"
+        assert name not in proxy_tunnel.held() and name not in proxy_tunnel.tripped_copies()
+
     def test_recovery_keeps_a_source_trip_while_the_clone_starts(self, docker, interrupted_move):
         name, original, clone, source, _ = interrupted_move
         clone.stop()
