@@ -365,3 +365,104 @@ def test_a_restore_whose_compose_step_fails_releases_its_lock(tmp_path, step):
         assert (data / "cashpilot.db").read_text() == "old db"
     again = _run_restore(tmp_path, backup, data)
     assert "compose up ran" in again.stdout, again.stderr
+
+
+# ---------------------------------------------------------------------------
+# Both blocks, pasted into zsh
+# ---------------------------------------------------------------------------
+
+#: Characters zsh reads as syntax in a line it runs as a command. A comment line
+#: holding one can open a quote that swallows the next lines, or fail to parse.
+_SHELL_SYNTAX = set("'\"`$()[]{}*?;&|<>!\\")
+
+
+def _outer_comment_lines(block: str) -> list[int]:
+    """The lines the pasting shell reads as comments: a ``#`` line outside every quote.
+
+    A ``#`` line inside a quoted ``sh -c`` script belongs to that script, which
+    runs in the container, and is not one of them.
+    """
+    found = []
+    quote = None
+    for number, line in enumerate(block.splitlines()):
+        if quote is None and line.lstrip().startswith("#"):
+            found.append(number)
+            continue
+        i = 0
+        while i < len(line):
+            c = line[i]
+            if quote is None:
+                if c == "\\":
+                    i += 1
+                elif c in "'\"":
+                    quote = c
+                elif c == "#" and (i == 0 or line[i - 1] in " \t"):
+                    break
+            elif quote == "'":
+                if c == "'":
+                    quote = None
+            elif c == "\\":
+                i += 1
+            elif c == '"':
+                quote = None
+            i += 1
+    return found
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("which", ["backup", "restore"])
+def test_no_comment_line_sits_inside_a_command(which):
+    """zsh, the default shell on macOS, has interactive_comments off.
+
+    Pasted, a comment line is a command named ``#``. Inside ``( set -e ...)``
+    it fails and set -e ends the restore; inside an ``&&`` chain it breaks the
+    chain. So a comment may only stand where the code before it is a complete
+    command (bash -n accepts it), and it may hold no shell syntax.
+    """
+    block = _backup_block() if which == "backup" else _restore_block()
+    lines = block.splitlines()
+    comments = _outer_comment_lines(block)
+    assert comments, "found no comment lines; the check proves nothing"
+    for number in comments:
+        before = "\n".join(line for n, line in enumerate(lines[:number]) if n not in comments)
+        parsed = subprocess.run(["bash", "-n", "-c", before], capture_output=True, text=True, check=False)
+        assert parsed.returncode == 0, f"comment inside a command: {lines[number].strip()!r}"
+        syntax = sorted(_SHELL_SYNTAX & set(lines[number]))
+        assert not syntax, f"comment holds shell syntax {syntax}: {lines[number].strip()!r}"
+
+
+def _zsh_interactive(script: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess:
+    """Run ``script`` the way a paste into a plain interactive zsh runs it."""
+    return subprocess.run(
+        ["zsh", "-f", "-i"],
+        input="setopt no_interactive_comments\n" + script,
+        cwd=cwd,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="needs zsh")
+def test_the_restore_block_works_pasted_into_zsh(tmp_path):
+    backup = _backup_without_fleet_key(tmp_path)
+    data = tmp_path / "vol"
+    data.mkdir()
+    (data / "cashpilot.db").write_text("old db")
+    result = _zsh_interactive(_restore_block(), tmp_path, _restore_env(tmp_path, backup, data))
+    assert "compose up ran" in result.stdout, result.stderr
+    assert (data / "cashpilot.db").read_text() == "restored db"
+    assert (data / ".fernet_key").read_text() == "restored fernet"
+    assert not (data / ".restore.lock").exists(), "the lock outlived the restore"
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="needs zsh")
+def test_the_backup_block_works_pasted_into_zsh(tmp_path):
+    result = _zsh_interactive(FAKE_DOCKER + _backup_block(), tmp_path, dict(os.environ))
+    made = [p for p in tmp_path.iterdir() if p.name.startswith("cashpilot-backup-")]
+    assert len(made) == 1, result.stderr
+    (out,) = made
+    assert sorted(os.listdir(out)) == [".fernet_key", ".identity_key", ".secret_key", "cashpilot.db"], result.stderr
+    assert (out / "cashpilot.db").read_text() == "db"

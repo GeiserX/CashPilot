@@ -79,10 +79,11 @@ OUT="cashpilot-backup-$(date +%Y%m%d)"
 # and docker cp cannot read it. SQLite copies it consistently, without stopping
 # the container. Then THE key: without it the database is half a backup.
 # The session key is only present if CASHPILOT_SECRET_KEY is unset, so its
-# absence is fine. The fleet key keeps the UI's id for the boxes that check
-# it: it is absent only if the fleet port was off from the first start. The
-# container answers yes or no. Any other answer (docker exec failed), or a key
-# that is there but cannot be copied, stops the backup, so the old one stays.
+# absence is fine. The fleet key keeps the id of the UI for the boxes that
+# check it: it is absent only if the fleet port was off from the first start.
+# The container answers yes or no. Any other answer, which means docker exec
+# failed, or a key that is there but cannot be copied, stops the backup, so the
+# old one stays.
 # umask 077 makes every file and the directory private to you from the start.
 # The subshell keeps that umask out of your shell.
 ( umask 077 &&
@@ -190,20 +191,21 @@ before. The key never enters `/data`.
 docker compose create
 
 # Put the files back TOGETHER, into the volume the UI really mounts.
-# The parentheses keep set -e and the trap out of your shell.
+# One restore at a time, from before the UI stops until it runs again: two at
+# once would mix their files. A second restore stops before it changes anything.
+# Once taken, the lock goes when this restore ends, whether it worked or not.
+# The parentheses keep set -e and the trap out of your shell. No comment goes
+# inside them: zsh, the macOS shell, runs a pasted comment line as a command.
 (
   set -e
   BACKUP="$(cd "${OUT:?set OUT to the backup directory}" && pwd)"
   test -s "$BACKUP/cashpilot.db" && test -s "$BACKUP/.fernet_key" ||
     { echo "cashpilot.db or .fernet_key is missing from the backup; nothing changed" >&2; exit 1; }
   IMAGE="$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)"
-  # One restore at a time, from before the UI stops until it runs again: two
-  # at once would mix their files. A second restore stops here, changing nothing.
   docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c '
     if mkdir /data/.restore.lock 2>/dev/null; then exit 0; fi
     echo "Another restore is running: /data/.restore.lock exists. If no other restore runs, delete that folder and restore again." >&2
     exit 1'
-  # From here on the lock goes when this restore ends, whether it worked or not.
   trap 'docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c "rmdir /data/.restore.lock"' EXIT
   docker compose stop cashpilot-ui
   docker run --rm --volumes-from cashpilot-ui -v "$BACKUP":/backup:ro \
