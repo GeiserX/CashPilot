@@ -4519,11 +4519,11 @@ def _trip_file(container: Any | None) -> bool | None:
     return {0: True, 1: False}.get(code)
 
 
-def _stopped_clean(client: Any, tunnel: Any) -> bool:
-    """Stop ``tunnel`` and its gate. Whether both stopped with no trip: no
-    /run/tripped in either before the stop, no exit 86 after it. A trip, a file
-    that cannot be read, a container still running or a read that fails is not
-    known to be clean."""
+def _stop_and_read_trip(client: Any, tunnel: Any) -> bool | None:
+    """Stop ``tunnel`` and its gate, and say whether either tripped: True for a
+    /run/tripped read before the stop or an exit 86 after it, False when both
+    stopped with neither, None when that is not known (a file that cannot be
+    read, a container still running, a call that fails)."""
     try:
         gate = _gate_of(client, tunnel) if is_isolated(tunnel) else None
         seen = [_trip_file(tunnel), _trip_file(gate)]
@@ -4532,15 +4532,13 @@ def _stopped_clean(client: Any, tunnel: Any) -> bool:
         _stop_gate(client, tunnel)
         if gate is not None:
             gate.reload()
-        return (
-            seen == [False, False]
-            and getattr(tunnel, "status", "") not in _LIVE
-            and getattr(gate, "status", "") not in _LIVE
-            and not tripped(client, tunnel)
-        )
+        if True in seen or tripped(client, tunnel):
+            return True
+        stopped = getattr(tunnel, "status", "") not in _LIVE and getattr(gate, "status", "") not in _LIVE
+        return False if stopped and None not in seen else None
     except (DockerException, requests.exceptions.RequestException) as exc:
         logger.warning("Could not stop or read %s: %s", tunnel.name, redact(str(exc)))
-        return False
+        return None
 
 
 def _ever_started(container: Any) -> bool:
@@ -4696,8 +4694,13 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
             # earns: stop it and its gate (the heartbeat starts both again for
             # the copies that should run there). A trip, or one that cannot be
             # ruled out, holds the copy whose clone ran behind it.
-            if not _stopped_clean(client, destination) and _ever_started(holder):
+            trip = _stop_and_read_trip(client, destination)
+            if trip is not False and _ever_started(holder):
                 _hold_move_for_trip(name, aside, holder)
+            if trip:
+                # The other copies there ran behind the same trip, and a stop
+                # that had to kill the tunnel leaves no exit 86 to hold them by.
+                _hold_others(client, destination, name)
             can_finish = False
     if can_finish:
         holder.reload()

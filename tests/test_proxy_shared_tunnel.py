@@ -8478,12 +8478,32 @@ class TestInterruptedCopyMoveRecovery:
         assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
         assert docker.named(name) is original and original.status != "running"
 
+    @pytest.mark.parametrize("exit_code", [proxy_tunnel.TRIP_EXIT, 137], ids=["trip-exit", "killed"])
+    def test_readiness_timeout_holds_every_copy_that_ran_behind_the_trip(self, docker, interrupted_move, exit_code):
+        """Another copy that finished its move into the same tunnel ran behind the trip too. A stop that killed
+        the tunnel leaves no exit 86 for the heartbeat to hold it by: recovery holds it from the trip file."""
+        name, original, clone, _, destination = interrupted_move
+        other = docker.containers.create(
+            name=proxy_tunnel.earner_name("m2", 3),
+            labels=dict(clone.labels),
+            network_mode=f"container:{destination.id}",
+        )
+        other.start()
+
+        self._settle_past_readiness(docker, interrupted_move, exit_code=exit_code)
+
+        assert {name, other.name} <= proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert other.status != "running"
+        for _ in range(2):
+            _heartbeat()
+        assert other.status != "running"
+
     @pytest.mark.parametrize("exit_code", [0, 137], ids=["clean", "killed"])
     def test_readiness_timeout_with_no_trip_holds_no_copy(self, docker, interrupted_move, exit_code):
         """A run that never got ready and wrote no /run/tripped is not a trip, even when its stop killed it."""
         name, original, _ = self._settle_past_readiness(docker, interrupted_move, trips=False, exit_code=exit_code)
 
-        assert name not in proxy_tunnel.held() and name not in proxy_tunnel.tripped_copies()
+        assert not proxy_tunnel.held() and not proxy_tunnel.tripped_copies()
 
     def test_readiness_timeout_holds_a_copy_when_the_trip_file_cannot_be_read(self, docker, interrupted_move):
         """Not knowing whether the tunnel tripped is not "no trip": the copy that ran behind it is held."""
