@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "Ad için 1 ile 64 arasında harf, rakam, nokta, kısa çizgi veya alt çizgi kullanın.",
-    "source": "f837dbdfe94a"
+    "text": "Ad için 1 ile 64 arasında Latin harfi (A–Z), rakam, nokta, kısa çizgi veya alt çizgi kullanın.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "Pano adresini http:// veya https://, ana bilgisayar ve isteğe bağlı bir bağlantı noktasıyla, yol olmadan girin. Şifresiz http yalnızca özel bir adresle çalışır. Localhost reddedilir, çünkü yeni sunucuda o sunucunun kendisini gösterir.",

@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "이름에는 1~64자의 영문자, 숫자, 점, 하이픈 또는 밑줄을 사용하세요.",
-    "source": "f837dbdfe94a"
+    "text": "이름에는 1~64자의 영문자(A–Z), 숫자, 점, 하이픈 또는 밑줄을 사용하세요.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "대시보드 주소를 http:// 또는 https://, 호스트, 선택 사항인 포트로 경로 없이 입력하세요. 암호화되지 않은 http는 사설 주소에서만 작동합니다. localhost는 새 서버에서 그 서버 자신을 가리키므로 거부됩니다.",

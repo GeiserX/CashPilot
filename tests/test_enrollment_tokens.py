@@ -19,6 +19,7 @@ import asyncio
 import os
 import re
 import uuid
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
@@ -304,11 +305,11 @@ class TestHeartbeat:
 
 
 class TestOutbound:
-    def _headers(self, cid):
+    def _headers(self, cid, worker_id=None):
         from app.main import _get_verified_worker_url
 
         worker = {
-            "id": 1,
+            "id": worker_id or asyncio.run(database.get_worker_id(cid)) or 1,
             "client_id": cid,
             "url": "http://192.168.1.20:8081",
             "status": "online",
@@ -334,6 +335,20 @@ class TestOutbound:
         with patch("app.main.FLEET_API_KEY", FLEET):
             _url, headers = self._headers(cid)
         assert headers["Authorization"] == f"Bearer {key}"
+
+    def test_a_command_that_read_a_removed_token_worker_never_gets_the_shared_key(self, client):
+        """The owner removes the worker while a command to it is on its way: removing it
+        unbinds the token, and the command must not fall back to the shared key."""
+        from fastapi import HTTPException
+
+        token = _make_token()
+        cid = _cid()
+        _heartbeat(client, token, cid)
+        worker_id = asyncio.run(database.get_worker_id(cid))
+        asyncio.run(database.delete_worker(worker_id))
+        with patch("app.main.FLEET_API_KEY", FLEET), pytest.raises(HTTPException) as exc:
+            self._headers(cid, worker_id)
+        assert exc.value.status_code == 503
 
     def test_control_a_shared_key_worker_still_gets_the_shared_key_while_pending(self, client):
         cid = _cid()
@@ -532,7 +547,7 @@ class TestFields:
             "CASHPILOT_WORKER_BIND_ADDR=192.168.1.20",
         ]
         assert "/v3.4.1/docker-compose.worker.yml" in cmd
-        assert "mkdir cashpilot-worker\n" in cmd
+        assert "\nmkdir cashpilot-worker || " in cmd
         assert "CASHPILOT_API_KEY" not in cmd
 
     def test_the_command_refuses_a_ref_or_token_out_of_shape(self):
@@ -680,14 +695,19 @@ class TestNoFleetKey:
 
 
 _STUBS = {
-    "curl": "#!/bin/sh\necho 'services: {}' > docker-compose.worker.yml\n",
+    # Writes where -o says, as the real curl does; fails while $CURL_FAILS exists.
+    "curl": (
+        '#!/bin/sh\nif [ -e "$CURL_FAILS" ]; then exit 22; fi\n'
+        'while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift;; esac; shift; done\n'
+        "echo 'services: {}' > \"${out:-docker-compose.worker.yml}\"\n"
+    ),
     "docker": (
         '#!/bin/sh\nif [ "$1 $2" = "container inspect" ]; then exit "${WORKER_RUNS:-1}"; fi\necho "$*" >> "$CALLS"\n'
     ),
 }
 
 
-def _run(tmp_path, folder, *, managed=False, worker_runs=False):
+def _run(tmp_path, folder, *, managed=False, worker_runs=False, curl_fails=False):
     import os
     import shutil
     import subprocess
@@ -701,7 +721,7 @@ def _run(tmp_path, folder, *, managed=False, worker_runs=False):
         (bin_dir / name).write_text(body)
         (bin_dir / name).chmod(0o755)
     where = tmp_path / folder
-    where.mkdir()
+    where.mkdir(exist_ok=True)
     cmd = enrollment.build_command(
         token=enrollment.new_token(),
         name="server-b",
@@ -716,15 +736,29 @@ def _run(tmp_path, folder, *, managed=False, worker_runs=False):
         "PATH": f"{bin_dir}:{os.environ['PATH']}",
         "CALLS": str(calls),
         "WORKER_RUNS": "0" if worker_runs else "1",
+        "CURL_FAILS": str(tmp_path / "curl-fails"),
     }
+    if curl_fails:
+        (tmp_path / "curl-fails").touch()
     proc = subprocess.run([bash, "-c", cmd], cwd=where, env=env, capture_output=True, text=True, timeout=30)
     started = calls.read_text() if calls.exists() else ""
     return proc, where / "cashpilot-worker", started
 
 
+@pytest.fixture
+def plain_tmp():
+    """A folder whose whole path the managed check accepts, wherever pytest keeps its own."""
+    import shutil
+    import tempfile
+
+    root = Path(tempfile.mkdtemp(prefix="cp-enroll-", dir="/tmp")).resolve()
+    yield root
+    shutil.rmtree(root, ignore_errors=True)
+
+
 class TestTheCommandOnAShell:
-    def test_control_it_installs_in_a_plain_folder(self, tmp_path):
-        proc, made, started = _run(tmp_path, "srv", managed=True)
+    def test_control_it_installs_in_a_plain_folder(self, plain_tmp):
+        proc, made, started = _run(plain_tmp, "srv", managed=True)
         assert proc.returncode == 0, proc.stderr
         assert "compose -f docker-compose.worker.yml up -d" in started
         assert f"CASHPILOT_COMPOSE_DIR={made}\n" in (made / ".env").read_text()
@@ -744,7 +778,112 @@ class TestTheCommandOnAShell:
         assert started == ""
         assert not (made / ".env").exists()
 
+    def test_the_env_file_is_for_its_owner_only(self, plain_tmp):
+        """It holds the token until the worker claims it."""
+        proc, made, _ = _run(plain_tmp, "srv", managed=True)
+        assert proc.returncode == 0, proc.stderr
+        assert (made / ".env").stat().st_mode & 0o777 == 0o600
+
+    def test_a_failed_download_leaves_nothing_so_the_same_command_runs_again(self, plain_tmp):
+        proc, made, started = _run(plain_tmp, "srv", curl_fails=True)
+        assert proc.returncode != 0
+        assert not made.exists()
+        assert started == ""
+        (plain_tmp / "curl-fails").unlink()
+        proc, made, started = _run(plain_tmp, "srv")
+        assert proc.returncode == 0, proc.stderr
+        assert "up -d" in started
+
     def test_announce_does_not_care_about_the_folder(self, tmp_path):
         proc, _, started = _run(tmp_path, "my #2")
         assert proc.returncode == 0, proc.stderr
         assert "up -d" in started
+
+
+class TestRaces:
+    def test_a_reissue_never_hands_out_the_key_of_a_worker_that_replaced_it(self, client):
+        """Between the reissue decision and the reply, the owner removes the pending
+        worker and a token enrols the same client id."""
+        cid = _cid()
+        first = _heartbeat(client, FLEET, cid).json()["worker_key"]
+        real_upsert = database.upsert_worker
+        replacement = {}
+
+        async def upsert_after_replacement(**kwargs):
+            await database.delete_worker(await database.get_worker_id(cid))
+            token = enrollment.new_token()
+            await database.create_enrollment_token(enrollment.token_hash(token), "b", "announce", 1, 3600, 20)
+            got = await database.claim_enrollment_token(
+                enrollment.token_hash(token), cid, "b", "replacement-key", 86400
+            )
+            replacement["key"] = got[0]
+            return await real_upsert(**kwargs)
+
+        with patch("app.main.database.upsert_worker", side_effect=upsert_after_replacement):
+            resp = _heartbeat(client, FLEET, cid)
+        assert replacement["key"] == "replacement-key"
+        assert "replacement-key" not in resp.text
+        assert resp.json().get("worker_key") in (None, first)
+
+    def test_a_token_heartbeat_never_brings_back_a_removed_worker(self, client):
+        """The owner removes the worker between the claim and the row update."""
+        token = _make_token()
+        cid = _cid()
+        real_upsert = database.upsert_worker
+
+        async def upsert_after_removal(**kwargs):
+            await database.delete_worker(await database.get_worker_id(cid))
+            return await real_upsert(**kwargs)
+
+        with patch("app.main.database.upsert_worker", side_effect=upsert_after_removal):
+            resp = _heartbeat(client, token, cid)
+        assert resp.status_code == 401
+        assert "worker_key" not in resp.text
+        assert asyncio.run(database.get_worker_id(cid)) is None
+
+
+class TestTokenPathNeedsTheFleetKey:
+    def test_a_token_is_not_spent_while_the_dashboard_has_no_fleet_key(self, client):
+        token = _make_token()
+        with patch("app.main.FLEET_API_KEY", ""):
+            resp = _heartbeat(client, token, _cid())
+        assert resp.status_code == 503
+        (row,) = asyncio.run(database.list_enrollment_tokens())
+        assert row["used_at"] is None
+
+
+class TestRemoval:
+    def test_a_failed_removal_leaves_the_worker_and_its_token_as_they_were(self, client):
+        """A removal that fails half way must not leave writes behind for the next commit."""
+        import sqlite3
+
+        token = _make_token()
+        cid = _cid()
+        _heartbeat(client, token, cid)
+        worker_id = asyncio.run(database.get_worker_id(cid))
+        con = sqlite3.connect(database.DB_PATH)
+        con.execute("INSERT INTO proxied_copies (proxy_id, worker_id, slug) VALUES (1, ?, 'x')", (worker_id,))
+        con.execute("CREATE TRIGGER stop_it BEFORE DELETE ON proxied_copies BEGIN SELECT RAISE(ABORT, 'stopped'); END")
+        con.commit()
+        con.close()
+
+        async def remove_then_write():
+            with pytest.raises(Exception, match="stopped"):
+                await database.delete_worker(worker_id)
+            # Any later write on the shared connection commits what it holds.
+            await database.set_config("power_currency", "EUR")
+
+        asyncio.run(remove_then_write())
+        assert asyncio.run(database.get_worker_id(cid)) == worker_id
+        assert asyncio.run(database.worker_enrolled_by_token(cid)) is True
+
+
+class TestRevokeAudit:
+    def test_a_revoke_whose_audit_row_fails_still_answers_revoked(self, client):
+        """The revoke has already happened: saying it failed would be false."""
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            body = client.post("/api/fleet/enrollment-tokens", json=GOOD).json()
+            with patch("app.main.database.add_audit_event", new_callable=AsyncMock, side_effect=RuntimeError("locked")):
+                resp = client.delete(f"/api/fleet/enrollment-tokens/{body['id']}")
+        assert resp.status_code == 200, resp.text
+        assert asyncio.run(database.get_enrollment_token(body["id"]))["revoked_at"]

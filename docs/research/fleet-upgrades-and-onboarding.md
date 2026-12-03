@@ -284,9 +284,11 @@ Built on the server from validated fields, and tested as such:
   65535. No path, query, fragment or user info. The worker's own rule for
   plain `http://` applies here too, and it allows plain HTTP only to a
   private or Tailscale host. So the wizard never builds a command whose
-  worker would refuse to send its heartbeat. The host is never the new server
-  itself, in any spelling: `localhost`, `127.0.0.1`, `0.0.0.0`, `::`, or a
-  number a URL parser reads as an address (`127.1`, `2130706433`, `0x7f.1`).
+  worker would refuse to send its heartbeat. The check refuses the spellings
+  of the new server itself: `localhost`, `127.0.0.1`, `0.0.0.0`, `::`, and
+  numbers a URL parser reads as an address (`127.1`, `2130706433`, `0x7f.1`).
+  It does not resolve names, so a name that points at the new server passes.
+  The owner gives an address the new server reaches this dashboard at.
 * Server address: an IPv4 address in the networks the dashboard sends its
   key to over plain HTTP: `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` and
   Tailscale's `100.64.0.0/10`. IPv4, because the compose file writes it as
@@ -302,8 +304,11 @@ Built on the server from validated fields, and tested as such:
   `cashpilot-worker` folder would be recreated with the new `.env`. Then
   `mkdir cashpilot-worker` without `-p`: it fails when the folder exists, so
   the block never writes a `.env` over an install.
-* The `.env` is written through a quoted heredoc (`<<'EOF'`), so the shell
-  expands nothing inside it.
+* The compose file downloads to a temporary file before the folder is made,
+  so a failed download leaves nothing behind and the same block runs again.
+* The `.env` is written under `umask 077`, so only its owner reads the token,
+  and through a quoted heredoc (`<<'EOF'`), so the shell expands nothing
+  inside it.
 * With "Let CashPilot update this server", one more line appends
   `CASHPILOT_COMPOSE_DIR` with the folder's absolute path
   (`printf 'CASHPILOT_COMPOSE_DIR=%s\n' "$PWD" >> .env`), so `.env` holds a

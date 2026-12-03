@@ -110,10 +110,12 @@ class TestBothInstallsGetTheSameSchema:
 class TestTheWritersStillStampTheValue:
     """The constraint is gone, so the writers are now the only thing setting it."""
 
-    def test_all_three_writers_set_it_explicitly(self):
+    def test_all_four_writers_set_it_explicitly(self):
+        # set_config, set_config_bulk, set_tariff_config, and the one-time
+        # token claim, which writes the enrolled worker's update mode.
         source = (ROOT / "app" / "database.py").read_text(encoding="utf-8")
         assert (
-            source.count("INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))") == 3
+            source.count("INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))") == 4
         )
 
     @pytest.mark.asyncio

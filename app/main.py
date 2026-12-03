@@ -7963,9 +7963,11 @@ async def _get_verified_worker_url(worker: dict[str, Any]) -> tuple[str, dict[st
             status_code=503,
             detail=t("api.desktop_has_not_finished_joining"),
         )
-    if not auth_key and cid and await database.worker_enrolled_by_token(cid):
+    if not auth_key and cid and not await database.shared_key_may_sign(worker.get("id"), cid):
         # It enrolled with a one-time token and never held the shared key, so
         # the shared key is not sent to it: it waits for its own to be confirmed.
+        # The same answer when its row is gone: it was removed after this
+        # command read it, and the removal unbound its token.
         raise HTTPException(status_code=503, detail=t("api.worker_still_joining"))
     auth_key = auth_key or FLEET_API_KEY
     headers: dict[str, str] = {}
@@ -14084,6 +14086,9 @@ async def _authenticate_worker_heartbeat(request: Request, cid: str) -> str:
             # reissue here would hand its key to anyone holding the shared key.
             raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
         if await _enrollment_window_open(cid):
+            # The key this decision was made on: the reply delivers it, never a
+            # key read later, which could belong to a worker that replaced this one.
+            request.state.reissue_key = key
             return "reissue"
         # Past the window. Refusing here is the cutover finally completing for a
         # worker that could never complete it itself. Said plainly, because the
@@ -14392,6 +14397,10 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         raise HTTPException(status_code=400, detail=t("api.worker_name_client_id_required"))
     token_key = None
     if await _uses_enroll_token(_bearer_token(request), cid):
+        if not FLEET_API_KEY:
+            # Every heartbeat after the claim needs it. Refused before the claim,
+            # the token stays usable once the fleet key is back.
+            raise HTTPException(status_code=503, detail=t("api.fleet_key_not_configured_set"))
         token_key = await _claim_enroll_token(_bearer_token(request), body)
         state = "token"
     else:
@@ -14415,7 +14424,12 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         containers=json.dumps(body.containers),
         apps=json.dumps(body.apps),
         system_info=json.dumps(body.system_info),
+        # The claim made the row with its key. If the owner removed it since,
+        # the heartbeat must not bring it back without one.
+        create=state != "token",
     )
+    if worker_id is None:
+        raise HTTPException(status_code=401, detail=t("api.enroll_token_refused"))
     metrics.record_heartbeat(body.name)
     # Hourly CPU, memory and traffic per container for the dashboard's usage
     # graphs. Never allowed to reject a heartbeat: losing one sample costs a
@@ -14501,7 +14515,7 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         # The worker still holds the shared key, so it never received/persisted its
         # own key — re-deliver the same one so a dropped enrollment response can't
         # lock it out.
-        existing = await database.get_worker_key(cid)
+        existing = getattr(request.state, "reissue_key", None)
         if existing:
             resp["worker_key"] = existing
         logger.info("Worker '%s' re-issued its per-worker key (not yet confirmed)", cid)
@@ -15900,9 +15914,8 @@ async def api_revoke_enrollment_token(request: Request, token_id: int) -> dict[s
         raise HTTPException(status_code=404, detail=t("api.enroll_token_not_found"))
     if not await database.revoke_enrollment_token(token_id):
         raise HTTPException(status_code=409, detail=t("api.enroll_token_not_revocable"))
-    await database.add_audit_event(
-        "enroll_token_revoke", row["name"], "revoked", actor=user, detail=f"token {token_id}"
-    )
+    # The revoke is done: a failed audit write is logged, never reported as a failed revoke.
+    await _audit("enroll_token_revoke", row["name"], "revoked", actor=user, detail=f"token {token_id}")
     return {"status": "revoked"}
 
 

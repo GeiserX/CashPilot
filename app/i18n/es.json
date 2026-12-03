@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "Usa de 1 a 64 letras, dígitos, puntos, guiones o guiones bajos para el nombre.",
-    "source": "f837dbdfe94a"
+    "text": "Usa de 1 a 64 letras latinas (A–Z), dígitos, puntos, guiones o guiones bajos para el nombre.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "Escribe la dirección del panel con http:// o https://, el host y un puerto opcional, sin ruta. El http sin cifrar solo funciona con una dirección privada. Localhost no se admite, porque en el servidor nuevo apunta a ese mismo servidor.",

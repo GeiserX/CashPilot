@@ -171,7 +171,8 @@ def build_command(
     A subshell with ``set -e``: one failed step stops the rest, and an error
     never closes the owner's own shell. The block stops when a worker container
     already runs on the server, and ``mkdir`` without ``-p`` refuses an existing
-    folder, so it never overwrites an install.
+    folder, so it never overwrites an install. The compose file is downloaded
+    before the folder is made, so a failed download leaves nothing behind.
     """
     if not looks_like_token(token) or not re.fullmatch(r"[A-Za-z0-9_-]+", token):
         raise InvalidField("token")
@@ -202,9 +203,15 @@ def build_command(
             "esac",
         ]
     lines += [
-        "mkdir cashpilot-worker",
+        # Downloaded before the folder exists, so a failed download leaves
+        # nothing behind and the same block runs again.
+        "tmp=$(mktemp)",
+        f'curl -fsSL -o "$tmp" {RAW_BASE}/{ref}/docker-compose.worker.yml || {{ rm -f "$tmp"; exit 1; }}',
+        'mkdir cashpilot-worker || { rm -f "$tmp"; exit 1; }',
         "cd cashpilot-worker",
-        f"curl -fsSLO {RAW_BASE}/{ref}/docker-compose.worker.yml",
+        'mv "$tmp" docker-compose.worker.yml',
+        # The .env holds the token until the worker claims it: owner only.
+        "umask 077",
         "cat > .env <<'EOF'",
         *env,
         "EOF",

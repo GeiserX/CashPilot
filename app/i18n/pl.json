@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "Nazwa musi mieć od 1 do 64 znaków: liter, cyfr, kropek, łączników lub podkreśleń.",
-    "source": "f837dbdfe94a"
+    "text": "Nazwa musi mieć od 1 do 64 znaków: liter łacińskich (A–Z), cyfr, kropek, łączników lub podkreśleń.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "Wpisz adres panelu z http:// lub https://, hostem i opcjonalnym portem, bez ścieżki. Nieszyfrowane http działa tylko z adresem prywatnym. Localhost jest odrzucany, bo na nowym serwerze oznacza ten sam serwer.",

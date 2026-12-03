@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "名称请使用 1 到 64 个字母、数字、点、连字符或下划线。",
-    "source": "f837dbdfe94a"
+    "text": "名称请使用 1 到 64 个拉丁字母 (A–Z)、数字、点、连字符或下划线。",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "请以 http:// 或 https:// 开头输入仪表盘地址，后接主机和可选端口，不要带路径。未加密的 http 只能用于私有地址。localhost 会被拒绝，因为在新服务器上它指的是该服务器本身。",

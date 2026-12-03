@@ -1072,8 +1072,8 @@
     "source": "b2aa8c1ba90c"
   },
   "api.enroll_invalid_name": {
-    "text": "Verwende für den Namen 1 bis 64 Buchstaben, Ziffern, Punkte, Bindestriche oder Unterstriche.",
-    "source": "f837dbdfe94a"
+    "text": "Verwende für den Namen 1 bis 64 lateinische Buchstaben (A–Z), Ziffern, Punkte, Bindestriche oder Unterstriche.",
+    "source": "eb2d32debaf3"
   },
   "api.enroll_invalid_ui_url": {
     "text": "Gib die Dashboard-Adresse mit http:// oder https://, dem Host und einem optionalen Port ein, ohne Pfad. Unverschlüsseltes http funktioniert nur mit einer privaten Adresse. Localhost wird abgelehnt, weil es auf dem neuen Server diesen Server selbst meint.",
