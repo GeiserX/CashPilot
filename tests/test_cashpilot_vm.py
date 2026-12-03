@@ -1585,6 +1585,42 @@ echo "$INSTALL_ID|$NET_BASE|$L_PKGS|$L_USER_CREATED|$L_IP_FORWARD_WAS|$INSTALL_P
     }
 
 
+def test_install_json_writes_numbers_given_with_leading_zeros_as_json_numbers(tmp_path):
+    # --cpus 02 passes validation; a 02 in install.json is not JSON, and
+    # Desktop could not read the install or its recovery state.
+    body = """
+mkdir -p "$DESKTOP_DIR"
+INSTALL_ID=0123456789abcdef0123456789abcdef OWNER_UID=1000 INSTALL_PHASE=installing INSTALL_STEP=packages
+INSTALL_PID=4242 BOOT_ID=b-1 SCRIPT_SHA=abc VM_RAM_MB=02048 VM_CPUS=02 VM_DISK_GB=020 NET_BASE=10.214.0
+L_PKG_MANAGER=apt L_PKGS="" L_KMOD="" L_IP_FORWARD_WAS=00 L_FORWARD_POLICY_SET=true
+L_FIREWALLD_BEFORE=false L_USER_CREATED=true
+write_install_json
+cp "$DESKTOP_DIR/install.json" "$1"
+"""
+    _ok(_desktop(body, str(tmp_path / "install.json")))
+    data = json.loads((tmp_path / "install.json").read_text())
+    assert (data["ram_mb"], data["cpus"], data["disk_gb"]) == (2048, 2, 20)
+    assert data["ledger"]["ip_forward_was"] == 0
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+def test_install_takes_sizes_with_leading_zeros_as_decimal(tmp_path):
+    # 02048 must be 2048 MB everywhere, never octal in the size arithmetic.
+    owner = str(os.getuid() or 65534)
+    body = (
+        _INSTALL_STUBS
+        + r"""
+check_resources() { echo "sizes $VM_RAM_MB $VM_CPUS $VM_DISK_GB $((VM_RAM_MB + 512))" >>"$LOG"; }
+cmd_install --desktop --owner "$OWNER" --ref 0123456789abcdef0123456789abcdef01234567 --yes \
+  --ram 02048 --cpus 08 --disk 020 >/dev/null
+grep '^sizes ' "$LOG"; grep '^VM_' "$CONF"
+"""
+    )
+    out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), detached=True)).splitlines()
+    assert out[0] == "sizes 2048 8 20 2560"
+    assert {"VM_RAM_MB=2048", "VM_CPUS=8", "VM_DISK_GB=20"} <= {line.replace("'", "") for line in out[1:]}
+
+
 @needs_flock
 def test_the_status_file_is_readable_by_all_under_umask_077():
     # umask 077 makes $RUN_DIR untraversable for Desktop. A status folder left
