@@ -1777,6 +1777,69 @@ def test_a_full_stop_fits_well_inside_dockers_stop_grace():
     assert total <= 8, f"stop() can take {total} s"
 
 
+class _StubbornServer:
+    """Stands in for uvicorn's server: it never ends on should_exit, only on a cancel."""
+
+    should_exit = False
+
+
+def _stubborn_listener(release: asyncio.Event, after_cancel: float) -> fleet_tls.FleetListener:
+    """A listener whose serving task takes ``after_cancel`` seconds to end once cancelled.
+
+    It then starts a drain that runs until ``release``, the way ``_serve``
+    starts its drain on the way out.
+    """
+    fl = fleet_tls.FleetListener(None)
+    fl.server = _StubbornServer()
+
+    async def serve() -> None:
+        try:
+            await release.wait()
+        except asyncio.CancelledError:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(release.wait(), after_cancel)
+            fl.drain = asyncio.ensure_future(release.wait())
+            await asyncio.shield(fl.drain)
+            raise
+
+    fl.task = asyncio.ensure_future(serve())
+    return fl
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "after_cancel",
+    [
+        pytest.param(30, id="serving-task-outlives-the-budget"),
+        pytest.param(0.1, id="drain-starts-late"),
+    ],
+)
+async def test_a_full_stop_keeps_to_its_budget_when_the_server_ignores_the_cancel(monkeypatch, after_cancel):
+    """Measured, at a tenth of the real timeouts: stop() returns within STOP + DRAIN + CANCEL.
+
+    A serving task that delays its cancellation, or a drain that starts late,
+    used to hold stop() past that bound, and with it the lifespan past
+    Docker's stop grace.
+    """
+    monkeypatch.setattr(fleet_tls, "STOP_TIMEOUT", 0.2)
+    monkeypatch.setattr(fleet_tls, "DRAIN_TIMEOUT", 0.1)
+    monkeypatch.setattr(fleet_tls, "CANCEL_TIMEOUT", 0.1)
+    budget = 0.4
+    release = asyncio.Event()
+    fl = _stubborn_listener(release, after_cancel)
+    loop = asyncio.get_running_loop()
+    try:
+        started = loop.time()
+        await asyncio.wait_for(fl.stop(), 10)
+        took = loop.time() - started
+        assert fl.task.cancelling() or fl.task.done(), "stop() never cancelled the serving task"
+        assert not (fl.task.done() and (fl.drain is None or fl.drain.done())), "the stand-in ended; nothing measured"
+        assert took < budget + 0.5, f"stop() took {took:.2f} s, past its {budget} s budget"
+    finally:
+        release.set()
+        await asyncio.gather(fl.task, *([fl.drain] if fl.drain else []), return_exceptions=True)
+
+
 #: How a client sees a connection the server closed: EOF (recv() returns b""),
 #: a reset, or a TLS stream cut without close_notify. A timeout is none of these.
 _CLOSED_BY_THE_SERVER = (

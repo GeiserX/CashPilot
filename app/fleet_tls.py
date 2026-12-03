@@ -1153,6 +1153,8 @@ class FleetListener:
         """
         if self.server is None or self.task is None:
             return
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + STOP_TIMEOUT + DRAIN_TIMEOUT + CANCEL_TIMEOUT
         if not self.task.done():
             self.stopping = True
             self._close_app()
@@ -1161,8 +1163,16 @@ class FleetListener:
                 await asyncio.wait_for(asyncio.shield(self.task), timeout=STOP_TIMEOUT)
             except TimeoutError:
                 self.task.cancel()
-                await asyncio.wait([self.task])
+                # The serving task may take its time to end after the cancel;
+                # stop() still keeps to its budget.
+                await asyncio.wait([self.task], timeout=max(0.0, deadline - loop.time()))
         if self.drain is not None:
-            # Bounded by DRAIN_TIMEOUT and CANCEL_TIMEOUT.
+            # Bounded by DRAIN_TIMEOUT and CANCEL_TIMEOUT once it runs, and by
+            # what is left of the budget if it started late.
             with contextlib.suppress(Exception):
-                await asyncio.shield(self.drain)
+                await asyncio.wait_for(asyncio.shield(self.drain), timeout=max(0.0, deadline - loop.time()))
+        if not self.task.done() or (self.drain is not None and not self.drain.done()):
+            logger.warning(
+                "The fleet port did not finish stopping within %g s; the shutdown goes on without it.",
+                STOP_TIMEOUT + DRAIN_TIMEOUT + CANCEL_TIMEOUT,
+            )
