@@ -9911,6 +9911,45 @@ class TestInterruptedCopyMoveRecovery:
         assert other.name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
         assert other.status != "running"
 
+    def test_readiness_timeout_holds_the_copy_when_the_gate_is_gone_before_the_stop(self, docker, interrupted_move):
+        """The gate goes between the readiness read and the stop. Its /run/tripped was never read: held."""
+        name, original, clone, _, destination = interrupted_move
+        gate = _gate(docker, destination)
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+        reads, stops, _ = self._ready_goes_missing(destination, trips=False, exit_code=0)
+        with reads, stops:
+            ready_read = destination.exec_run
+
+            def and_the_gate_goes(cmd, demux=False):
+                out = ready_read(cmd, demux=demux)
+                if cmd == ["cat", "/run/ready"] and gate.id in docker.by_id:
+                    gate.remove(force=True)
+                return out
+
+            with patch.object(destination, "exec_run", and_the_gate_goes):
+                proxy_tunnel.recover_moves(0)
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+
+    def test_readiness_timeout_holds_the_copy_when_the_gate_pauses_after_its_read(self, docker, interrupted_move):
+        """The gate reads clean, then is paused: the stop skips it and it shows no exit. Not known: held."""
+        name, original, clone, _, destination = interrupted_move
+        gate = _gate(docker, destination)
+        reads = gate.exec_run
+
+        def pause_after_the_read(cmd, demux=False):
+            out = reads(cmd, demux=demux)
+            if cmd[:2] == ["test", "-e"]:
+                gate.status = "paused"
+            return out
+
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+        ready, stops, _ = self._ready_goes_missing(destination, trips=False, exit_code=0)
+        with ready, stops, patch.object(gate, "exec_run", pause_after_the_read):
+            proxy_tunnel.recover_moves(0)
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+
     def test_readiness_timeout_with_no_trip_holds_no_copy_when_the_stop_kills_the_gate(self, docker, interrupted_move):
         """Both sidecars read clean before recovery's own stop, which has to kill the gate (137). That kill is
         no trip: the rollback keeps that read rather than reading a gate it just killed."""
@@ -13675,3 +13714,80 @@ class TestGateFollowups:
         gate.status, gate.attrs["State"]["ExitCode"] = "dead", proxy_tunnel.TRIP_EXIT
         assert proxy_tunnel._trip_seen(docker, tunnel) is True
         assert proxy_tunnel.tripped(docker, tunnel)
+
+    def test_a_running_gate_beside_a_stopped_inner_is_read_before_its_stop(self, docker):
+        """The old inner stopped before the move (_finish_staged); its gate still runs and reads clean. A stop that
+        has to kill that gate is then no trip: the copy runs."""
+        _deploy_isolated()
+        current = docker.named(OWN_TUNNEL)
+        old_gate = _gate(docker, current)
+        staged = TestIsolatedTunnel._stopped_staged_isolated(docker, current)
+        assert old_gate.status == "running"
+        stop = old_gate.stop
+
+        def killed(timeout=None):
+            stop(timeout=timeout)
+            old_gate.attrs["State"]["ExitCode"] = 137
+
+        with patch.object(old_gate, "stop", killed):
+            assert proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL) is staged
+        earner = docker.named("cashpilot-bitping-p3")
+        assert old_gate.attrs["State"]["ExitCode"] == 137
+        assert not proxy_tunnel.held() and earner.status == "running"
+
+    def test_an_old_gate_seen_paused_and_then_gone_holds_the_moved_copy(self, docker):
+        """The old gate is paused when read, and gone by the last read: it never showed how it stopped."""
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None  # made by v3.2.1: replaced
+        old_gate = _gate(docker, old)
+        real, stop_gate = proxy_tunnel._clone_into, proxy_tunnel._stop_gate
+
+        def clone_into(client, member, tunnel, **kwargs):
+            out = real(client, member, tunnel, **kwargs)
+            old_gate.status = "paused"
+            return out
+
+        def gone(client, tunnel, **kwargs):
+            if tunnel.id == old.id and old_gate.id in docker.by_id:
+                old_gate.remove(force=True)
+                return None
+            return stop_gate(client, tunnel, **kwargs)
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into), patch.object(proxy_tunnel, "_stop_gate", gone):
+            _heartbeat()
+        earner = docker.named("cashpilot-bitping-p3")
+        assert proxy_tunnel._tunnel_id_of(earner) != old.id, "moved"
+        assert earner.name in proxy_tunnel.tripped_copies() and earner.status != "running"
+
+    def test_a_retried_read_reads_every_file_again(self, docker):
+        """The inner reads clean, then writes /run/tripped while the gate's read fails. The retry reads both."""
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        gate = _gate(docker, tunnel)
+        reads, failed = gate.exec_run, iter([True])
+
+        def inner_trips_meanwhile(cmd, demux=False):
+            if cmd[:2] == ["test", "-e"] and next(failed, False):
+                tunnel.files["/run/tripped"] = ""
+                raise APIError("500 Server Error: exec timed out")
+            return reads(cmd, demux=demux)
+
+        with patch.object(gate, "exec_run", inner_trips_meanwhile):
+            assert proxy_tunnel._trip_seen(docker, tunnel) is True
+
+    def test_an_inner_killed_as_its_read_fails_is_not_known(self, docker):
+        """The inner's read fails and Docker then shows it killed: the file may have gone with it."""
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        reads = tunnel.exec_run
+
+        def killed_while_read(cmd, demux=False):
+            if cmd[:2] == ["test", "-e"]:
+                tunnel.stop()
+                tunnel.attrs["State"]["ExitCode"] = 137
+                raise APIError("409 Client Error: container is not running")
+            return reads(cmd, demux=demux)
+
+        with patch.object(tunnel, "exec_run", killed_while_read):
+            assert proxy_tunnel._trip_seen(docker, tunnel) is None

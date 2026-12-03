@@ -1411,15 +1411,15 @@ def _source_tripped(client: Any, source: Any) -> bool:
         # Read each sidecar before any stop of ours: one that has to kill it
         # leaves no exit 86, so only its own read that found no /run/tripped
         # first makes that kill no trip. The copies left before this read.
+        # A gate can still run beside an inner already stopped (_finish_staged).
         found, unread, clean = False, False, set()
-        if getattr(source, "status", "") == "running":
-            for sidecar in (source, gate):
-                if sidecar is None or getattr(sidecar, "status", "") != "running":
-                    continue
-                seen = _trip_file(sidecar)
-                found, unread = found or seen is True, unread or seen is None
-                if seen is False:
-                    clean.add(sidecar.id)
+        for sidecar in (source, gate):
+            if sidecar is None or getattr(sidecar, "status", "") != "running":
+                continue
+            seen = _trip_file(sidecar)
+            found, unread = found or seen is True, unread or seen is None
+            if seen is False:
+                clean.add(sidecar.id)
         stopped = held()
         if not any(str(m.name) not in stopped and not _committed_leftover(client, m) for m in _members(client, source)):
             # One that will not stop could still trip before its removal, which
@@ -1454,7 +1454,10 @@ def _source_tripped(client: Any, source: Any) -> bool:
         # first), and gone by the last read never showed how it stopped.
         if isolated and (
             (gate is None and ran)
-            or (getattr(gate, "status", "") in _LIVE and getattr(last, "id", None) != getattr(gate, "id", None))
+            or (
+                getattr(gate, "status", "") not in ("", "exited", "created", "dead")
+                and getattr(last, "id", None) != getattr(gate, "id", None)
+            )
         ):
             logger.warning("The gate of %s went before it was seen stopped; holding its copies", source.name)
             return True
@@ -5337,8 +5340,12 @@ def _trip_seen(client: Any, tunnel: Any | None) -> bool | None:
     if _exited_tripped(tunnel) or _exited_tripped(gate):
         return True
     # A read that failed as its container stopped: the exit it stopped with
-    # tells (0 and 1 come with no /run/tripped).
-    files = [_trip_file(c) if f is None else f for f, c in zip(files, (tunnel, gate), strict=True)]
+    # tells (0 and 1 come with no /run/tripped), but not a kill, which can
+    # come after that file was written. Every file is read again: one read
+    # clean before may hold a trip by now.
+    if any(f is None and _exited_killed(c) for f, c in zip(files, (tunnel, gate), strict=True)):
+        return None
+    files = [_trip_file(tunnel), _trip_file(gate)]
     if True in files:
         return True
     if None not in files and not unknown():
@@ -5364,7 +5371,12 @@ def _stop_and_read_trip(client: Any, tunnel: Any, seen: list[bool | None]) -> bo
             gate.reload()
         if tripped_before or tripped(client, tunnel):
             return True
-        stopped = getattr(tunnel, "status", "") not in _LIVE and getattr(gate, "status", "") not in _LIVE
+        # Stopped as far as Docker says: an exit to show. A paused one is not,
+        # and an isolated one's gate that is gone never showed how it stopped.
+        settled = ("exited", "created", "dead")
+        stopped = getattr(tunnel, "status", "") in settled and (
+            getattr(gate, "status", "") in settled if gate is not None else not is_isolated(tunnel)
+        )
         return False if stopped and None not in seen else None
     except (DockerException, requests.exceptions.RequestException) as exc:
         logger.warning("Could not stop or read %s: %s", tunnel.name, redact(str(exc)))
