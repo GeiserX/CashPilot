@@ -1,10 +1,10 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # Sklepy z aplikacjami { #app-stores }
 
 CashPilot możesz zainstalować ze sklepu z aplikacjami kilku systemów dla serwerów domowych.
-Każdy wpis instaluje panel (`drumsergio/cashpilot`) i workera
+Pakiety z lokalnym workerem instalują panel (`drumsergio/cashpilot`) i workera
 (`drumsergio/cashpilot-worker`), który uruchamia i zatrzymuje kontenery
 usług. Szablony Unraid oraz pakiety CasaOS i Runtipi instalują też
 socket proxy Dockera z `docker-compose.yml`, więc ich worker
@@ -156,6 +156,8 @@ i foldery danych swoich starszych wersji, więc aktualizacja zastępuje je na mi
 ### Umbrel { #umbrel }
 
 Pakiet CashPilot dla Umbrel instaluje panel przez bramę aplikacji Umbrel. Przy pierwszym uruchomieniu użyj hasła pokazanego przez Umbrel jako tokena konfiguracji CashPilot. Wybierz własne hasło właściciela CashPilot. Aby uruchomić usługi, połącz na stronie Flota workera z osobnego komputera z Linuksem lub maszyny wirtualnej.
+
+## Inne systemy { #other-systems }
 
 W każdym innym systemie użyj `docker-compose.yml` z repozytorium, jak w
 [Pierwszych krokach](getting-started.md).

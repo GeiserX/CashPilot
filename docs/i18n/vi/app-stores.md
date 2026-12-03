@@ -1,10 +1,10 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # Kho ứng dụng { #app-stores }
 
 Bạn có thể cài CashPilot từ kho ứng dụng của một số hệ điều hành cho máy chủ gia đình.
-Mỗi gói cài bảng điều khiển (`drumsergio/cashpilot`) và worker
+Các gói có worker cục bộ cài bảng điều khiển (`drumsergio/cashpilot`) và worker
 (`drumsergio/cashpilot-worker`), thành phần khởi động và dừng các container
 của dịch vụ. Các template Unraid và các gói CasaOS và Runtipi cũng cài thêm
 Docker socket proxy từ `docker-compose.yml`, nên worker của chúng
@@ -157,6 +157,8 @@ và thư mục dữ liệu của các phiên bản cũ, nên một bản cập n
 ### Umbrel { #umbrel }
 
 Gói CashPilot cho Umbrel cài đặt bảng điều khiển qua cổng ứng dụng Umbrel. Khi mở lần đầu, dùng mật khẩu Umbrel hiển thị làm mã thiết lập CashPilot. Chọn mật khẩu chủ sở hữu CashPilot của riêng bạn. Để chạy dịch vụ, kết nối một worker trên máy Linux hoặc máy ảo riêng từ trang Đội máy.
+
+## Hệ thống khác { #other-systems }
 
 Với bất kỳ hệ thống nào khác, hãy dùng `docker-compose.yml` từ kho mã, như trong
 [Bắt đầu](getting-started.md).

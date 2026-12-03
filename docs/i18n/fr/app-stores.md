@@ -1,10 +1,10 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # Boutiques d'applications { #app-stores }
 
 Vous pouvez installer CashPilot depuis la boutique d'applications de plusieurs systèmes de serveur domestique.
-Chaque fiche installe le tableau de bord (`drumsergio/cashpilot`) et le worker
+Les paquets dotés d’un worker local installent le tableau de bord (`drumsergio/cashpilot`) et le worker
 (`drumsergio/cashpilot-worker`), qui démarre et arrête les conteneurs
 des services. Les modèles Unraid et les paquets CasaOS et Runtipi installent aussi
 le proxy de socket Docker de `docker-compose.yml`, de sorte que leur worker
@@ -157,6 +157,8 @@ et les dossiers de données de ses anciennes versions, de sorte qu'une mise à j
 ### Umbrel { #umbrel }
 
 Le paquet CashPilot pour Umbrel installe le tableau de bord via la passerelle d’applications d’Umbrel. Au premier lancement, utilisez le mot de passe affiché par Umbrel comme jeton de configuration de CashPilot. Choisissez votre propre mot de passe propriétaire. Pour exécuter des services, connectez depuis la page Parc un worker hébergé sur une autre machine Linux ou une machine virtuelle.
+
+## Autres systèmes { #other-systems }
 
 Pour tout autre système, utilisez le `docker-compose.yml` du dépôt, comme dans
 [Premiers pas](getting-started.md).

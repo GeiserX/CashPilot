@@ -1,10 +1,10 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # Toko aplikasi { #app-stores }
 
 Anda dapat memasang CashPilot dari toko aplikasi beberapa sistem server rumahan.
-Setiap listing memasang dasbor (`drumsergio/cashpilot`) dan worker
+Paket dengan worker lokal memasang dasbor (`drumsergio/cashpilot`) dan worker
 (`drumsergio/cashpilot-worker`), yang menjalankan dan menghentikan kontainer
 layanan. Template Unraid serta paket CasaOS dan Runtipi juga
 memasang socket proxy Docker dari `docker-compose.yml`, sehingga worker-nya
@@ -157,6 +157,8 @@ dan folder data dari versi-versi lamanya, sehingga pembaruan menggantikannya di 
 ### Umbrel { #umbrel }
 
 Paket CashPilot untuk Umbrel memasang dasbor melalui gateway aplikasi Umbrel. Saat pertama membukanya, gunakan kata sandi yang ditampilkan Umbrel sebagai token penyiapan CashPilot. Pilih kata sandi pemilik CashPilot Anda sendiri. Untuk menjalankan layanan, hubungkan worker pada mesin Linux terpisah atau mesin virtual dari halaman Armada.
+
+## Sistem lain { #other-systems }
 
 Untuk sistem lain apa pun, gunakan `docker-compose.yml` dari repositori, seperti di
 [Memulai](getting-started.md).
