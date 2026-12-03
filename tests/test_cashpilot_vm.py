@@ -33,11 +33,24 @@ def _pin(name: str) -> str:
     return match.group(1)
 
 
+# Every path the script writes as root goes under a folder of the test's own:
+# CI runs these tests without root, and as root they must not touch the host.
+_ROOT_PATHS = r"""
+_RP=$(mktemp -d)
+RUN_DIR=$_RP/run; DESKTOP_DIR=$_RP/desktop; STATUS_DIR=$_RP/status; WRAPPER=$_RP/wrapper; BIN=$_RP/bin
+CONF_DIR=$_RP/conf; CONF=$_RP/conf/config; NETNS_ETC=$_RP/netns
+"""
+
+
 def _run(body: str, *args: str) -> str:
     """Source the script with stubbed host facts, then run ``body`` with ``args`` as $1, $2..."""
-    prelude = """
+    prelude = (
+        """
 set -euo pipefail
 source "$1"; shift
+"""
+        + _ROOT_PATHS
+        + """
 # The real egress_ip, for the tests of its own rules.
 eval "orig_$(declare -f egress_ip)"
 NET_BASE=10.213.0; derive_net
@@ -50,6 +63,7 @@ egress_ip() { echo 198.51.100.7; }
 # missing pgrep, never decide a test.
 pgrep() { return 1; }
 """
+    )
     # mktemp in the script and the prelude writes under a folder that goes with the test.
     with tempfile.TemporaryDirectory() as tmp:
         out = subprocess.run(
@@ -1187,6 +1201,9 @@ _RENDER_BODY = (
     r"""
 set -euo pipefail
 source "$1"; shift
+"""
+    + _ROOT_PATHS
+    + r"""
 NET_BASE=10.213.0; derive_net
 STATE=$(mktemp -d)/cashpilot-vm; mkdir -p "$STATE"
 egress_ip() { echo 198.51.100.7; }
@@ -1208,9 +1225,13 @@ done
 )
 
 # write_seed with fixed keys and clock, for a UI given by address and by name.
-_SEED_BODY = r"""
+_SEED_BODY = (
+    r"""
 set -euo pipefail
 source "$1"; shift
+"""
+    + _ROOT_PATHS
+    + r"""
 NET_BASE=10.213.0; derive_net
 STATE=$(mktemp -d)/cashpilot-vm; mkdir -p "$STATE/ssh"
 printf 'ssh-ed25519 AAAAhostkey cashpilot-vm-host\n' >"$STATE/ssh/id_ed25519.pub"
@@ -1224,6 +1245,7 @@ WORKER_URL=http://192.168.1.10:18081; REF=v1.2.3
 UI_HOST=192.168.1.50; write_seed 0123456789abcdef0123
 UI_HOST=ui.lan; write_seed 0123456789abcdef0123
 """
+)
 
 
 def _bash(body: str, script: Path, *args: str, env: dict | None = None) -> str:
@@ -1268,6 +1290,9 @@ _DESKTOP_RENDER = (
     r"""
 set -euo pipefail
 source "$1"; shift
+"""
+    + _ROOT_PATHS
+    + r"""
 DESKTOP=$1; shift
 NET_BASE=10.213.0; derive_net
 STATE=$(mktemp -d)/cashpilot-vm; mkdir -p "$STATE"
@@ -4493,6 +4518,7 @@ guard_pass; echo "match gen=$(gen_read)"
 # (the flock wrapper), so the order of events is forced in both directions.
 _TWO_PROCESS_STUBS = r"""
 RUN_DIR=$T/run; STATE=$T/state/cashpilot-vm; STATUS_DIR=$T/status; DESKTOP_DIR=$T/desktop; CONF=$T/conf
+WRAPPER=$T/wrapper; BIN=$T/bin; CONF_DIR=$T/confdir; NETNS_ETC=$T/netns
 NET_BASE=10.213.0; derive_net
 log() { :; }; warn() { :; }; need_root() { :; }; load_conf() { :; }; pgrep() { return 1; }
 nsx() {
