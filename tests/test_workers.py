@@ -98,6 +98,14 @@ def _run(coro):
 
 
 class TestHeartbeatClientId:
+    @pytest.fixture(autouse=True)
+    def _no_earnings(self):
+        # The heartbeat reply carries earnings read from the session database.
+        # These tests are about identity, and that database holds whatever an
+        # earlier test left in it, so the reply must not depend on it.
+        with patch("app.main._earnings_for_worker", new_callable=AsyncMock, return_value=None):
+            yield
+
     def test_client_id_passed_to_upsert(self):
         """When client_id is provided, it's used as the worker identity."""
         mock_upsert = AsyncMock(return_value=42)
