@@ -16,7 +16,8 @@ Port 8080 keeps serving everything as before, the box routes included.
 Failure here never takes the dashboard down. A key file that does not parse,
 cannot be read or is readable by others and cannot be made 0600, a data folder
 that cannot be written, a port that cannot be bound or is the dashboard's own,
-a setup that hangs, or a fleet server that stops closes the fleet port only:
+a setup that hangs, a lock another process holds too long, or a fleet server
+that stops closes the fleet port only:
 the log names the cause and the fix, and the Fleet page shows it (``status()``).
 """
 
@@ -32,6 +33,7 @@ import secrets
 import socket
 import ssl
 import sys
+import time
 from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -75,6 +77,13 @@ SHORT_ID_LEN = 10
 SETUP_TIMEOUT = 10.0
 STARTUP_TIMEOUT = 5.0
 
+#: How long a start waits for the folder lock while another process holds it.
+#: Shorter than SETUP_TIMEOUT, so a stuck holder ends as its own clear failure,
+#: and the setup thread always ends: Python joins executor threads at exit, so
+#: a thread blocked in flock forever would keep the process from exiting.
+LOCK_TIMEOUT = 5.0
+LOCK_POLL = 0.05
+
 #: Directory fsync errors that only mean "this filesystem does not do that".
 _FSYNC_UNSUPPORTED = frozenset({errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP})
 
@@ -104,6 +113,22 @@ class IdentityKeyExposed(Exception):
         super().__init__(f"{path}: {detail}")
         self.path = path
         self.detail = detail
+
+
+class FolderLockBusy(Exception):
+    """Another process held the folder lock for longer than LOCK_TIMEOUT.
+
+    Not an OSError on purpose: a held lock is not an unusable lock file, so it
+    must never take the "continue without the lock" path. The fleet port stays
+    closed instead.
+    """
+
+    def __init__(self, path: Path, waited: float) -> None:
+        super().__init__(
+            f"another process has held its lock file {path} for over {waited:g} s. "
+            "Stop any other CashPilot that uses this data folder, then restart CashPilot"
+        )
+        self.path = path
 
 
 class PinError(Exception):
@@ -150,6 +175,9 @@ def _folder_lock(folder: Path) -> Iterator[OSError | None]:
     locked (a read-only /data, a stale lock file of another user), it yields
     that error instead and holds nothing: the caller may then only read files
     and publish an identity through a hard link, which never replaces a file.
+    When another process holds the lock for longer than ``LOCK_TIMEOUT``, it
+    raises ``FolderLockBusy``: waiting without a bound would keep the setup
+    thread, and so the process, alive for as long as the holder is stuck.
     flock belongs to the open file, so two opens contend even in one process.
     """
     fd: int | None = None
@@ -158,7 +186,17 @@ def _folder_lock(folder: Path) -> Iterator[OSError | None]:
         if fcntl is None:
             raise OSError(errno.ENOTSUP, "file locks are not supported here")
         fd = os.open(folder / LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
-        fcntl.flock(fd, fcntl.LOCK_EX)
+        deadline = time.monotonic() + LOCK_TIMEOUT
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:  # held by another open file
+                if time.monotonic() >= deadline:
+                    os.close(fd)
+                    fd = None
+                    raise FolderLockBusy(folder / LOCK_FILE, LOCK_TIMEOUT) from None
+                time.sleep(LOCK_POLL)
     except OSError as exc:
         if fd is not None:
             os.close(fd)
@@ -823,6 +861,10 @@ class FleetListener:
             error = f"its key files, certificate and socket were not ready within {SETUP_TIMEOUT:g} s"
             _set_status(state="listener_failed", port=self.port, error=error)
             logger.error("The fleet port did not open: %s. The dashboard keeps working on its own port.", error)
+            return
+        except FolderLockBusy as exc:
+            _set_status(state="listener_failed", port=self.port, error=str(exc))
+            logger.error("The fleet port stays closed: %s. The dashboard keeps working on its own port.", exc)
             return
         except IdentityKeyError as exc:
             _set_status(state="broken_key", port=self.port, path=str(exc.path), error=exc.detail)

@@ -975,6 +975,48 @@ def test_the_no_link_fallback_never_replaces_a_key(tmp_path, monkeypatch):
     assert not list(tmp_path.glob("*.tmp"))
 
 
+_LOCK_HOLDER = r"""
+import fcntl, os, sys
+fd = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)
+fcntl.flock(fd, fcntl.LOCK_EX)
+print("held", flush=True)
+sys.stdin.read()  # hold the lock until the test closes stdin or kills this process
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="flock is POSIX")
+@pytest.mark.asyncio
+async def test_a_lock_another_process_holds_closes_the_port_in_bounded_time(tmp_path, monkeypatch, caplog):
+    """A stuck holder must not keep the setup thread waiting forever, nor be taken as "no lock"."""
+    lock = tmp_path / ".fleet_tls.lock"
+    holder = subprocess.Popen(
+        [sys.executable, "-c", _LOCK_HOLDER, str(lock)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+    )
+    try:
+        assert holder.stdout.readline().strip() == "held"
+        monkeypatch.setattr(fleet_tls, "LOCK_TIMEOUT", 0.3, raising=False)
+        monkeypatch.setattr(fleet_tls, "SETUP_TIMEOUT", 3.0)
+        fl = fleet_tls.FleetListener(object(), host="127.0.0.1", port=0, folder=tmp_path)
+        started = time.monotonic()
+        await fl.start()  # never raises
+        elapsed = time.monotonic() - started
+        s = fleet_tls.status()
+        assert s["state"] == "listener_failed", s
+        # The setup thread itself ended with the lock error, well before SETUP_TIMEOUT.
+        assert f"another process has held its lock file {lock}" in s["error"], s
+        assert "Stop any other CashPilot that uses this data folder, then restart CashPilot" in s["error"]
+        assert elapsed < 2.0, elapsed
+        assert fl.server is None
+        # Not the "lock file unusable" path, which would still read or link a key.
+        assert not (tmp_path / ".identity_key").exists()
+        assert "only read or linked" not in caplog.text
+        text = _render_identity_block(s)
+        assert f"is closed: another process has held its lock file {lock}" in text
+    finally:
+        holder.kill()
+        holder.wait()
+
+
 def test_the_lock_file_is_private(tmp_path):
     fleet_tls.load_identity(tmp_path)
     assert stat.S_IMODE((tmp_path / ".fleet_tls.lock").stat().st_mode) == 0o600
