@@ -2501,7 +2501,7 @@ def test_a_process_that_only_names_the_guest_is_not_taken_for_its_qemu():
     # guard stop the guest nor make a stopped guest look alive.
     out = _run(
         """
-RUN_DIR=$(mktemp -d); echo 4026532111 >"$RUN_DIR/ns.inode"
+RUN_DIR=$(mktemp -d); echo 4026532111 >"$RUN_DIR/ns.inode"; ns_inode() { echo 4026532111; }
 pgrep() { [ -n "${GUEST_UP:-}" ] && echo 4242; echo 5151; }
 readlink() {
   case "$1" in
@@ -2526,6 +2526,7 @@ def test_a_guest_in_another_namespace_is_not_cut_by_its_tap(qemu_ns, stopped):
     out = _run(
         """
 QEMU_NS=$1; T=$(mktemp -d); RUN_DIR=$T; log() { :; }; echo 4026532111 >"$RUN_DIR/ns.inode"
+ns_inode() { echo 4026532111; }
 nsx() { [ "$*" = "ip -o link show cpvm-tap" ] && echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500 state DOWN"; return 0; }
 pgrep() { [ -e "$T/stopped" ] && return 1; echo 4242; }
 readlink() { case "$1" in /proc/4242/ns/net) echo "net:[$QEMU_NS]" ;; /proc/4242/exe) echo /usr/bin/qemu-system-x86_64 ;; *) return 1 ;; esac; }
@@ -2535,6 +2536,27 @@ rc=0; link_cut || rc=$?; echo "rc=$rc"; [ -e "$T/stopped" ] && echo STOPPED || e
         qemu_ns,
     )
     assert out.split() == ["rc=0", "STOPPED" if stopped else "RUNNING"]
+
+
+@pytest.mark.parametrize("handle", ["4026532222", ""])
+def test_a_tap_read_in_a_namespace_net_up_did_not_record_is_no_cut(handle):
+    # net_up made the namespace again and failed before it wrote ns.inode:
+    # QEMU and ns.inode still name the old namespace, the tap read is of the
+    # new one. Or the handle cannot be read. Either way the down tap proves
+    # nothing about the guest, so it is stopped.
+    out = _run(
+        """
+HANDLE=$1; T=$(mktemp -d); RUN_DIR=$T; log() { :; }; echo 4026532111 >"$RUN_DIR/ns.inode"
+ns_inode() { [ -n "$HANDLE" ] && echo "$HANDLE"; }
+nsx() { [ "$*" = "ip -o link show cpvm-tap" ] && echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500 state DOWN"; return 0; }
+pgrep() { [ -e "$T/stopped" ] && return 1; echo 4242; }
+readlink() { case "$1" in /proc/4242/ns/net) echo "net:[4026532111]" ;; /proc/4242/exe) echo /usr/bin/qemu-system-x86_64 ;; *) return 1 ;; esac; }
+systemctl() { case "$1" in stop) touch "$T/stopped" ;; show) echo 0 ;; esac; }
+rc=0; link_cut || rc=$?; echo "rc=$rc"; [ -e "$T/stopped" ] && echo STOPPED || echo RUNNING
+""",
+        handle,
+    )
+    assert out.split() == ["rc=0", "STOPPED"]
 
 
 def test_net_up_records_the_namespace_it_set_up_and_fails_without_it():

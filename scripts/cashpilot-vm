@@ -562,13 +562,17 @@ guest_qemu_pids() {
   done
 }
 
-# Every QEMU of the guest runs in the namespace net_up recorded. True with no
-# guest at all, false when either side cannot be read.
+# Every QEMU of the guest runs in the namespace net_up recorded, and that is
+# still the one the handle names: the fence and the tap read go through the
+# handle. net_up can make the namespace again and fail before it records it.
+# True with no guest at all, false when any side cannot be read.
 guest_in_ns() {
-  local pid want have
+  local pid want have now=""
   read -r want 2>/dev/null <"$RUN_DIR/ns.inode" || want=""
   for pid in $(guest_qemu_pids); do
     [ -n "$want" ] || return 1
+    [ -n "$now" ] || now=$(ns_inode) || return 1
+    [ "$now" = "$want" ] || return 1
     have=$(readlink "/proc/$pid/ns/net" 2>/dev/null) || return 1
     [ "$have" = "net:[$want]" ] || return 1
   done
