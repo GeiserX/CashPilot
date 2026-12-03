@@ -1,5 +1,5 @@
 ---
-source_hash: 09160efbdb11
+source_hash: b7ad84271127
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -8,6 +8,8 @@ source_hash: 09160efbdb11
 在 GPU 上运行 lolMiner 来挖掘 Conflux。 请在 Kryptex 仪表板中查看余额。
 
 [lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
+
+下载压缩包，然后在保存压缩包的目录中打开终端。
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&
