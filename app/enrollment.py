@@ -144,9 +144,11 @@ def check_bind_ip(raw: str) -> str:
 
 def check_worker_host(raw: str, bind_ip: str) -> str:
     """The host the dashboard uses to reach the worker: the bind IP, or a name for it."""
-    host = (raw or "").strip().rstrip(".")
-    if not host:
+    raw = (raw or "").strip()
+    if not raw:
         return bind_ip
+    # One trailing dot is the root of a fully qualified name; more is a typo.
+    host = raw.removesuffix(".")
     if (
         not _HOSTNAME.fullmatch(host)
         or _ip(host) is not None
@@ -161,7 +163,7 @@ def check_worker_host(raw: str, bind_ip: str) -> str:
 
 def compose_ref(running: str | None = None) -> str:
     """The git ref whose docker-compose.worker.yml matches this dashboard."""
-    value = running if running is not None else version.current()
+    value = (running if running is not None else version.current()).strip()
     return f"v{value.removeprefix('v')}" if version.release_tuple(value) else "main"
 
 

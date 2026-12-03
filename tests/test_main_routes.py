@@ -1952,7 +1952,7 @@ class TestApiFleet:
         # A brand-new worker authenticates with the shared key and is issued its own.
         with (
             patch("app.main.FLEET_API_KEY", "test-fleet-key"),
-            patch("app.main.database.get_worker_key_state", new_callable=AsyncMock, return_value=(None, False)),
+            patch("app.main.database.get_worker_auth_state", new_callable=AsyncMock, return_value=(None, None, False)),
             patch("app.main.database.set_worker_key", new_callable=AsyncMock) as set_key,
             patch("app.main.database.upsert_worker", new_callable=AsyncMock, return_value=1),
         ):
@@ -1976,9 +1976,9 @@ class TestApiFleet:
         with (
             patch("app.main.FLEET_API_KEY", "test-fleet-key"),
             patch(
-                "app.main.database.get_worker_key_state",
+                "app.main.database.get_worker_auth_state",
                 new_callable=AsyncMock,
-                return_value=("existing-key", False),
+                return_value=(1, "existing-key", False),
             ),
             patch("app.main.database.get_worker_key", new_callable=AsyncMock, return_value="existing-key"),
             # Minted just now, so the reissue window is open. Without this the
@@ -2001,7 +2001,7 @@ class TestApiFleet:
     def test_api_worker_heartbeat_unenrolled_bad_key(self, client):
         with (
             patch("app.main.FLEET_API_KEY", "test-fleet-key"),
-            patch("app.main.database.get_worker_key_state", new_callable=AsyncMock, return_value=(None, False)),
+            patch("app.main.database.get_worker_auth_state", new_callable=AsyncMock, return_value=(None, None, False)),
         ):
             resp = client.post(
                 "/api/workers/heartbeat",
@@ -2025,9 +2025,9 @@ class TestApiFleet:
         with (
             patch("app.main.FLEET_API_KEY", "test-fleet-key"),
             patch(
-                "app.main.database.get_worker_key_state",
+                "app.main.database.get_worker_auth_state",
                 new_callable=AsyncMock,
-                return_value=(own_key, True),
+                return_value=(1, own_key, True),
             ),
             patch("app.main.database.confirm_worker_key", new_callable=AsyncMock),
             patch("app.main.database.upsert_worker", new_callable=AsyncMock, return_value=1),
@@ -2094,7 +2094,7 @@ class TestApiFleet:
         }
         with (
             patch("app.main.FLEET_API_KEY", "test-fleet-key"),
-            patch("app.main.database.get_worker_key_state", new_callable=AsyncMock, return_value=(None, False)),
+            patch("app.main.database.get_worker_auth_state", new_callable=AsyncMock, return_value=(None, None, False)),
             patch("app.main.database.set_worker_key", new_callable=AsyncMock),
             patch("app.main.database.upsert_worker", new_callable=AsyncMock, return_value=1) as upsert,
             patch("app.main.database.get_config", new_callable=AsyncMock, return_value={}),

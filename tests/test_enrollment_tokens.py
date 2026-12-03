@@ -571,10 +571,22 @@ class TestFields:
             enrollment.build_command(token=enrollment.new_token(), ref="main;id", **args)
 
     @pytest.mark.parametrize(
-        ("running", "ref"), [("3.4.1", "v3.4.1"), ("v3.4.1", "v3.4.1"), ("dev", "main"), ("", "main")]
+        ("running", "ref"),
+        [("3.4.1", "v3.4.1"), ("v3.4.1", "v3.4.1"), (" 3.4.1\n", "v3.4.1"), ("dev", "main"), ("", "main")],
     )
     def test_the_compose_file_matches_the_dashboard(self, running, ref):
         assert enrollment.compose_ref(running) == ref
+
+    @pytest.mark.parametrize(
+        ("raw", "want"), [("", "192.168.1.20"), ("  ", "192.168.1.20"), ("server-b.lan.", "server-b.lan")]
+    )
+    def test_good_worker_hosts(self, raw, want):
+        assert enrollment.check_worker_host(raw, "192.168.1.20") == want
+
+    @pytest.mark.parametrize("raw", [".", "...", "server-b.lan..", "server-b..lan", "8.8.8.8", "server-b.example.com"])
+    def test_bad_worker_hosts(self, raw):
+        with pytest.raises(enrollment.InvalidField):
+            enrollment.check_worker_host(raw, "192.168.1.20")
 
     def test_tokens_are_long_and_distinct(self):
         tokens = {enrollment.new_token() for _ in range(50)}
@@ -667,6 +679,18 @@ class TestAfterRemoval:
         resp = _heartbeat(client, token, cid)
         assert resp.status_code == 401
         assert later not in resp.text
+
+    def test_a_removed_worker_that_rejoins_with_the_shared_key_starts_in_announce(self, client):
+        """Managed mode is a permission the owner gave that worker. Removing it takes it back."""
+        from app.main import _worker_upgrade_mode
+
+        token = _make_token(mode="managed")
+        cid = _cid()
+        _heartbeat(client, token, cid)
+        asyncio.run(database.delete_worker(asyncio.run(database.get_worker_id(cid))))
+        rejoined = _heartbeat(client, FLEET, cid).json()["worker_id"]
+        worker = asyncio.run(database.get_worker(rejoined))
+        assert _worker_upgrade_mode(asyncio.run(database.get_config()), worker) == "announce"
 
 
 class TestLostKey:
@@ -870,6 +894,92 @@ class TestRaces:
         assert "worker_key" not in resp.text
         worker = asyncio.run(database.get_worker(asyncio.run(database.get_worker_id(cid))))
         assert worker["url"] == "http://192.168.1.99:8081"
+
+    @staticmethod
+    def _beat(client, bearer, cid, url):
+        return client.post(
+            "/api/workers/heartbeat",
+            json={"name": "server-b", "client_id": cid, "url": url},
+            headers={"Authorization": f"Bearer {bearer}"},
+        )
+
+    @staticmethod
+    async def _enrol_replacement(cid, real_upsert, url="http://192.168.1.22:8081"):
+        """A token enrols ``cid`` and its first heartbeat lands. Returns (key, row id)."""
+        token = enrollment.new_token()
+        await database.create_enrollment_token(enrollment.token_hash(token), "b", "announce", 1, 3600, 20)
+        key, _, row = await database.claim_enrollment_token(
+            enrollment.token_hash(token), cid, "b", "replacement-key", 86400
+        )
+        await real_upsert(client_id=cid, name="b", url=url, only_row=row)
+        return key, row
+
+    def test_a_first_contact_with_the_shared_key_never_takes_over_a_token_enrolment(self, client):
+        """The shared-key heartbeat found no row, then a token enrolled the same
+        client id before its row was written."""
+        cid = _cid()
+        real_upsert = database.upsert_worker
+        replacement = {}
+
+        async def upsert_after_token(**kwargs):
+            replacement["key"], replacement["row"] = await self._enrol_replacement(cid, real_upsert)
+            return await real_upsert(**kwargs)
+
+        with patch("app.main.database.upsert_worker", side_effect=upsert_after_token):
+            resp = self._beat(client, FLEET, cid, "http://192.168.1.99:8081")
+        assert resp.status_code == 401
+        assert "worker_key" not in resp.text
+        assert asyncio.run(database.get_worker(replacement["row"]))["url"] == "http://192.168.1.22:8081"
+        assert asyncio.run(database.get_worker_key_state(cid)) == ("replacement-key", False)
+
+    def test_an_own_key_heartbeat_never_rewrites_or_confirms_a_worker_enrolled_since(self, client):
+        """The owner removes the worker during its own-key heartbeat, and a token
+        enrols the same client id before the row update lands."""
+        cid = _cid()
+        own = _heartbeat(client, FLEET, cid).json()["worker_key"]
+        real_upsert = database.upsert_worker
+        replacement = {}
+
+        async def upsert_after_replacement(**kwargs):
+            await database.delete_worker(await database.get_worker_id(cid))
+            replacement["key"], replacement["row"] = await self._enrol_replacement(cid, real_upsert)
+            return await real_upsert(**kwargs)
+
+        with patch("app.main.database.upsert_worker", side_effect=upsert_after_replacement):
+            resp = self._beat(client, own, cid, "http://192.168.1.11:8081")
+        assert resp.status_code == 401
+        assert asyncio.run(database.get_worker(replacement["row"]))["url"] == "http://192.168.1.22:8081"
+        # Still unconfirmed, so its own retry with the token still gets its key.
+        assert asyncio.run(database.get_worker_key_state(cid)) == ("replacement-key", False)
+
+    def test_a_reissue_never_rewrites_a_worker_enrolled_since(self, client):
+        cid = _cid()
+        _heartbeat(client, FLEET, cid)
+        real_upsert = database.upsert_worker
+        replacement = {}
+
+        async def upsert_after_replacement(**kwargs):
+            await database.delete_worker(await database.get_worker_id(cid))
+            replacement["key"], replacement["row"] = await self._enrol_replacement(cid, real_upsert)
+            return await real_upsert(**kwargs)
+
+        with patch("app.main.database.upsert_worker", side_effect=upsert_after_replacement):
+            resp = self._beat(client, FLEET, cid, "http://192.168.1.11:8081")
+        assert resp.status_code == 401
+        assert asyncio.run(database.get_worker(replacement["row"]))["url"] == "http://192.168.1.22:8081"
+
+    def test_a_first_contact_never_hands_out_a_key_for_a_row_removed_meanwhile(self, client):
+        cid = _cid()
+        real_set = database.set_worker_key
+
+        async def set_after_removal(*args, **kwargs):
+            await database.delete_worker(await database.get_worker_id(cid))
+            return await real_set(*args, **kwargs)
+
+        with patch("app.main.database.set_worker_key", side_effect=set_after_removal):
+            resp = _heartbeat(client, FLEET, cid)
+        assert resp.status_code == 401
+        assert "worker_key" not in resp.text
 
 
 class TestTokenPathNeedsTheFleetKey:

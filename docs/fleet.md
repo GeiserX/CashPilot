@@ -278,6 +278,9 @@ updates** with **Updates from CashPilot**:
   compose file as it is on disk and never edits it. With the shipped files,
   that is the newest patch of the series they pin.
 
+Removing a worker on the fleet page drops its mode. If the same server joins
+again, it starts at **Announce only**.
+
 If your own pipeline (GitOps) updates a server, lock it on the server: set
 `CASHPILOT_UPGRADE_MODE=announce` in the `.env` next to its compose file and
 recreate the worker. That worker then refuses every update the dashboard asks

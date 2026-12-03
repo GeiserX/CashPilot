@@ -14068,7 +14068,10 @@ async def _authenticate_worker_heartbeat(request: Request, cid: str) -> str:
             detail=t("api.fleet_key_not_configured_set"),
         )
     token = _bearer_token(request)
-    key, confirmed = await database.get_worker_key_state(cid) if cid else (None, False)
+    row_id, key, confirmed = await database.get_worker_auth_state(cid) if cid else (None, None, False)
+    # The row this decision was made on. The heartbeat writes to it alone, so a
+    # worker removed and enrolled again meanwhile keeps its own data and key.
+    request.state.auth_row = row_id
     shared_ok = bool(token) and hmac.compare_digest(token.encode(), FLEET_API_KEY.encode())
     if key is None:
         if shared_ok:
@@ -14391,16 +14394,18 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
     if not cid:
         raise HTTPException(status_code=400, detail=t("api.worker_name_client_id_required"))
     token_key = None
-    token_row = None
+    matched_row = None
     if await _uses_enroll_token(_bearer_token(request), cid):
         if not FLEET_API_KEY:
             # Every heartbeat after the claim needs it. Refused before the claim,
             # the token stays usable once the fleet key is back.
             raise HTTPException(status_code=503, detail=t("api.fleet_key_not_configured_set"))
-        token_key, token_row = await _claim_enroll_token(_bearer_token(request), body)
+        token_key, matched_row = await _claim_enroll_token(_bearer_token(request), body)
         state = "token"
     else:
+        request.state.auth_row = None
         state = await _authenticate_worker_heartbeat(request, cid)
+        matched_row = request.state.auth_row
     if "miners" in body.system_info:
         body.system_info["miners"] = miner_read.sanitize_snapshot(body.system_info["miners"])
     # Pre-upsert state: upsert_worker unconditionally writes 'online', so the
@@ -14420,13 +14425,16 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         containers=json.dumps(body.containers),
         apps=json.dumps(body.apps),
         system_info=json.dumps(body.system_info),
-        # The claim made (or matched) this row with its key. Only that row is
-        # updated: a removed one is not brought back without its key, and a
-        # worker enrolled under the same client id since keeps its own address.
-        only_row=token_row,
+        # The row the claim or the key check matched. Only that row is updated:
+        # a removed one is not brought back without its key, and a worker
+        # enrolled under the same client id since keeps its own address. A
+        # first contact creates its row and never takes over one made meanwhile.
+        only_row=matched_row,
+        only_new=state == "enroll" and matched_row is None,
     )
     if worker_id is None:
-        raise HTTPException(status_code=401, detail=t("api.enroll_token_refused"))
+        refused = "api.enroll_token_refused" if state == "token" else "api.invalid_missing_per_worker_key"
+        raise HTTPException(status_code=401, detail=t(refused))
     metrics.record_heartbeat(body.name)
     # Hourly CPU, memory and traffic per container for the dashboard's usage
     # graphs. Never allowed to reject a heartbeat: losing one sample costs a
@@ -14505,7 +14513,9 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         # First contact: mint this worker's own key and hand it back once. Stored
         # unconfirmed until the worker proves receipt by using it (see "ok").
         new_key = secrets.token_urlsafe(32)
-        await database.set_worker_key(cid, new_key)
+        if not await database.set_worker_key(cid, new_key, row_id=worker_id):
+            # Removed between the upsert and here: the key would belong to no row.
+            raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
         resp["worker_key"] = new_key
         logger.info("Worker '%s' enrolled — per-worker key issued (awaiting confirmation)", cid)
     elif state == "reissue":
@@ -14523,7 +14533,7 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
     elif state == "ok":
         # The worker authenticated with its own key: finalize the cutover so the
         # shared key is refused from now on.
-        await database.confirm_worker_key(cid)
+        await database.confirm_worker_key(cid, row_id=worker_id)
 
     # What the platforms on this worker have earned, so a client can show money
     # without needing a second, broader credential. Absent when it cannot be

@@ -3882,17 +3882,29 @@ async def upsert_worker(
     system_info: str = "{}",
     *,
     only_row: int | None = None,
+    only_new: bool = False,
 ) -> int | None:
     """Register or update a worker by client_id. Returns the worker ID.
 
-    With ``only_row`` nothing is created, and only that row is updated: None
-    means it is gone. A token's claim creates the row, so a removal after the
-    claim must not bring it back without its key, and a worker enrolled under
-    the same client id since must not take this heartbeat's address. Row ids
-    are AUTOINCREMENT, so an id is never reused for a later row.
+    With ``only_new`` the row is created and nothing is updated: None means a
+    row for this client id appeared since the caller looked. With ``only_row``
+    nothing is created, and only that row is updated: None means it is gone.
+    A heartbeat passes the row its token or key was checked against, so a
+    removal meanwhile does not bring the row back without its key, and a
+    worker enrolled under the same client id since does not take this
+    heartbeat's address. Row ids are AUTOINCREMENT, so an id is never reused
+    for a later row.
     """
     db = await _get_db()
     try:
+        if only_new:
+            cursor = await db.execute(
+                "INSERT INTO workers (client_id, name, url, containers, apps, system_info, status, last_heartbeat) "
+                "VALUES (?, ?, ?, ?, ?, ?, 'online', datetime('now')) ON CONFLICT(client_id) DO NOTHING",
+                (client_id, name, url, containers, apps, system_info),
+            )
+            await db.commit()
+            return cursor.lastrowid if cursor.rowcount else None
         values = (
             "VALUES (?, ?, ?, ?, ?, ?, 'online', datetime('now'))"
             if only_row is None
@@ -4106,6 +4118,12 @@ async def _delete_worker_rows(db: aiosqlite.Connection, worker_id: int) -> None:
         "UPDATE enrollment_tokens SET client_id = NULL WHERE client_id = (SELECT client_id FROM workers WHERE id = ?)",
         (worker_id,),
     )
+    # Managed mode is a permission the owner gave this worker. A worker that
+    # joins again under the same client id starts in announce, as a new one does.
+    await db.execute(
+        "DELETE FROM config WHERE key = 'worker_' || (SELECT client_id FROM workers WHERE id = ?) || '_upgrade_mode'",
+        (worker_id,),
+    )
     await db.execute("DELETE FROM workers WHERE id = ?", (worker_id,))
     # Its proxied copies go with it; a row left behind could never be removed
     # through a worker that no longer exists, and would block deleting its proxy.
@@ -4297,32 +4315,39 @@ async def claim_enrollment_token(
 # demand for comparison and for outbound Authorization headers.
 
 
-async def set_worker_key(client_id: str, key: str) -> None:
+async def set_worker_key(client_id: str, key: str, *, row_id: int | None = None) -> bool:
     """Store a worker's per-worker key (encrypted), unconfirmed until the worker
-    proves it holds the key by using it on a later heartbeat."""
+    proves it holds the key by using it on a later heartbeat.
+
+    With ``row_id``, only that row takes the key. Returns whether a row did.
+    """
     db = await _get_db()
     try:
         cursor = await db.execute(
-            "UPDATE workers SET api_key_enc = ?, key_confirmed = 0, key_issued_at = datetime('now') WHERE client_id = ?",
-            (encrypt_value(key), client_id),
+            "UPDATE workers SET api_key_enc = ?, key_confirmed = 0, key_issued_at = datetime('now') "
+            "WHERE client_id = ?" + ("" if row_id is None else " AND id = ?"),
+            (encrypt_value(key), client_id) + (() if row_id is None else (row_id,)),
         )
         await db.commit()
         if not cursor.rowcount:
             # The worker row must exist first (upsert runs before this); a missing
             # row would silently drop the key and lock the worker out.
             _logger.warning("set_worker_key: no worker row for client_id=%s", client_id)
+        return bool(cursor.rowcount)
     finally:
         await db.close()
 
 
-async def confirm_worker_key(client_id: str) -> None:
+async def confirm_worker_key(client_id: str, *, row_id: int | None = None) -> None:
     """Mark a worker's key confirmed — it has authenticated with its own key, so the
-    shared bootstrap key is refused from now on (the cutover finalizes)."""
+    shared bootstrap key is refused from now on (the cutover finalizes).
+
+    With ``row_id``, only that row: the one whose key the worker presented."""
     db = await _get_db()
     try:
         await db.execute(
-            "UPDATE workers SET key_confirmed = 1 WHERE client_id = ?",
-            (client_id,),
+            "UPDATE workers SET key_confirmed = 1 WHERE client_id = ?" + ("" if row_id is None else " AND id = ?"),
+            (client_id,) + (() if row_id is None else (row_id,)),
         )
         await db.commit()
     finally:
@@ -4339,18 +4364,29 @@ async def get_worker_key_state(client_id: str) -> tuple[str | None, bool]:
     """Return (key, confirmed) for a worker: the decrypted per-worker key (or None
     if unenrolled, or if the stored key can no longer be decrypted) and whether the
     worker has confirmed it by using it."""
+    _, key, confirmed = await get_worker_auth_state(client_id)
+    return key, confirmed
+
+
+async def get_worker_auth_state(client_id: str) -> tuple[int | None, str | None, bool]:
+    """``get_worker_key_state`` with the id of the row it read, or None for no row.
+
+    The heartbeat writes to that row only. A row removed and enrolled again
+    under the same client id while the heartbeat runs is another worker, and
+    takes neither this heartbeat's data nor its key confirmation.
+    """
     db = await _get_db()
     try:
         cursor = await db.execute(
-            "SELECT api_key_enc, key_confirmed FROM workers WHERE client_id = ?",
+            "SELECT id, api_key_enc, key_confirmed FROM workers WHERE client_id = ?",
             (client_id,),
         )
         row = await cursor.fetchone()
         if not row:
-            return None, False
+            return None, None, False
         enc = row["api_key_enc"]
         if not enc:
-            return None, bool(row["key_confirmed"])
+            return row["id"], None, bool(row["key_confirmed"])
         key = decrypt_value(enc)
         if not key:
             # decrypt_value() returns "" (after logging its own warning) when the
@@ -4376,8 +4412,8 @@ async def get_worker_key_state(client_id: str) -> tuple[str | None, bool]:
                 _FERNET_KEY_FILE,
                 _WORKER_KEY_DISCARD_AFTER,
             )
-            return None, False
-        return key, bool(row["key_confirmed"])
+            return row["id"], None, False
+        return row["id"], key, bool(row["key_confirmed"])
     finally:
         await db.close()
 
