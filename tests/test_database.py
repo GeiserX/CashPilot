@@ -591,6 +591,15 @@ class TestAlerts:
 
         asyncio.run(run())
 
+    def test_account_disabled_dedupe_preserves_the_latest_evidence_source(self, db):
+        async def run():
+            assert await database.record_alert("account_disabled", "iproyal", "refused", category="log")
+            assert (await database.list_alerts())[0]["category"] == "log"
+            assert await database.record_alert("account_disabled", "iproyal", "refused", category="collector") is None
+            assert (await database.list_alerts())[0]["category"] == "collector"
+
+        asyncio.run(run())
+
     def test_alternating_messages_do_not_defeat_the_cooldown(self, db):
         """Regression: dedupe used to compare only against the LAST message.
 

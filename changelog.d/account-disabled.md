@@ -1,0 +1,1 @@
+- Show one account-disabled alert across managed copies, keep it through missing heartbeats and restarts, and clear it when the account recovers.
