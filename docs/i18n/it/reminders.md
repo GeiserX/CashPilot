@@ -1,5 +1,5 @@
 ---
-source_hash: 6846d4583c66
+source_hash: abde8791195b
 ---
 # Soldi in attesa: promemoria prima di perdere guadagni { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -47,10 +47,8 @@ dall'API i promemoria sulle credenziali, come per il controllo di integrità del
 Una credenziale che il fornitore ha rifiutato è già nella campanella e ha già avuto la sua notifica push,
 quindi non viene notificata di nuovo.
 
-**Il tuo export annuale dei redditi.** Dal 1° dicembre al 31 gennaio, i proprietari di
-un'installazione con redditi in quell'anno ricevono un promemoria per scaricare l'export dei redditi
-per le tasse. [Export dei redditi per le tasse](income-export.md#the-yearly-reminder)
-spiega perché parte in quel periodo.
+**Il tuo export annuale dei redditi.** Dal 1° al 31 gennaio, i proprietari ricevono un promemoria per scaricare l’export dei redditi dell’anno solare precedente se CashPilot ha registrato redditi per quell’anno.
+[Export dei redditi per le tasse](income-export.md#the-yearly-reminder) spiega quando scaricarlo.
 
 ## Quali servizi copre { #which-services-it-covers }
 
@@ -69,7 +67,7 @@ La campanella mostra due tipi di promemoria:
   nasconde il promemoria per tutta la famiglia. Snooze e **Mute** (Silenzia) in Money
   waiting lo nascondono anche nella campanella.
 - **Il tuo export dei redditi.** Solo per i proprietari, perché solo i proprietari possono scaricare
-  l'export. **Dismiss** (Ignora) lo nasconde fino alla finestra successiva.
+  l'export. **Dismiss** (Ignora) lo nasconde fino al gennaio successivo.
 
 I conteggi di attività, le finestre mensili e i prelievi restano solo in Money waiting. Sono
 diversi per ogni installazione e tornano spesso, quindi riempirebbero la

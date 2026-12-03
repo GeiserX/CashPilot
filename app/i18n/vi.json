@@ -11759,10 +11759,6 @@
     "text": "Hãy tải xuống bản xuất thu nhập năm {year} để khai thuế trước ngày 1 tháng 2. Sau đó, CashPilot bắt đầu xóa các số liệu đọc đầu tiên của năm {year}.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "Năm {year} kết thúc vào ngày 31 tháng 12. Vào tháng 1, hãy tải xuống bản xuất thu nhập của năm đó để khai thuế. CashPilot bắt đầu xóa các số liệu đọc đầu tiên của năm {year} vào tháng 2.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: hãy tải xuống bản xuất thu nhập năm {year}",
     "source": "a3f767b6ece8"

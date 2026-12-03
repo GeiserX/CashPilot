@@ -1,5 +1,5 @@
 ---
-source_hash: 6846d4583c66
+source_hash: abde8791195b
 ---
 # Tiền đang chờ: nhắc nhở trước khi bạn mất thu nhập { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -47,10 +47,8 @@ lời nhắc về thông tin đăng nhập từ API, giống như việc kiểm 
 Một thông tin đăng nhập bị nhà cung cấp từ chối đã có trong chuông thông báo và đã được đẩy đi,
 nên nó không đẩy lại.
 
-**Bản xuất thu nhập hằng năm của bạn.** Từ 1 tháng 12 đến 31 tháng 1, chủ sở hữu của một
-bản cài đặt có thu nhập trong năm đó nhận một lời nhắc tải xuống bản xuất thu nhập để
-khai thuế. [Xuất thu nhập để khai thuế](income-export.md#the-yearly-reminder)
-giải thích vì sao nó chạy vào thời điểm đó.
+**Bản xuất thu nhập hằng năm của bạn.** Từ ngày 1 đến ngày 31 tháng 1, chủ sở hữu nhận lời nhắc tải xuống bản xuất thu nhập của năm dương lịch trước nếu CashPilot có ghi nhận thu nhập trong năm đó.
+[Xuất thu nhập để khai thuế](income-export.md#the-yearly-reminder) cho biết khi nào nên tải xuống.
 
 ## Những dịch vụ được áp dụng { #which-services-it-covers }
 
@@ -69,7 +67,7 @@ Chuông thông báo hiển thị hai loại lời nhắc:
   nó ẩn lời nhắc với cả gia đình. Snooze (Tạm hoãn) và **Mute** (Tắt) trong Money
   waiting (Tiền đang chờ) cũng ẩn nó trong chuông thông báo.
 - **Bản xuất thu nhập của bạn.** Chỉ dành cho chủ sở hữu, vì chỉ chủ sở hữu mới có thể tải xuống
-  bản xuất. **Dismiss** (Bỏ qua) ẩn nó cho đến khoảng thời gian tiếp theo.
+  bản xuất. **Dismiss** (Bỏ qua) ẩn nó cho đến tháng 1 năm sau.
 
 Các đồng hồ hoạt động, các khoảng thời gian hằng tháng và việc rút tiền chỉ ở trong Money waiting (Tiền đang chờ). Chúng
 khác nhau với mỗi bản cài đặt và quay lại thường xuyên, nên chúng sẽ làm đầy

@@ -11759,10 +11759,6 @@
     "text": "2월 1일 전에 세금 신고용 {year}년 소득 내보내기 파일을 다운로드하십시오. 그 이후 CashPilot이 {year}년의 첫 기록부터 삭제하기 시작합니다.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "{year}년은 12월 31일에 끝납니다. 1월에 세금 신고용 소득 내보내기 파일을 다운로드하십시오. CashPilot은 2월에 {year}년의 첫 기록부터 삭제하기 시작합니다.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: {year}년 소득 내보내기 파일을 다운로드하십시오",
     "source": "a3f767b6ece8"

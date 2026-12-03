@@ -1,5 +1,5 @@
 ---
-source_hash: 8dce62a2140c
+source_hash: dceacdca0ffe
 ---
 # Exportación de ingresos para impuestos { #income-export-for-taxes }
 
@@ -17,18 +17,11 @@ CashPilot borra las lecturas de ganancias 400 días después de registrarlas. Co
 
 ## El recordatorio anual { #the-yearly-reminder }
 
-Del 1 de diciembre al 31 de enero, CashPilot recuerda a los propietarios que descarguen la exportación. El recordatorio aparece en la campana del panel principal con un enlace a la exportación y otro a esta página. Tus canales de notificación lo reciben una vez en diciembre y otra en enero, fuera de las horas de silencio configuradas en **Ajustes** > **Notificaciones**. Por defecto, las horas de silencio van de las 21:00 a las 09:00. El recordatorio aparece solo si CashPilot tiene una lectura superior a cero o un pago confirmado de ese año.
+Del 1 al 31 de enero, CashPilot recuerda a los propietarios que descarguen la exportación de ingresos del año natural anterior. El recordatorio aparece en la campana del panel principal si CashPilot tiene una lectura superior a cero o un pago confirmado de ese año. Incluye un enlace a la exportación y otro a esta página. Tus canales de notificación lo reciben una vez en enero, fuera de las horas de silencio configuradas en **Ajustes** > **Notificaciones**. Por defecto, las horas de silencio van de las 21:00 a las 09:00.
 
-- **En diciembre** dice que el año está a punto de cerrarse. La mayoría de los países gravan el
-  año natural, España entre ellos.
-- **En enero** el año está completo. También es el último mes en que el año entero
-  sigue aquí: las lecturas se borran a los 400 días, así que los primeros días del
-  año empiezan a desaparecer a principios de febrero. La declaración suele llegar más tarde, por
-  ejemplo de abril a junio en España, así que descarga el año en enero y guarda el
-  archivo.
+En enero, el año anterior ya ha terminado y sus lecturas siguen dentro del periodo de conservación de 400 días. CashPilot empieza a borrar las lecturas más antiguas a principios de febrero. Descarga la exportación en enero y guarda el archivo para cuando presentes la declaración de impuestos.
 
-**Dismiss** (Descartar) en diciembre lo oculta hasta el 1 de enero, cuando vuelve a aparecer una vez más para
-el año completo. **Dismiss** (Descartar) en enero lo oculta hasta el próximo diciembre.
+**Dismiss** (Descartar) oculta el recordatorio hasta el próximo enero.
 
 ## Elige un criterio contable { #choose-an-accounting-basis }
 

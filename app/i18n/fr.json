@@ -11759,10 +11759,6 @@
     "text": "Téléchargez votre export des revenus {year} pour vos impôts avant le 1er février. Ensuite, CashPilot commence à supprimer les premiers relevés de {year}.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "L'année {year} se termine le 31 décembre. En janvier, téléchargez son export des revenus pour vos impôts. CashPilot commence à supprimer les premiers relevés de {year} en février.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot : téléchargez votre export des revenus {year}",
     "source": "a3f767b6ece8"

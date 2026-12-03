@@ -11759,10 +11759,6 @@
     "text": "Przed 1 lutego pobierz eksport dochodów za {year} do rozliczenia podatkowego. Potem CashPilot zacznie usuwać pierwsze odczyty z roku {year}.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "Rok {year} kończy się 31 grudnia. W styczniu pobierz jego eksport dochodów do rozliczenia podatkowego. W lutym CashPilot zacznie usuwać pierwsze odczyty z roku {year}.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: pobierz eksport dochodów za {year}",
     "source": "a3f767b6ece8"

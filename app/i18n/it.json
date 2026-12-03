@@ -11759,10 +11759,6 @@
     "text": "Scarica l'esportazione dei redditi del {year} per le tue tasse prima del 1° febbraio. Dopo, CashPilot inizia a eliminare le prime letture del {year}.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "Il {year} termina il 31 dicembre. A gennaio, scarica la sua esportazione dei redditi per le tue tasse. CashPilot inizia a eliminare le prime letture del {year} a febbraio.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: scarica l'esportazione dei redditi del {year}",
     "source": "a3f767b6ece8"

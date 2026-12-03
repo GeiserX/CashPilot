@@ -1,5 +1,5 @@
 ---
-source_hash: 6846d4583c66
+source_hash: abde8791195b
 ---
 # Dinero pendiente: recordatorios antes de perder ganancias { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -47,10 +47,8 @@ recordatorios de credenciales desde la API, igual que con la comprobación de la
 Una credencial que el proveedor rechazó ya está en la campana y ya se avisó por push,
 así que no se vuelve a avisar.
 
-**Tu exportación anual de ingresos.** Del 1 de diciembre al 31 de enero, los propietarios de una
-instalación con ingresos ese año reciben un recordatorio para descargar la exportación de ingresos
-para sus impuestos. [Exportación de ingresos para impuestos](income-export.md#the-yearly-reminder)
-explica por qué se muestra en esas fechas.
+**Tu exportación anual de ingresos.** Del 1 al 31 de enero, los propietarios reciben un recordatorio para descargar la exportación de ingresos del año natural anterior si CashPilot registró ingresos en ese año.
+[Exportación de ingresos para impuestos](income-export.md#the-yearly-reminder) explica cuándo descargarla.
 
 ## Qué servicios cubre { #which-services-it-covers }
 
@@ -69,7 +67,7 @@ La campana muestra dos tipos de recordatorio:
   oculta el recordatorio para todo el hogar. Snooze (Posponer) y **Mute** (Silenciar) en Money
   waiting también lo ocultan en la campana.
 - **Tu exportación de ingresos.** Solo para los propietarios, porque solo los propietarios pueden descargar la
-  exportación. **Dismiss** (Descartar) lo oculta hasta el siguiente periodo.
+  exportación. **Dismiss** (Descartar) lo oculta hasta el próximo enero.
 
 Los plazos de actividad, los plazos mensuales y las retiradas se quedan solo en Money waiting. Son
 distintos en cada instalación y vuelven a menudo, así que llenarían la

@@ -1,5 +1,5 @@
 ---
-source_hash: 8dce62a2140c
+source_hash: dceacdca0ffe
 ---
 # Eksport dochodów do celów podatkowych { #income-export-for-taxes }
 
@@ -17,12 +17,11 @@ CashPilot usuwa odczyty zarobków 400 dni po ich zapisaniu. Zachowuje ostatni st
 
 ## Coroczne przypomnienie { #the-yearly-reminder }
 
-Od 1 grudnia do 31 stycznia CashPilot przypomina właścicielom o pobraniu eksportu. Przypomnienie pojawia się pod ikoną dzwonka na panelu, z linkami do eksportu i tej strony. Kanały powiadomień otrzymują je raz w grudniu i raz w styczniu, poza godzinami ciszy ustawionymi w **Ustawienia** > **Powiadomienia**. Domyślne godziny ciszy to od 21:00 do 09:00. Przypomnienie pojawia się tylko wtedy, gdy w danym roku CashPilot ma odczyt większy od zera lub potwierdzoną wypłatę.
+Od 1 do 31 stycznia CashPilot przypomina właścicielom o pobraniu eksportu dochodów za poprzedni rok kalendarzowy. Przypomnienie pojawia się pod ikoną dzwonka na pulpicie, jeśli CashPilot ma odczyt powyżej zera lub potwierdzoną wypłatę z tego roku. Zawiera odsyłacze do eksportu i do tej strony. Twoje kanały powiadomień otrzymają przypomnienie raz w styczniu, poza godzinami ciszy określonymi w sekcji **Ustawienia** > **Powiadomienia**. Domyślnie godziny ciszy trwają od 21:00 do 09:00.
 
-- **W grudniu** informuje, że rok dobiega końca. Większość krajów opodatkowuje rok kalendarzowy, w tym Hiszpania.
-- **W styczniu** rok jest kompletny. To także ostatni miesiąc, w którym cały rok jest jeszcze dostępny: odczyty są usuwane po 400 dniach, więc pierwsze dni roku zaczynają znikać na początku lutego. Zeznanie składa się często później, na przykład w Hiszpanii od kwietnia do czerwca, więc pobierz rok w styczniu i zachowaj plik.
+W styczniu poprzedni rok już się zakończył, a odczyty z tego roku nadal mieszczą się w 400-dniowym okresie przechowywania. Na początku lutego CashPilot zaczyna usuwać najstarsze odczyty. Pobierz eksport w styczniu i zachowaj plik do rozliczenia podatków.
 
-**Dismiss** (Odrzuć) w grudniu ukrywa je do 1 stycznia, kiedy pojawia się jeszcze raz dla kompletnego roku. **Dismiss** (Odrzuć) w styczniu ukrywa je do następnego grudnia.
+**Dismiss** (Odrzuć) ukrywa przypomnienie do następnego stycznia.
 
 ## Wybierz metodę ewidencji { #choose-an-accounting-basis }
 

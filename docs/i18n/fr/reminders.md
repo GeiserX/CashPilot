@@ -1,5 +1,5 @@
 ---
-source_hash: 6846d4583c66
+source_hash: abde8791195b
 ---
 # Argent en attente : des rappels avant de perdre des gains { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -47,10 +47,8 @@ les rappels d'identifiants depuis l'API, comme pour le contrôle de santé des i
 Un identifiant que le fournisseur a refusé figure déjà dans la cloche et a déjà été notifié,
 donc il n'est pas notifié une seconde fois.
 
-**Votre export annuel des revenus.** Du 1er décembre au 31 janvier, les propriétaires d'une
-installation ayant des revenus cette année-là reçoivent un rappel pour télécharger l'export des revenus
-pour leurs impôts. [Export des revenus pour les impôts](income-export.md#the-yearly-reminder)
-explique pourquoi il a lieu à cette période.
+**Votre export annuel des revenus.** Du 1er au 31 janvier, les propriétaires reçoivent un rappel pour télécharger l’export des revenus de l’année civile précédente si CashPilot a enregistré des revenus pour cette année.
+[Export des revenus pour les impôts](income-export.md#the-yearly-reminder) indique quand le télécharger.
 
 ## Les services concernés { #which-services-it-covers }
 
@@ -70,7 +68,7 @@ La cloche affiche deux types de rappels :
   Money waiting : il masque le rappel pour tout le foyer. Snooze (Reporter) et **Mute** (Mettre en sourdine)
   dans Money waiting le masquent aussi dans la cloche.
 - **Votre export des revenus.** Propriétaires uniquement, car seuls les propriétaires peuvent
-  télécharger l'export. **Dismiss** (Ignorer) le masque jusqu'à la prochaine période.
+  télécharger l'export. **Dismiss** (Ignorer) le masque jusqu’en janvier prochain.
 
 Les compteurs d'activité, les fenêtres mensuelles et les retraits restent uniquement dans Money waiting.
 Ils diffèrent pour chaque installation et reviennent souvent, ils rempliraient donc la

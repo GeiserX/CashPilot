@@ -1,5 +1,5 @@
 ---
-source_hash: 8dce62a2140c
+source_hash: dceacdca0ffe
 ---
 # Export des revenus pour les impôts { #income-export-for-taxes }
 
@@ -17,18 +17,11 @@ CashPilot supprime les relevés de gains 400 jours après leur enregistrement. I
 
 ## Le rappel annuel { #the-yearly-reminder }
 
-Du 1er décembre au 31 janvier, CashPilot rappelle aux propriétaires de télécharger l’export. Le rappel apparaît dans la cloche du tableau de bord, avec un lien vers l’export et un lien vers cette page. Vos canaux de notification le reçoivent une fois en décembre et une fois en janvier, en dehors des heures calmes définies dans **Paramètres** > **Notifications**. Par défaut, les heures calmes vont de 21:00 à 09:00. Le rappel apparaît seulement si CashPilot dispose d’un relevé supérieur à zéro ou d’un paiement confirmé pour cette année.
+Du 1er au 31 janvier, CashPilot rappelle aux propriétaires de télécharger l’export des revenus de l’année civile précédente. Le rappel apparaît dans la cloche du tableau de bord si CashPilot dispose d’un relevé supérieur à zéro ou d’un paiement confirmé pour cette année. Il contient un lien vers l’export et un lien vers cette page. Vos canaux de notification reçoivent le rappel une fois en janvier, en dehors des heures silencieuses définies dans **Paramètres** > **Notifications**. Par défaut, ces heures vont de 21 h à 9 h.
 
-- **En décembre**, il indique que l'année est sur le point de se clôturer. La plupart des pays imposent
-  l'année civile, dont l'Espagne.
-- **En janvier**, l'année est complète. C'est aussi le dernier mois où l'année entière
-  est encore là : les relevés sont supprimés après 400 jours, donc les premiers jours de
-  l'année commencent à disparaître début février. La déclaration intervient souvent plus tard, par
-  exemple d'avril à juin en Espagne, donc téléchargez l'année en janvier et conservez le
-  fichier.
+En janvier, l’année précédente est terminée et ses relevés sont encore dans la période de conservation de 400 jours. CashPilot commence à supprimer les relevés les plus anciens début février. Téléchargez l’export en janvier et conservez le fichier pour votre déclaration de revenus.
 
-**Dismiss** (Ignorer) en décembre le masque jusqu'au 1er janvier, où il apparaît une fois de plus pour
-l'année complète. **Dismiss** (Ignorer) en janvier le masque jusqu'en décembre suivant.
+**Dismiss** (Ignorer) masque le rappel jusqu’en janvier prochain.
 
 ## Choisir une méthode comptable { #choose-an-accounting-basis }
 

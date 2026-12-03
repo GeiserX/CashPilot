@@ -212,26 +212,27 @@ class TestTaxWindow:
         ("today", "expected"),
         [
             (date(2026, 11, 30), None),
-            (date(2026, 12, 1), (2026, "closing")),
-            (date(2026, 12, 31), (2026, "closing")),
-            (date(2027, 1, 1), (2026, "closed")),
-            (date(2027, 1, 31), (2026, "closed")),
+            (date(2026, 12, 1), None),
+            (date(2026, 12, 31), None),
+            (date(2027, 1, 1), 2026),
+            (date(2027, 1, 31), 2026),
             (date(2027, 2, 1), None),
             (date(2027, 6, 15), None),
         ],
     )
-    def test_december_and_january(self, today, expected):
+    def test_january_only(self, today, expected):
         assert income_export.tax_reminder(today, None) == expected
 
-    def test_dismissed_in_december_it_comes_back_once_in_january(self):
+    def test_legacy_december_dismissal_does_not_hide_january(self):
         done = date(2026, 12, 3)
-        assert income_export.tax_reminder(date(2026, 12, 20), done) is None
-        assert income_export.tax_reminder(date(2027, 1, 1), done) == (2026, "closed")
+        assert income_export.tax_reminder(date(2027, 1, 1), done) == 2026
 
-    def test_dismissed_in_january_it_waits_for_next_december(self):
+    def test_dismissed_in_january_it_waits_for_next_january(self):
         done = date(2027, 1, 5)
-        assert income_export.tax_reminder(date(2027, 1, 20), done) is None
-        assert income_export.tax_reminder(date(2027, 12, 1), done) == (2027, "closing")
+        assert income_export.tax_reminder(done, done) is None
+        assert income_export.tax_reminder(date(2027, 1, 31), done) is None
+        assert income_export.tax_reminder(date(2027, 12, 31), done) is None
+        assert income_export.tax_reminder(date(2028, 1, 1), done) == 2027
 
     def test_january_ends_before_the_year_starts_to_be_deleted(self):
         # The window closes on 31 Jan because readings older than
@@ -321,20 +322,24 @@ class TestBellRoute:
 
     @pytest.mark.parametrize(("role", "shown"), [("owner", True), ("writer", False), ("viewer", False)])
     def test_the_tax_reminder_is_the_owners(self, bell, role, shown):
-        tax = [a for a in bell(role) if a["category"] == "tax_export"]
+        tax = [a for a in bell(role, today=date(2027, 1, 10)) if a["category"] == "tax_export"]
         assert bool(tax) is shown
         if shown:
-            assert tax[0]["year"] == 2026 and tax[0]["phase"] == "closing"
+            assert tax[0]["year"] == 2026 and tax[0]["phase"] == "closed"
             assert tax[0]["url"] == "/payouts#income-export-title"
             assert tax[0]["doc"].endswith("/income-export/")
             assert "2026" in tax[0]["error"]
 
-    def test_no_tax_reminder_without_income_or_outside_the_window(self, bell):
-        assert not [a for a in bell("owner", income=False) if a["category"] == "tax_export"]
-        assert not [a for a in bell("owner", today=date(2027, 3, 1)) if a["category"] == "tax_export"]
+    @pytest.mark.parametrize(
+        ("today", "income"),
+        [(date(2027, 1, 1), False), (date(2026, 12, 31), True), (date(2027, 2, 1), True)],
+    )
+    def test_no_tax_reminder_without_income_or_outside_the_window(self, bell, today, income):
+        assert not [a for a in bell("owner", today=today, income=income) if a["category"] == "tax_export"]
 
     def test_no_tax_reminder_once_dismissed(self, bell):
-        assert not [a for a in bell("owner", done="2026-12-02") if a["category"] == "tax_export"]
+        alerts = bell("owner", today=date(2027, 1, 10), done="2027-01-02")
+        assert not [a for a in alerts if a["category"] == "tax_export"]
 
     def test_a_failed_check_drops_only_the_reminders(self):
         from app import main
@@ -355,7 +360,7 @@ class TestTaxDismissRoute:
         from app import main
 
         stored, audit = AsyncMock(), AsyncMock()
-        now = datetime(2026, 12, 10, 12, tzinfo=UTC)
+        now = datetime(2027, 1, 10, 12, tzinfo=UTC)
         with (
             patch.object(main, "_obligations_now", AsyncMock(return_value=now)),
             patch.object(main.database, "set_config", stored),
@@ -365,7 +370,7 @@ class TestTaxDismissRoute:
             res = TestClient(main.app, raise_server_exceptions=False).post("/api/reminders/tax-export/done")
         assert res.status_code == code
         if code == 200:
-            stored.assert_awaited_once_with(income_export.TAX_REMINDER_KEY, "2026-12-10")
+            stored.assert_awaited_once_with(income_export.TAX_REMINDER_KEY, "2027-01-10")
             assert audit.await_args.args[0] == "tax_reminder_done"
         else:
             stored.assert_not_awaited()
@@ -378,7 +383,7 @@ class TestTaxDismissRoute:
 
 @pytest.mark.usefixtures("tmp_db")
 class TestTaxPush:
-    def _job(self, hour=10, today=date(2026, 12, 10), income=True, delivered=1, evaluation_fails=False):
+    def _job(self, hour=10, today=date(2027, 1, 1), income=True, delivered=1, evaluation_fails=False):
         from app import main
 
         send = AsyncMock(return_value=delivered)
@@ -398,18 +403,30 @@ class TestTaxPush:
             asyncio.run(main._run_obligations())
         return send
 
-    def test_once_in_december_and_once_in_january(self):
+    @pytest.mark.parametrize("today", [date(2026, 12, 1), date(2026, 12, 31), date(2027, 2, 1)])
+    def test_no_push_outside_january(self, today):
+        self._job(today=today).assert_not_awaited()
+
+    def test_one_push_per_january(self):
         send = self._job()
         assert send.await_count == 1
-        assert send.await_args.kwargs == {"kind": "reminder", "subject": "tax-export:2026:closing"}
-        assert send.await_args.args[0] == "CashPilot: download your 2026 income export"
-        assert self._job(today=date(2026, 12, 20)).await_count == 0
-        assert self._job(today=date(2027, 1, 2)).await_args.kwargs["subject"] == "tax-export:2026:closed"
+        assert send.await_args.kwargs == {"kind": "reminder", "subject": "tax-export:2026:closed"}
+        title, body = send.await_args.args
+        assert title == "CashPilot: download your 2026 income export"
+        assert body.startswith("Download your 2026 income export for your taxes before 1 February.")
+        assert body.endswith("/income-export/")
+        self._job(today=date(2027, 1, 31)).assert_not_awaited()
+        assert self._job(today=date(2028, 1, 1)).await_args.kwargs["subject"] == "tax-export:2027:closed"
+
+    def test_dismissal_suppresses_the_push_until_next_january(self):
+        asyncio.run(database.set_config(income_export.TAX_REMINDER_KEY, "2027-01-01"))
+        self._job(today=date(2027, 1, 2)).assert_not_awaited()
+        self._job(today=date(2028, 1, 1)).assert_awaited_once()
 
     def test_a_failed_catalog_evaluation_does_not_hold_it_back(self):
         send = self._job(evaluation_fails=True)
         assert send.await_count == 1
-        assert send.await_args.kwargs["subject"] == "tax-export:2026:closing"
+        assert send.await_args.kwargs["subject"] == "tax-export:2026:closed"
 
     def test_not_overnight_and_not_without_income(self):
         assert self._job(hour=3).await_count == 0

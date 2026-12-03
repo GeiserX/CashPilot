@@ -44,10 +44,10 @@ credential reminders from the API, the same as the credential health check.
 A credential the provider rejected is already in the bell and already pushed,
 so it does not push again.
 
-**Your yearly income export.** From 1 December to 31 January, owners of an
-install with income that year get a reminder to download the income export for
-their taxes. [Income export for taxes](income-export.md#the-yearly-reminder)
-says why it runs then.
+**Your yearly income export.** From 1 to 31 January, owners get a reminder to
+download the previous calendar year's income export if CashPilot recorded
+income for that year. [Income export for taxes](income-export.md#the-yearly-reminder)
+explains when to download it.
 
 ## Which services it covers
 
@@ -67,7 +67,7 @@ The bell shows two kinds of reminder:
   it hides the reminder for the household. **Snooze** and **Mute** in Money
   waiting hide it in the bell too.
 - **Your income export.** Owners only, because only owners can download the
-  export. **Dismiss** hides it until the next window.
+  export. **Dismiss** hides it until next January.
 
 Activity clocks, monthly windows and cash-out stay in Money waiting only. They
 are different for each install and come back often, so they would fill the

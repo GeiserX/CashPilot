@@ -1,5 +1,5 @@
 ---
-source_hash: 6846d4583c66
+source_hash: abde8791195b
 ---
 # Dinheiro à espera: lembretes antes de você perder ganhos { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -47,10 +47,8 @@ lembretes de credenciais pela API, assim como na verificação de saúde das cre
 Uma credencial que o provedor rejeitou já está no sino e já foi enviada por push,
 então não gera outro push.
 
-**A sua exportação anual de renda.** De 1º de dezembro a 31 de janeiro, os proprietários de uma
-instalação com renda naquele ano recebem um lembrete para baixar a exportação de renda para
-os impostos. [Exportação de renda para impostos](income-export.md#the-yearly-reminder)
-explica por que ele aparece nesse período.
+**A sua exportação anual de renda.** De 1º a 31 de janeiro, os proprietários recebem um lembrete para baixar a exportação de renda do ano civil anterior se o CashPilot tiver registrado renda para aquele ano.
+[Exportação de renda para impostos](income-export.md#the-yearly-reminder) explica quando baixá-la.
 
 ## Quais serviços ele cobre { #which-services-it-covers }
 
@@ -69,7 +67,7 @@ O sino mostra dois tipos de lembrete:
   oculta o lembrete para a casa toda. Snooze (Adiar) e **Mute** (Silenciar) em Money
   waiting (Dinheiro à espera) também o ocultam no sino.
 - **A sua exportação de renda.** Só para proprietários, porque só os proprietários podem baixar a
-  exportação. **Dismiss** (Dispensar) oculta o lembrete até a próxima janela.
+  exportação. **Dismiss** (Dispensar) oculta o lembrete até janeiro do ano seguinte.
 
 Relógios de atividade, janelas mensais e saque ficam só em Money waiting (Dinheiro à espera). Eles
 são diferentes em cada instalação e voltam com frequência, então encheriam o

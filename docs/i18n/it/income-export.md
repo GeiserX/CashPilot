@@ -1,5 +1,5 @@
 ---
-source_hash: 8dce62a2140c
+source_hash: dceacdca0ffe
 ---
 # Esportazione dei redditi per le tasse { #income-export-for-taxes }
 
@@ -17,19 +17,11 @@ CashPilot elimina le letture dei guadagni 400 giorni dopo averle registrate. Con
 
 ## Il promemoria annuale { #the-yearly-reminder }
 
-Dal 1° dicembre al 31 gennaio, CashPilot ricorda ai proprietari di scaricare l’esportazione. Il promemoria appare nella campanella della dashboard con i link all’esportazione e a questa pagina. I tuoi canali di notifica lo ricevono una volta a dicembre e una a gennaio, fuori dalle ore di silenzio configurate in **Impostazioni** > **Notifiche**. Per impostazione predefinita, le ore di silenzio vanno dalle 21:00 alle 09:00. Il promemoria appare solo se CashPilot ha una lettura superiore a zero o un pagamento confermato per quell’anno.
+Dal 1° al 31 gennaio, CashPilot ricorda ai proprietari di scaricare l’export dei redditi dell’anno solare precedente. Il promemoria appare nella campanella della dashboard se CashPilot ha una lettura maggiore di zero o un pagamento confermato per quell’anno. Contiene un link all’export e uno a questa pagina. I tuoi canali di notifica ricevono il promemoria una volta a gennaio, fuori dalle ore di silenzio impostate in **Impostazioni** > **Notifiche**. Per impostazione predefinita, le ore di silenzio vanno dalle 21:00 alle 09:00.
 
-- **A dicembre** dice che l'anno sta per chiudersi. La maggior parte dei paesi
-  tassa l'anno solare, Spagna compresa.
-- **A gennaio** l'anno è completo. È anche l'ultimo mese in cui l'intero anno è
-  ancora presente: le letture vengono eliminate dopo 400 giorni, quindi i primi
-  giorni dell'anno iniziano a sparire all'inizio di febbraio. La dichiarazione
-  arriva spesso più tardi, per esempio da aprile a giugno in Spagna, quindi
-  scarica l'anno a gennaio e conserva il file.
+A gennaio, l’anno precedente è concluso e le sue letture rientrano ancora nel periodo di conservazione di 400 giorni. CashPilot inizia a eliminare le letture più vecchie all’inizio di febbraio. Scarica l’export a gennaio e conserva il file per la dichiarazione dei redditi.
 
-**Dismiss** (Ignora) a dicembre lo nasconde fino al 1° gennaio, quando compare
-ancora una volta per l'anno completo. **Dismiss** (Ignora) a gennaio lo nasconde
-fino al dicembre successivo.
+**Dismiss** (Ignora) nasconde il promemoria fino al gennaio successivo.
 
 ## Scegli un criterio contabile { #choose-an-accounting-basis }
 

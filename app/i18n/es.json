@@ -11759,10 +11759,6 @@
     "text": "Descarga la exportación de ingresos de {year} para tus impuestos antes del 1 de febrero. Después, CashPilot empieza a borrar las primeras lecturas de {year}.",
     "source": "a002e412c5a1"
   },
-  "reminders.tax.closing": {
-    "text": "{year} termina el 31 de diciembre. En enero, descarga su exportación de ingresos para tus impuestos. CashPilot empieza a borrar las primeras lecturas de {year} en febrero.",
-    "source": "eb6c585cbeb9"
-  },
   "reminders.tax.push_title": {
     "text": "CashPilot: descarga tu exportación de ingresos de {year}",
     "source": "a3f767b6ece8"

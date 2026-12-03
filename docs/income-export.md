@@ -14,23 +14,19 @@ CashPilot deletes earnings readings 400 days after recording them. It keeps each
 
 ## The yearly reminder
 
-From 1 December to 31 January, CashPilot reminds owners to download the
-export. It shows in the dashboard bell, with a link to the export and to this
-page. Your notification channels get it once in December and once in January,
-outside the quiet hours set in **Settings** > **Notifications**. The default
-quiet hours are 21:00 to 09:00. The reminder appears only if CashPilot has a
-reading above zero or a confirmed payout for that year.
+From 1 to 31 January, CashPilot reminds owners to download the previous
+calendar year's income export. The reminder appears in the dashboard bell if
+CashPilot has a reading above zero or a confirmed payout for that year. It
+links to the export and to this page. Your notification channels receive the
+reminder once in January, outside the quiet hours set in **Settings** >
+**Notifications**. The default quiet hours are 21:00 to 09:00.
 
-- **In December** it says the year is about to close. Most countries tax the
-  calendar year, Spain among them.
-- **In January** the year is complete. It is also the last month the whole
-  year is still here: readings are deleted after 400 days, so the first days of
-  the year start to go in early February. Filing often comes later, for
-  example April to June in Spain, so download the year in January and keep the
-  file.
+In January, the previous year is complete and its readings are still within
+the 400-day retention period. CashPilot starts deleting the earliest readings
+in early February. Download the export in January and keep the file for when
+you file your taxes.
 
-**Dismiss** in December hides it until 1 January, when it shows once more for
-the complete year. **Dismiss** in January hides it until next December.
+**Dismiss** hides the reminder until next January.
 
 ## Choose an accounting basis
 

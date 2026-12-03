@@ -1,5 +1,5 @@
 ---
-source_hash: 6846d4583c66
+source_hash: abde8791195b
 ---
 # Geld dat wacht: herinneringen voordat je inkomsten verliest { #money-waiting-reminders-before-you-lose-earnings }
 
@@ -47,10 +47,8 @@ herinneringen over inloggegevens van de API, net als bij de gezondheidscontrole 
 Een inloggegeven dat de aanbieder heeft geweigerd, staat al bij de bel en is al gepusht,
 dus het wordt niet opnieuw gepusht.
 
-**Je jaarlijkse export van inkomsten.** Van 1 december tot 31 januari krijgen eigenaren van een
-installatie met inkomsten in dat jaar een herinnering om de export van inkomsten voor
-hun belastingaangifte te downloaden. [Export van inkomsten voor de belasting](income-export.md#the-yearly-reminder)
-legt uit waarom die dan loopt.
+**Je jaarlijkse export van inkomsten.** Van 1 tot en met 31 januari krijgen eigenaren een herinnering om de export van inkomsten voor het vorige kalenderjaar te downloaden als CashPilot voor dat jaar inkomsten heeft vastgelegd.
+[Export van inkomsten voor de belasting](income-export.md#the-yearly-reminder) legt uit wanneer je de export kunt downloaden.
 
 ## Welke diensten het dekt { #which-services-it-covers }
 
@@ -69,7 +67,7 @@ De bel toont twee soorten herinneringen:
   het verbergt de herinnering voor het huishouden. Snooze (Uitstellen) en **Mute** (Dempen) in Money
   waiting verbergen hem ook in de bel.
 - **Je export van inkomsten.** Alleen voor eigenaren, omdat alleen eigenaren de
-  export kunnen downloaden. **Dismiss** (Negeren) verbergt hem tot de volgende periode.
+  export kunnen downloaden. **Dismiss** (Negeren) verbergt hem tot januari volgend jaar.
 
 Klokken voor activiteit, maandelijkse periodes en cash-out blijven alleen in Money waiting. Ze
 verschillen per installatie en komen vaak terug, dus ze zouden de
