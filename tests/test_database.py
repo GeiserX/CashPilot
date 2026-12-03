@@ -2,7 +2,7 @@
 
 import asyncio
 import os
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
 
@@ -588,6 +588,43 @@ class TestAlerts:
             # caller doesn't re-notify.
             assert await database.record_alert("collector", "honeygain", "login failed") is None
             assert len(await database.list_alerts()) == 1
+
+        asyncio.run(run())
+
+    def test_account_disabled_dedupe_preserves_the_latest_evidence_source(self, db):
+        async def run():
+            alert_id = await database.record_alert("account_disabled", "iproyal", "refused", category="log")
+            assert alert_id is not None
+            assert (await database.list_alerts())[0]["category"] == "log"
+            await database.acknowledge_alert_push(alert_id)
+            assert await database.record_alert("account_disabled", "iproyal", "refused", category="collector") is None
+            assert (await database.list_alerts())[0]["category"] == "collector"
+
+        asyncio.run(run())
+
+    def test_failed_delivery_leaves_a_refusal_refreshed_by_another_source(self, db):
+        async def run():
+            from app import main, notify
+
+            row_id = await database.record_alert("account_disabled", "iproyal", "refused", category="log")
+            assert row_id is not None
+            retry_id = await database.record_alert("account_disabled", "iproyal", "refused", category="collector")
+            assert retry_id == row_id
+            with (
+                patch.object(main.notify_prefs, "should_push", return_value=True),
+                patch.object(notify, "is_enabled", return_value=True),
+                patch.object(notify, "send", new=AsyncMock(side_effect=[0, 1])) as send,
+            ):
+                await main._push_account_disabled_alert("account_disabled", "iproyal", "Refused", "refused", row_id)
+                assert (await database.list_alerts())[0]["category"] == "collector"
+                retry_id = await database.record_alert("account_disabled", "iproyal", "refused", category="collector")
+                assert retry_id == row_id
+                await main._push_account_disabled_alert("account_disabled", "iproyal", "Refused", "refused", retry_id)
+                # A refresh can still hand the caller an ID it read before acknowledgement.
+                await main._push_account_disabled_alert("account_disabled", "iproyal", "Refused", "refused", retry_id)
+                assert send.await_count == 2
+            assert (await database.list_alerts())[0]["category"] == "collector"
+            assert await database.record_alert("account_disabled", "iproyal", "refused", category="collector") is None
 
         asyncio.run(run())
 

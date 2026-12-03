@@ -787,6 +787,7 @@ CREATE TABLE IF NOT EXISTS alerts (
     -- never transient -- the UI renders unknown as a plain failure, not as
     -- "will self-heal" (CashPilot-5bdm).
     category   TEXT,
+    push_pending INTEGER NOT NULL DEFAULT 0,
     created_at TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -1703,6 +1704,9 @@ async def init_db() -> None:
             # NULL backfill is the truthful one: nothing recorded before this
             # column existed ever knew its failure kind (CashPilot-5bdm).
             await db.execute("ALTER TABLE alerts ADD COLUMN category TEXT")
+        if "push_pending" not in alerts_cols:
+            applied.append("alerts.push_pending")
+            await db.execute("ALTER TABLE alerts ADD COLUMN push_pending INTEGER NOT NULL DEFAULT 0")
 
         cursor = await db.execute("PRAGMA table_info(deployments)")
         deployment_cols = {row["name"] for row in await cursor.fetchall()}
@@ -4820,14 +4824,14 @@ async def record_alert(
     category: str | None = None,
     cooldown_hours: int = ALERT_COOLDOWN_HOURS,
 ) -> int | None:
-    """Persist an alert, returning the new row's id only when the caller should notify.
+    """Persist an alert and return its id when the caller should notify.
 
     The id is the delivery task's ownership token: a push that fails and wants
     to un-dedupe must delete THAT row and no other, because a recovery and a
     fresh failure can insert a newer row while the push was in flight —
     clearing by (kind, subject) would take the newer row's dedupe with it.
-    Deduped calls return None, so every existing truthiness check keeps its
-    meaning.
+    Deduped calls return None. Account-disabled evidence survives failed
+    delivery and returns the same id for retry until acknowledged.
 
     Suppression is by TIME WINDOW per kind+subject, not by message equality. Message
     equality alone is not enough: several collectors alternate between two error
@@ -4844,12 +4848,14 @@ async def record_alert(
     # on the line next to this call, and a future collector setting
     # error_kind=str(exc) must not smuggle unredacted exception text (which
     # for several providers IS the credential) into a durable, any-role table.
-    if category not in (None, "auth", "transient", "shape"):
+    allowed_categories = ("collector", "log") if kind == "account_disabled" else ("auth", "transient", "shape")
+    if category is not None and category not in allowed_categories:
         category = None
     db = await _get_db()
     try:
         cursor = await db.execute(
-            "SELECT id FROM alerts WHERE kind = ? AND subject = ? AND created_at > datetime('now', ?) LIMIT 1",
+            "SELECT id, push_pending FROM alerts WHERE kind = ? AND subject = ? AND created_at > datetime('now', ?) "
+            "ORDER BY id DESC LIMIT 1",
             (kind, subject, f"-{int(cooldown_hours)} hours"),
         )
         if (row := await cursor.fetchone()) is not None:
@@ -4861,17 +4867,47 @@ async def record_alert(
             # dead credential — rendered muted, with no fix button, as a blip
             # that will never actually heal.
             await db.execute(
-                "UPDATE alerts SET category = ?, message = ? WHERE id = ?",
-                (category, message, row["id"]),
+                """
+                UPDATE alerts SET category = ?, message = ?,
+                    created_at = CASE
+                        WHEN kind = 'account_disabled' AND category IS NOT ? AND ? = 'collector'
+                        THEN strftime('%Y-%m-%d %H:%M:%f', 'now')
+                        ELSE created_at END
+                WHERE id = ?
+                """,
+                (category, message, category, category, row["id"]),
             )
             await db.commit()
-            return None
+            return row["id"] if row["push_pending"] else None
         cursor = await db.execute(
-            "INSERT INTO alerts (kind, subject, message, category) VALUES (?, ?, ?, ?)",
-            (kind, subject, message, category),
+            """
+            INSERT INTO alerts (kind, subject, message, category, push_pending, created_at)
+            VALUES (?, ?, ?, ?, ?, CASE WHEN ? = 'account_disabled'
+                THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END)
+            """,
+            (kind, subject, message, category, int(kind == "account_disabled"), kind),
         )
         await db.commit()
         return cursor.lastrowid
+    finally:
+        await db.close()
+
+
+async def alert_push_pending(alert_id: int) -> bool:
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT 1 FROM alerts WHERE id = ? AND push_pending = 1", (alert_id,))
+        return await cursor.fetchone() is not None
+    finally:
+        await db.close()
+
+
+async def acknowledge_alert_push(alert_id: int) -> None:
+    """Complete the push while keeping the evidence row available after restart."""
+    db = await _get_db()
+    try:
+        await db.execute("UPDATE alerts SET push_pending = 0 WHERE id = ?", (alert_id,))
+        await db.commit()
     finally:
         await db.close()
 
@@ -4880,7 +4916,7 @@ async def delete_alert(alert_id: int) -> bool:
     """Delete exactly one alert row by id; True when a row was deleted.
 
     The ownership-token counterpart to record_alert's returned id: a failed
-    delivery un-dedupes only the row it created, never a newer one.
+    delivery un-dedupes only the row it created.
     """
     db = await _get_db()
     try:
