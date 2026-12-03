@@ -118,8 +118,9 @@ async def finding(
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """(the overdue warning for one registry row or None, the fresher receipt or None).
 
-    The fresher receipt is the re-read made just before a warning; when there
-    is one, it is newer than ``receipt`` and must replace it.
+    The fresher receipt is the re-read made just before a warning, when it got
+    an answer; it is newer than ``receipt`` and must replace it. A re-read that
+    failed replaces nothing.
     """
     address, chain = entry.get("address"), entry.get("chain")
     if not address or not chain or not receipt:
@@ -140,7 +141,11 @@ async def finding(
     if not verdict["is_finding"]:
         return None, None
     again = await payout_receipts.receipts(chain, address, fresh=True)
-    if again.get("state") != payout_receipts.KNOWN or again.get("arrived") is not False:
+    if again.get("state") != payout_receipts.KNOWN:
+        # The re-read failed: no warning, but the cached answer stands. A
+        # failure is not newer knowledge about the address.
+        return None, None
+    if again.get("arrived") is not False:
         return None, again
     if await database.get_server_daily_lows(entry["slug"], days=HISTORY_DAYS) != rows:
         return None, again
