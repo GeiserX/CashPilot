@@ -252,6 +252,18 @@ When a URL is refused, CashPilot says why and what to change:
 
 To fix it, give the box an `https://` address (a reverse proxy with a certificate in front of it), or reach it through its LAN or Tailscale address.
 
+### The fleet port
+
+The UI listens on a second port for boxes, the fleet port (`CASHPILOT_FLEET_PORT`, default `8443`). It speaks TLS 1.3 only and answers only `POST /api/workers/heartbeat` and `POST /api/workers/earnings-import`, with the same keys as on `8080`. Every other path answers `404`, so the dashboard is never on it.
+
+- **The UI's key.** At first start the UI makes its own Ed25519 key in `/data/.identity_key`. The Fleet page shows its id under **Add a box**, and the block you copy there carries it as `CASHPILOT_UI_KEY`, next to `CASHPILOT_UI_FLEET_URL=https://<this host>:8443`. A box or a phone that knows this id can check it on the fleet port, so no other machine can pose as your UI. The certificate is self-signed on purpose: the id is the check, not a certificate authority.
+- **Back up the key file.** Keep `/data/.identity_key` with your other UI backups ([Backing up and restoring](backup-restore.md)). A UI restored with it keeps its id. A UI without it makes a new id, and every box that checks the id must be given the new one.
+- **A broken key file closes the fleet port only.** If `/data/.identity_key` exists but is not a valid key, the log names the file, the Fleet page says why, and CashPilot never replaces the file by itself. Restore it, or delete it and restart for a new id. The dashboard and `8080` keep working.
+- **Behind a reverse proxy, pass the port through as TCP.** A proxy that ends TLS on the fleet port replaces the UI's certificate with its own, and a box that checks the id then refuses it. Use TCP passthrough (Caddy's layer4, nginx `stream`, Traefik TCP routers), or let boxes reach the port directly.
+- **Publishing it.** The compose files publish it next to `8080` on `CASHPILOT_BIND_ADDR`. `CASHPILOT_FLEET_PORT` moves it and is the same number on the host and in the container. Outside Docker, `CASHPILOT_FLEET_PORT=off` keeps it closed.
+
+Port `8080` keeps answering the two box routes too, so workers and phones that use `CASHPILOT_UI_URL` work as before. The design and what comes next are in [Fleet transport](fleet-transport.md).
+
 ## Fleet Dashboard
 
 The **Fleet** page lists every box:
@@ -371,6 +383,7 @@ If a worker goes offline (no heartbeat for 180 seconds; 45 minutes for an Androi
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `CASHPILOT_API_KEY` | *(auto-generated via /fleet volume)* | Shared secret for worker authentication |
+| `CASHPILOT_FLEET_PORT` | `8443` | The TLS port boxes report to, beside the dashboard; `off` keeps it closed. See [The fleet port](#the-fleet-port) |
 | `CASHPILOT_SECRET_KEY` | *(auto-generated)* | Signing key for login sessions. Persisted at `/data/.secret_key`. **Does not encrypt credentials** |
 | `CASHPILOT_ENCRYPTION_KEY` | *(auto-generated)* | Fernet key encrypting stored credentials at rest. Persisted at `/data/.fernet_key`; adopted only when that file is absent |
 | `CASHPILOT_ADMIN_API_KEY` | -- | Optional separate key granting full owner access (for integrations) |
