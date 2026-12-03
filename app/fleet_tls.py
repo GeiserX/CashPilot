@@ -683,26 +683,25 @@ def dashboard_host(argv: list[str] | None = None) -> str:
 def dashboard_port(argv: list[str] | None = None) -> int | None:
     """The port the dashboard listener was started on, read like ``dashboard_host``.
 
-    ``--port`` (the last one wins, as in uvicorn's command line), else
-    ``UVICORN_PORT``, else uvicorn's default 8000. The image CMD passes
-    ``--port 8080``. None when the dashboard listens on a socket or file
-    descriptor instead, or the value is not a number.
+    Parsed by uvicorn's own click command, so the last ``--port`` wins in
+    either form, a ``--port=...`` that is the value of another option is not
+    taken as the port, and ``UVICORN_PORT`` then uvicorn's default 8000 apply
+    as in uvicorn. The image CMD passes ``--port 8080``. None when the
+    dashboard listens on a socket or file descriptor instead, or the value is
+    not a number.
     """
+    import uvicorn  # uvicorn.main is the click command the uvicorn CLI runs
+
     args = sys.argv if argv is None else argv
-    value: str | None = None
-    for i, arg in enumerate(args):
-        if arg in ("--uds", "--fd") or arg.startswith(("--uds=", "--fd=")):
-            return None
-        if arg == "--port" and i + 1 < len(args):
-            value = args[i + 1]
-        elif arg.startswith("--port="):
-            value = arg.split("=", 1)[1]
-    if value is None:
-        value = os.getenv("UVICORN_PORT", "").strip() or "8000"
     try:
-        return int(value)
-    except ValueError:
+        ctx = uvicorn.main.make_context("uvicorn", list(args[1:]), resilient_parsing=True)
+    except Exception:  # a bad value click cannot convert, e.g. --port abc
         return None
+    params = ctx.params
+    if params.get("uds") or params.get("fd") is not None:
+        return None
+    port = params.get("port")
+    return port if isinstance(port, int) else None
 
 
 _NOT_FOUND = b'{"detail":"Not Found"}'
