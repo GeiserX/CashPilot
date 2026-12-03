@@ -167,7 +167,9 @@ worked. If any step fails, the UI does not start.
 Only one restore runs at a time. A restore takes a `/data/.restore.lock`
 folder in the volume before it stops the UI, and lets it go after the UI
 starts again, or as soon as a step fails. A second restore started meanwhile
-stops with "Another restore is running" before it changes anything. A restore
+stops with "Another restore is running" before it changes anything. If the
+lock cannot be taken for another reason, for example a volume it cannot write
+to, the restore stops there too and prints the error. A restore
 that was killed (for example with `kill -9`) can leave that folder behind. If
 no other restore runs, delete it, then restore again:
 
@@ -203,8 +205,12 @@ docker compose create
     { echo "cashpilot.db or .fernet_key is missing from the backup; nothing changed" >&2; exit 1; }
   IMAGE="$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)"
   docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c '
-    if mkdir /data/.restore.lock 2>/dev/null; then exit 0; fi
-    echo "Another restore is running: /data/.restore.lock exists. If no other restore runs, delete that folder and restore again." >&2
+    if err="$(mkdir /data/.restore.lock 2>&1)"; then exit 0; fi
+    if [ -d /data/.restore.lock ]; then
+      echo "Another restore is running: /data/.restore.lock exists. If no other restore runs, delete that folder and restore again." >&2
+    else
+      echo "Could not take the restore lock /data/.restore.lock: $err" >&2
+    fi
     exit 1'
   trap 'docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c "rmdir /data/.restore.lock"' EXIT
   docker compose stop cashpilot-ui
