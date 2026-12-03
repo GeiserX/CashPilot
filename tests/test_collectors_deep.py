@@ -321,10 +321,16 @@ class TestGrassDeep:
 
 
 class TestPacketStreamDeep:
-    def test_collect_json_pattern(self):
+    @pytest.mark.parametrize(
+        "html",
+        [
+            'window.userData = {"balance": 2.50}',
+            '<script>/* account data */ window.userData = {"balance": 2.50}; openDashboard();</script>',
+        ],
+    )
+    def test_collect_json_pattern(self, html):
         from app.collectors.packetstream import PacketStreamCollector
 
-        html = 'window.userData = {"balance": 2.50}'
         resp = _mock_response(200, url="https://app.packetstream.io/dashboard")
         resp.text = html
         client = _make_async_client()
@@ -349,8 +355,11 @@ class TestPacketStreamDeep:
             """var s = 'window.userData = {"balance": 99}'""",
             """<script>var s = ' window.userData = {"balance": 99}';</script>""",
             '<script>// window.userData = {"balance": 99}</script>',
+            '<script>/* first */ const text = "*/ window.userData = {\\"balance\\": 99}";</script>',
             '<script>/* window.userData = {"balance": 99} */</script>',
             '<p>window.userData = {"balance": 99}</p>',
+            '<!--<script>window.userData = {"balance": 99};</script>-->',
+            '<script>const pattern = /window.userData = {"balance": 99}/;</script>',
             '<script>let unrelated = true;</script	 unused><p>window.userData = {"balance": 99};</p><script></script>',
             '<script>$window.userData = {"balance": 99};</script>',
             '<script>class Other { #window; init() { this.#window.userData = {"balance": 99}; } }</script>',
