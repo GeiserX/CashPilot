@@ -11124,8 +11124,8 @@
     "source": "fbcea3f3f868"
   },
   "payouts.finding.overdue_tip": {
-    "text": "Il saldo è rimasto pari o superiore al minimo di pagamento di {minimum} {currency} per {days, plural, one {# giorno} other {# giorni}} fino a oggi, e a questo indirizzo non è mai arrivato nulla. Questo servizio paga in automatico quando il saldo raggiunge quel minimo, e non puoi modificarlo, quindi un pagamento era dovuto. Controlla la dashboard del servizio.",
-    "source": "e67d85937de0"
+    "text": "Il saldo è rimasto superiore al minimo di pagamento di {minimum} {currency} per {days, plural, one {# giorno} other {# giorni}} fino all'ultima lettura e ha continuato a crescere, eppure a questo indirizzo non è mai arrivato nulla. Questo servizio paga in automatico quando il saldo supera quel minimo, quindi un pagamento sembra dovuto. Non vale se hai un accordo di pagamento personalizzato con il servizio o se vieni pagato tramite Lightning. Controlla la dashboard del servizio.",
+    "source": "5fbfc75f1f48"
   },
   "payouts.go_but_has_earned_nothing": {
     "text": "Mancano {remaining}, ma di recente non ha guadagnato nulla, quindi al ritmo attuale non ci arriverà mai.",
@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "La colonna on-chain indica anche se è mai arrivato qualcosa a ogni indirizzo. Un saldo basso non dimostra nulla, perché potresti aver spostato il denaro, quindi CashPilot legge i trasferimenti in entrata. Indica che un pagamento sembra in ritardo solo per un servizio che paga in automatico a un minimo che non puoi modificare, dopo che il saldo è rimasto pari o superiore a quel minimo per una settimana e non è mai arrivato nulla.",
-    "source": "36dd13465f91"
+    "text": "La colonna on-chain indica anche se è mai arrivato qualcosa a ogni indirizzo. Un saldo basso non dimostra nulla, perché potresti aver spostato il denaro, quindi CashPilot legge i trasferimenti in entrata. Indica che un pagamento sembra in ritardo solo per un servizio che paga in automatico a un minimo che non puoi modificare, dopo che il saldo è rimasto superiore a quel minimo e ha continuato a crescere per una settimana, mentre non è mai arrivato nulla.",
+    "source": "7e460ac73542"
   },
   "payouts.rcpt.seen": {
     "text": "sono arrivati trasferimenti",

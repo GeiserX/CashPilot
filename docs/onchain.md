@@ -60,25 +60,32 @@ too.
 ### When a payout looks overdue
 
 A row can also say **payout looks overdue**. CashPilot shows this only when all
-three of these are true:
+four of these are true:
 
-- The service pays by itself once your balance reaches a minimum, and you
-  cannot change that minimum. Today only OCEAN is such a service. A pool where
-  you pick your own threshold never shows this warning: its balance can stay
-  above the catalog's minimum while nothing is due.
+- The service pays by itself once your balance passes a minimum, and you cannot
+  change that minimum. Today only OCEAN is such a service. A pool where you pick
+  your own threshold never shows this warning: its balance can stay above the
+  catalog's minimum while nothing is due.
 - Nothing has ever arrived at the payout address, and the explorer listed its
   whole history.
-- For at least 7 days in a row, up to today or yesterday, the lowest balance
-  CashPilot read each day was at or above that minimum. CashPilot read each of
-  those balances for this same address.
+- For at least 7 days in a row, up to the newest reading, the lowest balance
+  CashPilot read each day was above that minimum. A day exactly on the minimum
+  does not count. The newest reading must be from today or yesterday.
+- The balance grew during those days. A balance that only stays where it is
+  shows no new earnings, so CashPilot cannot tell whether a payout is due.
 
-A day with no reading, or a reading for another address, starts the count
-again. Readings from before CashPilot recorded the address and the day's lowest
-balance do not count, so the warning can appear only after a week of new
-readings.
+CashPilot counts back from the newest reading. A day with no reading, a reading
+for another address, or a reading in another currency ends the count. Only this
+server's own readings count: balances imported from workers do not. Readings
+from before CashPilot recorded the address and the day's lowest balance do not
+count either, so the warning can appear only after a week of new readings.
 
-The warning means a payout was due and has not arrived. Check the service's
-dashboard.
+Just before it shows the warning, CashPilot asks the explorer again and skips
+its cache. A payout that arrived a few minutes ago removes the warning at once.
+
+The warning does not apply if you have a custom payout agreement with the
+service, or if it pays you over Lightning: the explorer sees neither. Otherwise
+it means a payout looks due and has not arrived. Check the service's dashboard.
 
 ## Choose where the lookup goes
 

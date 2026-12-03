@@ -11124,8 +11124,8 @@
     "source": "fbcea3f3f868"
   },
   "payouts.finding.overdue_tip": {
-    "text": "Bakiye bugüne kadar {days, plural, one {# gün} other {# gün}} boyunca {minimum} {currency} ödeme eşiğinde veya üzerinde kaldı ve bu adrese şimdiye kadar hiçbir şey ulaşmadı. Bu hizmet, bakiye bu eşiğe ulaştığında kendiliğinden ödeme yapar ve bunu değiştiremezsiniz, bu yüzden bir ödemenin yapılmış olması gerekiyordu. Hizmetin kontrol panelini kontrol edin.",
-    "source": "e67d85937de0"
+    "text": "Bakiye son okumaya kadar {days, plural, one {# gün} other {# gün}} boyunca {minimum} {currency} ödeme eşiğinin üzerinde kaldı ve artmaya devam etti, ancak bu adrese şimdiye kadar hiçbir şey ulaşmadı. Bu hizmet, bakiye bu eşiği geçtiğinde kendiliğinden ödeme yapar, bu yüzden bir ödemenin yapılmış olması gerekiyor gibi görünüyor. Hizmetle özel bir ödeme anlaşmanız varsa veya Lightning üzerinden ödeme alıyorsanız bu durum geçerli değildir. Hizmetin kontrol panelini kontrol edin.",
+    "source": "5fbfc75f1f48"
   },
   "payouts.go_but_has_earned_nothing": {
     "text": "{remaining} kaldı, ancak bu son zamanlarda hiçbir şey kazanmadı, bu yüzden mevcut hızla oraya hiç ulaşamayacak.",
@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "On-chain sütunu, her adrese hiç bir şey ulaşıp ulaşmadığını da gösterir. Düşük bir bakiye hiçbir şey kanıtlamaz, çünkü parayı taşımış olabilirsiniz; bu yüzden CashPilot gelen transferleri okur. Ödemenin gecikmiş göründüğünü yalnızca değiştiremeyeceğiniz bir eşikte kendiliğinden ödeme yapan bir hizmet için söyler; bunun için bakiyenin bir hafta boyunca bu eşikte veya üzerinde kalmış olması ve şimdiye kadar hiçbir şeyin ulaşmamış olması gerekir.",
-    "source": "36dd13465f91"
+    "text": "On-chain sütunu, her adrese hiç bir şey ulaşıp ulaşmadığını da gösterir. Düşük bir bakiye hiçbir şey kanıtlamaz, çünkü parayı taşımış olabilirsiniz; bu yüzden CashPilot gelen transferleri okur. Ödemenin gecikmiş göründüğünü yalnızca değiştiremeyeceğiniz bir eşikte kendiliğinden ödeme yapan bir hizmet için söyler; bunun için bakiyenin bir hafta boyunca bu eşiğin üzerinde kalmış ve artmaya devam etmiş olması ve şimdiye kadar hiçbir şeyin ulaşmamış olması gerekir.",
+    "source": "7e460ac73542"
   },
   "payouts.rcpt.seen": {
     "text": "transferler ulaştı",

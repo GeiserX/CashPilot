@@ -11124,8 +11124,8 @@
     "source": "fbcea3f3f868"
   },
   "payouts.finding.overdue_tip": {
-    "text": "O saldo ficou igual ou acima do mínimo de pagamento de {minimum} {currency} por {days, plural, one {# dia} other {# dias}} até hoje, e nunca chegou nada a este endereço. Este serviço paga automaticamente quando o saldo atinge esse mínimo, e você não pode mudar isso, então um pagamento já deveria ter sido feito. Verifique o painel do serviço.",
-    "source": "e67d85937de0"
+    "text": "O saldo ficou acima do mínimo de pagamento de {minimum} {currency} por {days, plural, one {# dia} other {# dias}} até a leitura mais recente e continuou crescendo, mas nunca chegou nada a este endereço. Este serviço paga automaticamente quando o saldo passa desse mínimo, então parece que um pagamento já deveria ter sido feito. Isso não se aplica se você tiver um acordo de pagamento personalizado com o serviço ou receber pagamentos via Lightning. Verifique o painel do serviço.",
+    "source": "5fbfc75f1f48"
   },
   "payouts.go_but_has_earned_nothing": {
     "text": "Faltam {remaining}, mas isto não ganhou nada recentemente, então no ritmo atual nunca vai chegar lá.",
@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "A coluna on-chain também mostra se algo já chegou a cada endereço. Um saldo baixo não prova nada, porque você pode ter movido o dinheiro, então o CashPilot lê as transferências recebidas. Ele só diz que um pagamento parece atrasado para um serviço que paga automaticamente quando o saldo atinge um mínimo que você não pode mudar, e só depois que o saldo ficou igual ou acima desse mínimo por uma semana e nunca chegou nada.",
-    "source": "36dd13465f91"
+    "text": "A coluna on-chain também mostra se algo já chegou a cada endereço. Um saldo baixo não prova nada, porque você pode ter movido o dinheiro, então o CashPilot lê as transferências recebidas. Ele só diz que um pagamento parece atrasado para um serviço que paga automaticamente quando o saldo atinge um mínimo que você não pode mudar, e só depois que o saldo ficou acima desse mínimo por uma semana e continuou crescendo, sem que nada tenha chegado.",
+    "source": "7e460ac73542"
   },
   "payouts.rcpt.seen": {
     "text": "transferências chegaram",

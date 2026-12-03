@@ -1700,7 +1700,12 @@ async def _collect_bounded(collector) -> Any:
 
     async with _collection_semaphore:
         try:
-            return await collector.collect()
+            result = await collector.collect()
+            # The UTC day the provider answered, not the day the run gets to
+            # writing it: a reading taken at 23:59 belongs to that day.
+            with contextlib.suppress(AttributeError, TypeError):
+                result.observed_on = datetime.now(UTC).strftime("%Y-%m-%d")
+            return result
         except Exception as exc:
             collectors_base.log_failure(logger, collector.platform or type(collector).__name__, exc)
             return collectors_base.EarningsResult(
@@ -2502,6 +2507,7 @@ async def _run_collection() -> None:
                             fx_rate_usd=exchange_rates.to_usd(1.0, result.currency),
                             earned=earned,
                             payout_address=getattr(result, "payout_address", None),
+                            date=getattr(result, "observed_on", None),
                         )
                         logger.info("Collected %s: %.4f %s", result.platform, result.balance, result.currency)
                         if getattr(result, "hashrate", None) is not None:
@@ -14296,6 +14302,10 @@ async def api_worker_earnings_import(request: Request, body: EarningsImport) -> 
     """
     cid = (body.client_id or "").strip()
     if not cid:
+        raise HTTPException(status_code=400, detail=t("api.client_id_required"))
+    if cid == "server":
+        # The source of this server's own readings. An import under it would
+        # overwrite them, and with them the payout evidence they carry.
         raise HTTPException(status_code=400, detail=t("api.client_id_required"))
 
     state = await _authenticate_worker_heartbeat(request, cid)

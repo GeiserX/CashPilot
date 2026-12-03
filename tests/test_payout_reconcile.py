@@ -18,7 +18,7 @@ def obs(*pairs):
 
 
 #: One reading a day, as CashPilot records them: 0 on 1 July, 5 from 10 July,
-#: 12 on 20 July. A day with no reading ends a run (see _held_at_or_above).
+#: 12 on 20 July. A day with no reading ends a run (see _held_above).
 RISING_LONG = obs(
     *zip(
         [f"2026-07-{d:02d}" for d in range(1, 21)],
@@ -28,7 +28,7 @@ RISING_LONG = obs(
 )
 
 #: A service that pays by itself once 5 units have accrued, in the unit the
-#: balance is recorded in. RISING_LONG holds at or above 5 for 10 days.
+#: balance is recorded in. RISING_LONG holds above 5 for 9 days.
 AUTO = pr.PayoutTerms(automatic=True, minimum=Decimal("5"), currency="KAS")
 
 
@@ -158,6 +158,13 @@ class TestItRefusesToSpeakTooSoon:
             address="0xabc", observations=obs(*[(d, 6 + i) for i, d in enumerate(days)]), receipts=[], terms=AUTO
         )
         assert v["is_finding"] and v["held_days"] == 11
+
+    def test_a_day_exactly_on_the_minimum_ends_the_run(self):
+        """At the minimum the service may have just paid and refilled: only above counts."""
+        days = [f"2026-07-{d:02d}" for d in range(1, 13)]
+        amounts = [6, 7, 8, 9, 10, 5, 11, 12, 13, 14, 15, 16]
+        v = pr.reconcile(address="0xabc", observations=obs(*zip(days, amounts, strict=True)), receipts=[], terms=AUTO)
+        assert v["state"] == pr.BELOW_MINIMUM and not v["is_finding"]
 
     def test_unparseable_days_refuse_rather_than_assume(self):
         """A bad date must not be treated as a wide enough window."""

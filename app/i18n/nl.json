@@ -11124,8 +11124,8 @@
     "source": "fbcea3f3f868"
   },
   "payouts.finding.overdue_tip": {
-    "text": "Het saldo staat al {days, plural, one {# dag} other {# dagen}} tot en met vandaag op of boven het uitbetalingsminimum van {minimum} {currency}, en er is nog nooit iets op dit adres binnengekomen. Deze dienst betaalt vanzelf uit zodra het saldo dat minimum bereikt, en je kunt dat niet wijzigen, dus er had al een uitbetaling moeten komen. Controleer het dashboard van de dienst.",
-    "source": "e67d85937de0"
+    "text": "Het saldo staat al {days, plural, one {# dag} other {# dagen}} tot en met de laatste meting boven het uitbetalingsminimum van {minimum} {currency} en is blijven groeien, maar er is nog nooit iets op dit adres binnengekomen. Deze dienst betaalt vanzelf uit zodra het saldo boven dat minimum komt, dus er lijkt een uitbetaling te moeten komen. Dit geldt niet als je een eigen uitbetalingsafspraak met de dienst hebt of via Lightning wordt uitbetaald. Controleer het dashboard van de dienst.",
+    "source": "5fbfc75f1f48"
   },
   "payouts.go_but_has_earned_nothing": {
     "text": "Nog {remaining} te gaan, maar dit heeft de laatste tijd niets verdiend, dus in het huidige tempo komt het er helemaal niet.",
@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "De on-chain-kolom laat ook zien of er ooit iets op elk adres is binnengekomen. Een laag saldo bewijst niets, want je kunt het geld hebben verplaatst, dus CashPilot leest de inkomende overboekingen. Het meldt alleen dat een uitbetaling achterstallig lijkt bij een dienst die vanzelf uitbetaalt bij een minimum dat je niet kunt wijzigen, nadat het saldo een week op of boven dat minimum heeft gestaan en er nog nooit iets is binnengekomen.",
-    "source": "36dd13465f91"
+    "text": "De on-chain-kolom laat ook zien of er ooit iets op elk adres is binnengekomen. Een laag saldo bewijst niets, want je kunt het geld hebben verplaatst, dus CashPilot leest de inkomende overboekingen. Het meldt alleen dat een uitbetaling achterstallig lijkt bij een dienst die vanzelf uitbetaalt bij een minimum dat je niet kunt wijzigen, nadat het saldo een week boven dat minimum heeft gestaan en is blijven groeien, terwijl er nog nooit iets is binnengekomen.",
+    "source": "7e460ac73542"
   },
   "payouts.rcpt.seen": {
     "text": "overboekingen zijn binnengekomen",

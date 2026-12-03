@@ -1819,9 +1819,11 @@ async def upsert_earnings(
                 balance = excluded.balance,
                 currency = excluded.currency,
                 earned = excluded.earned,
-                -- A day read for two addresses belongs to neither.
+                -- A day read for two addresses, or in two units, belongs to
+                -- no address: its low may be in another unit than its balance.
                 payout_address = CASE
-                    WHEN earnings.payout_address IS excluded.payout_address THEN earnings.payout_address
+                    WHEN earnings.payout_address IS excluded.payout_address
+                     AND earnings.currency IS excluded.currency THEN earnings.payout_address
                     ELSE '' END,
                 -- A row from before this column has an unknown low for the
                 -- day, and it stays unknown: the earlier readings are gone.
@@ -1845,8 +1847,10 @@ async def upsert_earnings(
                -- running total moved, and the first reading of the day after
                -- an upgrade must gain its running total.
                OR earnings.earned IS NOT excluded.earned
-               -- The same balance read for another address still unbinds the day.
+               -- The same balance read for another address, or in another
+               -- unit, still unbinds the day.
                OR (earnings.payout_address IS NOT excluded.payout_address AND earnings.payout_address IS NOT '')
+               OR earnings.currency IS NOT excluded.currency
             """,
             (platform, balance, currency, date, fx_rate_usd, source, earned, payout_address, balance),
         )
@@ -1906,9 +1910,14 @@ async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
                     balance = excluded.balance,
                     currency = excluded.currency,
                     fx_rate_usd = COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd),
+                    -- An imported balance carries no address and no low, so a
+                    -- day it overwrites no longer proves anything about either.
+                    payout_address = CASE WHEN earnings.payout_address IS NULL THEN NULL ELSE '' END,
+                    daily_low = NULL,
                     created_at = datetime('now')
                 WHERE earnings.balance != excluded.balance
                    OR earnings.fx_rate_usd IS NULL
+                   OR earnings.currency IS NOT excluded.currency
                 """,
                 rows,
             )
@@ -6113,20 +6122,19 @@ async def get_balance_history(platform: str, days: int = 30) -> list[dict[str, A
         await db.close()
 
 
-async def get_bound_daily_lows(platform: str, payout_address: str, days: int = 90) -> list[dict[str, Any]]:
-    """Oldest-first daily lows this server read for ``payout_address`` itself.
+async def get_server_daily_lows(platform: str, days: int = 90) -> list[dict[str, Any]]:
+    """Oldest-first days this server read ``platform``: each day's low, unit and
+    the payout address it was read for (None unknown, '' more than one).
 
-    Only rows that carry their own day's low and were read for exactly this
-    address count: a legacy row, a client's pushed history or a day that saw
-    two addresses says nothing about this one (CashPilot-ftrt).
+    Every day, bound or not, so a caller can see that a newer day breaks a run
+    (CashPilot-ftrt). A client's pushed history is not this server's reading.
     """
     db = await _get_db()
     try:
         cursor = await db.execute(
-            "SELECT date, daily_low, currency FROM earnings "
-            "WHERE platform = ? AND source = 'server' AND payout_address = ? "
-            "AND daily_low IS NOT NULL AND date >= date('now', ?) ORDER BY date ASC",
-            (platform, payout_address, f"-{int(days)} days"),
+            "SELECT date, daily_low, currency, payout_address FROM earnings "
+            "WHERE platform = ? AND source = 'server' AND date >= date('now', ?) ORDER BY date ASC",
+            (platform, f"-{int(days)} days"),
         )
         return [dict(r) for r in await cursor.fetchall()]
     finally:

@@ -414,8 +414,14 @@ def normalise(chain: str, address: str) -> str:
     return text
 
 
-async def receipts(chain: str, address: str, *, client: httpx.AsyncClient | None = None) -> dict[str, Any]:
-    """Whether anything ever arrived at ``address`` on ``chain``, or why we cannot tell."""
+async def receipts(
+    chain: str, address: str, *, client: httpx.AsyncClient | None = None, fresh: bool = False
+) -> dict[str, Any]:
+    """Whether anything ever arrived at ``address`` on ``chain``, or why we cannot tell.
+
+    ``fresh`` skips the cached answer (a running back-off still applies), for a
+    caller about to say something a payout minutes ago would make untrue.
+    """
     slug = (chain or "").lower()
     if slug in _UNSUPPORTED_WHY:
         reason, detail = _UNSUPPORTED_WHY[slug]
@@ -467,7 +473,7 @@ async def receipts(chain: str, address: str, *, client: httpx.AsyncClient | None
         return _result(UNSUPPORTED, slug, detail="No explorer is configured for this chain.", reason="no_explorer")
 
     cache_key = (slug, address, resolved)
-    hit = _cache.get(cache_key)
+    hit = None if fresh else _cache.get(cache_key)
     if hit and hit[0] > _now():
         return dict(hit[1])
     try:

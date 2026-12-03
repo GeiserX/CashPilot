@@ -11124,8 +11124,8 @@
     "source": "fbcea3f3f868"
   },
   "payouts.finding.overdue_tip": {
-    "text": "Số dư đã ở mức bằng hoặc cao hơn ngưỡng thanh toán {minimum} {currency} trong {days, plural, other {# ngày}} tính đến hôm nay, và chưa từng có gì đến địa chỉ này. Dịch vụ này tự thanh toán khi số dư đạt ngưỡng đó và bạn không thể thay đổi điều này, nên lẽ ra đã phải có một khoản thanh toán. Hãy kiểm tra bảng điều khiển của dịch vụ.",
-    "source": "e67d85937de0"
+    "text": "Số dư đã ở mức cao hơn ngưỡng thanh toán {minimum} {currency} trong {days, plural, other {# ngày}} tính đến lần đọc gần nhất và vẫn tiếp tục tăng, nhưng chưa từng có gì đến địa chỉ này. Dịch vụ này tự thanh toán khi số dư vượt ngưỡng đó, nên có vẻ đã đến lúc phải có một khoản thanh toán. Điều này không áp dụng nếu bạn có thỏa thuận thanh toán riêng với dịch vụ hoặc được thanh toán qua Lightning. Hãy kiểm tra bảng điều khiển của dịch vụ.",
+    "source": "5fbfc75f1f48"
   },
   "payouts.go_but_has_earned_nothing": {
     "text": "Còn {remaining} nữa, nhưng gần đây dịch vụ này không kiếm được gì, nên với tốc độ hiện tại nó sẽ không bao giờ đạt tới.",
@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Cột on-chain cũng cho biết đã từng có gì đến mỗi địa chỉ hay chưa. Số dư thấp không chứng minh điều gì, vì bạn có thể đã chuyển tiền đi, nên CashPilot đọc các giao dịch chuyển đến. CashPilot chỉ báo khoản thanh toán có vẻ bị trễ đối với dịch vụ tự thanh toán khi đạt một ngưỡng mà bạn không thể thay đổi, sau khi số dư đã ở mức bằng hoặc cao hơn ngưỡng đó trong một tuần và chưa từng có gì đến.",
-    "source": "36dd13465f91"
+    "text": "Cột on-chain cũng cho biết đã từng có gì đến mỗi địa chỉ hay chưa. Số dư thấp không chứng minh điều gì, vì bạn có thể đã chuyển tiền đi, nên CashPilot đọc các giao dịch chuyển đến. CashPilot chỉ báo khoản thanh toán có vẻ bị trễ đối với dịch vụ tự thanh toán khi đạt một ngưỡng mà bạn không thể thay đổi, sau khi số dư đã ở mức cao hơn ngưỡng đó và vẫn tiếp tục tăng suốt một tuần mà chưa từng có gì đến.",
+    "source": "7e460ac73542"
   },
   "payouts.rcpt.seen": {
     "text": "đã có giao dịch chuyển đến",

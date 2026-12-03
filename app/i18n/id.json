@@ -11124,8 +11124,8 @@
     "source": "fbcea3f3f868"
   },
   "payouts.finding.overdue_tip": {
-    "text": "Saldo sudah berada pada atau di atas batas minimum pembayaran {minimum} {currency} selama {days, plural, other {# hari}} hingga hari ini, dan belum pernah ada yang masuk ke alamat ini. Layanan ini membayar secara otomatis begitu saldo mencapai batas minimum itu, dan Anda tidak dapat mengubahnya, jadi seharusnya pembayaran sudah dilakukan. Periksa dasbor layanan tersebut.",
-    "source": "e67d85937de0"
+    "text": "Saldo sudah berada di atas batas minimum pembayaran {minimum} {currency} selama {days, plural, other {# hari}} hingga pembacaan terakhir dan terus bertambah, tetapi belum pernah ada yang masuk ke alamat ini. Layanan ini membayar secara otomatis begitu saldo melewati batas minimum itu, jadi tampaknya pembayaran sudah jatuh tempo. Hal ini tidak berlaku jika Anda memiliki perjanjian pembayaran khusus dengan layanan tersebut atau dibayar melalui Lightning. Periksa dasbor layanan tersebut.",
+    "source": "5fbfc75f1f48"
   },
   "payouts.go_but_has_earned_nothing": {
     "text": "Kurang {remaining} lagi, tetapi layanan ini belum menghasilkan apa pun akhir-akhir ini, jadi dengan laju saat ini layanan ini sama sekali tidak akan mencapainya.",
@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Kolom on-chain juga menunjukkan apakah ada sesuatu yang pernah masuk ke setiap alamat. Saldo yang rendah tidak membuktikan apa pun, karena Anda mungkin sudah memindahkan uangnya, jadi CashPilot membaca transfer masuk. CashPilot menyatakan pembayaran tampaknya terlambat hanya untuk layanan yang membayar secara otomatis pada batas minimum yang tidak dapat Anda ubah, setelah saldo berada pada atau di atas batas itu selama seminggu dan belum pernah ada yang masuk.",
-    "source": "36dd13465f91"
+    "text": "Kolom on-chain juga menunjukkan apakah ada sesuatu yang pernah masuk ke setiap alamat. Saldo yang rendah tidak membuktikan apa pun, karena Anda mungkin sudah memindahkan uangnya, jadi CashPilot membaca transfer masuk. CashPilot menyatakan pembayaran tampaknya terlambat hanya untuk layanan yang membayar secara otomatis pada batas minimum yang tidak dapat Anda ubah, setelah saldo berada di atas batas itu dan terus bertambah selama seminggu sementara belum pernah ada yang masuk.",
+    "source": "7e460ac73542"
   },
   "payouts.rcpt.seen": {
     "text": "transfer sudah masuk",

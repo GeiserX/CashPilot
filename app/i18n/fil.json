@@ -11124,8 +11124,8 @@
     "source": "fbcea3f3f868"
   },
   "payouts.finding.overdue_tip": {
-    "text": "Nanatili ang balance sa o lampas sa {minimum} {currency} na payout minimum nang {days, plural, one {# araw} other {# araw}} hanggang ngayon, at wala pang kahit anong dumating sa address na ito. Kusang nagbabayad ang serbisyong ito kapag naabot ng balance ang minimum na iyon, at hindi mo ito mababago, kaya dapat ay may payout na. Tingnan ang dashboard ng serbisyo.",
-    "source": "e67d85937de0"
+    "text": "Nanatili ang balance na lampas sa {minimum} {currency} na payout minimum nang {days, plural, one {# araw} other {# araw}} hanggang sa pinakahuling reading at patuloy na lumaki, pero wala pang kahit anong dumating sa address na ito. Kusang nagbabayad ang serbisyong ito kapag lumampas ang balance sa minimum na iyon, kaya mukhang dapat ay may payout na. Hindi ito naaangkop kung may custom na kasunduan ka sa serbisyo tungkol sa payout o sa pamamagitan ng Lightning ka binabayaran. Tingnan ang dashboard ng serbisyo.",
+    "source": "5fbfc75f1f48"
   },
   "payouts.go_but_has_earned_nothing": {
     "text": "{remaining} pa ang kulang, pero wala itong kinita kamakailan, kaya sa kasalukuyang bilis ay hindi ito aabot kailanman.",
@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Ipinapakita rin ng on-chain na column kung may dumating na ba kahit kailan sa bawat address. Walang pinapatunayan ang mababang balanse, dahil baka nailipat mo na ang pera, kaya binabasa ng CashPilot ang mga papasok na transfer. Sinasabi lang nito na mukhang huli na ang payout para sa serbisyong kusang nagbabayad pagkaabot ng minimum na hindi mo mababago, matapos manatili ang balance sa o lampas sa minimum na iyon nang isang linggo at wala pang kahit anong dumating.",
-    "source": "36dd13465f91"
+    "text": "Ipinapakita rin ng on-chain na column kung may dumating na ba kahit kailan sa bawat address. Walang pinapatunayan ang mababang balanse, dahil baka nailipat mo na ang pera, kaya binabasa ng CashPilot ang mga papasok na transfer. Sinasabi lang nito na mukhang huli na ang payout para sa serbisyong kusang nagbabayad pagkaabot ng minimum na hindi mo mababago, matapos manatili ang balance na lampas sa minimum na iyon at patuloy na lumaki nang isang linggo habang wala pang kahit anong dumating.",
+    "source": "7e460ac73542"
   },
   "payouts.rcpt.seen": {
     "text": "may dumating na mga transfer",

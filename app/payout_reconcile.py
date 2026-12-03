@@ -30,7 +30,7 @@ because keyless public JSON-RPC cannot list transfers. Without one,
 
 Silence at an address means something only when a payout was DUE, and that
 needs ``PayoutTerms``: the service pays by itself, the payee's own threshold is
-known in the unit of the recorded balance, and that balance held at or above it
+known in the unit of the recorded balance, and that balance stayed above it
 for MIN_SPAN_DAYS. Without terms there is no finding.
 
 Terms come only from ``app/payout_findings.py``, and only where each input is
@@ -86,8 +86,13 @@ PAID_ON_REQUEST = "paid_on_request"
 """The service pays only when the user asks, so an address that has received
 nothing says nothing about the service. Not a finding."""
 
+NO_PAYOUT_CHANCE = "no_payout_chance"
+"""The balance stayed above the minimum but did not grow while it did, so the
+service may not have had a chance to pay (a pool pays when it finds a block,
+and the balance grows when it does). Not a finding."""
+
 BELOW_MINIMUM = "below_minimum"
-"""The recorded balance has not stayed at or above the payout minimum for long
+"""The recorded balance has not stayed above the payout minimum for long
 enough, so no payout is due yet. Not a finding."""
 
 NOTHING_EVER_ARRIVED = "nothing_ever_arrived"
@@ -160,8 +165,11 @@ def _span_days(observations: list[Observation]) -> int:
     return (last - first).days
 
 
-def _held_at_or_above(observations: list[Observation], minimum: Decimal) -> list[Observation]:
-    """The latest unbroken run of observations at or above ``minimum``.
+def _held_above(observations: list[Observation], minimum: Decimal) -> list[Observation]:
+    """The latest unbroken run of observations strictly above ``minimum``.
+
+    Strictly: a pool pays once the balance passes its threshold, so a balance
+    sitting exactly on it may not be due.
 
     A reading below the minimum ends the run: the balance dropped (a payout to
     some other address, or a reset), or it never got there. Either way the time
@@ -172,7 +180,7 @@ def _held_at_or_above(observations: list[Observation], minimum: Decimal) -> list
 
     run: list[Observation] = []
     for o in sorted(observations, key=lambda o: o.day):
-        if o.amount < minimum:
+        if o.amount <= minimum:
             run = []
             continue
         if run:
@@ -272,18 +280,29 @@ def reconcile(
     ):
         return _verdict(TERMS_UNKNOWN, "We cannot tell whether the balance reached the payout minimum.")
 
-    held = _held_at_or_above(obs, terms.minimum)
+    held = _held_above(obs, terms.minimum)
     held_days = _span_days(held)
     if held_days < MIN_SPAN_DAYS:
         return _verdict(
             BELOW_MINIMUM,
-            f"The balance has not stayed at or above the payout minimum ({terms.minimum} {terms.currency}) "
+            f"The balance has not stayed above the payout minimum ({terms.minimum} {terms.currency}) "
             f"for at least {MIN_SPAN_DAYS} days, so no payout is due yet.",
+        )
+
+    # It must have GROWN while already above the minimum. A pool credits you
+    # when it finds a block and pays in that same block, so growth inside the
+    # run means a block passed while a payout was due. A flat run may be a
+    # stretch with no block, when the pool had no chance to pay.
+    if held[-1].amount <= held[0].amount:
+        return _verdict(
+            NO_PAYOUT_CHANCE,
+            "The balance stayed above the payout minimum but did not grow, so the service may not "
+            "have had a chance to pay yet.",
         )
 
     return _verdict(
         NOTHING_EVER_ARRIVED,
-        f"The balance stayed at or above the payout minimum for {held_days} days, "
+        f"The balance stayed above the payout minimum for {held_days} days, "
         "but nothing has ever arrived at this payout address.",
         held_days=held_days,
     )

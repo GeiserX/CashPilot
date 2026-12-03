@@ -11124,8 +11124,8 @@
     "source": "fbcea3f3f868"
   },
   "payouts.finding.overdue_tip": {
-    "text": "Hasta hoy, el saldo lleva {days, plural, one {# día} other {# días}} igual o por encima del mínimo de pago de {minimum} {currency}, y nunca ha llegado nada a esta dirección. Este servicio paga por sí solo cuando el saldo alcanza ese mínimo, y no puedes cambiarlo, así que ya debería haber llegado un pago. Revisa el panel del servicio.",
-    "source": "e67d85937de0"
+    "text": "Hasta la última lectura, el saldo lleva {days, plural, one {# día} other {# días}} por encima del mínimo de pago de {minimum} {currency} y sigue creciendo, pero nunca ha llegado nada a esta dirección. Este servicio paga por sí solo cuando el saldo supera ese mínimo, así que parece que ya debería haber llegado un pago. Esto no se aplica si tienes un acuerdo de pago personalizado con el servicio o cobras por Lightning. Revisa el panel del servicio.",
+    "source": "5fbfc75f1f48"
   },
   "payouts.go_but_has_earned_nothing": {
     "text": "Faltan {remaining}, pero no ha ganado nada últimamente, así que al ritmo actual no llegará nunca.",
@@ -11264,8 +11264,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "La columna on-chain también indica si alguna vez llegó algo a cada dirección. Un saldo bajo no demuestra nada, porque puedes haber movido el dinero, así que CashPilot lee las transferencias entrantes. Solo indica que un pago parece atrasado en un servicio que paga por sí solo a partir de un mínimo que no puedes cambiar, cuando el saldo lleva una semana igual o por encima de ese mínimo y nunca ha llegado nada.",
-    "source": "36dd13465f91"
+    "text": "La columna on-chain también indica si alguna vez llegó algo a cada dirección. Un saldo bajo no demuestra nada, porque puedes haber movido el dinero, así que CashPilot lee las transferencias entrantes. Solo indica que un pago parece atrasado en un servicio que paga por sí solo a partir de un mínimo que no puedes cambiar, cuando el saldo lleva una semana por encima de ese mínimo y sigue creciendo, sin que nunca haya llegado nada.",
+    "source": "7e460ac73542"
   },
   "payouts.rcpt.seen": {
     "text": "han llegado transferencias",
