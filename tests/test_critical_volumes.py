@@ -185,6 +185,17 @@ class TestRemoveGuard:
 
         container.remove.assert_not_called()
 
+    def test_failed_removal_leaves_a_fenced_container_held(self):
+        container = _container([])
+        container.remove.side_effect = orchestrator.APIError("remove failed")
+        with (
+            patch.object(orchestrator, "_find_container", return_value=container),
+            patch.object(orchestrator, "_mark_stopped") as mark,
+            pytest.raises(orchestrator.APIError, match="remove failed"),
+        ):
+            orchestrator.remove_service("mysterium")
+        mark.assert_called_once_with(container.name, True, strict=True)
+
     def test_the_fence_guard_cannot_start_the_container_during_removal(self):
         container = _container([])
         lock = Lock()
@@ -194,6 +205,7 @@ class TestRemoveGuard:
         with (
             patch.object(orchestrator, "_find_container", return_value=container),
             patch.object(orchestrator, "GATED_DEPLOY_LOCK", lock),
+            patch.object(orchestrator, "_mark_stopped"),
         ):
             orchestrator.remove_service("mysterium")
 
