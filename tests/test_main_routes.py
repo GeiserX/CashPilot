@@ -377,10 +377,11 @@ class TestLoginRoute:
             patch("app.main.database.get_user_by_username", new_callable=AsyncMock, return_value=user),
             patch("app.main.auth.verify_password", return_value=True),
             patch("app.main.auth.create_session_token", return_value="tok"),
-            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie),
+            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie) as mock_cookie,
         ):
             resp = client.post("/login", data={"username": "admin", "password": "pass"}, follow_redirects=False)
             assert resp.status_code == 303
+            mock_cookie.assert_called_once()
 
     def test_login_bad_password(self, client):
         user = {"id": 1, "username": "admin", "password": "hashed", "role": "owner"}
@@ -431,7 +432,7 @@ class TestRegisterRoute:
             patch("app.main.database.create_first_owner", new_callable=AsyncMock, return_value=1),
             patch("app.main.database.delete_config_keys", new_callable=AsyncMock),
             patch("app.main.auth.create_session_token", return_value="tok"),
-            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie),
+            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie) as mock_cookie,
         ):
             resp = client.post(
                 "/register",
@@ -444,6 +445,7 @@ class TestRegisterRoute:
                 follow_redirects=False,
             )
             assert resp.status_code == 303
+            mock_cookie.assert_called_once()
 
     def test_register_first_user_requires_setup_token(self, client):
         # When a first-run setup token is active, registering without it is refused
@@ -478,7 +480,7 @@ class TestRegisterRoute:
             patch("app.main.database.create_first_owner", new_callable=AsyncMock, return_value=1),
             patch("app.main.database.delete_config_keys", new_callable=AsyncMock) as del_keys,
             patch("app.main.auth.create_session_token", return_value="tok"),
-            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie),
+            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie) as mock_cookie,
         ):
             resp = client.post(
                 "/register",
@@ -491,6 +493,7 @@ class TestRegisterRoute:
                 follow_redirects=False,
             )
             assert resp.status_code == 303
+            mock_cookie.assert_called_once()
             del_keys.assert_awaited_once_with(["_setup_token"])
             assert setup_token.active() is None
 
@@ -1709,13 +1712,14 @@ class TestChangeOwnPassword:
             patch("app.main.database.update_user_password", new_callable=AsyncMock) as mock_upd,
             patch("app.main.auth.set_user_pwd_epoch") as mock_epoch,
             patch("app.main.auth.create_session_token", return_value="tok"),
-            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie),
+            patch("app.main.auth.set_session_cookie", side_effect=_set_session_cookie) as mock_cookie,
         ):
             resp = client.post(
                 "/api/users/me/password",
                 json={"current_password": "oldpassword1", "new_password": "newpassword123"},
             )
             assert resp.status_code == 200
+            mock_cookie.assert_called_once()
             assert resp.json()["status"] == "password_changed"
             mock_upd.assert_called_once_with(1, "hashed-new")
             mock_epoch.assert_called_once_with(1, 123.0)
