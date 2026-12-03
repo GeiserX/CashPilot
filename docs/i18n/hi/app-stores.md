@@ -1,5 +1,5 @@
 ---
-source_hash: 9a66af04ce36
+source_hash: 66d4fbfd102f
 ---
 # ऐप स्टोर { #app-stores }
 
@@ -87,7 +87,8 @@ Community Applications किसी इंस्टॉल किए हुए �
    टेम्पलेट से **Filtered socket** path, `DOCKER_HOST`, fingerprint और
    `--label cashpilot.deployed-by=worker` extra parameter जोड़ें। या कंटेनर हटाकर
    उसी **Data** फ़ोल्डर के साथ टेम्पलेट फिर से इंस्टॉल करें।
-   **Repository** में वही `X.Y.Z` वर्ज़न सेट करें जिसका इस्तेमाल नीति के लिए किया था।
+   **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) में वही `X.Y.Z` वर्ज़न सेट करें जिसका इस्तेमाल नीति के लिए किया था।
+   डैशबोर्ड के **Repository** को `drumsergio/cashpilot:X.Y.Z` पर सेट करें।
 
 https://github.com/GeiserX/CashPilot/tree/main/unraid के टेम्पलेट डैशबोर्ड और वर्कर को किसी खास रिलीज़ पर पिन करते हैं। इंस्टॉल किए गए कंटेनर अपने इमेज टैग रखते हैं। अपग्रेड के लिए पहले वर्कर रोकें और मौजूदा प्रॉक्सी टेम्पलेट से लक्षित वर्कर वर्ज़न का नीति आदेश लें।
 
@@ -106,7 +107,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid के टेम्पल�
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   नीति लागू करने के बाद `cashpilot-socket-proxy` को फिर से शुरू करें। वर्कर के एक ही संपादन में **Repository** को लक्षित वर्ज़न पर और **Proxy policy fingerprint** को नए फ़िंगरप्रिंट पर सेट करें। डैशबोर्ड के **Repository** में भी वही वर्ज़न सेट करें।
+   नीति लागू करने के बाद `cashpilot-socket-proxy` को फिर से शुरू करें। वर्कर के एक ही संपादन में **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) को लक्षित वर्ज़न पर और **Proxy policy fingerprint** को नए फ़िंगरप्रिंट पर सेट करें। डैशबोर्ड के **Repository** (`drumsergio/cashpilot:X.Y.Z`) में भी वही वर्ज़न सेट करें।
 
 ### TrueNAS SCALE { #truenas-scale }
 
