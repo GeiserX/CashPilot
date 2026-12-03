@@ -716,11 +716,12 @@ _JAVA_PRINTF = re.compile(
     r"(?:(\d+)\$)?((?:[-#+0,(< ]|&lt;)*)(\d+)?(?:\.(\d+))?"
     r"([bBhHsScCdoxXeEfgGaA%n]|[tT][HIklMSLNpzZsQBbhAaCYyjmdeRTrDFc])"
 )
-# Preserve an opening tag after a literal percent (100%<br /> or 100% <b>).
-# Otherwise, recognize a relative conversion before a trailing ">" can
-# make it look like a tag (%<s >).
+# Preserve an opening tag after a literal percent (100%<br /> or 100% <b>),
+# and <b > when a matching </b> follows. Otherwise, recognize a relative
+# conversion before a trailing ">" can make it look like a tag (%<s >).
 _JAVA_PRINTF_OR_TAG = re.compile(
-    r"(?!% ?<[A-Za-z][\w:.-]*(?:>|[ \t]*/>|[ \t]+[^\s<>/=]+\s*=))"
+    r"(?!% ?<(?:[A-Za-z][\w:.-]*(?:>|[ \t]*/>|[ \t]+[^\s<>/=]+\s*=)"
+    r"|(?P<paired>[A-Za-z][\w:.-]*)[ \t]+>(?s:.*?)</(?P=paired)[ \t]*>))"
     rf"{_JAVA_PRINTF.pattern}|{_TAG.pattern}"
 )
 _PY_NAMED = re.compile(r"%\(([A-Za-z_][A-Za-z0-9_]*)\)[-#+0 ]*\d*(?:\.\d+)?([sdfiuxXeEgGoc])")
