@@ -1074,6 +1074,13 @@ def get_services_by_category() -> dict[str, list[dict[str, Any]]]:
     return grouped
 
 
+def payout_account_key(slug: str) -> str | None:
+    """Return the settings key that scopes a service's repeat payout tier."""
+    service = get_service(slug)
+    cashout = (service or {}).get("cashout") or {}
+    return f"{slug}_email" if cashout.get("min_after_first") is not None else None
+
+
 def get_service(slug: str) -> dict[str, Any] | None:
     """Look up a single service by slug (returns a shallow copy)."""
     if not _by_slug:
