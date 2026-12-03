@@ -554,7 +554,13 @@ def _forget_removed_copy(name: str) -> None:
         try:
             records = _read_names(MOVE_MARKER)
             kept = {record for record in records if not record.startswith(f"{name}@")}
-            if kept != records:
+            if kept == records:
+                return
+            if (
+                not {name, name + _WATCHDOG_CLEAR_SUFFIX} & _read_names(HELD_MARKER)
+                and name not in _read_names(TRIPPED_MARKER)
+                and not any(key.startswith(f"{name}@") for key in _read_names(CONTAINER_MARKER))
+            ):
                 _write_names(MOVE_MARKER, kept)
         except OSError as exc:
             logger.warning("Could not clear the removed move of %s: %s", name, exc)
@@ -3115,11 +3121,12 @@ def _remove_original(
         _remove_quietly(original, stop_timeout, volumes=replacing_tunnel, stop=False)
     else:
         cap_hold = clear_hold is not None and bool(recovery_source_id)
+        pending_check = move[0] + _WATCHDOG_CLEAR_SUFFIX
         try:
             if cap_hold:
                 # A worker exit or unreadable source also leaves the cap's
                 # Start unconfirmed. Keep it held until a source check succeeds.
-                _set_id(HELD_MARKER, move[0] + _WATCHDOG_CLEAR_SUFFIX, True, strict=True)
+                _set_id(HELD_MARKER, pending_check, True, strict=True)
             if committed:
                 _flush_move_commit()
             else:
@@ -3127,22 +3134,34 @@ def _remove_original(
                 # the original. Persist the decision while the hold is in place.
                 _record_pair(MOVE_MARKER, *move, phase="committed")
         except ProxyTunnelError as exc:
+            if cap_hold and not committed:
+                with contextlib.suppress(OSError, RecoveryConflict):
+                    if _move_record(move[0])[-1] == "started-and-ready":
+                        _set_id(HELD_MARKER, pending_check, False)
             raise _MoveCommitPending(str(exc), exc.status_code) from exc
         except OSError as exc:
             logger.warning("Could not flush the move of %s: %s", move[0], exc)
             raise _MoveCommitPending(t("err.proxy_tunnel.could_not_record_created_container", name=move[0])) from exc
-        if clear_hold and not cap_hold:
-            try:
+        try:
+            if clear_hold and not cap_hold:
                 clear_hold()
-            except ProxyTunnelError as exc:
-                # No DELETE was sent. An uncommitted move can roll back only
-                # once its old phase is back on disk.
-                if not committed:
-                    try:
-                        _record_pair(MOVE_MARKER, *move, phase="started-and-ready")
-                    except ProxyTunnelError as pending:
-                        raise _MoveCommitPending(str(exc), exc.status_code) from pending
-                raise
+            try:
+                _successor_ready(client, original, replacement, False, None, "")
+            except (DockerException, requests.exceptions.RequestException) as exc:
+                raise ProxyTunnelError(
+                    t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name)
+                ) from exc
+        except ProxyTunnelError as exc:
+            # No DELETE was sent. Only a first commit can be undone, and
+            # only after the former phase is back on disk.
+            if not committed:
+                try:
+                    _record_pair(MOVE_MARKER, *move, phase="started-and-ready")
+                except ProxyTunnelError as pending:
+                    raise _MoveCommitPending(str(exc), exc.status_code) from pending
+                if cap_hold:
+                    _set_id(HELD_MARKER, pending_check, False)
+            raise
         # The clone inherits the original's volumes, including its secrets.
         deletion_error = None
         try:
@@ -4295,17 +4314,6 @@ def _start(
         return not_durable
 
     clear_move_hold = partial(clear_start_hold, for_move=True)
-    if expected_containers is None:
-        saved = expected_container if expected_container is not None else _recorded_containers().get(name, "none")
-        target = _StartApproval(name, {name: saved}, clear_hold=clear_move_hold, unless_tripped=unless_tripped)
-    else:
-        target = _StartApproval(
-            name,
-            {earner_name(copy_slug, proxy_id): cid for copy_slug, cid in expected_containers.items()},
-            grouped=True,
-            clear_hold=clear_move_hold,
-            unless_tripped=unless_tripped,
-        )
     if not _is_ours(earner, slug, proxy_id):
         raise ValueError(t("err.proxy_tunnel.no_proxied_copy_through_proxy", slug=slug, proxy_id=proxy_id))
     # One a deploy that failed or never said it went through left is never the
@@ -4340,6 +4348,17 @@ def _start(
         if not retired_move:
             raise ProxyTunnelError(t("err.proxy_tunnel.not_started_not_tunnel_proved", name=name))
         move_phase = None
+    if expected_containers is None:
+        saved = expected_container if expected_container is not None else _recorded_containers().get(name, "none")
+        target = _StartApproval(name, {name: saved}, clear_hold=clear_move_hold, unless_tripped=unless_tripped)
+    else:
+        target = _StartApproval(
+            name,
+            {earner_name(copy_slug, proxy_id): cid for copy_slug, cid in expected_containers.items()},
+            grouped=True,
+            clear_hold=clear_move_hold,
+            unless_tripped=unless_tripped,
+        )
     if proxy is not None and move_phase is not None:
         # A move already owns this copy. Apply supplied settings to its actual
         # tunnel without starting a second move while the original is aside.
@@ -5248,6 +5267,12 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         if not _is_tunnel(destination):
             raise RecoveryConflict(t("err.proxy_tunnel.not_started_not_tunnel_proved", name=name))
         obsolete = _replaced_before_use(destination)
+        if (
+            obsolete
+            and phase == "committed"
+            and _labels(destination).get(LABEL_PROXY) == _labels(holder).get(LABEL_PROXY)
+        ):
+            return f"removed {aside.name}" if _retire_committed_move_original(client, name, aside) else None
         if obsolete and _going(aside):
             return None
         can_finish = not obsolete
