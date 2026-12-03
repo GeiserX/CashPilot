@@ -2531,6 +2531,32 @@ has() { [ "$1" = firewall-cmd ]; }; iptables() { return 127; }; iptables-save() 
     assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
 
 
+@pytest.mark.parametrize("ledger", ["none", "unreadable"])
+def test_undo_takes_the_short_way_only_for_a_ledger_that_was_never_written(ledger):
+    # No config either way. none: the install stopped before its first
+    # install.json, and wrote only the wrapper, $BIN and the folder, so
+    # those go. unreadable: install.json is there but cannot be read, so the
+    # install may have gone much further: a host rule of ours is still
+    # loaded. Undo must find it and keep its way back.
+    r = _remove_run(
+        r"""
+mkdir -p "$T/units" "$DESKTOP_DIR"; touch "$WRAPPER" "$BIN"
+if [ "$LEDGER" = unreadable ]; then
+  printf '{"install_id": "not a ledger' >"$DESKTOP_DIR/install.json"
+  iptables-save() { printf '%s\n' '*filter' ':CPVM-FWD - [0:0]' COMMIT; }
+fi
+""".replace("$LEDGER", ledger)
+    )
+    lines = r["lines"]
+    if ledger == "none":
+        assert "RC=0" in lines, lines
+        assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
+    else:
+        assert "RC=1" in lines, lines
+        assert "host firewall rules" in r["json"]["left"], r["json"]
+        assert {"HAVE wrapper", "HAVE bin", "HAVE desktop"} <= set(lines), lines
+
+
 @pytest.mark.parametrize("started", [False, True])
 def test_undo_without_pgrep_finishes_only_when_no_guest_can_have_started(started):
     # Install wrote install.json, then its package step failed before procps
