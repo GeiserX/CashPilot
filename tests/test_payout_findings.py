@@ -289,6 +289,21 @@ class TestTheWarning:
         asyncio.run(go())
         assert list(_judge()) == ["ocean"]
 
+    def test_a_day_an_older_version_rewrote_ends_the_run(self, db):
+        """After a downgrade, the old writer lowered a day's balance but not its low."""
+
+        async def go():
+            await _seed(8)
+            conn = await database._get_db()
+            try:
+                await conn.execute("UPDATE earnings SET balance = 0.0 WHERE date = ?", (_day(0),))
+                await conn.commit()
+            finally:
+                await conn.close()
+
+        asyncio.run(go())
+        assert _judge() == {}
+
     def test_a_re_read_that_cannot_tell_removes_the_warning(self, db, fresh_receipts):
         asyncio.run(_seed(8))
         fresh_receipts.return_value = {"state": "unreachable", "arrived": None}
