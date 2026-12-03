@@ -481,7 +481,7 @@ def _check_json_unicode(tree, path: pathlib.Path) -> None:
                 raise ParseError(f"{path}: JSON contains a lone Unicode surrogate") from e
 
 
-def _parse_json(path: pathlib.Path, raw: str | None = None) -> tuple[dict, dict, dict]:
+def _parse_json(path: pathlib.Path, raw: str | None = None, *, flat: bool = False) -> tuple[dict, dict, dict]:
     """Parse path, or raw text already read from it: (tree, flat texts, inline hashes)."""
     try:
         if raw is None:
@@ -492,14 +492,18 @@ def _parse_json(path: pathlib.Path, raw: str | None = None) -> tuple[dict, dict,
     if not isinstance(tree, dict):
         raise ParseError(f"{path}: the top level must be an object")
     _check_json_unicode(tree, path)
+    if flat:
+        for key, value in tree.items():
+            if isinstance(value, dict) and not _is_inline(value):
+                raise ParseError(f"{path}: nested key {key!r}; use literal top-level message keys")
     out: dict = {}
     hashes: dict = {}
     _flatten(tree, None, out, path, hashes)
     return tree, out, hashes
 
 
-def load_json(path: pathlib.Path) -> tuple[dict, dict]:
-    _, out, hashes = _parse_json(path)
+def load_json(path: pathlib.Path, *, flat: bool = False) -> tuple[dict, dict]:
+    _, out, hashes = _parse_json(path, flat=flat)
     return out, hashes
 
 
@@ -648,13 +652,13 @@ def detect_format(path: pathlib.Path) -> str:
     raise ParseError(f"{path}: cannot tell the format from the extension; pass --format")
 
 
-def load(path: pathlib.Path, fmt: str, i18next: bool) -> tuple[dict, dict | None]:
+def load(path: pathlib.Path, fmt: str, i18next: bool, *, flat_json: bool = False) -> tuple[dict, dict | None]:
     """Return (entries, inline hashes or None)."""
     if fmt == "auto":
         fmt = detect_format(path)
     hashes = None
     if fmt == "json":
-        entries, hashes = load_json(path)
+        entries, hashes = load_json(path, flat=flat_json)
         hashes = hashes or None
     elif fmt == "yaml":
         entries, hashes = load_yaml(path)
@@ -698,7 +702,10 @@ _HREF = re.compile(r"""(?<![\w-])href\s*=\s*(?:"([^"]*)"|'([^']*)')""")
 _ATTR_VALUE = re.compile(r"""=\s*(?:"([^"]*)"|'([^']*)')""")
 _PRINTF = re.compile(r"%(?:(\d+)\$)?([-#+0,(]*)(\d+|\*)?(?:\.(\d+|\*))?([sdfiuxXeEgGoc@])")
 _JAVA_PRINTF = re.compile(
-    r"%(?:(\d+)\$)?((?:[-#+0,(<]|&lt;)*)(\d+)?(?:\.(\d+))?"
+    # An unindexed space flag must introduce a numeric conversion or more
+    # format syntax. Keep percentages in prose such as "50% done" literal.
+    r"%(?! (?![-#+0,(<\d.]|&lt;|[doxXeEfgGaA](?![^\W\d_])))"
+    r"(?:(\d+)\$)?((?:[-#+0,(< ]|&lt;)*)(\d+)?(?:\.(\d+))?"
     r"([bBhHsScCdoxXeEfgGaA%n]|[tT][HIklMSLNpzZsQBbhAaCYyjmdeRTrDFc])"
 )
 # Preserve an opening tag right after a literal percent (100%<br />).
@@ -1172,7 +1179,7 @@ def _leading_comments(path: pathlib.Path) -> str:
     return "\n".join(head) + "\n" if head else ""
 
 
-def write_json_inline(path: pathlib.Path, hashes: dict, checked: tuple[dict, dict]) -> None:
+def write_json_inline(path: pathlib.Path, hashes: dict, checked: tuple[dict, dict], *, flat: bool = False) -> None:
     """Rewrite a JSON locale file with every hashed leaf as {"text", "source"}.
 
     `checked` is (texts, inline hashes) as the check read them; a file that
@@ -1182,7 +1189,7 @@ def write_json_inline(path: pathlib.Path, hashes: dict, checked: tuple[dict, dic
     """
     changed = ParseError(f"{path}: the file changed while it was being checked; run again")
     raw = path.read_text(encoding="utf-8")
-    tree, texts, inline = _parse_json(path, raw)
+    tree, texts, inline = _parse_json(path, raw, flat=flat)
     if (texts, inline) != checked:
         raise changed
 
@@ -1210,6 +1217,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("targets", type=pathlib.Path, nargs="+", help="translated locale files")
     ap.add_argument("--format", default="auto", choices=["auto", "json", "yaml", "android", "catalog", "textdir"])
     ap.add_argument("--hashes-dir", type=pathlib.Path, help="directory of <locale>.json source-hash sidecars")
+    ap.add_argument("--flat-json", action="store_true", help="require JSON message keys at the top level")
     ap.add_argument("--i18next-plurals", action="store_true", help="group key_one/key_other... families")
     ap.add_argument("--ignore", action="append", default=[], metavar="GLOB", help="skip source keys matching GLOB")
     ap.add_argument("--strict", action="store_true", help="extra, stale and unstamped keys fail too")
@@ -1226,7 +1234,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         source_format = detect_format(args.source) if args.format == "auto" else args.format
-        source, _ = load(args.source, source_format, args.i18next_plurals)
+        source, _ = load(args.source, source_format, args.i18next_plurals, flat_json=args.flat_json)
         source = _drop_ignored(source, args.ignore)
     except (ParseError, OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
@@ -1243,7 +1251,7 @@ def main(argv: list[str] | None = None) -> int:
             # Read before the parse: a write later refuses any change since.
             # Only the catalog writer needs it; XML keeps its own encoding declaration.
             raw = path.read_text(encoding="utf-8") if fmt == "catalog" and path.is_file() else None
-            whole, inline = load(path, fmt, args.i18next_plurals)
+            whole, inline = load(path, fmt, args.i18next_plurals, flat_json=args.flat_json)
             snapshot = (dict(whole), dict(inline or {}))
             # Ignored keys leave the comparison, never the file a stamp rewrites.
             target = _drop_ignored(whole, args.ignore)
@@ -1287,7 +1295,7 @@ def main(argv: list[str] | None = None) -> int:
                         sidecar.parent.mkdir(parents=True, exist_ok=True)
                         _write_atomic(sidecar, json.dumps(hashes, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
                     else:
-                        write_json_inline(path, hashes, snapshot)
+                        write_json_inline(path, hashes, snapshot, flat=args.flat_json)
                 except (OSError, ParseError) as e:
                     print(
                         f"error: writing the hashes for {path} failed: {e}. Earlier targets stay stamped.",
