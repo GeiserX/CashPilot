@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} ist beigetreten, hat seinen eigenen Schlüssel aber nie benutzt, und die 24 Stunden dafür sind vorbei. Prüfe, ob sein /data beschreibbar und dauerhaft ist, entferne ihn dann auf der Flottenseite und erstelle einen neuen Befehl. Trage das neue Token in CASHPILOT_ENROLL_TOKEN in der .env des Servers ein und führe dort docker compose up -d aus.",
-    "source": "2f367b0413d2"
+    "text": "{name} hat seinen eigenen Schlüssel in den 24 Stunden seit dem Beitritt nicht benutzt. War er aus, schließt er das ab, sobald er wieder läuft. Läuft er, prüfe, ob sein /data beschreibbar und dauerhaft ist, entferne ihn dann auf der Flottenseite und erstelle einen neuen Befehl. Trage das neue Token in CASHPILOT_ENROLL_TOKEN in der .env des Servers ein und führe dort docker compose up -d aus.",
+    "source": "7bc417a07a8e"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} ist beigetreten und hat einen eigenen Schlüssel. Warte auf seinen ersten Heartbeat mit diesem Schlüssel…",

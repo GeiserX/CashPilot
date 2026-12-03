@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} sudah bergabung tetapi tidak pernah memakai kuncinya sendiri, dan waktu 24 jamnya untuk itu sudah habis. Pastikan /data miliknya bisa ditulis dan persisten, lalu hapus di halaman armada dan buat perintah baru. Masukkan token baru ke CASHPILOT_ENROLL_TOKEN di .env server lalu jalankan docker compose up -d di sana.",
-    "source": "2f367b0413d2"
+    "text": "{name} belum memakai kuncinya sendiri dalam 24 jam sejak bergabung. Jika server itu mati, prosesnya selesai saat server menyala lagi. Jika berjalan, pastikan /data miliknya bisa ditulis dan persisten, lalu hapus di halaman armada dan buat perintah baru. Masukkan token baru ke CASHPILOT_ENROLL_TOKEN di .env server lalu jalankan docker compose up -d di sana.",
+    "source": "7bc417a07a8e"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} sudah bergabung dan punya kunci sendiri. Menunggu heartbeat pertamanya dengan kunci itu…",

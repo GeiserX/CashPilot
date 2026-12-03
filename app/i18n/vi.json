@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} đã tham gia nhưng chưa bao giờ dùng khóa riêng của mình, và 24 giờ dành cho việc đó đã hết. Hãy kiểm tra /data của nó có ghi được và lưu lâu dài không, rồi xóa nó trên trang đội máy và tạo lệnh mới. Đặt token mới vào CASHPILOT_ENROLL_TOKEN trong tệp .env của máy chủ và chạy docker compose up -d tại đó.",
-    "source": "2f367b0413d2"
+    "text": "{name} chưa dùng khóa riêng của mình trong 24 giờ kể từ khi tham gia. Nếu máy đang tắt, nó sẽ hoàn tất khi bật lại. Nếu đang chạy, hãy kiểm tra /data của nó có ghi được và lưu lâu dài không, rồi xóa nó trên trang đội máy và tạo lệnh mới. Đặt token mới vào CASHPILOT_ENROLL_TOKEN trong tệp .env của máy chủ và chạy docker compose up -d tại đó.",
+    "source": "7bc417a07a8e"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} đã tham gia và có khóa riêng. Đang chờ nhịp tim đầu tiên của nó với khóa đó…",

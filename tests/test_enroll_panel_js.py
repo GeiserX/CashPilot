@@ -115,6 +115,16 @@ const report = () => console.log(JSON.stringify({
     };
     replies.shift().resolve(views[scenario]);
     await tick();
+  } else if (scenario === 'incomplete-then-confirmed') {
+    await submit(1);
+    await runTimer();
+    replies.shift().resolve({ id: 1, state: 'used', worker: { name: 'b', enrollment: 'incomplete' } });
+    await tick();
+    if (timers.length) {
+      await runTimer();
+      replies.shift().resolve({ id: 1, state: 'used', worker: { name: 'b', enrollment: 'confirmed', reachable: true } });
+      await tick();
+    }
   } else if (scenario === 'stale-revoke-fail') {
     await submit(1);
     el('enroll-revoke').handlers.click();
@@ -219,11 +229,14 @@ def test_a_second_click_on_revoke_sends_nothing_and_shows_no_error():
     assert result["pending"] == []
 
 
-def test_a_server_that_never_used_its_own_key_ends_the_wait():
-    """Past the 24-hour confirm window nothing changes by itself, so the panel says what to do."""
+def test_a_server_past_its_confirm_window_is_told_what_to_do():
     result = _run("incomplete")
     assert result["status"] == "fleet.enroll.status.incomplete"
-    assert result["timers"] == 0
+
+
+def test_a_server_past_its_confirm_window_that_then_uses_its_key_still_finishes():
+    """A server that was off can still confirm the key it saved, so the panel keeps checking."""
+    assert _run("incomplete-then-confirmed")["status"] == "fleet.enroll.status.ready"
 
 
 def test_a_failed_revoke_of_the_previous_token_is_still_reported():

@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "Sumali ang {name} pero hindi kailanman ginamit ang sarili nitong key, at tapos na ang 24 na oras nito para gawin iyon. Tiyaking writable at persistent ang /data nito, saka alisin ito sa fleet page at gumawa ng bagong command. Ilagay ang bagong token sa CASHPILOT_ENROLL_TOKEN sa .env ng server at patakbuhin doon ang docker compose up -d.",
-    "source": "2f367b0413d2"
+    "text": "Hindi pa ginagamit ng {name} ang sarili nitong key sa loob ng 24 na oras mula nang sumali ito. Kung naka-off ito, matatapos ito pagbalik nito. Kung tumatakbo ito, tiyaking writable at persistent ang /data nito, saka alisin ito sa fleet page at gumawa ng bagong command. Ilagay ang bagong token sa CASHPILOT_ENROLL_TOKEN sa .env ng server at patakbuhin doon ang docker compose up -d.",
+    "source": "7bc417a07a8e"
   },
   "fleet.enroll.status.joined": {
     "text": "Sumali na ang {name} at may sarili na itong key. Hinihintay ang unang heartbeat nito gamit ang key na iyon…",

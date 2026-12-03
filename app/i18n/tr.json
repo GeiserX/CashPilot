@@ -8496,8 +8496,8 @@
     "source": "12eff9a2a4e2"
   },
   "fleet.enroll.status.incomplete": {
-    "text": "{name} katıldı ama kendi anahtarını hiç kullanmadı ve bunun için 24 saati doldu. /data klasörünün yazılabilir ve kalıcı olduğunu denetleyin, sonra filo sayfasında kaldırıp yeni bir komut oluşturun. Yeni belirteci sunucunun .env dosyasındaki CASHPILOT_ENROLL_TOKEN değerine yazın ve orada docker compose up -d çalıştırın.",
-    "source": "2f367b0413d2"
+    "text": "{name} katıldıktan sonraki 24 saat içinde kendi anahtarını kullanmadı. Kapalıysa, yeniden açıldığında bunu tamamlar. Çalışıyorsa, /data klasörünün yazılabilir ve kalıcı olduğunu denetleyin, sonra filo sayfasında kaldırıp yeni bir komut oluşturun. Yeni belirteci sunucunun .env dosyasındaki CASHPILOT_ENROLL_TOKEN değerine yazın ve orada docker compose up -d çalıştırın.",
+    "source": "7bc417a07a8e"
   },
   "fleet.enroll.status.joined": {
     "text": "{name} katıldı ve kendi anahtarına sahip. O anahtarla ilk heartbeat'i bekleniyor…",
