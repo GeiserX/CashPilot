@@ -5454,7 +5454,10 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
     # The destination first: a source Docker cannot read never keeps a known
     # trip of it from its hold.
     if source_error is not None and not (aside is not None and destination_tripped):
-        raise source_error
+        # A trip the destination wrote but Docker has not reported yet counts too.
+        if aside is None or clone is None or not _ever_started(clone) or _trip_seen(client, destination) is not True:
+            raise source_error
+        destination_tripped = True
     if aside is not None and (destination_tripped or (recovery_source_id and tripped(client, source))):
         # One Docker will not stop is removed below once held (a committed one is kept).
         try:
