@@ -1,5 +1,5 @@
 ---
-source_hash: eccfb62e8813
+source_hash: 6c82b31b1fcf
 ---
 # Erste Schritte { #getting-started }
 
@@ -198,6 +198,8 @@ Compose-Dateien und die `.env` daneben (oder die Dateien, die du mit
 `--env-file` übergeben hast), nie die Shell, aus der du CashPilot gestartet hast. Angenommen, du hast es mit `CASHPILOT_UI_PORT=8088 docker compose up -d` gestartet.
 Das Update würde das Dashboard zurück auf 8080 setzen, deshalb hält es an und sagt dir stattdessen,
 warum. Trag den Wert in `.env` ein, dann funktioniert die Schaltfläche.
+
+Jeder Server startet mit **Announce only** (Nur ankündigen): CashPilot zeigt seine neuen Versionen und aktualisiert ihn nie. Stelle **Updates from CashPilot** (Updates durch CashPilot) für diesen Server in derselben Karte auf **Allowed** (Erlaubt), um den Button zu bekommen.
 
 !!! note "Du musst **nicht** neu bauen"
     CashPilot liefert fertig gebaute Multi-Arch-Images auf Docker Hub aus

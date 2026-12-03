@@ -1,5 +1,5 @@
 ---
-source_hash: eccfb62e8813
+source_hash: 6c82b31b1fcf
 ---
 # Memulai { #getting-started }
 
@@ -198,6 +198,8 @@ file compose Anda dan `.env` di sampingnya (atau file yang Anda berikan dengan
 `--env-file`), tidak pernah shell tempat Anda menjalankan CashPilot. Misalnya Anda menjalankannya dengan `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 Pembaruan akan mengembalikan dasbor ke 8080, jadi pembaruan berhenti dan memberi tahu alasannya
 sebagai gantinya. Masukkan nilai itu ke `.env` dan tombolnya akan berfungsi.
+
+Setiap server dimulai dalam **Announce only** (Hanya umumkan): CashPilot menampilkan rilis barunya dan tidak pernah memperbaruinya. Atur **Updates from CashPilot** (Pembaruan dari CashPilot) ke **Allowed** (Diizinkan) untuk server itu di kartu yang sama agar tombolnya muncul.
 
 !!! note "Anda **tidak** perlu membangun ulang"
     CashPilot merilis image multi-arsitektur yang sudah jadi di Docker Hub

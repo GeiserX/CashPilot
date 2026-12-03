@@ -1,5 +1,5 @@
 ---
-source_hash: eccfb62e8813
+source_hash: 6c82b31b1fcf
 ---
 # Primeros pasos { #getting-started }
 
@@ -198,6 +198,8 @@ archivos compose y el `.env` que está junto a ellos (o los archivos que pasaste
 `--env-file`), nunca la shell desde la que arrancaste CashPilot. Supón que lo arrancaste con `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 La actualización volvería a poner el panel en el 8080, así que se detiene y te explica el motivo.
 Pon ese valor en `.env` y el botón funciona.
+
+Cada servidor empieza en **Announce only** (Solo anunciar): CashPilot muestra sus versiones nuevas y nunca lo actualiza. Pon **Updates from CashPilot** (Actualizaciones desde CashPilot) en **Allowed** (Permitidas) para ese servidor en la misma tarjeta y aparecerá el botón.
 
 !!! note "**No** necesitas recompilar"
     CashPilot distribuye imágenes multiarquitectura ya compiladas en Docker Hub

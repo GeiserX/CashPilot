@@ -1,5 +1,5 @@
 ---
-source_hash: eccfb62e8813
+source_hash: 6c82b31b1fcf
 ---
 # Başlarken { #getting-started }
 
@@ -198,6 +198,8 @@ compose dosyalarınızı ve yanlarındaki `.env` dosyasını (ya da `--env-file`
 CashPilot'u başlattığınız kabuğu asla okumaz. Diyelim ki CashPilot'u `CASHPILOT_UI_PORT=8088 docker compose up -d` ile başlattınız.
 Güncelleme panoyu yeniden 8080'e taşırdı, bu yüzden bunun yerine durur ve nedenini
 size söyler. Bu değeri `.env` içine koyun, düğme çalışır.
+
+Her sunucu **Announce only** (Yalnızca duyur) ile başlar: CashPilot yeni sürümlerini gösterir ve onu hiçbir zaman güncellemez. Düğmeyi almak için aynı kartta o sunucunun **Updates from CashPilot** (CashPilot'tan güncellemeler) ayarını **Allowed** (İzin verildi) yapın.
 
 !!! note "Yeniden derlemeniz **gerekmez**"
     CashPilot, Docker Hub'da önceden derlenmiş çok mimarili imajlar yayımlar

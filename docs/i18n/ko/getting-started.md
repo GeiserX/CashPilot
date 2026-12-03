@@ -1,5 +1,5 @@
 ---
-source_hash: eccfb62e8813
+source_hash: 6c82b31b1fcf
 ---
 # 시작하기 { #getting-started }
 
@@ -196,6 +196,8 @@ docker compose up -d
 (또는 `--env-file`로 전달한 파일)를 읽으며, CashPilot을 시작한 셸은 절대 읽지 않습니다. 예를 들어 `CASHPILOT_UI_PORT=8088 docker compose up -d`로 시작했다고 합시다.
 업데이트는 대시보드를 8080으로 되돌리게 되므로, 업데이트를 중지하고 그 이유를
 알려 줍니다. 그 값을 `.env`에 넣으면 버튼이 작동합니다.
+
+모든 서버는 **Announce only** (알림만)로 시작합니다. CashPilot은 새 릴리스를 보여 주지만 업데이트하지는 않습니다. 버튼을 보려면 같은 카드에서 그 서버의 **Updates from CashPilot** (CashPilot에서 업데이트)을 **Allowed** (허용)로 설정하세요.
 
 !!! note "다시 빌드할 필요가 **없습니다**"
     CashPilot은 미리 빌드된 멀티 아키텍처 이미지를 Docker Hub에서 제공합니다
