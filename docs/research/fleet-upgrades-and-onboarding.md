@@ -223,8 +223,7 @@ a different transport, and is rejected for the same reason.
 * **The client id.** A token enrols only a client id of the shape a current
   worker generates (32 lowercase hex characters, `uuid4().hex`). A name, the
   reserved `server` id and any other legacy id are refused. That id must have
-  **no worker row** and no other token bound to it. A token cannot take over
-  an existing worker's identity.
+  **no worker row**. A token cannot take over an existing worker's identity.
 * **The claim.** One transaction does all of this:
   * checks that the token is unused, unrevoked and unexpired,
   * checks the client id as above,
