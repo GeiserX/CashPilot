@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "帯域共有 - 最初の支払いで最大 $3 のボーナス"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "GPU で lolMiner を実行して Conflux をマイニングします。 Kryptex の残高を手動で入力します。"
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "マイナー手数料 2%. Kryptex Pool の手数料 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "申請時"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "Lightning で 0.00001 BTC（ほかの方法は異なります）"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "紹介したユーザーの Kryptex プール手数料の最大 20%"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kryptex は Ergo の報酬を BTC に換え、残高をあなたのアカウントで保有します。出金は Kryptex で申請してください。方法ごとに最低額と手数料が異なります。Bitcoin Lightning の最低額は 0.00001 BTC です。"
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "NVIDIA GPU で Ergo をマイニングし、Bitcoin でアカウント残高を受け取る"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "GPU で lolMiner を実行して Nexa をマイニングします。 Kryptex の残高を手動で入力します。"
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "マイナー手数料 2%. Kryptex Pool の手数料 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "申請時"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "Lightning で 0.00001 BTC（ほかの方法は異なります）"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "紹介したユーザーの Kryptex プール手数料の最大 20%"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kryptex は Pearl の報酬を BTC に換え、残高をあなたのアカウントで保有します。出金は Kryptex で申請してください。方法ごとに最低額と手数料が異なります。Bitcoin Lightning の最低額は 0.00001 BTC です。"
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "NVIDIA GPU で Ravencoin をマイニングし、Bitcoin でアカウント残高を受け取る"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "GPU で lolMiner を実行して Tari Cuckaroo29 をマイニングします。 Kryptex の残高を手動で入力します。"
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "マイナー手数料 2%. Kryptex Pool の手数料 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "申請時"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "Lightning で 0.00001 BTC（ほかの方法は異なります）"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "紹介したユーザーの Kryptex プール手数料の最大 20%"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "CPU で XMRig を実行して Tari RandomX をマイニングします。"
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "最大 CPU スレッド（%）"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "Kryptex のマイニングユーザー名"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "RandomX モード"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "Kryptex アカウント内で、マシンごとに別の名前を付けてください。"
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "ワーカー名"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "マイナー手数料 1%. Kryptex Pool の手数料 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "申請時"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "Lightning で 0.00001 BTC（ほかの方法は異なります）"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "紹介したユーザーの Kryptex プール手数料の最大 20%"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "このマシンはホスティング回線として報告されています。マイニングの前にプロバイダーの規約を確認してください。Hetzner Cloud など、禁止しているプロバイダーもあります。利益の見積もりを信じる前に、実際の電気代を確認してください。"
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kryptex は Xelis の報酬を BTC に換え、残高をあなたのアカウントで保有します。出金は Kryptex で申請してください。方法ごとに最低額と手数料が異なります。Bitcoin Lightning の最低額は 0.00001 BTC です。"
   source: "81501f8ec9b8"

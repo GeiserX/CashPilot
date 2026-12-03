@@ -1,0 +1,119 @@
+name: Kryptex Pool (Tari RandomX)
+slug: kryptex-tari-randomx
+category: mining
+status: beta
+website: https://pool.kryptex.com/xtm-rx
+description: Mine Tari RandomX with XMRig on your CPU.
+referral:
+  signup_url: https://pool.kryptex.com/?ref=2444cca8
+  code: 2444cca8
+  program: true
+  bonus:
+    referrer: Up to 20% of Kryptex's pool fee from referred users
+docker:
+  image: drumsergio/cashpilot-xmrig:6.27.0-r1@sha256:34d09420653187fe3fb3c206a0bc67e98de6c2e85320c12b8c544b6c8100174d
+  platforms:
+  - linux/amd64
+  - linux/arm64
+  resources:
+    mem_limit: 3g
+    cpu_shares: 128
+  env:
+  - key: KRYPTEX_USERNAME
+    label: Kryptex mining username
+    required: true
+    pattern: '[A-Za-z0-9_+%.@\-]{1,254}'
+  - key: WORKER_NAME
+    label: Worker name
+    required: true
+    identifier: true
+    description: Give each machine a distinct name in your Kryptex account.
+    pattern: '[A-Za-z0-9]{1,32}'
+  - key: CPU_PERCENT
+    label: Max CPU threads (%)
+    default: '50'
+    pattern: 100|[1-9][0-9]?
+  - key: RANDOMX_MODE
+    label: RandomX mode
+    default: auto
+    pattern: auto|fast|light
+  command: --url=stratum+ssl://xtm-rx.kryptex.network:8038 --algo=rx/0 --user=${KRYPTEX_USERNAME}/${WORKER_NAME} --pass=x
+    --rig-id=${WORKER_NAME} --donate-level=1 --cpu-max-threads-hint=${CPU_PERCENT} --cpu-priority=0 --randomx-mode=${RANDOMX_MODE}
+    --randomx-wrmsr=-1 --randomx-no-numa --http-host=127.0.0.1 --http-port=18088 --keepalive --no-color --print-time=300
+  # CPU_PERCENT is a cap: that share of the container's CPU threads, rounded
+  # down, at least 1. Same wrapper as xmrig.yml and unmineable.yml so the cap
+  # holds on both x86_64 and arm64, and when an affinity or cpuset limit
+  # leaves the container fewer CPUs than sysfs lists.
+  entrypoint:
+    - /bin/sh
+    - -c
+    - >-
+      case "${CPU_PERCENT-}" in [1-9]|[1-9][0-9])
+      n=$(nproc 2>/dev/null);
+      case "$n" in ''|0*|*[!0-9]*) ;;
+      *) t=$((n * CPU_PERCENT / 100)); [ "$t" -ge 1 ] || t=1;
+      c=no; o=0;
+      for d in /sys/devices/system/cpu/cpu[0-9]*; do [ -d "$d" ] && o=$((o + 1)); done;
+      for f in /sys/devices/system/cpu/cpu[0-9]*/cache/index[0-9]*/size; do
+      read s 2>/dev/null <"$f" && read l 2>/dev/null <"${f%size}level" &&
+      case "$l:$s" in 3:[1-9]*K) [ "${s%K}" -ge 2048 ] 2>/dev/null && { c=yes; break; } ;; esac;
+      done;
+      [ "$o" = "$n" ] || c=no;
+      case "$(uname -m 2>/dev/null):$c:$n" in
+      x86_64:yes:[1-9]|x86_64:yes:[1-9][0-9]|x86_64:yes:100)
+      set -- "$@" "--cpu-max-threads-hint=$(((200 * t + n) / (2 * n)))" ;;
+      *) set -- "$@" "--threads=$t" ;;
+      esac ;;
+      esac ;;
+      esac;
+      exec /usr/local/bin/xmrig "$@"
+    - --
+
+requirements:
+  gpu: false
+  hosting_note: This machine reports a hosting connection. Check your provider's terms before mining. Some providers, including
+    Hetzner Cloud, prohibit it. Check your actual power costs before relying on a profit estimate.
+mining:
+  dev_fee_percent: 1
+  dev_fee_source: https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h
+  pool_fee_note: Miner fee 1%. Kryptex Pool fee 1% (PROP).
+payment:
+  methods:
+  - crypto
+  currency: XTM
+  crypto_token: BTC
+  minimum_payout: 0.00001 BTC via Lightning (other methods vary)
+  frequency: On request
+cashout:
+  method: redirect
+  dashboard_url: https://www.kryptex.com/login
+  min_amount: 0.00001
+  currency: BTC
+payout:
+  model: internal
+collector:
+  type: manual
+rating:
+  reviewed_on: '2026-12-03'
+  verdicts:
+    payout_record: unknown
+    payout_terms: unknown
+    account_safety: unknown
+    terms_fit: unknown
+    traffic_transparency: unknown
+    privacy: unknown
+    identity_checks: unknown
+    support: unknown
+    earnings_realism: unknown
+    longevity: unknown
+  notes:
+    payout_record: The current pool lists payout limits. Paid transactions have not been independently verified.
+    payout_terms: Kryptex quotes its pool fee and native payout minimum. Account withdrawal fees vary by method.
+    account_safety: The pool connection documentation covers account setup. We did not compare suspension or recovery reports.
+    terms_fit: "Kryptex documents direct pool connections. We did not verify each hosting company\u2019s mining rules."
+    traffic_transparency: Kryptex publishes its pool addresses and login formats. We did not audit miner traffic.
+    privacy: The pool connection guide describes account and wallet logins. Retention was outside this review.
+    identity_checks: The pool accepts wallet or account login. We did not review identity checks across withdrawal methods.
+    support: The pool links a help centre. We did not test response times.
+    earnings_realism: The pool provides a hashrate calculator. We have no measurements against its estimates.
+    longevity: "The pool is listed as active. We did not check the operator\u2019s financial health."

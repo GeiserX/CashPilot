@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "Udostępnianie przepustowości - do $3 bonusu przy pierwszych wypłatach"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "Uruchom lolMiner na swoim GPU, aby wydobywać Conflux. Wpisz saldo z Kryptex ręcznie."
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "Opłata programu wydobywczego 2%. Opłata puli Kryptex 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "Na żądanie"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "0.00001 BTC przez Lightning (inne metody się różnią)"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "Do 20% opłaty puli Kryptex od poleconych użytkowników"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kryptex przelicza nagrody Ergo na BTC i przechowuje saldo na Twoim koncie. Zleć wypłatę w Kryptex. Każda metoda ma własne minimum i opłatę. Minimum dla Bitcoin Lightning to 0.00001 BTC."
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "Kop Ergo na karcie NVIDIA i otrzymuj środki na koncie w Bitcoinie"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "Uruchom lolMiner na swoim GPU, aby wydobywać Nexa. Wpisz saldo z Kryptex ręcznie."
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "Opłata programu wydobywczego 2%. Opłata puli Kryptex 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "Na żądanie"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "0.00001 BTC przez Lightning (inne metody się różnią)"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "Do 20% opłaty puli Kryptex od poleconych użytkowników"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kryptex przelicza nagrody Pearl na BTC i przechowuje saldo na Twoim koncie. Zleć wypłatę w Kryptex. Każda metoda ma własne minimum i opłatę. Minimum dla Bitcoin Lightning to 0.00001 BTC."
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "Kop Ravencoin na karcie NVIDIA i otrzymuj środki na koncie w Bitcoinie"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "Uruchom lolMiner na swoim GPU, aby wydobywać Tari Cuckaroo29. Wpisz saldo z Kryptex ręcznie."
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "Opłata programu wydobywczego 2%. Opłata puli Kryptex 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "Na żądanie"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "0.00001 BTC przez Lightning (inne metody się różnią)"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "Do 20% opłaty puli Kryptex od poleconych użytkowników"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "Uruchom XMRig na swoim CPU, aby wydobywać Tari RandomX."
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "Maks. wątków CPU (%)"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "Nazwa użytkownika wydobycia Kryptex"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "Tryb RandomX"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "Nadaj każdej maszynie inną nazwę na swoim koncie Kryptex."
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "Nazwa workera"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "Opłata programu wydobywczego 1%. Opłata puli Kryptex 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "Na żądanie"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "0.00001 BTC przez Lightning (inne metody się różnią)"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "Do 20% opłaty puli Kryptex od poleconych użytkowników"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "Ta maszyna zgłasza połączenie hostingowe. Przed kopaniem sprawdź warunki swojego dostawcy. Niektórzy dostawcy, w tym Hetzner Cloud, tego zabraniają. Sprawdź swój faktyczny koszt prądu, zanim zaufasz szacunkowi zysku."
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kryptex przelicza nagrody Xelis na BTC i przechowuje saldo na Twoim koncie. Zleć wypłatę w Kryptex. Każda metoda ma własne minimum i opłatę. Minimum dla Bitcoin Lightning to 0.00001 BTC."
   source: "81501f8ec9b8"

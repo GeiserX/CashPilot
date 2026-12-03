@@ -1,0 +1,16 @@
+---
+source_hash: 3ad2d91b38e1
+---
+# Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
+
+[创建 Kryptex 账户](https://pool.kryptex.com/?ref=2444cca8). 使用 Pool Workers 中的挖矿用户名。注册链接为推荐链接。
+
+在 CPU 上运行 XMRig 来挖掘 Tari RandomX。
+
+在 CashPilot 中打开目录，选择挖矿，然后选择 Kryptex Pool (Tari RandomX)。输入挖矿用户名和工作进程名称，然后部署。
+
+[在矿池页面确认已接受的份额。](https://pool.kryptex.com/xtm-rx)
+
+- 挖矿软件费 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
+- Kryptex 矿池费 1% (PROP). 原币最低支付额 200 XTM.
+- [Kryptex 账户提现](https://www.kryptex.com/en/fees). 通过 Lightning 0.00001 BTC（其他方式各不相同）.

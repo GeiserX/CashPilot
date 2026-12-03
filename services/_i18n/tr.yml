@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "Bant genişliği paylaşımı - ilk ödemelerinizde $3'a kadar bonus"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "Conflux madenciliği için GPU üzerinde lolMiner çalıştırın. Kryptex bakiyesini elle girin."
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "Madenci ücreti 2%. Kryptex havuz ücreti 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "Talep üzerine"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "Lightning ile 0.00001 BTC (diğer yöntemler değişir)"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "Referans olunan kullanıcılardan Kryptex havuz ücretinin %20'sine kadar"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kryptex, Ergo ödüllerini BTC'ye çevirir ve bakiyeyi hesabınızda tutar. Kryptex üzerinden para çekme talebinde bulunun. Her yöntemin kendi minimum tutarı ve ücreti vardır. Bitcoin Lightning için minimum 0.00001 BTC'dir."
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "NVIDIA GPU ile Ergo kazın, hesabınıza Bitcoin olarak bakiye alın"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "Nexa madenciliği için GPU üzerinde lolMiner çalıştırın. Kryptex bakiyesini elle girin."
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "Madenci ücreti 2%. Kryptex havuz ücreti 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "Talep üzerine"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "Lightning ile 0.00001 BTC (diğer yöntemler değişir)"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "Referans olunan kullanıcılardan Kryptex havuz ücretinin %20'sine kadar"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kryptex, Pearl ödüllerini BTC'ye çevirir ve bakiyeyi hesabınızda tutar. Kryptex üzerinden para çekme talebinde bulunun. Her yöntemin kendi minimum tutarı ve ücreti vardır. Bitcoin Lightning için minimum 0.00001 BTC'dir."
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "NVIDIA GPU ile Ravencoin kazın, hesabınıza Bitcoin olarak bakiye alın"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "Tari Cuckaroo29 madenciliği için GPU üzerinde lolMiner çalıştırın. Kryptex bakiyesini elle girin."
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "Madenci ücreti 2%. Kryptex havuz ücreti 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "Talep üzerine"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "Lightning ile 0.00001 BTC (diğer yöntemler değişir)"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "Referans olunan kullanıcılardan Kryptex havuz ücretinin %20'sine kadar"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "Tari RandomX madenciliği için CPU üzerinde XMRig çalıştırın."
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "En fazla CPU iş parçacığı (%)"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "Kryptex madencilik kullanıcı adı"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "RandomX modu"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "Kryptex hesabınızda her makineye ayrı bir ad verin."
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "Worker adı"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "Madenci ücreti 1%. Kryptex havuz ücreti 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "Talep üzerine"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "Lightning ile 0.00001 BTC (diğer yöntemler değişir)"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "Referans olunan kullanıcılardan Kryptex havuz ücretinin %20'sine kadar"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "Bu makine bir barındırma bağlantısı bildiriyor. Madencilikten önce sağlayıcınızın koşullarını kontrol edin. Hetzner Cloud dahil bazı sağlayıcılar bunu yasaklar. Bir kâr tahminine güvenmeden önce gerçek elektrik maliyetinizi kontrol edin."
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kryptex, Xelis ödüllerini BTC'ye çevirir ve bakiyeyi hesabınızda tutar. Kryptex üzerinden para çekme talebinde bulunun. Her yöntemin kendi minimum tutarı ve ücreti vardır. Bitcoin Lightning için minimum 0.00001 BTC'dir."
   source: "81501f8ec9b8"

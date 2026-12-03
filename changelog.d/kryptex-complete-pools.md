@@ -1,0 +1,1 @@
+- Add Kryptex Pool guides and catalog entries for Tari RandomX, Tari Cuckaroo29, Conflux and Nexa. Tari RandomX deploys with the existing XMRig image.

@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "แชร์แบนด์วิดท์ - โบนัสสูงสุด $3 ในการจ่ายเงินครั้งแรกๆ"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Conflux ป้อนยอดคงเหลือจาก Kryptex ด้วยตนเอง"
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "ค่าธรรมเนียมโปรแกรมขุด 2%. ค่าธรรมเนียมพูล Kryptex 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "เมื่อขอ"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "0.00001 BTC ผ่าน Lightning (วิธีอื่นแตกต่างกัน)"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "สูงสุด 20% ของค่าธรรมเนียมพูล Kryptex จากผู้ใช้ที่แนะนำ"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kryptex แปลงรางวัล Ergo เป็น BTC และเก็บยอดคงเหลือไว้ในบัญชี ขอถอนได้ที่ Kryptex แต่ละช่องทางมียอดขั้นต่ำและค่าธรรมเนียมของตนเอง ขั้นต่ำสำหรับ Bitcoin Lightning คือ 0.00001 BTC"
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "ขุด Ergo บน GPU NVIDIA และรับเครดิตในบัญชีเป็น Bitcoin"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Nexa ป้อนยอดคงเหลือจาก Kryptex ด้วยตนเอง"
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "ค่าธรรมเนียมโปรแกรมขุด 2%. ค่าธรรมเนียมพูล Kryptex 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "เมื่อขอ"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "0.00001 BTC ผ่าน Lightning (วิธีอื่นแตกต่างกัน)"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "สูงสุด 20% ของค่าธรรมเนียมพูล Kryptex จากผู้ใช้ที่แนะนำ"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kryptex แปลงรางวัล Pearl เป็น BTC และเก็บยอดคงเหลือไว้ในบัญชี ขอถอนได้ที่ Kryptex แต่ละช่องทางมียอดขั้นต่ำและค่าธรรมเนียมของตนเอง ขั้นต่ำสำหรับ Bitcoin Lightning คือ 0.00001 BTC"
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "ขุด Ravencoin บน GPU NVIDIA และรับเครดิตในบัญชีเป็น Bitcoin"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "เรียกใช้ lolMiner บน GPU ของคุณเพื่อขุด Tari Cuckaroo29 ป้อนยอดคงเหลือจาก Kryptex ด้วยตนเอง"
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "ค่าธรรมเนียมโปรแกรมขุด 2%. ค่าธรรมเนียมพูล Kryptex 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "เมื่อขอ"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "0.00001 BTC ผ่าน Lightning (วิธีอื่นแตกต่างกัน)"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "สูงสุด 20% ของค่าธรรมเนียมพูล Kryptex จากผู้ใช้ที่แนะนำ"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "เรียกใช้ XMRig บน CPU ของคุณเพื่อขุด Tari RandomX"
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "เธรด CPU สูงสุด (%)"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "ชื่อผู้ใช้สำหรับขุดใน Kryptex"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "โหมด RandomX"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "ตั้งชื่อเครื่องแต่ละเครื่องให้ต่างกันในบัญชี Kryptex"
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "ชื่อเวิร์กเกอร์"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "ค่าธรรมเนียมโปรแกรมขุด 1%. ค่าธรรมเนียมพูล Kryptex 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "เมื่อขอ"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "0.00001 BTC ผ่าน Lightning (วิธีอื่นแตกต่างกัน)"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "สูงสุด 20% ของค่าธรรมเนียมพูล Kryptex จากผู้ใช้ที่แนะนำ"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "เครื่องนี้รายงานว่าใช้การเชื่อมต่อโฮสติ้ง ตรวจสอบเงื่อนไขของผู้ให้บริการก่อนขุด ผู้ให้บริการบางราย รวมถึง Hetzner Cloud ห้ามการขุด ตรวจสอบค่าไฟจริงก่อนเชื่อประมาณการกำไร"
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kryptex แปลงรางวัล Xelis เป็น BTC และเก็บยอดคงเหลือไว้ในบัญชี ขอถอนได้ที่ Kryptex แต่ละช่องทางมียอดขั้นต่ำและค่าธรรมเนียมของตนเอง ขั้นต่ำสำหรับ Bitcoin Lightning คือ 0.00001 BTC"
   source: "81501f8ec9b8"

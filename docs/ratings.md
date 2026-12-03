@@ -131,6 +131,10 @@ What a cited con or pro may rest on:
 | <a href="#theta-edge">Theta Edge Node</a> | F | 1 of 20 | 9 | <span class="ratings-con" title="CashPilot does not run Theta Edge: you use the provider&#x27;s own desktop app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.">CashPilot does not run Theta Edge: you use the provider's own desktop app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.</span> | 2026-11-04 |
 | <a href="#titan">Titan Network</a> | F | 1 of 20 | 8 | <span class="ratings-con" title="Titan&#x27;s own help says a running node does not guarantee earnings: with no task assigned it earns nothing, and rewards are in the TNT token.">Titan's own help says a running node does not guarantee earnings: with no task assigned it earns nothing, and rewards are in the TNT token.</span> | 2026-11-04 |
 | <a href="#wipter">Wipter</a> | F | 1 of 20 | 9 | <span class="ratings-con" title="CashPilot does not run Wipter: you use the provider&#x27;s own desktop or phone app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.">CashPilot does not run Wipter: you use the provider's own desktop or phone app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers.</span> | 2026-11-13 |
+| <a href="#kryptex-conflux">Kryptex Pool (Conflux)</a> | F | 0 of 20 | 10 | <span class="ratings-con" title="None found">None found</span> | 2026-12-03 |
+| <a href="#kryptex-nexa">Kryptex Pool (Nexa)</a> | F | 0 of 20 | 10 | <span class="ratings-con" title="None found">None found</span> | 2026-12-03 |
+| <a href="#kryptex-tari-cuckaroo29">Kryptex Pool (Tari Cuckaroo29)</a> | F | 0 of 20 | 10 | <span class="ratings-con" title="None found">None found</span> | 2026-12-03 |
+| <a href="#kryptex-tari-randomx">Kryptex Pool (Tari RandomX)</a> | F | 0 of 20 | 10 | <span class="ratings-con" title="None found">None found</span> | 2026-12-03 |
 
 </div>
 
@@ -1942,6 +1946,114 @@ What a cited con or pro may rest on:
 **Cons**
 
 - CashPilot does not run Wipter: you use the provider's own desktop or phone app, so CashPilot cannot deploy or update it for you. Its terms were not checked for containers. [Source](https://github.com/GeiserX/CashPilot/blob/main/services/depin/wipter.yml), checked 2026-11-13.
+
+**Pros**
+
+- None found.
+
+<a id="kryptex-conflux"></a>
+
+### Kryptex Pool (Conflux)
+
+**Grade F**, 0 of 20 points, 10 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Kryptex Pool (Conflux)](guides/kryptex-conflux.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | The current pool lists payout limits. Paid transactions have not been independently verified. |
+| Payout terms | Unknown | Kryptex quotes its pool fee and native payout minimum. Account withdrawal fees vary by method. |
+| Account safety | Unknown | The pool connection documentation covers account setup. We did not compare suspension or recovery reports. |
+| Fit with how CashPilot runs it | Unknown | Kryptex documents direct pool connections. We did not verify each hosting company’s mining rules. |
+| Traffic transparency | Unknown | Kryptex publishes its pool addresses and login formats. We did not audit miner traffic. |
+| Privacy | Unknown | The pool connection guide describes account and wallet logins. Retention was outside this review. |
+| Identity checks | Unknown | The pool accepts wallet or account login. We did not review identity checks across withdrawal methods. |
+| Support | Unknown | The pool links a help centre. We did not test response times. |
+| Earnings realism | Unknown | The pool provides a hashrate calculator. We have no measurements against its estimates. |
+| Longevity | Unknown | The pool is listed as active. We did not check the operator’s financial health. |
+
+**Cons**
+
+- None found.
+
+**Pros**
+
+- None found.
+
+<a id="kryptex-nexa"></a>
+
+### Kryptex Pool (Nexa)
+
+**Grade F**, 0 of 20 points, 10 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Kryptex Pool (Nexa)](guides/kryptex-nexa.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | The current pool lists payout limits. Paid transactions have not been independently verified. |
+| Payout terms | Unknown | Kryptex quotes its pool fee and native payout minimum. Account withdrawal fees vary by method. |
+| Account safety | Unknown | The pool connection documentation covers account setup. We did not compare suspension or recovery reports. |
+| Fit with how CashPilot runs it | Unknown | Kryptex documents direct pool connections. We did not verify each hosting company’s mining rules. |
+| Traffic transparency | Unknown | Kryptex publishes its pool addresses and login formats. We did not audit miner traffic. |
+| Privacy | Unknown | The pool connection guide describes account and wallet logins. Retention was outside this review. |
+| Identity checks | Unknown | The pool accepts wallet or account login. We did not review identity checks across withdrawal methods. |
+| Support | Unknown | The pool links a help centre. We did not test response times. |
+| Earnings realism | Unknown | The pool provides a hashrate calculator. We have no measurements against its estimates. |
+| Longevity | Unknown | The pool is listed as active. We did not check the operator’s financial health. |
+
+**Cons**
+
+- None found.
+
+**Pros**
+
+- None found.
+
+<a id="kryptex-tari-cuckaroo29"></a>
+
+### Kryptex Pool (Tari Cuckaroo29)
+
+**Grade F**, 0 of 20 points, 10 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Kryptex Pool (Tari Cuckaroo29)](guides/kryptex-tari-cuckaroo29.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | The current pool lists payout limits. Paid transactions have not been independently verified. |
+| Payout terms | Unknown | Kryptex quotes its pool fee and native payout minimum. Account withdrawal fees vary by method. |
+| Account safety | Unknown | The pool connection documentation covers account setup. We did not compare suspension or recovery reports. |
+| Fit with how CashPilot runs it | Unknown | Kryptex documents direct pool connections. We did not verify each hosting company’s mining rules. |
+| Traffic transparency | Unknown | Kryptex publishes its pool addresses and login formats. We did not audit miner traffic. |
+| Privacy | Unknown | The pool connection guide describes account and wallet logins. Retention was outside this review. |
+| Identity checks | Unknown | The pool accepts wallet or account login. We did not review identity checks across withdrawal methods. |
+| Support | Unknown | The pool links a help centre. We did not test response times. |
+| Earnings realism | Unknown | The pool provides a hashrate calculator. We have no measurements against its estimates. |
+| Longevity | Unknown | The pool is listed as active. We did not check the operator’s financial health. |
+
+**Cons**
+
+- None found.
+
+**Pros**
+
+- None found.
+
+<a id="kryptex-tari-randomx"></a>
+
+### Kryptex Pool (Tari RandomX)
+
+**Grade F**, 0 of 20 points, 10 of 10 criteria unchecked, reviewed 2026-12-03. Setup guide: [Kryptex Pool (Tari RandomX)](guides/kryptex-tari-randomx.md).
+
+| Criterion | Verdict | Note |
+|---|---|---|
+| Payout record | Unknown | The current pool lists payout limits. Paid transactions have not been independently verified. |
+| Payout terms | Unknown | Kryptex quotes its pool fee and native payout minimum. Account withdrawal fees vary by method. |
+| Account safety | Unknown | The pool connection documentation covers account setup. We did not compare suspension or recovery reports. |
+| Fit with how CashPilot runs it | Unknown | Kryptex documents direct pool connections. We did not verify each hosting company’s mining rules. |
+| Traffic transparency | Unknown | Kryptex publishes its pool addresses and login formats. We did not audit miner traffic. |
+| Privacy | Unknown | The pool connection guide describes account and wallet logins. Retention was outside this review. |
+| Identity checks | Unknown | The pool accepts wallet or account login. We did not review identity checks across withdrawal methods. |
+| Support | Unknown | The pool links a help centre. We did not test response times. |
+| Earnings realism | Unknown | The pool provides a hashrate calculator. We have no measurements against its estimates. |
+| Longevity | Unknown | The pool is listed as active. We did not check the operator’s financial health. |
+
+**Cons**
+
+- None found.
 
 **Pros**
 

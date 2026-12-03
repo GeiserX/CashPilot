@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "Bandbreite teilen - bis zu $3 Bonus auf deine ersten Auszahlungen"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "Starte lolMiner auf deiner GPU, um Conflux zu minen. Trage das Guthaben von Kryptex manuell ein."
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "Miner-Gebühr 2%. Kryptex-Poolgebühr 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "Auf Anfrage"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "0.00001 BTC per Lightning (andere Methoden variieren)"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "Bis zu 20% der Kryptex-Pool-Gebühr von geworbenen Nutzern"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kryptex wandelt Ergo-Belohnungen in BTC um und hält das Guthaben in deinem Konto. Beantrage eine Abhebung bei Kryptex. Jede Methode hat ihr eigenes Minimum und ihre eigene Gebühr. Das Minimum für Bitcoin Lightning ist 0.00001 BTC."
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "Ergo auf einer NVIDIA-GPU minen und Kontoguthaben in Bitcoin erhalten"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "Starte lolMiner auf deiner GPU, um Nexa zu minen. Trage das Guthaben von Kryptex manuell ein."
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "Miner-Gebühr 2%. Kryptex-Poolgebühr 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "Auf Anfrage"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "0.00001 BTC per Lightning (andere Methoden variieren)"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "Bis zu 20% der Kryptex-Pool-Gebühr von geworbenen Nutzern"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kryptex wandelt Pearl-Belohnungen in BTC um und hält das Guthaben in deinem Konto. Beantrage eine Abhebung bei Kryptex. Jede Methode hat ihr eigenes Minimum und ihre eigene Gebühr. Das Minimum für Bitcoin Lightning ist 0.00001 BTC."
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "Ravencoin auf einer NVIDIA-GPU minen und Kontoguthaben in Bitcoin erhalten"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "Starte lolMiner auf deiner GPU, um Tari Cuckaroo29 zu minen. Trage das Guthaben von Kryptex manuell ein."
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "Miner-Gebühr 2%. Kryptex-Poolgebühr 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "Auf Anfrage"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "0.00001 BTC per Lightning (andere Methoden variieren)"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "Bis zu 20% der Kryptex-Pool-Gebühr von geworbenen Nutzern"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "Starte XMRig auf deiner CPU, um Tari RandomX zu minen."
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "Max. CPU-Threads (%)"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "Mining-Benutzername bei Kryptex"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "RandomX-Modus"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "Gib jeder Maschine in deinem Kryptex-Konto einen eigenen Namen."
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "Worker-Name"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "Miner-Gebühr 1%. Kryptex-Poolgebühr 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "Auf Anfrage"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "0.00001 BTC per Lightning (andere Methoden variieren)"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "Bis zu 20% der Kryptex-Pool-Gebühr von geworbenen Nutzern"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "Diese Maschine meldet eine Hosting-Verbindung. Prüfe vor dem Mining die Bedingungen deines Anbieters. Manche Anbieter, darunter Hetzner Cloud, verbieten es. Prüfe deine echten Stromkosten, bevor du dich auf eine Gewinnschätzung verlässt."
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kryptex wandelt Xelis-Belohnungen in BTC um und hält das Guthaben in deinem Konto. Beantrage eine Abhebung bei Kryptex. Jede Methode hat ihr eigenes Minimum und ihre eigene Gebühr. Das Minimum für Bitcoin Lightning ist 0.00001 BTC."
   source: "81501f8ec9b8"
