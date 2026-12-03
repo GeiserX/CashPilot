@@ -90,12 +90,21 @@ def _judge(entries=(ENTRY,), receipts=None):
 class TestTheReadings:
     def test_the_day_keeps_its_lowest_reading_beside_the_last(self, db):
         async def go():
-            for balance in (0.02, 0.005, 0.03):
+            for balance in (0.005, 0.02, 0.02, 0.03):
                 await database.upsert_earnings("ocean", balance, "BTC", date=_day(0), payout_address=ADDR)
             return await _row("ocean", _day(0))
 
         row = asyncio.run(go())
         assert row["balance"] == 0.03 and row["daily_low"] == 0.005
+
+    def test_a_drop_during_the_day_makes_its_low_unknown(self, db):
+        async def go():
+            for balance in (0.02, 0.005, 0.03):
+                await database.upsert_earnings("ocean", balance, "BTC", date=_day(0), payout_address=ADDR)
+            return await _row("ocean", _day(0))
+
+        row = asyncio.run(go())
+        assert row["balance"] == 0.03 and row["daily_low"] is None
 
     def test_a_row_from_before_the_column_keeps_an_unknown_low(self, db):
         """Its earlier readings are gone, so its low is unknown, not the next reading."""
@@ -320,6 +329,17 @@ class TestTheWarning:
 
         asyncio.run(go())
         assert _judge()["ocean"]["held_days"] == 7
+
+    def test_a_drop_during_the_day_starts_the_week_again(self, db):
+        """0.019, 0.030, 0.020 today: money left after 0.030, though the low hides it."""
+
+        async def go():
+            await _seed(8, start=0.012, step=0.001)
+            for balance in (0.030, 0.020):
+                await database.upsert_earnings("ocean", balance, "BTC", date=_day(0), payout_address=ADDR)
+
+        asyncio.run(go())
+        assert _judge() == {}
 
     def test_a_drop_overnight_starts_the_week_again(self, db):
         """Yesterday ended at 0.030; today's readings start lower: money left in between."""

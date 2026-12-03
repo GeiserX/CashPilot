@@ -1843,8 +1843,12 @@ async def upsert_earnings(
                     ELSE '' END,
                 -- A row from before this column has an unknown low for the
                 -- day, and it stays unknown: the earlier readings are gone.
+                -- A drop during the day makes it unknown too: the balance only
+                -- grows until money leaves, so the day can no longer show that
+                -- nothing left (CashPilot-ftrt).
                 daily_low = CASE
                     WHEN earnings.daily_low IS NULL THEN NULL
+                    WHEN excluded.balance < earnings.balance THEN NULL
                     ELSE MIN(earnings.daily_low, excluded.balance) END,
                 -- COALESCE, not a plain assignment: if the rate lookup failed this
                 -- cycle (provider outage after a restart cleared the cache) the new
