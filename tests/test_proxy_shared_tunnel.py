@@ -9582,7 +9582,7 @@ class TestReplacementReadiness:
             clone = docker.named(name)
             assert clone.status == "running" and clone.starts == 1
             assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) == {
-                f"{name}@{original.id}@{clone.id}@started-and-ready"
+                f"{name}@{original.id}@{clone.id}@committed"
             }
             real_remove(**kwargs)
 
