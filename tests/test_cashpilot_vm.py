@@ -2046,6 +2046,7 @@ userdel() { call "userdel $*"; rm -f "$T/user"; }
 # A unit that cannot be deleted stays while $T/stuck exists.
 svc_remove() { local u; for u in "$T"/units/*; do [ -e "$T/stuck" ] || rm -f "$u"; done; }
 eval "$(declare -f leftovers | sed "s|/etc/systemd/system|$T/units|")"
+eval "$(declare -f units_present | sed "s|/etc/systemd/system|$T/units|")"
 """
 
 # A finished Desktop install: config, install.json with its ledger, the
@@ -2107,6 +2108,27 @@ iptables() { return 127; }; iptables-save() { return 127; }
     assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
 
 
+@pytest.mark.parametrize("guest", [False, True])
+def test_undo_of_an_install_stopped_at_its_packages_reports_no_guest_or_unit(guest):
+    # No unit and no guest existed yet, so Undo must not say it removed them.
+    # The control: a guest that ran and is gone after the stop is reported.
+    r = _remove_run(
+        r"""
+mkdir -p "$T/units" "$DESKTOP_DIR" "$T/state/cashpilot-vm"; STATE=$T/state/cashpilot-vm
+touch "$WRAPPER" "$BIN"
+DESKTOP=1 OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=installing INSTALL_STEP=packages NET_BASE=10.213.0
+L_USER_CREATED=false; write_install_json
+DESKTOP=0
+guest_qemu_pids() { [ -e "$T/qemu" ] && echo 4242; true; }; guest_stop() { rm -f "$T/qemu"; }
+"""
+        + ('touch "$T/qemu"\n' if guest else "")
+    )
+    removed = r["json"]["removed"]
+    assert "RC=0" in r["lines"], r["lines"]
+    assert not any("unit" in item for item in removed), removed
+    assert ("the guest" in removed) == guest, removed
+
+
 def test_remove_keeps_the_user_and_firewalld_entry_that_were_there_before():
     r = _remove_run(
         _DESKTOP_INSTALLED.replace(
@@ -2123,7 +2145,7 @@ def test_remove_keeps_the_user_and_firewalld_entry_that_were_there_before():
     assert r["json"]["kept"] == []
     # With nothing left, the entry points of the next Undo go last.
     assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
-    for gone in ("the worker key", "netns/cashpilot-vm", "state/cashpilot-vm", "the guest and its units"):
+    for gone in ("the worker key", "netns/cashpilot-vm", "state/cashpilot-vm", "unit cashpilot-vm.service"):
         assert any(gone in item for item in r["json"]["removed"]), gone
 
 
@@ -2164,6 +2186,7 @@ for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR"; do [ -e "$f" ] && echo "HAVE2 ${f#$T/
     lines = r["lines"]
     assert "RC=1" in lines
     assert r["json"]["left"] == ["unit cashpilot-vm.service"]
+    assert not any("unit" in item for item in r["json"]["removed"]), r["json"]["removed"]
     # The disk is gone and no guest runs, so Desktop's gate opens, but the
     # wrapper, $BIN and the folder stay for the next Undo.
     assert "PHASE=removed" in lines
@@ -2172,6 +2195,7 @@ for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR"; do [ -e "$f" ] && echo "HAVE2 ${f#$T/
     # the user that was there before still stays.
     second = json.loads(next(ln[5:] for ln in lines if ln.startswith("OUT2=")))
     assert "RC2=0" in lines and second["left"] == []
+    assert "unit cashpilot-vm.service" in second["removed"]
     assert not any(ln.startswith("HAVE2") or ln.startswith("CALL2 userdel") for ln in lines), lines
 
 

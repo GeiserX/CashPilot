@@ -1751,6 +1751,15 @@ svc_remove() {
   systemctl reset-failed 2>/dev/null || true
 }
 
+# The units svc_remove takes out that are on disk now.
+units_present() {
+  local u
+  for u in cashpilot-vm-netwatch.service cashpilot-vm-proof.service cashpilot-vm-guard.timer \
+    cashpilot-vm-guard.service cashpilot-vm.service cashpilot-vm-net.service; do
+    if [ -e "/etc/systemd/system/$u" ]; then echo "$u"; fi
+  done
+}
+
 readonly UNRAID_GO_LINE="bash /boot/config/cashpilot-vm/cashpilot-vm unraid-boot # cashpilot-vm"
 readonly UNRAID_EVENT_DIR=/usr/local/emhttp/plugins/cashpilot-vm/event
 # Unraid rebuilds root's crontab from these files (update_cron), so a line
@@ -3396,10 +3405,19 @@ cmd_remove() {
   fi
   # A Desktop-mode remove that ran before may have left a unit: this one
   # tries again, with or without the config.
+  # The report names each unit, and the guest, only when it was there and is
+  # gone now: an install that stopped early made neither.
   if [ "$installed" = 1 ] || is_desktop; then
+    local u had_units=() still had_guest=0
+    mapfile -t had_units < <(units_present)
+    [ -z "$(guest_qemu_pids)" ] || had_guest=1
     svc_remove
     guest_stop
-    REMOVED+=("the guest and its units")
+    still=$(units_present)
+    for u in "${had_units[@]}"; do
+      grep -qxF "$u" <<<"$still" || REMOVED+=("unit $u")
+    done
+    if [ "$had_guest" = 1 ] && [ -z "$(guest_qemu_pids)" ]; then REMOVED+=("the guest"); fi
   fi
   # Everything below also runs for a half-finished install. A guard pass stops
   # when the config is gone; the marker keeps the disk path until the disk goes.
