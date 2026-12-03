@@ -2610,11 +2610,13 @@ def test_replacement_removals_use_the_readiness_guard():
         "_retry_failed_gate": ["_retire_failed_gate"],
         "_retry_failed_gates": ["_retry_failed_gate"],
         "_settle_before_deploy": ["_settle_replaced"],
+        "_settle_move": ["_retire_committed_move_original"],
         "_settle_replaced_unless_busy": ["_settle_replaced"],
         "_start": [
             "_clone_into",
             "_clone_into",
             "_ensure_tunnel",
+            "_gate_up",
             "_gate_up",
             "_in_place",
             "_in_place",

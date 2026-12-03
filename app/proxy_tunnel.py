@@ -445,13 +445,15 @@ def tripped_copies() -> set[str]:
     return _read_names(TRIPPED_MARKER)
 
 
-def _clear_trip_record(name: str) -> None:
+def _clear_trip_record(name: str, *, strict: bool = False) -> None:
     """Drop ``name`` from TRIPPED_MARKER once its hold is cleared: the copy's own Start,
     deploy or removal. One left behind only keeps the cap from starting it (fail closed)."""
     try:
         if name in (trips := tripped_copies()):
             _write_names(TRIPPED_MARKER, trips - {name})
     except OSError as exc:
+        if strict:
+            raise
         logger.warning("Could not clear the watchdog hold of %s: %s", name, exc)
 
 
@@ -652,7 +654,7 @@ def _set_id(path: str, key: str, on: bool, *, strict: bool = False) -> bool:
             return False
 
 
-def _set_held(name: str, on: bool, *, strict: bool = False, rewrite: bool = False) -> None:
+def _set_held(name: str, on: bool, *, strict: bool = False, rewrite: bool = False, strict_trip: bool = False) -> None:
     """Record or clear a stop. ``strict`` raises when it cannot be done.
 
     A stop that is not recorded is undone by the next heartbeat, and a copy
@@ -664,12 +666,22 @@ def _set_held(name: str, on: bool, *, strict: bool = False, rewrite: bool = Fals
     with _held_lock:
         try:
             names = held()
+            flush_trip = None
+            clear_trip_first = not on and strict_trip and name in names
+            if clear_trip_first:
+                # Keep the stop recorded until the watchdog marker can be cleared.
+                try:
+                    _clear_trip_record(name, strict=True)
+                except _NotFlushed as exc:
+                    flush_trip = exc
             if (name in names) == on and not rewrite:
                 _flush_unchanged(HELD_MARKER)
             else:
                 _write_names(HELD_MARKER, names | {name} if on else names - {name})
-            if not on:
+            if not on and not clear_trip_first:
                 _clear_trip_record(name)
+            if flush_trip is not None:
+                raise flush_trip
         except OSError as exc:
             if strict:
                 stopped = "yes" if on else "no"
@@ -3360,7 +3372,8 @@ def _deploy(
     if expected_container is None and any(
         _get(client, name + suffix) is not None for suffix in (STAGED_SUFFIX, MOVING_SUFFIX)
     ):
-        _settle_move(client, name, 0)
+        with _swap_lock:
+            _settle_move(client, name, 0)
     _require_settled_move(client, name)
     if expected_container is not None:
         orchestrator.require_deploy_target(expected_container, orchestrator.deploy_target(client, name))
@@ -4079,7 +4092,10 @@ def _start(
 
     def clear_start_hold() -> _RecordNotFlushed | None:
         nonlocal not_durable, hold_cleared
-        not_durable = _clear_held_for_start(name)
+        if move_phase is not None:
+            not_durable = _clear_held_for_start(name, strict_trip=True)
+        else:
+            not_durable = _clear_held_for_start(name)
         hold_cleared = True
         return not_durable
 
@@ -4124,7 +4140,9 @@ def _start(
         and move_phase == "committed"
         and (tunnel is None or _tunnel_id_of(earner) != tunnel.id or _replaced_before_use(tunnel))
     ):
-        if not _retire_committed_move_original(client, name, move_aside):
+        with _swap_lock:
+            retired_move = _retire_committed_move_original(client, name, move_aside)
+        if not retired_move:
             raise ProxyTunnelError(t("err.proxy_tunnel.not_started_not_tunnel_proved", name=name))
         move_phase = None
     if proxy is not None and move_phase is not None:
@@ -4153,7 +4171,11 @@ def _start(
                 cap_copy=name if unless_tripped else None,
             )
         except _Broken as exc:
-            if move_phase == "committed" and _retire_committed_move_original(client, name, move_aside):
+            retired_move = False
+            if move_phase == "committed":
+                with _swap_lock:
+                    retired_move = _retire_committed_move_original(client, name, move_aside)
+            if retired_move:
                 return _start(
                     slug,
                     proxy_id,
@@ -4293,7 +4315,20 @@ def _start(
             if tunnel.status != "running":
                 _hold_others_if_tripped(client, tunnel, chosen)
                 refresh_proxy_ip(tunnel)
-                _gate_up(client, tunnel)
+                if unless_tripped and move_phase is not None:
+                    try:
+                        _gate_up(client, tunnel, keep_trip=True)
+                    except ProxyTunnelError as gate_error:
+                        try:
+                            gate_tripped = tripped(client, tunnel)
+                        except (DockerException, requests.exceptions.RequestException):
+                            raise gate_error from None
+                        if gate_tripped:
+                            _restore_start_hold(name, watchdog=True)
+                            raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409) from None
+                        raise
+                else:
+                    _gate_up(client, tunnel)
                 try:
                     tunnel.start()
                 except Exception:
@@ -4348,7 +4383,12 @@ def _start(
                 )
             except _MoveCommitPending:
                 raise
-            except ProxyTunnelError:
+            except (
+                ProxyTunnelError,
+                DockerException,
+                requests.exceptions.RequestException,
+                orchestrator.ContainerRuntimeError,
+            ):
                 if holder_was_held:
                     _restore_start_hold(name, watchdog)
                     with contextlib.suppress(Exception):
@@ -4395,7 +4435,7 @@ def _start(
 def _retire_committed_move_original(client: Any, name: str, original: Any) -> bool:
     """Clear a verified leftover so the committed copy can move to a new tunnel."""
     try:
-        with _swap_lock, contextlib.suppress(NotFound):
+        with contextlib.suppress(NotFound):
             original.remove(force=True, v=False)
     except (DockerException, requests.exceptions.RequestException) as exc:
         logger.warning("Could not remove the original of %s: %s", name, type(exc).__name__)
@@ -4415,14 +4455,17 @@ def _pull_deadline() -> float:
     return time.monotonic() + REPLACE_PULL_SECONDS
 
 
-def _clear_held_for_start(name: str) -> _RecordNotFlushed | None:
+def _clear_held_for_start(name: str, *, strict_trip: bool = False) -> _RecordNotFlushed | None:
     """Clear the stop of ``name`` for a start; the error when the marker says so but may not survive a power cut.
 
     The marker then already says the copy runs, so the heartbeat would start it
     anyway: the start goes ahead, as a stop does (_stop), and reports it after
     (_started), never a failure for a copy that runs."""
     try:
-        _set_held(name, False, strict=True)
+        if strict_trip:
+            _set_held(name, False, strict=True, strict_trip=True)
+        else:
+            _set_held(name, False, strict=True)
     except _RecordNotFlushed as exc:
         return exc
     return None
@@ -4840,8 +4883,11 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         aside.reload()
         if aside.status not in ("exited", "dead", "removing"):
             return None
-    if aside is not None and (phase == "committed" or _going(aside)) and not wants_start:
-        return None
+    if aside is not None and not wants_start:
+        if phase == "committed":
+            return f"removed {aside.name}" if _retire_committed_move_original(client, name, aside) else None
+        if _going(aside):
+            return None
     if (
         holder is None
         and staged is not None
