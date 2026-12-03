@@ -13,17 +13,17 @@ Step 2a is server authentication only. It is a minor release, and no box is pair
 - The heartbeat reply does not change. Enrolment with pins (section 7.2, steps 3 to 7), re-pair windows, the `409` and `426` rules, section 8 and the box side of section 3 wait for step 2b. iroh is step 3.
 - The Fleet page shows the UI's endpoint id: the short form, and the full id to copy. The block under **Add a box** adds two lines and keeps the old ones:
 
-  ```text
-  CASHPILOT_UI_URL=http://192.168.1.10:8080
-  CASHPILOT_UI_KEY=5a2fe1db0c4e7304ea22ec6fa22b1b4b9ed2c1f0a3b4c5d6e7f8091a2b3cb223
-  CASHPILOT_UI_FLEET_URL=https://192.168.1.10:8443
-  CASHPILOT_API_KEY=<the shared enrolment key>
-  CASHPILOT_WORKER_NAME=server-name
-  ```
+    ```text
+    CASHPILOT_UI_URL=http://192.168.1.10:8080
+    CASHPILOT_UI_KEY=5a2fe1db0c4e7304ea22ec6fa22b1b4b9ed2c1f0a3b4c5d6e7f8091a2b3cb223
+    CASHPILOT_UI_FLEET_URL=https://192.168.1.10:8443
+    CASHPILOT_API_KEY=<the shared enrolment key>
+    CASHPILOT_WORKER_NAME=server-name
+    ```
 
-  Current workers and Desktop skip the two new lines. A client that pins reads `CASHPILOT_UI_FLEET_URL`, until step 2b moves `CASHPILOT_UI_URL` itself to `https://` (section 7.1).
+    Current workers and Desktop skip the two new lines. A client that pins reads `CASHPILOT_UI_FLEET_URL`, until step 2b moves `CASHPILOT_UI_URL` itself to `https://` (section 7.1).
 - A key file that does not parse closes the fleet port only (section 3.3). The dashboard runs, and the Fleet page says why. `CASHPILOT_FLEET_PORT=off` keeps the port closed.
-- The Android app sends `client_id` = its random install id. A phone that reported before keeps its old display name for that one server.
+- The Android app will send `client_id` = its random install id, from its next release on ([CashPilot-android#148](https://github.com/GeiserX/CashPilot-android/pull/148)). A phone that reported before then keeps its old display name for that one server.
 
 This page is the single source for the three stacks: the Docker worker and the web UI (Python), CashPilot Desktop (Go) and the Android app (Kotlin). Where it says "must", every stack does exactly that. Where a stack differs, the stack is named.
 
