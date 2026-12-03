@@ -439,6 +439,62 @@ class TestACancelledImportStillWritesEverything:
         assert any("earnings import" in r.getMessage() for r in caplog.records)
 
 
+class TestClosingUnderAHeldWriteLock:
+    """Another connection holds the write lock at shutdown, with three imports
+    queued. Each import's statement waited out the busy timeout in turn, and
+    close_shared waited for all of them: past Docker's stop grace."""
+
+    def test_close_shared_keeps_to_its_bound_and_commits_nothing_partial(self, fresh_db, caplog):
+        failures: list[dict[str, Any]] = []
+        took: list[float] = []
+        results: list[Any] = []
+
+        async def run() -> None:
+            loop = asyncio.get_running_loop()
+            loop.set_exception_handler(lambda _loop, context: failures.append(context))
+            shared = await database._get_db()
+            # The production timeout is 5 s; 3 s is past the bound all the same.
+            await shared.execute("PRAGMA busy_timeout=3000")
+            other = _other_connection()
+            other.execute("BEGIN IMMEDIATE")
+            imports = [
+                asyncio.ensure_future(database.upsert_earnings_many([{**r, "source": f"box{n}"} for r in _rows()]))
+                for n in range(3)
+            ]
+            try:
+                for _ in range(20):
+                    await asyncio.sleep(0)
+                assert not any(i.done() for i in imports), "an import finished under the held lock"
+                started = loop.time()
+                await asyncio.wait_for(database.close_shared(), database.CLOSE_WRITES_TIMEOUT + 2)
+                took.append(loop.time() - started)
+            finally:
+                other.execute("ROLLBACK")
+                other.close()
+            results.extend(await asyncio.wait_for(asyncio.gather(*imports, return_exceptions=True), 10))
+            for _ in range(500):
+                if not database._late_closes:
+                    break
+                await asyncio.sleep(0.01)
+            assert not database._late_closes, "the close never finished"
+
+        with caplog.at_level(logging.WARNING):
+            _run_on_a_fresh_db(run)
+        assert took[0] < database.CLOSE_WRITES_TIMEOUT + 0.5, f"close_shared took {took[0]:.2f} s"
+        assert any("3 earnings import(s) still writing" in r.getMessage() for r in caplog.records), caplog.text
+        other = _other_connection()
+        try:
+            per_box = dict(other.execute("SELECT source, COUNT(*) FROM earnings GROUP BY source").fetchall())
+        finally:
+            other.close()
+        for n, result in enumerate(results):
+            expected = 50 if result == 50 else 0
+            assert per_box.get(f"box{n}", 0) == expected, f"import {n} ({result!r}) left {per_box} committed"
+        _assert_no_lock_is_held()
+        assert not failures, failures
+        assert "never retrieved" not in caplog.text, caplog.text
+
+
 class TestImportsDoNotLockOutTheSharedConnection:
     def test_concurrent_imports_cause_no_locked_errors(self, fresh_db):
         """An import that commits from another connection makes the shared

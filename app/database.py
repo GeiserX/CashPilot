@@ -1356,6 +1356,24 @@ async def connect_shared() -> None:
     await _get_db()
 
 
+#: How long ``close_shared`` waits for earnings imports still writing. The
+#: lifespan closes the database after the fleet port's stop(), which may
+#: already have used 8 s of Docker's 10 s stop grace, and an import that waits
+#: for a write lock held elsewhere waits out its 5 s busy timeout.
+CLOSE_WRITES_TIMEOUT = 1.0
+
+#: Closes left to finish behind an import still writing (see ``close_shared``).
+_late_closes: set[asyncio.Task[None]] = set()
+
+
+def _report_late_close(closing: asyncio.Task[None]) -> None:
+    if closing.cancelled():
+        return
+    exc = closing.exception()
+    if exc is not None:
+        _logger.warning("The database closed after the shutdown went on, with an error: %r", exc)
+
+
 async def close_shared() -> None:
     """Close and forget the current event loop's shared connection."""
     try:
@@ -1364,14 +1382,32 @@ async def close_shared() -> None:
         return
     # An earnings import whose request was cancelled is still writing here.
     # aiosqlite would queue the close between its statement and its commit,
-    # and the close drops the uncommitted rows. Each write is bounded by the
-    # busy timeout, so this wait is too.
+    # and the close drops the uncommitted rows. So wait for it, but only for
+    # CLOSE_WRITES_TIMEOUT.
     writes = [w for w in _earnings_writes if w.get_loop() is loop]
+    pending: set[asyncio.Task[None]] = set()
     if writes:
-        await asyncio.wait(writes)
+        _done, pending = await asyncio.wait(writes, timeout=CLOSE_WRITES_TIMEOUT)
     conn = _shared_conns.pop(id(loop), None)
+    if not pending:
+        if conn is not None:
+            await conn.close()
+        return
+    _logger.warning(
+        "Closing the database with %d earnings import(s) still writing after %g s; what they had not "
+        "committed is rolled back whole, and the boxes send it again.",
+        len(pending),
+        CLOSE_WRITES_TIMEOUT,
+    )
     if conn is not None:
-        await conn.close()
+        # The imports waiting for their turn now find the connection gone and
+        # give up. The one writing cannot be stopped: sqlite3's interrupt does
+        # not end a busy wait. The close queues behind its statement, so it is
+        # not waited for here; SQLite rolls back whatever is not committed.
+        closing = asyncio.ensure_future(conn.close())
+        _late_closes.add(closing)
+        closing.add_done_callback(_late_closes.discard)
+        closing.add_done_callback(_report_late_close)
 
 
 async def _dedupe_earnings_before_indexing(db: Any) -> None:
@@ -1897,8 +1933,21 @@ async def upsert_earnings(
 _earnings_writes: set[asyncio.Task[None]] = set()
 
 
-async def _write_earnings(rows: list[tuple[Any, ...]]) -> None:
-    """The write of :func:`upsert_earnings_many`: one statement, one commit."""
+async def _write_earnings(
+    rows: list[tuple[Any, ...]], earlier: Collection[asyncio.Task[None]], conn: Any
+) -> None:
+    """The write of :func:`upsert_earnings_many`: one statement, one commit.
+
+    It runs after the imports ``earlier`` on this loop. Queued together on the
+    connection's thread, each import's statement could wait out the busy
+    timeout in turn, and the close would wait behind all of them. One at a
+    time, an import still waiting when ``close_shared`` gives up on it finds
+    ``conn``, the connection it was queued for, gone, and writes nothing.
+    """
+    if earlier:
+        await asyncio.wait(earlier)
+        if conn is not None and _shared_conns.get(id(asyncio.get_running_loop())) is not conn:
+            raise sqlite3.OperationalError("the database closed before this earnings import could write")
     db = await _get_db()
     try:
         try:
@@ -1997,7 +2046,9 @@ async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
     # still uncommitted there. So the write is never interrupted: it commits
     # (or fails and rolls back) as if the request were still waiting. The
     # import is idempotent, and a box that got no answer sends it again.
-    write = asyncio.create_task(_write_earnings(rows))
+    loop = asyncio.get_running_loop()
+    earlier = [w for w in _earnings_writes if w.get_loop() is loop]
+    write = asyncio.create_task(_write_earnings(rows, earlier, _shared_conns.get(id(loop))))
     _earnings_writes.add(write)
     write.add_done_callback(_earnings_writes.discard)
     try:
