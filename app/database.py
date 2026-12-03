@@ -1730,10 +1730,11 @@ async def init_db() -> None:
         cursor = await db.execute("PRAGMA user_version")
         row = await cursor.fetchone()
         previous = int(row[0]) if row else 0
-        if had_payout_evidence and previous < PAYOUT_EVIDENCE_SINCE:
+        if had_payout_evidence and 0 < previous < PAYOUT_EVIDENCE_SINCE:
             # An older build ran on this database after a newer one: the lows
             # and addresses it left are not to be trusted. Unknown again, and a
-            # week of new readings rebuilds them.
+            # week of new readings rebuilds them. 0 is a database no build has
+            # stamped yet (a fresh one): nothing ran on it, nothing to forget.
             await db.execute(
                 "UPDATE earnings SET payout_address = NULL, daily_low = NULL "
                 "WHERE payout_address IS NOT NULL OR daily_low IS NOT NULL"
