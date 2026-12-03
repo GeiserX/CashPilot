@@ -8694,6 +8694,15 @@ async def _proxy_worker_command(
         # holds it through its check period, so one sent during it waits for all of it first.
         timeout += _deploy_timeout(slug) + _image_update_wait(slug, image_updates.SETTLE_SECONDS)
     if command == "remove":
+        try:
+            copies = sum(
+                c["worker_id"] == worker_id and c["slug"] == slug for c in await database.list_proxied_copies()
+            )
+        except Exception as exc:  # noqa: BLE001 - the timeout estimate must not block cleanup
+            logger.warning("Could not count proxied copies before removing %s: %s", slug, type(exc).__name__)
+        else:
+            # The worker also stops each proxied copy and its tunnel in sequence.
+            timeout += 2 * constants.SIDECAR_STOP_SECONDS * copies
         return await _proxy_to_worker(
             worker_id, "DELETE", f"/api/containers/{slug}", params=params, timeout=timeout, headers=headers
         )
