@@ -391,18 +391,14 @@ def _reset_process_wide_caches():
     `_last_attempt` in particular is a live trap: it holds a real cooldown, so
     a test that triggers a credential test leaves the next one rate-limited.
     """
-    for module_name, attr in (
-        ("app.main", "_net_baselines"),
-        ("app.main", "_worker_online_streak"),
-        ("app.main", "_worker_last_offline_push"),
-        ("app.main", "_docker_first_seen"),
-        ("app.main", "_docker_bell"),
-        ("app.credential_test", "_last_attempt"),
-    ):
-        with contextlib.suppress(Exception):
-            import importlib
+    from app import credential_test, main
 
-            getattr(importlib.import_module(module_name), attr).clear()
+    main._net_baselines.clear()
+    main._worker_online_streak.clear()
+    main._worker_last_offline_push.clear()
+    main._docker_first_seen.clear()
+    main._docker_bell.clear()
+    credential_test._last_attempt.clear()
     with contextlib.suppress(Exception):
         from app import orchestrator
 
@@ -512,13 +508,12 @@ def _git(*args: str) -> str | None:
         out = subprocess.run(
             ["git", "-C", str(PROJECT_ROOT), *args],
             capture_output=True,
-            text=True,
             timeout=15,
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
         return None
-    return out.stdout if out.returncode == 0 else None
+    return os.fsdecode(out.stdout) if out.returncode == 0 else None
 
 
 def find_stray_files() -> list[str]:
@@ -528,27 +523,24 @@ def find_stray_files() -> list[str]:
     must never be the reason a suite cannot run, only a reason it refuses to
     lie about what it measured.
     """
-    status = _git("status", "--porcelain")
-    if status is None:
+    untracked = _git("ls-files", "--others", "--exclude-standard", "-z")
+    if untracked is None:
         return []
 
     strays = []
-    for line in status.splitlines():
-        if not line.startswith("?? "):
-            continue
-        path = line[3:].strip().strip('"')
+    for path in untracked.split("\0"):
         if not path.startswith(_RESULT_BEARING):
             continue
         # Commit history anywhere means this file belongs to some branch, so its
         # presence here as untracked is resurrection rather than new work.
-        history = _git("rev-list", "--all", "--max-count=1", "--", path)
+        history = _git("--literal-pathspecs", "rev-list", "--all", "--max-count=1", "--", path)
         if history and history.strip():
             strays.append(path)
     return strays
 
 
 def pytest_sessionstart(session):  # noqa: ARG001 - pytest hook signature
-    if os.environ.get("CASHPILOT_ALLOW_STRAY_FILES"):
+    if os.environ.get("CASHPILOT_ALLOW_STRAY_FILES") == "1":
         return
     strays = find_stray_files()
     if not strays:

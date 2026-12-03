@@ -476,24 +476,40 @@ class TestTheCredentialCooldownCannotBeRaced:
         tree = ast.parse(textwrap.dedent(inspect.getsource(main.api_test_credentials)))
         body = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef)).body
 
-        def flatten(nodes):
-            for node in nodes:
-                yield node
-                for field in ("body", "orelse", "finalbody"):
-                    yield from flatten(getattr(node, field, []) or [])
+        sequence = []
 
-        order = []
-        for node in flatten(body):
-            for sub in ast.walk(node):
-                if isinstance(sub, ast.Await):
-                    order.append(("await", node.lineno))
-                elif (
-                    isinstance(sub, ast.Call)
-                    and isinstance(sub.func, ast.Attribute)
-                    and sub.func.attr in ("cooldown_remaining", "note_attempt")
-                ):
-                    order.append((sub.func.attr, node.lineno))
-        sequence = [name for name, _ in sorted(set(order), key=lambda p: p[1])]
+        class EvaluationOrder(ast.NodeVisitor):
+            def visit_Call(self, node):
+                self.generic_visit(node)
+                if isinstance(node.func, ast.Attribute) and node.func.attr in ("cooldown_remaining", "note_attempt"):
+                    sequence.append(node.func.attr)
+
+            def visit_Await(self, node):
+                self.visit(node.value)
+                sequence.append("await")
+
+            def visit_AsyncWith(self, node):
+                for item in node.items:
+                    self.visit(item.context_expr)
+                    sequence.append("await")
+                    if item.optional_vars is not None:
+                        self.visit(item.optional_vars)
+                for statement in node.body:
+                    self.visit(statement)
+                sequence.append("await")
+
+            def visit_AsyncFor(self, node):
+                self.visit(node.iter)
+                sequence.append("await")
+                self.visit(node.target)
+                for statement in (*node.body, *node.orelse):
+                    self.visit(statement)
+
+        # An awaited argument runs before its enclosing call, even on the
+        # same line. Record each operation once in that order.
+        visitor = EvaluationOrder()
+        for statement in body:
+            visitor.visit(statement)
         claim = sequence.index("note_attempt")
         preceding = sequence[:claim]
         assert "cooldown_remaining" in preceding, "nothing checks the cooldown before claiming it"
