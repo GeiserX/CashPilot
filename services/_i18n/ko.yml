@@ -677,8 +677,8 @@ grass.collector.credential_hint:
   text: "<a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>에 로그인하고 F12 → Application → Local Storage에서 <b>accessToken</b> 값을 복사하십시오."
   source: "67fc88ee45fb"
 grass.description:
-  text: "Grass는 사용하지 않는 대역폭을 AI 학습 데이터용으로 판매할 수 있는 탈중앙화 네트워크입니다. 브라우저 확장 프로그램과 데스크톱 앱으로 작동하며, 웹 스크래핑 요청을 사용자의 연결로 보내 구조화된 데이터 세트를 만듭니다. 사용자가 850만 명 이상으로, 가장 큰 DePIN 대역폭 네트워크 중 하나입니다. Solana 블록체인에서 GRASS 토큰을 적립합니다.\n"
-  source: "046951d812f9"
+  text: "Grass는 사용하지 않는 대역폭을 AI 학습 데이터용으로 판매할 수 있는 탈중앙화 네트워크입니다. 브라우저 확장 프로그램과 데스크톱 앱으로 작동하며, 웹 스크래핑 요청을 사용자의 연결로 보내 구조화된 데이터 세트를 만듭니다. 사용자가 850만 명 이상으로, 가장 큰 DePIN 대역폭 네트워크 중 하나입니다. 이전 보상은 GRASS로 지급되었습니다. 2단계 보상은 USDC로 지급됩니다.\n"
+  source: 70d92221781b
 grass.disclosure.account_rules:
   text: "가정용 IP만 허용합니다. Grass는 상시 출금 대신 주기적인 에포크 기반 에어드롭으로 보상을 배포하며, 수령하지 않은 Stage 2 할당은 2027년 1월 22일에 만료됩니다."
   source: "a6b71e4a7bb6"
@@ -701,8 +701,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "액세스 토큰"
   source: "f9db72ced1ee"
 grass.earnings.notes:
-  text: "에어드롭을 통해 GRASS 토큰으로 전환할 수 있는 Grass Points를 적립합니다. 실제 USD 가치는 토큰 가격에 따라 달라집니다. 브라우저 확장 프로그램이나 데스크톱 앱이 필요합니다."
-  source: "da61137319f8"
+  text: "정기 보상의 배분은 Grass 포인트에 따라 달라집니다. 브라우저 확장 프로그램이나 앱에서 포인트를 적립하세요."
+  source: 66ac1fbd78c3
 grass.obligations.claim-stage2-usdc.how:
   text: "Stage 2에서 사용한 계정으로 app.grass.io에 로그인하고 Grass Wallet을 활성화한 뒤 Allocation 탭을 열어 확인하십시오. 수령은 app.grass.io에서만 하십시오. Stage 2 포인트가 없습니까? 이 리마인더를 끄십시오."
   source: "f8719e8c31fc"
@@ -716,8 +716,8 @@ grass.payment.frequency:
   text: "에포크 단위 에어드롭"
   source: "4feb7a217efd"
 grass.payout.notes:
-  text: "포인트가 적립되며, GRASS는 정기 에어드롭 기간에 Grass 대시보드에서 수령합니다."
-  source: "14879f750890"
+  text: "포인트가 적립됩니다. Grass 대시보드에서 2단계 USDC를 청구하세요. 이전 보상은 GRASS로 지급되었습니다."
+  source: 268aa09a937a
 grass.rating.cons.0.text:
   text: "보상은 에어드롭 시즌을 통해서만 지급됩니다. 오래 운영한 노드 운영자들은 시즌 2 예상치가 몇 달러에서 수십 달러 초반 수준이라고 보고했습니다."
   source: "ebf2e9c97963"
@@ -737,8 +737,8 @@ grass.referral.bonus.referrer:
   text: "직접 추천한 사용자의 가동 시간 포인트 20%, 2단계 10%, 3단계 5%"
   source: "6f5f70c2d5cd"
 grass.short_description:
-  text: "AI 데이터용 DePIN 대역폭 공유 - GRASS 토큰 적립"
-  source: "75e8627ac8ff"
+  text: "AI 데이터용 DePIN 대역폭 공유"
+  source: b3aaf4cfb5aa
 helium.description:
   text: "Helium은 자리 잡은 탈중앙화 무선 네트워크입니다. 원래 LoRaWAN 핫스팟이었으며 지금은 5G로 확장되었습니다. 전용 하드웨어($500+)가 필요합니다. HNT/MOBILE 토큰을 적립합니다. 수익률이 크게 떨어졌습니다 - 보통 $4-8/월입니다.\n"
   source: "18a56f04dce4"

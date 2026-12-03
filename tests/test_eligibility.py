@@ -40,12 +40,13 @@ def _service(slug, cashout=None):
     return svc
 
 
-def _call_breakdown(rows, services_by_slug, config=None):
+def _call_breakdown(rows, services_by_slug, config=None, confirmed=()):
     """Call the real handler with mocked dependencies."""
     request = MagicMock()
     with (
         patch("app.main.auth.get_current_user", return_value={"uid": 1, "u": "test", "r": "owner"}),
         patch("app.main.database.get_earnings_per_service", new_callable=AsyncMock, return_value=rows),
+        patch("app.main.database.get_payouts", new_callable=AsyncMock, return_value=list(confirmed)),
         patch("app.main.database.get_config", new_callable=AsyncMock, return_value=config or {}),
         patch("app.main.catalog.get_service", side_effect=lambda slug: services_by_slug.get(slug)),
     ):
@@ -222,3 +223,26 @@ class TestBreakdownKeepsCoinUnits:
         rows = [_earnings_row("ocean", balance=0.01599128, prev_balance=0.01598128, currency="BTC")]
         (entry,) = _call_breakdown(rows, {})
         assert entry["delta"] == 0.00001
+
+
+@pytest.mark.parametrize("balance,expected", [(0.0499, False), (0.05, False), (0.0501, True)])
+def test_bitping_requires_more_than_five_cents(balance, expected):
+    from app.catalog import get_service
+
+    result = _call_breakdown([_earnings_row("bitping", balance)], {"bitping": get_service("bitping")})
+    assert result[0]["cashout"]["eligible"] is expected
+
+
+@pytest.mark.parametrize(
+    "balance,confirmed,expected",
+    [(1.99, False, False), (2.0, False, None), (3.0, False, None), (4.0, False, True), (2.0, True, True)],
+)
+def test_repocket_cashout_depends_on_first_payout(balance, confirmed, expected):
+    from app.catalog import get_service
+
+    result = _call_breakdown(
+        [_earnings_row("repocket", balance)],
+        {"repocket": get_service("repocket")},
+        confirmed=[{"platform": "repocket", "currency": "USD"}] if confirmed else [],
+    )
+    assert result[0]["cashout"]["eligible"] is expected

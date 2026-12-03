@@ -357,6 +357,27 @@ def _validate(data: dict[str, Any], path: Path) -> list[str]:
         ):
             errors.append(f"{path.name}: cashout.min_fixed needs method auto, a positive min_amount and its currency")
 
+    if isinstance(cashout, dict):
+        first, after = cashout.get("min_amount"), cashout.get("min_after_first")
+        if after is not None and (
+            not _finite_positive(first) or not _finite_positive(after) or after >= first or cashout.get("min_fixed")
+        ):
+            errors.append(f"{path.name}: cashout.min_after_first must be positive and below the first payout minimum")
+        for flag in ("min_exclusive", "prefer_payout_currency"):
+            if flag in cashout and not isinstance(cashout[flag], bool):
+                errors.append(f"{path.name}: cashout.{flag} must be a boolean")
+        currency = cashout.get("currency")
+        has_currency = isinstance(currency, str) and bool(currency.strip())
+        if cashout.get("prefer_payout_currency") and not has_currency:
+            errors.append(f"{path.name}: cashout.prefer_payout_currency needs a payout currency")
+        aliases = cashout.get("currency_aliases")
+        if aliases is not None and (
+            not has_currency
+            or not isinstance(aliases, list)
+            or not all(isinstance(alias, str) and re.fullmatch(r"[A-Z0-9]{1,12}", alias) for alias in aliases)
+        ):
+            errors.append(f"{path.name}: cashout.currency_aliases needs a payout currency and a list of ticker codes")
+
     status = data.get("status")
     if status is not None and status not in _VALID_STATUSES:
         errors.append(f"{path.name}: invalid status {status!r} (expected one of {sorted(_VALID_STATUSES)})")
