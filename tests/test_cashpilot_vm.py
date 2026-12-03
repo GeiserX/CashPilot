@@ -3399,7 +3399,7 @@ HOW=$1; is_unraid() { return 1; }; log() { :; }; need_root() { :; }; load_conf()
 systemctl() { echo "systemctl $*" >>"$T/calls"; [ "$1" = show ] && echo 0; return 0; }
 guest_stop() { :; }; link_cut() { : >"$RUN_DIR/halted"; }; write_status() { :; }
 if [ "$HOW" = server-stop ]; then DESKTOP=0; main stop; else : >"$RUN_DIR/halted"; desktop_stop; fi
-: >"$T/calls"; guest_restart_if_halted; cat "$T/calls"; ls "$RUN_DIR"
+: >"$T/calls"; guest_restart_if_halted; cat "$T/calls"; ls "$RUN_DIR" | { grep -vx link.lock || true; }
 """
     assert _ok(_desktop(body, how)).split() == []
 
@@ -4765,6 +4765,44 @@ echo "COUNT=$(cat "$RUN_DIR/cut.count")"
     # Five moves (four by cuts, one by the raise): none lost, and the result
     # across the cut is not saved.
     assert out == ["COUNT=45"], out
+
+
+@needs_flock
+def test_a_stop_cannot_be_undone_by_a_guard_restart_already_under_way():
+    # The guard halted the guest to cut it, and its pass now finds the fence
+    # as it should be: it reads no Stop marker and starts the guest again.
+    # Desktop's Stop writes its marker and stops the unit in between. The
+    # restart's read and its start hold the fence lock, and Stop's cut waits
+    # for it, so Stop's own stop of the unit comes last and wins.
+    body = r"""
+echo 5 >"$RUN_DIR/cut.count"; touch "$RUN_DIR/halted"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { :; }; guest_in_ns() { :; }
+systemctl() { echo "$*" >>"$T/sys"; }
+STUB
+source "$T/stubs.sh"
+child '
+systemctl() {
+  if [ "$*" = "start --no-block cashpilot-vm.service" ]; then
+    echo paused >"$T/main.fifo"; read -r -t 30 _ <"$T/a.fifo" || true
+  fi
+  echo "$*" >>"$T/sys"
+}
+guest_restart_if_halted' &
+P=$!
+read -r -t 30 msg <&4; echo "$msg"
+blocking_flock_signals
+rc=0; desktop_stop || rc=$?; echo "stop rc=$rc"
+echo go >&5; wait "$P"
+cat "$T/sys"
+"""
+    out = _two_process(body, desktop=True).splitlines()
+    assert out == [
+        "paused",
+        "stop rc=0",
+        "start --no-block cashpilot-vm.service",
+        "disable -q --now cashpilot-vm.service",
+    ], out
 
 
 @needs_flock
