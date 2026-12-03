@@ -9,6 +9,10 @@
   {{ t('payouts.lede_html') }}
 </p>
 <p class="page-lede">{{ t('payouts.rcpt.note') }}</p>
+<p class="text-fail" id="payout-receipts-failed" style="display:none">
+  {{ t('payouts.rcpt.failed') }}
+  <button type="button" class="btn btn-ghost btn-sm" id="payout-receipts-retry">{{ t('app.retry') }}</button>
+</p>
 
 <div class="stats-grid">
   <div class="stat-card">
@@ -265,9 +269,20 @@
     } else if (v.state === 'no_key') {
       text = t('payouts.rcpt.not_checked'); tip = t('payouts.rcpt.no_key_tip'); cls += ' payout-unchecked';
     } else {
-      text = t('payouts.rcpt.not_checked'); tip = v.detail || ''; cls += ' payout-unchecked';
+      text = t('payouts.rcpt.not_checked'); tip = receiptWhy(v.reason); cls += ' payout-unchecked';
     }
     return '<div class="' + cls + '" title="' + esc(tip) + '">' + esc(text) + '</div>';
+  }
+
+  // Why an address could not be checked, in the page's language. The server
+  // sends a code; its English `detail` is for the API and the logs. A code this
+  // page does not know reads as a plain "could not tell".
+  function receiptWhy(reason) {
+    // Type first: concatenating an object can throw (a null toString).
+    if (typeof reason !== 'string' || !/^[a-z_]+$/.test(reason)) return t('payouts.rcpt.why.unknown');
+    var key = 'payouts.rcpt.why.' + reason;
+    var text = t(key); // i18n-keys: payouts.rcpt.why.solana, payouts.rcpt.why.ethereum_classic, payouts.rcpt.why.monero, payouts.rcpt.why.no_explorer, payouts.rcpt.why.chain_off, payouts.rcpt.why.invalid_address, payouts.rcpt.why.kaspa_history, payouts.rcpt.why.explorer_failed, payouts.rcpt.why.rate_limited, payouts.rcpt.why.key_refused, payouts.rcpt.why.incomplete
+    return text === key ? t('payouts.rcpt.why.unknown') : text;
   }
 
   // What this service would lose, in the catalog's own words.
@@ -591,13 +606,27 @@
 
   // Separate from the balances: an explorer that is slow to list transfers
   // must not hold up the balances, nor the other way round.
+  // A failed request says so and offers a retry: rows with no receipt line
+  // must not look as if receipts were never part of the page.
+  // Only the newest request may change the page: an older one that ends late
+  // must not undo what a newer one showed.
+  var _receiptsRequest = 0;
   async function loadReceipts() {
+    var mine = ++_receiptsRequest;
+    var failed = document.getElementById('payout-receipts-failed');
+    var data;
     try {
-      var data = await CP.api('/api/payout-receipts');
-      _receipts = data.receipts || {};
+      data = await CP.api('/api/payout-receipts');
     } catch (err) {
+      data = null;
+    }
+    if (mine !== _receiptsRequest) return;
+    if (!data) {
+      if (failed) failed.style.display = '';
       return;
     }
+    _receipts = data.receipts || {};
+    if (failed) failed.style.display = 'none';
     fillBalanceCells();
   }
 
@@ -704,6 +733,8 @@
     document.getElementById('payout-filter').addEventListener('input', applyFilter);
     var critical = document.getElementById('payout-critical-card');
     critical.addEventListener('click', onBackupClick);
+    var retryReceipts = document.getElementById('payout-receipts-retry');
+    if (retryReceipts) retryReceipts.addEventListener('click', loadReceipts);
     critical.addEventListener('submit', onBackupSubmit);
     // A public key is pasted, not typed, so it has no repeat field.
     critical.addEventListener('change', function (ev) {

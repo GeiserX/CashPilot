@@ -11147,6 +11147,10 @@
     "text": " (오프라인)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.failed": {
+    "text": "수령 내역을 확인할 수 없었습니다.",
+    "source": "eff1ba767738"
+  },
   "payouts.rcpt.no_key_tip": {
     "text": "Ethereum 또는 Polygon에서 도착한 내역을 확인하려면 CASHPILOT_ETHERSCAN_API_KEY를 본인의 Etherscan API 키로 설정하십시오.",
     "source": "d812cd53095e"
@@ -11174,6 +11178,54 @@
   "payouts.rcpt.seen_tip": {
     "text": "이 주소에 무언가가 도착했습니다. 누가 보냈는지, 가치가 얼마인지는 알 수 없습니다.",
     "source": "6b171c23e509"
+  },
+  "payouts.rcpt.why.chain_off": {
+    "text": "이 서버에서는 이 체인의 온체인 확인이 꺼져 있습니다.",
+    "source": "875847149664"
+  },
+  "payouts.rcpt.why.ethereum_classic": {
+    "text": "CashPilot이 사용할 수 있는 탐색기 중에 Ethereum Classic 전송 내역을 보여 주는 탐색기가 없습니다.",
+    "source": "5ccfadb3401b"
+  },
+  "payouts.rcpt.why.explorer_failed": {
+    "text": "탐색기를 읽을 수 없었습니다. CashPilot이 몇 분 후에 다시 시도합니다.",
+    "source": "62cee2d1aa56"
+  },
+  "payouts.rcpt.why.incomplete": {
+    "text": "내역이 너무 길어 전부 읽을 수 없거나 아직 대기 중인 지급이 있어서, CashPilot이 아직 판단할 수 없습니다.",
+    "source": "9f4bc18cf15e"
+  },
+  "payouts.rcpt.why.invalid_address": {
+    "text": "이 주소는 해당 체인에서 유효하지 않습니다.",
+    "source": "593d81f98886"
+  },
+  "payouts.rcpt.why.kaspa_history": {
+    "text": "Kaspa 탐색기는 주소의 전체 내역을 보여 줄 수 없습니다. 잔액이 0보다 클 때만 무언가가 도착했음을 알 수 있습니다.",
+    "source": "99656c2f3c08"
+  },
+  "payouts.rcpt.why.key_refused": {
+    "text": "Etherscan이 CASHPILOT_ETHERSCAN_API_KEY의 키를 거부했습니다.",
+    "source": "122653671924"
+  },
+  "payouts.rcpt.why.monero": {
+    "text": "Monero 전송은 설계상 비공개이므로 누구도 그 내역을 볼 수 없습니다.",
+    "source": "f027c5fff132"
+  },
+  "payouts.rcpt.why.no_explorer": {
+    "text": "이 체인에 설정된 탐색기가 없습니다.",
+    "source": "7b0c287d0f31"
+  },
+  "payouts.rcpt.why.rate_limited": {
+    "text": "탐색기가 요청을 제한하고 있습니다. CashPilot이 몇 분 후에 다시 시도합니다.",
+    "source": "7be832b7a9f6"
+  },
+  "payouts.rcpt.why.solana": {
+    "text": "Solana 토큰 지급은 토큰 계정으로 들어가며, 이 토큰 계정은 이 주소의 내역에 표시되지 않습니다.",
+    "source": "7e547864890e"
+  },
+  "payouts.rcpt.why.unknown": {
+    "text": "CashPilot은 이 주소에 무언가가 도착했는지 판단할 수 없었습니다.",
+    "source": "09e1e77ae0a9"
   },
   "payouts.rest.title": {
     "text": "배포되지 않음",

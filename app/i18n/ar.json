@@ -11147,6 +11147,10 @@
     "text": " (غير متصل)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.failed": {
+    "text": "تعذّر التحقق من الواردات.",
+    "source": "eff1ba767738"
+  },
   "payouts.rcpt.no_key_tip": {
     "text": "للتحقق مما وصل على Ethereum أو Polygon، اضبط CASHPILOT_ETHERSCAN_API_KEY على مفتاح API الخاص بك من Etherscan.",
     "source": "d812cd53095e"
@@ -11174,6 +11178,54 @@
   "payouts.rcpt.seen_tip": {
     "text": "وصل شيء إلى هذا العنوان. لا يوضح هذا من أرسله ولا قيمته.",
     "source": "6b171c23e509"
+  },
+  "payouts.rcpt.why.chain_off": {
+    "text": "عمليات التحقق على السلسلة معطّلة لهذه السلسلة على هذا الخادم.",
+    "source": "875847149664"
+  },
+  "payouts.rcpt.why.ethereum_classic": {
+    "text": "لا يوجد مستكشف كتل يستطيع CashPilot استخدامه ويعرض تحويلات Ethereum Classic.",
+    "source": "5ccfadb3401b"
+  },
+  "payouts.rcpt.why.explorer_failed": {
+    "text": "تعذّرت قراءة مستكشف الكتل. سيحاول CashPilot مرة أخرى خلال بضع دقائق.",
+    "source": "62cee2d1aa56"
+  },
+  "payouts.rcpt.why.incomplete": {
+    "text": "السجل أطول من أن يُقرأ بالكامل، أو أن دفعةً ما لا تزال معلّقة، لذا لا يستطيع CashPilot الحكم بعد.",
+    "source": "9f4bc18cf15e"
+  },
+  "payouts.rcpt.why.invalid_address": {
+    "text": "هذا العنوان غير صالح لسلسلته.",
+    "source": "593d81f98886"
+  },
+  "payouts.rcpt.why.kaspa_history": {
+    "text": "لا يستطيع مستكشف الكتل الخاص بـ Kaspa عرض السجل الكامل لعنوان ما. وحده رصيد أعلى من الصفر يُظهر أن شيئًا ما وصل.",
+    "source": "99656c2f3c08"
+  },
+  "payouts.rcpt.why.key_refused": {
+    "text": "رفض Etherscan المفتاح الموجود في CASHPILOT_ETHERSCAN_API_KEY.",
+    "source": "122653671924"
+  },
+  "payouts.rcpt.why.monero": {
+    "text": "تحويلات Monero خاصة بحكم تصميمها، لذا لا يمكن لأحد عرضها.",
+    "source": "f027c5fff132"
+  },
+  "payouts.rcpt.why.no_explorer": {
+    "text": "لم يُضبط أي مستكشف كتل لهذه السلسلة.",
+    "source": "7b0c287d0f31"
+  },
+  "payouts.rcpt.why.rate_limited": {
+    "text": "يحدّ مستكشف الكتل من عدد الطلبات. سيحاول CashPilot مرة أخرى خلال بضع دقائق.",
+    "source": "7be832b7a9f6"
+  },
+  "payouts.rcpt.why.solana": {
+    "text": "تصل دفعة رموز Solana إلى حساب رموز لا يظهر في سجل هذا العنوان.",
+    "source": "7e547864890e"
+  },
+  "payouts.rcpt.why.unknown": {
+    "text": "لم يستطع CashPilot معرفة ما إذا كان أي شيء قد وصل إلى هذا العنوان.",
+    "source": "09e1e77ae0a9"
   },
   "payouts.rest.title": {
     "text": "غير منشورة",

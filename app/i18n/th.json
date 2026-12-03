@@ -11147,6 +11147,10 @@
     "text": " (ออฟไลน์)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.failed": {
+    "text": "ตรวจยอดรับไม่ได้",
+    "source": "eff1ba767738"
+  },
   "payouts.rcpt.no_key_tip": {
     "text": "หากต้องการตรวจสิ่งที่เข้ามาบน Ethereum หรือ Polygon ให้ตั้งค่า CASHPILOT_ETHERSCAN_API_KEY เป็นคีย์ API ของ Etherscan ของคุณเอง",
     "source": "d812cd53095e"
@@ -11174,6 +11178,54 @@
   "payouts.rcpt.seen_tip": {
     "text": "มีบางอย่างเข้ามาที่ที่อยู่นี้ ข้อมูลนี้ไม่ได้บอกว่าใครเป็นผู้ส่งหรือมีมูลค่าเท่าใด",
     "source": "6b171c23e509"
+  },
+  "payouts.rcpt.why.chain_off": {
+    "text": "การตรวจบนเชนของเชนนี้ถูกปิดอยู่บนเซิร์ฟเวอร์นี้",
+    "source": "875847149664"
+  },
+  "payouts.rcpt.why.ethereum_classic": {
+    "text": "ไม่มี explorer ที่ CashPilot ใช้ได้ซึ่งแสดงรายการโอนของ Ethereum Classic",
+    "source": "5ccfadb3401b"
+  },
+  "payouts.rcpt.why.explorer_failed": {
+    "text": "อ่านข้อมูลจาก explorer ไม่ได้ CashPilot จะลองอีกครั้งในอีกไม่กี่นาที",
+    "source": "62cee2d1aa56"
+  },
+  "payouts.rcpt.why.incomplete": {
+    "text": "ประวัติยาวเกินกว่าจะอ่านได้ทั้งหมด หรือยังมีการจ่ายเงินที่รอดำเนินการอยู่ CashPilot จึงยังบอกไม่ได้",
+    "source": "9f4bc18cf15e"
+  },
+  "payouts.rcpt.why.invalid_address": {
+    "text": "ที่อยู่นี้ไม่ถูกต้องสำหรับเชนของที่อยู่นั้น",
+    "source": "593d81f98886"
+  },
+  "payouts.rcpt.why.kaspa_history": {
+    "text": "explorer ของ Kaspa แสดงประวัติทั้งหมดของที่อยู่ไม่ได้ มีเพียงยอดคงเหลือที่มากกว่าศูนย์เท่านั้นที่บอกว่ามีบางอย่างเข้ามา",
+    "source": "99656c2f3c08"
+  },
+  "payouts.rcpt.why.key_refused": {
+    "text": "Etherscan ปฏิเสธคีย์ใน CASHPILOT_ETHERSCAN_API_KEY",
+    "source": "122653671924"
+  },
+  "payouts.rcpt.why.monero": {
+    "text": "รายการโอนของ Monero ถูกออกแบบให้เป็นส่วนตัว จึงไม่มีใครแสดงรายการได้",
+    "source": "f027c5fff132"
+  },
+  "payouts.rcpt.why.no_explorer": {
+    "text": "ยังไม่ได้ตั้งค่า explorer สำหรับเชนนี้",
+    "source": "7b0c287d0f31"
+  },
+  "payouts.rcpt.why.rate_limited": {
+    "text": "explorer กำลังจำกัดจำนวนคำขอ CashPilot จะลองอีกครั้งในอีกไม่กี่นาที",
+    "source": "7be832b7a9f6"
+  },
+  "payouts.rcpt.why.solana": {
+    "text": "การจ่ายเงินเป็นโทเค็น Solana จะเข้าบัญชีโทเค็นที่ไม่ปรากฏในประวัติของที่อยู่นี้",
+    "source": "7e547864890e"
+  },
+  "payouts.rcpt.why.unknown": {
+    "text": "CashPilot บอกไม่ได้ว่ามีอะไรเข้ามาที่ที่อยู่นี้หรือไม่",
+    "source": "09e1e77ae0a9"
   },
   "payouts.rest.title": {
     "text": "ยังไม่ได้ติดตั้งใช้งาน",

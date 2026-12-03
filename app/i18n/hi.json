@@ -11147,6 +11147,10 @@
     "text": " (ऑफ़लाइन)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.failed": {
+    "text": "प्राप्तियाँ जाँची नहीं जा सकीं।",
+    "source": "eff1ba767738"
+  },
   "payouts.rcpt.no_key_tip": {
     "text": "Ethereum या Polygon पर क्या पहुँचा, यह जाँचने के लिए CASHPILOT_ETHERSCAN_API_KEY में अपनी Etherscan API कुंजी डालें।",
     "source": "d812cd53095e"
@@ -11174,6 +11178,54 @@
   "payouts.rcpt.seen_tip": {
     "text": "इस पते पर कुछ पहुँचा है। इससे यह पता नहीं चलता कि किसने भेजा या उसकी कीमत क्या है।",
     "source": "6b171c23e509"
+  },
+  "payouts.rcpt.why.chain_off": {
+    "text": "इस सर्वर पर इस चेन के लिए ऑन-चेन जाँच बंद है।",
+    "source": "875847149664"
+  },
+  "payouts.rcpt.why.ethereum_classic": {
+    "text": "ऐसा कोई एक्सप्लोरर नहीं है जिसका CashPilot उपयोग कर सके और जो Ethereum Classic ट्रांसफ़र दिखाए।",
+    "source": "5ccfadb3401b"
+  },
+  "payouts.rcpt.why.explorer_failed": {
+    "text": "एक्सप्लोरर पढ़ा नहीं जा सका। CashPilot कुछ मिनट में फिर कोशिश करेगा।",
+    "source": "62cee2d1aa56"
+  },
+  "payouts.rcpt.why.incomplete": {
+    "text": "इतिहास पूरा पढ़ने के लिए बहुत लंबा है, या कोई भुगतान अभी लंबित है, इसलिए CashPilot अभी नहीं बता सकता।",
+    "source": "9f4bc18cf15e"
+  },
+  "payouts.rcpt.why.invalid_address": {
+    "text": "यह पता अपनी चेन के लिए मान्य नहीं है।",
+    "source": "593d81f98886"
+  },
+  "payouts.rcpt.why.kaspa_history": {
+    "text": "Kaspa का एक्सप्लोरर किसी पते का पूरा इतिहास नहीं दिखा सकता। केवल शून्य से ऊपर का बैलेंस ही दिखाता है कि कुछ पहुँचा है।",
+    "source": "99656c2f3c08"
+  },
+  "payouts.rcpt.why.key_refused": {
+    "text": "Etherscan ने CASHPILOT_ETHERSCAN_API_KEY में दी गई कुंजी अस्वीकार कर दी।",
+    "source": "122653671924"
+  },
+  "payouts.rcpt.why.monero": {
+    "text": "Monero ट्रांसफ़र डिज़ाइन से ही निजी होते हैं, इसलिए कोई उन्हें सूचीबद्ध नहीं कर सकता।",
+    "source": "f027c5fff132"
+  },
+  "payouts.rcpt.why.no_explorer": {
+    "text": "इस चेन के लिए कोई एक्सप्लोरर सेट नहीं है।",
+    "source": "7b0c287d0f31"
+  },
+  "payouts.rcpt.why.rate_limited": {
+    "text": "एक्सप्लोरर अनुरोधों को सीमित कर रहा है। CashPilot कुछ मिनट में फिर कोशिश करेगा।",
+    "source": "7be832b7a9f6"
+  },
+  "payouts.rcpt.why.solana": {
+    "text": "Solana टोकन भुगतान एक टोकन खाते में पहुँचता है, जो इस पते के इतिहास में नहीं दिखता।",
+    "source": "7e547864890e"
+  },
+  "payouts.rcpt.why.unknown": {
+    "text": "CashPilot यह नहीं बता सका कि इस पते पर कुछ पहुँचा या नहीं।",
+    "source": "09e1e77ae0a9"
   },
   "payouts.rest.title": {
     "text": "डिप्लॉय नहीं हुईं",

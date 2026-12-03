@@ -11147,6 +11147,10 @@
     "text": " (offline)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.failed": {
+    "text": "Hindi masuri kung may natanggap.",
+    "source": "eff1ba767738"
+  },
   "payouts.rcpt.no_key_tip": {
     "text": "Para masuri ang dumating sa Ethereum o Polygon, itakda ang CASHPILOT_ETHERSCAN_API_KEY sa sarili mong Etherscan API key.",
     "source": "d812cd53095e"
@@ -11174,6 +11178,54 @@
   "payouts.rcpt.seen_tip": {
     "text": "May dumating sa address na ito. Hindi nito ipinapakita kung sino ang nagpadala o kung magkano ang halaga nito.",
     "source": "6b171c23e509"
+  },
+  "payouts.rcpt.why.chain_off": {
+    "text": "Naka-off sa server na ito ang on-chain na pagsusuri para sa chain na ito.",
+    "source": "875847149664"
+  },
+  "payouts.rcpt.why.ethereum_classic": {
+    "text": "Walang explorer na magagamit ng CashPilot na naglilista ng mga transfer sa Ethereum Classic.",
+    "source": "5ccfadb3401b"
+  },
+  "payouts.rcpt.why.explorer_failed": {
+    "text": "Hindi mabasa ang explorer. Susubukan ulit ng CashPilot sa loob ng ilang minuto.",
+    "source": "62cee2d1aa56"
+  },
+  "payouts.rcpt.why.incomplete": {
+    "text": "Masyadong mahaba ang history para mabasa nang buo, o may bayad pang nakabinbin, kaya hindi pa masabi ng CashPilot.",
+    "source": "9f4bc18cf15e"
+  },
+  "payouts.rcpt.why.invalid_address": {
+    "text": "Hindi valid ang address na ito para sa chain nito.",
+    "source": "593d81f98886"
+  },
+  "payouts.rcpt.why.kaspa_history": {
+    "text": "Hindi kayang ilista ng explorer ng Kaspa ang buong history ng isang address. Ang balanseng higit sa zero lang ang nagpapakitang may dumating.",
+    "source": "99656c2f3c08"
+  },
+  "payouts.rcpt.why.key_refused": {
+    "text": "Tinanggihan ng Etherscan ang key sa CASHPILOT_ETHERSCAN_API_KEY.",
+    "source": "122653671924"
+  },
+  "payouts.rcpt.why.monero": {
+    "text": "Pribado ang mga transfer ng Monero ayon sa disenyo nito, kaya walang makakapaglista sa mga ito.",
+    "source": "f027c5fff132"
+  },
+  "payouts.rcpt.why.no_explorer": {
+    "text": "Walang naka-set up na explorer para sa chain na ito.",
+    "source": "7b0c287d0f31"
+  },
+  "payouts.rcpt.why.rate_limited": {
+    "text": "Nililimitahan ng explorer ang mga request. Susubukan ulit ng CashPilot sa loob ng ilang minuto.",
+    "source": "7be832b7a9f6"
+  },
+  "payouts.rcpt.why.solana": {
+    "text": "Ang token payout sa Solana ay napupunta sa isang token account na hindi nakalista sa history ng address na ito.",
+    "source": "7e547864890e"
+  },
+  "payouts.rcpt.why.unknown": {
+    "text": "Hindi masabi ng CashPilot kung may dumating na ba sa address na ito.",
+    "source": "09e1e77ae0a9"
   },
   "payouts.rest.title": {
     "text": "Hindi naka-deploy",

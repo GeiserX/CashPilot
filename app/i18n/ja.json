@@ -11147,6 +11147,10 @@
     "text": " (オフライン)",
     "source": "151c6e7cd80d"
   },
+  "payouts.rcpt.failed": {
+    "text": "受取を確認できませんでした。",
+    "source": "eff1ba767738"
+  },
   "payouts.rcpt.no_key_tip": {
     "text": "Ethereum や Polygon で届いたものを確認するには、CASHPILOT_ETHERSCAN_API_KEY にご自身の Etherscan API キーを設定してください。",
     "source": "d812cd53095e"
@@ -11174,6 +11178,54 @@
   "payouts.rcpt.seen_tip": {
     "text": "このアドレスに何かが届いています。誰が送ったか、どれだけの価値があるかはわかりません。",
     "source": "6b171c23e509"
+  },
+  "payouts.rcpt.why.chain_off": {
+    "text": "このサーバーでは、このチェーンのオンチェーン確認がオフになっています。",
+    "source": "875847149664"
+  },
+  "payouts.rcpt.why.ethereum_classic": {
+    "text": "CashPilot が使えるエクスプローラーには、Ethereum Classic の送金を一覧表示できるものがありません。",
+    "source": "5ccfadb3401b"
+  },
+  "payouts.rcpt.why.explorer_failed": {
+    "text": "エクスプローラーを読み取れませんでした。CashPilot が数分後に再試行します。",
+    "source": "62cee2d1aa56"
+  },
+  "payouts.rcpt.why.incomplete": {
+    "text": "履歴が長すぎてすべて読み取れないか、保留中の支払いがあるため、CashPilot はまだ判断できません。",
+    "source": "9f4bc18cf15e"
+  },
+  "payouts.rcpt.why.invalid_address": {
+    "text": "このアドレスは、そのチェーンでは有効ではありません。",
+    "source": "593d81f98886"
+  },
+  "payouts.rcpt.why.kaspa_history": {
+    "text": "Kaspa のエクスプローラーでは、アドレスの履歴をすべて一覧表示できません。何かが届いたとわかるのは、残高がゼロより多い場合だけです。",
+    "source": "99656c2f3c08"
+  },
+  "payouts.rcpt.why.key_refused": {
+    "text": "Etherscan が CASHPILOT_ETHERSCAN_API_KEY のキーを拒否しました。",
+    "source": "122653671924"
+  },
+  "payouts.rcpt.why.monero": {
+    "text": "Monero の送金は仕組み上非公開のため、誰も一覧表示できません。",
+    "source": "f027c5fff132"
+  },
+  "payouts.rcpt.why.no_explorer": {
+    "text": "このチェーンにはエクスプローラーが設定されていません。",
+    "source": "7b0c287d0f31"
+  },
+  "payouts.rcpt.why.rate_limited": {
+    "text": "エクスプローラーがリクエストを制限しています。CashPilot が数分後に再試行します。",
+    "source": "7be832b7a9f6"
+  },
+  "payouts.rcpt.why.solana": {
+    "text": "Solana のトークンでの支払いはトークンアカウントに届くため、このアドレスの履歴には表示されません。",
+    "source": "7e547864890e"
+  },
+  "payouts.rcpt.why.unknown": {
+    "text": "このアドレスに何かが届いたかどうか、CashPilot では判断できませんでした。",
+    "source": "09e1e77ae0a9"
   },
   "payouts.rest.title": {
     "text": "未デプロイ",
