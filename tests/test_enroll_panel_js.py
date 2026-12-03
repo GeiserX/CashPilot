@@ -104,15 +104,25 @@ const report = () => console.log(JSON.stringify({
     await submit(2);
     revoke.resolve({ revoked: true });
     await tick();
-  } else if (['revoked-elsewhere', 'expired', 'joined'].includes(scenario)) {
+  } else if (['revoked-elsewhere', 'expired', 'joined', 'incomplete'].includes(scenario)) {
     await submit(1);
     await runTimer();
     const views = {
       'revoked-elsewhere': { id: 1, state: 'revoked', worker: null },
       expired: { id: 1, state: 'expired', worker: null },
       joined: { id: 1, state: 'used', worker: { name: 'b', enrollment: 'pending' } },
+      incomplete: { id: 1, state: 'used', worker: { name: 'b', enrollment: 'incomplete' } },
     };
     replies.shift().resolve(views[scenario]);
+    await tick();
+  } else if (scenario === 'stale-revoke-fail') {
+    await submit(1);
+    el('enroll-revoke').handlers.click();
+    await tick();
+    const revoke = replies.pop();
+    el('enroll-again').handlers.click();
+    await submit(2);
+    revoke.reject(new Error('locked'));
     await tick();
   } else if (scenario === 'double-revoke') {
     await submit(1);
@@ -207,3 +217,19 @@ def test_a_second_click_on_revoke_sends_nothing_and_shows_no_error():
     assert result["status"] == "fleet.enroll.status.revoked"
     assert result["toasts"] == []
     assert result["pending"] == []
+
+
+def test_a_server_that_never_used_its_own_key_ends_the_wait():
+    """Past the 24-hour confirm window nothing changes by itself, so the panel says what to do."""
+    result = _run("incomplete")
+    assert result["status"] == "fleet.enroll.status.incomplete"
+    assert result["timers"] == 0
+
+
+def test_a_failed_revoke_of_the_previous_token_is_still_reported():
+    """The owner asked to cancel that token, so a failure must not pass in silence."""
+    result = _run("stale-revoke-fail")
+    assert result["toasts"] == ["error"]
+    assert result["revokeHidden"] is False
+    assert result["revokeDisabled"] is False
+    assert result["status"] == "fleet.enroll.status.waiting"

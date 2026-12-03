@@ -8495,6 +8495,10 @@
     "text": "O token expirou antes que um servidor o usasse. Crie um novo comando.",
     "source": "12eff9a2a4e2"
   },
+  "fleet.enroll.status.incomplete": {
+    "text": "{name} entrou, mas nunca usou a própria chave, e as 24 horas para isso acabaram. Verifique se o /data dele é gravável e persistente, depois remova-o na página da frota e crie um novo comando.",
+    "source": "92efe6026828"
+  },
   "fleet.enroll.status.joined": {
     "text": "{name} entrou e tem a própria chave. Aguardando o primeiro heartbeat dele com essa chave…",
     "source": "101cd2c55302"

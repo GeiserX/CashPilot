@@ -8495,6 +8495,10 @@
     "text": "El token caducó antes de que lo usara un servidor. Crea un comando nuevo.",
     "source": "12eff9a2a4e2"
   },
+  "fleet.enroll.status.incomplete": {
+    "text": "{name} se unió pero nunca usó su propia clave, y sus 24 horas para hacerlo terminaron. Comprueba que su /data se pueda escribir y sea persistente, luego quítalo en la página de la flota y crea un comando nuevo.",
+    "source": "92efe6026828"
+  },
   "fleet.enroll.status.joined": {
     "text": "{name} se ha unido y tiene su propia clave. Esperando su primer latido con esa clave…",
     "source": "101cd2c55302"

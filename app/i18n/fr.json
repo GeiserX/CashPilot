@@ -8495,6 +8495,10 @@
     "text": "Le jeton a expiré avant qu'un serveur l'utilise. Créez une nouvelle commande.",
     "source": "12eff9a2a4e2"
   },
+  "fleet.enroll.status.incomplete": {
+    "text": "{name} a rejoint la flotte mais n'a jamais utilisé sa propre clé, et ses 24 heures pour le faire sont écoulées. Vérifiez que son /data est accessible en écriture et persistant, puis retirez-le sur la page de la flotte et créez une nouvelle commande.",
+    "source": "92efe6026828"
+  },
   "fleet.enroll.status.joined": {
     "text": "{name} a rejoint la flotte et a sa propre clé. En attente de son premier battement de cœur avec cette clé…",
     "source": "101cd2c55302"

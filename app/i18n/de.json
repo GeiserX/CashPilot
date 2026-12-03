@@ -8495,6 +8495,10 @@
     "text": "Das Token ist abgelaufen, bevor ein Server es benutzt hat. Erstelle einen neuen Befehl.",
     "source": "12eff9a2a4e2"
   },
+  "fleet.enroll.status.incomplete": {
+    "text": "{name} ist beigetreten, hat seinen eigenen Schlüssel aber nie benutzt, und die 24 Stunden dafür sind vorbei. Prüfe, ob sein /data beschreibbar und dauerhaft ist, entferne ihn dann auf der Flottenseite und erstelle einen neuen Befehl.",
+    "source": "92efe6026828"
+  },
   "fleet.enroll.status.joined": {
     "text": "{name} ist beigetreten und hat einen eigenen Schlüssel. Warte auf seinen ersten Heartbeat mit diesem Schlüssel…",
     "source": "101cd2c55302"

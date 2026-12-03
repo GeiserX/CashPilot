@@ -8495,6 +8495,10 @@
     "text": "Token kedaluwarsa sebelum dipakai server. Buat perintah baru.",
     "source": "12eff9a2a4e2"
   },
+  "fleet.enroll.status.incomplete": {
+    "text": "{name} sudah bergabung tetapi tidak pernah memakai kuncinya sendiri, dan waktu 24 jamnya untuk itu sudah habis. Pastikan /data miliknya bisa ditulis dan persisten, lalu hapus di halaman armada dan buat perintah baru.",
+    "source": "92efe6026828"
+  },
   "fleet.enroll.status.joined": {
     "text": "{name} sudah bergabung dan punya kunci sendiri. Menunggu heartbeat pertamanya dengan kunci itu…",
     "source": "101cd2c55302"
