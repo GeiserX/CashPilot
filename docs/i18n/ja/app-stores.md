@@ -1,10 +1,10 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # アプリストア { #app-stores }
 
 CashPilot は、いくつかのホームサーバー向けシステムのアプリストアからインストールできます。
-どのリスティングも、ダッシュボード(`drumsergio/cashpilot`)と、サービスのコンテナを起動・停止する
+ローカルワーカーを備えたパッケージは、ダッシュボード(`drumsergio/cashpilot`)と、サービスのコンテナを起動・停止する
 ワーカー(`drumsergio/cashpilot-worker`)をインストールします。Unraid のテンプレートと、CasaOS と
 Runtipi のパッケージも、`docker-compose.yml` の Docker ソケットプロキシをインストールするので、
 そのワーカーが生の Docker ソケットを持つことはありません。TrueNAS のアプリと、
@@ -155,5 +155,7 @@ https://github.com/GeiserX/runtipi-appstore
 ### Umbrel { #umbrel }
 
 Umbrel 向けの CashPilot パッケージは、Umbrel のアプリゲートウェイ経由でダッシュボードをインストールします。初回起動時は Umbrel が表示するパスワードを CashPilot のセットアップトークンとして使います。その後、CashPilot の所有者パスワードを設定します。サービスを動かすには、フリートページから別の Linux マシンまたは仮想マシン上のワーカーに接続します。
+
+## その他のシステム { #other-systems }
 
 ほかのシステムでは、[はじめに](getting-started.md)のとおり、リポジトリの `docker-compose.yml` を使ってください。

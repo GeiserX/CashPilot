@@ -1,10 +1,10 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # 应用商店 { #app-stores }
 
 你可以从多种家庭服务器系统的应用商店安装 CashPilot。
-每个上架包都会安装仪表板（`drumsergio/cashpilot`）和工作节点
+含有本地工作节点的软件包会安装仪表板（`drumsergio/cashpilot`）和工作节点
 （`drumsergio/cashpilot-worker`），工作节点负责启动和停止服务
 容器。Unraid 模板以及 CasaOS 和 Runtipi 软件包也会
 安装 `docker-compose.yml` 中的 Docker socket 代理，所以它们的工作节点
@@ -155,6 +155,8 @@ https://github.com/GeiserX/runtipi-appstore
 ### Umbrel { #umbrel }
 
 CashPilot 的 Umbrel 软件包通过 Umbrel 应用网关安装仪表板。首次打开时，请使用 Umbrel 显示的密码作为 CashPilot 设置令牌，然后设置自己的 CashPilot 所有者密码。若要运行服务，请从设备群页面连接独立 Linux 机器或虚拟机上的工作进程。
+
+## 其他系统 { #other-systems }
 
 对于其他任何系统，请使用仓库中的 `docker-compose.yml`，做法见
 [快速入门](getting-started.md)。

@@ -1,10 +1,10 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # 앱 스토어 { #app-stores }
 
 여러 홈 서버 시스템의 앱 스토어에서 CashPilot을 설치할 수 있습니다.
-각 등록 항목은 대시보드(`drumsergio/cashpilot`)와 워커
+로컬 워커가 포함된 패키지는 대시보드(`drumsergio/cashpilot`)와 워커
 (`drumsergio/cashpilot-worker`)를 설치하며, 워커는 서비스 컨테이너를
 시작하고 중지합니다. Unraid 템플릿과 CasaOS 패키지, Runtipi 패키지는
 `docker-compose.yml`의 Docker 소켓 프록시도 함께 설치하므로, 그 워커는
@@ -155,6 +155,8 @@ https://github.com/GeiserX/runtipi-appstore
 ### Umbrel { #umbrel }
 
 Umbrel용 CashPilot 패키지는 Umbrel 앱 게이트웨이를 통해 대시보드를 설치합니다. 처음 열 때 Umbrel에 표시되는 비밀번호를 CashPilot 설정 토큰으로 사용하세요. CashPilot 소유자 비밀번호를 직접 정하세요. 서비스를 실행하려면 플릿 페이지에서 별도의 Linux 시스템 또는 가상 머신의 워커를 연결하세요.
+
+## 그 밖의 시스템 { #other-systems }
 
 그 밖의 시스템에서는 [시작하기](getting-started.md)에 나온 대로 저장소의
 `docker-compose.yml`을 사용하십시오.

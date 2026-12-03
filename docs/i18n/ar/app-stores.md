@@ -1,10 +1,10 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # متاجر التطبيقات { #app-stores }
 
 يمكنك تثبيت CashPilot من متجر التطبيقات في عدة أنظمة للخوادم المنزلية.
-يثبّت كل إدراج لوحة التحكم (`drumsergio/cashpilot`) والعامل
+تثبّت الحزم التي تحتوي على عامل محلي لوحة التحكم (`drumsergio/cashpilot`) والعامل
 (`drumsergio/cashpilot-worker`) الذي يشغّل حاويات الخدمات ويوقفها.
 تثبّت قوالب Unraid وحزمتا CasaOS وRuntipi أيضًا
 وكيل مقبس Docker من `docker-compose.yml`، لذلك لا يحمل العامل فيها
@@ -157,6 +157,8 @@ https://github.com/GeiserX/runtipi-appstore
 ### Umbrel { #umbrel }
 
 تثبّت حزمة CashPilot لـ Umbrel لوحة التحكم عبر بوابة تطبيقات Umbrel. عند فتحها لأول مرة، استخدم كلمة المرور التي يعرضها Umbrel كرمز إعداد CashPilot. اختر كلمة مرور خاصة بحساب مالك CashPilot. لتشغيل خدمات الربح، اربط عاملًا على جهاز Linux منفصل أو آلة افتراضية من صفحة الأسطول.
+
+## أنظمة أخرى { #other-systems }
 
 لأي نظام آخر، استخدم `docker-compose.yml` من المستودع، كما في
 [البدء](getting-started.md).

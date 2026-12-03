@@ -1,10 +1,10 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # Uygulama mağazaları { #app-stores }
 
 CashPilot'u birçok ev sunucusu sisteminin uygulama mağazasından kurabilirsiniz.
-Her liste panoyu (`drumsergio/cashpilot`) ve hizmet konteynerlerini başlatıp
+Yerel worker içeren paketler panoyu (`drumsergio/cashpilot`) ve hizmet konteynerlerini başlatıp
 durduran worker'ı (`drumsergio/cashpilot-worker`) kurar. Unraid şablonları ile
 CasaOS ve Runtipi paketleri `docker-compose.yml` içindeki Docker soket
 proxy'sini de kurar, bu yüzden onların worker'ı ham Docker soketini hiçbir zaman tutmaz.
@@ -154,6 +154,8 @@ ve veri klasörlerini korur, bu yüzden bir güncelleme onları yerinde değişt
 ### Umbrel { #umbrel }
 
 Umbrel için CashPilot paketi paneli Umbrel’in uygulama ağ geçidi üzerinden kurar. İlk açılışta Umbrel’in gösterdiği parolayı CashPilot kurulum anahtarı olarak kullanın. Kendi CashPilot sahip parolanızı belirleyin. Hizmetleri çalıştırmak için Filo sayfasından ayrı bir Linux makinesindeki veya sanal makinedeki worker’ı bağlayın.
+
+## Diğer sistemler { #other-systems }
 
 Diğer tüm sistemlerde, [Başlarken](getting-started.md) sayfasında anlatıldığı gibi depodaki
 `docker-compose.yml` dosyasını kullanın.

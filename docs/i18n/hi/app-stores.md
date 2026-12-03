@@ -1,11 +1,11 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # ऐप स्टोर { #app-stores }
 
 आप कई होम-सर्वर सिस्टम के ऐप स्टोर से CashPilot इंस्टॉल कर सकते हैं।
-हर लिस्टिंग डैशबोर्ड (`drumsergio/cashpilot`) और वर्कर
-(`drumsergio/cashpilot-worker`) इंस्टॉल करती है, जो सेवा कंटेनरों को शुरू और बंद
+स्थानीय वर्कर वाले पैकेज डैशबोर्ड (`drumsergio/cashpilot`) और वर्कर
+(`drumsergio/cashpilot-worker`) इंस्टॉल करते हैं। वर्कर सेवा कंटेनरों को शुरू और बंद
 करता है। Unraid टेम्पलेट और CasaOS व Runtipi पैकेज भी
 `docker-compose.yml` से Docker socket proxy इंस्टॉल करते हैं, इसलिए उनका वर्कर
 कभी सीधा Docker socket नहीं रखता। TrueNAS ऐप और
@@ -156,6 +156,8 @@ https://github.com/GeiserX/runtipi-appstore
 ### Umbrel { #umbrel }
 
 Umbrel का CashPilot पैकेज Umbrel के ऐप गेटवे से डैशबोर्ड इंस्टॉल करता है। पहली बार खोलते समय Umbrel का दिखाया पासवर्ड CashPilot सेटअप टोकन के रूप में इस्तेमाल करें। CashPilot मालिक का अपना पासवर्ड चुनें। सेवाएँ चलाने के लिए फ़्लीट पेज से अलग Linux मशीन या वर्चुअल मशीन के वर्कर को जोड़ें।
+
+## अन्य सिस्टम { #other-systems }
 
 किसी भी दूसरे सिस्टम के लिए रिपॉज़िटरी की `docker-compose.yml` इस्तेमाल करें, जैसा
 [शुरुआत करें](getting-started.md) में बताया गया है।

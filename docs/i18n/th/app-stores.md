@@ -1,11 +1,11 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 
 # ร้านแอป { #app-stores }
 
 ติดตั้ง CashPilot ได้จากร้านแอปของระบบโฮมเซิร์ฟเวอร์หลายระบบ
-แต่ละรายการจะติดตั้งแดชบอร์ด (`drumsergio/cashpilot`) และเวิร์กเกอร์
+แพ็กเกจที่มี worker ในเครื่องจะติดตั้งแดชบอร์ด (`drumsergio/cashpilot`) และเวิร์กเกอร์
 (`drumsergio/cashpilot-worker`) ซึ่งเริ่มและหยุดคอนเทนเนอร์ของบริการ
 เทมเพลต Unraid และแพ็กเกจ CasaOS และ Runtipi ก็ติดตั้ง
 Docker socket proxy จาก `docker-compose.yml` ด้วย เวิร์กเกอร์ของสิ่งเหล่านี้จึง
@@ -158,6 +158,8 @@ https://github.com/GeiserX/runtipi-appstore
 ### Umbrel { #umbrel }
 
 แพ็กเกจ CashPilot สำหรับ Umbrel ติดตั้งแดชบอร์ดผ่านเกตเวย์แอปของ Umbrel เมื่อเปิดครั้งแรก ให้ใช้รหัสผ่านที่ Umbrel แสดงเป็นโทเค็นตั้งค่า CashPilot แล้วเลือกรหัสผ่านเจ้าของ CashPilot ของคุณเอง หากต้องการเรียกใช้บริการ ให้เชื่อมต่อ worker บนเครื่อง Linux หรือเครื่องเสมือนแยกต่างหากจากหน้าฟลีต
+
+## ระบบอื่น { #other-systems }
 
 สำหรับระบบอื่น ให้ใช้ `docker-compose.yml` จากที่เก็บโค้ด ตามที่อธิบายใน
 [เริ่มต้นใช้งาน](getting-started.md)

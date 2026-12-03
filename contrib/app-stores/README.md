@@ -57,9 +57,9 @@ holds the Runtipi file to the same proxy rules as the shipped compose files.
 ## Umbrel package
 
 The app gateway serves the CashPilot dashboard. Install workers on separate
-Linux machines or VMs using the [fleet guide](../../docs/fleet.md). The gateway
-forwards the worker heartbeat to CashPilot, which authenticates it with the
-fleet enrollment key. Find that key on the dashboard Fleet page.
+Linux machines or VMs using the [fleet guide](../../docs/fleet.md). The gateway forwards heartbeats, earnings imports and worker retirements to
+CashPilot. CashPilot authenticates those requests with the fleet enrollment or
+per-worker key. Find the enrollment key on the dashboard Fleet page.
 
 When refreshing the package, update the manifest and the dashboard image
 together. Use the release's multi-platform digest. Test new installs,

@@ -1,10 +1,10 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # App-Stores { #app-stores }
 
 Du kannst CashPilot aus dem App-Store mehrerer Heimserver-Systeme installieren.
-Jeder Eintrag installiert das Dashboard (`drumsergio/cashpilot`) und den Worker
+Pakete mit einem lokalen Worker installieren das Dashboard (`drumsergio/cashpilot`) und den Worker
 (`drumsergio/cashpilot-worker`), der die Container der Dienste startet und stoppt.
 Die Unraid-Vorlagen sowie die Pakete für CasaOS und Runtipi installieren zusätzlich
 den Docker-Socket-Proxy aus `docker-compose.yml`, sodass ihr Worker
@@ -158,6 +158,8 @@ und Datenordner ihrer älteren Versionen, sodass ein Update sie an Ort und Stell
 ### Umbrel { #umbrel }
 
 Das Umbrel-Paket für CashPilot installiert das Dashboard über das App-Gateway von Umbrel. Verwende beim ersten Öffnen das von Umbrel angezeigte Passwort als CashPilot-Einrichtungstoken. Wähle dein eigenes CashPilot-Besitzerpasswort. Verbinde zum Ausführen von Diensten auf der Fleet-Seite einen Worker auf einem separaten Linux-Rechner oder einer VM.
+
+## Andere Systeme { #other-systems }
 
 Für jedes andere System verwendest du `docker-compose.yml` aus dem Repository, wie unter
 [Erste Schritte](getting-started.md).

@@ -1,10 +1,10 @@
 ---
-source_hash: d7f4fb04628e
+source_hash: 929c540cc945
 ---
 # App store { #app-stores }
 
 Puoi installare CashPilot dall'app store di diversi sistemi per server domestici.
-Ogni scheda installa la dashboard (`drumsergio/cashpilot`) e il worker
+I pacchetti con un worker locale installano la dashboard (`drumsergio/cashpilot`) e il worker
 (`drumsergio/cashpilot-worker`), che avvia e ferma i container dei
 servizi. I template di Unraid e i pacchetti CasaOS e Runtipi installano
 anche il socket proxy di Docker da `docker-compose.yml`, quindi il loro worker
@@ -156,6 +156,8 @@ e le cartelle dati delle sue versioni precedenti, quindi un aggiornamento li sos
 ### Umbrel { #umbrel }
 
 Il pacchetto CashPilot per Umbrel installa la dashboard tramite il gateway delle app di Umbrel. Al primo avvio, usa la password mostrata da Umbrel come token di configurazione di CashPilot. Scegli una tua password per il proprietario di CashPilot. Per eseguire servizi, collega dalla pagina Flotta un worker su un altro computer Linux o su una macchina virtuale.
+
+## Altri sistemi { #other-systems }
 
 Per qualsiasi altro sistema, usa `docker-compose.yml` dal repository, come in
 [Primi passi](getting-started.md).
