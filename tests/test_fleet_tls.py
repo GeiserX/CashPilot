@@ -1840,6 +1840,50 @@ async def test_a_full_stop_keeps_to_its_budget_when_the_server_ignores_the_cance
         await asyncio.gather(fl.task, *([fl.drain] if fl.drain else []), return_exceptions=True)
 
 
+@pytest.mark.asyncio
+async def test_overlapping_stops_all_wait_for_the_one_stop(monkeypatch):
+    """A retry made while the first stop() waits used to raise CancelledError.
+
+    The first call cancelled the serving task while the retry was awaiting
+    that task, with the drain and its request still running. Every call now waits
+    for the same stop, and returns once the drain is done.
+    """
+    monkeypatch.setattr(fleet_tls, "STOP_TIMEOUT", 0.2)
+    monkeypatch.setattr(fleet_tls, "DRAIN_TIMEOUT", 1.0)
+    monkeypatch.setattr(fleet_tls, "CANCEL_TIMEOUT", 1.0)
+    release = asyncio.Event()
+    fl = fleet_tls.FleetListener(None)
+    fl.server = _StubbornServer()
+
+    async def serve() -> None:
+        # The main loop already failed: _serve's finally waits for its drain,
+        # which waits for a request until ``release``.
+        fl.drain = asyncio.ensure_future(release.wait())
+        await asyncio.shield(fl.drain)
+
+    fl.task = asyncio.ensure_future(serve())
+    drained_when: list[bool] = []
+
+    async def stop() -> None:
+        await fl.stop()
+        drained_when.append(fl.drain is not None and fl.drain.done())
+
+    loop = asyncio.get_running_loop()
+    try:
+        first = asyncio.ensure_future(stop())
+        await asyncio.sleep(0.1)
+        retry = asyncio.ensure_future(stop())
+        loop.call_later(0.5, release.set)
+        results = await asyncio.wait_for(asyncio.gather(first, retry, return_exceptions=True), 10)
+        assert fl.task.cancelled(), "the first stop() never cancelled the serving task; nothing overlapped"
+        assert results == [None, None], f"an overlapping stop() failed: {results!r}"
+        assert drained_when == [True, True], "a stop() returned before the drain ended"
+        await asyncio.wait_for(fl.stop(), 1)
+    finally:
+        release.set()
+        await asyncio.gather(fl.task, *([fl.drain] if fl.drain else []), return_exceptions=True)
+
+
 #: How a client sees a connection the server closed: EOF (recv() returns b""),
 #: a reset, or a TLS stream cut without close_notify. A timeout is none of these.
 _CLOSED_BY_THE_SERVER = (
