@@ -103,6 +103,14 @@ class TestItDescribesWhatWillActuallyHappen:
         assert "/data/.worker_key" in joined
 
     @pytest.mark.asyncio
+    async def test_it_gives_the_fix_for_a_worker_a_one_time_token_enrolled(self, caplog):
+        """Its token is spent and the shared key cannot enrol it, so the key-file fix fails."""
+        _, messages = await _log_for_undecryptable_key(caplog)
+        joined = " ".join(messages)
+        assert "one-time token" in joined
+        assert "new token" in joined
+
+    @pytest.mark.asyncio
     async def test_it_says_how_to_recover_the_credentials_themselves(self, caplog):
         """Deleting the worker key fixes the fleet, not the stored credentials."""
         _, messages = await _log_for_undecryptable_key(caplog)

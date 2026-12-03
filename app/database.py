@@ -4407,7 +4407,9 @@ async def get_worker_auth_state(client_id: str) -> tuple[int | None, str | None,
                 "recover every stored credential. Until then this worker is treated as unenrolled; "
                 "it keeps sending the key it persisted and will 401 for roughly %d heartbeats "
                 "before discarding it and re-enrolling on its own. To fix it now, delete "
-                "/data/.worker_key on that host and restart its container.",
+                "/data/.worker_key on that host and restart its container. If a one-time token "
+                "enrolled it, that fix fails: remove it on the fleet page and add it again with a "
+                "new token.",
                 client_id,
                 _FERNET_KEY_FILE,
                 _WORKER_KEY_DISCARD_AFTER,
