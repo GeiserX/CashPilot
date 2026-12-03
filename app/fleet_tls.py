@@ -690,6 +690,7 @@ def dashboard_port(argv: list[str] | None = None) -> int | None:
 
 
 _NOT_FOUND = b'{"detail":"Not Found"}'
+_CLOSED = b'{"detail":"The fleet port is closed"}'
 
 
 #: The request targets the fleet port forwards, byte for byte as they came on
@@ -704,12 +705,37 @@ class FleetApp:
     A request is forwarded only when it is a POST whose literal path is one of
     the two routes. Any other spelling, method or scope gets the same 404, and
     a websocket is closed before it is accepted (uvicorn answers that with 403).
+
+    Once ``closed`` is set (the fleet server stopped or failed), nothing is
+    forwarded: every request gets 503 and its connection is closed. A
+    connection that was still in its TLS handshake when the server failed can
+    finish it later on any event loop (uvloop and Python 3.12 have no
+    ``close_clients``), and it must not reach the app after the Fleet page says
+    the port is closed.
     """
 
     def __init__(self, app: Any) -> None:
         self.app = app
+        self.closed = False
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
+        if self.closed:
+            if scope["type"] == "http":
+                await send(
+                    {
+                        "type": "http.response.start",
+                        "status": 503,
+                        "headers": [
+                            (b"content-type", b"application/json"),
+                            (b"content-length", b"%d" % len(_CLOSED)),
+                            (b"connection", b"close"),
+                        ],
+                    }
+                )
+                await send({"type": "http.response.body", "body": _CLOSED})
+            elif scope["type"] == "websocket":
+                await send({"type": "websocket.close", "code": 1008})
+            return
         if (
             scope["type"] == "http"
             and scope.get("method") == "POST"
@@ -851,6 +877,7 @@ class FleetListener:
         self.port = port
         self.folder = folder
         self.server: Any = None
+        self.fleet_app: FleetApp | None = None
         self.task: asyncio.Task | None = None
         self.bound_port: int | None = None
         self.stopping = False
@@ -952,8 +979,9 @@ class FleetListener:
         try:
             import uvicorn
 
+            self.fleet_app = FleetApp(self.app)
             config = uvicorn.Config(
-                FleetApp(self.app),
+                self.fleet_app,
                 lifespan="off",
                 log_config=None,  # the dashboard's uvicorn configured logging; leave it be
                 http=_quiet_http_protocol(),
@@ -993,6 +1021,10 @@ class FleetListener:
     def _owns_running_status(self) -> bool:
         return _status.get("state") == "running" and _status.get("port") == self.bound_port
 
+    def _close_app(self) -> None:
+        if self.fleet_app is not None:
+            self.fleet_app.closed = True
+
     async def _serve(self, sock: socket.socket, eid: str) -> None:
         """Run the fleet server. This task owns the status from "running" on."""
         try:
@@ -1001,6 +1033,9 @@ class FleetListener:
             _set_status(state="listener_failed", port=self.port, error=str(exc) or type(exc).__name__, endpoint_id=eid)
             logger.error("The fleet port stopped: %s. The dashboard keeps working on its own port.", exc)
         finally:
+            # First, before any socket is closed: from here on no request
+            # reaches the app, whatever connection it comes on.
+            self._close_app()
             # A clean return or a cancellation also ends the port: never leave
             # it advertised as running once nothing serves it.
             if self._owns_running_status():
@@ -1017,8 +1052,9 @@ class FleetListener:
             for server in getattr(self.server, "servers", None) or []:
                 server.close()
                 # A connection still in its TLS handshake is not in uvicorn's
-                # connections below yet: it could finish the handshake later
-                # and reach the app. Close every accepted transport (3.13+).
+                # connections below yet: it could finish the handshake later.
+                # The closed FleetApp answers it 503; where the loop can, close
+                # every accepted transport too (asyncio 3.13+, not uvloop).
                 if hasattr(server, "close_clients"):
                     server.close_clients()
             with contextlib.suppress(OSError):
@@ -1036,6 +1072,7 @@ class FleetListener:
         if self.server is None or self.task is None or self.task.done():
             return
         self.stopping = True
+        self._close_app()
         self.server.should_exit = True
         try:
             await asyncio.wait_for(asyncio.shield(self.task), timeout=10)

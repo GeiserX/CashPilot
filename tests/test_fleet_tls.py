@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import errno
 import hashlib
@@ -1371,10 +1372,31 @@ async def test_a_failed_serve_loop_closes_open_keep_alive_connections(tmp_path, 
         await fl.stop()
 
 
-@pytest.mark.skipif(not hasattr(asyncio.Server, "close_clients"), reason="asyncio.Server.close_clients needs 3.13+")
-@pytest.mark.asyncio
-async def test_a_failed_serve_loop_closes_connections_still_in_their_handshake(tmp_path, monkeypatch):
-    """A connection accepted before the failure, whose ClientHello comes after it, must not reach the app."""
+def _loop_factories() -> list:
+    """Every event loop the fleet server may run on: asyncio, and uvloop, which uvicorn picks when installed."""
+    factories = [pytest.param(asyncio.new_event_loop, id="asyncio")]
+    try:
+        import uvloop
+    except ImportError:
+        factories.append(pytest.param(None, id="uvloop", marks=pytest.mark.skip(reason="uvloop is not installed")))
+    else:
+        factories.append(pytest.param(uvloop.new_event_loop, id="uvloop"))
+    return factories
+
+
+@pytest.mark.parametrize("loop_factory", _loop_factories())
+def test_a_failed_serve_loop_closes_connections_still_in_their_handshake(tmp_path, monkeypatch, loop_factory):
+    """A connection accepted before the failure, whose ClientHello comes after it, must not reach the app.
+
+    It runs on each loop on its own, because only asyncio 3.13+ has
+    close_clients(): on uvloop and on 3.12 the handshake can still finish, and
+    the closed FleetApp must then answer 503 instead of calling the app.
+    """
+    with asyncio.Runner(loop_factory=loop_factory) as runner:
+        runner.run(_handshake_after_failure(tmp_path, monkeypatch))
+
+
+async def _handshake_after_failure(tmp_path, monkeypatch):
     import uvicorn
 
     calls: list[str] = []
@@ -1394,14 +1416,29 @@ async def test_a_failed_serve_loop_closes_connections_still_in_their_handshake(t
     fl = fleet_tls.FleetListener(app, host="127.0.0.1", port=0, folder=tmp_path)
     await fl.start()
     assert fleet_tls.status()["state"] == "running"
+    servers = list(fl.server.servers)
+    closes_clients = all(hasattr(server, "close_clients") for server in servers)
     raw = socket.create_connection(("127.0.0.1", fl.bound_port), timeout=5)  # no ClientHello yet
     try:
-        clients = lambda: sum(len(getattr(server, "_clients", None) or ()) for server in fl.server.servers)  # noqa: E731
-        for _ in range(200):  # let the loop accept it
-            if clients():
-                break
-            await asyncio.sleep(0.01)
-        assert clients() == 1, "the server never accepted the connection"
+
+        def accepted() -> int | None:
+            """Connections the loop accepted; None where the loop does not say (uvloop)."""
+            counts = [getattr(server, "_clients", None) for server in servers]
+            if all(c is not None for c in counts):
+                return sum(len(c) for c in counts)
+            counts = [getattr(server, "_active_count", None) for server in servers]
+            if all(c is not None for c in counts):
+                return sum(counts)
+            return None
+
+        if accepted() is None:
+            await asyncio.sleep(0.5)  # let the loop accept it
+        else:
+            for _ in range(200):
+                if accepted():
+                    break
+                await asyncio.sleep(0.01)
+            assert accepted() == 1, "the server never accepted the connection"
         gate.set()
         await asyncio.wait_for(asyncio.gather(fl.task, return_exceptions=True), 10)
         _assert_not_offered()
@@ -1412,14 +1449,23 @@ async def test_a_failed_serve_loop_closes_connections_still_in_their_handshake(t
                     b"POST /api/workers/heartbeat HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
                     b"Content-Length: 2\r\n\r\n{}"
                 )
-                return tls.recv(1024)
+                answer = b""
+                with contextlib.suppress(OSError):  # ssl.SSLError is an OSError: a close without close_notify
+                    while chunk := tls.recv(1024):
+                        answer += chunk
+                return answer
 
         try:
             answer = await asyncio.to_thread(handshake_then_post)
         except (OSError, ssl.SSLError):
             answer = b""
-        assert not answer.startswith(b"HTTP/1.1 200"), answer
         assert calls == [], "a connection accepted before the failure reached the app"
+        if closes_clients:
+            assert answer == b"", answer  # close_clients() closed it during its handshake
+        else:
+            # The handshake finished; the closed fleet app answered and closed the connection.
+            assert answer.startswith(b"HTTP/1.1 503"), answer
+            assert b"connection: close" in answer.lower(), answer
     finally:
         raw.close()
         await fl.stop()
