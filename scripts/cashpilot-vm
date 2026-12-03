@@ -727,7 +727,29 @@ tap_state() {
 
 # The guard checks the fence but keeps the guest's link down: Desktop's Stop
 # left its marker, or a proof found a leak (Start takes both away).
-guest_held_down() { is_desktop && { [ -e "$STATE/stopped" ] || [ -e "$STATE/leak" ]; }; }
+guest_held_down() { is_desktop && { [ -e "$STATE/stopped" ] || leak_held; }; }
+
+# A leak's hold: on the disk, or under /run when the disk took no marker.
+leak_held() { [ -e "$STATE/leak" ] || [ -e "$RUN_DIR/leak" ]; }
+
+# A leak a proof or a verify found. The tap goes down first, before anything
+# that can fail or wait; then the hold, on the disk or, when that write
+# fails, under /run for the rest of this boot; with neither, the guest is
+# stopped. Then the tap goes down once more: a raise that came between the
+# first lower and the hold read no hold, and the raise's own second look may
+# have come before the hold too. The bookkeeping under the lock is the
+# caller's.
+leak_hold() {
+  nsx ip link set "$TAP" down 2>/dev/null || true
+  if ! { : >"$STATE/leak"; } 2>/dev/null; then
+    log "the leak's hold could not be written to $STATE; it is held under $RUN_DIR until the next boot"
+    if ! { mkdir -p "$RUN_DIR" && : >"$RUN_DIR/leak"; } 2>/dev/null; then
+      log "FAILED: no hold for the leak could be written, so the guest is stopped"
+      systemctl stop --no-block cashpilot-vm.service >/dev/null 2>&1 || true
+    fi
+  fi
+  nsx ip link set "$TAP" down 2>/dev/null || true
+}
 
 # The guard's way to raise the link: down instead while the guest is held down.
 # The raise is the last step, and the hold is read again right after it,
@@ -1856,14 +1878,13 @@ proof_desktop() {
   grep -q '^FAIL .* answered the guest' <<<"$SELFTEST_LINES" && leak=true
   [[ "$SELFTEST_LINES" =~ managed\ containers:\ ([0-9]+) ]] && earners=${BASH_REMATCH[1]}
   while IFS= read -r line; do [ -n "$line" ] && plines+=("$line"); done <<<"$SELFTEST_LINES"
-  # A leak is held and cut before any wait: the marker first (guard_connect
-  # reads it under the lock, so any later raise becomes a cut), then the tap
-  # goes down without the lock. systemd may kill this run during the wait
-  # below, and the leak must outlive that.
+  # A leak is cut and held before any wait (leak_hold): guard_connect reads
+  # the hold under the lock, before and after a raise, so any later raise
+  # becomes a cut. systemd may kill this run during the wait below, and the
+  # leak must outlive that.
   if [ "$leak" = true ]; then
     was=$(tap_state)
-    : >"$STATE/leak"
-    nsx ip link set "$TAP" down 2>/dev/null || true
+    leak_hold
   fi
   # The end look waits for the lock and keeps it through the write. 20 s at
   # most, so 90 s of probes and this wait stay inside the unit's 120 s.
@@ -3242,7 +3263,7 @@ EOF
     wait_for 120 "the guard to check the fence and connect the guest" guard_pass
     install_step proof
     desktop_first_proof || true
-    [ ! -e "$STATE/leak" ] || die "the first proof found a leak, so the guest stays cut off. Its result is in $RUN_DIR/proof.json. Undo it in CashPilot Desktop, or run: sudo $WRAPPER remove"
+    ! leak_held || die "the first proof found a leak, so the guest stays cut off. Its result is in $RUN_DIR/proof.json. Undo it in CashPilot Desktop, or run: sudo $WRAPPER remove"
     INSTALL_PHASE=ready
     install_step ready
     say ""
@@ -3540,6 +3561,23 @@ selftest_if_asked() {
 
 # A host chain that reads back without the red run's rule. A read that fails
 # (the xtables lock timed out) is no proof that the rule is gone.
+# Desktop mode, after verify's probes: a forbidden target that answered the
+# guest is a leak, cut and held as a proof's is (Start takes it back).
+verify_leak() {
+  is_desktop && grep -q '^FAIL .* answered the guest' <<<"$SELFTEST_LINES" || return 0
+  local was
+  was=$(tap_state)
+  leak_hold
+  if link_lock 20; then
+    guard_cut "verify found a leak" "$was" || true
+    write_status || true
+    link_unlock
+  elif [ "$was" != down ]; then
+    record_cut "verify found a leak"
+  fi
+  warn "a forbidden target answered the guest: its link is down, and stays down until Start"
+}
+
 red_rule_gone() {
   local out
   out=$(iptables -w 10 "$@") || return 1
@@ -3634,6 +3672,7 @@ cmd_verify() {
   if [ "$json" = 1 ]; then
     local rc=0
     selftest_once quiet || rc=1
+    verify_leak
     save_selftest "$rc" || warn "the result could not be written into the guest, so the UI does not show it yet"
     # A red run that proved nothing fails the whole check, even after a green run.
     [ "$red_failed" = 0 ] || rc=1
@@ -3642,6 +3681,7 @@ cmd_verify() {
   fi
   local rc=0
   selftest_once loud || rc=1
+  verify_leak
   save_selftest "$rc" || warn "the result could not be written into the guest, so the UI does not show it yet"
   if [ $rc = 0 ]; then say "GREEN: the UI and the internet answered, and every address it probed on the host, the LAN and the tailnet stayed blocked."; else say "RED: see the FAIL lines above."; fi
   if [ "$red_failed" = 1 ]; then
@@ -3703,8 +3743,8 @@ desktop_start() {
   # proves the fence again once the guest is up. The leaking proof is of the
   # current gen, so gen moves: the next pass proves at once, not 5 minutes
   # after the leak was found.
-  if [ -e "$STATE/leak" ]; then
-    if link_lock && gen_bump; then rm -f "$STATE/leak"; else rc=1; fi
+  if leak_held; then
+    if link_lock && gen_bump; then rm -f "$STATE/leak" "$RUN_DIR/leak"; else rc=1; fi
     link_unlock
   fi
   rm -f "$STATE/stopped"
