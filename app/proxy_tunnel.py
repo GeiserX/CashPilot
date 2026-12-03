@@ -3179,16 +3179,16 @@ def _in_place(
             try:
                 current.reload()
             except (DockerException, requests.exceptions.RequestException):
-                if cap_copy is not None:
-                    _hold_copies_and_stop_gate(client, current)
-                    start_failure = TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409)
-                else:
-                    start_failure = ProxyTunnelError(detail)
+                name = cap_copy or chosen
+                _hold_copies_and_stop_gate(client, current, name)
+                with contextlib.suppress(DockerException, requests.exceptions.RequestException):
+                    current.stop(timeout=SIDECAR_STOP_SECONDS)
+                start_failure = TunnelTripped(f"{name or current.name}: {t('fleet.copy.tripped')}", 409)
                 break
             started = _started_at(current) != before_start
             verdict = _trip_seen(client, current) if started or cap_copy is not None else False
             if verdict is True or (verdict is None and (started or cap_copy is not None)):
-                _hold_copies_and_stop_gate(client, current)
+                _hold_copies_and_stop_gate(client, current, cap_copy or chosen)
                 name = cap_copy or chosen or current.name
                 start_failure = TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
                 break
@@ -3211,7 +3211,7 @@ def _in_place(
                 # Restore the prior settings even if the cap cannot confirm
                 # the watchdog state and has to leave the tunnel stopped.
                 current.stop(timeout=SIDECAR_STOP_SECONDS)
-                if cap_copy is None:
+                if cap_copy is None and not isinstance(exc, TunnelTripped):
                     with contextlib.suppress(APIError):
                         current.reload()
                     _hold_others_if_tripped(client, current, chosen)
@@ -3221,7 +3221,7 @@ def _in_place(
             if cap_copy is not None:
                 current.reload()
                 if tripped(client, current):
-                    _hold_copies_and_stop_gate(client, current)
+                    _hold_copies_and_stop_gate(client, current, cap_copy)
                     raise TunnelTripped(f"{cap_copy}: {t('fleet.copy.tripped')}", 409) from None
             if previous is not None:
                 _gate_up(client, current, keep_trip=True, retry_gate=retry_gate)
@@ -3246,14 +3246,22 @@ def _in_place(
     return current, exit_info
 
 
-def _hold_copies_and_stop_gate(client: Any, tunnel: Any) -> None:
+def _hold_copies_and_stop_gate(client: Any, tunnel: Any, known_copy: str | None) -> None:
     try:
-        _hold_others(client, tunnel, None)
+        members = _members(client, tunnel)
+    except Exception as exc:  # noqa: BLE001 - the heartbeat retries failed holds and stops
+        logger.warning("Could not list copies of %s after a watchdog trip: %s", tunnel.name, redact(str(exc)))
+        if known_copy is not None:
+            # A failed write is retained in memory for the heartbeat to retry.
+            with contextlib.suppress(ProxyTunnelError):
+                _hold_for_trip(known_copy)
+        return  # preserve the gate's evidence for the next heartbeat
+    try:
+        _hold_and_stop(members)
     except Exception as exc:  # noqa: BLE001 - the heartbeat retries failed holds and stops
         logger.warning("Could not hold every copy of %s after a watchdog trip: %s", tunnel.name, redact(str(exc)))
-    finally:
-        with contextlib.suppress(DockerException, requests.exceptions.RequestException):
-            _stop_gate(client, tunnel)
+    with contextlib.suppress(DockerException, requests.exceptions.RequestException):
+        _stop_gate(client, tunnel)
 
 
 def _carry_own_ip(
