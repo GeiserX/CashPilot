@@ -673,10 +673,10 @@ def dashboard_host(argv: list[str] | None = None) -> str:
     --host=0.0.0.0``) is not taken as a host. Resilient parsing never prints
     or exits; an option left without its value is ignored.
     """
-    from uvicorn.main import main as uvicorn_command
+    import uvicorn  # uvicorn.main is the click command the uvicorn CLI runs
 
     args = sys.argv if argv is None else argv
-    ctx = uvicorn_command.make_context("uvicorn", list(args[1:]), resilient_parsing=True)
+    ctx = uvicorn.main.make_context("uvicorn", list(args[1:]), resilient_parsing=True)
     return ctx.params["host"]
 
 
