@@ -45,6 +45,8 @@ def test_gpu_catalog_entries_do_not_offer_an_unverified_docker_image(slug):
     entry = catalog.get_service(slug)
     assert not entry["docker"]["image"]
     assert entry["requirements"]["gpu"] is True
+    assert entry["collector"]["type"] == "manual"
+    assert entry["collector"]["accrual"] == "pool"
     guide = ROOT / "docs" / "guides" / f"{slug}.md"
     assert "--user MINING_USERNAME/Worker1" in guide.read_text(encoding="utf-8")
 

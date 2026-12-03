@@ -35,6 +35,7 @@ payout:
   model: internal
 collector:
   type: manual
+  accrual: pool
 rating:
   reviewed_on: '2026-12-03'
   verdicts:
