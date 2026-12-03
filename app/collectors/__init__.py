@@ -271,7 +271,7 @@ def make_collectors(
             collectors.append(instance)
             logger.debug("Created collector for %s", slug)
         except Exception as exc:
-            logger.error("Failed to create collector for %s: %s", slug, exc)
+            logger.warning("Failed to create collector for %s: %s", slug, type(exc).__name__)
 
     # Evict collectors for slugs no longer deployed
     for slug in list(_cached_collectors.keys()):
