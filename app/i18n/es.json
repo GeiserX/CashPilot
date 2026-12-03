@@ -8815,6 +8815,34 @@
     "text": "Cómo funciona",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "El puerto de la flota está cerrado: <code>{path}</code> no es una clave válida. Restáurala desde tu copia de seguridad, o bórrala y reinicia CashPilot para crear una clave nueva. Con una clave nueva, cada equipo se vuelve a emparejar. El panel sigue funcionando.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "Copiar clave",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Clave de esta UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "El puerto de la flota {port} no se abrió: {error}. Los equipos siguen informando por el puerto del panel.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "Los equipos y los teléfonos también pueden informar por TLS en el puerto <code>{port}</code> y comprobar esta clave allí, así ninguna otra máquina puede hacerse pasar por esta UI.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "El puerto de la flota está desactivado (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "El puerto de la flota está cerrado: CashPilot no pudo escribir su clave en {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "una sonda",
     "source": "2f50953c9504"

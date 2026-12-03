@@ -8815,6 +8815,34 @@
     "text": "작동 방식",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "플릿 포트가 닫혀 있습니다: <code>{path}</code>은(는) 유효한 키가 아닙니다. 백업에서 복원하거나, 삭제한 후 CashPilot을 다시 시작해 새 키를 만드십시오. 새 키를 쓰면 모든 머신을 다시 페어링합니다. 대시보드는 계속 작동합니다.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "키 복사",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "이 UI의 키:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "플릿 포트 {port}이(가) 열리지 않았습니다: {error}. 머신은 계속 대시보드 포트로 보고합니다.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "머신과 휴대폰은 포트 <code>{port}</code>에서 TLS로도 보고할 수 있고 그곳에서 이 키를 확인합니다. 따라서 다른 머신은 이 UI로 가장할 수 없습니다.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "플릿 포트가 꺼져 있습니다(CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "플릿 포트가 닫혀 있습니다: CashPilot이 {path}에 키를 쓰지 못했습니다({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "프로브",
     "source": "2f50953c9504"

@@ -8815,6 +8815,34 @@
     "text": "كيف يعمل",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "منفذ الأسطول مغلق: <code>{path}</code> ليس مفتاحًا صالحًا. استعده من نسختك الاحتياطية، أو احذفه وأعد تشغيل CashPilot لإنشاء مفتاح جديد. مع مفتاح جديد تُقرن كل آلة من جديد. تبقى لوحة التحكم تعمل.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "نسخ المفتاح",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "مفتاح هذه الواجهة:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "لم يُفتح منفذ الأسطول {port}: {error}. تواصل الآلات الإبلاغ عبر منفذ لوحة التحكم.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "يمكن للآلات والهواتف أيضًا الإبلاغ عبر TLS على المنفذ <code>{port}</code> والتحقق من هذا المفتاح هناك، فلا تستطيع أي آلة أخرى انتحال صفة هذه الواجهة.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "منفذ الأسطول متوقف (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "منفذ الأسطول مغلق: تعذّر على CashPilot كتابة مفتاحه في {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "مسبار",
     "source": "2f50953c9504"

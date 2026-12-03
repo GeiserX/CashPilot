@@ -8815,6 +8815,34 @@
     "text": "Paano ito gumagana",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Sarado ang fleet port: hindi valid na key ang <code>{path}</code>. I-restore ito mula sa iyong backup, o burahin ito at i-restart ang CashPilot para gumawa ng bagong key. Sa bagong key, ipapares muli ang bawat makina. Gumagana pa rin ang dashboard.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "Kopyahin ang key",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Key ng UI na ito:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Hindi nagbukas ang fleet port {port}: {error}. Patuloy na nagre-report ang mga makina sa port ng dashboard.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "Puwede ring mag-report ang mga makina at phone sa TLS sa port <code>{port}</code> at i-check doon ang key na ito, kaya walang ibang makina ang makakapagpanggap na ito ang UI.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "Naka-off ang fleet port (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Sarado ang fleet port: hindi naisulat ng CashPilot ang key nito sa {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "isang probe",
     "source": "2f50953c9504"

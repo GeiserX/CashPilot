@@ -8815,6 +8815,34 @@
     "text": "So funktioniert es",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Der Flotten-Port ist geschlossen: <code>{path}</code> ist kein gültiger Schlüssel. Stelle ihn aus deinem Backup wieder her, oder lösche ihn und starte CashPilot neu, um einen neuen Schlüssel zu erzeugen. Mit einem neuen Schlüssel wird jeder Rechner neu gekoppelt. Das Dashboard läuft weiter.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "Schlüssel kopieren",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Schlüssel dieser UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Der Flotten-Port {port} wurde nicht geöffnet: {error}. Die Rechner melden weiter über den Dashboard-Port.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "Rechner und Handys können auch über TLS an Port <code>{port}</code> melden und dort diesen Schlüssel prüfen, sodass sich kein anderer Rechner als diese UI ausgeben kann.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "Der Flotten-Port ist aus (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Der Flotten-Port ist geschlossen: CashPilot konnte seinen Schlüssel nicht in {path} schreiben ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "einer Prüfung",
     "source": "2f50953c9504"

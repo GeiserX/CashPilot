@@ -60,7 +60,7 @@ COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 
 VOLUME /data
-EXPOSE 8080
+EXPOSE 8080 8443
 
 ENTRYPOINT ["/entrypoint.sh"]
 # Ask the app whether it can still DO ITS JOB, not merely whether the port

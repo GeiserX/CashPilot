@@ -8815,6 +8815,34 @@
     "text": "Come funziona",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "La porta della flotta è chiusa: <code>{path}</code> non è una chiave valida. Ripristinala dal tuo backup, oppure eliminala e riavvia CashPilot per creare una nuova chiave. Con una nuova chiave, ogni macchina va abbinata di nuovo. La dashboard continua a funzionare.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "Copia chiave",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Chiave di questa UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "La porta della flotta {port} non si è aperta: {error}. Le macchine continuano a inviare i dati sulla porta della dashboard.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "Le macchine e i telefoni possono anche inviare i dati via TLS sulla porta <code>{port}</code> e verificare lì questa chiave, così nessun'altra macchina può fingersi questa UI.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "La porta della flotta è disattivata (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "La porta della flotta è chiusa: CashPilot non è riuscito a scrivere la sua chiave in {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "una sonda",
     "source": "2f50953c9504"

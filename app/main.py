@@ -61,6 +61,7 @@ from app import (
     enrollment,
     exchange_rates,
     fleet_key,
+    fleet_tls,
     gpu,
     health_probe,
     i18n,
@@ -3822,11 +3823,18 @@ async def lifespan(app: FastAPI):
 
     _spawn(_rates_then_first_collection())
     _spawn(_check_windowed_signals())
+    # The fleet port (docs/fleet-transport.md, step 2a): the two box routes over
+    # TLS 1.3 with this UI's own key, beside the dashboard. It never raises: a
+    # broken key file or a busy port closes that port only, and the Fleet page
+    # says why.
+    fleet_listener = fleet_tls.FleetListener(app)
+    await fleet_listener.start()
     logger.info("CashPilot UI started (container ops via workers)")
 
     yield
 
     # Shutdown
+    await fleet_listener.stop()
     scheduler.shutdown(wait=False)
     await database.close_shared()
     from app.collectors import close_all_collectors

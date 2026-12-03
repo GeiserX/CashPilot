@@ -8815,6 +8815,34 @@
     "text": "Como funciona",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "A porta da frota está fechada: <code>{path}</code> não é uma chave válida. Restaure-a do seu backup, ou apague-a e reinicie o CashPilot para criar uma chave nova. Com uma chave nova, cada máquina é pareada de novo. O painel continua funcionando.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "Copiar chave",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Chave desta UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "A porta da frota {port} não abriu: {error}. As máquinas continuam se reportando pela porta do painel.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "Máquinas e celulares também podem se reportar por TLS na porta <code>{port}</code> e conferir esta chave lá, assim nenhuma outra máquina consegue se passar por esta UI.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "A porta da frota está desligada (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "A porta da frota está fechada: o CashPilot não conseguiu gravar sua chave em {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "uma sonda",
     "source": "2f50953c9504"
