@@ -21,40 +21,34 @@ logger = logging.getLogger(__name__)
 API_BASE = "https://app.packetstream.io"
 
 
-# Ignore text and comments before looking for the legacy account assignment.
-_USER_DATA = re.compile(
-    r'"(?:\\.|[^"\\])*"'
-    r"|'(?:\\.|[^'\\])*'"
-    r"|\x60(?:\\.|[^\x60\\])*\x60"
-    r"|//[^\r\n]*|/\*.*?\*/"
-    r"|(?P<assignment>(?<![\w.#$\u200c\u200d])window\.userData\s*=\s*(?=\{))",
-    re.DOTALL,
+# The legacy layout starts an inline script with its account data assignment.
+# Ignore commented-out HTML and require that statement after leading JS comments.
+_SCRIPT_BODIES = re.compile(
+    r"<!--.*?(?:-->|$)|<script(?=[\t\n\f\r />])[^>]*>(?P<body>.*?)</script(?=[\t\n\f\r />])[^>]*>",
+    re.DOTALL | re.IGNORECASE,
 )
+_USER_DATA = re.compile(r"(?:\s|//[^\r\n]*(?:\r\n?|\n|$)|/\*(?:[^*]|\*(?!/))*\*/)*window\.userData\s*=\s*(?=\{)")
 
 
 def _legacy_balance(html: str) -> float | None:
-    scripts = re.findall(
-        r"<script(?=[\t\n\f\r />])[^>]*>(.*?)</script(?=[\t\n\f\r />])[^>]*>",
-        html,
-        re.DOTALL | re.IGNORECASE,
-    )
+    scripts = [body for m in _SCRIPT_BODIES.finditer(html) if (body := m.group("body")) is not None]
     if not scripts and html.lstrip().startswith("window.userData"):
         scripts = [html]
     for script in scripts:
-        for match in _USER_DATA.finditer(script):
-            if match.lastgroup != "assignment":
-                continue
-            try:
-                user_data, _ = json.JSONDecoder().raw_decode(script, match.end())
-                raw = user_data.get("balance")
-                if isinstance(raw, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", raw):
-                    raw = float(raw)
-                if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                    balance = float(raw)
-                    if math.isfinite(balance) and balance >= 0:
-                        return balance
-            except (ValueError, OverflowError):
-                continue
+        match = _USER_DATA.match(script)
+        if not match:
+            continue
+        try:
+            user_data, _ = json.JSONDecoder().raw_decode(script, match.end())
+            raw = user_data.get("balance")
+            if isinstance(raw, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", raw):
+                raw = float(raw)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                balance = float(raw)
+                if math.isfinite(balance) and balance >= 0:
+                    return balance
+        except (ValueError, OverflowError):
+            continue
     return None
 
 
