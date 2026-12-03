@@ -55,9 +55,17 @@ class TestTheOwnerAccountCanBeCreatedFromTheDefaultLandingPage:
         Retrying with the same empty token fails identically and forever, which
         is precisely what a new user experienced.
         """
-        html = english_source(ONBOARDING)
-        assert "resp.status === 403" in html
-        assert "setup token" in html.lower()
+        html = ONBOARDING.read_text(encoding="utf-8")
+        _, branch, tail = html.partition("if (resp.status === 403) {")
+        assert branch, "the form must handle a rejected registration"
+        message, boundary, _ = tail.partition("} else if")
+        assert boundary, "could not isolate the 403 response handling"
+        assert re.search(
+            r"errEl\.textContent\s*=\s*setupToken\s*"
+            r"\? t\('onboarding\.token\.rejected'\)\s*"
+            r": t\('onboarding\.token\.missing'\)",
+            message,
+        )
 
 
 class TestTheGateItselfStillHolds:

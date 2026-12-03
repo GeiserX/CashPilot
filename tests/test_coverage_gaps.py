@@ -1107,6 +1107,8 @@ class TestCollectorSmallGaps:
             c = GrassCollector(access_token="test-token")
             result = asyncio.run(c.collect())
         assert result.balance == 0.0
+        assert result.error is None
+        assert result.currency == "GRASS"
 
 
 # ---------------------------------------------------------------------------
