@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The nightly translation sync: carry English changes into the other 19 languages.
 
-    sync.py [--repo NAME ...] [--base BRANCH --base-remote origin|amiga] [--dry-run] [--no-push]
+    sync.py [--repo NAME ...] [--base BRANCH] [--dry-run] [--no-push]
 
 For each CashPilot repo it fetches main, finds the translations whose English changed (the
 source hash each surface stores) or that are missing, asks Claude (through `nd run`, model opus, on
-an allowed seat with room) for only those entries, runs the repo's own checks, and opens one ready
-PR from the Amigadelasmigas fork. It never merges. See README.md.
+an allowed seat with room) for only those entries, runs the repo's own checks, pushes an
+i18n-sync/<date> branch to the repo and opens one ready PR as GeiserX. It never merges. See README.md.
 
 Standard library only. It imports scripts/i18n_check.py (the parity check every CashPilot repo
 copies) for the parsers, the placeholder comparison and the source hash.
@@ -41,7 +41,6 @@ import i18n_check as ic  # noqa: E402
 ROOT = pathlib.Path(os.environ.get("I18N_SYNC_ROOT", "/Volumes/Data/scratch/i18n-sync"))
 GLOSSARY = HERE.parents[1] / "i18n" / "glossary.yml"
 AUTHOR = ("GeiserX", "9169332+GeiserX@users.noreply.github.com")
-FORK = "Amigadelasmigas"
 UPSTREAM = "GeiserX"
 # A locale with more missing keys than this is a translation backlog, which a translation
 # lane owns. The sync translates only what a few English edits leave behind.
@@ -230,9 +229,16 @@ def sh(cmd: list[str] | str, cwd: pathlib.Path, check: bool = True, **kw) -> sub
     return p
 
 
-def git(clone: pathlib.Path, *args: str, amiga: bool = False, check: bool = True) -> str:
-    base = ["git-amiga"] if amiga else ["git"]
-    cmd = [*base, "-c", "core.hooksPath=/dev/null", *args]
+def git(clone: pathlib.Path, *args: str, check: bool = True) -> str:
+    # git asks gh for the GitHub login, so the push uses the same GeiserX sign-in as `gh pr create`.
+    # The macOS keychain helper cannot answer from a launchd or ssh session.
+    login = [
+        "-c",
+        "credential.https://github.com.helper=",
+        "-c",
+        "credential.https://github.com.helper=!gh auth git-credential",
+    ]
+    cmd = ["git", "-c", "core.hooksPath=/dev/null", *login, *args]
     # The network calls get three tries: a timeout at night should not cost a day.
     for attempt in range(3 if args[0] in ("fetch", "push", "ls-remote") else 1):
         try:
@@ -953,26 +959,26 @@ def run_checks(clone: pathlib.Path, repo: str) -> list[str]:
 
 
 def open_sync_pr(repo: str) -> str | None:
+    # `gh pr list --head` matches one exact branch name, and the branch carries the date, so list the
+    # open PRs and match the prefix here. A PR from a fork with the same branch name is not ours.
     out = sh(
-        ["gh-amiga", "pr", "list", "--repo", f"{UPSTREAM}/{repo}", "--state", "open", "--author", FORK]
-        + ["--json", "url,headRefName"],
+        ["gh", "pr", "list", "--repo", f"{UPSTREAM}/{repo}", "--state", "open", "--limit", "1000"]
+        + ["--json", "url,headRefName,isCrossRepository"],
         ROOT,
     ).stdout
-    return next((p["url"] for p in json.loads(out) if p["headRefName"].startswith("i18n-sync/")), None)
+    return next(
+        (p["url"] for p in json.loads(out) if p["headRefName"].startswith("i18n-sync/") and not p["isCrossRepository"]),
+        None,
+    )
 
 
-def prepare(repo: str, base: str, remote: str) -> pathlib.Path:
+def prepare(repo: str, base: str) -> pathlib.Path:
     clone = ROOT / "repos" / repo
     if not clone.exists():
         clone.parent.mkdir(parents=True, exist_ok=True)
         sh(["git", "clone", "-q", f"https://github.com/{UPSTREAM}/{repo}.git", str(clone)], ROOT)
-    if "amiga" not in git(clone, "remote").split():  # run.sh clones CashPilot with origin only
-        git(clone, "remote", "add", "amiga", f"https://github.com/{FORK}/{repo}.git")
     git(clone, "fetch", "-q", "origin", "main")
-    if remote == "amiga":
-        git(clone, "fetch", "-q", "amiga", base, amiga=True)
-    else:
-        git(clone, "fetch", "-q", "origin", base)
+    git(clone, "fetch", "-q", "origin", base)
     git(clone, "checkout", "-q", "-f", "--detach", "FETCH_HEAD")
     git(clone, "clean", "-fdq")
     return clone
@@ -983,9 +989,9 @@ def sync_repo(repo: str, args, claude_box: list) -> str:
         url = open_sync_pr(repo)
         if url:
             return f"skipped: the last sync PR is still open ({url}); it runs again once that one is merged or closed"
-    clone = prepare(repo, args.base, args.base_remote)
+    clone = prepare(repo, args.base)
     head = git(clone, "rev-parse", "--short", "HEAD").strip()
-    log.info("%s: %s %s at %s", repo, args.base_remote, args.base, head)
+    log.info("%s: %s at %s", repo, args.base, head)
     # Only parse and placeholder errors refuse here. The repo checks also fail on a missing entry, which is
     # exactly what this run fills, so they run after translating.
     failures = gate_repo(clone, repo)
@@ -1035,7 +1041,7 @@ def sync_repo(repo: str, args, claude_box: list) -> str:
 
     branch = f"i18n-sync/{datetime.datetime.now():%Y-%m-%d}"
     if (
-        git(clone, "ls-remote", "amiga", f"refs/heads/{branch}", amiga=True).strip()
+        git(clone, "ls-remote", "origin", f"refs/heads/{branch}").strip()
         or git(clone, "branch", "--list", branch).strip()
     ):
         branch += f"-{datetime.datetime.now():%H%M}"
@@ -1048,15 +1054,15 @@ def sync_repo(repo: str, args, claude_box: list) -> str:
         raise Refused(f"checks fail after translating, so {branch} stays unpushed in {clone}:\n" + "\n".join(failures))
     if args.no_push:
         return f"committed on {branch} in {clone}, not pushed (--no-push)"
-    git(clone, "push", "-q", "amiga", f"HEAD:refs/heads/{branch}", amiga=True)
+    git(clone, "push", "-q", "origin", f"HEAD:refs/heads/{branch}")
     body_file = ROOT / "logs" / f"pr-{repo}-{branch.replace('/', '_')}.md"
     body_file.write_text(body, encoding="utf-8")
-    create = ["gh-amiga", "pr", "create", "--repo", f"{UPSTREAM}/{repo}", "--base", "main"]
-    create += ["--head", f"{FORK}:{branch}", "--title", title, "--body-file", str(body_file)]
+    create = ["gh", "pr", "create", "--repo", f"{UPSTREAM}/{repo}", "--base", "main"]
+    create += ["--head", branch, "--title", title, "--body-file", str(body_file)]
     try:
         url = sh(create, clone).stdout.strip()
     except RuntimeError as e:
-        raise Refused(f"pushed {FORK}:{branch}, but opening the PR failed: {e}. Open it by hand: {' '.join(create)}")
+        raise Refused(f"pushed {branch}, but opening the PR failed: {e}. Open it by hand: {' '.join(create)}")
     return f"opened {url}"
 
 
@@ -1079,7 +1085,7 @@ def pr_text(repo: str, work: list[Work], pages: list[PageWork], base: str = "mai
         " `i18n/glossary.yml` of GeiserX/CashPilot, and the translations we already have. A person merges it.",
         "",
         *(
-            [f"This run translated the fork's branch `{base}`, so the PR also carries that branch's commits.", ""]
+            [f"This run translated the branch `{base}`, so the PR also carries that branch's commits.", ""]
             if base != "main"
             else []
         ),
@@ -1131,7 +1137,6 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--repo", action="append", choices=list(REPOS), help="only this repo (repeatable)")
     ap.add_argument("--base", default="main", help="the branch to translate (default main)")
-    ap.add_argument("--base-remote", default="origin", choices=["origin", "amiga"], help="where --base lives")
     ap.add_argument("--dry-run", action="store_true", help="find the work, translate nothing")
     ap.add_argument("--no-push", action="store_true", help="translate and commit, but push nothing")
     args = ap.parse_args(argv)

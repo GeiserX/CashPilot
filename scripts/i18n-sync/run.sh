@@ -12,7 +12,6 @@ echo "=== $(date '+%F %T') run.sh start"
 
 CP="$ROOT/repos/CashPilot"
 [ -d "$CP" ] || git clone -q https://github.com/GeiserX/CashPilot.git "$CP"
-git -C "$CP" remote get-url amiga >/dev/null 2>&1 || git -C "$CP" remote add amiga https://github.com/Amigadelasmigas/CashPilot.git
 if git -C "$CP" fetch -q origin main && git -C "$CP" cat-file -e origin/main:scripts/i18n-sync/sync.py 2>/dev/null; then
   rm -rf "$ROOT/job.new" && mkdir -p "$ROOT/job.new"
   git -C "$CP" archive origin/main scripts/i18n-sync scripts/i18n_check.py i18n/glossary.yml | tar -x -C "$ROOT/job.new" &&
