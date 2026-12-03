@@ -1326,7 +1326,7 @@ def test_desktop_mode_puts_in_no_port_forward_on_the_host():
     # No CPVM-PRE or CPVM-OUT: a LAN peer that dials this computer's address
     # never reaches the worker. The control: server mode puts in all five.
     body = r"""
-CALLS=$(mktemp); sysctl() { echo 1; }; has() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }
+CALLS=$(mktemp); sysctl() { echo 1; }; has() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }; guard_cut() { :; }
 iptables() { case " $* " in *" -D "*) return 1 ;; *" -N "*) echo "$*" >>"$CALLS" ;; esac; return 0; }
 host_rules_ensure; grep -o 'CPVM-[A-Z]*' "$CALLS" | tr '\n' ' '
 """
@@ -1345,7 +1345,7 @@ host_rules_ensure; grep -o 'CPVM-[A-Z]*' "$CALLS" | tr '\n' ' '
 )
 def test_desktop_mode_closes_an_open_forward_policy_before_turning_forwarding_on(desktop, forward, policy, closes):
     body = r"""
-FWD=$2; POLICY=$3; CALLS=$(mktemp); has() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }
+FWD=$2; POLICY=$3; CALLS=$(mktemp); has() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }; guard_cut() { :; }
 sysctl() { if [ "$*" = "-n net.ipv4.ip_forward" ]; then echo "$FWD"; else echo "sysctl $*" >>"$CALLS"; fi; }
 iptables() {
   case " $* " in
@@ -2439,6 +2439,43 @@ host_rules_ensure; cat "$CALLS"
 """
     out = _ok(_desktop(body)).splitlines()
     assert out == ["cut", "flush CPVM-POST down", "flush CPVM-FWD down", "flush CPVM-IN down"]
+
+
+@pytest.mark.parametrize("cut", ["proven", "unreadable"])
+def test_a_desktop_host_chain_changes_only_after_a_proven_cut(cut):
+    # The tap cannot be read, so it is neither up nor down, and the guest
+    # does not stop: no cut is proven, and no chain or jump may change. The
+    # control: a tap that reads down in the guest's namespace is a proven cut.
+    body = r"""
+CUT=$1; CALLS=$T/calls; : >"$CALLS"; log() { :; }
+sysctl() { echo 1; }; has() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }
+nsx() {
+  case "$*" in
+    "ip -o link show cpvm-tap") [ "$CUT" = proven ] || return 1; echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500" ;;
+  esac
+  return 0
+}
+guest_in_ns() { :; }; guest_halt() { echo halt >>"$CALLS"; }; guest_gone() { return 1; }
+iptables() {
+  local chain=${*: -1}
+  case " $* " in
+    *" -F "*) echo "flush $chain" >>"$CALLS" ;;
+    *" -D "*) echo "delete $chain" >>"$CALLS"; return 1 ;;
+    *" -I "*) echo "insert $chain" >>"$CALLS" ;;
+    *" -S CPVM-"*) echo "-N $chain" ;;
+    *" -S FORWARD "*) printf '%s\n' "-P FORWARD DROP" "-A FORWARD -j DOCKER-USER" ;;
+    *" -S "*) echo "-P X ACCEPT" ;;
+  esac
+  return 0
+}
+rc=0; host_rules_ensure || rc=$?; echo "rc=$rc"; cat "$CALLS"
+"""
+    out = _ok(_desktop(body, cut)).splitlines()
+    if cut == "proven":
+        assert out[0] == "rc=0"
+        assert "flush CPVM-FWD" in out
+    else:
+        assert out == ["rc=1", "halt"]
 
 
 def test_a_desktop_jump_moved_back_to_the_top_is_moved_with_the_link_down():

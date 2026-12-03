@@ -798,7 +798,7 @@ FORWARD_POLICY_SET=0
 HOST_RULES_CHANGED=0
 
 host_rules_ensure() {
-  local entry table chain hook want have changed=0 chains=("${HOST_CHAINS[@]}")
+  local entry table chain hook want have changed=0 cut=0 chains=("${HOST_CHAINS[@]}")
   is_desktop && chains=("${HOST_CHAINS_DESKTOP[@]}")
   if [ "$(sysctl -n net.ipv4.ip_forward)" != 1 ]; then
     # Desktop mode on a laptop with forwarding off: with an open FORWARD
@@ -819,8 +819,10 @@ host_rules_ensure() {
     have=$(grep -v -- "^-N $chain" <<<"$have" || true)
     if [ "$want" != "$have" ]; then
       # In Desktop mode CPVM-FWD holds the fence's host half: a flush with
-      # the guest's link up would leave its packets to FORWARD's policy.
-      if is_desktop && tap_up; then guard_cut "the host's rules were rewritten" || return 1; fi
+      # the guest's link up would leave its packets to FORWARD's policy. So
+      # nothing changes before a proven cut: a tap that cannot be read is not
+      # down, and a guest that cannot be cut off fails the repair untouched.
+      if is_desktop && [ "$cut" = 0 ]; then guard_cut "the host's rules were rewritten" || return 1; cut=1; fi
       iptables -w -t "$table" -F "$chain" || return 1
       while IFS= read -r rule; do
         [ -n "$rule" ] || continue
@@ -831,7 +833,7 @@ host_rules_ensure() {
     fi
     # Our jump goes first, so no other chain decides before ours.
     if [ "$(iptables -w -t "$table" -S "$hook" | sed -n 2p)" != "-A $hook -j $chain" ]; then
-      if is_desktop && tap_up; then guard_cut "the host's rules were rewritten" || return 1; fi
+      if is_desktop && [ "$cut" = 0 ]; then guard_cut "the host's rules were rewritten" || return 1; cut=1; fi
       while iptables -w -t "$table" -D "$hook" -j "$chain" 2>/dev/null; do :; done
       iptables -w -t "$table" -I "$hook" 1 -j "$chain" || return 1
       changed=1
