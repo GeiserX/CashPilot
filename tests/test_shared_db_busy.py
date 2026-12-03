@@ -9,10 +9,15 @@ on the shared connection failed at once with SQLITE_BUSY_SNAPSHOT
 """
 
 import asyncio
+import json
 import logging
 import os
 import sqlite3
+import subprocess
+import sys
 import threading
+import time
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -493,6 +498,110 @@ class TestClosingUnderAHeldWriteLock:
         _assert_no_lock_is_held()
         assert not failures, failures
         assert "never retrieved" not in caplog.text, caplog.text
+
+
+#: Run in a child interpreter by TestQueuedImportsAfterTheClose: argv[1] is
+#: the data folder, argv[2] whether the shared connection is open when the
+#: imports are queued. Prints one JSON line.
+_QUEUED_IMPORTS_SCRIPT = """
+import asyncio, json, os, sqlite3, sys, threading, time
+from pathlib import Path
+
+os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
+from app import database
+
+BUSY = float(sys.argv[3])
+database.DB_DIR = Path(sys.argv[1])
+database.DB_PATH = database.DB_DIR / "cashpilot.db"
+database.CLOSE_WRITES_TIMEOUT = 0.2
+_get_db = database._get_db
+
+
+async def _scaled_get_db():
+    # The production busy timeout is 5 s; the order of events is the same.
+    db = await _get_db()
+    await db.execute(f"PRAGMA busy_timeout={int(BUSY * 1000)}")
+    return db
+
+
+database._get_db = _scaled_get_db
+out = {}
+
+
+async def main():
+    await database.init_db()
+    if sys.argv[2] == "no-shared-connection-yet":
+        await database.close_shared()
+    other = sqlite3.connect(str(database.DB_PATH), isolation_level=None, timeout=0)
+    other.execute("BEGIN IMMEDIATE")
+    out["start"] = time.time()
+    rows = [{"platform": f"p{i}", "balance": i, "date": "2026-01-01"} for i in range(50)]
+    imports = [
+        asyncio.ensure_future(database.upsert_earnings_many([{**r, "source": f"box{n}"} for r in rows]))
+        for n in range(3)
+    ]
+    try:
+        for _ in range(20):
+            await asyncio.sleep(0)
+        await asyncio.wait_for(database.close_shared(), 5)
+        out["writing_after_close"] = not imports[0].done()
+        # The lock goes only once the import that was writing gave up.
+        await asyncio.wait([imports[0]], timeout=10)
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+    results = await asyncio.wait_for(asyncio.gather(*imports, return_exceptions=True), 10)
+    out["results"] = [repr(r) for r in results]
+    for _ in range(500):
+        if not database._late_closes:
+            break
+        await asyncio.sleep(0.01)
+
+
+asyncio.run(main())
+for t in threading.enumerate():
+    if t is not threading.main_thread():
+        t.join(BUSY)
+out["threads"] = [t.name for t in threading.enumerate() if t is not threading.main_thread()]
+check = sqlite3.connect(str(database.DB_PATH))
+out["rows"] = dict(check.execute("SELECT source, COUNT(*) FROM earnings GROUP BY source").fetchall())
+check.close()
+print(json.dumps(out), flush=True)
+"""
+
+
+class TestQueuedImportsAfterTheClose:
+    """Another connection holds the write lock past close_shared, with two
+    imports queued behind the one writing. Queued together on the
+    connection's thread, each waited out the busy timeout in turn before the
+    close. Let through after the close, they opened a new shared connection
+    that nobody closed: its thread kept the interpreter from exiting."""
+
+    @pytest.mark.parametrize("state", ["a-shared-connection-open", "no-shared-connection-yet"])
+    def test_they_write_nothing_and_the_process_exits_in_one_busy_timeout(self, tmp_path, state):
+        busy = 1.5
+        root = Path(__file__).resolve().parent.parent
+        env = {**os.environ, "PYTHONPATH": str(root)}
+        try:
+            done = subprocess.run(
+                [sys.executable, "-c", _QUEUED_IMPORTS_SCRIPT, str(tmp_path), state, str(busy)],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+        except subprocess.TimeoutExpired as exc:
+            pytest.fail(f"the process never exited; it printed {exc.stdout!r}, {exc.stderr!r}")
+        exited = time.time()
+        assert done.returncode == 0, done.stderr
+        out = json.loads(done.stdout.strip().splitlines()[-1])
+        assert out["writing_after_close"], f"close_shared waited for every import; nothing measured: {out}"
+        assert "locked" in out["results"][0], out
+        assert out["rows"] == {}, f"an import wrote after the close: {out}"
+        assert out["threads"] == [], f"a database thread outlived the loop: {out}"
+        took = exited - out["start"]
+        assert took < busy + 1.5, f"the process exited {took:.2f} s after the imports, past one busy timeout"
 
 
 class TestImportsDoNotLockOutTheSharedConnection:

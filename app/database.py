@@ -1368,6 +1368,10 @@ CLOSE_WRITES_TIMEOUT = 1.0
 #: Closes left to finish behind an import still writing (see ``close_shared``).
 _late_closes: set[asyncio.Task[None]] = set()
 
+#: How many times ``close_shared`` ran on each loop. An earnings import queued
+#: behind another one writes only if it did not run meanwhile.
+_shared_closes: dict[int, int] = {}
+
 
 def _report_late_close(closing: asyncio.Task[None]) -> None:
     if closing.cancelled():
@@ -1392,6 +1396,7 @@ async def close_shared() -> None:
     if writes:
         _done, pending = await asyncio.wait(writes, timeout=CLOSE_WRITES_TIMEOUT)
     conn = _shared_conns.pop(id(loop), None)
+    _shared_closes[id(loop)] = _shared_closes.get(id(loop), 0) + 1
     if not pending:
         if conn is not None:
             await conn.close()
@@ -1403,7 +1408,7 @@ async def close_shared() -> None:
         CLOSE_WRITES_TIMEOUT,
     )
     if conn is not None:
-        # The imports waiting for their turn now find the connection gone and
+        # The imports waiting for their turn now find the database closed and
         # give up. The one writing cannot be stopped: sqlite3's interrupt does
         # not end a busy wait. The close queues behind its statement, so it is
         # not waited for here; SQLite rolls back whatever is not committed.
@@ -1945,18 +1950,20 @@ async def upsert_earnings(
 _earnings_writes: set[asyncio.Task[None]] = set()
 
 
-async def _write_earnings(rows: list[tuple[Any, ...]], earlier: Collection[asyncio.Task[None]], conn: Any) -> None:
+async def _write_earnings(rows: list[tuple[Any, ...]], earlier: Collection[asyncio.Task[None]], closes: int) -> None:
     """The write of :func:`upsert_earnings_many`: one statement, one commit.
 
     It runs after the imports ``earlier`` on this loop. Queued together on the
     connection's thread, each import's statement could wait out the busy
     timeout in turn, and the close would wait behind all of them. One at a
     time, an import still waiting when ``close_shared`` gives up on it finds
-    ``conn``, the connection it was queued for, gone, and writes nothing.
+    that ``close_shared`` ran since ``closes`` was read, and writes nothing.
+    It must not open a new shared connection: nothing would close it, and its
+    thread would keep the process from exiting.
     """
     if earlier:
         await asyncio.wait(earlier)
-        if conn is not None and _shared_conns.get(id(asyncio.get_running_loop())) is not conn:
+        if _shared_closes.get(id(asyncio.get_running_loop()), 0) != closes:
             raise sqlite3.OperationalError("the database closed before this earnings import could write")
     db = await _get_db()
     try:
@@ -2058,7 +2065,7 @@ async def upsert_earnings_many(readings: Sequence[Mapping[str, Any]]) -> int:
     # import is idempotent, and a box that got no answer sends it again.
     loop = asyncio.get_running_loop()
     earlier = [w for w in _earnings_writes if w.get_loop() is loop]
-    write = asyncio.create_task(_write_earnings(rows, earlier, _shared_conns.get(id(loop))))
+    write = asyncio.create_task(_write_earnings(rows, earlier, _shared_closes.get(id(loop), 0)))
     _earnings_writes.add(write)
     write.add_done_callback(_earnings_writes.discard)
     try:
