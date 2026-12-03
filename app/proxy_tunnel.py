@@ -767,7 +767,7 @@ class RecoveryConflict(ProxyTunnelError):
 
 
 class _MoveCommitPending(ProxyTunnelError):
-    """Docker might have removed the original, and the move record could not be finalized."""
+    """The worker could not persist the decision to retire the original."""
 
 
 class CopyNotRunning(ProxyTunnelError):
@@ -1977,8 +1977,7 @@ def _clone_into(
             clear_hold=(clear_hold or partial(_clear_held_for_start, name, strict_trip=True)) if holding else None,
         )
     except _MoveCommitPending:
-        # An unanswered DELETE may already have removed the original. Keep
-        # both IDs recoverable and stop a clone whose Start could not commit.
+        # Keep both IDs recoverable and stop a clone whose Start could not commit.
         if holding:
             _restore_start_hold(name, watchdog)
             with contextlib.suppress(Exception):
@@ -3018,6 +3017,14 @@ def _remove_original(
             # need the stop written back, and a disk that refuses that write
             # would leave a failed Start's copy unheld.
             clear_hold()
+        if not committed:
+            # A DELETE whose reply is lost can complete after an inspect still
+            # sees the original. Persist the decision before sending it so
+            # recovery can never roll the clone back after that point.
+            try:
+                _record_pair(MOVE_MARKER, *move, phase="committed")
+            except ProxyTunnelError as exc:
+                raise _MoveCommitPending(str(exc), exc.status_code) from exc
         # The clone inherits the original's volumes, including its secrets.
         try:
             original.remove(force=True, v=False)
@@ -3029,21 +3036,17 @@ def _remove_original(
             except (DockerException, requests.exceptions.RequestException):
                 original_left = True
             if original_left:
-                if not committed:
-                    # A source can trip while the engine answers the DELETE.
-                    # Recovery still owes its copies a hold before commit.
-                    _check_move_source(client, recovery_source_id, move[0])
+                if recovery_source_id:
                     try:
-                        _record_pair(MOVE_MARKER, *move, phase="committed")
-                    except ProxyTunnelError as exc:
-                        logger.warning("Could not remove %s after it moved: %s", original.name, redact(str(deletion)))
-                        raise _MoveCommitPending(str(exc), exc.status_code) from exc
+                        _check_move_source(client, recovery_source_id, move[0])
+                    except TunnelTripped:
+                        _hold_move_for_trip(move[0], original, replacement)
                 raise
             logger.warning("Docker removed %s without a successful reply: %s", original.name, redact(str(deletion)))
         try:
             _record_pair(MOVE_MARKER, *move, phase="original-removed")
         except ProxyTunnelError as exc:
-            # The original is gone and the clone runs: the started-and-ready
+            # The original is gone and the clone runs: the committed
             # record left lets recover_moves finish the record.
             logger.warning("Could not record the removal of %s: %s", original.name, redact(str(exc)))
     return True
@@ -4676,8 +4679,8 @@ def _remove(slug: str, proxy_id: int, *, drop_shared: bool = True) -> list[str]:
             _remove_quietly(container, orchestrator._get_stop_timeout(slug))
             removed.append(container.name)
     _set_held(name, False)
-    _forget_removed_moves({name})
     _forget_container(name)
+    _forget_removed_moves({name})
     # A legacy tunnel of this copy, even when the earner was already moved out.
     legacy = _get(client, tunnel_name(slug, proxy_id))
     for candidate in {
@@ -4902,8 +4905,14 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         and _get(client, old_id) is None
         and _get(client, clone_id) is None
     ):
-        _set_held(name, False)
-        if name not in _watchdog_clears() and _set_id(MOVE_MARKER, marker, False):
+        # An explicit removal clears the saved ID and hold first. Missing
+        # Docker containers alone are insufficient evidence to clear either.
+        if (
+            name not in held()
+            and name not in tripped_copies()
+            and not any(key.startswith(f"{name}@") for key in _read_names(CONTAINER_MARKER))
+            and _set_id(MOVE_MARKER, marker, False)
+        ):
             return f"cleared removed move {name}"
         return None
     if name in _watchdog_clears():
