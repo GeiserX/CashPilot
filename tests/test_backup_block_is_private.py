@@ -480,8 +480,9 @@ def test_a_restore_whose_compose_step_fails_releases_its_lock(tmp_path, step):
 def _outer_comment_lines(block: str) -> list[int]:
     """The lines where the pasting shell reads a comment: a ``#`` outside every quote.
 
-    A whole ``#`` line counts, and so does a ``#`` after a space at the end of
-    a command. A ``#`` line inside a quoted ``sh -c`` script belongs to that
+    A whole ``#`` line counts, and so does a ``#`` that starts a word after a
+    command: after a space, or right after an operator such as ``;`` or
+    ``&&``. A ``#`` line inside a quoted ``sh -c`` script belongs to that
     script, which runs in the container, and is not one of them.
     """
     found = []
@@ -495,7 +496,7 @@ def _outer_comment_lines(block: str) -> list[int]:
                     i += 1
                 elif c in "'\"":
                     quote = c
-                elif c == "#" and (i == 0 or line[i - 1] in " \t"):
+                elif c == "#" and (i == 0 or line[i - 1] in " \t;&|()<>"):
                     found.append(number)
                     break
             elif quote == "'":
@@ -517,8 +518,10 @@ def test_the_comment_finder_finds_comments():
     """A finder that finds nothing would pass the test below on any page."""
     block = (
         "# a whole line\necho a  # after a command\nsh -c '\n  # inside the container script\n  true'\necho '#' \"#\"\n"
+        "docker compose create;# first install only\ntrue && # after an and\ntrue&&# no space\n"
+        "echo a#b ${#x} $#\n"
     )
-    assert _outer_comment_lines(block) == [0, 1]
+    assert _outer_comment_lines(block) == [0, 1, 6, 7, 8]
 
 
 def test_no_block_holds_a_comment_for_the_pasting_shell():
@@ -552,6 +555,25 @@ def _zsh_interactive(script: str, cwd: Path, env: dict[str, str]) -> subprocess.
     )
 
 
+#: What zsh prints when a pasted line is not a command it can run. An
+#: interactive zsh goes on after the error, so the block's own result can
+#: still look right.
+_ZSH_ERRORS = re.compile(r"command not found|parse error|unmatched|bad (?:pattern|substitution)")
+
+
+def _zsh_errors(result: subprocess.CompletedProcess) -> list[str]:
+    return [line for line in result.stderr.splitlines() if _ZSH_ERRORS.search(line)]
+
+
+@pytest.mark.skipif(shutil.which("zsh") is None, reason="needs zsh")
+def test_the_zsh_error_check_finds_errors(tmp_path):
+    """A check that finds nothing would pass the two tests below on any block."""
+    for script in ("# a comment\necho after\n", "echo )\necho after\n"):
+        result = _zsh_interactive(script, tmp_path, dict(os.environ))
+        assert "after" in result.stdout, result.stderr
+        assert _zsh_errors(result), f"no error found in {result.stderr!r}"
+
+
 @pytest.mark.skipif(shutil.which("zsh") is None, reason="needs zsh")
 def test_the_restore_block_works_pasted_into_zsh(tmp_path):
     backup = _backup_without_fleet_key(tmp_path)
@@ -559,6 +581,7 @@ def test_the_restore_block_works_pasted_into_zsh(tmp_path):
     data.mkdir()
     (data / "cashpilot.db").write_text("old db")
     result = _zsh_interactive(_restore_block(), tmp_path, _restore_env(tmp_path, backup, data))
+    assert not _zsh_errors(result), result.stderr
     assert "compose up ran" in result.stdout, result.stderr
     assert (data / "cashpilot.db").read_text() == "restored db"
     assert (data / ".fernet_key").read_text() == "restored fernet"
@@ -568,6 +591,7 @@ def test_the_restore_block_works_pasted_into_zsh(tmp_path):
 @pytest.mark.skipif(shutil.which("zsh") is None, reason="needs zsh")
 def test_the_backup_block_works_pasted_into_zsh(tmp_path):
     result = _zsh_interactive(FAKE_DOCKER + _backup_block(), tmp_path, dict(os.environ))
+    assert not _zsh_errors(result), result.stderr
     made = [p for p in tmp_path.iterdir() if p.name.startswith("cashpilot-backup-")]
     assert len(made) == 1, result.stderr
     (out,) = made
