@@ -3053,6 +3053,7 @@ def test_a_cut_is_reported_only_once_the_guest_is_proven_gone(mainpid, rc):
     # taken for down. The guest is stopped, and cut only once it is gone.
     out = _run(
         """
+is_unraid() { return 1; }  # a systemd host, even on an Unraid test runner
 MAINPID=$1; CALLS=$(mktemp); RUN_DIR=$(mktemp -d); log() { :; }
 nsx() { return 1; }; pgrep() { return 1; }
 systemctl() { echo "systemctl $*" >>"$CALLS"; [ "$1" = show ] && echo "$MAINPID"; return 0; }
@@ -3140,6 +3141,7 @@ def test_a_guest_process_list_that_cannot_be_read_is_no_proof_of_anything(case):
     # and the guest does not count as gone. The control: pgrep finds nothing.
     out = _run(
         """
+is_unraid() { return 1; }  # a systemd host, even on an Unraid test runner
 CASE=$1; T=$(mktemp -d); RUN_DIR=$T; log() { :; }; echo 4026532111 >"$RUN_DIR/ns.inode"
 ns_inode() { echo 4026532111; }
 nsx() { [ "$*" = "ip -o link show cpvm-tap" ] && echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500 state DOWN"; return 0; }
@@ -3166,6 +3168,7 @@ def test_a_guest_in_another_namespace_is_not_cut_by_its_tap(qemu_ns, stopped):
     # namespace: the new tap reads down, but the guest is still connected.
     out = _run(
         """
+is_unraid() { return 1; }  # a systemd host, even on an Unraid test runner
 QEMU_NS=$1; T=$(mktemp -d); RUN_DIR=$T; log() { :; }; echo 4026532111 >"$RUN_DIR/ns.inode"
 ns_inode() { echo 4026532111; }
 nsx() { [ "$*" = "ip -o link show cpvm-tap" ] && echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500 state DOWN"; return 0; }
@@ -3187,6 +3190,7 @@ def test_a_tap_read_in_a_namespace_net_up_did_not_record_is_no_cut(handle):
     # nothing about the guest, so it is stopped.
     out = _run(
         """
+is_unraid() { return 1; }  # a systemd host, even on an Unraid test runner
 HANDLE=$1; T=$(mktemp -d); RUN_DIR=$T; log() { :; }; echo 4026532111 >"$RUN_DIR/ns.inode"
 ns_inode() { [ -n "$HANDLE" ] && echo "$HANDLE"; }
 nsx() { [ "$*" = "ip -o link show cpvm-tap" ] && echo "5: cpvm-tap: <BROADCAST,MULTICAST> mtu 1500 state DOWN"; return 0; }
@@ -3575,6 +3579,7 @@ proof_due && echo due || echo wait
 )
 def test_the_guard_starts_a_proof_only_when_the_guest_is_up_and_docker_is_ready(tap, body, starts):
     script = r"""
+is_unraid() { return 1; }  # a systemd host, even on an Unraid test runner
 TAPS=$1; BODY=$2; echo yes >"$STATE/provisioned"
 tap_up() { [ "$TAPS" = up ]; }; worker_status_body() { printf '%s' "$BODY"; }; proof_due() { :; }
 systemctl() { echo "systemctl $*" >>"$T/calls"; }
@@ -4168,6 +4173,7 @@ def test_a_host_without_pgrep_gets_it_with_the_packages():
     # The guard lists the guest's QEMU with pgrep, and a list it cannot read
     # proves no cut, so install puts pgrep in when it is missing.
     body = r"""
+is_unraid() { return 1; }  # a systemd host, even on an Unraid test runner
 has() { [ "$1" != pgrep ] && [ "$1" != dnf ] && [ "$1" != pacman ]; }; qemu_bin() { echo q; }
 pkg_plan; echo "${PKGS[*]}"
 """
