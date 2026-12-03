@@ -1,5 +1,5 @@
 ---
-source_hash: 47c31afd6ef6
+source_hash: 41541ead8b16
 ---
 # On-chain saldi van uitbetalingen { #on-chain-payout-balances }
 
@@ -31,7 +31,8 @@ je pool kwamen.
 Onder het saldo staat bij elke rij ook of er ooit iets op het adres is
 binnengekomen. Een laag saldo bewijst niets: zo ziet het eruit als je je geld verplaatst.
 Daarom leest CashPilot in plaats daarvan de inkomende overboekingen. Dit beschrijft het adres.
-Het oordeelt niet of een dienst je een uitbetaling verschuldigd is.
+Alleen in één geval gaat de pagina verder en zegt ze dat een uitbetaling achterstallig lijkt (zie
+hieronder).
 
 | Wat je ziet | Wat het betekent |
 |---|---|
@@ -58,6 +59,44 @@ niet in de eigen geschiedenis van het adres staat.
 
 Een lege `CASHPILOT_ONCHAIN_URL_<CHAIN>` zet deze controle voor die chain
 ook uit.
+
+### Wanneer een uitbetaling achterstallig lijkt { #when-a-payout-looks-overdue }
+
+Een rij kan ook **payout looks overdue** (uitbetaling lijkt achterstallig) melden. CashPilot toont dit alleen als
+aan alle vier deze voorwaarden is voldaan:
+
+- De dienst betaalt vanzelf uit zodra je saldo een minimum overschrijdt, en je kunt dat minimum
+  niet wijzigen. Op dit moment is alleen OCEAN zo'n dienst. Een pool waar je je
+  eigen drempel kiest, toont deze waarschuwing nooit: het saldo daarvan kan boven het
+  minimum van de catalogus blijven terwijl er niets verschuldigd is.
+- Er is nooit iets op het uitbetalingsadres binnengekomen, en de explorer gaf de hele
+  geschiedenis ervan weer.
+- Gedurende minstens 7 volle dagen, tot en met de nieuwste meting, lag het laagste saldo
+  dat CashPilot elke dag las boven dat minimum. Dat zijn 8 dagelijkse metingen op
+  rij: de eerste start de telling. Een dag precies op het minimum telt
+  niet mee. De nieuwste meting moet van vandaag of gisteren zijn.
+- Het saldo groeide in die dagen. Een saldo dat alleen gelijk blijft, toont
+  geen nieuwe inkomsten, dus CashPilot kan niet zeggen of een uitbetaling verschuldigd is.
+
+CashPilot telt terug vanaf de nieuwste meting. Een dag zonder meting, een meting
+voor een ander adres, een meting in een andere valuta of een daling van het saldo
+beëindigt de telling, en niets vóór dat punt telt mee. Het saldo groeit alleen
+tot er geld vertrekt, dus na een daling begint de week opnieuw. Alleen de eigen metingen van deze server tellen:
+saldi die van workers zijn geïmporteerd niet. Metingen van voordat CashPilot het adres
+en het laagste saldo van de dag vastlegde, tellen ook niet, dus de waarschuwing
+kan pas verschijnen na een week nieuwe metingen. Hetzelfde geldt als je een
+oudere CashPilot op dezelfde gegevens draait en daarna weer upgradet: de oudere versie
+bewaart deze records niet, dus CashPilot vergeet ze en begint de week opnieuw.
+
+Vlak voordat CashPilot de waarschuwing toont, vraagt het de explorer opnieuw en slaat het
+zijn cache over. Een uitbetaling die een paar minuten geleden binnenkwam, haalt de waarschuwing meteen weg,
+en de rij toont dat nieuwere antwoord. Als er een nieuwe meting binnenkomt terwijl de explorer
+antwoordt, laat CashPilot de waarschuwing vallen tot de volgende controle. Als de pagina de
+ontvangsten niet kan vernieuwen, haalt ze elke waarschuwing weg tot een controle slaagt.
+
+De waarschuwing geldt niet als je een aangepaste uitbetalingsafspraak met de
+dienst hebt, of als die je via Lightning uitbetaalt: de explorer ziet geen van beide. Anders
+betekent ze dat een uitbetaling verschuldigd lijkt en niet is binnengekomen. Controleer het dashboard van de dienst.
 
 ## Kies waar het opzoeken heen gaat { #choose-where-the-lookup-goes }
 

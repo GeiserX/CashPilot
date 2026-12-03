@@ -1,5 +1,5 @@
 ---
-source_hash: 47c31afd6ef6
+source_hash: 41541ead8b16
 ---
 # Saldi di pagamento on-chain { #on-chain-payout-balances }
 
@@ -31,7 +31,8 @@ tuo pool.
 Sotto il saldo, ogni riga indica anche se all'indirizzo è mai arrivato qualcosa.
 Un saldo basso non prova nulla: è proprio l'aspetto che ha un indirizzo da cui sposti il tuo denaro.
 Per questo CashPilot legge invece i trasferimenti in entrata. Questo descrive l'indirizzo.
-Non giudica se un servizio ti deve un pagamento.
+Solo in un caso la pagina va oltre e dice che un pagamento sembra in ritardo (vedi
+sotto).
 
 | Cosa vedi | Cosa significa |
 |---|---|
@@ -58,6 +59,44 @@ la cronologia dell'indirizzo stesso non elenca.
 
 Un `CASHPILOT_ONCHAIN_URL_<CHAIN>` vuoto disattiva anche questa verifica per quella
 catena.
+
+### Quando un pagamento sembra in ritardo { #when-a-payout-looks-overdue }
+
+Una riga può anche indicare **il pagamento sembra in ritardo**. CashPilot lo mostra solo quando
+sono vere tutte e quattro queste condizioni:
+
+- Il servizio paga da solo quando il tuo saldo supera un minimo, e non puoi
+  modificare quel minimo. Oggi solo OCEAN è un servizio di questo tipo. Un pool in cui scegli
+  tu la soglia non mostra mai questo avviso: il suo saldo può restare sopra il
+  minimo del catalogo mentre non è dovuto nulla.
+- All'indirizzo di pagamento non è mai arrivato nulla, e l'explorer ne ha elencato
+  l'intera cronologia.
+- Per almeno 7 giorni interi, fino alla lettura più recente, il saldo più basso
+  che CashPilot ha letto ogni giorno era sopra quel minimo. Sono 8 letture giornaliere
+  di fila: la prima avvia il conteggio. Un giorno esattamente sul minimo non
+  conta. La lettura più recente deve essere di oggi o di ieri.
+- Il saldo è cresciuto in quei giorni. Un saldo che resta soltanto fermo
+  non mostra nuovi guadagni, quindi CashPilot non può dire se un pagamento è dovuto.
+
+CashPilot conta a ritroso dalla lettura più recente. Un giorno senza lettura, una lettura
+per un altro indirizzo, una lettura in un'altra valuta o un calo del saldo
+interrompono il conteggio, e nulla prima di quel punto conta. Il saldo cresce soltanto
+finché il denaro non esce, quindi dopo un calo la settimana ricomincia. Contano solo le letture di questo server:
+i saldi importati dai worker no. Non contano nemmeno le letture precedenti al momento in cui CashPilot ha iniziato a registrare
+l'indirizzo e il saldo più basso del giorno, quindi l'avviso
+può comparire solo dopo una settimana di nuove letture. Lo stesso vale se esegui una
+versione precedente di CashPilot sugli stessi dati e poi aggiorni di nuovo: la versione precedente
+non conserva questi record, quindi CashPilot li dimentica e ricomincia la settimana.
+
+Subito prima di mostrare l'avviso, CashPilot interroga di nuovo l'explorer e salta
+la sua cache. Un pagamento arrivato pochi minuti fa rimuove subito l'avviso,
+e la riga mostra quella risposta più recente. Se arriva una nuova lettura mentre l'explorer
+risponde, CashPilot ritira l'avviso fino alla verifica successiva. Se la pagina non riesce ad
+aggiornare le entrate, toglie qualsiasi avviso finché una verifica non riesce.
+
+L'avviso non vale se hai un accordo di pagamento personalizzato con il
+servizio, o se ti paga tramite Lightning: l'explorer non vede né l'uno né l'altro. Altrimenti
+significa che un pagamento sembra dovuto e non è arrivato. Controlla la dashboard del servizio.
 
 ## Scegli dove va la ricerca { #choose-where-the-lookup-goes }
 

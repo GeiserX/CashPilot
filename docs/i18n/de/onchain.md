@@ -1,5 +1,5 @@
 ---
-source_hash: 47c31afd6ef6
+source_hash: 41541ead8b16
 ---
 # On-Chain-Guthaben von Auszahlungsadressen { #on-chain-payout-balances }
 
@@ -30,8 +30,9 @@ deinem Pool kamen.
 
 Unter dem Guthaben zeigt jede Zeile außerdem, ob jemals etwas an der
 Adresse eingegangen ist. Ein niedriges Guthaben beweist nichts: Genau so sieht es aus, wenn du dein Geld weiterbewegst.
-Deshalb liest CashPilot stattdessen die eingehenden Überweisungen. Das beschreibt die Adresse. Es
-beurteilt nicht, ob ein Dienst dir eine Auszahlung schuldet.
+Deshalb liest CashPilot stattdessen die eingehenden Überweisungen. Das beschreibt die Adresse.
+Nur in einem Fall geht die Seite weiter und sagt, dass eine Auszahlung überfällig scheint (siehe
+unten).
 
 | Was du siehst | Was es bedeutet |
 |---|---|
@@ -58,6 +59,44 @@ die eigene Historie der Adresse nicht auflistet.
 
 Ein leeres `CASHPILOT_ONCHAIN_URL_<CHAIN>` schaltet auch diese Prüfung für diese Chain
 aus.
+
+### Wenn eine Auszahlung überfällig scheint { #when-a-payout-looks-overdue }
+
+Eine Zeile kann auch **payout looks overdue** (Auszahlung scheint überfällig) anzeigen. CashPilot zeigt das nur, wenn alle
+vier dieser Bedingungen zutreffen:
+
+- Der Dienst zahlt von selbst aus, sobald dein Guthaben ein Minimum überschreitet, und du kannst
+  dieses Minimum nicht ändern. Derzeit ist nur OCEAN ein solcher Dienst. Ein Pool, bei dem du
+  deine eigene Schwelle wählst, zeigt diese Warnung nie: Sein Guthaben kann über dem
+  Minimum des Katalogs bleiben, während nichts fällig ist.
+- An der Auszahlungsadresse ist nie etwas eingegangen, und der Explorer hat ihre
+  gesamte Historie aufgelistet.
+- An mindestens 7 vollen Tagen, bis zur neuesten Messung, lag das niedrigste Guthaben,
+  das CashPilot an jedem Tag gelesen hat, über diesem Minimum. Das sind 8 tägliche Messungen
+  in Folge: Die erste startet die Zählung. Ein Tag genau auf dem Minimum zählt
+  nicht. Die neueste Messung muss von heute oder gestern sein.
+- Das Guthaben ist in diesen Tagen gewachsen. Ein Guthaben, das nur gleich bleibt,
+  zeigt keine neuen Einnahmen, daher kann CashPilot nicht erkennen, ob eine Auszahlung fällig ist.
+
+CashPilot zählt von der neuesten Messung rückwärts. Ein Tag ohne Messung, eine Messung
+für eine andere Adresse, eine Messung in einer anderen Währung oder ein Rückgang des Guthabens
+beendet die Zählung, und nichts vor diesem Punkt spielt eine Rolle. Das Guthaben wächst nur,
+bis Geld abfließt, daher beginnt die Woche nach einem Rückgang von vorn. Nur die eigenen Messungen dieses Servers zählen:
+Von Workern importierte Guthaben nicht. Messungen aus der Zeit, bevor CashPilot die Adresse
+und das niedrigste Guthaben des Tages erfasst hat, zählen ebenfalls nicht, daher kann die Warnung
+erst nach einer Woche neuer Messungen erscheinen. Dasselbe gilt, nachdem du eine
+ältere Version von CashPilot auf denselben Daten ausgeführt und dann wieder aktualisiert hast: Die ältere Version
+behält diese Aufzeichnungen nicht, daher vergisst CashPilot sie und beginnt die Woche von vorn.
+
+Kurz bevor CashPilot die Warnung anzeigt, fragt es den Explorer erneut und umgeht dabei
+seinen Cache. Eine Auszahlung, die vor wenigen Minuten eingegangen ist, entfernt die Warnung sofort,
+und die Zeile zeigt diese neuere Antwort. Trifft eine neue Messung ein, während der Explorer
+antwortet, nimmt CashPilot die Warnung bis zur nächsten Prüfung zurück. Kann die Seite
+die Eingänge nicht aktualisieren, nimmt sie jede Warnung herunter, bis eine Prüfung gelingt.
+
+Die Warnung gilt nicht, wenn du eine individuelle Auszahlungsvereinbarung mit dem
+Dienst hast oder wenn er dich über Lightning auszahlt: Der Explorer sieht beides nicht. Andernfalls
+bedeutet sie, dass eine Auszahlung fällig scheint und nicht eingegangen ist. Prüfe das Dashboard des Dienstes.
 
 ## Wähle, wohin die Abfrage geht { #choose-where-the-lookup-goes }
 

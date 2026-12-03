@@ -1,5 +1,5 @@
 ---
-source_hash: 47c31afd6ef6
+source_hash: 41541ead8b16
 ---
 # Saldo pembayaran on-chain { #on-chain-payout-balances }
 
@@ -30,8 +30,9 @@ pool Anda.
 
 Di bawah saldo, setiap baris juga menyatakan apakah pernah ada sesuatu yang masuk ke
 alamat itu. Saldo yang rendah tidak membuktikan apa pun: begitulah tampilannya saat Anda memindahkan uang Anda.
-Karena itu CashPilot membaca transfer masuk sebagai gantinya. Ini menggambarkan alamatnya. Ini
-tidak menilai apakah sebuah layanan berutang pembayaran kepada Anda.
+Karena itu CashPilot membaca transfer masuk sebagai gantinya. Ini menggambarkan alamatnya.
+Hanya dalam satu kasus halaman ini melangkah lebih jauh dan menyatakan bahwa sebuah pembayaran tampaknya terlambat (lihat
+di bawah).
 
 | Yang Anda lihat | Artinya |
 |---|---|
@@ -58,6 +59,44 @@ tidak tercantum dalam riwayat alamat itu sendiri.
 
 `CASHPILOT_ONCHAIN_URL_<CHAIN>` yang kosong juga mematikan pemeriksaan ini untuk chain
 tersebut.
+
+### Saat pembayaran tampaknya terlambat { #when-a-payout-looks-overdue }
+
+Sebuah baris juga dapat menyatakan **payout looks overdue** (pembayaran tampaknya terlambat). CashPilot hanya menampilkan ini jika
+keempat hal berikut benar:
+
+- Layanan membayar dengan sendirinya begitu saldo Anda melewati suatu minimum, dan Anda tidak dapat
+  mengubah minimum itu. Saat ini hanya OCEAN yang merupakan layanan seperti itu. Pool tempat Anda memilih
+  ambang Anda sendiri tidak pernah menampilkan peringatan ini: saldonya bisa tetap di atas
+  minimum katalog sementara tidak ada yang jatuh tempo.
+- Belum pernah ada yang masuk ke alamat pembayaran, dan explorer mencantumkan
+  seluruh riwayatnya.
+- Selama setidaknya 7 hari penuh, hingga pembacaan terbaru, saldo terendah yang
+  dibaca CashPilot setiap hari berada di atas minimum itu. Itu berarti 8 pembacaan harian
+  berturut-turut: pembacaan pertama memulai hitungan. Hari yang tepat berada di minimum tidak
+  dihitung. Pembacaan terbaru harus berasal dari hari ini atau kemarin.
+- Saldo bertambah selama hari-hari itu. Saldo yang hanya tetap di tempatnya
+  tidak menunjukkan penghasilan baru, sehingga CashPilot tidak dapat mengetahui apakah sebuah pembayaran sudah jatuh tempo.
+
+CashPilot menghitung mundur dari pembacaan terbaru. Hari tanpa pembacaan, pembacaan
+untuk alamat lain, pembacaan dalam mata uang lain, atau penurunan saldo
+mengakhiri hitungan, dan apa pun sebelum titik itu tidak berpengaruh. Saldo hanya bertambah
+sampai uang keluar, jadi setelah penurunan, minggu itu dimulai lagi. Hanya pembacaan milik server ini sendiri yang dihitung:
+saldo yang diimpor dari worker tidak. Pembacaan dari sebelum CashPilot mencatat
+alamat dan saldo terendah hari itu juga tidak dihitung, sehingga peringatan
+baru dapat muncul setelah seminggu pembacaan baru. Hal yang sama berlaku setelah Anda menjalankan
+CashPilot versi lama pada data yang sama lalu memperbarui lagi: versi lama itu
+tidak menyimpan catatan ini, sehingga CashPilot melupakannya dan memulai minggu itu lagi.
+
+Tepat sebelum menampilkan peringatan, CashPilot bertanya lagi ke explorer dan melewati
+cache-nya. Pembayaran yang masuk beberapa menit lalu langsung menghapus peringatan,
+dan baris itu menampilkan jawaban yang lebih baru tersebut. Jika pembacaan baru masuk saat explorer
+sedang menjawab, CashPilot membatalkan peringatan sampai pemeriksaan berikutnya. Jika halaman tidak dapat
+memperbarui penerimaan, halaman itu menurunkan peringatan apa pun sampai sebuah pemeriksaan berhasil.
+
+Peringatan ini tidak berlaku jika Anda memiliki perjanjian pembayaran khusus dengan
+layanan tersebut, atau jika layanan itu membayar Anda melalui Lightning: explorer tidak melihat keduanya. Selain itu,
+peringatan ini berarti sebuah pembayaran tampaknya sudah jatuh tempo dan belum masuk. Periksa dasbor layanan tersebut.
 
 ## Pilih ke mana pencarian dikirim { #choose-where-the-lookup-goes }
 

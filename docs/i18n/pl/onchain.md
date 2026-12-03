@@ -1,5 +1,5 @@
 ---
-source_hash: 47c31afd6ef6
+source_hash: 41541ead8b16
 ---
 # Salda wypłat on-chain { #on-chain-payout-balances }
 
@@ -31,7 +31,8 @@ twojej puli.
 Pod saldem każdy wiersz mówi też, czy na adres kiedykolwiek cokolwiek dotarło.
 Niskie saldo niczego nie dowodzi: tak właśnie wygląda przenoszenie twoich pieniędzy.
 Dlatego CashPilot zamiast tego odczytuje przychodzące przelewy. To opisuje adres.
-Nie rozstrzyga, czy usługa jest ci winna wypłatę.
+Tylko w jednym przypadku strona idzie dalej i mówi, że wypłata wygląda na zaległą
+(zobacz niżej).
 
 | Co widzisz | Co to oznacza |
 |---|---|
@@ -58,6 +59,44 @@ którego własna historia adresu nie wylistowuje.
 
 Pusta zmienna `CASHPILOT_ONCHAIN_URL_<CHAIN>` wyłącza też to sprawdzanie dla tego
 łańcucha.
+
+### Gdy wypłata wygląda na zaległą { #when-a-payout-looks-overdue }
+
+Wiersz może też pokazać **payout looks overdue** (wypłata wygląda na zaległą). CashPilot pokazuje to tylko wtedy,
+gdy spełnione są wszystkie cztery poniższe warunki:
+
+- Usługa płaci sama, gdy twoje saldo przekroczy minimum, i nie możesz
+  zmienić tego minimum. Obecnie jedyną taką usługą jest OCEAN. Pula, w której sam wybierasz
+  próg, nigdy nie pokazuje tego ostrzeżenia: jej saldo może pozostawać powyżej
+  minimum z katalogu, choć nic nie jest należne.
+- Na adres wypłat nigdy nic nie dotarło, a eksplorator wylistował całą
+  jego historię.
+- Przez co najmniej 7 pełnych dni, aż do najnowszego odczytu, najniższe saldo,
+  jakie CashPilot odczytał każdego dnia, było powyżej tego minimum. To 8 dziennych odczytów
+  z rzędu: pierwszy rozpoczyna liczenie. Dzień dokładnie na poziomie minimum się nie
+  liczy. Najnowszy odczyt musi pochodzić z dzisiaj lub z wczoraj.
+- Saldo rosło w tych dniach. Saldo, które tylko stoi w miejscu,
+  nie pokazuje nowych zarobków, więc CashPilot nie może ocenić, czy wypłata jest należna.
+
+CashPilot liczy wstecz od najnowszego odczytu. Dzień bez odczytu, odczyt
+dla innego adresu, odczyt w innej walucie albo spadek salda
+kończy liczenie i nic sprzed tego momentu nie ma znaczenia. Saldo tylko rośnie,
+dopóki pieniądze nie odpłyną, więc po spadku tydzień zaczyna się od nowa. Liczą się tylko własne odczyty tego serwera:
+salda zaimportowane z workerów się nie liczą. Odczyty sprzed chwili, gdy CashPilot zaczął zapisywać
+adres i najniższe saldo dnia, też się nie liczą, więc ostrzeżenie
+może się pojawić dopiero po tygodniu nowych odczytów. To samo dotyczy sytuacji, gdy uruchomisz
+starszy CashPilot na tych samych danych, a potem znów zaktualizujesz: starsza wersja
+nie przechowuje tych zapisów, więc CashPilot o nich zapomina i zaczyna tydzień od nowa.
+
+Tuż przed pokazaniem ostrzeżenia CashPilot ponownie pyta eksplorator i pomija
+swoją pamięć podręczną. Wypłata, która dotarła kilka minut temu, od razu usuwa ostrzeżenie,
+a wiersz pokazuje tę nowszą odpowiedź. Jeśli nowy odczyt pojawi się, gdy eksplorator
+odpowiada, CashPilot wycofuje ostrzeżenie do następnego sprawdzenia. Jeśli strona nie może
+odświeżyć wpływów, zdejmuje każde ostrzeżenie, dopóki sprawdzenie się nie powiedzie.
+
+Ostrzeżenie nie ma zastosowania, jeśli masz z usługą indywidualną umowę o wypłatach
+albo jeśli płaci ci przez Lightning: eksplorator nie widzi ani jednego, ani drugiego. W przeciwnym razie
+oznacza, że wypłata wygląda na należną i nie dotarła. Sprawdź panel usługi.
 
 ## Wybierz, dokąd trafia zapytanie { #choose-where-the-lookup-goes }
 
