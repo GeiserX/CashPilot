@@ -33,7 +33,11 @@ _USER_DATA = re.compile(
 
 
 def _legacy_balance(html: str) -> float | None:
-    scripts = re.findall(r"<script\b[^>]*>(.*?)</script\s*>", html, re.DOTALL | re.IGNORECASE)
+    scripts = re.findall(
+        r"<script(?=[\t\n\f\r />])[^>]*>(.*?)</script(?=[\t\n\f\r />])[^>]*>",
+        html,
+        re.DOTALL | re.IGNORECASE,
+    )
     if not scripts and html.lstrip().startswith("window.userData"):
         scripts = [html]
     for script in scripts:
