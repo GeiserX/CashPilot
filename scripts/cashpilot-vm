@@ -2711,6 +2711,14 @@ Use gVisor and the LAN fence instead; they need no VM: $DOCS_URL"
   if ! is_unraid && ! has systemctl; then
     die "this computer has no systemd, which the Secure VM uses to start at boot"
   fi
+  install_absent
+  [ -n "$STATE" ] || die "no disk for the guest: set CPVM_HOME to a folder on a pool"
+}
+
+# No install and no unfinished remove here. Preflight checks it, and a
+# Desktop install checks it again under the install lock: another install
+# may have finished between the two.
+install_absent() {
   if load_conf 2>/dev/null; then
     die "a Secure VM is already installed here (one per computer). Remove it first: cashpilot-vm remove"
   fi
@@ -2723,7 +2731,6 @@ Use gVisor and the LAN fence instead; they need no VM: $DOCS_URL"
   if [ -e "$DESKTOP_DIR" ]; then
     die "a Secure VM set up by CashPilot Desktop is here, or its removal did not finish. Undo it in Desktop first, or run: sudo $WRAPPER remove"
   fi
-  [ -n "$STATE" ] || die "no disk for the guest: set CPVM_HOME to a folder on a pool"
 }
 
 check_resources() {
@@ -3164,6 +3171,7 @@ EOF
   if is_desktop; then
     # From here on Undo works. Root makes the worker's key, so none is asked for.
     install_lock || die "another install or a remove is still running; nothing was changed"
+    install_absent
     desktop_persist_first
     api_key=$(desktop_make_key)
     install_step key
