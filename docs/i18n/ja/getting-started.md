@@ -1,5 +1,5 @@
 ---
-source_hash: 1c2fe4bff8cc
+source_hash: c41fd5b98ccd
 ---
 # はじめに { #getting-started }
 
@@ -194,6 +194,8 @@ compose ファイルとその隣の `.env`(または `--env-file` で渡した�
 CashPilot を起動したシェルは読みません。たとえば `CASHPILOT_UI_PORT=8088 docker compose up -d` で起動したとします。
 更新するとダッシュボードが 8080 に戻ってしまうので、更新は止まり、その理由を表示します。
 その値を `.env` に書けば、ボタンは動きます。
+
+どのサーバーも **Announce only** (通知のみ) で始まります。CashPilot は新しいリリースを表示しますが、更新はしません。ボタンを出すには、同じカードでそのサーバーの **Updates from CashPilot** (CashPilot からの更新) を **Allowed** (許可) にします。
 
 !!! note "再ビルドは**必要ありません**"
     CashPilot はビルド済みのマルチアーキテクチャのイメージを Docker Hub で配布しています

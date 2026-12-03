@@ -1,5 +1,5 @@
 ---
-source_hash: 1c2fe4bff8cc
+source_hash: c41fd5b98ccd
 ---
 # Primi passi { #getting-started }
 
@@ -195,6 +195,8 @@ file compose e il `.env` accanto a loro (o i file che hai passato con
 `--env-file`), mai la shell da cui hai avviato CashPilot. Supponi di averlo avviato con `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 L'aggiornamento riporterebbe la dashboard sulla 8080, quindi si ferma e ti spiega il motivo.
 Metti quel valore in `.env` e il pulsante funziona.
+
+Ogni server parte in **Announce only** (Solo annuncio): CashPilot mostra le sue nuove versioni e non lo aggiorna mai. Imposta **Updates from CashPilot** (Aggiornamenti da CashPilot) su **Allowed** (Consentiti) per quel server nella stessa scheda per avere il pulsante.
 
 !!! note "**Non** devi ricompilare"
     CashPilot distribuisce immagini multi-arch precompilate su Docker Hub

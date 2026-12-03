@@ -1,5 +1,5 @@
 ---
-source_hash: 1c2fe4bff8cc
+source_hash: c41fd5b98ccd
 ---
 # 快速入门 { #getting-started }
 
@@ -193,6 +193,8 @@ compose 文件以及它们旁边的 `.env`（或你通过
 `--env-file` 传入的文件），从不读取你启动 CashPilot 时所用的 shell。假设你用 `CASHPILOT_UI_PORT=8088 docker compose up -d` 启动了它。
 更新会把仪表板放回 8080，所以它会停下来并告诉你原因，
 而不会继续。把这个值写进 `.env`，按钮就能正常工作。
+
+每台服务器都从 **Announce only**（仅通知）开始：CashPilot 会显示它的新版本，但从不更新它。要出现按钮，请在同一张卡片中把该服务器的 **Updates from CashPilot**（来自 CashPilot 的更新）设为 **Allowed**（允许）。
 
 !!! note "你**不**需要重新构建"
     CashPilot 在 Docker Hub 上提供预构建的多架构镜像

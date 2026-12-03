@@ -1,5 +1,5 @@
 ---
-source_hash: 1c2fe4bff8cc
+source_hash: c41fd5b98ccd
 ---
 # Bắt đầu { #getting-started }
 
@@ -195,6 +195,8 @@ file compose của bạn và `.env` nằm cạnh chúng (hoặc các file bạn 
 `--env-file`), không bao giờ đọc shell mà bạn dùng để khởi động CashPilot. Giả sử bạn khởi động nó bằng `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 Bản cập nhật sẽ đưa bảng điều khiển về lại cổng 8080, nên nó dừng lại và cho bạn biết lý do
 thay vì làm vậy. Hãy đưa giá trị đó vào `.env` và nút sẽ hoạt động.
+
+Mỗi máy chủ bắt đầu ở **Announce only** (Chỉ thông báo): CashPilot hiển thị các bản phát hành mới của nó và không bao giờ cập nhật nó. Đặt **Updates from CashPilot** (Cập nhật từ CashPilot) thành **Allowed** (Cho phép) cho máy chủ đó trong cùng thẻ để có nút.
 
 !!! note "Bạn **không** cần build lại"
     CashPilot phát hành sẵn các image đa kiến trúc trên Docker Hub

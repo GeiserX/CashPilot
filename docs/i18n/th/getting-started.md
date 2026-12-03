@@ -1,5 +1,5 @@
 ---
-source_hash: 1c2fe4bff8cc
+source_hash: c41fd5b98ccd
 ---
 
 # เริ่มต้นใช้งาน { #getting-started }
@@ -195,6 +195,8 @@ docker compose up -d
 (หรือไฟล์ที่ส่งด้วย `--env-file`) ไม่เคยอ่าน shell ที่ใช้เริ่ม CashPilot สมมติว่าเริ่มด้วย `CASHPILOT_UI_PORT=8088 docker compose up -d`
 การอัปเดตจะย้ายแดชบอร์ดกลับไปที่ 8080 จึงหยุดและบอกเหตุผลแทน
 ใส่ค่านั้นไว้ใน `.env` แล้วปุ่มนี้จะทำงานได้
+
+ทุกเซิร์ฟเวอร์เริ่มที่ **Announce only** (แจ้งเท่านั้น): CashPilot แสดงรุ่นใหม่ของเซิร์ฟเวอร์นั้นแต่จะไม่อัปเดตให้ ตั้ง **Updates from CashPilot** (การอัปเดตจาก CashPilot) เป็น **Allowed** (อนุญาต) สำหรับเซิร์ฟเวอร์นั้นในการ์ดเดียวกันเพื่อให้มีปุ่ม
 
 !!! note "**ไม่** จำเป็นต้อง build ใหม่"
     CashPilot มีอิมเมจหลายสถาปัตยกรรมที่ build ไว้แล้วบน Docker Hub

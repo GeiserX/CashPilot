@@ -1,5 +1,5 @@
 ---
-source_hash: 1c2fe4bff8cc
+source_hash: c41fd5b98ccd
 ---
 # Pagsisimula { #getting-started }
 
@@ -195,6 +195,8 @@ mga compose file at ang `.env` katabi nila (o ang mga file na ipinasa mo gamit a
 `--env-file`), hindi kailanman ang shell kung saan mo sinimulan ang CashPilot. Halimbawa, sinimulan mo ito gamit ang `CASHPILOT_UI_PORT=8088 docker compose up -d`.
 Ibabalik ng update ang dashboard sa 8080, kaya humihinto ito at sinasabi sa iyo kung bakit
 sa halip. Ilagay ang value na iyon sa `.env` at gagana ang button.
+
+Nagsisimula ang bawat server sa **Announce only** (Anunsyo lang): ipinapakita ng CashPilot ang mga bagong release nito at hindi ito kailanman ina-update. Itakda ang **Updates from CashPilot** (Mga update mula sa CashPilot) sa **Allowed** (Pinapayagan) para sa server na iyon sa parehong card para lumabas ang button.
 
 !!! note "**Hindi** mo kailangang mag-rebuild"
     Naglalabas ang CashPilot ng mga prebuilt na multi-arch image sa Docker Hub
