@@ -908,6 +908,7 @@ class FleetListener:
         self.bound_port: int | None = None
         self.stopping = False
         self.drain: asyncio.Task | None = None
+        self._stop_task: asyncio.Task | None = None
 
     async def start(self) -> None:
         """Open the fleet port. Never raises: a failure closes this port only."""
@@ -1147,12 +1148,21 @@ class FleetListener:
     async def stop(self) -> None:
         """Stop the fleet server, then wait for the drain of its requests still running.
 
-        Every wait is shielded: a caller that times out or is cancelled while
-        waiting here cancels neither the server task nor the drain, and a
-        later ``stop()`` waits again for a drain still running.
+        One stop runs at a time: every call waits for the same stop task, so
+        a call made while another one waits cannot be cancelled by that
+        other call's cancel of the server. Every wait is shielded: a caller
+        that times out or is cancelled while waiting here cancels neither the
+        stop, the server task nor the drain, and a later ``stop()`` waits
+        again for a drain still running.
         """
         if self.server is None or self.task is None:
             return
+        if self._stop_task is None or self._stop_task.done():
+            self._stop_task = asyncio.ensure_future(self._stop())
+        await asyncio.shield(self._stop_task)
+
+    async def _stop(self) -> None:
+        """The one stop: at most STOP_TIMEOUT + DRAIN_TIMEOUT + CANCEL_TIMEOUT in all."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + STOP_TIMEOUT + DRAIN_TIMEOUT + CANCEL_TIMEOUT
         if not self.task.done():
