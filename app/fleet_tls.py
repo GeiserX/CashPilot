@@ -87,9 +87,15 @@ LOCK_POLL = 0.05
 
 #: How long a fleet server whose loop failed waits for requests already in the
 #: app (an earnings import still writing) before it cancels them. Shorter than
-#: the 10 s ``stop()`` waits, so the lifespan never closes the database under
+#: the STOP_TIMEOUT ``stop()`` waits, so the lifespan never closes the database under
 #: a request that is still running.
 FAILED_DRAIN_TIMEOUT = 5.0
+#: How long the drain then waits for the cancelled requests to finish their
+#: own cleanup. FAILED_DRAIN_TIMEOUT plus this stays under STOP_TIMEOUT.
+FAILED_CANCEL_TIMEOUT = 2.0
+#: How long ``stop()`` waits for the fleet server to shut down before it
+#: cancels it. A drain already running is still waited for, within its own bounds.
+STOP_TIMEOUT = 10.0
 
 #: Directory fsync errors that only mean "this filesystem does not do that".
 _FSYNC_UNSUPPORTED = frozenset({errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP})
@@ -891,6 +897,7 @@ class FleetListener:
         self.task: asyncio.Task | None = None
         self.bound_port: int | None = None
         self.stopping = False
+        self.drain: asyncio.Task | None = None
 
     async def start(self) -> None:
         """Open the fleet port. Never raises: a failure closes this port only."""
@@ -1050,7 +1057,13 @@ class FleetListener:
             logger.warning("Cancelling %d fleet request(s) still running after the fleet port stopped.", len(pending))
             for task in pending:
                 task.cancel()
-            await asyncio.wait(pending, timeout=1)
+            _done, still = await asyncio.wait(pending, timeout=FAILED_CANCEL_TIMEOUT)
+            if still:
+                logger.warning(
+                    "%d fleet request(s) still running %g s after being cancelled; the fleet port stops without them.",
+                    len(still),
+                    FAILED_CANCEL_TIMEOUT,
+                )
 
     async def _serve(self, sock: socket.socket, eid: str) -> None:
         """Run the fleet server. This task owns the status from "running" on."""
@@ -1098,8 +1111,12 @@ class FleetListener:
                     connection.shutdown()
             # Nor does it wait for the requests still in the app: stop() would
             # return and the lifespan close the database under them.
+            # Its own task, shielded: when stop() runs out of time and cancels
+            # this one, the drain still cancels what is left, and stop() waits
+            # for it.
             if failed:
-                await self._drain_requests()
+                self.drain = asyncio.ensure_future(self._drain_requests())
+                await asyncio.shield(self.drain)
 
     async def stop(self) -> None:
         if self.server is None or self.task is None or self.task.done():
@@ -1108,8 +1125,12 @@ class FleetListener:
         self._close_app()
         self.server.should_exit = True
         try:
-            await asyncio.wait_for(asyncio.shield(self.task), timeout=10)
+            await asyncio.wait_for(asyncio.shield(self.task), timeout=STOP_TIMEOUT)
         except TimeoutError:
             self.task.cancel()
             with contextlib.suppress(BaseException):
                 await self.task
+        if self.drain is not None:
+            # Bounded by FAILED_DRAIN_TIMEOUT and FAILED_CANCEL_TIMEOUT.
+            with contextlib.suppress(Exception):
+                await self.drain
