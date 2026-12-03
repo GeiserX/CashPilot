@@ -3143,14 +3143,16 @@ def _remove_original(
             logger.warning("Could not flush the move of %s: %s", move[0], exc)
             raise _MoveCommitPending(t("err.proxy_tunnel.could_not_record_created_container", name=move[0])) from exc
         try:
-            if clear_hold and not cap_hold:
-                clear_hold()
             try:
                 _successor_ready(client, original, replacement, False, None, "")
             except (DockerException, requests.exceptions.RequestException) as exc:
                 raise ProxyTunnelError(
                     t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name)
                 ) from exc
+            if clear_hold and not cap_hold:
+                # Clearing an owner's hold ends the Start. The heartbeat repairs
+                # a tunnel that goes down during that write, as after the DELETE.
+                clear_hold()
         except ProxyTunnelError as exc:
             # No DELETE was sent. Only a first commit can be undone, and
             # only after the former phase is back on disk.
