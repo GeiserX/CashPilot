@@ -1567,16 +1567,16 @@ mkdir -p "$DESKTOP_DIR"
 INSTALL_ID=0123456789abcdef0123456789abcdef OWNER_UID=1000 INSTALL_PHASE=installing INSTALL_STEP=packages
 INSTALL_PID=4242 BOOT_ID=b-1 SCRIPT_SHA=abc VM_RAM_MB=2048 VM_CPUS=2 VM_DISK_GB=20 NET_BASE=10.214.0
 L_PKG_MANAGER=apt L_PKGS="qemu-utils mtools" L_KMOD="" L_IP_FORWARD_WAS=0 L_FORWARD_POLICY_SET=true
-L_FIREWALLD_BEFORE=false L_USER_CREATED=true
+L_FIREWALLD_BEFORE=false L_USER_CREATED=true L_HOST_FW_STARTED=true
 write_install_json
 cp "$DESKTOP_DIR/install.json" "$1"; stat -c %a "$DESKTOP_DIR/install.json" 2>/dev/null || stat -f %Lp "$DESKTOP_DIR/install.json"
-INSTALL_ID="" NET_BASE="" L_PKGS="" L_USER_CREATED=""
+INSTALL_ID="" NET_BASE="" L_PKGS="" L_USER_CREATED="" L_HOST_FW_STARTED=""
 ij_load "$DESKTOP_DIR/install.json"
-echo "$INSTALL_ID|$NET_BASE|$L_PKGS|$L_USER_CREATED|$L_IP_FORWARD_WAS|$INSTALL_PHASE"
+echo "$INSTALL_ID|$NET_BASE|$L_PKGS|$L_USER_CREATED|$L_IP_FORWARD_WAS|$INSTALL_PHASE|$L_HOST_FW_STARTED"
 """
     out = _ok(_desktop(body, str(tmp_path / "install.json"))).splitlines()
     assert out[0] == "644"
-    assert out[1] == "0123456789abcdef0123456789abcdef|10.214.0|qemu-utils mtools|true|0|installing"
+    assert out[1] == "0123456789abcdef0123456789abcdef|10.214.0|qemu-utils mtools|true|0|installing|true"
     data = json.loads((tmp_path / "install.json").read_text())
     assert data["worker_url"] == "http://10.214.0.6:8081"
     assert data["owner_uid"] == 1000 and data["phase"] == "installing" and data["step"] == "packages"
@@ -1588,6 +1588,7 @@ echo "$INSTALL_ID|$NET_BASE|$L_PKGS|$L_USER_CREATED|$L_IP_FORWARD_WAS|$INSTALL_P
         "forward_policy_set": True,
         "firewalld_trusted_before": False,
         "user_created": True,
+        "host_firewall_started": True,
     }
 
 
@@ -1992,6 +1993,7 @@ grep -v '^seed ' "$LOG"
         "forward_policy_set": True,
         "firewalld_trusted_before": False,
         "user_created": True,
+        "host_firewall_started": True,
     }
     config = (tmp_path / "config").read_text()
     assert "DESKTOP=1\n" in config and f"OWNER_UID={owner}\n" in config
@@ -2038,7 +2040,7 @@ systemctl() { call "systemctl $*"; }
 guest_pid() { return 1; }; guest_stop() { :; }; pkill() { :; }; pgrep() { return 1; }
 iptables() { case " $* " in *" -D "* | *" -X "*) return 1 ;; esac; return 0; }
 iptables-save() { :; }; ip() { return 1; }; semanage() { :; }
-has() { [ "$1" = firewall-cmd ]; }
+has() { [ "$1" = firewall-cmd ] || [ "$1" = iptables-save ]; }
 firewall-cmd() {
   case "$*" in
     --state) return 0 ;;
@@ -2063,11 +2065,11 @@ STATE=$T/state/cashpilot-vm
 touch "$T/units/cashpilot-vm.service" "$WRAPPER" "$BIN" "$T/user"
 printf secret >"$DESKTOP_DIR/worker.key"
 DESKTOP=1 OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=ready INSTALL_STEP=ready
-VM_RAM_MB=2048 VM_CPUS=2 VM_DISK_GB=20 NET_BASE=10.213.0 REF=x
+VM_RAM_MB=2048 VM_CPUS=2 VM_DISK_GB=20 NET_BASE=10.213.0 REF=x L_HOST_FW_STARTED=true
 write_install_json
 CPVM_HOME=$STATE write_conf >"$CONF"
 # remove finds the mode by itself
-DESKTOP=0 L_PKGS="" L_USER_CREATED="" L_FIREWALLD_BEFORE="" L_IP_FORWARD_WAS=""
+DESKTOP=0 L_PKGS="" L_USER_CREATED="" L_FIREWALLD_BEFORE="" L_IP_FORWARD_WAS="" L_HOST_FW_STARTED=""
 """
 
 
@@ -2104,14 +2106,61 @@ touch "$WRAPPER" "$BIN"
 DESKTOP=1 OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=installing INSTALL_STEP=preflight NET_BASE=10.213.0
 L_USER_CREATED=false; write_install_json
 DESKTOP=0
-# Not installed: the stubbed has() says so, and the commands fail as missing ones do.
-iptables() { return 127; }; iptables-save() { return 127; }
+# Not installed: has() says so, and the commands fail as missing ones do.
+has() { [ "$1" = firewall-cmd ]; }; iptables() { return 127; }; iptables-save() { return 127; }
 """
     )
     lines = r["lines"]
     assert "RC=0" in lines, lines
     assert r["json"]["left"] == []
     assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
+
+
+def test_undo_without_iptables_after_firewall_setup_started_cannot_verify_and_keeps_its_way_back():
+    # The ledger says host firewall setup started, then iptables went away:
+    # its kernel rules can still be loaded, and nothing here can read them.
+    # Undo must say so and keep the wrapper, $BIN and the folder.
+    r = _remove_run(
+        r"""
+mkdir -p "$T/units" "$DESKTOP_DIR" "$T/state/cashpilot-vm"; STATE=$T/state/cashpilot-vm
+touch "$WRAPPER" "$BIN"
+DESKTOP=1 OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=installing INSTALL_STEP=path-check NET_BASE=10.213.0
+L_USER_CREATED=false; L_HOST_FW_STARTED=true; write_install_json
+DESKTOP=0 L_HOST_FW_STARTED=false
+has() { [ "$1" = firewall-cmd ]; }; iptables() { return 127; }; iptables-save() { return 127; }
+"""
+    )
+    lines = r["lines"]
+    assert "RC=1" in lines, lines
+    assert r["json"]["left"] == ["host firewall rules (they could not be read)"]
+    assert [ln for ln in lines if ln.startswith("HAVE")] == [
+        "HAVE wrapper",
+        "HAVE bin",
+        "HAVE desktop",
+        "HAVE status/remove.json",
+    ]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+def test_a_desktop_install_records_firewall_setup_before_its_first_host_rule(tmp_path):
+    # Undo trusts a missing iptables only while the ledger proves that host
+    # firewall setup never started, so the mark is on disk before net_up puts
+    # in the first host rule, and not before.
+    owner = str(os.getuid() or 65534)
+    body = (
+        _INSTALL_STUBS
+        + r"""
+OUT=$3
+pkg_install() { cp "$DESKTOP_DIR/install.json" "$OUT/at-packages.json"; echo " curl qemu-utils " >"$T/have"; }
+net_up() { cp "$DESKTOP_DIR/install.json" "$OUT/at-net-up.json"; die "stop here"; }
+( cmd_install --desktop --owner "$OWNER" --ref 0123456789abcdef0123456789abcdef01234567 --yes >/dev/null 2>&1 ) || true
+"""
+    )
+    _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), detached=True))
+    before = json.loads((tmp_path / "at-packages.json").read_text())["ledger"]
+    at_net_up = json.loads((tmp_path / "at-net-up.json").read_text())["ledger"]
+    assert before["host_firewall_started"] is False
+    assert at_net_up["host_firewall_started"] is True
 
 
 @pytest.mark.parametrize("guest", [False, True])

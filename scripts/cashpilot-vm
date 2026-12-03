@@ -1853,6 +1853,8 @@ unraid_remove() {
 # what the install changed, so remove undoes only that.
 INSTALL_ID="" OWNER_UID="" INSTALL_PHASE="" INSTALL_STEP="" INSTALL_PID="" BOOT_ID="" SCRIPT_SHA=""
 L_PKG_MANAGER="" L_PKGS="" L_KMOD="" L_IP_FORWARD_WAS=1 L_FORWARD_POLICY_SET=false L_FIREWALLD_BEFORE=false L_USER_CREATED=false
+# true from just before the install's first host firewall change.
+L_HOST_FW_STARTED=false
 
 # ij_get KEY FILE: the raw value of a key this script wrote, without the comma.
 ij_get() {
@@ -1874,6 +1876,7 @@ ij_load() {
   L_PKG_MANAGER=$(ij_str pkg_manager "$f") L_PKGS=$(ij_words pkgs "$f") L_KMOD=$(ij_str kernel_modules_extra "$f")
   L_IP_FORWARD_WAS=$(ij_get ip_forward_was "$f") L_FORWARD_POLICY_SET=$(ij_get forward_policy_set "$f")
   L_FIREWALLD_BEFORE=$(ij_get firewalld_trusted_before "$f") L_USER_CREATED=$(ij_get user_created "$f")
+  L_HOST_FW_STARTED=$(ij_get host_firewall_started "$f")
   [[ "$NET_BASE" =~ ^10\.[0-9]{1,3}\.[0-9]{1,2}$ ]] || NET_BASE=10.213.0
   return 0
 }
@@ -1911,7 +1914,8 @@ write_install_json() {
     "ip_forward_was": $(json_num "$L_IP_FORWARD_WAS"),
     "forward_policy_set": $(json_bool "$L_FORWARD_POLICY_SET"),
     "firewalld_trusted_before": $(json_bool "$L_FIREWALLD_BEFORE"),
-    "user_created": $(json_bool "$L_USER_CREATED")
+    "user_created": $(json_bool "$L_USER_CREATED"),
+    "host_firewall_started": $(json_bool "$L_HOST_FW_STARTED")
   }
 }
 JSON
@@ -1991,7 +1995,7 @@ desktop_persist_first() {
   SCRIPT_SHA=$(sha256sum "$BIN" | cut -d' ' -f1)
   L_PKG_MANAGER=$PKG_MANAGER L_PKGS="" L_KMOD=""
   L_IP_FORWARD_WAS=$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo 1)
-  L_FORWARD_POLICY_SET=false L_USER_CREATED=false L_FIREWALLD_BEFORE=false
+  L_FORWARD_POLICY_SET=false L_USER_CREATED=false L_FIREWALLD_BEFORE=false L_HOST_FW_STARTED=false
   if firewalld_has_veth; then L_FIREWALLD_BEFORE=true; fi
   install_step preflight
 }
@@ -2802,6 +2806,10 @@ EOF
   if is_desktop; then
     # The guest's path out is checked before it ever boots.
     desktop_netns_resolv
+    # net_up puts in the first host firewall rule. From here on Undo must
+    # read the host's rules back, even with iptables gone.
+    L_HOST_FW_STARTED=true
+    write_install_json || die "could not write $DESKTOP_DIR/install.json"
     net_up || die "the VM's network namespace could not be set up"
     [ "$FORWARD_POLICY_SET" = 1 ] && L_FORWARD_POLICY_SET=true
     install_step path-check
@@ -3272,6 +3280,8 @@ desktop_start() {
   return "$rc"
 }
 
+# 1 when remove read a Desktop ledger that says host firewall setup never started.
+HOST_FW_NEVER_STARTED=0
 leftovers() {
   local left=() u units=(cashpilot-vm.service cashpilot-vm-net.service cashpilot-vm-guard.service cashpilot-vm-guard.timer cashpilot-vm-proof.service)
   is_desktop && units+=(cashpilot-vm-netwatch.service)
@@ -3279,12 +3289,13 @@ leftovers() {
   [ -e "/run/netns/$NS_CHECK" ] && left+=("network namespace $NS_CHECK")
   ip link show "$VETH_HOST" >/dev/null 2>&1 && left+=("interface $VETH_HOST")
   # Read first: under pipefail, grep -q stopping at an early match can fail the pipe.
-  # With no iptables-save installed (an install that stopped before its
-  # packages went in), no host rule of ours exists: every one goes in
-  # through iptables from the same package.
+  # With no iptables-save installed, no host rule of ours exists only when
+  # the ledger proves that host firewall setup never started (an install that
+  # stopped before then). Otherwise its rules can outlive the package, and
+  # nothing here can read them.
   local rules
   if ! has iptables-save; then
-    :
+    [ "$HOST_FW_NEVER_STARTED" = 1 ] || left+=("host firewall rules (they could not be read)")
   elif ! rules=$(iptables-save 2>/dev/null); then
     left+=("host firewall rules (they could not be read)")
   elif grep -q -e CPVM -e "$TAG" <<<"$rules"; then
@@ -3405,7 +3416,10 @@ cmd_remove() {
   # install.json there holds the network and the ledger until remove ends.
   if is_desktop || { [ "$installed" = 0 ] && [ -d "$DESKTOP_DIR" ]; }; then
     DESKTOP=1
-    if ij_load "$DESKTOP_DIR/install.json"; then have_ij=1; fi
+    if ij_load "$DESKTOP_DIR/install.json"; then
+      have_ij=1
+      [ "$(json_bool "$L_HOST_FW_STARTED")" = true ] || HOST_FW_NEVER_STARTED=1
+    fi
     derive_net
   fi
   if [ "$json" = 1 ] && [ "$installed" = 1 ] && ! is_desktop; then
