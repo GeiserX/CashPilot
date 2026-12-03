@@ -13375,6 +13375,33 @@ class TestLivenessFollowups:
         assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
         assert clone.status != "running"
 
+    def test_a_source_trip_found_at_the_rollback_is_kept_when_its_hold_is_refused(self, docker, interrupted_move):
+        """The source trips while Docker refuses the clone's start, and the disk refuses the hold. The move record
+        keeps the trip, so the next pass still owes the hold even once the source no longer shows it."""
+        name, original, clone, source, _ = interrupted_move
+        clone.stop()
+        docker.broken.add(clone.id)
+        source_gate = _gate(docker, source)
+        start, write = clone.start, proxy_tunnel._write_names
+
+        def trips_while_refused():
+            source_gate.files["/run/tripped"] = ""
+            start()
+
+        def refuse_held_marker(path, names):
+            if path == proxy_tunnel.HELD_MARKER:
+                raise OSError("could not write the hold")
+            return write(path, names)
+
+        with (
+            patch.object(clone, "start", trips_while_refused),
+            patch.object(proxy_tunnel, "_write_names", refuse_held_marker),
+        ):
+            assert proxy_tunnel.recover_moves(0) == []
+
+        assert proxy_tunnel._move_record(name)[-1] == "tripped"
+        assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original
+
     def test_a_trip_file_that_stays_unreadable_is_held_after_a_few_passes(self, docker, interrupted_move):
         """The gate's /run/tripped cannot be read, pass after pass, while readiness reads fine. The move waits a
         few passes, then the trip is not ruled out: held and undone, so it never waits for good."""
