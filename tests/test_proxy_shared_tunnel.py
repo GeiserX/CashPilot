@@ -9911,6 +9911,23 @@ class TestInterruptedCopyMoveRecovery:
         assert other.name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
         assert other.status != "running"
 
+    def test_readiness_timeout_with_no_trip_holds_no_copy_when_the_stop_kills_the_gate(self, docker, interrupted_move):
+        """Both sidecars read clean before recovery's own stop, which has to kill the gate (137). That kill is
+        no trip: the rollback keeps that read rather than reading a gate it just killed."""
+        destination = interrupted_move[-1]
+        gate = _gate(docker, destination)
+        stop = gate.stop
+
+        def killed(timeout=None):
+            stop(timeout=timeout)
+            gate.attrs["State"]["ExitCode"] = 137
+
+        with patch.object(gate, "stop", killed):
+            self._settle_past_readiness(docker, interrupted_move, trips=False, exit_code=0)
+
+        assert gate.attrs["State"]["ExitCode"] == 137
+        assert not proxy_tunnel.held() and not proxy_tunnel.tripped_copies()
+
     @pytest.mark.parametrize("exit_code", [0, 137], ids=["clean", "killed"])
     def test_readiness_timeout_with_no_trip_holds_no_copy(self, docker, interrupted_move, exit_code):
         """A run that never got ready and wrote no /run/tripped is not a trip, even when its stop killed it."""
@@ -13395,3 +13412,266 @@ class TestHeldCopyFollowups:
         aside = self._committed_aside_left(docker)
         _heartbeat()
         assert aside.id not in docker.by_id and docker.named(NAME).status == "running"
+
+
+class TestGateFollowups:
+    """A gate's trip is kept however the gate goes after it was read."""
+
+    @pytest.mark.parametrize("seen", ["tripped", "running"])
+    def test_an_old_gate_removed_after_its_last_read_still_holds_the_moved_copy(self, docker, seen):
+        """The old gate is read once after the copy moved, then removed.
+
+        A trip seen in that read holds the copy. A gate seen running and then
+        gone never proved a clean stop, so it is not known, and holds too."""
+        _deploy_isolated()
+        current = docker.named(OWN_TUNNEL)
+        old_gate = _gate(docker, current)
+        staged = TestIsolatedTunnel._stopped_staged_isolated(docker, current)
+        real, get = proxy_tunnel._clone_into, docker.get
+        moved = False
+
+        def clone_into(client, member, tunnel, **kwargs):
+            nonlocal moved
+            out = real(client, member, tunnel, **kwargs)
+            moved = True
+            return out
+
+        def get_then_gone(key):
+            found = get(key)
+            if moved and found is old_gate:
+                if seen == "tripped":
+                    _tripped(old_gate)
+                old_gate.remove(force=True)  # gone before the next lookup
+                found = copy.copy(old_gate)
+            return found
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into), patch.object(docker, "get", get_then_gone):
+            assert proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL) is staged
+        earner = docker.named("cashpilot-bitping-p3")
+        assert earner.name in proxy_tunnel.held() and earner.name in proxy_tunnel.tripped_copies()
+        assert earner.status != "running"
+
+    def test_control_an_old_gate_that_stopped_cleanly_holds_no_copy(self, docker):
+        """A gate seen stopped with no trip, then removed, is a clean stop: the copy runs."""
+        _deploy_isolated()
+        current = docker.named(OWN_TUNNEL)
+        old_gate = _gate(docker, current)
+        staged = TestIsolatedTunnel._stopped_staged_isolated(docker, current)
+        real, get = proxy_tunnel._clone_into, docker.get
+        moved = False
+
+        def clone_into(client, member, tunnel, **kwargs):
+            nonlocal moved
+            out = real(client, member, tunnel, **kwargs)
+            moved = True
+            return out
+
+        def get_then_gone(key):
+            found = get(key)
+            if moved and found is old_gate:
+                old_gate.stop()
+                old_gate.attrs["State"]["ExitCode"] = 0
+                old_gate.remove(force=True)
+                found = copy.copy(old_gate)
+            return found
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into), patch.object(docker, "get", get_then_gone):
+            assert proxy_tunnel._finish_staged(docker, staged, current, OWN_TUNNEL) is staged
+        earner = docker.named("cashpilot-bitping-p3")
+        assert not proxy_tunnel.held() and earner.status == "running"
+
+    @staticmethod
+    def _interrupted_move(docker):
+        """A move into a new isolated tunnel whose worker died after the clone's checked start."""
+        _deploy_isolated()
+        docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        record = proxy_tunnel._record_pair
+
+        def die_after_checked_start(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "started-and-ready":
+                raise SystemExit("worker died before retiring the original")
+
+        with patch.object(proxy_tunnel, "_record_pair", die_after_checked_start), pytest.raises(SystemExit):
+            proxy_tunnel.start("bitping", 3, None, None)
+        return name, original, docker.named(name), docker.named(OWN_TUNNEL)
+
+    @pytest.mark.parametrize("exit_code", [137, 143, 0], ids=["killed", "terminated", "control-clean"])
+    def test_recovery_holds_a_copy_whose_gate_was_killed_while_its_clone_ran(self, docker, exit_code):
+        """A gate killed after cp-watch wrote /run/tripped loses that file and never exits 86.
+
+        Its stop traps SIGTERM and ends 0, or 86 for a trip. Any other code
+        shows it never got there, so a trip is not ruled out and the restored
+        copy is the watchdog's. A clean exit 0 holds it only as the owner did."""
+        name, original, clone, destination = self._interrupted_move(docker)
+        proxy_tunnel._set_held(name, True, strict=True)
+        gate = _gate(docker, destination)
+        stop = clone.stop
+
+        def gate_ends_during_stop(timeout=None):
+            gate.stop()
+            gate.attrs["State"]["ExitCode"] = exit_code
+            stop(timeout=timeout)
+
+        with patch.object(clone, "stop", gate_ends_during_stop):
+            assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held()
+        assert (name in proxy_tunnel.tripped_copies()) is (exit_code != 0)
+        if exit_code:
+            with pytest.raises(proxy_tunnel.TunnelTripped):  # the cap's start never runs it
+                proxy_tunnel.start("bitping", 3, None, None, unless_tripped=True)
+
+    @pytest.mark.parametrize("gate_goes", [True, False], ids=["gate-gone", "control"])
+    def test_an_old_gate_gone_while_its_inner_ran_holds_the_moved_copy(self, docker, gate_goes):
+        """The beat replaces a running isolated tunnel, and its gate is gone once the copy moved.
+
+        Its inner ran, so the gate was there: whether it tripped is not known,
+        and the copy is held. Control: the gate is there and stops cleanly."""
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None  # made by v3.2.1: replaced
+        old_gate = _gate(docker, old)
+        real = proxy_tunnel._clone_into
+
+        def clone_into(client, member, tunnel, **kwargs):
+            out = real(client, member, tunnel, **kwargs)
+            if gate_goes:
+                old_gate.remove(force=True)
+            return out
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into):
+            _heartbeat()
+        earner = docker.named("cashpilot-bitping-p3")
+        assert proxy_tunnel._tunnel_id_of(earner) != old.id, "moved"
+        assert (earner.name in proxy_tunnel.tripped_copies()) is gate_goes
+        assert (earner.status == "running") is not gate_goes
+
+    @pytest.mark.parametrize(
+        ("which", "exit_code"),
+        [("gate", 137), ("inner", 137), ("gate", 0), ("inner", 0)],
+        ids=["gate-killed", "inner-killed", "control-gate-clean", "control-inner-clean"],
+    )
+    def test_an_old_tunnel_killed_after_the_move_holds_the_moved_copy(self, docker, which, exit_code):
+        """The old tunnel or its gate is killed (out of memory, say) right after the copy moved, before it is read.
+
+        A kill can come after cp-watch wrote /run/tripped and takes that file with it: not known, so the copy is
+        held. A clean exit 0 holds nothing."""
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None  # made by v3.2.1: replaced
+        old_gate = _gate(docker, old)
+        real = proxy_tunnel._clone_into
+
+        def clone_into(client, member, tunnel, **kwargs):
+            out = real(client, member, tunnel, **kwargs)
+            ended = old_gate if which == "gate" else old
+            ended.stop()
+            ended.attrs["State"]["ExitCode"] = exit_code
+            return out
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into):
+            _heartbeat()
+        earner = docker.named("cashpilot-bitping-p3")
+        assert proxy_tunnel._tunnel_id_of(earner) != old.id, "moved"
+        assert (earner.name in proxy_tunnel.tripped_copies()) is bool(exit_code)
+        assert (earner.status == "running") is not bool(exit_code)
+
+    @pytest.mark.parametrize("trip_file", [True, False], ids=["tripped", "control"])
+    def test_a_source_that_keeps_running_is_read_for_a_trip_file(self, docker, trip_file):
+        """A copy stays in the old tunnel, so it keeps running and is only read. cp-watch wrote /run/tripped
+        there, and Docker shows no exit yet: the copy that left is held all the same."""
+        _deploy("honeygain")
+        _deploy("bitping")
+        source = docker.named("cashpilot-tunnel-p3")
+        assert source.status == "running"
+        if trip_file:
+            source.files["/run/tripped"] = ""
+        assert proxy_tunnel._source_tripped(docker, source) is trip_file
+        assert source.status == "running"
+
+    @pytest.mark.parametrize("exit_code", [0, 137], ids=["clean", "killed"])
+    def test_a_gate_that_stops_while_it_is_read_is_judged_by_its_exit(self, docker, exit_code):
+        """The gate runs when it is inspected and stops before its /run/tripped is read, so Docker refuses that
+        read. Its exit says the rest: 0 is no trip, a kill is not known."""
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        gate = _gate(docker, tunnel)
+
+        def stops_first(cmd, demux=False):
+            gate.stop()
+            gate.attrs["State"]["ExitCode"] = exit_code
+            raise APIError("409 Client Error: container is not running")
+
+        with patch.object(gate, "exec_run", stops_first):
+            assert proxy_tunnel._trip_seen(docker, tunnel) is (False if exit_code == 0 else None)
+
+    @pytest.mark.parametrize("status", ["paused", "restarting", "removing"])
+    def test_a_gate_whose_run_cannot_be_read_does_not_rule_out_a_trip(self, docker, status):
+        """A paused, restarting or removing gate shows no exit and cannot be read: a trip is not ruled out."""
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        _gate(docker, tunnel).status = status
+        assert proxy_tunnel._trip_seen(docker, tunnel) is None
+
+    def test_an_old_tunnel_killed_during_its_trip_read_holds_the_moved_copy(self, docker):
+        """cp-watch wrote /run/tripped in the old tunnel, which is then killed as that file is read. The read
+        fails and the kill leaves no exit 86: not known, so the copy that left it is held."""
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None  # made by v3.2.1: replaced
+        old.files["/run/tripped"] = ""
+        real, reads = proxy_tunnel._clone_into, old.exec_run
+        moved = False
+
+        def clone_into(client, member, tunnel, **kwargs):
+            nonlocal moved
+            out = real(client, member, tunnel, **kwargs)
+            moved = True
+            return out
+
+        def killed_while_read(cmd, demux=False):
+            if moved and cmd[:2] == ["test", "-e"]:
+                old.stop()
+                old.attrs["State"]["ExitCode"] = 137
+                old.files.clear()
+                raise APIError("409 Client Error: container is not running")
+            return reads(cmd, demux=demux)
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into), patch.object(old, "exec_run", killed_while_read):
+            _heartbeat()
+        earner = docker.named("cashpilot-bitping-p3")
+        assert proxy_tunnel._tunnel_id_of(earner) != old.id, "moved"
+        assert earner.name in proxy_tunnel.tripped_copies() and earner.status != "running"
+
+    @pytest.mark.parametrize("status", ["paused", "removing"])
+    def test_an_old_gate_that_never_shows_an_exit_holds_the_moved_copy(self, docker, status):
+        """The old gate is paused or being removed through the end of the move: it never showed how it stopped."""
+        _deploy_isolated()
+        old = docker.named(OWN_TUNNEL)
+        old.attrs["HostConfig"]["Dns"] = None  # made by v3.2.1: replaced
+        old_gate = _gate(docker, old)
+        real = proxy_tunnel._clone_into
+
+        def clone_into(client, member, tunnel, **kwargs):
+            out = real(client, member, tunnel, **kwargs)
+            old_gate.status = status
+            return out
+
+        with patch.object(proxy_tunnel, "_clone_into", clone_into):
+            _heartbeat()
+        earner = docker.named("cashpilot-bitping-p3")
+        assert proxy_tunnel._tunnel_id_of(earner) != old.id, "moved"
+        assert earner.name in proxy_tunnel.tripped_copies() and earner.status != "running"
+
+    def test_a_dead_gate_keeps_its_trip_exit(self, docker):
+        """Docker could not finish removing a gate that exited 86: dead, with the exit it ended with."""
+        _deploy_isolated()
+        tunnel = docker.named(OWN_TUNNEL)
+        gate = _gate(docker, tunnel)
+        gate.status, gate.attrs["State"]["ExitCode"] = "dead", proxy_tunnel.TRIP_EXIT
+        assert proxy_tunnel._trip_seen(docker, tunnel) is True
+        assert proxy_tunnel.tripped(docker, tunnel)

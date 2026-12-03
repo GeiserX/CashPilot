@@ -1360,7 +1360,17 @@ def _gate_of(client: Any, tunnel: Any) -> Any | None:
 
 def _exited_tripped(container: Any | None) -> bool:
     state = ((getattr(container, "attrs", None) or {}).get("State") or {}) if container is not None else {}
-    return getattr(container, "status", "") == "exited" and state.get("ExitCode") == TRIP_EXIT
+    # A dead one (a removal Docker could not finish) keeps the exit it ended with.
+    return getattr(container, "status", "") in ("exited", "dead") and state.get("ExitCode") == TRIP_EXIT
+
+
+def _exited_killed(container: Any | None) -> bool:
+    """Whether a sidecar ended some way cp-tunnel did not choose: a kill, an out-of-memory,
+    a crash. It traps SIGTERM and exits 0, or 86 after a trip, and exit 1 is a failure
+    with no /run/tripped. Any other exit can come after cp-watch wrote that file."""
+    state = ((getattr(container, "attrs", None) or {}).get("State") or {}) if container is not None else {}
+    code = state.get("ExitCode")
+    return getattr(container, "status", "") in ("exited", "dead") and code not in (None, 0, 1, TRIP_EXIT)
 
 
 def tripped(client: Any, tunnel: Any | None) -> bool:
@@ -1388,9 +1398,28 @@ def _source_tripped(client: Any, source: Any) -> bool:
     gate too: a stopped tunnel can trip no more, so this read is the last, and
     its caller can remove it on this answer. One with a copy that should still
     run (a move that failed put it back) is only read. One that cannot be
-    stopped or read counts as tripped."""
+    stopped or read counts as tripped. So does an isolated one's gate seen
+    up and then gone, or gone while its inner ran: it never showed how it
+    stopped."""
     try:
         source.reload()
+        isolated = is_isolated(source)
+        # Each read of the gate counts: a trip one read shows is kept when the
+        # gate is gone by the next.
+        gate = _gate_of(client, source) if isolated else None
+        ran = getattr(source, "status", "") in _LIVE
+        # Read each sidecar before any stop of ours: one that has to kill it
+        # leaves no exit 86, so only its own read that found no /run/tripped
+        # first makes that kill no trip. The copies left before this read.
+        found, unread, clean = False, False, set()
+        if getattr(source, "status", "") == "running":
+            for sidecar in (source, gate):
+                if sidecar is None or getattr(sidecar, "status", "") != "running":
+                    continue
+                seen = _trip_file(sidecar)
+                found, unread = found or seen is True, unread or seen is None
+                if seen is False:
+                    clean.add(sidecar.id)
         stopped = held()
         if not any(str(m.name) not in stopped and not _committed_leftover(client, m) for m in _members(client, source)):
             # One that will not stop could still trip before its removal, which
@@ -1400,18 +1429,39 @@ def _source_tripped(client: Any, source: Any) -> bool:
                     source.stop(timeout=SIDECAR_STOP_SECONDS)
             _stop_gate(client, source)
             source.reload()
-            gate = _gate_of(client, source) if is_isolated(source) else None
-            if getattr(source, "status", "") in _LIVE or getattr(gate, "status", "") in _LIVE:
+            last = _gate_of(client, source) if isolated else None
+            # Paused, restarting or removing shows no exit: it never stopped as far as Docker says.
+            settled = ("exited", "created", "dead")
+            if getattr(source, "status", "") not in settled or (
+                last is not None and getattr(last, "status", "") not in settled
+            ):
                 logger.warning("%s did not stop after its copies moved; holding them as for a trip", source.name)
                 return True
         else:
             source.reload()  # its state now, not as it was before the members were read
-        if tripped(client, source):
+            last = _gate_of(client, source) if isolated else None
+            # One that still runs shows no exit: its /run/tripped read above is
+            # all there is, and one it could not read is not ruled out.
+            if unread:
+                logger.warning("Could not read %s for a trip after its copies moved; holding them", source.name)
+                return True
+        if found or _exited_tripped(gate) or _exited_tripped(source) or _exited_tripped(last):
+            return True
+        if any(_exited_killed(c) and getattr(c, "id", None) not in clean for c in (gate, source, last)):
+            logger.warning("%s or its gate was killed and never showed how it stopped; holding its copies", source.name)
+            return True
+        # A gate seen up, or missing beside an inner that ran (_gate_up makes it
+        # first), and gone by the last read never showed how it stopped.
+        if isolated and (
+            (gate is None and ran)
+            or (getattr(gate, "status", "") in _LIVE and getattr(last, "id", None) != getattr(gate, "id", None))
+        ):
+            logger.warning("The gate of %s went before it was seen stopped; holding its copies", source.name)
             return True
         # The isolated inner can trip while Docker answers about its gate.
-        if is_isolated(source):
+        if isolated:
             source.reload()
-            return _exited_tripped(source)
+            return _exited_tripped(source) or (_exited_killed(source) and source.id not in clean)
         return False
     except Exception as exc:  # noqa: BLE001 - not known is tripped (fail closed)
         logger.warning("Could not stop or read %s after the move: %s", source.name, redact(str(exc)))
@@ -5233,9 +5283,13 @@ def recover_moves(
 def _trip_file(container: Any | None) -> bool | None:
     """Whether cp-watch wrote /run/tripped in a running ``container``: it does so
     before it removes /run/ready and before the exit 86 Docker reports. None when
-    it cannot be read; False when the container does not run."""
-    if container is None or getattr(container, "status", "") != "running":
+    it cannot be read; False when the container does not run, as its exit says the
+    rest. A paused, restarting or removing one cannot be read and shows no exit yet."""
+    status = getattr(container, "status", "") if container is not None else "exited"
+    if status in ("created", "exited", "dead"):
         return False
+    if status != "running":
+        return None
     try:
         code, _ = container.exec_run(["test", "-e", "/run/tripped"], demux=False)
     except (DockerException, requests.exceptions.RequestException) as exc:
@@ -5258,14 +5312,20 @@ def _trip_seen(client: Any, tunnel: Any | None) -> bool | None:
     except (DockerException, requests.exceptions.RequestException) as exc:
         logger.warning("Could not read %s for a trip: %s", tunnel.name, redact(str(exc)))
         return None
-    # A gate that is gone took its /run with it: whether it tripped is not known.
-    gate_unknown = is_isolated(tunnel) and gate is None
+
+    def unknown() -> bool:
+        # A gate that is gone took its /run with it: whether it tripped is not
+        # known. So did a gate killed (_exited_killed). An inner killed is not:
+        # the stop that kills it comes after its /run/tripped was read
+        # (_stop_and_read_trip), and recovery keeps that read.
+        return is_isolated(tunnel) and (gate is None or _exited_killed(gate))
+
     if _exited_tripped(tunnel) or _exited_tripped(gate):
         return True
     files = [_trip_file(tunnel), _trip_file(gate)]
     if True in files:
         return True
-    if None not in files and not gate_unknown:
+    if None not in files and not unknown():
         return False
     try:
         # An exec can fail as the container exits: its exit says more.
@@ -5276,6 +5336,13 @@ def _trip_seen(client: Any, tunnel: Any | None) -> bool | None:
         return None
     if _exited_tripped(tunnel) or _exited_tripped(gate):
         return True
+    # A read that failed as its container stopped: the exit it stopped with
+    # tells (0 and 1 come with no /run/tripped).
+    files = [_trip_file(c) if f is None else f for f, c in zip(files, (tunnel, gate), strict=True)]
+    if True in files:
+        return True
+    if None not in files and not unknown():
+        return False
     # A /run/ready still there proves nothing: cp-watch removes it only after
     # it wrote /run/tripped. So the caller holds (fails closed).
     return None
@@ -5493,6 +5560,9 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         phase = "renamed"
     # Restore the original when the clone or its tunnel cannot be started.
     can_finish = holder is not None and aside is not None and wants_start and not _going(holder) and phase != "tripped"
+    # Set when this pass read the destination clean before its own stop: a
+    # gate that stop killed is no trip then (_stop_and_read_trip).
+    destination_clean = False
     if can_finish:
         if not _is_tunnel(destination):
             raise RecoveryConflict(t("err.proxy_tunnel.not_started_not_tunnel_proved", name=name))
@@ -5556,6 +5626,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                     # exit 86, so a worker that exits in between would lose it.
                     _hold_trip_in(client, destination, name, aside, holder, others=True)
                 trip = _stop_and_read_trip(client, destination, seen)
+                destination_clean = trip is False
                 if trip is not False and True not in seen:
                     _hold_trip_in(client, destination, name, aside, holder, others=bool(trip))
             can_finish = False
@@ -5604,7 +5675,7 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         aside is not None
         and rejected is not None
         and _ever_started(rejected)
-        and (not _stop_quietly(rejected) or _trip_seen(client, destination) is not False)
+        and (not _stop_quietly(rejected) or (not destination_clean and _trip_seen(client, destination) is not False))
     ):
         # A held copy skips the readiness check above, but its clone ran behind
         # the destination all the same, which may have tripped with no exit 86
