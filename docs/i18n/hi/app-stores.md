@@ -1,5 +1,5 @@
 ---
-source_hash: e0e799c9ced4
+source_hash: 86d3e69aaa38
 ---
 # ऐप स्टोर { #app-stores }
 
@@ -87,8 +87,9 @@ Community Applications किसी इंस्टॉल किए हुए �
    टेम्पलेट से **Filtered socket** path, `DOCKER_HOST`, fingerprint और
    `--label cashpilot.deployed-by=worker` extra parameter जोड़ें। या कंटेनर हटाकर
    उसी **Data** फ़ोल्डर के साथ टेम्पलेट फिर से इंस्टॉल करें।
+   **Repository** में वही `X.Y.Z` वर्ज़न सेट करें जिसका इस्तेमाल नीति के लिए किया था।
 
-https://github.com/GeiserX/docker-templates के टेम्पलेट डैशबोर्ड और वर्कर का सटीक वर्ज़न तय करते हैं। इंस्टॉल किया हुआ कंटेनर अपना सहेजा हुआ इमेज टैग रखता है। अपग्रेड के लिए दोनों कंटेनरों में **Repository** को मौजूदा टेम्पलेट के अनुसार बदलें। वर्कर शुरू करने से पहले उसके लक्ष्य वर्ज़न के लिए नीति कमांड चलाएँ। नीति अपडेट करने के लिए:
+https://github.com/GeiserX/docker-templates के टेम्पलेट डैशबोर्ड और वर्कर को किसी खास रिलीज़ पर पिन करते हैं। इंस्टॉल किए गए कंटेनर अपने इमेज टैग रखते हैं। अपग्रेड के लिए पहले वर्कर रोकें और मौजूदा प्रॉक्सी टेम्पलेट से लक्षित वर्कर वर्ज़न का नीति आदेश लें।
 
 1. policy वाला आदेश फिर से चलाएँ। यह नया candidate लिखने से पहले पिछले रन का कोई भी
    candidate हटा देता है। अगर आदेश विफल हो, तो यहीं रुक जाएँ।
@@ -105,8 +106,7 @@ https://github.com/GeiserX/docker-templates के टेम्पलेट ड�
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   फ़ाइल सफलतापूर्वक ले जाने के बाद, नया fingerprint वर्कर में डालें और
-   दोनों कंटेनर फिर से शुरू करें।
+   नीति लागू करने के बाद `cashpilot-socket-proxy` को फिर से शुरू करें। वर्कर के एक ही संपादन में **Repository** को लक्षित वर्ज़न पर और **Proxy policy fingerprint** को नए फ़िंगरप्रिंट पर सेट करें। डैशबोर्ड के **Repository** में भी वही वर्ज़न सेट करें।
 
 ### TrueNAS SCALE { #truenas-scale }
 

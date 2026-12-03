@@ -1,5 +1,5 @@
 ---
-source_hash: e0e799c9ced4
+source_hash: 86d3e69aaa38
 ---
 # Boutiques d'applications { #app-stores }
 
@@ -88,8 +88,9 @@ Community Applications ne modifie jamais un conteneur installé. Pour la migrer 
    `--label cashpilot.deployed-by=worker` du modèle
    actuel. Ou supprimez le conteneur et réinstallez le modèle avec le
    même dossier **Data**.
+   Réglez **Repository** sur la même version `X.Y.Z` que celle utilisée pour la stratégie.
 
-Les modèles de https://github.com/GeiserX/docker-templates fixent une version précise du tableau de bord et du worker. Un conteneur installé conserve son tag d’image enregistré. Pour mettre à niveau, modifiez **Repository** pour les deux conteneurs selon les modèles actuels. Exécutez la commande de stratégie pour la version cible du worker avant de le démarrer. Pour mettre à jour la stratégie :
+Les modèles de https://github.com/GeiserX/docker-templates fixent une version précise du tableau de bord et du worker. Les conteneurs installés conservent leurs tags d’image. Pour mettre à niveau, arrêtez d’abord le worker et relevez dans le modèle actuel du proxy la commande de stratégie qui correspond à la version cible.
 
 1. Relancez la commande de politique. Elle supprime tout fichier candidat d'une exécution précédente
    avant d'en écrire un nouveau. Si la commande échoue, arrêtez-vous ici.
@@ -106,8 +107,7 @@ Les modèles de https://github.com/GeiserX/docker-templates fixent une version p
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Une fois le déplacement réussi, saisissez la nouvelle empreinte dans le worker et redémarrez
-   les deux conteneurs.
+   Après avoir activé la stratégie, redémarrez `cashpilot-socket-proxy`. Modifiez le worker en une seule fois. Réglez **Repository** sur la version cible et **Proxy policy fingerprint** sur la nouvelle empreinte. Réglez **Repository** du tableau de bord sur la même version.
 
 ### TrueNAS SCALE { #truenas-scale }
 

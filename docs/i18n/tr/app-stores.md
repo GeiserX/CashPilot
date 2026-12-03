@@ -1,5 +1,5 @@
 ---
-source_hash: e0e799c9ced4
+source_hash: 86d3e69aaa38
 ---
 # Uygulama mağazaları { #app-stores }
 
@@ -85,8 +85,9 @@ kurulu bir konteyneri asla değiştirmez. Taşımak için:
    şablondaki **Filtered socket** yolunu, `DOCKER_HOST` değişkenini, parmak izini ve
    `--label cashpilot.deployed-by=worker` ek parametresini ekleyin. Ya da konteyneri
    kaldırıp şablonu aynı **Data** klasörüyle yeniden kurun.
+   **Repository** alanına ilke için kullanılan `X.Y.Z` sürümünü yazın.
 
-https://github.com/GeiserX/docker-templates adresindeki şablonlar, paneli ve worker’ı belirli bir sürüme sabitler. Kurulu kapsayıcı kayıtlı imaj etiketini korur. Yükseltmek için iki kapsayıcının **Repository** alanını güncel şablonlara göre düzenleyin. Worker’ı başlatmadan önce hedef sürümün ilke komutunu çalıştırın. İlkeyi güncellemek için:
+https://github.com/GeiserX/docker-templates adresindeki şablonlar, paneli ve worker’ı belirli bir sürüme sabitler. Kurulu kapsayıcılar kayıtlı imaj etiketlerini korur. Yükseltme için önce worker’ı durdurun ve hedef sürümün ilke komutunu güncel proxy şablonundan alın.
 
 1. Politika komutunu yeniden çalıştırın. Komut, yenisini yazmadan önce önceki bir
    çalıştırmadan kalan aday dosyayı kaldırır. Komut başarısız olursa burada durun.
@@ -103,8 +104,7 @@ https://github.com/GeiserX/docker-templates adresindeki şablonlar, paneli ve wo
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Taşıma başarılı olduktan sonra yeni parmak izini worker'a girin ve iki konteyneri de
-   yeniden başlatın.
+   İlkeyi etkinleştirdikten sonra `cashpilot-socket-proxy` kapsayıcısını yeniden başlatın. Worker’da **Repository** alanına hedef sürümü, **Proxy policy fingerprint** alanına yeni parmak izini yazıp ikisini birlikte uygulayın. Panelin **Repository** alanını da aynı sürüme ayarlayın.
 
 ### TrueNAS SCALE { #truenas-scale }
 

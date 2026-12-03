@@ -1,5 +1,5 @@
 ---
-source_hash: e0e799c9ced4
+source_hash: 86d3e69aaa38
 ---
 # App-Stores { #app-stores }
 
@@ -88,8 +88,9 @@ Community Applications einen installierten Container nie ändert. So stellst du 
    den zusätzlichen Parameter `--label cashpilot.deployed-by=worker` hinzu. Oder
    entferne den Container und installiere die Vorlage erneut mit demselben
    Ordner **Data**.
+   Setze **Repository** auf dieselbe Version `X.Y.Z` wie die Richtlinie.
 
-Die Vorlagen unter https://github.com/GeiserX/docker-templates legen eine genaue Version für Dashboard und Worker fest. Installierte Container behalten ihren gespeicherten Image-Tag. Bearbeite zum Upgrade **Repository** bei beiden Containern entsprechend den aktuellen Vorlagen. Führe vor dem Start des Workers den Richtlinienbefehl für seine Zielversion aus. So aktualisierst du die Richtlinie:
+Die Vorlagen unter https://github.com/GeiserX/docker-templates legen eine genaue Version für Dashboard und Worker fest. Installierte Container behalten ihre gespeicherten Image-Tags. Halte beim Upgrade zuerst den Worker an und hole den Richtlinienbefehl für seine Zielversion aus der aktuellen Proxy-Vorlage.
 
 1. Führe den Richtlinien-Befehl erneut aus. Er entfernt jeden Kandidaten aus einem
    früheren Lauf, bevor er einen neuen schreibt. Schlägt der Befehl fehl, hör hier auf.
@@ -106,8 +107,7 @@ Die Vorlagen unter https://github.com/GeiserX/docker-templates legen eine genaue
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Wenn das Verschieben erfolgreich war, trage den neuen Fingerabdruck im Worker ein
-   und starte beide Container neu.
+   Starte nach dem Aktivieren der Richtlinie `cashpilot-socket-proxy` neu. Setze beim Worker **Repository** auf die Zielversion und **Proxy policy fingerprint** auf den neuen Fingerabdruck. Übernimm beide Änderungen zusammen. Setze **Repository** beim Dashboard auf dieselbe Version.
 
 ### TrueNAS SCALE { #truenas-scale }
 

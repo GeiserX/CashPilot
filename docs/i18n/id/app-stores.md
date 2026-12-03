@@ -1,5 +1,5 @@
 ---
-source_hash: e0e799c9ced4
+source_hash: 86d3e69aaa38
 ---
 # Toko aplikasi { #app-stores }
 
@@ -88,8 +88,9 @@ Community Applications tidak pernah mengubah kontainer yang sudah terpasang. Unt
    `--label cashpilot.deployed-by=worker` dari template
    saat ini. Atau hapus kontainernya dan pasang template itu lagi dengan
    folder **Data** yang sama.
+   Atur **Repository** ke versi `X.Y.Z` yang digunakan untuk kebijakan.
 
-Templat di https://github.com/GeiserX/docker-templates menetapkan versi dasbor dan worker secara persis. Kontainer yang sudah terpasang mempertahankan tag image yang disimpan. Untuk meningkatkan versi, sesuaikan **Repository** pada kedua kontainer dengan templat saat ini. Jalankan perintah kebijakan untuk versi worker tujuan sebelum memulainya. Untuk memperbarui kebijakan:
+Templat di https://github.com/GeiserX/docker-templates mengunci dasbor dan worker ke versi rilis tertentu. Kontainer yang telah dipasang mempertahankan tag image-nya. Untuk memperbarui, hentikan worker terlebih dahulu dan ambil perintah kebijakan untuk versi target dari templat proxy saat ini.
 
 1. Jalankan perintah kebijakan lagi. Perintah itu menghapus kandidat dari percobaan sebelumnya
    sebelum menulis yang baru. Jika perintah itu gagal, berhenti di sini.
@@ -106,8 +107,7 @@ Templat di https://github.com/GeiserX/docker-templates menetapkan versi dasbor d
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Setelah pemindahan berhasil, masukkan sidik jari baru ke worker dan mulai ulang
-   kedua kontainer.
+   Setelah mengaktifkan kebijakan, mulai ulang `cashpilot-socket-proxy`. Dalam satu kali pengeditan worker, atur **Repository** ke versi target dan **Proxy policy fingerprint** ke sidik jari baru. Atur **Repository** dasbor ke versi yang sama.
 
 ### TrueNAS SCALE { #truenas-scale }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: e0e799c9ced4
+source_hash: 86d3e69aaa38
 ---
 # アプリストア { #app-stores }
 
@@ -85,8 +85,9 @@ Community Applications はインストール済みのコンテナを変更しな
    **Filtered socket** パス、`DOCKER_HOST`、フィンガープリント、
    `--label cashpilot.deployed-by=worker` の追加パラメーターを追加してください。
    または、コンテナを削除し、同じ **Data** フォルダーでテンプレートをもう一度インストールしてください。
+   **Repository** に、ポリシーの生成に使ったものと同じ `X.Y.Z` を設定します。
 
-https://github.com/GeiserX/docker-templates のテンプレートは、ダッシュボードとワーカーのバージョンを固定しています。インストール済みのコンテナは保存されたイメージタグを使い続けます。アップグレードするには、両方のコンテナの **Repository** を現在のテンプレートに合わせて編集してください。ワーカーを起動する前に、更新先のバージョンのポリシーコマンドを実行します。ポリシーを更新する手順：
+https://github.com/GeiserX/docker-templates のテンプレートは、ダッシュボードとワーカーを特定のリリースに固定します。インストール済みのコンテナは、保存済みのイメージタグを保持します。アップグレードするには、先にワーカーを停止し、現在のプロキシテンプレートから対象バージョン用のポリシーコマンドを取得します。
 
 1. ポリシーのコマンドをもう一度実行します。このコマンドは、新しい候補を書き出す前に、
    以前の実行で残った候補を削除します。コマンドが失敗したら、ここで中止してください。
@@ -103,8 +104,7 @@ https://github.com/GeiserX/docker-templates のテンプレートは、ダッシ
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   移動が成功したら、新しいフィンガープリントをワーカーに入力し、両方のコンテナを
-   再起動してください。
+   ポリシーを適用したら、`cashpilot-socket-proxy` を再起動します。ワーカーの **Repository** を対象バージョンに、**Proxy policy fingerprint** を新しいフィンガープリントに設定し、一度に適用します。ダッシュボードの **Repository** にも同じバージョンを設定します。
 
 ### TrueNAS SCALE { #truenas-scale }
 

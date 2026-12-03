@@ -55,3 +55,16 @@ def test_invalid_template_refuses_to_update_the_other_templates(tmp_path):
     assert result.returncode != 0
     assert b"cashpilot-worker.xml" in result.stderr
     assert {p.name: p.read_bytes() for p in target.glob("*.xml")} == before
+
+
+def test_unraid_docs_load_the_matching_policy_before_applying_the_upgrade():
+    docs = ROOT / "docs"
+    for path in [docs / "app-stores.md", *docs.glob("i18n/*/app-stores.md")]:
+        text = path.read_text(encoding="utf-8").split("\n### TrueNAS SCALE", 1)[0]
+        migration = text.split("\n4. ", 1)[1].split("\n\n", 1)[0]
+        assert "**Repository**" in migration and "`X.Y.Z`" in migration, path
+        upgrade = text.split("\n4. ", 1)[1].split("\n\n", 1)[1]
+        before, promotion, after = upgrade.partition("mv -f 'sockguard.yaml.new' 'sockguard.yaml'")
+        assert promotion and "**Repository**" not in before, path
+        assert after.index("`cashpilot-socket-proxy`") < after.index("**Repository**"), path
+        assert "**Proxy policy fingerprint**" in after, path

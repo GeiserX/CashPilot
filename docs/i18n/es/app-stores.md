@@ -1,5 +1,5 @@
 ---
-source_hash: e0e799c9ced4
+source_hash: 86d3e69aaa38
 ---
 # Tiendas de apps { #app-stores }
 
@@ -88,8 +88,9 @@ Community Applications nunca cambia un contenedor ya instalado. Para moverlo:
    `--label cashpilot.deployed-by=worker` de la plantilla
    actual. O quita el contenedor y vuelve a instalar la plantilla con la
    misma carpeta **Data**.
+   Configura **Repository** con la misma versión `X.Y.Z` que usaste para la política.
 
-Las plantillas de https://github.com/GeiserX/docker-templates fijan una versión exacta del panel y del trabajador. Cada contenedor instalado conserva su etiqueta de imagen. Para actualizar, cambia **Repository** en ambos contenedores según las plantillas actuales. Ejecuta el comando de la política para la versión de destino del trabajador antes de iniciarlo. Para actualizar la política:
+Las plantillas de https://github.com/GeiserX/docker-templates fijan una versión exacta para el panel y el worker. Los contenedores instalados conservan sus etiquetas de imagen. Para actualizar, detén primero el worker y busca el comando de política para la versión de destino en la plantilla actual del proxy.
 
 1. Vuelve a ejecutar el comando de la política. Elimina cualquier candidato de una ejecución anterior
    antes de escribir uno nuevo. Si el comando falla, detente aquí.
@@ -106,8 +107,7 @@ Las plantillas de https://github.com/GeiserX/docker-templates fijan una versión
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Cuando el movimiento termine bien, pon la huella nueva en el worker y reinicia
-   los dos contenedores.
+   Después de activar la política, reinicia `cashpilot-socket-proxy`. En una sola edición del worker, configura **Repository** con la versión de destino y **Proxy policy fingerprint** con la nueva huella. Configura **Repository** del panel con la misma versión.
 
 ### TrueNAS SCALE { #truenas-scale }
 

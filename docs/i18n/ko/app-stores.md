@@ -1,5 +1,5 @@
 ---
-source_hash: e0e799c9ced4
+source_hash: 86d3e69aaa38
 ---
 # 앱 스토어 { #app-stores }
 
@@ -86,8 +86,9 @@ Community Applications는 설치된 컨테이너를 절대 변경하지 않기 �
    템플릿에서 **Filtered socket** 경로, `DOCKER_HOST`, 핑거프린트,
    `--label cashpilot.deployed-by=worker` 추가 매개변수를 추가하십시오. 또는
    컨테이너를 제거하고 같은 **Data** 폴더로 템플릿을 다시 설치하십시오.
+   **Repository**를 정책에 사용한 것과 같은 `X.Y.Z` 버전으로 설정합니다.
 
-https://github.com/GeiserX/docker-templates의 템플릿은 대시보드와 워커의 버전을 고정합니다. 설치된 컨테이너는 저장된 이미지 태그를 유지합니다. 업그레이드하려면 두 컨테이너의 **Repository**를 현재 템플릿에 맞게 수정하세요. 워커를 시작하기 전에 대상 버전용 정책 명령을 실행하세요. 정책을 업데이트하는 방법:
+https://github.com/GeiserX/docker-templates의 템플릿은 대시보드와 워커를 특정 릴리스에 고정합니다. 설치된 컨테이너는 저장된 이미지 태그를 유지합니다. 업그레이드할 때는 워커를 먼저 중지하고 현재 프록시 템플릿에서 대상 워커 버전의 정책 명령을 찾습니다.
 
 1. 정책 명령을 다시 실행하십시오. 이 명령은 새 후보를 작성하기 전에 이전 실행에서
    남은 후보를 모두 제거합니다. 명령이 실패하면 여기서 멈추십시오.
@@ -104,8 +105,7 @@ https://github.com/GeiserX/docker-templates의 템플릿은 대시보드와 워�
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   이동이 성공하면 워커에 새 핑거프린트를 넣고 두 컨테이너를 모두
-   재시작하십시오.
+   정책을 적용한 다음 `cashpilot-socket-proxy`를 다시 시작합니다. 워커의 **Repository**를 대상 버전으로, **Proxy policy fingerprint**를 새 지문으로 설정하고 한 번에 적용합니다. 대시보드의 **Repository**도 같은 버전으로 설정합니다.
 
 ### TrueNAS SCALE { #truenas-scale }
 
