@@ -1207,8 +1207,7 @@ _POLICY_STUB = r"""
 eval "$(declare -f ip | sed '1s/^ip /stub_ip /')"
 ip() {
   case "$*" in
-    "-4 rule show") printf '%s\n' "0:	from all lookup local" "100:	from all to 192.0.2.0/24 lookup 100" "32766:	from all lookup main" "32767:	from all lookup default" ;;
-    "-4 route get 192.0.2.0 from 10.213.0.6 iif cpvm-host") printf '%s\n' "192.0.2.0 from 10.213.0.6 via ${OFFICE_GW} dev eth0 table 100" "    cache iif cpvm-host" ;;
+    "-4 rule show") printf '%s\n' "0:	from all lookup local" ${TO_RULE:+"100:	from all to 192.0.2.0/24 lookup 100"} "32766:	from all lookup main" "32767:	from all lookup default" ;;
     *) stub_ip "$@" ;;
   esac
 }
@@ -1217,15 +1216,18 @@ ip() {
 
 @pytest.mark.parametrize("desktop", [False, True])
 @pytest.mark.parametrize(
-    "gw,dropped", [("192.168.1.254", True), ("192.168.1.1", False)], ids=["second-router", "the-paths-gateway"]
+    "gw,rule,dropped",
+    [("192.168.1.254", True, True), ("192.168.1.1", True, True), ("192.168.1.1", False, False)],
+    ids=["second-router", "the-paths-gateway", "no-rule"],
 )
-def test_a_public_subnet_a_policy_rule_sends_to_another_router_is_dropped(desktop, gw, dropped):
-    # A rule sends an office's public subnet to a table whose only route is a
-    # default through a second router on the uplink. The guest's lookup for
-    # 1.1.1.1 still names the main gateway, so only the rule shows the hop.
-    rules = _render(
-        _POLICY_STUB + "render_ns_rules", desktop, EXTRA_ROUTES=f"default via {gw} dev eth0 table 100", OFFICE_GW=gw
-    )
+def test_a_public_prefix_a_policy_rule_names_is_dropped(desktop, gw, rule, dropped):
+    # A rule sends an office's public subnet to a table of its own. Which
+    # router that table picks for each address of the prefix cannot be proven
+    # from one lookup, so every public prefix a `to` rule names is dropped,
+    # even one whose table leads through the path's own gateway. The control:
+    # the same route with no rule naming the prefix stays open.
+    routes = f"default via {gw} dev eth0 table 100" if rule else f"192.0.2.0/24 via {gw} dev eth0"
+    rules = _render(_POLICY_STUB + "render_ns_rules", desktop, EXTRA_ROUTES=routes, TO_RULE="1" if rule else "")
     drop = "-A FORWARD -i cpvm-tap -d 192.0.2.0/24 -m comment --comment cpvm:connected-192.0.2.0/24 -j DROP"
     assert (drop in rules) is dropped
 

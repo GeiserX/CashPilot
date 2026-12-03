@@ -273,22 +273,19 @@ guest_path() {
 # second router. Every table counts, and a route stays open only when its next
 # hop is the guest's path itself. With no path known, every one is dropped.
 # A policy rule can send a public prefix to a table whose only route is a
-# default through another hop, which the table scan cannot see: each `to`
-# selector is looked up as the guest's packet would be, and dropped unless it
-# leaves by the path. A rule that picks such a table by port, protocol, tos
-# or fwmark instead of by destination is not modelled.
+# default through another hop, which the table scan cannot see, and which
+# router it picks can differ address by address inside the prefix. No lookup
+# is trusted for that: every public prefix a `to` selector names is dropped,
+# so the guest loses those policy-routed prefixes, on purpose. The kernel's
+# own local, main and default rules name no `to`. A rule that picks such a
+# table by port, protocol, tos or fwmark instead of by destination is not
+# modelled.
 host_connected_public() {
-  local dst path pdev="" pgw="" rules out dev gw
+  local dst path pdev="" pgw="" rules
   if path=$(guest_path); then read -r pdev pgw <<<"$path"; fi
   rules=$(ip -4 rule show) || return 1
   {
-    awk '{for (i = 2; i < NF; i++) if ($i == "to") print $(i + 1)}' <<<"$rules" | while read -r dst; do
-      out=$(ip -4 route get "${dst%/*}" from "$VN_IP" iif "$VETH_HOST" 2>/dev/null) || continue
-      dev=$(awk '{for (i = 1; i < NF; i++) if ($i == "dev") {print $(i + 1); exit}}' <<<"$out")
-      gw=$(awk '{for (i = 1; i < NF; i++) if ($i == "via") {print $(i + 1); exit}}' <<<"$out")
-      [ -n "$gw" ] && [ "$dev" = "$pdev" ] && [ "$gw" = "$pgw" ] && continue
-      echo "$dst"
-    done
+    awk '{for (i = 2; i < NF; i++) if ($i == "to") print $(i + 1)}' <<<"$rules"
     ip -4 route show table all | awk -v veth="$VETH_HOST" -v pdev="$pdev" -v pgw="$pgw" '
       $1 ~ /^(default|local|broadcast|anycast|multicast|unreachable|blackhole|prohibit|throw|nat|nexthop)$/ {next}
       {
