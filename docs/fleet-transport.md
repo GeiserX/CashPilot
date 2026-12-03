@@ -103,7 +103,7 @@ File rules:
 - Writing:
   - Write to a temporary file in the same folder, `fsync` it, then rename it into place.
   - Create the temporary file with `O_EXCL`, so two starts cannot both write one.
-  - Hold an exclusive lock (`flock` on `.fleet_tls.lock`, mode `0600`, in the same folder) from loading or making the identity key until the TLS context has loaded the leaf. Two starts on one folder then never both publish an identity key or mix two leaves. When the lock file cannot be made (a read-only folder), the stack only reads files and publishes a new identity key by hard link, which never replaces one.
+  - Hold an exclusive lock (`flock` on `.fleet_tls.lock`, mode `0600`, in the same folder) from loading or making the identity key until the TLS context has loaded the leaf. Two starts on one folder then never both publish an identity key or mix two leaves. When the lock file cannot be made (a read-only folder), the stack only reads files and publishes a new identity key by hard link, which never replaces one. A start waits at most 5 seconds for a lock another process holds. Past that, the fleet port stays closed and says to stop the other CashPilot on that folder: it never goes on without the lock.
 - A broken key file:
   - A key file that exists but does not parse stops the fleet link.
   - The log names the file and says to restore it or delete it. Deleting it means pairing again.
