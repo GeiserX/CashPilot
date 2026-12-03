@@ -1,6 +1,7 @@
 """Tests for the async SQLite database layer."""
 
 import asyncio
+import json
 import os
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, patch
@@ -609,10 +610,25 @@ class TestAlerts:
                 is None
             )
             assert (await database.list_alerts())[0]["refused_at"] == newest.isoformat()
-            assert await database.record_alert("account_disabled", "iproyal", "refused", category="collector") is None
+            evidence = {"collector_at": first.isoformat(), "copies": [[1, "paw", newest.isoformat(), True]]}
+            assert (
+                await database.record_alert(
+                    "account_disabled",
+                    "iproyal",
+                    "refused",
+                    category="collector",
+                    refused_at=newest,
+                    account_evidence=evidence,
+                )
+            ) is None
             [row] = await database.list_alerts()
             assert row["category"] == "collector"
+            assert row["refused_at"] == newest.isoformat()
+            assert json.loads(row["account_evidence"]) == evidence
+            assert await database.record_alert("account_disabled", "iproyal", "refused", category="collector") is None
+            [row] = await database.list_alerts()
             assert row["refused_at"] is None
+            assert row["account_evidence"] is None
 
         asyncio.run(run())
 
