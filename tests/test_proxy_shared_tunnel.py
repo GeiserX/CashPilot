@@ -8321,6 +8321,24 @@ class TestInterruptedCopyMoveRecovery:
         assert proxy_tunnel.recover_moves(0) == [f"removed {original.name}"]
         assert destination.status == _gate(docker, destination).status == "exited"
 
+    @pytest.mark.parametrize("stop_clone", [False, True])
+    def test_a_retry_cannot_send_delete_until_the_existing_commit_is_flushed(self, docker, committed_clone, stop_clone):
+        name, original, _, _ = committed_clone
+        if stop_clone:
+            proxy_tunnel.stop("bitping", 3)
+        flush = proxy_tunnel._flush_unchanged
+
+        def refuse_move_flush(path):
+            if path == proxy_tunnel.MOVE_MARKER:
+                raise proxy_tunnel._NotFlushed("move directory unavailable")
+            flush(path)
+
+        with patch.object(proxy_tunnel, "_flush_unchanged", refuse_move_flush):
+            assert proxy_tunnel.recover_moves(0) == []
+
+        assert original.id in docker.by_id and name in proxy_tunnel.half_done_changes()
+        assert proxy_tunnel.recover_moves(0) == [f"removed {original.name}"]
+
     @pytest.mark.parametrize("remove_all", [False, True])
     def test_removing_a_copy_drops_its_pending_clear_even_if_trip_cleanup_fails(self, docker, committed_clone, remove_all):
         name, original, clone, _ = committed_clone
@@ -8493,7 +8511,7 @@ class TestInterruptedCopyMoveRecovery:
         assert docker.named(name) is original and original.status == "exited"
         assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
 
-    @pytest.mark.parametrize("failure", ["worker exit", "source unreadable", "hold unwritable"])
+    @pytest.mark.parametrize("failure", ["before commit", "worker exit", "source unreadable", "hold unwritable"])
     def test_a_cap_move_keeps_its_hold_until_the_source_is_checked_after_delete(self, docker, failure):
         _deploy_isolated()
         name = proxy_tunnel.earner_name("bitping", 3)
@@ -8502,6 +8520,7 @@ class TestInterruptedCopyMoveRecovery:
         proxy_tunnel.stop("bitping", 3)
         source.attrs["HostConfig"]["Dns"] = None
         remove, get = original.remove, docker.get
+        record = proxy_tunnel._record_pair
         deleted = False
 
         def remove_as_source_trips(**kwargs):
@@ -8517,11 +8536,19 @@ class TestInterruptedCopyMoveRecovery:
                 raise APIError("source unavailable")
             return get(key)
 
+        def record_as_worker_exits(path, *ids, **kwargs):
+            if failure == "before commit" and path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "committed":
+                record(path, *ids, **kwargs)
+                _tripped(_gate(docker, source))
+                raise SystemExit("worker stopped at the commit write")
+            return record(path, *ids, **kwargs)
+
         hold_write = patch.object(proxy_tunnel, "_hold_for_trip", side_effect=proxy_tunnel.ProxyTunnelError("read only"))
-        expected = SystemExit if failure == "worker exit" else proxy_tunnel.TunnelTripped
+        expected = SystemExit if failure in ("before commit", "worker exit") else proxy_tunnel.TunnelTripped
         with (
             patch.object(original, "remove", remove_as_source_trips),
             patch.object(docker, "get", read_container),
+            patch.object(proxy_tunnel, "_record_pair", record_as_worker_exits),
             hold_write if failure == "hold unwritable" else contextlib.nullcontext(),
         ):
             with pytest.raises(expected):
@@ -8548,6 +8575,29 @@ class TestInterruptedCopyMoveRecovery:
             patch.object(orchestrator, "_pull_until", return_value="pull denied"),
             patch.object(docker.images, "get", missing_image),
             pytest.raises(orchestrator.ContainerRuntimeError),
+        ):
+            _deploy_isolated()
+
+        assert original.id in docker.by_id and docker.named(name) is clone
+        assert clone.status == "exited" and name in proxy_tunnel.held()
+
+    def test_an_expired_deploy_leaves_the_committed_original_in_place(self, docker, committed_clone):
+        name, original, clone, _ = committed_clone
+        proxy_tunnel.stop("bitping", 3)
+        pulled = False
+
+        def pull_image(*args, **kwargs):
+            nonlocal pulled
+            pulled = True
+
+        def refuse_after_pull(*args, **kwargs):
+            if pulled:
+                raise orchestrator.PastDeadline("expired")
+
+        with (
+            patch.object(orchestrator, "_pull_until", pull_image),
+            patch.object(orchestrator, "_refuse_past", refuse_after_pull),
+            pytest.raises(orchestrator.PastDeadline),
         ):
             _deploy_isolated()
 

@@ -532,6 +532,11 @@ def _move_record(name: str) -> tuple[str, str, str, str]:
     return markers[0], old_id, clone_id, phases[0] if phases else ""
 
 
+def _flush_move_commit() -> None:
+    with _held_lock:
+        _flush_unchanged(MOVE_MARKER)
+
+
 def _move_ids_are_absent(client: Any, old_id: str, clone_id: str) -> bool:
     return (
         old_id != clone_id
@@ -3027,21 +3032,23 @@ def _remove_original(
         _remove_quietly(original, stop_timeout, volumes=replacing_tunnel, stop=False)
     else:
         cap_hold = clear_hold is not None and bool(recovery_source_id)
-        if not committed:
-            # A lost DELETE reply can outlive an inspect that still sees the
-            # original. Persist the decision while the hold is still in place.
-            try:
-                _record_pair(MOVE_MARKER, *move, phase="committed")
-            except ProxyTunnelError as exc:
-                raise _MoveCommitPending(str(exc), exc.status_code) from exc
-        if cap_hold:
-            try:
+        try:
+            if cap_hold:
                 # A worker exit or unreadable source also leaves the cap's
                 # Start unconfirmed. Keep it held until a source check succeeds.
                 _set_id(HELD_MARKER, move[0] + _WATCHDOG_CLEAR_SUFFIX, True, strict=True)
-            except ProxyTunnelError as exc:
-                raise _MoveCommitPending(str(exc), exc.status_code) from exc
-        elif clear_hold:
+            if committed:
+                _flush_move_commit()
+            else:
+                # A lost DELETE reply can outlive an inspect that still sees
+                # the original. Persist the decision while the hold is in place.
+                _record_pair(MOVE_MARKER, *move, phase="committed")
+        except ProxyTunnelError as exc:
+            raise _MoveCommitPending(str(exc), exc.status_code) from exc
+        except OSError as exc:
+            logger.warning("Could not flush the move of %s: %s", move[0], exc)
+            raise _MoveCommitPending(t("err.proxy_tunnel.could_not_record_created_container", name=move[0])) from exc
+        if clear_hold and not cap_hold:
             try:
                 clear_hold()
             except ProxyTunnelError as exc:
@@ -3491,6 +3498,7 @@ def _deploy(
         _get(client, name + suffix) is not None for suffix in (STAGED_SUFFIX, MOVING_SUFFIX)
     ):
         with _swap_lock:
+            orchestrator._refuse_past(deadline, image)
             _settle_move(client, name, 0)
     _require_settled_move(client, name)
     if expected_container is not None:
@@ -4533,6 +4541,11 @@ def _start(
 
 def _retire_committed_move_original(client: Any, name: str, original: Any) -> bool:
     """Clear a verified leftover so the committed copy can move to a new tunnel."""
+    try:
+        _flush_move_commit()
+    except OSError as exc:
+        logger.warning("Could not flush the move of %s: %s", name, exc)
+        return False
     try:
         with contextlib.suppress(NotFound):
             original.remove(force=True, v=False)
