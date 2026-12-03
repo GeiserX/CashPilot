@@ -2709,12 +2709,24 @@ def test_the_red_run_needs_every_live_target_to_answer_through_the_opened_fence(
     # Desktop mode's uplink-only and DNAT drops are opened too; server mode has neither.
     fwd = "iptables -w -I CPVM-FWD 1 -i cpvm-host -m comment --comment cpvm:red-test -j ACCEPT"
     assert (fwd in opened) is desktop
+    # A target off the uplink (tailnet-dns through tailscale0) needs NAT on
+    # its own device too, or its reply never comes back. Server mode has it.
+    masq = "iptables -w -t nat -I CPVM-POST 1 -s 10.213.0.4/30 ! -o cpvm-host -m comment --comment cpvm:red-test -j MASQUERADE"
+    assert (masq in opened) is desktop
 
 
-def test_the_red_run_is_not_back_while_desktop_forwarding_is_still_open():
+@pytest.mark.parametrize(
+    "left",
+    [
+        '[ "$*" = "-w -S CPVM-FWD" ] && echo "-A CPVM-FWD -i cpvm-host -m comment --comment cpvm:red-test -j ACCEPT"',
+        '[ "$*" = "-w -t nat -S CPVM-POST" ] && echo "-A CPVM-POST -s 10.213.0.4/30 ! -o cpvm-host -m comment --comment cpvm:red-test -j MASQUERADE"',
+    ],
+    ids=["forward", "nat"],
+)
+def test_the_red_run_is_not_back_while_desktop_forwarding_is_still_open(left):
     body = _RED_RUN.replace(
         'iptables() { echo "iptables $*" >>"$CALLS"; }',
-        'iptables() { echo "iptables $*" >>"$CALLS"; [ "$*" = "-w -S CPVM-FWD" ] && echo "-A CPVM-FWD -i cpvm-host -m comment --comment cpvm:red-test -j ACCEPT"; return 0; }',
+        'iptables() { echo "iptables $*" >>"$CALLS"; ' + left + "; return 0; }",
     )
     out = _ok(_desktop(body, "1", r"192.168.1.1 53 reached\n10.213.0.1 22 refused\n")).splitlines()
     assert out[0] == "RC=1"

@@ -2998,8 +2998,11 @@ cmd_verify() {
     # Desktop mode's host forwarding drops a rewritten connection and any
     # path but the uplink: open those too, or a target routed another way
     # (a tailnet address through tailscale0) stays blocked.
+    # Such a target leaves by another device than the uplink, which Desktop
+    # mode's NAT does not cover: without it the reply never comes back.
     if is_desktop; then
       iptables -w -I CPVM-FWD 1 -i "$VETH_HOST" -m comment --comment cpvm:red-test -j ACCEPT
+      iptables -w -t nat -I CPVM-POST 1 -s "$VETH_NET" ! -o "$VETH_HOST" -m comment --comment cpvm:red-test -j MASQUERADE
     fi
     selftest_once loud || true
     # Every target with a live control must answer the guest, with a
@@ -3022,7 +3025,7 @@ cmd_verify() {
     trap - EXIT
     if ! fp_same "$(ns_fingerprint)" "$(cat "$STATE/fence.golden" 2>/dev/null)" ||
       iptables -w -S CPVM-IN | grep -q cpvm:red-test || ! tap_up ||
-      { is_desktop && iptables -w -S CPVM-FWD | grep -q cpvm:red-test; }; then
+      { is_desktop && { iptables -w -S CPVM-FWD | grep -q cpvm:red-test || iptables -w -t nat -S CPVM-POST | grep -q cpvm:red-test; }; }; then
       die "the fence is not back after the red run; the guard writes it back within a minute (see: cashpilot-vm status)"
     fi
     say "Fence written back by the guard (exact match). GREEN run:"
