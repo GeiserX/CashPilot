@@ -751,6 +751,7 @@ _pool_hashrate: dict[str, tuple[float, str]] = {}
 # the old refusal in its log after the account is restored, and without this a
 # later 429 or UI restart raised the alert and pushed again.
 _BALANCE_READ_KEY = "_balance_read_at:"
+_balance_reads: dict[str, datetime] = {}
 # The alert stays one alert for as long as the account stays disabled: it is
 # cleared, and so armed again, only when the account comes back.
 _ACCOUNT_DISABLED_COOLDOWN_HOURS = 24 * 365
@@ -772,6 +773,7 @@ async def _record_balance_reads(balance_reads: dict[str, datetime]) -> None:
     """Remember when a balance was read, for the services whose refusal the worker can report."""
     for slug, read_at in balance_reads.items():
         if _declares_account_disabled(slug):
+            _balance_reads[slug] = max(read_at, _balance_reads.get(slug, read_at))
             try:
                 await database.set_config(_BALANCE_READ_KEY + slug, read_at.isoformat())
             except Exception as exc:  # noqa: BLE001 - losing the stamp only keeps an alert up
@@ -779,10 +781,12 @@ async def _record_balance_reads(balance_reads: dict[str, datetime]) -> None:
 
 
 async def _balance_read_at(slug: str) -> datetime | None:
+    observed = _balance_reads.get(slug)
     try:
-        return _docker_time(await database.get_config(_BALANCE_READ_KEY + slug))
-    except Exception:  # noqa: BLE001 - unknown means no read to compare against
-        return None
+        saved = _docker_time(await database.get_config(_BALANCE_READ_KEY + slug))
+    except Exception:  # noqa: BLE001 - the latest successful in-process read is still evidence
+        return observed
+    return max((at for at in (observed, saved) if at is not None), default=None)
 
 
 async def _account_disabled_evidence(statuses: list[dict[str, Any]]) -> tuple[dict[str, datetime | None], set[str]]:
@@ -803,8 +807,9 @@ async def _account_disabled_evidence(statuses: list[dict[str, Any]]) -> tuple[di
             observed.add(slug)
         elif status.get("status") not in ("missing", "unknown"):
             observed.add(slug)
-    for slug in _disabled_by_logs.keys() - observed:
-        refusals[slug] = {_disabled_by_logs[slug]}
+    for slug, refused_at in _disabled_by_logs.items():
+        if slug in refusals or slug not in observed:
+            refusals.setdefault(slug, set()).add(refused_at)
 
     collected_ok = _collected_ok_last_run
     already_alerting = _account_disabled.keys() - _account_disabled_clear_failed
@@ -847,12 +852,11 @@ async def _account_disabled_check(statuses: list[dict[str, Any]]) -> set[str]:
                 _account_disabled_clear_failed.add(slug)
                 logger.warning("Could not clear the %s account-disabled alert: %s", slug, exc)
             else:
-                _account_disabled.pop(slug)
+                _account_disabled.pop(slug, None)
                 _account_disabled_clear_failed.discard(slug)
                 logger.info("%s: cleared the previous account-disabled alert", slug)
         for slug in sorted(disabled - _account_disabled_clear_failed):
             message = _account_disabled_message(slug)
-            _account_disabled[slug] = message
             # Store which source must show recovery after a restart. Legacy
             # rows have no source and stay pending until collection resolves it.
             source = None
@@ -860,19 +864,30 @@ async def _account_disabled_check(statuses: list[dict[str, Any]]) -> set[str]:
                 source = "collector"
             elif slug not in _restored_account_disabled:
                 source = "log"
-            if alert_id := await database.record_alert(
-                "account_disabled", slug, message, category=source, cooldown_hours=_ACCOUNT_DISABLED_COOLDOWN_HOURS
-            ):
+            try:
+                alert_id = await database.record_alert(
+                    "account_disabled", slug, message, category=source, cooldown_hours=_ACCOUNT_DISABLED_COOLDOWN_HOURS
+                )
+            except Exception as exc:  # noqa: BLE001 - retain an existing container warning and retry
+                logger.warning("Could not save the %s account-disabled alert: %s", slug, exc)
+                continue
+            _account_disabled[slug] = message
+            if alert_id:
                 name = (catalog.get_service(slug) or {}).get("name") or slug
                 _spawn(
                     _push_alert(
-                        "account_disabled", slug, t("alert.title.account_disabled", name=name), message, alert_id
+                        "account_disabled",
+                        slug,
+                        t("alert.title.account_disabled", name=name),
+                        message,
+                        alert_id,
+                        expected_category=source,
                     )
                 )
         _collector_alerts = _with_account_disabled(_collector_alerts)
     except Exception as exc:  # noqa: BLE001 - a diagnostic must not break the health check
         logger.warning("Account-disabled check failed: %s", exc)
-    return disabled | _account_disabled_clear_failed
+    return set(_account_disabled)
 
 
 def _with_account_disabled(alerts: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -1536,6 +1551,7 @@ async def _push_alert(
     *,
     urgent: bool | None = None,
     local: datetime | None = None,
+    expected_category: str | None = None,
 ) -> bool:
     """Push an alert out-of-band, and make a total delivery failure retryable.
 
@@ -1598,7 +1614,10 @@ async def _push_alert(
         if kind == "worker":
             _worker_last_offline_push.pop(subject, None)
         try:
-            undeduped = await database.delete_alert(alert_id)
+            if expected_category is None:
+                undeduped = await database.delete_alert(alert_id)
+            else:
+                undeduped = await database.delete_alert(alert_id, expected_category=expected_category)
         except Exception as exc:  # noqa: BLE001
             undeduped = False
             logger.warning("Could not un-dedupe alert %s after failed delivery: %s", alert_id, exc)
@@ -1949,6 +1968,13 @@ async def _warm_collector_alerts() -> None:
         if key in seen:
             continue
         seen.add(key)
+        if alert["kind"] == "account_disabled" and alert.get("category") == "collector":
+            refused_at = _docker_time(alert.get("created_at"))
+            if refused_at is not None:
+                read_at = await _balance_read_at(alert["subject"])
+                if read_at is not None and read_at > refused_at:
+                    _account_disabled_clear_failed.add(alert["subject"])
+                    continue
         message = alert["message"]
         if alert["kind"] == "notice":
             # A row stored before notices masked device ids holds the full id
