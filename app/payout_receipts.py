@@ -523,7 +523,11 @@ async def receipts(
     now = _now()
     for stale in [k for k, (expires, _) in _cache.items() if expires <= now]:
         del _cache[stale]
-    _cache[cache_key] = (now + (CACHE_TTL if arrived else NEGATIVE_TTL), dict(out))
+    # An incomplete refresh cannot replace a still-valid answer. Return the
+    # incomplete result to the caller so it suppresses any overdue warning.
+    cached = _cache.get(cache_key)
+    if arrived is not None or not cached or cached[1]["state"] != KNOWN:
+        _cache[cache_key] = (now + (CACHE_TTL if arrived else NEGATIVE_TTL), dict(out))
     return out
 
 
