@@ -853,8 +853,10 @@ def test_dashboard_port_is_read_like_the_dashboard_host(monkeypatch):
     assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--port=9000"]) == 9000
     assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--port", "1", "--port", "2"]) == 2
     assert fleet_tls.dashboard_port(["uvicorn", "app.main:app"]) == 8000
-    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--uds", "/tmp/s"]) is None
-    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--fd", "3"]) is None
+    # A socket or descriptor still gives the port: uvicorn may bind TCP anyway.
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--uds", "/tmp/s"]) == 8000
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--uds", "/tmp/s", "--port", "9000"]) == 9000
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--fd", "3"]) == 8000
     assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--port", "abc"]) is None
 
 
@@ -889,6 +891,24 @@ async def test_the_dashboard_port_is_refused_as_the_fleet_port(tmp_path, monkeyp
     assert fl.server is None
     with socket.socket() as probe:  # nothing holds the port
         probe.bind(("127.0.0.1", port))
+
+
+@pytest.mark.asyncio
+async def test_the_dashboard_port_is_refused_even_with_a_uds_in_the_environment(tmp_path, monkeypatch):
+    """uvicorn loads UVICORN_UDS from an --env-file after its own parse and still binds the TCP --port."""
+    port = _free_port()
+    monkeypatch.setenv("UVICORN_UDS", str(tmp_path / "dash.sock"))
+    monkeypatch.setattr(fleet_tls.sys, "argv", ["uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)])
+    monkeypatch.setenv("CASHPILOT_FLEET_PORT", str(port))
+    fl = fleet_tls.FleetListener(object(), host="127.0.0.1", folder=tmp_path)
+    await fl.start()
+    try:
+        s = fleet_tls.status()
+        assert s["state"] == "listener_failed", s
+        assert f"CASHPILOT_FLEET_PORT is {port}, the dashboard's own port ({port})" in s["error"]
+        assert fl.server is None
+    finally:
+        await fl.stop()
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX process handling")

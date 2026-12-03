@@ -686,9 +686,15 @@ def dashboard_port(argv: list[str] | None = None) -> int | None:
     Parsed by uvicorn's own click command, so the last ``--port`` wins in
     either form, a ``--port=...`` that is the value of another option is not
     taken as the port, and ``UVICORN_PORT`` then uvicorn's default 8000 apply
-    as in uvicorn. The image CMD passes ``--port 8080``. None when the
-    dashboard listens on a socket or file descriptor instead, or the value is
-    not a number.
+    as in uvicorn. The image CMD passes ``--port 8080``. None only when the
+    value is not a number.
+
+    A ``--uds`` or ``--fd`` does not make it None. uvicorn reads an
+    ``--env-file`` after its own parse, so a ``UVICORN_UDS`` from that file is
+    in the environment when this runs, while uvicorn itself still binds the TCP
+    ``--port``. The fleet port binds first, during the lifespan, so it must
+    never take that port. The cost: a fleet port equal to a port the dashboard
+    does not use (it listens on a socket) is refused too.
     """
     import uvicorn  # uvicorn.main is the click command the uvicorn CLI runs
 
@@ -697,10 +703,7 @@ def dashboard_port(argv: list[str] | None = None) -> int | None:
         ctx = uvicorn.main.make_context("uvicorn", list(args[1:]), resilient_parsing=True)
     except Exception:  # a bad value click cannot convert, e.g. --port abc
         return None
-    params = ctx.params
-    if params.get("uds") or params.get("fd") is not None:
-        return None
-    port = params.get("port")
+    port = ctx.params.get("port")
     return port if isinstance(port, int) else None
 
 
