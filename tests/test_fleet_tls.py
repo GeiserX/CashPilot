@@ -1472,11 +1472,14 @@ async def test_a_failed_serve_loop_closes_open_keep_alive_connections(tmp_path, 
         await fl.stop()
 
 
-async def _request_in_flight_when_the_loop_fails(tmp_path, monkeypatch, release_after: float | None) -> list[str]:
-    """Fail the fleet server's loop while one request is still in the app.
+async def _request_in_flight_when_the_loop_fails(
+    tmp_path, monkeypatch, release_after: float | None
+) -> tuple[list[str], object]:
+    """Fail the fleet server's loop while one request is still in the app, and stop() right away.
 
-    Returns what the app recorded by the time the serving task (and stop())
-    finished: "done" when it was waited for, "cancelled" when it was cancelled.
+    Returns what the app recorded by the time stop() returned ("done" when it
+    was waited for, "cancelled" when it was cancelled), and what the client
+    got: the body, or the error it raised.
     """
     import uvicorn
 
@@ -1518,9 +1521,11 @@ async def _request_in_flight_when_the_loop_fails(tmp_path, monkeypatch, release_
         if release_after is not None:
             asyncio.get_running_loop().call_later(release_after, release.set)
         gate.set()
-        await asyncio.wait_for(asyncio.gather(fl.task, return_exceptions=True), 10)
-        await fl.stop()
-        return list(seen)
+        await asyncio.wait_for(fl.stop(), 10)
+        seen_at_stop = list(seen)
+        await asyncio.wait_for(asyncio.gather(fl.task, return_exceptions=True), 1)
+        (answer,) = await asyncio.wait_for(asyncio.gather(client, return_exceptions=True), 10)
+        return seen_at_stop, answer
     finally:
         release.set()
         conn.close()
@@ -1530,15 +1535,19 @@ async def _request_in_flight_when_the_loop_fails(tmp_path, monkeypatch, release_
 
 @pytest.mark.asyncio
 async def test_a_failed_serve_loop_waits_for_a_request_still_in_the_app(tmp_path, monkeypatch):
-    """An earnings import still writing when the loop fails finishes before stop() returns."""
-    seen = await _request_in_flight_when_the_loop_fails(tmp_path, monkeypatch, release_after=0.3)
+    """An earnings import still writing when the loop fails finishes before stop() returns.
+
+    And its answer reaches the box: the connections close only after the drain.
+    """
+    seen, answer = await _request_in_flight_when_the_loop_fails(tmp_path, monkeypatch, release_after=0.3)
     assert seen == ["done"], "stop() returned while a fleet request was still in the app"
+    assert answer == b"ok", f"the request finished in the drain but its answer was lost: {answer!r}"
 
 
 @pytest.mark.asyncio
 async def test_a_failed_serve_loop_cancels_a_request_that_outlives_the_drain(tmp_path, monkeypatch):
-    monkeypatch.setattr(fleet_tls, "FAILED_DRAIN_TIMEOUT", 0.2, raising=False)
-    seen = await _request_in_flight_when_the_loop_fails(tmp_path, monkeypatch, release_after=None)
+    monkeypatch.setattr(fleet_tls, "DRAIN_TIMEOUT", 0.2)
+    seen, _answer = await _request_in_flight_when_the_loop_fails(tmp_path, monkeypatch, release_after=None)
     assert seen == ["cancelled"], "stop() returned while a fleet request was still in the app"
 
 
@@ -1570,8 +1579,8 @@ async def _start_with_a_request_in_the_app(tmp_path, monkeypatch, app):
 @pytest.mark.asyncio
 async def test_a_request_slow_to_clean_up_after_its_cancel_is_named_in_a_warning(tmp_path, monkeypatch, caplog):
     """The wait after the cancel is bounded too, and stop() says it left a request still running."""
-    monkeypatch.setattr(fleet_tls, "FAILED_DRAIN_TIMEOUT", 0.2)
-    monkeypatch.setattr(fleet_tls, "FAILED_CANCEL_TIMEOUT", 0.2, raising=False)
+    monkeypatch.setattr(fleet_tls, "DRAIN_TIMEOUT", 0.2)
+    monkeypatch.setattr(fleet_tls, "CANCEL_TIMEOUT", 0.2)
     entered = asyncio.Event()
     cleanup = asyncio.Event()
     seen: list[str] = []
@@ -1591,10 +1600,10 @@ async def test_a_request_slow_to_clean_up_after_its_cancel_is_named_in_a_warning
         await asyncio.wait_for(entered.wait(), 5)
         caplog.set_level(logging.WARNING, logger=fleet_tls.logger.name)
         gate.set()
-        await asyncio.wait_for(asyncio.gather(fl.task, return_exceptions=True), 5)
         await asyncio.wait_for(fl.stop(), 5)
         assert seen == ["cancelled"]
         assert "1 fleet request(s) still running 0.2 s after being cancelled" in caplog.text, caplog.text
+        await asyncio.wait_for(asyncio.gather(fl.task, return_exceptions=True), 1)
     finally:
         cleanup.set()
         conn.close()
@@ -1605,8 +1614,8 @@ async def test_a_request_slow_to_clean_up_after_its_cancel_is_named_in_a_warning
 @pytest.mark.asyncio
 async def test_stop_running_out_of_time_still_lets_the_drain_cancel_the_request(tmp_path, monkeypatch):
     """The loop fails while stop() waits; stop()'s own timeout comes in the middle of the drain."""
-    monkeypatch.setattr(fleet_tls, "FAILED_DRAIN_TIMEOUT", 0.6)
-    monkeypatch.setattr(fleet_tls, "STOP_TIMEOUT", 0.3, raising=False)
+    monkeypatch.setattr(fleet_tls, "DRAIN_TIMEOUT", 0.6)
+    monkeypatch.setattr(fleet_tls, "STOP_TIMEOUT", 0.3)
     entered = asyncio.Event()
     seen: list[str] = []
 
@@ -1636,7 +1645,7 @@ async def test_stop_running_out_of_time_still_lets_the_drain_cancel_the_request(
 @pytest.mark.asyncio
 async def test_a_caller_that_gives_up_on_stop_leaves_the_drain_running(tmp_path, monkeypatch):
     """A stop() cut short by its caller must not cancel the drain, and a second stop() waits for it."""
-    monkeypatch.setattr(fleet_tls, "FAILED_DRAIN_TIMEOUT", 1.0)
+    monkeypatch.setattr(fleet_tls, "DRAIN_TIMEOUT", 1.0)
     monkeypatch.setattr(fleet_tls, "STOP_TIMEOUT", 0.3)
     entered = asyncio.Event()
     seen: list[str] = []
@@ -1666,6 +1675,89 @@ async def test_a_caller_that_gives_up_on_stop_leaves_the_drain_running(tmp_path,
         conn.close()
         await asyncio.gather(client, return_exceptions=True)
         await fl.stop()
+
+
+def _slow_to_clean_up(seen: list[str], entered: asyncio.Event, cleanup: float):
+    """An app whose request runs until it is cancelled, then takes ``cleanup`` seconds to end (a rollback)."""
+
+    async def app(scope, receive, send):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            seen.append("cancelled")
+            await asyncio.sleep(cleanup)
+            seen.append("cleaned up")
+            raise
+
+    return app
+
+
+async def _post_in_background(port: int):
+    conn = http.client.HTTPSConnection("127.0.0.1", port, context=fleet_tls.pinning_client_context(), timeout=10)
+
+    def post():
+        conn.request("POST", "/api/workers/heartbeat", body=b"{}", headers={"Content-Type": "application/json"})
+        return conn.getresponse().read()
+
+    return conn, asyncio.ensure_future(asyncio.to_thread(post))
+
+
+@pytest.mark.asyncio
+async def test_stop_waits_for_a_request_uvicorn_cancelled_at_its_graceful_timeout(tmp_path):
+    """uvicorn cancels what outlives its grace period and does not wait for it.
+
+    stop() must still wait, or the lifespan closes the database under a
+    request that is still rolling back.
+    """
+    entered = asyncio.Event()
+    seen: list[str] = []
+    fl = fleet_tls.FleetListener(_slow_to_clean_up(seen, entered, 0.3), host="127.0.0.1", port=0, folder=tmp_path)
+    await fl.start()
+    fl.server.config.timeout_graceful_shutdown = 0.2
+    conn, client = await _post_in_background(fl.bound_port)
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        await asyncio.wait_for(fl.stop(), 10)
+        assert seen == ["cancelled", "cleaned up"], "stop() returned while a fleet request was still in the app"
+        assert not fl.task.cancelled(), "stop() ran out of time; uvicorn's own timeout was not the one tested"
+    finally:
+        conn.close()
+        await asyncio.gather(client, return_exceptions=True)
+        await fl.stop()
+
+
+@pytest.mark.asyncio
+async def test_stop_running_out_of_time_on_a_plain_stop_still_drains(tmp_path, monkeypatch):
+    """stop() cancels the server before uvicorn's grace period ends: the drain still cancels and waits."""
+    monkeypatch.setattr(fleet_tls, "STOP_TIMEOUT", 0.3)
+    monkeypatch.setattr(fleet_tls, "DRAIN_TIMEOUT", 0.2)
+    entered = asyncio.Event()
+    seen: list[str] = []
+    fl = fleet_tls.FleetListener(_slow_to_clean_up(seen, entered, 0.3), host="127.0.0.1", port=0, folder=tmp_path)
+    await fl.start()
+    assert fl.server.config.timeout_graceful_shutdown > 1, "uvicorn's own timeout would end it first"
+    conn, client = await _post_in_background(fl.bound_port)
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        await asyncio.wait_for(fl.stop(), 10)
+        assert seen == ["cancelled", "cleaned up"], "stop() returned while a fleet request was still in the app"
+        assert fl.task.cancelled(), "stop() did not run out of time; STOP_TIMEOUT was not used"
+    finally:
+        conn.close()
+        await asyncio.gather(client, return_exceptions=True)
+        await fl.stop()
+
+
+#: How a client sees a connection the server closed: EOF (recv() returns b""),
+#: a reset, or a TLS stream cut without close_notify. A timeout is none of these.
+_CLOSED_BY_THE_SERVER = (
+    ConnectionResetError,
+    ConnectionAbortedError,
+    BrokenPipeError,
+    ssl.SSLEOFError,
+    ssl.SSLZeroReturnError,
+)
 
 
 def _loop_factories() -> list:
@@ -1712,29 +1804,21 @@ async def _handshake_after_failure(tmp_path, monkeypatch):
     fl = fleet_tls.FleetListener(app, host="127.0.0.1", port=0, folder=tmp_path)
     await fl.start()
     assert fleet_tls.status()["state"] == "running"
-    servers = list(fl.server.servers)
-    closes_clients = all(hasattr(server, "close_clients") for server in servers)
+    closes_clients = all(hasattr(server, "close_clients") for server in fl.server.servers)
+    # Both loops build the connection's protocol when they accept it, before
+    # the TLS handshake: that is the moment to wait for.
+    protocol = fl.server.config.http_protocol_class
+    accepted = asyncio.Event()
+    build = protocol.__init__
+
+    def init(self, *args, **kwargs):
+        build(self, *args, **kwargs)
+        accepted.set()
+
+    monkeypatch.setattr(protocol, "__init__", init)
     raw = socket.create_connection(("127.0.0.1", fl.bound_port), timeout=5)  # no ClientHello yet
     try:
-
-        def accepted() -> int | None:
-            """Connections the loop accepted; None where the loop does not say (uvloop)."""
-            counts = [getattr(server, "_clients", None) for server in servers]
-            if all(c is not None for c in counts):
-                return sum(len(c) for c in counts)
-            counts = [getattr(server, "_active_count", None) for server in servers]
-            if all(c is not None for c in counts):
-                return sum(counts)
-            return None
-
-        if accepted() is None:
-            await asyncio.sleep(0.5)  # let the loop accept it
-        else:
-            for _ in range(200):
-                if accepted():
-                    break
-                await asyncio.sleep(0.01)
-            assert accepted() == 1, "the server never accepted the connection"
+        await asyncio.wait_for(accepted.wait(), 5)
         gate.set()
         await asyncio.wait_for(asyncio.gather(fl.task, return_exceptions=True), 10)
         _assert_not_offered()
@@ -1746,14 +1830,15 @@ async def _handshake_after_failure(tmp_path, monkeypatch):
                     b"Content-Length: 2\r\n\r\n{}"
                 )
                 answer = b""
-                with contextlib.suppress(OSError):  # ssl.SSLError is an OSError: a close without close_notify
+                with contextlib.suppress(*_CLOSED_BY_THE_SERVER):
                     while chunk := tls.recv(1024):
                         answer += chunk
                 return answer
 
+        # A timeout is not "closed": it fails the test.
         try:
             answer = await asyncio.to_thread(handshake_then_post)
-        except (OSError, ssl.SSLError):
+        except _CLOSED_BY_THE_SERVER:
             answer = b""
         assert calls == [], "a connection accepted before the failure reached the app"
         if closes_clients:
@@ -1837,7 +1922,7 @@ async def test_a_slow_setup_does_not_hold_up_the_dashboard(tmp_path, monkeypatch
 
     monkeypatch.setattr(fleet_tls, "load_or_create_identity", slow_load)
     monkeypatch.setattr(fleet_tls.socket, "create_server", create_server)
-    monkeypatch.setattr(fleet_tls, "SETUP_TIMEOUT", 0.2, raising=False)
+    monkeypatch.setattr(fleet_tls, "SETUP_TIMEOUT", 0.2)
     fl = fleet_tls.FleetListener(object(), host="127.0.0.1", port=0, folder=tmp_path)
     ticks = 0
 
