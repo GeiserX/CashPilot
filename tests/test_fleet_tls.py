@@ -334,8 +334,10 @@ def test_the_dashboard_host_is_read_as_uvicorn_reads_it(monkeypatch):
 def test_the_image_starts_the_dashboard_on_all_interfaces():
     """dashboard_host reads the CMD's --host; if the CMD changes, this must follow."""
     dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
-    cmd = next(line for line in dockerfile.splitlines() if line.startswith("CMD "))
-    assert fleet_tls.dashboard_host(json.loads(cmd[4:])) == "0.0.0.0"
+    cmd = json.loads(next(line for line in dockerfile.splitlines() if line.startswith("CMD "))[4:])
+    assert cmd[:3] == ["python", "-m", "uvicorn"], cmd
+    # Under python -m, sys.argv is uvicorn's __main__.py followed by the arguments.
+    assert fleet_tls.dashboard_host(["uvicorn/__main__.py", *cmd[3:]]) == "0.0.0.0"
     assert "EXPOSE 8080 8443" in dockerfile
 
 
