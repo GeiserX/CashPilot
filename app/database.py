@@ -1834,8 +1834,9 @@ async def upsert_earnings(
         await db.execute(
             """
             INSERT INTO earnings
-                (platform, balance, currency, date, fx_rate_usd, source, earned, payout_address, daily_low)
-            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
+                (platform, balance, currency, date, fx_rate_usd, source, earned, payout_address, daily_low, created_at)
+            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                CASE WHEN ? IS NULL THEN datetime('now') ELSE strftime('%Y-%m-%d %H:%M:%f', 'now') END
             WHERE ? IS NULL OR ? = (SELECT value FROM config WHERE key = 'repocket_email')
             ON CONFLICT(platform, source, date) DO UPDATE SET
                 balance = excluded.balance,
@@ -1866,7 +1867,7 @@ async def upsert_earnings(
                     WHEN earnings.currency IS excluded.currency
                     THEN COALESCE(excluded.fx_rate_usd, earnings.fx_rate_usd)
                     ELSE excluded.fx_rate_usd END,
-                created_at = datetime('now')
+                created_at = excluded.created_at
             -- The balance guard preserves created_at when nothing changed, but it also
             -- meant a row already stored with a NULL rate (written pre-upgrade, or when
             -- the rate was briefly unavailable) could never be back-filled: for a
@@ -1897,6 +1898,7 @@ async def upsert_earnings(
                 earned,
                 payout_address,
                 balance,
+                repocket_email,
                 repocket_email,
                 repocket_email,
                 repocket_email,
@@ -2504,7 +2506,9 @@ async def get_config_masked() -> dict[str, Any]:
 # Settings resubmits the prefilled email. Its timestamp marks the current
 # Repocket account for cash-out eligibility, so preserve it on identical saves.
 _UPSERT_CONFIG = """
-    INSERT INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))
+    INSERT INTO config (key, value, updated_at) VALUES (
+        ?, ?, CASE WHEN ? = 'repocket_email' THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END
+    )
     ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
     WHERE config.key <> 'repocket_email'
        OR config.value IS NOT excluded.value
@@ -2519,7 +2523,7 @@ async def set_config(key: str, value: str) -> None:
     try:
         await db.execute(
             _UPSERT_CONFIG,
-            (key, stored),
+            (key, stored, key),
         )
         await db.commit()
     finally:
@@ -2528,7 +2532,7 @@ async def set_config(key: str, value: str) -> None:
 
 async def set_config_bulk(data: dict[str, str]) -> None:
     """Upsert multiple config entries at once. Secrets are encrypted at rest."""
-    pairs = [(k, encrypt_value(v) if _is_secret_key(k) else v) for k, v in data.items()]
+    pairs = [(k, encrypt_value(v) if _is_secret_key(k) else v, k) for k, v in data.items()]
     db = await _get_db()
     try:
         await db.executemany(
@@ -2546,7 +2550,7 @@ async def set_tariff_config(data: dict[str, str], expected: dict[str, str] | Non
     A matching precondition allows the update. A mismatch leaves every key
     untouched. Report a clear only if the update removes the resolved price.
     """
-    pairs = [(k, encrypt_value(v) if _is_secret_key(k) else v) for k, v in data.items()]
+    pairs = [(k, encrypt_value(v) if _is_secret_key(k) else v, k) for k, v in data.items()]
     DB_DIR.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
         await db.execute("BEGIN IMMEDIATE")
@@ -5696,12 +5700,13 @@ async def record_probable_payout(
     try:
         cursor = await db.execute(
             """
-            INSERT INTO payouts (platform, amount, currency, fx_rate_usd)
-            SELECT ?, ?, ?, ?
+            INSERT INTO payouts (platform, amount, currency, fx_rate_usd, detected_at)
+            SELECT ?, ?, ?, ?,
+                CASE WHEN ? IS NULL THEN datetime('now') ELSE strftime('%Y-%m-%d %H:%M:%f', 'now') END
             WHERE (? IS NULL OR ? = (SELECT value FROM config WHERE key = 'repocket_email'))
             AND NOT EXISTS (SELECT 1 FROM payouts WHERE platform = ? AND confirmed = 0)
             """,
-            (platform, float(amount), currency, fx_rate_usd, repocket_email, repocket_email, platform),
+            (platform, float(amount), currency, fx_rate_usd, repocket_email, repocket_email, repocket_email, platform),
         )
         await db.commit()
         return cursor.lastrowid if cursor.rowcount else None
@@ -5710,7 +5715,12 @@ async def record_probable_payout(
 
 
 async def withdraw_recovered_payout(
-    platform: str, regained: float, within_hours: int = 24, currency: str | None = None
+    platform: str,
+    regained: float,
+    within_hours: int = 24,
+    currency: str | None = None,
+    *,
+    repocket_email: str | None = None,
 ) -> bool:
     """Delete a recent unconfirmed payout guess, and its alert, once the money came back.
 
@@ -5730,6 +5740,7 @@ async def withdraw_recovered_payout(
 
     With ``currency``, only a question in that currency can be withdrawn: on a
     multi-coin pool a rise of 500 SHIB says nothing about a 0.03 XMR payout.
+    With ``repocket_email``, only a question from the current account can be withdrawn.
     """
     query = (
         "DELETE FROM payouts WHERE platform = ? AND confirmed = 0 AND amount <= ? AND detected_at >= datetime('now', ?)"
@@ -5738,6 +5749,13 @@ async def withdraw_recovered_payout(
     if currency is not None:
         query += " AND UPPER(COALESCE(currency, 'USD')) = UPPER(?)"
         params.append(currency or "USD")
+    if repocket_email is not None:
+        query += """
+            AND detected_at > (
+                SELECT COALESCE(updated_at, '') FROM config WHERE key = 'repocket_email' AND value = ?
+            )
+        """
+        params.append(repocket_email)
     DB_DIR.mkdir(parents=True, exist_ok=True)
     async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
         await db.execute("BEGIN IMMEDIATE")

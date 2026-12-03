@@ -1591,6 +1591,7 @@ async def _detect_payout(result: Any, *, repocket_email: str | None = None) -> d
     touched that list — so a detected payout was written to the database and
     then never shown to anybody, which defeats the point of asking.
     """
+    account = {"repocket_email": repocket_email} if repocket_email is not None else {}
     try:
         # Another currency means the user switched coins: no drop to compare.
         # Repocket's payout tier belongs to the account. A balance read before
@@ -1603,7 +1604,9 @@ async def _detect_payout(result: Any, *, repocket_email: str | None = None) -> d
             return None
         try:
             regained = payouts.balance_change(previous, result.balance)
-            withdrawn = await database.withdraw_recovered_payout(result.platform, regained, currency=result.currency)
+            withdrawn = await database.withdraw_recovered_payout(
+                result.platform, regained, currency=result.currency, **account
+            )
         except Exception as exc:  # noqa: BLE001 - must never block detecting a new payout
             withdrawn = False
             logger.warning("Could not check %s for a recovered payout: %s", result.platform, exc)
@@ -1620,7 +1623,6 @@ async def _detect_payout(result: Any, *, repocket_email: str | None = None) -> d
         )
         if not probable:
             return None
-        account = {"repocket_email": repocket_email} if repocket_email is not None else {}
         payout_id = await database.record_probable_payout(
             platform=result.platform,
             amount=probable["amount"],
