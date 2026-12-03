@@ -11088,8 +11088,8 @@
     "source": "fbcea3f3f868"
   },
   "payouts.finding.overdue_tip": {
-    "text": "Saldo przez {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} aż do dziś utrzymywało się na poziomie minimum wypłaty {minimum} {currency} lub wyżej, a na ten adres nigdy nic nie dotarło. Ta usługa sama wypłaca środki, gdy saldo osiągnie to minimum, i nie możesz tego zmienić, więc wypłata powinna już nastąpić. Sprawdź panel usługi.",
-    "source": "e67d85937de0"
+    "text": "Saldo przez {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} aż do ostatniego odczytu utrzymywało się powyżej minimum wypłaty {minimum} {currency} i nadal rosło, a mimo to na ten adres nigdy nic nie dotarło. Ta usługa sama wypłaca środki, gdy saldo przekroczy to minimum, więc wygląda na to, że wypłata powinna już nastąpić. Nie dotyczy to sytuacji, gdy masz z usługą indywidualną umowę dotyczącą wypłat lub otrzymujesz wypłaty przez Lightning. Sprawdź panel usługi.",
+    "source": "5fbfc75f1f48"
   },
   "payouts.go_but_has_earned_nothing": {
     "text": "Brakuje jeszcze {remaining}, ale ostatnio nic tu nie zarobiono, więc przy obecnym tempie minimum nie zostanie osiągnięte wcale.",
@@ -11228,8 +11228,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Kolumna on-chain pokazuje też, czy cokolwiek kiedykolwiek dotarło na każdy adres. Niskie saldo niczego nie dowodzi, bo mogłeś przenieść pieniądze, więc CashPilot odczytuje przelewy przychodzące. Informuje, że wypłata wygląda na opóźnioną, tylko w przypadku usługi, która sama wypłaca środki po osiągnięciu minimum, którego nie możesz zmienić, i tylko wtedy, gdy saldo przez tydzień utrzymywało się na poziomie tego minimum lub wyżej, a nic nigdy nie dotarło.",
-    "source": "36dd13465f91"
+    "text": "Kolumna on-chain pokazuje też, czy cokolwiek kiedykolwiek dotarło na każdy adres. Niskie saldo niczego nie dowodzi, bo mogłeś przenieść pieniądze, więc CashPilot odczytuje przelewy przychodzące. Informuje, że wypłata wygląda na opóźnioną, tylko w przypadku usługi, która sama wypłaca środki po osiągnięciu minimum, którego nie możesz zmienić, i tylko wtedy, gdy saldo przez tydzień utrzymywało się powyżej tego minimum i nadal rosło, a nic nigdy nie dotarło.",
+    "source": "7e460ac73542"
   },
   "payouts.rcpt.seen": {
     "text": "przelewy dotarły",

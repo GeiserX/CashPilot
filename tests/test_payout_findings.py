@@ -26,6 +26,15 @@ OTHER = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"
 MIN = 0.01048576
 
 
+@pytest.fixture(autouse=True)
+def fresh_receipts(monkeypatch):
+    """The last-moment re-read of the address, past the cache. By default it
+    confirms nothing arrived; a test may make it say otherwise."""
+    reread = AsyncMock(return_value={"state": payout_receipts.KNOWN, "arrived": False})
+    monkeypatch.setattr(payout_findings.payout_receipts, "receipts", reread)
+    return reread
+
+
 @pytest.fixture
 def db(tmp_path):
     with (
@@ -151,9 +160,32 @@ class TestTheReadings:
             await database.upsert_earnings("ocean", 0.02, "BTC", date=_day(2), payout_address=OTHER)
             await database.upsert_earnings("ocean", 0.02, "BTC", date=_day(1))
             await database.upsert_earnings("ocean", 0.02, "BTC", date=_day(0), payout_address=ADDR, source="w-1")
-            return await database.get_bound_daily_lows("ocean", ADDR)
+            return await database.get_server_daily_lows("ocean")
 
-        assert [r["date"] for r in asyncio.run(go())] == [_day(3)]
+        rows = asyncio.run(go())
+        assert [(r["date"], r["payout_address"]) for r in rows] == [(_day(3), ADDR), (_day(2), OTHER), (_day(1), None)]
+
+    def test_a_day_read_in_two_units_binds_to_no_address(self, db):
+        """Its low may be in the other unit than its balance."""
+
+        async def go():
+            kw = {"date": _day(0), "fx_rate_usd": 1.0, "payout_address": ADDR}
+            await database.upsert_earnings("ocean", 0.011, "USD", **kw)
+            await database.upsert_earnings("ocean", 0.011, "BTC", **kw)
+            return await _row("ocean", _day(0))
+
+        assert asyncio.run(go())["payout_address"] == ""
+
+    def test_an_imported_balance_clears_the_days_evidence(self, db):
+        async def go():
+            await database.upsert_earnings("ocean", 0.012, "BTC", date=_day(0), payout_address=ADDR)
+            await database.upsert_earnings_many(
+                [{"platform": "ocean", "balance": 0.001, "currency": "BTC", "date": _day(0), "source": "server"}]
+            )
+            return await _row("ocean", _day(0))
+
+        row = asyncio.run(go())
+        assert row["balance"] == 0.001 and row["payout_address"] == "" and row["daily_low"] is None
 
 
 class TestTheWarning:
@@ -161,6 +193,46 @@ class TestTheWarning:
         asyncio.run(_seed(8))
         out = _judge()
         assert out == {"ocean": {"address": ADDR, "held_days": 7, "minimum": str(MIN), "currency": "BTC"}}
+
+    def test_a_flat_balance_above_the_minimum_is_not_overdue(self, db):
+        """No growth: the pool may have found no block, so it had no chance to pay."""
+        asyncio.run(_seed(10, step=0))
+        assert _judge() == {}
+
+    def test_an_older_rise_does_not_qualify_a_flat_run(self, db):
+        async def go():
+            await database.upsert_earnings("ocean", 0.01, "BTC", date=_day(9), payout_address=ADDR)
+            await _seed(9, start=MIN + 0.001, step=0)
+
+        asyncio.run(go())
+        assert _judge() == {}
+
+    def test_a_balance_exactly_on_the_minimum_is_not_past_it(self, db):
+        asyncio.run(_seed(10, start=MIN, step=0.0))
+        assert _judge() == {}
+
+    def test_a_newer_day_for_another_address_ends_the_run(self, db):
+        """Today saw another address and then a zero: yesterday's run is over."""
+
+        async def go():
+            await _seed(9, newest=1)
+            await database.upsert_earnings("ocean", 0.02, "BTC", date=_day(0), payout_address=OTHER)
+            await database.upsert_earnings("ocean", 0.0, "BTC", date=_day(0), payout_address=ADDR)
+
+        asyncio.run(go())
+        assert _judge() == {}
+
+    def test_a_payout_seen_on_the_last_re_read_removes_the_warning(self, db, fresh_receipts):
+        """The cached answer said nothing; a payout arrived since."""
+        asyncio.run(_seed(8))
+        fresh_receipts.return_value = {"state": payout_receipts.KNOWN, "arrived": True}
+        assert _judge() == {}
+        assert fresh_receipts.await_args.kwargs == {"fresh": True}
+
+    def test_a_re_read_that_cannot_tell_removes_the_warning(self, db, fresh_receipts):
+        asyncio.run(_seed(8))
+        fresh_receipts.return_value = {"state": "unreachable", "arrived": None}
+        assert _judge() == {}
 
     def test_six_days_is_not_yet_a_week(self, db):
         asyncio.run(_seed(7))
@@ -255,20 +327,24 @@ class TestTheWarning:
         out = _judge(entries=[upper], receipts=_receipts(address=ADDR.upper()))
         assert out["ocean"]["address"] == ADDR.upper()
 
-    def test_a_failing_row_loses_only_its_own_warning(self, db):
+    def test_a_failing_row_loses_only_its_own_warning(self, db, monkeypatch):
         asyncio.run(_seed(8))
         broken = {**ENTRY, "slug": "broken"}
         receipts = {**_receipts(), "broken": _receipts()["ocean"]}
-        real = database.get_bound_daily_lows
+        ocean = catalog.get_service("ocean")
+        monkeypatch.setattr(payout_findings.catalog, "get_service", lambda slug: ocean)
+        real = database.get_server_daily_lows
+        asked = []
 
-        async def flaky(platform, address, days=90):
+        async def flaky(platform, days=90):
+            asked.append(platform)
             if platform == "broken":
                 raise RuntimeError("disk")
-            return await real(platform, address, days)
+            return await real(platform, days)
 
-        with patch.object(payout_findings.database, "get_bound_daily_lows", flaky):
+        with patch.object(payout_findings.database, "get_server_daily_lows", flaky):
             out = _judge(entries=[broken, ENTRY], receipts=receipts)
-        assert list(out) == ["ocean"]
+        assert asked == ["broken", "ocean"] and list(out) == ["ocean"]
 
 
 class TestTheCatalogFlag:
@@ -288,8 +364,10 @@ class TestTheCatalogFlag:
             {"method": "auto", "currency": "BTC", "min_fixed": True},
             {"method": "auto", "min_amount": 0, "currency": "BTC", "min_fixed": True},
             {"method": "auto", "min_amount": 1, "min_fixed": True},
+            {"method": "auto", "min_amount": float("nan"), "currency": "BTC", "min_fixed": True},
+            {"method": "auto", "min_amount": float("inf"), "currency": "BTC", "min_fixed": True},
         ],
-        ids=["not-a-boolean", "not-automatic", "no-minimum", "zero-minimum", "no-currency"],
+        ids=["not-a-boolean", "not-automatic", "no-minimum", "zero-minimum", "no-currency", "nan", "infinite"],
     )
     def test_a_flag_that_could_mislead_is_refused(self, cashout):
         assert self._errors(cashout)
@@ -318,7 +396,9 @@ def test_a_collection_stores_the_address_the_reading_was_for():
     from app import main
     from app.collectors.base import EarningsResult
 
-    result = EarningsResult(platform="ocean", balance=0.02, currency="BTC", payout_address=ADDR)
+    result = EarningsResult(
+        platform="ocean", balance=0.02, currency="BTC", payout_address=ADDR, observed_on="2026-11-30"
+    )
     write = AsyncMock()
     with (
         patch.object(main.database, "get_deployments", AsyncMock(return_value=[{"slug": "ocean"}])),
@@ -337,6 +417,38 @@ def test_a_collection_stores_the_address_the_reading_was_for():
     ):
         asyncio.run(main._run_collection())
     assert write.await_args.kwargs["payout_address"] == ADDR
+    # Stored under the day the provider answered, not the day it was written.
+    assert write.await_args.kwargs["date"] == "2026-11-30"
+
+
+def test_a_reading_is_stamped_with_the_day_the_provider_answered():
+    from app import main
+    from app.collectors.base import EarningsResult
+
+    class _Collector:
+        platform = "ocean"
+
+        async def collect(self):
+            return EarningsResult(platform="ocean", balance=0.02, currency="BTC")
+
+    result = asyncio.run(main._collect_bounded(_Collector()))
+    assert result.observed_on == datetime.now(UTC).strftime("%Y-%m-%d")
+
+
+def test_an_import_cannot_write_as_this_server():
+    """An import under this server's own source would overwrite its readings."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    write = AsyncMock(return_value=0)
+    with patch("app.main.database.upsert_earnings_many", write):
+        resp = TestClient(app, raise_server_exceptions=False).post(
+            "/api/workers/earnings-import",
+            json={"client_id": "server", "readings": []},
+            headers={"Authorization": "Bearer test-fleet-key"},
+        )
+    assert resp.status_code == 400 and write.await_count == 0
 
 
 def test_the_endpoint_sends_findings_beside_the_receipts():

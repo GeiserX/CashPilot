@@ -11088,8 +11088,8 @@
     "source": "fbcea3f3f868"
   },
   "payouts.finding.overdue_tip": {
-    "text": "Depuis {days, plural, one {# jour} other {# jours}} et jusqu'à aujourd'hui, le solde est resté égal ou supérieur au minimum de paiement de {minimum} {currency}, et rien n'est jamais arrivé à cette adresse. Ce service paie automatiquement dès que le solde atteint ce minimum, que vous ne pouvez pas modifier : un paiement était donc dû. Vérifiez le tableau de bord du service.",
-    "source": "e67d85937de0"
+    "text": "Depuis {days, plural, one {# jour} other {# jours}} et jusqu'au dernier relevé, le solde est resté supérieur au minimum de paiement de {minimum} {currency} et n'a cessé d'augmenter, pourtant rien n'est jamais arrivé à cette adresse. Ce service paie automatiquement dès que le solde dépasse ce minimum : un paiement semble donc dû. Cela ne s'applique pas si vous avez un accord de paiement personnalisé avec le service ou si vous êtes payé via Lightning. Vérifiez le tableau de bord du service.",
+    "source": "5fbfc75f1f48"
   },
   "payouts.go_but_has_earned_nothing": {
     "text": "Encore {remaining} à gagner, mais ce service n'a rien gagné récemment : au rythme actuel, il n'y arrivera donc jamais.",
@@ -11228,8 +11228,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "La colonne on-chain indique aussi si quelque chose est déjà arrivé à chaque adresse. Un solde faible ne prouve rien, car vous avez pu déplacer l'argent : CashPilot lit donc les transferts entrants. Il indique qu'un paiement semble en retard uniquement pour un service qui paie automatiquement à partir d'un minimum que vous ne pouvez pas modifier, lorsque le solde est resté égal ou supérieur à ce minimum pendant une semaine et que rien n'est jamais arrivé.",
-    "source": "36dd13465f91"
+    "text": "La colonne on-chain indique aussi si quelque chose est déjà arrivé à chaque adresse. Un solde faible ne prouve rien, car vous avez pu déplacer l'argent : CashPilot lit donc les transferts entrants. Il indique qu'un paiement semble en retard uniquement pour un service qui paie automatiquement à partir d'un minimum que vous ne pouvez pas modifier, lorsque le solde est resté supérieur à ce minimum et n'a cessé d'augmenter pendant une semaine, alors que rien n'est jamais arrivé.",
+    "source": "7e460ac73542"
   },
   "payouts.rcpt.seen": {
     "text": "des transferts sont arrivés",

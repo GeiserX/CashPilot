@@ -11088,8 +11088,8 @@
     "source": "fbcea3f3f868"
   },
   "payouts.finding.overdue_tip": {
-    "text": "Das Guthaben liegt bis heute seit {days, plural, one {# Tag} other {# Tagen}} auf oder über dem Auszahlungsminimum von {minimum} {currency}, und an dieser Adresse ist noch nie etwas angekommen. Dieser Dienst zahlt von selbst aus, sobald das Guthaben dieses Minimum erreicht, und du kannst das nicht ändern. Eine Auszahlung wäre also fällig gewesen. Sieh im Dashboard des Dienstes nach.",
-    "source": "e67d85937de0"
+    "text": "Das Guthaben liegt bis zum letzten Messwert seit {days, plural, one {# Tag} other {# Tagen}} über dem Auszahlungsminimum von {minimum} {currency} und wächst weiter, doch an dieser Adresse ist noch nie etwas angekommen. Dieser Dienst zahlt von selbst aus, sobald das Guthaben dieses Minimum überschreitet. Eine Auszahlung scheint also fällig. Das gilt nicht, wenn du mit dem Dienst eine eigene Auszahlungsvereinbarung hast oder über Lightning bezahlt wirst. Sieh im Dashboard des Dienstes nach.",
+    "source": "5fbfc75f1f48"
   },
   "payouts.go_but_has_earned_nothing": {
     "text": "Es fehlen noch {remaining}, aber zuletzt wurde hier nichts verdient, daher wird die Schwelle beim aktuellen Tempo nie erreicht.",
@@ -11228,8 +11228,8 @@
     "source": "839106e49c59"
   },
   "payouts.rcpt.note": {
-    "text": "Die On-Chain-Spalte zeigt auch, ob jemals etwas an einer Adresse angekommen ist. Ein niedriges Guthaben beweist nichts, denn du hast das Geld vielleicht weiterbewegt. Deshalb liest CashPilot die eingehenden Überweisungen. Es zeigt nur dann an, dass eine Auszahlung überfällig scheint, wenn ein Dienst von selbst ab einem Minimum auszahlt, das du nicht ändern kannst, und das Guthaben eine Woche lang auf oder über diesem Minimum lag, ohne dass je etwas angekommen ist.",
-    "source": "36dd13465f91"
+    "text": "Die On-Chain-Spalte zeigt auch, ob jemals etwas an einer Adresse angekommen ist. Ein niedriges Guthaben beweist nichts, denn du hast das Geld vielleicht weiterbewegt. Deshalb liest CashPilot die eingehenden Überweisungen. Es zeigt nur dann an, dass eine Auszahlung überfällig scheint, wenn ein Dienst von selbst ab einem Minimum auszahlt, das du nicht ändern kannst, und das Guthaben eine Woche lang über diesem Minimum lag und weiter gewachsen ist, während nie etwas angekommen ist.",
+    "source": "7e460ac73542"
   },
   "payouts.rcpt.seen": {
     "text": "Überweisungen sind angekommen",

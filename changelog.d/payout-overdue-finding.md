@@ -1,1 +1,1 @@
-- Show "payout looks overdue" on the Payouts page when a service that pays by itself at a fixed minimum (today: OCEAN) has held a balance at or above it for 7 days in a row and nothing has ever arrived at the payout address.
+- Show "payout looks overdue" on the Payouts page when a service that pays by itself at a fixed minimum (today: OCEAN) has kept a growing balance above that minimum for 7 days in a row and nothing has ever arrived at the payout address. CashPilot checks the address again just before it shows the warning.

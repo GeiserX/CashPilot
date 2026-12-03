@@ -61,6 +61,9 @@ class EarningsResult:
     # cannot lend the old address's history to the new one (CashPilot-ftrt).
     # None when the collector does not read the balance by the payout address.
     payout_address: str | None = None
+    # The UTC day (YYYY-MM-DD) the provider answered, stamped by the collection
+    # run, so a reading is stored under the day it was taken.
+    observed_on: str | None = None
     # The hashrate the pool measured for this account, in hashes per second,
     # when its answer carries one. Only feeds the expected-earnings estimate on
     # the Fleet page; None means the pool did not say, never 0 H/s.

@@ -5,13 +5,17 @@ Built on ``payout_receipts`` (what ever arrived at an address) and
 only gathers inputs that are sound, and refuses everything else:
 
 * receipts must be a confirmed "nothing ever arrived" for the row's address;
-* the catalog must say the service pays by itself once the balance reaches a
+* the catalog must say the service pays by itself once the balance passes a
   minimum the user cannot change (``cashout.min_fixed``), and the balance must
   be for one payee, not a sum of nodes;
 * the balance history must be this server's own readings, each stored with the
-  very address it was read for and the day's lowest value;
-* the newest of those readings must be from today or yesterday, so the warning
-  describes now, not a past the service may have settled since.
+  very address it was read for and the day's lowest value. The run is read back
+  from the NEWEST reading, so a newer day read for another address, in another
+  unit or without a low ends it;
+* the newest reading must be from today or yesterday, so the warning describes
+  now, not a past the service may have settled since;
+* just before it is shown, the address is read again past the cache: a payout
+  that arrived minutes ago must not leave the warning up.
 
 When any input is missing, there is no warning: never a guess.
 """
@@ -61,24 +65,35 @@ def terms_for(service: dict[str, Any] | None) -> payout_reconcile.PayoutTerms | 
     )
 
 
-def _observations(rows: list[dict[str, Any]]) -> list[payout_reconcile.Observation]:
-    out = []
-    for row in rows:
+def _observations(rows: list[dict[str, Any]], address: str) -> list[payout_reconcile.Observation]:
+    """The newest unbroken stretch of days read for ``address`` with a known low.
+
+    Walked back from the newest day: the first day that is not such a reading
+    ends the stretch, however good the days before it look.
+    """
+    out: list[payout_reconcile.Observation] = []
+    for row in sorted(rows, key=lambda r: str(r.get("date")), reverse=True):
+        if row.get("payout_address") != address or row.get("daily_low") is None:
+            break
         try:
             amount = Decimal(str(row["daily_low"]))
         except (InvalidOperation, KeyError, TypeError):
-            continue
-        if amount.is_finite():
-            out.append(payout_reconcile.Observation(day=str(row["date"]), amount=amount, currency=row.get("currency")))
-    return out
+            break
+        if not amount.is_finite():
+            break
+        out.append(payout_reconcile.Observation(day=str(row["date"]), amount=amount, currency=row.get("currency")))
+    return out[::-1]
 
 
-def _recent(observations: list[payout_reconcile.Observation], today: date) -> bool:
-    """True when the newest reading is from today or yesterday (UTC)."""
-    if not observations:
-        return False
+def _newest_day(rows: list[dict[str, Any]]) -> str | None:
+    days = [str(r.get("date")) for r in rows if r.get("date")]
+    return max(days) if days else None
+
+
+def _recent(day: str | None, today: date) -> bool:
+    """True when ``day`` is today or yesterday (UTC)."""
     try:
-        newest = date.fromisoformat(max(o.day for o in observations))
+        newest = date.fromisoformat(day or "")
     except ValueError:
         return False
     return today - timedelta(days=1) <= newest <= today
@@ -97,14 +112,15 @@ async def finding(entry: dict[str, Any], receipt: dict[str, Any] | None, today: 
     terms = terms_for(catalog.get_service(entry.get("slug") or ""))
     if terms is None:
         return None
-    rows = await database.get_bound_daily_lows(
-        entry["slug"], payout_receipts.normalise(chain, address), days=HISTORY_DAYS
-    )
-    observations = _observations(rows)
-    if not _recent(observations, today):
+    rows = await database.get_server_daily_lows(entry["slug"], days=HISTORY_DAYS)
+    observations = _observations(rows, payout_receipts.normalise(chain, address))
+    if not observations or not _recent(_newest_day(rows), today):
         return None
     verdict = payout_reconcile.reconcile(address=address, observations=observations, receipts=[], terms=terms)
     if not verdict["is_finding"]:
+        return None
+    again = await payout_receipts.receipts(chain, address, fresh=True)
+    if again.get("state") != payout_receipts.KNOWN or again.get("arrived") is not False:
         return None
     return {
         "address": address,

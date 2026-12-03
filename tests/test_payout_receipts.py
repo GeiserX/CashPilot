@@ -540,6 +540,15 @@ class TestEvm:
         r = await _read("ethereum", EVM, _etherscan({"txlist": _rows(_tx())}))
         assert r["arrived"] is True
 
+    async def test_a_fresh_read_skips_the_cached_negative(self):
+        """The overdue warning re-reads past the cache, so a payout minutes old is seen."""
+        await _read("ethereum", EVM, _etherscan({}))
+        async with httpx.AsyncClient(transport=httpx.MockTransport(_etherscan({"txlist": _rows(_tx())}))) as client:
+            cached = await rc.receipts("ethereum", EVM, client=client)
+            fresh = await rc.receipts("ethereum", EVM, client=client, fresh=True)
+        assert cached["arrived"] is False
+        assert fresh["arrived"] is True
+
     async def test_turning_the_chain_off_turns_receipts_off(self, monkeypatch):
         monkeypatch.setenv("CASHPILOT_ONCHAIN_URL_POLYGON", "")
 
