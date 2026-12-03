@@ -165,7 +165,9 @@ worked. If any step fails, the UI does not start.
 
 Only one restore runs at a time. While one runs, the volume holds a
 `/data/.restore.lock` folder, and a second restore stops with "Another restore
-is running" before it changes anything. A restore that was killed (for example
+is running" before it changes anything. The lock is let go just before the UI
+starts again, so start a second restore only after the first one's UI is up
+again. A restore that was killed (for example
 with `docker kill`) can leave that folder behind. If no other restore runs,
 delete it, then restore again:
 
