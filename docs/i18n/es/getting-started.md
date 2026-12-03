@@ -1,5 +1,5 @@
 ---
-source_hash: 550812e807d7
+source_hash: 056353e756b1
 ---
 # Primeros pasos { #getting-started }
 
@@ -294,7 +294,8 @@ Una imagen antigua fijada por digest puede quedar huérfana en el almacén clás
 almacén de containerd puede conservar la referencia antigua. Búscala con `docker image ls --digests`, comprueba que ningún contenedor la usa y elimina esa referencia con
 `docker image rm repo@sha256:<old-digest>`.
 
-Primero lista las etiquetas que no usa ningún contenedor. Este ejemplo es para la imagen del worker.
+Conserva las etiquetas actual y anterior para poder volver atrás.
+Lista las etiquetas que no usa ningún contenedor. Este ejemplo es para la imagen del worker.
 Para otro repositorio de la tabla, cambia `repo`:
 
 ```bash
@@ -315,8 +316,7 @@ fi
 
 Omite `-f` y
 conserva la imagen si Docker indica un conflicto. Docker puede quitar una etiqueta
-aunque un contenedor use la imagen si queda otra referencia. Conserva las etiquetas
-actual y anterior para poder volver atrás.
+aunque un contenedor use la imagen si queda otra referencia. Si vuelves a crear ese contenedor con la etiqueta eliminada, quizá tengas que descargar la imagen de nuevo.
 
 La columna **Host disk** (disco del host) del panel muestra el espacio libre del sistema de archivos que
 contiene el `/data` del worker. Las imágenes suelen estar en el mismo sistema de archivos, dentro

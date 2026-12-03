@@ -1,5 +1,5 @@
 ---
-source_hash: 550812e807d7
+source_hash: 056353e756b1
 ---
 # Aan de slag { #getting-started }
 
@@ -295,7 +295,8 @@ imageopslag. De containerd-imageopslag kan de oude referentie bewaren. Zoek die 
 `docker image ls --digests`, controleer of geen container ze gebruikt en verwijder die
 specifieke referentie met `docker image rm repo@sha256:<old-digest>`.
 
-Toon eerst de tags die geen container gebruikt. Dit voorbeeld is voor de worker-image.
+Bewaar de huidige en vorige tag voor een rollback.
+Toon de tags die geen container gebruikt. Dit voorbeeld is voor de worker-image.
 Verander `repo` voor een andere repository uit de tabel:
 
 ```bash
@@ -316,8 +317,7 @@ fi
 
 Laat `-f` weg
 en bewaar de image als Docker een conflict meldt. Docker kan een tag verwijderen
-terwijl een container de image gebruikt als er een andere referentie overblijft. Bewaar
-de huidige en vorige tag voor een rollback.
+terwijl een container de image gebruikt als er een andere referentie overblijft. Als je de container opnieuw aanmaakt met de verwijderde tag, moet je de image mogelijk opnieuw downloaden.
 
 De kolom **Host disk** (Hostschijf) van het dashboard toont de vrije ruimte op het bestandssysteem dat
 de `/data` van de worker bevat. Images staan meestal op hetzelfde bestandssysteem, onder

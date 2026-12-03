@@ -1,5 +1,5 @@
 ---
-source_hash: 550812e807d7
+source_hash: 056353e756b1
 ---
 # Erste Schritte { #getting-started }
 
@@ -295,7 +295,8 @@ Image werden. Der containerd-Image-Speicher kann die alte Referenz behalten. Zei
 mit `docker image ls --digests` an. Wenn kein Container sie verwendet, entferne sie
 gezielt mit `docker image rm repo@sha256:<old-digest>`.
 
-Liste zuerst die Tags auf, die kein Container verwendet. Dieses Beispiel gilt für das Worker-Image.
+Behalte für die Rückkehr das aktuelle und das vorherige Tag.
+Liste die Tags auf, die kein Container verwendet. Dieses Beispiel gilt für das Worker-Image.
 Für ein anderes Repository aus der Tabelle änderst du `repo`:
 
 ```bash
@@ -316,8 +317,7 @@ fi
 
 Lass `-f` weg und
 behalte das Image bei einem Konflikt. Docker kann ein Tag entfernen, während ein
-Container das Image verwendet, wenn eine andere Referenz bestehen bleibt. Behalte für
-die Rückkehr das aktuelle und das vorherige Tag.
+Container das Image verwendet, wenn eine andere Referenz bestehen bleibt. Um den Container mit dem entfernten Tag neu zu erstellen, musst du das Image möglicherweise erneut herunterladen.
 
 Die Spalte **Host disk** (Host-Speicher) im Dashboard zeigt den freien Platz auf dem Dateisystem, das
 das `/data` des Workers enthält. Images liegen meist auf demselben Dateisystem, unter

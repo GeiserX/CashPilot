@@ -1,5 +1,5 @@
 ---
-source_hash: 550812e807d7
+source_hash: 056353e756b1
 ---
 # Başlarken { #getting-started }
 
@@ -294,7 +294,8 @@ sabitlenmiştir:
 containerd deposu eski referansı tutabilir. `docker image ls --digests` ile referansı
 bulun, hiçbir konteynerin kullanmadığını doğrulayın ve `docker image rm repo@sha256:<old-digest>` ile o referansı kaldırın.
 
-Önce hiçbir konteynerin kullanmadığı etiketleri listeleyin. Bu örnek worker imajı içindir.
+Geri dönebilmek için geçerli ve önceki etiketi saklayın.
+Hiçbir konteynerin kullanmadığı etiketleri listeleyin. Bu örnek worker imajı içindir.
 Tablodaki başka bir depo için `repo` değerini değiştirin:
 
 ```bash
@@ -315,8 +316,7 @@ fi
 
 `-f` eklemeyin
 ve Docker çakışma bildirirse imajı tutun. Başka bir referans varsa Docker, imajı bir
-konteyner kullanırken de etiketi kaldırabilir. Geri dönebilmek için geçerli ve önceki
-etiketi saklayın.
+konteyner kullanırken de etiketi kaldırabilir. Kaldırılan etiketle konteyneri yeniden oluştururken imajı tekrar indirmeniz gerekebilir.
 
 Panodaki **Host disk** (Ana makine diski) sütunu, worker'ın `/data` dizinini barındıran
 dosya sistemindeki boş alanı gösterir. İmajlar genellikle aynı dosya sisteminde, Docker'ın

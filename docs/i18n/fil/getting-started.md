@@ -1,5 +1,5 @@
 ---
-source_hash: 550812e807d7
+source_hash: 056353e756b1
 ---
 # Pagsisimula { #getting-started }
 
@@ -295,7 +295,8 @@ Maaaring panatilihin ng containerd image store ang lumang reference. Hanapin ito
 ang `docker image ls --digests`, tiyaking walang container na gumagamit nito, at alisin
 ang mismong reference gamit ang `docker image rm repo@sha256:<old-digest>`.
 
-Ilista muna ang mga tag na hindi ginagamit ng kahit anong container. Para sa image ng worker ang halimbawang ito.
+Panatilihin ang kasalukuyan at dating tag para makabalik.
+Ilista ang mga tag na hindi ginagamit ng kahit anong container. Para sa image ng worker ang halimbawang ito.
 Para sa ibang repository mula sa talahanayan, palitan ang `repo`:
 
 ```bash
@@ -316,8 +317,7 @@ fi
 
 Huwag lagyan ng `-f` at
 panatilihin ang image kapag nag-ulat ang Docker ng conflict. Maaaring maalis ang tag
-habang ginagamit ang image kung may isa pang reference. Panatilihin ang kasalukuyan at
-dating tag para makabalik.
+habang ginagamit ang image kung may isa pang reference. Kung gagawin mong muli ang container gamit ang inalis na tag, baka kailangan mong i-download ulit ang image.
 
 Ipinapakita ng column na **Host disk** (Disk ng host) sa dashboard ang bakanteng espasyo sa filesystem na
 naglalaman ng `/data` ng worker. Kadalasang nasa parehong filesystem ang mga image, sa ilalim ng

@@ -1,5 +1,5 @@
 ---
-source_hash: 550812e807d7
+source_hash: 056353e756b1
 ---
 # Primeiros passos { #getting-started }
 
@@ -294,7 +294,8 @@ Uma imagem antiga fixada por digest pode ficar dangling no armazenamento clássi
 armazenamento do containerd pode manter a referência antiga. Localize-a com `docker image ls --digests`, verifique se nenhum contêiner a usa e remova essa referência com
 `docker image rm repo@sha256:<old-digest>`.
 
-Primeiro liste as tags que nenhum contêiner usa. Este exemplo é para a imagem do worker.
+Guarde a tag atual e a anterior para voltar de versão.
+Liste as tags que nenhum contêiner usa. Este exemplo é para a imagem do worker.
 Para outro repositório da tabela, mude `repo`:
 
 ```bash
@@ -315,8 +316,7 @@ fi
 
 Deixe `-f` de fora
 e preserve a imagem se o Docker indicar um conflito. O Docker pode remover uma tag
-mesmo com um contêiner usando a imagem se restar outra referência. Guarde a tag atual e
-a anterior para voltar de versão.
+mesmo com um contêiner usando a imagem se restar outra referência. Se você recriar o contêiner com a tag removida, talvez precise baixar a imagem de novo.
 
 A coluna **Host disk** (Disco do host) do painel mostra o espaço livre no sistema de arquivos que
 contém o `/data` do worker. As imagens costumam ficar no mesmo sistema de arquivos, sob a

@@ -1,5 +1,5 @@
 ---
-source_hash: 550812e807d7
+source_hash: 056353e756b1
 ---
 # Bắt đầu { #getting-started }
 
@@ -294,7 +294,8 @@ Image cũ được ghim theo digest có thể trở thành image lơ lửng tron
 Kho image containerd có thể giữ lại tham chiếu cũ. Tìm tham chiếu bằng `docker image ls --digests`, kiểm tra rằng không có container nào dùng nó, rồi xóa đúng tham chiếu đó
 bằng `docker image rm repo@sha256:<old-digest>`.
 
-Trước tiên hãy liệt kê các tag mà không container nào dùng. Ví dụ này dành cho image worker.
+Giữ tag hiện tại và tag trước đó để có thể quay lại.
+Liệt kê các tag mà không container nào dùng. Ví dụ này dành cho image worker.
 Với một kho khác trong bảng, hãy đổi `repo`:
 
 ```bash
@@ -315,7 +316,7 @@ fi
 
 Bỏ qua `-f` và giữ image nếu Docker
 báo xung đột. Docker có thể xóa tag trong khi container vẫn dùng image nếu còn tham
-chiếu khác. Giữ tag hiện tại và tag trước đó để có thể quay lại.
+chiếu khác. Bạn có thể phải tải lại image nếu tạo lại container bằng tag đã xóa.
 
 Cột **Host disk** (Đĩa máy chủ) của bảng điều khiển hiển thị dung lượng trống trên hệ thống file
 chứa `/data` của worker. Image thường nằm trên cùng hệ thống file đó, dưới
