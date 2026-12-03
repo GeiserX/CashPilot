@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "Berbagi bandwidth - bonus hingga $3 untuk pembayaran pertama Anda"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "Jalankan lolMiner pada GPU Anda untuk menambang Conflux. Masukkan saldo Kryptex secara manual."
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "Biaya penambang 2%. Biaya pool Kryptex 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "Atas permintaan"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "0.00001 BTC via Lightning (metode lain berbeda)"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "Hingga 20% biaya pool Kryptex dari pengguna yang Anda referensikan"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kryptex mengonversi reward Ergo ke BTC dan menyimpan saldo di akun Anda. Ajukan penarikan di Kryptex. Setiap metode memiliki minimum dan biayanya sendiri. Minimum untuk Bitcoin Lightning adalah 0.00001 BTC."
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "Tambang Ergo di GPU NVIDIA dan dapatkan kredit akun dalam Bitcoin"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "Jalankan lolMiner pada GPU Anda untuk menambang Nexa. Masukkan saldo Kryptex secara manual."
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "Biaya penambang 2%. Biaya pool Kryptex 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "Atas permintaan"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "0.00001 BTC via Lightning (metode lain berbeda)"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "Hingga 20% biaya pool Kryptex dari pengguna yang Anda referensikan"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kryptex mengonversi reward Pearl ke BTC dan menyimpan saldo di akun Anda. Ajukan penarikan di Kryptex. Setiap metode memiliki minimum dan biayanya sendiri. Minimum untuk Bitcoin Lightning adalah 0.00001 BTC."
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "Tambang Ravencoin di GPU NVIDIA dan dapatkan kredit akun dalam Bitcoin"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "Jalankan lolMiner pada GPU Anda untuk menambang Tari Cuckaroo29. Masukkan saldo Kryptex secara manual."
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "Biaya penambang 2%. Biaya pool Kryptex 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "Atas permintaan"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "0.00001 BTC via Lightning (metode lain berbeda)"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "Hingga 20% biaya pool Kryptex dari pengguna yang Anda referensikan"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "Jalankan XMRig pada CPU Anda untuk menambang Tari RandomX."
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "Maks. thread CPU (%)"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "Nama pengguna penambangan Kryptex"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "Mode RandomX"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "Beri setiap mesin nama yang berbeda di akun Kryptex Anda."
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "Nama worker"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "Biaya penambang 1%. Biaya pool Kryptex 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "Atas permintaan"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "0.00001 BTC via Lightning (metode lain berbeda)"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "Hingga 20% biaya pool Kryptex dari pengguna yang Anda referensikan"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "Mesin ini melaporkan koneksi hosting. Periksa ketentuan penyedia Anda sebelum menambang. Beberapa penyedia, termasuk Hetzner Cloud, melarangnya. Periksa biaya listrik Anda yang sebenarnya sebelum mengandalkan perkiraan keuntungan."
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kryptex mengonversi reward Xelis ke BTC dan menyimpan saldo di akun Anda. Ajukan penarikan di Kryptex. Setiap metode memiliki minimum dan biayanya sendiri. Minimum untuk Bitcoin Lightning adalah 0.00001 BTC."
   source: "81501f8ec9b8"

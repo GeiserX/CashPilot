@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "Bandwidth sharing - hanggang $3 na bonus sa mga unang payout mo"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "Patakbuhin ang lolMiner sa iyong GPU para magmina ng Conflux. Ilagay nang mano-mano ang balanse mula sa Kryptex."
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "Bayad sa miner 2%. Bayad sa Kryptex Pool 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "Kapag hiniling"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "0.00001 BTC sa Lightning (iba-iba sa ibang paraan)"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "Hanggang 20% ng pool fee ng Kryptex mula sa mga user na ni-refer mo"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kino-convert ng Kryptex ang mga Ergo reward sa BTC at hawak nito ang balanse sa account mo. Mag-request ng withdrawal sa Kryptex. May sariling minimum at fee ang bawat paraan. Ang minimum para sa Bitcoin Lightning ay 0.00001 BTC."
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "Mag-mine ng Ergo sa NVIDIA GPU at makakuha ng account credit sa Bitcoin"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "Patakbuhin ang lolMiner sa iyong GPU para magmina ng Nexa. Ilagay nang mano-mano ang balanse mula sa Kryptex."
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "Bayad sa miner 2%. Bayad sa Kryptex Pool 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "Kapag hiniling"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "0.00001 BTC sa Lightning (iba-iba sa ibang paraan)"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "Hanggang 20% ng pool fee ng Kryptex mula sa mga user na ni-refer mo"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kino-convert ng Kryptex ang mga Pearl reward sa BTC at hawak nito ang balanse sa account mo. Mag-request ng withdrawal sa Kryptex. May sariling minimum at fee ang bawat paraan. Ang minimum para sa Bitcoin Lightning ay 0.00001 BTC."
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "Mag-mine ng Ravencoin sa NVIDIA GPU at makakuha ng account credit sa Bitcoin"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "Patakbuhin ang lolMiner sa iyong GPU para magmina ng Tari Cuckaroo29. Ilagay nang mano-mano ang balanse mula sa Kryptex."
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "Bayad sa miner 2%. Bayad sa Kryptex Pool 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "Kapag hiniling"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "0.00001 BTC sa Lightning (iba-iba sa ibang paraan)"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "Hanggang 20% ng pool fee ng Kryptex mula sa mga user na ni-refer mo"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "Patakbuhin ang XMRig sa iyong CPU para magmina ng Tari RandomX."
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "Max na CPU thread (%)"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "Username sa pagmimina sa Kryptex"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "RandomX mode"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "Bigyan ang bawat makina ng sariling pangalan sa Kryptex account mo."
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "Pangalan ng worker"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "Bayad sa miner 1%. Bayad sa Kryptex Pool 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "Kapag hiniling"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "0.00001 BTC sa Lightning (iba-iba sa ibang paraan)"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "Hanggang 20% ng pool fee ng Kryptex mula sa mga user na ni-refer mo"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "Nag-uulat ang makinang ito ng hosting connection. Tingnan ang terms ng provider mo bago mag-mine. May mga provider, kasama ang Hetzner Cloud, na nagbabawal nito. Tingnan ang totoong gastos mo sa kuryente bago umasa sa tantya ng kita."
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kino-convert ng Kryptex ang mga Xelis reward sa BTC at hawak nito ang balanse sa account mo. Mag-request ng withdrawal sa Kryptex. May sariling minimum at fee ang bawat paraan. Ang minimum para sa Bitcoin Lightning ay 0.00001 BTC."
   source: "81501f8ec9b8"

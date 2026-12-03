@@ -1114,6 +1114,21 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "बैंडविड्थ शेयरिंग - आपके पहले भुगतानों पर $3 तक बोनस"
   source: "20091c7b26ed"
+kryptex-conflux.description:
+  text: "Conflux माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex का बैलेंस मैन्युअल रूप से दर्ज करें।"
+  source: "c060b5a9b2f7"
+kryptex-conflux.mining.pool_fee_note:
+  text: "माइनर शुल्क 2%. Kryptex पूल शुल्क 1% (PPS+)."
+  source: "938b926dbe45"
+kryptex-conflux.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+kryptex-conflux.payment.minimum_payout:
+  text: "Lightning से 0.00001 BTC (अन्य तरीके अलग-अलग)"
+  source: "134616d8ae98"
+kryptex-conflux.referral.bonus.referrer:
+  text: "रेफ़र किए गए उपयोगकर्ताओं से Kryptex के पूल शुल्क का 20% तक"
+  source: "cf1d22adc70a"
 kryptex-ergo.cashout.notes:
   text: "Kryptex Ergo इनाम को BTC में बदलता है और बैलेंस आपके खाते में रखता है। Kryptex पर निकासी का अनुरोध करें। हर तरीके की अपनी न्यूनतम राशि और शुल्क है। Bitcoin Lightning के लिए न्यूनतम 0.00001 BTC है।"
   source: "42954bde4884"
@@ -1198,6 +1213,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "NVIDIA GPU पर Ergo माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
   source: "2b692992d0f5"
+kryptex-nexa.description:
+  text: "Nexa माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex का बैलेंस मैन्युअल रूप से दर्ज करें।"
+  source: "cc4854073cb0"
+kryptex-nexa.mining.pool_fee_note:
+  text: "माइनर शुल्क 2%. Kryptex पूल शुल्क 3% (PPS+)."
+  source: "5bf3c1d9f9d8"
+kryptex-nexa.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+kryptex-nexa.payment.minimum_payout:
+  text: "Lightning से 0.00001 BTC (अन्य तरीके अलग-अलग)"
+  source: "134616d8ae98"
+kryptex-nexa.referral.bonus.referrer:
+  text: "रेफ़र किए गए उपयोगकर्ताओं से Kryptex के पूल शुल्क का 20% तक"
+  source: "cf1d22adc70a"
 kryptex-pearl.cashout.notes:
   text: "Kryptex Pearl इनाम को BTC में बदलता है और बैलेंस आपके खाते में रखता है। Kryptex पर निकासी का अनुरोध करें। हर तरीके की अपनी न्यूनतम राशि और शुल्क है। Bitcoin Lightning के लिए न्यूनतम 0.00001 BTC है।"
   source: "0b64f906f7db"
@@ -1510,6 +1540,54 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "NVIDIA GPU पर Ravencoin माइन करें और Bitcoin में खाता क्रेडिट पाएँ"
   source: "09d3359cae26"
+kryptex-tari-cuckaroo29.description:
+  text: "Tari Cuckaroo29 माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex का बैलेंस मैन्युअल रूप से दर्ज करें।"
+  source: "4bd86f174675"
+kryptex-tari-cuckaroo29.mining.pool_fee_note:
+  text: "माइनर शुल्क 2%. Kryptex पूल शुल्क 1% (PROP)."
+  source: "3a0d389c4aca"
+kryptex-tari-cuckaroo29.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+kryptex-tari-cuckaroo29.payment.minimum_payout:
+  text: "Lightning से 0.00001 BTC (अन्य तरीके अलग-अलग)"
+  source: "134616d8ae98"
+kryptex-tari-cuckaroo29.referral.bonus.referrer:
+  text: "रेफ़र किए गए उपयोगकर्ताओं से Kryptex के पूल शुल्क का 20% तक"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.description:
+  text: "Tari RandomX माइन करने के लिए अपने CPU पर XMRig चलाएँ।"
+  source: "2acf12826983"
+kryptex-tari-randomx.docker.env.CPU_PERCENT.label:
+  text: "अधिकतम CPU थ्रेड (%)"
+  source: "be64e751afbf"
+kryptex-tari-randomx.docker.env.KRYPTEX_USERNAME.label:
+  text: "Kryptex माइनिंग यूज़रनेम"
+  source: "151be1236116"
+kryptex-tari-randomx.docker.env.RANDOMX_MODE.label:
+  text: "RandomX मोड"
+  source: "bbfb4f45c178"
+kryptex-tari-randomx.docker.env.WORKER_NAME.description:
+  text: "अपने Kryptex खाते में हर मशीन को अलग नाम दें।"
+  source: "277ed1b0adb3"
+kryptex-tari-randomx.docker.env.WORKER_NAME.label:
+  text: "वर्कर का नाम"
+  source: "73f1a739a9a5"
+kryptex-tari-randomx.mining.pool_fee_note:
+  text: "माइनर शुल्क 1%. Kryptex पूल शुल्क 1% (PROP)."
+  source: "129da34a76ed"
+kryptex-tari-randomx.payment.frequency:
+  text: "अनुरोध पर"
+  source: "be820103712e"
+kryptex-tari-randomx.payment.minimum_payout:
+  text: "Lightning से 0.00001 BTC (अन्य तरीके अलग-अलग)"
+  source: "134616d8ae98"
+kryptex-tari-randomx.referral.bonus.referrer:
+  text: "रेफ़र किए गए उपयोगकर्ताओं से Kryptex के पूल शुल्क का 20% तक"
+  source: "cf1d22adc70a"
+kryptex-tari-randomx.requirements.hosting_note:
+  text: "यह मशीन होस्टिंग कनेक्शन दिखाती है। माइनिंग से पहले अपने प्रदाता की शर्तें देखें। Hetzner Cloud समेत कुछ प्रदाता इसे मना करते हैं। लाभ के अनुमान पर भरोसा करने से पहले अपनी असली बिजली लागत जाँचें।"
+  source: "8896f33e3cc8"
 kryptex-xelis.cashout.notes:
   text: "Kryptex Xelis इनाम को BTC में बदलता है और बैलेंस आपके खाते में रखता है। Kryptex पर निकासी का अनुरोध करें। हर तरीके की अपनी न्यूनतम राशि और शुल्क है। Bitcoin Lightning के लिए न्यूनतम 0.00001 BTC है।"
   source: "81501f8ec9b8"

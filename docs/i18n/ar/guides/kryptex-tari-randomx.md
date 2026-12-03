@@ -1,0 +1,16 @@
+---
+source_hash: 3ad2d91b38e1
+---
+# Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
+
+[أنشئ حسابًا في Kryptex](https://pool.kryptex.com/?ref=2444cca8). استخدم اسم مستخدم التعدين من Pool Workers. رابط التسجيل هو رابط إحالة.
+
+شغّل XMRig على CPU لتعدين Tari RandomX.
+
+في CashPilot، افتح الكتالوج واختر التعدين ثم Kryptex Pool (Tari RandomX). أدخل اسم مستخدم التعدين واسم العامل ثم انشره.
+
+[تحقق من الأسهم المقبولة في صفحة المجمّع.](https://pool.kryptex.com/xtm-rx)
+
+- رسوم برنامج التعدين 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
+- رسوم مجمّع Kryptex 1% (PROP). الحد الأدنى للدفع بالعملة الأصلية 200 XTM.
+- [السحب من حساب Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC عبر Lightning (تختلف الطرق الأخرى).
