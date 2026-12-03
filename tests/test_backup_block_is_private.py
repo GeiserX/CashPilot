@@ -371,23 +371,17 @@ def test_a_restore_whose_compose_step_fails_releases_its_lock(tmp_path, step):
 # Both blocks, pasted into zsh
 # ---------------------------------------------------------------------------
 
-#: Characters zsh reads as syntax in a line it runs as a command. A comment line
-#: holding one can open a quote that swallows the next lines, or fail to parse.
-_SHELL_SYNTAX = set("'\"`$()[]{}*?;&|<>!\\")
-
 
 def _outer_comment_lines(block: str) -> list[int]:
-    """The lines the pasting shell reads as comments: a ``#`` line outside every quote.
+    """The lines where the pasting shell reads a comment: a ``#`` outside every quote.
 
-    A ``#`` line inside a quoted ``sh -c`` script belongs to that script, which
-    runs in the container, and is not one of them.
+    A whole ``#`` line counts, and so does a ``#`` after a space at the end of
+    a command. A ``#`` line inside a quoted ``sh -c`` script belongs to that
+    script, which runs in the container, and is not one of them.
     """
     found = []
     quote = None
     for number, line in enumerate(block.splitlines()):
-        if quote is None and line.lstrip().startswith("#"):
-            found.append(number)
-            continue
         i = 0
         while i < len(line):
             c = line[i]
@@ -397,6 +391,7 @@ def _outer_comment_lines(block: str) -> list[int]:
                 elif c in "'\"":
                     quote = c
                 elif c == "#" and (i == 0 or line[i - 1] in " \t"):
+                    found.append(number)
                     break
             elif quote == "'":
                 if c == "'":
@@ -409,26 +404,33 @@ def _outer_comment_lines(block: str) -> list[int]:
     return found
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
-@pytest.mark.parametrize("which", ["backup", "restore"])
-def test_no_comment_line_sits_inside_a_command(which):
+def _bash_blocks() -> list[str]:
+    return re.findall(r"```bash\n(.*?)```", PAGE.read_text(encoding="utf-8"), re.S)
+
+
+def test_the_comment_finder_finds_comments():
+    """A finder that finds nothing would pass the test below on any page."""
+    block = (
+        "# a whole line\necho a  # after a command\nsh -c '\n  # inside the container script\n  true'\necho '#' \"#\"\n"
+    )
+    assert _outer_comment_lines(block) == [0, 1]
+
+
+def test_no_block_holds_a_comment_for_the_pasting_shell():
     """zsh, the default shell on macOS, has interactive_comments off.
 
-    Pasted, a comment line is a command named ``#``. Inside ``( set -e ...)``
-    it fails and set -e ends the restore; inside an ``&&`` chain it breaks the
-    chain. So a comment may only stand where the code before it is a complete
-    command (bash -n accepts it), and it may hold no shell syntax.
+    Pasted, a comment line is a command named ``#`` that prints "command not
+    found"; inside ``( set -e ...)`` it ends the restore. A comment after a
+    command becomes its arguments: ``sqlite3 db "PRAGMA ..." # expect: ok``
+    runs ``#``, ``expect:`` and ``ok`` as SQL. So the blocks hold none; what
+    they would say is in the prose around them.
     """
-    block = _backup_block() if which == "backup" else _restore_block()
-    lines = block.splitlines()
-    comments = _outer_comment_lines(block)
-    assert comments, "found no comment lines; the check proves nothing"
-    for number in comments:
-        before = "\n".join(line for n, line in enumerate(lines[:number]) if n not in comments)
-        parsed = subprocess.run(["bash", "-n", "-c", before], capture_output=True, text=True, check=False)
-        assert parsed.returncode == 0, f"comment inside a command: {lines[number].strip()!r}"
-        syntax = sorted(_SHELL_SYNTAX & set(lines[number]))
-        assert not syntax, f"comment holds shell syntax {syntax}: {lines[number].strip()!r}"
+    blocks = _bash_blocks()
+    assert _backup_block() in blocks and _restore_block() in blocks, "found the wrong blocks"
+    for block in blocks:
+        lines = block.splitlines()
+        comments = [lines[n].strip() for n in _outer_comment_lines(block)]
+        assert not comments, f"comment for the pasting shell: {comments}"
 
 
 def _zsh_interactive(script: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess:

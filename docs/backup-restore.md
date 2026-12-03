@@ -69,23 +69,30 @@ Stop nothing. SQLite is in WAL mode, but a plain file copy of a live database
 can still catch a torn write, so use SQLite's own backup command for the
 database and copy the keys alongside it.
 
-```bash
-# Everything that matters, into one dated directory.
-OUT="cashpilot-backup-$(date +%Y%m%d)"
+The block below puts everything that matters into one dated directory:
 
-# The set is built in a .part directory. It replaces the last good backup only
-# when every step worked, so a failed run leaves that backup as it was.
-# The database comes out on stdout, because /tmp in the container is a tmpfs
-# and docker cp cannot read it. SQLite copies it consistently, without stopping
-# the container. Then THE key: without it the database is half a backup.
-# The session key is only present if CASHPILOT_SECRET_KEY is unset, so its
-# absence is fine. The fleet key keeps the id of the UI for the boxes that
-# check it: it is absent only if the fleet port was off from the first start.
-# The container answers yes or no. Any other answer, which means docker exec
-# failed, or a key that is there but cannot be copied, stops the backup, so the
-# old one stays.
-# umask 077 makes every file and the directory private to you from the start.
-# The subshell keeps that umask out of your shell.
+- It builds the set in a `.part` directory, which replaces the last good backup
+  only when every step worked. A failed run leaves that backup as it was.
+- The database comes out on stdout, because `/tmp` in the container is a tmpfs
+  and `docker cp` cannot read it. SQLite copies it consistently, without
+  stopping the container.
+- Then THE key: without it the database is half a backup.
+- The session key is there only if `CASHPILOT_SECRET_KEY` is unset, so its
+  absence is fine.
+- The fleet key keeps the id of the UI for the boxes that check it. It is
+  absent only if the fleet port was off from the first start. The container
+  answers yes or no. Any other answer means `docker exec` failed: that, or a
+  key that is there but cannot be copied, stops the backup, and the old one
+  stays.
+- `umask 077` makes the directory and every file private to you from the
+  start. The parentheses keep that umask out of your shell.
+
+The blocks on this page hold no comments for your own shell, so you can paste
+them into zsh, the macOS shell: it runs a pasted comment line as a command
+named `#`. The only comments sit inside the scripts that run in the container.
+
+```bash
+OUT="cashpilot-backup-$(date +%Y%m%d)"
 ( umask 077 &&
 rm -rf "$OUT.part" && mkdir -p "$OUT.part" &&
 docker exec cashpilot-ui python -c \
@@ -125,11 +132,12 @@ ls -la "$OUT"
 ### Verify it, or it is not a backup
 
 An untested backup is a hope. Check that the two files are non-empty and that
-the database opens:
+the database opens. The first line checks the key, the one file that cannot be
+made again. The integrity check should print `ok`:
 
 ```bash
-test -s "$OUT/.fernet_key" && echo "key present"   # the one that cannot be regenerated
-sqlite3 "$OUT/cashpilot.db" "PRAGMA integrity_check;"   # expect: ok
+test -s "$OUT/.fernet_key" && echo "key present"
+sqlite3 "$OUT/cashpilot.db" "PRAGMA integrity_check;"
 sqlite3 "$OUT/cashpilot.db" "SELECT count(*) FROM earnings;"
 ```
 
@@ -156,21 +164,28 @@ database also brings back the accounts and passwords it held, so repeat the
 account check and the password resets from the [FAQ](faq.md#forgot-password)
 afterwards.
 
-Set `OUT` to the backup directory first. The `OUT` from the Backup steps exists
-only in the shell that ran them. A relative or an absolute path both work.
+Set `OUT` to the backup directory first, for example
+`OUT=cashpilot-backup-20261111`. The `OUT` from the Backup steps exists only in
+the shell that ran them. A relative or an absolute path both work.
+
+On a new machine, the block first creates the containers with
+`docker compose create`, because the restore needs the UI container to exist.
+Skip that line if CashPilot is already installed. The block then puts the files
+back together, into the volume the UI really mounts. The parentheses keep
+`set -e` and the `trap` out of your shell.
 
 The restore checks that `cashpilot.db` and `.fernet_key` are both in the backup
 before it stops the UI or changes anything. It copies the files into a
 temporary folder in the volume, and puts them in place only when every copy
 worked. If any step fails, the UI does not start.
 
-Only one restore runs at a time. A restore takes a `/data/.restore.lock`
-folder in the volume before it stops the UI, and lets it go after the UI
-starts again, or as soon as a step fails. A second restore started meanwhile
-stops with "Another restore is running" before it changes anything. If the
-lock cannot be taken for another reason, for example a volume it cannot write
-to, the restore stops there too and prints the error. A restore
-that was killed (for example with `kill -9`) can leave that folder behind. If
+Only one restore runs at a time: two at once would mix their files. A restore
+takes a `/data/.restore.lock` folder in the volume before it stops the UI, and
+lets it go after the UI starts again, or as soon as a step fails. A second
+restore started meanwhile stops with "Another restore is running" before it
+changes anything. If the lock cannot be taken for another reason, for example
+a volume it cannot write to, the restore stops there too and prints the error.
+A restore that was killed (for example with `kill -9`) can leave that folder behind. If
 no other restore runs, delete it, then restore again:
 
 ```bash
@@ -185,19 +200,7 @@ the same `CASHPILOT_ENCRYPTION_KEY_FILE` or `CASHPILOT_ENCRYPTION_KEY` as
 before. The key never enters `/data`.
 
 ```bash
-# Set OUT to the backup directory first, for example:
-# OUT=cashpilot-backup-20261111
-
-# On a new machine, create the containers first: the restore needs the UI
-# container to exist. Skip this if CashPilot is already installed.
 docker compose create
-
-# Put the files back TOGETHER, into the volume the UI really mounts.
-# One restore at a time, from before the UI stops until it runs again: two at
-# once would mix their files. A second restore stops before it changes anything.
-# Once taken, the lock goes when this restore ends, whether it worked or not.
-# The parentheses keep set -e and the trap out of your shell. No comment goes
-# inside them: zsh, the macOS shell, runs a pasted comment line as a command.
 (
   set -e
   BACKUP="$(cd "${OUT:?set OUT to the backup directory}" && pwd)"
