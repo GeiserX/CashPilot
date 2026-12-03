@@ -1380,6 +1380,76 @@ async def test_a_failed_serve_loop_closes_open_keep_alive_connections(tmp_path, 
         await fl.stop()
 
 
+async def _request_in_flight_when_the_loop_fails(tmp_path, monkeypatch, release_after: float | None) -> list[str]:
+    """Fail the fleet server's loop while one request is still in the app.
+
+    Returns what the app recorded by the time the serving task (and stop())
+    finished: "done" when it was waited for, "cancelled" when it was cancelled.
+    """
+    import uvicorn
+
+    seen: list[str] = []
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def app(scope, receive, send):
+        entered.set()
+        try:
+            await release.wait()
+        except asyncio.CancelledError:
+            seen.append("cancelled")
+            raise
+        seen.append("done")
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-length", b"2")]})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    gate = asyncio.Event()
+
+    async def main_loop(self):
+        await gate.wait()
+        raise RuntimeError("main loop died")
+
+    monkeypatch.setattr(uvicorn.Server, "main_loop", main_loop)
+    fl = fleet_tls.FleetListener(app, host="127.0.0.1", port=0, folder=tmp_path)
+    await fl.start()
+    conn = http.client.HTTPSConnection(
+        "127.0.0.1", fl.bound_port, context=fleet_tls.pinning_client_context(), timeout=5
+    )
+
+    def post():
+        conn.request("POST", "/api/workers/heartbeat", body=b"{}", headers={"Content-Type": "application/json"})
+        return conn.getresponse().read()
+
+    client = asyncio.ensure_future(asyncio.to_thread(post))
+    try:
+        await asyncio.wait_for(entered.wait(), 5)
+        if release_after is not None:
+            asyncio.get_running_loop().call_later(release_after, release.set)
+        gate.set()
+        await asyncio.wait_for(asyncio.gather(fl.task, return_exceptions=True), 10)
+        await fl.stop()
+        return list(seen)
+    finally:
+        release.set()
+        conn.close()
+        await asyncio.gather(client, return_exceptions=True)
+        await fl.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_serve_loop_waits_for_a_request_still_in_the_app(tmp_path, monkeypatch):
+    """An earnings import still writing when the loop fails finishes before stop() returns."""
+    seen = await _request_in_flight_when_the_loop_fails(tmp_path, monkeypatch, release_after=0.3)
+    assert seen == ["done"], "stop() returned while a fleet request was still in the app"
+
+
+@pytest.mark.asyncio
+async def test_a_failed_serve_loop_cancels_a_request_that_outlives_the_drain(tmp_path, monkeypatch):
+    monkeypatch.setattr(fleet_tls, "FAILED_DRAIN_TIMEOUT", 0.2, raising=False)
+    seen = await _request_in_flight_when_the_loop_fails(tmp_path, monkeypatch, release_after=None)
+    assert seen == ["cancelled"], "stop() returned while a fleet request was still in the app"
+
+
 def _loop_factories() -> list:
     """Every event loop the fleet server may run on: asyncio, and uvloop, which uvicorn picks when installed."""
     factories = [pytest.param(asyncio.new_event_loop, id="asyncio")]
