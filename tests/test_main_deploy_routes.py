@@ -2415,6 +2415,19 @@ class TestRedeployTakesTheCatalogCommand:
         )
         assert sent["command"] == "-tou-accept -email me@example.com -pass pw2"
 
+    def test_equivalent_recorded_command_quoting_does_not_report_a_change(self, client):
+        password = "fake!value#1"
+        recorded = {
+            **self.CREDENTIAL_RECORD,
+            "env": {**self.CREDENTIAL_RECORD["env"], "HG_PASSWORD": password},
+            "command": f"-tou-accept -email me@example.com -pass {password}",
+        }
+
+        data, sent = self._redeploy(client, self.CREDENTIAL_SVC, recorded, {"env": {}})
+
+        assert shlex.split(sent["command"])[-1] == password
+        assert not any(line.startswith("command:") for line in data.get("kept_from_previous_deployment", []))
+
     def test_a_retyped_password_is_not_a_changed_command(self, client):
         """The filled command differs, but the catalog's command did not change: nothing to report."""
         data, _ = self._redeploy(client, self.CREDENTIAL_SVC, self.CREDENTIAL_RECORD, {"env": {"HG_PASSWORD": "pw2"}})
