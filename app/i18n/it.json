@@ -8828,8 +8828,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "Se la porta <code>{port}</code> è pubblicata, le macchine e i telefoni possono anche inviare i dati via TLS su di essa e verificare lì questa chiave, così nessun'altra macchina può fingersi questa UI.",
-    "source": "b6b82d75537c"
+    "text": "Se la porta <code>{port}</code> è pubblicata, le macchine e i telefoni potranno inviare i dati via TLS su di essa quando lo supporteranno. Questa chiave è mostrata perché possano verificarla allora. Fino ad allora, non impedisce a un'altra macchina di fingersi questa UI.",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "La porta della flotta è disattivata (CASHPILOT_FLEET_PORT=off).",

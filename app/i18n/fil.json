@@ -8828,8 +8828,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "Kung naka-publish ang port <code>{port}</code>, puwede ring mag-report doon ang mga makina at phone sa TLS at i-check doon ang key na ito, kaya walang ibang makina ang makakapagpanggap na ito ang UI.",
-    "source": "b6b82d75537c"
+    "text": "Kung naka-publish ang port <code>{port}</code>, puwedeng mag-report doon sa TLS ang mga makina at phone kapag suportado na nila ito. Ipinapakita ang key na ito para ma-check nila ito pagdating noon. Hanggang doon, hindi nito napipigilan ang ibang makina na magpanggap na ito ang UI.",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "Naka-off ang fleet port (CASHPILOT_FLEET_PORT=off).",

@@ -7,7 +7,7 @@ Status: design spec, 2026-11-27. It covers steps 2 and 3 of the fleet security p
 Step 2a is server authentication only. It is a minor release, and no box is paired again.
 
 - The UI makes its identity key and its TLS leaf (sections 3 and 4) and opens the fleet port, `8443` (section 2). The port speaks TLS 1.3 only, sends `[leaf, identity certificate]`, issues no session tickets (section 5.1) and serves only the two box routes. Every other path gets `404`.
-- The fleet port asks no client for a certificate, so the UI pins no box yet. A box or a phone that knows the UI's endpoint id checks the UI by section 5.2.
+- The fleet port asks no client for a certificate, so the UI pins no box yet. No box or phone checks the UI's endpoint id in step 2a either: the clients learn the checks of section 5.2 in step 2b, and the Android app in its own release. Until then the fleet port does not stop another machine posing as the UI.
 - The bearer works exactly as today, on both ports: a box's own key, or the shared key to enrol.
 - Port `8080` keeps answering the two box routes as before, until step 2b.
 - The heartbeat reply does not change. Enrolment with pins (section 7.2, steps 3 to 7), re-pair windows, the `409` and `426` rules, section 8 and the box side of section 3 wait for step 2b. iroh is step 3.

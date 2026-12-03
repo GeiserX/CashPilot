@@ -8828,8 +8828,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "<code>{port}</code> portu yayımlanmışsa makineler ve telefonlar orada TLS üzerinden de rapor verebilir ve bu anahtarı kontrol edebilir; böylece başka hiçbir makine bu arayüz gibi davranamaz.",
-    "source": "b6b82d75537c"
+    "text": "<code>{port}</code> portu yayımlanmışsa makineler ve telefonlar desteklediklerinde orada TLS üzerinden rapor verebilir. Bu anahtar, o zaman kontrol edebilmeleri için gösterilir. O zamana kadar başka bir makinenin bu arayüz gibi davranmasını engellemez.",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "Filo portu kapalı (CASHPILOT_FLEET_PORT=off).",

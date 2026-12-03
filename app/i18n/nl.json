@@ -8828,8 +8828,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "Als poort <code>{port}</code> gepubliceerd is, kunnen machines en telefoons ook via TLS daarop rapporteren en daar deze sleutel controleren, zodat geen andere machine zich als deze UI kan voordoen.",
-    "source": "b6b82d75537c"
+    "text": "Als poort <code>{port}</code> gepubliceerd is, kunnen machines en telefoons daar via TLS rapporteren zodra ze dat ondersteunen. Deze sleutel wordt getoond zodat ze hem dan kunnen controleren. Tot die tijd houdt hij geen andere machine tegen die zich als deze UI voordoet.",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "De vlootpoort staat uit (CASHPILOT_FLEET_PORT=off).",

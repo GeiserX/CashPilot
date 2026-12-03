@@ -8828,8 +8828,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "Jika port <code>{port}</code> dipublikasikan, mesin dan ponsel juga dapat melapor lewat TLS di sana dan memeriksa kunci ini, sehingga tidak ada mesin lain yang dapat menyamar sebagai UI ini.",
-    "source": "b6b82d75537c"
+    "text": "Jika port <code>{port}</code> dipublikasikan, mesin dan ponsel dapat melapor lewat TLS di sana setelah mendukungnya. Kunci ini ditampilkan agar mereka dapat memeriksanya saat itu. Sampai saat itu, kunci ini tidak mencegah mesin lain menyamar sebagai UI ini.",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "Port armada dimatikan (CASHPILOT_FLEET_PORT=off).",

@@ -8828,8 +8828,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "如果已发布端口 <code>{port}</code>，机器和手机也可以通过 TLS 在该端口上报告，并在那里核对这个密钥，这样其他机器就无法冒充此 UI。",
-    "source": "b6b82d75537c"
+    "text": "如果已发布端口 <code>{port}</code>，机器和手机在支持后可以通过 TLS 在该端口上报告。显示这个密钥是为了让它们届时核对。在此之前，它无法阻止其他机器冒充此 UI。",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "机群端口已关闭（CASHPILOT_FLEET_PORT=off）。",
