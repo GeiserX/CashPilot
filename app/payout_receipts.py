@@ -60,6 +60,7 @@ INVALID = "invalid"
 #: one can change at any moment, so it is kept briefly.
 CACHE_TTL = 3600
 NEGATIVE_TTL = 600
+INCOMPLETE_RETRY = 30
 BACKOFF = 300
 TIMEOUT = 10.0
 
@@ -145,7 +146,8 @@ REASONS = frozenset(
 _EVM_ADDRESS = re.compile(r"0x[0-9a-fA-F]{40}")
 
 # (chain, address, endpoint) -> (expires_at, result)
-_cache: dict[tuple[str, str, str], tuple[float, dict[str, Any]]] = {}
+# Each entry keeps its answer's expiry and the end of any incomplete refresh cooldown.
+_cache: dict[tuple[str, str, str], tuple[float, dict[str, Any], float]] = {}
 # (endpoint, chain) -> (time until which we do not retry it, the reason it failed).
 _backoff_until: dict[tuple[str, str], tuple[float, str]] = {}
 _host_lock: dict[str, asyncio.Lock] = {}
@@ -414,6 +416,16 @@ def normalise(chain: str, address: str) -> str:
     return text
 
 
+def _incomplete_receipt(chain: str, host: str | None) -> dict[str, Any]:
+    return _result(
+        UNREACHABLE,
+        chain,
+        source=host,
+        detail="Not decided: the history is incomplete or pending.",
+        reason="incomplete",
+    )
+
+
 async def receipts(
     chain: str, address: str, *, client: httpx.AsyncClient | None = None, fresh: bool = False
 ) -> dict[str, Any]:
@@ -473,9 +485,14 @@ async def receipts(
         return _result(UNSUPPORTED, slug, detail="No explorer is configured for this chain.", reason="no_explorer")
 
     cache_key = (slug, address, resolved)
-    hit = None if fresh else _cache.get(cache_key)
-    if hit and hit[0] > _now():
-        return dict(hit[1])
+    hit = _cache.get(cache_key)
+    now = _now()
+    if hit and hit[0] > now:
+        _, answer, retry_after = hit
+        if not fresh:
+            return dict(answer)
+        if retry_after > now:
+            return _incomplete_receipt(slug, host)
     try:
         _raise_if_backing_off((resolved, slug))
     except ExplorerError as exc:
@@ -510,24 +527,18 @@ async def receipts(
         if owns_client:
             await _close(client)
 
-    if arrived is None:
-        out = _result(
-            UNREACHABLE,
-            slug,
-            source=host,
-            detail="Not decided: the history is incomplete or pending.",
-            reason="incomplete",
-        )
-    else:
-        out = _result(KNOWN, slug, arrived=arrived, source=host)
+    out = _incomplete_receipt(slug, host) if arrived is None else _result(KNOWN, slug, arrived=arrived, source=host)
     now = _now()
-    for stale in [k for k, (expires, _) in _cache.items() if expires <= now]:
+    for stale in [k for k, (expires, _, _) in _cache.items() if expires <= now]:
         del _cache[stale]
     # An incomplete refresh cannot replace a still-valid answer. Return the
     # incomplete result to the caller so it suppresses any overdue warning.
     cached = _cache.get(cache_key)
-    if arrived is not None or not cached or cached[1]["state"] != KNOWN:
-        _cache[cache_key] = (now + (CACHE_TTL if arrived else NEGATIVE_TTL), dict(out))
+    retry_after = now + INCOMPLETE_RETRY if arrived is None else 0.0
+    if arrived is None and cached and cached[1]["state"] == KNOWN:
+        _cache[cache_key] = (cached[0], cached[1], retry_after)
+    else:
+        _cache[cache_key] = (now + (CACHE_TTL if arrived else NEGATIVE_TTL), dict(out), retry_after)
     return out
 
 
