@@ -494,6 +494,12 @@ class TestFields:
             "https://2130706433",
             "https://0x7f.1",
             "https://0.1.2.3",
+            # An IPv6 zone names an interface of the host that parses it, so it
+            # means nothing on the new server, and it is free text.
+            "https://[fd00::1%eth0]",
+            "https://[fd00::1%25eth0;id]",
+            "https://[fd00::1%x\x01y]",
+            "https://cashpilot.example.com\x7f",
         ],
     )
     def test_bad_dashboard_addresses(self, raw):
