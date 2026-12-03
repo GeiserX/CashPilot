@@ -741,7 +741,7 @@ host_chain_rules() {
 # Fails with no path, so the guard never writes a chain without its uplink.
 # In iptables -S's own order, so a pass that changes nothing writes nothing.
 host_chain_rules_desktop() {
-  local path uplink
+  local path uplink entry
   path=$(guest_path) || return 1
   uplink=${path%% *}
   case "$1" in
@@ -750,6 +750,12 @@ host_chain_rules_desktop() {
       # A guest connection that a host DNAT rewrote (a public address sent to
       # the LAN, say) is dropped whatever the namespace let through.
       echo "-A CPVM-FWD -i $VETH_HOST -m conntrack --ctstate DNAT -m comment --comment $TAG -j DROP"
+      # A stateless rewrite before conntrack (nft `ip daddr set`) leaves no
+      # DNAT state, so the destination is checked again as the host forwards
+      # it. Written in the order `iptables -S` prints it back.
+      for entry in "${BLOCKED[@]}"; do
+        echo "-A CPVM-FWD -d ${entry#* } -i $VETH_HOST -m comment --comment $TAG -j DROP"
+      done
       echo "-A CPVM-FWD -i $VETH_HOST -o $uplink -m comment --comment $TAG -j ACCEPT"
       echo "-A CPVM-FWD -o $VETH_HOST -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment $TAG -j ACCEPT"
       echo "-A CPVM-FWD -i $VETH_HOST -m comment --comment $TAG -j DROP"

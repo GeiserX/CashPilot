@@ -1244,6 +1244,22 @@ def test_desktop_host_chains_forward_the_guest_only_out_its_uplink():
         f"-A CPVM-POST -s 10.213.0.4/30 -o eth0 {tag} -j MASQUERADE",
         "# filter CPVM-FWD FORWARD",
         f"-A CPVM-FWD -i cpvm-host -m conntrack --ctstate DNAT {tag} -j DROP",
+        *(
+            f"-A CPVM-FWD -d {cidr} -i cpvm-host {tag} -j DROP"
+            for cidr in (
+                "0.0.0.0/8",
+                "10.0.0.0/8",
+                "100.64.0.0/10",
+                "127.0.0.0/8",
+                "169.254.0.0/16",
+                "172.16.0.0/12",
+                "192.0.0.0/24",
+                "192.168.0.0/16",
+                "198.18.0.0/15",
+                "224.0.0.0/4",
+                "240.0.0.0/4",
+            )
+        ),
         f"-A CPVM-FWD -i cpvm-host -o eth0 {tag} -j ACCEPT",
         f"-A CPVM-FWD -o cpvm-host -m conntrack --ctstate RELATED,ESTABLISHED {tag} -j ACCEPT",
         f"-A CPVM-FWD -i cpvm-host {tag} -j DROP",
@@ -1258,6 +1274,21 @@ def test_desktop_host_chains_forward_the_guest_only_out_its_uplink():
     # No path: no chain is written, so the guest stays offline.
     out = _render("host_chain_rules filter-CPVM-FWD && echo WROTE || echo REFUSED", True, GUEST_PATH_OUT="fail")
     assert out.strip() == "REFUSED"
+
+
+def test_desktop_host_forward_drops_private_destinations_after_any_host_rewrite():
+    # A stateless rewrite (nft `ip daddr set`, before conntrack) leaves no DNAT
+    # state, so only a check of the destination as the host forwards it stops
+    # a public address the namespace let through from reaching the LAN. The
+    # rule is written in the order `iptables -S` prints it back (-d before -i),
+    # or every guard pass would read drift.
+    out = _render("host_chain_rules filter-CPVM-FWD", True).splitlines()
+    accept = out.index("-A CPVM-FWD -i cpvm-host -o eth0 -m comment --comment cashpilot-vm -j ACCEPT")
+    for cidr in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "169.254.0.0/16"):
+        rule = f"-A CPVM-FWD -d {cidr} -i cpvm-host -m comment --comment cashpilot-vm -j DROP"
+        assert rule in out and out.index(rule) < accept
+    # Server mode keeps its byte-identical host chains.
+    assert "-d 192.168.0.0/16" not in _render("host_chain_rules filter-CPVM-FWD", False)
 
 
 def test_desktop_mode_puts_in_no_port_forward_on_the_host():
