@@ -1577,6 +1577,25 @@ class TestApiDeploy:
 
 
 class TestServiceManagement:
+    @pytest.mark.asyncio
+    async def test_remove_waits_for_the_primary_service_and_its_proxied_copies(self):
+        from app import main
+
+        copies = [
+            {"worker_id": 1, "slug": "storj", "proxy_id": 1},
+            {"worker_id": 1, "slug": "storj", "proxy_id": 2},
+            {"worker_id": 2, "slug": "storj", "proxy_id": 1},
+            {"worker_id": 1, "slug": "unrelated", "proxy_id": 3},
+        ]
+        proxy = AsyncMock(return_value={})
+        with (
+            patch.object(main.database, "list_proxied_copies", AsyncMock(return_value=copies)),
+            patch.object(main, "_proxy_to_worker", proxy),
+        ):
+            await main._proxy_worker_command(1, "remove", "storj")
+
+        assert proxy.call_args.kwargs["timeout"] == 30 + 300 + 2 * 20
+
     def _setup_proxy(self):
         """Common setup for proxy tests: single online worker, mock httpx."""
         worker = _online_worker()

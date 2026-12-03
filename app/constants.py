@@ -22,6 +22,8 @@ LABEL_PROXY = "cashpilot.proxy"
 # sidecar whose network namespace a proxied copy runs in.
 LABEL_ROLE = "cashpilot.role"
 ROLE_TUNNEL = "tunnel"
+# A tunnel can use this time to log out and delete its ephemeral tailnet device.
+SIDECAR_STOP_SECONDS = 10
 # Capabilities a proxied earner may never hold. It shares its tunnel's network
 # namespace, so NET_ADMIN could flush the tunnel's nftables rules or put back a
 # default route, NET_RAW could send frames out the real interface past the

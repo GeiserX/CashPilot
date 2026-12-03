@@ -90,6 +90,7 @@ from app.constants import (
     PROXIED_ISOLATED_CAPS,
     PROXIED_ISOLATED_DEVICES,
     ROLE_TUNNEL,
+    SIDECAR_STOP_SECONDS,
     TUNNEL_PREFIX,
 )
 from app.i18n import Reason, t, wire
@@ -1261,12 +1262,6 @@ def _is_ip(value: Any) -> bool:
     except ValueError:
         return False
     return True
-
-
-# A tunnel on a tailnet logs out when it is stopped, which deletes its
-# ephemeral device; killed sooner, that device stays behind offline. The stop
-# returns as soon as the logout is done, so this is a ceiling, not a wait.
-SIDECAR_STOP_SECONDS = 10
 
 
 def _remove_quietly(

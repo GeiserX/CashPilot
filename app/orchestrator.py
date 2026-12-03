@@ -5328,8 +5328,10 @@ def _remove_service(
         )
     if container is not None:
         secrets_volume = secret_env.volume_of(container)
-        container.stop(timeout=_get_stop_timeout(slug))
-        container.remove()
+        # The fence guard may start an exited container until removal finishes.
+        with GATED_DEPLOY_LOCK if fence_gated(slug) else contextlib.nullcontext():
+            container.stop(timeout=_get_stop_timeout(slug))
+            container.remove()
         logger.info("Removed container %s", name)
         # Its credentials file is no data the owner chooses to keep.
         secret_env.remove_volume(getattr(container, "client", None) or _get_client(), secrets_volume)
