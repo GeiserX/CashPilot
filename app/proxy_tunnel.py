@@ -2031,10 +2031,16 @@ def _clone_into(
         _started_or_raise(clone, tunnel, service or "")
         # Before the stop is cleared: a record that fails leaves the copy held.
         carried = _carry_redeploy(client, name, str(member.id), clone_id)
-    except Exception:
-        _undo_clone(client, clone, member, name, was_running)
+    except Exception as exc:
         if carried:
             _set_id(CREATED_MARKER, _created_key(name, carried, clone_id), False)
+        if _clone_ran_behind_a_trip(client, tunnel, clone) is not False:
+            raise _undo_after_a_trip(client, clone, member, name, ids, exc) from exc
+        _undo_clone(client, clone, member, name, was_running)
+        try:
+            _settle_undone_move(client, name, str(member.id), clone_id)
+        except Exception as settle:  # noqa: BLE001 - recover_moves settles the record (_settle_move)
+            logger.warning("Could not close the record of the undone move of %s: %s", name, redact(str(settle)))
         raise
     try:
         # Its stop is cleared inside the move, after the clone proved ready and
@@ -2067,9 +2073,11 @@ def _clone_into(
             _hold_move_for_trip(name, member, clone)
         elif holding:
             _restore_start_hold(name, watchdog)
-        _undo_clone(client, clone, member, name, was_running and not source_tripped)
         if carried:
             _set_id(CREATED_MARKER, _created_key(name, carried, clone_id), False)
+        if _clone_ran_behind_a_trip(client, tunnel, clone) is not False:
+            raise _undo_after_a_trip(client, clone, member, name, ids, exc) from None
+        _undo_clone(client, clone, member, name, was_running and not source_tripped)
         try:
             # The check may have recorded the clone as the copy already.
             _settle_undone_move(client, name, str(member.id), clone_id)
@@ -2143,6 +2151,66 @@ def _forget_carried(client: Any, name: str, aside_id: str, old_id: str) -> None:
             _forget_created(name, aside_id, old_id)
     except Exception as exc:  # noqa: BLE001 - the move is done
         logger.warning("Could not drop the old redeploy record of %s: %s", name, redact(str(exc)))
+
+
+def _stop_quietly(container: Any) -> bool:
+    """Stop ``container`` if it runs. Whether Docker confirmed it is down; a stop
+    it refuses is logged (its removal kills it)."""
+    try:
+        container.reload()
+        if getattr(container, "status", "") in _LIVE:
+            container.stop(timeout=orchestrator._get_stop_timeout(_labels(container).get(LABEL_SERVICE) or ""))
+            container.reload()
+        return getattr(container, "status", "") not in _LIVE
+    except NotFound:
+        return True
+    except Exception as exc:  # noqa: BLE001 - a removal follows
+        logger.warning("Could not stop %s: %s", container.name, redact(str(exc)))
+        return False
+
+
+def _clone_ran_behind_a_trip(client: Any, tunnel: Any, clone: Any) -> bool | None:
+    """Before a failed move drops a clone that ran in ``tunnel``: stop the clone,
+    then read whether that tunnel tripped while it ran (_trip_seen). Docker may
+    not report it yet: cp-watch writes /run/tripped before the exit 86. False
+    for a clone Docker never started."""
+    try:
+        clone.reload()
+    except NotFound:
+        pass  # gone already: whether it ran is not known
+    except (DockerException, requests.exceptions.RequestException):
+        pass
+    else:
+        if not _ever_started(clone):
+            return False
+    # A stop Docker cannot confirm does not count against it here, unlike in
+    # recovery: the undo removes the clone at once, and the copy goes back to
+    # its source tunnel, which no trip of this one concerns.
+    _stop_quietly(clone)
+    return _trip_seen(client, tunnel)
+
+
+def _undo_after_a_trip(
+    client: Any, clone: Any, member: Any, name: str, ids: tuple[str, str, str], cause: BaseException
+) -> TunnelTripped:
+    """Undo a move whose clone ran behind a tunnel that tripped (or may have):
+    the copy is held as the watchdog's first and put back stopped. A hold that
+    cannot be written leaves the move as it is (clone stopped, original aside)
+    for recover_moves, which holds it before anything goes. The error to raise."""
+    error = TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
+    try:
+        _hold_for_trip(name)
+    except ProxyTunnelError as exc:
+        logger.warning("Could not record the watchdog hold of %s; recovery settles its move: %s", name, exc)
+        error.__cause__ = cause
+        return error
+    _undo_clone(client, clone, member, name, False)
+    try:
+        _settle_undone_move(client, name, ids[1], ids[2])
+    except Exception as exc:  # noqa: BLE001 - recover_moves settles the record (_settle_move)
+        logger.warning("Could not close the record of the undone move of %s: %s", name, redact(str(exc)))
+    error.__cause__ = cause
+    return error
 
 
 def _undo_clone(client: Any, clone: Any, member: Any, name: str, was_running: bool) -> None:
@@ -5085,6 +5153,43 @@ def _trip_file(container: Any | None) -> bool | None:
     return {0: True, 1: False}.get(code)
 
 
+def _trip_seen(client: Any, tunnel: Any | None) -> bool | None:
+    """Whether ``tunnel`` or its gate tripped: an exit 86, or /run/tripped, which
+    cp-watch writes before that exit. False only when every sign was read;
+    None when a trip cannot be ruled out."""
+    if tunnel is None:
+        return False
+    try:
+        tunnel.reload()
+        gate = _gate_of(client, tunnel) if is_isolated(tunnel) else None
+        if gate is not None:
+            gate.reload()
+    except (DockerException, requests.exceptions.RequestException) as exc:
+        logger.warning("Could not read %s for a trip: %s", tunnel.name, redact(str(exc)))
+        return None
+    # A gate that is gone took its /run with it: whether it tripped is not known.
+    gate_unknown = is_isolated(tunnel) and gate is None
+    if _exited_tripped(tunnel) or _exited_tripped(gate):
+        return True
+    files = [_trip_file(tunnel), _trip_file(gate)]
+    if True in files:
+        return True
+    if None not in files and not gate_unknown:
+        return False
+    try:
+        # An exec can fail as the container exits: its exit says more.
+        tunnel.reload()
+        if gate is not None:
+            gate.reload()
+    except (DockerException, requests.exceptions.RequestException):
+        return None
+    if _exited_tripped(tunnel) or _exited_tripped(gate):
+        return True
+    # A /run/ready still there proves nothing: cp-watch removes it only after
+    # it wrote /run/tripped. So the caller holds (fails closed).
+    return None
+
+
 def _stop_and_read_trip(client: Any, tunnel: Any, seen: list[bool | None]) -> bool | None:
     """Stop ``tunnel`` and its gate, and say whether either tripped. ``seen`` is
     what /run/tripped said in each before the stop. True for a trip file or an
@@ -5234,7 +5339,11 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
     clone = holder if holder is not None and aside is not None else staged
     destination_id = _tunnel_id_of(clone)
     destination = _get(client, destination_id) if destination_id else None
-    if aside is not None and ((recovery_source_id and tripped(client, source)) or tripped(client, destination)):
+    if aside is not None and (
+        (recovery_source_id and tripped(client, source))
+        or (clone is not None and _ever_started(clone) and tripped(client, destination))
+    ):
+        # A clone Docker never started ran behind no destination.
         _hold_move_for_trip(name, aside, clone)
     wants_start = name not in held()
     if phase == "committed" and aside.status not in ("exited", "dead", "removing"):
@@ -5348,6 +5457,10 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 if trip is not False and True not in seen:
                     _hold_trip_in(client, destination, name, aside, holder, others=bool(trip))
             can_finish = False
+    if can_finish and _ever_started(holder) and _trip_seen(client, destination) is True:
+        # The clone ran behind a trip cp-watch wrote but Docker has not
+        # reported yet: never started again, but held and undone below.
+        can_finish = False
     if can_finish:
         holder.reload()
         if (
@@ -5382,6 +5495,23 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
     if phase == "committed":
         return None
     rejected = staged if staged is not None else holder if aside is not None else None
+    if (
+        aside is not None
+        and rejected is not None
+        and _ever_started(rejected)
+        and (not _stop_quietly(rejected) or _trip_seen(client, destination) is not False)
+    ):
+        # A held copy skips the readiness check above, but its clone ran behind
+        # the destination all the same, which may have tripped with no exit 86
+        # reported yet (cp-watch writes /run/tripped first). Its hold goes on
+        # record as the watchdog's before the clone goes, or the cap's start
+        # would run the copy again. One that cannot be ruled out holds it too.
+        # (Never "read again later": a file that stays unreadable would keep
+        # the move, and the owner's Start, waiting for good.)
+        # Stopped first: a trip from then on no longer concerns the copy (one
+        # Docker cannot confirm stopped is not ruled out). A hold that cannot
+        # be written raises, and nothing goes this pass.
+        _hold_move_for_trip(name, aside, rejected)
     if rejected is not None:
         _remove_quietly(rejected, 2, volumes=False)
     if aside is not None:
