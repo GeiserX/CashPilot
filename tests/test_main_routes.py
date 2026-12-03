@@ -667,7 +667,9 @@ class TestPageRoutes:
         assert resp.status_code == 200
         assert f"CASHPILOT_UI_KEY={eid}" in resp.text
         assert f'const _uiKey = "{eid}";' in resp.text
+        assert "const _fleetOpen = true;" in resp.text
         assert "CASHPILOT_UI_FLEET_URL=" in resp.text
+        assert 'id="fleet-port-note"' in resp.text
 
     def test_fleet_page_says_why_the_fleet_port_is_closed(self, client):
         status = {"state": "broken_key", "path": "/data/.identity_key", "short": None, "port": 8443}
@@ -677,6 +679,30 @@ class TestPageRoutes:
         assert "<code>/data/.identity_key</code> is not a valid key" in resp.text
         assert "CASHPILOT_UI_KEY=" not in resp.text.split("<script")[0]
         assert 'const _uiKey = "";' in resp.text
+
+    def test_fleet_page_does_not_offer_a_fleet_port_that_failed_to_open(self, client):
+        """listener_failed: the key may show, but no TLS note and no fleet lines anywhere."""
+        eid = "77aa11bbcc" + "d" * 54
+        status = {
+            "state": "listener_failed",
+            "endpoint_id": eid,
+            "short": eid[:10],
+            "port": 8443,
+            "error": "[Errno 98] Address already in use",
+        }
+        with _auth_owner(), patch("app.fleet_tls.status", return_value=status):
+            resp = client.get("/fleet")
+        assert resp.status_code == 200
+        page = resp.text
+        assert "The fleet port 8443 did not open: [Errno 98] Address already in use." in page
+        assert "report over TLS" not in page
+        assert 'id="fleet-port-note"' not in page
+        block = page.split('<code id="worker-env">', 1)[1].split("</code>", 1)[0]
+        assert "CASHPILOT_UI_KEY" not in block and "CASHPILOT_UI_FLEET_URL" not in block
+        assert 'id="env-fleet-url"' not in page
+        # The copy script builds the same block: it must leave the fleet lines out too.
+        assert "const _fleetOpen = false;" in page
+        assert "const fleetLines = _fleetOpen && _uiKey ?" in page
 
     def test_fleet_no_auth(self, client):
         with _no_auth():

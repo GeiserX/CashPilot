@@ -8724,8 +8724,8 @@
     "source": "9c870aa6e5e9"
   },
   "fleet.identity.broken_html": {
-    "text": "De vlootpoort is dicht: <code>{path}</code> is geen geldige sleutel. Zet hem terug uit je back-up, of verwijder hem en herstart CashPilot om een nieuwe sleutel te maken. Met een nieuwe sleutel moet elke machine opnieuw koppelen. Het dashboard blijft werken.",
-    "source": "86fa44a6f9a8"
+    "text": "De vlootpoort is dicht: <code>{path}</code> is geen geldige sleutel. Zet hem terug uit je back-up, of verwijder hem en herstart CashPilot om een nieuwe sleutel te maken. Met een nieuwe sleutel moet elke machine of telefoon die de sleutel van deze UI controleert de nieuwe krijgen. Het dashboard blijft werken.",
+    "source": "1c8ffc9ffa6b"
   },
   "fleet.identity.copy": {
     "text": "Sleutel kopiëren",
@@ -8740,12 +8740,16 @@
     "source": "d8a9687b4db0"
   },
   "fleet.identity.note_html": {
-    "text": "Machines en telefoons kunnen ook via TLS op poort <code>{port}</code> rapporteren en daar deze sleutel controleren, zodat geen andere machine zich als deze UI kan voordoen.",
-    "source": "5d8ce3da5ead"
+    "text": "Als poort <code>{port}</code> gepubliceerd is, kunnen machines en telefoons ook via TLS daarop rapporteren en daar deze sleutel controleren, zodat geen andere machine zich als deze UI kan voordoen.",
+    "source": "b6b82d75537c"
   },
   "fleet.identity.off": {
     "text": "De vlootpoort staat uit (CASHPILOT_FLEET_PORT=off).",
     "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unreadable": {
+    "text": "De vlootpoort is dicht: CashPilot kan zijn sleutelbestand {path} niet lezen ({error}). Herstel de eigenaar of de rechten van het bestand en herstart CashPilot. CashPilot vervangt dit bestand nooit. Het dashboard blijft werken.",
+    "source": "0ae6304873a4"
   },
   "fleet.identity.unwritable": {
     "text": "De vlootpoort is dicht: CashPilot kon zijn sleutel niet schrijven in {path} ({error}).",
