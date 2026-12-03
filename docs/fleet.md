@@ -288,11 +288,16 @@ The UI listens on a second port for boxes, the fleet port (`CASHPILOT_FLEET_PORT
 - **A broken key file closes the fleet port only.** If `/data/.identity_key` exists but is not a valid key, the log names the file, the Fleet page says why, and CashPilot never replaces the file by itself. Restore it, or delete it and restart for a new id. A key file CashPilot cannot read (wrong owner or mode) closes the port the same way: fix its owner or mode and restart. The dashboard and `8080` keep working.
 - **Behind a reverse proxy, pass the port through as TCP.** A proxy that ends TLS on the fleet port replaces the UI's certificate with its own, and a box that checks the id then refuses it. Use TCP passthrough (Caddy's layer4, nginx `stream`, Traefik TCP routers), or let boxes reach the port directly.
 - **Publishing it.** The compose files publish it next to `8080` on `CASHPILOT_BIND_ADDR`. `CASHPILOT_FLEET_PORT` moves it and is the same number on the host and in the container. `CASHPILOT_FLEET_PORT=off` keeps it closed when set as a container variable (`docker run -e`, Unraid) or outside Docker; in a compose install, remove its line under `ports:` instead.
-- **An install updated in place does not publish it yet.** The update keeps your own compose file, and a compose file from before this release has no `8443` line. To open the port, add this line under `ports:` of the UI service, next to the `8080` line, then run `docker compose up -d`:
+- **An install updated in place does not publish it yet.** The update keeps your own compose file, and a compose file from before this release has no `8443` line. To open the port, add two lines to the UI service, one under `ports:` next to the `8080` line and one under `environment:`, then run `docker compose up -d`. The second line passes the same number into the container, so a port you move in `.env` matches inside and out:
 
     ```yaml
-    - "${CASHPILOT_BIND_ADDR:-127.0.0.1}:${CASHPILOT_FLEET_PORT:-8443}:${CASHPILOT_FLEET_PORT:-8443}"
+    ports:
+      - "${CASHPILOT_BIND_ADDR:-127.0.0.1}:${CASHPILOT_FLEET_PORT:-8443}:${CASHPILOT_FLEET_PORT:-8443}"
+    environment:
+      - CASHPILOT_FLEET_PORT=${CASHPILOT_FLEET_PORT:-8443}
     ```
+
+    If another program on the host already uses that port, Docker does not start the container at all, dashboard included. A busy port inside the app only closes the fleet port. Pick a free number for `CASHPILOT_FLEET_PORT` in `.env`, never the dashboard's own port.
 
 Port `8080` keeps answering the two box routes too, so workers and phones that use `CASHPILOT_UI_URL` work as before. The design and what comes next are in [Fleet transport](fleet-transport.md).
 

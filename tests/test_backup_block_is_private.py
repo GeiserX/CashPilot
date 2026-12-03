@@ -14,6 +14,7 @@ import re
 import shutil
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -49,3 +50,56 @@ def test_the_backup_block_leaves_the_set_private(tmp_path):
     for name in files:
         mode = stat.S_IMODE((out / name).stat().st_mode)
         assert mode == 0o600, f"{name} is {oct(mode)}"
+
+
+def _run_block(tmp_path: Path, fake_docker: str) -> subprocess.CompletedProcess:
+    script = "umask 022\n" + fake_docker + _backup_block()
+    return subprocess.run(["bash", "-c", script], cwd=tmp_path, capture_output=True, text=True, check=False)
+
+
+def _last_backup(tmp_path: Path) -> Path:
+    out = tmp_path / f"cashpilot-backup-{time.strftime('%Y%m%d')}"
+    out.mkdir()
+    (out / ".identity_key").write_text("the only good copy")
+    return out
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_a_fleet_key_that_is_there_but_cannot_be_copied_keeps_the_last_backup(tmp_path):
+    """A failed copy is not "the fleet port is off": the backup stops and the old one stays."""
+    fake = """
+docker() {
+  if [ "$1" = exec ]; then
+    case "$*" in *"test -e"*) return 0;; esac
+    printf 'db'
+  else
+    case "$2" in *identity_key) echo "copy failed" >&2; return 1;; esac
+    printf 'key' > "$3"
+  fi
+}
+"""
+    old = _last_backup(tmp_path)
+    result = _run_block(tmp_path, fake)
+    assert result.returncode != 0, result.stdout
+    assert "fleet port" not in result.stdout
+    assert (old / ".identity_key").read_text() == "the only good copy"
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+def test_a_ui_that_never_had_a_fleet_key_still_backs_up(tmp_path):
+    fake = """
+docker() {
+  if [ "$1" = exec ]; then
+    case "$*" in *"test -e"*) return 1;; esac
+    printf 'db'
+  else
+    case "$2" in *identity_key) echo "must not be copied" >&2; return 1;; esac
+    printf 'key' > "$3"
+  fi
+}
+"""
+    result = _run_block(tmp_path, fake)
+    assert result.returncode == 0, result.stderr
+    assert "no .identity_key" in result.stdout
+    (out,) = [p for p in tmp_path.iterdir() if p.name.startswith("cashpilot-backup-")]
+    assert sorted(os.listdir(out)) == [".fernet_key", ".secret_key", "cashpilot.db"]

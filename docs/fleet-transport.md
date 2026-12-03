@@ -95,6 +95,7 @@ File rules:
   - Chain files hold PEM certificates in the order of section 4.3.
 - Permissions:
   - Key files are mode `0600` and belong to the user the app runs as (`cashpilot` in the images).
+  - A key file that others can read (a restore with a loose mode) is set to `0600` when it loads. When the app cannot do that, because the file belongs to another user: the identity key stops the fleet link, with a message to `chmod 600` or `chown` it; the leaf key is made again.
   - Chain files and certificate files are `0644`.
 - Location:
   - On Docker, the files live in the container's own `/data`, never in the shared `/fleet` volume. The UI and a worker beside it already have separate `/data` folders.
@@ -102,12 +103,13 @@ File rules:
 - Writing:
   - Write to a temporary file in the same folder, `fsync` it, then rename it into place.
   - Create the temporary file with `O_EXCL`, so two starts cannot both write one.
+  - Hold an exclusive lock (`flock` on `.fleet_tls.lock`, mode `0600`, in the same folder) from loading or making the identity key until the TLS context has loaded the leaf. Two starts on one folder then never both publish an identity key or mix two leaves. When the lock file cannot be made (a read-only folder), the stack only reads files and publishes a new identity key by hard link, which never replaces one.
 - A broken key file:
   - A key file that exists but does not parse stops the fleet link.
   - The log names the file and says to restore it or delete it. Deleting it means pairing again.
   - The stack never replaces the file by itself.
 - The leaf key:
-  - The TLS leaf key and its chain are made again, both together, whenever either file is missing or the pair does not match. The pair does not match when the chain's identity certificate lacks the current identity key, or its leaf certificate lacks the leaf key. So a new identity key always gets a new leaf, and a start that stopped between the two writes repairs itself.
+  - The TLS leaf key and its chain are made again, both together, whenever either file is missing or the pair does not match. The pair does not match when the chain's identity certificate lacks the current identity key, its leaf certificate lacks the leaf key, or the chain fails the checks of section 5.2. So a new identity key always gets a new leaf, and a start that stopped between the two writes repairs itself.
   - The leaf is signed by the identity key, so a new leaf needs no new pairing.
 - Encryption at rest:
   - The UI and worker files are not encrypted at rest.
