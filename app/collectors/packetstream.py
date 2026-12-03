@@ -21,6 +21,39 @@ logger = logging.getLogger(__name__)
 API_BASE = "https://app.packetstream.io"
 
 
+# Ignore text and comments before looking for the legacy account assignment.
+_USER_DATA = re.compile(
+    r'"(?:\\.|[^"\\])*"'
+    r"|'(?:\\.|[^'\\])*'"
+    r"|\x60(?:\\.|[^\x60\\])*\x60"
+    r"|//[^\r\n]*|/\*.*?\*/"
+    r"|(?P<assignment>(?<![\w.])window\.userData\s*=\s*(?=\{))",
+    re.DOTALL,
+)
+
+
+def _legacy_balance(html: str) -> float | None:
+    scripts = re.findall(r"<script\b[^>]*>(.*?)</script\s*>", html, re.DOTALL | re.IGNORECASE)
+    if not scripts and html.lstrip().startswith("window.userData"):
+        scripts = [html]
+    for script in scripts:
+        for match in _USER_DATA.finditer(script):
+            if match.lastgroup != "assignment":
+                continue
+            try:
+                user_data, _ = json.JSONDecoder().raw_decode(script, match.end())
+                raw = user_data.get("balance")
+                if isinstance(raw, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", raw):
+                    raw = float(raw)
+                if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                    balance = float(raw)
+                    if math.isfinite(balance) and balance >= 0:
+                        return balance
+            except (ValueError, OverflowError):
+                continue
+    return None
+
+
 class PacketStreamCollector(BaseCollector):
     """Collect earnings from PacketStream's dashboard."""
 
@@ -87,20 +120,12 @@ class PacketStreamCollector(BaseCollector):
                     balance = float(match.group(1))
                     parsed = True
 
-            # Pattern 3: window.userData JSON (legacy)
+            # Pattern 3: window.userData JSON (legacy).
             if not parsed:
-                match = re.search(r"(?<![\w.'\"\x60])window\.userData\s*=\s*(?=\{)", html)
-                if match:
-                    try:
-                        user_data, _ = json.JSONDecoder().raw_decode(html, match.end())
-                        raw = user_data.get("balance")
-                        if isinstance(raw, str) and re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", raw):
-                            raw = float(raw)
-                        if isinstance(raw, (int, float)) and not isinstance(raw, bool):
-                            balance = float(raw)
-                            parsed = math.isfinite(balance) and balance >= 0
-                    except (ValueError, OverflowError):
-                        pass
+                legacy_balance = _legacy_balance(html)
+                if legacy_balance is not None:
+                    balance = legacy_balance
+                    parsed = True
 
             if not parsed:
                 return EarningsResult(
