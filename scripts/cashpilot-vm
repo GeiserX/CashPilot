@@ -1955,11 +1955,19 @@ exec '$BIN' "\$@"
 EOF
 }
 
-# pkg_present NAME: the package manager has it installed.
+# pkg_present NAME: the package's files are on disk. Only the install's
+# ledger asks, before and after the package install: a Debian package that
+# apt unpacked and could not configure (unpacked, half-configured, ...) is
+# on disk too, so a failed install still names it for Undo. not-installed
+# and config-files leave no payload.
 pkg_present() {
   local out
   case "$PKG_MANAGER" in
-    apt) out=$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null) || return 1; [ "$out" = "install ok installed" ] ;;
+    apt)
+      out=$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null) || return 1
+      case "${out##* }" in installed | unpacked | half-configured | half-installed | triggers-awaited | triggers-pending) return 0 ;; esac
+      return 1
+      ;;
     dnf) rpm -q --quiet "$1" 2>/dev/null ;;
     pacman) pacman -Q "$1" >/dev/null 2>&1 ;;
     *) return 1 ;;

@@ -1940,6 +1940,31 @@ cp "$DESKTOP_DIR/install.json" "$3/install.json"
         assert ledger["kernel_modules_extra"] == "kernel-modules-extra-x86_64"
 
 
+@pytest.mark.parametrize(
+    ("status", "present"),
+    [
+        ("install ok installed", True),
+        ("install ok unpacked", True),
+        ("install ok half-configured", True),
+        ("install reinstreq half-installed", True),
+        ("install ok triggers-awaited", True),
+        ("install ok triggers-pending", True),
+        ("deinstall ok config-files", False),
+        ("unknown ok not-installed", False),
+        ("", False),
+    ],
+)
+def test_a_debian_package_whose_files_are_on_disk_counts_for_the_ledger(status, present):
+    # apt unpacked a package and its configuration failed: its files are on
+    # disk, so the failed install's ledger must name it for Undo.
+    body = r"""
+STATUS=$1; PKG_MANAGER=apt
+dpkg-query() { [ -n "$STATUS" ] || return 1; printf '%s' "$STATUS"; }
+pkg_present qemu-utils && echo PRESENT || echo ABSENT
+"""
+    assert _ok(_desktop(body, status)).split() == ["PRESENT" if present else "ABSENT"]
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
 def test_a_desktop_install_runs_without_a_terminal(tmp_path):
     # The exact argv Desktop prints, run with no controlling terminal and
