@@ -1374,6 +1374,34 @@ def test_desktop_mode_takes_the_first_free_guest_network(routes, want):
     assert _ok(_desktop(body, env={"ROUTES": routes})).split() == [want, f"{want}.6"]
 
 
+@pytest.mark.parametrize(
+    ("routes", "want"),
+    [
+        # tailscale's table 52: throw routes send the lookup on; they take no address.
+        ("throw 10.213.0.0/29 table 52 proto static\nthrow 127.0.0.0/8 table 52", "10.213.0"),
+        # A multipath route's next hops sit on lines of their own.
+        ("192.0.2.0/24 proto static\n\tnexthop via 10.213.0.1 dev eth0 weight 1", "10.213.0"),
+        # A blackhole on the guest's /29 takes it like any route.
+        ("blackhole 10.213.0.0/29 proto static", "10.214.0"),
+        ("unreachable 10.213.0.0/30 table 7", "10.214.0"),
+    ],
+)
+def test_a_typed_route_is_read_by_its_address_not_its_type(routes, want):
+    body = 'ip() { [ "$*" = "-4 route show table all" ] && printf "%b\\n" "$ROUTES"; true; }; desktop_pick_net 0; echo "$NET_BASE"'
+    proc = _desktop(body, env={"ROUTES": routes})
+    assert _ok(proc).split() == [want]
+    # Every pass of the guard reads these: no shell error on a type word.
+    assert "unbound variable" not in proc.stderr
+
+
+def test_json_strings_carry_no_raw_control_byte():
+    # A guest that owns its worker can put any byte in what it reports.
+    out = _run(r"""json_str $'tab\there\nnew\rcr\x01one\x1fus "q" back\\slash'""")
+    assert json.loads(out) == 'tab\there\nnewcroneus "q" back\\slash'
+    # The control: printable text passes as it is.
+    assert json.loads(_run('json_str "ok    gVisor registered (runc runsc)"')) == "ok    gVisor registered (runc runsc)"
+
+
 def test_desktop_mode_refuses_when_every_guest_network_is_taken_and_names_the_routes():
     routes = "10.213.0.4/30 dev vnet0\n10.214.0.0/29 dev vnet1\n10.215.0.3 dev vnet2"
     body = 'ip() { [ "$*" = "-4 route show table all" ] && printf "%b\\n" "$ROUTES"; true; }; desktop_pick_net 0'
