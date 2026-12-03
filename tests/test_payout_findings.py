@@ -330,6 +330,15 @@ class TestTheWarning:
         asyncio.run(go())
         assert _judge()["ocean"]["held_days"] == 7
 
+    @pytest.mark.parametrize("last, warns", [(0.02, False), (0.03, True)])
+    def test_growth_on_the_newest_day_counts(self, db, last, warns):
+        async def go():
+            await _seed(8, start=0.02, step=0)
+            await database.upsert_earnings("ocean", last, "BTC", date=_day(0), payout_address=ADDR)
+
+        asyncio.run(go())
+        assert ("ocean" in _judge()) is warns
+
     def test_a_drop_during_the_day_starts_the_week_again(self, db):
         """0.019, 0.030, 0.020 today: money left after 0.030, though the low hides it."""
 
