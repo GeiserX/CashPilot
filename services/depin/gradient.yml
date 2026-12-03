@@ -67,36 +67,33 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: poor
-    account_safety: unknown
+    account_safety: fair
     terms_fit: fair
-    traffic_transparency: unknown
+    traffic_transparency: fair
     privacy: unknown
     identity_checks: unknown
     support: unknown
     earnings_realism: poor
-    longevity: fair
+    longevity: poor
   notes:
-    payout_record: No token has launched, so nothing has been paid out to judge.
+    payout_record: Gradient's legacy rewards and beta closure pages confirm new earnings stopped. We did
+      not find evidence that it paid out earlier points.
     payout_terms: No token, launch date or conversion rate announced
-    account_safety: No reports found.
-    terms_fit: Own app or extension, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
-    privacy: Not reviewed.
-    identity_checks: Not documented.
-    support: Chrome Web Store reviews report login and connection problems; we found no pattern about
-      tickets.
-    earnings_realism: Sentry Node points ended 28 August 2025, no rewards now
-    longevity: Funding round in June 2025, a young project
+    account_safety: We did not establish a recurring pattern of points forfeited at cash-out.
+    terms_fit: CashPilot does not run Gradient. The Sentry Node beta used a browser extension.
+    privacy: Gradient’s legacy guide describes the extension’s peer connections. We could not confirm
+      all the data it collected.
+    identity_checks: The legacy guide documents account setup. We did not find a Sentry Node cash-out
+      process or verification requirements.
+    support: Gradient's troubleshooting guide documents an appeal route. We did not find enough published
+      outcomes to judge ticket replies.
+    earnings_realism: The Sentry Node points program has ended.
+    longevity: This catalog entry grades the Sentry Node program.
   cons:
-  - text: The Sentry Node points program ended on 28 August 2025, and Sentry nodes no longer earn rewards.
-    criterion: earnings_realism
-    kind: press
-    source: https://boxmining.com/gradient-network-token-airdrop-guide/
-    checked_on: "2026-11-04"
   - text: Gradient has announced no token, launch date or conversion rate for the points already earned.
     criterion: payout_terms
     kind: press
@@ -107,9 +104,31 @@ rating:
     kind: press
     source: https://boxmining.com/gradient-network-token-airdrop-guide/
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Gradient: you use the provider''s own app or extension, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
+  - text: The Sentry Node points program ended on 28 August 2025. Sentry nodes no longer earn rewards.
+    criterion: earnings_realism
+    kind: terms
+    source: https://docs.gradient.network/user-products/sentry-node-open-beta-concluded
+    checked_on: "2026-12-03"
+  - text: Gradient ended the Sentry Node rewards program and directs contributors to other products.
+    criterion: longevity
+    kind: terms
+    source: https://docs.gradient.network/user-products/sentry-node-open-beta-concluded
+    checked_on: "2026-12-03"
+  - text: Gradient’s Sentry rules allowed account restrictions and the loss of points it considered fraudulently
+      earned.
+    criterion: account_safety
+    kind: terms
+    source: https://docs.gradient.network/hide/troubleshoot
+    checked_on: "2026-12-03"
+  - text: Gradient says Sentry nodes tested connectivity between peers. It does not say how the peers
+      were screened.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://docs.gradient.network/user-products/sentry-node-open-beta-concluded/sentry-nodes-user-guide-legacy
+    checked_on: "2026-12-03"
+  - text: Gradient's legacy Sentry guidance limited participation to one node per device. We could not
+      verify its terms on containers.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/gradient.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://docs.gradient.network/hide/troubleshoot
+    checked_on: "2026-12-03"

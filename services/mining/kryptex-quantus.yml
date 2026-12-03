@@ -92,53 +92,92 @@ disclosure:
   account_rules: Verify your Kryptex account email before mining to it.
 
 rating:
-  reviewed_on: "2026-11-28"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
     account_safety: fair
     terms_fit: good
     traffic_transparency: good
-    privacy: unknown
-    identity_checks: unknown
-    support: unknown
+    privacy: fair
+    identity_checks: good
+    support: good
     earnings_realism: unknown
-    longevity: unknown
+    longevity: good
   notes:
-    payout_record: Kryptex publishes a payout status guide. Actual payouts remain unverified.
+    payout_record: We checked Kryptex Pool’s payout guide and public reports. They did not establish a
+      pattern of on-time payouts.
     payout_terms: Kryptex holds a BTC balance and charges fees that vary by withdrawal method.
     account_safety: The terms give six months before Kryptex can suspend an inactive account.
     terms_fit: The KRig release license permits downloads and use by mining software.
     traffic_transparency: Kryptex documents the TLS endpoint where KRig submits Quantus shares.
-    privacy: The pool guide documents the email and worker name. Data handling beyond that remains unverified.
-    identity_checks: Kryptex documents email verification for mining. Withdrawal identity checks remain unverified.
-    support: Kryptex lists support channels. Response times remain unverified.
-    earnings_realism: Quantus is a new coin. Its price, difficulty and your power price decide the result.
-    longevity: Quantus is a new coin. We did not review its long-term prospects.
+    privacy: Kryptex lists KRig among the tools for mining this coin.
+    identity_checks: A direct wallet payout does not require a Kryptex account. Account withdrawals use
+      email confirmation.
+    support: Kryptex Pool offers direct support. It answered our message the same day.
+    earnings_realism: We checked Kryptex's Quantus mining and revenue figures. We did not find measured
+      home earnings to compare with its calculator.
+    longevity: Kryptex Pool has operated under its current brand since opening direct access in 2022.
   cons:
-    - text: Kryptex can suspend inactive accounts at six months and delete them at one year.
-      criterion: account_safety
-      kind: terms
-      source: https://www.kryptex.com/terms-and-conditions
-      checked_on: "2026-11-28"
-    - text: Withdrawal minimums and fees vary by method.
-      criterion: payout_terms
-      kind: terms
-      source: https://www.kryptex.com/en/fees
-      checked_on: "2026-11-28"
-    - text: Kryptex keeps 3% of Quantus rewards as its pool fee.
-      criterion: payout_terms
-      kind: terms
-      source: https://pool.kryptex.com/en/qtc
-      checked_on: "2026-11-28"
+  - text: Kryptex can suspend inactive accounts at six months and delete them at one year.
+    criterion: account_safety
+    kind: terms
+    source: https://www.kryptex.com/terms-and-conditions
+    checked_on: "2026-11-28"
+  - text: Withdrawal minimums and fees vary by method.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.kryptex.com/en/fees
+    checked_on: "2026-11-28"
+  - text: Kryptex keeps 3% of Quantus rewards as its pool fee.
+    criterion: payout_terms
+    kind: terms
+    source: https://pool.kryptex.com/en/qtc
+    checked_on: "2026-11-28"
+  - text: KRig publishes release binaries without source code in its release repository.
+    criterion: privacy
+    kind: terms
+    source: https://github.com/kryptex/krig-miner/blob/v1.8.2/LICENSE
+    checked_on: "2026-12-03"
+  - text: Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics.
+    criterion: privacy
+    kind: terms
+    source: https://www.kryptex.com/privacy_policy
+    checked_on: "2026-12-03"
   pros:
-    - text: KRig's license permits downloading the release and running it from mining software.
-      criterion: terms_fit
-      kind: terms
-      source: https://github.com/kryptex/krig-miner/blob/v1.8.2/LICENSE
-      checked_on: "2026-11-28"
-    - text: KRig uses a published TLS endpoint to submit Quantus shares to Kryptex Pool.
-      criterion: traffic_transparency
-      kind: terms
-      source: https://pool.kryptex.com/en/qtc
-      checked_on: "2026-11-28"
+  - text: KRig's license permits downloading the release and running it from mining software.
+    criterion: terms_fit
+    kind: terms
+    source: https://github.com/kryptex/krig-miner/blob/v1.8.2/LICENSE
+    checked_on: "2026-11-28"
+  - text: KRig uses a published TLS endpoint to submit Quantus shares to Kryptex Pool.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://pool.kryptex.com/en/qtc
+    checked_on: "2026-11-28"
+  - text: Kryptex pays directly to a mining wallet without requiring a Kryptex account.
+    criterion: identity_checks
+    kind: terms
+    source: https://pool.kryptex.com/articles/about-pool-en
+    checked_on: "2026-12-03"
+  - text: Kryptex documents email confirmation for withdrawals from an auto-convert account.
+    criterion: identity_checks
+    kind: terms
+    source: https://pool.kryptex.com/en/articles/account-mining-en
+    checked_on: "2026-12-03"
+  - text: Kryptex Pool answered our support message in about five hours.
+    criterion: support
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a
+      U.S. trademark filing.
+    criterion: longevity
+    kind: press
+    source: https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3
+    checked_on: "2026-12-03"
+  - text: Kryptex opened its mining pools for direct access in August 2022.
+    criterion: longevity
+    kind: terms
+    source: https://www.kryptex.com/en/news/kryptex-pool-en
+    checked_on: "2026-12-03"

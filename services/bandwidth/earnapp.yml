@@ -133,33 +133,31 @@ disclosure:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: good
     payout_terms: good
     account_safety: fair
     terms_fit: poor
-    traffic_transparency: unknown
-    privacy: unknown
-    identity_checks: unknown
-    support: unknown
-    earnings_realism: unknown
+    traffic_transparency: good
+    privacy: fair
+    identity_checks: fair
+    support: fair
+    earnings_realism: fair
     longevity: good
   notes:
-    payout_record: Our $37.54 PayPal payout arrived as $36.81 in October 2026
+    payout_record: Both PayPal auto-redeems arrived in about two days or less.
     payout_terms: $10 minimum for PayPal and Wise, with auto-redeem
     account_safety: We found no repeated pattern of accounts banned at cash-out with the balance kept.
       Trustpilot withholds EarnApp's rating for a breach of its guidelines and says it removed fake reviews,
       so we did not count its reviews either way.
     terms_fit: Help centre strictly prohibits Docker, VMs and home servers
-    traffic_transparency: EarnApp is run by Bright Data; we did not find an EarnApp page that says how
-      the buyers of the traffic are vetted.
-    privacy: The client is closed source; we did not review the privacy policy in depth.
-    identity_checks: We found no EarnApp page that lists what a payout asks for, and our own notes do
-      not record it.
-    support: One Trustpilot review says a ticket was closed without a reply; one is not a pattern, and
-      we have no ticket of our own.
-    earnings_realism: We have not measured EarnApp's earnings per IP against any figure the provider publishes.
+    traffic_transparency: Bright Data names its buyers and describes verification and use restrictions.
+      The terms also disclose managed compute work.
+    privacy: Closed-source client. Bright Data describes broad collection in EarnApp’s privacy policy.
+    identity_checks: PayPal may ask for identity and address documents if it limits the account.
+    support: Our October ticket took eight days to get a first answer.
+    earnings_realism: Earnings vary by local demand and can be zero on some days.
     longevity: Owned by Bright Data, payments from Bright Data Ltd.
   cons:
   - text: EarnApp's help centre says installing it in Docker containers, virtual machines, hosting services
@@ -174,12 +172,33 @@ rating:
     kind: terms
     source: https://help.earnapp.com/hc/en-us/articles/10199416541969--Can-I-install-EarnApp-on-Hosting-Services-Virtual-Machines-or-Dockers
     checked_on: "2026-11-04"
-  pros:
-  - text: 'Our PayPal payout arrived in October 2026, about 2% below the redeemed balance.'
-    criterion: payout_record
+  - text: EarnApp’s privacy policy covers device usage, billing information and possible identity documents.
+    criterion: privacy
+    kind: terms
+    source: https://earnapp.com/privacy
+    checked_on: "2026-12-03"
+  - text: PayPal may ask for proof of identity and address if it limits the account.
+    criterion: identity_checks
+    kind: terms
+    source: https://help.earnapp.com/hc/en-us/articles/14472767354897-Where-is-my-PayPal-payment
+    checked_on: "2026-12-03"
+  - text: EarnApp took eight days to answer our October support ticket.
+    criterion: support
     kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/earnapp.md
-    checked_on: "2026-11-04"
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: Earnings depend on demand in your country, and some days may earn nothing.
+    criterion: earnings_realism
+    kind: terms
+    source: https://help.earnapp.com/hc/en-us/articles/10197693461137-EarnApp-is-installed-why-am-I-not-earning-money
+    checked_on: "2026-12-03"
+  - text: EarnApp publishes a low monthly ceiling that varies by country and requires demand for your
+      connection.
+    criterion: earnings_realism
+    kind: terms
+    source: https://help.earnapp.com/hc/en-us/articles/38640314568721--Comprehensive-EarnApp-Earnings-Guide
+    checked_on: "2026-12-03"
+  pros:
   - text: A $10 minimum for PayPal and Wise, with auto-redeem that pays out by itself.
     criterion: payout_terms
     kind: our_experience
@@ -191,3 +210,24 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/earnapp.yml
     checked_on: "2026-11-04"
+  - text: Both of our PayPal auto-redeems arrived in about two days or less.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: EarnApp names banks, universities and e-commerce platforms among buyers accessing public web
+      data.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://help.earnapp.com/hc/en-us/articles/10088360315153-What-is-EarnApp-used-for-And-how-does-EarnApp-make-revenue-to-pay-me
+    checked_on: "2026-12-03"
+  - text: Bright Data checks buyers by video, reviews intended use and names prohibited uses.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://brightdata.com/trustcenter/kyc
+    checked_on: "2026-12-03"
+  - text: The terms explain that devices can also support managed compute work, including AI inference.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://earnapp.com/user-agreement
+    checked_on: "2026-12-03"

@@ -43,6 +43,21 @@
 2miners-etc.short_description:
   text: "Pool đào Ethereum Classic, theo dõi qua địa chỉ nhận thanh toán của bạn"
   source: "9a19622426b4"
+2miners-etc.rating.cons.1.text:
+  text: "The pool may keep unpaid rewards after 90 days without significant mining."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.2.text:
+  text: "The pool explains how it turns submitted work into block rewards. It gives little detail on the checks applied to individual shares."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.3.text:
+  text: "The pool collects mining and browser activity. Its privacy policy allows third-party analytics."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.4.text:
+  text: "The pool terms do not address running mining software in a container."
+  source: "e3b0c44298fc"
+2miners-etc.rating.pros.0.text:
+  text: "Mining and payouts use a wallet address. The pool requires no registration, phone number, or identity document."
+  source: "e3b0c44298fc"
 anyone-protocol.collector.credential_hint:
   text: "Các fingerprint của relay, phân tách bằng dấu phẩy. Không bảng điều khiển trực tuyến nào hiển thị chúng. Với relay do CashPilot chạy, hãy chạy <b>docker exec cashpilot-anyone-protocol cat /var/lib/anon/fingerprint</b> trên máy chủ đang chạy nó. Với relay phần cứng, hãy mở Relay Control Panel của nó tại <b>http://relayup.local</b> và xem Fingerprint trên trang Home.\n"
   source: "ffa5be0d4953"
@@ -100,6 +115,18 @@ anyone-protocol.requirements.min_bandwidth:
 anyone-protocol.short_description:
   text: "Định tuyến onion phi tập trung - nút relay Tor có thưởng"
   source: "08395b97ce31"
+anyone-protocol.rating.cons.3.text:
+  text: "Anyone distributed a second catch-up airdrop for relay rewards."
+  source: "e3b0c44298fc"
+anyone-protocol.rating.cons.4.text:
+  text: "Anyone later reported a backlog of reward claims after redeploying its dashboard."
+  source: "e3b0c44298fc"
+anyone-protocol.rating.cons.5.text:
+  text: "Danh tính, IP và thời gian hoạt động của relay được công bố lên danh bạ của mạng, và mọi ContactInfo bạn đặt sẽ công khai vĩnh viễn."
+  source: "adb751a90cda"
+anyone-protocol.rating.pros.3.text:
+  text: "The terms name the Foundation for Anyone as the operator."
+  source: "e3b0c44298fc"
 bitping.cashout.notes:
   text: "Thu nhập của nút nằm trên nodes.bitping.com; app.bitping.com là bảng điều khiển cho khách hàng API. Chỉ rút được bằng SOL: khi số dư chưa thanh toán vượt $0.05, hãy nhập địa chỉ Solana vào yêu cầu, được xử lý trong vòng 24 giờ. Một ví Solana mới hoặc trống cần có sẵn khoảng 0.001 SOL trước, cho mức tiền thuê tối thiểu của mạng."
   source: "fdc63e6d572b"
@@ -169,6 +196,21 @@ bitping.rating.pros.1.text:
 bitping.short_description:
   text: "Chia sẻ băng thông - giám sát mạng phi tập trung, chạy được trên VPS"
   source: "9ed1674242c5"
+bitping.rating.cons.2.text:
+  text: "Bitping can forfeit earnings left unclaimed for more than a year after giving at least 30 days’ notice."
+  source: "e3b0c44298fc"
+bitping.rating.cons.3.text:
+  text: "Bitping collects node location, bandwidth and hardware details. It can retrieve diagnostic logs remotely."
+  source: "e3b0c44298fc"
+bitping.rating.cons.4.text:
+  text: "UptimeSV rebranded to Bitping in 2020."
+  source: "e3b0c44298fc"
+bitping.rating.pros.2.text:
+  text: "Bitping markets its network to development and IT teams for services such as uptime monitoring and browser testing."
+  source: "e3b0c44298fc"
+bitping.rating.pros.3.text:
+  text: "Bitping can verify new or high-volume customers’ identities or businesses. Its terms prohibit spam, phishing and unauthorized testing."
+  source: "e3b0c44298fc"
 blockcast.cashout.notes:
   text: "Blockcast BEACON hiện chỉ kiếm điểm. Tài liệu của nó ghi \"Earning and Tracking Rewards: Coming Soon\" và chưa có token nào được phát hành."
   source: "97cebd9c3e44"
@@ -217,6 +259,9 @@ blockcast.requirements.note:
 blockcast.short_description:
   text: "Nút beacon DePIN chỉ kết nối đi ra (chỉ điểm, tự quản lý; không có RELAY)"
   source: "279a5545f4bc"
+blockcast.rating.pros.0.text:
+  text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
+  source: "e3b0c44298fc"
 bytebenefit.description:
   text: "Bytebenefit là dịch vụ chia sẻ băng thông trả tiền qua PayPal và Stripe. Không có image Docker chính thức; ứng dụng desktop Windows và ứng dụng Android là các client. Dịch vụ nằm tại bytebenefit.io -- tên miền cũ bytebenefit.com đã bị bỏ và đang được rao bán trên một chợ tên miền, đó là lý do nó từng bị đánh dấu là đã ngừng ở đây.\n"
   source: "bd969b0c277e"
@@ -230,14 +275,11 @@ bytebenefit.payout.notes:
   text: "Chưa xác định: CashPilot chưa kiểm tra dịch vụ này giữ thu nhập của bạn ở đâu."
   source: "8d61a71de590"
 bytebenefit.rating.cons.0.text:
-  text: "Trang Google Play của ứng dụng cho biết lưu lượng của bạn phục vụ các yêu cầu thu thập dữ liệu web của khách hàng Infatica, mà không nói họ là ai hay được kiểm tra thế nào."
-  source: "2d17935e1e6c"
+  text: "Ứng dụng Android đã rời Google Play vào tháng 4 năm 2026, sau 17 tháng."
+  source: "1dc7dddf70fe"
 bytebenefit.rating.cons.1.text:
   text: "Ứng dụng Android đã rời Google Play vào tháng 4 năm 2026, sau 17 tháng."
   source: "1dc7dddf70fe"
-bytebenefit.rating.cons.2.text:
-  text: "CashPilot không chạy ByteBenefit: bạn dùng ứng dụng riêng của nhà cung cấp, nên CashPilot không thể triển khai hay cập nhật nó cho bạn. Điều khoản của nó chưa được kiểm tra đối với container."
-  source: "550e4508aba2"
 bytebenefit.referral.bonus.referee:
   text: "Thưởng chào mừng $1 (10.000 Coins)"
   source: "e51d68265bf4"
@@ -247,6 +289,18 @@ bytebenefit.referral.bonus.referrer:
 bytebenefit.short_description:
   text: "Chia sẻ băng thông - thanh toán qua PayPal/Stripe, ứng dụng desktop/Android"
   source: "db7c950262ba"
+bytebenefit.rating.pros.0.text:
+  text: "ByteBenefit lists a minimum payout of 3 Coins."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.1.text:
+  text: "Infatica checks its proxy buyers’ identities and business use before granting access."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.2.text:
+  text: "Infatica names permitted uses including market research and brand protection. Its published rules bar fraud and unauthorized access."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.3.text:
+  text: "ByteBenefit names Saler Pte. Ltd. as its operator."
+  source: "e3b0c44298fc"
 bytelixir.cashout.notes:
   text: "Chỉ crypto. Mức tối thiểu tùy theo đồng coin: USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250. Bạn nhập địa chỉ trong mỗi yêu cầu. Yêu cầu được xử lý trong giờ làm việc, trong vòng 24 giờ."
   source: "41145f17bdd1"
@@ -319,6 +373,27 @@ bytelixir.referral.bonus.referrer:
 bytelixir.short_description:
   text: "Chia sẻ băng thông - chỉ Windows + Android"
   source: "071f817595d7"
+bytelixir.rating.cons.2.text:
+  text: "Chỉ crypto, và mức tối thiểu tùy theo đồng coin, từ $5 cho USDT đến $250 cho Bitcoin."
+  source: "d63d0b15c13d"
+bytelixir.rating.cons.3.text:
+  text: "The app license allows ByteLixir to delete an account and its earned credits if it reasonably believes the rules were breached."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.4.text:
+  text: "ByteLixir keeps login history and traffic records for two years after account closure."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.5.text:
+  text: "ByteLixir verifies a mobile phone number for every withdrawal and requires identity checks for larger withdrawals."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.6.text:
+  text: "ByteLixir reports modest monthly earnings per device. Local demand can leave an online device earning nothing."
+  source: "e3b0c44298fc"
+bytelixir.rating.pros.2.text:
+  text: "ByteLixir names BTLX as its operator in Singapore."
+  source: "e3b0c44298fc"
+bytelixir.rating.pros.3.text:
+  text: "ByteLixir documented its live Android and Windows earning app in April 2023."
+  source: "e3b0c44298fc"
 clore-ai.cashout.notes:
   text: "Rút từ Account > Billing về ví của chính bạn: CLORE (ERC-20, tối thiểu 200, phí khoảng $0.50), BTC (tối thiểu 0.0001, phí 0.00005 BTC) hoặc USDT/USDC trên Ethereum hay BNB Chain (tối thiểu $10, phí $1)."
   source: "7b54a2467799"
@@ -370,9 +445,6 @@ clore-ai.rating.cons.4.text:
 clore-ai.rating.cons.5.text:
   text: "Người thuê chạy bất kỳ image Docker công khai nào trên máy của bạn. Điều khoản liệt kê các mục đích bị cấm (mã độc, DDoS, CSAM và nhiều thứ khác), nhưng chúng tôi không tìm thấy mô tả nào về cách người thuê được kiểm tra."
   source: "a6bf958765ab"
-clore-ai.rating.cons.6.text:
-  text: "CashPilot không chạy Clore.ai: bạn cài agent cho thuê của Clore trên máy GPU của chính bạn (Ubuntu 22.04 trở lên, hoặc HiveOS), nên CashPilot không thể triển khai hay cập nhật nó cho bạn."
-  source: "705e4c68172b"
 clore-ai.rating.pros.0.text:
   text: "Clore giữ lại 5% của lượt thuê theo yêu cầu (1.25% với spot) khi người thuê trả bằng CLORE, không có phí thêm."
   source: "699adf0a2179"
@@ -388,6 +460,9 @@ clore-ai.requirements.min_storage:
 clore-ai.short_description:
   text: "Chợ GPU - cho thuê GPU NVIDIA, nhận CLORE, BTC hoặc stablecoin USD"
   source: "a124538d51cc"
+clore-ai.rating.pros.1.text:
+  text: "Clore documents installing its hosting agent on an Ubuntu GPU server."
+  source: "e3b0c44298fc"
 dawn.cashout.notes:
   text: "Tiện ích chạy được nhưng còn dở dang. Phần cứng Black Box đã được công bố. Hãy kiểm tra lại sau."
   source: "45ccbe07d490"
@@ -415,6 +490,24 @@ dawn.rating.cons.2.text:
 dawn.short_description:
   text: "Validator DePIN - tiện ích trình duyệt kiếm điểm DAWN"
   source: "3cf2793b3b2a"
+dawn.rating.cons.3.text:
+  text: "Dawn says the extension tests its network operators' connectivity. It does not explain how it screens those operators."
+  source: "e3b0c44298fc"
+dawn.rating.cons.4.text:
+  text: "Dawn's extension handles identifying information, authentication data and location."
+  source: "e3b0c44298fc"
+dawn.rating.cons.5.text:
+  text: "Dawn's privacy policy lists device, logging and network usage data."
+  source: "e3b0c44298fc"
+dawn.rating.cons.6.text:
+  text: "Dawn launched the validator extension in August 2024, less than three years ago."
+  source: "e3b0c44298fc"
+dawn.rating.cons.7.text:
+  text: "Dawn's terms do not address running the extension on a server or in a container."
+  source: "e3b0c44298fc"
+dawn.rating.pros.0.text:
+  text: "The extension's developer is Andrena, Inc."
+  source: "e3b0c44298fc"
 deeper-network.description:
   text: "Deeper Network là một dự án VPN phi tập trung và hạ tầng web3. Chủ yếu yêu cầu thiết bị phần cứng độc quyền Deeper Connect. Moken là một nền tảng đào/stake liên quan. Không chỉ là phần mềm.\n"
   source: "12f422cc2aa8"
@@ -442,6 +535,18 @@ deeper-network.referral.bonus.referrer:
 deeper-network.short_description:
   text: "VPN phi tập trung - cần thiết bị phần cứng độc quyền"
   source: "c1e7f82b138f"
+deeper-network.rating.cons.2.text:
+  text: "Deeper Network says other users can use your connection. The terms do not explain how those users are screened."
+  source: "e3b0c44298fc"
+deeper-network.rating.cons.3.text:
+  text: "Deeper Network's device terms do not address running its mining software on a server or in a container."
+  source: "e3b0c44298fc"
+deeper-network.rating.pros.0.text:
+  text: "Deeper Network Inc. was founded in 2018 and released the Deeper Connect Lite in 2019."
+  source: "e3b0c44298fc"
+deeper-network.rating.pros.1.text:
+  text: "Deeper Network continued to report work on its hardware and rewards in late 2026."
+  source: "e3b0c44298fc"
 earnapp.cashout.notes:
   text: "Bật tự động đổi thưởng một lần và EarnApp sẽ tự thanh toán mỗi khi số dư đạt mức tối thiểu của phương thức: PayPal $10, Wise $10, Amazon $50. Khoản thanh toán PayPal đến từ Bright Data Ltd. Vào tháng 10 năm 2026, một khoản thanh toán PayPal đến thấp hơn số dư đã đổi khoảng 2%."
   source: "a409f6b02e58"
@@ -494,11 +599,11 @@ earnapp.rating.cons.1.text:
   text: "Cũng bài trợ giúp đó cho biết tài khoản bị phát hiện chạy theo cách này sẽ bị chấm dứt mà không báo trước và các khoản thanh toán đang chờ sẽ bị hủy."
   source: "a800fa42ea79"
 earnapp.rating.pros.0.text:
-  text: "Khoản thanh toán PayPal của chúng tôi đã đến vào tháng 10 năm 2026, thấp hơn số dư đã đổi khoảng 2%."
-  source: "8f3b4f399fe9"
-earnapp.rating.pros.1.text:
   text: "Mức tối thiểu $10 cho PayPal và Wise, với tính năng tự động đổi thưởng tự thanh toán."
   source: "9c8d5c20bc05"
+earnapp.rating.pros.1.text:
+  text: "EarnApp thuộc Bright Data, và khoản thanh toán PayPal đến từ Bright Data Ltd., một công ty có tên rõ ràng."
+  source: "ead3e8e87bba"
 earnapp.rating.pros.2.text:
   text: "EarnApp thuộc Bright Data, và khoản thanh toán PayPal đến từ Bright Data Ltd., một công ty có tên rõ ràng."
   source: "ead3e8e87bba"
@@ -508,6 +613,30 @@ earnapp.referral.bonus.referrer:
 earnapp.short_description:
   text: "Chia sẻ băng thông - được Bright Data hậu thuẫn"
   source: "1b9f049172c9"
+earnapp.rating.cons.2.text:
+  text: "EarnApp’s privacy policy covers device usage, billing information and possible identity documents."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.3.text:
+  text: "PayPal may ask for proof of identity and address if it limits the account."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.4.text:
+  text: "EarnApp took eight days to answer our October support ticket."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.5.text:
+  text: "Earnings depend on demand in your country, and some days may earn nothing."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.6.text:
+  text: "EarnApp publishes a low monthly ceiling that varies by country and requires demand for your connection."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.3.text:
+  text: "EarnApp names banks, universities and e-commerce platforms among buyers accessing public web data."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.4.text:
+  text: "Bright Data checks buyers by video, reviews intended use and names prohibited uses."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.5.text:
+  text: "The terms explain that devices can also support managed compute work, including AI inference."
+  source: "e3b0c44298fc"
 earnfm.cashout.notes:
   text: "Tối thiểu $15. Phương thức: USDT trên BEP20 hoặc Polygon (phí $1) hoặc TRC20 (phí $3), PayPal, thẻ quà tặng Amazon hoặc Starbucks từ $15, hoặc chuyển khoản ngân hàng từ $1.000 đã trừ phí chuyển. Trước lần thanh toán đầu tiên, bạn điền hồ sơ thanh toán (họ tên pháp lý và địa chỉ), dùng cho biên lai thanh toán."
   source: "3df5624c8702"
@@ -568,6 +697,21 @@ earnfm.referral.bonus.referrer:
 earnfm.short_description:
   text: "Chia sẻ băng thông - xác thực bằng email/mật khẩu, client nhẹ"
   source: "d74693321b51"
+earnfm.rating.cons.3.text:
+  text: "Earn.fm requires at least $15 before a withdrawal. PayPal payouts are redeemed through Tremendous."
+  source: "e3b0c44298fc"
+earnfm.rating.cons.4.text:
+  text: "Earn.fm says data scientists use the bandwidth. It does not explain who qualifies for access."
+  source: "e3b0c44298fc"
+earnfm.rating.cons.5.text:
+  text: "Earn.fm’s iOS privacy disclosure says the app may collect contact details and diagnostics. The developer may use contact data for marketing."
+  source: "e3b0c44298fc"
+earnfm.rating.pros.1.text:
+  text: "Several Earn.fm users report receiving their payouts, including two who reported their first withdrawal in 2026."
+  source: "e3b0c44298fc"
+earnfm.rating.pros.2.text:
+  text: "TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023."
+  source: "e3b0c44298fc"
 ebesucher.cashout.notes:
   text: "Thanh toán bằng euro qua PayPal hoặc chuyển khoản ngân hàng."
   source: "abf928e1d583"
@@ -587,17 +731,41 @@ ebesucher.rating.cons.0.text:
   text: "CashPilot không chạy eBesucher: đây là tiện ích trình duyệt, nên CashPilot không thể triển khai hay cập nhật nó cho bạn. Điều khoản của nó chưa được kiểm tra đối với container."
   source: "5dd331c10c14"
 ebesucher.rating.pros.0.text:
-  text: "Thanh toán từ 2 euro qua PayPal hoặc SEPA, ít nhất mỗi tuần một lần, không mất phí."
-  source: "8513a736559f"
-ebesucher.rating.pros.1.text:
   text: "eBesucher hoạt động từ năm 2002."
   source: "8cd95da74eec"
+ebesucher.rating.pros.1.text:
+  text: "Trang thông tin pháp lý nêu tên đơn vị vận hành, TurboAd GmbH, đăng ký tại Berlin-Charlottenburg (HRB 160730 B)."
+  source: "84cbddd4330b"
 ebesucher.rating.pros.2.text:
   text: "Trang thông tin pháp lý nêu tên đơn vị vận hành, TurboAd GmbH, đăng ký tại Berlin-Charlottenburg (HRB 160730 B)."
   source: "84cbddd4330b"
 ebesucher.short_description:
   text: "Surfbar trao đổi lưu lượng - tiện ích trình duyệt"
   source: "a1396a23b7e4"
+ebesucher.rating.cons.1.text:
+  text: "eBesucher forbids running the Surfbar on a virtual server. It must stay visible on a connected monitor."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.2.text:
+  text: "eBesucher can suspend an account without notice and keep its earnings for repeated rule violations."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.3.text:
+  text: "eBesucher collects account information. For optional Tasks it records search terms and visits to the advertiser’s pages."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.4.text:
+  text: "eBesucher may check your phone number with a one-time text message."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.5.text:
+  text: "eBesucher’s payout help says restricted PayPal accounts reject incoming payments."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.3.text:
+  text: "PayPal withdrawals start at €2. The payout FAQ lists no fee for PayPal or SEPA."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.4.text:
+  text: "The Surfbar shows ads from site owners and other members. eBesucher reviews each campaign before it runs."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.5.text:
+  text: "The Surfbar rules exclude illegal content, malware, and sites that interfere with it."
+  source: "e3b0c44298fc"
 flux.description:
   text: "Flux là một hạ tầng điện toán phân tán toàn cầu. Người vận hành nút stake token FLUX và cung cấp tài nguyên máy chủ. Ba hạng: Cumulus (1.000 FLUX), Nimbus (12.500 FLUX), Stratus (40.000 FLUX). Có image Docker chính thức.\n"
   source: "02dfc13a22fc"
@@ -631,6 +799,15 @@ flux.requirements.min_storage:
 flux.short_description:
   text: "Điện toán phi tập trung - cần stake token FLUX"
   source: "ba2bca8449db"
+flux.rating.cons.3.text:
+  text: "Zel rebranded to Flux in 2021."
+  source: "e3b0c44298fc"
+flux.rating.pros.1.text:
+  text: "Flux documents running a FluxNode on physical hardware or a virtual server."
+  source: "e3b0c44298fc"
+flux.rating.pros.2.text:
+  text: "The documented self-hosted setup uses a wallet and node credentials without a separate identity check."
+  source: "e3b0c44298fc"
 golem.cashout.notes:
   text: "Kiếm được token GLM. Cấu hình ví nhận thanh toán trong phần thiết lập nhà cung cấp."
   source: "b796f82bcc3a"
@@ -670,6 +847,15 @@ golem.requirements.min_storage:
 golem.short_description:
   text: "Chợ điện toán phi tập trung - token GLM qua agent Yagna"
   source: "88f817c25848"
+golem.rating.cons.1.text:
+  text: "Customers submit workloads to a public network that anyone can join."
+  source: "e3b0c44298fc"
+golem.rating.cons.2.text:
+  text: "Golem retired its legacy Clay platform and moved to a new mainnet with a new token."
+  source: "e3b0c44298fc"
+golem.rating.pros.4.text:
+  text: "Golem recommends Docker for running a provider and publishes its own provider image."
+  source: "e3b0c44298fc"
 grass.cashout.notes:
   text: "Phần thưởng đến dưới dạng các đợt phân phối định kỳ, nhận trên bảng điều khiển Grass. Đợt phân phối Stage 2 (hoạt động từ tháng 10 năm 2024 đến tháng 6 năm 2026) được trả bằng USDC: hãy nhận trên app.grass.io/dashboard chậm nhất vào ngày 22 tháng 1 năm 2027, hoặc sớm hơn nếu toàn bộ phần phân bổ đã được nhận hết trước đó. Grass giữ lại các phần thưởng không được nhận."
   source: "b46ff0a210b4"
@@ -722,8 +908,8 @@ grass.rating.cons.0.text:
   text: "Phần thưởng chỉ đến qua các mùa airdrop. Những người vận hành nút lâu năm cho biết ước tính mùa 2 chỉ ở mức vài đô la đến vài chục đô la."
   source: "ebf2e9c97963"
 grass.rating.cons.1.text:
-  text: "Phần thưởng mùa 2 chưa được nhận khi hết ngày 22 tháng 1 năm 2027 sẽ mất vĩnh viễn."
-  source: "2498f2f59530"
+  text: "Đợt airdrop đầu tiên vấp phải phản ứng gay gắt vì phần thưởng trên mỗi điểm quá ít, bị chia nhỏ cho hơn hai triệu người dùng."
+  source: "9ff2dd4985d5"
 grass.rating.cons.2.text:
   text: "Đợt airdrop đầu tiên vấp phải phản ứng gay gắt vì phần thưởng trên mỗi điểm quá ít, bị chia nhỏ cho hơn hai triệu người dùng."
   source: "9ff2dd4985d5"
@@ -739,6 +925,27 @@ grass.referral.bonus.referrer:
 grass.short_description:
   text: "Chia sẻ băng thông qua DePIN để cung cấp dữ liệu AI"
   source: b3aaf4cfb5aa
+grass.rating.cons.4.text:
+  text: "Grass's terms say users may lose earned rewards when an account is suspended or deleted."
+  source: "e3b0c44298fc"
+grass.rating.cons.5.text:
+  text: "Grass's privacy policy allows collection of account data, device identifiers, usage details and crash analytics."
+  source: "e3b0c44298fc"
+grass.rating.cons.6.text:
+  text: "Grass previously operated under the name GetGrass."
+  source: "e3b0c44298fc"
+grass.rating.cons.7.text:
+  text: "Grass's general terms do not address running its app in a container or on a server."
+  source: "e3b0c44298fc"
+grass.rating.pros.1.text:
+  text: "Grass verifies business customers and reviews their proposed uses before granting access."
+  source: "e3b0c44298fc"
+grass.rating.pros.2.text:
+  text: "Grass's network policy limits traffic to approved uses and bans unlawful activity."
+  source: "e3b0c44298fc"
+grass.rating.pros.3.text:
+  text: "Grass OpCo Ltd. is the app's named legal entity."
+  source: "e3b0c44298fc"
 helium.description:
   text: "Helium là một mạng không dây phi tập trung đã có tên tuổi. Ban đầu là các hotspot LoRaWAN, nay mở rộng sang 5G. Cần phần cứng chuyên dụng ($500+). Kiếm token HNT/MOBILE. Tỷ suất hoàn vốn đã giảm mạnh - thường $4-8/tháng.\n"
   source: "18a56f04dce4"
@@ -766,6 +973,12 @@ helium.rating.pros.0.text:
 helium.short_description:
   text: "Mạng không dây phi tập trung - cần phần cứng, token HNT"
   source: "d0736e0a0920"
+helium.rating.cons.3.text:
+  text: "Helium network rewards are paid in HNT on Solana."
+  source: "e3b0c44298fc"
+helium.rating.pros.1.text:
+  text: "Helium publishes a server setup for running multiple LoRaWAN gateways as reward-earning hotspots."
+  source: "e3b0c44298fc"
 herominers-kas.cashout.notes:
   text: "HeroMiners tự động thanh toán vào địa chỉ của bạn khi bạn đạt ngưỡng đã chọn. Ngưỡng thấp nhất là 1 KAS.\n"
   source: "ec7d597521ec"
@@ -805,6 +1018,21 @@ herominers-kas.requirements.note:
 herominers-kas.short_description:
   text: "Pool đào Kaspa, theo dõi qua địa chỉ nhận thanh toán của bạn"
   source: "92c5784dcf30"
+herominers-kas.rating.cons.1.text:
+  text: "If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and botnet procedures, the pool decides whether and when to pay."
+  source: "e3b0c44298fc"
+herominers-kas.rating.cons.2.text:
+  text: "HeroMiners can hold payouts when large groups of rented miners connect directly. It documents using a mining proxy for those groups."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.0.text:
+  text: "The pool combines your work with other miners’ to find blocks and checks every submitted share."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.1.text:
+  text: "The policy lists the technical mining data the pool needs. It describes alerts as optional and says it does not sell or rent user data."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.2.text:
+  text: "A payout address is enough to mine and receive payments. HeroMiners requires no account or identity check."
+  source: "e3b0c44298fc"
 honeygain.cashout.notes:
   text: "Tối thiểu $20 (20.000 credit). Hai lựa chọn: PayPal qua Tipalti, phí khoảng 15%, hoặc credit JumpTask không mất phí, trả vào ví JumpTask. Mỗi yêu cầu cần một mã 6 chữ số gửi qua email. Khoản thanh toán PayPal đầu tiên ở trạng thái \"waiting for details\" cho đến khi bạn đăng ký trên Tipalti qua liên kết họ gửi email. Liên kết đó chỉ dùng được một lần, nên hãy mở khi bạn có thể làm xong trong một lượt và có điện thoại bên cạnh: sau khi đặt mật khẩu, Tipalti yêu cầu bạn xác nhận số di động qua SMS (mã hết hạn trong vài phút), rồi hỏi họ tên, địa chỉ, quốc gia và ngày sinh, cùng địa chỉ PayPal của bạn. Tipalti thu $2.02 mỗi khoản thanh toán; hãy chọn USD để tránh phí quy đổi tiền tệ 1.9-3% của họ. Tiền đến trong vòng 2 ngày làm việc. Số dư rời khỏi tài khoản ngay khi bạn gửi yêu cầu, kể cả khi khoản thanh toán còn đang chờ Tipalti. Mỗi lần đăng nhập Tipalti sau đó đều gửi mã SMS mới, trừ khi bạn đánh dấu tùy chọn ghi nhớ thiết bị trong 30 ngày. Vào tháng 10 năm 2026, Tipalti không yêu cầu biểu mẫu thuế với một người nhận ở Tây Ban Nha."
   source: "553463d96535"
@@ -884,8 +1112,8 @@ honeygain.rating.cons.3.text:
   text: "Trước khoản thanh toán PayPal đầu tiên, Tipalti yêu cầu bạn xác nhận số di động qua SMS và cung cấp họ tên, địa chỉ và ngày sinh."
   source: "10ee30dd6977"
 honeygain.rating.cons.4.text:
-  text: "Điều khoản cho biết khách hàng doanh nghiệp dùng lưu lượng để thu thập dữ liệu web công khai, nhưng không nêu tên khách hàng nào, và bạn không thể biết khách hàng nào đang dùng kết nối của mình."
-  source: "afddb18119bc"
+  text: "Chính các phản hồi của Honeygain với đánh giá về thu nhập thấp nói rằng thu nhập phụ thuộc vào nhu cầu của mạng và vị trí; người đánh giá cho biết mất rất lâu mới đạt mức tối thiểu $20."
+  source: "634fb331e65b"
 honeygain.rating.cons.5.text:
   text: "Chính các phản hồi của Honeygain với đánh giá về thu nhập thấp nói rằng thu nhập phụ thuộc vào nhu cầu của mạng và vị trí; người đánh giá cho biết mất rất lâu mới đạt mức tối thiểu $20."
   source: "634fb331e65b"
@@ -907,6 +1135,21 @@ honeygain.referral.bonus.referrer:
 honeygain.short_description:
   text: "Chia sẻ băng thông - nền tảng lâu đời nhất"
   source: "c0542c471f29"
+honeygain.rating.cons.6.text:
+  text: "The help centre warns that support replies take four to five business days during high demand."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.3.text:
+  text: "Both of our PayPal payouts arrived in about one day through Tipalti."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.4.text:
+  text: "Honeygain says PayPal payouts usually take two to three business days after Tipalti registration."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.5.text:
+  text: "Honeygain's terms name market research, brand protection and web analytics companies as buyers."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.6.text:
+  text: "Honeygain says it asks businesses how they will use the traffic before granting access. It requires lawful use."
+  source: "e3b0c44298fc"
 idlepay.cashout.notes:
   text: "USDT trên TRC-20, BEP-20 hoặc Solana, từ $10. Trước tiên hãy thêm địa chỉ nhận thanh toán: IdlePay gửi email một liên kết xác nhận có hiệu lực trong một giờ, và sau khi thêm hoặc đổi địa chỉ, mọi lần rút tiền đều tạm dừng 48 giờ. Mỗi yêu cầu được xem xét và gửi thủ công, mỗi lần chỉ một yêu cầu đang mở. Phí mạng được trừ vào số tiền; IdlePay không thu phí riêng. Bạn có thể bị yêu cầu xác minh danh tính bất cứ lúc nào, chẳng hạn khi tổng các khoản thanh toán từ trước đến nay vượt một ngưỡng hiển thị trên bảng điều khiển."
   source: "ccb66c34b004"
@@ -959,17 +1202,17 @@ idlepay.rating.cons.1.text:
   text: "Điều khoản cho phép IdlePay đóng tài khoản và tịch thu thu nhập của tài khoản khi giấy tờ tùy thân hoặc Thư ủy quyền là giả, và thu hồi thu nhập mà IdlePay cho là được tạo ra do vi phạm."
   source: "fd36efe82cfc"
 idlepay.rating.cons.2.text:
+  text: "Điều khoản cho phép IdlePay đóng tài khoản và tịch thu thu nhập của tài khoản khi giấy tờ tùy thân hoặc Thư ủy quyền là giả, và thu hồi thu nhập mà IdlePay cho là được tạo ra do vi phạm."
+  source: "fd36efe82cfc"
+idlepay.rating.cons.3.text:
   text: "Điều khoản cho phép IdlePay yêu cầu giấy tờ tùy thân do nhà nước cấp, ảnh selfie hoặc kiểm tra người thật và giấy tờ chứng minh địa chỉ bất cứ lúc nào, chẳng hạn trước một lần rút tiền khi tổng các khoản thanh toán từ trước đến nay vượt một ngưỡng, và tạm dừng rút tiền cho đến khi hoàn tất."
   source: "7a69cfcfb91b"
-idlepay.rating.cons.3.text:
+idlepay.rating.cons.4.text:
   text: "Thỏa thuận chia sẻ băng thông (Bandwidth Sharing Agreement) nêu các loại khách hàng (thu thập dữ liệu web, xác minh giá và quảng cáo, kiểm thử) và nói rằng họ được thẩm định, nhưng không liệt kê họ hay nói họ được kiểm tra thế nào."
   source: "1a47e4b01ff9"
-idlepay.rating.cons.4.text:
+idlepay.rating.cons.5.text:
   text: "Client chỉ được phát hành dưới dạng tệp nhị phân, và chính sách quyền riêng tư nói IdlePay ghi lại host và cổng đích, số byte và thời gian của từng kết nối."
   source: "dd3614085e07"
-idlepay.rating.cons.5.text:
-  text: "Điều khoản nêu tên đơn vị vận hành, Proxiware LLC, một công ty ở Delaware, nhưng không cho biết địa chỉ hay lịch sử công ty."
-  source: "9598271fb43c"
 idlepay.rating.cons.6.text:
   text: "Tên miền idlepay.io được đăng ký ngày 30 tháng 5 năm 2025, nên dịch vụ chưa đầy hai năm tuổi."
   source: "b8ec11b5c0cf"
@@ -977,8 +1220,8 @@ idlepay.rating.pros.0.text:
   text: "IdlePay phát hành image Docker đa kiến trúc riêng với các tag phiên bản cố định, và quy định của IdlePay nói địa chỉ trung tâm dữ liệu được chào đón với mức giá riêng."
   source: "a72623dde137"
 idlepay.rating.pros.1.text:
-  text: "IdlePay không thu phí rút tiền riêng; chỉ phí mạng được trừ vào số tiền."
-  source: "65e06a311fed"
+  text: "Thỏa thuận chia sẻ nói mạng nội bộ của bạn, các dải địa chỉ riêng, chính máy host và các cổng gửi thư đi luôn bị chặn, trên máy chủ của IdlePay và một lần nữa trong ứng dụng."
+  source: "9e59b413c0ad"
 idlepay.rating.pros.2.text:
   text: "Thỏa thuận chia sẻ nói mạng nội bộ của bạn, các dải địa chỉ riêng, chính máy host và các cổng gửi thư đi luôn bị chặn, trên máy chủ của IdlePay và một lần nữa trong ứng dụng."
   source: "9e59b413c0ad"
@@ -1021,6 +1264,9 @@ ionet.rating.cons.3.text:
 ionet.short_description:
   text: "Mạng GPU phi tập trung cho AI - cần GPU NVIDIA"
   source: "fe3c9f266aaf"
+ionet.rating.cons.4.text:
+  text: "io.net requires its containers to run separately from other Docker projects."
+  source: "e3b0c44298fc"
 iproyal.cashout.notes:
   text: "Tối thiểu $5. Hãy chọn quốc gia trước; phương thức thanh toán phụ thuộc vào đó. Từ Tây Ban Nha (tháng 10 năm 2026): PayPal 4% với phí tối thiểu $0.25, trả qua Tremendous, nơi gửi email một liên kết để bạn nhập họ tên và địa chỉ PayPal; USDT (BEP20, ERC20, TRC20) hoặc USDC (BEP20, ERC20) với phí mạng $1; Bitcoin với phí tối thiểu $2; thẻ quà tặng không mất phí. Lần thanh toán đầu tiên cần xác minh số điện thoại một lần qua SMS: nút Withdraw sẽ mở bước này, và số điện thoại được nhập kèm mã quốc gia. Sau đó mỗi lần thanh toán đều yêu cầu một mã gửi tới email tài khoản và được xem xét tối đa 72 giờ trước khi gửi."
   source: "0430fae34eb5"
@@ -1085,23 +1331,23 @@ iproyal.payout.notes:
   text: "Số dư do IPRoyal Pawns giữ; rút theo yêu cầu."
   source: "e11da90d5216"
 iproyal.rating.cons.0.text:
-  text: "Điều khoản cho biết tài khoản có thể bị khóa mà không báo trước nếu lạm dụng điều kiện rút tiền hoặc dùng nhiều tài khoản, và khi đó thu nhập có thể không được thanh toán."
-  source: "85027b205641"
+  text: "Chính sách quyền riêng tư nêu tên đơn vị vận hành, Pawns.App Ltd (công ty số 16043795 tại Anh và xứ Wales), mà Companies House cho thấy được thành lập ngày 28 tháng 10 năm 2024, chưa đầy ba năm trước."
+  source: "a7fcb7aea980"
 iproyal.rating.cons.1.text:
   text: "Điều khoản cho biết Pawns không cho phép bất kỳ máy chủ, VPN hay dịch vụ proxy nào để chia sẻ lưu lượng, và chỉ một thiết bị mỗi IP."
   source: "449c1cdf793f"
 iproyal.rating.cons.2.text:
+  text: "Điều khoản cho biết Pawns không cho phép bất kỳ máy chủ, VPN hay dịch vụ proxy nào để chia sẻ lưu lượng, và chỉ một thiết bị mỗi IP."
+  source: "449c1cdf793f"
+iproyal.rating.cons.3.text:
+  text: "Điều khoản cho biết tài khoản có thể bị khóa mà không báo trước nếu lạm dụng điều kiện rút tiền hoặc dùng nhiều tài khoản, và khi đó thu nhập có thể không được thanh toán."
+  source: "85027b205641"
+iproyal.rating.cons.4.text:
   text: "PayPal tốn 4% (ít nhất $0.25) qua Tremendous, và mỗi khoản thanh toán được xem xét tối đa 72 giờ."
   source: "56449f2db6ce"
-iproyal.rating.cons.3.text:
+iproyal.rating.cons.5.text:
   text: "Lần thanh toán đầu tiên cần xác minh số điện thoại qua SMS, và mỗi lần thanh toán cần một mã gửi qua email."
   source: "862333dc3a50"
-iproyal.rating.cons.4.text:
-  text: "Chính sách quyền riêng tư nêu tên đơn vị vận hành, Pawns.App Ltd (công ty số 16043795 tại Anh và xứ Wales), mà Companies House cho thấy được thành lập ngày 28 tháng 10 năm 2024, chưa đầy ba năm trước."
-  source: "a7fcb7aea980"
-iproyal.rating.cons.5.text:
-  text: "Điều khoản cho biết Pawns và khách hàng doanh nghiệp của họ định tuyến lưu lượng qua thiết bị của bạn, và bạn không thể xác định khách hàng nào đang dùng nó."
-  source: "ca979ac10720"
 iproyal.rating.pros.0.text:
   text: "Mức tối thiểu $5, với thẻ quà tặng không mất phí."
   source: "0fa4f89bbd63"
@@ -1114,6 +1360,24 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "Chia sẻ băng thông - thưởng tới $3 cho các khoản thanh toán đầu tiên"
   source: "20091c7b26ed"
+iproyal.rating.cons.10.text:
+  text: "Pawns.app answered our appeal after four weeks and three messages."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.6.text:
+  text: "Điều khoản cho biết Pawns và khách hàng doanh nghiệp của họ định tuyến lưu lượng qua thiết bị của bạn, và bạn không thể xác định khách hàng nào đang dùng nó."
+  source: "ca979ac10720"
+iproyal.rating.cons.7.text:
+  text: "We waited about four weeks to be paid after Pawns.app disabled our account by mistake."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.8.text:
+  text: "Pawns.app disabled our account seven hours after we requested a payout. It later said the closure was a mistake."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.9.text:
+  text: "The privacy policy lists approximate location, device identifiers, security logs and usage metrics for traffic sharing where it is available."
+  source: "e3b0c44298fc"
+iproyal.rating.pros.1.text:
+  text: "Our second PayPal payout arrived about 20 hours after we requested it."
+  source: "e3b0c44298fc"
 kryptex-conflux.description:
   text: "Chạy lolMiner trên GPU để đào Conflux. Kiểm tra số dư trên bảng điều khiển Kryptex."
   source: "be4e58506f6a"
@@ -1213,6 +1477,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "Đào Ergo trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
   source: "2b692992d0f5"
+kryptex-ergo.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-nexa.description:
   text: "Chạy lolMiner trên GPU để đào Nexa. Kiểm tra số dư trên bảng điều khiển Kryptex."
   source: "a570972c3570"
@@ -1300,6 +1579,27 @@ kryptex-pearl.requirements.note:
 kryptex-pearl.short_description:
   text: "Đào Pearl trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
   source: "b0398c2b2485"
+kryptex-pearl.rating.cons.2.text:
+  text: "KRig publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.cons.3.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-quai.cashout.notes:
   text: "Kryptex trả tiền vào địa chỉ Quai của bạn khi số dư đạt 100 QUAI. Khối Quai mất khoảng hai tuần để được xác nhận, và pool chỉ trả các coin đã xác nhận."
   source: "7315c59a8702"
@@ -1358,8 +1658,8 @@ kryptex-quai.rating.cons.4.text:
   text: "Máy đào là mã nguồn đóng, nên không ai ngoài nhà phát triển có thể kiểm tra nó chạy gì."
   source: "b2aef0ab418e"
 kryptex-quai.rating.cons.5.text:
-  text: "Một số nhà cung cấp máy chủ cấm đào tiền mã hóa."
-  source: "75c328007375"
+  text: "Máy đào là mã nguồn đóng, nên không ai ngoài nhà phát triển có thể kiểm tra nó chạy gì."
+  source: "b2aef0ab418e"
 kryptex-quai.rating.pros.0.text:
   text: "Máy đào gửi công việc tới pool và không chuyển tiếp lưu lượng của ai khác."
   source: "148c3c69025e"
@@ -1381,6 +1681,18 @@ kryptex-quai.requirements.note:
 kryptex-quai.short_description:
   text: "Đào Quai trên GPU NVIDIA, nhận thanh toán vào ví Quai của bạn"
   source: "2f0f0e5d77ce"
+kryptex-quai.rating.cons.6.text:
+  text: "Một số nhà cung cấp máy chủ cấm đào tiền mã hóa."
+  source: "75c328007375"
+kryptex-quai.rating.pros.3.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-quai.rating.pros.4.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-quai.rating.pros.5.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-quantus.cashout.notes:
   text: "Kryptex quy đổi phần thưởng Quantus sang BTC và giữ số dư trong tài khoản của bạn. Hãy gửi yêu cầu rút trên Kryptex. Mỗi phương thức có mức tối thiểu và phí riêng. Mức tối thiểu cho Bitcoin Lightning là 0.00001 BTC."
   source: "6d3ed7bc8bcf"
@@ -1456,6 +1768,27 @@ kryptex-quantus.requirements.note:
 kryptex-quantus.short_description:
   text: "Đào Quantus trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
   source: "b81016071a4c"
+kryptex-quantus.rating.cons.3.text:
+  text: "KRig publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-ravencoin.cashout.notes:
   text: "Kryptex quy đổi phần thưởng Ravencoin sang BTC và giữ số dư trong tài khoản của bạn. Hãy gửi yêu cầu rút trên Kryptex. Mỗi phương thức có mức tối thiểu và phí riêng. Mức tối thiểu cho Bitcoin Lightning là 0.00001 BTC."
   source: "587778878378"
@@ -1540,6 +1873,21 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "Đào Ravencoin trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
   source: "09d3359cae26"
+kryptex-ravencoin.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-tari-cuckaroo29.description:
   text: "Chạy lolMiner trên GPU để đào Tari Cuckaroo29. Kiểm tra số dư trên bảng điều khiển Kryptex."
   source: "4195d37ea343"
@@ -1588,6 +1936,36 @@ kryptex-tari-randomx.referral.bonus.referrer:
 kryptex-tari-randomx.requirements.hosting_note:
   text: "Máy này báo kết nối hosting. Hãy kiểm tra điều khoản của nhà cung cấp trước khi đào. Một số nhà cung cấp, kể cả Hetzner Cloud, cấm việc này. Hãy kiểm tra chi phí điện thực tế trước khi tin vào ước tính lợi nhuận."
   source: "8896f33e3cc8"
+kryptex-tari-randomx.rating.cons.0.text:
+  text: "Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.3.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.0.text:
+  text: "XMRig is open source, so anyone can review the miner CashPilot runs."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.1.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.2.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.3.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.4.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.5.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-xelis.cashout.notes:
   text: "Kryptex quy đổi phần thưởng Xelis sang BTC và giữ số dư trong tài khoản của bạn. Hãy gửi yêu cầu rút trên Kryptex. Mỗi phương thức có mức tối thiểu và phí riêng. Mức tối thiểu cho Bitcoin Lightning là 0.00001 BTC."
   source: "81501f8ec9b8"
@@ -1672,6 +2050,21 @@ kryptex-xelis.requirements.note:
 kryptex-xelis.short_description:
   text: "Đào Xelis trên GPU NVIDIA và nhận số dư tài khoản bằng Bitcoin"
   source: "81a212d8759e"
+kryptex-xelis.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-xmr.cashout.notes:
   text: "Khi đào bằng email Kryptex, phần thưởng được cộng dồn vào tài khoản Kryptex. Mức tối thiểu cho BTC qua Lightning là 0.00001 BTC. BTC on-chain, USDT và thẻ quà tặng có phí và mức tối thiểu riêng. Khoản thanh toán XMR trực tiếp từ pool bắt đầu từ 0.01 XMR."
   source: "f23be06b6c1f"
@@ -1750,6 +2143,24 @@ kryptex-xmr.requirements.hosting_note:
 kryptex-xmr.short_description:
   text: "Đào Monero trên CPU với XMRig trỏ tới Kryptex Pool"
   source: "cd1de529ff59"
+kryptex-xmr.rating.pros.2.text:
+  text: "XMRig is open source, so anyone can review the miner CashPilot runs."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.3.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.4.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.5.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.6.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.7.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 mysterium.cashout.notes:
   text: "Không có nút nào để bấm. Mỗi nút tự quyết toán trên Polygon khi giữ 5 MYST chưa quyết toán, và khoảng 21% bị trừ phí (20% phí Hermes cộng một khoản phí giao dịch nhỏ), nên mỗi lần quyết toán khoảng 3.9 MYST về tới ví thụ hưởng. TequilAPI của mỗi nút liệt kê các lần quyết toán tại /transactor/settle/history. Con số \"total earnings\" trên MystNodes chỉ tính 30 ngày gần nhất; nó không phải số dư cũng không phải tổng từ trước đến nay. MYST thưởng từ chương trình phần thưởng MystNodes không tự quyết toán: hãy nhận nó trên trang Rewards, trong vòng 30 ngày kể từ khi phân phối theo trung tâm trợ giúp MystNodes."
   source: "35e2f300cdf3"
@@ -1855,6 +2266,9 @@ mysterium.referral.bonus.referrer:
 mysterium.short_description:
   text: "Nút VPN phi tập trung - dựa trên blockchain, chạy được trên VPS"
   source: "ad1413ac81fa"
+mysterium.rating.pros.5.text:
+  text: "One of our nodes completed eight automatic settlements from September through November 2026, with no failures."
+  source: "e3b0c44298fc"
 nodepay.cashout.notes:
   text: "Hệ thống dựa trên điểm. Điểm của người dùng vượt qua kiểm tra điều kiện của Nodepay được quy đổi sang token NC, ra mắt vào tháng 1 năm 2025."
   source: "2ecac5788681"
@@ -1874,14 +2288,23 @@ nodepay.rating.cons.0.text:
   text: "Trong đợt rà soát mùa đầu tiên, Nodepay đã xóa hơn 300.000 tài khoản mà họ cho là bot và hủy 17 tỷ điểm."
   source: "d97fddce3502"
 nodepay.rating.cons.1.text:
-  text: "Phần thưởng là điểm quy đổi sang token NC, nên giá trị của chúng phụ thuộc vào token."
-  source: "6c1338a876e7"
+  text: "Trong đợt rà soát mùa đầu tiên, Nodepay đã xóa hơn 300.000 tài khoản mà họ cho là bot và hủy 17 tỷ điểm."
+  source: "d97fddce3502"
 nodepay.rating.cons.2.text:
   text: "Dùng Nodepay V2 trên web, Android hoặc iOS. CashPilot không thể triển khai hoặc cập nhật Nodepay. Chúng tôi chưa kiểm tra các điều khoản sử dụng trong container."
   source: "32acc18cdebf"
 nodepay.short_description:
   text: "Chia sẻ băng thông DePIN cho AI - tiện ích trình duyệt"
   source: "7aa93479e001"
+nodepay.rating.cons.3.text:
+  text: "Signal rewards convert to NC after monthly activity and verification checks. Cashing out uses a Solana wallet."
+  source: "e3b0c44298fc"
+nodepay.rating.cons.4.text:
+  text: "Nodepay relaunched with a market-signals platform and new ways to earn."
+  source: "e3b0c44298fc"
+nodepay.rating.cons.5.text:
+  text: "We could not find terms that address servers or containers."
+  source: "e3b0c44298fc"
 noderr.cashout.notes:
   text: "Noderr gửi NODR testnet trực tiếp đến ví của nút trên Base Sepolia. Các khoản thanh toán được thiết kế để chạy hằng tuần, và ví mới phải chờ 7 ngày cho khoản thanh toán đầu tiên. NODR testnet không có giá trị thị trường."
   source: "e126bd251f34"
@@ -1925,9 +2348,6 @@ noderr.rating.cons.3.text:
   text: "Vẫn là bản beta trên testnet Base Sepolia."
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
-  text: "CashPilot không chạy Noderr: bạn dùng ứng dụng hoặc tiện ích riêng của nhà cung cấp, nên CashPilot không thể triển khai hay cập nhật nó cho bạn. Điều khoản của nó chưa được kiểm tra đối với container."
-  source: "77c0f8f36c93"
-noderr.rating.cons.5.text:
   text: "Phần thưởng chỉ được trả bằng testnet NODR, được gửi trực tiếp đến ví của nút trên Base Sepolia theo lô."
   source: "46885abb6180"
 noderr.rating.pros.0.text:
@@ -1939,6 +2359,9 @@ noderr.requirements.note:
 noderr.short_description:
   text: "Micronode Noderr: Android, Windows, Mac, Linux (gồm Raspberry Pi), tiện ích Chrome"
   source: "4af1f130546f"
+noderr.rating.pros.1.text:
+  text: "Noderr's Linux micronode is built for PCs and servers and runs headless."
+  source: "e3b0c44298fc"
 nodle.cashout.notes:
   text: "NODL nằm trong ví riêng của ứng dụng trên ZKsync Era; hãy kiểm tra trong ứng dụng hoặc trên một block explorer của ZKsync Era. Nodle đã rời parachain Polkadot, và cầu nối Polkadot sang ZKsync đã đóng vào ngày 31 tháng 12 năm 2025, nên NODL còn ở phía Polkadot không thể chuyển sang ZKsync nữa."
   source: "cd2b7f7914f7"
@@ -1966,6 +2389,21 @@ nodle.referral.bonus.referrer:
 nodle.short_description:
   text: "Chuyển tiếp IoT qua Bluetooth - ứng dụng di động, thưởng token NODL"
   source: "23e023813fc6"
+nodle.rating.cons.2.text:
+  text: "Nodle names the kinds of customers that use phone sightings, such as asset tracking and fleet recovery. It does not say how it checks them."
+  source: "e3b0c44298fc"
+nodle.rating.cons.3.text:
+  text: "Its privacy policy says the app collects location data with timestamps and your device's IP and MAC addresses."
+  source: "e3b0c44298fc"
+nodle.rating.cons.4.text:
+  text: "Nodle moved its network and token to ZKsync and ended support for its former Polkadot chain."
+  source: "e3b0c44298fc"
+nodle.rating.cons.5.text:
+  text: "Its terms say nothing about running it on a server or in a container."
+  source: "e3b0c44298fc"
+nodle.rating.pros.0.text:
+  text: "The app’s reward setup requires creating a wallet. The documented flow lists no identity check."
+  source: "e3b0c44298fc"
 nosana.cashout.notes:
   text: "Kiếm token NOS trên Solana. Thanh toán về ví đã cấu hình."
   source: "ac23db0b1896"
@@ -1999,6 +2437,18 @@ nosana.requirements.min_storage:
 nosana.short_description:
   text: "Điện toán GPU trên Solana - token NOS, RTX 3060 ~$0.048/giờ"
   source: "317724b762f3"
+nosana.rating.cons.3.text:
+  text: "Nosana directs hosts to its Discord for tickets about claims and staking."
+  source: "e3b0c44298fc"
+nosana.rating.cons.4.text:
+  text: "Nosana opened its public GPU marketplace in January 2025."
+  source: "e3b0c44298fc"
+nosana.rating.pros.0.text:
+  text: "Nosana documents a container image for the standalone GPU node."
+  source: "e3b0c44298fc"
+nosana.rating.pros.1.text:
+  text: "Nosana describes Solana wallet payments and says it does not currently verify identities."
+  source: "e3b0c44298fc"
 ocean.cashout.notes:
   text: "OCEAN trả on-chain vào địa chỉ của bạn khi số dư chưa thanh toán đạt ngưỡng. Thanh toán qua Lightning (tùy chọn bật, BOLT12) không được CashPilot phát hiện."
   source: "2d0f3e2d7422"
@@ -2050,6 +2500,21 @@ ocean.requirements.note:
 ocean.short_description:
   text: "Pool đào Bitcoin, theo dõi qua địa chỉ nhận thanh toán của bạn"
   source: "7fb9a12a78b2"
+ocean.rating.cons.3.text:
+  text: "Bitcoin Ocean, LLC launched OCEAN in 2023 as the successor to the earlier Eligius pool."
+  source: "e3b0c44298fc"
+ocean.rating.pros.1.text:
+  text: "OCEAN documents running its DATUM Gateway in Docker. The gateway still needs a Bitcoin node and separate mining hardware."
+  source: "e3b0c44298fc"
+ocean.rating.pros.2.text:
+  text: "OCEAN pools miners’ work to find Bitcoin blocks. Its technical documentation explains how valid shares count toward rewards."
+  source: "e3b0c44298fc"
+ocean.rating.pros.3.text:
+  text: "OCEAN publishes its DATUM Gateway source."
+  source: "e3b0c44298fc"
+ocean.rating.pros.4.text:
+  text: "OCEAN’s terms list the connection and mining records it collects. They say it uses no external analytics provider that independently retains this activity."
+  source: "e3b0c44298fc"
 onocoy.cashout.notes:
   text: "Phần thưởng ONO tích lũy trong bảng điều khiển onocoy và được nhận về ví Solana. Trạm phải duy trì thời gian hoạt động ít nhất 80% để kiếm tiền, và phần thưởng có thể giảm ở khu vực có trạm của nhà vận hành khác trong phạm vi 50 km. Chiến dịch mở rộng châu Âu kết thúc vào 2027-01-02."
   source: "fcb718bd3d8e"
@@ -2114,14 +2579,14 @@ onocoy.rating.cons.1.text:
   text: "onocoy cho biết sẽ cấm tài khoản và tịch thu phần thưởng chưa nhận nếu có luồng hiệu chỉnh gian lận."
   source: "2c2067879d44"
 onocoy.rating.cons.2.text:
-  text: "Nhà cung cấp yêu cầu các luồng phải đáp ứng thông số kỹ thuật của họ. Điều khoản cung cấp dữ liệu không đề cập đến container."
-  source: "d3e3c18bb762"
-onocoy.rating.cons.3.text:
   text: "onocoy liệt kê xây dựng, nông nghiệp chính xác và đo đạc là các mục đích dùng dữ liệu hiệu chỉnh. Thông báo dịch vụ không giải thích cách kiểm tra người mua."
   source: "c1439d89b333"
-onocoy.rating.cons.4.text:
+onocoy.rating.cons.3.text:
   text: "Phần thưởng cơ bản phụ thuộc vào chất lượng tín hiệu, thời gian hoạt động và mật độ trạm lân cận."
   source: "9fa319919779"
+onocoy.rating.cons.4.text:
+  text: "Nhà cung cấp yêu cầu các luồng phải đáp ứng thông số kỹ thuật của họ. Điều khoản cung cấp dữ liệu không đề cập đến container."
+  source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
   text: "Wrapper RTKLIB mà CashPilot dùng công bố Dockerfile và các script chuyển tiếp dữ liệu bộ thu."
   source: "b141ae8912fc"
@@ -2177,20 +2642,20 @@ packetstream.payout.notes:
   text: "Số dư do PacketStream giữ; rút theo yêu cầu."
   source: "cf5fc7ddda3b"
 packetstream.rating.cons.0.text:
-  text: "Người đánh giá trên Trustpilot năm 2025 và 2026 cho biết tiền về chậm hoặc không về, và một người dùng lâu năm nói thanh toán chậm dần rồi dừng hẳn; những người khác năm 2026 cho biết đã được trả."
-  source: "2d4eefe9c2a2"
-packetstream.rating.cons.1.text:
-  text: "Chỉ PayPal, với phí rút 3%; người dùng ở quốc gia PayPal không phục vụ không có phương thức nào khác."
-  source: "f31b2ebf4935"
-packetstream.rating.cons.2.text:
-  text: "Điều khoản cho phép PacketStream giữ lại, đảo ngược hoặc vô hiệu hóa thu nhập mà họ cho là liên quan đến gian lận, thao túng hoặc hoạt động bị cấm."
-  source: "f9be9a406341"
-packetstream.rating.cons.3.text:
-  text: "Điều khoản cho biết khách hàng proxy và chính PacketStream định tuyến lưu lượng qua kết nối của bạn; không mô tả việc kiểm tra người mua thông thường."
-  source: "fd4707690d2b"
-packetstream.rating.cons.4.text:
   text: "Trustpilot ghi nhận PacketStream chưa phản hồi các đánh giá tiêu cực; người đánh giá cho biết email không được trả lời."
   source: "4885bceb8df9"
+packetstream.rating.cons.1.text:
+  text: "Người đánh giá trên Trustpilot năm 2025 và 2026 cho biết tiền về chậm hoặc không về, và một người dùng lâu năm nói thanh toán chậm dần rồi dừng hẳn; những người khác năm 2026 cho biết đã được trả."
+  source: "2d4eefe9c2a2"
+packetstream.rating.cons.2.text:
+  text: "Chỉ PayPal, với phí rút 3%; người dùng ở quốc gia PayPal không phục vụ không có phương thức nào khác."
+  source: "f31b2ebf4935"
+packetstream.rating.cons.3.text:
+  text: "Điều khoản cho phép PacketStream giữ lại, đảo ngược hoặc vô hiệu hóa thu nhập mà họ cho là liên quan đến gian lận, thao túng hoặc hoạt động bị cấm."
+  source: "f9be9a406341"
+packetstream.rating.cons.4.text:
+  text: "Điều khoản cho biết khách hàng proxy và chính PacketStream định tuyến lưu lượng qua kết nối của bạn; không mô tả việc kiểm tra người mua thông thường."
+  source: "fd4707690d2b"
 packetstream.rating.pros.0.text:
   text: "PacketStream phát hành image Docker riêng, packetstream/psclient."
   source: "b358af0b3419"
@@ -2215,6 +2680,18 @@ packetstream.referral.bonus.referrer:
 packetstream.short_description:
   text: "Chia sẻ băng thông - cài đặt đơn giản dựa trên CID"
   source: "583d6cb0e210"
+packetstream.rating.cons.5.text:
+  text: "The Packeter policy lists device details, approximate location, connection status, traffic volume and diagnostics."
+  source: "e3b0c44298fc"
+packetstream.rating.cons.6.text:
+  text: "Three users report slow earnings. One says it took nearly a year to reach the payout minimum with the app running around the clock."
+  source: "e3b0c44298fc"
+packetstream.rating.pros.5.text:
+  text: "Our PayPal payout arrived about 15 hours after we requested it."
+  source: "e3b0c44298fc"
+packetstream.rating.pros.6.text:
+  text: "PacketStream answered our support ticket in about five hours."
+  source: "e3b0c44298fc"
 passiveapp.description:
   text: "PassiveApp là một nền tảng DePIN cho phép bạn kiếm phần thưởng crypto và PayPal bằng cách chia sẻ băng thông và tài nguyên tính toán chưa dùng. Thực tế chỉ có trên Windows: trang tải xuống của chính nhà phát hành ghi Android, iOS và Linux là \"coming soon\" không đổi từ ít nhất tháng 2 năm 2025, và không có phiên bản macOS — dù nội dung quảng cáo trên cùng website nói hỗ trợ rộng hơn. Không có image Docker.\n"
   source: "e0f069b6b6e0"
@@ -2239,6 +2716,24 @@ passiveapp.referral.bonus.referrer:
 passiveapp.short_description:
   text: "Băng thông/điện toán DePIN - chỉ Windows, thanh toán crypto và PayPal"
   source: "e23871afdcd9"
+passiveapp.rating.cons.1.text:
+  text: "The terms name PassiveApp.com as the contracting party and give no legal company name."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.2.text:
+  text: "Passive App can cancel accrued earnings if it suspends or closes an account over information it considers inaccurate, outdated or incomplete."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.3.text:
+  text: "Passive App lists price monitoring and market research as customer uses. It says it vets companies and gives no details about the checks."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.4.text:
+  text: "PassiveApp collects device details, approximate location, payout information and app analytics."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.5.text:
+  text: "Passive App and its payment processors may ask for personal information or documents before releasing a payout."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.6.text:
+  text: "The terms require a device you own and give no guidance on servers or containers."
+  source: "e3b0c44298fc"
 proxybase-xyz.cashout.notes:
   text: "Chốt thu nhập bằng <code>proxybase-cli seller payout create</code>, nhận dưới dạng USDC trên Tempo Chain (Tempo MPP). Trả vào bất kỳ địa chỉ EVM nào mà bạn giữ khóa (Tempo là một chuỗi EVM), không cần ký gì; hãy thêm mạng Tempo vào ví để thấy USDC. Nếu ví vẫn không hiển thị, cần thêm thủ công token USDC của Tempo: nhập nó bằng địa chỉ hợp đồng mà Proxybase cung cấp, và kiểm tra địa chỉ đó trước khi tin vào số dư."
   source: "c3daffcb3fa4"
@@ -2302,9 +2797,15 @@ proxybase-xyz.referral.bonus.referrer:
 proxybase-xyz.short_description:
   text: "proxybase.xyz - chợ SOCKS5 cho AI agent, thanh toán USDC. Tạo một ví mà volume của nó giữ bản sao duy nhất của khóa"
   source: "818327893d5b"
+proxybase-xyz.rating.pros.2.text:
+  text: "The official CLI that sells bandwidth has publicly inspectable source code."
+  source: "e3b0c44298fc"
+proxybase-xyz.rating.pros.3.text:
+  text: "The seller CLI declares the MIT license."
+  source: "e3b0c44298fc"
 proxybase.cashout.notes:
-  text: "Website ghi mức tối thiểu $0.20, và một yêu cầu dưới $1 đã thành công vào tháng 10 năm 2026. Mỗi yêu cầu luôn rút toàn bộ số dư, dưới dạng USDC trên Polygon, POL hoặc Litecoin, vào địa chỉ bạn nhập. ProxyBase chịu phí mạng."
-  source: "940e2e26e26b"
+  text: "The site lists a $0.20 minimum. A request always withdraws the full balance, as USDC on Polygon, POL or Litecoin, to an address you type in. ProxyBase covers the network fee."
+  source: "e3b0c44298fc"
 proxybase.description:
   text: "ProxyBase là một nền tảng chia sẻ băng thông trả tiền cho người dùng bằng tiền mã hóa khi họ chia sẻ kết nối internet chưa dùng. Bạn xác thực client peer bằng một Access Token từ bảng điều khiển. IP dân cư kiếm nhiều nhất, nhưng IP trung tâm dữ liệu cũng được hỗ trợ. Image Docker chính thức đa kiến trúc (amd64/arm64/armv7).\n"
   source: "7a558682be11"
@@ -2333,26 +2834,35 @@ proxybase.payout.notes:
   text: "Thu nhập tích lũy vào TÀI KHOẢN ProxyBase mà Access Token thuộc về, và được rút từ bảng điều khiển theo yêu cầu. Client peer không giữ ví nào và container không lưu trạng thái -- docker.volumes để trống. Đừng nhầm với proxybase-xyz (ProxyBase Markets, cùng tổ chức), dịch vụ đó thực sự tạo một ví cục bộ và khai báo nó là volume quan trọng."
   source: "3b630846bb51"
 proxybase.rating.cons.0.text:
-  text: "Chính ProxyBase đã viết vào tháng 8 năm 2025 rằng họ còn mới và chưa phải nơi để tối đa hóa thu nhập."
-  source: "9f5177f749d7"
-proxybase.rating.cons.1.text:
   text: "ProxyBase đã đổi client peer vào năm 2026 và tắt backend cũ, nên các container dùng image cũ vẫn chạy nhưng không còn kiếm được tiền."
   source: "452b38e35357"
+proxybase.rating.cons.1.text:
+  text: "Chỉ crypto, dưới dạng USDC trên Polygon, POL hoặc Litecoin, không có phương thức tiền pháp định. Mức tối thiểu là $0.20 và ProxyBase trả phí mạng."
+  source: "2f15ff41b14c"
 proxybase.rating.cons.2.text:
   text: "Chỉ crypto, dưới dạng USDC trên Polygon, POL hoặc Litecoin, không có phương thức tiền pháp định. Mức tối thiểu là $0.20 và ProxyBase trả phí mạng."
   source: "2f15ff41b14c"
 proxybase.rating.pros.0.text:
-  text: "Lần rút dưới $1 của chúng tôi đã thành công vào tháng 10 năm 2026."
-  source: "00e8781a2252"
-proxybase.rating.pros.1.text:
   text: "Một lần rút chỉ cần một địa chỉ nhập vào yêu cầu."
   source: "985d03ae1755"
+proxybase.rating.pros.1.text:
+  text: "ProxyBase phát hành image client peer riêng và hỗ trợ IP trung tâm dữ liệu."
+  source: "cf916eded5f1"
 proxybase.rating.pros.2.text:
   text: "ProxyBase phát hành image client peer riêng và hỗ trợ IP trung tâm dữ liệu."
   source: "cf916eded5f1"
 proxybase.short_description:
   text: "proxybase.org - chia sẻ băng thông, thanh toán crypto, xác thực bằng Access Token. Không tạo ví"
   source: "5224bb16fee4"
+proxybase.rating.cons.3.text:
+  text: "ProxyBase says it vets business buyers but gives no details on how it does so."
+  source: "e3b0c44298fc"
+proxybase.rating.cons.4.text:
+  text: "ProxyBase pays less for datacenter traffic. Local demand determines how much you can share."
+  source: "e3b0c44298fc"
+proxybase.rating.pros.3.text:
+  text: "The Peer privacy policy limits device metrics to app version, uptime and total bandwidth shared."
+  source: "e3b0c44298fc"
 proxylite.description:
   text: "ProxyLite kiếm tiền từ lưu lượng internet của bạn bằng cách chia sẻ băng thông với các tổ chức đã được xác minh. Chạy được trên cả kết nối dân cư lẫn VPS/trung tâm dữ liệu. Cài đặt đơn giản, chỉ cần một user ID từ bảng điều khiển. Có hoa hồng giới thiệu hào phóng 15% trọn đời.\n"
   source: "9d0fe8c60b32"
@@ -2386,6 +2896,21 @@ proxylite.referral.bonus.referrer:
 proxylite.short_description:
   text: "Chia sẻ băng thông - giới thiệu 15% trọn đời, chạy được trên VPS"
   source: "25e7184f582e"
+proxylite.rating.cons.1.text:
+  text: "ProxyLite’s app agreement allows it to block accounts without explanation and keep dashboard funds if it ends the agreement over a violation."
+  source: "e3b0c44298fc"
+proxylite.rating.cons.2.text:
+  text: "ProxyLite says companies use the network for surveys. It does not say how it checks those companies."
+  source: "e3b0c44298fc"
+proxylite.rating.cons.3.text:
+  text: "ProxyLite’s mobile app policy allows it to collect traffic logs, device identifiers and account details such as date of birth."
+  source: "e3b0c44298fc"
+proxylite.rating.pros.2.text:
+  text: "ProxyLite names registered sole proprietor Ilya Petrov as its operator. The terms date to 2022."
+  source: "e3b0c44298fc"
+proxylite.rating.pros.3.text:
+  text: "ProxyLite’s website dates the service to 2021."
+  source: "e3b0c44298fc"
 proxyrack.cashout.notes:
   text: "Gửi yêu cầu thanh toán trên bảng điều khiển. ProxyRack xem xét trong vòng 72 giờ, sau đó Tremendous gửi email cho bạn một phần thưởng để đổi thành PayPal, thẻ quà tặng hoặc chuyển khoản ngân hàng. Không có lựa chọn crypto."
   source: "6201d57f50be"
@@ -2443,6 +2968,30 @@ proxyrack.requirements.note:
 proxyrack.short_description:
   text: "Chia sẻ băng thông - mỗi thiết bị một UUID, chạy được trên VPS"
   source: "7c899dc1ba2d"
+proxyrack.rating.cons.1.text:
+  text: "Trung tâm trợ giúp của ProxyRack cho biết việc gỡ một thiết bị sẽ lấy đi thu nhập của thiết bị đó khỏi tài khoản, và chỉ có lại nếu thêm lại đúng thiết bị đó."
+  source: "72de83fdde0e"
+proxyrack.rating.cons.2.text:
+  text: "ProxyRack can suspend or end a Peer Program account and keep accrued earnings for device-limit or account-rule violations."
+  source: "e3b0c44298fc"
+proxyrack.rating.cons.3.text:
+  text: "ProxyRack pays through Tremendous."
+  source: "e3b0c44298fc"
+proxyrack.rating.cons.4.text:
+  text: "Tremendous requires PayPal account verification for PayPal payouts in India."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.1.text:
+  text: "ProxyRack markets residential connections for web scraping, search analysis and ad verification."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.2.text:
+  text: "ProxyRack says it verifies customer identities and monitors for misuse. It forbids trying stolen login details."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.3.text:
+  text: "ProxyRack’s terms name Secure Privacy Group Limited as the company behind the service."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.4.text:
+  text: "ProxyRack says it has run proxy networks since 2014."
+  source: "e3b0c44298fc"
 repocket.cashout.notes:
   text: "Repocket đặt mức tối thiểu theo từng tài khoản: $4 trước lần thanh toán đầu tiên và $2 sau đó vào tháng 10 năm 2026, thấp hơn nhiều so với mức $20 từng quảng cáo. Phương thức: Tremendous (gửi tới email) hoặc USDT trên Polygon. Mỗi yêu cầu được xác nhận qua liên kết gửi email trong vòng 2 giờ, và mỗi lúc chỉ có một yêu cầu đang chờ. Vào tháng 10 năm 2026, Repocket từ chối một yêu cầu Tremendous với thông báo \"Please, message support\", trong khi USDT trên Polygon thì thành công."
   source: "4257bc89db22"
@@ -2519,8 +3068,8 @@ repocket.rating.cons.5.text:
   text: "Điều khoản cho biết Repocket và các đối tác sử dụng dung lượng mạng, nhưng không nói đối tác là ai hay được kiểm tra thế nào."
   source: "914de00dcae8"
 repocket.rating.cons.6.text:
-  text: "Trustpilot ghi nhận Repocket chưa phản hồi các đánh giá tiêu cực, và người đánh giá nói tin nhắn bị phớt lờ."
-  source: "d0919ce86cd1"
+  text: "Điều khoản hiện tại nêu tên Repocket Pte. Ltd. tại Singapore; điều khoản cũ không nêu tên công ty nào."
+  source: "c5446659b3fd"
 repocket.rating.cons.7.text:
   text: "Điều khoản hiện tại nêu tên Repocket Pte. Ltd. tại Singapore; điều khoản cũ không nêu tên công ty nào."
   source: "c5446659b3fd"
@@ -2542,6 +3091,12 @@ repocket.requirements.note:
 repocket.short_description:
   text: "Chia sẻ băng thông - tối đa 5 thiết bị, xác thực bằng khóa API"
   source: "5851a7eb5769"
+repocket.rating.cons.8.text:
+  text: "Users report waiting weeks for a reply about a withdrawal or getting no reply to their messages."
+  source: "e3b0c44298fc"
+repocket.rating.pros.2.text:
+  text: "Our USDT payout arrived on Polygon about 12 days after we requested it."
+  source: "e3b0c44298fc"
 salad.cashout.notes:
   text: "PayPal hoặc thẻ quà tặng qua cửa hàng Salad."
   source: "5128232e4f57"
@@ -2578,6 +3133,30 @@ salad.rating.pros.0.text:
 salad.short_description:
   text: "Chia sẻ GPU cho AI - chỉ Windows, thanh toán bằng thẻ quà tặng hoặc tiền mặt"
   source: "4665796e0965"
+salad.rating.cons.1.text:
+  text: "Unredeemed Salad rewards expire after 12 months without signing in or running the app."
+  source: "e3b0c44298fc"
+salad.rating.cons.2.text:
+  text: "Salad blocks redemptions when an account is suspended or terminated."
+  source: "e3b0c44298fc"
+salad.rating.cons.3.text:
+  text: "Salad relays video for streaming platforms. Its bandwidth guide does not explain how it screens those buyers."
+  source: "e3b0c44298fc"
+salad.rating.cons.4.text:
+  text: "Salad collects a persistent device identifier, hardware details, workloads, and performance data."
+  source: "e3b0c44298fc"
+salad.rating.cons.5.text:
+  text: "Salad can require a mobile number or text verification before redemption."
+  source: "e3b0c44298fc"
+salad.rating.cons.6.text:
+  text: "Salad says GPU earnings depend on job demand and bandwidth earnings vary with region."
+  source: "e3b0c44298fc"
+salad.rating.cons.7.text:
+  text: "Salad says low-end graphics cards can earn very little."
+  source: "e3b0c44298fc"
+salad.rating.pros.1.text:
+  text: "Salad Technologies has operated since 2018 and launched its managed compute service in 2022."
+  source: "e3b0c44298fc"
 sentinel-dvpn.description:
   text: "Sentinel là một blockchain Layer 1 trên Cosmos dành cho VPN phi tập trung. Người vận hành nút bán băng thông cho người dùng VPN với giá linh hoạt (theo GB hoặc theo giờ). Có hướng dẫn triển khai Docker chính thức. Dự án lâu năm với cộng đồng năng động.\n"
   source: "579e4912549d"
@@ -2608,6 +3187,15 @@ sentinel-dvpn.requirements.min_bandwidth:
 sentinel-dvpn.short_description:
   text: "VPN phi tập trung trên Cosmos - người vận hành nút bán băng thông"
   source: "d67d845ed44c"
+sentinel-dvpn.rating.cons.3.text:
+  text: "Sentinel directs node operators to community groups on Telegram and Discord for help."
+  source: "e3b0c44298fc"
+sentinel-dvpn.rating.pros.1.text:
+  text: "Sentinel publishes an official Docker image for its dVPN node."
+  source: "e3b0c44298fc"
+sentinel-dvpn.rating.pros.2.text:
+  text: "Sentinel’s documented node setup uses a locally generated or imported key for on-chain payments."
+  source: "e3b0c44298fc"
 sia-hostd.cashout.notes:
   text: "Thu nhập tích lũy trong ví Siacoin riêng của chủ máy (được kiểm soát bằng cụm từ khôi phục). Hãy đổi SC trên sàn giao dịch và rút về ngân hàng/thẻ từ đó; không có yêu cầu thanh toán phía nhà cung cấp.\n"
   source: "d7cd78aecc51"
@@ -2731,6 +3319,24 @@ spide.requirements.note:
 spide.short_description:
   text: "Chia sẻ băng thông - dựa trên machine ID"
   source: "d991c5cf3130"
+spide.rating.cons.1.text:
+  text: "Spide’s terms identify the operator only as Spide.network."
+  source: "e3b0c44298fc"
+spide.rating.cons.2.text:
+  text: "Spide’s terms prohibit using its app on servers or with VPNs or proxies."
+  source: "e3b0c44298fc"
+spide.rating.cons.3.text:
+  text: "Spide can close an account and cancel accrued earnings if it believes the account details are inaccurate or incomplete."
+  source: "e3b0c44298fc"
+spide.rating.cons.4.text:
+  text: "Spide names uses such as market research and brand protection. Its terms do not explain how it vets those buyers."
+  source: "e3b0c44298fc"
+spide.rating.cons.5.text:
+  text: "Spide collects your device model, approximate location, charging state, and app usage analytics."
+  source: "e3b0c44298fc"
+spide.rating.cons.6.text:
+  text: "Spide and its payment processors can ask for more personal information when you cash out."
+  source: "e3b0c44298fc"
 srbminer-multi.cashout.notes:
   text: "Pool trả tiền vào địa chỉ của bạn khi số dư đạt ngưỡng của bạn. Pool giữ số dư cho đến khi trả cho bạn."
   source: "8e034725e268"
@@ -2792,11 +3398,11 @@ srbminer-multi.rating.cons.0.text:
   text: "Máy đào giữ 2% thời gian băm trên Pearl và 0.85% trên Zano và Ravencoin."
   source: "2472255145fc"
 srbminer-multi.rating.cons.1.text:
-  text: "Một số nhà cung cấp máy chủ cấm đào tiền mã hóa."
-  source: "75c328007375"
-srbminer-multi.rating.cons.2.text:
   text: "Máy đào là mã nguồn đóng, nên không ai ngoài nhà phát triển có thể kiểm tra nó chạy gì."
   source: "b2aef0ab418e"
+srbminer-multi.rating.cons.2.text:
+  text: "Tiền điện của GPU có thể cao hơn số coin kiếm được, và giá Pearl biến động nhanh."
+  source: "5a93bbb42b19"
 srbminer-multi.rating.cons.3.text:
   text: "Tiền điện của GPU có thể cao hơn số coin kiếm được, và giá Pearl biến động nhanh."
   source: "5a93bbb42b19"
@@ -2815,6 +3421,9 @@ srbminer-multi.requirements.note:
 srbminer-multi.short_description:
   text: "Đào Pearl và các coin GPU khác trên GPU NVIDIA"
   source: "21ebe0c11493"
+srbminer-multi.rating.cons.4.text:
+  text: "The licence does not address containers. It limits mining to systems you are authorized to use."
+  source: "e3b0c44298fc"
 storj.cashout.notes:
   text: "Trả hằng tháng bằng USDC trên Ethereum mainnet khi số dư ví đạt ít nhất bốn lần phí giao dịch hiện tại; số dư nhỏ hơn được chuyển sang tháng sau. Token STORJ cho đến kỳ thanh toán tháng 9 năm 2026. Bảng điều khiển ở cổng 14002."
   source: "6208f04947d2"
@@ -2903,11 +3512,11 @@ storj.rating.cons.0.text:
   text: "CoinDesk đưa tin ngày 27 tháng 7 năm 2026 rằng Storj Labs đã nộp đơn xin bảo hộ phá sản theo Chapter 11."
   source: "64be355f8a0c"
 storj.rating.cons.1.text:
-  text: "Các khoản thanh toán cho người vận hành nút từ trước ngày nộp đơn đã đi vào quy trình yêu cầu bồi hoàn phá sản."
-  source: "57fc1c448578"
-storj.rating.cons.2.text:
   text: "Một nút mới bị giữ 75%, rồi 50%, rồi 25% thu nhập trong chín tháng đầu; một nửa được trả lại vào tháng thứ 16 và phần còn lại chỉ khi rời mạng đúng quy trình."
   source: "73c15c028e81"
+storj.rating.cons.2.text:
+  text: "Khách hàng lưu các mảnh tệp đã mã hóa và không ai định tuyến lưu lượng qua IP của bạn, nhưng chúng tôi không tìm thấy nơi Storj nói khách hàng là ai hay được kiểm tra thế nào."
+  source: "7dec7f83c580"
 storj.rating.cons.3.text:
   text: "Khách hàng lưu các mảnh tệp đã mã hóa và không ai định tuyến lưu lượng qua IP của bạn, nhưng chúng tôi không tìm thấy nơi Storj nói khách hàng là ai hay được kiểm tra thế nào."
   source: "7dec7f83c580"
@@ -2920,9 +3529,6 @@ storj.rating.pros.1.text:
 storj.rating.pros.2.text:
   text: "Không cần tài khoản: một địa chỉ ví và một email để nhận thông báo cho người vận hành."
   source: "223370a666dc"
-storj.rating.pros.3.text:
-  text: "Các nút đang hoạt động vẫn tiếp tục được trả tiền sau khi nộp đơn."
-  source: "4fe86a05f5b4"
 storj.requirements.min_bandwidth:
   text: "5 Mbps tải lên"
   source: "0ad43a8f48e5"
@@ -2935,6 +3541,15 @@ storj.requirements.note:
 storj.short_description:
   text: "Nút lưu trữ phi tập trung - $1.35/TB lưu trữ + $1/TB lưu lượng ra"
   source: "c68d5964b002"
+storj.rating.cons.4.text:
+  text: "Some node operators must submit a W-8 tax form before receiving payouts."
+  source: "e3b0c44298fc"
+storj.rating.cons.5.text:
+  text: "Storj said in November that July operator payments were still held pending a bankruptcy court decision."
+  source: "e3b0c44298fc"
+storj.rating.cons.6.text:
+  text: "Storj's operator terms allow only one node per public internet address."
+  source: "e3b0c44298fc"
 supportxmr.cashout.notes:
   text: "SupportXMR trả tiền vào địa chỉ của bạn khi số dư đạt ngưỡng (mặc định 0.1 XMR). Trên website, bạn cũng có thể yêu cầu thanh toán ngay từ 0.01 XMR, với phí 0.001 XMR."
   source: "f3c8eaa23884"
@@ -2980,6 +3595,12 @@ supportxmr.requirements.note:
 supportxmr.short_description:
   text: "Pool đào Monero, theo dõi qua địa chỉ nhận thanh toán của bạn"
   source: "9addded0c933"
+supportxmr.rating.cons.2.text:
+  text: "We could not find SupportXMR terms that address servers or containers."
+  source: "e3b0c44298fc"
+supportxmr.rating.pros.0.text:
+  text: "SupportXMR’s setup asks for a Monero payout address as the mining username."
+  source: "e3b0c44298fc"
 swarm-bee.cashout.notes:
   text: "Phần thưởng tích lũy bằng xBZZ trên Gnosis Chain vào địa chỉ và chequebook của nút. Rút qua HTTP API Bee cục bộ bằng đường hầm SSH, rồi hoán đổi hoặc bán trên nền tảng tương thích Gnosis."
   source: "2a62326d31c7"
@@ -3077,8 +3698,8 @@ swarm-bee.rating.cons.1.text:
   text: "Khoản stake 10 xBZZ không thể rút sau khi khóa, và vi phạm giao thức có thể đóng băng hoặc cắt giảm phần thưởng."
   source: "7dde48c65b88"
 swarm-bee.rating.cons.2.text:
-  text: "Các nút đang stake kiếm trung bình 11.14 xBZZ mỗi tháng vào tháng 7/2026, dưới $1/tháng theo giá ghi nhận."
-  source: "eac6428c7f6b"
+  text: "Trên Swarm ai cũng có thể tải lên mà không cần cấp phép; các nút lưu mảnh dữ liệu mã hóa mà không kiểm tra người tải lên."
+  source: "230a0412e3df"
 swarm-bee.rating.cons.3.text:
   text: "Trên Swarm ai cũng có thể tải lên mà không cần cấp phép; các nút lưu mảnh dữ liệu mã hóa mà không kiểm tra người tải lên."
   source: "230a0412e3df"
@@ -3103,6 +3724,9 @@ swarm-bee.requirements.note:
 swarm-bee.short_description:
   text: "Nút lưu trữ Ethereum Swarm Bee: image Docker chính thức, kiếm xBZZ trên Gnosis Chain"
   source: "c9850d1746b0"
+swarm-bee.rating.cons.4.text:
+  text: "Fewer than half of active staking nodes won a reward in November 2026, according to Swarm's report."
+  source: "e3b0c44298fc"
 teneo.cashout.notes:
   text: "Giải thưởng Beacon Drop được trả bằng USDC vào ví bạn liên kết trong Expedition Hub. Hub hiển thị số ngày bạn còn để liên kết ví; giải thưởng không có ví được liên kết kịp thời sẽ bị mất."
   source: "4edbb3f949fe"
@@ -3128,8 +3752,8 @@ teneo.rating.cons.2.text:
   text: "Tính đến tháng 11 năm 2026, chưa có ngày ra mắt, phân bổ hay quy trình nhận $TENEO nào được xác nhận, sau khi mục tiêu trước đó là quý 2 năm 2026 đã trôi qua."
   source: "77717754fe10"
 teneo.rating.cons.3.text:
-  text: "CashPilot không chạy Teneo: bạn cài ứng dụng Beacon riêng của nhà cung cấp, nên CashPilot không thể triển khai hay cập nhật nó cho bạn. Điều khoản của nó chưa được kiểm tra đối với container."
-  source: "e13c3bdfca7b"
+  text: "Teneo cho biết lưu lượng đến từ khách hàng doanh nghiệp đã được thẩm định và chặn các địa chỉ riêng cùng các cổng dễ bị lạm dụng, nhưng không nói họ thẩm định các khách hàng đó thế nào."
+  source: "b3d1634ab7a1"
 teneo.rating.cons.4.text:
   text: "Teneo cho biết lưu lượng đến từ khách hàng doanh nghiệp đã được thẩm định và chặn các địa chỉ riêng cùng các cổng dễ bị lạm dụng, nhưng không nói họ thẩm định các khách hàng đó thế nào."
   source: "b3d1634ab7a1"
@@ -3145,6 +3769,18 @@ teneo.requirements.note:
 teneo.short_description:
   text: "Ứng dụng băng thông DePIN (Beacon) - Fragments cho các đợt rút thăm USDC theo mùa, +100 Fragments với liên kết giới thiệu"
   source: "611b2fe95a62"
+teneo.rating.cons.5.text:
+  text: "The ELOOP Foundation operates Teneo Beacon."
+  source: "e3b0c44298fc"
+teneo.rating.cons.6.text:
+  text: "Teneo introduced Beacon in June 2026 as the successor to its original browser-extension Community Node."
+  source: "e3b0c44298fc"
+teneo.rating.cons.7.text:
+  text: "The Beacon help page sends operators to Discord and the FAQ."
+  source: "e3b0c44298fc"
+teneo.rating.cons.8.text:
+  text: "Only one Beacon earns per internet connection. Teneo limits which datacenter hosting providers can earn and pays those at half the Fragment rate."
+  source: "e3b0c44298fc"
 theta-edge.description:
   text: "Theta Network là một mạng phân phối video và điện toán AI phi tập trung đã có tên tuổi (từ năm 2018). Người dùng chạy Edge Node chia sẻ băng thông, lưu trữ và sức mạnh tính toán. Có các quan hệ đối tác nội dung lớn. Kiếm token TFUEL.\n"
   source: "6d74a9520fd5"
@@ -3163,6 +3799,24 @@ theta-edge.rating.cons.0.text:
 theta-edge.short_description:
   text: "CDN phi tập trung + điện toán AI - thưởng TFUEL, dự án lâu năm"
   source: "aa7432c1c003"
+theta-edge.rating.cons.1.text:
+  text: "Theta describes video relaying, transcoding and rendering jobs. The Edge Node release gives no details about screening the buyers of that work."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.0.text:
+  text: "Theta Labs publishes an official Docker image for running Edge Node on Linux."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.1.text:
+  text: "Theta’s setup and wallet documentation show how node operators send TFUEL to another wallet."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.2.text:
+  text: "Theta Labs published Edge Node v3.0.6 in 2021."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.3.text:
+  text: "Theta Labs, Inc. is the named company behind Theta’s edge computing technology."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.4.text:
+  text: "Theta Labs moved the same Edge Node client out of beta in 2026."
+  source: "e3b0c44298fc"
 titan.description:
   text: "Titan Network là một nền tảng DePIN chia sẻ địa chỉ IP, dung lượng lưu trữ và băng thông của bạn để đổi lấy phần thưởng token TNT. Có trên Windows, Mac và Android. Các nút đóng góp cho một CDN và lớp lưu trữ phi tập trung. Thu nhập thông thường từ $5-30/tháng tùy tài nguyên chia sẻ và vị trí địa lý.\n"
   source: "0025b1c985a4"
@@ -3187,6 +3841,27 @@ titan.requirements.min_storage:
 titan.short_description:
   text: "DePIN chia sẻ IP, lưu trữ, băng thông - $5-30/tháng"
   source: "799e68401067"
+titan.rating.cons.2.text:
+  text: "Titan documents withdrawals in TNT to compatible crypto wallets."
+  source: "e3b0c44298fc"
+titan.rating.cons.3.text:
+  text: "Titan can close accounts and keep accrued unpaid or locked rewards."
+  source: "e3b0c44298fc"
+titan.rating.cons.4.text:
+  text: "Titan lists enterprise uses such as content delivery and web data collection. Its terms leave general buyer checks unexplained."
+  source: "e3b0c44298fc"
+titan.rating.cons.5.text:
+  text: "Titan’s app privacy notice covers device details, location, diagnostics and network activity."
+  source: "e3b0c44298fc"
+titan.rating.pros.0.text:
+  text: "Titan’s terms list servers among the devices on which its software can run."
+  source: "e3b0c44298fc"
+titan.rating.pros.1.text:
+  text: "Titan traces the project to 2021, when it began building a Filecoin retrieval and delivery layer."
+  source: "e3b0c44298fc"
+titan.rating.pros.2.text:
+  text: "Titan’s terms identify Titan Network as a company incorporated in the Cayman Islands."
+  source: "e3b0c44298fc"
 traffmonetizer.cashout.notes:
   text: "Tối thiểu $10. Không còn PayPal. Trước tiên hãy lưu một phương thức thanh toán trong hồ sơ: USDT trên Solana hoặc TON (phí thấp nhất), Arbitrum (phí thấp) hoặc Tron TRC20 (phí mạng cao), hoặc chuyển khoản ngân hàng từ $1.000. Địa chỉ đầu tiên bạn lưu có hiệu lực ngay; đổi địa chỉ sau này cần xác nhận qua email. Bảng điều khiển có thể yêu cầu một liên hệ nhắn tin (WhatsApp, Telegram hoặc Skype) trước lần rút đầu tiên. Mỗi yêu cầu chỉ trả số đô la chẵn và phần xu còn lại trong số dư."
   source: "0bf13220a706"
@@ -3242,8 +3917,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Chỉ crypto hoặc chuyển khoản ngân hàng từ $1.000; PayPal không còn, và mỗi yêu cầu chỉ trả số đô la chẵn."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Điều khoản của Traffmonetizer chỉ cho phép IP dân cư và cấm máy chủ, VPN và proxy, nên một máy trên kết nối máy chủ thuê là vi phạm điều khoản."
-  source: "d858b41e4c11"
+  text: "Bốn người đánh giá trên Trustpilot từ 2023 đến 2025 cho biết thu nhập rất chậm, chẳng hạn một xu mỗi ngày trên bốn thiết bị, hoặc gần hai năm mới đạt $10."
+  source: "16701da2a495"
 traffmonetizer.rating.cons.4.text:
   text: "Bốn người đánh giá trên Trustpilot từ 2023 đến 2025 cho biết thu nhập rất chậm, chẳng hạn một xu mỗi ngày trên bốn thiết bị, hoặc gần hai năm mới đạt $10."
   source: "16701da2a495"
@@ -3262,6 +3937,18 @@ traffmonetizer.requirements.note:
 traffmonetizer.short_description:
   text: "Chia sẻ băng thông - chỉ IP dân cư, xác thực bằng token"
   source: "5c10c688195c"
+traffmonetizer.rating.cons.5.text:
+  text: "The privacy policy lists device model, charging state, location and app analytics."
+  source: "e3b0c44298fc"
+traffmonetizer.rating.cons.6.text:
+  text: "Điều khoản của Traffmonetizer chỉ cho phép IP dân cư và cấm máy chủ, VPN và proxy, nên một máy trên kết nối máy chủ thuê là vi phạm điều khoản."
+  source: "d858b41e4c11"
+traffmonetizer.rating.pros.2.text:
+  text: "Our USDT payout arrived on Arbitrum about two and a half days after we requested it."
+  source: "e3b0c44298fc"
+traffmonetizer.rating.pros.3.text:
+  text: "TraffMonetizer says it verifies marketing and advertising customers before granting access. Its compliance team approves destinations before routing traffic."
+  source: "e3b0c44298fc"
 unmineable.cashout.notes:
   text: "unMineable trả tiền vào địa chỉ của bạn khi số dư đạt ngưỡng thanh toán của đồng coin. Ngưỡng khác nhau theo đồng coin và mạng; CashPilot đọc ngưỡng mà unMineable báo cho địa chỉ của bạn."
   source: "119caa81a181"
@@ -3352,6 +4039,15 @@ unmineable.requirements.hosting_note:
 unmineable.short_description:
   text: "Đào bằng CPU và nhận thanh toán bằng đồng coin bạn chọn"
   source: "03bd0d4f2004"
+unmineable.rating.cons.4.text:
+  text: "The privacy policy describes activity logs, analytics, and worker and reward records."
+  source: "e3b0c44298fc"
+unmineable.rating.cons.5.text:
+  text: "An ordinary mining setup uses a payout address. The terms allow extra identity verification before payout."
+  source: "e3b0c44298fc"
+unmineable.rating.cons.6.text:
+  text: "unMineable’s terms leave container use unspecified."
+  source: "e3b0c44298fc"
 uprock.cashout.notes:
   text: "Token UPT, rút về ví Solana từ 250 UPT, với xác thực hai yếu tố được bật. Có áp dụng phí rút."
   source: "9a70ab978908"
@@ -3374,14 +4070,26 @@ uprock.rating.cons.0.text:
   text: "Trung tâm trợ giúp của UpRock cho biết tiền rút là token UPT về ví Solana, với mức tối thiểu 250 UPT."
   source: "0e76003a78e8"
 uprock.rating.cons.1.text:
-  text: "Phần thưởng là token UPT; người đánh giá và một bài đánh giá độc lập nói giá trị của chúng rất thấp."
-  source: "15e178a37580"
+  text: "Trung tâm trợ giúp của UpRock cho biết tiền rút là token UPT về ví Solana, với mức tối thiểu 250 UPT."
+  source: "0e76003a78e8"
 uprock.rating.cons.2.text:
   text: "CashPilot không chạy UpRock: bạn dùng ứng dụng hoặc tiện ích riêng của nhà cung cấp, nên CashPilot không thể triển khai hay cập nhật nó cho bạn. Điều khoản của nó chưa được kiểm tra đối với container."
   source: "51f68f082425"
 uprock.short_description:
   text: "Chia sẻ internet DePIN - thanh toán crypto, chủ yếu qua tiện ích trình duyệt"
   source: "8a2d46191a56"
+uprock.rating.cons.3.text:
+  text: "UpRock says the app’s base rate can be low and varies with the device’s location and connection."
+  source: "e3b0c44298fc"
+uprock.rating.pros.0.text:
+  text: "UpRock identifies business customers that use spare bandwidth for monitoring and web data collection."
+  source: "e3b0c44298fc"
+uprock.rating.pros.1.text:
+  text: "UpRock says it can verify customers and ask them to prove their right to scrape data."
+  source: "e3b0c44298fc"
+uprock.rating.pros.2.text:
+  text: "UpRock’s acceptable use policy bars abusive traffic and lists uses it can investigate."
+  source: "e3b0c44298fc"
 urnetwork.description:
   text: "URnetwork là một mạng VPN và chia sẻ băng thông phi tập trung. Bạn kiếm tiền bằng cách cung cấp băng thông với tư cách nhà cung cấp cộng đồng. Tệp thực thi của nhà cung cấp tự xác thực bằng email và mật khẩu tài khoản của bạn (lệnh con auth-provide) và lưu JWT phiên nhận được vào volume dữ liệu. Image Docker chính thức từ BringYour, Inc.\n"
   source: "b2d9fdade2ff"
@@ -3407,8 +4115,8 @@ urnetwork.payout.notes:
   text: "Đặt một coldkey Bittensor trên ur.io/app/account/earnings (ký bằng Talisman, TAO.com hoặc một ví WalletConnect), rồi nhận thưởng cho từng epoch đã chốt. Mỗi lần nhận thưởng trả gas bằng TAO từ một khóa gas EVM. CÁC EPOCH KHÔNG ĐƯỢC NHẬN SẼ HẾT HẠN, và các khoản thanh toán USDC cũ đã bị hủy khi không có ví nào được liên kết trong vòng 30 ngày."
   source: "3b2d56971147"
 urnetwork.rating.cons.0.text:
-  text: "Các epoch không được nhận sẽ hết hạn, và các khoản thanh toán USDC cũ đã bị hủy với những mạng không liên kết ví trong vòng 30 ngày."
-  source: "8df4496c47ef"
+  text: "URnetwork trước đây là BringYour; whitepaper đã lưu trữ của họ vẫn mang tên cũ."
+  source: "117e18fed61e"
 urnetwork.rating.cons.1.text:
   text: "Từ tháng 10 năm 2026, phần thưởng được trả bằng SN25α, một token subnet của Bittensor, và mỗi lần nhận thưởng tốn gas bằng TAO."
   source: "f335a63825dc"
@@ -3433,6 +4141,12 @@ urnetwork.referral.bonus.referrer:
 urnetwork.short_description:
   text: "VPN/băng thông phi tập trung - xác thực email+mật khẩu, phiên JWT trong volume"
   source: "ee8666358a75"
+urnetwork.rating.pros.3.text:
+  text: "Settlement v2 credits do not expire. URnetwork pays the network fee when it claims on your behalf."
+  source: "e3b0c44298fc"
+urnetwork.rating.pros.4.text:
+  text: "URnetwork pays the network fee when it claims settlement v2 rewards on your behalf."
+  source: "e3b0c44298fc"
 vast-ai.cashout.notes:
   text: "Thu nhập tích lũy trong số dư Vast.ai. Rút qua Wise, PayPal hoặc Stripe."
   source: "4fd2a1b89e19"
@@ -3478,6 +4192,24 @@ vast-ai.requirements.min_storage:
 vast-ai.short_description:
   text: "Chợ GPU - tự đặt giá, RTX 3090 ~$0.20-0.40/giờ"
   source: "74bf0bdf465f"
+vast-ai.rating.cons.2.text:
+  text: "Vast.ai’s marketplace privacy policy lists broad contact, demographic, and payment data collection."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.3.text:
+  text: "Vast.ai’s publicly filed hosting agreement does not give hosts access to the host software source code."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.4.text:
+  text: "Vast.ai requires a verified account with a payout provider that can receive business payments."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.5.text:
+  text: "Vast.ai sends hosts to other operators on Discord for machine setup and troubleshooting."
+  source: "e3b0c44298fc"
+vast-ai.rating.pros.2.text:
+  text: "Vast.ai documents hosting from a Linux server."
+  source: "e3b0c44298fc"
+vast-ai.rating.pros.3.text:
+  text: "Vast.ai incorporated in 2016 and launched the marketplace in 2018."
+  source: "e3b0c44298fc"
 wipter.cashout.notes:
   text: "Wipter không có bảng điều khiển web. Hãy mở ứng dụng Wipter trên máy tính hoặc điện thoại, đăng nhập, và gửi yêu cầu thanh toán ở đó khi số dư đạt $20. Wipter chỉ trả bằng USDT trên BNB Smart Chain (BEP20), vào ví bạn đặt trong mục Payments của ứng dụng; không có lựa chọn PayPal."
   source: "80cc5b3e017b"
@@ -3505,6 +4237,30 @@ wipter.referral.bonus.referrer:
 wipter.short_description:
   text: "Chia sẻ băng thông - tuyên bố tới $1/GB, thanh toán tối thiểu $20"
   source: "01d7d7fa2c7d"
+wipter.rating.cons.1.text:
+  text: "Wipter forfeits unrequested earnings and earnings below the minimum when an account closes."
+  source: "e3b0c44298fc"
+wipter.rating.cons.2.text:
+  text: "Wipter can terminate an account for suspected violations and keep its unpaid earnings."
+  source: "e3b0c44298fc"
+wipter.rating.cons.3.text:
+  text: "Wipter lists uses such as website testing and gives no details on how it checks traffic buyers."
+  source: "e3b0c44298fc"
+wipter.rating.cons.4.text:
+  text: "Wipter’s app terms let it audit internet traffic. Its privacy policy lists location, device details and activity for its website."
+  source: "e3b0c44298fc"
+wipter.rating.cons.5.text:
+  text: "Wipter says earnings depend on traffic, connection quality and location. Rates vary and earnings are not guaranteed."
+  source: "e3b0c44298fc"
+wipter.rating.cons.6.text:
+  text: "Wipter’s desktop sharing service was described as new in 2024."
+  source: "e3b0c44298fc"
+wipter.rating.cons.7.text:
+  text: "The terms name ByteCrafted LLC as Wipter’s operator."
+  source: "e3b0c44298fc"
+wipter.rating.cons.8.text:
+  text: "Wipter’s terms leave container use unaddressed."
+  source: "e3b0c44298fc"
 xmrig.cashout.notes:
   text: "Pool trả tiền vào địa chỉ Monero của bạn khi số dư đạt ngưỡng của bạn. Pool giữ số dư cho đến khi trả cho bạn."
   source: "50ba1d778c7d"
@@ -3557,11 +4313,11 @@ xmrig.rating.cons.0.text:
   text: "Một khoản thanh toán cần đủ XMR để đạt ngưỡng của pool."
   source: "4c765903b56d"
 xmrig.rating.cons.1.text:
-  text: "Một số nhà cung cấp máy chủ cấm đào tiền mã hóa."
-  source: "75c328007375"
-xmrig.rating.cons.2.text:
   text: "Tiền điện tăng thêm có thể cao hơn số XMR kiếm được."
   source: "e2c2f6aed230"
+xmrig.rating.cons.2.text:
+  text: "Một số nhà cung cấp máy chủ cấm đào tiền mã hóa."
+  source: "75c328007375"
 xmrig.rating.pros.0.text:
   text: "Máy đào gửi hash tới các pool và không chuyển tiếp lưu lượng của ai khác."
   source: "342d4fa7dcfd"
@@ -3580,9 +4336,99 @@ xmrig.short_description:
 kryptex-conflux.rating.cons.0.text:
   text: Bạn thiết lập và chạy phần mềm đào coin bên ngoài CashPilot.
   source: b01c87234b98
+kryptex-conflux.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.3.text:
+  text: "Rigel publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-nexa.rating.cons.0.text:
   text: Bạn thiết lập và chạy phần mềm đào coin bên ngoài CashPilot.
   source: b01c87234b98
+kryptex-nexa.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.3.text:
+  text: "Rigel publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-tari-cuckaroo29.rating.cons.0.text:
   text: Bạn thiết lập và chạy phần mềm đào coin bên ngoài CashPilot.
   source: b01c87234b98
+kryptex-tari-cuckaroo29.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.3.text:
+  text: "lolMiner publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"

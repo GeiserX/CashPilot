@@ -57,48 +57,69 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: unknown
+    payout_terms: fair
     account_safety: fair
     terms_fit: fair
     traffic_transparency: unknown
-    privacy: unknown
+    privacy: fair
     identity_checks: unknown
     support: unknown
     earnings_realism: poor
-    longevity: unknown
+    longevity: fair
   notes:
     payout_record: The NC token launched in January 2025; we found no pattern of reports about claims
       either way.
-    payout_terms: Sources disagree on whether earning now requires staking NC; not confirmed on Nodepay's
-      own pages.
+    payout_terms: Signal rewards use NC on Solana. Monthly checks determine who can claim a share of the
+      pool.
     account_safety: Removed 300,000+ bot accounts, cancelled 17 billion points
     terms_fit: Nodepay V2 runs on the web, Android, and iOS. CashPilot cannot deploy or update it.
-    traffic_transparency: Not documented on pages we read.
-    privacy: Not reviewed.
-    identity_checks: Claiming needs a Solana wallet; the email, Discord and X checks in the guide we
-      read earn a bonus medal and are not required. We found nothing else on what a claim asks for.
+      We could not find current terms covering servers or containers.
+    traffic_transparency: The privacy policy mentions bandwidth shared, and the docs say Node Collect
+      gathers public market and social data, but neither says who uses your connection.
+    privacy: The privacy policy gives examples of personal data and reports bandwidth collected as a usage
+      measure. We found no public source for the client.
+    identity_checks: Claims go to a Solana wallet. The reward docs refer to monthly verification, and
+      the relaunch mentions Verification Pro. We did not confirm what identification claiming requires.
     support: No pattern found.
-    earnings_realism: Points convert to NC token, value rests on the token
-    longevity: We did not confirm the company behind Nodepay.
+    earnings_realism: Signal rewards require active contributions. The current docs list bandwidth provision
+      as a future role.
+    longevity: Nodepay announced a relaunched platform for predictive market signals. Its privacy policy
+      names Nodepay Network.
   cons:
+  - text: Nodepay’s current documentation ties signal rewards to active contributions such as answering
+      prompts and sharing signals.
+    criterion: earnings_realism
+    kind: terms
+    source: https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc
+    checked_on: "2026-12-03"
   - text: In its first season review Nodepay removed more than 300,000 accounts it judged to be bots and
       cancelled 17 billion points.
     criterion: account_safety
     kind: press
     source: https://coinmarketcap.com/academy/article/nodepay-airdrop-guide-everything-you-need-to-know
     checked_on: "2026-11-04"
-  - text: Rewards are points converted to the NC token, so their value rests on the token.
-    criterion: earnings_realism
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/nodepay.yml
-    checked_on: "2026-11-04"
-  - text: >-
-      Use Nodepay V2 on the web, Android, or iOS. CashPilot cannot deploy or
-      update Nodepay. We did not check its terms for container use.
+  - text: Nodepay gives examples of personal data it may collect and says it measures bandwidth shared.
+      It does not describe the traffic it routes.
+    criterion: privacy
+    kind: terms
+    source: https://nodepay.ai/privacy-policy
+    checked_on: "2026-12-03"
+  - text: Signal rewards convert to NC after monthly activity and verification checks. Cashing out uses
+      a Solana wallet.
+    criterion: payout_terms
+    kind: terms
+    source: https://docs.nodepay.ai/nodecoin-usdnc/utility-of-usdnc
+    checked_on: "2026-12-03"
+  - text: Nodepay relaunched with a market-signals platform and new ways to earn.
+    criterion: longevity
+    kind: terms
+    source: https://t.me/s/nodepayannoucements?before=104
+    checked_on: "2026-12-03"
+  - text: We could not find terms that address servers or containers.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/nodepay.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://nodepay.ai/
+    checked_on: "2026-12-03"

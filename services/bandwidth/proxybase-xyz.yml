@@ -118,31 +118,32 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
     account_safety: unknown
     terms_fit: good
     traffic_transparency: fair
-    privacy: unknown
+    privacy: good
     identity_checks: good
     support: unknown
     earnings_realism: unknown
     longevity: unknown
   notes:
-    payout_record: We found no independent payout reports and have no payout of our own.
+    payout_record: The marketplace advertises on-chain withdrawals. We found no independent confirmation
+      of a seller payout.
     payout_terms: USDC on Tempo Chain, to an EVM address whose key you hold
-    account_safety: There is no account in the usual sense; the client mints its own wallet.
+    account_safety: There is no account to create. The seller CLI creates a wallet. The buyer terms
+      discuss suspending access, but we found no policy on what happens to a seller’s earnings.
     terms_fit: Own client image, accepts datacentre connections
     traffic_transparency: Sold as a SOCKS5 proxy, no buyer checks described
-    privacy: Not reviewed beyond our own disclosure notes.
+    privacy: The official bandwidth-seller CLI publishes its Rust source under the MIT license.
     identity_checks: Earn page says no KYC, $1 payout
     support: No reports found.
-    earnings_realism: Search summaries of its marketing pages quote $1.80 per GB and $54 to $90 a month
-      for one device, far above our catalog estimate of $0 to $15, but the pages did not load for us to
-      check.
-    longevity: We could not confirm the company behind ProxyBase Markets or how long it has run.
+    earnings_realism: The marketplace lists its seller rates. We found no independent home usage figures
+      to compare with those rates.
+    longevity: The terms identify ProxyBase XYZ LLC. We could not verify when its marketplace began operating.
   cons:
   - text: Payouts are USDC on Tempo Chain, to any EVM address whose key you hold.
     criterion: payout_terms
@@ -166,3 +167,13 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxybase-xyz.yml
     checked_on: "2026-11-04"
+  - text: The official CLI that sells bandwidth has publicly inspectable source code.
+    criterion: privacy
+    kind: terms
+    source: https://github.com/proxybasehq/proxybase-cli
+    checked_on: "2026-12-03"
+  - text: The seller CLI declares the MIT license.
+    criterion: privacy
+    kind: terms
+    source: https://raw.githubusercontent.com/proxybasehq/proxybase-cli/main/Cargo.toml
+    checked_on: "2026-12-03"

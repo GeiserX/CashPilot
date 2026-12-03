@@ -98,37 +98,58 @@ disclosure:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-25"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
     account_safety: unknown
     terms_fit: fair
-    traffic_transparency: unknown
+    traffic_transparency: fair
     privacy: unknown
-    identity_checks: unknown
+    identity_checks: good
     support: unknown
     earnings_realism: unknown
     longevity: unknown
   notes:
-    payout_terms: Monero only, a 0.6% pool fee, and 0.1 XMR before an automatic payout (0.01 XMR on request, for a 0.001 XMR fee).
-    terms_fit: CashPilot runs nothing for SupportXMR; it reads the balance of a miner you run yourself.
-    payout_record: Not reviewed. The pool's API lists payments for an address, but we did not check a payout ourselves.
-    account_safety: There is no account to ban; we found no reports of withheld balances either way.
-    traffic_transparency: A pool sells no traffic; it turns your hashrate into Monero blocks. Not reviewed beyond that.
-    privacy: Not reviewed. Address stats are public on supportxmr.com by design.
-    identity_checks: The site asks only for a Monero address to show stats. We did not find a written policy that says so.
-    support: Not reviewed.
-    earnings_realism: Earnings follow your own hashrate and the pool's luck. We did not compare estimates with real payouts.
-    longevity: Not checked on a primary source.
+    payout_record: The help page describes payouts and the pool lists payment activity. We found no repeated
+      reports of completed or failed requests that could establish a current track record.
+    payout_terms: Monero only, a 0.6% pool fee, and 0.1 XMR before an automatic payout (0.01 XMR on request,
+      for a 0.001 XMR fee).
+    account_safety: The pool matches work to a payout address. We found neither written balance-hold terms
+      nor a repeated pattern of confiscation.
+    terms_fit: CashPilot tracks the pool balance. You run the miner yourself.
+    traffic_transparency: The pool uses miners’ work to mine Monero and allocates resulting payouts to
+      contributors.
+    privacy: The operator publishes the dashboard source. We found no policy on logging or retention that
+      covers the live pool.
+    identity_checks: The setup uses the payout address as the mining username.
+    support: The help page lists a direct operator address and a chat channel. We found no dependable
+      record of response times.
+    earnings_realism: The site shows hashrate and projected rewards. We found no comparison with actual
+      earnings at the same hashrate.
+    longevity: The project’s public dashboard source dates to 2019. We did not verify a named legal operator
+      for the live pool.
   cons:
-  - text: Paid in Monero only, with a 0.6% pool fee and a 0.1 XMR default threshold before an automatic payout.
+  - text: Paid in Monero only, with a 0.6% pool fee and a 0.1 XMR default threshold before an automatic
+      payout.
     criterion: payout_terms
     kind: terms
     source: https://www.supportxmr.com/script_min.js
     checked_on: "2026-11-25"
-  - text: 'CashPilot does not run a miner for SupportXMR: you point your own miner at the pool, and CashPilot only reads the balance.'
+  - text: SupportXMR describes how it groups work for rewards. Its help page does not explain in detail
+      how the pool validates submitted work.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.supportxmr.com/script_min.js
+    checked_on: "2026-12-03"
+  - text: We could not find SupportXMR terms that address servers or containers.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/mining/supportxmr.yml
-    checked_on: "2026-11-25"
+    kind: terms
+    source: https://www.supportxmr.com/
+    checked_on: "2026-12-03"
+  pros:
+  - text: SupportXMR’s setup asks for a Monero payout address as the mining username.
+    criterion: identity_checks
+    kind: terms
+    source: https://www.supportxmr.com/script_min.js
+    checked_on: "2026-12-03"

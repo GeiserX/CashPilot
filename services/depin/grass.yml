@@ -118,40 +118,35 @@ obligations:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: good
     payout_terms: poor
-    account_safety: unknown
+    account_safety: fair
     terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
+    traffic_transparency: good
+    privacy: fair
     identity_checks: unknown
     support: unknown
     earnings_realism: poor
-    longevity: unknown
+    longevity: fair
   notes:
     payout_record: First airdrop reached nearly 1.5 million claiming addresses
-    payout_terms: Season 2 rewards unclaimed by 22 January 2027 are lost
-    account_safety: We found no repeated reports of banned accounts.
-    terms_fit: Own app or extension, CashPilot cannot deploy or update it
-    traffic_transparency: Grass sells web data scraped through your connection; we did not find how its
-      buyers are checked.
-    privacy: Not reviewed.
-    identity_checks: Claims go to a wallet; we did not find what else a claim asks for.
-    support: No pattern found.
+    payout_terms: Stage 2 pays in USDC and unclaimed rewards expire.
+    account_safety: We did not establish a recurring pattern of forfeitures at cash-out.
+    terms_fit: CashPilot does not run Grass. Use the app or browser extension.
+    traffic_transparency: Grass's network policy limits traffic to approved uses and bans unlawful activity.
+    privacy: Grass's privacy policy allows collection of account data, device identifiers, usage details
+      and crash analytics.
+    identity_checks: Grass describes on-chain claims and checks by third-party cash-out services. We did
+      not confirm what checks Grass itself requires for a claim.
+    support: The public Grass reviews we checked did not establish a pattern of unanswered tickets.
     earnings_realism: Season 2 estimates in single to low double-digit dollars
-    longevity: Grass is built by Wynd Network, a named and funded company; we did not confirm how long
-      it has run.
+    longevity: Grass previously operated under the name GetGrass.
   cons:
   - text: Rewards come only through airdrop seasons. Long-running node operators reported season 2 estimates
       in the single to low double-digit dollar range.
     criterion: earnings_realism
-    kind: press
-    source: https://www.coingabbar.com/en/crypto-currency-news/grass-airdrop-season-2-claim-date-wallet-launch-price
-    checked_on: "2026-11-04"
-  - text: Season 2 rewards not claimed by 22 January 2027 are lost for good.
-    criterion: payout_terms
     kind: press
     source: https://www.coingabbar.com/en/crypto-currency-news/grass-airdrop-season-2-claim-date-wallet-launch-price
     checked_on: "2026-11-04"
@@ -161,15 +156,55 @@ rating:
     kind: press
     source: https://beincrypto.com/grass-airdrop-sparks-outrage/
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Grass: you use the provider''s own app or extension, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
+  - text: Grass retains Stage 2 rewards that go unclaimed after 22 January 2027.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.grass.io/learn/how-your-stage-2-rewards-allocation-works/
+    checked_on: "2026-12-03"
+  - text: Grass pays Stage 2 rewards in USDC. On-chain claims can incur network fees.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.grass.io/learn/how-your-stage-2-rewards-allocation-works/
+    checked_on: "2026-12-03"
+  - text: Grass's terms say users may lose earned rewards when an account is suspended or deleted.
+    criterion: account_safety
+    kind: terms
+    source: https://www.grass.io/terms-and-conditions/
+    checked_on: "2026-12-03"
+  - text: Grass's privacy policy allows collection of account data, device identifiers, usage details
+      and crash analytics.
+    criterion: privacy
+    kind: terms
+    source: https://www.grass.io/privacy-policy/
+    checked_on: "2026-12-03"
+  - text: Grass previously operated under the name GetGrass.
+    criterion: longevity
+    kind: terms
+    source: https://www.grass.io/learn/is-grass-safe-what-the-app-accesses-and-what-it-never-touches/
+    checked_on: "2026-12-03"
+  - text: Grass's general terms do not address running its app in a container or on a server.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/grass.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://www.grass.io/terms-and-conditions/
+    checked_on: "2026-12-03"
   pros:
   - text: The first airdrop reached nearly 1.5 million claiming addresses.
     criterion: payout_record
     kind: press
     source: https://www.theblock.co/post/323805/grass-becomes-most-distributed-solana-airdrop-as-nearly-1-5-million-addresses-claim-tokens
     checked_on: "2026-11-04"
+  - text: Grass verifies business customers and reviews their proposed uses before granting access.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.grass.io/network-use-policy/
+    checked_on: "2026-12-03"
+  - text: Grass's network policy limits traffic to approved uses and bans unlawful activity.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.grass.io/network-use-policy/
+    checked_on: "2026-12-03"
+  - text: Grass OpCo Ltd. is the app's named legal entity.
+    criterion: longevity
+    kind: terms
+    source: https://www.grass.io/learn/is-grass-safe-what-the-app-accesses-and-what-it-never-touches/
+    checked_on: "2026-12-03"

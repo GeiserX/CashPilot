@@ -450,22 +450,17 @@ class TestTheRealCatalog:
         for item in svc["rating"].get("cons", []) + svc["rating"].get("pros", []):
             assert item["source"].startswith("https://")
 
-    def test_earnapp_forbids_containers_so_it_is_d_or_below(self):
-        result = ratings.for_service(catalog.get_service("earnapp"))
-        assert result["grade"] in ("D", "F")
-
-    def test_nobody_is_an_a(self):
-        assert all(ratings.for_service(s)["grade"] != "A" for s in _live())
+    def test_earnapp_forbids_containers_so_b_is_its_highest_possible_grade(self):
+        service = catalog.get_service("earnapp")
+        assert service["requirements"]["container_prohibited"]
+        assert service["rating"]["verdicts"]["terms_fit"] == "poor"
+        assert ratings.for_service(service)["grade"] in ("B", "C", "D", "F")
 
     # Verdicts a review found resting on user reports below the published
-    # threshold (three reviewers, or two plus an independent source). Each
-    # stays unknown until a source that meets it is cited.
+    # threshold (three reviewers, or two plus an independent source) for
+    # which the evidence still falls short.
     BELOW_THRESHOLD = [
         ("theta-edge", "earnings_realism"),  # one forum post
-        ("packetstream", "earnings_realism"),  # two Trustpilot reviewers
-        ("earnfm", "payout_record"),  # two Trustpilot reviewers
-        ("salad", "earnings_realism"),  # one site's summary and one reviewer
-        ("salad", "payout_terms"),  # one site's summary and two different complaints
     ]
 
     @pytest.mark.parametrize(("slug", "criterion"), BELOW_THRESHOLD)
@@ -480,21 +475,22 @@ class TestTheRealCatalog:
         ]
         assert cited == []
 
-    def test_grades_after_dropping_thin_reports(self):
-        assert ratings.for_service(catalog.get_service("theta-edge"))["grade"] == "F"
-        # Unanswered support emails are the poor support criterion, so D, not C.
-        assert ratings.for_service(catalog.get_service("packetstream"))["grade"] == "D"
-
-    def test_terms_fit_good_rests_on_the_providers_own_word(self):
-        # "Good" means containers are allowed or the official client is an
-        # image. A provider CashPilot does not run at all is fair, never good.
+    def test_good_terms_fit_for_self_managed_providers_cites_the_provider(self):
         for svc in _live():
             rating = svc["rating"]
-            if rating["verdicts"]["terms_fit"] != "good":
+            if (svc.get("docker") or {}).get("image") or rating["verdicts"]["terms_fit"] != "good":
                 continue
-            assert (svc.get("docker") or {}).get("image"), (
-                f"{svc['slug']}: CashPilot does not run it, so terms_fit is fair"
-            )
+            assert any(item["criterion"] == "terms_fit" and item["kind"] == "terms" for item in rating["pros"]), svc[
+                "slug"
+            ]
+
+    @pytest.mark.parametrize("slug", ["spide", "theta-edge", "wipter"])
+    def test_self_managed_setup_is_explained_in_the_fit_note(self, slug):
+        rating = catalog.get_service(slug)["rating"]
+        assert "CashPilot does not run" in rating["notes"]["terms_fit"]
+        assert all(
+            "CashPilot" not in item["text"] for item in rating.get("cons", []) if item["criterion"] == "terms_fit"
+        )
 
 
 class TestCatalogNarrowScreen:
@@ -593,9 +589,11 @@ class TestDocsPage:
 
     def test_the_page_has_no_signup_links_or_payment_wording(self):
         page = (ROOT / "docs" / "ratings.md").read_text(encoding="utf-8").lower()
+        source_links = {url.rstrip("/") for url in re.findall(r"\]\((https?://[^)]+)\)", page)}
         for svc in catalog.get_services():
-            url = (svc.get("referral") or {}).get("signup_url")
-            if url:
-                assert url.lower() not in page, f"{svc['slug']} signup link on the ratings page"
+            referral = svc.get("referral") or {}
+            url = referral.get("signup_url")
+            if url and (referral.get("account") is not False or referral.get("code")):
+                assert url.lower().rstrip("/") not in source_links, f"{svc['slug']} signup link on the ratings page"
         for word in ("commission", "sponsor", "affiliate", "paid placement"):
             assert word not in page

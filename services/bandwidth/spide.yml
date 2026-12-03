@@ -73,35 +73,68 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: unknown
-    account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
-    identity_checks: unknown
+    payout_terms: poor
+    account_safety: fair
+    terms_fit: poor
+    traffic_transparency: fair
+    privacy: fair
+    identity_checks: fair
     support: unknown
     earnings_realism: unknown
-    longevity: unknown
+    longevity: poor
   notes:
-    payout_record: We found no user reports or payout proof.
-    payout_terms: Our catalog lists crypto from $5; a third-party listing says Litecoin from $10. Not
-      confirmed on Spide's own pages.
-    account_safety: No reports found.
-    terms_fit: Own app only, CashPilot cannot deploy or update it
-    traffic_transparency: Spide calls itself a proxy network; it does not say who the buyers are.
-    privacy: Not reviewed.
-    identity_checks: Not documented.
-    support: No reports found.
-    earnings_realism: Spide's homepage calculator shows an example of about $45 a month. We found no
-      user reports or measured figures to compare it with.
-    longevity: We did not find the company behind Spide.
+    payout_record: We checked Spide’s terms and Trustpilot. We found no confirmed payout and no pattern
+      of missing payments.
+    payout_terms: The terms let Spide cancel earned funds. Its published payout methods differ between
+      pages.
+    account_safety: The terms allow account closure and loss of earnings for disputed account details.
+    terms_fit: CashPilot does not run Spide. You use Spide’s own app.
+    traffic_transparency: The terms describe buyer uses such as market research and brand protection.
+      We found no details on screening.
+    privacy: Spide’s privacy policy lists device, location, and usage data.
+    identity_checks: Cash-out checks vary by payment method.
+    support: We checked public reviews and found too little evidence of how Spide handles support requests.
+    earnings_realism: Spide shows an earnings calculator. We found too little measured or reported earnings
+      data to assess it.
+    longevity: Spide publishes a brand name and legal jurisdiction but no named legal entity.
   cons:
-  - text: 'CashPilot does not run Spide: you use the provider''s own app, so CashPilot cannot deploy or
-      update it for you. Its terms were not checked for containers.'
+  - text: Spide can cancel accrued earnings if it believes account details are inaccurate or incomplete.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.spide.network/terms-of-use.html
+    checked_on: "2026-12-03"
+  - text: Spide’s terms identify the operator only as Spide.network.
+    criterion: longevity
+    kind: terms
+    source: https://www.spide.network/terms-of-use.html
+    checked_on: "2026-12-03"
+  - text: Spide’s terms prohibit using its app on servers or with VPNs or proxies.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/spide.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://www.spide.network/terms-of-use.html
+    checked_on: "2026-12-03"
+  - text: Spide can close an account and cancel accrued earnings if it believes the account details are
+      inaccurate or incomplete.
+    criterion: account_safety
+    kind: terms
+    source: https://www.spide.network/terms-of-use.html
+    checked_on: "2026-12-03"
+  - text: Spide names uses such as market research and brand protection. Its terms do not explain how
+      it vets those buyers.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.spide.network/terms-of-use.html
+    checked_on: "2026-12-03"
+  - text: Spide collects your device model, approximate location, charging state, and app usage analytics.
+    criterion: privacy
+    kind: terms
+    source: https://www.spide.network/privacy-policy.html
+    checked_on: "2026-12-03"
+  - text: Spide and its payment processors can ask for more personal information when you cash out.
+    criterion: identity_checks
+    kind: terms
+    source: https://www.spide.network/terms-of-use.html
+    checked_on: "2026-12-03"

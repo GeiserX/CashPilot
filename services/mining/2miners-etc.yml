@@ -75,32 +75,66 @@ disclosure:
   account_rules: "Anyone can view stats by payout address. The pool asks for worker IP confirmation to change the threshold."
 
 rating:
-  reviewed_on: "2026-11-25"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: fair
+    payout_terms: poor
     account_safety: unknown
-    terms_fit: unknown
-    traffic_transparency: unknown
-    privacy: unknown
-    identity_checks: unknown
+    terms_fit: fair
+    traffic_transparency: fair
+    privacy: fair
+    identity_checks: good
     support: unknown
     earnings_realism: unknown
     longevity: unknown
   notes:
-    payout_record: "The pool API lists payments. No wallet receipt was checked."
-    payout_terms: "2Miners lists a 1% pool fee and a minimum threshold of 0.1 ETC."
-    account_safety: "The pool shows stats by payout address. The review did not check reports of withheld balances."
-    terms_fit: "The pool setup guide lists supported miners. Its terms were not reviewed."
-    traffic_transparency: "The pool setup guide lists mining servers. The connection was not inspected."
-    privacy: "The pool publishes account stats. Its data retention practices were not checked."
-    identity_checks: "The pool setup guide asks for a payout address. Identity rules for payouts were not checked."
-    support: "The pool FAQ lists support options. No support request was tested."
-    earnings_realism: "The pool displays estimates. No estimate was compared with a payout."
-    longevity: "The pool API answered during the check. Its operating history was not verified."
+    payout_record: The ETC FAQ describes automatic payouts. We found too few specific, recent ETC receipt
+      or failure reports to grade actual payouts.
+    payout_terms: The ETC pool applies a threshold. Its terms let it keep inactive miners’ unpaid rewards.
+    account_safety: The pool terms cover inactive balances. Recent reviews did not show a repeated pattern
+      of ETC miners blocked at cash-out with their rewards kept.
+    terms_fit: You run your own miner. The pool’s ETC setup guide supports rented hashpower.
+    traffic_transparency: The pool uses mining shares to find Ethereum Classic blocks and allocate block
+      rewards.
+    privacy: The privacy statement lists mining data, browser logs, and analytics services.
+    identity_checks: The pool identifies miners and processes payouts by wallet address.
+    support: The terms list chat and the FAQ links to tickets. Recent public reports did not establish
+      response times.
+    earnings_realism: We checked the ETC FAQ and setup guide. We found no comparable measured earnings
+      with a stated hashrate and electricity cost.
+    longevity: The pool’s About page and terms identify the 2Miners brand but do not name the legal entity
+      that runs it.
   cons:
-  - text: "The pool charges a 1% fee and holds payouts until your threshold is reached."
+  - text: The pool charges a 1% fee and holds payouts until your threshold is reached.
     criterion: payout_terms
     kind: terms
     source: https://etc.2miners.com/
     checked_on: "2026-11-25"
+  - text: The pool may keep unpaid rewards after 90 days without significant mining.
+    criterion: payout_terms
+    kind: terms
+    source: https://2miners.com/terms
+    checked_on: "2026-12-03"
+  - text: The pool explains how it turns submitted work into block rewards. It gives little detail on
+      the checks applied to individual shares.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://etc.2miners.com/faq
+    checked_on: "2026-12-03"
+  - text: The pool collects mining and browser activity. Its privacy policy allows third-party analytics.
+    criterion: privacy
+    kind: terms
+    source: https://2miners.com/privacy
+    checked_on: "2026-12-03"
+  - text: The pool terms do not address running mining software in a container.
+    criterion: terms_fit
+    kind: terms
+    source: https://2miners.com/terms
+    checked_on: "2026-12-03"
+  pros:
+  - text: Mining and payouts use a wallet address. The pool requires no registration, phone number, or
+      identity document.
+    criterion: identity_checks
+    kind: terms
+    source: https://2miners.com/privacy
+    checked_on: "2026-12-03"

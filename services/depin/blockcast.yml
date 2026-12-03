@@ -89,47 +89,59 @@ disclosure:
     online.
 
 rating:
-  reviewed_on: "2026-11-30"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: poor
     account_safety: unknown
-    terms_fit: fair
+    terms_fit: good
     traffic_transparency: fair
     privacy: unknown
     identity_checks: unknown
     support: unknown
     earnings_realism: poor
-    longevity: unknown
+    longevity: fair
   notes:
-    payout_record: No token or cash payout exists yet; only points are tracked.
-    payout_terms: Points only with no published redemption schedule or token launch.
-    account_safety: No reports of account bans or confiscated balances found.
-    terms_fit: CashPilot does not deploy blockcastd because it mounts /var/run/docker.sock as root.
-    traffic_transparency: BEACON is documented as outbound-only telemetry, but full telemetry payload details are not audited.
-    privacy: Privacy policy and telemetry retention were not audited.
-    identity_checks: Not documented for future token claims.
-    support: No pattern found.
-    earnings_realism: Rewards are points only with no settled token value.
-    longevity: Active open-source compose repo since March 2025, but long-term payout history does not exist yet.
+    payout_record: The BEACON guide still lists rewards as coming soon. We found no verified cash-out
+      record.
+    payout_terms: The BEACON documentation does not list methods or a redemption schedule.
+    account_safety: We looked for BEACON terms and reports of bans or withheld rewards. We found no clear
+      policy or matching reports.
+    terms_fit: Set up Blockcast’s official Compose stack separately. It mounts the host Docker socket.
+    traffic_transparency: BEACON monitors network performance and verifies delivery metrics.
+    privacy: The BEACON FAQ describes coarse location collection. We could not verify the node’s full
+      data collection and retention.
+    identity_checks: We checked the node registration and rewards documentation. Registration details
+      are published, but requirements for future reward redemptions remain unclear.
+    support: The provider lists Discord and a direct support address. We found too little evidence about
+      how its support tickets are answered.
+    earnings_realism: The BEACON documentation lists rewards as coming soon.
+    longevity: Blockcast’s BEACON container repository dates to March 2025.
   cons:
-    - text: Blockcast BEACON currently earns points only, with no launched token or cash payout schedule.
-      criterion: payout_terms
-      kind: terms
-      source: https://github.com/Blockcast/beacon-docker-compose
-      checked_on: "2026-11-30"
-    - text: Points have no settled monetary value and rewards are still listed as coming soon.
-      criterion: earnings_realism
-      kind: terms
-      source: https://github.com/Blockcast/beacon-docker-compose
-      checked_on: "2026-11-30"
-    - text: CashPilot does not deploy Blockcast directly because its official compose stack mounts /var/run/docker.sock as root to manage sibling containers.
-      criterion: terms_fit
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/blockcast.md
-      checked_on: "2026-11-30"
-    - text: BEACON is documented as outbound-only telemetry, but the full telemetry payload and customer vetting are not detailed.
-      criterion: traffic_transparency
-      kind: terms
-      source: https://github.com/Blockcast/beacon-docker-compose
-      checked_on: "2026-11-30"
+  - text: The BEACON documentation lists rewards as coming soon and gives no cash-out method or schedule.
+    criterion: payout_terms
+    kind: terms
+    source: https://docs.blockcast.network/main/getting-started/how-do-i-participate-in-the-network/beacon
+    checked_on: "2026-12-03"
+  - text: Blockcast’s BEACON documentation gives no monetary value for its rewards.
+    criterion: earnings_realism
+    kind: terms
+    source: https://docs.blockcast.network/main/getting-started/how-do-i-participate-in-the-network/beacon
+    checked_on: "2026-12-03"
+  - text: Blockcast describes delivery for streaming and gaming services. Its participation guide does
+      not explain how those customers are screened.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://docs.blockcast.network/main/getting-started/how-do-i-participate-in-the-network
+    checked_on: "2026-12-03"
+  - text: Blockcast’s BEACON container repository dates to March 2025.
+    criterion: longevity
+    kind: terms
+    source: https://api.github.com/repos/Blockcast/beacon-docker-compose
+    checked_on: "2026-12-03"
+  pros:
+  - text: Blockcast publishes a Docker image and a Compose file for its BEACON node.
+    criterion: terms_fit
+    kind: terms
+    source: https://docs.blockcast.network/main/getting-started/how-do-i-participate-in-the-network/beacon
+    checked_on: "2026-12-03"

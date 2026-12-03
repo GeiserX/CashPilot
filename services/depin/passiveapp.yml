@@ -65,36 +65,74 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: good
-    account_safety: unknown
+    payout_terms: poor
+    account_safety: fair
     terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
-    identity_checks: unknown
+    traffic_transparency: fair
+    privacy: fair
+    identity_checks: fair
     support: unknown
     earnings_realism: unknown
-    longevity: unknown
+    longevity: poor
   notes:
-    payout_record: We found no independent payout reports; the testimonials on its site are its own.
-    payout_terms: PayPal, crypto and gift cards from a $3 minimum
-    account_safety: No reports found.
-    terms_fit: Own desktop app, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
-    privacy: Not reviewed.
-    identity_checks: Not documented.
-    support: No reports found.
-    earnings_realism: Not measured.
-    longevity: We found no named company. Mobile and Linux apps announced in early 2025 have not shipped.
+    payout_record: We checked the payout terms and searched for independent reports. We found no consistent
+      account of payouts arriving.
+    payout_terms: The terms set a $5 withdrawal minimum. The home page advertises a $3 minimum.
+    account_safety: Passive App can cancel accrued earnings if it suspends or closes an account over information
+      it considers inaccurate, outdated or incomplete.
+    terms_fit: CashPilot does not run PassiveApp. Use the provider’s app.
+    traffic_transparency: Passive App lists price monitoring and market research as customer uses. It
+      says it vets companies and gives no details about the checks.
+    privacy: PassiveApp collects device details, approximate location, payout information and app analytics.
+    identity_checks: Passive App and its payment processors may ask for personal information or documents
+      before releasing a payout.
+    support: We found a contact form and a Discord channel but could not verify response times.
+    earnings_realism: The provider says traffic demand varies by location. We found no measurements from
+      a home connection.
+    longevity: The provider lists only Windows as released on its download page.
   cons:
-  - text: 'CashPilot does not run PassiveApp: you use the provider''s own desktop app, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
+  - text: The terms allow Passive App to cancel accrued earnings over inaccurate, outdated or incomplete
+      account information.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.passiveapp.com/terms-of-use
+    checked_on: "2026-12-03"
+  - text: The terms name PassiveApp.com as the contracting party and give no legal company name.
+    criterion: longevity
+    kind: terms
+    source: https://www.passiveapp.com/terms-of-use
+    checked_on: "2026-12-03"
+  - text: Passive App can cancel accrued earnings if it suspends or closes an account over information
+      it considers inaccurate, outdated or incomplete.
+    criterion: account_safety
+    kind: terms
+    source: https://www.passiveapp.com/terms-of-use
+    checked_on: "2026-12-03"
+  - text: Passive App lists price monitoring and market research as customer uses. It says it vets companies
+      and gives no details about the checks.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.passiveapp.com/
+    checked_on: "2026-12-03"
+  - text: PassiveApp collects device details, approximate location, payout information and app analytics.
+    criterion: privacy
+    kind: terms
+    source: https://www.passiveapp.com/privacy-policy
+    checked_on: "2026-12-03"
+  - text: Passive App and its payment processors may ask for personal information or documents before
+      releasing a payout.
+    criterion: identity_checks
+    kind: terms
+    source: https://www.passiveapp.com/terms-of-use
+    checked_on: "2026-12-03"
+  - text: The terms require a device you own and give no guidance on servers or containers.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/passiveapp.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://www.passiveapp.com/terms-of-use
+    checked_on: "2026-12-03"
   pros:
   - text: PassiveApp's site lists PayPal, crypto and gift cards from a $3 minimum.
     criterion: payout_terms

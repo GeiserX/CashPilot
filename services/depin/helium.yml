@@ -68,13 +68,13 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: unknown
+    payout_terms: fair
     account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
+    terms_fit: good
+    traffic_transparency: fair
     privacy: good
     identity_checks: unknown
     support: unknown
@@ -82,12 +82,18 @@ rating:
     longevity: fair
   notes:
     payout_record: Rewards are paid on-chain; we found no pattern of missing rewards.
-    payout_terms: Rewards are in HNT; we did not find fees or minimums worth grading.
-    account_safety: No reports found.
-    terms_fit: Own hotspot hardware, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
+    payout_terms: Network rewards are paid in HNT. Claiming them is a Solana transaction with a small
+      fee.
+    account_safety: Helium's terms say a Hotspot suspected of gaming can be put on a ban list that stops
+      it earning rewards. They do not say what happens to rewards earned before; we found no pattern of
+      balances kept.
+    terms_fit: CashPilot does not run Helium. Set up hotspot hardware yourself. Helium also documents
+      a server that manages multiple IoT gateways.
+    traffic_transparency: Helium names LoRaWAN and mobile carrier offload. It documents how mobile clients
+      authenticate, with less detail on vetting IoT buyers.
     privacy: Open-source gateway software (Apache-2.0)
-    identity_checks: Not documented.
+    identity_checks: The wallet docs describe self-custody. Helium Plus can request identification and
+      tax forms, and we did not verify a single rule for all hotspot payouts.
     support: No pattern found.
     earnings_realism: PoC rewards retired 6 July 2026, now paid only for data carried
     longevity: Reward model changed by vote, CEO left, HNT fell about 96%
@@ -104,15 +110,25 @@ rating:
     kind: press
     source: https://crypto.news/helium-ceo-amir-haleem-steps-down-as-hnt-token-extends-96-crash/
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Helium: you use the provider''s own hotspot hardware, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/helium.yml
-    checked_on: "2026-11-04"
+  - text: Helium documents data transfer on its IoT and Mobile networks but gives limited detail on how
+      it vets network customers.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://docs.helium.com/tokens/data-credit/
+    checked_on: "2026-12-03"
+  - text: Helium network rewards are paid in HNT on Solana.
+    criterion: payout_terms
+    kind: terms
+    source: https://docs.helium.com/tokens/hnt-token/
+    checked_on: "2026-12-03"
   pros:
   - text: The hotspot gateway software is open source under the Apache-2.0 licence.
     criterion: privacy
     kind: terms
     source: https://github.com/helium/gateway-rs
     checked_on: "2026-11-04"
+  - text: Helium publishes a server setup for running multiple LoRaWAN gateways as reward-earning hotspots.
+    criterion: terms_fit
+    kind: terms
+    source: https://docs.helium.com/iot/onboard-a-hotspot/server/
+    checked_on: "2026-12-03"

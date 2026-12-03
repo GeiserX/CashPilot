@@ -96,7 +96,7 @@ disclosure:
   account_rules: Verify your Kryptex account email before mining to it.
 
 rating:
-  reviewed_on: "2026-11-29"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
@@ -104,60 +104,90 @@ rating:
     terms_fit: fair
     traffic_transparency: good
     privacy: fair
-    identity_checks: unknown
-    support: unknown
+    identity_checks: good
+    support: good
     earnings_realism: unknown
-    longevity: unknown
+    longevity: good
   notes:
-    payout_record: Kryptex publishes a payout status guide. Actual payouts remain unverified.
-    payout_terms: Kryptex holds a BTC balance and charges fees that vary by withdrawal method. The miner keeps 1.5% of hashing time.
+    payout_record: We checked Kryptex Pool’s payout guide and public reports. They did not establish a
+      pattern of on-time payouts.
+    payout_terms: Kryptex holds a BTC balance and charges fees that vary by withdrawal method. The miner
+      keeps 1.5% of hashing time.
     account_safety: The terms give six months before Kryptex can suspend an inactive account.
     terms_fit: CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS.
     traffic_transparency: Kryptex documents the TLS endpoint where SRBMiner-Multi submits Xelis shares.
     privacy: The miner is closed source. Kryptex sees the account email, worker name and IP address.
-    identity_checks: Kryptex documents email verification for mining. Withdrawal identity checks remain unverified.
-    support: Kryptex lists support channels. Response times remain unverified.
-    earnings_realism: We have not measured Xelis earnings. Its price, difficulty and your power price decide the result.
-    longevity: We did not review Xelis's long-term prospects.
+    identity_checks: A direct wallet payout does not require a Kryptex account. Account withdrawals use
+      email confirmation.
+    support: Kryptex Pool offers direct support. It answered our message the same day.
+    earnings_realism: We checked Kryptex’s hardware estimates. They model electricity costs, but we found
+      no measured returns to compare with them.
+    longevity: Kryptex Pool has operated under its current brand since opening direct access in 2022.
   cons:
-    - text: Kryptex can suspend inactive accounts at six months and delete them at one year.
-      criterion: account_safety
-      kind: terms
-      source: https://www.kryptex.com/terms-and-conditions
-      checked_on: "2026-11-29"
-    - text: Withdrawal minimums and fees vary by method.
-      criterion: payout_terms
-      kind: terms
-      source: https://www.kryptex.com/en/fees
-      checked_on: "2026-11-29"
-    - text: Kryptex keeps 1% of Xelis rewards as its pool fee.
-      criterion: payout_terms
-      kind: terms
-      source: https://pool.kryptex.com/en/xel
-      checked_on: "2026-11-29"
-    - text: SRBMiner-Multi keeps 1.5% of hashing time on Xelis as its miner fee.
-      criterion: payout_terms
-      kind: terms
-      source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
-      checked_on: "2026-11-29"
-    - text: The miner is closed source, so nobody outside its developer can audit what it runs.
-      criterion: privacy
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
-      checked_on: "2026-11-29"
-    - text: Some hosting providers prohibit cryptocurrency mining.
-      criterion: terms_fit
-      kind: terms
-      source: https://www.hetzner.com/legal/cloud-server/
-      checked_on: "2026-11-29"
+  - text: Kryptex can suspend inactive accounts at six months and delete them at one year.
+    criterion: account_safety
+    kind: terms
+    source: https://www.kryptex.com/terms-and-conditions
+    checked_on: "2026-11-29"
+  - text: Withdrawal minimums and fees vary by method.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.kryptex.com/en/fees
+    checked_on: "2026-11-29"
+  - text: Kryptex keeps 1% of Xelis rewards as its pool fee.
+    criterion: payout_terms
+    kind: terms
+    source: https://pool.kryptex.com/en/xel
+    checked_on: "2026-11-29"
+  - text: SRBMiner-Multi keeps 1.5% of hashing time on Xelis as its miner fee.
+    criterion: payout_terms
+    kind: terms
+    source: https://github.com/doktor83/SRBMiner-Multi/blob/3.9.0/README.md
+    checked_on: "2026-11-29"
+  - text: The miner is closed source, so nobody outside its developer can audit what it runs.
+    criterion: privacy
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+    checked_on: "2026-11-29"
+  - text: Some hosting providers prohibit cryptocurrency mining.
+    criterion: terms_fit
+    kind: terms
+    source: https://www.hetzner.com/legal/cloud-server/
+    checked_on: "2026-11-29"
   pros:
-    - text: The miner sends work to the pool and does not relay anyone else's traffic.
-      criterion: traffic_transparency
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
-      checked_on: "2026-11-29"
-    - text: SRBMiner-Multi uses a published TLS endpoint to submit Xelis shares to Kryptex Pool.
-      criterion: traffic_transparency
-      kind: terms
-      source: https://pool.kryptex.com/en/xel
-      checked_on: "2026-11-29"
+  - text: The miner sends work to the pool and does not relay anyone else's traffic.
+    criterion: traffic_transparency
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/images/srbminer-multi/README.md
+    checked_on: "2026-11-29"
+  - text: SRBMiner-Multi uses a published TLS endpoint to submit Xelis shares to Kryptex Pool.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://pool.kryptex.com/en/xel
+    checked_on: "2026-11-29"
+  - text: Kryptex pays directly to a mining wallet without requiring a Kryptex account.
+    criterion: identity_checks
+    kind: terms
+    source: https://pool.kryptex.com/articles/about-pool-en
+    checked_on: "2026-12-03"
+  - text: Kryptex documents email confirmation for withdrawals from an auto-convert account.
+    criterion: identity_checks
+    kind: terms
+    source: https://pool.kryptex.com/en/articles/account-mining-en
+    checked_on: "2026-12-03"
+  - text: Kryptex Pool answered our support message in about five hours.
+    criterion: support
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a
+      U.S. trademark filing.
+    criterion: longevity
+    kind: press
+    source: https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3
+    checked_on: "2026-12-03"
+  - text: Kryptex opened its mining pools for direct access in August 2022.
+    criterion: longevity
+    kind: terms
+    source: https://www.kryptex.com/en/news/kryptex-pool-en
+    checked_on: "2026-12-03"

@@ -66,28 +66,33 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
     account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
+    terms_fit: good
+    traffic_transparency: fair
     privacy: good
-    identity_checks: unknown
-    support: unknown
+    identity_checks: good
+    support: fair
     earnings_realism: unknown
     longevity: fair
   notes:
-    payout_record: Payments are on-chain per session or per hour; we have no node of our own to report.
+    payout_record: Sentinel documents hourly rewards. We searched for node-operator payout reports and
+      found too few to assess reliability.
     payout_terms: Paid in P2P token, 20% of each payment goes to stakers
-    account_safety: There is no account to ban; nodes are permissionless.
-    terms_fit: Own node software, CashPilot cannot deploy or update it
-    traffic_transparency: VPN users route their traffic through your node; the protocol does not vet them.
+    account_safety: No signup is required. Nodes can lose future subscription traffic after a failed health
+      check. We found no evidence that Sentinel keeps accrued payouts.
+    terms_fit: CashPilot does not run Sentinel. Use the provider’s node software.
+    traffic_transparency: Subscribers and users of Sentinel-based VPN apps use the node. The earnings
+      guide leaves user screening unexplained.
     privacy: Node source code published under its own licence
-    identity_checks: Not documented beyond a wallet.
-    support: No pattern found.
-    earnings_realism: Hosts set their own prices; we found no published earnings figures to compare.
+    identity_checks: Sentinel’s documented node setup uses a locally generated or imported key for on-chain
+      payments.
+    support: Sentinel directs node operators to community groups on Telegram and Discord for help.
+    earnings_realism: Sentinel documents market-dependent prices and partly subsidized revenue. We found
+      no representative home-node earnings.
     longevity: Token renamed SENT to DVPN in 2021, then P2P in 2025
   cons:
   - text: Payments are in the P2P token, and 20% of every bandwidth payment goes to stakers rather than
@@ -101,15 +106,30 @@ rating:
     kind: terms
     source: https://medium.com/sentinel/sentinel-is-changing-its-ticker-from-dvpn-to-p2p-with-its-ai-data-layer-launch-e5fde9443e6b
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Sentinel: you use the provider''s own node software, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/depin/sentinel-dvpn.yml
-    checked_on: "2026-11-04"
+  - text: Subscribers and users of Sentinel-based VPN apps use the node. The earnings guide leaves user
+      screening unexplained.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://docs.sentinel.co/dvpn-nodes/earnings
+    checked_on: "2026-12-03"
+  - text: Sentinel directs node operators to community groups on Telegram and Discord for help.
+    criterion: support
+    kind: terms
+    source: https://docs.sentinel.co/dvpn-nodes/setup
+    checked_on: "2026-12-03"
   pros:
   - text: Sentinel publishes its node source code under its own open source licence.
     criterion: privacy
     kind: terms
     source: https://github.com/sentinel-official/sentinel-dvpnx
     checked_on: "2026-11-04"
+  - text: Sentinel publishes an official Docker image for its dVPN node.
+    criterion: terms_fit
+    kind: terms
+    source: https://docs.sentinel.co/dvpn-nodes/setup
+    checked_on: "2026-12-03"
+  - text: Sentinel’s documented node setup uses a locally generated or imported key for on-chain payments.
+    criterion: identity_checks
+    kind: terms
+    source: https://docs.sentinel.co/dvpn-nodes/setup/manual/node-config
+    checked_on: "2026-12-03"

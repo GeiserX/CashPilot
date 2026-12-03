@@ -143,31 +143,33 @@ obligations:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: fair
+    payout_terms: poor
     account_safety: unknown
     terms_fit: good
-    traffic_transparency: unknown
-    privacy: unknown
+    traffic_transparency: good
+    privacy: fair
     identity_checks: good
     support: unknown
     earnings_realism: unknown
-    longevity: unknown
+    longevity: fair
   notes:
-    payout_record: We found no repeated user reports either way and have not published a payout of our
-      own.
-    payout_terms: Paid in SOL, new empty wallets may need funding first
-    account_safety: We found no Bitping terms page or reports of bans.
+    payout_record: We checked the node payout help, the Solana transition and user discussions. We found
+      too few reports of cashing out under the current system.
+    payout_terms: Crypto only, and unclaimed earnings can expire after 12 months.
+    account_safety: The terms allow withholding rewards obtained through a breach. We found no pattern
+      of bans at cash-out or a rule guaranteeing payment of the remaining earnings.
     terms_fit: Help says servers and Docker containers are supported
-    traffic_transparency: Bitping sells network monitoring from your connection; we found no page on who
-      the customers are or how they are checked.
-    privacy: The node is closed source; we did not find a privacy page specific to node runners.
+    traffic_transparency: Bitping identifies its customers’ uses and explains its checks and restrictions.
+    privacy: The node privacy policy covers a broad set of device data and diagnostics.
     identity_checks: Only a Solana address per withdrawal
-    support: No repeated reports found either way.
-    earnings_realism: Not measured against a provider figure.
-    longevity: We did not find the legal entity behind Bitping.
+    support: We checked the help site and public user discussions. We found no pattern of support replies
+      or unanswered tickets.
+    earnings_realism: The node help explains how rates and demand vary by location. We found no recent
+      typical earnings for one home connection.
+    longevity: Bitping Pte. Ltd. operates the service, which started as UptimeSV.
   cons:
   - text: Withdrawals are paid in Solana (SOL), to an address you type into each request.
     criterion: payout_terms
@@ -180,6 +182,23 @@ rating:
     kind: terms
     source: https://bitping.com/help/nodes/troubleshooting-solana-payouts
     checked_on: "2026-11-04"
+  - text: Bitping can forfeit earnings left unclaimed for more than a year after giving at least 30 days’
+      notice.
+    criterion: payout_terms
+    kind: terms
+    source: https://bitping.com/terms
+    checked_on: "2026-12-03"
+  - text: Bitping collects node location, bandwidth and hardware details. It can retrieve diagnostic logs
+      remotely.
+    criterion: privacy
+    kind: terms
+    source: https://bitping.com/privacy
+    checked_on: "2026-12-03"
+  - text: UptimeSV rebranded to Bitping in 2020.
+    criterion: longevity
+    kind: press
+    source: https://coingeek.com/bitping-is-open-for-business-500-users-in-less-than-a-week/
+    checked_on: "2026-12-03"
   pros:
   - text: Bitping's help says servers and Docker containers are supported.
     criterion: terms_fit
@@ -191,3 +210,15 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/bitping.yml
     checked_on: "2026-11-04"
+  - text: Bitping markets its network to development and IT teams for services such as uptime monitoring
+      and browser testing.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://bitping.com/
+    checked_on: "2026-12-03"
+  - text: Bitping can verify new or high-volume customers’ identities or businesses. Its terms prohibit
+      spam, phishing and unauthorized testing.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://bitping.com/terms
+    checked_on: "2026-12-03"

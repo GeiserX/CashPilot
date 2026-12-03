@@ -104,51 +104,90 @@ disclosure:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: good
     payout_terms: fair
-    account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
-    identity_checks: good
+    account_safety: fair
+    terms_fit: poor
+    traffic_transparency: good
+    privacy: fair
+    identity_checks: fair
     support: unknown
-    earnings_realism: unknown
-    longevity: unknown
+    earnings_realism: fair
+    longevity: good
   notes:
-    payout_record: Trustpilot 4.6 from 283 reviews, a few report missing payouts
+    payout_record: Our November USDC payout arrived in about four minutes.
     payout_terms: Crypto only, minimum $5 (USDT) to $250 (Bitcoin)
-    account_safety: No reports of banned accounts found.
-    terms_fit: Own app only, CashPilot cannot deploy or update it
-    traffic_transparency: We could not load Bytelixir's terms.
-    privacy: The client is closed source; we could not load the privacy terms.
-    identity_checks: Payout needs only a crypto address
-    support: Bytelixir replies to negative Trustpilot reviews, typically within a day, but that is not a
-      ticket answer; we have no ticket of our own and found no reports about tickets either way.
-    earnings_realism: Not measured.
-    longevity: We could not find the legal entity behind Bytelixir on a page that loaded.
+    account_safety: The app license lets ByteLixir delete an account and its credits for rule violations.
+    terms_fit: CashPilot tracks earnings. You set up the ByteLixir app yourself. The FAQ describes server
+      installs. The app license prohibits them.
+    traffic_transparency: ByteLixir lists allowed uses and verifies businesses before access.
+    privacy: The closed-source app has a privacy policy that covers usage and verification records.
+    identity_checks: Every withdrawal requires phone verification. Larger withdrawals also require identity
+      verification.
+    support: Bytelixir replies to negative Trustpilot reviews, typically within a day, but that is not
+      a ticket answer; we have no ticket of our own and found no reports about tickets either way.
+    earnings_realism: Earnings depend on local demand, and the app can be online with no paid traffic.
+    longevity: The policy names Singapore-based BTLX. The service dates to 2023.
   cons:
+  - text: The app license prohibits installation on hosting services, including home servers.
+    criterion: terms_fit
+    kind: terms
+    source: https://bytelixir.com/en/license-agreement
+    checked_on: "2026-12-03"
+  - text: The FAQ describes Windows server installs, which conflicts with the app license.
+    criterion: terms_fit
+    kind: terms
+    source: https://bytelixir.com/en/faq
+    checked_on: "2026-12-03"
   - text: Crypto only, and the minimum depends on the coin, from $5 for USDT to $250 for Bitcoin.
     criterion: payout_terms
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/bytelixir.yml
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Bytelixir: you use the provider''s own app, so CashPilot cannot deploy
-      or update it for you. Its terms were not checked for containers.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/bytelixir.yml
-    checked_on: "2026-11-04"
-  pros:
-  - text: Trustpilot rates it 4.6 from 283 reviews, most of them praising crypto payouts; a few report
-      payouts not arriving.
-    criterion: payout_record
-    kind: user_reports
-    source: https://www.trustpilot.com/review/bytelixir.com
-    checked_on: "2026-11-04"
-  - text: A payout needs only a crypto address typed into the request.
+  - text: The app license allows ByteLixir to delete an account and its earned credits if it reasonably
+      believes the rules were breached.
+    criterion: account_safety
+    kind: terms
+    source: https://bytelixir.com/en/license-agreement
+    checked_on: "2026-12-03"
+  - text: ByteLixir keeps login history and traffic records for two years after account closure.
+    criterion: privacy
+    kind: terms
+    source: https://bytelixir.com/en/privacy-policy
+    checked_on: "2026-12-03"
+  - text: ByteLixir verifies a mobile phone number for every withdrawal and requires identity checks for
+      larger withdrawals.
     criterion: identity_checks
+    kind: terms
+    source: https://bytelixir.com/llms-full.txt
+    checked_on: "2026-12-03"
+  - text: ByteLixir reports modest monthly earnings per device. Local demand can leave an online device
+      earning nothing.
+    criterion: earnings_realism
+    kind: terms
+    source: https://bytelixir.com/en/faq
+    checked_on: "2026-12-03"
+  pros:
+  - text: Our November USDC payout arrived in about four minutes.
+    criterion: payout_record
     kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/bytelixir.yml
-    checked_on: "2026-11-04"
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: ByteLixir lists approved uses such as market research and checks business registration and intended
+      use before granting access.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://bytelixir.com/en/ethical-use
+    checked_on: "2026-12-03"
+  - text: ByteLixir names BTLX as its operator in Singapore.
+    criterion: longevity
+    kind: terms
+    source: https://bytelixir.com/en/privacy-policy
+    checked_on: "2026-12-03"
+  - text: ByteLixir documented its live Android and Windows earning app in April 2023.
+    criterion: longevity
+    kind: terms
+    source: https://bytelixir.com/en/blog/sell-internet-bandwidth-with-bytelixir
+    checked_on: "2026-12-03"

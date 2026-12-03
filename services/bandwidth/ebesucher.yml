@@ -64,43 +64,67 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
-    payout_record: unknown
-    payout_terms: good
-    account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
-    identity_checks: unknown
+    payout_record: good
+    payout_terms: poor
+    account_safety: fair
+    terms_fit: poor
+    traffic_transparency: good
+    privacy: fair
+    identity_checks: fair
     support: unknown
     earnings_realism: unknown
     longevity: good
   notes:
-    payout_record: eBesucher says it has paid out over one million euros; we found no recent independent
-      reports either way.
-    payout_terms: From 2 euros by PayPal or SEPA, at least weekly, no fee
-    account_safety: No reports found.
-    terms_fit: Browser extension, CashPilot cannot deploy or update it
-    traffic_transparency: The surfbar shows advertisers' pages; we did not find how advertisers are checked.
-    privacy: Not reviewed.
-    identity_checks: Not documented on pages we read.
-    support: No reports found.
-    earnings_realism: Not measured.
+    payout_record: Four reviewers describe prompt payouts, including one in June 2026.
+    payout_terms: PayPal starts at €2. The terms allow eBesucher to freeze funds or reclaim credits after
+      a rule breach.
+    account_safety: Repeated rule violations can lead to closure and loss of earnings.
+    terms_fit: CashPilot does not run eBesucher. You set up the Surfbar in a browser.
+    traffic_transparency: The Surfbar shows advertisers’ websites and campaigns are reviewed against content
+      rules.
+    privacy: The policy describes collection for both the account and optional Tasks.
+    identity_checks: eBesucher documents phone checks. Its payout help advises verifying your PayPal account.
+    support: Several reviewers say support helped. We found too little evidence on typical ticket response
+      times.
+    earnings_realism: eBesucher offers more paid pages in German-speaking countries and fewer on Linux.
+      We could not verify what most users earn.
     longevity: TurboAd GmbH in Germany, running since 2002
   cons:
-  - text: 'CashPilot does not run eBesucher: it is a browser extension, so CashPilot cannot deploy or update
-      it for you. Its terms were not checked for containers.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/ebesucher.yml
-    checked_on: "2026-11-04"
-  pros:
-  - text: Payouts from 2 euros by PayPal or SEPA, at least weekly, with no fee.
+  - text: The terms let eBesucher freeze earnings or reclaim paid credits if it finds a rule violation.
     criterion: payout_terms
     kind: terms
-    source: https://www.ebesucher.com/earn-money/get-paid-to-surf
-    checked_on: "2026-11-04"
+    source: https://www.ebesucher.com/terms
+    checked_on: "2026-12-03"
+  - text: eBesucher forbids running the Surfbar on a virtual server. It must stay visible on a connected
+      monitor.
+    criterion: terms_fit
+    kind: terms
+    source: https://www.ebesucher.com/terms
+    checked_on: "2026-12-03"
+  - text: eBesucher can suspend an account without notice and keep its earnings for repeated rule violations.
+    criterion: account_safety
+    kind: terms
+    source: https://www.ebesucher.com/terms
+    checked_on: "2026-12-03"
+  - text: eBesucher collects account information. For optional Tasks it records search terms and visits
+      to the advertiser’s pages.
+    criterion: privacy
+    kind: terms
+    source: https://www.ebesucher.com/privacy-statement
+    checked_on: "2026-12-03"
+  - text: eBesucher may check your phone number with a one-time text message.
+    criterion: identity_checks
+    kind: terms
+    source: https://www.ebesucher.com/privacy-statement
+    checked_on: "2026-12-03"
+  - text: eBesucher’s payout help says restricted PayPal accounts reject incoming payments.
+    criterion: identity_checks
+    kind: terms
+    source: https://www.ebesucher.de/faq/warum-ist-meine-auszahlung-noch-nicht-angekommen
+    checked_on: "2026-12-03"
+  pros:
   - text: eBesucher has run since 2002.
     criterion: longevity
     kind: terms
@@ -112,3 +136,24 @@ rating:
     kind: terms
     source: https://www.ebesucher.com/imprint
     checked_on: "2026-11-06"
+  - text: Four reviewers report prompt payouts. Two give a time of two days or up to a week.
+    criterion: payout_record
+    kind: user_reports
+    source: https://de.trustpilot.com/review/ebesucher.com
+    checked_on: "2026-12-03"
+  - text: PayPal withdrawals start at €2. The payout FAQ lists no fee for PayPal or SEPA.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.ebesucher.com/faq/how-and-when-can-i-get-my-balance-paid-out
+    checked_on: "2026-12-03"
+  - text: The Surfbar shows ads from site owners and other members. eBesucher reviews each campaign before
+      it runs.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.ebesucher.com/advertising/faq/how-do-i-advertise-in-the-surfbar
+    checked_on: "2026-12-03"
+  - text: The Surfbar rules exclude illegal content, malware, and sites that interfere with it.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.ebesucher.com/terms
+    checked_on: "2026-12-03"

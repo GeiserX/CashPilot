@@ -392,9 +392,9 @@ obligations:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
-    payout_record: unknown
+    payout_record: good
     payout_terms: fair
     account_safety: unknown
     terms_fit: good
@@ -405,17 +405,19 @@ rating:
     earnings_realism: unknown
     longevity: good
   notes:
-    payout_record: Settlements are on-chain and automatic; we have not published our own settlement history
-      yet.
+    payout_record: One of our nodes completed eight automatic settlements between September and November
+      2026.
     payout_terms: About 21% of each settlement goes in fees, paid in MYST
-    account_safety: Settled earnings sit in a wallet you own, but we found no stated ban rule and no
-      reports either way.
+    account_safety: The node terms let MystNodes end an account. We found no rule on what happens to unsettled
+      traffic earnings.
     terms_fit: Own Docker image, mysteriumnetwork/myst
-    traffic_transparency: Exit for VPN, proxy and scraping customers, no choice
+    traffic_transparency: Operators can limit traffic to vetted business partners. Public traffic is open
+      to anyone if enabled.
     privacy: Open-source node software (GPL-3.0)
     identity_checks: Paid to your own wallet, no phone or ID needed
     support: Trustpilot has 16 reviews and none in the last year; not enough to judge.
-    earnings_realism: Not measured against a provider figure.
+    earnings_realism: The help center describes regional demand and traffic settings. We found no typical
+      home-node earnings figure to check.
     longevity: Developed by Blockdev AG in Zug, node project running since 2017
   cons:
   - text: About 21% of every settlement goes in fees, the 20% Hermes fee plus a transaction fee, and earnings
@@ -424,12 +426,11 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/mysterium.yml
     checked_on: "2026-11-04"
-  - text: Your node is an exit for Mysterium's VPN, proxy and data-scraping customers, and you cannot
-      choose which of them it carries.
+  - text: Public traffic is open to anyone if an operator enables it.
     criterion: traffic_transparency
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/mysterium.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://help.mystnodes.com/en/articles/8005105-can-my-node-be-used-for-illegal-activities-how-do-we-protect-node-runners
+    checked_on: "2026-12-03"
   pros:
   - text: The node software is open source under the GPL-3.0.
     criterion: privacy
@@ -456,3 +457,9 @@ rating:
     kind: terms
     source: https://www.mysterium.network/
     checked_on: "2026-11-06"
+  - text: One of our nodes completed eight automatic settlements from September through November 2026,
+      with no failures.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"

@@ -43,6 +43,21 @@
 2miners-etc.short_description:
   text: "Pool penambangan Ethereum Classic, dipantau lewat alamat pembayaran Anda"
   source: "9a19622426b4"
+2miners-etc.rating.cons.1.text:
+  text: "The pool may keep unpaid rewards after 90 days without significant mining."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.2.text:
+  text: "The pool explains how it turns submitted work into block rewards. It gives little detail on the checks applied to individual shares."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.3.text:
+  text: "The pool collects mining and browser activity. Its privacy policy allows third-party analytics."
+  source: "e3b0c44298fc"
+2miners-etc.rating.cons.4.text:
+  text: "The pool terms do not address running mining software in a container."
+  source: "e3b0c44298fc"
+2miners-etc.rating.pros.0.text:
+  text: "Mining and payouts use a wallet address. The pool requires no registration, phone number, or identity document."
+  source: "e3b0c44298fc"
 anyone-protocol.collector.credential_hint:
   text: "Fingerprint relay yang dipisahkan koma. Tidak ada dasbor online yang menampilkannya. Untuk relay yang dijalankan CashPilot, jalankan <b>docker exec cashpilot-anyone-protocol cat /var/lib/anon/fingerprint</b> di host tempat relay itu berjalan. Untuk relay perangkat keras, buka Relay Control Panel-nya di <b>http://relayup.local</b> dan baca Fingerprint di halaman Home.\n"
   source: "ffa5be0d4953"
@@ -100,6 +115,18 @@ anyone-protocol.requirements.min_bandwidth:
 anyone-protocol.short_description:
   text: "Onion routing terdesentralisasi - node relay Tor berinsentif"
   source: "08395b97ce31"
+anyone-protocol.rating.cons.3.text:
+  text: "Anyone distributed a second catch-up airdrop for relay rewards."
+  source: "e3b0c44298fc"
+anyone-protocol.rating.cons.4.text:
+  text: "Anyone later reported a backlog of reward claims after redeploying its dashboard."
+  source: "e3b0c44298fc"
+anyone-protocol.rating.cons.5.text:
+  text: "Identitas, IP, dan waktu aktif relay dipublikasikan ke direktori jaringan, dan ContactInfo apa pun yang Anda isi menjadi publik selamanya."
+  source: "adb751a90cda"
+anyone-protocol.rating.pros.3.text:
+  text: "The terms name the Foundation for Anyone as the operator."
+  source: "e3b0c44298fc"
 bitping.cashout.notes:
   text: "Penghasilan node ada di nodes.bitping.com; app.bitping.com adalah dasbor pelanggan API. Penarikan hanya dalam SOL: begitu saldo yang belum dibayar lebih dari $0.05, ketik alamat Solana di permintaan, diproses dalam 24 jam. Dompet Solana yang baru atau kosong perlu berisi sekitar 0.001 SOL terlebih dahulu, untuk minimum rent jaringan."
   source: "fdc63e6d572b"
@@ -169,6 +196,21 @@ bitping.rating.pros.1.text:
 bitping.short_description:
   text: "Berbagi bandwidth - pemantauan jaringan terdesentralisasi, berfungsi di VPS"
   source: "9ed1674242c5"
+bitping.rating.cons.2.text:
+  text: "Bitping can forfeit earnings left unclaimed for more than a year after giving at least 30 days’ notice."
+  source: "e3b0c44298fc"
+bitping.rating.cons.3.text:
+  text: "Bitping collects node location, bandwidth and hardware details. It can retrieve diagnostic logs remotely."
+  source: "e3b0c44298fc"
+bitping.rating.cons.4.text:
+  text: "UptimeSV rebranded to Bitping in 2020."
+  source: "e3b0c44298fc"
+bitping.rating.pros.2.text:
+  text: "Bitping markets its network to development and IT teams for services such as uptime monitoring and browser testing."
+  source: "e3b0c44298fc"
+bitping.rating.pros.3.text:
+  text: "Bitping can verify new or high-volume customers’ identities or businesses. Its terms prohibit spam, phishing and unauthorized testing."
+  source: "e3b0c44298fc"
 blockcast.cashout.notes:
   text: "Blockcast BEACON saat ini hanya mendapat poin. Dokumentasinya menyebut \"Earning and Tracking Rewards: Coming Soon\" dan belum ada token yang diluncurkan."
   source: "97cebd9c3e44"
@@ -217,6 +259,9 @@ blockcast.requirements.note:
 blockcast.short_description:
   text: "Node beacon DePIN khusus koneksi keluar (hanya poin, dikelola sendiri; tanpa RELAY)"
   source: "279a5545f4bc"
+blockcast.rating.pros.0.text:
+  text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
+  source: "e3b0c44298fc"
 bytebenefit.description:
   text: "Bytebenefit adalah layanan berbagi bandwidth yang membayar melalui PayPal dan Stripe. Tidak ada image Docker resmi; kliennya adalah aplikasi desktop Windows dan aplikasi Android. Layanan ini berada di bytebenefit.io -- domain lama bytebenefit.com ditinggalkan dan diparkir di marketplace, itulah sebabnya dulu layanan ini ditandai mati di sini.\n"
   source: "bd969b0c277e"
@@ -230,14 +275,11 @@ bytebenefit.payout.notes:
   text: "Belum ditentukan: CashPilot belum memeriksa di mana layanan ini menyimpan penghasilan Anda."
   source: "8d61a71de590"
 bytebenefit.rating.cons.0.text:
-  text: "Halaman aplikasi di Google Play menyebutkan bahwa lalu lintas Anda melayani permintaan intelijen web dari klien Infatica, tanpa menyebut siapa mereka atau bagaimana mereka diperiksa."
-  source: "2d17935e1e6c"
+  text: "Aplikasi Android keluar dari Google Play pada April 2026 setelah 17 bulan."
+  source: "1dc7dddf70fe"
 bytebenefit.rating.cons.1.text:
   text: "Aplikasi Android keluar dari Google Play pada April 2026 setelah 17 bulan."
   source: "1dc7dddf70fe"
-bytebenefit.rating.cons.2.text:
-  text: "CashPilot tidak menjalankan ByteBenefit: Anda menggunakan aplikasi milik penyedia sendiri, jadi CashPilot tidak dapat menerapkan atau memperbaruinya untuk Anda. Ketentuannya belum diperiksa terkait kontainer."
-  source: "550e4508aba2"
 bytebenefit.referral.bonus.referee:
   text: "Bonus sambutan $1 (10.000 Coins)"
   source: "e51d68265bf4"
@@ -247,6 +289,18 @@ bytebenefit.referral.bonus.referrer:
 bytebenefit.short_description:
   text: "Berbagi bandwidth - pembayaran PayPal/Stripe, aplikasi desktop/Android"
   source: "db7c950262ba"
+bytebenefit.rating.pros.0.text:
+  text: "ByteBenefit lists a minimum payout of 3 Coins."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.1.text:
+  text: "Infatica checks its proxy buyers’ identities and business use before granting access."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.2.text:
+  text: "Infatica names permitted uses including market research and brand protection. Its published rules bar fraud and unauthorized access."
+  source: "e3b0c44298fc"
+bytebenefit.rating.pros.3.text:
+  text: "ByteBenefit names Saler Pte. Ltd. as its operator."
+  source: "e3b0c44298fc"
 bytelixir.cashout.notes:
   text: "Hanya kripto. Minimumnya bergantung pada koin: USDT $5, USDC $5, TON $8, LTC $10, ETH $40, BTC $250. Anda mengetik alamat di setiap permintaan. Permintaan diproses pada jam kerja, dalam 24 jam."
   source: "41145f17bdd1"
@@ -319,6 +373,27 @@ bytelixir.referral.bonus.referrer:
 bytelixir.short_description:
   text: "Berbagi bandwidth - hanya Windows + Android"
   source: "071f817595d7"
+bytelixir.rating.cons.2.text:
+  text: "Hanya kripto, dan minimumnya bergantung pada koin, dari $5 untuk USDT hingga $250 untuk Bitcoin."
+  source: "d63d0b15c13d"
+bytelixir.rating.cons.3.text:
+  text: "The app license allows ByteLixir to delete an account and its earned credits if it reasonably believes the rules were breached."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.4.text:
+  text: "ByteLixir keeps login history and traffic records for two years after account closure."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.5.text:
+  text: "ByteLixir verifies a mobile phone number for every withdrawal and requires identity checks for larger withdrawals."
+  source: "e3b0c44298fc"
+bytelixir.rating.cons.6.text:
+  text: "ByteLixir reports modest monthly earnings per device. Local demand can leave an online device earning nothing."
+  source: "e3b0c44298fc"
+bytelixir.rating.pros.2.text:
+  text: "ByteLixir names BTLX as its operator in Singapore."
+  source: "e3b0c44298fc"
+bytelixir.rating.pros.3.text:
+  text: "ByteLixir documented its live Android and Windows earning app in April 2023."
+  source: "e3b0c44298fc"
 clore-ai.cashout.notes:
   text: "Tarik dari Account > Billing ke dompet Anda sendiri: CLORE (ERC-20, minimum 200, biaya sekitar $0.50), BTC (minimum 0.0001, biaya 0.00005 BTC) atau USDT/USDC di Ethereum atau BNB Chain (minimum $10, biaya $1)."
   source: "7b54a2467799"
@@ -370,9 +445,6 @@ clore-ai.rating.cons.4.text:
 clore-ai.rating.cons.5.text:
   text: "Penyewa menjalankan image Docker publik apa pun di mesin Anda. Ketentuan mencantumkan penggunaan yang dilarang (malware, DDoS, CSAM, dan lainnya), tetapi kami tidak menemukan penjelasan tentang bagaimana penyewa diperiksa."
   source: "a6bf958765ab"
-clore-ai.rating.cons.6.text:
-  text: "CashPilot tidak menjalankan Clore.ai: Anda memasang agen hosting Clore di mesin GPU Anda sendiri (Ubuntu 22.04 atau lebih baru, atau HiveOS), jadi CashPilot tidak dapat menerapkan atau memperbaruinya untuk Anda."
-  source: "705e4c68172b"
 clore-ai.rating.pros.0.text:
   text: "Clore mengambil 5% dari sewa on-demand (1.25% untuk spot) jika penyewa membayar dengan CLORE, tanpa biaya tambahan."
   source: "699adf0a2179"
@@ -388,6 +460,9 @@ clore-ai.requirements.min_storage:
 clore-ai.short_description:
   text: "Marketplace GPU - sewakan GPU NVIDIA, dibayar dalam CLORE, BTC, atau stablecoin USD"
   source: "a124538d51cc"
+clore-ai.rating.pros.1.text:
+  text: "Clore documents installing its hosting agent on an Ubuntu GPU server."
+  source: "e3b0c44298fc"
 dawn.cashout.notes:
   text: "Ekstensi berfungsi tetapi belum matang. Perangkat keras Black Box sudah diumumkan. Periksa lagi nanti."
   source: "45ccbe07d490"
@@ -415,6 +490,24 @@ dawn.rating.cons.2.text:
 dawn.short_description:
   text: "Validator DePIN - ekstensi browser mendapatkan poin DAWN"
   source: "3cf2793b3b2a"
+dawn.rating.cons.3.text:
+  text: "Dawn says the extension tests its network operators' connectivity. It does not explain how it screens those operators."
+  source: "e3b0c44298fc"
+dawn.rating.cons.4.text:
+  text: "Dawn's extension handles identifying information, authentication data and location."
+  source: "e3b0c44298fc"
+dawn.rating.cons.5.text:
+  text: "Dawn's privacy policy lists device, logging and network usage data."
+  source: "e3b0c44298fc"
+dawn.rating.cons.6.text:
+  text: "Dawn launched the validator extension in August 2024, less than three years ago."
+  source: "e3b0c44298fc"
+dawn.rating.cons.7.text:
+  text: "Dawn's terms do not address running the extension on a server or in a container."
+  source: "e3b0c44298fc"
+dawn.rating.pros.0.text:
+  text: "The extension's developer is Andrena, Inc."
+  source: "e3b0c44298fc"
 deeper-network.description:
   text: "Deeper Network adalah proyek VPN terdesentralisasi dan infrastruktur web3. Terutama memerlukan perangkat keras khusus Deeper Connect. Moken adalah platform mining/staking terkait. Tidak bisa hanya dengan perangkat lunak.\n"
   source: "12f422cc2aa8"
@@ -442,6 +535,18 @@ deeper-network.referral.bonus.referrer:
 deeper-network.short_description:
   text: "VPN terdesentralisasi - memerlukan perangkat keras khusus"
   source: "c1e7f82b138f"
+deeper-network.rating.cons.2.text:
+  text: "Deeper Network says other users can use your connection. The terms do not explain how those users are screened."
+  source: "e3b0c44298fc"
+deeper-network.rating.cons.3.text:
+  text: "Deeper Network's device terms do not address running its mining software on a server or in a container."
+  source: "e3b0c44298fc"
+deeper-network.rating.pros.0.text:
+  text: "Deeper Network Inc. was founded in 2018 and released the Deeper Connect Lite in 2019."
+  source: "e3b0c44298fc"
+deeper-network.rating.pros.1.text:
+  text: "Deeper Network continued to report work on its hardware and rewards in late 2026."
+  source: "e3b0c44298fc"
 earnapp.cashout.notes:
   text: "Aktifkan penukaran otomatis sekali dan EarnApp akan membayar sendiri setiap kali saldo mencapai minimum metode: PayPal $10, Wise $10, Amazon $50. Pembayaran PayPal dikirim dari Bright Data Ltd. Pada Oktober 2026 sebuah pembayaran PayPal tiba sekitar 2% di bawah saldo yang ditukarkan."
   source: "a409f6b02e58"
@@ -494,11 +599,11 @@ earnapp.rating.cons.1.text:
   text: "Artikel bantuan yang sama menyebutkan bahwa akun yang ketahuan berjalan dengan cara itu ditutup tanpa pemberitahuan dan pembayaran yang tertunda dibatalkan."
   source: "a800fa42ea79"
 earnapp.rating.pros.0.text:
-  text: "Pembayaran PayPal kami tiba pada Oktober 2026, sekitar 2% di bawah saldo yang ditukarkan."
-  source: "8f3b4f399fe9"
-earnapp.rating.pros.1.text:
   text: "Minimum $10 untuk PayPal dan Wise, dengan penukaran otomatis yang membayar dengan sendirinya."
   source: "9c8d5c20bc05"
+earnapp.rating.pros.1.text:
+  text: "EarnApp milik Bright Data, dan pembayaran PayPal-nya dikirim dari Bright Data Ltd., perusahaan yang jelas namanya."
+  source: "ead3e8e87bba"
 earnapp.rating.pros.2.text:
   text: "EarnApp milik Bright Data, dan pembayaran PayPal-nya dikirim dari Bright Data Ltd., perusahaan yang jelas namanya."
   source: "ead3e8e87bba"
@@ -508,6 +613,30 @@ earnapp.referral.bonus.referrer:
 earnapp.short_description:
   text: "Berbagi bandwidth - didukung oleh Bright Data"
   source: "1b9f049172c9"
+earnapp.rating.cons.2.text:
+  text: "EarnApp’s privacy policy covers device usage, billing information and possible identity documents."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.3.text:
+  text: "PayPal may ask for proof of identity and address if it limits the account."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.4.text:
+  text: "EarnApp took eight days to answer our October support ticket."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.5.text:
+  text: "Earnings depend on demand in your country, and some days may earn nothing."
+  source: "e3b0c44298fc"
+earnapp.rating.cons.6.text:
+  text: "EarnApp publishes a low monthly ceiling that varies by country and requires demand for your connection."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.3.text:
+  text: "EarnApp names banks, universities and e-commerce platforms among buyers accessing public web data."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.4.text:
+  text: "Bright Data checks buyers by video, reviews intended use and names prohibited uses."
+  source: "e3b0c44298fc"
+earnapp.rating.pros.5.text:
+  text: "The terms explain that devices can also support managed compute work, including AI inference."
+  source: "e3b0c44298fc"
 earnfm.cashout.notes:
   text: "Minimum $15. Metode: USDT di BEP20 atau Polygon (biaya $1) atau TRC20 (biaya $3), PayPal, kartu hadiah Amazon atau Starbucks mulai $15, atau transfer bank mulai $1.000 dengan biaya transfer dipotong. Sebelum pembayaran pertama Anda mengisi profil penagihan (nama resmi dan alamat), yang digunakan untuk tanda terima pembayaran."
   source: "3df5624c8702"
@@ -568,6 +697,21 @@ earnfm.referral.bonus.referrer:
 earnfm.short_description:
   text: "Berbagi bandwidth - autentikasi email/kata sandi, klien ringan"
   source: "d74693321b51"
+earnfm.rating.cons.3.text:
+  text: "Earn.fm requires at least $15 before a withdrawal. PayPal payouts are redeemed through Tremendous."
+  source: "e3b0c44298fc"
+earnfm.rating.cons.4.text:
+  text: "Earn.fm says data scientists use the bandwidth. It does not explain who qualifies for access."
+  source: "e3b0c44298fc"
+earnfm.rating.cons.5.text:
+  text: "Earn.fm’s iOS privacy disclosure says the app may collect contact details and diagnostics. The developer may use contact data for marketing."
+  source: "e3b0c44298fc"
+earnfm.rating.pros.1.text:
+  text: "Several Earn.fm users report receiving their payouts, including two who reported their first withdrawal in 2026."
+  source: "e3b0c44298fc"
+earnfm.rating.pros.2.text:
+  text: "TeraShift GmbH is the listed seller. Earn.fm’s App Store release history goes back to 2023."
+  source: "e3b0c44298fc"
 ebesucher.cashout.notes:
   text: "Pembayaran dalam euro melalui PayPal atau transfer bank."
   source: "abf928e1d583"
@@ -587,17 +731,41 @@ ebesucher.rating.cons.0.text:
   text: "CashPilot tidak menjalankan eBesucher: ini adalah ekstensi browser, jadi CashPilot tidak dapat menerapkan atau memperbaruinya untuk Anda. Ketentuannya belum diperiksa terkait kontainer."
   source: "5dd331c10c14"
 ebesucher.rating.pros.0.text:
-  text: "Pembayaran mulai 2 euro melalui PayPal atau SEPA, setidaknya mingguan, tanpa biaya."
-  source: "8513a736559f"
-ebesucher.rating.pros.1.text:
   text: "eBesucher sudah beroperasi sejak 2002."
   source: "8cd95da74eec"
+ebesucher.rating.pros.1.text:
+  text: "Impresum menyebutkan operatornya, TurboAd GmbH, terdaftar di Berlin-Charlottenburg (HRB 160730 B)."
+  source: "84cbddd4330b"
 ebesucher.rating.pros.2.text:
   text: "Impresum menyebutkan operatornya, TurboAd GmbH, terdaftar di Berlin-Charlottenburg (HRB 160730 B)."
   source: "84cbddd4330b"
 ebesucher.short_description:
   text: "Surfbar pertukaran lalu lintas - ekstensi browser"
   source: "a1396a23b7e4"
+ebesucher.rating.cons.1.text:
+  text: "eBesucher forbids running the Surfbar on a virtual server. It must stay visible on a connected monitor."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.2.text:
+  text: "eBesucher can suspend an account without notice and keep its earnings for repeated rule violations."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.3.text:
+  text: "eBesucher collects account information. For optional Tasks it records search terms and visits to the advertiser’s pages."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.4.text:
+  text: "eBesucher may check your phone number with a one-time text message."
+  source: "e3b0c44298fc"
+ebesucher.rating.cons.5.text:
+  text: "eBesucher’s payout help says restricted PayPal accounts reject incoming payments."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.3.text:
+  text: "PayPal withdrawals start at €2. The payout FAQ lists no fee for PayPal or SEPA."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.4.text:
+  text: "The Surfbar shows ads from site owners and other members. eBesucher reviews each campaign before it runs."
+  source: "e3b0c44298fc"
+ebesucher.rating.pros.5.text:
+  text: "The Surfbar rules exclude illegal content, malware, and sites that interfere with it."
+  source: "e3b0c44298fc"
 flux.description:
   text: "Flux adalah infrastruktur komputasi yang tersebar secara global. Operator node melakukan stake token FLUX dan menyediakan sumber daya server. Tiga tingkat: Cumulus (1.000 FLUX), Nimbus (12.500 FLUX), Stratus (40.000 FLUX). Image Docker resmi tersedia.\n"
   source: "02dfc13a22fc"
@@ -631,6 +799,15 @@ flux.requirements.min_storage:
 flux.short_description:
   text: "Komputasi terdesentralisasi - memerlukan stake token FLUX"
   source: "ba2bca8449db"
+flux.rating.cons.3.text:
+  text: "Zel rebranded to Flux in 2021."
+  source: "e3b0c44298fc"
+flux.rating.pros.1.text:
+  text: "Flux documents running a FluxNode on physical hardware or a virtual server."
+  source: "e3b0c44298fc"
+flux.rating.pros.2.text:
+  text: "The documented self-hosted setup uses a wallet and node credentials without a separate identity check."
+  source: "e3b0c44298fc"
 golem.cashout.notes:
   text: "Token GLM yang diperoleh. Atur dompet pembayaran saat penyiapan penyedia."
   source: "b796f82bcc3a"
@@ -670,6 +847,15 @@ golem.requirements.min_storage:
 golem.short_description:
   text: "Marketplace komputasi terdesentralisasi - token GLM melalui agen Yagna"
   source: "88f817c25848"
+golem.rating.cons.1.text:
+  text: "Customers submit workloads to a public network that anyone can join."
+  source: "e3b0c44298fc"
+golem.rating.cons.2.text:
+  text: "Golem retired its legacy Clay platform and moved to a new mainnet with a new token."
+  source: "e3b0c44298fc"
+golem.rating.pros.4.text:
+  text: "Golem recommends Docker for running a provider and publishes its own provider image."
+  source: "e3b0c44298fc"
 grass.cashout.notes:
   text: "Reward datang sebagai distribusi berkala yang diklaim di dasbor Grass. Distribusi Stage 2 (aktivitas Oktober 2024 hingga Juni 2026) dibayar dalam USDC: klaim di app.grass.io/dashboard paling lambat 22 Januari 2027, atau lebih awal jika semua alokasi sudah diklaim lebih dulu. Grass menyimpan reward yang tidak diklaim."
   source: "b46ff0a210b4"
@@ -722,8 +908,8 @@ grass.rating.cons.0.text:
   text: "Reward hanya datang melalui musim airdrop. Operator node lama melaporkan perkiraan musim 2 di kisaran beberapa dolar hingga belasan dolar."
   source: "ebf2e9c97963"
 grass.rating.cons.1.text:
-  text: "Reward musim 2 yang tidak diklaim paling lambat 22 Januari 2027 hilang untuk selamanya."
-  source: "2498f2f59530"
+  text: "Airdrop pertama menuai protes karena reward per poin yang kecil, terbagi ke lebih dari dua juta pengguna."
+  source: "9ff2dd4985d5"
 grass.rating.cons.2.text:
   text: "Airdrop pertama menuai protes karena reward per poin yang kecil, terbagi ke lebih dari dua juta pengguna."
   source: "9ff2dd4985d5"
@@ -739,6 +925,27 @@ grass.referral.bonus.referrer:
 grass.short_description:
   text: "Berbagi bandwidth DePIN untuk data AI"
   source: b3aaf4cfb5aa
+grass.rating.cons.4.text:
+  text: "Grass's terms say users may lose earned rewards when an account is suspended or deleted."
+  source: "e3b0c44298fc"
+grass.rating.cons.5.text:
+  text: "Grass's privacy policy allows collection of account data, device identifiers, usage details and crash analytics."
+  source: "e3b0c44298fc"
+grass.rating.cons.6.text:
+  text: "Grass previously operated under the name GetGrass."
+  source: "e3b0c44298fc"
+grass.rating.cons.7.text:
+  text: "Grass's general terms do not address running its app in a container or on a server."
+  source: "e3b0c44298fc"
+grass.rating.pros.1.text:
+  text: "Grass verifies business customers and reviews their proposed uses before granting access."
+  source: "e3b0c44298fc"
+grass.rating.pros.2.text:
+  text: "Grass's network policy limits traffic to approved uses and bans unlawful activity."
+  source: "e3b0c44298fc"
+grass.rating.pros.3.text:
+  text: "Grass OpCo Ltd. is the app's named legal entity."
+  source: "e3b0c44298fc"
 helium.description:
   text: "Helium adalah jaringan nirkabel terdesentralisasi yang sudah mapan. Awalnya hotspot LoRaWAN, kini diperluas ke 5G. Memerlukan perangkat keras khusus ($500+). Mendapatkan token HNT/MOBILE. ROI sudah turun drastis - biasanya $4-8/bulan.\n"
   source: "18a56f04dce4"
@@ -766,6 +973,12 @@ helium.rating.pros.0.text:
 helium.short_description:
   text: "Jaringan nirkabel terdesentralisasi - memerlukan perangkat keras, token HNT"
   source: "d0736e0a0920"
+helium.rating.cons.3.text:
+  text: "Helium network rewards are paid in HNT on Solana."
+  source: "e3b0c44298fc"
+helium.rating.pros.1.text:
+  text: "Helium publishes a server setup for running multiple LoRaWAN gateways as reward-earning hotspots."
+  source: "e3b0c44298fc"
 herominers-kas.cashout.notes:
   text: "HeroMiners membayar ke alamat Anda secara otomatis begitu Anda mencapai ambang yang Anda pilih. Ambang terendah adalah 1 KAS.\n"
   source: "ec7d597521ec"
@@ -805,6 +1018,21 @@ herominers-kas.requirements.note:
 herominers-kas.short_description:
   text: "Pool penambangan Kaspa, dipantau lewat alamat pembayaran Anda"
   source: "92c5784dcf30"
+herominers-kas.rating.cons.1.text:
+  text: "If HeroMiners suspects abuse, it can hold unpaid rewards. Outside its stated pool-hopping and botnet procedures, the pool decides whether and when to pay."
+  source: "e3b0c44298fc"
+herominers-kas.rating.cons.2.text:
+  text: "HeroMiners can hold payouts when large groups of rented miners connect directly. It documents using a mining proxy for those groups."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.0.text:
+  text: "The pool combines your work with other miners’ to find blocks and checks every submitted share."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.1.text:
+  text: "The policy lists the technical mining data the pool needs. It describes alerts as optional and says it does not sell or rent user data."
+  source: "e3b0c44298fc"
+herominers-kas.rating.pros.2.text:
+  text: "A payout address is enough to mine and receive payments. HeroMiners requires no account or identity check."
+  source: "e3b0c44298fc"
 honeygain.cashout.notes:
   text: "Minimum $20 (20.000 kredit). Dua pilihan: PayPal melalui Tipalti, dengan biaya sekitar 15%, atau kredit JumpTask tanpa biaya, dibayarkan ke dompet JumpTask. Permintaan memerlukan kode 6 digit yang dikirim lewat email. Pembayaran PayPal pertama tetap berstatus \"waiting for details\" sampai Anda mendaftar di Tipalti dari tautan yang mereka kirim lewat email. Tautan itu hanya berfungsi sekali, jadi buka saat Anda bisa menyelesaikannya dalam satu kali duduk dan ponsel ada di dekat Anda: setelah membuat kata sandi, Tipalti meminta Anda mengonfirmasi nomor ponsel lewat SMS (kodenya kedaluwarsa dalam beberapa menit), lalu meminta nama, alamat, negara, dan tanggal lahir, serta alamat PayPal Anda. Tipalti mengenakan $2.02 per pembayaran; pilih USD untuk menghindari biaya konversi mata uang 1.9-3%. Pembayaran menyusul dalam 2 hari kerja. Saldo keluar dari akun Anda segera setelah Anda mengajukan permintaan, bahkan saat pembayaran masih menunggu Tipalti. Setiap login Tipalti berikutnya mengirim kode SMS baru kecuali Anda mencentang opsi untuk mengingat perangkat selama 30 hari. Pada Oktober 2026 Tipalti tidak meminta formulir pajak dari penerima di Spanyol."
   source: "553463d96535"
@@ -884,8 +1112,8 @@ honeygain.rating.cons.3.text:
   text: "Sebelum pembayaran PayPal pertama, Tipalti meminta Anda mengonfirmasi nomor ponsel lewat SMS dan memberikan nama, alamat, dan tanggal lahir."
   source: "10ee30dd6977"
 honeygain.rating.cons.4.text:
-  text: "Ketentuan menyebutkan bahwa klien bisnis menggunakan lalu lintas untuk mengumpulkan data web yang tersedia untuk umum, tetapi tidak menyebut klien mana pun, dan Anda tidak dapat mengetahui klien mana yang menggunakan koneksi Anda."
-  source: "afddb18119bc"
+  text: "Balasan Honeygain sendiri atas ulasan tentang penghasilan rendah menyebutkan bahwa penghasilan bergantung pada permintaan jaringan dan lokasi; pengulas melaporkan butuh waktu sangat lama untuk mencapai minimum $20."
+  source: "634fb331e65b"
 honeygain.rating.cons.5.text:
   text: "Balasan Honeygain sendiri atas ulasan tentang penghasilan rendah menyebutkan bahwa penghasilan bergantung pada permintaan jaringan dan lokasi; pengulas melaporkan butuh waktu sangat lama untuk mencapai minimum $20."
   source: "634fb331e65b"
@@ -907,6 +1135,21 @@ honeygain.referral.bonus.referrer:
 honeygain.short_description:
   text: "Berbagi bandwidth - platform paling mapan"
   source: "c0542c471f29"
+honeygain.rating.cons.6.text:
+  text: "The help centre warns that support replies take four to five business days during high demand."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.3.text:
+  text: "Both of our PayPal payouts arrived in about one day through Tipalti."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.4.text:
+  text: "Honeygain says PayPal payouts usually take two to three business days after Tipalti registration."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.5.text:
+  text: "Honeygain's terms name market research, brand protection and web analytics companies as buyers."
+  source: "e3b0c44298fc"
+honeygain.rating.pros.6.text:
+  text: "Honeygain says it asks businesses how they will use the traffic before granting access. It requires lawful use."
+  source: "e3b0c44298fc"
 idlepay.cashout.notes:
   text: "USDT di TRC-20, BEP-20, atau Solana, mulai $10. Tambahkan alamat pembayaran terlebih dahulu: IdlePay mengirim email berisi tautan konfirmasi yang berlaku satu jam, dan setelah alamat baru atau diubah, setiap penarikan dijeda selama 48 jam. Setiap permintaan ditinjau dan dikirim secara manual, satu permintaan terbuka dalam satu waktu. Biaya jaringan dipotong dari jumlahnya; IdlePay tidak mengenakan biaya sendiri. Verifikasi identitas dapat diminta kapan saja, misalnya begitu total pembayaran sepanjang masa melewati ambang yang ditampilkan di dasbor."
   source: "ccb66c34b004"
@@ -959,17 +1202,17 @@ idlepay.rating.cons.1.text:
   text: "Ketentuan mengizinkan IdlePay menutup akun dan menyita penghasilannya jika dokumen identitas atau Letter of Authorization ternyata palsu, serta membatalkan penghasilan yang dinilainya dihasilkan dengan melanggar ketentuan."
   source: "fd36efe82cfc"
 idlepay.rating.cons.2.text:
+  text: "Ketentuan mengizinkan IdlePay menutup akun dan menyita penghasilannya jika dokumen identitas atau Letter of Authorization ternyata palsu, serta membatalkan penghasilan yang dinilainya dihasilkan dengan melanggar ketentuan."
+  source: "fd36efe82cfc"
+idlepay.rating.cons.3.text:
   text: "Ketentuan mengizinkan IdlePay meminta tanda pengenal resmi pemerintah, swafoto atau pemeriksaan liveness, dan bukti alamat kapan saja, misalnya sebelum penarikan begitu total pembayaran sepanjang masa melewati suatu ambang, serta menjeda penarikan hingga proses itu selesai."
   source: "7a69cfcfb91b"
-idlepay.rating.cons.3.text:
+idlepay.rating.cons.4.text:
   text: "Bandwidth Sharing Agreement menyebutkan jenis pelanggannya (pengumpulan data web, verifikasi harga dan iklan, pengujian) dan menyatakan bahwa mereka diseleksi, tetapi tidak mencantumkan daftarnya atau menjelaskan cara pemeriksaannya."
   source: "1a47e4b01ff9"
-idlepay.rating.cons.4.text:
+idlepay.rating.cons.5.text:
   text: "Klien hanya dipublikasikan dalam bentuk biner, dan kebijakan privasi menyatakan IdlePay mencatat host dan port tujuan, byte, serta waktu setiap koneksi."
   source: "dd3614085e07"
-idlepay.rating.cons.5.text:
-  text: "Ketentuan menyebutkan operatornya, Proxiware LLC, sebuah perusahaan Delaware, tetapi tidak mencantumkan alamat atau riwayat perusahaan."
-  source: "9598271fb43c"
 idlepay.rating.cons.6.text:
   text: "Domain idlepay.io didaftarkan pada 30 Mei 2025, jadi layanan ini berusia kurang dari dua tahun."
   source: "b8ec11b5c0cf"
@@ -977,8 +1220,8 @@ idlepay.rating.pros.0.text:
   text: "IdlePay memublikasikan image Docker multi-arsitektur miliknya sendiri dengan tag versi tetap, dan aturannya menyatakan alamat pusat data diterima dengan tarifnya sendiri."
   source: "a72623dde137"
 idlepay.rating.pros.1.text:
-  text: "IdlePay tidak mengenakan biaya penarikan sendiri; hanya biaya jaringan yang dipotong dari jumlahnya."
-  source: "65e06a311fed"
+  text: "Perjanjian berbagi menyatakan bahwa jaringan lokal Anda, rentang alamat privat, host itu sendiri, dan port email keluar selalu diblokir, di server IdlePay dan sekali lagi di aplikasi."
+  source: "9e59b413c0ad"
 idlepay.rating.pros.2.text:
   text: "Perjanjian berbagi menyatakan bahwa jaringan lokal Anda, rentang alamat privat, host itu sendiri, dan port email keluar selalu diblokir, di server IdlePay dan sekali lagi di aplikasi."
   source: "9e59b413c0ad"
@@ -1021,6 +1264,9 @@ ionet.rating.cons.3.text:
 ionet.short_description:
   text: "Jaringan GPU terdesentralisasi untuk AI - memerlukan GPU NVIDIA"
   source: "fe3c9f266aaf"
+ionet.rating.cons.4.text:
+  text: "io.net requires its containers to run separately from other Docker projects."
+  source: "e3b0c44298fc"
 iproyal.cashout.notes:
   text: "Minimum $5. Pilih negara Anda terlebih dahulu; metodenya bergantung pada negara. Dari Spanyol (Oktober 2026): PayPal 4% dengan biaya minimum $0.25, dibayar melalui Tremendous, yang mengirim tautan lewat email tempat Anda memasukkan nama dan alamat PayPal; USDT (BEP20, ERC20, TRC20) atau USDC (BEP20, ERC20) dengan biaya jaringan $1; Bitcoin dengan biaya minimum $2; kartu hadiah tanpa biaya. Pembayaran pertama memerlukan pemeriksaan SMS satu kali untuk nomor telepon Anda: Withdraw membukanya, dan nomor dimasukkan dengan kode negaranya. Setelah itu setiap pembayaran meminta kode yang dikirim ke email akun Anda dan ditinjau hingga 72 jam sebelum dikirim."
   source: "0430fae34eb5"
@@ -1085,23 +1331,23 @@ iproyal.payout.notes:
   text: "Saldo disimpan oleh IPRoyal Pawns; ditarik sesuai permintaan."
   source: "e11da90d5216"
 iproyal.rating.cons.0.text:
-  text: "Ketentuan menyebutkan bahwa akun dapat diblokir tanpa pemberitahuan sebelumnya karena penyalahgunaan syarat penarikan atau akun ganda, dan penghasilannya mungkin tidak dibayarkan."
-  source: "85027b205641"
+  text: "Kebijakan privasi menyebutkan operatornya, Pawns.App Ltd (perusahaan 16043795 di Inggris dan Wales), yang menurut Companies House didirikan pada 28 Oktober 2024, kurang dari tiga tahun lalu."
+  source: "a7fcb7aea980"
 iproyal.rating.cons.1.text:
   text: "Ketentuan menyebutkan bahwa Pawns tidak mengizinkan server, VPN, atau layanan proxy apa pun untuk berbagi lalu lintas, dan hanya satu perangkat per IP."
   source: "449c1cdf793f"
 iproyal.rating.cons.2.text:
+  text: "Ketentuan menyebutkan bahwa Pawns tidak mengizinkan server, VPN, atau layanan proxy apa pun untuk berbagi lalu lintas, dan hanya satu perangkat per IP."
+  source: "449c1cdf793f"
+iproyal.rating.cons.3.text:
+  text: "Ketentuan menyebutkan bahwa akun dapat diblokir tanpa pemberitahuan sebelumnya karena penyalahgunaan syarat penarikan atau akun ganda, dan penghasilannya mungkin tidak dibayarkan."
+  source: "85027b205641"
+iproyal.rating.cons.4.text:
   text: "PayPal dikenai 4% (minimal $0.25) melalui Tremendous, dan setiap pembayaran ditinjau hingga 72 jam."
   source: "56449f2db6ce"
-iproyal.rating.cons.3.text:
+iproyal.rating.cons.5.text:
   text: "Pembayaran pertama memerlukan pemeriksaan SMS untuk nomor telepon Anda, dan setiap pembayaran memerlukan kode yang dikirim lewat email."
   source: "862333dc3a50"
-iproyal.rating.cons.4.text:
-  text: "Kebijakan privasi menyebutkan operatornya, Pawns.App Ltd (perusahaan 16043795 di Inggris dan Wales), yang menurut Companies House didirikan pada 28 Oktober 2024, kurang dari tiga tahun lalu."
-  source: "a7fcb7aea980"
-iproyal.rating.cons.5.text:
-  text: "Ketentuan menyebutkan bahwa Pawns dan klien bisnisnya meneruskan lalu lintas melalui perangkat Anda, dan bahwa Anda tidak dapat mengetahui klien mana yang menggunakannya."
-  source: "ca979ac10720"
 iproyal.rating.pros.0.text:
   text: "Minimum $5, dengan kartu hadiah tanpa biaya."
   source: "0fa4f89bbd63"
@@ -1114,6 +1360,24 @@ iproyal.referral.bonus.referrer:
 iproyal.short_description:
   text: "Berbagi bandwidth - bonus hingga $3 untuk pembayaran pertama Anda"
   source: "20091c7b26ed"
+iproyal.rating.cons.10.text:
+  text: "Pawns.app answered our appeal after four weeks and three messages."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.6.text:
+  text: "Ketentuan menyebutkan bahwa Pawns dan klien bisnisnya meneruskan lalu lintas melalui perangkat Anda, dan bahwa Anda tidak dapat mengetahui klien mana yang menggunakannya."
+  source: "ca979ac10720"
+iproyal.rating.cons.7.text:
+  text: "We waited about four weeks to be paid after Pawns.app disabled our account by mistake."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.8.text:
+  text: "Pawns.app disabled our account seven hours after we requested a payout. It later said the closure was a mistake."
+  source: "e3b0c44298fc"
+iproyal.rating.cons.9.text:
+  text: "The privacy policy lists approximate location, device identifiers, security logs and usage metrics for traffic sharing where it is available."
+  source: "e3b0c44298fc"
+iproyal.rating.pros.1.text:
+  text: "Our second PayPal payout arrived about 20 hours after we requested it."
+  source: "e3b0c44298fc"
 kryptex-conflux.description:
   text: "Jalankan lolMiner pada GPU Anda untuk menambang Conflux. Periksa saldo Anda di dasbor Kryptex."
   source: "be4e58506f6a"
@@ -1213,6 +1477,21 @@ kryptex-ergo.requirements.note:
 kryptex-ergo.short_description:
   text: "Tambang Ergo di GPU NVIDIA dan dapatkan kredit akun dalam Bitcoin"
   source: "2b692992d0f5"
+kryptex-ergo.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-ergo.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-nexa.description:
   text: "Jalankan lolMiner pada GPU Anda untuk menambang Nexa. Periksa saldo Anda di dasbor Kryptex."
   source: "a570972c3570"
@@ -1300,6 +1579,27 @@ kryptex-pearl.requirements.note:
 kryptex-pearl.short_description:
   text: "Tambang Pearl di GPU NVIDIA dan dapatkan kredit akun dalam Bitcoin"
   source: "b0398c2b2485"
+kryptex-pearl.rating.cons.2.text:
+  text: "KRig publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.cons.3.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-pearl.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-quai.cashout.notes:
   text: "Kryptex membayar ke alamat Quai Anda setelah saldo Anda mencapai 100 QUAI. Blok Quai butuh sekitar dua minggu untuk dikonfirmasi, dan pool hanya membayar koin yang sudah dikonfirmasi."
   source: "7315c59a8702"
@@ -1358,8 +1658,8 @@ kryptex-quai.rating.cons.4.text:
   text: "Miner ini bersifat closed source, jadi tidak ada orang di luar pengembangnya yang dapat mengaudit apa yang dijalankannya."
   source: "b2aef0ab418e"
 kryptex-quai.rating.cons.5.text:
-  text: "Beberapa penyedia hosting melarang penambangan mata uang kripto."
-  source: "75c328007375"
+  text: "Miner ini bersifat closed source, jadi tidak ada orang di luar pengembangnya yang dapat mengaudit apa yang dijalankannya."
+  source: "b2aef0ab418e"
 kryptex-quai.rating.pros.0.text:
   text: "Miner mengirim hasil kerja ke pool dan tidak meneruskan lalu lintas orang lain."
   source: "148c3c69025e"
@@ -1381,6 +1681,18 @@ kryptex-quai.requirements.note:
 kryptex-quai.short_description:
   text: "Tambang Quai di GPU NVIDIA, dibayar ke dompet Quai Anda"
   source: "2f0f0e5d77ce"
+kryptex-quai.rating.cons.6.text:
+  text: "Beberapa penyedia hosting melarang penambangan mata uang kripto."
+  source: "75c328007375"
+kryptex-quai.rating.pros.3.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-quai.rating.pros.4.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-quai.rating.pros.5.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-quantus.cashout.notes:
   text: "Kryptex mengonversi reward Quantus ke BTC dan menyimpan saldo di akun Anda. Ajukan penarikan di Kryptex. Setiap metode memiliki minimum dan biayanya sendiri. Minimum untuk Bitcoin Lightning adalah 0.00001 BTC."
   source: "6d3ed7bc8bcf"
@@ -1456,6 +1768,27 @@ kryptex-quantus.requirements.note:
 kryptex-quantus.short_description:
   text: "Tambang Quantus di GPU NVIDIA dan dapatkan kredit akun dalam Bitcoin"
   source: "b81016071a4c"
+kryptex-quantus.rating.cons.3.text:
+  text: "KRig publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-quantus.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-ravencoin.cashout.notes:
   text: "Kryptex mengonversi reward Ravencoin ke BTC dan menyimpan saldo di akun Anda. Ajukan penarikan di Kryptex. Setiap metode memiliki minimum dan biayanya sendiri. Minimum untuk Bitcoin Lightning adalah 0.00001 BTC."
   source: "587778878378"
@@ -1540,6 +1873,21 @@ kryptex-ravencoin.requirements.note:
 kryptex-ravencoin.short_description:
   text: "Tambang Ravencoin di GPU NVIDIA dan dapatkan kredit akun dalam Bitcoin"
   source: "09d3359cae26"
+kryptex-ravencoin.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-ravencoin.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-tari-cuckaroo29.description:
   text: "Jalankan lolMiner pada GPU Anda untuk menambang Tari Cuckaroo29. Periksa saldo Anda di dasbor Kryptex."
   source: "4195d37ea343"
@@ -1588,6 +1936,36 @@ kryptex-tari-randomx.referral.bonus.referrer:
 kryptex-tari-randomx.requirements.hosting_note:
   text: "Mesin ini melaporkan koneksi hosting. Periksa ketentuan penyedia Anda sebelum menambang. Beberapa penyedia, termasuk Hetzner Cloud, melarangnya. Periksa biaya listrik Anda yang sebenarnya sebelum mengandalkan perkiraan keuntungan."
   source: "8896f33e3cc8"
+kryptex-tari-randomx.rating.cons.0.text:
+  text: "Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are absent from its fee schedule."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.cons.3.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.0.text:
+  text: "XMRig is open source, so anyone can review the miner CashPilot runs."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.1.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.2.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.3.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.4.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-tari-randomx.rating.pros.5.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-xelis.cashout.notes:
   text: "Kryptex mengonversi reward Xelis ke BTC dan menyimpan saldo di akun Anda. Ajukan penarikan di Kryptex. Setiap metode memiliki minimum dan biayanya sendiri. Minimum untuk Bitcoin Lightning adalah 0.00001 BTC."
   source: "81501f8ec9b8"
@@ -1672,6 +2050,21 @@ kryptex-xelis.requirements.note:
 kryptex-xelis.short_description:
   text: "Tambang Xelis di GPU NVIDIA dan dapatkan kredit akun dalam Bitcoin"
   source: "81a212d8759e"
+kryptex-xelis.rating.pros.2.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.3.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.4.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.5.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-xelis.rating.pros.6.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-xmr.cashout.notes:
   text: "Jika menambang dengan email Kryptex, reward terkumpul di akun Kryptex Anda. Minimum BTC via Lightning adalah 0.00001 BTC. BTC on-chain, USDT, dan kartu hadiah punya biaya dan minimum sendiri. Pembayaran XMR langsung dari pool mulai dari 0.01 XMR."
   source: "f23be06b6c1f"
@@ -1750,6 +2143,24 @@ kryptex-xmr.requirements.hosting_note:
 kryptex-xmr.short_description:
   text: "Tambang Monero di CPU Anda dengan XMRig yang diarahkan ke Kryptex Pool"
   source: "cd1de529ff59"
+kryptex-xmr.rating.pros.2.text:
+  text: "XMRig is open source, so anyone can review the miner CashPilot runs."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.3.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.4.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.5.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.6.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-xmr.rating.pros.7.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 mysterium.cashout.notes:
   text: "Tidak ada tombol yang perlu ditekan. Setiap node melakukan settlement di Polygon dengan sendirinya begitu menyimpan 5 MYST yang belum di-settle, dan sekitar 21% habis untuk biaya (biaya Hermes 20% ditambah biaya transaksi kecil), jadi kira-kira 3.9 MYST sampai ke dompet penerima per settlement. TequilAPI setiap node mencantumkan settlement-nya di /transactor/settle/history. Angka \"total earnings\" di MystNodes hanya mencakup 30 hari terakhir; itu bukan saldo dan bukan total seumur hidup. Bonus MYST dari program reward MystNodes tidak di-settle dengan sendirinya: klaim di halaman Rewards, dalam 30 hari setelah distribusi menurut pusat bantuan MystNodes."
   source: "35e2f300cdf3"
@@ -1855,6 +2266,9 @@ mysterium.referral.bonus.referrer:
 mysterium.short_description:
   text: "Node VPN terdesentralisasi - berbasis blockchain, berfungsi di VPS"
   source: "ad1413ac81fa"
+mysterium.rating.pros.5.text:
+  text: "One of our nodes completed eight automatic settlements from September through November 2026, with no failures."
+  source: "e3b0c44298fc"
 nodepay.cashout.notes:
   text: "Sistem berbasis poin. Poin pengguna yang lolos pemeriksaan kelayakan Nodepay dikonversi menjadi token NC, yang diluncurkan pada Januari 2025."
   source: "2ecac5788681"
@@ -1874,14 +2288,23 @@ nodepay.rating.cons.0.text:
   text: "Dalam tinjauan musim pertamanya, Nodepay menghapus lebih dari 300.000 akun yang dianggapnya bot dan membatalkan 17 miliar poin."
   source: "d97fddce3502"
 nodepay.rating.cons.1.text:
-  text: "Reward berupa poin yang dikonversi menjadi token NC, sehingga nilainya bergantung pada token tersebut."
-  source: "6c1338a876e7"
+  text: "Dalam tinjauan musim pertamanya, Nodepay menghapus lebih dari 300.000 akun yang dianggapnya bot dan membatalkan 17 miliar poin."
+  source: "d97fddce3502"
 nodepay.rating.cons.2.text:
   text: "Gunakan Nodepay V2 di web, Android, atau iOS. CashPilot tidak dapat memasang atau memperbarui Nodepay. Kami belum memeriksa ketentuannya untuk penggunaan di dalam kontainer."
   source: "32acc18cdebf"
 nodepay.short_description:
   text: "Berbagi bandwidth DePIN untuk AI - ekstensi browser"
   source: "7aa93479e001"
+nodepay.rating.cons.3.text:
+  text: "Signal rewards convert to NC after monthly activity and verification checks. Cashing out uses a Solana wallet."
+  source: "e3b0c44298fc"
+nodepay.rating.cons.4.text:
+  text: "Nodepay relaunched with a market-signals platform and new ways to earn."
+  source: "e3b0c44298fc"
+nodepay.rating.cons.5.text:
+  text: "We could not find terms that address servers or containers."
+  source: "e3b0c44298fc"
 noderr.cashout.notes:
   text: "Noderr mengirim NODR testnet langsung ke dompet node di Base Sepolia. Pembayaran dirancang berjalan setiap minggu, dengan masa tunggu 7 hari untuk pembayaran pertama dompet baru. NODR testnet tidak memiliki nilai pasar."
   source: "e126bd251f34"
@@ -1925,9 +2348,6 @@ noderr.rating.cons.3.text:
   text: "Masih beta testnet di Base Sepolia."
   source: "72109abffaf2"
 noderr.rating.cons.4.text:
-  text: "CashPilot tidak menjalankan Noderr: Anda menggunakan aplikasi atau ekstensi milik penyedia sendiri, jadi CashPilot tidak dapat menerapkan atau memperbaruinya untuk Anda. Ketentuannya belum diperiksa terkait kontainer."
-  source: "77c0f8f36c93"
-noderr.rating.cons.5.text:
   text: "Reward hanya dibayarkan dalam testnet NODR, yang dikirim langsung ke dompet node di Base Sepolia dalam batch."
   source: "46885abb6180"
 noderr.rating.pros.0.text:
@@ -1939,6 +2359,9 @@ noderr.requirements.note:
 noderr.short_description:
   text: "Micronode Noderr: Android, Windows, Mac, Linux (termasuk Raspberry Pi), ekstensi Chrome"
   source: "4af1f130546f"
+noderr.rating.pros.1.text:
+  text: "Noderr's Linux micronode is built for PCs and servers and runs headless."
+  source: "e3b0c44298fc"
 nodle.cashout.notes:
   text: "NODL berada di dompet aplikasi itu sendiri di ZKsync Era; periksa di aplikasi atau di block explorer ZKsync Era. Nodle meninggalkan parachain Polkadot-nya, dan jembatan Polkadot-ke-ZKsync ditutup pada 31 Desember 2025, sehingga NODL yang masih berada di sisi Polkadot tidak dapat lagi dipindahkan ke ZKsync."
   source: "cd2b7f7914f7"
@@ -1966,6 +2389,21 @@ nodle.referral.bonus.referrer:
 nodle.short_description:
   text: "Relay IoT Bluetooth - aplikasi seluler, reward token NODL"
   source: "23e023813fc6"
+nodle.rating.cons.2.text:
+  text: "Nodle names the kinds of customers that use phone sightings, such as asset tracking and fleet recovery. It does not say how it checks them."
+  source: "e3b0c44298fc"
+nodle.rating.cons.3.text:
+  text: "Its privacy policy says the app collects location data with timestamps and your device's IP and MAC addresses."
+  source: "e3b0c44298fc"
+nodle.rating.cons.4.text:
+  text: "Nodle moved its network and token to ZKsync and ended support for its former Polkadot chain."
+  source: "e3b0c44298fc"
+nodle.rating.cons.5.text:
+  text: "Its terms say nothing about running it on a server or in a container."
+  source: "e3b0c44298fc"
+nodle.rating.pros.0.text:
+  text: "The app’s reward setup requires creating a wallet. The documented flow lists no identity check."
+  source: "e3b0c44298fc"
 nosana.cashout.notes:
   text: "Token NOS yang diperoleh di Solana. Pembayaran ke dompet yang dikonfigurasi."
   source: "ac23db0b1896"
@@ -1999,6 +2437,18 @@ nosana.requirements.min_storage:
 nosana.short_description:
   text: "Komputasi GPU di Solana - token NOS, RTX 3060 ~$0.048/jam"
   source: "317724b762f3"
+nosana.rating.cons.3.text:
+  text: "Nosana directs hosts to its Discord for tickets about claims and staking."
+  source: "e3b0c44298fc"
+nosana.rating.cons.4.text:
+  text: "Nosana opened its public GPU marketplace in January 2025."
+  source: "e3b0c44298fc"
+nosana.rating.pros.0.text:
+  text: "Nosana documents a container image for the standalone GPU node."
+  source: "e3b0c44298fc"
+nosana.rating.pros.1.text:
+  text: "Nosana describes Solana wallet payments and says it does not currently verify identities."
+  source: "e3b0c44298fc"
 ocean.cashout.notes:
   text: "OCEAN membayar on-chain ke alamat Anda begitu saldo belum dibayar mencapai ambang. Pembayaran Lightning (opsional, BOLT12) tidak terdeteksi oleh CashPilot."
   source: "2d0f3e2d7422"
@@ -2050,6 +2500,21 @@ ocean.requirements.note:
 ocean.short_description:
   text: "Pool penambangan Bitcoin, dipantau lewat alamat pembayaran Anda"
   source: "7fb9a12a78b2"
+ocean.rating.cons.3.text:
+  text: "Bitcoin Ocean, LLC launched OCEAN in 2023 as the successor to the earlier Eligius pool."
+  source: "e3b0c44298fc"
+ocean.rating.pros.1.text:
+  text: "OCEAN documents running its DATUM Gateway in Docker. The gateway still needs a Bitcoin node and separate mining hardware."
+  source: "e3b0c44298fc"
+ocean.rating.pros.2.text:
+  text: "OCEAN pools miners’ work to find Bitcoin blocks. Its technical documentation explains how valid shares count toward rewards."
+  source: "e3b0c44298fc"
+ocean.rating.pros.3.text:
+  text: "OCEAN publishes its DATUM Gateway source."
+  source: "e3b0c44298fc"
+ocean.rating.pros.4.text:
+  text: "OCEAN’s terms list the connection and mining records it collects. They say it uses no external analytics provider that independently retains this activity."
+  source: "e3b0c44298fc"
 onocoy.cashout.notes:
   text: "Reward ONO terkumpul di konsol onocoy dan diklaim ke dompet Solana. Stasiun harus menjaga uptime minimal 80% agar menghasilkan, dan reward dapat berkurang di area dengan stasiun operator lain dalam jarak 50 km. Kampanye ekspansi Eropa berakhir pada 2027-01-02."
   source: "fcb718bd3d8e"
@@ -2114,14 +2579,14 @@ onocoy.rating.cons.1.text:
   text: "onocoy menyatakan akan memblokir akun dan menyita reward yang belum diklaim jika ada aliran koreksi palsu."
   source: "2c2067879d44"
 onocoy.rating.cons.2.text:
-  text: "Penyedia mewajibkan aliran memenuhi spesifikasi teknisnya. Ketentuan penyediaan datanya tidak membahas kontainer."
-  source: "d3e3c18bb762"
-onocoy.rating.cons.3.text:
   text: "onocoy menyebut konstruksi, pertanian presisi, dan survei sebagai kegunaan data koreksinya. Pengumuman layanannya tidak menjelaskan cara memeriksa pembeli."
   source: "c1439d89b333"
-onocoy.rating.cons.4.text:
+onocoy.rating.cons.3.text:
   text: "Reward dasar bergantung pada kualitas sinyal, uptime, dan kepadatan stasiun di sekitar."
   source: "9fa319919779"
+onocoy.rating.cons.4.text:
+  text: "Penyedia mewajibkan aliran memenuhi spesifikasi teknisnya. Ketentuan penyediaan datanya tidak membahas kontainer."
+  source: "d3e3c18bb762"
 onocoy.rating.pros.0.text:
   text: "Wrapper RTKLIB yang dipakai CashPilot memublikasikan Dockerfile dan skrip untuk meneruskan data penerima."
   source: "b141ae8912fc"
@@ -2177,20 +2642,20 @@ packetstream.payout.notes:
   text: "Saldo disimpan oleh PacketStream; ditarik sesuai permintaan."
   source: "cf5fc7ddda3b"
 packetstream.rating.cons.0.text:
-  text: "Pengulas Trustpilot pada 2025 dan 2026 melaporkan pembayaran datang terlambat atau tidak datang sama sekali, dan seorang pengguna lama mengatakan pembayaran melambat lalu berhenti; yang lain pada 2026 melaporkan sudah dibayar."
-  source: "2d4eefe9c2a2"
-packetstream.rating.cons.1.text:
-  text: "Hanya PayPal, dengan biaya penarikan 3%; pengguna di negara yang tidak dilayani PayPal tidak punya metode lain."
-  source: "f31b2ebf4935"
-packetstream.rating.cons.2.text:
-  text: "Ketentuan mengizinkan PacketStream menahan, membatalkan, atau menganulir penghasilan yang dikaitkannya dengan penipuan, manipulasi, atau aktivitas terlarang."
-  source: "f9be9a406341"
-packetstream.rating.cons.3.text:
-  text: "Ketentuan menyebutkan bahwa pelanggan proxy dan PacketStream sendiri meneruskan lalu lintas melalui koneksi Anda; tidak dijelaskan adanya pemeriksaan terhadap pembeli biasa."
-  source: "fd4707690d2b"
-packetstream.rating.cons.4.text:
   text: "Trustpilot mencatat PacketStream belum membalas ulasan negatif; pengulas melaporkan email yang tidak dijawab."
   source: "4885bceb8df9"
+packetstream.rating.cons.1.text:
+  text: "Pengulas Trustpilot pada 2025 dan 2026 melaporkan pembayaran datang terlambat atau tidak datang sama sekali, dan seorang pengguna lama mengatakan pembayaran melambat lalu berhenti; yang lain pada 2026 melaporkan sudah dibayar."
+  source: "2d4eefe9c2a2"
+packetstream.rating.cons.2.text:
+  text: "Hanya PayPal, dengan biaya penarikan 3%; pengguna di negara yang tidak dilayani PayPal tidak punya metode lain."
+  source: "f31b2ebf4935"
+packetstream.rating.cons.3.text:
+  text: "Ketentuan mengizinkan PacketStream menahan, membatalkan, atau menganulir penghasilan yang dikaitkannya dengan penipuan, manipulasi, atau aktivitas terlarang."
+  source: "f9be9a406341"
+packetstream.rating.cons.4.text:
+  text: "Ketentuan menyebutkan bahwa pelanggan proxy dan PacketStream sendiri meneruskan lalu lintas melalui koneksi Anda; tidak dijelaskan adanya pemeriksaan terhadap pembeli biasa."
+  source: "fd4707690d2b"
 packetstream.rating.pros.0.text:
   text: "PacketStream memublikasikan image Docker miliknya sendiri, packetstream/psclient."
   source: "b358af0b3419"
@@ -2215,6 +2680,18 @@ packetstream.referral.bonus.referrer:
 packetstream.short_description:
   text: "Berbagi bandwidth - penyiapan sederhana berbasis CID"
   source: "583d6cb0e210"
+packetstream.rating.cons.5.text:
+  text: "The Packeter policy lists device details, approximate location, connection status, traffic volume and diagnostics."
+  source: "e3b0c44298fc"
+packetstream.rating.cons.6.text:
+  text: "Three users report slow earnings. One says it took nearly a year to reach the payout minimum with the app running around the clock."
+  source: "e3b0c44298fc"
+packetstream.rating.pros.5.text:
+  text: "Our PayPal payout arrived about 15 hours after we requested it."
+  source: "e3b0c44298fc"
+packetstream.rating.pros.6.text:
+  text: "PacketStream answered our support ticket in about five hours."
+  source: "e3b0c44298fc"
 passiveapp.description:
   text: "PassiveApp adalah platform DePIN yang memungkinkan Anda mendapatkan reward kripto dan PayPal dengan berbagi bandwidth dan sumber daya komputasi yang tidak terpakai. Dalam praktiknya hanya Windows: halaman unduhan vendor sendiri mencantumkan Android, iOS, dan Linux sebagai \"coming soon\" tanpa perubahan sejak setidaknya Februari 2025, dan tidak ada versi macOS — meskipun teks pemasaran di situs yang sama mengklaim dukungan yang lebih luas. Tidak ada image Docker.\n"
   source: "e0f069b6b6e0"
@@ -2239,6 +2716,24 @@ passiveapp.referral.bonus.referrer:
 passiveapp.short_description:
   text: "Bandwidth/komputasi DePIN - hanya Windows, pembayaran kripto dan PayPal"
   source: "e23871afdcd9"
+passiveapp.rating.cons.1.text:
+  text: "The terms name PassiveApp.com as the contracting party and give no legal company name."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.2.text:
+  text: "Passive App can cancel accrued earnings if it suspends or closes an account over information it considers inaccurate, outdated or incomplete."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.3.text:
+  text: "Passive App lists price monitoring and market research as customer uses. It says it vets companies and gives no details about the checks."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.4.text:
+  text: "PassiveApp collects device details, approximate location, payout information and app analytics."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.5.text:
+  text: "Passive App and its payment processors may ask for personal information or documents before releasing a payout."
+  source: "e3b0c44298fc"
+passiveapp.rating.cons.6.text:
+  text: "The terms require a device you own and give no guidance on servers or containers."
+  source: "e3b0c44298fc"
 proxybase-xyz.cashout.notes:
   text: "Kunci penghasilan melalui <code>proxybase-cli seller payout create</code>, diterima sebagai USDC di Tempo Chain (Tempo MPP). Membayar ke alamat EVM mana pun yang kuncinya Anda pegang (Tempo adalah jaringan EVM), tanpa perlu menandatangani apa pun; tambahkan jaringan Tempo ke dompet untuk melihat USDC-nya. Dompet yang masih tidak menampilkannya perlu menambahkan token Tempo USDC secara manual: impor berdasarkan alamat kontrak yang diberikan Proxybase, dan periksa alamat itu sebelum Anda memercayai saldonya."
   source: "c3daffcb3fa4"
@@ -2302,9 +2797,15 @@ proxybase-xyz.referral.bonus.referrer:
 proxybase-xyz.short_description:
   text: "proxybase.xyz - marketplace SOCKS5 untuk agen AI, pembayaran USDC. Membuat dompet yang volumenya menyimpan satu-satunya salinan kunci"
   source: "818327893d5b"
+proxybase-xyz.rating.pros.2.text:
+  text: "The official CLI that sells bandwidth has publicly inspectable source code."
+  source: "e3b0c44298fc"
+proxybase-xyz.rating.pros.3.text:
+  text: "The seller CLI declares the MIT license."
+  source: "e3b0c44298fc"
 proxybase.cashout.notes:
-  text: "Situs mencantumkan minimum $0.20, dan permintaan di bawah $1 berhasil pada Oktober 2026. Permintaan selalu menarik seluruh saldo, sebagai USDC di Polygon, POL, atau Litecoin, ke alamat yang Anda ketik. ProxyBase menanggung biaya jaringan."
-  source: "940e2e26e26b"
+  text: "The site lists a $0.20 minimum. A request always withdraws the full balance, as USDC on Polygon, POL or Litecoin, to an address you type in. ProxyBase covers the network fee."
+  source: "e3b0c44298fc"
 proxybase.description:
   text: "ProxyBase adalah platform berbagi bandwidth yang membayar pengguna dalam mata uang kripto karena berbagi koneksi internet yang tidak terpakai. Anda mengautentikasi klien peer dengan Access Token dari dasbor Anda. IP residensial menghasilkan paling banyak, tetapi IP pusat data juga didukung. Image Docker resmi multi-arsitektur (amd64/arm64/armv7).\n"
   source: "7a558682be11"
@@ -2333,26 +2834,35 @@ proxybase.payout.notes:
   text: "Penghasilan terkumpul di AKUN ProxyBase pemilik Access Token, dan ditarik dari dasbor sesuai permintaan. Klien peer tidak menyimpan dompet dan kontainer tidak menyimpan state -- docker.volumes kosong. Jangan tertukar dengan proxybase-xyz (ProxyBase Markets, organisasi yang sama), yang memang membuat dompet lokal dan menyatakannya sebagai volume penting."
   source: "3b630846bb51"
 proxybase.rating.cons.0.text:
-  text: "ProxyBase sendiri menulis pada Agustus 2025 bahwa platformnya masih baru dan belum menjadi tempat untuk memaksimalkan penghasilan."
-  source: "9f5177f749d7"
-proxybase.rating.cons.1.text:
   text: "ProxyBase mengganti klien peer pada 2026 dan mematikan backend lama, sehingga kontainer dengan image lama tetap berjalan tetapi berhenti menghasilkan."
   source: "452b38e35357"
+proxybase.rating.cons.1.text:
+  text: "Hanya kripto, sebagai USDC di Polygon, POL, atau Litecoin, tanpa metode fiat. Minimumnya $0.20 dan ProxyBase membayar biaya jaringan."
+  source: "2f15ff41b14c"
 proxybase.rating.cons.2.text:
   text: "Hanya kripto, sebagai USDC di Polygon, POL, atau Litecoin, tanpa metode fiat. Minimumnya $0.20 dan ProxyBase membayar biaya jaringan."
   source: "2f15ff41b14c"
 proxybase.rating.pros.0.text:
-  text: "Penarikan kami di bawah $1 berhasil pada Oktober 2026."
-  source: "00e8781a2252"
-proxybase.rating.pros.1.text:
   text: "Penarikan hanya memerlukan alamat yang diketik di permintaan."
   source: "985d03ae1755"
+proxybase.rating.pros.1.text:
+  text: "ProxyBase memublikasikan image klien peer miliknya sendiri dan mendukung IP pusat data."
+  source: "cf916eded5f1"
 proxybase.rating.pros.2.text:
   text: "ProxyBase memublikasikan image klien peer miliknya sendiri dan mendukung IP pusat data."
   source: "cf916eded5f1"
 proxybase.short_description:
   text: "proxybase.org - berbagi bandwidth, pembayaran kripto, autentikasi Access Token. Tidak ada dompet yang dibuat"
   source: "5224bb16fee4"
+proxybase.rating.cons.3.text:
+  text: "ProxyBase says it vets business buyers but gives no details on how it does so."
+  source: "e3b0c44298fc"
+proxybase.rating.cons.4.text:
+  text: "ProxyBase pays less for datacenter traffic. Local demand determines how much you can share."
+  source: "e3b0c44298fc"
+proxybase.rating.pros.3.text:
+  text: "The Peer privacy policy limits device metrics to app version, uptime and total bandwidth shared."
+  source: "e3b0c44298fc"
 proxylite.description:
   text: "ProxyLite memonetisasi lalu lintas internet Anda dengan berbagi bandwidth kepada organisasi terverifikasi. Berfungsi di koneksi residensial maupun VPS/pusat data. Penyiapan sederhana, hanya memerlukan user ID dari dasbor. Menawarkan komisi referal seumur hidup yang besar, 15%.\n"
   source: "9d0fe8c60b32"
@@ -2386,6 +2896,21 @@ proxylite.referral.bonus.referrer:
 proxylite.short_description:
   text: "Berbagi bandwidth - referal seumur hidup 15%, berfungsi di VPS"
   source: "25e7184f582e"
+proxylite.rating.cons.1.text:
+  text: "ProxyLite’s app agreement allows it to block accounts without explanation and keep dashboard funds if it ends the agreement over a violation."
+  source: "e3b0c44298fc"
+proxylite.rating.cons.2.text:
+  text: "ProxyLite says companies use the network for surveys. It does not say how it checks those companies."
+  source: "e3b0c44298fc"
+proxylite.rating.cons.3.text:
+  text: "ProxyLite’s mobile app policy allows it to collect traffic logs, device identifiers and account details such as date of birth."
+  source: "e3b0c44298fc"
+proxylite.rating.pros.2.text:
+  text: "ProxyLite names registered sole proprietor Ilya Petrov as its operator. The terms date to 2022."
+  source: "e3b0c44298fc"
+proxylite.rating.pros.3.text:
+  text: "ProxyLite’s website dates the service to 2021."
+  source: "e3b0c44298fc"
 proxyrack.cashout.notes:
   text: "Ajukan pembayaran di dasbor. ProxyRack meninjaunya dalam 72 jam, lalu Tremendous mengirimi Anda reward lewat email untuk ditukarkan sebagai PayPal, kartu hadiah, atau transfer bank. Tidak ada pilihan kripto."
   source: "6201d57f50be"
@@ -2443,6 +2968,30 @@ proxyrack.requirements.note:
 proxyrack.short_description:
   text: "Berbagi bandwidth - UUID per perangkat, berfungsi di VPS"
   source: "7c899dc1ba2d"
+proxyrack.rating.cons.1.text:
+  text: "Pusat bantuan ProxyRack menyebutkan bahwa menghapus perangkat akan menghapus penghasilan perangkat itu dari akun Anda, dan penghasilan itu hanya kembali jika perangkat yang sama ditambahkan lagi."
+  source: "72de83fdde0e"
+proxyrack.rating.cons.2.text:
+  text: "ProxyRack can suspend or end a Peer Program account and keep accrued earnings for device-limit or account-rule violations."
+  source: "e3b0c44298fc"
+proxyrack.rating.cons.3.text:
+  text: "ProxyRack pays through Tremendous."
+  source: "e3b0c44298fc"
+proxyrack.rating.cons.4.text:
+  text: "Tremendous requires PayPal account verification for PayPal payouts in India."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.1.text:
+  text: "ProxyRack markets residential connections for web scraping, search analysis and ad verification."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.2.text:
+  text: "ProxyRack says it verifies customer identities and monitors for misuse. It forbids trying stolen login details."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.3.text:
+  text: "ProxyRack’s terms name Secure Privacy Group Limited as the company behind the service."
+  source: "e3b0c44298fc"
+proxyrack.rating.pros.4.text:
+  text: "ProxyRack says it has run proxy networks since 2014."
+  source: "e3b0c44298fc"
 repocket.cashout.notes:
   text: "Repocket menetapkan minimum per akun: $4 sebelum pembayaran pertama dan $2 setelahnya pada Oktober 2026, jauh di bawah $20 yang dulu diiklankan. Metode: Tremendous (ke email Anda) atau USDT di Polygon. Setiap permintaan dikonfirmasi dari tautan yang dikirim lewat email dalam 2 jam, dan hanya satu permintaan yang boleh menunggu dalam satu waktu. Pada Oktober 2026 Repocket menolak permintaan Tremendous dengan pesan \"Please, message support\", sementara USDT di Polygon berhasil."
   source: "4257bc89db22"
@@ -2519,8 +3068,8 @@ repocket.rating.cons.5.text:
   text: "Ketentuan menyebutkan bahwa Repocket dan mitranya menggunakan kapasitas jaringan, tetapi tidak menyebutkan siapa mitranya atau bagaimana mereka diperiksa."
   source: "914de00dcae8"
 repocket.rating.cons.6.text:
-  text: "Trustpilot mencatat Repocket belum membalas ulasan negatif, dan pengulas mengatakan pesan mereka diabaikan."
-  source: "d0919ce86cd1"
+  text: "Ketentuan saat ini menyebutkan Repocket Pte. Ltd. di Singapura; ketentuan lama tidak menyebutkan perusahaan apa pun."
+  source: "c5446659b3fd"
 repocket.rating.cons.7.text:
   text: "Ketentuan saat ini menyebutkan Repocket Pte. Ltd. di Singapura; ketentuan lama tidak menyebutkan perusahaan apa pun."
   source: "c5446659b3fd"
@@ -2542,6 +3091,12 @@ repocket.requirements.note:
 repocket.short_description:
   text: "Berbagi bandwidth - maks 5 perangkat, autentikasi kunci API"
   source: "5851a7eb5769"
+repocket.rating.cons.8.text:
+  text: "Users report waiting weeks for a reply about a withdrawal or getting no reply to their messages."
+  source: "e3b0c44298fc"
+repocket.rating.pros.2.text:
+  text: "Our USDT payout arrived on Polygon about 12 days after we requested it."
+  source: "e3b0c44298fc"
 salad.cashout.notes:
   text: "PayPal atau kartu hadiah melalui toko Salad."
   source: "5128232e4f57"
@@ -2578,6 +3133,30 @@ salad.rating.pros.0.text:
 salad.short_description:
   text: "Berbagi GPU untuk AI - hanya Windows, pembayaran kartu hadiah atau tunai"
   source: "4665796e0965"
+salad.rating.cons.1.text:
+  text: "Unredeemed Salad rewards expire after 12 months without signing in or running the app."
+  source: "e3b0c44298fc"
+salad.rating.cons.2.text:
+  text: "Salad blocks redemptions when an account is suspended or terminated."
+  source: "e3b0c44298fc"
+salad.rating.cons.3.text:
+  text: "Salad relays video for streaming platforms. Its bandwidth guide does not explain how it screens those buyers."
+  source: "e3b0c44298fc"
+salad.rating.cons.4.text:
+  text: "Salad collects a persistent device identifier, hardware details, workloads, and performance data."
+  source: "e3b0c44298fc"
+salad.rating.cons.5.text:
+  text: "Salad can require a mobile number or text verification before redemption."
+  source: "e3b0c44298fc"
+salad.rating.cons.6.text:
+  text: "Salad says GPU earnings depend on job demand and bandwidth earnings vary with region."
+  source: "e3b0c44298fc"
+salad.rating.cons.7.text:
+  text: "Salad says low-end graphics cards can earn very little."
+  source: "e3b0c44298fc"
+salad.rating.pros.1.text:
+  text: "Salad Technologies has operated since 2018 and launched its managed compute service in 2022."
+  source: "e3b0c44298fc"
 sentinel-dvpn.description:
   text: "Sentinel adalah blockchain Layer 1 Cosmos untuk VPN terdesentralisasi. Operator node menjual bandwidth kepada pengguna VPN dengan harga fleksibel (per GB atau per jam). Tersedia panduan penerapan Docker resmi. Proyek lama dengan komunitas yang aktif.\n"
   source: "579e4912549d"
@@ -2608,6 +3187,15 @@ sentinel-dvpn.requirements.min_bandwidth:
 sentinel-dvpn.short_description:
   text: "VPN terdesentralisasi di Cosmos - operator node menjual bandwidth"
   source: "d67d845ed44c"
+sentinel-dvpn.rating.cons.3.text:
+  text: "Sentinel directs node operators to community groups on Telegram and Discord for help."
+  source: "e3b0c44298fc"
+sentinel-dvpn.rating.pros.1.text:
+  text: "Sentinel publishes an official Docker image for its dVPN node."
+  source: "e3b0c44298fc"
+sentinel-dvpn.rating.pros.2.text:
+  text: "Sentinel’s documented node setup uses a locally generated or imported key for on-chain payments."
+  source: "e3b0c44298fc"
 sia-hostd.cashout.notes:
   text: "Penghasilan terkumpul di dompet Siacoin milik host sendiri (dikendalikan frasa pemulihan). Konversikan SC di exchange dan tarik ke bank/kartu dari sana; tidak ada permintaan pembayaran di sisi penyedia.\n"
   source: "d7cd78aecc51"
@@ -2731,6 +3319,24 @@ spide.requirements.note:
 spide.short_description:
   text: "Berbagi bandwidth - berbasis machine ID"
   source: "d991c5cf3130"
+spide.rating.cons.1.text:
+  text: "Spide’s terms identify the operator only as Spide.network."
+  source: "e3b0c44298fc"
+spide.rating.cons.2.text:
+  text: "Spide’s terms prohibit using its app on servers or with VPNs or proxies."
+  source: "e3b0c44298fc"
+spide.rating.cons.3.text:
+  text: "Spide can close an account and cancel accrued earnings if it believes the account details are inaccurate or incomplete."
+  source: "e3b0c44298fc"
+spide.rating.cons.4.text:
+  text: "Spide names uses such as market research and brand protection. Its terms do not explain how it vets those buyers."
+  source: "e3b0c44298fc"
+spide.rating.cons.5.text:
+  text: "Spide collects your device model, approximate location, charging state, and app usage analytics."
+  source: "e3b0c44298fc"
+spide.rating.cons.6.text:
+  text: "Spide and its payment processors can ask for more personal information when you cash out."
+  source: "e3b0c44298fc"
 srbminer-multi.cashout.notes:
   text: "Pool membayar ke alamat Anda saat saldo mencapai ambang Anda. Pool menyimpan saldo sampai membayar Anda."
   source: "8e034725e268"
@@ -2792,11 +3398,11 @@ srbminer-multi.rating.cons.0.text:
   text: "Miner mengambil 2% waktu hashing untuk Pearl dan 0.85% untuk Zano dan Ravencoin."
   source: "2472255145fc"
 srbminer-multi.rating.cons.1.text:
-  text: "Beberapa penyedia hosting melarang penambangan mata uang kripto."
-  source: "75c328007375"
-srbminer-multi.rating.cons.2.text:
   text: "Miner ini bersifat closed source, jadi tidak ada orang di luar pengembangnya yang dapat mengaudit apa yang dijalankannya."
   source: "b2aef0ab418e"
+srbminer-multi.rating.cons.2.text:
+  text: "Listrik GPU bisa lebih mahal daripada koin yang dihasilkan, dan harga Pearl bergerak cepat."
+  source: "5a93bbb42b19"
 srbminer-multi.rating.cons.3.text:
   text: "Listrik GPU bisa lebih mahal daripada koin yang dihasilkan, dan harga Pearl bergerak cepat."
   source: "5a93bbb42b19"
@@ -2815,6 +3421,9 @@ srbminer-multi.requirements.note:
 srbminer-multi.short_description:
   text: "Tambang Pearl dan koin GPU lainnya di GPU NVIDIA"
   source: "21ebe0c11493"
+srbminer-multi.rating.cons.4.text:
+  text: "The licence does not address containers. It limits mining to systems you are authorized to use."
+  source: "e3b0c44298fc"
 storj.cashout.notes:
   text: "Dibayar bulanan dalam USDC di mainnet Ethereum begitu saldo dompet setidaknya empat kali biaya transaksi saat ini; saldo yang lebih kecil dibawa ke bulan berikutnya. Token STORJ hingga pembayaran September 2026. Dasbor di port 14002."
   source: "6208f04947d2"
@@ -2903,11 +3512,11 @@ storj.rating.cons.0.text:
   text: "CoinDesk melaporkan pada 27 Juli 2026 bahwa Storj Labs telah mengajukan perlindungan kepailitan Chapter 11."
   source: "64be355f8a0c"
 storj.rating.cons.1.text:
-  text: "Pembayaran kepada operator node dari sebelum pengajuan masuk ke proses klaim kepailitan."
-  source: "57fc1c448578"
-storj.rating.cons.2.text:
   text: "Node baru ditahan 75%, lalu 50%, lalu 25% penghasilannya dalam sembilan bulan pertama; separuhnya kembali di bulan ke-16 dan sisanya hanya saat keluar dengan benar (graceful exit)."
   source: "73c15c028e81"
+storj.rating.cons.2.text:
+  text: "Pelanggan menyimpan fragmen file terenkripsi dan tidak ada yang meneruskan lalu lintas melalui IP Anda, tetapi kami tidak menemukan di mana Storj menyebutkan siapa pelanggannya atau bagaimana mereka diperiksa."
+  source: "7dec7f83c580"
 storj.rating.cons.3.text:
   text: "Pelanggan menyimpan fragmen file terenkripsi dan tidak ada yang meneruskan lalu lintas melalui IP Anda, tetapi kami tidak menemukan di mana Storj menyebutkan siapa pelanggannya atau bagaimana mereka diperiksa."
   source: "7dec7f83c580"
@@ -2920,9 +3529,6 @@ storj.rating.pros.1.text:
 storj.rating.pros.2.text:
   text: "Tanpa akun: cukup alamat dompet dan email untuk pemberitahuan operator."
   source: "223370a666dc"
-storj.rating.pros.3.text:
-  text: "Node aktif tetap dibayar setelah pengajuan."
-  source: "4fe86a05f5b4"
 storj.requirements.min_bandwidth:
   text: "Unggah 5 Mbps"
   source: "0ad43a8f48e5"
@@ -2935,6 +3541,15 @@ storj.requirements.note:
 storj.short_description:
   text: "Node penyimpanan terdesentralisasi - $1.35/TB disimpan + $1/TB egress"
   source: "c68d5964b002"
+storj.rating.cons.4.text:
+  text: "Some node operators must submit a W-8 tax form before receiving payouts."
+  source: "e3b0c44298fc"
+storj.rating.cons.5.text:
+  text: "Storj said in November that July operator payments were still held pending a bankruptcy court decision."
+  source: "e3b0c44298fc"
+storj.rating.cons.6.text:
+  text: "Storj's operator terms allow only one node per public internet address."
+  source: "e3b0c44298fc"
 supportxmr.cashout.notes:
   text: "SupportXMR membayar ke alamat Anda begitu saldo mencapai ambang Anda (0.1 XMR secara default). Di situsnya Anda juga dapat meminta pembayaran instan mulai 0.01 XMR, dengan biaya 0.001 XMR."
   source: "f3c8eaa23884"
@@ -2980,6 +3595,12 @@ supportxmr.requirements.note:
 supportxmr.short_description:
   text: "Pool penambangan Monero, dipantau lewat alamat pembayaran Anda"
   source: "9addded0c933"
+supportxmr.rating.cons.2.text:
+  text: "We could not find SupportXMR terms that address servers or containers."
+  source: "e3b0c44298fc"
+supportxmr.rating.pros.0.text:
+  text: "SupportXMR’s setup asks for a Monero payout address as the mining username."
+  source: "e3b0c44298fc"
 swarm-bee.cashout.notes:
   text: "Reward terkumpul dalam xBZZ di Gnosis Chain pada alamat dan chequebook node Anda. Tarik lewat API HTTP Bee lokal melalui tunnel SSH, lalu tukar atau jual di platform yang mendukung Gnosis."
   source: "2a62326d31c7"
@@ -3077,8 +3698,8 @@ swarm-bee.rating.cons.1.text:
   text: "Stake 10 xBZZ tidak bisa ditarik setelah dikunci, dan pelanggaran protokol bisa membekukan atau memotong reward."
   source: "7dde48c65b88"
 swarm-bee.rating.cons.2.text:
-  text: "Node aktif dengan stake rata-rata mendapat 11.14 xBZZ per bulan pada Juli 2026, di bawah $1/bulan pada harga yang teramati."
-  source: "eac6428c7f6b"
+  text: "Di Swarm siapa pun bisa mengunggah tanpa izin; node menyimpan potongan data terenkripsi tanpa memeriksa pengunggahnya."
+  source: "230a0412e3df"
 swarm-bee.rating.cons.3.text:
   text: "Di Swarm siapa pun bisa mengunggah tanpa izin; node menyimpan potongan data terenkripsi tanpa memeriksa pengunggahnya."
   source: "230a0412e3df"
@@ -3103,6 +3724,9 @@ swarm-bee.requirements.note:
 swarm-bee.short_description:
   text: "Node penyimpanan Ethereum Swarm Bee: image Docker resmi, dapatkan xBZZ di Gnosis Chain"
   source: "c9850d1746b0"
+swarm-bee.rating.cons.4.text:
+  text: "Fewer than half of active staking nodes won a reward in November 2026, according to Swarm's report."
+  source: "e3b0c44298fc"
 teneo.cashout.notes:
   text: "Hadiah Beacon Drop dibayar dalam USDC ke dompet yang Anda tautkan di Expedition Hub. Hub menampilkan berapa hari waktu yang Anda miliki untuk menautkannya; hadiah tanpa dompet yang ditautkan tepat waktu hangus."
   source: "4edbb3f949fe"
@@ -3128,8 +3752,8 @@ teneo.rating.cons.2.text:
   text: "Tanggal peluncuran, alokasi, maupun proses klaim $TENEO belum dikonfirmasi hingga November 2026, setelah target sebelumnya, kuartal kedua 2026, terlewati."
   source: "77717754fe10"
 teneo.rating.cons.3.text:
-  text: "CashPilot tidak menjalankan Teneo: Anda memasang aplikasi Beacon milik penyedia sendiri, jadi CashPilot tidak dapat menerapkan atau memperbaruinya untuk Anda. Ketentuannya belum diperiksa terkait kontainer."
-  source: "e13c3bdfca7b"
+  text: "Teneo menyatakan lalu lintas berasal dari pelanggan bisnis yang telah diperiksa dan memblokir alamat privat serta port yang rawan penyalahgunaan, tetapi tidak menjelaskan bagaimana pelanggan tersebut diperiksa."
+  source: "b3d1634ab7a1"
 teneo.rating.cons.4.text:
   text: "Teneo menyatakan lalu lintas berasal dari pelanggan bisnis yang telah diperiksa dan memblokir alamat privat serta port yang rawan penyalahgunaan, tetapi tidak menjelaskan bagaimana pelanggan tersebut diperiksa."
   source: "b3d1634ab7a1"
@@ -3145,6 +3769,18 @@ teneo.requirements.note:
 teneo.short_description:
   text: "Aplikasi bandwidth DePIN (Beacon) - Fragments untuk undian USDC musiman, +100 Fragments dengan tautan referal"
   source: "611b2fe95a62"
+teneo.rating.cons.5.text:
+  text: "The ELOOP Foundation operates Teneo Beacon."
+  source: "e3b0c44298fc"
+teneo.rating.cons.6.text:
+  text: "Teneo introduced Beacon in June 2026 as the successor to its original browser-extension Community Node."
+  source: "e3b0c44298fc"
+teneo.rating.cons.7.text:
+  text: "The Beacon help page sends operators to Discord and the FAQ."
+  source: "e3b0c44298fc"
+teneo.rating.cons.8.text:
+  text: "Only one Beacon earns per internet connection. Teneo limits which datacenter hosting providers can earn and pays those at half the Fragment rate."
+  source: "e3b0c44298fc"
 theta-edge.description:
   text: "Theta Network adalah jaringan pengiriman video dan komputasi AI terdesentralisasi yang sudah mapan (sejak 2018). Pengguna menjalankan Edge Node yang berbagi bandwidth, penyimpanan, dan daya komputasi. Kemitraan konten besar. Mendapatkan token TFUEL.\n"
   source: "6d74a9520fd5"
@@ -3163,6 +3799,24 @@ theta-edge.rating.cons.0.text:
 theta-edge.short_description:
   text: "CDN terdesentralisasi + komputasi AI - reward TFUEL, proyek mapan"
   source: "aa7432c1c003"
+theta-edge.rating.cons.1.text:
+  text: "Theta describes video relaying, transcoding and rendering jobs. The Edge Node release gives no details about screening the buyers of that work."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.0.text:
+  text: "Theta Labs publishes an official Docker image for running Edge Node on Linux."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.1.text:
+  text: "Theta’s setup and wallet documentation show how node operators send TFUEL to another wallet."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.2.text:
+  text: "Theta Labs published Edge Node v3.0.6 in 2021."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.3.text:
+  text: "Theta Labs, Inc. is the named company behind Theta’s edge computing technology."
+  source: "e3b0c44298fc"
+theta-edge.rating.pros.4.text:
+  text: "Theta Labs moved the same Edge Node client out of beta in 2026."
+  source: "e3b0c44298fc"
 titan.description:
   text: "Titan Network adalah platform DePIN yang membagikan alamat IP, penyimpanan, dan bandwidth Anda dengan imbalan reward token TNT. Tersedia di Windows, Mac, dan Android. Node berkontribusi pada CDN dan lapisan penyimpanan terdesentralisasi. Penghasilan umumnya berkisar $5-30/bulan tergantung sumber daya yang dibagikan dan lokasi geografis.\n"
   source: "0025b1c985a4"
@@ -3187,6 +3841,27 @@ titan.requirements.min_storage:
 titan.short_description:
   text: "DePIN berbagi IP, penyimpanan, bandwidth - $5-30/bulan"
   source: "799e68401067"
+titan.rating.cons.2.text:
+  text: "Titan documents withdrawals in TNT to compatible crypto wallets."
+  source: "e3b0c44298fc"
+titan.rating.cons.3.text:
+  text: "Titan can close accounts and keep accrued unpaid or locked rewards."
+  source: "e3b0c44298fc"
+titan.rating.cons.4.text:
+  text: "Titan lists enterprise uses such as content delivery and web data collection. Its terms leave general buyer checks unexplained."
+  source: "e3b0c44298fc"
+titan.rating.cons.5.text:
+  text: "Titan’s app privacy notice covers device details, location, diagnostics and network activity."
+  source: "e3b0c44298fc"
+titan.rating.pros.0.text:
+  text: "Titan’s terms list servers among the devices on which its software can run."
+  source: "e3b0c44298fc"
+titan.rating.pros.1.text:
+  text: "Titan traces the project to 2021, when it began building a Filecoin retrieval and delivery layer."
+  source: "e3b0c44298fc"
+titan.rating.pros.2.text:
+  text: "Titan’s terms identify Titan Network as a company incorporated in the Cayman Islands."
+  source: "e3b0c44298fc"
 traffmonetizer.cashout.notes:
   text: "Minimum $10. PayPal tidak lagi tersedia. Simpan satu metode pembayaran di profil terlebih dahulu: USDT di Solana atau TON (biaya terendah), Arbitrum (biaya rendah), atau Tron TRC20 (biaya jaringan tinggi), atau transfer bank mulai $1.000. Alamat pertama yang Anda simpan langsung berlaku; mengubahnya nanti memerlukan konfirmasi email. Dasbor mungkin meminta kontak messenger (WhatsApp, Telegram, atau Skype) sebelum penarikan pertama. Permintaan membayar dalam dolar bulat dan sennya tetap di saldo."
   source: "0bf13220a706"
@@ -3242,8 +3917,8 @@ traffmonetizer.rating.cons.2.text:
   text: "Hanya kripto atau transfer bank mulai $1.000; PayPal sudah tidak ada, dan permintaan hanya membayar dalam dolar bulat."
   source: "ad8194944e13"
 traffmonetizer.rating.cons.3.text:
-  text: "Ketentuan Traffmonetizer hanya mengizinkan IP residensial dan melarang server, VPN, dan proxy, jadi mesin di koneksi hosting melanggarnya."
-  source: "d858b41e4c11"
+  text: "Empat pengulas Trustpilot dari 2023 hingga 2025 melaporkan penghasilan yang sangat lambat, seperti satu sen per hari di empat perangkat, atau hampir dua tahun untuk mencapai $10."
+  source: "16701da2a495"
 traffmonetizer.rating.cons.4.text:
   text: "Empat pengulas Trustpilot dari 2023 hingga 2025 melaporkan penghasilan yang sangat lambat, seperti satu sen per hari di empat perangkat, atau hampir dua tahun untuk mencapai $10."
   source: "16701da2a495"
@@ -3262,6 +3937,18 @@ traffmonetizer.requirements.note:
 traffmonetizer.short_description:
   text: "Berbagi bandwidth - hanya IP residensial, autentikasi berbasis token"
   source: "5c10c688195c"
+traffmonetizer.rating.cons.5.text:
+  text: "The privacy policy lists device model, charging state, location and app analytics."
+  source: "e3b0c44298fc"
+traffmonetizer.rating.cons.6.text:
+  text: "Ketentuan Traffmonetizer hanya mengizinkan IP residensial dan melarang server, VPN, dan proxy, jadi mesin di koneksi hosting melanggarnya."
+  source: "d858b41e4c11"
+traffmonetizer.rating.pros.2.text:
+  text: "Our USDT payout arrived on Arbitrum about two and a half days after we requested it."
+  source: "e3b0c44298fc"
+traffmonetizer.rating.pros.3.text:
+  text: "TraffMonetizer says it verifies marketing and advertising customers before granting access. Its compliance team approves destinations before routing traffic."
+  source: "e3b0c44298fc"
 unmineable.cashout.notes:
   text: "unMineable membayar ke alamat Anda begitu saldo mencapai ambang pembayaran koin tersebut. Ambang berbeda menurut koin dan jaringan; CashPilot membaca ambang yang dilaporkan unMineable untuk alamat Anda."
   source: "119caa81a181"
@@ -3352,6 +4039,15 @@ unmineable.requirements.hosting_note:
 unmineable.short_description:
   text: "Menambang dengan CPU Anda dan dibayar dengan koin pilihan Anda"
   source: "03bd0d4f2004"
+unmineable.rating.cons.4.text:
+  text: "The privacy policy describes activity logs, analytics, and worker and reward records."
+  source: "e3b0c44298fc"
+unmineable.rating.cons.5.text:
+  text: "An ordinary mining setup uses a payout address. The terms allow extra identity verification before payout."
+  source: "e3b0c44298fc"
+unmineable.rating.cons.6.text:
+  text: "unMineable’s terms leave container use unspecified."
+  source: "e3b0c44298fc"
 uprock.cashout.notes:
   text: "Token UPT, ditarik ke dompet Solana mulai 250 UPT, dengan autentikasi dua faktor aktif. Ada biaya penarikan."
   source: "9a70ab978908"
@@ -3374,14 +4070,26 @@ uprock.rating.cons.0.text:
   text: "Pusat bantuan UpRock menyebutkan bahwa penarikan berupa token UPT ke dompet Solana, dengan minimum 250 UPT."
   source: "0e76003a78e8"
 uprock.rating.cons.1.text:
-  text: "Reward berupa token UPT; pengulas dan sebuah ulasan pihak ketiga mengatakan nilainya sangat rendah."
-  source: "15e178a37580"
+  text: "Pusat bantuan UpRock menyebutkan bahwa penarikan berupa token UPT ke dompet Solana, dengan minimum 250 UPT."
+  source: "0e76003a78e8"
 uprock.rating.cons.2.text:
   text: "CashPilot tidak menjalankan UpRock: Anda menggunakan aplikasi atau ekstensi milik penyedia sendiri, jadi CashPilot tidak dapat menerapkan atau memperbaruinya untuk Anda. Ketentuannya belum diperiksa terkait kontainer."
   source: "51f68f082425"
 uprock.short_description:
   text: "Berbagi internet DePIN - pembayaran kripto, utamanya ekstensi browser"
   source: "8a2d46191a56"
+uprock.rating.cons.3.text:
+  text: "UpRock says the app’s base rate can be low and varies with the device’s location and connection."
+  source: "e3b0c44298fc"
+uprock.rating.pros.0.text:
+  text: "UpRock identifies business customers that use spare bandwidth for monitoring and web data collection."
+  source: "e3b0c44298fc"
+uprock.rating.pros.1.text:
+  text: "UpRock says it can verify customers and ask them to prove their right to scrape data."
+  source: "e3b0c44298fc"
+uprock.rating.pros.2.text:
+  text: "UpRock’s acceptable use policy bars abusive traffic and lists uses it can investigate."
+  source: "e3b0c44298fc"
 urnetwork.description:
   text: "URnetwork adalah jaringan VPN dan berbagi bandwidth terdesentralisasi. Anda menghasilkan dengan menyediakan bandwidth sebagai penyedia komunitas. Binary penyedia mengautentikasi dirinya sendiri dengan email dan kata sandi akun Anda (subperintah auth-provide-nya) dan menyimpan JWT sesi yang dihasilkan di volume data. Image Docker resmi dari BringYour, Inc.\n"
   source: "b2d9fdade2ff"
@@ -3407,8 +4115,8 @@ urnetwork.payout.notes:
   text: "Atur coldkey Bittensor di ur.io/app/account/earnings (ditandatangani dengan Talisman, TAO.com, atau dompet WalletConnect), lalu klaim setiap epoch yang sudah final. Klaim membayar gas dalam TAO dari kunci gas EVM. EPOCH YANG TIDAK DIKLAIM KEDALUWARSA, dan pembayaran USDC lama dibatalkan jika tidak ada dompet yang ditautkan dalam 30 hari."
   source: "3b2d56971147"
 urnetwork.rating.cons.0.text:
-  text: "Epoch yang tidak diklaim kedaluwarsa, dan pembayaran USDC lama dibatalkan untuk jaringan yang tidak menautkan dompet dalam 30 hari."
-  source: "8df4496c47ef"
+  text: "URnetwork dulunya bernama BringYour; whitepaper yang diarsipkan masih memakai nama lama."
+  source: "117e18fed61e"
 urnetwork.rating.cons.1.text:
   text: "Sejak Oktober 2026 reward dibayar dalam SN25α, token subnet Bittensor, dan setiap klaim memakan gas dalam TAO."
   source: "f335a63825dc"
@@ -3433,6 +4141,12 @@ urnetwork.referral.bonus.referrer:
 urnetwork.short_description:
   text: "VPN/bandwidth terdesentralisasi - autentikasi email+kata sandi, sesi JWT di volume"
   source: "ee8666358a75"
+urnetwork.rating.pros.3.text:
+  text: "Settlement v2 credits do not expire. URnetwork pays the network fee when it claims on your behalf."
+  source: "e3b0c44298fc"
+urnetwork.rating.pros.4.text:
+  text: "URnetwork pays the network fee when it claims settlement v2 rewards on your behalf."
+  source: "e3b0c44298fc"
 vast-ai.cashout.notes:
   text: "Penghasilan terkumpul di saldo Vast.ai. Tarik melalui Wise, PayPal, atau Stripe."
   source: "4fd2a1b89e19"
@@ -3478,6 +4192,24 @@ vast-ai.requirements.min_storage:
 vast-ai.short_description:
   text: "Marketplace GPU - tetapkan harga sendiri, RTX 3090 ~$0.20-0.40/jam"
   source: "74bf0bdf465f"
+vast-ai.rating.cons.2.text:
+  text: "Vast.ai’s marketplace privacy policy lists broad contact, demographic, and payment data collection."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.3.text:
+  text: "Vast.ai’s publicly filed hosting agreement does not give hosts access to the host software source code."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.4.text:
+  text: "Vast.ai requires a verified account with a payout provider that can receive business payments."
+  source: "e3b0c44298fc"
+vast-ai.rating.cons.5.text:
+  text: "Vast.ai sends hosts to other operators on Discord for machine setup and troubleshooting."
+  source: "e3b0c44298fc"
+vast-ai.rating.pros.2.text:
+  text: "Vast.ai documents hosting from a Linux server."
+  source: "e3b0c44298fc"
+vast-ai.rating.pros.3.text:
+  text: "Vast.ai incorporated in 2016 and launched the marketplace in 2018."
+  source: "e3b0c44298fc"
 wipter.cashout.notes:
   text: "Wipter tidak memiliki dasbor web. Buka aplikasi desktop atau ponsel Wipter, masuk, dan ajukan pembayaran di sana begitu saldo mencapai $20. Wipter hanya membayar dalam USDT di BNB Smart Chain (BEP20), ke dompet yang Anda atur di bagian Payments aplikasi; tidak ada pilihan PayPal."
   source: "80cc5b3e017b"
@@ -3505,6 +4237,30 @@ wipter.referral.bonus.referrer:
 wipter.short_description:
   text: "Berbagi bandwidth - klaim hingga $1/GB, pembayaran min $20"
   source: "01d7d7fa2c7d"
+wipter.rating.cons.1.text:
+  text: "Wipter forfeits unrequested earnings and earnings below the minimum when an account closes."
+  source: "e3b0c44298fc"
+wipter.rating.cons.2.text:
+  text: "Wipter can terminate an account for suspected violations and keep its unpaid earnings."
+  source: "e3b0c44298fc"
+wipter.rating.cons.3.text:
+  text: "Wipter lists uses such as website testing and gives no details on how it checks traffic buyers."
+  source: "e3b0c44298fc"
+wipter.rating.cons.4.text:
+  text: "Wipter’s app terms let it audit internet traffic. Its privacy policy lists location, device details and activity for its website."
+  source: "e3b0c44298fc"
+wipter.rating.cons.5.text:
+  text: "Wipter says earnings depend on traffic, connection quality and location. Rates vary and earnings are not guaranteed."
+  source: "e3b0c44298fc"
+wipter.rating.cons.6.text:
+  text: "Wipter’s desktop sharing service was described as new in 2024."
+  source: "e3b0c44298fc"
+wipter.rating.cons.7.text:
+  text: "The terms name ByteCrafted LLC as Wipter’s operator."
+  source: "e3b0c44298fc"
+wipter.rating.cons.8.text:
+  text: "Wipter’s terms leave container use unaddressed."
+  source: "e3b0c44298fc"
 xmrig.cashout.notes:
   text: "Pool membayar ke alamat Monero Anda saat saldo mencapai ambang Anda. Pool menyimpan saldo sampai membayar Anda."
   source: "50ba1d778c7d"
@@ -3557,11 +4313,11 @@ xmrig.rating.cons.0.text:
   text: "Pembayaran memerlukan XMR yang cukup untuk memenuhi ambang pool Anda."
   source: "4c765903b56d"
 xmrig.rating.cons.1.text:
-  text: "Beberapa penyedia hosting melarang penambangan mata uang kripto."
-  source: "75c328007375"
-xmrig.rating.cons.2.text:
   text: "Listrik tambahan bisa lebih mahal daripada XMR yang dihasilkan."
   source: "e2c2f6aed230"
+xmrig.rating.cons.2.text:
+  text: "Beberapa penyedia hosting melarang penambangan mata uang kripto."
+  source: "75c328007375"
 xmrig.rating.pros.0.text:
   text: "Miner mengirim hash ke pool dan tidak meneruskan lalu lintas orang lain."
   source: "342d4fa7dcfd"
@@ -3580,9 +4336,99 @@ xmrig.short_description:
 kryptex-conflux.rating.cons.0.text:
   text: Anda menyiapkan dan menjalankan penambang di luar CashPilot.
   source: b01c87234b98
+kryptex-conflux.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.3.text:
+  text: "Rigel publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-conflux.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-nexa.rating.cons.0.text:
   text: Anda menyiapkan dan menjalankan penambang di luar CashPilot.
   source: b01c87234b98
+kryptex-nexa.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.3.text:
+  text: "Rigel publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-nexa.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"
 kryptex-tari-cuckaroo29.rating.cons.0.text:
   text: Anda menyiapkan dan menjalankan penambang di luar CashPilot.
   source: b01c87234b98
+kryptex-tari-cuckaroo29.rating.cons.1.text:
+  text: "Unpaid direct-wallet earnings expire after 90 days without mining to that wallet."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.2.text:
+  text: "Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details about buyers or vetting."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.3.text:
+  text: "lolMiner publishes release binaries without source code in its release repository."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.4.text:
+  text: "Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.cons.5.text:
+  text: "Kryptex’s terms give no guidance on running a miner on a server or in a container."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.0.text:
+  text: "Kryptex pays directly to a mining wallet without requiring a Kryptex account."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.1.text:
+  text: "Kryptex documents email confirmation for withdrawals from an auto-convert account."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.2.text:
+  text: "Kryptex Pool answered our support message in about five hours."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.3.text:
+  text: "xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a U.S. trademark filing."
+  source: "e3b0c44298fc"
+kryptex-tari-cuckaroo29.rating.pros.4.text:
+  text: "Kryptex opened its mining pools for direct access in August 2022."
+  source: "e3b0c44298fc"

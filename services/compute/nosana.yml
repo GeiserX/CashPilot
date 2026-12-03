@@ -69,29 +69,34 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
     account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
+    terms_fit: good
+    traffic_transparency: fair
     privacy: unknown
-    identity_checks: unknown
-    support: unknown
+    identity_checks: good
+    support: fair
     earnings_realism: fair
-    longevity: unknown
+    longevity: fair
   notes:
-    payout_record: We found no host reports either way.
+    payout_record: We checked Nosana’s launch and rewards documentation and searched host reports. We
+      could not establish how regularly payouts arrive on time.
     payout_terms: Each host locks a NOS stake sized to its GPU price
-    account_safety: No reports found.
-    terms_fit: Own host software, CashPilot cannot deploy or update it
-    traffic_transparency: Not documented on pages we read.
-    privacy: Not reviewed.
-    identity_checks: Payouts go to a Solana wallet; we did not find other requirements.
-    support: No pattern found.
+    account_safety: Nosana’s terms list grounds for suspension. We found no matching host reports or clear
+      evidence on earned rewards after suspension.
+    terms_fit: Set up the GPU host separately. Nosana now recommends its host service, which replaces
+      the standalone container setup.
+    traffic_transparency: Nosana describes how customers submit GPU jobs. Its terms do not explain how
+      it screens clients.
+    privacy: We checked the privacy policy and the public host agent and node repositories. We could review
+      the source, but could not verify the licenses for the current host agent and node.
+    identity_checks: Nosana describes Solana wallet payments and says it does not currently verify identities.
+    support: Nosana directs hosts to its Discord for tickets about claims and staking.
     earnings_realism: Paid in NOS, dollar value moves with token and demand
-    longevity: Not checked on a primary source.
+    longevity: Nosana opened its public GPU marketplace in January 2025.
   cons:
   - text: Each host must lock a NOS stake sized to its GPU's hourly price.
     criterion: payout_terms
@@ -103,9 +108,29 @@ rating:
     kind: press
     source: https://solanacompass.com/projects/nosana
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Nosana: you use the provider''s own host software, so CashPilot cannot
-      deploy or update it for you. Its terms were not checked for containers.'
+  - text: Nosana describes how customers submit GPU jobs. Its terms do not explain how it screens clients.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://www.nosana.com/terms-and-conditions/
+    checked_on: "2026-12-03"
+  - text: Nosana directs hosts to its Discord for tickets about claims and staking.
+    criterion: support
+    kind: terms
+    source: https://www.nosana.com/support/
+    checked_on: "2026-12-03"
+  - text: Nosana opened its public GPU marketplace in January 2025.
+    criterion: longevity
+    kind: terms
+    source: https://nosana.com/blog/from-solana-depin-to-developer-ready-gpu-cloud/
+    checked_on: "2026-12-03"
+  pros:
+  - text: Nosana documents a container image for the standalone GPU node.
     criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/compute/nosana.yml
-    checked_on: "2026-11-04"
+    kind: terms
+    source: https://learn.nosana.com/hosts/grid-run.html
+    checked_on: "2026-12-03"
+  - text: Nosana describes Solana wallet payments and says it does not currently verify identities.
+    criterion: identity_checks
+    kind: terms
+    source: https://www.nosana.com/privacy-policy/
+    checked_on: "2026-12-03"

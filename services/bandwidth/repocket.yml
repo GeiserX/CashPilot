@@ -125,29 +125,31 @@ obligations:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: poor
     payout_terms: poor
     account_safety: poor
     terms_fit: good
     traffic_transparency: fair
-    privacy: unknown
+    privacy: fair
     identity_checks: fair
     support: fair
     earnings_realism: unknown
     longevity: fair
   notes:
-    payout_record: Reviewers report rejected withdrawals, chasing payment
+    payout_record: Our Polygon payout arrived in about 12 days. Other users report withdrawals rejected
+      without repayment.
     payout_terms: Earnings can be forfeited on suspicion, PayPal removed
     account_safety: Reviewers report cancelled payouts and balances reset to zero
     terms_fit: Own Docker image, terms allow containers you own
     traffic_transparency: Partners use your capacity, who they are is not said
-    privacy: The client is closed source; we did not review the privacy policy in depth.
+    privacy: The privacy policy lists device, session, routing and diagnostic data.
     identity_checks: Verification can be required at any time, payouts depend on it
-    support: No replies to negative reviews, messages ignored
-    earnings_realism: Reviewers report very small amounts, but we have not measured Repocket's earnings
-      against a provider figure.
+    support: Some users report long waits or no answer. Repocket has replied publicly to at least one
+      payout complaint.
+    earnings_realism: We checked the terms and user reports. Demand varies by location, and we could not
+      verify typical earnings on a home connection.
     longevity: Current terms name Repocket Pte. Ltd., older ones no company
   cons:
   - text: Several Trustpilot reviewers report cancelled payouts and balances reset to zero; one says support
@@ -186,17 +188,22 @@ rating:
     kind: terms
     source: https://repocket.com/terms-and-conditions
     checked_on: "2026-11-04"
-  - text: Trustpilot notes Repocket has not replied to negative reviews, and reviewers say messages are
-      ignored.
-    criterion: support
-    kind: user_reports
-    source: https://www.trustpilot.com/review/repocket.com
-    checked_on: "2026-11-04"
   - text: The current terms name Repocket Pte. Ltd. in Singapore; older terms named no company.
     criterion: longevity
     kind: terms
     source: https://repocket.com/terms-and-conditions
     checked_on: "2026-11-04"
+  - text: The privacy policy lists device details, routing data and app usage, including a hashed hardware
+      identifier on supported devices.
+    criterion: privacy
+    kind: terms
+    source: https://repocket.com/privacy-policy
+    checked_on: "2026-12-03"
+  - text: Users report waiting weeks for a reply about a withdrawal or getting no reply to their messages.
+    criterion: support
+    kind: user_reports
+    source: https://www.trustpilot.com/review/repocket.com
+    checked_on: "2026-12-03"
   pros:
   - text: Repocket publishes its own Docker image, repocket/repocket, and its terms allow containers you
       own.
@@ -209,3 +216,8 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/repocket.yml
     checked_on: "2026-11-04"
+  - text: Our USDT payout arrived on Polygon about 12 days after we requested it.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"

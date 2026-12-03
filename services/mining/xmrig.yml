@@ -151,7 +151,7 @@ disclosure:
   account_rules: Most Monero pools identify you by your public payout address.
 
 rating:
-  reviewed_on: "2026-11-25"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: fair
@@ -164,45 +164,49 @@ rating:
     earnings_realism: fair
     longevity: unknown
   notes:
-    payout_record: The pool pays the wallet. We tested pool shares and did not verify a payout.
+    payout_record: We checked the miner's documentation and pool configuration. The selected pool handles
+      payouts, and we have no confirmed payout for this setup.
     payout_terms: The pool sets its payout threshold and any payout fee.
-    account_safety: Pool restrictions vary. We did not review account enforcement across pools.
+    account_safety: We checked XMRig's pool documentation. Enforcement and forfeiture depend on the pool
+      you choose.
     terms_fit: CashPilot can run the miner on an owned machine. Check hosting terms before using a VPS.
     traffic_transparency: The miner submits shares to pools over outbound connections.
     privacy: The source is public. The pool sees your payout address, worker name and IP address.
     identity_checks: MoneroOcean and SupportXMR let workers connect with a public Monero address.
-    support: We did not test support for XMRig or the pools.
+    support: XMRig lists direct and community contact channels. We checked the upstream issue tracker
+      but did not establish a consistent response pattern.
     earnings_realism: Hashrate and electricity prices vary by hardware and location.
-    longevity: We did not review the long-term operation of the pools.
+    longevity: We checked XMRig's public release history and developer listing. We could not verify a
+      legal entity behind the project.
   cons:
-    - text: A payout requires enough XMR to meet your pool threshold.
-      criterion: payout_terms
-      kind: terms
-      source: https://api.moneroocean.stream/config
-      checked_on: "2026-11-25"
-    - text: Some hosting providers prohibit cryptocurrency mining.
-      criterion: terms_fit
-      kind: terms
-      source: https://www.hetzner.com/legal/cloud-server/
-      checked_on: "2026-11-25"
-    - text: The extra electricity can cost more than the XMR earned.
-      criterion: earnings_realism
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/xmrig.md
-      checked_on: "2026-11-25"
+  - text: A payout requires enough XMR to meet your pool threshold.
+    criterion: payout_terms
+    kind: terms
+    source: https://api.moneroocean.stream/config
+    checked_on: "2026-11-25"
+  - text: The extra electricity can cost more than the XMR earned.
+    criterion: earnings_realism
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/xmrig.md
+    checked_on: "2026-11-25"
+  - text: Some hosting providers prohibit cryptocurrency mining.
+    criterion: terms_fit
+    kind: terms
+    source: https://www.hetzner.com/legal/cloud-server/
+    checked_on: "2026-11-25"
   pros:
-    - text: The miner sends hashes to pools and does not relay anyone else's traffic.
-      criterion: traffic_transparency
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md
-      checked_on: "2026-11-25"
-    - text: The miner is open source and the image pins a signed upstream release.
-      criterion: privacy
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md
-      checked_on: "2026-11-25"
-    - text: You can mine with a public Monero address without identifying yourself by name.
-      criterion: identity_checks
-      kind: our_experience
-      source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/xmrig.md
-      checked_on: "2026-11-25"
+  - text: The miner sends hashes to pools and does not relay anyone else's traffic.
+    criterion: traffic_transparency
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md
+    checked_on: "2026-11-25"
+  - text: The miner is open source and the image pins a signed upstream release.
+    criterion: privacy
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/images/xmrig/README.md
+    checked_on: "2026-11-25"
+  - text: You can mine with a public Monero address without identifying yourself by name.
+    criterion: identity_checks
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/xmrig.md
+    checked_on: "2026-11-25"

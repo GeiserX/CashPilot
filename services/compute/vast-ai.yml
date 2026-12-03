@@ -73,31 +73,33 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
     payout_terms: good
     account_safety: unknown
-    terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
-    identity_checks: unknown
-    support: unknown
+    terms_fit: good
+    traffic_transparency: fair
+    privacy: fair
+    identity_checks: fair
+    support: fair
     earnings_realism: fair
-    longevity: unknown
+    longevity: good
   notes:
-    payout_record: We found no host complaint threads either way.
+    payout_record: The payout guide gives the invoicing schedule. We could not verify how regularly funds
+      arrive on time.
     payout_terms: No fee, Wise, PayPal or Stripe from $20, smaller balances roll forward
-    account_safety: No reports found.
-    terms_fit: Own host software on your GPU machine, not run by CashPilot
-    traffic_transparency: Renters run their own containers on your machine; we did not find how they are
-      checked.
-    privacy: Not reviewed.
-    identity_checks: A competitor's summary says hosts must complete identity, tax or business checks
-      before choosing a payout method; we did not confirm it on Vast's own pages.
-    support: No pattern found.
+    account_safety: The filed hosting agreement allows withholding for breaches and preserves accrued
+      payment obligations after termination. We did not find a matching pattern of cash-out bans.
+    terms_fit: Install Vast.ai’s host software separately.
+    traffic_transparency: Vast.ai describes how customers rent GPUs. Its marketplace guide does not explain
+      how it screens renters.
+    privacy: Vast.ai’s publicly filed hosting agreement does not give hosts access to the host software
+      source code.
+    identity_checks: Verification requirements depend on the payout provider and country.
+    support: Vast.ai has direct support for payout issues. We could not verify its response times.
     earnings_realism: Earns only while rented, depends on rental type and reliability
-    longevity: Not checked on a primary source.
+    longevity: Vast.ai incorporated in 2016 and launched the marketplace in 2018.
   cons:
   - text: A host earns only while rented, and Vast's own figures for a consumer GPU depend on rental type
       and reliability score.
@@ -105,12 +107,33 @@ rating:
     kind: terms
     source: https://vast.ai/article/how-much-money-can-you-earn-renting-out-your-gpu-on-vast-ai
     checked_on: "2026-11-04"
-  - text: 'CashPilot does not run Vast.ai: you install Vast''s host software on your own GPU machine, so
-      CashPilot cannot deploy or update it for you. Vast builds hosting around Docker on a Linux host.'
-    criterion: terms_fit
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/services/compute/vast-ai.yml
-    checked_on: "2026-11-04"
+  - text: Vast.ai describes how customers rent GPUs. Its marketplace guide does not explain how it screens
+      renters.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://docs.vast.ai/guides/concepts
+    checked_on: "2026-12-03"
+  - text: Vast.ai’s marketplace privacy policy lists broad contact, demographic, and payment data collection.
+    criterion: privacy
+    kind: terms
+    source: https://vast.ai/privacy
+    checked_on: "2026-12-03"
+  - text: Vast.ai’s publicly filed hosting agreement does not give hosts access to the host software source
+      code.
+    criterion: privacy
+    kind: terms
+    source: https://newsfile.futunn.com/public/NN-PersistNoticeAttachment/7781/20241119/SEDAR_PLUS/CSA_SEDAR_PLUS_NOTICE_RECORD_ID_60110.pdf#page=2
+    checked_on: "2026-12-03"
+  - text: Vast.ai requires a verified account with a payout provider that can receive business payments.
+    criterion: identity_checks
+    kind: terms
+    source: https://docs.vast.ai/host/payment
+    checked_on: "2026-12-03"
+  - text: Vast.ai sends hosts to other operators on Discord for machine setup and troubleshooting.
+    criterion: support
+    kind: terms
+    source: https://docs.vast.ai/host/hosting-overview
+    checked_on: "2026-12-03"
   pros:
   - text: Vast says the rate a host sets is the rate it receives, with no fee deducted.
     criterion: payout_terms
@@ -123,3 +146,13 @@ rating:
     kind: terms
     source: https://docs.vast.ai/host/payment
     checked_on: "2026-11-06"
+  - text: Vast.ai documents hosting from a Linux server.
+    criterion: terms_fit
+    kind: terms
+    source: https://docs.vast.ai/host/hosting-overview
+    checked_on: "2026-12-03"
+  - text: Vast.ai incorporated in 2016 and launched the marketplace in 2018.
+    criterion: longevity
+    kind: terms
+    source: https://vast.ai/about
+    checked_on: "2026-12-03"

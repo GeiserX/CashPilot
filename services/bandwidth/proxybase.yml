@@ -94,10 +94,9 @@ cashout:
   min_amount: 0.2
   currency: USD
   notes: >-
-    The site lists a $0.20 minimum, and a request under $1 went through in
-    October 2026. A request always withdraws the full balance, as USDC on
-    Polygon, POL or Litecoin, to an address you type in. ProxyBase covers the
-    network fee.
+    The site lists a $0.20 minimum. A request always withdraws the full
+    balance, as USDC on Polygon, POL or Litecoin, to an address you type in.
+    ProxyBase covers the network fee.
 
 platforms: [docker, windows, linux]
 
@@ -117,53 +116,60 @@ payout:
 # Provider rating: the verdicts behind the grade (method: services/_ratings.yml,
 # published at docs/ratings.md). The grade itself is computed, never written here.
 rating:
-  reviewed_on: "2026-11-04"
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: good
     payout_terms: fair
-    account_safety: unknown
+    account_safety: fair
     terms_fit: good
-    traffic_transparency: unknown
-    privacy: unknown
+    traffic_transparency: fair
+    privacy: good
     identity_checks: good
     support: unknown
     earnings_realism: fair
     longevity: fair
   notes:
-    payout_record: Our withdrawal of under $1 went through in October 2026
+    payout_record: The October withdrawal was marked complete in the dashboard. We have no matching on-chain
+      transfer.
     payout_terms: Crypto only (USDC, POL, Litecoin), $0.20 minimum
-    account_safety: No reports found.
+    account_safety: The Peer terms allow earnings forfeiture for fraud.
     terms_fit: Own peer client image, supports datacentre IPs
-    traffic_transparency: We did not find who buys the traffic or how buyers are checked.
-    privacy: The peer client is closed source.
+    traffic_transparency: ProxyBase names business buyers and says it vets them. It gives no screening
+      details.
+    privacy: The Peer privacy policy lists limited account, network, device and payout data.
     identity_checks: Only an address typed into the request
     support: No reports found.
-    earnings_realism: Says itself it is new, not the place to maximise earnings
+    earnings_realism: Regional demand governs how much you share. Datacenter rates are lower.
     longevity: Old backend shut in 2026, old-image containers stopped earning
   cons:
-  - text: ProxyBase itself wrote in August 2025 that it is new and not yet the place to maximise earnings.
-    criterion: earnings_realism
-    kind: provider_reply
-    source: https://github.com/engageub/InternetIncome/discussions/239
-    checked_on: "2026-11-04"
   - text: ProxyBase switched peer clients in 2026 and shut the old backend, so containers on the old image
       kept running and stopped earning.
     criterion: longevity
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/proxybase.md
     checked_on: "2026-11-04"
-  - text: Crypto only, as USDC on Polygon, POL or Litecoin, with no fiat method. The minimum is $0.20 and
-      ProxyBase pays the network fee.
+  - text: Crypto only, as USDC on Polygon, POL or Litecoin, with no fiat method. The minimum is $0.20
+      and ProxyBase pays the network fee.
     criterion: payout_terms
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/proxybase.md
     checked_on: "2026-11-04"
+  - text: ProxyBase Peer can take back earnings it attributes to fraudulent activity.
+    criterion: account_safety
+    kind: terms
+    source: https://peer.proxybase.org/terms.html
+    checked_on: "2026-12-03"
+  - text: ProxyBase says it vets business buyers but gives no details on how it does so.
+    criterion: traffic_transparency
+    kind: terms
+    source: https://peer.proxybase.org/privacy.html
+    checked_on: "2026-12-03"
+  - text: ProxyBase pays less for datacenter traffic. Local demand determines how much you can share.
+    criterion: earnings_realism
+    kind: terms
+    source: https://peer.proxybase.org/
+    checked_on: "2026-12-03"
   pros:
-  - text: Our withdrawal of under $1 went through in October 2026.
-    criterion: payout_record
-    kind: our_experience
-    source: https://github.com/GeiserX/CashPilot/blob/main/docs/guides/proxybase.md
-    checked_on: "2026-11-04"
   - text: A withdrawal needs only an address typed into the request.
     criterion: identity_checks
     kind: our_experience
@@ -174,3 +180,13 @@ rating:
     kind: our_experience
     source: https://github.com/GeiserX/CashPilot/blob/main/services/bandwidth/proxybase.yml
     checked_on: "2026-11-04"
+  - text: ProxyBase marked our October USDC withdrawal complete in its dashboard. Receipt is unverified.
+    criterion: payout_record
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: The Peer privacy policy limits device metrics to app version, uptime and total bandwidth shared.
+    criterion: privacy
+    kind: terms
+    source: https://peer.proxybase.org/privacy.html
+    checked_on: "2026-12-03"

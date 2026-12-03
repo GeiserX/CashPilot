@@ -36,32 +36,91 @@ payout:
 collector:
   type: manual
 rating:
-  reviewed_on: '2026-12-03'
+  reviewed_on: "2026-12-03"
   verdicts:
     payout_record: unknown
-    payout_terms: unknown
+    payout_terms: fair
     account_safety: unknown
     terms_fit: fair
-    traffic_transparency: unknown
-    privacy: unknown
-    identity_checks: unknown
-    support: unknown
+    traffic_transparency: fair
+    privacy: fair
+    identity_checks: good
+    support: good
     earnings_realism: unknown
-    longevity: unknown
+    longevity: good
+  notes:
+    payout_record: We checked Kryptex Pool’s payout guide and public reports. They did not establish a
+      pattern of on-time payouts.
+    payout_terms: Kryptex holds auto-converted Bitcoin in an account. Account withdrawal fees and minimums
+      vary. Direct payout starts at 1 CFX.
+    account_safety: We checked the account suspension and inactivity terms and found no policy on paying
+      the balance of a banned account.
+    terms_fit: CashPilot tracks Conflux on Kryptex Pool. You set up its miner separately.
+    traffic_transparency: Kryptex publishes its Stratum endpoints for Conflux shares.
+    privacy: Kryptex lists Rigel among the tools for mining this coin.
+    identity_checks: A direct wallet payout does not require a Kryptex account. Account withdrawals use
+      email confirmation.
+    support: Kryptex Pool offers direct support. It answered our message the same day.
+    earnings_realism: We checked Kryptex's Conflux mining and revenue figures. We did not find measured
+      home earnings to compare with its calculator.
+    longevity: Kryptex Pool has operated under its current brand since opening direct access in 2022.
   cons:
-  - text: You set up and run the miner outside CashPilot.
-    criterion: terms_fit
+  - text: Kryptex lists crypto and Volet for account payouts. Conventional bank or PayPal payouts are
+      absent from its fee schedule.
+    criterion: payout_terms
+    kind: terms
+    source: https://www.kryptex.com/en/fees
+    checked_on: "2026-12-03"
+  - text: Unpaid direct-wallet earnings expire after 90 days without mining to that wallet.
+    criterion: payout_terms
+    kind: terms
+    source: https://pool.kryptex.com/articles/how-long-pool-keep-coins-en
+    checked_on: "2026-12-03"
+  - text: Kryptex identifies its pool as the destination for mining shares. Its setup guide gives no details
+      about buyers or vetting.
+    criterion: traffic_transparency
     kind: terms
     source: https://pool.kryptex.com/en/cfx
-    checked_on: '2026-12-03'
-  notes:
-    payout_record: The current pool lists payout limits. Paid transactions have not been independently verified.
-    payout_terms: Kryptex quotes its pool fee and native payout minimum. Account withdrawal fees vary by method.
-    account_safety: The pool connection documentation covers account setup. We did not compare suspension or recovery reports.
-    terms_fit: "Kryptex documents direct pool connections. We did not verify each hosting company\u2019s mining rules."
-    traffic_transparency: Kryptex publishes its pool addresses and login formats. We did not audit miner traffic.
-    privacy: The pool connection guide describes account and wallet logins. Retention was outside this review.
-    identity_checks: The pool accepts wallet or account login. We did not review identity checks across withdrawal methods.
-    support: The pool links a help centre. We did not test response times.
-    earnings_realism: The pool provides a hashrate calculator. We have no measurements against its estimates.
-    longevity: "The pool is listed as active. We did not check the operator\u2019s financial health."
+    checked_on: "2026-12-03"
+  - text: Rigel publishes release binaries without source code in its release repository.
+    criterion: privacy
+    kind: terms
+    source: https://github.com/rigelminer/rigel
+    checked_on: "2026-12-03"
+  - text: Kryptex's website privacy policy covers browsing activity, device identifiers and diagnostics.
+    criterion: privacy
+    kind: terms
+    source: https://www.kryptex.com/privacy_policy
+    checked_on: "2026-12-03"
+  - text: Kryptex’s terms give no guidance on running a miner on a server or in a container.
+    criterion: terms_fit
+    kind: terms
+    source: https://www.kryptex.com/terms-and-conditions
+    checked_on: "2026-12-03"
+  pros:
+  - text: Kryptex pays directly to a mining wallet without requiring a Kryptex account.
+    criterion: identity_checks
+    kind: terms
+    source: https://pool.kryptex.com/articles/about-pool-en
+    checked_on: "2026-12-03"
+  - text: Kryptex documents email confirmation for withdrawals from an auto-convert account.
+    criterion: identity_checks
+    kind: terms
+    source: https://pool.kryptex.com/en/articles/account-mining-en
+    checked_on: "2026-12-03"
+  - text: Kryptex Pool answered our support message in about five hours.
+    criterion: support
+    kind: our_experience
+    source: https://github.com/GeiserX/CashPilot/blob/main/docs/research/our-payouts.md
+    checked_on: "2026-12-03"
+  - text: xBlock Ventures OÜ identifies itself as the company behind the Kryptex mining platform in a
+      U.S. trademark filing.
+    criterion: longevity
+    kind: press
+    source: https://ttabvue.uspto.gov/ttabvue/ttabvue-92083600-CAN-1.pdf#page=3
+    checked_on: "2026-12-03"
+  - text: Kryptex opened its mining pools for direct access in August 2022.
+    criterion: longevity
+    kind: terms
+    source: https://www.kryptex.com/en/news/kryptex-pool-en
+    checked_on: "2026-12-03"
