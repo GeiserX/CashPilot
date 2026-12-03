@@ -110,16 +110,8 @@ class TestBothInstallsGetTheSameSchema:
 class TestTheWritersStillStampTheValue:
     """The constraint is gone, so the writers are now the only thing setting it."""
 
-    def test_all_four_writers_set_it_explicitly(self):
-        # set_config, set_config_bulk, set_tariff_config, and the one-time
-        # token claim, which writes the enrolled worker's update mode.
-        source = (ROOT / "app" / "database.py").read_text(encoding="utf-8")
-        assert (
-            source.count("INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))") == 4
-        )
-
     @pytest.mark.asyncio
-    async def test_a_written_key_carries_a_timestamp(self, tmp_path):
+    async def test_all_four_writers_set_it_explicitly(self, tmp_path):
         import importlib
 
         from app import database as _database
@@ -128,9 +120,13 @@ class TestTheWritersStillStampTheValue:
         database.DB_DIR = tmp_path
         database.DB_PATH = tmp_path / "w.db"
         await database.init_db()
-        await database.set_config("power_currency", "EUR")
+        await database.set_config("setting", "value")
+        await database.set_config_bulk({"bulk_setting": "value"})
+        await database.set_tariff_config({"power_currency": "EUR"})
+        await database.create_enrollment_token("token-hash", "Example", "manual", None, 60, 2)
+        assert await database.claim_enrollment_token("token-hash", "box", "Example", "example-key", 60)
         stamps = await database.get_config_updated_at()
-        assert stamps.get("power_currency"), "the writer stopped stamping and nothing else does now"
+        assert {"setting", "bulk_setting", "power_currency", "worker_box_upgrade_mode"} <= stamps.keys()
 
     @pytest.mark.asyncio
     async def test_an_unstamped_row_is_reported_as_unknown(self, tmp_path):

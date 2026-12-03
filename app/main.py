@@ -1578,7 +1578,7 @@ async def _push_alert(
 
 
 @i18n.owner_text
-async def _detect_payout(result: Any, *, repocket_email: str | None = None) -> dict[str, str] | None:
+async def _detect_payout(result: Any, *, account: database.PayoutAccount | None = None) -> dict[str, str] | None:
     """Notice a balance drop that looks like a cashout, and ask.
 
     Never records income on its own. A balance also falls for a provider
@@ -1591,13 +1591,12 @@ async def _detect_payout(result: Any, *, repocket_email: str | None = None) -> d
     touched that list — so a detected payout was written to the database and
     then never shown to anybody, which defeats the point of asking.
     """
-    account = {"repocket_email": repocket_email} if repocket_email is not None else {}
+    account_args = {"account": account} if account is not None else {}
     try:
         # Another currency means the user switched coins: no drop to compare.
-        # Repocket's payout tier belongs to the account. A balance read before
-        # the email changed cannot support a payout on the new account.
-        if result.platform == "repocket":
-            previous = await database.get_latest_balance(result.platform, result.currency, account_key="repocket_email")
+        # A balance read before the account changed belongs to its old tier.
+        if account_key := catalog.payout_account_key(result.platform):
+            previous = await database.get_latest_balance(result.platform, result.currency, account_key=account_key)
         else:
             previous = await database.get_latest_balance(result.platform, result.currency)
         if previous is None:
@@ -1605,7 +1604,7 @@ async def _detect_payout(result: Any, *, repocket_email: str | None = None) -> d
         try:
             regained = payouts.balance_change(previous, result.balance)
             withdrawn = await database.withdraw_recovered_payout(
-                result.platform, regained, currency=result.currency, **account
+                result.platform, regained, currency=result.currency, **account_args
             )
         except Exception as exc:  # noqa: BLE001 - must never block detecting a new payout
             withdrawn = False
@@ -1628,7 +1627,7 @@ async def _detect_payout(result: Any, *, repocket_email: str | None = None) -> d
             amount=probable["amount"],
             currency=result.currency,
             fx_rate_usd=exchange_rates.to_usd(1.0, result.currency),
-            **account,
+            **account_args,
         )
         if payout_id is None:
             # One already pending for this platform; a second prompt for the
@@ -2339,8 +2338,13 @@ async def _run_collection() -> None:
                         logger.warning("Could not read node figures for %s: %s", getattr(c, "platform", "?"), exc)
                 # Platforms whose collector was asked to check deployed device ids.
                 device_checked: set[str] = set()
+                payout_accounts: dict[str, database.PayoutAccount] = {}
                 for c in collectors:
                     slug = getattr(c, "platform", "")
+                    if account_key := catalog.payout_account_key(slug):
+                        account = await database.payout_account(account_key)
+                        if account and account.value == config.get(account_key):
+                            payout_accounts[slug] = account
                     link = (catalog.get_service(slug) or {}).get("device_link") if slug else None
                     if not isinstance(link, dict):
                         continue
@@ -2381,10 +2385,12 @@ async def _run_collection() -> None:
                         logger.warning("Collector raised exception: %s", notify.redact(str(result)))
                         success = False
                         continue
-                    repocket_email = config.get("repocket_email") if result.platform == "repocket" else None
-                    account = {"repocket_email": repocket_email} if repocket_email is not None else {}
-                    if account and await database.get_config("repocket_email") != repocket_email:
+                    account = payout_accounts.get(result.platform)
+                    if (account_key := catalog.payout_account_key(result.platform)) and (
+                        account is None or await database.payout_account(account_key) != account
+                    ):
                         continue
+                    account_args = {"account": account} if account is not None else {}
                     if result.error:
                         # Redact FIRST. The comment below explains why the alert is
                         # sanitised; this line used to log the raw string one step
@@ -2506,7 +2512,7 @@ async def _run_collection() -> None:
                             # Compare against the last reading BEFORE writing the new
                             # one: a payout is only visible as the step between two
                             # snapshots.
-                            payout_alert = await _detect_payout(result, **account)
+                            payout_alert = await _detect_payout(result, **account_args)
                             if payout_alert:
                                 alerts.append(payout_alert)
                         await database.upsert_earnings(
@@ -2521,7 +2527,7 @@ async def _run_collection() -> None:
                             earned=earned,
                             payout_address=getattr(result, "payout_address", None),
                             date=getattr(result, "observed_on", None),
-                            **account,
+                            **account_args,
                         )
                         logger.info("Collected %s: %.4f %s", result.platform, result.balance, result.currency)
                         if getattr(result, "hashrate", None) is not None:
