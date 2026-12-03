@@ -396,10 +396,16 @@ class FakeContainer:
         self.status = "running"
         self.docker.started.append(self.name)
 
+    def stop(self, timeout=None):
+        if self.status == "running":
+            self.status = "exited"
+
     def reload(self):
         pass
 
     def remove(self, force=False):
+        if self.status == "running" and not force:
+            raise APIError("cannot remove a running container without force")
         self.docker.container_map.pop(self.name, None)
         self.docker.removed.append(("container", self.name))
 

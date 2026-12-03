@@ -1594,7 +1594,8 @@ class TestServiceManagement:
         ):
             await main._proxy_worker_command(1, "remove", "storj")
 
-        assert proxy.call_args.kwargs["timeout"] == 30 + 300 + 2 * 20
+        # The primary stops first. Each proxied copy gets its own service and tunnel stop time.
+        assert proxy.call_args.kwargs["timeout"] == 30 + 300 + 2 * (300 + 10)
 
     def _setup_proxy(self):
         """Common setup for proxy tests: single online worker, mock httpx."""
