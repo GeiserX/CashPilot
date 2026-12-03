@@ -32,12 +32,13 @@ el('enroll-form');
 let timers = [];
 let nextTimer = 1;
 const replies = [];
+const toasts = [];
 const api = (url, opts) => new Promise((resolve, reject) => replies.push({ url, opts, resolve, reject }));
 const env = {
   document: { getElementById: el, createRange() {} },
   window: { location: { origin: 'http://192.168.1.10:8080' }, getSelection() {} },
   navigator: {},
-  CP: { api, toast() {} },
+  CP: { api, toast(message, kind) { toasts.push(kind); } },
   t: (key) => key,
   loadFleet() {},
   _loopback: false,
@@ -63,6 +64,8 @@ const report = () => console.log(JSON.stringify({
   revokeHidden: el('enroll-revoke').hidden,
   timers: timers.length,
   pending: replies.map(r => r.url),
+  toasts,
+  revokeDisabled: !!el('enroll-revoke').disabled,
 }));
 
 (async () => {
@@ -101,6 +104,27 @@ const report = () => console.log(JSON.stringify({
     await submit(2);
     revoke.resolve({ revoked: true });
     await tick();
+  } else if (['revoked-elsewhere', 'expired', 'joined'].includes(scenario)) {
+    await submit(1);
+    await runTimer();
+    const views = {
+      'revoked-elsewhere': { id: 1, state: 'revoked', worker: null },
+      expired: { id: 1, state: 'expired', worker: null },
+      joined: { id: 1, state: 'used', worker: { name: 'b', enrollment: 'pending' } },
+    };
+    replies.shift().resolve(views[scenario]);
+    await tick();
+  } else if (scenario === 'double-revoke') {
+    await submit(1);
+    el('enroll-revoke').handlers.click();
+    await tick();
+    el('enroll-revoke').handlers.click();
+    await tick();
+    const first = replies.shift();
+    const second = replies.shift();
+    first.resolve({ revoked: true });
+    await tick();
+    if (second) { second.reject(new Error('not revocable')); await tick(); }
   } else if (scenario === 'poll-during-revoke') {
     await submit(1);
     await runTimer();
@@ -170,3 +194,16 @@ def test_a_poll_that_was_in_flight_during_a_revoke_starts_no_new_wait():
     result = _run("poll-during-revoke")
     assert result["status"] == "fleet.enroll.status.revoked"
     assert result["timers"] == 0
+
+
+@pytest.mark.parametrize("scenario", ["revoked-elsewhere", "expired", "joined"])
+def test_no_revoke_button_once_the_token_cannot_be_revoked(scenario):
+    """Revoked elsewhere, past its hour, or used by a server: a click could only fail or mislead."""
+    assert _run(scenario)["revokeHidden"] is True
+
+
+def test_a_second_click_on_revoke_sends_nothing_and_shows_no_error():
+    result = _run("double-revoke")
+    assert result["status"] == "fleet.enroll.status.revoked"
+    assert result["toasts"] == []
+    assert result["pending"] == []
