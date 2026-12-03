@@ -5631,7 +5631,11 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 # the copies that should run there). A trip, or one that cannot be
                 # ruled out, holds the copy whose clone ran behind it.
                 gate = _gate_of(client, destination) if is_isolated(destination) else None
-                seen = [_trip_file(destination), _trip_file(gate)]
+                # One already killed shows no file to read: not known, never clean.
+                seen = [
+                    None if c is not None and c.status != "running" and _exited_killed(c) else _trip_file(c)
+                    for c in (destination, gate)
+                ]
                 if True in seen:
                     # Every copy there ran behind the trip. Its holds go to disk
                     # before the stop: a stop that has to kill the tunnel leaves no

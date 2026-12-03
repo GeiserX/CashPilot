@@ -9931,6 +9931,27 @@ class TestInterruptedCopyMoveRecovery:
 
         assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
 
+    def test_readiness_timeout_holds_the_copy_when_the_gate_was_killed_before_its_read(self, docker, interrupted_move):
+        """The gate is killed (137) before its /run/tripped is read: that file is gone, never read clean. Held."""
+        name, original, clone, _, destination = interrupted_move
+        gate = _gate(docker, destination)
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+        reads, stops, _ = self._ready_goes_missing(destination, trips=False, exit_code=0)
+        with reads, stops:
+            ready_read = destination.exec_run
+
+            def and_the_gate_is_killed(cmd, demux=False):
+                out = ready_read(cmd, demux=demux)
+                if cmd == ["cat", "/run/ready"] and gate.status == "running":
+                    gate.stop()
+                    gate.attrs["State"]["ExitCode"] = 137
+                return out
+
+            with patch.object(destination, "exec_run", and_the_gate_is_killed):
+                proxy_tunnel.recover_moves(0)
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+
     def test_readiness_timeout_holds_the_copy_when_the_gate_pauses_after_its_read(self, docker, interrupted_move):
         """The gate reads clean, then is paused: the stop skips it and it shows no exit. Not known: held."""
         name, original, clone, _, destination = interrupted_move
