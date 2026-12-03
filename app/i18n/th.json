@@ -4499,6 +4499,10 @@
     "text": "แหล่งที่มา: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.risk.unavailable": {
+    "text": "ไม่สามารถตรวจสอบความเสี่ยงของการปรับใช้ได้",
+    "source": "dae49b003177"
+  },
   "app.route.ack.account_risk": {
     "text": "บัญชี {name} ของคุณอาจถูกระงับ: เงื่อนไขของบริการจำกัดหรือห้ามใช้พร็อกซีหรือ VPN เงื่อนไข: {source}",
     "source": "db8a3c7695cf"

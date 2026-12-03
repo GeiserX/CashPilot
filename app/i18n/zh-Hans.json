@@ -4499,6 +4499,10 @@
     "text": "来源：{source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.risk.unavailable": {
+    "text": "无法检查部署风险",
+    "source": "dae49b003177"
+  },
   "app.route.ack.account_risk": {
     "text": "你的 {name} 账户可能会被暂停：其条款限制或禁止使用代理或 VPN。条款：{source}",
     "source": "db8a3c7695cf"

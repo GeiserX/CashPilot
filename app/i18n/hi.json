@@ -4499,6 +4499,10 @@
     "text": "स्रोत: {source}",
     "source": "9f9d70c6e9c0"
   },
+  "app.risk.unavailable": {
+    "text": "डिप्लॉयमेंट के जोखिमों की जाँच नहीं हो सकी",
+    "source": "dae49b003177"
+  },
   "app.route.ack.account_risk": {
     "text": "आपका {name} खाता निलंबित हो सकता है: उसकी शर्तें प्रॉक्सी या VPN को सीमित करती हैं या उसकी मनाही करती हैं। शर्तें: {source}",
     "source": "db8a3c7695cf"

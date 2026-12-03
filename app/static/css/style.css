@@ -1861,9 +1861,16 @@ section { margin-bottom: 28px; }
 .placement-table thead th { vertical-align: bottom; padding-bottom: 5px; }
 .placement-table thead .pg-box { height: auto; padding: 6px 3px 5px; }
 .placement-table .pg-box-off { color: var(--error); }
-/* Worker names come from the device ("motorola motorola one fusion+ (1414f972)")
-   and can be any length; renderPlacement cuts them to 14 characters. */
-.placement-table .pg-box-name { display: inline-block; writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; vertical-align: bottom; }
+/* Keep device suffixes visible and let long names wrap within the header. */
+.placement-table .pg-box-name {
+  display: inline-block;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  max-inline-size: 16em;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: bottom;
+}
 /* Service names wrap, so the box columns and the count keep their place on a phone. */
 .placement-table .pg-svc { text-align: left; font-weight: 500; padding-left: 0; overflow-wrap: anywhere; }
 .placement-table thead .pg-svc { font-weight: 500; }
