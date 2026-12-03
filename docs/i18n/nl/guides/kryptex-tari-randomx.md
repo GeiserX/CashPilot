@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ Open in CashPilot de catalogus, kies Mining en dan Kryptex Pool (Tari RandomX). 
 
 - Minerkosten 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex-poolkosten 2% (PROP). Minimale uitbetaling in de oorspronkelijke munt 200 XTM.
-- [Opnames uit het Kryptex-account](https://www.kryptex.com/en/fees). 0.00001 BTC via Lightning (andere methoden verschillen).
+- [Opnames uit het Kryptex-account](https://www.kryptex.com/en/fees). Via Lightning bedragen de opnamekosten 2% en is de minimumopname 0.00001 BTC. Bij andere methoden gelden andere voorwaarden.

@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ Trong CashPilot, mở danh mục, chọn Đào coin rồi chọn Kryptex Pool (T
 
 - Phí phần mềm đào 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Phí nhóm đào Kryptex 2% (PROP). Mức trả tối thiểu bằng đồng đã đào 200 XTM.
-- [Rút tiền từ tài khoản Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC qua Lightning (các phương thức khác tùy loại).
+- [Rút tiền từ tài khoản Kryptex](https://www.kryptex.com/en/fees). Qua Lightning, phí rút là 2% và mức rút tối thiểu là 0.00001 BTC. Các phương thức khác có điều kiện riêng.

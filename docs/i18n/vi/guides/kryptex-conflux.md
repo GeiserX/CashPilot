@@ -1,5 +1,5 @@
 ---
-source_hash: 3a0b6f1db8c7
+source_hash: 09160efbdb11
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
@@ -7,17 +7,18 @@ source_hash: 3a0b6f1db8c7
 
 Chạy lolMiner trên GPU để đào Conflux. Kiểm tra số dư trên bảng điều khiển Kryptex.
 
-[ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
-
-`0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270`
+[lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 ```sh
-./lolMiner --algo OCTOPUS --pool cfx.kryptex.network:8027 \
-  --tls on --user MINING_USERNAME/Worker1
+printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&
+  tar -xzf lolMiner_v1.98a_Lin64.tar.gz &&
+  cd 1.98a &&
+  ./lolMiner --algo OCTOPUS --pool cfx.kryptex.network:8027 \
+    --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Kiểm tra phần việc được chấp nhận trên trang nhóm đào.](https://pool.kryptex.com/cfx)
 
 - Phí phần mềm đào 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/blob/1.98a/README.md).
 - Phí nhóm đào Kryptex 1% (PPS+). Mức trả tối thiểu bằng đồng đã đào 1 CFX.
-- [Rút tiền từ tài khoản Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC qua Lightning (các phương thức khác tùy loại).
+- [Rút tiền từ tài khoản Kryptex](https://www.kryptex.com/en/fees). Qua Lightning, phí rút là 2% và mức rút tối thiểu là 0.00001 BTC. Các phương thức khác có điều kiện riêng.

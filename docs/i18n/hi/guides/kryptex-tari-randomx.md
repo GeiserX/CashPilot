@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ CashPilot में कैटलॉग खोलें, माइनिंग �
 
 - माइनर शुल्क 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex पूल शुल्क 2% (PROP). मूल कॉइन में न्यूनतम भुगतान 200 XTM.
-- [Kryptex खाते से निकासी](https://www.kryptex.com/en/fees). Lightning से 0.00001 BTC (अन्य तरीके अलग-अलग).
+- [Kryptex खाते से निकासी](https://www.kryptex.com/en/fees). Lightning पर निकासी शुल्क 2% और न्यूनतम निकासी 0.00001 BTC है। दूसरे तरीकों की दरें अलग हैं।

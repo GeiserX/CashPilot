@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ Di CashPilot, buka Katalog, pilih Penambangan lalu Kryptex Pool (Tari RandomX). 
 
 - Biaya penambang 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Biaya pool Kryptex 2% (PROP). Pembayaran minimum dalam koin asli 200 XTM.
-- [Penarikan dari akun Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC via Lightning (metode lain berbeda).
+- [Penarikan dari akun Kryptex](https://www.kryptex.com/en/fees). Untuk Lightning, biaya penarikan 2% dan penarikan minimum 0.00001 BTC. Ketentuan metode lain berbeda.

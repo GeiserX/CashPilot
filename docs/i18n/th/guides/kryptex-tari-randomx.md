@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ source_hash: 7202a601964b
 
 - ค่าธรรมเนียมโปรแกรมขุด 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - ค่าธรรมเนียมพูล Kryptex 2% (PROP). ยอดจ่ายขั้นต่ำในเหรียญที่ขุด 200 XTM.
-- [การถอนจากบัญชี Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC ผ่าน Lightning (วิธีอื่นแตกต่างกัน).
+- [การถอนจากบัญชี Kryptex](https://www.kryptex.com/en/fees). การถอนผ่าน Lightning มีค่าธรรมเนียม 2% และยอดถอนขั้นต่ำ 0.00001 BTC วิธีอื่นมีเงื่อนไขต่างกัน

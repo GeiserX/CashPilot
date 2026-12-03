@@ -1,5 +1,5 @@
 ---
-source_hash: 058e72bfaaff
+source_hash: ebbc3c74b397
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -7,17 +7,18 @@ source_hash: 058e72bfaaff
 
 Tari Cuckaroo29 माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।
 
-[ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
-
-`0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270`
+[lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 ```sh
-./lolMiner --algo CR29 --pool xtm-c29.kryptex.network:8040 \
-  --tls on --user MINING_USERNAME/Worker1
+printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&
+  tar -xzf lolMiner_v1.98a_Lin64.tar.gz &&
+  cd 1.98a &&
+  ./lolMiner --algo CR29 --pool xtm-c29.kryptex.network:8040 \
+    --tls on --user MINING_USERNAME/Worker1
 ```
 
 [पूल पेज पर स्वीकार किए गए शेयर देखें।](https://pool.kryptex.com/xtm-c29)
 
 - माइनर शुल्क 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Kryptex पूल शुल्क 2% (PROP). मूल कॉइन में न्यूनतम भुगतान 200 XTM.
-- [Kryptex खाते से निकासी](https://www.kryptex.com/en/fees). Lightning से 0.00001 BTC (अन्य तरीके अलग-अलग).
+- [Kryptex खाते से निकासी](https://www.kryptex.com/en/fees). Lightning पर निकासी शुल्क 2% और न्यूनतम निकासी 0.00001 BTC है। दूसरे तरीकों की दरें अलग हैं।

@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ CashPilot’ta kataloğu açın, Madencilik’i ve ardından Kryptex Pool (Tari 
 
 - Madenci ücreti 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex havuz ücreti 2% (PROP). Kazılan para biriminde minimum ödeme 200 XTM.
-- [Kryptex hesabından çekim](https://www.kryptex.com/en/fees). Lightning ile 0.00001 BTC (diğer yöntemler değişir).
+- [Kryptex hesabından çekim](https://www.kryptex.com/en/fees). Lightning çekim ücreti %2, asgari çekim tutarı 0.00001 BTC'dir. Diğer yöntemlerin koşulları değişir.

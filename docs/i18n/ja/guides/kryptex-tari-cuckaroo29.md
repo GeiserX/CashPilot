@@ -1,5 +1,5 @@
 ---
-source_hash: 058e72bfaaff
+source_hash: ebbc3c74b397
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -7,17 +7,18 @@ source_hash: 058e72bfaaff
 
 GPU で lolMiner を実行して Tari Cuckaroo29 をマイニングします。 Kryptex のダッシュボードで残高を確認します。
 
-[ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
-
-`0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270`
+[lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 ```sh
-./lolMiner --algo CR29 --pool xtm-c29.kryptex.network:8040 \
-  --tls on --user MINING_USERNAME/Worker1
+printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&
+  tar -xzf lolMiner_v1.98a_Lin64.tar.gz &&
+  cd 1.98a &&
+  ./lolMiner --algo CR29 --pool xtm-c29.kryptex.network:8040 \
+    --tls on --user MINING_USERNAME/Worker1
 ```
 
 [プールのページで受理されたシェアを確認します。](https://pool.kryptex.com/xtm-c29)
 
 - マイナー手数料 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Kryptex Pool の手数料 2% (PROP). 元の通貨での最低支払額 200 XTM.
-- [Kryptex アカウントからの出金](https://www.kryptex.com/en/fees). Lightning で 0.00001 BTC（ほかの方法は異なります）.
+- [Kryptex アカウントからの出金](https://www.kryptex.com/en/fees). Lightning の出金手数料は 2%、最低出金額は 0.00001 BTC です。他の方法では条件が異なります。

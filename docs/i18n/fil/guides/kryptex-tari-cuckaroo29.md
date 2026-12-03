@@ -1,5 +1,5 @@
 ---
-source_hash: 058e72bfaaff
+source_hash: ebbc3c74b397
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -7,17 +7,18 @@ source_hash: 058e72bfaaff
 
 Patakbuhin ang lolMiner sa iyong GPU para magmina ng Tari Cuckaroo29. Tingnan ang balanse sa dashboard ng Kryptex.
 
-[ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
-
-`0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270`
+[lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 ```sh
-./lolMiner --algo CR29 --pool xtm-c29.kryptex.network:8040 \
-  --tls on --user MINING_USERNAME/Worker1
+printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&
+  tar -xzf lolMiner_v1.98a_Lin64.tar.gz &&
+  cd 1.98a &&
+  ./lolMiner --algo CR29 --pool xtm-c29.kryptex.network:8040 \
+    --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Tingnan ang mga tinanggap na share sa pool page.](https://pool.kryptex.com/xtm-c29)
 
 - Bayad sa miner 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
 - Bayad sa Kryptex Pool 2% (PROP). Minimum na payout sa katutubong coin 200 XTM.
-- [Mga withdrawal mula sa Kryptex account](https://www.kryptex.com/en/fees). 0.00001 BTC sa Lightning (iba-iba sa ibang paraan).
+- [Mga withdrawal mula sa Kryptex account](https://www.kryptex.com/en/fees). Sa Lightning, 2% ang bayad at 0.00001 BTC ang pinakamababang halaga ng pag-withdraw. Iba-iba ang singil sa ibang paraan.

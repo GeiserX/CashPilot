@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ CashPilot 카탈로그에서 채굴을 선택한 후 Kryptex Pool (Tari RandomX)
 
 - 채굴기 수수료 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex Pool 수수료 2% (PROP). 채굴한 코인의 최소 지급액 200 XTM.
-- [Kryptex 계정 출금](https://www.kryptex.com/en/fees). Lightning으로 0.00001 BTC(다른 방법은 다름).
+- [Kryptex 계정 출금](https://www.kryptex.com/en/fees). Lightning 출금 수수료는 2%이며 최소 출금액은 0.00001 BTC입니다. 다른 방식은 조건이 다릅니다.

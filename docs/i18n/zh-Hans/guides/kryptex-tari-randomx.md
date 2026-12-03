@@ -1,5 +1,5 @@
 ---
-source_hash: 7202a601964b
+source_hash: b15f461a505b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
@@ -13,4 +13,4 @@ source_hash: 7202a601964b
 
 - 挖矿软件费 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
 - Kryptex 矿池费 2% (PROP). 原币最低支付额 200 XTM.
-- [Kryptex 账户提现](https://www.kryptex.com/en/fees). 通过 Lightning 0.00001 BTC（其他方式各不相同）.
+- [Kryptex 账户提现](https://www.kryptex.com/en/fees). 通过 Lightning 提现的手续费为 2%，最低提现金额为 0.00001 BTC。其他方式的条件各不相同。
