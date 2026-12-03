@@ -253,6 +253,26 @@ class TestConfig:
 
         asyncio.run(run())
 
+    def test_repocket_email_timestamp_tracks_account_changes(self, db):
+        async def run():
+            email = "first@example.test"
+            old = "2026-01-01 00:00:00"
+            await database.set_config("repocket_email", email)
+            conn = await database._get_db()
+            try:
+                await conn.execute("UPDATE config SET updated_at = ? WHERE key = 'repocket_email'", (old,))
+                await conn.commit()
+            finally:
+                await conn.close()
+            await database.set_config("repocket_email", email)
+            await database.set_config_bulk({"repocket_email": email, "repocket_password": "new-password"})
+            await database.set_tariff_config({"repocket_email": email})
+            assert (await database.get_config_updated_at())["repocket_email"] == old
+            await database.set_config_bulk({"repocket_email": "other@example.test"})
+            assert (await database.get_config_updated_at())["repocket_email"] > old
+
+        asyncio.run(run())
+
     def test_set_tariff_config_reports_only_an_actual_clear(self, db):
         async def run():
             data = {
