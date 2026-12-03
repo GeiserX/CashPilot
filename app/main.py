@@ -10632,6 +10632,21 @@ async def api_earnings_daily(request: Request, days: int = 7) -> list[dict[str, 
     return await database.get_daily_earnings(days)
 
 
+async def _after_first_payout_for_credentials(slug: str, confirmed: list[dict[str, Any]]) -> bool:
+    """Use payouts observed after the current collector credentials were saved."""
+    if not confirmed:
+        return False
+
+    from app.collectors import _COLLECTOR_ARGS
+
+    stamps = await database.get_config_updated_at()
+    credential_keys = [f"{slug}_{key}" for key in _COLLECTOR_ARGS.get(slug, []) if not key.startswith("?")]
+    since = max((stamps.get(key, "") for key in credential_keys), default="")
+    # Both stamps are UTC SQLite timestamps. An older record may belong to a
+    # previous account, and a stamp at the same second cannot establish order.
+    return bool(since and any((payout.get("detected_at") or "") > since for payout in confirmed))
+
+
 @app.get("/api/earnings/breakdown")
 async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
     """Per-service earnings breakdown with cashout eligibility."""
@@ -10648,8 +10663,8 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
         slug = row["platform"]
         svc = catalog.get_service(slug)
         cashout = (svc.get("cashout", {}) if svc else {}) or {}
-        after_first = cashout.get("min_after_first") is not None and bool(
-            await database.get_payouts(slug, confirmed_only=True)
+        after_first = cashout.get("min_after_first") is not None and await _after_first_payout_for_credentials(
+            slug, await database.get_payouts(slug, confirmed_only=True)
         )
         min_amount = payouts.min_payout(svc, after_first=after_first)
         balance = float(row["balance"])
@@ -11784,6 +11799,11 @@ async def api_payouts(request: Request, platform: str | None = None) -> dict[str
     """Payouts, split into confirmed income and drops still awaiting a human."""
     _require_auth_api(request)
     rows = await database.get_payouts(platform=platform)
+    slugs = {row.get("platform") for row in rows}
+    services = {slug: catalog.get_service(slug) for slug in slugs if slug}
+    for row in rows:
+        if (service := services.get(row.get("platform"))) and (currency := row.get("currency")):
+            row["currency"] = payouts.payout_currency(service, currency)
     return {
         "confirmed": [r for r in rows if r.get("confirmed")],
         "probable": [r for r in rows if not r.get("confirmed")],
@@ -12044,8 +12064,10 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
     # leaves the declared minimum alone.
     balance_currency = (history[-1].get("currency") if history else None) or None
     confirmed = await database.get_payouts(platform=slug, confirmed_only=True)
-    after_first = bool(confirmed)
     cashout = service.get("cashout") or {}
+    after_first = cashout.get("min_after_first") is not None and await _after_first_payout_for_credentials(
+        slug, confirmed
+    )
     declared_currency = payouts.min_payout_currency(service)
     record_currency = declared_currency if cashout.get("prefer_payout_currency") else None
     if balance_currency:
