@@ -494,7 +494,9 @@ def _hold_for_trip(name: str) -> None:
     with _held_lock:
         try:
             names = _read_names(TRIPPED_MARKER)
-            if name not in names:
+            if name in names:
+                _flush_unchanged(TRIPPED_MARKER)  # the write that said so may not be on disk yet
+            else:
                 _write_names(TRIPPED_MARKER, names | {name})
             pending = name + _WATCHDOG_CLEAR_SUFFIX
             stops = _read_names(HELD_MARKER)
