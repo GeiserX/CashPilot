@@ -751,6 +751,10 @@ def test_the_page_shows_the_key_and_adds_it_to_the_block():
     ]
     assert f"CASHPILOT_UI_KEY={eid}" in text
     assert "8443" in text
+    # No box or phone checks the key in this release: the note must not say it stops impostors.
+    note = text.split('id="fleet-port-note">', 1)[1].split("</p>", 1)[0]
+    assert "once they support it" in note and "it does not stop another machine posing as this UI" in note
+    assert "so no other machine can pose" not in note
 
 
 def test_a_port_that_did_not_open_is_not_offered():

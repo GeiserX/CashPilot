@@ -8744,8 +8744,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "Jeśli port <code>{port}</code> jest opublikowany, maszyny i telefony mogą też raportować na nim przez TLS i tam sprawdzać ten klucz, więc żadna inna maszyna nie może podszyć się pod to UI.",
-    "source": "b6b82d75537c"
+    "text": "Jeśli port <code>{port}</code> jest opublikowany, maszyny i telefony będą mogły raportować na nim przez TLS, gdy zaczną to obsługiwać. Ten klucz jest pokazany, aby mogły go wtedy sprawdzać. Do tego czasu nie powstrzymuje on innej maszyny przed podszyciem się pod to UI.",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "Port floty jest wyłączony (CASHPILOT_FLEET_PORT=off).",

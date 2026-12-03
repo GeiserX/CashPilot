@@ -8744,8 +8744,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "Si el puerto <code>{port}</code> está publicado, los equipos y los teléfonos también pueden informar por TLS en él y comprobar esta clave allí, así ninguna otra máquina puede hacerse pasar por esta UI.",
-    "source": "b6b82d75537c"
+    "text": "Si el puerto <code>{port}</code> está publicado, los equipos y los teléfonos podrán informar por TLS en él cuando lo admitan. Esta clave se muestra para que entonces la comprueben. Hasta que lo hagan, no impide que otra máquina se haga pasar por esta UI.",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "El puerto de la flota está desactivado (CASHPILOT_FLEET_PORT=off).",

@@ -8744,8 +8744,8 @@
     "source": "32e507376ef9"
   },
   "fleet.identity.note_html": {
-    "text": "Si le port <code>{port}</code> est publié, les machines et les téléphones peuvent aussi s'y signaler en TLS et y vérifier cette clé, ainsi aucune autre machine ne peut se faire passer pour cette interface.",
-    "source": "b6b82d75537c"
+    "text": "Si le port <code>{port}</code> est publié, les machines et les téléphones pourront s'y signaler en TLS dès qu'ils le prendront en charge. Cette clé est affichée pour qu'ils la vérifient alors. D'ici là, elle n'empêche pas une autre machine de se faire passer pour cette interface.",
+    "source": "7e48313eac82"
   },
   "fleet.identity.off": {
     "text": "Le port du parc est désactivé (CASHPILOT_FLEET_PORT=off).",
