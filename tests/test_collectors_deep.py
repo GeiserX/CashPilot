@@ -351,6 +351,7 @@ class TestPacketStreamDeep:
             '<script>// window.userData = {"balance": 99}</script>',
             '<script>/* window.userData = {"balance": 99} */</script>',
             '<p>window.userData = {"balance": 99}</p>',
+            '<script>let unrelated = true;</script	 unused><p>window.userData = {"balance": 99};</p><script></script>',
             '<script>$window.userData = {"balance": 99};</script>',
         ],
     )
