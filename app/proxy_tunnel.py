@@ -2077,8 +2077,9 @@ def _clone_into(
         with contextlib.suppress(Exception):
             member.stop(timeout=orchestrator._get_stop_timeout(service or ""))
         member.reload()
-        if getattr(member, "status", "") in _LIVE:
+        if getattr(member, "status", "") not in ("created", "exited", "dead"):
             # Never two of one copy at once: the provider would see one device twice.
+            # Proof it is down, not just not running: a paused one can be unpaused.
             raise ProxyTunnelError(t("err.proxy_tunnel.did_not_stop_not_moved", name=name))
         member.rename(aside)
     except Exception:
