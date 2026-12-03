@@ -1451,6 +1451,72 @@ def test_desktop_host_forward_drops_private_destinations_after_any_host_rewrite(
     assert "-d 192.168.0.0/16" not in _render("host_chain_rules filter-CPVM-FWD", False)
 
 
+def _host_fwd_verdict(chain: list[str], dst: str) -> str:
+    """What CPVM-FWD does with a NEW packet from the veth to the uplink whose
+    destination a stateless host rewrite set to dst (no DNAT state)."""
+    addr = ipaddress.ip_address(dst)
+    for rule in chain:
+        words = rule.split()
+        opts = dict(zip(words[2::2], words[3::2], strict=False))
+        if "--ctstate" in opts or opts.get("-i", "cpvm-host") != "cpvm-host" or opts.get("-o", "eth0") != "eth0":
+            continue
+        if "-d" in opts and addr not in ipaddress.ip_network(opts["-d"]):
+            continue
+        return opts["-j"]
+    return "end of chain"
+
+
+def test_desktop_host_forward_drops_every_destination_the_namespace_drops():
+    # The namespace checks the address the guest sent. A stateless host rule
+    # (nft `ip daddr set`) can rewrite an allowed public address, after that
+    # check, to a public-numbered LAN on the uplink, to the host itself or to
+    # the home's public IP: none is in the fixed private ranges. The host's
+    # chain drops the namespace's whole set, taken from the fence in force.
+    body = r"""
+render_ns_rules >"$STATE/fence.rules"
+echo "## ns"; cat "$STATE/fence.rules"
+echo "## host"; host_chain_rules filter-CPVM-FWD
+"""
+    out = _render(body, True)
+    ns, host = out.split("## host\n")
+    ns_drops = {
+        re.search(r"-d (\S+)", r).group(1)
+        for r in ns.splitlines()
+        if r.startswith("-A FORWARD -i cpvm-tap -d") and r.endswith("-j DROP")
+    }
+    chain = host.splitlines()
+    host_drops = {re.search(r"-d (\S+)", r).group(1) for r in chain if " -d " in r and r.endswith("-j DROP")}
+    assert {"203.0.113.0/24", "198.51.100.7/32", "203.0.113.9/32"} <= ns_drops
+    assert ns_drops <= host_drops, ns_drops - host_drops
+    for dst in ("203.0.113.5", "203.0.113.9", "198.51.100.7", "192.168.1.10"):
+        assert _host_fwd_verdict(chain, dst) == "DROP", dst
+    # The control: an ordinary internet address still leaves.
+    assert _host_fwd_verdict(chain, "1.1.1.1") == "ACCEPT"
+    # Written in `iptables -S`'s own order, so a pass that changes nothing
+    # writes nothing, and before the uplink's accept.
+    accept = chain.index("-A CPVM-FWD -i cpvm-host -o eth0 -m comment --comment cashpilot-vm -j ACCEPT")
+    rule = "-A CPVM-FWD -d 198.51.100.7/32 -i cpvm-host -m comment --comment cashpilot-vm -j DROP"
+    assert rule in chain and chain.index(rule) < accept
+
+
+def test_a_desktop_fence_rewrite_puts_the_host_chain_in_again_before_the_link_comes_up():
+    # The host's chain carries the fence's destination drops, so a rewrite
+    # (a new public IP, a new route) must reach it before the raise: the
+    # chain the pass checked first still holds the old set.
+    body = (
+        _GUARD_DESKTOP
+        + r"""
+rm -f "$STATE/fence.rules" "$STATE/fence.golden"; path_inputs() { echo p; }
+apply_ns_rules() { :; }; ns_base_ok() { :; }; ns_filter_matches() { printf '## iptables\nx\n'; }
+ns_fingerprint() { printf '## links\nlo\n## iptables\nx\n'; }
+host_rules_ensure() { echo "host chain from $(cat "$STATE/fence.rules" 2>/dev/null || echo nothing)" >>"$CALLS"; }
+guard_pass; cat "$CALLS"
+"""
+    )
+    out = _ok(_desktop(body)).splitlines()
+    assert out == ["host chain from nothing", "cut", "host chain from rules", "connect"], out
+
+
 def test_desktop_mode_puts_in_no_port_forward_on_the_host():
     # No CPVM-PRE or CPVM-OUT: a LAN peer that dials this computer's address
     # never reaches the worker. The control: server mode puts in all five.

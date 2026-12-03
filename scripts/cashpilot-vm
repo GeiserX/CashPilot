@@ -831,9 +831,10 @@ host_chain_rules() {
 # Fails with no path, so the guard never writes a chain without its uplink.
 # In iptables -S's own order, so a pass that changes nothing writes nothing.
 host_chain_rules_desktop() {
-  local path uplink entry
+  local path uplink entry dsts d
   path=$(guest_path) || return 1
   uplink=${path%% *}
+  dsts=$(fence_dest_drops) || return 1
   case "$1" in
     nat-CPVM-POST) echo "-A CPVM-POST -s $VETH_NET -o $uplink -m comment --comment $TAG -j MASQUERADE" ;;
     filter-CPVM-FWD)
@@ -846,6 +847,12 @@ host_chain_rules_desktop() {
       for entry in "${BLOCKED[@]}"; do
         echo "-A CPVM-FWD -d ${entry#* } -i $VETH_HOST -m comment --comment $TAG -j DROP"
       done
+      # The rest of what the namespace drops by destination (the host's
+      # addresses, public routes off the path, policy-routed prefixes, the
+      # home's public IP): a rewrite can land on any of them too.
+      for d in $dsts; do
+        echo "-A CPVM-FWD -d $d -i $VETH_HOST -m comment --comment $TAG -j DROP"
+      done
       echo "-A CPVM-FWD -i $VETH_HOST -o $uplink -m comment --comment $TAG -j ACCEPT"
       echo "-A CPVM-FWD -o $VETH_HOST -m conntrack --ctstate RELATED,ESTABLISHED -m comment --comment $TAG -j ACCEPT"
       echo "-A CPVM-FWD -i $VETH_HOST -m comment --comment $TAG -j DROP"
@@ -856,6 +863,19 @@ host_chain_rules_desktop() {
       echo "-A CPVM-IN -i $VETH_HOST -m comment --comment $TAG -j DROP"
       ;;
   esac
+}
+
+# The destinations the fence in force drops beyond the fixed BLOCKED ranges,
+# from $STATE/fence.rules, in its order. None before the first fence is
+# written: the guest's link stays down until then, and the guard puts the
+# host's chains in again from the new rules before it raises the link. A
+# fence that cannot be read fails this.
+fence_dest_drops() {
+  local f="$STATE/fence.rules" rules
+  [ -e "$f" ] || return 0
+  rules=$(cat "$f") || return 1
+  awk -v tap="$TAP" '$1 == "-A" && $2 == "FORWARD" && $3 == "-i" && $4 == tap && $5 == "-d" &&
+    $10 ~ /^cpvm:(host|connected|egress)-/ && $NF == "DROP" {print $6}' <<<"$rules"
 }
 
 # table chain hook-chain match
@@ -1489,6 +1509,13 @@ guard_check() {
       ! mv -f "$STATE/fence.rules.new" "$STATE/fence.rules"; then
       rm -f "$STATE/fence.golden.new" "$STATE/fence.rules.new"
       guard_fail "the fence could not be saved to $STATE"
+      return 1
+    fi
+    # Desktop mode: the host's chain drops what the new fence drops, so it is
+    # put in again from it, with the guest still cut off, before the raise.
+    if is_desktop && ! host_rules_ensure; then
+      echo failed >"$RUN_DIR/host_rules"
+      guard_fail "the host's forwarding or NAT rules could not be put back, so the guest is cut off"
       return 1
     fi
     guard_gen_own || { guard_fail "the generation counter could not be written"; return 1; }
