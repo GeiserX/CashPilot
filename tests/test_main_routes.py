@@ -727,6 +727,46 @@ class TestPageRoutes:
         assert "  " not in note
         assert "The fleet port did not open: CASHPILOT_FLEET_PORT must be a port number or off" in note
 
+    @pytest.mark.parametrize(
+        ("state", "fleet_lines"),
+        [("running", True), ("listener_failed", False)],
+    )
+    def test_the_copy_button_builds_the_block_the_page_shows(self, client, state, fleet_lines):
+        """Run the rendered page's real copyWorkerEnv in node, open and closed fleet port."""
+        node = shutil.which("node")
+        if node is None:
+            pytest.skip("node is not installed")
+        eid = "4c1d" + "e" * 60
+        status = {"state": state, "endpoint_id": eid, "short": eid[:10], "port": 9443, "error": "busy"}
+        with _auth_owner(), patch("app.fleet_tls.status", return_value=status):
+            page = client.get("/fleet").text
+        start = page.index("  const _uiKey = ")
+        consts = page[start : page.index("\n", page.index("  const _fleetUrl = ", start))]
+        fn_start = page.index("  window.copyWorkerEnv = async function()")
+        fn = page[fn_start : page.index("\n  };\n", fn_start) + 5]
+        script = (
+            "const window = {location: {hostname: 'ui.lan'}};\n"
+            "const _loopback = false;\n" + consts + "\nlet _apiKey = '', _apiKeyNote = '', copied = null;\n"
+            "async function fetchApiKey() { _apiKey = 'k-123'; }\n"
+            "const document = {getElementById: () => ({textContent: 'http://ui.lan:8080'})};\n"
+            "const navigator = {clipboard: {writeText: async (text) => { copied = text; }}};\n"
+            "const CP = {toast() {}};\n"
+            "const t = (k) => k;\n"
+            "function showWorkerEnvFallback() {}\n"
+            + fn
+            + "\nwindow.copyWorkerEnv().then(() => process.stdout.write(JSON.stringify(copied)));\n"
+        )
+        out = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True, timeout=30)
+        copied = json.loads(out.stdout).split("\n")
+        expected = ["CASHPILOT_UI_URL=http://ui.lan:8080"]
+        if fleet_lines:
+            expected += [f"CASHPILOT_UI_KEY={eid}", "CASHPILOT_UI_FLEET_URL=https://ui.lan:9443"]
+        expected += ["CASHPILOT_API_KEY=k-123", "CASHPILOT_WORKER_NAME=server-name"]
+        assert copied == expected
+        # The block shown on the page carries the same keys in the same order.
+        block = page.split('<code id="worker-env">', 1)[1].split("</code>", 1)[0]
+        assert [line.split("=", 1)[0] for line in block.splitlines()] == [line.split("=", 1)[0] for line in copied]
+
     def test_fleet_no_auth(self, client):
         with _no_auth():
             resp = client.get("/fleet", follow_redirects=False)

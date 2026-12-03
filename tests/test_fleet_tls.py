@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import errno
 import hashlib
 import http.client
 import json
 import logging
 import os
+import socket
 import ssl
 import stat
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
@@ -320,12 +326,20 @@ def _client_ctx(max_version: ssl.TLSVersion | None = None) -> ssl.SSLContext:
     return ctx
 
 
+#: SSLSocket.get_unverified_chain() is Python 3.13+, and pyproject allows 3.12:
+#: the tests that read the peer chain skip there, the other wire tests still run.
+HAS_CHAIN = hasattr(ssl.SSLSocket, "get_unverified_chain")
+needs_chain = pytest.mark.skipif(not HAS_CHAIN, reason="SSLSocket.get_unverified_chain needs Python 3.13+")
+
+
 def _request(port, method, path, body=None, *, ctx=None, pin=None, headers=None):
     """One HTTPS request in a thread. With ``pin``, nothing is sent before the chain passes."""
     conn = http.client.HTTPSConnection("127.0.0.1", port, context=ctx or fleet_tls.pinning_client_context(), timeout=10)
     try:
         conn.connect()
         if pin is not None:
+            if not HAS_CHAIN:
+                pytest.skip("SSLSocket.get_unverified_chain needs Python 3.13+")
             fleet_tls.verify_pinned_chain(conn.sock.get_unverified_chain(), {pin})
         data = json.dumps(body).encode() if body is not None else None
         hdrs = {"Content-Type": "application/json", **(headers or {})}
@@ -335,7 +349,7 @@ def _request(port, method, path, body=None, *, ctx=None, pin=None, headers=None)
         info = {
             "version": conn.sock.version(),
             "has_ticket": conn.sock.session.has_ticket if conn.sock.session else False,
-            "peer_certs": len(conn.sock.get_unverified_chain()),
+            "peer_certs": len(conn.sock.get_unverified_chain()) if HAS_CHAIN else None,
         }
         return resp.status, {k.lower(): v for k, v in resp.getheaders()}, payload, info
     finally:
@@ -381,7 +395,8 @@ async def test_earnings_import_runs_the_real_handler_over_tls13(listener):
     assert json.loads(body) == {"status": "ok", "imported": 0, "skipped": [], "source": "box-1"}
     assert auth.await_count == 1 and auth.await_args.args[1] == "box-1"
     assert info["version"] == "TLSv1.3"
-    assert info["peer_certs"] == 2, "the server sends [leaf, identity certificate]"
+    if HAS_CHAIN:
+        assert info["peer_certs"] == 2, "the server sends [leaf, identity certificate]"
     # The app's own middleware ran, but HSTS is kept off this port.
     assert headers.get("x-content-type-options") == "nosniff"
     assert "strict-transport-security" not in headers
@@ -416,6 +431,15 @@ async def test_heartbeat_gets_the_same_answer_as_on_the_dashboard_port(listener)
         ("GET", "/api/workers/heartbeat"),
         ("POST", "/api/login"),
         ("POST", "/api/workers/heartbeat/"),
+        # uvicorn percent-decodes ``path``: these aliases decode to a fleet
+        # route, and only the literal request target may reach the app.
+        ("POST", "/api/workers/%68eartbeat"),
+        ("POST", "/api%2Fworkers/heartbeat"),
+        ("POST", "/api/workers/earnings%2Dimport"),
+        ("POST", "//api/workers/heartbeat"),
+        ("POST", "/api/workers//heartbeat"),
+        ("OPTIONS", "/api/workers/heartbeat"),
+        ("PUT", "/api/workers/earnings-import"),
     ],
 )
 async def test_every_other_path_is_404(listener, method, path):
@@ -424,6 +448,69 @@ async def test_every_other_path_is_404(listener, method, path):
     )
     assert status == 404
     assert json.loads(body) == {"detail": "Not Found"}
+
+
+@pytest.mark.asyncio
+async def test_head_on_a_fleet_route_is_404(listener):
+    status, _, _, _ = await asyncio.to_thread(_request, listener.bound_port, "HEAD", "/api/workers/heartbeat")
+    assert status == 404
+
+
+@pytest.mark.asyncio
+async def test_a_query_string_does_not_change_the_route(listener):
+    """raw_path is the path without the query, so the literal route still reaches the handler."""
+    with patch("app.main.FLEET_API_KEY", ""):
+        status, _, _, _ = await asyncio.to_thread(
+            _request, listener.bound_port, "POST", "/api/workers/heartbeat?x=1", {"name": "b", "client_id": "b"}
+        )
+    assert status == 503  # the real handler's answer with no fleet key configured, not the 404
+
+
+def _asgi_call(scope):
+    """Run FleetApp on one scope; return what reached the app and what was sent."""
+    reached: list[dict] = []
+    sent: list[dict] = []
+
+    async def inner(scope, receive, send):
+        reached.append(scope)
+
+    async def receive():
+        return {"type": "http.request", "body": b""}
+
+    async def send(message):
+        sent.append(message)
+
+    asyncio.run(fleet_tls.FleetApp(inner)(scope, receive, send))
+    return reached, sent
+
+
+def _http_scope(method, path, raw_path):
+    return {"type": "http", "method": method, "path": path, "raw_path": raw_path, "headers": []}
+
+
+def test_fleet_app_forwards_only_the_literal_route():
+    reached, _ = _asgi_call(_http_scope("POST", "/api/workers/heartbeat", b"/api/workers/heartbeat"))
+    assert len(reached) == 1
+    for raw in (b"/api/workers/%68eartbeat", b"/api%2fworkers/heartbeat", b"/api/workers/heartbeat%00"):
+        reached, sent = _asgi_call(_http_scope("POST", "/api/workers/heartbeat", raw))
+        assert not reached, raw
+        assert sent[0]["status"] == 404
+    # A server that sends no raw_path gets no route either.
+    reached, sent = _asgi_call({"type": "http", "method": "POST", "path": "/api/workers/heartbeat", "headers": []})
+    assert not reached and sent[0]["status"] == 404
+
+
+def test_fleet_app_closes_a_websocket_before_accepting_it():
+    """A websocket on a fleet route never reaches the app: closed before accept (uvicorn sends 403)."""
+    scope = {
+        "type": "websocket",
+        "path": "/api/workers/heartbeat",
+        "raw_path": b"/api/workers/heartbeat",
+        "headers": [],
+    }
+    reached, sent = _asgi_call(scope)
+    assert not reached
+    assert [m["type"] for m in sent] == ["websocket.close"]
 
 
 @pytest.mark.asyncio
@@ -465,6 +552,7 @@ async def test_no_client_certificate_is_requested(listener, tmp_path):
     assert hs.CERTIFICATE_REQUEST not in seen
 
 
+@needs_chain
 @pytest.mark.asyncio
 async def test_a_pinning_client_accepts_the_real_ui_and_refuses_another(listener, tmp_path):
     real = bytes.fromhex(fleet_tls.status()["endpoint_id"])
@@ -704,3 +792,499 @@ def test_the_copied_block_carries_the_fleet_lines_after_the_http_url():
     html = FLEET.read_text(encoding="utf-8")
     assert "CASHPILOT_UI_KEY=${_uiKey}\\nCASHPILOT_UI_FLEET_URL=${_fleetUrl}\\n" in html
     assert "`CASHPILOT_UI_URL=${uiUrl}\\n${fleetLines}CASHPILOT_API_KEY=${_apiKey}" in html
+
+
+# ---------------------------------------------------------------------------
+# The fleet port never takes the dashboard's own port
+# ---------------------------------------------------------------------------
+
+
+def test_dashboard_port_is_read_like_the_dashboard_host(monkeypatch):
+    monkeypatch.delenv("UVICORN_PORT", raising=False)
+    dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
+    cmd = next(line for line in dockerfile.splitlines() if line.startswith("CMD "))
+    assert fleet_tls.dashboard_port(json.loads(cmd[4:])) == 8080
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--port=9000"]) == 9000
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--port", "1", "--port", "2"]) == 2
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app"]) == 8000
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--uds", "/tmp/s"]) is None
+    monkeypatch.setenv("UVICORN_PORT", "8123")
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app"]) == 8123
+    assert fleet_tls.dashboard_port(["uvicorn", "app.main:app", "--port", "8080"]) == 8080
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.mark.asyncio
+async def test_the_dashboard_port_is_refused_as_the_fleet_port(tmp_path, monkeypatch):
+    port = _free_port()
+    monkeypatch.setattr(fleet_tls.sys, "argv", ["uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)])
+    monkeypatch.setenv("CASHPILOT_FLEET_PORT", str(port))
+    fl = fleet_tls.FleetListener(object(), host="127.0.0.1", folder=tmp_path)
+    await fl.start()
+    s = fleet_tls.status()
+    assert s["state"] == "listener_failed", s
+    assert f"CASHPILOT_FLEET_PORT is {port}, the dashboard's own port ({port})" in s["error"]
+    assert fl.server is None
+    with socket.socket() as probe:  # nothing holds the port
+        probe.bind(("127.0.0.1", port))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX process handling")
+def test_a_real_dashboard_still_serves_when_the_fleet_port_names_its_port(tmp_path):
+    """The real app under real uvicorn: the fleet port refuses, the dashboard binds and answers."""
+    port = _free_port()
+    data = tmp_path / "data"
+    data.mkdir()
+    env = {**os.environ, "CASHPILOT_DATA_DIR": str(data), "CASHPILOT_FLEET_PORT": str(port)}
+    env.pop("UVICORN_PORT", None)
+    root = Path(__file__).resolve().parents[1]
+    cmd = [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)]
+    proc = subprocess.Popen(cmd, cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    try:
+        answer = None
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline and proc.poll() is None:
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                conn.request("GET", "/api/health")
+                answer = conn.getresponse().status
+                conn.close()
+                break
+            except OSError:
+                time.sleep(0.2)
+        assert proc.poll() is None, "the dashboard exited:\n" + (proc.communicate(timeout=10)[0] or "")
+        assert answer in (200, 503), answer  # plain HTTP from the dashboard's own health route
+    finally:
+        proc.terminate()
+        try:
+            out = proc.communicate(timeout=20)[0]
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            out = proc.communicate()[0]
+    assert "the dashboard's own port" in out, out[-3000:]
+    assert "address already in use" not in out.lower(), out[-3000:]
+
+
+# ---------------------------------------------------------------------------
+# Two starts on one data folder
+# ---------------------------------------------------------------------------
+
+
+def _run_competitor(folder: Path, results: dict) -> threading.Thread:
+    """Another start on the same folder, in a thread with its own lock file descriptor."""
+
+    def go():
+        try:
+            identity, ctx, sock = fleet_tls._prepare(folder, "127.0.0.1", 0)
+            sock.close()
+            results["competitor"] = identity.endpoint_id
+        except Exception as exc:  # noqa: BLE001 - reported by the test
+            results["competitor"] = exc
+
+    t = threading.Thread(target=go)
+    t.start()
+    t.join(timeout=0.5)  # under the lock it waits here; without it, it finishes
+    return t
+
+
+def _pair_matches(folder: Path, eid: str) -> bool:
+    key = serialization.load_pem_private_key((folder / ".identity_key").read_bytes(), None)
+    return fleet_tls.endpoint_id(key.public_key()) == eid and fleet_tls._leaf_matches(
+        key, folder / ".tls_key", folder / ".tls_chain.pem"
+    )
+
+
+def test_two_starts_without_hard_links_publish_one_identity(tmp_path, monkeypatch):
+    """The no-link fallback checks, then renames: another start between the two must not win twice."""
+
+    def no_links(*_a, **_k):
+        raise PermissionError(1, "Operation not permitted")
+
+    real_rename = os.rename
+    results: dict = {}
+    threads: list[threading.Thread] = []
+
+    def rename_with_a_competitor(src, dst):
+        if not threads:  # the first start, between its check and its rename
+            threads.append(_run_competitor(tmp_path, results))
+        real_rename(src, dst)
+
+    monkeypatch.setattr(fleet_tls.os, "link", no_links)
+    monkeypatch.setattr(fleet_tls.os, "rename", rename_with_a_competitor)
+    first = fleet_tls._prepare(tmp_path, "127.0.0.1", 0)
+    first[2].close()
+    threads[0].join(timeout=10)
+    assert results["competitor"] == first[0].endpoint_id, "the second start replaced the first one's identity"
+    assert _pair_matches(tmp_path, first[0].endpoint_id)
+
+
+def test_two_starts_never_mix_their_leaves(tmp_path, monkeypatch):
+    """A leaf made again by two starts at once: the key and the chain on disk stay one pair."""
+    fleet_tls.load_or_create_identity(tmp_path)
+    real_replace = os.replace
+    results: dict = {}
+    threads: list[threading.Thread] = []
+    calls: list[str] = []
+
+    def replace_with_a_competitor(src, dst):
+        calls.append(str(dst))
+        if str(dst).endswith(".tls_chain.pem") and not threads:  # after the key, before the chain
+            threads.append(_run_competitor(tmp_path, results))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(fleet_tls.os, "replace", replace_with_a_competitor)
+    first = fleet_tls._prepare(tmp_path, "127.0.0.1", 0)
+    first[2].close()
+    threads[0].join(timeout=10)
+    assert not isinstance(results["competitor"], Exception), results["competitor"]
+    assert _pair_matches(tmp_path, first[0].endpoint_id), "the key and chain on disk are from two starts"
+
+
+def test_the_no_link_fallback_never_replaces_a_key(tmp_path, monkeypatch):
+    fleet_tls.load_identity(tmp_path)
+    key = tmp_path / ".identity_key"
+    before = key.read_bytes()
+
+    def no_links(*_a, **_k):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(fleet_tls.os, "link", no_links)
+    with fleet_tls._folder_lock(tmp_path) as lock_error:
+        assert lock_error is None
+        assert fleet_tls._write_new(key, b"other", 0o600, replace=False) is False
+    # Without the lock the fallback refuses rather than check-then-rename.
+    with pytest.raises(PermissionError):
+        fleet_tls._write_new(key, b"other", 0o600, replace=False, locked=False)
+    assert key.read_bytes() == before
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_the_lock_file_is_private(tmp_path):
+    fleet_tls.load_identity(tmp_path)
+    assert stat.S_IMODE((tmp_path / ".fleet_tls.lock").stat().st_mode) == 0o600
+
+
+def test_without_the_lock_files_are_only_read_or_linked(tmp_path, monkeypatch):
+    """A lock that cannot be taken (read-only /data): existing files load, nothing is replaced."""
+    made = fleet_tls.load_identity(tmp_path)
+
+    def no_lock(*_a, **_k):
+        raise OSError(errno.ENOLCK, "No locks available")
+
+    monkeypatch.setattr(fleet_tls.fcntl, "flock", no_lock)
+    assert fleet_tls.load_identity(tmp_path).endpoint_id == made.endpoint_id
+    # A leaf that must be made again needs the lock.
+    (tmp_path / ".tls_chain.pem").unlink()
+    with pytest.raises(OSError, match=r"\.fleet_tls\.lock"):
+        fleet_tls.load_identity(tmp_path)
+    assert not (tmp_path / ".tls_chain.pem").exists()
+    # A new identity is still published by hard link, which never replaces one.
+    fresh = tmp_path / "fresh"
+    fresh.mkdir()
+    with pytest.raises(OSError):  # its leaf then needs the lock
+        fleet_tls.load_identity(fresh)
+    assert (fresh / ".identity_key").exists()
+    # ...and not at all where only the check-then-rename fallback would work.
+    monkeypatch.setattr(fleet_tls.os, "link", lambda *_a, **_k: (_ for _ in ()).throw(PermissionError(1, "no links")))
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    with pytest.raises(PermissionError):
+        fleet_tls.load_identity(bare)
+    assert not (bare / ".identity_key").exists()
+
+
+_RACE_CHILD = r"""
+import os, random, sys, time
+sys.path.insert(0, sys.argv[3])
+from app import fleet_tls
+folder, me = sys.argv[1], sys.argv[2]
+real_rename, real_replace = os.rename, os.replace
+def slow_rename(a, b):
+    time.sleep(random.uniform(0, 0.03)); real_rename(a, b)
+def slow_replace(a, b):
+    time.sleep(random.uniform(0, 0.03)); real_replace(a, b)
+def no_link(*a, **k):
+    raise PermissionError(1, "no links")
+os.rename, os.replace, os.link = slow_rename, slow_replace, no_link
+open(os.path.join(folder, "ready-" + me), "w").close()
+while not os.path.exists(os.path.join(folder, "go")):
+    time.sleep(0.001)
+try:
+    identity, ctx, sock = fleet_tls._prepare(fleet_tls.Path(folder), "127.0.0.1", 0)
+    sock.close()
+    print("OK", identity.endpoint_id)
+except Exception as exc:
+    print("ERR", type(exc).__name__, exc)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="flock is POSIX")
+def test_many_processes_starting_at_once_end_with_one_identity_and_one_pair(tmp_path):
+    """Real processes, real flock: every round ends with one identity, a matching pair, and no error."""
+    root = str(Path(__file__).resolve().parents[1])
+    script = tmp_path / "child.py"
+    script.write_text(_RACE_CHILD)
+    for round_no in range(10):
+        folder = tmp_path / f"round-{round_no}"
+        folder.mkdir()
+        procs = [
+            subprocess.Popen(
+                [sys.executable, str(script), str(folder), str(i), root],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+            for i in range(5)
+        ]
+        deadline = time.monotonic() + 60
+        while len(list(folder.glob("ready-*"))) < len(procs) and time.monotonic() < deadline:
+            time.sleep(0.01)
+        (folder / "go").touch()
+        outs = [p.communicate(timeout=60)[0].strip() for p in procs]
+        assert all(o.startswith("OK ") for o in outs), outs
+        ids = {o.split()[1] for o in outs}
+        assert len(ids) == 1, f"round {round_no}: {len(ids)} identities were handed out"
+        assert _pair_matches(folder, ids.pop()), f"round {round_no}: the key and chain do not match"
+
+
+# ---------------------------------------------------------------------------
+# Directory fsync
+# ---------------------------------------------------------------------------
+
+
+def _dir_fsync_raising(err: int):
+    real = os.fsync
+
+    def fsync(fd):
+        if stat.S_ISDIR(os.fstat(fd).st_mode):
+            raise OSError(err, os.strerror(err))
+        return real(fd)
+
+    return fsync
+
+
+@pytest.mark.asyncio
+async def test_a_directory_fsync_io_error_is_the_unwritable_state(tmp_path, monkeypatch):
+    monkeypatch.setattr(fleet_tls.os, "fsync", _dir_fsync_raising(errno.EIO))
+    with pytest.raises(OSError) as ei:
+        fleet_tls.load_identity(tmp_path)
+    assert ei.value.errno == errno.EIO
+    fl = fleet_tls.FleetListener(object(), host="127.0.0.1", port=0, folder=tmp_path / "other")
+    (tmp_path / "other").mkdir()
+    await fl.start()
+    s = fleet_tls.status()
+    assert s["state"] == "unwritable" and s["path"] == str(tmp_path / "other"), s
+    assert fl.server is None
+
+
+@pytest.mark.parametrize("err", [errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP])
+def test_a_directory_fsync_the_filesystem_does_not_support_is_ignored(tmp_path, monkeypatch, err):
+    monkeypatch.setattr(fleet_tls.os, "fsync", _dir_fsync_raising(err))
+    made = fleet_tls.load_identity(tmp_path)
+    monkeypatch.undo()
+    assert fleet_tls.load_identity(tmp_path).endpoint_id == made.endpoint_id
+
+
+# ---------------------------------------------------------------------------
+# The serving task owns the status
+# ---------------------------------------------------------------------------
+
+
+def _assert_not_offered():
+    s = fleet_tls.status()
+    assert s["state"] == "listener_failed", s
+    text = _render_identity_block(s)
+    assert 'id="fleet-port-note"' not in text
+    lines = text.split('<code id="worker-env">', 1)[1].splitlines()
+    assert [line.split("=", 1)[0] for line in lines] == [
+        "CASHPILOT_UI_URL",
+        "CASHPILOT_API_KEY",
+        "CASHPILOT_WORKER_NAME",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_returns_after_opening_is_not_offered(tmp_path):
+    from app.main import app
+
+    fl = fleet_tls.FleetListener(app, host="127.0.0.1", port=0, folder=tmp_path)
+    await fl.start()
+    assert fleet_tls.status()["state"] == "running"
+    fl.server.should_exit = True  # uvicorn returns cleanly, without stop()
+    await asyncio.wait_for(fl.task, 10)
+    _assert_not_offered()
+    assert "stopped" in fleet_tls.status()["error"]
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", fl.bound_port))  # the listener is closed
+    await fl.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_fails_right_after_opening_is_not_offered(tmp_path, monkeypatch):
+    """started, then an error before the startup poll looks: the failure must stand."""
+    import uvicorn
+
+    from app.main import app
+
+    async def boom(self):
+        raise RuntimeError("main loop died")
+
+    monkeypatch.setattr(uvicorn.Server, "main_loop", boom)
+    fl = fleet_tls.FleetListener(app, host="127.0.0.1", port=0, folder=tmp_path)
+    await fl.start()
+    await asyncio.wait_for(asyncio.gather(fl.task, return_exceptions=True), 10)
+    _assert_not_offered()
+    assert "main loop died" in fleet_tls.status()["error"]
+    await fl.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_never_starts_is_cancelled_and_failed(tmp_path, monkeypatch):
+    import uvicorn
+
+    from app.main import app
+
+    async def hang(self, sockets=None):
+        await asyncio.Event().wait()
+
+    monkeypatch.setattr(uvicorn.Server, "startup", hang)
+    monkeypatch.setattr(fleet_tls, "STARTUP_TIMEOUT", 0.3, raising=False)
+    fleet_tls._set_status(state="not_started")
+    fl = fleet_tls.FleetListener(app, host="127.0.0.1", port=0, folder=tmp_path)
+    await fl.start()
+    s = fleet_tls.status()
+    assert s["state"] == "listener_failed" and "did not start" in s["error"], s
+    assert fl.task.done(), "the serving task was left running"
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", fl.bound_port))
+    await fl.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_slow_setup_does_not_hold_up_the_dashboard(tmp_path, monkeypatch):
+    """Key files and the bind run in a thread, and the lifespan stops waiting after SETUP_TIMEOUT."""
+    real_load = fleet_tls.load_or_create_identity
+    real_create_server = socket.create_server
+    made: list[socket.socket] = []
+
+    def slow_load(*args, **kwargs):
+        time.sleep(1.0)  # a slow disk or a lock held by another start
+        return real_load(*args, **kwargs)
+
+    def create_server(*args, **kwargs):
+        sock = real_create_server(*args, **kwargs)
+        made.append(sock)
+        return sock
+
+    monkeypatch.setattr(fleet_tls, "load_or_create_identity", slow_load)
+    monkeypatch.setattr(fleet_tls.socket, "create_server", create_server)
+    monkeypatch.setattr(fleet_tls, "SETUP_TIMEOUT", 0.2, raising=False)
+    fl = fleet_tls.FleetListener(object(), host="127.0.0.1", port=0, folder=tmp_path)
+    ticks = 0
+
+    async def ticker():
+        nonlocal ticks
+        while True:
+            ticks += 1
+            await asyncio.sleep(0.01)
+
+    tick = asyncio.create_task(ticker())
+    started = time.monotonic()
+    await fl.start()
+    elapsed = time.monotonic() - started
+    tick.cancel()
+    s = fleet_tls.status()
+    assert s["state"] == "listener_failed" and "not ready within" in s["error"], s
+    assert elapsed < 0.9, elapsed
+    assert ticks >= 5, "the event loop was blocked during setup"
+    assert fl.server is None
+    await asyncio.sleep(1.5)  # the late setup finishes in its thread
+    assert len(made) == 1 and made[0].fileno() == -1, "the late setup kept its socket open"
+
+
+# ---------------------------------------------------------------------------
+# Key files others can read
+# ---------------------------------------------------------------------------
+
+
+def test_a_loose_identity_key_of_this_user_is_made_private(tmp_path, caplog):
+    made = fleet_tls.load_identity(tmp_path)
+    key = tmp_path / ".identity_key"
+    key.chmod(0o644)
+    with caplog.at_level(logging.WARNING, logger="app.fleet_tls"):
+        again = fleet_tls.load_identity(tmp_path)
+    assert again.endpoint_id == made.endpoint_id
+    assert stat.S_IMODE(key.stat().st_mode) == 0o600
+    assert "readable by other users" in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_a_loose_identity_key_of_another_user_closes_the_port_and_is_kept(tmp_path, monkeypatch, caplog):
+    """Simulated with a different effective uid, so it runs without root too."""
+    fleet_tls.load_identity(tmp_path)
+    key = tmp_path / ".identity_key"
+    key.chmod(0o640)
+    before = key.read_bytes()
+    other = os.geteuid() + 1
+    monkeypatch.setattr(fleet_tls.os, "geteuid", lambda: other)
+    with pytest.raises(fleet_tls.IdentityKeyExposed):
+        fleet_tls.load_identity(tmp_path)
+    fl = fleet_tls.FleetListener(object(), host="127.0.0.1", port=0, folder=tmp_path)
+    await fl.start()
+    s = fleet_tls.status()
+    assert s["state"] == "loose_key" and s["path"] == str(key), s
+    assert "mode 640" in s["error"]
+    assert "chmod 600" in caplog.text and "chown" in caplog.text
+    assert fl.server is None
+    assert key.read_bytes() == before and stat.S_IMODE(key.stat().st_mode) == 0o640
+    text = _render_identity_block(s)
+    assert f"other users can read its key file {key}" in text and "chmod 600" in text
+
+
+def test_a_loose_leaf_key_of_this_user_is_made_private_and_kept(tmp_path):
+    fleet_tls.load_identity(tmp_path)
+    leaf = tmp_path / ".tls_key"
+    before = leaf.read_bytes()
+    leaf.chmod(0o644)
+    fleet_tls.load_identity(tmp_path)
+    assert leaf.read_bytes() == before
+    assert stat.S_IMODE(leaf.stat().st_mode) == 0o600
+
+
+def test_a_loose_leaf_key_that_cannot_be_fixed_is_made_again(tmp_path, monkeypatch):
+    fleet_tls.load_identity(tmp_path)
+    leaf = tmp_path / ".tls_key"
+    before = leaf.read_bytes()
+    leaf.chmod(0o644)
+    other = os.geteuid() + 1
+    monkeypatch.setattr(fleet_tls.os, "geteuid", lambda: other)
+    made = fleet_tls.load_identity(tmp_path)  # the identity key is 0600, so only the leaf is affected
+    assert leaf.read_bytes() != before
+    assert stat.S_IMODE(leaf.stat().st_mode) == 0o600
+    assert _pair_matches(tmp_path, made.endpoint_id)
+
+
+# ---------------------------------------------------------------------------
+# A reused chain passes the pin checks
+# ---------------------------------------------------------------------------
+
+
+def test_a_chain_with_a_damaged_identity_signature_is_made_again(tmp_path):
+    identity = fleet_tls.load_identity(tmp_path)
+    leaf, ident = _chain(tmp_path)
+    der = bytearray(ident.public_bytes(serialization.Encoding.DER))
+    der[-1] ^= 0x01  # the last byte of the self-signature
+    damaged = x509.load_der_x509_certificate(bytes(der))
+    chain_file = tmp_path / ".tls_chain.pem"
+    chain_file.write_bytes(
+        leaf.public_bytes(serialization.Encoding.PEM) + damaged.public_bytes(serialization.Encoding.PEM)
+    )
+    with pytest.raises(fleet_tls.PinError, match="self-signature"):
+        fleet_tls.verify_pinned_chain(_ders(tmp_path), {bytes.fromhex(identity.endpoint_id)})
+    fleet_tls.load_identity(tmp_path)
+    assert fleet_tls.verify_pinned_chain(_ders(tmp_path), {bytes.fromhex(identity.endpoint_id)}) == identity.endpoint_id
