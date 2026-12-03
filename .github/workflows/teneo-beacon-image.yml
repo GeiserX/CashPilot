@@ -6,12 +6,20 @@ on:
       - "images/teneo-beacon/**"
       - "images/xmrig/registry-manifest.sh"
       - ".github/workflows/teneo-beacon-image.yml"
+      - ".github/actions/image-digest/**"
+      - ".github/actions/sign-image/**"
+      - ".github/scripts/image-signing.sh"
+      - ".github/scripts/publish-image-tags.sh"
   push:
     branches: [main]
     paths:
       - "images/teneo-beacon/**"
       - "images/xmrig/registry-manifest.sh"
       - ".github/workflows/teneo-beacon-image.yml"
+      - ".github/actions/image-digest/**"
+      - ".github/actions/sign-image/**"
+      - ".github/scripts/image-signing.sh"
+      - ".github/scripts/publish-image-tags.sh"
 
 permissions:
   contents: read
@@ -29,11 +37,18 @@ jobs:
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      revision: ${{ steps.tag.outputs.revision }}
+      tag: ${{ steps.tag.outputs.tag }}
+      published: ${{ steps.tag.outputs.published }}
+      inputs: ${{ steps.tag.outputs.inputs }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Check image inputs and revision tag
+        id: tag
         run: |
           shellcheck images/teneo-beacon/*.sh
           dir=images/teneo-beacon
@@ -64,6 +79,13 @@ jobs:
             echo "PUBLISHED=$published"
             echo "INPUTS=$inputs"
           } >> "$GITHUB_ENV"
+          {
+            echo "version=$version"
+            echo "revision=$revision"
+            echo "tag=$tag"
+            echo "published=$published"
+            echo "inputs=$inputs"
+          } >> "$GITHUB_OUTPUT"
       # QEMU multi-arch index digest from `docker buildx imagetools inspect tonistiigi/binfmt:qemu-v10.2.3` on MacMini.
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
         with:
@@ -81,21 +103,82 @@ jobs:
               --label "io.cashpilot.teneo.revision=$REVISION" images/teneo-beacon
             bash images/teneo-beacon/test.sh "$LOCAL_IMAGE" "$platform"
           done
-      - if: github.event_name == 'push'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+
+  publish:
+    needs: image
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ needs.image.outputs.tag }}
+      VERSION: ${{ needs.image.outputs.version }}
+      REVISION: ${{ needs.image.outputs.revision }}
+      INPUTS: ${{ needs.image.outputs.inputs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
+        with:
+          image: tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
-      - name: Publish the image under its revision tag
-        if: github.event_name == 'push' && env.PUBLISHED == 'false'
-        run: |
-          docker buildx build --push --platform "$PLATFORMS" -t "$REPO:$TAG" \
-            --label "io.cashpilot.teneo.inputs=$INPUTS" \
-            --label "io.cashpilot.teneo.revision=$REVISION" images/teneo-beacon
+      - name: Restore this run's pushed digest
+        id: receipt
+        uses: ./.github/actions/image-digest
+        with:
+          name: pushed-index
+          mode: restore
+      - name: Build and push both platforms by digest
+        id: build
+        if: steps.receipt.outputs.digest == '' && needs.image.outputs.published == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: images/teneo-beacon
+          platforms: ${{ env.PLATFORMS }}
+          outputs: type=image,name=${{ env.REPO }},push-by-digest=true,name-canonical=true,push=true
+          labels: |
+            io.cashpilot.teneo.inputs=${{ env.INPUTS }}
+            io.cashpilot.teneo.revision=${{ env.REVISION }}
+          sbom: true
+          provenance: mode=max
+      - name: Record the pushed digest before publishing tags
+        id: save-digest
+        if: steps.build.outcome == 'success'
+        uses: ./.github/actions/image-digest
+        with:
+          name: pushed-index
+          mode: save
+          digest: ${{ steps.build.outputs.digest }}
+      - name: Sign and verify the original push
+        if: steps.receipt.outputs.digest != '' || steps.save-digest.outputs.digest != ''
+        uses: ./.github/actions/sign-image
+        with:
+          image: ${{ env.REPO }}
+          digest: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          workflow: .github/workflows/teneo-beacon-image.yml
+      - name: Publish tags for the signed digest
+        id: publish-tags
+        if: needs.image.outputs.published == 'false'
+        env:
+          IMAGE: ${{ env.REPO }}
+          DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          TAGS: |
+            ${{ env.REPO }}:${{ env.TAG }}
+        run: .github/scripts/publish-image-tags.sh
       # The pushed image is a fresh build, not the one test.sh ran, so check
       # what users will pull on each platform.
       - name: Verify the published revision with --version
-        if: github.event_name == 'push'
         run: |
           for platform in ${PLATFORMS//,/ }; do
             out=$(docker run --rm --pull always --platform "$platform" --init --cap-drop ALL \
@@ -104,7 +187,9 @@ jobs:
             grep -Fx "teneo-beacon $VERSION" <<<"$out"
           done
       - name: Publish the version alias
-        if: github.event_name == 'push'
+        env:
+          DIGEST: ${{ steps.receipt.outputs.digest || steps.save-digest.outputs.digest }}
+          PUBLISHED: ${{ needs.image.outputs.published }}
         run: |
           digest() { docker buildx imagetools inspect "$1" --format '{{ .Manifest.Digest }}'; }
           if images/xmrig/registry-manifest.sh "$REPO" "$VERSION" >/dev/null; then
@@ -115,18 +200,8 @@ jobs:
               exit 0
             fi
             if (( previous == REVISION )); then
-              if ! published=$(digest "$REPO:$VERSION"); then
-                echo "::error::Failed to look up the published alias digest for $REPO:$VERSION."
-                exit 1
-              fi
-              if ! built=$(digest "$REPO:$TAG"); then
-                echo "::error::Failed to look up the built image digest for $REPO:$TAG."
-                exit 1
-              fi
-              if [ -z "$published" ] || [ -z "$built" ]; then
-                echo "::error::Alias check requires non-empty digests (published='$published', built='$built')."
-                exit 1
-              fi
+              published=$(digest "$REPO:$VERSION")
+              built=$(digest "$REPO:$TAG")
               if [[ ! "$published" =~ ^sha256:[0-9a-f]{64}$ ]] || [[ ! "$built" =~ ^sha256:[0-9a-f]{64}$ ]]; then
                 echo "::error::Alias check requires sha256 digests (published='$published', built='$built')."
                 exit 1
@@ -141,16 +216,19 @@ jobs:
             status=$?
             if [ "$status" != 44 ]; then exit "$status"; fi
           fi
-          docker buildx imagetools create -t "$REPO:$VERSION" "$REPO:$TAG"
+          # The saved digest is the revision tag only when this run published
+          # that tag. Otherwise another run did: follow the tag it published.
+          ref="$REPO:$TAG"
+          if [[ -n "$DIGEST" && "$PUBLISHED" == false ]]; then ref="$REPO@$DIGEST"; fi
+          docker buildx imagetools create --tag "$REPO:$VERSION" "$ref"
       - name: Check whether the README still matches main
-        if: github.event_name == 'push'
         id: description
         run: |
           git fetch --no-tags --depth=1 origin main
           if git diff --quiet HEAD FETCH_HEAD -- images/teneo-beacon/README.md; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           fi
-      - if: github.event_name == 'push' && steps.description.outputs.current == 'true'
+      - if: steps.description.outputs.current == 'true'
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
