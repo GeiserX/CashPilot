@@ -152,6 +152,22 @@ def test_plural_needs_other_even_when_source_and_target_agree(tmp_path):
 # --- Formats ----------------------------------------------------------------------
 
 
+def test_wrapped_json_preserves_existing_sidecar_and_inline_stamps(tmp_path):
+    en = write(tmp_path / "en.json", '{"en": {"menu": {"title": "Hello"}}}')
+    es = write(tmp_path / "es.json", '{"es": {"menu": {"title": "Hola"}}}')
+    hashes = {"menu.title": ic.source_hash("Hello")}
+    sidecar = write(tmp_path / "hashes" / "es.json", json.dumps(hashes))
+
+    code, out = run(en, es, "--hashes-dir", sidecar.parent, "--strict", "--stamp")
+    assert code == 0, out
+    assert json.loads(sidecar.read_text()) == hashes
+
+    code, out = run(en, es, "--strict", "--stamp")
+    assert code == 0, out
+    assert json.loads(es.read_text())["es"]["menu"]["title"] == {"text": "Hola", "source": hashes["menu.title"]}
+    assert ic.load_json(es) == ({"menu.title": "Hola"}, hashes)
+
+
 def test_yaml_nested_and_rails_root(tmp_path):
     en = write(tmp_path / "en.yml", "en:\n  menu:\n    fleet: Fleet\n    help: 'Open {page}'\n")
     de = write(tmp_path / "de.yml", 'de:\n  menu:\n    fleet: Flotte\n    help: "Öffne {page}"\n')
