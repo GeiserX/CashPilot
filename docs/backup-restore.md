@@ -29,7 +29,7 @@ The UI's `/data` volume (`cashpilot_data` in the shipped compose files):
 | `cashpilot.db` | SQLite: earnings history, deployments, workers, users, settings | you lose your history |
 | `.fernet_key` | Encrypts every stored credential, at rest | **every credential is permanently unreadable** |
 | `.secret_key` | Signs login sessions | everyone is logged out once; nothing else |
-| `.identity_key` | The UI's own fleet key: its id is what boxes and phones check on the [fleet port](fleet.md#the-fleet-port) | the UI gets a new id, and every box or phone that checks it must be given the new one |
+| `.identity_key` | The UI's own fleet key: its id is what boxes and phones will check on the [fleet port](fleet.md#the-fleet-port) once they support it | the UI gets a new id, and every box or phone that checks it must be given the new one |
 | `.tls_key`, `.tls_chain.pem` | The fleet port's certificate, signed by `.identity_key` | nothing: the UI makes them again at start |
 
 A UI restored with its `.identity_key` keeps its id, so no box has to be paired

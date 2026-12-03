@@ -207,8 +207,9 @@
       <div>
         <span class="way">{{ t('fleet.add.way.docker') }}</span>
         {% set fid = fleet_identity() %}
-        {# The UI's fleet key (docs/fleet-transport.md, step 2a): a box or phone
-           that pins it on the fleet port knows it talks to this UI. The key is
+        {# The UI's fleet key (docs/fleet-transport.md, step 2a): once boxes and
+           phones pin it on the fleet port (step 2b), they know they talk to this
+           UI; none does yet. The key is
            shown whenever it loaded, also when the port failed to open
            (listener_failed): it is the key the port will present once it opens,
            so an owner can note it now. The note about the port and the two
@@ -341,7 +342,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
   if (_loopback) document.getElementById('env-ui-url-loopback').style.display = '';
 
   // The fleet port (step 2a): the same host on its own TLS port, and the UI's
-  // key a box pins there. _uiKey is empty when the key could not load, and
+  // key a box will pin there. _uiKey is empty when the key could not load, and
   // _fleetOpen is false unless the port is open: then the block keeps only the
   // lines older workers and Desktop read. Read again here: a variable set in
   // the content block does not reach this one.

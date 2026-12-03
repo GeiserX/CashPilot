@@ -9,8 +9,9 @@ certificate and issues no session tickets. It serves exactly the two box routes,
 through the same app, so their handlers, bearer checks and middleware are the
 ones port 8080 runs. Every other path answers 404.
 
-A box or a phone that pins the UI's endpoint id (the 64 hex characters of the
-identity public key) can then tell the real UI from anyone else on the path.
+No box or phone checks the key in step 2a. Once they pin the UI's endpoint id
+(the 64 hex characters of the identity public key), in step 2b and the Android
+app, they can tell the real UI from anyone else on the path.
 Port 8080 keeps serving everything as before, the box routes included.
 
 Failure here never takes the dashboard down. A key file that does not parse,
