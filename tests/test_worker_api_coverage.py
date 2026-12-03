@@ -453,10 +453,41 @@ class TestRemoveEndpoint:
             approved_critical=None,
         )
 
+    def test_removal_can_retry_proxied_cleanup_after_the_primary_disappears(self):
+        from app import orchestrator
+
+        with (
+            patch(
+                "app.worker_api.orchestrator.remove_service", side_effect=orchestrator.ContainerNotFoundError("gone")
+            ),
+            patch("app.worker_api.orchestrator.copy_identity_digests", return_value={}),
+            patch("app.worker_api.orchestrator.remove_extra_instances", return_value=[]),
+            patch("app.worker_api.proxy_tunnel.remove_all", return_value=[{"proxy_id": 1}]) as remove_all,
+        ):
+            resp = _client().delete("/api/containers/honeygain", headers=_auth())
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["proxied"] == [{"proxy_id": 1}]
+        remove_all.assert_called_once_with("honeygain")
+
     def test_remove_not_found_returns_404(self):
         with patch("app.worker_api.orchestrator.remove_service", side_effect=ValueError("gone")):
             resp = _client().delete("/api/containers/x", headers=_auth())
         assert resp.status_code == 404
+
+    def test_failed_proxied_cleanup_without_a_primary_is_retryable(self):
+        from app import orchestrator
+
+        with (
+            patch(
+                "app.worker_api.orchestrator.remove_service", side_effect=orchestrator.ContainerNotFoundError("gone")
+            ),
+            patch("app.worker_api.orchestrator.copy_identity_digests", return_value={}),
+            patch("app.worker_api.orchestrator.remove_extra_instances", return_value=[]),
+            patch("app.worker_api.proxy_tunnel.remove_all", side_effect=RuntimeError("copy stop failed")),
+        ):
+            resp = _client().delete("/api/containers/honeygain", headers=_auth())
+        assert resp.status_code == 503, resp.text
+        assert resp.json()["detail"] == "copy stop failed"
 
     def test_remove_docker_unavailable_returns_503(self):
         with patch("app.worker_api.orchestrator.remove_service", side_effect=RuntimeError("no docker")):

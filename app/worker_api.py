@@ -3461,14 +3461,23 @@ async def api_remove_container(
     deploying = {pid for s, pid in list(_copy_deploys) if s == slug}
     started = {pid: n for (s, pid), n in list(_copy_starts.items()) if s == slug}
     try:
-        result = await asyncio.to_thread(
-            orchestrator.remove_service,
-            slug,
-            delete_volumes=delete_volumes,
-            allow_delete_critical=allow_delete_critical,
-            only_if_restore_unfinished=only_if_restore_unfinished,
-            approved_critical=approved,
-        )
+        missing_primary = None
+        try:
+            result = await asyncio.to_thread(
+                orchestrator.remove_service,
+                slug,
+                delete_volumes=delete_volumes,
+                allow_delete_critical=allow_delete_critical,
+                only_if_restore_unfinished=only_if_restore_unfinished,
+                approved_critical=approved,
+            )
+        except orchestrator.ContainerNotFoundError as exc:
+            if delete_volumes or only_if_restore_unfinished:
+                raise
+            # A retry can find that the primary was already removed while
+            # extra or proxied copies still need cleanup.
+            missing_primary = exc
+            result = {"deleted_volumes": [], "failed_volumes": []}
         # Read before they go: the UI keeps the ids the copies ran with.
         try:
             digests = await asyncio.to_thread(orchestrator.copy_identity_digests, slug)
@@ -3502,6 +3511,11 @@ async def api_remove_container(
             )
         if proxied:
             result["proxied"] = proxied
+        if missing_primary is not None:
+            if error := result.get("proxied_error"):
+                raise HTTPException(status_code=503, detail=error)
+            if not (extras or proxied):
+                raise missing_primary
         await asyncio.to_thread(lan_fence.refresh_outside)
         return {"status": "removed", **result}
     except orchestrator.CriticalVolumeError as exc:

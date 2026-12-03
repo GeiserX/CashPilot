@@ -1205,7 +1205,7 @@ class TestOrchestratorVolumeCleanup:
         with patch.object(orchestrator, "_find_container", return_value=container):
             result = orchestrator.remove_service("test")
 
-        container.remove.assert_called_once_with(force=True)
+        container.remove.assert_called_once_with()
         assert result["container"] == "cashpilot-test"
         assert result["deleted_volumes"] == []
         assert result["failed_volumes"] == []
@@ -1233,7 +1233,7 @@ class TestOrchestratorVolumeCleanup:
         ):
             result = orchestrator.remove_service("honeygain", delete_volumes=True)
 
-        container.remove.assert_called_once_with(force=True)
+        container.remove.assert_called_once_with()
         assert "honeygain_data" in result["deleted_volumes"]
         assert "honeygain_config" in result["deleted_volumes"]
         assert result["failed_volumes"] == []
