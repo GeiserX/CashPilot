@@ -1,17 +1,19 @@
 ---
-source_hash: 7b01a534e21d
+source_hash: 324731b74179
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
 [Створіть обліковий запис Kryptex](https://pool.kryptex.com/?ref=2444cca8). Використайте ім’я майнера з розділу Profile.
 
-<small>{'text': 'Реферальне посилання: супровідник CashPilot може отримувати з нього комісію, що допомагає зберігати CashPilot безкоштовним і підтримуваним.', 'source': '9f923a7ea8ab'}</small>
+<small>Реферальне посилання: супровідник CashPilot може отримувати з нього комісію, що допомагає зберігати CashPilot безкоштовним і підтримуваним.</small>
 
 Запустіть lolMiner на GPU, щоб майнити Tari Cuckaroo29. Перевірте баланс у панелі Kryptex.
 
 [lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 Завантажте архів і відкрийте термінал у папці, де його збережено.
+
+Замініть `MINING_USERNAME` ім’ям майнера з профілю, а `Worker1` — назвою своєї установки.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

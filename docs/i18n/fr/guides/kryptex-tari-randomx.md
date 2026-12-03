@@ -5,7 +5,7 @@ source_hash: 53a30b122cec
 
 [Créez un compte Kryptex](https://pool.kryptex.com/?ref=2444cca8). Utilisez le nom de minage indiqué dans Profile.
 
-<small>{'text': 'Lien de parrainage\xa0: le mainteneur de CashPilot peut toucher une commission grâce à lui, ce qui aide à garder CashPilot gratuit et maintenu.', 'source': '9f923a7ea8ab'}</small>
+<small>Lien de parrainage : le mainteneur de CashPilot peut toucher une commission grâce à lui, ce qui aide à garder CashPilot gratuit et maintenu.</small>
 
 Lancez XMRig sur votre CPU pour miner Tari RandomX.
 

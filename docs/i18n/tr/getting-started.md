@@ -331,7 +331,7 @@ CashPilot, altı kategoride etkin veya beta durumundaki **<!-- n:live -->64<!-- 
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): merkeziyetsiz fiziksel altyapı ağları
 - **GPU işlem gücü** (<!-- n:compute -->7<!-- /n -->): GPU'nuzu yapay zeka ve işlem yükleri için kiraya verin
 - **Depolama** (<!-- n:storage -->3<!-- /n -->): merkeziyetsiz depolama ağlarında disk alanı paylaşın
-- **Madencilik** (<!-- n:mining -->14<!-- /n -->): bir madenci dağıtın veya bir havuzu ödeme adresine göre izleyin ([Madencilik](mining.md))
+- **Madencilik** (<!-- n:mining -->18<!-- /n -->): bir madenci dağıtın veya bir havuzu ödeme adresine göre izleyin ([Madencilik](mining.md))
 - **Sensörler**: bir [onocoy istasyonundan](guides/onocoy.md) GNSS düzeltme verisi aktarın
 
 Bunlardan **<!-- n:docker -->31<!-- /n -->** tanesi Docker ile otomatik olarak dağıtılabilir ve yönetilebilir. Katalog ayrıca <!-- n:tracked -->30<!-- /n --> hizmeti de izler (<!-- n:extension -->19<!-- /n --> tarayıcı uzantısı, uygulama veya kendi yönettiğiniz düğüm, <!-- n:gpu -->7<!-- /n --> GPU düğümü, <!-- n:mining_pools -->4<!-- /n --> madencilik havuzu). CashPilot, bir toplayıcının bulunduğu yerlerde bunların bakiyelerini okur. Diğer <!-- n:manual_miners -->3<!-- /n --> madencilik kaydı harici kurulum kılavuzlarına ve sağlayıcı panolarına bağlantı verir.

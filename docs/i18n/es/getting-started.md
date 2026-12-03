@@ -331,7 +331,7 @@ CashPilot es compatible con **<!-- n:live -->64<!-- /n --> servicios** activos o
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): redes descentralizadas de infraestructura física
 - **Cómputo con GPU** (<!-- n:compute -->7<!-- /n -->): alquila tu GPU para cargas de trabajo de IA y de cómputo
 - **Almacenamiento** (<!-- n:storage -->3<!-- /n -->): comparte espacio en disco en redes de almacenamiento descentralizadas
-- **Minería** (<!-- n:mining -->14<!-- /n -->): despliega un minero o sigue un pool por su dirección de pago ([Minería](mining.md))
+- **Minería** (<!-- n:mining -->18<!-- /n -->): despliega un minero o sigue un pool por su dirección de pago ([Minería](mining.md))
 - **Sensores**: transmite datos de corrección GNSS desde una [estación de onocoy](guides/onocoy.md)
 
 De ellos, **<!-- n:docker -->31<!-- /n -->** se pueden desplegar y gestionar automáticamente con Docker. El catálogo también supervisa <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> extensiones de navegador, apps o nodos autogestionados, <!-- n:gpu -->7<!-- /n --> nodos de GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minería). CashPilot lee sus saldos cuando existe un recolector. Otras <!-- n:manual_miners -->3<!-- /n --> entradas de minería enlazan a guías de configuración externa y a los paneles de los proveedores.

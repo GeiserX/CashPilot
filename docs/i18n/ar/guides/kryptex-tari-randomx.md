@@ -5,7 +5,7 @@ source_hash: 53a30b122cec
 
 [أنشئ حسابًا في Kryptex](https://pool.kryptex.com/?ref=2444cca8). استخدم اسم مستخدم التعدين من Profile.
 
-<small>{'text': 'رابط إحالة: قد يحصل القائم على صيانة CashPilot على عمولة منه، وهذا يساعد على إبقاء CashPilot مجانيًا ومُصانًا.', 'source': '9f923a7ea8ab'}</small>
+<small>رابط إحالة: قد يحصل القائم على صيانة CashPilot على عمولة منه، وهذا يساعد على إبقاء CashPilot مجانيًا ومُصانًا.</small>
 
 شغّل XMRig على CPU لتعدين Tari RandomX.
 

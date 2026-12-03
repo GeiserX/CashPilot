@@ -5,7 +5,7 @@ source_hash: 53a30b122cec
 
 [สร้างบัญชี Kryptex](https://pool.kryptex.com/?ref=2444cca8). ใช้ชื่อผู้ใช้สำหรับขุดจาก Profile
 
-<small>{'text': 'ลิงก์แนะนำ: ผู้ดูแล CashPilot อาจได้รับค่าคอมมิชชันจากลิงก์นี้ ซึ่งช่วยให้ CashPilot ยังคงฟรีและได้รับการดูแลต่อไป', 'source': '9f923a7ea8ab'}</small>
+<small>ลิงก์แนะนำ: ผู้ดูแล CashPilot อาจได้รับค่าคอมมิชชันจากลิงก์นี้ ซึ่งช่วยให้ CashPilot ยังคงฟรีและได้รับการดูแลต่อไป</small>
 
 เรียกใช้ XMRig บน CPU ของคุณเพื่อขุด Tari RandomX
 

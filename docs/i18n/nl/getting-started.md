@@ -331,7 +331,7 @@ CashPilot ondersteunt **<!-- n:live -->64<!-- /n --> diensten** die actief of in
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): gedecentraliseerde fysieke infrastructuurnetwerken
 - **GPU-rekenkracht** (<!-- n:compute -->7<!-- /n -->): verhuur je GPU voor AI- en rekenwerk
 - **Opslag** (<!-- n:storage -->3<!-- /n -->): deel schijfruimte op gedecentraliseerde opslagnetwerken
-- **Mining** (<!-- n:mining -->14<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->18<!-- /n -->): rol een miner uit of volg een pool via het uitbetalingsadres ([Mining](mining.md))
 - **Sensoren**: stream GNSS-correctiegegevens vanaf een [onocoy-station](guides/onocoy.md)
 
 Daarvan kunnen er **<!-- n:docker -->31<!-- /n -->** automatisch via Docker worden uitgerold en beheerd. De catalogus volgt ook <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> browserextensies, apps of zelfbeheerde nodes, <!-- n:gpu -->7<!-- /n --> GPU-nodes, <!-- n:mining_pools -->4<!-- /n --> miningpools). CashPilot leest hun saldo waar een collector bestaat. Nog eens <!-- n:manual_miners -->3<!-- /n --> miningvermeldingen linken naar externe installatiehandleidingen en dashboards van aanbieders.

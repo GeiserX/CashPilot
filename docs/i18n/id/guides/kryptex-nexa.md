@@ -1,17 +1,19 @@
 ---
-source_hash: b17203b1fe1e
+source_hash: 4b028f0d0b99
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
 [Buat akun Kryptex](https://pool.kryptex.com/?ref=2444cca8). Gunakan nama pengguna penambangan dari Profile.
 
-<small>{'text': 'Tautan referal: pengelola CashPilot mungkin mendapat komisi darinya, yang membantu CashPilot tetap gratis dan terawat.', 'source': '9f923a7ea8ab'}</small>
+<small>Tautan referal: pengelola CashPilot mungkin mendapat komisi darinya, yang membantu CashPilot tetap gratis dan terawat.</small>
 
 Jalankan lolMiner pada GPU Anda untuk menambang Nexa. Periksa saldo Anda di dasbor Kryptex.
 
 [lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 Unduh arsip lalu buka terminal di folder tempat Anda menyimpannya.
+
+Ganti `MINING_USERNAME` dengan nama pengguna penambangan dari profil Anda dan `Worker1` dengan nama rig Anda.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

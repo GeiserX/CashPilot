@@ -3577,3 +3577,12 @@ xmrig.requirements.hosting_note:
 xmrig.short_description:
   text: "ขุด Monero ด้วย CPU และพูลที่เลือก"
   source: "67b33077256d"
+kryptex-conflux.rating.cons.0.text:
+  text: คุณตั้งค่าและเรียกใช้โปรแกรมขุดภายนอก CashPilot
+  source: b01c87234b98
+kryptex-nexa.rating.cons.0.text:
+  text: คุณตั้งค่าและเรียกใช้โปรแกรมขุดภายนอก CashPilot
+  source: b01c87234b98
+kryptex-tari-cuckaroo29.rating.cons.0.text:
+  text: คุณตั้งค่าและเรียกใช้โปรแกรมขุดภายนอก CashPilot
+  source: b01c87234b98

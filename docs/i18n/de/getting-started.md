@@ -331,7 +331,7 @@ CashPilot unterstützt **<!-- n:live -->64<!-- /n --> Dienste**, die aktiv oder 
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): dezentrale physische Infrastrukturnetzwerke
 - **GPU-Rechenleistung** (<!-- n:compute -->7<!-- /n -->): Vermiete deine GPU für KI- und Rechenaufgaben
 - **Speicher** (<!-- n:storage -->3<!-- /n -->): Teile Festplattenplatz in dezentralen Speichernetzwerken
-- **Mining** (<!-- n:mining -->14<!-- /n -->): Stelle einen Miner bereit oder verfolge einen Pool anhand der Auszahlungsadresse ([Mining](mining.md))
+- **Mining** (<!-- n:mining -->18<!-- /n -->): Stelle einen Miner bereit oder verfolge einen Pool anhand der Auszahlungsadresse ([Mining](mining.md))
 - **Sensoren**: Streame GNSS-Korrekturdaten von einer [onocoy-Station](guides/onocoy.md)
 
 Davon lassen sich **<!-- n:docker -->31<!-- /n -->** automatisch über Docker bereitstellen und verwalten. Der Katalog führt außerdem <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> Browser-Erweiterungen, Apps oder selbst verwaltete Nodes, <!-- n:gpu -->7<!-- /n --> GPU-Nodes, <!-- n:mining_pools -->4<!-- /n --> Mining-Pools). CashPilot liest ihr Guthaben, wo ein Collector existiert. Für <!-- n:manual_miners -->3<!-- /n --> weitere Mining-Dienste verlinkt der Katalog Anleitungen für die externe Einrichtung und die Dashboards der Anbieter.

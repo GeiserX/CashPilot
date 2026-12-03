@@ -3577,3 +3577,12 @@ xmrig.requirements.hosting_note:
 xmrig.short_description:
   text: "Mag-mine ng Monero gamit ang iyong CPU at ang pool na gusto mo"
   source: "67b33077256d"
+kryptex-conflux.rating.cons.0.text:
+  text: Ise-set up at patatakbuhin mo ang miner sa labas ng CashPilot.
+  source: b01c87234b98
+kryptex-nexa.rating.cons.0.text:
+  text: Ise-set up at patatakbuhin mo ang miner sa labas ng CashPilot.
+  source: b01c87234b98
+kryptex-tari-cuckaroo29.rating.cons.0.text:
+  text: Ise-set up at patatakbuhin mo ang miner sa labas ng CashPilot.
+  source: b01c87234b98
