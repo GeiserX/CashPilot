@@ -7881,6 +7881,12 @@ async def api_forget_deployment(request: Request, slug: str, worker_id: int | No
             for stamp in (deployed_at, placed_at)
         ):
             raise HTTPException(status_code=409, detail=t("app.attn.no_missing_check"))
+    if worker_id is None and (managed or placements):
+        # A worker outside the recorded placements can still have the earner
+        # if it was moved. Its incomplete report cannot confirm absence.
+        _, blind, partial = placement.fleet_inventory(workers)
+        if blind or partial:
+            raise HTTPException(status_code=409, detail=t("app.attn.no_missing_check"))
     conflict = await database.forget_deployment_if_unchanged(slug, worker_id, deployment, placements, workers)
     if conflict is not None:
         message = {
