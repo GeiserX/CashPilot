@@ -3019,6 +3019,16 @@ first_boot_over() {
   guest_ssh "test -s /var/lib/cashpilot-vm-provisioned || test -e /var/lib/cashpilot-vm-provision-failed"
 }
 
+# The install's guard step: a pass, and then its result as it reads now. A
+# pass that found the guard lock busy for 50 s returns 0 without a check, so
+# the last result the guard wrote must be ok, and the link up.
+install_guard_ok() {
+  local st=""
+  guard_pass || return 1
+  read -r st 2>/dev/null <"$RUN_DIR/guard.state" || return 1
+  [ "$st" = ok ] && [ "$(tap_state)" = up ]
+}
+
 wait_for() {
   # wait_for SECONDS DESCRIPTION COMMAND... : by the clock, so a slow probe
   # (an ssh that takes its whole deadline) cannot stretch the wait.
@@ -3292,7 +3302,7 @@ EOF
     # and Undo takes it back. A proof that did not run or was dropped is no
     # failure: the guard runs it again.
     install_step guard
-    wait_for 120 "the guard to check the fence and connect the guest" guard_pass
+    wait_for 120 "the guard to check the fence and connect the guest" install_guard_ok
     install_step proof
     desktop_first_proof || true
     ! leak_held || die "the first proof found a leak, so the guest stays cut off. Its result is in $RUN_DIR/proof.json. Undo it in CashPilot Desktop, or run: sudo $WRAPPER remove"

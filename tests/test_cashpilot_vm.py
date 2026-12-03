@@ -2285,7 +2285,7 @@ grep -v '^seed ' "$LOG"
         "wait tap_up",
         "wait first_boot_over",
         "wait worker_status_ok",
-        "wait guard_pass",
+        "wait install_guard_ok",
         # One proof before the install calls itself ready.
         "systemctl start cashpilot-vm-proof.service",
     ]
@@ -2309,12 +2309,15 @@ grep -v '^seed ' "$LOG"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
-@pytest.mark.parametrize("case", ["guard-fails", "leak", "ok"])
+@pytest.mark.parametrize("case", ["guard-fails", "guard-skipped", "tap-down", "leak", "ok"])
 def test_a_desktop_install_is_ready_only_once_the_guard_passed_and_the_proof_found_no_leak(tmp_path, case):
     # The worker answered, and then the guard cut the guest (the network
     # changed, a route overlaps) and kept it cut, or the first proof found a
     # leak and holds the guest down. The install must not say ready, or that
-    # Desktop reaches the worker. The control: both pass.
+    # Desktop reaches the worker. guard-skipped: the guard lock stayed busy
+    # for 50 s, so guard_pass returned 0 without a check, and the pass that
+    # held it failed. tap-down: the pass said ok, but the link is down. The
+    # control: both pass.
     owner = str(os.getuid() or 65534)
     body = (
         _INSTALL_STUBS
@@ -2322,8 +2325,17 @@ def test_a_desktop_install_is_ready_only_once_the_guard_passed_and_the_proof_fou
 CASE=$4
 # One try of each wait: a guard failure that lasts outlives any bounded wait.
 wait_for() { local what=$2; shift 2; echo "wait $1" >>"$LOG"; "$@" >/dev/null 2>&1 || die "timed out waiting for $what"; }
-tap_up() { :; }; first_boot_over() { :; }; worker_status_ok() { :; }
-guard_pass() { echo guard_pass >>"$LOG"; [ "$CASE" != guard-fails ]; }
+tap_up() { [ ! -e "$T/down" ]; }; first_boot_over() { :; }; worker_status_ok() { :; }
+tap_state() { if [ -e "$T/down" ]; then echo down; else echo up; fi; }
+guard_pass() {
+  echo guard_pass >>"$LOG"
+  case "$CASE" in
+    guard-fails) write_guard_state failed "the route x overlaps"; return 1 ;;
+    guard-skipped) write_guard_state failed "the route x overlaps"; return 0 ;;
+    tap-down) write_guard_state ok match; touch "$T/down" ;;
+    *) write_guard_state ok match ;;
+  esac
+}
 systemctl() {
   echo "systemctl $*" >>"$LOG"
   if [ "$*" = "start cashpilot-vm-proof.service" ] && [ "$CASE" = leak ]; then touch "$STATE/leak"; fi
