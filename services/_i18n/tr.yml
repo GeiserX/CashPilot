@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
   source: "e3b0c44298fc"
 bytebenefit.description:
-  text: "Bytebenefit, PayPal ve Stripe üzerinden ödeme yapan bir bant genişliği paylaşım hizmetidir. Resmi bir Docker imajı yoktur; istemciler Windows masaüstü uygulaması ve Android uygulamasıdır. Hizmet bytebenefit.io adresindedir -- eski bytebenefit.com alan adı bırakıldı ve bir alan adı pazarında park edildi; bu yüzden burada bir zamanlar ölü olarak işaretlenmişti.\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit, PayPal ve kripto para üzerinden ödeme yapan bir bant genişliği paylaşım hizmetidir. Resmi bir Docker imajı yoktur; istemciler Windows masaüstü uygulaması ve Android uygulamasıdır. Hizmet bytebenefit.io adresindedir -- eski bytebenefit.com alan adı bırakıldı ve bir alan adı pazarında park edildi; bu yüzden burada bir zamanlar ölü olarak işaretlenmişti.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Docker imajı yoktur. Yalnızca Windows masaüstü ve Android uygulamaları."
   source: "981d492a84fb"
@@ -287,8 +287,8 @@ bytebenefit.referral.bonus.referrer:
   text: "Referans trafiği kazancının %20'si"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Bant genişliği paylaşımı - PayPal/Stripe ödemeleri, masaüstü/Android uygulaması"
-  source: "db7c950262ba"
+  text: "Bant genişliği paylaşımı - PayPal/kripto para ödemeleri, masaüstü/Android uygulaması"
+  source: "dac3dc1a1dfa"
 bytebenefit.rating.pros.0.text:
   text: "ByteBenefit lists a minimum payout of 3 Coins."
   source: "e3b0c44298fc"

@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
   source: "e3b0c44298fc"
 bytebenefit.description:
-  text: "Ang Bytebenefit ay isang bandwidth-sharing na serbisyo na nagbabayad sa PayPal at Stripe. Walang opisyal na Docker image; ang Windows desktop app at Android app ang mga client. Nasa bytebenefit.io ang serbisyo -- tinalikuran na ang lumang bytebenefit.com domain at naka-park ito sa isang marketplace, kaya minsan itong minarkahang patay dito.\n"
-  source: "bd969b0c277e"
+  text: "Ang Bytebenefit ay isang bandwidth-sharing na serbisyo na nagbabayad sa PayPal at cryptocurrency. Walang opisyal na Docker image; ang Windows desktop app at Android app ang mga client. Nasa bytebenefit.io ang serbisyo -- tinalikuran na ang lumang bytebenefit.com domain at naka-park ito sa isang marketplace, kaya minsan itong minarkahang patay dito.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Walang available na Docker image. Windows desktop at Android app lang."
   source: "981d492a84fb"
@@ -287,8 +287,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% ng kita mula sa traffic ng mga referral"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Bandwidth sharing - PayPal/Stripe payout, desktop/Android app"
-  source: "db7c950262ba"
+  text: "Bandwidth sharing - PayPal/cryptocurrency payout, desktop/Android app"
+  source: "dac3dc1a1dfa"
 bytebenefit.rating.pros.0.text:
   text: "ByteBenefit lists a minimum payout of 3 Coins."
   source: "e3b0c44298fc"

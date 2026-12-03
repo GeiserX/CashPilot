@@ -8,7 +8,7 @@
 
 ## Description
 
-Bytebenefit is a bandwidth-sharing service that pays through PayPal and Stripe. No official Docker image; the Windows desktop app and Android app are the clients. The service lives at bytebenefit.io. The old bytebenefit.com domain was dropped and is now parked on a marketplace, which is why this guide once listed the service as dead.
+Bytebenefit is a bandwidth-sharing service that pays through PayPal and cryptocurrency. No official Docker image; the Windows desktop app and Android app are the clients. The service lives at bytebenefit.io. The old bytebenefit.com domain was dropped and is now parked on a marketplace, which is why this guide once listed the service as dead.
 
 ## Earning Estimates
 
@@ -16,9 +16,11 @@ Bytebenefit is a bandwidth-sharing service that pays through PayPal and Stripe. 
 |--------|-------|
 | Monthly range | $0 - $3 (estimate) |
 | Per | device |
-| Minimum payout | $5 |
+| Minimum payout | $3, subject to the options in your account |
 | Payout frequency | On request |
-| Payment methods | Paypal |
+| Payment methods | [PayPal, cryptocurrency](https://bytebenefit.io/paid-surveys) |
+
+[Bytebenefit's payout information](https://bytebenefit.io/payouts) directs you to the dashboard for current options and thresholds.
 
 > No Docker image available. Windows desktop and Android apps only.
 

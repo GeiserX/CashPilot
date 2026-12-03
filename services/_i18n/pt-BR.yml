@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
   source: "e3b0c44298fc"
 bytebenefit.description:
-  text: "A Bytebenefit é um serviço de compartilhamento de largura de banda que paga via PayPal e Stripe. Não há imagem Docker oficial; os clientes são o app para desktop Windows e o app Android. O serviço fica em bytebenefit.io -- o antigo domínio bytebenefit.com foi abandonado e está estacionado em um marketplace, e por isso ele já foi marcado aqui como inativo.\n"
-  source: "bd969b0c277e"
+  text: "A Bytebenefit é um serviço de compartilhamento de largura de banda que paga via PayPal e criptomoedas. Não há imagem Docker oficial; os clientes são o app para desktop Windows e o app Android. O serviço fica em bytebenefit.io -- o antigo domínio bytebenefit.com foi abandonado e está estacionado em um marketplace, e por isso ele já foi marcado aqui como inativo.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Nenhuma imagem Docker disponível. Apenas apps para desktop Windows e Android."
   source: "981d492a84fb"
@@ -287,8 +287,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% dos ganhos de tráfego dos indicados"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Compartilhamento de banda - pagamentos via PayPal/Stripe, app desktop/Android"
-  source: "db7c950262ba"
+  text: "Compartilhamento de banda - pagamentos via PayPal/criptomoedas, app desktop/Android"
+  source: "dac3dc1a1dfa"
 bytebenefit.rating.pros.0.text:
   text: "ByteBenefit lists a minimum payout of 3 Coins."
   source: "e3b0c44298fc"

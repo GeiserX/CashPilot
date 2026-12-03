@@ -1,5 +1,5 @@
 ---
-source_hash: 41541ead8b16
+source_hash: b0d5b699815b
 ---
 # Soldes de paiement on-chain { #on-chain-payout-balances }
 
@@ -71,7 +71,7 @@ ces quatre conditions sont toutes remplies :
   minimum du catalogue sans que rien ne soit dû.
 - Rien n'est jamais arrivé à l'adresse de paiement, et l'explorateur a listé tout son
   historique.
-- Pendant au moins 7 jours complets, jusqu'à la lecture la plus récente, le solde le plus bas
+- Pendant au moins 7 jours calendaires (UTC), jusqu'à la lecture la plus récente, le solde le plus bas
   que CashPilot a lu chaque jour était supérieur à ce minimum. Cela fait 8 lectures quotidiennes
   d'affilée : la première lance le décompte. Un jour exactement au minimum ne
   compte pas. La lecture la plus récente doit dater d'aujourd'hui ou d'hier.

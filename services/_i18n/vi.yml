@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
   source: "e3b0c44298fc"
 bytebenefit.description:
-  text: "Bytebenefit là dịch vụ chia sẻ băng thông trả tiền qua PayPal và Stripe. Không có image Docker chính thức; ứng dụng desktop Windows và ứng dụng Android là các client. Dịch vụ nằm tại bytebenefit.io -- tên miền cũ bytebenefit.com đã bị bỏ và đang được rao bán trên một chợ tên miền, đó là lý do nó từng bị đánh dấu là đã ngừng ở đây.\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit là dịch vụ chia sẻ băng thông trả tiền qua PayPal và tiền mã hóa. Không có image Docker chính thức; ứng dụng desktop Windows và ứng dụng Android là các client. Dịch vụ nằm tại bytebenefit.io -- tên miền cũ bytebenefit.com đã bị bỏ và đang được rao bán trên một chợ tên miền, đó là lý do nó từng bị đánh dấu là đã ngừng ở đây.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Không có image Docker. Chỉ có ứng dụng desktop Windows và Android."
   source: "981d492a84fb"
@@ -287,8 +287,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% thu nhập từ lưu lượng của người được giới thiệu"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Chia sẻ băng thông - thanh toán qua PayPal/Stripe, ứng dụng desktop/Android"
-  source: "db7c950262ba"
+  text: "Chia sẻ băng thông - thanh toán qua PayPal/tiền mã hóa, ứng dụng desktop/Android"
+  source: "dac3dc1a1dfa"
 bytebenefit.rating.pros.0.text:
   text: "ByteBenefit lists a minimum payout of 3 Coins."
   source: "e3b0c44298fc"

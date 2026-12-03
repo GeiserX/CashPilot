@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
   source: "e3b0c44298fc"
 bytebenefit.description:
-  text: "Bytebenefit 是一个带宽共享服务，通过 PayPal 和 Stripe 付款。没有官方 Docker 镜像；客户端为 Windows 桌面应用和 Android 应用。服务位于 bytebenefit.io -- 旧域名 bytebenefit.com 已被弃用并停放在域名交易市场上，这也是它曾在这里被标记为已失效的原因。\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit 是一个带宽共享服务，通过 PayPal 和 加密货币 付款。没有官方 Docker 镜像；客户端为 Windows 桌面应用和 Android 应用。服务位于 bytebenefit.io -- 旧域名 bytebenefit.com 已被弃用并停放在域名交易市场上，这也是它曾在这里被标记为已失效的原因。\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "没有可用的 Docker 镜像。仅有 Windows 桌面应用和 Android 应用。"
   source: "981d492a84fb"
@@ -287,8 +287,8 @@ bytebenefit.referral.bonus.referrer:
   text: "被推荐人流量收益的 20%"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "带宽共享 - PayPal/Stripe 付款，桌面/Android 应用"
-  source: "db7c950262ba"
+  text: "带宽共享 - PayPal/加密货币 付款，桌面/Android 应用"
+  source: "dac3dc1a1dfa"
 bytebenefit.rating.pros.0.text:
   text: "ByteBenefit lists a minimum payout of 3 Coins."
   source: "e3b0c44298fc"

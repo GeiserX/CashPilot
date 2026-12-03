@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: e05cd9ae5031
 ---
 # 시작하기 { #getting-started }
 
@@ -249,9 +249,8 @@ Docker에 접근합니다. 이미지에 대해 프록시는 이름으로 이미�
 호스트의 다른 모든 프로그램의 이미지도 보고 삭제할 수 있게 됩니다.
 [프록시가 거부하는 항목](security-defaults.md#docker-socket-proxy)을 참고하십시오.
 
-**1단계: 댕글링 이미지 제거.** 댕글링 이미지는 태그가 없고, 실행 중이든 중지되었든
-어떤 컨테이너도 사용하지 않는 이미지입니다. `X.Y`(compose 파일이 고정하는 것 같은 시리즈),
-`latest` 또는 다이제스트처럼 움직이는 태그로 업데이트하면 정확히 이런 이미지가 남습니다:
+**1단계: 댕글링 이미지 제거.** 댕글링 이미지에는 태그가 없으며 실행 중이거나 중지된 컨테이너에서도 사용하지 않습니다. `X.Y` 또는
+`latest`처럼 변경되는 태그를 업데이트하면 이런 이미지가 남을 수 있습니다.
 
 ```bash
 docker image prune
@@ -263,8 +262,7 @@ docker image prune
 `drumsergio/cashpilot:<X.Y.Z>`를 다시 가져올 수 있습니다. 또는 compose 파일을
 정확한 `X.Y.Z` 태그로 고정하십시오. 그러면 이전 이미지가 태그를 유지하므로 2단계가 적용됩니다.
 
-Docker는 삭제하기 전에 확인을 요청합니다. cron 항목에서는 `--force`를 추가해 질문을
-건너뜁니다. 그 밖에는 아무것도 바뀌지 않습니다:
+이 명령은 다른 작업의 이미지까지 포함해 Docker 호스트 전체의 댕글링 이미지를 삭제합니다. 정기 실행을 설정하기 전에 `docker image ls --filter dangling=true`로 대상을 확인하세요. cron에서 `--force`는 확인 질문을 건너뜁니다.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -287,9 +285,8 @@ Docker는 삭제하기 전에 확인을 요청합니다. cron 항목에서는 `-
 | `drumsergio/cashpilot-earnapp` | EarnApp 카탈로그 항목 |
 | `drumsergio/cashpilot-anyone` | Anyone Protocol 카탈로그 항목 |
 
-제거한 서비스의 이미지도 마찬가지입니다. 그 태그는 직접 제거할 때까지 남습니다.
-MystNodes나 ProxyBase처럼 다이제스트로 고정된 카탈로그 이미지는 더 새로운 이미지로
-교체되면 태그를 잃으므로, 1단계에서 이미 처리됩니다.
+다이제스트로 고정한 이전 이미지는 클래식 이미지 저장소에서 댕글링 상태가 될 수 있습니다. containerd 이미지 저장소는 이전 참조를 보관할 수
+있습니다. `docker image ls --digests`로 참조를 찾고, 사용하는 컨테이너가 없는지 확인한 뒤 `docker image rm repo@sha256:<old-digest>`로 그 참조를 삭제하세요.
 
 먼저 어떤 컨테이너도 사용하지 않는 태그를 나열합니다. 이 예시는 워커 이미지용입니다.
 표의 다른 저장소에는 `repo`를 바꾸십시오:
@@ -300,17 +297,15 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
+각 태그를 제거하기 직전에 `used=` 명령을 다시 실행하세요. `-f`는 생략하고 Docker가 충돌을 보고하면 이미지를 보관하세요. 다른 참조가 남아
+있으면 컨테이너가 사용하는 이미지의 태그도 제거될 수 있습니다. 롤백을 위해 현재 태그와 이전 태그를 보관하세요.
+
 그런 다음 오래된 태그를 이름으로 하나씩 제거합니다:
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+docker image rm "$repo:$old_tag"
 ```
-
-`-f`를 추가하지 마십시오. 이 옵션이 없으면 Docker는 실행 중이든 중지되었든 컨테이너가
-아직 사용하는 이미지의 제거를 거부하고
-`conflict: unable to delete`를 출력합니다. 이 메시지가 보이면 그 이미지를 유지하십시오. 실행 중인 태그와
-그 직전에 실행하던 태그는 유지해야 한 버전 뒤로 되돌아갈 수 있습니다.
-그 두 태그보다 오래된 태그만 제거하십시오.
 
 대시보드의 **Host disk** (호스트 디스크) 열은 워커의 `/data`가 있는 파일 시스템의 여유 공간을 보여 줍니다.
 이미지는 보통 같은 파일 시스템의 Docker 데이터 루트 아래에 있지만, 항상 그렇지는 않습니다.

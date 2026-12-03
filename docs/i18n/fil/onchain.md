@@ -1,5 +1,5 @@
 ---
-source_hash: 41541ead8b16
+source_hash: b0d5b699815b
 ---
 # Mga on-chain na balanse ng payout { #on-chain-payout-balances }
 
@@ -70,7 +70,7 @@ apat na ito:
   minimum ng katalogo habang walang dapat bayaran.
 - Wala kailanmang dumating sa payout address, at inilista ng explorer ang buong
   history nito.
-- Sa loob ng hindi bababa sa 7 buong araw, hanggang sa pinakabagong reading, nasa itaas ng minimum na iyon ang pinakamababang balanseng
+- Sa loob ng hindi bababa sa 7 araw sa kalendaryo (UTC), hanggang sa pinakabagong reading, nasa itaas ng minimum na iyon ang pinakamababang balanseng
   nabasa ng CashPilot bawat araw. Iyon ay 8 magkakasunod na pang-araw-araw na reading:
   ang una ang nagsisimula ng bilang. Hindi binibilang ang araw na eksaktong nasa minimum.
   Dapat mula ngayong araw o kahapon ang pinakabagong reading.

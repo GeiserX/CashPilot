@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
   source: "e3b0c44298fc"
 bytebenefit.description:
-  text: "Bytebenefit خدمة لمشاركة عرض النطاق تدفع عبر PayPal وStripe. لا توجد صورة حاوية Docker رسمية؛ تطبيق سطح المكتب لنظام Windows وتطبيق Android هما العميلان. الخدمة موجودة على bytebenefit.io -- فقد تُرك النطاق القديم bytebenefit.com وهو معروض الآن في سوق للنطاقات، ولهذا السبب وُسمت الخدمة هنا ذات مرة بأنها متوقفة.\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit خدمة لمشاركة عرض النطاق تدفع عبر PayPal والعملات المشفرة. لا توجد صورة حاوية Docker رسمية؛ تطبيق سطح المكتب لنظام Windows وتطبيق Android هما العميلان. الخدمة موجودة على bytebenefit.io -- فقد تُرك النطاق القديم bytebenefit.com وهو معروض الآن في سوق للنطاقات، ولهذا السبب وُسمت الخدمة هنا ذات مرة بأنها متوقفة.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "لا توجد صورة حاوية Docker. تطبيقات سطح المكتب لنظام Windows وAndroid فقط."
   source: "981d492a84fb"
@@ -287,8 +287,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% من أرباح حركة مرور الإحالات"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "مشاركة عرض النطاق - دفعات عبر PayPal/Stripe، تطبيق سطح مكتب/Android"
-  source: "db7c950262ba"
+  text: "مشاركة عرض النطاق - دفعات عبر PayPal/العملات المشفرة، تطبيق سطح مكتب/Android"
+  source: "dac3dc1a1dfa"
 bytebenefit.rating.pros.0.text:
   text: "ByteBenefit lists a minimum payout of 3 Coins."
   source: "e3b0c44298fc"

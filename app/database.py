@@ -753,10 +753,7 @@ CREATE TABLE IF NOT EXISTS user_preferences (
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
 );
 
--- Alerts worth a human's attention (collector failures today; container crashes and
--- earnings flatlines later). Persisted rather than kept in memory so they survive a
--- restart: passive income is unattended, and an alert that only exists in a running
--- process is an alert nobody ever sees.
+-- Confirmed payouts and balance drops awaiting confirmation.
 CREATE TABLE IF NOT EXISTS payouts (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
     platform     TEXT    NOT NULL,
@@ -777,6 +774,10 @@ CREATE TABLE IF NOT EXISTS payouts (
 
 CREATE INDEX IF NOT EXISTS idx_payouts_platform ON payouts(platform, confirmed);
 
+-- Alerts worth a human's attention (collector failures today; container crashes and
+-- earnings flatlines later). Persisted rather than kept in memory so they survive a
+-- restart: passive income is unattended, and an alert that only exists in a running
+-- process is an alert nobody ever sees.
 CREATE TABLE IF NOT EXISTS alerts (
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     kind       TEXT    NOT NULL,
