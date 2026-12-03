@@ -1617,9 +1617,12 @@ cmd_net_changed() {
     fi
   fi
   gen_bump || warn "the generation counter could not be written"
-  printf '%s\n' "$live" >"$RUN_DIR/path.inputs.tmp" && mv -f "$RUN_DIR/path.inputs.tmp" "$RUN_DIR/path.inputs"
-  # By the tap as it read before the lockless lower, if there was one.
+  # By the tap as it read before the lockless lower, if there was one. The
+  # new inputs are saved only once the cut is proven: a cut that fails, or a
+  # run that dies before it is done, leaves the old ones, so the next pass
+  # sees the change and cuts.
   if guard_cut "the network changed" "$was"; then
+    printf '%s\n' "$live" >"$RUN_DIR/path.inputs.tmp" && mv -f "$RUN_DIR/path.inputs.tmp" "$RUN_DIR/path.inputs"
     write_guard_state failed "the network changed; the guard checks the new network"
   else
     write_guard_state failed "the network changed, and the guest could not be cut off"
