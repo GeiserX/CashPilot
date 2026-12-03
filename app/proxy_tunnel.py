@@ -2328,6 +2328,11 @@ def _clone_ran_behind_a_trip(client: Any, tunnel: Any, clone: Any) -> bool | Non
     return _trip_seen(client, tunnel)
 
 
+#: Recovery passes a move waits for a destination trip file it cannot read.
+UNREAD_TRIP_PASSES = 3
+_unread_trip_passes: dict[str, int] = {}
+
+
 def _restorable(original: Any) -> bool:
     """Whether ``original`` is still there to put back: not gone, not being removed."""
     try:
@@ -5527,11 +5532,14 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
     ids = (name, old_id, clone_id)
     source_id = _tunnel_id_of(aside)
     recovery_source_id = "" if phase == "committed" else source_id
+    source_error: Exception | None = None
     try:
         source = _get(client, source_id) if source_id else None
-    except (DockerException, requests.exceptions.RequestException):
+    except (DockerException, requests.exceptions.RequestException) as exc:
         if recovery_source_id:
-            raise  # a pending move still needs to check the source for a trip
+            # A pending move still needs to check the source for a trip, but
+            # never before a known trip of the destination is held (below).
+            source_error = exc
         source = None
     clone = holder if holder is not None and aside is not None else staged
     destination_id = _tunnel_id_of(clone)
@@ -5550,6 +5558,8 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 destination_tripped = attempt == 1
     # The destination first: a source Docker cannot read never keeps a known
     # trip of it from its hold.
+    if source_error is not None and not (aside is not None and destination_tripped):
+        raise source_error
     if aside is not None and (destination_tripped or (recovery_source_id and tripped(client, source))):
         # One Docker will not stop is removed below once held (a committed one is kept).
         try:
@@ -5696,8 +5706,14 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
     if verdict is None and phase != "committed":
         # Never committed through a trip file it could not read (readiness
         # alone says nothing of it): read again next pass, nothing held yet.
-        logger.warning("Could not read %s for a trip; settling the move of %s next pass", destination_id, name)
-        return None
+        # Unread for UNREAD_TRIP_PASSES passes it is not ruled out: held and
+        # undone below, so the move (and the owner's Start) never waits for good.
+        _unread_trip_passes[name] = _unread_trip_passes.get(name, 0) + 1
+        if _unread_trip_passes[name] < UNREAD_TRIP_PASSES:
+            logger.warning("Could not read %s for a trip; settling the move of %s next pass", destination_id, name)
+            return None
+        verdict = True
+    _unread_trip_passes.pop(name, None)
     if verdict is True:
         # The clone ran behind a trip cp-watch wrote but Docker has not
         # reported yet: never started again, but held and undone below. A

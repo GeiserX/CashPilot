@@ -420,6 +420,7 @@ def docker(tmp_path):
     real_wait = proxy_tunnel._wait_ready
     # No trip record a test before left unwritten (a patch would pass Python's limit of nested blocks below).
     proxy_tunnel._trips_unrecorded.clear()
+    getattr(proxy_tunnel, "_unread_trip_passes", {}).clear()
     with (
         # A tunnel with no exit is given up on in a fraction of a second here.
         patch.object(proxy_tunnel, "_wait_ready", lambda c, timeout=0.3: real_wait(c, timeout)),
@@ -13584,6 +13585,44 @@ class TestLivenessFollowups:
             assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original
             assert name not in proxy_tunnel.held()
             failing["now"] = False
+            assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+
+    def test_a_destination_trip_is_held_when_the_source_tunnel_cannot_be_read(self, docker, interrupted_move):
+        """Docker cannot look up the source tunnel, every pass, but the destination shows its trip: held."""
+        name, original, clone, source, destination = interrupted_move
+        _tripped(_gate(docker, destination))
+        get = docker.get
+
+        def refuse_the_source(key):
+            if key == source.id:
+                raise APIError("504 Server Error: inspect timed out")
+            return get(key)
+
+        with patch.object(docker, "get", refuse_the_source), contextlib.suppress(Exception):
+            proxy_tunnel.recover_moves(0)
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        assert clone.status != "running"
+
+    def test_a_trip_file_that_stays_unreadable_is_held_after_a_few_passes(self, docker, interrupted_move):
+        """The gate's /run/tripped cannot be read, pass after pass, while readiness reads fine. The move waits a
+        few passes, then the trip is not ruled out: held and undone, so it never waits for good."""
+        name, original, clone, _, destination = interrupted_move
+        gate = _gate(docker, destination)
+        reads = gate.exec_run
+
+        def never_readable(cmd, demux=False):
+            if cmd[:2] == ["test", "-e"]:
+                raise APIError("500 Server Error: exec failed")
+            return reads(cmd, demux=demux)
+
+        with patch.object(gate, "exec_run", never_readable):
+            for _ in range(proxy_tunnel.UNREAD_TRIP_PASSES - 1):
+                assert proxy_tunnel.recover_moves(0) == []
+                assert name not in proxy_tunnel.held()
             assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
 
         assert docker.named(name) is original and original.status == "exited"
