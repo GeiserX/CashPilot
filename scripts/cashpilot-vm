@@ -637,7 +637,7 @@ link_cut_once() {
 # process that exited since pgrep is simply gone.
 guest_qemu_pids() {
   local pid exe pids rc=0
-  pids=$(pgrep -f 'process=cashpilot-vm' 2>/dev/null) || rc=$?
+  pids=$(guest_pgrep 2>/dev/null) || rc=$?
   [ "$rc" -le 1 ] || return 1
   for pid in $pids; do
     if ! exe=$(readlink "/proc/$pid/exe" 2>/dev/null); then
@@ -646,6 +646,15 @@ guest_qemu_pids() {
     fi
     case "${exe##*/}" in qemu-*) echo "$pid" ;; esac
   done
+}
+
+# pgrep for the guest's processes: 0 some, 1 none, 2 or more unknown. With
+# no pgrep on the host, none only when remove read a ledger that says host
+# firewall setup never started: the install had not started the guest yet
+# (an install that stopped in its package step, before procps was there).
+guest_pgrep() {
+  if [ "$HOST_FW_NEVER_STARTED" = 1 ] && ! has pgrep; then return 1; fi
+  pgrep -f 'process=cashpilot-vm'
 }
 
 # Every QEMU of the guest runs in the namespace net_up recorded, and that is
@@ -3851,7 +3860,7 @@ leftovers() {
   [ -e "$RUN_DIR" ] && left+=("folder $RUN_DIR")
   # pgrep: 1 is no match; 2 or more is a list that could not be read.
   local prc=0
-  pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1 || prc=$?
+  guest_pgrep >/dev/null 2>&1 || prc=$?
   case "$prc" in
     0) left+=("a running guest") ;;
     1) ;;
@@ -4118,7 +4127,7 @@ cmd_remove() {
   # process is left. install.json keeps its id, network and ledger, so a
   # later run can still read them.
   local prc=0
-  pgrep -f 'process=cashpilot-vm' >/dev/null 2>&1 || prc=$?
+  guest_pgrep >/dev/null 2>&1 || prc=$?
   if is_desktop && [ "$have_ij" = 1 ] && [ "$disk_gone" = 1 ] && [ "$prc" = 1 ]; then
     INSTALL_PHASE=removed
     write_install_json || warn "could not write $DESKTOP_DIR/install.json"
