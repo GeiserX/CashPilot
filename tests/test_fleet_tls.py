@@ -911,22 +911,22 @@ def _pair_matches(folder: Path, eid: str) -> bool:
 
 
 def test_two_starts_without_hard_links_publish_one_identity(tmp_path, monkeypatch):
-    """The no-link fallback checks, then renames: another start between the two must not win twice."""
+    """The no-link fallback creates the key in place: another start right then must get the same identity."""
 
     def no_links(*_a, **_k):
         raise PermissionError(1, "Operation not permitted")
 
-    real_rename = os.rename
+    real_open = os.open
     results: dict = {}
     threads: list[threading.Thread] = []
 
-    def rename_with_a_competitor(src, dst):
-        if not threads:  # the first start, between its check and its rename
-            threads.append(_run_competitor(tmp_path, results))
-        real_rename(src, dst)
+    def open_with_a_competitor(path, flags, *args, **kwargs):
+        if not threads and str(path).endswith(".identity_key") and flags & os.O_EXCL:
+            threads.append(_run_competitor(tmp_path, results))  # the first start, as it publishes
+        return real_open(path, flags, *args, **kwargs)
 
     monkeypatch.setattr(fleet_tls.os, "link", no_links)
-    monkeypatch.setattr(fleet_tls.os, "rename", rename_with_a_competitor)
+    monkeypatch.setattr(fleet_tls.os, "open", open_with_a_competitor)
     first = fleet_tls._prepare(tmp_path, "127.0.0.1", 0)
     first[2].close()
     threads[0].join(timeout=10)
@@ -972,6 +972,50 @@ def test_the_no_link_fallback_never_replaces_a_key(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         fleet_tls._write_new(key, b"other", 0o600, replace=False, locked=False)
     assert key.read_bytes() == before
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_the_no_link_fallback_never_replaces_a_key_published_meanwhile(tmp_path, monkeypatch):
+    """Links fail with EPERM, and another start publishes its key just before this one's lands.
+
+    The other start is one that runs without the lock and links its key in. The
+    key on disk must stay the other start's, and this start must load and use it.
+    """
+    other = Ed25519PrivateKey.generate()
+    other_pem = other.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    )
+    key = tmp_path / ".identity_key"
+    real_open, real_rename = os.open, os.rename
+
+    def publish_other():
+        if not key.exists():
+            fd = real_open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            os.write(fd, other_pem)
+            os.close(fd)
+
+    def no_links(*_a, **_k):
+        raise PermissionError(1, "Operation not permitted")
+
+    def rename(src, dst):  # a check-then-rename fallback: between the check and the rename
+        if Path(dst) == key:
+            publish_other()
+        return real_rename(src, dst)
+
+    def open_(path, flags, *args, **kwargs):  # an exclusive create: just before it
+        if Path(path) == key and flags & os.O_EXCL:
+            publish_other()
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(fleet_tls.os, "link", no_links)
+    monkeypatch.setattr(fleet_tls.os, "rename", rename)
+    monkeypatch.setattr(fleet_tls.os, "open", open_)
+    with fleet_tls._folder_lock(tmp_path) as lock_error:
+        assert lock_error is None
+        got = fleet_tls.load_or_create_identity(tmp_path)
+    monkeypatch.undo()
+    assert key.read_bytes() == other_pem, "the key another start published was replaced"
+    assert fleet_tls.endpoint_id(got.public_key()) == fleet_tls.endpoint_id(other.public_key())
     assert not list(tmp_path.glob("*.tmp"))
 
 
