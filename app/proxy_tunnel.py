@@ -3444,8 +3444,10 @@ def _deploy(
     if was_held:
         # The trip record first: a stop and a trip both still recorded have the
         # heartbeat stop the new earner (_stop_watchdog_held), so one write the
-        # disk refuses here must never leave both.
-        _clear_trip_record(name)
+        # disk refuses here must never leave both. Under the lock every marker
+        # write takes: a trip another proxy records meanwhile is kept.
+        with _held_lock:
+            _clear_trip_record(name)
         _set_held(name, False)
     if not first and stale_new:
         # Names the old earner, which is gone: one left behind names nothing.
