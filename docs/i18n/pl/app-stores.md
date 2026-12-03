@@ -1,5 +1,5 @@
 ---
-source_hash: 929c540cc945
+source_hash: 59a4d7e24ce7
 ---
 # Sklepy z aplikacjami { #app-stores }
 
@@ -140,6 +140,12 @@ wydanie z https://github.com/GeiserX/CashPilot/releases. Polityka proxy
 w pliku śledzi `main`; jeśli strona stanu workera mówi, że jego polityka jest
 nieaktualna, zaimportuj plik ponownie.
 
+### Umbrel { #umbrel }
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+Pakiet CashPilot dla Umbrel instaluje panel przez bramę aplikacji Umbrel. Przy pierwszym uruchomieniu użyj hasła pokazanego przez Umbrel jako tokena konfiguracji CashPilot. Wybierz własne hasło właściciela CashPilot. Aby uruchomić usługi, połącz na stronie Flota workera z osobnego komputera z Linuksem lub maszyny wirtualnej.
+
 ## Przygotowane, jeszcze niezgłoszone { #prepared-not-yet-submitted }
 
 ### Runtipi { #runtipi }
@@ -152,10 +158,6 @@ https://github.com/GeiserX/runtipi-appstore
 
 Jego aplikacja CashPilot instaluje to samo socket proxy. Zachowuje nazwy usług
 i foldery danych swoich starszych wersji, więc aktualizacja zastępuje je na miejscu.
-
-### Umbrel { #umbrel }
-
-Pakiet CashPilot dla Umbrel instaluje panel przez bramę aplikacji Umbrel. Przy pierwszym uruchomieniu użyj hasła pokazanego przez Umbrel jako tokena konfiguracji CashPilot. Wybierz własne hasło właściciela CashPilot. Aby uruchomić usługi, połącz na stronie Flota workera z osobnego komputera z Linuksem lub maszyny wirtualnej.
 
 ## Inne systemy { #other-systems }
 

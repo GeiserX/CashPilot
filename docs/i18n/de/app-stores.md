@@ -1,5 +1,5 @@
 ---
-source_hash: 929c540cc945
+source_hash: 59a4d7e24ce7
 ---
 # App-Stores { #app-stores }
 
@@ -142,6 +142,12 @@ Release von https://github.com/GeiserX/CashPilot/releases. Die Proxy-Richtlinie
 in der Datei folgt `main`; meldet die Statusseite des Workers, dass seine Richtlinie
 veraltet ist, importiere die Datei erneut.
 
+### Umbrel { #umbrel }
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+Das Umbrel-Paket für CashPilot installiert das Dashboard über das App-Gateway von Umbrel. Verwende beim ersten Öffnen das von Umbrel angezeigte Passwort als CashPilot-Einrichtungstoken. Wähle dein eigenes CashPilot-Besitzerpasswort. Verbinde zum Ausführen von Diensten auf der Fleet-Seite einen Worker auf einem separaten Linux-Rechner oder einer VM.
+
 ## Vorbereitet, noch nicht eingereicht { #prepared-not-yet-submitted }
 
 ### Runtipi { #runtipi }
@@ -154,10 +160,6 @@ https://github.com/GeiserX/runtipi-appstore
 
 Seine CashPilot-App installiert denselben Socket-Proxy. Sie behält die Dienstnamen
 und Datenordner ihrer älteren Versionen, sodass ein Update sie an Ort und Stelle ersetzt.
-
-### Umbrel { #umbrel }
-
-Das Umbrel-Paket für CashPilot installiert das Dashboard über das App-Gateway von Umbrel. Verwende beim ersten Öffnen das von Umbrel angezeigte Passwort als CashPilot-Einrichtungstoken. Wähle dein eigenes CashPilot-Besitzerpasswort. Verbinde zum Ausführen von Diensten auf der Fleet-Seite einen Worker auf einem separaten Linux-Rechner oder einer VM.
 
 ## Andere Systeme { #other-systems }
 

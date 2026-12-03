@@ -1,5 +1,5 @@
 ---
-source_hash: 929c540cc945
+source_hash: 59a4d7e24ce7
 ---
 # Toko aplikasi { #app-stores }
 
@@ -141,6 +141,12 @@ terbaru dari https://github.com/GeiserX/CashPilot/releases. Kebijakan proxy
 di file itu mengikuti `main`; jika halaman status worker mengatakan kebijakannya
 sudah usang, impor file itu lagi.
 
+### Umbrel { #umbrel }
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+Paket CashPilot untuk Umbrel memasang dasbor melalui gateway aplikasi Umbrel. Saat pertama membukanya, gunakan kata sandi yang ditampilkan Umbrel sebagai token penyiapan CashPilot. Pilih kata sandi pemilik CashPilot Anda sendiri. Untuk menjalankan layanan, hubungkan worker pada mesin Linux terpisah atau mesin virtual dari halaman Armada.
+
 ## Sudah disiapkan, belum diajukan { #prepared-not-yet-submitted }
 
 ### Runtipi { #runtipi }
@@ -153,10 +159,6 @@ https://github.com/GeiserX/runtipi-appstore
 
 Aplikasi CashPilot di sana memasang socket proxy yang sama. Aplikasi itu mempertahankan nama layanan
 dan folder data dari versi-versi lamanya, sehingga pembaruan menggantikannya di tempat.
-
-### Umbrel { #umbrel }
-
-Paket CashPilot untuk Umbrel memasang dasbor melalui gateway aplikasi Umbrel. Saat pertama membukanya, gunakan kata sandi yang ditampilkan Umbrel sebagai token penyiapan CashPilot. Pilih kata sandi pemilik CashPilot Anda sendiri. Untuk menjalankan layanan, hubungkan worker pada mesin Linux terpisah atau mesin virtual dari halaman Armada.
 
 ## Sistem lain { #other-systems }
 

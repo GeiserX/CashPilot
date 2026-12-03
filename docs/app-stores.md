@@ -138,6 +138,12 @@ release from https://github.com/GeiserX/CashPilot/releases. The proxy policy
 in the file follows `main`; if the worker's status page says its policy is
 out of date, import the file again.
 
+### Umbrel
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+The CashPilot Umbrel package installs the dashboard through Umbrel’s app gateway. When you first open it, use the password displayed by Umbrel as the CashPilot setup token. Choose your own CashPilot owner password. To run earners, connect a worker on a separate Linux machine or virtual machine from the Fleet page.
+
 ## Prepared, not yet submitted
 
 ### Runtipi
@@ -150,10 +156,6 @@ https://github.com/GeiserX/runtipi-appstore
 
 Its CashPilot app installs the same socket proxy. It keeps the service names
 and data folders of its older versions, so an update replaces them in place.
-
-### Umbrel
-
-The CashPilot Umbrel package installs the dashboard through Umbrel’s app gateway. When you first open it, use the password displayed by Umbrel as the CashPilot setup token. Choose your own CashPilot owner password. To run earners, connect a worker on a separate Linux machine or virtual machine from the Fleet page.
 
 ## Other systems
 

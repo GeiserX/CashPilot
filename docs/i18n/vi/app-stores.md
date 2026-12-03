@@ -1,5 +1,5 @@
 ---
-source_hash: 929c540cc945
+source_hash: 59a4d7e24ce7
 ---
 # Kho ứng dụng { #app-stores }
 
@@ -141,6 +141,12 @@ mới nhất từ https://github.com/GeiserX/CashPilot/releases. Chính sách pr
 trong file theo `main`; nếu trang trạng thái của worker báo chính sách của nó
 đã lỗi thời, hãy nhập lại file.
 
+### Umbrel { #umbrel }
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+Gói CashPilot cho Umbrel cài đặt bảng điều khiển qua cổng ứng dụng Umbrel. Khi mở lần đầu, dùng mật khẩu Umbrel hiển thị làm mã thiết lập CashPilot. Chọn mật khẩu chủ sở hữu CashPilot của riêng bạn. Để chạy dịch vụ, kết nối một worker trên máy Linux hoặc máy ảo riêng từ trang Đội máy.
+
 ## Đã chuẩn bị, chưa gửi { #prepared-not-yet-submitted }
 
 ### Runtipi { #runtipi }
@@ -153,10 +159,6 @@ https://github.com/GeiserX/runtipi-appstore
 
 Ứng dụng CashPilot trong kho đó cài cùng socket proxy này. Nó giữ tên dịch vụ
 và thư mục dữ liệu của các phiên bản cũ, nên một bản cập nhật sẽ thay thế chúng tại chỗ.
-
-### Umbrel { #umbrel }
-
-Gói CashPilot cho Umbrel cài đặt bảng điều khiển qua cổng ứng dụng Umbrel. Khi mở lần đầu, dùng mật khẩu Umbrel hiển thị làm mã thiết lập CashPilot. Chọn mật khẩu chủ sở hữu CashPilot của riêng bạn. Để chạy dịch vụ, kết nối một worker trên máy Linux hoặc máy ảo riêng từ trang Đội máy.
 
 ## Hệ thống khác { #other-systems }
 

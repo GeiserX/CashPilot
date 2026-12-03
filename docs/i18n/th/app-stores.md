@@ -1,5 +1,5 @@
 ---
-source_hash: 929c540cc945
+source_hash: 59a4d7e24ce7
 ---
 
 # ร้านแอป { #app-stores }
@@ -142,6 +142,12 @@ Docker Compose 2.23 ซึ่งอ่านนโยบายของ socket p
 ในไฟล์ตาม `main` หากหน้าสถานะของเวิร์กเกอร์แจ้งว่านโยบาย
 ล้าสมัย ให้ import ไฟล์อีกครั้ง
 
+### Umbrel { #umbrel }
+
+https://github.com/getumbrel/umbrel-apps/pull/6469
+
+แพ็กเกจ CashPilot สำหรับ Umbrel ติดตั้งแดชบอร์ดผ่านเกตเวย์แอปของ Umbrel เมื่อเปิดครั้งแรก ให้ใช้รหัสผ่านที่ Umbrel แสดงเป็นโทเค็นตั้งค่า CashPilot แล้วเลือกรหัสผ่านเจ้าของ CashPilot ของคุณเอง หากต้องการเรียกใช้บริการ ให้เชื่อมต่อ worker บนเครื่อง Linux หรือเครื่องเสมือนแยกต่างหากจากหน้าฟลีต
+
 ## เตรียมไว้แล้ว ยังไม่ได้ส่ง { #prepared-not-yet-submitted }
 
 ### Runtipi { #runtipi }
@@ -154,10 +160,6 @@ https://github.com/GeiserX/runtipi-appstore
 
 แอป CashPilot ในร้านนั้นติดตั้ง socket proxy ตัวเดียวกัน และคงชื่อ service
 และโฟลเดอร์ข้อมูลของเวอร์ชันเก่าไว้ การอัปเดตจึงแทนที่ของเดิมในที่เดิม
-
-### Umbrel { #umbrel }
-
-แพ็กเกจ CashPilot สำหรับ Umbrel ติดตั้งแดชบอร์ดผ่านเกตเวย์แอปของ Umbrel เมื่อเปิดครั้งแรก ให้ใช้รหัสผ่านที่ Umbrel แสดงเป็นโทเค็นตั้งค่า CashPilot แล้วเลือกรหัสผ่านเจ้าของ CashPilot ของคุณเอง หากต้องการเรียกใช้บริการ ให้เชื่อมต่อ worker บนเครื่อง Linux หรือเครื่องเสมือนแยกต่างหากจากหน้าฟลีต
 
 ## ระบบอื่น { #other-systems }
 
