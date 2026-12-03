@@ -242,11 +242,19 @@ def _create_exclusive(path: Path, data: bytes, mode: int) -> bool:
     except FileExistsError:
         return False
     try:
-        os.fchmod(fd, mode)
-        _write_all(fd, data)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
+        try:
+            os.fchmod(fd, mode)
+            _write_all(fd, data)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+    except BaseException:
+        # This start made the file and holds the folder lock, so no other start
+        # has read it: remove the partial file, or every later start would
+        # find a key that does not parse and close the fleet port for good.
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path)
+        raise
     return True
 
 
@@ -261,8 +269,9 @@ def _write_new(path: Path, data: bytes, mode: int, *, replace: bool, locked: boo
     file is there, so it never replaces one either. A reader could see that
     file before it is whole, so only a start holding the folder lock does
     this (every locked reader waits for it); with ``locked=False`` it refuses.
-    A crash during that write leaves a key that does not parse, which no start
-    ever used: it closes the fleet port as a broken key, and deleting it is safe.
+    A failed write removes the partial file again. Only a crash during that
+    write leaves a key that does not parse, which no start ever used: it closes
+    the fleet port as a broken key, and deleting it is safe.
     """
     folder = path.parent
     tmp = folder / f"{path.name}.{secrets.token_hex(6)}.tmp"
