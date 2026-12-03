@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # Başlarken { #getting-started }
 
@@ -253,9 +253,7 @@ bir imajı okumasına izin verir, başka hiçbir şeye izin vermez. Worker ana m
 yapabilen bir worker, ana makinedeki diğer tüm programların imajlarını da görebilir ve silebilirdi.
 Bkz. [proxy'nin neleri reddettiği](security-defaults.md#docker-socket-proxy).
 
-**Adım 1: sarkan (dangling) imajları kaldırın.** Sarkan bir imajın etiketi yoktur ve
-çalışan ya da durmuş hiçbir konteyner onu kullanmaz. `X.Y` veya `latest` gibi
-değişebilen bir etiket güncellendiğinde bu tür imajlar kalabilir.
+**Adım 1: sarkan (dangling) imajları kaldırın.** Sarkan bir imajın etiketi yoktur. `docker image prune`, çalışan veya durmuş bir konteynerin kullandığı imajları korur. `X.Y` veya `latest` gibi değişebilen bir etiketle güncelleme yapmak sarkan imajlar bırakabilir.
 
 ```bash
 docker image prune
@@ -305,17 +303,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Her etiketi kaldırmadan hemen önce `used=` komutunu tekrar çalıştırın. `-f` eklemeyin
-ve Docker çakışma bildirirse imajı tutun. Başka bir referans varsa Docker, imajı bir
-konteyner kullanırken de etiketi kaldırabilir. Geri dönebilmek için geçerli ve önceki
-etiketi saklayın.
-
-Ardından her eski etiketi adıyla, teker teker kaldırın:
+Etiketi kaldırmadan hemen önce imajı kullanan bir konteyner olup olmadığını kontrol edin. Komut, yalnızca Docker imajı kullanan bir konteyner bulamazsa etiketi kaldırır:
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+`-f` eklemeyin
+ve Docker çakışma bildirirse imajı tutun. Başka bir referans varsa Docker, imajı bir
+konteyner kullanırken de etiketi kaldırabilir. Geri dönebilmek için geçerli ve önceki
+etiketi saklayın.
 
 Panodaki **Host disk** (Ana makine diski) sütunu, worker'ın `/data` dizinini barındıran
 dosya sistemindeki boş alanı gösterir. İmajlar genellikle aynı dosya sisteminde, Docker'ın

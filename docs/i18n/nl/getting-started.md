@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # Aan de slag { #getting-started }
 
@@ -253,9 +253,7 @@ en niets anders. Hij kan de images van de host niet opsommen en er geen verwijde
 dat wel kon, zou ook de images van elk ander programma op de host zien en verwijderen.
 Zie [wat de proxy weigert](security-defaults.md#docker-socket-proxy).
 
-**Stap 1: verwijder zwevende images.** Een zwevende image heeft geen tag en wordt door
-geen enkele draaiende of gestopte container gebruikt. Een update via een veranderlijke
-tag zoals `X.Y` of `latest` kan zulke images achterlaten.
+**Stap 1: verwijder zwevende images.** Een zwevende image heeft geen tag. `docker image prune` bewaart images die door een draaiende of gestopte container worden gebruikt. Een update via een veranderlijke tag als `X.Y` of `latest` kan zwevende images achterlaten.
 
 ```bash
 docker image prune
@@ -306,17 +304,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Voer de opdracht `used=` opnieuw uit vlak voordat je een tag verwijdert. Laat `-f` weg
-en bewaar de image als Docker een conflict meldt. Docker kan een tag verwijderen
-terwijl een container de image gebruikt als er een andere referentie overblijft. Bewaar
-de huidige en vorige tag voor een rollback.
-
-Verwijder daarna elke oude tag op naam, één voor één:
+Controleer direct voor het verwijderen of een container de image gebruikt. De opdracht verwijdert de tag alleen als Docker geen container vindt die de image gebruikt:
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+Laat `-f` weg
+en bewaar de image als Docker een conflict meldt. Docker kan een tag verwijderen
+terwijl een container de image gebruikt als er een andere referentie overblijft. Bewaar
+de huidige en vorige tag voor een rollback.
 
 De kolom **Host disk** (Hostschijf) van het dashboard toont de vrije ruimte op het bestandssysteem dat
 de `/data` van de worker bevat. Images staan meestal op hetzelfde bestandssysteem, onder

@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # 시작하기 { #getting-started }
 
@@ -249,8 +249,7 @@ Docker에 접근합니다. 이미지에 대해 프록시는 이름으로 이미�
 호스트의 다른 모든 프로그램의 이미지도 보고 삭제할 수 있게 됩니다.
 [프록시가 거부하는 항목](security-defaults.md#docker-socket-proxy)을 참고하십시오.
 
-**1단계: 댕글링 이미지 제거.** 댕글링 이미지에는 태그가 없으며 실행 중이거나 중지된 컨테이너에서도 사용하지 않습니다. `X.Y` 또는
-`latest`처럼 변경되는 태그를 업데이트하면 이런 이미지가 남을 수 있습니다.
+**1단계: 댕글링 이미지 제거.** 댕글링 이미지에는 태그가 없습니다. `docker image prune`은 실행 중이거나 중지된 컨테이너가 사용하는 이미지를 보존합니다. `X.Y` 또는 `latest`처럼 변경되는 태그를 업데이트하면 댕글링 이미지가 남을 수 있습니다.
 
 ```bash
 docker image prune
@@ -297,15 +296,18 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-각 태그를 제거하기 직전에 `used=` 명령을 다시 실행하세요. `-f`는 생략하고 Docker가 충돌을 보고하면 이미지를 보관하세요. 다른 참조가 남아
-있으면 컨테이너가 사용하는 이미지의 태그도 제거될 수 있습니다. 롤백을 위해 현재 태그와 이전 태그를 보관하세요.
-
-그런 다음 오래된 태그를 이름으로 하나씩 제거합니다:
+태그를 제거하기 직전에 컨테이너가 이미지를 사용하는지 확인하세요. Docker가 이미지를 사용하는 컨테이너를 찾지 못한 경우에만 이 명령이 태그를 제거합니다:
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+`-f`는 생략하고 Docker가 충돌을 보고하면 이미지를 보관하세요. 다른 참조가 남아
+있으면 컨테이너가 사용하는 이미지의 태그도 제거될 수 있습니다. 롤백을 위해 현재 태그와 이전 태그를 보관하세요.
 
 대시보드의 **Host disk** (호스트 디스크) 열은 워커의 `/data`가 있는 파일 시스템의 여유 공간을 보여 줍니다.
 이미지는 보통 같은 파일 시스템의 Docker 데이터 루트 아래에 있지만, 항상 그렇지는 않습니다.

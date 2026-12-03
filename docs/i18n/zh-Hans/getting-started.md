@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # 快速入门 { #getting-started }
 
@@ -251,7 +251,7 @@ socket 代理访问 Docker。对于镜像，代理只允许它拉取一个镜像
 也会看到并删除主机上所有其他程序的镜像。
 见[代理拒绝什么](security-defaults.md#docker-socket-proxy)。
 
-**第 1 步：删除悬空镜像。** 悬空镜像没有标签，且没有正在运行或已停止的容器使用它。更新 `X.Y` 或 `latest` 等可变标签后，可能留下这类镜像。
+**第 1 步：删除悬空镜像。** 悬空镜像没有标签。`docker image prune` 会保留运行中或已停止的容器所使用的镜像。更新 `X.Y` 或 `latest` 等可变标签后，可能留下悬空镜像。
 
 ```bash
 docker image prune
@@ -298,15 +298,18 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-移除每个标签前，立即重新运行 `used=` 命令。省略 `-f`，Docker 报告冲突时保留镜像。如果还存在其他引用，即使容器仍在使用镜像，Docker
-也可以移除标签。请保留当前和上一个标签以便回滚。
-
-然后按名称逐个删除每个旧标签：
+请在删除标签前立即检查是否有容器使用该镜像。只有当 Docker 找不到使用该镜像的容器时，以下命令才会删除标签：
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+省略 `-f`，Docker 报告冲突时保留镜像。如果还存在其他引用，即使容器仍在使用镜像，Docker
+也可以移除标签。请保留当前和上一个标签以便回滚。
 
 仪表板的 **Host disk** (主机磁盘) 列显示存放工作节点 `/data` 的
 文件系统上的可用空间。镜像通常位于同一文件系统上、

@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # Memulai { #getting-started }
 
@@ -253,9 +253,7 @@ tidak lebih. Worker tidak dapat menampilkan daftar image host atau menghapusnya.
 bisa melakukannya juga akan melihat dan menghapus image setiap program lain di host.
 Lihat [apa yang ditolak proxy](security-defaults.md#docker-socket-proxy).
 
-**Langkah 1: hapus image yang menggantung.** Image yang menggantung tidak punya tag dan
-tidak digunakan oleh kontainer mana pun, baik berjalan maupun berhenti. Pembaruan tag
-yang bisa berubah seperti `X.Y` atau `latest` dapat meninggalkan image seperti ini.
+**Langkah 1: hapus image yang menggantung.** Image yang menggantung tidak memiliki tag. `docker image prune` mempertahankan image yang digunakan kontainer, baik yang berjalan maupun yang berhenti. Pembaruan tag yang dapat berubah seperti `X.Y` atau `latest` bisa menyisakan image yang menggantung.
 
 ```bash
 docker image prune
@@ -306,17 +304,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Jalankan kembali perintah `used=` tepat sebelum menghapus setiap tag. Jangan gunakan
-`-f` dan simpan image jika Docker melaporkan konflik. Docker dapat menghapus tag meski
-kontainer masih memakai image jika masih ada referensi lain. Simpan tag saat ini dan
-sebelumnya untuk pemulihan.
-
-Lalu hapus setiap tag lama berdasarkan nama, satu per satu:
+Periksa apakah ada kontainer yang menggunakan image tepat sebelum menghapus tag. Perintah ini hanya menghapus tag jika Docker tidak menemukan kontainer yang menggunakan image tersebut:
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+Jangan gunakan
+`-f` dan simpan image jika Docker melaporkan konflik. Docker dapat menghapus tag meski
+kontainer masih memakai image jika masih ada referensi lain. Simpan tag saat ini dan
+sebelumnya untuk pemulihan.
 
 Kolom **Host disk** (Disk host) di dasbor menampilkan ruang kosong pada sistem file yang
 menyimpan `/data` milik worker. Image biasanya berada di sistem file yang sama, di bawah

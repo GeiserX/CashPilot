@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # Primeros pasos { #getting-started }
 
@@ -253,9 +253,7 @@ y nada más. No puede listar las imágenes del host ni borrar ninguna. Un worker
 pudiera hacerlo también vería y borraría las imágenes de cualquier otro programa del host.
 Consulta [qué rechaza el proxy](security-defaults.md#docker-socket-proxy).
 
-**Paso 1: elimina las imágenes huérfanas.** Una imagen huérfana carece de etiqueta y
-ningún contenedor la usa, esté en ejecución o detenido. Actualizar una etiqueta móvil
-como `X.Y` o `latest` puede dejar estas imágenes.
+**Paso 1: elimina las imágenes huérfanas.** Una imagen huérfana carece de etiqueta. `docker image prune` conserva las imágenes que usa algún contenedor, esté en ejecución o detenido. Al actualizar una etiqueta móvil como `X.Y` o `latest` pueden quedar imágenes huérfanas.
 
 ```bash
 docker image prune
@@ -305,17 +303,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Vuelve a ejecutar el comando `used=` justo antes de quitar cada etiqueta. Omite `-f` y
-conserva la imagen si Docker indica un conflicto. Docker puede quitar una etiqueta
-aunque un contenedor use la imagen si queda otra referencia. Conserva las etiquetas
-actual y anterior para poder volver atrás.
-
-Después elimina cada etiqueta antigua por su nombre, de una en una:
+Comprueba si algún contenedor usa la imagen justo antes de eliminar la etiqueta. El comando solo elimina la etiqueta si Docker no encuentra ningún contenedor que use esa imagen:
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+Omite `-f` y
+conserva la imagen si Docker indica un conflicto. Docker puede quitar una etiqueta
+aunque un contenedor use la imagen si queda otra referencia. Conserva las etiquetas
+actual y anterior para poder volver atrás.
 
 La columna **Host disk** (disco del host) del panel muestra el espacio libre del sistema de archivos que
 contiene el `/data` del worker. Las imágenes suelen estar en el mismo sistema de archivos, dentro

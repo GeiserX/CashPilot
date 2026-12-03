@@ -1,5 +1,5 @@
 ---
-source_hash: e05cd9ae5031
+source_hash: 550812e807d7
 ---
 # Primeiros passos { #getting-started }
 
@@ -253,9 +253,7 @@ e nada mais. Ele não consegue listar as imagens do host nem apagar nenhuma. Um 
 conseguisse também veria e apagaria as imagens de todos os outros programas do host.
 Veja [o que o proxy recusa](security-defaults.md#docker-socket-proxy).
 
-**Passo 1: remova as imagens dangling.** Uma imagem dangling não tem tag e nenhum
-contêiner a usa, esteja ele em execução ou parado. Atualizar uma tag móvel como `X.Y`
-ou `latest` pode deixar imagens assim.
+**Passo 1: remova as imagens dangling.** Uma imagem dangling não tem tag. `docker image prune` mantém as imagens usadas por contêineres em execução ou parados. Uma atualização por uma tag móvel como `X.Y` ou `latest` pode deixar imagens dangling.
 
 ```bash
 docker image prune
@@ -305,17 +303,20 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
-Execute o comando `used=` novamente logo antes de remover cada tag. Deixe `-f` de fora
-e preserve a imagem se o Docker indicar um conflito. O Docker pode remover uma tag
-mesmo com um contêiner usando a imagem se restar outra referência. Guarde a tag atual e
-a anterior para voltar de versão.
-
-Depois remova cada tag antiga pelo nome, uma de cada vez:
+Verifique se algum contêiner usa a imagem imediatamente antes de remover a tag. O comando só remove a tag se o Docker não encontrar nenhum contêiner que use a imagem:
 
 ```bash
 old_tag=X.Y.Z
-docker image rm "$repo:$old_tag"
+image="$repo:$old_tag"
+if containers=$(docker ps -aq --filter "ancestor=$image") && [ -z "$containers" ]; then
+  docker image rm "$image"
+fi
 ```
+
+Deixe `-f` de fora
+e preserve a imagem se o Docker indicar um conflito. O Docker pode remover uma tag
+mesmo com um contêiner usando a imagem se restar outra referência. Guarde a tag atual e
+a anterior para voltar de versão.
 
 A coluna **Host disk** (Disco do host) do painel mostra o espaço livre no sistema de arquivos que
 contém o `/data` do worker. As imagens costumam ficar no mesmo sistema de arquivos, sob a
