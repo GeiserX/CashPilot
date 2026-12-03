@@ -1034,6 +1034,29 @@ CREATE TABLE IF NOT EXISTS audit_events (
 CREATE INDEX IF NOT EXISTS idx_audit_events_created
     ON audit_events (created_at);
 
+-- One-time tokens a new server enrols with (app/enrollment.py), so its setup
+-- command never carries the shared fleet key. Only the SHA-256 of a token is
+-- kept. A token is claimed once, by one client id, inside its hour; the claim
+-- creates that worker's row and key in the same transaction. `upgrade_mode` is
+-- what the owner chose in the wizard and is written for the worker on claim.
+-- `created_by` is users.id. Rows are kept after use: the wizard and the audit
+-- read which worker a token enrolled.
+CREATE TABLE IF NOT EXISTS enrollment_tokens (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    token_hash    TEXT    NOT NULL UNIQUE,
+    name          TEXT    NOT NULL,
+    upgrade_mode  TEXT    NOT NULL DEFAULT 'announce',
+    created_by    INTEGER,
+    created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+    expires_at    TEXT    NOT NULL,
+    used_at       TEXT,
+    client_id     TEXT,
+    revoked_at    TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_enrollment_tokens_client
+    ON enrollment_tokens (client_id);
+
 -- Money waiting (app/obligations.py): what the household did with each
 -- reminder, and the clock starts CashPilot saw. One row per (service, rule),
 -- per install: the provider account is shared, so whoever handles it closes it
@@ -4048,6 +4071,160 @@ async def delete_worker(worker_id: int) -> None:
         await delete_activity(worker_id)
     except Exception as exc:  # noqa: BLE001
         _logger.warning("Could not delete the Activity rows of worker %s: %s", worker_id, type(exc).__name__)
+
+
+# --- One-time enrollment tokens (app/enrollment.py) ---
+
+_TOKEN_COLUMNS = "id, name, upgrade_mode, created_by, created_at, expires_at, used_at, client_id, revoked_at"
+
+
+async def create_enrollment_token(
+    token_hash: str, name: str, upgrade_mode: str, created_by: int | None, ttl_seconds: int, max_live: int
+) -> dict[str, Any] | None:
+    """Store a new token's hash. None when ``max_live`` unused tokens are already live.
+
+    The count and the insert share one write lock, so two owners clicking at
+    once cannot both pass a count of ``max_live - 1``.
+    """
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        db.row_factory = aiosqlite.Row
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            cursor = await db.execute(
+                "SELECT COUNT(*) FROM enrollment_tokens "
+                "WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > datetime('now')"
+            )
+            (live,) = await cursor.fetchone()
+            if live >= max_live:
+                await db.rollback()
+                return None
+            cursor = await db.execute(
+                "INSERT INTO enrollment_tokens (token_hash, name, upgrade_mode, created_by, expires_at) "
+                "VALUES (?, ?, ?, ?, datetime('now', ?))",
+                (token_hash, name, upgrade_mode, created_by, f"+{int(ttl_seconds)} seconds"),
+            )
+            token_id = cursor.lastrowid
+            cursor = await db.execute(f"SELECT {_TOKEN_COLUMNS} FROM enrollment_tokens WHERE id = ?", (token_id,))
+            row = dict(await cursor.fetchone())
+            await db.commit()
+            return row
+        except BaseException:
+            await db.rollback()
+            raise
+
+
+async def list_enrollment_tokens(limit: int = 50) -> list[dict[str, Any]]:
+    """The newest tokens, without their hashes."""
+    db = await _get_db()
+    try:
+        cursor = await db.execute(
+            f"SELECT {_TOKEN_COLUMNS} FROM enrollment_tokens ORDER BY id DESC LIMIT ?", (int(limit),)
+        )
+        return [dict(row) for row in await cursor.fetchall()]
+    finally:
+        await db.close()
+
+
+async def get_enrollment_token(token_id: int) -> dict[str, Any] | None:
+    db = await _get_db()
+    try:
+        cursor = await db.execute(f"SELECT {_TOKEN_COLUMNS} FROM enrollment_tokens WHERE id = ?", (token_id,))
+        row = await cursor.fetchone()
+        return dict(row) if row else None
+    finally:
+        await db.close()
+
+
+async def revoke_enrollment_token(token_id: int) -> bool:
+    """Revoke a token nobody has claimed. False when it was claimed or revoked already."""
+    db = await _get_db()
+    try:
+        cursor = await db.execute(
+            "UPDATE enrollment_tokens SET revoked_at = datetime('now') "
+            "WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL",
+            (token_id,),
+        )
+        await db.commit()
+        return bool(cursor.rowcount)
+    finally:
+        await db.close()
+
+
+async def worker_enrolled_by_token(client_id: str) -> bool:
+    """Whether a token, not the shared key, enrolled this client id."""
+    db = await _get_db()
+    try:
+        cursor = await db.execute("SELECT 1 FROM enrollment_tokens WHERE client_id = ? LIMIT 1", (client_id,))
+        return await cursor.fetchone() is not None
+    finally:
+        await db.close()
+
+
+async def claim_enrollment_token(
+    token_hash: str, client_id: str, name: str, new_key: str, window_seconds: int
+) -> tuple[str, bool] | None:
+    """Enrol ``client_id`` with a token. Returns (key to deliver, first claim) or None.
+
+    A first claim needs a token that is unused, unrevoked and unexpired, and a
+    client id with no worker row. In one transaction it binds the token to the
+    id, creates the row with ``new_key`` (encrypted, unconfirmed) and writes the
+    worker's upgrade mode from the token.
+
+    A later heartbeat with the same token and the same id gets the same key back
+    while that key is unconfirmed and inside ``window_seconds`` of being issued,
+    even after the token's hour: a reply lost on the way must not lock the new
+    server out. Any other case is None.
+    """
+    DB_DIR.mkdir(parents=True, exist_ok=True)
+    async with aiosqlite.connect(str(DB_PATH), timeout=30) as db:
+        db.row_factory = aiosqlite.Row
+        await db.execute("BEGIN IMMEDIATE")
+        try:
+            cursor = await db.execute(
+                "SELECT id, upgrade_mode, used_at, client_id, revoked_at, "
+                "expires_at > datetime('now') AS live FROM enrollment_tokens WHERE token_hash = ?",
+                (token_hash,),
+            )
+            token = await cursor.fetchone()
+            if token is None or token["revoked_at"] is not None:
+                await db.rollback()
+                return None
+            cursor = await db.execute(
+                "SELECT api_key_enc, key_confirmed, "
+                "key_issued_at > datetime('now', ?) AS in_window FROM workers WHERE client_id = ?",
+                (f"-{int(window_seconds)} seconds", client_id),
+            )
+            worker = await cursor.fetchone()
+            if token["used_at"] is not None:
+                await db.rollback()
+                if token["client_id"] != client_id or worker is None or not worker["api_key_enc"]:
+                    return None
+                if worker["key_confirmed"] or not worker["in_window"]:
+                    return None
+                key = decrypt_value(worker["api_key_enc"])
+                return (key, False) if key else None
+            if not token["live"] or worker is not None:
+                await db.rollback()
+                return None
+            await db.execute(
+                "INSERT INTO workers (client_id, name, api_key_enc, key_confirmed, key_issued_at, "
+                "status, last_heartbeat) VALUES (?, ?, ?, 0, datetime('now'), 'online', datetime('now'))",
+                (client_id, name, encrypt_value(new_key)),
+            )
+            await db.execute(
+                "UPDATE enrollment_tokens SET used_at = datetime('now'), client_id = ? WHERE id = ?",
+                (client_id, token["id"]),
+            )
+            await db.execute(
+                "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))",
+                (f"worker_{client_id}_upgrade_mode", token["upgrade_mode"]),
+            )
+            await db.commit()
+            return new_key, True
+        except BaseException:
+            await db.rollback()
+            raise
 
 
 # --- Per-worker fleet keys ---

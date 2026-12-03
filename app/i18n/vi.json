@@ -1063,6 +1063,38 @@
     "text": "Ngày kết thúc không được ở tương lai (UTC).",
     "source": "0390a3b4a604"
   },
+  "api.enroll_invalid_address": {
+    "text": "Nhập địa chỉ IPv4 riêng của máy chủ mới (ví dụ 192.168.1.20) hoặc địa chỉ Tailscale của nó (100.64.0.0/10).",
+    "source": "ce4e3a4dd21f"
+  },
+  "api.enroll_invalid_hostname": {
+    "text": "Nhập tên máy chủ riêng (ví dụ server-b.lan hoặc server-b.example.ts.net), hoặc để trống để dùng địa chỉ.",
+    "source": "b2aa8c1ba90c"
+  },
+  "api.enroll_invalid_name": {
+    "text": "Tên phải gồm từ 1 đến 64 chữ cái, chữ số, dấu chấm, dấu gạch nối hoặc dấu gạch dưới.",
+    "source": "f837dbdfe94a"
+  },
+  "api.enroll_invalid_ui_url": {
+    "text": "Nhập địa chỉ bảng điều khiển với http:// hoặc https://, tên máy và cổng tùy chọn, không có đường dẫn. http không mã hóa chỉ dùng được với địa chỉ riêng. Localhost bị từ chối, vì trên máy chủ mới nó chỉ chính máy chủ đó.",
+    "source": "f4897548903a"
+  },
+  "api.enroll_token_not_found": {
+    "text": "Không tìm thấy mã đăng ký.",
+    "source": "5b0e9f53f409"
+  },
+  "api.enroll_token_not_revocable": {
+    "text": "Mã này đã được dùng hoặc đã bị thu hồi. Để hủy một lần đăng ký, hãy xóa máy chủ trên trang đội máy.",
+    "source": "3f3c9acc2101"
+  },
+  "api.enroll_token_refused": {
+    "text": "Mã đăng ký này không hợp lệ cho máy chủ này. Mã đã hết hạn, bị thu hồi hoặc đã đăng ký một máy chủ khác. Hãy tạo mã mới bằng \"Thêm máy\" trên trang đội máy.",
+    "source": "3d164d571c2f"
+  },
+  "api.enroll_too_many_tokens": {
+    "text": "Đã có {count} mã đăng ký chưa dùng. Hãy thu hồi một mã hoặc đợi một mã hết hạn.",
+    "source": "dc8b9025013a"
+  },
   "api.enrollment_never_completed_worker_shared": {
     "text": "Worker này chưa bao giờ ghi danh xong và khóa dùng chung không còn được chấp nhận cho nó. Hãy nâng cấp worker lên 1.0.0+ với một /data ghi được và lưu lâu dài, rồi gỡ nó trên trang Đội máy để nó có thể ghi danh lại.",
     "source": "12a361239014"
@@ -1778,6 +1810,10 @@
   "api.worker_s_address_plain_http": {
     "text": "Địa chỉ của worker này là http:// thường tới {raw_url}, không phải địa chỉ riêng, nên CashPilot không gửi gì cho nó: khóa của nó sẽ đi qua internet mà không được mã hóa. Trên worker đó, hãy đặt CASHPILOT_WORKER_URL thành một địa chỉ https:// hoặc một địa chỉ http:// trong mạng riêng của bạn: {private_hosts_text}.",
     "source": "3e66e46136fb"
+  },
+  "api.worker_still_joining": {
+    "text": "Máy chủ này chưa tham gia xong đội máy của bạn nên chưa có khóa được xác nhận. Hãy đợi nhịp tim tiếp theo của nó rồi thử lại.",
+    "source": "fedf7aa32bed"
   },
   "api.worker_too_old_deploy_service": {
     "text": "Worker này quá cũ để triển khai dịch vụ qua proxy, hoặc không có Docker socket. Hãy cập nhật nó trước.",

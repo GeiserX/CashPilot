@@ -58,6 +58,7 @@ from app import (
     disclosure,
     drift,
     egress,
+    enrollment,
     exchange_rates,
     fleet_key,
     gpu,
@@ -7962,6 +7963,10 @@ async def _get_verified_worker_url(worker: dict[str, Any]) -> tuple[str, dict[st
             status_code=503,
             detail=t("api.desktop_has_not_finished_joining"),
         )
+    if not auth_key and cid and await database.worker_enrolled_by_token(cid):
+        # It enrolled with a one-time token and never held the shared key, so
+        # the shared key is not sent to it: it waits for its own to be confirmed.
+        raise HTTPException(status_code=503, detail=t("api.worker_still_joining"))
     auth_key = auth_key or FLEET_API_KEY
     headers: dict[str, str] = {}
     if auth_key:
@@ -14070,6 +14075,10 @@ async def _authenticate_worker_heartbeat(request: Request, cid: str) -> str:
     if token and hmac.compare_digest(token.encode(), key.encode()):
         return "ok"
     if not confirmed and shared_ok:
+        if await database.worker_enrolled_by_token(cid):
+            # A token enrolled it, so the shared key never belonged to it. A
+            # reissue here would hand its key to anyone holding the shared key.
+            raise HTTPException(status_code=401, detail=t("api.invalid_missing_per_worker_key"))
         if await _enrollment_window_open(cid):
             return "reissue"
         # Past the window. Refusing here is the cutover finally completing for a
@@ -14322,6 +14331,49 @@ async def api_worker_earnings_import(request: Request, body: EarningsImport) -> 
     return {"status": "ok", "imported": written, "skipped": sorted(skipped), "source": cid}
 
 
+async def _uses_enroll_token(bearer: str, cid: str) -> bool:
+    """Whether this heartbeat presents a one-time enrollment token (app/enrollment.py).
+
+    Not when the bearer is the shared key or this worker's own key, whatever
+    they look like: an operator may have chosen a shared key that starts with
+    the token prefix, and those two keep their own path.
+    """
+    if not enrollment.looks_like_token(bearer):
+        return False
+    if FLEET_API_KEY and hmac.compare_digest(bearer.encode(), FLEET_API_KEY.encode()):
+        return False
+    own, _ = await database.get_worker_key_state(cid) if cid else (None, False)
+    return not (own and hmac.compare_digest(bearer.encode(), own.encode()))
+
+
+async def _claim_enroll_token(bearer: str, body: WorkerHeartbeat) -> str:
+    """The key for a worker that presents a token, or 401.
+
+    Only a client id of the shape a current worker makes is enrolled, never a
+    name standing in for one: a token must not take over an existing identity.
+    """
+    cid = body.client_id
+    refused = HTTPException(status_code=401, detail=t("api.enroll_token_refused"))
+    if not enrollment.client_id_ok(cid):
+        raise refused
+    claimed = await database.claim_enrollment_token(
+        enrollment.token_hash(bearer),
+        cid,
+        body.name,
+        secrets.token_urlsafe(32),
+        int(WORKER_KEY_CONFIRM_WINDOW.total_seconds()),
+    )
+    if claimed is None:
+        logger.warning("Worker '%s' presented an enrollment token that is not valid for it", cid)
+        raise refused
+    key, first = claimed
+    if first:
+        logger.info("Worker '%s' enrolled with a one-time token: per-worker key issued (awaiting confirmation)", cid)
+    else:
+        logger.info("Worker '%s' re-issued its per-worker key with its token (not yet confirmed)", cid)
+    return key
+
+
 @app.post("/api/workers/heartbeat")
 async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[str, Any]:
     """Receive a heartbeat from a worker. Registers or updates the worker."""
@@ -14329,7 +14381,12 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
     cid = body.client_id or body.name
     if not cid:
         raise HTTPException(status_code=400, detail=t("api.worker_name_client_id_required"))
-    state = await _authenticate_worker_heartbeat(request, cid)
+    token_key = None
+    if await _uses_enroll_token(_bearer_token(request), cid):
+        token_key = await _claim_enroll_token(_bearer_token(request), body)
+        state = "token"
+    else:
+        state = await _authenticate_worker_heartbeat(request, cid)
     if "miners" in body.system_info:
         body.system_info["miners"] = miner_read.sanitize_snapshot(body.system_info["miners"])
     # Pre-upsert state: upsert_worker unconditionally writes 'online', so the
@@ -14439,6 +14496,10 @@ async def api_worker_heartbeat(request: Request, body: WorkerHeartbeat) -> dict[
         if existing:
             resp["worker_key"] = existing
         logger.info("Worker '%s' re-issued its per-worker key (not yet confirmed)", cid)
+    elif state == "token":
+        # Its key, from the claim that created its row (or the same key again
+        # while unconfirmed). Confirmed like any other on its first own-key heartbeat.
+        resp["worker_key"] = token_key
     elif state == "ok":
         # The worker authenticated with its own key: finalize the cutover so the
         # shared key is refused from now on.
@@ -15702,6 +15763,135 @@ async def api_fleet_api_key_reveal(request: Request) -> dict[str, str]:
     await database.add_audit_event("fleet_key_reveal", "", "revealed", actor=user)
     logger.warning("Fleet key revealed by uid=%s", user.get("uid"))
     return {"api_key": FLEET_API_KEY or ""}
+
+
+class EnrollmentTokenCreate(BaseModel):
+    name: str
+    ui_url: str
+    address: str
+    hostname: str = ""
+    upgrade_mode: str = "announce"
+
+
+def _enrollment_token_view(row: dict[str, Any]) -> dict[str, Any]:
+    """A token row for the page: its state in one word, never its hash."""
+    if row.get("revoked_at"):
+        state = "revoked"
+    elif row.get("used_at"):
+        state = "used"
+    else:
+        try:
+            expires = datetime.fromisoformat(str(row.get("expires_at"))).replace(tzinfo=UTC)
+            state = "live" if expires > datetime.now(UTC) else "expired"
+        except ValueError:
+            state = "expired"
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "upgrade_mode": row["upgrade_mode"],
+        "created_at": row["created_at"],
+        "expires_at": row["expires_at"],
+        "used_at": row["used_at"],
+        "client_id": row["client_id"],
+        "state": state,
+    }
+
+
+@app.post("/api/fleet/enrollment-tokens")
+async def api_create_enrollment_token(request: Request, body: EnrollmentTokenCreate) -> dict[str, Any]:
+    """Make a one-time token and the command that enrols a new server with it (owner only).
+
+    The token is shown once, in this reply. Only its SHA-256 is stored, and the
+    reply goes out only after an audit row records who made it.
+    """
+    user = _require_owner(request)
+    if body.upgrade_mode not in UPGRADE_MODES:
+        raise HTTPException(status_code=400, detail=t("api.upgrade_mode_invalid"))
+    try:
+        name = enrollment.check_name(body.name)
+        ui_url = enrollment.check_ui_url(body.ui_url)
+        bind_ip = enrollment.check_bind_ip(body.address)
+        worker_host = enrollment.check_worker_host(body.hostname, bind_ip)
+    except enrollment.InvalidField as exc:
+        messages = {
+            "name": t("api.enroll_invalid_name"),
+            "ui_url": t("api.enroll_invalid_ui_url"),
+            "address": t("api.enroll_invalid_address"),
+            "hostname": t("api.enroll_invalid_hostname"),
+        }
+        raise HTTPException(status_code=400, detail={"field": exc.field, "message": messages[exc.field]}) from None
+    token = enrollment.new_token()
+    uid = user.get("uid")
+    row = await database.create_enrollment_token(
+        enrollment.token_hash(token),
+        name,
+        body.upgrade_mode,
+        uid if isinstance(uid, int) else None,
+        int(enrollment.TOKEN_TTL.total_seconds()),
+        enrollment.MAX_LIVE_TOKENS,
+    )
+    if row is None:
+        raise HTTPException(status_code=409, detail=t("api.enroll_too_many_tokens", count=enrollment.MAX_LIVE_TOKENS))
+    try:
+        await database.add_audit_event("enroll_token_create", name, "created", actor=user, detail=f"token {row['id']}")
+    except Exception:
+        # Fail closed: no audit row, no token. Revoked before the error goes out.
+        await database.revoke_enrollment_token(row["id"])
+        raise
+    command = enrollment.build_command(
+        token=token,
+        name=name,
+        ui_url=ui_url,
+        bind_ip=bind_ip,
+        worker_host=worker_host,
+        managed=body.upgrade_mode == "managed",
+        ref=enrollment.compose_ref(),
+    )
+    return {**_enrollment_token_view(row), "token": token, "command": command}
+
+
+@app.get("/api/fleet/enrollment-tokens")
+async def api_list_enrollment_tokens(request: Request) -> list[dict[str, Any]]:
+    """The newest enrollment tokens and what became of each (owner only). Never a token value."""
+    _require_owner(request)
+    return [_enrollment_token_view(row) for row in await database.list_enrollment_tokens()]
+
+
+@app.get("/api/fleet/enrollment-tokens/{token_id}")
+async def api_get_enrollment_token(request: Request, token_id: int) -> dict[str, Any]:
+    """One token, with the enrolment state of the worker it enrolled (owner only)."""
+    _require_owner(request)
+    row = await database.get_enrollment_token(token_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=t("api.enroll_token_not_found"))
+    view = _enrollment_token_view(row)
+    view["worker"] = None
+    if row.get("client_id"):
+        worker_id = await database.get_worker_id(row["client_id"])
+        worker = await database.get_worker(worker_id) if worker_id is not None else None
+        if worker:
+            view["worker"] = {
+                "id": worker["id"],
+                "name": worker["name"],
+                "status": worker["status"],
+                "enrollment": enrollment_state(worker.get("key_issued_at"), bool(worker.get("key_confirmed"))),
+            }
+    return view
+
+
+@app.delete("/api/fleet/enrollment-tokens/{token_id}")
+async def api_revoke_enrollment_token(request: Request, token_id: int) -> dict[str, str]:
+    """Revoke a token nobody has used yet (owner only). A used token enrolled a worker: remove the worker instead."""
+    user = _require_owner(request)
+    row = await database.get_enrollment_token(token_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail=t("api.enroll_token_not_found"))
+    if not await database.revoke_enrollment_token(token_id):
+        raise HTTPException(status_code=409, detail=t("api.enroll_token_not_revocable"))
+    await database.add_audit_event(
+        "enroll_token_revoke", row["name"], "revoked", actor=user, detail=f"token {token_id}"
+    )
+    return {"status": "revoked"}
 
 
 @app.get("/api/audit")

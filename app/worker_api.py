@@ -6,6 +6,7 @@ sends heartbeats to the CashPilot UI, and accepts commands from it.
 Configure via environment variables:
     CASHPILOT_UI_URL        URL of the CashPilot UI (e.g. http://192.168.50.100:8080)
     CASHPILOT_API_KEY       Shared API key for worker<->UI auth
+    CASHPILOT_ENROLL_TOKEN  One-time token from Add a box, used in place of the shared key
     CASHPILOT_WORKER_NAME   Human-readable name (default: hostname)
     CASHPILOT_PORT          Mini-UI port (default: 8081)
 """
@@ -95,8 +96,15 @@ logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 
 UI_URL = os.getenv("CASHPILOT_UI_URL", "")
-API_KEY: str = fleet_key.resolve_fleet_key()
-if not API_KEY:
+#: A one-time token from the fleet page's Add a box (app/enrollment.py). It
+#: stands in for the shared key on the first heartbeats only, until the UI hands
+#: back this worker's own key; it signs nothing else.
+ENROLL_TOKEN = os.getenv("CASHPILOT_ENROLL_TOKEN", "").strip()
+# A worker set up with a token has no shared key. Without this, the key file
+# fallback would make one up in the container: a key nobody else holds, which
+# the worker would still accept from the UI while its own key is pending.
+API_KEY: str = "" if ENROLL_TOKEN and not os.getenv("CASHPILOT_API_KEY") else fleet_key.resolve_fleet_key()
+if not API_KEY and not ENROLL_TOKEN:
     logger.warning("Could not resolve fleet API key — set CASHPILOT_API_KEY or mount a shared /fleet volume")
 WORKER_NAME = os.getenv("CASHPILOT_WORKER_NAME", socket.gethostname())
 WORKER_PORT = int(os.getenv("CASHPILOT_PORT", "8081"))
@@ -260,8 +268,9 @@ def _discard_worker_key(reason: str) -> None:
     _key_pending = False
     _consecutive_auth_failures = 0
     logger.warning(
-        "Discarded this worker's per-worker key (%s). Re-enrolling with the shared key on the next heartbeat.",
+        "Discarded this worker's per-worker key (%s). Re-enrolling with the %s on the next heartbeat.",
         reason,
+        "enrollment token" if ENROLL_TOKEN else "shared key",
     )
 
 
@@ -360,6 +369,15 @@ activity.WORKER_ID = CLIENT_ID
 def _active_key() -> str:
     """The key we authenticate with: our own once enrolled, else the shared key."""
     return _worker_key or API_KEY
+
+
+def _heartbeat_key() -> str:
+    """What the heartbeat presents: our own key, else the enrollment token, else the shared key.
+
+    The token is never the active key: the UI never signs a call with it, and
+    the identity digest is never keyed with it.
+    """
+    return _worker_key or ENROLL_TOKEN or API_KEY
 
 
 # The heartbeat's identity_digest is keyed with the same key, which the UI holds too.
@@ -1005,7 +1023,7 @@ async def _send_heartbeat() -> None:
 
     fleet_exits_changed = False
     try:
-        sent_key = _active_key()
+        sent_key = _heartbeat_key()
         async with httpx.AsyncClient(timeout=15) as client:
             resp = await client.post(
                 f"{UI_URL.rstrip('/')}/api/workers/heartbeat",
@@ -1092,6 +1110,16 @@ async def _send_heartbeat() -> None:
                         _consecutive_auth_failures,
                         _AUTH_FAILURE_DISCARD_AFTER - _consecutive_auth_failures,
                         _WORKER_KEY_FILE,
+                    )
+                elif ENROLL_TOKEN:
+                    logger.error(
+                        "Rejected %d times using the enrollment token in CASHPILOT_ENROLL_TOKEN. "
+                        "A token enrols one new server, once, within an hour of being made, and "
+                        "this one has expired, was revoked, or has already enrolled a server. In the "
+                        "fleet dashboard use Add a box to make a new token, put it in "
+                        "CASHPILOT_ENROLL_TOKEN and restart this container. If this server was "
+                        "enrolled before, remove it in the fleet dashboard first.",
+                        _consecutive_auth_failures,
                     )
                 else:
                     logger.error(
@@ -1521,7 +1549,7 @@ async def lifespan(app: FastAPI):
         _heartbeat_task = asyncio.create_task(_heartbeat_loop())
         _activity_task = asyncio.create_task(_activity_loop())
         logger.info("Heartbeat enabled -> %s (every %ds)", _redact_userinfo(UI_URL), HEARTBEAT_INTERVAL)
-        if not API_KEY:
+        if not API_KEY and not ENROLL_TOKEN:
             logger.warning("CASHPILOT_API_KEY not set — heartbeats sent without auth")
     else:
         logger.warning("No CASHPILOT_UI_URL — running without UI connection")

@@ -1063,6 +1063,38 @@
     "text": "La data di fine non può essere nel futuro (UTC).",
     "source": "0390a3b4a604"
   },
+  "api.enroll_invalid_address": {
+    "text": "Inserisci l'indirizzo IPv4 privato del nuovo server (per esempio 192.168.1.20) o il suo indirizzo Tailscale (100.64.0.0/10).",
+    "source": "ce4e3a4dd21f"
+  },
+  "api.enroll_invalid_hostname": {
+    "text": "Inserisci un nome host privato (per esempio server-b.lan o server-b.example.ts.net), oppure lascia vuoto per usare l'indirizzo.",
+    "source": "b2aa8c1ba90c"
+  },
+  "api.enroll_invalid_name": {
+    "text": "Usa da 1 a 64 lettere, cifre, punti, trattini o trattini bassi per il nome.",
+    "source": "f837dbdfe94a"
+  },
+  "api.enroll_invalid_ui_url": {
+    "text": "Inserisci l'indirizzo della dashboard con http:// o https://, l'host e una porta facoltativa, senza percorso. L'http non cifrato funziona solo con un indirizzo privato. Localhost viene rifiutato, perché sul nuovo server indica quel server stesso.",
+    "source": "f4897548903a"
+  },
+  "api.enroll_token_not_found": {
+    "text": "Token di registrazione non trovato.",
+    "source": "5b0e9f53f409"
+  },
+  "api.enroll_token_not_revocable": {
+    "text": "Questo token è già stato usato o revocato. Per annullare una registrazione, rimuovi il server nella pagina della flotta.",
+    "source": "3f3c9acc2101"
+  },
+  "api.enroll_token_refused": {
+    "text": "Questo token di registrazione non è valido per questo server. È scaduto, è stato revocato o ha già registrato un altro server. Creane uno nuovo con «Aggiungi una macchina» nella pagina della flotta.",
+    "source": "3d164d571c2f"
+  },
+  "api.enroll_too_many_tokens": {
+    "text": "Ci sono già {count} token di registrazione non usati. Revocane uno o attendi che uno scada.",
+    "source": "dc8b9025013a"
+  },
   "api.enrollment_never_completed_worker_shared": {
     "text": "La registrazione di questo worker non è mai stata completata e la chiave condivisa non è più accettata per lui. Aggiorna il worker a 1.0.0+ con una /data scrivibile e persistente, poi rimuovilo nella pagina Flotta così può registrarsi di nuovo.",
     "source": "12a361239014"
@@ -1778,6 +1810,10 @@
   "api.worker_s_address_plain_http": {
     "text": "L'indirizzo di questo worker è http:// semplice verso {raw_url}, che non è un indirizzo privato, quindi CashPilot non gli invia nulla: la sua chiave attraverserebbe internet senza cifratura. Su quel worker, imposta CASHPILOT_WORKER_URL su un indirizzo https:// oppure su un indirizzo http:// della tua rete: {private_hosts_text}.",
     "source": "3e66e46136fb"
+  },
+  "api.worker_still_joining": {
+    "text": "Questo server non ha ancora finito di unirsi alla tua flotta, quindi non ha ancora una chiave confermata. Attendi il suo prossimo heartbeat e riprova.",
+    "source": "fedf7aa32bed"
   },
   "api.worker_too_old_deploy_service": {
     "text": "Questo worker è troppo vecchio per distribuire un servizio tramite un proxy, oppure non ha un socket Docker. Aggiornalo prima.",

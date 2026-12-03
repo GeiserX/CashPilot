@@ -1063,6 +1063,38 @@
     "text": "Data końcowa nie może być w przyszłości (UTC).",
     "source": "0390a3b4a604"
   },
+  "api.enroll_invalid_address": {
+    "text": "Wpisz prywatny adres IPv4 nowego serwera (na przykład 192.168.1.20) lub jego adres Tailscale (100.64.0.0/10).",
+    "source": "ce4e3a4dd21f"
+  },
+  "api.enroll_invalid_hostname": {
+    "text": "Wpisz prywatną nazwę hosta (na przykład server-b.lan lub server-b.example.ts.net) albo zostaw puste, aby użyć adresu.",
+    "source": "b2aa8c1ba90c"
+  },
+  "api.enroll_invalid_name": {
+    "text": "Nazwa musi mieć od 1 do 64 znaków: liter, cyfr, kropek, łączników lub podkreśleń.",
+    "source": "f837dbdfe94a"
+  },
+  "api.enroll_invalid_ui_url": {
+    "text": "Wpisz adres panelu z http:// lub https://, hostem i opcjonalnym portem, bez ścieżki. Nieszyfrowane http działa tylko z adresem prywatnym. Localhost jest odrzucany, bo na nowym serwerze oznacza ten sam serwer.",
+    "source": "f4897548903a"
+  },
+  "api.enroll_token_not_found": {
+    "text": "Nie znaleziono tokenu rejestracji.",
+    "source": "5b0e9f53f409"
+  },
+  "api.enroll_token_not_revocable": {
+    "text": "Ten token został już użyty lub unieważniony. Aby cofnąć rejestrację, usuń serwer na stronie floty.",
+    "source": "3f3c9acc2101"
+  },
+  "api.enroll_token_refused": {
+    "text": "Ten token rejestracji nie jest ważny dla tego serwera. Wygasł, został unieważniony albo zarejestrował już inny serwer. Utwórz nowy przyciskiem „Dodaj maszynę” na stronie floty.",
+    "source": "3d164d571c2f"
+  },
+  "api.enroll_too_many_tokens": {
+    "text": "Istnieje już {count} nieużytych tokenów rejestracji. Unieważnij jeden lub poczekaj, aż któryś wygaśnie.",
+    "source": "dc8b9025013a"
+  },
   "api.enrollment_never_completed_worker_shared": {
     "text": "Dołączanie tego workera nigdy się nie zakończyło, a wspólny klucz nie jest już dla niego akceptowany. Zaktualizuj workera do 1.0.0+ z zapisywalnym, trwałym /data, a potem usuń go na stronie Flota, aby mógł dołączyć ponownie.",
     "source": "12a361239014"
@@ -1778,6 +1810,10 @@
   "api.worker_s_address_plain_http": {
     "text": "Adres tego workera to zwykły http:// do {raw_url}, który nie jest adresem prywatnym, więc CashPilot nic mu nie wysyła: jego klucz przeszedłby przez internet bez szyfrowania. Na tym workerze ustaw CASHPILOT_WORKER_URL na adres https:// albo na adres http:// we własnej sieci: {private_hosts_text}.",
     "source": "3e66e46136fb"
+  },
+  "api.worker_still_joining": {
+    "text": "Ten serwer nie zakończył jeszcze dołączania do floty, więc nie ma jeszcze potwierdzonego klucza. Poczekaj na jego następny heartbeat i spróbuj ponownie.",
+    "source": "fedf7aa32bed"
   },
   "api.worker_too_old_deploy_service": {
     "text": "Ten worker jest za stary, by wdrożyć usługę przez proxy, albo nie ma gniazda Dockera. Najpierw go zaktualizuj.",

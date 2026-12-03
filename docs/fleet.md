@@ -147,6 +147,32 @@ update the worker with `docker compose pull && docker compose up -d`.
 !!! important "API Key"
     The `CASHPILOT_API_KEY` must be identical on the UI and all workers. It is the **enrollment key** each worker uses on first contact; after that, each worker uses its own automatically-issued key.
 
+### Add a server with a one-time token
+
+A new server can enrol with a one-time token in place of the shared key, so
+its setup command holds no key that lasts. Set `CASHPILOT_ENROLL_TOKEN` in its
+`.env` and leave `CASHPILOT_API_KEY` out.
+
+- The owner makes the token in the dashboard. It is shown once, and the
+  dashboard keeps only its SHA-256.
+- A token enrols one new server, once, within an hour of being made. It never
+  enrols a server the dashboard already lists.
+- The server's first heartbeat presents the token and gets the server's own
+  key back, as with the shared key. If that reply is lost, the same server gets
+  the same key again until it uses it, for up to 24 hours.
+- The dashboard never sends the shared key to a server a token enrolled. Until
+  the server's first heartbeat with its own key, commands to it wait.
+- The owner can revoke a token nobody has used. To undo an enrolment, remove
+  the server on the fleet page.
+
+The server's update mode is part of the token: **Announce only** or
+**Allowed**, written for that server when it enrols
+([updates from the dashboard](#updates-from-the-dashboard)).
+
+A token can expire, be revoked or be used by another server. A worker that
+holds such a token logs how to recover: make a new token, put it in
+`CASHPILOT_ENROLL_TOKEN` and restart the container.
+
 ## Why the UI and worker have separate data directories
 
 The shipped compose files give each its own `/data` volume (`cashpilot_data`
@@ -185,6 +211,7 @@ sides need by definition.
 CashPilot uses **per-worker fleet keys** (since v1.0.0). The shared `CASHPILOT_API_KEY` is only a bootstrap/enrollment credential; each worker then gets its own key.
 
 - Set `CASHPILOT_API_KEY` on the UI and all workers (or let the UI + co-located worker auto-generate one via the `/fleet` volume).
+- A new server can use a one-time token in place of the shared key ([how](#add-a-server-with-a-one-time-token)).
 - **Enrollment:** a worker's first heartbeat authenticates with the shared key. The UI issues that worker its own unique key (stored encrypted on the UI, and returned once). The worker persists it under its private `/data`.
 - **After enrollment:** the worker authenticates every heartbeat with its own key, and the UI calls that worker with the same key. The shared key **no longer works** for an enrolled worker, so a leaked worker key only affects that one worker, and no worker can impersonate another. The worker sends its next heartbeat at once, with its own key, and keeps taking the shared key until a heartbeat signed with its own key lands, so commands work from the moment it enrols.
 
@@ -358,7 +385,8 @@ Notifications fire **only the first time** a particular failure appears: a colle
 | Variable | Required | Default | Description |
 |----------|:--------:|---------|-------------|
 | `CASHPILOT_UI_URL` | Yes | -- | URL of the CashPilot UI (e.g. `http://192.168.1.10:8080`). A remote worker uses the UI's published host port, so `:8088` if the UI host sets `CASHPILOT_UI_PORT=8088`. A worker beside the UI keeps `http://cashpilot-ui:8080`, the container port on the compose network. Plain `http://` works only to a private or Tailscale host; see [Plain HTTP only on your own network](#plain-http-only-on-your-own-network) |
-| `CASHPILOT_API_KEY` | Yes | -- | Must match the UI's API key |
+| `CASHPILOT_API_KEY` | Yes, unless `CASHPILOT_ENROLL_TOKEN` is set | -- | Must match the UI's API key |
+| `CASHPILOT_ENROLL_TOKEN` | No | -- | A one-time token from **Add a box**, in place of the shared key. See [Add a server with a one-time token](#add-a-server-with-a-one-time-token) |
 | `CASHPILOT_WORKER_NAME` | No | *(hostname)* | Display name for this worker. Recommended on Docker workers: without it the name is the container hostname, so it changes on every recreate and the dashboard label churns -- see [Worker identity](#worker-identity) |
 | `CASHPILOT_WORKER_URL` | No | *(auto-detected)* | URL the UI uses to reach this worker. Set explicitly for remote/cross-host workers -- auto-detection can report an unreachable address. The UI sends no command to a plain `http://` URL on a public host; see [Plain HTTP only on your own network](#plain-http-only-on-your-own-network) |
 | `CASHPILOT_PORT` | No | `8081` | Port the worker **advertises** to the UI. It does *not* change the listen port, which is fixed by the image's `CMD`; see the [configuration reference](configuration.md) |

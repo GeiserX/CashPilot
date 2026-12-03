@@ -14,7 +14,8 @@
 #
 # Put CASHPILOT_API_KEY, CASHPILOT_UI_URL, CASHPILOT_WORKER_NAME and
 # CASHPILOT_WORKER_URL in a .env file next to this one. Pin the worker to the
-# same major.minor as the UI.
+# same major.minor as the UI. Add a box on the fleet page writes that .env for
+# you, with a one-time CASHPILOT_ENROLL_TOKEN in place of the shared key.
 
 services:
   # Runs once at every `docker compose up`, before the proxy, and exits.
@@ -146,7 +147,10 @@ services:
       # The UI's PUBLISHED host port: http://server-a:8088 if you set
       # CASHPILOT_UI_PORT=8088 on the main server.
       - CASHPILOT_UI_URL=${CASHPILOT_UI_URL:-http://server-a:8080}
-      - CASHPILOT_API_KEY=${CASHPILOT_API_KEY}
+      # The shared fleet key, or nothing when the server was added with a
+      # one-time token from Add a box on the fleet page.
+      - CASHPILOT_API_KEY=${CASHPILOT_API_KEY:-}
+      - CASHPILOT_ENROLL_TOKEN=${CASHPILOT_ENROLL_TOKEN:-}
       - CASHPILOT_WORKER_NAME=${CASHPILOT_WORKER_NAME:-server-b}
       - CASHPILOT_MINERS=${CASHPILOT_MINERS:-}
       - DOCKER_HOST=unix:///run/cashpilot-docker/docker.sock

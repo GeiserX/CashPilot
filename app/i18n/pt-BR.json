@@ -1063,6 +1063,38 @@
     "text": "A data final não pode estar no futuro (UTC).",
     "source": "0390a3b4a604"
   },
+  "api.enroll_invalid_address": {
+    "text": "Digite o endereço IPv4 privado do novo servidor (por exemplo 192.168.1.20) ou o endereço Tailscale dele (100.64.0.0/10).",
+    "source": "ce4e3a4dd21f"
+  },
+  "api.enroll_invalid_hostname": {
+    "text": "Digite um nome de host privado (por exemplo server-b.lan ou server-b.example.ts.net) ou deixe em branco para usar o endereço.",
+    "source": "b2aa8c1ba90c"
+  },
+  "api.enroll_invalid_name": {
+    "text": "Use de 1 a 64 letras, dígitos, pontos, hifens ou sublinhados no nome.",
+    "source": "f837dbdfe94a"
+  },
+  "api.enroll_invalid_ui_url": {
+    "text": "Digite o endereço do painel com http:// ou https://, o host e uma porta opcional, sem caminho. O http sem criptografia só funciona com um endereço privado. Localhost é recusado, porque no novo servidor ele aponta para esse próprio servidor.",
+    "source": "f4897548903a"
+  },
+  "api.enroll_token_not_found": {
+    "text": "Token de inscrição não encontrado.",
+    "source": "5b0e9f53f409"
+  },
+  "api.enroll_token_not_revocable": {
+    "text": "Este token já foi usado ou revogado. Para desfazer uma inscrição, remova o servidor na página da frota.",
+    "source": "3f3c9acc2101"
+  },
+  "api.enroll_token_refused": {
+    "text": "Este token de inscrição não é válido para este servidor. Ele expirou, foi revogado ou já inscreveu outro servidor. Crie um novo com \"Adicionar uma máquina\" na página da frota.",
+    "source": "3d164d571c2f"
+  },
+  "api.enroll_too_many_tokens": {
+    "text": "Já existem {count} tokens de inscrição não usados. Revogue um ou aguarde um expirar.",
+    "source": "dc8b9025013a"
+  },
   "api.enrollment_never_completed_worker_shared": {
     "text": "O registro deste worker nunca foi concluído, e a chave compartilhada não é mais aceita para ele. Atualize o worker para 1.0.0+ com um /data gravável e persistente e depois remova-o na página Frota para que ele possa se registrar de novo.",
     "source": "12a361239014"
@@ -1778,6 +1810,10 @@
   "api.worker_s_address_plain_http": {
     "text": "O endereço deste worker é http:// simples para {raw_url}, que não é um endereço privado, então o CashPilot não envia nada a ele: a chave dele atravessaria a internet sem criptografia. Nesse worker, defina CASHPILOT_WORKER_URL como um endereço https:// ou como um endereço http:// na sua própria rede: {private_hosts_text}.",
     "source": "3e66e46136fb"
+  },
+  "api.worker_still_joining": {
+    "text": "Este servidor ainda não terminou de entrar na sua frota, então ainda não tem uma chave confirmada. Aguarde o próximo heartbeat dele e tente de novo.",
+    "source": "fedf7aa32bed"
   },
   "api.worker_too_old_deploy_service": {
     "text": "Este worker é antigo demais para implantar um serviço via proxy, ou não tem socket do Docker. Atualize-o primeiro.",
