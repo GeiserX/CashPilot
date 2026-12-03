@@ -5308,8 +5308,8 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "此安装不是由 Docker Compose 管理的，因此 CashPilot 无法自行更新。请手动更新：拉取新镜像，然后按照你当初创建它们的方式重新创建 <code>cashpilot-ui</code> 和 <code>cashpilot-worker</code> 容器。",
-    "source": "c3d6b2c799b5"
+    "text": "此安装不是由 Docker Compose 管理的，因此 CashPilot 无法自行更新。请手动更新：拉取新镜像，然后按照你当初创建它们的方式重新创建 <code>cashpilot-ui</code> 和 <code>cashpilot-worker</code> 容器。 如果安装时固定了镜像标签，请先设置新标签，再重新创建容器。",
+    "source": "ac863f02a9f4"
   },
   "app.update.patch_note": {
     "text": "安装你固定的版本系列中最新的补丁版本，并重新创建 CashPilot 容器。",

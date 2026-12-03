@@ -1326,7 +1326,7 @@
   "app.update.latest_unknown": "unknown — check disabled, not yet run, or GitHub unreachable",
   "app.update.newest_note": "You are on the newest known release. The button re-runs the documented pull anyway.",
   "app.update.no_worker": "No Docker worker is online, so the install cannot be inspected or updated right now.",
-  "app.update.not_compose_html": "This install is not managed by Docker Compose, so CashPilot cannot update itself. Update manually: pull the new images, then recreate the <code>cashpilot-ui</code> and <code>cashpilot-worker</code> containers the way you created them.",
+  "app.update.not_compose_html": "This install is not managed by Docker Compose, so CashPilot cannot update itself. Update manually: pull the new images, then recreate the <code>cashpilot-ui</code> and <code>cashpilot-worker</code> containers the way you created them. If the installation pins image tags, set the new tags before recreating the containers.",
   "app.update.patch_note": "Installs the newest patch of your pinned series and recreates the CashPilot containers.",
   "app.update.proxy_copy": "Or copy the lines from \"# BEGIN socket proxy policy\" to \"# END socket proxy policy\", and the CASHPILOT_PROXY_POLICY lines, from",
   "app.update.proxy_policy": "The socket proxy's policy is older than this worker ({release}) needs, so some Docker calls may be refused. An image update never changes it: it lives in your compose file. Run this next to your compose file, check the diff, use the new file in place of yours, then run the second command (with your -f if you use one):",

@@ -5308,8 +5308,8 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "이 설치는 Docker Compose로 관리되지 않으므로 CashPilot이 스스로 업데이트할 수 없습니다. 수동으로 업데이트하십시오. 새 이미지를 가져온 후, 처음 만들었던 방식대로 <code>cashpilot-ui</code> 및 <code>cashpilot-worker</code> 컨테이너를 다시 만드십시오.",
-    "source": "c3d6b2c799b5"
+    "text": "이 설치는 Docker Compose로 관리되지 않으므로 CashPilot이 스스로 업데이트할 수 없습니다. 수동으로 업데이트하십시오. 새 이미지를 가져온 후, 처음 만들었던 방식대로 <code>cashpilot-ui</code> 및 <code>cashpilot-worker</code> 컨테이너를 다시 만드십시오. 설치에서 이미지 태그를 고정했다면 컨테이너를 다시 만들기 전에 새 태그를 설정하세요.",
+    "source": "ac863f02a9f4"
   },
   "app.update.patch_note": {
     "text": "고정한 시리즈의 최신 패치를 설치하고 CashPilot 컨테이너를 다시 만듭니다.",

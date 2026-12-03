@@ -698,8 +698,11 @@ jobs:
       - name: Bump Unraid templates to this release
         if: steps.main.outputs.deliver == 'true'
         run: |
-          python3 .github/scripts/pin-unraid.py "$TAG"
-          git add unraid/cashpilot.xml unraid/cashpilot-worker.xml unraid/cashpilot-socket-proxy.xml
+          if python3 .github/scripts/pin-unraid.py "$TAG"; then
+            git add unraid/cashpilot.xml unraid/cashpilot-worker.xml unraid/cashpilot-socket-proxy.xml
+          else
+            echo "::warning::could not update the Unraid templates for $TAG"
+          fi
 
       # STRAIGHT TO MAIN, with a deploy key on the "Protect main" ruleset's
       # bypass list.
