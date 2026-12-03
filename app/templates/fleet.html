@@ -236,7 +236,8 @@
           {% elif fid.state == 'unwritable' %}
           <p class="inline-note" id="fleet-port-problem">{{ t('fleet.identity.unwritable', path=fid.path, error=fid.error) }}</p>
           {% elif fid.state == 'listener_failed' %}
-          <p class="inline-note" id="fleet-port-problem">{{ t('fleet.identity.listener_failed', port=fid.port or '', error=fid.error) }}</p>
+          {# An invalid setting has no port number: drop the gap it leaves. #}
+          <p class="inline-note" id="fleet-port-problem">{{ t('fleet.identity.listener_failed', port=fid.port or '', error=fid.error)|replace('  ', ' ') }}</p>
           {% elif fid.state == 'off' %}
           <p class="muted add-worker-text" id="fleet-port-problem">{{ t('fleet.identity.off') }}</p>
           {% endif %}
