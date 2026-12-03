@@ -620,6 +620,8 @@ class TestAlerts:
                 retry_id = await database.record_alert("account_disabled", "iproyal", "refused", category="collector")
                 assert retry_id == row_id
                 await main._push_account_disabled_alert("account_disabled", "iproyal", "Refused", "refused", retry_id)
+                # A refresh can still hand the caller an ID it read before acknowledgement.
+                await main._push_account_disabled_alert("account_disabled", "iproyal", "Refused", "refused", retry_id)
                 assert send.await_count == 2
             assert (await database.list_alerts())[0]["category"] == "collector"
             assert await database.record_alert("account_disabled", "iproyal", "refused", category="collector") is None
