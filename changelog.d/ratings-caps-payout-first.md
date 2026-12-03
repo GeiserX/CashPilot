@@ -1,0 +1,1 @@
+- Provider grades now weigh getting paid above how CashPilot runs a provider. A poor payout record or poor account safety caps the grade at D (was C). A provider whose terms forbid containers is capped at B (was D), because CashPilot can still run it another way. No published grade changes today: the providers these ceilings touch already score at D or F.
