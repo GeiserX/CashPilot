@@ -2531,6 +2531,34 @@ has() { [ "$1" = firewall-cmd ]; }; iptables() { return 127; }; iptables-save() 
     assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
 
 
+@pytest.mark.parametrize("started", [False, True])
+def test_undo_without_pgrep_finishes_only_when_no_guest_can_have_started(started):
+    # Install wrote install.json, then its package step failed before procps
+    # put pgrep on the host. The guest starts only after host firewall setup,
+    # so a ledger that says it never started proves no guest process: Undo
+    # finishes. Once it started, a missing pgrep leaves the guest's
+    # processes unknown, and Undo keeps its way back.
+    r = _remove_run(
+        r"""
+mkdir -p "$T/units" "$DESKTOP_DIR" "$T/state/cashpilot-vm"; STATE=$T/state/cashpilot-vm
+touch "$WRAPPER" "$BIN"
+DESKTOP=1 OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=installing INSTALL_STEP=packages NET_BASE=10.213.0
+L_USER_CREATED=false; L_HOST_FW_STARTED=@STARTED@; write_install_json
+DESKTOP=0
+# No pgrep: has() says so, and pgrep fails as a missing command does.
+has() { [ "$1" = firewall-cmd ] || [ "$1" = iptables-save ]; }; pgrep() { return 127; }
+""".replace("@STARTED@", "true" if started else "false")
+    )
+    lines = r["lines"]
+    if started:
+        assert "RC=1" in lines and "HAVE wrapper" in lines and "HAVE bin" in lines, lines
+    else:
+        assert "RC=0" in lines, lines
+        assert r["json"]["left"] == []
+        assert "PHASE=removed" not in lines
+        assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
+
+
 def test_undo_without_iptables_after_firewall_setup_started_cannot_verify_and_keeps_its_way_back():
     # The ledger says host firewall setup started, then iptables went away:
     # its kernel rules can still be loaded, and nothing here can read them.
