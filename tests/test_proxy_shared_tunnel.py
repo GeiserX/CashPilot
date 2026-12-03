@@ -8493,6 +8493,47 @@ class TestInterruptedCopyMoveRecovery:
         assert docker.named(name) is original and original.status == "exited"
         assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
 
+    @pytest.mark.parametrize("failure", ["worker exit", "source unreadable", "hold unwritable"])
+    def test_a_cap_move_keeps_its_hold_until_the_source_is_checked_after_delete(self, docker, failure):
+        _deploy_isolated()
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        source = docker.named(OWN_TUNNEL)
+        proxy_tunnel.stop("bitping", 3)
+        source.attrs["HostConfig"]["Dns"] = None
+        remove, get = original.remove, docker.get
+        deleted = False
+
+        def remove_as_source_trips(**kwargs):
+            nonlocal deleted
+            _tripped(_gate(docker, source))
+            if failure == "worker exit":
+                raise SystemExit("worker stopped before DELETE")
+            remove(**kwargs)
+            deleted = True
+
+        def read_container(key):
+            if deleted and failure == "source unreadable" and key == source.id:
+                raise APIError("source unavailable")
+            return get(key)
+
+        hold_write = patch.object(proxy_tunnel, "_hold_for_trip", side_effect=proxy_tunnel.ProxyTunnelError("read only"))
+        expected = SystemExit if failure == "worker exit" else proxy_tunnel.TunnelTripped
+        with (
+            patch.object(original, "remove", remove_as_source_trips),
+            patch.object(docker, "get", read_container),
+            hold_write if failure == "hold unwritable" else contextlib.nullcontext(),
+        ):
+            with pytest.raises(expected):
+                proxy_tunnel.start("bitping", 3, unless_tripped=True)
+            assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+
+        _heartbeat()
+        clone = docker.named(name)
+        assert clone is not original and clone.status == "exited" and original.id not in docker.by_id
+        with pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("bitping", 3, unless_tripped=True)
+
     def test_a_failed_pull_leaves_a_held_committed_original_in_place(self, docker, committed_clone):
         name, original, clone, _ = committed_clone
         proxy_tunnel.stop("bitping", 3)

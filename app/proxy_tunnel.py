@@ -155,7 +155,8 @@ _held_lock = threading.Lock()
 #: clears its trip exit code; this record stays until the copy's own Start or
 #: deploy clears its hold (_set_held), so the cap never starts it (_start).
 TRIPPED_MARKER = os.path.join(os.getenv("CASHPILOT_DATA_DIR", "/data"), ".proxied_tripped")
-# The reason stays in the held record until Start has cleared both markers.
+# A Start keeps the watchdog reason in the held record until clearing both markers.
+# A cap move keeps it there while it verifies that the source did not trip.
 _WATCHDOG_CLEAR_SUFFIX = "@clearing-watchdog-hold"
 #: Replacements a failed redeploy left that Docker would not remove, one
 #: container id per line. While one holds the copy's name, the old earner
@@ -3025,6 +3026,7 @@ def _remove_original(
         # The forced DELETE ends one the first stop could not.
         _remove_quietly(original, stop_timeout, volumes=replacing_tunnel, stop=False)
     else:
+        cap_hold = clear_hold is not None and bool(recovery_source_id)
         if not committed:
             # A lost DELETE reply can outlive an inspect that still sees the
             # original. Persist the decision while the hold is still in place.
@@ -3032,7 +3034,14 @@ def _remove_original(
                 _record_pair(MOVE_MARKER, *move, phase="committed")
             except ProxyTunnelError as exc:
                 raise _MoveCommitPending(str(exc), exc.status_code) from exc
-        if clear_hold:
+        if cap_hold:
+            try:
+                # A worker exit or unreadable source also leaves the cap's
+                # Start unconfirmed. Keep it held until a source check succeeds.
+                _set_id(HELD_MARKER, move[0] + _WATCHDOG_CLEAR_SUFFIX, True, strict=True)
+            except ProxyTunnelError as exc:
+                raise _MoveCommitPending(str(exc), exc.status_code) from exc
+        elif clear_hold:
             try:
                 clear_hold()
             except ProxyTunnelError as exc:
@@ -3060,16 +3069,25 @@ def _remove_original(
             else:
                 logger.warning("Docker removed %s without a successful reply: %s", original.name, redact(str(deletion)))
         if recovery_source_id:
+            source_tripped = False
             try:
                 _check_move_source(client, recovery_source_id, move[0])
-            except TunnelTripped as trip:
+            except TunnelTripped:
+                source_tripped = True
+            except (DockerException, requests.exceptions.RequestException) as exc:
+                logger.warning("Could not read the old tunnel after moving %s: %s", move[0], redact(str(exc)))
+                source_tripped = cap_hold
+            if source_tripped:
                 try:
                     _hold_move_for_trip(move[0], original, replacement)
                 except Exception as exc:  # noqa: BLE001 - still report the trip without rolling back
                     logger.warning("Could not hold %s after its source tripped: %s", move[0], redact(str(exc)))
-                raise _MoveCommittedTrip(str(trip), 409) from None
-            except (DockerException, requests.exceptions.RequestException) as exc:
-                logger.warning("Could not read the old tunnel after moving %s: %s", move[0], redact(str(exc)))
+                raise _MoveCommittedTrip(f"{move[0]}: {t('fleet.copy.tripped')}", 409) from None
+        if cap_hold and clear_hold:
+            try:
+                clear_hold()
+            except ProxyTunnelError as exc:
+                raise _MoveCommitPending(str(exc), exc.status_code) from exc
         if deletion_error is not None:
             raise deletion_error
         try:
