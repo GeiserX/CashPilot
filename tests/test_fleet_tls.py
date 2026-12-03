@@ -1619,6 +1619,9 @@ async def test_stop_running_out_of_time_still_lets_the_drain_cancel_the_request(
         asyncio.get_running_loop().call_later(0.1, gate.set)  # fails while stop() waits
         await asyncio.wait_for(fl.stop(), 5)
         assert seen == ["cancelled"], "stop() returned while a fleet request was still in the app"
+        # STOP_TIMEOUT ran out mid-drain, so stop() cancelled the serve task
+        # rather than waiting for it to end on its own.
+        assert fl.task.cancelled(), "stop() did not run out of time; STOP_TIMEOUT was not used"
     finally:
         conn.close()
         await asyncio.gather(client, return_exceptions=True)
