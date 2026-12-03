@@ -8585,7 +8585,9 @@ class TestInterruptedCopyMoveRecovery:
         assert proxy_tunnel.recover_moves(0) == [f"removed {original.name}"]
 
     @pytest.mark.parametrize("remove_all", [False, True])
-    def test_removing_a_copy_drops_its_pending_clear_even_if_trip_cleanup_fails(self, docker, committed_clone, remove_all):
+    def test_removing_a_copy_drops_its_pending_clear_even_if_trip_cleanup_fails(
+        self, docker, committed_clone, remove_all
+    ):
         name, original, clone, _ = committed_clone
         proxy_tunnel._hold_for_trip(name)
         pending = name + proxy_tunnel._WATCHDOG_CLEAR_SUFFIX
@@ -8698,7 +8700,9 @@ class TestInterruptedCopyMoveRecovery:
         assert source.status == "exited"
         assert clone.status == "running" and name not in proxy_tunnel.held()
 
-    def test_committed_recovery_can_retire_the_original_when_its_old_tunnel_cannot_be_read(self, docker, committed_clone):
+    def test_committed_recovery_can_retire_the_original_when_its_old_tunnel_cannot_be_read(
+        self, docker, committed_clone
+    ):
         name, original, clone, _ = committed_clone
         source_id = proxy_tunnel._tunnel_id_of(original)
         get = proxy_tunnel._get
@@ -8788,7 +8792,9 @@ class TestInterruptedCopyMoveRecovery:
                 raise SystemExit("worker stopped at the commit write")
             return record(path, *ids, **kwargs)
 
-        hold_write = patch.object(proxy_tunnel, "_hold_for_trip", side_effect=proxy_tunnel.ProxyTunnelError("read only"))
+        hold_write = patch.object(
+            proxy_tunnel, "_hold_for_trip", side_effect=proxy_tunnel.ProxyTunnelError("read only")
+        )
         expected = SystemExit if failure in ("before commit", "worker exit") else proxy_tunnel.TunnelTripped
         with (
             patch.object(original, "remove", remove_as_source_trips),
@@ -9010,7 +9016,8 @@ class TestInterruptedCopyMoveRecovery:
         assert proxy_tunnel.recover_moves(0) == [f"removed {original.name}"]
 
         assert [event for event in docker.events if event[1] == original.name] == [
-            ("stop", original.name), ("remove", original.name)
+            ("stop", original.name),
+            ("remove", original.name),
         ]
         assert docker.named(name) is clone and clone.status == "running" and name not in proxy_tunnel.held()
 
@@ -9199,7 +9206,9 @@ class TestInterruptedCopyMoveRecovery:
         assert clone.status == "exited" and not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
     @pytest.mark.parametrize("delete_lands_late", [False, True])
-    def test_recovery_keeps_the_clone_when_the_source_trips_during_delete(self, docker, interrupted_move, delete_lands_late):
+    def test_recovery_keeps_the_clone_when_the_source_trips_during_delete(
+        self, docker, interrupted_move, delete_lands_late
+    ):
         name, original, clone, source, _ = interrupted_move
         remove = original.remove
         hold = proxy_tunnel._hold_move_for_trip
@@ -10208,9 +10217,7 @@ class TestReplacementReadiness:
         def remove(**kwargs):
             clone = docker.named(name)
             assert clone.status == "running" and clone.starts == 1
-            assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) == {
-                f"{name}@{original.id}@{clone.id}@committed"
-            }
+            assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER) == {f"{name}@{original.id}@{clone.id}@committed"}
             real_remove(**kwargs)
 
         def kill_on_cleanup(path, key, on, **kwargs):
