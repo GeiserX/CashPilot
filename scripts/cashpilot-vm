@@ -694,12 +694,23 @@ guest_halt() {
 # should be: the guard starts the guest it stopped, as systemd restarted a
 # killed one before. guest_run never brings it up over a link the fence does
 # not cover. A guest that `stop` or Desktop's Stop took down stays down.
+# The read of Stop's marker and the start hold the fence lock: Stop takes
+# it after its marker and before it stops the unit, so either this reads
+# the marker, or the start is queued before Stop's stop, which then wins.
+# --no-block: the start does not wait for the guest, whose start takes the
+# lock too.
 guest_restart_if_halted() {
   [ -e "$RUN_DIR/halted" ] || return 0
-  if is_desktop && [ -e "$STATE/stopped" ]; then rm -f "$RUN_DIR/halted"; return 0; fi
-  systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1 || return 0
-  rm -f "$RUN_DIR/halted"
-  log "the guard had stopped the guest to cut it off; the fence checks out, so the guest starts again"
+  local took=0
+  if [ "$LINK_LOCKED" != 1 ]; then link_lock || return 0; took=1; fi
+  if is_desktop && [ -e "$STATE/stopped" ]; then
+    rm -f "$RUN_DIR/halted"
+  elif systemctl start --no-block cashpilot-vm.service >/dev/null 2>&1; then
+    rm -f "$RUN_DIR/halted"
+    log "the guard had stopped the guest to cut it off; the fence checks out, so the guest starts again"
+  fi
+  [ "$took" = 0 ] || link_unlock
+  return 0
 }
 
 # Gone only on a list of the guest's processes that was read and is empty.
