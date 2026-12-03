@@ -1767,6 +1767,28 @@ systemctl() { echo "systemctl $*" >>"$LOG"; }
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+def test_a_desktop_install_whose_path_check_fails_enables_nothing_for_boot(tmp_path):
+    # The path is checked before the guest ever boots. Units enabled before
+    # that check would boot a failed install's guest on every restart.
+    owner = str(os.getuid() or 65534)
+    body = (
+        r"""
+mkdir -p "$T/units"
+eval "$(declare -f svc_install | sed "s|/etc/systemd/system|$T/units|g; 1s/^svc_install/real_svc_install/")"
+"""
+        + _INSTALL_STUBS
+        + r"""
+svc_install() { real_svc_install; }
+desktop_path_check() { echo path_check >>"$LOG"; die "blocked"; }
+( cmd_install --desktop --owner "$OWNER" --ref 0123456789abcdef0123456789abcdef01234567 --yes >/dev/null 2>&1 ) || true
+grep path_check "$LOG"; grep '^systemctl enable' "$LOG" || echo NOTHING-ENABLED
+"""
+    )
+    out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), detached=True)).splitlines()
+    assert out == ["path_check", "NOTHING-ENABLED"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
 def test_a_desktop_install_runs_without_a_terminal(tmp_path):
     # The exact argv Desktop prints, run with no controlling terminal and
     # stdin from /dev/null: it must never reach a prompt.
@@ -1796,6 +1818,8 @@ grep -v '^seed ' "$LOG"
         "netns_resolv",
         "net_up",
         "path_check",
+        # Enabled for boot only once the path checked out.
+        "systemctl enable -q",
         "svc_start",
         "wait tap_up",
         "wait first_boot_over",
@@ -3030,7 +3054,9 @@ def test_the_units_carry_the_proof_and_desktop_modes_network_watcher(desktop):
 DESKTOP=$1; mkdir -p "$T/units"; is_unraid() { return 1; }
 systemctl() { echo "systemctl $*" >>"$T/calls"; }
 eval "$(declare -f svc_install | sed "s|/etc/systemd/system|$T/units|g")"
-svc_install; ls "$T/units" | tr '\n' ' '; echo; grep -h '^\(ExecStart\|Type\|TimeoutStartSec\|Restart\)=' "$T"/units/cashpilot-vm-{proof,netwatch}.service 2>/dev/null || true; grep enable "$T/calls"
+svc_install; ls "$T/units" | tr '\n' ' '; echo; grep -h '^\(ExecStart\|Type\|TimeoutStartSec\|Restart\)=' "$T"/units/cashpilot-vm-{proof,netwatch}.service 2>/dev/null || true
+# Desktop mode enables them after the path check, from SVC_UNITS.
+grep enable "$T/calls" || echo "deferred: ${SVC_UNITS[*]}"
 """
     out = _ok(_desktop(body, "1" if desktop else "0")).splitlines()
     units = out[0].split()
@@ -3043,6 +3069,7 @@ svc_install; ls "$T/units" | tr '\n' ' '; echo; grep -h '^\(ExecStart\|Type\|Tim
         want += [f"ExecStart={bin_} netwatch", "Restart=always"]
     assert out[1:-1] == want
     assert out[-1].endswith("cashpilot-vm-guard.timer" + (" cashpilot-vm-netwatch.service" if desktop else ""))
+    assert out[-1].startswith("deferred: " if desktop else "systemctl enable -q ")
 
 
 def test_the_host_rules_go_back_before_the_render_that_needs_them():

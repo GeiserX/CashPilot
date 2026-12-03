@@ -1601,6 +1601,7 @@ guest_stop() {
 # Service manager: systemd, or Unraid's boot file, event hooks and cron
 # ---------------------------------------------------------------------------
 
+SVC_UNITS=()
 svc_install() {
   if is_unraid; then
     unraid_install
@@ -1692,7 +1693,9 @@ EOF
     units+=(cashpilot-vm-netwatch.service)
   fi
   systemctl daemon-reload
-  systemctl enable -q "${units[@]}"
+  # Desktop mode enables them for boot only once the guest's path checked out.
+  SVC_UNITS=("${units[@]}")
+  is_desktop || systemctl enable -q "${units[@]}"
 }
 
 svc_start() {
@@ -2699,6 +2702,7 @@ EOF
     [ "$FORWARD_POLICY_SET" = 1 ] && L_FORWARD_POLICY_SET=true
     install_step path-check
     desktop_path_check
+    systemctl enable -q "${SVC_UNITS[@]}"
     install_step first-boot
   fi
   say "Writing the fence and starting the guest..."
