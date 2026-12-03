@@ -3999,6 +3999,13 @@ def catalog_command_tokens(template: str, env: dict[str, Any]) -> list[str]:
     ]
 
 
+def filled_catalog_command(template: str | None, env: dict[str, Any]) -> str | None:
+    """Fill a command template and quote each argument for Docker's string API."""
+    if not template or "${" not in template:
+        return template or None
+    return shlex.join(catalog_command_tokens(template, env))
+
+
 def critical_spec_deviations(
     slug: str, image: str, command: str | None, env: dict[str, Any] | None, volumes: Any
 ) -> list[str]:

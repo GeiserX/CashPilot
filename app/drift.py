@@ -24,7 +24,7 @@ import re
 import shlex
 from typing import Any
 
-from app import arch, catalog, gpu, lan_fence
+from app import arch, catalog, gpu, lan_fence, orchestrator
 from app.constants import EPHEMERAL_PORTS
 from app.i18n import say
 
@@ -119,15 +119,11 @@ def _split_ref(ref: str) -> tuple[str, str]:
     return ref, "" if digest else "latest"
 
 
-def _expected_command(template: str, env: dict[str, Any]) -> str:
-    return re.sub(r"\$\{(\w+)\}", lambda m: str(env.get(m.group(1), m.group(0))), template)
-
-
-def _same_command(a: str | None, b: str | None) -> bool:
+def same_docker_command(a: str | None, b: str | None) -> bool:
     """Compared as Docker receives them: docker-py splits a string command with shlex."""
     try:
         return shlex.split(a or "") == shlex.split(b or "")
-    except ValueError:
+    except (AttributeError, ValueError):
         return (a or "") == (b or "")
 
 
@@ -381,7 +377,7 @@ def container_drift(
         template = docker_conf.get("command") or ""
         env = {var["key"]: var.get("default", "") for var in docker_conf.get("env") or [] if isinstance(var, dict)}
         env.update(recorded.get("env") or {})
-        if not _same_command(recorded.get("command"), _expected_command(template, env) if template else ""):
+        if not same_docker_command(recorded.get("command"), orchestrator.filled_catalog_command(template, env)):
             found.append("runs an older command; the catalog has changed it since")
 
     # CashPilot's own images are pinned, so a different tag is an image a fix
