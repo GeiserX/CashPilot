@@ -252,6 +252,21 @@ def test_repocket_cashout_depends_on_first_payout(balance, confirmed, expected):
     assert result[0]["cashout"]["eligible"] is expected
 
 
+def test_repocket_password_rotation_does_not_reset_account_history():
+    from app.catalog import get_service
+
+    result = _call_breakdown(
+        [_earnings_row("repocket", 3.0)],
+        {"repocket": get_service("repocket")},
+        confirmed=[{"platform": "repocket", "currency": "USD", "detected_at": "2026-11-01 10:00:00"}],
+        credential_stamps={
+            "repocket_email": "2026-10-01 10:00:00",
+            "repocket_password": "2026-12-01 10:00:00",
+        },
+    )
+    assert result[0]["cashout"]["eligible"] is True
+
+
 def test_repocket_old_account_payout_does_not_unlock_current_tier():
     from app.catalog import get_service
 
