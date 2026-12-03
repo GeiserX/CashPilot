@@ -230,3 +230,13 @@ class TestAgainstTheRealDatabase:
         await db.upsert_earnings("honeygain", 12.0, "USD", date=self._day(3))
         await db.upsert_earnings("honeygain", 12.5, "USD", date=self._day(2))
         assert await self._usd("honeygain") == pytest.approx(0.5)
+
+    @pytest.mark.asyncio
+    async def test_nothing_measured_gives_no_total_and_names_every_platform(self, db):
+        from app import main
+
+        await db.upsert_earnings("honeygain", 12.0, "USD", date=self._day(2))
+        await db.upsert_earnings("mysterium", 100.0, "MYST", date=self._day(2))
+        result = await main._earnings_for_worker(_hb(apps=["honeygain", "mysterium"]))
+        assert result["total_usd"] is None
+        assert result["platforms_without_readings"] == ["honeygain", "mysterium"]
