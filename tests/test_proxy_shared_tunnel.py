@@ -13356,6 +13356,25 @@ class TestLivenessFollowups:
         assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
         assert clone.status != "running"
 
+    def test_an_owed_hold_is_written_before_the_source_gate_is_read(self, docker, interrupted_move):
+        """The move record owes a hold ("tripped"), the destination reads clean, and Docker cannot inspect the
+        source's gate, every pass. The hold is written and the clone stopped all the same."""
+        name, original, clone, source, _ = interrupted_move
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="tripped")
+        source_gate = proxy_tunnel.gate_name(source.labels[proxy_tunnel.LABEL_GATE])
+        get = docker.get
+
+        def refuse_the_source_gate(key):
+            if key == source_gate:
+                raise APIError("500 Server Error: inspect failed")
+            return get(key)
+
+        with patch.object(docker, "get", refuse_the_source_gate), contextlib.suppress(Exception):
+            proxy_tunnel.recover_moves(0)
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        assert clone.status != "running"
+
     def test_a_trip_file_that_stays_unreadable_is_held_after_a_few_passes(self, docker, interrupted_move):
         """The gate's /run/tripped cannot be read, pass after pass, while readiness reads fine. The move waits a
         few passes, then the trip is not ruled out: held and undone, so it never waits for good."""
