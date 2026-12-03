@@ -100,6 +100,10 @@ CANCEL_TIMEOUT = 1.0
 #: stop (no stop_grace_period in the compose files), and the lifespan still
 #: closes the scheduler and the database after this.
 STOP_TIMEOUT = 5.0
+#: uvicorn's own grace period for the fleet server, a little below
+#: STOP_TIMEOUT: on a plain stop uvicorn cancels what is left and returns by
+#: itself, and ``stop()`` cancels the server only when that path hangs.
+GRACEFUL_TIMEOUT = 4
 
 #: Directory fsync errors that only mean "this filesystem does not do that".
 _FSYNC_UNSUPPORTED = frozenset({errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP})
@@ -1009,7 +1013,7 @@ class FleetListener:
                 log_config=None,  # the dashboard's uvicorn configured logging; leave it be
                 http=_quiet_http_protocol(),
                 ssl_context_factory=lambda _config, _default: ctx,
-                timeout_graceful_shutdown=5,
+                timeout_graceful_shutdown=GRACEFUL_TIMEOUT,
             )
             self.server = _make_server_class()(config)
             self.server.on_started = lambda: self._on_started(host, eid)

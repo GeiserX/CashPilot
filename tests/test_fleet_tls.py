@@ -1749,6 +1749,23 @@ async def test_stop_running_out_of_time_on_a_plain_stop_still_drains(tmp_path, m
         await fl.stop()
 
 
+@pytest.mark.asyncio
+async def test_uvicorns_own_grace_period_ends_before_stop_gives_up(tmp_path):
+    """On a plain stop uvicorn's own path cancels the leftovers and returns.
+
+    At 5 s it equalled STOP_TIMEOUT, so stop() always cancelled the server
+    first and uvicorn's own path never ran.
+    """
+    fl = fleet_tls.FleetListener(_slow_to_clean_up([], asyncio.Event(), 0), host="127.0.0.1", port=0, folder=tmp_path)
+    await fl.start()
+    try:
+        grace = fl.server.config.timeout_graceful_shutdown
+        assert grace == fleet_tls.GRACEFUL_TIMEOUT
+        assert 1 <= grace < fleet_tls.STOP_TIMEOUT, f"uvicorn's grace {grace} s is not below STOP_TIMEOUT"
+    finally:
+        await fl.stop()
+
+
 def test_a_full_stop_fits_well_inside_dockers_stop_grace():
     """stop() takes at most STOP_TIMEOUT + DRAIN_TIMEOUT + CANCEL_TIMEOUT.
 
