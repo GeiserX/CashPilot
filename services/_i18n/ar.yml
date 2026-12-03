@@ -677,8 +677,8 @@ grass.collector.credential_hint:
   text: "سجّل الدخول في <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>، واضغط F12 ← Application ← Local Storage، وانسخ قيمة <b>accessToken</b>."
   source: "67fc88ee45fb"
 grass.description:
-  text: "Grass شبكة لامركزية تتيح لك بيع عرض النطاق غير المستخدم لبيانات تدريب الذكاء الاصطناعي. تعمل كإضافة متصفح وتطبيق سطح مكتب، وتوجّه طلبات جمع بيانات الويب عبر اتصالك لبناء مجموعات بيانات منظمة. بأكثر من 8.5M مستخدم، تُعد من أكبر شبكات DePIN لعرض النطاق. تكسب رموز GRASS على سلسلة Solana.\n"
-  source: "046951d812f9"
+  text: "Grass شبكة لامركزية تتيح لك بيع عرض النطاق غير المستخدم لبيانات تدريب الذكاء الاصطناعي. تعمل كإضافة متصفح وتطبيق سطح مكتب، وتوجّه طلبات جمع بيانات الويب عبر اتصالك لبناء مجموعات بيانات منظمة. بأكثر من 8.5M مستخدم، تُعد من أكبر شبكات DePIN لعرض النطاق. كانت التوزيعات السابقة بعملة GRASS. تُدفع مكافآت المرحلة الثانية بعملة USDC.\n"
+  source: 70d92221781b
 grass.disclosure.account_rules:
   text: "عناوين IP المنزلية فقط؛ توزّع Grass المكافآت عبر توزيعات مجانية دورية قائمة على الحقب بدلًا من عمليات سحب مستمرة، وتنتهي صلاحية حصص Stage 2 التي لم يُطالب بها في 22 يناير 2027."
   source: "a6b71e4a7bb6"
@@ -701,8 +701,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "رمز الوصول"
   source: "f9db72ced1ee"
 grass.earnings.notes:
-  text: "تكسب نقاط Grass Points القابلة للتحويل إلى رموز GRASS عبر التوزيعات المجانية (airdrops). القيمة الفعلية بالدولار تعتمد على سعر الرمز. يلزم إضافة المتصفح أو تطبيق سطح المكتب."
-  source: "da61137319f8"
+  text: "تحدد نقاط Grass حصتك من المكافآت الدورية. اجمع النقاط باستخدام إضافة المتصفح أو التطبيق."
+  source: 66ac1fbd78c3
 grass.obligations.claim-stage2-usdc.how:
   text: "سجّل الدخول في app.grass.io بالحساب الذي استخدمته في Stage 2، وفعّل Grass Wallet، وافتح علامة التبويب Allocation وأكّد. طالب فقط على app.grass.io. ليس لديك نقاط من Stage 2؟ اكتم هذا التذكير."
   source: "f8719e8c31fc"
@@ -716,8 +716,8 @@ grass.payment.frequency:
   text: "توزيع مجاني (airdrop) حسب الحقبة"
   source: "4feb7a217efd"
 grass.payout.notes:
-  text: "تتراكم نقاط (POINTS)؛ ويُطالب بـ GRASS من لوحة تحكم Grass خلال التوزيعات المجانية الدورية."
-  source: "14879f750890"
+  text: "تتراكم النقاط. طالب بمكافآت المرحلة الثانية بعملة USDC من لوحة تحكم Grass. كانت التوزيعات السابقة بعملة GRASS."
+  source: 268aa09a937a
 grass.rating.cons.0.text:
   text: "لا تأتي المكافآت إلا عبر مواسم التوزيع المجاني. أفاد مشغّلو عقد قدامى بأن تقديرات الموسم 2 تراوحت بين بضعة دولارات وعشرات قليلة من الدولارات."
   source: "ebf2e9c97963"
@@ -737,8 +737,8 @@ grass.referral.bonus.referrer:
   text: "20% من نقاط مدة التشغيل للإحالات المباشرة، و10% في المستوى الثاني، و5% في المستوى الثالث"
   source: "6f5f70c2d5cd"
 grass.short_description:
-  text: "مشاركة عرض النطاق ضمن DePIN لبيانات الذكاء الاصطناعي - تكسب رموز GRASS"
-  source: "75e8627ac8ff"
+  text: "مشاركة عرض النطاق ضمن DePIN لبيانات الذكاء الاصطناعي"
+  source: b3aaf4cfb5aa
 helium.description:
   text: "Helium شبكة لاسلكية لامركزية راسخة. بدأت بنقاط اتصال LoRaWAN، وتوسعت الآن إلى 5G. تتطلب عتادًا مخصصًا ($500+). تكسب رموز HNT/MOBILE. انخفض العائد على الاستثمار كثيرًا - عادةً $4-8 شهريًا.\n"
   source: "18a56f04dce4"

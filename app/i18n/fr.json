@@ -11143,6 +11143,10 @@
     "text": "vérification impossible",
     "source": "4e3b4a681be3"
   },
+  "payouts.balance_must_exceed": {
+    "text": "Le solde doit dépasser {threshold}.",
+    "source": "e54dbb5b2d46"
+  },
   "payouts.col.address": {
     "text": "Adresse",
     "source": "56ef8f20955f"

@@ -677,8 +677,8 @@ grass.collector.credential_hint:
   text: "Masuk di <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, tekan F12 → Application → Local Storage, salin nilai <b>accessToken</b>."
   source: "67fc88ee45fb"
 grass.description:
-  text: "Grass adalah jaringan terdesentralisasi yang memungkinkan Anda menjual bandwidth yang tidak terpakai untuk data pelatihan AI. Berjalan sebagai ekstensi browser dan aplikasi desktop, meneruskan permintaan web scraping melalui koneksi Anda untuk membangun dataset terstruktur. Dengan 8.5M+ pengguna, ini salah satu jaringan bandwidth DePIN terbesar. Mendapatkan token GRASS di blockchain Solana.\n"
-  source: "046951d812f9"
+  text: "Grass adalah jaringan terdesentralisasi yang memungkinkan Anda menjual bandwidth yang tidak terpakai untuk data pelatihan AI. Berjalan sebagai ekstensi browser dan aplikasi desktop, meneruskan permintaan web scraping melalui koneksi Anda untuk membangun dataset terstruktur. Dengan 8.5M+ pengguna, ini salah satu jaringan bandwidth DePIN terbesar. Distribusi sebelumnya dibayarkan dalam GRASS. Imbalan Tahap 2 dibayarkan dalam USDC.\n"
+  source: 70d92221781b
 grass.disclosure.account_rules:
   text: "Hanya IP residensial; Grass membagikan reward melalui airdrop berkala berbasis epoch, bukan tarik dana berkelanjutan, dan alokasi Stage 2 yang tidak diklaim kedaluwarsa pada 22 Januari 2027."
   source: "a6b71e4a7bb6"
@@ -701,8 +701,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Token akses"
   source: "f9db72ced1ee"
 grass.earnings.notes:
-  text: "Mendapatkan Grass Points yang dapat dikonversi menjadi token GRASS melalui airdrop. Nilai USD sebenarnya bergantung pada harga token. Memerlukan ekstensi browser atau aplikasi desktop."
-  source: "da61137319f8"
+  text: "Poin Grass menentukan bagian Anda dari imbalan berkala. Kumpulkan poin dengan ekstensi browser atau aplikasi."
+  source: 66ac1fbd78c3
 grass.obligations.claim-stage2-usdc.how:
   text: "Masuk di app.grass.io dengan akun yang Anda gunakan di Stage 2, aktifkan Grass Wallet, buka tab Allocation, dan konfirmasi. Klaim hanya di app.grass.io. Tidak punya poin Stage 2? Bisukan pengingat ini."
   source: "f8719e8c31fc"
@@ -716,8 +716,8 @@ grass.payment.frequency:
   text: "Airdrop berbasis epoch"
   source: "4feb7a217efd"
 grass.payout.notes:
-  text: "Mengumpulkan POIN; GRASS diklaim dari dasbor Grass saat airdrop berkala."
-  source: "14879f750890"
+  text: "Poin terus terkumpul. Klaim USDC Tahap 2 di dasbor Grass. Distribusi sebelumnya dibayarkan dalam GRASS."
+  source: 268aa09a937a
 grass.rating.cons.0.text:
   text: "Reward hanya datang melalui musim airdrop. Operator node lama melaporkan perkiraan musim 2 di kisaran beberapa dolar hingga belasan dolar."
   source: "ebf2e9c97963"
@@ -737,8 +737,8 @@ grass.referral.bonus.referrer:
   text: "20% dari poin waktu aktif referal langsung, 10% di tingkat kedua, 5% di tingkat ketiga"
   source: "6f5f70c2d5cd"
 grass.short_description:
-  text: "Berbagi bandwidth DePIN untuk data AI - mendapatkan token GRASS"
-  source: "75e8627ac8ff"
+  text: "Berbagi bandwidth DePIN untuk data AI"
+  source: b3aaf4cfb5aa
 helium.description:
   text: "Helium adalah jaringan nirkabel terdesentralisasi yang sudah mapan. Awalnya hotspot LoRaWAN, kini diperluas ke 5G. Memerlukan perangkat keras khusus ($500+). Mendapatkan token HNT/MOBILE. ROI sudah turun drastis - biasanya $4-8/bulan.\n"
   source: "18a56f04dce4"

@@ -7,9 +7,9 @@ description: >
   Grass is a decentralized network that lets you sell your unused bandwidth for
   AI training data. It operates as a browser extension and desktop app, routing
   web scraping requests through your connection to build structured datasets.
-  With 8.5M+ users, it is one of the largest DePIN bandwidth networks. Earns
-  GRASS tokens on the Solana blockchain.
-short_description: DePIN bandwidth sharing for AI data - earns GRASS tokens
+  With 8.5M+ users, it is one of the largest DePIN bandwidth networks.
+  Earlier rewards paid in GRASS. Stage 2 pays in USDC.
+short_description: DePIN bandwidth sharing for AI data
 
 referral:
   signup_url: "https://app.grass.io/register?referralCode=kn8FNEPnUr2tMqE"
@@ -40,7 +40,7 @@ requirements:
 payment:
   methods: [crypto]
   minimum_payout: ""
-  currency: GRASS
+  currency: USDC
   frequency: "Epoch-based airdrop"
 
 earnings:
@@ -48,7 +48,7 @@ earnings:
   monthly_high: 10
   currency: USD
   per: "device"
-  notes: "Earns Grass Points convertible to GRASS tokens via airdrops. Actual USD value depends on token price. Browser extension or desktop app required."
+  notes: "Grass Points determine your share of periodic rewards. Earn points with the browser extension or app."
 
 cashout:
   method: redirect
@@ -57,7 +57,8 @@ cashout:
   # 0 means 'no minimum, cash out anything', which would tell the
   # user they can withdraw now and disables payout detection.
   min_amount: null
-  currency: GRASS
+  currency: USDC
+  prefer_payout_currency: true
   notes: >-
     Rewards come as periodic distributions claimed on the Grass dashboard. The
     Stage 2 distribution (activity from October 2024 to June 2026) is paid in
@@ -77,7 +78,7 @@ collector:
 
 payout:
   model: internal
-  notes: "Accrues POINTS; GRASS is claimed from the Grass dashboard during periodic airdrops."
+  notes: "Accrues points. Claim Stage 2 USDC from the Grass dashboard. Earlier distributions paid in GRASS."
 
 disclosure:
   sells: >-

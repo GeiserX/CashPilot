@@ -677,8 +677,8 @@ grass.collector.credential_hint:
   text: "登录 <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>，按 F12 → Application → Local Storage，复制 <b>accessToken</b> 的值。"
   source: "67fc88ee45fb"
 grass.description:
-  text: "Grass 是一个去中心化网络，让你把闲置带宽出售用于 AI 训练数据。它以浏览器扩展和桌面应用的形式运行，通过你的网络连接转发网页抓取请求，以构建结构化数据集。拥有超过 850 万用户，是最大的 DePIN 带宽网络之一。在 Solana 区块链上赚取 GRASS 代币。\n"
-  source: "046951d812f9"
+  text: "Grass 是一个去中心化网络，让你把闲置带宽出售用于 AI 训练数据。它以浏览器扩展和桌面应用的形式运行，通过你的网络连接转发网页抓取请求，以构建结构化数据集。拥有超过 850 万用户，是最大的 DePIN 带宽网络之一。早期分配以 GRASS 支付。第二阶段奖励以 USDC 支付。\n"
+  source: 70d92221781b
 grass.disclosure.account_rules:
   text: "仅限住宅 IP；Grass 通过按周期（epoch）进行的定期空投发放奖励，而不是随时提现，且未领取的 Stage 2 份额将于 2027 年 1 月 22 日失效。"
   source: "a6b71e4a7bb6"
@@ -701,8 +701,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "访问令牌"
   source: "f9db72ced1ee"
 grass.earnings.notes:
-  text: "赚取 Grass Points，可通过空投兑换为 GRASS 代币。实际美元价值取决于代币价格。需要浏览器扩展或桌面应用。"
-  source: "da61137319f8"
+  text: "Grass 积分决定你在定期奖励中的份额。使用浏览器扩展程序或应用即可赚取积分。"
+  source: 66ac1fbd78c3
 grass.obligations.claim-stage2-usdc.how:
   text: "用你在 Stage 2 期间使用的账户登录 app.grass.io，激活 Grass Wallet，打开 Allocation 标签页并确认。只在 app.grass.io 上领取。没有 Stage 2 积分？请将此提醒设为静音。"
   source: "f8719e8c31fc"
@@ -716,8 +716,8 @@ grass.payment.frequency:
   text: "按纪元（epoch）空投"
   source: "4feb7a217efd"
 grass.payout.notes:
-  text: "累积的是积分；GRASS 在定期空投期间从 Grass 仪表板领取。"
-  source: "14879f750890"
+  text: "积分会累积。请在 Grass 控制面板领取第二阶段的 USDC。早期分配以 GRASS 支付。"
+  source: 268aa09a937a
 grass.rating.cons.0.text:
   text: "奖励只通过空投赛季发放。长期运行的节点运营者反映，第二季的估算收益在几美元到二三十美元之间。"
   source: "ebf2e9c97963"
@@ -737,8 +737,8 @@ grass.referral.bonus.referrer:
   text: "直接推荐用户在线积分的 20%，第二级 10%，第三级 5%"
   source: "6f5f70c2d5cd"
 grass.short_description:
-  text: "面向 AI 数据的 DePIN 带宽共享 - 赚取 GRASS 代币"
-  source: "75e8627ac8ff"
+  text: "通过 DePIN 共享带宽以提供 AI 数据"
+  source: b3aaf4cfb5aa
 helium.description:
   text: "Helium 是一个成熟的去中心化无线网络。最初是 LoRaWAN 热点，现已扩展到 5G。需要专用硬件（$500+）。赚取 HNT/MOBILE 代币。投资回报率已大幅下降 - 通常为 $4-8/月。\n"
   source: "18a56f04dce4"

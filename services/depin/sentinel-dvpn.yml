@@ -33,7 +33,7 @@ requirements:
 payment:
   methods: [crypto]
   minimum_payout: ""
-  currency: DVPN
+  currency: P2P
   frequency: "Per session"
 
 earnings:
@@ -50,7 +50,8 @@ cashout:
   # 0 means 'no minimum, cash out anything', which would tell the
   # user they can withdraw now and disables payout detection.
   min_amount: null
-  currency: DVPN
+  currency: P2P
+  currency_aliases: [DVPN]
 
 platforms: [linux]
 

@@ -677,8 +677,8 @@ grass.collector.credential_hint:
   text: "Accedi a <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, premi F12 → Application → Local Storage, copia il valore di <b>accessToken</b>."
   source: "67fc88ee45fb"
 grass.description:
-  text: "Grass è una rete decentralizzata che ti permette di vendere la banda che non usi per dati di addestramento dell'AI. Funziona come estensione per browser e app desktop, e fa passare dalla tua connessione richieste di web scraping per costruire dataset strutturati. Con oltre 8.5M di utenti, è una delle più grandi reti DePIN di banda. Guadagna token GRASS sulla blockchain Solana.\n"
-  source: "046951d812f9"
+  text: "Grass è una rete decentralizzata che ti permette di vendere la banda che non usi per dati di addestramento dell'AI. Funziona come estensione per browser e app desktop, e fa passare dalla tua connessione richieste di web scraping per costruire dataset strutturati. Con oltre 8.5M di utenti, è una delle più grandi reti DePIN di banda. Le distribuzioni precedenti sono state pagate in GRASS. La fase 2 viene pagata in USDC.\n"
+  source: 70d92221781b
 grass.disclosure.account_rules:
   text: "Solo IP residenziali; Grass distribuisce le ricompense tramite airdrop periodici basati su epoche invece che con prelievi continui, e le assegnazioni della Stage 2 non riscosse scadono il 22 gennaio 2027."
   source: "a6b71e4a7bb6"
@@ -701,8 +701,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Token di accesso"
   source: "f9db72ced1ee"
 grass.earnings.notes:
-  text: "Guadagna Grass Points convertibili in token GRASS tramite airdrop. Il valore reale in USD dipende dal prezzo del token. Serve l'estensione per browser o l'app desktop."
-  source: "da61137319f8"
+  text: "I punti Grass determinano la tua quota delle ricompense periodiche. Guadagna punti con l’estensione del browser o con l’app."
+  source: 66ac1fbd78c3
 grass.obligations.claim-stage2-usdc.how:
   text: "Accedi su app.grass.io con l'account che hai usato nella Stage 2, attiva il Grass Wallet, apri la scheda Allocation e conferma. Riscuoti solo su app.grass.io. Nessun punto della Stage 2? Silenzia questo promemoria."
   source: "f8719e8c31fc"
@@ -716,8 +716,8 @@ grass.payment.frequency:
   text: "Airdrop per epoca"
   source: "4feb7a217efd"
 grass.payout.notes:
-  text: "Accumula PUNTI; GRASS si riscuote dalla dashboard di Grass durante gli airdrop periodici."
-  source: "14879f750890"
+  text: "I punti si accumulano. Richiedi gli USDC della fase 2 dalla dashboard di Grass. Le distribuzioni precedenti sono state pagate in GRASS."
+  source: 268aa09a937a
 grass.rating.cons.0.text:
   text: "Le ricompense arrivano solo con le stagioni di airdrop. Chi gestisce nodi da molto tempo ha riportato stime per la stagione 2 nell'ordine di poche unità o poche decine di dollari."
   source: "ebf2e9c97963"
@@ -737,8 +737,8 @@ grass.referral.bonus.referrer:
   text: "20% dei punti di attività dei referral diretti, 10% al secondo livello, 5% al terzo"
   source: "6f5f70c2d5cd"
 grass.short_description:
-  text: "Condivisione di banda DePIN per dati AI - guadagna token GRASS"
-  source: "75e8627ac8ff"
+  text: "Condivisione di banda DePIN per dati di IA"
+  source: b3aaf4cfb5aa
 helium.description:
   text: "Helium è una rete wireless decentralizzata consolidata. In origine erano hotspot LoRaWAN, ora si è estesa al 5G. Richiede hardware dedicato ($500+). Guadagna token HNT/MOBILE. Il ritorno sull'investimento è calato molto: in genere $4-8/mese.\n"
   source: "18a56f04dce4"

@@ -677,8 +677,8 @@ grass.collector.credential_hint:
   text: "<a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a> adresinde oturum açın, F12'ye basın → Application → Local Storage, <b>accessToken</b> değerini kopyalayın."
   source: "67fc88ee45fb"
 grass.description:
-  text: "Grass, kullanılmayan bant genişliğinizi yapay zekâ eğitim verisi için satmanızı sağlayan merkeziyetsiz bir ağdır. Tarayıcı eklentisi ve masaüstü uygulaması olarak çalışır; yapılandırılmış veri kümeleri oluşturmak için web kazıma isteklerini sizin bağlantınız üzerinden yönlendirir. 8.5M+ kullanıcısıyla en büyük DePIN bant genişliği ağlarından biridir. Solana blokzincirinde GRASS token kazandırır.\n"
-  source: "046951d812f9"
+  text: "Grass, kullanılmayan bant genişliğinizi yapay zekâ eğitim verisi için satmanızı sağlayan merkeziyetsiz bir ağdır. Tarayıcı eklentisi ve masaüstü uygulaması olarak çalışır; yapılandırılmış veri kümeleri oluşturmak için web kazıma isteklerini sizin bağlantınız üzerinden yönlendirir. 8.5M+ kullanıcısıyla en büyük DePIN bant genişliği ağlarından biridir. Önceki dağıtımlar GRASS ile yapıldı. 2. aşama ödülleri USDC ile ödenir.\n"
+  source: 70d92221781b
 grass.disclosure.account_rules:
   text: "Yalnızca ev IP'leri; Grass ödülleri sürekli para çekme yerine dönemsel, epoch tabanlı airdrop'lar aracılığıyla dağıtır ve talep edilmeyen Stage 2 paylarının süresi 22 Ocak 2027'de dolar."
   source: "a6b71e4a7bb6"
@@ -701,8 +701,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Erişim Token'ı"
   source: "f9db72ced1ee"
 grass.earnings.notes:
-  text: "Airdrop'lar yoluyla GRASS token'a dönüştürülebilen Grass Points kazandırır. Gerçek USD değeri token fiyatına bağlıdır. Tarayıcı eklentisi veya masaüstü uygulaması gerekir."
-  source: "da61137319f8"
+  text: "Dönemsel ödüllerdeki payını Grass puanları belirler. Tarayıcı uzantısıyla veya uygulamayla puan kazan."
+  source: 66ac1fbd78c3
 grass.obligations.claim-stage2-usdc.how:
   text: "Stage 2'de kullandığınız hesapla app.grass.io'da oturum açın, Grass Wallet'ı etkinleştirin, Allocation sekmesini açın ve onaylayın. Yalnızca app.grass.io üzerinden talep edin. Stage 2 puanınız yok mu? Bu hatırlatıcıyı sessize alın."
   source: "f8719e8c31fc"
@@ -716,8 +716,8 @@ grass.payment.frequency:
   text: "Dönem (epoch) bazlı airdrop"
   source: "4feb7a217efd"
 grass.payout.notes:
-  text: "PUAN biriktirir; GRASS, dönemsel airdrop'lar sırasında Grass panosundan talep edilir."
-  source: "14879f750890"
+  text: "Puanlar birikir. 2. aşama USDC ödülünü Grass panelinden talep et. Önceki dağıtımlar GRASS ile yapıldı."
+  source: 268aa09a937a
 grass.rating.cons.0.text:
   text: "Ödüller yalnızca airdrop sezonları aracılığıyla gelir. Uzun süredir düğüm çalıştıran operatörler, 2. sezon tahminlerinin tek haneli ile düşük iki haneli dolar aralığında olduğunu bildirdi."
   source: "ebf2e9c97963"
@@ -737,8 +737,8 @@ grass.referral.bonus.referrer:
   text: "Doğrudan davet ettiklerinizin çalışma süresi puanlarının %20'si, ikinci seviyede %10, üçüncü seviyede %5"
   source: "6f5f70c2d5cd"
 grass.short_description:
-  text: "Yapay zekâ verisi için DePIN bant genişliği paylaşımı - GRASS token kazandırır"
-  source: "75e8627ac8ff"
+  text: "Yapay zekâ verileri için DePIN bant genişliği paylaşımı"
+  source: b3aaf4cfb5aa
 helium.description:
   text: "Helium, köklü bir merkeziyetsiz kablosuz ağdır. Başlangıçta LoRaWAN hotspot'larıydı, şimdi 5G'ye genişledi. Özel donanım gerektirir ($500+). HNT/MOBILE token kazandırır. Yatırım getirisi önemli ölçüde düştü - tipik olarak ayda $4-8.\n"
   source: "18a56f04dce4"

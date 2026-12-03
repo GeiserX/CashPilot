@@ -54,7 +54,7 @@ NO_THRESHOLD = "no_threshold"
 NO_MINIMUM_REQUIRED = "no_minimum_required"
 
 
-def min_payout(service: dict[str, Any] | None) -> float | None:
+def min_payout(service: dict[str, Any] | None, *, after_first: bool = False) -> float | None:
     """The provider's minimum cashout.
 
     Three-valued, for the same reason as every other threshold in this project:
@@ -70,7 +70,10 @@ def min_payout(service: dict[str, Any] | None) -> float | None:
     """
     if not service:
         return None
-    raw = (service.get("cashout") or {}).get("min_amount")
+    cashout = service.get("cashout") or {}
+    raw = cashout.get("min_after_first") if after_first else None
+    if raw is None:
+        raw = cashout.get("min_amount")
     if raw is None:
         return None
     try:
@@ -91,7 +94,7 @@ def min_payout_currency(service: dict[str, Any] | None) -> str | None:
     return text or None
 
 
-def min_payout_in(service: dict[str, Any] | None, currency: str | None) -> float | None:
+def min_payout_in(service: dict[str, Any] | None, currency: str | None, *, after_first: bool = False) -> float | None:
     """The provider's minimum, expressed in ``currency``.
 
     The minimum is declared in whatever unit the provider cashes out in, and the
@@ -107,7 +110,7 @@ def min_payout_in(service: dict[str, Any] | None, currency: str | None) -> float
     when no rate is available. Unknown is not zero and not "eligible": a guess
     here sends someone to a withdrawal page that refuses them.
     """
-    minimum = min_payout(service)
+    minimum = min_payout(service, after_first=after_first)
     if minimum is None:
         return None
     declared = min_payout_currency(service)
@@ -144,6 +147,43 @@ def min_payout_in(service: dict[str, Any] | None, currency: str | None) -> float
     return in_usd / unit_in_usd
 
 
+def meets_minimum(balance: float, minimum: float, *, exclusive: bool = False) -> bool:
+    return balance > minimum if exclusive else balance >= minimum
+
+
+def cashout_eligibility(
+    balance: float,
+    service: dict[str, Any] | None,
+    currency: str | None,
+    *,
+    after_first: bool = False,
+) -> tuple[bool | None, float | None]:
+    """Eligibility and the threshold in the balance unit, given known payout history."""
+    cashout = (service or {}).get("cashout") or {}
+    minimum = min_payout_in(service, currency, after_first=after_first)
+    if not cashout:
+        return False, minimum
+    if minimum is None:
+        return None, minimum
+    exclusive = cashout.get("min_exclusive") is True
+    if balance > 0 and meets_minimum(balance, minimum, exclusive=exclusive):
+        return True, minimum
+    if not after_first and cashout.get("min_after_first") is not None:
+        later_minimum = min_payout_in(service, currency, after_first=True)
+        if later_minimum is not None and meets_minimum(balance, later_minimum, exclusive=exclusive):
+            return None, minimum
+    return False, minimum
+
+
+def payout_currency(service: dict[str, Any], currency: str) -> str:
+    """Resolve a retired ticker for this service without converting its value."""
+    cashout = service.get("cashout") or {}
+    declared = min_payout_currency(service)
+    if declared and currency.upper() in (cashout.get("currency_aliases") or ()):
+        return declared
+    return currency
+
+
 def balance_change(previous: float, current: float) -> float:
     """Return the signed balance change at piconero precision."""
     if math.isfinite(previous) and math.isfinite(current):
@@ -153,7 +193,7 @@ def balance_change(previous: float, current: float) -> float:
     return current - previous
 
 
-def looks_like_payout(previous: float, current: float, threshold: float | None) -> bool:
+def looks_like_payout(previous: float, current: float, threshold: float | None, *, exclusive: bool = False) -> bool:
     """Did this balance fall far enough to look like a cashout?
 
     Requires a documented threshold. Guessing one — say, "any drop over 20%" —
@@ -165,6 +205,9 @@ def looks_like_payout(previous: float, current: float, threshold: float | None) 
     # user to dismiss it.
     if not threshold:
         return False
+    # Earnings since the withdrawal can make the observed drop smaller than
+    # the amount paid out. A strict eligibility threshold is still inclusive
+    # when we use it to look for a probable drop.
     return -balance_change(previous, current) >= threshold
 
 
@@ -210,7 +253,8 @@ def detect(
     """
     threshold_unit = currency
     if threshold is None:
-        threshold = min_payout(service)
+        # A payout outside CashPilot may have unlocked the lower tier already.
+        threshold = min_payout(service, after_first=True)
         threshold_unit = min_payout_currency(service) or currency
     if not looks_like_payout(previous, current, threshold):
         return None
@@ -296,6 +340,8 @@ def project(
     service: dict[str, Any] | None,
     history: list[dict[str, Any]] | None,
     balance_currency: str | None = None,
+    *,
+    after_first: bool = False,
 ) -> dict[str, Any]:
     """How long until this can be cashed out?
 
@@ -309,8 +355,8 @@ def project(
     # numbers were dollars and tokens. min_payout_in returns None when they
     # cannot be reconciled, which every branch below already treats as "no
     # documented minimum" — no estimate rather than a wrong one.
-    threshold = min_payout_in(service, balance_currency)
     balance = float(current_balance or 0.0)
+    eligible, threshold = cashout_eligibility(balance, service, balance_currency, after_first=after_first)
     # Every number below is in the balance's unit. Fiat reads as before; a coin
     # keeps its small units: ".2f" said "0.01 to go" for 0.00598576 BTC.
     from app import exchange_rates
@@ -339,12 +385,28 @@ def project(
             "remaining": 0.0,
             "summary": t("payouts.service_has_no_minimum_whatever"),
         }
-    if balance >= threshold:
+    if eligible:
         return {
             "state": REACHED,
             "days": 0,
             "remaining": 0.0,
             "summary": t("payouts.you_have_reached_minimum_can", threshold=minimum(threshold)),
+        }
+
+    if eligible is None or balance == threshold:
+        cashout = (service or {}).get("cashout") or {}
+        summary = t("payouts.balance_must_exceed", threshold=minimum(threshold))
+        if eligible is None:
+            from app import catalog
+            from app.i18n import current
+
+            notes = cashout.get("notes")
+            slug = (service or {}).get("slug")
+            summary = catalog.translate(f"{slug}.cashout.notes", notes, current()) if notes else ""
+        return {
+            "state": NOT_ENOUGH_DATA,
+            "days": None,
+            "summary": summary or t("app.claim.cannot_tell"),
         }
 
     remaining = threshold - balance

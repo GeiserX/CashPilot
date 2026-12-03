@@ -69,6 +69,7 @@ cashout:
   method: redirect
   dashboard_url: "https://repocket.com/dashboard/wallet"
   min_amount: 4.0
+  min_after_first: 2.0
   currency: USD
   notes: >-
     Repocket sets the minimum per account: $4 before the first payout and $2

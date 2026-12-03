@@ -677,8 +677,8 @@ grass.collector.credential_hint:
   text: "Connectez-vous sur <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, appuyez sur F12 → Application → Local Storage, puis copiez la valeur <b>accessToken</b>."
   source: "67fc88ee45fb"
 grass.description:
-  text: "Grass est un réseau décentralisé qui vous permet de vendre votre bande passante inutilisée pour des données d'entraînement d'IA. Il fonctionne comme extension de navigateur et comme app de bureau, et fait passer par votre connexion des requêtes de web scraping pour constituer des jeux de données structurés. Avec plus de 8.5M d'utilisateurs, c'est l'un des plus grands réseaux DePIN de bande passante. Gagne des jetons GRASS sur la blockchain Solana.\n"
-  source: "046951d812f9"
+  text: "Grass est un réseau décentralisé qui vous permet de vendre votre bande passante inutilisée pour des données d'entraînement d'IA. Il fonctionne comme extension de navigateur et comme app de bureau, et fait passer par votre connexion des requêtes de web scraping pour constituer des jeux de données structurés. Avec plus de 8.5M d'utilisateurs, c'est l'un des plus grands réseaux DePIN de bande passante. Les distributions précédentes ont été versées en GRASS. Les récompenses de la phase 2 sont versées en USDC.\n"
+  source: 70d92221781b
 grass.disclosure.account_rules:
   text: "IP résidentielles uniquement ; Grass distribue les récompenses par des airdrops périodiques par époque plutôt que par des retraits continus, et les allocations du Stage 2 non réclamées expirent le 22 janvier 2027."
   source: "a6b71e4a7bb6"
@@ -701,8 +701,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Jeton d'accès"
   source: "f9db72ced1ee"
 grass.earnings.notes:
-  text: "Gagne des Grass Points convertibles en jetons GRASS lors d'airdrops. La valeur réelle en USD dépend du cours du jeton. L'extension de navigateur ou l'app de bureau est nécessaire."
-  source: "da61137319f8"
+  text: "Les points Grass déterminent votre part des récompenses périodiques. Gagnez des points avec l’extension de navigateur ou l’application."
+  source: 66ac1fbd78c3
 grass.obligations.claim-stage2-usdc.how:
   text: "Connectez-vous sur app.grass.io avec le compte utilisé pendant le Stage 2, activez le Grass Wallet, ouvrez l'onglet Allocation et confirmez. Réclamez uniquement sur app.grass.io. Pas de points du Stage 2 ? Désactivez ce rappel."
   source: "f8719e8c31fc"
@@ -716,8 +716,8 @@ grass.payment.frequency:
   text: "Airdrop par époque"
   source: "4feb7a217efd"
 grass.payout.notes:
-  text: "Accumule des POINTS ; les GRASS se réclament depuis le tableau de bord Grass lors des airdrops périodiques."
-  source: "14879f750890"
+  text: "Les points s’accumulent. Réclamez les USDC de la phase 2 dans le tableau de bord de Grass. Les distributions précédentes ont été versées en GRASS."
+  source: 268aa09a937a
 grass.rating.cons.0.text:
   text: "Les récompenses n'arrivent que par saisons d'airdrop. Des opérateurs de nœuds de longue date ont signalé des estimations de la saison 2 allant de quelques dollars à quelques dizaines de dollars."
   source: "ebf2e9c97963"
@@ -737,8 +737,8 @@ grass.referral.bonus.referrer:
   text: "20 % des points de disponibilité des filleuls directs, 10 % au deuxième niveau, 5 % au troisième"
   source: "6f5f70c2d5cd"
 grass.short_description:
-  text: "Partage de bande passante DePIN pour les données d'IA - gagne des jetons GRASS"
-  source: "75e8627ac8ff"
+  text: "Partage de bande passante DePIN pour les données d’IA"
+  source: b3aaf4cfb5aa
 helium.description:
   text: "Helium est un réseau sans fil décentralisé bien établi. À l'origine des hotspots LoRaWAN, désormais étendu à la 5G. Nécessite du matériel dédié ($500+). Gagne des jetons HNT/MOBILE. La rentabilité a nettement baissé - en général $4-8/mois.\n"
   source: "18a56f04dce4"

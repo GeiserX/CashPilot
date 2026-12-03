@@ -677,8 +677,8 @@ grass.collector.credential_hint:
   text: "Mag-log in sa <a href='https://app.getgrass.io' target='_blank'>app.getgrass.io</a>, pindutin ang F12 → Application → Local Storage, kopyahin ang value ng <b>accessToken</b>."
   source: "67fc88ee45fb"
 grass.description:
-  text: "Ang Grass ay isang decentralized network na hinahayaan kang ibenta ang hindi mo nagagamit na bandwidth para sa AI training data. Gumagana ito bilang browser extension at desktop app, at idinadaan sa koneksyon mo ang mga web scraping request para bumuo ng mga structured dataset. May 8.5M+ user ito, kaya isa ito sa pinakamalalaking DePIN bandwidth network. Kumikita ng GRASS token sa Solana blockchain.\n"
-  source: "046951d812f9"
+  text: "Ang Grass ay isang decentralized network na hinahayaan kang ibenta ang hindi mo nagagamit na bandwidth para sa AI training data. Gumagana ito bilang browser extension at desktop app, at idinadaan sa koneksyon mo ang mga web scraping request para bumuo ng mga structured dataset. May 8.5M+ user ito, kaya isa ito sa pinakamalalaking DePIN bandwidth network. GRASS ang ginamit sa mga naunang distribusyon. USDC ang bayad sa Stage 2.\n"
+  source: 70d92221781b
 grass.disclosure.account_rules:
   text: "Residential IP lang; namamahagi ang Grass ng mga reward sa pamamagitan ng mga pana-panahong airdrop na batay sa epoch sa halip na tuloy-tuloy na cash-out, at mag-e-expire sa 22 Enero 2027 ang mga Stage 2 allocation na hindi na-claim."
   source: "a6b71e4a7bb6"
@@ -701,8 +701,8 @@ grass.docker.env.GRASS_ACCESS_TOKEN.label:
   text: "Access Token"
   source: "f9db72ced1ee"
 grass.earnings.notes:
-  text: "Kumikita ng Grass Points na puwedeng gawing GRASS token sa pamamagitan ng mga airdrop. Nakadepende sa presyo ng token ang totoong halaga sa USD. Kailangan ang browser extension o desktop app."
-  source: "da61137319f8"
+  text: "Ang Grass Points ang batayan ng bahagi mo sa mga pana-panahong reward. Kumita ng points gamit ang browser extension o app."
+  source: 66ac1fbd78c3
 grass.obligations.claim-stage2-usdc.how:
   text: "Mag-sign in sa app.grass.io gamit ang account na ginamit mo sa Stage 2, i-activate ang Grass Wallet, buksan ang tab na Allocation at kumpirmahin. Sa app.grass.io ka lang mag-claim. Walang Stage 2 points? I-mute ang paalalang ito."
   source: "f8719e8c31fc"
@@ -716,8 +716,8 @@ grass.payment.frequency:
   text: "Airdrop batay sa epoch"
   source: "4feb7a217efd"
 grass.payout.notes:
-  text: "POINTS ang naiipon; kini-claim ang GRASS mula sa Grass dashboard sa mga pana-panahong airdrop."
-  source: "14879f750890"
+  text: "Naiipon ang points. I-claim ang USDC ng Stage 2 sa dashboard ng Grass. GRASS ang ginamit sa mga naunang distribusyon."
+  source: 268aa09a937a
 grass.rating.cons.0.text:
   text: "Sa mga airdrop season lang dumarating ang mga reward. Iniulat ng mga matagal nang node operator na nasa ilang dolyar hanggang mababang dalawang-digit na dolyar ang tantiya nila para sa season 2."
   source: "ebf2e9c97963"
@@ -737,8 +737,8 @@ grass.referral.bonus.referrer:
   text: "20% ng uptime points ng mga direktang referral, 10% sa ikalawang level, 5% sa ikatlo"
   source: "6f5f70c2d5cd"
 grass.short_description:
-  text: "DePIN bandwidth sharing para sa AI data - kumikita ng GRASS token"
-  source: "75e8627ac8ff"
+  text: "Pagbabahagi ng bandwidth sa DePIN para sa AI data"
+  source: b3aaf4cfb5aa
 helium.description:
   text: "Ang Helium ay isang matatag nang decentralized wireless network. Dati itong mga LoRaWAN hotspot, ngayon ay umabot na sa 5G. Kailangan ng dedikadong hardware ($500+). Kumikita ng HNT/MOBILE token. Malaki na ang ibinaba ng ROI - karaniwang $4-8/buwan.\n"
   source: "18a56f04dce4"

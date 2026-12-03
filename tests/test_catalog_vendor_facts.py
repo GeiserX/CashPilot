@@ -23,12 +23,13 @@ ENTRIES = {
 }
 
 
-def test_bitping_minimum_is_five_cents():
+def test_bitping_minimum_is_exclusive():
     # https://bitping.com/help/nodes/troubleshooting-solana-payouts
     # "You can request a withdrawal once your unpaid earnings are more than $0.05 USD."
     bitping = ENTRIES["bitping"]
-    assert bitping["payment"]["minimum_payout"] == "$0.05"
+    assert bitping["payment"]["minimum_payout"] == "> $0.05"
     assert bitping["cashout"]["min_amount"] == 0.05
+    assert bitping["cashout"]["min_exclusive"] is True
 
 
 GONE_DOMAINS = {
