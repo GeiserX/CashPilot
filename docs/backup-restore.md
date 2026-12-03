@@ -163,13 +163,12 @@ before it stops the UI or changes anything. It copies the files into a
 temporary folder in the volume, and puts them in place only when every copy
 worked. If any step fails, the UI does not start.
 
-Only one restore runs at a time. While one runs, the volume holds a
-`/data/.restore.lock` folder, and a second restore stops with "Another restore
-is running" before it changes anything. The lock is let go just before the UI
-starts again, so start a second restore only after the first one's UI is up
-again. A restore that was killed (for example
-with `docker kill`) can leave that folder behind. If no other restore runs,
-delete it, then restore again:
+Only one restore runs at a time. A restore takes a `/data/.restore.lock`
+folder in the volume before it stops the UI, and lets it go after the UI
+starts again, or as soon as a step fails. A second restore started meanwhile
+stops with "Another restore is running" before it changes anything. A restore
+that was killed (for example with `kill -9`) can leave that folder behind. If
+no other restore runs, delete it, then restore again:
 
 ```bash
 docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint rmdir \
@@ -191,21 +190,27 @@ before. The key never enters `/data`.
 docker compose create
 
 # Put the files back TOGETHER, into the volume the UI really mounts.
-BACKUP="$(cd "${OUT:?set OUT to the backup directory}" && pwd)" &&
-{ test -s "$BACKUP/cashpilot.db" && test -s "$BACKUP/.fernet_key" ||
-  { echo "cashpilot.db or .fernet_key is missing from the backup; nothing changed" >&2; false; }; } &&
-docker compose stop cashpilot-ui &&
-docker run --rm --volumes-from cashpilot-ui -v "$BACKUP":/backup:ro \
-  --user 0 --entrypoint sh "$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)" -c '
+# The parentheses keep set -e and the trap out of your shell.
+(
   set -e
-  # One restore at a time: two at once would mix their files. A second
-  # restore stops here and changes nothing.
-  if ! mkdir /data/.restore.lock 2>/dev/null; then
+  BACKUP="$(cd "${OUT:?set OUT to the backup directory}" && pwd)"
+  test -s "$BACKUP/cashpilot.db" && test -s "$BACKUP/.fernet_key" ||
+    { echo "cashpilot.db or .fernet_key is missing from the backup; nothing changed" >&2; exit 1; }
+  IMAGE="$(docker inspect -f '{{.Config.Image}}' cashpilot-ui)"
+  # One restore at a time, from before the UI stops until it runs again: two
+  # at once would mix their files. A second restore stops here, changing nothing.
+  docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c '
+    if mkdir /data/.restore.lock 2>/dev/null; then exit 0; fi
     echo "Another restore is running: /data/.restore.lock exists. If no other restore runs, delete that folder and restore again." >&2
-    exit 1
-  fi
+    exit 1'
+  # From here on the lock goes when this restore ends, whether it worked or not.
+  trap 'docker run --rm --volumes-from cashpilot-ui --user 0 --entrypoint sh "$IMAGE" -c "rmdir /data/.restore.lock"' EXIT
+  docker compose stop cashpilot-ui
+  docker run --rm --volumes-from cashpilot-ui -v "$BACKUP":/backup:ro \
+    --user 0 --entrypoint sh "$IMAGE" -c '
+  set -e
   stage=
-  cleanup() { if [ -n "$stage" ]; then rm -rf "$stage"; fi; rmdir /data/.restore.lock; }
+  cleanup() { if [ -n "$stage" ]; then rm -rf "$stage"; fi; }
   trap cleanup EXIT
   # Files an interrupted earlier restore left are not from this backup.
   rm -rf /data/.restore-staging.*
@@ -233,8 +238,9 @@ docker run --rm --volumes-from cashpilot-ui -v "$BACKUP":/backup:ro \
   # A new bind mount is still owned by root, so use uid 1000 there.
   owner="$(stat -c %u:%g /data)"
   case "$owner" in 0:*) owner=1000:0 ;; esac
-  chown "$owner" /data/cashpilot.db /data/.*_key' &&
-docker compose up -d
+  chown "$owner" /data/cashpilot.db /data/.*_key'
+  docker compose up -d
+)
 docker logs -f cashpilot-ui
 ```
 
