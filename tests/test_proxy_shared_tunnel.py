@@ -9777,6 +9777,26 @@ class TestCodeRabbitRoundFourteenFollowups:
             _heartbeat()
         assert docker.named("cashpilot-m1-p3").status == "running", "the owner's redeploy runs"
 
+    def test_a_redeploy_clears_its_trip_record_under_the_marker_lock(self, docker):
+        # The trip record is one file for every proxy, and deploys of other
+        # proxies run at the same time. A clear that reads and writes it
+        # outside the lock drops a trip recorded in between.
+        _deploy("m1")
+        _tripped(docker.named(proxy_tunnel.shared_tunnel_name(3)))
+        _heartbeat()
+        assert "cashpilot-m1-p3" in proxy_tunnel.tripped_copies()
+        clear, locked = proxy_tunnel._clear_trip_record, []
+
+        def clear_and_check(name):
+            locked.append(proxy_tunnel._held_lock.locked())
+            clear(name)
+
+        with patch.object(proxy_tunnel, "_clear_trip_record", clear_and_check):
+            _deploy("m1")
+
+        assert locked and all(locked), locked
+        assert "cashpilot-m1-p3" not in proxy_tunnel.tripped_copies()
+
     def test_a_legacy_copy_waiting_on_a_held_shared_tunnel_reports_its_failed_replacement(self, docker):
         _deploy("m1")
         shared = docker.named(proxy_tunnel.shared_tunnel_name(3))
