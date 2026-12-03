@@ -3156,10 +3156,17 @@ EOF
     install_step worker
     say "First boot done. Waiting for the worker to answer CashPilot Desktop's key..."
     wait_for 300 "the guest's worker to answer CashPilot Desktop's key" worker_status_ok
+    # Ready only once the guard passed and the first proof found no leak. A
+    # pass that cut the guest (the network changed, a route overlaps) is
+    # tried again, as the guard's timer would, for a bounded time; a failure
+    # that lasts, or a leak, which holds the guest down, fails the install,
+    # and Undo takes it back. A proof that did not run or was dropped is no
+    # failure: the guard runs it again.
     install_step guard
-    guard_pass >/dev/null || true
+    wait_for 120 "the guard to check the fence and connect the guest" guard_pass
     install_step proof
     desktop_first_proof || true
+    [ ! -e "$STATE/leak" ] || die "the first proof found a leak, so the guest stays cut off. Its result is in $RUN_DIR/proof.json. Undo it in CashPilot Desktop, or run: sudo $WRAPPER remove"
     INSTALL_PHASE=ready
     install_step ready
     say ""
