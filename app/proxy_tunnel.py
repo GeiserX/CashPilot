@@ -4573,26 +4573,46 @@ def _trip_file(container: Any | None) -> bool | None:
     return {0: True, 1: False}.get(code)
 
 
-def _stop_and_read_trip(client: Any, tunnel: Any) -> bool | None:
-    """Stop ``tunnel`` and its gate, and say whether either tripped: True for a
-    /run/tripped read before the stop or an exit 86 after it, False when both
-    stopped with neither, None when that is not known (a file that cannot be
-    read, a container still running, a call that fails)."""
+def _stop_and_read_trip(client: Any, tunnel: Any, seen: list[bool | None]) -> bool | None:
+    """Stop ``tunnel`` and its gate, and say whether either tripped. ``seen`` is
+    what /run/tripped said in each before the stop. True for a trip file or an
+    exit 86, kept when the stop or a read then fails; False when both stopped
+    with neither; None when that is not known (a file not read, a container
+    still running, a call that fails)."""
+    tripped_before = True in seen
     try:
         gate = _gate_of(client, tunnel) if is_isolated(tunnel) else None
-        seen = [_trip_file(tunnel), _trip_file(gate)]
         tunnel.stop(timeout=SIDECAR_STOP_SECONDS)
         tunnel.reload()
         _stop_gate(client, tunnel)
         if gate is not None:
             gate.reload()
-        if True in seen or tripped(client, tunnel):
+        if tripped_before or tripped(client, tunnel):
             return True
         stopped = getattr(tunnel, "status", "") not in _LIVE and getattr(gate, "status", "") not in _LIVE
         return False if stopped and None not in seen else None
     except (DockerException, requests.exceptions.RequestException) as exc:
         logger.warning("Could not stop or read %s: %s", tunnel.name, redact(str(exc)))
-        return None
+        return True if tripped_before else None
+
+
+def _hold_trip_in(client: Any, tunnel: Any, name: str, original: Any, clone: Any, *, others: bool) -> None:
+    """Hold the moving copy ``name`` (when its clone ever ran) and, with
+    ``others``, every other copy in ``tunnel`` for its trip. Each is tried; the
+    first failure is raised once both were."""
+    error: Exception | None = None
+    if _ever_started(clone):
+        try:
+            _hold_move_for_trip(name, original, clone)
+        except Exception as exc:  # noqa: BLE001 - raised below, once the others were tried
+            error = exc
+    if others:
+        try:
+            _hold_others(client, tunnel, name)
+        except Exception as exc:  # noqa: BLE001 - raised below
+            error = error or exc
+    if error is not None:
+        raise error
 
 
 def _ever_started(container: Any) -> bool:
@@ -4756,13 +4776,16 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 # earns: stop it and its gate (the heartbeat starts both again for
                 # the copies that should run there). A trip, or one that cannot be
                 # ruled out, holds the copy whose clone ran behind it.
-                trip = _stop_and_read_trip(client, destination)
-                if trip is not False and _ever_started(holder):
-                    _hold_move_for_trip(name, aside, holder)
-                if trip:
-                    # The other copies there ran behind the same trip, and a stop
-                    # that had to kill the tunnel leaves no exit 86 to hold them by.
-                    _hold_others(client, destination, name)
+                gate = _gate_of(client, destination) if is_isolated(destination) else None
+                seen = [_trip_file(destination), _trip_file(gate)]
+                if True in seen:
+                    # Every copy there ran behind the trip. Its holds go to disk
+                    # before the stop: a stop that has to kill the tunnel leaves no
+                    # exit 86, so a worker that exits in between would lose it.
+                    _hold_trip_in(client, destination, name, aside, holder, others=True)
+                trip = _stop_and_read_trip(client, destination, seen)
+                if trip is not False and True not in seen:
+                    _hold_trip_in(client, destination, name, aside, holder, others=bool(trip))
             can_finish = False
     if can_finish:
         holder.reload()

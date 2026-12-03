@@ -8630,6 +8630,48 @@ class TestInterruptedCopyMoveRecovery:
             _heartbeat()
         assert other.status != "running"
 
+    @staticmethod
+    def _second_copy(docker, clone, destination):
+        other = docker.containers.create(
+            name=proxy_tunnel.earner_name("m2", 3),
+            labels=dict(clone.labels),
+            network_mode=f"container:{destination.id}",
+        )
+        other.start()
+        return other
+
+    @pytest.mark.parametrize("stop_ends", ["the worker exits", "Docker refuses"], ids=["worker-exits", "stop-refused"])
+    def test_a_trip_file_read_holds_every_copy_before_the_tunnel_stops(self, docker, interrupted_move, stop_ends):
+        """The trip file is the only record once a stop kills the tunnel (no exit 86). The holds go to disk
+        before the stop: a worker that exits during it, or a stop Docker refuses, keeps them all."""
+        name, original, clone, _, destination = interrupted_move
+        other = self._second_copy(docker, clone, destination)
+        proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="renamed")
+        reads, _, _ = self._ready_goes_missing(destination)
+        if stop_ends == "the worker exits":
+            stop, ending = SystemExit("worker exits"), pytest.raises(SystemExit)
+        else:
+            stop, ending = APIError("500 Server Error: stop timed out"), contextlib.nullcontext()
+
+        with reads, patch.object(destination, "stop", side_effect=stop), ending:
+            proxy_tunnel.recover_moves(0)
+
+        assert {name, other.name} <= proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert other.status != "running"
+
+    def test_a_failed_hold_of_the_moving_copy_still_holds_the_others(self, docker, interrupted_move):
+        name, original, clone, _, destination = interrupted_move
+        other = self._second_copy(docker, clone, destination)
+
+        with (
+            patch.object(proxy_tunnel, "_hold_move_for_trip", side_effect=OSError("disk refused the write")),
+            contextlib.suppress(Exception),
+        ):
+            self._settle_past_readiness(docker, interrupted_move)
+
+        assert other.name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert other.status != "running"
+
     @pytest.mark.parametrize("exit_code", [0, 137], ids=["clean", "killed"])
     def test_readiness_timeout_with_no_trip_holds_no_copy(self, docker, interrupted_move, exit_code):
         """A run that never got ready and wrote no /run/tripped is not a trip, even when its stop killed it."""
