@@ -1984,7 +1984,7 @@ class TestWorkerCommand:
             patch("app.main.database.remove_deployment", new_callable=AsyncMock) as rm_dep,
             patch("app.main.database.delete_proxied_copies_of", new_callable=AsyncMock) as rm_copies,
             patch("app.main.database.record_health_event", new_callable=AsyncMock) as health_evt,
-            patch("app.main.httpx.AsyncClient", return_value=mock_client),
+            patch("app.main.httpx.AsyncClient", return_value=mock_client) as transport,
             patch("app.main.FLEET_API_KEY", "test-key"),
         ):
             resp = client.post(
@@ -1995,6 +1995,7 @@ class TestWorkerCommand:
                 },
             )
             assert resp.status_code == 200
+            assert transport.call_args.kwargs["timeout"] > 30
             # A remove via the command route must clean up the deployments row,
             # and, as in _svc_remove, the records of the proxied copies the worker removed.
             rm_dep.assert_awaited_once()

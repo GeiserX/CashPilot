@@ -136,11 +136,18 @@ class TestSpecPersistence:
     @pytest.mark.asyncio
     async def test_a_spec_that_cannot_be_serialized_preserves_the_existing_record(self, db):
         spec = {"image": "saved-image"}
-        await database.save_deployment("svc", "old", spec=spec)
-        await database.save_deployment("svc", "new", spec={"env": {"INVALID": {"a", "b"}}})
-
+        old, new = "a" * 64, "b" * 64
+        await database.save_deployment("svc", old, spec=spec)
+        worker_id = await database.upsert_worker(
+            client_id="new-worker",
+            name="New box",
+            url="",
+            containers='[{"slug": "svc", "container_id": "bbbbbbbbbbbb"}]',
+        )
+        await database.save_deployment("svc", new, spec={"env": {"INVALID": {"a", "b"}}})
         assert await database.get_deployment_spec("svc") == spec
-        assert (await database.get_deployment("svc"))["container_id"] == "new"
+        assert await database.get_deployment_spec("svc", worker_id) is None
+        assert (await database.get_deployment("svc"))["container_id"] == old
 
     def test_undecryptable_spec_reads_as_none_rather_than_half_a_spec(self, db):
         """A key mismatch must fall back to the catalog, not deploy a corrupt spec."""
