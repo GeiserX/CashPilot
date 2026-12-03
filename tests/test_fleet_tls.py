@@ -980,8 +980,11 @@ def test_without_the_lock_files_are_only_read_or_linked(tmp_path, monkeypatch):
     assert fleet_tls.load_identity(tmp_path).endpoint_id == made.endpoint_id
     # A leaf that must be made again needs the lock.
     (tmp_path / ".tls_chain.pem").unlink()
-    with pytest.raises(OSError, match=r"\.fleet_tls\.lock"):
+    with pytest.raises(OSError, match=r"\.fleet_tls\.lock") as raised:
         fleet_tls.load_identity(tmp_path)
+    # The message says what to do, not only what is missing.
+    lock = tmp_path / ".fleet_tls.lock"
+    assert raised.value.strerror.endswith(f"Fix the owner of {lock} or delete it, then restart CashPilot"), raised.value
     assert not (tmp_path / ".tls_chain.pem").exists()
     # A new identity is still published by hard link, which never replaces one.
     fresh = tmp_path / "fresh"

@@ -442,7 +442,12 @@ def ensure_leaf(identity: Ed25519PrivateKey, folder: Path, *, locked: bool = Tru
     if _leaf_matches(identity, key_path, chain_path):
         return key_path, chain_path
     if not locked:
-        raise OSError(errno.ENOLCK, f"the TLS leaf must be made again, which needs the lock file {folder / LOCK_FILE}")
+        lock = folder / LOCK_FILE
+        raise OSError(
+            errno.ENOLCK,
+            f"the TLS leaf must be made again, which needs the lock file {lock}. "
+            f"Fix the owner of {lock} or delete it, then restart CashPilot",
+        )
     leaf_key = ec.generate_private_key(ec.SECP256R1())
     leaf = build_leaf_cert(identity, leaf_key)
     ident = build_identity_cert(identity)
