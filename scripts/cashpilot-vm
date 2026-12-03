@@ -155,6 +155,7 @@ WRAPPER=/usr/local/sbin/cashpilot-vm-desktop
 STATUS_DIR=/run/cashpilot-vm-status
 # Where `ip netns exec` finds per-namespace files such as resolv.conf.
 NETNS_ETC=/etc/netns
+NSSWITCH_CONF=/etc/nsswitch.conf
 is_desktop() { [ "${DESKTOP:-0}" = 1 ]; }
 
 # ---------------------------------------------------------------------------
@@ -1950,10 +1951,24 @@ desktop_path_check() {
   apply_ns_rules "$STATE/fence.check" || die "the fence could not be written into the VM's network namespace"
   rm -f "$STATE/fence.check"
   link_cut || die "the guest's link would not go down"
-  nsx getent ahostsv4 deb.debian.org >/dev/null 2>&1 ||
-    die "$why: from the VM's network, deb.debian.org does not resolve through 1.1.1.1 and 9.9.9.9"
-  nsx curl -q -fsS --noproxy '*' --max-time 10 -o /dev/null https://deb.debian.org/ ||
-    die "$why: from the VM's network, an HTTPS request to https://deb.debian.org/ failed"
+  # glibc may ask the host's systemd-resolved through its socket under /run
+  # (nss-resolve, as on Fedora and Arch), which `ip netns exec` does not
+  # separate, so the lookup would never reach 1.1.1.1 or 9.9.9.9. For these
+  # two checks alone, names resolve the guest's way: plain DNS to the servers
+  # in the namespace's resolv.conf.
+  local ns_nss="$NETNS_ETC/$NS/nsswitch.conf" step=dns
+  { sed '/^[[:space:]]*hosts:/d' "$NSSWITCH_CONF" 2>/dev/null || true; echo "hosts: files dns"; } >"$ns_nss" ||
+    die "could not write $ns_nss"
+  chmod 0644 "$ns_nss"
+  if nsx getent ahostsv4 deb.debian.org >/dev/null 2>&1; then
+    step=https
+    nsx curl -q -fsS --noproxy '*' --max-time 10 -o /dev/null https://deb.debian.org/ && step=ok
+  fi
+  rm -f "$ns_nss"
+  case "$step" in
+    dns) die "$why: from the VM's network, deb.debian.org does not resolve through 1.1.1.1 and 9.9.9.9" ;;
+    https) die "$why: from the VM's network, an HTTPS request to https://deb.debian.org/ failed" ;;
+  esac
 }
 
 # The worker answers Desktop's key over Desktop's own path: bound to the veth,

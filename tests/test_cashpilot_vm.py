@@ -1576,16 +1576,29 @@ def test_the_guests_path_is_checked_before_its_first_boot(step):
 STEP=$1; CALLS=$(mktemp)
 guest_path() { [ "$STEP" != route ] && echo "eth0 192.168.1.1"; }
 render_ns_rules() { echo rules; }; apply_ns_rules() { echo apply >>"$CALLS"; }; link_cut() { echo cut >>"$CALLS"; }
+# The host's NSS asks systemd-resolved first, as Fedora's does.
+NSSWITCH_CONF=$T/nsswitch.conf
+printf 'passwd: files systemd\nhosts: mymachines resolve [!UNAVAIL=return] files myhostname dns\n' >"$NSSWITCH_CONF"
 nsx() {
   echo "nsx $*" >>"$CALLS"
+  # What a lookup in the namespace would use for names.
+  [ "$1" = getent ] && grep '^hosts:' "$NETNS_ETC/cashpilot-vm/nsswitch.conf" >>"$CALLS"
   case "$1" in getent) [ "$STEP" != dns ] ;; curl) [ "$STEP" != https ] ;; esac
 }
 desktop_netns_resolv
 (desktop_path_check) 2>"$T/err" && echo RC=0 || echo RC=1
 cat "$CALLS"; cat "$NETNS_ETC/cashpilot-vm/resolv.conf"; cat "$T/err"
+# Only for the check: nothing the guest or the guard runs later sees it.
+[ -e "$NETNS_ETC/cashpilot-vm/nsswitch.conf" ] && echo NSSWITCH-STAYED >&2 || true
 """
-    out = _ok(_desktop(body, step))
-    lines = out.splitlines()
+    proc = _desktop(body, step)
+    assert "NSSWITCH-STAYED" not in proc.stderr
+    out = _ok(proc)
+    lines = [ln for ln in out.splitlines() if not ln.startswith("hosts:")]
+    if step != "route":
+        # The lookup goes straight to the guest's resolvers, never through
+        # the host's systemd-resolved.
+        assert "hosts: files dns" in out.splitlines()
     if step == "none":
         assert lines[:5] == [
             "RC=0",
