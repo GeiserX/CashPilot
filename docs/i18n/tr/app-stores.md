@@ -1,5 +1,5 @@
 ---
-source_hash: 9a66af04ce36
+source_hash: 66d4fbfd102f
 ---
 # Uygulama mağazaları { #app-stores }
 
@@ -85,7 +85,8 @@ kurulu bir konteyneri asla değiştirmez. Taşımak için:
    şablondaki **Filtered socket** yolunu, `DOCKER_HOST` değişkenini, parmak izini ve
    `--label cashpilot.deployed-by=worker` ek parametresini ekleyin. Ya da konteyneri
    kaldırıp şablonu aynı **Data** klasörüyle yeniden kurun.
-   **Repository** alanına ilke için kullanılan `X.Y.Z` sürümünü yazın.
+   **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) alanına ilke için kullanılan `X.Y.Z` sürümünü yazın.
+   Paneldeki **Repository** alanını `drumsergio/cashpilot:X.Y.Z` olarak ayarlayın.
 
 https://github.com/GeiserX/CashPilot/tree/main/unraid adresindeki şablonlar, paneli ve worker’ı belirli bir sürüme sabitler. Kurulu kapsayıcılar kayıtlı imaj etiketlerini korur. Yükseltme için önce worker’ı durdurun ve hedef sürümün ilke komutunu güncel proxy şablonundan alın.
 
@@ -104,7 +105,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid adresindeki şablonlar, pa
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   İlkeyi etkinleştirdikten sonra `cashpilot-socket-proxy` kapsayıcısını yeniden başlatın. Worker’da **Repository** alanına hedef sürümü, **Proxy policy fingerprint** alanına yeni parmak izini yazıp ikisini birlikte uygulayın. Panelin **Repository** alanını da aynı sürüme ayarlayın.
+   İlkeyi etkinleştirdikten sonra `cashpilot-socket-proxy` kapsayıcısını yeniden başlatın. Worker’da **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) alanına hedef sürümü, **Proxy policy fingerprint** alanına yeni parmak izini yazıp ikisini birlikte uygulayın. Panelin **Repository** (`drumsergio/cashpilot:X.Y.Z`) alanını da aynı sürüme ayarlayın.
 
 ### TrueNAS SCALE { #truenas-scale }
 

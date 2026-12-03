@@ -1,5 +1,5 @@
 ---
-source_hash: 9a66af04ce36
+source_hash: 66d4fbfd102f
 ---
 # Магазини застосунків { #app-stores }
 
@@ -87,7 +87,8 @@ Community Applications ніколи не змінює встановлений �
    шаблону шлях **Filtered socket**, `DOCKER_HOST`, відбиток і
    додатковий параметр `--label cashpilot.deployed-by=worker`. Або видаліть контейнер і встановіть шаблон знову з тією
    самою папкою **Data**.
-   У полі **Repository** вкажіть ту саму версію `X.Y.Z`, яку використали для політики.
+   У полі **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) вкажіть ту саму версію `X.Y.Z`, яку використали для політики.
+   У полі **Repository** панелі вкажіть `drumsergio/cashpilot:X.Y.Z`.
 
 Шаблони в https://github.com/GeiserX/CashPilot/tree/main/unraid закріплюють точні версії панелі й воркера. Установлені контейнери зберігають свої теги образів. Щоб оновити застосунок, спочатку зупиніть воркер і візьміть із поточного шаблону проксі команду політики для цільової версії.
 
@@ -106,7 +107,7 @@ Community Applications ніколи не змінює встановлений �
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Після активації політики перезапустіть `cashpilot-socket-proxy`. Одночасно змініть у воркері **Repository** на цільову версію, а **Proxy policy fingerprint** — на новий відбиток. Укажіть ту саму версію в полі **Repository** панелі.
+   Після активації політики перезапустіть `cashpilot-socket-proxy`. Одночасно змініть у воркері **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) на цільову версію, а **Proxy policy fingerprint** — на новий відбиток. Укажіть ту саму версію в полі **Repository** (`drumsergio/cashpilot:X.Y.Z`) панелі.
 
 ### TrueNAS SCALE { #truenas-scale }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 9a66af04ce36
+source_hash: 66d4fbfd102f
 ---
 # App-Stores { #app-stores }
 
@@ -88,7 +88,8 @@ Community Applications einen installierten Container nie ändert. So stellst du 
    den zusätzlichen Parameter `--label cashpilot.deployed-by=worker` hinzu. Oder
    entferne den Container und installiere die Vorlage erneut mit demselben
    Ordner **Data**.
-   Setze **Repository** auf dieselbe Version `X.Y.Z` wie die Richtlinie.
+   Setze **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) auf dieselbe Version `X.Y.Z` wie die Richtlinie.
+   Setze **Repository** beim Dashboard auf `drumsergio/cashpilot:X.Y.Z`.
 
 Die Vorlagen unter https://github.com/GeiserX/CashPilot/tree/main/unraid legen eine genaue Version für Dashboard und Worker fest. Installierte Container behalten ihre gespeicherten Image-Tags. Halte beim Upgrade zuerst den Worker an und hole den Richtlinienbefehl für seine Zielversion aus der aktuellen Proxy-Vorlage.
 
@@ -107,7 +108,7 @@ Die Vorlagen unter https://github.com/GeiserX/CashPilot/tree/main/unraid legen e
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Starte nach dem Aktivieren der Richtlinie `cashpilot-socket-proxy` neu. Setze beim Worker **Repository** auf die Zielversion und **Proxy policy fingerprint** auf den neuen Fingerabdruck. Übernimm beide Änderungen zusammen. Setze **Repository** beim Dashboard auf dieselbe Version.
+   Starte nach dem Aktivieren der Richtlinie `cashpilot-socket-proxy` neu. Setze beim Worker **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) auf die Zielversion und **Proxy policy fingerprint** auf den neuen Fingerabdruck. Übernimm beide Änderungen zusammen. Setze **Repository** (`drumsergio/cashpilot:X.Y.Z`) beim Dashboard auf dieselbe Version.
 
 ### TrueNAS SCALE { #truenas-scale }
 
