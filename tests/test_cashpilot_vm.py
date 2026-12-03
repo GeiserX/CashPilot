@@ -2570,6 +2570,7 @@ iptables() {
   local table=$3 chain=${*: -1}
   case " $* " in
     *" -D "*) [ -e "$T/deleted-$chain" ] && return 1; touch "$T/deleted-$chain"; echo "delete $chain $(tap_state)" >>"$CALLS" ;;
+    *" -I "*) echo "insert $chain $(tap_state)" >>"$CALLS" ;;
     *" -S CPVM-"*) echo "-N $chain"; host_chain_rules "$table-$chain" ;;
     *" -S FORWARD "*) printf '%s\n' "-P FORWARD DROP" "-A FORWARD -j DOCKER-USER" "-A FORWARD -j CPVM-FWD" ;;
     *" -S POSTROUTING "*) printf '%s\n' "-P POSTROUTING ACCEPT" "-A POSTROUTING -j CPVM-POST" ;;
@@ -2580,7 +2581,8 @@ iptables() {
 host_rules_ensure; cat "$CALLS"
 """
     out = _ok(_desktop(body)).splitlines()
-    assert out == ["cut", "delete CPVM-FWD down"]
+    # The jump is back, at the top, and both steps ran with the link down.
+    assert out == ["cut", "delete CPVM-FWD down", "insert CPVM-FWD down"]
 
 
 @needs_flock
