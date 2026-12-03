@@ -8263,6 +8263,10 @@
     "text": "تعرفتك كما تظهر في فاتورتك. الأرقام أدناه محوّلة إلى USD.",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "تعذّر تحميل تكاليف التشغيل. ستعود الأرقام عند التحديث التالي.",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "سعر الكهرباء لكل kWh",
     "source": "d329e6fcb482"

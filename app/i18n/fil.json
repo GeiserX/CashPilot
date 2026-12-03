@@ -8263,6 +8263,10 @@
     "text": "Ang taripa mo, gaya ng nakasulat sa bill mo. Kino-convert sa USD ang mga numero sa ibaba.",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "Hindi ma-load ang mga gastos sa pagpapatakbo. Babalik ang mga numero sa susunod na refresh.",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "Presyo ng kuryente bawat kWh",
     "source": "d329e6fcb482"

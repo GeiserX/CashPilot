@@ -8263,6 +8263,10 @@
     "text": "Tarif Anda, seperti yang tertera di tagihan Anda. Angka di bawah dikonversi ke USD.",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "Biaya operasional tidak dapat dimuat. Angkanya akan kembali pada penyegaran berikutnya.",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "Harga listrik per kWh",
     "source": "d329e6fcb482"

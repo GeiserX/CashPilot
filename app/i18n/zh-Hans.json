@@ -8263,6 +8263,10 @@
     "text": "你的电价，与账单上显示的一致。下面的数字已换算为 USD。",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "无法加载运行成本。下次刷新时数字会重新显示。",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "每 kWh 电价",
     "source": "d329e6fcb482"
