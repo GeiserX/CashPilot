@@ -1733,7 +1733,7 @@ async def _push_alert(
 
 
 @i18n.owner_text
-async def _detect_payout(result: Any) -> dict[str, str] | None:
+async def _detect_payout(result: Any, *, repocket_email: str | None = None) -> dict[str, str] | None:
     """Notice a balance drop that looks like a cashout, and ask.
 
     Never records income on its own. A balance also falls for a provider
@@ -1775,11 +1775,13 @@ async def _detect_payout(result: Any) -> dict[str, str] | None:
         )
         if not probable:
             return None
+        account = {"repocket_email": repocket_email} if repocket_email is not None else {}
         payout_id = await database.record_probable_payout(
             platform=result.platform,
             amount=probable["amount"],
             currency=result.currency,
             fx_rate_usd=exchange_rates.to_usd(1.0, result.currency),
+            **account,
         )
         if payout_id is None:
             # One already pending for this platform; a second prompt for the
@@ -2531,6 +2533,10 @@ async def _run_collection() -> None:
                         logger.warning("Collector raised exception: %s", notify.redact(str(result)))
                         success = False
                         continue
+                    repocket_email = config.get("repocket_email") if result.platform == "repocket" else None
+                    account = {"repocket_email": repocket_email} if repocket_email is not None else {}
+                    if account and await database.get_config("repocket_email") != repocket_email:
+                        continue
                     if result.error:
                         # Redact FIRST. The comment below explains why the alert is
                         # sanitised; this line used to log the raw string one step
@@ -2653,7 +2659,7 @@ async def _run_collection() -> None:
                             # Compare against the last reading BEFORE writing the new
                             # one: a payout is only visible as the step between two
                             # snapshots.
-                            payout_alert = await _detect_payout(result)
+                            payout_alert = await _detect_payout(result, **account)
                             if payout_alert:
                                 alerts.append(payout_alert)
                         await database.upsert_earnings(
@@ -2668,6 +2674,7 @@ async def _run_collection() -> None:
                             earned=earned,
                             payout_address=getattr(result, "payout_address", None),
                             date=getattr(result, "observed_on", None),
+                            **account,
                         )
                         logger.info("Collected %s: %.4f %s", result.platform, result.balance, result.currency)
                         if getattr(result, "hashrate", None) is not None:
@@ -12248,9 +12255,7 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
     balance_currency = (history[-1].get("currency") if history else None) or None
     confirmed = await database.get_payouts(platform=slug, confirmed_only=True)
     cashout = service.get("cashout") or {}
-    after_first = cashout.get("min_after_first") is not None and await _after_first_payout_for_account(
-        slug, confirmed
-    )
+    after_first = cashout.get("min_after_first") is not None and await _after_first_payout_for_account(slug, confirmed)
     declared_currency = payouts.min_payout_currency(service)
     record_currency = declared_currency if cashout.get("prefer_payout_currency") else None
     if balance_currency:
