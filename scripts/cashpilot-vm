@@ -3946,7 +3946,7 @@ cmd_remove() {
   if [ "$json" = 1 ]; then exec 3>&1 1>&2; fi
   # Before anything is read: an install that is still running holds it.
   install_lock || die "an install is still running; nothing was changed. Run remove again once it has ended"
-  local installed=0 have_ij=0 had_rules=0 had_fw=0 entry table chain hook
+  local installed=0 have_ij=0 had_rules=0 had_fw=0 fw entry table chain hook
   REMOVED=() LEFT=""
   # A remove that stopped half way left its config as a marker, so this run
   # still finds the disk where install put it.
@@ -4074,7 +4074,10 @@ cmd_remove() {
   else
     host_rules_remove
     if [ "$had_rules" = 1 ] && host_rules_gone; then REMOVED+=("host firewall rules"); fi
-    if is_desktop && [ "$had_fw" = 1 ]; then REMOVED+=("firewalld trusted interface $VETH_HOST"); fi
+    # The same for the trusted zone: firewall-cmd's failures are ignored too.
+    if is_desktop && [ "$had_fw" = 1 ] && fw=$(firewalld_saved_trusted) && ! grep -qw "$VETH_HOST" <<<"$fw"; then
+      REMOVED+=("firewalld trusted interface $VETH_HOST")
+    fi
   fi
   if ns_exists; then ip netns del "$NS"; REMOVED+=("network namespace $NS"); fi
   ip netns del "$NS_CHECK" 2>/dev/null || true
@@ -4108,7 +4111,7 @@ cmd_remove() {
   if ! is_desktop || [ "$(json_bool "$L_USER_CREATED")" = true ]; then
     if id "$SVC_USER" >/dev/null 2>&1; then
       userdel "$SVC_USER" 2>/dev/null || true
-      is_desktop && REMOVED+=("user $SVC_USER")
+      if is_desktop && ! id "$SVC_USER" >/dev/null 2>&1; then REMOVED+=("user $SVC_USER"); fi
     fi
   fi
   # The gate in Desktop opens at removed: once the disk is gone and no guest
