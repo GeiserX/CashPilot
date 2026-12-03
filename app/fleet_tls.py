@@ -193,11 +193,15 @@ def _folder_lock(folder: Path) -> Iterator[OSError | None]:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except BlockingIOError:  # held by another open file
+                # Never sleep past the deadline, and never try again once it
+                # passed: a lock taken after LOCK_TIMEOUT is a wait without bound.
+                remaining = deadline - time.monotonic()
+                if remaining > 0:
+                    time.sleep(min(LOCK_POLL, remaining))
                 if time.monotonic() >= deadline:
                     os.close(fd)
                     fd = None
                     raise FolderLockBusy(folder / LOCK_FILE, LOCK_TIMEOUT) from None
-                time.sleep(LOCK_POLL)
     except OSError as exc:
         if fd is not None:
             os.close(fd)
