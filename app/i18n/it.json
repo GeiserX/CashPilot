@@ -8736,8 +8736,8 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "La porta della flotta {port} non si è aperta: {error}. Le macchine continuano a inviare i dati sulla porta della dashboard.",
-    "source": "d8a9687b4db0"
+    "text": "La porta della flotta {port} è chiusa: {error}. Le macchine continuano a inviare i dati sulla porta della dashboard.",
+    "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
     "text": "La porta della flotta è chiusa: altri utenti possono leggere il suo file di chiave {path} ({error}) e CashPilot non riesce a renderlo privato. Esegui chmod 600 sul file, oppure assegnalo con chown all'utente con cui gira CashPilot, e riavvia CashPilot. CashPilot non sostituisce mai questo file. La dashboard continua a funzionare.",

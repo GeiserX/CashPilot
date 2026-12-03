@@ -2183,7 +2183,7 @@
   "fleet.identity.broken_html": "The fleet port is closed: <code>{path}</code> is not a valid key. Restore it from your backup, or delete it and restart CashPilot to make a new key. With a new key, every box or phone that checks this UI's key must be given the new one. The dashboard keeps working.",
   "fleet.identity.copy": "Copy key",
   "fleet.identity.label": "This UI's key:",
-  "fleet.identity.listener_failed": "The fleet port {port} did not open: {error}. Boxes keep reporting on the dashboard port.",
+  "fleet.identity.listener_failed": "The fleet port {port} is closed: {error}. Boxes keep reporting on the dashboard port.",
   "fleet.identity.loose_key": "The fleet port is closed: other users can read its key file {path} ({error}), and CashPilot cannot make it private. Run chmod 600 on the file, or chown it to the user CashPilot runs as, and restart CashPilot. CashPilot never replaces this file. The dashboard keeps working.",
   "fleet.identity.note_html": "If port <code>{port}</code> is published, boxes and phones can also report over TLS there and check this key, so no other machine can pose as this UI.",
   "fleet.identity.off": "The fleet port is off (CASHPILOT_FLEET_PORT=off).",

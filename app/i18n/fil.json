@@ -8736,8 +8736,8 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "Hindi nagbukas ang fleet port {port}: {error}. Patuloy na nagre-report ang mga makina sa port ng dashboard.",
-    "source": "d8a9687b4db0"
+    "text": "Ang fleet port {port} ay sarado: {error}. Patuloy na nagre-report ang mga makina sa port ng dashboard.",
+    "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
     "text": "Sarado ang fleet port: nababasa ng ibang user ang key file nito na {path} ({error}), at hindi ito magawang pribado ng CashPilot. Patakbuhin ang chmod 600 sa file, o i-chown ito sa user na pinapatakbo ang CashPilot, at i-restart ang CashPilot. Hindi kailanman pinapalitan ng CashPilot ang file na ito. Gumagana pa rin ang dashboard.",
