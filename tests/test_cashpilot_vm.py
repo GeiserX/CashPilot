@@ -1857,8 +1857,9 @@ readlink() { echo "$SCRIPT_FILE"; }
 check_resources() { :; }; netfilter_plan() { MODS_MISSING=(); }
 # A bundle picked because one tool was missing: curl was here already.
 pkg_plan() { PKGS=(qemu-utils curl); PKG_MANAGER=apt; }
-HAVE=" curl "; pkg_present() { [[ "$HAVE" == *" $1 "* ]]; }
-pkg_install() { HAVE=" curl qemu-utils "; echo pkg_install >>"$LOG"; }
+# On disk, as the package database is: install runs pkg_install in a subshell.
+echo " curl " >"$T/have"; pkg_present() { [[ "$(cat "$T/have")" == *" $1 "* ]]; }
+pkg_install() { echo " curl qemu-utils " >"$T/have"; echo pkg_install >>"$LOG"; }
 ip() { [ "$*" = "-4 route show table all" ] && echo "default via 192.168.1.1 dev eth0"; true; }
 sysctl() { echo 0; }; firewalld_saved_trusted() { :; }
 kvm_usable() { echo kvm_usable >>"$LOG"; }; netfilter_modules() { :; }
@@ -1900,6 +1901,36 @@ grep path_check "$LOG"; grep '^systemctl enable' "$LOG" || echo NOTHING-ENABLED
     )
     out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), detached=True)).splitlines()
     assert out == ["path_check", "NOTHING-ENABLED"]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+@pytest.mark.parametrize("fails", ["pkg_install", "modprobe"])
+def test_a_desktop_install_that_fails_mid_package_keeps_what_it_added_in_the_ledger(tmp_path, fails):
+    # The package manager added qemu-utils and then failed, or dnf added
+    # kernel-modules-extra and a module still would not load. Undo reads the
+    # ledger in install.json, so both must be there when install stops.
+    owner = str(os.getuid() or 65534)
+    body = (
+        'eval "orig_$(declare -f netfilter_modules)"\n'
+        + _INSTALL_STUBS
+        + r"""
+FAILS=$4
+if [ "$FAILS" = pkg_install ]; then
+  pkg_install() { echo " curl qemu-utils " >"$T/have"; die "the package install failed"; }
+else
+  netfilter_modules() { orig_netfilter_modules; }
+  modprobe() { return 1; }; rpm() { [ -e "$T/kmod" ]; }; dnf() { touch "$T/kmod"; }
+fi
+( cmd_install --desktop --owner "$OWNER" --ref 0123456789abcdef0123456789abcdef01234567 --yes >/dev/null 2>&1 ) && echo INSTALLED
+cp "$DESKTOP_DIR/install.json" "$3/install.json"
+"""
+    )
+    out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), fails, detached=True)).splitlines()
+    assert out == []
+    ledger = json.loads((tmp_path / "install.json").read_text())["ledger"]
+    assert ledger["pkgs"] == ["qemu-utils"]
+    if fails == "modprobe":
+        assert ledger["kernel_modules_extra"] == "kernel-modules-extra-x86_64"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")

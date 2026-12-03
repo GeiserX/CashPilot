@@ -2183,13 +2183,18 @@ netfilter_modules() {
   done
   [ ${#missing[@]} -eq 0 ] && return 0
   if has dnf && ! is_unraid; then
-    local had=1
+    local had=1 rc=0
     is_desktop && ! rpm -q --quiet "kernel-modules-extra-$(uname -r)" 2>/dev/null && had=0
     say "Installing the running kernel's netfilter modules (kernel-modules-extra-$(uname -r))..."
-    dnf install -y -q "kernel-modules-extra-$(uname -r)" >/dev/null 2>&1 ||
+    dnf install -y -q "kernel-modules-extra-$(uname -r)" >/dev/null 2>&1 || rc=$?
+    # Desktop mode's ledger, saved before a failure here or below stops the
+    # install: remove lists it, with the command to take it out.
+    if [ "$had" = 0 ] && rpm -q --quiet "kernel-modules-extra-$(uname -r)" 2>/dev/null; then
+      L_KMOD="kernel-modules-extra-$(uname -r)"
+      write_install_json || die "could not write $DESKTOP_DIR/install.json"
+    fi
+    [ "$rc" = 0 ] ||
       die "the kernel lacks ${missing[*]}, and kernel-modules-extra for the running kernel ($(uname -r)) could not be installed. If a newer kernel is installed, reboot into it and run this again."
-    # Desktop mode's ledger: remove lists it, with the command to take it out.
-    [ "$had" = 1 ] || L_KMOD="kernel-modules-extra-$(uname -r)"
     for m in "${missing[@]}"; do
       modprobe -q "$m" || die "the kernel still cannot load $m after installing kernel-modules-extra"
     done
@@ -2682,14 +2687,23 @@ EOF
   local absent=() p added=() user_existed=1
   # The ledger names only the packages this install added: PKGS is a bundle,
   # picked when any one tool is missing, so it can name some already here.
-  if is_desktop; then mapfile -t absent < <(pkgs_absent); fi
-  pkg_install
   if is_desktop; then
+    mapfile -t absent < <(pkgs_absent)
+    # pkg_install dies on a failure, which can come after the package manager
+    # added some: the ledger takes what is here before install stops.
+    local rc=0
+    (pkg_install) || rc=$?
     for p in "${absent[@]}"; do if pkg_present "$p"; then added+=("$p"); fi; done
     L_PKGS="${added[*]}"
+    if [ "$rc" != 0 ]; then
+      write_install_json || warn "could not write $DESKTOP_DIR/install.json"
+      exit "$rc"
+    fi
     install_step packages
     kvm_usable
     install_step kvm
+  else
+    pkg_install
   fi
   netfilter_modules
   if is_desktop && ! id "$SVC_USER" >/dev/null 2>&1; then user_existed=0; fi
