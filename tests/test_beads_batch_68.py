@@ -96,6 +96,16 @@ class TestItStaysSilentWhenItDoesNotKnow:
         assert _refresh_with(_response({"tag_name": ""})) is None
         assert _refresh_with(_response(["not", "an", "object"])) is None
 
+    @pytest.mark.parametrize("tag", ["v1.36.\u00b2", "v1.36.0-rc1", "v1.36.x", "v1.36.", "vv1.36.0"])
+    def test_a_tag_with_a_part_that_is_not_a_number_is_rejected(self, tag):
+        """A readable MAJOR.MINOR is not enough: "v1.36.²" must not tell a 1.35
+        install that it is behind."""
+        assert _refresh_with(_response({"tag_name": tag})) is None
+        with patch.dict("os.environ", {"CASHPILOT_VERSION": "1.35.1"}, clear=False):
+            state = update_check.state()
+        assert state["known"] is False
+        assert state["behind"] is False
+
 
 class TestItSaysSoWhenThereIsSomethingNewer:
     def test_a_newer_minor_is_reported(self):

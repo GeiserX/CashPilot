@@ -116,7 +116,9 @@ def _parse_tag(payload: Any) -> str | None:
     if not isinstance(payload, dict):
         return None
     tag = str(payload.get("tag_name") or "").strip()
-    return tag if version.series(tag) else None
+    # Every part must be a number, not only MAJOR.MINOR: "v1.36.²" has a
+    # readable series, and accepting it told a worker on 1.35 it was behind.
+    return tag if version.series(tag) and version.release_tuple(tag) is not None else None
 
 
 async def refresh(*, force: bool = False) -> str | None:
