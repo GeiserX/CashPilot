@@ -1,5 +1,5 @@
 ---
-source_hash: c41fd5b98ccd
+source_hash: e05cd9ae5031
 ---
 # Memulai { #getting-started }
 
@@ -253,9 +253,9 @@ tidak lebih. Worker tidak dapat menampilkan daftar image host atau menghapusnya.
 bisa melakukannya juga akan melihat dan menghapus image setiap program lain di host.
 Lihat [apa yang ditolak proxy](security-defaults.md#docker-socket-proxy).
 
-**Langkah 1: hapus image yang menggantung.** Image yang menggantung tidak punya tag dan tidak
-dipakai kontainer mana pun, baik yang berjalan maupun yang berhenti. Pembaruan lewat tag bergerak seperti
-`X.Y` (seri seperti yang dikunci file compose), `latest`, atau digest meninggalkan persis image seperti ini:
+**Langkah 1: hapus image yang menggantung.** Image yang menggantung tidak punya tag dan
+tidak digunakan oleh kontainer mana pun, baik berjalan maupun berhenti. Pembaruan tag
+yang bisa berubah seperti `X.Y` atau `latest` dapat meninggalkan image seperti ini.
 
 ```bash
 docker image prune
@@ -267,8 +267,9 @@ versi persisnya sebelum Anda memperbarui (bagian bawah bilah samping menampilkan
 Anda bisa menarik `drumsergio/cashpilot:<X.Y.Z>` lagi. Atau kunci file compose ke
 tag `X.Y.Z` yang persis; maka image lama tetap punya tag dan langkah 2 berlaku.
 
-Docker bertanya sebelum menghapus. Dalam entri cron, tambahkan `--force` untuk melewati
-pertanyaan itu. Opsi ini tidak mengubah hal lain:
+Perintah ini menghapus image yang menggantung di seluruh host Docker, termasuk milik
+beban kerja lain. Tinjau lebih dulu dengan `docker image ls --filter dangling=true`. Di
+cron, `--force` melewati konfirmasi.
 
 ```cron
 30 4 * * 0  docker image prune --force
@@ -291,9 +292,10 @@ dikunci:
 | `drumsergio/cashpilot-earnapp` | Entri katalog EarnApp |
 | `drumsergio/cashpilot-anyone` | Entri katalog Anyone Protocol |
 
-Hal yang sama berlaku untuk image layanan yang sudah Anda hapus: tagnya tetap ada sampai Anda
-menghapusnya. Image katalog yang dikunci dengan digest, seperti MystNodes atau ProxyBase,
-kehilangan tagnya saat image yang lebih baru menggantikannya, sehingga langkah 1 sudah mencakupnya.
+Image lama yang dipatok dengan digest bisa menjadi image yang menggantung pada
+penyimpanan image klasik. Penyimpanan containerd dapat mempertahankan referensi lama.
+Cari dengan `docker image ls --digests`, pastikan tidak ada kontainer yang
+menggunakannya, lalu hapus referensi tersebut dengan `docker image rm repo@sha256:<old-digest>`.
 
 Pertama, tampilkan tag yang tidak dipakai kontainer mana pun. Contoh ini untuk image worker.
 Untuk repositori lain dari tabel, ubah `repo`:
@@ -304,17 +306,17 @@ used=$(docker ps -a --format '{{.Image}}')
 docker image ls "$repo" --format '{{.Repository}}:{{.Tag}}' | grep -vxF "$used"
 ```
 
+Jalankan kembali perintah `used=` tepat sebelum menghapus setiap tag. Jangan gunakan
+`-f` dan simpan image jika Docker melaporkan konflik. Docker dapat menghapus tag meski
+kontainer masih memakai image jika masih ada referensi lain. Simpan tag saat ini dan
+sebelumnya untuk pemulihan.
+
 Lalu hapus setiap tag lama berdasarkan nama, satu per satu:
 
 ```bash
-docker image rm drumsergio/cashpilot-worker:<old tag>
+old_tag=X.Y.Z
+docker image rm "$repo:$old_tag"
 ```
-
-Jangan tambahkan `-f`. Tanpa opsi itu, Docker menolak menghapus image yang
-masih dipakai kontainer, baik yang berjalan maupun yang berhenti, dan mencetak
-`conflict: unable to delete`. Jika Anda melihatnya, pertahankan image itu. Pertahankan tag
-yang Anda jalankan dan tag yang Anda jalankan sebelumnya, agar Anda masih bisa mundur satu versi.
-Hapus hanya tag yang lebih lama dari keduanya.
 
 Kolom **Host disk** (Disk host) di dasbor menampilkan ruang kosong pada sistem file yang
 menyimpan `/data` milik worker. Image biasanya berada di sistem file yang sama, di bawah

@@ -1,5 +1,5 @@
 ---
-source_hash: 41541ead8b16
+source_hash: b0d5b699815b
 ---
 # Số dư thanh toán on-chain { #on-chain-payout-balances }
 
@@ -71,7 +71,7 @@ bốn điều kiện sau đều đúng:
   của danh mục trong khi chưa có gì đến hạn.
 - Chưa từng có gì đến địa chỉ nhận thanh toán, và trình khám phá đã liệt kê toàn bộ
   lịch sử của nó.
-- Trong ít nhất 7 ngày trọn vẹn, tính đến lần đọc mới nhất, số dư thấp nhất mà
+- Trong ít nhất 7 ngày theo lịch (UTC), tính đến lần đọc mới nhất, số dư thấp nhất mà
   CashPilot đọc được mỗi ngày đều cao hơn mức tối thiểu đó. Tức là 8 lần đọc hằng ngày
   liên tiếp: lần đầu tiên bắt đầu việc đếm. Một ngày đúng bằng mức tối thiểu không được
   tính. Lần đọc mới nhất phải là của hôm nay hoặc hôm qua.

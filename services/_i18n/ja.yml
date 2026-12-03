@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
   source: "e3b0c44298fc"
 bytebenefit.description:
-  text: "Bytebenefit は、PayPal と Stripe で支払う帯域共有サービスです。公式の Docker イメージはなく、クライアントは Windows のデスクトップアプリと Android アプリです。サービスは bytebenefit.io で運営されています。旧ドメインの bytebenefit.com は手放され、マーケットプレイスでパーキングされています。そのため、以前ここでは終了扱いになっていました。\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit は、PayPal と 暗号資産 で支払う帯域共有サービスです。公式の Docker イメージはなく、クライアントは Windows のデスクトップアプリと Android アプリです。サービスは bytebenefit.io で運営されています。旧ドメインの bytebenefit.com は手放され、マーケットプレイスでパーキングされています。そのため、以前ここでは終了扱いになっていました。\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Docker イメージはありません。Windows のデスクトップアプリと Android アプリのみです。"
   source: "981d492a84fb"
@@ -287,8 +287,8 @@ bytebenefit.referral.bonus.referrer:
   text: "紹介した人のトラフィック収益の 20%"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "帯域共有 - PayPal/Stripe で支払い、デスクトップ/Android アプリ"
-  source: "db7c950262ba"
+  text: "帯域共有 - PayPal/暗号資産 で支払い、デスクトップ/Android アプリ"
+  source: "dac3dc1a1dfa"
 bytebenefit.rating.pros.0.text:
   text: "ByteBenefit lists a minimum payout of 3 Coins."
   source: "e3b0c44298fc"

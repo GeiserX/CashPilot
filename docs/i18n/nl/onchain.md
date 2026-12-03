@@ -1,5 +1,5 @@
 ---
-source_hash: 41541ead8b16
+source_hash: b0d5b699815b
 ---
 # On-chain saldi van uitbetalingen { #on-chain-payout-balances }
 
@@ -71,7 +71,7 @@ aan alle vier deze voorwaarden is voldaan:
   minimum van de catalogus blijven terwijl er niets verschuldigd is.
 - Er is nooit iets op het uitbetalingsadres binnengekomen, en de explorer gaf de hele
   geschiedenis ervan weer.
-- Gedurende minstens 7 volle dagen, tot en met de nieuwste meting, lag het laagste saldo
+- Gedurende minstens 7 kalenderdagen (UTC), tot en met de nieuwste meting, lag het laagste saldo
   dat CashPilot elke dag las boven dat minimum. Dat zijn 8 dagelijkse metingen op
   rij: de eerste start de telling. Een dag precies op het minimum telt
   niet mee. De nieuwste meting moet van vandaag of gisteren zijn.

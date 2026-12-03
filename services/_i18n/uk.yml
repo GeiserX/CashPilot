@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
   source: "e3b0c44298fc"
 bytebenefit.description:
-  text: "Bytebenefit — сервіс для обміну трафіком, який платить через PayPal і Stripe. Офіційного Docker-образу немає; клієнтами є застосунок для Windows і застосунок для Android. Сервіс працює на bytebenefit.io — старий домен bytebenefit.com покинули, і він виставлений на продаж на маркетплейсі, тому колись тут його було позначено як неактивний.\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit — сервіс для обміну трафіком, який платить через PayPal і криптовалюти. Офіційного Docker-образу немає; клієнтами є застосунок для Windows і застосунок для Android. Сервіс працює на bytebenefit.io — старий домен bytebenefit.com покинули, і він виставлений на продаж на маркетплейсі, тому колись тут його було позначено як неактивний.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Docker-образу немає. Лише застосунки для Windows і Android."
   source: "981d492a84fb"
@@ -287,8 +287,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% заробітку з трафіку рефералів"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Обмін трафіком — виплати через PayPal/Stripe, застосунок для ПК/Android"
-  source: "db7c950262ba"
+  text: "Обмін трафіком — виплати через PayPal/криптовалюти, застосунок для ПК/Android"
+  source: "dac3dc1a1dfa"
 bytebenefit.rating.pros.0.text:
   text: "ByteBenefit lists a minimum payout of 3 Coins."
   source: "e3b0c44298fc"

@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
   source: "e3b0c44298fc"
 bytebenefit.description:
-  text: "Bytebenefit to usługa udostępniania przepustowości, która płaci przez PayPal i Stripe. Nie ma oficjalnego obrazu Docker; klientami są aplikacja na Windows i aplikacja na Androida. Usługa działa pod adresem bytebenefit.io -- stara domena bytebenefit.com została porzucona i jest wystawiona na sprzedaż na giełdzie domen, dlatego kiedyś była tu oznaczona jako martwa.\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit to usługa udostępniania przepustowości, która płaci przez PayPal i kryptowaluty. Nie ma oficjalnego obrazu Docker; klientami są aplikacja na Windows i aplikacja na Androida. Usługa działa pod adresem bytebenefit.io -- stara domena bytebenefit.com została porzucona i jest wystawiona na sprzedaż na giełdzie domen, dlatego kiedyś była tu oznaczona jako martwa.\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "Brak obrazu Docker. Tylko aplikacje na Windows i Androida."
   source: "981d492a84fb"
@@ -287,8 +287,8 @@ bytebenefit.referral.bonus.referrer:
   text: "20% zarobków z ruchu poleconych osób"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "Udostępnianie przepustowości - wypłaty PayPal/Stripe, aplikacja desktopowa/Android"
-  source: "db7c950262ba"
+  text: "Udostępnianie przepustowości - wypłaty PayPal/kryptowaluty, aplikacja desktopowa/Android"
+  source: "dac3dc1a1dfa"
 bytebenefit.rating.pros.0.text:
   text: "ByteBenefit lists a minimum payout of 3 Coins."
   source: "e3b0c44298fc"

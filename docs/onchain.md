@@ -68,9 +68,10 @@ four of these are true:
   catalog's minimum while nothing is due.
 - Nothing has ever arrived at the payout address, and the explorer listed its
   whole history.
-- For at least 7 full days, up to the newest reading, the lowest balance
-  CashPilot read each day was above that minimum. That is 8 daily readings in a
-  row: the first one starts the count. A day exactly on the minimum does not
+- The qualifying readings span at least 7 UTC calendar days, measured from
+  the first reading's date to the newest reading's date. The lowest balance
+  CashPilot read on each date was above that minimum. That takes at least
+  8 consecutive daily readings. A day exactly on the minimum does not
   count. The newest reading must be from today or yesterday.
 - The balance grew during those days. A balance that only stays where it is
   shows no new earnings, so CashPilot cannot tell whether a payout is due.

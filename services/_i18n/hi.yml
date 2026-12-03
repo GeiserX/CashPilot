@@ -263,8 +263,8 @@ blockcast.rating.pros.0.text:
   text: "Blockcast publishes a Docker image and a Compose file for its BEACON node."
   source: "e3b0c44298fc"
 bytebenefit.description:
-  text: "Bytebenefit एक बैंडविड्थ शेयरिंग सेवा है जो PayPal और Stripe से भुगतान करती है। कोई आधिकारिक Docker इमेज नहीं है; Windows डेस्कटॉप ऐप और Android ऐप ही क्लाइंट हैं। यह सेवा bytebenefit.io पर है -- पुराना bytebenefit.com डोमेन छोड़ दिया गया था और एक मार्केटप्लेस पर पार्क है, इसी वजह से इसे कभी यहाँ बंद के रूप में चिह्नित किया गया था।\n"
-  source: "bd969b0c277e"
+  text: "Bytebenefit एक बैंडविड्थ शेयरिंग सेवा है जो PayPal और क्रिप्टोकरेंसी से भुगतान करती है। कोई आधिकारिक Docker इमेज नहीं है; Windows डेस्कटॉप ऐप और Android ऐप ही क्लाइंट हैं। यह सेवा bytebenefit.io पर है -- पुराना bytebenefit.com डोमेन छोड़ दिया गया था और एक मार्केटप्लेस पर पार्क है, इसी वजह से इसे कभी यहाँ बंद के रूप में चिह्नित किया गया था।\n"
+  source: "09cc1e5dcca5"
 bytebenefit.earnings.notes:
   text: "कोई Docker इमेज उपलब्ध नहीं। सिर्फ़ Windows डेस्कटॉप और Android ऐप।"
   source: "981d492a84fb"
@@ -287,8 +287,8 @@ bytebenefit.referral.bonus.referrer:
   text: "रेफ़रल ट्रैफ़िक की कमाई का 20%"
   source: "096a1e669ce2"
 bytebenefit.short_description:
-  text: "बैंडविड्थ शेयरिंग - PayPal/Stripe भुगतान, डेस्कटॉप/Android ऐप"
-  source: "db7c950262ba"
+  text: "बैंडविड्थ शेयरिंग - PayPal/क्रिप्टोकरेंसी भुगतान, डेस्कटॉप/Android ऐप"
+  source: "dac3dc1a1dfa"
 bytebenefit.rating.pros.0.text:
   text: "ByteBenefit lists a minimum payout of 3 Coins."
   source: "e3b0c44298fc"

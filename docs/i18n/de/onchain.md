@@ -1,5 +1,5 @@
 ---
-source_hash: 41541ead8b16
+source_hash: b0d5b699815b
 ---
 # On-Chain-Guthaben von Auszahlungsadressen { #on-chain-payout-balances }
 
@@ -71,7 +71,7 @@ vier dieser Bedingungen zutreffen:
   Minimum des Katalogs bleiben, während nichts fällig ist.
 - An der Auszahlungsadresse ist nie etwas eingegangen, und der Explorer hat ihre
   gesamte Historie aufgelistet.
-- An mindestens 7 vollen Tagen, bis zur neuesten Messung, lag das niedrigste Guthaben,
+- An mindestens 7 Kalendertagen (UTC), bis zur neuesten Messung, lag das niedrigste Guthaben,
   das CashPilot an jedem Tag gelesen hat, über diesem Minimum. Das sind 8 tägliche Messungen
   in Folge: Die erste startet die Zählung. Ein Tag genau auf dem Minimum zählt
   nicht. Die neueste Messung muss von heute oder gestern sein.
