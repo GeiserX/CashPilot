@@ -1151,17 +1151,22 @@ def _read_line_within(stream, timeout: float) -> str | None:
 
 @pytest.mark.skipif(sys.platform == "win32", reason="POSIX pipes and rlimits")
 def test_the_timed_line_read_works_on_a_file_descriptor_past_1024():
+    import fcntl
     import resource
 
     high = 1100
     soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     if hard != resource.RLIM_INFINITY and hard <= high:
         pytest.skip(f"the hard open-file limit {hard} is too low for fd {high}")
-    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, high + 1), hard))
+    # Room above 1100 too, in case something already holds 1100 itself.
+    room = high + 64 if hard == resource.RLIM_INFINITY else min(high + 64, hard)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, room), hard))
     r, w = os.pipe()
     try:
-        os.dup2(r, high)
-        with open(high, encoding="utf-8") as stream:
+        # The lowest free descriptor from 1100 up; dup2 would close whatever holds 1100.
+        fd = fcntl.fcntl(r, fcntl.F_DUPFD, high)
+        assert fd >= 1024, fd
+        with open(fd, encoding="utf-8") as stream:
             assert _read_line_within(stream, 0.1) is None
             os.write(w, b"held\n")
             assert _read_line_within(stream, 5) == "held"
