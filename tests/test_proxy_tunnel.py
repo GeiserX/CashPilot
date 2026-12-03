@@ -2548,6 +2548,7 @@ def test_replacement_removals_use_the_readiness_guard():
             ("start_sidecar", "_remove_quietly", "container"): 1,
             ("_clone_into", "remove_container", "client.api"): 1,
             ("_undo_clone", "_remove_quietly", "clone"): 1,
+            ("_undo_after_a_trip", "_remove_quietly", "clone"): 1,
             ("_ensure_tunnel", "_remove_quietly", "leftover"): 1,
             ("_ensure_tunnel", "_remove_quietly", "new"): 1,
             ("_restore_retired", "_drop_if_empty", "tunnel"): 1,
