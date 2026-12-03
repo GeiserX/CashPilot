@@ -8766,7 +8766,9 @@ class TestInterruptedCopyMoveRecovery:
         assert docker.named(name) is original and original.status == "exited"
         assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
 
-    @pytest.mark.parametrize("failure", ["before commit", "worker exit", "source unreadable", "hold unwritable"])
+    @pytest.mark.parametrize(
+        "failure", ["before commit", "worker exit", "source unreadable", "hold unwritable", "trip file"]
+    )
     def test_a_cap_move_keeps_its_hold_until_the_source_is_checked_after_delete(self, docker, failure):
         _deploy_isolated()
         name = proxy_tunnel.earner_name("bitping", 3)
@@ -8780,7 +8782,12 @@ class TestInterruptedCopyMoveRecovery:
 
         def remove_as_source_trips(**kwargs):
             nonlocal deleted
-            _tripped(_gate(docker, source))
+            gate = _gate(docker, source)
+            if failure == "trip file":
+                gate.status = "running"
+                gate.files["/run/tripped"] = ""
+            else:
+                _tripped(gate)
             if failure == "worker exit":
                 raise SystemExit("worker stopped before DELETE")
             remove(**kwargs)
@@ -8817,6 +8824,27 @@ class TestInterruptedCopyMoveRecovery:
         assert clone is not original and clone.status == "exited" and original.id not in docker.by_id
         with pytest.raises(proxy_tunnel.TunnelTripped):
             proxy_tunnel.start("bitping", 3, unless_tripped=True)
+
+    def test_a_settings_free_legacy_cap_move_keeps_its_hold_across_worker_exit(self, docker):
+        source = _legacy_pair(docker, "m2", proxy=_socks())
+        _made_by_an_older_worker(source)
+        name = proxy_tunnel.earner_name("m2", 3)
+        original = docker.named(name)
+        proxy_tunnel.stop("m2", 3)
+        remove = original.remove
+
+        def remove_as_worker_exits(**kwargs):
+            remove(**kwargs)
+            _tripped(source)
+            raise SystemExit("worker stopped after DELETE")
+
+        with patch.object(original, "remove", remove_as_worker_exits), pytest.raises(SystemExit):
+            proxy_tunnel.start("m2", 3, unless_tripped=True)
+
+        _heartbeat()
+
+        assert original.id not in docker.by_id and docker.named(name).status == "exited"
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
 
     def test_a_failed_pull_leaves_a_held_committed_original_in_place(self, docker, committed_clone):
         name, original, clone, _ = committed_clone
@@ -9321,7 +9349,10 @@ class TestInterruptedCopyMoveRecovery:
         proxy_tunnel.recover_moves(0)
         assert original.id not in docker.by_id and not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
 
-    def test_recovery_holds_the_clone_when_the_source_trips_during_successful_delete(self, docker, interrupted_move):
+    @pytest.mark.parametrize("hold_write_fails", [False, True])
+    def test_recovery_holds_the_clone_when_the_source_trips_during_successful_delete(
+        self, docker, interrupted_move, hold_write_fails
+    ):
         name, original, clone, source, _ = interrupted_move
         remove = original.remove
 
@@ -9329,8 +9360,17 @@ class TestInterruptedCopyMoveRecovery:
             _tripped(_gate(docker, source))
             remove(**kwargs)
 
-        with patch.object(original, "remove", remove_as_source_trips):
+        hold_write = patch.object(
+            proxy_tunnel, "_hold_for_trip", side_effect=proxy_tunnel.ProxyTunnelError("read only")
+        )
+        with (
+            patch.object(original, "remove", remove_as_source_trips),
+            hold_write if hold_write_fails else contextlib.nullcontext(),
+        ):
             proxy_tunnel.recover_moves(0)
+
+        assert name in proxy_tunnel.tripped_copies()
+        _heartbeat()
 
         assert original.id not in docker.by_id and docker.named(name) is clone
         assert clone.status == "exited" and name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()

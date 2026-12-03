@@ -1890,6 +1890,7 @@ def _clone_into(
     tunnel: Any,
     *,
     target: _StartApproval | None = None,
+    cap_start: bool = False,
 ) -> Any:
     """Recreate ``member`` inside ``tunnel``'s namespace, from what Docker recorded.
 
@@ -2039,14 +2040,13 @@ def _clone_into(
         # Its stop is cleared inside the move, after the clone proved ready and
         # before the original goes (_remove_original).
         clear_hold = target.clear_hold if target is not None and target.selected == name else None
+        check_source = cap_start or (target is not None and target.selected == name and target.unless_tripped)
         finished = _finish_copy_move(
             client,
             member,
             clone,
             ids,
-            recovery_source_id=_tunnel_id_of(member)
-            if target and target.selected == name and target.unless_tripped
-            else "",
+            recovery_source_id=_tunnel_id_of(member) if check_source else "",
             clear_hold=(clear_hold or partial(_clear_held_for_start, name, strict_trip=True)) if holding else None,
         )
     except _MoveCommittedTrip:
@@ -2246,6 +2246,7 @@ def _move_members(
     chosen: str | None = None,
     moved: list[str] | None = None,
     tried: list[str] | None = None,
+    cap_copy: str | None = None,
 ) -> list[str]:
     """Move copies that should run. A held original moves only on its own Start.
 
@@ -2274,7 +2275,7 @@ def _move_members(
             continue
         if tried is not None:
             tried.append(name)
-        _clone_into(client, member, new, target=target)
+        _clone_into(client, member, new, target=target, cap_start=name == cap_copy)
         moved.append(name)
     return moved
 
@@ -2287,6 +2288,8 @@ def _move_checked(
     exempt: str | None,
     target: _StartApproval | None,
     chosen: str | None,
+    *,
+    cap_copy: str | None = None,
 ) -> bool:
     """Move ``source``'s copies to ``new``, then hold the ones that moved if
     ``source`` tripped, on success and on a failed later move alike. Every move
@@ -2294,7 +2297,7 @@ def _move_checked(
     copy), so no trip of the tunnel they leave is lost. Whether it tripped."""
     tried: list[str] = []
     try:
-        _move_members(client, source, new, target=target, chosen=chosen, moved=moved, tried=tried)
+        _move_members(client, source, new, target=target, chosen=chosen, moved=moved, tried=tried, cap_copy=cap_copy)
     except Exception:
         try:
             # Only the ones in ``new``: one whose move failed is back in ``source``.
@@ -3069,10 +3072,15 @@ def _successor_ready(
     return remaining
 
 
-def _check_move_tunnel_trip(client: Any, tunnel_id: str, name: str) -> None:
+def _check_move_tunnel_trip(client: Any, tunnel_id: str, name: str, *, check_running: bool = False) -> None:
     tunnel = _get(client, tunnel_id) if tunnel_id else None
-    if tripped(client, tunnel) or (is_isolated(tunnel) and _exited_tripped(_get(client, tunnel_id))):
-        # The isolated inner can trip while Docker answers about its gate.
+    # The isolated inner can trip while Docker answers about its gate.
+    trip = tripped(client, tunnel) or (is_isolated(tunnel) and _exited_tripped(_get(client, tunnel_id)))
+    if not trip and check_running and _is_tunnel(tunnel):
+        gate = _gate_of(client, tunnel) if is_isolated(tunnel) else None
+        # The watchdog writes its marker before Docker reports the exit.
+        trip = any(_trip_file(container) is not False for container in (tunnel, gate))
+    if trip:
         raise TunnelTripped(f"{name}: {t('fleet.copy.tripped')}")
 
 
@@ -3120,12 +3128,10 @@ def _remove_original(
         # The forced DELETE ends one the first stop could not.
         _remove_quietly(original, stop_timeout, volumes=replacing_tunnel, stop=False)
     else:
-        cap_hold = clear_hold is not None and bool(recovery_source_id)
         pending_check = move[0] + _WATCHDOG_CLEAR_SUFFIX
         try:
-            if cap_hold:
-                # A worker exit or unreadable source also leaves the cap's
-                # Start unconfirmed. Keep it held until a source check succeeds.
+            if recovery_source_id:
+                # Preserve the check across a worker exit or a failed hold write.
                 _set_id(HELD_MARKER, pending_check, True, strict=True)
             if committed:
                 _flush_move_commit()
@@ -3134,7 +3140,7 @@ def _remove_original(
                 # the original. Persist the decision while the hold is in place.
                 _record_pair(MOVE_MARKER, *move, phase="committed")
         except ProxyTunnelError as exc:
-            if cap_hold and not committed:
+            if recovery_source_id and not committed:
                 with contextlib.suppress(OSError, RecoveryConflict):
                     if _move_record(move[0])[-1] == "started-and-ready":
                         _set_id(HELD_MARKER, pending_check, False)
@@ -3149,7 +3155,7 @@ def _remove_original(
                 raise ProxyTunnelError(
                     t("err.proxy_tunnel.not_started_tunnel_not_ready", name=replacement.name)
                 ) from exc
-            if clear_hold and not cap_hold:
+            if clear_hold and not recovery_source_id:
                 # Clearing an owner's hold ends the Start. The heartbeat repairs
                 # a tunnel that goes down during that write, as after the DELETE.
                 clear_hold()
@@ -3161,11 +3167,11 @@ def _remove_original(
                     _record_pair(MOVE_MARKER, *move, phase="started-and-ready")
                 except ProxyTunnelError as pending:
                     raise _MoveCommitPending(str(exc), exc.status_code) from pending
-                if cap_hold:
+                if recovery_source_id:
                     # Rollback can remove the destination and its trip evidence.
                     # Keep the pending hold until a trip is ruled out or saved.
                     try:
-                        _check_move_tunnel_trip(client, _tunnel_id_of(replacement), move[0])
+                        _check_move_tunnel_trip(client, _tunnel_id_of(replacement), move[0], check_running=True)
                     except (DockerException, requests.exceptions.RequestException):
                         raise TunnelTripped(f"{move[0]}: {t('fleet.copy.tripped')}", 409) from None
                     _set_id(HELD_MARKER, pending_check, False)
@@ -3188,21 +3194,23 @@ def _remove_original(
         if recovery_source_id:
             source_tripped = False
             try:
-                _check_move_tunnel_trip(client, recovery_source_id, move[0])
+                _check_move_tunnel_trip(client, recovery_source_id, move[0], check_running=True)
             except TunnelTripped:
                 source_tripped = True
             except (DockerException, requests.exceptions.RequestException) as exc:
                 logger.warning("Could not read the old tunnel after moving %s: %s", move[0], redact(str(exc)))
-                source_tripped = cap_hold
+                source_tripped = True
             if source_tripped:
                 try:
                     _hold_move_for_trip(move[0], original, replacement)
                 except Exception as exc:  # noqa: BLE001 - still report the trip without rolling back
                     logger.warning("Could not hold %s after its source tripped: %s", move[0], redact(str(exc)))
                 raise _MoveCommittedTrip(f"{move[0]}: {t('fleet.copy.tripped')}", 409) from None
-        if cap_hold and clear_hold:
             try:
-                clear_hold()
+                if clear_hold is None:
+                    _set_id(HELD_MARKER, pending_check, False, strict=True)
+                else:
+                    clear_hold()
             except ProxyTunnelError as exc:
                 raise _MoveCommitPending(str(exc), exc.status_code) from exc
         if deletion_error is not None:
@@ -5638,7 +5646,16 @@ def _migrate_into(
             # copies: the ones still in it, and the ones that moved.
             copies: list[str] = []
             try:
-                _move_checked(client, tunnel, shared, copies, None if cap else chosen, None, chosen)
+                _move_checked(
+                    client,
+                    tunnel,
+                    shared,
+                    copies,
+                    None if cap else chosen,
+                    None,
+                    chosen,
+                    cap_copy=chosen if cap else None,
+                )
             finally:
                 moved += copies
             _remove_original(client, tunnel, shared)
