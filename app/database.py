@@ -4862,14 +4862,25 @@ async def record_alert(
             # dead credential — rendered muted, with no fix button, as a blip
             # that will never actually heal.
             await db.execute(
-                "UPDATE alerts SET category = ?, message = ? WHERE id = ?",
-                (category, message, row["id"]),
+                """
+                UPDATE alerts SET category = ?, message = ?,
+                    created_at = CASE
+                        WHEN kind = 'account_disabled' AND category IS NOT ? AND ? = 'collector'
+                        THEN strftime('%Y-%m-%d %H:%M:%f', 'now')
+                        ELSE created_at END
+                WHERE id = ?
+                """,
+                (category, message, category, category, row["id"]),
             )
             await db.commit()
             return None
         cursor = await db.execute(
-            "INSERT INTO alerts (kind, subject, message, category) VALUES (?, ?, ?, ?)",
-            (kind, subject, message, category),
+            """
+            INSERT INTO alerts (kind, subject, message, category, created_at)
+            VALUES (?, ?, ?, ?, CASE WHEN ? = 'account_disabled'
+                THEN strftime('%Y-%m-%d %H:%M:%f', 'now') ELSE datetime('now') END)
+            """,
+            (kind, subject, message, category, kind),
         )
         await db.commit()
         return cursor.lastrowid
@@ -4877,15 +4888,19 @@ async def record_alert(
         await db.close()
 
 
-async def delete_alert(alert_id: int) -> bool:
+async def delete_alert(alert_id: int, *, expected_category: str | None = None) -> bool:
     """Delete exactly one alert row by id; True when a row was deleted.
 
     The ownership-token counterpart to record_alert's returned id: a failed
-    delivery un-dedupes only the row it created, never a newer one.
+    delivery un-dedupes only the row it created. A refreshed account alert
+    with a different source must survive a failed delivery of the old one.
     """
     db = await _get_db()
     try:
-        cursor = await db.execute("DELETE FROM alerts WHERE id = ?", (alert_id,))
+        if expected_category is None:
+            cursor = await db.execute("DELETE FROM alerts WHERE id = ?", (alert_id,))
+        else:
+            cursor = await db.execute("DELETE FROM alerts WHERE id = ? AND category = ?", (alert_id, expected_category))
         await db.commit()
         return cursor.rowcount == 1
     finally:
