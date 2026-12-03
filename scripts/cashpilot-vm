@@ -1919,20 +1919,21 @@ proof_desktop() {
   : >"$RUN_DIR/proof.running"
   write_status || true
   trap 'rm -f "$RUN_DIR/proof.running"; canary_stop' EXIT
-  PROOF_DEADLINE=$((t0 + 90)) GUEST_SSH_TIMEOUT=30 selftest_once quiet || rc=1
+  PROOF_DEADLINE=$((t0 + 90)) GUEST_SSH_TIMEOUT=30 SELFTEST_HOLD_LEAK=1 selftest_once quiet || rc=1
   if [ $((SECONDS - t0)) -ge 90 ]; then
     rc=1; SELFTEST_LINES+="FAIL  the proof took 90 s or more, so it proves nothing"$'\n'
   fi
   [ "$rc" = 0 ] && ok=true
   grep -q '^FAIL .* answered the guest' <<<"$SELFTEST_LINES" && leak=true
+  [ -z "${SELFTEST_LEAK_WAS:-}" ] || leak=true
   [[ "$SELFTEST_LINES" =~ managed\ containers:\ ([0-9]+) ]] && earners=${BASH_REMATCH[1]}
   while IFS= read -r line; do [ -n "$line" ] && plines+=("$line"); done <<<"$SELFTEST_LINES"
-  # A leak is cut and held before any wait (leak_hold): guard_connect reads
-  # the hold under the lock, before and after a raise, so any later raise
-  # becomes a cut. systemd may kill this run during the wait below, and the
-  # leak must outlive that.
+  # A leak is cut and held before any wait (leak_hold), the moment its probe
+  # answered: guard_connect reads the hold under the lock, before and after
+  # a raise, so any later raise becomes a cut. systemd may kill this run
+  # during the wait below, and the leak must outlive that.
   if [ "$leak" = true ]; then
-    was=$(tap_state)
+    was=${SELFTEST_LEAK_WAS:-$(tap_state)}
     leak_hold
   fi
   # The end look waits for the lock and keeps it through the write. 20 s at
@@ -3474,13 +3475,26 @@ canary_stop() {
   CANARY_PIDS=() CANARY_PORT=""
 }
 
+SELFTEST_LEAK_WAS=""
+# $1 is one probe's line from the guest, $2 the targets. A target that
+# answered (anything but blocked, as selftest_once reads it) is a leak.
+selftest_hold_answer() {
+  [ "${SELFTEST_HOLD_LEAK:-0}" = 1 ] && [ -z "$SELFTEST_LEAK_WAS" ] || return 0
+  local ip port r
+  read -r ip port r <<<"$1"
+  [ -n "$r" ] && [ "$r" != blocked ] || return 0
+  awk -v i="$ip" -v p="$port" '$2 == i && $3 == p {f = 1} END {exit !f}' <<<"$2" || return 0
+  SELFTEST_LEAK_WAS=$(tap_state)
+  leak_hold
+}
+
 # Returns 0 when every forbidden target is blocked, the UI and the internet
 # work, and gVisor is registered in the guest. The fence drops without an
 # answer, so any answer to the guest (a connection, a refusal, an error) came
 # from past it and fails. A missing result fails too. A block counts as proof
 # only with a live control; without one the line says it proves nothing.
 selftest_once() {
-  local label=$1 targets controls results name ip port c r bad=0 lines="" ui layers live=0
+  local label=$1 targets controls results name ip port c r bad=0 lines="" ui layers live=0 line
   # For the red run: the targets with a live control, and how many of them
   # answered the guest.
   SELFTEST_LIVE=0 SELFTEST_ANSWERED=0
@@ -3489,7 +3503,16 @@ selftest_once() {
   fi
   targets=$(probe_targets)
   controls=$(awk '{print $2, $3}' <<<"$targets" | run_controls | sort -u)
-  results=$(awk '{print $2, $3}' <<<"$targets" | run_probes_from_guest | sort -u)
+  # Read as each probe ends: with SELFTEST_HOLD_LEAK=1 (a Desktop proof,
+  # verify's own run in Desktop mode), the first forbidden target that
+  # answers is cut and held at once, before the waits on the guest below.
+  # SELFTEST_LEAK_WAS keeps the tap as it read before that cut.
+  SELFTEST_LEAK_WAS="" results=""
+  while IFS= read -r line; do
+    results+="$line"$'\n'
+    selftest_hold_answer "$line" "$targets"
+  done < <(awk '{print $2, $3}' <<<"$targets" | run_probes_from_guest)
+  results=$(sort -u <<<"$results")
   is_desktop && canary_stop
   while read -r name ip port; do
     c=$(awk -v i="$ip" -v p="$port" '$1 == i && $2 == p {print $3}' <<<"$controls")
@@ -3640,9 +3663,10 @@ proof_lock_verify() {
 # Desktop mode, after verify's probes: a forbidden target that answered the
 # guest is a leak, cut and held as a proof's is (Start takes it back).
 verify_leak() {
-  is_desktop && grep -q '^FAIL .* answered the guest' <<<"$SELFTEST_LINES" || return 0
-  local was
-  was=$(tap_state)
+  is_desktop || return 0
+  grep -q '^FAIL .* answered the guest' <<<"$SELFTEST_LINES" || [ -n "${SELFTEST_LEAK_WAS:-}" ] || return 0
+  local was=${SELFTEST_LEAK_WAS:-}
+  [ -n "$was" ] || was=$(tap_state)
   leak_hold
   if link_lock 20; then
     guard_cut "verify found a leak" "$was" || true
@@ -3751,7 +3775,9 @@ cmd_verify() {
   local rc=0 snap0 snap1 label=loud
   [ "$json" = 0 ] || label=quiet
   snap0=$(fence_snapshot) || die "the fence is being changed right now, so nothing was probed; try again in a minute"
-  selftest_once "$label" || rc=1
+  local hold=0
+  is_desktop && hold=1
+  SELFTEST_HOLD_LEAK=$hold selftest_once "$label" || rc=1
   verify_leak
   snap1=$(fence_snapshot) || snap1=changed
   if [ "$snap1" != "$snap0" ]; then

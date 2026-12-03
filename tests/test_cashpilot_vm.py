@@ -5188,6 +5188,43 @@ guest_held_down && echo HELD || echo NOT-HELD
 
 
 @needs_flock
+@pytest.mark.parametrize("finder", ["proof", "verify", "proof-all-blocked"])
+def test_a_leak_is_cut_and_held_the_moment_a_probe_answers(finder):
+    # A forbidden target answers the guest. The rest of the self-test (the
+    # worker's answer, the internet check, the guest's layers) can wait on
+    # the guest for over a minute; the leak must not stay connected through
+    # those waits. Each wait notes the link and the hold as it starts. The
+    # control (proof-all-blocked): no answer, no cut.
+    body = r"""
+FINDER=$1; echo 5 >"$RUN_DIR/cut.count"; echo 3 >"$RUN_DIR/gen"
+cat >>"$T/stubs.sh" <<'STUB'
+write_status() { :; }; canary_start() { :; }; canary_stop() { :; }; systemctl() { :; }; guest_pid() { echo 1; }
+save_selftest() { :; }; guest_in_ns() { :; }
+note() { echo "$1 tap=$(tap_state) held=$(guest_held_down && echo yes || echo no)" >>"$T/notes"; }
+probe_targets() { echo "lan-device 192.168.1.20 80"; }
+run_controls() { echo "192.168.1.20 80 live"; }
+run_probes_from_guest() {
+  if [ "$FINDER" = proof-all-blocked ]; then echo "192.168.1.20 80 blocked"; else echo "192.168.1.20 80 reached"; fi
+}
+worker_status_ok() { note worker; }
+guest_ssh() { note guest_ssh; return 1; }
+guest_layers() { note layers; echo "FAIL  gVisor is not registered in the guest"; return 1; }
+STUB
+export FINDER; source "$T/stubs.sh"
+case "$FINDER" in
+  proof*) child proof_desktop >/dev/null 2>&1 || true ;;
+  verify) child cmd_verify >/dev/null 2>&1 || true ;;
+esac
+cat "$T/notes"
+"""
+    out = _two_process(body, True, finder).splitlines()
+    if finder == "proof-all-blocked":
+        assert out == ["worker tap=up held=no", "guest_ssh tap=up held=no", "layers tap=up held=no"], out
+    else:
+        assert out == ["worker tap=down held=yes", "guest_ssh tap=down held=yes", "layers tap=down held=yes"], out
+
+
+@needs_flock
 @pytest.mark.parametrize("tap", ["down", "up"])
 def test_a_raise_after_a_cut_voids_the_last_proof(tap):
     # A failed egress lookup cut the guest; the lookup works again with the
