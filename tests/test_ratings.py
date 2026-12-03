@@ -178,7 +178,10 @@ class TestCaps:
         assert result["grade"] == "D"
 
     def test_both_caps_report_in_order_and_the_stricter_wins(self):
-        rules = {**RULES, "caps": [{**c, "max_grade": "C"} if c["key"] == "container_prohibited" else c for c in RULES["caps"]]}
+        rules = {
+            **RULES,
+            "caps": [{**c, "max_grade": "C"} if c["key"] == "container_prohibited" else c for c in RULES["caps"]],
+        }
         svc = _svc(_rating(terms_fit="poor", account_safety="poor"), container_prohibited=True)
         result = ratings.for_service(svc, rules=rules)
         assert [c["key"] for c in result["caps"]] == ["container_prohibited", "poor_payout_or_safety"]
