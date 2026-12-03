@@ -12,20 +12,20 @@ Use the catalog's **Mining** section to deploy [XMRig](guides/xmrig.md) or [unMi
 
 ## Kryptex Pool coins
 
-Each Kryptex Pool coin is its own catalog entry, mined with the miner we
-already ship for its algorithm: Monero on the CPU with XMRig, every other coin
-on one NVIDIA GPU. The miner fee is the share of
-hashing time the miner's developer keeps. Kryptex takes the pool fee from what
-is left.
+CashPilot runs XMRig for Monero and Tari RandomX on a CPU. It runs SRBMiner-Multi or KRig for the other Docker entries. Set up Conflux, Nexa, and Tari Cuckaroo29 on your own GPU with lolMiner. The miner fee is the developer’s share of hashing time. Kryptex charges a separate pool fee.
 
 | Coin | Miner | Miner fee | Kryptex pool fee | Paid as | Guide |
 |---|---|---|---|---|---|
+| Conflux (CFX) | lolMiner | 2% | 1% PPS+ | BTC on your Kryptex account | [Conflux](guides/kryptex-conflux.md) |
 | Ergo (ERG) | SRBMiner-Multi | 1% | 1% PPS+ | BTC on your Kryptex account | [Ergo](guides/kryptex-ergo.md) |
 | Monero (XMR) | XMRig | 1% | 1% PPS+ | BTC on your Kryptex account | [Monero](guides/kryptex-xmr.md) |
+| Nexa (NEXA) | lolMiner | 2% | 3% PPS+ | BTC on your Kryptex account | [Nexa](guides/kryptex-nexa.md) |
 | Pearl (PRL) | KRig | 0% | 3% PPS+ | BTC on your Kryptex account | [Pearl](guides/kryptex-pearl.md) |
 | Quai (QUAI) | SRBMiner-Multi | 0.85% | 1% PROP | QUAI to your own wallet | [Quai](guides/kryptex-quai.md) |
 | Quantus (QTC) | KRig | 0% | 3% PROP | BTC on your Kryptex account | [Quantus](guides/kryptex-quantus.md) |
 | Ravencoin (RVN) | SRBMiner-Multi | 0.85% | 1% PPS+ | BTC on your Kryptex account | [Ravencoin](guides/kryptex-ravencoin.md) |
+| Tari Cuckaroo29 (XTM) | lolMiner | 2% | 2% PROP | BTC on your Kryptex account | [Tari Cuckaroo29](guides/kryptex-tari-cuckaroo29.md) |
+| Tari RandomX (XTM) | XMRig | 1% | 2% PROP | BTC on your Kryptex account | [Tari RandomX](guides/kryptex-tari-randomx.md) |
 | Xelis (XEL) | SRBMiner-Multi | 1.5% | 1% PROP | BTC on your Kryptex account | [Xelis](guides/kryptex-xelis.md) |
 
 We have not measured net earnings for any of these coins yet, so this table

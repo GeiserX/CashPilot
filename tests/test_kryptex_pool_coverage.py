@@ -1,5 +1,6 @@
 """Cover every pool in Kryptex's CPU and GPU categories."""
 
+import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -9,10 +10,10 @@ from app import catalog
 
 ROOT = Path(__file__).resolve().parents[1]
 POOLS = {
-    "kryptex-conflux": ("cfx", 2),
-    "kryptex-nexa": ("nexa", 2),
-    "kryptex-tari-cuckaroo29": ("xtm-c29", 2),
-    "kryptex-tari-randomx": ("xtm-rx", 1),
+    "kryptex-conflux": ("cfx", 2, "1% (PPS+)"),
+    "kryptex-nexa": ("nexa", 2, "3% (PPS+)"),
+    "kryptex-tari-cuckaroo29": ("xtm-c29", 2, "2% (PROP)"),
+    "kryptex-tari-randomx": ("xtm-rx", 1, "2% (PROP)"),
 }
 
 
@@ -20,13 +21,13 @@ POOLS = {
 def test_the_pool_loads_with_its_referral_and_documented_fees(slug):
     entry = catalog.get_service(slug)
     assert entry, f"Missing catalog entry for {slug}"
-    pool, miner_fee = POOLS[slug]
+    pool, miner_fee, pool_fee = POOLS[slug]
     assert urlsplit(entry["website"]).path.endswith("/" + pool)
     referral = urlsplit(entry["referral"]["signup_url"])
     assert referral.hostname == "pool.kryptex.com"
     assert parse_qs(referral.query) == {"ref": ["2444cca8"]}
     assert entry["mining"]["dev_fee_percent"] == miner_fee
-    assert entry["mining"]["pool_fee_note"]
+    assert entry["mining"]["pool_fee_note"].endswith(f"{pool_fee}.")
     assert (ROOT / "docs" / "guides" / f"{slug}.md").exists()
 
 
@@ -44,3 +45,13 @@ def test_gpu_catalog_entries_do_not_offer_an_unverified_docker_image(slug):
     entry = catalog.get_service(slug)
     assert not entry["docker"]["image"]
     assert entry["requirements"]["gpu"] is True
+    guide = ROOT / "docs" / "guides" / f"{slug}.md"
+    assert "--user MINING_USERNAME/Worker1" in guide.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("username", ["krxExample123", "KRXExample123", "krxExample123.worker", "examplewallet123"])
+def test_tari_randomx_requires_an_account_username_without_a_worker_suffix(username):
+    entry = catalog.get_service("kryptex-tari-randomx")
+    field = next(field for field in entry["docker"]["env"] if field["key"] == "KRYPTEX_USERNAME")
+    expected = username in {"krxExample123", "KRXExample123"}
+    assert bool(re.fullmatch(field["pattern"], username)) == expected

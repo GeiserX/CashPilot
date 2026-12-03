@@ -1115,8 +1115,8 @@ iproyal.short_description:
   text: "مشاركة عرض النطاق - مكافأة حتى $3 على دفعاتك الأولى"
   source: "20091c7b26ed"
 kryptex-conflux.description:
-  text: "شغّل lolMiner على GPU لتعدين Conflux. أدخل رصيد Kryptex يدويًا."
-  source: "c060b5a9b2f7"
+  text: "شغّل lolMiner على GPU لتعدين Conflux. تحقق من رصيدك في لوحة تحكم Kryptex."
+  source: "be4e58506f6a"
 kryptex-conflux.mining.pool_fee_note:
   text: "رسوم برنامج التعدين 2%. رسوم مجمّع Kryptex 1% (PPS+)."
   source: "938b926dbe45"
@@ -1214,8 +1214,8 @@ kryptex-ergo.short_description:
   text: "عدّن Ergo على NVIDIA GPU واحصل على رصيد في حسابك بعملة Bitcoin"
   source: "2b692992d0f5"
 kryptex-nexa.description:
-  text: "شغّل lolMiner على GPU لتعدين Nexa. أدخل رصيد Kryptex يدويًا."
-  source: "cc4854073cb0"
+  text: "شغّل lolMiner على GPU لتعدين Nexa. تحقق من رصيدك في لوحة تحكم Kryptex."
+  source: "a570972c3570"
 kryptex-nexa.mining.pool_fee_note:
   text: "رسوم برنامج التعدين 2%. رسوم مجمّع Kryptex 3% (PPS+)."
   source: "5bf3c1d9f9d8"
@@ -1541,11 +1541,11 @@ kryptex-ravencoin.short_description:
   text: "عدّن Ravencoin على NVIDIA GPU واحصل على رصيد في حسابك بعملة Bitcoin"
   source: "09d3359cae26"
 kryptex-tari-cuckaroo29.description:
-  text: "شغّل lolMiner على GPU لتعدين Tari Cuckaroo29. أدخل رصيد Kryptex يدويًا."
-  source: "4bd86f174675"
+  text: "شغّل lolMiner على GPU لتعدين Tari Cuckaroo29. تحقق من رصيدك في لوحة تحكم Kryptex."
+  source: "4195d37ea343"
 kryptex-tari-cuckaroo29.mining.pool_fee_note:
-  text: "رسوم برنامج التعدين 2%. رسوم مجمّع Kryptex 1% (PROP)."
-  source: "3a0d389c4aca"
+  text: "رسوم برنامج التعدين 2%. رسوم مجمّع Kryptex 2% (PROP)."
+  source: "a33ac9d7e343"
 kryptex-tari-cuckaroo29.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"
@@ -1574,8 +1574,8 @@ kryptex-tari-randomx.docker.env.WORKER_NAME.label:
   text: "اسم العامل"
   source: "73f1a739a9a5"
 kryptex-tari-randomx.mining.pool_fee_note:
-  text: "رسوم برنامج التعدين 1%. رسوم مجمّع Kryptex 1% (PROP)."
-  source: "129da34a76ed"
+  text: "رسوم برنامج التعدين 1%. رسوم مجمّع Kryptex 2% (PROP)."
+  source: "df21faa72d0f"
 kryptex-tari-randomx.payment.frequency:
   text: "عند الطلب"
   source: "be820103712e"

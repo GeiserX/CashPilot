@@ -3,7 +3,7 @@ slug: kryptex-nexa
 category: mining
 status: beta
 website: https://pool.kryptex.com/nexa
-description: Run lolMiner on your own GPU to mine Nexa. Enter the balance from Kryptex manually.
+description: Run lolMiner on your own GPU to mine Nexa. Check your balance in the Kryptex dashboard.
 referral:
   signup_url: https://pool.kryptex.com/?ref=2444cca8
   code: 2444cca8

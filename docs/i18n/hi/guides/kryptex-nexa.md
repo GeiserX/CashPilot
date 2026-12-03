@@ -1,11 +1,11 @@
 ---
-source_hash: 263590d1f592
+source_hash: c3acbc6b116c
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[Kryptex खाता बनाएँ](https://pool.kryptex.com/?ref=2444cca8). Pool Workers से अपना माइनिंग यूज़रनेम लें। साइनअप लिंक एक रेफ़रल लिंक है।
+[Kryptex खाता बनाएँ](https://pool.kryptex.com/?ref=2444cca8). Profile से अपना माइनिंग यूज़रनेम लें। साइनअप लिंक एक रेफ़रल लिंक है।
 
-Nexa माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex का बैलेंस मैन्युअल रूप से दर्ज करें।
+Nexa माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ Nexa माइन करने के लिए अपने GPU पर lolMiner
 
 ```sh
 ./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [पूल पेज पर स्वीकार किए गए शेयर देखें।](https://pool.kryptex.com/nexa)

@@ -1,9 +1,9 @@
 ---
-source_hash: 3ad2d91b38e1
+source_hash: 7202a601964b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
-[Erstelle ein Kryptex-Konto](https://pool.kryptex.com/?ref=2444cca8). Verwende deinen Mining-Benutzernamen aus Pool Workers. Der Anmeldelink ist ein Empfehlungslink.
+[Erstelle ein Kryptex-Konto](https://pool.kryptex.com/?ref=2444cca8). Verwende deinen Mining-Benutzernamen aus Profile. Der Anmeldelink ist ein Empfehlungslink.
 
 Starte XMRig auf deiner CPU, um Tari RandomX zu minen.
 
@@ -12,5 +12,5 @@ Starte XMRig auf deiner CPU, um Tari RandomX zu minen.
 [Prüfe die akzeptierten Shares auf der Pool-Seite.](https://pool.kryptex.com/xtm-rx)
 
 - Miner-Gebühr 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
-- Kryptex-Poolgebühr 1% (PROP). Mindestauszahlung in der ursprünglichen Währung 200 XTM.
+- Kryptex-Poolgebühr 2% (PROP). Mindestauszahlung in der ursprünglichen Währung 200 XTM.
 - [Auszahlungen vom Kryptex-Konto](https://www.kryptex.com/en/fees). 0.00001 BTC per Lightning (andere Methoden variieren).

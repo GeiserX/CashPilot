@@ -1,11 +1,11 @@
 ---
-source_hash: 263590d1f592
+source_hash: c3acbc6b116c
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[Kryptex hesabı oluşturun](https://pool.kryptex.com/?ref=2444cca8). Pool Workers bölümündeki madencilik kullanıcı adınızı kullanın. Kayıt bağlantısı bir yönlendirme bağlantısıdır.
+[Kryptex hesabı oluşturun](https://pool.kryptex.com/?ref=2444cca8). Profile bölümündeki madencilik kullanıcı adınızı kullanın. Kayıt bağlantısı bir yönlendirme bağlantısıdır.
 
-Nexa madenciliği için GPU üzerinde lolMiner çalıştırın. Kryptex bakiyesini elle girin.
+Nexa madenciliği için GPU üzerinde lolMiner çalıştırın. Bakiyenizi Kryptex panelinden kontrol edin.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ Nexa madenciliği için GPU üzerinde lolMiner çalıştırın. Kryptex bakiyesi
 
 ```sh
 ./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Havuz sayfasında kabul edilen payları kontrol edin.](https://pool.kryptex.com/nexa)

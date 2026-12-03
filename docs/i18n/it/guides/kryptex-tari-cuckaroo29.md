@@ -1,11 +1,11 @@
 ---
-source_hash: 970641c9638a
+source_hash: 058e72bfaaff
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
-[Crea un account Kryptex](https://pool.kryptex.com/?ref=2444cca8). Usa il nome utente di mining da Pool Workers. Il link di registrazione è un link di affiliazione.
+[Crea un account Kryptex](https://pool.kryptex.com/?ref=2444cca8). Usa il nome utente di mining da Profile. Il link di registrazione è un link di affiliazione.
 
-Esegui lolMiner sulla tua GPU per minare Tari Cuckaroo29. Inserisci il saldo Kryptex a mano.
+Esegui lolMiner sulla tua GPU per minare Tari Cuckaroo29. Controlla il saldo nella dashboard di Kryptex.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,11 +13,11 @@ Esegui lolMiner sulla tua GPU per minare Tari Cuckaroo29. Inserisci il saldo Kry
 
 ```sh
 ./lolMiner --algo CR29 --pool xtm-c29.kryptex.network:8040 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Controlla le share accettate nella pagina del pool.](https://pool.kryptex.com/xtm-c29)
 
 - Commissione del miner 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
-- Commissione del pool Kryptex 1% (PROP). Pagamento minimo nella valuta nativa 200 XTM.
+- Commissione del pool Kryptex 2% (PROP). Pagamento minimo nella valuta nativa 200 XTM.
 - [Prelievi dall’account Kryptex](https://www.kryptex.com/en/fees). 0.00001 BTC via Lightning (gli altri metodi variano).

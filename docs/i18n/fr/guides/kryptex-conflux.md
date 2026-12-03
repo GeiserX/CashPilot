@@ -1,11 +1,11 @@
 ---
-source_hash: c2c0ac63e1b7
+source_hash: 3a0b6f1db8c7
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
-[Créez un compte Kryptex](https://pool.kryptex.com/?ref=2444cca8). Utilisez le nom de minage indiqué dans Pool Workers. Le lien d’inscription est un lien de parrainage.
+[Créez un compte Kryptex](https://pool.kryptex.com/?ref=2444cca8). Utilisez le nom de minage indiqué dans Profile. Le lien d’inscription est un lien de parrainage.
 
-Lancez lolMiner sur votre GPU pour miner Conflux. Saisissez manuellement le solde de Kryptex.
+Lancez lolMiner sur votre GPU pour miner Conflux. Consultez votre solde dans le tableau de bord Kryptex.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ Lancez lolMiner sur votre GPU pour miner Conflux. Saisissez manuellement le sold
 
 ```sh
 ./lolMiner --algo OCTOPUS --pool cfx.kryptex.network:8027 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Vérifiez les parts acceptées sur la page du pool.](https://pool.kryptex.com/cfx)

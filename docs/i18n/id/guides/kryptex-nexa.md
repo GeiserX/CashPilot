@@ -1,11 +1,11 @@
 ---
-source_hash: 263590d1f592
+source_hash: c3acbc6b116c
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[Buat akun Kryptex](https://pool.kryptex.com/?ref=2444cca8). Gunakan nama pengguna penambangan dari Pool Workers. Tautan pendaftaran adalah tautan rujukan.
+[Buat akun Kryptex](https://pool.kryptex.com/?ref=2444cca8). Gunakan nama pengguna penambangan dari Profile. Tautan pendaftaran adalah tautan rujukan.
 
-Jalankan lolMiner pada GPU Anda untuk menambang Nexa. Masukkan saldo Kryptex secara manual.
+Jalankan lolMiner pada GPU Anda untuk menambang Nexa. Periksa saldo Anda di dasbor Kryptex.
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ Jalankan lolMiner pada GPU Anda untuk menambang Nexa. Masukkan saldo Kryptex sec
 
 ```sh
 ./lolMiner --algo NEXA --pool nexa.kryptex.network:8026 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [Periksa share yang diterima pada halaman pool.](https://pool.kryptex.com/nexa)

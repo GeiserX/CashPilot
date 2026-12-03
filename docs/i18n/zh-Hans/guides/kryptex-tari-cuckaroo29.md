@@ -1,11 +1,11 @@
 ---
-source_hash: 970641c9638a
+source_hash: 058e72bfaaff
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
-[创建 Kryptex 账户](https://pool.kryptex.com/?ref=2444cca8). 使用 Pool Workers 中的挖矿用户名。注册链接为推荐链接。
+[创建 Kryptex 账户](https://pool.kryptex.com/?ref=2444cca8). 使用 Profile 中的挖矿用户名。注册链接为推荐链接。
 
-在 GPU 上运行 lolMiner 来挖掘 Tari Cuckaroo29。 手动输入 Kryptex 余额。
+在 GPU 上运行 lolMiner 来挖掘 Tari Cuckaroo29。 请在 Kryptex 仪表板中查看余额。
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,11 +13,11 @@ source_hash: 970641c9638a
 
 ```sh
 ./lolMiner --algo CR29 --pool xtm-c29.kryptex.network:8040 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [在矿池页面确认已接受的份额。](https://pool.kryptex.com/xtm-c29)
 
 - 挖矿软件费 2%. [lolMiner](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a).
-- Kryptex 矿池费 1% (PROP). 原币最低支付额 200 XTM.
+- Kryptex 矿池费 2% (PROP). 原币最低支付额 200 XTM.
 - [Kryptex 账户提现](https://www.kryptex.com/en/fees). 通过 Lightning 0.00001 BTC（其他方式各不相同）.

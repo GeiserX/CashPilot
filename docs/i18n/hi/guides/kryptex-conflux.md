@@ -1,11 +1,11 @@
 ---
-source_hash: c2c0ac63e1b7
+source_hash: 3a0b6f1db8c7
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
-[Kryptex खाता बनाएँ](https://pool.kryptex.com/?ref=2444cca8). Pool Workers से अपना माइनिंग यूज़रनेम लें। साइनअप लिंक एक रेफ़रल लिंक है।
+[Kryptex खाता बनाएँ](https://pool.kryptex.com/?ref=2444cca8). Profile से अपना माइनिंग यूज़रनेम लें। साइनअप लिंक एक रेफ़रल लिंक है।
 
-Conflux माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex का बैलेंस मैन्युअल रूप से दर्ज करें।
+Conflux माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।
 
 [ lolMiner 1.98a ](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
@@ -13,7 +13,7 @@ Conflux माइन करने के लिए अपने GPU पर lolMi
 
 ```sh
 ./lolMiner --algo OCTOPUS --pool cfx.kryptex.network:8027 \
-  --tls on --user MINING_USERNAME.Worker1
+  --tls on --user MINING_USERNAME/Worker1
 ```
 
 [पूल पेज पर स्वीकार किए गए शेयर देखें।](https://pool.kryptex.com/cfx)

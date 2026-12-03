@@ -1,9 +1,9 @@
 ---
-source_hash: 3ad2d91b38e1
+source_hash: 7202a601964b
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
-[Kryptex アカウントを作成](https://pool.kryptex.com/?ref=2444cca8). Pool Workers に表示されるマイニングユーザー名を使います。登録リンクは紹介リンクです。
+[Kryptex アカウントを作成](https://pool.kryptex.com/?ref=2444cca8). Profile に表示されるマイニングユーザー名を使います。登録リンクは紹介リンクです。
 
 CPU で XMRig を実行して Tari RandomX をマイニングします。
 
@@ -12,5 +12,5 @@ CashPilot のカタログで「マイニング」、「Kryptex Pool (Tari Random
 [プールのページで受理されたシェアを確認します。](https://pool.kryptex.com/xtm-rx)
 
 - マイナー手数料 1%. [XMRig](https://github.com/xmrig/xmrig/blob/v6.27.0/src/donate.h).
-- Kryptex Pool の手数料 1% (PROP). 元の通貨での最低支払額 200 XTM.
+- Kryptex Pool の手数料 2% (PROP). 元の通貨での最低支払額 200 XTM.
 - [Kryptex アカウントからの出金](https://www.kryptex.com/en/fees). Lightning で 0.00001 BTC（ほかの方法は異なります）.
