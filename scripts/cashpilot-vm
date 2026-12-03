@@ -1889,10 +1889,15 @@ proof_server() {
     return 0
   fi
   # The write runs outside the lock and can take a minute: a cut, rewrite
-  # and raise in that time leaves the guest a result about the old fence.
-  # The request stays, so the next run overwrites it.
+  # and raise in that time leaves the guest a result about the old fence,
+  # which the worker would report as the current one. It is taken back
+  # (the guest may be cut off now: then the next run overwrites it), and
+  # the request stays.
   snap2=$(fence_snapshot) || snap2=changed
   if [ "$snap2" != "$snap0" ]; then
+    rm -f "$RUN_DIR/selftest.json"
+    GUEST_SSH_TIMEOUT=15 guest_ssh "sudo rm -f /run/cashpilot-vm/selftest.json" >/dev/null 2>&1 ||
+      log "self-test from the UI: the result the guest has could not be taken back; the next run overwrites it"
     log "self-test from the UI: the fence changed while its result was saved, so it runs again"
     rm -f "$RUN_DIR/selftest.last"
     return 0
