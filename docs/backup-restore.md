@@ -78,8 +78,9 @@ OUT="cashpilot-backup-$(date +%Y%m%d)"
 # and docker cp cannot read it. SQLite copies it consistently, without stopping
 # the container. Then THE key: without it the database is half a backup.
 # The session key is only present if CASHPILOT_SECRET_KEY is unset, so its
-# absence is fine. The fleet key keeps the UI's id for the boxes that check it. umask 077 makes every file and the directory private to
-# you from the start. The subshell keeps that umask out of your shell.
+# absence is fine. The fleet key keeps the UI's id for the boxes that check
+# it. umask 077 makes every file and the directory private to you from the
+# start. The subshell keeps that umask out of your shell.
 ( umask 077 &&
 rm -rf "$OUT.part" && mkdir -p "$OUT.part" &&
 docker exec cashpilot-ui python -c \
