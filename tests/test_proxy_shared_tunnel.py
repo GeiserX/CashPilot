@@ -8196,7 +8196,8 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
 
 
 class TestInterruptedCopyMoveRecovery:
-    def test_start_replaces_the_broken_tunnel_of_a_committed_clone(self, docker, detection_off):
+    @pytest.mark.parametrize("failure", ["broken", "missing", "obsolete"])
+    def test_start_replaces_the_broken_tunnel_of_a_committed_clone(self, docker, detection_off, failure):
         _deploy_isolated()
         name = proxy_tunnel.earner_name("bitping", 3)
         original = docker.named(name)
@@ -8206,15 +8207,48 @@ class TestInterruptedCopyMoveRecovery:
         committed = docker.named(name)
         destination = docker.named(OWN_TUNNEL)
         proxy_tunnel.stop("bitping", 3)
-        _break_tunnel(docker, destination)
+        if failure == "broken":
+            _break_tunnel(docker, destination)
+        elif failure == "missing":
+            destination.remove()
+        else:
+            destination.attrs["HostConfig"]["Dns"] = None
 
-        proxy_tunnel.start("bitping", 3, _socks(), expected_container=committed.id)
+        clear = proxy_tunnel._clear_held_for_start
+        clears = []
 
+        def clear_once(held_name):
+            if clears:
+                raise proxy_tunnel.ProxyTunnelError("second clear failed")
+            clears.append(held_name)
+            clear(held_name)
+            return proxy_tunnel._RecordNotFlushed("hold clear could not be flushed")
+
+        with patch.object(proxy_tunnel, "_clear_held_for_start", clear_once):
+            result = proxy_tunnel.start("bitping", 3, _socks(), expected_container=committed.id)
+
+        assert clears == [name] and result["durable"] is False
         assert original.id not in docker.by_id and destination.id not in docker.by_id
         clone = docker.named(name)
         assert clone.status == "running" and clone is not original
         assert proxy_tunnel._tunnel_id_of(clone) == docker.named(OWN_TUNNEL).id
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_a_second_retirement_refusal_keeps_the_committed_clone(self, docker, detection_off):
+        _deploy_isolated()
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None
+        with patch.object(original, "remove", side_effect=APIError("original removal refused")):
+            proxy_tunnel.start("bitping", 3)
+            clone = docker.named(name)
+            proxy_tunnel.stop("bitping", 3)
+            _break_tunnel(docker, docker.named(OWN_TUNNEL))
+            with pytest.raises(proxy_tunnel.ProxyTunnelError):
+                proxy_tunnel.start("bitping", 3, _socks(), expected_container=clone.id)
+
+        assert docker.named(name) is clone and clone.status == "exited"
+        assert original.id in docker.by_id and name in proxy_tunnel.held()
 
     def test_resuming_a_held_clone_reports_the_result_of_its_only_hold_clear(self, docker, interrupted_move):
         name, original, clone, _, _ = interrupted_move
@@ -8235,6 +8269,31 @@ class TestInterruptedCopyMoveRecovery:
 
         assert clears == [name] and result["durable"] is False
         assert original.id not in docker.by_id and clone.status == "running"
+
+    @pytest.mark.parametrize("write_fails", [False, True])
+    def test_resuming_an_interrupted_hold_clear_preserves_the_watchdog_state(
+        self, docker, interrupted_move, write_fails
+    ):
+        name, original, clone, _, _ = interrupted_move
+        original.status = "dead"
+        if write_fails:
+            proxy_tunnel.stop("bitping", 3)
+        proxy_tunnel._set_id(proxy_tunnel.TRIPPED_MARKER, name, True)
+
+        def refuse_once(*args, **kwargs):
+            raise OSError("could not clear the trip")
+
+        if write_fails:
+            with (
+                patch.object(proxy_tunnel, "_clear_trip_record", refuse_once),
+                pytest.raises(proxy_tunnel.ProxyTunnelError),
+            ):
+                proxy_tunnel.start("bitping", 3, expected_container=clone.id)
+            assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+            assert clone.status == "exited" and original.id in docker.by_id
+        else:
+            proxy_tunnel.start("bitping", 3, expected_container=clone.id)
+            assert name not in proxy_tunnel.tripped_copies()
 
     def test_heartbeat_does_not_start_a_young_pending_clone_before_checking_its_source(self, docker, interrupted_move):
         _, original, clone, source, _ = interrupted_move
