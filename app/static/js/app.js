@@ -4420,14 +4420,16 @@ const CP = (() => {
   // the check is advice, and failing to fetch advice is not grounds for
   // blocking a deploy the user asked for. Silence here means "no opinion", not
   // "no risk", which is why nothing is displayed in that case either.
-  async function _confirmPreflight(slug, workerIds) {
+  // `counts` (worker id -> Instances count) lets the caller deploy the very
+  // counts assessed here; without it each count is read from the form.
+  async function _confirmPreflight(slug, workerIds, counts) {
     // Each assessment sees the whole deployment, including workers that
     // share an exit and would not count against each other if checked alone.
     const planned = workerIds.join(',');
     const assessments = await Promise.allSettled(
       workerIds.map(async id => {
         // Without the copy count, preflight treats an existing copy as a replacement.
-        const n = _instancesFor(slug, id);
+        const n = counts ? counts.get(id) : _instancesFor(slug, id);
         const copies = n === undefined ? '' : `&instances=${encodeURIComponent(n)}`;
         // Advice is optional, so an unresponsive request must have a deadline.
         return api(
@@ -4755,7 +4757,10 @@ const CP = (() => {
     // instance behind one IP, where some providers forfeit the account balance
     // — a real loss, and worth one question before it happens rather than an
     // explanation afterwards.
-    if (!await _confirmPreflight(slug, workerIds)) {
+    // Read every Instances box once: an edit made while preflight or the
+    // device-name check waits must not deploy a count preflight never assessed.
+    const counts = new Map(workerIds.map(id => [id, _instancesFor(slug, id)]));
+    if (!await _confirmPreflight(slug, workerIds, counts)) {
       if (statusEl) statusEl.textContent = '';
       return;
     }
@@ -4777,7 +4782,7 @@ const CP = (() => {
         if (renameDevices) body.rename_devices = true;
         const image = _imageChoice(slug);
         if (image !== undefined) body.image = image;
-        const instances = _instancesFor(slug, wid);
+        const instances = counts.get(wid);
         if (instances !== undefined) body.instances = instances;
         if (route !== undefined) body.route = route;
         if (route > 0 || (route === undefined && routeAcks.length)) body.route_acknowledged = routeAcks;

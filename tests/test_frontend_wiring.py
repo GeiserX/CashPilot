@@ -530,7 +530,7 @@ class TestTheDeployStepWarnsBeforeItActs:
 
     def test_every_deploy_path_goes_through_the_preflight_gate(self):
         """_deployToWorkers is the single chokepoint for both deploy buttons."""
-        assert "_confirmPreflight(slug, workerIds)" in js_function("_deployToWorkers")
+        assert "_confirmPreflight(slug, workerIds, counts)" in js_function("_deployToWorkers")
 
     def test_only_serious_findings_interrupt(self):
         """Advisory notes on every deploy would train people to click through."""
