@@ -8196,6 +8196,100 @@ def test_replacement_recovers_after_each_interruption(docker, kind, reboot, step
 
 
 class TestInterruptedCopyMoveRecovery:
+    @pytest.fixture
+    def committed_clone(self, docker):
+        _deploy_isolated()
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None
+        with patch.object(original, "remove", side_effect=APIError("removal refused")):
+            proxy_tunnel.start("bitping", 3)
+        return name, original, docker.named(name), docker.named(OWN_TUNNEL)
+
+    def test_a_gate_trip_during_cap_setup_holds_the_committed_clone(self, docker, committed_clone):
+        name, original, clone, tunnel = committed_clone
+        proxy_tunnel.stop("bitping", 3)
+        gate = _gate(docker, tunnel)
+        with (
+            patch.object(gate, "stop", lambda **_kw: _tripped(gate)),
+            pytest.raises(proxy_tunnel.TunnelTripped),
+        ):
+            proxy_tunnel.start("bitping", 3, expected_container=clone.id, unless_tripped=True)
+
+        assert _gate(docker, tunnel) is gate and proxy_tunnel.tripped(docker, tunnel)
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        assert clone.status == "exited" and original.id in docker.by_id
+
+    def test_an_unanswered_restart_leaves_the_committed_clone_held_and_stopped(self, docker, committed_clone):
+        name, original, clone, _ = committed_clone
+        proxy_tunnel.stop("bitping", 3)
+        clone.status = "running"  # Docker did not stop the old namespace
+
+        def lose_reply(*args, **kwargs):
+            raise requests.exceptions.ReadTimeout("restart reply lost")
+
+        with (
+            patch.object(proxy_tunnel, "earner_action", return_value="restart"),
+            patch.object(proxy_tunnel, "_started_or_raise", lose_reply),
+            pytest.raises(requests.exceptions.ReadTimeout),
+        ):
+            proxy_tunnel.start("bitping", 3, expected_container=clone.id)
+
+        assert name in proxy_tunnel.held() and clone.status == "exited"
+        assert original.id in docker.by_id
+
+    def test_a_start_that_cannot_settle_leaves_the_clone_held_and_stopped(self, docker, committed_clone):
+        name, _, clone, _ = committed_clone
+        proxy_tunnel.stop("bitping", 3)
+
+        def finish_after_the_wait(*args, **kwargs):
+            clone.status = "running"
+            raise orchestrator.ContainerRuntimeError("start did not settle")
+
+        with (
+            patch.object(proxy_tunnel, "_started_or_raise", finish_after_the_wait),
+            pytest.raises(orchestrator.ContainerRuntimeError),
+        ):
+            proxy_tunnel.start("bitping", 3, expected_container=clone.id)
+
+        assert name in proxy_tunnel.held() and clone.status == "exited"
+
+    @pytest.mark.parametrize("held_at_start", [False, True])
+    def test_interrupted_trip_clear_does_not_lose_a_committed_clones_hold(self, docker, committed_clone, held_at_start):
+        name, _, clone, _ = committed_clone
+        if held_at_start:
+            proxy_tunnel.stop("bitping", 3)
+        proxy_tunnel._set_id(proxy_tunnel.TRIPPED_MARKER, name, True)
+        write = proxy_tunnel._write_names
+
+        def interrupt(path, names):
+            if path == proxy_tunnel.TRIPPED_MARKER and name not in names:
+                if held_at_start:
+                    raise SystemExit("worker stopped before clearing the trip")
+                raise OSError("could not clear the stale trip")
+            return write(path, names)
+
+        with patch.object(proxy_tunnel, "_write_names", interrupt):
+            if held_at_start:
+                with pytest.raises(SystemExit):
+                    proxy_tunnel.start("bitping", 3, expected_container=clone.id)
+                assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+            else:
+                assert proxy_tunnel.start("bitping", 3, expected_container=clone.id)["exit"] == EXIT
+                assert clone.status == "running"
+
+    def test_heartbeat_retires_a_committed_original_while_its_clone_stays_held(self, docker, committed_clone):
+        name, original, clone, destination = committed_clone
+        proxy_tunnel.stop("bitping", 3)
+        before = clone.starts, destination.starts
+
+        _heartbeat()
+
+        assert original.id not in docker.by_id
+        assert docker.named(name) is clone and clone.status == "exited" and name in proxy_tunnel.held()
+        assert (clone.starts, destination.starts) == before
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
     @pytest.mark.parametrize("failure", ["broken", "missing", "obsolete"])
     def test_start_replaces_the_broken_tunnel_of_a_committed_clone(self, docker, detection_off, failure):
         _deploy_isolated()
@@ -8257,11 +8351,11 @@ class TestInterruptedCopyMoveRecovery:
         clear = proxy_tunnel._clear_held_for_start
         clears = []
 
-        def clear_hold_once(name):
+        def clear_hold_once(name, **kwargs):
             if clears:
                 raise proxy_tunnel.ProxyTunnelError("second clear failed")
             clears.append(name)
-            clear(name)
+            clear(name, **kwargs)
             return proxy_tunnel._RecordNotFlushed("hold clear could not be flushed")
 
         with patch.object(proxy_tunnel, "_clear_held_for_start", clear_hold_once):
@@ -8280,12 +8374,16 @@ class TestInterruptedCopyMoveRecovery:
             proxy_tunnel.stop("bitping", 3)
         proxy_tunnel._set_id(proxy_tunnel.TRIPPED_MARKER, name, True)
 
-        def refuse_once(*args, **kwargs):
-            raise OSError("could not clear the trip")
+        write = proxy_tunnel._write_names
+
+        def refuse_trip_removal(path, names):
+            if path == proxy_tunnel.TRIPPED_MARKER and name not in names:
+                raise OSError("could not clear the trip")
+            return write(path, names)
 
         if write_fails:
             with (
-                patch.object(proxy_tunnel, "_clear_trip_record", refuse_once),
+                patch.object(proxy_tunnel, "_write_names", refuse_trip_removal),
                 pytest.raises(proxy_tunnel.ProxyTunnelError),
             ):
                 proxy_tunnel.start("bitping", 3, expected_container=clone.id)
