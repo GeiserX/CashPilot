@@ -514,8 +514,13 @@ def _trip_held(name: str) -> bool:
     return name in _trips_unrecorded or name in tripped_copies()
 
 
-def _record_unrecorded_trips() -> None:
-    """Write the holds and trip records _hold_for_trip could not (_trips_unrecorded). A failure waits for the next beat."""
+def _record_unrecorded_trips() -> set[str]:
+    """Write the holds and trip records _hold_for_trip could not (_trips_unrecorded). A failure waits for the next beat.
+
+    The names whose records are written now. They stay in memory until the
+    beat confirms their copies are stopped (_status): a stop Docker refuses
+    is retried from memory, whatever the records read like then."""
+    recorded: set[str] = set()
     with _held_lock:
         for name in sorted(_trips_unrecorded):
             try:
@@ -532,7 +537,8 @@ def _record_unrecorded_trips() -> None:
             except OSError as exc:
                 logger.warning("Could not record the watchdog hold of %s: %s", name, exc)
             else:
-                _trips_unrecorded.discard(name)
+                recorded.add(name)
+    return recorded
 
 
 def _created_key(name: str, previous: str, container_id: str) -> str:
@@ -6288,11 +6294,9 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
     # them again until their owner does. An isolated tunnel whose gate went
     # down otherwise is stopped, so the heartbeat starts both again together.
     trips: set[str] = set()
-    pending = set(_trips_unrecorded)
-    _record_unrecorded_trips()
-    # Memory first: a trip record the disk cannot read hides none kept there,
-    # nor one this beat just wrote to disk and dropped from memory.
-    watchdog_held: set[str] = pending | _trips_unrecorded
+    recorded = _record_unrecorded_trips()
+    # Memory first: a trip record the disk cannot read hides none kept there.
+    watchdog_held: set[str] = set(_trips_unrecorded)
     with contextlib.suppress(OSError):
         watchdog_held |= tripped_copies()
     for key, (earner, sidecar) in pairs.items():
@@ -6309,6 +6313,11 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
     # its tunnel and whatever the checks above did, a half of a move too.
     if watchdog_held:
         _stop_watchdog_held(client, [c for c in found if _is_earner(c)], watchdog_held)
+    if recorded:
+        # On disk now, and no container of theirs runs: memory lets them go.
+        running = {_watchdog_name(c) for c in found if _is_earner(c) and getattr(c, "status", "") in _LIVE}
+        with _held_lock:
+            _trips_unrecorded.difference_update(recorded - running)
     _sweep_gates(client)
     # Which copies the owner or the cap stopped, so the UI can tell them from
     # ones that died. Unreadable: not said, and the UI alerts on what is gone only.
