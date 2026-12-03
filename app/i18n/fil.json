@@ -8495,6 +8495,10 @@
     "text": "Nag-expire ang token bago ito nagamit ng isang server. Gumawa ng bagong command.",
     "source": "12eff9a2a4e2"
   },
+  "fleet.enroll.status.incomplete": {
+    "text": "Sumali ang {name} pero hindi kailanman ginamit ang sarili nitong key, at tapos na ang 24 na oras nito para gawin iyon. Tiyaking writable at persistent ang /data nito, saka alisin ito sa fleet page at gumawa ng bagong command.",
+    "source": "92efe6026828"
+  },
   "fleet.enroll.status.joined": {
     "text": "Sumali na ang {name} at may sarili na itong key. Hinihintay ang unang heartbeat nito gamit ang key na iyon…",
     "source": "101cd2c55302"

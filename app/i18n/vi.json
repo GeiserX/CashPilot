@@ -8495,6 +8495,10 @@
     "text": "Mã đã hết hạn trước khi có máy chủ dùng. Hãy tạo lệnh mới.",
     "source": "12eff9a2a4e2"
   },
+  "fleet.enroll.status.incomplete": {
+    "text": "{name} đã tham gia nhưng chưa bao giờ dùng khóa riêng của mình, và 24 giờ dành cho việc đó đã hết. Hãy kiểm tra /data của nó có ghi được và lưu lâu dài không, rồi xóa nó trên trang đội máy và tạo lệnh mới.",
+    "source": "92efe6026828"
+  },
   "fleet.enroll.status.joined": {
     "text": "{name} đã tham gia và có khóa riêng. Đang chờ nhịp tim đầu tiên của nó với khóa đó…",
     "source": "101cd2c55302"

@@ -8495,6 +8495,10 @@
     "text": "Het token is verlopen voordat een server het gebruikte. Maak een nieuwe opdracht.",
     "source": "12eff9a2a4e2"
   },
+  "fleet.enroll.status.incomplete": {
+    "text": "{name} is toegevoegd maar heeft zijn eigen sleutel nooit gebruikt, en de 24 uur daarvoor zijn voorbij. Controleer of zijn /data beschrijfbaar en blijvend is, verwijder hem dan op de vlootpagina en maak een nieuwe opdracht.",
+    "source": "92efe6026828"
+  },
   "fleet.enroll.status.joined": {
     "text": "{name} is toegevoegd en heeft een eigen sleutel. Wachten op zijn eerste heartbeat met die sleutel…",
     "source": "101cd2c55302"

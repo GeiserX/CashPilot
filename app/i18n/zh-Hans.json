@@ -8495,6 +8495,10 @@
     "text": "令牌在有服务器使用之前已过期。请生成新命令。",
     "source": "12eff9a2a4e2"
   },
+  "fleet.enroll.status.incomplete": {
+    "text": "{name} 已加入，但从未使用自己的密钥，且为此预留的 24 小时已过。请确认它的 /data 可写且持久，然后在机群页面将其移除并生成新命令。",
+    "source": "92efe6026828"
+  },
   "fleet.enroll.status.joined": {
     "text": "{name} 已加入并拥有自己的密钥。正在等待它用该密钥发出的第一次心跳…",
     "source": "101cd2c55302"

@@ -2123,6 +2123,7 @@
   "fleet.enroll.revoke_failed": "Could not revoke the token: {error}",
   "fleet.enroll.run_this": "Run this on the new server, in the folder that should hold CashPilot. The server needs Docker with Compose.",
   "fleet.enroll.status.expired": "The token expired before a server used it. Make a new command.",
+  "fleet.enroll.status.incomplete": "{name} joined but never used its own key, and its 24 hours to do so are over. Check that its /data is writable and persistent, then remove it on the fleet page and make a new command.",
   "fleet.enroll.status.joined": "{name} joined and has its own key. Waiting for its first heartbeat with that key…",
   "fleet.enroll.status.ready": "{name} is in your fleet, and this dashboard reaches it.",
   "fleet.enroll.status.removed": "The server this token added was removed. To add it again, make a new command.",
