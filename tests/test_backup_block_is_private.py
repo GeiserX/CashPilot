@@ -148,7 +148,11 @@ docker() {{
 #: ``chown`` are stubbed because the container's GNU stat and root chown are not.
 #: With PAUSE_AFTER set, the script stops after it copies that file from the
 #: backup, writes $PAUSE_DIR/reached, and goes on once $PAUSE_DIR/go exists.
+#: PAUSE_AT=after-stop or before-up stops the same way around those compose
+#: steps, FAIL_AT=stop or up makes that step fail, and every compose step is
+#: written to $CALLS.
 FAKE_DOCKER_BIN = r"""#!/usr/bin/env bash
+pause() { : > "$PAUSE_DIR/reached"; while [ ! -e "$PAUSE_DIR/go" ]; do sleep 0.05; done; }
 case "$1" in
   inspect) echo cashpilot-image; exit 0;;
   run)
@@ -162,7 +166,13 @@ case "$1" in
     fi
     exec sh -c "stat() { echo 0:0; }; chown() { :; }; $hook
 $script";;
-  compose) [ "$2" = up ] && echo "compose up ran"; exit 0;;
+  compose)
+    if [ -n "$CALLS" ]; then echo "$2" >> "$CALLS"; fi
+    if [ "$PAUSE_AT" = "before-$2" ]; then pause; fi
+    if [ "$FAIL_AT" = "$2" ]; then echo "compose $2 failed" >&2; exit 1; fi
+    if [ "$2" = up ]; then echo "compose up ran"; fi
+    if [ "$PAUSE_AT" = "after-$2" ]; then pause; fi
+    exit 0;;
   *) exit 0;;
 esac
 """
@@ -193,8 +203,8 @@ def _restore_env(tmp_path: Path, backup: Path, data: Path, **extra: str) -> dict
     }
 
 
-def _run_restore(tmp_path: Path, backup: Path, data: Path) -> subprocess.CompletedProcess:
-    env = _restore_env(tmp_path, backup, data)
+def _run_restore(tmp_path: Path, backup: Path, data: Path, **extra: str) -> subprocess.CompletedProcess:
+    env = _restore_env(tmp_path, backup, data, **extra)
     return subprocess.run(
         ["bash", "-c", _restore_block()], cwd=tmp_path, env=env, capture_output=True, text=True, check=False
     )
@@ -256,14 +266,28 @@ def _wait_for(path: Path, proc: subprocess.Popen | None = None, timeout: float =
     raise AssertionError(f"timed out waiting for {path}")
 
 
-@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
-def test_a_second_restore_while_one_runs_changes_nothing(tmp_path):
-    """Two restores at once must not mix their files.
+def _volume(data: Path) -> dict[str, str | None]:
+    """Every entry in the volume, with its content (None for a folder)."""
+    return {
+        str(p.relative_to(data)): (p.read_text() if p.is_file() else None) for p in sorted(data.rglob("*"))
+    }
 
-    Restore A stops after it copied its backup. Restore B starts and would
-    copy its own database, then A puts its files in place. With shared
-    staging names, B threw away A's copies and A put B's database in place
-    beside the old key. Now B refuses, and A ends with A's database and key.
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize(
+    "first_waits",
+    [
+        pytest.param({"PAUSE_AT": "after-stop"}, id="ui-stopped-nothing-copied"),
+        pytest.param({"PAUSE_AFTER": ".fernet_key"}, id="backup-copied-not-in-place"),
+        pytest.param({"PAUSE_AT": "before-up"}, id="files-in-place-ui-not-started"),
+    ],
+)
+def test_a_second_restore_while_one_runs_changes_nothing(tmp_path, first_waits):
+    """Two restores at once must not mix their files, from the first one's stop to its up -d.
+
+    Restore A stops at one point between stopping the UI and starting it. B
+    runs meanwhile: it must refuse before it stops the UI or touches the
+    volume, and leave A's lock alone. A then ends with its own database and key.
     """
     backups = {}
     for run in ("a", "b"):
@@ -275,42 +299,37 @@ def test_a_second_restore_while_one_runs_changes_nothing(tmp_path):
     data.mkdir()
     (data / "cashpilot.db").write_text("old db")
     (data / ".fernet_key").write_text("old key")
-    pause = {run: tmp_path / f"pause-{run}" for run in ("a", "b")}
-    for folder in pause.values():
-        folder.mkdir()
-
-    def start(run: str, after: str) -> subprocess.Popen:
-        env = _restore_env(tmp_path, backups[run], data, PAUSE_AFTER=after, PAUSE_DIR=str(pause[run]))
-        return subprocess.Popen(
-            ["bash", "-c", _restore_block()],
-            cwd=tmp_path,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-
-    a = start("a", ".fernet_key")  # A pauses with its whole backup copied
-    b = None
+    pause = tmp_path / "pause-a"
+    pause.mkdir()
+    calls_b = tmp_path / "calls-b"
+    env_a = _restore_env(tmp_path, backups["a"], data, PAUSE_DIR=str(pause), **first_waits)
+    a = subprocess.Popen(
+        ["bash", "-c", _restore_block()],
+        cwd=tmp_path,
+        env=env_a,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
     try:
-        assert _wait_for(pause["a"] / "reached", a), a.communicate()
-        b = start("b", "cashpilot.db")  # B would pause after copying its database
-        _wait_for(pause["b"] / "reached", b)
-        (pause["a"] / "go").touch()
+        assert _wait_for(pause / "reached", a), a.communicate()
+        before = _volume(data)
+        b = _run_restore(tmp_path, backups["b"], data, CALLS=str(calls_b))
+        assert "Another restore is running" in b.stderr, b.stderr
+        b_steps = calls_b.read_text().split() if calls_b.exists() else []
+        assert "stop" not in b_steps and "up" not in b_steps, f"the refused restore ran compose {b_steps}"
+        assert _volume(data) == before, "the refused restore changed the volume"
+        assert (data / ".restore.lock").is_dir(), "the refused restore let go of the first one's lock"
+        (pause / "go").touch()
         a_out, a_err = a.communicate(timeout=15)
-        (pause["b"] / "go").touch()
-        b_out, b_err = b.communicate(timeout=15)
     finally:
-        for proc in (a, b):
-            if proc is not None and proc.poll() is None:
-                proc.kill()
-                proc.wait()
+        if a.poll() is None:
+            a.kill()
+            a.wait()
     restored = ((data / "cashpilot.db").read_text(), (data / ".fernet_key").read_text())
     assert restored == ("a db", "a key"), "the two restores mixed their files"
     # The block ends with `docker logs`, so its exit code says nothing: read what it printed.
     assert "compose up ran" in a_out, a_err
-    assert "Another restore is running" in b_err, b_err
-    assert "compose up ran" not in b_out, "the refused restore started the UI"
     assert not (data / ".restore.lock").exists(), "the lock outlived the restore"
     assert not [p.name for p in data.iterdir() if "restore" in p.name]
 
@@ -329,3 +348,22 @@ def test_a_failed_restore_releases_its_lock_and_its_copies(tmp_path):
     assert "compose up ran" not in result.stdout, result.stderr
     assert (data / "cashpilot.db").read_text() == "old db"
     assert sorted(p.name for p in data.iterdir()) == ["cashpilot.db"]
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+@pytest.mark.parametrize("step", ["stop", "up"])
+def test_a_restore_whose_compose_step_fails_releases_its_lock(tmp_path, step):
+    """The lock is held across the compose steps too, so their failure must let it go."""
+    backup = _backup_without_fleet_key(tmp_path)
+    data = tmp_path / "vol"
+    data.mkdir()
+    (data / "cashpilot.db").write_text("old db")
+    result = _run_restore(tmp_path, backup, data, FAIL_AT=step)
+    assert f"compose {step} failed" in result.stderr, result.stderr
+    assert "compose up ran" not in result.stdout
+    assert not (data / ".restore.lock").exists(), "a failed restore kept the lock"
+    if step == "stop":
+        assert sorted(p.name for p in data.iterdir()) == ["cashpilot.db"]
+        assert (data / "cashpilot.db").read_text() == "old db"
+    again = _run_restore(tmp_path, backup, data)
+    assert "compose up ran" in again.stdout, again.stderr
