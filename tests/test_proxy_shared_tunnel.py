@@ -12676,6 +12676,157 @@ class TestHeartbeatRecoveryFollowups:
         assert [call.args[1] for call in tried.call_args_list] == [current]
 
 
+class TestMemoryFollowups:
+    """A trip hold kept in memory goes with its removed copy, and a held copy Docker cannot inspect still stops."""
+
+    M1 = "cashpilot-m1-p3"
+
+    @staticmethod
+    def _held_unreadable():
+        read = proxy_tunnel._read_names
+
+        def held_unreadable(path):
+            if path == proxy_tunnel.HELD_MARKER:
+                raise OSError(13, "Permission denied")
+            return read(path)
+
+        return patch.object(proxy_tunnel, "_read_names", held_unreadable)
+
+    def _m1_tripped_with_its_hold_in_memory(self, docker):
+        """m1's tunnel trips while the stop record cannot be read: m1 stops, held in memory only."""
+        _deploy("m1")
+        _tripped(docker.named(proxy_tunnel.shared_tunnel_name(3)))
+        with self._held_unreadable():
+            _heartbeat()
+        assert self.M1 in proxy_tunnel._trips_unrecorded
+        assert docker.named(self.M1).status != "running"
+
+    def test_a_removed_copy_drops_its_trip_hold_kept_in_memory(self, docker):
+        """m1 is removed while the stop record still cannot be read. The next beat writes no hold back for it."""
+        self._m1_tripped_with_its_hold_in_memory(docker)
+        with self._held_unreadable():
+            proxy_tunnel.remove("m1", 3)
+        assert docker.named(self.M1) is None
+        _heartbeat()
+        assert self.M1 not in proxy_tunnel.held() | proxy_tunnel.tripped_copies()
+
+    def test_a_removed_move_half_drops_the_copys_trip_hold_kept_in_memory(self, docker):
+        """Only the moving half of m1 is left when the service is removed: the hold goes under the copy's name."""
+        self._m1_tripped_with_its_hold_in_memory(docker)
+        docker.named(self.M1).rename(self.M1 + proxy_tunnel.MOVING_SUFFIX)
+        with self._held_unreadable():
+            proxy_tunnel.remove_all("m1")
+        assert not [c for c in docker.by_id.values() if c.name.startswith(self.M1)]
+        _heartbeat()
+        assert self.M1 not in proxy_tunnel.held() | proxy_tunnel.tripped_copies()
+
+    def test_control_a_copy_docker_did_not_remove_keeps_its_trip_hold(self, docker):
+        """Docker refuses the removal: the hold kept in memory stays, and the beat writes it."""
+        self._m1_tripped_with_its_hold_in_memory(docker)
+        m1 = docker.named(self.M1)
+        with (
+            self._held_unreadable(),
+            patch.object(m1, "remove", side_effect=APIError("500 Server Error: removal refused")),
+            pytest.raises(APIError),
+        ):
+            proxy_tunnel.remove_all("m1")
+        _heartbeat()
+        assert self.M1 in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+
+    def test_a_held_copy_docker_cannot_inspect_is_still_stopped(self, docker):
+        """A trip holds m1, which still runs. Docker's inspect fails once: m1 is stopped by its ID anyway."""
+        _deploy("m1")
+        m1 = docker.named(self.M1)
+        proxy_tunnel._hold_for_trip(self.M1)
+        assert m1.status == "running"
+        with patch.object(m1, "reload", side_effect=[APIError("500 Server Error: inspect timed out"), None]):
+            proxy_tunnel._stop_watchdog_held(docker, [m1], {self.M1})
+        assert m1.status != "running"
+
+    def test_control_a_copy_docker_cannot_inspect_and_no_trip_holds_keeps_running(self, docker):
+        """Its owner's Start cleared the hold: a failed inspect stops nothing."""
+        _deploy("m1")
+        m1 = docker.named(self.M1)
+        with patch.object(m1, "reload", side_effect=APIError("500 Server Error: inspect timed out")):
+            proxy_tunnel._stop_watchdog_held(docker, [m1], {self.M1})
+        assert m1.status == "running"
+
+
+class TestClearsFollowups:
+    """Clears of a trip hold that only half went through."""
+
+    COPY = "cashpilot-bitping-p3"
+
+    def _tripped_and_held(self, docker):
+        _deploy_isolated()
+        _tripped(docker.named(OWN_TUNNEL))
+        _heartbeat()
+        assert self.COPY in proxy_tunnel.held() and self.COPY in proxy_tunnel.tripped_copies()
+
+    def test_a_beat_drops_a_trip_record_its_owners_start_could_not_clear(self, docker):
+        """The owner's Start cleared the stop, but the disk refused the trip record.
+
+        The next beat drops it, so the cap can stop and start the copy again."""
+        self._tripped_and_held(docker)
+        with _clearing_fails("TRIPPED_MARKER"):
+            proxy_tunnel.start("bitping", 3, _socks(), None)
+        earner = docker.named(self.COPY)
+        assert earner.status == "running" and self.COPY not in proxy_tunnel.held()
+        assert self.COPY in proxy_tunnel.tripped_copies()  # the record the disk kept
+        _heartbeat()
+        assert self.COPY not in proxy_tunnel.tripped_copies()
+        assert earner.status == "running"
+        proxy_tunnel.stop("bitping", 3)  # the cap's stop
+        docker.named(OWN_TUNNEL).attrs["State"]["ExitCode"] = 0  # Docker's code of that stop, not the trip's
+        proxy_tunnel.start("bitping", 3, _socks(), None, unless_tripped=True)
+        assert docker.named(self.COPY).status == "running"
+
+    def test_control_a_beat_keeps_a_trip_record_whose_hold_stands(self, docker):
+        """A trip hold with both records stays: the cap's start is still refused, by the record alone."""
+        self._tripped_and_held(docker)
+        docker.named(OWN_TUNNEL).attrs["State"]["ExitCode"] = 0  # as after another copy's Start
+        _heartbeat()
+        assert self.COPY in proxy_tunnel.tripped_copies()
+        with pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("bitping", 3, _socks(), None, unless_tripped=True)
+        assert docker.named(self.COPY).status != "running"
+
+    def test_control_a_beat_keeps_a_trip_record_with_a_pending_clear(self, docker):
+        """A Start that died mid-clear left only the pending marker: the trip record stays."""
+        self._tripped_and_held(docker)
+        proxy_tunnel._write_names(proxy_tunnel.HELD_MARKER, {self.COPY + proxy_tunnel._WATCHDOG_CLEAR_SUFFIX})
+        _heartbeat()
+        assert self.COPY in proxy_tunnel.tripped_copies()
+        assert self.COPY in proxy_tunnel._read_names(proxy_tunnel.TRIPPED_MARKER)
+
+    def test_a_close_error_after_the_folder_flush_does_not_fail_the_clear(self, docker):
+        """EINTR from closing the flushed folder undoes nothing: the Start's clear goes through."""
+        self._tripped_and_held(docker)
+        real_close = os.close
+        folders = set()
+        real_open = os.open
+
+        def record_open(path, flags, *args, **kwargs):
+            fd = real_open(path, flags, *args, **kwargs)
+            if os.path.isdir(path):
+                folders.add(fd)
+            return fd
+
+        def interrupted_close(fd):
+            real_close(fd)
+            if fd in folders:
+                folders.discard(fd)
+                raise OSError(errno.EINTR, "Interrupted system call")
+
+        with (
+            patch.object(proxy_tunnel.os, "open", record_open),
+            patch.object(proxy_tunnel.os, "close", interrupted_close),
+        ):
+            proxy_tunnel._set_held(self.COPY, False, strict=True, strict_trip=True)
+        assert self.COPY not in proxy_tunnel.held()
+        assert self.COPY not in proxy_tunnel.tripped_copies()
+
+
 class TestReadinessFollowups:
     """Beads left by PR #977 on the readiness checks around starts and removals."""
 
