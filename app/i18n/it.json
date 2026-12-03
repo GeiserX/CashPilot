@@ -1675,10 +1675,6 @@
     "text": "Questo server annuncia soltanto le nuove release. In Impostazioni > Informazioni e aggiornamenti, imposta Aggiornamenti da CashPilot su Consentiti per questo server, poi riprova.",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "Il worker di questo server imposta {env}, quindi non accetta aggiornamenti dalla dashboard. Aggiornalo con la tua pipeline.",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "La modalità di aggiornamento deve essere announce o managed.",
     "source": "402013346465"

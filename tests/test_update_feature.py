@@ -1283,7 +1283,7 @@ class TestUiUpdateRoutes:
         # The update routes look the worker up to refuse a Desktop; these tests
         # target a Docker worker the owner switched to managed updates.
         with (
-            patch("app.main.database.get_worker", new_callable=AsyncMock, return_value={"id": 1}),
+            patch("app.main.database.get_worker", new_callable=AsyncMock, return_value={"id": 1, "client_id": "1"}),
             patch(
                 "app.main.database.get_config",
                 new_callable=AsyncMock,
@@ -1405,13 +1405,14 @@ class TestUiUpdateRoutes:
         mock_client.__aexit__ = AsyncMock(return_value=False)
         mock_client.post.return_value = resp409
 
-        worker = {"id": 1, "name": "w1", "status": "online", "url": "http://192.168.1.10:8081"}
+        worker = {"id": 1, "client_id": "1", "name": "w1", "status": "online", "url": "http://192.168.1.10:8081"}
         with (
             _auth_owner(),
             patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
             patch("app.main.database.get_worker", new_callable=AsyncMock, return_value=worker),
             patch("app.main.httpx.AsyncClient", return_value=mock_client),
             patch("app.main.FLEET_API_KEY", "test-key"),
+            patch("app.main.database.get_worker_key_state", new_callable=AsyncMock, return_value=(None, False)),
         ):
             resp = _ui_client().post("/api/update?worker_id=1")
         assert resp.status_code == 409
@@ -1436,13 +1437,14 @@ class TestUiUpdateRoutes:
         mock_client.__aexit__ = AsyncMock(return_value=False)
         mock_client.post.return_value = resp500
 
-        worker = {"id": 1, "name": "w1", "status": "online", "url": "http://192.168.1.10:8081"}
+        worker = {"id": 1, "client_id": "1", "name": "w1", "status": "online", "url": "http://192.168.1.10:8081"}
         with (
             _auth_owner(),
             patch("app.main._resolve_worker_id", new_callable=AsyncMock, return_value=1),
             patch("app.main.database.get_worker", new_callable=AsyncMock, return_value=worker),
             patch("app.main.httpx.AsyncClient", return_value=mock_client),
             patch("app.main.FLEET_API_KEY", "test-key"),
+            patch("app.main.database.get_worker_key_state", new_callable=AsyncMock, return_value=(None, False)),
         ):
             resp = _ui_client().post("/api/update?worker_id=1")
         assert resp.status_code == 500
@@ -1467,7 +1469,9 @@ class TestVersionPrefixStrictness:
 class TestWorkerUpgradeLock:
     """The negative control: a locked worker never reaches Docker."""
 
-    @pytest.mark.parametrize("value", ["announce", "ANNOUNCE", " announce ", "anounce", "gitops", "off"])
+    @pytest.mark.parametrize(
+        "value", ["announce", "ANNOUNCE", " announce ", "anounce", "gitops", "off", "   ", "\u00a0", "managed!"]
+    )
     def test_a_locked_worker_refuses_before_touching_docker(self, monkeypatch, value):
         monkeypatch.setenv(orchestrator.UPGRADE_MODE_ENV, value)
         docker = MagicMock(side_effect=AssertionError("Docker was touched"))
@@ -1479,7 +1483,7 @@ class TestWorkerUpgradeLock:
         assert orchestrator.UPGRADE_MODE_ENV in detail["message"]
         docker.assert_not_called()
 
-    @pytest.mark.parametrize("value", [None, "", "managed", "Managed"])
+    @pytest.mark.parametrize("value", [None, "", "managed", "Managed", " managed "])
     def test_without_the_lock_the_same_call_reaches_docker(self, monkeypatch, value):
         # Positive control: the refusal above comes from the lock, not from a
         # path that never reaches Docker anyway.
@@ -1546,11 +1550,20 @@ class TestUiUpgradeMode:
         send.assert_awaited_once()
         assert send.await_args.args[1:3] == ("POST", "/api/update/self")
 
-    def test_a_worker_that_reports_its_lock_is_not_called(self):
+    def test_a_stale_lock_in_the_last_heartbeat_does_not_veto(self):
+        # The worker checks its own lock live; a recreate may have lifted it
+        # since the last heartbeat, so the dashboard asks and the worker decides.
         worker = {"id": 7, "client_id": "c7", "system_info": '{"features": ["upgrade_lock"], "upgrade_lock": true}'}
         resp, send = self._post({"worker_c7_upgrade_mode": "managed"}, worker)
+        assert resp.status_code == 200
+        send.assert_awaited_once()
+
+    @pytest.mark.parametrize("cid", ["", None])
+    def test_a_row_without_a_client_id_borrows_no_mode(self, cid):
+        # Its row id is 7; the key worker_7_... may belong to a worker whose
+        # client_id is "7". A row with no client_id of its own stays announce.
+        resp, send = self._post({"worker_7_upgrade_mode": "managed"}, {"id": 7, "client_id": cid})
         assert resp.status_code == 409
-        assert "CASHPILOT_UPGRADE_MODE" in resp.json()["detail"]
         send.assert_not_awaited()
 
     def test_update_info_says_the_mode(self):
@@ -1565,7 +1578,7 @@ class TestUiUpgradeMode:
         assert body["upgrade_mode"] == "announce"
         assert body["client_id"] == "c7"
 
-    @pytest.mark.parametrize("value", ["sometimes", "auto", "managed; rm"])
+    @pytest.mark.parametrize("value", ["sometimes", "auto", "managed; rm", '"managed"', "'managed'"])
     def test_config_refuses_an_unknown_mode(self, value):
         saved = AsyncMock()
         with (
@@ -1644,13 +1657,34 @@ class TestWorkersListShowsTheNewestRelease:
         assert rows["desk"]["update_available"] is False
         assert rows["dev"]["update_available"] is False
 
+    @pytest.mark.parametrize(
+        "info",
+        [
+            {"version": "3.4.1", "features": 1, "upgrade_lock": True},
+            {"version": "3.4.1", "features": "not_upgrade_lock", "upgrade_lock": True},
+            {"version": "3.4.1", "features": ["upgrade_lock"], "upgrade_lock": "false"},
+            {"version": "3.4.1", "features": ["upgrade_lock"]},
+            {"version": "3.4." + "1" * 5000},
+            {"version": {"toString": 0}},
+            {"version": "3.5.²"},
+        ],
+    )
+    def test_a_malformed_heartbeat_reads_as_unknown(self, info):
+        rows = self._list([self._worker("odd", info)])
+        assert rows["odd"]["upgrade_lock"] is None
+        if info["version"] != "3.4.1":
+            assert rows["odd"]["update_available"] is False
+            assert rows["odd"]["version_skew"] is False
+
     def test_an_unknown_latest_release_offers_nothing(self):
         rows = self._list([self._worker("old", {"version": "3.4.1"})], latest=None)
         assert rows["old"]["update_available"] is False
 
 
 class TestVersionsAWorkerCanSend:
-    @pytest.mark.parametrize("bad", ["3.4.²", "³.4.1", "3.٤.1", 3, 3.4, ["3.4.1"], {"v": 1}])
+    @pytest.mark.parametrize(
+        "bad", ["3.4.²", "3.5.²", "³.4.1", "3.٤.1", "3.4." + "9" * 5000, 3, 3.4, ["3.4.1"], {"v": 1}]
+    )
     def test_odd_versions_are_unknown_not_errors(self, bad):
         assert version.release_tuple(bad) is None
         assert version.is_newer("3.4.5", bad) is False

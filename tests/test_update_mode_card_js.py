@@ -1,0 +1,88 @@
+"""The update card shows the Update button only for a box set to managed.
+
+Each server starts announce-only (CashPilot-t5ja). renderUpdateCard runs in
+node against the real app.js, so a change that puts the button back for an
+announce or locked box fails here.
+"""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from tests.i18n_source import NODE_T
+
+APP_JS = Path(__file__).resolve().parent.parent / "app/static/js/app.js"
+
+_HARNESS = r"""
+const src = require('fs').readFileSync(process.argv[process.argv.length - 2], 'utf8');
+const from = src.indexOf('  function renderUpdateCard(');
+const to = src.indexOf('\n  }\n', from) + 4;
+if (from < 0 || to <= from) { console.log(JSON.stringify({ error: 'block moved' })); process.exit(0); }
+const info = JSON.parse(process.argv[process.argv.length - 1]);
+const container = { innerHTML: '', querySelector: () => null };
+const helpers = {
+  document: { getElementById: id => (id === 'update-card-container' ? container : null) },
+  escapeHtml: s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;'),
+  t: globalThis.t,
+};
+const fn = new Function(...Object.keys(helpers),
+  `let updateCardWorkerOnly = false; let updateCardWorkerId = 1; ${src.slice(from, to)}; return renderUpdateCard;`)(
+  ...Object.values(helpers));
+fn(info, [{ id: 1, name: 'box-a' }]);
+const html = container.innerHTML;
+console.log(JSON.stringify({
+  button: html.includes('data-action="runSelfUpdate"'),
+  select: html.includes('id="update-mode-select"'),
+  managedSelected: /<option value="managed" selected/.test(html),
+  locked: html.includes(globalThis.t('app.update.mode_locked')),
+}));
+"""
+
+
+def _card(info: dict) -> dict:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    out = subprocess.run(
+        [node, *NODE_T, "-e", _HARNESS, str(APP_JS), json.dumps(info)],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    result = json.loads(out.stdout)
+    assert "error" not in result, result
+    return result
+
+
+_BASE = {"compose_managed": True, "known": True, "latest": "3.4.5", "current_display": "v3.4.1", "client_id": "c1"}
+
+
+def test_an_announce_box_gets_the_switch_and_no_button():
+    card = _card({**_BASE, "upgrade_mode": "announce"})
+    assert card == {"button": False, "select": True, "managedSelected": False, "locked": False}
+
+
+def test_a_box_with_no_mode_is_announce():
+    assert _card(dict(_BASE))["button"] is False
+
+
+def test_a_managed_box_gets_the_button():
+    card = _card({**_BASE, "upgrade_mode": "managed"})
+    assert card == {"button": True, "select": True, "managedSelected": True, "locked": False}
+
+
+def test_a_locked_box_gets_neither():
+    card = _card({**_BASE, "upgrade_mode": "managed", "upgrade_lock": True})
+    assert card == {"button": False, "select": False, "managedSelected": False, "locked": True}
+
+
+def test_a_box_without_a_client_id_has_no_switch():
+    card = _card({**_BASE, "client_id": "", "upgrade_mode": "announce"})
+    assert card["select"] is False
+    assert card["button"] is False

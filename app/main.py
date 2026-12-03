@@ -13497,7 +13497,7 @@ async def api_update_info(request: Request, worker_id: int | None = None) -> dic
     info = await _proxy_to_worker(wid, "GET", "/api/update/info")
     worker = await database.get_worker(wid) or {}
     info["upgrade_mode"] = _worker_upgrade_mode(await database.get_config() or {}, worker)
-    info["client_id"] = _worker_config_key(worker)
+    info["client_id"] = _upgrade_mode_id(worker)
     check = update_check.state()
     current = version.current()
     latest = check.get("latest")
@@ -13536,15 +13536,13 @@ async def _refuse_unmanaged_update(worker_id: int) -> None:
     """Ask a worker to update only when the owner set it to managed.
 
     The default is announce-only: CashPilot shows the release and leaves the
-    update to the operator. The worker's own CASHPILOT_UPGRADE_MODE lock is
-    checked on the worker too; refusing here as well saves a round trip and
-    says why in the dashboard's words.
+    update to the operator.
     """
     worker = await database.get_worker(worker_id) or {}
     if _worker_upgrade_mode(await database.get_config() or {}, worker) != "managed":
         raise HTTPException(status_code=409, detail=t("api.update_announce_only"))
-    if _worker_upgrade_lock(placement.system_info(worker)):
-        raise HTTPException(status_code=409, detail=t("api.update_locked_on_server", env="CASHPILOT_UPGRADE_MODE"))
+    # The worker's own CASHPILOT_UPGRADE_MODE is checked by the worker, live.
+    # The last heartbeat may predate a recreate that lifted it.
 
 
 async def _worker_is_desktop(worker_id: int) -> bool:
@@ -13751,21 +13749,44 @@ def _worker_upgrade_mode(config: dict[str, Any], worker: dict[str, Any]) -> str:
     match another worker's row id, and a stray legacy key must never turn a
     worker to managed.
     """
-    value = str(config.get(f"worker_{_worker_config_key(worker)}_upgrade_mode") or "").strip().lower()
+    cid = _upgrade_mode_id(worker)
+    if not cid:
+        return "announce"
+    value = str(config.get(f"worker_{cid}_upgrade_mode") or "").strip().lower()
     return "managed" if value == "managed" else "announce"
 
 
+def _upgrade_mode_id(worker: dict[str, Any]) -> str:
+    """The id the update mode is stored under: the client_id, never the row id.
+
+    A row with no client_id has no mode of its own, so it stays announce and the
+    card offers no switch: a row-id key could be another worker's client_id.
+    """
+    cid = worker.get("client_id")
+    return cid if isinstance(cid, str) else ""
+
+
 def _worker_upgrade_lock(info: dict[str, Any]) -> bool | None:
-    """CASHPILOT_UPGRADE_MODE as the worker reported it; None for a worker too old to say."""
-    if "upgrade_lock" not in (info.get("features") or []):
+    """CASHPILOT_UPGRADE_MODE as the worker reported it; None when it did not say.
+
+    Only an exact "upgrade_lock" entry in a features LIST and a boolean value
+    count: a heartbeat is JSON from the worker, and a string features value
+    would match by substring, a number would raise.
+    """
+    features = info.get("features")
+    lock = info.get("upgrade_lock")
+    if not isinstance(features, list) or "upgrade_lock" not in features or not isinstance(lock, bool):
         return None
-    return info.get("upgrade_lock") is not False
+    return lock
 
 
 @app.post("/api/config")
 async def api_set_config(
     request: Request, body: ConfigUpdate, _auth: dict[str, Any] = Depends(_require_owner)
 ) -> dict[str, str | bool]:
+    # Checked before the credential clean-up, which strips quotes: '"managed"' is
+    # not a mode.
+    _check_upgrade_modes(dict(body.data))
     sanitized = {k: _sanitize_credential(v) for k, v in body.data.items()}
     before = await database.get_config() or {}
     _pair_rent_currencies(sanitized)

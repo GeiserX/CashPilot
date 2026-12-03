@@ -1675,10 +1675,6 @@
     "text": "Ten serwer tylko powiadamia o nowych wydaniach. W Ustawieniach, w sekcji „Informacje i aktualizacje”, ustaw dla niego „Aktualizacje z CashPilot” na „Dozwolone”, a potem spróbuj ponownie.",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "Worker tego serwera ustawia {env}, więc nie przyjmuje aktualizacji z panelu. Aktualizuj go własnym pipeline'em.",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "Tryb aktualizacji musi mieć wartość announce lub managed.",
     "source": "402013346465"

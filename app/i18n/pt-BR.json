@@ -1675,10 +1675,6 @@
     "text": "Este servidor só anuncia novas versões. Em Configurações > Sobre e atualizações, defina Atualizações pelo CashPilot como Permitidas para ele e tente de novo.",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "O worker deste servidor define {env}, então ele não recebe atualizações pelo painel. Atualize-o com o seu próprio pipeline.",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "O modo de atualização deve ser announce ou managed.",
     "source": "402013346465"

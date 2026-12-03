@@ -1675,10 +1675,6 @@
     "text": "Server ini hanya mengumumkan rilis baru. Di Pengaturan, Tentang dan pembaruan, setel Pembaruan dari CashPilot ke Diizinkan untuk server ini, lalu coba lagi.",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "Worker server ini menyetel {env}, jadi server ini tidak menerima pembaruan dari dasbor. Perbarui dengan pipeline Anda sendiri.",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "Mode pembaruan harus announce atau managed.",
     "source": "402013346465"

@@ -1675,10 +1675,6 @@
     "text": "此服务器仅通知新版本。请在“设置”的“关于与更新”中，将此服务器的“来自 CashPilot 的更新”设为“允许”，然后重试。",
     "source": "c241c70651c1"
   },
-  "api.update_locked_on_server": {
-    "text": "此服务器的工作节点设置了 {env}，因此不接受来自仪表板的更新。请使用你自己的流水线更新它。",
-    "source": "3ae46d3f6728"
-  },
   "api.upgrade_mode_invalid": {
     "text": "更新模式必须是 announce 或 managed。",
     "source": "402013346465"
