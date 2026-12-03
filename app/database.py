@@ -4844,7 +4844,8 @@ async def record_alert(
     # on the line next to this call, and a future collector setting
     # error_kind=str(exc) must not smuggle unredacted exception text (which
     # for several providers IS the credential) into a durable, any-role table.
-    if category not in (None, "auth", "transient", "shape"):
+    allowed_categories = ("collector", "log") if kind == "account_disabled" else ("auth", "transient", "shape")
+    if category is not None and category not in allowed_categories:
         category = None
     db = await _get_db()
     try:
