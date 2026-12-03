@@ -1,0 +1,63 @@
+name: Secure VM KVM e2e
+
+# The Linux Secure VM (scripts/cashpilot-vm) in Desktop mode, installed for
+# real on a runner with /dev/kvm, then checked from every side and removed
+# (tests/e2e/cashpilot_vm_kvm.sh). Two more jobs install a copy of the script
+# with one layer of the fence taken out; each must fail exactly the step that
+# checks that layer, so the step is shown to be able to fail.
+on:
+  pull_request:
+    paths:
+      - scripts/cashpilot-vm
+      - tests/e2e/cashpilot_vm_kvm.sh
+      - .github/workflows/cashpilot-vm-e2e.yml
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+# Read-only. The job publishes nothing.
+permissions:
+  contents: read
+
+concurrency:
+  group: cashpilot-vm-e2e-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kvm:
+    name: KVM e2e (${{ matrix.variant }})
+    # Public repository: GitHub's runners are free here, and they have
+    # /dev/kvm. Apple silicon cannot run an amd64 guest under KVM.
+    runs-on: ubuntu-latest
+    # A green run takes about 40 minutes, most of it the guest's first boot
+    # and the proofs; a hung step must not hold the runner for six hours.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # real: every step must pass. no-s: worker-dnat without -s, so step
+        # 4a must fail. no-host-drops: CPVM-FWD without its drops, so step 4b
+        # must fail. A variant job is green only when its step, and no other,
+        # fails.
+        variant: [real, no-s, no-host-drops]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The harness falls back to the newest commit that changed
+          # docker-compose.worker.yml when GitHub does not serve this one.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Let QEMU use /dev/kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+
+      - name: Install, check every layer, remove (${{ matrix.variant }})
+        env:
+          CPVM_E2E_VARIANT: ${{ matrix.variant }}
+          # The guest fetches docker-compose.worker.yml at this commit.
+          CPVM_E2E_REF: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bash tests/e2e/cashpilot_vm_kvm.sh
