@@ -2065,6 +2065,7 @@
   "fleet.costs.currency_saved": "Currency saved. Enter a price per kWh to count electricity.",
   "fleet.costs.enter_price": "Enter your price per kWh first",
   "fleet.costs.help": "Your tariff, as it appears on your bill. Figures below are converted to USD.",
+  "fleet.costs.load_failed": "Running costs could not be loaded. The figures will return on the next refresh.",
   "fleet.costs.price": "Electricity price per kWh",
   "fleet.costs.price_cleared": "Price removed, so electricity is no longer counted. Currency saved.",
   "fleet.costs.saved": "Electricity price saved",

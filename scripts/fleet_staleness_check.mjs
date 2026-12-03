@@ -269,7 +269,10 @@ costs.holdNextEconomics(new Promise((_, reject) => { rejectLatest = reject; }));
 const latestCosts = costs.refresh();
 rejectLatest(new Error('latest costs request failed'));
 await latestCosts;
-check('the latest failed request hides stale running costs', costs.display() === 'none', costs.display());
+check('the latest failed request drops stale running costs but keeps the tariff controls',
+  costs.display() === '' && costs.markup().includes(t('fleet.costs.load_failed'))
+    && !costs.markup().includes('data-slug="ocean"'),
+  costs.display() + ' ' + costs.markup());
 await costs.refresh();
 check('a successful retry shows running costs again', costs.display() === '', costs.display());
 

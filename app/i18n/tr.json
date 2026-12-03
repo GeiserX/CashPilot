@@ -8263,6 +8263,10 @@
     "text": "Faturanızda göründüğü şekliyle tarifeniz. Aşağıdaki rakamlar USD'ye çevrilir.",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "Çalıştırma maliyetleri yüklenemedi. Rakamlar bir sonraki yenilemede geri gelecek.",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "kWh başına elektrik fiyatı",
     "source": "d329e6fcb482"

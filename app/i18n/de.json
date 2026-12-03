@@ -8263,6 +8263,10 @@
     "text": "Dein Tarif, wie er auf deiner Rechnung steht. Die Zahlen unten werden in USD umgerechnet.",
     "source": "cb6d9ae5bb2c"
   },
+  "fleet.costs.load_failed": {
+    "text": "Die Betriebskosten konnten nicht geladen werden. Die Zahlen erscheinen beim nächsten Aktualisieren wieder.",
+    "source": "19cab8e1a7b5"
+  },
   "fleet.costs.price": {
     "text": "Strompreis pro kWh",
     "source": "d329e6fcb482"
