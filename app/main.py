@@ -5601,7 +5601,12 @@ async def _deploy(
         spec = await _fence_gated_spec(spec, docker_conf, merged_env, worker_id, slug, divergence, custom_image)
 
     if raw_command:
-        spec["command"] = orchestrator.filled_catalog_command(raw_command, merged_env)
+        try:
+            spec["command"] = orchestrator.filled_catalog_command(raw_command, merged_env)
+        except ValueError:
+            raise HTTPException(
+                status_code=400, detail=t("api.invalid_value", invalid=t("app.custom.command"))
+            ) from None
     else:
         spec.pop("command", None)
     if is_custom:
