@@ -1988,6 +1988,27 @@ done
     return {"lines": lines, "json": first}
 
 
+def test_undo_of_an_install_that_stopped_before_iptables_was_installed_finishes():
+    # Install wrote install.json, then stopped before pkg_install put iptables
+    # on the host: no host rule of ours can exist, so Undo must not keep its
+    # entry points over a firewall it cannot read.
+    r = _remove_run(
+        r"""
+mkdir -p "$T/units" "$DESKTOP_DIR" "$T/state/cashpilot-vm"; STATE=$T/state/cashpilot-vm
+touch "$WRAPPER" "$BIN"
+DESKTOP=1 OWNER_UID=1000 INSTALL_ID=0123456789abcdef0123456789abcdef INSTALL_PHASE=installing INSTALL_STEP=preflight NET_BASE=10.213.0
+L_USER_CREATED=false; write_install_json
+DESKTOP=0
+# Not installed: the stubbed has() says so, and the commands fail as missing ones do.
+iptables() { return 127; }; iptables-save() { return 127; }
+"""
+    )
+    lines = r["lines"]
+    assert "RC=0" in lines, lines
+    assert r["json"]["left"] == []
+    assert [ln for ln in lines if ln.startswith("HAVE")] == ["HAVE status/remove.json"]
+
+
 def test_remove_keeps_the_user_and_firewalld_entry_that_were_there_before():
     r = _remove_run(
         _DESKTOP_INSTALLED.replace(

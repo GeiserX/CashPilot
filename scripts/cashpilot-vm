@@ -3190,8 +3190,13 @@ leftovers() {
   [ -e "/run/netns/$NS_CHECK" ] && left+=("network namespace $NS_CHECK")
   ip link show "$VETH_HOST" >/dev/null 2>&1 && left+=("interface $VETH_HOST")
   # Read first: under pipefail, grep -q stopping at an early match can fail the pipe.
+  # With no iptables-save installed (an install that stopped before its
+  # packages went in), no host rule of ours exists: every one goes in
+  # through iptables from the same package.
   local rules
-  if ! rules=$(iptables-save 2>/dev/null); then
+  if ! has iptables-save; then
+    :
+  elif ! rules=$(iptables-save 2>/dev/null); then
     left+=("host firewall rules (they could not be read)")
   elif grep -q -e CPVM -e "$TAG" <<<"$rules"; then
     left+=("host firewall rules")
