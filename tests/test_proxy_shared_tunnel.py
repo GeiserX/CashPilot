@@ -11363,6 +11363,24 @@ class TestCodeRabbitRoundFourteenFollowups:
         assert not proxy_tunnel._trips_unrecorded  # on disk and stopped: memory let it go
         assert "cashpilot-m1-p3" in proxy_tunnel.tripped_copies()
 
+    def test_a_trip_record_already_written_is_flushed_before_the_hold_counts_as_recorded(self):
+        """The record already names m1, but the write that said so may not be on disk: its folder is flushed,
+        and a flush that fails keeps the trip in memory for the beats."""
+        proxy_tunnel._write_names(proxy_tunnel.TRIPPED_MARKER, {"cashpilot-m1-p3"})
+        sync = proxy_tunnel._sync_folder
+
+        def trips_not_flushed(path):
+            if path == proxy_tunnel.TRIPPED_MARKER:
+                raise proxy_tunnel._NotFlushed(errno.EIO, "folder not flushed")
+            return sync(path)
+
+        with (
+            patch.object(proxy_tunnel, "_sync_folder", trips_not_flushed),
+            pytest.raises(proxy_tunnel.ProxyTunnelError),
+        ):
+            proxy_tunnel._hold_for_trip("cashpilot-m1-p3")
+        assert "cashpilot-m1-p3" in proxy_tunnel._trips_unrecorded
+
     def test_a_new_trip_stops_its_copy_when_the_stop_record_cannot_be_read(self, docker):
         _deploy("m1")
         m1, tunnel = docker.named("cashpilot-m1-p3"), docker.named("cashpilot-tunnel-p3")
