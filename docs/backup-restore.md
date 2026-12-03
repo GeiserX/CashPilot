@@ -80,10 +80,11 @@ OUT="cashpilot-backup-$(date +%Y%m%d)"
 # the container. Then THE key: without it the database is half a backup.
 # The session key is only present if CASHPILOT_SECRET_KEY is unset, so its
 # absence is fine. The fleet key keeps the UI's id for the boxes that check
-# it: it is absent only if the fleet port was off from the first start, and
-# a key that is there but cannot be copied stops the backup, so the old one
-# stays. umask 077 makes every file and the directory private to you from the
-# start. The subshell keeps that umask out of your shell.
+# it: it is absent only if the fleet port was off from the first start. The
+# container answers yes or no. Any other answer (docker exec failed), or a key
+# that is there but cannot be copied, stops the backup, so the old one stays.
+# umask 077 makes every file and the directory private to you from the start.
+# The subshell keeps that umask out of your shell.
 ( umask 077 &&
 rm -rf "$OUT.part" && mkdir -p "$OUT.part" &&
 docker exec cashpilot-ui python -c \
@@ -92,9 +93,13 @@ docker exec cashpilot-ui python -c \
 docker cp cashpilot-ui:/data/.fernet_key "$OUT.part/.fernet_key" &&
 { docker cp cashpilot-ui:/data/.secret_key "$OUT.part/.secret_key" 2>/dev/null \
   || echo "no .secret_key (CASHPILOT_SECRET_KEY is set in the environment), fine"; } &&
-{ if docker exec cashpilot-ui sh -c "test -e /data/.identity_key"; then
-    docker cp cashpilot-ui:/data/.identity_key "$OUT.part/.identity_key"
-  else echo "no .identity_key (the fleet port was always off), fine"; fi; } &&
+{ FLEET_KEY="$(docker exec cashpilot-ui sh -c \
+    'if [ -e /data/.identity_key ]; then echo yes; else echo no; fi')" &&
+  case "$FLEET_KEY" in
+    yes) docker cp cashpilot-ui:/data/.identity_key "$OUT.part/.identity_key" ;;
+    no) echo "no .identity_key (the fleet port was always off), fine" ;;
+    *) echo "could not check the container for .identity_key; the last backup is kept" >&2; false ;;
+  esac; } &&
 rm -rf "$OUT" && mv "$OUT.part" "$OUT" ) &&
 chmod 700 "$OUT" && chmod 600 "$OUT"/cashpilot.db "$OUT"/.*key &&
 ls -la "$OUT"
