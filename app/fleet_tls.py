@@ -85,16 +85,17 @@ STARTUP_TIMEOUT = 5.0
 LOCK_TIMEOUT = 5.0
 LOCK_POLL = 0.05
 
-#: How long a fleet server whose loop failed waits for requests already in the
-#: app (an earnings import still writing) before it cancels them. Shorter than
-#: the STOP_TIMEOUT ``stop()`` waits, so the lifespan never closes the database under
-#: a request that is still running.
-FAILED_DRAIN_TIMEOUT = 5.0
+#: How long the fleet server, once it stops for any reason, waits for requests
+#: still in the app (an earnings import still writing) before it cancels them.
+#: ``stop()`` waits for this drain, so the lifespan never closes the database
+#: under a request that is still running.
+DRAIN_TIMEOUT = 5.0
 #: How long the drain then waits for the cancelled requests to finish their
-#: own cleanup. FAILED_DRAIN_TIMEOUT plus this stays under STOP_TIMEOUT.
-FAILED_CANCEL_TIMEOUT = 2.0
+#: own cleanup before it gives up on them with a warning.
+CANCEL_TIMEOUT = 2.0
 #: How long ``stop()`` waits for the fleet server to shut down before it
-#: cancels it. A drain already running is still waited for, within its own bounds.
+#: cancels it. The drain is still waited for, within its own bounds, so
+#: ``stop()`` takes at most STOP_TIMEOUT + DRAIN_TIMEOUT + CANCEL_TIMEOUT.
 STOP_TIMEOUT = 10.0
 
 #: Directory fsync errors that only mean "this filesystem does not do that".
@@ -1045,35 +1046,57 @@ class FleetListener:
             self.fleet_app.closed = True
 
     async def _drain_requests(self) -> None:
-        """Wait for requests already in the app, then cancel the ones still running.
+        """Wait for requests still in the app, cancel the ones that outlive the wait, then close every connection.
 
-        uvicorn does this in its own shutdown, which a failed main loop never
-        reaches. The app gate is closed first, so nothing new starts meanwhile.
+        Every way the server ends comes here. uvicorn's own shutdown cancels
+        the requests left after its grace period without waiting for them, and
+        a failed or cancelled main loop never reaches that shutdown at all.
+        The app gate is closed first, so nothing new starts meanwhile, and the
+        connections are only closed at the end, so a request that finishes in
+        the wait still sends its answer.
         """
-        state = getattr(self.server, "server_state", None)
-        running = [task for task in list(getattr(state, "tasks", None) or []) if not task.done()]
-        if not running:
-            return
-        _done, pending = await asyncio.wait(running, timeout=FAILED_DRAIN_TIMEOUT)
-        if pending:
-            logger.warning("Cancelling %d fleet request(s) still running after the fleet port stopped.", len(pending))
-            for task in pending:
-                task.cancel()
-            _done, still = await asyncio.wait(pending, timeout=FAILED_CANCEL_TIMEOUT)
-            if still:
+        try:
+            state = getattr(self.server, "server_state", None)
+            running = [task for task in list(getattr(state, "tasks", None) or []) if not task.done()]
+            if not running:
+                return
+            _done, pending = await asyncio.wait(running, timeout=DRAIN_TIMEOUT)
+            if pending:
                 logger.warning(
-                    "%d fleet request(s) still running %g s after being cancelled; the fleet port stops without them.",
-                    len(still),
-                    FAILED_CANCEL_TIMEOUT,
+                    "Cancelling %d fleet request(s) still running after the fleet port stopped.", len(pending)
                 )
+                for task in pending:
+                    task.cancel()
+                _done, still = await asyncio.wait(pending, timeout=CANCEL_TIMEOUT)
+                if still:
+                    logger.warning(
+                        "%d fleet request(s) still running %g s after being cancelled; "
+                        "the fleet port stops without them.",
+                        len(still),
+                        CANCEL_TIMEOUT,
+                    )
+        finally:
+            self._close_connections()
+
+    def _close_connections(self) -> None:
+        """Close every transport the fleet server still has, the ones still in their TLS handshake included."""
+        for server in getattr(self.server, "servers", None) or []:
+            # A connection still in its handshake is in no list below: asyncio
+            # 3.13+ closes it here. uvloop and 3.12 cannot, and the closed
+            # FleetApp answers it 503 if it ever finishes the handshake.
+            if hasattr(server, "close_clients"):
+                server.close_clients()
+        state = getattr(self.server, "server_state", None)
+        for connection in list(getattr(state, "connections", None) or []):
+            transport = getattr(connection, "transport", None)
+            if transport is not None and not transport.is_closing():
+                transport.close()
 
     async def _serve(self, sock: socket.socket, eid: str) -> None:
         """Run the fleet server. This task owns the status from "running" on."""
-        failed = False
         try:
             await self.server.serve(sockets=[sock])
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - uvicorn exits the process on startup errors
-            failed = True
             _set_status(state="listener_failed", port=self.port, error=str(exc) or type(exc).__name__, endpoint_id=eid)
             logger.error("The fleet port stopped: %s. The dashboard keeps working on its own port.", exc)
         finally:
@@ -1093,35 +1116,29 @@ class FleetListener:
                     logger.info("The fleet port closed.")
                 else:
                     logger.error("The fleet port stopped. The dashboard keeps working on its own port.")
+            # No new connections.
             for server in getattr(self.server, "servers", None) or []:
                 server.close()
-                # A connection still in its TLS handshake is not in uvicorn's
-                # connections below yet: it could finish the handshake later.
-                # The closed FleetApp answers it 503; where the loop can, close
-                # every accepted transport too (asyncio 3.13+, not uvloop).
-                if hasattr(server, "close_clients"):
-                    server.close_clients()
             with contextlib.suppress(OSError):
                 sock.close()
-            # uvicorn closes open connections only in its own shutdown, which a
-            # failed or cancelled main loop never reaches. A keep-alive
-            # connection would then still reach the app after the Fleet page
-            # says the port is closed. Shut them down the way uvicorn does.
+            # uvicorn shuts its connections down only in its own shutdown,
+            # which a failed or cancelled main loop never reaches. Do it the
+            # way uvicorn does: an idle keep-alive connection closes now, and
+            # one with a request in the app sends that answer, then closes.
             state = getattr(self.server, "server_state", None)
             for connection in list(getattr(state, "connections", None) or []):
                 with contextlib.suppress(Exception):
                     connection.shutdown()
-            # Nor does it wait for the requests still in the app: stop() would
-            # return and the lifespan close the database under them.
-            # Its own task, shielded: when stop() runs out of time and cancels
-            # this one, the drain still cancels what is left, and stop() waits
-            # for it.
-            if failed:
-                self.drain = asyncio.ensure_future(self._drain_requests())
-                await asyncio.shield(self.drain)
+            # Then wait for the requests still in the app, on every way out:
+            # otherwise stop() returns and the lifespan closes the database
+            # under them. Its own task, shielded: when stop() runs out of time
+            # and cancels this one, the drain still cancels what is left and
+            # closes the connections, and stop() waits for it.
+            self.drain = asyncio.ensure_future(self._drain_requests())
+            await asyncio.shield(self.drain)
 
     async def stop(self) -> None:
-        """Stop the fleet server, then wait for a drain of its requests still running.
+        """Stop the fleet server, then wait for the drain of its requests still running.
 
         Every wait is shielded: a caller that times out or is cancelled while
         waiting here cancels neither the server task nor the drain, and a
@@ -1139,6 +1156,6 @@ class FleetListener:
                 self.task.cancel()
                 await asyncio.wait([self.task])
         if self.drain is not None:
-            # Bounded by FAILED_DRAIN_TIMEOUT and FAILED_CANCEL_TIMEOUT.
+            # Bounded by DRAIN_TIMEOUT and CANCEL_TIMEOUT.
             with contextlib.suppress(Exception):
                 await asyncio.shield(self.drain)
