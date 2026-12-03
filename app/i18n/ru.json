@@ -8807,6 +8807,34 @@
     "text": "Как это работает",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Порт парка закрыт: <code>{path}</code> не является действительным ключом. Восстановите его из резервной копии или удалите и перезапустите CashPilot, чтобы создать новый ключ. С новым ключом каждую машину нужно связать заново. Панель продолжает работать.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "Копировать ключ",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Ключ этого UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Порт парка {port} не открылся: {error}. Машины продолжают отправлять отчёты через порт панели.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "Машины и телефоны также могут отправлять отчёты по TLS на порт <code>{port}</code> и проверять там этот ключ, поэтому никакая другая машина не сможет выдать себя за этот UI.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "Порт парка выключен (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Порт парка закрыт: CashPilot не смог записать свой ключ в {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "контейнера-пробы",
     "source": "2f50953c9504"

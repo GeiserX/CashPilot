@@ -8807,6 +8807,34 @@
     "text": "Hoe het werkt",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "De vlootpoort is dicht: <code>{path}</code> is geen geldige sleutel. Zet hem terug uit je back-up, of verwijder hem en herstart CashPilot om een nieuwe sleutel te maken. Met een nieuwe sleutel moet elke machine opnieuw koppelen. Het dashboard blijft werken.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "Sleutel kopiëren",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Sleutel van deze UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "De vlootpoort {port} ging niet open: {error}. Machines blijven rapporteren via de dashboardpoort.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "Machines en telefoons kunnen ook via TLS op poort <code>{port}</code> rapporteren en daar deze sleutel controleren, zodat geen andere machine zich als deze UI kan voordoen.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "De vlootpoort staat uit (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "De vlootpoort is dicht: CashPilot kon zijn sleutel niet schrijven in {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "een probe",
     "source": "2f50953c9504"

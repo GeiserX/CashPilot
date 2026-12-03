@@ -8807,6 +8807,34 @@
     "text": "Jak to działa",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "Port floty jest zamknięty: <code>{path}</code> nie jest prawidłowym kluczem. Przywróć go z kopii zapasowej albo usuń go i uruchom ponownie CashPilot, aby utworzyć nowy klucz. Z nowym kluczem każdą maszynę trzeba sparować ponownie. Panel działa dalej.",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "Kopiuj klucz",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "Klucz tego UI:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "Port floty {port} nie otworzył się: {error}. Maszyny nadal raportują przez port panelu.",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "Maszyny i telefony mogą też raportować przez TLS na porcie <code>{port}</code> i tam sprawdzać ten klucz, więc żadna inna maszyna nie może podszyć się pod to UI.",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "Port floty jest wyłączony (CASHPILOT_FLEET_PORT=off).",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "Port floty jest zamknięty: CashPilot nie mógł zapisać swojego klucza w {path} ({error}).",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "sondy",
     "source": "2f50953c9504"

@@ -18,7 +18,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from app import auth, database, i18n, login_rate_limit, setup_token, themes, version
+from app import auth, database, fleet_tls, i18n, login_rate_limit, setup_token, themes, version
 from app.i18n import t
 
 __all__ = [
@@ -63,6 +63,8 @@ templates.env.globals["app_version"] = version.display
 templates.env.globals["worker_image"] = lambda: (
     f"drumsergio/cashpilot-worker:{series}" if (series := version.series(version.current())) else None
 )
+# The UI's fleet key and the state of its fleet port (app/fleet_tls.py), for Add a box.
+templates.env.globals["fleet_identity"] = lambda: fleet_tls.status()
 # The built-in themes (app/themes.json): the picker lists them, and the pre-paint
 # script gets the ids and the default so an unknown stored value falls back.
 templates.env.globals["themes"] = themes.THEME_LIST

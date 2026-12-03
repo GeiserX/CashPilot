@@ -8807,6 +8807,34 @@
     "text": "仕組み",
     "source": "9c870aa6e5e9"
   },
+  "fleet.identity.broken_html": {
+    "text": "フリートポートは閉じています: <code>{path}</code> は有効なキーではありません。バックアップから復元するか、削除して CashPilot を再起動し、新しいキーを作成してください。新しいキーにすると、すべてのマシンを再ペアリングします。ダッシュボードは引き続き動作します。",
+    "source": "86fa44a6f9a8"
+  },
+  "fleet.identity.copy": {
+    "text": "キーをコピー",
+    "source": "e47c8bae740d"
+  },
+  "fleet.identity.label": {
+    "text": "この UI のキー:",
+    "source": "99143d43171e"
+  },
+  "fleet.identity.listener_failed": {
+    "text": "フリートポート {port} を開けませんでした: {error}。マシンは引き続きダッシュボードのポートで報告します。",
+    "source": "d8a9687b4db0"
+  },
+  "fleet.identity.note_html": {
+    "text": "マシンやスマートフォンはポート <code>{port}</code> で TLS 経由でも報告でき、そこでこのキーを確認できます。そのため、他のマシンがこの UI になりすますことはできません。",
+    "source": "5d8ce3da5ead"
+  },
+  "fleet.identity.off": {
+    "text": "フリートポートはオフです (CASHPILOT_FLEET_PORT=off)。",
+    "source": "9e5af5a98a2a"
+  },
+  "fleet.identity.unwritable": {
+    "text": "フリートポートは閉じています: CashPilot は {path} にキーを書き込めませんでした ({error})。",
+    "source": "b39a3690799c"
+  },
   "fleet.iso.a_probe": {
     "text": "プローブ",
     "source": "2f50953c9504"
