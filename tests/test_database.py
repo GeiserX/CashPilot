@@ -303,6 +303,37 @@ class TestConfig:
 
         asyncio.run(run())
 
+    def test_repocket_account_save_and_observation_keep_subsecond_order(self, db):
+        async def run():
+            email = "current@example.test"
+            times = iter(("2026-12-03 15:00:00.100", "2026-12-03 15:00:00.200"))
+            conn = await database._get_db()
+            await conn.create_function("strftime", 2, lambda *_: next(times))
+            await database.set_config("repocket_email", email)
+            assert (await database.get_config_updated_at())["repocket_email"] == "2026-12-03 15:00:00.100"
+            await database.upsert_earnings("repocket", 3, "USD", repocket_email=email)
+            assert await database.get_latest_balance("repocket", "USD", account_key="repocket_email") == 3
+
+        asyncio.run(run())
+
+    def test_repocket_recovery_does_not_remove_a_previous_account_payout(self, db):
+        async def run():
+            email = "current@example.test"
+            payout = await database.record_probable_payout("repocket", 3, "USD")
+            await database.set_config("repocket_email", email)
+            conn = await database._get_db()
+            try:
+                await conn.execute(
+                    "UPDATE payouts SET detected_at = datetime('now', '-1 minute') WHERE id = ?", (payout,)
+                )
+                await conn.commit()
+            finally:
+                await conn.close()
+            assert not await database.withdraw_recovered_payout("repocket", 3, currency="USD", repocket_email=email)
+            assert [row["id"] for row in await database.get_payouts("repocket")] == [payout]
+
+        asyncio.run(run())
+
     def test_repocket_email_timestamp_tracks_account_changes(self, db):
         async def run():
             email = "first@example.test"
