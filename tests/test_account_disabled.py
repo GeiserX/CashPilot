@@ -320,6 +320,7 @@ class _Alerts:
     def restart_ui(self):
         """What a UI restart forgets: everything in memory. The tables stay."""
         main._account_disabled.clear()
+        main._balance_reads.clear()
         main._account_disabled_clear_failed.clear()
         main._collector_says_disabled.clear()
         main._disabled_by_logs.clear()
@@ -330,6 +331,7 @@ class _Alerts:
 @pytest.fixture(autouse=True)
 def _clean_state(monkeypatch):
     monkeypatch.setattr(main, "_account_disabled", {})
+    monkeypatch.setattr(main, "_balance_reads", {})
     monkeypatch.setattr(main, "_account_disabled_clear_failed", set())
     monkeypatch.setattr(main, "_collector_says_disabled", set())
     monkeypatch.setattr(main, "_disabled_by_logs", {})
@@ -525,6 +527,61 @@ class TestTheWayOut:
         alerts.run([_status("a", 1, status="exited", fatal_at="2026-11-03T00:00:00Z")])
         assert "iproyal" in main._account_disabled
         assert alerts.pushed == ["account_disabled"]
+
+    def test_an_older_worker_refusal_does_not_replace_a_newer_cached_one(self):
+        alerts = _Alerts()
+        alerts.balance_read(datetime(2026, 11, 2, 9, 0, tzinfo=UTC))
+        main._collected_ok_last_run = {"iproyal"}
+        alerts.run([_status("alpha", 1, status="exited", fatal_at="2026-11-02T10:00:00Z")])
+        alerts.run([_status("bravo", 2, status="exited", fatal_at="2026-11-02T08:00:00Z")])
+        assert ("account_disabled", "iproyal") in alerts.rows
+        alerts.run(_UP)
+        assert ("account_disabled", "iproyal") not in alerts.rows
+
+    def test_a_failed_balance_stamp_write_does_not_hide_a_newer_refusal(self):
+        alerts = _Alerts()
+        read_at = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
+        with patch.object(main.database, "set_config", AsyncMock(side_effect=RuntimeError("database locked"))):
+            asyncio.run(main._record_balance_reads({"iproyal": read_at}))
+        main._collected_ok_last_run = {"iproyal"}
+        alerts.run([_status("alpha", 1, status="exited", fatal_at="2026-11-02T08:00:00Z")])
+        assert ("account_disabled", "iproyal") not in alerts.rows
+        alerts.run([_status("alpha", 1, status="exited", fatal_at="2026-11-02T10:00:00Z")])
+        assert ("account_disabled", "iproyal") in alerts.rows
+
+    def test_a_failed_account_alert_write_keeps_the_existing_container_alert(self):
+        alerts = _Alerts()
+        down = {**_status("alpha", 1, status="exited", fatal=None), "finished_at": "2026-10-01T00:00:00Z"}
+        alerts.run([down], health_check=True)
+        record = alerts.record
+
+        async def refuse_account_only(kind, subject, message, **kwargs):
+            if kind == "account_disabled":
+                raise RuntimeError("database locked")
+            return await record(kind, subject, message, **kwargs)
+
+        alerts.record = refuse_account_only
+        alerts.run([down, _status("bravo", 2)], health_check=True)
+        assert ("container", "iproyal") in alerts.rows
+        assert "iproyal" not in main._account_disabled
+
+    def test_restart_does_not_restore_a_collector_refusal_older_than_a_saved_read(self):
+        row = {
+            "kind": "account_disabled",
+            "subject": "iproyal",
+            "message": "IPRoyal Pawns has disabled this account.",
+            "category": "collector",
+            "created_at": "2026-10-31 10:00:00",
+        }
+        with (
+            patch.object(main.database, "list_alerts", AsyncMock(return_value=[row])),
+            patch.object(main.database, "get_config", AsyncMock(return_value="2026-10-31T11:00:00Z")),
+        ):
+            asyncio.run(main._warm_collector_alerts())
+        assert "iproyal" not in main._account_disabled
+        assert "iproyal" in main._account_disabled_clear_failed
+        _Alerts().run(_UP)
+        assert "iproyal" not in main._account_disabled_clear_failed
 
     def test_only_services_that_declare_the_signal_get_a_stamp(self):
         alerts = _Alerts()

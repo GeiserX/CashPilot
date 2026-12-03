@@ -600,6 +600,17 @@ class TestAlerts:
 
         asyncio.run(run())
 
+    def test_failed_delivery_leaves_a_refusal_refreshed_by_another_source(self, db):
+        async def run():
+            row_id = await database.record_alert("account_disabled", "iproyal", "refused", category="log")
+            assert row_id is not None
+            assert await database.record_alert("account_disabled", "iproyal", "refused", category="collector") is None
+            assert not await database.delete_alert(row_id, expected_category="log")
+            assert (await database.list_alerts())[0]["category"] == "collector"
+            assert await database.delete_alert(row_id, expected_category="collector")
+
+        asyncio.run(run())
+
     def test_alternating_messages_do_not_defeat_the_cooldown(self, db):
         """Regression: dedupe used to compare only against the LAST message.
 
