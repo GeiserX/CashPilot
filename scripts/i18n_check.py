@@ -481,7 +481,9 @@ def _check_json_unicode(tree, path: pathlib.Path) -> None:
                 raise ParseError(f"{path}: JSON contains a lone Unicode surrogate") from e
 
 
-def _parse_json(path: pathlib.Path, raw: str | None = None, *, flat: bool = False) -> tuple[dict, dict, dict]:
+def _parse_json(
+    path: pathlib.Path, raw: str | None = None, *, flat: bool = False, locale_root: bool = True
+) -> tuple[dict, dict, dict]:
     """Parse path, or raw text already read from it: (tree, flat texts, inline hashes)."""
     try:
         if raw is None:
@@ -498,7 +500,8 @@ def _parse_json(path: pathlib.Path, raw: str | None = None, *, flat: bool = Fals
                 raise ParseError(f"{path}: nested key {key!r}; use literal top-level message keys")
     out: dict = {}
     hashes: dict = {}
-    _flatten(tree, None, out, path, hashes)
+    root = _drop_locale_root(tree, locale_of(path, "json")) if locale_root and not flat else tree
+    _flatten(root, None, out, path, hashes)
     return tree, out, hashes
 
 
@@ -672,24 +675,29 @@ def load(path: pathlib.Path, fmt: str, i18next: bool, *, flat_json: bool = False
     else:
         raise ParseError(f"unknown format {fmt!r}")
     if i18next:
-        entries = group_i18next_plurals(entries)
-        if hashes:
-            # A family is current only when every form carries the same hash;
-            # a form without one, or forms stamped against different English,
-            # make the family stale.
-            families: dict = {}
-            for base, forms in entries.items():
-                if not isinstance(forms, dict):
-                    continue
-                found = {hashes.get(f"{base}_{q}") for q in forms}
-                if found != {None}:
-                    families[base] = found.pop() if len(found) == 1 else "mixed"
-            for base, forms in entries.items():
-                if isinstance(forms, dict):
-                    for q in forms:
-                        hashes.pop(f"{base}_{q}", None)
-            hashes.update(families)
+        entries = _group_i18next_with_hashes(entries, hashes)
     return entries, hashes
+
+
+def _group_i18next_with_hashes(entries: dict, hashes: dict | None) -> dict:
+    entries = group_i18next_plurals(entries)
+    if hashes:
+        # A family is current only when every form carries the same hash;
+        # a form without one, or forms stamped against different English,
+        # make the family stale.
+        families: dict = {}
+        for base, forms in entries.items():
+            if not isinstance(forms, dict):
+                continue
+            found = {hashes.get(f"{base}_{q}") for q in forms}
+            if found != {None}:
+                families[base] = found.pop() if len(found) == 1 else "mixed"
+        for base, forms in entries.items():
+            if isinstance(forms, dict):
+                for q in forms:
+                    hashes.pop(f"{base}_{q}", None)
+        hashes.update(families)
+    return entries
 
 
 # ---------------------------------------------------------------------------
@@ -1179,7 +1187,9 @@ def _leading_comments(path: pathlib.Path) -> str:
     return "\n".join(head) + "\n" if head else ""
 
 
-def write_json_inline(path: pathlib.Path, hashes: dict, checked: tuple[dict, dict], *, flat: bool = False) -> None:
+def write_json_inline(
+    path: pathlib.Path, hashes: dict, checked: tuple[dict, dict], *, flat: bool = False, locale_root: bool = True
+) -> None:
     """Rewrite a JSON locale file with every hashed leaf as {"text", "source"}.
 
     `checked` is (texts, inline hashes) as the check read them; a file that
@@ -1189,7 +1199,7 @@ def write_json_inline(path: pathlib.Path, hashes: dict, checked: tuple[dict, dic
     """
     changed = ParseError(f"{path}: the file changed while it was being checked; run again")
     raw = path.read_text(encoding="utf-8")
-    tree, texts, inline = _parse_json(path, raw, flat=flat)
+    tree, texts, inline = _parse_json(path, raw, flat=flat, locale_root=locale_root)
     if (texts, inline) != checked:
         raise changed
 
@@ -1203,7 +1213,8 @@ def write_json_inline(path: pathlib.Path, hashes: dict, checked: tuple[dict, dic
             elif isinstance(v, dict) and not _is_inline(v):
                 walk(v, key)
 
-    walk(tree, None)
+    root = _drop_locale_root(tree, locale_of(path, "json")) if locale_root and not flat else tree
+    walk(root, None)
     _write_atomic(path, json.dumps(tree, ensure_ascii=False, indent=2) + "\n", raw)
 
 
@@ -1234,8 +1245,23 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         source_format = detect_format(args.source) if args.format == "auto" else args.format
-        source, _ = load(args.source, source_format, args.i18next_plurals, flat_json=args.flat_json)
+        source_root = None
+        rooted_source = None
+        if source_format == "json":
+            tree, source, _ = _parse_json(args.source, flat=args.flat_json)
+            if not args.flat_json and _drop_locale_root(tree, locale_of(args.source, "json")) is not tree:
+                (source_root,) = tree
+                rooted_source = {}
+                _flatten(tree, None, rooted_source, args.source, {})
+            if args.i18next_plurals:
+                source = group_i18next_plurals(source)
+                if rooted_source is not None:
+                    rooted_source = group_i18next_plurals(rooted_source)
+        else:
+            source, _ = load(args.source, source_format, args.i18next_plurals)
         source = _drop_ignored(source, args.ignore)
+        if rooted_source is not None:
+            rooted_source = _drop_ignored(rooted_source, args.ignore)
     except (ParseError, OSError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
@@ -1251,7 +1277,23 @@ def main(argv: list[str] | None = None) -> int:
             # Read before the parse: a write later refuses any change since.
             # Only the catalog writer needs it; XML keeps its own encoding declaration.
             raw = path.read_text(encoding="utf-8") if fmt == "catalog" and path.is_file() else None
-            whole, inline = load(path, fmt, args.i18next_plurals, flat_json=args.flat_json)
+            compared_source = source
+            json_locale_root = source_format != "json" or source_root is not None
+            if fmt == "json":
+                tree, whole, inline = _parse_json(path, flat=args.flat_json, locale_root=json_locale_root)
+                # A root shared by differently named locales is a message path.
+                if (
+                    rooted_source is not None
+                    and source_root is not None
+                    and _drop_locale_root(tree, source_root) is not tree
+                    and _drop_locale_root(tree, locale_of(path, "json")) is tree
+                ):
+                    compared_source = rooted_source
+                if args.i18next_plurals:
+                    whole = _group_i18next_with_hashes(whole, inline)
+                inline = inline or None
+            else:
+                whole, inline = load(path, fmt, args.i18next_plurals)
             snapshot = (dict(whole), dict(inline or {}))
             # Ignored keys leave the comparison, never the file a stamp rewrites.
             target = _drop_ignored(whole, args.ignore)
@@ -1283,10 +1325,12 @@ def main(argv: list[str] | None = None) -> int:
             # A key that fails the check keeps its old hash, so a stale
             # translation that is still wrong stays marked stale.
             failing = check_target(
-                source, target, None, source_java=source_format == "android", target_java=fmt == "android"
+                compared_source, target, None, source_java=source_format == "android", target_java=fmt == "android"
             )
             bad = {k for kind in ("missing", "placeholder") for k, _ in failing[kind]}
-            n = stamp(source, {k: v for k, v in target.items() if k not in bad}, hashes, args.restamp, args.stamp)
+            n = stamp(
+                compared_source, {k: v for k, v in target.items() if k not in bad}, hashes, args.restamp, args.stamp
+            )
             if n:
                 try:
                     if fmt == "catalog":
@@ -1295,7 +1339,7 @@ def main(argv: list[str] | None = None) -> int:
                         sidecar.parent.mkdir(parents=True, exist_ok=True)
                         _write_atomic(sidecar, json.dumps(hashes, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
                     else:
-                        write_json_inline(path, hashes, snapshot, flat=args.flat_json)
+                        write_json_inline(path, hashes, snapshot, flat=args.flat_json, locale_root=json_locale_root)
                 except (OSError, ParseError) as e:
                     print(
                         f"error: writing the hashes for {path} failed: {e}. Earlier targets stay stamped.",
@@ -1305,7 +1349,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{path}: stamped {n} key(s)")
 
         found = check_target(
-            source, target, hashes, source_java=source_format == "android", target_java=fmt == "android"
+            compared_source, target, hashes, source_java=source_format == "android", target_java=fmt == "android"
         )
         counts = ", ".join(f"{len(v)} {k}" for k, v in found.items() if v) or "ok"
         print(f"{path}: {counts}")
