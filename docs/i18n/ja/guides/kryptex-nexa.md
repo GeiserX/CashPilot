@@ -1,9 +1,11 @@
 ---
-source_hash: d7f08075e890
+source_hash: b17203b1fe1e
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[Kryptex アカウントを作成](https://pool.kryptex.com/?ref=2444cca8). Profile に表示されるマイニングユーザー名を使います。登録リンクは紹介リンクです。
+[Kryptex アカウントを作成](https://pool.kryptex.com/?ref=2444cca8). Profile に表示されるマイニングユーザー名を使います。
+
+<small>{'text': '紹介リンク: CashPilot のメンテナーはこのリンクから手数料を得る場合があり、それが CashPilot を無料で維持・保守する助けになります。', 'source': '9f923a7ea8ab'}</small>
 
 GPU で lolMiner を実行して Nexa をマイニングします。 Kryptex のダッシュボードで残高を確認します。
 

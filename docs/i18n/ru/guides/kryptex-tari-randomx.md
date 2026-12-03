@@ -1,9 +1,11 @@
 ---
-source_hash: b15f461a505b
+source_hash: 53a30b122cec
 ---
 # Kryptex Pool (Tari RandomX) { #kryptex-pool-tari-randomx }
 
-[Создайте аккаунт Kryptex](https://pool.kryptex.com/?ref=2444cca8). Используйте имя майнера из раздела Profile. Ссылка регистрации реферальная.
+[Создайте аккаунт Kryptex](https://pool.kryptex.com/?ref=2444cca8). Используйте имя майнера из раздела Profile.
+
+<small>{'text': 'Реферальная ссылка: мейнтейнер CashPilot может получать с неё комиссию, которая помогает CashPilot оставаться бесплатным и поддерживаемым.', 'source': '9f923a7ea8ab'}</small>
 
 Запустите XMRig на CPU, чтобы майнить Tari RandomX.
 

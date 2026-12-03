@@ -1,5 +1,5 @@
 ---
-source_hash: 257761f21da5
+source_hash: 1c2fe4bff8cc
 ---
 # Premiers pas { #getting-started }
 
@@ -325,7 +325,7 @@ Vérifiez l'espace libre du système de fichiers qui contient le répertoire con
 
 ## Services pris en charge { #supported-services }
 
-CashPilot prend en charge **<!-- n:live -->60<!-- /n --> services** actifs ou en bêta, répartis en six catégories :
+CashPilot prend en charge **<!-- n:live -->64<!-- /n --> services** actifs ou en bêta, répartis en six catégories :
 
 - **Partage de bande passante** (<!-- n:bandwidth -->19<!-- /n -->) : partagez votre bande passante internet pour des revenus passifs
 - **DePIN** (<!-- n:depin -->16<!-- /n -->) : réseaux d'infrastructure physique décentralisés
@@ -334,7 +334,7 @@ CashPilot prend en charge **<!-- n:live -->60<!-- /n --> services** actifs ou en
 - **Minage** (<!-- n:mining -->14<!-- /n -->) : déployez un mineur ou suivez un pool par son adresse de paiement ([Minage](mining.md))
 - **Capteurs** : diffusez des données de correction GNSS depuis une [station onocoy](guides/onocoy.md)
 
-Parmi eux, **<!-- n:docker -->30<!-- /n -->** peuvent être déployés et gérés automatiquement via Docker. Le catalogue suit les <!-- n:tracked -->30<!-- /n --> autres (<!-- n:extension -->19<!-- /n --> extensions de navigateur, apps ou nœuds autogérés, <!-- n:gpu -->7<!-- /n --> nœuds GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minage). CashPilot lit leurs soldes là où un collecteur existe.
+Parmi eux, **<!-- n:docker -->31<!-- /n -->** peuvent être déployés et gérés automatiquement via Docker. Le catalogue suit les <!-- n:tracked -->30<!-- /n --> services externes (<!-- n:extension -->19<!-- /n --> extensions de navigateur, apps ou nœuds autogérés, <!-- n:gpu -->7<!-- /n --> nœuds GPU, <!-- n:mining_pools -->4<!-- /n --> pools de minage). CashPilot lit leurs soldes là où un collecteur existe. <!-- n:manual_miners -->3<!-- /n --> autres entrées de minage renvoient à des guides de configuration externe et aux tableaux de bord des fournisseurs.
 
 Parcourez le catalogue complet dans la section [Guides des services](guides/index.md).
 

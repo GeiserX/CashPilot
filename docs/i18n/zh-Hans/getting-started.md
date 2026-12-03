@@ -1,5 +1,5 @@
 ---
-source_hash: 257761f21da5
+source_hash: 1c2fe4bff8cc
 ---
 # 快速入门 { #getting-started }
 
@@ -323,7 +323,7 @@ Docker 的数据根目录下，但并不总是如此。`docker info --format '{{
 
 ## 支持的服务 { #supported-services }
 
-CashPilot 支持 **<!-- n:live -->60<!-- /n --> 个**处于活跃或测试阶段的服务，分为六个类别：
+CashPilot 支持 **<!-- n:live -->64<!-- /n --> 个**处于活跃或测试阶段的服务，分为六个类别：
 
 - **带宽共享**（<!-- n:bandwidth -->19<!-- /n -->）：共享你的互联网带宽，获得被动收入
 - **DePIN**（<!-- n:depin -->16<!-- /n -->）：去中心化物理基础设施网络
@@ -332,7 +332,7 @@ CashPilot 支持 **<!-- n:live -->60<!-- /n --> 个**处于活跃或测试阶段
 - **挖矿**（<!-- n:mining -->14<!-- /n -->）：部署矿机程序，或按付款地址跟踪矿池（[挖矿](mining.md)）
 - **传感器**：从 [onocoy 基站](guides/onocoy.md)流式传输 GNSS 校正数据
 
-其中，**<!-- n:docker -->30<!-- /n -->** 个可以通过 Docker 自动部署和管理。目录还跟踪其余 <!-- n:tracked -->30<!-- /n --> 个（<!-- n:extension -->19<!-- /n --> 个浏览器扩展、应用或自行管理的节点、<!-- n:gpu -->7<!-- /n --> 个 GPU 节点、<!-- n:mining_pools -->4<!-- /n --> 个矿池）。在有采集器的地方，CashPilot 会读取它们的余额。
+其中，**<!-- n:docker -->31<!-- /n -->** 个可以通过 Docker 自动部署和管理。目录还跟踪 <!-- n:tracked -->30<!-- /n --> 个（<!-- n:extension -->19<!-- /n --> 个浏览器扩展、应用或自行管理的节点、<!-- n:gpu -->7<!-- /n --> 个 GPU 节点、<!-- n:mining_pools -->4<!-- /n --> 个矿池）。在有采集器的地方，CashPilot 会读取它们的余额。 另外有 <!-- n:manual_miners -->3<!-- /n --> 个挖矿条目提供外部配置指南和服务商面板的链接。
 
 在[服务指南](guides/index.md)部分浏览完整目录。
 

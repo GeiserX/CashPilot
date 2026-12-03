@@ -1,9 +1,11 @@
 ---
-source_hash: d7f08075e890
+source_hash: b17203b1fe1e
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
-[Buat akun Kryptex](https://pool.kryptex.com/?ref=2444cca8). Gunakan nama pengguna penambangan dari Profile. Tautan pendaftaran adalah tautan rujukan.
+[Buat akun Kryptex](https://pool.kryptex.com/?ref=2444cca8). Gunakan nama pengguna penambangan dari Profile.
+
+<small>{'text': 'Tautan referal: pengelola CashPilot mungkin mendapat komisi darinya, yang membantu CashPilot tetap gratis dan terawat.', 'source': '9f923a7ea8ab'}</small>
 
 Jalankan lolMiner pada GPU Anda untuk menambang Nexa. Periksa saldo Anda di dasbor Kryptex.
 

@@ -1,6 +1,8 @@
 # Kryptex Pool (Tari Cuckaroo29)
 
-[Create a Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Use your mining username from Profile. The signup link is a referral link.
+[Create a Kryptex account](https://pool.kryptex.com/?ref=2444cca8). Use your mining username from Profile.
+
+<small>Referral link: the CashPilot maintainer may earn a commission from it.</small>
 
 Run lolMiner on your GPU to mine Tari Cuckaroo29. Check your balance in the Kryptex dashboard.
 

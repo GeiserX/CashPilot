@@ -1,5 +1,5 @@
 ---
-source_hash: 257761f21da5
+source_hash: 1c2fe4bff8cc
 ---
 # Bắt đầu { #getting-started }
 
@@ -325,7 +325,7 @@ Hãy kiểm tra dung lượng trống trên hệ thống file chứa thư mục 
 
 ## Các dịch vụ được hỗ trợ { #supported-services }
 
-CashPilot hỗ trợ **<!-- n:live -->60<!-- /n --> dịch vụ** đang hoạt động hoặc ở giai đoạn beta, trong sáu nhóm:
+CashPilot hỗ trợ **<!-- n:live -->64<!-- /n --> dịch vụ** đang hoạt động hoặc ở giai đoạn beta, trong sáu nhóm:
 
 - **Chia sẻ băng thông** (<!-- n:bandwidth -->19<!-- /n -->): chia sẻ băng thông internet của bạn để có thu nhập thụ động
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): các mạng hạ tầng vật lý phi tập trung
@@ -334,7 +334,7 @@ CashPilot hỗ trợ **<!-- n:live -->60<!-- /n --> dịch vụ** đang hoạt �
 - **Đào coin** (<!-- n:mining -->14<!-- /n -->): triển khai một trình đào hoặc theo dõi một pool theo địa chỉ nhận thanh toán ([Đào coin](mining.md))
 - **Cảm biến**: truyền dữ liệu hiệu chỉnh GNSS từ một [trạm onocoy](guides/onocoy.md)
 
-Trong số đó, **<!-- n:docker -->30<!-- /n -->** có thể được triển khai và quản lý tự động qua Docker. Danh mục theo dõi <!-- n:tracked -->30<!-- /n --> dịch vụ còn lại (<!-- n:extension -->19<!-- /n --> tiện ích mở rộng trình duyệt, ứng dụng hoặc nút tự quản lý, <!-- n:gpu -->7<!-- /n --> nút GPU, <!-- n:mining_pools -->4<!-- /n --> pool đào coin). CashPilot đọc số dư của chúng ở những nơi có bộ thu thập.
+Trong số đó, **<!-- n:docker -->31<!-- /n -->** có thể được triển khai và quản lý tự động qua Docker. Danh mục theo dõi <!-- n:tracked -->30<!-- /n --> dịch vụ bên ngoài (<!-- n:extension -->19<!-- /n --> tiện ích mở rộng trình duyệt, ứng dụng hoặc nút tự quản lý, <!-- n:gpu -->7<!-- /n --> nút GPU, <!-- n:mining_pools -->4<!-- /n --> pool đào coin). CashPilot đọc số dư của chúng ở những nơi có bộ thu thập. <!-- n:manual_miners -->3<!-- /n --> mục đào coin khác có liên kết đến hướng dẫn thiết lập bên ngoài và trang tổng quan của nhà cung cấp.
 
 Xem toàn bộ danh mục trong mục [Hướng dẫn dịch vụ](guides/index.md).
 
