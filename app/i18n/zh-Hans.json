@@ -8447,6 +8447,82 @@
     "text": "还没有机器",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "新服务器的私有或 Tailscale IPv4 地址",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "另一台服务器",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "令牌在 {time} 前只能用一次。此页面不会再显示它。",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "它的主机名（可选）",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "填写这些信息，CashPilot 会写出一条命令，供你粘贴到新服务器上。命令里用令牌代替共享密钥。令牌在一小时内只能用一次。",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "生成命令",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "“允许”还需要服务器的 compose 文件夹，所以命令会为此加上 CASHPILOT_COMPOSE_DIR。",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "服务器名称",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "撤销令牌",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "无法撤销令牌：{error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "在新服务器上、在要存放 CashPilot 的文件夹里运行它。服务器需要带 Compose 的 Docker。",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "令牌在有服务器使用之前已过期。请生成新命令。",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} 已加入并拥有自己的密钥。正在等待它用该密钥发出的第一次心跳…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} 已在你的机群中，此仪表盘可以访问它。",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "令牌已撤销。该命令不再有效。",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} 已在你的机群中，但此仪表盘无法通过 {url} 访问它：{error}。请检查地址或主机名，以及服务器的 8081 端口是否对此仪表盘开放。",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "正在等待新服务器的第一次心跳…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "新服务器（使用一次性令牌）",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "新服务器访问此仪表盘所用的地址",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "错误",
     "source": "ca00fccfb408"

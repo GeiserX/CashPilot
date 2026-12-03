@@ -1027,3 +1027,63 @@ class TestRevokeAudit:
                 resp = client.delete(f"/api/fleet/enrollment-tokens/{body['id']}")
         assert resp.status_code == 200, resp.text
         assert asyncio.run(database.get_enrollment_token(body["id"]))["revoked_at"]
+
+
+# ---------------------------------------------------------------------------
+# The Add a box panel
+# ---------------------------------------------------------------------------
+
+
+class TestPanel:
+    def _enrolled(self, client):
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            body = client.post("/api/fleet/enrollment-tokens", json=GOOD).json()
+        cid = _cid()
+        key = _heartbeat(client, body["token"], cid).json()["worker_key"]
+        _heartbeat(client, key, cid)
+        return body["id"]
+
+    def test_the_probe_says_when_the_dashboard_reaches_the_worker(self, client):
+        token_id = self._enrolled(client)
+        with (
+            patch("app.main.auth.get_current_user", return_value=OWNER),
+            patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value={}) as send,
+        ):
+            view = client.get(f"/api/fleet/enrollment-tokens/{token_id}?probe=1").json()
+        assert view["worker"]["reachable"] is True
+        assert send.await_args.args[1:3] == ("GET", "/api/status")
+
+    def test_the_probe_says_why_it_cannot(self, client):
+        from fastapi import HTTPException
+
+        token_id = self._enrolled(client)
+        with (
+            patch("app.main.auth.get_current_user", return_value=OWNER),
+            patch(
+                "app.main._proxy_to_worker",
+                new_callable=AsyncMock,
+                side_effect=HTTPException(status_code=502, detail="connection refused"),
+            ),
+        ):
+            view = client.get(f"/api/fleet/enrollment-tokens/{token_id}?probe=1").json()
+        assert view["worker"]["reachable"] is False
+        assert view["worker"]["error"] == "connection refused"
+
+    def test_no_probe_before_the_key_is_confirmed(self, client):
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            body = client.post("/api/fleet/enrollment-tokens", json=GOOD).json()
+        _heartbeat(client, body["token"], _cid())
+        with (
+            patch("app.main.auth.get_current_user", return_value=OWNER),
+            patch("app.main._proxy_to_worker", new_callable=AsyncMock) as send,
+        ):
+            view = client.get(f"/api/fleet/enrollment-tokens/{body['id']}?probe=1").json()
+        send.assert_not_awaited()
+        assert "reachable" not in view["worker"]
+
+    @pytest.mark.parametrize(("role", "shown"), [("owner", True), ("writer", False), ("viewer", False)])
+    def test_only_the_owner_sees_the_panel(self, client, role, shown):
+        with patch("app.main.auth.get_current_user", return_value={"uid": 1, "u": "u", "r": role}):
+            page = client.get("/fleet")
+        assert page.status_code == 200
+        assert ('id="enroll-form"' in page.text) is shown

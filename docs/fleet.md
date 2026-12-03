@@ -145,15 +145,35 @@ update the worker with `docker compose pull && docker compose up -d`.
     Set this to the address the UI should use to reach this worker (e.g. its LAN IP or Tailscale MagicDNS name, port 8081). Without it, the worker auto-detects its own outbound IP, which inside a container is often the Docker bridge address -- unreachable from the UI on another host.
 
 !!! important "API Key"
-    The `CASHPILOT_API_KEY` must be identical on the UI and all workers. It is the **enrollment key** each worker uses on first contact; after that, each worker uses its own automatically-issued key.
+    The `CASHPILOT_API_KEY` must be identical on the UI and all workers. It is the **enrollment key** each worker uses on first contact; after that, each worker uses its own automatically-issued key. A server added with a one-time token needs no shared key at all ([how](#add-a-server-with-a-one-time-token)).
 
 ### Add a server with a one-time token
 
 A new server can enrol with a one-time token in place of the shared key, so
-its setup command holds no key that lasts. Set `CASHPILOT_ENROLL_TOKEN` in its
-`.env` and leave `CASHPILOT_API_KEY` out.
+its setup command holds no key that lasts. On the fleet page, open **Add a
+box** and fill in **New server, with a one-time token**:
 
-- The owner makes the token in the dashboard. It is shown once, and the
+- **Server name**: letters, digits, dots, hyphens or underscores.
+- **This dashboard's address**: how the new server reaches this dashboard,
+  `http(s)://host[:port]`. Plain http works only with a private address.
+- **The new server's private or Tailscale IPv4 address**: where its worker
+  listens (`CASHPILOT_WORKER_BIND_ADDR`). Never a public address.
+- **Its host name** (optional): a private name for that address, which the
+  dashboard then uses to reach the worker.
+- **Updates from CashPilot**: **Announce only** or **Allowed**. **Allowed**
+  also adds `CASHPILOT_COMPOSE_DIR` to the server's `.env`.
+
+**Make the command** shows a block to paste into a shell on the new server, in
+the folder that should hold CashPilot. It creates a `cashpilot-worker` folder,
+downloads the worker compose file of this dashboard's release, writes the
+`.env` with the token and starts the worker. The panel then follows the new
+server: its first heartbeat, its first heartbeat with its own key, and
+whether this dashboard reaches it on port 8081.
+
+To set a server up by hand instead, put `CASHPILOT_ENROLL_TOKEN` in its `.env`
+and leave `CASHPILOT_API_KEY` out.
+
+- Only the owner can make a token. The token is shown once, and the
   dashboard keeps only its SHA-256.
 - A token enrols one new server, once, within an hour of being made. It never
   enrols a server the dashboard already lists.
@@ -261,7 +281,7 @@ The **Fleet** page lists every box:
 - the containers it reported or, for a phone running the [Android app](https://github.com/GeiserX/CashPilot-android), its earning apps. A box that stopped reporting keeps its last known list, greyed out;
 - the newest release on that box's own track ("v3.4.5 available") when the box runs an older one. CashPilot only announces it. Updating stays your step: in **Settings**, **About and updates** for a box set to **Allowed**, or with your own pipeline (see [Updates from the dashboard](#updates-from-the-dashboard));
 - **Check isolation** on Docker workers that support it ([what it tests](isolation-check.md)) and **Remove**;
-- **Add a box** at the bottom, with the environment variables for the next worker.
+- **Add a box** at the bottom, with the environment variables for the next worker. The owner also gets **New server, with a one-time token**, which writes the whole setup command ([how](#add-a-server-with-a-one-time-token)).
   A computer with [CashPilot Desktop](https://github.com/GeiserX/CashPilot-Desktop) joins with the same block: pick **Join my CashPilot** (on first run, or in Settings under **How this computer runs**) and paste it into **Paste from Add a box**.
   A joined Desktop shows the **Desktop** tag. You deploy services to it, and use Stop, Restart, Logs and **Stop on all servers** on its copies, as on a Docker worker, while its dashboard switch **can start and stop services on this computer** is on. The switch is on by default on a new install of Desktop 2.0, and off after an upgrade from Desktop 1.x. A Desktop takes these commands only from CashPilot 3.0 or later. CashPilot sends it only the key it gave that Desktop when it joined, never the shared key. The Desktop runs the image its own catalog pins, one copy per service, and refuses to delete data that cannot be recovered. Before a deploy, CashPilot asks the Desktop which container the deploy would replace. If a container holds the service's name, even one that no CashPilot made, CashPilot asks you before it replaces it, and the Desktop replaces only the container you approved. A Desktop without this check gets no deploy, and CashPilot asks you to update it to 2.0.0 or newer. When it sends no address to take commands at, it shows **Desktop, reports only**: with the switch off, on Windows before you allow it through Windows Firewall on its dashboard, or with no private network or Tailscale address. It reports what runs there, its buttons on the dashboard are off and say why, and you add services in its own app. A deploy asks it for one copy only; copies you add on that computer stay there. A deploy through a proxy is refused for a Desktop: add that copy in CashPilot Desktop on that computer. The update card lists Docker workers only. You update a Desktop by hand from its [releases page](https://github.com/GeiserX/CashPilot-Desktop/releases). A deploy that names no worker still goes to the one Docker worker.
 

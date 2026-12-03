@@ -8447,6 +8447,82 @@
     "text": "Aucune machine pour l'instant",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "L'adresse IPv4 privée ou Tailscale du nouveau serveur",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "Un autre serveur",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "Le jeton fonctionne une fois, jusqu'à {time}. Cette page ne l'affiche plus ensuite.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "Son nom d'hôte (facultatif)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "Remplissez ceci, et CashPilot écrit une commande à coller sur le nouveau serveur. La commande contient un jeton à la place de la clé partagée. Le jeton fonctionne une fois, dans l'heure.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "Créer la commande",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "Autorisées demande aussi le dossier compose du serveur, donc la commande ajoute CASHPILOT_COMPOSE_DIR pour cela.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "Nom du serveur",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "Révoquer le jeton",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "Impossible de révoquer le jeton : {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "Exécutez ceci sur le nouveau serveur, dans le dossier qui doit contenir CashPilot. Le serveur a besoin de Docker avec Compose.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "Le jeton a expiré avant qu'un serveur l'utilise. Créez une nouvelle commande.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} a rejoint la flotte et a sa propre clé. En attente de son premier battement de cœur avec cette clé…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} fait partie de votre flotte, et ce tableau de bord le joint.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "Jeton révoqué. La commande ne fonctionne plus.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} fait partie de votre flotte, mais ce tableau de bord ne le joint pas à {url} : {error}. Vérifiez l'adresse ou le nom d'hôte, et que le port 8081 du serveur est ouvert à ce tableau de bord.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "En attente du premier battement de cœur du nouveau serveur…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "Nouveau serveur, avec un jeton à usage unique",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "L'adresse de ce tableau de bord, telle que le nouveau serveur la joint",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "erreur",
     "source": "ca00fccfb408"

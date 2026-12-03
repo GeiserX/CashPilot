@@ -8447,6 +8447,82 @@
     "text": "Belum ada mesin",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "Alamat IPv4 privat atau Tailscale server baru",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "Server lain",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "Token berlaku sekali, sampai {time}. Halaman ini tidak menampilkannya lagi.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "Nama host-nya (opsional)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "Isi ini, dan CashPilot menulis perintah untuk ditempel di server baru. Perintah itu berisi token sebagai pengganti kunci bersama. Token berlaku sekali, dalam satu jam.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "Buat perintah",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "Diizinkan juga memerlukan folder compose server, jadi perintah menambahkan CASHPILOT_COMPOSE_DIR untuk itu.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "Nama server",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "Cabut token",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "Tidak dapat mencabut token: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "Jalankan ini di server baru, di folder yang akan berisi CashPilot. Server memerlukan Docker dengan Compose.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "Token kedaluwarsa sebelum dipakai server. Buat perintah baru.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} sudah bergabung dan punya kunci sendiri. Menunggu heartbeat pertamanya dengan kunci itu…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} ada di armada Anda, dan dasbor ini menjangkaunya.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "Token dicabut. Perintah tidak berfungsi lagi.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} ada di armada Anda, tetapi dasbor ini tidak dapat menjangkaunya di {url}: {error}. Periksa alamat atau nama host, dan pastikan port 8081 di server terbuka untuk dasbor ini.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "Menunggu heartbeat pertama server baru…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "Server baru, dengan token sekali pakai",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "Alamat dasbor ini, sebagaimana server baru menjangkaunya",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "kesalahan",
     "source": "ca00fccfb408"

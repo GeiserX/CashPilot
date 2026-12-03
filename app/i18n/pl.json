@@ -8447,6 +8447,82 @@
     "text": "Brak jeszcze maszyn",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "Prywatny lub Tailscale adres IPv4 nowego serwera",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "Kolejny serwer",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "Token działa raz, do {time}. Ta strona nie pokaże go ponownie.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "Jego nazwa hosta (opcjonalnie)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "Wypełnij to, a CashPilot napisze polecenie do wklejenia na nowym serwerze. Polecenie zawiera token zamiast wspólnego klucza. Token działa raz, w ciągu godziny.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "Utwórz polecenie",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "Dozwolone wymaga też folderu compose serwera, więc polecenie dodaje do tego CASHPILOT_COMPOSE_DIR.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "Nazwa serwera",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "Unieważnij token",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "Nie udało się unieważnić tokenu: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "Uruchom to na nowym serwerze, w folderze, w którym ma być CashPilot. Serwer potrzebuje Dockera z Compose.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "Token wygasł, zanim użył go jakiś serwer. Utwórz nowe polecenie.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} dołączył i ma własny klucz. Czekam na jego pierwszy heartbeat z tym kluczem…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} jest w twojej flocie, a ten panel go osiąga.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "Token unieważniony. Polecenie już nie działa.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} jest w twojej flocie, ale ten panel nie osiąga go pod {url}: {error}. Sprawdź adres lub nazwę hosta oraz czy port 8081 na serwerze jest otwarty dla tego panelu.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "Czekam na pierwszy heartbeat nowego serwera…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "Nowy serwer, z jednorazowym tokenem",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "Adres tego panelu, pod którym nowy serwer go osiąga",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "błąd",
     "source": "ca00fccfb408"

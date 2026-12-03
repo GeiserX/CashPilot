@@ -8447,6 +8447,82 @@
     "text": "Nog geen machines",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "Het privé- of Tailscale-IPv4-adres van de nieuwe server",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "Nog een server",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "Het token werkt één keer, tot {time}. Deze pagina toont het niet opnieuw.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "Zijn hostnaam (optioneel)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "Vul dit in, en CashPilot schrijft een opdracht om op de nieuwe server te plakken. De opdracht bevat een token in plaats van de gedeelde sleutel. Het token werkt één keer, binnen een uur.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "Opdracht maken",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "Toegestaan heeft ook de compose-map van de server nodig, dus de opdracht voegt daarvoor CASHPILOT_COMPOSE_DIR toe.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "Servernaam",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "Token intrekken",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "Kon het token niet intrekken: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "Voer dit uit op de nieuwe server, in de map die CashPilot moet bevatten. De server heeft Docker met Compose nodig.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "Het token is verlopen voordat een server het gebruikte. Maak een nieuwe opdracht.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} is toegevoegd en heeft een eigen sleutel. Wachten op zijn eerste heartbeat met die sleutel…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} zit in je vloot, en dit dashboard bereikt hem.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "Token ingetrokken. De opdracht werkt niet meer.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} zit in je vloot, maar dit dashboard bereikt hem niet op {url}: {error}. Controleer het adres of de hostnaam, en of poort 8081 op de server open is voor dit dashboard.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "Wachten op de eerste heartbeat van de nieuwe server…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "Nieuwe server, met een eenmalig token",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "Het adres van dit dashboard, zoals de nieuwe server het bereikt",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "fout",
     "source": "ca00fccfb408"

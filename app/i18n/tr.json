@@ -8447,6 +8447,82 @@
     "text": "Henüz makine yok",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "Yeni sunucunun özel veya Tailscale IPv4 adresi",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "Başka bir sunucu",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "Belirteç {time} saatine kadar bir kez çalışır. Bu sayfa onu bir daha göstermez.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "Ana bilgisayar adı (isteğe bağlı)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "Bunu doldurun, CashPilot yeni sunucuya yapıştırmanız için bir komut yazsın. Komut, paylaşılan anahtar yerine bir belirteç içerir. Belirteç bir saat içinde bir kez çalışır.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "Komutu oluştur",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "İzin verildi, sunucunun compose klasörünü de gerektirir; bu yüzden komut bunun için CASHPILOT_COMPOSE_DIR ekler.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "Sunucu adı",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "Belirteci iptal et",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "Belirteç iptal edilemedi: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "Bunu yeni sunucuda, CashPilot'u tutacak klasörde çalıştırın. Sunucuda Compose ile Docker gerekir.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "Belirtecin süresi bir sunucu onu kullanmadan doldu. Yeni bir komut oluşturun.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} katıldı ve kendi anahtarına sahip. O anahtarla ilk heartbeat'i bekleniyor…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} filonuzda ve bu pano ona ulaşıyor.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "Belirteç iptal edildi. Komut artık çalışmıyor.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} filonuzda, ancak bu pano ona {url} adresinde ulaşamıyor: {error}. Adresi veya ana bilgisayar adını ve sunucudaki 8081 numaralı bağlantı noktasının bu panoya açık olduğunu kontrol edin.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "Yeni sunucunun ilk heartbeat'i bekleniyor…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "Yeni sunucu, tek kullanımlık belirteçle",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "Bu panonun, yeni sunucunun ulaştığı adresi",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "hata",
     "source": "ca00fccfb408"

@@ -8447,6 +8447,82 @@
     "text": "Todavía no hay equipos",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "La dirección IPv4 privada o de Tailscale del servidor nuevo",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "Otro servidor",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "El token funciona una vez, hasta las {time}. Esta página no vuelve a mostrarlo.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "Su nombre de host (opcional)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "Rellena esto y CashPilot escribe un comando para pegar en el servidor nuevo. El comando lleva un token en lugar de la clave compartida. El token funciona una vez, dentro de una hora.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "Crear el comando",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "Permitidas también necesita la carpeta compose del servidor, así que el comando añade CASHPILOT_COMPOSE_DIR para ello.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "Nombre del servidor",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "Revocar el token",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "No se pudo revocar el token: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "Ejecuta esto en el servidor nuevo, en la carpeta que debe contener CashPilot. El servidor necesita Docker con Compose.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "El token caducó antes de que lo usara un servidor. Crea un comando nuevo.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} se ha unido y tiene su propia clave. Esperando su primer latido con esa clave…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} está en tu flota y este panel lo alcanza.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "Token revocado. El comando ya no funciona.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} está en tu flota, pero este panel no lo alcanza en {url}: {error}. Revisa la dirección o el nombre de host, y que el puerto 8081 del servidor esté abierto para este panel.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "Esperando el primer latido del servidor nuevo…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "Servidor nuevo, con un token de un solo uso",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "La dirección de este panel, tal como la alcanza el servidor nuevo",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "error",
     "source": "ca00fccfb408"

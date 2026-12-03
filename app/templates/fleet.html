@@ -236,6 +236,43 @@ CASHPILOT_WORKER_NAME=server-name</code>
         </p>
       </div>
     </div>
+    {% if user.r == 'owner' %}
+    {# A new server with a one-time token in place of the shared key
+       (docs/fleet.md#add-a-server-with-a-one-time-token). #}
+    <section class="enroll" id="enroll" aria-labelledby="enroll-title">
+      <span class="way" id="enroll-title">{{ t('fleet.enroll.title') }}</span>
+      <p class="add-worker-text">{{ t('fleet.enroll.intro') }}</p>
+      <form id="enroll-form" class="enroll-form" novalidate>
+        <label class="enroll-field">{{ t('fleet.enroll.name') }}
+          <input id="enroll-name" class="form-input" maxlength="64" placeholder="server-b" autocomplete="off" spellcheck="false" required></label>
+        <label class="enroll-field">{{ t('fleet.enroll.ui_url') }}
+          <input id="enroll-ui-url" class="form-input" autocomplete="off" spellcheck="false" required></label>
+        <label class="enroll-field">{{ t('fleet.enroll.address') }}
+          <input id="enroll-address" class="form-input" placeholder="192.168.1.20" autocomplete="off" spellcheck="false" required></label>
+        <label class="enroll-field">{{ t('fleet.enroll.hostname') }}
+          <input id="enroll-hostname" class="form-input" placeholder="server-b.lan" autocomplete="off" spellcheck="false"></label>
+        <label class="enroll-field">{{ t('app.update.mode_label') }}
+          <select id="enroll-mode" class="form-input">
+            <option value="announce">{{ t('app.update.mode_announce') }}</option>
+            <option value="managed">{{ t('app.update.mode_managed') }}</option>
+          </select></label>
+        <p class="muted enroll-mode-note">{{ t('fleet.enroll.mode_note') }}</p>
+        <p class="enroll-error" id="enroll-error" role="alert" hidden></p>
+        <div><button type="submit" class="btn btn-primary btn-sm" id="enroll-make">{{ t('fleet.enroll.make') }}</button></div>
+      </form>
+      <div id="enroll-result" class="enroll-result" hidden>
+        <p class="add-worker-text">{{ t('fleet.enroll.run_this') }}</p>
+        <pre class="enroll-command mono" id="enroll-command"></pre>
+        <div class="env-actions">
+          <button type="button" class="btn btn-ghost btn-sm" id="enroll-copy">{{ t('fleet.add.copy') }}</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="enroll-revoke">{{ t('fleet.enroll.revoke') }}</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="enroll-again">{{ t('fleet.enroll.again') }}</button>
+        </div>
+        <p class="muted add-worker-text" id="enroll-expires"></p>
+        <p class="enroll-status" id="enroll-status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+    {% endif %}
   </div>
 </details>
 
@@ -1842,6 +1879,138 @@ CASHPILOT_WORKER_NAME=server-name</code>
     box.querySelector('textarea').select();
     CP.toast(t('fleet.add.copy_selected'), 'warning');
   }
+
+  // Add a box, new server with a one-time token. The token is in the reply to
+  // the POST and nowhere else: the page shows it once and never asks for it again.
+  (function () {
+    const form = document.getElementById('enroll-form');
+    if (!form) return;
+    const el = id => document.getElementById(id);
+    let current = null;
+    let timer = null;
+    el('enroll-ui-url').value = _loopback ? '' : window.location.origin;
+
+    function stop() { if (timer) { clearTimeout(timer); timer = null; } }
+    function status(text, tone) {
+      const box = el('enroll-status');
+      box.textContent = text;
+      box.className = 'enroll-status' + (tone ? ' is-' + tone : '');
+    }
+    function time(stamp) {
+      const d = new Date(String(stamp).replace(' ', 'T') + 'Z');
+      return isNaN(d) ? String(stamp) : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    }
+    function showError(message) {
+      const box = el('enroll-error');
+      box.textContent = message;
+      box.hidden = !message;
+    }
+
+    async function poll() {
+      if (!current) return;
+      let view;
+      try {
+        view = await CP.api(`/api/fleet/enrollment-tokens/${current.id}?probe=1`);
+      } catch (err) {
+        timer = setTimeout(poll, 10000);
+        return;
+      }
+      const w = view.worker;
+      if (view.state === 'revoked') { status(t('fleet.enroll.status.revoked'), 'muted'); return; }
+      if (!w && view.state === 'expired') { status(t('fleet.enroll.status.expired'), 'warn'); return; }
+      if (!w) { status(t('fleet.enroll.status.waiting')); timer = setTimeout(poll, 5000); return; }
+      if (w.enrollment !== 'confirmed') {
+        status(t('fleet.enroll.status.joined', { name: w.name }));
+        timer = setTimeout(poll, 5000);
+        return;
+      }
+      el('enroll-revoke').hidden = true;
+      if (w.reachable) {
+        status(t('fleet.enroll.status.ready', { name: w.name }), 'ok');
+        loadFleet();
+        return;
+      }
+      status(t('fleet.enroll.status.unreachable', { name: w.name, url: w.url || '', error: w.error || '' }), 'warn');
+      timer = setTimeout(poll, 15000);
+    }
+
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      showError('');
+      const btn = el('enroll-make');
+      btn.disabled = true;
+      try {
+        current = await CP.api('/api/fleet/enrollment-tokens', {
+          method: 'POST',
+          body: {
+            name: el('enroll-name').value.trim(),
+            ui_url: el('enroll-ui-url').value.trim(),
+            address: el('enroll-address').value.trim(),
+            hostname: el('enroll-hostname').value.trim(),
+            upgrade_mode: el('enroll-mode').value,
+          },
+        });
+      } catch (err) {
+        const field = err.refusal && err.refusal.field;
+        const input = field && el(`enroll-${field.replace('_', '-')}`);
+        if (input) input.focus();
+        showError(err.message || t('fleet.error_word'));
+        btn.disabled = false;
+        return;
+      }
+      btn.disabled = false;
+      el('enroll-command').textContent = current.command;
+      el('enroll-expires').textContent = t('fleet.enroll.expires', { time: time(current.expires_at) });
+      el('enroll-revoke').hidden = false;
+      form.hidden = true;
+      el('enroll-result').hidden = false;
+      status(t('fleet.enroll.status.waiting'));
+      stop();
+      timer = setTimeout(poll, 5000);
+    });
+
+    el('enroll-copy').addEventListener('click', async function () {
+      const text = el('enroll-command').textContent;
+      try {
+        if (!navigator.clipboard) throw new Error('clipboard unavailable');
+        await navigator.clipboard.writeText(text);
+        CP.toast(t('fleet.add.copied'), 'success');
+      } catch (err) {
+        const range = document.createRange();
+        range.selectNodeContents(el('enroll-command'));
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+        CP.toast(t('fleet.add.copy_selected'), 'warning');
+      }
+    });
+
+    el('enroll-revoke').addEventListener('click', async function () {
+      if (!current) return;
+      try {
+        await CP.api(`/api/fleet/enrollment-tokens/${current.id}`, { method: 'DELETE' });
+      } catch (err) {
+        CP.toast(t('fleet.enroll.revoke_failed', { error: err.message || t('fleet.error_word') }), 'error');
+        return;
+      }
+      stop();
+      el('enroll-revoke').hidden = true;
+      status(t('fleet.enroll.status.revoked'), 'muted');
+    });
+
+    el('enroll-again').addEventListener('click', function () {
+      stop();
+      current = null;
+      el('enroll-command').textContent = '';
+      el('enroll-result').hidden = true;
+      form.hidden = false;
+      // The dashboard address is the same for the next server; the rest is not.
+      const uiUrl = el('enroll-ui-url').value;
+      form.reset();
+      el('enroll-ui-url').value = uiUrl;
+      el('enroll-name').focus();
+    });
+  })();
 
   loadApiKeyStatus();
   loadFleet();

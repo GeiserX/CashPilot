@@ -8447,6 +8447,82 @@
     "text": "Noch keine Rechner",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "Die private oder Tailscale-IPv4-Adresse des neuen Servers",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "Weiterer Server",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "Das Token funktioniert einmal, bis {time}. Diese Seite zeigt es nicht noch einmal.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "Sein Hostname (optional)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "Fülle das aus, und CashPilot schreibt einen Befehl, den du auf dem neuen Server einfügst. Der Befehl enthält statt des gemeinsamen Schlüssels ein Token. Das Token funktioniert einmal, innerhalb einer Stunde.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "Befehl erstellen",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "Erlaubt braucht auch den Compose-Ordner des Servers, daher fügt der Befehl dafür CASHPILOT_COMPOSE_DIR hinzu.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "Servername",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "Token widerrufen",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "Das Token konnte nicht widerrufen werden: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "Führe das auf dem neuen Server aus, in dem Ordner, der CashPilot enthalten soll. Der Server braucht Docker mit Compose.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "Das Token ist abgelaufen, bevor ein Server es benutzt hat. Erstelle einen neuen Befehl.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} ist beigetreten und hat einen eigenen Schlüssel. Warte auf seinen ersten Heartbeat mit diesem Schlüssel…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} ist in deiner Flotte, und dieses Dashboard erreicht ihn.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "Token widerrufen. Der Befehl funktioniert nicht mehr.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} ist in deiner Flotte, aber dieses Dashboard erreicht ihn nicht unter {url}: {error}. Prüfe die Adresse oder den Hostnamen und ob Port 8081 auf dem Server für dieses Dashboard offen ist.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "Warte auf den ersten Heartbeat des neuen Servers…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "Neuer Server, mit einem Einmal-Token",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "Die Adresse dieses Dashboards, wie der neue Server sie erreicht",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "Fehler",
     "source": "ca00fccfb408"

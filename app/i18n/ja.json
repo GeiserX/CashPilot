@@ -8447,6 +8447,82 @@
     "text": "マシンはまだありません",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "新しいサーバーのプライベートまたは Tailscale の IPv4 アドレス",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "別のサーバー",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "トークンは {time} まで 1 回だけ使えます。このページでは二度と表示されません。",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "ホスト名 (任意)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "ここに入力すると、CashPilot が新しいサーバーに貼り付けるコマンドを作ります。コマンドには共有キーの代わりにトークンが入ります。トークンは 1 時間以内に 1 回だけ使えます。",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "コマンドを作成",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "「許可」にはサーバーの compose フォルダーも必要なので、コマンドがそのための CASHPILOT_COMPOSE_DIR を追加します。",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "サーバー名",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "トークンを取り消す",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "トークンを取り消せませんでした: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "新しいサーバーで、CashPilot を置くフォルダーの中でこれを実行してください。サーバーには Compose 付きの Docker が必要です。",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "サーバーが使う前にトークンの有効期限が切れました。新しいコマンドを作成してください。",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} が参加し、自分のキーを受け取りました。そのキーでの最初のハートビートを待っています…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} はフリートに入り、このダッシュボードから接続できます。",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "トークンを取り消しました。コマンドはもう使えません。",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} はフリートに入りましたが、このダッシュボードから {url} に接続できません: {error}。アドレスまたはホスト名と、サーバーのポート 8081 がこのダッシュボードに開いているかを確認してください。",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "新しいサーバーの最初のハートビートを待っています…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "新しいサーバー (ワンタイムトークンで)",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "新しいサーバーから見たこのダッシュボードのアドレス",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "エラー",
     "source": "ca00fccfb408"

@@ -8447,6 +8447,82 @@
     "text": "Машин пока нет",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "Частный или Tailscale IPv4-адрес нового сервера",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "Ещё сервер",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "Токен работает один раз, до {time}. Эта страница больше его не покажет.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "Его имя хоста (необязательно)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "Заполните поля, и CashPilot напишет команду, которую нужно вставить на новом сервере. В команде вместо общего ключа токен. Токен работает один раз, в течение часа.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "Создать команду",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "Для режима «Разрешено» нужна и папка compose сервера, поэтому команда добавляет для этого CASHPILOT_COMPOSE_DIR.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "Имя сервера",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "Отозвать токен",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "Не удалось отозвать токен: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "Выполните это на новом сервере, в папке, где должен лежать CashPilot. Серверу нужен Docker с Compose.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "Срок токена истёк до того, как его использовал сервер. Создайте новую команду.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} подключился и получил свой ключ. Ждём его первый heartbeat с этим ключом…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} в вашем парке, и эта панель его достигает.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "Токен отозван. Команда больше не работает.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} в вашем парке, но эта панель не достигает его по адресу {url}: {error}. Проверьте адрес или имя хоста и что порт 8081 на сервере открыт для этой панели.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "Ждём первый heartbeat нового сервера…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "Новый сервер, с одноразовым токеном",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "Адрес этой панели, по которому её достигает новый сервер",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "ошибка",
     "source": "ca00fccfb408"

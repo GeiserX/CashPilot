@@ -1313,6 +1313,17 @@ img { max-width: 100%; }
 .ways li:first-child { padding-top: 0; }
 .ways li:last-child { border-bottom: 0; }
 .ways .add-worker-text { margin: 0; }
+.enroll { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border-color); }
+.enroll-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 16px; align-items: end; max-width: 980px; }
+.enroll-field { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-2); color: var(--text-muted); }
+.enroll-field .form-input { width: 100%; }
+.enroll-mode-note, .enroll-error { grid-column: 1 / -1; margin: 0; font-size: var(--fs-2); }
+.enroll-error { color: var(--warning); }
+.enroll-command { background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; padding: 10px 12px; overflow-x: auto; white-space: pre; font-size: var(--fs-2); margin: 8px 0; max-width: 980px; }
+.enroll-status { margin: 8px 0 0; }
+.enroll-status.is-ok { color: var(--success); }
+.enroll-status.is-warn { color: var(--warning); }
+.enroll-status.is-muted { color: var(--text-muted); }
 .way { display: block; font-weight: 600; color: var(--text-primary); font-size: var(--fs-2); margin-bottom: 2px; }
 
 @media (max-width: 1100px) {

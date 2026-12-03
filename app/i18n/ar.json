@@ -8447,6 +8447,82 @@
     "text": "لا توجد آلات بعد",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "عنوان IPv4 الخاص أو عنوان Tailscale للخادم الجديد",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "خادم آخر",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "يعمل الرمز مرة واحدة حتى {time}. لن تعرضه هذه الصفحة مرة أخرى.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "اسم المضيف (اختياري)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "املأ هذه الحقول، فيكتب CashPilot أمرًا تلصقه على الخادم الجديد. يحمل الأمر رمزًا بدل المفتاح المشترك. يعمل الرمز مرة واحدة، خلال ساعة.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "أنشئ الأمر",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "يحتاج «مسموح» أيضًا إلى مجلد compose على الخادم، لذا يضيف الأمر CASHPILOT_COMPOSE_DIR لذلك.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "اسم الخادم",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "ألغِ الرمز",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "تعذّر إلغاء الرمز: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "شغّل هذا على الخادم الجديد، في المجلد الذي سيحتوي CashPilot. يحتاج الخادم إلى Docker مع Compose.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "انتهت صلاحية الرمز قبل أن يستخدمه أي خادم. أنشئ أمرًا جديدًا.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "انضم {name} ولديه مفتاحه الخاص. بانتظار أول نبضة منه بهذا المفتاح…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} في أسطولك، ولوحة التحكم هذه تصل إليه.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "أُلغي الرمز. لم يعد الأمر يعمل.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} في أسطولك، لكن لوحة التحكم هذه لا تصل إليه على {url}: {error}. تحقّق من العنوان أو اسم المضيف، ومن أن المنفذ 8081 على الخادم مفتوح لهذه اللوحة.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "بانتظار أول نبضة من الخادم الجديد…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "خادم جديد، برمز للاستخدام مرة واحدة",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "عنوان لوحة التحكم هذه كما يصل إليه الخادم الجديد",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "خطأ",
     "source": "ca00fccfb408"
