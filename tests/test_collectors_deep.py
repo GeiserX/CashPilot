@@ -347,6 +347,10 @@ class TestPacketStreamDeep:
             'window.userData = {"balance": -5}',
             'window.userData = {"balance": "1_000"}',
             """var s = 'window.userData = {"balance": 99}'""",
+            """<script>var s = ' window.userData = {"balance": 99}';</script>""",
+            '<script>// window.userData = {"balance": 99}</script>',
+            '<script>/* window.userData = {"balance": 99} */</script>',
+            '<p>window.userData = {"balance": 99}</p>',
         ],
     )
     def test_only_collects_balance_from_a_verified_field(self, html):
