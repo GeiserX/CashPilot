@@ -1,5 +1,5 @@
 ---
-source_hash: 47c31afd6ef6
+source_hash: 41541ead8b16
 ---
 # Zincir üstü ödeme bakiyeleri { #on-chain-payout-balances }
 
@@ -29,8 +29,9 @@ bakiyede görünmez. Bakiye ayrıca hangi transferlerin havuzunuzdan geldiğini 
 
 Bakiyenin altında her satır, adrese şimdiye kadar herhangi bir şey ulaşıp ulaşmadığını da
 söyler. Düşük bir bakiye hiçbir şey kanıtlamaz: paranızı taşımak tam da böyle görünür.
-Bu yüzden CashPilot bunun yerine gelen transferleri okur. Bu, adresi tanımlar. Bir hizmetin
-size ödeme borçlu olup olmadığına karar vermez.
+Bu yüzden CashPilot bunun yerine gelen transferleri okur. Bu, adresi tanımlar.
+Sayfa yalnızca tek bir durumda daha ileri gider ve bir ödemenin gecikmiş göründüğünü
+söyler (aşağıya bakın).
 
 | Gördüğünüz | Anlamı |
 |---|---|
@@ -55,6 +56,44 @@ gezginine bir adresin tüm geçmişini listeleme konusunda güvenilemez. Solana 
 kalır: bir token ödemesi, adresin kendi geçmişinin listelemediği ayrı bir token hesabına düşer.
 
 Boş bir `CASHPILOT_ONCHAIN_URL_<CHAIN>`, o zincir için bu kontrolü de kapatır.
+
+### Bir ödeme gecikmiş göründüğünde { #when-a-payout-looks-overdue }
+
+Bir satır ayrıca **ödeme gecikmiş görünüyor** diyebilir. CashPilot bunu yalnızca aşağıdaki
+dört koşulun tümü doğru olduğunda gösterir:
+
+- Hizmet, bakiyeniz bir minimumu geçtiğinde kendiliğinden ödeme yapar ve bu minimumu
+  değiştiremezsiniz. Bugün böyle tek hizmet OCEAN'dır. Kendi eşiğinizi seçtiğiniz bir havuz
+  bu uyarıyı hiçbir zaman göstermez: bakiyesi, vadesi gelmiş hiçbir şey yokken kataloğun
+  minimumunun üzerinde kalabilir.
+- Ödeme adresine şimdiye kadar hiçbir şey ulaşmadı ve gezgin adresin tüm geçmişini
+  listeledi.
+- En yeni okumaya kadar en az 7 tam gün boyunca, CashPilot'un her gün okuduğu en düşük
+  bakiye bu minimumun üzerindeydi. Bu, art arda 8 günlük okuma demektir: ilki sayımı
+  başlatır. Tam olarak minimumda olan bir gün sayılmaz. En yeni okuma bugünden veya dünden
+  olmalıdır.
+- Bakiye bu günler boyunca arttı. Yalnızca olduğu yerde kalan bir bakiye yeni kazanç
+  göstermez, bu yüzden CashPilot bir ödemenin vadesinin gelip gelmediğini anlayamaz.
+
+CashPilot en yeni okumadan geriye doğru sayar. Okuma olmayan bir gün, başka bir adres için
+bir okuma, başka bir para biriminde bir okuma veya bakiyede bir düşüş sayımı bitirir ve o
+noktadan öncesinin hiçbir önemi kalmaz. Bakiye, para çıkana kadar yalnızca artar; bu yüzden
+bir düşüşten sonra hafta yeniden başlar. Yalnızca bu sunucunun kendi okumaları sayılır:
+worker'lardan içe aktarılan bakiyeler sayılmaz. CashPilot'un adresi ve günün en düşük
+bakiyesini kaydetmeye başlamasından önceki okumalar da sayılmaz; bu yüzden uyarı ancak bir
+haftalık yeni okumadan sonra görünebilir. Aynı veriler üzerinde daha eski bir CashPilot
+çalıştırıp ardından yeniden yükselttiğinizde de aynısı geçerlidir: eski sürüm bu kayıtları
+tutmaz, bu yüzden CashPilot onları unutur ve haftayı yeniden başlatır.
+
+Uyarıyı göstermeden hemen önce CashPilot gezgine yeniden sorar ve önbelleğini atlar.
+Birkaç dakika önce ulaşan bir ödeme uyarıyı hemen kaldırır ve satır bu daha yeni yanıtı
+gösterir. Gezgin yanıt verirken yeni bir okuma gelirse CashPilot uyarıyı bir sonraki
+kontrole kadar kaldırır. Sayfa gelenleri yenileyemezse, bir kontrol başarılı olana kadar
+her uyarıyı kaldırır.
+
+Hizmetle özel bir ödeme anlaşmanız varsa veya hizmet size Lightning üzerinden ödeme
+yapıyorsa uyarı geçerli değildir: gezgin ikisini de görmez. Aksi halde, bir ödemenin
+vadesi gelmiş göründüğü ve ulaşmadığı anlamına gelir. Hizmetin panosunu kontrol edin.
 
 ## Sorgunun nereye gideceğini seçin { #choose-where-the-lookup-goes }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 47c31afd6ef6
+source_hash: 41541ead8b16
 ---
 # Số dư thanh toán on-chain { #on-chain-payout-balances }
 
@@ -31,7 +31,8 @@ pool của bạn.
 Bên dưới số dư, mỗi hàng còn cho biết đã từng có gì đến địa chỉ hay chưa.
 Số dư thấp không chứng minh điều gì: việc chuyển tiền của bạn đi trông đúng như vậy.
 Vì thế CashPilot đọc các khoản chuyển đến thay vào đó. Thông tin này mô tả địa chỉ.
-Nó không đánh giá liệu một dịch vụ có nợ bạn một khoản thanh toán hay không.
+Chỉ trong một trường hợp, trang mới đi xa hơn và cho biết một khoản thanh toán có vẻ quá hạn (xem
+bên dưới).
 
 | Những gì bạn thấy | Ý nghĩa |
 |---|---|
@@ -58,6 +59,44 @@ mà lịch sử của chính địa chỉ không liệt kê.
 
 Một `CASHPILOT_ONCHAIN_URL_<CHAIN>` rỗng cũng tắt việc kiểm tra này cho
 chuỗi đó.
+
+### Khi một khoản thanh toán có vẻ quá hạn { #when-a-payout-looks-overdue }
+
+Một hàng cũng có thể hiển thị **payout looks overdue** (khoản thanh toán có vẻ quá hạn). CashPilot chỉ hiển thị điều này khi cả
+bốn điều kiện sau đều đúng:
+
+- Dịch vụ tự thanh toán khi số dư của bạn vượt qua một mức thanh toán tối thiểu, và bạn không thể
+  thay đổi mức tối thiểu đó. Hiện nay chỉ OCEAN là dịch vụ như vậy. Một pool cho phép bạn tự chọn
+  ngưỡng của mình không bao giờ hiển thị cảnh báo này: số dư của nó có thể nằm trên mức tối thiểu
+  của danh mục trong khi chưa có gì đến hạn.
+- Chưa từng có gì đến địa chỉ nhận thanh toán, và trình khám phá đã liệt kê toàn bộ
+  lịch sử của nó.
+- Trong ít nhất 7 ngày trọn vẹn, tính đến lần đọc mới nhất, số dư thấp nhất mà
+  CashPilot đọc được mỗi ngày đều cao hơn mức tối thiểu đó. Tức là 8 lần đọc hằng ngày
+  liên tiếp: lần đầu tiên bắt đầu việc đếm. Một ngày đúng bằng mức tối thiểu không được
+  tính. Lần đọc mới nhất phải là của hôm nay hoặc hôm qua.
+- Số dư đã tăng trong những ngày đó. Một số dư chỉ đứng yên không cho thấy thu nhập mới,
+  nên CashPilot không thể biết liệu một khoản thanh toán đã đến hạn hay chưa.
+
+CashPilot đếm ngược từ lần đọc mới nhất. Một ngày không có lần đọc nào, một lần đọc
+cho địa chỉ khác, một lần đọc bằng loại tiền khác, hoặc số dư giảm sẽ kết thúc việc đếm,
+và mọi thứ trước thời điểm đó không còn quan trọng. Số dư chỉ tăng cho đến khi tiền rời đi,
+nên sau một lần giảm, tuần sẽ bắt đầu lại. Chỉ các lần đọc của chính máy chủ này mới được tính:
+số dư nhập từ các worker thì không. Các lần đọc từ trước khi CashPilot ghi lại địa chỉ
+và số dư thấp nhất trong ngày cũng không được tính, nên cảnh báo chỉ có thể xuất hiện
+sau một tuần đọc mới. Điều tương tự cũng đúng sau khi bạn chạy một phiên bản CashPilot
+cũ hơn trên cùng dữ liệu rồi nâng cấp lại: phiên bản cũ không lưu các bản ghi này,
+nên CashPilot quên chúng và bắt đầu lại tuần.
+
+Ngay trước khi hiển thị cảnh báo, CashPilot hỏi lại trình khám phá và bỏ qua
+bộ nhớ đệm của nó. Một khoản thanh toán đã đến vài phút trước sẽ gỡ cảnh báo ngay lập tức,
+và hàng hiển thị câu trả lời mới hơn đó. Nếu một lần đọc mới xuất hiện trong lúc trình khám phá
+đang trả lời, CashPilot bỏ cảnh báo cho đến lần kiểm tra tiếp theo. Nếu trang không thể
+làm mới các khoản nhận, nó gỡ mọi cảnh báo xuống cho đến khi một lần kiểm tra thành công.
+
+Cảnh báo không áp dụng nếu bạn có thỏa thuận thanh toán riêng với dịch vụ,
+hoặc nếu dịch vụ thanh toán cho bạn qua Lightning: trình khám phá không thấy được điều nào trong hai điều đó. Trong các trường hợp khác,
+nó có nghĩa là một khoản thanh toán có vẻ đã đến hạn mà chưa đến. Hãy kiểm tra bảng điều khiển của dịch vụ.
 
 ## Chọn nơi gửi yêu cầu tra cứu { #choose-where-the-lookup-goes }
 

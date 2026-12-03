@@ -1,5 +1,5 @@
 ---
-source_hash: 47c31afd6ef6
+source_hash: 41541ead8b16
 ---
 # Mga on-chain na balanse ng payout { #on-chain-payout-balances }
 
@@ -29,8 +29,9 @@ masasabi ng balanse kung aling mga transfer ang nagmula sa iyong pool.
 
 Sa ilalim ng balanse, sinasabi rin ng bawat row kung may anumang dumating na kailanman sa
 address. Walang pinatutunayan ang mababang balanse: ganoon talaga ang itsura kapag inililipat mo ang iyong pera.
-Kaya binabasa ng CashPilot ang mga papasok na transfer sa halip. Inilalarawan nito ang address. Hindi
-nito hinuhusgahan kung may utang na payout sa iyo ang isang serbisyo.
+Kaya binabasa ng CashPilot ang mga papasok na transfer sa halip. Inilalarawan nito ang address.
+Sa iisang kaso lang lumalampas pa rito ang pahina at sinasabing mukhang atrasado ang isang payout (tingnan
+sa ibaba).
 
 | Ang nakikita mo | Ang ibig sabihin |
 |---|---|
@@ -57,6 +58,44 @@ hindi inililista ng sariling history ng address.
 
 Ino-off din ng walang lamang `CASHPILOT_ONCHAIN_URL_<CHAIN>` ang pagsusuring ito para sa chain na
 iyon.
+
+### Kapag mukhang atrasado ang isang payout { #when-a-payout-looks-overdue }
+
+Maaari ring sabihin ng isang row ang **payout looks overdue** (Mukhang atrasado ang payout). Ipinapakita lang ito ng CashPilot kapag totoo ang lahat ng
+apat na ito:
+
+- Kusang nagbabayad ang serbisyo kapag lumampas ang iyong balanse sa isang minimum, at hindi mo
+  mababago ang minimum na iyon. Sa ngayon, OCEAN lang ang ganitong serbisyo. Hindi kailanman nagpapakita ng babalang ito ang pool na ikaw
+  ang pumipili ng sarili mong threshold: maaaring manatili ang balanse nito sa itaas ng
+  minimum ng katalogo habang walang dapat bayaran.
+- Wala kailanmang dumating sa payout address, at inilista ng explorer ang buong
+  history nito.
+- Sa loob ng hindi bababa sa 7 buong araw, hanggang sa pinakabagong reading, nasa itaas ng minimum na iyon ang pinakamababang balanseng
+  nabasa ng CashPilot bawat araw. Iyon ay 8 magkakasunod na pang-araw-araw na reading:
+  ang una ang nagsisimula ng bilang. Hindi binibilang ang araw na eksaktong nasa minimum.
+  Dapat mula ngayong araw o kahapon ang pinakabagong reading.
+- Lumaki ang balanse sa mga araw na iyon. Walang ipinapakitang bagong kita ang balanseng nananatili lang kung nasaan ito,
+  kaya hindi masasabi ng CashPilot kung may dapat nang bayarang payout.
+
+Nagbibilang pabalik ang CashPilot mula sa pinakabagong reading. Tinatapos ang bilang ng araw na walang reading,
+reading para sa ibang address, reading sa ibang currency, o pagbaba ng balanse,
+at walang halaga ang anumang bago ang puntong iyon. Lumalaki lang ang balanse
+hanggang may perang lumabas, kaya pagkatapos ng pagbaba ay nagsisimula ulit ang linggo. Ang sariling mga reading lang ng server na ito ang binibilang:
+hindi binibilang ang mga balanseng in-import mula sa mga worker. Hindi rin binibilang ang mga reading mula bago naitala ng CashPilot
+ang address at ang pinakamababang balanse ng araw, kaya lalabas lang ang babala
+pagkatapos ng isang linggo ng mga bagong reading. Ganoon din pagkatapos mong magpatakbo ng
+mas lumang CashPilot sa parehong data at saka mag-upgrade ulit: hindi iniingatan ng mas lumang bersyon
+ang mga record na ito, kaya kinakalimutan ito ng CashPilot at sinisimulan ulit ang linggo.
+
+Bago mismo ipakita ang babala, nagtatanong ulit ang CashPilot sa explorer at nilalaktawan
+ang cache nito. Agad na inaalis ang babala ng payout na dumating ilang minuto pa lang ang nakalipas,
+at ipinapakita ng row ang mas bagong sagot na iyon. Kung may bagong reading na dumating habang sumasagot
+ang explorer, inaalis ng CashPilot ang babala hanggang sa susunod na pagsusuri. Kung hindi
+ma-refresh ng pahina ang mga natanggap, ibinababa nito ang anumang babala hanggang may pagsusuring magtagumpay.
+
+Hindi naaangkop ang babala kung may custom na kasunduan ka sa payout sa
+serbisyo, o kung nagbabayad ito sa iyo sa pamamagitan ng Lightning: wala sa dalawa ang nakikita ng explorer. Kung hindi,
+nangangahulugan itong mukhang dapat nang bayaran ang isang payout at hindi pa ito dumarating. Tingnan ang dashboard ng serbisyo.
 
 ## Piliin kung saan pupunta ang lookup { #choose-where-the-lookup-goes }
 

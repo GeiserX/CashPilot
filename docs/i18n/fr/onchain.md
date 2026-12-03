@@ -1,5 +1,5 @@
 ---
-source_hash: 47c31afd6ef6
+source_hash: 41541ead8b16
 ---
 # Soldes de paiement on-chain { #on-chain-payout-balances }
 
@@ -30,8 +30,9 @@ votre pool.
 
 Sous le solde, chaque ligne indique aussi si quelque chose est déjà arrivé à
 l'adresse. Un solde faible ne prouve rien : c'est exactement ce que donne le fait de déplacer votre argent.
-CashPilot lit donc plutôt les transferts entrants. Cela décrit l'adresse. Cela
-ne juge pas si un service vous doit un paiement.
+CashPilot lit donc plutôt les transferts entrants. Cela décrit l'adresse.
+Dans un seul cas, la page va plus loin et indique qu'un paiement semble en retard (voir
+ci-dessous).
 
 | Ce que vous voyez | Ce que cela signifie |
 |---|---|
@@ -58,6 +59,44 @@ l'historique propre de l'adresse ne liste pas.
 
 Une variable `CASHPILOT_ONCHAIN_URL_<CHAIN>` vide désactive aussi cette vérification pour cette
 chaîne.
+
+### Quand un paiement semble en retard { #when-a-payout-looks-overdue }
+
+Une ligne peut aussi indiquer **payout looks overdue** (paiement apparemment en retard). CashPilot ne l'affiche que lorsque
+ces quatre conditions sont toutes remplies :
+
+- Le service paie de lui-même dès que votre solde dépasse un minimum, et vous ne pouvez pas
+  modifier ce minimum. Aujourd'hui, seul OCEAN est un tel service. Un pool où vous choisissez
+  votre propre seuil n'affiche jamais cet avertissement : son solde peut rester au-dessus du
+  minimum du catalogue sans que rien ne soit dû.
+- Rien n'est jamais arrivé à l'adresse de paiement, et l'explorateur a listé tout son
+  historique.
+- Pendant au moins 7 jours complets, jusqu'à la lecture la plus récente, le solde le plus bas
+  que CashPilot a lu chaque jour était supérieur à ce minimum. Cela fait 8 lectures quotidiennes
+  d'affilée : la première lance le décompte. Un jour exactement au minimum ne
+  compte pas. La lecture la plus récente doit dater d'aujourd'hui ou d'hier.
+- Le solde a augmenté pendant ces jours. Un solde qui ne fait que rester au même niveau
+  ne montre aucun nouveau gain, donc CashPilot ne peut pas savoir si un paiement est dû.
+
+CashPilot compte à rebours à partir de la lecture la plus récente. Un jour sans lecture, une lecture
+pour une autre adresse, une lecture dans une autre devise ou une baisse du solde
+interrompt le décompte, et rien de ce qui précède ce point ne compte. Le solde ne fait qu'augmenter
+jusqu'à ce que de l'argent parte, donc après une baisse la semaine recommence. Seules les lectures propres à ce serveur comptent :
+les soldes importés depuis les workers ne comptent pas. Les lectures faites avant que CashPilot n'enregistre
+l'adresse et le solde le plus bas du jour ne comptent pas non plus, donc l'avertissement
+ne peut apparaître qu'après une semaine de nouvelles lectures. Il en va de même si vous faites tourner une
+version plus ancienne de CashPilot sur les mêmes données puis que vous remettez à jour : l'ancienne version ne
+conserve pas ces enregistrements, donc CashPilot les oublie et recommence la semaine.
+
+Juste avant d'afficher l'avertissement, CashPilot interroge à nouveau l'explorateur en contournant
+son cache. Un paiement arrivé il y a quelques minutes retire l'avertissement immédiatement,
+et la ligne affiche cette réponse plus récente. Si une nouvelle lecture arrive pendant que l'explorateur
+répond, CashPilot retire l'avertissement jusqu'à la prochaine vérification. Si la page ne peut pas
+actualiser les réceptions, elle retire tout avertissement jusqu'à ce qu'une vérification réussisse.
+
+L'avertissement ne s'applique pas si vous avez un accord de paiement personnalisé avec le
+service, ou s'il vous paie via Lightning : l'explorateur ne voit ni l'un ni l'autre. Sinon,
+il signifie qu'un paiement semble dû et n'est pas arrivé. Vérifiez le tableau de bord du service.
 
 ## Choisir où part la consultation { #choose-where-the-lookup-goes }
 
