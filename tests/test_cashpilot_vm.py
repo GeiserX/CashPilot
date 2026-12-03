@@ -2801,8 +2801,9 @@ host_rules_ensure; cat "$CALLS"
 @pytest.mark.parametrize("cut", ["proven", "unreadable"])
 def test_a_desktop_host_chain_changes_only_after_a_proven_cut(cut):
     # The tap cannot be read, so it is neither up nor down, and the guest
-    # does not stop: no cut is proven, and no chain or jump may change. The
-    # control: a tap that reads down in the guest's namespace is a proven cut.
+    # does not stop: no cut is proven, and no chain or jump may change, nor
+    # may a missing chain be made. The control: a tap that reads down in the
+    # guest's namespace is a proven cut, and the missing chain is made.
     body = r"""
 CUT=$1; CALLS=$T/calls; : >"$CALLS"; log() { :; }
 sysctl() { echo 1; }; has() { return 1; }; guest_path() { echo "eth0 192.168.1.1"; }
@@ -2816,10 +2817,12 @@ guest_in_ns() { :; }; guest_halt() { echo halt >>"$CALLS"; }; guest_gone() { ret
 iptables() {
   local chain=${*: -1}
   case " $* " in
+    *" -N "*) echo "new $chain" >>"$CALLS"; touch "$T/made-$chain" ;;
     *" -F "*) echo "flush $chain" >>"$CALLS" ;;
     *" -D "*) echo "delete $chain" >>"$CALLS"; return 1 ;;
     *" -I "*) echo "insert $chain" >>"$CALLS" ;;
-    *" -S CPVM-"*) echo "-N $chain" ;;
+    # CPVM-FWD is not there yet; the others are.
+    *" -S CPVM-"*) [ "$chain" != CPVM-FWD ] || [ -e "$T/made-$chain" ] || return 1; echo "-N $chain" ;;
     *" -S FORWARD "*) printf '%s\n' "-P FORWARD DROP" "-A FORWARD -j DOCKER-USER" ;;
     *" -S "*) echo "-P X ACCEPT" ;;
   esac
@@ -2830,7 +2833,7 @@ rc=0; host_rules_ensure || rc=$?; echo "rc=$rc"; cat "$CALLS"
     out = _ok(_desktop(body, cut)).splitlines()
     if cut == "proven":
         assert out[0] == "rc=0"
-        assert "flush CPVM-FWD" in out
+        assert out.index("new CPVM-FWD") < out.index("flush CPVM-FWD"), out
     else:
         assert out == ["rc=1", "halt"]
 
