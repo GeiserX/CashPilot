@@ -1565,8 +1565,9 @@ def _gate_network(client: Any, tag: str) -> Any:
 
 # A failed new gate whose stop could not be confirmed, keyed by its inner ID.
 _failed_gates: dict[str, str] = {}
-# Gates whose stop failed after a watchdog hold. Retry the stop without removing the gate.
-_pending_gate_stops: dict[str, str] = {}
+# Retry these watchdog stops without removing their gates. None means Docker
+# has not identified the gate yet. A new gate invalidates that pending stop.
+_pending_gate_stops: dict[str, str | None] = {}
 
 
 def _retire_failed_gate(gate: Any) -> bool:
@@ -1612,8 +1613,8 @@ def _retry_failed_gates(client: Any, tunnels: list[Any], found_ids: set[str]) ->
         if not lock.acquire(blocking=False):
             continue
         try:
-            if gate_id := _pending_gate_stops.get(tunnel.id):
-                _retry_watchdog_gate_stop(client, tunnel, gate_id)
+            if tunnel.id in _pending_gate_stops:
+                _retry_watchdog_gate_stop(client, tunnel, _pending_gate_stops[tunnel.id])
             if gate_id := _failed_gates.get(tunnel.id):
                 _retry_failed_gate(client, tunnel, gate_id)
         finally:
@@ -1675,6 +1676,7 @@ def _gate_up(
         kwargs["labels"][LABEL_GATE_OF] = tag
         kwargs["sysctls"]["net.ipv4.ip_forward"] = "1"
         gate = client.containers.create(**kwargs)
+        _pending_gate_stops.pop(tunnel.id, None)
     except ProxyTunnelError:
         raise
     except Exception as exc:
@@ -3219,11 +3221,16 @@ def _in_place(
             current.start()
         except (DockerException, requests.exceptions.RequestException) as exc:
             detail = redact(str(exc), secrets)
+            unanswered = orchestrator._outcome_unknown(exc)
             if attempt == 1:
                 logger.warning("Docker did not confirm starting %s: %s", current.name, detail)
                 time.sleep(2)
             try:
                 current.reload()
+                if unanswered and _started_at(current) == before_start and current.status != "running":
+                    # A lost reply can arrive before Docker finishes the start.
+                    # Recheck before deciding whether its gate may be replaced.
+                    current.reload()
             except (DockerException, requests.exceptions.RequestException):
                 name = cap_copy or chosen
                 _hold_copies_and_stop_gate(client, current, name)
@@ -3232,13 +3239,22 @@ def _in_place(
                 start_failure = TunnelTripped(f"{name or current.name}: {t('fleet.copy.tripped')}", 409)
                 break
             started = _started_at(current) != before_start
-            verdict = _trip_seen(client, current) if started or cap_copy is not None else False
-            if verdict is True or (verdict is None and (started or cap_copy is not None)):
+            started_or_running = started or current.status == "running"
+            unconfirmed = unanswered and not started_or_running
+            verdict = (
+                _trip_seen(client, current, after_stop=started_or_running)
+                if started_or_running or cap_copy is not None
+                else False
+            )
+            if unconfirmed or verdict is not False:
                 _hold_copies_and_stop_gate(client, current, cap_copy or chosen)
+                if unconfirmed:
+                    with contextlib.suppress(DockerException, requests.exceptions.RequestException):
+                        current.stop(timeout=SIDECAR_STOP_SECONDS)
                 name = cap_copy or chosen or current.name
                 start_failure = TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
                 break
-            if started and current.status == "running":
+            if current.status == "running":
                 break  # readiness checks the run that Docker already started
             if attempt == 2:
                 if not started and isinstance(exc, APIError):
@@ -3301,31 +3317,29 @@ def _hold_copies_and_stop_gate(client: Any, tunnel: Any, known_copy: str | None)
             # A failed write is retained in memory for the heartbeat to retry.
             with contextlib.suppress(ProxyTunnelError):
                 _hold_for_trip(known_copy)
-        return  # preserve the gate's evidence for the next heartbeat
-    try:
-        _hold_and_stop(members)
-    except Exception as exc:  # noqa: BLE001 - the heartbeat retries failed holds and stops
-        logger.warning("Could not hold every copy of %s after a watchdog trip: %s", tunnel.name, redact(str(exc)))
-    try:
-        gate = _gate_of(client, tunnel)
-        if gate is not None:
-            _retry_watchdog_gate_stop(client, tunnel, gate.id)
-    except (DockerException, requests.exceptions.RequestException) as exc:
-        logger.warning("Could not identify the gate of %s after a watchdog trip: %s", tunnel.name, redact(str(exc)))
+    else:
+        try:
+            _hold_and_stop(members)
+        except Exception as exc:  # noqa: BLE001 - the heartbeat retries failed holds and stops
+            logger.warning("Could not hold every copy of %s after a watchdog trip: %s", tunnel.name, redact(str(exc)))
+    if is_isolated(tunnel):
+        _retry_watchdog_gate_stop(client, tunnel, _pending_gate_stops.get(tunnel.id))
 
 
-def _retry_watchdog_gate_stop(client: Any, tunnel: Any, gate_id: str) -> None:
+def _retry_watchdog_gate_stop(client: Any, tunnel: Any, gate_id: str | None) -> None:
     """Under the proxy lock, stop only the gate of the failed run and retain its evidence."""
-    if _failed_gates.get(tunnel.id) == gate_id:
-        _failed_gates.pop(tunnel.id)
     try:
         gate = _gate_of(client, tunnel)
-        if gate is not None and gate.id == gate_id and gate.status in (*_LIVE, "paused"):
-            gate.stop(timeout=SIDECAR_STOP_SECONDS)
-            gate.reload()
-            if gate.status not in ("created", "exited", "dead"):
-                _pending_gate_stops[tunnel.id] = gate_id
-                return
+        if gate is not None and gate_id in (None, gate.id):
+            gate_id = gate.id
+            if _failed_gates.get(tunnel.id) == gate_id:
+                _failed_gates.pop(tunnel.id)
+            if gate.status in (*_LIVE, "paused"):
+                gate.stop(timeout=SIDECAR_STOP_SECONDS)
+                gate.reload()
+                if gate.status not in ("created", "exited", "dead"):
+                    _pending_gate_stops[tunnel.id] = gate_id
+                    return
     except (DockerException, requests.exceptions.RequestException) as exc:
         _pending_gate_stops[tunnel.id] = gate_id
         logger.warning("Could not stop the gate of %s after a watchdog trip: %s", tunnel.name, redact(str(exc)))
@@ -3790,17 +3804,29 @@ def _finish_staged(
     if _replaced_before_use(staged):
         raise ProxyTunnelError(t("err.proxy_tunnel.replaced_once_runs_worker_s", name=staged.name, final=final))
     run = getattr(staged, "status", "") == "running"
+    before_start = _started_at(staged)
+    attempted_start = False
     try:
         if not run:
             _gate_up(client, staged)
+            attempted_start = True
             staged.start()
         _ready_with_gate(client, staged)
     except Exception:  # noqa: BLE001 - the detail may hold the proxy's secrets
-        # Capture a running isolated source's watchdog state before stopping it.
-        staged_trip = run and is_isolated(staged) and _trip_seen(client, staged) is not False
+        # Read the run that may have started here before cleanup can erase its watchdog file.
+        staged_trip = False
+        if is_isolated(staged) and (run or attempted_start):
+            try:
+                staged.reload()
+                started = run or staged.status in _LIVE or _started_at(staged) != before_start
+                staged_trip = started and _trip_seen(client, staged, after_stop=True) is not False
+            except (DockerException, requests.exceptions.RequestException):
+                staged_trip = True
         with contextlib.suppress(Exception):
             staged.stop(timeout=SIDECAR_STOP_SECONDS)
             staged.reload()
+            if is_isolated(staged) and (run or (attempted_start and _started_at(staged) != before_start)):
+                staged_trip |= _exited_killed(staged)
         with contextlib.suppress(Exception):
             if staged.status not in _LIVE:
                 # Its gate must not hold the proxy session for an inner that is down.
@@ -5044,6 +5070,8 @@ def _start(
                     with contextlib.suppress(Exception):
                         earner.stop(timeout=orchestrator._get_stop_timeout(slug))
                 raise
+            if not unless_tripped:
+                _pending_gate_stops.pop(current.id, None)
             return _started(exit_info, name, not_durable)
         if proxy is not None:
             earner = _get(client, name)
@@ -5082,6 +5110,9 @@ def _start(
             _started_or_raise(earner, current, slug, restart=True)
     else:
         _started_or_raise(earner, current, slug)
+    if not unless_tripped:
+        # A successful owner Start can reuse a gate the failed cleanup had queued.
+        _pending_gate_stops.pop(current.id, None)
     return _started(exit_info, name, not_durable)
 
 
@@ -5206,6 +5237,8 @@ def _start_legacy(slug: str, earner: Any, sidecar: Any, name: str, *, cap: bool 
         _started_or_raise(earner, sidecar, slug)
     elif not moved or earner_action(earner, sidecar, True) == "restart":
         _started_or_raise(earner, sidecar, slug, restart=True)
+    if not cap:
+        _pending_gate_stops.pop(sidecar.id, None)
     return _started(exit_info, name, not_durable)
 
 
