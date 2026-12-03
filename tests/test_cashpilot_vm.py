@@ -2680,6 +2680,32 @@ cmd_proof; cat "$CALLS"
     assert out.splitlines() == (["flock -n 7"] if hold else ["flock -n 7", "probes guard_locked=0", "saved 0"])
 
 
+@pytest.mark.parametrize("change", ["none", "rewrite", "cut"])
+def test_a_server_selftest_over_a_fence_that_changed_is_run_again_not_saved(change):
+    # The self-test no longer holds the guard's lock. A pass that rewrote the
+    # fence or cut the guest during the probes would make the UI show a RED
+    # (or green) about neither fence.
+    out = _run(
+        """
+CHANGE=$1; CALLS=$(mktemp); RUN_DIR=$(mktemp -d); log() { :; }; echo 1 >"$RUN_DIR/selftest.last"
+echo rules >"$STATE/fence.rules"; echo g >"$STATE/fence.golden"
+tap_up() { [ ! -e "$RUN_DIR/cut" ]; }
+selftest_once() {
+  case "$CHANGE" in rewrite) echo new >"$STATE/fence.rules" ;; cut) touch "$RUN_DIR/cut" ;; esac
+  SELFTEST_LINES="ok x"
+}
+save_selftest() { echo "saved $1" >>"$CALLS"; }
+guest_ssh() { echo "guest $1" >>"$CALLS"; }
+proof_server; cat "$CALLS"; [ -e "$RUN_DIR/selftest.last" ] && echo WAITS-THE-GAP || echo RUNS-NEXT-PASS
+""",
+        change,
+    )
+    if change == "none":
+        assert out.splitlines() == ["saved 0", "WAITS-THE-GAP"]
+    else:
+        assert out.splitlines() == ["guest sudo touch /run/cashpilot-vm-ask/selftest", "RUNS-NEXT-PASS"]
+
+
 @pytest.mark.parametrize("desktop", [True, False])
 def test_the_units_carry_the_proof_and_desktop_modes_network_watcher(desktop):
     body = r"""
@@ -2693,7 +2719,8 @@ svc_install; ls "$T/units" | tr '\n' ' '; echo; grep -h '^\(ExecStart\|Type\|Tim
     assert "cashpilot-vm-proof.service" in units
     assert ("cashpilot-vm-netwatch.service" in units) is desktop
     bin_ = next(ln for ln in out if ln.startswith("ExecStart=")).split("=", 1)[1].rsplit(" ", 1)[0]
-    want = ["Type=oneshot", f"ExecStart={bin_} proof", "TimeoutStartSec=120"]
+    # Desktop mode's proof is capped; a server's self-test never was.
+    want = ["Type=oneshot", f"ExecStart={bin_} proof", "TimeoutStartSec=" + ("120" if desktop else "infinity")]
     if desktop:
         want += [f"ExecStart={bin_} netwatch", "Restart=always"]
     assert out[1:-1] == want

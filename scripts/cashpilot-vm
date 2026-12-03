@@ -1372,9 +1372,19 @@ cmd_proof() {
 
 # Server mode: the self-test the UI asked for, saved into the guest.
 proof_server() {
-  local rc=0
+  local rc=0 fence
   tap_up || return 0
+  fence=$(cat "$STATE/fence.rules" "$STATE/fence.golden" 2>/dev/null || true)
   selftest_once quiet || rc=1
+  # The guard does not wait for the probes. A pass that cut the guest or
+  # rewrote the fence meanwhile leaves a result about neither fence, so it is
+  # dropped, and the request goes back for the next pass.
+  if ! tap_up || [ "$(cat "$STATE/fence.rules" "$STATE/fence.golden" 2>/dev/null || true)" != "$fence" ]; then
+    log "self-test from the UI: the fence changed while it ran, so its result is dropped and it runs again"
+    rm -f "$RUN_DIR/selftest.last"
+    GUEST_SSH_TIMEOUT=15 guest_ssh "sudo touch /run/cashpilot-vm-ask/selftest" 2>/dev/null || true
+    return 0
+  fi
   save_selftest "$rc"
   if [ "$rc" = 0 ]; then log "self-test from the UI: green"; else log "self-test from the UI: RED: $(grep '^FAIL' <<<"$SELFTEST_LINES" | head -3 | tr '\n' ' ')"; fi
 }
@@ -1605,6 +1615,10 @@ AccuracySec=5
 WantedBy=timers.target
 EOF
   # The self-test and Desktop mode's proof, apart from the guard's lock.
+  # Desktop mode's proof is capped; a server's self-test runs as long as its
+  # probes take, as it did inside the guard.
+  local proof_cap=infinity
+  is_desktop && proof_cap=120
   cat >/etc/systemd/system/cashpilot-vm-proof.service <<EOF
 [Unit]
 Description=CashPilot Secure VM: proof of the fence
@@ -1613,7 +1627,7 @@ After=cashpilot-vm-net.service
 [Service]
 Type=oneshot
 ExecStart=$BIN proof
-TimeoutStartSec=120
+TimeoutStartSec=$proof_cap
 EOF
   local units=(cashpilot-vm-net.service cashpilot-vm.service cashpilot-vm-guard.timer)
   if is_desktop; then
