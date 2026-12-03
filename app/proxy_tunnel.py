@@ -155,6 +155,8 @@ _held_lock = threading.Lock()
 #: clears its trip exit code; this record stays until the copy's own Start or
 #: deploy clears its hold (_set_held), so the cap never starts it (_start).
 TRIPPED_MARKER = os.path.join(os.getenv("CASHPILOT_DATA_DIR", "/data"), ".proxied_tripped")
+# The reason stays in the held record until Start has cleared both markers.
+_WATCHDOG_CLEAR_SUFFIX = "@clearing-watchdog-hold"
 #: Replacements a failed redeploy left that Docker would not remove, one
 #: container id per line. While one holds the copy's name, the old earner
 #: deploy_raw kept aside (``<name>-replaced``) is the copy, whatever state the
@@ -195,7 +197,8 @@ def half_done_changes() -> list[str]:
     A worker from 3.4.0 or older cannot read these records, so it cannot finish
     them (orchestrator.spawn_self_update refuses that downgrade). Raises OSError
     when a record cannot be read."""
-    return sorted({record.split("@", 1)[0] for path in (MOVE_MARKER, PROMOTION_MARKER) for record in _read_names(path)})
+    pending = {record.split("@", 1)[0] for path in (MOVE_MARKER, PROMOTION_MARKER) for record in _read_names(path)}
+    return sorted(pending | _watchdog_clears())
 
 
 #: An update to a worker that cannot read those records: no copy move or tunnel
@@ -437,19 +440,28 @@ def _flush_unchanged(path: str) -> None:
 def held() -> set[str]:
     """The earners recorded as stopped. Raises OSError when the marker exists
     but cannot be read: an empty answer then would restart every stopped copy."""
-    return _read_names(HELD_MARKER)
+    return {name for name in _read_names(HELD_MARKER) if not name.endswith(_WATCHDOG_CLEAR_SUFFIX)}
+
+
+def _watchdog_clears() -> set[str]:
+    return {
+        name.removesuffix(_WATCHDOG_CLEAR_SUFFIX)
+        for name in _read_names(HELD_MARKER)
+        if name.endswith(_WATCHDOG_CLEAR_SUFFIX)
+    }
 
 
 def tripped_copies() -> set[str]:
     """The earners a tunnel watchdog trip held (TRIPPED_MARKER). Raises OSError as held() does."""
-    return _read_names(TRIPPED_MARKER)
+    with _held_lock:
+        return _read_names(TRIPPED_MARKER) | _watchdog_clears()
 
 
 def _clear_trip_record(name: str, *, strict: bool = False) -> None:
     """Drop ``name`` from TRIPPED_MARKER once its hold is cleared: the copy's own Start,
     deploy or removal. One left behind only keeps the cap from starting it (fail closed)."""
     try:
-        if name in (trips := tripped_copies()):
+        if name in (trips := _read_names(TRIPPED_MARKER)):
             _write_names(TRIPPED_MARKER, trips - {name})
     except OSError as exc:
         if strict:
@@ -462,9 +474,13 @@ def _hold_for_trip(name: str) -> None:
     _set_held(name, True, strict=True)
     with _held_lock:
         try:
-            names = tripped_copies()
+            names = _read_names(TRIPPED_MARKER)
             if name not in names:
                 _write_names(TRIPPED_MARKER, names | {name})
+            pending = name + _WATCHDOG_CLEAR_SUFFIX
+            stops = _read_names(HELD_MARKER)
+            if pending in stops:
+                _write_names(HELD_MARKER, stops - {pending})
         except OSError as exc:
             raise ProxyTunnelError(
                 t("err.proxy_tunnel.could_not_record_left", name=name, stopped="yes", exc=exc)
@@ -665,19 +681,28 @@ def _set_held(name: str, on: bool, *, strict: bool = False, rewrite: bool = Fals
     """
     with _held_lock:
         try:
-            names = held()
+            names = _read_names(HELD_MARKER)
+            pending = name + _WATCHDOG_CLEAR_SUFFIX
             flush_trip = None
-            clear_trip_first = not on and strict_trip and name in names
+            clear_trip_first = not on and name in names and (strict_trip or pending in names)
             if clear_trip_first:
-                # Keep the stop recorded until the watchdog marker can be cleared.
+                # If this worker dies after clearing the trip marker, the held
+                # record still says who stopped the copy. Its final write
+                # clears that reason and the hold together.
+                if pending not in names and name in _read_names(TRIPPED_MARKER):
+                    try:
+                        _write_names(HELD_MARKER, names | {pending})
+                    except _NotFlushed as exc:
+                        raise OSError(str(exc)) from exc  # the clear has not started
+                    names.add(pending)
                 try:
                     _clear_trip_record(name, strict=True)
                 except _NotFlushed as exc:
                     flush_trip = exc
-            if (name in names) == on and not rewrite:
+            if (name in names) == on and not rewrite and (on or pending not in names):
                 _flush_unchanged(HELD_MARKER)
             else:
-                _write_names(HELD_MARKER, names | {name} if on else names - {name})
+                _write_names(HELD_MARKER, names | {name} if on else names - {name, pending})
             if not on and not clear_trip_first:
                 _clear_trip_record(name)
             if flush_trip is not None:
@@ -2977,13 +3002,14 @@ def _remove_original(
             original.remove(force=True, v=False)
         except NotFound:
             pass
-        except Exception:
+        except Exception as deletion:
             if not committed:
                 # Start can succeed with a leftover original only after
                 # recovery can distinguish this clone from a pending move.
                 try:
                     _record_pair(MOVE_MARKER, *move, phase="committed")
                 except ProxyTunnelError as exc:
+                    logger.warning("Could not remove %s after it moved: %s", original.name, redact(str(deletion)))
                     raise _MoveCommitPending(str(exc), exc.status_code) from exc
             raise
         try:
@@ -4836,6 +4862,8 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
     if any(c is not None and _age_seconds(c) < min_age for c in (holder, staged)):
         return None
     marker, old_id, clone_id, phase = _move_record(name)
+    if name in _watchdog_clears():
+        _hold_for_trip(name)  # restore the reason before this move can be retired
     if aside is None and staged is None:
         # The worker died after DELETE. Verify which ID survived before
         # finishing the record. No Docker mutation is needed here.
@@ -4885,6 +4913,12 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
             return None
     if aside is not None and not wants_start:
         if phase == "committed":
+            holder.reload()
+            if holder.status in (*_LIVE, "paused"):
+                holder.stop(timeout=orchestrator._get_stop_timeout(_labels(holder).get(LABEL_SERVICE, "")))
+                holder.reload()
+            if holder.status not in ("created", "exited", "dead", "removing"):
+                return None
             return f"removed {aside.name}" if _retire_committed_move_original(client, name, aside) else None
         if _going(aside):
             return None
@@ -5632,10 +5666,12 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
             unproven.add(key)
     # While a move has an original aside, keep it as the copy and leave
     # starts to recover_moves. The holder may only have been renamed.
+    committed_moves = set()
     for key, half in halves.items():
         holder = pairs.get(key, (None, None))[0]
         moving = str(half.name).endswith(MOVING_SUFFIX)
         if moving and _committed_move(client, str(half.name).removesuffix(MOVING_SUFFIX), holder, half) == "committed":
+            committed_moves.add(key)
             continue
         if moving or holder is None:
             tunnel = tunnels.get(_tunnel_id_of(half))
@@ -5779,11 +5815,15 @@ def _status(collect_stats: bool) -> tuple[list[dict[str, Any]], bool]:
             out[-1]["recovery_skipped"] = failure.reason
             if wired := wire(failure.reason):
                 out[-1]["recovery_skipped_wire"] = wired
-        if not aside and earner is not None and (saved := recorded.get(str(earner.name))):
+        saved = recorded.get(str(earner.name)) if earner is not None else None
+        identity_proven = not aside and (
+            earner is None or (slug, proxy_id) not in committed_moves or saved == earner.id
+        )
+        if identity_proven and saved:
             out[-1]["recorded_container"] = saved
         if stopped is not None and earner is not None:
             out[-1]["held"] = out[-1]["name"] in stopped
-        if earner is not None and not aside and not failed and not conflict:
+        if earner is not None and identity_proven and not failed and not conflict:
             # The keyed hash of the device ids it runs with, never the ids: the
             # UI's proof before it records this copy in the identity ledger.
             out[-1].update(orchestrator._identity_entry(earner, slug))
