@@ -3061,6 +3061,18 @@ def catalog_runtime(slug: str) -> str | None:
     return runtime.strip() if isinstance(runtime, str) and runtime.strip() else None
 
 
+def device_link_limit_reason(svc: dict[str, Any] | None) -> str:
+    """Explain the one-copy limit for services with a device ID in the env."""
+    svc = svc or {}
+    link = svc.get("device_link")
+    if not isinstance(link, dict) or not (key := link.get("id_env")):
+        return ""
+    name = svc.get("name") or svc.get("slug") or "This service"
+    variables = (svc.get("docker") or {}).get("env") or []
+    label = next((var.get("label") or key for var in variables if var.get("key") == key), key)
+    return t("api.knows_each_device_which_two", name=name, label=label)
+
+
 #: Names of the fence-gated containers the owner stopped. Docker restarts none
 #: of them (restart policy "no"), so the worker's guard starts each one that is
 #: not running, except these: a Stop from the dashboard must stay a stop.
@@ -3978,14 +3990,11 @@ def gpu_grant_for_deploy(slug: str | None, image: str, instance: int) -> dict[st
     return grant
 
 
-def _catalog_command_tokens(template: str, env: dict[str, Any]) -> list[str]:
+def catalog_command_tokens(template: str, env: dict[str, Any]) -> list[str]:
     """The arguments the catalog's command becomes once its ``${VAR}`` are filled from ``env``.
 
-    Split first, filled second: a value is one argument whatever it holds, so a
-    value with a space in it ("1000:2000 --tequilapi.address=0.0.0.0") cannot
-    add arguments of its own. Docker splits the string the UI sends with shlex
-    too (docker-py's split_command), so a spec that carries such a value no
-    longer splits into these arguments and is refused.
+    Split the template before substitution so each value stays in the intended
+    argument, including values that contain spaces, quotes or backslashes.
     """
     return [
         re.sub(r"\$\{(\w+)\}", lambda m: str(env.get(m.group(1), m.group(0))), token) for token in shlex.split(template)
@@ -4005,7 +4014,7 @@ def critical_spec_deviations(
     shell as the command, ``LD_PRELOAD`` or an import variable in the env, a
     volume of the caller's mounted over the image's binaries. Env values are
     the operator's settings and are not compared, except where they land on the
-    command line (see _catalog_command_tokens).
+    command line (see catalog_command_tokens).
     """
     docker_conf = ((get_service(slug) if get_service is not None else None) or {}).get("docker") or {}
     found: list[str] = []
@@ -4020,7 +4029,7 @@ def critical_spec_deviations(
             found.append(f"the image {image} is not the catalog's")
     template = str(docker_conf.get("command") or "")
     try:
-        expected = _catalog_command_tokens(template, env or {}) if template else []
+        expected = catalog_command_tokens(template, env or {}) if template else []
         sent = shlex.split(command) if command else []
     except ValueError:
         expected, sent = [], ["<unparseable>"]

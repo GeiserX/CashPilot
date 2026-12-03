@@ -120,7 +120,9 @@ class TestNetworkType:
     def test_hosting_vendors_are_recognised(self, vendor):
         assert egress.classify_vendor(vendor) == egress.HOSTING
 
-    @pytest.mark.parametrize("vendor", ["QEMU", "VMware, Inc.", "ASUSTeK COMPUTER INC.", "", None, "Innotek GmbH"])
+    @pytest.mark.parametrize(
+        "vendor", ["QEMU", "VMware, Inc.", "ASUSTeK COMPUTER INC.", "", None, "Innotek GmbH", "Oracle Corporation"]
+    )
     def test_a_home_lab_hypervisor_is_not_hosting(self, vendor):
         """A VM on a home server is a residential connection — the common case here."""
         assert egress.classify_vendor(vendor) == egress.UNKNOWN
@@ -419,12 +421,13 @@ class TestWorkerSideDetection:
         monkeypatch.setattr(worker_api, "_DMI_PATHS", ())
         assert worker_api._detect_network_type() == egress.UNKNOWN
 
-    def test_a_hosting_vendor_in_dmi_is_detected(self, monkeypatch, tmp_path):
+    @pytest.mark.parametrize("hint", ["DigitalOcean", "OracleCloud.com"])
+    def test_a_hosting_vendor_in_dmi_is_detected(self, monkeypatch, tmp_path, hint):
         from app import worker_api
 
         monkeypatch.delenv("CASHPILOT_WORKER_NETWORK", raising=False)
         vendor = tmp_path / "sys_vendor"
-        vendor.write_text("DigitalOcean\n")
+        vendor.write_text(hint + "\n")
         monkeypatch.setattr(worker_api, "_DMI_PATHS", (str(tmp_path / "missing"), str(vendor)))
         assert worker_api._detect_network_type() == egress.HOSTING
 

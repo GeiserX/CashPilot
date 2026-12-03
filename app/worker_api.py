@@ -429,7 +429,12 @@ _EGRESS_ENDPOINTS = ("https://api.ipify.org", "https://ifconfig.me/ip", "https:/
 
 # Local, network-free hosting hint. Read from DMI rather than an ASN lookup so
 # nothing is disclosed to a third party and it still works offline.
-_DMI_PATHS = ("/sys/class/dmi/id/sys_vendor", "/sys/class/dmi/id/product_name", "/sys/class/dmi/id/chassis_vendor")
+_DMI_PATHS = (
+    "/sys/class/dmi/id/sys_vendor",
+    "/sys/class/dmi/id/product_name",
+    "/sys/class/dmi/id/chassis_vendor",
+    "/sys/class/dmi/id/chassis_asset_tag",
+)
 
 _egress_cache: tuple[str | None, float] = (None, 0.0)
 _EGRESS_TTL_SECONDS = 3600.0
@@ -2264,6 +2269,8 @@ def _validate_deploy_spec(spec: DeploySpec, slug: str | None = None) -> None:
         # Two copies would share the same host directories and fight over the
         # same host ports. The UI refuses this first; this is the backstop.
         raise HTTPException(status_code=400, detail=t("worker.only_services_without_volumes_published"))
+    if spec.instance > 1 and (reason := orchestrator.device_link_limit_reason(_catalog_service(slug))):
+        raise HTTPException(status_code=400, detail=reason)
     if spec.privileged:
         raise HTTPException(status_code=403, detail=t("worker.privileged_containers_not_allowed"))
     if spec.cap_add:
