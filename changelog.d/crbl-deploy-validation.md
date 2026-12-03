@@ -1,0 +1,4 @@
+- Preserve credential characters in worker and Compose commands.
+- Show the service status before asking for a worker when deployment is unavailable.
+- Apply the device-link one-copy limit on workers and restore the default UDP range when a recorded range is blank.
+- Recognize Oracle Cloud from its cloud-specific DMI tag and keep generic Oracle hardware unclassified.

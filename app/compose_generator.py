@@ -55,23 +55,6 @@ def _escape_value(value: str) -> str:
     return value.replace("$", "$$")
 
 
-def _substitute_env(value: str, env: dict[str, str]) -> str:
-    """Fill ${KEY} placeholders from the emitted environment map.
-
-    The catalog uses ${KEY} in `command` and volume host paths to mean "the value
-    of this service's KEY variable" — and the worker deploy path substitutes them
-    (app/main.py api_deploy). The exporter used to only ESCAPE them instead, so an
-    exported honeygain/iproyal/traffmonetizer/packetstream/proxybase file ran the
-    client with the literal eight characters "${EMAIL}" as its credentials: a file
-    that could never authenticate, silently. Placeholders with no corresponding
-    entry (proxyrack's ${UUID}) are left for _escape_interpolation, preserving the
-    old template behavior for values CashPilot does not hold. Inserted values are
-    $-escaped so a credential containing a dollar sign survives Compose's own
-    interpolation pass.
-    """
-    return re.sub(r"\$\{(\w+)\}", lambda m: _escape_value(env[m.group(1)]) if m.group(1) in env else m.group(0), value)
-
-
 def _is_named_volume(volume_str: str) -> str | None:
     """Return the volume name if the mapping uses a named volume, else None.
 
@@ -285,7 +268,13 @@ def _service_to_compose(
     # Command — fill ${VAR} credentials from known values, escape whatever remains
     command = docker_conf.get("command")
     if command:
-        compose_svc["command"] = _escape_interpolation(_substitute_env(command, env))
+        if "${" in command:
+            escaped_env = {key: _escape_value(value) for key, value in env.items()}
+            compose_svc["command"] = [
+                _escape_interpolation(arg) for arg in orchestrator.catalog_command_tokens(command, escaped_env)
+            ]
+        else:
+            compose_svc["command"] = command
 
     # Durable resource limits. Compose accepts these as top-level service keys
     # under the same names the catalog uses; dropping them exported a container

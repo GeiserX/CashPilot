@@ -41,6 +41,15 @@ def test_a_node_deployed_before_the_setting_existed_gets_the_default(client):
     assert " --udp.ports=23000:23029 service " in sent["command"]
 
 
+@pytest.mark.parametrize("value", ["", "  "])
+def test_a_blank_range_in_the_record_uses_the_default(client, value):
+    resp, sent = _deploy(client, {"env": {}}, recorded=_record({"UDP_PORTS": value}))
+    assert resp.status_code == 200, resp.text
+    assert " --udp.ports=23000:23029 service " in sent["command"]
+    assert sent["env"]["UDP_PORTS"] == "23000:23029"
+    assert _udp(sent) == [f"{p}/udp" for p in range(23000, 23030)]
+
+
 def test_a_typed_range_reaches_the_node(client):
     resp, sent = _deploy(client, {"env": {"UDP_PORTS": "41000:41050"}})
     assert resp.status_code == 200, resp.text
@@ -83,5 +92,5 @@ def test_a_recorded_reversed_range_is_refused_too(client):
 
 def test_the_compose_rendering_uses_the_default_range():
     service = compose_generator._service_to_compose(catalog.get_service("mysterium"), None, None, None)
-    assert " --udp.ports=23000:23029 service " in service["command"]
+    assert "--udp.ports=23000:23029" in service["command"]
     assert "23000-23029:23000-23029/udp" in service["ports"]
