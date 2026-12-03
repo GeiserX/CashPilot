@@ -1,5 +1,5 @@
 ---
-source_hash: 324731b74179
+source_hash: 30ef1bb808ef
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
@@ -13,7 +13,7 @@ Tari Cuckaroo29 madenciliği için GPU üzerinde lolMiner çalıştırın. Bakiy
 
 Arşivi indirin ve kaydettiğiniz klasörde bir terminal açın.
 
-`MINING_USERNAME` yerine profilinizdeki madencilik kullanıcı adını, `Worker1` yerine cihazınıza verdiğiniz adı girin.
+`MINING_USERNAME` yerine profilinizdeki madencilik kullanıcı adını, `Worker1` yerine cihazınıza verdiğiniz adı girin. Cihaz adı için `A-Z`, `a-z` veya `0-9` aralıklarından 1 ile 32 karakter kullanın.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

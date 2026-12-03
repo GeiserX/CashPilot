@@ -1,5 +1,5 @@
 ---
-source_hash: 4b028f0d0b99
+source_hash: b5f0580df069
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
@@ -13,7 +13,7 @@ Uruchom lolMiner na swoim GPU, aby wydobywać Nexa. Sprawdź saldo w panelu Kryp
 
 Pobierz archiwum i otwórz terminal w katalogu, w którym je zapisano.
 
-Zastąp `MINING_USERNAME` nazwą użytkownika do wydobycia z profilu, a `Worker1` nazwą swojej maszyny.
+Zastąp `MINING_USERNAME` nazwą użytkownika do wydobycia z profilu, a `Worker1` nazwą swojej maszyny. W nazwie maszyny użyj od 1 do 32 znaków z zakresów `A-Z`, `a-z` lub `0-9`.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&
