@@ -1,5 +1,5 @@
 ---
-source_hash: dceacdca0ffe
+source_hash: 628d6341873a
 ---
 # Xuất thu nhập để khai thuế { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ CashPilot xóa các lần đọc thu nhập 400 ngày sau khi ghi nhận chúng.
 
 ## Lời nhắc hằng năm { #the-yearly-reminder }
 
-Từ ngày 1 đến ngày 31 tháng 1, CashPilot nhắc chủ sở hữu tải xuống bản xuất thu nhập của năm dương lịch trước. Lời nhắc xuất hiện trong biểu tượng chuông trên bảng điều khiển nếu CashPilot có số liệu lớn hơn 0 hoặc khoản chi trả đã xác nhận cho năm đó. Lời nhắc có liên kết tới bản xuất và trang này. Các kênh thông báo của bạn nhận lời nhắc một lần trong tháng 1, ngoài khung giờ yên lặng đã đặt trong **Cài đặt** > **Thông báo**. Khung giờ yên lặng mặc định là từ 21:00 đến 09:00.
+Từ ngày 1 đến ngày 31 tháng 1, CashPilot nhắc chủ sở hữu tải xuống bản xuất thu nhập của năm dương lịch trước. Lời nhắc xuất hiện trong biểu tượng chuông trên bảng điều khiển nếu CashPilot có số liệu lớn hơn 0 hoặc khoản chi trả đã xác nhận cho năm đó. Lời nhắc có liên kết tới bản xuất và trang này. CashPilot gửi tối đa một thông báo trong tháng 1, ngoài khung giờ yên lặng đã đặt trong **Cài đặt** > **Thông báo**. Khung giờ yên lặng mặc định là từ 21:00 đến 09:00. Thông báo vẫn đang chờ khi tháng 2 bắt đầu sẽ hết hạn.
 
 Vào tháng 1, năm trước đã kết thúc và số liệu của năm đó vẫn nằm trong thời hạn lưu giữ 400 ngày. CashPilot bắt đầu xóa các số liệu cũ nhất vào đầu tháng 2. Hãy tải bản xuất xuống trong tháng 1 và giữ tệp để khai thuế.
 

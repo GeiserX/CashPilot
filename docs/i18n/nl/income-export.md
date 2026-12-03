@@ -1,5 +1,5 @@
 ---
-source_hash: dceacdca0ffe
+source_hash: 628d6341873a
 ---
 # Export van inkomsten voor de belasting { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ CashPilot verwijdert metingen van inkomsten 400 dagen nadat ze zijn vastgelegd. 
 
 ## De jaarlijkse herinnering { #the-yearly-reminder }
 
-Van 1 tot en met 31 januari herinnert CashPilot eigenaren eraan de export van inkomsten voor het vorige kalenderjaar te downloaden. De herinnering verschijnt bij de bel op het dashboard als CashPilot voor dat jaar een meting boven nul of een bevestigde uitbetaling heeft. De melding bevat links naar de export en deze pagina. Je meldingskanalen ontvangen de herinnering één keer in januari, buiten de stille uren die zijn ingesteld onder **Instellingen** > **Meldingen**. De standaard stille uren zijn van 21.00 tot 09.00 uur.
+Van 1 tot en met 31 januari herinnert CashPilot eigenaren eraan de export van inkomsten voor het vorige kalenderjaar te downloaden. De herinnering verschijnt bij de bel op het dashboard als CashPilot voor dat jaar een meting boven nul of een bevestigde uitbetaling heeft. De melding bevat links naar de export en deze pagina. CashPilot stuurt in januari hoogstens één melding, buiten de stille uren die zijn ingesteld onder **Instellingen** > **Meldingen**. De standaard stille uren zijn van 21.00 tot 09.00 uur. Een melding die bij het begin van februari nog in de wachtrij staat, vervalt.
 
 In januari is het vorige jaar voorbij en vallen de metingen voor dat jaar nog binnen de bewaartermijn van 400 dagen. Begin februari begint CashPilot de oudste metingen te verwijderen. Download de export in januari en bewaar het bestand voor je belastingaangifte.
 

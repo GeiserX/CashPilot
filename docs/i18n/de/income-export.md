@@ -1,5 +1,5 @@
 ---
-source_hash: dceacdca0ffe
+source_hash: 628d6341873a
 ---
 # Einnahmen-Export für die Steuer { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ CashPilot löscht Einnahmen-Messwerte 400 Tage nach ihrer Aufzeichnung. Es behä
 
 ## Die jährliche Erinnerung { #the-yearly-reminder }
 
-Vom 1. bis 31. Januar erinnert CashPilot Eigentümer daran, den Einkommensexport für das vorherige Kalenderjahr herunterzuladen. Die Erinnerung erscheint in der Glocke auf dem Dashboard, wenn CashPilot für dieses Jahr einen Messwert über null oder eine bestätigte Auszahlung gespeichert hat. Sie verlinkt auf den Export und auf diese Seite. Deine Benachrichtigungskanäle erhalten die Erinnerung einmal im Januar außerhalb der Ruhezeiten unter **Einstellungen** > **Benachrichtigungen**. Standardmäßig gelten Ruhezeiten von 21:00 bis 09:00 Uhr.
+Vom 1. bis 31. Januar erinnert CashPilot Eigentümer daran, den Einkommensexport für das vorherige Kalenderjahr herunterzuladen. Die Erinnerung erscheint in der Glocke auf dem Dashboard, wenn CashPilot für dieses Jahr einen Messwert über null oder eine bestätigte Auszahlung gespeichert hat. Sie verlinkt auf den Export und auf diese Seite. CashPilot sendet im Januar höchstens eine Benachrichtigung außerhalb der Ruhezeiten unter **Einstellungen** > **Benachrichtigungen**. Standardmäßig gelten Ruhezeiten von 21:00 bis 09:00 Uhr. Eine ausstehende Benachrichtigung verfällt Anfang Februar.
 
 Im Januar ist das Vorjahr abgeschlossen und seine Messwerte liegen noch innerhalb der Aufbewahrungsfrist von 400 Tagen. Anfang Februar beginnt CashPilot, die ältesten Messwerte zu löschen. Lade den Export im Januar herunter und bewahre die Datei für deine Steuererklärung auf.
 

@@ -1,5 +1,5 @@
 ---
-source_hash: dceacdca0ffe
+source_hash: 628d6341873a
 ---
 # Esportazione dei redditi per le tasse { #income-export-for-taxes }
 
@@ -17,7 +17,7 @@ CashPilot elimina le letture dei guadagni 400 giorni dopo averle registrate. Con
 
 ## Il promemoria annuale { #the-yearly-reminder }
 
-Dal 1° al 31 gennaio, CashPilot ricorda ai proprietari di scaricare l’export dei redditi dell’anno solare precedente. Il promemoria appare nella campanella della dashboard se CashPilot ha una lettura maggiore di zero o un pagamento confermato per quell’anno. Contiene un link all’export e uno a questa pagina. I tuoi canali di notifica ricevono il promemoria una volta a gennaio, fuori dalle ore di silenzio impostate in **Impostazioni** > **Notifiche**. Per impostazione predefinita, le ore di silenzio vanno dalle 21:00 alle 09:00.
+Dal 1° al 31 gennaio, CashPilot ricorda ai proprietari di scaricare l’export dei redditi dell’anno solare precedente. Il promemoria appare nella campanella della dashboard se CashPilot ha una lettura maggiore di zero o un pagamento confermato per quell’anno. Contiene un link all’export e uno a questa pagina. CashPilot invia al massimo una notifica a gennaio, fuori dalle ore di silenzio impostate in **Impostazioni** > **Notifiche**. Per impostazione predefinita, le ore di silenzio vanno dalle 21:00 alle 09:00. Una notifica ancora in attesa all’inizio di febbraio scade.
 
 A gennaio, l’anno precedente è concluso e le sue letture rientrano ancora nel periodo di conservazione di 400 giorni. CashPilot inizia a eliminare le letture più vecchie all’inizio di febbraio. Scarica l’export a gennaio e conserva il file per la dichiarazione dei redditi.
 
