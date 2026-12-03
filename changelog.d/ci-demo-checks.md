@@ -1,0 +1,1 @@
+- Check that demo companion pages start before announcing their URLs and align the live collector check with the production Python version.

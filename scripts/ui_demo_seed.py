@@ -36,7 +36,9 @@ import json
 import os
 import random
 import shutil
+import subprocess
 import sys
+import tempfile
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -420,7 +422,7 @@ async def seed_empty() -> None:
     await database.close_shared()
 
 
-def serve(port: int, data_dir: Path) -> None:
+def serve(port: int, data_dir: Path, *, ready_file: Path | None = None) -> None:
     """Run the seeded UI with every outbound job stubbed (see module docstring)."""
     import uvicorn
 
@@ -456,7 +458,26 @@ def serve(port: int, data_dir: Path) -> None:
     collectors.build_one = lambda _slug, _config: (None, [])
     main._check_stale_workers = _keep_workers_fresh
 
-    uvicorn.run(main.app, host="127.0.0.1", port=port, log_level="warning")
+    class DemoServer(uvicorn.Server):
+        async def startup(self, sockets=None):
+            await super().startup(sockets)
+            if self.started and ready_file is not None:
+                ready_file.touch()
+
+    DemoServer(uvicorn.Config(main.app, host="127.0.0.1", port=port, log_level="warning")).run()
+
+
+def _wait_for_companion(proc: subprocess.Popen, port: int, ready_file: Path, deadline: float) -> None:
+    url = f"http://127.0.0.1:{port}"
+    while True:
+        status = proc.poll()
+        if status is not None:
+            sys.exit(f"Demo companion at {url} exited before startup (status {status}).")
+        if ready_file.is_file():
+            return
+        if time.monotonic() >= deadline:
+            sys.exit(f"Demo companion at {url} did not start in time.")
+        time.sleep(0.05)
 
 
 def main_cli() -> None:
@@ -465,6 +486,7 @@ def main_cli() -> None:
     ap.add_argument("--serve", type=int, metavar="PORT", help="serve the seeded UI on PORT, first-run UI on PORT+1")
     ap.add_argument("--fresh", action="store_true", help=argparse.SUPPRESS)
     ap.add_argument("--empty", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--ready-file", type=Path, help=argparse.SUPPRESS)
     args = ap.parse_args()
     data_dir = args.data_dir.resolve()
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -473,7 +495,7 @@ def main_cli() -> None:
         # Internal: the empty first-run instance, its own process and data dir.
         _fresh_dir(data_dir)
         _prepare_env(data_dir)
-        serve(args.serve, data_dir)
+        serve(args.serve, data_dir, ready_file=args.ready_file)
         return
 
     if args.empty:
@@ -482,7 +504,7 @@ def main_cli() -> None:
         _fresh_dir(data_dir)
         _prepare_env(data_dir)
         asyncio.run(seed_empty())
-        serve(args.serve, data_dir)
+        serve(args.serve, data_dir, ready_file=args.ready_file)
         return
 
     _fresh_dir(data_dir)
@@ -490,26 +512,41 @@ def main_cli() -> None:
     asyncio.run(seed(data_dir))
     print(f"Seeded {data_dir}. Log in as {DEMO_USER}; the demo password is in this script's docstring.")
     if args.serve:
-        import subprocess
-
-        extra = [
-            subprocess.Popen(
-                [sys.executable, __file__, str(data_dir) + "-fresh", "--serve", str(args.serve + 1), "--fresh"]
-            ),
-            subprocess.Popen(
-                [sys.executable, __file__, str(data_dir) + "-empty", "--serve", str(args.serve + 2), "--empty"]
-            ),
-        ]
-        try:
-            print(
-                f"Seeded UI http://127.0.0.1:{args.serve}  first-run UI http://127.0.0.1:{args.serve + 1}"
-                f"  empty dashboard http://127.0.0.1:{args.serve + 2}"
-            )
-            serve(args.serve, data_dir)
-        finally:
-            for proc in extra:
-                proc.terminate()
-                proc.wait(timeout=10)
+        with tempfile.TemporaryDirectory(prefix="cashpilot-demo-") as ready_dir:
+            companions = []
+            deadline = time.monotonic() + 20
+            try:
+                for port, mode in ((args.serve + 1, "fresh"), (args.serve + 2, "empty")):
+                    ready_file = Path(ready_dir) / mode
+                    proc = subprocess.Popen(
+                        [
+                            sys.executable,
+                            __file__,
+                            f"{data_dir}-{mode}",
+                            "--serve",
+                            str(port),
+                            f"--{mode}",
+                            "--ready-file",
+                            str(ready_file),
+                        ]
+                    )
+                    companions.append((proc, port, ready_file))
+                for proc, port, ready_file in companions:
+                    _wait_for_companion(proc, port, ready_file, deadline)
+                print(
+                    f"Seeded UI http://127.0.0.1:{args.serve}  first-run UI http://127.0.0.1:{args.serve + 1}"
+                    f"  empty dashboard http://127.0.0.1:{args.serve + 2}"
+                )
+                serve(args.serve, data_dir)
+            finally:
+                for proc, _, _ in companions:
+                    proc.terminate()
+                for proc, _, _ in companions:
+                    try:
+                        proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
 
 
 if __name__ == "__main__":
