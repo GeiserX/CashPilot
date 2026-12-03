@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 # Toko aplikasi { #app-stores }
 
@@ -88,7 +88,8 @@ Community Applications tidak pernah mengubah kontainer yang sudah terpasang. Unt
    `--label cashpilot.deployed-by=worker` dari template
    saat ini. Atau hapus kontainernya dan pasang template itu lagi dengan
    folder **Data** yang sama.
-   Atur **Repository** ke versi `X.Y.Z` yang digunakan untuk kebijakan.
+   Atur **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ke versi `X.Y.Z` yang digunakan untuk kebijakan.
+   Atur **Repository** dasbor ke `drumsergio/cashpilot:X.Y.Z`.
 
 Templat di https://github.com/GeiserX/CashPilot/tree/main/unraid mengunci dasbor dan worker ke versi rilis tertentu. Kontainer yang telah dipasang mempertahankan tag image-nya. Untuk memperbarui, hentikan worker terlebih dahulu dan ambil perintah kebijakan untuk versi target dari templat proxy saat ini.
 
@@ -107,7 +108,7 @@ Templat di https://github.com/GeiserX/CashPilot/tree/main/unraid mengunci dasbor
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Setelah mengaktifkan kebijakan, mulai ulang `cashpilot-socket-proxy`. Dalam satu kali pengeditan worker, atur **Repository** ke versi target dan **Proxy policy fingerprint** ke sidik jari baru. Atur **Repository** dasbor ke versi yang sama.
+   Setelah mengaktifkan kebijakan, mulai ulang `cashpilot-socket-proxy`. Dalam satu kali pengeditan worker, atur **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ke versi target dan **Proxy policy fingerprint** ke sidik jari baru. Atur **Repository** (`drumsergio/cashpilot:X.Y.Z`) dasbor ke versi yang sama.
 
 ### TrueNAS SCALE { #truenas-scale }
 

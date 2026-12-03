@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 # App store { #app-stores }
 
@@ -87,7 +87,8 @@ Community Applications non modifica mai un container installato. Per spostarlo:
    template attuale, il percorso **Filtered socket**, `DOCKER_HOST`, l'impronta e il
    parametro aggiuntivo `--label cashpilot.deployed-by=worker`. Oppure rimuovi il container e installa di nuovo il template con la
    stessa cartella **Data**.
-   Imposta **Repository** sulla stessa versione `X.Y.Z` usata per la policy.
+   Imposta **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sulla stessa versione `X.Y.Z` usata per la policy.
+   Imposta **Repository** della dashboard su `drumsergio/cashpilot:X.Y.Z`.
 
 I modelli in https://github.com/GeiserX/CashPilot/tree/main/unraid fissano una versione precisa per dashboard e worker. I container installati conservano i propri tag. Per aggiornare, arresta prima il worker e prendi dal modello corrente del proxy il comando della policy per la versione di destinazione.
 
@@ -106,7 +107,7 @@ I modelli in https://github.com/GeiserX/CashPilot/tree/main/unraid fissano una v
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Dopo aver attivato la policy, riavvia `cashpilot-socket-proxy`. Modifica il worker una volta sola, impostando **Repository** sulla versione di destinazione e **Proxy policy fingerprint** sulla nuova impronta. Imposta **Repository** della dashboard sulla stessa versione.
+   Dopo aver attivato la policy, riavvia `cashpilot-socket-proxy`. Modifica il worker una volta sola, impostando **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sulla versione di destinazione e **Proxy policy fingerprint** sulla nuova impronta. Imposta **Repository** (`drumsergio/cashpilot:X.Y.Z`) della dashboard sulla stessa versione.
 
 ### TrueNAS SCALE { #truenas-scale }
 

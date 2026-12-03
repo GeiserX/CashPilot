@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 # App stores { #app-stores }
 
@@ -88,7 +88,8 @@ Community Applications een geïnstalleerde container nooit wijzigt. Zo zet je he
    `--label cashpilot.deployed-by=worker` uit het huidige
    template toe. Of verwijder de container en installeer het template opnieuw met
    dezelfde map **Data**.
-   Zet **Repository** op dezelfde versie `X.Y.Z` als die voor het beleid.
+   Zet **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) op dezelfde versie `X.Y.Z` als die voor het beleid.
+   Zet **Repository** van het dashboard op `drumsergio/cashpilot:X.Y.Z`.
 
 De sjablonen op https://github.com/GeiserX/CashPilot/tree/main/unraid zetten het dashboard en de worker vast op een specifieke release. Geïnstalleerde containers behouden hun image-tag. Stop voor een upgrade eerst de worker en haal het beleidscommando voor de doelversie uit het huidige proxysjabloon.
 
@@ -107,7 +108,7 @@ De sjablonen op https://github.com/GeiserX/CashPilot/tree/main/unraid zetten het
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Start na het activeren van het beleid `cashpilot-socket-proxy` opnieuw. Zet bij de worker **Repository** op de doelversie en **Proxy policy fingerprint** op de nieuwe vingerafdruk. Pas beide wijzigingen samen toe. Zet **Repository** van het dashboard op dezelfde versie.
+   Start na het activeren van het beleid `cashpilot-socket-proxy` opnieuw. Zet bij de worker **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) op de doelversie en **Proxy policy fingerprint** op de nieuwe vingerafdruk. Pas beide wijzigingen samen toe. Zet **Repository** (`drumsergio/cashpilot:X.Y.Z`) van het dashboard op dezelfde versie.
 
 ### TrueNAS SCALE { #truenas-scale }
 

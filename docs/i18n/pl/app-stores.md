@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 # Sklepy z aplikacjami { #app-stores }
 
@@ -87,7 +87,8 @@ Community Applications nigdy nie zmienia zainstalowanego kontenera. Aby go przen
    szablonu ścieżkę **Filtered socket**, `DOCKER_HOST`, odcisk oraz dodatkowy parametr
    `--label cashpilot.deployed-by=worker`. Albo usuń kontener i zainstaluj szablon
    ponownie z tym samym folderem **Data**.
-   Ustaw **Repository** na wersję `X.Y.Z` użytą do wygenerowania reguł.
+   Ustaw **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) na wersję `X.Y.Z` użytą do wygenerowania reguł.
+   Ustaw **Repository** panelu na `drumsergio/cashpilot:X.Y.Z`.
 
 Szablony w https://github.com/GeiserX/CashPilot/tree/main/unraid przypinają panel i worker do konkretnego wydania. Zainstalowane kontenery zachowują tagi obrazów. Aby zaktualizować aplikację, najpierw zatrzymaj worker i pobierz z bieżącego szablonu proxy polecenie tworzące reguły dla wersji docelowej.
 
@@ -106,7 +107,7 @@ Szablony w https://github.com/GeiserX/CashPilot/tree/main/unraid przypinają pan
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Po aktywowaniu reguł uruchom ponownie `cashpilot-socket-proxy`. Wprowadź razem dwie zmiany w kontenerze workera. Ustaw **Repository** na wersję docelową, a **Proxy policy fingerprint** na nowy odcisk. Ustaw **Repository** panelu na tę samą wersję.
+   Po aktywowaniu reguł uruchom ponownie `cashpilot-socket-proxy`. Wprowadź razem dwie zmiany w kontenerze workera. Ustaw **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) na wersję docelową, a **Proxy policy fingerprint** na nowy odcisk. Ustaw **Repository** (`drumsergio/cashpilot:X.Y.Z`) panelu na tę samą wersję.
 
 ### TrueNAS SCALE { #truenas-scale }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 # アプリストア { #app-stores }
 
@@ -85,7 +85,8 @@ Community Applications はインストール済みのコンテナを変更しな
    **Filtered socket** パス、`DOCKER_HOST`、フィンガープリント、
    `--label cashpilot.deployed-by=worker` の追加パラメーターを追加してください。
    または、コンテナを削除し、同じ **Data** フォルダーでテンプレートをもう一度インストールしてください。
-   **Repository** に、ポリシーの生成に使ったものと同じ `X.Y.Z` を設定します。
+   **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) に、ポリシーの生成に使ったものと同じ `X.Y.Z` を設定します。
+   ダッシュボードの **Repository** は `drumsergio/cashpilot:X.Y.Z` に設定します。
 
 https://github.com/GeiserX/CashPilot/tree/main/unraid のテンプレートは、ダッシュボードとワーカーを特定のリリースに固定します。インストール済みのコンテナは、保存済みのイメージタグを保持します。アップグレードするには、先にワーカーを停止し、現在のプロキシテンプレートから対象バージョン用のポリシーコマンドを取得します。
 
@@ -104,7 +105,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid のテンプレートは�
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   ポリシーを適用したら、`cashpilot-socket-proxy` を再起動します。ワーカーの **Repository** を対象バージョンに、**Proxy policy fingerprint** を新しいフィンガープリントに設定し、一度に適用します。ダッシュボードの **Repository** にも同じバージョンを設定します。
+   ポリシーを適用したら、`cashpilot-socket-proxy` を再起動します。ワーカーの **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) を対象バージョンに、**Proxy policy fingerprint** を新しいフィンガープリントに設定し、一度に適用します。ダッシュボードの **Repository** (`drumsergio/cashpilot:X.Y.Z`) にも同じバージョンを設定します。
 
 ### TrueNAS SCALE { #truenas-scale }
 

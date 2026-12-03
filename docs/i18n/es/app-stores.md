@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 # Tiendas de apps { #app-stores }
 
@@ -88,7 +88,8 @@ Community Applications nunca cambia un contenedor ya instalado. Para moverlo:
    `--label cashpilot.deployed-by=worker` de la plantilla
    actual. O quita el contenedor y vuelve a instalar la plantilla con la
    misma carpeta **Data**.
-   Configura **Repository** con la misma versión `X.Y.Z` que usaste para la política.
+   Configura **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) con la misma versión `X.Y.Z` que usaste para la política.
+   Configura **Repository** del panel con `drumsergio/cashpilot:X.Y.Z`.
 
 Las plantillas de https://github.com/GeiserX/CashPilot/tree/main/unraid fijan una versión exacta para el panel y el worker. Los contenedores instalados conservan sus etiquetas de imagen. Para actualizar, detén primero el worker y busca el comando de política para la versión de destino en la plantilla actual del proxy.
 
@@ -107,7 +108,7 @@ Las plantillas de https://github.com/GeiserX/CashPilot/tree/main/unraid fijan un
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Después de activar la política, reinicia `cashpilot-socket-proxy`. En una sola edición del worker, configura **Repository** con la versión de destino y **Proxy policy fingerprint** con la nueva huella. Configura **Repository** del panel con la misma versión.
+   Después de activar la política, reinicia `cashpilot-socket-proxy`. En una sola edición del worker, configura **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) con la versión de destino y **Proxy policy fingerprint** con la nueva huella. Configura **Repository** (`drumsergio/cashpilot:X.Y.Z`) del panel con la misma versión.
 
 ### TrueNAS SCALE { #truenas-scale }
 

@@ -85,7 +85,8 @@ Community Applications never changes an installed container. To move it:
    `--label cashpilot.deployed-by=worker` extra parameter from the current
    template. Or remove the container and install the template again with the
    same **Data** folder.
-   Set **Repository** to the same `X.Y.Z` version used for the policy.
+   Set **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) to the same `X.Y.Z` version used for the policy.
+   Set the dashboard's **Repository** to `drumsergio/cashpilot:X.Y.Z`.
 
 The templates at https://github.com/GeiserX/CashPilot/tree/main/unraid pin the dashboard and worker to an exact release. Installed containers keep their saved image tags. To upgrade, stop the worker first and get the policy command for the target worker version from the current proxy template.
 
@@ -104,7 +105,7 @@ The templates at https://github.com/GeiserX/CashPilot/tree/main/unraid pin the d
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   After promoting the policy, restart `cashpilot-socket-proxy`. Edit the worker once to set both **Repository** to the target version and **Proxy policy fingerprint** to the new fingerprint. Set the dashboard's **Repository** to the same version.
+   After promoting the policy, restart `cashpilot-socket-proxy`. Edit the worker once to set both **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) to the target version and **Proxy policy fingerprint** to the new fingerprint. Set the dashboard's **Repository** (`drumsergio/cashpilot:X.Y.Z`) to the same version.
 
 ### TrueNAS SCALE
 

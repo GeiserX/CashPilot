@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 # Kho ứng dụng { #app-stores }
 
@@ -88,7 +88,8 @@ Community Applications không bao giờ thay đổi một container đã cài. �
    `--label cashpilot.deployed-by=worker` từ template
    hiện tại. Hoặc xóa container và cài lại template với
    cùng thư mục **Data**.
-   Đặt **Repository** thành phiên bản `X.Y.Z` đã dùng để tạo chính sách.
+   Đặt **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) thành phiên bản `X.Y.Z` đã dùng để tạo chính sách.
+   Đặt **Repository** của bảng điều khiển thành `drumsergio/cashpilot:X.Y.Z`.
 
 Các mẫu tại https://github.com/GeiserX/CashPilot/tree/main/unraid cố định phiên bản của bảng điều khiển và worker. Container đã cài giữ nguyên thẻ image. Để nâng cấp, hãy dừng worker trước rồi lấy lệnh chính sách cho phiên bản đích từ mẫu proxy hiện tại.
 
@@ -107,7 +108,7 @@ Các mẫu tại https://github.com/GeiserX/CashPilot/tree/main/unraid cố đ�
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Sau khi kích hoạt chính sách, khởi động lại `cashpilot-socket-proxy`. Trong một lần chỉnh sửa worker, đặt **Repository** thành phiên bản đích và **Proxy policy fingerprint** thành dấu vân tay mới. Đặt **Repository** của bảng điều khiển thành cùng phiên bản.
+   Sau khi kích hoạt chính sách, khởi động lại `cashpilot-socket-proxy`. Trong một lần chỉnh sửa worker, đặt **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) thành phiên bản đích và **Proxy policy fingerprint** thành dấu vân tay mới. Đặt **Repository** (`drumsergio/cashpilot:X.Y.Z`) của bảng điều khiển thành cùng phiên bản.
 
 ### TrueNAS SCALE { #truenas-scale }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 
 # ร้านแอป { #app-stores }
@@ -89,7 +89,8 @@ Community Applications ไม่เคยเปลี่ยนคอนเทน
    `--label cashpilot.deployed-by=worker` จากเทมเพลต
    ปัจจุบัน หรือลบคอนเทนเนอร์แล้วติดตั้งเทมเพลตใหม่โดยใช้
    โฟลเดอร์ **Data** เดิม
-   ตั้งค่า **Repository** ให้เป็นเวอร์ชัน `X.Y.Z` เดียวกับที่ใช้สร้างนโยบาย
+   ตั้งค่า **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) ให้เป็นเวอร์ชัน `X.Y.Z` เดียวกับที่ใช้สร้างนโยบาย
+   ตั้งค่า **Repository** ของแดชบอร์ดเป็น `drumsergio/cashpilot:X.Y.Z`
 
 เทมเพลตใน https://github.com/GeiserX/CashPilot/tree/main/unraid ระบุรุ่นที่แน่นอนของแดชบอร์ดและ worker คอนเทนเนอร์ที่ติดตั้งแล้วจะเก็บแท็กอิมเมจเดิมไว้ หากต้องการอัปเกรด ให้หยุด worker ก่อน แล้วนำคำสั่งนโยบายสำหรับเวอร์ชันเป้าหมายมาจากเทมเพลตพร็อกซีปัจจุบัน
 
@@ -108,7 +109,7 @@ Community Applications ไม่เคยเปลี่ยนคอนเทน
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   หลังจากเปิดใช้นโยบายแล้ว ให้รีสตาร์ต `cashpilot-socket-proxy` แก้ไข worker ครั้งเดียวโดยตั้ง **Repository** เป็นเวอร์ชันเป้าหมาย และตั้ง **Proxy policy fingerprint** เป็นลายนิ้วมือใหม่ จากนั้นตั้ง **Repository** ของแดชบอร์ดเป็นเวอร์ชันเดียวกัน
+   หลังจากเปิดใช้นโยบายแล้ว ให้รีสตาร์ต `cashpilot-socket-proxy` แก้ไข worker ครั้งเดียวโดยตั้ง **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) เป็นเวอร์ชันเป้าหมาย และตั้ง **Proxy policy fingerprint** เป็นลายนิ้วมือใหม่ จากนั้นตั้ง **Repository** (`drumsergio/cashpilot:X.Y.Z`) ของแดชบอร์ดเป็นเวอร์ชันเดียวกัน
 
 ### TrueNAS SCALE { #truenas-scale }
 

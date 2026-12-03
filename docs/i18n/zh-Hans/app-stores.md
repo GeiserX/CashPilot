@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 # 应用商店 { #app-stores }
 
@@ -86,7 +86,8 @@ Community Applications 从不更改已安装的容器。要迁移它：
    模板添加 **Filtered socket** 路径、`DOCKER_HOST`、指纹以及
    `--label cashpilot.deployed-by=worker` 额外参数。或者删除该容器，
    并使用相同的 **Data** 文件夹重新安装模板。
-   将 **Repository** 设置为生成策略时使用的同一 `X.Y.Z` 版本。
+   将 **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) 设置为生成策略时使用的同一 `X.Y.Z` 版本。
+   将仪表板的 **Repository** 设置为 `drumsergio/cashpilot:X.Y.Z`。
 
 https://github.com/GeiserX/CashPilot/tree/main/unraid 中的模板会将仪表板和工作进程固定在特定版本。已安装的容器会保留原有镜像标签。升级时，先停止工作进程，再从当前代理模板中获取目标版本的策略命令。
 
@@ -105,7 +106,7 @@ https://github.com/GeiserX/CashPilot/tree/main/unraid 中的模板会将仪表�
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   启用策略后，重启 `cashpilot-socket-proxy`。在同一次编辑中，将工作进程的 **Repository** 设置为目标版本，并将 **Proxy policy fingerprint** 设置为新指纹。将仪表板的 **Repository** 设置为同一版本。
+   启用策略后，重启 `cashpilot-socket-proxy`。在同一次编辑中，将工作进程的 **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) 设置为目标版本，并将 **Proxy policy fingerprint** 设置为新指纹。将仪表板的 **Repository** (`drumsergio/cashpilot:X.Y.Z`) 设置为同一版本。
 
 ### TrueNAS SCALE { #truenas-scale }
 

@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 # Mga app store { #app-stores }
 
@@ -88,7 +88,8 @@ hindi kailanman binabago ng Community Applications ang naka-install nang contain
    `--label cashpilot.deployed-by=worker` mula sa kasalukuyang
    template. O kaya, alisin ang container at i-install muli ang template gamit ang
    parehong **Data** folder.
-   Itakda ang **Repository** sa bersiyong `X.Y.Z` na ginamit sa policy.
+   Itakda ang **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sa bersiyong `X.Y.Z` na ginamit sa policy.
+   Itakda ang **Repository** ng dashboard sa `drumsergio/cashpilot:X.Y.Z`.
 
 Naka-pin sa eksaktong release ang dashboard at worker sa mga template sa https://github.com/GeiserX/CashPilot/tree/main/unraid. Pinapanatili ng mga naka-install na container ang kanilang image tag. Para mag-upgrade, ihinto muna ang worker at kunin ang policy command para sa target na bersiyon sa kasalukuyang proxy template.
 
@@ -107,7 +108,7 @@ Naka-pin sa eksaktong release ang dashboard at worker sa mga template sa https:/
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Kapag nailagay na ang policy, i-restart ang `cashpilot-socket-proxy`. Sa iisang pag-edit ng worker, itakda ang **Repository** sa target na bersiyon at ang **Proxy policy fingerprint** sa bagong fingerprint. Itakda rin ang **Repository** ng dashboard sa bersiyong iyon.
+   Kapag nailagay na ang policy, i-restart ang `cashpilot-socket-proxy`. Sa iisang pag-edit ng worker, itakda ang **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sa target na bersiyon at ang **Proxy policy fingerprint** sa bagong fingerprint. Itakda rin ang **Repository** (`drumsergio/cashpilot:X.Y.Z`) ng dashboard sa bersiyong iyon.
 
 ### TrueNAS SCALE { #truenas-scale }
 

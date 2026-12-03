@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 # Boutiques d'applications { #app-stores }
 
@@ -88,7 +88,8 @@ Community Applications ne modifie jamais un conteneur installé. Pour la migrer 
    `--label cashpilot.deployed-by=worker` du modèle
    actuel. Ou supprimez le conteneur et réinstallez le modèle avec le
    même dossier **Data**.
-   Réglez **Repository** sur la même version `X.Y.Z` que celle utilisée pour la stratégie.
+   Réglez **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sur la même version `X.Y.Z` que celle utilisée pour la stratégie.
+   Réglez **Repository** du tableau de bord sur `drumsergio/cashpilot:X.Y.Z`.
 
 Les modèles de https://github.com/GeiserX/CashPilot/tree/main/unraid fixent une version précise du tableau de bord et du worker. Les conteneurs installés conservent leurs tags d’image. Pour mettre à niveau, arrêtez d’abord le worker et relevez dans le modèle actuel du proxy la commande de stratégie qui correspond à la version cible.
 
@@ -107,7 +108,7 @@ Les modèles de https://github.com/GeiserX/CashPilot/tree/main/unraid fixent une
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   Après avoir activé la stratégie, redémarrez `cashpilot-socket-proxy`. Modifiez le worker en une seule fois. Réglez **Repository** sur la version cible et **Proxy policy fingerprint** sur la nouvelle empreinte. Réglez **Repository** du tableau de bord sur la même version.
+   Après avoir activé la stratégie, redémarrez `cashpilot-socket-proxy`. Modifiez le worker en une seule fois. Réglez **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) sur la version cible et **Proxy policy fingerprint** sur la nouvelle empreinte. Réglez **Repository** (`drumsergio/cashpilot:X.Y.Z`) du tableau de bord sur la même version.
 
 ### TrueNAS SCALE { #truenas-scale }
 

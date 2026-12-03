@@ -1,5 +1,5 @@
 ---
-source_hash: 7ee193bae6d5
+source_hash: 25286c77cac3
 ---
 # متاجر التطبيقات { #app-stores }
 
@@ -88,7 +88,8 @@ Community Applications لا تغيّر أبدًا حاوية مثبّتة. لن�
    `--label cashpilot.deployed-by=worker` من القالب
    الحالي. أو أزل الحاوية وثبّت القالب مرة أخرى بالمجلد
    **Data** نفسه.
-   اضبط **Repository** على إصدار `X.Y.Z` نفسه المستخدم للسياسة.
+   اضبط **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) على إصدار `X.Y.Z` نفسه المستخدم للسياسة.
+   اضبط **Repository** للوحة التحكم على `drumsergio/cashpilot:X.Y.Z`.
 
 تثبّت القوالب في https://github.com/GeiserX/CashPilot/tree/main/unraid لوحة التحكم والعامل على إصدار محدد. تحتفظ الحاويات المثبّتة بوسوم صورها. للترقية، أوقف العامل أولًا وخذ أمر السياسة لإصداره المستهدف من قالب الوكيل الحالي.
 
@@ -107,7 +108,7 @@ Community Applications لا تغيّر أبدًا حاوية مثبّتة. لن�
    cd '/mnt/user/appdata/cashpilot-socket-proxy' && [ -f 'sockguard.yaml.new' ] && [ -s 'sockguard.yaml.new' ] && mv -f 'sockguard.yaml.new' 'sockguard.yaml'
    ```
 
-   بعد تفعيل السياسة، أعد تشغيل `cashpilot-socket-proxy`. عدّل العامل مرة واحدة لضبط **Repository** على الإصدار المستهدف و**Proxy policy fingerprint** على البصمة الجديدة. اضبط **Repository** للوحة التحكم على الإصدار نفسه.
+   بعد تفعيل السياسة، أعد تشغيل `cashpilot-socket-proxy`. عدّل العامل مرة واحدة لضبط **Repository** (`drumsergio/cashpilot-worker:X.Y.Z`) على الإصدار المستهدف و**Proxy policy fingerprint** على البصمة الجديدة. اضبط **Repository** (`drumsergio/cashpilot:X.Y.Z`) للوحة التحكم على الإصدار نفسه.
 
 ### TrueNAS SCALE { #truenas-scale }
 
