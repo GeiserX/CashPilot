@@ -5,7 +5,7 @@ source_hash: 53a30b122cec
 
 [Maak een Kryptex-account](https://pool.kryptex.com/?ref=2444cca8). Gebruik je mijnbouwgebruikersnaam uit Profile.
 
-<small>{'text': 'Doorverwijzingslink: de onderhouder van CashPilot kan er een commissie mee verdienen, wat helpt om CashPilot gratis en onderhouden te houden.', 'source': '9f923a7ea8ab'}</small>
+<small>Doorverwijzingslink: de onderhouder van CashPilot kan er een commissie mee verdienen, wat helpt om CashPilot gratis en onderhouden te houden.</small>
 
 Start XMRig op je CPU om Tari RandomX te minen.
 

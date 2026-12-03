@@ -331,7 +331,7 @@ CashPilot hỗ trợ **<!-- n:live -->64<!-- /n --> dịch vụ** đang hoạt �
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): các mạng hạ tầng vật lý phi tập trung
 - **Điện toán GPU** (<!-- n:compute -->7<!-- /n -->): cho thuê GPU của bạn cho các tác vụ AI và điện toán
 - **Lưu trữ** (<!-- n:storage -->3<!-- /n -->): chia sẻ dung lượng đĩa trên các mạng lưu trữ phi tập trung
-- **Đào coin** (<!-- n:mining -->14<!-- /n -->): triển khai một trình đào hoặc theo dõi một pool theo địa chỉ nhận thanh toán ([Đào coin](mining.md))
+- **Đào coin** (<!-- n:mining -->18<!-- /n -->): triển khai một trình đào hoặc theo dõi một pool theo địa chỉ nhận thanh toán ([Đào coin](mining.md))
 - **Cảm biến**: truyền dữ liệu hiệu chỉnh GNSS từ một [trạm onocoy](guides/onocoy.md)
 
 Trong số đó, **<!-- n:docker -->31<!-- /n -->** có thể được triển khai và quản lý tự động qua Docker. Danh mục theo dõi <!-- n:tracked -->30<!-- /n --> dịch vụ bên ngoài (<!-- n:extension -->19<!-- /n --> tiện ích mở rộng trình duyệt, ứng dụng hoặc nút tự quản lý, <!-- n:gpu -->7<!-- /n --> nút GPU, <!-- n:mining_pools -->4<!-- /n --> pool đào coin). CashPilot đọc số dư của chúng ở những nơi có bộ thu thập. <!-- n:manual_miners -->3<!-- /n --> mục đào coin khác có liên kết đến hướng dẫn thiết lập bên ngoài và trang tổng quan của nhà cung cấp.

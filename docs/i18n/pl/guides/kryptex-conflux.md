@@ -1,17 +1,19 @@
 ---
-source_hash: ef81ead730c4
+source_hash: 71f6fb035861
 ---
 # Kryptex Pool (Conflux) { #kryptex-pool-conflux }
 
 [Utwórz konto w Kryptex](https://pool.kryptex.com/?ref=2444cca8). Użyj nazwy użytkownika wydobycia z Profile.
 
-<small>{'text': 'Link polecający: opiekun projektu CashPilot może otrzymać z niego prowizję, co pomaga zachować CashPilot jako darmowy i utrzymywany projekt.', 'source': '9f923a7ea8ab'}</small>
+<small>Link polecający: opiekun projektu CashPilot może otrzymać z niego prowizję, co pomaga zachować CashPilot jako darmowy i utrzymywany projekt.</small>
 
 Uruchom lolMiner na swoim GPU, aby wydobywać Conflux. Sprawdź saldo w panelu Kryptex.
 
 [lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 Pobierz archiwum i otwórz terminal w katalogu, w którym je zapisano.
+
+Zastąp `MINING_USERNAME` nazwą użytkownika do wydobycia z profilu, a `Worker1` nazwą swojej maszyny.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

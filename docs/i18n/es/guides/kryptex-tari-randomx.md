@@ -5,7 +5,7 @@ source_hash: 53a30b122cec
 
 [Crea una cuenta de Kryptex](https://pool.kryptex.com/?ref=2444cca8). Usa tu usuario de minería de Profile.
 
-<small>{'text': 'Enlace de referido: el mantenedor de CashPilot puede ganar una comisión con él, lo que ayuda a que CashPilot siga siendo gratuito y mantenido.', 'source': '9f923a7ea8ab'}</small>
+<small>Enlace de referido: el mantenedor de CashPilot puede ganar una comisión con él, lo que ayuda a que CashPilot siga siendo gratuito y mantenido.</small>
 
 Ejecuta XMRig en tu CPU para minar Tari RandomX.
 

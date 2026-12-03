@@ -1,17 +1,19 @@
 ---
-source_hash: 7b01a534e21d
+source_hash: 324731b74179
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
 [Kryptex खाता बनाएँ](https://pool.kryptex.com/?ref=2444cca8). Profile से अपना माइनिंग यूज़रनेम लें।
 
-<small>{'text': 'रेफ़रल लिंक: CashPilot के मेंटेनर को इससे कमीशन मिल सकता है, जो CashPilot को मुफ़्त रखने और उसका रखरखाव जारी रखने में मदद करता है।', 'source': '9f923a7ea8ab'}</small>
+<small>रेफ़रल लिंक: CashPilot के मेंटेनर को इससे कमीशन मिल सकता है, जो CashPilot को मुफ़्त रखने और उसका रखरखाव जारी रखने में मदद करता है।</small>
 
 Tari Cuckaroo29 माइन करने के लिए अपने GPU पर lolMiner चलाएँ। Kryptex डैशबोर्ड में अपना बैलेंस देखें।
 
 [lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 आर्काइव डाउनलोड करें और जिस फ़ोल्डर में उसे सहेजा है, वहीं टर्मिनल खोलें।
+
+`MINING_USERNAME` की जगह अपनी प्रोफ़ाइल वाला माइनिंग यूज़रनेम और `Worker1` की जगह अपनी माइनिंग मशीन का नाम लिखें।
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

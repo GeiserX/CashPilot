@@ -51,6 +51,7 @@ COUNTED_FILES = [
     "docs/comparison.md",
     "CLAUDE.md",
     "ROADMAP.md",
+    *sorted(path.relative_to(ROOT).as_posix() for path in (ROOT / "docs/i18n").glob("*/getting-started.md")),
 ]
 _COUNT = re.compile(r"<!-- n:(\w+) -->\d*<!-- /n -->")
 

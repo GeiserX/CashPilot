@@ -3577,3 +3577,12 @@ xmrig.requirements.hosting_note:
 xmrig.short_description:
   text: "CPU와 원하는 풀로 Monero 채굴"
   source: "67b33077256d"
+kryptex-conflux.rating.cons.0.text:
+  text: 채굴기는 CashPilot 외부에서 설정하고 실행합니다.
+  source: b01c87234b98
+kryptex-nexa.rating.cons.0.text:
+  text: 채굴기는 CashPilot 외부에서 설정하고 실행합니다.
+  source: b01c87234b98
+kryptex-tari-cuckaroo29.rating.cons.0.text:
+  text: 채굴기는 CashPilot 외부에서 설정하고 실행합니다.
+  source: b01c87234b98

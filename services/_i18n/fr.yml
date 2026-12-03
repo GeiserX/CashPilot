@@ -3577,3 +3577,12 @@ xmrig.requirements.hosting_note:
 xmrig.short_description:
   text: "Minez du Monero avec votre CPU et le pool de votre choix"
   source: "67b33077256d"
+kryptex-conflux.rating.cons.0.text:
+  text: Vous configurez et exécutez le mineur en dehors de CashPilot.
+  source: b01c87234b98
+kryptex-nexa.rating.cons.0.text:
+  text: Vous configurez et exécutez le mineur en dehors de CashPilot.
+  source: b01c87234b98
+kryptex-tari-cuckaroo29.rating.cons.0.text:
+  text: Vous configurez et exécutez le mineur en dehors de CashPilot.
+  source: b01c87234b98

@@ -41,13 +41,19 @@ rating:
     payout_record: unknown
     payout_terms: unknown
     account_safety: unknown
-    terms_fit: unknown
+    terms_fit: fair
     traffic_transparency: unknown
     privacy: unknown
     identity_checks: unknown
     support: unknown
     earnings_realism: unknown
     longevity: unknown
+  cons:
+  - text: You set up and run the miner outside CashPilot.
+    criterion: terms_fit
+    kind: terms
+    source: https://pool.kryptex.com/en/nexa
+    checked_on: '2026-12-03'
   notes:
     payout_record: The current pool lists payout limits. Paid transactions have not been independently verified.
     payout_terms: Kryptex quotes its pool fee and native payout minimum. Account withdrawal fees vary by method.

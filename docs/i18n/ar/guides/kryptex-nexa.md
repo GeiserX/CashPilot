@@ -1,17 +1,19 @@
 ---
-source_hash: b17203b1fe1e
+source_hash: 4b028f0d0b99
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
 [أنشئ حسابًا في Kryptex](https://pool.kryptex.com/?ref=2444cca8). استخدم اسم مستخدم التعدين من Profile.
 
-<small>{'text': 'رابط إحالة: قد يحصل القائم على صيانة CashPilot على عمولة منه، وهذا يساعد على إبقاء CashPilot مجانيًا ومُصانًا.', 'source': '9f923a7ea8ab'}</small>
+<small>رابط إحالة: قد يحصل القائم على صيانة CashPilot على عمولة منه، وهذا يساعد على إبقاء CashPilot مجانيًا ومُصانًا.</small>
 
 شغّل lolMiner على GPU لتعدين Nexa. تحقق من رصيدك في لوحة تحكم Kryptex.
 
 [lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 نزّل الأرشيف وافتح نافذة طرفية في المجلد الذي حفظته فيه.
+
+استبدل `MINING_USERNAME` باسم مستخدم التعدين من ملفك الشخصي، و`Worker1` باسم لجهاز التعدين.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

@@ -1,17 +1,19 @@
 ---
-source_hash: 7b01a534e21d
+source_hash: 324731b74179
 ---
 # Kryptex Pool (Tari Cuckaroo29) { #kryptex-pool-tari-cuckaroo29 }
 
 [Maak een Kryptex-account](https://pool.kryptex.com/?ref=2444cca8). Gebruik je mijnbouwgebruikersnaam uit Profile.
 
-<small>{'text': 'Doorverwijzingslink: de onderhouder van CashPilot kan er een commissie mee verdienen, wat helpt om CashPilot gratis en onderhouden te houden.', 'source': '9f923a7ea8ab'}</small>
+<small>Doorverwijzingslink: de onderhouder van CashPilot kan er een commissie mee verdienen, wat helpt om CashPilot gratis en onderhouden te houden.</small>
 
 Start lolMiner op je GPU om Tari Cuckaroo29 te minen. Bekijk je saldo in het Kryptex-dashboard.
 
 [lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 Download het archief en open een terminal in de map waarin je het hebt opgeslagen.
+
+Vervang `MINING_USERNAME` door de mininggebruikersnaam uit je profiel en `Worker1` door een naam voor je machine.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&

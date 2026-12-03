@@ -1,5 +1,6 @@
 """Cover every pool in Kryptex's CPU and GPU categories."""
 
+import json
 import re
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -29,6 +30,11 @@ def test_the_pool_loads_with_its_referral_and_documented_fees(slug):
     assert entry["mining"]["dev_fee_percent"] == miner_fee
     assert entry["mining"]["pool_fee_note"].endswith(f"{pool_fee}.")
     assert (ROOT / "docs" / "guides" / f"{slug}.md").exists()
+    for guide in ROOT.glob(f"docs/i18n/*/guides/{slug}.md"):
+        locale = guide.parents[1].name
+        strings = json.loads((ROOT / "app" / "i18n" / f"{locale}.json").read_text(encoding="utf-8"))
+        disclosure = strings["app.ref.note"]["text"]
+        assert f"<small>{disclosure}</small>" in guide.read_text(encoding="utf-8"), guide
 
 
 def test_tari_randomx_uses_the_published_xmrig_image_and_tari_tls_pool():
@@ -46,9 +52,11 @@ def test_gpu_catalog_entries_do_not_offer_an_unverified_docker_image(slug):
     assert not entry["docker"]["image"]
     assert entry["requirements"]["gpu"] is True
     assert entry["collector"]["type"] == "manual"
+    assert entry["rating"]["verdicts"]["terms_fit"] == "fair"
     guide = ROOT / "docs" / "guides" / f"{slug}.md"
     text = guide.read_text(encoding="utf-8")
     assert "--user MINING_USERNAME/Worker1" in text
+    assert "`MINING_USERNAME`" in text.split("```sh", 1)[0]
     verification = text.index("sha256sum -c -")
     unpack = text.index("tar -xzf lolMiner_v1.98a_Lin64.tar.gz")
     enter_directory = text.index("cd 1.98a")

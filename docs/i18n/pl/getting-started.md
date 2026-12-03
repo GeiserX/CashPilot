@@ -331,7 +331,7 @@ CashPilot obsługuje **<!-- n:live -->64<!-- /n --> usług**, aktywnych lub w we
 - **DePIN** (<!-- n:depin -->16<!-- /n -->): zdecentralizowane sieci infrastruktury fizycznej
 - **Moc obliczeniowa GPU** (<!-- n:compute -->7<!-- /n -->): wynajmuj swoje GPU do zadań AI i obliczeniowych
 - **Przestrzeń dyskowa** (<!-- n:storage -->3<!-- /n -->): udostępniaj miejsce na dysku w zdecentralizowanych sieciach przechowywania
-- **Kopanie** (<!-- n:mining -->14<!-- /n -->): wdróż koparkę albo śledź pulę po adresie wypłat ([Kopanie](mining.md))
+- **Kopanie** (<!-- n:mining -->18<!-- /n -->): wdróż koparkę albo śledź pulę po adresie wypłat ([Kopanie](mining.md))
 - **Czujniki**: przesyłaj dane korekcyjne GNSS ze [stacji onocoy](guides/onocoy.md)
 
 Spośród nich **<!-- n:docker -->31<!-- /n -->** można wdrażać i zarządzać nimi automatycznie przez Dockera. Katalog śledzi też <!-- n:tracked -->30<!-- /n --> (<!-- n:extension -->19<!-- /n --> rozszerzeń przeglądarki, aplikacji lub samodzielnie zarządzanych węzłów, <!-- n:gpu -->7<!-- /n --> węzłów GPU, <!-- n:mining_pools -->4<!-- /n --> pule wydobywcze). CashPilot odczytuje ich salda tam, gdzie istnieje kolektor. Kolejne <!-- n:manual_miners -->3<!-- /n --> pozycje dotyczące wydobycia zawierają linki do instrukcji zewnętrznej konfiguracji i paneli dostawców.

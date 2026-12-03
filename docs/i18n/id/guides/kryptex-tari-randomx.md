@@ -5,7 +5,7 @@ source_hash: 53a30b122cec
 
 [Buat akun Kryptex](https://pool.kryptex.com/?ref=2444cca8). Gunakan nama pengguna penambangan dari Profile.
 
-<small>{'text': 'Tautan referal: pengelola CashPilot mungkin mendapat komisi darinya, yang membantu CashPilot tetap gratis dan terawat.', 'source': '9f923a7ea8ab'}</small>
+<small>Tautan referal: pengelola CashPilot mungkin mendapat komisi darinya, yang membantu CashPilot tetap gratis dan terawat.</small>
 
 Jalankan XMRig pada CPU Anda untuk menambang Tari RandomX.
 

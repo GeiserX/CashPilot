@@ -3577,3 +3577,12 @@ xmrig.requirements.hosting_note:
 xmrig.short_description:
   text: "CPU と好きなプールで Monero をマイニング"
   source: "67b33077256d"
+kryptex-conflux.rating.cons.0.text:
+  text: マイナーは CashPilot の外部で設定して実行します。
+  source: b01c87234b98
+kryptex-nexa.rating.cons.0.text:
+  text: マイナーは CashPilot の外部で設定して実行します。
+  source: b01c87234b98
+kryptex-tari-cuckaroo29.rating.cons.0.text:
+  text: マイナーは CashPilot の外部で設定して実行します。
+  source: b01c87234b98

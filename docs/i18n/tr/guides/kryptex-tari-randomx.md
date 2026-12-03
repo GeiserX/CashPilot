@@ -5,7 +5,7 @@ source_hash: 53a30b122cec
 
 [Kryptex hesabı oluşturun](https://pool.kryptex.com/?ref=2444cca8). Profile bölümündeki madencilik kullanıcı adınızı kullanın.
 
-<small>{'text': "Referans bağlantısı: CashPilot'un bakımını yapan kişi bundan komisyon kazanabilir; bu, CashPilot'un ücretsiz kalmasına ve bakımının sürmesine yardımcı olur.", 'source': '9f923a7ea8ab'}</small>
+<small>Referans bağlantısı: CashPilot'un bakımını yapan kişi bundan komisyon kazanabilir; bu, CashPilot'un ücretsiz kalmasına ve bakımının sürmesine yardımcı olur.</small>
 
 Tari RandomX madenciliği için CPU üzerinde XMRig çalıştırın.
 

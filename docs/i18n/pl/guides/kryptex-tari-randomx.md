@@ -5,7 +5,7 @@ source_hash: 53a30b122cec
 
 [Utwórz konto w Kryptex](https://pool.kryptex.com/?ref=2444cca8). Użyj nazwy użytkownika wydobycia z Profile.
 
-<small>{'text': 'Link polecający: opiekun projektu CashPilot może otrzymać z niego prowizję, co pomaga zachować CashPilot jako darmowy i utrzymywany projekt.', 'source': '9f923a7ea8ab'}</small>
+<small>Link polecający: opiekun projektu CashPilot może otrzymać z niego prowizję, co pomaga zachować CashPilot jako darmowy i utrzymywany projekt.</small>
 
 Uruchom XMRig na swoim CPU, aby wydobywać Tari RandomX.
 

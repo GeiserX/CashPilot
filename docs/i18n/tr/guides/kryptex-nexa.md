@@ -1,17 +1,19 @@
 ---
-source_hash: b17203b1fe1e
+source_hash: 4b028f0d0b99
 ---
 # Kryptex Pool (Nexa) { #kryptex-pool-nexa }
 
 [Kryptex hesabı oluşturun](https://pool.kryptex.com/?ref=2444cca8). Profile bölümündeki madencilik kullanıcı adınızı kullanın.
 
-<small>{'text': "Referans bağlantısı: CashPilot'un bakımını yapan kişi bundan komisyon kazanabilir; bu, CashPilot'un ücretsiz kalmasına ve bakımının sürmesine yardımcı olur.", 'source': '9f923a7ea8ab'}</small>
+<small>Referans bağlantısı: CashPilot'un bakımını yapan kişi bundan komisyon kazanabilir; bu, CashPilot'un ücretsiz kalmasına ve bakımının sürmesine yardımcı olur.</small>
 
 Nexa madenciliği için GPU üzerinde lolMiner çalıştırın. Bakiyenizi Kryptex panelinden kontrol edin.
 
 [lolMiner 1.98a](https://github.com/Lolliedieb/lolMiner-releases/releases/tag/1.98a) · SHA-256 `lolMiner_v1.98a_Lin64.tar.gz`
 
 Arşivi indirin ve kaydettiğiniz klasörde bir terminal açın.
+
+`MINING_USERNAME` yerine profilinizdeki madencilik kullanıcı adını, `Worker1` yerine cihazınıza verdiğiniz adı girin.
 
 ```sh
 printf '%s  %s\n' '0b8078299654a12846e4967f1db3506409cfb8b1031687a910965d1a99c6f270' 'lolMiner_v1.98a_Lin64.tar.gz' | sha256sum -c - &&
