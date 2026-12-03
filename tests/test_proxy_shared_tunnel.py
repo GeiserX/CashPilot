@@ -12936,6 +12936,402 @@ class TestPromotionRecoveryFollowups:
         assert (old.id in docker.by_id) is not obsolete  # a current one keeps working under the final name
 
 
+class TestStopFollowups:
+    """A clone Docker will not stop never keeps running behind a trip."""
+
+    @staticmethod
+    def _gate_trip_with_a_refused_hold_and_stop(docker):
+        """A Start moves bitping 3; its clone ran behind a gate that tripped, Docker refuses every stop of the
+        clone, and the disk refuses the hold. The copy's name, its original, the clone and the error."""
+        _deploy_isolated()
+        docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None  # an old resolver: a Start moves it
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        write = proxy_tunnel._write_names
+        made = {}
+
+        def reject_after_the_gate_trip(client, copy_name, old_id, clone_id):
+            clone = made["clone"] = docker.by_id[clone_id]
+            destination = docker.by_id[proxy_tunnel._tunnel_id_of(clone)]
+            _gate(docker, destination).files["/run/tripped"] = ""
+            clone.stop = MagicMock(side_effect=APIError("Docker refused this stop"))
+            raise proxy_tunnel.ProxyTunnelError("could not carry the redeploy record")
+
+        def refuse_held_marker(path, names):
+            if path == proxy_tunnel.HELD_MARKER:
+                raise OSError("could not write the hold")
+            return write(path, names)
+
+        with (
+            patch.object(proxy_tunnel, "_carry_redeploy", reject_after_the_gate_trip),
+            patch.object(proxy_tunnel, "_write_names", refuse_held_marker),
+            pytest.raises(proxy_tunnel.ProxyTunnelError) as raised,
+        ):
+            proxy_tunnel.start("bitping", 3, None, None, unless_tripped=True)
+        return name, original, made["clone"], raised.value
+
+    def test_a_live_move_removes_a_clone_it_can_neither_stop_nor_hold(self, docker):
+        """The clone would keep running behind the trip until recovery. Docker kills it as it removes it, and
+        the original stays aside, stopped, under the move record."""
+        name, original, clone, error = self._gate_trip_with_a_refused_hold_and_stop(docker)
+
+        assert isinstance(error, proxy_tunnel.TunnelTripped)
+        assert clone.id not in docker.by_id
+        assert not [c.name for c in docker.by_id.values() if name in c.name and c.status == "running"]
+        assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original and original.status == "exited"
+        assert [r.rsplit("@", 1)[-1] for r in proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)] == ["tripped"]
+
+    def test_recovery_holds_and_restores_the_original_of_that_move(self, docker):
+        """Recovery, even after a restart lost the hold kept in memory, holds the copy first and puts it back
+        stopped: the cap's start is refused."""
+        name, original, _, _ = self._gate_trip_with_a_refused_hold_and_stop(docker)
+        proxy_tunnel._trips_unrecorded.clear()
+
+        assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+        with pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("bitping", 3, None, None, unless_tripped=True)
+
+    @staticmethod
+    def _interrupted_move(docker):
+        """A Start moved bitping 3 and the worker died after its clone's checked start, before the original went."""
+        _deploy_isolated()
+        docker.named(OWN_TUNNEL).attrs["HostConfig"]["Dns"] = None
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        record = proxy_tunnel._record_pair
+
+        def die_after_checked_start(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "started-and-ready":
+                raise SystemExit("worker died before retiring the original")
+
+        with patch.object(proxy_tunnel, "_record_pair", die_after_checked_start), pytest.raises(SystemExit):
+            proxy_tunnel.start("bitping", 3, None, None)
+        clone = docker.named(name)
+        assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original and clone.status == "running"
+        return name, original, clone, docker.named(OWN_TUNNEL)
+
+    @pytest.mark.parametrize("sign", ["trip file", "tripped record"])
+    def test_recovery_removes_a_rejected_clone_docker_will_not_stop(self, docker, sign):
+        """The hold is on disk, but Docker refuses every stop of the clone. Recovery used to stop there, every
+        pass, so the move never settled. Now the removal kills the clone, then the original comes back held."""
+        name, original, clone, destination = self._interrupted_move(docker)
+        if sign == "trip file":
+            _gate(docker, destination).files["/run/tripped"] = ""
+        else:
+            proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="tripped")
+        clone.stop = MagicMock(side_effect=APIError("Docker refused this stop"))
+
+        assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+
+        assert clone.id not in docker.by_id and (name, False) in docker.removals  # its volumes kept
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+        with pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("bitping", 3, None, None, unless_tripped=True)
+
+    def test_recovery_keeps_a_clone_it_cannot_stop_while_the_hold_is_not_on_disk(self, docker):
+        """Without the hold on disk nothing goes: the cap would start an original put back unheld."""
+        name, original, clone, destination = self._interrupted_move(docker)
+        _gate(docker, destination).files["/run/tripped"] = ""
+        clone.stop = MagicMock(side_effect=APIError("Docker refused this stop"))
+        write = proxy_tunnel._write_names
+
+        def refuse_held_marker(path, names):
+            if path == proxy_tunnel.HELD_MARKER:
+                raise OSError("could not write the hold")
+            return write(path, names)
+
+        with patch.object(proxy_tunnel, "_write_names", refuse_held_marker):
+            assert proxy_tunnel.recover_moves(0) == []
+
+        assert docker.named(name) is clone and docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original
+        assert proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_a_live_move_keeps_the_clone_when_no_record_of_the_trip_reaches_the_disk(self, docker):
+        """The disk refuses the hold and the move record too. The clone, still in the tunnel that tripped, is
+        the last sign of that trip a restarted worker could read: it is not removed."""
+        record = proxy_tunnel._record_pair
+
+        def refuse_the_tripped_record(path, *ids, **kwargs):
+            if kwargs.get("phase") == "tripped":
+                raise proxy_tunnel.ProxyTunnelError("could not write the move record")
+            return record(path, *ids, **kwargs)
+
+        with patch.object(proxy_tunnel, "_record_pair", refuse_the_tripped_record):
+            name, original, clone, error = self._gate_trip_with_a_refused_hold_and_stop(docker)
+
+        assert isinstance(error, proxy_tunnel.TunnelTripped)
+        assert clone.id in docker.by_id and docker.named(name) is clone
+        assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original and original.status == "exited"
+
+    def test_recovery_keeps_the_clone_when_the_original_is_gone(self, docker):
+        """The original goes (removed by hand) while recovery holds the move. The clone, held and refusing its
+        stop, is then the only copy left: it is not removed."""
+        name, original, clone, destination = self._interrupted_move(docker)
+        _gate(docker, destination).files["/run/tripped"] = ""
+        clone.stop = MagicMock(side_effect=APIError("Docker refused this stop"))
+        hold = proxy_tunnel._hold_move_for_trip
+
+        def hold_then_lose_the_original(*args, **kwargs):
+            hold(*args, **kwargs)
+            original.remove(force=True)
+
+        with patch.object(proxy_tunnel, "_hold_move_for_trip", hold_then_lose_the_original):
+            assert proxy_tunnel.recover_moves(0) == []
+
+        assert docker.named(name) is clone
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+
+    def test_recovery_never_restores_an_original_docker_will_not_stop(self, docker):
+        """The original was started again by hand while aside, and Docker refuses its stop. Put back under its
+        name, it would run held: nothing goes this pass."""
+        name, original, clone, destination = self._interrupted_move(docker)
+        _gate(docker, destination).files["/run/tripped"] = ""
+        original.status = "running"
+        original.stop = MagicMock(side_effect=APIError("Docker refused this stop"))
+
+        assert proxy_tunnel.recover_moves(0) == []
+
+        assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original
+        assert clone.id in docker.by_id and clone.status != "running"
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+
+    def test_a_live_move_keeps_the_clone_when_the_original_is_gone(self, docker):
+        """The original, aside, is removed by hand during the move. The clone Docker will not stop is then the
+        only copy left: it is not removed."""
+        stop_quietly = proxy_tunnel._stop_quietly
+
+        def lose_the_original_first(container):
+            for c in list(docker.by_id.values()):
+                if c.name.endswith(proxy_tunnel.MOVING_SUFFIX):
+                    c.remove(force=True)
+            return stop_quietly(container)
+
+        with patch.object(proxy_tunnel, "_stop_quietly", lose_the_original_first):
+            name, _, clone, error = self._gate_trip_with_a_refused_hold_and_stop(docker)
+
+        assert isinstance(error, proxy_tunnel.TunnelTripped)
+        assert clone.id in docker.by_id and docker.named(name) is clone
+
+    def test_recovery_keeps_the_clone_while_the_original_is_being_removed(self, docker):
+        """Docker shows the original as being removed: there is nothing to put back, so its clone stays."""
+        name, original, clone, destination = self._interrupted_move(docker)
+        _gate(docker, destination).files["/run/tripped"] = ""
+        clone.stop = MagicMock(side_effect=APIError("Docker refused this stop"))
+        original.status = "removing"
+
+        assert proxy_tunnel.recover_moves(0) == []
+
+        assert clone.id in docker.by_id and docker.named(name) is clone
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+
+    def test_recovery_records_a_trip_whose_hold_the_disk_refuses(self, docker):
+        """Recovery reads the destination's exit 86 but cannot write the hold. The move record keeps the trip,
+        so a restarted worker whose gate lost that exit still holds the copy."""
+        name, original, clone, destination = self._interrupted_move(docker)
+        _tripped(_gate(docker, destination))
+        write = proxy_tunnel._write_names
+
+        def refuse_held_marker(path, names):
+            if path == proxy_tunnel.HELD_MARKER:
+                raise OSError("could not write the hold")
+            return write(path, names)
+
+        with patch.object(proxy_tunnel, "_write_names", refuse_held_marker):
+            assert proxy_tunnel.recover_moves(0) == []
+
+        assert proxy_tunnel._move_record(name)[-1] == "tripped"
+
+
+class TestLivenessFollowups:
+    """Recovery of a move never retries for good what Docker keeps refusing."""
+
+    @pytest.fixture
+    def interrupted_move(self, docker):
+        # A worker died after the clone proved its start in the new tunnel.
+        _deploy_isolated()
+        source = docker.named(OWN_TUNNEL)
+        source.attrs["HostConfig"]["Dns"] = None
+        name = proxy_tunnel.earner_name("bitping", 3)
+        original = docker.named(name)
+        record = proxy_tunnel._record_pair
+
+        def die_after_checked_start(path, *ids, **kwargs):
+            record(path, *ids, **kwargs)
+            if path == proxy_tunnel.MOVE_MARKER and kwargs.get("phase") == "started-and-ready":
+                raise SystemExit("worker died before retiring the original")
+
+        with patch.object(proxy_tunnel, "_record_pair", die_after_checked_start), pytest.raises(SystemExit):
+            proxy_tunnel.start("bitping", 3, None, None)
+        return name, original, docker.named(name), source, docker.named(OWN_TUNNEL)
+
+    def test_a_destination_gate_docker_cannot_read_holds_and_undoes_the_move(self, docker, interrupted_move):
+        """The gate of the tunnel the clone ran in cannot be read, every pass.
+
+        A trip there is not ruled out, so the copy is held as the watchdog's,
+        and the original takes its name back, stopped. Only the owner's Start
+        runs it again; the cap's start is refused."""
+        name, original, clone, _, destination = interrupted_move
+        gate = proxy_tunnel.gate_name(destination.labels[proxy_tunnel.LABEL_GATE])
+        get = docker.get
+
+        def refuse_the_gate(key):
+            if key == gate:
+                raise APIError("500 Server Error: inspect failed")
+            return get(key)
+
+        with patch.object(docker, "get", refuse_the_gate):
+            assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+
+        assert docker.named(name) is original and original.status == "exited"
+        assert clone.id not in docker.by_id and not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        with pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("bitping", 3, None, None, unless_tripped=True)
+        proxy_tunnel.start("bitping", 3, None, None)
+        assert docker.named(name).status == "running" and name not in proxy_tunnel.held()
+
+    def test_a_clone_docker_refuses_to_start_gives_the_original_back(self, docker, interrupted_move):
+        """A stale clone Docker refuses to start (its volume is gone) is not
+        retried for good: it goes, and the original is the copy again."""
+        name, original, clone, _, _ = interrupted_move
+        clone.stop()
+        docker.broken.add(clone.id)
+
+        assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+
+        assert docker.named(name) is original and clone.id not in docker.by_id
+        assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+        assert name not in proxy_tunnel.held() and name not in proxy_tunnel.tripped_copies()
+        proxy_tunnel.start("bitping", 3, None, None)
+        assert docker.named(name).status == "running"
+
+    def test_a_refused_clone_start_behind_a_trip_holds_the_original(self, docker, interrupted_move):
+        """The tunnel the clone ran in may have tripped (its trip file cannot be
+        read): the original comes back held as the watchdog's."""
+        name, original, clone, _, destination = interrupted_move
+        clone.stop()
+        docker.broken.add(clone.id)
+        seen = iter([False, None])  # clear before the start, unknown at the rollback
+        trip_seen = proxy_tunnel._trip_seen
+
+        def read(client, tunnel):
+            result = trip_seen(client, tunnel)
+            return next(seen, None) if tunnel is destination and result is False else result
+
+        with patch.object(proxy_tunnel, "_trip_seen", read):
+            assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        with pytest.raises(proxy_tunnel.TunnelTripped):
+            proxy_tunnel.start("bitping", 3, None, None, unless_tripped=True)
+
+    @pytest.mark.parametrize("why", ["refused", "unanswered", "unanswered-no-such-host", "no-such-process"])
+    def test_control_a_start_that_may_still_work_keeps_the_move(self, docker, interrupted_move, why):
+        """A start Docker refused for another reason, or did not answer, is tried again next pass. A gateway's
+        "no such host" is no answer either, and "no such process" says nothing of the clone's own parts."""
+        name, original, clone, _, _ = interrupted_move
+        clone.stop()
+        status = 500 if why in ("refused", "no-such-process") else 502
+        text = {"unanswered-no-such-host": "upstream lookup: no such host", "no-such-process": "no such process"}.get(
+            why, "start failed"
+        )
+        error = APIError("start failed", response=MagicMock(status_code=status), explanation=text)
+        assert text in str(error)
+
+        with patch.object(proxy_tunnel, "_started_or_raise", side_effect=error):
+            assert proxy_tunnel.recover_moves(0) == []
+
+        assert docker.named(name) is clone and docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original
+        assert proxy_tunnel._move_record(name)[-1] == "started-and-ready"
+
+    def test_a_source_trip_after_the_first_read_holds_the_original_of_a_refused_start(self, docker, interrupted_move):
+        """The source's gate writes /run/tripped while Docker refuses the clone's start, and shows no exit yet.
+        The original ran behind it: put back, it is held as the watchdog's."""
+        name, original, clone, source, _ = interrupted_move
+        clone.stop()
+        docker.broken.add(clone.id)
+        source_gate = _gate(docker, source)
+        assert source_gate.status == "running"
+        start = clone.start
+
+        def trips_while_refused():
+            source_gate.files["/run/tripped"] = ""
+            start()
+
+        with patch.object(clone, "start", trips_while_refused):
+            assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+
+    def test_one_lost_gate_read_is_read_again_before_any_hold(self, docker, interrupted_move):
+        """A single gateway timeout on the destination gate's first read is no trip: read again, the move ends."""
+        name, original, clone, _, destination = interrupted_move
+        gate = proxy_tunnel.gate_name(destination.labels[proxy_tunnel.LABEL_GATE])
+        get, lost = docker.get, iter([True])
+
+        def lose_one_answer(key):
+            if key == gate and next(lost, False):
+                raise APIError("lost", response=MagicMock(status_code=504))
+            return get(key)
+
+        with patch.object(docker, "get", lose_one_answer):
+            assert proxy_tunnel.recover_moves(0) == [f"removed {name}{proxy_tunnel.MOVING_SUFFIX}"]
+
+        assert docker.named(name) is clone and original.id not in docker.by_id
+        assert name not in proxy_tunnel.held()
+
+    def test_a_destination_trip_is_held_when_the_source_cannot_be_read(self, docker, interrupted_move):
+        """The source's gate cannot be read, every pass, but the destination shows its trip: the copy is held
+        and its clone stopped all the same."""
+        name, original, clone, source, destination = interrupted_move
+        _tripped(_gate(docker, destination))
+        source_gate = proxy_tunnel.gate_name(source.labels[proxy_tunnel.LABEL_GATE])
+        get = docker.get
+
+        def refuse_the_source_gate(key):
+            if key == source_gate:
+                raise APIError("500 Server Error: inspect failed")
+            return get(key)
+
+        with patch.object(docker, "get", refuse_the_source_gate), contextlib.suppress(Exception):
+            proxy_tunnel.recover_moves(0)
+
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+        assert clone.status != "running"
+
+    def test_a_trip_file_read_that_fails_for_a_pass_never_lets_the_move_commit(self, docker, interrupted_move):
+        """The gate wrote /run/tripped, and its reads fail for one pass while readiness reads fine. The move is
+        not committed through it: the next pass reads the trip and holds the copy."""
+        name, original, clone, _, destination = interrupted_move
+        gate = _gate(docker, destination)
+        gate.files["/run/tripped"] = ""
+        reads, failing = gate.exec_run, {"now": True}
+
+        def fail_this_pass(cmd, demux=False):
+            if cmd[:2] == ["test", "-e"] and failing["now"]:
+                raise APIError("500 Server Error: exec failed")
+            return reads(cmd, demux=demux)
+
+        with patch.object(gate, "exec_run", fail_this_pass):
+            assert proxy_tunnel.recover_moves(0) == []
+            assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original
+            assert name not in proxy_tunnel.held()
+            failing["now"] = False
+            assert proxy_tunnel.recover_moves(0) == [f"restored {name}"]
+
+        assert docker.named(name) is original and original.status == "exited"
+        assert name in proxy_tunnel.held() and name in proxy_tunnel.tripped_copies()
+
+
 class TestHeldCopyFollowups:
     """Beads left by PR #977 on held copies, redeploy asides and staged copies."""
 

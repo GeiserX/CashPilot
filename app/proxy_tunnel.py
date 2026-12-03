@@ -2250,13 +2250,23 @@ def _clone_ran_behind_a_trip(client: Any, tunnel: Any, clone: Any) -> bool | Non
     return _trip_seen(client, tunnel)
 
 
+def _restorable(original: Any) -> bool:
+    """Whether ``original`` is still there to put back: not gone, not being removed."""
+    try:
+        original.reload()
+    except Exception:  # noqa: BLE001 - not known is not there (its clone is kept)
+        return False
+    return getattr(original, "status", "") not in ("removing", "dead")
+
+
 def _undo_after_a_trip(
     client: Any, clone: Any, member: Any, name: str, ids: tuple[str, str, str], cause: BaseException
 ) -> TunnelTripped:
     """Undo a move whose clone ran behind a tunnel that tripped (or may have):
     the copy is held as the watchdog's first and put back stopped. A hold that
-    cannot be written leaves the move as it is (clone stopped, original aside)
-    for recover_moves, which holds it before anything goes. The error to raise."""
+    cannot be written leaves the move (clone stopped, or removed when Docker will
+    not stop it; original aside) for recover_moves, which holds it before
+    anything goes. The error to raise."""
     error = TunnelTripped(f"{name}: {t('fleet.copy.tripped')}", 409)
     try:
         _hold_for_trip(name)
@@ -2266,8 +2276,20 @@ def _undo_after_a_trip(
         # before anything else and never starts the clone again, even once
         # the trip it read is gone. A record the disk refuses too leaves the
         # clone stopped until a pass can write one of them.
+        recorded = False
         with contextlib.suppress(ProxyTunnelError):
             _record_pair(MOVE_MARKER, *ids, phase="tripped")
+            recorded = True
+        if not _stop_quietly(clone) and recorded and _restorable(member):
+            # Never left running behind the trip: the removal kills it. The
+            # original stays aside, stopped, for recovery to hold and put back.
+            # Only once the record is on disk (the clone is the last sign of the
+            # trip, its destination, a restarted worker could read), and while
+            # the original is there to put back.
+            try:
+                _remove_quietly(clone, 2, volumes=False, stop=False)
+            except Exception as exc:  # noqa: BLE001 - recover_moves removes it, held first
+                logger.warning("Could not remove the clone of %s after a trip: %s", name, redact(str(exc)))
         error.__cause__ = cause
         return error
     _undo_clone(client, clone, member, name, False)
@@ -5304,9 +5326,11 @@ def _ever_started(container: Any) -> bool:
     return bool(started) and not started.startswith("0001-")
 
 
-def _hold_move_for_trip(name: str, original: Any, clone: Any | None) -> None:
+def _hold_move_for_trip(name: str, original: Any, clone: Any | None, *, strict_stop: bool = True) -> None:
     # Status skips unfinished moves. Record the hold under the canonical name
-    # and stop both halves, even when the original cannot be restored.
+    # and stop both halves, even when the original cannot be restored. Without
+    # ``strict_stop`` a stop of the clone Docker refuses once the hold is on
+    # disk is logged: the caller removes the clone next, which kills it.
     error: Exception | None = None
     try:
         _hold_for_trip(name)
@@ -5333,7 +5357,9 @@ def _hold_move_for_trip(name: str, original: Any, clone: Any | None) -> None:
         except NotFound:
             continue
         except Exception as exc:  # noqa: BLE001 - still attempt to stop the other half
-            if error is None:
+            # A hold not on disk is the error already. The original is never
+            # restored running: its stop error always counts.
+            if error is None and (strict_stop or half is not clone):
                 error = exc
             else:
                 logger.warning("Could not stop %s after a watchdog trip: %s", half.name, redact(str(exc)))
@@ -5405,15 +5431,34 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
     clone = holder if holder is not None and aside is not None else staged
     destination_id = _tunnel_id_of(clone)
     destination = _get(client, destination_id) if destination_id else None
-    if aside is not None and (
-        (recovery_source_id and tripped(client, source))
-        or (clone is not None and _ever_started(clone) and tripped(client, destination))
-    ):
-        # A clone Docker never started ran behind no destination.
-        _hold_move_for_trip(name, aside, clone)
+    destination_tripped = False
+    # A clone Docker never started ran behind no destination.
+    if aside is not None and clone is not None and _ever_started(clone):
+        for attempt in range(2):
+            try:
+                destination_tripped = tripped(client, destination)
+                break
+            except (DockerException, requests.exceptions.RequestException) as exc:
+                # A gate Docker cannot read twice is a trip not ruled out
+                # (_trip_seen): held and undone below, never read again every pass.
+                logger.warning("Could not read %s for a trip: %s", destination_id, redact(str(exc)))
+                destination_tripped = attempt == 1
+    # The destination first: a source Docker cannot read never keeps a known
+    # trip of it from its hold.
+    if aside is not None and (destination_tripped or (recovery_source_id and tripped(client, source))):
+        # One Docker will not stop is removed below once held (a committed one is kept).
+        try:
+            _hold_move_for_trip(name, aside, clone, strict_stop=phase == "committed")
+        except ProxyTunnelError:
+            # The hold is not on disk: the move record keeps the trip for the
+            # next pass, as a live move's does (_undo_after_a_trip).
+            if phase != "committed":
+                with contextlib.suppress(ProxyTunnelError):
+                    _record_pair(MOVE_MARKER, *ids, phase="tripped")
+            raise
     elif phase == "tripped" and aside is not None:
         # A live move found a trip and could not write the hold (_undo_after_a_trip).
-        _hold_move_for_trip(name, aside, clone)
+        _hold_move_for_trip(name, aside, clone, strict_stop=False)
     wants_start = name not in held()
     if phase == "committed" and aside.status not in ("exited", "dead", "removing"):
         # The original was stopped before commit. If it came back, stop that
@@ -5534,7 +5579,13 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
                 if trip is not False and True not in seen:
                     _hold_trip_in(client, destination, name, aside, holder, others=bool(trip))
             can_finish = False
-    if can_finish and _ever_started(holder) and _trip_seen(client, destination) is True:
+    verdict = _trip_seen(client, destination) if can_finish and _ever_started(holder) else False
+    if verdict is None and phase != "committed":
+        # Never committed through a trip file it could not read (readiness
+        # alone says nothing of it): read again next pass, nothing held yet.
+        logger.warning("Could not read %s for a trip; settling the move of %s next pass", destination_id, name)
+        return None
+    if verdict is True:
         # The clone ran behind a trip cp-watch wrote but Docker has not
         # reported yet: never started again, but held and undone below. A
         # committed move is not undone here: held now, settled by the trip.
@@ -5550,9 +5601,24 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         ):
             # A worker can exit after starting the clone but before recording readiness.
             # Restart it to verify its start in the current ready tunnel run before removing the original.
-            _started_or_raise(
-                holder, destination, _labels(holder).get(LABEL_SERVICE, ""), restart=holder.status == "running"
-            )
+            try:
+                _started_or_raise(
+                    holder, destination, _labels(holder).get(LABEL_SERVICE, ""), restart=holder.status == "running"
+                )
+            except APIError as exc:
+                # A clone Docker says lacks what it needs ("get: no such volume")
+                # is refused every pass, with the original aside: undone below,
+                # with the trip check. Any other refusal is tried again.
+                # An unanswered call (a gateway's "no such host") may still start it.
+                text = str(exc).lower()
+                missing = isinstance(exc, NotFound) or any(
+                    f"no such {what}" in text for what in ("container", "volume", "image")
+                )
+                if phase == "committed" or orchestrator._outcome_unknown(exc) or not missing:
+                    raise
+                logger.warning("Docker refused to start %s; undoing its move: %s", name, redact(str(exc)))
+                can_finish = False
+    if can_finish:
         try:
             _check_move_tunnel_trip(client, recovery_source_id, name)
             carried = _carry_redeploy(client, name, old_id, clone_id)
@@ -5590,8 +5656,20 @@ def _settle_move(client: Any, name: str, min_age: float) -> str | tuple[Any, str
         # the move, and the owner's Start, waiting for good.)
         # Stopped first: a trip from then on no longer concerns the copy (one
         # Docker cannot confirm stopped is not ruled out). A hold that cannot
-        # be written raises, and nothing goes this pass.
-        _hold_move_for_trip(name, aside, rejected)
+        # be written raises, and nothing goes this pass; a stop Docker refuses
+        # once it is written does not, and the removal kills the clone.
+        _hold_move_for_trip(name, aside, rejected, strict_stop=False)
+    elif aside is not None and recovery_source_id and _trip_seen(client, source) is True:
+        # The source can trip after the first read of this pass (a start
+        # Docker refused in between), /run/tripped before any exit: the
+        # original ran behind it.
+        _hold_move_for_trip(name, aside, rejected, strict_stop=False)
+    if aside is not None:
+        # The original must still be there to put back before its clone goes:
+        # one gone or being removed meanwhile leaves the held clone for the next pass.
+        aside.reload()
+        if aside.status in ("removing", "dead"):
+            raise RecoveryConflict(t("err.proxy_tunnel.recovery_skipped_move_record_cannot", name=name))
     if rejected is not None:
         _remove_quietly(rejected, 2, volumes=False)
     if aside is not None:
