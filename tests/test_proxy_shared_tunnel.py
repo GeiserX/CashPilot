@@ -6971,7 +6971,8 @@ class TestIsolatedTunnel:
     @pytest.mark.parametrize(
         ("cap", "outcome"), [(True, "trip"), (False, "trip"), (True, "clean"), (False, "clean"), (True, "unreadable")]
     )
-    def test_inner_start_that_ran_after_timeout_is_not_retried(self, docker, cap, outcome):
+    @pytest.mark.parametrize("error_type", [APIError, requests.exceptions.ReadTimeout])
+    def test_inner_start_that_ran_after_timeout_is_not_retried(self, docker, cap, outcome, error_type):
         _deploy_isolated()
         proxy_tunnel.stop("bitping", 3)
         tunnel = docker.named(OWN_TUNNEL)
@@ -6984,7 +6985,7 @@ class TestIsolatedTunnel:
         def start_with_late_reply():
             start()
             if tunnel.starts == first:
-                raise APIError("Docker start reply timed out")
+                raise error_type("Docker start reply timed out")
 
         def before_retry(seconds):
             nonlocal refuse_inspect
@@ -7015,6 +7016,84 @@ class TestIsolatedTunnel:
         assert tunnel.starts == first
         assert (name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()) == (outcome != "clean")
         assert docker.named(name).status == ("running" if outcome == "clean" else "exited")
+
+    def test_inner_start_retries_after_a_clean_exit(self, docker):
+        _deploy_isolated()
+        proxy_tunnel.stop("bitping", 3)
+        tunnel = docker.named(OWN_TUNNEL)
+        start = tunnel.start
+        first = tunnel.starts + 1
+
+        def start_with_clean_exit():
+            start()
+            if tunnel.starts == first:
+                tunnel.stop()
+                tunnel.attrs["State"]["ExitCode"] = 1
+                raise APIError("Docker start reply timed out")
+
+        with patch.object(tunnel, "start", start_with_clean_exit):
+            proxy_tunnel.start("bitping", 3, _socks())
+
+        assert tunnel.starts == first + 1
+        assert docker.named("cashpilot-bitping-p3").status == "running"
+
+    def test_owner_start_with_unreadable_outcome_keeps_the_original_tunnel(self, docker):
+        _deploy_isolated()
+        proxy_tunnel.stop("bitping", 3)
+        tunnel = docker.named(OWN_TUNNEL)
+        start, reload = tunnel.start, tunnel.reload
+        unreadable = False
+
+        def timed_out_start():
+            nonlocal unreadable
+            start()
+            unreadable = True
+            raise APIError("Docker start reply timed out")
+
+        def inspect():
+            nonlocal unreadable
+            if unreadable:
+                unreadable = False
+                raise requests.exceptions.ReadTimeout("inspect timed out")
+            reload()
+
+        with (
+            patch.object(tunnel, "start", timed_out_start),
+            patch.object(tunnel, "reload", inspect),
+            pytest.raises(proxy_tunnel.ProxyTunnelError, match="start reply timed out"),
+        ):
+            proxy_tunnel.start("bitping", 3, _socks())
+
+        assert docker.named(OWN_TUNNEL) is tunnel
+
+    def test_cap_retry_holds_when_the_new_gate_cannot_be_read(self, docker):
+        _deploy_isolated()
+        proxy_tunnel.stop("bitping", 3)
+        tunnel = docker.named(OWN_TUNNEL)
+        name = proxy_tunnel.earner_name("bitping", 3)
+        real_read = proxy_tunnel._trip_seen
+        reads = []
+
+        def uncertain_after_refused_start(client, current, **kwargs):
+            if reads and current is tunnel:
+                return None
+            return real_read(client, current, **kwargs)
+
+        def refuse_first_start():
+            if not reads:
+                reads.append(True)
+                raise APIError("Docker refused the start")
+            FakeContainer.start(tunnel)
+
+        with (
+            patch.object(tunnel, "start", refuse_first_start),
+            patch.object(proxy_tunnel, "_trip_seen", uncertain_after_refused_start),
+            pytest.raises(proxy_tunnel.TunnelTripped),
+        ):
+            proxy_tunnel.start("bitping", 3, _socks(), unless_tripped=True)
+
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert docker.named(name).status == "exited"
 
     @pytest.mark.parametrize("hold_error", [False, True], ids=["hold-recorded", "hold-write-error"])
     def test_inner_trip_during_cap_readiness_stops_the_gate(self, docker, hold_error):
@@ -10490,7 +10569,7 @@ class TestInterruptedCopyMoveRecovery:
         assert docker.named(name + proxy_tunnel.MOVING_SUFFIX) is original
         assert name not in proxy_tunnel.held()
 
-    @pytest.mark.parametrize("trip", ["file", "unreadable", "clean"])
+    @pytest.mark.parametrize("trip", ["file", "unreadable", "during-stop", "clean"])
     def test_held_committed_move_checks_gate_before_retiring_original(self, docker, interrupted_move, trip):
         name, original, clone, _, destination = interrupted_move
         proxy_tunnel._record_pair(proxy_tunnel.MOVE_MARKER, name, original.id, clone.id, phase="committed")
@@ -10503,11 +10582,12 @@ class TestInterruptedCopyMoveRecovery:
             gate.exec_run = MagicMock(side_effect=APIError("could not read the watchdog file"))
 
         def stop_gate(timeout=None):
-            if trip != "clean":
+            if trip in ("file", "unreadable"):
                 assert name in proxy_tunnel.tripped_copies(), "record the trip before losing the file"
                 gate.files.pop("/run/tripped", None)
-                gate.attrs["State"]["ExitCode"] = 137
             stop(timeout=timeout)
+            if trip != "clean":
+                gate.attrs["State"]["ExitCode"] = 137
 
         with patch.object(gate, "stop", stop_gate):
             assert proxy_tunnel.recover_moves(0) == [f"removed {name}{proxy_tunnel.MOVING_SUFFIX}"]
@@ -12293,6 +12373,19 @@ class TestCodeRabbitRoundFifteenFollowups:
             name = proxy_tunnel.earner_name(slug, 3)
             assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
             assert docker.named(name).status != "running"
+
+    def test_a_running_staged_tunnel_with_no_final_holds_copies_on_lost_watchdog_state(self, docker):
+        _deploy_isolated()
+        staged = docker.named(OWN_TUNNEL)
+        name = proxy_tunnel.earner_name("bitping", 3)
+        staged.rename(OWN_TUNNEL + proxy_tunnel.STAGED_SUFFIX)
+        _gate(docker, staged).remove(force=True)
+
+        with pytest.raises(proxy_tunnel._StagedUnusable):
+            proxy_tunnel._finish_staged(docker, staged, None, OWN_TUNNEL)
+
+        assert name in proxy_tunnel.held() & proxy_tunnel.tripped_copies()
+        assert docker.named(name).status == "exited"
 
     def test_a_redeploy_aside_waits_while_its_copy_is_half_moved(self, docker):
         # The copy's redeploy went through (Docker kept the old earner aside),
