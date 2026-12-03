@@ -541,17 +541,17 @@ def _move_ids_are_absent(client: Any, old_id: str, clone_id: str) -> bool:
     )
 
 
-def _forget_removed_moves(names: set[str]) -> None:
-    if not names:
-        return
+def _forget_removed_copy(name: str) -> None:
+    _set_held(name, False)
+    _forget_container(name)
     with _held_lock:
         try:
             records = _read_names(MOVE_MARKER)
-            kept = {record for record in records if record.partition("@")[0] not in names}
+            kept = {record for record in records if not record.startswith(f"{name}@")}
             if kept != records:
                 _write_names(MOVE_MARKER, kept)
         except OSError as exc:
-            logger.warning("Could not clear removed copy moves: %s", exc)
+            logger.warning("Could not clear the removed move of %s: %s", name, exc)
 
 
 def _committed_move(client: Any, name: str, clone: Any, original: Any) -> str | None:
@@ -4714,9 +4714,7 @@ def _remove(slug: str, proxy_id: int, *, drop_shared: bool = True) -> list[str]:
         if container is not None:
             _remove_quietly(container, orchestrator._get_stop_timeout(slug))
             removed.append(container.name)
-    _set_held(name, False)
-    _forget_container(name)
-    _forget_removed_moves({name})
+    _forget_removed_copy(name)
     # A legacy tunnel of this copy, even when the earner was already moved out.
     legacy = _get(client, tunnel_name(slug, proxy_id))
     for candidate in {
@@ -4774,11 +4772,8 @@ def remove_all(slug: str) -> list[str]:
                     if _is_earner(container):
                         kept.add(canonical(container))
             # Only once no container of that copy is left: a survivor keeps its record.
-            finished = gone - kept
-            for name in sorted(finished):
-                _set_held(name, False)
-                _forget_container(name)
-            _forget_removed_moves(finished)
+            for name in sorted(gone - kept):
+                _forget_removed_copy(name)
             if pid.isdigit():
                 for tid in sorted(shared_ids):
                     tunnel = _get(client, tid)
@@ -4799,7 +4794,7 @@ def remove_all(slug: str) -> list[str]:
                     _get(client, name + suffix) is not None
                     for suffix in ("", MOVING_SUFFIX, STAGED_SUFFIX, orchestrator.REPLACED_SUFFIX)
                 ):
-                    removed += _remove(slug, int(match[1]))
+                    _forget_removed_copy(name)
     if left:
         # Said out loud, so the UI keeps the records of copies that still exist.
         raise ProxyTunnelError(t("err.proxy_tunnel.docker_did_not_remove", left=", ".join(left)), status_code=409)
