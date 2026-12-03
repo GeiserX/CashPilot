@@ -92,6 +92,25 @@ const report = () => console.log(JSON.stringify({
     await submit(2);
     old.reject(new Error('offline'));
     await tick();
+  } else if (scenario === 'stale-revoke') {
+    await submit(1);
+    el('enroll-revoke').handlers.click();
+    await tick();
+    const revoke = replies.pop();
+    el('enroll-again').handlers.click();
+    await submit(2);
+    revoke.resolve({ revoked: true });
+    await tick();
+  } else if (scenario === 'poll-during-revoke') {
+    await submit(1);
+    await runTimer();
+    const inflight = replies.shift();
+    el('enroll-revoke').handlers.click();
+    await tick();
+    replies.pop().resolve({ revoked: true });
+    await tick();
+    inflight.resolve({ id: 1, state: 'live', worker: null });
+    await tick();
   }
   report();
 })();
@@ -138,3 +157,16 @@ def test_a_reply_for_the_previous_token_leaves_the_next_one_alone():
 def test_a_failed_reply_for_the_previous_token_starts_no_second_poll():
     result = _run("stale-error")
     assert result["timers"] == 1
+
+
+def test_a_revoke_for_the_previous_token_leaves_the_next_one_alone():
+    result = _run("stale-revoke")
+    assert result["revokeHidden"] is False
+    assert result["status"] == "fleet.enroll.status.waiting"
+    assert result["timers"] == 1
+
+
+def test_a_poll_that_was_in_flight_during_a_revoke_starts_no_new_wait():
+    result = _run("poll-during-revoke")
+    assert result["status"] == "fleet.enroll.status.revoked"
+    assert result["timers"] == 0

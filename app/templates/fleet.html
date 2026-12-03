@@ -1915,11 +1915,11 @@ CASHPILOT_WORKER_NAME=server-name</code>
       try {
         view = await CP.api(`/api/fleet/enrollment-tokens/${asked.id}?probe=1`);
       } catch (err) {
-        if (current !== asked) return;
+        if (current !== asked || asked.revoked) return;
         timer = setTimeout(poll, 10000);
         return;
       }
-      if (current !== asked) return;
+      if (current !== asked || asked.revoked) return;
       const w = view.worker;
       if (view.state === 'revoked') { status(t('fleet.enroll.status.revoked'), 'muted'); return; }
       if (!w && view.state === 'expired') { status(t('fleet.enroll.status.expired'), 'warn'); return; }
@@ -1998,12 +1998,18 @@ CASHPILOT_WORKER_NAME=server-name</code>
 
     el('enroll-revoke').addEventListener('click', async function () {
       if (!current) return;
+      // As in poll(): "Another server" may show a new token before this answer.
+      const asked = current;
       try {
-        await CP.api(`/api/fleet/enrollment-tokens/${current.id}`, { method: 'DELETE' });
+        await CP.api(`/api/fleet/enrollment-tokens/${asked.id}`, { method: 'DELETE' });
       } catch (err) {
+        if (current !== asked) return;
         CP.toast(t('fleet.enroll.revoke_failed', { error: err.message || t('fleet.error_word') }), 'error');
         return;
       }
+      if (current !== asked) return;
+      // A poll already on its way must not start a new wait for this token.
+      asked.revoked = true;
       stop();
       el('enroll-revoke').hidden = true;
       status(t('fleet.enroll.status.revoked'), 'muted');
