@@ -704,6 +704,20 @@ class TestPageRoutes:
         assert "const _fleetOpen = false;" in page
         assert "const fleetLines = _fleetOpen && _uiKey ?" in page
 
+    def test_fleet_page_names_an_invalid_fleet_port_setting_cleanly(self, client):
+        """An invalid CASHPILOT_FLEET_PORT has no port number: no double space where it would go."""
+        status = {
+            "state": "listener_failed",
+            "port": None,
+            "error": "CASHPILOT_FLEET_PORT must be a port number or off, not 'abc'",
+        }
+        with _auth_owner(), patch("app.fleet_tls.status", return_value=status):
+            resp = client.get("/fleet")
+        assert resp.status_code == 200
+        note = resp.text.split('id="fleet-port-problem">', 1)[1].split("</p>", 1)[0]
+        assert "  " not in note
+        assert "The fleet port did not open: CASHPILOT_FLEET_PORT must be a port number or off" in note
+
     def test_fleet_no_auth(self, client):
         with _no_auth():
             resp = client.get("/fleet", follow_redirects=False)
