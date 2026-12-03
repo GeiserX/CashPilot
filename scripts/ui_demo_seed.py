@@ -36,6 +36,7 @@ import json
 import os
 import random
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -518,6 +519,16 @@ def main_cli() -> None:
         with tempfile.TemporaryDirectory(prefix="cashpilot-demo-") as ready_dir:
             companions = []
             deadline = time.monotonic() + 20
+            starting = True
+            terminated = False
+
+            def handle_termination(signum, _frame):
+                nonlocal terminated
+                terminated = True
+                if not starting:
+                    raise SystemExit(128 + signum)
+
+            previous_handler = signal.signal(signal.SIGTERM, handle_termination)
             try:
                 for port, mode in ((args.serve + 1, "fresh"), (args.serve + 2, "empty")):
                     ready_file = Path(ready_dir) / mode
@@ -534,6 +545,11 @@ def main_cli() -> None:
                         ]
                     )
                     companions.append((proc, port, ready_file))
+                    if terminated:
+                        raise SystemExit(128 + signal.SIGTERM)
+                starting = False
+                if terminated:
+                    raise SystemExit(128 + signal.SIGTERM)
                 for proc, port, ready_file in companions:
                     _wait_for_companion(proc, port, ready_file, deadline)
                 print(
@@ -542,14 +558,18 @@ def main_cli() -> None:
                 )
                 serve(args.serve, data_dir)
             finally:
-                for proc, _, _ in companions:
-                    proc.terminate()
-                for proc, _, _ in companions:
-                    try:
-                        proc.wait(timeout=10)
-                    except subprocess.TimeoutExpired:
-                        proc.kill()
-                        proc.wait()
+                starting = True  # let cleanup finish even if another SIGTERM arrives
+                try:
+                    for proc, _, _ in companions:
+                        proc.terminate()
+                    for proc, _, _ in companions:
+                        try:
+                            proc.wait(timeout=10)
+                        except subprocess.TimeoutExpired:
+                            proc.kill()
+                            proc.wait()
+                finally:
+                    signal.signal(signal.SIGTERM, previous_handler)
 
 
 if __name__ == "__main__":
