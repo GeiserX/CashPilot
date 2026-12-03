@@ -15910,8 +15910,13 @@ async def api_list_enrollment_tokens(request: Request) -> list[dict[str, Any]]:
 
 
 @app.get("/api/fleet/enrollment-tokens/{token_id}")
-async def api_get_enrollment_token(request: Request, token_id: int) -> dict[str, Any]:
-    """One token, with the enrolment state of the worker it enrolled (owner only)."""
+async def api_get_enrollment_token(request: Request, token_id: int, probe: bool = False) -> dict[str, Any]:
+    """One token, with the enrolment state of the worker it enrolled (owner only).
+
+    With ``probe``, a confirmed worker is also asked for its status, so the Add
+    a box panel can say whether this dashboard reaches it: its heartbeats prove
+    only the other direction.
+    """
     _require_owner(request)
     row = await database.get_enrollment_token(token_id)
     if row is None:
@@ -15928,6 +15933,15 @@ async def api_get_enrollment_token(request: Request, token_id: int) -> dict[str,
                 "status": worker["status"],
                 "enrollment": enrollment_state(worker.get("key_issued_at"), bool(worker.get("key_confirmed"))),
             }
+            if probe and view["worker"]["enrollment"] == "confirmed":
+                try:
+                    await _proxy_to_worker(worker["id"], "GET", "/api/status", timeout=5)
+                    view["worker"]["reachable"] = True
+                except HTTPException as exc:
+                    view["worker"]["reachable"] = False
+                    view["worker"]["url"] = worker.get("url") or ""
+                    detail = exc.detail.get("message") if isinstance(exc.detail, dict) else exc.detail
+                    view["worker"]["error"] = str(detail or exc.status_code)
     return view
 
 

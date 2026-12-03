@@ -8447,6 +8447,82 @@
     "text": "अभी तक कोई मशीन नहीं",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "नए सर्वर का निजी या Tailscale IPv4 पता",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "एक और सर्वर",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "टोकन {time} तक एक बार काम करता है। यह पेज इसे फिर नहीं दिखाएगा।",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "उसका होस्ट नाम (वैकल्पिक)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "इसे भरें, और CashPilot नए सर्वर पर चिपकाने के लिए एक कमांड लिखता है। कमांड में साझा कुंजी की जगह एक टोकन होता है। टोकन एक घंटे के भीतर एक बार काम करता है।",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "कमांड बनाएँ",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "अनुमति है के लिए सर्वर का compose फ़ोल्डर भी चाहिए, इसलिए कमांड उसके लिए CASHPILOT_COMPOSE_DIR जोड़ता है।",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "सर्वर का नाम",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "टोकन रद्द करें",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "टोकन रद्द नहीं हो सका: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "इसे नए सर्वर पर उस फ़ोल्डर में चलाएँ जिसमें CashPilot रहना चाहिए। सर्वर पर Compose के साथ Docker चाहिए।",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "किसी सर्वर के उपयोग से पहले ही टोकन की अवधि समाप्त हो गई। नया कमांड बनाएँ।",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} जुड़ गया है और उसकी अपनी कुंजी है। उस कुंजी के साथ उसकी पहली हार्टबीट की प्रतीक्षा…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} आपके फ़्लीट में है, और यह डैशबोर्ड उस तक पहुँचता है।",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "टोकन रद्द किया गया। कमांड अब काम नहीं करता।",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} आपके फ़्लीट में है, लेकिन यह डैशबोर्ड {url} पर उस तक नहीं पहुँच पाता: {error}। पता या होस्ट नाम जाँचें, और यह कि सर्वर का पोर्ट 8081 इस डैशबोर्ड के लिए खुला है।",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "नए सर्वर की पहली हार्टबीट की प्रतीक्षा…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "नया सर्वर, एक बार उपयोग वाले टोकन के साथ",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "इस डैशबोर्ड का पता, जैसा नया सर्वर उस तक पहुँचता है",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "त्रुटि",
     "source": "ca00fccfb408"

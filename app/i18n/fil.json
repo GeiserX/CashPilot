@@ -8447,6 +8447,82 @@
     "text": "Wala pang makina",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "Ang pribado o Tailscale na IPv4 address ng bagong server",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "Isa pang server",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "Isang beses gumagana ang token, hanggang {time}. Hindi na ito ipapakita ulit ng page na ito.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "Ang host name nito (opsyonal)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "Punan ito, at susulat ang CashPilot ng command na ipe-paste mo sa bagong server. May token ang command kapalit ng shared key. Isang beses lang gumagana ang token, sa loob ng isang oras.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "Gawin ang command",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "Kailangan din ng Pinapayagan ang compose folder ng server, kaya nagdadagdag ang command ng CASHPILOT_COMPOSE_DIR para dito.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "Pangalan ng server",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "Bawiin ang token",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "Hindi mabawi ang token: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "Patakbuhin ito sa bagong server, sa folder na dapat maglaman ng CashPilot. Kailangan ng server ang Docker na may Compose.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "Nag-expire ang token bago ito nagamit ng isang server. Gumawa ng bagong command.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "Sumali na ang {name} at may sarili na itong key. Hinihintay ang unang heartbeat nito gamit ang key na iyon…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "Nasa fleet mo na ang {name}, at naaabot ito ng dashboard na ito.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "Binawi ang token. Hindi na gumagana ang command.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "Nasa fleet mo na ang {name}, pero hindi ito maabot ng dashboard na ito sa {url}: {error}. Suriin ang address o host name, at kung bukas ang port 8081 ng server para sa dashboard na ito.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "Hinihintay ang unang heartbeat ng bagong server…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "Bagong server, gamit ang one-time token",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "Ang address ng dashboard na ito, ayon sa pag-abot ng bagong server",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "error",
     "source": "ca00fccfb408"

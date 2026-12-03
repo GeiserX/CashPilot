@@ -8447,6 +8447,82 @@
     "text": "아직 머신이 없습니다",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "새 서버의 사설 또는 Tailscale IPv4 주소",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "다른 서버",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "토큰은 {time}까지 한 번만 작동합니다. 이 페이지는 다시 보여 주지 않습니다.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "호스트 이름 (선택 사항)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "여기를 채우면 CashPilot이 새 서버에 붙여 넣을 명령을 만듭니다. 명령에는 공유 키 대신 토큰이 들어갑니다. 토큰은 한 시간 안에 한 번만 작동합니다.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "명령 만들기",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "허용에는 서버의 compose 폴더도 필요하므로, 명령이 이를 위해 CASHPILOT_COMPOSE_DIR을 추가합니다.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "서버 이름",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "토큰 취소",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "토큰을 취소하지 못했습니다: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "새 서버에서 CashPilot을 둘 폴더 안에서 이것을 실행하세요. 서버에는 Compose가 있는 Docker가 필요합니다.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "서버가 사용하기 전에 토큰이 만료되었습니다. 새 명령을 만드세요.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name}이(가) 합류했고 자체 키를 받았습니다. 그 키로 보내는 첫 하트비트를 기다리는 중…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name}이(가) 플릿에 있고, 이 대시보드가 접근할 수 있습니다.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "토큰이 취소되었습니다. 명령은 더 이상 작동하지 않습니다.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name}이(가) 플릿에 있지만, 이 대시보드가 {url}에 접근할 수 없습니다: {error}. 주소나 호스트 이름, 그리고 서버의 포트 8081이 이 대시보드에 열려 있는지 확인하세요.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "새 서버의 첫 하트비트를 기다리는 중…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "새 서버 (일회용 토큰 사용)",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "새 서버가 접근하는 이 대시보드의 주소",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "오류",
     "source": "ca00fccfb408"

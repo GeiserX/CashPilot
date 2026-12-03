@@ -8447,6 +8447,82 @@
     "text": "ยังไม่มีเครื่อง",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "ที่อยู่ IPv4 ส่วนตัวหรือ Tailscale ของเซิร์ฟเวอร์ใหม่",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "เซิร์ฟเวอร์อื่น",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "โทเค็นใช้ได้ครั้งเดียว จนถึง {time} หน้านี้จะไม่แสดงอีก",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "ชื่อโฮสต์ (ไม่บังคับ)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "กรอกข้อมูลนี้ แล้ว CashPilot จะเขียนคำสั่งให้คุณวางบนเซิร์ฟเวอร์ใหม่ คำสั่งมีโทเค็นแทนคีย์ที่ใช้ร่วมกัน โทเค็นใช้ได้ครั้งเดียวภายในหนึ่งชั่วโมง",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "สร้างคำสั่ง",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "อนุญาตต้องใช้โฟลเดอร์ compose ของเซิร์ฟเวอร์ด้วย คำสั่งจึงเพิ่ม CASHPILOT_COMPOSE_DIR ให้",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "ชื่อเซิร์ฟเวอร์",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "เพิกถอนโทเค็น",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "เพิกถอนโทเค็นไม่ได้: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "เรียกใช้สิ่งนี้บนเซิร์ฟเวอร์ใหม่ ในโฟลเดอร์ที่จะเก็บ CashPilot เซิร์ฟเวอร์ต้องมี Docker พร้อม Compose",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "โทเค็นหมดอายุก่อนที่เซิร์ฟเวอร์ใดจะใช้ สร้างคำสั่งใหม่",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} เข้าร่วมแล้วและมีคีย์ของตัวเอง กำลังรอฮาร์ตบีตแรกที่ใช้คีย์นั้น…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} อยู่ในกลุ่มเครื่องของคุณแล้ว และแดชบอร์ดนี้เข้าถึงได้",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "เพิกถอนโทเค็นแล้ว คำสั่งใช้ไม่ได้อีกต่อไป",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} อยู่ในกลุ่มเครื่องของคุณแล้ว แต่แดชบอร์ดนี้เข้าถึงที่ {url} ไม่ได้: {error} ตรวจสอบที่อยู่หรือชื่อโฮสต์ และว่าพอร์ต 8081 บนเซิร์ฟเวอร์เปิดให้แดชบอร์ดนี้",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "กำลังรอฮาร์ตบีตแรกของเซิร์ฟเวอร์ใหม่…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "เซิร์ฟเวอร์ใหม่ ด้วยโทเค็นใช้ครั้งเดียว",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "ที่อยู่ของแดชบอร์ดนี้ตามที่เซิร์ฟเวอร์ใหม่เข้าถึง",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "ข้อผิดพลาด",
     "source": "ca00fccfb408"

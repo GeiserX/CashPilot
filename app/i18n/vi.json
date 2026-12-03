@@ -8447,6 +8447,82 @@
     "text": "Chưa có máy nào",
     "source": "164307d08a71"
   },
+  "fleet.enroll.address": {
+    "text": "Địa chỉ IPv4 riêng hoặc Tailscale của máy chủ mới",
+    "source": "352029358947"
+  },
+  "fleet.enroll.again": {
+    "text": "Máy chủ khác",
+    "source": "3aae6eb87069"
+  },
+  "fleet.enroll.expires": {
+    "text": "Mã dùng được một lần, đến {time}. Trang này sẽ không hiển thị lại.",
+    "source": "2e26979a4654"
+  },
+  "fleet.enroll.hostname": {
+    "text": "Tên máy chủ của nó (tùy chọn)",
+    "source": "72002c17dbdb"
+  },
+  "fleet.enroll.intro": {
+    "text": "Điền vào đây, CashPilot sẽ viết một lệnh để dán trên máy chủ mới. Lệnh chứa một mã thay cho khóa dùng chung. Mã chỉ dùng được một lần, trong vòng một giờ.",
+    "source": "e28f4a201e22"
+  },
+  "fleet.enroll.make": {
+    "text": "Tạo lệnh",
+    "source": "76d85a9d3583"
+  },
+  "fleet.enroll.mode_note": {
+    "text": "Cho phép còn cần thư mục compose của máy chủ, nên lệnh sẽ thêm CASHPILOT_COMPOSE_DIR cho việc đó.",
+    "source": "d64d9762286f"
+  },
+  "fleet.enroll.name": {
+    "text": "Tên máy chủ",
+    "source": "21babfed6c38"
+  },
+  "fleet.enroll.revoke": {
+    "text": "Thu hồi mã",
+    "source": "02a76ef63d2d"
+  },
+  "fleet.enroll.revoke_failed": {
+    "text": "Không thể thu hồi mã: {error}",
+    "source": "cd92d1c7d3c7"
+  },
+  "fleet.enroll.run_this": {
+    "text": "Chạy lệnh này trên máy chủ mới, trong thư mục sẽ chứa CashPilot. Máy chủ cần Docker có Compose.",
+    "source": "f6e4bd3526ac"
+  },
+  "fleet.enroll.status.expired": {
+    "text": "Mã đã hết hạn trước khi có máy chủ dùng. Hãy tạo lệnh mới.",
+    "source": "12eff9a2a4e2"
+  },
+  "fleet.enroll.status.joined": {
+    "text": "{name} đã tham gia và có khóa riêng. Đang chờ nhịp tim đầu tiên của nó với khóa đó…",
+    "source": "101cd2c55302"
+  },
+  "fleet.enroll.status.ready": {
+    "text": "{name} đã ở trong đội máy của bạn, và bảng điều khiển này truy cập được nó.",
+    "source": "99a1e5d07198"
+  },
+  "fleet.enroll.status.revoked": {
+    "text": "Đã thu hồi mã. Lệnh không còn hoạt động.",
+    "source": "abfe40d66833"
+  },
+  "fleet.enroll.status.unreachable": {
+    "text": "{name} đã ở trong đội máy của bạn, nhưng bảng điều khiển này không truy cập được nó tại {url}: {error}. Hãy kiểm tra địa chỉ hoặc tên máy chủ, và cổng 8081 trên máy chủ có mở cho bảng điều khiển này không.",
+    "source": "b79a57a352f1"
+  },
+  "fleet.enroll.status.waiting": {
+    "text": "Đang chờ nhịp tim đầu tiên của máy chủ mới…",
+    "source": "744d33ea19c3"
+  },
+  "fleet.enroll.title": {
+    "text": "Máy chủ mới, với mã dùng một lần",
+    "source": "5905efa08567"
+  },
+  "fleet.enroll.ui_url": {
+    "text": "Địa chỉ của bảng điều khiển này, theo cách máy chủ mới truy cập",
+    "source": "4bccd0c093ee"
+  },
   "fleet.error_word": {
     "text": "lỗi",
     "source": "ca00fccfb408"
