@@ -5308,8 +5308,8 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "Bu kurulum Docker Compose ile yönetilmiyor, bu yüzden CashPilot kendini güncelleyemez. Elle güncelleyin: yeni imajları çekin, ardından <code>cashpilot-ui</code> ve <code>cashpilot-worker</code> konteynerlerini oluşturduğunuz şekilde yeniden oluşturun.",
-    "source": "c3d6b2c799b5"
+    "text": "Bu kurulum Docker Compose ile yönetilmiyor, bu yüzden CashPilot kendini güncelleyemez. Elle güncelleyin: yeni imajları çekin, ardından <code>cashpilot-ui</code> ve <code>cashpilot-worker</code> konteynerlerini oluşturduğunuz şekilde yeniden oluşturun. Kurulumda imaj etiketleri sabitse kapsayıcıları yeniden oluşturmadan önce yeni etiketleri ayarlayın.",
+    "source": "ac863f02a9f4"
   },
   "app.update.patch_note": {
     "text": "Sabitlediğiniz serinin en yeni yamasını kurar ve CashPilot konteynerlerini yeniden oluşturur.",

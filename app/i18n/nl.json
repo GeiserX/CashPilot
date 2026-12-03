@@ -5308,8 +5308,8 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "Deze installatie wordt niet beheerd door Docker Compose, dus CashPilot kan zichzelf niet bijwerken. Werk handmatig bij: haal de nieuwe images op en maak daarna de containers <code>cashpilot-ui</code> en <code>cashpilot-worker</code> opnieuw aan op de manier waarop je ze hebt gemaakt.",
-    "source": "c3d6b2c799b5"
+    "text": "Deze installatie wordt niet beheerd door Docker Compose, dus CashPilot kan zichzelf niet bijwerken. Werk handmatig bij: haal de nieuwe images op en maak daarna de containers <code>cashpilot-ui</code> en <code>cashpilot-worker</code> opnieuw aan op de manier waarop je ze hebt gemaakt. Als de installatie vaste image-tags gebruikt, stel dan de nieuwe tags in voordat je de containers opnieuw maakt.",
+    "source": "ac863f02a9f4"
   },
   "app.update.patch_note": {
     "text": "Installeert de nieuwste patch van je vastgelegde reeks en maakt de CashPilot-containers opnieuw aan.",

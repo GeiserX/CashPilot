@@ -5308,8 +5308,8 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "Esta instalação não é gerenciada pelo Docker Compose, então o CashPilot não pode se atualizar sozinho. Atualize manualmente: baixe as imagens novas e depois recrie os contêineres <code>cashpilot-ui</code> e <code>cashpilot-worker</code> da mesma forma como você os criou.",
-    "source": "c3d6b2c799b5"
+    "text": "Esta instalação não é gerenciada pelo Docker Compose, então o CashPilot não pode se atualizar sozinho. Atualize manualmente: baixe as imagens novas e depois recrie os contêineres <code>cashpilot-ui</code> e <code>cashpilot-worker</code> da mesma forma como você os criou. Se a instalação fixa as tags de imagem, defina as novas tags antes de recriar os contêineres.",
+    "source": "ac863f02a9f4"
   },
   "app.update.patch_note": {
     "text": "Instala o patch mais novo da sua série fixada e recria os contêineres do CashPilot.",

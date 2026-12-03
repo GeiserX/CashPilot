@@ -5308,8 +5308,8 @@
     "source": "431fd48839ed"
   },
   "app.update.not_compose_html": {
-    "text": "Bản cài đặt này không do Docker Compose quản lý, nên CashPilot không thể tự cập nhật. Hãy cập nhật thủ công: kéo các image mới, rồi tạo lại các container <code>cashpilot-ui</code> và <code>cashpilot-worker</code> theo cách bạn đã tạo chúng.",
-    "source": "c3d6b2c799b5"
+    "text": "Bản cài đặt này không do Docker Compose quản lý, nên CashPilot không thể tự cập nhật. Hãy cập nhật thủ công: kéo các image mới, rồi tạo lại các container <code>cashpilot-ui</code> và <code>cashpilot-worker</code> theo cách bạn đã tạo chúng. Nếu bản cài đặt ghim thẻ image, hãy đặt thẻ mới trước khi tạo lại container.",
+    "source": "ac863f02a9f4"
   },
   "app.update.patch_note": {
     "text": "Cài bản vá mới nhất của dòng phiên bản bạn đã ghim và tạo lại các container CashPilot.",

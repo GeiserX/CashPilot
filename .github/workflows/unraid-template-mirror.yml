@@ -1,0 +1,32 @@
+name: Unraid template mirror
+
+on:
+  schedule:
+    - cron: '14 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mirror:
+    if: github.repository == 'GeiserX/CashPilot'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Compare the Community Applications templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          templates="https://raw.githubusercontent.com/GeiserX/docker-templates/main/drumsergio"
+          snapshot=$(mktemp -d)
+          trap 'rm -rf "$snapshot"' EXIT
+          drift=0
+          for file in cashpilot.xml cashpilot-worker.xml cashpilot-socket-proxy.xml; do
+            curl --fail --silent --show-error --retry 3 "$templates/$file" --output "$snapshot/$file"
+            if ! cmp -s "unraid/$file" "$snapshot/$file"; then
+              echo "::error file=unraid/$file::Community Applications is behind. Sync the mirror as described in unraid/README.md."
+              drift=1
+            fi
+          done
+          exit "$drift"
