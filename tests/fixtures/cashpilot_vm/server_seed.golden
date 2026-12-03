@@ -101,7 +101,7 @@ write_files:
       systemctl restart docker
       cd /opt/cashpilot
       retry curl -fsSL -o docker-compose.worker.yml https://raw.githubusercontent.com/GeiserX/CashPilot/v1.2.3/docker-compose.worker.yml
-      echo "3e166d180f6856543e34600f1056fca9a487f5aef01bab2d151d8dff97f4e051  docker-compose.worker.yml" | sha256sum -c --quiet -
+      echo "@COMPOSE_SHA256@  docker-compose.worker.yml" | sha256sum -c --quiet -
       mkdir -p /run/cashpilot-vm
       if docker compose version >/dev/null 2>&1; then dc="docker compose"; else dc=docker-compose; fi
       retry $dc -f docker-compose.worker.yml -f docker-compose.override.yml pull -q
@@ -165,7 +165,7 @@ write_files:
   - path: /opt/cashpilot/.env
     permissions: "0600"
     content: |
-      CASHPILOT_UI_URL=http://192.168.1.50:8080
+      CASHPILOT_UI_URL=http://ui.lan:8080
       CASHPILOT_API_KEY=0123456789abcdef0123
       CASHPILOT_WORKER_NAME=nas-secure-vm
       CASHPILOT_WORKER_URL=http://192.168.1.10:18081
@@ -237,7 +237,7 @@ write_files:
       systemctl restart docker
       cd /opt/cashpilot
       retry curl -fsSL -o docker-compose.worker.yml https://raw.githubusercontent.com/GeiserX/CashPilot/v1.2.3/docker-compose.worker.yml
-      echo "3e166d180f6856543e34600f1056fca9a487f5aef01bab2d151d8dff97f4e051  docker-compose.worker.yml" | sha256sum -c --quiet -
+      echo "@COMPOSE_SHA256@  docker-compose.worker.yml" | sha256sum -c --quiet -
       mkdir -p /run/cashpilot-vm
       if docker compose version >/dev/null 2>&1; then dc="docker compose"; else dc=docker-compose; fi
       retry $dc -f docker-compose.worker.yml -f docker-compose.override.yml pull -q

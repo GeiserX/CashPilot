@@ -356,7 +356,8 @@ egress_ip() {
   if [ -f "$cache" ]; then
     { read -r have_ip; read -r have_in; } <"$cache" || true
     age=$((now - $(stat -c %Y "$cache")))
-    if [ "$have_in" = "$inputs" ] && [ "$age" -lt 120 ] && is_public_ipv4 "$have_ip"; then
+    # A clock that stepped back makes the age negative: look up again.
+    if [ "$have_in" = "$inputs" ] && [ "$age" -ge 0 ] && [ "$age" -lt 120 ] && is_public_ipv4 "$have_ip"; then
       echo "$have_ip"; return 0
     fi
   fi
@@ -1408,6 +1409,17 @@ gen_read() {
   echo "$v"
 }
 
+# Every route, address, rule or link event netwatch read, counted with no
+# lock. A pass notes it with gen: an event after that note voids the pass even
+# when the network then reads as before, because the render may have read the
+# network in between.
+net_events_read() {
+  local v=""
+  read -r v 2>/dev/null <"$RUN_DIR/net.events" || true
+  [[ "$v" =~ ^[0-9]+$ ]] || v=0
+  echo "$v"
+}
+
 # Under the fence lock only.
 gen_bump() {
   is_desktop || return 0
@@ -1431,8 +1443,9 @@ guard_gen_own() {
   return "$rc"
 }
 
-# The inputs of the network this pass checked (Desktop mode).
-PASS_INPUTS=""
+# The inputs of the network this pass checked (Desktop mode), and the netwatch
+# event count noted before them.
+PASS_INPUTS="" PASS_EVENTS=""
 # Raises the guest's link under the fence lock, which ends the pass's hold of
 # it. In Desktop mode only while gen holds what this pass noted plus its own
 # increments, and while the network reads as the one this pass checked: a
@@ -1463,12 +1476,12 @@ guard_raise() {
   return "$rc"
 }
 
-# gen holds what this pass noted plus its own increments, and the network
-# reads as the one it checked.
+# gen holds what this pass noted plus its own increments, netwatch read no
+# event since then, and the network reads as the one it checked.
 guard_pass_current() {
   local now
   now=$(path_inputs 2>/dev/null) || return 1
-  [ "$(gen_read)" = "$GEN_EXPECT" ] && [ "$now" = "$PASS_INPUTS" ]
+  [ "$(gen_read)" = "$GEN_EXPECT" ] && [ "$(net_events_read)" = "$PASS_EVENTS" ] && [ "$now" = "$PASS_INPUTS" ]
 }
 
 # Desktop mode: each cut of a connected guest, with its reason, for the page.
@@ -1541,7 +1554,7 @@ guard_pass() {
   # a guard that is running already queues nothing.
   local tries=0 rc
   while :; do
-    GEN_EXPECT=$(gen_read)
+    GEN_EXPECT=$(gen_read) PASS_EVENTS=$(net_events_read)
     rc=0
     guard_check || rc=$?
     if [ "$rc" != 2 ] && [ "$(gen_read)" = "$GEN_EXPECT" ]; then
@@ -1707,10 +1720,10 @@ guard_check() {
     guard_guest_internet
     # ok only under the fence lock, and only for the network this pass
     # checked: gen catches a net-changed that had the lock, the inputs one
-    # that lowered the tap without it, or never got to act at all.
+    # that lowered the tap without it, or never got to act at all, and the
+    # event count a change that came and went during the pass.
     link_lock || { guard_fail "the fence lock could not be taken"; return 1; }
-    inputs=$(path_inputs 2>/dev/null) || inputs=unreadable
-    if [ "$(gen_read)" != "$GEN_EXPECT" ] || [ "$inputs" != "$PASS_INPUTS" ]; then
+    if ! guard_pass_current; then
       link_unlock
       return 2
     fi
@@ -1781,7 +1794,13 @@ cmd_net_changed() {
   mkdir -p "$RUN_DIR"
   live=$(path_inputs 2>/dev/null) || live=unreadable
   saved=$(cat "$RUN_DIR/path.inputs" 2>/dev/null || true)
-  [ "$live" != "$saved" ] || return 0
+  # Back to the saved network, or a change that touched none of its inputs:
+  # nothing to cut, but a pass renders again, in case rules were made from
+  # the network as it read in between.
+  if [ "$live" = "$saved" ]; then
+    systemctl start --no-block cashpilot-vm-guard.service >/dev/null 2>&1 || true
+    return 0
+  fi
   # A cut is never behind a wait: with the lock busy, the tap goes down
   # without it first, and only then does this wait (2 s) for the gen and
   # path.inputs bookkeeping. Its holder may keep the lock for long (a pass's
@@ -1816,12 +1835,25 @@ cmd_net_changed() {
 }
 
 # The netwatch unit: one net-changed per burst of route, address, rule or
-# link changes on this computer.
+# link changes on this computer, and at least one each 10 events of a burst
+# that never pauses for 0.3 s. Each event moves the count a pass notes.
+NET_EVENTS=0
+net_event() {
+  NET_EVENTS=$((NET_EVENTS + 1))
+  { mkdir -p "$RUN_DIR" && printf '%s\n' "$NET_EVENTS" >"$RUN_DIR/net.events.tmp" && mv -f "$RUN_DIR/net.events.tmp" "$RUN_DIR/net.events"; } 2>/dev/null ||
+    warn "the network event count could not be written"
+}
 cmd_netwatch() {
   load_conf || die "not installed"
-  local line
+  local line n
+  NET_EVENTS=$(net_events_read)
   ip -4 monitor route address rule link | while IFS= read -r line; do
-    while IFS= read -r -t 0.3 line; do :; done
+    net_event
+    n=0
+    while [ "$n" -lt 10 ] && IFS= read -r -t 0.3 line; do
+      net_event
+      n=$((n + 1))
+    done
     cmd_net_changed || true
   done
 }
@@ -1955,7 +1987,7 @@ proof_desktop() {
     rc=1; SELFTEST_LINES+="FAIL  the proof took 90 s or more, so it proves nothing"$'\n'
   fi
   [ "$rc" = 0 ] && ok=true
-  grep -q '^FAIL .* answered the guest' <<<"$SELFTEST_LINES" && leak=true
+  grep -qE '^FAIL .* answered the guest \((reached|refused)\)$' <<<"$SELFTEST_LINES" && leak=true
   [ -z "${SELFTEST_LEAK_WAS:-}" ] || leak=true
   [[ "$SELFTEST_LINES" =~ managed\ containers:\ ([0-9]+) ]] && earners=${BASH_REMATCH[1]}
   while IFS= read -r line; do [ -n "$line" ] && plines+=("$line"); done <<<"$SELFTEST_LINES"
@@ -2471,9 +2503,12 @@ install_lock() {
 # have to take back. From here on Undo works: the folder, this script at $BIN,
 # the wrapper, and install.json with how the host was before.
 desktop_persist_first() {
-  local self
+  local self fw
   self=$(readlink -f "$0")
   grep -q '^readonly CPVM_VERSION=' "$self" 2>/dev/null || die "run this script from its file (sudo bash cashpilot-vm install ...), not from a pipe"
+  # Undo keeps a trusted entry that was there before: an unreadable list is
+  # not "absent", so the install does not start on it.
+  fw=$(firewalld_saved_trusted) || die "firewalld's trusted interfaces could not be read; try again once firewalld answers"
   mkdir -p "$DESKTOP_DIR"
   chown 0:0 "$DESKTOP_DIR"
   chmod 0755 "$DESKTOP_DIR"
@@ -2488,7 +2523,7 @@ desktop_persist_first() {
   L_PKG_MANAGER=$PKG_MANAGER L_PKGS="" L_KMOD=""
   L_IP_FORWARD_WAS=$(sysctl -n net.ipv4.ip_forward 2>/dev/null || echo 1)
   L_FORWARD_POLICY_SET=false L_USER_CREATED=false L_FIREWALLD_BEFORE=false L_HOST_FW_STARTED=false
-  if firewalld_has_veth; then L_FIREWALLD_BEFORE=true; fi
+  if grep -qw "$VETH_HOST" <<<"$fw"; then L_FIREWALLD_BEFORE=true; fi
   install_step preflight
 }
 
@@ -3521,12 +3556,14 @@ canary_stop() {
 
 SELFTEST_LEAK_WAS=""
 # $1 is one probe's line from the guest, $2 the targets. A target that
-# answered (anything but blocked, as selftest_once reads it) is a leak.
+# connected or refused is a leak. Any other answer (an error such as
+# Network_is_unreachable can come from the guest itself) still fails the
+# self-test, but proves no path out, so it sets no hold.
 selftest_hold_answer() {
   [ "${SELFTEST_HOLD_LEAK:-0}" = 1 ] && [ -z "$SELFTEST_LEAK_WAS" ] || return 0
   local ip port r
   read -r ip port r <<<"$1"
-  [ -n "$r" ] && [ "$r" != blocked ] || return 0
+  case "$r" in reached | refused) ;; *) return 0 ;; esac
   awk -v i="$ip" -v p="$port" '$2 == i && $3 == p {f = 1} END {exit !f}' <<<"$2" || return 0
   SELFTEST_LEAK_WAS=$(tap_state)
   leak_hold
@@ -3708,7 +3745,7 @@ proof_lock_verify() {
 # guest is a leak, cut and held as a proof's is (Start takes it back).
 verify_leak() {
   is_desktop || return 0
-  grep -q '^FAIL .* answered the guest' <<<"$SELFTEST_LINES" || [ -n "${SELFTEST_LEAK_WAS:-}" ] || return 0
+  grep -qE '^FAIL .* answered the guest \((reached|refused)\)$' <<<"$SELFTEST_LINES" || [ -n "${SELFTEST_LEAK_WAS:-}" ] || return 0
   local was=${SELFTEST_LEAK_WAS:-}
   [ -n "$was" ] || was=$(tap_state)
   leak_hold
