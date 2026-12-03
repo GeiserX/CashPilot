@@ -8739,6 +8739,10 @@
     "text": "De vlootpoort {port} ging niet open: {error}. Machines blijven rapporteren via de dashboardpoort.",
     "source": "d8a9687b4db0"
   },
+  "fleet.identity.loose_key": {
+    "text": "De vlootpoort is dicht: andere gebruikers kunnen zijn sleutelbestand {path} lezen ({error}) en CashPilot kan het niet privé maken. Voer chmod 600 uit op het bestand, of geef het met chown aan de gebruiker waaronder CashPilot draait, en herstart CashPilot. CashPilot vervangt dit bestand nooit. Het dashboard blijft werken.",
+    "source": "32e507376ef9"
+  },
   "fleet.identity.note_html": {
     "text": "Als poort <code>{port}</code> gepubliceerd is, kunnen machines en telefoons ook via TLS daarop rapporteren en daar deze sleutel controleren, zodat geen andere machine zich als deze UI kan voordoen.",
     "source": "b6b82d75537c"

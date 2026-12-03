@@ -13,10 +13,11 @@ A box or a phone that pins the UI's endpoint id (the 64 hex characters of the
 identity public key) can then tell the real UI from anyone else on the path.
 Port 8080 keeps serving everything as before, the box routes included.
 
-Failure here never takes the dashboard down. A key file that does not parse
-or cannot be read, a data folder that cannot be written, or a port that cannot
-be bound closes the fleet port only: the log names the cause and the fix,
-and the Fleet page shows it (``status()``).
+Failure here never takes the dashboard down. A key file that does not parse,
+cannot be read or is readable by others and cannot be made 0600, a data folder
+that cannot be written, a port that cannot be bound or is the dashboard's own,
+a setup that hangs, or a fleet server that stops closes the fleet port only:
+the log names the cause and the fix, and the Fleet page shows it (``status()``).
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime as dt
+import errno
 import logging
 import os
 import secrets
@@ -34,6 +36,11 @@ from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows has no flock; the image is Linux
+    fcntl = None  # type: ignore[assignment]
 
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature
@@ -47,6 +54,9 @@ logger = logging.getLogger(__name__)
 IDENTITY_KEY_FILE = ".identity_key"
 TLS_KEY_FILE = ".tls_key"
 TLS_CHAIN_FILE = ".tls_chain.pem"
+#: Held with flock while one process reads, makes or loads the files above, so
+#: two starts on one /data never both publish an identity or mix two leaves.
+LOCK_FILE = ".fleet_tls.lock"
 
 DEFAULT_FLEET_PORT = 8443
 
@@ -58,6 +68,15 @@ NOT_BEFORE = dt.datetime(2026, 1, 1, 0, 0, 0, tzinfo=dt.UTC)
 NOT_AFTER = dt.datetime(9999, 12, 31, 23, 59, 59, tzinfo=dt.UTC)
 
 SHORT_ID_LEN = 10
+
+#: How long the lifespan waits for the key files, the certificate and the bind
+#: (run in a thread), and then for the fleet server to start. Past either, the
+#: fleet port is listener_failed and the dashboard starts anyway.
+SETUP_TIMEOUT = 10.0
+STARTUP_TIMEOUT = 5.0
+
+#: Directory fsync errors that only mean "this filesystem does not do that".
+_FSYNC_UNSUPPORTED = frozenset({errno.EINVAL, errno.ENOTSUP, errno.EOPNOTSUPP})
 
 
 class IdentityKeyError(Exception):
@@ -71,6 +90,15 @@ class IdentityKeyError(Exception):
 
 class IdentityKeyUnreadable(Exception):
     """The identity key file exists but this process cannot read it (permissions, owner)."""
+
+    def __init__(self, path: Path, detail: str) -> None:
+        super().__init__(f"{path}: {detail}")
+        self.path = path
+        self.detail = detail
+
+
+class IdentityKeyExposed(Exception):
+    """The identity key file is readable by other users, and this process cannot make it 0600."""
 
     def __init__(self, path: Path, detail: str) -> None:
         super().__init__(f"{path}: {detail}")
@@ -114,12 +142,63 @@ def parse_endpoint_id(value: str, setting: str = "CASHPILOT_UI_KEY") -> bytes:
 # --------------------------------------------------------------------------
 
 
-def _write_new(path: Path, data: bytes, mode: int, *, replace: bool) -> bool:
+@contextlib.contextmanager
+def _folder_lock(folder: Path) -> Iterator[OSError | None]:
+    """Hold an exclusive flock on ``folder/.fleet_tls.lock`` (0600) for the block.
+
+    Yields None while the lock is held. When the lock file cannot be opened or
+    locked (a read-only /data, a stale lock file of another user), it yields
+    that error instead and holds nothing: the caller may then only read files
+    and publish an identity through a hard link, which never replaces a file.
+    flock belongs to the open file, so two opens contend even in one process.
+    """
+    fd: int | None = None
+    error: OSError | None = None
+    try:
+        if fcntl is None:
+            raise OSError(errno.ENOTSUP, "file locks are not supported here")
+        fd = os.open(folder / LOCK_FILE, os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+    except OSError as exc:
+        if fd is not None:
+            os.close(fd)
+            fd = None
+        error = exc
+        logger.warning("Could not lock %s (%s); the fleet files are only read or linked", folder / LOCK_FILE, exc)
+    try:
+        yield error
+    finally:
+        if fd is not None:
+            os.close(fd)  # closing the file releases the lock
+
+
+def _fsync_dir(folder: Path) -> None:
+    """fsync the folder so a rename survives a crash. Only "not supported" is ignored."""
+    if sys.platform == "win32":  # pragma: no cover - a folder cannot be opened for fsync there
+        return
+    try:
+        dfd = os.open(folder, os.O_RDONLY)
+    except OSError as exc:
+        if exc.errno in _FSYNC_UNSUPPORTED:
+            return
+        raise
+    try:
+        os.fsync(dfd)
+    except OSError as exc:
+        if exc.errno not in _FSYNC_UNSUPPORTED:
+            raise
+    finally:
+        os.close(dfd)
+
+
+def _write_new(path: Path, data: bytes, mode: int, *, replace: bool, locked: bool = True) -> bool:
     """Write ``data`` to ``path`` through an O_EXCL temporary file, fsync, then rename.
 
     With ``replace=False`` an existing ``path`` is never touched: the file is
     linked into place, which fails if another start got there first, and the
-    function returns False so the caller loads the winner's file.
+    function returns False so the caller loads the winner's file. On a
+    filesystem without hard links it falls back to check-then-rename, which is
+    only safe under the folder lock: with ``locked=False`` it refuses instead.
     """
     folder = path.parent
     tmp = folder / f"{path.name}.{secrets.token_hex(6)}.tmp"
@@ -143,20 +222,38 @@ def _write_new(path: Path, data: bytes, mode: int, *, replace: bool) -> bool:
             except FileExistsError:
                 won = False
             except OSError:
-                # A filesystem without hard links: rename, still never over a file.
+                # A filesystem without hard links: rename, still never over a
+                # file. The folder lock makes the check and the rename one step.
+                if not locked:
+                    raise
                 won = not path.exists()
                 if won:
                     os.rename(tmp, path)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp)
-    with contextlib.suppress(OSError):
-        dfd = os.open(folder, os.O_RDONLY)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
+    _fsync_dir(folder)
     return won
+
+
+def _make_private(path: Path) -> bool:
+    """A key file group or others can read is set to 0600. False when that cannot be done.
+
+    Only the file's owner (or root) may chmod it; a file of another user, or
+    one on a read-only filesystem, stays as it is.
+    """
+    st = os.stat(path)
+    if not st.st_mode & 0o077:
+        return True
+    euid = os.geteuid()
+    if st.st_uid != euid and euid != 0:
+        return False
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        return False
+    logger.warning("%s was readable by other users (mode %03o); set it to 0600", path, st.st_mode & 0o777)
+    return True
 
 
 def _load_identity_key(path: Path) -> Ed25519PrivateKey:
@@ -171,22 +268,34 @@ def _load_identity_key(path: Path) -> Ed25519PrivateKey:
         raise IdentityKeyError(path, f"not a PEM private key ({type(exc).__name__})") from None
     if not isinstance(key, Ed25519PrivateKey):
         raise IdentityKeyError(path, "not an Ed25519 key")
+    try:
+        private = _make_private(path)
+        st = os.stat(path)
+    except OSError as exc:
+        raise IdentityKeyUnreadable(path, exc.strerror or str(exc)) from None
+    if not private:
+        raise IdentityKeyExposed(
+            path,
+            f"mode {st.st_mode & 0o777:03o}, owner uid {st.st_uid}, CashPilot runs as uid {os.geteuid()}",
+        )
     return key
 
 
-def load_or_create_identity(folder: Path) -> Ed25519PrivateKey:
+def load_or_create_identity(folder: Path, *, locked: bool = True) -> Ed25519PrivateKey:
     """The identity key, made once at first run and never replaced by this code.
 
-    A file that exists but does not parse raises ``IdentityKeyError``, and one
-    that cannot be read raises ``IdentityKeyUnreadable``; either way the file
-    stays exactly as it is.
+    A file that exists but does not parse raises ``IdentityKeyError``, one
+    that cannot be read raises ``IdentityKeyUnreadable``, and one others can
+    read that cannot be made 0600 raises ``IdentityKeyExposed``; in every case
+    the key stays exactly as it is. ``locked`` says the caller holds the
+    folder lock (``load_identity`` takes it).
     """
     path = folder / IDENTITY_KEY_FILE
     if path.exists():
         return _load_identity_key(path)
     key = Ed25519PrivateKey.generate()
     pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-    if not _write_new(path, pem, 0o600, replace=False):
+    if not _write_new(path, pem, 0o600, replace=False, locked=locked):
         # Another start wrote it between our check and our link: use that one.
         return _load_identity_key(path)
     logger.info("Created this UI's fleet identity key in %s", path)
@@ -296,32 +405,44 @@ def _same_key(a: Any, b: Any) -> bool:
 
 
 def _leaf_matches(identity: Ed25519PrivateKey, key_path: Path, chain_path: Path) -> bool:
-    """Do the leaf key and chain on disk belong together and to this identity?"""
+    """Do the leaf key and chain on disk belong together and to this identity?
+
+    The chain must pass the same checks a pinning peer runs on it
+    (``verify_pinned_chain``), so a damaged signature is made again here rather
+    than refused by every box. A leaf key others can read and this process
+    cannot make 0600 does not match either: it is disposable, so it is replaced.
+    """
     try:
+        if not _make_private(key_path):
+            return False
         leaf_key = serialization.load_pem_private_key(key_path.read_bytes(), password=None)
         certs = x509.load_pem_x509_certificates(chain_path.read_bytes())
     except (OSError, ValueError, TypeError):
         return False
     if not isinstance(leaf_key, ec.EllipticCurvePrivateKey) or len(certs) != 2:
         return False
-    leaf, ident = certs
-    if not _same_key(ident.public_key(), identity.public_key()):
-        return False
-    if not _same_key(leaf.public_key(), leaf_key.public_key()):
-        return False
     try:
-        leaf.verify_directly_issued_by(ident)
-    except (ValueError, TypeError, InvalidSignature):
+        verify_pinned_chain(
+            [c.public_bytes(serialization.Encoding.DER) for c in certs],
+            {identity.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)},
+        )
+    except PinError:
         return False
-    return True
+    return _same_key(certs[0].public_key(), leaf_key.public_key())
 
 
-def ensure_leaf(identity: Ed25519PrivateKey, folder: Path) -> tuple[Path, Path]:
-    """The TLS leaf key and chain, made again together when missing or mismatched."""
+def ensure_leaf(identity: Ed25519PrivateKey, folder: Path, *, locked: bool = True) -> tuple[Path, Path]:
+    """The TLS leaf key and chain, made again together when missing or mismatched.
+
+    Without the folder lock (``locked=False``) a matching pair is used but a
+    new one is never written, since two starts could mix their two pairs.
+    """
     key_path = folder / TLS_KEY_FILE
     chain_path = folder / TLS_CHAIN_FILE
     if _leaf_matches(identity, key_path, chain_path):
         return key_path, chain_path
+    if not locked:
+        raise OSError(errno.ENOLCK, f"the TLS leaf must be made again, which needs the lock file {folder / LOCK_FILE}")
     leaf_key = ec.generate_private_key(ec.SECP256R1())
     leaf = build_leaf_cert(identity, leaf_key)
     ident = build_identity_cert(identity)
@@ -348,11 +469,17 @@ class Identity:
         return endpoint_id(self.key.public_key())
 
 
+def _load_identity_locked(folder: Path, lock_error: OSError | None) -> Identity:
+    """Call with ``_folder_lock(folder)`` held (or its error, when it could not be taken)."""
+    key = load_or_create_identity(folder, locked=lock_error is None)
+    key_path, chain_path = ensure_leaf(key, folder, locked=lock_error is None)
+    return Identity(key, key_path, chain_path)
+
+
 def load_identity(folder: Path | None = None) -> Identity:
     folder = folder or data_dir()
-    key = load_or_create_identity(folder)
-    key_path, chain_path = ensure_leaf(key, folder)
-    return Identity(key, key_path, chain_path)
+    with _folder_lock(folder) as lock_error:
+        return _load_identity_locked(folder, lock_error)
 
 
 # --------------------------------------------------------------------------
@@ -458,17 +585,58 @@ def dashboard_host(argv: list[str] | None = None) -> str:
     return os.getenv("UVICORN_HOST", "").strip() or "127.0.0.1"
 
 
+def dashboard_port(argv: list[str] | None = None) -> int | None:
+    """The port the dashboard listener was started on, read like ``dashboard_host``.
+
+    ``--port`` (the last one wins, as in uvicorn's command line), else
+    ``UVICORN_PORT``, else uvicorn's default 8000. The image CMD passes
+    ``--port 8080``. None when the dashboard listens on a socket or file
+    descriptor instead, or the value is not a number.
+    """
+    args = sys.argv if argv is None else argv
+    value: str | None = None
+    for i, arg in enumerate(args):
+        if arg in ("--uds", "--fd") or arg.startswith(("--uds=", "--fd=")):
+            return None
+        if arg == "--port" and i + 1 < len(args):
+            value = args[i + 1]
+        elif arg.startswith("--port="):
+            value = arg.split("=", 1)[1]
+    if value is None:
+        value = os.getenv("UVICORN_PORT", "").strip() or "8000"
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
 _NOT_FOUND = b'{"detail":"Not Found"}'
 
 
+#: The request targets the fleet port forwards, byte for byte as they came on
+#: the wire. uvicorn's ``path`` is percent-decoded, so ``/api/workers/%68eartbeat``
+#: or ``/api%2Fworkers/heartbeat`` would match it; ``raw_path`` does not.
+_FLEET_RAW_PATHS = frozenset(route.encode("ascii") for route in FLEET_ROUTES)
+
+
 class FleetApp:
-    """ASGI wrapper: the two box routes go to the real app, everything else is 404."""
+    """ASGI wrapper: the two box routes go to the real app, everything else is 404.
+
+    A request is forwarded only when it is a POST whose literal path is one of
+    the two routes. Any other spelling, method or scope gets the same 404, and
+    a websocket is closed before it is accepted (uvicorn answers that with 403).
+    """
 
     def __init__(self, app: Any) -> None:
         self.app = app
 
     async def __call__(self, scope: dict, receive: Any, send: Any) -> None:
-        if scope["type"] == "http" and scope.get("method") == "POST" and scope.get("path") in FLEET_ROUTES:
+        if (
+            scope["type"] == "http"
+            and scope.get("method") == "POST"
+            and scope.get("raw_path") in _FLEET_RAW_PATHS
+            and scope.get("path") in FLEET_ROUTES
+        ):
 
             async def send_without_hsts(message: dict) -> None:
                 # The app sets HSTS on https requests. A browser never belongs on
@@ -497,7 +665,7 @@ class FleetApp:
 
 
 # What the Fleet page shows. ``state`` is one of: not_started, off, running,
-# broken_key, unreadable, unwritable, listener_failed.
+# broken_key, unreadable, loose_key, unwritable, listener_failed.
 _status: dict[str, Any] = {"state": "not_started"}
 
 
@@ -542,11 +710,57 @@ def _make_server_class() -> type:
         stopped from the app's lifespan shutdown instead.
         """
 
+        on_started: Callable[[], None] | None = None
+
         @contextlib.contextmanager
         def capture_signals(self) -> Iterator[None]:
             yield
 
+        async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+            await super().startup(sockets=sockets)
+            # The one place the fleet port becomes "running": inside the
+            # serving task, once uvicorn has its listeners, before anything
+            # in that task can fail.
+            if self.started and not self.should_exit and self.on_started is not None:
+                self.on_started()
+
     return _FleetServer
+
+
+class _ListenerError(Exception):
+    """The key loaded, but the TLS context or the socket did not: the port stays closed."""
+
+    def __init__(self, eid: str, cause: OSError) -> None:
+        super().__init__(str(cause))
+        self.eid = eid
+
+
+def _prepare(folder: Path, host: str, port: int) -> tuple[Identity, ssl.SSLContext, socket.socket]:
+    """Everything blocking the fleet port needs, run in a thread.
+
+    The key files are read, made or repaired and the certificate loaded under
+    the folder lock, so another start cannot replace a file in between.
+    """
+    with _folder_lock(folder) as lock_error:
+        identity = _load_identity_locked(folder, lock_error)
+        try:
+            ctx = server_context(identity)
+        except OSError as exc:  # ssl.SSLError is an OSError
+            raise _ListenerError(identity.endpoint_id, exc) from exc
+    try:
+        family = socket.AF_INET6 if ":" in host else socket.AF_INET
+        sock = socket.create_server((host, port), family=family)
+    except OSError as exc:
+        raise _ListenerError(identity.endpoint_id, exc) from exc
+    return identity, ctx, sock
+
+
+def _close_late_socket(fut: asyncio.Future) -> None:
+    """A setup that finished after the lifespan gave up on it must not keep its port."""
+    if fut.cancelled() or fut.exception() is not None:
+        return
+    with contextlib.suppress(OSError):
+        fut.result()[2].close()
 
 
 class FleetListener:
@@ -560,6 +774,7 @@ class FleetListener:
         self.server: Any = None
         self.task: asyncio.Task | None = None
         self.bound_port: int | None = None
+        self.stopping = False
 
     async def start(self) -> None:
         """Open the fleet port. Never raises: a failure closes this port only."""
@@ -582,9 +797,28 @@ class FleetListener:
                 logger.info("The fleet port is off (CASHPILOT_FLEET_PORT=off).")
                 return
             self.port = port
+        dash = dashboard_port()
+        if self.port and self.port == dash:
+            # Opened first, the fleet port would take the dashboard's own port,
+            # and the dashboard would then fail to bind and exit.
+            error = (
+                f"CASHPILOT_FLEET_PORT is {self.port}, the dashboard's own port ({dash}); "
+                "set CASHPILOT_FLEET_PORT to another port"
+            )
+            _set_status(state="listener_failed", port=self.port, error=error)
+            logger.error("%s. The fleet port stays closed and the dashboard keeps its port.", error)
+            return
         folder = self.folder or data_dir()
+        host = self.host or dashboard_host()
+        fut = asyncio.get_running_loop().run_in_executor(None, _prepare, folder, host, self.port)
         try:
-            identity = load_identity(folder)
+            identity, ctx, sock = await asyncio.wait_for(asyncio.shield(fut), SETUP_TIMEOUT)
+        except TimeoutError:
+            fut.add_done_callback(_close_late_socket)
+            error = f"its key files, certificate and socket were not ready within {SETUP_TIMEOUT:g} s"
+            _set_status(state="listener_failed", port=self.port, error=error)
+            logger.error("The fleet port did not open: %s. The dashboard keeps working on its own port.", error)
+            return
         except IdentityKeyError as exc:
             _set_status(state="broken_key", port=self.port, path=str(exc.path), error=exc.detail)
             logger.error(
@@ -606,18 +840,18 @@ class FleetListener:
                 exc.detail,
             )
             return
-        except OSError as exc:
-            _set_status(state="unwritable", port=self.port, path=str(folder), error=exc.strerror or str(exc))
-            logger.error("The fleet port stays closed: could not write the fleet identity in %s: %s", folder, exc)
+        except IdentityKeyExposed as exc:
+            _set_status(state="loose_key", port=self.port, path=str(exc.path), error=exc.detail)
+            logger.error(
+                "The fleet port stays closed: other users can read the identity key %s (%s), and CashPilot "
+                "cannot make it private. Run chmod 600 on it, or chown it to the user CashPilot runs as, "
+                "then restart. CashPilot never replaces this file by itself.",
+                exc.path,
+                exc.detail,
+            )
             return
-        eid = identity.endpoint_id
-        host = self.host or dashboard_host()
-        try:
-            ctx = server_context(identity)
-            family = socket.AF_INET6 if ":" in host else socket.AF_INET
-            sock = socket.create_server((host, self.port), family=family)
-        except (OSError, ssl.SSLError) as exc:
-            _set_status(state="listener_failed", port=self.port, error=str(exc), endpoint_id=eid)
+        except _ListenerError as exc:
+            _set_status(state="listener_failed", port=self.port, error=str(exc), endpoint_id=exc.eid)
             logger.error(
                 "The fleet port %s:%s did not open: %s. The dashboard keeps working on its own port.",
                 host,
@@ -625,6 +859,11 @@ class FleetListener:
                 exc,
             )
             return
+        except OSError as exc:
+            _set_status(state="unwritable", port=self.port, path=str(folder), error=exc.strerror or str(exc))
+            logger.error("The fleet port stays closed: could not write the fleet identity in %s: %s", folder, exc)
+            return
+        eid = identity.endpoint_id
         self.bound_port = sock.getsockname()[1]
 
         import uvicorn
@@ -638,33 +877,61 @@ class FleetListener:
             timeout_graceful_shutdown=5,
         )
         self.server = _make_server_class()(config)
+        self.server.on_started = lambda: self._on_started(host, eid)
         self.task = asyncio.create_task(self._serve(sock, eid), name="fleet-port")
-        for _ in range(500):  # up to 5 s; startup with a bound socket takes one loop turn
-            if self.server.started or self.task.done():
-                break
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + STARTUP_TIMEOUT
+        while not (self.server.started or self.task.done()) and loop.time() < deadline:
             await asyncio.sleep(0.01)
-        if self.server.started:
-            _set_status(state="running", port=self.bound_port, endpoint_id=eid)
-            logger.info(
-                "Fleet port open: https://%s:%s (TLS 1.3). This UI's key (CASHPILOT_UI_KEY): %s",
-                host,
-                self.bound_port,
-                eid,
-            )
+        if not (self.server.started or self.task.done()):
+            self.task.cancel()
+            await asyncio.gather(self.task, return_exceptions=True)
+            error = f"the fleet server did not start within {STARTUP_TIMEOUT:g} s"
+            _set_status(state="listener_failed", port=self.bound_port, error=error, endpoint_id=eid)
+            logger.error("The fleet port did not open: %s. The dashboard keeps working on its own port.", error)
+
+    def _on_started(self, host: str, eid: str) -> None:
+        _set_status(state="running", port=self.bound_port, endpoint_id=eid)
+        logger.info(
+            "Fleet port open: https://%s:%s (TLS 1.3). This UI's key (CASHPILOT_UI_KEY): %s",
+            host,
+            self.bound_port,
+            eid,
+        )
+
+    def _owns_running_status(self) -> bool:
+        return _status.get("state") == "running" and _status.get("port") == self.bound_port
 
     async def _serve(self, sock: socket.socket, eid: str) -> None:
+        """Run the fleet server. This task owns the status from "running" on."""
         try:
             await self.server.serve(sockets=[sock])
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - uvicorn exits the process on startup errors
             _set_status(state="listener_failed", port=self.port, error=str(exc) or type(exc).__name__, endpoint_id=eid)
             logger.error("The fleet port stopped: %s. The dashboard keeps working on its own port.", exc)
         finally:
+            # A clean return or a cancellation also ends the port: never leave
+            # it advertised as running once nothing serves it.
+            if self._owns_running_status():
+                _set_status(
+                    state="listener_failed",
+                    port=self.bound_port,
+                    error="the fleet server stopped; restart CashPilot to open it again",
+                    endpoint_id=eid,
+                )
+                if self.stopping:
+                    logger.info("The fleet port closed.")
+                else:
+                    logger.error("The fleet port stopped. The dashboard keeps working on its own port.")
+            for server in getattr(self.server, "servers", None) or []:
+                server.close()
             with contextlib.suppress(OSError):
                 sock.close()
 
     async def stop(self) -> None:
-        if self.server is None or self.task is None:
+        if self.server is None or self.task is None or self.task.done():
             return
+        self.stopping = True
         self.server.should_exit = True
         try:
             await asyncio.wait_for(asyncio.shield(self.task), timeout=10)

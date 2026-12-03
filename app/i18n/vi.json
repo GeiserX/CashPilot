@@ -8739,6 +8739,10 @@
     "text": "Cổng đội máy {port} không mở được: {error}. Các máy vẫn báo cáo qua cổng bảng điều khiển.",
     "source": "d8a9687b4db0"
   },
+  "fleet.identity.loose_key": {
+    "text": "Cổng đội máy đã đóng: người dùng khác đọc được tệp khóa {path} của nó ({error}), và CashPilot không thể đặt nó thành riêng tư. Hãy chạy chmod 600 cho tệp, hoặc dùng chown giao tệp cho người dùng mà CashPilot chạy dưới tên, rồi khởi động lại CashPilot. CashPilot không bao giờ thay thế tệp này. Bảng điều khiển vẫn hoạt động.",
+    "source": "32e507376ef9"
+  },
   "fleet.identity.note_html": {
     "text": "Nếu cổng <code>{port}</code> được công bố, máy và điện thoại cũng có thể báo cáo qua TLS trên cổng đó và kiểm tra khóa này tại đó, nên không máy nào khác có thể giả làm UI này.",
     "source": "b6b82d75537c"

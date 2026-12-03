@@ -233,6 +233,8 @@
           <p class="inline-note" id="fleet-port-problem">{{ t('fleet.identity.broken_html', path=fid.path) }}</p>
           {% elif fid.state == 'unreadable' %}
           <p class="inline-note" id="fleet-port-problem">{{ t('fleet.identity.unreadable', path=fid.path, error=fid.error) }}</p>
+          {% elif fid.state == 'loose_key' %}
+          <p class="inline-note" id="fleet-port-problem">{{ t('fleet.identity.loose_key', path=fid.path, error=fid.error) }}</p>
           {% elif fid.state == 'unwritable' %}
           <p class="inline-note" id="fleet-port-problem">{{ t('fleet.identity.unwritable', path=fid.path, error=fid.error) }}</p>
           {% elif fid.state == 'listener_failed' %}

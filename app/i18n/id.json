@@ -8739,6 +8739,10 @@
     "text": "Port armada {port} tidak terbuka: {error}. Mesin tetap melapor lewat port dasbor.",
     "source": "d8a9687b4db0"
   },
+  "fleet.identity.loose_key": {
+    "text": "Port armada ditutup: pengguna lain dapat membaca file kuncinya {path} ({error}), dan CashPilot tidak dapat menjadikannya privat. Jalankan chmod 600 pada file itu, atau chown ke pengguna yang menjalankan CashPilot, lalu mulai ulang CashPilot. CashPilot tidak pernah mengganti file ini. Dasbor tetap berjalan.",
+    "source": "32e507376ef9"
+  },
   "fleet.identity.note_html": {
     "text": "Jika port <code>{port}</code> dipublikasikan, mesin dan ponsel juga dapat melapor lewat TLS di sana dan memeriksa kunci ini, sehingga tidak ada mesin lain yang dapat menyamar sebagai UI ini.",
     "source": "b6b82d75537c"

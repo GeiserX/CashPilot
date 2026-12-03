@@ -8739,6 +8739,10 @@
     "text": "Der Flotten-Port {port} wurde nicht geöffnet: {error}. Die Rechner melden weiter über den Dashboard-Port.",
     "source": "d8a9687b4db0"
   },
+  "fleet.identity.loose_key": {
+    "text": "Der Flotten-Port ist geschlossen: Andere Benutzer können seine Schlüsseldatei {path} lesen ({error}), und CashPilot kann sie nicht privat machen. Führe chmod 600 auf der Datei aus oder übertrage sie mit chown an den Benutzer, unter dem CashPilot läuft, und starte CashPilot neu. CashPilot ersetzt diese Datei nie. Das Dashboard läuft weiter.",
+    "source": "32e507376ef9"
+  },
   "fleet.identity.note_html": {
     "text": "Wenn Port <code>{port}</code> veröffentlicht ist, können Rechner und Handys auch über TLS dorthin melden und dort diesen Schlüssel prüfen, sodass sich kein anderer Rechner als diese UI ausgeben kann.",
     "source": "b6b82d75537c"

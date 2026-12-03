@@ -8739,6 +8739,10 @@
     "text": "机群端口 {port} 未能打开：{error}。机器会继续通过仪表盘端口报告。",
     "source": "d8a9687b4db0"
   },
+  "fleet.identity.loose_key": {
+    "text": "机群端口已关闭：其他用户可以读取其密钥文件 {path}（{error}），而 CashPilot 无法将其设为私有。请对该文件运行 chmod 600，或用 chown 将其交给运行 CashPilot 的用户，然后重启 CashPilot。CashPilot 从不替换此文件。仪表盘仍在运行。",
+    "source": "32e507376ef9"
+  },
   "fleet.identity.note_html": {
     "text": "如果已发布端口 <code>{port}</code>，机器和手机也可以通过 TLS 在该端口上报告，并在那里核对这个密钥，这样其他机器就无法冒充此 UI。",
     "source": "b6b82d75537c"
