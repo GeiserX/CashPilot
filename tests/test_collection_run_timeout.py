@@ -216,7 +216,7 @@ class TestCollectionAfterRestart:
     async def test_an_alert_read_error_still_falls_back_to_earnings(self, monkeypatch):
         monkeypatch.setattr(main, "_collection_has_run", False)
         monkeypatch.setattr(main.database, "list_alerts", AsyncMock(side_effect=RuntimeError("alerts unavailable")))
-        monkeypatch.setattr(main.database, "get_config", AsyncMock(return_value=None))
+        monkeypatch.setattr(main.database, "last_collection_attempt", AsyncMock(return_value=None))
         monkeypatch.setattr(main.database, "get_earnings_summary", AsyncMock(return_value=[{"platform": "example"}]))
 
         await main._warm_collector_alerts()
@@ -247,6 +247,36 @@ class TestCollectionAfterRestart:
         await main._warm_collector_alerts()
 
         assert main._collection_has_run is True
+        assert any(alert["platform"] == "collection" for alert in main._collector_alerts) is failed
+
+    @pytest.mark.asyncio
+    async def test_a_cancelled_collection_restores_an_unsuccessful_attempt(
+        self, _isolated_collection_state, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(main.database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(main.database, "DB_PATH", tmp_path / "cashpilot.db")
+        await main.database.init_db()
+        with (
+            patch.object(main.database, "get_deployments", AsyncMock(side_effect=asyncio.CancelledError)),
+            pytest.raises(asyncio.CancelledError),
+        ):
+            await main._run_collection()
+        main._collection_has_run = False
+        await main._warm_collector_alerts()
+        assert main._collection_has_run is True
+        assert any(alert["platform"] == "collection" for alert in main._collector_alerts)
+
+    @pytest.mark.asyncio
+    async def test_a_settings_write_cannot_invent_a_collection_attempt(
+        self, _isolated_collection_state, monkeypatch, tmp_path
+    ):
+        monkeypatch.setattr(main.database, "DB_DIR", tmp_path)
+        monkeypatch.setattr(main.database, "DB_PATH", tmp_path / "cashpilot.db")
+        monkeypatch.setattr(main, "_collection_has_run", False)
+        await main.database.init_db()
+        await main.database.set_config("_last_collection_attempt", "2026-12-03 10:00:00")
+        await main._warm_collector_alerts()
+        assert main._collection_has_run is False
 
 
 class TestRepeatedLockSkips:
