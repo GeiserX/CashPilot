@@ -1108,6 +1108,35 @@ async def test_a_lock_another_process_holds_closes_the_port_in_bounded_time(tmp_
         holder.wait()
 
 
+def test_the_fleet_lock_is_never_taken_after_its_deadline(tmp_path, monkeypatch):
+    """With a fake clock: the holder lets go just after LOCK_TIMEOUT, so the wait must end busy.
+
+    A retry that tries flock before it looks at the clock, or a sleep longer
+    than the time left, would take the lock late.
+    """
+    clock = [0.0]
+    tries: list[float] = []
+    sleeps: list[float] = []
+
+    def flock(_fd, _op):
+        tries.append(clock[0])
+        if clock[0] < 1.05:  # the other process lets go at 1.05 s
+            raise BlockingIOError(errno.EWOULDBLOCK, "held")
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr(fleet_tls, "LOCK_TIMEOUT", 1.0)
+    monkeypatch.setattr(fleet_tls, "LOCK_POLL", 0.4)
+    monkeypatch.setattr(fleet_tls, "fcntl", type("F", (), {"LOCK_EX": 2, "LOCK_NB": 4, "flock": staticmethod(flock)}))
+    monkeypatch.setattr(fleet_tls, "time", type("T", (), {"monotonic": lambda: clock[0], "sleep": sleep}))
+    with pytest.raises(fleet_tls.FolderLockBusy), fleet_tls._folder_lock(tmp_path):
+        pytest.fail("the lock was taken after its deadline")
+    assert all(t < 1.0 for t in tries), tries
+    assert sum(sleeps) <= 1.0 + 1e-9, sleeps
+
+
 def test_the_lock_file_is_private(tmp_path):
     fleet_tls.load_identity(tmp_path)
     assert stat.S_IMODE((tmp_path / ".fleet_tls.lock").stat().st_mode) == 0o600
