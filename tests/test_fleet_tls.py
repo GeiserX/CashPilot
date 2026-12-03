@@ -758,7 +758,7 @@ def test_a_port_that_did_not_open_is_not_offered():
     text = _render_identity_block(
         {"state": "listener_failed", "endpoint_id": eid, "short": eid[:10], "port": 8443, "error": "busy"}
     )
-    assert "did not open: busy" in text
+    assert "The fleet port 8443 is closed: busy." in text
     assert "report over TLS" not in text
     lines = text.split('<code id="worker-env">', 1)[1].splitlines()
     assert [line.split("=", 1)[0] for line in lines] == [
@@ -766,6 +766,17 @@ def test_a_port_that_did_not_open_is_not_offered():
         "CASHPILOT_API_KEY",
         "CASHPILOT_WORKER_NAME",
     ]
+
+
+def test_a_port_that_stopped_after_it_opened_is_not_said_to_have_never_opened():
+    """listener_failed also covers a fleet server that ran and then stopped."""
+    eid = "5a2fe1db0c" + "a" * 54
+    error = "the fleet server stopped; restart CashPilot to open it again"
+    text = _render_identity_block(
+        {"state": "listener_failed", "endpoint_id": eid, "short": eid[:10], "port": 8443, "error": error}
+    )
+    assert f"The fleet port 8443 is closed: {error}." in text
+    assert "did not open" not in text
 
 
 def test_an_unreadable_key_is_named_on_the_page():

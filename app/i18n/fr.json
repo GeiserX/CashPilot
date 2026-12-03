@@ -8828,8 +8828,8 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "Le port du parc {port} ne s'est pas ouvert : {error}. Les machines continuent de se signaler sur le port du tableau de bord.",
-    "source": "d8a9687b4db0"
+    "text": "Le port du parc {port} est fermé : {error}. Les machines continuent de se signaler sur le port du tableau de bord.",
+    "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
     "text": "Le port du parc est fermé : d'autres utilisateurs peuvent lire son fichier de clé {path} ({error}), et CashPilot ne peut pas le rendre privé. Lancez chmod 600 sur le fichier, ou attribuez-le avec chown à l'utilisateur sous lequel CashPilot tourne, puis redémarrez CashPilot. CashPilot ne remplace jamais ce fichier. Le tableau de bord continue de fonctionner.",

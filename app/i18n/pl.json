@@ -8828,8 +8828,8 @@
     "source": "99143d43171e"
   },
   "fleet.identity.listener_failed": {
-    "text": "Port floty {port} nie otworzył się: {error}. Maszyny nadal raportują przez port panelu.",
-    "source": "d8a9687b4db0"
+    "text": "Port floty {port} jest zamknięty: {error}. Maszyny nadal raportują przez port panelu.",
+    "source": "5abd2d3350ae"
   },
   "fleet.identity.loose_key": {
     "text": "Port floty jest zamknięty: inni użytkownicy mogą odczytać jego plik klucza {path} ({error}), a CashPilot nie może uczynić go prywatnym. Wykonaj chmod 600 na tym pliku albo przekaż go poleceniem chown użytkownikowi, jako który działa CashPilot, i uruchom ponownie CashPilot. CashPilot nigdy nie zastępuje tego pliku. Panel działa dalej.",
