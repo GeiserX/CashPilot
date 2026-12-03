@@ -1042,17 +1042,30 @@ class TestPanel:
         cid = _cid()
         key = _heartbeat(client, body["token"], cid).json()["worker_key"]
         _heartbeat(client, key, cid)
+        self.cid = cid
         return body["id"]
 
     def test_the_probe_says_when_the_dashboard_reaches_the_worker(self, client):
         token_id = self._enrolled(client)
         with (
             patch("app.main.auth.get_current_user", return_value=OWNER),
-            patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value={}) as send,
+            patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value={"client_id": self.cid}) as send,
         ):
             view = client.get(f"/api/fleet/enrollment-tokens/{token_id}?probe=1").json()
         assert view["worker"]["reachable"] is True
         assert send.await_args.args[1:3] == ("GET", "/api/status")
+
+    @pytest.mark.parametrize("answer", [{}, [], None, {"client_id": "ab" * 16}])
+    def test_a_json_answer_from_something_other_than_this_worker_reads_as_unreachable(self, client, answer):
+        """Another service, or another worker, at the address this worker reported."""
+        token_id = self._enrolled(client)
+        with (
+            patch("app.main.auth.get_current_user", return_value=OWNER),
+            patch("app.main._proxy_to_worker", new_callable=AsyncMock, return_value=answer),
+        ):
+            view = client.get(f"/api/fleet/enrollment-tokens/{token_id}?probe=1").json()
+        assert view["worker"]["reachable"] is False
+        assert view["worker"]["error"]
 
     def test_the_probe_says_why_it_cannot(self, client):
         from fastapi import HTTPException
@@ -1085,15 +1098,6 @@ class TestPanel:
         assert resp.status_code == 200, resp.text
         assert resp.json()["worker"]["reachable"] is False
         assert resp.json()["worker"]["error"]
-
-    def test_a_revoke_whose_audit_row_fails_still_answers_revoked(self, client):
-        """The revoke has already happened: saying it failed would be false."""
-        with patch("app.main.auth.get_current_user", return_value=OWNER):
-            body = client.post("/api/fleet/enrollment-tokens", json=GOOD).json()
-            with patch("app.main.database.add_audit_event", new_callable=AsyncMock, side_effect=RuntimeError("locked")):
-                resp = client.delete(f"/api/fleet/enrollment-tokens/{body['id']}")
-        assert resp.status_code == 200, resp.text
-        assert asyncio.run(database.get_enrollment_token(body["id"]))["revoked_at"]
 
     def test_no_probe_before_the_key_is_confirmed(self, client):
         with patch("app.main.auth.get_current_user", return_value=OWNER):

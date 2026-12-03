@@ -347,8 +347,8 @@ Built on the server from validated fields, and tested as such:
    removed. The panel holds one token, and a reply for an earlier token is
    dropped.
 
-The existing Desktop instructions and the shared key reveal stay below the
-wizard.
+The existing Desktop instructions and the shared key reveal stay where they
+were, above the wizard.
 
 ---
 

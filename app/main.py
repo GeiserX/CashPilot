@@ -15922,7 +15922,11 @@ async def api_get_enrollment_token(request: Request, token_id: int, probe: bool 
             }
             if probe and view["worker"]["enrollment"] == "confirmed":
                 try:
-                    await _proxy_to_worker(worker["id"], "GET", "/api/status", timeout=5)
+                    answer = await _proxy_to_worker(worker["id"], "GET", "/api/status", timeout=5)
+                    # Every worker names its client id there. Another service, or
+                    # another worker, at the reported address does not prove this one.
+                    if not isinstance(answer, dict) or answer.get("client_id") != row["client_id"]:
+                        raise ValueError("not this worker")
                     view["worker"]["reachable"] = True
                 except HTTPException as exc:
                     view["worker"]["reachable"] = False
@@ -15930,7 +15934,7 @@ async def api_get_enrollment_token(request: Request, token_id: int, probe: bool 
                     detail = exc.detail.get("message") if isinstance(exc.detail, dict) else exc.detail
                     view["worker"]["error"] = str(detail or exc.status_code)
                 except ValueError:
-                    # A 200 that is not JSON: something other than a worker answers there.
+                    # A 200 that is not JSON, or not this worker's answer.
                     view["worker"]["reachable"] = False
                     view["worker"]["url"] = worker.get("url") or ""
                     view["worker"]["error"] = t("api.worker_communication_failed")

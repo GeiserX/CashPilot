@@ -1921,11 +1921,12 @@ CASHPILOT_WORKER_NAME=server-name</code>
       }
       if (current !== asked || asked.revoked) return;
       const w = view.worker;
+      // Only a live token nobody used can be revoked.
+      if (view.state !== 'live') el('enroll-revoke').hidden = true;
       if (view.state === 'revoked') { status(t('fleet.enroll.status.revoked'), 'muted'); return; }
       if (!w && view.state === 'expired') { status(t('fleet.enroll.status.expired'), 'warn'); return; }
       if (!w && view.state === 'used') {
         // Its server was removed. The token is spent, so nothing can complete it.
-        el('enroll-revoke').hidden = true;
         status(t('fleet.enroll.status.removed'), 'muted');
         return;
       }
@@ -1935,7 +1936,6 @@ CASHPILOT_WORKER_NAME=server-name</code>
         timer = setTimeout(poll, 5000);
         return;
       }
-      el('enroll-revoke').hidden = true;
       if (w.reachable) {
         status(t('fleet.enroll.status.ready', { name: w.name }), 'ok');
         loadFleet();
@@ -1973,6 +1973,7 @@ CASHPILOT_WORKER_NAME=server-name</code>
       el('enroll-command').textContent = current.command;
       el('enroll-expires').textContent = t('fleet.enroll.expires', { time: time(current.expires_at) });
       el('enroll-revoke').hidden = false;
+      el('enroll-revoke').disabled = false;
       form.hidden = true;
       el('enroll-result').hidden = false;
       status(t('fleet.enroll.status.waiting'));
@@ -1997,13 +1998,16 @@ CASHPILOT_WORKER_NAME=server-name</code>
     });
 
     el('enroll-revoke').addEventListener('click', async function () {
-      if (!current) return;
+      const btn = el('enroll-revoke');
+      if (!current || btn.disabled) return;
       // As in poll(): "Another server" may show a new token before this answer.
       const asked = current;
+      btn.disabled = true;
       try {
         await CP.api(`/api/fleet/enrollment-tokens/${asked.id}`, { method: 'DELETE' });
       } catch (err) {
         if (current !== asked) return;
+        btn.disabled = false;
         CP.toast(t('fleet.enroll.revoke_failed', { error: err.message || t('fleet.error_word') }), 'error');
         return;
       }
