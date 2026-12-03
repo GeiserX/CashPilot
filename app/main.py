@@ -10813,16 +10813,13 @@ async def api_earnings_daily(request: Request, days: int = 7) -> list[dict[str, 
     return await database.get_daily_earnings(days)
 
 
-async def _after_first_payout_for_credentials(slug: str, confirmed: list[dict[str, Any]]) -> bool:
-    """Use payouts observed after the current collector credentials were saved."""
+async def _after_first_payout_for_account(slug: str, confirmed: list[dict[str, Any]]) -> bool:
+    """Use payouts observed after the account email was set."""
     if not confirmed:
         return False
 
-    from app.collectors import _COLLECTOR_ARGS
-
     stamps = await database.get_config_updated_at()
-    credential_keys = [f"{slug}_{key}" for key in _COLLECTOR_ARGS.get(slug, []) if not key.startswith("?")]
-    since = max((stamps.get(key, "") for key in credential_keys), default="")
+    since = stamps.get(f"{slug}_email")
     # Both stamps are UTC SQLite timestamps. An older record may belong to a
     # previous account, and a stamp at the same second cannot establish order.
     return bool(since and any((payout.get("detected_at") or "") > since for payout in confirmed))
@@ -10844,7 +10841,7 @@ async def api_earnings_breakdown(request: Request) -> list[dict[str, Any]]:
         slug = row["platform"]
         svc = catalog.get_service(slug)
         cashout = (svc.get("cashout", {}) if svc else {}) or {}
-        after_first = cashout.get("min_after_first") is not None and await _after_first_payout_for_credentials(
+        after_first = cashout.get("min_after_first") is not None and await _after_first_payout_for_account(
             slug, await database.get_payouts(slug, confirmed_only=True)
         )
         min_amount = payouts.min_payout(svc, after_first=after_first)
@@ -12246,7 +12243,7 @@ async def api_payout_progress(request: Request, slug: str) -> dict[str, Any]:
     balance_currency = (history[-1].get("currency") if history else None) or None
     confirmed = await database.get_payouts(platform=slug, confirmed_only=True)
     cashout = service.get("cashout") or {}
-    after_first = cashout.get("min_after_first") is not None and await _after_first_payout_for_credentials(
+    after_first = cashout.get("min_after_first") is not None and await _after_first_payout_for_account(
         slug, confirmed
     )
     declared_currency = payouts.min_payout_currency(service)

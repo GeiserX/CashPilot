@@ -2590,13 +2590,24 @@ async def get_config_masked() -> dict[str, Any]:
         await db.close()
 
 
+# Settings resubmits the prefilled email. Its timestamp marks the current
+# Repocket account for cash-out eligibility, so preserve it on identical saves.
+_UPSERT_CONFIG = """
+    INSERT INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+    WHERE config.key <> 'repocket_email'
+       OR config.value IS NOT excluded.value
+       OR config.updated_at IS NULL
+"""
+
+
 async def set_config(key: str, value: str) -> None:
     """Upsert a config key-value pair. Secrets are encrypted at rest."""
     stored = encrypt_value(value) if _is_secret_key(key) else value
     db = await _get_db()
     try:
         await db.execute(
-            "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))",
+            _UPSERT_CONFIG,
             (key, stored),
         )
         await db.commit()
@@ -2610,7 +2621,7 @@ async def set_config_bulk(data: dict[str, str]) -> None:
     db = await _get_db()
     try:
         await db.executemany(
-            "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))",
+            _UPSERT_CONFIG,
             pairs,
         )
         await db.commit()
@@ -2640,7 +2651,7 @@ async def set_tariff_config(data: dict[str, str], expected: dict[str, str] | Non
                 await db.rollback()
                 return {"status": "conflict", "power_price_per_kwh": price, "power_currency": currency}
             await db.executemany(
-                "INSERT OR REPLACE INTO config (key, value, updated_at) VALUES (?, ?, datetime('now'))",
+                _UPSERT_CONFIG,
                 pairs,
             )
             await db.commit()
