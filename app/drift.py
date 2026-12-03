@@ -377,8 +377,14 @@ def container_drift(
         template = docker_conf.get("command") or ""
         env = {var["key"]: var.get("default", "") for var in docker_conf.get("env") or [] if isinstance(var, dict)}
         env.update(recorded.get("env") or {})
-        if not same_docker_command(recorded.get("command"), orchestrator.filled_catalog_command(template, env)):
-            found.append("runs an older command; the catalog has changed it since")
+        try:
+            expected_command = orchestrator.filled_catalog_command(template, env)
+        except ValueError:
+            # An invalid command template cannot be compared to the recorded one.
+            pass
+        else:
+            if not same_docker_command(recorded.get("command"), expected_command):
+                found.append("runs an older command; the catalog has changed it since")
 
     # CashPilot's own images are pinned, so a different tag is an image a fix
     # never reached. A different repository or digest is already reported as
