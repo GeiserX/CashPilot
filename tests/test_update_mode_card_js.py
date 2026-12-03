@@ -86,3 +86,60 @@ def test_a_box_without_a_client_id_has_no_switch():
     card = _card({**_BASE, "client_id": "", "upgrade_mode": "announce"})
     assert card["select"] is False
     assert card["button"] is False
+
+
+_SAVE_HARNESS = r"""
+const src = require('fs').readFileSync(process.argv[process.argv.length - 2], 'utf8');
+const from = src.indexOf('  async function saveUpdateMode(');
+const to = src.indexOf('\n  }\n', from) + 4;
+if (from < 0 || to <= from) { console.log(JSON.stringify({ error: 'block moved' })); process.exit(0); }
+const otherBoxPicked = process.argv[process.argv.length - 1] === '1';
+const button = { disabled: false };
+const status = { textContent: '' };
+const sel = { value: 'managed', disabled: false };
+const state = { reads: 0 };
+const helpers = {
+  document: { getElementById: id => ({ 'update-run': button, 'update-mode-status': status })[id] || null },
+  t: globalThis.t,
+  api: async () => {
+    // The owner picks another box while the save is on its way: that starts a read.
+    if (otherBoxPicked) state.reads += 1;
+    throw new Error('save refused');
+  },
+  loadUpdateCard: async () => {},
+  state,
+};
+const fn = new Function(...Object.keys(helpers), `
+  ${src.slice(from, to).replaceAll('_updateCardReads', 'state.reads')}
+  return saveUpdateMode;`)(...Object.values(helpers));
+fn('c1', sel, 'announce').then(() => console.log(JSON.stringify({
+  button: button.disabled, select: sel.disabled, value: sel.value, status: status.textContent,
+})));
+"""
+
+
+def _save(other_box_picked: bool) -> dict:
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node is not installed")
+    out = subprocess.run(
+        [node, *NODE_T, "-e", _SAVE_HARNESS, str(APP_JS), "1" if other_box_picked else "0"],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=30,
+    )
+    result = json.loads(out.stdout)
+    assert "error" not in result, result
+    return result
+
+
+def test_a_failed_save_gives_the_controls_back():
+    assert _save(False) == {"button": False, "select": False, "value": "announce", "status": "save refused"}
+
+
+def test_a_failed_save_after_another_box_was_picked_leaves_its_button_off():
+    """The button on screen would update the newly picked box from the old box's card."""
+    result = _save(True)
+    assert result["button"] is True
+    assert result["select"] is True
