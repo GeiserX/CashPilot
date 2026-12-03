@@ -215,6 +215,7 @@ class TestEvm:
                 "txlist",
                 "txlistinternal",
                 "getminedblocks",
+                "getminedblocks",
                 "txsBeaconWithdrawal",
             ]
         )
@@ -223,6 +224,18 @@ class TestEvm:
         assert sorted(a for a, _ in h.seen) == sorted(
             ["tokentx", "tokennfttx", "token1155tx", "txlist", "txlistinternal", "getminedblocks"]
         )
+
+    async def test_an_uncle_reward_is_a_receipt(self):
+        """Before the Merge an uncle earned a reward, listed only with blocktype=uncles."""
+
+        def handler(request):
+            params = request.url.params
+            if params["action"] == "getminedblocks" and params.get("blocktype") == "uncles":
+                return httpx.Response(200, json=_rows({"blockNumber": "1", "timeStamp": "1", "blockReward": "7"}))
+            return httpx.Response(200, json=EMPTY)
+
+        r = await _read("ethereum", EVM, handler)
+        assert r["arrived"] is True
 
     async def test_a_block_reward_is_a_receipt(self):
         """A block producer is credited with no transaction at all."""
