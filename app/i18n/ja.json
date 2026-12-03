@@ -5320,8 +5320,8 @@
     "source": "c161e26b8dc3"
   },
   "app.update.mode_locked": {
-    "text": "サーバー側でロックされています: ワーカーが CASHPILOT_UPGRADE_MODE を設定しているため、CashPilot はここで新しいリリースを通知するだけです。更新は独自のパイプラインで行われます。",
-    "source": "1887fd386423"
+    "text": "サーバー側でロックされています: ワーカーが CASHPILOT_UPGRADE_MODE を設定しているため、CashPilot はここで新しいリリースを通知するだけです。CashPilot の外で更新してください。",
+    "source": "09dd4b13ce3f"
   },
   "app.update.mode_managed": {
     "text": "許可",
@@ -9764,8 +9764,8 @@
     "source": "525238b9f38c"
   },
   "fleet.version.available_locked_tip": {
-    "text": "新しいリリースが出ています。このサーバーのワーカーは CASHPILOT_UPGRADE_MODE を設定しているため、独自のパイプラインで更新されます。",
-    "source": "796a4a924d20"
+    "text": "新しいリリースが出ています。このサーバーのワーカーは CASHPILOT_UPGRADE_MODE を設定しているため、CashPilot の外で更新してください。",
+    "source": "80e4acbe24fe"
   },
   "fleet.version.available_managed_tip": {
     "text": "新しいリリースが出ています。設定の「概要と更新」でこのサーバーを更新してください。",

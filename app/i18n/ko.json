@@ -5320,8 +5320,8 @@
     "source": "c161e26b8dc3"
   },
   "app.update.mode_locked": {
-    "text": "서버에서 잠김: 워커가 CASHPILOT_UPGRADE_MODE를 설정하므로 CashPilot은 여기서 새 릴리스를 알리기만 합니다. 업데이트는 자체 파이프라인이 담당합니다.",
-    "source": "1887fd386423"
+    "text": "서버에서 잠김: 워커가 CASHPILOT_UPGRADE_MODE를 설정하므로 CashPilot은 여기서 새 릴리스를 알리기만 합니다. CashPilot 밖에서 업데이트하세요.",
+    "source": "09dd4b13ce3f"
   },
   "app.update.mode_managed": {
     "text": "허용",
@@ -9764,8 +9764,8 @@
     "source": "525238b9f38c"
   },
   "fleet.version.available_locked_tip": {
-    "text": "새 릴리스가 나왔습니다. 이 서버의 워커가 CASHPILOT_UPGRADE_MODE를 설정하므로 자체 파이프라인이 업데이트합니다.",
-    "source": "796a4a924d20"
+    "text": "새 릴리스가 나왔습니다. 이 서버의 워커가 CASHPILOT_UPGRADE_MODE를 설정하므로 CashPilot 밖에서 업데이트하세요.",
+    "source": "80e4acbe24fe"
   },
   "fleet.version.available_managed_tip": {
     "text": "새 릴리스가 나왔습니다. 설정의 정보 및 업데이트에서 이 서버를 업데이트하십시오.",

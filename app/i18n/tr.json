@@ -5320,8 +5320,8 @@
     "source": "c161e26b8dc3"
   },
   "app.update.mode_locked": {
-    "text": "Sunucuda kilitli: worker'ı CASHPILOT_UPGRADE_MODE değerini ayarlıyor, bu yüzden CashPilot burada yalnızca yeni sürümleri duyurur. Onu kendi pipeline'ınız günceller.",
-    "source": "1887fd386423"
+    "text": "Sunucuda kilitli: worker'ı CASHPILOT_UPGRADE_MODE değerini ayarlıyor, bu yüzden CashPilot burada yalnızca yeni sürümleri duyurur. Onu CashPilot dışında güncelleyin.",
+    "source": "09dd4b13ce3f"
   },
   "app.update.mode_managed": {
     "text": "İzin verildi",
@@ -9764,8 +9764,8 @@
     "source": "525238b9f38c"
   },
   "fleet.version.available_locked_tip": {
-    "text": "Daha yeni bir sürüm çıktı. Bu sunucunun worker'ı CASHPILOT_UPGRADE_MODE değerini ayarlıyor, bu yüzden onu kendi pipeline'ınız günceller.",
-    "source": "796a4a924d20"
+    "text": "Daha yeni bir sürüm çıktı. Bu sunucunun worker'ı CASHPILOT_UPGRADE_MODE değerini ayarlıyor, bu yüzden onu CashPilot dışında güncelleyin.",
+    "source": "80e4acbe24fe"
   },
   "fleet.version.available_managed_tip": {
     "text": "Daha yeni bir sürüm çıktı. Bu sunucuyu Ayarlar'da, \"Hakkında ve güncellemeler\" bölümünde güncelleyin.",

@@ -5320,8 +5320,8 @@
     "source": "c161e26b8dc3"
   },
   "app.update.mode_locked": {
-    "text": "已在服务器上锁定：其工作节点设置了 CASHPILOT_UPGRADE_MODE，因此 CashPilot 在这里只通知新版本。由你自己的流水线更新它。",
-    "source": "1887fd386423"
+    "text": "已在服务器上锁定：其工作节点设置了 CASHPILOT_UPGRADE_MODE，因此 CashPilot 在这里只通知新版本。请在 CashPilot 之外更新它。",
+    "source": "09dd4b13ce3f"
   },
   "app.update.mode_managed": {
     "text": "允许",
@@ -9764,8 +9764,8 @@
     "source": "525238b9f38c"
   },
   "fleet.version.available_locked_tip": {
-    "text": "有新版本发布。此服务器的工作节点设置了 CASHPILOT_UPGRADE_MODE，因此由你自己的流水线更新它。",
-    "source": "796a4a924d20"
+    "text": "有新版本发布。此服务器的工作节点设置了 CASHPILOT_UPGRADE_MODE，因此请在 CashPilot 之外更新它。",
+    "source": "80e4acbe24fe"
   },
   "fleet.version.available_managed_tip": {
     "text": "有新版本发布。请在“设置”的“关于与更新”中更新此服务器。",
