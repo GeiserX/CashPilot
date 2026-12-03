@@ -27,7 +27,7 @@ _USER_DATA = re.compile(
     r"|'(?:\\.|[^'\\])*'"
     r"|\x60(?:\\.|[^\x60\\])*\x60"
     r"|//[^\r\n]*|/\*.*?\*/"
-    r"|(?P<assignment>(?<![\w.$\u200c\u200d])window\.userData\s*=\s*(?=\{))",
+    r"|(?P<assignment>(?<![\w.#$\u200c\u200d])window\.userData\s*=\s*(?=\{))",
     re.DOTALL,
 )
 
