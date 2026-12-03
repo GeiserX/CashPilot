@@ -368,7 +368,10 @@ egress_ip() {
     addr=$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR == 1 {print $1}' || true)
     res=()
     if is_ipv4 "$addr"; then res=(--resolve "$host:443:$addr"); fi
-    ip=$(nsx curl -q -4 -fsS --noproxy '*' --max-time 5 "${res[@]}" "$url" 2>/dev/null | tr -d '[:space:]' || true)
+    # curl's own status first: a body cut short (exit 18, or 28 at the time
+    # limit) can still read as a public IPv4, the wrong one.
+    ip=$(nsx curl -q -4 -fsS --noproxy '*' --max-time 5 "${res[@]}" "$url" 2>/dev/null) || continue
+    ip=$(tr -d '[:space:]' <<<"$ip")
     if is_public_ipv4 "$ip"; then
       printf '%s\n%s\n' "$ip" "$inputs" >"$cache.tmp" && mv "$cache.tmp" "$cache"
       if is_desktop; then

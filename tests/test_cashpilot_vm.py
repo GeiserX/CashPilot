@@ -3054,6 +3054,31 @@ host_addrs() { cat "$T/addrs"; }
 """
 
 
+@pytest.mark.parametrize("first", ["cut-short", "whole"])
+def test_an_egress_lookup_that_curl_cut_short_is_not_taken(first):
+    # curl got part of the body and then failed (exit 18, or 28 at --max-time):
+    # 81.40.123.45 arrives as 81.40.123.4, still a valid public IPv4, and the
+    # fence would drop that one instead of the home's own. A failed curl is
+    # no answer: the next service is asked. The control: a whole answer.
+    out = _run(
+        "T=$(mktemp -d)\n"
+        + _NET_FILES
+        + r"""
+FIRST=$1; getent() { :; }
+nsx() {
+  [ "$1" = curl ] || return 0
+  case "${*: -1}" in
+    "${EGRESS_URLS[0]}") printf '81.40.123.4'; [ "$FIRST" = whole ] || return 18 ;;
+    *) echo 81.40.123.45 ;;
+  esac
+}
+orig_egress_ip
+""",
+        first,
+    )
+    assert out.strip() == ("81.40.123.4" if first == "whole" else "81.40.123.45")
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="GNU stat")
 def test_the_egress_lookup_runs_in_the_namespace_and_its_cache_follows_the_network():
     out = _run(
