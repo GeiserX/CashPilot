@@ -8265,7 +8265,8 @@ class TestInterruptedCopyMoveRecovery:
         def interrupt(path, names):
             if path == proxy_tunnel.TRIPPED_MARKER and name not in names:
                 if held_at_start:
-                    raise SystemExit("worker stopped before clearing the trip")
+                    write(path, names)
+                    raise SystemExit("worker stopped after clearing the trip")
                 raise OSError("could not clear the stale trip")
             return write(path, names)
 
@@ -8278,9 +8279,25 @@ class TestInterruptedCopyMoveRecovery:
                 assert proxy_tunnel.start("bitping", 3, expected_container=clone.id)["exit"] == EXIT
                 assert clone.status == "running"
 
-    def test_heartbeat_retires_a_committed_original_while_its_clone_stays_held(self, docker, committed_clone):
+        if held_at_start:
+            assert name in proxy_tunnel.half_done_changes()
+            _heartbeat()
+            assert clone.status == "exited" and name in proxy_tunnel.held()
+            assert name in proxy_tunnel._read_names(proxy_tunnel.TRIPPED_MARKER)
+            assert name not in proxy_tunnel.half_done_changes()
+            with pytest.raises(proxy_tunnel.TunnelTripped):
+                proxy_tunnel.start("bitping", 3, expected_container=clone.id, unless_tripped=True)
+
+    @pytest.mark.parametrize("clone_running", [False, True])
+    def test_heartbeat_retires_a_committed_original_while_its_clone_stays_held(
+        self, docker, committed_clone, clone_running
+    ):
         name, original, clone, destination = committed_clone
         proxy_tunnel.stop("bitping", 3)
+        if clone_running:
+            # A worker died just after it started the clone.
+            destination.start()
+            clone.start()
         before = clone.starts, destination.starts
 
         _heartbeat()
@@ -8289,6 +8306,19 @@ class TestInterruptedCopyMoveRecovery:
         assert docker.named(name) is clone and clone.status == "exited" and name in proxy_tunnel.held()
         assert (clone.starts, destination.starts) == before
         assert not proxy_tunnel._read_names(proxy_tunnel.MOVE_MARKER)
+
+    def test_a_committed_row_omits_unconfirmed_identity_fields(self, docker, committed_clone):
+        name, original, _, _ = committed_clone
+        proxy_tunnel._record_container(name, original.id)
+        with (
+            patch.object(proxy_tunnel, "_record_container"),
+            patch.object(original, "remove", side_effect=APIError("removal still refused")),
+            patch.object(orchestrator, "_identity_entry", return_value={"example_identity": "example"}),
+        ):
+            row = next(row for row in _heartbeat() if row["slug"] == "bitping")
+
+        assert row["status"] == "running"
+        assert "recorded_container" not in row and "example_identity" not in row
 
     @pytest.mark.parametrize("failure", ["broken", "missing", "obsolete"])
     def test_start_replaces_the_broken_tunnel_of_a_committed_clone(self, docker, detection_off, failure):
@@ -8464,7 +8494,7 @@ class TestInterruptedCopyMoveRecovery:
         assert row["status"] == ("exited" if stop_before_heartbeat else "running")
         assert row["held"] is stop_before_heartbeat
 
-    def test_a_failed_commit_record_keeps_the_clone_if_the_delete_took_effect(self, docker):
+    def test_a_failed_commit_record_keeps_the_clone_if_the_delete_took_effect(self, docker, caplog):
         _deploy_isolated()
         name = proxy_tunnel.earner_name("bitping", 3)
         original = docker.named(name)
@@ -8490,6 +8520,7 @@ class TestInterruptedCopyMoveRecovery:
 
         clone = docker.named(name)
         assert original.id not in docker.by_id and clone.status == "running"
+        assert "Docker did not answer the removal" in caplog.text
         assert proxy_tunnel.recover_moves(0) == [f"finished {name}"]
         assert proxy_tunnel._recorded_containers()[name] == clone.id
 
