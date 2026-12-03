@@ -128,6 +128,38 @@ test('a pending preflight request cannot stall the other findings', async () => 
   assert.match(notices[0], /Box 2 would earn nothing/);
 });
 
+test('preflight assesses the counts the caller passes, not the form', async () => {
+  const sent = [];
+  const assess = new Function(
+    'api', '_instancesFor', 'window', `${grab('_confirmPreflight')}\nreturn _confirmPreflight;`,
+  )(
+    async path => { sent.push(new URL(path, 'https://example.com').searchParams.get('instances')); return {}; },
+    () => 9,
+    {confirm: () => true},
+  );
+  assert.equal(await assess('sample', [1, 2], new Map([[1, 2], [2, undefined]])), true);
+  assert.deepEqual(sent, ['2', null]);
+});
+
+test('an Instances edit during preflight does not change the deployed count', async () => {
+  let typed = 2;
+  const assessed = [];
+  const sent = [];
+  const run = new Function('document', 'api', 'toast', '_confirmPreflight', 'wizardState', '_imageChoice',
+    '_instancesFor', '_showDeviceLink', '_routeChoice', '_confirmDeviceRenames',
+    `const _walletRequest = () => undefined;\nconst _routeAcks = () => [];\n${grab('_deployToWorkers')}\nreturn _deployToWorkers;`)(
+    {getElementById: () => null, querySelectorAll: () => []},
+    async (_path, {body}) => { sent.push(body.instances); return {}; },
+    () => {},
+    async (_slug, ids, counts) => { assessed.push(ids.map(id => counts?.get(id))); typed = 5; return true; },
+    {deployed: []}, () => undefined, () => typed, () => {}, () => undefined,
+    async () => { typed = 7; return false; },
+  );
+  await run('sample', [1, 2]);
+  assert.deepEqual(assessed, [[2, 2]]);
+  assert.deepEqual(sent, [2, 2]);
+});
+
 // A secret field with a pattern renders the pattern and asks the browser for
 // a new secret, never a saved one; a plain field renders neither.
 const render = new Function(
