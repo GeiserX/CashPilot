@@ -314,6 +314,23 @@ def test_the_last_host_flag_wins_as_in_uvicorn(monkeypatch):
     assert fleet_tls.dashboard_host(reversed_forms) == "192.168.1.5"
 
 
+def test_the_dashboard_host_is_read_as_uvicorn_reads_it(monkeypatch):
+    """Only an argument uvicorn takes as --host counts, never the value of another option."""
+    monkeypatch.delenv("UVICORN_HOST", raising=False)
+    # uvicorn takes "--host=0.0.0.0" as the --app-dir value and binds loopback.
+    app_dir = ["uvicorn", "app.main:app", "--host", "127.0.0.1", "--app-dir", "--host=0.0.0.0"]
+    assert fleet_tls.dashboard_host(app_dir) == "127.0.0.1"
+    # A --host left without its value is not a host; the one before it stands.
+    assert fleet_tls.dashboard_host(["uvicorn", "app.main:app", "--host", "0.0.0.0", "--host"]) == "0.0.0.0"
+    assert fleet_tls.dashboard_host(["uvicorn", "app.main:app", "--host"]) == "127.0.0.1"
+    # The image's own form: python -m uvicorn, so argv[0] is uvicorn's __main__.py.
+    module_form = ["/usr/local/lib/python3.12/site-packages/uvicorn/__main__.py", "app.main:app", "--host", "0.0.0.0"]
+    assert fleet_tls.dashboard_host(module_form) == "0.0.0.0"
+    monkeypatch.setenv("UVICORN_HOST", "10.0.0.2")
+    assert fleet_tls.dashboard_host(["uvicorn", "app.main:app", "--host"]) == "10.0.0.2"
+    assert fleet_tls.dashboard_host(["uvicorn", "app.main:app", "--app-dir", "--host=0.0.0.0"]) == "10.0.0.2"
+
+
 def test_the_image_starts_the_dashboard_on_all_interfaces():
     """dashboard_host reads the CMD's --host; if the CMD changes, this must follow."""
     dockerfile = (Path(__file__).resolve().parents[1] / "Dockerfile").read_text()
