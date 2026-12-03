@@ -144,6 +144,23 @@ def _no_custom_images(request):
 
 
 @pytest.fixture(autouse=True)
+def _no_token_enrollments(request):
+    """No worker enrolled with a one-time token, unless a test asks for the real lookup.
+
+    The heartbeat and every call to a worker ask whether a token enrolled it
+    (app/enrollment.py). Most route tests mock the database call by call and
+    never create its tables. Tests marked ``real_enroll_tokens`` get the real function.
+    """
+    if request.node.get_closest_marker("real_enroll_tokens"):
+        yield
+        return
+    from unittest.mock import AsyncMock, patch
+
+    with patch("app.database.worker_enrolled_by_token", new_callable=AsyncMock, return_value=False):
+        yield
+
+
+@pytest.fixture(autouse=True)
 def _no_runtime_choice(request, monkeypatch):
     """No earner has a runtime choice, unless a test asks for the real lookup.
 

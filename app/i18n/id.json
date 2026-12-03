@@ -1063,6 +1063,38 @@
     "text": "Tanggal akhir tidak boleh di masa depan (UTC).",
     "source": "0390a3b4a604"
   },
+  "api.enroll_invalid_address": {
+    "text": "Masukkan alamat IPv4 privat server baru (misalnya 192.168.1.20) atau alamat Tailscale-nya (100.64.0.0/10).",
+    "source": "ce4e3a4dd21f"
+  },
+  "api.enroll_invalid_hostname": {
+    "text": "Masukkan nama host privat (misalnya server-b.lan atau server-b.example.ts.net), atau kosongkan untuk memakai alamat.",
+    "source": "b2aa8c1ba90c"
+  },
+  "api.enroll_invalid_name": {
+    "text": "Gunakan 1 sampai 64 huruf, angka, titik, tanda hubung, atau garis bawah untuk nama.",
+    "source": "f837dbdfe94a"
+  },
+  "api.enroll_invalid_ui_url": {
+    "text": "Masukkan alamat dasbor dengan http:// atau https://, host, dan port opsional, tanpa path. http tanpa enkripsi hanya berfungsi dengan alamat privat. Localhost ditolak, karena di server baru ia berarti server itu sendiri.",
+    "source": "f4897548903a"
+  },
+  "api.enroll_token_not_found": {
+    "text": "Token pendaftaran tidak ditemukan.",
+    "source": "5b0e9f53f409"
+  },
+  "api.enroll_token_not_revocable": {
+    "text": "Token ini sudah dipakai atau dicabut. Untuk membatalkan pendaftaran, hapus server di halaman armada.",
+    "source": "3f3c9acc2101"
+  },
+  "api.enroll_token_refused": {
+    "text": "Token pendaftaran ini tidak berlaku untuk server ini. Token sudah kedaluwarsa, dicabut, atau sudah mendaftarkan server lain. Buat yang baru dengan \"Tambah mesin\" di halaman armada.",
+    "source": "3d164d571c2f"
+  },
+  "api.enroll_too_many_tokens": {
+    "text": "Sudah ada {count} token pendaftaran yang belum dipakai. Cabut salah satu atau tunggu hingga ada yang kedaluwarsa.",
+    "source": "dc8b9025013a"
+  },
   "api.enrollment_never_completed_worker_shared": {
     "text": "Pendaftaran worker ini tidak pernah selesai dan kunci bersama tidak lagi diterima untuknya. Tingkatkan worker ke 1.0.0+ dengan /data yang dapat ditulis dan persisten, lalu hapus worker di halaman armada agar dapat mendaftar lagi.",
     "source": "12a361239014"
@@ -1778,6 +1810,10 @@
   "api.worker_s_address_plain_http": {
     "text": "Alamat worker ini adalah http:// biasa ke {raw_url}, yang bukan alamat privat, sehingga CashPilot tidak mengirim apa pun kepadanya: kuncinya akan melintasi internet tanpa enkripsi. Di worker itu, setel CASHPILOT_WORKER_URL ke alamat https:// atau ke alamat http:// di jaringan Anda sendiri: {private_hosts_text}.",
     "source": "3e66e46136fb"
+  },
+  "api.worker_still_joining": {
+    "text": "Server ini belum selesai bergabung ke armada Anda, jadi belum punya kunci yang terkonfirmasi. Tunggu heartbeat berikutnya lalu coba lagi.",
+    "source": "fedf7aa32bed"
   },
   "api.worker_too_old_deploy_service": {
     "text": "Worker ini terlalu lama untuk menerapkan layanan melalui proxy, atau tidak memiliki soket Docker. Perbarui dulu.",

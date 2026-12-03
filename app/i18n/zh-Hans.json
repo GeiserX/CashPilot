@@ -1063,6 +1063,38 @@
     "text": "结束日期不能是将来的日期（UTC）。",
     "source": "0390a3b4a604"
   },
+  "api.enroll_invalid_address": {
+    "text": "请输入新服务器的私有 IPv4 地址（例如 192.168.1.20）或其 Tailscale 地址（100.64.0.0/10）。",
+    "source": "ce4e3a4dd21f"
+  },
+  "api.enroll_invalid_hostname": {
+    "text": "请输入私有主机名（例如 server-b.lan 或 server-b.example.ts.net），或留空以使用地址。",
+    "source": "b2aa8c1ba90c"
+  },
+  "api.enroll_invalid_name": {
+    "text": "名称请使用 1 到 64 个字母、数字、点、连字符或下划线。",
+    "source": "f837dbdfe94a"
+  },
+  "api.enroll_invalid_ui_url": {
+    "text": "请以 http:// 或 https:// 开头输入仪表盘地址，后接主机和可选端口，不要带路径。未加密的 http 只能用于私有地址。localhost 会被拒绝，因为在新服务器上它指的是该服务器本身。",
+    "source": "f4897548903a"
+  },
+  "api.enroll_token_not_found": {
+    "text": "未找到注册令牌。",
+    "source": "5b0e9f53f409"
+  },
+  "api.enroll_token_not_revocable": {
+    "text": "此令牌已被使用或撤销。若要撤销一次注册，请在机群页面移除该服务器。",
+    "source": "3f3c9acc2101"
+  },
+  "api.enroll_token_refused": {
+    "text": "此注册令牌对该服务器无效。它已过期、已被撤销，或已注册过另一台服务器。请在机群页面用“添加机器”新建一个。",
+    "source": "3d164d571c2f"
+  },
+  "api.enroll_too_many_tokens": {
+    "text": "已有 {count} 个未使用的注册令牌。请撤销一个，或等待某个过期。",
+    "source": "dc8b9025013a"
+  },
   "api.enrollment_never_completed_worker_shared": {
     "text": "此工作节点从未完成接入，且共享密钥对它已不再有效。请将工作节点升级到 1.0.0+ 并提供可写的持久 /data，然后在“机群”页面移除它，以便它重新接入。",
     "source": "12a361239014"
@@ -1778,6 +1810,10 @@
   "api.worker_s_address_plain_http": {
     "text": "此工作节点的地址是指向 {raw_url} 的未加密 http:// 地址，而这不是私有地址，因此 CashPilot 不会向它发送任何内容：否则它的密钥会以明文穿过互联网。请在该工作节点上把 CASHPILOT_WORKER_URL 设置为 https:// 地址，或设置为你自己网络中的 http:// 地址：{private_hosts_text}。",
     "source": "3e66e46136fb"
+  },
+  "api.worker_still_joining": {
+    "text": "此服务器尚未完成加入机群，因此还没有已确认的密钥。请等待它的下一次心跳后重试。",
+    "source": "fedf7aa32bed"
   },
   "api.worker_too_old_deploy_service": {
     "text": "此工作节点版本太旧，无法通过代理部署服务，或者它没有 Docker 套接字。请先更新它。",

@@ -66,7 +66,8 @@ defensible on its own; together they are impossible to guess.
 | Variable | Default | What it does | Precedence |
 |---|---|---|---|
 | `CASHPILOT_UI_URL` | - | **Required.** Where to send heartbeats. Plain `http://` works only to a private or Tailscale host; to anything else the worker sends nothing and says why ([the rule](fleet.md#plain-http-only-on-your-own-network)). | - |
-| `CASHPILOT_API_KEY` | - | **Required for enrolment only.** After enrolling, the worker uses its own key from `/data/.worker_key`. | - |
+| `CASHPILOT_API_KEY` | - | **Required for enrolment only**, unless `CASHPILOT_ENROLL_TOKEN` is set. After enrolling, the worker uses its own key from `/data/.worker_key`. | - |
+| `CASHPILOT_ENROLL_TOKEN` | - | A one-time token from **Add a box** on the fleet page, in place of the shared key. It enrols one new server, once, within an hour of being made. The worker then uses its own key, and the token is never used again. | - |
 | `CASHPILOT_WORKER_NAME` | hostname | Display name. **Set it.** Inside a container the default is the container ID, which Docker regenerates on every recreate. | - |
 | `CASHPILOT_WORKER_URL` | detected | The URL this worker **advertises**. | - |
 | `CASHPILOT_PORT` | `8081` | The port this worker **advertises**; see the note below. | - |

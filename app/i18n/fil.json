@@ -1063,6 +1063,38 @@
     "text": "Hindi puwedeng nasa hinaharap ang end date (UTC).",
     "source": "0390a3b4a604"
   },
+  "api.enroll_invalid_address": {
+    "text": "Ilagay ang pribadong IPv4 address ng bagong server (halimbawa 192.168.1.20) o ang Tailscale address nito (100.64.0.0/10).",
+    "source": "ce4e3a4dd21f"
+  },
+  "api.enroll_invalid_hostname": {
+    "text": "Maglagay ng pribadong host name (halimbawa server-b.lan o server-b.example.ts.net), o iwanang blangko para gamitin ang address.",
+    "source": "b2aa8c1ba90c"
+  },
+  "api.enroll_invalid_name": {
+    "text": "Gumamit ng 1 hanggang 64 na titik, numero, tuldok, gitling o underscore para sa pangalan.",
+    "source": "f837dbdfe94a"
+  },
+  "api.enroll_invalid_ui_url": {
+    "text": "Ilagay ang address ng dashboard gamit ang http:// o https://, ang host at opsyonal na port, nang walang path. Gumagana lang ang hindi naka-encrypt na http sa pribadong address. Tinatanggihan ang localhost, dahil sa bagong server ay tumutukoy ito sa server na iyon mismo.",
+    "source": "f4897548903a"
+  },
+  "api.enroll_token_not_found": {
+    "text": "Hindi nahanap ang enrollment token.",
+    "source": "5b0e9f53f409"
+  },
+  "api.enroll_token_not_revocable": {
+    "text": "Nagamit na o nabawi na ang token na ito. Para bawiin ang isang enrollment, alisin ang server sa fleet page.",
+    "source": "3f3c9acc2101"
+  },
+  "api.enroll_token_refused": {
+    "text": "Hindi valid ang enrollment token na ito para sa server na ito. Nag-expire na ito, binawi, o nakapag-enroll na ng ibang server. Gumawa ng bago gamit ang \"Magdagdag ng makina\" sa fleet page.",
+    "source": "3d164d571c2f"
+  },
+  "api.enroll_too_many_tokens": {
+    "text": "Mayroon nang {count} hindi nagamit na enrollment token. Bawiin ang isa o hintaying mag-expire ang isa.",
+    "source": "dc8b9025013a"
+  },
   "api.enrollment_never_completed_worker_shared": {
     "text": "Hindi kailanman natapos ang pag-enroll para sa worker na ito at hindi na tinatanggap ang shared key para dito. I-upgrade ang worker sa 1.0.0+ na may writable at persistent na /data, pagkatapos ay alisin ito sa page na Fleet para maka-enroll itong muli.",
     "source": "12a361239014"
@@ -1778,6 +1810,10 @@
   "api.worker_s_address_plain_http": {
     "text": "Plain http:// papunta sa {raw_url} ang address ng worker na ito, na hindi private address, kaya walang ipinapadala rito ang CashPilot: dadaan sa internet ang key nito nang hindi naka-encrypt. Sa worker na iyon, i-set ang CASHPILOT_WORKER_URL sa isang https:// address, o sa isang http:// address sa sarili mong network: {private_hosts_text}.",
     "source": "3e66e46136fb"
+  },
+  "api.worker_still_joining": {
+    "text": "Hindi pa tapos sumali ang server na ito sa iyong fleet, kaya wala pa itong kumpirmadong key. Hintayin ang susunod nitong heartbeat at subukan ulit.",
+    "source": "fedf7aa32bed"
   },
   "api.worker_too_old_deploy_service": {
     "text": "Masyadong luma ang worker na ito para mag-deploy ng serbisyo sa pamamagitan ng proxy, o wala itong Docker socket. I-update muna ito.",

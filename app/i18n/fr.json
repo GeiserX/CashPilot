@@ -1063,6 +1063,38 @@
     "text": "La date de fin ne peut pas être dans le futur (UTC).",
     "source": "0390a3b4a604"
   },
+  "api.enroll_invalid_address": {
+    "text": "Saisissez l'adresse IPv4 privée du nouveau serveur (par exemple 192.168.1.20) ou son adresse Tailscale (100.64.0.0/10).",
+    "source": "ce4e3a4dd21f"
+  },
+  "api.enroll_invalid_hostname": {
+    "text": "Saisissez un nom d'hôte privé (par exemple server-b.lan ou server-b.example.ts.net), ou laissez vide pour utiliser l'adresse.",
+    "source": "b2aa8c1ba90c"
+  },
+  "api.enroll_invalid_name": {
+    "text": "Utilisez de 1 à 64 lettres, chiffres, points, tirets ou tirets bas pour le nom.",
+    "source": "f837dbdfe94a"
+  },
+  "api.enroll_invalid_ui_url": {
+    "text": "Saisissez l'adresse du tableau de bord avec http:// ou https://, l'hôte et un port facultatif, sans chemin. Le http non chiffré ne fonctionne qu'avec une adresse privée. Localhost est refusé, car sur le nouveau serveur il désigne ce serveur lui-même.",
+    "source": "f4897548903a"
+  },
+  "api.enroll_token_not_found": {
+    "text": "Jeton d'inscription introuvable.",
+    "source": "5b0e9f53f409"
+  },
+  "api.enroll_token_not_revocable": {
+    "text": "Ce jeton a déjà été utilisé ou révoqué. Pour annuler une inscription, retirez le serveur sur la page de la flotte.",
+    "source": "3f3c9acc2101"
+  },
+  "api.enroll_token_refused": {
+    "text": "Ce jeton d'inscription n'est pas valable pour ce serveur. Il a expiré, a été révoqué ou a déjà inscrit un autre serveur. Créez-en un nouveau avec « Ajouter une machine » sur la page de la flotte.",
+    "source": "3d164d571c2f"
+  },
+  "api.enroll_too_many_tokens": {
+    "text": "Il y a déjà {count} jetons d'inscription inutilisés. Révoquez-en un ou attendez qu'un jeton expire.",
+    "source": "dc8b9025013a"
+  },
   "api.enrollment_never_completed_worker_shared": {
     "text": "L'enrôlement de ce worker n'a jamais été terminé, et la clé partagée n'est plus acceptée pour lui. Mettez le worker à niveau vers 1.0.0+ avec un /data persistant et accessible en écriture, puis supprimez-le sur la page Parc pour qu'il puisse s'enrôler de nouveau.",
     "source": "12a361239014"
@@ -1778,6 +1810,10 @@
   "api.worker_s_address_plain_http": {
     "text": "L'adresse de ce worker est en http:// simple vers {raw_url}, qui n'est pas une adresse privée : CashPilot ne lui envoie donc rien, car sa clé traverserait internet sans chiffrement. Sur ce worker, définissez CASHPILOT_WORKER_URL sur une adresse en https:// ou sur une adresse en http:// de votre propre réseau : {private_hosts_text}.",
     "source": "3e66e46136fb"
+  },
+  "api.worker_still_joining": {
+    "text": "Ce serveur n'a pas fini de rejoindre votre flotte et n'a pas encore de clé confirmée. Attendez son prochain battement de cœur et réessayez.",
+    "source": "fedf7aa32bed"
   },
   "api.worker_too_old_deploy_service": {
     "text": "Ce worker est trop ancien pour déployer un service via un proxy, ou n'a pas de socket Docker. Mettez-le d'abord à jour.",

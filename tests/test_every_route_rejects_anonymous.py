@@ -50,6 +50,7 @@ SUBSTITUTIONS = {
     "proxy_id": "1",
     "command": "stop",
     "rule": "cash-out",
+    "token_id": "1",
 }
 
 

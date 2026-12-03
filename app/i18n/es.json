@@ -1063,6 +1063,38 @@
     "text": "La fecha final no puede estar en el futuro (UTC).",
     "source": "0390a3b4a604"
   },
+  "api.enroll_invalid_address": {
+    "text": "Escribe la dirección IPv4 privada del servidor nuevo (por ejemplo 192.168.1.20) o su dirección de Tailscale (100.64.0.0/10).",
+    "source": "ce4e3a4dd21f"
+  },
+  "api.enroll_invalid_hostname": {
+    "text": "Escribe un nombre de host privado (por ejemplo server-b.lan o server-b.example.ts.net), o déjalo vacío para usar la dirección.",
+    "source": "b2aa8c1ba90c"
+  },
+  "api.enroll_invalid_name": {
+    "text": "Usa de 1 a 64 letras, dígitos, puntos, guiones o guiones bajos para el nombre.",
+    "source": "f837dbdfe94a"
+  },
+  "api.enroll_invalid_ui_url": {
+    "text": "Escribe la dirección del panel con http:// o https://, el host y un puerto opcional, sin ruta. El http sin cifrar solo funciona con una dirección privada. Localhost no se admite, porque en el servidor nuevo apunta a ese mismo servidor.",
+    "source": "f4897548903a"
+  },
+  "api.enroll_token_not_found": {
+    "text": "No se encontró el token de alta.",
+    "source": "5b0e9f53f409"
+  },
+  "api.enroll_token_not_revocable": {
+    "text": "Este token ya se usó o se revocó. Para deshacer un alta, quita el servidor en la página de la flota.",
+    "source": "3f3c9acc2101"
+  },
+  "api.enroll_token_refused": {
+    "text": "Este token de alta no es válido para este servidor. Ha caducado, se revocó o ya dio de alta otro servidor. Crea uno nuevo con «Añadir un equipo» en la página de la flota.",
+    "source": "3d164d571c2f"
+  },
+  "api.enroll_too_many_tokens": {
+    "text": "Ya hay {count} tokens de alta sin usar. Revoca uno o espera a que caduque.",
+    "source": "dc8b9025013a"
+  },
   "api.enrollment_never_completed_worker_shared": {
     "text": "El alta de este worker nunca se completó y la clave compartida ya no se acepta para él. Actualiza el worker a 1.0.0+ con un /data persistente y con permiso de escritura, y luego elimínalo en la página Flota para que pueda darse de alta de nuevo.",
     "source": "12a361239014"
@@ -1778,6 +1810,10 @@
   "api.worker_s_address_plain_http": {
     "text": "La dirección de este worker es http:// sin cifrar hacia {raw_url}, que no es una dirección privada, así que CashPilot no le envía nada: su clave cruzaría internet sin cifrar. En ese worker, define CASHPILOT_WORKER_URL con una dirección https:// o con una dirección http:// de tu propia red: {private_hosts_text}.",
     "source": "3e66e46136fb"
+  },
+  "api.worker_still_joining": {
+    "text": "Este servidor aún no ha terminado de unirse a tu flota, así que todavía no tiene una clave confirmada. Espera a su próximo latido y vuelve a intentarlo.",
+    "source": "fedf7aa32bed"
   },
   "api.worker_too_old_deploy_service": {
     "text": "Este worker es demasiado antiguo para desplegar un servicio a través de un proxy, o no tiene socket de Docker. Actualízalo primero.",

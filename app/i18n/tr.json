@@ -1063,6 +1063,38 @@
     "text": "Bitiş tarihi gelecekte olamaz (UTC).",
     "source": "0390a3b4a604"
   },
+  "api.enroll_invalid_address": {
+    "text": "Yeni sunucunun özel IPv4 adresini (örneğin 192.168.1.20) veya Tailscale adresini (100.64.0.0/10) girin.",
+    "source": "ce4e3a4dd21f"
+  },
+  "api.enroll_invalid_hostname": {
+    "text": "Özel bir ana bilgisayar adı girin (örneğin server-b.lan veya server-b.example.ts.net) ya da adresi kullanmak için boş bırakın.",
+    "source": "b2aa8c1ba90c"
+  },
+  "api.enroll_invalid_name": {
+    "text": "Ad için 1 ile 64 arasında harf, rakam, nokta, kısa çizgi veya alt çizgi kullanın.",
+    "source": "f837dbdfe94a"
+  },
+  "api.enroll_invalid_ui_url": {
+    "text": "Pano adresini http:// veya https://, ana bilgisayar ve isteğe bağlı bir bağlantı noktasıyla, yol olmadan girin. Şifresiz http yalnızca özel bir adresle çalışır. Localhost reddedilir, çünkü yeni sunucuda o sunucunun kendisini gösterir.",
+    "source": "f4897548903a"
+  },
+  "api.enroll_token_not_found": {
+    "text": "Kayıt belirteci bulunamadı.",
+    "source": "5b0e9f53f409"
+  },
+  "api.enroll_token_not_revocable": {
+    "text": "Bu belirteç zaten kullanılmış veya iptal edilmiş. Bir kaydı geri almak için sunucuyu filo sayfasından kaldırın.",
+    "source": "3f3c9acc2101"
+  },
+  "api.enroll_token_refused": {
+    "text": "Bu kayıt belirteci bu sunucu için geçerli değil. Süresi dolmuş, iptal edilmiş ya da başka bir sunucuyu zaten kaydetmiş. Filo sayfasındaki \"Makine ekle\" ile yenisini oluşturun.",
+    "source": "3d164d571c2f"
+  },
+  "api.enroll_too_many_tokens": {
+    "text": "Zaten {count} kullanılmamış kayıt belirteci var. Birini iptal edin veya birinin süresinin dolmasını bekleyin.",
+    "source": "dc8b9025013a"
+  },
   "api.enrollment_never_completed_worker_shared": {
     "text": "Bu worker için kayıt hiç tamamlanmadı ve paylaşılan anahtar artık onun için kabul edilmiyor. Worker'ı yazılabilir, kalıcı bir /data ile 1.0.0+ sürümüne yükseltin, ardından yeniden kaydedilebilmesi için filo sayfasından kaldırın.",
     "source": "12a361239014"
@@ -1778,6 +1810,10 @@
   "api.worker_s_address_plain_http": {
     "text": "Bu worker'ın adresi {raw_url} için düz http:// ve bu özel bir adres değil, bu yüzden CashPilot ona hiçbir şey göndermez: anahtarı internetten şifrelenmeden geçerdi. O worker'da CASHPILOT_WORKER_URL değerini bir https:// adresine ya da kendi ağınızdaki bir http:// adresine ayarlayın: {private_hosts_text}.",
     "source": "3e66e46136fb"
+  },
+  "api.worker_still_joining": {
+    "text": "Bu sunucu filonuza katılmayı henüz bitirmedi, bu yüzden henüz onaylanmış bir anahtarı yok. Bir sonraki heartbeat'ini bekleyip yeniden deneyin.",
+    "source": "fedf7aa32bed"
   },
   "api.worker_too_old_deploy_service": {
     "text": "Bu worker bir hizmeti proxy üzerinden dağıtmak için çok eski ya da Docker soketi yok. Önce onu güncelleyin.",

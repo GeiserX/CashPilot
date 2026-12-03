@@ -39,6 +39,14 @@ pass the variable to the worker. If you keep your own copy of the compose
 file, add `- CASHPILOT_UPGRADE_MODE=${CASHPILOT_UPGRADE_MODE:-}` to the
 worker's `environment:` list, or the worker never sees it.
 
+**New servers can enrol with a one-time token** in place of the shared key
+([how](docs/fleet.md#add-a-server-with-a-one-time-token)). Nothing changes
+for the servers you have: the shared key still enrols, and enrolled workers
+keep their own keys. If you keep your own copy of `docker-compose.worker.yml`
+and want to use a token, add
+`- CASHPILOT_ENROLL_TOKEN=${CASHPILOT_ENROLL_TOKEN:-}` to the worker's
+`environment:` list.
+
 ---
 
 ## After 3.0.1: move the socket proxy to sockguard 2.4.10

@@ -1063,6 +1063,38 @@
     "text": "Das Enddatum darf nicht in der Zukunft liegen (UTC).",
     "source": "0390a3b4a604"
   },
+  "api.enroll_invalid_address": {
+    "text": "Gib die private IPv4-Adresse des neuen Servers ein (zum Beispiel 192.168.1.20) oder seine Tailscale-Adresse (100.64.0.0/10).",
+    "source": "ce4e3a4dd21f"
+  },
+  "api.enroll_invalid_hostname": {
+    "text": "Gib einen privaten Hostnamen ein (zum Beispiel server-b.lan oder server-b.example.ts.net) oder lass das Feld leer, um die Adresse zu verwenden.",
+    "source": "b2aa8c1ba90c"
+  },
+  "api.enroll_invalid_name": {
+    "text": "Verwende für den Namen 1 bis 64 Buchstaben, Ziffern, Punkte, Bindestriche oder Unterstriche.",
+    "source": "f837dbdfe94a"
+  },
+  "api.enroll_invalid_ui_url": {
+    "text": "Gib die Dashboard-Adresse mit http:// oder https://, dem Host und einem optionalen Port ein, ohne Pfad. Unverschlüsseltes http funktioniert nur mit einer privaten Adresse. Localhost wird abgelehnt, weil es auf dem neuen Server diesen Server selbst meint.",
+    "source": "f4897548903a"
+  },
+  "api.enroll_token_not_found": {
+    "text": "Beitritts-Token nicht gefunden.",
+    "source": "5b0e9f53f409"
+  },
+  "api.enroll_token_not_revocable": {
+    "text": "Dieses Token wurde bereits verwendet oder widerrufen. Um einen Beitritt rückgängig zu machen, entferne den Server auf der Flottenseite.",
+    "source": "3f3c9acc2101"
+  },
+  "api.enroll_token_refused": {
+    "text": "Dieses Beitritts-Token gilt nicht für diesen Server. Es ist abgelaufen, wurde widerrufen oder hat schon einen anderen Server aufgenommen. Erstelle ein neues mit „Rechner hinzufügen“ auf der Flottenseite.",
+    "source": "3d164d571c2f"
+  },
+  "api.enroll_too_many_tokens": {
+    "text": "Es gibt bereits {count} unbenutzte Beitritts-Tokens. Widerrufe eines oder warte, bis eines abläuft.",
+    "source": "dc8b9025013a"
+  },
   "api.enrollment_never_completed_worker_shared": {
     "text": "Die Aufnahme dieses Workers wurde nie abgeschlossen, und der gemeinsame Schlüssel wird für ihn nicht mehr akzeptiert. Aktualisiere den Worker auf 1.0.0+ mit einem beschreibbaren, dauerhaften /data und entferne ihn dann auf der Seite Flotte, damit er erneut aufgenommen werden kann.",
     "source": "12a361239014"
@@ -1778,6 +1810,10 @@
   "api.worker_s_address_plain_http": {
     "text": "Die Adresse dieses Workers ist unverschlüsseltes http:// zu {raw_url}, und das ist keine private Adresse, daher sendet CashPilot ihm nichts: Sein Schlüssel würde unverschlüsselt durchs Internet gehen. Setze auf diesem Worker CASHPILOT_WORKER_URL auf eine Adresse mit https:// oder auf eine Adresse mit http:// in deinem eigenen Netzwerk: {private_hosts_text}.",
     "source": "3e66e46136fb"
+  },
+  "api.worker_still_joining": {
+    "text": "Dieser Server ist deiner Flotte noch nicht vollständig beigetreten und hat noch keinen bestätigten Schlüssel. Warte auf seinen nächsten Heartbeat und versuche es erneut.",
+    "source": "fedf7aa32bed"
   },
   "api.worker_too_old_deploy_service": {
     "text": "Dieser Worker ist zu alt, um einen Dienst über einen Proxy bereitzustellen, oder hat keinen Docker-Socket. Aktualisiere ihn zuerst.",

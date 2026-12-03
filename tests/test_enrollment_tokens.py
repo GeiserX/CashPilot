@@ -1,0 +1,580 @@
+"""One-time enrollment tokens (CashPilot-t5ja, design Part B).
+
+A new server enrols with a token the owner makes in the dashboard, not with the
+shared fleet key. These tests hold the rules the design sets:
+
+* only the token's SHA-256 is stored, and a token enrols one new client id,
+  once, within its hour;
+* a retry from the same server gets the same key while it is unconfirmed, so a
+  lost reply never locks it out;
+* a token never takes over an existing worker, and the shared key never takes
+  over a worker a token enrolled;
+* the dashboard never sends the shared key to a token-enrolled worker;
+* every value in the generated command passes a narrow check first.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+import uuid
+from unittest.mock import AsyncMock, patch
+
+os.environ.setdefault("CASHPILOT_API_KEY", "test-fleet-key")
+
+import pytest
+
+from app import database, enrollment
+
+pytestmark = pytest.mark.real_enroll_tokens
+
+FLEET = "test-fleet-key"
+OWNER = {"uid": 1, "u": "admin", "r": "owner"}
+
+
+def _cid() -> str:
+    return uuid.uuid4().hex
+
+
+@pytest.fixture
+def db(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_DIR", tmp_path)
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "enroll.db")
+    asyncio.run(database.init_db())
+    return database
+
+
+@pytest.fixture
+def client(db):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    # Not entered as a context manager: the lifespan installs signal handlers.
+    with patch("app.main.FLEET_API_KEY", FLEET):
+        yield TestClient(app, raise_server_exceptions=False)
+
+
+def _make_token(name="server-b", mode="announce", ttl=3600) -> str:
+    token = enrollment.new_token()
+    row = asyncio.run(database.create_enrollment_token(enrollment.token_hash(token), name, mode, 1, ttl, 20))
+    assert row is not None
+    return token
+
+
+def _heartbeat(client, bearer, cid, name="server-b"):
+    return client.post(
+        "/api/workers/heartbeat",
+        json={"name": name, "client_id": cid},
+        headers={"Authorization": f"Bearer {bearer}"},
+    )
+
+
+# ---------------------------------------------------------------------------
+# The claim, in the database
+# ---------------------------------------------------------------------------
+
+
+class TestClaim:
+    def _claim(self, token, cid, key="new-key", window=86400):
+        return asyncio.run(database.claim_enrollment_token(enrollment.token_hash(token), cid, "server-b", key, window))
+
+    def test_a_first_claim_creates_the_worker_its_key_and_its_mode(self, db):
+        token = _make_token(mode="managed")
+        cid = _cid()
+        assert self._claim(token, cid) == ("new-key", True)
+        key, confirmed = asyncio.run(db.get_worker_key_state(cid))
+        assert (key, confirmed) == ("new-key", False)
+        assert asyncio.run(db.get_config())[f"worker_{cid}_upgrade_mode"] == "managed"
+        assert asyncio.run(db.worker_enrolled_by_token(cid))
+
+    def test_announce_is_written_too(self, db):
+        """Explicit, so a later default change cannot flip a server the owner left on announce."""
+        token = _make_token(mode="announce")
+        cid = _cid()
+        self._claim(token, cid)
+        assert asyncio.run(db.get_config())[f"worker_{cid}_upgrade_mode"] == "announce"
+
+    def test_only_the_hash_is_stored(self, db):
+        token = _make_token()
+        import sqlite3
+
+        con = sqlite3.connect(database.DB_PATH)
+        dump = "\n".join(con.iterdump())
+        con.close()
+        assert token not in dump
+        assert enrollment.token_hash(token) in dump
+
+    def test_a_second_server_cannot_use_a_claimed_token(self, db):
+        token = _make_token()
+        self._claim(token, _cid())
+        other = _cid()
+        assert self._claim(token, other, key="other-key") is None
+        assert asyncio.run(db.get_worker_key_state(other)) == (None, False)
+
+    def test_a_used_token_never_returns_another_workers_key(self, db):
+        """The retry is for the server the token enrolled, not for any server still pending."""
+        token = _make_token()
+        self._claim(token, _cid())
+        pending = _cid()
+        asyncio.run(db.upsert_worker(client_id=pending, name="other"))
+        asyncio.run(db.set_worker_key(pending, "pending-key"))
+        assert self._claim(token, pending) is None
+
+    def test_the_same_server_gets_the_same_key_back(self, db):
+        """A reply lost on the way must not lock the new server out."""
+        token = _make_token()
+        cid = _cid()
+        self._claim(token, cid, key="first")
+        assert self._claim(token, cid, key="second") == ("first", False)
+
+    def test_the_retry_works_after_the_token_hour(self, db):
+        token = _make_token()
+        cid = _cid()
+        self._claim(token, cid, key="first")
+        _expire_tokens()
+        assert self._claim(token, cid, key="second") == ("first", False)
+
+    def test_no_retry_once_the_key_is_confirmed(self, db):
+        token = _make_token()
+        cid = _cid()
+        self._claim(token, cid)
+        asyncio.run(db.confirm_worker_key(cid))
+        assert self._claim(token, cid) is None
+
+    def test_no_retry_past_the_confirm_window(self, db):
+        token = _make_token()
+        cid = _cid()
+        self._claim(token, cid)
+        _age_key(cid, hours=25)
+        assert self._claim(token, cid) is None
+
+    def test_no_retry_after_the_worker_was_removed(self, db):
+        token = _make_token()
+        cid = _cid()
+        self._claim(token, cid)
+        asyncio.run(db.delete_worker(asyncio.run(db.get_worker_id(cid))))
+        assert self._claim(token, cid) is None
+
+    def test_an_expired_token_enrols_nothing(self, db):
+        token = _make_token()
+        _expire_tokens()
+        cid = _cid()
+        assert self._claim(token, cid) is None
+        assert asyncio.run(db.get_worker_id(cid)) is None
+
+    def test_a_revoked_token_enrols_nothing(self, db):
+        token = _make_token()
+        (row,) = asyncio.run(db.list_enrollment_tokens())
+        assert asyncio.run(db.revoke_enrollment_token(row["id"]))
+        assert self._claim(token, _cid()) is None
+
+    def test_a_token_never_takes_over_an_existing_worker(self, db):
+        cid = _cid()
+        asyncio.run(db.upsert_worker(client_id=cid, name="old"))
+        token = _make_token()
+        assert self._claim(token, cid) is None
+        assert asyncio.run(db.get_worker_key_state(cid)) == (None, False)
+        # The token is still unused: the owner can give it to the right server.
+        (row,) = asyncio.run(db.list_enrollment_tokens())
+        assert row["used_at"] is None
+
+    def test_an_unknown_token_enrols_nothing(self, db):
+        assert self._claim(enrollment.new_token(), _cid()) is None
+
+    def test_live_tokens_are_capped(self, db):
+        for _ in range(3):
+            assert asyncio.run(
+                db.create_enrollment_token(enrollment.token_hash(enrollment.new_token()), "n", "announce", 1, 3600, 3)
+            )
+        assert (
+            asyncio.run(
+                db.create_enrollment_token(enrollment.token_hash(enrollment.new_token()), "n", "announce", 1, 3600, 3)
+            )
+            is None
+        )
+        _expire_tokens()
+        assert asyncio.run(
+            db.create_enrollment_token(enrollment.token_hash(enrollment.new_token()), "n", "announce", 1, 3600, 3)
+        )
+
+    def test_revoke_refuses_a_used_token(self, db):
+        token = _make_token()
+        self._claim(token, _cid())
+        (row,) = asyncio.run(db.list_enrollment_tokens())
+        assert not asyncio.run(db.revoke_enrollment_token(row["id"]))
+
+
+def _expire_tokens():
+    import sqlite3
+
+    con = sqlite3.connect(database.DB_PATH)
+    con.execute("UPDATE enrollment_tokens SET expires_at = datetime('now', '-1 seconds')")
+    con.commit()
+    con.close()
+
+
+def _age_key(cid, hours):
+    import sqlite3
+
+    con = sqlite3.connect(database.DB_PATH)
+    con.execute("UPDATE workers SET key_issued_at = datetime('now', ?) WHERE client_id = ?", (f"-{hours} hours", cid))
+    con.commit()
+    con.close()
+
+
+# ---------------------------------------------------------------------------
+# The heartbeat
+# ---------------------------------------------------------------------------
+
+
+class TestHeartbeat:
+    def test_a_token_heartbeat_enrols_and_returns_the_key(self, client):
+        token = _make_token()
+        cid = _cid()
+        resp = _heartbeat(client, token, cid)
+        assert resp.status_code == 200, resp.text
+        key = resp.json()["worker_key"]
+        assert key and key != token and key != FLEET
+        assert asyncio.run(database.get_worker_key_state(cid)) == (key, False)
+
+    def test_the_own_key_then_confirms_it(self, client):
+        token = _make_token()
+        cid = _cid()
+        key = _heartbeat(client, token, cid).json()["worker_key"]
+        assert _heartbeat(client, key, cid).status_code == 200
+        assert asyncio.run(database.get_worker_key_state(cid)) == (key, True)
+        # And the token is spent for good.
+        assert _heartbeat(client, token, cid).status_code == 401
+
+    def test_a_used_token_is_refused_for_another_server(self, client):
+        token = _make_token()
+        _heartbeat(client, token, _cid())
+        resp = _heartbeat(client, token, _cid())
+        assert resp.status_code == 401
+        assert "worker_key" not in resp.text
+
+    @pytest.mark.parametrize("cid", ["server", "server-b", "ABCDEF0123456789ABCDEF0123456789", "1", ""])
+    def test_a_token_enrols_only_a_worker_shaped_client_id(self, client, cid):
+        token = _make_token()
+        resp = client.post(
+            "/api/workers/heartbeat",
+            json={"name": "server-b", "client_id": cid},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resp.status_code in (400, 401)
+        (row,) = asyncio.run(database.list_enrollment_tokens())
+        assert row["used_at"] is None
+
+    def test_the_shared_key_cannot_reissue_a_token_workers_key(self, client):
+        """Whoever holds the shared key must not receive the key of a server that never held it."""
+        token = _make_token()
+        cid = _cid()
+        key = _heartbeat(client, token, cid).json()["worker_key"]
+        resp = _heartbeat(client, FLEET, cid)
+        assert resp.status_code == 401
+        assert key not in resp.text
+
+    def test_control_the_shared_key_still_reissues_its_own_enrolment(self, client):
+        cid = _cid()
+        key = _heartbeat(client, FLEET, cid).json()["worker_key"]
+        assert _heartbeat(client, FLEET, cid).json()["worker_key"] == key
+
+    def test_a_shared_key_that_looks_like_a_token_keeps_the_shared_path(self, client):
+        lookalike = "cpe_" + "x" * 40
+        cid = _cid()
+        with patch("app.main.FLEET_API_KEY", lookalike):
+            resp = _heartbeat(client, lookalike, cid)
+        assert resp.status_code == 200
+        assert resp.json()["worker_key"]
+
+    def test_an_own_key_that_looks_like_a_token_keeps_the_own_path(self, client):
+        cid = _cid()
+        asyncio.run(database.upsert_worker(client_id=cid, name="w"))
+        own = "cpe_" + "y" * 40
+        asyncio.run(database.set_worker_key(cid, own))
+        assert _heartbeat(client, own, cid).status_code == 200
+        assert asyncio.run(database.get_worker_key_state(cid)) == (own, True)
+
+
+# ---------------------------------------------------------------------------
+# Calls from the dashboard to the worker
+# ---------------------------------------------------------------------------
+
+
+class TestOutbound:
+    def _headers(self, cid):
+        from app.main import _get_verified_worker_url
+
+        worker = {
+            "id": 1,
+            "client_id": cid,
+            "url": "http://192.168.1.20:8081",
+            "status": "online",
+            "system_info": "{}",
+        }
+        return asyncio.run(_get_verified_worker_url(worker))
+
+    def test_an_unconfirmed_token_worker_never_gets_the_shared_key(self, client):
+        from fastapi import HTTPException
+
+        token = _make_token()
+        cid = _cid()
+        _heartbeat(client, token, cid)
+        with patch("app.main.FLEET_API_KEY", FLEET), pytest.raises(HTTPException) as exc:
+            self._headers(cid)
+        assert exc.value.status_code == 503
+
+    def test_a_confirmed_token_worker_gets_its_own_key(self, client):
+        token = _make_token()
+        cid = _cid()
+        key = _heartbeat(client, token, cid).json()["worker_key"]
+        _heartbeat(client, key, cid)
+        with patch("app.main.FLEET_API_KEY", FLEET):
+            _url, headers = self._headers(cid)
+        assert headers["Authorization"] == f"Bearer {key}"
+
+    def test_control_a_shared_key_worker_still_gets_the_shared_key_while_pending(self, client):
+        cid = _cid()
+        _heartbeat(client, FLEET, cid)
+        with patch("app.main.FLEET_API_KEY", FLEET):
+            _url, headers = self._headers(cid)
+        assert headers["Authorization"] == f"Bearer {FLEET}"
+
+
+# ---------------------------------------------------------------------------
+# The owner's endpoints
+# ---------------------------------------------------------------------------
+
+GOOD = {"name": "server-b", "ui_url": "http://192.168.1.10:8080", "address": "192.168.1.20"}
+
+
+class TestEndpoints:
+    def test_create_returns_the_token_once_and_a_command(self, client):
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            resp = client.post("/api/fleet/enrollment-tokens", json={**GOOD, "upgrade_mode": "managed"})
+            listed = client.get("/api/fleet/enrollment-tokens").json()
+        assert resp.status_code == 200, resp.text
+        body = resp.json()
+        assert body["token"].startswith("cpe_")
+        assert f"CASHPILOT_ENROLL_TOKEN={body['token']}" in body["command"]
+        assert "CASHPILOT_COMPOSE_DIR" in body["command"]
+        assert body["state"] == "live"
+        assert body["token"] not in str(listed)
+        events = asyncio.run(database.get_audit_events(10))
+        assert any(e["action"] == "enroll_token_create" for e in events)
+
+    def test_announce_leaves_the_compose_dir_out(self, client):
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            body = client.post("/api/fleet/enrollment-tokens", json=GOOD).json()
+        assert "CASHPILOT_COMPOSE_DIR" not in body["command"]
+
+    def test_no_audit_row_means_no_token(self, client):
+        with (
+            patch("app.main.auth.get_current_user", return_value=OWNER),
+            patch("app.main.database.add_audit_event", new_callable=AsyncMock, side_effect=RuntimeError("disk")),
+        ):
+            resp = client.post("/api/fleet/enrollment-tokens", json=GOOD)
+        assert resp.status_code == 500
+        assert "cpe_" not in resp.text
+        (row,) = asyncio.run(database.list_enrollment_tokens())
+        assert row["revoked_at"] is not None
+
+    @pytest.mark.parametrize(
+        ("field", "value"),
+        [
+            ("name", "server b"),
+            ("name", "a" * 65),
+            ("ui_url", "http://localhost:8080"),
+            ("ui_url", "http://192.168.1.10:8080/x"),
+            ("address", "8.8.8.8"),
+            ("address", "127.0.0.1"),
+            ("hostname", "server-b.example.com"),
+        ],
+    )
+    def test_bad_fields_are_refused_by_name(self, client, field, value):
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            resp = client.post("/api/fleet/enrollment-tokens", json={**GOOD, field: value})
+        assert resp.status_code == 400
+        assert resp.json()["detail"]["field"] == field
+        assert asyncio.run(database.list_enrollment_tokens()) == []
+
+    def test_a_bad_mode_is_refused(self, client):
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            resp = client.post("/api/fleet/enrollment-tokens", json={**GOOD, "upgrade_mode": "auto"})
+        assert resp.status_code == 400
+
+    def test_a_writer_cannot_make_a_token(self, client):
+        with patch("app.main.auth.get_current_user", return_value={"uid": 2, "u": "w", "r": "writer"}):
+            resp = client.post("/api/fleet/enrollment-tokens", json=GOOD)
+        assert resp.status_code in (401, 403)
+        assert asyncio.run(database.list_enrollment_tokens()) == []
+
+    def test_the_status_follows_the_worker(self, client):
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            body = client.post("/api/fleet/enrollment-tokens", json=GOOD).json()
+            assert client.get(f"/api/fleet/enrollment-tokens/{body['id']}").json()["worker"] is None
+        cid = _cid()
+        key = _heartbeat(client, body["token"], cid).json()["worker_key"]
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            view = client.get(f"/api/fleet/enrollment-tokens/{body['id']}").json()
+        assert view["state"] == "used"
+        assert view["worker"]["enrollment"] == "pending"
+        _heartbeat(client, key, cid)
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            view = client.get(f"/api/fleet/enrollment-tokens/{body['id']}").json()
+        assert view["worker"]["enrollment"] == "confirmed"
+
+    def test_revoke_then_the_token_is_refused(self, client):
+        with patch("app.main.auth.get_current_user", return_value=OWNER):
+            body = client.post("/api/fleet/enrollment-tokens", json=GOOD).json()
+            assert client.delete(f"/api/fleet/enrollment-tokens/{body['id']}").status_code == 200
+            assert client.delete(f"/api/fleet/enrollment-tokens/{body['id']}").status_code == 409
+        assert _heartbeat(client, body["token"], _cid()).status_code == 401
+
+
+# ---------------------------------------------------------------------------
+# The command and its fields
+# ---------------------------------------------------------------------------
+
+
+class TestFields:
+    @pytest.mark.parametrize(
+        ("raw", "want"),
+        [
+            ("http://192.168.1.10:8080", "http://192.168.1.10:8080"),
+            ("http://192.168.1.10:8080/", "http://192.168.1.10:8080"),
+            ("https://cashpilot.example.com", "https://cashpilot.example.com"),
+            ("http://dash.lan:8080", "http://dash.lan:8080"),
+        ],
+    )
+    def test_good_dashboard_addresses(self, raw, want):
+        assert enrollment.check_ui_url(raw) == want
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "",
+            "ftp://192.168.1.10",
+            "http://192.168.1.10:8080/api",
+            "http://192.168.1.10:8080?x=1",
+            "http://192.168.1.10:8080#x",
+            "http://user:pw@192.168.1.10:8080",
+            "http://localhost:8080",
+            "https://127.0.0.1",
+            "http://cashpilot.example.com",
+            "http://192.168.1.10:99999",
+            "http://192.168.1.10:8080$(id)",
+            "http://192.168.1.10 :8080",
+            "https://exa'mple.com",
+        ],
+    )
+    def test_bad_dashboard_addresses(self, raw):
+        with pytest.raises(enrollment.InvalidField):
+            enrollment.check_ui_url(raw)
+
+    @pytest.mark.parametrize("raw", ["192.168.1.20", "10.0.0.5", "172.16.3.4", "100.101.102.103"])
+    def test_good_bind_addresses(self, raw):
+        assert enrollment.check_bind_ip(raw) == raw
+
+    @pytest.mark.parametrize(
+        "raw", ["", "0.0.0.0", "127.0.0.1", "8.8.8.8", "169.254.1.1", "224.0.0.1", "fd00::1", "192.168.1.20:8081"]
+    )
+    def test_bad_bind_addresses(self, raw):
+        with pytest.raises(enrollment.InvalidField):
+            enrollment.check_bind_ip(raw)
+
+    def test_the_command_expands_nothing_from_the_values(self):
+        token = enrollment.new_token()
+        cmd = enrollment.build_command(
+            token=token,
+            name="server-b",
+            ui_url="http://192.168.1.10:8080",
+            bind_ip="192.168.1.20",
+            worker_host="192.168.1.20",
+            managed=False,
+            ref="v3.4.1",
+        )
+        body = cmd.split("cat > .env <<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+        assert body.splitlines() == [
+            "CASHPILOT_UI_URL=http://192.168.1.10:8080",
+            f"CASHPILOT_ENROLL_TOKEN={token}",
+            "CASHPILOT_WORKER_NAME=server-b",
+            "CASHPILOT_WORKER_URL=http://192.168.1.20:8081",
+            "CASHPILOT_WORKER_BIND_ADDR=192.168.1.20",
+        ]
+        assert "/v3.4.1/docker-compose.worker.yml" in cmd
+        assert "mkdir cashpilot-worker\n" in cmd
+        assert "CASHPILOT_API_KEY" not in cmd
+
+    def test_the_command_refuses_a_ref_or_token_out_of_shape(self):
+        args = dict(
+            name="server-b",
+            ui_url="http://192.168.1.10:8080",
+            bind_ip="192.168.1.20",
+            worker_host="192.168.1.20",
+            managed=False,
+        )
+        with pytest.raises(enrollment.InvalidField):
+            enrollment.build_command(token="cpe_a;b", ref="main", **args)
+        with pytest.raises(enrollment.InvalidField):
+            enrollment.build_command(token=enrollment.new_token(), ref="main;id", **args)
+
+    @pytest.mark.parametrize(
+        ("running", "ref"), [("3.4.1", "v3.4.1"), ("v3.4.1", "v3.4.1"), ("dev", "main"), ("", "main")]
+    )
+    def test_the_compose_file_matches_the_dashboard(self, running, ref):
+        assert enrollment.compose_ref(running) == ref
+
+    def test_tokens_are_long_and_distinct(self):
+        tokens = {enrollment.new_token() for _ in range(50)}
+        assert len(tokens) == 50
+        assert all(re.fullmatch(r"cpe_[A-Za-z0-9_-]{43}", t) for t in tokens)
+
+
+# ---------------------------------------------------------------------------
+# The worker
+# ---------------------------------------------------------------------------
+
+
+class TestWorker:
+    def test_the_heartbeat_presents_own_key_then_token_then_shared(self, monkeypatch):
+        from app import worker_api as w
+
+        monkeypatch.setattr(w, "ENROLL_TOKEN", "cpe_tok")
+        monkeypatch.setattr(w, "API_KEY", "shared")
+        monkeypatch.setattr(w, "_worker_key", None)
+        assert w._heartbeat_key() == "cpe_tok"
+        monkeypatch.setattr(w, "_worker_key", "own")
+        assert w._heartbeat_key() == "own"
+        monkeypatch.setattr(w, "ENROLL_TOKEN", "")
+        monkeypatch.setattr(w, "_worker_key", None)
+        assert w._heartbeat_key() == "shared"
+
+    def test_the_token_never_signs_or_accepts_anything_else(self, monkeypatch):
+        from app import worker_api as w
+
+        monkeypatch.setattr(w, "ENROLL_TOKEN", "cpe_tok")
+        monkeypatch.setattr(w, "API_KEY", "")
+        monkeypatch.setattr(w, "_worker_key", None)
+        assert w._active_key() == ""
+
+    def test_a_token_worker_makes_up_no_shared_key(self, tmp_path):
+        """Without a shared key in the env, the worker must not invent one in its container."""
+        import subprocess
+        import sys
+
+        env = {**os.environ, "CASHPILOT_ENROLL_TOKEN": "cpe_tok", "CASHPILOT_DATA_DIR": str(tmp_path)}
+        env.pop("CASHPILOT_API_KEY", None)
+        code = (
+            "from unittest.mock import patch\n"
+            "with patch('app.fleet_key.resolve_fleet_key', side_effect=AssertionError('resolved')):\n"
+            "    import app.worker_api as w\n"
+            "print(repr(w.API_KEY))\n"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=120, check=False
+        )
+        assert out.returncode == 0, out.stderr[-2000:]
+        assert out.stdout.strip().endswith("''")

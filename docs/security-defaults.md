@@ -361,11 +361,13 @@ run the UI on a host with no worker and put the earners behind
 A worker still receives the logins of the services you deploy to it, so a
 compromised worker leaks those, but not the rest. That holds only while
 `CASHPILOT_ADMIN_API_KEY` differs from `CASHPILOT_API_KEY`: every worker host
-holds the shared key, and the same value would give it the owner role. A worker
+set up with the shared key holds it, and the same value would give it the
+owner role. A server added with a one-time token never holds the shared key
+([how](fleet.md#add-a-server-with-a-one-time-token)). A worker
 that has not enrolled yet, that has just enrolled and waits for the UI to
 confirm its own key, or that lost its own key, still accepts the shared key,
 so until then a compromised worker that can reach it can stop or remove its
-services. Commands and heartbeats both travel over plain HTTP unless you give
+services. A worker set up with only a token never accepts the shared key. Commands and heartbeats both travel over plain HTTP unless you give
 them `https://` addresses, carrying the worker's key and those logins, so keep
 both directions on a LAN you trust or inside a VPN such as Tailscale. Neither
 side sends the key over plain HTTP to a public address
