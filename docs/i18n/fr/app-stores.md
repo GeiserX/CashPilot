@@ -1,5 +1,5 @@
 ---
-source_hash: 86d3e69aaa38
+source_hash: 7ee193bae6d5
 ---
 # Boutiques d'applications { #app-stores }
 
@@ -90,7 +90,7 @@ Community Applications ne modifie jamais un conteneur installé. Pour la migrer 
    même dossier **Data**.
    Réglez **Repository** sur la même version `X.Y.Z` que celle utilisée pour la stratégie.
 
-Les modèles de https://github.com/GeiserX/docker-templates fixent une version précise du tableau de bord et du worker. Les conteneurs installés conservent leurs tags d’image. Pour mettre à niveau, arrêtez d’abord le worker et relevez dans le modèle actuel du proxy la commande de stratégie qui correspond à la version cible.
+Les modèles de https://github.com/GeiserX/CashPilot/tree/main/unraid fixent une version précise du tableau de bord et du worker. Les conteneurs installés conservent leurs tags d’image. Pour mettre à niveau, arrêtez d’abord le worker et relevez dans le modèle actuel du proxy la commande de stratégie qui correspond à la version cible.
 
 1. Relancez la commande de politique. Elle supprime tout fichier candidat d'une exécution précédente
    avant d'en écrire un nouveau. Si la commande échoue, arrêtez-vous ici.

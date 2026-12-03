@@ -1,5 +1,5 @@
 ---
-source_hash: 86d3e69aaa38
+source_hash: 7ee193bae6d5
 ---
 # Uygulama mağazaları { #app-stores }
 
@@ -87,7 +87,7 @@ kurulu bir konteyneri asla değiştirmez. Taşımak için:
    kaldırıp şablonu aynı **Data** klasörüyle yeniden kurun.
    **Repository** alanına ilke için kullanılan `X.Y.Z` sürümünü yazın.
 
-https://github.com/GeiserX/docker-templates adresindeki şablonlar, paneli ve worker’ı belirli bir sürüme sabitler. Kurulu kapsayıcılar kayıtlı imaj etiketlerini korur. Yükseltme için önce worker’ı durdurun ve hedef sürümün ilke komutunu güncel proxy şablonundan alın.
+https://github.com/GeiserX/CashPilot/tree/main/unraid adresindeki şablonlar, paneli ve worker’ı belirli bir sürüme sabitler. Kurulu kapsayıcılar kayıtlı imaj etiketlerini korur. Yükseltme için önce worker’ı durdurun ve hedef sürümün ilke komutunu güncel proxy şablonundan alın.
 
 1. Politika komutunu yeniden çalıştırın. Komut, yenisini yazmadan önce önceki bir
    çalıştırmadan kalan aday dosyayı kaldırır. Komut başarısız olursa burada durun.

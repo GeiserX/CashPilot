@@ -1,5 +1,5 @@
 ---
-source_hash: 86d3e69aaa38
+source_hash: 7ee193bae6d5
 ---
 # Tiendas de apps { #app-stores }
 
@@ -90,7 +90,7 @@ Community Applications nunca cambia un contenedor ya instalado. Para moverlo:
    misma carpeta **Data**.
    Configura **Repository** con la misma versión `X.Y.Z` que usaste para la política.
 
-Las plantillas de https://github.com/GeiserX/docker-templates fijan una versión exacta para el panel y el worker. Los contenedores instalados conservan sus etiquetas de imagen. Para actualizar, detén primero el worker y busca el comando de política para la versión de destino en la plantilla actual del proxy.
+Las plantillas de https://github.com/GeiserX/CashPilot/tree/main/unraid fijan una versión exacta para el panel y el worker. Los contenedores instalados conservan sus etiquetas de imagen. Para actualizar, detén primero el worker y busca el comando de política para la versión de destino en la plantilla actual del proxy.
 
 1. Vuelve a ejecutar el comando de la política. Elimina cualquier candidato de una ejecución anterior
    antes de escribir uno nuevo. Si el comando falla, detente aquí.

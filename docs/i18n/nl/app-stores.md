@@ -1,5 +1,5 @@
 ---
-source_hash: 86d3e69aaa38
+source_hash: 7ee193bae6d5
 ---
 # App stores { #app-stores }
 
@@ -90,7 +90,7 @@ Community Applications een geïnstalleerde container nooit wijzigt. Zo zet je he
    dezelfde map **Data**.
    Zet **Repository** op dezelfde versie `X.Y.Z` als die voor het beleid.
 
-De sjablonen op https://github.com/GeiserX/docker-templates zetten het dashboard en de worker vast op een specifieke release. Geïnstalleerde containers behouden hun image-tag. Stop voor een upgrade eerst de worker en haal het beleidscommando voor de doelversie uit het huidige proxysjabloon.
+De sjablonen op https://github.com/GeiserX/CashPilot/tree/main/unraid zetten het dashboard en de worker vast op een specifieke release. Geïnstalleerde containers behouden hun image-tag. Stop voor een upgrade eerst de worker en haal het beleidscommando voor de doelversie uit het huidige proxysjabloon.
 
 1. Voer de beleidsopdracht opnieuw uit. Ze verwijdert elke kandidaat van een eerdere uitvoering
    voordat ze een nieuwe schrijft. Mislukt de opdracht, stop dan hier.

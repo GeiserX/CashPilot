@@ -1,5 +1,5 @@
 ---
-source_hash: 86d3e69aaa38
+source_hash: 7ee193bae6d5
 ---
 # Sklepy z aplikacjami { #app-stores }
 
@@ -89,7 +89,7 @@ Community Applications nigdy nie zmienia zainstalowanego kontenera. Aby go przen
    ponownie z tym samym folderem **Data**.
    Ustaw **Repository** na wersję `X.Y.Z` użytą do wygenerowania reguł.
 
-Szablony w https://github.com/GeiserX/docker-templates przypinają panel i worker do konkretnego wydania. Zainstalowane kontenery zachowują tagi obrazów. Aby zaktualizować aplikację, najpierw zatrzymaj worker i pobierz z bieżącego szablonu proxy polecenie tworzące reguły dla wersji docelowej.
+Szablony w https://github.com/GeiserX/CashPilot/tree/main/unraid przypinają panel i worker do konkretnego wydania. Zainstalowane kontenery zachowują tagi obrazów. Aby zaktualizować aplikację, najpierw zatrzymaj worker i pobierz z bieżącego szablonu proxy polecenie tworzące reguły dla wersji docelowej.
 
 1. Uruchom ponownie polecenie polityki. Usuwa ono kandydata z wcześniejszego uruchomienia,
    zanim zapisze nowego. Jeśli polecenie się nie powiedzie, zatrzymaj się tutaj.

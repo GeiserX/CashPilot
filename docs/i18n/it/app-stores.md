@@ -1,5 +1,5 @@
 ---
-source_hash: 86d3e69aaa38
+source_hash: 7ee193bae6d5
 ---
 # App store { #app-stores }
 
@@ -89,7 +89,7 @@ Community Applications non modifica mai un container installato. Per spostarlo:
    stessa cartella **Data**.
    Imposta **Repository** sulla stessa versione `X.Y.Z` usata per la policy.
 
-I modelli in https://github.com/GeiserX/docker-templates fissano una versione precisa per dashboard e worker. I container installati conservano i propri tag. Per aggiornare, arresta prima il worker e prendi dal modello corrente del proxy il comando della policy per la versione di destinazione.
+I modelli in https://github.com/GeiserX/CashPilot/tree/main/unraid fissano una versione precisa per dashboard e worker. I container installati conservano i propri tag. Per aggiornare, arresta prima il worker e prendi dal modello corrente del proxy il comando della policy per la versione di destinazione.
 
 1. Esegui di nuovo il comando della policy. Rimuove ogni candidato di un'esecuzione precedente
    prima di scriverne uno nuovo. Se il comando non riesce, fermati qui.

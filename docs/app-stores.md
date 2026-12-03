@@ -87,7 +87,7 @@ Community Applications never changes an installed container. To move it:
    same **Data** folder.
    Set **Repository** to the same `X.Y.Z` version used for the policy.
 
-The templates at https://github.com/GeiserX/docker-templates pin the dashboard and worker to an exact release. Installed containers keep their saved image tags. To upgrade, stop the worker first and get the policy command for the target worker version from the current proxy template.
+The templates at https://github.com/GeiserX/CashPilot/tree/main/unraid pin the dashboard and worker to an exact release. Installed containers keep their saved image tags. To upgrade, stop the worker first and get the policy command for the target worker version from the current proxy template.
 
 1. Run the policy command again. It removes any candidate from an earlier run
    before writing a new one. If the command fails, stop here.

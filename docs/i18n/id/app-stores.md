@@ -1,5 +1,5 @@
 ---
-source_hash: 86d3e69aaa38
+source_hash: 7ee193bae6d5
 ---
 # Toko aplikasi { #app-stores }
 
@@ -90,7 +90,7 @@ Community Applications tidak pernah mengubah kontainer yang sudah terpasang. Unt
    folder **Data** yang sama.
    Atur **Repository** ke versi `X.Y.Z` yang digunakan untuk kebijakan.
 
-Templat di https://github.com/GeiserX/docker-templates mengunci dasbor dan worker ke versi rilis tertentu. Kontainer yang telah dipasang mempertahankan tag image-nya. Untuk memperbarui, hentikan worker terlebih dahulu dan ambil perintah kebijakan untuk versi target dari templat proxy saat ini.
+Templat di https://github.com/GeiserX/CashPilot/tree/main/unraid mengunci dasbor dan worker ke versi rilis tertentu. Kontainer yang telah dipasang mempertahankan tag image-nya. Untuk memperbarui, hentikan worker terlebih dahulu dan ambil perintah kebijakan untuk versi target dari templat proxy saat ini.
 
 1. Jalankan perintah kebijakan lagi. Perintah itu menghapus kandidat dari percobaan sebelumnya
    sebelum menulis yang baru. Jika perintah itu gagal, berhenti di sini.

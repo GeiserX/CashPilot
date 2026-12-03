@@ -1,5 +1,5 @@
 ---
-source_hash: 86d3e69aaa38
+source_hash: 7ee193bae6d5
 ---
 # Kho ứng dụng { #app-stores }
 
@@ -90,7 +90,7 @@ Community Applications không bao giờ thay đổi một container đã cài. �
    cùng thư mục **Data**.
    Đặt **Repository** thành phiên bản `X.Y.Z` đã dùng để tạo chính sách.
 
-Các mẫu tại https://github.com/GeiserX/docker-templates cố định phiên bản của bảng điều khiển và worker. Container đã cài giữ nguyên thẻ image. Để nâng cấp, hãy dừng worker trước rồi lấy lệnh chính sách cho phiên bản đích từ mẫu proxy hiện tại.
+Các mẫu tại https://github.com/GeiserX/CashPilot/tree/main/unraid cố định phiên bản của bảng điều khiển và worker. Container đã cài giữ nguyên thẻ image. Để nâng cấp, hãy dừng worker trước rồi lấy lệnh chính sách cho phiên bản đích từ mẫu proxy hiện tại.
 
 1. Chạy lại lệnh chính sách. Nó xóa mọi bản ứng viên từ lần chạy trước
    trước khi ghi bản mới. Nếu lệnh thất bại, hãy dừng ở đây.
