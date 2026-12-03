@@ -1244,6 +1244,80 @@ async def test_a_server_that_fails_right_after_opening_is_not_offered(tmp_path, 
 
 
 @pytest.mark.asyncio
+async def test_a_failed_serve_loop_closes_open_keep_alive_connections(tmp_path, monkeypatch):
+    """A box's keep-alive connection must not reach the app once the page says the port is closed."""
+    import uvicorn
+
+    calls: list[str] = []
+
+    async def app(scope, receive, send):
+        calls.append(scope["path"])
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-length", b"2")]})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    gate = asyncio.Event()
+
+    async def main_loop(self):
+        await gate.wait()
+        raise RuntimeError("main loop died")
+
+    monkeypatch.setattr(uvicorn.Server, "main_loop", main_loop)
+    fl = fleet_tls.FleetListener(app, host="127.0.0.1", port=0, folder=tmp_path)
+    await fl.start()
+    assert fleet_tls.status()["state"] == "running"
+    conn = http.client.HTTPSConnection(
+        "127.0.0.1", fl.bound_port, context=fleet_tls.pinning_client_context(), timeout=5
+    )
+
+    def post():
+        conn.request("POST", "/api/workers/heartbeat", body=b"{}", headers={"Content-Type": "application/json"})
+        resp = conn.getresponse()
+        return resp.status, resp.read(), conn.sock is not None
+
+    try:
+        assert await asyncio.to_thread(post) == (200, b"ok", True), "the first connection must stay open"
+        gate.set()
+        await asyncio.wait_for(asyncio.gather(fl.task, return_exceptions=True), 10)
+        _assert_not_offered()
+        with pytest.raises((http.client.HTTPException, OSError)):
+            await asyncio.to_thread(post)
+        assert calls == ["/api/workers/heartbeat"], "a request on the old connection reached the app"
+    finally:
+        conn.close()
+        await fl.stop()
+
+
+@pytest.mark.asyncio
+async def test_a_server_that_cannot_be_built_closes_its_socket(tmp_path, monkeypatch):
+    """The socket is bound before the uvicorn server exists: a failure there must not keep the port."""
+    import uvicorn
+
+    real_create_server = socket.create_server
+    made: list[socket.socket] = []
+
+    def create_server(*args, **kwargs):
+        sock = real_create_server(*args, **kwargs)
+        made.append(sock)
+        return sock
+
+    def broken_config(*_args, **_kwargs):
+        raise RuntimeError("bad config")
+
+    monkeypatch.setattr(fleet_tls.socket, "create_server", create_server)
+    monkeypatch.setattr(uvicorn, "Config", broken_config)
+    fl = fleet_tls.FleetListener(object(), host="127.0.0.1", port=0, folder=tmp_path)
+    try:
+        await fl.start()  # never raises
+        s = fleet_tls.status()
+        assert s["state"] == "listener_failed" and "bad config" in s["error"], s
+        assert fl.server is None
+        assert len(made) == 1 and made[0].fileno() == -1, "the bound socket was left open"
+    finally:
+        for sock in made:
+            sock.close()
+
+
+@pytest.mark.asyncio
 async def test_a_server_that_never_starts_is_cancelled_and_failed(tmp_path, monkeypatch):
     import uvicorn
 
