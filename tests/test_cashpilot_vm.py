@@ -2307,6 +2307,36 @@ fi
     assert "LEDGER=false" not in lines, lines
 
 
+@needs_flock
+@pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
+def test_undo_never_takes_a_live_install_for_an_abandoned_one(tmp_path):
+    # The install has written its folder, $BIN and the wrapper, and not yet
+    # its first install.json. An Undo then (Desktop's button, the wrapper)
+    # must not read that as an install that stopped before its ledger, and
+    # delete the three under the running install: it changes nothing. The
+    # install goes on and finishes. The control for an install that is gone:
+    # test_with_no_install_json_remove_deletes_only_what_came_before_it.
+    owner = str(os.getuid() or 65534)
+    body = (
+        _INSTALL_STUBS
+        + r"""
+need_root() { :; }
+mkfifo "$T/paused" "$T/go"; exec 4<>"$T/paused" 5<>"$T/go"
+sha256sum() { echo paused >"$T/paused"; read -r -t 30 _ <"$T/go"; command sha256sum "$@"; }
+( cmd_install --desktop --owner "$OWNER" --ref 0123456789abcdef0123456789abcdef01234567 --yes >/dev/null 2>&1 ) &
+I=$!
+read -r -t 30 msg <&4; [ "$msg" = paused ]
+[ ! -e "$DESKTOP_DIR/install.json" ] && echo "no install.json yet"
+rc=0; ( cmd_remove --yes --json ) >/dev/null 2>&1 || rc=$?
+echo "remove rc=$rc"
+for f in "$WRAPPER" "$BIN" "$DESKTOP_DIR"; do [ -e "$f" ] && echo "HAVE ${f#$T/}"; done
+echo go >&5; if wait "$I"; then echo INSTALLED; else echo INSTALL-FAILED; fi
+"""
+    )
+    out = _ok(_desktop(body, owner, str(SCRIPT), str(tmp_path), detached=True)).splitlines()
+    assert out == ["no install.json yet", "remove rc=1", "HAVE wrapper", "HAVE bin", "HAVE desktop", "INSTALLED"]
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="GNU coreutils (sha256sum, stat -c)")
 def test_a_desktop_install_records_firewall_setup_before_its_first_host_rule(tmp_path):
     # Undo trusts a missing iptables only while the ledger proves that host
